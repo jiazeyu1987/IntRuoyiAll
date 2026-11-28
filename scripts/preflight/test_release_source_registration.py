@@ -5,6 +5,29 @@ from pathlib import Path
 
 
 class ReleaseSourceRegistrationTest(unittest.TestCase):
+    def test_kingdee_target_code_has_immutable_ddl_admission_and_current_contract(self):
+        root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
+        catalog = json.loads((root / 'release-sources.json').read_text('utf8'))
+        original = '20261128_erp_kingdee_sync_target_code.sql'
+        admission = '20261129_erp_kingdee_sync_target_admission'
+        self.assertIn(original, catalog['migrations'])
+        self.assertIn(admission + '.sql', catalog['migrations'])
+        edges = [item for item in catalog['migrationDependencies'] if item['file'] == original]
+        self.assertEqual(1, len(edges))
+        self.assertEqual('b757f65db49cdc1001de0ac97d932ededdea795455318f9521ab611bfb19ada5', edges[0]['sha256'])
+        packaged = (root / original).read_bytes().replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
+        self.assertEqual(edges[0]['sha256'], hashlib.sha256(packaged).hexdigest())
+        self.assertEqual([admission], edges[0]['dependsOn'])
+        header = (root / (admission + '.sql')).read_text('utf8').splitlines()[0]
+        self.assertIn('dependsOn=20260612_erp_kingdee_sync_runtime;', header)
+        self.assertIn('requiresTargetPreflight=true', header)
+        self.assertIn('applyOrder=1', header)
+        preflight = (root / 'target-preflight' / (admission + '.preflight.sql')).read_text('utf8')
+        self.assertEqual(1, preflight.count('TARGET_PREFLIGHT_PASS:' + admission))
+        contracts = json.loads((root / 'database-contracts/catalog.json').read_text('utf8'))
+        self.assertIn({'id': 'erp-kingdee-sync-target-code', 'file': 'erp-kingdee-sync-target-code.sql'},
+                      contracts['contracts'])
+
     def test_product_binding_migration_requires_formal_admission_without_rewriting_history(self):
         root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
         catalog = json.loads((root / 'release-sources.json').read_text(encoding='utf-8'))

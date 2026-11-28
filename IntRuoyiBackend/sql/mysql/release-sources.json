@@ -1260,7 +1260,9 @@
     "20261126_dcc_project_access_reason_check_fix.sql",
     "20261126_srm_retirement.sql",
     "20261126_system_signature_reason_capacity.sql",
-    "20261126_system_tenant_default_login.sql"
+    "20261126_system_tenant_default_login.sql",
+    "20261128_erp_kingdee_sync_target_code.sql",
+    "20261129_erp_kingdee_sync_target_admission.sql"
   ],
   "migrationScopes": [
     {
@@ -1515,6 +1517,14 @@
         "20261123_dcc_registration_certificate_ce_release_preflight"
       ],
       "reason": "Require all-tenant CHECK and data validation before any CE constraint replacement; reject legacy pending/confirmed states without rewriting historical evidence."
+    },
+    {
+      "file": "20261128_erp_kingdee_sync_target_code.sql",
+      "sha256": "b757f65db49cdc1001de0ac97d932ededdea795455318f9521ab611bfb19ada5",
+      "dependsOn": [
+        "20261129_erp_kingdee_sync_target_admission"
+      ],
+      "reason": "Run the read-only target shape admission before this immutable ALTER; missing prerequisites or a pre-existing target column/index require explicit recovery review, never inferred application history or rewritten SQL."
     }
   ],
   "migrationContracts": [

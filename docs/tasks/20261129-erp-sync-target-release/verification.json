@@ -1,0 +1,104 @@
+{
+  "passed": true,
+  "baselineCommit": "0f55fc9c5358d624de292d2cb7bf37e5b6f18f8c",
+  "releaseSourceRegistrationTests": 5,
+  "realMySQLTests": 4,
+  "mysqlImage": "mysql:8.0.39",
+  "mysqlNetwork": "none",
+  "mysqlPublishedPorts": [],
+  "checks": [
+    "Historical 20261128 ALTER byte checksum unchanged",
+    "Admission rejects absent/malformed dependencies, existing column, existing index and unrecorded complete DDL",
+    "Actual migration preserves prior runs with NULL target_code; running/failed targeted runs retain exact target code; no watermark invented",
+    "Current contract rejects incorrect width/nullability/default, missing/invisible/unique/prefix/wrong-order/extra-column index",
+    "Admission and ALTER execute in dependency order; build/runtime plans agree for both cached target ledgers",
+    "2026-11-27-17-47-06 sealed migration identities and bytes preserved"
+  ],
+  "releaseInputs": {
+    "migrationCount": 933,
+    "artifactCount": 1271,
+    "targetInputs": {
+      "20261128_erp_kingdee_sync_target_code": {
+        "migrationId": "20261128_erp_kingdee_sync_target_code",
+        "file": "sql/mysql/20261128_erp_kingdee_sync_target_code.sql",
+        "sha256": "b757f65db49cdc1001de0ac97d932ededdea795455318f9521ab611bfb19ada5",
+        "type": "schema",
+        "allowedEnvironments": [
+          "test",
+          "backup",
+          "prod"
+        ],
+        "dependsOn": [
+          "20260612_erp_kingdee_sync_runtime",
+          "20261129_erp_kingdee_sync_target_admission"
+        ],
+        "riskLevel": "low",
+        "requiresTargetPreflight": false,
+        "supersedes": [],
+        "allowedPublishScopes": [],
+        "applyOrder": null,
+        "sessionProfile": "",
+        "approvedHook": "",
+        "resultAssertion": ""
+      },
+      "20261129_erp_kingdee_sync_target_admission": {
+        "migrationId": "20261129_erp_kingdee_sync_target_admission",
+        "file": "sql/mysql/20261129_erp_kingdee_sync_target_admission.sql",
+        "sha256": "280b1187045b6e94e3d8ea4f2c99fd4986eeaede2a57c9ce555f02f7df113c67",
+        "type": "schema",
+        "allowedEnvironments": [
+          "test",
+          "backup",
+          "prod"
+        ],
+        "dependsOn": [
+          "20260612_erp_kingdee_sync_runtime"
+        ],
+        "riskLevel": "low",
+        "requiresTargetPreflight": true,
+        "supersedes": [],
+        "allowedPublishScopes": [],
+        "applyOrder": 1,
+        "sessionProfile": "",
+        "approvedHook": "",
+        "resultAssertion": "",
+        "targetPreflight": {
+          "reference": "sql/mysql/target-preflight/20261129_erp_kingdee_sync_target_admission.preflight.sql",
+          "sha256": "ecfa6c4ae803087f9222ecbc9b49e8912c80e4e972dc09e07755bef45edbd761",
+          "readOnly": true
+        }
+      }
+    },
+    "targets": {
+      "test": {
+        "cachedLedgerRecords": 865,
+        "pending": [
+          "20261129_erp_kingdee_sync_target_admission",
+          "20261128_erp_kingdee_sync_target_code"
+        ],
+        "predecessorOrderVerified": true
+      },
+      "prod": {
+        "cachedLedgerRecords": 860,
+        "pending": [
+          "20261129_erp_kingdee_sync_target_admission",
+          "20261128_erp_kingdee_sync_target_code"
+        ],
+        "predecessorOrderVerified": true
+      }
+    },
+    "currentContractCollected": true,
+    "sealed20261127PackageIntegrity": true,
+    "runtimePlanMatchesBuild": true,
+    "passed": true
+  },
+  "targetReadonlyAdmission": {
+    "test": "PASS",
+    "prod": "PASS"
+  },
+  "remoteMutations": false,
+  "schedulerChanged": false,
+  "servicesStopped": false,
+  "e2eExecuted": false,
+  "quartzReviewLimit": "No shutdown-time thread dump exists in reviewed incident evidence; current in-flight job and old incomplete log rows do not identify the exact failed-stop blocker."
+}
