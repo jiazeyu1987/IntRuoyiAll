@@ -894,7 +894,7 @@ public class MesProBatchRecordExecutionSignatureService {
                         : "MES|" + actorId + "|" + actionType + "|" + subjectId,
                 businessOccurredAt(signatureTimeEvidence),
                 businessTimeZone(signatureTimeEvidence));
-        if (!Set.of(ACTION_PRODUCTION_SUBMIT, ACTION_PQC_SUBMIT, ACTION_TEAM_LEADER_REVIEW, ACTION_PQC_RELEASE, ACTION_QA_DISPOSITION,
+        if (!Set.of(ACTION_PRODUCTION_SUBMIT, ACTION_PQC_SUBMIT, ACTION_TEAM_LEADER_REVIEW, ACTION_PQC_RELEASE, ACTION_QA_DISPOSITION, ACTION_NONCONFORMANCE_REVIEW_CREATE,
                 ACTION_MARKET_RELEASE, ACTION_MARKET_RELEASE_REJECT).contains(actionType)) {
             return electronicSignatureService.sign(command);
         }

@@ -21,8 +21,11 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class DccProjectFileTemplateControllerTest extends BaseMockitoUnitTest {
@@ -36,7 +39,7 @@ class DccProjectFileTemplateControllerTest extends BaseMockitoUnitTest {
     private DccProjectCodeService projectCodeService;
 
     @Test
-    void getProjectTemplate_allowsQueryOrSubmitAndChecksUserProjectScope() throws Exception {
+    void getProjectTemplate_allowsQueryOrSubmitAndChecksReadableProjectScope() throws Exception {
         Method method = DccProjectFileTemplateController.class.getDeclaredMethod("getProjectTemplate", Long.class);
         GetMapping mapping = method.getAnnotation(GetMapping.class);
         PreAuthorize permission = method.getAnnotation(PreAuthorize.class);
@@ -58,8 +61,20 @@ class DccProjectFileTemplateControllerTest extends BaseMockitoUnitTest {
 
         assertTrue(Boolean.TRUE.equals(result.isSuccess()));
         assertEquals(100L, result.getData().getProjectCodeId());
-        verify(projectCodeService).getProjectCode(99L, 100L);
+        verify(projectCodeService).getReadableProjectCode(99L, 100L);
         verify(templateService).getProjectTemplate(100L);
+    }
+
+    @Test
+    void getProjectTemplate_deniesUnreadableProjectBeforeLoadingTemplate() {
+        IllegalArgumentException denied = new IllegalArgumentException("project access denied");
+        doThrow(denied).when(projectCodeService).getReadableProjectCode(99L, 100L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            assertEquals(denied, assertThrows(IllegalArgumentException.class,
+                    () -> controller.getProjectTemplate(100L)));
+        }
+        verifyNoInteractions(templateService);
     }
 
     @Test

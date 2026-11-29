@@ -790,6 +790,8 @@ operations:
   retentionClass: GXP_BATCH_RECORD
   testIds:
   - MesProEdhrNonconformanceReviewApplicationScopeTest#creatingApplicationReviewRecordsActiveOrderOperationFact
+  - MesProEdhrNonconformanceReviewApplicationScopeTest#activeOrderOnlyCreationRecordsSignedAuditFact
+  - MesProEdhrNonconformanceReviewApplicationScopeTest#activeOrderCreationWithoutSignatureRejectsBeforeAnyWrites
   - MesProEdhrNonconformanceReviewApplicationScopeTest#releaseOwnerRejectCreatesSignedPendingReviewAndFreezesBatch
   ownerRole: mes-owner
   applicability: GXP
@@ -900,24 +902,6 @@ operations:
   - MesProcessPoolProductionReportCorrectionAuditTransactionTest#relationFailureRollsBackBusinessSignatureRevisionAndLedger
   - MesProcessPoolProductionReportCorrectionAuditTransactionTest#invalidStoredSignatureRejectsBeforeBusinessMutation
   - MesProcessPoolProductionReportCorrectionAuditTransactionTest#originalReasonScopeAndNoDifferenceGuardsRemainEffective
-  ownerRole: mes-owner
-  applicability: GXP
-- operationId: mes.nonconformance.active-order.create
-  sourceType: SERVICE_METHOD
-  sourceLocators:
-  - cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewServiceImpl#create
-  domain: MES
-  subjectType: NONCONFORMANCE_REVIEW
-  actionType: CREATE
-  reasonPolicy: USER_REQUIRED
-  signaturePolicy: NONE
-  statePolicy: ABSENT_TO_PRESENT
-  snapshotProfile: NCR
-  retentionClass: GXP_BATCH_RECORD
-  testIds:
-  - MesProEdhrNonconformanceReviewApplicationScopeTest#ncr02UnsignedCreationRecordsActualFreezeStateWithoutSignature
-  - MesProEdhrNonconformanceReviewApplicationScopeTest#ncr02UnsignedAuditFailureEscapesAfterBusinessAndSpecializedWrites
-  - MesProEdhrNonconformanceReviewApplicationScopeTest#ncr02UnsignedCreationTakesLedgerLockBeforeActiveOrderLock
   ownerRole: mes-owner
   applicability: GXP
 - operationId: mes.release-task-notification.created
@@ -1226,7 +1210,6 @@ coverageScope:
   - edhr.field-save-evidence.create
   - edhr.field-save-evidence.bind
   - mes.production-report.correct
-  - mes.nonconformance.active-order.create
   - mes.release-task-notification.created
   - mes.release-task-notification.attempted
   - mes.release-task-notification.sent

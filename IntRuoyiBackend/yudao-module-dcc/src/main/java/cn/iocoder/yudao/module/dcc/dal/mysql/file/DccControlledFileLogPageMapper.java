@@ -12,11 +12,15 @@ import lombok.Data;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.SelectProvider;
+import org.apache.ibatis.annotations.Select;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 import static cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.dateTime;
 import static cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.text;
@@ -33,9 +37,16 @@ public interface DccControlledFileLogPageMapper {
 
     @SelectProvider(type = Sql.class, method = "page")
     IPage<LogKey> selectLogPage(IPage<LogKey> page, @Param("ew") QueryWrapper<LogKey> wrapper,
-                              @Param("controlledFileId") Long controlledFileId, @Param("tenantId") Long tenantId);
+                              @Param("controlledFileId") Long controlledFileId, @Param("tenantId") Long tenantId,
+                              @Param("logTimeZone") String logTimeZone);
+
+    @Select("SELECT CONVERT_TZ(CAST('2000-01-01 00:00:00' AS DATETIME), '+00:00', #{logTimeZone})")
+    LocalDateTime verifyLogTimeZone(@Param("logTimeZone") String logTimeZone);
 
     default PageResult<LogKey> selectLogPage(DccControlledFileLogPageReqVO request, Long controlledFileId) {
+        String logTimeZone = ZoneId.systemDefault().getId();
+        if (verifyLogTimeZone(logTimeZone) == null)
+            throw new IllegalStateException("文控日志时区无法转换：" + logTimeZone);
         QueryWrapper<LogKey> wrapper = new QueryWrapper<>();
         wrapper.eq(StrUtil.isNotBlank(request.getLogType()), "q.log_type", StrUtil.trim(request.getLogType()))
                 .eq(StrUtil.isNotBlank(request.getActionType()), "q.action_type", StrUtil.trim(request.getActionType()))
@@ -74,7 +85,7 @@ public interface DccControlledFileLogPageMapper {
         wrapper.orderByDesc("q.occurred_at", "q.source_record_id", "q.log_type");
         var page = MyBatisUtils.<LogKey>buildPage(request);
         page.setOptimizeCountSql(false); // UNION and correlated display fields require the same count query.
-        selectLogPage(page, wrapper, controlledFileId, TenantContextHolder.getRequiredTenantId());
+        selectLogPage(page, wrapper, controlledFileId, TenantContextHolder.getRequiredTenantId(), logTimeZone);
         return new PageResult<>(page.getRecords(), page.getTotal());
     }
 
@@ -84,6 +95,9 @@ public interface DccControlledFileLogPageMapper {
                 "controlled_file_id", "master_id", "project_code_id", "assignment_id", "operator_user_id", "field_name",
                 "action_label", "result_label", "file_number", "file_name", "version_no", "operator_name",
                 "related_object", "summary", "old_value_text", "new_value_text", "reason", "detail_json", "keyword_extra"};
+        private static final Set<String> TEXT_COLUMNS = Set.of("log_type", "action_type", "result", "field_name",
+                "action_label", "result_label", "file_number", "file_name", "version_no", "operator_name",
+                "related_object", "summary", "old_value_text", "new_value_text", "reason", "detail_json", "keyword_extra");
 
         public static String page() {
             List<String> sources = new ArrayList<>();
@@ -119,7 +133,8 @@ public interface DccControlledFileLogPageMapper {
             return row;
         }
         private static String select(Map<String, String> row, String from) {
-            return "SELECT " + java.util.Arrays.stream(COLUMNS).map(key -> row.getOrDefault(key, "NULL") + " AS " + key)
+            return "SELECT " + java.util.Arrays.stream(COLUMNS).map(key ->
+                            (TEXT_COLUMNS.contains(key) ? utf8(row.getOrDefault(key, "NULL")) : row.getOrDefault(key, "NULL")) + " AS " + key)
                     .collect(java.util.stream.Collectors.joining(",")) + " FROM " + from;
         }
         private static void file(Map<String, String> row) {
@@ -152,7 +167,9 @@ public interface DccControlledFileLogPageMapper {
             String user = "COALESCE(a.user_id,e.user_id)", action = first("a.action_type", "e.access_type"), result = first("a.result", "e.result");
             String actionLabel = label(action,"UPLOAD","上传","PREVIEW","预览","OFFICE_READ","OnlyOffice 阅读","DOWNLOAD","下载","DIRECT_LINK","直链拦截","TOKEN_VALIDATE","令牌校验","TEMP_CLEANUP","临时清理");
             String resultLabel = label(result,"SUCCESS","成功","ALLOWED","允许","DENIED","拒绝","FAILED","失败");
-            Map<String, String> row = row("CONTROLLED_FILE_AUDIT", "a.id", "CASE WHEN e.id IS NOT NULL THEN e.occurred_at ELSE a.create_time END", actionLabel, resultLabel);
+            // Access events persist UTC wall time; base create_time and lifecycle fields use local wall time.
+            // Convert before filtering/sorting/paging, not only when rendering the selected page.
+            Map<String, String> row = row("CONTROLLED_FILE_AUDIT", "a.id", "CASE WHEN e.id IS NOT NULL THEN CONVERT_TZ(e.occurred_at,'+00:00',#{logTimeZone}) ELSE a.create_time END", actionLabel, resultLabel);
             file(row); user(row,user); row.put("project_code_id","NULL"); row.put("action_type",action);row.put("result",result);
             row.put("controlled_file_id","COALESCE(a.controlled_file_id,e.controlled_file_id)");
             row.put("version_no",first("f.version_no","a.file_version_no","e.file_version_no")); row.put("related_object","'受控文件访问'");
@@ -186,7 +203,7 @@ public interface DccControlledFileLogPageMapper {
             Map<String,String> row=row("PROJECT_CODE_ASSIGNMENT","a.id","COALESCE(a.assigned_time,a.create_time)","'修正指派'",label("a.status","ACTIVE","生效","REVOKED","已撤回","EXPIRED","已过期"));
             user(row,"COALESCE(a.assigned_by,a.assignee_user_id)");row.put("result","a.status");row.put("project_code_id","a.project_code_id");row.put("assignment_id","a.id");
             row.put("file_number","af.file_number_snapshot"); row.put("file_name","CASE WHEN "+count+"=1 THEN af.file_name_snapshot WHEN a.file_count>0 THEN CONCAT(a.file_count,' 个文件') WHEN "+count+">0 THEN CONCAT("+count+",' 个文件') ELSE NULL END");
-            row.put("related_object",project);row.put("summary",joined(" / ","a.assignment_no","CONCAT('指派给 ',COALESCE(NULLIF(TRIM("+userName("a.assignee_user_id")+"),''),'-'))",project));
+            row.put("related_object",project);row.put("summary",joined(" / ","a.assignment_no","CONCAT('指派给 ',COALESCE("+first(userName("a.assignee_user_id"))+",'-'))",project));
             row.put("reason",first("a.assignment_reason","a.revoke_reason"));row.put("keyword_extra",joined(" ","a.assignment_no",project));
             row.put("detail_json",json("assignmentNo","a.assignment_no","scopeMode","a.scope_mode","assigneeUserId","a.assignee_user_id","fileCount","a.file_count","changedFileCount","a.changed_file_count","changedFieldCount","a.changed_field_count"));
             return select(row,"dcc_project_code_assignment a LEFT JOIN dcc_project_code pc ON pc.id=a.project_code_id AND "+scoped("pc")+" LEFT JOIN dcc_project_code_assignment_file af ON af.id="+firstId+" WHERE "+scoped("a"));
@@ -213,10 +230,13 @@ public interface DccControlledFileLogPageMapper {
         private static String fileStatus(String value) {
             return label(value,"DRAFT","草稿","PENDING_DOC_CONTROL_REVIEW","评审中","PENDING_MATRIX_REVIEW","评审中","PENDING_MATRIX_APPROVAL","审批中","PENDING_DOC_CONTROL_APPROVAL","审批中","PENDING_APPLICANT_REWORK","返工中","PENDING_APPLICANT_TRAINING_RECORD","待培训","FINALIZING","放行中","TRAINING_IN_PROGRESS","培训中","PENDING_MANUAL_DISTRIBUTION","待分发","ACTIVE","当前受控","REJECTED","已驳回","WITHDRAWN","已撤回","OBSOLETE","已作废","SUPERSEDED","已替换","FINALIZATION_FAILED","放行失败","APPROVED","已审批");
         }
-        private static String first(String... values) { return "COALESCE("+java.util.Arrays.stream(values).map(v->"NULLIF(TRIM("+v+"),'')").collect(java.util.stream.Collectors.joining(","))+",NULL)"; }
-        private static String joined(String separator,String... values) { return "CONCAT_WS("+quote(separator)+","+java.util.Arrays.stream(values).map(v->"CASE WHEN TRIM(COALESCE("+v+",''))<>'' THEN "+v+" ELSE NULL END").collect(java.util.stream.Collectors.joining(","))+")"; }
+        // Sources and UNION expressions can carry different implicit collations (coercibility NONE).
+        // Normalize before comparisons and at each UNION text column, without converting IDs or dates.
+        private static String utf8(String value) { return "(CONVERT("+value+" USING utf8mb4) COLLATE utf8mb4_bin)"; }
+        private static String first(String... values) { return "COALESCE("+java.util.Arrays.stream(values).map(v->"NULLIF(TRIM("+utf8(v)+"),'')").collect(java.util.stream.Collectors.joining(","))+",NULL)"; }
+        private static String joined(String separator,String... values) { return "CONCAT_WS("+quote(separator)+","+java.util.Arrays.stream(values).map(v->"CASE WHEN TRIM(COALESCE("+utf8(v)+",''))<>'' THEN "+utf8(v)+" ELSE NULL END").collect(java.util.stream.Collectors.joining(","))+")"; }
         private static String quote(String value) { return "'"+value.replace("'","''")+"'"; }
-        private static String label(String value,String... pairs) { StringBuilder sql=new StringBuilder("CASE ").append(value);for(int i=0;i<pairs.length;i+=2)sql.append(" WHEN ").append(quote(pairs[i])).append(" THEN ").append(quote(pairs[i+1]));return sql+" ELSE COALESCE(NULLIF(TRIM("+value+"),''),'-') END"; }
+        private static String label(String value,String... pairs) { String normalized=utf8(value);StringBuilder sql=new StringBuilder("CASE ").append(normalized);for(int i=0;i<pairs.length;i+=2)sql.append(" WHEN ").append(quote(pairs[i])).append(" THEN ").append(quote(pairs[i+1]));return sql+" ELSE COALESCE(NULLIF(TRIM("+normalized+"),''),'-') END"; }
         private static String isoTime(String value) { return "REPLACE(CAST("+value+" AS CHAR),' ','T')"; }
         private static String json(String... pairs) { List<String> parts=new ArrayList<>();parts.add("'{'");for(int i=0;i<pairs.length;i+=2){parts.add(quote((i>0?",":"")+"\""+pairs[i]+"\":"));parts.add("JSON_QUOTE(COALESCE(CAST("+pairs[i+1]+" AS CHAR),''))");}parts.add("'}'");return "CONCAT("+String.join(",",parts)+")"; }
     }

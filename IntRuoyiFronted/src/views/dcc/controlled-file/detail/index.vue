@@ -7582,6 +7582,10 @@ const returnToCompletedTaskInbox = async (): Promise<boolean> => {
   return true
 }
 const handleSignoffAssignmentSaved = async () => {
+  // 先撤销旧详情读取身份，避免清空待办时子组件将旧任务改为历史上下文并重新请求。
+  detailLoadSequence++
+  workingBrowserLoadedContext.value = undefined
+  fileDetail.value = undefined
   // 指派已改变任务办理人，返回待办或重读前不能用旧任务触发实际会签校验。
   approvalTodoTask.value = null
   signoffAssignmentState.value = undefined

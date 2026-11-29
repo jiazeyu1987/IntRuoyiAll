@@ -20,6 +20,9 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchReco
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordReportView;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordRecognitionDeviceSyncService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecordreport.MesProBatchRecordRouteGenerationServiceImpl;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionScopeService;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionScopeSaveCommand;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrPermissionScopeDetailResult;
 import cn.iocoder.yudao.module.mes.service.pro.craft.MesProCraftService;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.DccProjectResolver;
 import cn.iocoder.yudao.module.mes.service.pro.process.MesProProcessCreationService;
@@ -48,6 +51,7 @@ class MesProBatchRecordRouteSnapshotTest {
     private final MesProRouteVersionMapper versions = mock(MesProRouteVersionMapper.class);
     private final MesProRouteService routeService = mock(MesProRouteService.class);
     private final MesProProcessMapper processes = mock(MesProProcessMapper.class);
+    private final MesProEdhrPermissionScopeService permissionScopes = mock(MesProEdhrPermissionScopeService.class);
     private final MesProRouteDO route = MesProRouteDO.builder().id(1L).code("R1").name("Route").status(0).build();
     private final MesProRouteVersionDO active = MesProRouteVersionDO.builder()
             .id(2L).routeId(1L).versionNo("V1").active(true).lifecycleStatus("ACTIVE").build();
@@ -57,6 +61,8 @@ class MesProBatchRecordRouteSnapshotTest {
         ReflectionTestUtils.setField(generation, "routeVersionMapper", versions);
         ReflectionTestUtils.setField(generation, "routeService", routeService);
         ReflectionTestUtils.setField(generation, "processMapper", processes);
+        ReflectionTestUtils.setField(generation, "permissionScopeService", permissionScopes);
+        when(permissionScopes.saveRules(any())).thenReturn(new MesProEdhrPermissionScopeDetailResult().setScopeId(8001L));
         ReflectionTestUtils.setField(generation, "routeProductMapper", mock(MesProRouteProductMapper.class));
         ReflectionTestUtils.setField(generation, "routeProcessFlowEdgeMapper", mock(MesProRouteProcessFlowEdgeMapper.class));
         ReflectionTestUtils.setField(generation, "routeProcessFlowBoundaryEdgeMapper", mock(MesProRouteProcessFlowBoundaryEdgeMapper.class));
@@ -147,8 +153,30 @@ class MesProBatchRecordRouteSnapshotTest {
         JSONObject config = JSON.parseObject(saved.getRouteSnapshotJson()).getJSONObject("configSnapshots")
                 .getJSONArray("batchUseConfigs").getJSONObject(0);
         assertEquals("report-new", config.getJSONArray("batchRecordReports").getJSONObject(0).getString("reportId"));
+        assertEquals(8001L, config.getJSONArray("batchRecordReports").getJSONObject(0).getLong("permissionScopeId"));
+        ArgumentCaptor<MesProEdhrPermissionScopeSaveCommand> scopeCommand =
+                ArgumentCaptor.forClass(MesProEdhrPermissionScopeSaveCommand.class);
+        verify(permissionScopes).saveRules(scopeCommand.capture());
+        assertEquals("ROUTE_PROCESS_BATCH_RECORD", scopeCommand.getValue().getObjectType());
+        assertEquals("101|report-new", scopeCommand.getValue().getObjectId());
         assertEquals(701L, config.getJSONArray("formBindings").getJSONObject(0).getLong("formTemplateId"));
         verify(versions, never()).updateById(argThat((MesProRouteVersionDO value) -> Long.valueOf(2L).equals(value.getId())));
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(longs = {0, -1})
+    void wordBindingCandidateRejectsMissingFormalPermissionScope(Long scopeId) {
+        when(permissionScopes.saveRules(any())).thenReturn(scopeId == null ? null
+                : new MesProEdhrPermissionScopeDetailResult().setScopeId(scopeId));
+        MesProBatchRecordReportView report = MesProBatchRecordReportView.builder().reportId("report-new")
+                .batchRecordDefinitionId(7L).batchRecordVersionId(8L).formSlotType("MAIN").build();
+
+        assertThrows(RuntimeException.class, () -> ReflectionTestUtils.invokeMethod(generation,
+                "buildFormalBatchRecordReportSnapshot", 1L, 101L, report, 7L, 8L));
+
+        verify(permissionScopes).saveRules(any());
+        verifyNoInteractions(versions);
     }
 
     @ParameterizedTest

@@ -41,7 +41,7 @@ export interface EdhrNonconformanceReviewCreateReqVO {
   sourceId?: EdhrRouteId
   batchExecutionId?: EdhrRouteId
   nonconformanceReason: string
-  signaturePassword?: string
+  signaturePassword: string
   remark?: string
 }
 

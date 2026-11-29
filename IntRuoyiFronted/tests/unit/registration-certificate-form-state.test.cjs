@@ -32,7 +32,7 @@ function mount(path,props,api={}){
  const reactive=vue.reactive(props),app=renderer.createApp({render:()=>vue.h(exports.default,reactive)}),host=app.mount({children:[]})
  return {props:reactive,state:host.$.subTree.component.setupState,app,messages}
 }
-const domestic=()=>({certificateType:'DOMESTIC',ownProduct:false,certificateStatus:'VALID',classification:'II',certificateNo:'原证号',firstObtainedDate:'2024-01-01',effectiveDate:'2024-01-02',expiryDate:'2030-01-01',ceCertificates:[]})
+const domestic=()=>({certificateType:'DOMESTIC',ownProduct:false,certificateStatus:'VALID',classification:'II',certificateNo:'原证号',projectCode:'CUSTOMER-PRJ-01',approvalDate:'2024-01-01',firstObtainedDate:'2024-01-01',effectiveDate:'2024-01-02',expiryDate:'2030-01-01',ceCertificates:[]})
 const uploadApi=extra=>({getUploadOwnerCompanies:async()=>[{id:10,name:'公司'}],getUploadProjectCodes:async()=>[],getUploadEntrustedEnterprises:async()=>[],...extra})
 async function fillUpload(s,facts){s.facts=facts;await drain();s.companyId=10;s.productName='测试产品';s.entrustedProduction=false;s.selfProduction=true}
 const raw=name=>({name,raw:new Blob([name],{type:'application/pdf'})})
@@ -60,7 +60,7 @@ test('real upload rejects FDA missing either required file and accepts its two d
 })
 test('CE revision certificate number and issue date remain independently optional in actual upload payload',async()=>{
  const calls=[],c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({submitRegistrationCertificateUpload:async data=>calls.push(data)}))
- try{c.props.modelValue=true;await drain();c.state.facts.certificateType='CE';await drain();await fillUpload(c.state,{certificateType:'CE',ownProduct:false,certificateStatus:'SUSPENDED',classification:'IIa',expiryDate:'2030-01-01',ceCertificates:[{revision:'1',certificateNo:'CE-1',issueDate:''},{revision:'2',certificateNo:'',issueDate:'2026-10-01'},{revision:'3',certificateNo:'',issueDate:''}]});c.state.files=[raw('ce.pdf')]
+ try{c.props.modelValue=true;await drain();c.state.facts.certificateType='CE';await drain();await fillUpload(c.state,{certificateType:'CE',ownProduct:false,certificateStatus:'SUSPENDED',classification:'IIa',approvalDate:'2026-11-28',expiryDate:'2030-01-01',ceCertificates:[{revision:'1',certificateNo:'CE-1',issueDate:''},{revision:'2',certificateNo:'',issueDate:'2026-10-01'},{revision:'3',certificateNo:'',issueDate:''}]});c.state.files=[raw('ce.pdf')]
   await c.state.submit();assert.equal(c.state.error,'');assert.equal(calls.length,1)
   assert.deepEqual(JSON.parse(calls[0].get('factsJson')).ceCertificates,c.state.facts.ceCertificates)
  }finally{c.app.unmount()}
@@ -76,15 +76,15 @@ test('new upload refuses removed certificate fields before calling the submissio
   const calls=[],c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({submitRegistrationCertificateUpload:async data=>calls.push(data)}))
   try{
    c.props.modelValue=true;await drain()
-   const facts=type==='DOMESTIC'?domestic():type==='CE'?{certificateType:type,ownProduct:false,classification:'IIa',certificateStatus:'VALID',expiryDate:'2030-01-01'}:{certificateType:type,ownProduct:false,classification:'II',submissionType:'PMA',customerHeld:false,approvalLetterStatus:'VALID',factoryRegistrationStatus:'ACTIVE'}
+   const facts=type==='DOMESTIC'?domestic():type==='CE'?{certificateType:type,ownProduct:false,classification:'IIa',certificateStatus:'VALID',approvalDate:'2026-11-28',expiryDate:'2030-01-01'}:{certificateType:type,ownProduct:false,classification:'II',submissionType:'PMA',customerHeld:false,approvalLetterStatus:'VALID',factoryRegistrationStatus:'ACTIVE'}
    c.state.facts.certificateType=type;await drain();await fillUpload(c.state,facts);c.state.files=[raw('certificate.pdf')];c.state.descriptions=[raw('description.pdf')]
-   for(const field of ['changeDescription',...(type!=='FDA'?['approvalDate']:[]),...(type==='CE'?['firstObtainedDate','modelSpecifications']:[])]){
+   for(const field of ['changeDescription',...(type==='CE'?['firstObtainedDate','modelSpecifications']:[])]){
     c.state.facts[field]=field==='modelSpecifications'?['A']:field.endsWith('Date')?'2025-01-01':'内容'
     await c.state.submit();assert.match(c.state.error,/新建.*不支持/);assert.equal(calls.length,0);delete c.state.facts[field]
    }
    await c.state.submit();assert.equal(c.state.error,'');assert.equal(calls.length,1)
    const submitted=JSON.parse(calls[0].get('factsJson'));assert.equal(submitted.changeDescription,undefined)
-   if(type!=='FDA')assert.equal(submitted.approvalDate,undefined)
+   if(type!=='FDA')assert.equal(submitted.approvalDate,facts.approvalDate)
    if(type==='CE'){assert.equal(submitted.firstObtainedDate,undefined);assert.equal(submitted.modelSpecifications,undefined);assert.equal(calls[0].get('firstObtainedDate'),null)}
   }finally{c.app.unmount()}
  }

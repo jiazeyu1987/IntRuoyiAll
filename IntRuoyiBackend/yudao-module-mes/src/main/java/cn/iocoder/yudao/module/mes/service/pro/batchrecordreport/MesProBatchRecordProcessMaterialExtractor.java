@@ -113,7 +113,12 @@ public class MesProBatchRecordProcessMaterialExtractor {
     }
 
     private List<ProcessMaterial> parsePackedMaterials(String text, String processName) {
-        String compact = compact(text);
+        if (text.lines().anyMatch(line -> !nestedMaterialColumns(line).isEmpty())) {
+            return parseNestedMaterials(text, processName);
+        }
+        // DocParser separates nested table cells with tabs. Removing them before matching
+        // joins a numeric-leading name (e.g. 30atm压力表) to the preceding material code.
+        String compact = normalized(text).replaceAll("[\\s&&[^\\t]]+", "");
         int firstDataIndex = firstMaterialDataIndex(compact);
         if (firstDataIndex < 0) {
             return List.of();
@@ -160,6 +165,56 @@ public class MesProBatchRecordProcessMaterialExtractor {
         return materials;
     }
 
+    private List<Integer> nestedMaterialColumns(String line) {
+        String[] cells = line.split("\t", -1);
+        List<Integer> columns = new ArrayList<>();
+        for (int index = 0; index + 2 < cells.length; index++) {
+            if ("物料编码".equals(compact(cells[index]))
+                    && "物料名称".equals(compact(cells[index + 1]))
+                    && "批号".equals(compact(cells[index + 2]))) {
+                columns.add(index);
+            }
+        }
+        return columns;
+    }
+
+    private List<ProcessMaterial> parseNestedMaterials(String text, String processName) {
+        List<ProcessMaterial> coded = new ArrayList<>();
+        List<ProcessMaterial> noCode = new ArrayList<>();
+        List<Integer> columns = List.of();
+        for (String line : text.split("\\R")) {
+            List<Integer> headerColumns = nestedMaterialColumns(line);
+            if (!headerColumns.isEmpty()) {
+                columns = headerColumns;
+                continue;
+            }
+            String[] cells = line.split("\t", -1);
+            for (int column : columns) {
+                if (column + 1 >= cells.length) continue;
+                String code = compact(cells[column]);
+                String name = compact(cells[column + 1]);
+                if (MATERIAL_CODE_PATTERN.matcher(code).matches()) {
+                    int separator = noCodeSeparator(name);
+                    boolean separateUnnumbered = separator < 0 && (name.endsWith("/") || name.endsWith("／"))
+                            && column + 2 < cells.length && isNoCodeMaterialStart(cells[column + 2]);
+                    addMaterial(coded, code, separator >= 0 ? name.substring(0, separator)
+                            : separateUnnumbered ? name.substring(0, name.length() - 1) : name);
+                    if (separator >= 0) {
+                        addNoCodeMaterial(noCode, processName, name.substring(separator + 1));
+                    } else if (separateUnnumbered) {
+                        // An explicit slash introduces an unnumbered material in legacy matrices.
+                        addNoCodeMaterial(noCode, processName, cells[column + 2]);
+                    }
+                } else if (("/".equals(code) || "／".equals(code)) && isNoCodeMaterialStart(name)) {
+                    addNoCodeMaterial(noCode, processName, name);
+                }
+                // The batch column stays in the parsed source table; it is not a material name or code.
+            }
+        }
+        coded.addAll(noCode);
+        return coded;
+    }
+
     private int firstMaterialDataIndex(String text) {
         Matcher matcher = MATERIAL_CODE_PATTERN.matcher(text);
         int codeStart = matcher.find() ? matcher.start() : -1;
@@ -203,6 +258,7 @@ public class MesProBatchRecordProcessMaterialExtractor {
     }
 
     private boolean isNoCodeMaterialStart(String text) {
+        text = compact(text);
         return text.startsWith("KC-6")
                 || text.startsWith("9180")
                 || text.startsWith("环氧树脂")

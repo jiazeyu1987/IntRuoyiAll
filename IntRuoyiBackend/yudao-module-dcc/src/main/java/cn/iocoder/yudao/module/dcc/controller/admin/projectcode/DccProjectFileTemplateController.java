@@ -37,7 +37,7 @@ public class DccProjectFileTemplateController {
     @PreAuthorize("@ss.hasPermission('dcc:project-code:query') or @ss.hasPermission('dcc:controlled-file:submit')")
     public CommonResult<DccProjectFileTemplateRespVO> getProjectTemplate(
             @PathVariable("projectCodeId") Long projectCodeId) {
-        projectCodeService.getProjectCode(getLoginUserId(), projectCodeId);
+        projectCodeService.getReadableProjectCode(getLoginUserId(), projectCodeId);
         return success(templateService.getProjectTemplate(projectCodeId));
     }
 

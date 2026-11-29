@@ -964,6 +964,43 @@ class MesProRouteServiceImplTest {
         verify(routeProductBomMapper, never()).selectList(eq(10L), any(), any());
     }
 
+    @Test
+    void copyRoute_preservesExplicitRouteLossCoefficientInTheFinalSnapshot() {
+        MesProRouteVersionDO source = prepareMaterialCopy("""
+                [{"routeProcessId":101,"inputMaterialIds":[],"outputMaterialIds":[]},
+                 {"routeProcessId":102,"inputMaterialIds":[],"outputMaterialIds":[]},
+                 {"routeProcessId":103,"inputMaterialIds":[],"outputMaterialIds":[]}]
+                """);
+        JSONObject sourceSnapshot = JSON.parseObject(source.getRouteSnapshotJson());
+        sourceSnapshot.getJSONObject("configSnapshots").put("lossCoefficient", new BigDecimal("1.25"));
+        source.setRouteSnapshotJson(sourceSnapshot.toJSONString());
+
+        routeService.copyRoute(10L, "COPY", "副本", 30L);
+
+        ArgumentCaptor<MesProRouteVersionDO> updates = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(routeVersionMapper).updateById(updates.capture());
+        JSONObject copied = JSON.parseObject(updates.getValue().getRouteSnapshotJson());
+        assertEquals(0, new BigDecimal("1.25").compareTo(
+                copied.getJSONObject("configSnapshots").getBigDecimal("lossCoefficient")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "0.9"})
+    void copyRoute_rejectsInvalidExplicitLossCoefficient(String value) {
+        MesProRouteVersionDO source = prepareMaterialCopy("""
+                [{"routeProcessId":101,"inputMaterialIds":[],"outputMaterialIds":[]}]
+                """);
+        JSONObject sourceSnapshot = JSON.parseObject(source.getRouteSnapshotJson());
+        sourceSnapshot.getJSONObject("configSnapshots").put("lossCoefficient", JSON.parse(value));
+        source.setRouteSnapshotJson(JSON.toJSONString(sourceSnapshot,
+                com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue));
+
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> routeService.copyRoute(10L, "COPY", "副本", 30L));
+        verify(platformAdapter, org.mockito.Mockito.never())
+                .recordActiveRegistered(any(), any(), any());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "{}", "{\"inputMaterialIds\":[]}", "{\"outputMaterialIds\":[]}",

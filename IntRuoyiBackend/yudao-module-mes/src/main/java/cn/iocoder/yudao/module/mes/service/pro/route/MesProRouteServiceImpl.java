@@ -1322,6 +1322,9 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             return null;
         }
         JSONObject reusableConfigSnapshots = new JSONObject(true);
+        if (sourceConfigSnapshots.containsKey("lossCoefficient")) {
+            reusableConfigSnapshots.put("lossCoefficient", MesRouteLossCoefficient.read(sourceConfigSnapshots));
+        }
         if (sourceConfigSnapshots.containsKey(BATCH_RECORD_ATTACHMENT_OWNERS_KEY)) {
             Object owners = sourceConfigSnapshots.get(BATCH_RECORD_ATTACHMENT_OWNERS_KEY);
             if (!(owners instanceof JSONArray)) {

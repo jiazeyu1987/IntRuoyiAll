@@ -199,6 +199,9 @@
             placeholder="请描述不合格现象、发生环节及相关情况"
           />
         </el-form-item>
+        <el-form-item label="签名凭据" required>
+          <SignatureCredentialInput v-model="entryForm.signaturePassword" :disabled="createLoading" />
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="closeCreateDialog">取消</el-button>
@@ -218,6 +221,7 @@
 </template>
 
 <script setup lang="ts">
+import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
@@ -377,7 +381,7 @@ const entryActiveOrderId = computed<number | undefined>(() => {
 })
 const autoCreate = computed(() => route.query.autoCreate === '1')
 const canCreateReview = computed(() => hasPermission(['mes:pro-edhr-nonconformance-review:create']))
-const entryForm = reactive({ nonconformanceReason: '', qaReviewerUserId: undefined as string | number | undefined })
+const entryForm = reactive({ signaturePassword: '', nonconformanceReason: '', qaReviewerUserId: undefined as string | number | undefined })
 const unassignedReviewerId = ref<string | number>()
 const assigningReviewer = ref(false)
 const isAssignedQaReviewer = (review?: EdhrNonconformanceReviewRespVO) => {
@@ -414,6 +418,7 @@ let reviewContextGeneration = 0
 let listRequestSequence = 0
 let createContextGeneration = 0
 const invalidateCreateContext = () => {
+  entryForm.signaturePassword = ''
   createContextGeneration++
   listRequestSequence++
   listLoading.value = false
@@ -690,6 +695,7 @@ const openCreateDialog = async () => {
 const closeCreateDialog = () => {
   createDialogVisible.value = false
   selectedActiveOrderId.value = undefined
+  entryForm.signaturePassword = ''
   entryForm.nonconformanceReason = ''
   entryForm.qaReviewerUserId = undefined
 }
@@ -730,6 +736,10 @@ const submitCreateReview = async () => {
     message.error('不合格原因不能为空。')
     return
   }
+  if (!entryForm.signaturePassword.trim()) {
+    message.error('请输入本人签名凭据。')
+    return
+  }
   const generation = reviewContextGeneration
   const createGeneration = createContextGeneration
   const isCurrent = () => generation === reviewContextGeneration &&
@@ -742,7 +752,8 @@ const submitCreateReview = async () => {
     const review = await createNonconformanceReview({
       activeOrderId: selectedActiveOrderId.value,
       qaReviewerUserId: entryForm.qaReviewerUserId,
-      nonconformanceReason: reason
+      nonconformanceReason: reason,
+      signaturePassword: entryForm.signaturePassword.trim()
     }, { ignoreErrorMessage: true, isRequestContextCurrent: isCurrent , isSuccessReceiptContextCurrent: (() => { const receiptSessionKey = approvalInvalidation.syncSession().key; return () => approvalInvalidation.isCurrent(receiptSessionKey) })()})
     writeSucceeded = true
     approvalInvalidation.publishEdhrSuccess(approvalEvent)

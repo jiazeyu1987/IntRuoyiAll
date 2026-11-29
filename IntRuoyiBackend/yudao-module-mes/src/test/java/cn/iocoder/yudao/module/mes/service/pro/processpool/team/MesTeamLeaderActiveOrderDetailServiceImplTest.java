@@ -673,7 +673,9 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         stubSignatureProjection();
         when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
                 row(9101L, 5001L, 6001L, "粗洗", "100", null, null, null, null, null)));
-        when(pqcTaskMapper.selectListByActiveOrderId(8101L)).thenReturn(List.of(signaturePqcTask(4101L, 8869L), signaturePqcTask(4102L, 8872L)));
+        when(pqcTaskMapper.selectListByActiveOrderId(8101L)).thenReturn(List.of(
+                signaturePqcTask(4101L, 8869L), signaturePqcTask(4102L, 8872L),
+                signaturePqcTask(4103L, null).setTaskStatus(MesPqcInspectionTaskDO.TASK_STATUS_PENDING)));
         when(detailReadMapper.selectEventPartiesByEventIds(List.of(8869L, 8872L))).thenReturn(List.of(
                 new MesTeamLeaderActiveOrderEventPartyReadDO().setEventId(8869L).setSubmitterName("PQC甲")
                         .setSubmitterSignatureId(18869L).setReviewerSignatureId(28869L).setReviewerName("PQC组长"),
@@ -694,6 +696,42 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         org.mockito.Mockito.verify(submissionSignatureIdentityReader).read(18869L, 8869L, 8101L, "PQC_SUBMIT");
         org.mockito.Mockito.verify(submissionSignatureIdentityReader, org.mockito.Mockito.never())
                 .read(18872L, 8872L, 8101L, "PQC_SUBMIT");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 3})
+    void ncrSignatureProjectionKeepsCreationFactWithOnlyUnsubmittedPqcTasks(int pendingTaskCount) {
+        stubSignatureProjection();
+        when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
+                row(9101L, 5001L, 6001L, "粗洗", "100", null, null, null, null, null)));
+        when(pqcTaskMapper.selectListByActiveOrderId(8101L)).thenReturn(
+                java.util.stream.IntStream.range(0, pendingTaskCount)
+                        .mapToObj(index -> signaturePqcTask(4101L + index, null)
+                                .setTaskStatus(MesPqcInspectionTaskDO.TASK_STATUS_PENDING)
+                                .setActualInspectionQuantity(null))
+                        .toList());
+        when(operationAuditEventMapper.selectSuccessfulListByActiveOrderId(8101L)).thenReturn(List.of(
+                MesProEdhrOperationAuditEventDO.builder()
+                        .id(8801L).objectType("NONCONFORMANCE_REVIEW").objectId("144")
+                        .operationType("NONCONFORMANCE_REVIEW_CREATE").actionName("创建不合格评审")
+                        .actorUserId(3001L).actorUsername("发起人").resultStatus("SUCCESS")
+                        .afterSummaryHash("ncr-create-fixture-snapshot")
+                        .metadataJson("{\"activeOrderId\":8101,\"signatureId\":67256}")
+                        .occurredAt(LocalDateTime.of(2026, 11, 29, 12, 44)).build()));
+
+        var detail = service.getArchivedSignatureDetail(8101L, 67256L);
+
+        assertTrue(detail.getPqcSubmissions().isEmpty());
+        assertTrue(detail.getProcesses().get(0).getSubmissions().isEmpty());
+        assertEquals(1, detail.getOperationFacts().size());
+        var fact = detail.getOperationFacts().get(0);
+        assertEquals("NONCONFORMANCE_REVIEW_CREATE", fact.getOperationType());
+        assertEquals(67256L, fact.getSignatureId());
+        assertEquals(3001L, fact.getActorUserId());
+        org.mockito.Mockito.verify(detailReadMapper, org.mockito.Mockito.never())
+                .selectEventPartiesByEventIds(anyList());
+        org.mockito.Mockito.verify(eventMapper, org.mockito.Mockito.never()).selectBatchIds(anyList());
+        org.mockito.Mockito.verifyNoInteractions(signatureQueryService);
     }
 
     @Test

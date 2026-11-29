@@ -234,6 +234,7 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
     @Transactional(rollbackFor = Exception.class)
     public MesProEdhrNonconformanceReviewRespVO create(MesProEdhrNonconformanceReviewCreateReqVO reqVO) {
         String reason = requireText(reqVO.getNonconformanceReason());
+        requireText(reqVO.getSignaturePassword());
         if (reqVO.getActiveOrderId() != null) {
             unifiedAudit.acquireLedgerLock();
             return createFromActiveOrder(reqVO, reason);
@@ -367,17 +368,22 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
                     .setStatus(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_FROZEN));
         }
         requireWorkOrderUpdate(workOrder.getId(), true);
+        Long actorId = SecurityFrameworkUtils.getLoginUserId();
+        String aggregateHash = buildCreateAggregateHash(review, activeOrder.getId(), actorId);
+        Long signatureId = signatureService.recordNonconformanceReviewCreateSignature(
+                actorId, review.getId(), requireText(reqVO.getSignaturePassword()), reason, aggregateHash);
+        ElectronicSignatureRecordDO signature = requireCreationSignature(review, signatureId, false, aggregateHash);
         recordReviewOperation("NONCONFORMANCE_REVIEW_CREATE", "创建不合格评审", review, activeOrder.getId(),
-                null, now, null, null, null, null, null, null, null);
+                null, now, signatureId, null, null, null, null, "电子签名#" + signatureId, null);
         MesProEdhrNonconformanceReviewDO persisted = requireAuditRow(reviewMapper.selectByIdForUpdate(review.getId()));
         MesProEdhrBatchExecutionDO afterBatch = batch == null ? null
                 : requireAuditRow(batchExecutionMapper.selectByIdForUpdate(batch.getId()));
         MesProWorkOrderDO afterWorkOrder = requireAuditRow(workOrderMapper.selectByIdForUpdate(workOrder.getId()));
         GxpAuditStateEnvelope after = withAffectedState(dispositionAuditState(persisted,
-                afterBatch == null ? null : afterBatch.getStatus(), afterWorkOrder.getTemporaryFrozen(), null, null, null),
+                afterBatch == null ? null : afterBatch.getStatus(), afterWorkOrder.getTemporaryFrozen(), null, null, signature),
                 captureAffectedState(persisted, requireAuditRow(activeOrderMapper.selectByIdForUpdate(activeOrder.getId())), afterBatch, afterWorkOrder,
                         null, new DispositionAuditTargets(null, null, null, null), null));
-        appendUnsignedCreationAudit(before, after, persisted);
+        appendActiveOrderCreationAudit(before, after, persisted, signature);
         return toResp(review);
     }
 
@@ -952,9 +958,9 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
                 .objectVersion("sha256:" + DigestUtil.sha256Hex(canonical)).canonicalJson(canonical).build();
     }
 
-    private void appendUnsignedCreationAudit(GxpAuditStateEnvelope before, GxpAuditStateEnvelope after,
-            MesProEdhrNonconformanceReviewDO review) {
-        String operation = "mes.nonconformance.active-order.create";
+    private void appendActiveOrderCreationAudit(GxpAuditStateEnvelope before, GxpAuditStateEnvelope after,
+            MesProEdhrNonconformanceReviewDO review, ElectronicSignatureRecordDO signature) {
+        String operation = "mes.nonconformance.create";
         Map<String, Object> identity = new TreeMap<>();
         identity.put("tenantId", TenantContextHolder.getRequiredTenantId().toString());
         identity.put("operationId", operation);
@@ -964,6 +970,8 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
         addDispositionRelation(links, "ACTIVE_ORDER", review.getActiveOrderId());
         addDispositionRelation(links, "WORK_ORDER", review.getWorkOrderId());
         addDispositionRelation(links, "BATCH_EXECUTION", review.getBatchExecutionId());
+        links.add(new GxpAuditRelation("SIGNATURE", "ELECTRONIC_SIGNATURE", auditId(signature.getId()),
+                signature.getSubjectVersion(), signature.getContentHash()));
         unifiedAudit.append(GxpAuditCommand.builder().eventSchemaVersion(2).operationId(operation)
                 .subjectId(auditId(review.getId())).subjectVersion(after.getObjectVersion())
                 .reason(review.getNonconformanceReason()).reasonSource("USER").resultStatus("SUCCESS")
@@ -971,7 +979,9 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
                 .idempotencyKey("GXP2:" + DigestUtil.sha256Hex(JsonUtils.toJsonString(identity)))
                 .sourceType("SERVICE_METHOD")
                 .sourceLocator(MesProEdhrNonconformanceReviewServiceImpl.class.getName() + "#create")
-                .links(links).evidences(List.of()).build());
+                .signatureRecordId(auditId(signature.getId())).signatureContentHash(signature.getContentHash())
+                .links(links).evidences(List.of(new GxpAuditEvidence("SIGNATURE", auditId(signature.getId()),
+                        signature.getSubjectVersion(), signature.getContentHash(), "NONCONFORMANCE_REVIEW_CREATE"))).build());
     }
 
     private void appendDispositionAudit(GxpAuditStateEnvelope before, GxpAuditStateEnvelope after,
@@ -1014,8 +1024,8 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
                         signature.getSubjectVersion(), signature.getContentHash(), "QA_DISPOSITION"))).build());
     }
 
-    private void appendCreationAudit(MesProEdhrNonconformanceReviewDO review, Long signatureId,
-                                     boolean batchRejection, String aggregateHash) {
+    private ElectronicSignatureRecordDO requireCreationSignature(MesProEdhrNonconformanceReviewDO review,
+            Long signatureId, boolean batchRejection, String aggregateHash) {
         String action = batchRejection ? "NONCONFORMANCE_REJECT" : "NONCONFORMANCE_REVIEW_CREATE";
         String subject = MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(
                 batchRejection ? review.getBatchExecutionId() : 0L, action,
@@ -1054,6 +1064,13 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
                 || !Objects.equals(verification.storedEvidenceHash(), verification.calculatedEvidenceHash())) {
             throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
         }
+        return signature;
+    }
+
+    private void appendCreationAudit(MesProEdhrNonconformanceReviewDO review, Long signatureId,
+                                     boolean batchRejection, String aggregateHash) {
+        String action = batchRejection ? "NONCONFORMANCE_REJECT" : "NONCONFORMANCE_REVIEW_CREATE";
+        ElectronicSignatureRecordDO signature = requireCreationSignature(review, signatureId, batchRejection, aggregateHash);
         GxpAuditStateEnvelope after = dispositionAuditState(review,
                 review.getBatchExecutionId() == null ? null : MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_FROZEN,
                 true, null, null, signature);

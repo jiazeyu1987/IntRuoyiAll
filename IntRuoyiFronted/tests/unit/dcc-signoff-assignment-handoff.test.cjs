@@ -3,6 +3,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm')
 const ts = require('typescript'), vue = require('vue')
 const { parse, compileScript } = require('vue/compiler-sfc')
+const { body } = require('./dcc-detail-read-test-loader.cjs')
 const root = path.join(__dirname, '../../src/views/dcc/controlled-file/detail')
 const ast = name => ts.createSourceFile(name, parse(fs.readFileSync(path.join(root, name), 'utf8')).descriptor.scriptSetup.content,
   ts.ScriptTarget.Latest, true)
@@ -28,15 +29,27 @@ const settle = async () => { await vue.nextTick(); await Promise.resolve(); awai
 function handoff() {
   const navigation = deferred(), reload = deferred(), requests = [], successes = []
   let reloads = 0, saved
-  const task = { id: 'department-task', taskDefinitionKey: 'MATRIX_REVIEW', assigneeUserId: 'leader' }
+  const task = { id: 'department-task', taskDefinitionKey: 'MATRIX_REVIEW', assigneeUserId: 'leader', processInstanceId: 'round-1' }
   const env = { computed: vue.computed, approvalTodoTask: vue.ref(task), signoffAssignmentState: vue.ref(undefined),
-    fileDetail: vue.ref({ id: '101' }), isExternalReviewProcess: vue.ref(false), isApprovalUploadHandlingPage: vue.ref(true),
+    ...body, controlledFileId: vue.ref('101'), detailLoadSequence: 1,
+    workingBrowserLoadedContext: vue.ref({ sequence: 1 }),
+    route: { query: { taskId: task.id, processInstanceId: 'round-1' } },
+    viewerMode: vue.ref(false), canUploadApplicantTrainingRecord: vue.ref(false),
+    approvalProgressScope: vue.ref({ fileId: '101', bpmRound: 'round-1', applicationType: 'UPLOAD' }),
+    buildDccControlledFilePreviewSource: (id, context) => ({ id, context }),
+    fileDetail: vue.ref({ id: '101', versionNo: 'A/1', processInstanceId: 'round-1', changeType: 'NEW' }),
+    isExternalReviewProcess: vue.ref(false), isApprovalUploadHandlingPage: vue.ref(true),
     syncStageProgress: () => {}, message: { success: text => successes.push(text) },
     returnToCompletedTaskInbox: () => navigation.promise,
     reloadAll: () => { reloads++; return reload.promise } }
-  evaluate(['isSignoffTask', 'signoffReadyForReview', 'isActualSignoffReviewPage',
+  env.isWorkingBrowserDetailCurrent = vue.computed(() => Boolean(env.workingBrowserLoadedContext.value && env.fileDetail.value))
+  evaluate(['isSignoffTask', 'signoffReadyForReview', 'isActualSignoffReviewPage', 'resolveDetailBodyReadContext', 'detailBodyPreviewState',
     'handleSignoffAssignmentState', 'handleSignoffAssignmentSaved'].map(name => declaration(parent, name)).join('\n')
-    + '\nglobalThis.page = { isActualSignoffReviewPage, handleSignoffAssignmentState, handleSignoffAssignmentSaved }', env)
+    + '\nglobalThis.page = { isActualSignoffReviewPage, handleSignoffAssignmentState, handleSignoffAssignmentSaved, detailBodyPreviewState }', env)
+  const obsoleteReads = []
+  const stopBody = vue.watch(() => env.page.detailBodyPreviewState.value.context, context => {
+    if (context?.intent === 'APPROVAL_HISTORY') obsoleteReads.push(context)
+  }, { flush: 'sync' })
 
   const descriptor = parse(fs.readFileSync(path.join(root, 'SupervisorReviewActions.vue'), 'utf8')).descriptor
   const module = { exports: {}, require: name => {
@@ -68,9 +81,11 @@ function handoff() {
     if (name === 'saved') saved = env.page.handleSignoffAssignmentSaved()
   } }
   evaluate(declaration(child, 'onSaved') + '\nglobalThis.saved = onSaved', assignment)
-  return { env, requests, successes, navigation, reload, app, get reloads() { return reloads },
+  return { env, requests, obsoleteReads, stopBody, successes, navigation, reload, app, get reloads() { return reloads },
     saved: () => saved, complete: () => assignment.saved(event),
     refreshForSigner: user => {
+      env.workingBrowserLoadedContext.value = { sequence: env.detailLoadSequence }
+      env.fileDetail.value = { id: '101', versionNo: 'A/1', processInstanceId: 'round-1', changeType: 'NEW' }
       env.approvalTodoTask.value = { ...task, assigneeUserId: user }
       env.signoffAssignmentState.value = { fileId: '101', taskId: task.id, assigned: true }
     } }
@@ -84,11 +99,12 @@ test('successful assignment does not mount review actions with the leader task w
     assert.equal(h.env.approvalTodoTask.value, null)
     assert.equal(h.env.signoffAssignmentState.value, undefined)
     assert.equal(h.requests.length, 0, '不能以旧负责人身份请求实际会签就绪检查')
+    assert.deepEqual(h.obsoleteReads, [], '不能把刚指派成功的旧任务降为历史上下文重新读取正文/申请')
     assert.equal(h.successes.length, 1)
     h.navigation.resolve(true)
     await h.saved()
     assert.equal(h.reloads, 0)
-  } finally { h.app.unmount() }
+  } finally { h.stopBody(); h.app.unmount() }
 })
 
 test('direct-detail assignment waits for reload and the actual recipient still gets readiness checks', async () => {
@@ -105,7 +121,7 @@ test('direct-detail assignment waits for reload and the actual recipient still g
     h.refreshForSigner('recipient')
     await settle()
     assert.deepEqual(h.requests, [{ fileId: '101', taskId: 'department-task' }])
-  } finally { h.app.unmount() }
+  } finally { h.stopBody(); h.app.unmount() }
 })
 
 test('self assignment also requires a fresh task read before enabling independent review', async () => {
@@ -121,5 +137,5 @@ test('self assignment also requires a fresh task read before enabling independen
     await settle()
     assert.equal(h.env.page.isActualSignoffReviewPage.value, true)
     assert.equal(h.requests.length, 1, '刷新后本人仍可独立会签，不能禁掉正常就绪检查')
-  } finally { h.app.unmount() }
+  } finally { h.stopBody(); h.app.unmount() }
 })

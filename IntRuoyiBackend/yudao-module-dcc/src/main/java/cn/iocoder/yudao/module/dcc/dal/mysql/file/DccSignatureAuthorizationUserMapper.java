@@ -38,7 +38,9 @@ public interface DccSignatureAuthorizationUserMapper {
             .like(request.getMobile()!=null&&!request.getMobile().isBlank(),"u.mobile",request.getMobile())
             .eq(request.getStatus()!=null,"u.status",request.getStatus());
         String name=displayName("u");
-        String user="CASE WHEN ("+name+")='' THEN CONCAT('用户#',u.id) WHEN TRIM(COALESCE(u.username,''))<>'' AND BINARY TRIM(u.username)<>BINARY ("+name+") THEN CONCAT("+name+",' (',TRIM(u.username),')') ELSE "+name+" END";
+        // Explicit binary casts preserve case-sensitive labels and avoid the SQL parser timeout
+        // triggered by unary BINARY around a nested CASE during tenant interception.
+        String user="CASE WHEN ("+name+")='' THEN CONCAT('用户#',u.id) WHEN TRIM(COALESCE(u.username,''))<>'' AND CAST(TRIM(u.username) AS BINARY)<>CAST(("+name+") AS BINARY) THEN CONCAT("+name+",' (',TRIM(u.username),')') ELSE "+name+" END";
         ListFilterQueryUtils.apply(request,wrapper,java.util.Map.ofEntries(
             java.util.Map.entry("user",text(user)),java.util.Map.entry("username",text("u.username")),
             java.util.Map.entry("deptName",text("d.name")),java.util.Map.entry("mobile",text("u.mobile")),

@@ -401,11 +401,15 @@ public class DccControlledFileLogQueryServiceImpl implements DccControlledFileLo
                 ? null : eventMap.get(accessLog.getAccessEventId());
         Long controlledFileId = firstNonNull(accessLog.getControlledFileId(),
                 event != null ? event.getControlledFileId() : null);
-        DccControlledFileDO file = fileMap.get(controlledFileId);
+        // Boundary access records legitimately have no controlled file; an empty Map.of rejects null keys.
+        DccControlledFileDO file = controlledFileId == null ? null : fileMap.get(controlledFileId);
         Long userId = firstNonNull(accessLog.getUserId(), event != null ? event.getUserId() : null);
         String actionType = firstNotBlank(accessLog.getActionType(), event != null ? event.getAccessType() : null);
         String result = firstNotBlank(accessLog.getResult(), event != null ? event.getResult() : null);
-        LocalDateTime occurredAt = event != null ? event.getOccurredAt() : accessLog.getCreateTime();
+        // The event source contract is UTC, while the log VO's LocalDateTime serializer uses the JVM zone.
+        // Preserve that instant for both old and newly written events; base createTime is already local.
+        LocalDateTime occurredAt = event != null ? event.getOccurredAt().atOffset(java.time.ZoneOffset.UTC)
+                .atZoneSameInstant(java.time.ZoneId.systemDefault()).toLocalDateTime() : accessLog.getCreateTime();
         String actionLabel = label(ACCESS_ACTION_LABELS, actionType);
         String resultLabel = label(ACCESS_RESULT_LABELS, result);
         DccControlledFileLogRespVO row = newRow(TYPE_CONTROLLED_FILE_AUDIT, accessLog.getId(), occurredAt,

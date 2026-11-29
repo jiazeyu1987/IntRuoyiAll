@@ -64,3 +64,38 @@ test('Panel wires display validation into real viewer before selecting evidence'
  const template = require('vue/compiler-sfc').parse(fs.readFileSync(path.join(base, 'ActiveOrderSubmissionDetailPanel.vue'), 'utf8')).descriptor.template.content
  assert.match(template, /<el-alert v-if="signatureEvidenceViewer.state.error" :title="signatureEvidenceViewer.state.error"/)
 })
+
+test('NCR creation signature opens through panel validation without upgrading local verification', async () => {
+ const ast = ts.createSourceFile('panel.ts', panel, ts.ScriptTarget.Latest, true)
+ const declaration = ast.statements.filter(ts.isVariableStatement).flatMap(s => [...s.declarationList.declarations]).find(d => d.name.getText(ast) === 'signatureEvidenceViewer')
+ const callback = declaration.initializer.arguments[2]
+ const { signatureVerificationDisplay } = loadModule('activeOrderSignatureVerificationDisplay.ts')
+ const { verificationStatusLabel } = loadModule('activeOrderDisplayLabels.ts')
+ const validate = Function('signatureActionLabel', 'signatureAuthenticationLabel', 'verificationStatusLabel', 'signatureVerificationDisplay', 'formatDateTime', ts.transpileModule('return ' + callback.getText(ast), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText)(action, auth, verificationStatusLabel, signatureVerificationDisplay, () => '签署时间')
+ // Diagnostic dimensions from NCR144; a renderer fixture, not a signed business record.
+ const result = {
+  activeOrderId: 1009200686,
+  evidence: { id: 67256, moduleCode: 'MES', actionCode: 'NONCONFORMANCE_REVIEW_CREATE', authenticationMethod: 'SESSION_PLUS_PIN', verificationStatus: 'VALID', signedAt: 1795927408000, identityDomain: null, formatVersion: 'V1', identitySnapshotStatus: 'MISSING', imageState: 'LEGACY_MISSING' },
+  verification: { signatureId: 67256, verificationStatus: 'VALID', verificationScope: 'LOCAL_DIGEST_TIME_AND_CREATION_AUDIT', digestStatus: 'CONSISTENT', timeConsistencyStatus: 'CONSISTENT', timeSource: 'SERVER_CLOCK', timeTrustStatus: 'NOT_BOUND', auditBindingStatus: 'DEVELOPMENT_DISABLED', reasonCodes: ['GXP_AUDIT_DEVELOPMENT_DISABLED', 'IDENTITY_SNAPSHOT_MISSING'] }
+ }
+ const before = JSON.stringify(result)
+ const viewer = exportsObject.createActiveOrderSignatureEvidenceViewer(() => ({ scope: 'NCR_REVIEW', identity: 144, activeOrderId: 1009200686 }), async () => result, validate)
+ await viewer.open(67256)
+ assert.equal(viewer.state.error, '')
+ assert.equal(viewer.state.selected, result)
+ assert.equal(viewer.state.loading, false)
+ assert.equal(action(result.evidence), '创建不合格评审')
+ assert.equal(JSON.stringify(result), before)
+ const display = signatureVerificationDisplay(result.verification)
+ assert.equal(display.label, '摘要与时间核验通过（审计已停用）')
+ assert.equal(display.type, 'warning')
+ assert.match(display.scope, /本地摘要/)
+ assert.match(display.audit, /已停用/)
+ assert.match(display.timeTrust, /未绑定/)
+ assert.match(display.reasons, /签时姓名快照未记录/)
+ result.evidence.actionCode = 'UNREGISTERED_NCR_ACTION'
+ await viewer.open(67256)
+ assert.equal(viewer.state.selected, undefined)
+ assert.equal(viewer.state.loading, false)
+ assert.match(viewer.state.error, /签名业务动作缺少中文描述：UNREGISTERED_NCR_ACTION/)
+})

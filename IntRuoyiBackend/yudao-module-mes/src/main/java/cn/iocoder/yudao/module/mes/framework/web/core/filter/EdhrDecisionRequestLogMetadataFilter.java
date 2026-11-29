@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
 import cn.iocoder.yudao.framework.web.config.WebProperties;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.MesProEdhrReleaseController;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.MesProEdhrNonconformanceReviewController;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrNonconformanceReviewCreateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrNonconformanceReviewDisposeReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrReleaseRejectReqVO;
 import jakarta.servlet.FilterChain;
@@ -42,6 +43,8 @@ public final class EdhrDecisionRequestLogMetadataFilter extends OncePerRequestFi
                 endpoint(properties, MesProEdhrReleaseController.class, "reject", MesProEdhrReleaseRejectReqVO.class, users),
                 endpoint(properties, MesProEdhrNonconformanceReviewController.class, "dispose",
                         MesProEdhrNonconformanceReviewDisposeReqVO.class, profiles),
+                endpoint(properties, MesProEdhrNonconformanceReviewController.class, "create",
+                        MesProEdhrNonconformanceReviewCreateReqVO.class, profiles),
                 endpoint(properties, cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.MesFrontlineDeviceAccountController.class,
                         "changeEmployeeSignaturePassword",
                         cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesEmployeeSignaturePasswordChangeReqVO.class, frontline));

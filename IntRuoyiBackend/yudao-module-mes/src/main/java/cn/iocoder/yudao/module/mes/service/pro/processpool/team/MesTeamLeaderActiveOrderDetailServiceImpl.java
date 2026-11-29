@@ -1047,7 +1047,10 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 loadEventParties(activeOrderId, tasks);
         if (signatureId != null) {
             tasks = tasks.stream().filter(task -> {
-                var party = eventPartiesById.get(task.getSubmittedEventId());
+                Long submittedEventId = task.getSubmittedEventId();
+                // A pending task has no submission and cannot own the requested signature.
+                if (submittedEventId == null) return false;
+                var party = eventPartiesById.get(submittedEventId);
                 return party != null && (Objects.equals(signatureId, party.getSubmitterSignatureId())
                         || Objects.equals(signatureId, party.getReviewerSignatureId())
                         || (revisionEventId != null && Objects.equals(revisionEventId, party.getEventId())));

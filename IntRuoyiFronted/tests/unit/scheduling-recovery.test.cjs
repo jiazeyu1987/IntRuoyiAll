@@ -111,17 +111,17 @@ test('calendar: rule failure invalidates task totals and prevents saving default
 
 test('calendar: late day results and late failures cannot replace the selected date', async () => {
   const pending = [], state = { dayDetail: ref(), detailLoading: ref(false), detailErrorMessage: ref(''), calendarRecoveryState: ref() }
-  const h = handlers('task/calendar', ['loadDayDetail'], 'let detailRequestSerial = 0', {
+  const h = handlers('task/calendar', ['loadDayDetail', 'validateDayDetailWorkOrderQuantities', 'requireWorkOrderQuantity'], 'let detailRequestSerial = 0', {
     ...state, normalizeDate: (x) => x, clearCalendarRecovery() {},
     buildCalendarRecoveryState: () => ({ title: '加载失败' }),
     ProScheduleCalendarApi: { getDayDetail: () => { const d = deferred(); pending.push(d); return d.promise } }
   })
   const first = h.loadDayDetail('2026-11-26'), second = h.loadDayDetail('2026-11-27')
-  pending[1].resolve({ date: '2026-11-27' }); await second
-  pending[0].resolve({ date: '2026-11-26' }); await first
+  pending[1].resolve({ date: '2026-11-27', workshops: [] }); await second
+  pending[0].resolve({ date: '2026-11-26', workshops: [] }); await first
   assert.equal(state.dayDetail.value.date, '2026-11-27')
   const third = h.loadDayDetail('2026-11-26'), fourth = h.loadDayDetail('2026-11-28')
-  pending[3].resolve({ date: '2026-11-28' }); await fourth
+  pending[3].resolve({ date: '2026-11-28', workshops: [] }); await fourth
   pending[2].reject(new Error('500')); await third
   assert.equal(state.dayDetail.value.date, '2026-11-28')
   assert.equal(state.detailErrorMessage.value, '')

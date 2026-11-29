@@ -30,7 +30,8 @@ public class MesProEdhrNonconformanceReviewCreateReqVO {
     @NotBlank(message = "不合格原因不能为空")
     private String nonconformanceReason;
 
-    @Schema(description = "兼容旧来源入口的电子签名密码；ACTIVE_ORDER 创建不需要")
+    @NotBlank(message = "电子签名凭据不能为空")
+    @Schema(description = "发起人电子签名凭据", requiredMode = Schema.RequiredMode.REQUIRED)
     private String signaturePassword;
 
     @Schema(description = "备注")

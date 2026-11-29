@@ -94,6 +94,7 @@ public class MesProEdhrNonconformanceReviewController {
     }
 
     @PostMapping("/create")
+    @ApiAccessLog(requestEnable = false)
     @Operation(summary = "创建 eDHR 不合格评审单并冻结批次")
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-nonconformance-review:create')")
     public CommonResult<MesProEdhrNonconformanceReviewRespVO> create(

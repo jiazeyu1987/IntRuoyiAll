@@ -40,9 +40,8 @@ def test_current_post_commit_trace_transactions_have_independent_registered_oper
     ("edhr.field-save-evidence.create", "recordFieldChangeDraftSave", "NONE", "ABSENT_TO_PRESENT"),
     ("edhr.field-save-evidence.bind", "attachFieldChangeSignature", "NONE", "PRESENT_TO_PRESENT"),
     ("mes.production-report.correct", "correct", "REQUIRED", "PRESENT_TO_PRESENT"),
-    ("mes.nonconformance.active-order.create", "create", "NONE", "ABSENT_TO_PRESENT"),
 ])
-def test_current_projection_correction_and_unsigned_ncr_operations_are_registered(operation, method, signature, state):
+def test_current_projection_and_correction_operations_are_registered(operation, method, signature, state):
     policy = yaml.safe_load((ROOT / "IntRuoyiBackend/config/gxp-audit-policy.yaml").read_text(encoding="utf-8"))
     operations = {row["operationId"]: row for row in policy["operations"]}
     assert operation in operations

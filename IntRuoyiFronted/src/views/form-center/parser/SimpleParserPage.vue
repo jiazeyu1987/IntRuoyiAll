@@ -470,7 +470,36 @@
       @closed="focusIssue"
     >
       <template v-if="publishPreview">
+        <el-alert
+          v-for="(warning, index) in publishPreview.warnings"
+          :key="`directory-warning-${index}`"
+          :title="warning"
+          type="warning"
+          :closable="false"
+          show-icon
+        />
+        <el-alert
+          v-for="(unmatched, index) in publishPreview.unmatchedMaterials"
+          :key="`unmatched-material-${index}`"
+          :title="unmatched"
+          type="warning"
+          :closable="false"
+          show-icon
+        />
         <el-tabs v-model="previewTab">
+          <el-tab-pane :label="`物料（${publishPreview.materialRows?.length || 0}）`" name="material">
+            <el-table :data="publishPreview.materialRows" max-height="350">
+              <el-table-column label="所属工序" min-width="130">
+                <template #default="{ row }">{{ processes[row.processIndex]?.value.name }}</template>
+              </el-table-column>
+              <el-table-column label="方向" width="90">
+                <template #default="{ row }">{{ row.direction === 'inputs' ? '输入物料' : '输出物料' }}</template>
+              </el-table-column>
+              <el-table-column label="物料编码" prop="code" min-width="160" />
+              <el-table-column label="识别名称" prop="sourceName" min-width="150" />
+              <el-table-column label="目录名称（实际绑定）" prop="name" min-width="160" />
+            </el-table>
+          </el-tab-pane>
           <el-tab-pane :label="`工序（${publishPreview.processRows.length}）`" name="process"
             ><el-table :data="publishPreview.processRows" max-height="350"
               ><el-table-column label="操作" width="85"

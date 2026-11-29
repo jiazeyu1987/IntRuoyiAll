@@ -43,6 +43,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.never;
@@ -58,7 +59,7 @@ public class DccControlledFileLogQueryServiceTest extends BaseDbUnitTest {
         org.apache.ibatis.plugin.Interceptor mysqlTextCasts() { return new MysqlTextCasts(); }
     }
 
-    /** H2's MySQL mode truncates unqualified CHAR casts to one character; MySQL does not. */
+    /** H2 needs VARCHAR casts and has no MySQL charset/collation syntax; this adapter cannot verify collations. */
     @org.apache.ibatis.plugin.Intercepts(@org.apache.ibatis.plugin.Signature(
             type = org.apache.ibatis.executor.statement.StatementHandler.class, method = "prepare",
             args = {java.sql.Connection.class, Integer.class}))
@@ -68,9 +69,17 @@ public class DccControlledFileLogQueryServiceTest extends BaseDbUnitTest {
             var handler = (org.apache.ibatis.executor.statement.StatementHandler) invocation.getTarget();
             var bound = handler.getBoundSql();
             org.apache.ibatis.reflection.SystemMetaObject.forObject(bound).setValue("sql",
-                    bound.getSql().replace(" AS CHAR)", " AS VARCHAR)"));
+                    bound.getSql().replace(" AS CHAR)", " AS VARCHAR)")
+                            .replace("CONVERT(", "CAST(").replace(" USING utf8mb4)", " AS VARCHAR)")
+                            .replace(" COLLATE utf8mb4_bin", ""));
             return invocation.proceed();
         }
+    }
+
+    /** H2-only equivalent of MySQL CONVERT_TZ, using zone rules rather than a fixed offset. */
+    public static LocalDateTime convertTimeZone(LocalDateTime value, String from, String to) {
+        return value == null ? null : value.atZone(java.time.ZoneId.of(from))
+                .withZoneSameInstant(java.time.ZoneId.of(to)).toLocalDateTime();
     }
 
     @Resource
@@ -107,6 +116,7 @@ public class DccControlledFileLogQueryServiceTest extends BaseDbUnitTest {
         // Fixtures predate tenant interception and intentionally use the schema default tenant 0.
         cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(0L);
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        jdbc.execute("CREATE ALIAS IF NOT EXISTS CONVERT_TZ FOR 'cn.iocoder.yudao.module.dcc.service.log.DccControlledFileLogQueryServiceTest.convertTimeZone'");
         jdbc.execute("CREATE ALIAS IF NOT EXISTS JSON_QUOTE FOR 'cn.iocoder.yudao.module.dcc.service.log.DccControlledFileLogQueryServiceTest.jsonQuote'");
         jdbc.execute("CREATE TABLE IF NOT EXISTS system_users(id BIGINT PRIMARY KEY,nickname VARCHAR(128),tenant_id BIGINT,deleted INT)");
         for (Long id : List.of(100L,101L,1999L,2001L,2002L,2003L,2004L,2101L,2102L,2201L,2209L,2210L,2298L,2299L,2401L)) {
@@ -455,6 +465,132 @@ public class DccControlledFileLogQueryServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void getLogPage_keepsUnboundBoundaryRecordsOnEntireAndMixedPagesWithoutInventingFileLinks() {
+        var file = insertControlledFile(9100L, "BOUND-9100", "Bound file", "A/1");
+        var day = LocalDateTime.of(2026, 11, 29, 0, 0);
+        for (int i = 0; i < 73; i++) {
+            var log = DccControlledFileAccessLogDO.builder()
+                    .controlledFileId(i < 60 ? file.getId() : null)
+                    .fileVersionNo(i < 60 ? "A/1" : null)
+                    .userId(2201L).actionType(i < 60 ? "DOWNLOAD" : i % 2 == 0 ? "TEMP_FILE" : "UPLOAD")
+                    .purpose(i < 60 ? "CONTROLLED_DOWNLOAD" : "UPLOAD_TEMPORARY_FILE")
+                    .result(i < 60 ? "ALLOWED" : "REQUESTED")
+                    .requestId("BOUNDARY-PAGE-" + i).reason("Original record " + i).build();
+            log.setCreateTime(day.plusHours(13).minusMinutes(i));
+            accessLogMapper.insert(log);
+        }
+        var req = new DccControlledFileLogPageReqVO();
+        req.setOccurredAt(new LocalDateTime[]{day, day.plusDays(1).minusSeconds(1)});
+        req.setPageSize(20);
+        for (int pageNo = 1; pageNo <= 3; pageNo++) {
+            req.setPageNo(pageNo);
+            var page = logQueryService.getLogPage(req);
+            assertEquals(73L, page.getTotal());
+            assertEquals(20, page.getList().size());
+            assertTrue(page.getList().stream().allMatch(row -> "BOUND-9100".equals(row.getFileNumber())));
+        }
+        org.mockito.Mockito.clearInvocations(controlledFileMapper, accessEventMapper);
+        req.setPageNo(4);
+        var lastPage = logQueryService.getLogPage(req);
+        assertEquals(73L, lastPage.getTotal());
+        assertEquals(13, lastPage.getList().size());
+        for (int j = 0; j < 13; j++) {
+            var row = lastPage.getList().get(j);
+            int originalIndex = 60 + j;
+            assertEquals("CONTROLLED_FILE_AUDIT", row.getLogType());
+            assertNull(row.getMasterId());
+            assertNull(row.getFileNumber());
+            assertNull(row.getFileName());
+            assertNull(row.getVersionNo());
+            assertEquals("Original record " + originalIndex, row.getReason());
+            assertEquals(day.plusHours(13).minusMinutes(originalIndex), row.getOccurredAt());
+            var detail = cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(row.getDetailJson(), java.util.Map.class);
+            assertEquals("BOUNDARY-PAGE-" + originalIndex, detail.get("requestId"));
+            assertEquals("", detail.get("accessEventCode"));
+            var stored = accessLogMapper.selectById(row.getSourceRecordId());
+            assertNull(stored.getControlledFileId());
+            assertNull(stored.getAccessEventId());
+            assertNull(stored.getAccessEventCode());
+        }
+        verify(controlledFileMapper, never()).selectBatchIds(org.mockito.ArgumentMatchers.anyCollection());
+        verify(accessEventMapper, never()).selectBatchIds(org.mockito.ArgumentMatchers.anyCollection());
+        req.setPageSize(25);
+        req.setPageNo(3);
+        var mixed = logQueryService.getLogPage(req);
+        assertEquals(73L, mixed.getTotal());
+        assertEquals(23, mixed.getList().size());
+        assertEquals(10L, mixed.getList().stream().filter(row -> "BOUND-9100".equals(row.getFileNumber())).count());
+        assertEquals(13L, mixed.getList().stream().filter(row -> row.getFileNumber() == null).count());
+        req.setControlledFileId(String.valueOf(file.getId()));
+        req.setPageNo(1);
+        assertEquals(60L, logQueryService.getLogPage(req).getTotal(),
+                "Unbound records remain in the global audit but must not acquire a controlled-file association");
+    }
+
+    @Test
+    void utcAccessEventsShareLocalTimelineWithLifecycleForOutputSortingPagingAndDateFilters() {
+        java.util.TimeZone previous = java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Shanghai"));
+            long fileId = 2054545668044070362L;
+            var localTime = LocalDateTime.of(2026, 11, 29, 13, 34, 45);
+            var file = insertControlledFile(fileId, "DCC-MAIN-20261126", "UTC audit", "A/2");
+            file.setSubmittedTime(localTime.plusSeconds(1));
+            controlledFileMapper.updateById(file);
+            var event = DccControlledFileAccessEventDO.builder().accessEventCode("AE-UTC-SAME-INSTANT")
+                    .controlledFileId(fileId).fileVersionNo("A/2").userId(2201L).accessType("DOWNLOAD")
+                    .purpose("CONTROLLED_DOWNLOAD").result("SUCCESS")
+                    .occurredAt(LocalDateTime.of(2026, 11, 29, 5, 34, 45)).build();
+            accessEventMapper.insert(event);
+            var access = DccControlledFileAccessLogDO.builder().controlledFileId(fileId)
+                    .accessEventId(event.getId()).userId(2201L).actionType("DOWNLOAD").result("ALLOWED").build();
+            accessLogMapper.insert(access);
+            var req = new DccControlledFileLogPageReqVO();
+            req.setControlledFileId(String.valueOf(fileId));
+            req.setOccurredAt(new LocalDateTime[]{localTime, localTime.plusSeconds(1)});
+            req.setPageSize(1);
+            var page1 = logQueryService.getLogPage(req);
+            assertEquals(2L, page1.getTotal());
+            assertEquals("FILE_SUBMISSION", page1.getList().get(0).getLogType());
+            req.setPageNo(2);
+            var row = logQueryService.getLogPage(req).getList().get(0);
+            assertEquals("CONTROLLED_FILE_AUDIT", row.getLogType());
+            assertEquals(localTime, row.getOccurredAt());
+            assertEquals(event.getOccurredAt(), accessEventMapper.selectById(event.getId()).getOccurredAt(),
+                    "Reading must not rewrite the UTC event source");
+            assertEquals(java.time.Instant.parse("2026-11-29T05:34:45Z").toEpochMilli(),
+                    row.getOccurredAt().atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli());
+            var serialized = new com.fasterxml.jackson.databind.ObjectMapper();
+            var timeModule = new com.fasterxml.jackson.databind.module.SimpleModule();
+            timeModule.addSerializer(LocalDateTime.class,
+                    cn.iocoder.yudao.framework.common.util.json.databind.TimestampLocalDateTimeSerializer.INSTANCE);
+            serialized.registerModule(timeModule);
+            assertEquals(1795930485000L, serialized.valueToTree(row).get("occurredAt").longValue(),
+                    "The real LocalDateTime serializer must expose the original UTC instant");
+            req.setPageNo(1);
+            req.setOccurredAt(null);
+            req.setListFilters("[{\"key\":\"occurredAt\",\"operator\":\"between\",\"value\":\"2026-11-29 13:34:45\",\"valueEnd\":\"2026-11-29 13:34:45\"}]");
+            var dateFiltered = logQueryService.getLogPage(req);
+            assertEquals(1L, dateFiltered.getTotal());
+            assertEquals("CONTROLLED_FILE_AUDIT", dateFiltered.getList().get(0).getLogType());
+            req.setListFilters(null);
+            req.setPageNo(1);
+            req.setOccurredAt(new LocalDateTime[]{localTime.minusHours(8), localTime.minusHours(8).plusSeconds(1)});
+            assertEquals(0L, logQueryService.getLogPage(req).getTotal());
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"));
+            var newYorkTime = event.getOccurredAt().atOffset(java.time.ZoneOffset.UTC)
+                    .atZoneSameInstant(java.time.ZoneId.of("America/New_York")).toLocalDateTime();
+            req.setOccurredAt(new LocalDateTime[]{newYorkTime, newYorkTime.plusSeconds(1)});
+            var otherZonePage = logQueryService.getLogPage(req);
+            assertEquals(1L, otherZonePage.getTotal());
+            assertEquals(newYorkTime, otherZonePage.getList().get(0).getOccurredAt(),
+                    "Conversion must follow zone rules, never a fixed eight-hour adjustment");
+        } finally {
+            java.util.TimeZone.setDefault(previous);
+        }
+    }
+
+    @Test
     void getLogPage_rejectsInvalidControlledFileId() {
         DccControlledFileLogPageReqVO req = new DccControlledFileLogPageReqVO();
         req.setControlledFileId("2054545668044084022x");
@@ -536,7 +672,10 @@ public class DccControlledFileLogQueryServiceTest extends BaseDbUnitTest {
     }
 
     private void insertAccessAudit(DccControlledFileDO file, Long userId, String actionType, String result,
-                                   LocalDateTime occurredAt) {
+                                   LocalDateTime localOccurredAt) {
+        // These mixed-source fixtures describe a local timeline; access events persist that instant as UTC.
+        LocalDateTime occurredAt = localOccurredAt.atZone(java.time.ZoneId.systemDefault())
+                .withZoneSameInstant(java.time.ZoneOffset.UTC).toLocalDateTime();
         DccControlledFileAccessEventDO accessEvent = DccControlledFileAccessEventDO.builder()
                 .accessEventCode("AE-" + file.getId())
                 .controlledFileId(file.getId())

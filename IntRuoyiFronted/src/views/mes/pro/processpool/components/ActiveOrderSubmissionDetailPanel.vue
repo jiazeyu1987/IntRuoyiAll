@@ -2386,7 +2386,7 @@ const signatureActionLabel = (evidence: ActiveOrderSignatureEvidence['evidence']
     PRODUCTION_SUBMIT: '生产提交', TEAM_LEADER_REVIEW: '组长复核',
     PQC_SUBMIT: 'PQC检验提交', PQC_RELEASE: '生产放行', MARKET_RELEASE: '上市放行',
     FIELD_CHANGE: '正式记录补正', PQC_PATROL_ROUND_CORRECTION: '巡检轮次补正',
-    QA_DISPOSITION: '质量保证处置'
+    QA_DISPOSITION: '质量保证处置', NONCONFORMANCE_REVIEW_CREATE: '创建不合格评审'
   }
   if (!labels[code]) throw new Error(`签名业务动作缺少中文描述：${code}`)
   return labels[code]

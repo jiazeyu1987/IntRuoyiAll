@@ -12,6 +12,7 @@
       @pagination="getList"
       server-filter
       :server-filter-query="getList"
+      :server-filter-reset="resetFilterFields"
 
 
 
@@ -22,7 +23,6 @@
         <el-form
           class="-mb-15px"
           :model="queryParams"
-          ref="queryFormRef"
           :inline="true"
           label-width="68px"
         >
@@ -165,7 +165,6 @@ const queryParams = reactive({
   createTime: [],
   bizId: undefined
 })
-const queryFormRef = ref() // 搜索的表单
 const exportLoading = ref(false) // 导出的加载中
 
 /** 查询列表 */
@@ -188,9 +187,22 @@ const handleQuery = () => {
   return getList()
 }
 
+/** 共享服务端筛选会在此回调后查询，这里只清空本页筛选，保留每页条数。 */
+const resetFilterFields = () => {
+  Object.assign(queryParams, {
+    pageNo: 1,
+    userId: undefined,
+    type: undefined,
+    subType: undefined,
+    action: undefined,
+    createTime: [],
+    bizId: undefined
+  })
+}
+
 /** 重置按钮操作 */
 const resetQuery = () => {
-  queryFormRef.value.resetFields()
+  resetFilterFields()
   return handleQuery()
 }
 

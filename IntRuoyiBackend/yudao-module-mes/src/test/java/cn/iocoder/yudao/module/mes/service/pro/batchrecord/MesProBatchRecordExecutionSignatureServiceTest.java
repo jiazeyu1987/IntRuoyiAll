@@ -242,7 +242,7 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"PQC_RELEASE", "MARKET_RELEASE", "QA_DISPOSITION", "PRODUCTION_REVIEW", "PQC_REVIEW"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"PQC_RELEASE", "MARKET_RELEASE", "QA_DISPOSITION", "NONCONFORMANCE_REVIEW_CREATE", "PRODUCTION_REVIEW", "PQC_REVIEW"})
     void releaseSignaturePersistsFrozenIdentityThroughRealKernelAndQuery(String action) {
         var records = org.mockito.Mockito.mock(cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper.class);
         var kernel = new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl();
@@ -275,6 +275,8 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
             Long id = action.endsWith("_REVIEW")
                     ? signatureService.recordTeamLeaderReviewSignature(99L, "unit-only-credential", "组长复核:" + action,
                         new MesTeamLeaderReviewSignatureContext(1001L, "APPROVED", "a".repeat(64), null, null, null))
+                    : "NONCONFORMANCE_REVIEW_CREATE".equals(action)
+                    ? signatureService.recordNonconformanceReviewCreateSignature(99L, 90L, "unit-only-credential", "软件测试发起评审", "a".repeat(64))
                     : "QA_DISPOSITION".equals(action)
                     ? signatureService.recordQaDispositionSignature(99L, 90L, "unit-only-credential", "符合要求", "a".repeat(64))
                     : "PQC_RELEASE".equals(action)
@@ -312,13 +314,14 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"PQC_RELEASE", "MARKET_RELEASE", "QA_DISPOSITION", "TEAM_LEADER_REVIEW"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"PQC_RELEASE", "MARKET_RELEASE", "QA_DISPOSITION", "NONCONFORMANCE_REVIEW_CREATE", "TEAM_LEADER_REVIEW"})
     void releaseSignatureRejectsMissingNameBeforeKernelWrite(String action) {
         when(authorizationService.isElectronicSignatureEnabled(99L)).thenReturn(true);
         when(adminUserService.getUser(99L)).thenReturn(snapshotUser(" "));
         assertServiceException(() -> {
             if ("TEAM_LEADER_REVIEW".equals(action)) signatureService.recordTeamLeaderReviewSignature(99L, "unit-only-credential", "复核",
                     new MesTeamLeaderReviewSignatureContext(1001L, "APPROVED", "a".repeat(64), null, null, null));
+            else if ("NONCONFORMANCE_REVIEW_CREATE".equals(action)) signatureService.recordNonconformanceReviewCreateSignature(99L, 90L, "unit-only-credential", "软件测试发起评审", "a".repeat(64));
             else if ("QA_DISPOSITION".equals(action)) signatureService.recordQaDispositionSignature(99L, 90L, "unit-only-credential", "符合要求", "a".repeat(64));
             else if ("PQC_RELEASE".equals(action)) signatureService.recordPqcReleaseSignature(99L, 900L, 700L, "unit-only-credential", "符合要求");
             else signatureService.recordMarketReleaseSignature(99L, 900L, 700L, "unit-only-credential", "符合要求");

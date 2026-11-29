@@ -460,7 +460,7 @@
           :edges-updatable="canMutateRouteFlow"
           :fit-view-on-init="false"
           :max-zoom="1.2"
-          :min-zoom="0.2"
+          :min-zoom="routeFlowMinZoom"
           :nodes-connectable="canMutateRouteFlow"
           :nodes-draggable="canMutateRouteFlow"
           :nodes-focusable="true"
@@ -2182,6 +2182,7 @@ import {
   MarkerType,
   Position,
   VueFlow,
+  getTransformForBounds,
   useVueFlow,
   type Connection,
   type Edge,
@@ -2480,7 +2481,8 @@ const resolveRouteFlowGraphReadRouteVersionId = () =>
   props.routeVersionEditContext?.lifecycleStatus === 'ACTIVE'
     ? undefined
     : props.routeVersionEditContext?.routeVersionId
-const { fitView, fitBounds, setCenter } = useVueFlow()
+const { fitView, fitBounds, setCenter, setMinZoom, dimensions } = useVueFlow()
+const routeFlowMinZoom = ref(0.2)
 
 const NODE_WIDTH = 156
 const NODE_HEIGHT = 68
@@ -8285,13 +8287,19 @@ const autoLayoutOnEntry = async () => {
 const handleFitScreen = () => {
   const nodes = displayFlowNodes.value
   if (nodes.length === 0) return
+  const { width, height } = dimensions.value
+  if (width <= 0 || height <= 0) return
   const x = Math.min(...nodes.map((node) => node.position.x))
   const y = Math.min(...nodes.map((node) => node.position.y))
   const right = Math.max(...nodes.map((node) => node.position.x +
     (isBoundaryNodeId(node.id) ? BOUNDARY_NODE_WIDTH : NODE_WIDTH)))
   const bottom = Math.max(...nodes.map((node) => node.position.y +
     (isBoundaryNodeId(node.id) ? BOUNDARY_NODE_HEIGHT : NODE_HEIGHT)))
-  void fitBounds({ x, y, width: right - x, height: bottom - y }, {
+  const bounds = { x, y, width: right - x, height: bottom - y }
+  // The sidebars leave less room on narrow screens; let the whole graph fit below 20%.
+  routeFlowMinZoom.value = getTransformForBounds(bounds, width, height, 0, 0.2, 0.18).zoom
+  setMinZoom(routeFlowMinZoom.value)
+  void fitBounds(bounds, {
     padding: 0.18, duration: 260
   })
 }
@@ -8302,6 +8310,8 @@ const refreshRouteFlowViewport = async () => {
     handleFitScreen()
   })
 }
+
+watch(dimensions, refreshRouteFlowViewport, { flush: 'post' })
 
 const handleExitRouteFlowMaximized = async () => {
   if (!isRouteFlowMaximized.value) return
@@ -10494,7 +10504,13 @@ watch(
 )
 
 watch(
-  () => [props.routeId, props.routeVersionEditContext?.routeVersionId, props.routeNodeType],
+  // Changing the focused field updates the URL, but must not reload the saved graph over a draft.
+  [
+    () => props.routeId,
+    () => props.routeVersionEditContext?.routeVersionId,
+    () => props.routeVersionEditContext?.lifecycleStatus,
+    () => props.routeNodeType
+  ],
   () => {
     resetBatchRecordAttachmentOwners()
     resetRouteStartProductionLeaders()

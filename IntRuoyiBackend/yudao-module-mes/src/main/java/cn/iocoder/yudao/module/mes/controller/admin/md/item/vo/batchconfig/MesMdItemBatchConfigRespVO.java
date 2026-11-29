@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.batchconfig;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -37,7 +38,8 @@ public class MesMdItemBatchConfigRespVO {
     private Boolean purchaseOrderCodeFlag;
 
     @Schema(description = "批次属性-生产工单", example = "false")
-    private Boolean workorderFlag;
+    @JsonProperty("workorderFlag")
+    private Boolean workOrderFlag;
 
     @Schema(description = "批次属性-生产任务", example = "false")
     private Boolean taskFlag;

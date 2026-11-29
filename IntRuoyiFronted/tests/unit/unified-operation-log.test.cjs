@@ -126,27 +126,137 @@ test('source API errors and invalid results fail explicitly without fabricated e
 })
 
 function portal(permissions, query = {}) {
+  permissions = vue.reactive(permissions)
+  query = vue.reactive(query)
   const all = sources(() => { throw new Error('Navigation must not query APIs') })
   const replacements = []
   const state = setup('index.vue', {
     '@/directives/permission/hasPermi': { hasPermission: codes => codes.some(code => permissions.includes(code)) },
     './logSources': { logSources: all }
   }, { useRoute: () => ({ query, path: '/system/log/operate-log', fullPath: '/system/log/operate-log' }), useRouter: () => ({ replace: target => replacements.push(target) }) })
-  return { state, replacements }
+  return { state, replacements, permissions, query }
 }
-test('business query permission grants its original log source without granting system operation data', () => {
-  const { state } = portal(['trade:order:query'])
-  assert.deepEqual(state.allowed.value.map(source => source.id), ['workflow', 'trade-order'])
-  assert.equal(state.selected.value.id, 'workflow')
+test('DCC query permission grants its original component without granting system operation data', () => {
+  const { state } = portal(['dcc:controlled-file:log:query'])
+  assert.deepEqual(state.allowed.value.map(source => source.id), ['dcc'])
+  assert.equal(state.selected.value.id, 'dcc')
+  assert.ok(state.selected.value.component.loader)
+})
+
+test('the existing system log stays the default and unrelated sources are not connected', () => {
+  const { state } = portal(['system:operate-log:query', 'dcc:controlled-file:log:query', 'trade:order:query'])
+  assert.deepEqual(state.allowed.value.map(source => source.id), ['system', 'dcc'])
+  assert.equal(state.selected.value.id, 'system')
+  assert.deepEqual(portal(['trade:order:query']).state.allowed.value, [])
+  assert.equal(portal([]).state.selected.value, undefined)
+  assert.equal(portal(['dcc:controlled-file:audit:query']).state.selected.value, undefined)
 })
 test('an explicit inaccessible or unknown source is rejected without switching to another data source', () => {
-  assert.equal(portal(['trade:order:query'], { logSource: 'system' }).state.selected.value, undefined)
+  assert.equal(portal(['dcc:controlled-file:log:query'], { logSource: 'system' }).state.selected.value, undefined)
   assert.equal(portal(['system:operate-log:query'], { logSource: 'unknown' }).state.selected.value, undefined)
+  assert.equal(portal(['system:operate-log:query'], { logSource: 'dcc' }).state.selected.value, undefined)
+  assert.equal(portal(['dcc:controlled-file:log:query'], { logSource: ['dcc', 'system'] }).state.selected.value, undefined)
 })
 test('switching sources clears unrelated object identifiers and filters', async () => {
-  const { state, replacements } = portal(['trade:order:query'], { logSource: 'workflow', id: '7' })
-  await state.selectSource('trade-order')
-  assert.deepEqual(replacements, [{ path: '/system/log/operate-log', query: { logSource: 'trade-order' } }])
+  const { state, replacements } = portal(['dcc:controlled-file:log:query'], { logSource: 'dcc', controlledFileId: '7', keyword: 'old' })
+  await state.selectSource('system')
+  assert.deepEqual(replacements, [])
+  await state.selectSource('dcc')
+  assert.deepEqual(replacements, [{ path: '/system/log/operate-log', query: { logSource: 'dcc' } }])
+})
+
+test('DCC source selection reacts to navigation and revoked query permission', () => {
+  const { state, permissions, query } = portal(['system:operate-log:query', 'dcc:controlled-file:log:query'])
+  query.logSource = 'dcc'
+  assert.equal(state.selected.value.id, 'dcc')
+  permissions.splice(1, 1)
+  assert.deepEqual(state.allowed.value.map(source => source.id), ['system'])
+  assert.equal(state.selected.value, undefined, 'Revocation must not silently load system logs')
+})
+
+test('the portal mounts only the selected authorized component and remounts when object query changes', () => {
+  const filename = path.join(logRoot, 'index.vue')
+  const { descriptor } = sfc.parse(fs.readFileSync(filename, 'utf8'), { filename })
+  const script = sfc.compileScript(descriptor, { id: 'log-template' })
+  const template = sfc.compileTemplate({ source: descriptor.template.content, filename, id: 'log-template',
+    compilerOptions: { bindingMetadata: script.bindings } })
+  assert.deepEqual(template.errors, [])
+  assert.match(template.code, /selected\.component/)
+  assert.match(template.code, /route\.fullPath/)
+  assert.match(template.code, /selected\)\s*\?/)
+})
+
+test('the selected native system panel retains existing server pagination and content filters', async () => {
+  const latest = evaluate(fs.readFileSync(path.join(root, 'src/hooks/web/useServerListFilter.ts'), 'utf8'), { vue })
+  const requests = []
+  const state = setup('SystemOperateLogList.vue', {
+    '@/hooks/web/useServerListFilter': latest,
+    '@/utils/formatTime': { dateFormatter() {} },
+    '@/utils/download': { default: {} },
+    '@/api/system/operatelog': { getOperateLogPage: async query => {
+      requests.push(query)
+      return { list: [record], total: 47 }
+    } },
+    '@/api/system/user': {}
+  }, { useMessage: () => ({}), watch: vue.watch })
+  state.queryParams.pageNo = 3
+  state.queryParams.action = '软件测试'
+  state.queryParams.type = '文控'
+  await state.getList()
+  assert.equal(requests[0].pageNo, 3)
+  assert.equal(requests[0].action, '软件测试')
+  assert.equal(requests[0].type, '文控')
+  assert.equal(state.total.value, 47)
+  assert.equal(state.list.value[0].id, record.id)
+  await state.handleQuery()
+  assert.equal(requests[1].pageNo, 1)
+  assert.equal(requests[1].action, '软件测试')
+})
+
+test('native system server reset clears every page filter before exactly one query and preserves page size', async () => {
+  const latest = evaluate(fs.readFileSync(path.join(root, 'src/hooks/web/useServerListFilter.ts'), 'utf8'), { vue })
+  const requests = []
+  const state = setup('SystemOperateLogList.vue', {
+    '@/hooks/web/useServerListFilter': latest,
+    '@/utils/formatTime': { dateFormatter() {} },
+    '@/utils/download': { default: {} },
+    '@/api/system/operatelog': { getOperateLogPage: async query => {
+      requests.push({ ...query, createTime: [...query.createTime] })
+      return { list: [record], total: query.action ? 2 : 2482 }
+    } },
+    '@/api/system/user': {}
+  }, { useMessage: () => ({}), watch: vue.watch })
+  Object.assign(state.queryParams, { pageNo: 4, pageSize: 20, userId: 3, type: 'eDHR', subType: '创建',
+    action: '创建 eDHR 不合格评审单', createTime: ['2026-11-28 00:00:00', '2026-11-29 23:59:59'], bizId: '19' })
+  await state.handleQuery()
+  assert.equal(state.total.value, 2)
+  state.queryParams.pageNo = 4
+
+  const filename = path.join(logRoot, 'SystemOperateLogList.vue')
+  const { descriptor } = sfc.parse(fs.readFileSync(filename, 'utf8'), { filename })
+  const script = sfc.compileScript(descriptor, { id: 'system-reset' })
+  const template = sfc.compileTemplate({ source: descriptor.template.content, filename, id: 'system-reset',
+    compilerOptions: { bindingMetadata: script.bindings } })
+  assert.deepEqual(template.errors, [])
+  assert.match(template.code, /"server-filter-reset":\s*\$setup\.resetFilterFields/)
+  const shared = fs.readFileSync(path.join(root, 'src/components/UnifiedListTemplate/index.vue'), 'utf8')
+  const resetHandlers = shared.slice(shared.indexOf('const handleCustomFilterReset ='), shared.indexOf('const handleStandardFilterRemove ='))
+  const reset = new Function('props', 'columnFilter', 'handleStandardFilterQuery', 'nextTick',
+    `${resetHandlers}; return handleCustomFilterReset`)(
+    { serverFilter: true, serverFilterReset: state.resetFilterFields },
+    { state: vue.ref({ conditions: [{ key: 'action', value: '旧条件' }], activeConditionId: 'old' }) },
+    () => state.getList(), vue.nextTick)
+  await reset()
+  assert.equal(requests.length, 2, 'Shared server reset must query once after clearing local filters')
+  assert.deepEqual(requests[1], { pageNo: 1, pageSize: 20, userId: undefined, type: undefined,
+    subType: undefined, action: undefined, createTime: [], bizId: undefined })
+  assert.equal(state.queryParams.action, undefined)
+  assert.equal(state.total.value, 2482)
+  state.queryParams.action = '再筛选'
+  state.queryParams.pageNo = 6
+  await state.resetQuery()
+  assert.equal(requests.length, 3)
+  assert.deepEqual(requests[2], requests[1], 'The page reset event uses the same explicit defaults')
 })
 
 function panel(source, granted = true) {

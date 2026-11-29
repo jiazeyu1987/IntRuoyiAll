@@ -1,7 +1,7 @@
 <template>
   <section class="browse-records" data-testid="dcc-detail-business-records">
     <el-alert v-if="file.status === 'CONTROLLED_PENDING_EFFECTIVE'" type="warning" :closable="false"
-      :title="`已受控、待生效：${formatControlledFileDate(file.effectiveDate)}；生效前不得作为正式执行文件使用。${file.currentActiveVersionNo ? `当前执行版本 ${getDccVersionDisplayText(file.currentActiveVersionNo)} 继续执行。` : '当前没有执行版本。'}`" />
+      :title="`已受控、待生效：${file.effectiveMode === 'DELAYED' ? effectiveness.delayedEffectiveText : formatControlledFileDate(file.effectiveDate)}；生效前不得作为正式执行文件使用。${file.currentActiveVersionNo ? `当前执行版本 ${getDccVersionDisplayText(file.currentActiveVersionNo)} 继续执行。` : '当前没有执行版本。'}`" />
     <div class="controlled-detail-grid">
       <section class="controlled-detail-card">
         <h3>文件附件</h3>

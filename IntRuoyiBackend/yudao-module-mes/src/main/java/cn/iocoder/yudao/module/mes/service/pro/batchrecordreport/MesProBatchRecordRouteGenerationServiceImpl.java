@@ -566,7 +566,7 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
         result.put("formSlotType", MesProBatchRecordFormSlotType.MAIN.getType());
         result.put("recordCategory", RECORD_CATEGORY_BATCH_RECORD);
         result.put("validationProfile", VALIDATION_PROFILE_CONTROLLED_BATCH);
-        result.put("permissionScopeId", routeProcessId);
+        result.put("permissionScopeId", bindBatchRecordPermissionScope(routeProcessId, report.reportId()));
         result.put("recordCategorySnapshotHash", snapshotHash);
         result.put("requiredPolicy", REQUIRED_POLICY_REQUIRED);
         result.put("ownerRoleKey", OWNER_ROLE_PRODUCTION);
@@ -1591,6 +1591,11 @@ public class MesProBatchRecordRouteGenerationServiceImpl implements MesProBatchR
                                         .setPriority(BATCH_RECORD_BINDING_PERMISSION_PRIORITY)
                                         .setStatus(PERMISSION_STATUS_ENABLED))
                                 .toList()));
+        if (scope == null || scope.getScopeId() == null || scope.getScopeId() <= 0) {
+            throw exception(PRO_BATCH_RECORD_REPORT_ROUTE_GENERATION_FAILED,
+                    "正式批记录权限范围创建失败：routeProcessId=" + routeProcessId
+                            + ", reportId=" + batchRecordReportId);
+        }
         return scope.getScopeId();
     }
 

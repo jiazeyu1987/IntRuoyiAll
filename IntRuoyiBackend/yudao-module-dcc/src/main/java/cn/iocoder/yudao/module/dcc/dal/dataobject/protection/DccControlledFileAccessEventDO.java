@@ -41,6 +41,7 @@ public class DccControlledFileAccessEventDO extends BaseDO {
     private String sourceIp;
     private String userAgent;
     private String requestId;
+    /** UTC wall time by the download/preview source contract; unlike BaseDO.createTime, not JVM local time. */
     private LocalDateTime occurredAt;
 
 }

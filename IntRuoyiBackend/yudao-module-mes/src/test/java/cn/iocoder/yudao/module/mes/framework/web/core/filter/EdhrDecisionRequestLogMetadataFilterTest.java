@@ -26,6 +26,7 @@ class EdhrDecisionRequestLogMetadataFilterTest {
         when(frontline.getObject()).thenReturn(device);
         var filter = new EdhrDecisionRequestLogMetadataFilter(new WebProperties(), releases, reviews, frontline);
         for (String path : new String[]{"/mes/pro/edhr-release/reject", "/mes/pro/edhr-nonconformance-review/dispose",
+                "/mes/pro/edhr-nonconformance-review/create",
                 "/mes/pro/feedback/frontline/device-account/employee-profile/signature-password/change"}) {
             for (String method : new String[]{"POST", "GET"}) {
                 var request = new MockHttpServletRequest(method, "/admin-api" + path);

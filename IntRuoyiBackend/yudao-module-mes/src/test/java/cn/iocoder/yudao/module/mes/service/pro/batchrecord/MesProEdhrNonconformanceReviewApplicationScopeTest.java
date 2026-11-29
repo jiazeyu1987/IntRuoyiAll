@@ -295,7 +295,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
             return 1;
         });
 
-        service.create(new MesProEdhrNonconformanceReviewCreateReqVO().setQaReviewerUserId(21L)
+        service.create(new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("create-password").setQaReviewerUserId(21L)
                 .setSourceType("PQC_RELEASE")
                 .setSourceId(7001L)
                 .setNonconformanceReason("检验结论需要评审")
@@ -329,7 +329,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
         });
 
         MesProEdhrNonconformanceReviewRespVO result = service.create(
-                new MesProEdhrNonconformanceReviewCreateReqVO().setQaReviewerUserId(21L).setActiveOrderId(8101L)
+                new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("create-password").setQaReviewerUserId(21L).setActiveOrderId(8101L)
                         .setNonconformanceReason("完工前发现检验异常"));
 
         assertEquals(1202L, result.getId());
@@ -354,7 +354,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
                 .thenReturn(List.of());
 
         ServiceException error = assertThrows(ServiceException.class, () -> service.create(
-                new MesProEdhrNonconformanceReviewCreateReqVO().setQaReviewerUserId(21L).setActiveOrderId(8101L)
+                new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("create-password").setQaReviewerUserId(21L).setActiveOrderId(8101L)
                         .setNonconformanceReason("已完工来源损坏")));
 
         assertEquals(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID.getCode(), error.getCode());
@@ -363,7 +363,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
     }
 
     @Test
-    void activeOrderOnlyCreationRecordsAuditFactWithoutCreateSignature() {
+    void activeOrderOnlyCreationRecordsSignedAuditFact() {
         when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(new MesProcessPoolActiveOrderDO()
                 .setId(8101L)
                 .setActiveStatus("ACTIVE")
@@ -392,7 +392,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
         });
 
         MesProEdhrNonconformanceReviewRespVO result = service.create(
-                new MesProEdhrNonconformanceReviewCreateReqVO().setQaReviewerUserId(21L)
+                new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("create-password").setQaReviewerUserId(21L)
                         .setActiveOrderId(8101L)
                         .setNonconformanceReason("活跃订单直接创建评审"));
 
@@ -402,12 +402,21 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
         assertEquals(8101L, result.getActiveOrderId());
         assertTrue(result.getReviewCode().matches("BHGSP-\\d{6}-00000000"));
         verify(activeOrderMapper, org.mockito.Mockito.atLeastOnce()).selectByIdForUpdate(8101L);
-        verify(signatureService, never()).recordNonconformanceReviewCreateSignature(
+        verify(signatureService).recordNonconformanceReviewCreateSignature(
                 any(), any(), any(), any(), any());
         ArgumentCaptor<MesProEdhrOperationAuditCommand> auditCaptor =
                 ArgumentCaptor.forClass(MesProEdhrOperationAuditCommand.class);
         verify(operationAuditService).recordInCallerTransaction(auditCaptor.capture());
-        assertFalse(auditCaptor.getValue().getMetadataJson().contains("\"signatureId\":9200"));
+        assertTrue(auditCaptor.getValue().getMetadataJson().contains("\"signatureId\":9200"));
+    }
+
+    @Test
+    void activeOrderCreationWithoutSignatureRejectsBeforeAnyWrites() {
+        var request = new MesProEdhrNonconformanceReviewCreateReqVO().setQaReviewerUserId(21L)
+                .setActiveOrderId(8101L).setNonconformanceReason("Missing signature");
+        assertEquals(PRO_EDHR_NONCONFORMANCE_REVIEW_REQUIRED.getCode(),
+                assertThrows(ServiceException.class, () -> service.create(request)).getCode());
+        verifyNoInteractions(activeOrderMapper, reviewMapper, unifiedAudit, signatureService, workOrderMapper);
     }
 
     @Test
@@ -467,11 +476,11 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
                 MesProEdhrNonconformanceReviewCounterDO.builder().tenantId(122L).currentSerial(1L).build());
 
         MesProEdhrNonconformanceReviewRespVO first = service.create(
-                new MesProEdhrNonconformanceReviewCreateReqVO().setQaReviewerUserId(21L).setActiveOrderId(8101L)
+                new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("create-password").setQaReviewerUserId(21L).setActiveOrderId(8101L)
                         .setNonconformanceReason("第一次直接创建")
                         .setSignaturePassword("create-password"));
         MesProEdhrNonconformanceReviewRespVO second = service.create(
-                new MesProEdhrNonconformanceReviewCreateReqVO().setQaReviewerUserId(21L).setActiveOrderId(8102L)
+                new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("create-password").setQaReviewerUserId(21L).setActiveOrderId(8102L)
                         .setNonconformanceReason("第二次直接创建")
                         .setSignaturePassword("create-password"));
 
@@ -536,7 +545,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
                 .thenThrow(exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_PASSWORD_INVALID));
 
         assertThrows(ServiceException.class, () -> service.create(
-                new MesProEdhrNonconformanceReviewCreateReqVO().setQaReviewerUserId(21L)
+                new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("create-password").setQaReviewerUserId(21L)
                         .setSourceType("PQC_RELEASE")
                         .setSourceId(7001L)
                         .setNonconformanceReason("检验结论需要评审")
@@ -802,7 +811,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
         });
 
         MesProEdhrNonconformanceReviewRespVO result = service.create(
-                new MesProEdhrNonconformanceReviewCreateReqVO().setQaReviewerUserId(21L)
+                new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("create-password").setQaReviewerUserId(21L)
                         .setSourceType("PQC_RELEASE")
                         .setSourceId(7001L)
                         .setNonconformanceReason("检验结论需要评审")
@@ -837,7 +846,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
         });
 
         MesProEdhrNonconformanceReviewRespVO result = service.create(
-                new MesProEdhrNonconformanceReviewCreateReqVO().setQaReviewerUserId(21L)
+                new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("create-password").setQaReviewerUserId(21L)
                         .setSourceType("PQC_RELEASE")
                         .setSourceId(7001L)
                         .setBatchExecutionId(9301L)
@@ -880,7 +889,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
         });
 
         MesProEdhrNonconformanceReviewRespVO result = service.create(
-                new MesProEdhrNonconformanceReviewCreateReqVO().setQaReviewerUserId(21L)
+                new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("create-password").setQaReviewerUserId(21L)
                         .setSourceType("PQC_SUBMISSION")
                         .setSourceId(160L)
                         .setNonconformanceReason("PQC提交不合格")
@@ -924,7 +933,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
         });
 
         MesProEdhrNonconformanceReviewRespVO result = service.create(
-                new MesProEdhrNonconformanceReviewCreateReqVO().setQaReviewerUserId(21L)
+                new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("create-password").setQaReviewerUserId(21L)
                         .setSourceType("PQC_SUBMISSION")
                         .setSourceId(161L)
                         .setBatchExecutionId(999_999L)
@@ -959,7 +968,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
             return 1;
         });
 
-        service.create(new MesProEdhrNonconformanceReviewCreateReqVO().setQaReviewerUserId(21L)
+        service.create(new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("create-password").setQaReviewerUserId(21L)
                 .setSourceType("PQC_RELEASE")
                 .setBatchExecutionId(9001L)
                 .setNonconformanceReason("批次不合格")
@@ -1376,7 +1385,7 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
             return 1;
         });
 
-        service.create(new MesProEdhrNonconformanceReviewCreateReqVO().setQaReviewerUserId(21L)
+        service.create(new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("create-password").setQaReviewerUserId(21L)
                 .setSourceType("PQC_SUBMISSION")
                 .setSourceId(171L)
                 .setNonconformanceReason("第二份同轮评审")
@@ -1793,24 +1802,24 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-    void ncr02UnsignedCreationRecordsActualFreezeStateWithoutSignature(boolean withBatch) {
-        stubUnsignedAuditClosureCreation(withBatch);
+    void ncr02SignedCreationRecordsActualFreezeState(boolean withBatch) {
+        stubSignedAuditClosureCreation(withBatch);
 
-        var result = service.create(unsignedAuditClosureRequest());
+        var result = service.create(signedAuditClosureRequest());
 
         assertEquals(1202L, result.getId());
         var command = captureAuditClosureCommand();
-        assertEquals("mes.nonconformance.active-order.create", command.getOperationId());
+        assertEquals("mes.nonconformance.create", command.getOperationId());
         assertEquals(MesProEdhrNonconformanceReviewServiceImpl.class.getName() + "#create",
                 command.getSourceLocator());
         assertEquals("ABSENT", command.getBeforeState().getState());
         assertEquals("PRESENT", command.getAfterState().getState());
         assertEquals("USER", command.getReasonSource());
-        assertEquals(unsignedAuditClosureRequest().getNonconformanceReason(), command.getReason());
-        assertNull(command.getSignatureRecordId());
-        assertNull(command.getSignatureContentHash());
-        assertFalse(command.getLinks().stream().anyMatch(link -> "SIGNATURE".equals(link.relationType())));
-        verifyNoInteractions(signatureService, signatureRecordMapper);
+        assertEquals(signedAuditClosureRequest().getNonconformanceReason(), command.getReason());
+        assertEquals("9200", command.getSignatureRecordId());
+        org.junit.jupiter.api.Assertions.assertNotNull(command.getSignatureContentHash());
+        assertTrue(command.getLinks().stream().anyMatch(link -> "SIGNATURE".equals(link.relationType())));
+        verify(signatureService).recordNonconformanceReviewCreateSignature(any(), any(), any(), any(), any());
         var before = com.alibaba.fastjson.JSON.parseObject(command.getBeforeState().getCanonicalJson());
         var after = com.alibaba.fastjson.JSON.parseObject(command.getAfterState().getCanonicalJson());
         org.junit.jupiter.api.Assertions.assertNotNull(before.getJSONObject("affectedState"));
@@ -1834,27 +1843,27 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
     }
 
     @Test
-    void ncr02UnsignedAuditFailureEscapesAfterBusinessAndSpecializedWrites() {
-        stubUnsignedAuditClosureCreation(false);
+    void ncr02SignedAuditFailureEscapesAfterBusinessAndSpecializedWrites() {
+        stubSignedAuditClosureCreation(false);
         var failure = new IllegalStateException("ncr-unified-append-failure");
         org.mockito.Mockito.doThrow(failure).when(unifiedAudit).append(any());
 
         org.junit.jupiter.api.Assertions.assertSame(failure, assertThrows(IllegalStateException.class,
-                () -> service.create(unsignedAuditClosureRequest())));
+                () -> service.create(signedAuditClosureRequest())));
 
         var order = org.mockito.Mockito.inOrder(reviewMapper, workOrderMapper, operationAuditService, unifiedAudit);
         order.verify(reviewMapper).insert(any(MesProEdhrNonconformanceReviewDO.class));
         order.verify(workOrderMapper).updateTemporaryFrozenByIds(List.of(3001L), true);
         order.verify(operationAuditService).recordInCallerTransaction(any());
         order.verify(unifiedAudit).append(any());
-        verifyNoInteractions(signatureService);
+        verify(signatureService).recordNonconformanceReviewCreateSignature(any(), any(), any(), any(), any());
         // This proves propagation/order. A separate physical-transaction test must prove rollback.
     }
 
     @Test
-    void ncr02UnsignedCreationTakesLedgerLockBeforeActiveOrderLock() {
-        stubUnsignedAuditClosureCreation(false);
-        service.create(unsignedAuditClosureRequest());
+    void ncr02SignedCreationTakesLedgerLockBeforeActiveOrderLock() {
+        stubSignedAuditClosureCreation(false);
+        service.create(signedAuditClosureRequest());
 
         var order = org.mockito.Mockito.inOrder(unifiedAudit, activeOrderMapper, reviewMapper);
         order.verify(unifiedAudit).acquireLedgerLock();
@@ -1989,12 +1998,12 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
         verify(unifiedAudit, never()).append(any());
     }
 
-    private MesProEdhrNonconformanceReviewCreateReqVO unsignedAuditClosureRequest() {
-        return new MesProEdhrNonconformanceReviewCreateReqVO().setQaReviewerUserId(21L).setActiveOrderId(8101L)
-                .setNonconformanceReason("Unsigned active-order NCR audit closure");
+    private MesProEdhrNonconformanceReviewCreateReqVO signedAuditClosureRequest() {
+        return new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("create-password").setQaReviewerUserId(21L).setActiveOrderId(8101L)
+                .setNonconformanceReason("Signed active-order NCR audit closure");
     }
 
-    private void stubUnsignedAuditClosureCreation(boolean withBatch) {
+    private void stubSignedAuditClosureCreation(boolean withBatch) {
         var active = new MesProcessPoolActiveOrderDO().setId(8101L).setWorkOrderId(3001L)
                 .setActiveStatus("ACTIVE").setBusinessStatus("ACTIVE").setVersion(1);
         var work = new MesProWorkOrderDO().setId(3001L).setCode("WO-001")

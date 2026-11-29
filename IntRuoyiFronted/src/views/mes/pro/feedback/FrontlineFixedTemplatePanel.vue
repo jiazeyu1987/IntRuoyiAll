@@ -851,7 +851,7 @@
             aria-label="数量与不良"
           >
             <div class="frontline-production-number-field field">
-              <label class="field-label" for="frontlineProductionOutputQuantity">完成数量</label>
+              <label class="field-label" for="frontlineProductionOutputQuantity">完成数量（正整数）</label>
               <button
                 class="num-btn"
                 type="button"
@@ -3334,7 +3334,17 @@ const isProductionMaterialCompletionEntered = (materialKey: string) =>
     : productionMaterialDrafts[materialKey]?.outputQuantity !== undefined
 
 const formatProductionMaterialTabLabel = (material: ProductionMaterialOption) => {
-  return `${material.materialName} ${productionOutputSubmittedQuantity(material)}`
+  const hasSameName = configuredProductionMaterials.value.some(candidate =>
+    candidate.key !== material.key && candidate.materialName === material.materialName
+  )
+  if (!hasSameName) {
+    return `${material.materialName} ${productionOutputSubmittedQuantity(material)}`
+  }
+  const materialCode = material.materialCode?.trim()
+  if (!materialCode) {
+    throw new Error('同名输出物料缺少正式物料编码，请刷新订单并核对物料主档')
+  }
+  return `${material.materialName} / ${materialCode} ${productionOutputSubmittedQuantity(material)}`
 }
 
 const activeProductionDevice = computed(() =>
@@ -3623,6 +3633,12 @@ const normalizeProductionQuantity = (value: unknown) => {
   return Math.max(0, Math.trunc(parsed))
 }
 
+const assertProductionWholeQuantity = (value: number | undefined, label: string) => {
+  if (value === undefined || !Number.isSafeInteger(value) || value < 1) {
+    throw new Error(`${label}必须为正整数，请修改输入；不会自动取整`)
+  }
+}
+
 function normalizeProductionParameter(parameter: FrontlineRuntimeDeviceParameterVO, value: unknown) {
   if (value === undefined || value === null || String(value).trim() === '') {
     return undefined
@@ -3701,11 +3717,12 @@ const resolveProductionParameterStatus = (
 
 const updateProductionOutputQuantity = (event: Event) => {
   const value = (event.target as HTMLInputElement).value.trim()
-  productionDraft.outputQuantity = value === '' ? undefined : normalizeProductionQuantity(value)
+  // 保留原输入，由提交校验明确报错，不能把 432.6 静默改成 432。
+  productionDraft.outputQuantity = value === '' ? undefined : Number(value)
 }
 
 const adjustProductionOutputQuantity = (delta: number) => {
-  productionDraft.outputQuantity = normalizeProductionQuantity(productionDraft.outputQuantity) + delta
+  productionDraft.outputQuantity = (productionDraft.outputQuantity ?? 0) + delta
   if (productionDraft.outputQuantity < 0) {
     productionDraft.outputQuantity = 0
   }
@@ -5684,6 +5701,13 @@ const assertProductionSubmissionReady = (): ProFrontlineFeedbackMaterialReqVO[] 
     if (productionDraft.outputQuantity === undefined || productionDraft.outputQuantity <= 0) {
       throw new Error('请填写完成数量：工序输出数量必须大于 0')
     }
+  }
+  if (materialDetails.length) {
+    for (const material of materialDetails) {
+      assertProductionWholeQuantity(material.outputQuantity, `${material.materialName}完成数量`)
+    }
+  } else {
+    assertProductionWholeQuantity(productionDraft.outputQuantity, '完成数量')
   }
   const meteringValidityByDevice = new Map<number, boolean>()
   for (const material of materialDetails) {
