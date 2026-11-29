@@ -52,6 +52,36 @@ class ErpKingdeeSyncRuntimeServiceImplTest {
     }
 
     @Test
+    void handlerFractionalWatermarkCannotRoundForwardInDatabase() {
+        var command = buildCommand();
+        var end = LocalDateTime.of(2026, 11, 29, 2, 0, 0, 800_000_000);
+        command.setWindowEnd(end);
+        var result = runtimeService.executeSync(command,
+                context -> ErpKingdeeSyncRunResult.success(end, 0, 0, 0, 0));
+        assertEquals(end.withNano(0), result.getWatermarkTime());
+        var saved = ArgumentCaptor.forClass(ErpKingdeeSyncWatermarkDO.class);
+        verify(watermarkMapper).insert(saved.capture());
+        assertEquals(end.withNano(0), saved.getValue().getLastSuccessTime());
+    }
+
+    @Test
+    void fractionalWindowEndIsTruncatedBeforeQueryAndWatermarkPersistence() {
+        var command = buildCommand();
+        var end = LocalDateTime.of(2026, 11, 29, 2, 0, 0, 800_000_000);
+        command.setWindowEnd(end);
+        runtimeService.executeSync(command, context -> {
+            assertEquals(end.withNano(0), context.getWindowEnd());
+            return ErpKingdeeSyncRunResult.success(context.getWindowEnd(), 0, 0, 0, 0);
+        });
+        var saved = ArgumentCaptor.forClass(ErpKingdeeSyncWatermarkDO.class);
+        verify(watermarkMapper).insert(saved.capture());
+        assertEquals(end.withNano(0), saved.getValue().getLastSuccessTime());
+        var run = ArgumentCaptor.forClass(ErpKingdeeSyncRunDO.class);
+        verify(runMapper).insert(run.capture());
+        assertEquals(end.withNano(0), run.getValue().getWindowEndTime());
+    }
+
+    @Test
     void identifiedOrderFailureRecordsContextAndZeroCommittedCountsWithoutAdvancingWatermark() {
         var failure = new ErpKingdeeOrderSyncFailure("PurchaseOrder", "10001", "PO-1", "更新已有订单", 12,
                 new IllegalStateException("入库数量不一致"));
@@ -104,8 +134,9 @@ class ErpKingdeeSyncRuntimeServiceImplTest {
         verify(runMapper).update(updated.capture(), any());
         assertEquals("881MO104106", inserted.getValue().getTargetCode());
         assertEquals(30, updated.getValue().getStatus());
-        assertEquals(1, updated.getValue().getFailedCount());
-        assertEquals(0, updated.getValue().getCreatedCount());
+        // Connection failures do not invent a bad source record or overwrite durable progress.
+        org.junit.jupiter.api.Assertions.assertNull(updated.getValue().getFailedCount());
+        org.junit.jupiter.api.Assertions.assertNull(updated.getValue().getCreatedCount());
         assertEquals("ERP连接失败", updated.getValue().getFailureMessage());
         assertNotNull(updated.getValue().getEndedAt());
         org.mockito.Mockito.verifyNoInteractions(watermarkMapper);

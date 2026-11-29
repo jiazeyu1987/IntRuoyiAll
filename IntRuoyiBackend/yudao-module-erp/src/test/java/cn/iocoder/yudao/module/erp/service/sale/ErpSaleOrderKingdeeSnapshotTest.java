@@ -132,7 +132,7 @@ class ErpSaleOrderKingdeeSnapshotTest {
         line.setTotalAmount(new BigDecimal("448.25"));
         source.setLines(List.of(line));
         req.setKingdeeAmounts(source);
-        assertThrows(IllegalStateException.class, () -> service.createSaleOrder(req));
+        assertThrows(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException.class, () -> service.createSaleOrder(req));
         verify(orderMapper, never()).insert(any(ErpSaleOrderDO.class));
         verifyNoInteractions(itemMapper);
     }

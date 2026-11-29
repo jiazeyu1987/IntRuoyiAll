@@ -11,7 +11,17 @@ public class ErpKingdeeSyncExecution {
     public ErpKingdeeSyncRunResult run(ErpKingdeeSyncTask task) {
         ErpKingdeeOrderSyncContext.setRunId(runId);
         try {
-            return task.run(context);
+            ErpKingdeeSyncRunResult result = task.run(context);
+            if (ErpKingdeeOrderSyncContext.getFailureCount() > 0) {
+                throw new ErpKingdeeSyncPartialFailure(ErpKingdeeOrderSyncContext.getFailureCount(),
+                        ErpKingdeeOrderSyncContext.getFirstFailure());
+            }
+            // ERP queries and DATETIME watermarks share whole-second boundaries.
+            if (result.getWatermarkTime() != null && result.getWatermarkTime().getNano() != 0) {
+                result = ErpKingdeeSyncRunResult.success(result.getWatermarkTime().withNano(0),
+                        result.getCreatedCount(), result.getUpdatedCount(), result.getSkippedCount(), result.getFailedCount());
+            }
+            return result;
         } finally {
             ErpKingdeeOrderSyncContext.clear();
         }

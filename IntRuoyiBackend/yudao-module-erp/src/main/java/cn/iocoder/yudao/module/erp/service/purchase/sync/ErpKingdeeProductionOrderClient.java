@@ -7,6 +7,9 @@ import java.time.LocalDateTime;
 
 public interface ErpKingdeeProductionOrderClient {
 
+    void streamCompleteOrders(ErpKingdeeProperties properties, LocalDateTime start, LocalDateTime end,
+                              String afterFid, java.util.function.BiConsumer<String, List<ErpKingdeeProductionOrder>> sink);
+
     List<ErpKingdeeProductionOrder> fetchProductionOrders(ErpKingdeeProperties properties);
 
     List<ErpKingdeeProductionOrder> fetchProductionOrdersByBillDateRange(ErpKingdeeProperties properties,

@@ -21,6 +21,17 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class ErpKingdeeInventoryClientImplTest {
 
     @Test
+    void invalidIncrementalCursorIsFatalBeforeRecordIsolation() {
+        var client = new ErpKingdeeInventoryClientImpl(new RestTemplate());
+        var executor = org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(client, "itemExecutor", executor);
+        var row = cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree(
+                "[\"M\",\"Product\",\"spec\",2,\"W\",\"Warehouse\",\"L\",\"PCS\",\"O\",\"Org\",\"invalid-time\"]");
+        assertThrows(RuntimeException.class, () -> org.springframework.test.util.ReflectionTestUtils.invokeMethod(client, "readRow", row, true));
+        org.mockito.Mockito.verifyNoInteractions(executor);
+    }
+
+    @Test
     void fetchInventoryRows_parsesWarehouseAndOrgFields() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
@@ -52,6 +63,45 @@ class ErpKingdeeInventoryClientImplTest {
     }
 
     @Test
+    void fetchInventoryRows_keepsBadGroupIdentityAndContinuesReading() {
+        RestTemplate restTemplate = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
+        ErpKingdeeInventoryClientImpl client = new ErpKingdeeInventoryClientImpl(restTemplate);
+        var executor = org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(client, "itemExecutor", executor);
+
+        ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(content().string(containsString("username=kingdee-user")))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "kdservice-sessionid=abc; Path=/"));
+
+        server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(method(org.springframework.http.HttpMethod.POST))
+                .andExpect(header(HttpHeaders.COOKIE, containsString("kdservice-sessionid=abc")))
+                .andExpect(content().string(containsString("STK_Inventory")))
+                .andRespond(withSuccess("""
+                        [["MAT-001","Product","12ml",5.0,"CK001","Warehouse","LOT001","PCS","892","Org"],
+                         ["MAT-BAD","Product","12ml","invalid","CK001","Warehouse","LOT001","PCS","892","Org"],
+                         ["MAT-003","Product","12ml",7.0,"CK001","Warehouse","LOT001","PCS","892","Org"]]
+                        """, MediaType.APPLICATION_JSON));
+
+        List<ErpKingdeeInventoryRow> rows = client.fetchInventoryRows(properties);
+
+        assertEquals(3, rows.size());
+        assertEquals("MAT-001", rows.get(0).getMaterialNumber());
+        assertEquals("MAT-BAD", rows.get(1).getMaterialNumber());
+        org.junit.jupiter.api.Assertions.assertNotNull(rows.get(1).getSourceReadFailure());
+        assertEquals("MAT-003", rows.get(2).getMaterialNumber());
+        org.mockito.Mockito.verify(executor).rejectRead(org.mockito.ArgumentMatchers.eq("892|CK001|MAT-BAD|LOT001"),
+                org.mockito.ArgumentMatchers.eq("MAT-BAD"), org.mockito.ArgumentMatchers.eq("INVENTORY_READ"),
+                org.mockito.ArgumentMatchers.any(RuntimeException.class));
+        server.verify();
+    }
+
+    @Test
     void fetchInventoryRowsModifiedBetween_usesModifyTimeWindowAndKeepsZeroQuantityRows() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
@@ -68,15 +118,15 @@ class ErpKingdeeInventoryClientImplTest {
                 .andExpect(content().string(containsString("FUpdateTime")))
                 .andExpect(content().string(containsString("FUpdateTime+%3E%3D+%272026-01-01+08%3A30%3A00%27")))
                 .andExpect(content().string(containsString("FUpdateTime+%3C+%272026-01-02+08%3A30%3A00%27")))
-                .andExpect(content().string(containsString("FUpdateTime+ASC")))
+                .andExpect(content().string(containsString("FID+ASC")))
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString("FBaseQty+%3E+0"))))
                 .andRespond(withSuccess("""
-                        [["MAT-001","产品A","12ml",0,"CK001","璞霖仓","LOT001","支","892","上海璞霖医疗器械有限公司","2026-01-01 09:00:00"]]
+                        [["MAT-001","产品A","12ml",0,"CK001","璞霖仓","LOT001","支","892","上海璞霖医疗器械有限公司","2026-01-01 09:00:00","source-1"]]
                         """, MediaType.APPLICATION_JSON));
 
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
                 .andExpect(method(org.springframework.http.HttpMethod.POST))
-                .andExpect(content().string(containsString("%22StartRow%22%3A1")))
+                .andExpect(content().string(containsString("%22StartRow%22%3A0")))
                 .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
 
         List<ErpKingdeeInventoryRow> rows = client.fetchInventoryRowsModifiedBetween(properties,
@@ -105,7 +155,7 @@ class ErpKingdeeInventoryClientImplTest {
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
                 .andExpect(method(org.springframework.http.HttpMethod.POST))
                 .andRespond(withSuccess("""
-                        [["MAT-001","产品A","12ml",0,"CK001","璞霖仓","LOT001","支","892","上海璞霖医疗器械有限公司","2026-03-23T10:44:38.64"]]
+                        [["MAT-001","产品A","12ml",0,"CK001","璞霖仓","LOT001","支","892","上海璞霖医疗器械有限公司","2026-03-23T10:44:38.64","source-1"]]
                         """, MediaType.APPLICATION_JSON));
 
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))

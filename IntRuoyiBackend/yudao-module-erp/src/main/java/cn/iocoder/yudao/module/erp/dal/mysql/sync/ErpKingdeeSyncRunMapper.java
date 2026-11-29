@@ -12,10 +12,37 @@ import static cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.
 @Mapper
 public interface ErpKingdeeSyncRunMapper extends BaseMapperX<ErpKingdeeSyncRunDO> {
 
+    default boolean hasLaterWrites(Long runId, String syncType) {
+        // Deleting the history row does not undo its business writes. Use tenant-scoped
+        // SQL including soft-deleted rows; IDs order initial starts even within one second.
+        return countLaterWrites(cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId(),
+                runId, syncType) > 0;
+    }
+
+    @org.apache.ibatis.annotations.Select("SELECT COUNT(*) FROM erp_kingdee_sync_run WHERE tenant_id = #{tenantId} AND sync_type = #{syncType} AND id > #{runId} AND (created_count > 0 OR updated_count > 0)")
+    long countLaterWrites(@org.apache.ibatis.annotations.Param("tenantId") Long tenantId,
+                          @org.apache.ibatis.annotations.Param("runId") Long runId,
+                          @org.apache.ibatis.annotations.Param("syncType") String syncType);
+
+    default ErpKingdeeSyncRunDO lockForCheckpoint(Long runId) {
+        return selectOne(new LambdaQueryWrapperX<ErpKingdeeSyncRunDO>()
+                .eq(ErpKingdeeSyncRunDO::getId, runId).last("FOR UPDATE"));
+    }
+
+    default int addProgress(Long runId, int created, int updated, int skipped, int failed) {
+        return update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ErpKingdeeSyncRunDO>()
+                .eq(ErpKingdeeSyncRunDO::getId, runId)
+                .eq(ErpKingdeeSyncRunDO::getStatus, ErpKingdeeSyncRunStatusEnum.RUNNING.getStatus())
+                .setSql("created_count = created_count + {0}", created)
+                .setSql("updated_count = updated_count + {0}", updated)
+                .setSql("skipped_count = skipped_count + {0}", skipped)
+                .setSql("failed_count = failed_count + {0}", failed));
+    }
+
     default ErpKingdeeSyncRunDO selectRunningBySyncType(String syncType) {
         return selectOne(new LambdaQueryWrapperX<ErpKingdeeSyncRunDO>()
                 .eq(ErpKingdeeSyncRunDO::getSyncType, syncType)
-                .in(ErpKingdeeSyncRunDO::getStatus, 10, 40));
+                .in(ErpKingdeeSyncRunDO::getStatus, 10, 40, 50));
     }
 
     default int addProductionMaterialListProgress(Long runId, int created, int updated, int skipped) {
@@ -44,7 +71,7 @@ public interface ErpKingdeeSyncRunMapper extends BaseMapperX<ErpKingdeeSyncRunDO
                 .eqIfPresent(ErpKingdeeSyncRunDO::getTargetCode, reqVO.getTargetCode())
                 .betweenIfPresent(ErpKingdeeSyncRunDO::getStartedAt, reqVO.getStartedAt())
                 .orderByDesc(ErpKingdeeSyncRunDO::getId);
-        if (Integer.valueOf(10).equals(reqVO.getStatus())) query.in(ErpKingdeeSyncRunDO::getStatus, 10, 40);
+        if (Integer.valueOf(10).equals(reqVO.getStatus())) query.in(ErpKingdeeSyncRunDO::getStatus, 10, 40, 50);
         else query.eqIfPresent(ErpKingdeeSyncRunDO::getStatus, reqVO.getStatus());
         return selectPage(reqVO, apply(reqVO, query, listFilterFields()));
     }

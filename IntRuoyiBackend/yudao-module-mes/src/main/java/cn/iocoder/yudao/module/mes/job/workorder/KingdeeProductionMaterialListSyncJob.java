@@ -18,8 +18,10 @@ import java.util.concurrent.atomic.AtomicReference;
 
 @Component("kingdeeProductionMaterialListSyncJob")
 @RequiredArgsConstructor
-public class KingdeeProductionMaterialListSyncJob implements JobHandler, ErpKingdeeFullSyncHandler {
+public class KingdeeProductionMaterialListSyncJob implements JobHandler, ErpKingdeeFullSyncHandler, cn.iocoder.yudao.module.erp.service.sync.admin.ErpKingdeeResumableSyncHandler {
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService checkpointService;
     private final MesKingdeeProductionMaterialListSyncService syncService;
     private final ErpKingdeeSyncRuntimeService syncRuntimeService;
 
@@ -32,6 +34,11 @@ public class KingdeeProductionMaterialListSyncJob implements JobHandler, ErpKing
     @Override
     @TenantJob(failOnError = true)
     public String execute(String param) {
+        if (param != null && param.startsWith(RESUME_SYNC_JOB_PREFIX)) {
+            String id = param.substring(RESUME_SYNC_JOB_PREFIX.length());
+            if (!id.matches("[1-9][0-9]*")) throw new IllegalArgumentException("续传任务编号无效");
+            return executeResume(Long.valueOf(id));
+        }
         if (param != null && param.startsWith(WINDOW_SYNC_JOB_PREFIX)) {
             return executeWindowSync(param);
         }
@@ -42,6 +49,7 @@ public class KingdeeProductionMaterialListSyncJob implements JobHandler, ErpKing
         AtomicReference<MesKingdeeProductionMaterialListSyncResult> resultReference = new AtomicReference<>();
         syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
                 .syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_MATERIAL_LIST)
+                .pageTransactions(true)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
                 .windowEnd(windowEnd)
                 .build(), context -> {
@@ -57,6 +65,23 @@ public class KingdeeProductionMaterialListSyncJob implements JobHandler, ErpKing
     }
 
     @Override
+    public String executeResume(Long runId) {
+        if (runId == null || runId <= 0) throw new IllegalArgumentException("续传任务编号无效");
+        var checkpoint = java.util.Objects.requireNonNull(checkpointService.get(runId), "同步断点不存在");
+        boolean update = "FULL_UPDATE".equals(checkpoint.getMode());
+        if (!update && !"WINDOW_SKIP".equals(checkpoint.getMode())) throw new IllegalArgumentException("不支持的续传模式");
+        syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
+                .syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_MATERIAL_LIST)
+                .triggerType(ErpKingdeeSyncTriggerTypeEnum.FULL).pageTransactions(true).resumeRunId(runId).build(), context -> {
+            var result = update ? syncService.syncAllWithUpdates(context.getRunId())
+                    : syncService.syncAllSkipExisting(context.getRunId(), context.getWindowStart(), context.getWindowEnd());
+            return ErpKingdeeSyncRunResult.success(update ? context.getWindowEnd() : null,
+                    result.getCreatedCount(), result.getUpdatedCount(), result.getSkippedCount(), 0);
+        });
+        return "ERP production material list resumed: runId=" + runId;
+    }
+
+    @Override
     public String executeFullSync() {
         LocalDateTime windowEnd = LocalDateTime.now();
         return executeFullSync(null, windowEnd);
@@ -64,19 +89,23 @@ public class KingdeeProductionMaterialListSyncJob implements JobHandler, ErpKing
 
     @Override
     public String executeFullSync(LocalDateTime windowStart, LocalDateTime windowEnd) {
+        // Runtime windows are stored as MySQL DATETIME (whole seconds). Use the
+        // same precision for the first attempt and every later resume.
+        LocalDateTime fixedStart = windowStart == null ? null : windowStart.withNano(0);
+        LocalDateTime fixedEnd = java.util.Objects.requireNonNull(windowEnd, "同步结束时间不能为空").withNano(0);
         AtomicReference<ErpKingdeeSyncRunResult> resultReference = new AtomicReference<>();
         syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
                 .syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_MATERIAL_LIST)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.FULL)
                 .pageTransactions(true)
-                .forceInitialWindowStart(windowStart != null)
-                .initialWindowStart(windowStart)
-                .windowEnd(windowEnd)
+                .forceInitialWindowStart(fixedStart != null)
+                .initialWindowStart(fixedStart)
+                .windowEnd(fixedEnd)
                 .build(), context -> {
-            ErpKingdeeSyncRunResult result = windowStart == null ? syncService.syncAllWithUpdates(context.getRunId())
-                    : syncService.syncAllSkipExisting(context.getRunId(), windowStart, windowEnd);
+            ErpKingdeeSyncRunResult result = fixedStart == null ? syncService.syncAllWithUpdates(context.getRunId())
+                    : syncService.syncAllSkipExisting(context.getRunId(), context.getWindowStart(), context.getWindowEnd());
             resultReference.set(result);
-            return ErpKingdeeSyncRunResult.success(windowStart == null ? context.getWindowEnd() : null, result.getCreatedCount(),
+            return ErpKingdeeSyncRunResult.success(fixedStart == null ? context.getWindowEnd() : null, result.getCreatedCount(),
                     result.getUpdatedCount(), result.getSkippedCount(), 0);
         });
         ErpKingdeeSyncRunResult result = resultReference.get();

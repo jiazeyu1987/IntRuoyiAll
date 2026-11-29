@@ -50,4 +50,12 @@ public class ErpKingdeeSyncRunRespVO {
 
     @Schema(description = "失败原因")
     private String failureMessage;
+
+    @Schema(description = "当前记录是否允许从断点继续")
+    private boolean resumeAvailable;
+    private boolean pauseAvailable;
+    @Schema(description = "不能续传的具体原因")
+    private String resumeUnavailableReason;
+    @Schema(description = "已启动的续传次数")
+    private Integer resumeCount;
 }

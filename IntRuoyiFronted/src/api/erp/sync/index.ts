@@ -15,6 +15,10 @@ export interface ErpKingdeeSyncRunVO {
   skippedCount?: number
   failedCount?: number
   failureMessage?: string
+  resumeAvailable: boolean
+  pauseAvailable: boolean
+  resumeUnavailableReason?: string
+  resumeCount: number
 }
 
 export interface ErpKingdeeSyncWatermarkVO {
@@ -54,7 +58,24 @@ export interface ErpKingdeeFullSyncRespVO {
   message: string
 }
 
+export interface ErpKingdeeSyncFailureVO {
+  id: number
+  runId: number
+  sourceId?: string
+  sourceCode?: string
+  stage: string
+  reason: string
+}
+
 export const ErpKingdeeSyncApi = {
+  pauseRun: async (runId: number, syncType: string): Promise<boolean> =>
+    request.post({ url: '/erp/kingdee-sync/run/pause', data: { runId, syncType } }),
+  resumeRun: async (runId: number, syncType: string): Promise<ErpKingdeeFullSyncRespVO> => {
+    return await request.post({ url: '/erp/kingdee-sync/run/resume', data: { runId, syncType } })
+  },
+  getFailurePage: async (params: PageParam & { runId: number }): Promise<{ list: ErpKingdeeSyncFailureVO[]; total: number }> => {
+    return await request.get({ url: '/erp/kingdee-sync/failure/page', params })
+  },
   getRun: async (id: number): Promise<ErpKingdeeSyncRunVO | null> => {
     return await request.get({ url: '/erp/kingdee-sync/run/get', params: { id } })
   },

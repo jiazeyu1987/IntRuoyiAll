@@ -173,6 +173,15 @@
             编辑
           </el-button>
           <el-button
+            v-if="scope.row.status === 0 && checkRole(['super_admin'])"
+            link
+            type="primary"
+            @click="erpCopyRef?.open(scope.row)"
+            v-hasPermi="['system:tenant:update']"
+          >
+            复制 ERP 数据
+          </el-button>
+          <el-button
             v-if="!scope.row.defaultLogin && scope.row.status === 0"
             link
             type="primary"
@@ -203,6 +212,7 @@
 
   <!-- 表单弹窗：添加/修改 -->
   <TenantForm ref="formRef" @success="getList" />
+  <ErpTenantCopy ref="erpCopyRef" />
 </template>
 <script lang="ts" setup>
 import { isSearchFormInputEmpty } from '@/utils/search'
@@ -212,6 +222,8 @@ import download from '@/utils/download'
 import * as TenantApi from '@/api/system/tenant'
 import * as TenantPackageApi from '@/api/system/tenantPackage'
 import TenantForm from './TenantForm.vue'
+import ErpTenantCopy from './ErpTenantCopy.vue'
+import { checkRole } from '@/utils/permission'
 
 defineOptions({ name: 'SystemTenant' })
 
@@ -219,6 +231,7 @@ const message = useMessage() // 消息弹窗
 const { t } = useI18n() // 国际化
 
 const loading = ref(true) // 列表的加载中
+const erpCopyRef = ref<InstanceType<typeof ErpTenantCopy>>()
 const total = ref(0) // 列表的总页数
 const list = ref([]) // 列表的数据
 const queryParams = reactive({

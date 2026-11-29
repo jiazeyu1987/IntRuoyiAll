@@ -6,6 +6,8 @@ import java.util.List;
 
 public interface ErpKingdeeMaterialClient {
 
+    ErpKingdeeMaterial fetchUniqueMaterialByNumber(ErpKingdeeProperties properties, String code);
+
     List<ErpKingdeeMaterial> fetchMaterials(ErpKingdeeProperties properties);
 
     List<ErpKingdeeMaterial> fetchMaterialsModifiedBetween(ErpKingdeeProperties properties,

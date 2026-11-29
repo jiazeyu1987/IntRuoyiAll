@@ -1,7 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.workorder.sync;
 
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
-import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionMaterialList;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRuntimeTransactionService;
@@ -27,6 +26,8 @@ import java.util.stream.Collectors;
 public class MesKingdeeProductionMaterialListBatchWriter {
 
     private static final int WRITE_BATCH_SIZE = 200;
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService checkpointService;
     private final MesKingdeeProductionMaterialListMapper materialListMapper;
     private final MesProWorkOrderMapper workOrderMapper;
     private final MesProWorkOrderBomMapper workOrderBomMapper;
@@ -52,43 +53,37 @@ public class MesKingdeeProductionMaterialListBatchWriter {
     private ErpKingdeeSyncRunResult writePageInternal(Long runId, List<ErpKingdeeProductionMaterialList> rows,
                                                       boolean skipAllExisting, boolean updateExisting) {
         Objects.requireNonNull(runId, "runId");
-        if (rows.isEmpty() || rows.size() > 1000) {
-            throw new IllegalArgumentException("生产用料清单批次必须为 1 至 1000 行");
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("生产用料清单批次不能为空");
         }
         Long requestingTenant = TenantContextHolder.getRequiredTenantId();
         Set<String> orderNos = rows.stream().map(ErpKingdeeProductionMaterialList::getProductionOrderNo)
                 .collect(Collectors.toSet());
         // Explicit tenant refresh must never fan out into other tenants' work orders.
-        List<MesProWorkOrderDO> matchingOrders = updateExisting ? workOrderMapper.selectListByCodes(orderNos)
-                : TenantUtils.executeIgnore(() -> workOrderMapper.selectListByCodes(orderNos));
-        if (updateExisting && matchingOrders.stream().anyMatch(order -> !requestingTenant.equals(order.getTenantId()))) {
+        List<MesProWorkOrderDO> matchingOrders = workOrderMapper.selectListByCodes(orderNos);
+        if (matchingOrders.stream().anyMatch(order -> !requestingTenant.equals(order.getTenantId()))) {
             throw new IllegalStateException("生产用料清单查询返回其他租户工单，当前批次未提交");
         }
         Map<String, List<MesProWorkOrderDO>> orders = matchingOrders.stream()
                 .collect(Collectors.groupingBy(MesProWorkOrderDO::getCode));
-        // Preserve routing to every matching work order's tenant, or the requesting tenant when unmatched.
-        Map<Long, List<Target>> tenants = new TreeMap<>();
+        List<Target> targets = new ArrayList<>();
         for (ErpKingdeeProductionMaterialList row : rows) {
             List<MesProWorkOrderDO> matches = orders.get(row.getProductionOrderNo());
             if (matches == null) {
-                tenants.computeIfAbsent(requestingTenant, ignored -> new ArrayList<>()).add(new Target(row, null));
+                targets.add(new Target(row, null));
             } else {
                 for (MesProWorkOrderDO order : matches) {
-                    tenants.computeIfAbsent(Objects.requireNonNull(order.getTenantId(), "工单缺少租户"),
-                            ignored -> new ArrayList<>()).add(new Target(row, order.getId()));
+                    targets.add(new Target(row, order.getId()));
                 }
             }
         }
-        int[] counts = new int[3];
-        tenants.forEach((tenantId, targets) -> TenantUtils.execute(tenantId, () -> {
-            ErpKingdeeSyncRunResult result = writeTenant(targets, skipAllExisting, updateExisting);
-            counts[0] = Math.addExact(counts[0], result.getCreatedCount());
-            counts[1] = Math.addExact(counts[1], result.getUpdatedCount());
-            counts[2] = Math.addExact(counts[2], result.getSkippedCount());
-        }));
-        ErpKingdeeSyncRunResult result = ErpKingdeeSyncRunResult.success(null, counts[0], counts[1], counts[2], 0);
-        // TenantUtils has restored the requesting tenant; failure here rolls back all tenants in this page.
+        ErpKingdeeSyncRunResult result = writeTenant(targets, skipAllExisting, updateExisting);
+        // Counters share the current tenant's data transaction.
         runtimeTransactionService.recordProductionMaterialListProgress(runId, result);
+        // Every caller is the full-sync page path, which must have opened a checkpoint.
+        // Missing checkpoint storage must roll back the data, never disable resumability.
+        checkpointService.advance(runId, cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeMaterialListCursor
+                .of(rows.get(rows.size() - 1)).toJson());
         return result;
     }
 

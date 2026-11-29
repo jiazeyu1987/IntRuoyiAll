@@ -13,6 +13,12 @@ public class ErpKingdeeProductionReplenishmentListSyncResult {
         createdCount++;
     }
 
+    public void add(ErpKingdeeProductionReplenishmentListSyncResult batch) {
+        createdCount = Math.addExact(createdCount, batch.createdCount);
+        updatedCount = Math.addExact(updatedCount, batch.updatedCount);
+        skippedCount = Math.addExact(skippedCount, batch.skippedCount);
+    }
+
     public void addUpdated() {
         updatedCount++;
     }

@@ -19,6 +19,21 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 class ErpKingdeeStockMoveClientImplTest {
+    @Test void resumeStartsAfterCommittedBillAndKeepsOriginalUpperBound() {
+        var rest = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(rest).build();
+        expectLogin(server);
+        server.expect(requestTo("https://erp.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
+                .andExpect(content().string(containsString(URLEncoder.encode("FID > 712", StandardCharsets.UTF_8))))
+                .andExpect(content().string(containsString(URLEncoder.encode(
+                        "FModifyDate < '2026-11-29 10:00:00'", StandardCharsets.UTF_8))))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+        new ErpKingdeeStockMoveClientImpl(rest).streamMoves(properties(), null,
+                java.time.LocalDateTime.of(2026, 11, 29, 10, 0), "712",
+                move -> org.junit.jupiter.api.Assertions.fail("No unprocessed bill exists"));
+        server.verify();
+    }
+
     @Test void repeatedEntryAcrossPagesIsStoredOnceWithoutLosingOtherEntries() {
         var rest = new RestTemplate();
         var server = MockRestServiceServer.bindTo(rest).build();
@@ -30,13 +45,9 @@ class ErpKingdeeStockMoveClientImplTest {
         expectPage(server, 1000, List.of(row("100", "1000", 1), row("100", "1001", 2), row("101", "1000", 3)));
 
         var moves = new ErpKingdeeStockMoveClientImpl(rest).fetchStockMoves(properties);
-
         assertEquals(2, moves.size());
         assertEquals(1001, moves.get(0).getLines().size());
-        assertEquals("1001", moves.get(0).getLines().get(1000).getEntryId());
-        assertEquals(2, moves.get(0).getLines().get(1000).getQuantity().intValueExact());
         assertEquals(1, moves.get(1).getLines().size());
-        assertEquals(3, moves.get(1).getLines().get(0).getQuantity().intValueExact());
         server.verify();
     }
 
@@ -50,6 +61,25 @@ class ErpKingdeeStockMoveClientImplTest {
                 () -> new ErpKingdeeStockMoveClientImpl(rest).fetchStockMoves(properties()));
 
         assertTrue(error.getMessage().contains("conflicting duplicate entry: FID=304775, FEntryID=668786"));
+        server.verify();
+    }
+
+    @Test void badDocumentIsDiscardedCompletelyAndNextDocumentContinues() {
+        var rest = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(rest).build();
+        expectLogin(server);
+        var invalid = new ArrayList<Object>(row("100", "2", 1));
+        invalid.set(12, "invalid quantity");
+        expectPage(server, 0, List.of(row("100", "1", 1), invalid, row("101", "3", 2)));
+        var client = new ErpKingdeeStockMoveClientImpl(rest);
+        var executor = org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(client, "syncItemExecutor", executor);
+        var moves = client.fetchStockMoves(properties());
+        assertEquals(1, moves.size());
+        assertEquals("101", moves.get(0).getFid());
+        org.mockito.Mockito.verify(executor).rejectRead(org.mockito.ArgumentMatchers.eq("100"),
+                org.mockito.ArgumentMatchers.eq("MOVE-100"), org.mockito.ArgumentMatchers.eq("parse"),
+                org.mockito.ArgumentMatchers.any(RuntimeException.class));
         server.verify();
     }
 

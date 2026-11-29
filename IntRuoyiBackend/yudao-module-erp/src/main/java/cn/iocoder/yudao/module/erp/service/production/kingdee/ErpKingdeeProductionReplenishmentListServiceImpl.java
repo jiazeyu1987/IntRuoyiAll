@@ -45,6 +45,9 @@ public class ErpKingdeeProductionReplenishmentListServiceImpl
     @Resource
     private ErpKingdeeProductionReplenishmentListItemMapper productionReplenishmentListItemMapper;
 
+    @Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor itemExecutor;
+
     @Override
     public PageResult<ErpProductionReplenishmentListRespVO> getPage(
             ErpProductionReplenishmentListPageReqVO pageReqVO) {
@@ -91,7 +94,7 @@ public class ErpKingdeeProductionReplenishmentListServiceImpl
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ErpKingdeeProductionReplenishmentListSyncResult syncAll(
             LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
@@ -101,7 +104,7 @@ public class ErpKingdeeProductionReplenishmentListServiceImpl
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ErpKingdeeProductionReplenishmentListSyncResult syncAllSkipExisting(
             LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
@@ -111,7 +114,7 @@ public class ErpKingdeeProductionReplenishmentListServiceImpl
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ErpKingdeeProductionReplenishmentListSyncResult syncRecentSkipExisting(
             LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
@@ -121,7 +124,7 @@ public class ErpKingdeeProductionReplenishmentListServiceImpl
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ErpKingdeeProductionReplenishmentListSyncResult syncModifiedBetween(
             LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
@@ -130,29 +133,65 @@ public class ErpKingdeeProductionReplenishmentListServiceImpl
                 .fetchProductionReplenishmentListsModifiedBetween(properties, windowStart, windowEnd), false);
     }
 
+    @Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService checkpoints;
+
+    @Override
+    public ErpKingdeeProductionReplenishmentListSyncResult syncCheckpoint(Long runId, LocalDateTime start, LocalDateTime end, boolean recent) {
+        var properties = kingdeeConfigService.getEffectiveProperties();
+        String source = cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(java.util.Arrays.asList(
+                properties.getBaseUrl(), properties.getAcctId(), properties.getUsername(), properties.getLcid(), ErpKingdeeProductionReplenishmentList.FORM_ID, start, end));
+        var checkpoint = checkpoints.open(runId, cn.hutool.crypto.digest.DigestUtil.sha256Hex(source),
+                recent ? "WINDOW_SKIP" : "FULL_UPDATE");
+        var total = new ErpKingdeeProductionReplenishmentListSyncResult();
+        if (!Boolean.TRUE.equals(checkpoint.getExhausted())) {
+            productionReplenishmentListClient.forEachAfter(properties, start, end, recent,
+                    checkpoint.getCursor() == null ? 0 : Long.parseLong(checkpoint.getCursor()),
+                    bill -> total.add(syncReplenishmentLists(List.of(bill), recent, true)));
+            checkpoints.finish(runId);
+        }
+        return total;
+    }
+
     private ErpKingdeeProductionReplenishmentListSyncResult syncReplenishmentLists(
             List<ErpKingdeeProductionReplenishmentList> replenishmentLists, boolean skipExisting) {
+        return syncReplenishmentLists(replenishmentLists, skipExisting, false);
+    }
+
+    private ErpKingdeeProductionReplenishmentListSyncResult syncReplenishmentLists(
+            List<ErpKingdeeProductionReplenishmentList> replenishmentLists, boolean skipExisting, boolean checkpoint) {
         LocalDateTime now = LocalDateTime.now();
         ErpKingdeeProductionReplenishmentListSyncResult result =
                 new ErpKingdeeProductionReplenishmentListSyncResult();
         for (ErpKingdeeProductionReplenishmentList replenishmentList : replenishmentLists) {
+            java.util.function.Supplier<ErpKingdeeProductionReplenishmentListSyncResult> work = () -> {
+                ErpKingdeeProductionReplenishmentListSyncResult single = new ErpKingdeeProductionReplenishmentListSyncResult();
             ErpKingdeeProductionReplenishmentListDO existing =
                     productionReplenishmentListMapper.selectBySource(
                             ErpKingdeeProductionReplenishmentList.FORM_ID, replenishmentList.getFid());
             ErpKingdeeProductionReplenishmentListDO record = buildRecord(replenishmentList, now);
             if (skipExisting && existing != null) {
-                result.addSkipped(replenishmentList.getFid());
-                continue;
+                single.addSkipped(replenishmentList.getFid());
+                return single;
             }
             if (existing == null) {
                 productionReplenishmentListMapper.insert(record);
-                result.addCreated();
+                single.addCreated();
             } else {
                 record.setId(existing.getId());
                 productionReplenishmentListMapper.updateById(record);
-                result.addUpdated();
+                single.addUpdated();
             }
             upsertItems(record.getId(), replenishmentList, now);
+                return single;
+            };
+            java.util.function.Function<ErpKingdeeProductionReplenishmentListSyncResult, cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult> counts = single -> cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult.success(
+                    null, single.getCreatedCount(), single.getUpdatedCount(), single.getSkippedCount(), 0);
+            var outcome = checkpoint ? itemExecutor.executeAndAdvance(replenishmentList.getFid(), replenishmentList.getBillNo(), "SAVE", work, counts)
+                    : itemExecutor.execute(replenishmentList.getFid(), replenishmentList.getBillNo(), "SAVE", work, counts);
+            if (outcome.succeeded()) {
+                result.add(outcome.value());
+            }
         }
         return result;
     }
@@ -236,7 +275,18 @@ public class ErpKingdeeProductionReplenishmentListServiceImpl
 
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public void retryExact(String fid, String code) {
+        if (fid == null || fid.isBlank() || code == null || code.isBlank()) throw new IllegalArgumentException("缺少原FID或单号");
+        var rows = productionReplenishmentListClient.fetchByCode(kingdeeConfigService.getEffectiveProperties(), code);
+        if (rows.size()!=1 || !code.equals(rows.get(0).getBillNo()) || !fid.equals(rows.get(0).getFid()))
+            throw new IllegalStateException("单号未返回唯一匹配原FID的单据");
+        var result = syncReplenishmentLists(rows, false);
+        if (result.getCreatedCount()+result.getUpdatedCount()+result.getSkippedCount()!=1)
+            throw new IllegalStateException("未确认单条单据的同步结果");
+    }
+
+    @Override
     public int syncByCode(String code) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         var result = syncReplenishmentLists(productionReplenishmentListClient.fetchByCode(properties, code), false);

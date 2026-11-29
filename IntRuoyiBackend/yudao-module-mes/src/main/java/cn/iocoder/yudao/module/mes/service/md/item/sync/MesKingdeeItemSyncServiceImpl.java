@@ -17,7 +17,9 @@ import cn.iocoder.yudao.module.mes.enums.md.MesMdItemTypeEnum;
 import lombok.RequiredArgsConstructor;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import jakarta.annotation.Resource;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult;
 import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
@@ -42,6 +44,9 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
     private static final String DEFAULT_ITEM_REMARK = "ERP imported item";
     private static final String DEFAULT_UNIT_REMARK = "ERP imported unit";
 
+    @Resource
+    private ErpKingdeeSyncItemExecutor itemExecutor;
+
     private final ErpProductMapper productMapper;
     private final ErpProductUnitService productUnitService;
     private final MesMdItemMapper itemMapper;
@@ -50,20 +55,17 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
     private final SqlSessionTemplate sqlSessionTemplate;
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public MesKingdeeItemSyncResult syncItems() {
         List<ErpProductDO> products = productMapper.selectList();
         return syncProducts(products, true);
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public MesKingdeeItemSyncResult syncCurrentErpProducts() {
         return syncProducts(productMapper.selectList(), false);
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public MesKingdeeItemSyncResult syncItemsByProductCodes(Collection<String> productCodes) {
         LinkedHashSet<String> normalizedCodes = normalizeProductCodes(productCodes);
         if (normalizedCodes.isEmpty()) {
@@ -79,16 +81,25 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new)));
 
+        return syncProducts(products, disableMissingItems, productUnitMap, null);
+    }
+
+    @Override
+    public MesKingdeeItemSyncResult mirrorCheckpoint(ErpProductDO product, ErpProductUnitDO unit, String cursor) {
+        return syncProducts(List.of(product), false, unit==null ? Map.of() : Map.of(unit.getId(), unit), Objects.requireNonNull(cursor));
+    }
+
+    private MesKingdeeItemSyncResult syncProducts(List<ErpProductDO> products, boolean disableMissingItems,
+            Map<Long,ErpProductUnitDO> productUnitMap, String cursor) {
+        java.util.Set<String> duplicates = new java.util.HashSet<>();
         Map<String, ErpProductDO> productMap = new LinkedHashMap<>();
         for (ErpProductDO product : products) {
             String productCode = product.getBarCode();
             if (StrUtil.isBlank(productCode)) {
-                throw ServiceExceptionUtil.exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
-                        "erp product bar code is blank");
+                throw new IllegalStateException("erp product bar code is blank: no reliable identity");
             }
             if (productMap.putIfAbsent(productCode, product) != null) {
-                throw ServiceExceptionUtil.exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
-                        "duplicate erp product bar code: " + productCode);
+                duplicates.add(productCode);
             }
         }
 
@@ -99,34 +110,47 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
             existingItemMap.putIfAbsent(item.getCode(), item);
         }
 
-        Long itemTypeId = ensureProductItemTypeId();
-        Map<String, Long> unitIds = new LinkedHashMap<>();
         MesKingdeeItemSyncResult result = new MesKingdeeItemSyncResult();
+        boolean failed = false;
         for (ErpProductDO product : productMap.values()) {
-            Long unitMeasureId = ensureUnitMeasureId(product, productUnitMap, unitIds);
-            Integer status = resolveStatus(product);
-            MesMdItemDO existingItem = existingItemMap.remove(product.getBarCode());
-            if (existingItem == null) {
-                itemMapper.insert(buildCreateItem(product, itemTypeId, unitMeasureId, status));
-                result.addCreated();
-                continue;
+            java.util.function.Supplier<String> work = () -> {
+                if (duplicates.contains(product.getBarCode())) throw new IllegalArgumentException("Duplicate ERP product code: " + product.getBarCode());
+                Long itemTypeId = ensureProductItemTypeId();
+                Long unitMeasureId = ensureUnitMeasureId(product, productUnitMap, new LinkedHashMap<>());
+                Integer status = resolveStatus(product);
+                MesMdItemDO existing = existingItemMap.get(product.getBarCode());
+                if (existing == null) {
+                    itemMapper.insert(buildCreateItem(product, itemTypeId, unitMeasureId, status));
+                    return "created";
+                }
+                MesMdItemDO update = buildUpdateItem(existing, product, itemTypeId, unitMeasureId, status);
+                if (update == null) return "skipped";
+                if (itemMapper.updateErpMaterialSnapshot(update) != 1) {
+                    throw new IllegalStateException("MES material snapshot update failed: " + update.getId());
+                }
+                return "updated";
+            };
+            java.util.function.Function<String,ErpKingdeeSyncRunResult> counts = outcome -> ErpKingdeeSyncRunResult.success(null, "created".equals(outcome) ? 1 : 0,
+                    "updated".equals(outcome) ? 1 : 0, "skipped".equals(outcome) ? 1 : 0, 0);
+            var item = cursor == null ? itemExecutor.execute(String.valueOf(product.getId()),product.getBarCode(),"MES_PRODUCT",work,counts)
+                : itemExecutor.executeAtCursor(String.valueOf(product.getId()),product.getBarCode(),"MES_PRODUCT",work,counts,cursor);
+            if (!item.succeeded()) { failed = true; continue; }
+            existingItemMap.remove(product.getBarCode());
+            switch (item.value()) {
+                case "created" -> result.addCreated();
+                case "updated" -> result.addUpdated();
+                case "skipped" -> result.addSkipped();
+                default -> throw new IllegalStateException("Unknown MES material synchronization outcome");
             }
-            MesMdItemDO updateItem = buildUpdateItem(existingItem, product, itemTypeId, unitMeasureId, status);
-            if (updateItem == null) {
-                result.addSkipped();
-                continue;
-            }
-            int count = itemMapper.updateErpMaterialSnapshot(updateItem);
-            if (count != 1) {
-                throw ServiceExceptionUtil.exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
-                        "MES material snapshot update failed: " + updateItem.getId());
-            }
-            result.addUpdated();
         }
+        // Never disable absent items after a partial import.
+        if (failed || itemExecutor.hasFailures()) return result;
+        if (!disableMissingItems) return result;
+        MesMdItemTypeDO syncedType = itemTypeMapper.selectByParentIdAndCode(
+                MesMdItemTypeDO.PARENT_ID_ROOT, DEFAULT_ITEM_TYPE_CODE);
+        if (syncedType == null) return result;
+        Long itemTypeId = syncedType.getId();
 
-        if (!disableMissingItems) {
-            return result;
-        }
         Set<String> syncedCodes = new LinkedHashSet<>(productMap.keySet());
         for (MesMdItemDO existingItem : existingItemMap.values()) {
             if (!Objects.equals(existingItem.getItemTypeId(), itemTypeId)) {
@@ -136,13 +160,20 @@ public class MesKingdeeItemSyncServiceImpl implements MesKingdeeItemSyncService 
                 continue;
             }
             if (CommonStatusEnum.isDisable(existingItem.getStatus())) {
-                result.addSkipped();
+                var skipped = itemExecutor.execute(String.valueOf(existingItem.getId()), existingItem.getCode(),
+                        "MES_PRODUCT_DISABLE", () -> true,
+                        ignored -> ErpKingdeeSyncRunResult.success(null, 0, 0, 1, 0));
+                if (skipped.succeeded()) result.addSkipped();
                 continue;
             }
-            itemMapper.updateById(new MesMdItemDO()
-                    .setId(existingItem.getId())
-                    .setStatus(CommonStatusEnum.DISABLE.getStatus()));
-            result.addDisabled();
+            var disabled = itemExecutor.execute(String.valueOf(existingItem.getId()), existingItem.getCode(),
+                    "MES_PRODUCT_DISABLE", () -> {
+                        if (itemMapper.updateById(new MesMdItemDO().setId(existingItem.getId())
+                                .setStatus(CommonStatusEnum.DISABLE.getStatus())) != 1)
+                            throw new IllegalStateException("MES material disable failed: " + existingItem.getId());
+                        return true;
+                    }, ignored -> ErpKingdeeSyncRunResult.success(null, 0, 1, 0, 0));
+            if (disabled.succeeded()) result.addDisabled();
         }
         return result;
     }

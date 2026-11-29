@@ -63,7 +63,7 @@ final class MesKingdeeProductionMaterialListRowMapping {
         if (productItem != null && StrUtil.isNotBlank(productItem.getCode())) {
             return productItem.getCode();
         }
-        throw new IllegalStateException("ERP production material list missing product code and local work order product: "
+        throw new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException("ERP production material list missing product code and local work order product: "
                 + row.getProductionOrderNo());
     }
 

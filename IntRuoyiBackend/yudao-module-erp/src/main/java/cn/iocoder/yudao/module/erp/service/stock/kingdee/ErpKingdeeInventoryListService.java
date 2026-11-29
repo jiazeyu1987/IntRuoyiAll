@@ -10,6 +10,8 @@ public interface ErpKingdeeInventoryListService {
 
     PageResult<ErpKingdeeInventoryListRespVO> getPage(ErpKingdeeInventoryListPageReqVO pageReqVO);
 
+    ErpKingdeeInventoryListSyncResult insertMissingLots(java.util.List<cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeInventoryRow> rows);
+
     int syncAll();
     ErpKingdeeInventoryListSyncResult syncAllWithUpdates();
 

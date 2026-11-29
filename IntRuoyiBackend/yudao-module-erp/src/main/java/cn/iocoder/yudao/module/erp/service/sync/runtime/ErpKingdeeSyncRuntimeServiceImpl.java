@@ -47,7 +47,12 @@ public class ErpKingdeeSyncRuntimeServiceImpl implements ErpKingdeeSyncRuntimeSe
                     transactionService.fail(execution, stopped);
                     throw stopped;
                 }
-                transactionService.fail(execution, failure);
+                try {
+                    transactionService.fail(execution, failure);
+                } catch (RuntimeException stateChanged) {
+                    if (!transactionService.acknowledgePause(execution.getRunId())) throw stateChanged;
+                    throw new java.util.concurrent.CancellationException("同步已暂停，已保留断点");
+                }
                 throw failure;
             }
         } finally {

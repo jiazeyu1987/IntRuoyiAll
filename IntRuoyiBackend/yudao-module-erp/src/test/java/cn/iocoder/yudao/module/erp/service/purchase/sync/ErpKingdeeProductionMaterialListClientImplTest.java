@@ -32,6 +32,67 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class ErpKingdeeProductionMaterialListClientImplTest {
 
     @Test
+    void repeatedPageIsFatalBeforePublishingIncompleteKey() {
+        RestTemplate template = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(template).build();
+        expectLogin(server, "session=test");
+        String row = "[[1001,\"B001\",\"P001\",\"MO001\",1,\"C\",\"M001\",\"material\",\"\",\"\",1,1,\"unit\",\"\",1,\"\",\"\",\"\"]]";
+        expectPage(server, 0, "session=test", row);
+        expectPage(server, 1, "session=test", row);
+        var properties = buildProperties();
+        properties.getProductionOrder().setQueryLimit(1);
+        ServiceException failure = assertThrows(ServiceException.class, () ->
+                new ErpKingdeeProductionMaterialListClientImpl(template).forEachProductionMaterialListPage(
+                        properties, ignored -> org.junit.jupiter.api.Assertions.fail("incomplete key was published")));
+        assertTrue(failure.getMessage().contains("repeated page"));
+        server.verify();
+    }
+
+    @Test
+    void malformedModificationCursorIsFatalEvenWithReliableBusinessKey() {
+        RestTemplate template = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(template).build();
+        expectLogin(server, "session=test");
+        expectPage(server, 0, "session=test",
+                "[[1001,\"B001\",\"P001\",\"MO001\",1,\"C\",\"M001\",\"material\",\"\",\"\",1,1,\"unit\",\"\",1,\"\",\"\",\"invalid-time\"]]");
+        var client = new ErpKingdeeProductionMaterialListClientImpl(template);
+        var executor = org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(client, "itemExecutor", executor);
+        ServiceException failure = assertThrows(ServiceException.class, () ->
+                client.forEachProductionMaterialListPage(buildProperties(), ignored -> org.junit.jupiter.api.Assertions.fail()));
+        assertTrue(failure.getMessage().contains("FModifyDate"));
+        org.mockito.Mockito.verifyNoInteractions(executor);
+        server.verify();
+    }
+    @Test
+    void crossPageKeyWithBadLastRowNeverPublishesAnyPartOfThatKey() {
+        RestTemplate template = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(template).build();
+        server.expect(requestTo(containsString("ValidateUser")))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.TEXT_PLAIN)
+                        .header(HttpHeaders.SET_COOKIE, "session=test; Path=/"));
+        String good = "[1001,\"B001\",\"P001\",\"MO001\",1,\"C\",\"M001\",\"material\",\"\",\"\",1,1,\"unit\",\"\",1,\"\",\"\",\"\"]";
+        String bad = good.replace(",1,\"unit\",\"\",1,", ",1,\"unit\",\"\",\"invalid\",");
+        server.expect(requestTo(containsString("ExecuteBillQuery")))
+                .andRespond(withSuccess("[" + good + "]", MediaType.TEXT_PLAIN));
+        server.expect(requestTo(containsString("ExecuteBillQuery")))
+                .andRespond(withSuccess("[" + bad + "]", MediaType.TEXT_PLAIN));
+        server.expect(requestTo(containsString("ExecuteBillQuery")))
+                .andRespond(withSuccess("[]", MediaType.TEXT_PLAIN));
+        var client = new ErpKingdeeProductionMaterialListClientImpl(template);
+        var executor = org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(client, "itemExecutor", executor);
+        var properties = buildProperties();
+        properties.getProductionOrder().setQueryLimit(1);
+        List<ErpKingdeeProductionMaterialList> published = new java.util.ArrayList<>();
+        client.forEachProductionMaterialListPage(properties, published::addAll);
+        assertTrue(published.isEmpty());
+        org.mockito.Mockito.verify(executor).rejectRead(org.mockito.ArgumentMatchers.isNull(),
+                org.mockito.ArgumentMatchers.contains("B001"), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any(RuntimeException.class));
+        server.verify();
+    }
+    @Test
     void plainTextJsonIsSupported() {
         RestTemplate template = new ErpKingdeeRestTemplateConfiguration()
                 .erpKingdeeProductionMaterialListRestTemplate();
@@ -100,20 +161,20 @@ class ErpKingdeeProductionMaterialListClientImplTest {
                         .header(HttpHeaders.SET_COOKIE, "session=test"));
         server.expect(requestTo(containsString("ExecuteBillQuery")))
                 .andExpect(content().string(containsString("%22StartRow%22%3A0")))
-                .andExpect(content().string(containsString("FBillNo+ASC%2CFMaterialID2.FNumber+ASC")))
+                .andExpect(content().string(containsString("FBillNo+ASC%2CFMoBillNo+ASC%2CFMoEntrySeq+ASC%2CFMaterialID2.FNumber+ASC%2CFMOEntryID+ASC")))
                 .andRespond(withSuccess("[[1001,\"B001\",\"P001\",\"MO001\",1,\"C\",\"M001\",\"物料\",\"\",\"\",1,1,\"支\",\"\",1,\"\",\"\",\"\"]]", MediaType.TEXT_PLAIN));
         server.expect(requestTo(containsString("ExecuteBillQuery")))
-                .andExpect(request -> assertEquals(1, committed.get()))
+                .andExpect(request -> assertEquals(0, committed.get()))
                 .andExpect(content().string(containsString("%22StartRow%22%3A1")))
                 .andRespond(deadlock ? withSuccess(deadlockResponse(), MediaType.APPLICATION_JSON)
                         : org.springframework.test.web.client.response.MockRestResponseCreators.withException(new SocketTimeoutException()));
         server.expect(requestTo(containsString("ExecuteBillQuery")))
-                .andExpect(request -> assertEquals(1, committed.get()))
+                .andExpect(request -> assertEquals(0, committed.get()))
                 .andExpect(content().string(containsString("%22StartRow%22%3A1")))
                 .andRespond(deadlock ? withSuccess(deadlockResponse(), MediaType.APPLICATION_JSON)
                         : org.springframework.test.web.client.response.MockRestResponseCreators.withException(new java.net.SocketException("Connection reset")));
         server.expect(requestTo(containsString("ExecuteBillQuery")))
-                .andExpect(request -> assertEquals(1, committed.get()))
+                .andExpect(request -> assertEquals(0, committed.get()))
                 .andExpect(content().string(containsString("%22StartRow%22%3A1")))
                 .andRespond(withSuccess("[]", MediaType.TEXT_PLAIN));
         java.util.ArrayList<ErpKingdeeProductionMaterialList> received = new java.util.ArrayList<>();
@@ -155,7 +216,7 @@ class ErpKingdeeProductionMaterialListClientImplTest {
         expectPage(server, 2, "session=new", "[]");
         java.util.ArrayList<String> delivered = new java.util.ArrayList<>();
         new ErpKingdeeProductionMaterialListClientImpl(template).forEachProductionMaterialListPage(
-                properties, page -> delivered.add(page.get(0).getEntryId()));
+                properties, page -> page.forEach(rowItem -> delivered.add(rowItem.getEntryId())));
         assertEquals(List.of("1001", "1002"), delivered);
         server.verify();
     }
@@ -237,7 +298,7 @@ class ErpKingdeeProductionMaterialListClientImplTest {
         server.expect(requestTo(containsString("ExecuteBillQuery")))
                 .andRespond(withSuccess("[[1001,\"B001\",\"P001\",\"MO001\",1,\"C\",\"M001\",\"物料\",\"\",\"\",1,1,\"支\",\"\",1,\"\",\"\",\"\"]]", MediaType.TEXT_PLAIN));
         ErpKingdeeProperties properties = buildProperties();
-        properties.getProductionOrder().setQueryLimit(1);
+        properties.getProductionOrder().setQueryLimit(500);
         IllegalStateException databaseFailure = new IllegalStateException("database failed");
         assertEquals(databaseFailure, assertThrows(IllegalStateException.class, () ->
                 new ErpKingdeeProductionMaterialListClientImpl(template).forEachProductionMaterialListPage(
@@ -282,7 +343,7 @@ class ErpKingdeeProductionMaterialListClientImplTest {
                 .andRespond(withSuccess("[[1001,\"PPBOM001\"]]", MediaType.APPLICATION_JSON));
         ServiceException error = assertThrows(ServiceException.class,
                 () -> client.forEachProductionMaterialListPage(buildProperties(), page -> { }));
-        assertTrue(error.getMessage().contains("expected 18, actual 2"));
+        assertTrue(error.getMessage().contains("schema mismatch"));
         server.verify();
     }
 
@@ -403,6 +464,92 @@ class ErpKingdeeProductionMaterialListClientImplTest {
         assertEquals("881MO090863", rows.get(0).getProductionOrderNo());
         assertEquals("PPBOM0030818", rows.get(0).getBillNo());
         server.verify();
+    }
+
+    @Test
+    void resumeSeeksInErpAndKeepsCrossPageBusinessGroupComplete() {
+        RestTemplate template = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(template).build();
+        expectLogin(server, "session=test");
+        var cursor = new ErpKingdeeMaterialListCursor("B'0", "MO000", 9, "M000");
+        String a = resumeRow(1001, "M001");
+        String b = resumeRow(1002, "M001");
+        String c = resumeRow(1003, "M002");
+        server.expect(requestTo(containsString("ExecuteBillQuery")))
+                .andExpect(request -> {
+                    String body = java.net.URLDecoder.decode(
+                            ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString(),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                    var query = cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree(body.substring(5));
+                    assertEquals(0, query.path("StartRow").intValue());
+                    String filter = query.path("FilterString").textValue();
+                    assertTrue(filter.contains(cursor.filterAfter()));
+                    assertTrue(filter.contains("FModifyDate <= '2026-11-29 15:00:00'"));
+                    assertTrue(filter.contains("FMoEntrySeq > 9"));
+                }).andRespond(withSuccess("[" + a + "]", MediaType.APPLICATION_JSON));
+        expectSeekPage(server, 1001, "[" + b + "]");
+        expectSeekPage(server, 1002, "[" + c + "]");
+        expectSeekPage(server, 1003, "[]");
+        var properties = buildProperties();
+        properties.getProductionOrder().setQueryLimit(1);
+        List<ErpKingdeeProductionMaterialList> output = new java.util.ArrayList<>();
+        new ErpKingdeeProductionMaterialListClientImpl(template).forEachProductionMaterialListPage(
+                properties, null, LocalDateTime.of(2026, 11, 29, 15, 0), cursor.toJson(), output::addAll);
+        assertEquals(3, output.size());
+        assertEquals(List.of("M001", "M001", "M002"),
+                output.stream().map(ErpKingdeeProductionMaterialList::getChildMaterialCode).toList());
+        server.verify();
+    }
+
+    @Test
+    void consumerFailureStopsReadsAndFreshInvocationResumesWithSeek() {
+        RestTemplate template = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(template).build();
+        expectLogin(server, "session=test");
+        expectPage(server, 0, "session=test", "[" + resumeRow(1, "M001") + "]");
+        RuntimeException disconnected = new RuntimeException("consumer disconnected");
+        var client = new ErpKingdeeProductionMaterialListClientImpl(template);
+        var end = LocalDateTime.of(2026, 11, 29, 15, 0);
+        assertEquals(disconnected, assertThrows(RuntimeException.class, () ->
+                client.forEachProductionMaterialListPage(buildProperties(), null, end, null,
+                        rows -> { throw disconnected; })));
+        server.verify(); // Any extra read would have failed the expectation.
+        server.reset();
+        expectLogin(server, "session=test");
+        var checkpoint = new ErpKingdeeMaterialListCursor("B001", "MO001", 1, "M001");
+        server.expect(requestTo(containsString("ExecuteBillQuery")))
+                .andExpect(request -> {
+                    String body = java.net.URLDecoder.decode(
+                            ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString(),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                    var query = cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree(body.substring(5));
+                    assertEquals(0, query.path("StartRow").intValue());
+                    assertTrue(query.path("FilterString").textValue().contains(checkpoint.filterAfter()));
+                }).andRespond(withSuccess("[" + resumeRow(2, "M002") + "]", MediaType.APPLICATION_JSON));
+        List<ErpKingdeeProductionMaterialList> output = new java.util.ArrayList<>();
+        client.forEachProductionMaterialListPage(buildProperties(), null, end, checkpoint.toJson(), output::addAll);
+        assertEquals(1, output.size());
+        assertEquals("M002", output.get(0).getChildMaterialCode());
+        server.verify();
+    }
+
+    private static void expectSeekPage(MockRestServiceServer server, int previousId, String response) {
+        server.expect(requestTo(containsString("ExecuteBillQuery")))
+                .andExpect(request -> {
+                    String body = java.net.URLDecoder.decode(
+                            ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString(),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                    var query = cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree(body.substring(5));
+                    assertEquals(0, query.path("StartRow").intValue());
+                    assertTrue(query.path("FilterString").textValue().contains("FEntity_FEntryID > " + previousId));
+                    assertTrue(query.path("OrderString").textValue().endsWith("FEntity_FEntryID ASC"));
+                    assertTrue(query.path("FieldKeys").textValue().endsWith(",FEntity_FEntryID"));
+                }).andRespond(withSuccess(response, MediaType.APPLICATION_JSON));
+    }
+
+    private static String resumeRow(int id, String child) {
+        return "[" + id + ",\"B001\",\"P001\",\"MO001\",1,\"C\",\"" + child
+                + "\",\"material\",\"\",\"\",1,1,\"unit\",\"\",1,\"\",\"\",\"2026-11-28 08:00:00\"," + id + "]";
     }
 
     private static ErpKingdeeProperties buildProperties() {

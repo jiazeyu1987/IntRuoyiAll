@@ -4,6 +4,9 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
+import jakarta.annotation.Resource;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncFailures;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -33,6 +36,9 @@ import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCH
 @Component
 @RequiredArgsConstructor
 public class ErpKingdeeBomClientImpl implements ErpKingdeeBomClient {
+
+    @Resource
+    private ErpKingdeeSyncItemExecutor syncItemExecutor;
 
     private static final String AUTH_SERVICE =
             "Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc";
@@ -76,11 +82,7 @@ public class ErpKingdeeBomClientImpl implements ErpKingdeeBomClient {
         if (!responseJson.isArray()) {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "ENG_BOM response is not an array");
         }
-        List<ErpKingdeeBomLine> result = new ArrayList<>(responseJson.size());
-        for (JsonNode row : responseJson) {
-            result.add(buildLine(row));
-        }
-        return result;
+        return parseCompleteBoms(responseJson);
     }
 
     @Override
@@ -91,11 +93,7 @@ public class ErpKingdeeBomClientImpl implements ErpKingdeeBomClient {
         if (!responseJson.isArray()) {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "ENG_BOM response is not an array");
         }
-        List<ErpKingdeeBomLine> result = new ArrayList<>(responseJson.size());
-        for (JsonNode row : responseJson) {
-            result.add(buildLine(row));
-        }
-        return result;
+        return parseCompleteBoms(responseJson);
     }
 
     @Override
@@ -104,20 +102,83 @@ public class ErpKingdeeBomClientImpl implements ErpKingdeeBomClient {
                                                                 LocalDateTime windowEnd) {
         properties.validateBomSyncConfig();
         String cookieHeader = login(properties);
-        ErpKingdeeIncrementalQuerySpec querySpec = ErpKingdeeIncrementalQuerySpec.builder()
-                .formId(ErpKingdeeBomLine.FORM_ID)
-                .fieldKeys(INCREMENTAL_FIELD_KEYS)
-                .baseFilter("FDocumentStatus = 'C'")
-                .startRow(0)
-                .limit(properties.getBom().getQueryLimit())
-                .build();
-        JsonNode responseJson = executeBillQuery(properties, cookieHeader, querySpec.toQuery(windowStart, windowEnd));
+        JsonNode responseJson = ErpKingdeeOrderWindowReader.read(windowStart, windowEnd,
+                Math.min(1000, properties.getBom().getQueryLimit()), ErpKingdeeBomLine.FORM_ID,
+                "FDocumentStatus = 'C'", INCREMENTAL_FIELD_KEYS, "FTreeEntity_FEntryID", 13, 16,
+                query -> executeSingleBillQuery(properties, cookieHeader, query));
         if (!responseJson.isArray()) {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "ENG_BOM response is not an array");
         }
-        List<ErpKingdeeBomLine> result = new ArrayList<>(responseJson.size());
-        for (JsonNode row : responseJson) {
-            result.add(buildLine(row));
+        return parseCompleteBoms(responseJson);
+    }
+
+    @Override
+    public void streamCompleteBoms(ErpKingdeeProperties properties, LocalDateTime start, LocalDateTime end,
+                                   String afterFid, java.util.function.BiConsumer<String, List<ErpKingdeeBomLine>> sink) {
+        properties.validateBomSyncConfig();
+        java.util.Objects.requireNonNull(end, "BOM sync requires a fixed upper bound");
+        if (afterFid != null && !afterFid.matches("[1-9][0-9]*")) throw new IllegalStateException("Invalid BOM cursor");
+        String session = login(properties);
+        int limit = Math.min(1000, properties.getBom().getQueryLimit());
+        if (limit < 1) throw new IllegalStateException("Invalid BOM query limit");
+        String approved = "FDocumentStatus = 'C'";
+        Map<String, Object> scope = start == null ? Map.of("FormId", ErpKingdeeBomLine.FORM_ID,
+                "FieldKeys", "FID,FModifyDate", "FilterString", approved + " and FModifyDate < '"
+                        + end.format(KINGDEE_DATE_TIME_FORMAT) + "'", "StartRow", 0)
+                : ErpKingdeeIncrementalQuerySpec.builder().formId(ErpKingdeeBomLine.FORM_ID)
+                        .fieldKeys("FID,FModifyDate").baseFilter(approved).limit(limit).build().toQuery(start, end);
+        long cursor = afterFid == null ? 0 : Long.parseLong(afterFid);
+        while (true) {
+            var doc = ErpKingdeeOrderWindowReader.readAfter(scope, limit, ErpKingdeeBomLine.FORM_ID,
+                    approved, INCREMENTAL_FIELD_KEYS, "FTreeEntity_FEntryID", 13, 16,
+                    query -> executeSingleBillQuery(properties, session, query), true, cursor, true);
+            if (!doc.failures().isEmpty()) {
+                var failure = doc.failures().get(0);
+                syncItemExecutor.rejectReadAndAdvance(failure.fid(), null, "read",
+                        new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException(
+                                "BOM changed during read", failure.cause()));
+                cursor = Long.parseLong(failure.fid());
+                continue;
+            }
+            if (doc.rows().isEmpty()) return;
+            String fid = requiredText(doc.rows().get(0), 0, "FID");
+            List<ErpKingdeeBomLine> lines = new ArrayList<>();
+            try {
+                for (var row : doc.rows()) lines.add(buildLine(row));
+            } catch (RuntimeException error) {
+                if (!ErpKingdeeSyncFailures.isRecordFailure(error)) throw error;
+                syncItemExecutor.rejectReadAndAdvance(fid, optionalText(doc.rows().get(0), 1), "parse", error);
+                cursor = Long.parseLong(fid);
+                continue;
+            }
+            sink.accept(fid, List.copyOf(lines));
+            cursor = Long.parseLong(fid);
+        }
+    }
+
+    private List<ErpKingdeeBomLine> parseCompleteBoms(JsonNode rows) {
+        Map<String, List<JsonNode>> groups = new LinkedHashMap<>();
+        java.util.Set<String> identities = new java.util.HashSet<>();
+        for (JsonNode row : rows) {
+            if (row.size() > INDEX_SOURCE_MODIFY_TIME) parseDateTime(requiredText(row, INDEX_SOURCE_MODIFY_TIME, "FModifyDate"), "FModifyDate");
+            String fid = requiredText(row, 0, "FID");
+            String entryId = requiredText(row, 13, "FTreeEntity_FEntryID");
+            if (!identities.add(fid + "|" + entryId)) {
+                throw new IllegalStateException("Duplicate BOM entry identity");
+            }
+            groups.computeIfAbsent(fid, key -> new ArrayList<>()).add(row);
+        }
+        List<ErpKingdeeBomLine> result = new ArrayList<>();
+        for (var group : groups.entrySet()) {
+            List<ErpKingdeeBomLine> complete = new ArrayList<>();
+            try {
+                for (JsonNode row : group.getValue()) complete.add(buildLine(row));
+            } catch (RuntimeException error) {
+                if (!ErpKingdeeSyncFailures.isRecordFailure(error)) throw error;
+                syncItemExecutor.rejectRead(group.getKey(), optionalText(group.getValue().get(0), 1), "parse", error);
+                continue;
+            }
+            result.addAll(complete);
         }
         return result;
     }
@@ -164,6 +225,20 @@ public class ErpKingdeeBomClientImpl implements ErpKingdeeBomClient {
         query.put("Limit", properties.getBom().getQueryLimit());
 
         return executeBillQuery(properties, cookieHeader, query);
+    }
+
+    private JsonNode executeSingleBillQuery(ErpKingdeeProperties properties, String cookieHeader,
+                                            Map<String, Object> query) {
+        MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
+        body.add("data", JsonUtils.toJsonString(query));
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                buildServiceUrl(properties.getBaseUrl(), QUERY_SERVICE),
+                new HttpEntity<>(body, buildFormHeaders(cookieHeader)), String.class);
+        JsonNode rows = parseJson(response.getBody(), "ENG_BOM ExecuteBillQuery response");
+        if (!rows.isArray()) {
+            throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, rows.toString());
+        }
+        return rows;
     }
 
     private JsonNode executeBillQuery(ErpKingdeeProperties properties,
@@ -214,8 +289,8 @@ public class ErpKingdeeBomClientImpl implements ErpKingdeeBomClient {
         line.setChildMaterialSpecification(optionalText(row, 8));
         line.setChildUnitName(requiredText(row, 11, "FChildUnitId.FName"));
         line.setBomType(switch (requiredText(row, 12, "FBOMCATEGORY")) {
-            case "1" -> "标准BOM";
-            case "2" -> "配置BOM";
+            case "1" -> "鏍囧噯BOM";
+            case "2" -> "閰嶇疆BOM";
             default -> throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "unsupported BOM category");
         });
         line.setEntryId(requiredText(row, 13, "FTreeEntity_FEntryID"));

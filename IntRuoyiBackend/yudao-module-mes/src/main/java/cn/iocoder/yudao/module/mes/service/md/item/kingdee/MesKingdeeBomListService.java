@@ -10,6 +10,8 @@ public interface MesKingdeeBomListService {
 
     PageResult<MesKingdeeBomListRespVO> getPage(MesKingdeeBomListPageReqVO pageReqVO);
 
+    MesKingdeeBomListSyncResult syncCheckpointed(Long runId, LocalDateTime start, LocalDateTime end, boolean skip);
+
     int syncAll();
     MesKingdeeBomListSyncResult syncAllWithUpdates();
 

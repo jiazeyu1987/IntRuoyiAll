@@ -58,15 +58,49 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
     private final ErpProductUnitMapper productUnitMapper;
 
     @Resource
+    private ErpKingdeeSyncItemExecutor itemExecutor;
+
+    @Resource
     private PlatformTransactionManager transactionManager;
     @Resource
     private ErpKingdeeSyncRuntimeTransactionService runtimeTransactionService;
+
+    @Resource
+    private ErpKingdeeSyncCheckpointService checkpointService;
+
+    @Override
+    public ErpKingdeePurchaseOrderSyncResult syncCheckpoint(Long runId, LocalDateTime start, LocalDateTime end) {
+        var properties = kingdeeConfigService.getEffectiveProperties();
+        properties.validateBaseConfig();
+        String source = JsonUtils.toJsonString(java.util.Arrays.asList(properties.getBaseUrl(),
+                properties.getAcctId(), properties.getUsername(), properties.getLcid(), ErpKingdeePurchaseOrder.FORM_ID, properties.getPurchaseOrder().getPurchaseOrgNumber(), start, end));
+        var checkpoint = checkpointService.open(runId, cn.hutool.crypto.digest.DigestUtil.sha256Hex(source),
+                start == null ? "FULL_UPDATE" : "WINDOW_SKIP");
+        ErpKingdeePurchaseOrderSyncResult total = new ErpKingdeePurchaseOrderSyncResult();
+        if (Boolean.TRUE.equals(checkpoint.getExhausted())) return total;
+        long cursor = checkpoint.getCursor() == null ? 0 : Long.parseLong(checkpoint.getCursor());
+        var reader = kingdeePurchaseOrderClient.openPurchaseOrderReader(properties, start == null, start, start == null ? null : end);
+        while (true) {
+            var batch = reader.apply(cursor);
+            if (batch.orders().isEmpty() && batch.failures().isEmpty()) break;
+            if (batch.orders().size() + batch.failures().size() != 1) throw new IllegalStateException("Expected exactly one order");
+            long next = Long.parseLong(batch.orders().isEmpty() ? batch.failures().get(0).fid() : batch.orders().get(0).getFid());
+            if (next <= cursor) throw new IllegalStateException("Order cursor did not advance");
+            var item = syncPurchaseOrders(properties, batch, start != null, runId);
+            total.setCreatedCount(total.getCreatedCount() + item.getCreatedCount());
+            total.setUpdatedCount(total.getUpdatedCount() + item.getUpdatedCount());
+            total.setSkippedCount(total.getSkippedCount() + item.getSkippedCount());
+            cursor = next;
+        }
+        checkpointService.finish(runId);
+        return total;
+    }
 
     @Override
     public ErpKingdeePurchaseOrderSyncResult syncPurchaseOrders() {
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validatePurchaseOrderSyncConfig();
-        List<ErpKingdeePurchaseOrder> purchaseOrders = kingdeePurchaseOrderClient.fetchPurchaseOrders(kingdeeProperties);
+        ErpKingdeePurchaseOrderReadResult purchaseOrders = kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(kingdeeProperties, false, null, null);
         return syncPurchaseOrders(kingdeeProperties, purchaseOrders, false);
     }
 
@@ -74,7 +108,7 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
     public ErpKingdeePurchaseOrderSyncResult syncAllWithUpdates() {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         properties.validatePurchaseOrderSyncConfig();
-        return syncPurchaseOrders(properties, kingdeePurchaseOrderClient.fetchAllPurchaseOrders(properties), false);
+        return syncPurchaseOrders(properties, kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(properties, true, null, null), false);
     }
 
     @Override
@@ -86,8 +120,8 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
     public ErpKingdeePurchaseOrderSyncResult syncPurchaseOrdersFullSkipExisting(LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validatePurchaseOrderSyncConfig();
-        List<ErpKingdeePurchaseOrder> purchaseOrders = (windowStart == null ? kingdeePurchaseOrderClient.fetchPurchaseOrders(kingdeeProperties)
-                : kingdeePurchaseOrderClient.fetchPurchaseOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd));
+        ErpKingdeePurchaseOrderReadResult purchaseOrders = (windowStart == null ? kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(kingdeeProperties, false, null, null)
+                : kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(kingdeeProperties, false, windowStart, windowEnd));
         return syncPurchaseOrders(kingdeeProperties, purchaseOrders, true);
     }
 
@@ -96,14 +130,23 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
                                                                                LocalDateTime windowEnd) {
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validatePurchaseOrderSyncConfig();
-        List<ErpKingdeePurchaseOrder> purchaseOrders = kingdeePurchaseOrderClient.fetchPurchaseOrdersModifiedBetween(
-                kingdeeProperties, windowStart, windowEnd);
+        ErpKingdeePurchaseOrderReadResult purchaseOrders = kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(kingdeeProperties, false, windowStart, windowEnd);
         return syncPurchaseOrders(kingdeeProperties, purchaseOrders, false);
     }
 
     private ErpKingdeePurchaseOrderSyncResult syncPurchaseOrders(ErpKingdeeProperties kingdeeProperties,
-                                                                 List<ErpKingdeePurchaseOrder> purchaseOrders,
+                                                                 ErpKingdeePurchaseOrderReadResult batch,
                                                                  boolean skipExisting) {
+        return syncPurchaseOrders(kingdeeProperties, batch, skipExisting, null);
+    }
+
+    private ErpKingdeePurchaseOrderSyncResult syncPurchaseOrders(ErpKingdeeProperties kingdeeProperties,
+                                                                 ErpKingdeePurchaseOrderReadResult batch,
+                                                                 boolean skipExisting, Long checkpointRun) {
+        List<ErpKingdeePurchaseOrder> purchaseOrders = batch.orders();
+        for (var failure : batch.failures()) {
+            reject(checkpointRun, failure.fid(), failure.billNo(), "读取源单", new ErpKingdeeSyncDataException("源单数据校验失败", failure.cause()));
+        }
         Map<String, ErpKingdeeMaterialDetail> materialDetails = new HashMap<>();
 
         ErpKingdeePurchaseOrderSyncResult result = new ErpKingdeePurchaseOrderSyncResult();
@@ -122,6 +165,7 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
                     if (skipExisting) {
                         itemResult.addSkipped(purchaseOrder.getFid());
                         recordProgress(itemResult);
+                        if (checkpointRun != null) checkpointService.advance(checkpointRun, purchaseOrder.getFid());
                         return itemResult;
                     }
                     step[0] = "更新已有订单及明细";
@@ -140,6 +184,7 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
                     itemResult.addCreated(purchaseOrderId);
                 }
                 recordProgress(itemResult);
+                if (checkpointRun != null) checkpointService.advance(checkpointRun, purchaseOrder.getFid());
                 return itemResult;
                 });
                 single.getCreatedPurchaseOrderIds().forEach(result::addCreated);
@@ -148,16 +193,31 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
             } catch (java.util.concurrent.CancellationException ex) {
                 throw ex;
             } catch (RuntimeException ex) {
+                if (!ErpKingdeeSyncFailures.isRecordFailure(ex)) { throw ex; }
                 org.slf4j.LoggerFactory.getLogger(ErpKingdeePurchaseOrderSyncServiceImpl.class).error(
                         "ERP订单同步失败 form={} fid={} billNo={} step={} errorType={}",
                         ErpKingdeePurchaseOrder.FORM_ID, purchaseOrder.getFid(), purchaseOrder.getBillNo(),
                         step[0], ex.getClass().getSimpleName());
-                failures.add(new ErpKingdeeOrderSyncFailure(
-                        "PurchaseOrder", purchaseOrder.getFid(), purchaseOrder.getBillNo(), step[0], purchaseOrders.size(), ex));
+                reject(checkpointRun, purchaseOrder.getFid(), purchaseOrder.getBillNo(), step[0], ex);
             }
         }
-        if (!failures.isEmpty()) { throw new ErpKingdeeOrderBatchSyncFailure(failures); }
+
         return result;
+    }
+
+    @Override
+    public void retryByFid(String fid) {
+        var properties = kingdeeConfigService.getEffectiveProperties();
+        var order = kingdeePurchaseOrderClient.fetchUniqueByFid(properties, fid);
+        if (!fid.equals(order.getFid())) throw new IllegalStateException("源单FID不匹配");
+        var result = syncPurchaseOrders(properties, new ErpKingdeePurchaseOrderReadResult(List.of(order), List.of()), false);
+        if (result.getCreatedCount()+result.getUpdatedCount()+result.getSkippedCount()!=1)
+            throw new IllegalStateException("未确认单条订单的同步结果");
+    }
+
+    private void reject(Long runId, String fid, String code, String stage, RuntimeException failure) {
+        if (runId == null) itemExecutor.rejectRead(fid, code, stage, failure);
+        else itemExecutor.rejectReadAndAdvance(fid, code, stage, failure);
     }
 
     private void recordProgress(ErpKingdeePurchaseOrderSyncResult result) {
@@ -238,8 +298,8 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
         }
         try {
             amounts.validateSourceSnapshot(createReqVO.getItems().size());
-        } catch (IllegalStateException e) {
-            throw new IllegalStateException("采购ERP金额快照不完整: FID=" + kingdeeOrder.getFid()
+        } catch (ErpKingdeeSyncDataException e) {
+            throw new ErpKingdeeSyncDataException("采购ERP金额快照不完整: FID=" + kingdeeOrder.getFid()
                     + ", billNo=" + kingdeeOrder.getBillNo() + ", amounts=" + JsonUtils.toJsonString(amounts)
                     + ", reason=" + e.getMessage(), e);
         }

@@ -9,6 +9,9 @@ public interface MesKingdeeItemSyncService {
     @Valid
     MesKingdeeItemSyncResult syncItems();
 
+    MesKingdeeItemSyncResult mirrorCheckpoint(cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductDO product,
+        cn.iocoder.yudao.module.erp.dal.dataobject.product.ErpProductUnitDO unit, String cursor);
+
     /** Refresh every current ERP material without disabling other MES materials. */
     @Valid
     MesKingdeeItemSyncResult syncCurrentErpProducts();

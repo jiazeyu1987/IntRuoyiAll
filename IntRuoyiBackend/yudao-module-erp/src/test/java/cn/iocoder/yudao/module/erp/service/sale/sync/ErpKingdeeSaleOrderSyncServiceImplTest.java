@@ -21,6 +21,7 @@ import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeePurchaseOrderClient;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeSaleOrder;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeSaleOrderClient;
+import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeSaleOrderReadResult;
 import cn.iocoder.yudao.module.erp.service.sale.ErpSaleOrderService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -71,6 +72,9 @@ class ErpKingdeeSaleOrderSyncServiceImplTest {
     private ErpKingdeeProperties kingdeeProperties;
     private ErpKingdeeSaleOrderSyncServiceImpl syncService;
 
+    @org.mockito.Mock
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor itemExecutor;
+
     @BeforeEach
     void setUp() {
         kingdeeProperties = new ErpKingdeeProperties();
@@ -85,8 +89,43 @@ class ErpKingdeeSaleOrderSyncServiceImplTest {
         syncService = new ErpKingdeeSaleOrderSyncServiceImpl(
                 saleOrderClient, materialDetailClient, kingdeeConfigService, syncRecordMapper, saleOrderMapper, saleOrderService,
                 customerMapper, customerSyncRecordMapper, productMapper, productCategoryMapper, productUnitMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(syncService, "itemExecutor", itemExecutor);
         org.springframework.test.util.ReflectionTestUtils.setField(syncService, "transactionManager",
                 org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class));
+    }
+
+    @Test
+    void databaseConnectionFailureStopsBatchInsteadOfRejectingRecord() {
+        var source = new ErpKingdeeSaleOrder();
+        source.setFid("fatal");
+        when(saleOrderClient.fetchSaleOrderBatch(kingdeeProperties, false, null, null))
+                .thenReturn(new ErpKingdeeSaleOrderReadResult(List.of(source), List.of()));
+        var failure = new org.springframework.dao.DataAccessResourceFailureException("database unavailable");
+        when(syncRecordMapper.selectBySourceKey(ErpKingdeeSaleOrder.FORM_ID, "fatal")).thenThrow(failure);
+        org.junit.jupiter.api.Assertions.assertSame(failure, org.junit.jupiter.api.Assertions.assertThrows(
+                org.springframework.dao.DataAccessResourceFailureException.class, syncService::syncSaleOrders));
+        org.mockito.Mockito.verifyNoInteractions(itemExecutor);
+    }
+
+    @Test
+    void rejectedSourceDocumentDoesNotPreventValidOrdersFromCommitting() {
+        var manager = org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(syncService, "transactionManager", manager);
+        var source = buildSaleOrder();
+        when(saleOrderClient.fetchSaleOrderBatch(kingdeeProperties, true, null, null)).thenReturn(
+                new ErpKingdeeSaleOrderReadResult(List.of(source), List.of(
+                        new ErpKingdeeSaleOrderReadResult.Failure("137202", null,
+                                new IllegalStateException("document changed")))));
+        when(customerSyncRecordMapper.selectBySourceCustomerNumber("C000637"))
+                .thenReturn(new ErpKingdeeCustomerSyncRecordDO().setCustomerId(10L));
+        when(productMapper.selectByBarCode("MAT-001")).thenReturn(new ErpProductDO().setId(20L).setUnitId(40L));
+        when(saleOrderService.createSaleOrder(any(ErpSaleOrderSaveReqVO.class))).thenReturn(501L);
+        syncService.syncAllWithUpdates();
+        verify(itemExecutor).rejectRead(eq("137202"), org.mockito.ArgumentMatchers.isNull(), any(), any());
+        verify(saleOrderService).createSaleOrder(any(ErpSaleOrderSaveReqVO.class));
+        verify(syncRecordMapper, never()).selectBySourceKey(ErpKingdeeSaleOrder.FORM_ID, "137202");
+        verify(manager).commit(any());
+        verify(manager, never()).rollback(any());
     }
 
     @Test
@@ -99,16 +138,13 @@ class ErpKingdeeSaleOrderSyncServiceImplTest {
         var second = new ErpKingdeeSaleOrder();
         second.setFid("existing");
         second.setBillNo("EXISTING");
-        when(saleOrderClient.fetchSaleOrders(kingdeeProperties)).thenReturn(List.of(first, second));
+        when(saleOrderClient.fetchSaleOrderBatch(kingdeeProperties, false, null, null)).thenReturn(new ErpKingdeeSaleOrderReadResult(List.of(first, second), List.of()));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeeSaleOrder.FORM_ID, "bad"))
-                .thenThrow(new IllegalStateException("broken source"));
+                .thenThrow(new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException("broken source"));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeeSaleOrder.FORM_ID, "existing"))
                 .thenReturn(new ErpKingdeeSaleOrderSyncRecordDO());
-        var failure = org.junit.jupiter.api.Assertions.assertThrows(
-                cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeOrderBatchSyncFailure.class,
-                () -> syncService.syncSaleOrdersFullSkipExisting());
-        assertEquals(1, failure.getFailedCount());
-        assertEquals(1, failure.getSuppressed().length);
+        syncService.syncSaleOrdersFullSkipExisting();
+        verify(itemExecutor).rejectRead(eq("bad"), eq("BAD"), any(), any());
         verify(manager).rollback(org.mockito.ArgumentMatchers.any());
         verify(manager).commit(org.mockito.ArgumentMatchers.any());
     }
@@ -116,7 +152,7 @@ class ErpKingdeeSaleOrderSyncServiceImplTest {
     @Test
     void syncSaleOrders_autoCreatesCustomerAndProductAndApprovesOrder() {
         ErpKingdeeSaleOrder saleOrder = buildSaleOrder();
-        when(saleOrderClient.fetchSaleOrders(kingdeeProperties)).thenReturn(List.of(saleOrder));
+        when(saleOrderClient.fetchSaleOrderBatch(kingdeeProperties, false, null, null)).thenReturn(new ErpKingdeeSaleOrderReadResult(List.of(saleOrder), List.of()));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeeSaleOrder.FORM_ID, "348963")).thenReturn(null);
         when(customerSyncRecordMapper.selectBySourceCustomerNumber("C000637")).thenReturn(null);
         when(customerMapper.selectByName("Customer A")).thenReturn(null);
@@ -162,7 +198,7 @@ class ErpKingdeeSaleOrderSyncServiceImplTest {
     @Test
     void syncSaleOrders_updatesExistingSourceRecord() {
         ErpKingdeeSaleOrder saleOrder = buildSaleOrder();
-        when(saleOrderClient.fetchSaleOrders(kingdeeProperties)).thenReturn(List.of(saleOrder));
+        when(saleOrderClient.fetchSaleOrderBatch(kingdeeProperties, false, null, null)).thenReturn(new ErpKingdeeSaleOrderReadResult(List.of(saleOrder), List.of()));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeeSaleOrder.FORM_ID, "348963"))
                 .thenReturn(new ErpKingdeeSaleOrderSyncRecordDO().setId(301L).setSaleOrderId(501L));
         when(saleOrderService.getSaleOrder(501L))
@@ -191,7 +227,7 @@ class ErpKingdeeSaleOrderSyncServiceImplTest {
     @Test
     void syncAllWithUpdates_readsFullHistoryAndUpdatesExistingSourceRecord() {
         ErpKingdeeSaleOrder saleOrder = buildSaleOrder();
-        when(saleOrderClient.fetchAllSaleOrders(kingdeeProperties)).thenReturn(List.of(saleOrder));
+        when(saleOrderClient.fetchSaleOrderBatch(kingdeeProperties, true, null, null)).thenReturn(new ErpKingdeeSaleOrderReadResult(List.of(saleOrder), List.of()));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeeSaleOrder.FORM_ID, "348963"))
                 .thenReturn(new ErpKingdeeSaleOrderSyncRecordDO().setId(301L).setSaleOrderId(501L));
         when(saleOrderService.getSaleOrder(501L))
@@ -216,8 +252,8 @@ class ErpKingdeeSaleOrderSyncServiceImplTest {
         LocalDateTime windowStart = LocalDateTime.of(2026, 6, 12, 8, 0);
         LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
         ErpKingdeeSaleOrder saleOrder = buildSaleOrder();
-        when(saleOrderClient.fetchSaleOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd))
-                .thenReturn(List.of(saleOrder));
+        when(saleOrderClient.fetchSaleOrderBatch(kingdeeProperties, false, windowStart, windowEnd))
+                .thenReturn(new ErpKingdeeSaleOrderReadResult(List.of(saleOrder), List.of()));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeeSaleOrder.FORM_ID, "348963"))
                 .thenReturn(new ErpKingdeeSaleOrderSyncRecordDO().setId(301L).setSaleOrderId(501L));
         when(saleOrderService.getSaleOrder(501L))
@@ -233,7 +269,7 @@ class ErpKingdeeSaleOrderSyncServiceImplTest {
         assertEquals(0, result.getCreatedCount());
         assertEquals(1, result.getUpdatedCount());
         assertEquals(0, result.getSkippedCount());
-        verify(saleOrderClient).fetchSaleOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd);
+        verify(saleOrderClient).fetchSaleOrderBatch(kingdeeProperties, false, windowStart, windowEnd);
         verify(saleOrderClient, never()).fetchSaleOrders(kingdeeProperties);
         verify(saleOrderService, never()).createSaleOrder(any(ErpSaleOrderSaveReqVO.class));
         verify(saleOrderService).updateSaleOrderFromKingdee(any(ErpSaleOrderSaveReqVO.class), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyList());
@@ -244,8 +280,8 @@ class ErpKingdeeSaleOrderSyncServiceImplTest {
         LocalDateTime windowStart = LocalDateTime.of(2026, 6, 12, 8, 0);
         LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
         ErpKingdeeSaleOrder saleOrder = buildSaleOrder();
-        when(saleOrderClient.fetchSaleOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd))
-                .thenReturn(List.of(saleOrder));
+        when(saleOrderClient.fetchSaleOrderBatch(kingdeeProperties, false, windowStart, windowEnd))
+                .thenReturn(new ErpKingdeeSaleOrderReadResult(List.of(saleOrder), List.of()));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeeSaleOrder.FORM_ID, "348963"))
                 .thenReturn(new ErpKingdeeSaleOrderSyncRecordDO()
                         .setId(301L)
@@ -283,7 +319,7 @@ class ErpKingdeeSaleOrderSyncServiceImplTest {
         var source = buildSaleOrder();
         source.getLines().get(0).setPriceUnitName(null);
         source.getLines().get(0).setPriceUnitQuantity(BigDecimal.ZERO);
-        when(saleOrderClient.fetchAllSaleOrders(kingdeeProperties)).thenReturn(List.of(source));
+        when(saleOrderClient.fetchSaleOrderBatch(kingdeeProperties, true, null, null)).thenReturn(new ErpKingdeeSaleOrderReadResult(List.of(source), List.of()));
         when(customerSyncRecordMapper.selectBySourceCustomerNumber("C000637"))
                 .thenReturn(new ErpKingdeeCustomerSyncRecordDO().setCustomerId(10L));
         when(productMapper.selectByBarCode("MAT-001")).thenReturn(new ErpProductDO().setId(20L).setUnitId(40L));

@@ -32,6 +32,13 @@ import java.util.List;
 @RequiredArgsConstructor
 public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingdeeProductionMaterialListSyncService {
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor itemExecutor;
+
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService checkpointService;
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.erp.dal.mysql.sync.ErpKingdeeSyncRunMapper runMapper;
     private final ErpKingdeeProductionMaterialListClient client;
     private final ErpKingdeeConfigService configService;
     private final MesKingdeeProductionMaterialListMapper materialListMapper;
@@ -69,13 +76,22 @@ public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingd
         java.util.Objects.requireNonNull(runId, "生产用料清单同步任务编号不能为空");
         ErpKingdeeProperties properties = configService.getEffectiveProperties();
         properties.validateProductionOrderSyncConfig();
+        var run = java.util.Objects.requireNonNull(runMapper.selectById(runId), "同步任务不存在");
+        java.util.Objects.requireNonNull(run.getWindowEndTime(), "同步任务结束窗口不能为空");
+        if (!"FULL".equals(run.getTriggerType())) throw new IllegalArgumentException("仅全量任务支持断点续传");
+        if (!updateExisting && (!java.util.Objects.equals(windowStart, run.getWindowStartTime())
+                || !java.util.Objects.equals(windowEnd, run.getWindowEndTime()))) {
+            throw new IllegalArgumentException("同步窗口与原任务不一致");
+        }
+        String source = cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(java.util.Arrays.asList(
+                properties.getBaseUrl(), properties.getAcctId(), properties.getUsername(), properties.getLcid(), "PRD_PPBOM"));
+        var checkpoint = checkpointService.open(runId, cn.hutool.crypto.digest.DigestUtil.sha256Hex(source),
+                updateExisting ? "FULL_UPDATE" : "WINDOW_SKIP");
         int[] counts = new int[3];
         long[] sourceRows = {0};
         try {
             java.util.function.Consumer<List<ErpKingdeeProductionMaterialList>> consumer = page -> {
-                ErpKingdeeSyncRunResult result = updateExisting ? batchWriter.writeRefreshPage(runId, page)
-                        : windowStart == null ? batchWriter.writePage(runId, page)
-                        : batchWriter.writePage(runId, page, true);
+                ErpKingdeeSyncRunResult result = writePageIsolated(runId, page, windowStart != null, updateExisting);
                 counts[0] = Math.addExact(counts[0], result.getCreatedCount());
                 counts[1] = Math.addExact(counts[1], result.getUpdatedCount());
                 counts[2] = Math.addExact(counts[2], result.getSkippedCount());
@@ -83,11 +99,11 @@ public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingd
                 log.info("生产用料清单批次已提交: runId={}, sourceRows={}, created={}, updated={}, skipped={}",
                         runId, sourceRows[0], counts[0], counts[1], counts[2]);
             };
-            if (windowStart == null) {
-                client.forEachProductionMaterialListPage(properties, consumer);
-            } else {
-                client.forEachProductionMaterialListPage(properties, windowStart, windowEnd, consumer);
+            if (!Boolean.TRUE.equals(checkpoint.getExhausted())) {
+                client.forEachProductionMaterialListPage(properties, windowStart, run.getWindowEndTime(),
+                        checkpoint.getCursor(), consumer);
             }
+            checkpointService.finish(runId);
         } catch (RuntimeException failure) {
             throw new IllegalStateException("生产用料清单全量同步失败，已提交源数据 " + sourceRows[0]
                     + " 行；已提交批次保留，失败批次已回滚。原因：" + failure.getMessage(), failure);
@@ -95,8 +111,46 @@ public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingd
         return ErpKingdeeSyncRunResult.success(null, counts[0], counts[1], counts[2], 0);
     }
 
+    private ErpKingdeeSyncRunResult writePageIsolated(Long runId,
+            List<ErpKingdeeProductionMaterialList> page, boolean skipExisting, boolean updateExisting) {
+        try {
+            return writeBatch(runId, page, skipExisting, updateExisting);
+        } catch (RuntimeException failure) {
+            if (!cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncFailures.isRecordFailure(failure)) {
+                throw failure;
+            }
+            // The page transaction has rolled back. Retry complete source keys only;
+            // all lookup maps live inside the writer transaction and are rebuilt.
+            java.util.Map<java.util.List<Object>, List<ErpKingdeeProductionMaterialList>> groups = new java.util.LinkedHashMap<>();
+            for (ErpKingdeeProductionMaterialList row : page) {
+                java.util.List<Object> key = java.util.Arrays.asList(row.getBillNo(), row.getProductionOrderNo(),
+                        row.getProductionOrderLineNo(), row.getChildMaterialCode());
+                groups.computeIfAbsent(key, ignored -> new java.util.ArrayList<>()).add(row);
+            }
+            int created = 0, updated = 0, skipped = 0;
+            for (var group : groups.entrySet()) {
+                String code = group.getKey().toString();
+                var outcome = itemExecutor.execute(null, code, "生产用料清单写入",
+                        () -> writeBatch(runId, group.getValue(), skipExisting, updateExisting),
+                        // Writer records its counters in the same transaction as the data.
+                        ignored -> ErpKingdeeSyncRunResult.success(null, 0, 0, 0, 0));
+                if (outcome.succeeded()) {
+                    created = Math.addExact(created, outcome.value().getCreatedCount());
+                    updated = Math.addExact(updated, outcome.value().getUpdatedCount());
+                    skipped = Math.addExact(skipped, outcome.value().getSkippedCount());
+                }
+            }
+            return ErpKingdeeSyncRunResult.success(null, created, updated, skipped, 0);
+        }
+    }
+
+    private ErpKingdeeSyncRunResult writeBatch(Long runId, List<ErpKingdeeProductionMaterialList> rows,
+                                               boolean skipExisting, boolean updateExisting) {
+        return updateExisting ? batchWriter.writeRefreshPage(runId, rows)
+                : skipExisting ? batchWriter.writePage(runId, rows, true) : batchWriter.writePage(runId, rows);
+    }
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public MesKingdeeProductionMaterialListSyncResult syncModifiedBetween(LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties properties = configService.getEffectiveProperties();
         properties.validateProductionOrderSyncConfig();
@@ -106,7 +160,7 @@ public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingd
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public MesKingdeeProductionMaterialListSyncResult syncByProductionOrderNos(Collection<String> productionOrderNos) {
         ErpKingdeeProperties properties = configService.getEffectiveProperties();
         properties.validateProductionOrderSyncConfig();
@@ -118,18 +172,31 @@ public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingd
     private MesKingdeeProductionMaterialListSyncResult syncRows(
             List<ErpKingdeeProductionMaterialList> rows, boolean skipExisting) {
         MesKingdeeProductionMaterialListSyncResult result = new MesKingdeeProductionMaterialListSyncResult();
+        java.util.Map<String, List<ErpKingdeeProductionMaterialList>> keys = new java.util.LinkedHashMap<>();
         for (ErpKingdeeProductionMaterialList row : rows) {
-            List<MesProWorkOrderDO> workOrders = TenantUtils.executeIgnore(() ->
-                    workOrderMapper.selectListByCodes(Collections.singleton(row.getProductionOrderNo())));
-            if (workOrders.isEmpty()) {
-                upsertRow(row, null, result, skipExisting);
-                continue;
-            }
-            for (MesProWorkOrderDO workOrder : workOrders) {
-                TenantUtils.execute(workOrder.getTenantId(), () -> upsertRow(row, workOrder, result, skipExisting));
-            }
+            String key = cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(
+                    java.util.Arrays.asList(row.getBillNo(), row.getProductionOrderNo(),
+                            row.getProductionOrderLineNo(), row.getChildMaterialCode()));
+            keys.computeIfAbsent(key, ignored -> new java.util.ArrayList<>()).add(row);
         }
-        return result;
+        for (var entry : keys.entrySet()) {
+            var saved = itemExecutor.execute(null, entry.getKey(), "生产用料清单写入", () -> {
+                MesKingdeeProductionMaterialListSyncResult local = new MesKingdeeProductionMaterialListSyncResult();
+                for (ErpKingdeeProductionMaterialList row : entry.getValue()) {
+                    List<MesProWorkOrderDO> orders = workOrderMapper.selectListByCodes(
+                            Collections.singleton(row.getProductionOrderNo()));
+                    if (orders.isEmpty()) upsertRow(row, null, local, skipExisting);
+                    else for (MesProWorkOrderDO order : orders) upsertRow(row, order, local, skipExisting);
+                }
+                return local;
+            }, local -> ErpKingdeeSyncRunResult.success(null, local.getCreatedCount(),
+                    local.getUpdatedCount(), local.getSkippedCount(), 0));
+            if (saved.succeeded()) {
+                result.getCreatedIds().addAll(saved.value().getCreatedIds());
+                result.getUpdatedIds().addAll(saved.value().getUpdatedIds());
+                result.getSkippedKeys().addAll(saved.value().getSkippedKeys());
+            }
+        }        return result;
     }
 
     private void upsertRow(ErpKingdeeProductionMaterialList row, MesProWorkOrderDO workOrder,
@@ -194,17 +261,11 @@ public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingd
 
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public int syncByCode(String code) {
         ErpKingdeeProperties properties = configService.getEffectiveProperties();
         List<ErpKingdeeProductionMaterialList> rows = client.fetchProductionMaterialListsByCode(properties, code);
-        // A manual synchronization belongs only to the current tenant.
-        MesKingdeeProductionMaterialListSyncResult result = new MesKingdeeProductionMaterialListSyncResult();
-        for (ErpKingdeeProductionMaterialList row : rows) {
-            List<MesProWorkOrderDO> orders = workOrderMapper.selectListByCodes(Collections.singleton(row.getProductionOrderNo()));
-            if (orders.isEmpty()) { upsertRow(row, null, result, false); }
-            else { for (MesProWorkOrderDO order : orders) { upsertRow(row, order, result, false); } }
-        }
+        MesKingdeeProductionMaterialListSyncResult result = syncRows(rows, false);
         return result.getCreatedCount() + result.getUpdatedCount();
     }
 

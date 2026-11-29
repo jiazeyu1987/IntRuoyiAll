@@ -115,8 +115,62 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             "FPrdOrgId", "FWorkShopID", "FWorkshopID", "FOwnerTypeId", "FOwnerId", "FLot",
             "FAuxPropId");
     private static final List<String> ENTRY_KEYS = List.of("FTreeEntity", "FEntity", "FMoEntry");
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor itemExecutor;
+
     @Qualifier("erpKingdeeRestTemplate")
     private final RestTemplate restTemplate;
+
+    @Override
+    public void streamCompleteOrders(ErpKingdeeProperties properties, LocalDateTime start, LocalDateTime end,
+                                   String afterFid, java.util.function.BiConsumer<String, List<ErpKingdeeProductionOrder>> sink) {
+        properties.validateProductionOrderSyncConfig();
+        java.util.Objects.requireNonNull(end, "PRD_MO sync requires a fixed upper bound");
+        if (afterFid != null && !afterFid.matches("[1-9][0-9]*")) throw new IllegalStateException("Invalid PRD_MO cursor");
+        String session = login(properties);
+        int limit = Math.min(1000, properties.getProductionOrder().getQueryLimit());
+        if (limit < 1) throw new IllegalStateException("Invalid PRD_MO query limit");
+        String approved = buildFilterString(null, null);
+        Map<String, Object> scope = start == null ? Map.of("FormId", ErpKingdeeProductionOrder.FORM_ID,
+                "FieldKeys", "FID,FModifyDate", "FilterString", approved + " and FModifyDate < '"
+                        + end.format(KINGDEE_DATE_TIME_FORMAT) + "'", "StartRow", 0)
+                : ErpKingdeeIncrementalQuerySpec.builder().formId(ErpKingdeeProductionOrder.FORM_ID)
+                        .fieldKeys("FID,FModifyDate").baseFilter(approved).limit(limit).build().toQuery(start, end);
+        long cursor = afterFid == null ? 0 : Long.parseLong(afterFid);
+        while (true) {
+            var doc = ErpKingdeeOrderWindowReader.readAfter(scope, limit, ErpKingdeeProductionOrder.FORM_ID,
+                    approved, INCREMENTAL_FIELD_KEYS + ",FTreeEntity_FEntryID", "FTreeEntity_FEntryID", FIELD_COUNT + 1, INDEX_SOURCE_MODIFY_TIME,
+                    query -> executeBillQuery(properties, session, query), true, cursor, true);
+            if (!doc.failures().isEmpty()) {
+                var failure = doc.failures().get(0);
+                itemExecutor.rejectReadAndAdvance(failure.fid(), null, "read",
+                        new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException(
+                                "PRD_MO changed during read", failure.cause()));
+                cursor = Long.parseLong(failure.fid());
+                continue;
+            }
+            if (doc.rows().isEmpty()) return;
+            String fid = requiredText(doc.rows().get(0), 0, "FID");
+            List<ErpKingdeeProductionOrder> lines = new ArrayList<>();
+            try {
+                String billNo = requiredText(doc.rows().get(0), INDEX_BILL_NO, "FBillNo");
+                for (var row : doc.rows()) {
+                    if (!billNo.equals(requiredText(row, INDEX_BILL_NO, "FBillNo")))
+                        throw new IllegalStateException("PRD_MO conflicting bill numbers for FID " + fid);
+                    com.fasterxml.jackson.databind.node.ArrayNode data = row.deepCopy();
+                    data.remove(FIELD_COUNT + 1);
+                    lines.add(buildOrder(data, true));
+                }
+            } catch (RuntimeException error) {
+                if (!cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncFailures.isRecordFailure(error)) throw error;
+                itemExecutor.rejectReadAndAdvance(fid, optionalText(doc.rows().get(0), 1), "parse", error);
+                cursor = Long.parseLong(fid);
+                continue;
+            }
+            sink.accept(fid, List.copyOf(lines));
+            cursor = Long.parseLong(fid);
+        }
+    }
 
     @Override
     public List<ErpKingdeeProductionOrder> fetchProductionOrders(ErpKingdeeProperties properties) {
@@ -147,7 +201,8 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
                 .limit(properties.getProductionOrder().getQueryLimit())
                 .build();
         Map<String, Object> query = querySpec.toQuery(windowStart, windowEnd);
-        List<ErpKingdeeProductionOrder> orders = new ArrayList<>();
+        List<JsonNode> rawRows = new ArrayList<>();
+        java.util.Set<String> seenPages = new java.util.HashSet<>();
         int startRow = 0;
         while (true) {
             query.put("StartRow", startRow);
@@ -155,15 +210,18 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             if (!rows.isArray()) {
                 throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_MO response is not an array");
             }
+            if (!rows.isEmpty() && !seenPages.add(rows.toString())) {
+                throw new IllegalStateException("ERP production order page cursor repeated a page");
+            }
             for (JsonNode row : rows) {
-                orders.add(buildOrder(row, true));
+                rawRows.add(row);
             }
             if (rows.size() < querySpec.getLimit()) {
                 break;
             }
             startRow += rows.size();
         }
-        return orders;
+        return parseCompleteOrders(rawRows, true);
     }
 
     @Override
@@ -175,7 +233,8 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             return List.of();
         }
         String cookieHeader = login(properties);
-        List<ErpKingdeeProductionOrder> orders = new ArrayList<>();
+        List<JsonNode> rawRows = new ArrayList<>();
+        java.util.Set<String> seenPages = new java.util.HashSet<>();
         for (int index = 0; index < normalizedBillNos.size(); index += BILL_NO_QUERY_BATCH_SIZE) {
             List<String> batch = normalizedBillNos.subList(index,
                     Math.min(index + BILL_NO_QUERY_BATCH_SIZE, normalizedBillNos.size()));
@@ -187,11 +246,14 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
                 throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
                         "PRD_MO billNo status query returned too many rows");
             }
+            if (!rows.isEmpty() && !seenPages.add(rows.toString())) {
+                throw new IllegalStateException("ERP production order page cursor repeated a page");
+            }
             for (JsonNode row : rows) {
-                orders.add(buildOrder(row));
+                rawRows.add(row);
             }
         }
-        return orders;
+        return parseCompleteOrders(rawRows, false);
     }
 
     @Override
@@ -303,11 +365,12 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         int startRow = 0;
         int remaining = properties.getProductionOrder().getQueryLimit();
         boolean fullHistory = fromDate == null && toDate == null;
-        List<ErpKingdeeProductionOrder> orders = new ArrayList<>();
+        List<JsonNode> rawRows = new ArrayList<>();
+        java.util.Set<String> seenPages = new java.util.HashSet<>();
         // The full-refresh entry point must read through the last source page.
         // Keep the configured cap for the separate dated initial-sync path.
-        while (fullHistory || remaining > 0) {
-            int pageLimit = fullHistory ? PAGE_LIMIT : Math.min(PAGE_LIMIT, remaining);
+        while (true) {
+            int pageLimit = fullHistory ? PAGE_LIMIT : Math.min(PAGE_LIMIT, properties.getProductionOrder().getQueryLimit());
             long started = System.nanoTime();
             JsonNode rows = executeBillQuery(properties, cookieHeader,
                     buildFilterString(fromDate, toDate), startRow, pageLimit);
@@ -319,8 +382,11 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             if (rows.isEmpty()) {
                 break;
             }
+            if (!rows.isEmpty() && !seenPages.add(rows.toString())) {
+                throw new IllegalStateException("ERP production order page cursor repeated a page");
+            }
             for (JsonNode row : rows) {
-                orders.add(buildOrder(row));
+                rawRows.add(row);
             }
             if (rows.size() < pageLimit) {
                 break;
@@ -330,7 +396,7 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
                 remaining -= rows.size();
             }
         }
-        return orders;
+        return parseCompleteOrders(rawRows, false);
     }
 
     private String login(ErpKingdeeProperties properties) {
@@ -673,6 +739,34 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         return billNos.stream()
                 .map(billNo -> "(FBillNo = '" + billNo + "')")
                 .collect(Collectors.joining(" or "));
+    }
+
+    private List<ErpKingdeeProductionOrder> parseCompleteOrders(List<JsonNode> rows, boolean incremental) {
+        Map<String, List<JsonNode>> grouped = new LinkedHashMap<>();
+        for (JsonNode row : rows) {
+            if (!row.isArray() || row.size() < FIELD_COUNT + (incremental ? 1 : 0)) {
+                throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_MO row field count mismatch");
+            }
+            String fid = requiredText(row, 0, "FID");
+            String billNo = requiredText(row, 1, "FBillNo");
+            List<JsonNode> billRows = grouped.computeIfAbsent(fid, ignored -> new ArrayList<>());
+            if (!billRows.isEmpty() && !billNo.equals(requiredText(billRows.get(0), 1, "FBillNo"))) {
+                throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_MO FID has conflicting bill numbers");
+            }
+            billRows.add(row);
+        }
+        List<ErpKingdeeProductionOrder> result = new ArrayList<>();
+        for (var entry : grouped.entrySet()) {
+            List<ErpKingdeeProductionOrder> complete = new ArrayList<>();
+            try {
+                for (JsonNode row : entry.getValue()) complete.add(buildOrder(row, incremental));
+            } catch (RuntimeException failure) {
+                itemExecutor.rejectRead(entry.getKey(), requiredText(entry.getValue().get(0), 1, "FBillNo"), "READ", failure);
+                continue;
+            }
+            result.addAll(complete);
+        }
+        return result;
     }
 
     private ErpKingdeeProductionOrder buildOrder(JsonNode row) {

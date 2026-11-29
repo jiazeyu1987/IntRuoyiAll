@@ -55,7 +55,7 @@ public class ErpProductionPickListController {
         LocalDateTime windowEnd = LocalDateTime.now();
         AtomicReference<ErpKingdeeProductionPickListSyncResult> resultReference =
                 new AtomicReference<>();
-        kingdeeSyncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
+        kingdeeSyncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder().pageTransactions(true)
                 .syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_PICK_LIST)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.MANUAL)
                 .forceInitialWindowStart(true)

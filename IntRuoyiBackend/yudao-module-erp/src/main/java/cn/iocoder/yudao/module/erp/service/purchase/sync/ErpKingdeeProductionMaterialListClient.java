@@ -14,6 +14,10 @@ public interface ErpKingdeeProductionMaterialListClient {
             LocalDateTime windowStart, LocalDateTime windowEnd,
             java.util.function.Consumer<List<ErpKingdeeProductionMaterialList>> pageConsumer);
 
+    void forEachProductionMaterialListPage(ErpKingdeeProperties properties,
+            LocalDateTime windowStart, LocalDateTime windowEnd, String afterCursor,
+            java.util.function.Consumer<List<ErpKingdeeProductionMaterialList>> pageConsumer);
+
     List<ErpKingdeeProductionMaterialList> fetchProductionMaterialListsModifiedBetween(
             ErpKingdeeProperties properties, LocalDateTime windowStart, LocalDateTime windowEnd);
 

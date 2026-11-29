@@ -77,11 +77,12 @@ class KingdeeProductionOrderSyncJobTest {
         ErpKingdeeSyncRuntimeService runtimeService = mock(ErpKingdeeSyncRuntimeService.class);
         MesKingdeeProductionOrderSyncResult result = new MesKingdeeProductionOrderSyncResult();
         result.addUpdated(501L);
-        when(syncService.syncWorkOrdersFull()).thenReturn(result);
+        var end = java.time.LocalDateTime.of(2026, 10, 10, 10, 0);
+        when(syncService.syncCheckpointed(77L, null, end, false)).thenReturn(result);
         when(runtimeService.executeSync(any(), any())).thenAnswer(invocation -> {
             ErpKingdeeSyncTask task = invocation.getArgument(1);
             var runResult = task.run(ErpKingdeeSyncContext.builder()
-                    .windowEnd(java.time.LocalDateTime.of(2026, 10, 10, 10, 0)).build());
+                    .windowEnd(end).runId(77L).build());
             assertEquals(1, runResult.getUpdatedCount());
             return runResult;
         });
@@ -90,7 +91,7 @@ class KingdeeProductionOrderSyncJobTest {
 
         assertTrue(output.contains("updated=1"));
         assertTrue(output.contains("skipped=0"));
-        verify(syncService).syncWorkOrdersFull();
+        verify(syncService).syncCheckpointed(77L, null, end, false);
         var commandCaptor = ArgumentCaptor.forClass(ErpKingdeeSyncCommand.class);
         verify(runtimeService).executeSync(commandCaptor.capture(), any());
         assertEquals(ErpKingdeeSyncTriggerTypeEnum.FULL, commandCaptor.getValue().getTriggerType());

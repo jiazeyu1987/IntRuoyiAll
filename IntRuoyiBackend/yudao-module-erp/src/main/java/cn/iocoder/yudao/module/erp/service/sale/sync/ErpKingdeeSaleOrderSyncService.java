@@ -4,6 +4,8 @@ import java.time.LocalDateTime;
 
 public interface ErpKingdeeSaleOrderSyncService {
 
+    void retryByFid(String fid);
+
     ErpKingdeeSaleOrderSyncResult syncSaleOrders();
 
     ErpKingdeeSaleOrderSyncResult syncAllWithUpdates();
@@ -16,4 +18,5 @@ public interface ErpKingdeeSaleOrderSyncService {
 
     ErpKingdeeSaleOrderSyncResult syncSaleOrdersModifiedBetween(LocalDateTime windowStart, LocalDateTime windowEnd);
 
+    ErpKingdeeSaleOrderSyncResult syncCheckpoint(Long runId, LocalDateTime start, LocalDateTime end);
 }

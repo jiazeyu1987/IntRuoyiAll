@@ -87,7 +87,7 @@ public class MesKingdeeProductionMaterialListController {
     public CommonResult<MesKingdeeProductionMaterialListSyncRespVO> syncKingdeeProductionMaterialList() {
         LocalDateTime windowEnd = LocalDateTime.now();
         AtomicReference<MesKingdeeProductionMaterialListSyncResult> resultReference = new AtomicReference<>();
-        kingdeeSyncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
+        kingdeeSyncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder().pageTransactions(true)
                 .syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_MATERIAL_LIST)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.MANUAL)
                 .forceInitialWindowStart(true)
@@ -107,9 +107,18 @@ public class MesKingdeeProductionMaterialListController {
     @PreAuthorize("@ss.hasPermission('erp:data-material:operate')")
     public CommonResult<MesKingdeeProductionMaterialListSyncRespVO> syncKingdeeProductionMaterialListByOrderNos(
             @Valid @RequestBody MesKingdeeProductionMaterialListOrderSyncReqVO reqVO) {
-        MesKingdeeProductionMaterialListSyncResult result =
-                productionMaterialListSyncService.syncByProductionOrderNos(reqVO.getProductionOrderNos());
-        return success(BeanUtils.toBean(result, MesKingdeeProductionMaterialListSyncRespVO.class));
+        AtomicReference<MesKingdeeProductionMaterialListSyncResult> resultReference = new AtomicReference<>();
+        kingdeeSyncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder().pageTransactions(true)
+                .syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_MATERIAL_LIST)
+                .triggerType(ErpKingdeeSyncTriggerTypeEnum.MANUAL)
+                // Multiple order numbers must not overflow the single-number target_code column.
+                .windowEnd(LocalDateTime.now()).build(), context -> {
+            MesKingdeeProductionMaterialListSyncResult result =
+                    productionMaterialListSyncService.syncByProductionOrderNos(reqVO.getProductionOrderNos());
+            resultReference.set(result);
+            return ErpKingdeeSyncRunResult.success(null, result.getCreatedCount(), result.getUpdatedCount(), 0, 0);
+        });
+        return success(BeanUtils.toBean(resultReference.get(), MesKingdeeProductionMaterialListSyncRespVO.class));
     }
 
 }

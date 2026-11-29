@@ -34,6 +34,9 @@ import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCH
 @RequiredArgsConstructor
 public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient {
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor itemExecutor;
+
     private static final String AUTH_SERVICE =
             "Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc";
     private static final String QUERY_SERVICE =
@@ -72,7 +75,7 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
                 break;
             }
             for (JsonNode row : responseRows) {
-                rows.add(buildRow(row));
+                rows.add(readRow(row, false));
             }
             if (responseRows.size() < PAGE_LIMIT) {
                 break;
@@ -86,13 +89,25 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
     public List<ErpKingdeeInventoryRow> fetchInventoryRowsModifiedBetween(ErpKingdeeProperties properties,
                                                                           LocalDateTime windowStart,
                                                                           LocalDateTime windowEnd) {
+        return fetchInventoryRowsModifiedBetween(properties, windowStart, windowEnd, true);
+    }
+
+    @Override
+    public List<ErpKingdeeInventoryRow> fetchInventoryRowsModifiedBetweenForSnapshot(ErpKingdeeProperties properties,
+                                                                          LocalDateTime windowStart,
+                                                                          LocalDateTime windowEnd) {
+        return fetchInventoryRowsModifiedBetween(properties, windowStart, windowEnd, false);
+    }
+
+    private List<ErpKingdeeInventoryRow> fetchInventoryRowsModifiedBetween(ErpKingdeeProperties properties, LocalDateTime windowStart, LocalDateTime windowEnd, boolean reportReadFailure) {
         properties.validateBaseConfig();
         String cookieHeader = login(properties);
-        int startRow = 0;
+        String sourceId = null;
+        java.util.Set<String> seenSourceIds = new java.util.HashSet<>();
         List<ErpKingdeeInventoryRow> rows = new ArrayList<>();
         while (true) {
             JsonNode responseRows = executeIncrementalBillQuery(properties, cookieHeader, windowStart, windowEnd,
-                    startRow);
+                    sourceId);
             if (!responseRows.isArray()) {
                 throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "STK_Inventory response is not an array");
             }
@@ -100,9 +115,11 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
                 break;
             }
             for (JsonNode row : responseRows) {
-                rows.add(buildIncrementalRow(row));
+                sourceId = ErpKingdeeSourceIdCursor.advance(row, 11, sourceId);
+                if (!seenSourceIds.add(sourceId)) throw new IllegalStateException("Kingdee source ID repeated");
+                rows.add(readRow(row, true, reportReadFailure));
             }
-            startRow += responseRows.size();
+
         }
         return rows;
     }
@@ -133,6 +150,16 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
     @Override
     public List<ErpKingdeeInventoryRow> fetchInventoryGroup(ErpKingdeeProperties properties,
             String materialNumber, String stockOrgNumber, String warehouseNumber) {
+        return fetchInventoryGroup(properties, materialNumber, stockOrgNumber, warehouseNumber, true);
+    }
+
+    @Override
+    public List<ErpKingdeeInventoryRow> fetchInventoryGroupForSnapshot(ErpKingdeeProperties properties,
+            String materialNumber, String stockOrgNumber, String warehouseNumber) {
+        return fetchInventoryGroup(properties, materialNumber, stockOrgNumber, warehouseNumber, false);
+    }
+
+    private List<ErpKingdeeInventoryRow> fetchInventoryGroup(ErpKingdeeProperties properties, String materialNumber, String stockOrgNumber, String warehouseNumber, boolean reportReadFailure) {
         properties.validateBaseConfig();
         for (String key : List.of(materialNumber, stockOrgNumber, warehouseNumber)) {
             if (StrUtil.isBlank(key) || key.contains("'")) {
@@ -150,7 +177,7 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
                 throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "STK_Inventory response is not an array");
             }
             if (rows.isEmpty()) { break; }
-            for (JsonNode row : rows) { result.add(buildRow(row)); }
+            for (JsonNode row : rows) { result.add(readRow(row, false, reportReadFailure)); }
             offset += rows.size();
         }
         return result;
@@ -190,17 +217,17 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
                                                  String cookieHeader,
                                                  LocalDateTime windowStart,
                                                  LocalDateTime windowEnd,
-                                                 int startRow) {
+                                                 String sourceId) {
         ErpKingdeeIncrementalQuerySpec spec = ErpKingdeeIncrementalQuerySpec.builder()
                 .formId(ErpKingdeeInventoryRow.FORM_ID)
-                .fieldKeys(INCREMENTAL_FIELD_KEYS)
+                .fieldKeys(INCREMENTAL_FIELD_KEYS + ",FID")
                 .modifyTimeField(MODIFY_TIME_FIELD)
-                .startRow(startRow)
+                .startRow(0)
                 .limit(PAGE_LIMIT)
                 .build();
 
         MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
-        body.add("data", JsonUtils.toJsonString(spec.toQuery(windowStart, windowEnd)));
+        body.add("data", JsonUtils.toJsonString(ErpKingdeeSourceIdCursor.query(spec.toQuery(windowStart, windowEnd), "FID", sourceId)));
         ResponseEntity<String> response = restTemplate.postForEntity(
                 buildServiceUrl(properties.getBaseUrl(), QUERY_SERVICE),
                 new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
@@ -217,6 +244,35 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
         JsonNode responseStatus = responseJson.path(0).path(0).path("Result").path("ResponseStatus");
         if (!responseStatus.isMissingNode() && !responseStatus.path("IsSuccess").asBoolean(true)) {
             throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseStatus.toString());
+        }
+    }
+
+    private ErpKingdeeInventoryRow readRow(JsonNode row, boolean incremental) { return readRow(row, incremental, true); }
+
+    private ErpKingdeeInventoryRow readRow(JsonNode row, boolean incremental, boolean reportReadFailure) {
+        if (!row.isArray() || row.size() < (incremental ? 11 : 10))
+            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "STK_Inventory row field count mismatch");
+        String material = requiredText(row, 0, "FMATERIALID.FNumber");
+        String warehouse = requiredText(row, 4, "FStockId.FNumber");
+        String org = requiredText(row, 8, "FStockOrgId.FNumber");
+        String key = org + "|" + warehouse + "|" + material + "|" + optionalText(row, 6);
+        LocalDateTime modifyTime = incremental
+                ? parseDateTime(requiredText(row, 10, MODIFY_TIME_FIELD), MODIFY_TIME_FIELD) : null;
+        try {
+            ErpKingdeeInventoryRow parsed = buildRow(row);
+            parsed.setSourceModifyTime(modifyTime);
+            return parsed;
+        } catch (RuntimeException error) {
+            if (!cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncFailures.isRecordFailure(error)) throw error;
+            if (reportReadFailure) itemExecutor.rejectRead(key, material, "INVENTORY_READ",
+                    new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException(error.getMessage(), error));
+            ErpKingdeeInventoryRow invalid = new ErpKingdeeInventoryRow();
+            invalid.setSourceReadFailure(error.getMessage());
+            invalid.setMaterialNumber(material);
+            invalid.setWarehouseNumber(warehouse);
+            invalid.setStockOrgNumber(org);
+            invalid.setLotNumber(optionalText(row, 6));
+            return invalid;
         }
     }
 
@@ -334,7 +390,7 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
             if (!rows.isArray()) {
                 throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "STK_Inventory response is not an array");
             }
-            for (JsonNode row : rows) { result.add(buildIncrementalRow(row)); }
+            for (JsonNode row : rows) { result.add(readRow(row, true)); }
             if (rows.size() < PAGE_LIMIT) { break; }
             offset += rows.size();
         }

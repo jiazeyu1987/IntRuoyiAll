@@ -85,8 +85,23 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
     @Mock private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRuntimeService syncRuntimeService;
     @Mock private cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService gxpAuditService;
 
+    @Mock
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor itemExecutor;
+
+    private final java.util.List<cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult> itemProgress = new java.util.ArrayList<>();
+
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(itemExecutor.execute(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            java.util.function.Supplier<?> work = invocation.getArgument(3);
+            Object saved = work.get();
+            java.util.function.Function<Object, cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult> counts = invocation.getArgument(4);
+            itemProgress.add(counts.apply(saved));
+            return new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.ItemResult<>(true, saved);
+        });
+
         kingdeeProperties = new ErpKingdeeProperties();
         kingdeeProperties.setBaseUrl("https://k3.example.com");
         kingdeeProperties.setAcctId("acct");
@@ -98,6 +113,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
                 productionOrderClient, kingdeeConfigService, workOrderService, workOrderMapper,
                 syncRecordMapper, scheduleOrderMapper, scheduleOrderDiffMapper,
                 itemMapper, itemTypeMapper, unitMeasureMapper, activeOrderMapper, completionReceiptMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(syncService, "itemExecutor", itemExecutor);
         org.springframework.test.util.ReflectionTestUtils.setField(syncService,"gxpAuditService",gxpAuditService);
         org.springframework.test.util.ReflectionTestUtils.setField(syncService, "syncRuntimeService", syncRuntimeService);
         org.mockito.Mockito.lenient().when(syncRuntimeService.executeSync(any(), any())).thenAnswer(invocation -> {
@@ -204,6 +220,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         syncService = new MesKingdeeProductionOrderSyncServiceImpl(client, kingdeeConfigService,
                 workOrderService, workOrderMapper, syncRecordMapper, scheduleOrderMapper, scheduleOrderDiffMapper,
                 itemMapper, itemTypeMapper, unitMeasureMapper, activeOrderMapper, completionReceiptMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(syncService, "itemExecutor", itemExecutor);
         org.springframework.test.util.ReflectionTestUtils.setField(syncService, "gxpAuditService", gxpAuditService);
         server.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo(
                         "https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"))
@@ -772,6 +789,8 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         verify(workOrderService).createWorkOrder(any(MesProWorkOrderSaveReqVO.class));
         verify(workOrderService).finishWorkOrder(501L);
         verify(syncRecordMapper).insert(any(MesKingdeeProductionOrderSyncRecordDO.class));
+        assertEquals(result.getUpdatedCount() + result.getFinishedCount() + result.getCanceledCount(),
+                itemProgress.stream().mapToInt(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult::getUpdatedCount).sum());
     }
 
     @Test
@@ -1185,6 +1204,8 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
 
         assertEquals(1, result.getCanceledCount());
         verify(workOrderService).cancelWorkOrder(501L);
+        assertEquals(result.getUpdatedCount() + result.getFinishedCount() + result.getCanceledCount(),
+                itemProgress.stream().mapToInt(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult::getUpdatedCount).sum());
     }
 
     @Test
@@ -1204,7 +1225,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         voidedOrder.setDocumentStatus("Z");
         voidedOrder.setStatus("1");
 
-        when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of());
+        when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of(voidedOrder));
         when(syncRecordMapper.selectList()).thenReturn(List.of(syncRecord));
         when(productionOrderClient.fetchProductionOrdersByBillNos(
                 org.mockito.ArgumentMatchers.eq(kingdeeProperties),
@@ -1216,6 +1237,10 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
 
         assertEquals(1, result.getCanceledCount());
         verify(workOrderService).cancelWorkOrder(502L);
+        assertEquals(result.getUpdatedCount() + result.getFinishedCount() + result.getCanceledCount(),
+                itemProgress.stream().mapToInt(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult::getUpdatedCount).sum());
+        verify(itemExecutor).execute(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq("WO-VOID"),
+                org.mockito.ArgumentMatchers.eq("VERIFY_STATUS"), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -1247,6 +1272,8 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
 
         assertEquals(1, result.getFinishedCount());
         verify(workOrderService).finishWorkOrder(503L);
+        assertEquals(result.getUpdatedCount() + result.getFinishedCount() + result.getCanceledCount(),
+                itemProgress.stream().mapToInt(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult::getUpdatedCount).sum());
     }
 
     private static ErpKingdeeProductionOrder buildOrder() {

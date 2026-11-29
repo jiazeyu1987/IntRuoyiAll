@@ -8,6 +8,12 @@ import cn.iocoder.yudao.module.erp.service.stock.kingdee.ErpKingdeeInventoryList
 import cn.iocoder.yudao.module.erp.service.stock.sync.ErpKingdeeStockSyncService;
 import cn.iocoder.yudao.module.mes.service.md.item.kingdee.MesKingdeeBomListService;
 import cn.iocoder.yudao.module.mes.service.md.item.sync.MesKingdeeItemSyncService;
+import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTypeEnum;
+import cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTriggerTypeEnum;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.*;
+import jakarta.annotation.Resource;
+import org.springframework.transaction.annotation.Propagation;
+import java.util.concurrent.atomic.AtomicReference;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,13 +38,35 @@ public class MesErpCodeSyncService {
     private final MesKingdeeItemSyncService itemSyncService;
     private final ErpKingdeeSaleOrderSyncService saleOrderService;
 
+    @Resource
+    private ErpKingdeeSyncRuntimeService kingdeeSyncRuntimeService;
+
     // Targeted reads must not advance the incremental watermark or start a full sync.
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Result sync(String syncType, String rawCode) {
         String code = rawCode.trim();
         if (code.isEmpty() || code.length() > 100 || code.chars().anyMatch(Character::isISOControl)) {
             throw failure("请输入有效的唯一编号");
         }
+        if (!List.of("PRODUCT", "STOCK", "INVENTORY_DETAIL", "BOM", "PRODUCTION_MATERIAL_LIST",
+                "PRODUCTION_PICK_LIST", "PRODUCTION_REPLENISHMENT_LIST", "PRODUCTION_ORDER", "SALE_ORDER").contains(syncType)) {
+            throw failure("不支持的ERP同步类型：" + syncType);
+        }
+        if ("PRODUCTION_ORDER".equals(syncType)) {
+            return syncBusiness(syncType, code);
+        }
+        AtomicReference<Result> result = new AtomicReference<>();
+        kingdeeSyncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder().pageTransactions(true)
+                .syncType(ErpKingdeeSyncTypeEnum.valueOf("INVENTORY_DETAIL".equals(syncType) ? "STOCK" : syncType))
+                .triggerType(ErpKingdeeSyncTriggerTypeEnum.MANUAL).targetCode(code).build(), context -> {
+            Result synced = syncBusiness(syncType, code);
+            result.set(synced);
+            return ErpKingdeeSyncRunResult.success(null, 0, synced.syncedCount(), 0, 0);
+        });
+        return result.get();
+    }
+
+    private Result syncBusiness(String syncType, String code) {
         int count = switch (syncType) {
             case "PRODUCT" -> {
                 var result = productService.syncProductsByNumbers(List.of(code));

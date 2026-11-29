@@ -71,6 +71,32 @@ class ErpKingdeeStockSyncServiceImplTest {
         syncService = new ErpKingdeeStockSyncServiceImpl(
                 inventoryClient, kingdeeConfigService, stockMapper, warehouseMapper,
                 warehouseSyncRecordMapper, productMapper, productCategoryMapper, productUnitMapper);
+        var executor = org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.class);
+        org.mockito.Mockito.lenient().when(executor.execute(any(), any(), any(), any(), any())).thenAnswer(call ->
+                new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.ItemResult<>(true,
+                        ((java.util.function.Supplier<?>) call.getArgument(3)).get()));
+        org.springframework.test.util.ReflectionTestUtils.setField(syncService, "itemExecutor", executor);
+        org.mockito.Mockito.lenient().when(stockMapper.updateById(any(ErpStockDO.class))).thenReturn(1);
+
+    }
+
+    @Test
+    void resumeAfterLastCommittedGroupDoesNotReadErpOrReplayStock() {
+        var checkpoints = org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService.class);
+        var snapshot = org.mockito.Mockito.mock(StockWindowSnapshot.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(syncService, "checkpoints", checkpoints);
+        org.springframework.test.util.ReflectionTestUtils.setField(syncService, "snapshot", snapshot);
+        var point = cn.iocoder.yudao.module.erp.dal.dataobject.sync.ErpKingdeeSyncCheckpointDO.builder()
+                .cursor("2").exhausted(false).build();
+        when(checkpoints.open(eq(9L), any(), eq("WINDOW_SKIP"))).thenReturn(point);
+        when(snapshot.size(9L)).thenReturn(2);
+        var start = LocalDateTime.of(2026, 11, 1, 0, 0);
+        var result = syncService.syncWindowCheckpoint(9L, start, start.plusDays(1));
+        assertEquals(0, result.getCreatedCount());
+        assertEquals(0, result.getSkippedCount());
+        verify(checkpoints).finish(9L);
+        org.mockito.Mockito.verifyNoInteractions(inventoryClient, stockMapper);
+        verify(snapshot, never()).read(eq(9L), org.mockito.ArgumentMatchers.anyInt());
     }
 
     @Test

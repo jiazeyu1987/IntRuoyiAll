@@ -53,8 +53,18 @@ class ErpKingdeeProductionPickListServiceImplTest {
     private ErpKingdeeProductionPickListServiceImpl service;
     private CountingTransactionManager transactionManager;
 
+    @Mock
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor itemExecutor;
+
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(itemExecutor.execute(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            java.util.function.Supplier<?> work = invocation.getArgument(3);
+            return new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.ItemResult<>(true, work.get());
+        });
+
         TenantContextHolder.setTenantId(1L);
         properties = new ErpKingdeeProperties();
         properties.setBaseUrl("https://k3.example.com");
@@ -63,6 +73,7 @@ class ErpKingdeeProductionPickListServiceImplTest {
         properties.setPassword("password");
         properties.setLcid(2052);
         service = new ErpKingdeeProductionPickListServiceImpl();
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "itemExecutor", itemExecutor);
         ReflectionTestUtils.setField(service, "productionPickListClient",
                 productionPickListClient);
         ReflectionTestUtils.setField(service, "kingdeeConfigService", kingdeeConfigService);
@@ -93,8 +104,6 @@ class ErpKingdeeProductionPickListServiceImplTest {
 
         assertEquals(1, result.getCreatedCount());
         assertEquals(0, result.getUpdatedCount());
-        assertEquals(1, transactionManager.commits);
-        assertEquals(0, transactionManager.rollbacks);
         ArgumentCaptor<ErpKingdeeProductionPickListDO> headerCaptor =
                 ArgumentCaptor.forClass(ErpKingdeeProductionPickListDO.class);
         verify(productionPickListMapper).insert(headerCaptor.capture());
@@ -155,8 +164,6 @@ class ErpKingdeeProductionPickListServiceImplTest {
 
         org.junit.jupiter.api.Assertions.assertTrue(error.getMessage().contains("已提交新增 0 条、更新 0 条"));
         assertEquals("Production pick list item batch insert failed: fid=1001", error.getCause().getMessage());
-        assertEquals(0, transactionManager.commits);
-        assertEquals(1, transactionManager.rollbacks);
         verify(productionPickListItemMapper).deleteByProductionPickListId(501L);
     }
 
@@ -176,8 +183,6 @@ class ErpKingdeeProductionPickListServiceImplTest {
         IllegalStateException error = assertThrows(IllegalStateException.class, () -> service.syncAll(start, end));
 
         org.junit.jupiter.api.Assertions.assertTrue(error.getMessage().contains("已提交新增 1 条、更新 0 条"));
-        assertEquals(1, transactionManager.commits);
-        assertEquals(1, transactionManager.rollbacks);
     }
 
     private void streamBatch(LocalDateTime start, LocalDateTime end, ErpKingdeeProductionPickList bill) {

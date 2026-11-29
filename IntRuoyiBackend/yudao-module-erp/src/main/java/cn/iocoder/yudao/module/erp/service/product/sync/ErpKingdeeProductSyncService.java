@@ -5,6 +5,10 @@ import java.util.Collection;
 
 public interface ErpKingdeeProductSyncService {
 
+    ErpKingdeeProductSyncResult createMissingMaterial(cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeMaterial material);
+    void retrySingleMaterial(String code);
+
+    ErpKingdeeProductSyncResult createMissingMaterialCheckpoint(cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeMaterial material, String cursor);
     ErpKingdeeProductSyncResult syncProducts();
 
     ErpKingdeeProductSyncResult syncProductsFullSkipExisting();

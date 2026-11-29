@@ -77,6 +77,9 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
     private ErpKingdeeProperties kingdeeProperties;
     private ErpKingdeePurchaseOrderSyncServiceImpl syncService;
 
+    @org.mockito.Mock
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor itemExecutor;
+
     @BeforeEach
     void setUp() {
         kingdeeProperties = buildConfiguredProperties();
@@ -86,8 +89,39 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
         syncService = new ErpKingdeePurchaseOrderSyncServiceImpl(
                 kingdeePurchaseOrderClient, kingdeeConfigService, syncRecordMapper, purchaseOrderMapper, purchaseOrderService,
                 supplierMapper, supplierSyncRecordMapper, productMapper, productCategoryMapper, productUnitMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(syncService, "itemExecutor", itemExecutor);
         org.springframework.test.util.ReflectionTestUtils.setField(syncService, "transactionManager",
                 org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class));
+    }
+
+    @Test
+    void invalidPricingUnitRejectsOnlyBadOrderAndSavesFollowingOrder() {
+        var bad = buildKingdeeOrder("bad", "BAD", "MAT-001");
+        bad.getLines().get(0).setUnitName("PCS");
+        bad.getLines().get(0).setPriceUnitName("BOX");
+        bad.getLines().get(0).setQuantity(BigDecimal.ZERO);
+        var good = buildKingdeeOrder("good", "GOOD", "MAT-001");
+        when(kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(kingdeeProperties, false, null, null))
+                .thenReturn(new ErpKingdeePurchaseOrderReadResult(List.of(bad, good), List.of()));
+        when(purchaseOrderService.createPurchaseOrder(any(ErpPurchaseOrderSaveReqVO.class))).thenReturn(501L);
+        var result = syncService.syncPurchaseOrders();
+        assertEquals(1, result.getCreatedCount());
+        verify(itemExecutor).rejectRead(eq("bad"), eq("BAD"), any(),
+                org.mockito.ArgumentMatchers.isA(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException.class));
+        verify(purchaseOrderService).createPurchaseOrder(any(ErpPurchaseOrderSaveReqVO.class));
+    }
+
+    @Test
+    void databaseConnectionFailureStopsBatchInsteadOfRejectingRecord() {
+        var source = new ErpKingdeePurchaseOrder();
+        source.setFid("fatal");
+        when(kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(kingdeeProperties, false, null, null))
+                .thenReturn(new ErpKingdeePurchaseOrderReadResult(List.of(source), List.of()));
+        var failure = new org.springframework.dao.DataAccessResourceFailureException("database unavailable");
+        when(syncRecordMapper.selectBySourceKey(ErpKingdeePurchaseOrder.FORM_ID, "fatal")).thenThrow(failure);
+        org.junit.jupiter.api.Assertions.assertSame(failure, org.junit.jupiter.api.Assertions.assertThrows(
+                org.springframework.dao.DataAccessResourceFailureException.class, syncService::syncPurchaseOrders));
+        org.mockito.Mockito.verifyNoInteractions(itemExecutor);
     }
 
     @Test
@@ -100,24 +134,21 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
         var second = new ErpKingdeePurchaseOrder();
         second.setFid("existing");
         second.setBillNo("EXISTING");
-        when(kingdeePurchaseOrderClient.fetchPurchaseOrders(kingdeeProperties)).thenReturn(List.of(first, second));
+        when(kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(kingdeeProperties, false, null, null)).thenReturn(new ErpKingdeePurchaseOrderReadResult(List.of(first, second), List.of()));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeePurchaseOrder.FORM_ID, "bad"))
-                .thenThrow(new IllegalStateException("broken source"));
+                .thenThrow(new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException("broken source"));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeePurchaseOrder.FORM_ID, "existing"))
                 .thenReturn(new ErpKingdeePurchaseOrderSyncRecordDO());
-        var failure = org.junit.jupiter.api.Assertions.assertThrows(
-                cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeOrderBatchSyncFailure.class,
-                () -> syncService.syncPurchaseOrdersFullSkipExisting());
-        assertEquals(1, failure.getFailedCount());
-        assertEquals(1, failure.getSuppressed().length);
+        syncService.syncPurchaseOrdersFullSkipExisting();
+        verify(itemExecutor).rejectRead(eq("bad"), eq("BAD"), any(), any());
         verify(manager).rollback(org.mockito.ArgumentMatchers.any());
         verify(manager).commit(org.mockito.ArgumentMatchers.any());
     }
 
     @Test
     void syncPurchaseOrders_observesStopBeforeWritingNextOrder() {
-        when(kingdeePurchaseOrderClient.fetchPurchaseOrders(kingdeeProperties))
-                .thenReturn(List.of(buildKingdeeOrder("10001", "PO20260512001", "MAT-001")));
+        when(kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(kingdeeProperties, false, null, null))
+                .thenReturn(new ErpKingdeePurchaseOrderReadResult(List.of(buildKingdeeOrder("10001", "PO20260512001", "MAT-001")), List.of()));
         Thread.currentThread().interrupt();
         try {
             org.junit.jupiter.api.Assertions.assertThrows(java.util.concurrent.CancellationException.class,
@@ -132,7 +163,7 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
     @Test
     void syncPurchaseOrders_createsLocalPurchaseOrderAndRecord() {
         ErpKingdeePurchaseOrder kingdeeOrder = buildKingdeeOrder("10001", "PO20260512001", "MAT-001");
-        when(kingdeePurchaseOrderClient.fetchPurchaseOrders(kingdeeProperties)).thenReturn(List.of(kingdeeOrder));
+        when(kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(kingdeeProperties, false, null, null)).thenReturn(new ErpKingdeePurchaseOrderReadResult(List.of(kingdeeOrder), List.of()));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeePurchaseOrder.FORM_ID, "10001")).thenReturn(null);
         when(purchaseOrderService.createPurchaseOrder(any(ErpPurchaseOrderSaveReqVO.class))).thenReturn(501L);
 
@@ -176,7 +207,7 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
         order.getLines().get(0).setMaterialName(null);
         order.getLines().get(0).setUnitName(null);
         order.getLines().get(0).setPriceUnitName(null);
-        when(kingdeePurchaseOrderClient.fetchAllPurchaseOrders(kingdeeProperties)).thenReturn(List.of(order));
+        when(kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(kingdeeProperties, true, null, null)).thenReturn(new ErpKingdeePurchaseOrderReadResult(List.of(order), List.of()));
         when(purchaseOrderService.createPurchaseOrder(any())).thenReturn(501L);
         var result = syncService.syncAllWithUpdates();
         assertEquals(1, result.getCreatedCount());
@@ -195,7 +226,7 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
     @Test
     void syncPurchaseOrders_updatesExistingSourceRecord() {
         ErpKingdeePurchaseOrder kingdeeOrder = buildKingdeeOrder("10001", "PO20260512001", "MAT-001");
-        when(kingdeePurchaseOrderClient.fetchPurchaseOrders(kingdeeProperties)).thenReturn(List.of(kingdeeOrder));
+        when(kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(kingdeeProperties, false, null, null)).thenReturn(new ErpKingdeePurchaseOrderReadResult(List.of(kingdeeOrder), List.of()));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeePurchaseOrder.FORM_ID, "10001"))
                 .thenReturn(new ErpKingdeePurchaseOrderSyncRecordDO().setId(301L).setPurchaseOrderId(501L));
         when(purchaseOrderService.getPurchaseOrder(501L))
@@ -220,7 +251,7 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
     @Test
     void syncAllWithUpdates_readsFullHistoryAndUpdatesExistingSourceRecord() {
         ErpKingdeePurchaseOrder kingdeeOrder = buildKingdeeOrder("10001", "PO20260512001", "MAT-001");
-        when(kingdeePurchaseOrderClient.fetchAllPurchaseOrders(kingdeeProperties)).thenReturn(List.of(kingdeeOrder));
+        when(kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(kingdeeProperties, true, null, null)).thenReturn(new ErpKingdeePurchaseOrderReadResult(List.of(kingdeeOrder), List.of()));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeePurchaseOrder.FORM_ID, "10001"))
                 .thenReturn(new ErpKingdeePurchaseOrderSyncRecordDO().setId(301L).setPurchaseOrderId(501L));
         when(purchaseOrderService.getPurchaseOrder(501L))
@@ -241,8 +272,8 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
         LocalDateTime windowStart = LocalDateTime.of(2026, 6, 12, 8, 0);
         LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
         ErpKingdeePurchaseOrder kingdeeOrder = buildKingdeeOrder("10001", "PO20260512001", "MAT-001");
-        when(kingdeePurchaseOrderClient.fetchPurchaseOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd))
-                .thenReturn(List.of(kingdeeOrder));
+        when(kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(kingdeeProperties, false, windowStart, windowEnd))
+                .thenReturn(new ErpKingdeePurchaseOrderReadResult(List.of(kingdeeOrder), List.of()));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeePurchaseOrder.FORM_ID, "10001"))
                 .thenReturn(new ErpKingdeePurchaseOrderSyncRecordDO().setId(301L).setPurchaseOrderId(501L));
         when(purchaseOrderService.getPurchaseOrder(501L))
@@ -253,8 +284,8 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
         assertEquals(0, result.getCreatedCount());
         assertEquals(1, result.getUpdatedCount());
         assertEquals(0, result.getSkippedCount());
-        verify(kingdeePurchaseOrderClient).fetchPurchaseOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd);
-        verify(kingdeePurchaseOrderClient, never()).fetchPurchaseOrders(kingdeeProperties);
+        verify(kingdeePurchaseOrderClient).fetchPurchaseOrderBatch(kingdeeProperties, false, windowStart, windowEnd);
+        verify(kingdeePurchaseOrderClient, never()).fetchPurchaseOrderBatch(kingdeeProperties, false, null, null);
         verify(purchaseOrderService, never()).createPurchaseOrder(any());
         verify(purchaseOrderService).updatePurchaseOrderFromKingdee(any(ErpPurchaseOrderSaveReqVO.class), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyList());
         verify(syncRecordMapper, never()).insert(any(ErpKingdeePurchaseOrderSyncRecordDO.class));
@@ -265,8 +296,8 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
         LocalDateTime windowStart = LocalDateTime.of(2026, 6, 12, 8, 0);
         LocalDateTime windowEnd = LocalDateTime.of(2026, 6, 12, 9, 0);
         ErpKingdeePurchaseOrder kingdeeOrder = buildKingdeeOrder("10001", "PO20260512001", "MAT-001");
-        when(kingdeePurchaseOrderClient.fetchPurchaseOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd))
-                .thenReturn(List.of(kingdeeOrder));
+        when(kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(kingdeeProperties, false, windowStart, windowEnd))
+                .thenReturn(new ErpKingdeePurchaseOrderReadResult(List.of(kingdeeOrder), List.of()));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeePurchaseOrder.FORM_ID, "10001"))
                 .thenReturn(new ErpKingdeePurchaseOrderSyncRecordDO()
                         .setId(301L)
@@ -308,21 +339,15 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
         ErpKingdeePurchaseOrder kingdeeOrder = buildKingdeeOrder("10001", "PO20260512001", "MAT-NO-MAP");
         kingdeeProperties.getPurchaseOrder().setSupplierMappings(Map.of());
         kingdeeProperties.getPurchaseOrder().setMaterialMappings(Map.of());
-        when(kingdeePurchaseOrderClient.fetchPurchaseOrders(kingdeeProperties)).thenReturn(List.of(kingdeeOrder));
+        when(kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(kingdeeProperties, false, null, null)).thenReturn(new ErpKingdeePurchaseOrderReadResult(List.of(kingdeeOrder), List.of()));
         when(kingdeePurchaseOrderClient.fetchMaterialDetails(eq(kingdeeProperties), any())).thenReturn(Map.of());
         when(syncRecordMapper.selectBySourceKey(ErpKingdeePurchaseOrder.FORM_ID, "10001")).thenReturn(null);
         when(supplierSyncRecordMapper.selectBySourceSupplierNumber("SUP-001"))
                 .thenReturn(new ErpKingdeeSupplierSyncRecordDO().setSupplierId(10L));
         when(productMapper.selectByBarCode("MAT-NO-MAP")).thenReturn(null);
 
-        var failure = org.junit.jupiter.api.Assertions.assertThrows(
-                cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeOrderBatchSyncFailure.class,
-                syncService::syncPurchaseOrders);
-        assertEquals(1, failure.getFailedCount());
-        org.junit.jupiter.api.Assertions.assertInstanceOf(
-                cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeOrderSyncFailure.class, failure.getCause());
-        org.junit.jupiter.api.Assertions.assertTrue(failure.getMessage().contains("FID=10001, billNo=PO20260512001"));
-        org.junit.jupiter.api.Assertions.assertTrue(failure.getMessage().contains("material detail is missing for material MAT-NO-MAP"));
+        syncService.syncPurchaseOrders();
+        verify(itemExecutor).rejectRead(eq("10001"), eq("PO20260512001"), any(), any());
         verify(purchaseOrderService, never()).createPurchaseOrder(any());
         verify(syncRecordMapper, never()).insert(any(ErpKingdeePurchaseOrderSyncRecordDO.class));
     }
@@ -332,7 +357,7 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
         ErpKingdeePurchaseOrder kingdeeOrder = buildKingdeeOrder("10001", "PO20260512001", "MAT-001");
         kingdeeProperties.getPurchaseOrder().setSupplierMappings(Map.of());
         kingdeeProperties.getPurchaseOrder().setMaterialMappings(Map.of());
-        when(kingdeePurchaseOrderClient.fetchPurchaseOrders(kingdeeProperties)).thenReturn(List.of(kingdeeOrder));
+        when(kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(kingdeeProperties, false, null, null)).thenReturn(new ErpKingdeePurchaseOrderReadResult(List.of(kingdeeOrder), List.of()));
         when(kingdeePurchaseOrderClient.fetchMaterialDetails(eq(kingdeeProperties), any()))
                 .thenReturn(Map.of("MAT-001", buildMaterialDetail()));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeePurchaseOrder.FORM_ID, "10001")).thenReturn(null);
@@ -390,7 +415,7 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
         source.getLines().get(0).setNetAmount(BigDecimal.ZERO);
         source.getLines().get(0).setTaxAmount(BigDecimal.ZERO);
         source.getLines().get(0).setTotalAmount(headerOnly ? BigDecimal.ZERO : new BigDecimal("448.25"));
-        when(kingdeePurchaseOrderClient.fetchPurchaseOrders(kingdeeProperties)).thenReturn(List.of(source));
+        when(kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(kingdeeProperties, false, null, null)).thenReturn(new ErpKingdeePurchaseOrderReadResult(List.of(source), List.of()));
         if (updating) {
             when(syncRecordMapper.selectBySourceKey(ErpKingdeePurchaseOrder.FORM_ID, "264222"))
                     .thenReturn(new ErpKingdeePurchaseOrderSyncRecordDO().setId(301L).setPurchaseOrderId(501L));
@@ -479,8 +504,8 @@ class ErpKingdeePurchaseOrderSyncServiceImplTest {
                 new ErpPurchaseOrderItemDO().setId(701L).setOrderId(501L).setSourceEntryId("entry-1")));
         var start = LocalDateTime.of(2026, 11, 24, 2, 0);
         var end = start.plusHours(1);
-        when(kingdeePurchaseOrderClient.fetchPurchaseOrdersModifiedBetween(kingdeeProperties, start, end))
-                .thenReturn(List.of(buildKingdeeOrder("10001", "PO20260512001", "MAT-001")));
+        when(kingdeePurchaseOrderClient.fetchPurchaseOrderBatch(kingdeeProperties, false, start, end))
+                .thenReturn(new ErpKingdeePurchaseOrderReadResult(List.of(buildKingdeeOrder("10001", "PO20260512001", "MAT-001")), List.of()));
         when(syncRecordMapper.selectBySourceKey(ErpKingdeePurchaseOrder.FORM_ID, "10001"))
                 .thenReturn(new ErpKingdeePurchaseOrderSyncRecordDO().setId(301L).setPurchaseOrderId(501L));
 

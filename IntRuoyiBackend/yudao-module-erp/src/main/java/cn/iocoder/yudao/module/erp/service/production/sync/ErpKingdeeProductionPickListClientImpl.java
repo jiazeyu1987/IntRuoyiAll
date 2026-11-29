@@ -89,8 +89,49 @@ public class ErpKingdeeProductionPickListClientImpl implements ErpKingdeeProduct
             DateTimeFormatter.ofPattern("yyyy/M/d H:mm:ss"),
             DateTimeFormatter.ofPattern("M/d/yyyy H:mm:ss"));
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor itemExecutor;
+
     @Qualifier("erpKingdeeRestTemplate")
     private final RestTemplate restTemplate;
+
+    @Override
+    public void forEachAfter(ErpKingdeeProperties properties, LocalDateTime start, LocalDateTime end, boolean recent,
+                      long cursor, java.util.function.Consumer<ErpKingdeeProductionPickList> consume) {
+        properties.validateBaseConfig();
+        validateWindow(start, end);
+        String cookie = login(properties);
+        String base = "(FBillNo <> '')";
+        Map<String, Object> discovery = new LinkedHashMap<>();
+        if (recent) {
+            discovery = ErpKingdeeIncrementalQuerySpec.builder().formId(FORM_ID).fieldKeys("FID,FModifyDate")
+                    .baseFilter(base).modifyTimeField(MODIFY_TIME_FIELD).limit(1).build().toQuery(start, end);
+        } else {
+            discovery.put("FormId", FORM_ID);
+            discovery.put("FieldKeys", "FID,FModifyDate");
+            discovery.put("StartRow", 0);
+            discovery.put("FilterString", base + " and (FDate >= '" + start.toLocalDate()
+                    + "' and FDate < '" + end.toLocalDate().plusDays(1) + "')");
+        }
+        while (true) {
+            var read = cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeOrderWindowReader.readAfter(
+                    discovery, INCREMENTAL_QUERY_PAGE_LIMIT, FORM_ID, base, INCREMENTAL_FIELD_KEYS,
+                    "FEntity_FEntryID", 11, 32, q -> postQuery(properties, cookie, q, FORM_ID), true, cursor, true);
+            if (!read.failures().isEmpty()) {
+                var failure = read.failures().get(0);
+                itemExecutor.rejectReadAndAdvance(failure.fid(), null, "READ",
+                        new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException("Source document changed", failure.cause()));
+                cursor = Long.parseLong(failure.fid());
+                continue;
+            }
+            if (read.rows().isEmpty()) return;
+            Map<String, ErpKingdeeProductionPickList> result = new LinkedHashMap<>();
+            addRows(read.rows(), result, true, true);
+            resolveMaterialLines(properties, cookie, result);
+            result.values().stream().filter(java.util.Objects::nonNull).forEach(consume);
+            cursor = Long.parseLong(read.rows().get(0).path(0).asText());
+        }
+    }
 
     @Override
     public List<ErpKingdeeProductionPickList> fetchProductionPickLists(
@@ -146,6 +187,7 @@ public class ErpKingdeeProductionPickListClientImpl implements ErpKingdeeProduct
                                       Map<String, ErpKingdeeProductionPickList> result) {
         java.util.Set<String> ids = new java.util.LinkedHashSet<>();
         for (var order : result.values()) {
+            if (order == null) continue;
             for (var line : order.getLines()) {
                 String id = line.getProductionMaterialListEntryId();
                 if (id != null && !id.isBlank() && !"0".equals(id)) { ids.add(id); }
@@ -153,6 +195,7 @@ public class ErpKingdeeProductionPickListClientImpl implements ErpKingdeeProduct
         }
         var sequences = new ErpKingdeeProductionMaterialLineResolver(restTemplate).resolve(properties, cookieHeader, ids);
         for (var order : result.values()) {
+            if (order == null) continue;
             for (var line : order.getLines()) {
                 line.setProductionMaterialListLineNo(sequences.get(line.getProductionMaterialListEntryId()));
             }
@@ -164,6 +207,7 @@ public class ErpKingdeeProductionPickListClientImpl implements ErpKingdeeProduct
                                 Consumer<List<ErpKingdeeProductionPickList>> consumer) {
         Map<String, ErpKingdeeProductionPickList> result = new LinkedHashMap<>();
         int startRow = 0;
+        java.util.Set<String> seenPages = new java.util.HashSet<>();
         int pageLimit = chunkEndExclusive.isAfter(chunkStart.plusDays(FULL_QUERY_CHUNK_DAYS))
                 ? INCREMENTAL_QUERY_PAGE_LIMIT : FULL_QUERY_PAGE_LIMIT;
         while (true) {
@@ -172,6 +216,9 @@ public class ErpKingdeeProductionPickListClientImpl implements ErpKingdeeProduct
                     properties, cookieHeader, chunkStart, chunkEndExclusive,
                     startRow, pageLimit);
             validateRows(rows);
+            if (!rows.isEmpty() && !seenPages.add(rows.toString())) {
+                throw new IllegalStateException("ERP page cursor repeated a page");
+            }
             if (rows.isEmpty()) {
                 emitFullBatch(properties, cookieHeader, result, consumer);
                 return;
@@ -197,7 +244,7 @@ public class ErpKingdeeProductionPickListClientImpl implements ErpKingdeeProduct
                                Consumer<List<ErpKingdeeProductionPickList>> consumer) {
         if (result.isEmpty()) return;
         resolveMaterialLines(properties, cookieHeader, result);
-        consumer.accept(new ArrayList<>(result.values()));
+        consumer.accept(result.values().stream().filter(java.util.Objects::nonNull).collect(Collectors.toList()));
     }
 
     @Override
@@ -206,12 +253,16 @@ public class ErpKingdeeProductionPickListClientImpl implements ErpKingdeeProduct
         properties.validateBaseConfig();
         String cookieHeader = login(properties);
         int startRow = 0;
+        java.util.Set<String> seenPages = new java.util.HashSet<>();
         Map<String, ErpKingdeeProductionPickList> result = new LinkedHashMap<>();
         while (true) {
             if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException("同步任务已停止");
             JsonNode rows = executeIncrementalBillQuery(
                     properties, cookieHeader, windowStart, windowEnd, startRow);
             validateRows(rows);
+            if (!rows.isEmpty() && !seenPages.add(rows.toString())) {
+                throw new IllegalStateException("ERP page cursor repeated a page");
+            }
             if (rows.isEmpty()) {
                 break;
             }
@@ -223,6 +274,7 @@ public class ErpKingdeeProductionPickListClientImpl implements ErpKingdeeProduct
         }
         java.util.Set<String> ids = new java.util.LinkedHashSet<>();
         for (var order : result.values()) {
+            if (order == null) continue;
             for (var line : order.getLines()) {
                 String id = line.getProductionMaterialListEntryId();
                 if (id != null && !id.isBlank() && !"0".equals(id)) { ids.add(id); }
@@ -230,11 +282,12 @@ public class ErpKingdeeProductionPickListClientImpl implements ErpKingdeeProduct
         }
         var sequences = new ErpKingdeeProductionMaterialLineResolver(restTemplate).resolve(properties, cookieHeader, ids);
         for (var order : result.values()) {
+            if (order == null) continue;
             for (var line : order.getLines()) {
                 line.setProductionMaterialListLineNo(sequences.get(line.getProductionMaterialListEntryId()));
             }
         }
-        return new ArrayList<>(result.values());
+        return result.values().stream().filter(java.util.Objects::nonNull).collect(Collectors.toList());
     }
 
     private String login(ErpKingdeeProperties properties) {
@@ -368,6 +421,11 @@ public class ErpKingdeeProductionPickListClientImpl implements ErpKingdeeProduct
 
     private void addRows(JsonNode rows, Map<String, ErpKingdeeProductionPickList> result,
                          boolean incremental) {
+        addRows(rows, result, incremental, false);
+    }
+
+    private void addRows(JsonNode rows, Map<String, ErpKingdeeProductionPickList> result,
+                         boolean incremental, boolean checkpoint) {
         for (JsonNode row : rows) {
             int expected = incremental ? INCREMENTAL_FIELD_COUNT : FIELD_COUNT;
             if (!row.isArray() || row.size() < expected) {
@@ -375,6 +433,13 @@ public class ErpKingdeeProductionPickListClientImpl implements ErpKingdeeProduct
                         "PRD_PickMtrl row field count mismatch");
             }
             String fid = requiredText(row, 0, "FID");
+            String billNo = requiredText(row, 1, "FBillNo");
+            if (result.get(fid) != null && !billNo.equals(result.get(fid).getBillNo())) {
+                throw exception(KINGDEE_PRODUCTION_PICK_LIST_RESPONSE_INVALID, "FID has conflicting bill numbers");
+            }
+            if (result.containsKey(fid) && result.get(fid) == null) continue;
+            try {
+
             ErpKingdeeProductionPickList pickList =
                     result.computeIfAbsent(fid, ignored -> buildHeader(row));
             if (incremental && pickList.getSourceModifyTime() == null) {
@@ -382,6 +447,11 @@ public class ErpKingdeeProductionPickListClientImpl implements ErpKingdeeProduct
                         requiredText(row, 32, MODIFY_TIME_FIELD), MODIFY_TIME_FIELD));
             }
             pickList.getLines().add(buildLine(row));
+            } catch (RuntimeException failure) {
+                if (checkpoint) itemExecutor.rejectReadAndAdvance(fid, billNo, "READ", failure);
+                else itemExecutor.rejectRead(fid, billNo, "READ", failure);
+                result.put(fid, null); // Rejected bill stays rejected across its remaining rows/pages.
+            }
         }
     }
 
@@ -535,6 +605,7 @@ public class ErpKingdeeProductionPickListClientImpl implements ErpKingdeeProduct
         properties.validateBaseConfig();
         String cookieHeader = login(properties);
         int startRow = 0;
+        java.util.Set<String> seenPages = new java.util.HashSet<>();
         Map<String, ErpKingdeeProductionPickList> result = new LinkedHashMap<>();
         while (true) {
             Map<String, Object> query = new LinkedHashMap<>();
@@ -546,6 +617,9 @@ public class ErpKingdeeProductionPickListClientImpl implements ErpKingdeeProduct
             query.put("Limit", INCREMENTAL_QUERY_PAGE_LIMIT);
             JsonNode rows = postQuery(properties, cookieHeader, query, "ERP bill query by code");
             validateRows(rows);
+            if (!rows.isEmpty() && !seenPages.add(rows.toString())) {
+                throw new IllegalStateException("ERP page cursor repeated a page");
+            }
             if (rows.isEmpty()) {
                 break;
             }
@@ -557,6 +631,7 @@ public class ErpKingdeeProductionPickListClientImpl implements ErpKingdeeProduct
         }
         java.util.Set<String> ids = new java.util.LinkedHashSet<>();
         for (var order : result.values()) {
+            if (order == null) continue;
             for (var line : order.getLines()) {
                 String id = line.getProductionMaterialListEntryId();
                 if (id != null && !id.isBlank() && !"0".equals(id)) { ids.add(id); }
@@ -564,11 +639,12 @@ public class ErpKingdeeProductionPickListClientImpl implements ErpKingdeeProduct
         }
         var sequences = new ErpKingdeeProductionMaterialLineResolver(restTemplate).resolve(properties, cookieHeader, ids);
         for (var order : result.values()) {
+            if (order == null) continue;
             for (var line : order.getLines()) {
                 line.setProductionMaterialListLineNo(sequences.get(line.getProductionMaterialListEntryId()));
             }
         }
-        return new ArrayList<>(result.values());
+        return result.values().stream().filter(java.util.Objects::nonNull).collect(Collectors.toList());
     }
 
 

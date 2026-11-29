@@ -4,6 +4,8 @@ import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.*;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesKingdeeBomListDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesKingdeeBomListMapper;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.*;
 import org.springframework.test.util.ReflectionTestUtils;
 import java.math.BigDecimal;
@@ -22,6 +24,11 @@ class MesKingdeeBomListServiceImplTest {
     @BeforeEach void setup() {
         properties.setBaseUrl("https://erp.example.com"); properties.setAcctId("acct");
         properties.setUsername("user"); properties.setPassword("password"); properties.setLcid(2052);
+        var executor = mock(ErpKingdeeSyncItemExecutor.class);
+        doAnswer(invocation -> new ErpKingdeeSyncItemExecutor.ItemResult<>(true,
+                ((Supplier<?>) invocation.getArgument(3)).get()))
+                .when(executor).execute(any(), any(), any(), any(), any());
+        ReflectionTestUtils.setField(service, "syncItemExecutor", executor);
         ReflectionTestUtils.setField(service, "bomClient", client);
         ReflectionTestUtils.setField(service, "bomListMapper", mapper);
         ReflectionTestUtils.setField(service, "kingdeeConfigService", config);

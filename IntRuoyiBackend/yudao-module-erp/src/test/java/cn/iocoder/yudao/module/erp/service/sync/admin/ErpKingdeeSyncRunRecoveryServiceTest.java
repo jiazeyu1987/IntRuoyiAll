@@ -137,6 +137,64 @@ class ErpKingdeeSyncRunRecoveryServiceTest {
         assertEquals(0, jdbc.queryForObject("SELECT deleted FROM erp_kingdee_sync_run", Integer.class));
     }
 
+    @Test
+    void pauseRequiresMatchingCheckpointAndRecoversWithoutDeletingProgress() {
+        prepareCheckpointTable();
+        assertThrows(IllegalStateException.class, () -> service.requestPause(7L, "PRODUCTION_MATERIAL_LIST"));
+        jdbc.update("INSERT INTO erp_kingdee_sync_checkpoint VALUES (7,9,0,0,'PRODUCTION_MATERIAL_LIST','FULL_UPDATE')");
+        assertThrows(IllegalStateException.class, () -> service.requestPause(7L, "STOCK"));
+        service.requestPause(7L, "PRODUCTION_MATERIAL_LIST");
+        assertEquals(50, status());
+        assertFalse(service.stopAndDelete(7L));
+        assertEquals(50, status());
+        when(mapper.selectById(7L)).thenReturn(ErpKingdeeSyncRunDO.builder().id(7L)
+                .syncType("PRODUCTION_MATERIAL_LIST").status(50).build());
+        when(executionLock.isLocked()).thenReturn(true);
+        assertThrows(IllegalStateException.class, () -> service.recover(7L));
+        when(executionLock.isLocked()).thenReturn(false);
+        service.recover(7L);
+        assertEquals(60, status());
+        assertEquals(200, jdbc.queryForObject("SELECT created_count FROM erp_kingdee_sync_run WHERE deleted = 0", Integer.class));
+    }
+
+    private void prepareCheckpointTable() {
+        jdbc.execute("ALTER TABLE erp_kingdee_sync_run ADD sync_type VARCHAR(64) DEFAULT 'PRODUCTION_MATERIAL_LIST'");
+        jdbc.execute("ALTER TABLE erp_kingdee_sync_run ADD trigger_type VARCHAR(20) DEFAULT 'FULL'");
+        jdbc.execute("ALTER TABLE erp_kingdee_sync_run ADD target_code VARCHAR(100)");
+        jdbc.execute("CREATE TABLE erp_kingdee_sync_checkpoint(run_id BIGINT, tenant_id BIGINT, deleted INT, exhausted INT, sync_type VARCHAR(64), mode VARCHAR(64))");
+    }
+
+    @Test
+    void completingTransactionWinsAgainstConcurrentPause() throws Exception {
+        prepareCheckpointTable();
+        jdbc.update("INSERT INTO erp_kingdee_sync_checkpoint VALUES (7,9,0,0,'PRODUCTION_MATERIAL_LIST','FULL_UPDATE')");
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(jdbc.getDataSource()));
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        try {
+            var pause = transaction.execute(st -> {
+                jdbc.update("UPDATE erp_kingdee_sync_run SET status = 20 WHERE id = 7 AND status = 10");
+                var attempt = executor.submit(() -> {
+                    TenantContextHolder.setTenantId(9L);
+                    try {
+                        entered.countDown();
+                        assertThrows(IllegalStateException.class, () -> service.requestPause(7L, "PRODUCTION_MATERIAL_LIST"));
+                    } finally { TenantContextHolder.clear(); }
+                });
+                try {
+                    assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(interrupted);
+                }
+                return attempt;
+            });
+            pause.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(20, status());
+        } finally { executor.shutdownNow(); }
+    }
+
     private int status() {
         return jdbc.queryForObject("SELECT status FROM erp_kingdee_sync_run", Integer.class);
     }

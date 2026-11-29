@@ -167,7 +167,7 @@ public class ErpProductController {
     @PreAuthorize("@ss.hasPermission('erp:product:create')")
     public CommonResult<ErpKingdeeProductSyncRespVO> syncKingdeeProducts() {
         java.util.concurrent.atomic.AtomicReference<ErpKingdeeProductSyncResult> imported = new java.util.concurrent.atomic.AtomicReference<>();
-        syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
+        syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder().pageTransactions(true)
                 .syncType(ErpKingdeeSyncTypeEnum.PRODUCT)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.MANUAL)
                 .windowEnd(java.time.LocalDateTime.now()).build(), context -> {
@@ -187,7 +187,7 @@ public class ErpProductController {
     public CommonResult<ErpKingdeeProductSyncRespVO> syncKingdeeProductsByCodes(
             @Valid @RequestBody ErpKingdeeProductCodeSyncReqVO reqVO) {
         java.util.concurrent.atomic.AtomicReference<ErpKingdeeProductSyncResult> imported = new java.util.concurrent.atomic.AtomicReference<>();
-        syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
+        syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder().pageTransactions(true)
                 .syncType(ErpKingdeeSyncTypeEnum.PRODUCT)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.MANUAL)
                 .windowEnd(java.time.LocalDateTime.now()).build(), context -> {

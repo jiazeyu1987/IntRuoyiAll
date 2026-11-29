@@ -48,8 +48,18 @@ class ErpKingdeeProductionReplenishmentListServiceImplTest {
     private ErpKingdeeProperties properties;
     private ErpKingdeeProductionReplenishmentListServiceImpl service;
 
+    @Mock
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor itemExecutor;
+
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(itemExecutor.execute(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenAnswer(invocation -> {
+            java.util.function.Supplier<?> work = invocation.getArgument(3);
+            return new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.ItemResult<>(true, work.get());
+        });
+
         TenantContextHolder.setTenantId(1L);
         properties = new ErpKingdeeProperties();
         properties.setBaseUrl("https://k3.example.com");
@@ -58,6 +68,7 @@ class ErpKingdeeProductionReplenishmentListServiceImplTest {
         properties.setPassword("password");
         properties.setLcid(2052);
         service = new ErpKingdeeProductionReplenishmentListServiceImpl();
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "itemExecutor", itemExecutor);
         ReflectionTestUtils.setField(service, "productionReplenishmentListClient",
                 productionReplenishmentListClient);
         ReflectionTestUtils.setField(service, "kingdeeConfigService", kingdeeConfigService);

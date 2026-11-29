@@ -25,6 +25,9 @@ public interface ErpKingdeeProductionReplenishmentListService {
             LocalDateTime windowStart, LocalDateTime windowEnd);
 
 
+    void retryExact(String fid, String code);
+
     int syncByCode(String code);
 
+    ErpKingdeeProductionReplenishmentListSyncResult syncCheckpoint(Long runId, LocalDateTime start, LocalDateTime end, boolean recent);
 }

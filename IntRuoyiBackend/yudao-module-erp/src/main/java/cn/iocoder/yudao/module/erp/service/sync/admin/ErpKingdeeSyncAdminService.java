@@ -19,4 +19,8 @@ public interface ErpKingdeeSyncAdminService {
     ErpKingdeeFullSyncRespVO runFullSync(String syncType);
 
     ErpKingdeeFullSyncRespVO runRecentFullSync(String syncType, int days, long clickedAt);
+
+    ErpKingdeeFullSyncRespVO resumeSync(Long runId, String syncType);
+
+    ErpKingdeeSyncRunRespVO enrichResumeInfo(ErpKingdeeSyncRunRespVO run);
 }

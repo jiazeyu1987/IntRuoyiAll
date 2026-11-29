@@ -26,6 +26,16 @@ import static org.springframework.test.web.client.ExpectedCount.manyTimes;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 class ErpKingdeeProductionPickListClientImplTest {
+    private ErpKingdeeProductionPickListClientImpl clientWithFailureReporting(RestTemplate rest) {
+        var client = new ErpKingdeeProductionPickListClientImpl(rest);
+        var executor = org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.class);
+        org.mockito.Mockito.doAnswer(invocation -> { throw (RuntimeException) invocation.getArgument(3); })
+                .when(executor).rejectRead(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        org.springframework.test.util.ReflectionTestUtils.setField(client, "itemExecutor", executor);
+        return client;
+    }
+
 
     private String queryError(String message) {
         return "[[{\"Result\":{\"ResponseStatus\":{\"IsSuccess\":false,\"ErrorCode\":500,\"Errors\":[{\"Message\":\""
@@ -72,7 +82,7 @@ class ErpKingdeeProductionPickListClientImplTest {
         expectLogin(server);
         server.expect(requestTo(queryUrl())).andRespond(withSuccess(queryError("无权查询单据"), MediaType.APPLICATION_JSON));
         var failure = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
-                () -> new ErpKingdeeProductionPickListClientImpl(rest).fetchProductionPickLists(buildProperties(),
+                () -> clientWithFailureReporting(rest).fetchProductionPickLists(buildProperties(),
                         LocalDateTime.of(2026,8,13,0,0), LocalDateTime.of(2026,8,13,23,59)));
         assertTrue(failure.getMessage().contains("无权查询单据")); server.verify();
     }
@@ -98,7 +108,7 @@ class ErpKingdeeProductionPickListClientImplTest {
                             List.of(fullRow(1002, 2201))), MediaType.APPLICATION_JSON).createResponse(request);
                 });
 
-        new ErpKingdeeProductionPickListClientImpl(rest).forEachProductionPickListBatch(buildProperties(),
+        clientWithFailureReporting(rest).forEachProductionPickListBatch(buildProperties(),
                 LocalDateTime.of(2026, 8, 13, 0, 0), LocalDateTime.of(2026, 8, 13, 23, 59), batches::add);
 
         assertEquals(2, batches.size());
@@ -119,7 +129,7 @@ class ErpKingdeeProductionPickListClientImplTest {
                 cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(page), MediaType.APPLICATION_JSON));
         IllegalStateException expected = new IllegalStateException("batch write failed");
         var actual = assertThrows(IllegalStateException.class,
-                () -> new ErpKingdeeProductionPickListClientImpl(rest).forEachProductionPickListBatch(buildProperties(),
+                () -> clientWithFailureReporting(rest).forEachProductionPickListBatch(buildProperties(),
                         LocalDateTime.of(2026, 8, 13, 0, 0), LocalDateTime.of(2026, 8, 13, 23, 59),
                         batch -> { throw expected; }));
         org.junit.jupiter.api.Assertions.assertSame(expected, actual);
@@ -144,7 +154,7 @@ class ErpKingdeeProductionPickListClientImplTest {
         server.expect(requestTo(queryUrl()))
                 .andExpect(content().string(containsString("%22StartRow%22%3A0")))
                 .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
-        assertTrue(new ErpKingdeeProductionPickListClientImpl(rest).fetchProductionPickLists(buildProperties(),
+        assertTrue(clientWithFailureReporting(rest).fetchProductionPickLists(buildProperties(),
                 LocalDateTime.of(1970,1,1,0,0),LocalDateTime.of(2026,11,17,12,0)).isEmpty());
         server.verify();
     }
@@ -157,7 +167,7 @@ class ErpKingdeeProductionPickListClientImplTest {
         server.expect(org.springframework.test.web.client.ExpectedCount.times(3), requestTo(queryUrl()))
                 .andRespond(request -> { throw new java.net.SocketTimeoutException("timeout"); });
         assertThrows(org.springframework.web.client.ResourceAccessException.class,
-                () -> new ErpKingdeeProductionPickListClientImpl(rest).fetchProductionPickLists(buildProperties(),
+                () -> clientWithFailureReporting(rest).fetchProductionPickLists(buildProperties(),
                         LocalDateTime.of(1970,1,1,0,0),LocalDateTime.of(2026,11,17,12,0)));
         server.verify();
     }
@@ -170,7 +180,7 @@ class ErpKingdeeProductionPickListClientImplTest {
         server.expect(requestTo(queryUrl()))
                 .andRespond(request -> { throw new java.net.ConnectException("refused"); });
         assertThrows(org.springframework.web.client.ResourceAccessException.class,
-                () -> new ErpKingdeeProductionPickListClientImpl(rest).fetchProductionPickLists(buildProperties(),
+                () -> clientWithFailureReporting(rest).fetchProductionPickLists(buildProperties(),
                         LocalDateTime.of(1970,1,1,0,0),LocalDateTime.of(2026,11,17,12,0)));
         server.verify();
     }
@@ -179,7 +189,7 @@ class ErpKingdeeProductionPickListClientImplTest {
     void allHistoryDoesNotIssueThousandsOfEmptyWeeklyQueries() {
         RestTemplate rest = new RestTemplate();
         var server = MockRestServiceServer.bindTo(rest).build();
-        var client = new ErpKingdeeProductionPickListClientImpl(rest);
+        var client = clientWithFailureReporting(rest);
         expectLogin(server);
         server.expect(requestTo(queryUrl()))
                 .andExpect(content().string(containsString("FDate+%3E%3D+%271970-01-01%27")))
@@ -196,7 +206,7 @@ class ErpKingdeeProductionPickListClientImplTest {
     void allHistoryAdvancesByActualLargerPageAndKeepsTail() {
         RestTemplate rest = new RestTemplate();
         var server = MockRestServiceServer.bindTo(rest).build();
-        var client = new ErpKingdeeProductionPickListClientImpl(rest);
+        var client = clientWithFailureReporting(rest);
         expectLogin(server);
         var data = new java.util.ArrayList<List<Object>>();
         for (int i = 0; i < 1000; i++) {
@@ -240,7 +250,7 @@ class ErpKingdeeProductionPickListClientImplTest {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
         ErpKingdeeProductionPickListClientImpl client =
-                new ErpKingdeeProductionPickListClientImpl(restTemplate);
+                clientWithFailureReporting(restTemplate);
         expectLogin(server);
         server.expect(manyTimes(), requestTo(queryUrl()))
                 .andExpect(method(org.springframework.http.HttpMethod.POST))
@@ -261,7 +271,7 @@ class ErpKingdeeProductionPickListClientImplTest {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
         ErpKingdeeProductionPickListClientImpl client =
-                new ErpKingdeeProductionPickListClientImpl(restTemplate);
+                clientWithFailureReporting(restTemplate);
 
         expectLogin(server);
         server.expect(requestTo(queryUrl()))
@@ -291,7 +301,7 @@ class ErpKingdeeProductionPickListClientImplTest {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
         ErpKingdeeProductionPickListClientImpl client =
-                new ErpKingdeeProductionPickListClientImpl(restTemplate);
+                clientWithFailureReporting(restTemplate);
         ErpKingdeeProperties properties = buildProperties();
 
         expectLogin(server);
@@ -348,7 +358,7 @@ class ErpKingdeeProductionPickListClientImplTest {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
         ErpKingdeeProductionPickListClientImpl client =
-                new ErpKingdeeProductionPickListClientImpl(restTemplate);
+                clientWithFailureReporting(restTemplate);
 
         expectLogin(server);
         server.expect(requestTo(queryUrl()))
@@ -374,7 +384,7 @@ class ErpKingdeeProductionPickListClientImplTest {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
         ErpKingdeeProductionPickListClientImpl client =
-                new ErpKingdeeProductionPickListClientImpl(restTemplate);
+                clientWithFailureReporting(restTemplate);
 
         expectLogin(server);
         server.expect(requestTo(queryUrl()))

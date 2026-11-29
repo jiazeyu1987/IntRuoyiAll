@@ -12,8 +12,11 @@ class ErpKingdeeRestTemplateConfigurationTest {
 
     @Test
     void materialListUsesDedicatedTimeoutWithoutChangingOtherClients() {
-        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext(
-                ErpKingdeeRestTemplateConfiguration.class, ErpKingdeeProductionMaterialListClientImpl.class)) {
+        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+            context.getBeanFactory().registerSingleton("erpKingdeeSyncItemExecutor",
+                    org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.class));
+            context.register(ErpKingdeeRestTemplateConfiguration.class, ErpKingdeeProductionMaterialListClientImpl.class);
+            context.refresh();
             RestTemplate shared = context.getBean("erpKingdeeRestTemplate", RestTemplate.class);
             RestTemplate materialList = context.getBean("erpKingdeeProductionMaterialListRestTemplate", RestTemplate.class);
             assertSame(shared, context.getBean(RestTemplate.class));

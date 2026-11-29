@@ -19,6 +19,53 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 class ErpKingdeeSaleOrderClientImplTest {
 
+    @Test
+    void batchContinuesAfterRejectedSourceDocumentAndReturnsItsFailure() {
+        var rest = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(rest).build();
+        server.expect(requestTo(org.hamcrest.Matchers.containsString("ValidateUser")))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "session=test"));
+        expectQuery(server, "[[137202,\"2026-01-01 09:00:00\"]]", "FID+%3E+0");
+        expectQuery(server, "[]", "FID+%3D+137202");
+        expectQuery(server, "[]", "FID+%3D+137202");
+        expectQuery(server, "[[348963,\"2026-01-01 09:00:00\"]]", "FID+%3E+137202");
+        expectQuery(server, "[" + versioned(pageRow("101", 10)) + "]", "FID+%3D+348963");
+        expectQuery(server, "[[348963,\"2026-01-01 09:00:00\"]]", "FID+%3D+348963");
+        expectQuery(server, "[]", "FID+%3E+348963");
+        var batch = new ErpKingdeeSaleOrderClientImpl(rest).fetchSaleOrderBatch(
+                buildProperties("https://k3.example.com/K3Cloud"), true, null, null);
+        assertEquals(1, batch.orders().size());
+        assertEquals("348963", batch.orders().get(0).getFid());
+        assertEquals(1, batch.failures().size());
+        assertEquals("137202", batch.failures().get(0).fid());
+        server.verify();
+    }
+
+    @Test
+    void batchSkipsOneDocumentsInvalidBusinessFieldsWithoutReturningPartialOrder() {
+        var rest = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(rest).build();
+        server.expect(requestTo(org.hamcrest.Matchers.containsString("ValidateUser")))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "session=test"));
+        expectQuery(server, "[[137202,\"2026-01-01 09:00:00\"]]", "FID+%3E+0");
+        String invalid = versioned(pageRow("101", 10)).replace("348963", "137202").replace("Customer", "");
+        expectQuery(server, "[" + invalid + "]", "FID+%3D+137202");
+        expectQuery(server, "[[137202,\"2026-01-01 09:00:00\"]]", "FID+%3D+137202");
+        expectQuery(server, "[[348963,\"2026-01-01 09:00:00\"]]", "FID+%3E+137202");
+        expectQuery(server, "[" + versioned(pageRow("101", 10)) + "]", "FID+%3D+348963");
+        expectQuery(server, "[[348963,\"2026-01-01 09:00:00\"]]", "FID+%3D+348963");
+        expectQuery(server, "[]", "FID+%3E+348963");
+        var batch = new ErpKingdeeSaleOrderClientImpl(rest).fetchSaleOrderBatch(
+                buildProperties("https://k3.example.com/K3Cloud"), false,
+                LocalDateTime.of(2026, 1, 1, 0, 0), LocalDateTime.of(2026, 1, 2, 0, 0));
+        assertEquals(List.of("348963"), batch.orders().stream().map(ErpKingdeeSaleOrder::getFid).toList());
+        assertEquals("137202", batch.failures().get(0).fid());
+        org.junit.jupiter.api.Assertions.assertTrue(batch.failures().get(0).cause().getMessage().contains("FCustId.FName"));
+        server.verify();
+    }
+
     private static String pageRow(String entryId, int quantity) {
         return "[348963,\"X'S\",\"2020-01-01T00:00:00\",\"C\",\"A\",\"A\",\"C001\",\"Customer\",\"MAT\",\"Material\","
                 + quantity + ",10,11.3,13,113,\"PCS\",13,100,\"\",0,0,100,13,113,\""

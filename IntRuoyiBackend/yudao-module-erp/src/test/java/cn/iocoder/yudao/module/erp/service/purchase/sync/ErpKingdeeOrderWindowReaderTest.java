@@ -76,6 +76,71 @@ class ErpKingdeeOrderWindowReaderTest {
         }
     }
 
+    @Test
+    void skippingChangedDiscardsWholeDocumentAndContinuesToNextHeader() {
+        var replies = new ArrayDeque<>(List.of("[[1,\"v\"]]", line(1,1), "[]", "[[1,\"v\"]]",
+                "[[2,\"v\"]]", line(2,2), "[]", "[[2,\"changed\"]]",
+                "[[3,\"v\"]]", line(3,3), "[]", "[[3,\"v\"]]", "[]"));
+        var result = ErpKingdeeOrderWindowReader.readAllSkippingChanged(
+                java.util.Map.of("FilterString", "FID > 0", "StartRow", 0),
+                1, "FORM", "FID > 0", "FID,FModifyDate", "ENTRY", 24, 27,
+                query -> JsonUtils.parseTree(replies.remove()));
+        assertEquals(2, result.rows().size());
+        assertEquals(1, result.rows().get(0).get(0).asInt());
+        assertEquals(3, result.rows().get(1).get(0).asInt());
+        assertEquals("2", result.failures().get(0).fid());
+        assertTrue(result.failures().get(0).cause().getMessage().contains("changed"));
+        assertTrue(replies.isEmpty());
+    }
+
+    @Test
+    void missingDetailsAndVanishedHeadersAreReportedAndCursorAdvances() {
+        for (boolean missingDetails : List.of(true, false)) {
+            var replies = new ArrayDeque<String>();
+            replies.add("[[1,\"v\"]]");
+            if (!missingDetails) replies.add(line(1,1));
+            replies.add("[]");
+            replies.add(missingDetails ? "[[1,\"v\"]]" : "[]");
+            replies.add("[]");
+            var result = ErpKingdeeOrderWindowReader.readAllSkippingChanged(
+                    java.util.Map.of("FilterString", "FID > 0"), 1, "FORM", "FID > 0", "FIELDS", "ENTRY", 24, 27,
+                    query -> JsonUtils.parseTree(replies.remove()));
+            assertTrue(result.rows().isEmpty());
+            assertEquals("1", result.failures().get(0).fid());
+            assertTrue(replies.isEmpty());
+        }
+    }
+
+    @Test
+    void tolerantReadStillAbortsOnCancellationOrRepeatedCursor() {
+        var replies = new ArrayDeque<>(List.of("[[1,\"v\"]]", line(1,1), line(1,1)));
+        assertThrows(IllegalStateException.class, () -> ErpKingdeeOrderWindowReader.readAllSkippingChanged(
+                java.util.Map.of("FilterString", "FID > 0"), 1, "FORM", "FID > 0", "FIELDS", "ENTRY", 24, 27,
+                query -> JsonUtils.parseTree(replies.remove())));
+        Thread.currentThread().interrupt();
+        try {
+            assertThrows(java.util.concurrent.CancellationException.class,
+                    () -> ErpKingdeeOrderWindowReader.readAllSkippingChanged(
+                            java.util.Map.of("FilterString", "FID > 0"), 1, "FORM", "FID > 0", "FIELDS", "ENTRY", 24, 27,
+                            query -> fail("cancelled reader must not issue a source request")));
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    void skippingChangedDoesNotSwallowTransportOrInvalidResponse() {
+        var transport = new IllegalStateException("network unavailable");
+        assertSame(transport, assertThrows(IllegalStateException.class, () ->
+                ErpKingdeeOrderWindowReader.readAllSkippingChanged(java.util.Map.of("FilterString", "FID > 0"),
+                        1, "FORM", "FID > 0", "FIELDS", "ENTRY", 24, 27, query -> { throw transport; })));
+        var replies = new ArrayDeque<>(List.of("[[1,\"v\"]]", "[[1]]"));
+        assertThrows(IllegalStateException.class, () ->
+                ErpKingdeeOrderWindowReader.readAllSkippingChanged(java.util.Map.of("FilterString", "FID > 0"),
+                        1, "FORM", "FID > 0", "FIELDS", "ENTRY", 24, 27,
+                        query -> JsonUtils.parseTree(replies.remove())));
+    }
+
     private static String line(int id, int entry) {
         var row = JsonNodeFactory.instance.arrayNode();
         for (int i = 0; i < 28; i++) row.add("");

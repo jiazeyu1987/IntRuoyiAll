@@ -54,6 +54,7 @@ class KingdeeSaleOrderSyncJobTest {
         ArgumentCaptor<ErpKingdeeSyncCommand> commandCaptor = ArgumentCaptor.forClass(ErpKingdeeSyncCommand.class);
         verify(runtimeService).executeSync(commandCaptor.capture(), any(ErpKingdeeSyncTask.class));
         assertEquals(ErpKingdeeSyncTypeEnum.SALE_ORDER, commandCaptor.getValue().getSyncType());
+        assertTrue(commandCaptor.getValue().isPageTransactions());
         assertEquals(ErpKingdeeSyncTriggerTypeEnum.AUTO, commandCaptor.getValue().getTriggerType());
         assertNotNull(commandCaptor.getValue().getWindowEnd());
         verify(saleOrderSyncService).syncSaleOrdersModifiedBetween(windowStart, windowEnd);
@@ -104,18 +105,19 @@ class KingdeeSaleOrderSyncJobTest {
         var runtime = mock(ErpKingdeeSyncRuntimeService.class);
         var result = new ErpKingdeeSaleOrderSyncResult();
         result.addUpdated(501L);
-        when(service.syncAllWithUpdates()).thenReturn(result);
+        when(service.syncCheckpoint(org.mockito.ArgumentMatchers.eq(17L), org.mockito.ArgumentMatchers.isNull(), any())).thenReturn(result);
         when(runtime.executeSync(any(), any())).thenAnswer(invocation -> {
             ErpKingdeeSyncCommand command = invocation.getArgument(0);
             assertEquals(ErpKingdeeSyncTriggerTypeEnum.FULL, command.getTriggerType());
+            assertTrue(command.isPageTransactions());
             Assertions.assertNull(command.getInitialWindowStart());
             ErpKingdeeSyncTask task = invocation.getArgument(1);
-            var completed = task.run(ErpKingdeeSyncContext.builder().windowEnd(command.getWindowEnd()).build());
+            var completed = task.run(ErpKingdeeSyncContext.builder().runId(17L).windowEnd(command.getWindowEnd()).build());
             assertEquals(1, completed.getUpdatedCount());
             return completed;
         });
         new KingdeeSaleOrderSyncJob(service, runtime).executeFullSync();
-        verify(service).syncAllWithUpdates();
+        verify(service).syncCheckpoint(org.mockito.ArgumentMatchers.eq(17L), org.mockito.ArgumentMatchers.isNull(), any());
         verify(service, never()).syncSaleOrdersFullSkipExisting(any(), any());
         verify(service, never()).syncSaleOrders();
     }

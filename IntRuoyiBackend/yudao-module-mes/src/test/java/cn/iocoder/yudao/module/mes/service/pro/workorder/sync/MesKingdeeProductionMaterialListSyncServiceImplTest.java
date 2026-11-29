@@ -52,11 +52,19 @@ class MesKingdeeProductionMaterialListSyncServiceImplTest {
     @Mock
     private MesKingdeeProductionMaterialListBatchWriter batchWriter;
 
+    @Mock
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor itemExecutor;
     private ErpKingdeeProperties properties;
     private MesKingdeeProductionMaterialListSyncServiceImpl syncService;
 
     @BeforeEach
     void setUp() {
+        var checkpointService = org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService.class);
+        var runMapper = org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.dal.mysql.sync.ErpKingdeeSyncRunMapper.class);
+        org.mockito.Mockito.lenient().when(runMapper.selectById(91L)).thenReturn(
+                cn.iocoder.yudao.module.erp.dal.dataobject.sync.ErpKingdeeSyncRunDO.builder().id(91L).triggerType("FULL").windowEndTime(java.time.LocalDateTime.of(2026, 11, 29, 12, 0)).build());
+        org.mockito.Mockito.lenient().when(checkpointService.open(org.mockito.ArgumentMatchers.eq(91L), any(), any())).thenReturn(
+                cn.iocoder.yudao.module.erp.dal.dataobject.sync.ErpKingdeeSyncCheckpointDO.builder().exhausted(false).build());
         properties = new ErpKingdeeProperties();
         properties.setBaseUrl("https://k3.example.com");
         properties.setAcctId("acct");
@@ -66,7 +74,28 @@ class MesKingdeeProductionMaterialListSyncServiceImplTest {
         properties.getProductionOrder().setQueryLimit(500);
         when(configService.getEffectiveProperties()).thenReturn(properties);
         syncService = new MesKingdeeProductionMaterialListSyncServiceImpl(
-                client, configService, materialListMapper, workOrderMapper, workOrderBomMapper, itemMapper, batchWriter);
+                client, configService, materialListMapper, workOrderMapper, workOrderBomMapper, itemMapper, batchWriter);        org.springframework.test.util.ReflectionTestUtils.setField(syncService, "itemExecutor", itemExecutor);
+        org.springframework.test.util.ReflectionTestUtils.setField(syncService, "checkpointService", checkpointService);
+        org.springframework.test.util.ReflectionTestUtils.setField(syncService, "runMapper", runMapper);
+        org.mockito.Mockito.lenient().when(itemExecutor.execute(any(), any(), any(), any(), any()))
+                .thenAnswer(call -> {
+                    java.util.function.Supplier<?> action = call.getArgument(3);
+                    return new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.ItemResult<>(true, action.get());
+                });
+    }
+
+    @Test
+    void exhaustedResumeOnlyRetriesCompletionWithoutReadingOrWritingPages() {
+        var checkpointService = (cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService)
+                org.springframework.test.util.ReflectionTestUtils.getField(syncService, "checkpointService");
+        when(checkpointService.open(org.mockito.ArgumentMatchers.eq(91L), any(), any())).thenReturn(
+                cn.iocoder.yudao.module.erp.dal.dataobject.sync.ErpKingdeeSyncCheckpointDO.builder()
+                        .exhausted(true).mode("FULL_UPDATE").build());
+        var result = syncService.syncAllWithUpdates(91L);
+        assertEquals(0, result.getCreatedCount());
+        assertEquals(0, result.getUpdatedCount());
+        org.mockito.Mockito.verifyNoInteractions(client, batchWriter);
+        verify(checkpointService).finish(91L);
     }
 
     @Test
@@ -139,18 +168,18 @@ class MesKingdeeProductionMaterialListSyncServiceImplTest {
 
     @Test
     void fullSyncProcessesOneMillionRowsInBoundedPagesAndOnlyKeepsCounts() {
-        when(batchWriter.writePage(org.mockito.ArgumentMatchers.eq(91L), any()))
+        when(batchWriter.writeRefreshPage(org.mockito.ArgumentMatchers.eq(91L), any()))
                 .thenReturn(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult.success(null, 1000, 0, 0, 0));
         org.mockito.Mockito.doAnswer(invocation -> {
-            java.util.function.Consumer<List<ErpKingdeeProductionMaterialList>> consume = invocation.getArgument(1);
+            java.util.function.Consumer<List<ErpKingdeeProductionMaterialList>> consume = invocation.getArgument(4);
             for (int pageNo = 0; pageNo < 1000; pageNo++) {
                 consume.accept(java.util.stream.IntStream.range(0, 1000).mapToObj(index -> buildRow()).toList());
                 // Mockito otherwise retains invocation arguments, obscuring the application's memory behavior.
                 org.mockito.Mockito.clearInvocations(batchWriter);
             }
             return null;
-        }).when(client).forEachProductionMaterialListPage(org.mockito.ArgumentMatchers.eq(properties), any());
-        var result = syncService.syncAllSkipExisting(91L);
+        }).when(client).forEachProductionMaterialListPage(org.mockito.ArgumentMatchers.eq(properties), any(), any(), any(), any());
+        var result = syncService.syncAllWithUpdates(91L);
         assertEquals(1_000_000, result.getCreatedCount());
         assertEquals(0, result.getUpdatedCount());
         assertEquals(0, result.getSkippedCount());
@@ -161,18 +190,18 @@ class MesKingdeeProductionMaterialListSyncServiceImplTest {
     void fullSyncFailureReportsOnlyPreviouslyCommittedPagesAndStops() {
         var page = List.of(buildRow());
         IllegalStateException failure = new IllegalStateException("write failed");
-        when(batchWriter.writePage(91L, page))
+        when(batchWriter.writeRefreshPage(91L, page))
                 .thenReturn(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult.success(null, 1, 0, 0, 0))
                 .thenThrow(failure);
         org.mockito.Mockito.doAnswer(invocation -> {
-            java.util.function.Consumer<List<ErpKingdeeProductionMaterialList>> consume = invocation.getArgument(1);
+            java.util.function.Consumer<List<ErpKingdeeProductionMaterialList>> consume = invocation.getArgument(4);
             consume.accept(page);
             consume.accept(page);
             org.junit.jupiter.api.Assertions.fail("must not continue after a failed page");
             return null;
-        }).when(client).forEachProductionMaterialListPage(org.mockito.ArgumentMatchers.eq(properties), any());
+        }).when(client).forEachProductionMaterialListPage(org.mockito.ArgumentMatchers.eq(properties), any(), any(), any(), any());
         var error = org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
-                () -> syncService.syncAllSkipExisting(91L));
+                () -> syncService.syncAllWithUpdates(91L));
         org.junit.jupiter.api.Assertions.assertTrue(error.getMessage().contains("已提交源数据 1 行"));
         assertEquals(failure, error.getCause());
     }

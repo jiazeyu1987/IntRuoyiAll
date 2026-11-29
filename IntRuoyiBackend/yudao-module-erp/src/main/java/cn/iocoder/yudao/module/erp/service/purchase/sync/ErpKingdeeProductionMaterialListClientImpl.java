@@ -94,6 +94,9 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
     private static final DateTimeFormatter KINGDEE_DATE_TIME_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor itemExecutor;
+
     private final RestTemplate restTemplate;
 
     public ErpKingdeeProductionMaterialListClientImpl(
@@ -111,31 +114,136 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
     public void forEachProductionMaterialListPage(ErpKingdeeProperties properties,
             LocalDateTime windowStart, LocalDateTime windowEnd,
             java.util.function.Consumer<List<ErpKingdeeProductionMaterialList>> pageConsumer) {
+        forEachFilteredPage(properties, windowStart == null ? buildFullFilterString()
+                : buildFilterString(windowStart, windowEnd), pageConsumer);
+    }
+
+    @Override
+    public void forEachProductionMaterialListPage(ErpKingdeeProperties properties,
+            LocalDateTime windowStart, LocalDateTime windowEnd, String afterCursor,
+            java.util.function.Consumer<List<ErpKingdeeProductionMaterialList>> pageConsumer) {
+        if (windowEnd == null || (windowStart != null && windowStart.isAfter(windowEnd)))
+            throw new IllegalArgumentException("Invalid fixed sync window");
+        String filter = windowStart == null ? buildFullFilterString()
+                + " and (FModifyDate <= '" + formatDateTime(windowEnd) + "')"
+                : buildFilterString(windowStart, windowEnd);
+        if (afterCursor != null) filter += " and " + ErpKingdeeMaterialListCursor.parse(afterCursor).filterAfter();
+        forEachFilteredPage(properties, filter, pageConsumer, true);
+    }
+
+    private void forEachFilteredPage(ErpKingdeeProperties properties, String filter,
+            java.util.function.Consumer<List<ErpKingdeeProductionMaterialList>> pageConsumer) {
+        forEachFilteredPage(properties, filter, pageConsumer, false);
+    }
+
+    private void forEachFilteredPage(ErpKingdeeProperties properties, String filter,
+            java.util.function.Consumer<List<ErpKingdeeProductionMaterialList>> pageConsumer,
+            boolean requireModifyTime) {
         properties.validateProductionOrderSyncConfig();
         QuerySession session = new QuerySession(login(properties));
         java.util.Objects.requireNonNull(pageConsumer, "pageConsumer");
+        Set<String> pageHashes = new java.util.HashSet<>();
+        Set<Long> seekIdentities = new java.util.HashSet<>();
         int startRow = 0;
+        String seekFilter = filter;
+        String pendingKey = null;
+        List<JsonNode> pending = new ArrayList<>();
+        List<ErpKingdeeProductionMaterialList> output = new ArrayList<>();
+        java.util.function.Consumer<List<ErpKingdeeProductionMaterialList>> completeConsumer = group -> {
+            if (!output.isEmpty() && output.size() + group.size() > PAGE_LIMIT) {
+                pageConsumer.accept(new ArrayList<>(output));
+                output.clear();
+            }
+            output.addAll(group);
+        };
         while (true) {
             int limit = Math.min(PAGE_LIMIT, properties.getProductionOrder().getQueryLimit());
-            JsonNode rows = executeBillQuery(properties, session, windowStart == null ? buildFullFilterString() : buildFilterString(windowStart, windowEnd), startRow, limit);
+            JsonNode rows = executeBillQuery(properties, session, requireModifyTime ? seekFilter : filter,
+                    requireModifyTime ? 0 : startRow, limit, requireModifyTime);
             if (!rows.isArray()) {
                 throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_PPBOM response is not an array");
             }
             if (rows.isEmpty()) {
+                if (!pending.isEmpty()) publishCompleteKey(pendingKey, pending, completeConsumer);
+                if (!output.isEmpty()) pageConsumer.accept(new ArrayList<>(output));
                 break;
             }
-            List<ErpKingdeeProductionMaterialList> page = new ArrayList<>(rows.size());
-            for (JsonNode row : rows) {
-                page.add(buildRow(row));
+            String hash = cn.hutool.crypto.digest.DigestUtil.sha256Hex(rows.toString());
+            if (!pageHashes.add(hash)) {
+                throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
+                        "PRD_PPBOM repeated page; cursor did not advance");
             }
-            pageConsumer.accept(page);
+            for (JsonNode sourceRow : rows) {
+                JsonNode row = sourceRow;
+                if (requireModifyTime) {
+                    if (!sourceRow.isArray() || sourceRow.size() != FIELD_COUNT + 1
+                            || !sourceRow.get(FIELD_COUNT).isIntegralNumber()
+                            || !sourceRow.get(FIELD_COUNT).canConvertToLong()
+                            || sourceRow.get(FIELD_COUNT).longValue() <= 0) {
+                        throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "Invalid FEntity_FEntryID seek identity");
+                    }
+                    if (!seekIdentities.add(sourceRow.get(FIELD_COUNT).longValue())) {
+                        throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "FEntity_FEntryID seek did not advance");
+                    }
+                    com.fasterxml.jackson.databind.node.ArrayNode normalized =
+                            ((com.fasterxml.jackson.databind.node.ArrayNode) sourceRow).deepCopy();
+                    normalized.remove(FIELD_COUNT);
+                    row = normalized;
+                }
+                String key = sourceKey(row, requireModifyTime);
+                if (pendingKey != null && !pendingKey.equals(key)) {
+                    publishCompleteKey(pendingKey, pending, completeConsumer);
+                    pending.clear();
+                }
+                pendingKey = key;
+                pending.add(row);
+                if (requireModifyTime) {
+                    ErpKingdeeMaterialListCursor cursor = ErpKingdeeMaterialListCursor.parse(key);
+                    String equal = "FBillNo = '" + cursor.billNo().replace("'", "''")
+                            + "' and FMoBillNo = '" + cursor.orderNo().replace("'", "''")
+                            + "' and FMoEntrySeq = " + cursor.lineNo()
+                            + " and FMaterialID2.FNumber = '" + cursor.childCode().replace("'", "''") + "'";
+                    seekFilter = filter + " and (" + cursor.filterAfter() + " or (" + equal
+                            + " and FEntity_FEntryID > " + sourceRow.get(FIELD_COUNT).longValue() + "))";
+                }
+            }
             if (rows.size() < limit) {
+                if (!pending.isEmpty()) publishCompleteKey(pendingKey, pending, completeConsumer);
+                if (!output.isEmpty()) pageConsumer.accept(new ArrayList<>(output));
                 break;
             }
             startRow += rows.size();
         }
     }
 
+    private String sourceKey(JsonNode row, boolean requireModifyTime) {
+        if (!row.isArray() || row.size() != FIELD_COUNT) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_PPBOM row schema mismatch");
+        }
+        String bill = requiredText(row, INDEX_BILL_NO, "FBillNo");
+        String order = requiredText(row, INDEX_PRODUCTION_ORDER_NO, "FMoBillNo");
+        Integer line = parseInteger(requiredText(row, INDEX_PRODUCTION_ORDER_LINE_NO, "FMoEntrySeq"), "FMoEntrySeq");
+        if (line == null || line <= 0) {
+            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "FMoEntrySeq is not positive; unreliable source identity");
+        }
+        parseDateTime(requireModifyTime ? requiredText(row, INDEX_SOURCE_MODIFY_TIME, "FModifyDate")
+                : optionalText(row, INDEX_SOURCE_MODIFY_TIME), "FModifyDate");
+        String child = requiredText(row, INDEX_CHILD_MATERIAL_CODE, "FMaterialID2.FNumber");
+        return JsonUtils.toJsonString(java.util.Arrays.asList(bill, order, line, child));
+    }
+
+    private void publishCompleteKey(String key, List<JsonNode> rows,
+            java.util.function.Consumer<List<ErpKingdeeProductionMaterialList>> consumer) {
+        List<ErpKingdeeProductionMaterialList> parsed = new ArrayList<>(rows.size());
+        try {
+            for (JsonNode row : rows) parsed.add(buildRow(row));
+        } catch (cn.iocoder.yudao.framework.common.exception.ServiceException failure) {
+            itemExecutor.rejectRead(null, key, "生产用料清单解析",
+                    new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException(failure.getMessage()));
+            return;
+        }
+        consumer.accept(parsed);
+    }
     @Override
     public List<ErpKingdeeProductionMaterialList> fetchProductionMaterialListsModifiedBetween(
             ErpKingdeeProperties properties, LocalDateTime windowStart, LocalDateTime windowEnd) {
@@ -143,28 +251,10 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
         if (windowStart == null || windowEnd == null || windowStart.isAfter(windowEnd)) {
             throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_PPBOM sync window is invalid");
         }
-        QuerySession session = new QuerySession(login(properties));
-        Map<String, Object> query = new LinkedHashMap<>();
-        query.put("FormId", ErpKingdeeProductionMaterialList.FORM_ID);
-        query.put("FieldKeys", FIELD_KEYS);
-        query.put("FilterString", buildFilterString(windowStart, windowEnd));
-        query.put("OrderString", "FModifyDate ASC");
-        query.put("StartRow", 0);
-        query.put("Limit", properties.getProductionOrder().getQueryLimit());
-        JsonNode rows = postJsonData(properties, session, QUERY_SERVICE, query, "PRD_PPBOM ExecuteBillQuery response");
-        if (rows.isObject()) {
-            throw exception(KINGDEE_PRODUCTION_ORDER_REQUEST_FAIL, rows.toString());
-        }
-        if (!rows.isArray()) {
-            throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_PPBOM response is not an array");
-        }
-        List<ErpKingdeeProductionMaterialList> result = new ArrayList<>(rows.size());
-        for (JsonNode row : rows) {
-            result.add(buildRow(row));
-        }
+        List<ErpKingdeeProductionMaterialList> result = new ArrayList<>();
+        forEachProductionMaterialListPage(properties, windowStart, windowEnd, result::addAll);
         return result;
     }
-
     @Override
     public List<ErpKingdeeProductionMaterialList> fetchProductionMaterialListsByProductionOrderNos(
             ErpKingdeeProperties properties, Collection<String> productionOrderNos) {
@@ -173,34 +263,14 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
         if (normalizedOrderNos.isEmpty()) {
             return Collections.emptyList();
         }
-        QuerySession session = new QuerySession(login(properties));
         List<ErpKingdeeProductionMaterialList> result = new ArrayList<>();
         for (int index = 0; index < normalizedOrderNos.size(); index += ORDER_NO_QUERY_BATCH_SIZE) {
             List<String> batch = normalizedOrderNos.subList(index,
                     Math.min(index + ORDER_NO_QUERY_BATCH_SIZE, normalizedOrderNos.size()));
-            int startRow = 0;
-            while (true) {
-                int limit = Math.min(PAGE_LIMIT, properties.getProductionOrder().getQueryLimit());
-                JsonNode rows = executeBillQuery(properties, session,
-                        buildProductionOrderNoFilterString(batch), startRow, limit);
-                if (!rows.isArray()) {
-                    throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_PPBOM response is not an array");
-                }
-                if (rows.isEmpty()) {
-                    break;
-                }
-                for (JsonNode row : rows) {
-                    result.add(buildRow(row));
-                }
-                if (rows.size() < limit) {
-                    break;
-                }
-                startRow += rows.size();
-            }
+            forEachFilteredPage(properties, buildProductionOrderNoFilterString(batch), result::addAll);
         }
         return result;
     }
-
     private static final class QuerySession {
         private String cookieHeader;
 
@@ -364,13 +434,14 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
     }
 
     private JsonNode executeBillQuery(ErpKingdeeProperties properties, QuerySession session, String filterString,
-                                      int startRow, int limit) {
+                                      int startRow, int limit, boolean seek) {
         Map<String, Object> query = new LinkedHashMap<>();
         query.put("FormId", ErpKingdeeProductionMaterialList.FORM_ID);
-        query.put("FieldKeys", FIELD_KEYS);
+        query.put("FieldKeys", seek ? FIELD_KEYS + ",FEntity_FEntryID" : FIELD_KEYS);
         query.put("FilterString", filterString);
         // Include the persisted business key so children of the same production line have stable page boundaries.
-        query.put("OrderString", "FMoBillNo ASC,FMoEntrySeq ASC,FMOEntryID ASC,FBillNo ASC,FMaterialID2.FNumber ASC");
+        query.put("OrderString", "FBillNo ASC,FMoBillNo ASC,FMoEntrySeq ASC,FMaterialID2.FNumber ASC,"
+                + (seek ? "FEntity_FEntryID ASC" : "FMOEntryID ASC"));
         query.put("StartRow", startRow);
         query.put("Limit", limit);
         JsonNode responseJson = postJsonData(properties, session, QUERY_SERVICE,
@@ -518,21 +589,9 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
 
     @Override
     public List<ErpKingdeeProductionMaterialList> fetchProductionMaterialListsByCode(ErpKingdeeProperties properties, String code) {
-        properties.validateProductionOrderSyncConfig();
-        QuerySession session = new QuerySession(login(properties));
         String filter = "FBillNo = '" + code.replace("'", "''") + "'";
         List<ErpKingdeeProductionMaterialList> result = new ArrayList<>();
-        int offset = 0;
-        int limit = Math.min(PAGE_LIMIT, properties.getProductionOrder().getQueryLimit());
-        while (true) {
-            JsonNode rows = executeBillQuery(properties, session, filter, offset, limit);
-            if (!rows.isArray()) {
-                throw exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID, "PRD_PPBOM response is not an array");
-            }
-            for (JsonNode row : rows) { result.add(buildRow(row)); }
-            if (rows.size() < limit) { break; }
-            offset += rows.size();
-        }
+        forEachFilteredPage(properties, filter, result::addAll);
         return result;
     }
 }

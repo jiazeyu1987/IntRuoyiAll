@@ -12,6 +12,11 @@ import cn.iocoder.yudao.module.mes.controller.admin.md.item.vo.kingdee.MesKingde
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesKingdeeBomListDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesKingdeeBomListMapper;
 import jakarta.annotation.Resource;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult;
+import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -33,13 +38,15 @@ public class MesKingdeeBomListServiceImpl implements MesKingdeeBomListService {
     @Resource
     private MesKingdeeBomListMapper bomListMapper;
 
+    @Resource
+    private ErpKingdeeSyncItemExecutor syncItemExecutor;
+
     @Override
     public PageResult<MesKingdeeBomListRespVO> getPage(MesKingdeeBomListPageReqVO pageReqVO) {
         return BeanUtils.toBean(bomListMapper.selectPage(pageReqVO), MesKingdeeBomListRespVO.class);
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public int syncAll() {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         List<ErpKingdeeBomLine> lines = bomClient.fetchBomLines(properties);
@@ -47,37 +54,20 @@ public class MesKingdeeBomListServiceImpl implements MesKingdeeBomListService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public MesKingdeeBomListSyncResult syncAllSkipExisting() {
         return syncAllSkipExisting(null, null);
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public MesKingdeeBomListSyncResult syncAllSkipExisting(LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         properties.validateBaseConfig();
         List<ErpKingdeeBomLine> lines = (windowStart == null ? bomClient.fetchBomLines(properties)
                 : bomClient.fetchBomLinesModifiedBetween(properties, windowStart, windowEnd));
-        MesKingdeeBomListSyncResult result = new MesKingdeeBomListSyncResult();
-        LocalDateTime now = LocalDateTime.now();
-        Set<String> existingFids = new HashSet<>();
-        for (String fid : validateSnapshot(lines)) {
-            if (bomListMapper.countBySourceFid(fid) > 0) { existingFids.add(fid); }
-        }
-        for (int i = 0; i < lines.size(); i++) {
-            if (!existingFids.contains(lines.get(i).getFid())) {
-                insertRow(lines.get(i), now);
-                result.addCreated();
-            } else {
-                result.addSkipped();
-            }
-        }
-        return result;
+        return persistGroups(lines, true);
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public int syncModifiedBetween(LocalDateTime windowStart, LocalDateTime windowEnd) {
         if (bomListMapper.selectCount() == 0) {
             return syncAll();
@@ -101,32 +91,77 @@ public class MesKingdeeBomListServiceImpl implements MesKingdeeBomListService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public MesKingdeeBomListSyncResult syncAllWithUpdates() {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         properties.validateBaseConfig();
         List<ErpKingdeeBomLine> lines = bomClient.fetchBomLines(properties);
-        Set<String> existing = new HashSet<>();
-        for (String fid : validateSnapshot(lines)) {
-            if (bomListMapper.countBySourceFid(fid) > 0) existing.add(fid);
-        }
-        syncLines(lines);
-        MesKingdeeBomListSyncResult result = new MesKingdeeBomListSyncResult();
-        for (ErpKingdeeBomLine line : lines) {
-            if (existing.contains(line.getFid())) result.addUpdated(); else result.addCreated();
-        }
+        return persistGroups(lines, false);
+    }
+
+    @Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService checkpoints;
+
+    @Override
+    public MesKingdeeBomListSyncResult syncCheckpointed(Long runId, LocalDateTime start, LocalDateTime end, boolean skip) {
+        var properties = kingdeeConfigService.getEffectiveProperties();
+        properties.validateBomSyncConfig();
+        String fingerprint = cn.hutool.crypto.digest.DigestUtil.sha256Hex(JsonUtils.toJsonString(
+                java.util.Arrays.asList("ENG_BOM:v1", properties.getBaseUrl(), properties.getAcctId(),
+                        properties.getUsername(), properties.getLcid(), start, end)));
+        var checkpoint = checkpoints.open(runId, fingerprint, skip ? "WINDOW_SKIP" : "FULL_UPDATE");
+        var result = new MesKingdeeBomListSyncResult();
+        if (Boolean.TRUE.equals(checkpoint.getExhausted())) return result;
+        bomClient.streamCompleteBoms(properties, start, end, checkpoint.getCursor(), (fid, lines) -> {
+            var outcome = syncItemExecutor.executeAndAdvance(fid, lines.get(0).getBomVersion(), "persist", () -> {
+                boolean exists = bomListMapper.countBySourceFid(fid) > 0;
+                if (!(skip && exists)) {
+                    bomListMapper.deleteBySourceFid(fid);
+                    LocalDateTime now = LocalDateTime.now();
+                    for (var line : lines) insertRow(line, now);
+                }
+                return exists ? (skip ? 2 : 1) : 0;
+            }, kind -> ErpKingdeeSyncRunResult.success(null, kind == 0 ? lines.size() : 0,
+                    kind == 1 ? lines.size() : 0, kind == 2 ? lines.size() : 0, 0));
+            if (!outcome.succeeded()) return;
+            for (var line : lines) {
+                if (outcome.value() == 0) result.addCreated();
+                else if (outcome.value() == 1) result.addUpdated();
+                else result.addSkipped();
+            }
+        });
+        checkpoints.finish(runId);
         return result;
     }
 
     private int syncLines(List<ErpKingdeeBomLine> lines) {
-        LocalDateTime now = LocalDateTime.now();
-        Set<String> fids = validateSnapshot(lines);
-        // 仅替换本次完整读取的 BOM；一并清除旧用量组成的历史键和 ERP 已删除分录。
-        fids.forEach(bomListMapper::deleteBySourceFid);
-        for (int i = 0; i < lines.size(); i++) {
-            insertRow(lines.get(i), now);
+        MesKingdeeBomListSyncResult result = persistGroups(lines, false);
+        return result.getCreatedCount() + result.getUpdatedCount();
+    }
+
+    private MesKingdeeBomListSyncResult persistGroups(List<ErpKingdeeBomLine> lines, boolean skipExisting) {
+        validateSnapshot(lines); // Identity/cursor ambiguity remains fatal.
+        Map<String, List<ErpKingdeeBomLine>> groups = new LinkedHashMap<>();
+        for (ErpKingdeeBomLine line : lines) groups.computeIfAbsent(line.getFid(), key -> new ArrayList<>()).add(line);
+        MesKingdeeBomListSyncResult result = new MesKingdeeBomListSyncResult();
+        for (var group : groups.entrySet()) {
+            var outcome = syncItemExecutor.execute(group.getKey(), group.getValue().get(0).getBomVersion(), "persist", () -> {
+                boolean exists = bomListMapper.countBySourceFid(group.getKey()) > 0;
+                if (exists && skipExisting) return 2;
+                bomListMapper.deleteBySourceFid(group.getKey());
+                LocalDateTime now = LocalDateTime.now();
+                for (ErpKingdeeBomLine line : group.getValue()) insertRow(line, now);
+                return exists ? 1 : 0;
+            }, kind -> ErpKingdeeSyncRunResult.success(null,
+                    kind == 0 ? group.getValue().size() : 0,
+                    kind == 1 ? group.getValue().size() : 0,
+                    kind == 2 ? group.getValue().size() : 0, 0));
+            if (outcome.succeeded()) for (ErpKingdeeBomLine ignored : group.getValue()) {
+                if (outcome.value() == 0) result.addCreated();
+                else if (outcome.value() == 1) result.addUpdated();
+                else result.addSkipped();
+            }
         }
-        return lines.size();
+        return result;
     }
 
     private void insertRow(ErpKingdeeBomLine line, LocalDateTime now) {
@@ -158,7 +193,6 @@ public class MesKingdeeBomListServiceImpl implements MesKingdeeBomListService {
 
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public int syncByCode(String code) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         return syncLines(bomClient.fetchApprovedBomByParentMaterialNumber(properties, code));

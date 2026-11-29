@@ -12,6 +12,9 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemTypeMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.unitmeasure.MesMdUnitMeasureMapper;
 import org.mybatis.spring.SqlSessionTemplate;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor;
+import org.springframework.test.util.ReflectionTestUtils;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -48,10 +51,46 @@ class MesKingdeeItemSyncServiceImplTest {
 
     private MesKingdeeItemSyncServiceImpl syncService;
 
+    @Mock
+    private ErpKingdeeSyncItemExecutor itemExecutor;
+
     @BeforeEach
     void setUp() {
         syncService = new MesKingdeeItemSyncServiceImpl(productMapper, productUnitService, itemMapper,
                 itemTypeMapper, unitMeasureMapper, sqlSessionTemplate);
+        ReflectionTestUtils.setField(syncService, "itemExecutor", itemExecutor);
+        org.mockito.Mockito.lenient().when(itemExecutor.execute(any(), any(), any(), any(), any()))
+                .thenAnswer(invocation -> {
+                    try {
+                        return new ErpKingdeeSyncItemExecutor.ItemResult<>(true,
+                                ((Supplier<?>) invocation.getArgument(3)).get());
+                    } catch (IllegalArgumentException error) {
+                        return new ErpKingdeeSyncItemExecutor.ItemResult<>(false, null);
+                    }
+                });
+    }
+
+    @Test
+    void syncItems_upstreamFailureStillWritesNormalItemsButNeverDisablesMissing() {
+        var product = new ErpProductDO().setId(1L).setBarCode("NORMAL").setName("Normal")
+                .setUnitId(10L).setStatus(CommonStatusEnum.ENABLE.getStatus());
+        when(productMapper.selectList()).thenReturn(List.of(product));
+        when(productUnitService.getProductUnitMap(any(Collection.class)))
+                .thenReturn(Map.of(10L, new ErpProductUnitDO().setId(10L).setName("PCS")));
+        when(itemMapper.selectListAll()).thenReturn(List.of(new MesMdItemDO().setId(99L)
+                .setCode("MISSING").setItemTypeId(20L).setStatus(CommonStatusEnum.ENABLE.getStatus())));
+        when(itemTypeMapper.selectByParentIdAndCode(MesMdItemTypeDO.PARENT_ID_ROOT,
+                MesKingdeeItemSyncServiceImpl.DEFAULT_ITEM_TYPE_CODE))
+                .thenReturn(new MesMdItemTypeDO().setId(20L));
+        when(unitMeasureMapper.selectByCode("PCS")).thenReturn(new MesMdUnitMeasureDO().setId(30L));
+        when(itemExecutor.hasFailures()).thenReturn(true);
+
+        var result = syncService.syncItems();
+
+        assertEquals(1, result.getCreatedCount());
+        assertEquals(0, result.getDisabledCount());
+        verify(itemMapper).insert(any(MesMdItemDO.class));
+        verify(itemMapper, never()).updateById(any(MesMdItemDO.class));
     }
 
     @Test
@@ -151,9 +190,6 @@ class MesKingdeeItemSyncServiceImplTest {
         when(productMapper.selectListByBarCodes(any(Collection.class))).thenReturn(List.of());
         when(productUnitService.getProductUnitMap(any(Collection.class))).thenReturn(Map.of());
         when(itemMapper.selectListByCodes(any(Collection.class))).thenReturn(List.of());
-        when(itemTypeMapper.selectByParentIdAndCode(MesMdItemTypeDO.PARENT_ID_ROOT,
-                MesKingdeeItemSyncServiceImpl.DEFAULT_ITEM_TYPE_CODE))
-                .thenReturn(new MesMdItemTypeDO().setId(20L));
 
         syncService.syncItemsByProductCodes(List.of(" PR6004005", "PR6004005"));
 

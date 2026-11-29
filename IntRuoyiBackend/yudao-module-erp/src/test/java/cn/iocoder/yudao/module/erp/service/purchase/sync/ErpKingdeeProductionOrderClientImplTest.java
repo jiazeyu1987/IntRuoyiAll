@@ -25,6 +25,43 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 class ErpKingdeeProductionOrderClientImplTest {
+    private ErpKingdeeProductionOrderClientImpl clientWithFailureReporting(RestTemplate rest) {
+        var client = new ErpKingdeeProductionOrderClientImpl(rest);
+        var executor = org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.class);
+        org.mockito.Mockito.doAnswer(invocation -> { throw (RuntimeException) invocation.getArgument(3); })
+                .when(executor).rejectRead(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        org.springframework.test.util.ReflectionTestUtils.setField(client, "itemExecutor", executor);
+        return client;
+    }
+
+    @org.junit.jupiter.api.Test
+    void rejectedLineDiscardsAllRowsOfItsSourceBill() {
+        var client = new ErpKingdeeProductionOrderClientImpl(new org.springframework.web.client.RestTemplate());
+        var executor = org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(client, "itemExecutor", executor);
+        java.util.List<com.fasterxml.jackson.databind.JsonNode> rows = new java.util.ArrayList<>();
+        for (String id : java.util.List.of("1", "2", "2", "3")) {
+            var row = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.arrayNode();
+            for (int i = 0; i < 24; i++) row.add("");
+            row.set(0, com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.textNode(id));
+            row.set(1, com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.textNode("B" + id));
+            for (int index : new int[] {2, 4, 5, 7, 11}) row.set(index,
+                    com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.textNode("1"));
+            row.set(3, com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.textNode("2026-01-01 00:00:00"));
+            row.set(21, com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.booleanNode(false));
+            rows.add(row);
+        }
+        ((com.fasterxml.jackson.databind.node.ArrayNode) rows.get(2)).set(7,
+                com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.textNode("invalid"));
+        java.util.List<ErpKingdeeProductionOrder> result = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                client, "parseCompleteOrders", rows, false);
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of("1", "3"),
+                result.stream().map(ErpKingdeeProductionOrder::getFid).toList());
+        org.mockito.Mockito.verify(executor).rejectRead(org.mockito.Mockito.eq("2"), org.mockito.Mockito.eq("B2"),
+                org.mockito.Mockito.eq("READ"), org.mockito.Mockito.any(RuntimeException.class));
+    }
+
 
     private static final String EXPECTED_SAVE_FIELDS_JSON = "[\"FPrdOrgId\",\"FMaterialId\",\"FUnitId\",\"FQty\","
             + "\"FPlanStartDate\",\"FPlanFinishDate\",\"FSrcBillNo\",\"FLot\",\"FBillNo\",\"FDate\"]";
@@ -33,7 +70,7 @@ class ErpKingdeeProductionOrderClientImplTest {
     void fetchProductionOrders_usesConfiguredEndpointAndParsesRows() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProductionOrderClientImpl client = clientWithFailureReporting(restTemplate);
         ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
 
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"))
@@ -96,7 +133,7 @@ class ErpKingdeeProductionOrderClientImplTest {
     void fetchProductionOrdersByBillDateRange_usesBillDateWindowAndParsesBillDate() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProductionOrderClientImpl client = clientWithFailureReporting(restTemplate);
         ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
 
         expectLogin(server);
@@ -126,7 +163,7 @@ class ErpKingdeeProductionOrderClientImplTest {
     void fetchProductionOrdersByBillDateRange_doesNotFilterFinishedStatusVisibleInErpList() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProductionOrderClientImpl client = clientWithFailureReporting(restTemplate);
         ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
 
         expectLogin(server);
@@ -154,7 +191,7 @@ class ErpKingdeeProductionOrderClientImplTest {
     void fetchProductionOrdersModifiedBetween_usesModifyTimeWindowAndStableOrder() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProductionOrderClientImpl client = clientWithFailureReporting(restTemplate);
         ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
 
         expectLogin(server);
@@ -188,7 +225,7 @@ class ErpKingdeeProductionOrderClientImplTest {
     void getProductionOrderByBillNo_queriesActiveProductionOrderByBillNo() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProductionOrderClientImpl client = clientWithFailureReporting(restTemplate);
         ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
 
         expectLogin(server);
@@ -226,7 +263,7 @@ class ErpKingdeeProductionOrderClientImplTest {
     void fetchProductionOrdersByBillNos_queriesBillsWithoutActiveStatusFilter() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProductionOrderClientImpl client = clientWithFailureReporting(restTemplate);
         ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
 
         expectLogin(server);
@@ -254,7 +291,7 @@ class ErpKingdeeProductionOrderClientImplTest {
     void getProductionOrderByBillNo_rejectsTruncatedRow() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProductionOrderClientImpl client = clientWithFailureReporting(restTemplate);
         ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
 
         expectLogin(server);
@@ -276,7 +313,7 @@ class ErpKingdeeProductionOrderClientImplTest {
     void getProductionOrderByBillNo_rejectsInvalidBackflushType() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProductionOrderClientImpl client = clientWithFailureReporting(restTemplate);
         expectLogin(server);
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
                 .andRespond(withSuccess("""
@@ -294,7 +331,7 @@ class ErpKingdeeProductionOrderClientImplTest {
     void fetchProductionOrdersModifiedBetween_rejectsMissingModifyTime() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProductionOrderClientImpl client = clientWithFailureReporting(restTemplate);
         expectLogin(server);
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
                 .andRespond(withSuccess("""
@@ -313,7 +350,7 @@ class ErpKingdeeProductionOrderClientImplTest {
     void getProductionOrderByBillNo_throwsRealKingdeeQueryErrorWhenFieldMetadataIsInvalid() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProductionOrderClientImpl client = clientWithFailureReporting(restTemplate);
         ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
 
         expectLogin(server);
@@ -337,7 +374,7 @@ class ErpKingdeeProductionOrderClientImplTest {
     void createAndSubmitProductionOrder_viewsTemplateSavesAndSubmitsPrdMo() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProductionOrderClientImpl client = clientWithFailureReporting(restTemplate);
         ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
         properties.getProductionOrder().setTemplateBillNo("TEMPLATE-MO-001");
 
@@ -414,7 +451,7 @@ class ErpKingdeeProductionOrderClientImplTest {
     void createAndSubmitProductionOrder_usesRequestProductionOrgWhenViewTemplateOmitsPrdOrg() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProductionOrderClientImpl client = clientWithFailureReporting(restTemplate);
         ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
         properties.getProductionOrder().setTemplateBillNo("TEMPLATE-MO-001");
 
@@ -464,7 +501,7 @@ class ErpKingdeeProductionOrderClientImplTest {
     void createAndSubmitProductionOrder_preservesTemplateViewOrgAndMaterialWhenRequestMatchesTemplate() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProductionOrderClientImpl client = clientWithFailureReporting(restTemplate);
         ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
         properties.getProductionOrder().setTemplateBillNo("TEMPLATE-MO-001");
 
@@ -520,7 +557,7 @@ class ErpKingdeeProductionOrderClientImplTest {
     void createAndSubmitProductionOrder_allowsDuplicateCheckRowsWithMinimalFields() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProductionOrderClientImpl client = clientWithFailureReporting(restTemplate);
         ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
         properties.getProductionOrder().setTemplateBillNo("TEMPLATE-MO-001");
 
@@ -559,7 +596,7 @@ class ErpKingdeeProductionOrderClientImplTest {
     void createAndSubmitProductionOrder_usesTemplateEntryUnitWhenRequested() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProductionOrderClientImpl client = clientWithFailureReporting(restTemplate);
         ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
         properties.getProductionOrder().setTemplateBillNo("TEMPLATE-MO-001");
 
@@ -598,7 +635,7 @@ class ErpKingdeeProductionOrderClientImplTest {
     void createAndSubmitProductionOrder_rejectsMissingTemplateEntryUnitWhenRequested() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProductionOrderClientImpl client = clientWithFailureReporting(restTemplate);
         ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
         properties.getProductionOrder().setTemplateBillNo("TEMPLATE-MO-001");
 
@@ -630,7 +667,7 @@ class ErpKingdeeProductionOrderClientImplTest {
     void createAndSubmitProductionOrder_includesSavePayloadSummaryWhenSaveFails() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProductionOrderClientImpl client = clientWithFailureReporting(restTemplate);
         ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
         properties.getProductionOrder().setTemplateBillNo("TEMPLATE-MO-001");
 
@@ -660,7 +697,7 @@ class ErpKingdeeProductionOrderClientImplTest {
     void createAndSubmitProductionOrder_throwsWithSavedFidWhenSubmitFails() {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
-        ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(restTemplate);
+        ErpKingdeeProductionOrderClientImpl client = clientWithFailureReporting(restTemplate);
         ErpKingdeeProperties properties = buildProperties("https://k3.example.com");
         properties.getProductionOrder().setTemplateBillNo("TEMPLATE-MO-001");
 
@@ -744,5 +781,30 @@ class ErpKingdeeProductionOrderClientImplTest {
                         """, MediaType.APPLICATION_JSON));
     }
 
-}
 
+    @Test
+    void resumesProductionOrderFromCommittedFidAndVerifiesDocumentBeforeEmission() {
+        RestTemplate rest = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(rest).build();
+        expectLogin(server);
+        String url = "https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc";
+        String header = "[[310121,\"2026-06-12T08:30:00\"]]";
+        server.expect(requestTo(url)).andExpect(content().string(containsString("FID+%3E+310120")))
+                .andRespond(withSuccess(header, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(url)).andExpect(content().string(containsString("FTreeEntity_FEntryID")))
+                .andRespond(withSuccess("""
+                       [[310121,"123123123","C","2026-03-19T00:00:00","A001.01.053.001","ABS","TR558A-MNP-1",12.0,"","","","2","Pcs","Pcs","","","","DRAWING-001","REF-001","100","生产组织",false,"MNEMONIC-001","2","2026-06-12T08:30:00",101]]
+                       """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(url)).andRespond(withSuccess(header, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(url)).andExpect(content().string(containsString("FID+%3E+310121")))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+        var bills = new java.util.ArrayList<String>();
+        clientWithFailureReporting(rest).streamCompleteOrders(buildProperties("https://k3.example.com"), null,
+                LocalDateTime.of(2026, 6, 13, 0, 0), "310120", (fid, lines) -> {
+                    bills.add(fid);
+                    assertEquals("123123123", lines.get(0).getBillNo());
+                });
+        assertEquals(List.of("310121"), bills);
+        server.verify();
+    }
+}

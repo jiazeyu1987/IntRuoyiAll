@@ -18,14 +18,36 @@ import java.util.concurrent.atomic.AtomicReference;
 
 @Component("kingdeeProductionReplenishmentListSyncJob")
 @RequiredArgsConstructor
-public class KingdeeProductionReplenishmentListSyncJob implements JobHandler, ErpKingdeeFullSyncHandler {
+public class KingdeeProductionReplenishmentListSyncJob implements JobHandler, ErpKingdeeFullSyncHandler, cn.iocoder.yudao.module.erp.service.sync.admin.ErpKingdeeResumableSyncHandler {
 
     private final ErpKingdeeProductionReplenishmentListService productionReplenishmentListService;
     private final ErpKingdeeSyncRuntimeService syncRuntimeService;
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService checkpointService;
+
     @Override
-    @TenantJob
+    public String executeResume(Long runId) {
+        var checkpoint = java.util.Objects.requireNonNull(checkpointService.get(runId), "Missing checkpoint");
+        boolean update = "FULL_UPDATE".equals(checkpoint.getMode());
+        if (!update && !"WINDOW_SKIP".equals(checkpoint.getMode())) throw new IllegalArgumentException("Invalid checkpoint mode");
+        syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder().syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_REPLENISHMENT_LIST)
+                .triggerType(ErpKingdeeSyncTriggerTypeEnum.FULL).resumeRunId(runId).pageTransactions(true).build(), context -> {
+            var result = productionReplenishmentListService.syncCheckpoint(runId, context.getWindowStart(), context.getWindowEnd(), !update);
+            return ErpKingdeeSyncRunResult.success(update ? context.getWindowEnd() : null,
+                    result.getCreatedCount(), result.getUpdatedCount(), result.getSkippedCount(), 0);
+        });
+        return "Resumed order sync: " + runId;
+    }
+
+    @Override
+    @TenantJob(failOnError = true)
     public String execute(String param) {
+        if (param != null && param.startsWith(RESUME_SYNC_JOB_PREFIX)) {
+            String id = param.substring(RESUME_SYNC_JOB_PREFIX.length());
+            if (!id.matches("[1-9][0-9]*")) throw new IllegalArgumentException("Invalid resume run ID");
+            return executeResume(Long.valueOf(id));
+        }
         if (param != null && param.startsWith(WINDOW_SYNC_JOB_PREFIX)) {
             return executeWindowSync(param);
         }
@@ -37,9 +59,10 @@ public class KingdeeProductionReplenishmentListSyncJob implements JobHandler, Er
                 new AtomicReference<>();
         syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
                 .syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_REPLENISHMENT_LIST)
+                .pageTransactions(true)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
                 .initialWindowStart(windowEnd.toLocalDate().minusMonths(6).atStartOfDay())
-                .windowEnd(windowEnd)
+                .windowEnd(windowEnd.withNano(0))
                 .build(), context -> {
             ErpKingdeeProductionReplenishmentListSyncResult result =
                     productionReplenishmentListService.syncModifiedBetween(
@@ -69,13 +92,13 @@ public class KingdeeProductionReplenishmentListSyncJob implements JobHandler, Er
                 new AtomicReference<>();
         syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
                 .syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_REPLENISHMENT_LIST)
+                .pageTransactions(true)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.FULL)
                 .forceInitialWindowStart(true)
-                .initialWindowStart(windowStart)
-                .windowEnd(windowEnd)
+                .initialWindowStart(windowStart.withNano(0))
+                .windowEnd(windowEnd.withNano(0))
                 .build(), context -> {
-            ErpKingdeeProductionReplenishmentListSyncResult result = recent ? productionReplenishmentListService.syncRecentSkipExisting(windowStart, windowEnd)
-                    : productionReplenishmentListService.syncAll(context.getWindowStart(), context.getWindowEnd());
+            ErpKingdeeProductionReplenishmentListSyncResult result = productionReplenishmentListService.syncCheckpoint(context.getRunId(), context.getWindowStart(), context.getWindowEnd(), recent);
             resultReference.set(result);
             return ErpKingdeeSyncRunResult.success(recent ? null : context.getWindowEnd(),
                     result.getCreatedCount(), result.getUpdatedCount(), result.getSkippedCount(), 0);

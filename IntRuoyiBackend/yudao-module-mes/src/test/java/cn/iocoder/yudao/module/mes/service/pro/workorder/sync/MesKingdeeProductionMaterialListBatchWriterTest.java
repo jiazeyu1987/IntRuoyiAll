@@ -49,6 +49,9 @@ import static org.mockito.Mockito.*;
 
 /** Real MyBatis batch SQL and Spring physical transactions against an isolated H2 database. */
 class MesKingdeeProductionMaterialListBatchWriterTest {
+    private ErpKingdeeSyncCheckpointService checkpointService;
+    private cn.iocoder.yudao.module.erp.dal.mysql.sync.ErpKingdeeSyncCheckpointMapper checkpointMapper;
+    private ErpKingdeeSyncRunMapper runMapper;
     private JdbcTemplate jdbc;
     private GenericApplicationContext application;
     private DataSourceTransactionManager transactions;
@@ -73,6 +76,10 @@ class MesKingdeeProductionMaterialListBatchWriterTest {
         jdbc = new JdbcTemplate(source);
         loadSchema("20260613_mes_kingdee_production_material_list.sql");
         loadSchema("20260612_erp_kingdee_sync_runtime.sql");
+        // Column added by 20261128_erp_kingdee_sync_target_code.sql; its combined
+        // MySQL ADD COLUMN / ADD INDEX syntax is not accepted by H2.
+        jdbc.execute("ALTER TABLE erp_kingdee_sync_run ADD COLUMN target_code varchar(100)");
+        loadSchema("20261129_erp_kingdee_sync_checkpoint.sql");
 
         var configuration = new MybatisConfiguration();
         configuration.setMapUnderscoreToCamelCase(true);
@@ -95,18 +102,24 @@ class MesKingdeeProductionMaterialListBatchWriterTest {
         SqlSessionFactory factory = Objects.requireNonNull(bean.getObject());
         factory.getConfiguration().addMapper(MesKingdeeProductionMaterialListMapper.class);
         factory.getConfiguration().addMapper(ErpKingdeeSyncRunMapper.class);
+        factory.getConfiguration().addMapper(cn.iocoder.yudao.module.erp.dal.mysql.sync.ErpKingdeeSyncCheckpointMapper.class);
         factory.getConfiguration().addMapper(ErpKingdeeSyncWatermarkMapper.class);
         application.registerBean(SqlSessionFactory.class, () -> factory);
         application.refresh();
         var sessions = new SqlSessionTemplate(factory);
         materials = sessions.getMapper(MesKingdeeProductionMaterialListMapper.class);
+        checkpointMapper = sessions.getMapper(cn.iocoder.yudao.module.erp.dal.mysql.sync.ErpKingdeeSyncCheckpointMapper.class);
+        runMapper = sessions.getMapper(ErpKingdeeSyncRunMapper.class);
         transactions = new DataSourceTransactionManager(source);
         runtime = proxy(new ErpKingdeeSyncRuntimeTransactionService(
                 sessions.getMapper(ErpKingdeeSyncWatermarkMapper.class), sessions.getMapper(ErpKingdeeSyncRunMapper.class)));
         orders = mock(MesProWorkOrderMapper.class);
         boms = mock(MesProWorkOrderBomMapper.class);
         items = mock(MesMdItemMapper.class);
-        writer = proxy(new MesKingdeeProductionMaterialListBatchWriter(materials, orders, boms, items, runtime));
+        var target = new MesKingdeeProductionMaterialListBatchWriter(materials, orders, boms, items, runtime);
+        checkpointService = mock(ErpKingdeeSyncCheckpointService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "checkpointService", checkpointService);
+        writer = proxy(target);
         jdbc.update("INSERT INTO erp_kingdee_sync_run (id,sync_type,trigger_type,status,started_at,tenant_id) VALUES (91,?,'FULL',?,CURRENT_TIMESTAMP,165)",
                 ErpKingdeeSyncTypeEnum.PRODUCTION_MATERIAL_LIST.getType(), ErpKingdeeSyncRunStatusEnum.RUNNING.getStatus());
     }
@@ -115,6 +128,70 @@ class MesKingdeeProductionMaterialListBatchWriterTest {
     void close() {
         TenantContextHolder.clear();
         if (application != null) application.close();
+    }
+
+    @Test
+    void realCheckpointCommitsWithPageAndRetainsCursorAfterFailedPageAcrossTenants() {
+        var checkpoints = proxy(new ErpKingdeeSyncCheckpointService(checkpointMapper, runMapper));
+        checkpoints.open(91L, "source-fingerprint", "FULL_UPDATE");
+        var target = new MesKingdeeProductionMaterialListBatchWriter(materials, orders, boms, items, runtime);
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "checkpointService", checkpoints);
+        var checkpointWriter = proxy(target);
+        checkpointWriter.writePage(91L, List.of(row(1), row(2)));
+        String committedCursor = cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeMaterialListCursor
+                .of(row(2)).toJson();
+        assertEquals(committedCursor, checkpoints.get(91L).getCursor());
+
+        // Force a failure after the real cursor UPDATE, before the shared transaction commits.
+        var failingCheckpointMapper = mock(
+                cn.iocoder.yudao.module.erp.dal.mysql.sync.ErpKingdeeSyncCheckpointMapper.class,
+                org.mockito.AdditionalAnswers.delegatesTo(checkpointMapper));
+        doAnswer(call -> {
+            checkpointMapper.updateById(call.getArgument(0,
+                    cn.iocoder.yudao.module.erp.dal.dataobject.sync.ErpKingdeeSyncCheckpointDO.class));
+            throw new IllegalStateException("interrupted after cursor update");
+        }).when(failingCheckpointMapper).updateById(any(
+                cn.iocoder.yudao.module.erp.dal.dataobject.sync.ErpKingdeeSyncCheckpointDO.class));
+        var failingCheckpoints = proxy(new ErpKingdeeSyncCheckpointService(failingCheckpointMapper, runMapper));
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "checkpointService", failingCheckpoints);
+        assertThrows(IllegalStateException.class, () -> checkpointWriter.writePage(91L, List.of(row(4))));
+        assertEquals(committedCursor, checkpoints.get(91L).getCursor());
+        assertEquals(2, count());
+        assertEquals(2, progress("created_count"));
+        assertEquals(2, count());
+        assertEquals(2, progress("created_count"));
+
+        var failedRuntime = mock(ErpKingdeeSyncRuntimeTransactionService.class);
+        doThrow(new IllegalStateException("counter write failed")).when(failedRuntime)
+                .recordProductionMaterialListProgress(eq(91L), any());
+        var failedTarget = new MesKingdeeProductionMaterialListBatchWriter(materials, orders, boms, items, failedRuntime);
+        org.springframework.test.util.ReflectionTestUtils.setField(failedTarget, "checkpointService", checkpoints);
+        var failedWriter = proxy(failedTarget);
+        assertThrows(IllegalStateException.class, () -> failedWriter.writePage(91L, List.of(row(3))));
+        assertEquals(committedCursor, checkpoints.get(91L).getCursor());
+        assertEquals(2, count());
+        assertEquals(2, progress("created_count"));
+        TenantUtils.execute(166L, () -> assertNull(checkpoints.get(91L)));
+        assertEquals(committedCursor, checkpoints.get(91L).getCursor());
+    }
+
+    @Test
+    void checkpointFailureRollsBackDataAndProgressTogether() {
+        doThrow(new IllegalStateException("checkpoint storage failed")).when(checkpointService).advance(eq(91L), any());
+        assertThrows(IllegalStateException.class, () -> writer.writePage(91L, List.of(row(1))));
+        assertEquals(0, count());
+        assertEquals(0, progress("created_count"));
+    }
+
+    @Test
+    void missingCheckpointNeverCommitsAnUnresumablePage() {
+        var checkpoints = proxy(new ErpKingdeeSyncCheckpointService(checkpointMapper, runMapper));
+        var target = new MesKingdeeProductionMaterialListBatchWriter(materials, orders, boms, items, runtime);
+        org.springframework.test.util.ReflectionTestUtils.setField(target, "checkpointService", checkpoints);
+        assertThrows(IllegalStateException.class, () -> proxy(target).writePage(91L, List.of(row(1))));
+        assertEquals(0, count());
+        assertEquals(0, progress("created_count"));
+        assertNull(checkpoints.get(91L));
     }
 
     @Test
@@ -211,38 +288,17 @@ class MesKingdeeProductionMaterialListBatchWriterTest {
     }
 
     @Test
-    void routesAndBatchesEachTenantAndRestoresProgressTenant() {
-        var first = order(501L, 1L, 20L);
-        var second = order(502L, 122L, 120L);
-        when(orders.selectListByCodes(any())).thenReturn(List.of(first, second));
-        when(orders.selectListByIdsForUpdate(any())).thenAnswer(call ->
-                List.of(TenantContextHolder.getTenantId() == 1L ? first : second));
-        when(items.selectListByCodes(any())).thenAnswer(call -> List.of(new MesMdItemDO().setId(
-                TenantContextHolder.getTenantId() == 1L ? 30L : 130L).setCode("C")));
-        when(boms.selectListByWorkOrderIdsAndItemIds(any(), any())).thenAnswer(call ->
-                TenantContextHolder.getTenantId() == 1L
-                        ? List.of(new MesProWorkOrderBomDO().setId(601L).setWorkOrderId(501L).setItemId(30L))
-                        : List.of(new MesProWorkOrderBomDO().setId(602L).setWorkOrderId(502L).setItemId(130L)));
-        assertEquals(2, writer.writePage(91L, List.of(row(1))).getCreatedCount());
-        assertEquals(165L, TenantContextHolder.getTenantId());
-        assertEquals(2, progress("created_count"));
-        assertEquals(0, materials.selectCount());
-        TenantUtils.execute(1L, () -> {
-            var saved = materials.selectBySourceLine("B1", "MO", 1, "C");
-            assertEquals(501L, saved.getWorkOrderId());
-            assertEquals(601L, saved.getWorkOrderBomId());
-            assertEquals(20L, saved.getProductId());
-            assertEquals(30L, saved.getChildMaterialId());
+    void skipExistingRejectsCrossTenantOrdersWithoutWritingOrProgress() {
+        when(orders.selectListByCodes(any())).thenAnswer(call -> {
+            assertFalse(TenantContextHolder.isIgnore());
+            assertEquals(165L, TenantContextHolder.getRequiredTenantId());
+            return List.of(order(501L, 1L, 20L));
         });
-        TenantUtils.execute(122L, () -> {
-            var saved = materials.selectBySourceLine("B1", "MO", 1, "C");
-            assertEquals(502L, saved.getWorkOrderId());
-            assertEquals(602L, saved.getWorkOrderBomId());
-            assertEquals(120L, saved.getProductId());
-            assertEquals(130L, saved.getChildMaterialId());
-        });
+        assertThrows(IllegalStateException.class, () -> writer.writePage(91L, List.of(row(1))));
+        assertEquals(0, count());
+        assertEquals(0, progress("created_count"));
+        assertEquals(165L, TenantContextHolder.getRequiredTenantId());
     }
-
     @Test
     void changedWorkOrderAbortsWholePage() {
         when(orders.selectListByCodes(any())).thenReturn(List.of(order(501L, 1L, 20L)));

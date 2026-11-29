@@ -27,6 +27,7 @@ import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeOrderAmounts;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeePurchaseOrderClient;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeSaleOrder;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeSaleOrderClient;
+import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeSaleOrderReadResult;
 import cn.iocoder.yudao.module.erp.service.sale.ErpSaleOrderService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -65,23 +66,57 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
     private final ErpProductUnitMapper productUnitMapper;
 
     @Resource
+    private ErpKingdeeSyncItemExecutor itemExecutor;
+
+    @Resource
     private PlatformTransactionManager transactionManager;
     @Resource
     private ErpKingdeeSyncRuntimeTransactionService runtimeTransactionService;
+
+    @Resource
+    private ErpKingdeeSyncCheckpointService checkpointService;
+
+    @Override
+    public ErpKingdeeSaleOrderSyncResult syncCheckpoint(Long runId, LocalDateTime start, LocalDateTime end) {
+        var properties = kingdeeConfigService.getEffectiveProperties();
+        properties.validateBaseConfig();
+        String source = JsonUtils.toJsonString(java.util.Arrays.asList(properties.getBaseUrl(),
+                properties.getAcctId(), properties.getUsername(), properties.getLcid(), ErpKingdeeSaleOrder.FORM_ID, start, end));
+        var checkpoint = checkpointService.open(runId, cn.hutool.crypto.digest.DigestUtil.sha256Hex(source),
+                start == null ? "FULL_UPDATE" : "WINDOW_SKIP");
+        ErpKingdeeSaleOrderSyncResult total = new ErpKingdeeSaleOrderSyncResult();
+        if (Boolean.TRUE.equals(checkpoint.getExhausted())) return total;
+        long cursor = checkpoint.getCursor() == null ? 0 : Long.parseLong(checkpoint.getCursor());
+        var reader = saleOrderClient.openSaleOrderReader(properties, start == null, start, start == null ? null : end);
+        while (true) {
+            var batch = reader.apply(cursor);
+            if (batch.orders().isEmpty() && batch.failures().isEmpty()) break;
+            if (batch.orders().size() + batch.failures().size() != 1) throw new IllegalStateException("Expected exactly one order");
+            long next = Long.parseLong(batch.orders().isEmpty() ? batch.failures().get(0).fid() : batch.orders().get(0).getFid());
+            if (next <= cursor) throw new IllegalStateException("Order cursor did not advance");
+            var item = syncSaleOrders(properties, batch, start != null, runId);
+            total.setCreatedCount(total.getCreatedCount() + item.getCreatedCount());
+            total.setUpdatedCount(total.getUpdatedCount() + item.getUpdatedCount());
+            total.setSkippedCount(total.getSkippedCount() + item.getSkippedCount());
+            cursor = next;
+        }
+        checkpointService.finish(runId);
+        return total;
+    }
 
     @Override
     public ErpKingdeeSaleOrderSyncResult syncSaleOrders() {
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateBaseConfig();
-        List<ErpKingdeeSaleOrder> saleOrders = saleOrderClient.fetchSaleOrders(kingdeeProperties);
-        return syncSaleOrders(kingdeeProperties, saleOrders, false);
+        return syncSaleOrders(kingdeeProperties,
+                saleOrderClient.fetchSaleOrderBatch(kingdeeProperties, false, null, null), false);
     }
 
     @Override
     public ErpKingdeeSaleOrderSyncResult syncAllWithUpdates() {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         properties.validateBaseConfig();
-        return syncSaleOrders(properties, saleOrderClient.fetchAllSaleOrders(properties), false);
+        return syncSaleOrders(properties, saleOrderClient.fetchSaleOrderBatch(properties, true, null, null), false);
     }
 
     @Override
@@ -102,9 +137,8 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
     public ErpKingdeeSaleOrderSyncResult syncSaleOrdersFullSkipExisting(LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateBaseConfig();
-        List<ErpKingdeeSaleOrder> saleOrders = (windowStart == null ? saleOrderClient.fetchSaleOrders(kingdeeProperties)
-                : saleOrderClient.fetchSaleOrdersModifiedBetween(kingdeeProperties, windowStart, windowEnd));
-        return syncSaleOrders(kingdeeProperties, saleOrders, true);
+        return syncSaleOrders(kingdeeProperties, saleOrderClient.fetchSaleOrderBatch(
+                kingdeeProperties, false, windowStart, windowEnd), true);
     }
 
     @Override
@@ -112,17 +146,41 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
                                                                        LocalDateTime windowEnd) {
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateBaseConfig();
-        List<ErpKingdeeSaleOrder> saleOrders = saleOrderClient.fetchSaleOrdersModifiedBetween(
-                kingdeeProperties, windowStart, windowEnd);
-        return syncSaleOrders(kingdeeProperties, saleOrders, false);
+        return syncSaleOrders(kingdeeProperties, saleOrderClient.fetchSaleOrderBatch(
+                kingdeeProperties, false, windowStart, windowEnd), false);
+    }
+
+    private ErpKingdeeSaleOrderSyncResult syncSaleOrders(ErpKingdeeProperties properties,
+                                                       ErpKingdeeSaleOrderReadResult batch,
+                                                       boolean skipExisting) {
+        return syncSaleOrders(properties, batch, skipExisting, null);
+    }
+
+    private ErpKingdeeSaleOrderSyncResult syncSaleOrders(ErpKingdeeProperties properties,
+                                                       ErpKingdeeSaleOrderReadResult batch,
+                                                       boolean skipExisting, Long checkpointRun) {
+        List<ErpKingdeeOrderSyncFailure> failures = new ArrayList<>();
+        for (var failure : batch.failures()) {
+            org.slf4j.LoggerFactory.getLogger(ErpKingdeeSaleOrderSyncServiceImpl.class).error(
+                    "ERP销售源单读取失败，已跳过并继续 fid={} billNo={} errorType={} reason={}",
+                    failure.fid(), failure.billNo(), failure.cause().getClass().getSimpleName(), failure.cause().getMessage());
+            reject(checkpointRun, failure.fid(), failure.billNo(), "读取源单", new ErpKingdeeSyncDataException("源单数据校验失败", failure.cause()));
+        }
+        return syncSaleOrders(properties, batch.orders(), skipExisting, failures, checkpointRun);
     }
 
     private ErpKingdeeSaleOrderSyncResult syncSaleOrders(ErpKingdeeProperties kingdeeProperties,
                                                          List<ErpKingdeeSaleOrder> saleOrders,
                                                          boolean skipExisting) {
+        return syncSaleOrders(kingdeeProperties, saleOrders, skipExisting, new ArrayList<>(), null);
+    }
+
+    private ErpKingdeeSaleOrderSyncResult syncSaleOrders(ErpKingdeeProperties kingdeeProperties,
+                                                         List<ErpKingdeeSaleOrder> saleOrders,
+                                                         boolean skipExisting,
+                                                         List<ErpKingdeeOrderSyncFailure> failures, Long checkpointRun) {
         Map<String, ErpKingdeeMaterialDetail> materialDetails = new HashMap<>();
-            ErpKingdeeSaleOrderSyncResult result = new ErpKingdeeSaleOrderSyncResult();
-        List<ErpKingdeeOrderSyncFailure> failures = new ArrayList<>();
+        ErpKingdeeSaleOrderSyncResult result = new ErpKingdeeSaleOrderSyncResult();
         for (ErpKingdeeSaleOrder saleOrder : saleOrders) {
             if (Thread.currentThread().isInterrupted()) { throw new java.util.concurrent.CancellationException("ERP同步已停止"); }
             String[] step = {"读取本地同步关联"};
@@ -137,6 +195,7 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
                     if (skipExisting) {
                         itemResult.addSkipped(saleOrder.getFid());
                         recordProgress(itemResult);
+                        if (checkpointRun != null) checkpointService.advance(checkpointRun, saleOrder.getFid());
                         return itemResult;
                     }
                     step[0] = "更新已有订单及明细";
@@ -159,6 +218,7 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
                     itemResult.addCreated(saleOrderId);
                 }
                 recordProgress(itemResult);
+                if (checkpointRun != null) checkpointService.advance(checkpointRun, saleOrder.getFid());
                 return itemResult;
                 });
                 single.getCreatedSaleOrderIds().forEach(result::addCreated);
@@ -167,16 +227,31 @@ public class ErpKingdeeSaleOrderSyncServiceImpl implements ErpKingdeeSaleOrderSy
             } catch (java.util.concurrent.CancellationException ex) {
                 throw ex;
             } catch (RuntimeException ex) {
+                if (!ErpKingdeeSyncFailures.isRecordFailure(ex)) { throw ex; }
                 org.slf4j.LoggerFactory.getLogger(ErpKingdeeSaleOrderSyncServiceImpl.class).error(
                         "ERP订单同步失败 form={} fid={} billNo={} step={} errorType={}",
                         ErpKingdeeSaleOrder.FORM_ID, saleOrder.getFid(), saleOrder.getBillNo(),
                         step[0], ex.getClass().getSimpleName());
-                failures.add(new ErpKingdeeOrderSyncFailure(
-                        "SaleOrder", saleOrder.getFid(), saleOrder.getBillNo(), step[0], saleOrders.size(), ex));
+                reject(checkpointRun, saleOrder.getFid(), saleOrder.getBillNo(), step[0], ex);
             }
         }
-        if (!failures.isEmpty()) { throw new ErpKingdeeOrderBatchSyncFailure(failures); }
+
         return result;
+    }
+
+    @Override
+    public void retryByFid(String fid) {
+        var properties = kingdeeConfigService.getEffectiveProperties();
+        var order = saleOrderClient.fetchUniqueByFid(properties, fid);
+        if (!fid.equals(order.getFid())) throw new IllegalStateException("源单FID不匹配");
+        var result = syncSaleOrders(properties, List.of(order), false);
+        if (result.getCreatedCount()+result.getUpdatedCount()+result.getSkippedCount()!=1)
+            throw new IllegalStateException("未确认单条订单的同步结果");
+    }
+
+    private void reject(Long runId, String fid, String code, String stage, RuntimeException failure) {
+        if (runId == null) itemExecutor.rejectRead(fid, code, stage, failure);
+        else itemExecutor.rejectReadAndAdvance(fid, code, stage, failure);
     }
 
     private void recordProgress(ErpKingdeeSaleOrderSyncResult result) {

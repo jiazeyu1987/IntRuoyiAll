@@ -37,7 +37,7 @@ class ErpKingdeeProductionOrderFullHistoryTest {
         server.expect(requestTo(QUERY))
                 .andExpect(content().string(containsString("%22StartRow%22%3A1000")))
                 .andExpect(content().string(containsString("%22Limit%22%3A1000")))
-                .andRespond(withSuccess("[" + ROW.replace("WO-001", "WO-1001") + "]", MediaType.APPLICATION_JSON));
+                .andRespond(withSuccess("[" + ROW.replace("WO-001", "WO-1001").replace("310119", "310120") + "]", MediaType.APPLICATION_JSON));
 
         var orders = client.fetchProductionOrders(properties());
 
@@ -63,7 +63,7 @@ class ErpKingdeeProductionOrderFullHistoryTest {
     }
 
     @Test
-    void datedInitialSync_retainsItsConfiguredCap() {
+    void datedInitialSync_readsRemainingLinesOfBillPastConfiguredPageSize() {
         RestTemplate template = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(template).build();
         ErpKingdeeProductionOrderClientImpl client = new ErpKingdeeProductionOrderClientImpl(template);
@@ -73,8 +73,15 @@ class ErpKingdeeProductionOrderFullHistoryTest {
                 .andExpect(content().string(containsString("FDate+%3E%3D+%272020-01-01%27")))
                 .andRespond(withSuccess(page(2), MediaType.APPLICATION_JSON));
 
-        assertEquals(2, client.fetchProductionOrdersByBillDateRange(properties(),
-                LocalDate.of(2020, 1, 1), LocalDate.of(2020, 1, 31)).size());
+        server.expect(requestTo(QUERY))
+                .andExpect(content().string(containsString("%22StartRow%22%3A2")))
+                .andExpect(content().string(containsString("%22Limit%22%3A2")))
+                .andRespond(withSuccess("[" + ROW.replace(",12,", ",13,") + "]", MediaType.APPLICATION_JSON));
+        var orders = client.fetchProductionOrdersByBillDateRange(properties(),
+                LocalDate.of(2020, 1, 1), LocalDate.of(2020, 1, 31));
+        assertEquals(3, orders.size());
+        assertEquals(1, orders.stream().map(ErpKingdeeProductionOrder::getFid).distinct().count());
+        assertEquals(new java.math.BigDecimal("13"), orders.get(2).getQuantity());
         server.verify();
     }
 

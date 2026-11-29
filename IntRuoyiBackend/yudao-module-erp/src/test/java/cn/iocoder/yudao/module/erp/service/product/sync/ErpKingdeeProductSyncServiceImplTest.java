@@ -11,6 +11,9 @@ import cn.iocoder.yudao.module.erp.dal.mysql.product.ErpProductUnitMapper;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeMaterial;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeMaterialClient;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor;
+import org.springframework.test.util.ReflectionTestUtils;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -46,6 +49,9 @@ class ErpKingdeeProductSyncServiceImplTest {
     private ErpKingdeeProperties kingdeeProperties;
     private ErpKingdeeProductSyncServiceImpl syncService;
 
+    @Mock
+    private ErpKingdeeSyncItemExecutor itemExecutor;
+
     @BeforeEach
     void setUp() {
         kingdeeProperties = new ErpKingdeeProperties();
@@ -59,8 +65,32 @@ class ErpKingdeeProductSyncServiceImplTest {
         org.mockito.Mockito.lenient().when(productCategoryMapper.updateById(any(ErpProductCategoryDO.class))).thenReturn(1);
         syncService = new ErpKingdeeProductSyncServiceImpl(
                 materialClient, kingdeeConfigService, productMapper, productCategoryMapper, productUnitMapper);
+        ReflectionTestUtils.setField(syncService, "itemExecutor", itemExecutor);
+        org.mockito.Mockito.lenient().when(itemExecutor.execute(any(), any(), any(), any(), any()))
+                .thenAnswer(invocation -> {
+                    try {
+                        return new ErpKingdeeSyncItemExecutor.ItemResult<>(true,
+                                ((Supplier<?>) invocation.getArgument(3)).get());
+                    } catch (IllegalArgumentException error) {
+                        return new ErpKingdeeSyncItemExecutor.ItemResult<>(false, null);
+                    }
+                });
     }
 
+    @Test
+    void retryChecksAllReturnedKeysBeforeWriting() {
+        ErpKingdeeMaterial target = new ErpKingdeeMaterial();
+        target.setMaterialNumber("A");
+        ErpKingdeeMaterial other = new ErpKingdeeMaterial();
+        other.setMaterialNumber("B");
+        when(materialClient.fetchUniqueMaterialByNumber(kingdeeProperties, "A"))
+                .thenReturn(null, other).thenThrow(new IllegalStateException("duplicate"));
+        for (int i = 0; i < 3; i++) {
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                    () -> syncService.retrySingleMaterial("A"));
+        }
+        org.mockito.Mockito.verifyNoInteractions(productMapper, productCategoryMapper, productUnitMapper, itemExecutor);
+    }
     @Test
     void syncProducts_createsUpdatesAndSkipsProducts() {
         ErpKingdeeMaterial createMaterial = buildMaterial("MAT-NEW", "Material New", "Spec A",
@@ -90,7 +120,7 @@ class ErpKingdeeProductSyncServiceImplTest {
             unit.setId(30L);
             return 1;
         }).when(productUnitMapper).insert(any(ErpProductUnitDO.class));
-        when(productMapper.insertBatch(any(Collection.class), eq(1000))).thenReturn(true);
+        when(productMapper.insert(any(ErpProductDO.class))).thenReturn(1);
         when(productMapper.updateErpMaterialSnapshot(any(ErpProductDO.class))).thenReturn(1);
 
         ErpKingdeeProductSyncResult result = syncService.syncProducts();
@@ -99,9 +129,9 @@ class ErpKingdeeProductSyncServiceImplTest {
         assertEquals(1, result.getUpdatedCount());
         assertEquals(1, result.getSkippedCount());
 
-        ArgumentCaptor<Collection<ErpProductDO>> createCaptor = ArgumentCaptor.forClass(Collection.class);
-        verify(productMapper).insertBatch(createCaptor.capture(), eq(1000));
-        ErpProductDO createdProduct = createCaptor.getValue().iterator().next();
+        ArgumentCaptor<ErpProductDO> createCaptor = ArgumentCaptor.forClass(ErpProductDO.class);
+        verify(productMapper).insert(createCaptor.capture());
+        ErpProductDO createdProduct = createCaptor.getValue();
         assertEquals("MAT-NEW", createdProduct.getBarCode());
         assertEquals(20L, createdProduct.getCategoryId());
         assertEquals(30L, createdProduct.getUnitId());
@@ -134,7 +164,7 @@ class ErpKingdeeProductSyncServiceImplTest {
             unit.setId(30L);
             return 1;
         }).when(productUnitMapper).insert(any(ErpProductUnitDO.class));
-        when(productMapper.insertBatch(any(Collection.class), eq(1000))).thenReturn(true);
+        when(productMapper.insert(any(ErpProductDO.class))).thenReturn(1);
 
         ErpKingdeeProductSyncResult result = syncService.syncProductsModifiedBetween(windowStart, windowEnd);
 
@@ -142,9 +172,9 @@ class ErpKingdeeProductSyncServiceImplTest {
         assertEquals(0, result.getUpdatedCount());
         assertEquals(0, result.getSkippedCount());
         verify(materialClient).fetchMaterialsModifiedBetween(kingdeeProperties, windowStart, windowEnd);
-        ArgumentCaptor<Collection<ErpProductDO>> createCaptor = ArgumentCaptor.forClass(Collection.class);
-        verify(productMapper).insertBatch(createCaptor.capture(), eq(1000));
-        assertEquals("MAT-NEW", createCaptor.getValue().iterator().next().getBarCode());
+        ArgumentCaptor<ErpProductDO> createCaptor = ArgumentCaptor.forClass(ErpProductDO.class);
+        verify(productMapper).insert(createCaptor.capture());
+        assertEquals("MAT-NEW", createCaptor.getValue().getBarCode());
     }
 
     @Test
@@ -156,7 +186,7 @@ class ErpKingdeeProductSyncServiceImplTest {
         when(productMapper.selectListByBarCodes(any(Collection.class))).thenReturn(List.of());
         when(productCategoryMapper.selectByCode("CHLB10_SYS")).thenReturn(new ErpProductCategoryDO().setId(40L));
         when(productUnitMapper.selectByName("张")).thenReturn(new ErpProductUnitDO().setId(50L));
-        when(productMapper.insertBatch(any(Collection.class), eq(1000))).thenReturn(true);
+        when(productMapper.insert(any(ErpProductDO.class))).thenReturn(1);
 
         ErpKingdeeProductSyncResult result = syncService.syncProductsByNumbers(List.of("A002.09.002.230396"));
 
@@ -164,9 +194,9 @@ class ErpKingdeeProductSyncServiceImplTest {
         assertEquals(0, result.getUpdatedCount());
         assertEquals(0, result.getSkippedCount());
         verify(materialClient).fetchMaterialsByNumbers(kingdeeProperties, List.of("A002.09.002.230396"));
-        ArgumentCaptor<Collection<ErpProductDO>> createCaptor = ArgumentCaptor.forClass(Collection.class);
-        verify(productMapper).insertBatch(createCaptor.capture(), eq(1000));
-        ErpProductDO createdProduct = createCaptor.getValue().iterator().next();
+        ArgumentCaptor<ErpProductDO> createCaptor = ArgumentCaptor.forClass(ErpProductDO.class);
+        verify(productMapper).insert(createCaptor.capture());
+        ErpProductDO createdProduct = createCaptor.getValue();
         assertEquals("A002.09.002.230396", createdProduct.getBarCode());
         assertEquals("外标签 (INT)", createdProduct.getName());
         assertEquals(40L, createdProduct.getCategoryId());
@@ -206,7 +236,7 @@ class ErpKingdeeProductSyncServiceImplTest {
         assertEquals(0, result.getCreatedCount());
         assertEquals(0, result.getUpdatedCount());
         verify(productMapper, org.mockito.Mockito.never()).updateErpMaterialSnapshot(any());
-        verify(productMapper, org.mockito.Mockito.never()).insertBatch(any(Collection.class), eq(1000));
+        verify(productMapper, org.mockito.Mockito.never()).insert(any(ErpProductDO.class));
         org.mockito.Mockito.verifyNoInteractions(productCategoryMapper, productUnitMapper);
     }
 

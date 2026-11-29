@@ -23,6 +23,57 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class ErpKingdeeMaterialClientImplTest {
 
     @Test
+    void preciseMaterialReadRequestsTwoRowsAndRejectsDuplicatesBeforeParsing() {
+        RestTemplate template = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(template).build();
+        server.expect(requestTo(containsString("ValidateUser")))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "kdservice-sessionid=abc; Path=/"));
+        server.expect(requestTo(containsString("ExecuteBillQuery")))
+                .andExpect(req -> {
+                    String form = ((org.springframework.mock.http.client.MockClientHttpRequest) req).getBodyAsString();
+                    var query = JsonUtils.parseTree(java.net.URLDecoder.decode(form.substring(5), StandardCharsets.UTF_8));
+                    assertEquals(2, query.path("Limit").asInt());
+                    assertEquals("FNumber in ('A')", query.path("FilterString").asText());
+                })
+                .andRespond(withSuccess("[[\"A\"],[\"A\"]]", MediaType.APPLICATION_JSON));
+        assertThrows(IllegalStateException.class, () -> new ErpKingdeeMaterialClientImpl(template)
+                .fetchUniqueMaterialByNumber(buildProperties("https://k3.example.com", 500), "A"));
+        server.verify();
+    }
+    @Test
+    void collectMaterial_rejectsWholeCodeAcrossPagesAndContinuesNormalRows() {
+        var client = new ErpKingdeeMaterialClientImpl(new RestTemplate());
+        var executor = org.mockito.Mockito.mock(
+                cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(client, "itemExecutor", executor);
+        var materials = new java.util.ArrayList<ErpKingdeeMaterial>();
+        var rejected = new java.util.LinkedHashSet<String>();
+        for (String row : List.of(
+                "[\"A\",\"First\",\"\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\"]",
+                "[\"BAD\",\"Before\",\"\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\"]",
+                "[\"BAD\",\"\",\"\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\"]",
+                "[\"BAD\",\"After\",\"\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\"]",
+                "[\"Z\",\"Last\",\"\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\"]")) {
+            org.springframework.test.util.ReflectionTestUtils.invokeMethod(client, "collectMaterial",
+                    JsonUtils.parseTree(row), false, materials, rejected);
+        }
+        assertEquals(List.of("A", "Z"), materials.stream().map(ErpKingdeeMaterial::getMaterialNumber).toList());
+        org.mockito.Mockito.verify(executor).rejectRead(org.mockito.ArgumentMatchers.eq("BAD"),
+                org.mockito.ArgumentMatchers.eq("BAD"), org.mockito.ArgumentMatchers.eq("MATERIAL_READ"),
+                org.mockito.ArgumentMatchers.any(RuntimeException.class));
+    }
+
+    @Test
+    void collectMaterial_invalidCursorIsFatalEvenWithBadBusinessData() {
+        var client = new ErpKingdeeMaterialClientImpl(new RestTemplate());
+        assertThrows(RuntimeException.class, () ->
+                org.springframework.test.util.ReflectionTestUtils.invokeMethod(client, "collectMaterial",
+                        JsonUtils.parseTree("[\"BAD\",\"\",\"\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\",\"not-a-date\"]"),
+                        true, new java.util.ArrayList<ErpKingdeeMaterial>(), new java.util.LinkedHashSet<String>()));
+    }
+
+    @Test
     void fetchMaterials_preservesDistinctSourceNumbersWithLeadingWhitespace() {
         RestTemplate template = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(template).build();
@@ -187,14 +238,14 @@ class ErpKingdeeMaterialClientImplTest {
                 .andExpect(content().string(containsString("FModifyDate")))
                 .andExpect(content().string(containsString("FModifyDate+%3E%3D+%272026-01-01+08%3A30%3A00%27")))
                 .andExpect(content().string(containsString("FModifyDate+%3C+%272026-01-02+08%3A30%3A00%27")))
-                .andExpect(content().string(containsString("FModifyDate+ASC")))
+                .andExpect(content().string(containsString("FMATERIALID+ASC")))
                 .andRespond(withSuccess("""
-                        [["MAT-001","Product A","12ml","CHLB05_SYS","Finished Goods","PCS","A","C","2026-01-01T09:00:00.123"]]
+                        [["MAT-001","Product A","12ml","CHLB05_SYS","Finished Goods","PCS","A","C","2026-01-01T09:00:00.123","source-1"]]
                         """, MediaType.APPLICATION_JSON));
 
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
                 .andExpect(method(org.springframework.http.HttpMethod.POST))
-                .andExpect(content().string(containsString("%22StartRow%22%3A1")))
+                .andExpect(content().string(containsString("%22StartRow%22%3A0")))
                 .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
 
         List<ErpKingdeeMaterial> materials = client.fetchMaterialsModifiedBetween(properties,

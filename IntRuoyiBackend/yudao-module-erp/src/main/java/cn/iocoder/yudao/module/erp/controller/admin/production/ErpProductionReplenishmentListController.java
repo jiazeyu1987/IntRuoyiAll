@@ -55,7 +55,7 @@ public class ErpProductionReplenishmentListController {
         LocalDateTime windowEnd = LocalDateTime.now();
         AtomicReference<ErpKingdeeProductionReplenishmentListSyncResult> resultReference =
                 new AtomicReference<>();
-        kingdeeSyncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
+        kingdeeSyncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder().pageTransactions(true)
                 .syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_REPLENISHMENT_LIST)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.MANUAL)
                 .forceInitialWindowStart(true)

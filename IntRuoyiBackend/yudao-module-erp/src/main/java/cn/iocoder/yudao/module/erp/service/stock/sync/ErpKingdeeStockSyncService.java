@@ -4,6 +4,8 @@ import java.time.LocalDateTime;
 
 public interface ErpKingdeeStockSyncService {
 
+    ErpKingdeeStockSyncResult syncWindowCheckpoint(Long runId, LocalDateTime start, LocalDateTime end);
+
     ErpKingdeeStockSyncResult syncStocks();
 
     ErpKingdeeStockSyncResult syncStocksFullSkipExisting();

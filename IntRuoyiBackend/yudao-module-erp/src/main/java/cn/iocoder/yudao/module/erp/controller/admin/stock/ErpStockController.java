@@ -99,7 +99,7 @@ public class ErpStockController {
     @PreAuthorize("@ss.hasPermission('erp:data-stock:operate') or @ss.hasPermission('erp:data-config:operate')")
     public CommonResult<ErpKingdeeStockSyncRespVO> syncKingdeeStocks() {
         java.util.concurrent.atomic.AtomicReference<ErpKingdeeStockSyncResult> imported = new java.util.concurrent.atomic.AtomicReference<>();
-        syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
+        syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder().pageTransactions(true)
                 .syncType(ErpKingdeeSyncTypeEnum.STOCK)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.MANUAL)
                 .windowEnd(java.time.LocalDateTime.now()).build(), context -> {

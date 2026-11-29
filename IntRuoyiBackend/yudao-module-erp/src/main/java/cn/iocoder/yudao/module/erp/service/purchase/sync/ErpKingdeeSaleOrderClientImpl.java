@@ -78,6 +78,75 @@ public class ErpKingdeeSaleOrderClientImpl implements ErpKingdeeSaleOrderClient 
     private final RestTemplate restTemplate;
 
     @Override
+    public ErpKingdeeSaleOrderReadResult fetchSaleOrderBatch(ErpKingdeeProperties properties, boolean fullHistory,
+                                                           LocalDateTime windowStart, LocalDateTime windowEnd) {
+        return reader(properties, fullHistory, windowStart, windowEnd, false).apply(0);
+    }
+
+    @Override
+    public java.util.function.LongFunction<ErpKingdeeSaleOrderReadResult> openSaleOrderReader(ErpKingdeeProperties properties, boolean fullHistory,
+                                                           LocalDateTime windowStart, LocalDateTime windowEnd) {
+        return reader(properties, fullHistory, windowStart, windowEnd, true);
+    }
+
+    private java.util.function.LongFunction<ErpKingdeeSaleOrderReadResult> reader(ErpKingdeeProperties properties, boolean fullHistory,
+                                                           LocalDateTime windowStart, LocalDateTime windowEnd, boolean single) {
+        if ((windowStart == null) != (windowEnd == null) || (fullHistory && windowStart != null)) {
+            throw new IllegalArgumentException("Sales batch requires either a complete window or a history mode");
+        }
+        properties.validateSaleOrderSyncConfig();
+        String cookieHeader = login(properties);
+        int limit = Math.min(PAGE_LIMIT, properties.getSaleOrder().getQueryLimit());
+        return afterFid -> {
+            ErpKingdeeOrderWindowReader.ReadResult read;
+            if (windowStart != null) {
+                String filter = "FBillNo <> ''";
+                var discovery = ErpKingdeeIncrementalQuerySpec.builder().formId(ErpKingdeeSaleOrder.FORM_ID)
+                        .fieldKeys("FID,FModifyDate").baseFilter(filter).limit(limit).build().toQuery(windowStart, windowEnd);
+                read = ErpKingdeeOrderWindowReader.readAfter(discovery, limit, ErpKingdeeSaleOrder.FORM_ID, filter, INCREMENTAL_FIELD_KEYS,
+                        "FSaleOrderEntry_FEntryID", INDEX_ENTRY_ID, INDEX_SOURCE_MODIFY_TIME,
+                        query -> executeIncrementalBillQuery(properties, cookieHeader, windowStart, windowEnd, query), true, afterFid, single);
+            } else {
+                String filter = "(FBillNo <> '') and (FMaterialId.FNumber <> '')";
+                if (!fullHistory) {
+                    LocalDate today = LocalDate.now();
+                    filter = "(FDate >= '" + today.minusDays(properties.getSaleOrder().getQueryDays())
+                            + "' and FDate < '" + today.plusDays(1) + "') and " + filter;
+                }
+                Map<String, Object> discovery = new LinkedHashMap<>();
+                discovery.put("FormId", ErpKingdeeSaleOrder.FORM_ID);
+                discovery.put("FieldKeys", "FID,FModifyDate");
+                discovery.put("FilterString", filter);
+                discovery.put("StartRow", 0);
+                read = ErpKingdeeOrderWindowReader.readAfter(discovery, limit, ErpKingdeeSaleOrder.FORM_ID,
+                        filter, INCREMENTAL_FIELD_KEYS, "FSaleOrderEntry_FEntryID", INDEX_ENTRY_ID, INDEX_SOURCE_MODIFY_TIME,
+                        query -> executeIncrementalBillQuery(properties, cookieHeader, null, null, query), true, afterFid, single);
+            }
+            List<ErpKingdeeSaleOrderReadResult.Failure> failures = new ArrayList<>();
+            read.failures().forEach(failure -> failures.add(
+                    new ErpKingdeeSaleOrderReadResult.Failure(failure.fid(), null, failure.cause())));
+            Map<String, com.fasterxml.jackson.databind.node.ArrayNode> documents = new LinkedHashMap<>();
+            for (JsonNode row : read.rows()) {
+                documents.computeIfAbsent(row.path(0).asText(),
+                        ignored -> com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.arrayNode()).add(row);
+            }
+            List<ErpKingdeeSaleOrder> orders = new ArrayList<>();
+            for (var document : documents.entrySet()) {
+                Map<String, ErpKingdeeSaleOrder> parsed = new LinkedHashMap<>();
+                try {
+                    addRowsToOrders(document.getValue(), parsed, true);
+                    orders.addAll(parsed.values());
+                } catch (cn.iocoder.yudao.framework.common.exception.ServiceException invalidDocument) {
+                    // Parsing is local to this identified document; no HTTP or database call is in this block.
+                    failures.add(new ErpKingdeeSaleOrderReadResult.Failure(document.getKey(),
+                            optionalText(document.getValue().get(0), 1), invalidDocument));
+                }
+            }
+            return new ErpKingdeeSaleOrderReadResult(orders, failures);
+        };
+    }
+
+    @Override
     public List<ErpKingdeeSaleOrder> fetchSaleOrders(ErpKingdeeProperties properties) {
         return fetchSaleOrders(properties, false);
     }
@@ -146,6 +215,27 @@ public class ErpKingdeeSaleOrderClientImpl implements ErpKingdeeSaleOrderClient 
         Map<String, ErpKingdeeSaleOrder> orderMap = new LinkedHashMap<>();
         addRowsToOrders(allRows, orderMap, true);
         return new ArrayList<>(orderMap.values());
+    }
+
+    @Override
+    public ErpKingdeeSaleOrder fetchUniqueByFid(ErpKingdeeProperties properties, String fid) {
+        if (fid == null || !fid.matches("[1-9][0-9]{0,18}")) throw new IllegalArgumentException("源单FID无效");
+        properties.validateSaleOrderSyncConfig();
+        String cookie = login(properties);
+        String filter = "FID = " + fid;
+        Map<String,Object> discovery = new LinkedHashMap<>();
+        discovery.put("FormId",ErpKingdeeSaleOrder.FORM_ID);
+        discovery.put("FieldKeys","FID,FModifyDate");
+        discovery.put("FilterString",filter);
+        discovery.put("StartRow",0);
+        var rows = ErpKingdeeOrderWindowReader.readAll(discovery,Math.min(PAGE_LIMIT, properties.getSaleOrder().getQueryLimit()),
+                ErpKingdeeSaleOrder.FORM_ID,filter,INCREMENTAL_FIELD_KEYS,"FSaleOrderEntry_FEntryID",INDEX_ENTRY_ID,INDEX_SOURCE_MODIFY_TIME,
+                query -> executeIncrementalBillQuery(properties,cookie,null,null,query));
+        Map<String, ErpKingdeeSaleOrder> map = new LinkedHashMap<>();
+        addRowsToOrders(rows,map,true);
+        var orders = new ArrayList<>(map.values());
+        if (orders.size()!=1 || !fid.equals(orders.get(0).getFid())) throw new IllegalStateException("未找到唯一匹配原FID的完整订单");
+        return orders.get(0);
     }
 
     private String login(ErpKingdeeProperties properties) {

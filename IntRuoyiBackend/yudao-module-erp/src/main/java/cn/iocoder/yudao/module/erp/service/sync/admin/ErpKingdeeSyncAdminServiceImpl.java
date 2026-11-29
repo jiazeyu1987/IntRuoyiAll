@@ -53,12 +53,82 @@ public class ErpKingdeeSyncAdminServiceImpl implements ErpKingdeeSyncAdminServic
     private ApplicationContext applicationContext;
     @Resource
     private SchedulerManager schedulerManager;
+    @Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService checkpointService;
 
     @Override
     public PageResult<ErpKingdeeSyncRunRespVO> getRunPage(ErpKingdeeSyncRunPageReqVO pageReqVO) {
         PageResult<ErpKingdeeSyncRunDO> pageResult = runMapper.selectPage(pageReqVO);
-        return new PageResult<>(BeanUtils.toBean(pageResult.getList(), ErpKingdeeSyncRunRespVO.class),
-                pageResult.getTotal());
+        List<ErpKingdeeSyncRunRespVO> runs = BeanUtils.toBean(pageResult.getList(), ErpKingdeeSyncRunRespVO.class);
+        runs.forEach(this::enrichResumeInfo);
+        return new PageResult<>(runs, pageResult.getTotal());
+    }
+
+    @Override
+    public ErpKingdeeSyncRunRespVO enrichResumeInfo(ErpKingdeeSyncRunRespVO run) {
+        if (run == null) return null;
+        run.setResumeAvailable(false);
+        run.setResumeCount(0);
+        if (!cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeResumeCapabilities.supportsType(run.getSyncType()) || !"FULL".equals(run.getTriggerType())
+                || run.getTargetCode() != null) {
+            run.setResumeUnavailableReason("此类型或触发方式不支持断点续传");
+            return run;
+        }
+        var checkpoint = checkpointService.get(run.getId());
+        if (checkpoint == null || !run.getSyncType().equals(checkpoint.getSyncType()) || !cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeResumeCapabilities.supportsMode(run.getSyncType(), checkpoint.getMode())) {
+            run.setResumeUnavailableReason("该历史任务没有保存断点，请重新提交全量同步");
+            return run;
+        }
+        run.setResumeCount(checkpoint.getResumeCount());
+        if (runMapper.hasLaterWrites(run.getId(), run.getSyncType())) {
+            run.setPauseAvailable(false);
+            run.setResumeUnavailableReason("同类型后续运行已写入数据，请重新全量同步，避免旧断点覆盖新数据");
+            return run;
+        }
+        run.setPauseAvailable(Integer.valueOf(10).equals(run.getStatus()) && !(Boolean.TRUE.equals(checkpoint.getExhausted()) && run.getFailedCount() != null && run.getFailedCount() > 0));
+        if (Boolean.TRUE.equals(checkpoint.getExhausted()) && run.getFailedCount() != null && run.getFailedCount() > 0) {
+            run.setResumeUnavailableReason("原范围已读取完毕；存在的坏记录请查看失败明细，续传不会重试它们");
+        } else if (!java.util.Set.of(30, 60).contains(run.getStatus())) {
+            run.setResumeUnavailableReason("仅失败或已暂停的任务可以继续；中断但仍显示运行中的任务须先核验结束");
+        } else {
+            run.setResumeAvailable(true);
+            run.setResumeUnavailableReason(null);
+        }
+        return run;
+    }
+
+    @Override
+    public ErpKingdeeFullSyncRespVO resumeSync(Long runId, String syncType) {
+        TenantContextHolder.getRequiredTenantId();
+        ErpKingdeeSyncRunDO run = runMapper.selectById(runId);
+        // Verify the actual record, never trust the permission-bearing request type alone.
+        if (run == null || !java.util.Objects.equals(run.getSyncType(), syncType)) {
+            throw exception(KINGDEE_TABLE_AUTO_SYNC_EXECUTE_FAILED, "当前租户不存在匹配类型的同步记录");
+        }
+        try {
+            checkpointService.requireResumable(runId);
+        } catch (IllegalStateException failure) {
+            throw exception(KINGDEE_TABLE_AUTO_SYNC_EXECUTE_FAILED, failure.getMessage());
+        }
+        kingdeeConfigService.getActiveConnection();
+        ErpKingdeeTableAutoSyncTypeEnum type = resolveSyncType(syncType);
+        Object bean = applicationContext.getBean(type.getHandlerName());
+        if (!(bean instanceof ErpKingdeeResumableSyncHandler)) {
+            throw exception(KINGDEE_TABLE_AUTO_SYNC_JOB_HANDLER_INVALID, type.getHandlerName());
+        }
+        if (runMapper.selectRunningBySyncType(syncType) != null) throw busy();
+        JobDO job = findJob(type.getHandlerName());
+        String param = TenantJobParam.forTenant(TenantContextHolder.getRequiredTenantId(),
+                ErpKingdeeResumableSyncHandler.RESUME_SYNC_JOB_PREFIX + runId);
+        try {
+            schedulerManager.triggerUniqueJob(job.getId(), type.getHandlerName(), param,
+                    "erp-full-" + syncType);
+        } catch (ObjectAlreadyExistsException ex) {
+            throw busy();
+        } catch (SchedulerException ex) {
+            throw exception(KINGDEE_TABLE_AUTO_SYNC_EXECUTE_FAILED, ex.getMessage());
+        }
+        return new ErpKingdeeFullSyncRespVO(syncType, type.getHandlerName(), job.getId(), "已提交续传任务，保留原范围及已提交数量");
     }
 
     @Override

@@ -5,6 +5,8 @@ import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
 import cn.iocoder.yudao.module.erp.service.stock.sync.*;
 import cn.iocoder.yudao.module.erp.dal.mysql.stock.kingdee.*;
 import cn.iocoder.yudao.module.erp.dal.dataobject.stock.kingdee.*;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 import java.util.List;
@@ -17,6 +19,11 @@ class ErpKingdeeStockMoveListServiceImplTest {
         var headers = mock(ErpKingdeeStockMoveListMapper.class);
         var items = mock(ErpKingdeeStockMoveListItemMapper.class);
         var service = new ErpKingdeeStockMoveListServiceImpl();
+        var executor = mock(ErpKingdeeSyncItemExecutor.class);
+        doAnswer(invocation -> new ErpKingdeeSyncItemExecutor.ItemResult<>(true,
+                ((Supplier<?>) invocation.getArgument(3)).get()))
+                .when(executor).execute(any(), any(), any(), any(), any());
+        ReflectionTestUtils.setField(service, "syncItemExecutor", executor);
         ReflectionTestUtils.setField(service,"stockMoveClient",client);
         ReflectionTestUtils.setField(service,"kingdeeConfigService",config);
         ReflectionTestUtils.setField(service,"stockMoveListMapper",headers);

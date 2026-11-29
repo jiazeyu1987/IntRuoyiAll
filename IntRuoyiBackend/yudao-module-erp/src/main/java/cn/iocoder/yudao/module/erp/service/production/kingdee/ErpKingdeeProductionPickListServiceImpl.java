@@ -57,6 +57,8 @@ public class ErpKingdeeProductionPickListServiceImpl
     private ErpKingdeeProductionPickListItemMapper productionPickListItemMapper;
     @Resource
     private PlatformTransactionManager transactionManager;
+    @Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor itemExecutor;
 
     @Override
     public PageResult<ErpProductionPickListRespVO> getPage(
@@ -153,13 +155,11 @@ public class ErpKingdeeProductionPickListServiceImpl
             LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         properties.validateBaseConfig();
-        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
-        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         ErpKingdeeProductionPickListSyncResult total = new ErpKingdeeProductionPickListSyncResult();
         try {
             productionPickListClient.forEachProductionPickListBatch(properties, windowStart, windowEnd, batch -> {
                 ErpKingdeeProductionPickListSyncResult committed = Objects.requireNonNull(
-                        transaction.execute(status -> syncPickLists(batch, false)));
+                        syncPickLists(batch, false));
                 total.add(committed);
                 log.info("生产领料单批次已提交: created={}, updated={}",
                         total.getCreatedCount(), total.getUpdatedCount());
@@ -173,7 +173,7 @@ public class ErpKingdeeProductionPickListServiceImpl
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ErpKingdeeProductionPickListSyncResult syncAllSkipExisting(
             LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
@@ -183,7 +183,7 @@ public class ErpKingdeeProductionPickListServiceImpl
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ErpKingdeeProductionPickListSyncResult syncRecentSkipExisting(
             LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
@@ -193,7 +193,7 @@ public class ErpKingdeeProductionPickListServiceImpl
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public ErpKingdeeProductionPickListSyncResult syncModifiedBetween(
             LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
@@ -202,29 +202,65 @@ public class ErpKingdeeProductionPickListServiceImpl
                 .fetchProductionPickListsModifiedBetween(properties, windowStart, windowEnd), false);
     }
 
+    @Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService checkpoints;
+
+    @Override
+    public ErpKingdeeProductionPickListSyncResult syncCheckpoint(Long runId, LocalDateTime start, LocalDateTime end, boolean recent) {
+        var properties = kingdeeConfigService.getEffectiveProperties();
+        String source = cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(java.util.Arrays.asList(
+                properties.getBaseUrl(), properties.getAcctId(), properties.getUsername(), properties.getLcid(), ErpKingdeeProductionPickList.FORM_ID, start, end));
+        var checkpoint = checkpoints.open(runId, cn.hutool.crypto.digest.DigestUtil.sha256Hex(source),
+                recent ? "WINDOW_SKIP" : "FULL_UPDATE");
+        var total = new ErpKingdeeProductionPickListSyncResult();
+        if (!Boolean.TRUE.equals(checkpoint.getExhausted())) {
+            productionPickListClient.forEachAfter(properties, start, end, recent,
+                    checkpoint.getCursor() == null ? 0 : Long.parseLong(checkpoint.getCursor()),
+                    bill -> total.add(syncPickLists(List.of(bill), recent, true)));
+            checkpoints.finish(runId);
+        }
+        return total;
+    }
+
     private ErpKingdeeProductionPickListSyncResult syncPickLists(
             List<ErpKingdeeProductionPickList> pickLists, boolean skipExisting) {
+        return syncPickLists(pickLists, skipExisting, false);
+    }
+
+    private ErpKingdeeProductionPickListSyncResult syncPickLists(
+            List<ErpKingdeeProductionPickList> pickLists, boolean skipExisting, boolean checkpoint) {
         LocalDateTime now = LocalDateTime.now();
         ErpKingdeeProductionPickListSyncResult result =
                 new ErpKingdeeProductionPickListSyncResult();
         for (ErpKingdeeProductionPickList pickList : pickLists) {
+            java.util.function.Supplier<ErpKingdeeProductionPickListSyncResult> work = () -> {
+                ErpKingdeeProductionPickListSyncResult single = new ErpKingdeeProductionPickListSyncResult();
             ErpKingdeeProductionPickListDO existing =
                     productionPickListMapper.selectBySource(
                             ErpKingdeeProductionPickList.FORM_ID, pickList.getFid());
             ErpKingdeeProductionPickListDO record = buildRecord(pickList, now);
             if (skipExisting && existing != null) {
-                result.addSkipped(pickList.getFid());
-                continue;
+                single.addSkipped(pickList.getFid());
+                return single;
             }
             if (existing == null) {
                 productionPickListMapper.insert(record);
-                result.addCreated();
+                single.addCreated();
             } else {
                 record.setId(existing.getId());
                 productionPickListMapper.updateById(record);
-                result.addUpdated();
+                single.addUpdated();
             }
             upsertItems(record.getId(), pickList, now);
+                return single;
+            };
+            java.util.function.Function<ErpKingdeeProductionPickListSyncResult, cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult> counts = single -> cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult.success(
+                    null, single.getCreatedCount(), single.getUpdatedCount(), single.getSkippedCount(), 0);
+            var outcome = checkpoint ? itemExecutor.executeAndAdvance(pickList.getFid(), pickList.getBillNo(), "SAVE", work, counts)
+                    : itemExecutor.execute(pickList.getFid(), pickList.getBillNo(), "SAVE", work, counts);
+            if (outcome.succeeded()) {
+                result.add(outcome.value());
+            }
         }
         return result;
     }
@@ -312,7 +348,18 @@ public class ErpKingdeeProductionPickListServiceImpl
 
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    public void retryExact(String fid, String code) {
+        if (fid == null || fid.isBlank() || code == null || code.isBlank()) throw new IllegalArgumentException("缺少原FID或单号");
+        var rows = productionPickListClient.fetchByCode(kingdeeConfigService.getEffectiveProperties(), code);
+        if (rows.size()!=1 || !code.equals(rows.get(0).getBillNo()) || !fid.equals(rows.get(0).getFid()))
+            throw new IllegalStateException("单号未返回唯一匹配原FID的单据");
+        var result = syncPickLists(rows, false);
+        if (result.getCreatedCount()+result.getUpdatedCount()+result.getSkippedCount()!=1)
+            throw new IllegalStateException("未确认单条单据的同步结果");
+    }
+
+    @Override
     public int syncByCode(String code) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         var result = syncPickLists(productionPickListClient.fetchByCode(properties, code), false);

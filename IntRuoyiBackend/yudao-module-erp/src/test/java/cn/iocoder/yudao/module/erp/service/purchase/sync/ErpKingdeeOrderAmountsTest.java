@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.erp.service.purchase.sync;
 
 import org.junit.jupiter.api.Test;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException;
 import java.math.BigDecimal;
 import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
@@ -13,10 +14,10 @@ class ErpKingdeeOrderAmountsTest {
     }
 
     @Test void missingConversionQuantityFailsInsteadOfAssumingSameUnit() {
-        assertThrows(IllegalStateException.class, () -> ErpKingdeeOrderAmounts.transactionUnitPrice(
-                BigDecimal.TEN, BigDecimal.ONE, null, "个", "箱"));
-        assertThrows(IllegalStateException.class, () -> ErpKingdeeOrderAmounts.transactionUnitPrice(
-                BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.ONE, "个", "箱"));
+        assertEquals("ERP order pricing unit data is incomplete", assertThrows(ErpKingdeeSyncDataException.class, () -> ErpKingdeeOrderAmounts.transactionUnitPrice(
+                BigDecimal.TEN, BigDecimal.ONE, null, "个", "箱")).getMessage());
+        assertEquals("ERP order has different pricing unit and zero transaction quantity", assertThrows(ErpKingdeeSyncDataException.class, () -> ErpKingdeeOrderAmounts.transactionUnitPrice(
+                BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.ONE, "个", "箱")).getMessage());
     }
 
     @Test void rejectsUnbalancedEntryBeforePersistingFinancialSnapshot() {
@@ -30,6 +31,6 @@ class ErpKingdeeOrderAmountsTest {
         line.setTaxAmount(new BigDecimal("1.15"));
         line.setTotalAmount(new BigDecimal("11"));
         snapshot.setLines(List.of(line));
-        assertThrows(IllegalStateException.class, () -> snapshot.validate(1));
+        assertThrows(ErpKingdeeSyncDataException.class, () -> snapshot.validate(1));
     }
 }

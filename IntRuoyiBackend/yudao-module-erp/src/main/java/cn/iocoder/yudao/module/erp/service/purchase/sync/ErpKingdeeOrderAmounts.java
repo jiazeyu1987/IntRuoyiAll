@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.erp.service.purchase.sync;
 
 import lombok.Data;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException;
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -25,13 +26,13 @@ public class ErpKingdeeOrderAmounts {
                                                   BigDecimal priceUnitQuantity, String unit, String priceUnit) {
         if (price == null || quantity == null || priceUnitQuantity == null
                 || unit == null || unit.isBlank() || priceUnit == null || priceUnit.isBlank()) {
-            throw new IllegalStateException("ERP order pricing unit data is incomplete");
+            throw new ErpKingdeeSyncDataException("ERP order pricing unit data is incomplete");
         }
         if (unit.equals(priceUnit)) {
             return price;
         }
         if (quantity.signum() == 0) {
-            throw new IllegalStateException("ERP order has different pricing unit and zero transaction quantity");
+            throw new ErpKingdeeSyncDataException("ERP order has different pricing unit and zero transaction quantity");
         }
         return price.multiply(priceUnitQuantity).divide(quantity, 6, java.math.RoundingMode.HALF_UP);
     }
@@ -40,12 +41,12 @@ public class ErpKingdeeOrderAmounts {
     public void validateSourceSnapshot(int itemCount) {
         if (productAmount == null || taxAmount == null || totalAmount == null || discountAmount == null
                 || lines == null || lines.size() != itemCount) {
-            throw new IllegalStateException("ERP order financial snapshot is incomplete");
+            throw new ErpKingdeeSyncDataException("ERP order financial snapshot is incomplete");
         }
         for (Line line : lines) {
             if (line == null || line.getNetAmount() == null || line.getTaxAmount() == null
                     || line.getTotalAmount() == null) {
-                throw new IllegalStateException("ERP order entry financial snapshot is incomplete");
+                throw new ErpKingdeeSyncDataException("ERP order entry financial snapshot is incomplete");
             }
         }
     }
@@ -54,11 +55,11 @@ public class ErpKingdeeOrderAmounts {
         validateSourceSnapshot(itemCount);
         for (Line line : lines) {
             if (line.getNetAmount().add(line.getTaxAmount()).compareTo(line.getTotalAmount()) != 0) {
-                throw new IllegalStateException("ERP order entry financial amounts do not balance");
+                throw new ErpKingdeeSyncDataException("ERP order entry financial amounts do not balance");
             }
         }
         if (productAmount.add(taxAmount).compareTo(totalAmount) != 0) {
-            throw new IllegalStateException("ERP order header financial amounts do not balance");
+            throw new ErpKingdeeSyncDataException("ERP order header financial amounts do not balance");
         }
     }
 
@@ -66,7 +67,7 @@ public class ErpKingdeeOrderAmounts {
     public BigDecimal discountPercent() {
         BigDecimal gross = totalAmount.add(discountAmount);
         if (gross.signum() == 0) {
-            if (discountAmount.signum() != 0) { throw new IllegalStateException("ERP order discount has zero basis"); }
+            if (discountAmount.signum() != 0) { throw new ErpKingdeeSyncDataException("ERP order discount has zero basis"); }
             return BigDecimal.ZERO;
         }
         return discountAmount.multiply(BigDecimal.valueOf(100)).divide(gross, 6, java.math.RoundingMode.HALF_UP);

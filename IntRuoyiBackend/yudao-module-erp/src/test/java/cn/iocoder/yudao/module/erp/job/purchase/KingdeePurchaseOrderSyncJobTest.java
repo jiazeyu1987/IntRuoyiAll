@@ -106,21 +106,21 @@ class KingdeePurchaseOrderSyncJobTest {
         ErpKingdeePurchaseOrderSyncResult result = new ErpKingdeePurchaseOrderSyncResult();
         result.addCreated(1L);
         result.addSkipped("existing");
-        when(service.syncPurchaseOrdersFullSkipExisting(start, end)).thenReturn(result);
+        when(service.syncCheckpoint(17L, start, end)).thenReturn(result);
         when(runtime.executeSync(any(), any())).thenAnswer(invocation -> {
             ErpKingdeeSyncCommand command = invocation.getArgument(0);
             assertEquals(start, command.getInitialWindowStart());
             assertEquals(end, command.getWindowEnd());
             assertTrue(command.isForceInitialWindowStart());
             ErpKingdeeSyncTask task = invocation.getArgument(1);
-            var completed = task.run(ErpKingdeeSyncContext.builder().windowStart(start).windowEnd(end).build());
+            var completed = task.run(ErpKingdeeSyncContext.builder().runId(17L).windowStart(start).windowEnd(end).build());
             Assertions.assertNull(completed.getWatermarkTime());
             assertEquals(1, completed.getSkippedCount());
             return completed;
         });
         new KingdeePurchaseOrderSyncJob(service, runtime).execute(
                 cn.iocoder.yudao.module.erp.service.sync.admin.ErpKingdeeFullSyncHandler.windowParam(start, end));
-        verify(service).syncPurchaseOrdersFullSkipExisting(start, end);
+        verify(service).syncCheckpoint(17L, start, end);
         verify(service, never()).syncPurchaseOrdersModifiedBetween(any(), any());
     }
 
@@ -131,18 +131,18 @@ class KingdeePurchaseOrderSyncJobTest {
         var runtime = mock(ErpKingdeeSyncRuntimeService.class);
         var result = new ErpKingdeePurchaseOrderSyncResult();
         result.addUpdated(501L);
-        when(service.syncAllWithUpdates()).thenReturn(result);
+        when(service.syncCheckpoint(org.mockito.ArgumentMatchers.eq(17L), org.mockito.ArgumentMatchers.isNull(), any())).thenReturn(result);
         when(runtime.executeSync(any(), any())).thenAnswer(invocation -> {
             ErpKingdeeSyncCommand command = invocation.getArgument(0);
             assertEquals(ErpKingdeeSyncTriggerTypeEnum.FULL, command.getTriggerType());
             Assertions.assertNull(command.getInitialWindowStart());
             ErpKingdeeSyncTask task = invocation.getArgument(1);
-            var completed = task.run(ErpKingdeeSyncContext.builder().windowEnd(command.getWindowEnd()).build());
+            var completed = task.run(ErpKingdeeSyncContext.builder().runId(17L).windowEnd(command.getWindowEnd()).build());
             assertEquals(1, completed.getUpdatedCount());
             return completed;
         });
         new KingdeePurchaseOrderSyncJob(service, runtime).executeFullSync();
-        verify(service).syncAllWithUpdates();
+        verify(service).syncCheckpoint(org.mockito.ArgumentMatchers.eq(17L), org.mockito.ArgumentMatchers.isNull(), any());
         verify(service, never()).syncPurchaseOrdersFullSkipExisting(any(), any());
         verify(service, never()).syncPurchaseOrders();
     }

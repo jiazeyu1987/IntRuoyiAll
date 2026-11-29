@@ -1,6 +1,5 @@
 package cn.iocoder.yudao.module.erp.service.product.sync;
 
-import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.module.erp.service.config.ErpKingdeeConfigService;
@@ -16,10 +15,11 @@ import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import jakarta.annotation.Resource;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult;
 import org.springframework.validation.annotation.Validated;
 
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,14 +27,15 @@ import java.util.Map;
 import java.util.Objects;
 import java.time.LocalDateTime;
 
-import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
-import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID;
 
 @Service
 @Slf4j
 @Validated
 @RequiredArgsConstructor
 public class ErpKingdeeProductSyncServiceImpl implements ErpKingdeeProductSyncService {
+
+    @Resource
+    private ErpKingdeeSyncItemExecutor itemExecutor;
 
     private final ErpKingdeeMaterialClient materialClient;
     private final ErpKingdeeConfigService kingdeeConfigService;
@@ -43,7 +44,6 @@ public class ErpKingdeeProductSyncServiceImpl implements ErpKingdeeProductSyncSe
     private final ErpProductUnitMapper productUnitMapper;
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeProductSyncResult syncProducts() {
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateProductSyncConfig();
@@ -52,13 +52,11 @@ public class ErpKingdeeProductSyncServiceImpl implements ErpKingdeeProductSyncSe
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeProductSyncResult syncProductsFullSkipExisting() {
         return syncProductsFullSkipExisting(null, null);
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeProductSyncResult syncProductsFullSkipExisting(LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateProductSyncConfig();
@@ -68,7 +66,6 @@ public class ErpKingdeeProductSyncServiceImpl implements ErpKingdeeProductSyncSe
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeProductSyncResult syncProductsModifiedBetween(LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateProductSyncConfig();
@@ -78,7 +75,6 @@ public class ErpKingdeeProductSyncServiceImpl implements ErpKingdeeProductSyncSe
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeProductSyncResult syncProductsByNumbers(Collection<String> materialNumbers) {
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateProductSyncConfig();
@@ -86,13 +82,44 @@ public class ErpKingdeeProductSyncServiceImpl implements ErpKingdeeProductSyncSe
         return syncMaterials(materials, false);
     }
 
+    @Override public ErpKingdeeProductSyncResult createMissingMaterial(ErpKingdeeMaterial material) { return syncMaterials(List.of(material), true); }
+    @Override
+    public void retrySingleMaterial(String code) {
+        if (code == null || code.isBlank() || !code.equals(code.strip())) {
+            throw new IllegalArgumentException("原物料编码为空或含首尾空格");
+        }
+        var properties = kingdeeConfigService.getEffectiveProperties();
+        properties.validateProductSyncConfig();
+        var material = materialClient.fetchUniqueMaterialByNumber(properties, code);
+        if (material == null || !code.equals(material.getMaterialNumber())) throw new IllegalStateException("返回物料编码不匹配");
+        var result = syncMaterials(List.of(material), false);
+        if (result.getCreatedCount() + result.getUpdatedCount() + result.getSkippedCount() != 1) {
+            throw new IllegalStateException("未确认单条物料的同步结果");
+        }
+    }
+
     private ErpKingdeeProductSyncResult syncMaterials(List<ErpKingdeeMaterial> materials,
                                                       boolean skipExisting) {
+        return syncMaterials(materials, skipExisting, null);
+    }
+
+    @Override
+    public ErpKingdeeProductSyncResult createMissingMaterialCheckpoint(ErpKingdeeMaterial material, String cursor) {
+        return syncMaterials(List.of(material), true, Objects.requireNonNull(cursor));
+    }
+
+    private ErpKingdeeProductSyncResult syncMaterials(List<ErpKingdeeMaterial> materials, boolean skipExisting, String cursor) {
         long writeStarted = System.nanoTime();
         if (skipExisting) log.info("[material-full] stage=prepare-write tenant={} fetched={}", cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getTenantId(), materials.size());
         Map<String, ErpKingdeeMaterial> materialsByNumber = new LinkedHashMap<>();
+        java.util.Set<String> duplicates = new java.util.HashSet<>();
         for (ErpKingdeeMaterial material : materials) {
-            materialsByNumber.putIfAbsent(material.getMaterialNumber(), material);
+            if (material == null || StrUtil.isBlank(material.getMaterialNumber())) {
+                throw new IllegalStateException("Material source has no reliable identity");
+            }
+            if (materialsByNumber.putIfAbsent(material.getMaterialNumber(), material) != null) {
+                duplicates.add(material.getMaterialNumber());
+            }
         }
         List<ErpProductDO> existingProducts = productMapper.selectListByBarCodes(materialsByNumber.keySet());
         if (skipExisting) log.info("[material-full] stage=existing-products-loaded unique={} existing={}", materialsByNumber.size(), existingProducts.size());
@@ -101,48 +128,48 @@ public class ErpKingdeeProductSyncServiceImpl implements ErpKingdeeProductSyncSe
             existingProductMap.put(product.getBarCode(), product);
         }
 
-        Map<String, Long> categoryIds = new LinkedHashMap<>();
-        Map<String, Long> unitIds = new LinkedHashMap<>();
-        List<ErpProductDO> productsToCreate = new ArrayList<>();
-        List<ErpProductDO> productsToUpdate = new ArrayList<>();
         ErpKingdeeProductSyncResult result = new ErpKingdeeProductSyncResult();
-        int processed = 0;
         for (ErpKingdeeMaterial material : materialsByNumber.values()) {
-            if (skipExisting && processed++ % 1000 == 0) log.info("[material-full] stage=prepare-progress processed={} total={} elapsedMs={}", processed - 1, materialsByNumber.size(), (System.nanoTime() - writeStarted) / 1_000_000);
-            ErpProductDO existingProduct = existingProductMap.get(material.getMaterialNumber());
-            if (skipExisting && existingProduct != null) {
-                result.addSkipped(material.getMaterialNumber());
-                continue;
-            }
-            Long categoryId = ensureCategoryId(material, categoryIds, !skipExisting);
-            Long unitId = ensureUnitId(material, unitIds);
-            Integer status = resolveStatus(material);
-            if (existingProduct == null) {
-                productsToCreate.add(buildCreateProduct(material, categoryId, unitId, status));
-                result.addCreated(material.getMaterialNumber());
-                continue;
-            }
-            ErpProductDO updateProduct = buildUpdateProduct(existingProduct, material, categoryId, unitId, status);
-            if (updateProduct == null) {
-                result.addSkipped(material.getMaterialNumber());
-                continue;
-            }
-            productsToUpdate.add(updateProduct);
-            result.addUpdated(material.getMaterialNumber());
-        }
-        if (skipExisting) log.info("[material-full] stage=write-start create={} update={} skipped={}", productsToCreate.size(), productsToUpdate.size(), result.getSkippedCount());
-        if (CollUtil.isNotEmpty(productsToCreate)) {
-            productMapper.insertBatch(productsToCreate, 1000);
-        }
-        if (CollUtil.isNotEmpty(productsToUpdate)) {
-            for (ErpProductDO row : productsToUpdate) {
-                int count = productMapper.updateErpMaterialSnapshot(row);
-                if (count != 1) {
-                    throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "material snapshot update failed: " + row.getId());
+            java.util.function.Supplier<String> work = () -> {
+                        if (duplicates.contains(material.getMaterialNumber())) {
+                            throw new IllegalArgumentException("Duplicate material code: " + material.getMaterialNumber());
+                        }
+                        ErpProductDO existingProduct = existingProductMap.get(material.getMaterialNumber());
+                        if (skipExisting && existingProduct != null) {
+                            return "skipped";
+                        }
+                        // Caches are scoped to one transaction: a rolled-back category/unit must never leak.
+                        Long categoryId = ensureCategoryId(material, new LinkedHashMap<>(), !skipExisting);
+                        Long unitId = ensureUnitId(material, new LinkedHashMap<>());
+                        Integer status = resolveStatus(material);
+                        if (existingProduct == null) {
+                            productMapper.insert(buildCreateProduct(material, categoryId, unitId, status));
+                            return "created";
+                        }
+                        ErpProductDO update = buildUpdateProduct(existingProduct, material, categoryId, unitId, status);
+                        if (update == null) {
+                            return "skipped";
+                        }
+                        if (productMapper.updateErpMaterialSnapshot(update) != 1) {
+                            throw new IllegalStateException("material snapshot update failed: " + update.getId());
+                        }
+                        return "updated";
+                    };
+            java.util.function.Function<String,ErpKingdeeSyncRunResult> counts = outcome -> ErpKingdeeSyncRunResult.success(null,
+                            "created".equals(outcome) ? 1 : 0,
+                            "updated".equals(outcome) ? 1 : 0,
+                            "skipped".equals(outcome) ? 1 : 0, 0);
+            var item = cursor == null ? itemExecutor.execute(material.getMaterialNumber(),material.getMaterialNumber(),"PRODUCT",work,counts)
+                : itemExecutor.executeAtCursor(material.getMaterialNumber(),material.getMaterialNumber(),"PRODUCT",work,counts,cursor);
+            if (item.succeeded()) {
+                switch (item.value()) {
+                    case "created" -> result.addCreated(material.getMaterialNumber());
+                    case "updated" -> result.addUpdated(material.getMaterialNumber());
+                    case "skipped" -> result.addSkipped(material.getMaterialNumber());
+                    default -> throw new IllegalStateException("Unknown material synchronization outcome");
                 }
             }
         }
-        if (skipExisting) log.info("[material-full] stage=write-complete-awaiting-commit created={} elapsedMs={}", result.getCreatedCount(), (System.nanoTime() - writeStarted) / 1_000_000);
         return result;
     }
 
@@ -190,7 +217,7 @@ public class ErpKingdeeProductSyncServiceImpl implements ErpKingdeeProductSyncSe
                 if (refreshName && !Objects.equals(category.getName(), material.getCategoryName())) {
                     category.setName(material.getCategoryName());
                     if (productCategoryMapper.updateById(category) != 1) {
-                        throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "material category update failed: " + key);
+                        throw new IllegalStateException("material category update failed: " + key);
                     }
                 }
                 return category.getId();
@@ -224,7 +251,7 @@ public class ErpKingdeeProductSyncServiceImpl implements ErpKingdeeProductSyncSe
         return switch (StrUtil.nullToEmpty(material.getForbidStatus())) {
             case "A" -> CommonStatusEnum.ENABLE.getStatus();
             case "B" -> CommonStatusEnum.DISABLE.getStatus();
-            default -> throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+            default -> throw new IllegalArgumentException(
                     "unsupported material forbid status: " + material.getForbidStatus());
         };
     }

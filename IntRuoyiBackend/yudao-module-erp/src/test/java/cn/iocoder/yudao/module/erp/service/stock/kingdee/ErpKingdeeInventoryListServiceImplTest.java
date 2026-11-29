@@ -18,6 +18,8 @@ class ErpKingdeeInventoryListServiceImplTest {
         var client = mock(ErpKingdeeInventoryClient.class);
         var config = mock(ErpKingdeeConfigService.class);
         var service = new ErpKingdeeInventoryListServiceImpl();
+        configureExecutor(service);
+        when(mapper.updateById(any(ErpKingdeeInventoryListDO.class))).thenReturn(1);
         ReflectionTestUtils.setField(service, "inventoryListMapper", mapper);
         ReflectionTestUtils.setField(service, "inventoryClient", client);
         ReflectionTestUtils.setField(service, "kingdeeConfigService", config);
@@ -46,5 +48,150 @@ class ErpKingdeeInventoryListServiceImplTest {
         assertEquals(new BigDecimal("7"), source.getQuantity());
         assertEquals("corrected", saved.getValue().getMaterialName());
         verify(mapper, never()).insert(any(ErpKingdeeInventoryListDO.class));
+    }
+
+    private void configureExecutor(ErpKingdeeInventoryListServiceImpl service) {
+        var executor = mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.class);
+        var failed = new java.util.concurrent.atomic.AtomicBoolean();
+        when(executor.execute(any(), any(), any(), any(), any())).thenAnswer(call -> {
+            try {
+                return new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.ItemResult<>(true,
+                        ((java.util.function.Supplier<?>) call.getArgument(3)).get());
+            } catch (cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException error) {
+                failed.set(true);
+                return new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.ItemResult<>(false, null);
+            }
+        });
+        when(executor.hasFailures()).thenAnswer(call -> failed.get());
+        ReflectionTestUtils.setField(service, "itemExecutor", executor);
+    }
+
+    @Test void badGroupIsDiscardedAndLaterGroupCommitsWithoutCleanup() {
+        var service = new ErpKingdeeInventoryListServiceImpl();
+        configureExecutor(service);
+        var mapper = mock(ErpKingdeeInventoryListMapper.class);
+        var client = mock(ErpKingdeeInventoryClient.class);
+        var config = mock(ErpKingdeeConfigService.class);
+        ReflectionTestUtils.setField(service, "inventoryListMapper", mapper);
+        ReflectionTestUtils.setField(service, "inventoryClient", client);
+        ReflectionTestUtils.setField(service, "kingdeeConfigService", config);
+        var properties = new ErpKingdeeProperties();
+        properties.setBaseUrl("https://erp.example.com"); properties.setAcctId("acct");
+        properties.setUsername("user"); properties.setPassword("fixture"); properties.setLcid(2052);
+        when(config.getEffectiveProperties()).thenReturn(properties);
+        var first = row("A", "2");
+        var partial = row("B", "3");
+        var bad = row("B", "4"); bad.setSourceReadFailure("bad source quantity");
+        var last = row("C", "5");
+        when(client.fetchInventoryRows(properties)).thenReturn(List.of(first, partial, bad, last));
+        when(mapper.insert(any(ErpKingdeeInventoryListDO.class))).thenReturn(1);
+        assertEquals(2, service.syncAllWithUpdates().getCreatedCount());
+        var saved = ArgumentCaptor.forClass(ErpKingdeeInventoryListDO.class);
+        verify(mapper, times(2)).insert(saved.capture());
+        assertEquals(List.of("A", "C"), saved.getAllValues().stream().map(ErpKingdeeInventoryListDO::getMaterialNumber).toList());
+        verify(mapper, never()).selectList();
+    }
+
+    @Test void skipExistingAlsoRejectsWholeBadGroup() {
+        var service = new ErpKingdeeInventoryListServiceImpl();
+        configureExecutor(service);
+        var mapper = mock(ErpKingdeeInventoryListMapper.class);
+        var client = mock(ErpKingdeeInventoryClient.class);
+        var config = mock(ErpKingdeeConfigService.class);
+        ReflectionTestUtils.setField(service, "inventoryListMapper", mapper);
+        ReflectionTestUtils.setField(service, "inventoryClient", client);
+        ReflectionTestUtils.setField(service, "kingdeeConfigService", config);
+        var properties = new ErpKingdeeProperties();
+        properties.setBaseUrl("https://erp.example.com"); properties.setAcctId("acct");
+        properties.setUsername("user"); properties.setPassword("fixture"); properties.setLcid(2052);
+        when(config.getEffectiveProperties()).thenReturn(properties);
+        var first = row("A", "2");
+        var partial = row("B", "3");
+        var bad = row("B", "4"); bad.setSourceReadFailure("bad source quantity");
+        var last = row("C", "5");
+        when(client.fetchInventoryRows(properties)).thenReturn(List.of(first, partial, bad, last));
+        when(mapper.insert(any(ErpKingdeeInventoryListDO.class))).thenReturn(1);
+        assertEquals(2, service.syncAllSkipExisting().getCreatedCount());
+        var saved = ArgumentCaptor.forClass(ErpKingdeeInventoryListDO.class);
+        verify(mapper, times(2)).insert(saved.capture());
+        assertEquals(List.of("A", "C"), saved.getAllValues().stream().map(ErpKingdeeInventoryListDO::getMaterialNumber).toList());
+        verify(mapper, never()).selectList();
+    }
+
+    @Test void fatalDatabaseConnectionFailureStopsLaterGroups() {
+        var service = new ErpKingdeeInventoryListServiceImpl();
+        configureExecutor(service);
+        var mapper = mock(ErpKingdeeInventoryListMapper.class);
+        var client = mock(ErpKingdeeInventoryClient.class);
+        var config = mock(ErpKingdeeConfigService.class);
+        ReflectionTestUtils.setField(service, "inventoryListMapper", mapper);
+        ReflectionTestUtils.setField(service, "inventoryClient", client);
+        ReflectionTestUtils.setField(service, "kingdeeConfigService", config);
+        var properties = new ErpKingdeeProperties();
+        properties.setBaseUrl("https://erp.example.com"); properties.setAcctId("acct");
+        properties.setUsername("user"); properties.setPassword("fixture"); properties.setLcid(2052);
+        when(config.getEffectiveProperties()).thenReturn(properties);
+        when(client.fetchInventoryRows(properties)).thenReturn(List.of(row("A", "2"), row("B", "3"), row("C", "5")));
+        when(mapper.insert(any(ErpKingdeeInventoryListDO.class))).thenAnswer(call -> {
+            ErpKingdeeInventoryListDO record = call.getArgument(0);
+            if ("B".equals(record.getMaterialNumber()))
+                throw new org.springframework.dao.DataAccessResourceFailureException("connection lost");
+            return 1;
+        });
+        assertThrows(org.springframework.dao.DataAccessResourceFailureException.class, service::syncAllWithUpdates);
+        var saved = ArgumentCaptor.forClass(ErpKingdeeInventoryListDO.class);
+        verify(mapper, times(2)).insert(saved.capture());
+        assertEquals(List.of("A", "B"), saved.getAllValues().stream().map(ErpKingdeeInventoryListDO::getMaterialNumber).toList());
+        verify(mapper, never()).selectList();
+    }
+
+    private ErpKingdeeInventoryRow row(String material, String quantity) {
+        var row = new ErpKingdeeInventoryRow();
+        row.setStockOrgNumber("O"); row.setWarehouseNumber("W"); row.setMaterialNumber(material);
+        row.setLotNumber("L"); row.setUnitName("PCS"); row.setQuantity(new BigDecimal(quantity));
+        return row;
+    }
+
+    @Test void incrementalRefreshUsesCompleteSnapshotInsteadOfChangedQuantity() {
+        var service = new ErpKingdeeInventoryListServiceImpl();
+        configureExecutor(service);
+        var mapper = mock(ErpKingdeeInventoryListMapper.class);
+        var client = mock(ErpKingdeeInventoryClient.class);
+        var config = mock(ErpKingdeeConfigService.class);
+        ReflectionTestUtils.setField(service, "inventoryListMapper", mapper);
+        ReflectionTestUtils.setField(service, "inventoryClient", client);
+        ReflectionTestUtils.setField(service, "kingdeeConfigService", config);
+        var properties = mock(ErpKingdeeProperties.class);
+        when(config.getEffectiveProperties()).thenReturn(properties);
+        var start = java.time.LocalDateTime.of(2026, 11, 1, 0, 0);
+        var end = start.plusDays(1);
+        when(mapper.selectCount()).thenReturn(1L);
+        when(client.fetchInventoryRowsModifiedBetween(properties, start, end)).thenReturn(List.of(row("A", "2")));
+        when(client.fetchInventoryGroup(properties, "A", "O", "W")).thenReturn(List.of(row("A", "2"), row("A", "7")));
+        when(mapper.insert(any(ErpKingdeeInventoryListDO.class))).thenReturn(1);
+        assertEquals(1, service.syncModifiedBetween(start, end));
+        var saved = ArgumentCaptor.forClass(ErpKingdeeInventoryListDO.class);
+        verify(mapper).insert(saved.capture());
+        assertEquals(new BigDecimal("9"), saved.getValue().getQuantity());
+    }
+
+    @Test void rejectedCleanupPreservesAlreadyCommittedResult() {
+        var service = new ErpKingdeeInventoryListServiceImpl();
+        configureExecutor(service);
+        var mapper = mock(ErpKingdeeInventoryListMapper.class);
+        var client = mock(ErpKingdeeInventoryClient.class);
+        var config = mock(ErpKingdeeConfigService.class);
+        ReflectionTestUtils.setField(service, "inventoryListMapper", mapper);
+        ReflectionTestUtils.setField(service, "inventoryClient", client);
+        ReflectionTestUtils.setField(service, "kingdeeConfigService", config);
+        var properties = mock(ErpKingdeeProperties.class);
+        when(config.getEffectiveProperties()).thenReturn(properties);
+        when(client.fetchInventoryRows(properties)).thenReturn(List.of(row("A", "2")));
+        when(mapper.insert(any(ErpKingdeeInventoryListDO.class))).thenReturn(1);
+        when(mapper.selectList()).thenThrow(new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException("cleanup rejected"));
+        var result = service.syncAllWithUpdates();
+        assertNotNull(result);
+        assertEquals(1, result.getCreatedCount());
+        assertEquals(0, result.getUpdatedCount());
     }
 }

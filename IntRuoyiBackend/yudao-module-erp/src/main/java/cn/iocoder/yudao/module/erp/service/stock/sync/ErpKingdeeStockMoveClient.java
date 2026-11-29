@@ -7,6 +7,9 @@ import java.util.List;
 
 public interface ErpKingdeeStockMoveClient {
 
+    void streamMoves(ErpKingdeeProperties properties, LocalDateTime start, LocalDateTime end, String afterFid,
+                     java.util.function.Consumer<ErpKingdeeStockMove> sink);
+
     List<ErpKingdeeStockMove> fetchStockMoves(ErpKingdeeProperties properties);
 
     List<ErpKingdeeStockMove> fetchStockMovesModifiedBetween(ErpKingdeeProperties properties,

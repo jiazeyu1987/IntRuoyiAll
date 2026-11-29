@@ -6,6 +6,9 @@ import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeIncrementalQu
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
+import jakarta.annotation.Resource;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncFailures;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -37,6 +40,9 @@ import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCH
 @Component
 @RequiredArgsConstructor
 public class ErpKingdeeStockMoveClientImpl implements ErpKingdeeStockMoveClient {
+
+    @Resource
+    private ErpKingdeeSyncItemExecutor syncItemExecutor;
 
     private static final String FORM_ID = "STK_TransferDirect";
     private static final String AUTH_SERVICE =
@@ -79,8 +85,7 @@ public class ErpKingdeeStockMoveClientImpl implements ErpKingdeeStockMoveClient 
         properties.validateBaseConfig();
         String cookieHeader = login(properties);
         int startRow = 0;
-        Map<String, ErpKingdeeStockMove> moveMap = new LinkedHashMap<>();
-        Map<String, ErpKingdeeStockMove.Line> lineMap = new HashMap<>();
+        var snapshot = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.arrayNode();
         while (true) {
             int pageLimit = PAGE_LIMIT;
             JsonNode rows = executeBillQuery(properties, cookieHeader, startRow, pageLimit);
@@ -90,13 +95,13 @@ public class ErpKingdeeStockMoveClientImpl implements ErpKingdeeStockMoveClient 
             if (rows.isEmpty()) {
                 break;
             }
-            addRowsToMoves(rows, moveMap, lineMap, false);
+            snapshot.addAll((com.fasterxml.jackson.databind.node.ArrayNode) rows);
             if (rows.size() < pageLimit) {
                 break;
             }
             startRow += rows.size();
         }
-        return new ArrayList<>(moveMap.values());
+        return parseSnapshot(snapshot, false);
     }
 
     @Override
@@ -106,8 +111,7 @@ public class ErpKingdeeStockMoveClientImpl implements ErpKingdeeStockMoveClient 
         properties.validateBaseConfig();
         String cookieHeader = login(properties);
         int startRow = 0;
-        Map<String, ErpKingdeeStockMove> moveMap = new LinkedHashMap<>();
-        Map<String, ErpKingdeeStockMove.Line> lineMap = new HashMap<>();
+        var snapshot = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.arrayNode();
         while (true) {
             JsonNode rows = executeIncrementalBillQuery(properties, cookieHeader, windowStart, windowEnd, startRow);
             if (!rows.isArray()) {
@@ -116,13 +120,86 @@ public class ErpKingdeeStockMoveClientImpl implements ErpKingdeeStockMoveClient 
             if (rows.isEmpty()) {
                 break;
             }
-            addRowsToMoves(rows, moveMap, lineMap, true);
+            snapshot.addAll((com.fasterxml.jackson.databind.node.ArrayNode) rows);
             if (rows.size() < PAGE_LIMIT) {
                 break;
             }
             startRow += rows.size();
         }
-        return new ArrayList<>(moveMap.values());
+        return parseSnapshot(snapshot, true);
+    }
+
+    private List<ErpKingdeeStockMove> parseSnapshot(JsonNode rows, boolean incremental) {
+        Map<String, com.fasterxml.jackson.databind.node.ArrayNode> groups = new LinkedHashMap<>();
+        Map<String, JsonNode> identities = new HashMap<>();
+        for (JsonNode row : rows) {
+            if (!row.isArray() || row.size() != (incremental ? INCREMENTAL_FIELD_COUNT : FIELD_COUNT))
+                throw new IllegalStateException("STK_TransferDirect row field count mismatch");
+            if (incremental) parseDateTime(requiredText(row, 20, MODIFY_TIME_FIELD), MODIFY_TIME_FIELD);
+            String fid = requiredText(row, 0, "FID");
+            String entry = requiredText(row, 7, "FBillEntry_FEntryID");
+            JsonNode previous = identities.putIfAbsent(fid + "|" + entry, row);
+            if (previous != null && !previous.equals(row)) throw new IllegalStateException(
+                    "STK_TransferDirect conflicting duplicate entry: FID=" + fid + ", FEntryID=" + entry);
+            groups.computeIfAbsent(fid, key -> com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.arrayNode()).add(row);
+        }
+        List<ErpKingdeeStockMove> result = new ArrayList<>();
+        for (var group : groups.entrySet()) {
+            Map<String, ErpKingdeeStockMove> moves = new LinkedHashMap<>();
+            try {
+                addRowsToMoves(group.getValue(), moves, new HashMap<>(), incremental);
+            } catch (RuntimeException error) {
+                if (!ErpKingdeeSyncFailures.isRecordFailure(error)) throw error;
+                syncItemExecutor.rejectRead(group.getKey(), optionalText(group.getValue().get(0), 1), "parse", error);
+                continue;
+            }
+            result.addAll(moves.values());
+        }
+        return result;
+    }
+
+    @Override
+    public void streamMoves(ErpKingdeeProperties properties, LocalDateTime start, LocalDateTime end,
+                                   String afterFid, java.util.function.Consumer<ErpKingdeeStockMove> sink) {
+        properties.validateBaseConfig();
+        java.util.Objects.requireNonNull(end, "stock move sync requires a fixed upper bound");
+        if (afterFid != null && !afterFid.matches("[1-9][0-9]*")) throw new IllegalStateException("Invalid stock move cursor");
+        String session = login(properties);
+        int limit = PAGE_LIMIT;
+        if (limit < 1) throw new IllegalStateException("Invalid stock move query limit");
+        String approved = "(FBillNo <> '')";
+        Map<String, Object> scope = start == null ? Map.of("FormId", FORM_ID,
+                "FieldKeys", "FID,FModifyDate", "FilterString", approved + " and FModifyDate < '"
+                        + end.format(DATE_TIME_FORMATTER) + "'", "StartRow", 0)
+                : ErpKingdeeIncrementalQuerySpec.builder().formId(FORM_ID)
+                        .fieldKeys("FID,FModifyDate").baseFilter(approved).limit(limit).build().toQuery(start, end);
+        long cursor = afterFid == null ? 0 : Long.parseLong(afterFid);
+        while (true) {
+            var doc = cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeOrderWindowReader.readAfter(scope, limit, FORM_ID,
+                    approved, INCREMENTAL_FIELD_KEYS, "FBillEntry_FEntryID", 7, 20,
+                    query -> postQuery(properties, session, query, FORM_ID), true, cursor, true);
+            if (!doc.failures().isEmpty()) {
+                var failure = doc.failures().get(0);
+                syncItemExecutor.rejectReadAndAdvance(failure.fid(), null, "read",
+                        new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException(
+                                "stock move changed during read", failure.cause()));
+                cursor = Long.parseLong(failure.fid());
+                continue;
+            }
+            if (doc.rows().isEmpty()) return;
+            String fid = requiredText(doc.rows().get(0), 0, "FID");
+            Map<String, ErpKingdeeStockMove> moves = new LinkedHashMap<>();
+            try {
+                addRowsToMoves(doc.rows(), moves, new HashMap<>(), true);
+            } catch (RuntimeException error) {
+                if (!ErpKingdeeSyncFailures.isRecordFailure(error)) throw error;
+                syncItemExecutor.rejectReadAndAdvance(fid, optionalText(doc.rows().get(0), 1), "parse", error);
+                cursor = Long.parseLong(fid);
+                continue;
+            }
+            sink.accept(moves.get(fid));
+            cursor = Long.parseLong(fid);
+        }
     }
 
     private String login(ErpKingdeeProperties properties) {

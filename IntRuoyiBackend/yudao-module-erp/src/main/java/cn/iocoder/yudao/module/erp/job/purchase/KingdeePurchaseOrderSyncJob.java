@@ -18,14 +18,36 @@ import java.util.concurrent.atomic.AtomicReference;
 
 @Component("kingdeePurchaseOrderSyncJob")
 @RequiredArgsConstructor
-public class KingdeePurchaseOrderSyncJob implements JobHandler, ErpKingdeeFullSyncHandler {
+public class KingdeePurchaseOrderSyncJob implements JobHandler, ErpKingdeeFullSyncHandler, cn.iocoder.yudao.module.erp.service.sync.admin.ErpKingdeeResumableSyncHandler {
 
     private final ErpKingdeePurchaseOrderSyncService purchaseOrderSyncService;
     private final ErpKingdeeSyncRuntimeService syncRuntimeService;
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService checkpointService;
+
     @Override
-    @TenantJob
+    public String executeResume(Long runId) {
+        var checkpoint = java.util.Objects.requireNonNull(checkpointService.get(runId), "Missing checkpoint");
+        boolean update = "FULL_UPDATE".equals(checkpoint.getMode());
+        if (!update && !"WINDOW_SKIP".equals(checkpoint.getMode())) throw new IllegalArgumentException("Invalid checkpoint mode");
+        syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder().syncType(ErpKingdeeSyncTypeEnum.PURCHASE_ORDER)
+                .triggerType(ErpKingdeeSyncTriggerTypeEnum.FULL).resumeRunId(runId).pageTransactions(true).build(), context -> {
+            var result = purchaseOrderSyncService.syncCheckpoint(runId, update ? null : context.getWindowStart(), context.getWindowEnd());
+            return ErpKingdeeSyncRunResult.success(update ? context.getWindowEnd() : null,
+                    result.getCreatedCount(), result.getUpdatedCount(), result.getSkippedCount(), 0);
+        });
+        return "Resumed order sync: " + runId;
+    }
+
+    @Override
+    @TenantJob(failOnError = true)
     public String execute(String param) {
+        if (param != null && param.startsWith(RESUME_SYNC_JOB_PREFIX)) {
+            String id = param.substring(RESUME_SYNC_JOB_PREFIX.length());
+            if (!id.matches("[1-9][0-9]*")) throw new IllegalArgumentException("Invalid resume run ID");
+            return executeResume(Long.valueOf(id));
+        }
         if (param != null && param.startsWith(WINDOW_SYNC_JOB_PREFIX)) {
             return executeWindowSync(param);
         }
@@ -36,8 +58,9 @@ public class KingdeePurchaseOrderSyncJob implements JobHandler, ErpKingdeeFullSy
         AtomicReference<ErpKingdeePurchaseOrderSyncResult> resultReference = new AtomicReference<>();
         syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
                 .syncType(ErpKingdeeSyncTypeEnum.PURCHASE_ORDER)
+                .pageTransactions(true)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
-                .windowEnd(windowEnd)
+                .windowEnd(windowEnd.withNano(0))
                 .build(), context -> {
             ErpKingdeePurchaseOrderSyncResult result = purchaseOrderSyncService.syncPurchaseOrdersModifiedBetween(
                     context.getWindowStart(), context.getWindowEnd());
@@ -61,13 +84,13 @@ public class KingdeePurchaseOrderSyncJob implements JobHandler, ErpKingdeeFullSy
         AtomicReference<ErpKingdeePurchaseOrderSyncResult> resultReference = new AtomicReference<>();
         syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
                 .syncType(ErpKingdeeSyncTypeEnum.PURCHASE_ORDER)
+                .pageTransactions(true)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.FULL)
                 .forceInitialWindowStart(windowStart != null)
-                .initialWindowStart(windowStart)
-                .windowEnd(windowEnd)
+                .initialWindowStart(windowStart == null ? null : windowStart.withNano(0))
+                .windowEnd(windowEnd.withNano(0))
                 .build(), context -> {
-            ErpKingdeePurchaseOrderSyncResult result = windowStart == null ? purchaseOrderSyncService.syncAllWithUpdates()
-                    : purchaseOrderSyncService.syncPurchaseOrdersFullSkipExisting(windowStart, windowEnd);
+            ErpKingdeePurchaseOrderSyncResult result = purchaseOrderSyncService.syncCheckpoint(context.getRunId(), windowStart == null ? null : context.getWindowStart(), context.getWindowEnd());
             resultReference.set(result);
             return ErpKingdeeSyncRunResult.success(windowStart == null ? context.getWindowEnd() : null,
                     result.getCreatedCount(), result.getUpdatedCount(), result.getSkippedCount(), 0);

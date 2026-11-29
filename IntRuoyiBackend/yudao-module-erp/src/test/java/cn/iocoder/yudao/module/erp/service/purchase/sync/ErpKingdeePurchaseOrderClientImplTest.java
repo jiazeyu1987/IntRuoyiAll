@@ -18,6 +18,24 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class ErpKingdeePurchaseOrderClientImplTest {
 
     @Test
+    void batchDiscardsChangedPurchaseAndContinuesToLaterOrder() {
+        var rest = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(rest).build();
+        server.expect(requestTo(containsString("ValidateUser")))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "session=test"));
+        for (String response : List.of("[[1,\"v1\"]]", "[]", "[]", "[[2,\"v1\"]]", "[]", "[]", "[]")) {
+            server.expect(requestTo(containsString("ExecuteBillQuery")))
+                    .andRespond(withSuccess(response, MediaType.APPLICATION_JSON));
+        }
+        var batch = new ErpKingdeePurchaseOrderClientImpl(rest)
+                .fetchPurchaseOrderBatch(buildConfiguredProperties(), true, null, null);
+        assertEquals(0, batch.orders().size());
+        assertEquals(List.of("1", "2"), batch.failures().stream().map(ErpKingdeePurchaseOrderReadResult.Failure::fid).toList());
+        server.verify();
+    }
+
+    @Test
     void sourceDraftWithUnselectedSupplierMaterialAndUnitsIsRetained() {
         var rest = new RestTemplate();
         var server = MockRestServiceServer.bindTo(rest).build();

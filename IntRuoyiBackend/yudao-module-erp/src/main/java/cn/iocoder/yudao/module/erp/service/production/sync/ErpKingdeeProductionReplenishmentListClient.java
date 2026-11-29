@@ -15,4 +15,6 @@ public interface ErpKingdeeProductionReplenishmentListClient {
 
 
     List<ErpKingdeeProductionReplenishmentList> fetchByCode(ErpKingdeeProperties properties, String code);
+    void forEachAfter(ErpKingdeeProperties properties, LocalDateTime start, LocalDateTime end, boolean recent,
+                      long cursor, java.util.function.Consumer<ErpKingdeeProductionReplenishmentList> consume);
 }

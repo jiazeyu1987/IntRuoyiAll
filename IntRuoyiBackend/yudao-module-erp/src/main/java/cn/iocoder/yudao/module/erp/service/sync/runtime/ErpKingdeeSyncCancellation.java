@@ -67,7 +67,11 @@ public class ErpKingdeeSyncCancellation {
     @org.springframework.transaction.annotation.Transactional(
             propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW, readOnly = true)
     public void check(Long runId) {
-        if (isRequested(runId)) throw new CancellationException("同步任务已按删除请求停止");
+        Execution execution = executions.get(runId);
+        if (execution != null && execution.requested) throw new CancellationException("同步任务已按删除请求停止");
+        ErpKingdeeSyncRunDO run = runMapper.selectById(runId);
+        if (run != null && Integer.valueOf(50).equals(run.getStatus())) throw new CancellationException("同步任务已请求暂停");
+        if (run != null && Integer.valueOf(40).equals(run.getStatus())) throw new CancellationException("同步任务已按删除请求停止");
     }
 
     public void unregister(Long runId) {

@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCommand;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncContext;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRuntimeService;
 import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncTask;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListOrderSyncReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.kingdee.MesKingdeeProductionMaterialListSyncRespVO;
@@ -86,7 +87,7 @@ class MesKingdeeProductionMaterialListControllerTest {
         Method method = MesKingdeeProductionMaterialListController.class
                 .getDeclaredMethod("syncKingdeeProductionMaterialList");
         assertArrayEquals(new String[]{"/sync-kingdee"}, method.getAnnotation(PostMapping.class).value());
-        assertEquals("@ss.hasAnyPermissions('mes:pro-work-order:create', 'mes:pro-schedule-order:create')",
+        assertEquals("@ss.hasPermission('erp:data-material:operate')",
                 method.getAnnotation(PreAuthorize.class).value());
     }
 
@@ -96,6 +97,17 @@ class MesKingdeeProductionMaterialListControllerTest {
         syncResult.addUpdated(4491L);
         when(productionMaterialListSyncService.syncByProductionOrderNos(List.of("SMART-SCHED-20260630-RERUN9-MO")))
                 .thenReturn(syncResult);
+        when(kingdeeSyncRuntimeService.executeSync(any(), any())).thenAnswer(invocation -> {
+            ErpKingdeeSyncCommand command = invocation.getArgument(0);
+            assertTrue(command.isPageTransactions());
+            assertNull(command.getTargetCode());
+            assertNotNull(command.getWindowEnd());
+            assertEquals(ErpKingdeeSyncTriggerTypeEnum.MANUAL, command.getTriggerType());
+            ErpKingdeeSyncRunResult result = ((ErpKingdeeSyncTask) invocation.getArgument(1))
+                    .run(ErpKingdeeSyncContext.builder().build());
+            assertNull(result.getWatermarkTime());
+            return result;
+        });
         MesKingdeeProductionMaterialListOrderSyncReqVO reqVO = new MesKingdeeProductionMaterialListOrderSyncReqVO();
         reqVO.setProductionOrderNos(List.of("SMART-SCHED-20260630-RERUN9-MO"));
 
@@ -116,7 +128,7 @@ class MesKingdeeProductionMaterialListControllerTest {
                         MesKingdeeProductionMaterialListOrderSyncReqVO.class);
         assertArrayEquals(new String[]{"/sync-kingdee-by-production-order-nos"},
                 method.getAnnotation(PostMapping.class).value());
-        assertEquals("@ss.hasAnyPermissions('mes:pro-work-order:create', 'mes:pro-schedule-order:create')",
+        assertEquals("@ss.hasPermission('erp:data-material:operate')",
                 method.getAnnotation(PreAuthorize.class).value());
     }
 }

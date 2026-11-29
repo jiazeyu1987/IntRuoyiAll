@@ -18,14 +18,23 @@ import java.util.concurrent.atomic.AtomicReference;
 
 @Component("kingdeeBomSyncJob")
 @RequiredArgsConstructor
-public class KingdeeBomSyncJob implements JobHandler, ErpKingdeeFullSyncHandler {
+public class KingdeeBomSyncJob implements JobHandler, ErpKingdeeFullSyncHandler, cn.iocoder.yudao.module.erp.service.sync.admin.ErpKingdeeResumableSyncHandler {
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService checkpointService;
+
+    @Override public boolean supportsAutomaticRetry() { return false; }
 
     private final MesKingdeeBomListService bomListService;
     private final ErpKingdeeSyncRuntimeService syncRuntimeService;
 
     @Override
-    @TenantJob
+    @TenantJob(failOnError = true)
     public String execute(String param) {
+        if (param != null && param.startsWith(RESUME_SYNC_JOB_PREFIX)) {
+            String id = param.substring(RESUME_SYNC_JOB_PREFIX.length());
+            if (!id.matches("[1-9][0-9]*")) throw new IllegalArgumentException("续传任务编号无效");
+            return executeResume(Long.valueOf(id));
+        }
         if (param != null && param.startsWith(WINDOW_SYNC_JOB_PREFIX)) {
             return executeWindowSync(param);
         }
@@ -36,6 +45,7 @@ public class KingdeeBomSyncJob implements JobHandler, ErpKingdeeFullSyncHandler 
         AtomicReference<Integer> resultReference = new AtomicReference<>();
         syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
                 .syncType(ErpKingdeeSyncTypeEnum.BOM)
+                .pageTransactions(true)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
                 .windowEnd(windowEnd)
                 .build(), context -> {
@@ -45,6 +55,22 @@ public class KingdeeBomSyncJob implements JobHandler, ErpKingdeeFullSyncHandler 
             return ErpKingdeeSyncRunResult.success(context.getWindowEnd(), 0, syncedBomListCount, 0, 0);
         });
         return String.format("ERP BOM sync: bomLines=%d", resultReference.get());
+    }
+
+    @Override
+    public String executeResume(Long runId) {
+        if (runId == null || runId <= 0) throw new IllegalArgumentException("续传任务编号无效");
+        var checkpoint = java.util.Objects.requireNonNull(checkpointService.get(runId), "同步断点不存在");
+        boolean update = "FULL_UPDATE".equals(checkpoint.getMode());
+        if (!update && !"WINDOW_SKIP".equals(checkpoint.getMode())) throw new IllegalArgumentException("不支持的续传模式");
+        syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
+                .syncType(ErpKingdeeSyncTypeEnum.BOM)
+                .triggerType(ErpKingdeeSyncTriggerTypeEnum.FULL).pageTransactions(true).resumeRunId(runId).build(), context -> {
+            var result = bomListService.syncCheckpointed(context.getRunId(), update ? null : context.getWindowStart(), context.getWindowEnd(), !update);
+            return ErpKingdeeSyncRunResult.success(update ? context.getWindowEnd() : null,
+                    result.getCreatedCount(), result.getUpdatedCount(), result.getSkippedCount(), 0);
+        });
+        return "ERP BOM resumed: runId=" + runId;
     }
 
     @Override
@@ -58,13 +84,13 @@ public class KingdeeBomSyncJob implements JobHandler, ErpKingdeeFullSyncHandler 
         AtomicReference<MesKingdeeBomListSyncResult> resultReference = new AtomicReference<>();
         syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
                 .syncType(ErpKingdeeSyncTypeEnum.BOM)
+                .pageTransactions(true)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.FULL)
                 .forceInitialWindowStart(windowStart != null)
-                .initialWindowStart(windowStart)
-                .windowEnd(windowEnd)
+                .initialWindowStart(windowStart == null ? null : windowStart.withNano(0))
+                .windowEnd(windowEnd.withNano(0))
                 .build(), context -> {
-            MesKingdeeBomListSyncResult result = windowStart == null ? bomListService.syncAllWithUpdates()
-                    : bomListService.syncAllSkipExisting(windowStart, windowEnd);
+            MesKingdeeBomListSyncResult result = bomListService.syncCheckpointed(context.getRunId(), windowStart == null ? null : context.getWindowStart(), context.getWindowEnd(), windowStart != null);
             resultReference.set(result);
             return ErpKingdeeSyncRunResult.success(windowStart == null ? context.getWindowEnd() : null, result.getCreatedCount(),
                     result.getUpdatedCount(), result.getSkippedCount(), 0);

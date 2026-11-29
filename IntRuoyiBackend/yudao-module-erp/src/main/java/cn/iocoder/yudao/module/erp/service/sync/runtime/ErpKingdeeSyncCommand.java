@@ -14,6 +14,7 @@ public class ErpKingdeeSyncCommand {
     private ErpKingdeeSyncTypeEnum syncType;
     private ErpKingdeeSyncTriggerTypeEnum triggerType;
     private String targetCode;
+    private Long resumeRunId;
     /** The task commits each page and its progress together, using the run id from its context. */
     private boolean pageTransactions;
     private boolean forceInitialWindowStart;

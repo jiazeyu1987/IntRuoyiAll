@@ -16,6 +16,8 @@ import cn.iocoder.yudao.module.erp.service.stock.sync.ErpKingdeeStockMove;
 import cn.iocoder.yudao.module.erp.service.stock.sync.ErpKingdeeStockMoveClient;
 import cn.iocoder.yudao.module.erp.service.stock.sync.ErpKingdeeStockMoveSyncResult;
 import jakarta.annotation.Resource;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -40,6 +42,9 @@ public class ErpKingdeeStockMoveListServiceImpl implements ErpKingdeeStockMoveLi
     @Resource
     private ErpKingdeeStockMoveListItemMapper stockMoveListItemMapper;
 
+    @Resource
+    private ErpKingdeeSyncItemExecutor syncItemExecutor;
+
     @Override
     public PageResult<ErpKingdeeStockMoveRespVO> getPage(ErpKingdeeStockMovePageReqVO pageReqVO) {
         PageResult<ErpKingdeeStockMoveListDO> pageResult = stockMoveListMapper.selectPage(pageReqVO);
@@ -60,7 +65,6 @@ public class ErpKingdeeStockMoveListServiceImpl implements ErpKingdeeStockMoveLi
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeStockMoveSyncResult syncAll() {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         properties.validateBaseConfig();
@@ -68,13 +72,11 @@ public class ErpKingdeeStockMoveListServiceImpl implements ErpKingdeeStockMoveLi
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeStockMoveSyncResult syncAllSkipExisting() {
         return syncAllSkipExisting(null, null);
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeStockMoveSyncResult syncAllSkipExisting(LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         properties.validateBaseConfig();
@@ -83,7 +85,6 @@ public class ErpKingdeeStockMoveListServiceImpl implements ErpKingdeeStockMoveLi
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeStockMoveSyncResult syncModifiedBetween(LocalDateTime windowStart, LocalDateTime windowEnd) {
         if (stockMoveListMapper.selectCount() == 0) {
             return syncAll();
@@ -97,24 +98,54 @@ public class ErpKingdeeStockMoveListServiceImpl implements ErpKingdeeStockMoveLi
         LocalDateTime now = LocalDateTime.now();
         ErpKingdeeStockMoveSyncResult result = new ErpKingdeeStockMoveSyncResult();
         for (ErpKingdeeStockMove stockMove : stockMoves) {
-            ErpKingdeeStockMoveListDO existing = stockMoveListMapper.selectBySource(
-                    ErpKingdeeStockMove.FORM_ID, stockMove.getFid());
-            ErpKingdeeStockMoveListDO record = buildRecord(stockMove, now);
-            if (skipExisting && existing != null) {
-                result.addSkipped();
-                continue;
-            }
-            if (existing == null) {
-                stockMoveListMapper.insert(record);
-                result.addCreated();
-            } else {
-                record.setId(existing.getId());
-                stockMoveListMapper.updateById(record);
-                result.addUpdated();
-            }
-            upsertItems(record.getId(), stockMove, now);
+            persist(stockMove, now, skipExisting, false, result);
         }
         return result;
+    }
+
+    @Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService checkpoints;
+
+    @Override
+    public ErpKingdeeStockMoveSyncResult syncCheckpointed(Long runId, LocalDateTime start, LocalDateTime end, boolean skip) {
+        var properties = kingdeeConfigService.getEffectiveProperties();
+        properties.validateBaseConfig();
+        String fingerprint = cn.hutool.crypto.digest.DigestUtil.sha256Hex(JsonUtils.toJsonString(
+                java.util.Arrays.asList("STK_TransferDirect:v1", properties.getBaseUrl(), properties.getAcctId(),
+                        properties.getUsername(), properties.getLcid(), start, end)));
+        var checkpoint = checkpoints.open(runId, fingerprint, skip ? "WINDOW_SKIP" : "FULL_UPDATE");
+        var result = new ErpKingdeeStockMoveSyncResult();
+        if (Boolean.TRUE.equals(checkpoint.getExhausted())) return result;
+        stockMoveClient.streamMoves(properties, start, end, checkpoint.getCursor(),
+                move -> persist(move, LocalDateTime.now(), skip, true, result));
+        checkpoints.finish(runId);
+        return result;
+    }
+
+    private void persist(ErpKingdeeStockMove stockMove, LocalDateTime now, boolean skipExisting, boolean advance,
+                         ErpKingdeeStockMoveSyncResult result) {
+        java.util.function.Supplier<Integer> write = () -> {
+            ErpKingdeeStockMoveListDO existing = stockMoveListMapper.selectBySource(
+                    ErpKingdeeStockMove.FORM_ID, stockMove.getFid());
+            if (skipExisting && existing != null) return 2;
+            ErpKingdeeStockMoveListDO record = buildRecord(stockMove, now);
+            if (existing == null) stockMoveListMapper.insert(record);
+            else {
+                record.setId(existing.getId());
+                stockMoveListMapper.updateById(record);
+            }
+            upsertItems(record.getId(), stockMove, now);
+            return existing == null ? 0 : 1;
+        };
+        java.util.function.Function<Integer, ErpKingdeeSyncRunResult> counts = kind -> ErpKingdeeSyncRunResult.success(
+                null, kind == 0 ? 1 : 0, kind == 1 ? 1 : 0, kind == 2 ? 1 : 0, 0);
+        var outcome = advance ? syncItemExecutor.executeAndAdvance(stockMove.getFid(), stockMove.getBillNo(), "persist", write, counts)
+                : syncItemExecutor.execute(stockMove.getFid(), stockMove.getBillNo(), "persist", write, counts);
+        if (outcome.succeeded()) {
+            if (outcome.value() == 0) result.addCreated();
+            else if (outcome.value() == 1) result.addUpdated();
+            else result.addSkipped();
+        }
     }
 
     private ErpKingdeeStockMoveListDO buildRecord(ErpKingdeeStockMove stockMove, LocalDateTime now) {

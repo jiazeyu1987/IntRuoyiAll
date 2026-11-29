@@ -17,6 +17,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.*;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -33,12 +35,23 @@ class MesErpCodeSyncServiceTest {
     @Mock private MesKingdeeProductionOrderSyncService orders;
     @Mock private MesKingdeeItemSyncService items;
     @Mock private ErpKingdeeSaleOrderSyncService sales;
+    @Mock private ErpKingdeeSyncRuntimeService runtime;
     private MesErpCodeSyncService service;
 
     @BeforeEach
     void setUp() {
         service = new MesErpCodeSyncService(products, stocks, inventory, bom, materials,
                 picks, replenishments, orders, items, sales);
+        ReflectionTestUtils.setField(service, "kingdeeSyncRuntimeService", runtime);
+        lenient().when(runtime.executeSync(any(), any())).thenAnswer(invocation -> {
+            ErpKingdeeSyncCommand command = invocation.getArgument(0);
+            assertTrue(command.isPageTransactions());
+            assertNotNull(command.getTargetCode());
+            ErpKingdeeSyncRunResult result = ((ErpKingdeeSyncTask) invocation.getArgument(1))
+                    .run(ErpKingdeeSyncContext.builder().build());
+            assertNull(result.getWatermarkTime());
+            return result;
+        });
     }
 
     @Test

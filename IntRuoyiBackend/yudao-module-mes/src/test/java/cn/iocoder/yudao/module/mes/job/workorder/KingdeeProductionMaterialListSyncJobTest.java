@@ -62,7 +62,7 @@ class KingdeeProductionMaterialListSyncJobTest {
         ArgumentCaptor<ErpKingdeeSyncCommand> commandCaptor = ArgumentCaptor.forClass(ErpKingdeeSyncCommand.class);
         verify(runtimeService).executeSync(commandCaptor.capture(), any(ErpKingdeeSyncTask.class));
         assertEquals(ErpKingdeeSyncTypeEnum.PRODUCTION_MATERIAL_LIST, commandCaptor.getValue().getSyncType());
-        Assertions.assertFalse(commandCaptor.getValue().isPageTransactions());
+        Assertions.assertTrue(commandCaptor.getValue().isPageTransactions());
         verify(syncService).syncModifiedBetween(windowStart, windowEnd);
     }
 
@@ -104,6 +104,84 @@ class KingdeeProductionMaterialListSyncJobTest {
         assertTrue(output.contains("updated=1"));
         verify(syncService).syncAllWithUpdates(91L);
         verify(syncService, never()).syncModifiedBetween(any(), any());
+    }
+
+    @Test
+    void resumeFullUpdateReusesRunAndOriginalWatermark() {
+        assertResumeMode("FULL_UPDATE", true);
+    }
+
+    @Test
+    void resumeWindowSkipUsesOriginalWindowWithoutWatermark() {
+        assertResumeMode("WINDOW_SKIP", false);
+    }
+
+    private void assertResumeMode(String mode, boolean update) {
+        var sync = mock(MesKingdeeProductionMaterialListSyncService.class);
+        var runtime = mock(ErpKingdeeSyncRuntimeService.class);
+        var checkpoints = mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService.class);
+        var job = new KingdeeProductionMaterialListSyncJob(sync, runtime);
+        org.springframework.test.util.ReflectionTestUtils.setField(job, "checkpointService", checkpoints);
+        when(checkpoints.get(91L)).thenReturn(cn.iocoder.yudao.module.erp.dal.dataobject.sync.ErpKingdeeSyncCheckpointDO
+                .builder().mode(mode).build());
+        var start = LocalDateTime.of(2026, 11, 20, 8, 0);
+        var end = LocalDateTime.of(2026, 11, 29, 9, 0);
+        var result = cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult.success(null, 2, 3, 4, 0);
+        if (update) when(sync.syncAllWithUpdates(91L)).thenReturn(result);
+        else when(sync.syncAllSkipExisting(91L, start, end)).thenReturn(result);
+        when(runtime.executeSync(any(), any())).thenAnswer(invocation -> {
+            var command = invocation.<ErpKingdeeSyncCommand>getArgument(0);
+            assertEquals(91L, command.getResumeRunId());
+            assertEquals(ErpKingdeeSyncTriggerTypeEnum.FULL, command.getTriggerType());
+            assertEquals(ErpKingdeeSyncTypeEnum.PRODUCTION_MATERIAL_LIST, command.getSyncType());
+            assertTrue(command.isPageTransactions());
+            var saved = invocation.<ErpKingdeeSyncTask>getArgument(1).run(ErpKingdeeSyncContext.builder()
+                    .runId(91L).windowStart(start).windowEnd(end).build());
+            assertEquals(update ? end : null, saved.getWatermarkTime());
+            assertEquals(2, saved.getCreatedCount());
+            return saved;
+        });
+        job.execute("RESUME_SYNC|91");
+        verify(runtime).executeSync(any(), any());
+        if (update) verify(sync).syncAllWithUpdates(91L);
+        else verify(sync).syncAllSkipExisting(91L, start, end);
+        verify(sync, never()).syncModifiedBetween(any(), any());
+    }
+
+    @Test
+    void invalidResumeIdsAndUnknownModeNeverStartRuntime() {
+        var sync = mock(MesKingdeeProductionMaterialListSyncService.class);
+        var runtime = mock(ErpKingdeeSyncRuntimeService.class);
+        var checkpoints = mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService.class);
+        var job = new KingdeeProductionMaterialListSyncJob(sync, runtime);
+        org.springframework.test.util.ReflectionTestUtils.setField(job, "checkpointService", checkpoints);
+        for (String id : new String[]{"", "0", "-1", "+1", "01", "abc", "9223372036854775808"}) {
+            Assertions.assertThrows(IllegalArgumentException.class, () -> job.execute("RESUME_SYNC|" + id));
+        }
+        when(checkpoints.get(91L)).thenReturn(cn.iocoder.yudao.module.erp.dal.dataobject.sync.ErpKingdeeSyncCheckpointDO
+                .builder().mode("UNKNOWN").build());
+        Assertions.assertThrows(IllegalArgumentException.class, () -> job.executeResume(91L));
+        org.mockito.Mockito.verifyNoInteractions(runtime, sync);
+    }
+
+    @Test
+    void initialWindowIsFixedAtDatabaseSecondPrecision() {
+        var sync = mock(MesKingdeeProductionMaterialListSyncService.class);
+        var runtime = mock(ErpKingdeeSyncRuntimeService.class);
+        var job = new KingdeeProductionMaterialListSyncJob(sync, runtime);
+        var start = LocalDateTime.of(2026, 11, 20, 8, 0, 0, 123456789);
+        var end = LocalDateTime.of(2026, 11, 29, 9, 0, 0, 987654321);
+        when(sync.syncAllSkipExisting(91L, start.withNano(0), end.withNano(0))).thenReturn(
+                cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult.success(null, 0, 0, 0, 0));
+        when(runtime.executeSync(any(), any())).thenAnswer(invocation -> {
+            var command = invocation.<ErpKingdeeSyncCommand>getArgument(0);
+            assertEquals(start.withNano(0), command.getInitialWindowStart());
+            assertEquals(end.withNano(0), command.getWindowEnd());
+            return invocation.<ErpKingdeeSyncTask>getArgument(1).run(ErpKingdeeSyncContext.builder()
+                    .runId(91L).windowStart(command.getInitialWindowStart()).windowEnd(command.getWindowEnd()).build());
+        });
+        job.executeFullSync(start, end);
+        verify(sync).syncAllSkipExisting(91L, start.withNano(0), end.withNano(0));
     }
 
 }

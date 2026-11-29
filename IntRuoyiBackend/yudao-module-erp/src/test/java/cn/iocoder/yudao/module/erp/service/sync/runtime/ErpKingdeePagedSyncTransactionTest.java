@@ -71,7 +71,15 @@ class ErpKingdeePagedSyncTransactionTest {
             return sql.update("update sync_run set status=? where id=?", row.getStatus(), row.getId());
         });
         beans = new AnnotationConfigApplicationContext();
+        beans.registerBean(cn.iocoder.yudao.module.erp.service.config.ErpKingdeeSourceFingerprint.class,
+                () -> mock(cn.iocoder.yudao.module.erp.service.config.ErpKingdeeSourceFingerprint.class));
+        beans.registerBean(ErpKingdeeSyncCheckpointService.class,
+                () -> mock(ErpKingdeeSyncCheckpointService.class));
+        beans.registerBean(cn.iocoder.yudao.module.erp.dal.mysql.sync.ErpKingdeeSyncCheckpointMapper.class,
+                () -> mock(cn.iocoder.yudao.module.erp.dal.mysql.sync.ErpKingdeeSyncCheckpointMapper.class));
         beans.register(Transactions.class);
+        beans.registerBean(cn.iocoder.yudao.module.erp.dal.mysql.sync.ErpKingdeeSyncFailureMapper.class,
+                () -> mock(cn.iocoder.yudao.module.erp.dal.mysql.sync.ErpKingdeeSyncFailureMapper.class));
         beans.registerBean(DataSourceTransactionManager.class, () -> manager);
         beans.registerBean(ErpKingdeeSyncRuntimeTransactionService.class,
                 () -> new ErpKingdeeSyncRuntimeTransactionService(marks, runs));
@@ -118,6 +126,21 @@ class ErpKingdeePagedSyncTransactionTest {
         assertEquals(pages, sql.queryForObject("select count(*) from page_data", Integer.class));
         assertEquals(marks, sql.queryForObject("select count(*) from watermark", Integer.class));
         assertNull(ErpKingdeeOrderSyncContext.getRunId());
+    }
+
+    @Test
+    void sourceDocumentFailureKeepsCommittedOrdersWithoutAdvancingWatermark() {
+        var command = command(true);
+        command.setSyncType(ErpKingdeeSyncTypeEnum.SALE_ORDER);
+        var failure = new ErpKingdeeOrderBatchSyncFailure(java.util.List.of(
+                ErpKingdeeOrderSyncFailure.sourceRead("SaleOrder", "137202", null, 3,
+                        new IllegalStateException("no matching details"))));
+        assertSame(failure, assertThrows(ErpKingdeeOrderBatchSyncFailure.class,
+                () -> runtime.executeSync(command, context -> {
+                    pages(context);
+                    throw failure;
+                })));
+        checkStored(30, 2, 0);
     }
 
     @Test

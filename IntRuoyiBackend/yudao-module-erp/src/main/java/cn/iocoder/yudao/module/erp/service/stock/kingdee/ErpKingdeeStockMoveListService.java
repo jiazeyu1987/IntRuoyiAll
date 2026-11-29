@@ -11,6 +11,8 @@ public interface ErpKingdeeStockMoveListService {
 
     PageResult<ErpKingdeeStockMoveRespVO> getPage(ErpKingdeeStockMovePageReqVO pageReqVO);
 
+    ErpKingdeeStockMoveSyncResult syncCheckpointed(Long runId, LocalDateTime start, LocalDateTime end, boolean skip);
+
     ErpKingdeeStockMoveSyncResult syncAll();
 
     ErpKingdeeStockMoveSyncResult syncAllSkipExisting();

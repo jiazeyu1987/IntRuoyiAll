@@ -4,6 +4,9 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
+import jakarta.annotation.Resource;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor;
+import cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpEntity;
@@ -55,6 +58,9 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final DateTimeFormatter ISO_DATE_TIME_FORMATTER = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
 
+    @Resource
+    private ErpKingdeeSyncItemExecutor itemExecutor;
+
     @Qualifier("erpKingdeeRestTemplate")
     private final RestTemplate restTemplate;
 
@@ -76,6 +82,7 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
                     (System.nanoTime() - started) / 1_000_000);
             int pageLimit = Math.min(PAGE_LIMIT, properties.getProduct().getQueryLimit());
             List<ErpKingdeeMaterial> materials = new ArrayList<>();
+        java.util.Set<String> rejectedCodes = new LinkedHashSet<>();
             while (true) {
                 page++;
                 stage = "page-request";
@@ -95,7 +102,7 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
                     break;
                 }
                 for (JsonNode row : rows) {
-                    materials.add(buildMaterial(row));
+                    collectMaterial(row, false, materials, rejectedCodes);
                 }
                 startRow += rows.size();
             }
@@ -116,11 +123,13 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
                                                                   LocalDateTime windowEnd) {
         properties.validateProductSyncConfig();
         String cookieHeader = login(properties);
-        int startRow = 0;
+        String sourceId = null;
+        java.util.Set<String> seenSourceIds = new java.util.HashSet<>();
         int pageLimit = Math.min(PAGE_LIMIT, properties.getProduct().getQueryLimit());
         List<ErpKingdeeMaterial> materials = new ArrayList<>();
+        java.util.Set<String> rejectedCodes = new LinkedHashSet<>();
         while (true) {
-            JsonNode rows = executeIncrementalBillQuery(properties, cookieHeader, windowStart, windowEnd, startRow,
+            JsonNode rows = executeIncrementalBillQuery(properties, cookieHeader, windowStart, windowEnd, sourceId,
                     pageLimit);
             if (!rows.isArray()) {
                 throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "BD_MATERIAL response is not an array");
@@ -129,9 +138,11 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
                 break;
             }
             for (JsonNode row : rows) {
-                materials.add(buildIncrementalMaterial(row));
+                sourceId = ErpKingdeeSourceIdCursor.advance(row, 9, sourceId);
+                if (!seenSourceIds.add(sourceId)) throw new IllegalStateException("Kingdee source ID repeated");
+                collectMaterial(row, true, materials, rejectedCodes);
             }
-            startRow += rows.size();
+
         }
         return materials;
     }
@@ -148,15 +159,49 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
             return List.of();
         }
         String cookieHeader = login(properties);
-        JsonNode rows = executeMaterialNumbersBillQuery(properties, cookieHeader, normalizedNumbers);
+        JsonNode rows = executeMaterialNumbersBillQuery(properties, cookieHeader, normalizedNumbers, normalizedNumbers.size());
         if (!rows.isArray()) {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "BD_MATERIAL by numbers response is not an array");
         }
         List<ErpKingdeeMaterial> materials = new ArrayList<>();
+        java.util.Set<String> rejectedCodes = new LinkedHashSet<>();
         for (JsonNode row : rows) {
-            materials.add(buildIncrementalMaterial(row));
+            collectMaterial(row, true, materials, rejectedCodes);
         }
         return materials;
+    }
+
+    @Override
+    public ErpKingdeeMaterial fetchUniqueMaterialByNumber(ErpKingdeeProperties properties, String code) {
+        if (code == null || code.isBlank() || !code.equals(code.strip())) throw new IllegalArgumentException("物料编码无效");
+        properties.validateProductSyncConfig();
+        JsonNode rows = executeMaterialNumbersBillQuery(properties, login(properties), List.of(code), 2);
+        if (!rows.isArray() || rows.size() != 1 || !rows.get(0).isArray() || !code.equals(rows.get(0).path(0).textValue()))
+            throw new IllegalStateException("按原编码查询未返回唯一匹配物料");
+        return buildIncrementalMaterial(rows.get(0));
+    }
+
+    private void collectMaterial(JsonNode row, boolean incremental, List<ErpKingdeeMaterial> materials,
+                                 java.util.Set<String> rejectedCodes) {
+        // Structural damage, unknown identity and invalid cursors cannot be skipped safely.
+        if (!row.isArray() || row.size() < (incremental ? 9 : 8)) {
+            throw new IllegalStateException("BD_MATERIAL row field count mismatch");
+        }
+        JsonNode codeNode = row.get(0);
+        if (codeNode == null || !codeNode.isTextual() || StrUtil.isBlank(codeNode.asText())) {
+            throw new IllegalStateException("BD_MATERIAL FNumber has no reliable identity");
+        }
+        String code = codeNode.asText();
+        if (incremental) parseDateTime(requiredText(row, 8, "FModifyDate"), "FModifyDate");
+        try {
+            ErpKingdeeMaterial material = incremental ? buildIncrementalMaterial(row) : buildMaterial(row);
+            if (!rejectedCodes.contains(code)) materials.add(material);
+        } catch (cn.iocoder.yudao.framework.common.exception.ServiceException failure) {
+            rejectedCodes.add(code);
+            materials.removeIf(material -> code.equals(material.getMaterialNumber()));
+            itemExecutor.rejectRead(code, code, "MATERIAL_READ",
+                    new ErpKingdeeSyncDataException(failure.getMessage()));
+        }
     }
 
     private String login(ErpKingdeeProperties properties) {
@@ -209,18 +254,18 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
                                                  String cookieHeader,
                                                  LocalDateTime windowStart,
                                                  LocalDateTime windowEnd,
-                                                 int startRow,
+                                                 String sourceId,
                                                  int limit) {
         ErpKingdeeIncrementalQuerySpec spec = ErpKingdeeIncrementalQuerySpec.builder()
                 .formId(ErpKingdeeMaterial.FORM_ID)
-                .fieldKeys(INCREMENTAL_FIELD_KEYS)
+                .fieldKeys(INCREMENTAL_FIELD_KEYS + ",FMATERIALID")
                 .baseFilter("(FNumber <> '')")
-                .startRow(startRow)
+                .startRow(0)
                 .limit(limit)
                 .build();
 
         MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
-        body.add("data", JsonUtils.toJsonString(spec.toQuery(windowStart, windowEnd)));
+        body.add("data", JsonUtils.toJsonString(ErpKingdeeSourceIdCursor.query(spec.toQuery(windowStart, windowEnd), "FMATERIALID", sourceId)));
         ResponseEntity<String> response = restTemplate.postForEntity(
                 buildServiceUrl(properties.getBaseUrl(), QUERY_SERVICE),
                 new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
@@ -232,7 +277,7 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
 
     private JsonNode executeMaterialNumbersBillQuery(ErpKingdeeProperties properties,
                                                      String cookieHeader,
-                                                     Collection<String> materialNumbers) {
+                                                     Collection<String> materialNumbers, int limit) {
         String numberFilter = materialNumbers.stream()
                 .map(number -> "'" + number.replace("'", "''") + "'")
                 .collect(Collectors.joining(","));
@@ -242,7 +287,7 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
         query.put("FilterString", "FNumber in (" + numberFilter + ")");
         query.put("OrderString", "FNumber ASC");
         query.put("StartRow", 0);
-        query.put("Limit", materialNumbers.size());
+        query.put("Limit", limit);
 
         MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
         body.add("data", JsonUtils.toJsonString(query));

@@ -3,7 +3,9 @@
     <el-tabs v-model="activeList" class="erp-list-tabs">
       <el-tab-pane label="运行记录" name="history" />
       <el-tab-pane label="成功水位" name="watermarks" />
+      <el-tab-pane v-if="hasPermission(['erp:data-config:operate'])" label="物料对账" name="reconcile" />
     </el-tabs>
+    <ReconcilePanel v-if="activeList === 'reconcile'" />
   <Dialog title="新增ERP工单" v-model="productionOrderDialogVisible" width="720px">
     <el-form
       ref="productionOrderFormRef"
@@ -345,16 +347,94 @@
             label="失败原因"
             prop="failureMessage"
             :width="getRunColumnWidthString('failureMessage', 220)"
-          /> </el-table
+          />
+          <el-table-column label="操作" width="155" fixed="right">
+            <template #default="{ row }">
+              <span v-if="row.pauseAvailable" v-hasPermi="['erp:data-config:operate', erpSyncPermission(row.syncType)]">
+                <el-button link type="primary" :loading="resumingRunIds.has(row.id)" @click="pauseRun(row)">安全暂停</el-button>
+              </span>
+              <el-tooltip
+                v-if="row.status === 10 || row.status === 50"
+                content="任务意外中断时使用。系统确认没有执行实例后才结束记录，保留数据和断点；随后可继续同步。"
+              >
+                <span v-hasPermi="['erp:data-config:operate']">
+                  <el-button link type="warning" :loading="resumingRunIds.has(row.id)" @click="recoverInterruptedRun(row)">核验中断</el-button>
+                </span>
+              </el-tooltip>
+              <el-tooltip
+                v-if="[30, 60].includes(row.status) && syncTypes.some(t => t.type === row.syncType)"
+                :content="row.resumeAvailable ? `从已确认批次后继续，已续传 ${row.resumeCount} 次` : row.resumeUnavailableReason"
+                :disabled="!row.resumeAvailable && !row.resumeUnavailableReason"
+              >
+                <span v-hasPermi="['erp:data-config:operate', erpSyncPermission(row.syncType)]">
+                  <el-button
+                    link
+                    type="primary"
+                    :loading="resumingRunIds.has(row.id)"
+                    :disabled="!row.resumeAvailable || resumingRunIds.has(row.id)"
+                    @click="resumeRun(row)"
+                  >继续同步</el-button>
+                </span>
+              </el-tooltip>
+            </template>
+          </el-table-column>
+          <el-table-column label="失败明细" width="110" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="openFailures(row)" v-hasPermi="['erp:kingdee-sync:query']">查看明细</el-button>
+            </template>
+          </el-table-column>
+          </el-table
       ></template>
     </UnifiedListTemplate>
   </ContentWrap>
+  <Dialog v-model="failureVisible" title="同步失败明细" width="1000px">
+    <el-table :data="failureRows" v-loading="failureLoading" border max-height="500">
+      <el-table-column prop="sourceId" label="来源ID" width="150" />
+      <el-table-column prop="sourceCode" label="来源单号" width="180" />
+      <el-table-column prop="stage" label="失败阶段" width="160" />
+      <el-table-column prop="reason" label="失败原因" min-width="360">
+        <template #default="{ row }"><div style="white-space: pre-wrap; user-select: text">{{ row.reason }}</div></template>
+      </el-table-column>
+      <el-table-column v-if="failureSyncType" label="定向重试" width="110">
+        <template #default="{ row }">
+          <span v-hasPermi="['erp:data-config:operate', erpSyncPermission(failureSyncType)]">
+            <FailureRetryPanel :key="row.id" :run-id="row.runId" :failure-id="row.id" :sync-type="failureSyncType" />
+          </span>
+        </template>
+      </el-table-column>
+    </el-table>
+    <Pagination :total="failureTotal" v-model:page="failureQuery.pageNo" v-model:limit="failureQuery.pageSize" @pagination="getFailures" />
+  </Dialog>
   </div>
 </template>
 <script setup lang="ts">
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
+import { erpSyncPermission } from '@/utils/erpDataPermission'
+import { hasPermission } from '@/directives/permission/hasPermi'
+import ReconcilePanel from './ReconcilePanel.vue'
+import FailureRetryPanel from './FailureRetryPanel.vue'
 
+const failureVisible = ref(false)
+const failureSyncType = ref('')
+const failureRows = ref<import('@/api/erp/sync').ErpKingdeeSyncFailureVO[]>([])
+const failureTotal = ref(0)
+const failureQuery = reactive({ runId: 0, pageNo: 1, pageSize: 10 })
+const failureRequest = useLatestListRequest()
+const failureLoading = failureRequest.loading
+const getFailures = () => failureRequest.run(
+  () => ErpKingdeeSyncApi.getFailurePage({ ...failureQuery }),
+  data => { failureRows.value = data.list; failureTotal.value = data.total }
+)
+const openFailures = async (row: ErpKingdeeSyncRunVO) => {
+  failureQuery.runId = row.id
+  failureSyncType.value = syncTypes.some(t => t.type === row.syncType) ? row.syncType : ''
+  failureQuery.pageNo = 1
+  failureRows.value = []
+  failureTotal.value = 0
+  failureVisible.value = true
+  await getFailures()
+}
 const activeList = ref('history')
 import { erpListIntegerColumnFormatter } from '@/views/erp/utils/integerDisplay'
 import ErpLocalList from '@/views/erp/components/ErpLocalList.vue'
@@ -409,6 +489,43 @@ import type { FormInstance, FormRules } from 'element-plus'
 defineOptions({ name: 'ErpSyncRuntime' })
 
 const message = useMessage()
+const resumingRunIds = reactive(new Set<number>())
+const pauseRun = async (row: ErpKingdeeSyncRunVO) => {
+  if (!row.pauseAvailable || resumingRunIds.has(row.id)) return
+  resumingRunIds.add(row.id)
+  try {
+    await message.confirm('暂停会保留已提交的数据和断点。状态变为“已暂停”后，可以从这条记录继续。是否暂停？')
+    await ErpKingdeeSyncApi.pauseRun(row.id, row.syncType)
+    message.success('已提交暂停请求，请刷新查看状态')
+    await getRunList()
+  } finally {
+    resumingRunIds.delete(row.id)
+  }
+}
+const recoverInterruptedRun = async (row: ErpKingdeeSyncRunVO) => {
+  if (resumingRunIds.has(row.id)) return
+  resumingRunIds.add(row.id)
+  try {
+    await message.confirm('系统将核验任务是否仍在执行；只有确认已中断，才会结束运行记录并保留断点。是否核验？')
+    await ErpKingdeeSyncApi.recoverRun(row.id)
+    message.success('已核验并结束中断记录，请刷新后继续同步')
+    await getRunList()
+  } finally {
+    resumingRunIds.delete(row.id)
+  }
+}
+const resumeRun = async (row: ErpKingdeeSyncRunVO) => {
+  if (!row.resumeAvailable || ![30, 60].includes(row.status) || resumingRunIds.has(row.id)) return
+  resumingRunIds.add(row.id)
+  try {
+    await message.confirm('将从上次已提交的断点继续，保留原同步范围和已完成数量。失败明细继续保留，不会专门重跑失败清单。是否继续？')
+    const result = await ErpKingdeeSyncApi.resumeRun(row.id, row.syncType)
+    message.success(result.message)
+    await getRunList()
+  } finally {
+    resumingRunIds.delete(row.id)
+  }
+}
 const { push } = useRouter()
 
 const syncTypes = [
@@ -496,12 +613,16 @@ const getStatusLabel = (status: number) => {
   if (status === 10) return '运行中'
   if (status === 20) return '成功'
   if (status === 30) return '失败'
+  if (status === 40) return '停止中'
+  if (status === 50) return '暂停中'
+  if (status === 60) return '已暂停'
   return String(status)
 }
 
 const getStatusTagType = (status: number) => {
   if (status === 20) return 'success'
   if (status === 30) return 'danger'
+  if (status === 40 || status === 50 || status === 60) return 'warning'
   return 'primary'
 }
 
@@ -585,7 +706,7 @@ const openJobPage = (handlerName: string) => {
 const runFilters: TableQuickFilterDefinition[] = [
   { key: 'targetCode', label: '同步目标编号', type: 'text', operators: ['eq'], queryParamKey: 'targetCode' },
   { key: 'syncType', label: '同步类型', type: 'select', queryParamKey: 'syncType', options: syncTypes.map(item => ({label:item.label,value:item.type})) },
-  { key: 'status', label: '运行状态', type: 'select', queryParamKey: 'status', options: [{label:'运行中',value:10},{label:'成功',value:20},{label:'失败',value:30}] }
+  { key: 'status', label: '运行状态', type: 'select', queryParamKey: 'status', options: [10,20,30,40,50,60].map(value => ({label: getStatusLabel(value), value})) }
 ]
 const runDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'targetCode', label: '同步目标编号', width: 180, sortable: false },
@@ -676,7 +797,7 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
     key: 'status',
     label: '状态',
     type: 'select',
-    options: [10,20,30,40].map(value => ({label: getStatusLabel(value), value}))
+    options: [10,20,30,40,50,60].map(value => ({label: getStatusLabel(value), value}))
   }
 ])
 </script>

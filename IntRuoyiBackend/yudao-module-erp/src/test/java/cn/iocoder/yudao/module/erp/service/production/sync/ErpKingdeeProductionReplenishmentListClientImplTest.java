@@ -26,12 +26,22 @@ import static org.springframework.test.web.client.ExpectedCount.manyTimes;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 class ErpKingdeeProductionReplenishmentListClientImplTest {
+    private ErpKingdeeProductionReplenishmentListClientImpl clientWithFailureReporting(RestTemplate rest) {
+        var client = new ErpKingdeeProductionReplenishmentListClientImpl(rest);
+        var executor = org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.class);
+        org.mockito.Mockito.doAnswer(invocation -> { throw (RuntimeException) invocation.getArgument(3); })
+                .when(executor).rejectRead(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        org.springframework.test.util.ReflectionTestUtils.setField(client, "itemExecutor", executor);
+        return client;
+    }
+
 
     @Test
     void allHistoryDoesNotIssueThousandsOfEmptyWeeklyQueries() {
         RestTemplate rest = new RestTemplate();
         var server = MockRestServiceServer.bindTo(rest).build();
-        var client = new ErpKingdeeProductionReplenishmentListClientImpl(rest);
+        var client = clientWithFailureReporting(rest);
         expectLogin(server);
         server.expect(requestTo(queryUrl()))
                 .andExpect(content().string(containsString("FDate+%3E%3D+%271970-01-01%27")))
@@ -47,7 +57,7 @@ class ErpKingdeeProductionReplenishmentListClientImplTest {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
         ErpKingdeeProductionReplenishmentListClientImpl client =
-                new ErpKingdeeProductionReplenishmentListClientImpl(restTemplate);
+                clientWithFailureReporting(restTemplate);
         expectLogin(server);
         server.expect(manyTimes(), requestTo(queryUrl()))
                 .andExpect(method(org.springframework.http.HttpMethod.POST))
@@ -68,7 +78,7 @@ class ErpKingdeeProductionReplenishmentListClientImplTest {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
         ErpKingdeeProductionReplenishmentListClientImpl client =
-                new ErpKingdeeProductionReplenishmentListClientImpl(restTemplate);
+                clientWithFailureReporting(restTemplate);
 
         expectLogin(server);
         server.expect(requestTo(queryUrl()))
@@ -98,7 +108,7 @@ class ErpKingdeeProductionReplenishmentListClientImplTest {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
         ErpKingdeeProductionReplenishmentListClientImpl client =
-                new ErpKingdeeProductionReplenishmentListClientImpl(restTemplate);
+                clientWithFailureReporting(restTemplate);
         ErpKingdeeProperties properties = buildProperties();
 
         expectLogin(server);
@@ -155,7 +165,7 @@ class ErpKingdeeProductionReplenishmentListClientImplTest {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
         ErpKingdeeProductionReplenishmentListClientImpl client =
-                new ErpKingdeeProductionReplenishmentListClientImpl(restTemplate);
+                clientWithFailureReporting(restTemplate);
 
         expectLogin(server);
         server.expect(requestTo(queryUrl()))
@@ -181,7 +191,7 @@ class ErpKingdeeProductionReplenishmentListClientImplTest {
         RestTemplate restTemplate = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(restTemplate).build();
         ErpKingdeeProductionReplenishmentListClientImpl client =
-                new ErpKingdeeProductionReplenishmentListClientImpl(restTemplate);
+                clientWithFailureReporting(restTemplate);
 
         expectLogin(server);
         server.expect(requestTo(queryUrl()))

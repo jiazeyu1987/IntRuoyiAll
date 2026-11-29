@@ -10,6 +10,8 @@ public class ErpKingdeeInventoryRow {
 
     public static final String FORM_ID = "STK_Inventory";
 
+    /** Explicit invalid source member; retain its group identity to prevent partial snapshot writes. */
+    private String sourceReadFailure;
     private String materialNumber;
     private String materialName;
     private String materialSpecification;

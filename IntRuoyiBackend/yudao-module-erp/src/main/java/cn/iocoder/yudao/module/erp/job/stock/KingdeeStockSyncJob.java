@@ -20,15 +20,20 @@ import java.util.concurrent.atomic.AtomicReference;
 
 @Component("kingdeeStockSyncJob")
 @RequiredArgsConstructor
-public class KingdeeStockSyncJob implements JobHandler, ErpKingdeeFullSyncHandler {
+public class KingdeeStockSyncJob implements JobHandler, ErpKingdeeFullSyncHandler, cn.iocoder.yudao.module.erp.service.sync.admin.ErpKingdeeResumableSyncHandler {
 
     private final ErpKingdeeStockSyncService stockSyncService;
     private final ErpKingdeeInventoryListService inventoryListService;
     private final ErpKingdeeSyncRuntimeService syncRuntimeService;
 
     @Override
-    @TenantJob
+    @TenantJob(failOnError = true)
     public String execute(String param) {
+        if (param != null && param.startsWith(RESUME_SYNC_JOB_PREFIX)) {
+            String id = param.substring(RESUME_SYNC_JOB_PREFIX.length());
+            if (!id.matches("[1-9][0-9]*")) throw new IllegalArgumentException("Invalid resume run ID");
+            return executeResume(Long.valueOf(id));
+        }
         if (param != null && param.startsWith(WINDOW_SYNC_JOB_PREFIX)) {
             return executeWindowSync(param);
         }
@@ -39,6 +44,7 @@ public class KingdeeStockSyncJob implements JobHandler, ErpKingdeeFullSyncHandle
         AtomicReference<ErpKingdeeStockSyncResult> stockResultReference = new AtomicReference<>();
         syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
                 .syncType(ErpKingdeeSyncTypeEnum.STOCK)
+                .pageTransactions(true)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.AUTO)
                 .windowEnd(windowEnd)
                 .build(), context -> {
@@ -62,19 +68,19 @@ public class KingdeeStockSyncJob implements JobHandler, ErpKingdeeFullSyncHandle
 
     @Override
     public String executeFullSync(LocalDateTime windowStart, LocalDateTime windowEnd) {
+        if (windowStart != null) return runWindow(null, windowStart, windowEnd);
         AtomicReference<ErpKingdeeStockSyncResult> stockResultReference = new AtomicReference<>();
         AtomicReference<ErpKingdeeInventoryListSyncResult> inventoryResultReference = new AtomicReference<>();
         syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
                 .syncType(ErpKingdeeSyncTypeEnum.STOCK)
+                .pageTransactions(true)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.FULL)
                 .forceInitialWindowStart(windowStart != null)
                 .initialWindowStart(windowStart)
                 .windowEnd(windowEnd)
                 .build(), context -> {
-            ErpKingdeeStockSyncResult stockResult = windowStart == null ? stockSyncService.syncStocks()
-                    : stockSyncService.syncStocksFullSkipExisting(windowStart, windowEnd);
-            ErpKingdeeInventoryListSyncResult inventoryResult = windowStart == null ? inventoryListService.syncAllWithUpdates()
-                    : inventoryListService.syncAllSkipExisting(windowStart, windowEnd);
+            ErpKingdeeStockSyncResult stockResult = stockSyncService.syncStocks();
+            ErpKingdeeInventoryListSyncResult inventoryResult = inventoryListService.syncAllWithUpdates();
             stockResultReference.set(stockResult);
             inventoryResultReference.set(inventoryResult);
             return ErpKingdeeSyncRunResult.success(windowStart == null ? context.getWindowEnd() : null,
@@ -89,4 +95,21 @@ public class KingdeeStockSyncJob implements JobHandler, ErpKingdeeFullSyncHandle
                 stockResult.getSkippedCount() + inventoryResult.getSkippedCount());
     }
 
+    @Override
+    public String executeResume(Long runId) {
+        return runWindow(java.util.Objects.requireNonNull(runId), null, null);
+    }
+
+    private String runWindow(Long resume, LocalDateTime start, LocalDateTime end) {
+        var counts = new AtomicReference<ErpKingdeeStockSyncResult>();
+        syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder().syncType(ErpKingdeeSyncTypeEnum.STOCK)
+                .triggerType(ErpKingdeeSyncTriggerTypeEnum.FULL).pageTransactions(true).resumeRunId(resume)
+                .forceInitialWindowStart(start != null).initialWindowStart(start == null ? null : start.withNano(0))
+                .windowEnd(end == null ? null : end.withNano(0)).build(), context -> {
+            var result = stockSyncService.syncWindowCheckpoint(context.getRunId(), context.getWindowStart(), context.getWindowEnd());
+            counts.set(result);
+            return ErpKingdeeSyncRunResult.success(null, result.getCreatedCount(), 0, result.getSkippedCount(), 0);
+        });
+        return String.format("ERP stock window sync: created=%d, skipped=%d", counts.get().getCreatedCount(), counts.get().getSkippedCount());
+    }
 }

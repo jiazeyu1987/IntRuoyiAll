@@ -13,7 +13,6 @@ import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeInventoryRow;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
@@ -23,6 +22,8 @@ import java.util.List;
 @Validated
 public class ErpKingdeeInventoryListServiceImpl implements ErpKingdeeInventoryListService {
 
+    @Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor itemExecutor;
     @Resource
     private ErpKingdeeInventoryClient inventoryClient;
     @Resource
@@ -36,7 +37,6 @@ public class ErpKingdeeInventoryListServiceImpl implements ErpKingdeeInventoryLi
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public int syncAll() {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         properties.validateBaseConfig();
@@ -45,32 +45,20 @@ public class ErpKingdeeInventoryListServiceImpl implements ErpKingdeeInventoryLi
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeInventoryListSyncResult syncAllSkipExisting() {
         return syncAllSkipExisting(null, null);
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeInventoryListSyncResult syncAllSkipExisting(LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         properties.validateBaseConfig();
         List<ErpKingdeeInventoryRow> rows = (windowStart == null ? inventoryClient.fetchInventoryRows(properties)
                 : inventoryClient.fetchInventoryRowsModifiedBetween(properties, windowStart, windowEnd));
-        ErpKingdeeInventoryListSyncResult result = new ErpKingdeeInventoryListSyncResult();
-        LocalDateTime now = LocalDateTime.now();
-        for (ErpKingdeeInventoryRow row : rows) {
-            if (upsert(row, now, true)) {
-                result.addCreated();
-            } else {
-                result.addSkipped();
-            }
-        }
-        return result;
+        return syncGrouped(windowStart == null ? rows : fetchSnapshots(properties, rows), true, false);
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public int syncModifiedBetween(LocalDateTime windowStart, LocalDateTime windowEnd) {
         if (inventoryListMapper.selectCount() == 0) {
             return syncAll();
@@ -79,15 +67,29 @@ public class ErpKingdeeInventoryListServiceImpl implements ErpKingdeeInventoryLi
         properties.validateBaseConfig();
         List<ErpKingdeeInventoryRow> rows = inventoryClient.fetchInventoryRowsModifiedBetween(
                 properties, windowStart, windowEnd);
-        return syncRows(rows, false);
+        return syncRows(fetchSnapshots(properties, rows), false);
     }
 
     private int syncRows(List<ErpKingdeeInventoryRow> rows, boolean skipExisting) {
-        LocalDateTime now = LocalDateTime.now();
-        for (ErpKingdeeInventoryRow row : rows) {
-            upsert(row, now, skipExisting);
+        var result = syncGrouped(rows, skipExisting, false);
+        return result.getCreatedCount() + result.getUpdatedCount() + result.getSkippedCount();
+    }
+
+    private List<ErpKingdeeInventoryRow> fetchSnapshots(ErpKingdeeProperties properties, List<ErpKingdeeInventoryRow> rows) {
+        java.util.Map<String, ErpKingdeeInventoryRow> groups = new java.util.LinkedHashMap<>();
+        for (var row : rows) {
+            String key = row.getStockOrgNumber() + "|" + row.getWarehouseNumber() + "|" + row.getMaterialNumber();
+            if (row.getSourceReadFailure() != null) groups.put(key, row);
+            else groups.putIfAbsent(key, row);
         }
-        return rows.size();
+        List<ErpKingdeeInventoryRow> snapshots = new java.util.ArrayList<>();
+        for (var row : groups.values()) {
+            if (row.getSourceReadFailure() != null) { snapshots.add(row); continue; }
+            var group = inventoryClient.fetchInventoryGroup(properties, row.getMaterialNumber(), row.getStockOrgNumber(), row.getWarehouseNumber());
+            if (group.isEmpty()) { row.setQuantity(java.math.BigDecimal.ZERO); snapshots.add(row); }
+            else snapshots.addAll(group);
+        }
+        return snapshots;
     }
 
     private String sourceLineKey(ErpKingdeeInventoryRow row) {
@@ -96,51 +98,85 @@ public class ErpKingdeeInventoryListServiceImpl implements ErpKingdeeInventoryLi
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeInventoryListSyncResult syncAllWithUpdates() {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         properties.validateBaseConfig();
         List<ErpKingdeeInventoryRow> rows = inventoryClient.fetchInventoryRows(properties);
+        return syncGrouped(rows, false, true);
+    }
+
+    private ErpKingdeeInventoryListSyncResult syncGrouped(List<ErpKingdeeInventoryRow> rows, boolean skipExisting, boolean cleanup) {
         // The local list represents org/warehouse/material/lot, while ERP may split
         // that group across stock locations or owners. Sum the complete snapshot.
-        java.util.Map<String, ErpKingdeeInventoryRow> grouped = new java.util.LinkedHashMap<>();
-        for (ErpKingdeeInventoryRow row : rows) {
-            String key = sourceLineKey(row);
-            ErpKingdeeInventoryRow aggregate = grouped.get(key);
-            if (aggregate == null) {
-                grouped.put(key, BeanUtils.toBean(row, ErpKingdeeInventoryRow.class));
-                continue;
-            }
-            if (!java.util.Objects.equals(aggregate.getUnitName(), row.getUnitName())) {
-                throw new IllegalStateException("同一库存分组的基本单位不一致: " + key);
-            }
-            aggregate.setQuantity(aggregate.getQuantity().add(row.getQuantity()));
-            if (row.getSourceModifyTime() != null && (aggregate.getSourceModifyTime() == null
-                    || row.getSourceModifyTime().isAfter(aggregate.getSourceModifyTime()))) {
-                aggregate.setSourceModifyTime(row.getSourceModifyTime());
-            }
-        }
-        rows = new java.util.ArrayList<>(grouped.values());
+        java.util.Map<String, java.util.List<ErpKingdeeInventoryRow>> grouped = new java.util.LinkedHashMap<>();
+        for (ErpKingdeeInventoryRow row : rows)
+            grouped.computeIfAbsent(sourceLineKey(row), ignored -> new java.util.ArrayList<>()).add(row);
         ErpKingdeeInventoryListSyncResult result = new ErpKingdeeInventoryListSyncResult();
         LocalDateTime now = LocalDateTime.now();
-        for (ErpKingdeeInventoryRow row : rows) {
-            boolean exists = inventoryListMapper.selectBySourceLine(sourceLineKey(row)) != null;
-            upsert(row, now, false);
-            if (exists) result.addUpdated(); else result.addCreated();
+        for (var entry : grouped.entrySet()) {
+            // The reader already recorded the member failure; reject its complete group without a duplicate.
+            if (entry.getValue().stream().anyMatch(row -> row.getSourceReadFailure() != null)) continue;
+            var outcome = itemExecutor.execute(entry.getKey(), entry.getKey(), "INVENTORY_LIST", () -> {
+                var aggregate = aggregateLot(entry.getValue());
+                boolean exists = inventoryListMapper.selectBySourceLine(entry.getKey()) != null;
+                upsert(aggregate, now, skipExisting);
+                return exists;
+            }, exists -> cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult.success(null,
+                    exists ? 0 : 1, exists && !skipExisting ? 1 : 0, exists && skipExisting ? 1 : 0, 0));
+            if (outcome.succeeded()) {
+                if (outcome.value()) {
+                    if (skipExisting) result.addSkipped(); else result.addUpdated();
+                } else result.addCreated();
+            }
         }
-        java.util.Set<String> sourceKeys = rows.stream().map(this::sourceLineKey).collect(java.util.stream.Collectors.toSet());
+        if (!cleanup || itemExecutor.hasFailures() || rows.stream().anyMatch(row -> row.getSourceReadFailure() != null)) return result;
+        java.util.Set<String> sourceKeys = grouped.keySet();
+        var cleanupOutcome = itemExecutor.execute("cleanup", "cleanup", "INVENTORY_LIST_CLEANUP", () -> {
+        int cleared = 0;
         for (ErpKingdeeInventoryListDO existing : inventoryListMapper.selectList()) {
             if (!sourceKeys.contains(existing.getSourceLineKey()) && existing.getQuantity().signum() != 0) {
                 if (inventoryListMapper.updateById(new ErpKingdeeInventoryListDO().setId(existing.getId())
                         .setQuantity(java.math.BigDecimal.ZERO).setLastSyncTime(now)) != 1)
                     throw new IllegalStateException("ERP库存明细清零失败: " + existing.getId());
-                result.addUpdated();
+                cleared++;
             }
+        }
+        return cleared;
+        }, value -> cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult.success(null, 0, value, 0, 0));
+        if (cleanupOutcome.succeeded())
+            for (int i = 0; i < cleanupOutcome.value(); i++) result.addUpdated();
+        return result;
+    }
+
+    @Override
+    @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public ErpKingdeeInventoryListSyncResult insertMissingLots(List<ErpKingdeeInventoryRow> rows) {
+        var result = new ErpKingdeeInventoryListSyncResult();
+        var now = LocalDateTime.now();
+        for (var members : rows.stream().collect(java.util.stream.Collectors.groupingBy(this::sourceLineKey)).values()) {
+            if (upsert(aggregateLot(members), now, true)) result.addCreated(); else result.addSkipped();
         }
         return result;
     }
 
+    private ErpKingdeeInventoryRow aggregateLot(List<ErpKingdeeInventoryRow> members) {
+        ErpKingdeeInventoryRow aggregate = BeanUtils.toBean(members.get(0), ErpKingdeeInventoryRow.class);
+        java.math.BigDecimal quantity = java.math.BigDecimal.ZERO;
+        for (var row : members) {
+            if (row.getSourceReadFailure() != null || row.getQuantity() == null || !java.util.Objects.equals(aggregate.getUnitName(), row.getUnitName()))
+                throw new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException("Invalid inventory group quantity or unit");
+            quantity = quantity.add(row.getQuantity());
+            if (row.getSourceModifyTime() != null && (aggregate.getSourceModifyTime() == null
+                    || row.getSourceModifyTime().isAfter(aggregate.getSourceModifyTime())))
+                aggregate.setSourceModifyTime(row.getSourceModifyTime());
+        }
+        aggregate.setQuantity(quantity);
+        return aggregate;
+    }
+
     private boolean upsert(ErpKingdeeInventoryRow row, LocalDateTime now, boolean skipExisting) {
+        if (row.getSourceReadFailure() != null || row.getQuantity() == null)
+            throw new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException("Invalid inventory quantity");
         String sourceLineKey = sourceLineKey(row);
         ErpKingdeeInventoryListDO existing = inventoryListMapper.selectBySourceLine(sourceLineKey);
         ErpKingdeeInventoryListDO record = ErpKingdeeInventoryListDO.builder()
@@ -161,20 +197,21 @@ public class ErpKingdeeInventoryListServiceImpl implements ErpKingdeeInventoryLi
                 .rawPayload(JsonUtils.toJsonString(row))
                 .build();
         if (existing == null) {
-            inventoryListMapper.insert(record);
+            if (inventoryListMapper.insert(record) != 1)
+                throw new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException("Inventory list insert affected no row");
             return true;
         }
         if (skipExisting) {
             return false;
         }
         record.setId(existing.getId());
-        inventoryListMapper.updateById(record);
+        if (inventoryListMapper.updateById(record) != 1)
+            throw new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException("Inventory list update affected no row");
         return true;
     }
 
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public int syncByCode(String code) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         return syncRows(inventoryClient.fetchInventoryRowsByCode(properties, code), false);

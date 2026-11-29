@@ -16,6 +16,7 @@ public class ErpKingdeeSyncContext {
     ErpKingdeeSyncTriggerTypeEnum triggerType;
     String targetCode;
     boolean initialSync;
+    boolean pageTransactions;
     LocalDateTime windowStart;
     LocalDateTime windowEnd;
 

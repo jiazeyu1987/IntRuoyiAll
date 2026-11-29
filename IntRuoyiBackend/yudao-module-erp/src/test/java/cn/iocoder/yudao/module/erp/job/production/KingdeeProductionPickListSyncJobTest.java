@@ -15,6 +15,7 @@ import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -31,11 +32,11 @@ class KingdeeProductionPickListSyncJobTest {
                 new ErpKingdeeProductionPickListSyncResult();
         result.addCreated();
         result.addSkipped("FID-OLD");
-        when(pickListService.syncAll(any(LocalDateTime.class), any(LocalDateTime.class)))
+        when(pickListService.syncCheckpoint(eq(21L), any(LocalDateTime.class), any(LocalDateTime.class), eq(false)))
                 .thenReturn(result);
         when(runtimeService.executeSync(any(ErpKingdeeSyncCommand.class), any(ErpKingdeeSyncTask.class)))
                 .thenAnswer(invocation -> invocation.<ErpKingdeeSyncTask>getArgument(1).run(
-                        ErpKingdeeSyncContext.builder()
+                        ErpKingdeeSyncContext.builder().runId(21L)
                                 .syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_PICK_LIST)
                                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.FULL)
                                 .windowStart(invocation.<ErpKingdeeSyncCommand>getArgument(0).getInitialWindowStart())
@@ -47,8 +48,7 @@ class KingdeeProductionPickListSyncJobTest {
         String output = job.execute(ErpKingdeeFullSyncHandler.FULL_SYNC_JOB_PARAM);
 
         assertTrue(output.contains("full sync"));
-        verify(pickListService).syncAll(
-                any(LocalDateTime.class), any(LocalDateTime.class));
+        verify(pickListService).syncCheckpoint(eq(21L), any(LocalDateTime.class), any(LocalDateTime.class), eq(false));
         org.mockito.ArgumentCaptor<ErpKingdeeSyncCommand> commandCaptor =
                 org.mockito.ArgumentCaptor.forClass(ErpKingdeeSyncCommand.class);
         verify(runtimeService).executeSync(commandCaptor.capture(), any(ErpKingdeeSyncTask.class));
@@ -58,4 +58,26 @@ class KingdeeProductionPickListSyncJobTest {
         verify(pickListService, never()).syncModifiedBetween(any(), any());
     }
 
+    @Test
+    void resumeRestoresTheOriginalWindowAndSkipMode() {
+        var service = mock(ErpKingdeeProductionPickListService.class);
+        var runtime = mock(ErpKingdeeSyncRuntimeService.class);
+        var checkpoints = mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService.class);
+        var checkpoint = new cn.iocoder.yudao.module.erp.dal.dataobject.sync.ErpKingdeeSyncCheckpointDO();
+        checkpoint.setMode("WINDOW_SKIP");
+        when(checkpoints.get(21L)).thenReturn(checkpoint);
+        var start = LocalDateTime.of(2026, 10, 1, 0, 0);
+        var end = start.plusDays(7);
+        when(service.syncCheckpoint(21L, start, end, true)).thenReturn(new ErpKingdeeProductionPickListSyncResult());
+        when(runtime.executeSync(any(), any())).thenAnswer(invocation -> {
+            ErpKingdeeSyncCommand command = invocation.getArgument(0);
+            org.junit.jupiter.api.Assertions.assertEquals(Long.valueOf(21L), command.getResumeRunId());
+            return invocation.<ErpKingdeeSyncTask>getArgument(1).run(
+                    ErpKingdeeSyncContext.builder().runId(21L).windowStart(start).windowEnd(end).build());
+        });
+        var job = new KingdeeProductionPickListSyncJob(service, runtime);
+        org.springframework.test.util.ReflectionTestUtils.setField(job, "checkpointService", checkpoints);
+        job.execute("RESUME_SYNC|21");
+        verify(service).syncCheckpoint(21L, start, end, true);
+    }
 }

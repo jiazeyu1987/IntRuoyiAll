@@ -85,8 +85,11 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
     @Resource
     private ErpKingdeeSyncRuntimeService syncRuntimeService;
 
+    @Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor itemExecutor;
+
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public MesKingdeeProductionOrderSyncResult syncWorkOrders() {
         LocalDateTime windowEnd = LocalDateTime.now();
         return syncWorkOrders(ErpKingdeeSyncContext.builder()
@@ -97,7 +100,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public MesKingdeeProductionOrderSyncResult syncWorkOrdersFull() {
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateBaseConfig();
@@ -106,7 +109,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public MesKingdeeProductionOrderSyncResult syncWorkOrdersFull(LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         properties.validateBaseConfig();
@@ -115,7 +118,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     public MesKingdeeProductionOrderSyncResult syncWorkOrders(ErpKingdeeSyncContext context) {
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateBaseConfig();
@@ -131,6 +134,63 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
     }
 
     private MesKingdeeProductionOrderSyncResult syncProductionOrders(ErpKingdeeProperties kingdeeProperties,
+            List<ErpKingdeeProductionOrder> productionOrders, boolean verifyInactiveOrders, boolean skipExisting) {
+        Map<String, List<ErpKingdeeProductionOrder>> bills = new LinkedHashMap<>();
+        for (var order : productionOrders) {
+            bills.computeIfAbsent(order.getFid(), ignored -> new ArrayList<>()).add(order);
+        }
+        MesKingdeeProductionOrderSyncResult total = new MesKingdeeProductionOrderSyncResult();
+        Set<String> processedCodes = new LinkedHashSet<>();
+        for (var entry : bills.entrySet()) {
+            for (var order : entry.getValue()) {
+                if (!isKingdeeVoided(order)) processedCodes.add(buildWorkOrderCode(order));
+            }
+            var outcome = itemExecutor.execute(entry.getKey(), entry.getValue().get(0).getBillNo(), "SAVE",
+                    () -> syncProductionOrderBill(kingdeeProperties, entry.getValue(), false, skipExisting),
+                    one -> ErpKingdeeSyncRunResult.success(null, one.getCreatedCount(), one.getUpdatedCount() + one.getFinishedCount() + one.getCanceledCount(), one.getSkippedCount(), 0));
+            if (outcome.succeeded()) mergeResult(total, outcome.value());
+        }
+        // Never infer that rejected source bills disappeared from ERP.
+        if (verifyInactiveOrders && !itemExecutor.hasFailures()) {
+            syncInactiveWorkOrders(kingdeeProperties, total, processedCodes);
+        }
+        return total;
+    }
+
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService checkpoints;
+
+    @Override
+    public MesKingdeeProductionOrderSyncResult syncCheckpointed(Long runId, LocalDateTime start, LocalDateTime end, boolean skip) {
+        var properties = kingdeeConfigService.getEffectiveProperties();
+        properties.validateProductionOrderSyncConfig();
+        String fingerprint = cn.hutool.crypto.digest.DigestUtil.sha256Hex(
+                cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(java.util.Arrays.asList(
+                        "PRD_MO:v1", properties.getBaseUrl(), properties.getAcctId(), properties.getUsername(),
+                        properties.getLcid(), start, end)));
+        var checkpoint = checkpoints.open(runId, fingerprint, skip ? "WINDOW_SKIP" : "FULL_UPDATE");
+        var total = new MesKingdeeProductionOrderSyncResult();
+        if (Boolean.TRUE.equals(checkpoint.getExhausted())) return total;
+        productionOrderClient.streamCompleteOrders(properties, start, end, checkpoint.getCursor(), (fid, lines) -> {
+            var outcome = itemExecutor.executeAndAdvance(fid, lines.get(0).getBillNo(), "SAVE",
+                    () -> syncProductionOrderBill(properties, lines, false, skip),
+                    one -> ErpKingdeeSyncRunResult.success(null, one.getCreatedCount(),
+                            one.getUpdatedCount() + one.getFinishedCount() + one.getCanceledCount(), one.getSkippedCount(), 0));
+            if (outcome.succeeded()) mergeResult(total, outcome.value());
+        });
+        checkpoints.finish(runId);
+        return total;
+    }
+
+    private void mergeResult(MesKingdeeProductionOrderSyncResult total, MesKingdeeProductionOrderSyncResult one) {
+        one.getCreatedWorkOrderIds().forEach(total::addCreated);
+        one.getUpdatedWorkOrderIds().forEach(total::addUpdated);
+        one.getFinishedWorkOrderIds().forEach(total::addFinished);
+        one.getCanceledWorkOrderIds().forEach(total::addCanceled);
+        one.getSkippedSourceKeys().forEach(total::addSkipped);
+    }
+
+    private MesKingdeeProductionOrderSyncResult syncProductionOrderBill(ErpKingdeeProperties kingdeeProperties,
             List<ErpKingdeeProductionOrder> productionOrders, boolean verifyInactiveOrders, boolean skipExisting) {
         // The outer transaction can update other orders before later cancelling a void order.
         // Acquire the shared audit ledger before its first business read/write lock.
@@ -688,6 +748,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
         }
         List<ErpKingdeeProductionOrder> statusOrders =
                 productionOrderClient.fetchProductionOrdersByBillNos(kingdeeProperties, billNosToVerify);
+        if (itemExecutor.hasFailures()) return;
         Map<String, ErpKingdeeProductionOrder> statusOrderByBillNo = new LinkedHashMap<>();
         for (ErpKingdeeProductionOrder statusOrder : statusOrders) {
             statusOrderByBillNo.putIfAbsent(statusOrder.getBillNo(), statusOrder);
@@ -699,7 +760,14 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
                 if (!changedWorkOrderIds.add(syncRecord.getWorkOrderId())) {
                     continue;
                 }
-                syncInactiveWorkOrder(syncRecord, statusOrder, result);
+                var outcome = itemExecutor.execute(syncRecord.getSourceFid(), billNo, "VERIFY_STATUS", () -> {
+                    gxpAuditService.acquireLedgerLock();
+                    MesKingdeeProductionOrderSyncResult single = new MesKingdeeProductionOrderSyncResult();
+                    syncInactiveWorkOrder(syncRecord, statusOrder, single);
+                    return single;
+                }, one -> ErpKingdeeSyncRunResult.success(null, 0,
+                        one.getUpdatedCount() + one.getFinishedCount() + one.getCanceledCount(), one.getSkippedCount(), 0));
+                if (outcome.succeeded()) mergeResult(result, outcome.value());
             }
         }
     }
@@ -798,7 +866,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
         String targetCode = code;
         // 先独立提交运行记录，再由统一运行器将业务写入和成功结果一起提交。
         // 外层接口事务必须挂起，否则失败回滚会把运行记录一并抹掉。
-        ErpKingdeeSyncRunResult result = syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder()
+        ErpKingdeeSyncRunResult result = syncRuntimeService.executeSync(ErpKingdeeSyncCommand.builder().pageTransactions(true)
                 .syncType(ErpKingdeeSyncTypeEnum.PRODUCTION_ORDER)
                 .triggerType(ErpKingdeeSyncTriggerTypeEnum.MANUAL)
                 .targetCode(targetCode)

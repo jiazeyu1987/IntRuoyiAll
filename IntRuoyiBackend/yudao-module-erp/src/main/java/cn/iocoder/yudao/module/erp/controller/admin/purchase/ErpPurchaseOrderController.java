@@ -81,7 +81,7 @@ public class ErpPurchaseOrderController {
     @PreAuthorize("@ss.hasPermission('erp:purchase-order:sync-kingdee')")
     public CommonResult<ErpKingdeePurchaseOrderSyncRespVO> syncKingdeePurchaseOrders() {
         java.util.concurrent.atomic.AtomicReference<ErpKingdeePurchaseOrderSyncResult> imported = new java.util.concurrent.atomic.AtomicReference<>();
-        syncRuntimeService.executeSync(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCommand.builder()
+        syncRuntimeService.executeSync(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCommand.builder().pageTransactions(true)
                 .syncType(cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTypeEnum.PURCHASE_ORDER)
                 .triggerType(cn.iocoder.yudao.module.erp.enums.sync.ErpKingdeeSyncTriggerTypeEnum.MANUAL)
                 .windowEnd(java.time.LocalDateTime.now()).build(), context -> {

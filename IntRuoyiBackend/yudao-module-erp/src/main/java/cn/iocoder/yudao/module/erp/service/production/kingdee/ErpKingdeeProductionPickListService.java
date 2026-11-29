@@ -25,6 +25,9 @@ public interface ErpKingdeeProductionPickListService {
             LocalDateTime windowStart, LocalDateTime windowEnd);
 
 
+    void retryExact(String fid, String code);
+
     int syncByCode(String code);
 
+    ErpKingdeeProductionPickListSyncResult syncCheckpoint(Long runId, LocalDateTime start, LocalDateTime end, boolean recent);
 }

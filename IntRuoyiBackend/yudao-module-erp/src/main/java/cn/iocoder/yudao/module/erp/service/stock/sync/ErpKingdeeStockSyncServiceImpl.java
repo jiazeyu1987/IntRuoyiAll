@@ -20,7 +20,6 @@ import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeInventoryRow;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
@@ -39,6 +38,9 @@ import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCH
 @RequiredArgsConstructor
 public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncService {
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor itemExecutor;
+
     private static final String DEFAULT_CATEGORY_CODE = "KINGDEE_STOCK_PRODUCT";
     private static final String DEFAULT_CATEGORY_NAME = "Kingdee Imported Stock Product";
 
@@ -52,12 +54,14 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
     private final ErpProductUnitMapper productUnitMapper;
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeStockSyncResult syncStocks() {
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateBaseConfig();
         List<ErpKingdeeInventoryRow> rows = inventoryClient.fetchInventoryRows(kingdeeProperties);
         ErpKingdeeStockSyncResult result = syncRows(rows, false);
+        if (itemExecutor.hasFailures() || rows.stream().anyMatch(row -> row.getSourceReadFailure() != null)) return result;
+        var cleanupOutcome = itemExecutor.execute("cleanup", "cleanup", "STOCK_CLEANUP", () -> {
+        int cleared = 0;
         // A complete source snapshot also clears stock groups removed at the source.
         // Restrict this to warehouses explicitly bound to ERP; local warehouses stay local.
         java.util.Set<Long> sourceWarehouses = warehouseSyncRecordMapper.selectList().stream()
@@ -80,21 +84,22 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
                 if (!sourceGroups.contains(key) && stock.getCount().signum() != 0) {
                     if (stockMapper.updateById(new ErpStockDO().setId(stock.getId()).setCount(BigDecimal.ZERO)) != 1)
                         throw new IllegalStateException("ERP库存清零失败: " + stock.getId());
-                    result.addUpdated();
+                    cleared++;
                 }
             }
         }
+        return cleared;
+        }, value -> cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult.success(null, 0, value, 0, 0));
+        if (cleanupOutcome.succeeded()) result.setUpdatedCount(result.getUpdatedCount() + cleanupOutcome.value());
         return result;
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeStockSyncResult syncStocksFullSkipExisting() {
         return syncStocksFullSkipExisting(null, null);
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeStockSyncResult syncStocksFullSkipExisting(LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateBaseConfig();
@@ -104,7 +109,6 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public ErpKingdeeStockSyncResult syncStocksModifiedBetween(LocalDateTime windowStart, LocalDateTime windowEnd) {
         ErpKingdeeProperties kingdeeProperties = kingdeeConfigService.getEffectiveProperties();
         kingdeeProperties.validateBaseConfig();
@@ -117,10 +121,16 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
                                                             List<ErpKingdeeInventoryRow> rows) {
         Map<List<String>, ErpKingdeeInventoryRow> groups = new LinkedHashMap<>();
         for (ErpKingdeeInventoryRow row : rows) {
-            groups.putIfAbsent(List.of(row.getMaterialNumber(), row.getStockOrgNumber(), row.getWarehouseNumber()), row);
+            var key = List.of(row.getMaterialNumber(), row.getStockOrgNumber(), row.getWarehouseNumber());
+            if (row.getSourceReadFailure() != null) groups.put(key, row);
+            else groups.putIfAbsent(key, row);
         }
         List<ErpKingdeeInventoryRow> snapshots = new ArrayList<>();
         for (ErpKingdeeInventoryRow group : groups.values()) {
+            if (group.getSourceReadFailure() != null) {
+                snapshots.add(group);
+                continue;
+            }
             List<ErpKingdeeInventoryRow> snapshot = inventoryClient.fetchInventoryGroup(kingdeeProperties,
                     group.getMaterialNumber(), group.getStockOrgNumber(), group.getWarehouseNumber());
             if (snapshot.isEmpty()) {
@@ -135,31 +145,110 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
     }
 
     private ErpKingdeeStockSyncResult syncRows(List<ErpKingdeeInventoryRow> rows, boolean skipExisting) {
-        Map<String, Long> warehouseIds = new HashMap<>();
-        Map<String, ErpKingdeeInventoryRow> rowsByMaterial = new LinkedHashMap<>();
+        Map<String, List<ErpKingdeeInventoryRow>> groups = new LinkedHashMap<>();
         for (ErpKingdeeInventoryRow row : rows) {
-            rowsByMaterial.putIfAbsent(row.getMaterialNumber(), row);
-        }
-        Map<String, Long> productIds = prepareProductIds(rowsByMaterial);
-        Map<String, ErpStockDO> aggregated = new LinkedHashMap<>();
-        for (ErpKingdeeInventoryRow row : rows) {
-            Long warehouseId = warehouseIds.computeIfAbsent(
-                    row.getStockOrgNumber() + ":" + row.getWarehouseNumber(),
-                    key -> ensureWarehouse(row));
-            Long productId = productIds.get(row.getMaterialNumber());
-            if (productId == null) {
-                throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
-                        "inventory product is missing for material " + row.getMaterialNumber());
-            }
-            String aggregateKey = productId + ":" + warehouseId;
-            ErpStockDO stock = aggregated.computeIfAbsent(aggregateKey,
-                    key -> new ErpStockDO().setProductId(productId).setWarehouseId(warehouseId).setCount(BigDecimal.ZERO));
-            stock.setCount(stock.getCount().add(row.getQuantity()));
+            String key = row.getStockOrgNumber() + "|" + row.getWarehouseNumber() + "|" + row.getMaterialNumber();
+            groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(row);
         }
         ErpKingdeeStockSyncResult result = new ErpKingdeeStockSyncResult();
-        upsertStocks(aggregated, skipExisting, result);
-        result.setSyncedCount(aggregated.size());
+        for (var entry : groups.entrySet()) {
+            // readRow already persisted the precise source-member failure; do not count it twice.
+            if (entry.getValue().stream().anyMatch(row -> row.getSourceReadFailure() != null)) continue;
+            var outcome = itemExecutor.execute(entry.getKey(), entry.getKey(), "STOCK_GROUP", () -> {
+                return writeStockGroup(entry.getKey(), entry.getValue(), skipExisting);
+            }, value -> cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult.success(null,
+                    value.getCreatedCount(), value.getUpdatedCount(), value.getSkippedCount(), 0));
+            if (outcome.succeeded()) {
+                var value = outcome.value();
+                result.setCreatedCount(result.getCreatedCount() + value.getCreatedCount());
+                result.setUpdatedCount(result.getUpdatedCount() + value.getUpdatedCount());
+                result.setSkippedCount(result.getSkippedCount() + value.getSkippedCount());
+                result.setSyncedCount(result.getSyncedCount() + 1);
+            }
+        }
         return result;
+    }
+
+    private ErpKingdeeStockSyncResult writeStockGroup(String key, List<ErpKingdeeInventoryRow> members, boolean skipExisting) {
+                ErpKingdeeInventoryRow first = members.get(0);
+                BigDecimal quantity = BigDecimal.ZERO;
+                for (ErpKingdeeInventoryRow row : members) {
+                    if (row.getSourceReadFailure() != null || row.getQuantity() == null || !java.util.Objects.equals(first.getUnitName(), row.getUnitName()))
+                        throw new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException("Invalid inventory group quantity or unit");
+                    quantity = quantity.add(row.getQuantity());
+                }
+                Long productId = prepareProductIds(Map.of(first.getMaterialNumber(), first)).get(first.getMaterialNumber());
+                Long warehouseId = ensureWarehouse(first);
+                ErpKingdeeStockSyncResult committed = new ErpKingdeeStockSyncResult();
+                upsertStocks(Map.of(key, new ErpStockDO().setProductId(productId)
+                        .setWarehouseId(warehouseId).setCount(quantity)), skipExisting, committed);
+                committed.setSyncedCount(1);
+                return committed;
+    }
+
+    @jakarta.annotation.Resource private StockWindowSnapshot snapshot;
+    @jakarta.annotation.Resource private cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncCheckpointService checkpoints;
+    @jakarta.annotation.Resource private cn.iocoder.yudao.module.erp.service.stock.kingdee.ErpKingdeeInventoryListService inventoryDetails;
+
+    @Override
+    public ErpKingdeeStockSyncResult syncWindowCheckpoint(Long runId, LocalDateTime start, LocalDateTime end) {
+        java.util.Objects.requireNonNull(start);
+        var props = kingdeeConfigService.getEffectiveProperties();
+        props.validateBaseConfig();
+        var source = cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(java.util.Arrays.asList(
+                props.getBaseUrl(), props.getAcctId(), props.getUsername(), props.getLcid(), ErpKingdeeInventoryRow.FORM_ID, start, end));
+        var checkpoint = checkpoints.open(runId, cn.hutool.crypto.digest.DigestUtil.sha256Hex(source), "WINDOW_SKIP");
+        var total = new ErpKingdeeStockSyncResult();
+        if (Boolean.TRUE.equals(checkpoint.getExhausted())) return total;
+        int cursor = checkpoint.getCursor() == null ? 0 : Integer.parseInt(checkpoint.getCursor());
+        Integer size = snapshot.size(runId);
+        if (size == null) {
+            if (cursor != 0) throw new IllegalStateException("Missing committed inventory snapshot");
+            var affected = inventoryClient.fetchInventoryRowsModifiedBetweenForSnapshot(props, start, end);
+            var groups = new java.util.TreeMap<String, ErpKingdeeInventoryRow>();
+            for (var row : affected) {
+                var key = stockKey(row);
+                if (row.getSourceReadFailure() != null) groups.put(key, row); else groups.putIfAbsent(key, row);
+            }
+            List<List<ErpKingdeeInventoryRow>> fixed = new ArrayList<>();
+            for (var entry : groups.entrySet()) {
+                var row = entry.getValue();
+                if (row.getSourceReadFailure() != null) { fixed.add(List.of(row)); continue; }
+                var rows = inventoryClient.fetchInventoryGroupForSnapshot(props, row.getMaterialNumber(), row.getStockOrgNumber(), row.getWarehouseNumber());
+                if (rows.stream().anyMatch(member -> !entry.getKey().equals(stockKey(member))))
+                    throw new IllegalStateException("Inventory group response identity changed");
+                if (rows.isEmpty()) { row.setQuantity(BigDecimal.ZERO); fixed.add(List.of(row)); }
+                else fixed.add(rows);
+            }
+            snapshot.save(runId, fixed);
+            size = fixed.size();
+        }
+        if (cursor < 0 || cursor > size) throw new IllegalStateException("Invalid inventory snapshot cursor");
+        while (cursor < size) {
+            var members = snapshot.read(runId, ++cursor);
+            String key = stockKey(members.get(0));
+            var outcome = itemExecutor.executeAndAdvance(Integer.toString(cursor), key, "STOCK_GROUP", () -> {
+                for (var row : members) if (row.getSourceReadFailure() != null)
+                    throw new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException(row.getSourceReadFailure());
+                var stock = writeStockGroup(key, members, true);
+                var details = inventoryDetails.insertMissingLots(members);
+                stock.setCreatedCount(stock.getCreatedCount() + details.getCreatedCount());
+                stock.setSkippedCount(stock.getSkippedCount() + details.getSkippedCount());
+                return stock;
+            }, value -> cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult.success(null,
+                    value.getCreatedCount(), 0, value.getSkippedCount(), 0));
+            if (outcome.succeeded()) {
+                total.setCreatedCount(total.getCreatedCount() + outcome.value().getCreatedCount());
+                total.setSkippedCount(total.getSkippedCount() + outcome.value().getSkippedCount());
+            }
+        }
+        checkpoints.finish(runId);
+        return total;
+    }
+
+    private static String stockKey(ErpKingdeeInventoryRow row) {
+        return cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(
+                List.of(row.getStockOrgNumber(), row.getWarehouseNumber(), row.getMaterialNumber()));
     }
 
     private void upsertStocks(Map<String, ErpStockDO> aggregated, boolean skipExisting,
@@ -176,11 +265,12 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
                 result.addSkipped();
                 continue;
             }
-            stockMapper.updateById(new ErpStockDO()
+            if (stockMapper.updateById(new ErpStockDO()
                     .setId(existing.getId())
                     .setProductId(existing.getProductId())
                     .setWarehouseId(existing.getWarehouseId())
-                    .setCount(stock.getCount()));
+                    .setCount(stock.getCount())) != 1)
+                throw new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException("Inventory update affected no row");
             result.addUpdated();
         }
         if (!stocksToCreate.isEmpty()) {
@@ -288,7 +378,7 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
 
     private Long ensureProductUnit(String unitName, String materialNumber) {
         if (StrUtil.isBlank(unitName)) {
-            throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
+            throw new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncDataException(
                     "inventory unit is blank for material " + materialNumber);
         }
         ErpProductUnitDO unit = productUnitMapper.selectByName(unitName);
@@ -304,12 +394,10 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
 
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public int syncByCode(String code) {
         ErpKingdeeProperties properties = kingdeeConfigService.getEffectiveProperties();
         List<ErpKingdeeInventoryRow> rows = inventoryClient.fetchInventoryRowsByCode(properties, code);
-        syncRows(rows, false);
-        return rows.size();
+        return syncRows(rows, false).getSyncedCount();
     }
 
 }

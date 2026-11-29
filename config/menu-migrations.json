@@ -1,5 +1,11 @@
 {
   "changes": [
+    {"source":"IntRuoyiBackend/yudao-module-erp/src/main/java/cn/iocoder/yudao/module/erp/controller/admin/sync/ErpFailureRetryController.java","kind":"permission","value":"erp:kingdee-sync:query","reason":"失败明细仍由原同步查询权限查看，重试另按实际失败所属类型的操作权限授权，无新菜单或授权项。"},
+    {"source":"IntRuoyiBackend/yudao-module-erp/src/main/java/cn/iocoder/yudao/module/erp/controller/admin/sync/KingdeeReconcileController.java","kind":"permission","value":"erp:kingdee-sync:query","reason":"对账和补缺复用原同步查询与数据配置操作权限，不增加菜单、角色或租户套餐授权。"},
+    {"source":"IntRuoyiBackend/yudao-module-erp/src/main/java/cn/iocoder/yudao/module/erp/controller/admin/sync/KingdeeReconcileController.java","kind":"permission","value":"erp:data-config:operate","reason":"物料账套对账和选择补缺沿用当前租户原有数据配置操作授权，不引入新的权限标识。"},
+    {"source":"IntRuoyiFronted/src/views/erp/sync/ReconcilePanel.vue","kind":"permission","value":"erp:data-config:operate","reason":"同步运行记录的内部物料对账面板与后端一致，复用已有配置权限，无独立路由、菜单或新角色授权。"},
+    {"source":"IntRuoyiFronted/src/views/erp/sync/SyncRuntime.vue","kind":"permission","value":"erp:data-config:operate","reason":"现有同步运行记录内增加断点续传及核验中断按钮，复用ERP数据配置操作权限；仍校验查询权限和当前租户运行记录，不新增菜单、路由、权限、角色或套餐授权。断点数据结构迁移为20261129_erp_kingdee_sync_checkpoint.sql。"},
+    {"source":"IntRuoyiFronted/src/views/erp/sync/SyncRuntime.vue","kind":"permission","value":"erp:data-material:operate","reason":"生产用料清单续传复用既有ERP物料数据操作权限和同步运行查询权限，只处理当前租户原任务；不新增菜单、页面、路由、权限、角色或套餐授权。"},
     {"source":"IntRuoyiFronted/src/views/mes/pro/route/RouteFlowGraphDesigner.vue","kind":"permission","value":"mes:pro-route:update","reason":"工艺流程内的 SOP 上传、更换和解除绑定复用关系图保存接口既有 mes:pro-route:update 权限，只修改当前候选草稿快照；无新增菜单、页面、路由、权限标识或角色与租户套餐授权，无需迁移。"},
     {"source":"IntRuoyiFronted/src/views/dcc/controlled-file/categories/index.vue","kind":"permission","value":"dcc:controlled-file:category:manage","reason":"全局上传大小策略入口复用文控类别管理权限及既有上传策略接口；不新增页面、路由、菜单、权限标识、角色或租户套餐授权，无需迁移。"},
     {"source":"IntRuoyiFronted/src/views/mes/pro/task/calendar/index.vue","kind":"permission","value":"mes:pro-work-order:query","reason":"排程日历查看工单主数据入口复用既有工单查询权限 mes:pro-work-order:query，无权限时禁用并提示；不新增菜单、页面、路由、权限标识、角色或租户套餐授权，无需迁移。"},
@@ -5087,6 +5093,8 @@
     {"source":"IntRuoyiFronted/src/views/dcc/registration-certificate/components/ProductBindings.vue","kind":"permission","value":"dcc:registration-certificate:upload:create","reason":"注册证详情内的一证多产品关联维护，复用现有 dcc:registration-certificate:upload:create 与 query-current 权限，不新增菜单、角色或租户套餐授权。"},
     {"source": "IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/craft/MesProSharedChangeService.java", "kind": "permission", "value": "mes:pro-route:version-create", "reason": "既有版本权限从Controller迁入Service按后端真实引用检查；仅DEVICE UPDATE零影响免于版本权限，影响路线及其他类型动作保持原权限，未新增菜单、角色或租户套餐授权。"},
     {"source": "IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/craft/MesProSharedChangeService.java", "kind": "permission", "value": "mes:pro-route:version-update", "reason": "既有版本权限从Controller迁入Service按后端真实引用检查；仅DEVICE UPDATE零影响免于版本权限，影响路线及其他类型动作保持原权限，未新增菜单、角色或租户套餐授权。"},
-    {"source": "IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/craft/MesProSharedChangeService.java", "kind": "permission", "value": "mes:pro-route:version-submit", "reason": "既有版本权限从Controller迁入Service按后端真实引用检查；仅DEVICE UPDATE零影响免于版本权限，影响路线及其他类型动作保持原权限，未新增菜单、角色或租户套餐授权。"}
+    {"source": "IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/craft/MesProSharedChangeService.java", "kind": "permission", "value": "mes:pro-route:version-submit", "reason": "既有版本权限从Controller迁入Service按后端真实引用检查；仅DEVICE UPDATE零影响免于版本权限，影响路线及其他类型动作保持原权限，未新增菜单、角色或租户套餐授权。"},
+    {"source": "IntRuoyiBackend/yudao-module-erp/src/main/java/cn/iocoder/yudao/module/erp/controller/admin/tenantcopy/ErpTenantCopyController.java", "kind": "permission", "value": "system:tenant:update", "reason": "租户管理内的ERP复制复用已有system:tenant:update权限，并在服务层校验登录用户所属租户为平台系统套餐；不新增权限、角色或租户套餐授权。普通租户管理员不能跨租户复制。"},
+    {"source": "IntRuoyiBackend/yudao-module-erp/src/main/java/cn/iocoder/yudao/module/erp/service/tenantcopy/ErpTenantCopyService.java", "kind": "permission", "value": "system:tenant:update", "reason": "租户管理内的ERP复制复用已有system:tenant:update权限，并在服务层校验登录用户所属租户为平台系统套餐；不新增权限、角色或租户套餐授权。普通租户管理员不能跨租户复制。"}
   ]
 }
