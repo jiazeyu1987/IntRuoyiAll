@@ -1,0 +1,396 @@
+{
+  "schemaVersion": "IntRuoyiReleaseRegistrationVerification/v1",
+  "baseCommit": "edadb583216a8745bd7880a4661e5040539c13c3",
+  "failedJob": "JOB-f31c191c0b",
+  "failedReleaseTag": "2026-11-29-21-07-05",
+  "canonicalSqlEol": "CRLF",
+  "migrationCount": 940,
+  "artifactCount": 1281,
+  "sourceReferenceCount": 9,
+  "classifiedRootSqlCount": 953,
+  "unregistered": [],
+  "immutableSql": {
+    "20261129_erp_failure_retry.sql": "486db8cb3e1b95579942b76a9c8e62913621480fb91826ee944544d2a11975ad",
+    "20261129_erp_kingdee_product_snapshot.sql": "fcb0313595d703051d38ba16eb70ee6bf43017372e069d82ae33d0f2bbbacd65",
+    "20261129_erp_kingdee_stock_snapshot.sql": "5104a49d05f1e8d93ada0260298522a3c189bb03507db625c0c32eeb2c504ced",
+    "20261129_erp_kingdee_sync_checkpoint.sql": "d73c47457a3900ed9be464ec1b0ed1ff6700f5253d9ca780a12c1950e6ebcd3a",
+    "20261129_erp_kingdee_sync_failure.sql": "1bd582e5ee2e70b8ce368ce4c5b7d68066d7e7c61b039a3626e32a9ca716765a",
+    "20261129_mainchain_route_template_query_permission.sql": "f1031e51f25208ace0645de55e02bcc6fdea7ed70ec7132e45635055cce7e0ec",
+    "20261129_mainchain_scheduling_code_length.sql": "c379088200568da7f9c14a7ae98d97550edea25f7805db943b022b878b3649f2"
+  },
+  "historyIntegrity": "PASS",
+  "testCachedLedgerRecords": 865,
+  "runtimePlanMatchesBuild": true,
+  "requiredPreflightRemovalRejected": true,
+  "targets": {
+    "20261129_erp_failure_retry": {
+      "file": "sql/mysql/20261129_erp_failure_retry.sql",
+      "sha256": "486db8cb3e1b95579942b76a9c8e62913621480fb91826ee944544d2a11975ad",
+      "type": "schema",
+      "dependsOn": [
+        "20261129_erp_kingdee_sync_failure"
+      ],
+      "requiresTargetPreflight": false,
+      "allowedPublishScopes": [],
+      "plannedAction": "APPLY"
+    },
+    "20261129_erp_kingdee_product_snapshot": {
+      "file": "sql/mysql/20261129_erp_kingdee_product_snapshot.sql",
+      "sha256": "fcb0313595d703051d38ba16eb70ee6bf43017372e069d82ae33d0f2bbbacd65",
+      "type": "schema",
+      "dependsOn": [
+        "20261129_erp_kingdee_sync_checkpoint"
+      ],
+      "requiresTargetPreflight": false,
+      "allowedPublishScopes": [],
+      "plannedAction": "APPLY"
+    },
+    "20261129_erp_kingdee_stock_snapshot": {
+      "file": "sql/mysql/20261129_erp_kingdee_stock_snapshot.sql",
+      "sha256": "5104a49d05f1e8d93ada0260298522a3c189bb03507db625c0c32eeb2c504ced",
+      "type": "schema",
+      "dependsOn": [
+        "20261129_erp_kingdee_sync_checkpoint"
+      ],
+      "requiresTargetPreflight": false,
+      "allowedPublishScopes": [],
+      "plannedAction": "APPLY"
+    },
+    "20261129_erp_kingdee_sync_checkpoint": {
+      "file": "sql/mysql/20261129_erp_kingdee_sync_checkpoint.sql",
+      "sha256": "d73c47457a3900ed9be464ec1b0ed1ff6700f5253d9ca780a12c1950e6ebcd3a",
+      "type": "schema",
+      "dependsOn": [
+        "20260612_erp_kingdee_sync_runtime",
+        "20261128_erp_kingdee_sync_target_code",
+        "20261129_erp_kingdee_sync_failure"
+      ],
+      "requiresTargetPreflight": false,
+      "allowedPublishScopes": [],
+      "plannedAction": "APPLY"
+    },
+    "20261129_erp_kingdee_sync_failure": {
+      "file": "sql/mysql/20261129_erp_kingdee_sync_failure.sql",
+      "sha256": "1bd582e5ee2e70b8ce368ce4c5b7d68066d7e7c61b039a3626e32a9ca716765a",
+      "type": "schema",
+      "dependsOn": [],
+      "requiresTargetPreflight": false,
+      "allowedPublishScopes": [],
+      "plannedAction": "APPLY"
+    },
+    "20261129_mainchain_scheduling_code_length_release": {
+      "file": "sql/mysql/20261129_mainchain_scheduling_code_length_release.sql",
+      "sha256": "57c184a268d5411e71f621786aeb389d99aaf3ff6cff4b9d38fb988a0c8e4f4f",
+      "type": "schema",
+      "dependsOn": [
+        "20260610_mes_schedule_order_p1",
+        "20260624_mes_schedule_order_freeze_audit"
+      ],
+      "requiresTargetPreflight": true,
+      "allowedPublishScopes": [],
+      "targetPreflight": {
+        "reference": "sql/mysql/target-preflight/20261129_mainchain_scheduling_code_length_release.preflight.sql",
+        "sha256": "ced075891037bc3e878e744121d16b840a40d534ef3edf90a1e1e2cd8edffc35",
+        "readOnly": true
+      },
+      "plannedAction": "APPLY"
+    },
+    "20261129_mainchain_route_template_query_permission": {
+      "file": "sql/mysql/20261129_mainchain_route_template_query_permission.sql",
+      "sha256": "f1031e51f25208ace0645de55e02bcc6fdea7ed70ec7132e45635055cce7e0ec",
+      "type": "permission",
+      "dependsOn": [
+        "20260715_mes_edhr_template_config_menu_removal"
+      ],
+      "requiresTargetPreflight": false,
+      "allowedPublishScopes": [
+        "with-data"
+      ],
+      "targetPreflight": {
+        "reference": "sql/mysql/target-preflight/20261129_mainchain_route_template_query_permission.preflight.sql",
+        "sha256": "cd58a9b4a93e0db54e96bbb3c2a03a52cc49a7e4696530f616cdb0262164e4f1",
+        "readOnly": true
+      },
+      "plannedAction": "SKIP_SCOPE_EXCLUDED"
+    }
+  },
+  "pendingTestPlan": [
+    "20261129_erp_kingdee_sync_target_admission",
+    "20261128_erp_kingdee_sync_target_code",
+    "20261129_erp_kingdee_sync_failure",
+    "20261129_erp_failure_retry",
+    "20261129_erp_kingdee_sync_checkpoint",
+    "20261129_erp_kingdee_product_snapshot",
+    "20261129_erp_kingdee_stock_snapshot",
+    "20261129_mainchain_scheduling_code_length_release"
+  ],
+  "otherCachedHistoryChecks": {
+    "environments": {
+      "prod": {
+        "cachedRecords": 860,
+        "history": "PASS",
+        "inputPlan": "PASS"
+      },
+      "backup": {
+        "cachedRecords": 757,
+        "history": "PASS",
+        "inputPlan": "PASS"
+      }
+    },
+    "manifestChecksumsVerified": 56,
+    "sealedPackagesChecked": [
+      "2026-11-29-03-06-11",
+      "2026-11-28-00-48-31",
+      "2026-11-27-17-47-06",
+      "2026-11-27-13-02-27",
+      "2026-11-26-01-52-12",
+      "2026-11-26-00-12-02",
+      "2026-11-25-10-22-04",
+      "2026-11-24-15-38-40",
+      "2026-11-24-01-54-53",
+      "2026-11-23-22-02-22",
+      "2026-11-23-20-22-13",
+      "2026-11-23-18-31-20",
+      "2026-11-23-08-35-27",
+      "2026-11-22-21-56-28",
+      "2026-11-20-23-36-11",
+      "2026-11-20-14-42-40",
+      "2026-11-19-23-41-45",
+      "2026-11-19-15-03-12",
+      "2026-11-18-15-49-02",
+      "2026-11-17-23-51-44",
+      "2026-11-17-11-53-04",
+      "2026-11-16-18-57-58",
+      "2026-11-16-17-52-43",
+      "2026-11-03-12-15-42",
+      "2026-11-01-13-08-35",
+      "2026-10-31-22-23-14",
+      "2026-10-30-10-19-11",
+      "2026-10-29-16-28-18",
+      "2026-10-29-13-43-28",
+      "2026-10-28-23-36-26",
+      "2026-10-27-18-40-39",
+      "2026-10-27-13-12-40",
+      "2026-10-24-03-24-24",
+      "2026-10-23-16-51-17",
+      "2026-10-23-16-30-34",
+      "2026-10-23-15-17-12",
+      "2026-10-23-14-09-53",
+      "2026-10-23-13-09-00",
+      "2026-10-23-12-44-57",
+      "2026-10-23-11-47-19",
+      "2026-10-23-10-52-15",
+      "2026-10-23-09-50-27",
+      "2026-10-23-08-53-07",
+      "2026-10-23-00-13-20",
+      "2026-10-22-22-48-59",
+      "2026-10-22-21-54-25",
+      "2026-10-22-20-45-19",
+      "2026-10-22-13-36-16",
+      "2026-10-22-10-45-28",
+      "2026-10-22-01-09-56",
+      "2026-10-21-23-10-00"
+    ],
+    "remoteAccess": false
+  },
+  "isolatedMysql": {
+    "mysqlImage": "mysql:8.0.39",
+    "network": "none",
+    "publishedPorts": [],
+    "caseCount": 38,
+    "cases": [
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "current shared package",
+        "result": "PASS"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "already granted",
+        "result": "PASS"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "different current package",
+        "result": "PASS"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "missing revision",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "missing tenant",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "wrong tenant name",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "wrong role tenant",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "disabled role",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "changed role identity",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "missing route grant",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "changed route menu",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "visible query menu",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "changed query permission",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "missing package",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "disabled package",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "null package menus",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "invalid JSON",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "object JSON",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "scalar JSON",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "JSON null",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "missing route permission",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "missing template permission",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "string identities",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_route_template_query_permission",
+        "case": "original grant changes only reviewed role, revision once, shared package and tenants unchanged",
+        "result": "PASS"
+      },
+      {
+        "migrationId": "20261129_mainchain_scheduling_code_length_release",
+        "case": "both source widths",
+        "result": "PASS"
+      },
+      {
+        "migrationId": "20261129_mainchain_scheduling_code_length_release",
+        "case": "both target widths",
+        "result": "PASS"
+      },
+      {
+        "migrationId": "20261129_mainchain_scheduling_code_length_release",
+        "case": "partial prior expansion",
+        "result": "PASS"
+      },
+      {
+        "migrationId": "20261129_mainchain_scheduling_code_length_release",
+        "case": "missing source column",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_scheduling_code_length_release",
+        "case": "unexpected wider source",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_scheduling_code_length_release",
+        "case": "unexpected source type",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_scheduling_code_length_release",
+        "case": "nullable source",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_scheduling_code_length_release",
+        "case": "non-null log",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_scheduling_code_length_release",
+        "case": "unexpected default",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_scheduling_code_length_release",
+        "case": "column-specific collation",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_scheduling_code_length_release",
+        "case": "unexpected charset",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_scheduling_code_length_release",
+        "case": "nontransactional table",
+        "result": "BLOCKED"
+      },
+      {
+        "migrationId": "20261129_mainchain_scheduling_code_length_release",
+        "case": "successor preserves historical values and supports 128-character order and audit codes",
+        "result": "PASS"
+      },
+      {
+        "migrationId": "20261129_mainchain_scheduling_code_length_release",
+        "case": "execution guard blocks before either ALTER for unsupported second table",
+        "result": "BLOCKED"
+      }
+    ],
+    "passed": true
+  },
+  "remoteAccess": false
+}
