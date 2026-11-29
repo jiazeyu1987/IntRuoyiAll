@@ -108,6 +108,22 @@ class MesProRouteVersionSnapshotResolverTest {
     }
 
     @Test
+    void retainedSnapshotWithMatchingHashAndMissingSopIsStillNotExecutable() {
+        String original = snapshot(9L, 101L, "P1");
+        var json = com.alibaba.fastjson.JSON.parseObject(original);
+        json.getJSONObject("configSnapshots").getJSONObject("flowGraph")
+                .getJSONArray("nodes").getJSONObject(0).remove("sopFileUrl");
+        String retained = json.toJSONString();
+        MesProRouteVersionDO version = publishedVersion(12L, 9L, retained);
+        when(mapper.selectById(12L)).thenReturn(version);
+
+        assertTrue(assertThrows(IllegalStateException.class,
+                () -> resolver.resolveVersion(12L)).getMessage().contains("SOP_BINDING_MISSING"));
+        assertEquals(retained, version.getRouteSnapshotJson());
+        verify(mapper, never()).selectSnapshotIdentityEnforcementReady();
+    }
+
+    @Test
     void resolvedProcessPreservesExplicitUnboundSop() {
         var root = com.alibaba.fastjson.JSON.parseObject(snapshot(9L, 101L, "P1"));
         root.getJSONObject("configSnapshots").getJSONObject("flowGraph").getJSONArray("nodes")

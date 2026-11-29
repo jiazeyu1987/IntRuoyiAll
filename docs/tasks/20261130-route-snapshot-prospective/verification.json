@@ -1,0 +1,124 @@
+{
+  "baseCommit": "f674c04f2f04b9a2651aa7a998171f5d1c45fec5",
+  "migrationCount": 941,
+  "currentContractCount": 4,
+  "canonicalSqlEol": "CRLF",
+  "newMigration": {
+    "migrationId": "20261130_mes_route_snapshot_prospective_contract",
+    "file": "sql/mysql/20261130_mes_route_snapshot_prospective_contract.sql",
+    "sha256": "dd866bccb32a0464cb55dd6965b1e66dff08a588c9658f4df27fc44a7fc90b32",
+    "type": "schema",
+    "allowedEnvironments": [
+      "test",
+      "backup",
+      "prod"
+    ],
+    "dependsOn": [
+      "20261102_mes_route_snapshot_prospective_identity"
+    ],
+    "riskLevel": "medium",
+    "requiresTargetPreflight": true,
+    "supersedes": [
+      "20261023_mes_route_snapshot_legacy_summary_enforce"
+    ],
+    "allowedPublishScopes": [],
+    "applyOrder": 10,
+    "sessionProfile": "",
+    "approvedHook": "",
+    "resultAssertion": "",
+    "targetPreflight": {
+      "reference": "sql/mysql/target-preflight/20261130_mes_route_snapshot_prospective_contract.preflight.sql",
+      "sha256": "eb70c8846faf0f54ce16c9514b9a055837ad9d53477478ec7ee506edca9b0460",
+      "readOnly": true
+    }
+  },
+  "environmentPlans": {
+    "test": {
+      "history": "PASS",
+      "cachedLedgerRecords": 865,
+      "buildAndRuntimePlanMatch": true,
+      "newMigration": "APPLY",
+      "oldMigrations": {
+        "20261023_mes_route_snapshot_legacy_summary_enforce": "SKIP_IMMUTABLE",
+        "20260812_mes_route_version_snapshot_identity_enforce": "SKIP_IMMUTABLE"
+      }
+    },
+    "prod": {
+      "history": "PASS",
+      "cachedLedgerRecords": 860,
+      "buildAndRuntimePlanMatch": true,
+      "newMigration": "APPLY",
+      "oldMigrations": {
+        "20261023_mes_route_snapshot_legacy_summary_enforce": "SKIP_IMMUTABLE",
+        "20260812_mes_route_version_snapshot_identity_enforce": "SKIP_IMMUTABLE"
+      }
+    },
+    "backup": {
+      "history": "PASS",
+      "cachedLedgerRecords": 757,
+      "buildAndRuntimePlanMatch": true,
+      "newMigration": "APPLY",
+      "oldMigrations": {
+        "20261023_mes_route_snapshot_legacy_summary_enforce": "SKIP_IMMUTABLE",
+        "20260812_mes_route_version_snapshot_identity_enforce": "SKIP_IMMUTABLE"
+      }
+    }
+  },
+  "sealedPackageChecks": 52,
+  "installedRuntimePrecheck": {
+    "status": "BLOCKED",
+    "reason": "Unreviewed route snapshot supersession",
+    "oldCliCalled": false,
+    "requiredChange": "Review and pin this exact no-hook forward successor in reviewed_snapshot_migrations; retain legacy handlers, require current database contract before opening; maintenance owns implementation and installation."
+  },
+  "originalSqlPreserved": {
+    "20260812_mes_route_version_snapshot_identity_enforce.sql": "1cd2f6c77346c10c6ebfda2a8b5f5ed5686deac7d7a17212f9560c875e21a236",
+    "20261023_mes_route_snapshot_legacy_summary_enforce.sql": "8668832bc8a52de84b39f451c0324c821e95b073a52c668f3bdbf6491fe30a7a",
+    "20261102_mes_route_snapshot_prospective_identity.sql": "10c206823daafb0d98989aeff768e3fd8b6b8a29322cc6bafcea805e13767b18"
+  },
+  "remoteAccess": false,
+  "prospectiveDatabaseContract": {
+    "id": "mes-route-snapshot-prospective",
+    "file": "sql/mysql/database-contracts/mes-route-snapshot-prospective.sql",
+    "sha256": "0b1e36aca35978799a920b4f2bc823d7b0c0e5fdd1398de3cdc09861ff1a0976"
+  },
+  "incident": {
+    "status": "BLOCKED",
+    "scannedCount": 81,
+    "updatedCount": 0,
+    "blockerCount": 857,
+    "byTenant": {
+      "169": 279,
+      "170": 120,
+      "173": 282,
+      "174": 176
+    },
+    "byReason": {
+      "SOP_BINDING_MISSING": 857
+    },
+    "blockedRouteVersions": 58,
+    "privateReportSha256": "a1a1f729f24dd8caf62c6572342f2f091a9fae8a3933e15d8a75fd1f2f579a80"
+  },
+  "mysqlTests": {
+    "passed": true,
+    "testMethods": 4,
+    "durationSeconds": 44.792,
+    "image": "mysql:8.0.39",
+    "network": "none",
+    "publishedPorts": [],
+    "command": "python -X utf8 -B scripts/tests/route_snapshot_prospective_mysql_check.py"
+  },
+  "javaTests": {
+    "status": "PASS",
+    "tests": 8,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "buildDurationSeconds": 590,
+    "command": "mvn.cmd -o -pl yudao-module-mes -am '-Dtest=MesProRouteSnapshotSopContractTest,MesProRouteVersionSnapshotResolverTest' '-Dsurefire.failIfNoSpecifiedTests=false' '-DskipTests=false' test",
+    "classes": [
+      "MesProRouteSnapshotSopContractTest",
+      "MesProRouteVersionSnapshotResolverTest"
+    ]
+  }
+}

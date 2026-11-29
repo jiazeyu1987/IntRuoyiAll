@@ -12,6 +12,10 @@
     {
       "id": "erp-kingdee-sync-target-code",
       "file": "erp-kingdee-sync-target-code.sql"
+    },
+    {
+      "id": "mes-route-snapshot-prospective",
+      "file": "mes-route-snapshot-prospective.sql"
     }
   ]
 }
