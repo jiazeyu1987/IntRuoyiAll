@@ -200,7 +200,7 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
         var checkpoint = checkpoints.open(runId, cn.hutool.crypto.digest.DigestUtil.sha256Hex(source), "WINDOW_SKIP");
         var total = new ErpKingdeeStockSyncResult();
         if (Boolean.TRUE.equals(checkpoint.getExhausted())) return total;
-        int cursor = checkpoint.getCursor() == null ? 0 : Integer.parseInt(checkpoint.getCursor());
+        int cursor = checkpoint.getCursorJson() == null ? 0 : Integer.parseInt(checkpoint.getCursorJson());
         Integer size = snapshot.size(runId);
         if (size == null) {
             if (cursor != 0) throw new IllegalStateException("Missing committed inventory snapshot");

@@ -23,7 +23,7 @@ class ProductWindowCheckpointTest {
         var service=new ProductWindowCheckpoint(store,cp,config,client,erp,mes,products,mock(ErpProductUnitService.class));
         var p=new ErpKingdeeProperties(); p.setBaseUrl("example");p.setAcctId("A");
         when(config.getEffectiveProperties()).thenReturn(p);
-        var saved=ErpKingdeeSyncCheckpointDO.builder().cursor("MES:1").exhausted(false).build();
+        var saved=ErpKingdeeSyncCheckpointDO.builder().cursorJson("MES:1").exhausted(false).build();
         when(cp.get(7L)).thenReturn(saved);
         when(cp.open(eq(7L),anyString(),eq("WINDOW_SKIP"))).thenReturn(saved);
         when(store.exists(eq(7L),anyString())).thenReturn(true);
@@ -45,7 +45,7 @@ class ProductWindowCheckpointTest {
         var service=new ProductWindowCheckpoint(store,cp,config,mock(ErpKingdeeMaterialClient.class),erp,mes,products,units);
         var p=new ErpKingdeeProperties(); p.setBaseUrl("test");p.setAcctId("A");
         when(config.getEffectiveProperties()).thenReturn(p);
-        var saved=ErpKingdeeSyncCheckpointDO.builder().cursor("ERP:1").exhausted(false).build();
+        var saved=ErpKingdeeSyncCheckpointDO.builder().cursorJson("ERP:1").exhausted(false).build();
         when(cp.get(7L)).thenReturn(saved); when(cp.open(eq(7L),anyString(),eq("WINDOW_SKIP"))).thenReturn(saved);
         when(store.exists(7L,"ERP")).thenReturn(true);
         when(store.failedErpKeys(7L)).thenReturn(java.util.Set.of("BAD"));

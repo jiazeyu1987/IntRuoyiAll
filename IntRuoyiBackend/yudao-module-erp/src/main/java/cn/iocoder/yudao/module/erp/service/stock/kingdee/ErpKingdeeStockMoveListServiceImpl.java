@@ -116,7 +116,7 @@ public class ErpKingdeeStockMoveListServiceImpl implements ErpKingdeeStockMoveLi
         var checkpoint = checkpoints.open(runId, fingerprint, skip ? "WINDOW_SKIP" : "FULL_UPDATE");
         var result = new ErpKingdeeStockMoveSyncResult();
         if (Boolean.TRUE.equals(checkpoint.getExhausted())) return result;
-        stockMoveClient.streamMoves(properties, start, end, checkpoint.getCursor(),
+        stockMoveClient.streamMoves(properties, start, end, checkpoint.getCursorJson(),
                 move -> persist(move, LocalDateTime.now(), skip, true, result));
         checkpoints.finish(runId);
         return result;

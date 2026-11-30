@@ -38,7 +38,7 @@ public class ErpKingdeeSyncCheckpointService {
         ErpKingdeeSyncCheckpointDO checkpoint = get(runId);
         if (checkpoint == null || !Boolean.FALSE.equals(checkpoint.getExhausted()))
             throw new IllegalStateException("断点不存在或已完成");
-        checkpoint.setCursor(cursor);
+        checkpoint.setCursorJson(cursor);
         if (checkpointMapper.updateById(checkpoint) != 1) throw new IllegalStateException("断点保存失败");
     }
 

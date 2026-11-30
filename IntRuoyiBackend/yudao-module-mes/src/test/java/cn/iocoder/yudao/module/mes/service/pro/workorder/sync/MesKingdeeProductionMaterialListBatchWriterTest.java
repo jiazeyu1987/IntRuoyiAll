@@ -140,7 +140,7 @@ class MesKingdeeProductionMaterialListBatchWriterTest {
         checkpointWriter.writePage(91L, List.of(row(1), row(2)));
         String committedCursor = cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeMaterialListCursor
                 .of(row(2)).toJson();
-        assertEquals(committedCursor, checkpoints.get(91L).getCursor());
+        assertEquals(committedCursor, checkpoints.get(91L).getCursorJson());
 
         // Force a failure after the real cursor UPDATE, before the shared transaction commits.
         var failingCheckpointMapper = mock(
@@ -155,7 +155,7 @@ class MesKingdeeProductionMaterialListBatchWriterTest {
         var failingCheckpoints = proxy(new ErpKingdeeSyncCheckpointService(failingCheckpointMapper, runMapper));
         org.springframework.test.util.ReflectionTestUtils.setField(target, "checkpointService", failingCheckpoints);
         assertThrows(IllegalStateException.class, () -> checkpointWriter.writePage(91L, List.of(row(4))));
-        assertEquals(committedCursor, checkpoints.get(91L).getCursor());
+        assertEquals(committedCursor, checkpoints.get(91L).getCursorJson());
         assertEquals(2, count());
         assertEquals(2, progress("created_count"));
         assertEquals(2, count());
@@ -168,11 +168,11 @@ class MesKingdeeProductionMaterialListBatchWriterTest {
         org.springframework.test.util.ReflectionTestUtils.setField(failedTarget, "checkpointService", checkpoints);
         var failedWriter = proxy(failedTarget);
         assertThrows(IllegalStateException.class, () -> failedWriter.writePage(91L, List.of(row(3))));
-        assertEquals(committedCursor, checkpoints.get(91L).getCursor());
+        assertEquals(committedCursor, checkpoints.get(91L).getCursorJson());
         assertEquals(2, count());
         assertEquals(2, progress("created_count"));
         TenantUtils.execute(166L, () -> assertNull(checkpoints.get(91L)));
-        assertEquals(committedCursor, checkpoints.get(91L).getCursor());
+        assertEquals(committedCursor, checkpoints.get(91L).getCursorJson());
     }
 
     @Test

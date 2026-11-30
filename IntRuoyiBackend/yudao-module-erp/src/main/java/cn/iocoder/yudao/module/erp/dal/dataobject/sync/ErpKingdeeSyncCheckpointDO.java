@@ -15,7 +15,7 @@ public class ErpKingdeeSyncCheckpointDO extends BaseDO {
     private String sourceFingerprint;
     private String mode;
     @TableField("cursor_json")
-    private String cursor;
+    private String cursorJson;
     private Boolean exhausted;
     private Integer resumeCount;
 }

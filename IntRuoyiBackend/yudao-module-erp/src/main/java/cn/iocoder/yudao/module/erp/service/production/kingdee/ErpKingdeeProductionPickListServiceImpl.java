@@ -215,7 +215,7 @@ public class ErpKingdeeProductionPickListServiceImpl
         var total = new ErpKingdeeProductionPickListSyncResult();
         if (!Boolean.TRUE.equals(checkpoint.getExhausted())) {
             productionPickListClient.forEachAfter(properties, start, end, recent,
-                    checkpoint.getCursor() == null ? 0 : Long.parseLong(checkpoint.getCursor()),
+                    checkpoint.getCursorJson() == null ? 0 : Long.parseLong(checkpoint.getCursorJson()),
                     bill -> total.add(syncPickLists(List.of(bill), recent, true)));
             checkpoints.finish(runId);
         }

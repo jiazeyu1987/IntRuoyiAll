@@ -34,7 +34,7 @@ class ErpKingdeeMaterialClientImplTest {
                     String form = ((org.springframework.mock.http.client.MockClientHttpRequest) req).getBodyAsString();
                     var query = JsonUtils.parseTree(java.net.URLDecoder.decode(form.substring(5), StandardCharsets.UTF_8));
                     assertEquals(2, query.path("Limit").asInt());
-                    assertEquals("FNumber in ('A')", query.path("FilterString").asText());
+                    assertEquals("(FNumber in ('A')) and (FUseOrgId.FNumber = '881')", query.path("FilterString").asText());
                 })
                 .andRespond(withSuccess("[[\"A\"],[\"A\"]]", MediaType.APPLICATION_JSON));
         assertThrows(IllegalStateException.class, () -> new ErpKingdeeMaterialClientImpl(template)

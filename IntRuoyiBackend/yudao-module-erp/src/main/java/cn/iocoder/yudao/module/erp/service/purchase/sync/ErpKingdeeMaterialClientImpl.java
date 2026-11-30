@@ -55,6 +55,9 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
             "FDocumentStatus");
     private static final String INCREMENTAL_FIELD_KEYS = FIELD_KEYS + ",FModifyDate";
     private static final int PAGE_LIMIT = 1000;
+    // Only Shanghai INT's usage-organization material records are synchronized.
+    // Organization numbers are Kingdee business identifiers, not local tenant IDs.
+    private static final String MATERIAL_ORGANIZATION_FILTER = "FUseOrgId.FNumber = '881'";
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final DateTimeFormatter ISO_DATE_TIME_FORMATTER = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
 
@@ -234,7 +237,7 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
         Map<String, Object> query = new LinkedHashMap<>();
         query.put("FormId", ErpKingdeeMaterial.FORM_ID);
         query.put("FieldKeys", FIELD_KEYS);
-        query.put("FilterString", "(FNumber <> '') and (FDocumentStatus = 'C')");
+        query.put("FilterString", "(FNumber <> '') and (FDocumentStatus = 'C') and (" + MATERIAL_ORGANIZATION_FILTER + ")");
         query.put("OrderString", "FNumber ASC");
         query.put("StartRow", startRow);
         query.put("Limit", limit);
@@ -259,7 +262,7 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
         ErpKingdeeIncrementalQuerySpec spec = ErpKingdeeIncrementalQuerySpec.builder()
                 .formId(ErpKingdeeMaterial.FORM_ID)
                 .fieldKeys(INCREMENTAL_FIELD_KEYS + ",FMATERIALID")
-                .baseFilter("(FNumber <> '')")
+                .baseFilter("(FNumber <> '') and (" + MATERIAL_ORGANIZATION_FILTER + ")")
                 .startRow(0)
                 .limit(limit)
                 .build();
@@ -284,7 +287,7 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
         Map<String, Object> query = new LinkedHashMap<>();
         query.put("FormId", ErpKingdeeMaterial.FORM_ID);
         query.put("FieldKeys", INCREMENTAL_FIELD_KEYS);
-        query.put("FilterString", "FNumber in (" + numberFilter + ")");
+        query.put("FilterString", "(FNumber in (" + numberFilter + ")) and (" + MATERIAL_ORGANIZATION_FILTER + ")");
         query.put("OrderString", "FNumber ASC");
         query.put("StartRow", 0);
         query.put("Limit", limit);
