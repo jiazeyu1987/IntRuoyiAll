@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium; requiresTargetPreflight=true
 -- Append-only released-batch attachment versions. Original dossier files remain untouched.
 CREATE TABLE IF NOT EXISTS mes_released_attachment_file (
   id bigint NOT NULL AUTO_INCREMENT,

@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20261026_craft_library_process_management,20261115_mes_loss_reason_catalog; type=menu; riskLevel=low
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20261026_craft_library_process_management,20261115_mes_loss_reason_catalog; type=menu; riskLevel=low; requiresTargetPreflight=true
 -- Move the tenant catalog out of the production-leader workbench. Retain its existing query/maintain permissions.
 SET NAMES utf8mb4;
 DROP PROCEDURE IF EXISTS install_mes_loss_reason_menu;

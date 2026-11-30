@@ -16,6 +16,18 @@
     {
       "id": "mes-route-snapshot-prospective",
       "file": "mes-route-snapshot-prospective.sql"
+    },
+    {
+      "id": "mes-released-revisions",
+      "file": "mes-released-revisions.sql"
+    },
+    {
+      "id": "mes-released-attachment-file",
+      "file": "mes-released-attachment-file.sql"
+    },
+    {
+      "id": "dcc-preview-reading-balance",
+      "file": "dcc-preview-reading-balance.sql"
     }
   ]
 }
