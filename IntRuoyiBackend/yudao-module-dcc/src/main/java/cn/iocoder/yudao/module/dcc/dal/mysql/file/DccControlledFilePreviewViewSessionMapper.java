@@ -24,7 +24,7 @@ public interface DccControlledFilePreviewViewSessionMapper extends BaseMapperX<D
     @Select("SELECT id FROM dcc_controlled_file WHERE id=#{fileId} AND tenant_id=#{tenantId} AND deleted=0 FOR UPDATE")
     Long lockControlledFile(@Param("fileId") Long fileId, @Param("tenantId") Long tenantId);
 
-    @Select("SELECT MIN(started_at) AS first_opened_at, MAX(started_at) AS last_opened_at, COALESCE(SUM(accumulated_seconds),0) AS accumulated_seconds, COUNT(*) AS opened_session_count FROM dcc_controlled_file_preview_view_session WHERE tenant_id=#{tenantId} AND resource_type=#{resourceType} AND controlled_file_id=#{fileId} AND file_version_no=#{version} AND user_id=#{userId} AND deleted=0")
+    @Select("SELECT MIN(started_at) AS first_opened_at, MAX(started_at) AS last_opened_at, COALESCE(SUM(accumulated_seconds),0) + FLOOR(COALESCE(SUM(accumulated_remainder_micros),0) * 0.000001) AS accumulated_seconds, COUNT(*) AS opened_session_count FROM dcc_controlled_file_preview_view_session WHERE tenant_id=#{tenantId} AND resource_type=#{resourceType} AND controlled_file_id=#{fileId} AND file_version_no=#{version} AND user_id=#{userId} AND deleted=0")
     cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccPreviewReadingSummary selectSummary(@Param("tenantId") Long tenantId,
             @Param("resourceType") String resourceType, @Param("fileId") Long fileId, @Param("version") String version,
             @Param("userId") Long userId);

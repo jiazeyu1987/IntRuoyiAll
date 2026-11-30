@@ -433,6 +433,7 @@ export interface FrontlineActiveOrderVO {
   workOrderId: number
   workOrderCode?: string
   workOrderName?: string
+  dccProjectCode: string | null
   productId: number | string
   productCode?: string
   productName: string

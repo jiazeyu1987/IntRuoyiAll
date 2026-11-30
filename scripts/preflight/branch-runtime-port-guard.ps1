@@ -78,7 +78,7 @@ Assert-Contains -RelativePath 'docs\branch-runtime-ports.md' -Needles @(
     '`int_qms`, default profile',
     '`8061`',
     '`48061`',
-    '`1..100`',
+    'slots 101 and above',
     '`20..30`',
     '`31..40`',
     '`41..50`',
@@ -91,7 +91,7 @@ Assert-Contains -RelativePath 'docs\branch-runtime-ports.md' -Needles @(
 )
 
 Assert-Contains -RelativePath 'docs\local-runtime.md' -Needles @(
-    'PORT_CONTRACT_VERSION: 2026-08-24-branch-runtime-v7',
+    "PORT_CONTRACT_VERSION: $script:PortContractVersion",
     '`int_main`',
     '`8081`',
     '`48081`',
@@ -104,7 +104,7 @@ Assert-Contains -RelativePath 'docs\local-runtime.md' -Needles @(
     '`int_qms`',
     '`8061`',
     '`48061`',
-    '`1..100`',
+    'slot >= 101',
     '`20..30`',
     '31..40',
     '41..50',
@@ -117,13 +117,13 @@ Assert-Contains -RelativePath 'docs\local-runtime.md' -Needles @(
 )
 
 Assert-Contains -RelativePath 'docs\worktree-restrictions.md' -Needles @(
-    'PORT_CONTRACT_VERSION: 2026-08-24-branch-runtime-v7',
+    "PORT_CONTRACT_VERSION: $script:PortContractVersion",
     '`int_main` profile',
     '`int_batch` profile',
     '`int_shedule` profile',
     '`int_qms` profile',
     'profile',
-    'slot = 1..100',
+    'slot >= 101',
     '20..30',
     '31..40',
     '41..50',
@@ -131,9 +131,9 @@ Assert-Contains -RelativePath 'docs\worktree-restrictions.md' -Needles @(
 )
 
 Assert-Contains -RelativePath 'docs\codex-branch-runtime-handoff.md' -Needles @(
-    'PORT_CONTRACT_VERSION: 2026-08-24-branch-runtime-v7',
+    "PORT_CONTRACT_VERSION: $script:PortContractVersion",
     'reserve-worktree-slot.ps1',
-    '`1..100`',
+    'slots 101 and above',
     '`20..30`',
     '`31..40`',
     '`41..50`',
@@ -148,7 +148,7 @@ Assert-Contains -RelativePath 'AGENTS.md' -Needles @(
     'Branch runtime port matrix',
     'docs\branch-runtime-ports.md',
     'int_main=8081/48081',
-    'slot in `1..100`',
+    'slots 101 and above',
     'reserve-worktree-slot.ps1'
 )
 

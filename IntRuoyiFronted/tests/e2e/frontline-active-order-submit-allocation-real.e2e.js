@@ -1092,7 +1092,9 @@ async function selectFrontlineActiveOrder(page, config) {
   const picker = page.locator('[aria-label="选择活跃订单"]')
   await picker.waitFor({ state: 'visible', timeout: 15000 })
   await picker.locator('[data-frontline-production-order-search-input]').fill(config.o1WorkOrderCode)
-  const option = picker.getByRole('button').filter({ hasText: config.o1WorkOrderCode }).first()
+  const option = picker.getByRole('row').filter({
+    has: page.locator('[data-frontline-production-order-option-code]').filter({ hasText: config.o1WorkOrderCode })
+  }).locator('[data-frontline-production-order-option]').first()
   await option.waitFor({ state: 'visible', timeout: 15000 })
   await option.click()
   await selectedOrder.waitFor({ state: 'visible', timeout: 15000 })

@@ -82,7 +82,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesTeamLeaderActiveOrderCompletionResult completeForRelease(
-            Long leaderUserId, Long activeOrderId, String releaseIdempotencyKey, Boolean confirmNoReplenishmentInfo) {
+            Long leaderUserId, Long activeOrderId, String releaseIdempotencyKey, Boolean confirmNoReplenishmentInfo, Boolean confirmIncompleteProgress) {
         MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectByIdForUpdate(activeOrderId);
         if (activeOrder == null) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_NOT_EXISTS, activeOrderId);
@@ -98,6 +98,10 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                 throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_PERSISTENCE_FAILED, activeOrder.getId());
             }
             Boolean recordedConfirmation = confirmNoReplenishmentInfo;
+            if (existing.getFormalSourceSnapshotJson() != null && !existing.getFormalSourceSnapshotJson().isBlank()) {
+                confirmIncompleteProgress = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
+                        .parseExact(existing.getFormalSourceSnapshotJson()).path("confirmIncompleteProgress").asBoolean(false);
+            }
             if (existing.getZeroLossConfirmationSnapshot() != null
                     && !existing.getZeroLossConfirmationSnapshot().isBlank()) {
                 var confirmation = JsonUtils.parseObject(existing.getZeroLossConfirmationSnapshot(), java.util.Map.class);
@@ -106,6 +110,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                 }
             }
             return complete(leaderUserId, new MesTeamLeaderActiveOrderCompletionCommand()
+                    .setConfirmIncompleteProgress(confirmIncompleteProgress)
                     .setConfirmNoReplenishmentInfo(recordedConfirmation)
                     .setActiveOrderId(activeOrder.getId())
                     .setExpectedVersion(existing.getExpectedVersion())
@@ -116,6 +121,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                     activeOrder.getId(), "RELEASE_IDEMPOTENCY_KEY_REQUIRED");
         }
         return complete(leaderUserId, new MesTeamLeaderActiveOrderCompletionCommand()
+                    .setConfirmIncompleteProgress(confirmIncompleteProgress)
                     .setConfirmNoReplenishmentInfo(confirmNoReplenishmentInfo)
                 .setActiveOrderId(activeOrder.getId())
                 .setExpectedVersion(activeOrder.getVersion())
@@ -139,7 +145,8 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
         pickListCompletionSourceService.freezeAll(activeOrder, leaderUserId, command.getIdempotencyKey());
         String requestPayloadHash = sha256(activeOrder.getId() + "|" + command.getExpectedVersion()
                 + "|" + command.getIdempotencyKey()
-                + (Boolean.TRUE.equals(command.getConfirmNoReplenishmentInfo()) ? "|true" : ""));
+                + (Boolean.TRUE.equals(command.getConfirmNoReplenishmentInfo()) ? "|true" : "")
+                + (Boolean.TRUE.equals(command.getConfirmIncompleteProgress()) ? "|confirmIncompleteProgress" : ""));
         MesProcessPoolActiveOrderCompletionReceiptDO existingByOrder =
                 receiptMapper.selectByActiveOrderIdForUpdate(activeOrder.getId());
         MesProcessPoolActiveOrderCompletionReceiptDO existingByKey =
@@ -168,13 +175,16 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
         }
 
         MesTeamLeaderActiveOrderCompletionProgress progress = progressPort.read(leaderUserId, activeOrder);
-        if (progress == null || !progress.isDoubleComplete()) {
+        if (progress == null || progress.getProductionProgressPercent() == null
+                || progress.getInspectionProgressPercent() == null
+                || (!progress.isDoubleComplete() && !Boolean.TRUE.equals(command.getConfirmIncompleteProgress()))) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_PROGRESS_NOT_COMPLETE, activeOrder.getId());
         }
 
         String affectedRowsBefore = JsonUtils.toJsonString(affectedStateCollector.captureCompletion(
                 activeOrder.getId(), activeOrder.getWorkOrderId()));
-        processInspectionAggregationService.aggregateApprovedPqcSubmissionsForActiveOrder(activeOrder.getId());
+        processInspectionAggregationService.aggregateApprovedPqcSubmissionsForActiveOrder(activeOrder.getId(),
+                Boolean.TRUE.equals(command.getConfirmIncompleteProgress()));
         fixedTestCompletionSourceInitializer.prepare(activeOrder.getWorkOrderId(), leaderUserId);
         MesTeamLeaderActiveOrderCompletionBackfillDraft draft = backfillPort.prepare(leaderUserId, activeOrder, command);
         if (draft == null || draft.getSourceSnapshotHash() == null || draft.getSourceSnapshotHash().isBlank()) {
@@ -243,7 +253,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                 || !receipt.getReceiptHash().equals(MesTeamLeaderActiveOrderCompletionReceiptHash.compute(persisted))) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_PERSISTENCE_FAILED, activeOrder.getId());
         }
-        GxpAuditAppendResult main = appendCompletionGxpAudit(activeOrder, persisted, affectedRowsBefore);
+        GxpAuditAppendResult main = appendCompletionGxpAudit(activeOrder, persisted, affectedRowsBefore, command, progress);
         var proof = creationVerifier.requireCompletionCreation(persisted.getTenantId(), persisted.getId());
         if (!cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.disabled() && (proof == null || !java.util.Objects.equals(main.eventId(), proof.creationEventId())
                 || !java.util.Objects.equals(main.eventHash(), proof.creationEventHash()))) {
@@ -257,7 +267,8 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
 
     private GxpAuditAppendResult appendCompletionGxpAudit(MesProcessPoolActiveOrderDO activeOrder,
                                           MesProcessPoolActiveOrderCompletionReceiptDO receipt,
-                                          String affectedRowsBefore) {
+                                          String affectedRowsBefore, MesTeamLeaderActiveOrderCompletionCommand command,
+                                          MesTeamLeaderActiveOrderCompletionProgress progress) {
         if (cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.disabled()) return GxpAuditAppendResult.developmentDisabled();
         var affectedManifest = MesCompletionAffectedRowAudit.append(gxpAuditService, receipt, affectedRowsBefore,
                 JsonUtils.toJsonString(affectedStateCollector.captureCompletion(activeOrder.getId(), activeOrder.getWorkOrderId())));
@@ -272,6 +283,9 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
         after.put("completedVersion", receipt.getCompletedVersion());
         after.put("completionReceiptId", receipt.getId());
         after.put("completionStatus", receipt.getCompletionStatus());
+        after.put("confirmIncompleteProgress", Boolean.TRUE.equals(command.getConfirmIncompleteProgress()));
+        after.put("productionProgressPercent", progress.getProductionProgressPercent());
+        after.put("inspectionProgressPercent", progress.getInspectionProgressPercent());
         after.put("batchRecordStatus", receipt.getBatchRecordStatus());
         after.put("processInspectionStatus", receipt.getProcessInspectionStatus());
         after.put("batchRecordId", receipt.getBatchRecordId());

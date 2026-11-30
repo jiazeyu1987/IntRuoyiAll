@@ -68,9 +68,10 @@
     <el-table v-loading="loading" :data="list" :stripe="true" :show-overflow-tooltip="true">
       <el-table-column label="流转卡编码" align="center" prop="code" width="140">
         <template #default="scope">
-          <el-button link type="primary" @click="openForm('detail', scope.row.id)">
+          <el-button v-if="checkPermi(['mes:pro-card:query'])" link type="primary" @click="openForm('detail', scope.row.id)">
             {{ scope.row.code }}
           </el-button>
+          <span v-else>{{ scope.row.code }}</span>
         </template>
       </el-table-column>
       <el-table-column label="生产工单编号" align="center" prop="workOrderCode" width="140" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
@@ -144,6 +145,7 @@
 </template>
 
 <script setup lang="ts">
+import { checkPermi } from '@/utils/permission'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import { isSearchFormInputEmpty } from '@/utils/search'

@@ -284,7 +284,7 @@ public class MesSimpleParserPublishService {
         if (processes.isEmpty() || processes.size()>200) throw invalid("工序数量应为 1 至 200");
         String productName=requireText(project.getProjectName(),"所选项目的产品名称",128);
         Plan plan=new Plan(processes,productName);
-        JSONArray processRows=new JSONArray(),deviceRows=new JSONArray(),craftRows=new JSONArray(),materialRows=new JSONArray(),unmatchedMaterials=new JSONArray(),warnings=new JSONArray(),state=new JSONArray();
+        JSONArray processRows=new JSONArray(),deviceRows=new JSONArray(),craftRows=new JSONArray(),materialRows=new JSONArray(),unmatchedMaterials=new JSONArray(),materialNotices=new JSONArray(),warnings=new JSONArray(),state=new JSONArray();
         state.add(workshop);
         state.add(project);
         List<MesProRouteDO> routes=routeMapper.selectList(new LambdaQueryWrapperX<MesProRouteDO>()
@@ -324,19 +324,20 @@ public class MesSimpleParserPublishService {
                     String context="工序 "+(i+1)+"（"+name+"）"+(direction.equals("inputs")?"输入":"输出")
                             +"物料（编码："+(code==null?"未提供":code)+"，名称："+(materialName==null?"未提供":materialName)+"）：";
                     if (code==null && materialName==null) {
-                        plan.blockers.add(context+"未提供编码或名称，无法确认目录物料");
+                        materialNotices.add(context+"编码和名称均未提供，本次不绑定，可在工艺路线中补充");
                         continue;
                     }
                     if (code==null) materialName=text(material,"name",255);
                     var query=new LambdaQueryWrapperX<MesMdItemDO>();
                     if(code!=null) query.eq(MesMdItemDO::getCode,code); else query.eq(MesMdItemDO::getName,materialName);
                     List<MesMdItemDO> items=itemMapper.selectList(query.last(lock?"FOR UPDATE":""));
+                    state.add(items);
                     if(items.isEmpty()) {
                         unmatchedMaterials.add(context+"目录中不存在匹配物料，本次不绑定，可在工艺路线中补充");
                         continue;
                     }
                     if(items.size()!=1 || !Objects.equals(items.get(0).getStatus(),0)) {
-                        plan.blockers.add(context+(items.size()>1?"目录匹配不唯一":"目录物料未启用"));
+                        materialNotices.add(context+(items.size()>1?"目录匹配不唯一":"目录物料未启用")+"，本次不绑定，可在工艺路线中补充");
                         continue;
                     }
                     MesMdItemDO item=items.get(0);
@@ -439,7 +440,7 @@ public class MesSimpleParserPublishService {
         result.put("projectId",project.getId()); result.put("projectCode",project.getProjectCode()); result.put("projectName",project.getProjectName());
         result.put("workshopId",workshop.getId()); result.put("workshopName",workshop.getName());
         result.put("processRows",processRows); result.put("deviceRows",deviceRows); result.put("craftRows",craftRows);
-        result.put("materialRows",materialRows); result.put("unmatchedMaterials",unmatchedMaterials); result.put("warnings",warnings);
+        result.put("materialRows",materialRows); result.put("unmatchedMaterials",unmatchedMaterials); result.put("materialNotices",materialNotices); result.put("warnings",warnings);
         result.put("route",Map.of("name",routeName,"action","CREATE")); result.put("blockers",plan.blockers);
         result.put("previewToken",canonical.sha256(JSON.toJSONString(Map.of("requestHash",requestHash(request),"records",state,
                 "tenant",TenantContextHolder.getRequiredTenantId(),"user",getLoginUserId()))));

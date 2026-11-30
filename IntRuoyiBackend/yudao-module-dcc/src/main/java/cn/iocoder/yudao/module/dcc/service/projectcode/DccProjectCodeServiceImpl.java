@@ -265,7 +265,11 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
                 .stream()
                 .filter(file -> controlledFileQueryService.canViewFileName(userId, file))
                 .filter(file -> matchesAssociatedFileFilters(file, reqVO.getKeyword(), reqVO.getStatus()))
-                .map(this::toAssociatedControlledFileRespVO)
+                .map(file -> {
+                    DccControlledFileRespVO response = toAssociatedControlledFileRespVO(file);
+                    response.setCanReadDetail(controlledFileQueryService.canReadDetail(userId, file));
+                    return response;
+                })
                 .collect(Collectors.toCollection(ArrayList::new));
         associatedRows.forEach(this::markControlledFileSource);
         associatedRows.addAll(registrationCertificateFileAssociationService.listAssociatedRows(

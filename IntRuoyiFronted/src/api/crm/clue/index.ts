@@ -2,6 +2,7 @@ import request from '@/config/axios'
 import { TransferReqVO } from '@/api/crm/permission'
 
 export interface ClueVO {
+  canReadDetail?: boolean
   id: number // 编号
   name: string // 线索名称
   followUpStatus: boolean // 跟进状态

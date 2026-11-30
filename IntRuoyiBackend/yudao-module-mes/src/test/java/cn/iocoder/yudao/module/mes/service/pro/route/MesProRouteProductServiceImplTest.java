@@ -61,6 +61,27 @@ class MesProRouteProductServiceImplTest {
         org.mockito.Mockito.verifyNoInteractions(routeCandidateConfigService);
     }
 
+    @Mock
+    private cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper itemMapper;
+
+    @org.junit.jupiter.api.BeforeEach
+    void allowExistingItemsToBeLocked() {
+        org.mockito.Mockito.lenient().when(itemMapper.selectByIdForUpdate(any()))
+                .thenReturn(new cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO());
+    }
+
+    @Test
+    void candidateCreateRejectsProductHeldInAnotherVersion() {
+        when(routeVersionMapper.selectById(10L)).thenReturn(MesProRouteVersionDO.builder()
+                .id(10L).routeId(1L).active(false).lifecycleStatus("DRAFT").build());
+        when(routeProductMapper.selectOtherRouteVersionItemIds(1L)).thenReturn(List.of("[99]"));
+        var request = new MesProRouteProductSaveReqVO();
+        request.setRouteId(1L); request.setRouteVersionId(10L); request.setItemId(99L);
+        AssertUtils.assertServiceException(() -> routeProductService.createRouteProduct(request),
+                ErrorCodeConstants.PRO_ROUTE_PRODUCT_ITEM_DUPLICATE);
+        verify(routeCandidateConfigService, never()).saveConfigSnapshot(any(), any(), any());
+    }
+
     @InjectMocks
     private MesProRouteProductServiceImpl routeProductService;
 

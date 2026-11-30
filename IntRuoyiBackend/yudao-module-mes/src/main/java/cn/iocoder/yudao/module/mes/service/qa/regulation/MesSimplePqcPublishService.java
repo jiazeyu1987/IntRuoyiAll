@@ -20,7 +20,7 @@ public class MesSimplePqcPublishService {
     private final MesPqcItemEquipmentConfigService equipment;
     private final cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper machinery;
     private final MesQaInspectionRegulationMapper regulationMapper;
-    private static final Set<String> SENSORY_TOOLS = Set.of("目测", "手感", "目测、手感", "/", "无");
+    private static final Set<String> SENSORY_TOOLS = Set.of("目测", "目视", "手感", "目测、手感", "/", "无");
 
     @Transactional(rollbackFor = Exception.class)
     public MesQaInspectionRegulationPublishedVersionRespVO publish(MesQaInspectionRegulationSaveReqVO request) {

@@ -25,10 +25,14 @@ export const MATRIX_SAMPLING_RULE =
 export const EQUIPMENT_UNBOUND_NOTICE = '保留原文器具要求，发布后执行前需补齐绑定'
 
 export function isNonSensoryTool(inspectionTool: string): boolean {
-  return !['目测', '手感', '目测、手感', '/', '无'].includes(inspectionTool.trim())
+  return !['目测', '目视', '手感', '目测、手感', '/', '无'].includes(inspectionTool.trim())
 }
 
-export function needsEquipment(item: QaInspectionRegulationItemVO): boolean {
+export function needsEquipment(item: {
+  equipmentRequired?: boolean
+  equipmentOptions: readonly unknown[]
+  inspectionTool: string
+}): boolean {
   return (
     item.equipmentRequired ??
     (item.equipmentOptions.length > 0 || isNonSensoryTool(item.inspectionTool))

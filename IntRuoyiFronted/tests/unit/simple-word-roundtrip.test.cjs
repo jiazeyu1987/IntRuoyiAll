@@ -24,7 +24,10 @@ function load(name) {
     TextDecoder,
     atob,
     btoa,
-    require: (id) => id === '@/utils/uuid' ? require('../helpers/load-secure-uuid.cjs')({
+    require: (id) => id === '@/utils/exactJavaLong' ? (() => {
+      const output = ts.transpileModule(fs.readFileSync(path.join(root, 'src/utils/exactJavaLong.ts'), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+      const module = { exports: {} }; vm.runInNewContext(output, module); return module.exports
+    })() : id === '@/utils/uuid' ? require('../helpers/load-secure-uuid.cjs')({
       getRandomValues: bytes => require('node:crypto').webcrypto.getRandomValues(bytes)
     }) : (id === './simpleRecognition' ? load('simpleRecognition') : require(id))
   }
@@ -143,4 +146,23 @@ test('inconsistent editor state and invalid bindings cannot produce a misleading
   const mismatch = content()
   mismatch.recognition.processes = []
   await assert.rejects(() => exportSimpleWord(template, mismatch), /不一致/)
+})
+test('decimal Long bindings survive Word roundtrip and draft JSON', async () => {
+  for (const id of ['12', '2121453182031057041', '9223372036854775807']) {
+    const original = content()
+    original.processes[0].processId = id
+    original.processes[0].craftSelections[0] = id
+    const bytes = await (await exportSimpleWord(template, plain(original))).arrayBuffer()
+    assert.deepEqual(plain(await readSimpleWord(bytes)), original)
+  }
+})
+test('invalid or imprecise IDs fail explicitly', async () => {
+  for (const id of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '', '0', '-1', '01', '1.5', '1e3', ' 12', '9223372036854775808', true]) {
+    for (const field of ['process', 'craft']) {
+      const original = content()
+      if (field === 'process') original.processes[0].processId = id
+      else original.processes[0].craftSelections[0] = id
+      await assert.rejects(() => exportSimpleWord(template, original), /数据无效|绑定无效/)
+    }
+  }
 })

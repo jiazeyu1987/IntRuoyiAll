@@ -13,6 +13,10 @@ import java.time.LocalDateTime;
 @Data
 @ExcelIgnoreUnannotated
 public class CrmReceivablePlanRespVO {
+    private Boolean canReadDetail;
+    private Boolean canReadCustomer;
+    private Boolean canReadContract;
+
 
     @Schema(description = "编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "2")
     @ExcelProperty("编号")

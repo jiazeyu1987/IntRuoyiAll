@@ -574,6 +574,7 @@ public class MesProcessPoolTeamLeaderController {
         MesTeamLeaderActiveOrderCompletionResult result = activeOrderCompletionService.complete(
                 SecurityFrameworkUtils.getLoginUserId(), new MesTeamLeaderActiveOrderCompletionCommand()
                         .setConfirmNoReplenishmentInfo(reqVO.getConfirmNoReplenishmentInfo())
+                        .setConfirmIncompleteProgress(reqVO.getConfirmIncompleteProgress())
                         .setActiveOrderId(reqVO.getActiveOrderId())
                         .setExpectedVersion(reqVO.getExpectedVersion())
                         .setIdempotencyKey(reqVO.getIdempotencyKey()));
@@ -664,6 +665,7 @@ public class MesProcessPoolTeamLeaderController {
                 SecurityFrameworkUtils.getLoginUserId(),
                 new MesTeamLeaderActiveOrderReleaseApplyCommand()
                         .setConfirmNoReplenishmentInfo(reqVO.getConfirmNoReplenishmentInfo())
+                        .setConfirmIncompleteProgress(reqVO.getConfirmIncompleteProgress())
                         .setActiveOrderId(reqVO.getActiveOrderId())
                         .setIdempotencyKey(reqVO.getIdempotencyKey())
                         .setApplyRemark(reqVO.getApplyRemark()));
@@ -1460,6 +1462,8 @@ public class MesProcessPoolTeamLeaderController {
     private static MesTeamLeaderActiveOrderDetailRespVO.PqcSubmissionItemDetail toActiveOrderPqcSubmissionItemDetailRespVO(
             MesTeamLeaderActiveOrderDetail.PqcSubmissionItemDetail item) {
         return new MesTeamLeaderActiveOrderDetailRespVO.PqcSubmissionItemDetail()
+                .setPqcTaskId(item.getPqcTaskId())
+                .setSubmittedEventId(item.getSubmittedEventId())
                 .setAggregateDetailId(item.getAggregateDetailId())
                 .setSampleNo(item.getSampleNo())
                 .setItemCode(item.getItemCode())
@@ -1469,6 +1473,8 @@ public class MesProcessPoolTeamLeaderController {
                 .setMeasuredValue(item.getMeasuredValue())
                 .setItemResult(item.getItemResult())
                 .setJudgement(item.getJudgement())
+                .setSelectedEquipmentId(item.getSelectedEquipmentId())
+                .setSelectedEquipmentCode(item.getSelectedEquipmentCode())
                 .setSelectedEquipmentName(item.getSelectedEquipmentName())
                 .setSelectedEquipmentNumber(item.getSelectedEquipmentNumber());
     }

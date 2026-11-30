@@ -139,6 +139,13 @@ public class MesProRouteProductController {
         return success(buildRouteProductRespVO(routeProduct));
     }
 
+    @GetMapping("/other-route-item-ids")
+    @Operation(summary = "查询已被其他工艺流程占用的产品编号")
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:query')")
+    public CommonResult<java.util.Set<Long>> getOtherRouteItemIds(@RequestParam("routeId") Long routeId) {
+        return success(routeProductService.getOtherRouteItemIds(routeId));
+    }
+
     @GetMapping("/list-by-route")
     @Operation(summary = "按工艺路线获得产品列表")
     @Parameters({

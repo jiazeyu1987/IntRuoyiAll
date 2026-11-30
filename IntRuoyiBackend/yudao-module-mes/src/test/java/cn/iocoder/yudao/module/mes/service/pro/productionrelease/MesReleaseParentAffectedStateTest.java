@@ -106,7 +106,7 @@ class MesReleaseParentAffectedStateTest extends BaseDbUnitTest {
 
     @Test
     void applyAuditIncludesPersistedBatchBindingAndFrozenPqcCandidates() {
-        when(completion.completeForRelease(20L, 9200L, "release-scope-apply", true))
+        when(completion.completeForRelease(20L, 9200L, "release-scope-apply", true, null))
                 .thenReturn(new MesTeamLeaderActiveOrderCompletionResult().setCompletionReceiptId(9400L));
         when(completionBatch.openOrCreate(20L, 9200L, 9400L, "release-scope-apply")).thenAnswer(invocation -> {
             assertTrue(TransactionSynchronizationManager.isActualTransactionActive());

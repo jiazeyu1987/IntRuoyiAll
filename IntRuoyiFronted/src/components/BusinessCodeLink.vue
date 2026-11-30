@@ -6,7 +6,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
-import { checkPermi } from '@/utils/permission'
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 
 const props = withDefaults(defineProps<{
   code?: string | null
@@ -20,10 +20,9 @@ const normalizedCode = computed(() => {
   const value = props.code?.trim()
   return value && !['-', '--', '—'].includes(value) ? value : undefined
 })
-const permitted = computed(() => !props.permission || checkPermi(
-  Array.isArray(props.permission) ? props.permission : [props.permission]
-))
+const permitted = computed(() => canOpenBusinessLink(router, props.to, props.permission || []))
 const navigate = (event: MouseEvent) => {
+  if (!canOpenBusinessLink(router, props.to, props.permission || [])) { event.preventDefault(); return }
   if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
   event.preventDefault()
   const destination = router.resolve(props.to)

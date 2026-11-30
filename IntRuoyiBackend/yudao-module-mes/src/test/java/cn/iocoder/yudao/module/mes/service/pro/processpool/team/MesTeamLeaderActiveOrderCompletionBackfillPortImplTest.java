@@ -113,9 +113,14 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         org.springframework.transaction.support.TransactionSynchronizationManager.clear();
     }
 
-    @Test
-    void releaseCompletionReplaysExistingReceiptAfterItsOwnBackfillWrites() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void releaseCompletionReplaysExistingReceiptAfterItsOwnBackfillWrites(boolean confirmedPartial) {
         when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ZERO));
+        if (confirmedPartial) {
+            when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L))).thenReturn(List.of(
+                    completion().setCompletionStatus("IN_PROGRESS").setConfirmedQuantity(BigDecimal.valueOf(9))));
+        }
         var activeOrders = org.mockito.Mockito.mock(MesProcessPoolActiveOrderMapper.class);
         var receipts = org.mockito.Mockito.mock(MesProcessPoolActiveOrderCompletionReceiptMapper.class);
         var progress = org.mockito.Mockito.mock(MesTeamLeaderActiveOrderCompletionProgressPort.class);
@@ -166,7 +171,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         when(receipts.selectByActiveOrderIdForUpdate(10L)).thenAnswer(call -> stored.get());
         when(receipts.selectByIdempotencyKeyForUpdate(any())).thenAnswer(call -> stored.get());
         when(progress.read(20L, activeOrder)).thenReturn(new MesTeamLeaderActiveOrderCompletionProgress()
-                .setProductionProgressPercent(BigDecimal.valueOf(100))
+                .setProductionProgressPercent(BigDecimal.valueOf(confirmedPartial ? 90 : 100))
                 .setInspectionProgressPercent(BigDecimal.valueOf(100)));
         when(activeOrders.markCompleted(10L, 2, 20L)).thenAnswer(call -> {
             activeOrder.setVersion(3); return 1;
@@ -175,7 +180,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
             var receipt = call.<MesProcessPoolActiveOrderCompletionReceiptDO>getArgument(0);
             receipt.setId(177L); stored.set(receipt); return 1;
         });
-        var first = service.completeForRelease(20L, 10L, "release-round-1", true);
+        var first = service.completeForRelease(20L, 10L, "release-round-1", true, confirmedPartial);
         String receiptHash = stored.get().getReceiptHash();
         assertEquals(2, auditCommands.size());
         var part = JsonUtils.parseTree(auditCommands.get(1).getAfterState().getCanonicalJson())
@@ -187,7 +192,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         var completion = completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L)).get(0);
         completion.setUpdateTime(java.time.LocalDateTime.of(2026, 9, 22, 13, 41));
         completion.setUpdater("20");
-        var second = service.completeForRelease(20L, 10L, "release-round-2", null);
+        var second = service.completeForRelease(20L, 10L, "release-round-2", null, null);
         assertEquals(first.getCompletionReceiptId(), second.getCompletionReceiptId());
         assertEquals(receiptHash, second.getReceiptHash());
         verify(audits, org.mockito.Mockito.times(2)).append(any());
@@ -198,14 +203,31 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         var changed = pickListItem();
         changed.setLotNumber("REAL-SOURCE-CHANGE");
         when(pickListBindingItemMapper.selectListByBindingId(8801L)).thenReturn(List.of(changed));
-        assertThrows(ServiceException.class, () -> service.completeForRelease(20L, 10L, "release-round-3", null));
+        assertThrows(ServiceException.class, () -> service.completeForRelease(20L, 10L, "release-round-3", null, null));
         when(pickListBindingItemMapper.selectListByBindingId(8801L)).thenReturn(List.of(pickListItem()));
         completion.setBackfillExecutionId(999999L);
-        assertThrows(ServiceException.class, () -> service.completeForRelease(20L, 10L, "wrong-backfill-binding", null));
+        assertThrows(ServiceException.class, () -> service.completeForRelease(20L, 10L, "wrong-backfill-binding", null, null));
         completion.setBackfillExecutionId(stored.get().getBatchRecordId());
         stored.get().setReceiptHash("tampered");
-        assertThrows(ServiceException.class, () -> service.completeForRelease(20L, 10L, "tampered-receipt", null));
+        assertThrows(ServiceException.class, () -> service.completeForRelease(20L, 10L, "tampered-receipt", null, null));
         verify(receipts, org.mockito.Mockito.times(1)).insert(any(MesProcessPoolActiveOrderCompletionReceiptDO.class));
+    }
+
+    @Test
+    void confirmedPartialProductionPreservesQuantityAndWritesFormalEvidence() {
+        when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ZERO));
+        var partial = completion().setCompletionStatus("IN_PROGRESS").setConfirmedQuantity(BigDecimal.valueOf(9));
+        when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L))).thenReturn(List.of(partial));
+        when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
+                task(), task(702L, 1).setTaskStatus("PENDING").setSubmittedEventId(null)));
+        var draft = port.prepare(20L, order(), command().setConfirmIncompleteProgress(true));
+        assertTrue(JsonUtils.parseTree(draft.getFormalSourceSnapshotJson()).path("confirmIncompleteProgress").asBoolean());
+        draft.setMaterializedBy(20L);
+        port.write(draft, 10L);
+        assertEquals(BigDecimal.valueOf(9), partial.getConfirmedQuantity());
+        assertEquals(BigDecimal.TEN, partial.getTargetQuantity());
+        assertEquals(1101L, draft.getBatchRecordId());
+        assertEquals(1102L, draft.getProcessInspectionId());
     }
 
     @Test

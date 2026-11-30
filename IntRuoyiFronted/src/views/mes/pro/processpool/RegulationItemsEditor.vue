@@ -146,6 +146,7 @@
         <template #default="{ row }">
           <el-input v-model="row.item.inspectionTool" aria-label="检验器具及设备要求" />
           <el-select
+            v-if="needsEquipment(row.item)"
             :model-value="row.item.equipmentOptions.map((e) => e.equipmentId)"
             multiple
             filterable
@@ -160,9 +161,7 @@
               :value="equipment.id"
             />
           </el-select>
-          <template
-            v-if="!row.item.equipmentOptions.length && isNonSensoryTool(row.item.inspectionTool)"
-          >
+          <template v-if="needsEquipment(row.item) && !row.item.equipmentOptions.length">
             <el-input
               v-model="row.item.equipmentUnboundReason"
               aria-label="器具未绑定原因"
@@ -309,7 +308,7 @@ import {
 } from '@/hooks/web/useUserTableColumns'
 import {
   EQUIPMENT_UNBOUND_NOTICE,
-  isNonSensoryTool,
+  needsEquipment,
   type Draft
 } from '@/views/form-center/parser/simplePqc'
 import type { QaInspectionRegulationItemVO } from '@/api/mes/qc/template'
@@ -415,7 +414,7 @@ function equipmentOptions(item: Item) {
   return options
 }
 function selectEquipment(item: Item, ids: number[]) {
-  if (props.disabled) return
+  if (props.disabled || !needsEquipment(item)) return
   item.equipmentOptions = ids.map((id, index) => {
     const existing = item.equipmentOptions.find((equipment) => equipment.equipmentId === id)
     if (existing) return { ...existing, defaultFlag: index === 0, sort: index + 1 }

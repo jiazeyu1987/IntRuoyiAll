@@ -84,6 +84,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.when;
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
 import static cn.iocoder.yudao.module.dcc.enums.DccProjectCodeAssignmentConstants.STATUS_ACTIVE;
@@ -589,10 +590,15 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
         when(permissionApi.hasAnyPermissions(99L, "dcc:project-code-assignment:execute")).thenReturn(true);
         when(controlledFileQueryService.canViewFileName(eq(99L), any(DccControlledFileDO.class))).thenReturn(true);
 
+        when(controlledFileQueryService.canReadDetail(eq(99L), any(DccControlledFileDO.class))).thenReturn(true, false);
         var result = projectCodeService.getControlledFilePage(99L, project.getId(), request);
+        assertEquals(Boolean.TRUE, result.getList().get(0).getCanReadDetail());
+        var nameOnlyResult = projectCodeService.getControlledFilePage(99L, project.getId(), request);
+        assertEquals(Boolean.FALSE, nameOnlyResult.getList().get(0).getCanReadDetail());
+        assertEquals(file.getFileName(), nameOnlyResult.getList().get(0).getFileName());
 
         assertEquals(List.of(file.getId()), result.getList().stream().map(DccControlledFileRespVO::getId).toList());
-        verify(projectAccess).assertProjectViewerOrAbove(99L, project.getId());
+        verify(projectAccess, atLeastOnce()).assertProjectViewerOrAbove(99L, project.getId());
     }
 
     @Test

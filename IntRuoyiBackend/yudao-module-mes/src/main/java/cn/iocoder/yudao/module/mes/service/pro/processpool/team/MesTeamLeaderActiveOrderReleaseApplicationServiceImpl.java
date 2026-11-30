@@ -119,6 +119,11 @@ public class MesTeamLeaderActiveOrderReleaseApplicationServiceImpl
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING,
                     command.getActiveOrderId(), "P2生成的有效批次不存在");
         }
+        // A correction uses the confirmation captured when this order was completed.
+        if (receipt.getFormalSourceSnapshotJson() != null) {
+            command.setConfirmIncompleteProgress(MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
+                    .parseExact(receipt.getFormalSourceSnapshotJson()).path("confirmIncompleteProgress").asBoolean(false));
+        }
         return batch.getId();
     }
 
@@ -179,7 +184,7 @@ public class MesTeamLeaderActiveOrderReleaseApplicationServiceImpl
             return bindExistingWithAudit(leaderUserId, command.getActiveOrderId(), existing, batchExecutionId, "apply");
         }
         MesTeamLeaderActiveOrderCompletionResult completion = completionService.completeForRelease(
-                leaderUserId, command.getActiveOrderId(), releaseIdempotencyKey, command.getConfirmNoReplenishmentInfo());
+                leaderUserId, command.getActiveOrderId(), releaseIdempotencyKey, command.getConfirmNoReplenishmentInfo(), command.getConfirmIncompleteProgress());
         Map<String, Object> affectedBefore = affectedStates.capture(
                 affectedStates.completionBatchId(completion.getCompletionReceiptId()), null, null, null, true);
         Long batchExecutionId = completionBatchExecutionService.openOrCreate(

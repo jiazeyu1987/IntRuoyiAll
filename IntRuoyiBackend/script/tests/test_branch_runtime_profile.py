@@ -309,7 +309,7 @@ def test_registered_worktree_slot_zero_fails_fast(tmp_path: Path) -> None:
     result = _run_powershell(command, registry_path)
 
     assert result.returncode != 0
-    assert "must be between 1 and 100" in result.stderr
+    assert "must be between 1 and 4355" in result.stderr
 
 
 def test_registry_contract_version_mismatch_fails_fast(tmp_path: Path) -> None:
@@ -368,12 +368,12 @@ def test_runtime_contract_consumers_use_shared_profile_version() -> None:
         encoding="utf-8"
     )
 
-    assert "$script:PortContractVersion = '2026-08-24-branch-runtime-v7'" in profile_text
+    assert "$script:PortContractVersion = '2026-11-30-branch-runtime-v8'" in profile_text
     assert ". \"$PSScriptRoot/branch-runtime-profile.ps1\"".replace("/", "\\") in reserve_text
     assert "$script:PortContractVersion" in guard_text
 
 
-def test_registered_worktree_slot_above_100_fails_fast(tmp_path: Path) -> None:
+def test_registered_worktree_slot_above_tcp_limit_fails_fast(tmp_path: Path) -> None:
     registry_path = _write_registry(
         tmp_path,
         [
@@ -382,7 +382,7 @@ def test_registered_worktree_slot_above_100_fails_fast(tmp_path: Path) -> None:
                 "path": "D:\\IntRuoyiWorktree\\slot-above-limit",
                 "branch": "codex/slot-above-limit",
                 "profile": "int_main",
-                "slot": 101,
+                "slot": 4356,
                 "frontendPort": 9999,
                 "backendPort": 49999,
                 "active": True,
@@ -400,15 +400,15 @@ def test_registered_worktree_slot_above_100_fails_fast(tmp_path: Path) -> None:
     result = _run_powershell(command, registry_path)
 
     assert result.returncode != 0
-    assert "must be between 1 and 100" in result.stderr
+    assert "must be between 1 and 4355" in result.stderr
 
 
-def test_all_profile_worktree_ports_are_unique_through_slot_100(tmp_path: Path) -> None:
+def test_all_profile_worktree_ports_are_unique_through_extended_boundaries(tmp_path: Path) -> None:
     registry_path = _write_registry(tmp_path, [])
     command = (
         f". '{PROFILE_SCRIPT}'; "
         "$rows = foreach ($profile in Get-BranchRuntimeProfiles) { "
-        "foreach ($slot in 1..100) { "
+        "foreach ($slot in (@(1..101) + 4355)) { "
         "$ports = Get-BranchRuntimePorts -Profile $profile -Slot $slot; "
         "[pscustomobject]@{ profile = $profile.Name; slot = $slot; "
         "frontendPort = $ports.FrontendPort; backendPort = $ports.BackendPort } "
@@ -420,9 +420,9 @@ def test_all_profile_worktree_ports_are_unique_through_slot_100(tmp_path: Path) 
 
     assert result.returncode == 0, result.stderr
     rows = json.loads(result.stdout)
-    assert len(rows) == 400
-    assert len({row["frontendPort"] for row in rows}) == 400
-    assert len({row["backendPort"] for row in rows}) == 400
+    assert len(rows) == 408
+    assert len({row["frontendPort"] for row in rows}) == 408
+    assert len({row["backendPort"] for row in rows}) == 408
     assert {row["frontendPort"] for row in rows}.isdisjoint(
         {8021, 8041, 8061, 8081}
     )
@@ -434,6 +434,7 @@ def test_all_profile_worktree_ports_are_unique_through_slot_100(tmp_path: Path) 
         (row["profile"], row["slot"]): (row["frontendPort"], row["backendPort"])
         for row in rows
     }
+    assert by_profile_slot[("int_qms", 4355)] == (25535, 65535)
     assert by_profile_slot[("int_main", 19)] == (8100, 48100)
     expected_extension_ranges = {
         "int_shedule": ((8121, 48121), (8131, 48131)),
@@ -859,7 +860,7 @@ def test_slot_allocator_uses_eighth_extended_slot_after_seventh_extension(tmp_pa
     assert allocation["backendPort"] == 48506
 
 
-def test_slot_allocator_fails_when_profile_band_is_exhausted(tmp_path: Path) -> None:
+def test_slot_allocator_continues_after_slot_100(tmp_path: Path) -> None:
     extension_starts = {
         20: (8154, 48154),
         31: (8206, 48206),
@@ -903,8 +904,10 @@ def test_slot_allocator_fails_when_profile_band_is_exhausted(tmp_path: Path) -> 
         timeout=180,
     )
 
-    assert result.returncode != 0
-    assert "No available runtime slot for profile 'int_main' in range 1..100" in result.stderr
+    assert result.returncode == 0, result.stderr
+    allocation = json.loads(result.stdout)
+    assert json.loads(registry_path.read_text(encoding="utf-8"))["contractVersion"] == "2026-11-30-branch-runtime-v8"
+    assert (allocation["slot"], allocation["frontendPort"], allocation["backendPort"]) == (101, 8516, 48516)
 
 
 def test_branch_frontend_start_injects_required_local_runtime_env() -> None:

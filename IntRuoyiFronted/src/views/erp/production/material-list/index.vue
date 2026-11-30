@@ -56,12 +56,14 @@
           >
             <template #default="{ row }">
               <el-link
+                v-if="checkPermi(['erp:production-material-list:query'])"
                 type="primary"
                 class="erp-production-material-list__bill-link"
                 @click="openDetailDialog(row)"
               >
                 {{ row.sourceBillNo }}
               </el-link>
+              <span v-else>{{ row.sourceBillNo }}</span>
             </template>
           </el-table-column>
           <el-table-column
@@ -83,7 +85,7 @@
           >
             <template #default="{ row }">
               <el-link
-                v-if="row.productionOrderCount === 1 && row.productionOrderSummary && checkPermi(['mes:pro-work-order:query'])"
+                v-if="row.productionOrderCount === 1 && row.productionOrderSummary && canOpenBusinessLink(router, '/mes/pro/work-order', 'mes:pro-work-order:query')"
                 type="primary"
                 @click="handleOpenGroupWorkOrder(row)"
               >
@@ -257,7 +259,7 @@
             :width="getDetailColumnWidthString('productionOrderLink', 180)"
           >
             <template #default="{ row }">
-              <el-link v-if="row.workOrderId && checkPermi(['mes:pro-work-order:query'])" type="primary" @click="handleOpenWorkOrder(row)">
+              <el-link v-if="row.workOrderId && canOpenBusinessLink(router, '/mes/pro/work-order', 'mes:pro-work-order:query')" type="primary" @click="handleOpenWorkOrder(row)">
                 {{ row.workOrderCode || row.productionOrderNo }}
               </el-link>
               <span v-else>{{ (row.workOrderId ? row.workOrderCode || row.productionOrderNo : row.productionOrderNo) || '无' }}</span>
@@ -271,6 +273,7 @@
 <script setup lang="ts">
 import KingdeeValueLabel from '@/views/erp/components/KingdeeValueLabel.vue'
 import { checkPermi } from '@/utils/permission'
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
 import SyncByCodeButton from '@/views/erp/components/SyncByCodeButton.vue'
 import { useErpCodeSyncFilter } from '@/views/erp/components/useErpCodeSyncFilter'
@@ -453,7 +456,7 @@ const getList = () => listRequest.run(
 )
 
 const handleOpenWorkOrder = async (row: ErpProductionMaterialListDetailVO) => {
-  if (!checkPermi(['mes:pro-work-order:query'])) return
+  if (!canOpenBusinessLink(router, '/mes/pro/work-order', 'mes:pro-work-order:query')) return
   if (!row.workOrderId) {
     return
   }
@@ -464,7 +467,7 @@ const handleOpenWorkOrder = async (row: ErpProductionMaterialListDetailVO) => {
 }
 
 const handleOpenGroupWorkOrder = async (row: ErpProductionMaterialListGroupVO) => {
-  if (!checkPermi(['mes:pro-work-order:query'])) return
+  if (!canOpenBusinessLink(router, '/mes/pro/work-order', 'mes:pro-work-order:query')) return
   if (row.productionOrderCount !== 1 || !row.productionOrderSummary) {
     return
   }

@@ -54,9 +54,12 @@
     <el-table v-loading="loading" :data="list" :stripe="true" :show-overflow-tooltip="true">
       <el-table-column label="产品名称" align="center" prop="name" width="160">
         <template #default="scope">
-          <el-link :underline="false" type="primary" @click="openDetail(scope.row.id)">
+          <el-link v-if="(scope.row.id != null && (scope.row.canReadDetail === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmProductDetail', params: { id: scope.row.id } }, 'crm:product:query')))" :underline="false" type="primary" @click="scope.row.canReadDetail === true && openDetail(scope.row.id)">
             {{ scope.row.name }}
           </el-link>
+          <span v-else>
+            {{ scope.row.name }}
+          </span>
         </template>
       </el-table-column>
       <el-table-column label="产品类型" align="center" prop="categoryName" width="160" />
@@ -130,6 +133,8 @@
 </template>
 
 <script setup lang="ts">
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
+
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { DICT_TYPE, getIntDictOptions } from '@/utils/dict'
@@ -193,6 +198,7 @@ const openForm = (type: string, id?: number) => {
 /** 打开详情 */
 const { push } = useRouter()
 const openDetail = (id: number) => {
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'CrmProductDetail', params: { id: id } }, 'crm:product:query'))) return
   push({ name: 'CrmProductDetail', params: { id } })
 }
 
@@ -233,4 +239,6 @@ onActivated(() => {
 onMounted(() => {
   getList()
 })
+
+const businessLinkRouter = useRouter()
 </script>

@@ -112,7 +112,7 @@ public class DccOnlineFilePreviewReadingSessionService {
                 .accessEventCode(event.getAccessEventCode()).watermarkTraceCode(req.watermarkTraceCode())
                 .userId(user).viewerTokenId(req.viewerTokenId()).viewerTokenNonce(req.viewerTokenNonce())
                 .clientSessionId(req.clientSessionId()).bodyReadContext(wire(context))
-                .openedAt(event.getOccurredAt()).startedAt(now).lastHeartbeatAt(now).accumulatedSeconds(0)
+                .openedAt(event.getOccurredAt()).startedAt(now).lastHeartbeatAt(now).accumulatedSeconds(0).accumulatedRemainderMicros(0)
                 .requestId(audit.requireRequestId("reading start")).sourceIp(audit.sourceIp()).userAgent(audit.userAgent()).build();
         if (sessionMapper.insert(session) != 1 || session.getId() == null || session.getId() <= 0)
             throw new IllegalStateException("Reading session was not persisted");
@@ -135,8 +135,12 @@ public class DccOnlineFilePreviewReadingSessionService {
         if (now.isBefore(session.getLastHeartbeatAt())) throw new IllegalStateException("Reading server clock moved backwards");
         Duration gap = Duration.between(session.getLastHeartbeatAt(), now);
         // Gaps beyond the liveness window are unconfirmed, including hidden/suspended browsers.
-        long increment = gap.compareTo(Duration.ofSeconds(MAX_HEARTBEAT_GAP_SECONDS)) <= 0 ? gap.getSeconds() : 0;
-        session.setAccumulatedSeconds(Math.toIntExact(Math.addExact(session.getAccumulatedSeconds().longValue(), increment)));
+        if (gap.compareTo(Duration.ofSeconds(MAX_HEARTBEAT_GAP_SECONDS)) <= 0) {
+            long confirmedMicros = gap.toNanos() / 1_000 + session.getAccumulatedRemainderMicros();
+            session.setAccumulatedSeconds(Math.toIntExact(Math.addExact(
+                    session.getAccumulatedSeconds().longValue(), confirmedMicros / 1_000_000)));
+            session.setAccumulatedRemainderMicros((int) (confirmedMicros % 1_000_000));
+        }
         session.setLastHeartbeatAt(now);
         if (stop) {
             session.setEndedAt(now);
@@ -232,6 +236,9 @@ public class DccOnlineFilePreviewReadingSessionService {
                 || session.getLastHeartbeatAt() == null || session.getAccumulatedSeconds() == null
                 || session.getAccumulatedSeconds() < 0)
             throw exception(CONTROLLED_FILE_VIEWER_TOKEN_CONTEXT_MISMATCH);
+        if (session.getAccumulatedRemainderMicros() == null || session.getAccumulatedRemainderMicros() < 0
+                || session.getAccumulatedRemainderMicros() >= 1_000_000)
+            throw new IllegalStateException("Reading session requires a persisted microsecond balance in [0, 1000000)");
     }
 
     private void lock(Long file, Long tenant, DccControlledFileBodyReadContext context) {
@@ -247,7 +254,7 @@ public class DccOnlineFilePreviewReadingSessionService {
     }
     private String resource(DccControlledFileBodyReadContext context) { return context == null ? ONLINE : CONTROLLED; }
     private String wire(DccControlledFileBodyReadContext context) { return context == null ? null : context.wire(); }
-    private LocalDateTime now() { return LocalDateTime.now(clock); }
+    private LocalDateTime now() { return LocalDateTime.now(clock).truncatedTo(java.time.temporal.ChronoUnit.MICROS); }
     private String iso(LocalDateTime time) { return time == null ? null : time.atOffset(ZoneOffset.UTC).toString(); }
     private DccPreviewReadingSessionRespVO response(DccControlledFilePreviewViewSessionDO row) {
         return new DccPreviewReadingSessionRespVO(row.getId(), iso(row.getOpenedAt()), iso(row.getStartedAt()),

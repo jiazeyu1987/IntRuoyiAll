@@ -1096,82 +1096,84 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                               :autosize="{ minRows: 2, maxRows: 4 }"
                               :disabled="commonRegulationItemsSaving"
                             />
-                            <div
-                              v-for="(equipment, equipmentIndex) in row.equipmentOptions"
-                              :key="`${row.rowKey}-${equipment.equipmentId || equipmentIndex}`"
-                              class="qa-regulation-page__equipment-binding"
-                            >
-                              <el-select
-                                v-model="equipment.equipmentId"
-                                filterable
-                                :loading="qaMachineryOptionsLoading"
+                            <template v-if="needsEquipment(row)">
+                              <div
+                                v-for="(equipment, equipmentIndex) in row.equipmentOptions"
+                                :key="`${row.rowKey}-${equipment.equipmentId || equipmentIndex}`"
+                                class="qa-regulation-page__equipment-binding"
+                              >
+                                <el-select
+                                  v-model="equipment.equipmentId"
+                                  filterable
+                                  :loading="qaMachineryOptionsLoading"
+                                  :disabled="
+                                    commonRegulationItemsSaving ||
+                                    qaMachineryOptionsLoading ||
+                                    qaMachineryOptions.length === 0
+                                  "
+                                  placeholder="选择设备台账"
+                                  class="qa-regulation-page__equipment-select"
+                                  :aria-label="`${row.itemName || '检验项目'}检验设备`"
+                                  @change="
+                                    handleCommonRegulationItemEquipmentChange(
+                                      row,
+                                      equipmentIndex,
+                                      $event
+                                    )
+                                  "
+                                >
+                                  <el-option
+                                    v-for="machinery in getAvailableQaMachinery(row, equipmentIndex)"
+                                    :key="machinery.id"
+                                    :label="formatQaMachineryLabel(machinery)"
+                                    :value="machinery.id"
+                                  />
+                                </el-select>
+                                <span class="qa-regulation-page__equipment-number">
+                                  编号：{{ equipment.equipmentNumber || '待选择' }}
+                                </span>
+                                <el-button
+                                  text
+                                  type="danger"
+                                  :disabled="commonRegulationItemsSaving"
+                                  :aria-label="`删除${row.itemName || '检验项目'}的检验设备`"
+                                  title="删除检验设备"
+                                  @click="removeCommonRegulationItemEquipment(row, equipmentIndex)"
+                                >
+                                  <Icon icon="ep:delete" />
+                                </el-button>
+                              </div>
+                              <el-button
+                                link
+                                type="primary"
                                 :disabled="
                                   commonRegulationItemsSaving ||
                                   qaMachineryOptionsLoading ||
                                   qaMachineryOptions.length === 0
                                 "
-                                placeholder="选择设备台账"
-                                class="qa-regulation-page__equipment-select"
-                                :aria-label="`${row.itemName || '检验项目'}检验设备`"
-                                @change="
-                                  handleCommonRegulationItemEquipmentChange(
-                                    row,
-                                    equipmentIndex,
-                                    $event
-                                  )
-                                "
+                                data-qa-common-item-equipment-add
+                                @click="addCommonRegulationItemEquipment(row)"
                               >
-                                <el-option
-                                  v-for="machinery in getAvailableQaMachinery(row, equipmentIndex)"
-                                  :key="machinery.id"
-                                  :label="formatQaMachineryLabel(machinery)"
-                                  :value="machinery.id"
-                                />
-                              </el-select>
-                              <span class="qa-regulation-page__equipment-number">
-                                编号：{{ equipment.equipmentNumber || '待选择' }}
-                              </span>
-                              <el-button
-                                text
-                                type="danger"
-                                :disabled="commonRegulationItemsSaving"
-                                :aria-label="`删除${row.itemName || '检验项目'}的检验设备`"
-                                title="删除检验设备"
-                                @click="removeCommonRegulationItemEquipment(row, equipmentIndex)"
-                              >
-                                <Icon icon="ep:delete" />
+                                <Icon icon="ep:plus" class="mr-4px" />
+                                新增设备
                               </el-button>
-                            </div>
-                            <el-button
-                              link
-                              type="primary"
-                              :disabled="
-                                commonRegulationItemsSaving ||
-                                qaMachineryOptionsLoading ||
-                                qaMachineryOptions.length === 0
-                              "
-                              data-qa-common-item-equipment-add
-                              @click="addCommonRegulationItemEquipment(row)"
-                            >
-                              <Icon icon="ep:plus" class="mr-4px" />
-                              新增设备
-                            </el-button>
-                            <template v-if="!row.equipmentOptions.length && isNonSensoryTool(row.inspectionTool)">
-                              <el-input
-                                v-model="row.equipmentUnboundReason"
-                                type="textarea"
-                                aria-label="器具未绑定原因"
-                                placeholder="确认器具暂未绑定：请填写具体原因"
-                                :disabled="commonRegulationItemsSaving"
-                              />
-                              <p>{{ EQUIPMENT_UNBOUND_NOTICE }}</p>
+                              <template v-if="!row.equipmentOptions.length && needsEquipment(row)">
+                                <el-input
+                                  v-model="row.equipmentUnboundReason"
+                                  type="textarea"
+                                  aria-label="器具未绑定原因"
+                                  placeholder="确认器具暂未绑定：请填写具体原因"
+                                  :disabled="commonRegulationItemsSaving"
+                                />
+                                <p>{{ EQUIPMENT_UNBOUND_NOTICE }}</p>
+                              </template>
+                              <span
+                                v-if="qaMachineryOptionsLoadError"
+                                class="qa-regulation-page__equipment-error"
+                              >
+                                {{ qaMachineryOptionsLoadError }}
+                              </span>
                             </template>
-                            <span
-                              v-if="qaMachineryOptionsLoadError"
-                              class="qa-regulation-page__equipment-error"
-                            >
-                              {{ qaMachineryOptionsLoadError }}
-                            </span>
                           </div>
                         </template>
                       </el-table-column>
@@ -1789,105 +1791,107 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
                         type="textarea"
                         :autosize="{ minRows: 2, maxRows: 4 }"
                       />
-                      <div
-                        v-for="(equipment, equipmentIndex) in row.equipmentOptions"
-                        :key="`${row.itemCode || row.itemSort}-${equipmentIndex}`"
-                        class="qa-regulation-page__equipment-binding"
-                      >
-                        <el-select
-                          :model-value="equipment.equipmentId"
-                          filterable
-                          :loading="qaMachineryOptionsLoading"
+                      <template v-if="needsEquipment(row)">
+                        <div
+                          v-for="(equipment, equipmentIndex) in row.equipmentOptions"
+                          :key="`${row.itemCode || row.itemSort}-${equipmentIndex}`"
+                          class="qa-regulation-page__equipment-binding"
+                        >
+                          <el-select
+                            :model-value="equipment.equipmentId"
+                            filterable
+                            :loading="qaMachineryOptionsLoading"
+                            :disabled="
+                              !canEditCommonRegulationBindings || qaRegulationSaving || qaRegulationPublishing || qaCurrentConfigurationLoading || (selectedQaRegulationVersionStatus !== 'DRAFT' && selectedQaRegulationVersionId !== qaCurrentPublishedVersion?.publishedVersionId) || qaMachineryOptionsLoading ||
+                              qaEquipmentAutoSaving ||
+                              qaMachineryOptions.length === 0
+                            "
+                            placeholder="选择设备台账"
+                            class="qa-regulation-page__equipment-select"
+                            :aria-label="`${row.itemName || '检验项目'}检验设备`"
+                            @change="handleQaItemEquipmentChange(row, equipmentIndex, $event)"
+                          >
+                            <el-option
+                              v-for="machinery in getAvailableQaMachinery(row, equipmentIndex)"
+                              :key="machinery.id"
+                              :label="formatQaMachineryLabel(machinery)"
+                              :value="machinery.id"
+                            />
+                          </el-select>
+                          <span class="qa-regulation-page__equipment-number">
+                            编号：{{ equipment.equipmentNumber || '待选择' }}
+                          </span>
+                          <el-button
+                            text
+                            type="danger"
+                            :aria-label="`删除${row.itemName || '检验项目'}的检验设备`"
+                            title="删除检验设备"
+                            :disabled="qaEquipmentAutoSaving || !canEditCommonRegulationBindings || qaRegulationSaving || qaRegulationPublishing || qaCurrentConfigurationLoading || (selectedQaRegulationVersionStatus !== 'DRAFT' && selectedQaRegulationVersionId !== qaCurrentPublishedVersion?.publishedVersionId)" @click="removeQaItemEquipment(row, equipmentIndex)"
+                          >
+                            <Icon icon="ep:delete" />
+                          </el-button>
+                        </div>
+                        <el-button
+                          link
+                          type="primary"
                           :disabled="
                             !canEditCommonRegulationBindings || qaRegulationSaving || qaRegulationPublishing || qaCurrentConfigurationLoading || (selectedQaRegulationVersionStatus !== 'DRAFT' && selectedQaRegulationVersionId !== qaCurrentPublishedVersion?.publishedVersionId) || qaMachineryOptionsLoading ||
                             qaEquipmentAutoSaving ||
                             qaMachineryOptions.length === 0
                           "
-                          placeholder="选择设备台账"
-                          class="qa-regulation-page__equipment-select"
-                          :aria-label="`${row.itemName || '检验项目'}检验设备`"
-                          @change="handleQaItemEquipmentChange(row, equipmentIndex, $event)"
+                          data-qa-item-equipment-add
+                          @click="addQaItemEquipment(row)"
                         >
-                          <el-option
-                            v-for="machinery in getAvailableQaMachinery(row, equipmentIndex)"
-                            :key="machinery.id"
-                            :label="formatQaMachineryLabel(machinery)"
-                            :value="machinery.id"
-                          />
-                        </el-select>
-                        <span class="qa-regulation-page__equipment-number">
-                          编号：{{ equipment.equipmentNumber || '待选择' }}
-                        </span>
-                        <el-button
-                          text
-                          type="danger"
-                          :aria-label="`删除${row.itemName || '检验项目'}的检验设备`"
-                          title="删除检验设备"
-                          :disabled="qaEquipmentAutoSaving || !canEditCommonRegulationBindings || qaRegulationSaving || qaRegulationPublishing || qaCurrentConfigurationLoading || (selectedQaRegulationVersionStatus !== 'DRAFT' && selectedQaRegulationVersionId !== qaCurrentPublishedVersion?.publishedVersionId)" @click="removeQaItemEquipment(row, equipmentIndex)"
-                        >
-                          <Icon icon="ep:delete" />
+                          <Icon icon="ep:plus" class="mr-4px" />
+                          新增设备
                         </el-button>
-                      </div>
-                      <el-button
-                        link
-                        type="primary"
-                        :disabled="
-                          !canEditCommonRegulationBindings || qaRegulationSaving || qaRegulationPublishing || qaCurrentConfigurationLoading || (selectedQaRegulationVersionStatus !== 'DRAFT' && selectedQaRegulationVersionId !== qaCurrentPublishedVersion?.publishedVersionId) || qaMachineryOptionsLoading ||
-                          qaEquipmentAutoSaving ||
-                          qaMachineryOptions.length === 0
-                        "
-                        data-qa-item-equipment-add
-                        @click="addQaItemEquipment(row)"
-                      >
-                        <Icon icon="ep:plus" class="mr-4px" />
-                        新增设备
-                      </el-button>
-                      <el-button
-                        link
-                        type="primary"
-                        :disabled="
-                          !qaEquipmentDirtyRows.has(row) || !canEditCommonRegulationBindings ||
-                          qaRegulationSaving ||
-                          qaRegulationPublishing ||
-                          qaCurrentConfigurationLoading ||
-                          (selectedQaRegulationVersionStatus !== 'DRAFT' &&
-                            selectedQaRegulationVersionId !==
-                              qaCurrentPublishedVersion?.publishedVersionId)
-                        "
-                        :loading="qaEquipmentAutoSaving"
-                        @click="saveQaItemEquipment(row)"
-                      >
-                        {{
-                          qaEquipmentDirtyRows.has(row)
-                            ? '保存设备配置（未保存）'
-                            : '保存设备配置（立即生效）'
-                        }}
-                      </el-button>
-                      <el-button v-if="qaEquipmentDirtyRows.has(row)" link :disabled="qaEquipmentAutoSaving" @click="discardQaItemEquipment(row)">放弃设备修改</el-button>
-                      <template
-                        v-if="!row.equipmentOptions.length && isNonSensoryTool(row.inspectionTool)"
-                      >
-                        <el-input
-                          v-model="row.equipmentUnboundReason"
-                          type="textarea"
-                          aria-label="器具未绑定原因"
-                          placeholder="确认器具暂未绑定：请填写具体原因"
-                          :disabled="qaEquipmentAutoSaving"
-                        />
-                        <p>{{ EQUIPMENT_UNBOUND_NOTICE }}</p>
+                        <el-button
+                          link
+                          type="primary"
+                          :disabled="
+                            !qaEquipmentDirtyRows.has(row) || !canEditCommonRegulationBindings ||
+                            qaRegulationSaving ||
+                            qaRegulationPublishing ||
+                            qaCurrentConfigurationLoading ||
+                            (selectedQaRegulationVersionStatus !== 'DRAFT' &&
+                              selectedQaRegulationVersionId !==
+                                qaCurrentPublishedVersion?.publishedVersionId)
+                          "
+                          :loading="qaEquipmentAutoSaving"
+                          @click="saveQaItemEquipment(row)"
+                        >
+                          {{
+                            qaEquipmentDirtyRows.has(row)
+                              ? '保存设备配置（未保存）'
+                              : '保存设备配置（立即生效）'
+                          }}
+                        </el-button>
+                        <el-button v-if="qaEquipmentDirtyRows.has(row)" link :disabled="qaEquipmentAutoSaving" @click="discardQaItemEquipment(row)">放弃设备修改</el-button>
+                        <template
+                          v-if="!row.equipmentOptions.length && needsEquipment(row)"
+                        >
+                          <el-input
+                            v-model="row.equipmentUnboundReason"
+                            type="textarea"
+                            aria-label="器具未绑定原因"
+                            placeholder="确认器具暂未绑定：请填写具体原因"
+                            :disabled="qaEquipmentAutoSaving"
+                          />
+                          <p>{{ EQUIPMENT_UNBOUND_NOTICE }}</p>
+                        </template>
+                        <span
+                          v-if="qaMachineryOptionsLoadError"
+                          class="qa-regulation-page__equipment-error"
+                        >
+                          {{ qaMachineryOptionsLoadError }}
+                        </span>
+                        <span
+                          v-if="qaEquipmentBindingLoadError"
+                          class="qa-regulation-page__equipment-error"
+                        >
+                          {{ qaEquipmentBindingLoadError }}
+                        </span>
                       </template>
-                      <span
-                        v-if="qaMachineryOptionsLoadError"
-                        class="qa-regulation-page__equipment-error"
-                      >
-                        {{ qaMachineryOptionsLoadError }}
-                      </span>
-                      <span
-                        v-if="qaEquipmentBindingLoadError"
-                        class="qa-regulation-page__equipment-error"
-                      >
-                        {{ qaEquipmentBindingLoadError }}
-                      </span>
                     </div>
                   </template>
                 </el-table-column>
@@ -2227,7 +2231,7 @@ import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter
 import { useTestMode } from '@/store/modules/testMode'
 
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { EQUIPMENT_UNBOUND_NOTICE, isNonSensoryTool } from '@/views/form-center/parser/simplePqc'
+import { EQUIPMENT_UNBOUND_NOTICE, needsEquipment } from '@/views/form-center/parser/simplePqc'
 import type { UploadFile, UploadUserFile } from 'element-plus'
 import { useClipboard, useMediaQuery } from '@vueuse/core'
 import { useRoute, onBeforeRouteLeave } from 'vue-router'
@@ -2316,6 +2320,7 @@ interface QaRegulationItem extends QaItemInspectionState {
   itemName: string
   inspectionMethod: string
   inspectionTool: string
+  equipmentRequired?: boolean
   samplingPlanText?: string
   resultType: QaInspectionResultType
   standardText: string
@@ -2799,6 +2804,7 @@ const buildCommonRegulationItemsFromDocuments = (): CommonRegulationItem[] =>
             itemName: item.itemName || '',
             inspectionMethod: item.inspectionMethod || '',
             inspectionTool: item.inspectionTool || '',
+            equipmentRequired: item.equipmentRequired,
             equipmentUnboundReason: item.equipmentUnboundReason,
             samplingPlanText: item.samplingPlanText || '',
             resultType: (item.resultType || 'BOOLEAN') as QaInspectionResultType,
@@ -3192,6 +3198,7 @@ const flattenQaRegulationProcesses = (
           itemName: item.itemName,
           inspectionMethod: item.inspectionMethod,
           inspectionTool: item.inspectionTool,
+          equipmentRequired: item.equipmentRequired,
           equipmentUnboundReason: item.equipmentUnboundReason,
           samplingPlanText: item.samplingPlanText,
           resultType: item.resultType as QaInspectionResultType,
@@ -3467,6 +3474,7 @@ const getAvailableQaMachinery = (row: QaRegulationItem, equipmentIndex: number) 
 }
 
 const addQaItemEquipment = (row: QaRegulationItem) => {
+  if (!needsEquipment(row)) throw new Error('该检验项目无需绑定设备')
   rememberQaEquipmentBaseline(row)
   if (qaMachineryOptions.value.length === 0) {
     throw new Error('设备台账为空，不能添加检验设备')
@@ -3494,6 +3502,7 @@ const addQaItemEquipment = (row: QaRegulationItem) => {
 }
 
 const removeQaItemEquipment = (row: QaRegulationItem, equipmentIndex: number) => {
+  if (!needsEquipment(row)) throw new Error('该检验项目无需绑定设备')
   rememberQaEquipmentBaseline(row)
   row.equipmentOptions.splice(equipmentIndex, 1)
   row.equipmentOptions.forEach((equipment, index) => {
@@ -3509,6 +3518,7 @@ const handleQaItemEquipmentChange = (
   equipmentIndex: number,
   equipmentId: number
 ) => {
+  if (!needsEquipment(row)) throw new Error('该检验项目无需绑定设备')
   rememberQaEquipmentBaseline(row)
   const machinery = qaMachineryOptions.value.find(
     (candidate) => Number(candidate.id) === Number(equipmentId)
@@ -3538,6 +3548,7 @@ const handleQaItemEquipmentChange = (
 }
 
 const addCommonRegulationItemEquipment = (row: CommonRegulationItem) => {
+  if (!needsEquipment(row)) throw new Error('该检验项目无需绑定设备')
   if (qaMachineryOptions.value.length === 0) {
     throw new Error('设备台账为空，不能添加检验设备')
   }
@@ -3563,6 +3574,7 @@ const addCommonRegulationItemEquipment = (row: CommonRegulationItem) => {
 }
 
 const removeCommonRegulationItemEquipment = (row: CommonRegulationItem, equipmentIndex: number) => {
+  if (!needsEquipment(row)) throw new Error('该检验项目无需绑定设备')
   row.equipmentOptions.splice(equipmentIndex, 1)
   row.equipmentOptions.forEach((equipment, index) => {
     equipment.sort = index + 1
@@ -3575,6 +3587,7 @@ const handleCommonRegulationItemEquipmentChange = (
   equipmentIndex: number,
   equipmentId: number
 ) => {
+  if (!needsEquipment(row)) throw new Error('该检验项目无需绑定设备')
   const machinery = qaMachineryOptions.value.find(
     (candidate) => Number(candidate.id) === Number(equipmentId)
   )
@@ -3602,6 +3615,7 @@ const handleCommonRegulationItemEquipmentChange = (
 }
 
 const saveQaItemEquipment = async (row: QaRegulationItem) => {
+  if (!needsEquipment(row)) throw new Error('该检验项目无需绑定设备')
   if (!qaEquipmentDirtyRows.has(row) || qaCurrentConfigurationLoading.value || (selectedQaRegulationVersionStatus.value !== 'DRAFT' && selectedQaRegulationVersionId.value !== qaCurrentPublishedVersion.value?.publishedVersionId)) return
   if (
     qaEquipmentAutoSaving.value ||
@@ -4527,6 +4541,7 @@ const buildQaRegulationSaveItem = (
     itemName,
     inspectionMethod: resolveRequiredText(item.inspectionMethod, itemName + '检验方法'),
     inspectionTool: resolveRequiredText(item.inspectionTool, itemName + '检验器具及设备'),
+    equipmentRequired: item.equipmentRequired,
     equipmentUnboundReason: item.equipmentUnboundReason?.trim() || undefined,
     samplingPlanText: resolveRequiredText(item.samplingPlanText, itemName + '抽样方案'),
     standardText: resolveRequiredText(item.standardText, itemName + '接受标准'),
@@ -4614,6 +4629,7 @@ const buildCommonRegulationSaveItem = (
     itemName,
     inspectionMethod: resolveRequiredText(item.inspectionMethod, itemName + '检验方法'),
     inspectionTool: resolveRequiredText(item.inspectionTool, itemName + '检验器具及设备'),
+    equipmentRequired: item.equipmentRequired,
     equipmentUnboundReason: item.equipmentUnboundReason?.trim() || undefined,
     samplingPlanText: resolveRequiredText(item.samplingPlanText, itemName + '抽样方案'),
     standardText: resolveRequiredText(item.standardText, itemName + '接受标准'),

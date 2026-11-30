@@ -512,7 +512,7 @@
                         !formData.categoryId ||
                         submitLoading ||
                         signoffDepartmentsLoading ||
-                        formData.selectedDistributionDepartmentIds === undefined
+                        !signoffDepartments.length
                       "
                       placeholder="选择本次下发部门，可独立增加或删除"
                     >

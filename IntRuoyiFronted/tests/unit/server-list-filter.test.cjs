@@ -80,13 +80,13 @@ test('label matched ID selectors send the original query key without changing UI
   assert.equal(state[0].key,'categoryName')
 })
 
- test('superseded server callback cannot mark a draft successful or leave its query scope installed', async () => {
+ test('superseded server callback leaves the newer query model alone without reporting a current failure', async () => {
   let superseded=false
   const {model,filter}=setup(async()=>!superseded)
   filter.state.value.conditions=[condition('success')];await filter.apply()
   superseded=true;filter.state.value.conditions=[condition('draft')]
-  await assert.rejects(filter.apply(),/取代/)
-  assert.equal(JSON.parse(model.listFilters)[0].value,'success')
+  await filter.apply()
+  assert.equal(JSON.parse(model.listFilters)[0].value,'draft')
   assert.equal(filter.state.value.appliedConditions[0].value,'success')
-  assert.match(filter.error.value,/取代/)
+  assert.equal(filter.error.value,'')
 })

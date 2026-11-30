@@ -1,6 +1,6 @@
 # Branch Runtime Port Contract
 
-PORT_CONTRACT_VERSION: 2026-08-24-branch-runtime-v7
+PORT_CONTRACT_VERSION: 2026-11-30-branch-runtime-v8
 
 ## Purpose
 
@@ -18,13 +18,13 @@ This contract keeps local branch runtimes independent while code can still merge
 ## Worktree Ports
 
 - The base workspace of each runtime profile uses `slot = 0`.
-- Additional worktrees for a profile must use a stable slot in the closed range `1..100`.
+- Additional worktrees for a profile must use a stable slot within the TCP port range (slots 1–100 unchanged; slots 101 and above use v8, up to 4355).
 - Slots `1..19` keep the existing mapping: worktree port = profile base port + slot.
 - Slots `20..30` use the first dedicated extension ranges in the table below.
 - Slots `31..40` use the second dedicated extension ranges in the table below.
 - Slots `41..50` use the third dedicated extension ranges in the table below.
 - Slots `51..60`, `61..70`, `71..80`, `81..90`, and `91..100` use the fourth through eighth dedicated extension ranges in the table below.
-- `slot >= 101` is invalid.
+- For slots 101 and above, frontend = 8516 + 4 × (slot − 101) + offset; backend = 48516 + 4 × (slot − 101) + offset. Offsets: int_main = 0, int_batch = 1, int_shedule = 2, int_qms = 3. Slot 4355 maps to backend ports 65532–65535; slot 4356 exceeds the TCP port range.
 - Active registry entries must be globally unique by `profile/slot`, frontend port, and backend port.
 - Reserve a slot with `scripts\runtime\reserve-worktree-slot.ps1`; the script uses a cross-process mutex and selects the lowest available slot for the requested profile.
 
@@ -42,7 +42,7 @@ This contract keeps local branch runtimes independent while code can still merge
 - Runtime identity is based on the current Git branch plus an optional explicit `INTRUOYI_RUNTIME_PROFILE`; it must not depend on a drive letter or absolute checkout path.
 - The four base profiles must retain unique port pairs: Main 8081/48081, Batch 8041/48041, Shedule 8021/48021, QMS 8061/48061.
 - Base workspaces must use `slot = 0`; they may not request additional worktree slots.
-- Additional worktrees may not use `slot >= 101`, any base port, or any active registry slot/port owned by another worktree.
+- Additional worktrees may not use out-of-range ports, any base port, or any active registry slot/port owned by another worktree.
 - Do not make branch-specific runtime ports by editing shared `IntRuoyiFronted\.env` or backend `application-local.yaml`.
 - Use `scripts\runtime\start-branch-frontend.ps1` and `scripts\runtime\start-branch-backend.ps1` for branch-specific local debugging.
 - Run `scripts\preflight\branch-runtime-port-guard.ps1` after merges and before commits or pushes.

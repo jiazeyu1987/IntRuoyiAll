@@ -20,6 +20,7 @@ import java.math.BigDecimal;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -119,8 +120,9 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-    void successfulCompletionWritesReceiptAndOnlyReturnsFlow6Handoff(boolean crossTeam) {
+    @org.junit.jupiter.params.provider.CsvSource({"false,100,100,false", "true,100,100,false",
+            "false,90,100,true", "false,100,90,true", "false,90,90,true"})
+    void successfulCompletionWritesReceiptAndOnlyReturnsFlow6Handoff(boolean crossTeam, int production, int inspection, boolean confirmed) {
         MesProcessPoolActiveOrderDO order = order();
         if (crossTeam) {
             order.setLeaderUserId(21L);
@@ -130,7 +132,8 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
         when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order);
         when(receiptMapper.selectByActiveOrderIdForUpdate(10L)).thenReturn(null);
         when(receiptMapper.selectByIdempotencyKeyForUpdate("key-1")).thenReturn(null);
-        when(progressPort.read(anyLong(), any())).thenReturn(progress());
+        when(progressPort.read(anyLong(), any())).thenReturn(progress().setProductionProgressPercent(BigDecimal.valueOf(production))
+                .setInspectionProgressPercent(BigDecimal.valueOf(inspection)));
         when(backfillPort.prepare(anyLong(), any(), any())).thenReturn(draft());
         when(activeOrderMapper.markCompleted(10L, 2, 20L)).thenReturn(1);
         when(receiptMapper.insert(any(MesProcessPoolActiveOrderCompletionReceiptDO.class))).thenAnswer(invocation -> {
@@ -141,7 +144,7 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
             return 1;
         });
 
-        MesTeamLeaderActiveOrderCompletionResult result = service.complete(20L, command());
+        MesTeamLeaderActiveOrderCompletionResult result = service.complete(20L, command().setConfirmIncompleteProgress(confirmed));
 
         assertEquals(crossTeam ? 21L : 20L, order.getLeaderUserId());
         assertEquals(99L, result.getCompletionReceiptId());
@@ -155,7 +158,7 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
         assertEquals(1L, receiptCaptor.getValue().getTenantId());
         assertEquals(101L, receiptCaptor.getValue().getBatchRecordId());
         assertEquals(102L, receiptCaptor.getValue().getProcessInspectionId());
-        verify(processInspectionAggregationService).aggregateApprovedPqcSubmissionsForActiveOrder(10L);
+        verify(processInspectionAggregationService).aggregateApprovedPqcSubmissionsForActiveOrder(10L, confirmed);
         verify(activeOrderTransferTraceService).recordFormalPickListTracesForActiveOrder(order);
         verify(gxpAuditService).acquireLedgerLock();
         ArgumentCaptor<GxpAuditCommand> auditCaptor = ArgumentCaptor.forClass(GxpAuditCommand.class);
@@ -381,7 +384,7 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
         assertThrows(RuntimeException.class, () -> service.complete(20L, command()));
 
         verify(backfillPort, never()).prepare(anyLong(), any(), any());
-        verify(processInspectionAggregationService, never()).aggregateApprovedPqcSubmissionsForActiveOrder(anyLong());
+        verify(processInspectionAggregationService, never()).aggregateApprovedPqcSubmissionsForActiveOrder(anyLong(), anyBoolean());
         verify(backfillPort, never()).write(any(), anyLong());
         verify(activeOrderMapper, never()).markCompleted(anyLong(), any(), anyLong());
         verify(receiptMapper, never()).insert(any(MesProcessPoolActiveOrderCompletionReceiptDO.class));
@@ -399,7 +402,7 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
         when(receiptMapper.selectByIdempotencyKeyForUpdate("original-completion-key")).thenReturn(existing);
         org.mockito.Mockito.lenient().when(backfillPort.matchesReceiptSources(anyLong(), any(), any(), any())).thenReturn(true);
 
-        var result = service.completeForRelease(20L, 10L, "release-key", null);
+        var result = service.completeForRelease(20L, 10L, "release-key", null, null);
 
         assertEquals(99L, result.getCompletionReceiptId());
         verify(backfillPort).matchesReceiptSources(anyLong(), any(),
@@ -420,7 +423,7 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
         when(backfillPort.matchesReceiptSources(anyLong(), any(), any(), any())).thenReturn(true);
 
         MesTeamLeaderActiveOrderCompletionResult result =
-                service.completeForRelease(20L, 10L, "release-key", null);
+                service.completeForRelease(20L, 10L, "release-key", null, null);
 
         assertEquals(99L, result.getCompletionReceiptId());
         verify(backfillPort).matchesReceiptSources(anyLong(), any(), any(), any());

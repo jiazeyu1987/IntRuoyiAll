@@ -111,18 +111,21 @@
     <el-table v-loading="loading" :data="list" :show-overflow-tooltip="true" :stripe="true">
       <el-table-column align="center" fixed="left" label="联系人姓名" prop="name" width="160">
         <template #default="scope">
-          <el-link :underline="false" type="primary" @click="openDetail(scope.row.id)">
+          <el-link v-if="(scope.row.id != null && (scope.row.canReadDetail === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmContactDetail', params: { id: scope.row.id } }, 'crm:contact:query')))" :underline="false" type="primary" @click="scope.row.canReadDetail === true && openDetail(scope.row.id)">
             {{ scope.row.name }}
           </el-link>
+          <span v-else>
+            {{ scope.row.name }}
+          </span>
         </template>
       </el-table-column>
       <el-table-column align="center" fixed="left" label="客户名称" prop="customerName" width="120">
         <template #default="scope">
           <el-link
-            v-if="checkPermi(['crm:customer:query'])"
+            v-if="(scope.row.customerId != null && (scope.row.canReadCustomer === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmCustomerDetail', params: { id: scope.row.customerId } }, 'crm:customer:query')))"
             :underline="false"
             type="primary"
-            @click="openCustomerDetail(scope.row.customerId)"
+            @click="scope.row.canReadCustomer === true && openCustomerDetail(scope.row.customerId)"
           >
             {{ scope.row.customerName }}
           </el-link>
@@ -143,9 +146,12 @@
       </el-table-column>
       <el-table-column align="center" label="直属上级" prop="parentName" width="160">
         <template #default="scope">
-          <el-link :underline="false" type="primary" @click="openDetail(scope.row.parentId)">
+          <el-link v-if="(scope.row.parentId != null && (scope.row.canReadParent === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmContactDetail', params: { id: scope.row.parentId } }, 'crm:contact:query')))" :underline="false" type="primary" @click="scope.row.canReadParent === true && openDetail(scope.row.parentId)">
             {{ scope.row.parentName }}
           </el-link>
+          <span v-else>
+            {{ scope.row.parentName }}
+          </span>
         </template>
       </el-table-column>
       <el-table-column label="地址" align="center" prop="detailAddress" width="180" />
@@ -221,6 +227,8 @@
 </template>
 
 <script lang="ts" setup>
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
+
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { dateFormatter } from '@/utils/formatTime'
 import download from '@/utils/download'
@@ -328,12 +336,13 @@ const handleExport = async () => {
 /** 打开联系人详情 */
 const { push } = useRouter()
 const openDetail = (id: number) => {
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'CrmContactDetail', params: { id: id } }, 'crm:contact:query'))) return
   push({ name: 'CrmContactDetail', params: { id } })
 }
 
 /** 打开客户详情 */
 const openCustomerDetail = (id: number) => {
-  if (!checkPermi(['crm:customer:query'])) return
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'CrmCustomerDetail', params: { id: id } }, 'crm:customer:query'))) return
   push({ name: 'CrmCustomerDetail', params: { id } })
 }
 
@@ -342,4 +351,6 @@ onMounted(async () => {
   await getList()
   customerList.value = await CustomerApi.getCustomerSimpleList()
 })
+
+const businessLinkRouter = useRouter()
 </script>

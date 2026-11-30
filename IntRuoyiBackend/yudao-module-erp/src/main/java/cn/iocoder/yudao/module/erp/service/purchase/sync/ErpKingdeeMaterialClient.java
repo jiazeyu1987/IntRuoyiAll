@@ -10,6 +10,9 @@ public interface ErpKingdeeMaterialClient {
 
     List<ErpKingdeeMaterial> fetchMaterials(ErpKingdeeProperties properties);
 
+    List<ErpKingdeeMaterial> fetchMaterialsForReconciliation(ErpKingdeeProperties properties,
+                                                               Collection<String> materialNumbers);
+
     List<ErpKingdeeMaterial> fetchMaterialsModifiedBetween(ErpKingdeeProperties properties,
                                                            LocalDateTime windowStart,
                                                            LocalDateTime windowEnd);

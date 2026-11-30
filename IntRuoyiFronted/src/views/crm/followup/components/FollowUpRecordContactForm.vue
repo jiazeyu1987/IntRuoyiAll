@@ -2,9 +2,12 @@
   <el-table :data="formData" :show-overflow-tooltip="true" :stripe="true" height="150">
     <el-table-column label="姓名" fixed="left" align="center" prop="name">
       <template #default="scope">
-        <el-link type="primary" :underline="false" @click="openDetail(scope.row.id)">
+        <el-link v-if="(scope.row.id != null && (scope.row.canReadDetail === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmContactDetail', params: { id: scope.row.id } }, 'crm:contact:query')))" type="primary" :underline="false" @click="scope.row.canReadDetail === true && openDetail(scope.row.id)">
           {{ scope.row.name }}
         </el-link>
+          <span v-else>
+          {{ scope.row.name }}
+        </span>
       </template>
     </el-table-column>
     <el-table-column label="手机号" align="center" prop="mobile" />
@@ -24,6 +27,8 @@
 </template>
 
 <script lang="ts" setup>
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
+
 import * as ContactApi from '@/api/crm/contact'
 import { DICT_TYPE } from '@/utils/dict'
 
@@ -34,6 +39,7 @@ const formData = ref<ContactApi.ContactVO[]>([])
 
 const { push } = useRouter()
 const openDetail = (id: number) => {
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'CrmContactDetail', params: { id: id } }, 'crm:contact:query'))) return
   push({ name: 'CrmContactDetail', params: { id } })
 }
 
@@ -50,4 +56,6 @@ watch(
 const handleDelete = (index: number) => {
   formData.value.splice(index, 1)
 }
+
+const businessLinkRouter = useRouter()
 </script>

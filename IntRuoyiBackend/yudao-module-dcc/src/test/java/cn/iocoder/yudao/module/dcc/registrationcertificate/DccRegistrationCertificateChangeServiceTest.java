@@ -57,6 +57,8 @@ import static org.mockito.Mockito.when;
 })
 class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
 
+    @MockitoBean
+    private cn.iocoder.yudao.module.dcc.registrationcertificate.service.accesspolicy.DccRegistrationCertificateAccessPolicyService historicalAccessPolicy;
     @Resource
     private DccRegistrationCertificateChangeService service;
     @Resource
@@ -72,6 +74,8 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
 
     @org.junit.jupiter.api.AfterEach
     void cleanTaskOwnedEntrustedEnterprise() {
+        jdbcTemplate.execute("DROP INDEX IF EXISTS historical_bound_infra_unique");
+        jdbcTemplate.execute("ALTER TABLE dcc_registration_certificate_file DROP COLUMN IF EXISTS historical_bound_infra");
         jdbcTemplate.update("DELETE FROM mdm_enterprise WHERE id=30 AND tenant_id=1 AND enterprise_code='ENTRUST-30'");
     }
 
@@ -588,6 +592,99 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
     private MockMultipartFile changeFile(String key) {
         return new MockMultipartFile("file", key + ".pdf", "application/pdf",
                 RegistrationCertificateMaterialFixtures.pdf("change approval " + key));
+    }
+
+    @Test
+    void historicalDateSupplementAppendsSnapshotWithoutChangingCurrentPointers() throws Exception {
+        seedHistoricalCertificate();
+        String before = text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001");
+        Long request = service.submitHistoricalApprovalDateSupplement(1L, 99L, 1001L, "HIST-1", "TRACE-HIST", 2001L, 1,
+                LocalDate.of(2021, 2, 1), "原始证件明确写明批准日期", 4001L);
+        assertEquals(request, service.submitHistoricalApprovalDateSupplement(1L, 99L, 1001L, "HIST-1", "TRACE-HIST", 2001L, 1,
+                LocalDate.of(2021, 2, 1), "原始证件明确写明批准日期", 4001L));
+        assertEquals(1, count("SELECT COUNT(*) FROM dcc_registration_certificate_snapshot WHERE version_id=2001"));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status='APPROVED' WHERE id=?", request);
+        assertThrows(ServiceException.class, () -> service.approveChangeRequest(1L, 99L, request, "SELF"));
+        jdbcTemplate.execute("CREATE TRIGGER hist_no_snapshot_update BEFORE UPDATE ON dcc_registration_certificate_snapshot FOR EACH ROW CALL 'cn.iocoder.yudao.module.dcc.registrationcertificate.DccRegistrationCertificateChangeServiceTest$RejectSnapshotUpdate'");
+        assertEquals(9001L, longValue("SELECT infra_file_id FROM dcc_registration_certificate_file WHERE id=4001"));
+        assertEquals(9002L, longValue("SELECT f.infra_file_id FROM dcc_registration_certificate_access_request_file rf JOIN dcc_registration_certificate_file f ON f.id=rf.business_file_id WHERE rf.request_id=?", request));
+        DccRegistrationCertificateChangeResult result;
+        try { result = service.approveChangeRequest(1L, 88L, request, "APPROVE-HIST"); }
+        finally { jdbcTemplate.execute("DROP TRIGGER hist_no_snapshot_update"); }
+        assertEquals("APPLIED", result.status());
+        assertEquals(before, text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001"));
+        assertEquals(2, count("SELECT COUNT(*) FROM dcc_registration_certificate_snapshot WHERE version_id=2001"));
+        assertEquals(3002L, longValue("SELECT current_snapshot_id FROM dcc_registration_certificate WHERE id=1001"));
+        assertEquals("OLD", text("SELECT status FROM dcc_registration_certificate_version WHERE id=2001"));
+        var expected = new LinkedHashMap<>(JsonUtils.parseObject(before, Map.class)); expected.put("approvalDate", "2021-02-01");
+        assertEquals(expected, JsonUtils.parseObject(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE version_id=2001 AND revision_no=2"), Map.class));
+        assertEquals("Entrusted B", text("SELECT enterprise_name_snapshot FROM dcc_registration_certificate_snapshot_entrusted WHERE snapshot_id=?", result.resultingSnapshotId()));
+        verify(historicalAccessPolicy, org.mockito.Mockito.never()).assertOldViewAllowed(eq(1L), eq(88L), eq(1001L), any());
+        verify(historicalAccessPolicy, org.mockito.Mockito.atLeast(2)).assertOldViewAllowed(eq(1L), eq(99L), eq(1001L), any());
+        org.mockito.Mockito.verifyNoInteractions(productCatalogRegistrationSyncService);
+    }
+
+    @Test
+    void historicalDateSupplementRejectsCurrentWrongRevisionAndInvalidDate() throws Exception {
+        seedHistoricalCertificate();
+        assertThrows(ServiceException.class, () -> service.submitHistoricalApprovalDateSupplement(1L, 99L, 1001L, "BAD-REV", "T", 2001L, 2, LocalDate.of(2021,2,1), "依据", 4001L));
+        assertThrows(ServiceException.class, () -> service.submitHistoricalApprovalDateSupplement(1L, 99L, 1001L, "BAD-DATE", "T", 2001L, 1, LocalDate.of(2021,4,1), "依据", 4001L));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_version SET status='CURRENT' WHERE id=2001");
+        assertThrows(ServiceException.class, () -> service.submitHistoricalApprovalDateSupplement(1L, 99L, 1001L, "BAD-STATE", "T", 2001L, 1, LocalDate.of(2021,2,1), "依据", 4001L));
+        assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_change"));
+    }
+
+    @Test
+    void historicalDateSupplementRejectAndStaleApprovalKeepOriginalSnapshot() throws Exception {
+        seedHistoricalCertificate();
+        Long rejected = service.submitHistoricalApprovalDateSupplement(1L, 99L, 1001L, "HIST-REJECT", "T", 2001L, 1, LocalDate.of(2021,2,1), "依据", 4001L);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status='REJECTED', reject_reason='需核实依据' WHERE id=?", rejected);
+        service.rejectChangeRequest(1L, 88L, rejected);
+        Long next = service.submitHistoricalApprovalDateSupplement(1L, 99L, 1001L, "HIST-RETRY", "T", 2001L, 1, LocalDate.of(2021,2,1), "依据", 4001L);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status='APPROVED' WHERE id=?", next);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET revision_no=2 WHERE id=3001");
+        assertThrows(ServiceException.class, () -> service.approveChangeRequest(1L, 88L, next, "STALE"));
+        assertEquals(1, count("SELECT COUNT(*) FROM dcc_registration_certificate_snapshot WHERE version_id=2001"));
+    }
+
+    @Test
+    void historicalDateSupplementRequiresStillValidRequesterAccessAtApproval() throws Exception {
+        seedHistoricalCertificate();
+        Long request = service.submitHistoricalApprovalDateSupplement(1L, 99L, 1001L, "HIST-EXPIRED", "T", 2001L, 1,
+                LocalDate.of(2021,2,1), "依据", 4001L);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status='APPROVED' WHERE id=?", request);
+        org.mockito.Mockito.doThrow(new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_HISTORY_CONFLICT))
+                .when(historicalAccessPolicy).assertOldViewAllowed(eq(1L), eq(99L), eq(1001L), any());
+        assertThrows(ServiceException.class, () -> service.approveChangeRequest(1L, 88L, request, "EXPIRED"));
+        assertEquals(1, count("SELECT COUNT(*) FROM dcc_registration_certificate_snapshot WHERE version_id=2001"));
+        assertEquals("PENDING_APPROVAL", text("SELECT status FROM dcc_registration_certificate_change WHERE approval_request_id=?", request));
+    }
+
+    public static class RejectSnapshotUpdate implements org.h2.api.Trigger {
+        @Override public void fire(java.sql.Connection connection, Object[] oldRow, Object[] newRow) throws java.sql.SQLException {
+            throw new java.sql.SQLException("Formal snapshots are append-only");
+        }
+    }
+
+    private void seedHistoricalCertificate() throws Exception {
+        seedCurrentCertificate();
+        when(fileService.createFileAndReturnId(any(byte[].class), anyString(), anyString(), anyString())).thenReturn(9002L, 9003L, 9004L);
+        // Match MySQL's generated bound_file_unique_flag (the common H2 fixture uses a plain column).
+        jdbcTemplate.execute("ALTER TABLE dcc_registration_certificate_file ADD COLUMN historical_bound_infra BIGINT GENERATED ALWAYS AS (CASE WHEN deleted=0 AND bound_at IS NOT NULL THEN infra_file_id ELSE NULL END)");
+        jdbcTemplate.execute("CREATE UNIQUE INDEX historical_bound_infra_unique ON dcc_registration_certificate_file(tenant_id,historical_bound_infra)");
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_version SET status='OLD' WHERE id=2001");
+        jdbcTemplate.update("UPDATE dcc_registration_certificate SET current_version_id=2002,current_snapshot_id=3002 WHERE id=1001");
+        jdbcTemplate.update("INSERT INTO dcc_registration_certificate_snapshot_entrusted (tenant_id,snapshot_id,enterprise_id,enterprise_name_snapshot,sort_order) VALUES (1,3001,30,'Entrusted B',1)");
+        var facts = new LinkedHashMap<>(JsonUtils.parseObject(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001"), Map.class));
+        facts.put("approvalDate", null);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=3001", JsonUtils.toJsonString(facts));
+        byte[] bytes = RegistrationCertificateMaterialFixtures.pdf("original certificate approval 2021-02-01");
+        String hash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_file SET sha256=?,file_size=? WHERE id=4001", hash, bytes.length);
+        var infra = new cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO();
+        infra.setId(9001L); infra.setConfigId(1L); infra.setPath("original.pdf");
+        when(fileService.getFile(9001L)).thenReturn(infra);
+        when(fileService.getFileContent(1L, "original.pdf")).thenReturn(bytes);
     }
 
     private void seedCurrentCertificate() {

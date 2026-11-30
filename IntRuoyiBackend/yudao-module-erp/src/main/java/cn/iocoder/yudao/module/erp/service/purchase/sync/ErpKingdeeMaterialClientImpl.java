@@ -175,6 +175,45 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
     }
 
     @Override
+    public List<ErpKingdeeMaterial> fetchMaterialsForReconciliation(ErpKingdeeProperties properties,
+                                                                   Collection<String> materialNumbers) {
+        if (materialNumbers == null || materialNumbers.isEmpty() || materialNumbers.size() > 100
+                || materialNumbers.stream().anyMatch(n -> n == null || n.isBlank() || !n.equals(n.strip())))
+            throw new IllegalArgumentException("请提供1到100个有效物料编码");
+        properties.validateProductSyncConfig();
+        var keys = new LinkedHashSet<>(materialNumbers);
+        String filter = keys.stream().map(n -> "'" + n.replace("'", "''") + "'").collect(Collectors.joining(","));
+        String cookie = login(properties);
+        int limit = Math.min(PAGE_LIMIT, properties.getProduct().getQueryLimit());
+        String sourceId = null;
+        var seen = new LinkedHashSet<String>();
+        List<ErpKingdeeMaterial> materials = new ArrayList<>();
+        while (true) {
+            Map<String,Object> query = new LinkedHashMap<>();
+            query.put("FormId", ErpKingdeeMaterial.FORM_ID);
+            query.put("FieldKeys", INCREMENTAL_FIELD_KEYS + ",FMATERIALID");
+            query.put("FilterString", "(FNumber in (" + filter + ")) and (" + MATERIAL_ORGANIZATION_FILTER + ")");
+            query.put("Limit", limit);
+            ErpKingdeeSourceIdCursor.query(query, "FMATERIALID", sourceId);
+            MultiValueMap<String,String> body = new LinkedMultiValueMap<>();
+            body.add("data", JsonUtils.toJsonString(query));
+            var response = restTemplate.postForEntity(buildServiceUrl(properties.getBaseUrl(), QUERY_SERVICE),
+                    new HttpEntity<>(body, buildFormHeaders(cookie)), String.class);
+            var rows = parseJson(response.getBody(), "BD_MATERIAL reconciliation response");
+            throwIfKingdeeErrorResponse(rows);
+            if (!rows.isArray()) throw new IllegalStateException("对账物料响应不是数组");
+            if (rows.isEmpty()) return materials;
+            for (var row : rows) {
+                sourceId = ErpKingdeeSourceIdCursor.advance(row, 9, sourceId);
+                if (!seen.add(sourceId)) throw new IllegalStateException("对账物料来源ID重复");
+                var material = buildIncrementalMaterial(row);
+                if (!keys.contains(material.getMaterialNumber())) throw new IllegalStateException("对账返回了未请求的物料编码");
+                materials.add(material);
+            }
+        }
+    }
+
+    @Override
     public ErpKingdeeMaterial fetchUniqueMaterialByNumber(ErpKingdeeProperties properties, String code) {
         if (code == null || code.isBlank() || !code.equals(code.strip())) throw new IllegalArgumentException("物料编码无效");
         properties.validateProductSyncConfig();

@@ -852,7 +852,7 @@
                     <span class="scheduler-workbench__algorithm-step-no">3</span>
                     <div>
                       <strong>拆分工序</strong>
-                      <small>每个工单按工艺路线拆成需要依次完成的工序。</small>
+                      <small>按工艺路线拆分工序，并按前后依赖安排开工。</small>
                     </div>
                   </div>
                   <UnifiedListTemplate

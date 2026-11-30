@@ -49,9 +49,9 @@
           >
             <el-table-column label="实例编码" min-width="210">
               <template #default="{ row }">
-                <el-button link type="primary" @click="openDetailDrawer(row)">
+                <el-button v-if="checkPermi(['mes:pro-edhr-form-instance:query'])" link type="primary" @click="openDetailDrawer(row)">
                   {{ row.instanceCode || row.id }}
-                </el-button>
+                </el-button><span v-else>{{ row.instanceCode || row.id }}</span>
               </template>
             </el-table-column>
             <el-table-column label="模板编码" prop="templateCode" min-width="150" />
@@ -452,6 +452,7 @@
 </template>
 
 <script setup lang="ts">
+import { checkPermi } from '@/utils/permission'
 import dayjs from 'dayjs'
 import type { FormInstance, FormRules } from 'element-plus'
 import {

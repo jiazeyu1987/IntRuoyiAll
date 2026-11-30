@@ -97,9 +97,9 @@
             v-bind="sortColumnAttrs('code')"
           >
             <template #default="scope">
-              <el-button link type="primary" @click="openEditPage(scope.row.id, 'flow')">
+              <el-button v-if="canOpenBusinessLink(router, { name: 'MesProRouteEdit', params: { id: scope.row.id } }, 'mes:pro-route:query')" link type="primary" @click="openEditPage(scope.row.id, 'flow')">
                 {{ scope.row.code }}
-              </el-button>
+              </el-button><span v-else>{{ scope.row.code }}</span>
             </template>
           </el-table-column>
           <el-table-column
@@ -168,7 +168,7 @@
           >
             <template #default="scope">
               <el-link
-                v-if="scope.row.activeRouteVersionNo"
+                v-if="scope.row.activeRouteVersionNo && canOpenBusinessLink(router, { name: 'MesProRouteEdit', params: { id: scope.row.id } }, 'mes:pro-route:query')"
                 class="route-list__version-link"
                 type="primary"
                 :underline="false"
@@ -176,7 +176,7 @@
               >
                 {{ scope.row.activeRouteVersionNo }}
               </el-link>
-              <span v-else class="route-list__muted">未生成版本</span>
+              <span v-else class="route-list__muted">{{ scope.row.activeRouteVersionNo || '未生成版本' }}</span>
             </template>
           </el-table-column>
           <el-table-column
@@ -189,7 +189,7 @@
           >
             <template #default="scope">
               <el-link
-                v-if="scope.row.pendingRouteVersionNo"
+                v-if="scope.row.pendingRouteVersionNo && checkPermi(['mes:pro-route:version-query']) && canOpenBusinessLink(router, { name: 'MesProRouteEdit', params: { id: scope.row.id } }, 'mes:pro-route:query')"
                 class="route-list__version-tag-link"
                 :underline="false"
                 @click="openRouteVersionFromList(scope.row, 'pending')"
@@ -202,7 +202,7 @@
                   {{ formatPendingRouteVersion(scope.row) }}
                 </el-tag>
               </el-link>
-              <span v-else class="route-list__muted">无</span>
+              <span v-else class="route-list__muted">{{ scope.row.pendingRouteVersionNo ? formatPendingRouteVersion(scope.row) : '无' }}</span>
             </template>
           </el-table-column>
           <el-table-column
@@ -293,24 +293,49 @@
   <!-- 多 Sheet 路线 Excel 导入对话框 -->
   <RouteWorkbookExcelImportForm ref="routeWorkbookExcelImportFormRef" @success="getList" />
   <RouteTaskDeadlinesDialog ref="taskDeadlinesRef" />
-  <Dialog v-model="copyDialogVisible" title="复制工艺路线" width="520px">
-    <el-form label-width="96px">
-      <el-form-item label="源路线">
-        <span>{{ copySourceRoute?.code || '-' }} {{ copySourceRoute?.name || '' }}</span>
-      </el-form-item>
-      <el-form-item label="项目代码" required>
-        <RouteProjectSelect v-model="copyForm.dccProjectCodeId" v-if="copyDialogVisible" />
-      </el-form-item>
-      <el-form-item label="副本编码" required>
-        <el-input v-model="copyForm.targetCode" clearable placeholder="请输入副本路线编码" />
-      </el-form-item>
-      <el-form-item label="副本名称" required>
-        <el-input v-model="copyForm.targetName" clearable placeholder="请输入副本路线名称" />
-      </el-form-item>
-    </el-form>
+  <Dialog
+    v-model="copyDialogVisible"
+    title="复制工艺流程"
+    width="640px"
+    :close-on-click-modal="!copySaving"
+    :close-on-press-escape="!copySaving"
+    :before-close="closeCopyRouteDialog"
+  >
+    <div v-loading="copySourceLoading" class="route-copy-dialog">
+      <el-alert v-if="copyError" :title="copyError" type="error" :closable="false" show-icon />
+      <h3>来源工艺流程</h3>
+      <el-descriptions :column="1" border>
+        <el-descriptions-item label="源流程名称">{{ copySourceRoute?.name }}</el-descriptions-item>
+        <el-descriptions-item label="源项目代码">
+          {{ copySourceRoute?.dccProjectCode }}
+        </el-descriptions-item>
+        <el-descriptions-item label="源生效版本">
+          {{ copySourceRoute?.activeRouteVersionNo }}
+        </el-descriptions-item>
+      </el-descriptions>
+      <p class="route-copy-dialog__hint">复制以上生效版本的工艺配置，来源流程保持不变。</p>
+      <h3>复制后的工艺流程</h3>
+      <el-form label-width="110px" :disabled="copySourceLoading || !copySourceRoute || copySaving">
+        <el-form-item label="新流程名称" required>
+          <el-input v-model="copyForm.targetName" clearable placeholder="请输入复制后的工艺流程名称" />
+        </el-form-item>
+        <el-form-item label="目标项目代码" required>
+          <RouteProjectSelect v-model="copyForm.dccProjectCodeId" v-if="copyDialogVisible" />
+          <span class="route-copy-dialog__hint">副本将归属所选项目；已有工艺流程的项目不可选择。</span>
+        </el-form-item>
+        <el-form-item label="新流程编码" required>
+          <el-input v-model="copyForm.targetCode" clearable placeholder="请输入复制后的工艺流程编码" />
+        </el-form-item>
+      </el-form>
+    </div>
     <template #footer>
-      <el-button @click="copyDialogVisible = false">取消</el-button>
-      <el-button type="primary" :loading="copySaving" @click="submitCopyRoute">
+      <el-button :disabled="copySaving" @click="copyDialogVisible = false">取消</el-button>
+      <el-button
+        type="primary"
+        :loading="copySaving"
+        :disabled="copySourceLoading || !copySourceRoute"
+        @click="submitCopyRoute"
+      >
         确认复制
       </el-button>
     </template>
@@ -426,6 +451,7 @@
 </template>
 
 <script setup lang="ts">
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { parsePositiveRouteQueryId } from '@/utils/routeQueryId'
 import RouteProjectSelect from './RouteProjectSelect.vue'
 import RouteTreePanel from './RouteTreePanel.vue'
@@ -499,6 +525,8 @@ const exportLoading = ref(false) // 导出的加载中
 const openedRouteDetailId = ref('')
 const copyDialogVisible = ref(false)
 const copySaving = ref(false)
+const copySourceLoading = ref(false)
+const copyError = ref('')
 const copySourceRoute = ref<ProRouteVO>()
 const routeVersionDialogVisible = ref(false)
 const routeVersionLoading = ref(false)
@@ -762,20 +790,50 @@ const handleEditRouteProductionConfig = async (row: ProRouteVO) => {
   }
 }
 
-const openCopyRouteDialog = (row: ProRouteVO) => {
+let copySourceLoadSequence = 0
+const closeCopyRouteDialog = (done: () => void) => {
+  if (!copySaving.value) done()
+}
+
+const openCopyRouteDialog = async (row: ProRouteVO) => {
   if (!row.id) {
     throw new Error('复制工艺路线失败：缺少源路线编号')
   }
-  copySourceRoute.value = row
+  const sequence = ++copySourceLoadSequence
+  copySourceRoute.value = undefined
+  copyError.value = ''
   copyForm.dccProjectCodeId = undefined
   copyForm.targetCode = `${row.code}-COPY`
   copyForm.targetName = `${row.name}-副本`
   copyDialogVisible.value = true
+  copySourceLoading.value = true
+  try {
+    const source: ProRouteVO = await ProRouteApi.getRoute(row.id)
+    if (sequence !== copySourceLoadSequence || !copyDialogVisible.value) return
+    if (!source?.id || !source.name || !source.dccProjectCode) {
+      throw new Error('源工艺流程的名称或项目代码不完整，无法复制')
+    }
+    if (!source.activeRouteVersionId || !source.activeRouteVersionNo) {
+      throw new Error('源工艺流程没有生效版本，无法复制')
+    }
+    copySourceRoute.value = source
+    copyForm.targetCode = `${source.code}-COPY`
+    copyForm.targetName = `${source.name}-副本`
+  } catch (error) {
+    if (sequence !== copySourceLoadSequence || !copyDialogVisible.value) return
+    copyError.value = resolveRouteVersionErrorMessage(error, '加载来源工艺流程失败，请关闭后重试')
+  } finally {
+    if (sequence === copySourceLoadSequence) copySourceLoading.value = false
+  }
 }
 
 const submitCopyRoute = async () => {
+  if (copySaving.value || copySourceLoading.value) return
   if (!copySourceRoute.value?.id) {
     throw new Error('复制工艺路线失败：缺少源路线编号')
+  }
+  if (!copySourceRoute.value.activeRouteVersionId) {
+    throw new Error('复制工艺流程失败：缺少源生效版本')
   }
   if (!copyForm.targetCode.trim() || !copyForm.targetName.trim()) {
     message.warning('请填写副本编码和副本名称')
@@ -786,19 +844,19 @@ const submitCopyRoute = async () => {
     return
   }
   copySaving.value = true
+  copyError.value = ''
+  let copiedRouteId: number
   try {
-    await ProRouteApi.copyRoute(
+    copiedRouteId = await ProRouteApi.copyRoute(
       {
         dccProjectCodeId: copyForm.dccProjectCodeId,
         sourceRouteId: copySourceRoute.value.id,
+        sourceRouteVersionId: copySourceRoute.value.activeRouteVersionId,
         targetCode: copyForm.targetCode.trim(),
         targetName: copyForm.targetName.trim()
       },
       { ignoreErrorMessage: true }
     )
-    message.success('工艺路线已复制')
-    copyDialogVisible.value = false
-    await getList()
   } catch (error) {
     if (isDuplicateRouteNameError(error)) {
       if (await confirmDuplicateRouteVersionUpgrade(copyForm.targetName)) {
@@ -807,9 +865,18 @@ const submitCopyRoute = async () => {
       }
       return
     }
-    throw error
+    copyError.value = resolveRouteVersionErrorMessage(error, '复制工艺流程失败，请查看错误后重试')
+    return
   } finally {
     copySaving.value = false
+  }
+  message.success('工艺流程已复制')
+  copyDialogVisible.value = false
+  try {
+    await openForm('detail', copiedRouteId)
+    await getList()
+  } catch (error) {
+    message.error(resolveRouteVersionErrorMessage(error, '副本已创建，但打开详情或刷新列表失败'))
   }
 }
 
@@ -1221,6 +1288,20 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
 </script>
 
 <style scoped>
+.route-copy-dialog h3 {
+  margin: 18px 0 12px;
+  font-size: 15px;
+}
+
+.route-copy-dialog__hint {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.route-copy-dialog :deep(.el-descriptions__content) {
+  overflow-wrap: anywhere;
+}
+
 .route-list-page {
   height: calc(100dvh - var(--top-tool-height) - var(--tags-view-height) - var(--app-content-padding));
   margin-bottom: 0;

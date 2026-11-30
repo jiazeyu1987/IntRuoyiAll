@@ -92,9 +92,10 @@
             :width="getMachineryColumnWidthString('code', 120)"
           >
             <template #default="scope">
-              <el-link type="primary" @click="openForm('detail', scope.row.id)">
+              <el-link v-if="checkPermi(['mes:dv-machinery:query'])" type="primary" @click="openForm('detail', scope.row.id)">
                 {{ scope.row.code }}
               </el-link>
+          <span v-else>{{ scope.row.code }}</span>
             </template>
           </el-table-column>
           <el-table-column

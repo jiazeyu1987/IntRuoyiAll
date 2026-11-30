@@ -7,7 +7,7 @@
 
 ## 可移植基线
 
-PORT_CONTRACT_VERSION: 2026-08-24-branch-runtime-v7
+PORT_CONTRACT_VERSION: 2026-11-30-branch-runtime-v8
 
 - 主工作区：当前 Git 仓库根目录，不绑定盘符或绝对路径。
 - 主分支：`int_main`。
@@ -25,7 +25,7 @@ PORT_CONTRACT_VERSION: 2026-08-24-branch-runtime-v7
 - `int_qms` profile：基准前端 `8061`，基准后端 `48061`。
 - 槽位 `1..19` 的前后端端口继续按所属 profile 基准端口 + slot 计算。
 - 槽位 `20..30` 使用本文件定义的独立扩展端口段。
-- `slot = 0` 只用于各 profile 的基准工作区；同一 profile 的附加 worktree 必须使用稳定槽位 `1..100`。
+- `slot = 0` 只用于各 profile 的基准工作区；同一 profile 的附加 worktree 必须使用稳定正整数槽位（v8 中 slot >= 101 时按扩展公式计算，最高 4355）。
 - 跨 profile 不共享 slot 语义；例如 `int_batch slot=1` 是 `8042/48042`，`int_qms slot=1` 是 `8062/48062`。
 - 分支端口矩阵的权威说明见 `docs\branch-runtime-ports.md`，提交、合并、推送前必须运行 `scripts\preflight\branch-runtime-port-guard.ps1`。
 
@@ -42,8 +42,8 @@ PORT_CONTRACT_VERSION: 2026-08-24-branch-runtime-v7
 - `int_batch` 基准工作区永远使用 `slot = 0`，前端 `8041`，后端 `48041`。
 - `int_shedule` 基准工作区永远使用 `slot = 0`，前端 `8021`，后端 `48021`。
 - `int_qms` 基准工作区永远使用 `slot = 0`，前端 `8061`，后端 `48061`。
-- 附加 worktree 必须使用稳定整数槽位，`slot = 1..100`。
-- `slot >= 101` 必须 fail fast。
+- 附加 worktree 必须使用稳定正整数槽位。
+- v8 扩展槽位 `101..4355` 按集中公式分配；映射端口超过 65535 必须 fail fast。
 - 槽位 `1..19` 的端口按所属 runtime profile 的基准端口计算；槽位 `20..30` 必须使用集中定义的扩展端口段，不得自行推算或随机选择。
 - 示例：
   - `int_main slot = 1`：前端 `8082`，后端 `48082`
@@ -115,7 +115,7 @@ PORT_CONTRACT_VERSION: 2026-08-24-branch-runtime-v7
 - 禁止在未读取本文件时创建或启动 worktree。
 - 禁止非 `int_main` 使用 `8081/48081`。
 - 禁止任一 profile 使用其他 profile 的基准端口。
-- 禁止附加 worktree 使用 `slot >= 101`。
+- 禁止附加 worktree 使用映射端口超过 65535 的槽位。
 - 禁止绕过 `scripts\runtime\reserve-worktree-slot.ps1` 手工猜测或并发写入槽位。
 - 禁止活动登记项复用其他 worktree 的 `profile/slot`、前端端口或后端端口。
 - 禁止随机选择端口或按启动顺序临时分配端口。

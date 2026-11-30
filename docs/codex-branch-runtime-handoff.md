@@ -1,10 +1,10 @@
 # Codex Branch Runtime Handoff
 
-PORT_CONTRACT_VERSION: 2026-08-24-branch-runtime-v7
+PORT_CONTRACT_VERSION: 2026-11-30-branch-runtime-v8
 
 ## What This Protects
 
-This repository participates in the IntRuoyi local multi-branch runtime contract. Each branch profile has its own local frontend/backend ports, and each profile may create additional worktrees by adding a stable slot number to its base ports.
+This repository participates in the IntRuoyi local multi-branch runtime contract. Each branch profile has its own local frontend/backend ports, and each profile may create additional worktrees using the centralized slot-to-port mapping.
 
 All future Codex tasks must preserve these files and rules during merge, commit, and push:
 
@@ -31,14 +31,14 @@ All future Codex tasks must preserve these files and rules during merge, commit,
 ## Worktree Rule
 
 - Base workspace uses `slot = 0`.
-- Additional worktree uses a stable slot in `1..100`.
+- Additional worktree uses a stable slot within the TCP port range (slots 1–100 unchanged; slots 101 and above use v8, up to 4355).
 - Slots `1..19` keep the existing `profile base port + slot` mapping.
 - Slots `20..30` use the dedicated extension ranges defined in `docs\branch-runtime-ports.md`.
 - Examples: `int_main slot=1 -> 8082/48082`, `int_batch slot=1 -> 8042/48042`, `int_shedule slot=1 -> 8022/48022`, `int_qms slot=1 -> 8062/48062`.
 - Slots `31..40` use the second dedicated extension ranges defined in `docs\branch-runtime-ports.md`.
 - Slots `41..50` use the third dedicated extension ranges defined in `docs\branch-runtime-ports.md`.
 - Slots `51..60`, `61..70`, `71..80`, `81..90`, and `91..100` use the fourth through eighth dedicated extension ranges defined in `docs\branch-runtime-ports.md`.
-- `slot >= 101`, base-port collisions, duplicate active profile slots, and duplicate active ports must fail fast.
+- Slots 101–4355 follow the centralized formula. Out-of-range ports, base-port collisions, duplicate active profile slots, and duplicate active ports must fail fast.
 - After creating the worktree directory and before starting either service, reserve the slot with the registry script:
 
 ```powershell

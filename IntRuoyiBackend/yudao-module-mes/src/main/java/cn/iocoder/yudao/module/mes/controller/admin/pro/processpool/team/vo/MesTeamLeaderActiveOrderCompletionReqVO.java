@@ -20,6 +20,9 @@ public class MesTeamLeaderActiveOrderCompletionReqVO {
     @Schema(description = "完工时未查到补料单，明确确认无补料信息")
     private Boolean confirmNoReplenishmentInfo;
 
+    /** 用户明确确认按当前实际进度完工。 */
+    private Boolean confirmIncompleteProgress;
+
     @Schema(description = "客户端持有的活跃订单版本", requiredMode = Schema.RequiredMode.REQUIRED, example = "3")
     @NotNull
     private Integer expectedVersion;

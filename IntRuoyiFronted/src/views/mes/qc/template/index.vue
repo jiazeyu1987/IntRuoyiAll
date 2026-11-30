@@ -112,9 +112,10 @@
         >
           <el-table-column label="方案编号" align="center" prop="code" width="150">
             <template #default="scope">
-              <el-link type="primary" @click="openForm('detail', scope.row.id)">
+              <el-link v-if="checkPermi(['mes:qc-template:query'])" type="primary" @click="openForm('detail', scope.row.id)">
                 {{ scope.row.code }}
               </el-link>
+          <span v-else>{{ scope.row.code }}</span>
             </template>
           </el-table-column>
           <el-table-column label="方案名称" align="center" prop="name" min-width="200" />
@@ -168,6 +169,7 @@
 </template>
 
 <script setup lang="ts">
+import { checkPermi } from '@/utils/permission'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 import { getDictOptions as listColumnDictOptions } from '@/utils/dict'
 

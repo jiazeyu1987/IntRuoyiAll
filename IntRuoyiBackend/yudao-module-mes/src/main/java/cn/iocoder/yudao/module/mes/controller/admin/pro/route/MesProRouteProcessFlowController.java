@@ -1,16 +1,21 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.route;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePreviewMetadataRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowGraphRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.flow.MesProRouteProcessFlowValidationRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteProcessFlowService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesRouteProcessSopPreviewService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,6 +34,34 @@ public class MesProRouteProcessFlowController {
 
     @Resource
     private MesProRouteProcessFlowService flowService;
+
+    @Resource
+    private MesRouteProcessSopPreviewService sopPreviewService;
+
+    @GetMapping("/sop-preview-metadata")
+    @Operation(summary = "读取当前工序 SOP 在线阅读配置")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-route:update', 'mes:pro-route:schedule-config:query', 'mes:pro-route:batch-record-config:query')")
+    public CommonResult<DccControlledFilePreviewMetadataRespVO> sopPreviewMetadata(
+            @RequestParam("routeId") Long routeId,
+            @RequestParam(value = "routeVersionId", required = false) Long routeVersionId,
+            @RequestParam("routeProcessId") Long routeProcessId,
+            @RequestParam("fileUrl") String fileUrl, HttpServletRequest request) {
+        return success(sopPreviewService.metadata(routeId, routeVersionId, routeProcessId, fileUrl, request));
+    }
+
+    @GetMapping("/sop-preview-content")
+    @Operation(summary = "读取当前工序 SOP 在线阅读内容")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-route:query', 'mes:pro-route:update', 'mes:pro-route:schedule-config:query', 'mes:pro-route:batch-record-config:query')")
+    public ResponseEntity<byte[]> sopPreviewContent(
+            @RequestParam("routeId") Long routeId,
+            @RequestParam(value = "routeVersionId", required = false) Long routeVersionId,
+            @RequestParam("routeProcessId") Long routeProcessId,
+            @RequestParam("fileUrl") String fileUrl, HttpServletRequest request) throws Exception {
+        var file = sopPreviewService.requireFile(routeId, routeVersionId, routeProcessId, fileUrl, request);
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .body(sopPreviewService.content(file));
+    }
 
     @Resource
     private cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteFullFlowReadinessService readinessService;

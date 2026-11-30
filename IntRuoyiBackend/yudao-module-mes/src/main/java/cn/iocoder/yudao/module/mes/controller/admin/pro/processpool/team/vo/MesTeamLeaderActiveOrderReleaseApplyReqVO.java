@@ -20,6 +20,9 @@ public class MesTeamLeaderActiveOrderReleaseApplyReqVO {
     @Schema(description = "完工时未查到补料单，明确确认无补料信息")
     private Boolean confirmNoReplenishmentInfo;
 
+    /** 用户明确确认按当前实际进度完工。 */
+    private Boolean confirmIncompleteProgress;
+
     @Schema(description = "请求幂等键", requiredMode = Schema.RequiredMode.REQUIRED,
             example = "active-order-release-8101-20260808120000")
     @NotBlank

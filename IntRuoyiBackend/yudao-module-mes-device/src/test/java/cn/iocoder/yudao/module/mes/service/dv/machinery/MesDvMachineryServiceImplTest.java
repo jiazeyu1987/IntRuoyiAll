@@ -36,6 +36,10 @@ class MesDvMachineryServiceImplTest extends BaseDbUnitTest {
 
     @MockitoBean
     private cn.iocoder.yudao.module.mes.service.common.MesSharedMasterDataChangeGuard sharedChangeGuard;
+    @MockitoBean
+    private cn.iocoder.yudao.module.mes.api.workstation.MesWorkstationReferenceApi workstationReferenceApi;
+    @MockitoBean
+    private cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper machineryProcessMapper;
 
     @Test
     void updateReferencedMachinery_requiresSharedChangeWithoutWriting() {

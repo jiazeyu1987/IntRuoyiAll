@@ -76,7 +76,7 @@
         <template #default="scope">
           <el-link
             @click="openProductDetail(scope.row.productId)"
-            v-if="getProductName(scope.row.productId) && checkPermi(['iot:product:query'])"
+            v-if="(getProductName(scope.row.productId) && checkPermi(['iot:product:query'])) && (scope.row.productId != null && canOpenBusinessLink(businessLinkRouter, { name: 'IoTProductDetail', params: { id: scope.row.productId } }, 'iot:product:query'))"
           >
             {{ getProductName(scope.row.productId) }}
           </el-link>
@@ -140,6 +140,8 @@
 </template>
 
 <script setup lang="ts">
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
+
 import { checkPermi } from '@/utils/permission'
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { dateFormatter } from '@/utils/formatTime'
@@ -187,6 +189,7 @@ const getProductName = (productId: number) => {
 
 /** 打开产品详情 */
 const openProductDetail = (productId: number) => {
+  if (!(productId != null && canOpenBusinessLink(businessLinkRouter, { name: 'IoTProductDetail', params: { id: productId } }, 'iot:product:query'))) return
   if (!checkPermi(['iot:product:query'])) return
   push({ name: 'IoTProductDetail', params: { id: productId } })
 }
@@ -241,4 +244,6 @@ onMounted(async () => {
   productList.value = await ProductApi.getSimpleProductList()
   getList()
 })
+
+const businessLinkRouter = useRouter()
 </script>

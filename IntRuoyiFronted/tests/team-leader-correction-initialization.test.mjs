@@ -23,26 +23,27 @@ const event = (id, loss) => ({ id, routeProcessId: 501, outputQuantity: 6000,
   lossDetails: [{ reasonId: 1, quantity: loss }], deviceParameterReadings: [],
   displayedRevisionId: 0, displayedPayloadHash: 'hash-' + id })
 
-const harness = () => {
+const harness = (checkChanges = false) => {
   const reads = new Map(), names = new Map(), errors = [], watchers = [], writes = []
   const context = {
     route: { fullPath: '/leader' }, approvalInvalidation: { syncSession: () => ({ key: 'session1' }) },
     watch: (getter, callback) => watchers.push({ getter, callback }), onBeforeUnmount() {}, onDeactivated() {},
     processConfigRows: { value: [] }, correctionForm: {}, correctionEvent: { value: undefined },
     correctionVisible: { value: false }, correctionSubmitting: { value: false },
+    computed: getter => ({ get value() { return getter() } }),
+    isRecord: v => v !== null && typeof v === "object", normalizeSubmissionArray: v => v || [],
     correctionChangePreview: { value: ['changed'] }, correctionFormRef: { value: { validate: async () => true } },
     requireWritableHandoff: () => true, requirePositiveNumber: value => value,
     canCorrectSubmission: () => true, isPqcSubmissionRow: value => value.kind === 'PQC',
     resolveCurrentLeaderType: () => 'PRODUCTION',
     getTeamLeaderSubmissionDetail(id) { const read = deferred(); reads.set(id, read); return read.promise },
-    requireLossReasonId: value => value, toCorrectionParameterRow: value => value,
+    requireLossReasonId: value => String(value),
     initializeCorrectionMaterialDeviceTabs() {}, resolveProductionMaterialRows: value => value.materialDetails,
-    resolveCorrectionMaterialNames(rows) { const read = deferred(); names.set(rows[0].lossQuantity, read); return read.promise },
-    enrichCorrectionMaterialParameterRows: (_event, rows) => rows, resolveCorrectionMaterialDevices: () => [],
-    optionalCorrectionNumber: value => Number(value),
+    resolveCorrectionMaterialNames(rows) { const read = deferred(); names.set(rows[0]?.lossQuantity, read); return read.promise },
+    resolveCorrectionMaterialDevices: () => [],
     ElMessage: { error: message => errors.push(message), success() {} }, resolveErrorMessage: error => error.message,
     correctProcessPoolProductionReport: async request => writes.push(request), getSubmissionList: async () => {},
-    resolvePqcPayloadPair: () => ({ rootPayload: {} }),
+    resolvePqcPayloadPair: event => ({ rootPayload: event.rawPayload || {} }),
     readSubmissionPayloadValue: (_root, keys) => keys[0] === 'inspectionItemPlan' ? { check: 1 }
       : keys[0] === 'inspectionQuantity' ? 1 : 0,
     resolvePqcItemSnapshotDetails: () => [{ itemCode: 'check', sampleValues: [1] }],
@@ -50,15 +51,21 @@ const harness = () => {
   }
   const code = extract(guardSource, 'export const createFormalActionGuard =', '// A completed write').replace('export ', '') +
     extract(source, 'const correctionGuard =', 'const activeOrderOptions =') +
+    extract(source, 'const normalizeCorrectionOptionValues =', 'const resolveCorrectionMaterialDevices =') +
+    extract(source, 'const formatSubmissionText =', 'const readSubmissionPayloadValue =') +
+    extract(source, 'const normalizeProductionParameterRules =', 'const resolveProductionParameterItems =') +
+    extract(source, 'const normalizeProductionParameterStatus =', 'const isPlaceholderMaterialName =') +
+    extract(source, 'const correctionValueText =', 'const normalizePqcSampleText =') +
+    (checkChanges ? extract(source, 'const correctionChangePreview =', 'const abnormalForm =') : '') +
     extract(source, 'const resetCorrectionFormForEvent =', 'const getPqcCorrectionActualQuantity =') +
     extract(source, 'const submitCorrection =', 'const resetAbnormalForm =') +
     '\nglobalThis.open = openCorrection; globalThis.build = buildProductionCorrectionRequest;' +
-    'globalThis.submit = submitCorrection; globalThis.reset = resetCorrectionContext;'
+    'globalThis.edit = setCorrectionParameterValue; globalThis.submit = submitCorrection; globalThis.reset = resetCorrectionContext;'
   runInNewContext(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText, context)
   const finish = async (record) => {
     reads.get(record.id).resolve(record)
     await tick()
-    names.get(record.materialDetails[0].lossQuantity).resolve(record.materialDetails)
+    names.get(record.materialDetails[0]?.lossQuantity).resolve(structuredClone(record.materialDetails))
   }
   return { context, reads, names, errors, watchers, writes, finish }
 }
@@ -81,7 +88,7 @@ test('late material names cannot overwrite the newer report or its outgoing requ
   assert.equal(request.eventId, 102)
   assert.equal(request.expectedPayloadHash, 'hash-102')
   assert.equal(request.materialDetails[0].lossQuantity, 2)
-  assert.equal(h.context.correctionForm.lossDetails[0].quantity, 2)
+  assert.equal(request.lossDetails[0].quantity, 2)
   assert.deepEqual(h.errors, [])
 })
 
@@ -208,3 +215,113 @@ for (const outcome of ['success', 'failure']) {
     assert.deepEqual(h.errors, [])
   })
 }
+
+test('parameter-only edits use the displayed material and report values in the signed request', async () => {
+  const h = harness(true), report = event(111, 0)
+  const pressure = { deviceId: 3, parameterCode: 'pressure', valueType: 'DECIMAL', value: 1.25 }
+  const medium = { deviceId: 3, parameterCode: 'medium', valueType: 'SELECT', textValue: 'water' }
+  report.materialDetails.push({ ...report.materialDetails[0], materialId: 12 })
+  for (const material of report.materialDetails) material.deviceParameterReadings = [{ ...pressure }]
+  report.deviceParameterReadings = [pressure, medium]
+  const opened = h.context.open(report)
+  await h.finish(report)
+  await opened
+  const form = h.context.correctionForm
+  form.changeReason = 'Correct readings'
+  form.signaturePassword = 'test-only'
+  assert.throws(() => h.context.build(), /没有可提交的变更/)
+  const row = form.materialDetails[0].deviceParameterReadings[0]
+  h.context.edit(row, 0)
+  let request = h.context.build()
+  assert.deepEqual(Array.from(request.materialDetails, m => m.deviceParameterReadings[0].value), [0, 0])
+  assert.equal(request.deviceParameterReadings.find(r => r.parameterCode === 'medium').textValue, 'water')
+  h.context.edit(row, 1.25)
+  assert.throws(() => h.context.build(), /没有可提交的变更/)
+  h.context.edit(form.deviceParameterReadings[0], 'steam')
+  request = h.context.build()
+  assert.equal(request.deviceParameterReadings.find(r => r.parameterCode === 'medium').textValue, 'steam')
+  h.context.edit(form.deviceParameterReadings[0], '')
+  assert.throws(() => h.context.build(), /不能为空/)
+})
+
+test('reports without material details retain text, boolean and integer reading types', async () => {
+  const h = harness(true), report = event(112, 0)
+  report.materialDetails = []
+  report.deviceParameterReadings = [
+    { deviceId: 3, parameterCode: 'note', textValue: 'dry' },
+    { deviceId: 3, parameterCode: 'enabled', valueType: 'BOOLEAN', value: 1 },
+    { deviceId: 4, parameterCode: 'count', valueType: 'INTEGER', value: 4 }
+  ]
+  const opened = h.context.open(report)
+  await h.finish(report)
+  await opened
+  const form = h.context.correctionForm
+  form.changeReason = 'Correct parameters'
+  form.signaturePassword = 'test-only'
+  const [note, enabled, count] = form.deviceParameterReadings
+  assert.equal(note.value, 'dry')
+  h.context.edit(note, 'wet')
+  h.context.edit(enabled, 0)
+  h.context.edit(count, 7)
+  const request = h.context.build()
+  assert.deepEqual(Array.from(request.deviceParameterReadings, r => r.textValue ?? r.value), ['wet', 0, 7])
+  assert.equal(request.outputQuantity, report.outputQuantity)
+})
+
+test('material loss reasons can change at the same total; the report preserves unassigned loss and sums shared reasons', async () => {
+  const h = harness(true), report = event(113, 1)
+  report.materialDetails.push({ ...structuredClone(report.materialDetails[0]), materialId: 12 })
+  report.lossDetails = [{reasonId: 1, quantity: 1}, {reasonId: 1, quantity: 2}]
+  h.context.processConfigRows.value = [{routeProcessId: 501, lossReasons: [{id: 2, reasonName: '设备故障', enabled: true}]}]
+  const opened = h.context.open(report)
+  await h.finish(report)
+  await opened
+  const form = h.context.correctionForm
+  form.changeReason = '修改损耗原因'
+  form.signaturePassword = 'test-only'
+  assert.throws(() => h.context.build(), /没有可提交的变更/)
+  assert.equal(form.lossDetails[0].quantity, 1)
+  const reasons = form.materialDetails[0].lossDetails
+  reasons.find(r => String(r.reasonId) === '1').quantity = 0
+  reasons.find(r => String(r.reasonId) === '2').quantity = 1
+  const request = h.context.build()
+  assert.deepEqual(Object.fromEntries(request.lossDetails.map(r => [r.reasonId, r.quantity])), {'1': 2, '2': 1})
+  assert.equal(request.materialDetails[0].lossDetails[0].reasonId, '2')
+  assert.equal(request.materialDetails[1].lossDetails[0].reasonId, '1')
+})
+
+test('a report without materials can clear a loss without changing the output', async () => {
+  const h = harness(true), report = event(114, 2)
+  report.materialDetails = []
+  const opened = h.context.open(report)
+  await h.finish(report)
+  await opened
+  const form = h.context.correctionForm
+  form.changeReason = '更正损耗'
+  form.signaturePassword = 'test-only'
+  form.lossDetails[0].quantity = 0
+  const request = h.context.build()
+  assert.equal(request.lossDetails.length, 0)
+  assert.equal(request.outputQuantity, report.outputQuantity)
+})
+
+test('report correction reads the frozen standard by device code and parameter code when bounds are null', async () => {
+  const h = harness(), report = event(120, 0)
+  report.materialDetails = []
+  report.deviceParameterReadings = ['p001', 'p002'].map(parameterCode => ({
+    deviceId: 12, deviceCode: 'B09026', deviceName: '硅油喷雾阀系统', parameterCode, value: 60,
+    lowerLimit: null, upperLimit: null
+  }))
+  report.rawPayload = {equipmentParameterRules: { B09026: [
+    { parameterCode: 'p001', standardText: '20', lowerLimit: null, upperLimit: null },
+    { parameterCode: 'p002', standardText: '10-11', lowerLimit: 10, upperLimit: 11 }
+  ]}}
+  const opened = h.context.open(report)
+  await h.finish(report)
+  await opened
+  const [pressure, scale] = h.context.correctionForm.deviceParameterReadings
+  assert.equal(pressure.standardText, '20')
+  assert.equal(pressure.upperLimit, undefined)
+  assert.equal(scale.lowerLimit, 10)
+  assert.equal(scale.upperLimit, 11)
+})

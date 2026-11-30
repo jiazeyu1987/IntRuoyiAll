@@ -14,6 +14,8 @@ import java.time.LocalDateTime;
 @Data
 @ExcelIgnoreUnannotated
 public class CrmCustomerRespVO {
+    private Boolean canReadDetail;
+
 
     @Schema(description = "编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "13563")
     @ExcelProperty("编号")

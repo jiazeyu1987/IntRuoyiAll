@@ -84,12 +84,68 @@ class DccOnlineFilePreviewReadingSessionServiceTest extends BaseMockitoUnitTest 
         assertEquals(TENANT, captor.getValue().getTenantId());
         assertEquals(EVENT, captor.getValue().getAccessEventId());
         assertEquals(TOKEN_ID, captor.getValue().getViewerTokenId());
+        assertEquals(0, captor.getValue().getAccumulatedRemainderMicros());
         assertEquals(AUDIT.requestId(), captor.getValue().getRequestId());
         verify(viewerTokenService, times(1)).verify(TOKEN, new DccViewerTokenExpectedContext(TENANT, USER, FILE, VERSION, EVENT, "ONLINE_FILE_PREVIEW", 900L, NONCE, TOKEN_ID));
     }
     @Test void continuousHeartbeatAddsOnlyServerElapsedSeconds() {
         evidence(); current(row().lastHeartbeatAt(NOW.minusSeconds(10)).accumulatedSeconds(4).build()); update();
         assertEquals(14, service.heartbeat(USER, FILE, heart(), AUDIT).accumulatedSeconds());
+    }
+    @Test void fractionalBalanceSurvivesReloadHeartbeatStopAndReplay() {
+        evidence();
+        var persisted = new java.util.concurrent.atomic.AtomicReference<>(row().lastHeartbeatAt(NOW).build());
+        when(sessionMapper.selectOwnedByIdForUpdate(991L, TENANT)).thenAnswer(call -> persisted.get().toBuilder().build());
+        when(sessionMapper.updateById(any(DccControlledFilePreviewViewSessionDO.class))).thenAnswer(call -> {
+            var saved = ((DccControlledFilePreviewViewSessionDO) call.getArgument(0)).toBuilder().build();
+            saved.setLastHeartbeatAt(saved.getLastHeartbeatAt().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
+            persisted.set(saved);
+            return 1;
+        });
+        setNow(NOW.plusNanos(10_900_000_987L));
+        assertEquals(10, service.heartbeat(USER, FILE, heart(), AUDIT).accumulatedSeconds());
+        assertEquals(900_000, persisted.get().getAccumulatedRemainderMicros());
+        assertEquals(NOW.plusNanos(10_900_000_000L), persisted.get().getLastHeartbeatAt());
+        setNow(NOW.plusNanos(20_800_000_654L));
+        assertEquals(20, service.heartbeat(USER, FILE, heart(), AUDIT).accumulatedSeconds());
+        assertEquals(800_000, persisted.get().getAccumulatedRemainderMicros());
+        assertEquals(20, service.heartbeat(USER, FILE, heart(), AUDIT).accumulatedSeconds());
+        assertEquals(800_000, persisted.get().getAccumulatedRemainderMicros());
+        setNow(NOW.plusNanos(21_100_001_999L));
+        assertEquals(21, service.stop(USER, FILE, stop(), AUDIT).accumulatedSeconds());
+        assertEquals(100_001, persisted.get().getAccumulatedRemainderMicros());
+        assertEquals(NOW.plusNanos(21_100_001_000L), persisted.get().getEndedAt());
+        setNow(NOW.plusSeconds(30));
+        assertEquals(21, service.stop(USER, FILE, stop(), AUDIT).accumulatedSeconds());
+        assertEquals(100_001, persisted.get().getAccumulatedRemainderMicros());
+    }
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void expiredGapPreservesConfirmedBalanceWithoutAddingUnconfirmedTime(boolean stopRequest) {
+        evidence();
+        var saved = row().lastHeartbeatAt(NOW.minusSeconds(15).minusNanos(1_000))
+                .accumulatedSeconds(4).accumulatedRemainderMicros(900_000).build();
+        current(saved); update();
+        var result = stopRequest ? service.stop(USER, FILE, stop(), AUDIT) : service.heartbeat(USER, FILE, heart(), AUDIT);
+        assertEquals(4, result.accumulatedSeconds());
+        assertEquals(900_000, saved.getAccumulatedRemainderMicros());
+        assertEquals(NOW, saved.getLastHeartbeatAt());
+        if (!stopRequest) {
+            setNow(NOW.plusNanos(200_000_000));
+            assertEquals(5, service.heartbeat(USER, FILE, heart(), AUDIT).accumulatedSeconds());
+            assertEquals(100_000, saved.getAccumulatedRemainderMicros());
+        }
+    }
+    @Test void missingOrInvalidPersistedBalanceFailsBeforeWrite() {
+        evidence();
+        for (Integer balance : Arrays.asList(null, -1, 1_000_000)) {
+            current(row().accumulatedRemainderMicros(balance).build());
+            assertThrows(IllegalStateException.class, () -> service.heartbeat(USER, FILE, heart(), AUDIT));
+        }
+        noUpdate();
+    }
+    private void setNow(LocalDateTime time) {
+        ReflectionTestUtils.setField(service, "clock", Clock.fixed(time.toInstant(ZoneOffset.UTC), ZoneOffset.UTC));
     }
     @Test void heartbeatBeyondFifteenSecondsAddsNothing() {
         evidence(); current(row().lastHeartbeatAt(NOW.minusSeconds(60)).accumulatedSeconds(4).build()); update();
@@ -325,6 +381,6 @@ class DccOnlineFilePreviewReadingSessionServiceTest extends BaseMockitoUnitTest 
         return DccControlledFilePreviewViewSessionDO.builder().id(991L).tenantId(TENANT).resourceType("ONLINE_FILE").controlledFileId(FILE)
                 .fileVersionNo(VERSION).accessEventId(EVENT).accessEventCode(EVENT_CODE).watermarkTraceCode(TRACE).userId(USER)
                 .viewerTokenId(TOKEN_ID).viewerTokenNonce(NONCE).clientSessionId("client-1").openedAt(NOW.minusSeconds(30)).startedAt(NOW.minusSeconds(10))
-                .lastHeartbeatAt(NOW.minusSeconds(10)).accumulatedSeconds(0);
+                .lastHeartbeatAt(NOW.minusSeconds(10)).accumulatedSeconds(0).accumulatedRemainderMicros(0);
     }
 }

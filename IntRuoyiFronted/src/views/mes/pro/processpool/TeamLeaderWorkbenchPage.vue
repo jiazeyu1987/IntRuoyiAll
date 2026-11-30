@@ -70,17 +70,10 @@
         data-production-leader-module-tab-report-history
       />
       <el-tab-pane
-        label="历史超限草稿"
-        name="quantityDrafts"
-        data-production-leader-module-tab-quantity-drafts
-      />
-      <el-tab-pane
         label="活跃订单池"
         name="activeOrder"
         data-production-leader-module-tab-active-order
       />
-      <el-tab-pane label="损耗" name="lossReasons" data-production-leader-module-tab-loss />
-      <el-tab-pane label="设备维护" name="devices" data-production-leader-module-tab-devices />
     </el-tabs>
     <div
       v-if="showProductionModuleTabs && !handoffReadOnly"
@@ -592,17 +585,10 @@
         data-production-leader-module-tab-report-history
       />
       <el-tab-pane
-        label="历史超限草稿"
-        name="quantityDrafts"
-        data-production-leader-module-tab-quantity-drafts
-      />
-      <el-tab-pane
         label="活跃订单池"
         name="activeOrder"
         data-production-leader-module-tab-active-order
       />
-      <el-tab-pane label="损耗" name="lossReasons" data-production-leader-module-tab-loss />
-      <el-tab-pane label="设备维护" name="devices" data-production-leader-module-tab-devices />
     </el-tabs>
     <div
       v-if="showProductionResponsibleRoutes"
@@ -1347,7 +1333,7 @@
             label="操作"
             prop="operation"
             :width="
-              activeLeaderTab === 'PRODUCTION' ? '190' : getSubmissionColumnWidthString('operation')
+              activeLeaderTab === 'PRODUCTION' ? '250' : getSubmissionColumnWidthString('operation')
             "
             :align="showProductionReportModule ? 'center' : undefined"
             :header-align="showProductionReportModule ? 'center' : undefined"
@@ -1395,6 +1381,16 @@
                   @click="openPqcSubmissionNonconformanceReview(row)"
                 >
                   不合格审查
+                </el-button>
+                <el-button
+                  v-if="canApproveProductionSubmission(row)"
+                  v-hasPermi="['mes:pro-process-pool-team-leader:review']"
+                  link
+                  type="success"
+                  :data-production-report-approve-event-id="String(row.id)"
+                  @click="openProductionApproval(row)"
+                >
+                  批准
                 </el-button>
                 <el-button
                   v-if="canRejectProductionSubmission(row)"
@@ -1541,70 +1537,6 @@
   </ContentWrap>
 
   <ContentWrap
-    v-if="showProductionQuantityDraftsModule && !handoffReadOnly"
-    :class="{ 'team-leader-workbench__production-module-card': showProductionModuleTabs }"
-    data-team-leader-quantity-drafts-tab
-  >
-    <el-tabs
-      v-if="showProductionModuleTabs && !handoffReadOnly"
-      v-model="activeProductionModuleTab"
-      class="team-leader-workbench__module-tabs team-leader-workbench__module-tabs--flat"
-      data-production-leader-module-tabs
-    >
-      <el-tab-pane label="人员管理" name="personnel" data-production-leader-module-tab-personnel />
-      <el-tab-pane label="报工管理" name="report" data-production-leader-module-tab-report />
-      <el-tab-pane
-        label="报工历史"
-        name="reportHistory"
-        data-production-leader-module-tab-report-history
-      />
-      <el-tab-pane
-        label="历史超限草稿"
-        name="quantityDrafts"
-        data-production-leader-module-tab-quantity-drafts
-      />
-      <el-tab-pane
-        label="活跃订单池"
-        name="activeOrder"
-        data-production-leader-module-tab-active-order
-      />
-      <el-tab-pane label="损耗" name="lossReasons" data-production-leader-module-tab-loss />
-      <el-tab-pane label="设备维护" name="devices" data-production-leader-module-tab-devices />
-    </el-tabs>
-    <ProductionQuantityDrafts leader />
-  </ContentWrap>
-
-  <ContentWrap v-if="isProductionLeader && (!showProductionModuleTabs || activeProductionModuleTab === 'lossReasons')" class="team-leader-workbench__production-module-card">
-    <el-tabs
-      v-if="showProductionModuleTabs"
-      v-model="activeProductionModuleTab"
-      class="team-leader-workbench__module-tabs team-leader-workbench__module-tabs--flat"
-      data-production-leader-module-tabs
-    >
-      <el-tab-pane label="人员管理" name="personnel" data-production-leader-module-tab-personnel />
-      <el-tab-pane label="报工管理" name="report" data-production-leader-module-tab-report />
-      <el-tab-pane
-        label="报工历史"
-        name="reportHistory"
-        data-production-leader-module-tab-report-history
-      />
-      <el-tab-pane
-        label="历史超限草稿"
-        name="quantityDrafts"
-        data-production-leader-module-tab-quantity-drafts
-      />
-      <el-tab-pane
-        label="活跃订单池"
-        name="activeOrder"
-        data-production-leader-module-tab-active-order
-      />
-      <el-tab-pane label="损耗" name="lossReasons" data-production-leader-module-tab-loss />
-      <el-tab-pane label="设备维护" name="devices" data-production-leader-module-tab-devices />
-    </el-tabs>
-    <LossReasonCatalog />
-  </ContentWrap>
-
-  <ContentWrap
     v-if="showProductionActiveOrderModule"
     :class="{ 'team-leader-workbench__production-module-card': showProductionModuleTabs }"
     data-team-leader-active-order-config
@@ -1624,17 +1556,10 @@
         data-production-leader-module-tab-report-history
       />
       <el-tab-pane
-        label="历史超限草稿"
-        name="quantityDrafts"
-        data-production-leader-module-tab-quantity-drafts
-      />
-      <el-tab-pane
         label="活跃订单池"
         name="activeOrder"
         data-production-leader-module-tab-active-order
       />
-      <el-tab-pane label="损耗" name="lossReasons" data-production-leader-module-tab-loss />
-      <el-tab-pane label="设备维护" name="devices" data-production-leader-module-tab-devices />
     </el-tabs>
     <div
       v-if="showProductionResponsibleRoutes"
@@ -1783,7 +1708,7 @@
                   :title="row.abnormal ? `${row.workOrderCode}\n${row.abnormalReason}` : row.workOrderCode"
                   :class="{ 'team-leader-workbench__abnormal-work-order-id': row.abnormal }"
                 >
-                  <el-link type="primary" :style="row.abnormal ? { color: 'inherit' } : undefined" @click.stop="activeOrderWorkOrderDialogRef?.open(row.id)">{{ row.workOrderCode }}</el-link>
+                  <el-link v-if="checkPermi(['mes:pro-process-pool-team-leader:query'])" type="primary" :style="row.abnormal ? { color: 'inherit' } : undefined" @click.stop="activeOrderWorkOrderDialogRef?.open(row.id)">{{ row.workOrderCode }}</el-link><span v-else>{{ row.workOrderCode }}</span>
                 </span>
                 <el-tag
                   v-if="row.hasQuantityConflict || row.quantityConflict"
@@ -2408,17 +2333,10 @@
         data-production-leader-module-tab-report-history
       />
       <el-tab-pane
-        label="历史超限草稿"
-        name="quantityDrafts"
-        data-production-leader-module-tab-quantity-drafts
-      />
-      <el-tab-pane
         label="活跃订单池"
         name="activeOrder"
         data-production-leader-module-tab-active-order
       />
-      <el-tab-pane label="损耗" name="lossReasons" data-production-leader-module-tab-loss />
-      <el-tab-pane label="设备维护" name="devices" data-production-leader-module-tab-devices />
     </el-tabs>
     <div
       v-if="showProductionModuleTabs && !handoffReadOnly"
@@ -2520,17 +2438,10 @@
         data-production-leader-module-tab-report-history
       />
       <el-tab-pane
-        label="历史超限草稿"
-        name="quantityDrafts"
-        data-production-leader-module-tab-quantity-drafts
-      />
-      <el-tab-pane
         label="活跃订单池"
         name="activeOrder"
         data-production-leader-module-tab-active-order
       />
-      <el-tab-pane label="损耗" name="lossReasons" data-production-leader-module-tab-loss />
-      <el-tab-pane label="设备维护" name="devices" data-production-leader-module-tab-devices />
     </el-tabs>
     <div
       v-if="showProductionModuleTabs && !handoffReadOnly"
@@ -2792,39 +2703,13 @@
     </el-dialog>
   </ContentWrap>
   <ContentWrap
-    v-if="(showProductionConfigModule || showProductionDeviceModule) && !handoffReadOnly"
+    v-if="showProductionConfigModule && !handoffReadOnly"
     data-team-leader-config-center
   >
-    <el-tabs
-      v-if="showProductionModuleTabs && !handoffReadOnly"
-      v-model="activeProductionModuleTab"
-      class="team-leader-workbench__module-tabs team-leader-workbench__module-tabs--flat"
-      data-production-leader-module-tabs
-    >
-      <el-tab-pane label="人员管理" name="personnel" data-production-leader-module-tab-personnel />
-      <el-tab-pane label="报工管理" name="report" data-production-leader-module-tab-report />
-      <el-tab-pane
-        label="报工历史"
-        name="reportHistory"
-        data-production-leader-module-tab-report-history
-      />
-      <el-tab-pane
-        label="历史超限草稿"
-        name="quantityDrafts"
-        data-production-leader-module-tab-quantity-drafts
-      />
-      <el-tab-pane
-        label="活跃订单池"
-        name="activeOrder"
-        data-production-leader-module-tab-active-order
-      />
-      <el-tab-pane label="损耗" name="lossReasons" data-production-leader-module-tab-loss />
-      <el-tab-pane label="设备维护" name="devices" data-production-leader-module-tab-devices />
-    </el-tabs>
     <div class="team-leader-workbench__section-head">
       <div>
         <div class="team-leader-workbench__section-title">
-          {{ showProductionModuleTabs ? '设备维护' : '班组配置中心' }}
+          班组配置中心
         </div>
         <div class="team-leader-workbench__hint">
           维护班组执行设备；与设备台账关联时请使用相同设备编号，启用后可在工艺流程中选择。
@@ -3626,6 +3511,7 @@
         </el-select>
       </el-form-item>
       <el-form-item
+        v-if="reviewDialogMode !== 'APPROVAL'"
         :label="
           reviewDialogMode === 'REJECTION'
             ? '驳回原因'
@@ -3650,7 +3536,7 @@
       </el-form-item>
     </el-form>
     <div
-      v-if="isProductionLeader && reviewForm.reviewStatus === 'APPROVED' && !allocationConfirming"
+      v-if="isProductionLeader && reviewDialogMode === 'ALLOCATION' && reviewForm.reviewStatus === 'APPROVED' && !allocationConfirming"
       class="team-leader-workbench__allocation"
     >
       <div class="team-leader-workbench__allocation-source" data-team-leader-allocation-source>
@@ -3837,6 +3723,15 @@
         </div>
       </section>
 
+      <section v-if="correctionForm.correctionMode === 'PRODUCTION' && correctionForm.lossDetails.length"
+        class="team-leader-workbench__correction-section">
+        <h3 class="team-leader-workbench__correction-title">{{ correctionForm.materialDetails.length ? '未分到物料的损耗' : '损耗明细' }}</h3>
+        <el-form-item v-for="detail in correctionForm.lossDetails" :key="detail.reasonId" :label="detail.reasonName">
+          <el-input-number v-model="detail.quantity" :min="0" :precision="3" :controls="false"
+            :aria-label="detail.reasonName + '损耗数量'" />
+        </el-form-item>
+      </section>
+
       <section
         v-if="correctionForm.correctionMode === 'PRODUCTION' && correctionForm.materialDetails.length"
         class="team-leader-workbench__correction-section"
@@ -3943,6 +3838,7 @@
                       data-production-report-correction-parameters
                     >
                       <strong>设备参数</strong>
+                      <small v-if="correctionForm.materialDetails.length > 1">同一报工中，多种物料共用的设备参数会同步修改。</small>
                       <div
                         v-for="parameterRow in resolveCorrectionDeviceParameters(materialRow, deviceRow)"
                         :key="`${materialRow.materialId}:${parameterRow.deviceId}:${parameterRow.parameterCode}`"
@@ -3950,30 +3846,17 @@
                       >
                         <span class="team-leader-workbench__correction-field-label">{{ parameterRow.parameterName || parameterRow.parameterCode }}<small v-if="parameterRow.unit">（{{ parameterRow.unit }}）</small></span>
                         <div class="team-leader-workbench__correction-field-control">
-                          <el-select
-                            v-if="isCorrectionSelectParameter(parameterRow)"
-                            v-model="parameterRow.value"
-                            filterable
-                            allow-create
-                            default-first-option
+                          <CorrectionParameterInput
+                            :value="parameterRow.value"
+                            :value-type="parameterRow.valueType"
+                            :lower-limit="parameterRow.lowerLimit"
+                            :upper-limit="parameterRow.upperLimit"
+                            :standard-text="parameterRow.standardText"
+                            :unit="parameterRow.unit"
+                            :options="resolveCorrectionParameterOptions(parameterRow)"
+                            :aria-label="parameterRow.parameterName || parameterRow.parameterCode"
                             class="team-leader-workbench__full-control"
-                            aria-label="物料设备选择参数"
-                          >
-                            <el-option label="请选择" value="" />
-                            <el-option
-                              v-for="option in resolveCorrectionParameterOptions(parameterRow)"
-                              :key="option"
-                              :label="option"
-                              :value="option"
-                            />
-                          </el-select>
-                          <el-input-number
-                            v-else
-                            v-model="parameterRow.value"
-                            :precision="3"
-                            :controls="false"
-                            aria-label="物料设备参数"
-                            class="team-leader-workbench__full-control"
+                            @change="setCorrectionParameterValue(parameterRow, $event)"
                           />
                         </div>
                       </div>
@@ -3991,6 +3874,28 @@
             </div>
           </el-tab-pane>
         </el-tabs>
+      </section>
+
+      <section v-if="correctionForm.correctionMode === 'PRODUCTION' && correctionForm.deviceParameterReadings.length"
+        class="team-leader-workbench__correction-section">
+        <h3 class="team-leader-workbench__correction-title">报工设备参数</h3>
+        <el-form-item v-for="parameterRow in correctionForm.deviceParameterReadings"
+          :key="resolveCorrectionParameterSnapshotKey(parameterRow)"
+          :label="[parameterRow.deviceName || parameterRow.deviceCode || parameterRow.deviceId,
+            parameterRow.parameterName || parameterRow.parameterCode, parameterRow.unit].filter(Boolean).join(' · ')">
+          <CorrectionParameterInput
+            :value="parameterRow.value"
+            :value-type="parameterRow.valueType"
+            :lower-limit="parameterRow.lowerLimit"
+            :upper-limit="parameterRow.upperLimit"
+            :standard-text="parameterRow.standardText"
+            :unit="parameterRow.unit"
+            :options="resolveCorrectionParameterOptions(parameterRow)"
+            :aria-label="parameterRow.parameterName || parameterRow.parameterCode"
+            class="team-leader-workbench__full-control"
+            @change="setCorrectionParameterValue(parameterRow, $event)"
+          />
+        </el-form-item>
       </section>
 
       <section
@@ -4152,15 +4057,14 @@
 </template>
 
 <script setup lang="ts">
+import { checkPermi } from '@/utils/permission'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import ActiveOrderWorkOrderDialog from './components/ActiveOrderWorkOrderDialog.vue'
 const activeOrderWorkOrderDialogRef = ref<InstanceType<typeof ActiveOrderWorkOrderDialog>>()
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
-import LossReasonCatalog from './components/LossReasonCatalog.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
-import ProductionQuantityDrafts from './components/ProductionQuantityDrafts.vue'
 import ActiveOrderDeviationDialog from './components/ActiveOrderDeviationDialog.vue'
 import {useWorkflowInteractionLog} from './workflowInteractionLog'
 useWorkflowInteractionLog('TEAM_LEADER')
@@ -4280,6 +4184,7 @@ import {
   correctProcessPoolPqcInspection,
   correctProcessPoolProductionReport
 } from '@/api/mes/pro/processpool/eventRevision'
+import CorrectionParameterInput from './CorrectionParameterInput.vue'
 import { MdItemApi } from '@/api/mes/md/item'
 import { formatDateTimeValue, formatDate } from '@/utils/formatTime'
 import { parsePositiveRouteQueryId } from '@/utils/routeQueryId'
@@ -4459,6 +4364,7 @@ interface ProductionReportCorrectionLossDetailRow {
   reasonCode?: string
   reasonName: string
   quantity: number
+  originalQuantity?: number
 }
 
 interface ProductionReportCorrectionMaterialRow {
@@ -4479,8 +4385,10 @@ interface ProductionReportCorrectionParameterRow {
   deviceName?: string
   parameterCode: string
   parameterName?: string
+  standardText?: string
   unit?: string
-  value?: number | string | boolean
+  value?: number | string
+  originalValue?: number | string
   textValue?: string
   valueType?: string
   optionValues?: string[]
@@ -4557,7 +4465,7 @@ const activePqcModuleTab = ref<'personnel' | 'management' | 'equipment' | 'detai
   'management'
 )
 const activeProductionModuleTab = ref<
-  'personnel' | 'report' | 'reportHistory' | 'quantityDrafts' | 'activeOrder' | 'lossReasons' | 'devices'
+  'personnel' | 'report' | 'reportHistory' | 'activeOrder'
 >('report')
 
 const getDefaultSubmissionDate = () => formatDate(new Date(), 'YYYY-MM-DD')
@@ -4722,7 +4630,7 @@ const lossReasonEditingReasonId = ref<number>()
 const allocationRows = ref<TeamLeaderReportAllocationDraftLine[]>([])
 const allocationSnapshot = ref<TeamLeaderReportAllocationSnapshotRespVO>()
 const allocationSaveIdempotencyState = ref<{ requestIdentity: string; key: string }>()
-const reviewDialogMode = ref<'REVIEW' | 'ALLOCATION' | 'REJECTION'>('REVIEW')
+const reviewDialogMode = ref<'REVIEW' | 'ALLOCATION' | 'REJECTION' | 'APPROVAL'>('REVIEW')
 const configuredDefectReasonOptions = ref<
   Array<{ reasonType: string; reasonCode: string; reasonName: string }>
 >([])
@@ -4936,21 +4844,10 @@ const showProductionReportHistoryModule = computed(
 const isProductionReportHistoryTab = computed(
   () => isProductionLeader.value && activeProductionModuleTab.value === 'reportHistory'
 )
-const showProductionQuantityDraftsModule = computed(
-  () =>
-    isProductionLeader.value &&
-    (!showProductionModuleTabs.value || activeProductionModuleTab.value === 'quantityDrafts')
-)
 const showProductionActiveOrderModule = computed(
   () =>
     isProductionLeader.value &&
     (!showProductionModuleTabs.value || activeProductionModuleTab.value === 'activeOrder')
-)
-const showProductionDeviceModule = computed(
-  () =>
-    isProductionLeader.value &&
-    showProductionModuleTabs.value &&
-    activeProductionModuleTab.value === 'devices'
 )
 const showProductionProcessConfigModule = computed(
   () => false
@@ -5127,6 +5024,10 @@ const canAllocateSubmission = (row: ProcessPoolTimelineEventVO) =>
   route.query.handoffReadOnly !== '1' &&
   isProductionLeader.value && !isProductionReportHistoryTab.value && Boolean(row.id)
 
+const canApproveProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
+  canAllocateSubmission(row) && !row.released &&
+  row.submissionReviewStatus !== 'APPROVED' && row.submissionReviewStatus !== 'REJECTED'
+
 const canRejectProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
   route.query.handoffReadOnly !== '1' &&
   isProductionLeader.value &&
@@ -5195,11 +5096,13 @@ const allocationUnallocatedQuantity = computed(() => {
 })
 
 const reviewDialogTitle = computed(() => {
+  if (reviewDialogMode.value === 'APPROVAL') return '批准生产报工'
   if (reviewDialogMode.value === 'ALLOCATION') return allocationConfirming.value ? '确认分配' : '分配报工'
   if (reviewDialogMode.value === 'REJECTION') return '驳回生产报工'
   return '复核员工提交'
 })
 const reviewDialogSubmitText = computed(() => {
+  if (reviewDialogMode.value === 'APPROVAL') return '签名并批准'
   if (reviewDialogMode.value === 'ALLOCATION') return '签名并提交'
   if (reviewDialogMode.value === 'REJECTION') return '确认驳回'
   return '提交复核'
@@ -5433,8 +5336,20 @@ const normalizeCorrectionOptionValues = (value: unknown): string[] => {
   return []
 }
 
-const isCorrectionSelectParameter = (parameterRow: ProductionReportCorrectionParameterRow) =>
-  parameterRow.valueType === 'SELECT'
+const correctionParameterRows = () => [
+  ...correctionForm.materialDetails.flatMap((material) => material.deviceParameterReadings),
+  ...correctionForm.deviceParameterReadings
+]
+
+const setCorrectionParameterValue = (
+  parameter: ProductionReportCorrectionParameterRow, value: number | string | undefined
+) => {
+  // Each device/code pair is one reading in the signed report, even across material tabs.
+  const key = resolveCorrectionParameterSnapshotKey(parameter)
+  for (const row of correctionParameterRows()) {
+    if (resolveCorrectionParameterSnapshotKey(row) === key) row.value = value
+  }
+}
 
 const resolveCorrectionParameterOptions = (
   parameterRow: ProductionReportCorrectionParameterRow
@@ -5455,7 +5370,11 @@ const resolveCorrectionParameterOptions = (
 const normalizeCorrectionParameterSubmitValue = (
   parameterRow: ProductionReportCorrectionParameterRow
 ) => {
-  if (isCorrectionSelectParameter(parameterRow)) {
+  if (parameterRow.originalValue != null && parameterRow.originalValue !== '' && (parameterRow.value == null || parameterRow.value === '' ||
+      (typeof parameterRow.value === 'string' && !parameterRow.value.trim()))) {
+    throw new Error(`设备参数“${parameterRow.parameterName || parameterRow.parameterCode}”不能为空`)
+  }
+  if (parameterRow.valueType === 'SELECT' || parameterRow.valueType === 'TEXT_STANDARD') {
     const value = String(parameterRow.value ?? '').trim()
     return value ? { textValue: value } : undefined
   }
@@ -5607,26 +5526,20 @@ const correctionChangePreview = computed<ProductionReportCorrectionPreviewItem[]
     })
   }
 
-  const originalLossMap = new Map(
-    (event.lossDetails || []).map((item) => [String(item.reasonId), Number(item.quantity || 0)])
-  )
-  correctionForm.lossDetails.forEach((item) => {
-    const before = originalLossMap.get(String(item.reasonId)) || 0
-    const after = Number(item.quantity || 0)
-    if (before !== after) {
-      changes.push({
-        key: `LOSS:${item.reasonId}`,
-        label: item.reasonName,
-        beforeValue: correctionValueText(before),
-        afterValue: correctionValueText(after)
-      })
+  const addLossChanges = (rows: ProductionReportCorrectionLossDetailRow[], scope: string) => {
+    for (const row of rows) {
+      if (row.originalQuantity !== row.quantity) {
+        changes.push({ key: `${scope}:${row.reasonId}`, label: row.reasonName,
+          beforeValue: correctionValueText(row.originalQuantity), afterValue: correctionValueText(row.quantity) })
+      }
     }
-  })
-
+  }
+  addLossChanges(correctionForm.lossDetails, 'LOSS')
   const originalMaterialMap = new Map(
     resolveProductionMaterialRows(event).map((item) => [item.materialId, item])
   )
   correctionForm.materialDetails.forEach((item) => {
+    addLossChanges(item.lossDetails, `MATERIAL_LOSS_REASON:${item.materialId}`)
     const before = originalMaterialMap.get(item.materialId)
     if (!before) return
     if (before.outputQuantity !== item.outputQuantity) {
@@ -5647,32 +5560,16 @@ const correctionChangePreview = computed<ProductionReportCorrectionPreviewItem[]
     }
   })
 
-  const originalParameterMap = new Map(
-    (event.deviceParameterReadings || []).map((item) => [
-      `${item.deviceId}:${item.parameterCode}`,
-      optionalCorrectionNumber(item.value)
-    ])
-  )
-  correctionForm.deviceParameterReadings.forEach((item) => {
-    const key = `${item.deviceId}:${item.parameterCode}`
-    const before = originalParameterMap.get(key)
-    const after = optionalCorrectionNumber(item.value)
-    if (before !== undefined && after !== undefined && before !== after) {
-      changes.push({
-        key: `PARAMETER:${key}`,
-        label: item.parameterName || item.parameterCode,
-        beforeValue: correctionValueText(before, item.unit),
-        afterValue: correctionValueText(after, item.unit)
-      })
-    } else if (before === undefined && after !== undefined) {
-      changes.push({
-        key: `PARAMETER:${key}`,
-        label: item.parameterName || item.parameterCode,
-        beforeValue: '--',
-        afterValue: correctionValueText(after, item.unit)
-      })
-    }
-  })
+  for (const row of correctionParameterRows()) {
+    const value = typeof row.value === 'string' ? row.value.trim() : row.value
+    if (row.originalValue === value) continue
+    changes.push({
+      key: resolveCorrectionParameterSnapshotKey(row),
+      label: row.parameterName || row.parameterCode,
+      beforeValue: String(row.originalValue ?? '--'),
+      afterValue: String(row.value ?? '--')
+    })
+  }
   return changes
 })
 
@@ -5950,10 +5847,7 @@ const canApplyActiveOrderRelease = (row: TeamLeaderActiveOrderRespVO) => {
   if (handoffReadOnly.value || row.readBlocked || row.abnormal) return false
   if (row.releaseApplicationStatus) return false
   if (!row.formalProductionReviewComplete || row.releaseApplyBlockReason) return false
-  return (
-    isActiveOrderProgressComplete(row.productionProgressPercent) &&
-    isActiveOrderProgressComplete(row.inspectionProgressPercent)
-  )
+  return true
 }
 
 const resolveActiveOrderReleaseApplyDisabledReason = (row: TeamLeaderActiveOrderRespVO) => {
@@ -5969,9 +5863,7 @@ const resolveActiveOrderReleaseApplyDisabledReason = (row: TeamLeaderActiveOrder
   }
   if (row.releaseApplyBlockReason) return row.releaseApplyBlockReason
   if (!row.formalProductionReviewComplete) return '生产复核未完成，请先在报工管理中完成工序复核和数量确认'
-  if (!isActiveOrderProgressComplete(row.productionProgressPercent)) return '生产进度未达到100%'
-  if (!isActiveOrderProgressComplete(row.inspectionProgressPercent)) return '检验进度未达到100%'
-  return '提交生产放行申请'
+  return '确认完工并提交生产放行申请'
 }
 
 const canGenerateStage1Forms = (row: TeamLeaderActiveOrderRespVO) =>
@@ -7518,6 +7410,7 @@ interface SubmissionMaterialDeviceRow {
 interface ProductionParameterRuleSnapshot {
   parameterCode?: string
   parameterName?: string
+  standardText?: string
   unit?: string
   lowerLimit?: number | string
   upperLimit?: number | string
@@ -7652,7 +7545,7 @@ const toCorrectionParameterRow = (
     parameterName: String(reading.parameterName ?? '').trim() || undefined,
     unit: String(reading.unit ?? '').trim() || undefined,
     value:
-      valueType === 'SELECT'
+      (valueType === 'SELECT' || valueType === 'TEXT_STANDARD' || (!valueType && reading.textValue != null))
         ? String(reading.textValue ?? reading.value ?? '').trim()
         : optionalCorrectionNumber(reading.value),
     textValue: String(reading.textValue ?? '').trim() || undefined,
@@ -7713,40 +7606,46 @@ const mergeCorrectionParameterSnapshot = (
   const snapshot = snapshotMap.get(resolveCorrectionParameterSnapshotKey(parameterRow))
   const snapshotTextValue = String(snapshot?.textValue ?? '').trim()
   const snapshotValue = String(snapshot?.value ?? '').trim()
-  const currentValue = String(parameterRow.value ?? '').trim()
-  const valueType = parameterRow.valueType || snapshot?.valueType || rule?.valueType
+  const valueType = parameterRow.valueType || snapshot?.valueType || rule?.valueType ||
+    (parameterRow.textValue || snapshotTextValue ? 'TEXT_STANDARD' : undefined)
   const optionValues = parameterRow.optionValues?.length
     ? parameterRow.optionValues
     : snapshot?.optionValues?.length
       ? snapshot.optionValues
       : rule?.optionValues || []
+  const deviceCode = parameterRow.deviceCode || snapshot?.deviceCode
+  const frozenRule = deviceCode
+    ? resolveProductionParameterRule(resolvePqcPayloadPair(event).rootPayload, deviceCode, parameterRow.parameterCode)
+    : undefined
+  const hasBounds = (row?: { lowerLimit?: number | string; upperLimit?: number | string }) =>
+    [row?.lowerLimit, row?.upperLimit].some(value => value != null && String(value).trim() !== '')
+  const range = hasBounds(parameterRow) ? parameterRow : hasBounds(snapshot) ? snapshot : frozenRule ?? rule
   const enriched: ProductionReportCorrectionParameterRow = {
     ...parameterRow,
+    standardText: frozenRule?.standardText ?? rule?.standardText,
     parameterName: parameterRow.parameterName || snapshot?.parameterName || rule?.parameterName,
     unit: parameterRow.unit || snapshot?.unit || rule?.unit,
     valueType,
     optionValues,
     value:
-      isCorrectionSelectParameter({ ...parameterRow, valueType })
-        ? currentValue || snapshotTextValue || snapshotValue || rule?.defaultText || ''
+      valueType === 'SELECT' || valueType === 'TEXT_STANDARD'
+        ? String(parameterRow.textValue ?? parameterRow.value ?? (snapshotTextValue || snapshotValue)).trim()
         : parameterRow.value ?? snapshot?.value,
     textValue: parameterRow.textValue || snapshot?.textValue,
     displayConfig: parameterRow.displayConfig || snapshot?.displayConfig,
-    lowerLimit: parameterRow.lowerLimit ?? snapshot?.lowerLimit ?? rule?.lowerLimit ?? undefined,
-    upperLimit: parameterRow.upperLimit ?? snapshot?.upperLimit ?? rule?.upperLimit ?? undefined,
+    lowerLimit: range?.lowerLimit ?? undefined,
+    upperLimit: range?.upperLimit ?? undefined,
     parameterStatus: parameterRow.parameterStatus || snapshot?.parameterStatus || 'NORMAL'
   }
-  if (isCorrectionSelectParameter(enriched) && String(enriched.value ?? '').trim()) {
-    enriched.textValue = String(enriched.value).trim()
-  }
+  enriched.originalValue = enriched.value
   return enriched
 }
 
 const enrichCorrectionMaterialParameterRows = (
   event: ProcessPoolTimelineEventVO,
-  materialRows: ProductionReportCorrectionMaterialRow[]
+  materialRows: ProductionReportCorrectionMaterialRow[],
+  snapshotMap: Map<string, ProductionReportCorrectionParameterRow>
 ) => {
-  const snapshotMap = buildCorrectionParameterSnapshotMap(event)
   return materialRows.map((materialRow) => ({
     ...materialRow,
     deviceParameterReadings: materialRow.deviceParameterReadings.map((parameterRow) =>
@@ -8325,6 +8224,7 @@ const normalizeProductionParameterRules = (value: unknown): ProductionParameterR
     return value.filter(isRecord).map((item) => ({
       parameterCode: formatSubmissionText(item.parameterCode, ''),
       parameterName: formatSubmissionText(item.parameterName, ''),
+      standardText: formatSubmissionText(item.standardText, ''),
       unit: formatSubmissionText(item.unit, ''),
       lowerLimit: item.lowerLimit as number | string | undefined,
       upperLimit: item.upperLimit as number | string | undefined
@@ -8336,6 +8236,7 @@ const normalizeProductionParameterRules = (value: unknown): ProductionParameterR
       return {
         parameterCode,
         parameterName: formatSubmissionText(record.parameterName, ''),
+        standardText: formatSubmissionText(record.standardText, ''),
         unit: formatSubmissionText(record.unit, ''),
         lowerLimit: record.lowerLimit as number | string | undefined,
         upperLimit: record.upperLimit as number | string | undefined
@@ -8871,11 +8772,6 @@ watch(activePqcModuleTab, async (tab) => {
 })
 
 watch(activeProductionModuleTab, async (tab) => {
-  if (tab === 'devices' && isProductionLeader.value) {
-    await loadTeamDeviceOptions().catch((error) => {
-      ElMessage.error(resolveErrorMessage(error, '班组设备列表加载失败'))
-    })
-  }
   if ((tab === 'report' || tab === 'reportHistory') && activeLeaderTab.value === 'PRODUCTION') {
     queryParams.leaderType = 'PRODUCTION'
     queryParams.pageNo = 1
@@ -9028,6 +8924,39 @@ const openProductionReject = (event: ProcessPoolTimelineEventVO) => {
   reviewVisible.value = true
 }
 
+const openProductionApproval = async (event: ProcessPoolTimelineEventVO) => {
+  if (!requireWritableHandoff()) return
+  reviewVisible.value = false
+  resetLeaderReviewContext()
+  if (!canApproveProductionSubmission(event)) {
+    ElMessage.error('当前生产报工不能批准，请刷新后核对处理状态')
+    return
+  }
+  reviewDialogMode.value = 'APPROVAL'
+  reviewEvent.value = structuredClone(toRaw(event))
+  reviewForm.reviewStatus = 'APPROVED'
+  reviewForm.reviewRemark = ''
+  resetReviewAllocation()
+  const isCurrent = leaderReviewGuard.capture()
+  try {
+    const expectedReview = requireProductionDisplayedReview()
+    const snapshot = await getCurrentTeamLeaderReportAllocation(
+      requirePositiveNumber(event.id, '工序池提交事件编号不能为空'), 'PRODUCTION'
+    )
+    if (!isCurrent()) return
+    if (snapshot.eventId !== event.id || snapshot.version !== expectedReview.allocationVersion) {
+      throw new Error('报工分配已变化，请刷新列表后重新批准')
+    }
+    if (!snapshot.lines.length || !snapshot.lines.some(line => line.editable && Number(line.allocatedQuantity) > 0)) {
+      throw new Error('没有可批准的订单分配，请先通过分配按钮确认订单和数量')
+    }
+    applyAllocationSnapshot(snapshot)
+    reviewVisible.value = true
+  } catch (error) {
+    if (isCurrent()) ElMessage.error(resolveErrorMessage(error, '批准信息加载失败'))
+  }
+}
+
 const openAllocation = async (event: ProcessPoolTimelineEventVO) => {
   if (!requireWritableHandoff()) return
   reviewVisible.value = false
@@ -9103,7 +9032,26 @@ const submitReview = async () => {
          !Number.isInteger(allocationSnapshot.value.version))) {
       throw new Error('分配信息尚未加载完成，请重新打开分配窗口')
     }
-    if (mode === 'REJECTION') {
+    if (mode === 'APPROVAL') {
+      const snapshot = allocationSnapshot.value!
+      const allocations = snapshot.lines.map(line => ({
+        activeOrderId: line.activeOrderId,
+        allocatedQuantity: line.allocatedQuantity
+      }))
+      const request = {
+        eventId,
+        leaderType,
+        allocationMode: 'MANUAL' as const,
+        expectedVersion: snapshot.version,
+        allocations
+      }
+      await confirmTeamLeaderReportAllocation({
+        ...request,
+        expectedReview: requireProductionDisplayedReview(),
+        idempotencyKey: getOrCreateAllocationSaveIdempotencyKey(request),
+        ...buildReviewSignaturePayload()
+      })
+    } else if (mode === 'REJECTION') {
       const reviewSignaturePayload = buildReviewSignaturePayload()
       await reviewTeamLeaderSubmission({
         leaderType: 'PRODUCTION',
@@ -9167,7 +9115,9 @@ const submitReview = async () => {
     approvalInvalidation.publishEdhrSuccess(approvalEvent)
     if (!isCurrent()) return
     ElMessage.success(
-      mode === 'ALLOCATION'
+      mode === 'APPROVAL'
+        ? '生产报工已批准'
+        : mode === 'ALLOCATION'
         ? '分配已保存'
         : mode === 'REJECTION'
           ? '生产报工已驳回'
@@ -9202,7 +9152,9 @@ const submitReview = async () => {
     ElMessage.error(
       resolveErrorMessage(
         error,
-        writeCompleted
+        mode === 'APPROVAL'
+          ? writeCompleted ? '生产报工已批准，但列表刷新失败' : '生产报工批准失败'
+          : writeCompleted
           ? mode === 'ALLOCATION'
             ? '分配已保存，但列表刷新失败'
             : mode === 'REJECTION'
@@ -9261,7 +9213,7 @@ const openProductionCorrection = async (
       reasonId,
       reasonCode: item.reasonCode,
       reasonName: item.reasonName || item.reasonCode || `损耗原因 ${reasonId}`,
-      quantity
+      quantity: Number(((lossRowMap.get(reasonId)?.quantity ?? 0) + quantity).toFixed(3))
     })
   })
   configuredReasons
@@ -9283,27 +9235,40 @@ const openProductionCorrection = async (
     })
   }
 
-  const parameterRows = (event.deviceParameterReadings || [])
-    .map(toCorrectionParameterRow)
-    .filter((item): item is ProductionReportCorrectionParameterRow => Boolean(item))
-
+  const snapshotMap = buildCorrectionParameterSnapshotMap(event)
   const materialDetails = enrichCorrectionMaterialParameterRows(
     event,
-    await resolveCorrectionMaterialNames(resolveProductionMaterialRows(event))
+    await resolveCorrectionMaterialNames(resolveProductionMaterialRows(event)),
+    snapshotMap
   )
+  const materialKeys = new Set(materialDetails.flatMap(material =>
+    material.deviceParameterReadings.map(resolveCorrectionParameterSnapshotKey)))
+  const parameterRows = [...snapshotMap.entries()]
+    .filter(([key]) => !materialKeys.has(key))
+    .map(([, row]) => mergeCorrectionParameterSnapshot(event, row, snapshotMap))
   if (!isCurrent()) return
+  // The report totals include material losses. Only the remainder belongs to the report itself.
+  const reportLossRows = new Map([...lossRowMap].map(([key, value]) => [key, { ...value }]))
   for (const material of materialDetails) {
-    if (!material.lossDetails.some((detail) => String(detail.reasonId) === '-1')) {
-      material.lossDetails.push({
-        reasonId: '-1', reasonCode: 'SYSTEM_OTHER_LOSS', reasonName: '其他损耗', quantity: 0
-      })
+    const existing = new Set(material.lossDetails.map(row => String(row.reasonId)))
+    for (const detail of material.lossDetails) {
+      const report = reportLossRows.get(String(detail.reasonId))
+      if (report) report.quantity = Number((report.quantity - detail.quantity).toFixed(3))
     }
+    for (const [key, reason] of lossRowMap) {
+      if (!existing.has(key) && (key === '-1' || configuredReasons.some(r => r.enabled && String(r.id) === key))) {
+        material.lossDetails.push({ ...reason, quantity: 0 })
+      }
+    }
+    material.lossDetails = material.lossDetails.map(row => ({ ...row, originalQuantity: row.quantity }))
   }
   resetCorrectionFormForEvent(event, eventId, 'PRODUCTION')
   correctionForm.outputQuantity = outputQuantity
   correctionForm.materialDetails = materialDetails
   initializeCorrectionMaterialDeviceTabs(correctionForm.materialDetails)
-  correctionForm.lossDetails = [...lossRowMap.values()]
+  correctionForm.lossDetails = [...reportLossRows.values()]
+    .filter(row => !materialDetails.length || row.quantity > 0)
+    .map(row => ({ ...row, originalQuantity: row.quantity }))
   correctionForm.deviceParameterReadings = parameterRows
   correctionVisible.value = true
 }
@@ -9427,18 +9392,12 @@ const buildProductionCorrectionRequest = () => {
     throw new Error('完成数量必须大于 0')
   }
   const auditFields = requireCorrectionAuditFields()
-  const hasMaterialLossDetails = correctionForm.materialDetails.some(
-    (item) => item.lossDetails.length > 0
-  )
-  const hasMaterialParameters = correctionForm.materialDetails.some(
-    (item) => item.deviceParameterReadings.length > 0
-  )
-  const materialLossDetails = hasMaterialLossDetails
-    ? correctionForm.materialDetails.flatMap((item) => item.lossDetails)
-    : correctionForm.lossDetails
-  const materialParameterReadings = hasMaterialParameters
-    ? correctionForm.materialDetails.flatMap((item) => item.deviceParameterReadings)
-    : correctionForm.deviceParameterReadings
+  const lossByReason = new Map<string, number>()
+  for (const row of [...correctionForm.lossDetails, ...correctionForm.materialDetails.flatMap(m => m.lossDetails)]) {
+    const reason = requireLossReasonId(row.reasonId, '损耗原因不能为空')
+    if (!Number.isFinite(row.quantity) || row.quantity < 0) throw new Error(`${row.reasonName}的损耗数量不能留空或小于 0`)
+    if (row.quantity > 0) lossByReason.set(reason, Number(((lossByReason.get(reason) ?? 0) + row.quantity).toFixed(3)))
+  }
   return {
     eventId: requirePositiveNumber(correctionForm.eventId, '工序池提交事件编号不能为空'),
     outputQuantity,
@@ -9478,13 +9437,8 @@ const buildProductionCorrectionRequest = () => {
         })
       }
     }),
-    lossDetails: materialLossDetails
-      .filter((item) => Number(item.quantity) > 0)
-      .map((item) => ({
-        reasonId: requireLossReasonId(item.reasonId, '损耗原因不能为空'),
-        quantity: Number(item.quantity)
-      })),
-    deviceParameterReadings: materialParameterReadings.flatMap((item) => {
+    lossDetails: Array.from(lossByReason, ([reasonId, quantity]) => ({ reasonId, quantity })),
+    deviceParameterReadings: correctionParameterRows().flatMap((item) => {
       const submittedValue = normalizeCorrectionParameterSubmitValue(item)
       if (submittedValue === undefined) return []
       return {
@@ -10042,12 +9996,14 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
   leaderReleaseGuard.invalidate()
   const guardIsCurrent = leaderReleaseGuard.capture()
   let frozenSourceKey = ''
-  const rowSourceKey = () => JSON.stringify([String(row.id), String(row.workOrderId), String(row.routeId), String(row.routeVersionId), row.version])
+  const rowSourceKey = () => JSON.stringify([String(row.id), String(row.workOrderId), String(row.routeId), String(row.routeVersionId), row.version, row.productionProgressPercent, row.inspectionProgressPercent])
   const isCurrent = () => guardIsCurrent() && (!frozenSourceKey || frozenSourceKey === rowSourceKey())
   if (!canApplyActiveOrderRelease(row) || isActiveOrderReleaseApplicationLocked(row.id)) {
     ElMessage.warning(resolveActiveOrderReleaseApplyDisabledReason(row))
     return
   }
+  const confirmIncompleteProgress = !isActiveOrderProgressComplete(row.productionProgressPercent) ||
+    !isActiveOrderProgressComplete(row.inspectionProgressPercent)
   let request: ReturnType<typeof freezeActiveOrderReleaseRequest>
   try {
     request = freezeActiveOrderReleaseRequest(row)
@@ -10058,10 +10014,12 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
           '工单号：',
           h('strong', { 'data-team-leader-release-confirm-work-order': '' }, row.workOrderCode)
         ]),
+        ...(confirmIncompleteProgress ? [h('p', { class: 'text-warning', 'data-team-leader-incomplete-progress-confirm': '' },
+          `当前尚未达到双100%：生产进度 ${formatActiveOrderProgressPercent(row.productionProgressPercent)}，检验进度 ${formatActiveOrderProgressPercent(row.inspectionProgressPercent)}。确认按当前实际完成数量完工吗？`)] : []),
         h('p', '系统将以活跃工单明细保存生产、检验、用料和签名记录，完成订单后提交生产放行申请并生成一个PQC待办。无需逐工序绑定批记录模板。')
       ]),
-      '提交生产放行申请',
-      { type: 'warning', confirmButtonText: '申请放行', cancelButtonText: '取消' }
+      confirmIncompleteProgress ? '未达到双100%，确认完工' : '提交生产放行申请',
+      { type: 'warning', confirmButtonText: confirmIncompleteProgress ? '确认完工' : '申请放行', cancelButtonText: '取消' }
     )
   } catch (confirmationAction) {
     if (!isCurrent()) return
@@ -10082,7 +10040,8 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
     result = await applyTeamLeaderActiveOrderRelease({
       activeOrderId: request.activeOrderId,
       idempotencyKey: request.idempotencyKey,
-      applyRemark: '生产组长提交生产放行申请'
+      confirmIncompleteProgress,
+      applyRemark: confirmIncompleteProgress ? '生产组长确认按当前实际进度完工并提交生产放行申请' : '生产组长提交生产放行申请'
     }, { isRequestContextCurrent: isCurrent , isSuccessReceiptContextCurrent: (() => { const receiptSessionKey = approvalInvalidation.syncSession().key; return () => approvalInvalidation.isCurrent(receiptSessionKey) })()})
     if (!result) {
       if (!isCurrent()) return

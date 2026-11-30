@@ -3313,6 +3313,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_preview_view_session` (
   `last_heartbeat_at` datetime(6) NOT NULL,
   `ended_at` datetime(6) DEFAULT NULL,
   `accumulated_seconds` int NOT NULL DEFAULT 0,
+  `accumulated_remainder_micros` int NOT NULL DEFAULT 0,
   `ended_reason` varchar(32) DEFAULT NULL,
   `request_id` varchar(128) NOT NULL,
   `source_ip` varchar(128) NOT NULL,

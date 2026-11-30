@@ -166,11 +166,16 @@ public class MesPqcProcessInspectionAggregationServiceImpl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void aggregateApprovedPqcSubmissionsForActiveOrder(Long activeOrderId) {
+    public void aggregateApprovedPqcSubmissionsForActiveOrder(Long activeOrderId, boolean confirmIncompleteProgress) {
         if (activeOrderId == null) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "pqcProcessInspectionAggregation.activeOrderId");
         }
         List<MesPqcInspectionTaskDO> tasks = pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(activeOrderId);
+        if (tasks != null && confirmIncompleteProgress) {
+            // Explicit partial completion uses the same confirmed evidence set as release generation.
+            tasks = tasks.stream().filter(task -> task != null
+                    && MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus())).toList();
+        }
         if (tasks == null || tasks.isEmpty()) {
             throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED, activeOrderId);
         }

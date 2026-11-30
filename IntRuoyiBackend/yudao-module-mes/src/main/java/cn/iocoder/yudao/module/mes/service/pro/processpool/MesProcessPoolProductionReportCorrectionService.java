@@ -513,7 +513,7 @@ public class MesProcessPoolProductionReportCorrectionService {
             changes.add(fieldChange(FIELD_SCRAP_QUANTITY, "损耗数量", beforeLoss, afterLoss,
                     false, null, MesProcessPoolFragmentOriginalField.LOSS_QUANTITY));
         }
-        addLossReasonChanges(originalReasons, canonicalReasons, changes);
+        addLossReasonChanges(originalReasons, canonicalReasons, "LOSS_REASON.", "损耗原因：", changes);
     }
 
     private void applyMaterialDetails(
@@ -576,7 +576,11 @@ public class MesProcessPoolProductionReportCorrectionService {
                     materialReason.put("quantity", detail.getQuantity());
                     materialReasons.add(materialReason);
                 }
+                Map<Long, JsonNode> beforeReasons = material.hasNonNull("lossDetails")
+                        ? originalLossReasons(material) : Map.of();
                 material.set("lossDetails", materialReasons);
+                addLossReasonChanges(beforeReasons, originalLossReasons(material),
+                        "MATERIAL_LOSS_REASON." + materialId + ".", materialFieldName(material, "损耗原因："), changes);
             }
             if (change.getSelectedDevice() == null) {
                 material.putNull("selectedDevice");
@@ -938,7 +942,7 @@ public class MesProcessPoolProductionReportCorrectionService {
 
     private void addLossReasonChanges(
             Map<Long, JsonNode> originalReasons,
-            Map<Long, JsonNode> canonicalReasons,
+            Map<Long, JsonNode> canonicalReasons, String codePrefix, String labelPrefix,
             List<MesProcessPoolEventRevisionFieldChangeBO> changes) {
         Set<Long> reasonIds = new LinkedHashSet<>(originalReasons.keySet());
         reasonIds.addAll(canonicalReasons.keySet());
@@ -957,7 +961,7 @@ public class MesProcessPoolProductionReportCorrectionService {
             if (StrUtil.isBlank(reasonName)) {
                 throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "lossDetails.reasonName");
             }
-            changes.add(fieldChange("LOSS_REASON." + reasonId, "损耗原因：" + reasonName,
+            changes.add(fieldChange(codePrefix + reasonId, labelPrefix + reasonName,
                     before, after, false, null, MesProcessPoolFragmentOriginalField.LOSS_QUANTITY));
         }
     }

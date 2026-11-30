@@ -16,6 +16,8 @@ import java.time.LocalDateTime;
 @ToString(callSuper = true)
 @ExcelIgnoreUnannotated
 public class CrmClueRespVO {
+    private Boolean canReadDetail;
+
 
     @Schema(description = "编号，主键自增", requiredMode = Schema.RequiredMode.REQUIRED, example = "10969")
     @ExcelProperty("编号")

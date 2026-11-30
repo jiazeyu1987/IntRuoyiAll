@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlineActiveOrderRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlineActiveOrderProcessRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineActiveOrderCandidate;
+import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineOrderProjectCodeService;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineActiveOrderProcess;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineActiveOrderProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlinePqcContextService;
@@ -28,6 +29,15 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class MesFrontlineActiveOrderControllerTest {
 
+    @Test
+    void unboundProjectIsExplicitNullEvenWhenOtherNullFieldsAreOmitted() throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper()
+                .setSerializationInclusion(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL);
+        var json = mapper.readTree(mapper.writeValueAsString(new MesFrontlineActiveOrderRespVO()));
+        org.junit.jupiter.api.Assertions.assertTrue(json.has("dccProjectCode"));
+        org.junit.jupiter.api.Assertions.assertTrue(json.get("dccProjectCode").isNull());
+    }
+
     @Mock
     private MesFrontlinePqcContextService pqcContextService;
     @Mock
@@ -36,12 +46,15 @@ class MesFrontlineActiveOrderControllerTest {
     private MesTeamLeaderActiveOrderService activeOrderService;
     @Mock
     private MesFrontlineActiveOrderProcessService activeOrderProcessService;
+    @Mock
+    private MesFrontlineOrderProjectCodeService orderProjectCodeService;
 
     @InjectMocks
     private MesFrontlineDeviceAccountController controller;
 
     @Test
     void getPqcActiveOrders_mapsFormalProductNameAndProductionQuantity() {
+        when(orderProjectCodeService.resolve(List.of(5001L))).thenReturn(java.util.Map.of(5001L, "ID-001"));
         when(pqcContextService.listActiveOrders()).thenReturn(List.of(new MesFrontlineActiveOrderCandidate(
                 5001L, 1001L, "WO-PQC-001", "PQC 活跃订单", 3001L, "ITEM-PQC", "PQC 产品",
                 "PQC-BATCH-001", new BigDecimal("125.500"), 2001L, 2101L, "ROUTE-PQC", "PQC 产品路线",
@@ -51,6 +64,7 @@ class MesFrontlineActiveOrderControllerTest {
 
         MesFrontlineActiveOrderRespVO activeOrder = response.getData().get(0);
         assertEquals(5001L, activeOrder.getActiveOrderId());
+        assertEquals("ID-001", activeOrder.getDccProjectCode());
         assertEquals("PQC 产品", activeOrder.getProductName());
         assertEquals("PQC-BATCH-001", activeOrder.getBatchCode());
         assertEquals(new BigDecimal("125.500"), activeOrder.getQuantity());
@@ -73,6 +87,7 @@ class MesFrontlineActiveOrderControllerTest {
 
     @Test
     void getProductionActiveOrders_returnsOnlyResponsibleLeaderOrders() {
+        when(orderProjectCodeService.resolve(List.of(5001L))).thenReturn(java.util.Map.of(5001L, "ID-002"));
         when(contextService.resolveResponsibleLeaderUserId(null)).thenReturn(7001L);
         when(activeOrderService.listActiveOrders(7001L)).thenReturn(List.of(
                 new MesTeamLeaderActiveOrderRow()
@@ -94,6 +109,7 @@ class MesFrontlineActiveOrderControllerTest {
         CommonResult<List<MesFrontlineActiveOrderRespVO>> response = controller.getProductionActiveOrders();
 
         assertEquals(5001L, response.getData().get(0).getActiveOrderId());
+        assertEquals("ID-002", response.getData().get(0).getDccProjectCode());
         assertEquals("WO-PROD-001", response.getData().get(0).getWorkOrderCode());
         assertEquals("PROD-BATCH-001", response.getData().get(0).getBatchCode());
         assertEquals(3001L, response.getData().get(0).getProductId());

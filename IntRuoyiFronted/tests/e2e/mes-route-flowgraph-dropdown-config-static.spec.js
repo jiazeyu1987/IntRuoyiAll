@@ -75,8 +75,8 @@ assert.ok(
 )
 assert.match(
   flowGraph,
-  /const REQUIRED_PROCESS_DETAIL_FIELD_KEYS[\s\S]*'batchRecordFormNames'[\s\S]*\.filter/,
-  '批记录表单是左侧必显字段，不能被旧用户关注配置隐藏'
+  /const PROCESS_DETAIL_HIDDEN_FIELD_KEYS[\s\S]*'batchRecordFormNames'[\s\S]*'formSlots'/,
+  '批记录表单和表单槽位必须从左侧配置项和添加下拉中移除'
 )
 assert.ok(
   !flowGraph.includes("if (!columns) return [...PROCESS_DETAIL_FIELD_KEYS]"),

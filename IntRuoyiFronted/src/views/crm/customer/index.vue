@@ -115,9 +115,12 @@
     <el-table v-loading="loading" :data="list" :show-overflow-tooltip="true" :stripe="true">
       <el-table-column align="center" fixed="left" label="客户名称" prop="name" width="160">
         <template #default="scope">
-          <el-link :underline="false" type="primary" @click="openDetail(scope.row.id)">
+          <el-link v-if="(scope.row.id != null && (scope.row.canReadDetail === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmCustomerDetail', params: { id: scope.row.id } }, 'crm:customer:query')))" :underline="false" type="primary" @click="scope.row.canReadDetail === true && openDetail(scope.row.id)">
             {{ scope.row.name }}
           </el-link>
+          <span v-else>
+            {{ scope.row.name }}
+          </span>
         </template>
       </el-table-column>
       <el-table-column align="center" label="客户来源" prop="source" width="100">
@@ -221,6 +224,8 @@
 </template>
 
 <script lang="ts" setup>
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
+
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { DICT_TYPE, getIntDictOptions } from '@/utils/dict'
 import { dateFormatter } from '@/utils/formatTime'
@@ -290,6 +295,7 @@ const resetQuery = () => {
 /** 打开客户详情 */
 const { currentRoute, push } = useRouter()
 const openDetail = (id: number) => {
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'CrmCustomerDetail', params: { id: id } }, 'crm:customer:query'))) return
   push({ name: 'CrmCustomerDetail', params: { id } })
 }
 
@@ -345,4 +351,6 @@ watch(
 onMounted(() => {
   getList()
 })
+
+const businessLinkRouter = useRouter()
 </script>

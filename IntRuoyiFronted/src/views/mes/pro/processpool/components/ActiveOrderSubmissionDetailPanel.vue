@@ -459,8 +459,8 @@
                         <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index"><MaterialCodeLink :code="material.materialCode" empty-text="未记录" /></div></template><span v-else>未记录</span></td>
                         <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialName || '未记录' }}</div></template><span v-else>未记录</span></td>
                         <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialSpecification || '未记录' }}</div></template><span v-else>未记录</span></td>
-                        <td>{{ formatTraceQuantity(row.outputQuantity) }}<small class="block">本单分配：{{ formatTraceQuantity(row.submittedQuantity) }}</small></td>
-                        <td>{{ formatTraceQuantity(row.lossQuantity) }}</td>
+                        <td>{{ formatTraceQuantity(row.outputQuantity) }}<small v-if="row.currentOutputQuantity !== undefined && String(row.currentOutputQuantity) !== String(row.originalOutputQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalOutputQuantity) }}</small><small class="block">本单分配：{{ formatTraceQuantity(row.submittedQuantity) }}</small></td>
+                        <td>{{ formatTraceQuantity(row.lossQuantity) }}<small v-if="row.currentLossQuantity !== undefined && String(row.currentLossQuantity) !== String(row.originalLossQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalLossQuantity) }}</small></td>
                         <td>{{ formatTraceQuantity(row.totalQuantity) }}</td>
                         <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'workplace') }}</td>
                         <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'material') }}</td>
@@ -554,6 +554,16 @@
                                       data-active-order-production-record-parameter-actual
                                     >
                                       {{ parameter.parameterValueText }}
+                                      <small v-if="parameter.source?.correctionHistory?.length">（已更正）</small>
+                                      <small v-if="releasedBatchId && parameter.source?.correctionBlockedReason">{{ parameter.source.correctionBlockedReason }}</small>
+                                      <ReleasedParameterEditor
+                                        v-if="releasedBatchId && parameter.source && (parameter.source.correctionKey || parameter.source.correctionHistory?.length)"
+                                        :key="releasedBatchId + parameter.key"
+                                        :batch-id="releasedBatchId"
+                                        :parameter="parameter.source"
+                                        :read-only="readOnly"
+                                        @saved="$emit('retry')"
+                                      />
                                     </td>
                                     </template>
                                   </tr>
@@ -570,10 +580,10 @@
                 <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录" />
                 <div class="team-leader-workbench__production-record-totals">
                   <span>
-                    原始生产数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).outputQuantity) }}
+                    当前生产数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).outputQuantity) }}
                   </span>
                   <span>
-                    原始损耗数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).lossQuantity) }}
+                    当前损耗数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).lossQuantity) }}
                   </span>
                   <strong>
                     原始总数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).totalQuantity) }}
@@ -650,11 +660,11 @@
                         </div>
                         <div>
                           <span>检验数量</span>
-                          <strong>{{ formatPqcSubmissionQuantity(submission.submittedInspectionQuantity) }}</strong>
+                          <strong>{{ formatPqcSubmissionQuantity(submission.actualInspectionQuantity) }}</strong><small v-if="submission.actualInspectionQuantity !== submission.submittedInspectionQuantity">原始：{{ formatPqcSubmissionQuantity(submission.submittedInspectionQuantity) }} · 已更正</small>
                         </div>
                         <div>
                           <span>损耗数量</span>
-                          <strong>{{ formatPqcSubmissionQuantity(submission.submittedScrapQuantity) }}</strong>
+                          <strong>{{ formatPqcSubmissionQuantity(submission.scrapQuantity) }}</strong><small v-if="submission.scrapQuantity !== submission.submittedScrapQuantity">原始：{{ formatPqcSubmissionQuantity(submission.submittedScrapQuantity) }} · 已更正</small>
                         </div>
                         <div>
                           <span>提交人</span>
@@ -1782,8 +1792,8 @@
                   <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index"><MaterialCodeLink :code="material.materialCode" empty-text="未记录" /></div></template><span v-else>未记录</span></td>
                   <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialName || '未记录' }}</div></template><span v-else>未记录</span></td>
                   <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialSpecification || '未记录' }}</div></template><span v-else>未记录</span></td>
-                  <td>{{ formatTraceQuantity(row.outputQuantity) }}<small class="block">本单分配：{{ formatTraceQuantity(row.submittedQuantity) }}</small></td>
-                  <td>{{ formatTraceQuantity(row.lossQuantity) }}</td>
+                  <td>{{ formatTraceQuantity(row.outputQuantity) }}<small v-if="row.currentOutputQuantity !== undefined && String(row.currentOutputQuantity) !== String(row.originalOutputQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalOutputQuantity) }}</small><small class="block">本单分配：{{ formatTraceQuantity(row.submittedQuantity) }}</small></td>
+                  <td>{{ formatTraceQuantity(row.lossQuantity) }}<small v-if="row.currentLossQuantity !== undefined && String(row.currentLossQuantity) !== String(row.originalLossQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalLossQuantity) }}</small></td>
                   <td>{{ formatTraceQuantity(row.totalQuantity) }}</td>
                   <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'workplace') }}</td>
                   <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'material') }}</td>
@@ -1877,6 +1887,16 @@
                                 data-active-order-production-record-parameter-actual
                               >
                                 {{ parameter.parameterValueText }}
+                                      <small v-if="parameter.source?.correctionHistory?.length">（已更正）</small>
+                                      <small v-if="releasedBatchId && parameter.source?.correctionBlockedReason">{{ parameter.source.correctionBlockedReason }}</small>
+                                      <ReleasedParameterEditor
+                                        v-if="releasedBatchId && parameter.source && (parameter.source.correctionKey || parameter.source.correctionHistory?.length)"
+                                        :key="releasedBatchId + parameter.key"
+                                        :batch-id="releasedBatchId"
+                                        :parameter="parameter.source"
+                                        :read-only="readOnly"
+                                        @saved="$emit('retry')"
+                                      />
                               </td>
                               </template>
                             </tr>
@@ -1892,8 +1912,8 @@
           </table>
           <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录" />
           <div class="team-leader-workbench__production-record-totals">
-            <span>原始生产数量合计：{{ formatTraceQuantity(productionRecordTotals.outputQuantity) }}</span>
-            <span>原始损耗数量合计：{{ formatTraceQuantity(productionRecordTotals.lossQuantity) }}</span>
+            <span>当前生产数量合计：{{ formatTraceQuantity(productionRecordTotals.outputQuantity) }}</span>
+            <span>当前损耗数量合计：{{ formatTraceQuantity(productionRecordTotals.lossQuantity) }}</span>
             <strong>原始总数量合计：{{ formatTraceQuantity(productionRecordTotals.totalQuantity) }}</strong>
           </div>
         </section>
@@ -2225,6 +2245,7 @@ import type { ActiveOrderSignatureEvidence } from '@/api/mes/pro/edhr/activeOrde
 import { signatureVerificationDisplay } from './activeOrderSignatureVerificationDisplay'
 import { verificationStatusLabel, nonconformanceDispositionLabel, pickDocumentStatusLabel } from './activeOrderDisplayLabels'
 import { createActiveOrderSignatureEvidenceViewer, type SignatureBusinessContext } from './activeOrderSignatureEvidenceViewer'
+import ReleasedParameterEditor from './ReleasedParameterEditor.vue'
 import ActiveOrderCorrectionHistoryPanel from './ActiveOrderCorrectionHistoryPanel.vue'
 import ActiveOrderReworkSourcePanel from './ActiveOrderReworkSourcePanel.vue'
 import { resolveUrlPathFileName } from '@/utils/fileName'
@@ -2244,6 +2265,7 @@ const props = defineProps<{
   loading?: boolean
   error?: string
   embedded?: boolean
+  releasedBatchId?: string
   readOnly?: boolean
   handoffReadOnly?: boolean
   displayMode?: 'full' | 'production' | 'pqc'
@@ -3006,6 +3028,10 @@ interface ActiveOrderProductionSubmissionRow {
 }
 
 interface ActiveOrderProductionRecordRow extends ActiveOrderProductionSubmissionRow {
+  currentOutputQuantity?: number | string
+  currentLossQuantity?: number | string
+  originalOutputQuantity?: number | string
+  originalLossQuantity?: number | string
   materials: TeamLeaderActiveOrderSubmissionMaterialDetailRespVO[]
   deviceParameters: TeamLeaderActiveOrderSubmissionDeviceParameterRespVO[]
   clearanceConfirmations: TeamLeaderActiveOrderClearanceConfirmationRespVO[]
@@ -3013,6 +3039,7 @@ interface ActiveOrderProductionRecordRow extends ActiveOrderProductionSubmission
 }
 
 interface ActiveOrderProductionRecordParameterRow {
+  source?: TeamLeaderActiveOrderSubmissionDeviceParameterRespVO
   key: string
   parameterNameText: string
   parameterRangeText: string
@@ -3106,13 +3133,17 @@ const buildProductionRecordRows = (
   const rows: ActiveOrderProductionRecordRow[] = []
   for (const submission of process.submissions ?? []) {
     const submissionDeviceParameters = submission.deviceParameters ?? []
-    const outputQuantity = toNumberOrUndefined(submission.originalOutputQuantity)
-    const lossQuantity = toNumberOrUndefined(submission.originalLossQuantity)
+    const outputQuantity = toNumberOrUndefined(submission.currentOutputQuantity ?? submission.originalOutputQuantity)
+    const lossQuantity = toNumberOrUndefined(submission.currentLossQuantity ?? submission.originalLossQuantity)
     if (outputQuantity === undefined || lossQuantity === undefined) {
       throw new Error(`生产事件 ${submission.eventId} 缺少正式提交数量`)
     }
     rows.push({
       ...toActiveOrderProductionEventSubmissionRow(submission),
+      currentOutputQuantity: submission.currentOutputQuantity,
+      currentLossQuantity: submission.currentLossQuantity,
+      originalOutputQuantity: submission.originalOutputQuantity,
+      originalLossQuantity: submission.originalLossQuantity,
       materials: submission.materials ?? [],
       outputQuantity,
       lossQuantity,
@@ -3147,7 +3178,7 @@ const productionRecordTotals = computed(() => buildProductionRecordTotals(select
 const formatProductionRecordParameterValue = (
   parameter: TeamLeaderActiveOrderSubmissionDeviceParameterRespVO
 ) => {
-  const value = parameter.textValue || parameter.value
+  const value = parameter.correctionHistory?.slice(-1)[0]?.afterValue ?? (parameter.textValue || parameter.value)
   if (value === undefined || value === null || value === '') return '未记录'
   return `${value}${parameter.unit || ''}`
 }
@@ -3193,8 +3224,9 @@ const isProductionRecordParameterOutOfRange = (
   parameter?: TeamLeaderActiveOrderSubmissionDeviceParameterRespVO
 ) => {
   if (!parameter) return false
-  if (parameter.parameterStatus && parameter.parameterStatus !== 'NORMAL') return true
-  const value = toNumberOrUndefined(parameter.value)
+  const latest = parameter.correctionHistory?.slice(-1)[0]
+  if (!latest && parameter.parameterStatus && parameter.parameterStatus !== 'NORMAL') return true
+  const value = toNumberOrUndefined(latest?.afterValue ?? parameter.value)
   if (value === undefined) return false
   const lowerLimit = toNumberOrUndefined(parameter.lowerLimit)
   const upperLimit = toNumberOrUndefined(parameter.upperLimit)
@@ -3232,6 +3264,7 @@ const toProductionRecordParameterRow = (
   const parameterStatus = parameter?.parameterStatus || (outOfRange ? 'ABNORMAL' : 'NORMAL')
   return {
     key,
+    source: parameter,
     parameterNameText: parameter?.parameterName || parameter?.parameterCode || '暂无设备参数',
     parameterRangeText: parameter ? formatProductionRecordParameterRange(parameter) : '-',
     parameterValueText: parameter ? formatProductionRecordParameterValue(parameter) : '-',

@@ -34,6 +34,8 @@
             @sort-change="handleCurrentSortChange"
             server-filter
             :server-filter-query="loadPage"
+            :server-filter-applied-filters="appliedExportQuery.listFilters"
+            :server-filter-query-version="() => currentRequest.generation.value"
             :server-filter-reset="resetCurrentQuery"
             :column-filter-definitions="listColumnFilterDefinitions0"
           >

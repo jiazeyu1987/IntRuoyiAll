@@ -973,9 +973,10 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
                   <el-table-column type="selection" width="48" :selectable="isAssociatedControlledFileSelectable" />
                 <el-table-column label="文件名称" prop="fileName" min-width="360">
                   <template #default="{ row }">
-                    <el-link type="primary" @click="openControlledFileDetail(row)">
+                    <el-link v-if="canOpenAssociatedFileDetail(row)" type="primary" @click="openControlledFileDetail(row)">
                       {{ row.fileName || row.title || '-' }}
                     </el-link>
+                    <span v-else>{{ row.fileName || row.title || '-' }}</span>
                     <el-tag
                       v-if="isAssociatedRouteFocus(row)"
                       class="ml-6px scheme-d-tag"
@@ -1371,6 +1372,8 @@ import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter
 import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
 import { onActivated } from 'vue'
 import { dateFormatter2 } from '@/utils/formatTime'
+import { canOpenBusinessLink, canResolveBusinessLink } from '@/utils/businessLinkAccess'
+import { buildControlledFileViewerPath } from '../../view/presentation'
 import { checkPermi, checkRole } from '@/utils/permission'
 import download from '@/utils/download'
 import type { FormRules } from 'element-plus'
@@ -3633,7 +3636,12 @@ const closeProjectCodeDetail = async () => {
   await router.replace({ path: route.path, query })
 }
 
+const canOpenAssociatedFileDetail = (row: ControlledFileVO) => isRegistrationCertificateAssociatedFile(row)
+  ? !!row.registrationCertificateId && canOpenBusinessLink(router, '/mdm/registration-certificate/detail/' + String(row.registrationCertificateId), 'dcc:registration-certificate:query-current')
+  : row.canReadDetail === true && canResolveBusinessLink(router, buildControlledFileViewerPath(row.id, 'project-code', route.fullPath))
+
 const openControlledFileDetail = (row: ControlledFileVO) => {
+  if (!canOpenAssociatedFileDetail(row)) return
   if (isRegistrationCertificateAssociatedFile(row)) {
     if (!row.registrationCertificateId) {
       message.error('注册证关联文件缺少注册证主档，无法打开详情')

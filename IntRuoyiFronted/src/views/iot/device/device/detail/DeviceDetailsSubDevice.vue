@@ -28,7 +28,8 @@
       <el-table-column type="selection" width="55" />
       <el-table-column label="DeviceName" align="center" prop="deviceName">
         <template #default="{ row }">
-          <el-link type="primary" @click="openDeviceDetail(row.id)">{{ row.deviceName }}</el-link>
+          <el-link v-if="(row.id != null && canOpenBusinessLink(businessLinkRouter, { name: 'IoTDeviceDetail', params: { id: row.id } }, 'iot:device:query'))" type="primary" @click="openDeviceDetail(row.id)">{{ row.deviceName }}</el-link>
+          <span v-else>{{ row.deviceName }}</span>
         </template>
       </el-table-column>
       <el-table-column label="备注名称" align="center" prop="nickname" />
@@ -133,6 +134,8 @@
 </template>
 
 <script setup lang="ts">
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
+
 import { DeviceApi, DeviceVO } from '@/api/iot/device/device'
 import { DeviceTypeEnum } from '@/api/iot/product/product'
 import { DICT_TYPE } from '@/utils/dict'
@@ -176,6 +179,7 @@ const getSubDeviceList = async () => {
 
 /** 打开设备详情 */
 const openDeviceDetail = (id: number) => {
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'IoTDeviceDetail', params: { id: id } }, 'iot:device:query'))) return
   push({ name: 'IoTDeviceDetail', params: { id } })
 }
 
@@ -261,4 +265,6 @@ const handleUnbindBatch = async () => {
 onMounted(async () => {
   await getSubDeviceList()
 })
+
+const businessLinkRouter = useRouter()
 </script>

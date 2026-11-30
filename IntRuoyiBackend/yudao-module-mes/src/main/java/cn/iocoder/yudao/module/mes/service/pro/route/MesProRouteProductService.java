@@ -14,6 +14,8 @@ import java.util.List;
  */
 public interface MesProRouteProductService {
 
+    java.util.Set<Long> getOtherRouteItemIds(Long routeId);
+
     /**
      * 创建工艺路线产品
      */

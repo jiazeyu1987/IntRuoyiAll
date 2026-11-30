@@ -68,9 +68,10 @@
             v-bind="sortColumnAttrs('enterpriseCode')"
           >
             <template #default="{ row }">
-              <el-link :underline="false" type="primary" @click="openForm('update', row.id)">
+              <el-link v-if="checkPermi(['mdm:enterprise:query'])" :underline="false" type="primary" @click="openForm('detail', row.id)">
                 {{ row.enterpriseCode }}
               </el-link>
+              <span v-else>{{ row.enterpriseCode }}</span>
             </template>
           </el-table-column>
           <el-table-column
@@ -162,10 +163,10 @@
   <el-dialog
     v-model="formVisible"
     class="scheme-d-form-control"
-    :title="formType === 'create' ? '新增关联公司' : '编辑关联公司'"
+    :title="formType === 'detail' ? '关联公司详情' : formType === 'create' ? '新增关联公司' : '编辑关联公司'"
     width="620px"
   >
-    <el-form ref="formRef" :model="formData" :rules="formRules" label-width="112px">
+    <el-form :disabled="formType === 'detail'" ref="formRef" :model="formData" :rules="formRules" label-width="112px">
       <el-form-item label="公司编码" prop="enterpriseCode">
         <el-input v-model="formData.enterpriseCode" maxlength="64" />
       </el-form-item>
@@ -191,6 +192,7 @@
         <el-button
           class="scheme-d-btn scheme-d-btn--success"
           type="primary"
+          v-if="formType !== 'detail'"
           :loading="formSubmitting"
           @click="submitForm"
         >
@@ -202,6 +204,7 @@
 </template>
 
 <script setup lang="ts">
+import { checkPermi } from '@/utils/permission'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
@@ -307,7 +310,7 @@ const queryParams = reactive<MdmEnterprisePageQuery>({
 
 const formVisible = ref(false)
 const formSubmitting = ref(false)
-const formType = ref<'create' | 'update'>('create')
+const formType = ref<'create' | 'update' | 'detail'>('create')
 const formRef = ref<FormInstance>()
 const formData = reactive<MdmEnterpriseSaveReqVO>({
   enterpriseCode: '',
@@ -372,16 +375,17 @@ const resetFormData = () => {
   })
 }
 
-const openForm = async (type: 'create' | 'update', id?: number) => {
+const openForm = async (type: 'create' | 'update' | 'detail', id?: number) => {
   resetFormData()
   formType.value = type
-  if (type === 'update' && id) {
+  if (type !== 'create' && id) {
     Object.assign(formData, await MdmEnterpriseApi.getEnterprise(id))
   }
   formVisible.value = true
 }
 
 const submitForm = async () => {
+  if (formType.value === 'detail') return
   if (!(await formRef.value?.validate())) {
     return
   }

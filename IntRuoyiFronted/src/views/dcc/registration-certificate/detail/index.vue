@@ -27,6 +27,7 @@
       </div>
 
       <el-alert v-if="detail.status === 'OLD'" title="已被替换的旧版本，已停止使用；原有效期至仅为证载日期，以下证载状态为历史记录" type="info" :closable="false" class="mb-16px" />
+      <HistoricalApprovalDateSupplement :detail="detail" @saved="loadDetail" @preview="openAttachmentPreview" />
       <el-form label-width="140px"><FactsFields :model-value="parseFacts(detail.factsJson)" :visual-state="detail.visualState" :historical-record="detail.status === 'OLD'" readonly/></el-form>
       <ProductBindings v-if="parseFacts(detail.factsJson).ownProduct" :certificate-id="detail.certificateId" :row-version="detail.rowVersion" :products="parseFacts(detail.factsJson).projectProducts ?? []" :editable="detail.status === 'CURRENT' && !detail.hasPendingChange && !detail.hasPendingRenewal" @saved="loadDetail"/>
       <EvidencePanel :certificate-id="detail.certificateId" :version-id="detail.versionId" :authorized-file-ids="downloadAuthorizedFileIds" :pending-file-ids="requestPendingFileIds" @files-loaded="handleEvidenceFilesLoaded" @preview="openAttachmentPreview" @download="downloadAttachment" @request-download="openDownloadRequest"/>
@@ -375,6 +376,7 @@
 </template>
 
 <script setup lang="ts">
+import HistoricalApprovalDateSupplement from './HistoricalApprovalDateSupplement.vue'
 import ProductBindings from '../components/ProductBindings.vue'
 import FactsFields from '../shared/FactsFields.vue'
 import EvidencePanel from '../history/EvidencePanel.vue'

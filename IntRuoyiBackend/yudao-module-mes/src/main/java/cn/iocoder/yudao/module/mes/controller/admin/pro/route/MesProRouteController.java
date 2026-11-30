@@ -82,7 +82,8 @@ public class MesProRouteController {
     @Operation(summary = "复制工艺路线并继承排产/批记录子配置")
     @PreAuthorize("@ss.hasPermission('mes:pro-route:create')")
     public CommonResult<Long> copyRoute(@Valid @RequestBody MesProRouteCopyReqVO reqVO) {
-        return success(routeService.copyRoute(reqVO.getSourceRouteId(), reqVO.getTargetCode(), reqVO.getTargetName(), reqVO.getDccProjectCodeId()));
+        return success(routeService.copyConfirmedRoute(reqVO.getSourceRouteId(), reqVO.getSourceRouteVersionId(),
+                reqVO.getTargetCode(), reqVO.getTargetName(), reqVO.getDccProjectCodeId()));
     }
 
     @PostMapping("/import-intgy-md")

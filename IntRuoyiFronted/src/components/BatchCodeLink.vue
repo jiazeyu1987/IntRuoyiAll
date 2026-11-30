@@ -12,6 +12,7 @@ import { computed, nextTick, ref } from 'vue'
 import { useRouter } from 'vue-router'
 const router = useRouter()
 let visit = 0
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { checkPermi } from '@/utils/permission'
 import BatchForm from '@/views/mes/wm/batch/BatchForm.vue'
 const props = defineProps<{ code?: string | null; batchId?: number }>()
@@ -19,17 +20,21 @@ const value = computed(() => {
   const code = props.code?.trim()
   return code && !['-', '--', '—'].includes(code) ? code : undefined
 })
-const permitted = computed(() => checkPermi(['mes:wm-batch:query']))
+const hasAccess = () => props.batchId ? checkPermi(['mes:wm-batch:query']) : canOpenBusinessLink(router, { path: '/mes/qc/batch-trace' }, 'mes:wm-batch:query')
+const permitted = computed(hasAccess)
 const detailRef = ref()
 const detailMounted = ref(false)
 const navigate = (event: MouseEvent) => {
+  if (!hasAccess()) { event.preventDefault(); return }
   if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
   event.preventDefault()
   return router.push({ path: '/mes/qc/batch-trace', query: { code: value.value, codeLinkVisit: `${Date.now()}-${++visit}` } })
 }
 const openDetail = async () => {
+  if (!hasAccess()) return
   detailMounted.value = true
   await nextTick()
+  if (!hasAccess()) return
   await detailRef.value.open(props.batchId)
 }
 </script>

@@ -173,12 +173,12 @@ async function verifyProductionPage(page) {
   assert.ok(boxes[0].x < boxes[1].x && boxes[1].x < boxes[2].x, '选择区域顺序必须为订单、工序、员工。')
 
   await cards.nth(0).click()
-  const picker = screen.locator('.frontline-picker__card').first()
+  const picker = page.locator('.frontline-picker--production-order .frontline-picker__card')
   await picker.waitFor({ state: 'visible', timeout: 30000 })
   await picker
-    .locator('input[aria-label="输入订单号筛选活跃订单"]')
+    .locator('input[aria-label="输入生产订单号或批次号筛选活跃订单"]')
     .waitFor({ state: 'visible', timeout: 30000 })
-  await picker.getByText('选择活跃订单', { exact: true }).waitFor({ state: 'visible', timeout: 30000 })
+  await picker.getByText('选择订单', { exact: true }).waitFor({ state: 'visible', timeout: 30000 })
 
   const screenshot = path.join(OUTPUT_DIR, 'production-active-order-picker.png')
   await page.screenshot({ path: screenshot, fullPage: true })

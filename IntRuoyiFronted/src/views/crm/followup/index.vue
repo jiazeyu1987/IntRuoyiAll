@@ -72,10 +72,10 @@
         <template #default="scope">
           <template v-for="contact in scope.row.contacts" :key="`key-${contact.id}`">
             <el-link
-              v-if="checkPermi(['crm:contact:query'])"
+              v-if="(contact.id != null && (contact.canReadDetail === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmContactDetail', params: { id: contact.id } }, 'crm:contact:query')))"
               :underline="false"
               type="primary"
-              @click="openContactDetail(contact.id)"
+              @click="contact.canReadDetail === true && openContactDetail(contact.id)"
               class="ml-5px"
             >
               {{ contact.name }}
@@ -93,10 +93,10 @@
         <template #default="scope">
           <template v-for="business in scope.row.businesses" :key="`key-${business.id}`">
             <el-link
-              v-if="checkPermi(['crm:business:query'])"
+              v-if="(business.id != null && (business.canReadDetail === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmBusinessDetail', params: { id: business.id } }, 'crm:business:query')))"
               :underline="false"
               type="primary"
-              @click="openBusinessDetail(business.id)"
+              @click="business.canReadDetail === true && openBusinessDetail(business.id)"
               class="ml-5px"
             >
               {{ business.name }}
@@ -125,6 +125,8 @@
 </template>
 
 <script lang="ts" setup>
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
+
 import { checkPermi } from '@/utils/permission'
 import { dateFormatter } from '@/utils/formatTime'
 import { DICT_TYPE } from '@/utils/dict'
@@ -193,13 +195,13 @@ const handleDelete = async (id: number) => {
 /** 打开联系人详情 */
 const { push } = useRouter()
 const openContactDetail = (id: number) => {
-  if (!checkPermi(['crm:contact:query'])) return
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'CrmContactDetail', params: { id: id } }, 'crm:contact:query'))) return
   push({ name: 'CrmContactDetail', params: { id } })
 }
 
 /** 打开商机详情 */
 const openBusinessDetail = (id: number) => {
-  if (!checkPermi(['crm:business:query'])) return
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'CrmBusinessDetail', params: { id: id } }, 'crm:business:query'))) return
   push({ name: 'CrmBusinessDetail', params: { id } })
 }
 
@@ -211,4 +213,6 @@ watch(
     getList()
   }
 )
+
+const businessLinkRouter = useRouter()
 </script>

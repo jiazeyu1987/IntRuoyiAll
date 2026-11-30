@@ -199,9 +199,12 @@
                 <div class="flex-1">
                   <div class="mb-2.5 last:mb-0">
                     <span class="text-[#717c8e] mr-2.5">所属产品</span>
-                    <el-link class="text-[#0070ff]" @click="openProductDetail(item.productId)">
+                    <el-link v-if="(item.productId != null && canOpenBusinessLink(businessLinkRouter, { name: 'IoTProductDetail', params: { id: item.productId } }, 'iot:product:query'))" class="text-[#0070ff]" @click="openProductDetail(item.productId)">
                       {{ products.find((p) => p.id === item.productId)?.name }}
                     </el-link>
+          <span v-else>
+                      {{ products.find((p) => p.id === item.productId)?.name }}
+                    </span>
                   </div>
                   <div class="mb-2.5 last:mb-0">
                     <span class="text-[#717c8e] mr-2.5">设备类型</span>
@@ -283,15 +286,19 @@
       <el-table-column type="selection" width="55" />
       <el-table-column label="DeviceName" align="center" prop="deviceName">
         <template #default="scope">
-          <el-link @click="openDetail(scope.row.id)">{{ scope.row.deviceName }}</el-link>
+          <el-link v-if="(scope.row.id != null && canOpenBusinessLink(businessLinkRouter, { name: 'IoTDeviceDetail', params: { id: scope.row.id } }, 'iot:device:query'))" @click="openDetail(scope.row.id)">{{ scope.row.deviceName }}</el-link>
+          <span v-else>{{ scope.row.deviceName }}</span>
         </template>
       </el-table-column>
       <el-table-column label="备注名称" align="center" prop="nickname" />
       <el-table-column label="所属产品" align="center" prop="productId">
         <template #default="scope">
-          <el-link @click="openProductDetail(scope.row.productId)">
+          <el-link v-if="(scope.row.productId != null && canOpenBusinessLink(businessLinkRouter, { name: 'IoTProductDetail', params: { id: scope.row.productId } }, 'iot:product:query'))" @click="openProductDetail(scope.row.productId)">
             {{ products.find((p) => p.id === scope.row.productId)?.name || '-' }}
           </el-link>
+          <span v-else>
+            {{ products.find((p) => p.id === scope.row.productId)?.name || '-' }}
+          </span>
         </template>
       </el-table-column>
       <el-table-column label="设备类型" align="center" prop="deviceType">
@@ -369,6 +376,8 @@
 </template>
 
 <script setup lang="ts">
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
+
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { DICT_TYPE, getIntDictOptions, getDictLabel } from '@/utils/dict'
 import { dateFormatter } from '@/utils/formatTime'
@@ -448,11 +457,13 @@ const openForm = (type: string, id?: number) => {
 /** 打开详情 */
 const { push } = useRouter()
 const openDetail = (id: number) => {
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'IoTDeviceDetail', params: { id: id } }, 'iot:device:query'))) return
   push({ name: 'IoTDeviceDetail', params: { id } })
 }
 
 /** 跳转到产品详情页面 */
 const openProductDetail = (productId: number) => {
+  if (!(productId != null && canOpenBusinessLink(businessLinkRouter, { name: 'IoTProductDetail', params: { id: productId } }, 'iot:product:query'))) return
   push({ name: 'IoTProductDetail', params: { id: productId } })
 }
 
@@ -532,4 +543,6 @@ onMounted(async () => {
   // 获取分组列表
   deviceGroups.value = await DeviceGroupApi.getSimpleDeviceGroupList()
 })
+
+const businessLinkRouter = useRouter()
 </script>

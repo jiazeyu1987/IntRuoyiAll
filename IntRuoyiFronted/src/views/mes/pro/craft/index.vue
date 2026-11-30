@@ -212,7 +212,7 @@
       </el-form-item>
       <el-button v-if="!readOnly" class="mb-12px" @click="addParameter">新增参数</el-button>
       <el-table :data="form.parameters" border max-height="440">
-        <el-table-column label="参数编码" width="145"
+        <el-table-column label="参数编码" width="145" fixed="left"
           ><template #default="{ row }"><el-input v-model="row.parameterCode" /></template
         ></el-table-column>
         <el-table-column label="参数名称" width="140"
@@ -220,7 +220,10 @@
         ></el-table-column>
         <el-table-column label="类型" width="130"
           ><template #default="{ row }">
-            <el-select v-model="row.valueType" @change="resetTypeFields(row)"
+            <el-select
+              v-model="row.valueType"
+              :aria-label="`${row.parameterCode || row.parameterName || '未命名参数'}的类型`"
+              @change="resetTypeFields(row)"
               ><el-option
                 v-for="t in parameterTypes"
                 :key="t.value"
@@ -251,9 +254,13 @@
               controls-position="right"
               class="!w-100px" /></template
         ></el-table-column>
-        <el-table-column label="默认值" width="140"
+        <el-table-column label="默认值" width="160"
           ><template #default="{ row }">
-            <el-select v-if="row.valueType === 'BOOLEAN'" v-model="row.defaultValue"
+            <el-select
+              v-if="row.valueType === 'BOOLEAN'"
+              v-model="row.defaultValue"
+              :aria-label="`${row.parameterCode || row.parameterName || '未命名参数'}的默认值`"
+              placeholder="请选择是或否（必填）"
               ><el-option label="是" :value="1" /><el-option label="否" :value="0"
             /></el-select>
             <el-input-number
@@ -262,7 +269,12 @@
               controls-position="right"
               class="!w-120px"
             />
-            <el-input v-else-if="row.valueType === 'SELECT'" v-model="row.defaultText" /> </template
+            <el-input
+              v-else-if="row.valueType === 'SELECT'"
+              v-model="row.defaultText"
+              :aria-label="`${row.parameterCode || row.parameterName || '未命名参数'}的默认值`"
+              placeholder="请输入选项中的值（必填）"
+            /> </template
         ></el-table-column>
         <el-table-column label="下拉选项" width="150"
           ><template #default="{ row }">
@@ -430,6 +442,7 @@
 </template>
 <script setup lang="ts">
 import { createSecureUuid } from '@/utils/uuid'
+import { validateCraftParameterDefaults } from './craftParameterValidation'
 import RouteCodeLink from '@/components/RouteCodeLink.vue'
 import { changeDifferences } from '../shared/changeDifferences'
 import RouteTreePublishPreview from '../route/RouteTreePublishPreview.vue'
@@ -784,6 +797,7 @@ function discardImpact() {
   discardEditor()
 }
 async function saveOrPreview() {
+  if (saving.value) return
   editorError.value = ''
   if (!form.parameters.length) {
     editorError.value = '工艺至少保留一项参数'
@@ -791,6 +805,11 @@ async function saveOrPreview() {
   }
   if (!form.name.trim() || !form.processId || !form.reason.trim()) {
     editorError.value = '请填写工艺名称、所属工序和修改原因'
+    return
+  }
+  const parameterError = validateCraftParameterDefaults(form.parameters)
+  if (parameterError) {
+    editorError.value = parameterError
     return
   }
   saving.value = true

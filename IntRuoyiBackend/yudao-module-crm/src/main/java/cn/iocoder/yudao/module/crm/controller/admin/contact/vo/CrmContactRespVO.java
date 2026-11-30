@@ -16,6 +16,10 @@ import java.time.LocalDateTime;
 @ToString(callSuper = true)
 @ExcelIgnoreUnannotated
 public class CrmContactRespVO {
+    private Boolean canReadDetail;
+    private Boolean canReadCustomer;
+    private Boolean canReadParent;
+
 
     @Schema(description = "主键", requiredMode = Schema.RequiredMode.REQUIRED, example = "3167")
     private Long id;

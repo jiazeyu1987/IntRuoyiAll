@@ -36,7 +36,6 @@ def test_current_post_commit_trace_transactions_have_independent_registered_oper
 
 
 @pytest.mark.parametrize("operation,method,signature,state", [
-    ("mes.employee-production-signature.create", "recordProductionSubmitSignature", "NONE", "ABSENT_TO_PRESENT"),
     ("edhr.field-save-evidence.create", "recordFieldChangeDraftSave", "NONE", "ABSENT_TO_PRESENT"),
     ("edhr.field-save-evidence.bind", "attachFieldChangeSignature", "NONE", "PRESENT_TO_PRESENT"),
     ("mes.production-report.correct", "correct", "REQUIRED", "PRESENT_TO_PRESENT"),

@@ -392,9 +392,9 @@
               <el-table-column label="审计序号" prop="fieldAuditRevision" width="96" />
               <el-table-column label="执行编号" min-width="150">
                 <template #default="{ row }">
-                  <el-button link type="primary" class="edhr-field-audit__execution-link" @click="openExecution(row)">
+                  <el-button v-if="canOpenBusinessLink(router, { path: '/mes/pro/feedback/edhr-execution/form' }, 'mes:pro-batch-record-execution:query')" link type="primary" class="edhr-field-audit__execution-link" @click="openExecution(row)">
                     {{ row.executionCode || `#${row.executionId}` }}
-                  </el-button>
+                  </el-button><span v-else>{{ row.executionCode || `#${row.executionId}` }}</span>
                 </template>
               </el-table-column>
               <el-table-column label="字段" min-width="210">
@@ -517,6 +517,7 @@
 </template>
 
 <script setup lang="ts">
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import ReadableData from '@/components/BusinessData/ReadableData.vue'
 import {
   EDHR_FIELD_CHANGE_REASON_OPTIONS,

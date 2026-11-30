@@ -67,9 +67,10 @@
             :min-width="getRepairColumnMinWidthString('code', 160)"
           >
             <template #default="scope">
-              <el-button link type="primary" @click="openForm('detail', scope.row.id)">
+              <el-button v-if="checkPermi(['mes:dv-repair:query'])" link type="primary" @click="openForm('detail', scope.row.id)">
                 {{ scope.row.code }}
               </el-button>
+          <span v-else>{{ scope.row.code }}</span>
             </template>
           </el-table-column>
           <el-table-column
@@ -209,6 +210,7 @@
 </template>
 
 <script setup lang="ts">
+import { checkPermi } from '@/utils/permission'
 import MachineryCodeLink from '@/components/MachineryCodeLink.vue'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 import { getDictOptions as listColumnDictOptions } from '@/utils/dict'

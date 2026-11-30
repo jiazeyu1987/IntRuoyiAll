@@ -73,9 +73,12 @@
     <el-table v-loading="loading" :data="list" :stripe="true" :show-overflow-tooltip="true">
       <el-table-column label="线索名称" align="center" prop="name" fixed="left" width="160">
         <template #default="scope">
-          <el-link :underline="false" type="primary" @click="openDetail(scope.row.id)">
+          <el-link v-if="(scope.row.id != null && (scope.row.canReadDetail === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmClueDetail', params: { id: scope.row.id } }, 'crm:clue:query')))" :underline="false" type="primary" @click="scope.row.canReadDetail === true && openDetail(scope.row.id)">
             {{ scope.row.name }}
           </el-link>
+          <span v-else>
+            {{ scope.row.name }}
+          </span>
         </template>
       </el-table-column>
       <el-table-column label="线索来源" align="center" prop="source" width="100">
@@ -165,6 +168,8 @@
 </template>
 
 <script setup lang="ts">
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
+
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { DICT_TYPE } from '@/utils/dict'
 import { dateFormatter } from '@/utils/formatTime'
@@ -234,6 +239,7 @@ const handleTabClick = (tab: TabsPaneContext) => {
 /** 打开线索详情 */
 const { push } = useRouter()
 const openDetail = (id: number) => {
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'CrmClueDetail', params: { id: id } }, 'crm:clue:query'))) return
   push({ name: 'CrmClueDetail', params: { id } })
 }
 
@@ -275,4 +281,6 @@ const handleExport = async () => {
 onMounted(() => {
   getList()
 })
+
+const businessLinkRouter = useRouter()
 </script>

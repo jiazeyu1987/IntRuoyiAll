@@ -85,18 +85,21 @@
       <el-table-column align="center" fixed="left" label="合同编号" prop="no" width="180" />
       <el-table-column align="center" fixed="left" label="合同名称" prop="name" width="160">
         <template #default="scope">
-          <el-link :underline="false" type="primary" @click="openDetail(scope.row.id)">
+          <el-link v-if="(scope.row.id != null && (scope.row.canReadDetail === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmContractDetail', params: { id: scope.row.id } }, 'crm:contract:query')))" :underline="false" type="primary" @click="scope.row.canReadDetail === true && openDetail(scope.row.id)">
             {{ scope.row.name }}
           </el-link>
+          <span v-else>
+            {{ scope.row.name }}
+          </span>
         </template>
       </el-table-column>
       <el-table-column align="center" label="客户名称" prop="customerName" width="120">
         <template #default="scope">
           <el-link
-            v-if="checkPermi(['crm:customer:query'])"
+            v-if="(scope.row.customerId != null && (scope.row.canReadCustomer === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmCustomerDetail', params: { id: scope.row.customerId } }, 'crm:customer:query')))"
             :underline="false"
             type="primary"
-            @click="openCustomerDetail(scope.row.customerId)"
+            @click="scope.row.canReadCustomer === true && openCustomerDetail(scope.row.customerId)"
           >
             {{ scope.row.customerName }}
           </el-link>
@@ -108,10 +111,10 @@
       <el-table-column align="center" label="商机名称" prop="businessName" width="130">
         <template #default="scope">
           <el-link
-            v-if="checkPermi(['crm:business:query'])"
+            v-if="(scope.row.businessId != null && (scope.row.canReadBusiness === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmBusinessDetail', params: { id: scope.row.businessId } }, 'crm:business:query')))"
             :underline="false"
             type="primary"
-            @click="openBusinessDetail(scope.row.businessId)"
+            @click="scope.row.canReadBusiness === true && openBusinessDetail(scope.row.businessId)"
           >
             {{ scope.row.businessName }}
           </el-link>
@@ -151,10 +154,10 @@
       <el-table-column align="center" label="客户签约人" prop="contactName" width="130">
         <template #default="scope">
           <el-link
-            v-if="checkPermi(['crm:contact:query'])"
+            v-if="(scope.row.signContactId != null && (scope.row.canReadSignContact === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmContactDetail', params: { id: scope.row.signContactId } }, 'crm:contact:query')))"
             :underline="false"
             type="primary"
-            @click="openContactDetail(scope.row.signContactId)"
+            @click="scope.row.canReadSignContact === true && openContactDetail(scope.row.signContactId)"
           >
             {{ scope.row.signContactName }}
           </el-link>
@@ -273,6 +276,8 @@
   <ContractForm ref="formRef" @success="getList" />
 </template>
 <script lang="ts" setup>
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
+
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { dateFormatter, dateFormatter2 } from '@/utils/formatTime'
 import download from '@/utils/download'
@@ -392,24 +397,25 @@ const handleProcessDetail = (row: ContractApi.ContractVO) => {
 /** 打开合同详情 */
 const { push } = useRouter()
 const openDetail = (id: number) => {
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'CrmContractDetail', params: { id: id } }, 'crm:contract:query'))) return
   push({ name: 'CrmContractDetail', params: { id } })
 }
 
 /** 打开客户详情 */
 const openCustomerDetail = (id: number) => {
-  if (!checkPermi(['crm:customer:query'])) return
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'CrmCustomerDetail', params: { id: id } }, 'crm:customer:query'))) return
   push({ name: 'CrmCustomerDetail', params: { id } })
 }
 
 /** 打开联系人详情 */
 const openContactDetail = (id: number) => {
-  if (!checkPermi(['crm:contact:query'])) return
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'CrmContactDetail', params: { id: id } }, 'crm:contact:query'))) return
   push({ name: 'CrmContactDetail', params: { id } })
 }
 
 /** 打开商机详情 */
 const openBusinessDetail = (id: number) => {
-  if (!checkPermi(['crm:business:query'])) return
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'CrmBusinessDetail', params: { id: id } }, 'crm:business:query'))) return
   push({ name: 'CrmBusinessDetail', params: { id } })
 }
 
@@ -418,4 +424,6 @@ onMounted(async () => {
   await getList()
   customerList.value = await CustomerApi.getCustomerSimpleList()
 })
+
+const businessLinkRouter = useRouter()
 </script>

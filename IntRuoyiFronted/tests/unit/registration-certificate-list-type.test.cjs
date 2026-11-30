@@ -13,6 +13,34 @@ function load(file) {
 }
 const { formatListCertificateType } = load('src/views/dcc/registration-certificate/shared/listDisplay.ts')
 const source = fs.readFileSync('src/views/dcc/registration-certificate/index/index.vue', 'utf8')
+const { formatRegistrationCertificateDate } = load('src/views/dcc/registration-certificate/shared/state.ts')
+const { parseFacts } = load('src/views/dcc/registration-certificate/shared/facts.ts')
+
+test('old-index expiry cell renders the public DTO without private factsJson', () => {
+  // Compile the actual scoped-slot body, so restoring the old parseFacts call fails this test.
+  const oldTemplate = source.split('data-testid="registration-certificate-old-index"')[1]
+  const column = oldTemplate.match(/<el-table-column\b[^>]*prop="expiryDate"[^>]*>([\s\S]*?)<\/el-table-column>/)
+  assert.ok(column, 'old-index expiry column must exist')
+  const slot = column[1].match(/<template #default="\{ row \}">([\s\S]*?)<\/template>/)
+  assert.ok(slot, 'expiry column must render a row slot')
+  const compiled = compileTemplate({ id: 'old-expiry-regression', source: `<span>${slot[1]}</span>` })
+  assert.deepEqual(compiled.errors, [])
+  const out = {}
+  new Function('exports', 'require', transpile(compiled.code))(out, id => {
+    assert.equal(id, 'vue')
+    return vue
+  })
+  for (const [certificateType, expiryDate, expected] of [
+    ['DOMESTIC', '2031-09-01', '2031-09-01'],
+    ['CE', [2032, 10, 2], '2032-10-02'],
+    ['FDA', null, '不适用']
+  ]) {
+    const row = { certificateId: 1, versionId: 2, certificateType, certificateNo: 'OLD-TEST', versionNo: 1, status: 'OLD', expiryDate }
+    assert.equal(Object.hasOwn(row, 'factsJson'), false)
+    const node = out.render({ row, formatRegistrationCertificateDate, parseFacts }, [])
+    assert.equal(node.children.trim(), expected)
+  }
+})
 const order = ['certificateType', 'certificateNo', 'productName', 'ownerCompanyName', 'status', 'expiryDate', 'reminder', 'classification', 'projectCode', 'hasProjectCode', 'versionNo', 'approvalDate', 'effectiveDate', 'hasRegistrationFile', 'remark', 'actions']
 
 test('list uses only saved type and existing labels, including missing historical facts', () => {

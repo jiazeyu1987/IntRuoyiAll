@@ -93,9 +93,10 @@
     <el-table v-loading="loading" :data="list" :stripe="true" :show-overflow-tooltip="true">
       <el-table-column label="入库单编号" align="center" prop="code" min-width="160">
         <template #default="scope">
-          <el-button link type="primary" @click="openForm('detail', scope.row.id)">
+          <el-button v-if="checkPermi(['mes:wm-outsource-receipt:query'])" link type="primary" @click="openForm('detail', scope.row.id)">
             {{ scope.row.code }}
           </el-button>
+          <span v-else>{{ scope.row.code }}</span>
         </template>
       </el-table-column>
       <el-table-column label="入库单名称" align="center" prop="name" min-width="150" />
@@ -183,6 +184,7 @@
 </template>
 
 <script setup lang="ts">
+import { checkPermi } from '@/utils/permission'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { dateFormatter2 } from '@/utils/formatTime'

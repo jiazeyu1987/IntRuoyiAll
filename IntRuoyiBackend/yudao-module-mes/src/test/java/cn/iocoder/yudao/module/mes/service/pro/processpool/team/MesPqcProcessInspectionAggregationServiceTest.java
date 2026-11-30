@@ -77,7 +77,7 @@ class MesPqcProcessInspectionAggregationServiceTest {
         MesPqcInspectionTaskDO confirmedTask = submittedTask()
                 .setTaskStatus(MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED)
                 .setSubmittedEventId(1001L);
-        when(pqcTaskMapper.selectListByActiveOrderIdForUpdate(8101L)).thenReturn(List.of(confirmedTask));
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L)).thenReturn(List.of(confirmedTask));
         when(pqcRecordMapper.selectByEventId(1001L)).thenReturn(pendingRecord(), pendingRecord());
         when(reviewMapper.selectLatestByEventIdForUpdate(1001L)).thenReturn(approvedPqcReview());
         when(eventMapper.selectById(1001L)).thenReturn(pqcEvent());
@@ -87,11 +87,55 @@ class MesPqcProcessInspectionAggregationServiceTest {
         when(pqcRecordMapper.updateProcessInspectionAggregatedIfPending(eq(100L), eq(1001L), eq(7001L),
                 org.mockito.ArgumentMatchers.any(LocalDateTime.class))).thenReturn(1);
 
-        service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L);
+        service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, false);
 
         verify(reviewMapper).selectLatestByEventIdForUpdate(1001L);
         verify(aggregateDetailMapper).insertBatch(any());
         verify(pqcTaskMapper, never()).updateConfirmedIfSubmitted(any(), any(), any());
+    }
+
+    @Test
+    void partialCompletionUsesConfirmedEvidenceWithoutPromotingUnreviewedTasks() {
+        var confirmed = submittedTask().setTaskStatus("CONFIRMED").setSubmittedEventId(1001L);
+        var unreviewed = submittedTask().setId(8002L).setSubmittedEventId(1002L);
+        var pending = submittedTask().setId(8003L).setTaskStatus("PENDING");
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L))
+                .thenReturn(List.of(unreviewed, pending, confirmed));
+        when(pqcRecordMapper.selectByEventId(1001L)).thenReturn(aggregatedRecord());
+        when(aggregateDetailMapper.selectListByEventId(1001L))
+                .thenReturn(List.of(MesPqcProcessInspectionAggregateDetailDO.builder().id(1L).build()));
+
+        service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, true);
+
+        verify(pqcRecordMapper, never()).selectByEventId(1002L);
+        verify(reviewMapper, never()).selectLatestByEventIdForUpdate(any());
+        verify(pqcTaskMapper, never()).updateConfirmedIfSubmitted(any(), any(), any());
+    }
+
+    @Test
+    void partialCompletionStillRequiresConfirmedEvidenceAndValidReview() {
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L))
+                .thenReturn(List.of(submittedTask().setSubmittedEventId(1002L)));
+        assertThrows(ServiceException.class,
+                () -> service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, true));
+
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L))
+                .thenReturn(List.of(submittedTask().setTaskStatus("CONFIRMED").setSubmittedEventId(1001L)));
+        when(pqcRecordMapper.selectByEventId(1001L)).thenReturn(pendingRecord());
+        assertThrows(ServiceException.class,
+                () -> service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, true));
+        verify(aggregateDetailMapper, never()).insertBatch(any());
+    }
+
+    @Test
+    void normalCompletionStillRejectsUnreviewedSubmission() {
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(8101L))
+                .thenReturn(List.of(submittedTask().setSubmittedEventId(1001L)));
+        when(pqcRecordMapper.selectByEventId(1001L)).thenReturn(pendingRecord());
+
+        assertThrows(ServiceException.class,
+                () -> service.aggregateApprovedPqcSubmissionsForActiveOrder(8101L, false));
+        verify(aggregateDetailMapper, never()).insertBatch(any());
     }
 
     @Test

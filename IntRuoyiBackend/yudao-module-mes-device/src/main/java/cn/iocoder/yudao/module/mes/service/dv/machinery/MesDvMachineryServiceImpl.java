@@ -82,6 +82,11 @@ public class MesDvMachineryServiceImpl implements MesDvMachineryService {
     @Lazy
     private MesDvRepairService repairService;
 
+    @Resource
+    private cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryProcessMapper machineryProcessMapper;
+    @Resource
+    private cn.iocoder.yudao.module.mes.api.workstation.MesWorkstationReferenceApi workstationReferenceApi;
+
     @Override
     public Long createMachinery(MesDvMachinerySaveReqVO createReqVO) {
         machineryTypeService.getMachineryType(createReqVO.getMachineryTypeId());
@@ -143,6 +148,12 @@ public class MesDvMachineryServiceImpl implements MesDvMachineryService {
     @Override
     public void deleteMachinery(Long id) {
         validateMachineryExists(id);
+        if (CollUtil.isNotEmpty(machineryProcessMapper.selectListByMachineryId(id))) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("设备已被工序产能引用，不能删除");
+        }
+        if (workstationReferenceApi.hasMachineryReference(id)) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("设备已被工作站引用，不能删除");
+        }
         if (checkPlanMachineryService.getCheckPlanMachineryCountByMachineryId(id) > 0) {
             throw exception(DV_MACHINERY_HAS_CHECK_PLAN);
         }

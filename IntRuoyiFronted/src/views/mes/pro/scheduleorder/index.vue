@@ -365,7 +365,7 @@
                   <template #default="{ row }">
                     <div v-if="row.currentProcessId" class="schedule-order-pool__current-process">
                       <el-button
-                        v-if="row.routeId && row.currentRouteProcessId"
+                        v-if="row.routeId && row.currentRouteProcessId && canOpenBusinessLink(router, { name: 'MesProRouteEdit', params: { id: row.routeId } }, 'mes:pro-route:query')"
                         link
                         type="primary"
                         class="schedule-order-pool__inline-link"
@@ -2043,6 +2043,7 @@
 </template>
 
 <script setup lang="ts">
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { h } from 'vue'
 import ProcessCodeLink from '@/components/ProcessCodeLink.vue'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'

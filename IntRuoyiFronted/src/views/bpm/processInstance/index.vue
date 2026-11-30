@@ -146,18 +146,20 @@
             <!-- 单人审批 -->
             <template v-if="scope.row.tasks.length === 1">
               <span>
-                <el-button link type="primary" @click="handleDetail(scope.row)">
+                <el-button v-if="canOpenProcessDetail()" link type="primary" @click="handleDetail(scope.row)">
                   {{ scope.row.tasks[0].assigneeUser?.nickname }}
                 </el-button>
+                <span v-else>{{ scope.row.tasks[0].assigneeUser?.nickname }}</span>
                 ({{ scope.row.tasks[0].name }}) 审批中
               </span>
             </template>
             <!-- 多人审批 -->
             <template v-else>
               <span>
-                <el-button link type="primary" @click="handleDetail(scope.row)">
+                <el-button v-if="canOpenProcessDetail()" link type="primary" @click="handleDetail(scope.row)">
                   {{ scope.row.tasks[0].assigneeUser?.nickname }}
                 </el-button>
+                <span v-else>{{ scope.row.tasks[0].assigneeUser?.nickname }}</span>
                 等 {{ scope.row.tasks.length }} 人 ({{ scope.row.tasks[0].name }})审批中
               </span>
             </template>
@@ -222,6 +224,7 @@
   </ContentWrap>
 </template>
 <script lang="ts" setup>
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { DICT_TYPE, getIntDictOptions } from '@/utils/dict'
 import { dateFormatter } from '@/utils/formatTime'
@@ -308,7 +311,9 @@ const handleCreate = async (row?: ProcessInstanceVO) => {
 }
 
 /** 查看详情 */
+const canOpenProcessDetail = () => canOpenBusinessLink(router, { name: 'BpmProcessInstanceDetail' }, 'bpm:process-instance:query')
 const handleDetail = (row: ProcessInstanceVO) => {
+  if (!canOpenProcessDetail()) return
   router.push({
     name: 'BpmProcessInstanceDetail',
     query: {

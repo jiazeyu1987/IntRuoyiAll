@@ -89,6 +89,7 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class MesProRouteServiceImplTest {
+    @Mock private cn.iocoder.yudao.module.mes.service.pro.craft.MesProCraftService craftService;
     @Mock private org.springframework.beans.factory.ObjectProvider<MesProRouteTreeService> routeTrees;
     @Mock private MesProRouteTreeService routeTreeService;
     @org.mockito.Mock private MesProRouteDeviceIdentitySnapshotService deviceIdentitySnapshots;
@@ -764,8 +765,27 @@ class MesProRouteServiceImplTest {
 
     @ParameterizedTest
     @org.junit.jupiter.params.provider.NullSource
-    @ValueSource(strings = {"/sop/copy-process.pdf"})
-    void copyRoute_shouldRefreshActiveVersionWithCompleteConfigSnapshotAfterChildConfigsCopied(String sopFileUrl) {
+    @ValueSource(longs = {9205L, 9206L})
+    void copyConfirmedRoute_rejectsMissingOrChangedActiveVersionWithoutCreatingCopy(Long expectedVersionId) {
+        if (expectedVersionId == null || expectedVersionId == 9205L) {
+            when(routeVersionMapper.selectActiveByRouteId(9006L)).thenReturn(
+                    MesProRouteVersionDO.builder().id(9206L).build());
+        }
+        var error = org.junit.jupiter.api.Assertions.assertThrows(
+                cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> routeService.copyConfirmedRoute(9006L, expectedVersionId, "COPY", "副本", 10L));
+        assertTrue(error.getMessage().contains("源生效版本已变化或不存在"));
+        verify(craftService).lockCatalog();
+        org.mockito.Mockito.verifyNoInteractions(projectGuard, routeMapper, routeProcessMapper);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(value = {
+            "/sop/copy-process.pdf,/sop/master-different.pdf",
+            "/sop/copy-process.pdf,NULL",
+            "NULL,/sop/master-different.pdf"}, nullValues = "NULL")
+    void copyRoute_shouldRefreshActiveVersionWithCompleteConfigSnapshotAfterChildConfigsCopied(
+            String sopFileUrl, String masterSopFileUrl) {
         Long sourceRouteId = 9006L;
         Long targetRouteId = 9007L;
         Long sourceVersionId = 9206L;
@@ -835,8 +855,8 @@ class MesProRouteServiceImplTest {
                 .active(Boolean.TRUE)
                 .lifecycleStatus("ACTIVE")
                 .routeSnapshotJson("""
-                        {"routeId":9006,"configSnapshots":{"batchUseConfigs":[{"routeProcessId":9306,"inputMaterialIds":[7701],"outputMaterialIds":[8801]}],"productionProcessConfigSchemaVersion":1,"productionProcessConfigs":[{"routeProcessId":9306,"processId":9406,"overagePercent":0,"lossReasons":[],"deviceSelectionGroups":[],"parameterRules":[]}],"batchRecordAttachmentOwners":[{"attachmentCode":"INCOMING_INSPECTION_REPORT","candidateSourceType":"USERS","candidateSourceIds":[912398],"candidateSourceNames":["张三"]},{"attachmentCode":"STERILIZATION_REPORT","candidateSourceType":"USERS","candidateSourceIds":[912398],"candidateSourceNames":["张三"]},{"attachmentCode":"FINISHED_PRODUCT_INSPECTION_REPORT","candidateSourceType":"USERS","candidateSourceIds":[912399],"candidateSourceNames":["李四"]},{"attachmentCode":"FINISHED_PRODUCT_INSPECTION_RECORD","candidateSourceType":"USERS","candidateSourceIds":[912399],"candidateSourceNames":["李四"]}]}}
-                        """)
+                        {"routeId":9006,"configSnapshots":{"flowGraph":{"nodes":[{"routeProcessId":999306,"processId":9406,"sort":1,"sopFileUrl":%s}]},"batchUseConfigs":[{"routeProcessId":9306,"inputMaterialIds":[7701],"outputMaterialIds":[8801]}],"productionProcessConfigSchemaVersion":1,"productionProcessConfigs":[{"routeProcessId":9306,"processId":9406,"overagePercent":0,"lossReasons":[],"deviceSelectionGroups":[],"parameterRules":[]}],"batchRecordAttachmentOwners":[{"attachmentCode":"INCOMING_INSPECTION_REPORT","candidateSourceType":"USERS","candidateSourceIds":[912398],"candidateSourceNames":["张三"]},{"attachmentCode":"STERILIZATION_REPORT","candidateSourceType":"USERS","candidateSourceIds":[912398],"candidateSourceNames":["张三"]},{"attachmentCode":"FINISHED_PRODUCT_INSPECTION_REPORT","candidateSourceType":"USERS","candidateSourceIds":[912399],"candidateSourceNames":["李四"]},{"attachmentCode":"FINISHED_PRODUCT_INSPECTION_RECORD","candidateSourceType":"USERS","candidateSourceIds":[912399],"candidateSourceNames":["李四"]}]}}
+                        """.formatted(JSON.toJSONString(sopFileUrl)))
                 .build());
         MesProRouteVersionDO[] storedTargetVersion = new MesProRouteVersionDO[1];
         org.mockito.Mockito.doAnswer(invocation -> {
@@ -879,12 +899,24 @@ class MesProRouteServiceImplTest {
         when(routeProcessMapper.selectListByRouteId(targetRouteId)).thenReturn(List.of(MesProRouteProcessDO.builder()
                 .id(9307L).routeId(targetRouteId).processId(9406L).sort(1).build()));
         when(processService.getProcessList(List.of(9406L))).thenReturn(List.of(MesProProcessDO.builder()
-                .id(9406L).code("P-COPY").name("工序").sopFileUrl(sopFileUrl).build()));
+                .id(9406L).code("P-COPY").name("工序").sopFileUrl(masterSopFileUrl).build()));
         when(routeProcessFlowService.getGraph(targetRouteId)).thenAnswer(call -> graphReader.getGraph(targetRouteId));
 
-        Long copiedRouteId = routeService.copyRoute(sourceRouteId, targetCode, targetName, 10L);
+        String sourceSnapshotBefore = routeVersionMapper.selectActiveByRouteId(sourceRouteId).getRouteSnapshotJson();
+        Long copiedRouteId = routeService.copyConfirmedRoute(sourceRouteId, sourceVersionId, targetCode, targetName, 10L);
+        assertEquals(sourceSnapshotBefore, routeVersionMapper.selectActiveByRouteId(sourceRouteId).getRouteSnapshotJson());
+        JSONObject initialNode = JSON.parseObject(storedTargetVersion[0].getRouteSnapshotJson())
+                .getJSONObject("configSnapshots").getJSONObject("flowGraph").getJSONArray("nodes").getJSONObject(0);
+        assertTrue(initialNode.containsKey("sopFileUrl"));
+        assertEquals(sopFileUrl, initialNode.getString("sopFileUrl"));
+        assertEquals(sopFileUrl, graphReader.getGraph(targetRouteId).getNodes().get(0).getSopFileUrl());
+
 
         assertEquals(targetRouteId, copiedRouteId);
+        var order = org.mockito.Mockito.inOrder(craftService, routeVersionMapper, projectGuard);
+        order.verify(craftService).lockCatalog();
+        order.verify(routeVersionMapper).selectActiveByRouteId(sourceRouteId);
+        order.verify(projectGuard).requireAvailable(10L, null);
         ArgumentCaptor<MesProRouteVersionDO> updateCaptor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
         verify(routeVersionMapper).updateById(updateCaptor.capture());
         MesProRouteVersionDO update = updateCaptor.getValue();
@@ -1105,6 +1137,36 @@ class MesProRouteServiceImplTest {
         verify(platformAdapter, never()).recordActiveRegistered(any(), any(), any());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "duplicate", "identity", "type"})
+    void copyRoute_rejectsInvalidFrozenSopAndRollsBack(String failure) {
+        MesProRouteVersionDO source = prepareMaterialCopy("[]");
+        JSONObject snapshot = JSON.parseObject(source.getRouteSnapshotJson());
+        JSONArray nodes = snapshot.getJSONObject("configSnapshots").getJSONObject("flowGraph").getJSONArray("nodes");
+        switch (failure) {
+            case "missing" -> nodes.getJSONObject(0).remove("sopFileUrl");
+            case "duplicate" -> nodes.getJSONObject(1).put("sort", 1);
+            case "identity" -> nodes.getJSONObject(0).put("processId", 999L);
+            case "type" -> nodes.getJSONObject(0).put("sopFileUrl", 123);
+        }
+        source.setRouteSnapshotJson(snapshot.toJSONString());
+        String original = source.getRouteSnapshotJson();
+        var transactionManager = org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class);
+        var transactionStatus = org.mockito.Mockito.mock(org.springframework.transaction.TransactionStatus.class);
+        when(transactionManager.getTransaction(any())).thenReturn(transactionStatus);
+        var proxyFactory = new org.springframework.aop.framework.ProxyFactory(routeService);
+        proxyFactory.addAdvice(new org.springframework.transaction.interceptor.TransactionInterceptor(
+                transactionManager, new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()));
+        MesProRouteService advised = (MesProRouteService) proxyFactory.getProxy();
+        AssertUtils.assertServiceException(() -> advised.copyRoute(10L, "COPY", "副本", 30L),
+                cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, 40L);
+        assertEquals(original, source.getRouteSnapshotJson());
+        verify(transactionManager).rollback(transactionStatus);
+        verify(transactionManager, never()).commit(any());
+        verify(routeVersionMapper, never()).insert(any(MesProRouteVersionDO.class));
+        verify(platformAdapter, never()).recordActiveRegistered(any(), any(), any());
+    }
+
     private MesProRouteVersionDO prepareMaterialCopy(String batchConfigs) {
         // Lenient setup is shared by successful and deliberately early-failing copies.
         lenient().when(routeMapper.selectById(10L)).thenReturn(MesProRouteDO.builder()
@@ -1124,6 +1186,27 @@ class MesProRouteServiceImplTest {
         for (int i = 0; i < processes.size(); i++) processes.get(i).setSort(i + 1);
         JSONObject configs = new JSONObject();
         if (!"null".equals(batchConfigs)) configs.put("batchUseConfigs", JSON.parse(batchConfigs));
+        JSONArray frozenNodes = new JSONArray();
+        var graph = new MesProRouteProcessFlowGraphRespVO();
+        var targetNodes = new java.util.ArrayList<MesProRouteProcessFlowNodeRespVO>();
+        for (var process : processes) {
+            JSONObject frozen = new JSONObject();
+            frozen.put("routeProcessId", process.getId() + 10000L);
+            frozen.put("sort", process.getSort());
+            frozen.put("processId", process.getProcessId());
+            frozen.put("sopFileUrl", "/sop/source.pdf");
+            frozenNodes.add(frozen);
+            var targetNode = new MesProRouteProcessFlowNodeRespVO();
+            targetNode.setRouteProcessId(200L + process.getSort());
+            targetNode.setSort(process.getSort());
+            targetNode.setProcessId(process.getProcessId());
+            targetNodes.add(targetNode);
+        }
+        JSONObject frozenGraph = new JSONObject();
+        frozenGraph.put("nodes", frozenNodes);
+        configs.put("flowGraph", frozenGraph);
+        graph.setNodes(targetNodes);
+        lenient().when(routeProcessFlowService.getGraph(20L)).thenReturn(graph);
         JSONObject snapshot = new JSONObject();
         snapshot.put("configSnapshots", configs);
         MesProRouteVersionDO source = MesProRouteVersionDO.builder().id(40L).routeId(10L)

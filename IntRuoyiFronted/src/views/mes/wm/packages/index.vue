@@ -62,9 +62,10 @@
     >
       <el-table-column label="装箱单编号" align="center" prop="code" min-width="250" fixed="left">
         <template #default="scope">
-          <el-link type="primary" @click="openForm('detail', scope.row.id)">
+          <el-link v-if="checkPermi(['mes:wm-package:query'])" type="primary" @click="openForm('detail', scope.row.id)">
             {{ scope.row.code }}
           </el-link>
+          <span v-else>{{ scope.row.code }}</span>
         </template>
       </el-table-column>
       <el-table-column
@@ -127,6 +128,7 @@
 </template>
 
 <script setup lang="ts">
+import { checkPermi } from '@/utils/permission'
 import PartnerCodeLink from '@/components/PartnerCodeLink.vue'
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { dateFormatter2 } from '@/utils/formatTime'

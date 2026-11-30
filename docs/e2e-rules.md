@@ -371,7 +371,7 @@
 ### Worktree / int_main 运行态 URL 门禁
 
 - Trigger: 主工作区默认端口被并行任务占用、旧 jar 未加载当前接口、真实 E2E 需要使用已登记 worktree slot 端口运行，或 worktree 融合后需要在当前仓库的 `int_main` 主端口复验。
-- Preflight check: 同时显式传入前端和后端 URL；附加 worktree 必须来自同一 runtime slot，融合后主运行态只允许 `8081/48081` 且端口命令行归属 `.`。脚本应只允许这两种合法模式：`int_main 8081/48081` 或按集中端口契约成对分配的 `int_main slot 1..100`。当验收要求“融合后复跑”时，必须使用新的 run/event、独立证据目录和当前主运行态证据；worktree 上已经 PASS 的事件、截图和结果只能作为融合前历史。
+- Preflight check: 同时显式传入前端和后端 URL；附加 worktree 必须来自同一 runtime slot，融合后主运行态只允许 `8081/48081` 且端口命令行归属 `.`。脚本应只允许这两种合法模式：`int_main 8081/48081` 或按集中端口契约成对分配的 `int_main 正整数 slot（v8 中 slot >= 101 时按扩展公式计算，最高 4355）`。当验收要求“融合后复跑”时，必须使用新的 run/event、独立证据目录和当前主运行态证据；worktree 上已经 PASS 的事件、截图和结果只能作为融合前历史。
 - Blocker: 只传一个 URL、端口既不是 `8081/48081` 又不属于同一 slot、未确认端口监听命令行归属目标 worktree/主工作区、后端业务接口返回配置缺失/404、运行 Jar 缺少本次关键方法/字段、或真实 E2E 仍只接受 worktree 模式时必须停止并记录真实原因，不得静默切换端口或 API-only。
 - Verification: 记录运行模式、base URL、backend URL、端口归属、前端 HTTP 200、后端 health UP、源码 revision/工作树指纹/运行产物哈希、关键目标接口业务响应、新的真实页面事件与断言，以及任务结束后的任务自有数据清理结果。融合后证据必须与融合前证据分目录保存，防止覆盖后无法证明各自运行态。
 - Forbidden action: 禁止强停并行 48081、随机换端口、只看 health 就宣称目标 Controller 已加载、用未配对的 frontend/backend URL 造成前端访问旧后端、让融合后 E2E 脚本拒绝合法 `int_main 8081/48081` 主运行态，或把 worktree 旧事件复制/改名后冒充融合后复跑。

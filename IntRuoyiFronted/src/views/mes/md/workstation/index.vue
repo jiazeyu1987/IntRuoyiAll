@@ -84,9 +84,10 @@
             v-bind="sortColumnAttrs('code')"
           >
             <template #default="scope">
-              <el-button link type="primary" @click="openForm('detail', scope.row.id)">
+              <el-button v-if="checkPermi(['mes:md-workstation:query'])" link type="primary" @click="openForm('detail', scope.row.id)">
                 {{ scope.row.code }}
               </el-button>
+          <span v-else>{{ scope.row.code }}</span>
             </template>
           </el-table-column>
           <el-table-column

@@ -70,7 +70,7 @@
               v-bind="sortColumnAttrs('batchExecutionCode')"
             >
               <template #default="{ row }">
-                <el-button link type="primary" :disabled="row.marketReleaseAccess?.writable === false" @click="openDetail(row)">{{ row.batchExecutionCode || row.id }}</el-button>
+                <el-button v-if="canOpenBusinessLink(router, { path: '/mes/pro/feedback/edhr-batch-execution/detail' }, 'mes:pro-edhr-batch-execution:query')" link type="primary" :disabled="row.marketReleaseAccess?.writable === false" @click="openDetail(row)">{{ row.batchExecutionCode || row.id }}</el-button><span v-else>{{ row.batchExecutionCode || row.id }}</span>
               </template>
             </el-table-column>
             <el-table-column
@@ -81,10 +81,10 @@
               v-bind="sortColumnAttrs('workOrderCode')"
             >
               <template #default="{ row }">
-                <el-button v-if="row.workOrderCode" link type="primary" :disabled="row.marketReleaseAccess?.writable === false" @click="openDetail(row)">
+                <el-button v-if="row.workOrderCode && canOpenBusinessLink(router, { path: '/mes/pro/feedback/edhr-batch-execution/detail' }, 'mes:pro-edhr-batch-execution:query')" link type="primary" :disabled="row.marketReleaseAccess?.writable === false" @click="openDetail(row)">
                   {{ row.workOrderCode }}
                 </el-button>
-                <span v-else>--</span>
+                <span v-else>{{ row.workOrderCode || '--' }}</span>
               </template>
             </el-table-column>
             <el-table-column
@@ -104,10 +104,10 @@
               v-bind="sortColumnAttrs('route')"
             >
               <template #default="{ row }">
-                <el-button v-if="row.routeName || row.routeCode" link type="primary" :disabled="row.marketReleaseAccess?.writable === false" @click="openDetail(row)">
+                <el-button v-if="(row.routeName || row.routeCode) && canOpenBusinessLink(router, { path: '/mes/pro/feedback/edhr-batch-execution/detail' }, 'mes:pro-edhr-batch-execution:query')" link type="primary" :disabled="row.marketReleaseAccess?.writable === false" @click="openDetail(row)">
                   {{ row.routeName || row.routeCode }}
                 </el-button>
-                <span v-else>--</span>
+                <span v-else>{{ row.routeName || row.routeCode || '--' }}</span>
               </template>
             </el-table-column>
             <el-table-column
@@ -824,6 +824,7 @@
 </template>
 
 <script setup lang="ts">
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { createSecureUuid } from '@/utils/uuid'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'

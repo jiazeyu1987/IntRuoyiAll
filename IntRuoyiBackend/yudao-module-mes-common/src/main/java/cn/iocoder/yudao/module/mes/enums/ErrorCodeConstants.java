@@ -1358,7 +1358,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_PROCESS_POOL_ACTIVE_ORDER_RELEASE_VERSION_CONFLICT = new ErrorCode(1_040_760_377,
             "活跃订单放行关闭版本已变化，请刷新后重试：activeOrderId={}，expectedVersion={}，currentVersion={}");
     ErrorCode PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_PROGRESS_NOT_COMPLETE = new ErrorCode(1_040_760_378,
-            "活跃订单生产进度和检验进度必须均为100%才能完成：activeOrderId={}");
+            "活跃订单未达到双100%，请确认按当前实际进度完工：activeOrderId={}");
     ErrorCode PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_NOT_OWNED = new ErrorCode(1_040_760_379,
             "活跃订单不属于当前生产组长负责范围：activeOrderId={}");
     ErrorCode PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_VERSION_CONFLICT = new ErrorCode(1_040_760_367,

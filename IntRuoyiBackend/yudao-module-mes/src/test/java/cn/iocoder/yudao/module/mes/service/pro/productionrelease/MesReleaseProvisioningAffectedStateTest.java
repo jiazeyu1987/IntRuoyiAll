@@ -71,7 +71,7 @@ class MesReleaseProvisioningAffectedStateTest extends BaseDbUnitTest {
         jdbc = new JdbcTemplate(dataSource);
         new ResourceDatabasePopulator(new ClassPathResource("sql/release-provisioning-form-fixture.sql"))
                 .execute(dataSource);
-        when(completion.completeForRelease(20L, 9200L, KEY, true))
+        when(completion.completeForRelease(20L, 9200L, KEY, true, null))
                 .thenReturn(new MesTeamLeaderActiveOrderCompletionResult().setCompletionReceiptId(9400L));
         when(generation.generate(eq(20L), any())).thenAnswer(invocation -> persistence.persistPending(
                 new MesProcessPoolActiveOrderReleaseApplicationDO().setActiveOrderId(9200L)

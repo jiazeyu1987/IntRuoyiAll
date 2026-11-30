@@ -12,9 +12,12 @@
     <el-table v-loading="loading" :data="list" :stripe="true" :show-overflow-tooltip="true">
       <el-table-column label="合同名称" fixed="left" align="center" prop="name">
         <template #default="scope">
-          <el-link type="primary" :underline="false" @click="openDetail(scope.row.id)">
+          <el-link v-if="(scope.row.id != null && (scope.row.canReadDetail === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmContractDetail', params: { id: scope.row.id } }, 'crm:contract:query')))" type="primary" :underline="false" @click="scope.row.canReadDetail === true && openDetail(scope.row.id)">
             {{ scope.row.name }}
           </el-link>
+          <span v-else>
+            {{ scope.row.name }}
+          </span>
         </template>
       </el-table-column>
       <el-table-column label="合同编号" align="center" prop="no" />
@@ -58,6 +61,8 @@
   <ContractForm ref="formRef" @success="getList" />
 </template>
 <script setup lang="ts">
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
+
 import * as ContractApi from '@/api/crm/contract'
 import ContractForm from './../ContractForm.vue'
 import { BizTypeEnum } from '@/api/crm/permission'
@@ -124,6 +129,7 @@ const openForm = () => {
 /** 打开合同详情 */
 const { push } = useRouter()
 const openDetail = (id: number) => {
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'CrmContractDetail', params: { id: id } }, 'crm:contract:query'))) return
   push({ name: 'CrmContractDetail', params: { id } })
 }
 
@@ -135,4 +141,6 @@ watch(
   },
   { immediate: true, deep: true }
 )
+
+const businessLinkRouter = useRouter()
 </script>

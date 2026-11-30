@@ -282,7 +282,7 @@
           >
             <template #default="scope">
               <el-link
-                v-if="scope.row.productionMaterialListCount > 0"
+                v-if="scope.row.productionMaterialListCount > 0 && canOpenBusinessLink(router, { path: '/erp/production/material-list' }, 'erp:production-material-list:query')"
                 type="primary"
                 @click="handleOpenProductionMaterialList(scope.row)"
               >
@@ -291,6 +291,7 @@
                   `共 ${scope.row.productionMaterialListCount} 张`
                 }}
               </el-link>
+              <span v-else-if="scope.row.productionMaterialListCount > 0">{{ scope.row.productionMaterialListSummary || `共 ${scope.row.productionMaterialListCount} 张` }}</span>
               <span v-else>无</span>
             </template>
           </el-table-column>
@@ -461,6 +462,7 @@
   </el-dialog>
 </template>
 <script setup lang="ts">
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'

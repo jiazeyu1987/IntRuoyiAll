@@ -887,6 +887,10 @@ export const getEdhrBatchActiveOrderProductionMaterialLists = async (params: {
   })
 }
 
+export const correctReleasedParameter = (data: {
+  batchId: string; fieldKey: string; revision: number; value: string; reason: string; password: string
+}) => request.post<boolean>({ url: `${BATCH_EXECUTION_BASE_URL}/released-parameter`, data })
+
 export const getEdhrBatchActiveOrderDetail = async (params: {
   batchExecutionId?: EdhrRouteId
   activeOrderId?: EdhrRouteId

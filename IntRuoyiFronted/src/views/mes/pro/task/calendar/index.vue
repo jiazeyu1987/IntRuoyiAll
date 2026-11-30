@@ -629,7 +629,7 @@
       <el-table-column label="工单" min-width="180">
         <template #default="{ row }">
           <el-button
-            v-if="row.workOrderId"
+            v-if="row.workOrderId && checkPermi(['mes:pro-task:query'])"
             link
             type="primary"
             class="issue-link-button"
@@ -718,7 +718,7 @@
           <el-table-column label="工序" min-width="160">
             <template #default="{ row }">
               <el-button
-                v-if="row.routeId"
+                v-if="row.routeId && canOpenBusinessLink(router, { name: 'MesProRoute' }, 'mes:pro-route:query')"
                 link
                 type="primary"
                 @click="openRouteDetail(row.routeId, row.routeName)"
@@ -919,6 +919,7 @@
 </template>
 
 <script setup lang="ts">
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { Layout } from '@/utils/routerHelper'
 import { checkPermi } from '@/utils/permission'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'

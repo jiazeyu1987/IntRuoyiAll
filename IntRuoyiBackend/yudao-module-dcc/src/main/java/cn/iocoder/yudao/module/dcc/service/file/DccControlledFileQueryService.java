@@ -60,6 +60,8 @@ public interface DccControlledFileQueryService {
     /** Explicit read intent; DAILY keeps metadata while restricting body actions on every returned version. */
     DccControlledFileRespVO getControlledFile(Long userId, Long id, DccControlledFileBodyReadContext context);
 
+    boolean canReadDetail(Long userId, DccControlledFileDO file);
+
     boolean canViewFileName(Long userId, DccControlledFileDO file);
 
     DccControlledFileRespVO checkoutControlledFile(Long userId, Long id);

@@ -45,13 +45,26 @@ public interface MesMdItemMapper extends BaseMapperX<MesMdItemDO> {
     }
 
     default PageResult<MesMdItemDO> selectPage(MesMdItemPageReqVO reqVO, Collection<Long> itemTypeIds) {
-        return selectPage(reqVO, new LambdaQueryWrapperX<MesMdItemDO>()
+        var query = new LambdaQueryWrapperX<MesMdItemDO>()
                 .likeIfPresent(MesMdItemDO::getCode, reqVO.getCode())
                 .likeIfPresent(MesMdItemDO::getName, reqVO.getName())
                 .inIfPresent(MesMdItemDO::getItemTypeId, itemTypeIds)
                 .eqIfPresent(MesMdItemDO::getStatus, reqVO.getStatus())
                 .betweenIfPresent(MesMdItemDO::getCreateTime, reqVO.getCreateTime())
-                .orderByDesc(MesMdItemDO::getId));
+                .orderByDesc(MesMdItemDO::getId);
+        addRequiredWords(query, "name", reqVO.getNameWords());
+        addRequiredWords(query, "code", reqVO.getCodeWords());
+        addRequiredWords(query, "remark", reqVO.getRemarkWords());
+        return selectPage(reqVO, query);
+    }
+
+    private static void addRequiredWords(LambdaQueryWrapperX<MesMdItemDO> query, String column, String words) {
+        if (words == null) return;
+        for (String word : words.split("(?U)\\s+")) {
+            if (!word.isEmpty()) {
+                query.apply("LOCATE({0}, " + column + ") > 0", word);
+            }
+        }
     }
 
     default MesMdItemDO selectByCode(String code) {

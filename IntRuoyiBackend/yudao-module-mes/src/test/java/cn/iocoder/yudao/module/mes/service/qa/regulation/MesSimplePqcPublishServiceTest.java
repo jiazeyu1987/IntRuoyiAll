@@ -122,6 +122,10 @@ class MesSimplePqcPublishServiceTest {
   lenient().when(equipment.listEnabledEquipmentOptionsByProjectVersionAndItemCodes(129L,2L,List.of("OLD")))
     .thenReturn(java.util.Map.of());
  }
+ @Test void visualInspectionNeedsNoEquipmentOrUnboundReason() {
+  var q=request(null);q.getProcesses().get(0).getItems().get(0).setInspectionTool("目视");
+  service.publish(q);verify(regulations).publish(any());
+ }
  private static MesQaInspectionRegulationSaveReqVO request(String reason) {
   var i=new MesQaInspectionRegulationSaveReqVO.InspectionItem();i.setItemName("牢固度");i.setItemCode("OLD");
   i.setInspectionTool("检测专用泵筒");i.setEquipmentUnboundReason(reason);i.setEquipmentOptions(List.of());

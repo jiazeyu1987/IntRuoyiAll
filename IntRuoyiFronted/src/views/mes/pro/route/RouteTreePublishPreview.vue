@@ -22,8 +22,8 @@
                 <span aria-hidden="true"> → </span>
                 <span class="tree-publish-preview__overwrite">{{ summary(change.after) }}</span>
               </summary>
-              <div><strong>修改前</strong><ReadableData :source="JSON.stringify(change.before)" title="修改前配置" /></div>
-              <div class="tree-publish-preview__overwrite"><strong>覆盖后</strong><ReadableData :source="JSON.stringify(change.after)" title="修改后配置" /></div>
+              <div><strong>修改前</strong><p v-if="isSopChange(change)" class="tree-publish-preview__attachment">{{ attachmentText(change.before) }}</p><ReadableData v-else :source="JSON.stringify(change.before)" title="修改前配置" /></div>
+              <div class="tree-publish-preview__overwrite"><strong>覆盖后</strong><p v-if="isSopChange(change)" class="tree-publish-preview__attachment">{{ attachmentText(change.after) }}</p><ReadableData v-else :source="JSON.stringify(change.after)" title="修改后配置" /></div>
             </details>
           </template>
           <span v-else class="tree-publish-preview__unchanged">保持原值</span>
@@ -34,7 +34,10 @@
       <el-collapse-item :title="'父节点修改（' + parentChanges.length + ' 项）'">
         <div v-for="(change, index) in parentChanges" :key="index" class="tree-publish-preview__detail">
           <strong>{{ fieldLabel(change.field) }}</strong>
-          <div class="tree-publish-preview__compare"><div><span>修改前</span><ReadableData :source="JSON.stringify(change.before)" title="修改前配置" /></div><div><span>修改后</span><ReadableData :source="JSON.stringify(change.after)" title="修改后配置" /></div></div>
+          <div class="tree-publish-preview__compare">
+            <div><span>修改前</span><p v-if="isSopChange(change)" class="tree-publish-preview__attachment">{{ attachmentText(change.before) }}</p><ReadableData v-else :source="JSON.stringify(change.before)" title="修改前配置" /></div>
+            <div><span>修改后</span><p v-if="isSopChange(change)" class="tree-publish-preview__attachment">{{ attachmentText(change.after) }}</p><ReadableData v-else :source="JSON.stringify(change.after)" title="修改后配置" /></div>
+          </div>
         </div>
       </el-collapse-item>
     </el-collapse>
@@ -139,6 +142,8 @@ const displayChanges = (changes: TreeChange[]): TreeChange[] => changes.flatMap(
   }))
 })
 const parentChanges = computed(() => displayChanges(props.preview.changes))
+const isSopChange = (change: TreeChange) => change.field.split('.').at(-1) === 'sopFileUrl'
+const attachmentText = (value: unknown) => value == null || value === '' ? '未上传附件' : `附件名称：${value}`
 const matrixNodes = computed(() => props.preview.affected
   .map(row => ({ ...row, changes: displayChanges(row.changes || []) })))
 const matrixRows = computed(() => buildRouteTreePublishMatrix(matrixNodes.value))
@@ -183,6 +188,7 @@ const summary = (value: unknown): string => {
 .tree-publish-preview__compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
 .tree-publish-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; font-size: 12px; background: var(--el-fill-color-light); padding: 12px; }
 .tree-publish-preview__detail { padding: 12px; }
+.tree-publish-preview__attachment { margin: 8px 0; overflow-wrap: anywhere; }
 .tree-publish-preview__legend { margin: 0 0 12px; color: var(--el-text-color-secondary); font-size: 12px; }
 .tree-publish-preview__matrix :deep(.cell) { overflow-wrap: anywhere; }
 .tree-publish-preview__cell-change + .tree-publish-preview__cell-change { margin-top: 12px; }

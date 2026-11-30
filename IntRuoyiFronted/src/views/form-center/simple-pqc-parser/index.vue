@@ -402,7 +402,7 @@
               v-model="draft.finalInspectionNotApplicableReason"
               data-issue-field="finalInspectionNotApplicableReason"
               aria-label="末检不适用依据"
-              placeholder="确认无需末检可点击下方按钮，也可填写具体依据"
+              placeholder="请填写本规程不适用末检的具体原因，再点击下方按钮确认"
             />
             <el-button class="confirm-final" @click="confirmNoFinal">确认无需末检</el-button>
           </el-form-item>
@@ -683,9 +683,11 @@ async function searchProjects(keyword = '') {
     const selected = projects.value.find((p) => p.id === projectId.value)
     const candidates = await getSimpleParserProjects(keyword)
     if (query !== projectQuery) return
-    projectHint.value = candidates.length ? '' : keyword.trim()
-      ? '没有匹配的项目，请调整搜索条件'
-      : '当前租户暂无启用项目，请联系项目管理员创建或启用项目'
+    projectHint.value = candidates.length
+      ? ''
+      : keyword.trim()
+        ? '没有匹配的项目，请调整搜索条件'
+        : '当前租户暂无启用项目，请联系项目管理员创建或启用项目'
     projects.value =
       selected && !candidates.some((p) => p.id === selected.id)
         ? [selected, ...candidates]
@@ -1025,7 +1027,11 @@ async function preview() {
   }, '正在生成发布预览，请稍候…')
 }
 function confirmNoFinal() {
-  draft.value!.finalInspectionNotApplicableReason = '经人工确认，本规程不适用末检。'
+  if (!draft.value!.finalInspectionNotApplicableReason?.trim()) {
+    message.error('请填写不适用末检的具体原因')
+    return
+  }
+  message.success('已确认不适用末检的原因')
 }
 async function editIssue(issue: DraftIssue) {
   if (busy.value || published.value) return

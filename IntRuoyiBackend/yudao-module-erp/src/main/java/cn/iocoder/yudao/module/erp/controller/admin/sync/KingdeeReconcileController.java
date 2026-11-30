@@ -56,8 +56,8 @@ public class KingdeeReconcileController {
             throw new IllegalArgumentException("连接已变化或未选择编码，请重新对账");
         if (q.keys().stream().anyMatch(k -> !k.equals(k.strip()))) throw new IllegalArgumentException("不支持首尾含空格的编码");
         // The by-number client caps rows at the number of keys and can hide duplicates.
-        var requested = new HashSet<>(q.keys());
-        var materials = client.fetchMaterials(props).stream().filter(m -> requested.isEmpty() || requested.contains(m.getMaterialNumber())).toList();
+        var materials = q.keys().isEmpty() ? client.fetchMaterials(props)
+                : client.fetchMaterialsForReconciliation(props, q.keys());
         var source = materials.stream().map(m -> new KingdeeReconcile.Row(m.getMaterialNumber(), m.getMaterialName(), StrUtil.emptyToNull(m.getSpecification()))).toList();
         var target = local(q.keys());
         var keys = new LinkedHashSet<>(q.keys());

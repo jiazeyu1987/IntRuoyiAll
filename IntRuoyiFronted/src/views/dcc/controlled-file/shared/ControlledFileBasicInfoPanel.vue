@@ -58,13 +58,13 @@
     >
       <el-descriptions-item label="项目">
         <el-link
-          v-if="file?.dccProjectCodeId"
+          v-if="file?.dccProjectCodeId && canOpenBusinessLink(router, '/mdm/project-code', 'dcc:project-code:query')"
           type="primary"
           @click="emit('openDccProjectCode', file.dccProjectCodeId)"
         >
           {{ formatDccProjectCodeLink(file) }}
         </el-link>
-        <span v-else>未绑定 DCC 项目代码</span>
+        <span v-else>{{ file?.dccProjectCodeId ? formatDccProjectCodeLink(file) : '未绑定 DCC 项目代码' }}</span>
       </el-descriptions-item>
       <el-descriptions-item label="存储文件夹">
         {{ directoryName || '-' }}
@@ -167,6 +167,8 @@
 </template>
 
 <script lang="ts" setup>
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
+const router = useRouter()
 import type { ControlledFileVO } from '@/api/dcc/controlledFile/workflow'
 import { formatControlledFileDateTime } from '../detail/presentation'
 import { effectiveFacts, formatDelayedEffectiveFact } from '../workflow/effective-facts'

@@ -30,7 +30,8 @@ class MesActiveOrderFormalProductionReviewTest {
     @Test
     void submittedQuantityWithoutFormalReviewEvidenceDoesNotEnableCompletion() {
         var valid = review(4L, 5L);
-        assertFalse(complete(List.of(review(2L, 3L).setCompletionStatus("IN_PROGRESS"), valid)));
+        assertTrue(complete(List.of(review(2L, 3L).setCompletionStatus("IN_PROGRESS")
+                .setConfirmedQuantity(BigDecimal.valueOf(9)), valid)));
         assertFalse(complete(List.of(review(2L, 3L).setConfirmedQuantity(BigDecimal.ZERO), valid)));
         assertFalse(complete(List.of(review(2L, 3L).setLastReviewId(null), valid)));
         assertFalse(complete(List.of(review(2L, 3L).setLastEventId(null), valid)));

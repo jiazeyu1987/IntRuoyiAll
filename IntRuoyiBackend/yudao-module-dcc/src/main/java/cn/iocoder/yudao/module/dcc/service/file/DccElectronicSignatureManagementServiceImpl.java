@@ -143,6 +143,9 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
             "authenticationMethod", "signedAt", "reasonText");
 
     @Resource
+    private DccControlledFileQueryService controlledFileQueryService;
+
+    @Resource
     private DccControlledFileSignatureMapper signatureMapper;
     @Resource
     private DccControlledFileSignatureReissueLogMapper signatureReissueLogMapper;
@@ -816,6 +819,8 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
         respVO.setControlledFileId(signature.getControlledFileId());
         respVO.setControlledFileTitle(controlledFile != null ? controlledFile.getTitle() : null);
         respVO.setFileName(controlledFile != null ? controlledFile.getFileName() : null);
+        respVO.setCanReadDetail(controlledFile != null && controlledFileQueryService.canReadDetail(
+                cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId(), controlledFile));
         respVO.setControlledFileNumber(controlledFile != null ? controlledFile.getFileNumber() : null);
         respVO.setFileNumber(controlledFile != null ? controlledFile.getFileNumber() : null);
         respVO.setControlledFileStatus(controlledFile != null ? controlledFile.getStatus() : null);

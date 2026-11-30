@@ -2,6 +2,9 @@ import request from '@/config/axios'
 import { TransferReqVO } from '@/api/crm/permission'
 
 export interface ContactVO {
+  canReadDetail?: boolean
+  canReadCustomer?: boolean
+  canReadParent?: boolean
   id: number // 编号
   name: string // 联系人名称
   customerId: number // 客户编号
