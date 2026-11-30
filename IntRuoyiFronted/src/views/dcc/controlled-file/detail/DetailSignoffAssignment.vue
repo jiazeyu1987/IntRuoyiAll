@@ -25,7 +25,7 @@
       <template #relation-arrangements="{ disabled }">
         <div class="relation-toolbar">
           <el-button v-if="canSupplement" :disabled="disabled || supplementLoading" :loading="supplementLoading" @click="openSupplement">补充关联文件</el-button>
-          <span v-if="ready">原有关联 {{ relations.length }} 份 · 本次补充 {{ supplementalFiles.length }} 份</span>
+          <span v-if="ready">原有关联 {{ relations.length - removedRelatedMasterIds.length }} 份 · 本次补充 {{ supplementalFiles.length }} 份 · 移除 {{ removedRelatedMasterIds.length }} 份</span>
         </div>
         <el-alert v-if="supplementError" :title="supplementError" type="error" :closable="false" />
         <p v-if="error">原有关联文件或整改安排读取失败，请处理上方错误后重新打开当前任务。</p>
@@ -37,9 +37,10 @@
           :relations="displayRelations"
           :users="users"
           :saved="savedArrangements"
-          :remediable="context.processDefinitionKey === 'dcc-controlled-file-revision'"
+          :remediable="canRemediate"
+          :removable="canSupplement"
           :disabled="disabled || !ready || !context.canAssign"
-          @remove="removeSupplement"
+          @remove="removeRelation"
           @count-change="arrangementCount = $event"
         />
       </template>
@@ -115,15 +116,18 @@ const savedArrangements = ref<ArrangementCommand[]>([])
 const arrangementsRef = ref<InstanceType<typeof DetailRelationArrangements>>()
 const supplementSource = ref<SelectorSource>()
 const supplementalFiles = ref<FileCandidate[]>([])
+const removedRelatedMasterIds = ref<string[]>([])
 const displayRelations = computed(() => [
-  ...relations.value.map(file => ({ ...file, supplemental: false })),
+  ...relations.value.filter(file => !removedRelatedMasterIds.value.includes(file.masterId)).map(file => ({ ...file, supplemental: false })),
   ...supplementalFiles.value.map(file => ({ ...file, supplemental: true }))
 ])
-const removeSupplement = (masterId: string) => {
+const removeRelation = (masterId: string) => {
   if (props.blocked || context.value?.assigned || !canSupplement.value || supplementLoading.value || supplementVisible.value) return
+  if (relations.value.some(file => file.masterId === masterId)) removedRelatedMasterIds.value.push(masterId)
   supplementalFiles.value = supplementalFiles.value.filter(file => file.masterId !== masterId)
 }
 const supplementVisible = ref(false), supplementLoading = ref(false), supplementError = ref('')
+const canRemediate = computed(() => ['dcc-controlled-file-upload', 'dcc-controlled-file-revision'].includes(context.value?.processDefinitionKey || ''))
 const canSupplement = computed(() => ready.value && context.value?.canAssign && !context.value.assigned
   && context.value.controlledFileId === String(props.fileId)
   && context.value.processInstanceId === props.processInstanceId && context.value.taskId === props.taskId
@@ -154,6 +158,7 @@ watch(
     arrangementCount.value = 0
     supplementSource.value = undefined
     supplementalFiles.value = []
+    removedRelatedMasterIds.value = []
     supplementVisible.value = false
     supplementLoading.value = false
     supplementError.value = ''
@@ -175,7 +180,7 @@ watch(
       })
       if (result.assigned) return
       if (!result.assigned && !result.canAssign) throw new Error('当前任务不允许本账号指派')
-      if (result.processDefinitionKey !== 'dcc-controlled-file-revision') {
+      if (!canRemediate.value) {
         const history = await listHistoricalRelations(result.controlledFileId)
         if (token !== generation) return
         relations.value = relationList(history)
@@ -263,7 +268,7 @@ const saveAssignment = async (request: SignoffAssignment) => {
     !ready.value ||
     supplementLoading.value || supplementVisible.value ||
     !current.canAssign ||
-    (current.processDefinitionKey === 'dcc-controlled-file-revision' && !arrangementsRef.value) ||
+    (canRemediate.value && !arrangementsRef.value) ||
     request.taskId !== current.taskId ||
     current.taskId !== props.taskId ||
     current.controlledFileId !== String(props.fileId) ||
@@ -273,10 +278,11 @@ const saveAssignment = async (request: SignoffAssignment) => {
   if (!current.assigneeOptions.some(user => String(user.id) === String(request.assigneeUserId)))
     throw new Error('请从当前本部门正式候选目录选择会签人')
   const payload = { ...request }
+  if (removedRelatedMasterIds.value.length) payload.removedRelatedMasterIds = [...removedRelatedMasterIds.value]
   if (supplementalFiles.value.length)
     payload.supplementalRelatedControlledFileIds = supplementalFiles.value.map(file => file.controlledFileId)
   else delete payload.supplementalRelatedControlledFileIds
-  if (current.processDefinitionKey === 'dcc-controlled-file-revision') {
+  if (canRemediate.value) {
     const relationArrangements = arrangementsRef.value!.validate()
     return assignWorkflowSignoff(current.controlledFileId, { ...payload, relationArrangements })
   }

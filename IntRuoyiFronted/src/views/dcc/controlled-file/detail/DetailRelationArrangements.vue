@@ -29,7 +29,7 @@
         </template>
       </el-table-column>
       <el-table-column label="操作" width="90">
-        <template #default="{ row }"><el-button v-if="row.supplemental" link type="danger" :disabled="disabled" :aria-label="`移除 ${row.fileName}`" @click="emit('remove', row.masterId)">移除</el-button><span v-else class="immutable-relation">不可移除</span></template>
+        <template #default="{ row }"><el-button v-if="row.supplemental || removable" link type="danger" :disabled="disabled" :aria-label="`移除 ${row.fileName}`" @click="emit('remove', row.masterId)">移除</el-button><span v-else class="immutable-relation">不可移除</span></template>
       </el-table-column>
     </el-table>
   </section>
@@ -44,6 +44,7 @@ const props = withDefaults(defineProps<{
   contextKey: string
   relations: Array<{ masterId: string; fileName: string; fileNumber?: string; versionNo: string; supplemental?: boolean }>
   remediable?: boolean
+  removable?: boolean
   users: Array<{ id: string; name: string }>
   saved: ArrangementCommand[]
   disabled: boolean

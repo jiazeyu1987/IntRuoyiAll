@@ -52,6 +52,16 @@ public class DccRelationRemediationService {
         access.assertCanArrange(actorId,sourceFileId,round);
         if(!store.jdbc().queryForList("SELECT id FROM dcc_relation_controlled_event WHERE tenant_id=? AND controlled_file_id=? AND application_round=? FOR UPDATE",
                 Long.class,tenant,sourceFileId,round).isEmpty()) throw new cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationFailure("DCC_ARRANGEMENT_ALREADY_FROZEN");
+        var signedMembers=latestSignedMembers(tenant,sourceFileId,round);
+        if(signedMembers!=null && arrangements.stream().anyMatch(row->row==null || !signedMembers.contains(row.relatedMasterId())))
+            throw new DccRelationFailure("DCC_ARRANGEMENT_RELATION_NOT_FROZEN");
+        if(signedMembers!=null) {
+            var previous=store.jdbc().queryForList("SELECT related_master_id FROM dcc_relation_arrangement WHERE tenant_id=? AND source_file_id=? AND application_round=? FOR UPDATE",Long.class,tenant,sourceFileId,round);
+            for(var master:previous) if(!signedMembers.contains(master)) {
+                store.jdbc().update("DELETE FROM dcc_relation_arrangement WHERE tenant_id=? AND source_file_id=? AND application_round=? AND related_master_id=?",tenant,sourceFileId,round,master);
+                store.audit("dcc.relation.arrange","ARRANGEMENT:"+sourceFileId+":"+round+":"+master,reason,master,null);
+            }
+        }
         var unique=new LinkedHashSet<Long>();
         for(var row:arrangements) {
             if(row==null || row.relatedMasterId()==null || row.relatedMasterId()<=0 || row.assigneeUserId()==null
@@ -73,7 +83,16 @@ public class DccRelationRemediationService {
                     + "WHERE tenant_id=? AND source_file_id=? AND application_round=? AND related_master_id=? FOR UPDATE",
                     (rs,n)->new Arrangement(rs.getLong(1),rs.getLong(2),rs.getObject(3,LocalDateTime.class)),tenant,sourceFileId,round,row.relatedMasterId());
             if(!existing.isEmpty()) {
-                if(!existing.get(0).equals(row)) throw new cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationFailure("DCC_ARRANGEMENT_CONFLICT_REQUIRES_COORDINATION");
+                if(!existing.get(0).equals(row)) {
+                    var signed=store.jdbc().queryForList("SELECT member.related_master_id "+signedAssignmentMemberFrom()
+                            + " AND head.id=(SELECT MAX(id) FROM dcc_relation_stage_snapshot WHERE tenant_id=? AND source_file_id=? AND process_instance_id=?)"
+                            + " AND head.actor_id=? AND member.related_master_id=? AND member.assignee_user_id=? AND member.due_at=?",
+                            Long.class,tenant,sourceFileId,round,tenant,sourceFileId,round,actorId,row.relatedMasterId(),row.assigneeUserId(),row.dueAt());
+                    if(signed.size()!=1)throw new DccRelationFailure("DCC_ARRANGEMENT_CONFLICT_REQUIRES_COORDINATION");
+                    store.jdbc().update("UPDATE dcc_relation_arrangement SET assignee_user_id=?,due_at=?,arranged_by=? WHERE tenant_id=? AND source_file_id=? AND application_round=? AND related_master_id=?",
+                            row.assigneeUserId(),row.dueAt(),actorId,tenant,sourceFileId,round,row.relatedMasterId());
+                    store.audit("dcc.relation.arrange","ARRANGEMENT:"+sourceFileId+":"+round+":"+row.relatedMasterId(),reason,existing.get(0),row);
+                }
                 continue;
             }
             store.jdbc().update("INSERT INTO dcc_relation_arrangement (tenant_id,source_file_id,application_round,related_master_id,assignee_user_id,due_at,arranged_by) VALUES (?,?,?,?,?,?,?)",
@@ -126,10 +145,10 @@ public class DccRelationRemediationService {
                 + "ON head.tenant_id=member.tenant_id AND head.id=member.snapshot_id WHERE head.tenant_id=? AND head.source_file_id=? "
                 + "AND head.process_instance_id=? AND member.supplemental=1",Long.class,tenant,event.controlledFileId(),event.applicationRound());
         if(recorded==null || recorded!=supplements.size())throw new DccRelationFailure("DCC_CONTROLLED_RELATION_STAGE_SIGNATURE_INVALID");
-        var effective=new java.util.TreeSet<Long>(uploadMasters);
-        for(var master:supplements) if(master==null || master<=0 || master.equals(event.masterId()) || !effective.add(master))
-            throw new DccRelationFailure("DCC_CONTROLLED_RELATION_IDENTITY_INVALID");
-        var masters=List.copyOf(effective);
+        var signedMembers=latestSignedMembers(tenant,event.controlledFileId(),event.applicationRound());
+        var masters=signedMembers==null ? uploadMasters : signedMembers;
+        if(masters.stream().anyMatch(master->master==null || master<=0 || master.equals(event.masterId()))
+                || masters.stream().distinct().count()!=masters.size())throw new DccRelationFailure("DCC_CONTROLLED_RELATION_IDENTITY_INVALID");
         if(rows.stream().anyMatch(row->!masters.contains(row.relatedMasterId())))
             throw new DccRelationFailure("DCC_ARRANGEMENT_RELATION_NO_LONGER_FROZEN");
         // An authentic historical event may be consumed for the first time after a newer control.
@@ -152,7 +171,23 @@ public class DccRelationRemediationService {
         store.audit("dcc.relation.controlled","CONTROLLED_EVENT:"+eventId,"成功受控事件 "+event.eventKey(),null,event);
         notificationScheduler.scheduleAfterCommit(tenant,eventId);
     }
+    /** A node stores its complete selection, including an explicitly empty selection. */
+    private List<Long> latestSignedMembers(Long tenant,Long file,String round) {
+        var heads=store.jdbc().queryForList("SELECT head.id FROM dcc_relation_stage_snapshot head "
+                + "INNER JOIN dcc_controlled_file_signature signature ON signature.id=head.signature_id "
+                + "AND signature.controlled_file_id=head.source_file_id AND signature.process_instance_id=head.process_instance_id "
+                + "AND signature.task_id=head.task_id AND signature.actor_id=head.actor_id AND signature.signed_at=head.signed_at "
+                + "AND signature.action_type=head.action_type AND signature.evidence_status='VALID' AND signature.deleted=0 "
+                + "WHERE head.tenant_id=? AND head.source_file_id=? AND head.process_instance_id=? ORDER BY head.id",Long.class,tenant,file,round);
+        Long recorded=store.jdbc().queryForObject("SELECT COUNT(*) FROM dcc_relation_stage_snapshot WHERE tenant_id=? AND source_file_id=? AND process_instance_id=?",Long.class,tenant,file,round);
+        if(recorded==null || recorded!=heads.size())throw new DccRelationFailure("DCC_CONTROLLED_RELATION_STAGE_SIGNATURE_INVALID");
+        if(heads.isEmpty())return null;
+        return store.jdbc().queryForList("SELECT related_master_id FROM dcc_relation_stage_member WHERE tenant_id=? AND snapshot_id=? ORDER BY related_master_id",Long.class,tenant,heads.get(heads.size()-1));
+    }
     private String signedSupplementFrom() {
+        return signedAssignmentMemberFrom()+" AND member.supplemental=1";
+    }
+    private String signedAssignmentMemberFrom() {
         return "FROM dcc_relation_stage_member member INNER JOIN dcc_relation_stage_snapshot head "
                 + "ON head.tenant_id=member.tenant_id AND head.id=member.snapshot_id "
                 + "INNER JOIN dcc_controlled_file_signature signature ON signature.id=head.signature_id "
@@ -160,6 +195,6 @@ public class DccRelationRemediationService {
                 + "AND signature.task_id=head.task_id AND signature.actor_id=head.actor_id AND signature.signed_at=head.signed_at "
                 + "AND signature.action_type='ASSIGN' AND signature.evidence_status='VALID' AND signature.deleted=0 "
                 + "WHERE head.tenant_id=? AND head.source_file_id=? AND head.process_instance_id=? "
-                + "AND head.action_type='ASSIGN' AND head.stage_code='MATRIX_REVIEW' AND member.supplemental=1";
+                + "AND head.action_type='ASSIGN' AND head.stage_code='MATRIX_REVIEW'";
     }
 }

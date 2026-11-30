@@ -31,7 +31,7 @@
           <SignatureCredentialInput v-model="password" name="dcc-signoff-signature-password" allow-pin-visibility assignment-presentation :disabled="busy || assigned" />
           <div class="signature-flow-note">
             <p>下一节点：实际会签人会签。指派本人时同样进入该环节。</p>
-            <p>本次补充的文件和整改安排随指派签名提交。</p>
+            <p>本次关联文件的增减及整改安排随指派签名提交。</p>
           </div>
         </div>
       </el-form-item>

@@ -37,8 +37,8 @@ function assignment(processDefinitionKey, fail = false) {
   })
   return { panel, reads, writes, context }
 }
-test('actual NEW and obsolete signed assignment do not read inapplicable remediation or send a fake empty field', async () => {
-  for (const key of ['dcc-controlled-file-upload', 'dcc-controlled-file-obsolete']) {
+test('actual obsolete signed assignment does not read remediation or send an empty field', async () => {
+  for (const key of ['dcc-controlled-file-obsolete']) {
     const h = assignment(key, true)
     let signing
     try {
@@ -55,8 +55,9 @@ test('actual NEW and obsolete signed assignment do not read inapplicable remedia
     } finally { signing?.app.unmount(); h.panel.app.unmount() }
   }
 })
-test('actual revision keeps authoritative remediation reads and validated arrangements in its signed command', async () => {
-  const h = assignment('dcc-controlled-file-revision')
+for (const key of ['dcc-controlled-file-upload', 'dcc-controlled-file-revision']) {
+test(`actual ${key} reads and signs validated remediation for original relations`, async () => {
+  const h = assignment(key)
   try {
     await drain()
     assert.deepEqual(h.reads, ['history', 'people', 'arrangements'])
@@ -65,8 +66,8 @@ test('actual revision keeps authoritative remediation reads and validated arrang
     assert.equal(h.writes[0].data.relationArrangements[0].relatedMasterId, '8')
   } finally { h.panel.app.unmount() }
 })
-test('actual revision remediation read failure remains visible and blocks every assignment write', async () => {
-  const h = assignment('dcc-controlled-file-revision', true)
+test(`actual ${key} remediation read failure blocks assignment`, async () => {
+  const h = assignment(key, true)
   try {
     await drain()
     assert.equal(h.panel.state.ready, false)
@@ -75,6 +76,7 @@ test('actual revision remediation read failure remains visible and blocks every 
     assert.equal(h.writes.length, 0)
   } finally { h.panel.app.unmount() }
 })
+}
 test('actual missing or unknown current process scope refuses rather than guessing nonrevision', async () => {
   for (const key of [undefined, 'unknown-process']) {
     const h = assignment(key)
@@ -120,4 +122,21 @@ test('merged original and supplemental remediation shows both required errors, v
     h.props.remediable = false; await vue.nextTick(); h.state.toggle('8', true)
     assert.equal(h.state.validate().length, 0)
   } finally { h.app.unmount() }
+})
+
+test('removing an original association signs its identity, prunes its remediation and resets for another task', async () => {
+  const h = assignment('dcc-controlled-file-upload')
+  try {
+    await drain()
+    h.panel.state.arrangementsRef = { validate: () => [] }
+    h.panel.state.removeRelation('8')
+    await vue.nextTick()
+    assert.equal(h.panel.state.displayRelations.length, 0)
+    await h.panel.state.saveAssignment({ taskId: 'task-id', assigneeUserId: '7', password: 'unit-only', reason: '移除原有关联' })
+    assert.equal(h.writes[0].data.removedRelatedMasterIds[0], '8')
+    assert.equal(h.writes[0].data.relationArrangements.length, 0)
+    h.panel.props.taskId = 'other-task'
+    await drain()
+    assert.equal(h.panel.state.removedRelatedMasterIds.length, 0)
+  } finally { h.panel.app.unmount() }
 })

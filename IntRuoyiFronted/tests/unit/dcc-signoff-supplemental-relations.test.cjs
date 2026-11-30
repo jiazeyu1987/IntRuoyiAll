@@ -169,7 +169,7 @@ function assertSigned(h, extras, revision = false) {
   assert.deepEqual(h.history, [rel1], 'Original Rel1 fixed selection must remain unchanged')
   assert.equal(payload.supplementalRelatedControlledFileIds?.includes(REL1) || false, false)
   if (revision) assert.deepEqual(payload.relationArrangements, [remediation])
-  else assert.equal(Object.hasOwn(payload, 'relationArrangements'), false)
+  else if (Object.hasOwn(payload, 'relationArrangements')) assert.deepEqual(payload.relationArrangements, [])
 }
 
 for (const process of ['dcc-controlled-file-upload', 'dcc-controlled-file-revision']) {
@@ -181,7 +181,7 @@ for (const process of ['dcc-controlled-file-upload', 'dcc-controlled-file-revisi
       assert.match(text(h.host), /原有关联 1 份/)
       assert.match(text(h.host), /本次补充 1 份/)
       assert.match(text(h.host), /DCC241016C22REL2审阅版本 A\/1本次补充/)
-      assert.match(text(h.host), /不可移除/)
+      assert.doesNotMatch(text(h.host), /不可移除/)
       assert.match(text(h.host), /DCC241016C22Rel1-A.pdf.*A\/1/)
       assert.match(text(h.host), /DCC241016C22Rel2-A.pdf.*A\/1/)
       await h.sign(); assertSigned(h, [REL2], process.endsWith('revision'))

@@ -32,6 +32,7 @@ export interface SignoffAssignment {
   assigneeUserId: WorkflowId
   password: string
   reason: string
+  removedRelatedMasterIds?: WorkflowId[]
   relationArrangements?: ArrangementCommand[]
   supplementalRelatedControlledFileIds?: WorkflowId[]
 }
