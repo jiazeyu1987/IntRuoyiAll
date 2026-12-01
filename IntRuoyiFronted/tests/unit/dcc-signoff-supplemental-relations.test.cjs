@@ -95,7 +95,10 @@ function fixture(processDefinitionKey = 'dcc-controlled-file-upload', saveError,
   const forbiddenWrite = () => { throw Error('Relations must be saved in the existing signed assignment, not a separate relation write') }
   const Detail = component('src/views/dcc/controlled-file/detail/DetailSignoffAssignment.vue', {
     '@/api/dcc/controlledFile/applicationRead': { getSignoffAssignmentContext: async () => context,
-      getControlledFileRelationPermissions: async () => metadata, loadDccSelectorPage: loadPage },
+      getControlledFileRelationPermissions: async id => id === MAIN ? metadata : ({ ...metadata,
+        masterId: id === REL1 ? rel1.masterId : rel2.masterId, latestControlledFileId: id }), loadDccSelectorPage: loadPage },
+    '@/api/dcc/controlledFile/workflow': { getControlledFile: async id => ({ id,
+      masterId: id === REL1 ? rel1.masterId : rel2.masterId, requesterId: ASSIGNEE }) },
     '@/api/dcc/controlledFile/workflowLifecycle': lifecycle,
     '@/api/dcc/controlledFile/relations': { listHistoricalRelations: async () => history,
       listRelationArrangements: async () => processDefinitionKey === 'dcc-controlled-file-revision' ? [remediation] : [],

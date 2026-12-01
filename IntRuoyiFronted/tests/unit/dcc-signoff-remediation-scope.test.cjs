@@ -21,22 +21,67 @@ function mount(file, props, dependencies) {
   const reactive = vue.reactive(props), app = renderer.createApp({ render: () => vue.h(component, reactive) }), host = app.mount({ children: [] })
   return { state: host.$.subTree.component.setupState, props: reactive, app }
 }
-const drain = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); await vue.nextTick() }
-function assignment(processDefinitionKey, fail = false) {
+const drain = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); await vue.nextTick() }
+function assignment(processDefinitionKey, fail = false, latest = { id: '81', masterId: '8', requesterId: '7' }) {
+  const uploaderReads = []
   const reads = [], writes = [], context = { controlledFileId: '9007199254740993', processInstanceId: 'bpm-round', taskId: 'task-id', obligationId: 'obligation', departmentId: '100', departmentName: '质量部', assigned: false, canAssign: true, assigneeOptions: [{ id: '7', name: '会签甲' }], processDefinitionKey }
   const api = moduleFrom(read('src/api/dcc/controlledFile/workflowLifecycle.ts'), { '@/config/axios': { default: { post: async value => { writes.push(value); return true } } } })
   const panel = mount('src/views/dcc/controlled-file/detail/DetailSignoffAssignment.vue', { fileId: context.controlledFileId, processInstanceId: context.processInstanceId, taskId: context.taskId }, {
-    '@/api/dcc/controlledFile/applicationRead': { getSignoffAssignmentContext: async () => context },
+    '@/api/dcc/controlledFile/applicationRead': { getSignoffAssignmentContext: async () => context,
+      getControlledFileRelationPermissions: async id => { uploaderReads.push(id); return { masterId: '8', latestControlledFileId: '81' } } },
+    '@/api/dcc/controlledFile/workflow': { getControlledFile: async id => { uploaderReads.push(id); return latest } },
     '@/api/dcc/controlledFile/workflowLifecycle': api,
     '@/api/dcc/controlledFile/relations': {
-      listHistoricalRelations: async () => { reads.push('history'); return [{ masterId: '8', fileName: '真实关联.docx', versionNo: 'A/1' }] },
+      listHistoricalRelations: async () => { reads.push('history'); return [{ masterId: '8', controlledFileId: '80', fileName: '真实关联.docx', versionNo: 'A/1' }] },
       listRelationArrangements: async () => { reads.push('arrangements'); if (fail) throw new Error('整改安排真实读取拒绝'); return [] }
     },
     '@/api/system/user': { getSimpleUserList: async () => { reads.push('people'); return [{ id: '7', nickname: '会签甲' }] } },
     '../workflow/workflow-actions': actions
   })
-  return { panel, reads, writes, context }
+  return { panel, reads, writes, context, uploaderReads }
 }
+
+test('default responsible person uses the latest version uploader while retaining the fixed review version', async () => {
+  const h = assignment('dcc-controlled-file-upload')
+  try {
+    await drain()
+    assert.equal(h.panel.state.ready, true)
+    assert.deepEqual(h.uploaderReads, ['80', '81'])
+    assert.equal(h.panel.state.relations[0].controlledFileId, '80')
+    assert.equal(h.panel.state.relations[0].versionNo, 'A/1')
+    assert.equal(h.panel.state.relations[0].defaultAssigneeUserId, '7')
+  } finally { h.panel.app.unmount() }
+})
+
+test('missing uploader and mismatched latest version block rather than guessing the current user', async () => {
+  for (const latest of [{ id: '81', masterId: '8' }, { id: '82', masterId: '8', requesterId: '7' },
+    { id: '81', masterId: '9', requesterId: '7' }, { id: '81', masterId: '8', requesterId: '99' }]) {
+    const h = assignment('dcc-controlled-file-upload', false, latest)
+    try { await drain(); assert.equal(h.panel.state.ready, false); assert.match(h.panel.state.error, /上传人|匹配/); assert.equal(h.writes.length, 0) }
+    finally { h.panel.app.unmount() }
+  }
+})
+
+test('uploader default remains editable and never overwrites saved or manually cleared selections', async () => {
+  const h = mount('src/views/dcc/controlled-file/detail/DetailRelationArrangements.vue', {
+    contextKey: 'upload', disabled: false, remediable: true,
+    relations: [{ masterId: '8', fileName: '原关联', versionNo: 'A/1', defaultAssigneeUserId: '7' }],
+    users: [{ id: '7', name: '最新上传人' }, { id: '9', name: '其他负责人' }],
+    saved: [{ relatedMasterId: '8', assigneeUserId: '9', dueAt: '2026-12-11 18:00:00' }]
+  }, { '../workflow/workflow-actions': actions, '../shared/version-display': { getDccVersionDisplayText: v => v } })
+  try {
+    assert.equal(h.state.selected('8').assigneeUserId, '9')
+    h.state.toggle('8', false); h.state.toggle('8', true)
+    assert.equal(h.state.selected('8').assigneeUserId, '7')
+    h.state.selected('8').assigneeUserId = '9'
+    h.state.selected('8').dueAt = '2026-12-11 18:00:00'
+    assert.equal(h.state.validate()[0].assigneeUserId, '9')
+    h.state.selected('8').assigneeUserId = undefined
+    await vue.nextTick()
+    assert.equal(h.state.selected('8').assigneeUserId, undefined)
+    assert.throws(() => h.state.validate(), /对应行/)
+  } finally { h.app.unmount() }
+})
 test('actual obsolete signed assignment does not read remediation or send an empty field', async () => {
   for (const key of ['dcc-controlled-file-obsolete']) {
     const h = assignment(key, true)

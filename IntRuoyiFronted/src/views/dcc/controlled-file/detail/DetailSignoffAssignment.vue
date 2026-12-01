@@ -70,6 +70,7 @@ import {
   type SignoffAssignmentContext
 } from '@/api/dcc/controlledFile/applicationRead'
 import { assignWorkflowSignoff } from '@/api/dcc/controlledFile/workflowLifecycle'
+import { getControlledFile } from '@/api/dcc/controlledFile/workflow'
 import {
   listHistoricalRelations,
   listRelationArrangements,
@@ -111,11 +112,11 @@ const assignmentUsers = computed(() => (context.value?.assigneeOptions || []).ma
   ...user, name: displayName(props.userNames, user.id) || user.name?.trim() || user.username?.trim() || ''
 })))
 const users = ref<Array<{ id: string; name: string }>>([])
-const relations = ref<Array<{ masterId: string; fileName: string; fileNumber?: string; versionNo: string }>>([])
+const relations = ref<Array<{ masterId: string; fileName: string; fileNumber?: string; versionNo: string; defaultAssigneeUserId?: string }>>([])
 const savedArrangements = ref<ArrangementCommand[]>([])
 const arrangementsRef = ref<InstanceType<typeof DetailRelationArrangements>>()
 const supplementSource = ref<SelectorSource>()
-const supplementalFiles = ref<FileCandidate[]>([])
+const supplementalFiles = ref<Array<FileCandidate & { defaultAssigneeUserId?: string }>>([])
 const removedRelatedMasterIds = ref<string[]>([])
 const displayRelations = computed(() => [
   ...relations.value.filter(file => !removedRelatedMasterIds.value.includes(file.masterId)).map(file => ({ ...file, supplemental: false })),
@@ -136,11 +137,26 @@ const contextKey = computed(() =>
   JSON.stringify([String(props.fileId), props.processInstanceId, props.taskId])
 )
 let generation = 0
-const relationList = (history: Array<{ masterId: string | number; fileName: string; fileNumber?: string; versionNo: string }>) => {
+const relationList = (history: Array<{ masterId: string | number; controlledFileId: string | number; fileName: string; fileNumber?: string; versionNo: string }>) => {
   if (!Array.isArray(history) || history.some(row => !isWorkflowId(row.masterId) || !row.fileName || !row.versionNo))
     throw new Error('本次审阅关联版本快照不完整')
-  return history.map(row => ({ masterId: String(row.masterId), fileName: row.fileName, fileNumber: row.fileNumber, versionNo: row.versionNo }))
+  return history.map(row => ({ masterId: String(row.masterId), controlledFileId: String(row.controlledFileId), fileName: row.fileName, fileNumber: row.fileNumber, versionNo: row.versionNo }))
 }
+// Keep the fixed review version; only the suggested responsible person comes from the latest version.
+const withLatestUploaders = async <T extends { masterId: string; controlledFileId: string; fileName: string }>(files: T[]) =>
+  Promise.all(files.map(async file => {
+    const identity = await getControlledFileRelationPermissions(file.controlledFileId)
+    if (identity.masterId !== file.masterId || !identity.latestControlledFileId)
+      throw new Error(`${file.fileName}的最新版本身份缺失`)
+    const latest = await getControlledFile(identity.latestControlledFileId)
+    if (String(latest.id) !== identity.latestControlledFileId || String(latest.masterId) !== file.masterId
+      || !isWorkflowId(latest.requesterId))
+      throw new Error(`${file.fileName}的最新版本上传人缺失或版本不匹配`)
+    const uploader = String(latest.requesterId)
+    if (!users.value.some(user => user.id === uploader))
+      throw new Error(`${file.fileName}的最新版本上传人不在可选人员中，请核对账号`)
+    return { ...file, defaultAssigneeUserId: uploader }
+  }))
 onBeforeUnmount(() => {
   generation++
 })
@@ -193,11 +209,13 @@ watch(
         listRelationArrangements(result.controlledFileId, result.processInstanceId)
       ])
       if (token !== generation) return
-      relations.value = relationList(history)
       users.value = people.map((person) => {
         if (!isWorkflowId(person.id) || !person.nickname) throw new Error('整改负责人目录身份缺失')
         return { id: String(person.id), name: person.nickname }
       })
+      const files = await withLatestUploaders(relationList(history))
+      if (token !== generation) return
+      relations.value = files
       savedArrangements.value = saved
       ready.value = true
     } catch (cause) {
@@ -250,7 +268,10 @@ const confirmSupplement = async (rows: FileCandidate[]) => {
     masters.add(row.masterId)
     return { ...row }
   })
-  supplementalFiles.value = selected
+  const token = generation
+  const files = await withLatestUploaders(selected)
+  if (token !== generation) throw new Error('指派上下文已变化，请重新读取')
+  supplementalFiles.value = files
 }
 const previewSupplement = async (row: FileCandidate) => {
   const source = currentSupplementSource()
