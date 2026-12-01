@@ -13,8 +13,8 @@ const defaultKeysMatch = component.match(
 )
 assert.ok(defaultKeysMatch, '流转关系图必须声明默认左侧配置 item 列表')
 assert.ok(
-  defaultKeysMatch[1].includes("'batchRecordFormNames'"),
-  '批记录表单必须作为默认左侧配置 item 可见，不能只停留在添加配置项下拉里'
+  !defaultKeysMatch[1].includes("'batchRecordFormNames'"),
+  '批记录表单不再作为默认左侧配置项显示'
 )
 
 assert.ok(
@@ -28,18 +28,22 @@ assert.ok(
   '表单槽位必须继续保留为独立字段，不能替代批记录表单'
 )
 
-const bindingStatusKeysMatch = component.match(
-  /const ROUTE_NODE_BINDING_STATUS_FIELD_KEYS = new Set<RouteProcessSettingColumnKey>\(\[([\s\S]*?)\]\)/
+const hiddenKeysMatch = component.match(
+  /const PROCESS_DETAIL_HIDDEN_FIELD_KEYS = new Set<RouteProcessSettingColumnKey>\(\[([\s\S]*?)\]\)/
 )
-assert.ok(bindingStatusKeysMatch, '流转关系图必须声明触发红绿边框的配置项集合')
-assert.ok(
-  bindingStatusKeysMatch[1].includes("'batchRecordFormNames'"),
-  '点击批记录表单 item 时必须触发关系图节点红绿边框'
+assert.ok(hiddenKeysMatch, '流转关系图必须声明隐藏配置项集合')
+for (const key of ['batchRecordFormNames', 'formSlots']) {
+  assert.ok(hiddenKeysMatch[1].includes(`'${key}'`), `${key} 必须隐藏`)
+}
+assert.match(
+  component,
+  /const PROCESS_DETAIL_FIELD_KEYS[\s\S]*!PROCESS_DETAIL_HIDDEN_FIELD_KEYS.has\(key\)/,
+  '默认配置、已保存配置和添加下拉必须排除隐藏字段'
 )
 assert.match(
   component,
-  /fieldKey === 'batchRecordFormNames'[\s\S]*isRouteNodeBatchRecordConfigured\(node\)/,
-  '批记录表单红绿边框必须只判断正式批记录报表绑定状态'
+  /const selectedProcessDetailFields = computed\([\s\S]*?\.filter\(\(key\) => !PROCESS_DETAIL_HIDDEN_FIELD_KEYS.has\(key as RouteProcessSettingColumnKey\)\)/,
+  '只读显示全部字段时也必须排除隐藏配置项'
 )
 
 console.log('PASS: MES route flow batch record item restore static contract')

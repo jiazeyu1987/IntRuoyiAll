@@ -37,13 +37,25 @@
           </el-select>
           <el-button :disabled="busy" :loading="listLoading" @click="refresh">刷新</el-button>
         </div>
+        <div v-if="loaded" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+          <span
+            >{{ loaded.lifecycleStatus === 'DRAFT' ? '草稿版本 ID' : '所选正式版本 ID' }}：{{
+              loaded.publishedVersionId
+            }}</span
+          >
+          <el-button :disabled="busy" @click="copyVersionId">复制版本 ID</el-button>
+        </div>
         <div class="common-regulation-page__actions">
           <el-button v-hasPermi="['mes:qc-template:update']" :disabled="busy" @click="openParser">
             导入通用
           </el-button>
           <el-button v-if="draft" :disabled="busy" @click="copyCode">复制编号</el-button>
-          <el-button v-if="editable" :disabled="busy" :loading="saving" @click="saveDraft">保存草稿</el-button>
-          <el-button v-if="editable" type="primary" :disabled="busy" @click="previewPublish">发布</el-button>
+          <el-button v-if="editable" :disabled="busy" :loading="saving" @click="saveDraft"
+            >保存草稿</el-button
+          >
+          <el-button v-if="editable" type="primary" :disabled="busy" @click="previewPublish"
+            >发布</el-button
+          >
         </div>
       </div>
       <el-alert
@@ -399,6 +411,16 @@ async function refresh() {
     error.value = '规程目录加载失败：' + errorMessage(cause)
   } finally {
     listLoading.value = false
+  }
+}
+async function copyVersionId() {
+  if (!loaded.value) return
+  try {
+    if (!navigator.clipboard?.writeText) throw new Error('当前浏览器不支持剪贴板写入')
+    await navigator.clipboard.writeText(String(loaded.value.publishedVersionId))
+    ElMessage.success('所选版本 ID 已复制')
+  } catch (cause) {
+    ElMessage.error('复制失败：' + errorMessage(cause))
   }
 }
 async function copyCode() {

@@ -70,9 +70,10 @@
     <el-table v-loading="loading" :data="list" :stripe="true" :show-overflow-tooltip="true">
       <el-table-column label="方案编码" align="center" prop="code" min-width="160">
         <template #default="scope">
-          <el-button link type="primary" @click="openForm('detail', scope.row.id)">
+          <el-button v-if="checkPermi(['mes:wm-stock-taking-plan:query'])" link type="primary" @click="openForm('detail', scope.row.id)">
             {{ scope.row.code }}
           </el-button>
+          <span v-else>{{ scope.row.code }}</span>
         </template>
       </el-table-column>
       <el-table-column label="方案名称" align="center" prop="name" min-width="160" />
@@ -168,6 +169,7 @@
 </template>
 
 <script setup lang="ts">
+import { checkPermi } from '@/utils/permission'
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { DICT_TYPE, getIntDictOptions } from '@/utils/dict'
 import { dateFormatter } from '@/utils/formatTime'

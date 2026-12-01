@@ -1424,6 +1424,8 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 .setMeasuredValue(detail.getMeasuredValue())
                 .setItemResult(detail.getItemResult())
                 .setJudgement(detail.getJudgement())
+                .setSelectedEquipmentId(detail.getSelectedEquipmentId())
+                .setSelectedEquipmentCode(detail.getSelectedEquipmentCode())
                 .setSelectedEquipmentName(detail.getSelectedEquipmentName())
                 .setSelectedEquipmentNumber(detail.getSelectedEquipmentNumber());
     }
@@ -1669,6 +1671,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 if (submittedSnapshot == null || submittedSnapshot.items().isEmpty()) {
                     throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrderId);
                 }
+                submittedSnapshot.items().forEach(item -> item.setPqcTaskId(task.getId()).setSubmittedEventId(task.getSubmittedEventId()));
                 this.submittedItems.addAll(submittedSnapshot.items());
                 submittedInspectionQuantity = submittedSnapshot.inspectionQuantity();
                 submittedScrapQuantity = submittedSnapshot.scrapQuantity();

@@ -288,6 +288,8 @@ public class MesTeamLeaderActiveOrderDetail {
     @Data
     @Accessors(chain = true)
     public static class PqcSubmissionItemDetail {
+        private Long pqcTaskId;
+        private Long submittedEventId;
         private Long aggregateDetailId;
         private Integer sampleNo;
         private String itemCode;
@@ -297,6 +299,8 @@ public class MesTeamLeaderActiveOrderDetail {
         private String measuredValue;
         private String itemResult;
         private String judgement;
+        private Long selectedEquipmentId;
+        private String selectedEquipmentCode;
         private String selectedEquipmentName;
         private String selectedEquipmentNumber;
     }

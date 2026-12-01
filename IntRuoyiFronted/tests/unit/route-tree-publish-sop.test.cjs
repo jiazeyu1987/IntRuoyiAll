@@ -71,3 +71,35 @@ test('new process details display attachment names without URLs or internal chan
   assert.equal(row.after.SOP附件, '指导书.pdf')
   assert.doesNotMatch(JSON.stringify(row.after), /admin-api|craftChangeId|sopFileUrl/)
 })
+
+test('attachment comparison renders readable file names and explicit empty state', async () => {
+  const { renderToString } = require('vue/server-renderer')
+  const matrix = { exports: {} }
+  vm.runInNewContext(transpile(fs.readFileSync(path.resolve(__dirname,
+    '../../src/views/mes/pro/route/routeTreePublishMatrix.ts'), 'utf8')), matrix)
+  const component = { exports: {} }
+  vm.runInNewContext(transpile(compileScript(descriptor, { id: 'sop-preview', inlineTemplate: true }).content), {
+    exports: component.exports,
+    require: name => {
+      if (name === 'vue') return vue
+      if (name === '@/utils/fileName') return fileNames.exports
+      if (name === './routeTreePublishMatrix') return matrix.exports
+      if (name === '@/components/BusinessData/ReadableData.vue') return { default: () => {
+        throw new Error('SOP attachments must render directly instead of the generic data table')
+      } }
+      throw new Error(`Unexpected dependency: ${name}`)
+    }
+  })
+  const passThrough = (_, { slots }) => slots.default?.()
+  const app = vue.createSSRApp(component.exports.default, {
+    preview: { changes: [nodeChange(null, sop('模拟SOP-仅测试.png'))], affected: [], blockers: [] },
+    reason: '', readOnly: true
+  })
+  for (const name of ['el-collapse', 'el-collapse-item', 'el-alert', 'el-table-column',
+    'el-tag', 'el-table', 'el-input', 'el-form-item']) app.component(name, passThrough)
+  const html = await renderToString(app)
+  assert.match(html, /未上传附件/)
+  assert.match(html, /附件名称：模拟SOP-仅测试\.png/)
+  assert.match(html, /工序结构 \/ 粗洗工序 \/ SOP附件/)
+  assert.doesNotMatch(html, /admin-api|%E[0-9A-F]|记录内容|修改后配置|sopFileUrl/)
+})

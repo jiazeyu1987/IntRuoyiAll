@@ -146,7 +146,7 @@ public class ErpKingdeeProductionReplenishmentListServiceImpl
         var total = new ErpKingdeeProductionReplenishmentListSyncResult();
         if (!Boolean.TRUE.equals(checkpoint.getExhausted())) {
             productionReplenishmentListClient.forEachAfter(properties, start, end, recent,
-                    checkpoint.getCursor() == null ? 0 : Long.parseLong(checkpoint.getCursor()),
+                    checkpoint.getCursorJson() == null ? 0 : Long.parseLong(checkpoint.getCursorJson()),
                     bill -> total.add(syncReplenishmentLists(List.of(bill), recent, true)));
             checkpoints.finish(runId);
         }

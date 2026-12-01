@@ -171,7 +171,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
         var checkpoint = checkpoints.open(runId, fingerprint, skip ? "WINDOW_SKIP" : "FULL_UPDATE");
         var total = new MesKingdeeProductionOrderSyncResult();
         if (Boolean.TRUE.equals(checkpoint.getExhausted())) return total;
-        productionOrderClient.streamCompleteOrders(properties, start, end, checkpoint.getCursor(), (fid, lines) -> {
+        productionOrderClient.streamCompleteOrders(properties, start, end, checkpoint.getCursorJson(), (fid, lines) -> {
             var outcome = itemExecutor.executeAndAdvance(fid, lines.get(0).getBillNo(), "SAVE",
                     () -> syncProductionOrderBill(properties, lines, false, skip),
                     one -> ErpKingdeeSyncRunResult.success(null, one.getCreatedCount(),

@@ -26,7 +26,7 @@
         <el-scrollbar class="route-tree__sidebar-body">
           <el-tree :key="expansionCacheKey" ref="treeRef" :data="tree" node-key="id" :props="{ label: 'name' }"
             :current-node-key="selected?.id"
-            :default-expanded-keys="expandedNodeKeys"
+            :default-expanded-keys="expandedTreeNodeKeys"
             :filter-node-method="filterNode" highlight-current :default-expand-all="false" :auto-expand-parent="false" :expand-on-click-node="false"
             @node-expand="saveNodeExpansion($event, true)" @node-collapse="saveNodeExpansion($event, false)"
             @node-click="selected = $event" :empty-text="searchEmptyText">
@@ -198,6 +198,11 @@ const expansionCacheKey = computed(() => {
   return userId ? `mes:route-tree:expanded:${getTenantId()}:${getVisitTenantId() ?? getTenantId()}:${userId}` : undefined
 })
 const expandedNodeKeys = ref<string[]>([])
+// 缓存统一存字符串；树组件严格比较编号，恢复时使用当前节点编号的原始类型。
+const expandedTreeNodeKeys = computed(() => {
+  const keys = new Set(expandedNodeKeys.value)
+  return rows.value.filter(row => row.id != null && keys.has(String(row.id))).map(row => row.id!)
+})
 const collapseOnNextClick = ref(true)
 watch(expansionCacheKey, key => {
   expandedNodeKeys.value = []

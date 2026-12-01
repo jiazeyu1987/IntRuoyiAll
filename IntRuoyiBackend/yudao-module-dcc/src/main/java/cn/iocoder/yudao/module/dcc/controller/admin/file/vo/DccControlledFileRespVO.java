@@ -8,6 +8,9 @@ import java.util.List;
 
 @Data
 public class DccControlledFileRespVO {
+
+    @io.swagger.v3.oas.annotations.media.Schema(description = "Whether this associated controlled file detail is readable by the current user")
+    private Boolean canReadDetail;
     /** A fixed reference occupies one row of the same database-paged folder list. */
     private cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationContracts.ReferenceListView referenceProjection;
     /** Server digest of this exact saved ordinary-attachment manifest; never a client-supplied digest. */

@@ -20,6 +20,9 @@ import java.time.LocalDateTime;
 @ExcelIgnoreUnannotated
 public class CrmProductRespVO implements VO {
 
+    @Schema(description = "当前用户是否可读取详情")
+    private Boolean canReadDetail;
+
     @Schema(description = "产品编号", example = "20529")
     @ExcelProperty("产品编号")
     private Long id;

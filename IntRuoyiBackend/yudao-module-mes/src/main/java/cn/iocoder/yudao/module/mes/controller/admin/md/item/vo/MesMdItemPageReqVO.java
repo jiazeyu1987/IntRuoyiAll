@@ -23,6 +23,15 @@ public class MesMdItemPageReqVO extends PageParam {
     @Schema(description = "物料名称", example = "螺丝")
     private String name;
 
+    @Schema(description = "产品名称包含的全部关键词，以空白分隔")
+    private String nameWords;
+
+    @Schema(description = "产品编码包含的全部关键词，以空白分隔")
+    private String codeWords;
+
+    @Schema(description = "产品备注包含的全部关键词，以空白分隔")
+    private String remarkWords;
+
     @Schema(description = "物料分类编号", example = "1")
     private Long itemTypeId;
 

@@ -11,7 +11,11 @@
     >
       <template #default>
         <div class="route-edit-page__error-content">
-          <span>请从工艺流程列表选择有效路线后再进入编辑。</span>
+          <span v-if="routeIdInvalidError">请从工艺流程列表选择有效路线后再进入编辑。</span>
+          <span v-else>请根据上述错误处理后重新加载。</span>
+          <el-button v-if="!routeIdInvalidError" type="primary" @click="loadRoute">
+            重新加载
+          </el-button>
           <el-button type="primary" link @click="handleBackToList">
             <Icon icon="ep:arrow-left" class="mr-5px" />
             返回

@@ -140,6 +140,31 @@ public class MesProEdhrBatchExecutionController {
         return success(batchExecutionService.get(id));
     }
 
+    @Resource
+    private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesReleasedRecordCorrectionService releasedCorrections;
+
+    @PostMapping("/released-parameter")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query') and @ss.hasPermission('mes:pro-edhr-release:approve')")
+    public CommonResult<Boolean> correctReleasedParameter(
+            @Valid @RequestBody cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesReleasedParameterService.Change change) {
+        releasedCorrections.change(new cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesReleasedRecordCorrectionService.Change(
+                change.batchId(),change.fieldKey(),change.revision(),change.value(),change.reason(),change.password()));
+        return success(true);
+    }
+
+    @GetMapping("/released-corrections")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query')")
+    public CommonResult<List<cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesReleasedRecordCorrectionService.FieldView>> getReleasedCorrections(@RequestParam("batchId") Long batchId) {
+        return success(releasedCorrections.list(batchId));
+    }
+
+    @PostMapping("/released-corrections")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query') and @ss.hasPermission('mes:pro-edhr-release:approve')")
+    public CommonResult<Boolean> correctReleasedRecord(@Valid @RequestBody cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesReleasedRecordCorrectionService.Change change) {
+        releasedCorrections.change(change);
+        return success(true);
+    }
+
     @GetMapping("/active-order-detail")
     @Operation(summary = "查看批次关联活跃订单详情")
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query')")
@@ -149,8 +174,9 @@ public class MesProEdhrBatchExecutionController {
         MesTeamLeaderActiveOrderDetail detail = activeOrderId != null
                 ? batchActiveOrderDetailService.getDetailByActiveOrderId(activeOrderId)
                 : batchActiveOrderDetailService.getDetail(batchExecutionId);
-        return success(MesProcessPoolTeamLeaderController.toActiveOrderDetailRespVO(
-                detail));
+        var view = MesProcessPoolTeamLeaderController.toActiveOrderDetailRespVO(detail);
+        if (activeOrderId == null && batchExecutionId != null) releasedCorrections.present(batchExecutionId, view);
+        return success(view);
     }
 
     @GetMapping("/active-order-production-material-lists")

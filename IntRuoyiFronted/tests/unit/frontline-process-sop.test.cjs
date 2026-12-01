@@ -132,6 +132,37 @@ test('file service errors stay visible instead of becoming an unbound state', as
   state.closeProductionSop()
 })
 
+test('metadata failure keeps the dialog closed until SOP is explicitly opened', async () => {
+  const state = setup({ metadata: async () => { throw new Error('读取失败') } })
+  await tick()
+  assert.equal(state.productionSopLoadError.value, '读取失败')
+  assert.equal(state.productionSopLoading.value, false)
+  assert.equal(state.productionSopDialogOpen.value, false)
+  assert.equal(state.downloads.length, 0)
+  await state.openProductionSop()
+  assert.equal(state.productionSopDialogOpen.value, true)
+  assert.equal(state.productionSopLoadError.value, '读取失败')
+  assert.equal(state.downloads.length, 0)
+  state.closeProductionSop()
+})
+
+test('closing the dialog during a retry prevents a late failure from reopening it', async () => {
+  const retry = deferred()
+  let attempts = 0
+  const state = setup({ metadata: () => ++attempts === 1
+    ? Promise.reject(new Error('首次读取失败')) : retry.promise })
+  await tick()
+  await state.openProductionSop()
+  state.productionSopRefreshKey.value += 1
+  await tick()
+  state.closeProductionSop()
+  retry.reject(new Error('重试失败'))
+  await tick()
+  assert.equal(state.productionSopDialogOpen.value, false)
+  assert.equal(state.productionSopLoadError.value, '重试失败')
+  assert.equal(state.productionSopLoading.value, false)
+})
+
 test('retrying failed metadata loads and previews the current SOP', async () => {
   let attempts = 0
   const state = setup({ metadata: async ({ processId }) => {
@@ -140,6 +171,7 @@ test('retrying failed metadata loads and previews the current SOP', async () => 
   } })
   await tick()
   assert.equal(state.productionSopLoadError.value, '读取失败')
+  await state.openProductionSop()
   assert.equal(state.productionSopDialogOpen.value, true)
   state.productionSopRefreshKey.value += 1
   await tick()

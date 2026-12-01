@@ -1,15 +1,17 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$script:PortContractVersion = '2026-08-24-branch-runtime-v7'
+$script:PortContractVersion = '2026-11-30-branch-runtime-v8'
 $script:MinimumWorktreeSlot = 1
 $script:LegacyMaximumWorktreeSlot = 19
-$script:MaximumWorktreeSlot = 100
+$script:ExtendedBackendStart = 48516
+$script:MaximumWorktreeSlot = 101 + [int][Math]::Floor((65535 - $script:ExtendedBackendStart - 3) / 4)
 
 function Get-BranchRuntimeProfiles {
     @(
         [pscustomobject]@{
             Name = 'int_main'
+            ExtendedLane = 0
             Branches = @('int_main')
             DefaultForBranch = $true
             FrontendBasePort = 8081
@@ -35,6 +37,7 @@ function Get-BranchRuntimeProfiles {
         },
         [pscustomobject]@{
             Name = 'int_batch'
+            ExtendedLane = 1
             Branches = @('int_batch')
             DefaultForBranch = $true
             FrontendBasePort = 8041
@@ -60,6 +63,7 @@ function Get-BranchRuntimeProfiles {
         },
         [pscustomobject]@{
             Name = 'int_shedule'
+            ExtendedLane = 2
             Branches = @('int_shedule', 'int_schedule')
             DefaultForBranch = $true
             FrontendBasePort = 8021
@@ -85,6 +89,7 @@ function Get-BranchRuntimeProfiles {
         },
         [pscustomobject]@{
             Name = 'int_qms'
+            ExtendedLane = 3
             Branches = @('int_qms')
             DefaultForBranch = $true
             FrontendBasePort = 8061
@@ -167,7 +172,7 @@ function Assert-BranchRuntimePortRegistryContract {
     }
 
     $registryContractVersion = [string]$contractProperty.Value
-    if ($registryContractVersion -ne $script:PortContractVersion) {
+    if ($registryContractVersion -notin @($script:PortContractVersion, '2026-08-24-branch-runtime-v7')) {
         throw "Worktree port registry contract version mismatch for '$RegistryPath': expected '$script:PortContractVersion', got '$registryContractVersion'."
     }
 }
@@ -475,10 +480,14 @@ function Get-BranchRuntimePorts {
         $seventhExtendedOffset = $Slot - 81
         $frontendPort = $Profile.SeventhExtendedFrontendStartPort + $seventhExtendedOffset
         $backendPort = $Profile.SeventhExtendedBackendStartPort + $seventhExtendedOffset
-    } else {
+    } elseif ($Slot -le 100) {
         $eighthExtendedOffset = $Slot - 91
         $frontendPort = $Profile.EighthExtendedFrontendStartPort + $eighthExtendedOffset
         $backendPort = $Profile.EighthExtendedBackendStartPort + $eighthExtendedOffset
+    } else {
+        $offset = 4 * ($Slot - 101) + $Profile.ExtendedLane
+        $frontendPort = 8516 + $offset
+        $backendPort = $script:ExtendedBackendStart + $offset
     }
 
     [pscustomobject]@{

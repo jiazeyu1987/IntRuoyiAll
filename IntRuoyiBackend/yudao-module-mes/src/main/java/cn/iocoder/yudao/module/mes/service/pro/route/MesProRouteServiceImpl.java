@@ -187,6 +187,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     private MesProRouteOwnerPermissionService routeOwnerPermissionService;
     @Resource private org.springframework.beans.factory.ObjectProvider<MesProRouteTreeService> routeTrees;
     @Resource private MesProRouteProjectGuard projectGuard;
+    @Resource private cn.iocoder.yudao.module.mes.service.pro.craft.MesProCraftService craftService;
     @Resource private MesProRouteWorkstationService routeWorkstationService;
     @Resource
     private MesMdAutoCodeRecordService autoCodeRecordService;
@@ -387,6 +388,21 @@ public class MesProRouteServiceImpl implements MesProRouteService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public Long copyConfirmedRoute(Long sourceRouteId, Long sourceRouteVersionId, String targetCode,
+                                   String targetName, Long dccProjectCodeId) {
+        // 与正式版本发布共用租户工艺锁，核对到复制完成期间禁止来源升版或修改投影。
+        craftService.lockCatalog();
+        MesProRouteVersionDO active = routeVersionMapper.selectActiveByRouteId(sourceRouteId);
+        if (sourceRouteVersionId == null || active == null
+                || !Objects.equals(sourceRouteVersionId, active.getId())) {
+            throw cn.iocoder.yudao.module.mes.service.pro.craft.MesProCraftParameters.invalid(
+                    "源生效版本已变化或不存在，请关闭后重新打开复制窗口，确认来源版本后再复制");
+        }
+        return copyRoute(sourceRouteId, targetCode, targetName, dccProjectCodeId);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public Long copyRoute(Long sourceRouteId, String targetCode, String targetName, Long dccProjectCodeId) {
         projectGuard.requireAvailable(dccProjectCodeId, null);
         MesProRouteDO sourceRoute = validateRouteExists(sourceRouteId);
@@ -423,8 +439,10 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         routeProcessFlowService.copyGraph(sourceRouteId, targetRoute.getId(), copiedRouteProcessIds);
         // 先冻结副本流程图；V1 生效后的读取会从该快照取得 SOP 绑定。
         JSONObject initialConfigs = new JSONObject(true);
-        initialConfigs.put(FLOW_GRAPH_KEY, JSON.parseObject(MesProRouteVersionSnapshotIdentityWriter
-                .toSnapshotJson(routeProcessFlowService.getGraph(targetRoute.getId()))));
+        JSONObject copiedGraph = JSON.parseObject(MesProRouteVersionSnapshotIdentityWriter
+                .toSnapshotJson(routeProcessFlowService.getGraph(targetRoute.getId())));
+        inheritCopiedSopBindings(copiedGraph, sourceVersion, copiedRouteProcessIds);
+        initialConfigs.put(FLOW_GRAPH_KEY, copiedGraph);
         MesProRouteVersionDO targetVersion = createRouteVersion(targetRoute, "V1",
                 sourceVersion == null ? null : sourceVersion.getId(),
                 Boolean.TRUE, ROUTE_VERSION_STATUS_ACTIVE, initialConfigs);
@@ -443,6 +461,40 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         deviceIdentitySnapshots.captureCreated(routeVersionMapper.selectById(targetVersion.getId()));
         registerActiveVersionRef(targetVersion);
         return targetRoute.getId();
+    }
+
+    private void inheritCopiedSopBindings(JSONObject copiedGraph, MesProRouteVersionDO sourceVersion,
+                                           Map<Long, Long> copiedRouteProcessIds) {
+        if (sourceVersion == null && copiedRouteProcessIds.isEmpty()) return;
+        JSONObject configs = extractConfigSnapshots(sourceVersion);
+        JSONObject sourceGraph = configs == null ? null : configs.getJSONObject(FLOW_GRAPH_KEY);
+        if (sourceGraph == null || !(sourceGraph.get("nodes") instanceof JSONArray sourceNodes)
+                || !(copiedGraph.get("nodes") instanceof JSONArray targetNodes)
+                || sourceNodes.size() != copiedRouteProcessIds.size()
+                || targetNodes.size() != copiedRouteProcessIds.size()) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, sourceVersion.getId());
+        }
+        // 发布会重建关联 ID，正式节点按排序和工序身份对应到当前投影。
+        Map<Integer, JSONObject> bySort = new HashMap<>();
+        for (Object value : sourceNodes) {
+            if (!(value instanceof JSONObject node) || node.getInteger("sort") == null
+                    || bySort.putIfAbsent(node.getInteger("sort"), node) != null
+                    || !node.containsKey("sopFileUrl")
+                    || (node.get("sopFileUrl") != null && !(node.get("sopFileUrl") instanceof String))) {
+                throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, sourceVersion.getId());
+            }
+        }
+        Set<Long> seen = new java.util.HashSet<>();
+        for (Object value : targetNodes) {
+            JSONObject target = (JSONObject) value;
+            JSONObject source = bySort.remove(target.getInteger("sort"));
+            Long targetId = target.getLong("routeProcessId");
+            if (!copiedRouteProcessIds.containsValue(targetId) || !seen.add(targetId) || source == null
+                    || !Objects.equals(source.getLong("processId"), target.getLong("processId"))) {
+                throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, sourceVersion.getId());
+            }
+            target.put("sopFileUrl", source.get("sopFileUrl"));
+        }
     }
 
     private void copyRouteFlowConfigs(Long sourceRouteId, Long targetRouteId, Map<Long, Long> copiedRouteProcessIds) {

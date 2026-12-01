@@ -101,7 +101,7 @@ public class MesKingdeeProductionMaterialListSyncServiceImpl implements MesKingd
             };
             if (!Boolean.TRUE.equals(checkpoint.getExhausted())) {
                 client.forEachProductionMaterialListPage(properties, windowStart, run.getWindowEndTime(),
-                        checkpoint.getCursor(), consumer);
+                        checkpoint.getCursorJson(), consumer);
             }
             checkpointService.finish(runId);
         } catch (RuntimeException failure) {

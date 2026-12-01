@@ -15,8 +15,8 @@ export interface SimpleParserRequest {
   recognitionJson: Record<string, unknown>
   processSelections: Array<{
     processIndex: number
-    processId?: number
-    craftSelections: Array<{ groupIndex: number; craftId: number }>
+    processId?: number | string
+    craftSelections: Array<{ groupIndex: number; craftId: number | string }>
   }>
   previewToken?: string
 }
@@ -53,6 +53,7 @@ export interface SimpleParserResult {
   blockers: string[]
   warnings?: string[]
   unmatchedMaterials?: string[]
+  materialNotices?: string[]
   materialRows?: Array<{
     processIndex: number
     direction: 'inputs' | 'outputs'
@@ -72,7 +73,7 @@ export interface SimpleParserResult {
 
 const base = '/mes/pro/batch-record-report/simple-parser'
 export interface SimpleParserReuseCandidate {
-  processId: number
+  processId: number | string
   code: string
   name: string
   productName?: string
@@ -81,7 +82,7 @@ export interface SimpleParserReuseCandidate {
   groups: Array<{
     groupIndex: number
     parameters: Array<{ parameterName: string; standardText: string; unit?: string }>
-    crafts: Array<{ id: number; code: string; name: string }>
+    crafts: Array<{ id: number | string; code: string; name: string }>
   }>
 }
 export interface SimpleParserReuseMatch {

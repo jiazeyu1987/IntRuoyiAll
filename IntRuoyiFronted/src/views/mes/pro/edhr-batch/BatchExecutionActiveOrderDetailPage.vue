@@ -15,6 +15,7 @@
           </el-button>
         </el-tooltip>
         <div class="market-release-readonly">
+        <ReleasedCorrectionPanel v-if="hasBatchExecutionId" :batch-id="batchExecutionId" :active-order-id="detail?.activeOrderId" :read-only="marketReleaseReadOnly" @saved="loadDetail" />
         <ActiveOrderSubmissionDetailPanel
           :detail="detail"
           :production-material-lists="productionMaterialLists"
@@ -23,6 +24,7 @@
           :loading="loading"
           :error="error"
           :read-only="marketReleaseReadOnly"
+          :released-batch-id="batchExecutionId"
           :initial-active-tab="initialActiveTab"
           audit-scope-type="BATCH"
           :audit-scope-id="auditDetailQuery"
@@ -47,6 +49,7 @@ import { getMarketReleaseAccess } from '@/api/mes/pro/edhr/marketReleaseHandover
 import { ElMessage } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import ActiveOrderSubmissionDetailPanel from '@/views/mes/pro/processpool/components/ActiveOrderSubmissionDetailPanel.vue'
+import ReleasedCorrectionPanel from '@/views/mes/pro/processpool/components/ReleasedCorrectionPanel.vue'
 import ActiveOrderDetailLayout from '@/views/mes/pro/processpool/components/ActiveOrderDetailLayout.vue'
 import BatchReverseTracePanel from './components/BatchReverseTracePanel.vue'
 import WorkflowInteractionLog from '@/views/mes/pro/processpool/components/WorkflowInteractionLog.vue'
@@ -199,6 +202,8 @@ const goBack = async () => {
 watch(
   () => [route.query.batchExecutionId, route.query.activeOrderId, route.query.from],
   () => {
+    marketReleaseReadOnly.value = true
+    void refreshMarketReleaseAccess()
     void loadDetail()
   }
 )

@@ -33,9 +33,12 @@
       <el-table-column type="selection" width="55" v-if="queryParams.contactId" />
       <el-table-column label="商机名称" fixed="left" align="center" prop="name">
         <template #default="scope">
-          <el-link type="primary" :underline="false" @click="openDetail(scope.row.id)">
+          <el-link v-if="(scope.row.id != null && (scope.row.canReadDetail === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmBusinessDetail', params: { id: scope.row.id } }, 'crm:business:query')))" type="primary" :underline="false" @click="scope.row.canReadDetail === true && openDetail(scope.row.id)">
             {{ scope.row.name }}
           </el-link>
+          <span v-else>
+            {{ scope.row.name }}
+          </span>
         </template>
       </el-table-column>
       <el-table-column
@@ -67,6 +70,8 @@
   />
 </template>
 <script setup lang="ts">
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
+
 import * as BusinessApi from '@/api/crm/business'
 import * as ContactApi from '@/api/crm/contact'
 import BusinessForm from './../BusinessForm.vue'
@@ -137,6 +142,7 @@ const openForm = () => {
 /** 打开联系人详情 */
 const { push } = useRouter()
 const openDetail = (id: number) => {
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'CrmBusinessDetail', params: { id: id } }, 'crm:business:query'))) return
   push({ name: 'CrmBusinessDetail', params: { id } })
 }
 
@@ -183,4 +189,6 @@ watch(
   },
   { immediate: true, deep: true }
 )
+
+const businessLinkRouter = useRouter()
 </script>

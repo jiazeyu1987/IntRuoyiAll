@@ -384,15 +384,6 @@
               <Icon icon="ep:plus" />
             </el-button>
           </div>
-          <RouteProcessSopEditor
-            v-if="selectedNode"
-            :key="`${props.routeId}:${props.routeVersionEditContext?.routeVersionId}:${selectedNode.routeProcessId}`"
-            :file-url="selectedNode.sopFileUrl"
-            :editable="canEditProcessSop"
-            :disabled="loading || saving || props.submitting"
-            @change="setSelectedProcessSop"
-            @uploading="sopUploading = $event"
-          />
           <el-empty
             v-if="selectedProcessDetailFields.length === 0"
             :image-size="38"
@@ -430,7 +421,7 @@
                 </button>
               </div>
               <el-button
-                v-if="field.key !== 'lossReasons'"
+                v-if="field.key !== 'lossReasons' && field.key !== 'sopFileUrl'"
                 :disabled="processDetailInterestMutationDisabled"
                 circle
                 data-flow-action="remove-process-detail-field"
@@ -978,6 +969,21 @@
               <span>字段来源</span>
               <strong>{{ selectedProcessDetailFieldSource }}</strong>
             </div>
+            <RouteProcessSopEditor
+              v-if="selectedNode"
+              v-show="selectedProcessDetailField.key === 'sopFileUrl'"
+              :key="`${props.routeId}:${props.routeVersionEditContext?.routeVersionId}:${selectedNode.routeProcessId}`"
+              class="route-flow-graph-designer__selected-detail-editor"
+              data-flow-field-editor="sopFileUrl"
+              :route-id="props.routeId"
+              :route-version-id="props.routeVersionEditContext?.routeVersionId || props.activeRouteVersionId"
+              :route-process-id="selectedNode.routeProcessId"
+              :file-url="selectedNode.sopFileUrl"
+              :editable="canEditProcessSop"
+              :disabled="loading || saving || props.submitting"
+              @change="setSelectedProcessSop"
+              @uploading="sopUploading = $event"
+            />
             <div
               v-if="selectedProcessDetailField.coverageStatus"
               class="route-flow-graph-designer__selected-field-coverage"
@@ -1052,7 +1058,7 @@
                 </button>
               </div>
             </div>
-            <template v-else>
+            <template v-else-if="selectedProcessDetailField.key !== 'sopFileUrl'">
             <el-skeleton
               v-if="selectedProcessDetailField.loading"
               animated
@@ -2301,7 +2307,7 @@ type RouteFlowVueEdge = Edge<{
   routeEdge?: RouteFlowEdgeVO
   boundaryEdge?: RouteFlowBoundaryEdgeVO
 }>
-type ProcessDetailFieldKey = RouteProcessSettingColumnKey
+type ProcessDetailFieldKey = RouteProcessSettingColumnKey | 'sopFileUrl'
 import { requireRouteProcessId, routeProcessIdKey, sameRouteProcessId } from './routeProcessIdentity'
 type RouteFlowLastSelectionState = {
   routeProcessId: MesRouteId
@@ -2600,9 +2606,11 @@ const PROCESS_DETAIL_STANDALONE_RESOURCE_FIELD_KEYS = new Set<RouteProcessSettin
 ])
 const PROCESS_DETAIL_HIDDEN_FIELD_KEYS = new Set<RouteProcessSettingColumnKey>([
   'shiftCapacity',
-  'resourceStatus'
+  'resourceStatus',
+  'batchRecordFormNames',
+  'formSlots'
 ])
-const PROCESS_DETAIL_EDITABLE_FIELD_KEYS = new Set<RouteProcessSettingColumnKey>([
+const PROCESS_DETAIL_EDITABLE_FIELD_KEYS = new Set<ProcessDetailFieldKey>([
   'productionQuantityFactor',
   'productionProcessConfig',
   'lossReasons',
@@ -2614,7 +2622,7 @@ const PROCESS_DETAIL_EDITABLE_FIELD_KEYS = new Set<RouteProcessSettingColumnKey>
   'batchRecordFormNames',
   FORM_SLOT_AGGREGATE_FIELD_KEY
 ])
-const ROUTE_NODE_BINDING_STATUS_FIELD_KEYS = new Set<RouteProcessSettingColumnKey>([
+const ROUTE_NODE_BINDING_STATUS_FIELD_KEYS = new Set<ProcessDetailFieldKey>([
   FORM_SLOT_AGGREGATE_FIELD_KEY,
   'batchRecordFormNames',
   'productionQuantityFactor',
@@ -2677,12 +2685,14 @@ const BATCH_RECORD_ATTACHMENT_DEFAULT_ITEMS = [
 const BATCH_RECORD_ATTACHMENT_SORT_BY_CODE = new Map<string, number>(
   BATCH_RECORD_ATTACHMENT_DEFAULT_ITEMS.map((item) => [item.attachmentCode, item.sort])
 )
-const PROCESS_DETAIL_FIELD_KEYS: ProcessDetailFieldKey[] = routeProcessSettingsDefaultColumns.map(
-  (column) => column.key as RouteProcessSettingColumnKey
-)
-  .filter((key): key is ProcessDetailFieldKey => isRouteProcessSettingsDetailColumnKey(key))
-  .filter((key) => !PROCESS_DETAIL_STANDALONE_RESOURCE_FIELD_KEYS.has(key))
-  .filter((key) => !PROCESS_DETAIL_HIDDEN_FIELD_KEYS.has(key))
+const PROCESS_DETAIL_FIELD_KEYS: ProcessDetailFieldKey[] = [
+  ...routeProcessSettingsDefaultColumns
+    .map((column) => column.key as RouteProcessSettingColumnKey)
+    .filter((key) => isRouteProcessSettingsDetailColumnKey(key))
+    .filter((key) => !PROCESS_DETAIL_STANDALONE_RESOURCE_FIELD_KEYS.has(key))
+    .filter((key) => !PROCESS_DETAIL_HIDDEN_FIELD_KEYS.has(key)),
+  'sopFileUrl'
+]
 const PROCESS_DETAIL_FIELD_KEY_SET = new Set<string>(PROCESS_DETAIL_FIELD_KEYS)
 const DEFAULT_PROCESS_DETAIL_FIELD_KEYS: ProcessDetailFieldKey[] = [
   'sort',
@@ -2691,15 +2701,14 @@ const DEFAULT_PROCESS_DETAIL_FIELD_KEYS: ProcessDetailFieldKey[] = [
   'workstation',
   'productionProcessConfig',
   'lossReasons',
-  'batchRecordFormNames',
   'inputMaterialIds',
   'outputMaterialIds',
   'deviceParameters'
 ].filter((key): key is ProcessDetailFieldKey => PROCESS_DETAIL_FIELD_KEY_SET.has(key))
 const REQUIRED_PROCESS_DETAIL_FIELD_KEYS: ProcessDetailFieldKey[] = [
+  'sopFileUrl',
   'productionProcessConfig',
   'lossReasons',
-  'batchRecordFormNames',
   'inputMaterialIds',
   'outputMaterialIds',
   'deviceParameters'
@@ -5338,6 +5347,12 @@ const processDetailFieldOptions = computed<ProcessDetailFieldOption[]>(() => {
   const attributeLoading = selectedProcessAttributesLoading.value
   return [
     {
+      key: 'sopFileUrl',
+      label: 'SOP',
+      value: node?.sopFileUrl,
+      links: []
+    },
+    {
       key: 'sort',
       label: getRouteProcessSettingColumnLabel('sort', '序号'),
       value: routeProcess?.sort ?? node?.sort,
@@ -5477,6 +5492,7 @@ const selectedProcessDetailField = computed(() =>
 )
 const getProcessDetailFieldSourceLabel = (fieldKey?: ProcessDetailFieldKey) => {
   if (!fieldKey) return '-'
+  if (fieldKey === 'sopFileUrl') return '当前版本工序附件'
   if (fieldKey === 'deviceParameters') {
     return routeProcessDeviceParameterConfig.value?.craftId ? '工艺库' : '流程参数配置'
   }
@@ -5517,6 +5533,7 @@ const selectedProcessDetailFields = computed(() =>
   (routeFlowWriteControlsDisabled.value && showAllReadOnlyProcessFields.value
     ? processDetailFieldOptions.value.map((field) => field.key)
     : selectedProcessDetailFieldKeys.value)
+    .filter((key) => !PROCESS_DETAIL_HIDDEN_FIELD_KEYS.has(key as RouteProcessSettingColumnKey))
     .map((key) => processDetailFieldOptionMap.value.get(key))
     .filter((field): field is ProcessDetailFieldOption => Boolean(field))
 )

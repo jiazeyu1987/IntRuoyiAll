@@ -2,6 +2,10 @@ import request from '@/config/axios'
 import { TransferReqVO } from '@/api/crm/permission'
 
 export interface ContractVO {
+  canReadDetail?: boolean
+  canReadCustomer?: boolean
+  canReadBusiness?: boolean
+  canReadSignContact?: boolean
   id: number
   name: string
   no: string

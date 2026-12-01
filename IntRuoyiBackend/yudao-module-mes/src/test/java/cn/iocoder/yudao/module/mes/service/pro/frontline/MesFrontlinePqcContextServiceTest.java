@@ -199,6 +199,7 @@ class MesFrontlinePqcContextServiceTest {
     private boolean selfSubmission;
     private boolean explicitUnboundEquipment;
     private boolean currentEquipmentConfigured;
+    private boolean selectBoundCommonEquipment;
     private boolean missingLockedSnapshot;
     private String lockedSnapshotOverride;
     private boolean legacyUnboundEquipment;
@@ -292,6 +293,22 @@ class MesFrontlinePqcContextServiceTest {
         verify(signatureService, never()).validatePqcSubmitSignature(any(), any());
         verify(eventService, never()).createPqcInspectionEvent(any());
         verify(pqcTaskMapper, never()).updateSubmittedIfPending(anyLong(), any(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void shouldKeepBoundCommonSnapshotEquipmentWhenDynamicConfigIsEmpty() throws Exception {
+        var item = new MesFrontlinePqcProcessRespVO.PqcInspectionItem();
+        item.setItemCode("COMMON-BOUND");
+        var equipment = new MesFrontlinePqcProcessRespVO.PqcEquipmentOption();
+        equipment.setEquipmentId(7L);
+        equipment.setEquipmentNumber("EQ-7");
+        item.setEquipmentOptions(List.of(equipment));
+        var method = MesFrontlinePqcContextServiceImpl.class.getDeclaredMethod("applyCurrentEquipmentOptions",
+                Long.class, Long.class, List.class, Map.class);
+        method.setAccessible(true);
+        method.invoke(service, null, 1L, List.of(item), Map.of());
+        assertEquals(true, item.getEquipmentRequired());
+        assertEquals("EQ-7", item.getEquipmentOptions().get(0).getEquipmentNumber());
     }
 
     @BeforeEach
@@ -518,6 +535,124 @@ class MesFrontlinePqcContextServiceTest {
                 eq(commonDccProjectId), eq(commonVersionId), eq(List.of("COMMON-001")));
     }
 
+    @ParameterizedTest
+    @MethodSource("commonProjectIdentities")
+    void lockedCommonQaProjectionPreservesSnapshotBoundEquipment(Long commonDccProjectId) {
+        long commonRegulationId = 7002L;
+        long commonVersionId = 8002L;
+        long commonQaProcessId = 9002L;
+        MesProcessPoolActiveOrderDO activeOrder = activeOrder(ACTIVE_ORDER_ID, WORK_ORDER_ID,
+                LocalDateTime.of(2026, 8, 12, 8, 0));
+        activeOrder.setPqcQaSourceVersionIdsJson("[8001,8002]");
+        when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder);
+        when(workOrderMapper.selectById(WORK_ORDER_ID)).thenReturn(workOrder(WORK_ORDER_ID));
+        when(routeMapper.selectByIdIgnoreDeleted(ROUTE_ID)).thenReturn(route());
+        when(regulationService.getLockedVersionForOrder(DCC_PROJECT_ID, REGULATION_ID, REGULATION_VERSION_ID))
+                .thenReturn(lockedQaAggregate("PUBLISHED",
+                        qaPublishedProcess(QA_PROCESS_ID, "ID-QA-001", "清洗", 1,
+                                qaPublishedItem("ID-001", List.of("FIRST")))));
+        when(versionMapper.selectById(commonVersionId)).thenReturn(MesQaInspectionRegulationVersionDO.builder()
+                .id(commonVersionId).regulationId(commonRegulationId).lifecycleStatus("PUBLISHED").build());
+        when(regulationMapper.selectById(commonRegulationId)).thenReturn(MesQaInspectionRegulationDO.builder()
+                .id(commonRegulationId).dccProjectCodeId(commonDccProjectId)
+                .ownerModule(MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA_COMMON).build());
+        var boundItem = qaPublishedItem("COMMON-001", List.of("PATROL"));
+        var boundOption = new MesQaInspectionRegulationPublishedVersionRespVO.EquipmentOption();
+        boundOption.setEquipmentId(7L);
+        boundOption.setEquipmentCode("EQ-7");
+        boundOption.setEquipmentName("检测仪");
+        boundOption.setDefaultFlag(true);
+        boundOption.setSort(1);
+        boundOption.setEquipmentNumber("EQ-7");
+        boundItem.setEquipmentOptions(List.of(boundOption));
+        boundItem.setEquipmentRequired(true);
+        when(regulationService.getLockedCommonVersionForOrder(commonRegulationId, commonVersionId))
+                .thenReturn(lockedQaAggregate(commonDccProjectId, commonRegulationId, commonVersionId,
+                        "PUBLISHED", qaPublishedProcess(commonQaProcessId, "COMMON-PACK-001", "初包装", 2,
+                                boundItem)));
+        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
+                pendingTaskForSource(9101L, REGULATION_VERSION_ID, QA_PROCESS_ID,
+                        "ID-001", "FIRST", "FIRST", "FIRST"),
+                pendingTaskForSource(9102L, commonVersionId, commonQaProcessId,
+                        "COMMON-001", "PATROL", "PATROL_AM", "AM")));
+        when(processSnapshotMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
+                processSnapshot(30001L, 40001L)));
+        when(processPoolEventMapper.selectProductionSubmitsByWorkOrderAndRoute(WORK_ORDER_ID, ROUTE_ID))
+                .thenReturn(List.of());
+
+        List<MesFrontlinePqcProcessRespVO> result = service.listProcessesByActiveOrder(ACTIVE_ORDER_ID);
+
+        assertEquals(2, result.size());
+        assertEquals(List.of("PRODUCT_QA", "COMMON_PACKAGING"), result.stream()
+                .map(MesFrontlinePqcProcessRespVO::getRegulationSourceType).toList());
+        assertEquals(commonDccProjectId, result.get(1).getDccProjectCodeId());
+        assertEquals(commonVersionId, result.get(1).getRegulationVersionId());
+        verify(regulationService).getLockedCommonVersionForOrder(commonRegulationId, commonVersionId);
+        assertEquals(true, result.get(1).getInspectionItems().get(0).getEquipmentRequired());
+        assertEquals("EQ-7", result.get(1).getInspectionItems().get(0).getEquipmentOptions().get(0).getEquipmentNumber());
+        verify(pqcItemEquipmentConfigService, never()).listEnabledEquipmentOptionsByProjectVersionAndItemCodes(
+                eq(commonDccProjectId), eq(commonVersionId), any());
+    }
+
+    @ParameterizedTest
+    @MethodSource("commonProjectIdentities")
+    void lockedCommonQaProjectionPreservesExplicitNoEquipment(Long commonDccProjectId) {
+        long commonRegulationId = 7002L;
+        long commonVersionId = 8002L;
+        long commonQaProcessId = 9002L;
+        MesProcessPoolActiveOrderDO activeOrder = activeOrder(ACTIVE_ORDER_ID, WORK_ORDER_ID,
+                LocalDateTime.of(2026, 8, 12, 8, 0));
+        activeOrder.setPqcQaSourceVersionIdsJson("[8001,8002]");
+        when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder);
+        when(workOrderMapper.selectById(WORK_ORDER_ID)).thenReturn(workOrder(WORK_ORDER_ID));
+        when(routeMapper.selectByIdIgnoreDeleted(ROUTE_ID)).thenReturn(route());
+        when(regulationService.getLockedVersionForOrder(DCC_PROJECT_ID, REGULATION_ID, REGULATION_VERSION_ID))
+                .thenReturn(lockedQaAggregate("PUBLISHED",
+                        qaPublishedProcess(QA_PROCESS_ID, "ID-QA-001", "清洗", 1,
+                                qaPublishedItem("ID-001", List.of("FIRST")))));
+        when(versionMapper.selectById(commonVersionId)).thenReturn(MesQaInspectionRegulationVersionDO.builder()
+                .id(commonVersionId).regulationId(commonRegulationId).lifecycleStatus("PUBLISHED").build());
+        when(regulationMapper.selectById(commonRegulationId)).thenReturn(MesQaInspectionRegulationDO.builder()
+                .id(commonRegulationId).dccProjectCodeId(commonDccProjectId)
+                .ownerModule(MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA_COMMON).build());
+        var boundItem = qaPublishedItem("COMMON-001", List.of("PATROL"));
+        var boundOption = new MesQaInspectionRegulationPublishedVersionRespVO.EquipmentOption();
+        boundOption.setEquipmentId(7L);
+        boundOption.setEquipmentCode("EQ-7");
+        boundOption.setEquipmentName("检测仪");
+        boundOption.setDefaultFlag(true);
+        boundOption.setSort(1);
+        boundOption.setEquipmentNumber("EQ-7");
+        boundItem.setEquipmentOptions(List.of());
+        boundItem.setEquipmentRequired(false);
+        when(regulationService.getLockedCommonVersionForOrder(commonRegulationId, commonVersionId))
+                .thenReturn(lockedQaAggregate(commonDccProjectId, commonRegulationId, commonVersionId,
+                        "PUBLISHED", qaPublishedProcess(commonQaProcessId, "COMMON-PACK-001", "初包装", 2,
+                                boundItem)));
+        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
+                pendingTaskForSource(9101L, REGULATION_VERSION_ID, QA_PROCESS_ID,
+                        "ID-001", "FIRST", "FIRST", "FIRST"),
+                pendingTaskForSource(9102L, commonVersionId, commonQaProcessId,
+                        "COMMON-001", "PATROL", "PATROL_AM", "AM")));
+        when(processSnapshotMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
+                processSnapshot(30001L, 40001L)));
+        when(processPoolEventMapper.selectProductionSubmitsByWorkOrderAndRoute(WORK_ORDER_ID, ROUTE_ID))
+                .thenReturn(List.of());
+
+        List<MesFrontlinePqcProcessRespVO> result = service.listProcessesByActiveOrder(ACTIVE_ORDER_ID);
+
+        assertEquals(2, result.size());
+        assertEquals(List.of("PRODUCT_QA", "COMMON_PACKAGING"), result.stream()
+                .map(MesFrontlinePqcProcessRespVO::getRegulationSourceType).toList());
+        assertEquals(commonDccProjectId, result.get(1).getDccProjectCodeId());
+        assertEquals(commonVersionId, result.get(1).getRegulationVersionId());
+        verify(regulationService).getLockedCommonVersionForOrder(commonRegulationId, commonVersionId);
+        assertEquals(false, result.get(1).getInspectionItems().get(0).getEquipmentRequired());
+        assertTrue(result.get(1).getInspectionItems().get(0).getEquipmentOptions().isEmpty());
+        verify(pqcItemEquipmentConfigService, never()).listEnabledEquipmentOptionsByProjectVersionAndItemCodes(
+                eq(commonDccProjectId), eq(commonVersionId), any());
+    }
+
     private static Stream<Arguments> commonProjectIdentities() {
         return Stream.of(Arguments.of(6002L), Arguments.of((Long) null));
     }
@@ -638,6 +773,26 @@ class MesFrontlinePqcContextServiceTest {
     void directSubmitCannotBypassUnboundEquipmentGuard() {
         explicitUnboundEquipment = true;
         submitPqcInspectionPermitsAdjustedActualQuantityForEveryInspectionType("FIRST", "FIRST", "FIRST", "confirmed");
+    }
+
+    @Test
+    void commonSubmitUsesBoundLockedSnapshotWithoutReadingDynamicConfiguration() {
+        projectlessCommonSubmission = true;
+        selectBoundCommonEquipment = true;
+        lockedSnapshotOverride = "{\"processes\":[{\"items\":[{\"itemCode\":\"ID-001\",\"itemName\":\"外观\",\"equipmentRequired\":true,\"equipmentOptions\":[{\"equipmentId\":7,\"equipmentCode\":\"EQ-7\",\"equipmentName\":\"检测仪\",\"equipmentNumber\":\"EQ-7\",\"defaultFlag\":true,\"sort\":1}]}]}]}";
+        submitPqcInspectionPermitsAdjustedActualQuantityForEveryInspectionType("FIRST", "FIRST", "FIRST", "confirmed");
+        verify(pqcItemEquipmentConfigService, never()).listEnabledEquipmentOptionsByProjectVersionAndItemCodes(
+                org.mockito.ArgumentMatchers.isNull(), eq(REGULATION_VERSION_ID), any());
+    }
+
+    @Test
+    void commonSubmitPreservesExplicitNoEquipmentWithoutReadingDynamicConfiguration() {
+        projectlessCommonSubmission = true;
+        selectBoundCommonEquipment = false;
+        lockedSnapshotOverride = "{\"processes\":[{\"items\":[{\"itemCode\":\"ID-001\",\"equipmentRequired\":false,\"equipmentOptions\":[]}]}]}";
+        submitPqcInspectionPermitsAdjustedActualQuantityForEveryInspectionType("FIRST", "FIRST", "FIRST", "confirmed");
+        verify(pqcItemEquipmentConfigService, never()).listEnabledEquipmentOptionsByProjectVersionAndItemCodes(
+                org.mockito.ArgumentMatchers.isNull(), eq(REGULATION_VERSION_ID), any());
     }
 
     @Test
@@ -843,6 +998,8 @@ class MesFrontlinePqcContextServiceTest {
                 .itemResults(List.of(MesFrontlinePqcSubmitCommand.ItemResult.builder()
                         .itemCode("ID-001")
                         .sampleValues(List.of("合格", "合格"))
+                        .selectedEquipmentId(selectBoundCommonEquipment ? 7L : null)
+                        .selectedEquipmentNumber(selectBoundCommonEquipment ? "EQ-7" : null)
                         .build()))
                 .rawPayload(Map.of(
                         "nonconformanceDescription", "must-not-be-written",
@@ -880,6 +1037,19 @@ class MesFrontlinePqcContextServiceTest {
         MesFrontlinePqcSubmitResult result = service.submitPqcInspection(loginUserId, command);
 
         assertEquals(pqcEventId, result.pqcEventId());
+        if (selectBoundCommonEquipment) {
+            @SuppressWarnings("unchecked")
+            ArgumentCaptor<java.util.Collection<MesPqcInspectionPieceDetailDO>> detailsCaptor =
+                    ArgumentCaptor.forClass(java.util.Collection.class);
+            verify(pieceDetailMapper).insertBatch(detailsCaptor.capture());
+            assertEquals(2, detailsCaptor.getValue().size());
+            for (var detail : detailsCaptor.getValue()) {
+                assertEquals(7L, detail.getSelectedEquipmentId());
+                assertEquals("EQ-7", detail.getSelectedEquipmentCode());
+                assertEquals("检测仪", detail.getSelectedEquipmentName());
+                assertEquals("EQ-7", detail.getSelectedEquipmentNumber());
+            }
+        }
         var lockOrder = org.mockito.Mockito.inOrder(activeOrderMapper, pqcTaskMapper, workOrderMapper);
         lockOrder.verify(activeOrderMapper).selectByIdForUpdate(ACTIVE_ORDER_ID);
         lockOrder.verify(pqcTaskMapper).selectByIdForUpdate(pqcTaskId);

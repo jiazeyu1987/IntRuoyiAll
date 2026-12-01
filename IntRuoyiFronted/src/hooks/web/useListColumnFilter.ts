@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, type MaybeRefOrGetter, toValue } from 'vue'
+import { computed, ref, shallowRef, watch, type MaybeRefOrGetter, toValue } from 'vue'
 import type {
   ListMultiFilterCondition,
   ListMultiFilterDefinition,
@@ -165,6 +165,10 @@ export interface ServerListFilterOptions {
   enabled: () => boolean
   queryModel: () => Record<string, any>
   query: () => Promise<unknown>
+  /** Last successfully committed server scope, including queries from other controls. */
+  appliedFilters?: () => string | undefined
+  /** Ownership shared by all query entry points on the page. */
+  queryVersion?: () => number | undefined
 }
 
 /** Wire values deliberately exclude UI ids and display getters. The server validates its whitelist. */
@@ -200,6 +204,16 @@ export const useListColumnFilter = (
   const loading = ref(false)
   const error = ref('')
   const loadedRows = shallowRef<any[]>([])
+  if (server?.appliedFilters) {
+    watch(server.appliedFilters, (serialized) => {
+      const fields = toValue(definitions)
+      const conditions: ListMultiFilterCondition[] = serialized ? JSON.parse(serialized) : []
+      state.value.appliedConditions = conditions.map((condition) => ({
+        ...condition,
+        key: fields.find((field) => (field.queryParamKey || field.key) === condition.key)?.key || condition.key
+      }))
+    }, { immediate: true, flush: 'sync' })
+  }
   let generation = 0
   const active = computed(() => state.value.appliedConditions.length > 0)
   const rows = computed(() =>
@@ -222,6 +236,7 @@ export const useListColumnFilter = (
     const currentGeneration = ++generation
     loading.value = true
     error.value = ''
+    let ownsServerQuery = true
     try {
       for (const condition of conditions) {
         if (
@@ -237,13 +252,18 @@ export const useListColumnFilter = (
         const previousPage = model.pageNo
         model.listFilters = serializeListFilters(conditions, toValue(definitions))
         model.pageNo = 1
+        let queryVersion: number | undefined
         try {
-          const result = await server.query()
+          const pending = server.query()
+          queryVersion = server.queryVersion?.()
+          const result = await pending
           if (currentGeneration !== generation) return
-          if (result === false) throw new Error('筛选查询已被更新请求取代，请重新查询')
+          // A newer page/category query owns the shared model. Do not roll it back.
+          if (result === false) return
           state.value.appliedConditions = conditions
         } catch (cause) {
-          if (currentGeneration === generation) {
+          ownsServerQuery = queryVersion === server.queryVersion?.()
+          if (currentGeneration === generation && ownsServerQuery) {
             model.listFilters = previousFilters
             model.pageNo = previousPage
           }
@@ -259,7 +279,7 @@ export const useListColumnFilter = (
       loadedRows.value = result
       state.value.appliedConditions = conditions
     } catch (cause) {
-      if (currentGeneration === generation)
+      if (currentGeneration === generation && ownsServerQuery)
         error.value = cause instanceof Error ? cause.message : '列表筛选失败'
       throw cause
     } finally {

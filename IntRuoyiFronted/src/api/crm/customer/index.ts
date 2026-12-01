@@ -2,6 +2,7 @@ import request from '@/config/axios'
 import { TransferReqVO } from '@/api/crm/permission'
 
 export interface CustomerVO {
+  canReadDetail?: boolean
   id: number // 编号
   name: string // 客户名称
   followUpStatus: boolean // 跟进状态

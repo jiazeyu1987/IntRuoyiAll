@@ -36,8 +36,9 @@
         >
           <div class="frontline-production-order-summary" :aria-label="productionActiveOrderSummaryLabel">
             <div class="frontline-production-order-summary__value">
-              <div class="frontline-production-order-summary__code" :title="selectedActiveOrder?.workOrderCode" data-pqc-order-code>订单号：{{ productionOrderLabel }}</div>
-              <div v-if="selectedActiveOrder" class="frontline-production-order-summary__batch" data-pqc-batch-code>批次号：{{ selectedActiveOrder.batchCode || '批次号缺失' }}</div>
+              <div class="frontline-production-order-summary__code" title="生产订单号/批次号">
+                <span data-pqc-order-code>{{ productionOrderLabel }}</span><template v-if="selectedActiveOrder"> / <span data-pqc-batch-code>{{ activeOrderBatchCodeLabel }}</span></template>
+              </div>
               <div v-if="selectedActiveOrder" class="frontline-production-order-summary__product" data-pqc-product-name>{{ productionProductNameLabel }}</div>
             </div>
             <div
@@ -468,7 +469,7 @@
               <span>件</span>
             </div>
             <div class="frontline-pqc-number-field">
-              <label for="frontlinePqcScrapQuantity">损耗（不影响样本判定）</label>
+              <label for="frontlinePqcScrapQuantity">损耗</label>
               <button
                 type="button"
                 aria-label="损耗减少"
@@ -645,18 +646,18 @@
             @click="openPicker('order')"
           >
             <div class="frontline-production-order-summary" :aria-label="productionActiveOrderSummaryLabel">
-              <span
+              <div
                 class="frontline-production-order-summary__value"
                 data-frontline-production-order-code
                 data-frontline-production-active-order-summary
               >
-                <span class="frontline-production-order-summary__code" title="订单号/批次号">
-                  {{ productionOrderLabel }}<template v-if="selectedActiveOrder"> / <span data-frontline-production-batch-code>{{ selectedActiveOrder.batchCode || '-' }}</span></template>
-                </span><br />
-                <span class="frontline-production-order-summary__product">
+                <div class="frontline-production-order-summary__code" title="生产订单号/批次号">
+                  <span>{{ productionOrderLabel }}</span><template v-if="selectedActiveOrder"> / <span data-frontline-production-batch-code>{{ activeOrderBatchCodeLabel }}</span></template>
+                </div>
+                <div v-if="selectedActiveOrder" class="frontline-production-order-summary__product">
                   {{ productionProductNameLabel }}
-                </span>
-              </span>
+                </div>
+              </div>
               <span
                 class="frontline-production-order-quantity"
                 data-frontline-production-order-quantity
@@ -753,42 +754,20 @@
         </header>
 
         <section
-          v-if="activePicker"
+          v-if="activePicker && activePicker !== 'order'"
           class="frontline-picker picker"
-          :class="{ 'frontline-picker--production-order': activePicker === 'order' }"
-          :aria-label="activePicker === 'order' ? '选择活跃订单' : activePicker === 'process' ? '选择工序' : '选择员工'"
+          :aria-label="activePicker === 'process' ? '选择工序' : '选择员工'"
           @click.self="closePicker"
         >
           <div class="frontline-picker__card picker-card">
             <div class="frontline-picker__heading">
               <h3 class="frontline-picker__title picker-title">
-                {{ activePicker === 'order' ? '选择活跃订单' : activePicker === 'process' ? '选工序' : '选择员工' }}
+                {{ activePicker === 'process' ? '选工序' : '选择员工' }}
               </h3>
-              <input
-                v-if="activePicker === 'order'"
-                ref="activeOrderSearchInputRef"
-                v-model="activeOrderKeyword"
-                class="frontline-picker__order-search"
-                type="search"
-                data-frontline-production-order-search-input
-                aria-label="输入生产订单号或批次号筛选活跃订单"
-                placeholder="输入生产订单号或批次号"
-                autocomplete="off"
-                spellcheck="false"
-                @keydown.enter="handleActiveOrderSearchEnter"
-              />
             </div>
             <div class="frontline-picker__options picker-options">
               <p
-                v-if="activePicker === 'order' && pickerOptions.length === 0"
-                class="frontline-picker__empty"
-                role="status"
-                aria-live="polite"
-              >
-                {{ activeOrderPickerEmptyText }}
-              </p>
-              <p
-                v-else-if="pickerStatusText"
+                v-if="pickerStatusText"
                 class="frontline-picker__empty"
                 role="status"
                 aria-live="polite"
@@ -801,42 +780,11 @@
                 class="frontline-picker__option picker-option"
                 type="button"
                 :class="{ active: option.active }"
-                :disabled="option.activeOrder?.readBlocked"
-                :title="option.activeOrder?.readBlockReason"
-                :data-frontline-production-order-option="!isPqcMode && activePicker === 'order' ? 'true' : undefined"
                 :data-frontline-production-process-option="!isPqcMode && activePicker === 'process' ? option.key : undefined"
                 :data-frontline-production-employee-option="!isPqcMode && activePicker === 'employee' ? option.key : undefined"
                 @click="option.onClick"
               >
-                <span
-                  v-if="activePicker === 'order' && option.activeOrder"
-                  class="frontline-order-picker-option"
-                >
-                  <span v-if="option.activeOrder.readBlocked" role="status">暂不可填写：{{ option.activeOrder.readBlockReason }}</span>
-                  <span class="frontline-order-picker-option__row">
-                    <span>生产订单号</span>
-                    <strong class="frontline-order-picker-option__value is-code" data-frontline-production-order-option-code>
-                      {{ option.activeOrder.workOrderCode || `订单ID：${option.activeOrder.workOrderId}` }}
-                    </strong>
-                  </span>
-                  <span class="frontline-order-picker-option__row" data-frontline-production-order-option-batch>
-                    <span>批次号</span>
-                    <strong class="frontline-order-picker-option__value is-code">{{ option.activeOrder.batchCode || '批次号缺失' }}</strong>
-                  </span>
-                  <span class="frontline-order-picker-option__row">
-                    <span>产品</span>
-                    <strong class="frontline-order-picker-option__value">
-                      {{ option.activeOrder.productName }}
-                    </strong>
-                  </span>
-                  <span class="frontline-order-picker-option__row">
-                    <span>数量</span>
-                    <strong class="frontline-order-picker-option__value">
-                      {{ option.activeOrder.readBlocked && option.activeOrder.quantity == null ? '未知' : formatProductionQuantity(option.activeOrder.quantity) }}
-                    </strong>
-                  </span>
-                </span>
-                <span v-else>{{ option.label }}</span>
+                {{ option.label }}
               </button>
             </div>
             <button class="frontline-picker__close picker-close" type="button" @click="closePicker">
@@ -1467,9 +1415,10 @@
     </div>
 
     <div
-      v-if="activePicker && isPqcMode"
+      v-if="activePicker && (isPqcMode || activePicker === 'order')"
       class="frontline-picker picker"
-      data-pqc-process-picker
+      :data-pqc-process-picker="isPqcMode ? '' : undefined"
+      :aria-label="activePicker === 'order' ? '选择活跃订单' : undefined"
       :class="{
         'frontline-picker--production-order': activePicker === 'order',
         'frontline-picker--production-process': activePicker === 'process'
@@ -1479,13 +1428,7 @@
       <section class="frontline-picker__card picker-card">
         <div class="frontline-picker__heading">
           <h3 class="frontline-picker__title picker-title">
-            {{
-              isPqcMode
-                ? activePicker === 'order'
-                  ? '选择订单'
-                  : activePicker === 'process' ? '选工序' : '选择员工'
-                : activePicker === 'process' ? '选工序' : '选择员工'
-            }}
+            {{ activePicker === 'order' ? '选择订单' : activePicker === 'process' ? '选工序' : '选择员工' }}
           </h3>
           <input
             v-if="activePicker === 'order'"
@@ -1493,70 +1436,115 @@
             v-model="activeOrderKeyword"
             class="frontline-picker__order-search"
             type="search"
-            data-pqc-order-search-input
+            :data-frontline-production-order-search-input="!isPqcMode ? '' : undefined"
+            :data-pqc-order-search-input="isPqcMode ? '' : undefined"
             aria-label="输入生产订单号或批次号筛选活跃订单"
             placeholder="输入生产订单号或批次号"
             autocomplete="off"
             spellcheck="false"
             @keydown.enter="handleActiveOrderSearchEnter"
           />
-        </div>
-        <div class="frontline-picker__options picker-options">
-          <p
-            v-if="activePicker === 'order' && pickerOptions.length === 0"
-            class="frontline-picker__empty"
-            data-pqc-order-empty-state
-            aria-live="polite"
+          <button
+            v-if="activePicker === 'order'"
+            class="frontline-picker__close picker-close"
+            type="button"
+            @click="closePicker"
           >
-            {{ activeOrderPickerEmptyText }}
-          </p>
+            返回
+          </button>
+        </div>
+        <UnifiedListTemplate
+          v-if="activePicker === 'order'"
+          class="frontline-picker__order-list"
+          :table-key="isPqcMode ? 'mes.pro.feedback.pqc-order-picker' : 'mes.pro.feedback.production-order-picker'"
+          :rows="pickerOptions"
+          :show-query-form="false"
+          :show-column-settings="false"
+        >
+          <template #table="{ rows }">
+            <el-table
+              v-loading="deviceState.loadingActiveOrders"
+              :data="rows"
+              row-key="key"
+              height="100%"
+              border
+              stripe
+              highlight-current-row
+              :current-row-key="pickerOptions.find((option) => option.active)?.key"
+            >
+              <template #empty>
+                <span :data-pqc-order-empty-state="isPqcMode ? '' : undefined" aria-live="polite">{{ activeOrderPickerEmptyText }}</span>
+              </template>
+              <el-table-column label="生产订单号" prop="activeOrder.workOrderCode" min-width="260">
+                <template #default="{ row }">
+                  <span
+                    class="frontline-picker__order-cell"
+                    :data-frontline-production-order-option-code="!isPqcMode ? '' : undefined"
+                    :data-pqc-order-option-code="isPqcMode ? '' : undefined"
+                  >{{ row.activeOrder.workOrderCode || `订单ID：${row.activeOrder.workOrderId}` }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="批次号" prop="activeOrder.batchCode" min-width="240">
+                <template #default="{ row }">
+                  <span
+                    class="frontline-picker__order-cell"
+                    :data-frontline-production-order-option-batch="!isPqcMode ? '' : undefined"
+                    :data-pqc-order-option-batch="isPqcMode ? '' : undefined"
+                  >{{ row.activeOrder.batchCode || '批次号缺失' }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="项目代码" prop="activeOrder.dccProjectCode" min-width="160">
+                <template #default="{ row }">
+                  <span
+                    class="frontline-picker__order-cell"
+                    :data-frontline-production-order-option-project-code="!isPqcMode ? '' : undefined"
+                    :data-pqc-order-option-project-code="isPqcMode ? '' : undefined"
+                  >{{ row.activeOrder.dccProjectCode === undefined ? '接口未返回项目代码' : row.activeOrder.dccProjectCode === null ? '未绑定项目代码' : row.activeOrder.dccProjectCode }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="产品" prop="activeOrder.productName" min-width="220">
+                <template #default="{ row }">
+                  <span class="frontline-picker__order-cell" :data-pqc-order-option-product="isPqcMode ? '' : undefined">{{ row.activeOrder.productName }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="数量" prop="activeOrder.quantity" width="120" align="right">
+                <template #default="{ row }">
+                  <span :data-pqc-order-option-quantity="isPqcMode ? '' : undefined">{{ row.activeOrder.readBlocked && row.activeOrder.quantity == null ? '未知' : formatProductionQuantity(row.activeOrder.quantity) }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="220" align="center" fixed="right">
+                <template #default="{ row }">
+                  <el-button
+                    type="primary"
+                    link
+                    :data-frontline-production-order-option="!isPqcMode ? 'true' : undefined"
+                    :data-pqc-order-option="isPqcMode ? 'true' : undefined"
+                    :disabled="row.activeOrder.readBlocked"
+                    :title="row.activeOrder.readBlockReason"
+                    :aria-label="`选择生产订单 ${row.activeOrder.workOrderCode}，批次号 ${row.activeOrder.batchCode || '批次号缺失'}`"
+                    @click="row.onClick()"
+                  >选择</el-button>
+                  <p v-if="row.activeOrder.readBlocked" class="frontline-picker__order-blocked-reason" role="status">暂不可填写：{{ row.activeOrder.readBlockReason }}</p>
+                </template>
+              </el-table-column>
+            </el-table>
+          </template>
+        </UnifiedListTemplate>
+        <div v-else class="frontline-picker__options picker-options">
           <button
             v-for="option in pickerOptions"
             :key="option.key"
             class="frontline-picker__option picker-option"
             type="button"
             :class="{ active: option.active }"
-                :disabled="option.activeOrder?.readBlocked"
-                :title="option.activeOrder?.readBlockReason"
-            :data-pqc-order-option="activePicker === 'order' ? 'true' : undefined"
             :data-pqc-process-option="activePicker === 'process' ? option.key : undefined"
-            :aria-label="option.activeOrder
-              ? `生产订单号 ${option.activeOrder.workOrderCode}，批次号 ${option.activeOrder.batchCode || '批次号缺失'}，产品 ${option.activeOrder.productName}，数量 ${formatProductionQuantity(option.activeOrder.quantity)}`
-              : option.label"
+            :aria-label="option.label"
             @click="option.onClick"
           >
-            <span
-              v-if="activePicker === 'order' && option.activeOrder"
-              class="frontline-order-picker-option"
-            >
-              <span v-if="option.activeOrder.readBlocked" class="frontline-order-picker-option__blocked-reason" role="status">暂不可填写：{{ option.activeOrder.readBlockReason }}</span>
-              <span class="frontline-order-picker-option__row" data-pqc-order-option-code>
-                <span>生产订单号</span>
-                <strong class="frontline-order-picker-option__value is-code">
-                  {{ option.activeOrder.workOrderCode || `订单ID：${option.activeOrder.workOrderId}` }}
-                </strong>
-              </span>
-              <span class="frontline-order-picker-option__row" data-pqc-order-option-batch>
-                <span>批次号</span>
-                <strong class="frontline-order-picker-option__value is-code">{{ option.activeOrder.batchCode || '批次号缺失' }}</strong>
-              </span>
-              <span class="frontline-order-picker-option__row" data-pqc-order-option-product>
-                <span>产品</span>
-                <strong class="frontline-order-picker-option__value">
-                  {{ option.activeOrder.productName }}
-                </strong>
-              </span>
-              <span class="frontline-order-picker-option__row" data-pqc-order-option-quantity>
-                <span>数量</span>
-                <strong class="frontline-order-picker-option__value">
-                  {{ option.activeOrder.readBlocked && option.activeOrder.quantity == null ? '未知' : formatProductionQuantity(option.activeOrder.quantity) }}
-                </strong>
-              </span>
-            </span>
-            <span v-else>{{ option.label }}</span>
+            {{ option.label }}
           </button>
         </div>
-        <button class="frontline-picker__close picker-close" type="button" @click="closePicker">
+        <button v-if="activePicker !== 'order'" class="frontline-picker__close picker-close" type="button" @click="closePicker">
           返回
         </button>
       </section>
@@ -1622,6 +1610,7 @@ v-model="pqcRoundOperation.sourceTaskId" aria-label="更正源工序" :disabled=
 
 <script setup lang="ts">
 import { createSecureUuid } from '@/utils/uuid'
+import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import WorkflowInteractionLog from '@/views/mes/pro/processpool/components/WorkflowInteractionLog.vue'
 import { useWorkflowInteractionLog } from '@/views/mes/pro/processpool/workflowInteractionLog'
@@ -2220,7 +2209,12 @@ const productionOrderLabel = computed(() => {
   if (!workOrderCode) {
     throw new Error(`一线活跃订单缺少正式订单号：workOrderId=${selectedOrder.workOrderId}`)
   }
-  return Array.from(workOrderCode).slice(-20).join('')
+  return Array.from(workOrderCode).slice(-12).join('')
+})
+
+const activeOrderBatchCodeLabel = computed(() => {
+  const batchCode = selectedActiveOrder.value?.batchCode
+  return batchCode ? Array.from(batchCode).slice(-10).join('') : '批次号缺失'
 })
 
 const productionProductNameLabel = computed(() => {
@@ -2381,7 +2375,6 @@ watch(
     } catch (error) {
       if (stale) return
       productionSopLoadError.value = resolveErrorMessage(error)
-      await openProductionSop()
     } finally {
       if (!stale) productionSopLoading.value = false
     }

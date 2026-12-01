@@ -43,6 +43,10 @@ public interface MesProRouteService {
      */
     Long copyRoute(Long sourceRouteId, String targetCode, String targetName, Long dccProjectCodeId);
 
+    /** 核对用户确认的生效版本后复制，版本变化时拒绝创建副本。 */
+    Long copyConfirmedRoute(Long sourceRouteId, Long sourceRouteVersionId, String targetCode,
+                            String targetName, Long dccProjectCodeId);
+
     /**
      * 工艺路线工序变更后维护路线版本。
      *

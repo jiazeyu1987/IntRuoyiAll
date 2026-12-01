@@ -68,7 +68,11 @@
       <el-row>
         <el-col :span="8">
           <el-form-item label="产品" prop="productId">
-            <MdItemSelect v-model="formData.productId" :disabled="isHeaderReadonly" />
+            <div v-if="isHeaderReadonly">
+              <ProductCodeLink :code="formData.productCode" />
+              <div>{{ formData.productName }}</div>
+            </div>
+            <MdItemSelect v-else v-model="formData.productId" />
           </el-form-item>
         </el-col>
         <el-col :span="8">
@@ -84,7 +88,8 @@
         </el-col>
         <el-col :span="8" v-if="formData.orderSourceType === MesProWorkOrderSourceTypeEnum.ORDER">
           <el-form-item label="客户" prop="clientId">
-            <MdClientSelect v-model="formData.clientId" :disabled="isHeaderReadonly" />
+            <el-input v-if="isHeaderReadonly" :model-value="formData.clientName" disabled />
+            <MdClientSelect v-else v-model="formData.clientId" />
           </el-form-item>
         </el-col>
       </el-row>
@@ -97,7 +102,8 @@
           "
         >
           <el-form-item label="供应商" prop="vendorId">
-            <MdVendorSelect v-model="formData.vendorId" :disabled="isHeaderReadonly" />
+            <el-input v-if="isHeaderReadonly" :model-value="formData.vendorName" disabled />
+            <MdVendorSelect v-else v-model="formData.vendorId" />
           </el-form-item>
         </el-col>
         <el-col :span="8">
@@ -260,6 +266,7 @@
 import type { FormRules } from 'element-plus'
 import { getIntDictOptions, DICT_TYPE } from '@/utils/dict'
 import { ProWorkOrderApi, ProWorkOrderVO } from '@/api/mes/pro/workorder'
+import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import MdItemSelect from '@/views/mes/md/item/components/MdItemSelect.vue'
 import MdClientSelect from '@/views/mes/md/client/components/MdClientSelect.vue'
 import MdVendorSelect from '@/views/mes/md/vendor/components/MdVendorSelect.vue'

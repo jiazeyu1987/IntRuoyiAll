@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -23,6 +24,9 @@ public class MesFrontlineActiveOrderRespVO {
     private String workOrderCode;
     @Schema(description = "生产工单名称")
     private String workOrderName;
+    @Schema(description = "订单正式绑定的 DCC 项目代码；未绑定时为空")
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    private String dccProjectCode;
     @Schema(description = "产品编号")
     private Long productId;
     @Schema(description = "产品编码")

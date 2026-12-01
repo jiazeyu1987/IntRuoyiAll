@@ -72,7 +72,7 @@ assert.doesNotMatch(
   'PQC context must not narrow the collection to one production leader.'
 )
 
-const pickerStart = panel.indexOf('v-if="activePicker && isPqcMode"')
+const pickerStart = panel.indexOf('v-if="activePicker && (isPqcMode || activePicker === \'order\')"')
 const pickerEnd = panel.indexOf('</section>', pickerStart)
 assert.ok(pickerStart >= 0 && pickerEnd > pickerStart, 'PQC picker must exist.')
 const picker = panel.slice(pickerStart, pickerEnd)
@@ -82,9 +82,9 @@ for (const token of [
   'v-model="activeOrderKeyword"',
   'type="search"',
   'data-pqc-order-search-input',
-  'aria-label="输入订单号筛选活跃订单"',
+  'aria-label="输入生产订单号或批次号筛选活跃订单"',
   '@keydown.enter="handleActiveOrderSearchEnter"',
-  'v-if="activePicker === \'order\' && pickerOptions.length === 0"',
+  '<template #empty>',
   '{{ activeOrderPickerEmptyText }}'
 ]) {
   assert.ok(picker.includes(token), `PQC order picker must include: ${token}`)
@@ -104,7 +104,7 @@ assert.match(
 assert.match(
   panel,
   /if \(activePicker\.value === 'order'\) \{[\s\S]*filteredActiveOrderOptions\.value\.map/,
-  'Order cards must render the filtered unified ACTIVE order collection.'
+  'Order table must render the filtered unified ACTIVE order collection.'
 )
 assert.match(
   panel,

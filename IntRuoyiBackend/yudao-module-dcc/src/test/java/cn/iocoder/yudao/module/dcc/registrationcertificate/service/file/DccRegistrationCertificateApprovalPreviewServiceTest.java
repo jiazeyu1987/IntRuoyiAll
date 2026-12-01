@@ -86,6 +86,18 @@ class DccRegistrationCertificateApprovalPreviewServiceTest {
         when(links.selectByRequestId(1L,501L)).thenReturn(List.of());
         assertThrows(ServiceException.class,()->metadata());
     }
+    @Test void historicalSupplementEvidenceUsesExactChangeApprovalOwnership() {
+        var request=approvals.requireApprovalDetailRequest(1L,99L,501L,"exact-bpm");
+        request.setRequestType("UPLOAD_CERTIFICATE");
+        business.setOwnerType("CHANGE");business.setOwnerId(77L);business.setFileKind("CHANGE_APPROVAL");
+        var link=DccRegistrationCertificateAccessRequestFileDO.builder().id(801L).requestId(501L).businessFileId(901L).fileKind("CHANGE_APPROVAL").status("REQUESTED").build();link.setTenantId(1L);
+        when(links.selectByRequestId(1L,501L)).thenReturn(List.of(link));
+        var jdbc=mock(org.springframework.jdbc.core.JdbcTemplate.class);wire(service,"jdbcTemplate",jdbc);
+        when(jdbc.queryForObject(anyString(),eq(Integer.class),eq(1L),eq(77L),eq(601L),eq(501L))).thenReturn(1);
+        var preview=metadata();assertNotNull(preview);assertArrayEquals(bytes,read(preview).bytes());
+        when(jdbc.queryForObject(anyString(),eq(Integer.class),eq(1L),eq(77L),eq(601L),eq(501L))).thenReturn(0);
+        assertThrows(ServiceException.class,()->metadata());
+    }
     @Test void stagedPdfUsesSourceBoundTokenAndRechecksExactApplicationOnBinaryRead(){
         var metadata=metadata();assertEquals("PDF",metadata.getPreviewKind());assertNull(metadata.getOnlyofficeDocumentUrl());assertArrayEquals(bytes,read(metadata).bytes());
         verify(approvals,times(2)).requireApprovalDetailRequest(1L,99L,501L,"exact-bpm");assertEquals("exact-bpm",event.getProcessInstanceId());assertEquals(64,event.getFileVersionNo().length());

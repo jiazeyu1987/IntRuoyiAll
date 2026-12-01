@@ -89,13 +89,13 @@
           <el-table-column label="库位" align="center" prop="areaName" min-width="100">
             <template #default="scope">
               <el-button
-                v-if="scope.row.areaId"
+                v-if="scope.row.areaId && checkPermi(['mes:wm-warehouse:query'])"
                 link
                 type="primary"
                 @click="openAreaDetail(scope.row.areaId)"
               >
                 {{ scope.row.areaName }}
-              </el-button>
+              </el-button><span v-else-if="scope.row.areaId">{{ scope.row.areaName }}</span>
               <span v-else>-</span>
             </template>
           </el-table-column>
@@ -136,6 +136,7 @@
 </template>
 
 <script setup lang="ts">
+import { checkPermi } from '@/utils/permission'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { dateFormatter2 } from '@/utils/formatTime'

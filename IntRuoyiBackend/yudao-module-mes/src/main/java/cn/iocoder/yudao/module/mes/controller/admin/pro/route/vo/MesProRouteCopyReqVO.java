@@ -17,6 +17,10 @@ public class MesProRouteCopyReqVO {
     @NotNull(message = "源路线编号不能为空")
     private Long sourceRouteId;
 
+    @Schema(description = "用户确认复制的源生效版本编号", requiredMode = Schema.RequiredMode.REQUIRED)
+    @NotNull(message = "源生效版本不能为空，请重新打开复制窗口")
+    private Long sourceRouteVersionId;
+
     @Schema(description = "新路线编码", requiredMode = Schema.RequiredMode.REQUIRED, example = "A1-COPY")
     @NotBlank(message = "新路线编码不能为空")
     private String targetCode;

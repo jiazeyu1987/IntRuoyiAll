@@ -86,6 +86,9 @@ public class DccRegistrationCertificateChangeService {
         STRUCTURED_COLUMNS.put("PRODUCTION_ADDRESS", "productionAddress");
     }
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.dcc.registrationcertificate.service.accesspolicy.DccRegistrationCertificateAccessPolicyService historicalAccessPolicy;
+
     private final JdbcTemplate jdbcTemplate;
     private final FileService fileService;
     private final DccRegistrationCertificateBusinessClock businessClock;
@@ -108,6 +111,111 @@ public class DccRegistrationCertificateChangeService {
         this.productCatalogRegistrationSyncService = require(
                 productCatalogRegistrationSyncService, "productCatalogRegistrationSyncService");
     }
+
+    @Transactional(rollbackFor = Exception.class)
+    public Long submitHistoricalApprovalDateSupplement(Long tenantId, Long actorId, Long certificateId,
+            String key, String traceId, Long targetVersionId, Integer revision, LocalDate date,
+            String reason, Long evidenceFileId) {
+        if (isBlank(key)) throw new ServiceException(REGISTRATION_CERTIFICATE_IDEMPOTENCY_KEY_REQUIRED);
+        if (isBlank(reason) || reason.length() > 1000 || targetVersionId == null || revision == null || evidenceFileId == null)
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请填写完整的历史批准日期补录信息");
+        historicalAccessPolicy.assertOldViewAllowed(tenantId, actorId, certificateId, businessClock.now());
+        String hash = sha256(JsonUtils.toJsonString(java.util.Arrays.asList(tenantId, actorId, certificateId,
+                targetVersionId, revision, date, reason.trim(), evidenceFileId)).getBytes(StandardCharsets.UTF_8));
+        ExistingEvent existing = findExistingEvent(tenantId, key);
+        if (existing != null) return replayChangeSubmission(existing, hash);
+        CertificateState state = requireHistoricalState(tenantId, certificateId, targetVersionId, revision);
+        String corrected = supplementFacts(state.snapshot().factsJson(), date, businessClock.businessDate());
+        var evidence = requireHistoricalEvidence(tenantId, targetVersionId, evidenceFileId);
+        ensureNoOpenChangeApproval(tenantId, certificateId);
+        var command = new DccRegistrationCertificateChangeCommand(tenantId, actorId, key, traceId, certificateId,
+                state.rowVersion(), date, Map.of("CERTIFICATE_INFORMATION", corrected), reason.trim(),
+                null, null, null, null);
+        validateBaseCommand(command);
+        var selection = new ChangeSelection(command.structuredValues(), reason.trim(), List.of("CERTIFICATE_INFORMATION", "OTHER_CONTENT"));
+        Long eventId = insertLifecycleEvent(command, state, state.snapshotId(), EVENT_CHANGE_SUBMITTED, hash, selection.itemTypes());
+        Long changeId = insertPendingChange(command, state, eventId, selection.itemTypes());
+        // Each bound business file owns a distinct infra record; preserve the original version evidence.
+        Long approvalEvidenceId = fileService.createFileAndReturnId(evidence.file().content(),
+                evidence.file().originalName(), "dcc/registration-certificate/historical-date/" + changeId,
+                evidence.file().mimeType());
+        if (Objects.equals(approvalEvidenceId, evidence.infraFileId()))
+            throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+        Long businessFileId = insertChangeFile(command, changeId, approvalEvidenceId, evidence.file());
+        insertChangeItems(command, tenantId, changeId, state.snapshot(), state.snapshot().withSupplementFacts(corrected), selection);
+        Long requestId = insertApprovalRequest(command, state, changeId, hash);
+        var detail = JsonUtils.parseObject(jdbcTemplate.queryForObject("SELECT detail_json FROM dcc_registration_certificate_access_request WHERE tenant_id=? AND id=?", String.class, tenantId, requestId), Map.class);
+        detail.put("historicalApprovalDateSupplement", true);
+        detail.put("targetVersionId", targetVersionId);
+        detail.put("targetVersionNo", jdbcTemplate.queryForObject("SELECT version_no FROM dcc_registration_certificate_version WHERE tenant_id=? AND id=? AND certificate_id=? AND deleted=0", Integer.class, tenantId, targetVersionId, certificateId));
+        detail.put("expectedSnapshotRevision", revision);
+        detail.put("evidenceFileId", evidenceFileId);
+        detail.put("evidenceSha256", evidence.file().sha256());
+        detail.put("reason", reason.trim());
+        detail.put("originalApprovalDate", null);
+        requireSingle(jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET purpose=?, detail_json=? WHERE tenant_id=? AND id=?",
+                "旧版本批准日期补录：未填写 → " + date + "；依据：" + evidence.file().originalName(), JsonUtils.toJsonString(detail), tenantId, requestId), REGISTRATION_CERTIFICATE_CHANGE_HISTORY_CONFLICT);
+        requireSingle(jdbcTemplate.update("UPDATE dcc_registration_certificate_change SET approval_request_id=? WHERE tenant_id=? AND id=? AND approval_request_id IS NULL", requestId, tenantId, changeId), REGISTRATION_CERTIFICATE_CHANGE_HISTORY_CONFLICT);
+        insertApprovalRequestFile(tenantId, requestId, businessFileId, hash);
+        return requestId;
+    }
+
+    /** Preserve every original fact; only the missing date may be supplied. */
+    static String supplementFacts(String json, LocalDate date, LocalDate today) {
+        var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(json);
+        if (!Set.of("DOMESTIC", "CE").contains(facts.getCertificateType()) || facts.getApprovalDate() != null)
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("仅支持国内或CE旧版本缺失批准日期的补录");
+        if (date == null || date.isAfter(today)
+                || facts.getFirstObtainedDate() != null && date.isBefore(facts.getFirstObtainedDate())
+                || "DOMESTIC".equals(facts.getCertificateType()) && facts.getEffectiveDate() != null && date.isAfter(facts.getEffectiveDate())
+                || facts.getExpiryDate() != null && !date.isBefore(facts.getExpiryDate()))
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("补录批准日期不符合首次获证、生效或到期日期关系，且不能晚于今天");
+        Map<String, Object> original = new LinkedHashMap<>(JsonUtils.parseObject(json, Map.class));
+        original.put("approvalDate", date.toString());
+        return JsonUtils.toJsonString(original);
+    }
+
+    private DccRegistrationCertificateChangeResult approveHistoricalSupplement(Long tenantId, Long approverId,
+            Long requestId, ChangeApplication application, Map<?, ?> detail, LocalDateTime reviewedAt) {
+        LocalDateTime effectiveReviewedAt = reviewedAt == null ? businessClock.now() : reviewedAt;
+        Long requester = jdbcTemplate.queryForObject("SELECT requester_user_id FROM dcc_registration_certificate_access_request WHERE tenant_id=? AND id=?", Long.class, tenantId, requestId);
+        if (Objects.equals(requester, approverId))
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("申请人不能审批自己的历史日期补录");
+        historicalAccessPolicy.assertOldViewAllowed(tenantId, requester, application.certificateId(), businessClock.now());
+        var state = requireHistoricalState(tenantId, application.certificateId(), application.sourceVersionId(), ((Number)detail.get("expectedSnapshotRevision")).intValue());
+        if (!Objects.equals(state.snapshotId(), application.sourceSnapshotId())) throw new ServiceException(REGISTRATION_CERTIFICATE_REVISION_CONFLICT);
+        var evidence = requireHistoricalEvidence(tenantId, state.versionId(), ((Number)detail.get("evidenceFileId")).longValue());
+        if (!Objects.equals(evidence.file().sha256(), detail.get("evidenceSha256"))) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+        String corrected = supplementFacts(state.snapshot().factsJson(), LocalDate.parse((String)detail.get("approvalDate")), businessClock.businessDate());
+        var projection = loadApprovedProjection(tenantId, application.changeId());
+        if (projection.structuredValues().size() != 1 || !Objects.equals(JsonUtils.parseObject(corrected, Map.class), JsonUtils.parseObject(projection.structuredValues().get("CERTIFICATE_INFORMATION"), Map.class)))
+            throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_HISTORY_CONFLICT);
+        Long snapshotId = insertSnapshot(tenantId, state.versionId(), state.snapshot().withSupplementFacts(corrected), state.snapshot().effectiveAt(), application.changeId());
+        // Preserve the original effective time and entrusted-enterprise evidence as well as all facts.
+        jdbcTemplate.update("INSERT INTO dcc_registration_certificate_snapshot_entrusted (tenant_id,snapshot_id,enterprise_id,enterprise_name_snapshot,sort_order) SELECT tenant_id,?,enterprise_id,enterprise_name_snapshot,sort_order FROM dcc_registration_certificate_snapshot_entrusted WHERE tenant_id=? AND snapshot_id=? AND deleted=0", snapshotId, tenantId, state.snapshotId());
+        requireSingle(jdbcTemplate.update("UPDATE dcc_registration_certificate_change SET resulting_snapshot_id=?,status='APPLIED',reviewer_user_id=?,reviewed_at=?,applied_at=? WHERE tenant_id=? AND id=? AND status='PENDING_APPROVAL' AND approval_request_id=?",
+                snapshotId, approverId, effectiveReviewedAt, effectiveReviewedAt, tenantId, application.changeId(), requestId), REGISTRATION_CERTIFICATE_CHANGE_HISTORY_CONFLICT);
+        updateRequestFileStatuses(tenantId, requestId, "APPROVED");
+        return new DccRegistrationCertificateChangeResult(application.certificateId(), application.changeId(), state.snapshotId(), snapshotId, STATUS_APPLIED);
+    }
+
+    private HistoricalEvidence requireHistoricalEvidence(Long tenantId, Long versionId, Long fileId) {
+        var rows = jdbcTemplate.queryForList("SELECT infra_file_id,original_name,mime_type,sha256 FROM dcc_registration_certificate_file WHERE tenant_id=? AND id=? AND owner_type='VERSION' AND owner_id=? AND status='BOUND' AND file_kind IN ('REGISTRATION_CERTIFICATE','CERTIFICATE_ATTACHMENT') AND deleted=0", tenantId, fileId, versionId);
+        if (rows.size() != 1) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+        var row = rows.get(0);
+        Long infraId = ((Number)row.get("infra_file_id")).longValue();
+        var infra = fileService.getFile(infraId);
+        if (infra == null) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+        byte[] content;
+        try { content = fileService.getFileContent(infra.getConfigId(), infra.getPath()); }
+        catch (Exception ex) { throw new IllegalStateException("读取历史批准日期补录依据文件失败", ex); }
+        if (content == null || content.length == 0 || !Objects.equals(sha256(content), row.get("sha256"))) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+        var name = String.valueOf(row.get("original_name"));
+        cn.iocoder.yudao.module.dcc.registrationcertificate.service.file.DccRegistrationCertificateMaterialValidator.validate(name, content);
+        return new HistoricalEvidence(infraId, new ChangeUploadFile(name, String.valueOf(row.get("mime_type")), content.length, content, sha256(content)));
+    }
+
+    private record HistoricalEvidence(Long infraFileId, ChangeUploadFile file) {}
 
     @Transactional(rollbackFor = Exception.class)
     public DccRegistrationCertificateChangeResult applyChange(DccRegistrationCertificateChangeCommand command) {
@@ -229,6 +337,11 @@ public class DccRegistrationCertificateChangeService {
         ChangeApplication application = requirePendingChangeApplication(tenantId, requestId, REQUEST_STATUS_APPROVED);
         if (isBlank(approvalKey)) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_IDEMPOTENCY_KEY_REQUIRED);
+        }
+        var supplementDetails = jdbcTemplate.queryForObject("SELECT detail_json FROM dcc_registration_certificate_access_request WHERE tenant_id=? AND id=? AND deleted=0", String.class, tenantId, requestId);
+        var supplement = JsonUtils.parseObject(supplementDetails, Map.class);
+        if (Boolean.TRUE.equals(supplement.get("historicalApprovalDateSupplement"))) {
+            return approveHistoricalSupplement(tenantId, approverId, requestId, application, supplement, reviewedAt);
         }
         CertificateState state = requireCurrentState(tenantId, application.certificateId(), application.baselineRowVersion());
         if (!Objects.equals(state.snapshotId(), application.sourceSnapshotId())
@@ -570,6 +683,65 @@ public class DccRegistrationCertificateChangeService {
         return state;
     }
 
+    private CertificateState requireHistoricalState(Long tenantId, Long certificateId, Long targetVersionId, Integer expectedSnapshotRevision) {
+        List<CertificateState> rows = jdbcTemplate.query("""
+                        SELECT c.owner_company_id, v.id AS current_version_id, s.id AS current_snapshot_id, c.status, c.row_version,
+                               v.status AS version_status, NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateNo')), 'null') AS certificate_no, NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.classification')), 'null') AS classification,
+                               CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.effectiveDate')), 'null') AS DATE) AS effective_date, CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')), 'null') AS DATE) AS expiry_date,
+                               s.id AS snapshot_id, s.version_id, s.revision_no, s.product_name, s.registrant_name,
+                               s.model_specification, s.structure_composition, s.intended_use,
+                               s.technical_requirements, s.residence_address, s.production_address,
+                               s.entrusted_production, s.self_production, s.entrusted_enterprises_json, s.facts_json, s.effective_at
+                          FROM dcc_registration_certificate c
+                          JOIN dcc_registration_certificate_version v
+                            ON v.certificate_id = c.id AND v.tenant_id = c.tenant_id AND v.deleted=0
+                          JOIN dcc_registration_certificate_snapshot s
+                            ON s.version_id = v.id AND s.tenant_id = c.tenant_id AND s.deleted=0
+                         WHERE c.tenant_id = ? AND c.id = ? AND c.deleted = 0 AND v.id=?
+                         ORDER BY s.revision_no DESC LIMIT 1
+                         FOR UPDATE
+                        """, (rs, rowNum) -> new CertificateState(
+                        rs.getLong("owner_company_id"),
+                        rs.getLong("current_version_id"),
+                        rs.getLong("current_snapshot_id"),
+                        rs.getString("status"),
+                        rs.getInt("row_version"),
+                        rs.getString("version_status"),
+                        rs.getString("certificate_no"),
+                        rs.getString("classification"),
+                        rs.getObject("effective_date", LocalDate.class),
+                        rs.getObject("expiry_date", LocalDate.class),
+                        new SnapshotRow(
+                                rs.getLong("snapshot_id"),
+                                rs.getLong("version_id"),
+                                rs.getInt("revision_no"),
+                                rs.getString("product_name"),
+                                rs.getString("registrant_name"),
+                                rs.getString("model_specification"),
+                                rs.getString("structure_composition"),
+                                rs.getString("intended_use"),
+                                rs.getString("technical_requirements"),
+                                rs.getString("residence_address"),
+                                rs.getString("production_address"),
+                                rs.getBoolean("entrusted_production"),
+                                rs.getBoolean("self_production"),
+                                rs.getString("entrusted_enterprises_json"),
+                                rs.getString("facts_json"),
+                                rs.getObject("effective_at", LocalDateTime.class))),
+                tenantId, certificateId, targetVersionId);
+        if (rows.isEmpty()) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_NOT_EXISTS);
+        }
+        CertificateState state = rows.get(0);
+        if (!"OLD".equals(state.versionStatus())) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_STATUS_INVALID);
+        }
+        if (!Objects.equals(state.snapshot().revisionNo(), expectedSnapshotRevision)) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_REVISION_CONFLICT);
+        }
+        return state;
+    }
+
     private void ensureNoOpenChangeApproval(Long tenantId, Long certificateId) {
         Integer count = jdbcTemplate.queryForObject("""
                 SELECT COUNT(*)
@@ -669,6 +841,10 @@ public class DccRegistrationCertificateChangeService {
     }
 
     private Long insertSnapshot(Long tenantId, Long versionId, SnapshotRow snapshot) {
+        return insertSnapshot(tenantId, versionId, snapshot, businessClock.now(), null);
+    }
+
+    private Long insertSnapshot(Long tenantId, Long versionId, SnapshotRow snapshot, LocalDateTime effectiveAt, Long sourceChangeId) {
         // 历史待审申请也必须在入库前返回明确的字段错误。
         validateNameLength("产品名称", snapshot.productName());
         validateNameLength("注册人名称", snapshot.registrantName());
@@ -677,8 +853,8 @@ public class DccRegistrationCertificateChangeService {
                   (tenant_id, version_id, revision_no, product_name, registrant_name,
                    model_specification, structure_composition, intended_use, technical_requirements,
                    residence_address, production_address, entrusted_production, self_production,
-                   entrusted_enterprises_json, facts_json, effective_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   entrusted_enterprises_json, facts_json, effective_at, source_change_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, ps -> {
             ps.setLong(1, tenantId);
             ps.setLong(2, versionId);
@@ -695,7 +871,8 @@ public class DccRegistrationCertificateChangeService {
             ps.setBoolean(13, Boolean.TRUE.equals(snapshot.selfProduction()));
             ps.setString(14, snapshot.entrustedEnterprisesJson());
             ps.setString(15, snapshot.factsJson());
-            ps.setObject(16, businessClock.now());
+            ps.setObject(16, effectiveAt);
+            ps.setObject(17, sourceChangeId);
         });
     }
 
@@ -1256,6 +1433,12 @@ public class DccRegistrationCertificateChangeService {
                                String intendedUse, String technicalRequirements, String residenceAddress,
                                String productionAddress, Boolean entrustedProduction, Boolean selfProduction,
                                String entrustedEnterprisesJson, String factsJson, LocalDateTime effectiveAt) {
+
+        SnapshotRow withSupplementFacts(String json) {
+            return new SnapshotRow(id, versionId, revisionNo, productName, registrantName, modelSpecification,
+                    structureComposition, intendedUse, technicalRequirements, residenceAddress, productionAddress,
+                    entrustedProduction, selfProduction, entrustedEnterprisesJson, json, effectiveAt);
+        }
 
         SnapshotRow withChanges(Map<String, String> changes, DccRegistrationCertificateChangeCommand command) {
             return new SnapshotRow(id, versionId, revisionNo,

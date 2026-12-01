@@ -486,6 +486,14 @@
           :closable="false"
           show-icon
         />
+        <el-alert
+          v-for="(notice, index) in publishPreview.materialNotices"
+          :key="`material-notice-${index}`"
+          :title="notice"
+          type="warning"
+          :closable="false"
+          show-icon
+        />
         <el-tabs v-model="previewTab">
           <el-tab-pane :label="`物料（${publishPreview.materialRows?.length || 0}）`" name="material">
             <el-table :data="publishPreview.materialRows" max-height="350">
@@ -739,7 +747,7 @@ const issues = computed(() => {
   if (!workshopId.value) result.unshift({ process: -1, message: '请选择工作站所属车间' })
   if (!processes.value.length)
     result.push({ process: -1, message: '请添加工序', target: 'addProcess' })
-  const reusedProcesses = new Set<number>()
+  const reusedProcesses = new Set<number | string>()
   processes.value.forEach((process, index) => {
     if (process.processId != null) {
       if (reusedProcesses.has(process.processId))
@@ -1183,7 +1191,7 @@ function openProcessPicker() {
   reuseVisible.value = true
   loadProcesses(current.value.value.name)
 }
-function chooseProcess(id: number) {
+function chooseProcess(id: number | string) {
   const process = processOptions.value.find((item) => item.id === id)
   if (!process) return
   mutate(() => {
@@ -1241,7 +1249,7 @@ function fromCraft(parameter: CraftParameter): Parameter {
     }
   }
 }
-function chooseCraft(group: number, id?: number) {
+function chooseCraft(group: number, id?: number | string) {
   if (!id) {
     mutate(() => {
       if (current.value.craftSelections) delete current.value.craftSelections[group]
@@ -1529,6 +1537,13 @@ async function publish() {
   publishing.value = true
   publishError.value = ''
   try {
+    const notices = publishPreview.value?.materialNotices || []
+    if (notices.length) {
+      const confirmed = await confirmAction(
+        `以下物料存在异常，本次不会绑定到工艺路线：\n${notices.join('\n')}\n确认后继续创建，可稍后在工艺路线中补充。`
+      )
+      if (!confirmed) return
+    }
     // ponytail: 同一草稿使用同一请求编号重试，先保存再创建，避免断线后重复建档。
     persistDraft()
     const result = await SimpleParserApi.publish(pendingRequest.value)

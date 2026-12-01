@@ -58,7 +58,7 @@
     </div>
 
     <!-- 表单弹窗：添加/修改 -->
-    <ProductNumberSelector
+    <ProductNumberSelector :route-id="routeId"
       v-model="productSelectorVisible"
       :linked-item-ids="list.map((product) => product.itemId)"
       :submitting="batchSubmitting"

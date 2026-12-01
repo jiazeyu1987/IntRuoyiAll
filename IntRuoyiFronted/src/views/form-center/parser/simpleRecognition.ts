@@ -18,10 +18,10 @@ export interface EditableProcess {
   id: string
   sourceName: string
   value: Process
-  processId?: number
+  processId?: number | string
   processCode?: string
   preferNewProcess?: boolean
-  craftSelections?: Record<number, number>
+  craftSelections?: Record<number, number | string>
 }
 export interface SimpleDraft {
   version: 1
@@ -228,7 +228,7 @@ export function reviewIssues(processes: EditableProcess[]): ReviewIssue[] {
     if (!p.name.trim()) add(index, '请填写工序名称', 'name')
     for (const direction of ['inputs', 'outputs'] as const) {
       p[direction]?.forEach((material, m) => {
-        if (!material.name?.trim())
+        if (!material.name?.trim() && material.code?.trim())
           add(index, `${direction === 'inputs' ? '输入' : '输出'}物料缺少名称`, `${direction}-${m}`)
       })
     }

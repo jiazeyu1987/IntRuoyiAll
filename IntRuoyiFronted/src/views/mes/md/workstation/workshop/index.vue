@@ -35,9 +35,10 @@
         >
           <el-table-column label="车间编码" align="center" prop="code">
             <template #default="scope">
-              <el-link type="primary" @click="openForm('detail', scope.row.id)">
+              <el-link v-if="checkPermi(['mes:md-workshop:query'])" type="primary" @click="openForm('detail', scope.row.id)">
                 {{ scope.row.code }}
               </el-link>
+          <span v-else>{{ scope.row.code }}</span>
             </template>
           </el-table-column>
           <el-table-column label="车间名称" align="center" prop="name" width="150" />
@@ -80,6 +81,7 @@
 </template>
 
 <script setup lang="ts">
+import { checkPermi } from '@/utils/permission'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 import { getDictOptions as listColumnDictOptions } from '@/utils/dict'
 

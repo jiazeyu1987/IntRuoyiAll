@@ -4,9 +4,9 @@
     <el-table v-loading="loading" :data="list" :stripe="true" :show-overflow-tooltip="true">
       <el-table-column label="物料编码" align="center" prop="itemCode" width="140">
         <template #default="scope">
-          <el-button link type="primary" @click="handleViewItem(scope.row.itemId)">
+          <el-button v-if="checkPermi(['mes:md-item:query'])" link type="primary" @click="handleViewItem(scope.row.itemId)">
             {{ scope.row.itemCode }}
-          </el-button>
+          </el-button><span v-else>{{ scope.row.itemCode }}</span>
         </template>
       </el-table-column>
       <el-table-column label="物料名称" align="center" prop="itemName" />
@@ -28,6 +28,7 @@
 </template>
 
 <script setup lang="ts">
+import { checkPermi } from '@/utils/permission'
 import { WmProductSalesLineApi } from '@/api/mes/wm/productsales/line'
 import MdItemForm from '@/views/mes/md/item/MdItemForm.vue'
 

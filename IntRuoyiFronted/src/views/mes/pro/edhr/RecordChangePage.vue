@@ -314,6 +314,7 @@
 </template>
 
 <script setup lang="ts">
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import {
   edhrDateTimeFormatter,
@@ -510,9 +511,9 @@ const isPositiveId = (value?: string | number) => Number.isFinite(Number(value))
 const formatObjectId = (value?: string | number) => (isPositiveId(value) ? `#${value}` : '--')
 
 const canOpenBatchExecution = (row?: Pick<EdhrRecordChangeRespVO, 'batchExecutionId'>) =>
-  isPositiveId(row?.batchExecutionId)
+  isPositiveId(row?.batchExecutionId) && canOpenBusinessLink(router, { path: '/mes/pro/feedback/edhr-batch-execution/detail' }, 'mes:pro-edhr-batch-execution:query')
 
-const canOpenExecution = (row?: Pick<EdhrRecordChangeRespVO, 'executionId'>) => isPositiveId(row?.executionId)
+const canOpenExecution = (row?: Pick<EdhrRecordChangeRespVO, 'executionId'>) => isPositiveId(row?.executionId) && canOpenBusinessLink(router, { path: '/mes/pro/feedback/edhr-execution/form' }, 'mes:pro-batch-record-execution:query')
 
 const normalizeQueryParams = () => {
   queryParams.executionId = parsePositiveRouteQueryId(queryParams.executionId) || undefined

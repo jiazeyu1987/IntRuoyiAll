@@ -31,9 +31,10 @@
         <el-table v-loading="recordLoading" data-user-table-column-explicit data-user-table-key="dcc.electronicSignature.records" :data="resolveRows(recordList)" class="mt-16px" @header-dragend="handleRecordHeaderDragend" @sort-change="handleTemplateSortChange">
           <el-table-column v-if="isRecordColumnVisible('fileName')" label="文件名称" prop="fileName" :min-width="getRecordColumnMinWidthString('fileName', 220)" show-overflow-tooltip v-bind="sortColumnAttrs('fileName')">
             <template #default="{ row }">
-              <el-button link type="primary" @click="openControlledFileDetail(row.controlledFileId)">
+              <el-button v-if="row.canReadDetail === true && canResolveBusinessLink(router, buildControlledFileViewerPath(row.controlledFileId, 'signature', route.fullPath))" link type="primary" @click="openControlledFileDetail(row.controlledFileId)">
                 {{ row.fileName || '-' }}
               </el-button>
+              <span v-else>{{ row.fileName || '-' }}</span>
             </template>
           </el-table-column>
           <el-table-column v-if="isRecordColumnVisible('fileNumber')" label="文件编号" :min-width="getRecordColumnMinWidthString('fileNumber', 150)" prop="fileNumber" show-overflow-tooltip v-bind="sortColumnAttrs('fileNumber')" />
@@ -413,7 +414,9 @@ import {
   getDccSignatureTaskActionLabel
 } from '../shared/signature-evidence'
 import { formatDccSimpleUserLabel } from '../shared/utils'
+import { canResolveBusinessLink } from '@/utils/businessLinkAccess'
 import { openControlledFileViewer } from '../shared/viewer-navigation'
+import { buildControlledFileViewerPath } from '../view/presentation'
 import {  formatDateTimeValue } from '@/utils/formatTime'
 
 defineOptions({ name: 'DccControlledFileSignatures' })

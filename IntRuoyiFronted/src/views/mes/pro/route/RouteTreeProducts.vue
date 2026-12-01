@@ -20,7 +20,7 @@
       </div>
       <el-empty v-else :description="filter ? '未找到匹配的产品编码' : '未绑定产品'" :image-size="64" />
     </template>
-    <ProductNumberSelector v-model="selectorVisible" :linked-item-ids="products.map(product => product.itemId)"
+    <ProductNumberSelector v-if="route.id != null" :route-id="route.id" v-model="selectorVisible" :linked-item-ids="products.map(product => product.itemId)"
       :submitting="busy || publishing" @confirm="addProducts" />
   </div>
 </template>

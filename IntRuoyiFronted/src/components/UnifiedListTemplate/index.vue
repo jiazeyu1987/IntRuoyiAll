@@ -243,6 +243,8 @@ const props = withDefaults(
     /** Server paging: callback must reject failures and commit only the latest response. */
     serverFilter?: boolean
     serverFilterQuery?: () => Promise<unknown>
+    serverFilterAppliedFilters?: string
+    serverFilterQueryVersion?: () => number
     /** Clear extra query fields only; the template performs the query. */
     serverFilterReset?: () => void | Promise<void>
     listRows?: any[]
@@ -313,6 +315,8 @@ const columnFilter = useListColumnFilter(
   {
     enabled: () => !!props.serverFilter,
     queryModel: () => props.queryModel,
+    appliedFilters: () => props.serverFilterAppliedFilters,
+    queryVersion: () => props.serverFilterQueryVersion?.(),
     query: async () => {
       if (!props.serverFilterQuery) throw new Error('服务端筛选未配置查询回调')
       emit('update:page', 1)

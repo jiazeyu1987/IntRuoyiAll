@@ -111,7 +111,7 @@ public class MesKingdeeBomListServiceImpl implements MesKingdeeBomListService {
         var checkpoint = checkpoints.open(runId, fingerprint, skip ? "WINDOW_SKIP" : "FULL_UPDATE");
         var result = new MesKingdeeBomListSyncResult();
         if (Boolean.TRUE.equals(checkpoint.getExhausted())) return result;
-        bomClient.streamCompleteBoms(properties, start, end, checkpoint.getCursor(), (fid, lines) -> {
+        bomClient.streamCompleteBoms(properties, start, end, checkpoint.getCursorJson(), (fid, lines) -> {
             var outcome = syncItemExecutor.executeAndAdvance(fid, lines.get(0).getBomVersion(), "persist", () -> {
                 boolean exists = bomListMapper.countBySourceFid(fid) > 0;
                 if (!(skip && exists)) {

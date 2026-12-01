@@ -30,6 +30,11 @@ public class MesProEdhrBatchActiveOrderDetailService {
     }
 
     @Transactional(readOnly = true)
+    public MesTeamLeaderActiveOrderDetail getReadableDetail(Long batchExecutionId) {
+        return detailService.getArchivedFormalDetail(requireBatchSource(batchExecutionService.getReadableBatchSource(batchExecutionId)));
+    }
+
+    @Transactional(readOnly = true)
     public MesTeamLeaderActiveOrderDetail getSignatureDetail(Long batchExecutionId, Long signatureId) {
         return detailService.getArchivedSignatureDetail(
                 requireBatchSource(batchExecutionService.getReadableBatchSource(batchExecutionId)), signatureId);

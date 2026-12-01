@@ -4,7 +4,7 @@
     <el-descriptions v-else :column="2" :label-width="112" border size="small">
       <el-descriptions-item label="当前生产周期"><span data-active-order-rework-current-cycle>{{ source.currentActiveOrderId }}</span></el-descriptions-item>
       <el-descriptions-item label="原生产周期">
-        <router-link v-if="location.target" :to="location.target" data-active-order-rework-source-link>{{ source.sourceActiveOrderId }}</router-link>
+        <router-link v-if="location.target && canOpenBusinessLink(router, location.target, 'mes:pro-edhr-batch-execution:query')" :to="location.target" data-active-order-rework-source-link>{{ source.sourceActiveOrderId }}</router-link>
         <span v-else data-active-order-rework-source-readonly>{{ source.sourceActiveOrderId }}（完整原周期批记录需历史追溯权限）</span>
       </el-descriptions-item>
       <el-descriptions-item label="原周期状态">已结束并转入返工</el-descriptions-item>
@@ -21,6 +21,9 @@
 </template>
 
 <script setup lang="ts">
+import { useRouter } from 'vue-router'
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
+const router = useRouter()
 import { computed } from 'vue'
 import { useUserStore } from '@/store/modules/user'
 import type { TeamLeaderActiveOrderReworkSourceRespVO } from '@/api/mes/pro/processpool/teamLeader'

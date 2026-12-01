@@ -34,7 +34,7 @@ class ErpKingdeeMaterialClientImplTest {
                     String form = ((org.springframework.mock.http.client.MockClientHttpRequest) req).getBodyAsString();
                     var query = JsonUtils.parseTree(java.net.URLDecoder.decode(form.substring(5), StandardCharsets.UTF_8));
                     assertEquals(2, query.path("Limit").asInt());
-                    assertEquals("FNumber in ('A')", query.path("FilterString").asText());
+                    assertEquals("(FNumber in ('A')) and (FUseOrgId.FNumber = '881')", query.path("FilterString").asText());
                 })
                 .andRespond(withSuccess("[[\"A\"],[\"A\"]]", MediaType.APPLICATION_JSON));
         assertThrows(IllegalStateException.class, () -> new ErpKingdeeMaterialClientImpl(template)
@@ -314,6 +314,31 @@ class ErpKingdeeMaterialClientImplTest {
         assertEquals("A002.09.002.230396", materials.get(0).getMaterialNumber());
         assertEquals("外标签 (INT)", materials.get(0).getMaterialName());
         assertEquals("包装物", materials.get(0).getCategoryName());
+        server.verify();
+    }
+
+    @Test
+    void reconciliationFiltersKeysAndPreservesDuplicatesAcrossSourceIdPages() {
+        RestTemplate template = new RestTemplate();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(template).build();
+        server.expect(requestTo(containsString("ValidateUser")))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "kdservice-sessionid=abc; Path=/"));
+        for (int i = 0; i < 3; i++) {
+            final int page = i;
+            server.expect(requestTo(containsString("ExecuteBillQuery"))).andExpect(req -> {
+                String form = ((org.springframework.mock.http.client.MockClientHttpRequest) req).getBodyAsString();
+                var query = JsonUtils.parseTree(java.net.URLDecoder.decode(form.substring(5), StandardCharsets.UTF_8));
+                String filter = query.path("FilterString").asText();
+                org.junit.jupiter.api.Assertions.assertTrue(filter.contains("FNumber in ('A')"));
+                if (page > 0) org.junit.jupiter.api.Assertions.assertTrue(filter.contains("FMATERIALID > '" + page + "'"));
+                assertEquals("FMATERIALID ASC", query.path("OrderString").asText());
+                assertEquals(0, query.path("StartRow").asInt());
+            }).andRespond(withSuccess(i == 2 ? "[]" : "[[\"A\",\"Name\",\"Spec\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\",\"2026-11-29 12:00:00\"," + (i+1) + "]]", MediaType.APPLICATION_JSON));
+        }
+        var rows = new ErpKingdeeMaterialClientImpl(template)
+                .fetchMaterialsForReconciliation(buildProperties("https://k3.example.com", 1), List.of("A"));
+        assertEquals(List.of("A", "A"), rows.stream().map(ErpKingdeeMaterial::getMaterialNumber).toList());
         server.verify();
     }
 

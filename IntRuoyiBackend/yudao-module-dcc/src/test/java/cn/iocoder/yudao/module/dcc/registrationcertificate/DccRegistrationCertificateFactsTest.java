@@ -16,15 +16,16 @@ class DccRegistrationCertificateFactsTest {
   f.setSubmissionType("EXEMPT");f.setKpNumber(null);assertDoesNotThrow(f::validateCreation);
  }
  @Test void creationRejectsRemovedFieldsWithoutChangingChangeValidation() {
-  var ce=base("CE");ce.setExpiryDate(LocalDate.of(2030,1,1));
+  var ce=base("CE");ce.setExpiryDate(LocalDate.of(2030,1,1));ce.setApprovalDate(LocalDate.of(2025,1,1));
   assertDoesNotThrow(ce::validateCreation);
   ce.setFirstObtainedDate(LocalDate.of(2025,1,1));assertThrows(ServiceException.class,ce::validateCreation);assertDoesNotThrow(ce::validate);ce.setFirstObtainedDate(null);
   ce.setModelSpecifications(List.of("A"));assertThrows(ServiceException.class,ce::validateCreation);assertDoesNotThrow(ce::validate);ce.setModelSpecifications(null);
-  ce.setApprovalDate(LocalDate.of(2025,1,1));assertThrows(ServiceException.class,ce::validateCreation);ce.setApprovalDate(null);
+  ce.setApprovalDate(null);assertThrows(ServiceException.class,ce::validateCreation);ce.setApprovalDate(LocalDate.of(2025,1,1));
   ce.setChangeDescription("变更内容");assertThrows(ServiceException.class,ce::validateCreation);
   var domestic=base("DOMESTIC");domestic.setCertificateNo("CN-1");domestic.setFirstObtainedDate(LocalDate.of(2025,1,1));domestic.setEffectiveDate(LocalDate.of(2025,1,2));domestic.setExpiryDate(LocalDate.of(2030,1,1));
-  assertDoesNotThrow(domestic::validateCreation);domestic.setApprovalDate(LocalDate.of(2025,1,1));assertThrows(ServiceException.class,domestic::validateCreation);assertDoesNotThrow(domestic::validate);
-  domestic.setApprovalDate(null);domestic.setChangeDescription("变更内容");assertThrows(ServiceException.class,domestic::validateCreation);
+  domestic.setApprovalDate(LocalDate.of(2025,1,1));domestic.setProjectCode("CUSTOMER-CN");assertDoesNotThrow(domestic::validateCreation);
+  domestic.setApprovalDate(null);assertEquals("请填写批准日期",assertThrows(ServiceException.class,domestic::validateCreation).getMessage());assertDoesNotThrow(domestic::validate);
+  domestic.setApprovalDate(LocalDate.of(2025,1,1));domestic.setChangeDescription("变更内容");assertThrows(ServiceException.class,domestic::validateCreation);assertDoesNotThrow(domestic::validate);
   var fda=base("FDA");fda.setSubmissionType("PMA");fda.setCustomerHeld(false);fda.setApprovalLetterStatus("VALID");fda.setFactoryRegistrationStatus("ACTIVE");fda.setApprovalDate(LocalDate.of(2025,1,1));
   assertDoesNotThrow(fda::validateCreation);fda.setChangeDescription("变更内容");assertThrows(ServiceException.class,fda::validateCreation);assertDoesNotThrow(fda::validate);
  }

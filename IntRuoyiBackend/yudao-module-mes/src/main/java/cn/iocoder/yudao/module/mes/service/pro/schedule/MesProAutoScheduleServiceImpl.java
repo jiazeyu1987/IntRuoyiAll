@@ -2339,28 +2339,10 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 continue;
             }
 
-            List<MesProTaskDO> stronglyProtectedTasks = protectedTasks.stream()
-                    .filter(task -> {
-                        MesProTaskScheduleExtDO ext = extMap.get(task.getId());
-                        return isFinishedTask(task)
-                                || (ext != null && Boolean.TRUE.equals(ext.getLocked()));
-                    })
-                    .toList();
-            if (stronglyProtectedTasks.size() > 1) {
-                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_PROTECTED,
-                        stronglyProtectedTasks.get(0).getWorkOrderId(),
-                        stronglyProtectedTasks.get(0).getProcessId(),
-                        null, null, "同一工单工序存在多个受保护任务"));
-                stronglyProtectedTasks.forEach(task -> preserveTask(computation, entry.getKey(), task));
-                continue;
-            }
-
-            MesProTaskDO winner = protectedTasks.get(0);
-            preserveTask(computation, entry.getKey(), winner);
-            protectedTasks.stream()
-                    .skip(1)
-                    .filter(task -> !MesProTaskStatusEnum.isEndStatus(task.getStatus()))
-                    .forEach(computation.replaceableScopeTasks::add);
+            computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_PROTECTED,
+                    protectedTasks.get(0).getWorkOrderId(), protectedTasks.get(0).getProcessId(),
+                    null, null, "同一工单工序存在多个受保护任务"));
+            protectedTasks.forEach(task -> preserveTask(computation, entry.getKey(), task));
         }
 
         hydrateProtectedTaskWorkstations(computation);
@@ -2409,7 +2391,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         Map<Long, MesMdWorkstationDO> workstationsToAdd = new LinkedHashMap<>();
         for (MesProTaskDO protectedTask : computation.preservedTasks) {
             Long workstationId = protectedTask.getWorkstationId();
-            if (isProgressOnlyProtectedTask(computation, protectedTask)) {
+            if (isProgressOnlyProtectedTask(computation, protectedTask)
+                    || isRouteCapacityProtectedTask(computation, protectedTask)) {
                 continue;
             }
             if (workstationId == null) {
@@ -3020,18 +3003,10 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                             routeProcess.getProcessId(), null, null, "排产工序缺少直接前置关系快照"));
                     return null;
                 }
-            } else {
-                LocalDateTime predecessorScheduledEndTime = predecessorRouteProcessIds.stream()
-                        .map(routeProcessEndTimeMap::get)
-                        .filter(Objects::nonNull)
-                        .max(LocalDateTime::compareTo)
-                        .orElse(null);
-                if (predecessorScheduledEndTime == null
-                        || predecessorRouteProcessIds.stream().anyMatch(id -> !routeProcessEndTimeMap.containsKey(id))) {
-                    computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_ROUTE, workOrder.getId(),
-                            routeProcess.getProcessId(), null, null, "直接前置工序尚未完成排产"));
-                    return null;
-                }
+            } else if (predecessorRouteProcessIds.stream().anyMatch(id -> !routeProcessEndTimeMap.containsKey(id))) {
+                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_ROUTE, workOrder.getId(),
+                        routeProcess.getProcessId(), null, null, "直接前置工序尚未完成排产"));
+                return null;
             }
             String workOrderProcessKey = taskKey(workOrder.getId(), routeProcess.getProcessId());
             List<MesProTaskDO> protectedTasks = computation.preservedTaskByWorkOrderProcess.getOrDefault(
@@ -3057,25 +3032,45 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                         routeProcess.getProcessId(), protectedTask.getWorkstationId(), null, "受保护任务未绑定产线"));
                 return null;
             }
-            BigDecimal processScheduleQuantity = resolveProcessScheduleQuantity(workOrder.getQuantity(), scheduleOrderProcess,
+            BigDecimal processScheduleQuantity = resolveProcessScheduleQuantity(computation, workOrder.getQuantity(), scheduleOrderProcess,
                     protectedTask);
 
-            if (protectedTask == null && hasKnownNoRemainingQuantity(scheduleOrderProcess)) {
-                rememberRouteProcessEndTime(routeProcessEndTimeMap, routeProcess, scheduleOrderProcess,
-                        computation.requestStartTime);
-                continue;
-            }
-
-            ProcessLineCandidate processCandidate = selectBestProcessLineCandidate(computation, workOrder, routeProduct,
-                    routeProcess, scheduleOrderProcess, processScheduleQuantity, requiredLineId, candidateLedger);
-            if (processCandidate == null) {
-                return null;
-            }
             LocalDateTime dependencyReleasedAt = predecessorRouteProcessIds.stream()
                     .map(routeProcessEndTimeMap::get)
                     .filter(Objects::nonNull)
                     .max(LocalDateTime::compareTo)
-                    .orElse(computation.requestStartTime);
+                    .orElse(null);
+            if (protectedTask == null && hasKnownNoRemainingQuantity(scheduleOrderProcess)) {
+                // 无需排产的节点已处理，但没有自己的结束时间，向下游传递其已知前置边界。
+                rememberRouteProcessEndTime(routeProcessEndTimeMap, routeProcess, scheduleOrderProcess, dependencyReleasedAt);
+                continue;
+            }
+            if (protectedTask != null && dependencyReleasedAt != null
+                    && protectedTask.getStartTime().isBefore(dependencyReleasedAt)) {
+                computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_PROTECTED, workOrder.getId(),
+                        routeProcess.getProcessId(), protectedTask.getWorkstationId(), null,
+                        "受保护任务开始时间早于前置工序结束时间"));
+                return null;
+            }
+            if (protectedTask != null && processScheduleQuantity != null && processScheduleQuantity.signum() == 0) {
+                candidate.steps.add(PreviewStep.fromExisting(protectedTask));
+                ProcessResourcePool protectedPool = isRouteCapacityProtectedTask(computation, protectedTask)
+                        ? buildRouteProcessResourcePool(computation, routeProcess, scheduleOrderProcess)
+                        : computation.processResourcePoolByLineProcessKey.get(lineProcessKey(requiredLineId, routeProcess.getProcessId()));
+                if (protectedPool != null) {
+                    candidate.analysis.getProcesses().add(buildProcessAnalysis(routeProcess, protectedPool,
+                            BigDecimal.ZERO, null, protectedTask.getStartTime(), protectedTask.getEndTime()));
+                }
+                rememberRouteProcessEndTime(routeProcessEndTimeMap, routeProcess, scheduleOrderProcess,
+                        protectedTask.getEndTime());
+                continue;
+            }
+            ProcessLineCandidate processCandidate = selectBestProcessLineCandidate(computation, workOrder, routeProduct,
+                    routeProcess, scheduleOrderProcess, processScheduleQuantity, requiredLineId, candidateLedger,
+                    dependencyReleasedAt);
+            if (processCandidate == null) {
+                return null;
+            }
 
             if (protectedTask != null) {
                 candidate.steps.add(PreviewStep.fromExisting(protectedTask));
@@ -3094,11 +3089,13 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             if (processCandidate.capacityLedgerAfterPlan != null) {
                 candidateLedger = processCandidate.capacityLedgerAfterPlan;
             }
-            processCandidate.plans.forEach(plan -> plan.dependencyReleasedAt = dependencyReleasedAt);
+            processCandidate.plans.forEach(plan -> plan.dependencyReleasedAt = dependencyReleasedAt == null
+                    ? computation.requestStartTime : dependencyReleasedAt);
             candidate.plans.addAll(processCandidate.plans);
             processCandidate.plans.forEach(plan -> candidate.steps.add(PreviewStep.fromPlan(plan)));
             PlannedTask lastPlan = processCandidate.plans.get(processCandidate.plans.size() - 1);
-            rememberRouteProcessEndTime(routeProcessEndTimeMap, routeProcess, scheduleOrderProcess, lastPlan.endTime);
+            rememberRouteProcessEndTime(routeProcessEndTimeMap, routeProcess, scheduleOrderProcess,
+                    maxTime(lastPlan.endTime, protectedTask == null ? null : protectedTask.getEndTime()));
             candidate.processAvailableUntilByKey.put(
                     resolveAvailabilityKey(processCandidate, routeProcess, scheduleOrderProcess), lastPlan.endTime);
             if (protectedTask == null) {
@@ -3145,13 +3142,14 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                                                                 MesProScheduleOrderProcessDO scheduleOrderProcess,
                                                                 BigDecimal processScheduleQuantity,
                                                                 Long requiredLineId,
-                                                                DailyProcessCapacityLedger capacityLedger) {
+                                                                DailyProcessCapacityLedger capacityLedger,
+                                                                LocalDateTime dependencyReleasedAt) {
         DailyProcessCapacityLedger ledgerSnapshot = capacityLedger == null
                 ? computation.processCapacityLedger
                 : capacityLedger;
         if (shouldUseRouteProcessCapacityCandidate(routeProcess, scheduleOrderProcess, requiredLineId)) {
             ProcessLineCandidate routeProcessCandidate = simulateRouteProcessCandidate(computation, workOrder, routeProduct,
-                    routeProcess, scheduleOrderProcess, processScheduleQuantity, ledgerSnapshot.copy());
+                    routeProcess, scheduleOrderProcess, processScheduleQuantity, ledgerSnapshot.copy(), dependencyReleasedAt);
             if (hasFailureIssues(routeProcessCandidate)) {
                 computation.issues.addAll(routeProcessCandidate.failureIssues);
                 return null;
@@ -3160,9 +3158,9 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
         return schedulePlanner.selectBestProcessLineCandidate(computation, routeProcess, requiredLineId,
                 lineId -> simulateProcessLineCandidate(computation, workOrder, routeProduct, routeProcess,
-                        scheduleOrderProcess, processScheduleQuantity, lineId, ledgerSnapshot.copy()),
+                        scheduleOrderProcess, processScheduleQuantity, lineId, ledgerSnapshot.copy(), dependencyReleasedAt),
                 () -> simulateRouteProcessCandidate(computation, workOrder, routeProduct, routeProcess,
-                        scheduleOrderProcess, processScheduleQuantity, ledgerSnapshot.copy()));
+                        scheduleOrderProcess, processScheduleQuantity, ledgerSnapshot.copy(), dependencyReleasedAt));
     }
 
     private boolean shouldUseRouteProcessCapacityCandidate(MesProRouteProcessDO routeProcess,
@@ -3178,11 +3176,12 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
     private ProcessLineCandidate simulateRouteProcessCandidate(ScheduleComputation computation,
                                                                MesProWorkOrderDO workOrder,
-                                                                MesProRouteProductDO routeProduct,
-                                                                MesProRouteProcessDO routeProcess,
-                                                                MesProScheduleOrderProcessDO scheduleOrderProcess,
-                                                                BigDecimal processScheduleQuantity,
-                                                                DailyProcessCapacityLedger capacityLedger) {
+                                                               MesProRouteProductDO routeProduct,
+                                                               MesProRouteProcessDO routeProcess,
+                                                               MesProScheduleOrderProcessDO scheduleOrderProcess,
+                                                               BigDecimal processScheduleQuantity,
+                                                               DailyProcessCapacityLedger capacityLedger,
+                                                               LocalDateTime dependencyReleasedAt) {
         ProcessResourcePool pool = buildRouteProcessResourcePool(computation, routeProcess, scheduleOrderProcess);
         boolean infiniteCapacity = scheduleOrderProcess != null
                 && MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(scheduleOrderProcess.getCapacityMode());
@@ -3193,8 +3192,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
         int requiredMinutes = calculateRequiredProcessMinutes(processScheduleQuantity, routeProcess,
                 pool.effectiveHourlyCapacity, scheduleOrderProcess);
-        // 工序依赖只校验路线快照；可开始时间由本次排产起点和同资源占用决定。
-        LocalDateTime availableFrom = computation.requestStartTime;
+        // 直接前置全部结束后，才允许分配当前工序的产能。
+        LocalDateTime availableFrom = maxTime(computation.requestStartTime, dependencyReleasedAt);
         String routeProcessAvailabilityKey = routeProcessAvailabilityKey(routeProcess, scheduleOrderProcess);
         availableFrom = maxTime(availableFrom,
                 computation.lineProcessAvailableFrom.get(routeProcessAvailabilityKey));
@@ -3241,7 +3240,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                                                               MesProScheduleOrderProcessDO scheduleOrderProcess,
                                                               BigDecimal processScheduleQuantity,
                                                               Long lineId,
-                                                              DailyProcessCapacityLedger capacityLedger) {
+                                                              DailyProcessCapacityLedger capacityLedger,
+                                                              LocalDateTime dependencyReleasedAt) {
         MesMdProductionLineDO line = computation.lineMap.get(lineId);
         if (line == null) {
             return ProcessLineCandidate.failed(ScheduleIssueDraft.blocking(ISSUE_TYPE_LINE, workOrder.getId(),
@@ -3269,7 +3269,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 effectiveHourlyCapacity, scheduleOrderProcess);
         String businessLineName = buildScheduleRouteLineLabel(computation, routeProduct.getRouteId());
         String businessLineCode = buildScheduleRouteLineCode(computation, routeProduct.getRouteId());
-        LocalDateTime availableFrom = computation.requestStartTime;
+        LocalDateTime availableFrom = maxTime(computation.requestStartTime, dependencyReleasedAt);
         availableFrom = maxTime(availableFrom, computation.lineProcessAvailableFrom.get(lineProcessKey(lineId, routeProcess.getProcessId())));
         BigDecimal targetQuantity = normalizeScheduledQuantity(processScheduleQuantity, workOrder.getQuantity());
         ProcessLineCandidate candidate = buildProcessLineCandidateFromCurrentWindows(computation, workOrder, routeProduct,
@@ -4751,7 +4751,11 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 if (process == null || Boolean.FALSE.equals(process.getEnabled()) || !hasRemainingQuantity(process)) {
                     continue;
                 }
-                BigDecimal expectedQuantity = normalizeTaskQuantity(process.getRemainingQuantity());
+                List<MesProTaskDO> protectedTasks = computation.preservedTaskByWorkOrderProcess.getOrDefault(
+                        taskKey(scheduleOrder.getWorkOrderId(), process.getProcessId()), Collections.emptyList());
+                MesProTaskDO protectedTask = protectedTasks.size() == 1 ? protectedTasks.get(0) : null;
+                BigDecimal expectedQuantity = normalizeTaskQuantity(resolveProcessScheduleQuantity(
+                        computation, scheduleOrder.getQuantity(), process, protectedTask));
                 BigDecimal generatedQuantity = sumGeneratedProcessQuantity(
                         computation, scheduleOrder.getWorkOrderId(), process);
                 if (generatedQuantity.compareTo(expectedQuantity) == 0) {
@@ -4956,11 +4960,18 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         return itemName + "【" + quantity.stripTrailingZeros().toPlainString() + "】";
     }
 
-    private BigDecimal resolveProcessScheduleQuantity(BigDecimal workOrderQuantity,
+    private BigDecimal resolveProcessScheduleQuantity(ScheduleComputation computation, BigDecimal workOrderQuantity,
                                                       MesProScheduleOrderProcessDO scheduleOrderProcess,
                                                       MesProTaskDO protectedTask) {
         if (scheduleOrderProcess != null && scheduleOrderProcess.getRemainingQuantity() != null) {
-            return scheduleOrderProcess.getRemainingQuantity();
+            BigDecimal remaining = scheduleOrderProcess.getRemainingQuantity();
+            if (protectedTask != null
+                    && (PROTECTION_REASON_LOCKED.equals(computation.protectionReasonByTaskId.get(protectedTask.getId()))
+                        || PROTECTION_REASON_MANUAL.equals(computation.protectionReasonByTaskId.get(protectedTask.getId())))
+                    && protectedTask.getQuantity() != null) {
+                return remaining.subtract(protectedTask.getQuantity()).max(BigDecimal.ZERO);
+            }
+            return remaining;
         }
         if (scheduleOrderProcess != null
                 && scheduleOrderProcess.getPlannedQuantity() != null
@@ -5012,7 +5023,28 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
 
     private boolean shouldUseProtectedTaskResourceForFuturePlanning(ScheduleComputation computation,
                                                                     MesProTaskDO protectedTask) {
-        return protectedTask != null && !isProgressOnlyProtectedTask(computation, protectedTask);
+        return protectedTask != null && !isProgressOnlyProtectedTask(computation, protectedTask)
+                && !isRouteCapacityProtectedTask(computation, protectedTask);
+    }
+
+    private boolean isRouteCapacityProtectedTask(ScheduleComputation computation, MesProTaskDO task) {
+        if (task == null || task.getWorkstationId() != null) {
+            return false;
+        }
+        MesProTaskScheduleExtDO ext = computation.taskExtMap.get(task.getId());
+        MesProScheduleOrderDO order = findScheduleOrderByWorkOrderId(computation, task.getWorkOrderId());
+        if (ext == null || ext.getScheduleOrderProcessId() == null || order == null) {
+            return false;
+        }
+        MesProScheduleOrderProcessDO process = computation.scheduleOrderProcessesByOrderId
+                .getOrDefault(order.getId(), Collections.emptyList()).stream()
+                .filter(item -> ObjUtil.equal(item.getId(), ext.getScheduleOrderProcessId()))
+                .findFirst().orElse(null);
+        MesProRouteProcessDO routeProcess = resolveProtectedTaskRouteProcess(computation, task);
+        return process != null && routeProcess != null
+                && ObjUtil.equal(process.getRouteProcessId(), routeProcess.getId())
+                && CAPACITY_SOURCE_ROUTE_PROCESS.equals(process.getCapacitySource())
+                && hasDailyProcessCapacityLimit(process);
     }
 
     private boolean isProgressOnlyProtectedTask(ScheduleComputation computation, MesProTaskDO task) {

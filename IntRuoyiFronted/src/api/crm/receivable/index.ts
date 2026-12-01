@@ -1,6 +1,9 @@
 import request from '@/config/axios'
 
 export interface ReceivableVO {
+  canReadDetail?: boolean
+  canReadCustomer?: boolean
+  canReadContract?: boolean
   id: number
   no: string
   planId?: number

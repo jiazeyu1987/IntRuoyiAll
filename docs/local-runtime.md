@@ -9,7 +9,7 @@
 
 ## 固定端口
 
-PORT_CONTRACT_VERSION: 2026-08-24-branch-runtime-v7
+PORT_CONTRACT_VERSION: 2026-11-30-branch-runtime-v8
 
 - `int_main` 前端专属端口：`8081`。
 - int_main 后端专属端口：48081。
@@ -42,7 +42,7 @@ PORT_CONTRACT_VERSION: 2026-08-24-branch-runtime-v7
 - 如果端口被同一 runtime profile 的旧进程占用，可记录进程 ID、命令行和归属依据后停止对应旧进程，再启动。
 - 如果端口被未知进程、非 IntRuoyi 进程或其他 runtime profile 占用，必须 fail fast，不得强杀或换端口。
 - worktree 可位于当前电脑选择的目录，但必须按 `docs/worktree-restrictions.md` 的 profile + slot 规则登记并使用独立端口。
-- 附加 worktree 的 `slot` 只允许 `1..100`，必须由 `scripts\runtime\reserve-worktree-slot.ps1` 原子分配；`slot >= 101` 或命中任一基准端口时必须 fail fast。槽位 `1..19` 保持原端口，`20..30`、`31..40`、`41..50`、`51..60`、`61..70`、`71..80`、`81..90` 和 `91..100` 分别使用 `docs\branch-runtime-ports.md` 的独立扩展段。
+- 附加 worktree 的 `slot` 必须是正整数，必须由 `scripts\runtime\reserve-worktree-slot.ps1` 原子分配；`slot >= 101` 使用 v8 扩展段（最高 4355），按集中公式映射；端口超过 65535 或命中任一基准端口时必须 fail fast。槽位 `1..19` 保持原端口，`20..30`、`31..40`、`41..50`、`51..60`、`61..70`、`71..80`、`81..90` 和 `91..100` 分别使用 `docs\branch-runtime-ports.md` 的独立扩展段。
 
 - 槽位 31..40 使用第二独立扩展端口段：int_shedule 8176-8185/48176-48185、int_batch 8186-8195/48186-48195、int_qms 8196-8205/48196-48205、int_main 8206-8215/48206-48215。
 - 槽位 41..50 使用第三独立扩展端口段：int_shedule 8226-8235/48226-48235、int_batch 8236-8245/48236-48245、int_qms 8246-8255/48246-48255、int_main 8256-8265/48256-48265。
@@ -324,7 +324,7 @@ PORT_CONTRACT_VERSION: 2026-08-24-branch-runtime-v7
 
 - 禁止把 `int_main` 改到随机端口启动。
 - 禁止非 `int_main` 使用 `8081/48081`。
-- 禁止任何附加 worktree 使用 `slot >= 101` 或其他 profile 的基准端口。
+- 禁止任何附加 worktree 使用超出 TCP 端口范围的槽位或其他 profile 的基准端口。
 - 禁止把 `int_batch`、`int_shedule` 或 `int_qms` 的分支端口写入 `int_main` 默认配置。
 - 禁止通过修改共享 `.env` 或 `application-local.yaml` 来实现分支端口。
 - 禁止端口占用时静默换端口、静默跳过服务或宣称启动成功。

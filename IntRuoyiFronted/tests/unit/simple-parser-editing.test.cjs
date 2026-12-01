@@ -276,8 +276,14 @@ test('inspection issues point to exact missing metadata, item field and empty pr
   }
 })
 
+test('production allows materials without both code and name to reach publication warnings', () => {
+  const issues = production.reviewIssues([{ value: { name: '工序',
+    inputs: [{}, { code: ' ', name: ' ' }], outputs: [{ name: '按名称匹配' }], equipmentGroups: [] } }])
+  assert.equal(issues.length, 0)
+})
+
 test('production issues retain material, equipment and parameter field coordinates', () => {
-  const issues = production.reviewIssues([{ value: { name: '工序', inputs: [{ name: '' }], equipmentGroups: [{
+  const issues = production.reviewIssues([{ value: { name: '工序', inputs: [{ name: '', code: 'MAT' }], equipmentGroups: [{
     selectionMode: 'SINGLE', equipmentOptions: [{ code: '', name: '' }],
     parameters: [{ name: '压力', referenceValue: '1-3', ui: { control: 'number', min: 1, max: 3, step: 1, defaultValue: 5 } }]
   }] } }])
@@ -410,6 +416,60 @@ for (const kind of ['pqc', 'common']) test(`${kind}: reimporting a published Wor
   assert.equal(JSON.stringify(state.draft.value.processes), content)
   assert.equal(state.published.value, false)
   assert.equal(state.dirty.value, true)
+})
+
+test('production: material warning confirmation precedes writes and prevents repeated submissions', async t => {
+  const ctx = page('production')
+  let confirm, calls = 0
+  ctx.imports['element-plus'].ElMessageBox.confirm = text => {
+    ctx.confirms.push(text)
+    return new Promise(resolve => { confirm = resolve })
+  }
+  ctx.imports['@/api/mes/pro/batchrecordreport/simpleParser'].SimpleParserApi.publish = async () => {
+    calls++
+    return { routeId: 9, blockers: [] }
+  }
+  const state = mountState(ctx, t)
+  initialize(state, 'production')
+  await vue.nextTick()
+  state.publishVisible.value = true
+  const notices = ['重复原料：目录匹配不唯一，本次不绑定', '停用产物：目录物料未启用，本次不绑定', '编码和名称均未提供，本次不绑定']
+  state.publishPreview.value = { blockers: [], materialNotices: notices }
+  state.pendingRequest.value = { requestId: 'R1', previewToken: 'T1' }
+  const publishing = state.publish()
+  await state.publish()
+  assert.equal(ctx.confirms.length, 1)
+  notices.forEach(notice => assert.ok(ctx.confirms[0].includes(notice)))
+  assert.match(ctx.confirms[0], /确认后继续创建/)
+  assert.equal(state.busy.value, true)
+  assert.equal(calls, 0)
+  assert.equal(ctx.saved.size, 0)
+  confirm()
+  await publishing
+  assert.equal(calls, 1)
+  assert.equal(state.published.value.routeId, 9)
+  assert.equal(state.publishVisible.value, false)
+  assert.equal(state.busy.value, false)
+})
+
+for (const reason of ['cancel', 'close']) test(`production: ${reason} material warning leaves publication unsubmitted`, async t => {
+  const ctx = page('production')
+  ctx.imports['element-plus'].ElMessageBox.confirm = async () => { throw reason }
+  let calls = 0
+  ctx.imports['@/api/mes/pro/batchrecordreport/simpleParser'].SimpleParserApi.publish = async () => { calls++ }
+  const state = mountState(ctx, t)
+  initialize(state, 'production')
+  await vue.nextTick()
+  state.publishVisible.value = true
+  state.publishPreview.value = { blockers: [], materialNotices: ['编码和名称均未提供，本次不绑定'] }
+  state.pendingRequest.value = { requestId: 'R1', previewToken: 'T1' }
+  await state.publish()
+  assert.equal(calls, 0)
+  assert.equal(ctx.saved.size, 0)
+  assert.equal(state.published.value, undefined)
+  assert.equal(state.publishError.value, '')
+  assert.equal(state.publishVisible.value, true)
+  assert.equal(state.busy.value, false)
 })
 
 for (const kind of ['production', 'pqc', 'common']) test(`${kind}: publication locks repeated submissions and closes only on success`, async t => {

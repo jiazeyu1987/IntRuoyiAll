@@ -32,6 +32,8 @@ public class DccControlledFilePreviewViewSessionDO extends BaseDO {
     private LocalDateTime lastHeartbeatAt;
     private LocalDateTime endedAt;
     private Integer accumulatedSeconds;
+    /** Confirmed sub-second balance, at the same microsecond precision as datetime(6). */
+    private Integer accumulatedRemainderMicros;
     private String endedReason;
     private String requestId;
     private String sourceIp;

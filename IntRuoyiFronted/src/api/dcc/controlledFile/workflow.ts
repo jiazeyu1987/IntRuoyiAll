@@ -863,6 +863,7 @@ export interface ControlledFileCreateSignTaskReqVO {
 }
 
 export interface ControlledFileVO extends ControlledFileOwnerFacts {
+  canReadDetail?: boolean
   importSource?: 'CONTROLLED_IMPORT' | null
   importedBy?: number | string | null
   importedTime?: string | null

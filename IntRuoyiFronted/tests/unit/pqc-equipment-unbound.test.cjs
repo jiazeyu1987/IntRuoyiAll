@@ -150,9 +150,13 @@ test('browser save and restore retain each manual reason without applying it to 
 test('formal QA and common read-save mappings retain reasons and selected binding clears them', () => {
   const sourceItem = { itemCode: 'I1', itemSort: 1, itemName: '强度', inspectionMethod: '悬吊',
     inspectionTool: '砝码', samplingPlanText: '首检5件', standardText: '不脱落', resultType: 'BOOLEAN',
-    failureRule: '', sourceNote: '', equipmentOptions: [], equipmentUnboundReason: '台账待登记' }
+    failureRule: '', sourceNote: '', equipmentOptions: [], equipmentRequired: false, equipmentUnboundReason: '台账待登记' }
   const context = {
     finalInspectionRequired: ref(false),
+    needsEquipment: item => item.equipmentRequired ?? true,
+    rememberQaEquipmentBaseline: () => {},
+    applyQaEquipmentOptionsToItemNameGroup: () => {},
+    getQaItemNameGroup: row => [row], qaEquipmentDirtyRows: new Set(),
     createQaItemInspectionState: () => ({}),
     resolveQaItemInspectionPayload: () => ({ applicableInspectionTypes: ['FIRST'], firstInspectionQuantity: 5 }),
     resolveRequiredText: value => value, resolvePositiveId: value => value,
@@ -173,6 +177,14 @@ test('formal QA and common read-save mappings retain reasons and selected bindin
   const common = actions.buildCommonRegulationItemsFromDocuments()[0]
   assert.equal(common.equipmentUnboundReason, sourceItem.equipmentUnboundReason)
   assert.equal(actions.buildCommonRegulationSaveItem(common, 1).equipmentUnboundReason, sourceItem.equipmentUnboundReason)
+  assert.equal(row.equipmentRequired, false)
+  assert.equal(actions.buildQaRegulationSaveItem(row, 1).equipmentRequired, false)
+  assert.equal(common.equipmentRequired, false)
+  assert.equal(actions.buildCommonRegulationSaveItem(common, 1).equipmentRequired, false)
+  assert.throws(() => actions.handleQaItemEquipmentChange(row, 0, 10), /无需绑定设备/)
+  assert.throws(() => actions.handleCommonRegulationItemEquipmentChange(common, 0, 10), /无需绑定设备/)
+  row.equipmentRequired = true
+  common.equipmentRequired = true
   row.equipmentOptions.push({ equipmentId: 10 })
   actions.handleQaItemEquipmentChange(row, 0, 10)
   assert.equal(row.equipmentUnboundReason, undefined)
@@ -185,7 +197,7 @@ test('PQC preflight uses the DCC project without requiring MDM binding and refre
   const { computed, ref: reactiveRef } = require('vue')
   let current = { id: 255, projectName: '测试项目', productMasterId: null }
   const context = {
-    computed, projectId: reactiveRef(255), projects: reactiveRef([current]), error: ref(''),
+    projectQuery: 0, projectLoading: ref(false), projectHint: ref(''), getSimpleParserProjects: async () => [{ id: 300 }], getSimpleParserProject: async () => current, computed, projectId: reactiveRef(255), projects: reactiveRef([current]), error: ref(''),
     getProjectCodePage: async () => ({ list: [{ id: 300, projectName: '其他候选', productMasterId: 10 }] }),
     getProjectCode: async id => { assert.equal(id, 255); return current },
     QcTemplateApi: { getCurrentQaRegulation: async () => null, listQaRegulationVersions: async () => [] },

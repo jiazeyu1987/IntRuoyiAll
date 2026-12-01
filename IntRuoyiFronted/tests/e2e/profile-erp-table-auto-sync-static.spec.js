@@ -17,7 +17,12 @@ const contains = (source, tokens) => {
 }
 
 test('ERP configuration entry retains test mode and explicit business permissions', () => {
-  contains(read('src/views/erp/sync/index.vue'), ['TableAutoSyncSetting v-if="canConfigure"', "testMode.value && hasErpConfigCapability(['erp:kingdee-sync:query'])"])
+  const entry = read('src/views/erp/sync/index.vue')
+  contains(entry, ["testMode.value && hasErpConfigCapability(['erp:kingdee-sync:query'])"])
+  const guardedPanels = entry.match(/<template v-else>([\s\S]*?)<\/template>/)?.[1]
+  assert.match(entry, /<el-alert\s+v-if="!canConfigure"/)
+  assert.ok(guardedPanels)
+  contains(guardedPanels, ['<TableAutoSyncSetting', 'label="运行记录与对账" name="runtime"', '<SyncRuntime v-if="section === \'runtime\'"'])
   contains(read('src/utils/businessConfigAccess.ts'), ["hasExplicitConfigPermission('erp:data-config:operate')", 'permissions.every'])
   contains(read('src/views/erp/sync/config/index.vue'), ["import ErpConfiguration from '../index.vue'", "name: 'ErpTableAutoSyncConfig'"])
   assert.doesNotMatch(read('src/views/Profile/Index.vue'), /ProfileErpTableAutoSyncSetting|GOLDEN_FINGER_PERMISSION/)

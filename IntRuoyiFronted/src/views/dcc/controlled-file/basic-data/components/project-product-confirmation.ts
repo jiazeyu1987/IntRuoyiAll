@@ -1,4 +1,4 @@
-import { h } from 'vue'
+import { h, type AppContext } from 'vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { ElMessageBox } from 'element-plus'
 import type { DccProjectProductCreateReqVO, DccProjectReviewerRole } from '@/api/dcc/controlledFile/projectProductRequests'
@@ -14,7 +14,8 @@ export const confirmProjectProductApplication = async (
   leaders: LeaderChoice[],
   templates: TemplateChoice[],
   reviewer: DccProjectReviewerRole | undefined,
-  resubmission: boolean
+  resubmission: boolean,
+  appContext: AppContext
 ): Promise<void> => {
   const captured = JSON.parse(JSON.stringify(payload)) as DccProjectProductCreateReqVO
   const configured = resubmission ? requireProjectReviewerRole(reviewer!) : undefined
@@ -53,5 +54,5 @@ export const confirmProjectProductApplication = async (
     h('dl', fields.flatMap(([label, value]) => [h('dt', { class: 'font-600 mt-8px' }, label), h('dd', { class: 'm-0 break-all' }, label === '产品编码' ? h(ProductCodeLink, { code: value }) : value)]))
   ]), resubmission ? '核对重新提交的项目及产品申请' : '核对新建项目及产品', {
     confirmButtonText: resubmission ? '提交申请' : '确认创建', cancelButtonText: '返回修改', closeOnClickModal: false
-  })
+  }, appContext)
 }

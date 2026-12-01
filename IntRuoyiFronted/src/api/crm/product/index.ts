@@ -1,6 +1,7 @@
 import request from '@/config/axios'
 
 export interface ProductVO {
+  canReadDetail?: boolean
   id: number
   name: string
   no: string

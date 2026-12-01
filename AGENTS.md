@@ -13,7 +13,7 @@
 - 所有 Git 相关网络操作（包括 clone、fetch、pull、push、ls-remote、子模块及 Git LFS 网络请求）统一通过本机 `127.0.0.1:7890` 代理；代理不可用时明确报错，不得自动改为直连。
 - “工序开始”“批记录表单”“表单槽位”是三条独立链路；批记录只取逐工序正式绑定，表单槽位只取 `formBindings`，不得互相补齐或推断，验证也须分别覆盖。
 - 静态代码审查必须沿实际业务链条逐节点核对，从用户入口追踪到接口、服务、数据落库及下游结果，检查角色权限、前置条件、数据来源、状态流转、上下游衔接和异常分支；审查结论须标明业务节点与代码依据，不得仅凭局部方法、单文件或关键词命中判定整条链路通过。
-- PowerShell 禁用 `&&`，中文统一 UTF-8；执行 Maven 等命令时，`-D` 系统属性必须作为一个完整且通常带单引号的参数（如 `'-DskipTests'`、`'-Dkey=value'`），不得把 `-D` 与属性名拆开；只处理当前任务资产，不动并行或无关改动。回复简洁、面向业务；发现需求有误须先核对并指出。
+- PowerShell 禁用 `&&`，中文统一 UTF-8；执行 Maven 等命令时，`-D` 系统属性必须作为一个完整且通常带单引号的参数（如 `'-DskipTests'`、`'-Dkey=value'`），不得把 `-D` 与属性名拆开；只处理当前任务资产，不动并行或无关改动。发现需求有误须先核对并指出。
 - 启动子 Agent 时默认使用 `gpt-6.1-sol`；仅在用户明确指定其他模型时例外。
 - Thread baseline: eDHR生产主链路以活跃订单为主，依次经过生产组长、一线生产、一线PQC、双100%完工、PQC生产放行和上市放行；eDHR批次执行仅承载下游批记录与证据关联。
 
@@ -35,7 +35,7 @@
 - Branch runtime port matrix: `docs\branch-runtime-ports.md`.
 - 主工作区默认端口：`int_main=8081/48081`。
 - `int_main_d=8101/48101`.
-- Additional worktree slot in `1..100`; reserve it with `reserve-worktree-slot.ps1` before starting services.
+- Additional worktree slot within the TCP port range (slots 1–100 unchanged; slots 101 and above use v8, up to 4355); reserve it with `reserve-worktree-slot.ps1` before starting services.
 
 # E2E测试环境(禁止删除)
 E2E验证租户 芋道源码
@@ -43,4 +43,13 @@ E2E验证租户 芋道源码
 密码 admin123
 只能通过前端操作，不能直接调用接口,比如不能使用 fetch/apiGet 等方式
 
-- Thread baseline: 以后回复统一使用1、2、3……编号分条，每条不超过300字，表达简洁、面向业务。
+- 测试1租户管理员：账号 `yingtaigroupadmin`，密码 `Int@2026`。
+
+- 缺少测试账号时，从用户列表中随机选用用户；用户初始密码为 `Int@2025`，所选账号的密码统一通过前端修改为 `Int@2026` 后使用。
+
+- 所有用户的 PIN 码统一为 `888888`。
+
+## 回复方式
+
+- 按照 ELI5（Explain Like I'm 5）的方式回答问题：用简单、直白的话解释，先讲核心意思，再按需要补充细节；复杂概念优先用贴近日常生活的例子或比喻说明，少用术语，必要术语随文解释。保持准确、尊重的语气，不使用哄小孩的口吻，不因简化而省略关键条件、风险或不确定性。篇幅和结构按问题需要安排，不强制编号或固定字数。
+- 汇报工作时，用通俗的话说明问题、实际完成的调查和处理及结果；未调查、未处理或尚未确认的内容如实说明，不编造。

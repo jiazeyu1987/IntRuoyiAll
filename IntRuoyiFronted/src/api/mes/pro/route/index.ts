@@ -96,6 +96,7 @@ export interface ProRouteResourceCapacityPreviewVO {
 export interface ProRouteCopyReqVO {
   dccProjectCodeId: number
   sourceRouteId: number
+  sourceRouteVersionId: number
   targetCode: string
   targetName: string
 }
@@ -432,7 +433,7 @@ export const ProRouteApi = {
 
   // 复制基础工艺路线并继承排产/批记录子配置
   copyRoute: async (data: ProRouteCopyReqVO, options: Record<string, unknown> = {}) => {
-    return await request.post({ url: `/mes/pro/route/copy`, data, ...options })
+    return await request.post<number>({ url: `/mes/pro/route/copy`, data, ...options })
   },
 
   // 修改工艺路线

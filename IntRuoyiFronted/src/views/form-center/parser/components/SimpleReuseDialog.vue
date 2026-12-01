@@ -80,12 +80,12 @@ function parameterValue(parameter: { standardText: string; unit?: string }) {
   const unit = parameter.unit?.trim()
   return unit && !text.toLowerCase().endsWith(unit.toLowerCase()) ? `${text} ${unit}` : text
 }
-function selectCraft(row: SimpleParserReuseMatch, groupIndex: number, craftId: number) {
+function selectCraft(row: SimpleParserReuseMatch, groupIndex: number, craftId: number | string) {
   const selection = choice(row)
   selection.craftSelections = selection.craftSelections.filter(c => c.groupIndex !== groupIndex)
   if (craftId) selection.craftSelections.push({ groupIndex, craftId })
 }
-function selectProcess(row: SimpleParserReuseMatch, processId: number) {
+function selectProcess(row: SimpleParserReuseMatch, processId: number | string) {
   const selection = choice(row)
   selection.processId = processId || undefined
   selection.craftSelections = []

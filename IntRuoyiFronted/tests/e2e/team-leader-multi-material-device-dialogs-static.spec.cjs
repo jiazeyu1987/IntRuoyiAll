@@ -7,6 +7,7 @@ const workspaceRoot = path.resolve(repoRoot, '..')
 const read = (relativePath) => fs.readFileSync(path.resolve(workspaceRoot, relativePath), 'utf8')
 
 const page = read('IntRuoyiFronted/src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue')
+const editor = read('IntRuoyiFronted/src/views/mes/pro/processpool/CorrectionParameterInput.vue')
 const api = read('IntRuoyiFronted/src/api/mes/pro/processpool/index.ts')
 const itemApi = read('IntRuoyiFronted/src/api/mes/md/item/index.ts')
 
@@ -83,8 +84,8 @@ assert.match(
 )
 
 assert.match(
-  page,
-  /<el-select[\s\S]*v-if="isCorrectionSelectParameter\(parameterRow\)"[\s\S]*v-model="parameterRow\.value"[\s\S]*v-for="option in resolveCorrectionParameterOptions\(parameterRow\)"/,
+  editor,
+  /<el-select v-if="valueType === 'SELECT'"[\s\S]*<el-option v-for="option in options"/,
   '选择类设备参数必须使用下拉框，并读取参数快照里的正式选项。'
 )
 
@@ -108,7 +109,7 @@ assert.match(
 
 assert.match(
   page,
-  /correctionForm\.materialDetails = enrichCorrectionMaterialParameterRows\([\s\S]*event,[\s\S]*await resolveCorrectionMaterialNames\(resolveProductionMaterialRows\(event\)\)[\s\S]*\)/,
+  /const materialDetails = enrichCorrectionMaterialParameterRows\([\s\S]*event,[\s\S]*await resolveCorrectionMaterialNames\(resolveProductionMaterialRows\(event\)\)[\s\S]*\)/,
   '修改弹框必须用当前工序配置补齐历史快照缺失的参数类型和下拉选项。'
 )
 
@@ -120,19 +121,19 @@ assert.match(
 
 assert.match(
   page,
-  /valueType,[\s\S]*optionValues,[\s\S]*value:[\s\S]*isCorrectionSelectParameter\(\{ \.\.\.parameterRow, valueType \}\)[\s\S]*currentValue \|\| snapshotTextValue \|\| snapshotValue \|\| rule\?\.defaultText/,
-  '补齐后的选择类参数必须使用快照/规则 valueType、optionValues，并在原值缺失时使用正式快照值或默认文本。'
+  /valueType,[\s\S]*optionValues,[\s\S]*valueType === 'SELECT'[\s\S]*parameterRow\.textValue \?\? parameterRow\.value/,
+  '选择参数必须读取该报工的原值。'
+)
+
+assert.match(
+  editor,
+  /<el-input-number [^>]*:model-value=/,
+  '数值参数必须使用数值输入框。'
 )
 
 assert.match(
   page,
-  /v-else[\s\S]*<el-input-number[\s\S]*v-model="parameterRow\.value"/,
-  '非选择类设备参数必须继续使用数值输入框。'
-)
-
-assert.match(
-  page,
-  /isCorrectionSelectParameter\(parameterRow\)[\s\S]*return value \? \{ textValue: value \} : undefined[\s\S]*return value === undefined \? undefined : \{ value \}/,
+  /parameterRow\.valueType === 'SELECT'[\s\S]*return value \? \{ textValue: value \} : undefined[\s\S]*return value === undefined \? undefined : \{ value \}/,
   '修改弹框提交时选择类参数必须提交 textValue，数值类参数必须提交 value。'
 )
 
@@ -186,20 +187,20 @@ assert.match(
 
 assert.match(
   page,
-  /lossDetails: item\.lossDetails[\s\S]*selectedDevices: item\.selectedDevices[\s\S]*deviceParameterReadings: item\.deviceParameterReadings/,
+  /lossDetails: item\.lossDetails[\s\S]*selectedDevices: resolveCorrectionMaterialDevices\(item\)[\s\S]*deviceParameterReadings: item\.deviceParameterReadings/,
   '修改提交载荷必须按物料携带损耗原因、多设备和设备参数。'
 )
 
 assert.match(
   page,
-  /const materialLossDetails = hasMaterialLossDetails[\s\S]*correctionForm\.materialDetails\.flatMap\(\(item\) => item\.lossDetails\)/,
+  /const lossByReason = new Map[\s\S]*correctionForm\.materialDetails\.flatMap\(m => m\.lossDetails\)[\s\S]*lossDetails: Array\.from\(lossByReason/,
   '修改提交必须从物料级损耗明细生成总损耗原因字段。'
 )
 
 assert.match(
   page,
-  /const materialParameterReadings = hasMaterialParameters[\s\S]*correctionForm\.materialDetails\.flatMap\(\(item\) => item\.deviceParameterReadings\)/,
-  '修改提交必须从物料级设备参数生成总设备参数字段。'
+  /const correctionParameterRows = [\s\S]*correctionForm\.materialDetails\.flatMap\(\(material\) => material\.deviceParameterReadings\)[\s\S]*\.\.\.correctionForm\.deviceParameterReadings[\s\S]*deviceParameterReadings: correctionParameterRows\(\)\.flatMap/,
+  '报工请求必须包含物料级参数和单独的报工级参数。'
 )
 
 assert.match(itemApi, /getItem: async \(id: number\)/)

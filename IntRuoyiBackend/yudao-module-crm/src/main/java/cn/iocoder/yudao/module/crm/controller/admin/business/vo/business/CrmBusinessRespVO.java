@@ -15,6 +15,9 @@ import java.util.List;
 @Data
 @ExcelIgnoreUnannotated
 public class CrmBusinessRespVO {
+    private Boolean canReadDetail;
+    private Boolean canReadCustomer;
+
 
     @Schema(description = "编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "32129")
     @ExcelProperty("编号")

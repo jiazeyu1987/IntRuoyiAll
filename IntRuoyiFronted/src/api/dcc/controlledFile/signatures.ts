@@ -21,6 +21,7 @@ export interface DccElectronicSignaturePageReqVO extends PageParam {
 }
 
 export interface DccElectronicSignatureVO {
+  canReadDetail?: boolean
   id: number
   controlledFileId: number
   fileNumber: string

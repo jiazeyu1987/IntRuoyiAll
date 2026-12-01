@@ -24,7 +24,8 @@
   <ContentWrap class="mt-10px">
     <el-descriptions :column="5" direction="horizontal">
       <el-descriptions-item label="产品">
-        <el-link @click="goToProductDetail(product.id)">{{ product.name }}</el-link>
+        <el-link v-if="(product.id != null && canOpenBusinessLink(businessLinkRouter, { name: 'IoTProductDetail', params: { id: product.id } }, 'iot:product:query'))" @click="goToProductDetail(product.id)">{{ product.name }}</el-link>
+          <span v-else>{{ product.name }}</span>
       </el-descriptions-item>
       <el-descriptions-item label="ProductKey">
         {{ product.productKey }}
@@ -36,6 +37,8 @@
   <DeviceForm ref="formRef" @success="emit('refresh')" />
 </template>
 <script setup lang="ts">
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
+
 import DeviceForm from '@/views/iot/device/device/DeviceForm.vue'
 import { ProductVO } from '@/api/iot/product/product'
 import { DeviceVO } from '@/api/iot/device/device'
@@ -69,6 +72,9 @@ const copyToClipboard = async (text: string) => {
 
 /** 跳转到产品详情页面 */
 const goToProductDetail = (productId: number) => {
+  if (!(productId != null && canOpenBusinessLink(businessLinkRouter, { name: 'IoTProductDetail', params: { id: productId } }, 'iot:product:query'))) return
   router.push({ name: 'IoTProductDetail', params: { id: productId } })
 }
+
+const businessLinkRouter = useRouter()
 </script>

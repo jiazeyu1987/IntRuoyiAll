@@ -8,6 +8,8 @@ import java.time.LocalDateTime;
 @Schema(description = "管理后台 - DCC电子签名记录 Response VO")
 @Data
 public class DccElectronicSignatureRespVO {
+    private Boolean canReadDetail;
+
 
     @Schema(description = "签名记录ID", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
     private Long id;

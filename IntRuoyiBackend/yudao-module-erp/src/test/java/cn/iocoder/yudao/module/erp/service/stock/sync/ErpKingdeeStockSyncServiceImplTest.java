@@ -87,7 +87,7 @@ class ErpKingdeeStockSyncServiceImplTest {
         org.springframework.test.util.ReflectionTestUtils.setField(syncService, "checkpoints", checkpoints);
         org.springframework.test.util.ReflectionTestUtils.setField(syncService, "snapshot", snapshot);
         var point = cn.iocoder.yudao.module.erp.dal.dataobject.sync.ErpKingdeeSyncCheckpointDO.builder()
-                .cursor("2").exhausted(false).build();
+                .cursorJson("2").exhausted(false).build();
         when(checkpoints.open(eq(9L), any(), eq("WINDOW_SKIP"))).thenReturn(point);
         when(snapshot.size(9L)).thenReturn(2);
         var start = LocalDateTime.of(2026, 11, 1, 0, 0);

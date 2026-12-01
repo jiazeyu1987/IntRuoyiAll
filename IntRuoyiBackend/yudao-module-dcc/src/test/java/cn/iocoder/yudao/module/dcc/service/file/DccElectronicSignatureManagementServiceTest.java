@@ -82,6 +82,9 @@ import static org.mockito.Mockito.withSettings;
 class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
 
     @Mock
+    private DccControlledFileQueryService controlledFileQueryService;
+
+    @Mock
     private DccControlledFileSignatureMapper signatureMapper;
     @Mock
     private DccControlledFileSignatureReissueLogMapper signatureReissueLogMapper;
@@ -164,7 +167,10 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
                 .path("dcc/controlled-copy/DCC-001-A.1.pdf")
                 .build());
 
+        when(controlledFileQueryService.canReadDetail(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any())).thenReturn(true, false);
         PageResult<DccElectronicSignatureRespVO> result = service.getSignaturePage(reqVO);
+        assertTrue(result.getList().get(0).getCanReadDetail());
+        assertFalse(service.getSignaturePage(reqVO).getList().get(0).getCanReadDetail());
 
         assertEquals(1L, result.getTotal());
         assertEquals("受控文件A", result.getList().get(0).getControlledFileTitle());

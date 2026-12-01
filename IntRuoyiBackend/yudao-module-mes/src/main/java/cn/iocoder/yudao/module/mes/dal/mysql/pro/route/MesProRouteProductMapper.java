@@ -17,6 +17,26 @@ import java.util.List;
 @Mapper
 public interface MesProRouteProductMapper extends BaseMapperX<MesProRouteProductDO> {
 
+    @org.apache.ibatis.annotations.Select("""
+            SELECT DISTINCT p.item_id FROM mes_pro_route_product p
+            JOIN mes_pro_route r ON r.id = p.route_id AND r.deleted = 0
+            WHERE p.deleted = 0 AND p.route_id != #{routeId}
+            """)
+    List<Long> selectOtherRouteFormalItemIds(Long routeId);
+
+    // Only transfer the product IDs, not the complete process snapshots.
+    @org.apache.ibatis.annotations.Select("""
+            SELECT CASE JSON_TYPE(JSON_EXTRACT(v.route_snapshot_json, '$.configSnapshots.products'))
+                WHEN 'OBJECT' THEN JSON_EXTRACT(v.route_snapshot_json, '$.configSnapshots.products.*.itemId')
+                WHEN 'ARRAY' THEN JSON_EXTRACT(v.route_snapshot_json, '$.configSnapshots.products[*].itemId')
+                END AS product_ids
+            FROM mes_pro_route_version v JOIN mes_pro_route r ON r.id = v.route_id AND r.deleted = 0
+            WHERE v.deleted = 0 AND v.route_id != #{routeId}
+              AND ((v.active = 1 AND v.lifecycle_status = 'ACTIVE') OR
+                   (v.active = 0 AND v.lifecycle_status IN ('DRAFT', 'PENDING_APPROVAL', 'READY_TO_PUBLISH')))
+            """)
+    List<String> selectOtherRouteVersionItemIds(Long routeId);
+
     default List<MesProRouteProductDO> selectListByRouteId(Long routeId) {
         return selectList(MesProRouteProductDO::getRouteId, routeId);
     }

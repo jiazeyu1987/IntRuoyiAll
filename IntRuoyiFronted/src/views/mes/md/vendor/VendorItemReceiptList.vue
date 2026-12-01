@@ -4,9 +4,10 @@
     <el-table v-loading="loading" :data="list" :stripe="true" :show-overflow-tooltip="true">
       <el-table-column label="入库单编号" align="center" prop="receiptCode" min-width="160">
         <template #default="scope">
-          <el-button link type="primary" @click="handleDetail(scope.row.receiptId)">
+          <el-button v-if="checkPermi(['mes:wm-item-receipt:query'])" link type="primary" @click="handleDetail(scope.row.receiptId)">
             {{ scope.row.receiptCode }}
           </el-button>
+          <span v-else>{{ scope.row.receiptCode }}</span>
         </template>
       </el-table-column>
       <el-table-column label="采购订单号" align="center" prop="purchaseOrderCode" min-width="150" />
@@ -29,6 +30,7 @@
 </template>
 
 <script setup lang="ts">
+import { checkPermi } from '@/utils/permission'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import { WmItemReceiptLineApi } from '@/api/mes/wm/itemreceipt/line'
 import ItemReceiptForm from '@/views/mes/wm/itemreceipt/ItemReceiptForm.vue'

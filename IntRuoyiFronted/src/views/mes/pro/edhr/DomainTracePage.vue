@@ -91,9 +91,9 @@
           </el-table-column>
           <el-table-column label="追溯概况" min-width="260">
             <template #default="{ row }">
-              <el-button link type="primary" @click="openDetail(row)">
+              <el-button v-if="canOpenBusinessLink(router, { path: '/mes/pro/feedback/edhr-domain-trace/detail' }, 'mes:pro-batch-record-execution:domain-trace-query')" link type="primary" @click="openDetail(row)">
                 {{ row.executionCode || row.executionId }}
-              </el-button>
+              </el-button><span v-else>{{ row.executionCode || row.executionId }}</span>
               <div class="edhr-domain-trace__muted">
                 <WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /> / <ProductionBatchCodeLink :code="row.batchCode" />
               </div>
@@ -144,6 +144,7 @@
 </template>
 
 <script setup lang="ts">
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import {

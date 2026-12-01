@@ -9,7 +9,7 @@ const { parse, compileScript, compileTemplate } = require('vue/compiler-sfc')
 const filename = 'src/views/form-center/parser/components/SimpleReuseDialog.vue'
 const { descriptor } = parse(fs.readFileSync(filename, 'utf8'), { filename })
 const script = compileScript(descriptor, { id: 'reuse-default' })
-function dialog() {
+function dialog(emit = () => {}) {
   const context = { exports: {}, require: name => {
     assert.equal(name, 'vue')
     return vue
@@ -17,7 +17,7 @@ function dialog() {
   vm.runInNewContext(ts.transpileModule(script.content, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText, context)
-  return context.exports.default.setup({}, { expose() {}, emit() {} })
+  return context.exports.default.setup({}, { expose() {}, emit })
 }
 const candidate = (processId, currentWorkshop = false, crafts = []) => ({
   processId, currentWorkshop, name: '清洗', code: `P${processId}`, workshops: [],
@@ -66,4 +66,37 @@ test('leaves unmatched processes new and compiles the dialog template', () => {
   const compiled = compileTemplate({ source: descriptor.template.content, filename, id: 'reuse-default',
     compilerOptions: { bindingMetadata: script.bindings } })
   assert.deepEqual(compiled.errors, [])
+})
+function pageFunction(name) {
+  const file = 'src/views/form-center/parser/SimpleParserPage.vue'
+  const source = parse(fs.readFileSync(file, 'utf8'), { filename: file }).descriptor.scriptSetup.content
+  const ast = ts.createSourceFile(file + '.ts', source, ts.ScriptTarget.Latest, true)
+  const node = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name.text === name)
+  assert.ok(node, name)
+  return ts.transpileModule(node.getText(ast), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+}
+test('actual reuse confirmation and page request preserve exact Long IDs', async () => {
+  const processId = '2121453182031057041', craftId = '2121453182031057043'
+  let confirmed
+  const state = dialog((event, selections) => { assert.equal(event, 'confirm'); confirmed = selections })
+  const matches = [row([candidate(processId, true, [{ id: craftId }])])]
+  state.open(matches, [selection()], [0])
+  state.selectProcess(matches[0], processId)
+  state.selectCraft(matches[0], 0, craftId)
+  state.confirm()
+  const ref = value => ({ value })
+  const context = {
+    reuseRequestId: 'request', requestId: ref('request'), error: ref(''),
+    processes: ref([{}]), reuseMatches: ref(matches), mutate: fn => fn(),
+    nextTick: async () => {}, issues: ref([]), generatePublishPreview: async () => {},
+    selectedProject: ref({ projectName: 'product' }), projectId: ref(1), workshopId: ref(2),
+    routeName: ref('route'), recognition: ref({ product: {} }), output: () => ({})
+  }
+  vm.createContext(context)
+  vm.runInContext(pageFunction('confirmReuse') + pageFunction('buildRequest'), context)
+  await context.confirmReuse(confirmed)
+  context.processes.value = JSON.parse(JSON.stringify(context.processes.value))
+  const request = JSON.parse(JSON.stringify(context.buildRequest()))
+  assert.equal(request.processSelections[0].processId, processId)
+  assert.equal(request.processSelections[0].craftSelections[0].craftId, craftId)
 })

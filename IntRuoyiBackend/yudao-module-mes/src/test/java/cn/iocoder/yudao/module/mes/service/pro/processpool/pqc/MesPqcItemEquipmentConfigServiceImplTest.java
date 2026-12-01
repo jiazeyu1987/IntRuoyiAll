@@ -152,6 +152,41 @@ class MesPqcItemEquipmentConfigServiceImplTest {
         verify(regulationItemMapper, never()).selectListByVersionId(any());
     }
 
+    @Test
+    void sameNameItemsCompareEquipmentWithoutItemIdentityAndRetainEachCode() {
+        var subject = sameNameEquipmentService(false);
+        var result = subject.listEnabledEquipmentOptionsByProjectVersionAndItemCodes(null, 10L,
+                List.of("A", "B"));
+        assertThat(result.get("A")).containsExactly(equipment("A", "EQ-7"));
+        assertThat(result.get("B")).containsExactly(equipment("B", "EQ-7"));
+    }
+
+    @Test
+    void sameNameItemsRejectDifferentEquipmentNumbers() {
+        var subject = sameNameEquipmentService(true);
+        assertThatThrownBy(() -> subject.listEnabledEquipmentOptionsByProjectVersionAndItemCodes(
+                null, 10L, List.of("A", "B"))).hasMessageContaining("itemName.inconsistent");
+    }
+
+    private MesPqcItemEquipmentConfigServiceImpl sameNameEquipmentService(boolean inconsistent) {
+        when(regulationVersionMapper.selectById(10L)).thenReturn(MesQaInspectionRegulationVersionDO.builder()
+                .id(10L).regulationId(1L).lifecycleStatus("PUBLISHED").build());
+        when(regulationMapper.selectById(1L)).thenReturn(MesQaInspectionRegulationDO.builder()
+                .id(1L).ownerModule(MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA_COMMON)
+                .regulationName("同名设备回归通用规程").build());
+        when(regulationItemMapper.selectListByVersionId(10L)).thenReturn(
+                List.of(item(10L, "A", "同名检验"), item(10L, "B", "同名检验")));
+        var subject = org.mockito.Mockito.spy(service);
+        org.mockito.Mockito.doReturn(Map.of("A", List.of(equipment("A", "EQ-7")),
+                "B", List.of(equipment("B", inconsistent ? "EQ-8" : "EQ-7"))))
+                .when(subject).listEnabledEquipmentOptionsByItemCodes(any());
+        return subject;
+    }
+
+    private static MesPqcItemEquipmentOption equipment(String code, String number) {
+        return new MesPqcItemEquipmentOption(code, 7L, "DEVICE-7", "设备7", number, true, 1);
+    }
+
     private static MesQaInspectionRegulationItemDO item(Long versionId, String code, String name) {
         return MesQaInspectionRegulationItemDO.builder()
                 .id(versionId).regulationVersionId(versionId).itemCode(code).itemName(name)

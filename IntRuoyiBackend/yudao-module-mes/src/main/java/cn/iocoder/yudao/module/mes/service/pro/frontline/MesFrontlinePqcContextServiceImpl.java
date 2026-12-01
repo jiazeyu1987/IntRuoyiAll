@@ -531,6 +531,20 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                         new PqcSourceProcessIdentity(qaSource.getPublishedVersionId(), qaProcess.getQaProcessId()),
                         List.of());
                 Map<ProductionProcessIdentity, PqcRouteDeviceContext> routeDevicesByProcessIdentity = Map.of();
+                boolean commonSource = REGULATION_SOURCE_TYPE_COMMON_PACKAGING.equals(
+                        resolveRegulationSourceType(activeOrder, qaSource));
+                if (commonSource) {
+                    for (int index = 0; index < qaProcess.getItems().size(); index++) {
+                        var source = qaProcess.getItems().get(index);
+                        inspectionItems.stream().filter(item -> Objects.equals(item.getItemCode(), source.getItemCode()))
+                                .findFirst().ifPresent(item -> {
+                                    item.setEquipmentRequired(source.getEquipmentRequired());
+                                    item.setEquipmentOptions(CollUtil.isEmpty(source.getEquipmentOptions()) ? List.of()
+                                            : source.getEquipmentOptions().stream()
+                                            .map(MesFrontlinePqcContextServiceImpl::toPqcEquipmentOptionRespVO).toList());
+                                });
+                    }
+                }
                 applyCurrentEquipmentOptions(qaSource.getDccProjectCodeId(),
                         qaSource.getPublishedVersionId(), inspectionItems, Map.of());
                 if (inspectionItems.isEmpty()) {
@@ -938,7 +952,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         item.setStandardUpperLimit(source.getStandardUpperLimit());
         item.setStandardUnit(source.getStandardUnit());
         item.setStandardPrecision(source.getStandardPrecision());
-        item.setEquipmentRequired(false);
+        item.setEquipmentRequired(null);
         item.setResultType(source.getResultType());
         item.setApplicableInspectionTypes(source.getApplicableInspectionTypes());
         item.setFirstInspectionQuantity(source.getFirstInspectionQuantity());
@@ -964,14 +978,26 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         if (CollUtil.isEmpty(inspectionItems)) {
             return;
         }
-        Map<String, List<MesPqcItemEquipmentOption>> optionsByItemCode =
+        List<MesFrontlinePqcProcessRespVO.PqcInspectionItem> dynamicItems = inspectionItems.stream()
+                .filter(item -> !Boolean.FALSE.equals(item.getEquipmentRequired())
+                        && (CollUtil.isEmpty(item.getEquipmentOptions())
+                        || StrUtil.isNotBlank(item.getEquipmentUnboundReason()))).toList();
+        Map<String, List<MesPqcItemEquipmentOption>> optionsByItemCode = dynamicItems.isEmpty() ? Map.of() :
                 pqcItemEquipmentConfigService.listEnabledEquipmentOptionsByProjectVersionAndItemCodes(
                         dccProjectCodeId, regulationVersionId,
-                        inspectionItems.stream()
+                        dynamicItems.stream()
                                 .map(MesFrontlinePqcProcessRespVO.PqcInspectionItem::getItemCode)
                                 .filter(StrUtil::isNotBlank)
                                 .toList());
         inspectionItems.forEach(item -> {
+            if (Boolean.FALSE.equals(item.getEquipmentRequired())) {
+                return;
+            }
+            // 通用正式快照的已绑定设备是执行依据；明确待绑定项目仍按动态配置补齐。
+            if (CollUtil.isNotEmpty(item.getEquipmentOptions()) && StrUtil.isBlank(item.getEquipmentUnboundReason())) {
+                item.setEquipmentRequired(true);
+                return;
+            }
             List<MesPqcItemEquipmentOption> options =
                     optionsByItemCode.getOrDefault(item.getItemCode(), List.of());
             requireEquipmentReady(item.getItemName(), item.getEquipmentUnboundReason(), options);
@@ -1877,9 +1903,6 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         if (activeOrder == null || activeOrder.getDccProjectCodeId() == null) {
             throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "activeOrder.dccProjectCodeId");
         }
-        Map<String, List<MesPqcItemEquipmentOption>> equipmentByItem =
-                pqcItemEquipmentConfigService.listEnabledEquipmentOptionsByProjectVersionAndItemCodes(
-                        regulationDccProjectCodeId, task.getRegulationVersionId(), expectedCodes);
         // 提交必须重新核验任务锁定版本及当前配置，不能依赖客户端曾打开过上下文。
         MesQaInspectionRegulationVersionDO lockedVersion = versionMapper.selectById(task.getRegulationVersionId());
         if (lockedVersion == null) {
@@ -1909,13 +1932,41 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         if (!lockedItems.keySet().containsAll(expectedCodes)) {
             throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "lockedQaSnapshot.items不完整");
         }
+        MesQaInspectionRegulationDO lockedRegulation = regulationMapper.selectById(lockedVersion.getRegulationId());
+        if (lockedRegulation == null) {
+            throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
+        }
+        boolean commonSource = MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA_COMMON.equals(
+                lockedRegulation.getOwnerModule());
+        Set<String> dynamicCodes = expectedCodes.stream().filter(code -> !commonSource
+                || (!Boolean.FALSE.equals(lockedItems.get(code).getEquipmentRequired())
+                && (StrUtil.isNotBlank(lockedItems.get(code).getEquipmentUnboundReason())
+                || CollUtil.isEmpty(lockedItems.get(code).getEquipmentOptions()))))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<String, List<MesPqcItemEquipmentOption>> equipmentByItem = new LinkedHashMap<>();
+        if (!dynamicCodes.isEmpty()) {
+            equipmentByItem.putAll(pqcItemEquipmentConfigService.listEnabledEquipmentOptionsByProjectVersionAndItemCodes(
+                    regulationDccProjectCodeId, task.getRegulationVersionId(), dynamicCodes));
+        }
+        if (commonSource) {
+            for (String code : expectedCodes) {
+                var item = lockedItems.get(code);
+                if (StrUtil.isBlank(item.getEquipmentUnboundReason()) && CollUtil.isNotEmpty(item.getEquipmentOptions())) {
+                    equipmentByItem.put(code, item.getEquipmentOptions().stream().map(option ->
+                            new MesPqcItemEquipmentOption(code, option.getEquipmentId(), option.getEquipmentCode(),
+                                    option.getEquipmentName(), option.getEquipmentNumber(), option.getDefaultFlag(), option.getSort()))
+                            .toList());
+                }
+            }
+        }
+        final Map<String, List<MesPqcItemEquipmentOption>> resolvedEquipmentByItem = equipmentByItem;
         expectedCodes.forEach(code -> requireEquipmentReady(lockedItems.get(code).getItemName(),
-                lockedItems.get(code).getEquipmentUnboundReason(), equipmentByItem.getOrDefault(code, List.of())));
+                lockedItems.get(code).getEquipmentUnboundReason(), resolvedEquipmentByItem.getOrDefault(code, List.of())));
         if (!MesPqcInspectionItemPlan.require(task).keySet().equals(expectedCodes)) {
             throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
         }
         return publishedItems.stream()
-                .map(item -> toInspectionItem(item, equipmentByItem.getOrDefault(item.getItemCode(), List.of())
+                .map(item -> toInspectionItem(item, resolvedEquipmentByItem.getOrDefault(item.getItemCode(), List.of())
                         .stream()
                         .toList()))
                 .toList();

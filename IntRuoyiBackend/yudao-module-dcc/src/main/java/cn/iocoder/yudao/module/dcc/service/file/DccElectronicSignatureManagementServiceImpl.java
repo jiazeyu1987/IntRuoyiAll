@@ -58,6 +58,7 @@ import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -141,6 +142,11 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
             "signerUserId", "signerUsername", "signerNickname", "signerDeptId", "signerDeptName",
             "signerPostNames", "signerRoleNames", "signaturePurpose", "authorizationBasis",
             "authenticationMethod", "signedAt", "reasonText");
+
+    // Detail access is evaluated for the current caller, after the query service's validation and transaction proxies exist.
+    @Lazy
+    @Resource
+    private DccControlledFileQueryService controlledFileQueryService;
 
     @Resource
     private DccControlledFileSignatureMapper signatureMapper;
@@ -816,6 +822,8 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
         respVO.setControlledFileId(signature.getControlledFileId());
         respVO.setControlledFileTitle(controlledFile != null ? controlledFile.getTitle() : null);
         respVO.setFileName(controlledFile != null ? controlledFile.getFileName() : null);
+        respVO.setCanReadDetail(controlledFile != null && controlledFileQueryService.canReadDetail(
+                cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId(), controlledFile));
         respVO.setControlledFileNumber(controlledFile != null ? controlledFile.getFileNumber() : null);
         respVO.setFileNumber(controlledFile != null ? controlledFile.getFileNumber() : null);
         respVO.setControlledFileStatus(controlledFile != null ? controlledFile.getStatus() : null);

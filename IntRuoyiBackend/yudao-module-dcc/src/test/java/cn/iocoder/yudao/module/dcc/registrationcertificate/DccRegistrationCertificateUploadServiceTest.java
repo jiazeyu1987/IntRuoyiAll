@@ -663,6 +663,43 @@ class DccRegistrationCertificateUploadServiceTest {
         when(projectCodeService.getProjectCode(ACTOR_ID, 1001L)).thenReturn(projectCode);
     }
 
+    @Test
+    void rejectsInvalidRetainedMaterialBeforeResubmission() throws Exception {
+        var source = DccRegistrationCertificateAccessRequestDO.builder().id(9401L).certificateId(9001L)
+                .requesterUserId(ACTOR_ID).requestType("UPLOAD_CERTIFICATE").status("REJECTED").build();
+        source.setTenantId(TENANT_ID);
+        when(requestMapper.selectById(9401L)).thenReturn(source);
+        var jdbc = org.mockito.Mockito.mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(uploadService, "jdbcTemplate", jdbc);
+        when(jdbc.queryForObject(anyString(), org.mockito.ArgumentMatchers.eq(Integer.class),
+                org.mockito.ArgumentMatchers.eq(TENANT_ID), org.mockito.ArgumentMatchers.eq(9001L),
+                org.mockito.ArgumentMatchers.eq(9401L))).thenReturn(0);
+        when(requestFileMapper.selectByRequestId(TENANT_ID, 9401L)).thenReturn(List.of(
+                DccRegistrationCertificateAccessRequestFileDO.builder().businessFileId(3L).build()));
+        byte[] bytes = "not a PDF".getBytes(StandardCharsets.UTF_8);
+        var file = DccRegistrationCertificateFileDO.builder().id(3L).infraFileId(4L).status("STAGED")
+                .fileKind("REGISTRATION_CERTIFICATE").originalName("old.pdf").fileSize((long) bytes.length)
+                .sha256(java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes))).build();
+        file.setTenantId(TENANT_ID);
+        when(fileMapper.selectById(3L)).thenReturn(file);
+        var infra = new cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO();
+        infra.setConfigId(5L);
+        infra.setPath("old.pdf");
+        when(fileService.getFile(4L)).thenReturn(infra);
+        when(fileService.getFileContent(5L, "old.pdf")).thenReturn(bytes);
+        var base = uploadCommand(1001L, "产品", false, true, List.of());
+        var command = new DccRegistrationCertificateUploadCommand(base.projectCodeId(), base.companyId(),
+                base.productName(), base.certificateNo(), base.firstObtainedDate(), base.effectiveDate(),
+                base.expiryDate(), base.classification(), base.entrustedProduction(), base.selfProduction(),
+                base.entrustedEnterpriseIds(), base.remark(), null, base.factsJson(), List.of(), List.of(),
+                9401L, List.of(3L), null);
+
+        var failure = assertThrows(ServiceException.class, () -> uploadService.submitUploadForApproval(
+                TENANT_ID, ACTOR_ID, "RETAINED-MATERIAL", "TRACE-RETAINED", command));
+        org.junit.jupiter.api.Assertions.assertTrue(failure.getMessage().contains("old.pdf"));
+        org.mockito.Mockito.verifyNoInteractions(commandService);
+        verify(requestMapper, never()).insert(any(DccRegistrationCertificateAccessRequestDO.class));
+    }
     @ParameterizedTest
     @ValueSource(strings = {"PRIMARY", "ADDITIONAL", "ATTACHMENT", "DESCRIPTION"})
     void rejectsInvalidMaterialBeforeDraftStorageAndApproval(String slot) {

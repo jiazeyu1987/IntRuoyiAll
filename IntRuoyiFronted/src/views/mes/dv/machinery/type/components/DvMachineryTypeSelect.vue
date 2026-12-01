@@ -15,12 +15,23 @@
       :props="defaultProps"
       :placeholder="placeholder"
       :disabled="disabled"
+      :loading="loading"
       check-strictly
       default-expand-all
       filterable
       class="!w-1/1"
       @change="handleChange"
-    />
+    >
+      <template #empty>
+        <div v-if="loadError" role="alert" class="p-12px">
+          <div>{{ loadError }}</div>
+          <el-button type="primary" link :loading="loading" @click.stop="loadMachineryTypes">
+            重新加载
+          </el-button>
+        </div>
+        <div v-else class="p-12px">{{ loading ? '正在加载设备类型' : '暂无可选设备类型' }}</div>
+      </template>
+    </el-tree-select>
   </el-tooltip>
 </template>
 
@@ -47,6 +58,8 @@ const emit = defineEmits<{
   change: [item: DvMachineryTypeVO | undefined]
 }>()
 
+const loading = ref(false)
+const loadError = ref('')
 const allList = ref<DvMachineryTypeVO[]>([])
 const treeData = ref<any[]>([])
 const selectedItem = ref<DvMachineryTypeVO | undefined>() // 当前选中的分类对象（用于 tooltip 展示）
@@ -86,12 +99,24 @@ watch(
   }
 )
 
-onMounted(async () => {
-  allList.value = await DvMachineryTypeApi.getMachineryTypeSimpleList()
-  treeData.value = markParentsDisabled(handleTree(allList.value))
-  // 列表加载完成后，回显 selectedItem
-  if (props.modelValue != null) {
-    selectedItem.value = allList.value.find((o) => o.id === props.modelValue)
+/** 加载失败与成功的空列表明确区分，保留当前选择供重试后回显。 */
+const loadMachineryTypes = async () => {
+  if (loading.value) return
+  loading.value = true
+  loadError.value = ''
+  try {
+    const list = await DvMachineryTypeApi.getMachineryTypeSimpleList()
+    const tree = markParentsDisabled(handleTree(list))
+    allList.value = list
+    treeData.value = tree
+    selectedItem.value = list.find((o) => o.id === props.modelValue)
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+    loadError.value = `设备类型加载失败，请根据错误处理后重新加载${reason ? '：' + reason : ''}`
+  } finally {
+    loading.value = false
   }
-})
+}
+
+onMounted(loadMachineryTypes)
 </script>

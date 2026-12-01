@@ -36,10 +36,11 @@ assert.ok(
   '一线生产顶部必须按活跃订单、工序、员工、最大化排列'
 )
 assert.match(
-  productionHeader,
-  /activePicker === 'order'[\s\S]*activeOrderKeyword/,
+  panel,
+  /v-if="activePicker && \(isPqcMode \|\| activePicker === 'order'\)"[\s\S]*activeOrderKeyword/,
   '一线生产订单弹框必须复用订单搜索输入'
 )
+assert.match(panel, /<UnifiedListTemplate[\s\S]*?mes\.pro\.feedback\.production-order-picker[\s\S]*?:rows="pickerOptions"/)
 assert.match(panel, /const filteredActiveOrderOptions = computed[\s\S]*activeOrderKeyword/)
 assert.match(panel, /activePicker\.value === 'order'[\s\S]*filteredActiveOrderOptions\.value/)
 assert.match(context, /export const loadFrontlineProductionActiveOrders/)

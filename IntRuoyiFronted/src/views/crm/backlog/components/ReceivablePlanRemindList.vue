@@ -33,10 +33,10 @@
       <el-table-column align="center" fixed="left" label="客户名称" prop="customerName" width="150">
         <template #default="scope">
           <el-link
-            v-if="checkPermi(['crm:customer:query'])"
+            v-if="(scope.row.customerId != null && (scope.row.canReadCustomer === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmCustomerDetail', params: { id: scope.row.customerId } }, 'crm:customer:query')))"
             :underline="false"
             type="primary"
-            @click="openCustomerDetail(scope.row.customerId)"
+            @click="scope.row.canReadCustomer === true && openCustomerDetail(scope.row.customerId)"
           >
             {{ scope.row.customerName }}
           </el-link>
@@ -48,9 +48,12 @@
       <el-table-column align="center" label="合同编号" prop="contractNo" width="200px" />
       <el-table-column align="center" label="期数" prop="period">
         <template #default="scope">
-          <el-link :underline="false" type="primary" @click="openDetail(scope.row.id)">
+          <el-link v-if="(scope.row.id != null && (scope.row.canReadDetail === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmReceivablePlanDetail', params: { id: scope.row.id } }, 'crm:receivable-plan:query')))" :underline="false" type="primary" @click="scope.row.canReadDetail === true && openDetail(scope.row.id)">
             {{ scope.row.period }}
           </el-link>
+          <span v-else>
+            {{ scope.row.period }}
+          </span>
         </template>
       </el-table-column>
       <el-table-column
@@ -158,6 +161,8 @@
 </template>
 
 <script setup lang="ts">
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
+
 import { checkPermi } from '@/utils/permission'
 import { DICT_TYPE } from '@/utils/dict'
 import { dateFormatter, dateFormatter2 } from '@/utils/formatTime'
@@ -205,12 +210,13 @@ const openReceivableForm = (row: ReceivablePlanApi.ReceivablePlanVO) => {
 /** 打开详情 */
 const { push } = useRouter()
 const openDetail = (id: number) => {
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'CrmReceivablePlanDetail', params: { id: id } }, 'crm:receivable-plan:query'))) return
   push({ name: 'CrmReceivablePlanDetail', params: { id } })
 }
 
 /** 打开客户详情 */
 const openCustomerDetail = (id: number) => {
-  if (!checkPermi(['crm:customer:query'])) return
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'CrmCustomerDetail', params: { id: id } }, 'crm:customer:query'))) return
   push({ name: 'CrmCustomerDetail', params: { id } })
 }
 
@@ -223,4 +229,6 @@ onActivated(async () => {
 onMounted(async () => {
   await getList()
 })
+
+const businessLinkRouter = useRouter()
 </script>

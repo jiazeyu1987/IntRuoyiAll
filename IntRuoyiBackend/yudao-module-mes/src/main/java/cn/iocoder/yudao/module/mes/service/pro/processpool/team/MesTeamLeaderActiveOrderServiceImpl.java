@@ -4838,9 +4838,10 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             if (matches.size() != 1) return false;
             MesProcessPoolOrderProcessCompletionDO completion = matches.get(0);
             if (completion.getId() == null
-                    || !MesProcessPoolOrderProcessCompletionDO.STATUS_COMPLETED.equals(completion.getCompletionStatus())
+                    || !(MesProcessPoolOrderProcessCompletionDO.STATUS_COMPLETED.equals(completion.getCompletionStatus())
+                        || MesProcessPoolOrderProcessCompletionDO.STATUS_IN_PROGRESS.equals(completion.getCompletionStatus()))
                     || completion.getTargetQuantity() == null || completion.getConfirmedQuantity() == null
-                    || completion.getConfirmedQuantity().compareTo(completion.getTargetQuantity()) < 0
+                    || completion.getConfirmedQuantity().signum() <= 0
                     || completion.getLastEventId() == null || completion.getLastReviewId() == null
                     || StrUtil.isBlank(completion.getSourceEventIdsJson())
                     || StrUtil.isBlank(completion.getSourceAllocationIdsJson())

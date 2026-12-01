@@ -140,3 +140,20 @@ test('IC31 switching applicant creates a new matrix application context and neve
   assert.notEqual(state.context.approvalMatrixState.value,original)
   assert.equal(state.calls.length,2)
 })
+
+test('public distribution remains editable after preview failure and preserves an explicit empty selection on retry', async () => {
+  const control = page.split('v-model="formData.selectedDistributionDepartmentIds"')[1]
+  const disabled = control.match(/:disabled="([^"]+)"/)[1]
+  const state = preview(undefined)
+  state.context.formData.selectedDistributionDepartmentIds = undefined
+  const original = state.context.checkControlledFileRouteReadiness
+  state.context.checkControlledFileRouteReadiness = async () => { throw new Error('preview failed') }
+  assert.equal(await state.refresh(), false)
+  const scope = { formData: state.context.formData, submitLoading: false, signoffDepartmentsLoading: false, signoffDepartments: [{ id: department }] }
+  assert.equal(vm.runInNewContext(disabled, scope), false)
+  assert.equal(vm.runInNewContext(disabled, { ...scope, signoffDepartments: [] }), true)
+  state.context.formData.selectedDistributionDepartmentIds = []
+  state.context.checkControlledFileRouteReadiness = original
+  assert.equal(await state.refresh(), true)
+  assert.deepEqual(state.context.formData.selectedDistributionDepartmentIds, [])
+})

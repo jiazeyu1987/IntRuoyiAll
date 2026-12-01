@@ -525,12 +525,15 @@ class MesSimpleParserPublishServiceTest {
         var source=((JSONObject)req.getRecognitionJson()).getJSONArray("processes");
         source.getJSONObject(0).put("inputs",JSON.parseArray("[{\"code\":\"MAT\",\"name\":\"别名\"}]"));
         var item=new cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO();item.setId(1L);item.setStatus(0);item.setName("目录名");item.setCode("MAT");
-        when(itemMapper.selectList(any())).thenReturn(List.of(item,item));assertEquals(1,service.preview(req).getJSONArray("blockers").size());
+        when(itemMapper.selectList(any())).thenReturn(List.of(item,item));
+        var duplicatePreview=service.preview(req);
+        assertTrue(duplicatePreview.getJSONArray("blockers").isEmpty());
+        assertEquals(1,duplicatePreview.getJSONArray("materialNotices").size());
         source.getJSONObject(0).getJSONArray("inputs").getJSONObject(0).remove("code");
         when(itemMapper.selectList(any())).thenReturn(List.of(item));assertEquals(1,service.preview(req).getJSONArray("blockers").size());
         assertEquals(0,count("created_resource"));
     }
-    @Test void ambiguousDisabledAndMalformedMaterialsStillPreventBusinessWrites() {
+    @Test void materialNoticesDoNotRemoveUnnumberedAliasBlocker() {
         var req=request();var source=((JSONObject)req.getRecognitionJson()).getJSONArray("processes");
         source.getJSONObject(0).put("inputs",JSON.parseArray("""
                 [{"code":"MISSING","name":"缺失原料"},{"code":"DUP","name":"重复原料"},{"code":"OK","name":"识别别名"}]
@@ -546,13 +549,15 @@ class MesSimpleParserPublishServiceTest {
                 List.of(),List.of(enabled,enabled),List.of(enabled),List.of(disabled),List.of(enabled));
         String original=JSON.toJSONString(req.getRecognitionJson());
         var preview=service.preview(req);var blockers=preview.getJSONArray("blockers");
-        assertEquals(4,blockers.size());
+        assertEquals(1,blockers.size());
         assertTrue(preview.getJSONArray("unmatchedMaterials").getString(0).contains("工序 1（同名工序）输入物料（编码：MISSING，名称：缺失原料）"));
-        assertTrue(blockers.getString(0).contains("目录匹配不唯一"));
-        assertTrue(blockers.getString(1).contains("工序 2（同名工序）输出物料（编码：OFF，名称：停用产物）"));
-        assertTrue(blockers.getString(1).contains("未启用"));
-        assertTrue(blockers.getString(2).contains("精确匹配"));
-        assertTrue(blockers.getString(3).contains("未提供编码或名称"));
+        var notices=preview.getJSONArray("materialNotices");
+        assertEquals(3,notices.size());
+        assertTrue(notices.getString(0).contains("目录匹配不唯一"));
+        assertTrue(notices.getString(1).contains("工序 2（同名工序）输出物料（编码：OFF，名称：停用产物）"));
+        assertTrue(notices.getString(1).contains("未启用"));
+        assertTrue(notices.getString(2).contains("编码和名称均未提供"));
+        assertTrue(blockers.getString(0).contains("精确匹配"));
         assertEquals(2,preview.getJSONArray("processRows").size());
         assertEquals(2,preview.getJSONArray("craftRows").size());
         assertEquals(1,preview.getJSONArray("deviceRows").size());
@@ -565,9 +570,39 @@ class MesSimpleParserPublishServiceTest {
         verifyNoInteractions(processes,crafts,devices,routes,configs);
         req.setPreviewToken(preview.getString("previewToken"));
         var error=assertThrows(ServiceException.class,()->service.publish(req));
-        assertFalse(error.getMessage().contains("缺失原料"));assertTrue(error.getMessage().contains("停用产物"));
+        assertFalse(error.getMessage().contains("停用产物"));assertTrue(error.getMessage().contains("精确匹配"));
         verifyNoInteractions(processes,crafts,devices,routes,configs);
         assertEquals(0,count("created_resource"));assertEquals(0,count("mes_simple_parser_publish_receipt"));
+    }
+    @Test void duplicateDisabledAndEmptyMaterialsAllowPublishWithoutBindingThem() {
+        var req=request();var source=((JSONObject)req.getRecognitionJson()).getJSONArray("processes");
+        source.getJSONObject(0).put("inputs",JSON.parseArray("""
+                [{"code":"DUP","name":"重复原料"},{"code":"OK","name":"目录原料"},{}]
+                """));
+        source.getJSONObject(1).put("outputs",JSON.parseArray("[{\"code\":\"OFF\",\"name\":\"停用产物\"}]"));
+        var enabled=new cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO();
+        enabled.setId(77L);enabled.setCode("OK");enabled.setName("目录原料");enabled.setStatus(0);
+        var disabled=new cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO();
+        disabled.setId(78L);disabled.setCode("OFF");disabled.setName("停用产物");disabled.setStatus(1);
+        when(itemMapper.selectList(any())).thenReturn(List.of(enabled,enabled),List.of(enabled),List.of(disabled));
+        String original=JSON.toJSONString(req.getRecognitionJson());
+        var preview=service.preview(req);
+        assertTrue(preview.getJSONArray("blockers").isEmpty());
+        assertEquals(3,preview.getJSONArray("materialNotices").size());
+        assertEquals(1,preview.getJSONArray("materialRows").size());
+        assertEquals(0,count("created_resource"));
+        when(itemMapper.selectList(any())).thenReturn(List.of(enabled,enabled),List.of(enabled),List.of(disabled));
+        req.setPreviewToken(preview.getString("previewToken"));var result=service.publish(req);
+        assertEquals(preview.getJSONArray("materialNotices"),result.getJSONArray("materialNotices"));
+        var capture=org.mockito.ArgumentCaptor.forClass(Map.class);
+        verify(configs).saveConfigSnapshots(eq(21L),eq("snapshot"),capture.capture());
+        var batch=((JSONObject)JSON.toJSON(capture.getValue())).getJSONArray("batchUseConfigs");
+        assertEquals(List.of(77L),batch.getJSONObject(0).getJSONArray("inputMaterialIds").toJavaList(Long.class));
+        assertTrue(batch.getJSONObject(1).getJSONArray("outputMaterialIds").isEmpty());
+        assertEquals(original,JSON.toJSONString(req.getRecognitionJson()));
+        verify(itemMapper,never()).insert(any(cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO.class));
+        assertEquals(result.getLong("routeId"),service.publish(req).getLong("routeId"));
+        verify(routes,times(1)).createRouteWithProcesses(any());
     }
     @Test void missingMaterialsAllowPublishAndOnlyMatchedIdsAreBound() {
         var req=request();var source=((JSONObject)req.getRecognitionJson()).getJSONArray("processes");
@@ -596,6 +631,22 @@ class MesSimpleParserPublishServiceTest {
         verify(itemMapper,never()).insert(any(cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO.class));
         assertEquals(result.getLong("routeId"),service.publish(req).getLong("routeId"));
         verify(routes,times(1)).createRouteWithProcesses(any());
+    }
+    @Test void changedDisabledMaterialAfterPreviewRequiresFreshConfirmation() {
+        var req=request();
+        ((JSONObject)req.getRecognitionJson()).getJSONArray("processes").getJSONObject(0)
+                .put("inputs",JSON.parseArray("[{\"code\":\"OFF\",\"name\":\"停用原料\"}]"));
+        var item=new cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO();
+        item.setId(77L);item.setCode("OFF");item.setName("停用原料");item.setStatus(1);
+        when(itemMapper.selectList(any())).thenReturn(List.of(item));
+        var preview=service.preview(req);
+        assertTrue(preview.getJSONArray("blockers").isEmpty());
+        assertEquals(1,preview.getJSONArray("materialNotices").size());
+        req.setPreviewToken(preview.getString("previewToken"));
+        item.setStatus(0);
+        assertThrows(ServiceException.class,()->service.publish(req));
+        verifyNoInteractions(processes,crafts,devices,routes,configs);
+        assertEquals(0,count("mes_simple_parser_publish_receipt"));
     }
     @Test void newlyMatchedMaterialAfterPreviewRequiresFreshConfirmation() {
         var req=request();

@@ -73,9 +73,10 @@
     <el-table v-loading="loading" :data="list" :stripe="true" :show-overflow-tooltip="true">
       <el-table-column label="类型编码" align="center" prop="code" width="120">
         <template #default="scope">
-          <el-link type="primary" @click="openForm('detail', scope.row.id)">
+          <el-link v-if="checkPermi(['mes:tm-tool-type:query'])" type="primary" @click="openForm('detail', scope.row.id)">
             {{ scope.row.code }}
           </el-link>
+          <span v-else>{{ scope.row.code }}</span>
         </template>
       </el-table-column>
       <el-table-column label="类型名称" align="center" prop="name" min-width="150" />
@@ -157,6 +158,7 @@
 </template>
 
 <script setup lang="ts">
+import { checkPermi } from '@/utils/permission'
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { dateFormatter } from '@/utils/formatTime'
 import download from '@/utils/download'

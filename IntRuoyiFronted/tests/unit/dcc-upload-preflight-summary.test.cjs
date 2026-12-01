@@ -121,13 +121,15 @@ test('duplicate number and approval problems locate their actual editable fields
   assert.deepEqual(calls, ['number', '[data-testid="dcc-upload-signoff-departments"]', '[data-testid="dcc-upload-custom-matrix"]'])
 })
 
-test('updated SFC template/script/style compile; footer keeps original submit and draft handlers', () => {
+test('updated SFC template/script/style compile; footer exposes validation details and submission without the removed draft action', () => {
   const { descriptor, errors } = parse(page)
   assert.deepEqual(errors, [])
   assert.doesNotThrow(() => compileScript(descriptor, { id: 'issue07', inlineTemplate: true }))
   assert.deepEqual(compileStyle({ source: descriptor.styles[0].content, filename: 'index.vue', id: 'issue07', scoped: true }).errors, [])
-  assert.match(page, /@click="saveUploadDraft"/)
-  assert.match(page, /@click="submitForm"/)
+  const footer = descriptor.template.content.match(/<section[^>]*data-testid="dcc-upload-section-submit"[\s\S]*?<\/section>/)[0]
+  assert.match(footer, /@click="preflightDetailsVisible = true"/)
+  assert.match(footer, /@click="submitForm"/)
+  assert.doesNotMatch(footer, /saveUploadDraft/)
   assert.doesNotMatch(page, /upload-preflight-card/)
   assert.match(page, /<details v-if="check.ok">/)
   assert.match(page, /定位到对应字段/)

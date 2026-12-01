@@ -109,6 +109,9 @@ class MesProductionReleaseApplySp1Test {
                 persistenceService, candidateResolver, new MesTeamLeaderActiveOrderReleaseSourceSnapshotHasher(),
                 pickListBindingMapper, freezeService);
 
+        org.springframework.test.util.ReflectionTestUtils.setField(generationService, "packagingAccess", org.mockito.Mockito.mock(MesPackagingLeaderAccess.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(generationService, "pqcCoverageService", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(generationService, "productionEventMapper", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper.class));
         lenient().when(activeOrderMapper.selectByIdForUpdate(ACTIVE_ORDER_ID)).thenReturn(activeOrder());
         lenient().when(pickListBindingMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
                 cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingDO
@@ -119,7 +122,7 @@ class MesProductionReleaseApplySp1Test {
                 .thenReturn(List.of(snapshot()));
         lenient().when(completionMapper.selectListByWorkOrderIds(List.of(WORK_ORDER_ID)))
                 .thenReturn(List.of(completion(BigDecimal.TEN, "production-aggregate")));
-        lenient().when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID))
+        lenient().when(pqcTaskMapper.selectEffectiveListByActiveOrderId(ACTIVE_ORDER_ID))
                 .thenReturn(List.of(pqcTask()));
         lenient().when(aggregateDetailMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID))
                 .thenReturn(List.of(aggregateDetail()));
@@ -273,6 +276,20 @@ class MesProductionReleaseApplySp1Test {
     }
 
     @Test
+    void confirmedPartialProductionCreatesReleaseApplicationUsingActualQuantity() {
+        var partial = completion(BigDecimal.valueOf(9), "production-aggregate").setCompletionStatus("IN_PROGRESS");
+        when(completionMapper.selectListByWorkOrderIds(List.of(WORK_ORDER_ID))).thenReturn(List.of(partial));
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
+                pqcTask(), pqcTask().setId(6102L).setTaskStatus("PENDING").setSubmittedEventId(null)));
+        var result = generationService.generate(LEADER_USER_ID,
+                command("release-confirmed-partial").setConfirmIncompleteProgress(true));
+        assertNotNull(result);
+        assertEquals(BigDecimal.valueOf(9), partial.getConfirmedQuantity());
+        verify(applicationMapper).insert(any(MesProcessPoolActiveOrderReleaseApplicationDO.class));
+        verify(workTaskMapper).insert(any(MesProEdhrWorkTaskDO.class));
+    }
+
+    @Test
     void productionBelowOneHundredPercentBlocksBeforeAnyWrite() {
         when(completionMapper.selectListByWorkOrderIds(List.of(WORK_ORDER_ID)))
                 .thenReturn(List.of(completion(BigDecimal.valueOf(9), "production-aggregate")));
@@ -307,7 +324,7 @@ class MesProductionReleaseApplySp1Test {
 
     @Test
     void legacyProcessInspectionTaskCannotSatisfyWholeOrderQaReleaseGate() {
-        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID))
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderId(ACTIVE_ORDER_ID))
                 .thenReturn(List.of(pqcTask().setRouteProcessId(ROUTE_PROCESS_ID).setProcessId(PROCESS_ID)));
         var failure = assertThrows(MesReleaseFlowBlockerException.class,
                 () -> generationService.generate(LEADER_USER_ID, command("legacy-process-pqc")));
@@ -328,9 +345,9 @@ class MesProductionReleaseApplySp1Test {
     }
 
     @Test
-    void quantityConflictBlocksReleaseBeforeAnyWrite() {
+    void missingAllocationQuantityBlocksReleaseBeforeAnyWrite() {
         when(allocationMapper.selectListByActiveOrderIds(List.of(ACTIVE_ORDER_ID)))
-                .thenReturn(List.of(allocation(BigDecimal.valueOf(15))));
+                .thenReturn(List.of(allocation(null)));
 
         MesReleaseFlowBlockerException failure = assertThrows(MesReleaseFlowBlockerException.class,
                 () -> generationService.generate(LEADER_USER_ID, command("release-request-quantity-conflict")));
@@ -545,6 +562,8 @@ class MesProductionReleaseApplySp1Test {
                 .routeProcessId(routeProcessId)
                 .processId(processId)
                 .plannedQuantitySnapshot(BigDecimal.TEN)
+                .erpFixedQuantitySnapshot(BigDecimal.TEN)
+                .productionConfigSnapshotJson("{\"outputMaterialIds\":[],\"lossCoefficient\":1.1}")
                 .build();
     }
 
@@ -595,6 +614,7 @@ class MesProductionReleaseApplySp1Test {
                 .workOrderId(WORK_ORDER_ID)
                 .routeProcessId(routeProcessId)
                 .processId(processId)
+                .eventId(5501L)
                 .allocatedQuantity(allocatedQuantity)
                 .lifecycleStatus(MesProcessPoolReportAllocationDO.LIFECYCLE_CURRENT)
                 .build();

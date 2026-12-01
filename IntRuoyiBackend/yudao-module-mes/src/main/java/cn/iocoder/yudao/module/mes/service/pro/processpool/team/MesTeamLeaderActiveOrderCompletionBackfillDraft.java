@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 @Accessors(chain = true)
 public class MesTeamLeaderActiveOrderCompletionBackfillDraft {
 
+    private Boolean confirmIncompleteProgress;
     private Long tenantId;
     private Long workOrderId;
     private String batchCode;

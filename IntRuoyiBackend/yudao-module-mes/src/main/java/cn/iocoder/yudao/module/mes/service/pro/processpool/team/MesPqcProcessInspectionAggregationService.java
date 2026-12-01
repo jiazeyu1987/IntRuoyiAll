@@ -6,5 +6,5 @@ public interface MesPqcProcessInspectionAggregationService {
 
     void refreshCorrectedPqcSubmission(Long eventId, Long previousReviewId, Long correctionReviewId);
 
-    void aggregateApprovedPqcSubmissionsForActiveOrder(Long activeOrderId);
+    void aggregateApprovedPqcSubmissionsForActiveOrder(Long activeOrderId, boolean confirmIncompleteProgress);
 }

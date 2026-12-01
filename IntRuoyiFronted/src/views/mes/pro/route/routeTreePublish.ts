@@ -3,25 +3,20 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ProRouteApi, type ProRouteVersionVO } from '@/api/mes/pro/route'
 import { RouteTreeApi } from '@/api/mes/pro/route/tree'
 import RouteTreePublishPreview from './RouteTreePublishPreview.vue'
+import RoutePublishConfirm from './RoutePublishConfirm.vue'
 
 export const submitRouteVersionWithTreeReview = async (version: ProRouteVersionVO) => {
   const route = await ProRouteApi.getRoute(version.routeId)
   if (route.nodeType !== 'GROUP') {
-    if (route.parentId != null) {
-      const parent = await ProRouteApi.getRoute(route.parentId)
-      const [current, expected] = await Promise.all([
-        ProRouteApi.getRouteProcessFlowGraph(version.routeId, version.id),
-        ProRouteApi.getRouteProcessFlowGraph(route.parentId, parent.activeRouteVersionId)
-      ])
-      const ordered = (nodes: typeof current.nodes) => [...nodes].sort((a, b) => a.sort - b.sort)
-      const ownNodes = ordered(current.nodes), parentNodes = ordered(expected.nodes)
-      if (ownNodes.map(node => String(node.processId)).join(',') !== parentNodes.map(node => String(node.processId)).join(',')) {
-        await ElMessageBox.confirm(
-          `该流程的工序组成或顺序与「${parent.name}」不同。当前：${ownNodes.map(node => node.processName).join(' → ')}；父级：${parentNodes.map(node => node.processName).join(' → ')}。确认保留差异并提交？`,
-          '工序一致性确认', { type: 'warning', confirmButtonText: '保留差异并提交', cancelButtonText: '返回修改' }
-        )
+    await ElMessageBox.confirm(
+      () => h(RoutePublishConfirm, { name: route.name, versionNo: version.versionNo }),
+      '发布工艺流程', {
+        customClass: 'route-publish-confirm',
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        closeOnClickModal: false
       }
-    }
+    )
     return ProRouteApi.submitAndPublishRouteCandidateVersion({ id: version.id })
   }
   const preview = await RouteTreeApi.preview(version.id)

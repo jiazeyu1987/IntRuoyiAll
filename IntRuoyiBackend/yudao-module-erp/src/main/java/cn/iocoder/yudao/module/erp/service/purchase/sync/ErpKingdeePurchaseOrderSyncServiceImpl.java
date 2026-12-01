@@ -78,7 +78,7 @@ public class ErpKingdeePurchaseOrderSyncServiceImpl implements ErpKingdeePurchas
                 start == null ? "FULL_UPDATE" : "WINDOW_SKIP");
         ErpKingdeePurchaseOrderSyncResult total = new ErpKingdeePurchaseOrderSyncResult();
         if (Boolean.TRUE.equals(checkpoint.getExhausted())) return total;
-        long cursor = checkpoint.getCursor() == null ? 0 : Long.parseLong(checkpoint.getCursor());
+        long cursor = checkpoint.getCursorJson() == null ? 0 : Long.parseLong(checkpoint.getCursorJson());
         var reader = kingdeePurchaseOrderClient.openPurchaseOrderReader(properties, start == null, start, start == null ? null : end);
         while (true) {
             var batch = reader.apply(cursor);

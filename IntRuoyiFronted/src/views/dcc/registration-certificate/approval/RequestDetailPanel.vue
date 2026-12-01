@@ -3,6 +3,13 @@
     <template #header>本次注册证申请材料</template>
     <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon />
     <template v-else-if="detail">
+      <el-alert v-if="detail.submission?.historicalApprovalDateSupplement === true" type="warning" :closable="false" title="旧版本批准日期补录：审批只补充该旧版本的缺失日期，旧版仍停用。下方材料为该版原始证件依据。" />
+      <el-descriptions v-if="detail.submission?.historicalApprovalDateSupplement === true" :column="2" border>
+        <el-descriptions-item label="目标旧版本">第 {{ detail.submission.targetVersionNo }} 版</el-descriptions-item>
+        <el-descriptions-item label="原批准日期">缺失</el-descriptions-item>
+        <el-descriptions-item label="补录批准日期">{{ detail.submission.approvalDate }}</el-descriptions-item>
+        <el-descriptions-item label="补录原因">{{ detail.submission.reason }}</el-descriptions-item>
+      </el-descriptions>
       <el-descriptions :column="2" border>
         <el-descriptions-item label="申请状态">{{ statusLabels[detail.status] || detail.status }}</el-descriptions-item>
         <el-descriptions-item label="申请时间（北京时间）">{{ formatRegistrationCertificateDateTime(detail.requestedAt) }}</el-descriptions-item>
@@ -12,7 +19,7 @@
         <el-descriptions-item v-if="detail.rejectReason" label="驳回原因">{{ detail.rejectReason }}</el-descriptions-item>
         <el-descriptions-item v-if="detail.withdrawReason" label="撤回原因">{{ detail.withdrawReason }}</el-descriptions-item>
       </el-descriptions>
-      <el-descriptions v-if="detail.submission?.operation === 'CHANGE_CERTIFICATE' && facts?.certificateType !== 'FDA'" :column="2" border class="mt-16px">
+      <el-descriptions v-if="detail.submission?.historicalApprovalDateSupplement !== true && detail.submission?.operation === 'CHANGE_CERTIFICATE' && facts?.certificateType !== 'FDA'" :column="2" border class="mt-16px">
         <el-descriptions-item label="本次变更批件批准日">{{ detail.submission?.approvalDate || '未记录' }}</el-descriptions-item>
         <el-descriptions-item label="原主证批准日">{{ detail.originalApprovalDate || '未记录' }}</el-descriptions-item>
       </el-descriptions>

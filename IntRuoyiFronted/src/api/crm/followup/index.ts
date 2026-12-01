@@ -14,11 +14,13 @@ export interface FollowUpRecordVO {
   businesses: {
     id: number
     name: string
+    canReadDetail?: boolean
   }[] // 关联的商机数组
   contactIds: number[] // 关联的联系人编号数组
   contacts: {
     id: number
     name: string
+    canReadDetail?: boolean
   }[] // 关联的联系人数组
   creator: string
   creatorName?: string

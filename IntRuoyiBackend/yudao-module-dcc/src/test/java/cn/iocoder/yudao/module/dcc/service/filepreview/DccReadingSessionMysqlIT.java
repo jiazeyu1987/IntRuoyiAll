@@ -56,6 +56,11 @@ class DccReadingSessionMysqlIT {
         Path migration = Path.of("sql/mysql/20261015_dcc_preview_reading_session.sql");
         if (!Files.exists(migration)) migration = Path.of("../sql/mysql/20261015_dcc_preview_reading_session.sql");
         jdbc.execute(Files.readString(migration));
+        // Apply the appended migration once to the explicitly isolated test database.
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() "
+                + "AND table_name='dcc_controlled_file_preview_view_session' AND column_name='accumulated_remainder_micros'", Integer.class) == 0) {
+            jdbc.execute(Files.readString(migration.resolveSibling("20261201_dcc_preview_reading_microsecond_balance.sql")));
+        }
         jdbc.update("DELETE FROM dcc_controlled_file_preview_view_session");
         jdbc.update("DELETE FROM infra_file");
         jdbc.update("INSERT INTO infra_file(id) VALUES(7001),(7002)");

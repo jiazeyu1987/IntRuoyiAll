@@ -8,6 +8,8 @@ import cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
@@ -34,7 +36,10 @@ class DccSelectedDepartmentReadinessTest extends BaseMockitoUnitTest {
     private final DccControlledFileRouteReadinessService readiness = new DccControlledFileRouteReadinessService();
     private List<DccCategoryApprovalRouteNodeDO> configuredNodes;
 
+    @AfterEach void clearTenant() { TenantContextHolder.clear(); }
+
     @BeforeEach void fixture() {
+        TenantContextHolder.setTenantId(1L);
         ReflectionTestUtils.setField(resolver,"routeMapper",routes);
         ReflectionTestUtils.setField(resolver,"routeNodeMapper",nodes);
         ReflectionTestUtils.setField(resolver,"deptApi",departments);
@@ -52,7 +57,7 @@ class DccSelectedDepartmentReadinessTest extends BaseMockitoUnitTest {
         when(departments.getDeptList(List.of(40L))).thenReturn(List.of());
         when(departments.getDeptList(List.of(51L))).thenReturn(List.of(new DeptRespDTO().setId(51L).setLeaderUserId(101L).setName("质量")));
         when(users.getUserList(anyCollection())).thenAnswer(call -> call.<Collection<Long>>getArgument(0).stream()
-                .map(id -> new AdminUserRespDTO().setId(id).setNickname("人员"+id).setStatus(0).setPostIds(Set.of(1L))).toList());
+                .map(id -> new AdminUserRespDTO().setId(id).setTenantId(1L).setNickname("人员"+id).setStatus(0).setPostIds(Set.of(1L))).toList());
         when(permissions.hasAnyPermissions(anyLong(),anyString())).thenReturn(true);
         when(authorizations.getAuthorizationMap(anyCollection())).thenAnswer(call -> call.<Collection<Long>>getArgument(0).stream().collect(Collectors.toMap(id->id,id->true)));
         when(images.requireActiveSnapshot(anyLong())).thenReturn(DccElectronicSignatureImageSnapshot.builder()
@@ -81,7 +86,7 @@ class DccSelectedDepartmentReadinessTest extends BaseMockitoUnitTest {
         verifyNoInteractions(departments,users);
     }
 
-    @Test void publicHttpPreviewRunsTheActualWorkflowReadinessWithEditedDepartments() throws Exception {
+    @Test void departmentWorkflowPreviewsReplacementButPublicHttpRequiresExplicitContract() throws Exception {
         var categoryMapper=mock(cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper.class);
         when(categoryMapper.selectById(10L)).thenReturn(cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO.builder()
                 .id(10L).active(true).source("LOCAL").build());
@@ -92,13 +97,16 @@ class DccSelectedDepartmentReadinessTest extends BaseMockitoUnitTest {
         ReflectionTestUtils.setField(controller,"workflowService",workflow);
         try(var auth=mockStatic(cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.class)) {
             auth.when(cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
-            org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller).build()
-                    .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/dcc/controlled-files/route-preview")
-                            .contentType("application/json").content("{\"categoryId\":10,\"actionType\":\"NEW\",\"selectedSignoffDepartmentIds\":[\"51\"]}"))
-                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
-                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.ready").value(true))
-                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.data.nodes[0].candidateSourceIds[0]").value(51));
+            var mvc=org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller).build();
+            var rejected=assertThrows(jakarta.servlet.ServletException.class, () -> mvc.perform(
+                    org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/dcc/controlled-files/route-preview")
+                            .contentType("application/json").content("{\"categoryId\":10,\"actionType\":\"NEW\",\"selectedSignoffDepartmentIds\":[\"51\"]}")));
+            assertInstanceOf(IllegalArgumentException.class,rejected.getCause());
+            assertEquals("EXECUTION_CONTRACT_ORDINARY_REQUIRES_PUBLIC",rejected.getCause().getMessage());
         }
+        var response=workflow.previewRoute(99L,10L,null,List.of(51L),"NEW");
+        assertTrue(response.getReady());
+        assertEquals(List.of(51L),response.getNodes().get(0).getCandidateSourceIds());
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 ()->workflow.previewRoute(99L,10L,List.of(999L),List.of(51L),"NEW"));
         verify(departments,never()).getDeptList(List.of(40L));

@@ -1,5 +1,5 @@
 <template>
-  <section data-loss-reason-catalog>
+  <ContentWrap title="损耗原因" data-loss-reason-catalog>
     <el-form inline @submit.prevent="load">
       <el-form-item label="编码 / 描述">
         <el-input
@@ -95,9 +95,10 @@
         >
       </template>
     </Dialog>
-  </section>
+  </ContentWrap>
 </template>
 <script setup lang="ts">
+defineOptions({ name: 'MesProLossReason' })
 import * as Api from '@/api/mes/pro/lossreason'
 import download from '@/utils/download'
 import { dateFormatter } from '@/utils/formatTime'

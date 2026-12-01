@@ -68,7 +68,7 @@ export interface CraftChange {
   createTime: string
 }
 export const CraftApi = {
-  list: (processId?: number): Promise<Craft[]> =>
+  list: (processId?: number | string): Promise<Craft[]> =>
     request.get({ url: '/mes/pro/craft/list', params: { processId } }),
   create: (data: CraftSave): Promise<Craft> => request.post({ url: '/mes/pro/craft/create', data }),
   preview: (data: CraftSave): Promise<CraftImpact> =>

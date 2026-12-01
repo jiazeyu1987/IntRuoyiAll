@@ -15,9 +15,14 @@ import java.util.List;
 @Accessors(chain = true)
 public class MesTeamLeaderActiveOrderDetailRespVO {
 
+    private Boolean releasedCorrectionReviewRequired;
+    private List<cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesReleasedRecordCorrectionService.FieldView> releasedCorrections;
     private Long activeOrderId;
     private Integer version;
     private String udiControlDocumentNo;
+    /** Batch-only supplemental opinions; original decision and signature remain immutable. */
+    private java.util.Map<String, String> releasedOpinionCorrections;
+    private java.util.Map<String, Object> releasedAttachmentCorrections;
     private Long workOrderId;
     private String workOrderCode;
     private String batchCode;
@@ -130,6 +135,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private BigDecimal submittedQuantity;
         /** 正式事件原始生产量，跨单分配前，一次事件仅计算一次。 */
         private BigDecimal originalOutputQuantity;
+        private BigDecimal currentOutputQuantity;
+        private BigDecimal currentLossQuantity;
         /** 正式事件原始损耗量，非物料明细推算或订单分配量。 */
         private BigDecimal originalLossQuantity;
         private String submitterName;
@@ -179,6 +186,9 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
     @Data
     @Accessors(chain = true)
     public static class SubmissionDeviceParameterDetail {
+        private String correctionKey;
+        private String correctionBlockedReason;
+        private List<cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesReleasedParameterService.Entry> correctionHistory;
         private Long deviceId;
         private String deviceCode;
         private String deviceName;
@@ -292,6 +302,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
     @Data
     @Accessors(chain = true)
     public static class PqcSubmissionItemDetail {
+        private Long pqcTaskId;
+        private Long submittedEventId;
         private Long aggregateDetailId;
         private Integer sampleNo;
         private String itemCode;
@@ -301,6 +313,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private String measuredValue;
         private String itemResult;
         private String judgement;
+        private Long selectedEquipmentId;
+        private String selectedEquipmentCode;
         private String selectedEquipmentName;
         private String selectedEquipmentNumber;
     }

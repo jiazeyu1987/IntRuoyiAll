@@ -83,12 +83,19 @@
               :readonly="!!draft.regulationId"
               data-issue-field="regulationCode"
               aria-label="文件编号"
-          /><div v-if="draft.regulationId">既有通用规程编号不可修改：{{ existingRegulationCode }}</div>
+            /><div v-if="draft.regulationId"
+              >既有通用规程编号不可修改：{{ existingRegulationCode }}</div
+            >
             <el-button
-              v-if="draft.regulationId && existingRegulationCode && draft.regulationCode.trim() !== existingRegulationCode"
+              v-if="
+                draft.regulationId &&
+                existingRegulationCode &&
+                draft.regulationCode.trim() !== existingRegulationCode
+              "
               :disabled="busy || published"
               @click="restoreExistingRegulationCode"
-            >恢复既有编号</el-button>
+              >恢复既有编号</el-button
+            >
           </el-form-item>
           <el-form-item label="发布版本"
             ><el-input v-model="draft.versionNo" data-issue-field="versionNo" aria-label="发布版本"
@@ -364,7 +371,7 @@
               v-model="draft.finalInspectionNotApplicableReason"
               data-issue-field="finalInspectionNotApplicableReason"
               aria-label="末检不适用依据"
-              placeholder="确认无需末检可点击下方按钮，也可填写具体依据"
+              placeholder="请填写本规程不适用末检的具体原因，再点击下方按钮确认"
             />
             <el-button class="confirm-final" @click="confirmNoFinal">确认无需末检</el-button>
           </el-form-item>
@@ -529,7 +536,10 @@ function restoreExistingRegulationCode() {
 async function loadExistingRegulationCode(value: Draft) {
   if (!value.regulationId) return undefined
   const existing = await QcTemplateApi.getCommonRegulationEditorVersion(value.regulationId)
-  if (String(existing.regulationId) !== String(value.regulationId) || !existing.regulationCode?.trim())
+  if (
+    String(existing.regulationId) !== String(value.regulationId) ||
+    !existing.regulationCode?.trim()
+  )
     throw new Error('既有通用规程身份核实失败，请重新导入')
   return existing.regulationCode.trim()
 }
@@ -850,7 +860,11 @@ async function preview() {
   previewVisible.value = true
 }
 function confirmNoFinal() {
-  draft.value!.finalInspectionNotApplicableReason = '经人工确认，本规程不适用末检。'
+  if (!draft.value!.finalInspectionNotApplicableReason?.trim()) {
+    message.error('请填写不适用末检的具体原因')
+    return
+  }
+  message.success('已确认不适用末检的原因')
 }
 async function editIssue(issue: DraftIssue) {
   if (busy.value || published.value) return

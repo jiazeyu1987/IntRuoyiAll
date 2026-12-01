@@ -19,7 +19,7 @@ const renderer = vue.createRenderer({
   setText: (el, text) => { el.text = text }, setElementText: (el, text) => { el.text = text; el.children = [] },
   patchProp: (el, key, old, value) => { el.props[key] = value }, parentNode: el => el.parent,
   nextSibling: el => el.parent?.children[el.parent.children.indexOf(el) + 1] ?? null,
-  insert(el, parent, anchor = null) { if (el.parent) this.remove(el); el.parent = parent; const i = parent.children.indexOf(anchor); parent.children.splice(i < 0 ? parent.children.length : i, 0, el) },
+  insert(el, parent, anchor = null) { if (el.parent) el.parent.children.splice(el.parent.children.indexOf(el), 1); el.parent = parent; const i = parent.children.indexOf(anchor); parent.children.splice(i < 0 ? parent.children.length : i, 0, el) },
   remove(el) { const i = el.parent?.children.indexOf(el); if (i >= 0) el.parent.children.splice(i, 1); el.parent = null }
 })
 const product = id => ({ projectCodeId: id, productCatalogId: `catalog-${id}`, productCode: '0313170202', productName: `DCC产品${id}`, bindings: [{ source: 'CONFIRMED', relationId: '56' }] })
@@ -49,6 +49,7 @@ test('选定项目显示正式DCC产品，证载名称可编辑且不改变产�
   const { state, host, app } = mount()
   state.projectCodeIds = ['501']
   await flush()
+  assert.equal(state.projectCodeIds[0], '501')
   assert.equal(state.productName, 'DCC产品501')
   assert.equal(state.facts.projectProduct.productCode, '0313170202')
   const inputs = elements(host, 'el-input')
@@ -93,9 +94,12 @@ test('清空项目后不会保留产品，非瑛泰产品仍可手填名称', as
 })
 
 test('任务入口预设项目后自动加载产品', async () => {
-  const { state, app, open } = mount({}, { taskProject: { id: '501', projectCode: 'IDI' } })
+  const { state, host, app, open } = mount({}, { taskProject: { id: 501, projectCode: 'IDI' } })
   open(); await flush(); await flush()
+  assert.equal(state.projectCodeIds[0], '501')
   assert.equal(state.productName, 'DCC产品501')
+  assert.deepEqual(Array.from(state.projectCodeIds), ['501'])
+  assert.equal(elements(host, 'el-option').find(option => option.props.label === 'IDI')?.props.value, state.projectCodeIds[0])
   assert.equal(state.facts.projectProduct.projectCodeId, '501')
   assert.equal(state.hydrating, false)
   app.unmount()
@@ -126,5 +130,38 @@ test('驳回重提一次补齐分页外项目真实名称，保留大Long字符�
   assert.deepEqual(Array.from(calls[1].ids), [id])
   assert.equal(calls[1].sourceRequestId, '733')
   assert.equal(calls.length, 2)
+  await state.searchProjectCodes('OLD')
+  assert.equal(state.projects.find(project => project.id === id)?.projectName, '真实项目')
+  app.unmount()
+})
+test('项目搜索忽略过期响应，保留已选名称且只由最新请求结束loading', async () => {
+  const pending = []
+  const { state, app } = mount({
+    getUploadProjectCodes: params => new Promise(resolve => pending.push({ keyword: params.keyword, resolve }))
+  })
+  state.projects = [{ id: '501', projectCode: 'SELECTED', projectName: '已选项目' }]
+  state.projectCodeIds = ['501']
+  await flush()
+  const first = state.searchProjectCodes('old')
+  const second = state.searchProjectCodes('new')
+  pending[0].resolve([{ id: '601', projectCode: 'OLD' }])
+  await first
+  assert.equal(state.projectLoading, true)
+  assert.equal(state.projects[0].projectCode, 'SELECTED')
+  pending[1].resolve([{ id: '602', projectCode: 'NEW' }])
+  await second
+  await flush()
+  assert.equal(state.projectLoading, false)
+  assert.deepEqual(Array.from(state.projects, p => p.projectCode), ['NEW', 'SELECTED'])
+  const third = state.searchProjectCodes('older')
+  const fourth = state.searchProjectCodes('latest')
+  pending[3].resolve([{ id: '604', projectCode: 'LATEST' }])
+  await fourth
+  pending[2].resolve([{ id: '603', projectCode: 'STALE' }])
+  await third
+  await flush()
+  assert.equal(state.projectLoading, false)
+  assert.deepEqual(Array.from(state.projects, p => p.projectCode), ['LATEST', 'SELECTED'])
+  assert.equal(state.projects[1].projectName, '已选项目')
   app.unmount()
 })

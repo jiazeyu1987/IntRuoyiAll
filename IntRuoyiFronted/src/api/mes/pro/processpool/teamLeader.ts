@@ -520,7 +520,19 @@ export interface TeamLeaderActiveOrderSubmissionDeviceDetailRespVO {
   inMeteringValidityPeriod?: boolean
 }
 
+export interface ReleasedParameterEntry {
+  revision: number
+  beforeValue?: string
+  afterValue: string
+  reason: string
+  actorName: string
+  signedAt: string | number
+}
+
 export interface TeamLeaderActiveOrderSubmissionDeviceParameterRespVO {
+  correctionKey?: string
+  correctionBlockedReason?: string
+  correctionHistory?: ReleasedParameterEntry[]
   deviceId?: number
   deviceCode?: string
   deviceName?: string
@@ -585,6 +597,8 @@ export interface TeamLeaderActiveOrderSubmissionDetailRespVO {
   originalBusinessIdentityJson?: string
   /** 当前订单分配数量，用于进度；不等于事件原始生产数量。 */
   submittedQuantity: number | string
+  currentOutputQuantity?: number | string
+  currentLossQuantity?: number | string
   originalOutputQuantity: number | string
   originalLossQuantity: number | string
   submitterName: string
@@ -866,6 +880,7 @@ export interface TeamLeaderActiveOrderReleaseApplyReqVO {
   idempotencyKey: string
   applyRemark?: string
   confirmNoReplenishmentInfo?: boolean
+  confirmIncompleteProgress?: boolean
 }
 
 export interface TeamLeaderActiveOrderReleaseBlockerRespVO {

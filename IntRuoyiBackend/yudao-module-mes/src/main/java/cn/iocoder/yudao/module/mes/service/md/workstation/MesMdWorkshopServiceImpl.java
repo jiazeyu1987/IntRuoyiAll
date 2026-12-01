@@ -40,6 +40,9 @@ public class MesMdWorkshopServiceImpl implements MesMdWorkshopService {
     @Resource
     private MesWmBarcodeService barcodeService;
 
+    @Resource
+    private cn.iocoder.yudao.module.mes.dal.mysql.dv.machinery.MesDvMachineryMapper machineryMapper;
+
     @Override
     public Long createWorkshop(MesMdWorkshopSaveReqVO createReqVO) {
         // 校验编码唯一
@@ -81,6 +84,9 @@ public class MesMdWorkshopServiceImpl implements MesMdWorkshopService {
             throw exception(MD_WORKSHOP_HAS_WORKSTATION);
         }
 
+        if (machineryMapper.selectCount(cn.iocoder.yudao.module.mes.dal.dataobject.dv.machinery.MesDvMachineryDO::getWorkshopId, id) > 0) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("车间已被设备引用，不能删除");
+        }
         // 删除
         workshopMapper.deleteById(id);
     }

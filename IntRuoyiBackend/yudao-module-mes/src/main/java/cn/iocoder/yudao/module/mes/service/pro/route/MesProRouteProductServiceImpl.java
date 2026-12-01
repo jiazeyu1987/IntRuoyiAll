@@ -74,11 +74,13 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
     private MesProRouteCandidateConfigService routeCandidateConfigService;
 
     @Override
+    @Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Long createRouteProduct(MesProRouteProductSaveReqVO createReqVO) {
         MesProRouteVersionDO candidateVersion = requireDraftCandidateVersion(
                 createReqVO.getRouteVersionId(), createReqVO.getRouteId());
         if (candidateVersion != null) {
             itemService.validateItemExistsAndEnable(createReqVO.getItemId());
+            checkOtherRouteBinding(createReqVO.getRouteId(), createReqVO.getItemId());
             routeCandidateConfigService.saveConfigSnapshot(candidateVersion.getId(), PRODUCTS_CONFIG_KEY,
                     buildRouteProductsSnapshotWith(candidateVersion, createReqVO.getRouteId(), buildProductSnapshot(createReqVO)));
             return candidateVersion.getId();
@@ -86,6 +88,7 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
         // 1.0 已启用的工艺路线，不允许操作
         routeService.validateRouteNotEnable(createReqVO.getRouteId());
         // 1.1 校验产品唯一性（一个产品只能关联一条工艺路线）
+        checkOtherRouteBinding(createReqVO.getRouteId(), createReqVO.getItemId());
         validateItemUnique(null, createReqVO.getItemId());
 
         // 2. 插入
@@ -222,7 +225,7 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Long copyRouteProduct(MesProRouteProductCopyReqVO copyReqVO) {
         MesProRouteProductDO sourceProduct = routeProductMapper.selectById(copyReqVO.getSourceRouteProductId());
         validateRouteProductExists(sourceProduct);
@@ -230,6 +233,7 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
                 copyReqVO.getRouteVersionId(), sourceProduct.getRouteId());
         if (candidateVersion != null) {
             itemService.validateItemExistsAndEnable(copyReqVO.getTargetItemId());
+            checkOtherRouteBinding(sourceProduct.getRouteId(), copyReqVO.getTargetItemId());
             MesProRouteProductDO targetProduct = buildCopiedProduct(sourceProduct, copyReqVO);
             routeCandidateConfigService.saveConfigSnapshot(candidateVersion.getId(), "products",
                     buildRouteProductsSnapshotWith(candidateVersion, sourceProduct.getRouteId(), buildProductSnapshot(targetProduct)));
@@ -239,6 +243,7 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
             return candidateVersion.getId();
         }
         routeService.validateRouteNotEnable(sourceProduct.getRouteId());
+        checkOtherRouteBinding(sourceProduct.getRouteId(), copyReqVO.getTargetItemId());
         validateItemUnique(null, copyReqVO.getTargetItemId());
 
         MesProRouteProductDO targetProduct = buildCopiedProduct(sourceProduct, copyReqVO);
@@ -256,10 +261,11 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Long copyCandidateRouteProduct(Long routeId, Long routeVersionId, Long sourceItemId, Long targetItemId) {
         MesProRouteVersionDO candidateVersion = requireDraftCandidateVersion(routeVersionId, routeId);
         itemService.validateItemExistsAndEnable(targetItemId);
+        checkOtherRouteBinding(routeId, targetItemId);
         Map<String, Object> products = resolveRouteProductsSnapshot(candidateVersion, routeId);
         Object sourceSnapshot = products.get(String.valueOf(sourceItemId));
         if (sourceSnapshot == null) {
@@ -293,11 +299,13 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class, isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public void updateRouteProduct(MesProRouteProductSaveReqVO updateReqVO) {
         MesProRouteVersionDO candidateVersion = requireDraftCandidateVersion(
                 updateReqVO.getRouteVersionId(), updateReqVO.getRouteId());
         if (candidateVersion != null) {
             itemService.validateItemExistsAndEnable(updateReqVO.getItemId());
+            checkOtherRouteBinding(updateReqVO.getRouteId(), updateReqVO.getItemId());
             routeCandidateConfigService.saveConfigSnapshot(candidateVersion.getId(), PRODUCTS_CONFIG_KEY,
                     buildRouteProductsSnapshotWith(candidateVersion, updateReqVO.getRouteId(), buildProductSnapshot(updateReqVO)));
             return;
@@ -307,6 +315,7 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
         // 1.1 校验存在
         validateRouteProductExists(updateReqVO.getId());
         // 1.2 校验产品唯一性
+        checkOtherRouteBinding(updateReqVO.getRouteId(), updateReqVO.getItemId());
         validateItemUnique(updateReqVO.getId(), updateReqVO.getItemId());
 
         // 2. 更新
@@ -361,6 +370,29 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
     private void validateRouteProductExists(MesProRouteProductDO routeProduct) {
         if (routeProduct == null) {
             throw exception(PRO_ROUTE_PRODUCT_NOT_EXISTS);
+        }
+    }
+
+    @Resource
+    private cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper itemMapper;
+
+    @Override
+    public Set<Long> getOtherRouteItemIds(Long routeId) {
+        Set<Long> occupied = new java.util.HashSet<>(routeProductMapper.selectOtherRouteFormalItemIds(routeId));
+        for (String ids : routeProductMapper.selectOtherRouteVersionItemIds(routeId)) {
+            if (ids != null) {
+                occupied.addAll(JSON.parseArray(ids, Long.class));
+            }
+        }
+        return occupied;
+    }
+
+    private void checkOtherRouteBinding(Long routeId, Long itemId) {
+        if (itemMapper.selectByIdForUpdate(itemId) == null) {
+            throw exception(MD_ITEM_NOT_EXISTS);
+        }
+        if (getOtherRouteItemIds(routeId).contains(itemId)) {
+            throw exception(PRO_ROUTE_PRODUCT_ITEM_DUPLICATE);
         }
     }
 

@@ -170,7 +170,7 @@ class MesTeamLeaderActiveOrderReleaseApplicationServiceImplTest {
         MesTeamLeaderActiveOrderReleaseApplicationResult expected =
                 new MesTeamLeaderActiveOrderReleaseApplicationResult().setApplicationId(99L).setVersion(1);
         when(generationService.replayExisting(20L, command)).thenReturn(null);
-        when(completionService.completeForRelease(20L, 10L, "release-key", true))
+        when(completionService.completeForRelease(20L, 10L, "release-key", true, null))
                 .thenReturn(new MesTeamLeaderActiveOrderCompletionResult().setCompletionReceiptId(88L));
         when(generationService.generate(20L, command)).thenReturn(expected);
         when(completionBatchExecutionService.openOrCreate(20L, 10L, 88L, "release-key")).thenReturn(93L);
@@ -183,7 +183,7 @@ class MesTeamLeaderActiveOrderReleaseApplicationServiceImplTest {
         org.junit.jupiter.api.Assertions.assertEquals(2, actual.getVersion());
         InOrder order = inOrder(completionService, generationService);
         order.verify(generationService).replayExisting(20L, command);
-        order.verify(completionService).completeForRelease(20L, 10L, "release-key", true);
+        order.verify(completionService).completeForRelease(20L, 10L, "release-key", true, null);
         order.verify(generationService).generate(20L, command);
         verify(completionBatchExecutionService).openOrCreate(20L, 10L, 88L, "release-key");
         verify(applicationMapper).bindP3BatchExecution(99L, 1, 93L);
@@ -203,7 +203,7 @@ class MesTeamLeaderActiveOrderReleaseApplicationServiceImplTest {
         MesTeamLeaderActiveOrderReleaseApplicationResult expected =
                 new MesTeamLeaderActiveOrderReleaseApplicationResult().setApplicationId(99L).setVersion(1);
         when(generationService.replayExisting(20L, command)).thenReturn(null);
-        when(completionService.completeForRelease(20L, 10L, "release-key", true))
+        when(completionService.completeForRelease(20L, 10L, "release-key", true, null))
                 .thenReturn(new MesTeamLeaderActiveOrderCompletionResult().setCompletionReceiptId(88L));
         when(completionBatchExecutionService.openOrCreate(20L, 10L, 88L, "release-key")).thenReturn(93L);
         when(generationService.generate(20L, command)).thenReturn(expected);
@@ -234,7 +234,7 @@ class MesTeamLeaderActiveOrderReleaseApplicationServiceImplTest {
         MesTeamLeaderActiveOrderReleaseApplicationResult actual = service.apply(20L, command);
 
         assertSame(expected, actual);
-        verify(completionService, never()).completeForRelease(20L, 10L, "release-key", null);
+        verify(completionService, never()).completeForRelease(20L, 10L, "release-key", null, null);
         verify(generationService, never()).generate(20L, command);
         verify(gxpAuditService, never()).append(any(GxpAuditCommand.class));
     }
@@ -245,7 +245,7 @@ class MesTeamLeaderActiveOrderReleaseApplicationServiceImplTest {
                 .setActiveOrderId(10L)
                 .setIdempotencyKey("release-key");
         when(generationService.replayExisting(20L, command)).thenReturn(null);
-        when(completionService.completeForRelease(20L, 10L, "release-key", null))
+        when(completionService.completeForRelease(20L, 10L, "release-key", null, null))
                 .thenThrow(new IllegalStateException("template rules are not confirmed"));
 
         assertThrows(IllegalStateException.class, () -> service.apply(20L, command));

@@ -15,11 +15,21 @@
       :placeholder="placeholder"
       :disabled="disabled"
       :clearable="clearable"
+      :loading="loading"
       filterable
       :filter-method="handleFilter"
       class="!w-1/1"
       @change="handleChange"
     >
+      <template #empty>
+        <div v-if="loadError" role="alert" class="p-12px">
+          <div>{{ loadError }}</div>
+          <el-button type="primary" link :loading="loading" @click.stop="loadWorkshops">
+            重新加载
+          </el-button>
+        </div>
+        <div v-else class="p-12px">{{ loading ? '正在加载车间' : '暂无可选车间' }}</div>
+      </template>
       <el-option v-for="item in filteredList" :key="item.id" :label="item.name" :value="item.id">
         <div class="flex items-center gap-8px">
           <span>{{ item.name }}</span>
@@ -56,6 +66,8 @@ const emit = defineEmits<{
   change: [item: MdWorkshopVO | undefined]
 }>()
 
+const loading = ref(false)
+const loadError = ref('')
 const allList = ref<MdWorkshopVO[]>([])
 const filteredList = ref<MdWorkshopVO[]>([])
 const selectedItem = ref<MdWorkshopVO | undefined>() // 当前选中的车间对象（用于 tooltip 展示）
@@ -100,13 +112,22 @@ watch(
   }
 )
 
-/** 加载车间列表 */
-onMounted(async () => {
-  allList.value = await MdWorkshopApi.getWorkshopSimpleList()
-  filteredList.value = allList.value
-  // 列表加载完成后，回显 selectedItem
-  if (props.modelValue != null) {
+/** 加载车间列表；失败状态与成功的空列表明确区分。 */
+const loadWorkshops = async () => {
+  if (loading.value) return
+  loading.value = true
+  loadError.value = ''
+  try {
+    allList.value = await MdWorkshopApi.getWorkshopSimpleList()
+    filteredList.value = allList.value
     selectedItem.value = allList.value.find((o) => o.id === props.modelValue)
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+    loadError.value = `车间加载失败，请根据错误处理后重新加载${reason ? '：' + reason : ''}`
+  } finally {
+    loading.value = false
   }
-})
+}
+
+onMounted(loadWorkshops)
 </script>

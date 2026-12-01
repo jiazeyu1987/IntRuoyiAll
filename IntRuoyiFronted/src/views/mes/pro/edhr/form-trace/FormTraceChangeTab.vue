@@ -397,6 +397,7 @@
 </template>
 
 <script setup lang="ts">
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
 import '@/views/mes/pro/edhr/shared/detail-surface.scss'
@@ -603,9 +604,9 @@ const isPositiveId = (value?: string | number) => Boolean(parsePositiveRouteQuer
 const formatObjectId = (value?: string | number) => (isPositiveId(value) ? `#${value}` : '--')
 
 const canOpenBatchExecution = (row?: Pick<EdhrRecordChangeRespVO, 'batchExecutionId'>) =>
-  isPositiveId(row?.batchExecutionId)
+  isPositiveId(row?.batchExecutionId) && canOpenBusinessLink(router, { path: '/mes/pro/feedback/edhr-batch-execution/detail' }, 'mes:pro-edhr-batch-execution:query')
 
-const canOpenExecution = (row?: Pick<EdhrRecordChangeRespVO, 'executionId'>) => isPositiveId(row?.executionId)
+const canOpenExecution = (row?: Pick<EdhrRecordChangeRespVO, 'executionId'>) => isPositiveId(row?.executionId) && canOpenBusinessLink(router, { path: '/mes/pro/feedback/edhr-execution/form' }, 'mes:pro-batch-record-execution:query')
 
 const syncExternalContext = () => {
   if (props.batchExecutionId !== undefined) {

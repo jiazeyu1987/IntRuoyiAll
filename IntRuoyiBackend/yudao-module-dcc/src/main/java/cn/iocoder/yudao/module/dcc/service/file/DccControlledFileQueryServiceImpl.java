@@ -194,6 +194,15 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 && permissionSupport.isLibrary(file.getDccProjectCodeId())
                 && permissionSupport.hasFilePermission(file, actor, DccFileCategoryPermissionActionEnum.DOWNLOAD);
     }
+    private record LibraryOriginalRead(Long actor, Long controlledId, Long tenant, String version, Long storageId) {
+        boolean matches(Long userId, DccControlledFileDO file) {
+            return Objects.equals(actor, userId) && Objects.equals(controlledId, file.getId())
+                    && Objects.equals(tenant, file.getTenantId()) && Objects.equals(version, file.getVersionNo())
+                    && Objects.equals(storageId, file.getOriginalFileId());
+        }
+    }
+    private final ThreadLocal<LibraryOriginalRead> libraryOriginalRead = new ThreadLocal<>();
+
     private record CheckoutDownloadScope(Long userId, Long fileId) {}
     private final ThreadLocal<CheckoutDownloadScope> checkoutDownloadScope = new ThreadLocal<>();
 
@@ -2876,7 +2885,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 || !DccControlledFileStatusEnum.ACTIVE.getStatus().equals(file.getStatus())
                 || !permissionSupport.hasFilePermission(file, userId, DccFileCategoryPermissionActionEnum.DOWNLOAD))
             throw exception(CONTROLLED_FILE_ACCESS_DENIED);
-        return readDownloadBinary(userId, id, confirmed, normalized, audit, false, true);
+        return readDownloadBinary(userId, file, confirmed, normalized, audit, false, true);
     }
 
     private DccDownloadFileBinary readDownloadFile(Long userId, Long id, Boolean nonControlledWarningConfirmed,
@@ -3130,7 +3139,10 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                     canReadBusinessBody(userId, file, operation);
             case PRINT -> canPrintControlledFile(userId, file);
             case CONVERT -> false;
-            case DOWNLOAD -> attachmentBusinessRead.get() == null ? decideDownloadBinary(userId, file).allowed()
+            case DOWNLOAD -> libraryOriginalRead.get() != null
+                    ? libraryOriginalRead.get().matches(userId, file)
+                        && decideDownloadBinary(userId, file, file.getOriginalFileId()).allowed()
+                    : attachmentBusinessRead.get() == null ? decideDownloadBinary(userId, file).allowed()
                     : matchesAttachmentBusinessRead(userId, file, operation) && (DccArchiveAccessService.isArchived(file)
                         ? attachmentService.listAttachments(file.getId()).stream().anyMatch(a ->
                             Objects.equals(attachmentService.getAttachment(file.getId(),a.getAttachmentId()).storageFileId(), attachmentBusinessRead.get().storageFileId())
@@ -3344,12 +3356,11 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                                                      String downloadRequestId,
                                                      DccRequestAuditContext auditContext,
                                                      boolean editable) {
-        return readDownloadBinary(userId, id, nonControlledWarningConfirmed, downloadRequestId, auditContext, editable, false);
+        return readDownloadBinary(userId, controlledFileMapper.selectById(id), nonControlledWarningConfirmed, downloadRequestId, auditContext, editable, false);
     }
 
-    private DccDownloadFileBinary readDownloadBinary(Long userId, Long id, Boolean nonControlledWarningConfirmed,
+    private DccDownloadFileBinary readDownloadBinary(Long userId, DccControlledFileDO file, Boolean nonControlledWarningConfirmed,
             String downloadRequestId, DccRequestAuditContext auditContext, boolean editable, boolean original) {
-        DccControlledFileDO file = controlledFileMapper.selectById(id);
         if (file == null) {
             throw exception(CONTROLLED_FILE_NOT_EXISTS);
         }
@@ -3364,8 +3375,20 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST.getCode(), original
                 ? "该受控版本未保存原件，无法下载原件" : editable
                 ? "该受控版本未保存可编辑文件，无法下载可编辑版" : "该受控版本未保存可下载正文");
-        requireBusinessFileAccess(BusinessFileAccessOperation.DOWNLOAD, userId, sourceFileId,
-                TenantContextHolder.getRequiredTenantId(), null, auditContext, null);
+        if (original) {
+            Long id = file.getId();
+            Long tenant = TenantContextHolder.getRequiredTenantId();
+            var claim = new BusinessFileAccessReference("dcc", "DCC_CONTROLLED_FILE", id, file.getVersionNo(), tenant, null);
+            libraryOriginalRead.set(new LibraryOriginalRead(userId, id, tenant, file.getVersionNo(), sourceFileId));
+            try {
+                requireBusinessFileAccess(BusinessFileAccessOperation.DOWNLOAD, userId, sourceFileId, tenant, null, auditContext, claim);
+            } finally {
+                libraryOriginalRead.remove();
+            }
+        } else {
+            requireBusinessFileAccess(BusinessFileAccessOperation.DOWNLOAD, userId, sourceFileId,
+                    TenantContextHolder.getRequiredTenantId(), null, auditContext, null);
+        }
         DccDownloadPolicyDecision policyDecision = decideDownloadBinary(userId, file, sourceFileId);
         if (!policyDecision.allowed()) {
             recordAccess(file.getId(), userId, DccAccessTypeEnum.DOWNLOAD, false,
@@ -3651,6 +3674,12 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
 
     private boolean canReadHistoricalVersion(Long userId, DccControlledFileDO file, Map<Long, Boolean> viewMatrixCache) {
         return isHistoricalControlledVersion(file) && detailAuthorizationGuard.canReadRetainedVersion(userId, file, viewMatrixCache);
+    }
+
+    @Override
+    public boolean canReadDetail(Long userId, DccControlledFileDO file) {
+        return canReadDetailProjection(userId, file,
+                directoryAccessPermissionService.hasDirectoryManagementPermission(userId), null);
     }
 
     private boolean canReadDetailProjection(Long userId, DccControlledFileDO file,

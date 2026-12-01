@@ -141,6 +141,13 @@ public class MesProProcessServiceImpl implements MesProProcessService {
             throw exception(PRO_PROCESS_USED_BY_ROUTE);
         }
 
+        if (CollUtil.isNotEmpty(machineryProcessMapper.selectListByProcessId(id))) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("工序已被设备产能引用，不能删除");
+        }
+        if (CollUtil.isNotEmpty(workstationService.getWorkstationListByProcessIds(List.of(id)))) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("工序已被工作站引用，不能删除");
+        }
+
         // 删除步骤时仍需校验工序的共享引用，主资料最后删除。
         processContentService.deleteProcessContentByProcessId(id);
         processMapper.deleteById(id);

@@ -53,7 +53,7 @@ public class ProductWindowCheckpoint {
         }
         var cp=checkpoints.open(run,fingerprint,"WINDOW_SKIP");
         if(Boolean.TRUE.equals(cp.getExhausted())) return ErpKingdeeSyncRunResult.success(null,0,0,0,0);
-        String cursor=cp.getCursor();
+        String cursor=cp.getCursorJson();
         boolean inMes=cursor!=null && cursor.startsWith("MES:");
         var source=snapshots.read(run,"ERP");
         int created=0,updated=0,skipped=0;

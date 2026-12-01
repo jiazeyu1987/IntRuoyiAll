@@ -1,3 +1,4 @@
+import { requireExactJavaLong } from '@/utils/exactJavaLong'
 import PizZip from 'pizzip'
 import Docxtemplater from 'docxtemplater'
 import { clone, parseRecognition, type EditableProcess } from './simpleRecognition'
@@ -34,11 +35,10 @@ function validate(value: SimpleWordContent): SimpleWordContent {
       !process.id ||
       ids.has(process.id) ||
       typeof process.sourceName !== 'string' ||
-      (process.processId != null &&
-        (!Number.isSafeInteger(process.processId) || process.processId <= 0)) ||
       (process.processCode != null && typeof process.processCode !== 'string')
     )
       throw new Error('Word 中的工序数据无效')
+    if (process.processId != null) requireExactJavaLong(process.processId, 'Word 中的工序数据无效：工序ID')
     ids.add(process.id)
     if (process.craftSelections != null) {
       if (typeof process.craftSelections !== 'object' || Array.isArray(process.craftSelections))
@@ -47,11 +47,10 @@ function validate(value: SimpleWordContent): SimpleWordContent {
         if (
           !/^\d+$/.test(index) ||
           !process.value?.equipmentGroups?.[Number(index)] ||
-          !process.processId ||
-          !Number.isSafeInteger(id) ||
-          id <= 0
+          !process.processId
         )
           throw new Error('Word 中的工艺绑定无效')
+        requireExactJavaLong(id, 'Word 中的工艺绑定无效：工艺ID')
       }
     }
   }

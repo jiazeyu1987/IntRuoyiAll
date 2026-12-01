@@ -821,7 +821,7 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
                     + "VALUES (8288,9908090341,?,?,?,'ACTIVE','IN_PROGRESS',0,1)",
                     fixture.workOrderId(), fixture.routeId(), fixture.routeVersionId());
             var completion = mock(MesTeamLeaderActiveOrderCompletionService.class);
-            when(completion.completeForRelease(eq(9908090341L), eq(8288L), any(), any())).thenAnswer(invocation -> {
+            when(completion.completeForRelease(eq(9908090341L), eq(8288L), any(), any(), any())).thenAnswer(invocation -> {
                 outerConnection[0] = DataSourceUtils.getConnection(testDataSource);
                 jdbc.update("UPDATE mes_pro_process_pool_active_order SET active_status='COMPLETED',version=1 WHERE id=8288");
                 return new MesTeamLeaderActiveOrderCompletionResult().setActiveOrderId(8288L).setCompletionReceiptId(288L);

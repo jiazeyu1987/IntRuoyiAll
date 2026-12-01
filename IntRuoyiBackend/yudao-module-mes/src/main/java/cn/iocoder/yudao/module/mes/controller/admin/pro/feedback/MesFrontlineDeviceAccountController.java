@@ -15,6 +15,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.Me
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlineSwitchEmployeeRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlineTemplateRespVO;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineActiveOrderCandidate;
+import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineOrderProjectCodeService;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineActiveOrderProcess;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineActiveOrderProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineDeviceAccountContextService;
@@ -107,6 +108,8 @@ public class MesFrontlineDeviceAccountController {
     private MesTeamLeaderActiveOrderService activeOrderService;
     @Resource
     private MesFrontlineActiveOrderProcessService activeOrderProcessService;
+    @Resource
+    private MesFrontlineOrderProjectCodeService orderProjectCodeService;
 
     @GetMapping("/processes")
     @Operation(summary = "获得设备账号可切换工序")
@@ -122,10 +125,10 @@ public class MesFrontlineDeviceAccountController {
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:query')")
     public CommonResult<List<MesFrontlineActiveOrderRespVO>> getProductionActiveOrders() {
         Long leaderUserId = contextService.resolveResponsibleLeaderUserId(getLoginUserId());
-        return success(activeOrderService.listActiveOrders(leaderUserId).stream()
+        return success(withProjectCodes(activeOrderService.listActiveOrders(leaderUserId).stream()
                 .filter(MesFrontlineDeviceAccountController::isProductionFillableActiveOrder)
                 .map(MesFrontlineDeviceAccountController::toProductionActiveOrderRespVO)
-                .toList());
+                .toList()));
     }
 
     @GetMapping("/active-order/processes")
@@ -197,9 +200,17 @@ public class MesFrontlineDeviceAccountController {
     @Operation(summary = "获得 PQC 当前活跃订单")
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:query') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
     public CommonResult<List<MesFrontlineActiveOrderRespVO>> getPqcActiveOrders() {
-        return success(pqcContextService.listActiveOrders().stream()
+        return success(withProjectCodes(pqcContextService.listActiveOrders().stream()
                 .map(MesFrontlineDeviceAccountController::toActiveOrderRespVO)
-                .toList());
+                .toList()));
+    }
+
+    private List<MesFrontlineActiveOrderRespVO> withProjectCodes(List<MesFrontlineActiveOrderRespVO> orders) {
+        if (orders.isEmpty()) return orders;
+        var projectCodes = orderProjectCodeService.resolve(orders.stream()
+                .map(MesFrontlineActiveOrderRespVO::getActiveOrderId).toList());
+        orders.forEach(order -> order.setDccProjectCode(projectCodes.get(order.getActiveOrderId())));
+        return orders;
     }
 
     @GetMapping("/pqc/active-order/processes")

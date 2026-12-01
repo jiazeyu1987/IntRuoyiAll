@@ -42,6 +42,9 @@ export interface ProRouteProductByItemSaveReqVO {
 
 // MES 工艺路线产品 API
 export const ProRouteProductApi = {
+  getOtherRouteItemIds: (routeId: number): Promise<number[]> =>
+    request.get({ url: '/mes/pro/route-product/other-route-item-ids', params: { routeId } }),
+
   // 按工艺路线查询产品列表
   getRouteProductListByRoute: async (routeId: number, routeVersionId?: MesRouteId) => {
     return await request.get({

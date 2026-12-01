@@ -13,18 +13,21 @@
       <el-table-column align="center" fixed="left" label="序号" type="index" width="80" />
       <el-table-column align="center" fixed="left" label="商机名称" prop="name" width="160">
         <template #default="scope">
-          <el-link :underline="false" type="primary" @click="openDetail(scope.row.id)">
+          <el-link v-if="(scope.row.id != null && (scope.row.canReadDetail === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmBusinessDetail', params: { id: scope.row.id } }, 'crm:business:query')))" :underline="false" type="primary" @click="scope.row.canReadDetail === true && openDetail(scope.row.id)">
             {{ scope.row.name }}
           </el-link>
+          <span v-else>
+            {{ scope.row.name }}
+          </span>
         </template>
       </el-table-column>
       <el-table-column align="center" fixed="left" label="客户名称" prop="customerName" width="120">
         <template #default="scope">
           <el-link
-            v-if="checkPermi(['crm:customer:query'])"
+            v-if="(scope.row.customerId != null && (scope.row.canReadCustomer === true && canOpenBusinessLink(businessLinkRouter, { name: 'CrmCustomerDetail', params: { id: scope.row.customerId } }, 'crm:customer:query')))"
             :underline="false"
             type="primary"
-            @click="openCustomerDetail(scope.row.customerId)"
+            @click="scope.row.canReadCustomer === true && openCustomerDetail(scope.row.customerId)"
           >
             {{ scope.row.customerName }}
           </el-link>
@@ -104,6 +107,8 @@
   </el-card>
 </template>
 <script lang="ts" setup>
+import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
+
 import {
   CrmStatisticsBusinessSummaryByDateRespVO,
   StatisticFunnelApi
@@ -236,12 +241,13 @@ const getList = async () => {
 /** 打开客户详情 */
 const { push } = useRouter()
 const openDetail = (id: number) => {
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'CrmBusinessDetail', params: { id: id } }, 'crm:business:query'))) return
   push({ name: 'CrmBusinessDetail', params: { id } })
 }
 
 /** 打开客户详情 */
 const openCustomerDetail = (id: number) => {
-  if (!checkPermi(['crm:customer:query'])) return
+  if (!(id != null && canOpenBusinessLink(businessLinkRouter, { name: 'CrmCustomerDetail', params: { id: id } }, 'crm:customer:query'))) return
   push({ name: 'CrmCustomerDetail', params: { id } })
 }
 
@@ -261,4 +267,6 @@ defineExpose({ loadData })
 onMounted(() => {
   loadData()
 })
+
+const businessLinkRouter = useRouter()
 </script>

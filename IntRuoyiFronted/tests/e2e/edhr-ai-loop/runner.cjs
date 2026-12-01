@@ -436,9 +436,9 @@ async function selectFrontlineProductionOrder(page, manifestOrder) {
   await page.locator('[data-frontline-production-process-current]:not(:disabled)').waitFor({ state: 'visible', timeout: 30000 })
   await page.locator('[data-frontline-production-active-order-card]').click()
   await page.locator('[data-frontline-production-order-search-input]').fill(manifestOrder.workOrderCode)
-  const option = page.locator('[data-frontline-production-order-option]').filter({
+  const option = page.getByRole('row').filter({
     has: page.locator(`[data-frontline-production-order-option-code]:text-is("${manifestOrder.workOrderCode}")`)
-  }).first()
+  }).locator('[data-frontline-production-order-option]').first()
   await option.waitFor({ state: 'visible', timeout: 30000 })
   await option.click()
   await page.locator('[data-frontline-production-order-code]').filter({ hasText: manifestOrder.workOrderCode }).waitFor({ state: 'visible', timeout: 30000 })

@@ -347,6 +347,10 @@ public class MesPqcItemEquipmentConfigServiceImpl implements MesPqcItemEquipment
             List<List<MesPqcItemEquipmentOption>> configuredOptions = entry.getValue().stream()
                     .map(directOptions::get)
                     .filter(CollUtil::isNotEmpty)
+                    // Item identity is not part of the shared equipment configuration.
+                    .map(options -> options.stream().map(option -> new MesPqcItemEquipmentOption(
+                            null, option.equipmentId(), option.equipmentCode(), option.equipmentName(),
+                            option.equipmentNumber(), option.defaultFlag(), option.sort())).toList())
                     .distinct()
                     .toList();
             if (configuredOptions.size() > 1) {
@@ -356,7 +360,11 @@ public class MesPqcItemEquipmentConfigServiceImpl implements MesPqcItemEquipment
             if (configuredOptions.isEmpty()) {
                 continue;
             }
-            entry.getValue().forEach(code -> expanded.put(code, configuredOptions.get(0)));
+            entry.getValue().forEach(code -> expanded.put(code, configuredOptions.get(0).stream()
+                    .map(option -> new MesPqcItemEquipmentOption(code, option.equipmentId(),
+                            option.equipmentCode(), option.equipmentName(), option.equipmentNumber(),
+                            option.defaultFlag(), option.sort()))
+                    .toList()));
         }
         return expanded;
     }

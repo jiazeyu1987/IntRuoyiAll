@@ -667,6 +667,7 @@ import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter
 
 import CatalogWorkbookActions from './CatalogWorkbookActions.vue'
 import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
+import { getCurrentInstance, type AppContext, type ComponentInternalInstance } from 'vue'
 import type { FormRules } from 'element-plus'
 import { confirmProjectProductApplication } from './project-product-confirmation'
 import { useUserStore } from '@/store/modules/user'
@@ -723,6 +724,12 @@ import {
 defineOptions({ name: 'ProductCatalogTabPanel' })
 
 const message = useMessage()
+const projectConfirmationInstance = getCurrentInstance() as ComponentInternalInstance & { provides: AppContext['provides'] }
+// 服务式确认框需继承当前页面的 ConfigProvider 和层级计数器。
+const projectConfirmationContext = {
+  ...projectConfirmationInstance.appContext,
+  provides: projectConfirmationInstance.provides
+}
 const userStore = useUserStore()
 const router = useRouter()
 const canQueryBindingCertificates = computed(() => checkPermi(['dcc:registration-certificate:query-current']))
@@ -1297,7 +1304,7 @@ const submitProjectProductRequest = async () => {
     const first = rejectedRequestId ? requireProjectReviewerRole(await getDccProjectReviewerRole()) : undefined
     if (!sameInput()) throw new Error('申请或账号上下文已变化，请重新确认')
     reviewerConfiguration.value = first
-    await confirmProjectProductApplication(payload, projectLeaderUsers.value, folderTemplates.value, first, Boolean(rejectedRequestId))
+    await confirmProjectProductApplication(payload, projectLeaderUsers.value, folderTemplates.value, first, Boolean(rejectedRequestId), projectConfirmationContext)
     if (!sameInput()) throw new Error('申请或账号上下文已变化，请重新确认')
     if (rejectedRequestId) {
       const fresh = requireProjectReviewerRole(await getDccProjectReviewerRole())

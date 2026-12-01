@@ -14,9 +14,10 @@
     <el-table v-loading="loading" :data="list" :stripe="true" :show-overflow-tooltip="true" border>
       <el-table-column label="设备编号" align="center" prop="machineryCode">
         <template #default="scope">
-          <el-link type="primary" @click="openMachineryDetail(scope.row.machineryId)">
+          <el-link v-if="checkPermi(['mes:dv-machinery:query'])" type="primary" @click="openMachineryDetail(scope.row.machineryId)">
             {{ scope.row.machineryCode }}
           </el-link>
+          <span v-else>{{ scope.row.machineryCode }}</span>
         </template>
       </el-table-column>
       <el-table-column label="设备名称" align="center" prop="machineryName" />
@@ -76,6 +77,7 @@
 </template>
 
 <script setup lang="ts">
+import { checkPermi } from '@/utils/permission'
 import { MdWorkstationMachineApi, MdWorkstationMachineVO } from '@/api/mes/md/workstation/machine'
 import DvMachinerySelect from '@/views/mes/dv/machinery/components/DvMachinerySelect.vue'
 import MachineryForm from '@/views/mes/dv/machinery/MachineryForm.vue'

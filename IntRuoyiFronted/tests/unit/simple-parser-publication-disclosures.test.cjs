@@ -29,9 +29,11 @@ async function render(publishPreview) {
 test('preview exposes directory renaming and omitted material warnings before confirmation', async () => {
   const warning = '识别名称“A001.02.034.203”按目录显示为“弹簧”'
   const unmatched = '编码：MISSING，目录中不存在匹配物料，本次不绑定'
-  const html = await render({ warnings: [warning], unmatchedMaterials: [unmatched] })
+  const notice = '目录匹配不唯一，本次不绑定，可在工艺路线中补充'
+  const html = await render({ warnings: [warning], unmatchedMaterials: [unmatched], materialNotices: [notice] })
   assert.ok(html.includes(warning))
   assert.ok(html.includes(unmatched))
+  assert.ok(html.includes(notice))
 })
 
 test('preview without material notices renders without invented warnings', async () => {

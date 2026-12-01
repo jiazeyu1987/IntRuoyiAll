@@ -122,7 +122,15 @@ class DccAttachmentDownloadTest {
     }
 
     @Test void libraryOriginalUsesSavedOriginalWithoutEditableOrPublishedSubstitutionAndKeepsAudit() {
-        file.setOriginalFileId(111L); file.setEditableFileId(null);
+        file.setOriginalFileId(111L); file.setEditableFileId(null); file.setPublishedFileId(null);
+        BusinessFileAccessService gate=port("businessFileAccessService");
+        when(gate.assertAllowed(any())).thenAnswer(call -> {
+            BusinessFileAccessRequest request=call.getArgument(0);
+            assertEquals(111L,request.fileId());
+            assertEquals(new BusinessFileAccessReference("dcc","DCC_CONTROLLED_FILE",20L,"A/1",1L,null),request.claim());
+            service.assertBusinessFileAccess(99L,20L,request.operation(),audit);
+            return Optional.of(request.claim());
+        });
         DccControlledFileCategoryPermissionSupport permissions=port("permissionSupport");
         when(permissions.isLibrary(file.getDccProjectCodeId())).thenReturn(true);
         var binary=service.readOriginalDownloadFile(99L,20L,true,"original-request",audit);
@@ -132,6 +140,32 @@ class DccAttachmentDownloadTest {
         verify(files).selectById(111L);verify(files,never()).selectById(44L);
         DccControlledFileDownloadRecordMapper downloads=port("downloadRecordMapper");
         verify(downloads).insert(any(DccControlledFileDownloadRecordDO.class));
+    }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void originalGateRejectsChangedObjectOrVersionAndClearsScopeAfterDenial(boolean changeObject) {
+        file.setOriginalFileId(111L);
+        file.setPublishedFileId(null);
+        DccControlledFileCategoryPermissionSupport permissions=port("permissionSupport");
+        when(permissions.isLibrary(file.getDccProjectCodeId())).thenReturn(true);
+        BusinessFileAccessService gate=port("businessFileAccessService");
+        when(gate.assertAllowed(any())).thenAnswer(call -> {
+            BusinessFileAccessRequest request=call.getArgument(0);
+            if (changeObject) file.setId(21L); else file.setVersionNo("A/2");
+            service.assertBusinessFileAccess(request.userId(),request.claim().businessId(),request.operation(),audit);
+            throw new AssertionError("changed formal object or version was accepted");
+        });
+        var denied=assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.readOriginalDownloadFile(99L,20L,true,"changed-original",audit));
+        assertEquals(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED.getCode(),denied.getCode());
+        verify(gate).assertAllowed(any());
+        file.setId(20L);
+        file.setVersionNo("A/1");
+        // A leaked original scope would authorize the restored original despite the absent published file.
+        var ordinary=assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.assertBusinessFileAccess(99L,20L,BusinessFileAccessOperation.DOWNLOAD,audit));
+        assertEquals(denied.getCode(),ordinary.getCode());
+        verifyNoInteractions(storage);
     }
     @Test void libraryOriginalRejectsMissingOriginalInsteadOfDownloadingPublishedOrEditableCopy() {
         file.setOriginalFileId(null);file.setEditableFileId(111L);
