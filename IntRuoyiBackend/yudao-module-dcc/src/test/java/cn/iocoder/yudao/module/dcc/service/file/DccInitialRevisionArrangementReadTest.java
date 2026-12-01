@@ -132,7 +132,13 @@ class DccInitialRevisionArrangementReadTest extends BaseDbUnitTest {
         }
     }
 
-    @Test void currentRevisionLeaderCanReadInitialArrangementsWithoutWritingTheUnsignedRound() {
+    @ParameterizedTest
+    @ValueSource(strings = {"dcc-controlled-file-revision", "dcc-controlled-file-upload"})
+    void currentLeaderCanReadInitialArrangementsWithoutWritingTheUnsignedRound(String key) {
+        if (key.equals("dcc-controlled-file-upload")) {
+            start(key, "1");
+            jdbc.update("UPDATE dcc_controlled_file SET process_instance_id=? WHERE id=42", round);
+        }
         var beforeFile = jdbc.queryForMap("SELECT * FROM dcc_controlled_file WHERE id=42");
         var beforeObligation = jdbc.queryForMap("SELECT * FROM dcc_controlled_file_task_assignee_snapshot WHERE id=?", obligationId);
         var tx = new TransactionTemplate(transactionManager); tx.setReadOnly(true);
@@ -161,14 +167,14 @@ class DccInitialRevisionArrangementReadTest extends BaseDbUnitTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ACTOR", "ROUND", "OBLIGATION", "UPLOAD", "TENANT", "ENDED", "STATUS", "DISABLED"})
+    @ValueSource(strings = {"ACTOR", "ROUND", "OBLIGATION", "OBSOLETE", "TENANT", "ENDED", "STATUS", "DISABLED"})
     void incompleteOrForeignCurrentTaskCannotUseANullRoundAsReadAuthority(String change) {
         Long actor = 99L; String requestedRound = round;
         switch (change) {
             case "ACTOR" -> actor = 100L;
             case "ROUND" -> requestedRound = "another-real-round";
             case "OBLIGATION" -> engine.getTaskService().setVariableLocal(taskId, BpmnVariableConstants.TASK_VARIABLE_DCC_OBLIGATION_ID, "another-file:51");
-            case "UPLOAD" -> { start("dcc-controlled-file-upload", "1"); requestedRound = round; jdbc.update("UPDATE dcc_controlled_file SET process_instance_id=? WHERE id=42", round); }
+            case "OBSOLETE" -> { start("dcc-controlled-file-obsolete", "1"); requestedRound = round; jdbc.update("UPDATE dcc_controlled_file SET process_instance_id=? WHERE id=42", round); }
             case "TENANT" -> { start("dcc-controlled-file-revision", "2"); requestedRound = round; jdbc.update("UPDATE dcc_controlled_file SET process_instance_id=? WHERE id=42", round); }
             case "ENDED" -> engine.getTaskService().complete(taskId);
             case "STATUS" -> jdbc.update("UPDATE dcc_controlled_file SET status='REJECTED' WHERE id=42");

@@ -76,7 +76,8 @@ public class DccRelationAccessPolicyImpl implements DccRelationAccessPolicy {
             var definition=definitions.getProcessDefinition(task.getProcessDefinitionId());
             if(definition==null || !Objects.equals(definition.getId(),task.getProcessDefinitionId())
                     || !Objects.equals(definition.getTenantId(),task.getTenantId())
-                    || !DccControlledFileProcessDefinitionKeys.REVISION.equals(definition.getKey())) continue;
+                    || !(DccControlledFileProcessDefinitionKeys.REVISION.equals(definition.getKey())
+                        || DccControlledFileProcessDefinitionKeys.UPLOAD.equals(definition.getKey()))) continue;
             Object obligation=task.getTaskLocalVariables()==null ? null
                     : task.getTaskLocalVariables().get(BpmnVariableConstants.TASK_VARIABLE_DCC_OBLIGATION_ID);
             if(!(obligation instanceof String obligationId) || obligationId.isBlank()) continue;

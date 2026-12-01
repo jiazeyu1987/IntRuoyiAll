@@ -21,24 +21,69 @@ function mount(file, props, dependencies) {
   const reactive = vue.reactive(props), app = renderer.createApp({ render: () => vue.h(component, reactive) }), host = app.mount({ children: [] })
   return { state: host.$.subTree.component.setupState, props: reactive, app }
 }
-const drain = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); await vue.nextTick() }
-function assignment(processDefinitionKey, fail = false) {
+const drain = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); await vue.nextTick() }
+function assignment(processDefinitionKey, fail = false, latest = { id: '81', masterId: '8', requesterId: '7' }) {
+  const uploaderReads = []
   const reads = [], writes = [], context = { controlledFileId: '9007199254740993', processInstanceId: 'bpm-round', taskId: 'task-id', obligationId: 'obligation', departmentId: '100', departmentName: '质量部', assigned: false, canAssign: true, assigneeOptions: [{ id: '7', name: '会签甲' }], processDefinitionKey }
   const api = moduleFrom(read('src/api/dcc/controlledFile/workflowLifecycle.ts'), { '@/config/axios': { default: { post: async value => { writes.push(value); return true } } } })
   const panel = mount('src/views/dcc/controlled-file/detail/DetailSignoffAssignment.vue', { fileId: context.controlledFileId, processInstanceId: context.processInstanceId, taskId: context.taskId }, {
-    '@/api/dcc/controlledFile/applicationRead': { getSignoffAssignmentContext: async () => context },
+    '@/api/dcc/controlledFile/applicationRead': { getSignoffAssignmentContext: async () => context,
+      getControlledFileRelationPermissions: async id => { uploaderReads.push(id); return { masterId: '8', latestControlledFileId: '81' } } },
+    '@/api/dcc/controlledFile/workflow': { getControlledFile: async id => { uploaderReads.push(id); return latest } },
     '@/api/dcc/controlledFile/workflowLifecycle': api,
     '@/api/dcc/controlledFile/relations': {
-      listHistoricalRelations: async () => { reads.push('history'); return [{ masterId: '8', fileName: '真实关联.docx', versionNo: 'A/1' }] },
+      listHistoricalRelations: async () => { reads.push('history'); return [{ masterId: '8', controlledFileId: '80', fileName: '真实关联.docx', versionNo: 'A/1' }] },
       listRelationArrangements: async () => { reads.push('arrangements'); if (fail) throw new Error('整改安排真实读取拒绝'); return [] }
     },
     '@/api/system/user': { getSimpleUserList: async () => { reads.push('people'); return [{ id: '7', nickname: '会签甲' }] } },
     '../workflow/workflow-actions': actions
   })
-  return { panel, reads, writes, context }
+  return { panel, reads, writes, context, uploaderReads }
 }
-test('actual NEW and obsolete signed assignment do not read inapplicable remediation or send a fake empty field', async () => {
-  for (const key of ['dcc-controlled-file-upload', 'dcc-controlled-file-obsolete']) {
+
+test('default responsible person uses the latest version uploader while retaining the fixed review version', async () => {
+  const h = assignment('dcc-controlled-file-upload')
+  try {
+    await drain()
+    assert.equal(h.panel.state.ready, true)
+    assert.deepEqual(h.uploaderReads, ['80', '81'])
+    assert.equal(h.panel.state.relations[0].controlledFileId, '80')
+    assert.equal(h.panel.state.relations[0].versionNo, 'A/1')
+    assert.equal(h.panel.state.relations[0].defaultAssigneeUserId, '7')
+  } finally { h.panel.app.unmount() }
+})
+
+test('missing uploader and mismatched latest version block rather than guessing the current user', async () => {
+  for (const latest of [{ id: '81', masterId: '8' }, { id: '82', masterId: '8', requesterId: '7' },
+    { id: '81', masterId: '9', requesterId: '7' }, { id: '81', masterId: '8', requesterId: '99' }]) {
+    const h = assignment('dcc-controlled-file-upload', false, latest)
+    try { await drain(); assert.equal(h.panel.state.ready, false); assert.match(h.panel.state.error, /上传人|匹配/); assert.equal(h.writes.length, 0) }
+    finally { h.panel.app.unmount() }
+  }
+})
+
+test('uploader default remains editable and never overwrites saved or manually cleared selections', async () => {
+  const h = mount('src/views/dcc/controlled-file/detail/DetailRelationArrangements.vue', {
+    contextKey: 'upload', disabled: false, remediable: true,
+    relations: [{ masterId: '8', fileName: '原关联', versionNo: 'A/1', defaultAssigneeUserId: '7' }],
+    users: [{ id: '7', name: '最新上传人' }, { id: '9', name: '其他负责人' }],
+    saved: [{ relatedMasterId: '8', assigneeUserId: '9', dueAt: '2026-12-11 18:00:00' }]
+  }, { '../workflow/workflow-actions': actions, '../shared/version-display': { getDccVersionDisplayText: v => v } })
+  try {
+    assert.equal(h.state.selected('8').assigneeUserId, '9')
+    h.state.toggle('8', false); h.state.toggle('8', true)
+    assert.equal(h.state.selected('8').assigneeUserId, '7')
+    h.state.selected('8').assigneeUserId = '9'
+    h.state.selected('8').dueAt = '2026-12-11 18:00:00'
+    assert.equal(h.state.validate()[0].assigneeUserId, '9')
+    h.state.selected('8').assigneeUserId = undefined
+    await vue.nextTick()
+    assert.equal(h.state.selected('8').assigneeUserId, undefined)
+    assert.throws(() => h.state.validate(), /对应行/)
+  } finally { h.app.unmount() }
+})
+test('actual obsolete signed assignment does not read remediation or send an empty field', async () => {
+  for (const key of ['dcc-controlled-file-obsolete']) {
     const h = assignment(key, true)
     let signing
     try {
@@ -55,8 +100,9 @@ test('actual NEW and obsolete signed assignment do not read inapplicable remedia
     } finally { signing?.app.unmount(); h.panel.app.unmount() }
   }
 })
-test('actual revision keeps authoritative remediation reads and validated arrangements in its signed command', async () => {
-  const h = assignment('dcc-controlled-file-revision')
+for (const key of ['dcc-controlled-file-upload', 'dcc-controlled-file-revision']) {
+test(`actual ${key} reads and signs validated remediation for original relations`, async () => {
+  const h = assignment(key)
   try {
     await drain()
     assert.deepEqual(h.reads, ['history', 'people', 'arrangements'])
@@ -65,8 +111,8 @@ test('actual revision keeps authoritative remediation reads and validated arrang
     assert.equal(h.writes[0].data.relationArrangements[0].relatedMasterId, '8')
   } finally { h.panel.app.unmount() }
 })
-test('actual revision remediation read failure remains visible and blocks every assignment write', async () => {
-  const h = assignment('dcc-controlled-file-revision', true)
+test(`actual ${key} remediation read failure blocks assignment`, async () => {
+  const h = assignment(key, true)
   try {
     await drain()
     assert.equal(h.panel.state.ready, false)
@@ -75,6 +121,7 @@ test('actual revision remediation read failure remains visible and blocks every 
     assert.equal(h.writes.length, 0)
   } finally { h.panel.app.unmount() }
 })
+}
 test('actual missing or unknown current process scope refuses rather than guessing nonrevision', async () => {
   for (const key of [undefined, 'unknown-process']) {
     const h = assignment(key)
@@ -120,4 +167,21 @@ test('merged original and supplemental remediation shows both required errors, v
     h.props.remediable = false; await vue.nextTick(); h.state.toggle('8', true)
     assert.equal(h.state.validate().length, 0)
   } finally { h.app.unmount() }
+})
+
+test('removing an original association signs its identity, prunes its remediation and resets for another task', async () => {
+  const h = assignment('dcc-controlled-file-upload')
+  try {
+    await drain()
+    h.panel.state.arrangementsRef = { validate: () => [] }
+    h.panel.state.removeRelation('8')
+    await vue.nextTick()
+    assert.equal(h.panel.state.displayRelations.length, 0)
+    await h.panel.state.saveAssignment({ taskId: 'task-id', assigneeUserId: '7', password: 'unit-only', reason: '移除原有关联' })
+    assert.equal(h.writes[0].data.removedRelatedMasterIds[0], '8')
+    assert.equal(h.writes[0].data.relationArrangements.length, 0)
+    h.panel.props.taskId = 'other-task'
+    await drain()
+    assert.equal(h.panel.state.removedRelatedMasterIds.length, 0)
+  } finally { h.panel.app.unmount() }
 })

@@ -218,7 +218,11 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         row.setAssignmentSignatureId(7L); row.setAssignedTime(LocalDateTime.now()); row.setBpmTaskId("task-52");
         assertThrows(RuntimeException.class,()->service.requireAssigned(99L,10L,task));
     }
-    @Test void signedAssignmentPersistsExactlySelectedRemediationBeforeTheTaskIsReassigned() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"dcc-controlled-file-upload","dcc-controlled-file-revision"})
+    void signedAssignmentPersistsExactlySelectedRemediationBeforeTheTaskIsReassigned(String key) {
+        currentDefinition(key);
+        file.setProcessDefinitionKey(key);
         var request=request(100L);
         var arrangement=new cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationContracts.Arrangement(
                 30L,200L,LocalDateTime.of(2026,10,20,12,0));
@@ -281,8 +285,8 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings={"dcc-controlled-file-upload","dcc-controlled-file-obsolete"})
-    void nonRevisionAssignmentSignsAndReassignsWithoutCallingRevisionRemediation(String key) {
+    @org.junit.jupiter.params.provider.ValueSource(strings={"dcc-controlled-file-obsolete"})
+    void obsoleteAssignmentSignsAndReassignsWithoutRemediation(String key) {
         currentDefinition(key);
         service.assign(99L,10L,request(99L));
         verify(signatureService).verifyPasswordAndCreateWorkflowSignature(eq(99L),eq(10L),eq("task-51"),eq("round-1"),
@@ -291,8 +295,8 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings={"dcc-controlled-file-upload","dcc-controlled-file-obsolete"})
-    void nonRevisionCallerCannotSendRemediationFactsBeforeTheActualSignature(String key) {
+    @org.junit.jupiter.params.provider.ValueSource(strings={"dcc-controlled-file-obsolete"})
+    void obsoleteCallerCannotSendRemediationFactsBeforeTheActualSignature(String key) {
         currentDefinition(key);
         var request=request(99L);request.setRelationArrangements(java.util.List.of(
                 new cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationContracts.Arrangement(

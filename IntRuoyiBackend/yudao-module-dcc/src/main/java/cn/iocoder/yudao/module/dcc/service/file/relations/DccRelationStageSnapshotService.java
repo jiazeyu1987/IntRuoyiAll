@@ -35,7 +35,14 @@ public class DccRelationStageSnapshotService {
     @Transactional(propagation=Propagation.MANDATORY,rollbackFor=Exception.class)
     public Prepared prepare(Long actorId,Long sourceFileId,ValidatedTaskIdentity task,List<Long> supplements,
             List<Arrangement> arrangements,String commandKey,String expectedDigest,String reason) {
+        return prepare(actorId,sourceFileId,task,supplements,arrangements,commandKey,expectedDigest,reason,List.of());
+    }
+    @Transactional(propagation=Propagation.MANDATORY,rollbackFor=Exception.class)
+    public Prepared prepare(Long actorId,Long sourceFileId,ValidatedTaskIdentity task,List<Long> supplements,
+            List<Arrangement> arrangements,String commandKey,String expectedDigest,String reason,List<Long> removed) {
         requireTransaction(); validateContext(actorId,sourceFileId,task,commandKey,reason);
+        if(removed==null || removed.stream().anyMatch(id->id==null || id<=0) || new HashSet<>(removed).size()!=removed.size())
+            throw fail("DCC_RELATION_STAGE_REMOVAL_INVALID");
         if(supplements==null || arrangements==null)throw fail("DCC_RELATION_STAGE_EXPLICIT_SELECTION_REQUIRED");
         var ids=new TreeSet<Long>();
         for(var id:supplements) if(id==null || id<=0 || !ids.add(id))throw fail("DCC_RELATION_STAGE_DUPLICATE_SELECTION");
@@ -58,9 +65,9 @@ public class DccRelationStageSnapshotService {
                 Long.class,task.tenantId(),sourceFileId,task.processInstanceId()).isEmpty())
             throw fail("DCC_RELATION_STAGE_ALREADY_CONTROLLED");
         boolean assignment="ASSIGN".equals(task.actionType()) && "MATRIX_REVIEW".equals(task.stageCode());
-        if("OBSOLETE".equals(task.applicationType()) && (!ids.isEmpty() || !arrangements.isEmpty()))
+        if("OBSOLETE".equals(task.applicationType()) && (!ids.isEmpty() || !arrangements.isEmpty() || !removed.isEmpty()))
             throw fail("DCC_RELATION_STAGE_OBSOLETE_READONLY");
-        if(!assignment && (!ids.isEmpty() || !arrangements.isEmpty()))throw fail("DCC_RELATION_STAGE_SUPPLEMENT_REQUIRES_ASSIGNMENT");
+        if(!assignment && (!ids.isEmpty() || !arrangements.isEmpty() || !removed.isEmpty()))throw fail("DCC_RELATION_STAGE_SUPPLEMENT_REQUIRES_ASSIGNMENT");
         var baseline=baseline(sourceFileId,task);
         for(var row:baseline.selections()) {
             var selected=files.resolveSelected(row.selectedControlledFileId());
@@ -73,6 +80,7 @@ public class DccRelationStageSnapshotService {
         }
         if(expectedDigest!=null && !Objects.equals(expectedDigest,baseline.digest()))throw fail("DCC_RELATION_STAGE_STALE_DIGEST");
         var complete=new TreeMap<Long,Selection>();baseline.selections().forEach(row->complete.put(row.relatedMasterId(),row));
+        for(var id:removed) if(complete.remove(id)==null)throw fail("DCC_RELATION_STAGE_REMOVAL_NOT_IN_BASELINE");
         // Lock candidate masters in stable order before the authority's exact current projections are read.
         var candidateIdentities=ids.stream().map(files::resolveSelected).toList();
         candidateIdentities.stream().map(FileVersion::masterId).filter(Objects::nonNull).distinct().sorted()
@@ -131,7 +139,8 @@ public class DccRelationStageSnapshotService {
         }
         var ids=prepared.complete().stream().filter(Selection::supplemental).map(Selection::selectedControlledFileId).toList();
         var current=prepare(prepared.actorId(),prepared.sourceFileId(),t,ids,prepared.arrangements(),prepared.commandKey(),
-                prepared.expectedDigest(),prepared.reason());
+                prepared.expectedDigest(),prepared.reason(),baseline(prepared.sourceFileId(),t).selections().stream()
+                        .map(Selection::relatedMasterId).filter(id->prepared.complete().stream().noneMatch(row->row.relatedMasterId().equals(id))).toList());
         if(!Objects.equals(current,prepared))throw fail("DCC_RELATION_STAGE_PREPARED_CHANGED");
         var h=new DccRelationStageSnapshotDO(null,t.tenantId(),prepared.sourceFileId(),source.masterId(),source.projectId(),t.processInstanceId(),
                 t.taskId(),t.obligationId(),t.stageCode(),t.nodeInstanceId(),t.departmentId(),prepared.actorId(),
@@ -203,11 +212,11 @@ public class DccRelationStageSnapshotService {
         for(var head:heads) {
             var members=mapper.members(t.tenantId(),head.id());
             if(!Objects.equals(hash(selections(members)),head.completeDigest()))throw fail("DCC_RELATION_STAGE_STORED_MEMBERS_INVALID");
-            for(var member:members) if(member.supplemental()) {
-            var selected=new Selection(member.relatedMasterId(),member.selectedControlledFileId(),member.projectId(),member.fileNumberSnapshot(),
-                    member.fileNameSnapshot(),member.versionNoSnapshot(),"SUPPLEMENT",false);
-            var old=all.putIfAbsent(selected.relatedMasterId(),selected);
-            if(old!=null && !old.equals(selected))throw fail("DCC_RELATION_STAGE_PRIOR_SELECTION_CONFLICT");
+            all.clear();
+            for(var member:members) {
+                var selected=new Selection(member.relatedMasterId(),member.selectedControlledFileId(),member.projectId(),member.fileNumberSnapshot(),
+                        member.fileNameSnapshot(),member.versionNoSnapshot(),member.origin(),false);
+                putFixed(all,selected);
             }
         }
         return new Baseline(List.copyOf(all.values()),roundDigest(t.applicationType(),source,t.processInstanceId(),t.attributeRound(),inherited,all.values(),heads));
@@ -428,7 +437,8 @@ public class DccRelationStageSnapshotService {
                         assigneeNames.put(member.assigneeUserId().toString(),names.get(0));
                 }
                 stages.add(new DccRelationRoundEvidence.StageEvidence(new Saved(head,members),state,exact,assigneeNames));
-                for(var member:members)if(member.supplemental())putFixed(all,new Selection(member.relatedMasterId(),member.selectedControlledFileId(),member.projectId(),
+                all.clear();
+                for(var member:members)putFixed(all,new Selection(member.relatedMasterId(),member.selectedControlledFileId(),member.projectId(),
                         member.fileNumberSnapshot(),member.fileNameSnapshot(),member.versionNoSnapshot(),member.origin(),false));
             }
             return new DccRelationRoundEvidence(tenant,fileId,file.masterId(),file.projectId(),type,attributeRound,bpm,!heads.isEmpty(),

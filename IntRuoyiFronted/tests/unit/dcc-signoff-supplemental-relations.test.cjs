@@ -95,7 +95,10 @@ function fixture(processDefinitionKey = 'dcc-controlled-file-upload', saveError,
   const forbiddenWrite = () => { throw Error('Relations must be saved in the existing signed assignment, not a separate relation write') }
   const Detail = component('src/views/dcc/controlled-file/detail/DetailSignoffAssignment.vue', {
     '@/api/dcc/controlledFile/applicationRead': { getSignoffAssignmentContext: async () => context,
-      getControlledFileRelationPermissions: async () => metadata, loadDccSelectorPage: loadPage },
+      getControlledFileRelationPermissions: async id => id === MAIN ? metadata : ({ ...metadata,
+        masterId: id === REL1 ? rel1.masterId : rel2.masterId, latestControlledFileId: id }), loadDccSelectorPage: loadPage },
+    '@/api/dcc/controlledFile/workflow': { getControlledFile: async id => ({ id,
+      masterId: id === REL1 ? rel1.masterId : rel2.masterId, requesterId: ASSIGNEE }) },
     '@/api/dcc/controlledFile/workflowLifecycle': lifecycle,
     '@/api/dcc/controlledFile/relations': { listHistoricalRelations: async () => history,
       listRelationArrangements: async () => processDefinitionKey === 'dcc-controlled-file-revision' ? [remediation] : [],
@@ -169,7 +172,7 @@ function assertSigned(h, extras, revision = false) {
   assert.deepEqual(h.history, [rel1], 'Original Rel1 fixed selection must remain unchanged')
   assert.equal(payload.supplementalRelatedControlledFileIds?.includes(REL1) || false, false)
   if (revision) assert.deepEqual(payload.relationArrangements, [remediation])
-  else assert.equal(Object.hasOwn(payload, 'relationArrangements'), false)
+  else if (Object.hasOwn(payload, 'relationArrangements')) assert.deepEqual(payload.relationArrangements, [])
 }
 
 for (const process of ['dcc-controlled-file-upload', 'dcc-controlled-file-revision']) {
@@ -181,7 +184,7 @@ for (const process of ['dcc-controlled-file-upload', 'dcc-controlled-file-revisi
       assert.match(text(h.host), /原有关联 1 份/)
       assert.match(text(h.host), /本次补充 1 份/)
       assert.match(text(h.host), /DCC241016C22REL2审阅版本 A\/1本次补充/)
-      assert.match(text(h.host), /不可移除/)
+      assert.doesNotMatch(text(h.host), /不可移除/)
       assert.match(text(h.host), /DCC241016C22Rel1-A.pdf.*A\/1/)
       assert.match(text(h.host), /DCC241016C22Rel2-A.pdf.*A\/1/)
       await h.sign(); assertSigned(h, [REL2], process.endsWith('revision'))

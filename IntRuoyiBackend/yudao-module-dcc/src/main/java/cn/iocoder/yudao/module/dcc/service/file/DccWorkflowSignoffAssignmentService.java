@@ -97,6 +97,8 @@ public class DccWorkflowSignoffAssignmentService {
         if (master == null || file == null || !Objects.equals(master.getTenantId(),tenantId)) denied();
         var arrangements=selectedArrangements(request);
         var supplemental=selectedSupplementalRelations(request);
+        var removed=request.getRemovedRelatedMasterIds()==null ? java.util.List.<Long>of() : request.getRemovedRelatedMasterIds();
+        if(removed.stream().anyMatch(v->v==null || v<=0) || removed.stream().distinct().count()!=removed.size()) denied();
         var saved=snapshotMapper.selectOne(new LambdaQueryWrapper<DccControlledFileTaskAssigneeSnapshotDO>()
                 .eq(DccControlledFileTaskAssigneeSnapshotDO::getTenantId,tenantId)
                 .eq(DccControlledFileTaskAssigneeSnapshotDO::getControlledFileId,fileId)
@@ -104,7 +106,7 @@ public class DccWorkflowSignoffAssignmentService {
         if(saved!=null && saved.getAssignmentSignatureId()!=null) {
             if(!Objects.equals(actorId,saved.getLeaderUserId())) denied();
             var prepared=prepareRelationStage(actorId,fileId,file.getProcessInstanceId(),saved.getProcessInstanceId(),request.getTaskId(),
-                    saved.getObligationId(),saved.getNodeInstanceId(),saved.getDepartmentId(),supplemental,arrangements,request.getReason());
+                    saved.getObligationId(),saved.getNodeInstanceId(),saved.getDepartmentId(),supplemental,arrangements,removed,request.getReason());
             String payloadHash=assignmentCommandHash(tenantId,actorId,fileId,request,arrangements,supplemental,saved,
                     prepared==null?null:prepared.payloadHash());
             if(!Objects.equals(actorId,saved.getLeaderUserId())
@@ -123,8 +125,9 @@ public class DccWorkflowSignoffAssignmentService {
         if (task == null || !"MATRIX_REVIEW".equals(task.getTaskDefinitionKey())) denied();
         requireTaskTenant(task);
         String processDefinitionKey = requireCurrentProcessDefinitionKey(task);
-        boolean revisionAssignment = DccControlledFileProcessDefinitionKeys.REVISION.equals(processDefinitionKey);
-        if (!revisionAssignment && !arrangements.isEmpty()) denied();
+        boolean remediationAssignment = DccControlledFileProcessDefinitionKeys.REVISION.equals(processDefinitionKey)
+                || DccControlledFileProcessDefinitionKeys.UPLOAD.equals(processDefinitionKey);
+        if (!remediationAssignment && (!arrangements.isEmpty() || !removed.isEmpty())) denied();
         boolean nativeProcess = Objects.equals(task.getProcessInstanceId(), file.getProcessInstanceId());
         if (nativeProcess ? !"PENDING_MATRIX_REVIEW".equals(file.getStatus())
                 : !isObsoleteProcessForFile(task, fileId)) denied();
@@ -147,7 +150,7 @@ public class DccWorkflowSignoffAssignmentService {
         if (nativeProcess) readinessService.requireReadyParticipants("MATRIX_REVIEW", java.util.List.of(candidate.getId()));
         else readinessService.requireReadyObsoleteParticipants("MATRIX_REVIEW", java.util.List.of(candidate.getId()));
         var prepared=prepareRelationStage(actorId,fileId,file.getProcessInstanceId(),task.getProcessInstanceId(),task.getId(),
-                row.getObligationId(),task.getExecutionId(),row.getDepartmentId(),supplemental,arrangements,request.getReason());
+                row.getObligationId(),task.getExecutionId(),row.getDepartmentId(),supplemental,arrangements,removed,request.getReason());
         String payloadHash=assignmentCommandHash(tenantId,actorId,fileId,request,arrangements,supplemental,row,
                 prepared==null?null:prepared.payloadHash());
         String signedReason=assignmentOpinion(request)+"；会签指派事实：部门="+row.getDepartmentId()
@@ -168,7 +171,7 @@ public class DccWorkflowSignoffAssignmentService {
                 .assignmentSignatureId(signature.getSignatureId()).assignmentPayloadHash(payloadHash)
                 .assignedTime(signature.getSignedAt()).build()) != 1)
             throw new IllegalStateException("会签指派证据保存失败");
-        if (revisionAssignment) {
+        if (remediationAssignment) {
             remediationService.saveArrangements(actorId,fileId,task.getProcessInstanceId(),arrangements,
                     assignmentOpinion(request).isEmpty() ? signedReason : assignmentOpinion(request));
         }
@@ -372,10 +375,12 @@ public class DccWorkflowSignoffAssignmentService {
     private String assignmentCommandHash(Long tenantId,Long actorId,Long fileId,DccSignoffAssignmentReqVO request,
             java.util.List<cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationContracts.Arrangement> arrangements,
             java.util.List<Long> supplemental,DccControlledFileTaskAssigneeSnapshotDO obligation,String relationPayloadHash) {
-        return cn.hutool.crypto.digest.DigestUtil.sha256Hex(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(
-                java.util.Arrays.asList("IC07_ASSIGN_REQUEST_V1",tenantId,actorId,fileId,request.getTaskId(),
+        var command = new java.util.ArrayList<Object>(java.util.Arrays.asList("IC07_ASSIGN_REQUEST_V1",tenantId,actorId,fileId,request.getTaskId(),
                         obligation.getObligationId(),obligation.getDepartmentId(),obligation.getLeaderUserId(),
-                        request.getAssigneeUserId(),assignmentOpinion(request),arrangements,supplemental,relationPayloadHash)));
+                        request.getAssigneeUserId(),assignmentOpinion(request),arrangements,supplemental,relationPayloadHash));
+        if(request.getRemovedRelatedMasterIds()!=null && !request.getRemovedRelatedMasterIds().isEmpty())
+            command.add(request.getRemovedRelatedMasterIds().stream().sorted().toList());
+        return cn.hutool.crypto.digest.DigestUtil.sha256Hex(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(command));
     }
 
     private String assignmentOpinion(DccSignoffAssignmentReqVO request) {
@@ -385,7 +390,7 @@ public class DccWorkflowSignoffAssignmentService {
     private cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationStageContracts.Prepared prepareRelationStage(
             Long actorId,Long fileId,String fileRound,String taskRound,String taskId,String obligationId,String nodeInstanceId,
             Long departmentId,java.util.List<Long> supplements,
-            java.util.List<cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationContracts.Arrangement> arrangements,String reason) {
+            java.util.List<cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationContracts.Arrangement> arrangements,java.util.List<Long> removed,String reason) {
         if(taskRound==null || taskRound.isBlank() || taskId==null || taskId.isBlank() || obligationId==null || obligationId.isBlank()
                 || nodeInstanceId==null || nodeInstanceId.isBlank() || departmentId==null || departmentId<=0) denied();
         var file=fileMapper.selectById(fileId);if(file==null)denied();
@@ -412,7 +417,8 @@ public class DccWorkflowSignoffAssignmentService {
         String key="dcc-signoff-stage:"+cn.hutool.crypto.digest.DigestUtil.sha256Hex(
                 cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(java.util.Arrays.asList(fileId,identity)));
         String auditReason=reason==null || reason.isBlank() ? "会签指派：部门="+departmentId : reason.trim();
-        return Objects.requireNonNull(relationStageService.prepare(actorId,fileId,identity,supplements,arrangements,key,null,auditReason),
+        return Objects.requireNonNull(removed.isEmpty() ? relationStageService.prepare(actorId,fileId,identity,supplements,arrangements,key,null,auditReason)
+                : relationStageService.prepare(actorId,fileId,identity,supplements,arrangements,key,null,auditReason,removed),
                 "正式指派关系准备事实缺失");
     }
 

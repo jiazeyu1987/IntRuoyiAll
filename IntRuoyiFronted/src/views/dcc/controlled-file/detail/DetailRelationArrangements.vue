@@ -14,7 +14,7 @@
         <template #default="{ row }">
           <div class="required-control"><span v-if="selected(row.masterId)" class="required-mark" aria-hidden="true">*</span>
             <UserSelectV2 v-if="selected(row.masterId)" v-model="selected(row.masterId)!.assigneeUserId" :disabled="disabled" clearable :user-options="users.map(user => ({ ...user, nickname: user.name }))" />
-            <el-input v-else disabled placeholder="—" :aria-label="`${row.fileName}整改负责人`" />
+            <el-input v-else :model-value="users.find(user => user.id === row.defaultAssigneeUserId)?.name" disabled placeholder="—" :aria-label="`${row.fileName}整改负责人`" />
           </div>
           <p v-if="rowErrors[row.masterId]?.assignee && !users.some(user => user.id === selected(row.masterId)?.assigneeUserId)" class="row-error" role="alert">{{ rowErrors[row.masterId].assignee }}</p>
         </template>
@@ -29,7 +29,7 @@
         </template>
       </el-table-column>
       <el-table-column label="操作" width="90">
-        <template #default="{ row }"><el-button v-if="row.supplemental" link type="danger" :disabled="disabled" :aria-label="`移除 ${row.fileName}`" @click="emit('remove', row.masterId)">移除</el-button><span v-else class="immutable-relation">不可移除</span></template>
+        <template #default="{ row }"><el-button v-if="row.supplemental || removable" link type="danger" :disabled="disabled" :aria-label="`移除 ${row.fileName}`" @click="emit('remove', row.masterId)">移除</el-button><span v-else class="immutable-relation">不可移除</span></template>
       </el-table-column>
     </el-table>
   </section>
@@ -42,8 +42,9 @@ import type { ArrangementCommand, ArrangementForm } from '../relations/arrangeme
 import { isWorkflowId } from '../workflow/workflow-actions'
 const props = withDefaults(defineProps<{
   contextKey: string
-  relations: Array<{ masterId: string; fileName: string; fileNumber?: string; versionNo: string; supplemental?: boolean }>
+  relations: Array<{ masterId: string; fileName: string; fileNumber?: string; versionNo: string; supplemental?: boolean; defaultAssigneeUserId?: string }>
   remediable?: boolean
+  removable?: boolean
   users: Array<{ id: string; name: string }>
   saved: ArrangementCommand[]
   disabled: boolean
@@ -69,7 +70,8 @@ const clearDueError = (id: string) => { if (rowErrors.value[id]) rowErrors.value
 const selected = (id: string) => rows.value.find((row) => row.relatedMasterId === id)
 const toggle = (id: string, checked: boolean) => {
   if (props.disabled || !props.remediable) return
-  if (checked && !selected(id)) rows.value.push({ relatedMasterId: id })
+  if (checked && !selected(id)) rows.value.push({ relatedMasterId: id,
+    assigneeUserId: props.relations.find(file => file.masterId === id)?.defaultAssigneeUserId })
   else if (!checked) rows.value = rows.value.filter((row) => row.relatedMasterId !== id)
   delete rowErrors.value[id]
 }

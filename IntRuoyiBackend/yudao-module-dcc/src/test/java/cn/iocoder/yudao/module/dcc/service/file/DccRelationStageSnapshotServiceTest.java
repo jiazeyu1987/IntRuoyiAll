@@ -103,6 +103,32 @@ public class DccRelationStageSnapshotServiceTest {
     static void check(boolean result,String message){if(!result)throw new AssertionError(message);}
     static void rejects(Runnable run,String name){try{run.run();}catch(RuntimeException expected){return;}throw new AssertionError("Expected rejection: "+name);}
     @org.junit.jupiter.api.Test
+    void originalRemovalFreezesEmptySelectionAndDoesNotReturnAtTheNextNode() {
+        var arrangement=new Arrangement(20L,8L,signedAt.plusDays(3));
+        var initial=prepare("initial-assignment","dept-4",List.of(),"initial",null,List.of(arrangement));
+        freeze(initial,2);
+        tx.executeWithoutResult(s->remediation.saveArrangements(7L,100L,"round-1",List.of(arrangement),"安排整改"));
+        var changed=new Arrangement(20L,8L,signedAt.plusDays(5));
+        var revised=prepare("change-deadline","dept-5",List.of(),"change-deadline",null,List.of(changed));
+        freeze(revised,3);
+        tx.executeWithoutResult(s->remediation.saveArrangements(7L,100L,"round-1",List.of(changed),"调整整改日期"));
+        check(changed.dueAt().equals(jdbc.queryForObject("SELECT due_at FROM dcc_relation_arrangement",LocalDateTime.class)),"new signed assignment can change the remediation deadline");
+        var prepared=tx.execute(s->service.prepare(7L,100L,task("remove-original","dept-5","ASSIGN"),List.of(),List.of(),"remove-original",null,"移除原有关联",List.of(20L)));
+        check(prepared.complete().isEmpty(),"removal must produce an explicitly empty selection");
+        var saved=freeze(prepared,1);
+        check(saved.members().isEmpty(),"signed empty selection must persist a header");
+        tx.executeWithoutResult(s->remediation.saveArrangements(7L,100L,"round-1",List.of(),"移除原有关联"));
+        check(count("dcc_relation_arrangement")==0,"removed relation cannot retain an active remediation arrangement");
+        var next=prepare("next-node","dept-6",List.of(),"next-node",null,List.of());
+        check(next.complete().isEmpty(),"later nodes must not restore removed upload selections");
+        check(count("dcc_controlled_file_related_file")==1,"original upload evidence remains immutable");
+        var event=new ControlledEvent(1L,10L,100L,"round-1","remove-original-controlled",signedAt);
+        when(files.resolveLatestForUpdate(10L)).thenReturn(file(100,10,2,"ACTIVE",true,false,true));
+        tx.executeWithoutResult(s->remediation.recordControlled(event));
+        check(count("dcc_current_file_relation")==0,"control must not promote removed original associations");
+        check(count("dcc_relation_remediation_task")==0,"removed relation cannot generate a downstream remediation task");
+    }
+    @org.junit.jupiter.api.Test
     void assignmentFreezesExistingNamesWithoutTargetDailyAccess() {
         var denied=new cn.iocoder.yudao.framework.common.exception.ServiceException(1_080_000_012,"target daily access denied");
         doThrow(denied).when(access).assertNameVisible(7L,200L);
