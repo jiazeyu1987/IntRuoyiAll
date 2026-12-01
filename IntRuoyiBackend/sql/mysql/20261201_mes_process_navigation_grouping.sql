@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20261130_mes_loss_reason_menu,20261026_rename_production_execution_menus; type=menu; riskLevel=low
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20261130_mes_loss_reason_menu,20261026_rename_production_execution_menus; type=menu; riskLevel=low; requiresTargetPreflight=true
 -- Group existing process pages and move loss reasons immediately after production release.
 -- Only existing page holders receive the destination ancestors; leaf permissions stay unchanged.
 SET NAMES utf8mb4;

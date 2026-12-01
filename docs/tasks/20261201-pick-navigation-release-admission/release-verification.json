@@ -1,0 +1,103 @@
+{
+  "baseCommit": "629e8a45ea13119dd6a986d44198ce1b2b239f6d",
+  "migrationCount": 948,
+  "currentContractCount": 8,
+  "canonicalSqlEol": "CRLF",
+  "newMigrations": [
+    {
+      "migrationId": "20261201_mes_active_order_pick_source",
+      "file": "sql/mysql/20261201_mes_active_order_pick_source.sql",
+      "sha256": "b702b3ee208720e7bf922c698cd810ece45d50e184b213fd404e2f55058e2e95",
+      "type": "schema",
+      "allowedEnvironments": [
+        "test",
+        "backup",
+        "prod"
+      ],
+      "dependsOn": [
+        "20260903_mes_active_order_multiple_pick_list_binding"
+      ],
+      "riskLevel": "medium",
+      "requiresTargetPreflight": true,
+      "supersedes": [],
+      "allowedPublishScopes": [],
+      "applyOrder": null,
+      "sessionProfile": "",
+      "approvedHook": "",
+      "resultAssertion": "",
+      "targetPreflight": {
+        "reference": "sql/mysql/target-preflight/20261201_mes_active_order_pick_source.preflight.sql",
+        "sha256": "37a16a91cc39224ea053c71d6def5ff8aa56f4d46dbdba0f275870a8e5a7c317",
+        "readOnly": true
+      }
+    },
+    {
+      "migrationId": "20261201_mes_process_navigation_grouping",
+      "file": "sql/mysql/20261201_mes_process_navigation_grouping.sql",
+      "sha256": "fd4d53ba39cd9d117932c94c8a2110c41ef2a6a905b411f98b1ac719448fa6aa",
+      "type": "menu",
+      "allowedEnvironments": [
+        "test",
+        "backup",
+        "prod"
+      ],
+      "dependsOn": [
+        "20261130_mes_loss_reason_menu",
+        "20261026_rename_production_execution_menus"
+      ],
+      "riskLevel": "low",
+      "requiresTargetPreflight": true,
+      "supersedes": [],
+      "allowedPublishScopes": [],
+      "applyOrder": null,
+      "sessionProfile": "",
+      "approvedHook": "",
+      "resultAssertion": "",
+      "targetPreflight": {
+        "reference": "sql/mysql/target-preflight/20261201_mes_process_navigation_grouping.preflight.sql",
+        "sha256": "8356992c621b243b8d898f104839996ce0ff401cb8be77cd956cf62fb874a270",
+        "readOnly": true
+      }
+    }
+  ],
+  "newContracts": [
+    {
+      "id": "mes-active-order-pick-source",
+      "file": "sql/mysql/database-contracts/mes-active-order-pick-source.sql",
+      "sha256": "90287b6376d1c2fad9f4da6e0ddd9ba2620af5bd99305cd22d660afb900eb370"
+    }
+  ],
+  "environmentPlans": {
+    "test": {
+      "history": "PASS",
+      "cachedLedgerRecords": 879,
+      "buildAndRuntimePlanMatch": true,
+      "additions": {
+        "20261201_mes_active_order_pick_source": "APPLY",
+        "20261201_mes_process_navigation_grouping": "APPLY"
+      }
+    },
+    "prod": {
+      "history": "PASS",
+      "cachedLedgerRecords": 874,
+      "buildAndRuntimePlanMatch": true,
+      "additions": {
+        "20261201_mes_active_order_pick_source": "APPLY",
+        "20261201_mes_process_navigation_grouping": "APPLY"
+      }
+    },
+    "backup": {
+      "history": "PASS",
+      "cachedLedgerRecords": 757,
+      "buildAndRuntimePlanMatch": true,
+      "additions": {
+        "20261201_mes_active_order_pick_source": "APPLY",
+        "20261201_mes_process_navigation_grouping": "APPLY"
+      }
+    }
+  },
+  "sealedPackageChecks": 54,
+  "existingRegisteredMigrationBytesPreserved": 919,
+  "twoNewSqlBodiesUnchanged": true,
+  "remoteAccess": false
+}

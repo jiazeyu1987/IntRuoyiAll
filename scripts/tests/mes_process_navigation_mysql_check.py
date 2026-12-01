@@ -33,6 +33,7 @@ INSERT INTO system_tenant_package(id,name,status,menu_ids) VALUES
 
     def test_navigation_grouping(self):
         self.navigation_fixture()
+        self.assertEqual('TARGET_PREFLIGHT_PASS:' + MID, self.preflight(MID))
         self.apply(MID)
         self.assertEqual('6807\t91', self.sql('SELECT parent_id,sort FROM system_menu WHERE id=605071315;'))
         self.assertEqual('5720\n42\n5710', self.sql(
@@ -51,21 +52,42 @@ SELECT menu_ids='[99]' FROM system_tenant_package WHERE id=3;
 """))
         snapshot = 'SELECT * FROM system_menu ORDER BY id; SELECT * FROM system_role_menu ORDER BY id; SELECT * FROM system_tenant_package ORDER BY id;'
         before = self.sql(snapshot)
+        self.assertEqual('TARGET_PREFLIGHT_PASS:' + MID, self.preflight(MID))
         self.apply(MID)
         self.assertEqual(before, self.sql(snapshot), 'Repeat execution must not drift order or grants')
 
     def test_invalid_prerequisites_do_not_move_menus(self):
         self.navigation_fixture()
         self.sql("UPDATE system_tenant_package SET menu_ids='invalid' WHERE id=1;")
+        self.assertIn(':INVALID_PACKAGE_SCOPE', self.preflight(MID))
         self.assertIn('Invalid tenant package', self.sql((ROOT / (MID + '.sql')).read_text('utf8'), rejected=True))
         self.assertEqual('991515', self.sql('SELECT parent_id FROM system_menu WHERE id=5720;'))
         self.sql("UPDATE system_tenant_package SET menu_ids='[5720]' WHERE id=1; UPDATE system_menu SET component='wrong' WHERE id=605071316;")
+        self.assertIn(':PAGE_IDENTITY', self.preflight(MID))
         self.assertIn('menu missing or changed', self.sql((ROOT / (MID + '.sql')).read_text('utf8'), rejected=True))
         self.assertEqual('991514', self.sql('SELECT parent_id FROM system_menu WHERE id=2026113001;'))
+
+    def test_preflight_rejects_changed_directories_pages_and_package_shapes(self):
+        self.navigation_fixture()
+        self.assertIn('cannot be null', self.sql('UPDATE system_tenant_package SET menu_ids=NULL WHERE id=1;', rejected=True))
+        for value in ("'null'", "'{}'", "'invalid'"):
+            with self.subTest(package=value):
+                self.sql('UPDATE system_tenant_package SET menu_ids=' + value + ' WHERE id=1;')
+                self.assertIn(':INVALID_PACKAGE_SCOPE', self.preflight(MID))
+        self.sql("UPDATE system_tenant_package SET menu_ids='[5720]' WHERE id=1;")
+        self.sql('UPDATE system_menu SET status=1 WHERE id=991514;')
+        self.assertIn(':DIRECTORY_IDENTITY', self.preflight(MID))
+        self.sql('UPDATE system_menu SET status=0 WHERE id=991514; UPDATE system_menu SET parent_id=0 WHERE id=5720;')
+        self.assertIn(':PAGE_IDENTITY', self.preflight(MID))
+        self.sql('UPDATE system_menu SET parent_id=991515 WHERE id=5720;')
+        self.sql("INSERT INTO system_menu(id,name,type,parent_id,path,component,sort) "
+                 "VALUES(43,'duplicate craft',2,991514,'/mes/pro/craft','mes/pro/craft/index',52);")
+        self.assertIn(':PAGE_IDENTITY', self.preflight(MID))
 
 
 if __name__ == '__main__':
     suite = unittest.TestSuite(NavigationMysqlTest(name) for name in (
-        'test_navigation_grouping', 'test_invalid_prerequisites_do_not_move_menus'))
+        'test_navigation_grouping', 'test_invalid_prerequisites_do_not_move_menus',
+        'test_preflight_rejects_changed_directories_pages_and_package_shapes'))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     raise SystemExit(not result.wasSuccessful())

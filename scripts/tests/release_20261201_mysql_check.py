@@ -48,8 +48,10 @@ class ReleaseAdmissionMysqlTest(unittest.TestCase):
 
     @classmethod
     def mysql_args(cls):
+        # The image's initialization-only server accepts sockets before restarting.
+        # TCP becomes available only on the final server, inside this isolated container.
         return ['docker', 'exec', '-i', cls.container, 'sh', '-c',
-                'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot --batch --raw '
+                'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot --protocol=TCP --host=127.0.0.1 --batch --raw '
                 '--skip-column-names --default-character-set=utf8mb4 "$@"', 'mysql']
 
     @classmethod

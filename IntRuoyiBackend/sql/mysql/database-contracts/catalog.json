@@ -28,6 +28,10 @@
     {
       "id": "dcc-preview-reading-balance",
       "file": "dcc-preview-reading-balance.sql"
+    },
+    {
+      "id": "mes-active-order-pick-source",
+      "file": "mes-active-order-pick-source.sql"
     }
   ]
 }
