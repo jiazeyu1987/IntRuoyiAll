@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=; type=schema; riskLevel=medium; requiresTargetPreflight=true
 CREATE TABLE IF NOT EXISTS mes_released_parameter_revision (
     tenant_id BIGINT NOT NULL,
     batch_id BIGINT NOT NULL,

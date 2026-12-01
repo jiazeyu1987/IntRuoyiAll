@@ -58,6 +58,7 @@ import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -142,8 +143,8 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
             "signerPostNames", "signerRoleNames", "signaturePurpose", "authorizationBasis",
             "authenticationMethod", "signedAt", "reasonText");
 
-    // Detail visibility is evaluated when projecting records, after the query service is fully proxied.
-    @org.springframework.context.annotation.Lazy
+    // Detail access is evaluated for the current caller, after the query service's validation and transaction proxies exist.
+    @Lazy
     @Resource
     private DccControlledFileQueryService controlledFileQueryService;
 

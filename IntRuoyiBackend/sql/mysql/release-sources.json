@@ -1276,7 +1276,12 @@
     "20261129_erp_kingdee_sync_failure.sql",
     "20261129_mainchain_route_template_query_permission.sql",
     "20261129_mainchain_scheduling_code_length_release.sql",
-    "20261130_mes_route_snapshot_prospective_contract.sql"
+    "20261130_mes_loss_reason_menu.sql",
+    "20261130_mes_released_parameter_revision.sql",
+    "20261130_mes_released_record_revision.sql",
+    "20261130_mes_route_snapshot_prospective_contract.sql",
+    "20261130_released_attachment_file.sql",
+    "20261201_dcc_preview_reading_microsecond_balance.sql"
   ],
   "migrationScopes": [
     {

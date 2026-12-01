@@ -1,0 +1,242 @@
+{
+  "baseCommit": "d25b31062a7185659eb15ea2dcc990ae48671422",
+  "migrationCount": 946,
+  "currentContractCount": 7,
+  "canonicalSqlEol": "CRLF",
+  "newMigrations": [
+    {
+      "migrationId": "20261130_mes_loss_reason_menu",
+      "file": "sql/mysql/20261130_mes_loss_reason_menu.sql",
+      "sha256": "c9d2594b137880dadd88ddbf5607a56a506574c8e2078b27f8386fd67a0b510d",
+      "type": "menu",
+      "allowedEnvironments": [
+        "test",
+        "backup",
+        "prod"
+      ],
+      "dependsOn": [
+        "20261026_craft_library_process_management",
+        "20261115_mes_loss_reason_catalog"
+      ],
+      "riskLevel": "low",
+      "requiresTargetPreflight": true,
+      "supersedes": [],
+      "allowedPublishScopes": [],
+      "applyOrder": null,
+      "sessionProfile": "",
+      "approvedHook": "",
+      "resultAssertion": "",
+      "targetPreflight": {
+        "reference": "sql/mysql/target-preflight/20261130_mes_loss_reason_menu.preflight.sql",
+        "sha256": "32733d285c3c004576bf6bf24916ce957cf503be23c7ce39c8eba1f4e35cb03a",
+        "readOnly": true
+      }
+    },
+    {
+      "migrationId": "20261130_mes_released_parameter_revision",
+      "file": "sql/mysql/20261130_mes_released_parameter_revision.sql",
+      "sha256": "3812cde48f1e53668e1ce539ef7f08fee506cc9d24ec1acdf3eabbb3d4effdf4",
+      "type": "schema",
+      "allowedEnvironments": [
+        "test",
+        "backup",
+        "prod"
+      ],
+      "dependsOn": [],
+      "riskLevel": "medium",
+      "requiresTargetPreflight": true,
+      "supersedes": [],
+      "allowedPublishScopes": [],
+      "applyOrder": null,
+      "sessionProfile": "",
+      "approvedHook": "",
+      "resultAssertion": "",
+      "targetPreflight": {
+        "reference": "sql/mysql/target-preflight/20261130_mes_released_parameter_revision.preflight.sql",
+        "sha256": "86438d255ce942b45d19b9792e40fa20cd25f9fed33565ad363cf01430a3b881",
+        "readOnly": true
+      }
+    },
+    {
+      "migrationId": "20261130_mes_released_record_revision",
+      "file": "sql/mysql/20261130_mes_released_record_revision.sql",
+      "sha256": "30e1a5eab9f5922954ba26ef677da09469c1164939a9bc07d1455daef774fae1",
+      "type": "schema",
+      "allowedEnvironments": [
+        "test",
+        "backup",
+        "prod"
+      ],
+      "dependsOn": [
+        "20261130_mes_released_parameter_revision"
+      ],
+      "riskLevel": "medium",
+      "requiresTargetPreflight": true,
+      "supersedes": [],
+      "allowedPublishScopes": [],
+      "applyOrder": null,
+      "sessionProfile": "",
+      "approvedHook": "",
+      "resultAssertion": "",
+      "targetPreflight": {
+        "reference": "sql/mysql/target-preflight/20261130_mes_released_record_revision.preflight.sql",
+        "sha256": "9c53b8524efb83ffe69f6ea47b605c43c273b87a001e6ce5259c59f9f21fd2ed",
+        "readOnly": true
+      }
+    },
+    {
+      "migrationId": "20261130_released_attachment_file",
+      "file": "sql/mysql/20261130_released_attachment_file.sql",
+      "sha256": "c831e9f95a61a4975d2a1fa63e592be78d253975fceb08850b6e85d5ba511335",
+      "type": "schema",
+      "allowedEnvironments": [
+        "test",
+        "backup",
+        "prod"
+      ],
+      "dependsOn": [],
+      "riskLevel": "medium",
+      "requiresTargetPreflight": true,
+      "supersedes": [],
+      "allowedPublishScopes": [],
+      "applyOrder": null,
+      "sessionProfile": "",
+      "approvedHook": "",
+      "resultAssertion": "",
+      "targetPreflight": {
+        "reference": "sql/mysql/target-preflight/20261130_released_attachment_file.preflight.sql",
+        "sha256": "bd4747fe79636bed5c0b2a97fcc0f1de2e8a98f66c44cbafe27e90bc8b7c0a10",
+        "readOnly": true
+      }
+    },
+    {
+      "migrationId": "20261201_dcc_preview_reading_microsecond_balance",
+      "file": "sql/mysql/20261201_dcc_preview_reading_microsecond_balance.sql",
+      "sha256": "fb025f3f626e82e9f11bcf4066224f9bdcaf86c04a38a21bd489c785810095a7",
+      "type": "schema",
+      "allowedEnvironments": [
+        "test",
+        "backup",
+        "prod"
+      ],
+      "dependsOn": [
+        "20261015_dcc_preview_reading_session"
+      ],
+      "riskLevel": "medium",
+      "requiresTargetPreflight": true,
+      "supersedes": [],
+      "allowedPublishScopes": [],
+      "applyOrder": null,
+      "sessionProfile": "",
+      "approvedHook": "",
+      "resultAssertion": "",
+      "targetPreflight": {
+        "reference": "sql/mysql/target-preflight/20261201_dcc_preview_reading_microsecond_balance.preflight.sql",
+        "sha256": "a2ab44f01878fc6549a67d1e7851039985f3439e5b45d6aeecb23f33700847fa",
+        "readOnly": true
+      }
+    }
+  ],
+  "newContracts": [
+    {
+      "id": "mes-released-revisions",
+      "file": "sql/mysql/database-contracts/mes-released-revisions.sql",
+      "sha256": "e2e01c96b065b2c981138781cceb7963f1484ef10ed6f882ccdf434c8db027f6"
+    },
+    {
+      "id": "mes-released-attachment-file",
+      "file": "sql/mysql/database-contracts/mes-released-attachment-file.sql",
+      "sha256": "810359711134a47d4573d3158e0f91e9aca4681fded74c111e90140401871746"
+    },
+    {
+      "id": "dcc-preview-reading-balance",
+      "file": "sql/mysql/database-contracts/dcc-preview-reading-balance.sql",
+      "sha256": "bb89458c2042e1d56ac825427b90ac2ee4a5c2d2680819fd524b1688c2fffb62"
+    }
+  ],
+  "environmentPlans": {
+    "test": {
+      "history": "PASS",
+      "cachedLedgerRecords": 874,
+      "buildAndRuntimePlanMatch": true,
+      "additions": {
+        "20261130_mes_loss_reason_menu": "APPLY",
+        "20261130_mes_released_parameter_revision": "APPLY",
+        "20261130_mes_released_record_revision": "APPLY",
+        "20261130_released_attachment_file": "APPLY",
+        "20261201_dcc_preview_reading_microsecond_balance": "APPLY"
+      }
+    },
+    "prod": {
+      "history": "PASS",
+      "cachedLedgerRecords": 869,
+      "buildAndRuntimePlanMatch": true,
+      "additions": {
+        "20261130_mes_loss_reason_menu": "APPLY",
+        "20261130_mes_released_parameter_revision": "APPLY",
+        "20261130_mes_released_record_revision": "APPLY",
+        "20261130_released_attachment_file": "APPLY",
+        "20261201_dcc_preview_reading_microsecond_balance": "APPLY"
+      }
+    },
+    "backup": {
+      "history": "PASS",
+      "cachedLedgerRecords": 757,
+      "buildAndRuntimePlanMatch": true,
+      "additions": {
+        "20261130_mes_loss_reason_menu": "APPLY",
+        "20261130_mes_released_parameter_revision": "APPLY",
+        "20261130_mes_released_record_revision": "APPLY",
+        "20261130_released_attachment_file": "APPLY",
+        "20261201_dcc_preview_reading_microsecond_balance": "APPLY"
+      }
+    }
+  },
+  "sealedPackageChecks": 53,
+  "existingRegisteredMigrationBytesPreserved": 914,
+  "fiveNewSqlBodiesUnchanged": true,
+  "remoteAccess": false,
+  "runtimeDispatchTrace": {
+    "test": {
+      "routePlan": "SKIP_ALREADY_APPLIED",
+      "phase": "prospective-precheck",
+      "contractIds": [
+        "mes-pqc-rule-key",
+        "dcc-certificate-retained-delete",
+        "erp-kingdee-sync-target-code",
+        "mes-route-snapshot-prospective",
+        "mes-released-revisions",
+        "mes-released-attachment-file",
+        "dcc-preview-reading-balance"
+      ],
+      "localControlFlowOnly": true
+    },
+    "prod": {
+      "routePlan": "SKIP_ALREADY_APPLIED",
+      "phase": "prospective-precheck",
+      "contractIds": [
+        "mes-pqc-rule-key",
+        "dcc-certificate-retained-delete",
+        "erp-kingdee-sync-target-code",
+        "mes-route-snapshot-prospective",
+        "mes-released-revisions",
+        "mes-released-attachment-file",
+        "dcc-preview-reading-balance"
+      ],
+      "localControlFlowOnly": true
+    }
+  },
+  "installedRuntimeAgentSha256": "ee6354e77d86cc293a2786d53b55fac373d3bce70a9c5df0f572ce1e2539e0e3",
+  "registrationTests": {
+    "passed": 5,
+    "failed": 0
+  },
+  "mysqlTests": {
+    "passed": 4,
+    "failed": 0,
+    "durationSeconds": 38.806,
+    "image": "mysql:8.0.39",
+    "network": "none"
+  },
+  "releaseStatus": "Source verified; installed runtime checks all current contracts before pending SQL. Maintenance fix required; no server actions."
+}

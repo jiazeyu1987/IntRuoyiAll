@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20261015_dcc_preview_reading_session; type=schema; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20261015_dcc_preview_reading_session; type=schema; riskLevel=medium; requiresTargetPreflight=true
 -- Deploy before the matching reading service. Existing integer seconds remain unchanged.
 -- Historical sub-second evidence cannot be reconstructed: initialize only its new balance to zero.
 ALTER TABLE `dcc_controlled_file_preview_view_session`
