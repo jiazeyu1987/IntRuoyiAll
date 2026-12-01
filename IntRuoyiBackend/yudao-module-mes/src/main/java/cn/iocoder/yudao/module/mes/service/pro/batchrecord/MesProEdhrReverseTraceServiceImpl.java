@@ -114,8 +114,9 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
                     "当前批次尚未进入上市放行历史，不能进行历史反查");
         }
         List<MesProEdhrBatchExecutionDO> candidates = loadReleasedCandidates(request.getTargetScope());
+        var readSession = new MesProEdhrReverseTraceReadSession();
         try {
-            validateCommonChains(anchor, candidates);
+            validateCommonChains(anchor, candidates, readSession);
         } catch (IllegalStateException exception) {
             if (!isSourceFailure(exception)) throw exception;
             CatalogResponse blocked = new CatalogResponse().setAnchorBatchExecutionId(id(anchor.getId()));
@@ -124,11 +125,11 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
             }
             return blocked;
         }
-        CatalogSnapshot snapshot = calculateCatalogSnapshot(anchor, candidates);
+        CatalogSnapshot snapshot = calculateCatalogSnapshot(anchor, candidates, readSession);
         CatalogResponse response = new CatalogResponse()
                 .setAnchorBatchExecutionId(id(anchor.getId()))
                 .setCatalogVersion(snapshot.version())
-                .setChainContext(toChainContext(anchor, anchor.getId()))
+                .setChainContext(toChainContext(anchor, anchor.getId(), readSession))
                 .setCategories(new ArrayList<>())
                 .setItems(new ArrayList<>())
                 .setTotal(0L);
@@ -179,13 +180,14 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         Long anchorId = parsePositiveId(request.getAnchorBatchExecutionId(), "anchorBatchExecutionId");
         MesProEdhrBatchExecutionDO anchor = loadReleasedBatch(anchorId);
         List<MesProEdhrBatchExecutionDO> candidates = loadReleasedCandidates(request.getTargetScope());
+        var readSession = new MesProEdhrReverseTraceReadSession();
         try {
-            validateCommonChains(anchor, candidates);
+            validateCommonChains(anchor, candidates, readSession);
         } catch (IllegalStateException exception) {
             if (!isSourceFailure(exception)) throw exception;
             return blockedQuery(new QueryResponse(), sourceFailureCode(exception), sourceFailureReason(exception));
         }
-        CatalogSnapshot snapshot = calculateCatalogSnapshot(anchor, candidates);
+        CatalogSnapshot snapshot = calculateCatalogSnapshot(anchor, candidates, readSession);
         String currentCatalogVersion = snapshot.version();
         String queryHash = canonicalQueryHash(request, currentCatalogVersion, snapshot.sourceDigest());
         QueryResponse base = new QueryResponse()
@@ -204,7 +206,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         if (anchor == null) {
             return blockedQuery(base, BATCH_SCOPE_INVALID, "锚点批次不在已上市放行历史范围");
         }
-        if (!isCompleteChainContext(toChainContext(anchor, anchorId))) {
+        if (!isCompleteChainContext(toChainContext(anchor, anchorId, readSession))) {
             return blockedQuery(base, SOURCE_MISSING, "批次主链正式关系投影缺失");
         }
         if (!hasCompleteAdapterCoverage()) {
@@ -214,7 +216,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         if (!resolution.complete()) {
             return blockedQuery(base, resolution.reasonCode(), resolution.reason());
         }
-        Evaluation evaluation = evaluateCandidates(candidates, request.getConditions(), resolution.byCategory());
+        Evaluation evaluation = evaluateCandidates(candidates, request.getConditions(), resolution.byCategory(), readSession);
         base.getCoverage().setEvaluatedBatchCount(candidates.size());
         if (evaluation.blockedReason() != null) {
             return blockedQuery(base, evaluation.blockedReason(), evaluation.reason());
@@ -241,14 +243,15 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         Long targetId = parsePositiveId(request.getTargetBatchExecutionId(), "targetBatchExecutionId");
         MesProEdhrBatchExecutionDO anchor = loadReleasedBatch(anchorId);
         List<MesProEdhrBatchExecutionDO> candidates = loadReleasedCandidates(query.getTargetScope());
+        var readSession = new MesProEdhrReverseTraceReadSession();
         try {
-            validateCommonChains(anchor, candidates);
+            validateCommonChains(anchor, candidates, readSession);
         } catch (IllegalStateException exception) {
             if (!isSourceFailure(exception)) throw exception;
             return blockedEvidence(new EvidenceResponse().setTargetBatchExecutionId(request.getTargetBatchExecutionId()),
                     sourceFailureCode(exception), sourceFailureReason(exception));
         }
-        CatalogSnapshot snapshot = calculateCatalogSnapshot(anchor, candidates);
+        CatalogSnapshot snapshot = calculateCatalogSnapshot(anchor, candidates, readSession);
         String currentCatalogVersion = snapshot.version();
         String canonicalHash = canonicalQueryHash(query, currentCatalogVersion, snapshot.sourceDigest());
         EvidenceResponse base = new EvidenceResponse()
@@ -265,7 +268,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         if (!Objects.equals(canonicalHash, request.getQueryHash())) {
             return blockedEvidence(base, RESULT_STALE, "queryHash与规范化查询不一致");
         }
-        if (!isCompleteChainContext(toChainContext(anchor, anchorId))) {
+        if (!isCompleteChainContext(toChainContext(anchor, anchorId, readSession))) {
             return blockedEvidence(base, SOURCE_MISSING, "批次主链正式关系投影缺失");
         }
         if (!hasCompleteAdapterCoverage()) {
@@ -275,7 +278,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         if (!resolution.complete()) {
             return blockedEvidence(base, resolution.reasonCode(), resolution.reason());
         }
-        Evaluation evaluation = evaluateCandidates(candidates, query.getConditions(), resolution.byCategory());
+        Evaluation evaluation = evaluateCandidates(candidates, query.getConditions(), resolution.byCategory(), readSession);
         if (evaluation.blockedReason() != null) {
             return blockedEvidence(base, evaluation.blockedReason(), evaluation.reason());
         }
@@ -334,7 +337,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         items = new ArrayList<>(uniqueEvidence.values());
         int from = Math.min((request.getPageNo() - 1) * request.getPageSize(), items.size());
         int to = Math.min(from + request.getPageSize(), items.size());
-        return base.setEvidenceStatus("MATCHED").setChainContext(toChainContext(target, anchorId))
+        return base.setEvidenceStatus("MATCHED").setChainContext(toChainContext(target, anchorId, readSession))
                 .setItems(new ArrayList<>(items.subList(from, to))).setTotal((long) items.size());
     }
 
@@ -370,10 +373,11 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
     }
 
     private Evaluation evaluateCandidates(List<MesProEdhrBatchExecutionDO> candidates, List<Condition> conditions,
-                                          Map<Category, MesProEdhrReverseTraceSourceAdapter> adapters) {
+                                          Map<Category, MesProEdhrReverseTraceSourceAdapter> adapters,
+                                          MesProEdhrReverseTraceReadSession readSession) {
         List<MesProEdhrBatchExecutionDO> matched = new ArrayList<>();
         for (MesProEdhrBatchExecutionDO candidate : candidates) {
-            if (!isCompleteChainContext(toChainContext(candidate, candidate.getId()))) {
+            if (!isCompleteChainContext(toChainContext(candidate, candidate.getId(), readSession))) {
                 return new Evaluation(List.of(), SOURCE_MISSING, "候选批次主链正式关系投影缺失");
             }
             Map<Category, List<Condition>> grouped = groupByCategory(conditions, adapters);
@@ -516,14 +520,15 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
     }
 
     private CatalogSnapshot calculateCatalogSnapshot(MesProEdhrBatchExecutionDO anchor,
-                                                     List<MesProEdhrBatchExecutionDO> candidates) {
+                                                     List<MesProEdhrBatchExecutionDO> candidates,
+                                                     MesProEdhrReverseTraceReadSession readSession) {
         Map<Long, MesProEdhrBatchExecutionDO> versionSources = new LinkedHashMap<>();
         if (anchor != null) versionSources.put(anchor.getId(), anchor);
         candidates.forEach(batch -> versionSources.putIfAbsent(batch.getId(), batch));
         StringBuilder source = new StringBuilder("P2-CATALOG-V1|");
         Map<Category, MesProEdhrReverseTraceSourceAdapter> readers = new EnumMap<>(Category.class);
         for (MesProEdhrReverseTraceSourceAdapter adapter : sourceAdapters) {
-            readers.put(adapter.category(), Objects.requireNonNull(adapter.newReadSession(), "正式来源读取会话缺失"));
+            readers.put(adapter.category(), Objects.requireNonNull(adapter.newReadSession(readSession), "正式来源读取会话缺失"));
         }
         for (MesProEdhrBatchExecutionDO batch : versionSources.values().stream()
                 .sorted(Comparator.comparing(MesProEdhrBatchExecutionDO::getId)).toList()) {
@@ -733,18 +738,20 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
                 .setMatchSummary("同一batchExecutionId满足全部条件");
     }
 
-    private void validateCommonChains(MesProEdhrBatchExecutionDO anchor, List<MesProEdhrBatchExecutionDO> candidates) {
+    private void validateCommonChains(MesProEdhrBatchExecutionDO anchor, List<MesProEdhrBatchExecutionDO> candidates,
+                                      MesProEdhrReverseTraceReadSession readSession) {
         Map<Long, MesProEdhrBatchExecutionDO> batches = new LinkedHashMap<>();
         if (anchor != null) batches.put(anchor.getId(), anchor);
         candidates.forEach(batch -> batches.putIfAbsent(batch.getId(), batch));
         for (MesProEdhrBatchExecutionDO batch : batches.values()) {
-            if (!isCompleteChainContext(toChainContext(batch, batch.getId()))) {
+            if (!isCompleteChainContext(toChainContext(batch, batch.getId(), readSession))) {
                 throw new IllegalStateException("SOURCE_MISSING:批次主链正式关系投影缺失 batchExecutionId=" + batch.getId());
             }
         }
     }
 
-    private ChainContext toChainContext(MesProEdhrBatchExecutionDO batch, Long anchorId) {
+    private ChainContext toChainContext(MesProEdhrBatchExecutionDO batch, Long anchorId,
+                                        MesProEdhrReverseTraceReadSession readSession) {
         if (batch == null || batch.getId() == null) {
             return null;
         }
@@ -768,7 +775,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         MesProcessPoolActiveOrderCompletionReceiptDO receipt = completionReceiptMapper
                 .selectByIdAndTenantId(receiptId, TenantContextHolder.getRequiredTenantId());
         for (MesProEdhrBatchExecutionOriginDO origin : origins) {
-            MesProEdhrReverseTraceReceiptValidator.validate(batch, origin, receipt);
+            readSession.validateReceipt(batch, origin, receipt);
         }
         if (activeOrder == null || receipt == null || !Objects.equals(receipt.getActiveOrderId(), activeOrderId)
                 || !Objects.equals(activeOrder.getWorkOrderId(), batch.getWorkOrderId())) {

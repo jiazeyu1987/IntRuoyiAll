@@ -116,10 +116,16 @@ public class DccRegistrationCertificateBusinessEventNotifier {
         });
         params.put("eventTitle", eventTitle.trim());
         params.put("productName", productName.trim());
+        params.put("certificateNumberLabel", "FDA".equals(certificateType) ? "K/P号" : "注册证号");
         params.put("certificateNo", isBlank(certificateNo) ? "证件未载明编号" : certificateNo.trim());
         params.put("effectiveDate", effectiveDate == null ? "证件未载明" : effectiveDate.toString());
         params.put("expiryDate", expiryDate == null ? "不适用" : expiryDate.toString());
         return Map.copyOf(params);
+    }
+
+    public static String notificationNumber(String factsJson) {
+        var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(factsJson);
+        return "FDA".equals(facts.getCertificateType()) ? facts.getKpNumber() : facts.getCertificateNo();
     }
 
     private static boolean isBlank(String value) {

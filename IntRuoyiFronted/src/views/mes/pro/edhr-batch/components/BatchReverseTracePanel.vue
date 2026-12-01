@@ -16,8 +16,8 @@
       <el-alert v-if="blockedReason" :title="blockedReason" type="warning" :closable="false" show-icon />
 
       <div class="batch-reverse-trace-panel__anchor">
-        <span>锚点批次执行编号</span>
-        <el-tag>{{ anchorBatchExecutionId }}</el-tag>
+        <span>当前批次</span>
+        <el-tag>{{ catalog?.chainContext?.batchExecutionCode || '批次信息加载中' }}</el-tag>
       </div>
 
       <div class="batch-reverse-trace-panel__scope">
@@ -35,7 +35,11 @@
 
       <div class="batch-reverse-trace-panel__search">
         <label class="batch-reverse-trace-panel__section-title" for="reverse-trace-search">搜索反查条件</label>
+        <el-radio-group v-model="searchCategory" aria-label="条件类型" class="batch-reverse-trace-panel__categories" @change="filterCatalog('')">
+          <el-radio-button v-for="category in categories" :key="category" :value="category">{{ categoryLabels[category] }}</el-radio-button>
+        </el-radio-group>
         <el-select
+          :key="searchCategory"
           id="reverse-trace-search"
           :model-value="selectedItemKeys"
           multiple
@@ -44,9 +48,9 @@
           :multiple-limit="10"
           :disabled="!!catalogError || !authorized"
           :filter-method="filterCatalog"
-          placeholder="搜索字段、工艺参数、设备、人员、检验结果或物料批次"
-          no-match-text="没有匹配的条件，请尝试名称、编号或记录值"
-          :no-data-text="catalogLoading ? '正在读取全部条件…' : searchText ? '没有匹配的条件，请尝试名称、编号或记录值' : '当前批次没有可用条件'"
+          :placeholder="searchPlaceholder"
+          :no-match-text="searchHint"
+          :no-data-text="searchHint"
           class="batch-reverse-trace-panel__search-input"
           data-edhr-reverse-trace-search
           data-edhr-reverse-trace-add-condition
@@ -71,7 +75,8 @@
                   <el-select v-model="condition.operator" aria-label="比较方式" data-edhr-reverse-trace-operator>
                     <el-option v-for="operator in condition.item.allowedOperators" :key="operator" :label="operatorLabel(operator)" :value="operator" />
                   </el-select>
-                  <el-select v-if="condition.operator !== 'OUT_OF_LIMIT' && condition.item.allowedValues?.length" v-model="condition.value" aria-label="比较值" data-edhr-reverse-trace-value>
+                  <el-input v-if="isIdentityItem(condition.item)" :model-value="displayConditionValue(condition.item, condition.value)" readonly aria-label="比较值" />
+                  <el-select v-else-if="condition.operator !== 'OUT_OF_LIMIT' && condition.item.allowedValues?.length" v-model="condition.value" aria-label="比较值" data-edhr-reverse-trace-value>
                     <el-option v-for="value in condition.item.allowedValues" :key="value" :label="value" :value="value" />
                   </el-select>
                   <el-input v-else-if="condition.operator !== 'OUT_OF_LIMIT'" v-model="condition.value" :placeholder="conditionPlaceholder(condition)" aria-label="比较值" data-edhr-reverse-trace-value />
@@ -85,7 +90,8 @@
             <small class="batch-reverse-trace-panel__context">{{ itemContext(item) }}</small>
           </el-option>
         </el-select>
-        <small class="batch-reverse-trace-panel__context">所有条件在此搜索；多个条件同时满足（&amp;）。点击已选标签可修改比较方式和值，最多 10 条。</small>
+        <small class="batch-reverse-trace-panel__context" role="status">{{ searchHint }}</small>
+        <small class="batch-reverse-trace-panel__context">先选类型，再输入名称查找并添加。已选条件会保留，多个条件须同时满足。点击标签可修改条件，最多 10 条。</small>
         <small v-if="catalogLoading" role="status">正在读取搜索条件…</small>
         <template v-for="category in categories" :key="category">
           <el-alert v-if="categoryStatus(category)?.status === 'BLOCKED'" :title="categoryLabels[category] + '：' + (categoryStatus(category)?.reason || '来源不可用')" type="error" :closable="false" show-icon />
@@ -319,16 +325,52 @@ const targetScope = computed<ReverseTraceTargetScope>(() => ({
 }))
 
 const searchText = ref('')
+const searchCategory = ref<ReverseTraceCategory>()
+const searchResultLimit = 20
+const searchPlaceholder = computed(() => searchCategory.value
+  ? ({ PERSON: '输入姓名，如：张三', EQUIPMENT: '输入设备名称，如：气密测试仪', FIELD: '输入字段名称或记录值', PARAMETER: '输入工艺参数名称', INSPECTION: '输入检验项目名称或结果', MATERIAL: '输入物料名称或批号' })[searchCategory.value]
+  : '请先选择上方的条件类型')
 const catalogLoading = computed(() => categories.some(category => categoryLoading.value[category]))
 const selectedItemKeys = computed(() => conditions.value.map(row => itemKey(row.item)))
+const isIdentityItem = (item: ReverseTraceCatalogItem) => item.category === 'PERSON' || item.category === 'EQUIPMENT'
+const displayConditionValue = (item: ReverseTraceCatalogItem, value: unknown) => {
+  if (!isIdentityItem(item)) return String(value ?? '已记录')
+  if (String(value) !== String(item.savedValue)) return '条件已失效，请重新选择'
+  return item.displayValue?.trim() || '名称缺失，请补全来源记录'
+}
 const catalogItemLabel = (item: ReverseTraceCatalogItem) =>
-  `${categoryLabels[item.category]} · ${item.label || item.evidenceKey}：${item.savedValue ?? '已记录'}${item.unit ? ' ' + item.unit : ''}`
-const searchItems = computed(() => {
+  `${categoryLabels[item.category]} · ${item.label || item.evidenceKey}：${displayConditionValue(item, item.savedValue)}${item.unit ? ' ' + item.unit : ''}`
+// Personnel/equipment conditions match identity across records; sourceRef is not a query condition.
+// Keep the full catalog for formal validation and evidence; collapse only equivalent choices.
+const searchChoiceKey = (item: ReverseTraceCatalogItem) => isIdentityItem(item)
+  ? [item.category, item.sourceView, item.evidenceKey, item.savedValue].map(value => encodeURIComponent(value ?? '')).join('|')
+  : itemKey(item)
+const matchingSearchItems = computed(() => {
   const words = searchText.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
-  return (catalog.value?.items || []).filter(item => {
+  if (!searchCategory.value || !words.length) return []
+  const choices = new Map<string, ReverseTraceCatalogItem>()
+  for (const item of catalog.value?.items || []) {
+    if (item.category !== searchCategory.value) continue
+    const key = searchChoiceKey(item)
+    if (!choices.has(key) || selectedItemKeys.value.includes(itemKey(item))) choices.set(key, item)
+  }
+  return [...choices.values()].filter(item => {
     const text = [catalogItemLabel(item), item.evidenceKey, itemContext(item), ...Object.values(item.qualifiers || {})].join(' ').toLocaleLowerCase()
     return words.every(word => text.includes(word))
   })
+})
+const searchItems = computed(() => matchingSearchItems.value.slice(0, searchResultLimit))
+const searchHint = computed(() => {
+  if (catalogError.value) return '条件加载失败，请重新加载目录'
+  if (catalogLoading.value) return '正在读取搜索条件…'
+  if (!searchCategory.value) return '请选择条件类型，例如人员或设备'
+  if (categoryStatus(searchCategory.value)?.status === 'BLOCKED') return '此类条件来源不可用，请查看错误提示'
+  if (!catalog.value?.items.some(item => item.category === searchCategory.value)) return '当前批次没有此类可用条件'
+  if (!searchText.value.trim()) return searchPlaceholder.value
+  const count = matchingSearchItems.value.length
+  if (!count) return '没有匹配的条件，请调整名称或关键词'
+  if (count > searchResultLimit) return `匹配 ${count} 项，仅显示前 ${searchResultLimit} 项；请补充关键词缩小范围`
+  return `匹配 ${count} 项，请选择要添加的条件`
 })
 const filterCatalog = (value: string) => { searchText.value = value }
 const updateSelectedItems = (keys: string[]) => {
@@ -340,7 +382,7 @@ const updateSelectedItems = (keys: string[]) => {
   searchText.value = ''
 }
 const conditionSummary = (row: ConditionRow) =>
-  `${categoryLabels[row.category]} · ${row.item.label || row.item.evidenceKey} ${operatorLabel(row.operator)}${row.operator === 'OUT_OF_LIMIT' ? '' : ' ' + row.value + (row.item.unit ? ' ' + row.item.unit : '')}`
+  `${categoryLabels[row.category]} · ${row.item.label || row.item.evidenceKey} ${operatorLabel(row.operator)}${row.operator === 'OUT_OF_LIMIT' ? '' : ' ' + displayConditionValue(row.item, row.value) + (row.item.unit ? ' ' + row.item.unit : '')}`
 
 const categoryStatus = (category: ReverseTraceCategory) =>
   categoryCatalogs.value[category]?.categories.find((item) => item.category === category)
@@ -536,6 +578,7 @@ const conditionErrors = computed(() => conditions.value.map(row => {
     || categoryCatalogs.value[row.category]?.catalogVersion !== catalogVersion.value
     || !catalogVersion.value) return `条件 ${row.conditionId} 等待本类别完整目录校验，请重新加载本类别。`
   if (categoryStatus(row.category)?.status !== 'AVAILABLE' || !item) return `条件 ${row.conditionId} 的正式来源已失效，请删除后重新选择。`
+  if (isIdentityItem(item) && (!item.displayValue?.trim() || String(row.value) !== String(item.savedValue))) return '人员或设备名称缺失或条件已失效，请重新加载并选择。'
   if (!item.allowedOperators?.includes(row.operator)) return `条件 ${row.conditionId} 的比较方式已失效，请修改或删除。`
   if (row.operator !== 'OUT_OF_LIMIT' && item.allowedValues?.length && !item.allowedValues.includes(row.value)) return `条件 ${row.conditionId} 的比较值已失效，请修改或删除。`
   return ''
@@ -638,7 +681,7 @@ const addConditionFromItem = (item: ReverseTraceCatalogItem) => {
   if (!authorized.value) return
   if (conditions.value.length >= 10) { ElMessage.warning('最多添加10条查询条件。'); return }
   if (!item.allowedOperators?.length) { ElMessage.warning('该记录缺少正式比较方式，请重新加载目录。'); return }
-  if (conditions.value.some(condition => itemKey(condition.item) === itemKey(item))) return
+  if (conditions.value.some(condition => searchChoiceKey(condition.item) === searchChoiceKey(item))) return
   conditionSequence.value += 1
   conditions.value.push({
     conditionId: 'C' + conditionSequence.value,
@@ -663,6 +706,7 @@ const resetConditions = () => {
   clearResults()
   dirty.value = false
   searchText.value = ''
+  searchCategory.value = undefined
   blockedReason.value = ''
 }
 
@@ -807,6 +851,7 @@ watch(() => [props.visible, props.anchorBatchExecutionId, props.restoreKey, reve
   if (previous && (values[1] !== previous[1] || values[2] !== previous[2] || values[3] !== previous[3])) rememberedKey = undefined
   invalidate()
   searchText.value = ''
+  searchCategory.value = undefined
   if (!props.visible) return
   const saved = readReverseTraceState(rememberedKey || props.restoreKey)
   settingConditions = true
@@ -840,6 +885,7 @@ const resolveReverseSourceStatus = (status?: string) => status === 'RELEASED_HIS
 .batch-reverse-trace-panel__results-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .batch-reverse-trace-panel__section-title { color: #1f2d3d; font-weight: 600; }
 .batch-reverse-trace-panel__search, .batch-reverse-trace-panel__editor { display: grid; gap: 10px; }
+.batch-reverse-trace-panel__categories { display: flex; flex-wrap: wrap; gap: 6px; }
 .batch-reverse-trace-panel__search-input { width: 100%; min-width: 0; }
 .batch-reverse-trace-panel__search-input :deep(.el-select__wrapper) { min-height: 52px; padding: 10px; }
 .batch-reverse-trace-panel__token { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }

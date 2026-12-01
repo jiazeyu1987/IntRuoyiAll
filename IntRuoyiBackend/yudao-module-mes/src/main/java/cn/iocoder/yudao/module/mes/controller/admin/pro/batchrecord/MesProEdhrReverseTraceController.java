@@ -28,20 +28,22 @@ public class MesProEdhrReverseTraceController {
     @Resource
     private MesProEdhrReverseTraceService reverseTraceService;
     @Resource
+    private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesReverseTraceDisplayService displayService;
+    @Resource
     private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesReverseTraceOperationLog operationLog;
 
     @GetMapping("/catalog")
     @io.swagger.v3.oas.annotations.Operation(summary = "查看批记录反查条件")
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query')")
     public CommonResult<CatalogResponse> catalog(@Valid CatalogRequest request) {
-        return success(reverseTraceService.getCatalog(request));
+        return success(displayService.describe(reverseTraceService.getCatalog(request)));
     }
 
     @GetMapping("/search-catalog")
     @io.swagger.v3.oas.annotations.Operation(summary = "读取统一反查搜索目录")
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query')")
     public CommonResult<CatalogResponse> searchCatalog(@Valid CatalogRequest request) {
-        return success(reverseTraceService.getSearchCatalog(request));
+        return success(displayService.describe(reverseTraceService.getSearchCatalog(request)));
     }
 
     @PostMapping("/query")

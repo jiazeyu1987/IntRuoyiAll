@@ -4,6 +4,13 @@ import { field, page, list, type LogSource } from '../logSourceTypes'
 
 export const dccLogSources: LogSource[] = [
   {
+    id: 'certificate-download-audit', label: '注册证下载流水', group: 'DCC 文控',
+    permissions: ['system:operate-log:query'],
+    description: '仅管理员和审计人员可查询当前租户的服务端交付记录。“成功”表示服务端已读取文件并登记授权使用，不证明响应传输完整或客户端已保存文件；下载申请编号为空时可按文件或下载人查询。',
+    fields: [field('requestId', '下载申请编号'), field('businessFileId', '业务文件编号'), field('actorUserId', '下载人编号')],
+    read: page('/dcc/registration-certificate-download-audits/page')
+  },
+  {
     id: 'dcc-access-audit', label: '受控文件访问审计', group: 'DCC 文控',
     permissions: ['dcc:controlled-file:audit:query'],
     description: '按访问事件、水印追溯和请求编号查询原始访问日志及关联证据。',

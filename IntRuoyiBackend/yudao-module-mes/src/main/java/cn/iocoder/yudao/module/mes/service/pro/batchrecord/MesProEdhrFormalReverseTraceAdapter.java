@@ -70,6 +70,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
     private final Window window;
     private final ReadSession session;
+    private final MesProEdhrReverseTraceReadSession requestSession;
     private final Category category;
     private final MesProBatchRecordExecutionMapper executionMapper;
     private final MesProEdhrBatchExecutionOriginMapper originMapper;
@@ -98,6 +99,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
                                         MesProcessPoolActiveOrderCompletionReceiptMapper completionReceiptMapper) {
         this.window = null;
         this.session = null;
+        this.requestSession = null;
         this.category = Objects.requireNonNull(category);
         this.executionMapper = executionMapper;
         this.originMapper = originMapper;
@@ -113,9 +115,11 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
         this.completionReceiptMapper = completionReceiptMapper;
     }
 
-    private MesProEdhrFormalReverseTraceAdapter(MesProEdhrFormalReverseTraceAdapter source, Window window, Category category) {
+    private MesProEdhrFormalReverseTraceAdapter(MesProEdhrFormalReverseTraceAdapter source, Window window, Category category,
+                                                  MesProEdhrReverseTraceReadSession requestSession) {
         this.window = window;
         this.session = new ReadSession();
+        this.requestSession = Objects.requireNonNull(requestSession);
         this.category = category;
         this.executionMapper = source.executionMapper;
         this.originMapper = source.originMapper;
@@ -133,6 +137,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
 
     private static final class ReadSession {
         Long tenantId;
+        final Map<Long, String> sourceVersions = new LinkedHashMap<>();
         final Map<Long, List<Fact>> facts = new LinkedHashMap<>();
         final Map<Long, CatalogResult> catalogs = new LinkedHashMap<>();
         final Map<Long, JSONObject> snapshots = new LinkedHashMap<>();
@@ -141,8 +146,8 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
     }
 
     @Override
-    public MesProEdhrReverseTraceSourceAdapter newReadSession() {
-        return new MesProEdhrFormalReverseTraceAdapter(this, null, category);
+    public MesProEdhrReverseTraceSourceAdapter newReadSession(MesProEdhrReverseTraceReadSession requestSession) {
+        return new MesProEdhrFormalReverseTraceAdapter(this, null, category, requestSession);
     }
 
     /** Request-local bounded read set. Never retained by the singleton adapter. */
@@ -179,6 +184,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
         Long tenantId = batches.get(0).getTenantId();
         if (tenantId == null) throw sourceMissing("批次租户身份缺失");
         Window data = new Window();
+        var requestSession = new MesProEdhrReverseTraceReadSession();
         for (var batch : batches) {
             if (batch == null || batch.getId() == null || !Objects.equals(tenantId, batch.getTenantId())) {
                 throw sourceConflict("正式来源窗口批次或租户身份冲突");
@@ -215,7 +221,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
                 data.links.get(link.getBatchExecutionId()).add(link);
             }
         }
-        MesProEdhrFormalReverseTraceAdapter reader = new MesProEdhrFormalReverseTraceAdapter(this, data, Category.PERSON);
+        MesProEdhrFormalReverseTraceAdapter reader = new MesProEdhrFormalReverseTraceAdapter(this, data, Category.PERSON, requestSession);
         if (categories.contains(Category.PERSON)) {
             Set<Long> eventIds = new java.util.LinkedHashSet<>();
             Set<Long> reviewIds = new java.util.LinkedHashSet<>();
@@ -262,7 +268,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
         }
         Map<Category, Map<Long, CatalogResult>> results = new java.util.EnumMap<>(Category.class);
         for (Category requestedCategory : categories) {
-            var categoryReader = new MesProEdhrFormalReverseTraceAdapter(this, data, requestedCategory);
+            var categoryReader = new MesProEdhrFormalReverseTraceAdapter(this, data, requestedCategory, requestSession);
             Map<Long, CatalogResult> catalogs = new LinkedHashMap<>();
             for (var batch : batches) {
                 try { catalogs.put(batch.getId(), categoryReader.readCatalog(batch)); }
@@ -759,8 +765,17 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
                     }
                 }
             } else if (category == Category.PERSON) {
-                if (event.getActualEmployeeId() != null) facts.add(fact("PERSON:EMPLOYEE:actualEmployeeId:" + event.getActualEmployeeId(), "实际操作人", event.getActualEmployeeId(), "FLOW-04", "PRODUCTION_OPERATOR", "event:" + event.getId(), event.getServerSubmitTime()));
-                if (event.getSignatureUserId() != null) facts.add(fact("PERSON:SYSTEM_USER:signatureUserId:" + event.getSignatureUserId(), "提交签名人", event.getSignatureUserId(), "FLOW-04", "PRODUCTION_SIGNATURE", "event:" + event.getId(), event.getServerSubmitTime()));
+                if (event.getActualEmployeeId() != null || event.getSignatureUserId() != null) {
+                    // Both IDs use the identity domain persisted by the production submit writer.
+                    JSONObject raw = parseJsonObject(event.getRawPayload(), "生产提交人员JSON");
+                    String domain = raw == null ? null : raw.getString("signatureIdentityDomain");
+                    if (StrUtil.isBlank(domain)) throw sourceMissing("生产提交人员身份类型缺失");
+                    if (!"SYSTEM_USER".equals(domain) && !"MES_EMPLOYEE_PROFILE".equals(domain)) {
+                        throw sourceConflict("生产提交人员身份类型无法识别");
+                    }
+                    if (event.getActualEmployeeId() != null) facts.add(fact("PERSON:" + domain + ":actualEmployeeId:" + event.getActualEmployeeId(), "实际操作人", event.getActualEmployeeId(), "FLOW-04", "PRODUCTION_OPERATOR", "event:" + event.getId(), event.getServerSubmitTime()));
+                    if (event.getSignatureUserId() != null) facts.add(fact("PERSON:" + domain + ":signatureUserId:" + event.getSignatureUserId(), "提交签名人", event.getSignatureUserId(), "FLOW-04", "PRODUCTION_SIGNATURE", "event:" + event.getId(), event.getServerSubmitTime()));
+                }
             } else if (category == Category.PARAMETER && StrUtil.isNotBlank(event.getRawPayload())) {
                 JSONObject raw = parseJsonObject(event.getRawPayload(), "生产提交参数JSON");
                 if (raw.containsKey("materialDetails")) {
@@ -948,7 +963,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
             validateFormalPqcRecord(pqcRecord, recordId, event, targetTenantId, targetWorkOrderId, targetRouteId, task);
             MesProcessPoolSubmissionReviewDO review = readFormalPqcReview(reviewId, eventId, targetTenantId);
             if (pqcRecord.getActualEmployeeId() != null) {
-                facts.add(fact("PERSON:EMPLOYEE:PQC_OPERATOR:" + pqcRecord.getActualEmployeeId(), "PQC检验人",
+                facts.add(fact("PERSON:SYSTEM_USER:PQC_OPERATOR:" + pqcRecord.getActualEmployeeId(), "PQC检验人",
                         pqcRecord.getActualEmployeeId(), "FLOW-05", "PQC_OPERATOR", "pqc-record:" + pqcRecord.getId(),
                         pqcRecord.getServerSubmitTime()));
             }
@@ -1298,7 +1313,8 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
             throw sourceConflict("完工正式来源工单身份冲突");
         }
         MesProcessPoolActiveOrderCompletionReceiptDO receipt = readReceipt(origin.getCompletionBackfillReceiptId(), batch.getTenantId());
-        MesProEdhrReverseTraceReceiptValidator.validate(batch, origin, receipt);
+        if (requestSession == null) MesProEdhrReverseTraceReceiptValidator.validate(batch, origin, receipt);
+        else requestSession.validateReceipt(batch, origin, receipt);
         JSONObject snapshot = parseJsonObject(receipt.getFormalSourceSnapshotJson(), "完工正式来源快照JSON");
         if (window != null) window.snapshots.put(batch.getId(), snapshot);
         if (session != null) session.snapshots.put(batch.getId(), snapshot);
@@ -1547,6 +1563,10 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
 
     private String sourceVersion(MesProEdhrBatchExecutionDO batch) { return category.name() + ":formal-v1"; }
     private String sourceVersion(List<Fact> facts, MesProEdhrBatchExecutionDO batch) {
+        if (session == null) return calculateSourceVersion(facts);
+        return session.sourceVersions.computeIfAbsent(batch.getId(), ignored -> calculateSourceVersion(facts));
+    }
+    private String calculateSourceVersion(List<Fact> facts) {
         String canonical = facts.stream().map(fact -> MesProBatchRecordExecutionFieldAuditHasher.canonicalizeJsonString(JSON.toJSONString(fact.item())
                         + "|" + JSON.toJSONString(fact.sourceContext())))
                 .sorted().collect(java.util.stream.Collectors.joining("\n"));

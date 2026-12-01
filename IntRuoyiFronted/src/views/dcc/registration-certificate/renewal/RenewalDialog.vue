@@ -151,7 +151,7 @@ defineOptions({ name: 'RegistrationCertificateRenewalDialog' })
 
 const props = defineProps<{
   modelValue: boolean
-  certificate?: DccRegistrationCertificatePageItemVO
+  certificate?: Pick<DccRegistrationCertificatePageItemVO, 'certificateId' | 'rowVersion' | 'versionId' | 'productName' | 'effectiveDate' | 'expiryDate' | 'factsJson' | 'certificateNo'>
 }>()
 
 const emit = defineEmits<{

@@ -171,6 +171,7 @@ public class DccRegistrationCertificateBusinessEventNotificationService {
                 || missing(detailParams, "eventTitle")
                 || missing(detailParams, "productName")
                 || missing(detailParams, "certificateNo")
+                || missing(detailParams, "certificateNumberLabel")
                 || missing(detailParams, "effectiveDate")
                 || missing(detailParams, "expiryDate")) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_TEMPLATE_PARAM_MISSING);

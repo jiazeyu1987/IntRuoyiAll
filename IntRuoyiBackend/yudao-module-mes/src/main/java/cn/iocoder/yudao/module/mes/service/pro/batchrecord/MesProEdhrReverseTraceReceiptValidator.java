@@ -17,6 +17,12 @@ final class MesProEdhrReverseTraceReceiptValidator {
 
     static void validate(MesProEdhrBatchExecutionDO batch, MesProEdhrBatchExecutionOriginDO origin,
                          MesProcessPoolActiveOrderCompletionReceiptDO receipt) {
+        validateBinding(batch, origin, receipt);
+        validateContent(receipt);
+    }
+
+    static void validateBinding(MesProEdhrBatchExecutionDO batch, MesProEdhrBatchExecutionOriginDO origin,
+                                MesProcessPoolActiveOrderCompletionReceiptDO receipt) {
         if (batch == null || batch.getId() == null || batch.getTenantId() == null || batch.getWorkOrderId() == null
                 || batch.getRouteId() == null || batch.getRouteVersionId() == null
                 || origin == null || origin.getBatchExecutionId() == null || origin.getTenantId() == null
@@ -57,6 +63,9 @@ final class MesProEdhrReverseTraceReceiptValidator {
                 || !Objects.equals(origin.getSourceSnapshotHash(), receipt.getSourceSnapshotHash())) {
             throw conflict("完工回执状态、冻结版本或绑定哈希冲突");
         }
+    }
+
+    static void validateContent(MesProcessPoolActiveOrderCompletionReceiptDO receipt) {
         final String actualSourceSnapshotHash;
         try {
             actualSourceSnapshotHash = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.sourceSnapshotHash(

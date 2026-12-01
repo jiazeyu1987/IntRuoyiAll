@@ -111,7 +111,7 @@ class MesProEdhrReverseTraceR2Test {
             if (category == Category.FIELD) continue;
             var empty = mock(MesProEdhrReverseTraceSourceAdapter.class);
             when(empty.category()).thenReturn(category);
-            when(empty.newReadSession()).thenReturn(empty);
+            when(empty.newReadSession(org.mockito.ArgumentMatchers.any(MesProEdhrReverseTraceReadSession.class))).thenReturn(empty);
             when(empty.readCatalog(any())).thenReturn(new MesProEdhrReverseTraceSourceAdapter.CatalogResult(
                     "empty-v1", "empty-" + category, "NO_RECORDED_FACT", "NO_RECORDED_FACT", "No recorded facts", List.of()));
             adapters.add(empty);
@@ -122,6 +122,74 @@ class MesProEdhrReverseTraceR2Test {
 
     @AfterEach
     void tearDown() { TenantContextHolder.clear(); }
+
+    @Test
+    void requestValidationReusesEqualReceiptBodiesButNextRequestRevalidates() {
+        var receipt = receipts.get(9002L);
+        var origin = origins.get(9002L);
+        var copy = new MesProcessPoolActiveOrderCompletionReceiptDO();
+        org.springframework.beans.BeanUtils.copyProperties(receipt, copy);
+        try (var validator = mockStatic(MesProEdhrReverseTraceReceiptValidator.class, CALLS_REAL_METHODS)) {
+            var session = new MesProEdhrReverseTraceReadSession();
+            session.validateReceipt(batch(9002L), origin, receipt);
+            session.validateReceipt(batch(9002L), origin, copy);
+            validator.verify(() -> MesProEdhrReverseTraceReceiptValidator.validateContent(receipt), times(1));
+            new MesProEdhrReverseTraceReadSession().validateReceipt(batch(9002L), origin, copy);
+            validator.verify(() -> MesProEdhrReverseTraceReceiptValidator.validateContent(receipt), times(2));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"snapshot", "loss", "signature", "leader", "status"})
+    void reusedReceiptIdAndHashCannotHideChangedContent(String field) {
+        var receipt = receipts.get(9002L);
+        var origin = origins.get(9002L);
+        var session = new MesProEdhrReverseTraceReadSession();
+        session.validateReceipt(batch(9002L), origin, receipt);
+        switch (field) {
+            case "snapshot" -> receipt.setFormalSourceSnapshotJson("{}");
+            case "loss" -> receipt.setLossConditionFactsJson("[{\"changed\":true}]");
+            case "signature" -> receipt.setSignatureSnapshotJson("{\"actorId\":999}");
+            case "leader" -> receipt.setLeaderUserId(999L);
+            case "status" -> receipt.setReceiptStatus("FAILED");
+            default -> throw new AssertionError(field);
+        }
+        assertTrue(assertThrows(IllegalStateException.class,
+                () -> session.validateReceipt(batch(9002L), origin, receipt))
+                .getMessage().startsWith("SOURCE_CONFLICT:"));
+    }
+
+    @Test
+    void cachedReceiptStillRequiresEachBatchAndOriginToMatch() {
+        var receipt = receipts.get(9002L);
+        var origin = origins.get(9002L);
+        var session = new MesProEdhrReverseTraceReadSession();
+        session.validateReceipt(batch(9002L), origin, receipt);
+        assertThrows(IllegalStateException.class,
+                () -> session.validateReceipt(batch(9001L), origin, receipt));
+        origin.setActiveOrderId(999L);
+        assertThrows(IllegalStateException.class,
+                () -> session.validateReceipt(batch(9002L), origin, receipt));
+    }
+
+    @Test
+    void sharedValidationCannotCrossTenantsEvenWithIndividuallyValidReceipts() throws Exception {
+        var receipt = receipts.get(9002L);
+        var origin = origins.get(9002L);
+        var session = new MesProEdhrReverseTraceReadSession();
+        session.validateReceipt(batch(9002L), origin, receipt);
+        receipt.setTenantId(2L);
+        origin.setTenantId(2L);
+        var otherBatch = batch(9002L).setTenantId(2L);
+        var snapshot = (ObjectNode) JsonUtils.getObjectMapper().readTree(receipt.getFormalSourceSnapshotJson());
+        ((ObjectNode) snapshot.get("activeOrderBinding")).put("tenantId", 2L);
+        receipt.setFormalSourceSnapshotJson(JsonUtils.toJsonString(snapshot));
+        bindHashes(receipt, origin);
+        assertDoesNotThrow(() -> MesProEdhrReverseTraceReceiptValidator.validate(otherBatch, origin, receipt));
+        assertTrue(assertThrows(IllegalStateException.class,
+                () -> session.validateReceipt(otherBatch, origin, receipt))
+                .getMessage().contains("读取会话批次租户不一致"));
+    }
 
     @ParameterizedTest
     @ValueSource(longs = {9007199254740990L, 9007199254740991L, 9007199254740992L,

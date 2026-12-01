@@ -262,7 +262,7 @@ public class DccRegistrationCertificateChangeService {
         var notificationFacts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(target.factsJson());
         businessEventNotifier.notifyChangeApprovalRecorded(
                 command.tenantId(), state.ownerCompanyId(), command.certificateId(), state.versionId(),
-                command.actorId(), command.idempotencyKey(), target.productName(), notificationFacts.getCertificateNo(),
+                command.actorId(), command.idempotencyKey(), target.productName(), "FDA".equals(notificationFacts.getCertificateType()) ? notificationFacts.getKpNumber() : notificationFacts.getCertificateNo(),
                 notificationFacts.getEffectiveDate(), notificationFacts.getExpiryDate(), notificationFacts.getCertificateType());
         return new DccRegistrationCertificateChangeResult(command.certificateId(), changeId,
                 state.snapshotId(), resultingSnapshotId, "APPLIED");
@@ -377,7 +377,7 @@ public class DccRegistrationCertificateChangeService {
         updateRequestFileStatuses(tenantId,requestId,"APPROVED");
         businessEventNotifier.notifyChangeApprovalRecorded(
                 tenantId, state.ownerCompanyId(), application.certificateId(), state.versionId(),
-                approverId, approvalKey.trim(), notificationProductName, notificationFacts.getCertificateNo(),
+                approverId, approvalKey.trim(), notificationProductName, "FDA".equals(notificationFacts.getCertificateType()) ? notificationFacts.getKpNumber() : notificationFacts.getCertificateNo(),
                 notificationFacts.getEffectiveDate(), notificationFacts.getExpiryDate(), notificationFacts.getCertificateType());
         productCatalogRegistrationSyncService.syncByRegistrationCertificateId(application.certificateId());
         return new DccRegistrationCertificateChangeResult(application.certificateId(), application.changeId(),

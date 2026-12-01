@@ -754,11 +754,12 @@ test('R7 rejection from a previous query cannot revoke a freshly queried snapsho
 
 test('unified search finds every category and submits selected conditions with AND', async () => {
   const categories = ['FIELD', 'PARAMETER', 'EQUIPMENT', 'PERSON', 'INSPECTION', 'MATERIAL']
-  const items = categories.map((category, i) => ({ ...item(i), category, label: `条件${i}`, savedValue: `${i}`, qualifiers: { deviceCode: `CODE${i}` } }))
+  const items = categories.map((category, i) => ({ ...item(i), category, label: `条件${i}`, displayValue: `名称${i}`, savedValue: `${i}`, qualifiers: { deviceCode: `CODE${i}` } }))
   const e = environment({ catalog: () => catalog(items, { categories: categories.map(category => ({ category, status: 'AVAILABLE' })) }) })
   const m = e.mount(panelFile, { visible: true }); await flush()
   assert.equal(m.state.conditions.value.length, 0)
   for (const [i, candidate] of items.entries()) {
+    m.state.searchCategory.value = candidate.category
     m.state.filterCatalog(`条件${i} CODE${i}`)
     assert.deepEqual(m.state.searchItems.value.map(row => row.category), [candidate.category])
   }
@@ -773,5 +774,96 @@ test('unified search finds every category and submits selected conditions with A
   assert.equal(m.state.queryResponse.value, undefined)
   m.state.resetConditions()
   assert.equal(m.state.conditions.value.length, 0)
+  m.unmount()
+})
+
+
+test('identity conditions display readable names but submit original IDs', async () => {
+  const people = { ...item(1), category: 'PERSON', evidenceKey: 'PERSON:EMPLOYEE:actualEmployeeId:9908100467', label: '实际操作人', savedValue: '9908100467', displayValue: '张三' }
+  const equipment = { ...item(2), category: 'EQUIPMENT', evidenceKey: 'EQUIPMENT:PRODUCTION:deviceId:980245', label: '生产设备', savedValue: '980245', displayValue: '气密测试仪' }
+  const e = environment({ catalog: () => catalog([people, equipment]) })
+  const m = e.mount(panelFile, { visible: true }); await flush()
+  assert.equal(m.state.catalogItemLabel(people), '人员 · 实际操作人：张三')
+  assert.equal(m.state.catalogItemLabel(equipment), '设备 · 生产设备：气密测试仪')
+  m.state.searchCategory.value = 'PERSON'
+  m.state.filterCatalog('张三')
+  assert.equal(m.state.searchItems.value.length, 1)
+  m.state.updateSelectedItems([people, equipment].map(m.state.itemKey))
+  assert.match(m.state.conditionSummary(m.state.conditions.value[0]), /张三/)
+  assert.doesNotMatch(m.state.conditionSummary(m.state.conditions.value[0]), /9908100467/)
+  await m.state.runQuery()
+  assert.deepEqual(e.calls.query[0].conditions.map(row => row.value), ['9908100467', '980245'])
+  assert.equal(m.state.displayConditionValue({ ...people, displayValue: undefined }, people.savedValue), '名称缺失，请补全来源记录')
+  m.state.conditions.value[0].value = '123'
+  assert.match(m.state.conditionErrors.value[0], /已失效/)
+  m.unmount()
+})
+
+
+test('search requires a category and keyword, and can find a result beyond the first twenty', async () => {
+  const items = Array.from({ length: 350 }, (_, i) => ({ ...item(i), category: 'PERSON', evidenceKey: `PERSON:EMPLOYEE:actor:${i}`, label: '实际操作人', savedValue: String(i), displayValue: `张三${i}` }))
+  const e = environment({ catalog: () => catalog(items) })
+  const m = e.mount(panelFile, { visible: true }); await flush()
+  assert.equal(m.state.searchItems.value.length, 0)
+  m.state.filterCatalog('张三')
+  assert.equal(m.state.searchItems.value.length, 0)
+  m.state.searchCategory.value = 'PERSON'
+  m.state.filterCatalog('   ')
+  assert.equal(m.state.searchItems.value.length, 0)
+  m.state.filterCatalog('张三')
+  assert.equal(m.state.matchingSearchItems.value.length, 350)
+  assert.equal(m.state.searchItems.value.length, 20)
+  assert.match(m.state.searchHint.value, /350.*20.*缩小范围/)
+  m.state.filterCatalog('张三349')
+  assert.deepEqual(m.state.searchItems.value.map(row => row.savedValue), ['349'])
+  m.state.updateSelectedItems([m.state.itemKey(items[349])])
+  m.state.searchCategory.value = 'EQUIPMENT'
+  assert.equal(m.state.conditions.value.length, 1)
+  assert.equal(m.state.searchItems.value.length, 0)
+  assert.match(m.state.searchHint.value, /没有此类/)
+  m.state.searchCategory.value = 'PERSON'
+  m.state.filterCatalog('不存在的姓名')
+  assert.match(m.state.searchHint.value, /没有匹配/)
+  m.state.resetConditions()
+  assert.equal(m.state.searchCategory.value, undefined)
+  assert.equal(m.state.searchItems.value.length, 0)
+  m.unmount()
+})
+
+test('duplicate person occurrences collapse without merging namesakes or signature identities', async () => {
+  const person = { ...item(1), category: 'PERSON', evidenceKey: 'PERSON:EMPLOYEE:actor:7', label: '实际操作人', savedValue: '7', displayValue: '张三' }
+  const duplicate = { ...person, sourceRef: 'event:another' }
+  const namesake = { ...person, evidenceKey: 'PERSON:EMPLOYEE:actor:8', savedValue: '8' }
+  const signature = { ...person, evidenceKey: 'PERSON:SYSTEM_USER:signature:7', label: '提交签名人' }
+  const items = [person, duplicate, namesake, signature]
+  const e = environment({ catalog: () => catalog(items) })
+  const m = e.mount(panelFile, { visible: true }); await flush()
+  m.state.searchCategory.value = 'PERSON'
+  m.state.filterCatalog('张三')
+  assert.equal(m.state.searchItems.value.length, 3)
+  assert.equal(m.state.catalog.value.items.length, 4)
+  m.state.addConditionFromItem(duplicate)
+  m.state.addConditionFromItem(person)
+  assert.equal(m.state.conditions.value.length, 1)
+  assert.equal(m.state.searchItems.value[0].sourceRef, duplicate.sourceRef)
+  await m.state.runQuery()
+  assert.equal(e.calls.query[0].conditions[0].evidenceKey, person.evidenceKey)
+  assert.equal(e.calls.query[0].conditions[0].value, '7')
+  m.unmount()
+})
+
+
+test('equipment choices collapse repeated uses while production and inspection stay separate', async () => {
+  const device = { ...item(1), category: 'EQUIPMENT', evidenceKey: 'EQUIPMENT:PRODUCTION:deviceId:7', label: '生产设备', savedValue: '7', displayValue: '气密测试仪' }
+  const repeated = Array.from({ length: 200 }, (_, i) => ({ ...device, sourceRef: `event:${i}` }))
+  const pqc = { ...device, evidenceKey: 'EQUIPMENT:PQC:selectedEquipmentId:7', label: '检验设备' }
+  const e = environment({ catalog: () => catalog([...repeated, pqc]) })
+  const m = e.mount(panelFile, { visible: true }); await flush()
+  m.state.searchCategory.value = 'EQUIPMENT'
+  m.state.filterCatalog('气密')
+  assert.equal(m.state.searchItems.value.length, 2)
+  m.state.updateSelectedItems(m.state.searchItems.value.map(m.state.itemKey))
+  await m.state.runQuery()
+  assert.deepEqual(e.calls.query[0].conditions.map(row => row.evidenceKey), [device.evidenceKey, pqc.evidenceKey])
   m.unmount()
 })

@@ -46,6 +46,7 @@ const rows = ref<Record<string, any>[]>([])
 const total = ref(0), loading = ref(false), queried = ref(false), error = ref('')
 const detail = ref<Record<string, any>>(), detailVisible = ref(false)
 const columnLabels: Record<string, string> = {
+  requestId: '申请编号', businessFileId: '业务文件编号', eventKey: '事件标识',
   id: '记录编号', eventId: '事件编号', eventNo: '事件单号', operationId: '操作编号',
   operationType: '操作类型', eventType: '事件类型', actionName: '操作名称', action: '操作内容',
   content: '内容', summary: '摘要', reason: '操作原因',

@@ -13,6 +13,16 @@ function mount(props,api){
  new Function('exports','require',ts.transpileModule(script.content,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(exports,id=>{
   if(id==='vue')return vue
   if(id==='@/api/dcc/registrationCertificate/changeConfirmations')return api
+  if(id==='../shared/dateTimeDisplay'){
+   const businessTime={}
+   new Function('exports',ts.transpileModule(fs.readFileSync('src/utils/businessTime.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(businessTime)
+   const display={}
+   new Function('exports','require',ts.transpileModule(fs.readFileSync('src/views/dcc/registration-certificate/shared/dateTimeDisplay.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(display,name=>{
+    if(name==='@/utils/businessTime')return businessTime
+    throw Error('unexpected date display import '+name)
+   })
+   return display
+  }
   throw Error('unexpected import '+id)
  })
  exports.default.render=()=>vue.h('section')

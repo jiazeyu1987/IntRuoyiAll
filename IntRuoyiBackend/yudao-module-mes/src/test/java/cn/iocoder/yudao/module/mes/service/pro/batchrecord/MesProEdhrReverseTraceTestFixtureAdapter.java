@@ -35,7 +35,7 @@ final class MesProEdhrReverseTraceTestFixtureAdapter implements MesProEdhrRevers
     }
 
     @Override
-    public MesProEdhrReverseTraceSourceAdapter newReadSession() {
+    public MesProEdhrReverseTraceSourceAdapter newReadSession(MesProEdhrReverseTraceReadSession requestSession) {
         // This fixture has no persisted reads or mutable cache.
         return this;
     }

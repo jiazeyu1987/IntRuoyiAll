@@ -228,6 +228,7 @@ class DccRegistrationCertificateBusinessEventNotificationTest {
                         "eventTitle", eventType,
                         "productName", "一次性使用无菌导管",
                         "certificateNo", "NMPA-001",
+                        "certificateNumberLabel", "注册证号",
                         "effectiveDate", "2026-01-01",
                         "expiryDate", "2031-01-01"));
     }

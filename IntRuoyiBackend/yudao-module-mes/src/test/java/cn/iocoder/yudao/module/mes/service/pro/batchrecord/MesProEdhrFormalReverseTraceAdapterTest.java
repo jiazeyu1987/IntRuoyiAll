@@ -224,7 +224,7 @@ class MesProEdhrFormalReverseTraceAdapterTest {
         when(eventMapper.selectProductionSubmitsByIds(List.of(5001L)))
                 .thenReturn(List.of(new MesProProcessPoolEventDO().setId(5001L).setDeviceId(77L)
                         .setActualEmployeeId(11L).setSignatureUserId(12L).setServerSubmitTime(batch.getUpdateTime())
-                        .setRawPayload("{\"selectedDevices\":[{\"deviceId\":78,\"deviceCode\":\"P-78\"},{\"deviceId\":79,\"deviceCode\":\"P-79\"}],\"deviceParameterReadings\":[{\"parameterCode\":\"TEMP\",\"value\":32}]}")));
+                        .setRawPayload("{\"signatureIdentityDomain\":\"SYSTEM_USER\",\"selectedDevices\":[{\"deviceId\":78,\"deviceCode\":\"P-78\"},{\"deviceId\":79,\"deviceCode\":\"P-79\"}],\"deviceParameterReadings\":[{\"parameterCode\":\"TEMP\",\"value\":32}]}")));
         when(originMapper.selectListByBatchExecutionId(batch.getId())).thenReturn(List.of(
                 new MesProEdhrBatchExecutionOriginDO().setBatchExecutionId(batch.getId()).setTenantId(1L)
                         .setActiveOrderId(6001L).setWorkOrderId(batch.getWorkOrderId()).setCompletionBackfillReceiptId(8101L)));
@@ -256,11 +256,43 @@ class MesProEdhrFormalReverseTraceAdapterTest {
         org.junit.jupiter.api.Assertions.assertFalse(adapter(Category.EQUIPMENT).evaluate(batch, List.of(condition("EQUIPMENT:PRODUCTION:deviceId:77", "EQ", 77))).matches().get(0).matched());
         assertTrue(adapter(Category.EQUIPMENT).evaluate(batch, List.of(condition("EQUIPMENT:PRODUCTION:deviceId:78", "EQ", 78))).matches().get(0).matched());
         assertTrue(adapter(Category.EQUIPMENT).evaluate(batch, List.of(condition("EQUIPMENT:PRODUCTION:deviceId:79", "EQ", 79))).matches().get(0).matched());
-        assertTrue(adapter(Category.PERSON).evaluate(batch, List.of(condition("PERSON:EMPLOYEE:actualEmployeeId:11", "EQ", 11))).matches().get(0).matched());
+        assertTrue(adapter(Category.PERSON).evaluate(batch, List.of(condition("PERSON:SYSTEM_USER:actualEmployeeId:11", "EQ", 11))).matches().get(0).matched());
         assertTrue(adapter(Category.PERSON).evaluate(batch, List.of(condition("PERSON:SYSTEM_USER:signatureUserId:12", "EQ", 12))).matches().get(0).matched());
         assertTrue(adapter(Category.PERSON).evaluate(batch, List.of(condition("PERSON:SYSTEM_USER:PRODUCTION_REVIEW:31", "EQ", 31))).matches().get(0).matched());
         assertTrue(adapter(Category.PERSON).evaluate(batch, List.of(condition("PERSON:SYSTEM_USER:PQC_RELEASE:41", "EQ", 41))).matches().get(0).matched());
         assertTrue(adapter(Category.PERSON).evaluate(batch, List.of(condition("PERSON:SYSTEM_USER:LISTING_RELEASE_APPROVER:43", "EQ", 43))).matches().get(0).matched());
+    }
+
+    @Test
+    void employeeProfileDomainIsPreservedForBothProductionPeople() {
+        stubPersonEvent("{\"signatureIdentityDomain\":\"MES_EMPLOYEE_PROFILE\"}");
+        var catalog = adapter(Category.PERSON).readCatalog(batch);
+        assertTrue(catalog.items().stream().anyMatch(item ->
+                "PERSON:MES_EMPLOYEE_PROFILE:actualEmployeeId:11".equals(item.getEvidenceKey())));
+        assertTrue(catalog.items().stream().anyMatch(item ->
+                "PERSON:MES_EMPLOYEE_PROFILE:signatureUserId:11".equals(item.getEvidenceKey())));
+        assertTrue(catalog.items().stream().noneMatch(item ->
+                "PERSON:SYSTEM_USER:actualEmployeeId:11".equals(item.getEvidenceKey())));
+    }
+
+    @Test
+    void productionPersonWithoutIdentityDomainIsRejected() {
+        stubPersonEvent("{}");
+        assertTrue(assertThrows(IllegalStateException.class, () -> adapter(Category.PERSON).readCatalog(batch))
+                .getMessage().startsWith("SOURCE_MISSING:"));
+    }
+
+    @Test
+    void productionPersonWithUnknownIdentityDomainIsRejected() {
+        stubPersonEvent("{\"signatureIdentityDomain\":\"UNKNOWN\"}");
+        assertTrue(assertThrows(IllegalStateException.class, () -> adapter(Category.PERSON).readCatalog(batch))
+                .getMessage().startsWith("SOURCE_CONFLICT:"));
+    }
+
+    private void stubPersonEvent(String payload) {
+        stubEvent(payload);
+        frozenProductionEvents.get(0).setActualEmployeeId(11L).setSignatureUserId(11L);
+        stubReceipt("{\"allocations\":[{\"eventId\":5001}]}");
     }
 
     @Test
@@ -304,7 +336,7 @@ class MesProEdhrFormalReverseTraceAdapterTest {
         var adapter = adapter(Category.PERSON);
 
         assertTrue(adapter.evaluate(batch,
-                List.of(condition("PERSON:EMPLOYEE:PQC_OPERATOR:21", "EQ", 21))).matches().get(0).matched());
+                List.of(condition("PERSON:SYSTEM_USER:PQC_OPERATOR:21", "EQ", 21))).matches().get(0).matched());
         assertTrue(adapter.evaluate(batch,
                 List.of(condition("PERSON:SYSTEM_USER:PQC_SIGNATURE:21", "EQ", 21))).matches().get(0).matched());
         org.mockito.Mockito.verify(pqcRecordMapper, org.mockito.Mockito.never())

@@ -40,6 +40,7 @@ export interface ReverseTraceCatalogItem {
   label?: string
   valueType?: string
   savedValue?: string
+  displayValue?: string
   unit?: string
   qualifiers?: Record<string, string>
   allowedOperators?: string[]

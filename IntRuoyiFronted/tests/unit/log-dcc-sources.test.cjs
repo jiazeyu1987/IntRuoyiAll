@@ -29,7 +29,8 @@ function setup(response) {
 }
 test('DCC sources are independent of GxP switch and component loads lazily', () => {
   const { sources, find } = setup([])
-  assert.equal(sources.length, 6)
+  assert.equal(sources.length, 7)
+  assert.deepEqual(Array.from(find('certificate-download-audit').permissions), ['system:operate-log:query'])
   assert.ok(sources.every(s => !s.audit))
   assert.equal(typeof find('dcc').component.loader, 'function')
 })

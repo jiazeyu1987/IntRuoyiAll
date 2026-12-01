@@ -133,7 +133,7 @@ class MesProEdhrFormalReverseTraceAdapterR3Test {
     }
 
     private String payload(int value, int device) {
-        return JsonUtils.toJsonString(Map.of("deviceParameterReadings", List.of(Map.of(
+        return JsonUtils.toJsonString(Map.of("signatureIdentityDomain", "SYSTEM_USER", "deviceParameterReadings", List.of(Map.of(
                 "parameterCode", "TEMP", "value", value, "deviceId", device, "unit", "C")),
                 "selectedDevices", List.of(Map.of("deviceId", device, "deviceCode", "D" + device))));
     }

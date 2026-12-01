@@ -378,7 +378,7 @@ public class DccRegistrationCertificateRenewalService {
         businessEventNotifier.notifyRenewalCandidateUploaded(
                 command.tenantId(), certificate.getOwnerCompanyId(), certificate.getId(), renewalVersion.getId(),
                 command.actorId(), command.idempotencyKey(), renewalSnapshot.getProductName(),
-                renewalVersion.getCertificateNo(), renewalVersion.getEffectiveDate(), renewalVersion.getExpiryDate(),
+                DccRegistrationCertificateBusinessEventNotifier.notificationNumber(renewalSnapshot.getFactsJson()), renewalVersion.getEffectiveDate(), renewalVersion.getExpiryDate(),
                 cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
                         renewalSnapshot.getFactsJson()).getCertificateType());
         if (ceRenewal || !command.effectiveDate().isAfter(businessClock.businessDate())) {

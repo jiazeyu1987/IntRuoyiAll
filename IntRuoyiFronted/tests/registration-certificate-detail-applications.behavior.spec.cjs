@@ -76,20 +76,25 @@ const source = read('src/views/dcc/registration-certificate/detail/index.vue').s
 const ast = ts.createSourceFile('detail.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
 const loader = ast.statements.find(statement => ts.isVariableStatement(statement) &&
   statement.declarationList.declarations.some(declaration => declaration.name.getText(ast) === 'loadDetail'))
+const loadVersion = ast.statements.find(statement => ts.isVariableStatement(statement) &&
+  statement.declarationList.declarations.some(declaration => declaration.name.getText(ast) === 'detailLoadVersion'))
 const watcher = ast.statements.find(statement => ts.isExpressionStatement(statement) &&
   ts.isCallExpression(statement.expression) && statement.expression.expression.getText(ast) === 'watch')
-assert.ok(loader && watcher)
+assert.ok(loader && loadVersion && watcher)
 const tick = async () => { await vue.nextTick(); await new Promise(resolve => setImmediate(resolve)) }
 
 test('cached approval material loads formal detail on query removal, isolates other paths and late results', async () => {
-  const route = vue.reactive({ path: '/detail/1', fullPath: '/detail/1?requestId=9', query: { requestId: '9', processInstanceId: 'p' } })
+  const route = vue.reactive({ path: '/detail/1', params: { id: '1' }, fullPath: '/detail/1?requestId=9', query: { requestId: '9', processInstanceId: 'p' } })
   const props = vue.reactive({})
   const refs = Object.fromEntries(['routeIdentityError', 'accessRequestCertificateId', 'detail', 'history',
-    'downloadAuthorizedFileIds', 'requestPendingFileIds', 'loading'].map(key => [key, vue.ref()]))
+    'downloadAuthorizedFileIds', 'requestPendingFileIds', 'loading', 'evidenceFileIds', 'loadError',
+    'previewDialogVisible', 'selectedPreviewSource'].map(key => [key, vue.ref()]))
   const calls = []
   let pending
   let failure
   const env = { ...refs, route, props, detailPagePath: '/detail/1', watch: vue.watch,
+    routeCertificateId: vue.computed(() => route.params.id),
+    accessRequestId: vue.computed(() => route.query.accessRequestId),
     approvalRequestId: vue.computed(() => route.query.requestId),
     approvalProcessInstanceId: vue.computed(() => route.query.processInstanceId),
     invalidRoute: vue.ref(false), detailVersionId: vue.computed(() => route.query.versionId),
@@ -102,7 +107,7 @@ test('cached approval material loads formal detail on query removal, isolates ot
     getRegistrationCertificateHistory: async () => [], loadDownloadGrantStatuses: async () => {}
   }
   const scope = vue.effectScope()
-  scope.run(() => Function(...Object.keys(env), compile(loader.getText(ast) + '\n' + watcher.getText(ast)))(...Object.values(env)))
+  scope.run(() => Function(...Object.keys(env), compile(loadVersion.getText(ast) + '\n' + loader.getText(ast) + '\n' + watcher.getText(ast)))(...Object.values(env)))
   try {
     await tick()
     assert.equal(calls.length, 0, 'approval material does not request formal detail')
@@ -130,7 +135,7 @@ test('cached approval material loads formal detail on query removal, isolates ot
     route.query = { versionId: 'denied' }; route.fullPath = '/detail/1?versionId=denied'
     await tick()
     assert.equal(refs.detail.value, undefined)
-    assert.match(refs.routeIdentityError.value, /无权访问该注册证/)
+    assert.match(refs.loadError.value, /无权访问该注册证/)
     assert.equal(refs.loading.value, false)
   } finally { scope.stop() }
 })

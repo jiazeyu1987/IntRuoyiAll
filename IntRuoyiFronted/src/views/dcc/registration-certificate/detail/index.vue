@@ -30,7 +30,7 @@
       <HistoricalApprovalDateSupplement :detail="detail" @saved="loadDetail" @preview="openAttachmentPreview" />
       <el-form label-width="140px"><FactsFields :model-value="parseFacts(detail.factsJson)" :visual-state="detail.visualState" :historical-record="detail.status === 'OLD'" readonly/></el-form>
       <ProductBindings v-if="parseFacts(detail.factsJson).ownProduct" :certificate-id="detail.certificateId" :row-version="detail.rowVersion" :products="parseFacts(detail.factsJson).projectProducts ?? []" :editable="detail.status === 'CURRENT' && !detail.hasPendingChange && !detail.hasPendingRenewal" @saved="loadDetail"/>
-      <EvidencePanel :certificate-id="detail.certificateId" :version-id="detail.versionId" :authorized-file-ids="downloadAuthorizedFileIds" :pending-file-ids="requestPendingFileIds" @files-loaded="handleEvidenceFilesLoaded" @preview="openAttachmentPreview" @download="downloadAttachment" @request-download="openDownloadRequest"/>
+      <EvidencePanel :certificate-id="detail.certificateId" :version-id="detail.versionId" :authorized-file-ids="downloadAuthorizedFileIds" :pending-file-ids="requestPendingFileIds" :downloading-file-id="downloadingBusinessFileId" @files-loaded="handleEvidenceFilesLoaded" @preview="openAttachmentPreview" @download="downloadAttachment" @request-download="openDownloadRequest"/>
       <SupportingDocumentPanel v-if="detail.status === 'CURRENT'" :certificate-id="detail.certificateId" :version-id="detail.versionId" :certificate-type="parseFacts(detail.factsJson).certificateType" :visual-state="detail.visualState" @uploaded="loadDetail" />
       <el-descriptions :column="detailDescriptionColumns" border>
         <el-descriptions-item label="版本号">第 {{ detail.versionNo }} 版</el-descriptions-item>
@@ -76,6 +76,7 @@
                 link
                 type="primary"
                 data-testid="registration-certificate-detail-attachment-download"
+                :disabled="!!downloadingBusinessFileId"
                 :loading="isAttachmentDownloading(detail.registrationFileId)"
                 @click="downloadAttachment(detail.registrationFileId)"
               >
@@ -249,6 +250,7 @@
                   link
                   type="primary"
                   data-testid="registration-certificate-renewal-attachment-download"
+                  :disabled="!!downloadingBusinessFileId"
                   :loading="isAttachmentDownloading(item.businessFileId)"
                   @click="downloadAttachment(item.businessFileId)"
                 >
@@ -335,6 +337,7 @@
                   link
                   type="primary"
                   data-testid="registration-certificate-change-attachment-download"
+                  :disabled="!!downloadingBusinessFileId"
                   :loading="isAttachmentDownloading(item.businessFileId)"
                   @click="downloadAttachment(item.businessFileId)"
                 >
@@ -606,6 +609,7 @@ const resolveAttachmentDownloadError = (error: unknown) => {
 }
 
 const downloadAttachment = async (businessFileId: number | string) => {
+  if (downloadingBusinessFileId.value) return
   attachmentActionError.value = ''
   downloadingBusinessFileId.value = String(businessFileId)
   try {
@@ -623,7 +627,11 @@ const downloadAttachment = async (businessFileId: number | string) => {
       expired
     })
     downloadByData(result.blob, savedFileName, result.blob.type || 'application/octet-stream')
-    await loadDownloadGrantStatuses(detailLoadVersion)
+    try {
+      await loadDownloadGrantStatuses(detailLoadVersion)
+    } catch (error) {
+      attachmentActionError.value = '已向浏览器发起文件保存，但下载授权状态刷新失败。请检查浏览器下载记录并刷新页面：' + resolveRegistrationCertificateUserMessage(error, '无法刷新下载授权状态')
+    }
   } catch (error) {
     attachmentActionError.value = resolveAttachmentDownloadError(error)
   } finally {
@@ -756,7 +764,6 @@ const resolveCertificateIdForDetail = async () => {
 }
 
 const loadDetail = async () => {
-  if (route.path !== detailPagePath) return
   const version = ++detailLoadVersion
   detail.value = undefined
   history.value = []
@@ -767,14 +774,9 @@ const loadDetail = async () => {
   selectedPreviewSource.value = null
   downloadAuthorizedFileIds.value = new Set()
   requestPendingFileIds.value = new Set()
-  if(approvalRequestId.value && approvalProcessInstanceId.value)return
   routeIdentityError.value = ''
   accessRequestCertificateId.value = ''
-  detail.value = undefined
-  history.value = []
-  downloadAuthorizedFileIds.value = new Set()
-  requestPendingFileIds.value = new Set()
-  loading.value = false
+  if (route.path !== detailPagePath) return
   if (approvalRequestId.value && approvalProcessInstanceId.value) return
   if (invalidRoute.value) return
   const versionId = detailVersionId.value
@@ -800,7 +802,7 @@ const loadDetail = async () => {
   }
 }
 
-watch([routeCertificateId, accessRequestId, detailVersionId, approvalRequestId, approvalProcessInstanceId], loadDetail, { immediate: true })
+watch([() => route.path, routeCertificateId, accessRequestId, detailVersionId, approvalRequestId, approvalProcessInstanceId], loadDetail, { immediate: true })
 onActivated(() => {
   if (!loading.value) void loadDetail()
 })

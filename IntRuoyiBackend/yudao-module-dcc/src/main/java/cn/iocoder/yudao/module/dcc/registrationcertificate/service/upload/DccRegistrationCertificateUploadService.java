@@ -246,7 +246,7 @@ public class DccRegistrationCertificateUploadService {
         DccRegistrationCertificateSnapshotDO snapshot = requireFormalizedSnapshot(tenantId, version);
         businessEventNotifier.notifyNewCertificateFormalized(
                 tenantId, request.getOwnerCompanyId(), request.getCertificateId(), version.getId(),
-                approverId, approvalKey, snapshot.getProductName(), version.getCertificateNo(),
+                approverId, approvalKey, snapshot.getProductName(), DccRegistrationCertificateBusinessEventNotifier.notificationNumber(snapshot.getFactsJson()),
                 version.getEffectiveDate(), version.getExpiryDate(),
                 cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
                         snapshot.getFactsJson()).getCertificateType(),

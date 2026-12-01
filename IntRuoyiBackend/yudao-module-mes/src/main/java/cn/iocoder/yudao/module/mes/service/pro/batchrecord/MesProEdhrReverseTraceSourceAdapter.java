@@ -20,7 +20,7 @@ public interface MesProEdhrReverseTraceSourceAdapter {
     boolean supports(String evidenceKey);
 
     /** A reader owned by one request; no evidence is retained across requests. */
-    MesProEdhrReverseTraceSourceAdapter newReadSession();
+    MesProEdhrReverseTraceSourceAdapter newReadSession(MesProEdhrReverseTraceReadSession requestSession);
 
     CatalogResult readCatalog(MesProEdhrBatchExecutionDO batch);
 

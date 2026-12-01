@@ -197,6 +197,7 @@ public final class MesProEdhrReverseTraceModels {
         private String label;
         private String valueType;
         private String savedValue;
+        private String displayValue;
         private String unit;
         private String lowerLimit;
         private String upperLimit;

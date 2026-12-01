@@ -34,6 +34,13 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 class DccRegistrationCertificateBusinessEventNotifierTest {
+    @org.junit.jupiter.api.Test
+    void fdaNotificationUsesKpNumberInsteadOfCertificateNumber() {
+        org.junit.jupiter.api.Assertions.assertEquals("K123456",
+                DccRegistrationCertificateBusinessEventNotifier.notificationNumber(
+                        "{\"certificateType\":\"FDA\",\"kpNumber\":\"K123456\",\"certificateNo\":\"WRONG\"}"));
+    }
+
 
     private final DccRegistrationCertificateBusinessEventNotificationConfigService configService =
             mock(DccRegistrationCertificateBusinessEventNotificationConfigService.class);
@@ -132,9 +139,9 @@ class DccRegistrationCertificateBusinessEventNotifierTest {
         for (int i = 0; i < titles.size(); i++) {
             var params = captor.getAllValues().get(i).detailParams();
             assertEquals(typeName, params.get("certificateTypeName"));
-            assertEquals("产品《产品》的" + typeName + titles.get(i) + "。注册证号：REG-001，生效日期：证件未载明，有效期至：不适用。",
+            assertEquals("产品《产品》的" + typeName + titles.get(i) + "。" + ("FDA".equals(type) ? "K/P号" : "注册证号") + "：REG-001，生效日期：证件未载明，有效期至：不适用。",
                     cn.hutool.core.util.StrUtil.format(
-                            "产品《{productName}》的{certificateTypeName}{eventTitle}。注册证号：{certificateNo}，生效日期：{effectiveDate}，有效期至：{expiryDate}。", params));
+                            "产品《{productName}》的{certificateTypeName}{eventTitle}。{certificateNumberLabel}：{certificateNo}，生效日期：{effectiveDate}，有效期至：{expiryDate}。", params));
         }
     }
 

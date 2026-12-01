@@ -41,7 +41,7 @@ class MesProEdhrFormalReverseTraceCatalogOccurrenceTest {
     @Test
     void requestSessionReadsEvidenceOnceAndNextRequestRevalidatesPersistedSource() {
         var fixture = new Fixture(materialPayload(2));
-        var reader = fixture.adapter.newReadSession();
+        var reader = fixture.adapter.newReadSession(new MesProEdhrReverseTraceReadSession());
         var catalog = reader.readCatalog(fixture.batch);
         var item = catalog.items().get(0);
         var condition = new Condition().setConditionId("C1").setEvidenceKey(item.getEvidenceKey())
@@ -54,13 +54,13 @@ class MesProEdhrFormalReverseTraceCatalogOccurrenceTest {
         org.mockito.Mockito.verify(fixture.traceMapper, org.mockito.Mockito.times(1)).selectListByBatchExecutionId(fixture.batch.getId());
 
         when(fixture.traceMapper.selectListByBatchExecutionId(fixture.batch.getId())).thenReturn(List.of());
-        assertThrows(IllegalStateException.class, () -> fixture.adapter.newReadSession().readCatalog(fixture.batch));
+        assertThrows(IllegalStateException.class, () -> fixture.adapter.newReadSession(new MesProEdhrReverseTraceReadSession()).readCatalog(fixture.batch));
     }
 
     @Test
     void requestSessionCannotReuseSameBatchIdAcrossTenants() {
         var fixture = new Fixture(materialPayload(2));
-        var reader = fixture.adapter.newReadSession();
+        var reader = fixture.adapter.newReadSession(new MesProEdhrReverseTraceReadSession());
         reader.readCatalog(fixture.batch);
         var otherTenant = new MesProEdhrBatchExecutionDO().setId(fixture.batch.getId()).setTenantId(2L);
         assertThrows(IllegalStateException.class, () -> reader.readCatalog(otherTenant));
