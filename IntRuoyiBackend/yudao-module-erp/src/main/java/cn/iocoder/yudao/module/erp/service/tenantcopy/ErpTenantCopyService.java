@@ -106,7 +106,8 @@ public class ErpTenantCopyService {
         for (String table : checked) {
             if (!table.matches("[a-z_]+")) throw new IllegalStateException("无效的ERP表名");
             // InnoDB next-key locks also stop manual writes racing the empty-target check.
-            if (!jdbc.queryForList("SELECT id FROM " + table + " WHERE tenant_id=? LIMIT 1" + (copy ? " FOR UPDATE" : ""), target).isEmpty())
+            // Some ERP history tables use composite keys and have no id column.
+            if (!jdbc.queryForList("SELECT 1 FROM " + table + " WHERE tenant_id=? LIMIT 1" + (copy ? " FOR UPDATE" : ""), target).isEmpty())
                 throw new IllegalStateException("目标租户已有数据或同步历史，不能复制: " + table);
         }
     }

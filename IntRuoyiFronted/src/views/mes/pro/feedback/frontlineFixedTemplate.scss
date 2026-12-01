@@ -403,6 +403,14 @@
   cursor: pointer;
 }
 
+.frontline-production-stage .frontline-production-process-current {
+  color: #000;
+
+  &.is-quantity-complete {
+    color: #15805f;
+  }
+}
+
 .frontline-production-process-submitted {
   display: flex;
   max-width: 100%;
@@ -413,7 +421,7 @@
 }
 
 .frontline-production-process-submitted span {
-  color: var(--frontline-muted);
+  color: inherit;
   font-size: 20px;
   font-weight: 400;
   line-height: 1;
@@ -422,7 +430,7 @@
 .frontline-production-process-submitted strong {
   min-width: 0;
   overflow: hidden;
-  color: var(--frontline-ink);
+  color: inherit;
   font-size: 20px;
   font-weight: 600;
   line-height: 1;
@@ -2076,12 +2084,49 @@
   padding: 16px 20px 12px;
   border-bottom: 1px solid rgba(139, 181, 159, 0.42);
 
+  &.has-regulation {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    overflow-wrap: anywhere;
+
+    .frontline-pqc-fact-dialog__close {
+      justify-self: end;
+    }
+
+    @media (max-width: 600px) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      row-gap: 8px;
+
+      .frontline-pqc-fact-dialog__close {
+        grid-area: 1 / 2;
+      }
+      .frontline-pqc-fact-dialog__regulation {
+        grid-column: 1 / -1;
+        text-align: left;
+      }
+    }
+  }
+
   h3 {
     margin: 6px 0 0;
     color: #111a15;
     font-size: 26px;
     font-weight: 600;
     line-height: 1.05;
+  }
+}
+
+.frontline-pqc-fact-dialog__regulation {
+  display: grid;
+  align-self: center;
+  gap: 3px;
+  color: #15815f;
+  font-size: 14px;
+  text-align: center;
+
+  strong {
+    color: #111a15;
+    font-size: 20px;
   }
 }
 

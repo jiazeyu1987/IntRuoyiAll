@@ -946,6 +946,7 @@
           name="materials"
           data-team-leader-active-order-detail-material-tab
         >
+          <slot name="pick-source"></slot>
           <div
             v-if="pickListDocuments.length"
             class="team-leader-workbench__pick-list-documents"
@@ -957,7 +958,7 @@
               class="team-leader-workbench__pick-list-document order-document"
               data-active-order-pick-list-document
             >
-              <h3>生产领料单</h3>
+              <h3>{{ document.documentStatus === 'MANUAL_CONFIRMED' ? '组长手工领料记录' : '生产领料单' }}</h3>
               <div class="team-leader-workbench__pick-list-head order-document__description">
                 <div>
                   <span>生产领料单号：</span>
@@ -965,7 +966,7 @@
                     v-for="link in renderActiveOrderDocumentLinks([document.billNo], [document.id], 'pick')"
                     :key="link.key"
                   >
-                    <el-button v-if="canOpenActiveOrderDocument(link)" link type="primary" :disabled="handoffReadOnly" @click="openActiveOrderDocument(link)">
+                    <el-button v-if="document.documentStatus !== 'MANUAL_CONFIRMED' && canOpenActiveOrderDocument(link)" link type="primary" :disabled="handoffReadOnly" @click="openActiveOrderDocument(link)">
                       {{ link.no }}
                     </el-button>
                     <span v-else>{{ link.no }}</span>
@@ -1017,7 +1018,7 @@
             </el-table>
             </section>
           </div>
-          <el-empty v-else :image-size="56" description="暂无领料单物料批号" />
+          <el-empty v-else-if="!$slots['pick-source']" :image-size="56" description="暂无领料单物料批号" />
         </el-tab-pane>
         <el-tab-pane
           v-if="displayMode === 'full' && replenishmentMaterials.length > 0"

@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Map;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.OrderPickSelection;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_ACTIVE_ORDER_NOT_EXISTS;
@@ -20,7 +21,7 @@ public class ActiveOrderSnapshotResolver {
     private static final String SNAPSHOT_SELECT = "id AS activeOrderId, work_order_id AS workOrderId, "
             + "route_id AS routeId, route_version_id AS routeVersionId, "
             + "dcc_project_code_id AS dccProjectCodeId, qa_regulation_id AS qaRegulationId, "
-            + "qa_regulation_version_id AS qaRegulationVersionId";
+            + "qa_regulation_version_id AS qaRegulationVersionId, pick_selection_json AS pickSelectionJson";
 
     private final MesProcessPoolActiveOrderMapper activeOrderMapper;
 
@@ -57,7 +58,7 @@ public class ActiveOrderSnapshotResolver {
         Long qaRegulationVersionId = requireLong(row, "qaRegulationVersionId",
                 QA_INSPECTION_REGULATION_SNAPSHOT_INVALID, "activeOrderId=" + activeOrderId);
         return new ActiveOrderSnapshot(resolvedActiveOrderId, workOrderId, routeId, routeVersionId,
-                dccProjectCodeId, qaRegulationId, qaRegulationVersionId);
+                dccProjectCodeId, qaRegulationId, qaRegulationVersionId, (String) row.get("pickSelectionJson"));
     }
 
     public ActiveOrderSnapshot requireFormalSource(Long activeOrderId) {
@@ -77,7 +78,17 @@ public class ActiveOrderSnapshotResolver {
                 requirePositive(activeOrder.getQaRegulationId(), QA_INSPECTION_REGULATION_SNAPSHOT_INVALID,
                         "activeOrderId=" + activeOrderId),
                 requirePositive(activeOrder.getQaRegulationVersionId(), QA_INSPECTION_REGULATION_SNAPSHOT_INVALID,
-                        "activeOrderId=" + activeOrderId));
+                        "activeOrderId=" + activeOrderId), activeOrder.getPickSelectionJson());
+    }
+
+    public void markPickReferenced(Long id) {
+        activeOrderMapper.markPickReferenced(id);
+    }
+
+    public OrderPickSelection lockPickSelection(Long id) {
+        var order = activeOrderMapper.selectByIdForUpdate(id);
+        if (order == null) throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_NOT_EXISTS,id);
+        return OrderPickSelection.read(order.getPickSelectionJson());
     }
 
     private static Long requireLong(Map<String, Object> row, String key, ErrorCode errorCode, Object detail) {
@@ -101,6 +112,10 @@ public class ActiveOrderSnapshotResolver {
                                       Long routeVersionId,
                                       Long dccProjectCodeId,
                                       Long qaRegulationId,
-                                      Long qaRegulationVersionId) {
+                                      Long qaRegulationVersionId, String pickSelectionJson) {
+        public ActiveOrderSnapshot(Long activeOrderId, Long workOrderId, Long routeId, Long routeVersionId,
+                Long dccProjectCodeId, Long qaRegulationId, Long qaRegulationVersionId) {
+            this(activeOrderId, workOrderId, routeId, routeVersionId, dccProjectCodeId, qaRegulationId, qaRegulationVersionId, null);
+        }
     }
 }

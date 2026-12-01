@@ -9,6 +9,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
 
 @Schema(description = "管理后台 - 生产组长活跃订单工序提交详情 Response VO")
 @Data
@@ -41,6 +43,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
     private PqcProductionReleaseSummary pqcProductionRelease;
     private ReworkSourceDetail reworkSource;
     private List<OperationFact> operationFacts;
+    /** Released formal batch-record cell corrections projected onto this detached view. */
+    private Map<String,Object> releasedFormCorrections = new LinkedHashMap<>();
 
 
     @Data

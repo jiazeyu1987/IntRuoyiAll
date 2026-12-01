@@ -13,14 +13,14 @@ public class MesReleasedAttachmentController {
     private final MesReleasedAttachmentService service;
     @GetMapping("/attachment-versions")
     @org.springframework.security.access.prepost.PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query')")
-    public CommonResult<List<MesReleasedAttachmentFileDO>> versions(@RequestParam Long batchId) {
+    public CommonResult<List<MesReleasedAttachmentFileDO>> versions(@RequestParam("batchId") Long batchId) {
         return success(service.versions(batchId));
     }
     @PostMapping("/attachment-upload")
     @org.springframework.security.access.prepost.PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query') and @ss.hasPermission('mes:pro-edhr-release:approve')")
-    public CommonResult<Boolean> upload(@RequestParam Long batchId, @RequestParam Long activeOrderId,
-            @RequestParam String categoryKey, @RequestParam Long sourceAttachmentId, @RequestParam Integer revision,
-            @RequestParam String reason, @RequestParam String password, @RequestParam MultipartFile file) throws IOException {
+    public CommonResult<Boolean> upload(@RequestParam("batchId") Long batchId, @RequestParam("activeOrderId") Long activeOrderId,
+            @RequestParam("categoryKey") String categoryKey, @RequestParam("sourceAttachmentId") Long sourceAttachmentId, @RequestParam("revision") Integer revision,
+            @RequestParam("reason") String reason, @RequestParam("password") String password, @RequestParam("file") MultipartFile file) throws IOException {
         service.upload(batchId, activeOrderId, categoryKey, sourceAttachmentId, revision, reason, password,
                 file.getOriginalFilename(), file.getContentType(), file.getBytes());
         return success(true);

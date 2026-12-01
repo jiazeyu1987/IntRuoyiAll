@@ -11,7 +11,6 @@ export const EDHR_APPROVAL_DETAIL_PATH = '/mes/pro/feedback/edhr-approval/detail
 export const EDHR_DEVIATION_DETAIL_PATH = '/mes/pro/feedback/edhr-deviation/detail'
 const EDHR_DEVIATION_LIST_PATH = '/mes/pro/feedback/edhr-deviation'
 export const PQC_PRODUCTION_RELEASE_PATH = '/mes/production-release/pqc'
-export const PRODUCTION_RELEASE_MENU_PATH = '/mes/pro/production-release/pqc'
 export const EDHR_FILL_CARRIER_FORM = 'FORM'
 export const EDHR_RECORD_CATEGORY_BATCH_RECORD = 'BATCH_RECORD'
 export const EDHR_FORM_SLOT_TYPE_MAIN = 'MAIN'
@@ -23,7 +22,6 @@ export const EDHR_WORK_TASK_NOTIFY_PATHS = new Set([
   EDHR_EXECUTION_FORM_PATH,
   EDHR_APPROVAL_DETAIL_PATH,
   PQC_PRODUCTION_RELEASE_PATH,
-  PRODUCTION_RELEASE_MENU_PATH,
   EDHR_DEVIATION_LIST_PATH,
   EDHR_DEVIATION_DETAIL_PATH,
   '/mes/pro/feedback/edhr-change',
@@ -195,14 +193,10 @@ const resolveTaskNavigationUrl = (item: EdhrWorkTaskRouteLike, origin: string) =
     if (normalizeTaskType(item.taskType) === 'PQC_PRODUCTION_RELEASE') {
       const applicationId = requireTaskIdentity(item.businessScopeId, '生产放行申请编号')
       if (item.businessScopeType !== 'RELEASE_APPLICATION' ||
-        ![PQC_PRODUCTION_RELEASE_PATH, PRODUCTION_RELEASE_MENU_PATH].includes(url.pathname) ||
+        url.pathname !== PQC_PRODUCTION_RELEASE_PATH ||
         url.searchParams.getAll('applicationId').length !== 1 || url.searchParams.get('applicationId') !== applicationId) {
         throw new Error('生产放行入口与正式申请身份不一致。')
       }
-    }
-    // Task action URLs must open the same route/tab as the production release menu.
-    if (url.pathname === PQC_PRODUCTION_RELEASE_PATH) {
-      url.pathname = PRODUCTION_RELEASE_MENU_PATH
     }
     return url
   }

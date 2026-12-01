@@ -49,7 +49,10 @@ class ErpTenantCopyTest {
         }
         for (String extra : List.of("erp_kingdee_sync_watermark", "erp_kingdee_sync_run", "mes_pro_schedule_order", "mes_pro_process_pool_active_order", "erp_native_history"))
             jdbc.execute("CREATE TABLE " + extra + " (id bigint AUTO_INCREMENT PRIMARY KEY,tenant_id bigint,deleted int DEFAULT 0)");
-        doReturn(List.of("erp_kingdee_sync_watermark", "erp_kingdee_sync_run", "erp_native_history"))
+        jdbc.execute("CREATE TABLE erp_kingdee_product_snapshot (tenant_id bigint NOT NULL,run_id bigint NOT NULL,"
+            + "stage varchar(8) NOT NULL,ordinal_no int NOT NULL,payload longtext NOT NULL,"
+            + "PRIMARY KEY (tenant_id,run_id,stage,ordinal_no))");
+        doReturn(List.of("erp_kingdee_sync_watermark", "erp_kingdee_sync_run", "erp_native_history", "erp_kingdee_product_snapshot"))
             .when(jdbc).queryForList(startsWith("SELECT TABLE_NAME FROM information_schema.COLUMNS"), eq(String.class));
         tenants = mock(TenantService.class);
         when(tenants.getTenant(anyLong())).thenAnswer(call -> new TenantDO().setId(call.getArgument(0))
@@ -111,6 +114,35 @@ class ErpTenantCopyTest {
         jdbc.update("INSERT INTO erp_native_history(tenant_id,deleted) VALUES(3,1)");
         assertTrue(assertThrows(IllegalStateException.class, () -> service.copy(2, 3)).getMessage().contains("已有数据"));
         assertEquals(0L, count("erp_product", 3));
+    }
+
+    @Test void compositeKeySnapshotsAllowEmptyTargetAndAreNotCopied() {
+        seedSales();
+        jdbc.update("INSERT INTO erp_kingdee_product_snapshot VALUES(2,100,'before',0,'{}'),(4,100,'before',0,'{}')");
+        var preview = service.preview(2, 3);
+        assertEquals(7L, preview.total());
+        assertFalse(preview.copied());
+        assertEquals(0L, count("erp_product", 3));
+        var result = service.copy(2, 3);
+        assertTrue(result.copied());
+        assertEquals(preview.total(), result.total());
+        assertEquals(1L, count("erp_sale_order_items", 3));
+        assertEquals(0L, count("erp_kingdee_product_snapshot", 3));
+        assertEquals(1L, count("erp_kingdee_product_snapshot", 2));
+        assertEquals(1L, count("erp_kingdee_product_snapshot", 4));
+    }
+
+    @Test void compositeKeySnapshotHistoryRejectsPreviewAndCopyWithoutWrites() {
+        seedSales();
+        jdbc.update("INSERT INTO erp_kingdee_product_snapshot VALUES(3,100,'before',0,'{}')");
+        assertTrue(assertThrows(IllegalStateException.class, () -> service.preview(2, 3))
+            .getMessage().contains("erp_kingdee_product_snapshot"));
+        assertTrue(assertThrows(IllegalStateException.class, () -> service.copy(2, 3))
+            .getMessage().contains("erp_kingdee_product_snapshot"));
+        for (var table : ErpTenantCopyCatalog.tables()) assertEquals(0L, count(table.table(), 3));
+        assertEquals(1L, count("erp_kingdee_product_snapshot", 3));
+        verify(sourceLock, times(2)).unlock();
+        verify(targetLock, times(2)).unlock();
     }
 
     @Test void rejectsAccountMismatchBeforeAnyWrites() {

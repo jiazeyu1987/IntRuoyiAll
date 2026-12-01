@@ -17,8 +17,8 @@ import static org.mockito.ArgumentMatchers.*;
 
 class MesProductionQuantityCompletionTest {
     @ParameterizedTest
-    @CsvSource({"999,0", "1000,100", "1050,100", "1100,100"})
-    void completionUsesBaseFloorRatherThanFactorCeiling(String actual, int expectedPercent) {
+    @CsvSource({"999,99.9", "1000,100", "1050,100", "1100,100"})
+    void completionUsesBaseFloorRatherThanFactorCeiling(String actual, String expectedPercent) {
         var progress = readProgress(actual, false);
         assertEquals(0,new BigDecimal(expectedPercent).compareTo(progress.getProductionProgressPercent()));
         assertFalse(progress.isDoubleComplete(),"Production quantity never substitutes for required PQC completion");
@@ -37,6 +37,12 @@ class MesProductionQuantityCompletionTest {
         var tasks=mock(MesPqcInspectionTaskMapper.class);
         var events=mock(MesProProcessPoolEventMapper.class);
         var port=new MesTeamLeaderActiveOrderCompletionProgressPortImpl(snapshots,allocations,tasks,events);
+        var reviews=mock(MesProcessPoolSubmissionReviewMapper.class);
+        ReflectionTestUtils.setField(port,"reviewMapper",reviews);
+        when(reviews.selectListByIdsForUpdate(List.of(1401L))).thenReturn(List.of(
+                MesProcessPoolSubmissionReviewDO.builder().id(1401L).eventId(401L).leaderType("PRODUCTION")
+                        .reviewStatus("APPROVED").reviewedAt(java.time.LocalDateTime.now())
+                        .reviewSignatureId(51L).reviewSignatureUserId(20L).reviewSignatureSnapshotJson("{}").build()));
         ReflectionTestUtils.setField(port,"packagingAccess",mock(MesPackagingLeaderAccess.class));
         ReflectionTestUtils.setField(port,"pqcCoverageService",mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class));
         var order=MesProcessPoolActiveOrderDO.builder().id(10L).leaderUserId(20L).workOrderId(30L).routeId(40L).routeVersionId(41L).activeStatus("ACTIVE").version(1).build();
@@ -45,7 +51,7 @@ class MesProductionQuantityCompletionTest {
             .erpFixedQuantitySnapshot(new BigDecimal("1000")).productionQuantityFactorSnapshot(new BigDecimal("1.1"))
             .plannedQuantitySnapshot(new BigDecimal("1100")).productionConfigSnapshotJson("{\"outputMaterialIds\":[501]}").build()));
         when(allocations.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(MesProcessPoolReportAllocationDO.builder()
-            .id(201L).eventId(401L).activeOrderId(10L).workOrderId(30L).routeProcessId(101L).processId(1L).allocatedQuantity(new BigDecimal(actual)).build()));
+            .id(201L).eventId(401L).reviewId(1401L).activeOrderId(10L).workOrderId(30L).routeProcessId(101L).processId(1L).allocatedQuantity(new BigDecimal(actual)).build()));
         when(events.selectProductionSubmitsByIdsForUpdate(anyList())).thenReturn(List.of(MesProProcessPoolEventDO.builder()
             .id(401L).eventType("PRODUCTION_SUBMIT").workOrderId(30L).routeId(40L).routeProcessId(101L).processId(1L)
             .reportOutputQuantity(new BigDecimal(actual)).rawPayload("{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":"+actual+"}]}").build()));

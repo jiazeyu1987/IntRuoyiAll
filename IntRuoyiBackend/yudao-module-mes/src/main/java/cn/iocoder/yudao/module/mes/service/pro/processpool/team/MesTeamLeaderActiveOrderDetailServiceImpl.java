@@ -276,7 +276,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 .setActiveOrderStatus(resolveActiveOrderStatus(application))
                 .setOperationFacts(resolveOperationFacts(activeOrderId))
                 .setReworkSource(resolveReworkSource(activeOrder));
-        attachPickListMetadata(detail, activeOrderId);
+        attachPickListMetadata(detail, activeOrderId, OrderPickSelection.read(activeOrder.getPickSelectionJson()));
         attachPqcProductionRelease(detail, application, signaturePurpose);
         List<MesTeamLeaderActiveOrderDetail.OperationFact> operationFacts = new ArrayList<>(detail.getOperationFacts());
         if (signatureId == null) operationFacts.addAll(MesActiveOrderExecutionOperationFacts.project(detail));
@@ -780,7 +780,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         }
     }
 
-    private void attachPickListMetadata(MesTeamLeaderActiveOrderDetail detail, Long activeOrderId) {
+    private void attachPickListMetadata(MesTeamLeaderActiveOrderDetail detail, Long activeOrderId, OrderPickSelection selection) {
         List<MesTeamLeaderActiveOrderDetail.InputMaterialDetail> materials = new ArrayList<>();
         materials.addAll(detail.getInputMaterialUsages());
         detail.getProcesses().forEach(process -> materials.addAll(process.getInputMaterials()));
@@ -792,14 +792,15 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         if (pickListIds.isEmpty()) {
             return;
         }
-        List<ErpKingdeeProductionPickListDO> headers = pickListMapper.selectBatchIds(pickListIds);
+        var selected = OrderPickSelection.manual(selection) ? selection.source() : null;
+        List<ErpKingdeeProductionPickListDO> headers = selected == null ? pickListMapper.selectBatchIds(pickListIds) : List.of(selected.header());
         Map<Long, ErpKingdeeProductionPickListDO> headersById = headers.stream()
                 .collect(Collectors.toMap(ErpKingdeeProductionPickListDO::getId, Function.identity(),
                         (left, right) -> left));
         if (headersById.size() != pickListIds.size()) {
             throw invalidCompletedInput(activeOrderId, "领料单正式表头缺失：" + pickListIds);
         }
-        List<ErpKingdeeProductionPickListItemDO> items = pickListItemMapper.selectListByPickListIds(pickListIds);
+        List<ErpKingdeeProductionPickListItemDO> items = selected == null ? pickListItemMapper.selectListByPickListIds(pickListIds) : selected.items();
         Map<Long, List<String>> productionOrderNosByPickListId = items.stream()
                 .filter(item -> item.getProductionPickListId() != null)
                 .collect(Collectors.groupingBy(ErpKingdeeProductionPickListItemDO::getProductionPickListId,

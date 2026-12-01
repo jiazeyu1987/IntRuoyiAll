@@ -1,5 +1,5 @@
 <template>
-  <div class="signature-credential-input" v-bind="$attrs">
+  <div ref="credentialRoot" class="signature-credential-input" v-bind="$attrs">
     <span v-if="error" role="alert" class="signature-credential-error">{{ error }}</span>
     <template v-else-if="resolvedType">
       <div class="signature-credential-method">{{ resolvedType === 'PIN' ? '六位 PIN 码' : (employeeScope ? '签名密码' : passwordLabel || '登录密码') }}</div>
@@ -29,19 +29,30 @@
   </div>
 </template>
 <script setup lang="ts">
-import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, watch, watchPostEffect, onMounted, onBeforeUnmount } from 'vue'
 import PinCodeInput from './PinCodeInput.vue'
 import { getSignatureSettings, type SignatureCredentialType } from '@/api/system/user/profile'
 import { getEmployeeSignatureQualification, getFrontlineSignatureSettings, type EmployeeSignatureScope, type FrontlineSignatureScope } from '@/api/mes/pro/employeeSignatureCredential'
 defineOptions({ inheritAttrs: false })
-const props = defineProps<{ modelValue: string; disabled?: boolean; credentialType?: SignatureCredentialType; employeeScope?: EmployeeSignatureScope; frontlineScope?: FrontlineSignatureScope; passwordLabel?: string; disableAutofill?: boolean; allowPinVisibility?: boolean; assignmentPresentation?: boolean }>()
-const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
+const props = defineProps<{ modelValue: string; disabled?: boolean; credentialType?: SignatureCredentialType; employeeScope?: EmployeeSignatureScope; frontlineScope?: FrontlineSignatureScope; passwordLabel?: string; disableAutofill?: boolean; allowPinVisibility?: boolean; assignmentPresentation?: boolean; autofocus?: boolean }>()
+const emit = defineEmits<{ 'update:modelValue': [value: string]; 'pin-complete': [] }>()
 const resolvedType = ref<SignatureCredentialType>()
 const error = ref('')
 const pinVisible = ref(false)
 const passwordVisible = ref(false)
+const credentialRoot = ref<HTMLElement>()
+watchPostEffect(() => {
+  if (props.autofocus && resolvedType.value && !props.disabled) {
+    credentialRoot.value?.querySelector('input')?.focus()
+  }
+})
 let generation = 0
-const update = (value: string) => emit('update:modelValue', value)
+const update = (value: string) => {
+  emit('update:modelValue', value)
+  if (resolvedType.value === 'PIN' && !props.disabled && /^[0-9]{6}$/.test(value)) {
+    emit('pin-complete')
+  }
+}
 const load = async () => {
   const current = ++generation
   resolvedType.value = undefined; error.value = ''; pinVisible.value = false; passwordVisible.value = false; update('')

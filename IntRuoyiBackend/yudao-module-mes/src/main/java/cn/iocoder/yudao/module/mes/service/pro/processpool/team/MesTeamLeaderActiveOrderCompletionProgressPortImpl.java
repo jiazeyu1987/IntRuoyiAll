@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEv
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolReportAllocationMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -26,6 +27,9 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_P
 public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
         implements MesTeamLeaderActiveOrderCompletionProgressPort {
     @jakarta.annotation.Resource private MesPackagingLeaderAccess packagingAccess;
+
+    @jakarta.annotation.Resource
+    private MesProcessPoolSubmissionReviewMapper reviewMapper;
 
     @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService pqcCoverageService;
@@ -76,8 +80,13 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
                 .map(MesProcessPoolReportAllocationDO::getEventId).filter(Objects::nonNull).distinct().toList();
         List<MesProProcessPoolEventDO> productionEvents = sourceEventIds.isEmpty() ? List.of()
                 : eventMapper.selectProductionSubmitsByIdsForUpdate(sourceEventIds);
+        List<Long> reviewIds = allocations.stream().map(MesProcessPoolReportAllocationDO::getReviewId)
+                .filter(Objects::nonNull).distinct().toList();
+        List<MesProcessPoolReportAllocationDO> approvedAllocations =
+                MesOutputMaterialProgressCalculator.approvedAllocations(allocations,
+                        reviewIds.isEmpty() ? List.of() : reviewMapper.selectListByIdsForUpdate(reviewIds));
         Map<String, MesProcessPoolActiveOrderProcessSnapshotDO> snapshotsByProcess = new HashMap<>();
-        long productionComplete = 0;
+        List<BigDecimal> processRatios = new java.util.ArrayList<>();
         for (MesProcessPoolActiveOrderProcessSnapshotDO snapshot : snapshots) {
             if (snapshot == null || snapshot.getRouteProcessId() == null || snapshot.getProcessId() == null
                     || snapshot.getPlannedQuantitySnapshot() == null
@@ -89,11 +98,9 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
             }
             BigDecimal conservativeProgress =
                     MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(activeOrder, snapshot,
-                            productionEvents, allocations);
+                            productionEvents, approvedAllocations);
             var range = MesProductionQuantityRange.of(snapshot);
-            if (conservativeProgress.compareTo(range.lower()) >= 0) {
-                productionComplete++;
-            }
+            processRatios.add(MesOutputMaterialProgressCalculator.processCompletionRatio(conservativeProgress, range.lower()));
         }
 
         long inspectionComplete = tasks.stream().filter(Objects::nonNull).peek(task -> {
@@ -107,7 +114,7 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
             }
         }).filter(task -> MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus())).count();
         return new MesTeamLeaderActiveOrderCompletionProgress()
-                .setProductionProgressPercent(percent(productionComplete, snapshots.size()))
+                .setProductionProgressPercent(MesOutputMaterialProgressCalculator.productionProgressPercent(processRatios))
                 .setInspectionProgressPercent(percent(inspectionComplete, tasks.size() + pqcCoverageService.missingExpectedPqcTaskIdentities(activeOrder, tasks).size()));
     }
 

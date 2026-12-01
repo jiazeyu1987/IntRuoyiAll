@@ -16,6 +16,18 @@ import java.util.Objects;
 
 @Mapper
 public interface MesProcessPoolActiveOrderMapper extends BaseMapperX<MesProcessPoolActiveOrderDO> {
+    @Update("UPDATE mes_pro_process_pool_active_order SET pick_source_referenced=1 WHERE id=#{id} AND deleted=0")
+    int markPickReferenced(@Param("id") Long id);
+
+    @Select("SELECT EXISTS(SELECT 1 FROM mes_pro_process_pool_active_order WHERE tenant_id=#{tenant} AND id=#{id} AND pick_source_referenced=1) OR EXISTS(SELECT 1 FROM mes_pro_process_pool_active_order_pick_list_binding WHERE tenant_id=#{tenant} AND active_order_id=#{id} AND deleted=0)")
+    boolean pickSourceReferenced(@Param("tenant") Long tenant, @Param("id") Long id);
+
+    @org.apache.ibatis.annotations.Insert("INSERT INTO mes_pro_active_order_pick_revision (tenant_id,active_order_id,revision,selection_json) VALUES (#{tenant},#{id},#{revision},#{json})")
+    int appendPickRevision(@Param("tenant") Long tenant, @Param("id") Long id, @Param("revision") int revision, @Param("json") String json);
+
+    @Update("UPDATE mes_pro_process_pool_active_order SET pick_selection_json=#{json}, version=version+1 WHERE id=#{id} AND version=#{version} AND deleted=0")
+    int selectPickSource(@Param("id") Long id, @Param("version") Integer version, @Param("json") String json);
+
     default List<MesProcessPoolActiveOrderDO> selectDeviationSourcesForUpdate(Long tenantId, Long workOrderId) {
         return selectList(new LambdaQueryWrapperX<MesProcessPoolActiveOrderDO>()
                 .eq(MesProcessPoolActiveOrderDO::getTenantId, tenantId)

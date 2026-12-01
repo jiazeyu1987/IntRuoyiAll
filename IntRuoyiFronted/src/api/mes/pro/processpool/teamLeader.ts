@@ -1521,6 +1521,16 @@ export const updateTeamEmployeeStatus = async (data: TeamEmployeeStatusUpdateReq
   })
 }
 
+export const resetTemporaryTeamEmployeeSignaturePin = async (data: {
+  employeeProfileId: number
+  signaturePin: string
+}) => {
+  return await request.put<boolean>({
+    url: '/mes/pro/process-pool/team-leader/employee-profile/temp-signature-pin/reset',
+    data
+  })
+}
+
 export const resetTemporaryTeamEmployeeSignaturePassword = async (
   data: TeamTemporarySignaturePasswordResetReqVO
 ) => {

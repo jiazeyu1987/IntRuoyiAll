@@ -68,6 +68,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesT
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamProductionEmployeeRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamTemporaryEmployeeCreateReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamTemporarySignaturePasswordResetReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamTemporarySignaturePinResetReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesWorkOrderAbnormalReportReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.gxpaudit.MesGxpAuditControllerSupport;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelineDetailRespVO;
@@ -908,6 +909,16 @@ public class MesProcessPoolTeamLeaderController {
     @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:maintain')")
     public CommonResult<Boolean> deleteEmployee(@RequestParam("employeeProfileId") Long employeeProfileId) {
         runtimeConfigService.deleteEmployee(SecurityFrameworkUtils.getLoginUserId(), employeeProfileId);
+        return success(Boolean.TRUE);
+    }
+
+    @PutMapping("/employee-profile/temp-signature-pin/reset")
+    @Operation(summary = "重置当前生产组长临时工电子签名 PIN 码")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:maintain')")
+    public CommonResult<Boolean> resetTemporarySignaturePin(
+            @Valid @RequestBody MesTeamTemporarySignaturePinResetReqVO reqVO) {
+        runtimeConfigService.resetTemporaryEmployeeSignaturePin(SecurityFrameworkUtils.getLoginUserId(),
+                reqVO.getEmployeeProfileId(), reqVO.getSignaturePin());
         return success(Boolean.TRUE);
     }
 

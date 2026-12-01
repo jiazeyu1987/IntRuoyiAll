@@ -728,7 +728,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
         if (StrUtil.isBlank(trace.getSourceType()) || StrUtil.isBlank(trace.getDirection())) {
             return traceLabel + "：来源类型或方向为空";
         }
-        if ("ERP_PRODUCTION_PICK_LIST_ITEM".equals(trace.getSourceObjectType())) {
+        if ("ERP_PRODUCTION_PICK_LIST_ITEM".equals(trace.getSourceObjectType()) || "MES_MANUAL_PICK_ITEM".equals(trace.getSourceObjectType())) {
             return invalidFormalPickListTraceReason(trace);
         }
         if (trace.getQuantity() == null || trace.getQuantity().compareTo(BigDecimal.ZERO) <= 0) {
@@ -779,7 +779,11 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                 || !Objects.equals(header.getId(), item.getProductionPickListId())
                 || !Objects.equals(trace.getSourceObjectCode(), header.getSourceBillNo())
                 || !Objects.equals(trace.getSourceObjectId(), item.getId().toString())
-                || !"C".equalsIgnoreCase(header.getDocumentStatus())
+                || !("MES_MANUAL_PICK_ITEM".equals(trace.getSourceObjectType())
+                    ? "MES_MANUAL_PICK".equals(header.getSourceFormId()) && "MES_MANUAL_PICK".equals(item.getSourceFormId())
+                        && "MANUAL_CONFIRMED".equals(header.getDocumentStatus()) && StrUtil.isNotBlank(item.getLotNumber())
+                        && item.getActualQuantity() != null && item.getActualQuantity().signum() > 0
+                    : "C".equalsIgnoreCase(header.getDocumentStatus()))
                 || !Objects.equals(trace.getSourceStatus(), header.getDocumentStatus())
                 || !sameNullableQuantity(trace.getQuantity(), item.getActualQuantity())
                 || !Objects.equals(snapshot.getString("itemSnapshotHash"),

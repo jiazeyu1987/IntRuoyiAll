@@ -26,6 +26,8 @@ function harness(failure) {
     releaseApplicationLocks: new Map(),
     leaderReleaseGuard: { invalidate() {}, capture: () => () => true },
     canApplyActiveOrderRelease: () => true, isActiveOrderReleaseApplicationLocked: () => false,
+    isActiveOrderProgressComplete: value => Number(value) >= 100,
+    formatActiveOrderProgressPercent: value => `${Number(value) || 0}%`,
     freezeActiveOrderReleaseRequest: row => ({ rowId: row.id, activeOrderId: String(row.id) }),
     h: () => ({}), ElMessageBox: { confirm: async () => {} },
     ElMessage: { error: value => errors.push(value), success: value => successes.push(value) },
@@ -58,11 +60,11 @@ for (const structured of [false, true]) {
   })
 }
 
-test('persistent feedback has a non-expiring error panel and a detail processing entry', () => {
+test('persistent feedback has a non-expiring error panel without a detail processing entry', () => {
   const panel = source.slice(source.indexOf('v-if="releaseApplicationErrorMessage"'),
     source.indexOf('v-if="releaseApplicationBlockers.length"'))
   assert.match(panel, /:closable="false"/)
-  assert.match(panel, /openActiveOrderSubmissionDetail\(releaseApplicationErrorOrder\)/)
+  assert.doesNotMatch(panel, /openActiveOrderSubmissionDetail|查看订单详情并处理缺项/)
 })
 
 test('missing pick list keeps the actual order number and ERP synchronization instruction visible', async () => {

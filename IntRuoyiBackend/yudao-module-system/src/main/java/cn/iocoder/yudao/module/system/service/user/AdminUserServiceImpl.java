@@ -107,7 +107,6 @@ public class AdminUserServiceImpl implements AdminUserService {
 
     static final int USER_LOGIN_LOCK_MINUTES = 30;
 
-    private static final int PASSWORD_HISTORY_REUSE_LIMIT = 5;
 
     @Resource
     private AdminUserMapper userMapper;
@@ -515,7 +514,7 @@ public class AdminUserServiceImpl implements AdminUserService {
             throw exception(USER_PASSWORD_FAILED);
         }
         validatePasswordStrength(reqVO.getNewPassword());
-        validatePasswordNotReused(user, reqVO.getNewPassword());
+        // 自助改密允许复用当前和历史密码，仍校验旧密码、强度并保留变更记录。
         // 执行更新
         AdminUserDO updateObj = new AdminUserDO().setId(id);
         savePasswordHistory(user, "SELF_CHANGE");
@@ -1022,19 +1021,6 @@ public class AdminUserServiceImpl implements AdminUserService {
     void validatePasswordStrength(String password) {
         if (!AdminUserPasswordPolicy.isStrong(password)) {
             throw exception(USER_PASSWORD_STRENGTH_INVALID);
-        }
-    }
-
-    private void validatePasswordNotReused(AdminUserDO user, String password) {
-        if (isPasswordMatch(password, user.getPassword())) {
-            throw exception(USER_PASSWORD_REUSE_FORBIDDEN);
-        }
-        List<AdminUserPasswordHistoryDO> historyList =
-                passwordHistoryMapper.selectLatestListForUpdate(user.getTenantId(), user.getId(), PASSWORD_HISTORY_REUSE_LIMIT);
-        for (AdminUserPasswordHistoryDO history : historyList) {
-            if (isPasswordMatch(password, history.getPasswordHash())) {
-                throw exception(USER_PASSWORD_REUSE_FORBIDDEN);
-            }
         }
     }
 

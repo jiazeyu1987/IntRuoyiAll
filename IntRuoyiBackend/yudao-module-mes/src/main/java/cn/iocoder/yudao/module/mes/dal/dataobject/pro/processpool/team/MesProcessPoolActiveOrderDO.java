@@ -45,6 +45,7 @@ public class MesProcessPoolActiveOrderDO extends TenantBaseDO {
     private BigDecimal erpFixedQuantitySnapshot;
     private String activeStatus;
     private String businessStatus;
+    private String pickSelectionJson;
     private LocalDateTime joinedAt;
     private Long sortOrder;
     private LocalDateTime removedAt;

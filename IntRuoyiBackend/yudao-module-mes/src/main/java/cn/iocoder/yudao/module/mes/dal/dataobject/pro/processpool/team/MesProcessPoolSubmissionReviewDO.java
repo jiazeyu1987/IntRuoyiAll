@@ -46,4 +46,14 @@ public class MesProcessPoolSubmissionReviewDO extends TenantBaseDO {
     private Boolean simulated;
     private String simulationStage;
     private String simulationRunId;
+
+    public static boolean hasApprovedReviewEvidence(MesProcessPoolSubmissionReviewDO review) {
+        return review != null
+                && review.getId() != null
+                && MesProcessPoolSubmissionReviewDO.STATUS_APPROVED.equals(review.getReviewStatus())
+                && review.getReviewedAt() != null
+                && review.getReviewSignatureId() != null
+                && review.getReviewSignatureUserId() != null
+                && cn.hutool.core.util.StrUtil.isNotBlank(review.getReviewSignatureSnapshotJson());
+    }
 }

@@ -25,6 +25,8 @@ public interface MesTeamLeaderRuntimeConfigService {
 
     void deleteEmployee(Long leaderUserId, Long employeeProfileId);
 
+    void resetTemporaryEmployeeSignaturePin(Long leaderUserId, Long employeeProfileId, String signaturePin);
+
     void resetTemporaryEmployeeSignaturePassword(MesTeamTempSignaturePasswordResetReqBO reqBO);
 
     List<MesProcessPoolTeamMaintenanceAuditDO> listEmployeeAuditRecords(Long leaderUserId, Long employeeProfileId);

@@ -38,6 +38,7 @@
           @change="$emit('column-change', $event)"
           @reset="$emit('column-reset')"
         />
+        <slot name="after-column-settings"></slot>
       </div>
     </div>
     <el-form
@@ -101,6 +102,7 @@
             @change="$emit('column-change', $event)"
             @reset="$emit('column-reset')"
           />
+          <slot name="after-column-settings"></slot>
         </div>
       </el-form-item>
     </el-form>

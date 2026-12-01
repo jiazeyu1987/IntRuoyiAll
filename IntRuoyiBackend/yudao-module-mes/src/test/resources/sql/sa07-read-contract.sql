@@ -1,5 +1,6 @@
 -- Task-owned H2 tables missing from the common unit-test schema; no production migration.
 CREATE TABLE IF NOT EXISTS mes_pro_process_pool_active_order (
+  pick_selection_json mediumtext, pick_source_referenced boolean NOT NULL DEFAULT false,
  id bigint PRIMARY KEY, leader_user_id bigint, work_order_id bigint, route_id bigint, route_version_id bigint,
  dcc_project_code_id bigint, qa_regulation_id bigint, qa_regulation_version_id bigint,
  rework_source_active_order_id bigint, rework_review_id bigint, erp_fixed_quantity_snapshot decimal(24,6),

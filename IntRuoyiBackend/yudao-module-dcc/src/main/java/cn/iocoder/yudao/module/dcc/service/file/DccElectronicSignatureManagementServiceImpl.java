@@ -142,6 +142,8 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
             "signerPostNames", "signerRoleNames", "signaturePurpose", "authorizationBasis",
             "authenticationMethod", "signedAt", "reasonText");
 
+    // Detail visibility is evaluated when projecting records, after the query service is fully proxied.
+    @org.springframework.context.annotation.Lazy
     @Resource
     private DccControlledFileQueryService controlledFileQueryService;
 

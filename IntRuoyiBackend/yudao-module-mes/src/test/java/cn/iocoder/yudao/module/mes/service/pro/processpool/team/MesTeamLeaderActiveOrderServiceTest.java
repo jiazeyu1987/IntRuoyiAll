@@ -61,6 +61,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPool
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolReportAllocationStateMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolTeamMaintenanceAuditMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
@@ -548,7 +549,7 @@ class MesTeamLeaderActiveOrderServiceTest {
                 .plannedQuantitySnapshot(new BigDecimal("60")).overagePercentSnapshot(BigDecimal.ZERO)
                 .productionConfigSnapshotJson("{\"outputMaterialIds\":[501]}").build();
         var allocation = MesProcessPoolReportAllocationDO.builder().id(7101L).activeOrderId(8101L)
-                .workOrderId(9001L).routeProcessId(5001L).processId(6001L).eventId(1001L)
+                .workOrderId(9001L).routeProcessId(5001L).processId(6001L).eventId(1001L).reviewId(8001L)
                 .allocatedQuantity(new BigDecimal("60")).build();
         var source = MesProProcessPoolEventDO.builder().id(1001L).workOrderId(9000L).routeId(7001L)
                 .routeProcessId(5001L).processId(6001L).eventType("PRODUCTION_SUBMIT")
@@ -556,6 +557,11 @@ class MesTeamLeaderActiveOrderServiceTest {
                 .rawPayload("{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":100}]}").build();
         when(processSnapshotMapper.selectListByActiveOrderIds(List.of(8101L))).thenReturn(List.of(snapshot));
         when(reportAllocationMapper.selectListByActiveOrderIds(List.of(8101L))).thenReturn(List.of(allocation));
+        when(submissionReviewMapper.selectBatchIds(List.of(8001L))).thenReturn(List.of(
+                MesProcessPoolSubmissionReviewDO.builder().id(8001L).eventId(1001L)
+                        .leaderType("PRODUCTION").reviewedAt(java.time.LocalDateTime.now())
+                        .reviewSignatureId(51L).reviewSignatureUserId(20L).reviewSignatureSnapshotJson("{}")
+                        .reviewStatus(MesProcessPoolSubmissionReviewDO.STATUS_APPROVED).build()));
         lenient().when(processPoolEventMapper.selectBatchIds(List.of(1001L))).thenReturn(List.of(source));
         java.util.Map<Long, ?> result = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
                 service, "loadActiveOrderProgress", List.of(order), java.util.Map.of());
@@ -2823,6 +2829,33 @@ class MesTeamLeaderActiveOrderServiceTest {
         assertTrue(withoutBatch.getReleaseApplyBlockReason().contains("缺少正式生产批号"));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "50,0,true,5.000000", "100,0,true,10.000000", "50,50,true,10.000000",
+            "200,0,true,10.000000", "50,0,false,0.000000", "99.999999,0,true,9.999999"
+    })
+    void productionProgressAveragesApprovedQuantityAcrossTenProcesses(
+            String firstQuantity, String secondQuantity, boolean approved, String expected) {
+        var order = MesProcessPoolActiveOrderDO.builder().id(8101L).workOrderId(9001L)
+                .routeId(922119L).routeVersionId(448L).erpFixedQuantitySnapshot(new BigDecimal("100")).build();
+        var snapshots = processSnapshots(8101L, 9001L, 10);
+        snapshots.forEach(snapshot -> snapshot.setErpFixedQuantitySnapshot(new BigDecimal("100"))
+                .setPlannedQuantitySnapshot(new BigDecimal("100")));
+        when(processSnapshotMapper.selectListByActiveOrderIds(List.of(8101L))).thenReturn(snapshots);
+        var allocations = new java.util.ArrayList<MesProcessPoolReportAllocationDO>();
+        allocations.add(allocation(8101L, 9001L, 5001L, 6001L, firstQuantity));
+        if (new BigDecimal(secondQuantity).signum() > 0) {
+            allocations.add(allocation(8101L, 9001L, 5002L, 6002L, secondQuantity));
+        }
+        stubProductionAllocations(allocations);
+        if (!approved) when(submissionReviewMapper.selectBatchIds(List.of(72001L))).thenReturn(List.of());
+        java.util.Map<Long, ?> result = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                service, "loadActiveOrderProgress", List.of(order), java.util.Map.of());
+        BigDecimal percent = org.springframework.test.util.ReflectionTestUtils.invokeMethod(result.get(8101L),
+                "productionProgressPercent");
+        assertEquals(new BigDecimal(expected), percent);
+    }
+
     @Test
     void shouldListActiveOrdersWithProductionProgressByFormalProcessAndInspectionProgressByFixedPqcTasks() {
         List<MesProcessPoolActiveOrderDO> activeOrderRows = List.of(MesProcessPoolActiveOrderDO.builder()
@@ -2864,11 +2897,25 @@ class MesTeamLeaderActiveOrderServiceTest {
         List<MesTeamLeaderActiveOrderRow> activeOrders = service.listActiveOrders(3001L);
 
         assertEquals(1, activeOrders.size());
-        assertEquals(new BigDecimal("10.000000"), activeOrders.get(0).getProductionProgressPercent());
+        assertEquals(new BigDecimal("19.950000"), activeOrders.get(0).getProductionProgressPercent());
         assertEquals(new BigDecimal("33.333333"), activeOrders.get(0).getInspectionProgressPercent());
         verify(processSnapshotMapper).selectListByActiveOrderIds(List.of(8101L));
         verify(reportAllocationMapper).selectListByActiveOrderIds(List.of(8101L));
         verify(pqcInspectionTaskMapper).selectListByActiveOrderIds(List.of(8101L));
+
+        // Submitted quantities still reserve capacity, but only approved quantities advance completion.
+        var review = MesProcessPoolSubmissionReviewDO.builder().id(72001L).eventId(71001L)
+                .leaderType("PRODUCTION").reviewedAt(java.time.LocalDateTime.now())
+                .reviewSignatureId(51L).reviewSignatureUserId(20L).reviewSignatureSnapshotJson("{}")
+                .reviewStatus(MesProcessPoolSubmissionReviewDO.STATUS_REJECTED).build();
+        when(submissionReviewMapper.selectBatchIds(List.of(72001L, 72002L, 72003L)))
+                .thenReturn(List.of(), List.of(review));
+        var pending = service.listActiveOrders(3001L).get(0);
+        assertEquals(new BigDecimal("0.000000"), pending.getProductionProgressPercent());
+        assertEquals(activeOrders.get(0).getProcessRemainingQuantities(), pending.getProcessRemainingQuantities());
+        assertEquals(new BigDecimal("0.000000"), service.listActiveOrders(3001L).get(0).getProductionProgressPercent());
+        review.setReviewStatus(MesProcessPoolSubmissionReviewDO.STATUS_APPROVED);
+        assertEquals(new BigDecimal("10.000000"), service.listActiveOrders(3001L).get(0).getProductionProgressPercent());
     }
 
     @Test
@@ -3024,7 +3071,7 @@ class MesTeamLeaderActiveOrderServiceTest {
         List<MesTeamLeaderActiveOrderRow> activeOrders = service.listActiveOrders(3001L);
 
         assertEquals(1, activeOrders.size());
-        assertEquals(new BigDecimal("10.000000"), activeOrders.get(0).getProductionProgressPercent());
+        assertEquals(new BigDecimal("19.950000"), activeOrders.get(0).getProductionProgressPercent());
         verify(reportAllocationMapper).selectListByActiveOrderIds(List.of(8101L));
     }
 
@@ -3569,7 +3616,7 @@ class MesTeamLeaderActiveOrderServiceTest {
         for (int index = 0; index < allocations.size(); index++) {
             MesProcessPoolReportAllocationDO allocation = allocations.get(index);
             Long eventId = 71001L + index;
-            allocation.setEventId(eventId);
+            allocation.setEventId(eventId).setReviewId(eventId + 1000);
             JSONObject detail = new JSONObject();
             detail.put("materialId", 1001L);
             detail.put("outputQuantity", allocation.getAllocatedQuantity());
@@ -3581,6 +3628,13 @@ class MesTeamLeaderActiveOrderServiceTest {
                     .reportOutputQuantity(allocation.getAllocatedQuantity())
                     .eventType("PRODUCTION_SUBMIT").rawPayload(payload.toJSONString()).build());
         }
+        when(submissionReviewMapper.selectBatchIds(allocations.stream()
+                .map(MesProcessPoolReportAllocationDO::getReviewId).distinct().toList()))
+                .thenReturn(allocations.stream().map(allocation -> MesProcessPoolSubmissionReviewDO.builder()
+                        .id(allocation.getReviewId()).eventId(allocation.getEventId())
+                        .leaderType("PRODUCTION").reviewedAt(java.time.LocalDateTime.now())
+                        .reviewSignatureId(51L).reviewSignatureUserId(20L).reviewSignatureSnapshotJson("{}")
+                        .reviewStatus(MesProcessPoolSubmissionReviewDO.STATUS_APPROVED).build()).toList());
         when(reportAllocationMapper.selectListByActiveOrderIds(List.of(8101L))).thenReturn(allocations);
         when(processPoolEventMapper.selectBatchIds(events.stream().map(MesProProcessPoolEventDO::getId).toList()))
                 .thenReturn(events);

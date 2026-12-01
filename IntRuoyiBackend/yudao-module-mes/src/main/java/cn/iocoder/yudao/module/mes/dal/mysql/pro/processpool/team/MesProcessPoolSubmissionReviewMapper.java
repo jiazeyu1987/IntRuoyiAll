@@ -14,6 +14,14 @@ import java.util.List;
 @Mapper
 public interface MesProcessPoolSubmissionReviewMapper extends BaseMapperX<MesProcessPoolSubmissionReviewDO> {
 
+    default List<MesProcessPoolSubmissionReviewDO> selectListByIdsForUpdate(Collection<Long> ids) {
+        if (ids.isEmpty()) return Collections.emptyList();
+        return selectList(new LambdaQueryWrapperX<MesProcessPoolSubmissionReviewDO>()
+                .in(MesProcessPoolSubmissionReviewDO::getId, ids)
+                .orderByAsc(MesProcessPoolSubmissionReviewDO::getId)
+                .last("FOR UPDATE"));
+    }
+
     default List<MesProcessPoolSubmissionReviewDO> selectFormalReviewsByEventIds(Long tenantId,
                                                                                Collection<Long> eventIds) {
         if (eventIds.isEmpty()) return Collections.emptyList();

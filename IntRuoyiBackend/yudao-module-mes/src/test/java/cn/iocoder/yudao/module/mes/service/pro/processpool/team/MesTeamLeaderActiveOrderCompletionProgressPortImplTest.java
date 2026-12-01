@@ -5,6 +5,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInsp
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolReportAllocationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotMapper;
@@ -35,12 +37,22 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
     @Mock
     private MesProProcessPoolEventMapper eventMapper;
 
+    @Mock
+    private MesProcessPoolSubmissionReviewMapper reviewMapper;
+
     private MesTeamLeaderActiveOrderCompletionProgressPortImpl port;
 
     @BeforeEach
     void setUp() {
         port = new MesTeamLeaderActiveOrderCompletionProgressPortImpl(snapshotMapper, allocationMapper, taskMapper,
                 eventMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(port, "reviewMapper", reviewMapper);
+        org.mockito.Mockito.lenient().when(reviewMapper.selectListByIdsForUpdate(org.mockito.ArgumentMatchers.anyList()))
+                .thenAnswer(invocation -> invocation.<List<Long>>getArgument(0).stream()
+                        .map(id -> MesProcessPoolSubmissionReviewDO.builder().id(id).eventId(id - 1000)
+                                .leaderType("PRODUCTION").reviewedAt(java.time.LocalDateTime.now())
+                                .reviewSignatureId(51L).reviewSignatureUserId(20L).reviewSignatureSnapshotJson("{}")
+                                .reviewStatus(MesProcessPoolSubmissionReviewDO.STATUS_APPROVED).build()).toList());
         { org.springframework.test.util.ReflectionTestUtils.setField(port, "packagingAccess", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPackagingLeaderAccess.class)); }
         org.springframework.test.util.ReflectionTestUtils.setField(port, "pqcCoverageService",
                 org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class));
@@ -63,7 +75,7 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
                 .thenReturn(List.of(snapshotWithOutputMaterials(101L, 10, 501L)));
         when(allocationMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
                 MesProcessPoolReportAllocationDO.builder().id(201L).activeOrderId(10L).workOrderId(30L)
-                        .routeProcessId(101L).processId(1L).eventId(401L).allocatedQuantity(BigDecimal.TEN).build()));
+                        .routeProcessId(101L).processId(1L).eventId(401L).reviewId(1401L).allocatedQuantity(BigDecimal.TEN).build()));
         when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
                 MesPqcInspectionTaskDO.builder().id(301L).activeOrderId(10L).workOrderId(30L)
                         .routeId(40L).routeVersionId(41L).qaProcessId(901L).regulationVersionId(9902L)
@@ -81,13 +93,75 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
     }
 
     @Test
+    void submittedQuantityOnlyCountsAfterLeaderApproval() {
+        var allocation = MesProcessPoolReportAllocationDO.builder().id(201L).activeOrderId(10L).workOrderId(30L)
+                .routeProcessId(101L).processId(1L).eventId(401L).allocatedQuantity(BigDecimal.TEN).build();
+        when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L))
+                .thenReturn(List.of(snapshotWithOutputMaterials(101L, 10, 501L)));
+        when(allocationMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(allocation));
+        when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(task(301L, 901L)));
+        when(eventMapper.selectProductionSubmitsByIdsForUpdate(List.of(401L))).thenReturn(List.of(
+                productionSubmit(401L, 101L, "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":10}]}")));
+
+        assertEquals(new BigDecimal("0.000000"), port.read(20L, order()).getProductionProgressPercent());
+        allocation.setReviewId(1401L);
+        var review = MesProcessPoolSubmissionReviewDO.builder().id(1401L).eventId(401L)
+                .leaderType("PRODUCTION").reviewedAt(java.time.LocalDateTime.now())
+                .reviewSignatureId(51L).reviewSignatureUserId(20L).reviewSignatureSnapshotJson("{}")
+                .reviewStatus(MesProcessPoolSubmissionReviewDO.STATUS_REJECTED).build();
+        when(reviewMapper.selectListByIdsForUpdate(List.of(1401L))).thenReturn(List.of(review));
+        assertEquals(false, port.read(20L, order()).isDoubleComplete());
+        review.setReviewStatus(MesProcessPoolSubmissionReviewDO.STATUS_APPROVED);
+        assertEquals(true, port.read(20L, order()).isDoubleComplete());
+        review.setLeaderType("PQC");
+        assertEquals(false, port.read(20L, order()).isDoubleComplete());
+        review.setLeaderType("PRODUCTION").setReviewSignatureId(null);
+        assertEquals(false, port.read(20L, order()).isDoubleComplete());
+        review.setReviewSignatureId(51L);
+        review.setEventId(999L);
+        assertEquals(false, port.read(20L, order()).isDoubleComplete());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"50,5.000000", "100,10.000000", "200,10.000000"})
+    void completionGateUsesSamePartialProgressAcrossTenProcesses(String quantity, String expected) {
+        when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L))
+                .thenReturn(java.util.stream.LongStream.rangeClosed(101, 110)
+                        .mapToObj(id -> snapshotWithOutputMaterials(id, 100, 501L)).toList());
+        when(allocationMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
+                MesProcessPoolReportAllocationDO.builder().id(201L).activeOrderId(10L).workOrderId(30L)
+                        .routeProcessId(101L).processId(1L).eventId(401L).reviewId(1401L)
+                        .allocatedQuantity(new BigDecimal(quantity)).build()));
+        when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(task(301L, 901L)));
+        when(eventMapper.selectProductionSubmitsByIdsForUpdate(List.of(401L))).thenReturn(List.of(
+                productionSubmit(401L, 101L, "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":" + quantity + "}]}")));
+        var result = port.read(20L, order());
+        assertEquals(new BigDecimal(expected), result.getProductionProgressPercent());
+        assertEquals(false, result.isDoubleComplete());
+    }
+
+    @Test
+    void nearCompleteProductionCannotRoundUpToHundred() {
+        var ratios = new java.util.ArrayList<BigDecimal>(java.util.Collections.nCopies(9, BigDecimal.ONE));
+        ratios.add(MesOutputMaterialProgressCalculator.processCompletionRatio(
+                new BigDecimal("99.999999"), new BigDecimal("100")));
+        var percent = MesOutputMaterialProgressCalculator.productionProgressPercent(ratios);
+        assertEquals(new BigDecimal("99.999999"), percent);
+        assertEquals(false, new MesTeamLeaderActiveOrderCompletionProgress()
+                .setProductionProgressPercent(percent).setInspectionProgressPercent(new BigDecimal("100"))
+                .isDoubleComplete());
+        assertEquals(new BigDecimal("100.000000"), MesOutputMaterialProgressCalculator.productionProgressPercent(
+                java.util.Collections.nCopies(10, BigDecimal.ONE)));
+    }
+
+    @Test
     void incompleteProductionCannotPassGate() {
         MesProcessPoolActiveOrderDO order = order();
         when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L))
                 .thenReturn(List.of(snapshotWithOutputMaterials(101L, 10, 501L)));
         when(allocationMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
                 MesProcessPoolReportAllocationDO.builder().id(201L).activeOrderId(10L).workOrderId(30L)
-                        .routeProcessId(101L).processId(1L).eventId(401L).allocatedQuantity(BigDecimal.ONE).build()));
+                        .routeProcessId(101L).processId(1L).eventId(401L).reviewId(1401L).allocatedQuantity(BigDecimal.ONE).build()));
         when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
                 MesPqcInspectionTaskDO.builder().id(301L).activeOrderId(10L).workOrderId(30L)
                         .routeId(40L).routeVersionId(41L).qaProcessId(901L).regulationVersionId(9902L)
@@ -105,10 +179,10 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
                 .thenReturn(List.of(snapshotWithOutputMaterials(101L, 100, 501L, 502L)));
         when(allocationMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
                 MesProcessPoolReportAllocationDO.builder().id(201L).activeOrderId(10L).workOrderId(30L)
-                        .routeProcessId(101L).processId(1L).eventId(401L)
+                        .routeProcessId(101L).processId(1L).eventId(401L).reviewId(1401L)
                         .allocatedQuantity(BigDecimal.valueOf(50)).build(),
                 MesProcessPoolReportAllocationDO.builder().id(202L).activeOrderId(10L).workOrderId(30L)
-                        .routeProcessId(101L).processId(1L).eventId(402L)
+                        .routeProcessId(101L).processId(1L).eventId(402L).reviewId(1402L)
                         .allocatedQuantity(BigDecimal.valueOf(50)).build()));
         when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(task(301L, 101L)));
         when(eventMapper.selectProductionSubmitsByIdsForUpdate(org.mockito.ArgumentMatchers.anyList())).thenReturn(List.of(
@@ -117,7 +191,7 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
 
         MesTeamLeaderActiveOrderCompletionProgress progress = port.read(20L, order);
 
-        assertEquals(BigDecimal.ZERO.setScale(6), progress.getProductionProgressPercent());
+        assertEquals(new BigDecimal("50.000000"), progress.getProductionProgressPercent());
         assertEquals(BigDecimal.valueOf(100).setScale(6), progress.getInspectionProgressPercent());
     }
 
@@ -128,23 +202,23 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
                 .thenReturn(List.of(snapshotWithOutputMaterials(101L, 100, 501L, 502L)));
         when(allocationMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
                 MesProcessPoolReportAllocationDO.builder().id(201L).activeOrderId(10L).workOrderId(30L)
-                        .routeProcessId(101L).processId(1L).eventId(401L)
+                        .routeProcessId(101L).processId(1L).eventId(401L).reviewId(1401L)
                         .allocatedQuantity(BigDecimal.valueOf(60)).build(),
                 MesProcessPoolReportAllocationDO.builder().id(202L).activeOrderId(10L).workOrderId(30L)
-                        .routeProcessId(101L).processId(1L).eventId(402L)
+                        .routeProcessId(101L).processId(1L).eventId(402L).reviewId(1402L)
                         .allocatedQuantity(BigDecimal.valueOf(100)).build()), List.of(
                 MesProcessPoolReportAllocationDO.builder().id(203L).activeOrderId(10L).workOrderId(30L)
-                        .routeProcessId(101L).processId(1L).eventId(403L)
+                        .routeProcessId(101L).processId(1L).eventId(403L).reviewId(1403L)
                         .allocatedQuantity(BigDecimal.valueOf(100)).build(),
                 MesProcessPoolReportAllocationDO.builder().id(204L).activeOrderId(10L).workOrderId(30L)
-                        .routeProcessId(101L).processId(1L).eventId(404L)
+                        .routeProcessId(101L).processId(1L).eventId(404L).reviewId(1404L)
                         .allocatedQuantity(BigDecimal.valueOf(100)).build()));
         when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(task(301L, 101L)));
         when(eventMapper.selectProductionSubmitsByIdsForUpdate(org.mockito.ArgumentMatchers.anyList())).thenReturn(List.of(
                 productionSubmit(401L, 101L, "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":60}]}"),
                 productionSubmit(402L, 101L, "{\"materialDetails\":[{\"materialId\":502,\"outputQuantity\":100}]}")));
 
-        assertEquals(BigDecimal.ZERO.setScale(6), port.read(20L, order).getProductionProgressPercent());
+        assertEquals(new BigDecimal("60.000000"), port.read(20L, order).getProductionProgressPercent());
 
         when(eventMapper.selectProductionSubmitsByIdsForUpdate(org.mockito.ArgumentMatchers.anyList())).thenReturn(List.of(
                 productionSubmit(403L, 101L, "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":100}]}"),
@@ -160,9 +234,9 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
                 snapshotWithOutputMaterials(101L, 10, 501L), snapshotWithOutputMaterials(102L, 10, 501L)));
         when(allocationMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
                 MesProcessPoolReportAllocationDO.builder().id(201L).activeOrderId(10L).workOrderId(30L)
-                        .routeProcessId(101L).processId(1L).eventId(401L).allocatedQuantity(BigDecimal.TEN).build(),
+                        .routeProcessId(101L).processId(1L).eventId(401L).reviewId(1401L).allocatedQuantity(BigDecimal.TEN).build(),
                 MesProcessPoolReportAllocationDO.builder().id(202L).activeOrderId(10L).workOrderId(30L)
-                        .routeProcessId(102L).processId(1L).eventId(402L).allocatedQuantity(BigDecimal.TEN).build()));
+                        .routeProcessId(102L).processId(1L).eventId(402L).reviewId(1402L).allocatedQuantity(BigDecimal.TEN).build()));
         when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
                 task(301L, 101L), task(302L, 999L).setQaProcessId(null)));
         when(eventMapper.selectProductionSubmitsByIdsForUpdate(org.mockito.ArgumentMatchers.anyList())).thenReturn(List.of(
@@ -178,7 +252,7 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
                 .thenReturn(List.of(snapshotWithOutputMaterials(101L, 60, 501L)));
         when(allocationMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
                 MesProcessPoolReportAllocationDO.builder().id(201L).activeOrderId(10L).workOrderId(30L)
-                        .routeProcessId(101L).processId(1L).eventId(401L)
+                        .routeProcessId(101L).processId(1L).eventId(401L).reviewId(1401L)
                         .allocatedQuantity(BigDecimal.valueOf(60)).build()));
         when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(task(301L, 101L)));
         var source = productionSubmit(401L, 101L,

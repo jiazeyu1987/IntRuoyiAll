@@ -148,6 +148,15 @@
           >
             <template #default="{ row }">
               <el-button
+                v-if="row.sourceId === 'EDHR_WORK_TASK' && row.action.payload.taskType === 'PQC_PRODUCTION_RELEASE'"
+                link
+                type="primary"
+                :disabled="!actionsReady || Boolean(actionTaskKey) || Boolean(row.action.payload.blockedReason)"
+                @click="openTodo(row, true)"
+              >
+                详情
+              </el-button>
+              <el-button
                 v-if="activeVisibilityTab !== 'hidden'"
                 link
                 type="primary"
@@ -492,14 +501,25 @@ const getTodoActionLabel = (row: ProfileWorkbenchTodoRow) => {
   return '查看任务'
 }
 
-const openTodo = async (row: ProfileWorkbenchTodoRow) => {
+const openTodo = async (row: ProfileWorkbenchTodoRow, showOrderDetail = false) => {
   const lease = currentLease
   const generation = requestGeneration
   if (!lease || !isWorkbenchReadCurrent(lease)) return
   const callerCurrent = () =>
     !disposed && generation === requestGeneration && isWorkbenchReadCurrent(lease)
   try {
-    await openWorkbenchAction(router, row.sourceId, row.action, callerCurrent)
+    if (showOrderDetail) {
+      if (row.sourceId !== 'EDHR_WORK_TASK' || row.action.payload.taskType !== 'PQC_PRODUCTION_RELEASE') {
+        throw new Error('当前待办不支持查看生产放行订单详情。')
+      }
+      if (!row.action.payload.actionUrl) throw new Error('生产放行待办缺少正式处理入口。')
+      const url = new URL(row.action.payload.actionUrl, window.location.origin)
+      url.searchParams.set('releaseMode', 'detail')
+      const action = { ...row.action, payload: { ...row.action.payload, actionUrl: url.href } }
+      await openWorkbenchAction(router, row.sourceId, action, callerCurrent)
+    } else {
+      await openWorkbenchAction(router, row.sourceId, row.action, callerCurrent)
+    }
   } catch (error) {
     if (!disposed && generation === requestGeneration && isWorkbenchReadCurrent(lease)) {
       ElMessage.error(resolveErrorMessage(error, '进入任务失败'))

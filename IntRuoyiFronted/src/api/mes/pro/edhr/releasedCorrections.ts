@@ -11,8 +11,8 @@ export interface ReleasedFileValue {
 }
 export interface ReleasedProduction {
   outputQuantity: number
-  lossDetails: { reasonId: number; reasonName?: string; quantity: number }[]
-  materials: { materialId: number; outputQuantity: number; lossQuantity: number }[]
+  lossDetails: { reasonId: number | string; reasonName?: string; quantity: number }[]
+  materials: { materialId: number | string; outputQuantity: number; lossQuantity: number }[]
 }
 export type ReleasedValue =
   | string
@@ -28,7 +28,7 @@ export interface ReleasedCorrectionHistory {
   afterValue: ReleasedValue
   reason: string
   actorName: string
-  signedAt: string
+  signedAt: string | number
 }
 export interface ReleasedCorrectionField {
   identity: string

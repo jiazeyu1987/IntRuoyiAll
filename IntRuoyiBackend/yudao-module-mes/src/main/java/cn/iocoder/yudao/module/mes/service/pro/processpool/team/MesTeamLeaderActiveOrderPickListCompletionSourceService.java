@@ -44,7 +44,7 @@ public class MesTeamLeaderActiveOrderPickListCompletionSourceService {
         }
         final MesFormalProductionPickListSourceResolver.Resolution resolution;
         try {
-            resolution = sourceResolver.resolve(activeOrder.getWorkOrderId());
+            resolution = sourceResolver.resolveSelected(activeOrder);
         } catch (MesFormalProductionPickListSourceException exception) {
             throw sourceMissing(activeOrder, exception.getMessage());
         }

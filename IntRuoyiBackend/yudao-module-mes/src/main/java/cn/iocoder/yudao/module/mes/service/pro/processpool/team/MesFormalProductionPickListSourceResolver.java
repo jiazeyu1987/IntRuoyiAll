@@ -40,7 +40,25 @@ public class MesFormalProductionPickListSourceResolver {
         this.pickListItemMapper = pickListItemMapper;
     }
 
+    public Resolution resolveSelected(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO order) {
+        var selected = OrderPickSelection.read(order.getPickSelectionJson());
+        if (!OrderPickSelection.manual(selected)) return resolve(order.getWorkOrderId());
+        var work = workOrderMapper.selectById(order.getWorkOrderId());
+        if (work == null || !Objects.equals(work.getCode(), selected.productionOrderNo())) throw invalid("手工领料工单身份不一致");
+        localSources.validate(work, true);
+        var source = selected.source();
+        return new Resolution(work, work.getCode(), List.of(source), source.hash());
+    }
+
     public Resolution resolve(Long workOrderId) {
+        return resolve(workOrderId, false);
+    }
+
+    public Resolution preview(Long workOrderId) {
+        return resolve(workOrderId, true);
+    }
+
+    private Resolution resolve(Long workOrderId, boolean allowEmpty) {
         MesProWorkOrderDO workOrder = workOrderId == null ? null : workOrderMapper.selectById(workOrderId);
         if (workOrder == null || StrUtil.isBlank(workOrder.getCode())) {
             throw invalid("WORK_ORDER_CODE_REQUIRED:" + workOrderId);
@@ -49,6 +67,7 @@ public class MesFormalProductionPickListSourceResolver {
         String productionOrderNo = StrUtil.trim(workOrder.getCode());
         List<ErpKingdeeProductionPickListItemDO> discovered =
                 pickListItemMapper.selectListByProductionOrderNo(productionOrderNo);
+        if (allowEmpty && discovered != null && discovered.isEmpty()) return new Resolution(workOrder, productionOrderNo, List.of(), "");
         if (discovered == null || discovered.isEmpty()) {
             throw new ServiceException(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING.getCode(),
                     "当前系统缺少生产订单(" + productionOrderNo + ")对应的领料单,请在确保ERP里存在然后在系统里进行同步");

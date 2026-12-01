@@ -442,6 +442,75 @@ class MesTeamLeaderRuntimeConfigServiceTest {
         verify(adminUserApi, never()).getUserListByNickname(any());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"PIN", "PASSWORD"})
+    void resetsTemporaryPinWithoutChangingSignatureModeOrPassword(String type) {
+        var profile = MesProcessPoolTeamEmployeeProfileDO.builder().id(8801L).leaderUserId(3001L)
+                .employeeType("TEMPORARY").signatureCredentialType(type).signaturePinHash("old-pin-hash")
+                .signaturePasswordHash("password-hash").signatureCredentialStatus("RESET_REQUIRED")
+                .signatureCredentialVersion(1L).build();
+        when(employeeProfileMapper.selectById(8801L)).thenReturn(profile);
+        when(passwordEncoder.encode("012345")).thenReturn("new-pin-hash");
+        when(employeeProfileMapper.updateSignatureSettings(1L, 8801L, type, "new-pin-hash")).thenAnswer(call -> {
+            profile.setSignaturePinHash("new-pin-hash");
+            profile.setSignatureCredentialVersion(2L);
+            return 1;
+        });
+
+        service.resetTemporaryEmployeeSignaturePin(3001L, 8801L, "012345");
+
+        assertEquals(type, profile.getSignatureCredentialType());
+        assertEquals("password-hash", profile.getSignaturePasswordHash());
+        assertEquals("RESET_REQUIRED", profile.getSignatureCredentialStatus());
+        var audit = ArgumentCaptor.forClass(MesProcessPoolTeamMaintenanceAuditDO.class);
+        verify(auditMapper).insert(audit.capture());
+        assertEquals("RESET_TEMP_SIGNATURE_PIN", audit.getValue().getActionType());
+        verify(employeeProfileMapper, never()).updateById(any(MesProcessPoolTeamEmployeeProfileDO.class));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"", "12345", "1234567", "abcdef", "１２３４５６"})
+    void rejectsInvalidTemporaryPin(String pin) {
+        assertThrows(IllegalArgumentException.class,
+                () -> service.resetTemporaryEmployeeSignaturePin(3001L, 8801L, pin));
+        verify(employeeProfileMapper, never()).updateSignatureSettings(any(), any(), any(), any());
+    }
+
+    @Test
+    void rejectsPinResetWhenSavedCredentialVersionDoesNotAdvance() {
+        var profile = MesProcessPoolTeamEmployeeProfileDO.builder().id(8801L).leaderUserId(3001L)
+                .employeeType("TEMPORARY").signatureCredentialType("PIN").signaturePinHash("old-pin-hash")
+                .signatureCredentialVersion(1L).build();
+        when(employeeProfileMapper.selectById(8801L)).thenReturn(profile);
+        when(passwordEncoder.encode("012345")).thenReturn("new-pin-hash");
+        when(employeeProfileMapper.updateSignatureSettings(1L, 8801L, "PIN", "new-pin-hash")).thenAnswer(call -> {
+            profile.setSignaturePinHash("new-pin-hash");
+            return 1;
+        });
+        var error = assertThrows(IllegalStateException.class,
+                () -> service.resetTemporaryEmployeeSignaturePin(3001L, 8801L, "012345"));
+        assertEquals("SIGNATURE_PIN_RESET_READBACK_FAILED", error.getMessage());
+        verify(auditMapper, never()).insert(any(MesProcessPoolTeamMaintenanceAuditDO.class));
+    }
+
+    @Test
+    void rejectsOtherLeadersAndFormalEmployeesForPinReset() {
+        var profile = MesProcessPoolTeamEmployeeProfileDO.builder().id(8801L).leaderUserId(3002L)
+                .employeeType("TEMPORARY").build();
+        when(employeeProfileMapper.selectById(8801L)).thenReturn(profile);
+        assertThrows(ServiceException.class,
+                () -> service.resetTemporaryEmployeeSignaturePin(3001L, 8801L, "012345"));
+        profile.setLeaderUserId(3001L);
+        profile.setEmployeeType("FORMAL");
+        assertThrows(ServiceException.class,
+                () -> service.resetTemporaryEmployeeSignaturePin(3001L, 8801L, "012345"));
+        profile.setEmployeeType("TEMPORARY");
+        profile.setSystemUserId(2001L);
+        assertThrows(ServiceException.class,
+                () -> service.resetTemporaryEmployeeSignaturePin(3001L, 8801L, "012345"));
+        verify(employeeProfileMapper, never()).updateSignatureSettings(any(), any(), any(), any());
+    }
+
     @Test
     void shouldAllowResetOnlyTemporaryEmployeeSignaturePassword() {
         when(employeeProfileMapper.selectById(8801L)).thenReturn(MesProcessPoolTeamEmployeeProfileDO.builder()

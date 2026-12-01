@@ -191,6 +191,19 @@ public class MesProductionPickListSourceServiceImpl implements MesProductionPick
                 bindingSnapshots.stream().flatMap(snapshot -> snapshot.items().stream()).toList());
         BindingMatch match = findFirstMaterialEntry(bindingSnapshots, materialCode, binding.getId());
         Object value = extract(match.item(), parsedField.property(), match.binding().getSourceBillNo());
+        if ("MANUAL_CONFIRMED".equals(match.binding().getSourceDocumentStatus())) {
+            var rows = match.items().stream().filter(i -> StrUtil.equalsIgnoreCase(StrUtil.trim(i.getMaterialNumber()),materialCode))
+                    .sorted(Comparator.comparingLong(i -> parsePositiveEntryId(i.getSourceEntryId()))).toList();
+            if ("lotNumber".equals(parsedField.property().code())) {
+                value = rows.stream().map(MesProcessPoolActiveOrderPickListBindingItemDO::getLotNumber)
+                        .collect(java.util.stream.Collectors.joining("、"));
+            } else if ("actualQuantity".equals(parsedField.property().code())) {
+                if (rows.stream().map(MesProcessPoolActiveOrderPickListBindingItemDO::getUnitName).distinct().count()!=1)
+                    throw sourceRequired("手工领料的同一物料存在不同单位，不能合计");
+                value = rows.stream().map(MesProcessPoolActiveOrderPickListBindingItemDO::getActualQuantity)
+                        .reduce(java.math.BigDecimal.ZERO,java.math.BigDecimal::add);
+            }
+        }
         if (!hasValue(value)) {
             throw sourceRequired("绑定领料单的第一条物料分录缺少字段 "
                     + parsedField.property().name());

@@ -46,6 +46,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import static cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO.hasApprovedReviewEvidence;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_REPORT_ALLOCATION_ACTIVE_ORDER_REQUIRED;
@@ -1005,15 +1006,7 @@ public class MesReportAllocationCommandService {
         }
     }
 
-    private boolean hasApprovedReviewEvidence(MesProcessPoolSubmissionReviewDO review) {
-        return review != null
-                && review.getId() != null
-                && MesProcessPoolSubmissionReviewDO.STATUS_APPROVED.equals(review.getReviewStatus())
-                && review.getReviewedAt() != null
-                && review.getReviewSignatureId() != null
-                && review.getReviewSignatureUserId() != null
-                && StrUtil.isNotBlank(review.getReviewSignatureSnapshotJson());
-    }
+
 
     private MesProcessPoolReportAllocationStateDO requireStateForUpdate(
             MesProProcessPoolEventDO event, Long actorUserId) {

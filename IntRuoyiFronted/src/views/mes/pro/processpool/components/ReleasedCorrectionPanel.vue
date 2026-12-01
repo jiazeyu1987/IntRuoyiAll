@@ -15,12 +15,18 @@
       <p v-for="field in risk" :key="field.fieldKey">{{ field.label }}：{{ field.reviewReason }}</p>
       原放行事实和签名保留；此提示不代表已经重新复核。
     </el-alert>
-    <el-radio-group v-model="group" class="my-12px"
-      ><el-radio-button label="全部" /><el-radio-button
+    <el-select
+      v-model="group"
+      filterable
+      aria-label="筛选工序或任务分组"
+      class="my-12px"
+      style="width: min(520px, 100%)"
+      ><el-option label="全部" value="全部" /><el-option
         v-for="name in groups"
         :key="name"
         :label="name"
-    /></el-radio-group>
+        :value="name"
+    /></el-select>
     <el-table :data="shown" max-height="520" empty-text="无可更正的人工记录">
       <el-table-column prop="group" label="分组" width="110" />
       <el-table-column prop="label" label="记录内容" min-width="220" />
@@ -75,6 +81,7 @@
             label="修改人"
             width="120" /><el-table-column
             prop="signedAt"
+            :formatter="formatSignedTime"
             label="时间"
             min-width="180" /><el-table-column
             prop="reason"
@@ -121,6 +128,7 @@
         label="修改人"
         width="110" /><el-table-column
         prop="signedAt"
+        :formatter="formatSignedTime"
         label="时间"
         min-width="180" /><el-table-column prop="reason" label="原因" min-width="260"
     /></el-table>
@@ -141,7 +149,7 @@
               v-for="option in editorOptions"
               :key="String(option.value)"
               :label="option.label"
-              :value="Number(option.value)" /></el-select
+              :value="option.value" /></el-select
           ><el-input-number v-model="loss.quantity" :min="0" /><el-button
             type="danger"
             @click="production.lossDetails.splice(index, 1)"
@@ -151,7 +159,7 @@
         <el-button
           @click="
             production.lossDetails.push({
-              reasonId: Number(selected.options[0]?.value),
+              reasonId: selected.options[0]?.value as string | number,
               quantity: 0
             })
           "
@@ -241,6 +249,7 @@
 </template>
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { formatDate } from '@/utils/formatTime'
 import { ElMessage } from 'element-plus'
 import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
 import {
@@ -259,6 +268,7 @@ import {
   type ReleasedAttachmentVersion,
   type ReleasedCorrectionField
 } from '@/api/mes/pro/edhr/releasedCorrections'
+const formatSignedTime = (row: { signedAt: string | number }) => formatDate(new Date(row.signedAt))
 const props = defineProps<{ batchId: string; activeOrderId?: number; readOnly?: boolean }>()
 const emit = defineEmits<{ saved: [] }>()
 const fields = ref<ReleasedCorrectionField[]>([]),
@@ -273,7 +283,14 @@ const error = ref(''),
   password = ref('')
 const selected = ref<ReleasedCorrectionField>()
 const file = ref<File>()
-const editorOptions = computed(() => selected.value?.type === 'boolean' ? [{ value: true, label: '是' }, { value: false, label: '否' }] : selected.value?.options ?? [])
+const editorOptions = computed(() =>
+  selected.value?.type === 'boolean'
+    ? [
+        { value: true, label: '是' },
+        { value: false, label: '否' }
+      ]
+    : (selected.value?.options ?? [])
+)
 const production = ref<ReleasedProduction>({ outputQuantity: 0, lossDetails: [], materials: [] })
 const samples = ref<ReleasedSamples>({ items: {}, scrapQuantity: 0 })
 const versions = ref<ReleasedAttachmentVersion[]>([])
@@ -397,7 +414,12 @@ const load = async () => {
     if (requestGeneration === generation && batchId === props.batchId) versions.value = fileVersions
     if (requestGeneration === generation && batchId === props.batchId) fields.value = result
   } catch (failure) {
-    if (requestGeneration === generation) error.value = message(failure)
+    if (requestGeneration === generation) {
+      fields.value = []
+      versions.value = []
+      visible.value = false
+      error.value = message(failure)
+    }
   } finally {
     if (requestGeneration === generation) loading.value = false
   }

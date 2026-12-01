@@ -85,6 +85,36 @@ const isFieldValidationError = (error: unknown) => {
   )
 }
 
+// 按错误码显示明确原因，不展示可能包含密码等请求信息的原始异常。
+const passwordUpdateErrorMessage = (error: unknown) => {
+  const failure = error as { code?: number | string; response?: { status?: number } } | null
+  switch (failure?.code) {
+    case 1002003005:
+      return '旧密码不正确，请输入当前登录密码'
+    case 1002003032:
+      return '新密码不能与当前密码或最近 5 次历史密码重复，请使用未用过的密码'
+    case 1002003021:
+      return '新密码强度不足，至少 8 位且必须包含大写字母、小写字母、数字和特殊字符'
+    case 401:
+      return '登录已失效，请重新登录后修改密码'
+    case 500:
+      return '服务异常，暂时无法修改密码，请联系管理员'
+    case 'ERR_NETWORK':
+      return '网络连接失败，无法确认密码是否修改成功，请检查网络后重新登录确认'
+    case 'ECONNABORTED':
+    case 'ETIMEDOUT':
+      return '修改密码请求超时，无法确认是否修改成功，请重新登录确认'
+  }
+  const status = failure?.response?.status
+  if (typeof status === 'number') {
+    return `修改密码请求失败（HTTP ${status}），请联系管理员`
+  }
+  if (typeof failure?.code === 'number') {
+    return `密码修改失败（错误码：${failure.code}），请联系管理员`
+  }
+  return '密码修改请求异常，未能获取具体原因，请联系管理员'
+}
+
 const submit = async (formEl: FormInstance | undefined) => {
   if (!formEl || submitting.value) return
   submitting.value = true
@@ -106,8 +136,8 @@ const submit = async (formEl: FormInstance | undefined) => {
     }
     try {
       await updateUserPassword(snapshot.oldPassword, snapshot.newPassword)
-    } catch {
-      message.error('密码修改失败，请检查输入后重试')
+    } catch (error) {
+      message.error(passwordUpdateErrorMessage(error))
       return
     }
     password.oldPassword = ''

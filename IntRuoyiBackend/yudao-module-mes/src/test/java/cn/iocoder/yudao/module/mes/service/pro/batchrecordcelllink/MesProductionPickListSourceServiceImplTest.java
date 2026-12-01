@@ -212,6 +212,21 @@ class MesProductionPickListSourceServiceImplTest {
         assertEquals(9201L, result.pickListItemId());
     }
 
+    @Test
+    void manualBatchCellUsesAllLotsAndTotalWhileErpKeepsItsFirstEntryRule() {
+        mockReleaseIdentity();
+        var b = binding().setSourceDocumentStatus("MANUAL_CONFIRMED");
+        when(pickListBindingMapper.selectById(8801L)).thenReturn(b);
+        when(pickListBindingMapper.selectListByActiveOrderId(7701L)).thenReturn(List.of(b));
+        when(pickListBindingItemMapper.selectListByBindingId(8801L)).thenReturn(List.of(
+                bindingItem(9102L,"20","B").setActualQuantity(new java.math.BigDecimal("4")),
+                bindingItem(9101L,"10","A").setActualQuantity(new java.math.BigDecimal("6"))));
+        assertEquals("A、B", service.resolveValue(new MesProductionPickListSourceService.ResolveCommand(
+                7001L,5001L,3101L,8001L,8801L,"MO-9001","material.3201.lotNumber")).value());
+        assertEquals(java.math.BigDecimal.TEN,service.resolveValue(new MesProductionPickListSourceService.ResolveCommand(
+                7001L,5001L,3101L,8001L,8801L,"MO-9001","material.3201.actualQuantity")).value());
+    }
+
     private void mockReleaseIdentity() {
         when(routeDccProjectBindingMapper.selectCurrentByRouteId(7001L))
                 .thenReturn(MesRouteDccProjectBindingDO.builder().routeId(7001L).dccProjectCodeId(8001L).build());

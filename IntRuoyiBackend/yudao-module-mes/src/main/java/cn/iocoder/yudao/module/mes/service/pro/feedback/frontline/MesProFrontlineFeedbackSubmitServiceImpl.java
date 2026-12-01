@@ -147,7 +147,11 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
                     material.getDeviceParameterReadings(), identityTrace.sessionSnapshot().content().devices());
         }
         validateConsistentDeviceMeteringValidity(reqVO.getMaterialDetails());
-        attachInputMaterialEvidence(reqVO, inputMaterials);
+        var selectedPick = activeOrderSnapshotResolver.lockPickSelection(reqVO.getProcessPoolContext().getActiveOrderId());
+        attachInputMaterialEvidence(reqVO, inputMaterials, selectedPick);
+        if (inputMaterials.stream().anyMatch(m -> m.sourceSnapshotHash() != null)) {
+            activeOrderSnapshotResolver.markPickReferenced(reqVO.getProcessPoolContext().getActiveOrderId());
+        }
         MesProFrontlineFeedbackMaterialSubmission materialSubmission = outputMaterials.isEmpty() ? null
                 : materialSubmissionValidator.validate(outputMaterials,
                         identityTrace.sessionSnapshot().content().defectReasons(), reqVO.getMaterialDetails());
@@ -580,7 +584,11 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
     }
 
     private void attachInputMaterialEvidence(MesProFrontlineFeedbackSubmitReqVO reqVO,
-                                             List<MesFrontlineProcessMaterial> inputMaterials) {
+                                             List<MesFrontlineProcessMaterial> inputMaterials,
+                                             cn.iocoder.yudao.module.mes.service.pro.processpool.team.OrderPickSelection selected) {
+        boolean manual = cn.iocoder.yudao.module.mes.service.pro.processpool.team.OrderPickSelection.manual(selected);
+        String hash = manual ? selected.source().hash() : null;
+        var choices = reqVO.getRawPayload().get("manualPickLots") instanceof Map<?,?> map ? map : Map.of();
         List<Map<String, Object>> evidence = inputMaterials.stream().map(material -> {
             Map<String, Object> item = new java.util.LinkedHashMap<>();
             item.put("materialId", material.materialId());
@@ -590,6 +598,22 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
             item.put("batchCodes", List.of());
             item.put("sourcePickListIds", List.of());
             item.put("sourcePickListItemIds", List.of());
+            boolean matches = manual && selected.rows().stream().anyMatch(r -> r.code().equals(material.materialCode()));
+            if (matches != (material.sourceSnapshotHash() != null)
+                    || matches && !Objects.equals(hash, material.sourceSnapshotHash())) {
+                throw new IllegalArgumentException("领料来源已变更，请刷新工序重新选择批号");
+            }
+            if (matches) {
+                Object lots = choices.get(String.valueOf(material.materialId()));
+                if (!(lots instanceof List<?> batch) || batch.isEmpty() || !material.batchCodes().containsAll(batch))
+                    throw new IllegalArgumentException("请选择当前手工领料记录中的批号：" + material.materialName());
+                item.put("batchEvidenceStatus", "MANUAL_CONFIRMED");
+                item.put("batchCodes", List.copyOf(batch));
+                item.put("sourcePickListIds", material.sourcePickListIds());
+                item.put("sourcePickListItemIds", selected.rows().stream().filter(r -> r.code().equals(material.materialCode())
+                        && batch.contains(r.lot())).map(r -> r.id()).toList());
+                item.put("sourceSnapshotHash", hash);
+            }
             return Map.copyOf(item);
         }).toList();
         Map<String, Object> rawPayload = new java.util.LinkedHashMap<>(reqVO.getRawPayload());

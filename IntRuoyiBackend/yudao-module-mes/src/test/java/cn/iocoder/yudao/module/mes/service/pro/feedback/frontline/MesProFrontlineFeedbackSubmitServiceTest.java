@@ -24,6 +24,8 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.OrderPickSelection;
+import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineProcessMaterial;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -314,6 +316,45 @@ class MesProFrontlineFeedbackSubmitServiceTest {
             assertEquals(5101L, ((java.util.Map<?, ?>) activeOrderProcess).get("activeOrderProcessSnapshotId"));
             assertEquals(71L, ((java.util.Map<?, ?>) activeOrderProcess).get("routeProcessId"));
             assertEquals(31L, ((java.util.Map<?, ?>) activeOrderProcess).get("processId"));
+            return true;
+        }));
+    }
+
+    @Test
+    void manualSubmitUsesOnlyTheChosenLotAndLocksItsSource() {
+        var selection=new OrderPickSelection(1,"MANUAL",601L,"MES-ML-601",null,"分批领用",2L,
+                java.time.LocalDateTime.of(2026,12,1,8,0),"MO-1",List.of(
+                new OrderPickSelection.Line(610L,5L,"A003","原料",null,"件","A",BigDecimal.valueOf(6)),
+                new OrderPickSelection.Line(611L,5L,"A003","原料",null,"件","B",BigDecimal.valueOf(4))));
+        var input = new MesFrontlineProcessMaterial(503L,"A003","原料",null,"INPUT",null,List.of(),null,null,null,List.of(),List.of(),List.of(),null);
+        MesProFrontlineFeedbackSubmitSnapshotTestSupport.stubAuthorization(submitAuthorizationService,List.of(
+                selection.withEvidence(input,selection.source().hash()),
+                new MesFrontlineProcessMaterial(501L,"A001","弹簧",null,BigDecimal.ONE),
+                new MesFrontlineProcessMaterial(502L,"A002","杠杆",null,BigDecimal.ONE)));
+        when(activeOrderSnapshotResolver.lockPickSelection(81L)).thenReturn(selection);
+        when(processPoolSubmitEventService.findExistingSubmitEvent(any())).thenReturn(Optional.empty());
+        when(feedbackService.createFrontlineFeedback(any())).thenReturn(501L);
+        when(processPoolSubmitEventService.createSubmitEvent(any())).thenReturn(801L);
+        when(signatureService.record(any(),any(MesProductionSubmitSignatureContext.class))).thenReturn(4001L);
+        stubValidLossReason();
+        try(var security=mockStatic(SecurityFrameworkUtils.class)){
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(9001L);
+            var bad=MesProFrontlineFeedbackSubmitTestData.buildSubmitReq();
+            var raw=new java.util.LinkedHashMap<>(bad.getRawPayload());
+            raw.put("manualPickLots",Map.of("503",List.of("OTHER")));bad.setRawPayload(raw);
+            assertThrows(IllegalArgumentException.class,()->MesProFrontlineFeedbackSubmitSnapshotTestSupport.submit(submitService,bad));
+            verify(activeOrderSnapshotResolver,never()).markPickReferenced(any());
+            var req=MesProFrontlineFeedbackSubmitTestData.buildSubmitReq();
+            raw=new java.util.LinkedHashMap<>(req.getRawPayload());
+            raw.put("manualPickLots",Map.of("503",List.of("B")));req.setRawPayload(raw);
+            assertEquals(801L,MesProFrontlineFeedbackSubmitSnapshotTestSupport.submit(submitService,req).getProcessPoolEventId());
+        }
+        verify(activeOrderSnapshotResolver).markPickReferenced(81L);
+        verify(processPoolSubmitEventService).createSubmitEvent(argThat(payload->{
+            var row=(Map<?,?>)((List<?>)payload.getRawPayload().get("inputMaterialDetails")).get(0);
+            assertEquals(List.of("B"), row.get("batchCodes"));
+            assertEquals(List.of(611L), row.get("sourcePickListItemIds"));
+            assertEquals("MANUAL_CONFIRMED", row.get("batchEvidenceStatus"));
             return true;
         }));
     }

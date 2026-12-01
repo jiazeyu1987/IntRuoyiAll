@@ -74,8 +74,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException;
-import static cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.USER_PASSWORD_REUSE_FORBIDDEN;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -119,6 +117,8 @@ public class OAuth2PasswordSessionTransactionTest extends BaseDbUnitTest {
     @Resource private MybatisPlusInterceptor mybatisPlusInterceptor;
     @Resource private PlatformTransactionManager transactionManager;
 
+    @MockitoBean private cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi approvalAuthority;
+    @MockitoBean private cn.iocoder.yudao.module.system.service.dept.DeptSupervisorService supervisorService;
     @MockitoBean private DeptService deptService;
     @MockitoBean private PostService postService;
     @MockitoBean private PermissionService permissionService;
@@ -242,21 +242,20 @@ public class OAuth2PasswordSessionTransactionTest extends BaseDbUnitTest {
         assertFalse(cachedTokens.contains(deletedCacheTokens.get(0)));
     }
 
-    @Test
-    void selfChangeRejectsCurrentAndHistoryPasswordsWithoutAnyMutation() {
+    @ParameterizedTest
+    @ValueSource(strings = {CURRENT_PASSWORD, HISTORY_PASSWORD})
+    void selfChangeAllowsCurrentAndHistoryPasswordsAndRevokesSessions(String password) {
         seedUserAndRelations();
         seedAllSessions();
         DatabaseSnapshot before = snapshot();
-        Set<String> cacheBefore = Set.copyOf(cachedTokens);
+        String oldHash = userMapper.selectById(USER).getPassword();
 
-        assertServiceException(() -> PasswordEntry.SELF_CHANGE.change(userService, CURRENT_PASSWORD),
-                USER_PASSWORD_REUSE_FORBIDDEN);
-        assertEquals(before, snapshot());
-        assertServiceException(() -> PasswordEntry.SELF_CHANGE.change(userService, HISTORY_PASSWORD),
-                USER_PASSWORD_REUSE_FORBIDDEN);
-        assertEquals(before, snapshot());
-        assertEquals(cacheBefore, cachedTokens);
-        assertEquals(0, deleteAttempts);
+        PasswordEntry.SELF_CHANGE.change(userService, password);
+
+        assertPasswordCommitted(PasswordEntry.SELF_CHANGE, password, oldHash, before);
+        assertTargetSessionsRevoked();
+        assertProtectedSessionsUnchanged(before);
+        assertSingleRealTransaction();
     }
 
     @Test
@@ -304,29 +303,28 @@ public class OAuth2PasswordSessionTransactionTest extends BaseDbUnitTest {
     }
 
     @Test
-    void selfChangeAfterCommittedResetRejectsNewlyRecordedHistoryWithoutFurtherMutation() throws Exception {
+    void selfChangeAfterCommittedResetAllowsNewlyRecordedHistory() throws Exception {
         seedUserAndRelations();
         seedAllSessions();
         CountDownLatch historyReadBeforeReset = new CountDownLatch(1);
         CountDownLatch resetCommitted = new CountDownLatch(1);
         ExecutorService workers = sequenceWorkers();
         try {
-            Future<ServiceException> selfChange = workers.submit(() -> inTenantResult(() -> {
+            Future<?> selfChange = workers.submit(() -> inTenant(TENANT, () -> {
                 // No outer transaction here: this H2 case proves commit ordering, not MySQL RR semantics.
                 assertEquals(1, historyMapper.selectLatestListByUserId(USER, 5).size());
                 historyReadBeforeReset.countDown();
                 awaitLatch(resetCommitted);
-                DatabaseSnapshot afterReset = snapshot();
-                Set<String> cacheAfterReset = Set.copyOf(cachedTokens);
+                String resetHash = userMapper.selectById(USER).getPassword();
                 TransactionTemplate outer = new TransactionTemplate(transactionManager);
                 UserProfileUpdatePasswordReqVO request = new UserProfileUpdatePasswordReqVO();
                 request.setOldPassword(NEW_PASSWORD);
                 request.setNewPassword(CURRENT_PASSWORD);
-                ServiceException error = assertThrows(ServiceException.class, () -> outer.executeWithoutResult(
-                        status -> userService.updateUserPassword(USER, request)));
-                assertEquals(afterReset, snapshot());
-                assertEquals(cacheAfterReset, cachedTokens);
-                return error;
+                outer.executeWithoutResult(status -> userService.updateUserPassword(USER, request));
+                List<AdminUserPasswordHistoryDO> history = historyMapper.selectLatestListByUserId(USER, 10);
+                assertEquals(3, history.size());
+                assertEquals(resetHash, history.get(0).getPasswordHash());
+                assertEquals("SELF_CHANGE", history.get(0).getSourceType());
             }));
             Future<?> reset = workers.submit(() -> inTenant(TENANT, () -> {
                 awaitLatch(historyReadBeforeReset);
@@ -334,9 +332,9 @@ public class OAuth2PasswordSessionTransactionTest extends BaseDbUnitTest {
                 resetCommitted.countDown();
             }));
             reset.get(15, TimeUnit.SECONDS);
-            assertEquals(USER_PASSWORD_REUSE_FORBIDDEN.getCode(), selfChange.get(15, TimeUnit.SECONDS).getCode());
-            assertTrue(passwordEncoder.matches(NEW_PASSWORD, userMapper.selectById(USER).getPassword()));
-            assertEquals("RESET_REQUIRED", userMapper.selectById(USER).getPasswordCredentialStatus());
+            selfChange.get(15, TimeUnit.SECONDS);
+            assertTrue(passwordEncoder.matches(CURRENT_PASSWORD, userMapper.selectById(USER).getPassword()));
+            assertEquals("ACTIVE", userMapper.selectById(USER).getPasswordCredentialStatus());
             assertNoTargetTokens();
         } finally {
             resetCommitted.countDown();

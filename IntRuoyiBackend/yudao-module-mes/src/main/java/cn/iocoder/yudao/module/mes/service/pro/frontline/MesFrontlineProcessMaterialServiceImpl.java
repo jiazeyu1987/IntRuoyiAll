@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.OrderPickSelection;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.service.pro.feedback.frontline.MesProFrontlineFeedbackErrorCodeConstants.PRO_FRONTLINE_PROCESS_MATERIAL_INVALID;
@@ -83,6 +84,11 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
                 MesFrontlineProcessMaterial.ROLE_INPUT));
         result.addAll(toMaterials(materialIds.outputIds(), items, workOrder.getId(),
                 MesFrontlineProcessMaterial.ROLE_OUTPUT));
+        var selection = OrderPickSelection.read(activeOrder.pickSelectionJson());
+        if (OrderPickSelection.manual(selection)) {
+            String hash = selection.source().hash();
+            return result.stream().map(m -> selection.withEvidence(m, hash)).toList();
+        }
         return List.copyOf(result);
     }
 

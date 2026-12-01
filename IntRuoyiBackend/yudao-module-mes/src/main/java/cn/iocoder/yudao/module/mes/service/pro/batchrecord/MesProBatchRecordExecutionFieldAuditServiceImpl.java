@@ -1466,6 +1466,17 @@ public class MesProBatchRecordExecutionFieldAuditServiceImpl implements MesProBa
         return sorted;
     }
 
+    /** Pure validation for batch-isolated released corrections; never changes an execution. */
+    public void validateReleasedCellValue(String snapshot, String fieldPath, String fieldKey, int row, int column, Object value) {
+        SnapshotField field = snapshotFields(snapshot).get(fieldKey(fieldPath, fieldKey, row, column));
+        if (field == null) throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_FIELD_NOT_DECLARED);
+        if (field.valueType() == MesProBatchRecordExecutionFieldAuditValueType.SIGNATURE || "signature".equalsIgnoreCase(field.component()))
+            throw exception(PRO_BATCH_RECORD_EXECUTION_FIELD_AUDIT_SIGNATURE_CELL_VALUE_FORBIDDEN);
+        JsonNode node = JsonUtils.getObjectMapper().valueToTree(value);
+        validateRecordbookSourceShape(field, node);
+        validateSnapshotConstraints(null, field, node, false);
+    }
+
     private Map<String, SnapshotField> snapshotFields(String executionSnapshotJson) {
         try {
             JsonNode root = JsonUtils.getObjectMapper().readTree(executionSnapshotJson);

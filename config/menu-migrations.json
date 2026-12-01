@@ -1,5 +1,8 @@
 {
   "changes": [
+    {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/processpool/team/OrderPickRegistrationController.java","kind":"permission","value":"mes:pro-process-pool-team-leader:maintain","reason":"领料来源查看、ERP预览和登记接口复用既有生产组长维护权限，服务校验当前组长归属，保存时校验订单状态及领料引用状态；无新增菜单、权限标识、角色或租户套餐授权，无需迁移。"},
+    {"source":"IntRuoyiFronted/src/views/mes/pro/processpool/ActiveOrderSubmissionDetailPage.vue","kind":"permission","value":"mes:pro-process-pool-team-leader:maintain","reason":"活跃订单详情中的领料登记入口复用既有生产组长维护权限，沿用详情页面与领料登记内部组件；接口校验当前组长归属、订单可编辑状态及领料引用状态，不新增菜单、权限标识、角色或租户套餐授权，无需迁移。"},
+    {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/processpool/team/MesProcessPoolTeamLeaderController.java","kind":"permission","value":"mes:pro-process-pool-team-leader:maintain","reason":"临时工密码及 PIN 码重置复用生产组长维护权限，服务在锁定档案后检查当前组长归属及临时工身份；无新增菜单、权限标识、角色或租户套餐授权，无需迁移。"},
     {"source":"IntRuoyiFronted/src/views/crm/backlog/components/ClueFollowList.vue","kind":"permission","value":"crm:clue:query","reason":"编号和名称链接复用详情接口已有的 crm:clue:query 查询权限；无权查看时保留普通文本，不新增权限标识、菜单、路由、角色或租户套餐授权，无需数据库迁移。"},
     {"source":"IntRuoyiFronted/src/views/crm/backlog/components/ContractAuditList.vue","kind":"permission","value":"crm:contract:query","reason":"编号和名称链接复用详情接口已有的 crm:contract:query 查询权限；无权查看时保留普通文本，不新增权限标识、菜单、路由、角色或租户套餐授权，无需数据库迁移。"},
     {"source":"IntRuoyiFronted/src/views/crm/backlog/components/ContractRemindList.vue","kind":"permission","value":"crm:contract:query","reason":"编号和名称链接复用详情接口已有的 crm:contract:query 查询权限；无权查看时保留普通文本，不新增权限标识、菜单、路由、角色或租户套餐授权，无需数据库迁移。"},
@@ -577,7 +580,7 @@
       "source": "IntRuoyiFronted/src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue",
       "kind": "permission",
       "value": "mes:pro-process-pool-team-leader:review",
-      "reason": "生产组长报工管理新增批准按钮，复用既有报工复核权限及 submission/allocation/confirm 接口，保留当前订单分配并完成电子签名批准；不新增页面、菜单、权限标识、角色或租户套餐授权。"
+      "reason": "生产班长和检验组长报工管理的单条及批量批准复用既有报工复核权限；批量弹框为内部组件，沿用 submission/allocation/confirm 和 submission/review 接口及电子签名，生产批准保留当前订单分配；不新增页面、菜单、权限标识、角色或租户套餐授权。"
     },
     {
       "source": "IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/workorder/MesErpCodeSyncController.java",

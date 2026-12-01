@@ -113,7 +113,7 @@ public class MesActiveOrderTransferTraceServiceImpl implements MesActiveOrderTra
             MesProcessPoolActiveOrderDO activeOrder) {
         Objects.requireNonNull(activeOrder, "activeOrder");
         requireActiveOrderIdentity(activeOrder);
-        var resolution = pickListSourceResolver.resolve(activeOrder.getWorkOrderId());
+        var resolution = pickListSourceResolver.resolveSelected(activeOrder);
         var bindings = pickListBindingMapper.selectListByActiveOrderId(activeOrder.getId());
         if (bindings == null || bindings.isEmpty() || resolution.sources().isEmpty()) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "activeOrder.pickListTrace.binding");
@@ -230,7 +230,8 @@ public class MesActiveOrderTransferTraceServiceImpl implements MesActiveOrderTra
                 .routeId(order.getRouteId()).routeVersionId(order.getRouteVersionId())
                 .sourceType(type).direction(MesProcessPoolActiveOrderTransferTraceDO.SOURCE_TYPE_BATCH_TRACE.equals(type)
                         ? "TRACE" : "OUT")
-                .quantity(item.getActualQuantity()).sourceObjectType("ERP_PRODUCTION_PICK_LIST_ITEM")
+                .quantity(item.getActualQuantity()).sourceObjectType(OrderPickSelection.MANUAL.equals(header.getSourceFormId())
+                        ? "MES_MANUAL_PICK_ITEM" : "ERP_PRODUCTION_PICK_LIST_ITEM")
                 .sourceObjectId(String.valueOf(item.getId())).sourceObjectCode(header.getSourceBillNo())
                 .sourceStatus(header.getDocumentStatus()).sourceOccurredAt(header.getBillDate())
                 .idempotencyKey("active-order-" + order.getId() + "-pick-list-" + header.getId()

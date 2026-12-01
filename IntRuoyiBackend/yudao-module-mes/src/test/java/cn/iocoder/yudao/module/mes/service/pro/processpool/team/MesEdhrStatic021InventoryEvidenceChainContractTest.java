@@ -48,7 +48,7 @@ class MesEdhrStatic021InventoryEvidenceChainContractTest {
                 "formal product issue details must generate transfer, shipment and batch-trace readiness evidence");
         assertTrue(serviceImpl.contains("\"ERP_PRODUCTION_PICK_LIST_ITEM\""),
                 "trace rows must point to the formal product issue detail source object");
-        assertTrue(serviceImpl.contains("pickListSourceResolver.resolve(activeOrder.getWorkOrderId())")
+        assertTrue(serviceImpl.contains("pickListSourceResolver.resolveSelected(activeOrder)")
                         && serviceImpl.contains("binding.getSourceSnapshotHash()")
                         && serviceImpl.contains("snapshot.put(\"pickListItem\", itemFacts)"),
                 "trace evidence must retain the verified frozen ERP source and original item facts");

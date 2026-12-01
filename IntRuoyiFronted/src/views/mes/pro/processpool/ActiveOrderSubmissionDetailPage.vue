@@ -21,6 +21,11 @@
         :error="error"
         @retry="loadDetail"
       >
+        <template v-if="detail && !handoffReadOnly && checkPermi(['mes:pro-process-pool-team-leader:maintain'])" #pick-source>
+          <OrderPickEditor
+            :key="String(detail.activeOrderId)" :active-order-id="String(detail.activeOrderId)"
+            :materials="productionMaterialLists" :material-error="productionMaterialListError" @saved="loadDetail" />
+        </template>
         <template #summary-actions>
           <el-button data-team-leader-active-order-detail-back @click="goBack">返回</el-button>
         </template>
@@ -35,6 +40,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { parsePositiveRouteQueryId } from '@/utils/routeQueryId'
 import ActiveOrderSubmissionDetailPanel from './components/ActiveOrderSubmissionDetailPanel.vue'
+import { checkPermi } from '@/utils/permission'
+import OrderPickEditor from './components/OrderPickEditor.vue'
 import ActiveOrderDetailLayout from './components/ActiveOrderDetailLayout.vue'
 import ActiveOrderReplenishmentList from './components/ActiveOrderReplenishmentList.vue'
 import ActiveOrderMaterialSourceNotices from './components/ActiveOrderMaterialSourceNotices.vue'

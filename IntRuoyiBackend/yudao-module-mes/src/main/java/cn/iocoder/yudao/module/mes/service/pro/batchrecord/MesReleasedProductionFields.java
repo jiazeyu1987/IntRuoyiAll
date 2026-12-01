@@ -42,7 +42,7 @@ public class MesReleasedProductionFields implements MesReleasedCorrectionFieldPr
                 validateQuantities(value, original, options);
                 for (Object raw : (List<?>) ((Map<?,?>) value).get("lossDetails")) {
                     @SuppressWarnings("unchecked") Map<String,Object> row = (Map<String,Object>) raw;
-                    var reason = reasons.stream().filter(r -> decimal(r.get("id")).compareTo(decimal(row.get("reasonId"))) == 0).findFirst().orElseThrow();
+                    var reason = reasons.stream().filter(r -> identifier(r.get("id")) == identifier(row.get("reasonId"))).findFirst().orElseThrow();
                     row.put("reasonCode", reason.get("reason_code"));
                     row.put("reasonName", reason.get("reason_name"));
                 }
@@ -53,13 +53,13 @@ public class MesReleasedProductionFields implements MesReleasedCorrectionFieldPr
                 List<MesTeamLeaderActiveOrderDetailRespVO.LossDetail> losses = new ArrayList<>();
                 for (Object raw : (List<?>) payload.get("lossDetails")) {
                     Map<?,?> row = (Map<?,?>) raw;
-                    long id = decimal(row.get("reasonId")).longValueExact();
+                    long id = identifier(row.get("reasonId"));
                     losses.add(new MesTeamLeaderActiveOrderDetailRespVO.LossDetail().setReasonId(id).setReasonCode((String) row.get("reasonCode")).setReasonName((String) row.get("reasonName")).setQuantity(decimal(row.get("quantity"))));
                 }
                 submission.setLossDetails(losses).setCurrentLossQuantity(losses.stream().map(l -> l.getQuantity()).reduce(BigDecimal.ZERO, BigDecimal::add));
                 for (Object raw : (List<?>) payload.get("materials")) {
                     Map<?,?> row = (Map<?,?>) raw;
-                    var material = submission.getMaterials().stream().filter(m -> m.getMaterialId().equals(decimal(row.get("materialId")).longValueExact())).findFirst().orElseThrow();
+                    var material = submission.getMaterials().stream().filter(m -> m.getMaterialId().equals(identifier(row.get("materialId")))).findFirst().orElseThrow();
                     material.setOutputQuantity(decimal(row.get("outputQuantity"))).setLossQuantity(decimal(row.get("lossQuantity")));
                 }
                 recalculate(process);
@@ -93,7 +93,7 @@ public class MesReleasedProductionFields implements MesReleasedCorrectionFieldPr
         }, value -> {
             if (!(value instanceof String snapshot)) throw new ServiceException(409, "设备更正缺少已签署快照");
             Map<?,?> row = JsonUtils.parseObject(snapshot, Map.class);
-            device.setDeviceId(decimal(row.get("id")).longValueExact()).setDeviceCode((String) row.get("code")).setDeviceName((String) row.get("name"));
+            device.setDeviceId(identifier(row.get("id"))).setDeviceCode((String) row.get("code")).setDeviceName((String) row.get("name"));
         }));
     }
     static void validateQuantities(Object value, Map<String,Object> original, List<MesReleasedCorrectionField.Option> options) {
@@ -105,20 +105,20 @@ public class MesReleasedProductionFields implements MesReleasedCorrectionFieldPr
         BigDecimal lossTotal = BigDecimal.ZERO;
         for (Object raw : losses) {
             if (!(raw instanceof Map<?,?> row) || !(row.keySet().equals(Set.of("reasonId", "quantity")) || row.keySet().equals(Set.of("reasonId", "quantity", "reasonCode", "reasonName")))) throw new ServiceException(400, "损耗明细结构无效");
-            long id = decimal(row.get("reasonId")).longValueExact();
+            long id = identifier(row.get("reasonId"));
             if (!reasonIds.add(id) || options.stream().noneMatch(o -> ((Number)o.value()).longValue() == id)) throw new ServiceException(400, "损耗原因重复或不在正式工序配置内");
             BigDecimal quantity = decimal(row.get("quantity"));
             if (quantity.signum() < 0) throw new ServiceException(400, "损耗不能为负数");
             lossTotal = lossTotal.add(quantity);
         }
         Set<Long> expected = new HashSet<>();
-        for (Object raw : (List<?>) original.get("materials")) expected.add(decimal(((Map<?,?>)raw).get("materialId")).longValueExact());
+        for (Object raw : (List<?>) original.get("materials")) expected.add(identifier(((Map<?,?>)raw).get("materialId")));
         Set<Long> actual = new HashSet<>();
         BigDecimal materialLoss = BigDecimal.ZERO;
         BigDecimal progress = null;
         for (Object raw : materials) {
             if (!(raw instanceof Map<?,?> row) || !row.keySet().equals(Set.of("materialId", "outputQuantity", "lossQuantity"))) throw new ServiceException(400, "物料数量结构无效");
-            if (!actual.add(decimal(row.get("materialId")).longValueExact())) throw new ServiceException(400, "物料重复");
+            if (!actual.add(identifier(row.get("materialId")))) throw new ServiceException(400, "物料重复");
             BigDecimal materialOutput = decimal(row.get("outputQuantity"));
             if (materialOutput.signum() <= 0) throw new ServiceException(400, "物料产量必须大于零");
             progress = progress == null ? materialOutput : progress.min(materialOutput);
@@ -136,6 +136,12 @@ public class MesReleasedProductionFields implements MesReleasedCorrectionFieldPr
         return JsonUtils.toJsonString(snapshot);
     }
     static boolean enabled(Object value) { return Boolean.TRUE.equals(value) || value instanceof Number n && n.intValue() == 1; }
+    // JSON clients keep BIGINT identifiers as strings to preserve all 64 bits.
+    static long identifier(Object value) {
+        if (!(value instanceof Number || value instanceof String)) throw new ServiceException(400, "标识必须是整数");
+        try { return Long.parseLong(value.toString()); }
+        catch (NumberFormatException ex) { throw new ServiceException(400, "标识不在有效整数范围内"); }
+    }
     static BigDecimal decimal(Object value) {
         if (!(value instanceof Number)) throw new ServiceException(400, "数量必须为数字");
         try { return new BigDecimal(value.toString()); } catch (NumberFormatException e) { throw new ServiceException(400, "数量格式无效"); }

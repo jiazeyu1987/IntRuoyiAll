@@ -868,23 +868,25 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    public void testUpdateUserPassword_rejectsCurrentPasswordReuse() {
-        AdminUserDO dbUser = randomAdminUserDO(o -> o.setPassword("encode:current"));
+    public void testUpdateUserPassword_allowsCurrentPasswordReuse() {
+        AdminUserDO dbUser = randomAdminUserDO(o -> o.setPassword("encode:Current@2026"));
         userMapper.insert(dbUser);
         UserProfileUpdatePasswordReqVO reqVO = randomPojo(UserProfileUpdatePasswordReqVO.class, o -> {
-            o.setOldPassword("current");
+            o.setOldPassword("Current@2026");
             o.setNewPassword("Current@2026");
         });
-        when(passwordEncoder.matches(eq("current"), eq(dbUser.getPassword()))).thenReturn(true);
         when(passwordEncoder.matches(eq("Current@2026"), eq(dbUser.getPassword()))).thenReturn(true);
 
-        assertServiceException(() -> userService.updateUserPassword(dbUser.getId(), reqVO),
-                USER_PASSWORD_REUSE_FORBIDDEN);
-        verify(passwordEncoder, never()).encode(eq("Current@2026"));
+        when(passwordEncoder.encode("Current@2026")).thenReturn("encode:Current@2026");
+        userService.updateUserPassword(dbUser.getId(), reqVO);
+        assertEquals("encode:Current@2026", userMapper.selectById(dbUser.getId()).getPassword());
+        assertEquals("ACTIVE", userMapper.selectById(dbUser.getId()).getPasswordCredentialStatus());
+        assertEquals(1, passwordHistoryMapper.selectLatestListByUserId(dbUser.getId(), 5).size());
+        verify(oauth2TokenService).removeAccessToken(dbUser.getId(), UserTypeEnum.ADMIN.getValue());
     }
 
     @Test
-    public void testUpdateUserPassword_rejectsRecentHistoryReuse() {
+    public void testUpdateUserPassword_allowsRecentHistoryReuse() {
         AdminUserDO dbUser = randomAdminUserDO(o -> o.setPassword("encode:current"));
         userMapper.insert(dbUser);
         AdminUserPasswordHistoryDO history = AdminUserPasswordHistoryDO.builder()
@@ -903,9 +905,26 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         when(passwordEncoder.matches(eq("Old@2026"), eq(dbUser.getPassword()))).thenReturn(false);
         when(passwordEncoder.matches(eq("Old@2026"), eq("encode:old1"))).thenReturn(true);
 
-        assertServiceException(() -> userService.updateUserPassword(dbUser.getId(), reqVO),
-                USER_PASSWORD_REUSE_FORBIDDEN);
-        verify(passwordEncoder, never()).encode(eq("Old@2026"));
+        when(passwordEncoder.encode("Old@2026")).thenReturn("encode:old1");
+        userService.updateUserPassword(dbUser.getId(), reqVO);
+        assertEquals("encode:old1", userMapper.selectById(dbUser.getId()).getPassword());
+        assertEquals("ACTIVE", userMapper.selectById(dbUser.getId()).getPasswordCredentialStatus());
+        List<AdminUserPasswordHistoryDO> records = passwordHistoryMapper.selectLatestListByUserId(dbUser.getId(), 5);
+        assertEquals(2, records.size());
+        assertEquals("encode:current", records.get(0).getPasswordHash());
+        verify(oauth2TokenService).removeAccessToken(dbUser.getId(), UserTypeEnum.ADMIN.getValue());
+    }
+
+    @Test
+    public void testUpdateUserPassword_wrongOldPasswordDoesNotMutate() {
+        AdminUserDO user = randomAdminUserDO(o -> o.setPassword("encode:current"));
+        userMapper.insert(user);
+        UserProfileUpdatePasswordReqVO request = new UserProfileUpdatePasswordReqVO()
+                .setOldPassword("wrong").setNewPassword("Current@2026");
+        assertServiceException(() -> userService.updateUserPassword(user.getId(), request), USER_PASSWORD_FAILED);
+        assertEquals("encode:current", userMapper.selectById(user.getId()).getPassword());
+        assertTrue(passwordHistoryMapper.selectLatestListByUserId(user.getId(), 5).isEmpty());
+        verify(oauth2TokenService, never()).removeAccessToken(anyLong(), anyInt());
     }
 
     @Test

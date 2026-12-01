@@ -371,6 +371,8 @@ public class MesTeamLeaderActiveOrderVersionUpgradeServiceImpl
                         .targetQaRegulationVersionId(targetQaRegulationVersionId)
                         .build());
         for (int index = 0; index < oldPickListBindings.size(); index++) {
+            // A new active order must choose its own manual source.
+            if (OrderPickSelection.CONFIRMED.equals(oldPickListBindings.get(index).getSourceDocumentStatus())) continue;
             copyPickListBinding(oldPickListBindings.get(index), addResult.getActiveOrderId(), actorUserId,
                     request.getId(), now);
         }

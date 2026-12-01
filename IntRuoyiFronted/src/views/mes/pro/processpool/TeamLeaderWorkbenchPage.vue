@@ -175,7 +175,7 @@
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="380" fixed="right">
+              <el-table-column label="操作" width="470" fixed="right">
                 <template #default="{ row }">
                   <el-button link type="primary" @click="updateEmployeeDisplayName(row)">
                     修改名称
@@ -189,11 +189,21 @@
                   </el-button>
                   <el-button
                     v-if="row.employeeType === 'TEMPORARY'"
+                    v-hasPermi="['mes:pro-process-pool-team-leader:maintain']"
                     link
                     type="primary"
                     @click="resetTemporarySignaturePassword(row)"
                   >
                     重置密码
+                  </el-button>
+                  <el-button
+                    v-if="row.employeeType === 'TEMPORARY'"
+                    v-hasPermi="['mes:pro-process-pool-team-leader:maintain']"
+                    link
+                    type="primary"
+                    @click="resetTemporarySignaturePin(row)"
+                  >
+                    重置 PIN 码
                   </el-button>
                   <el-button link type="info" @click="foldProductionPersonnel(row)">
                     折叠
@@ -663,6 +673,22 @@
       :server-filter-query="getSubmissionList"
       :column-filter-definitions="listColumnFilterDefinitions3"
     >
+      <template #after-column-settings>
+        <el-button
+          v-if="showBatchApproval"
+          v-hasPermi="['mes:pro-process-pool-team-leader:review']"
+          type="success"
+          :disabled="loading || !selectedApprovalRows.length"
+          data-team-leader-batch-approve
+          @click="batchApprovalVisible = true"
+        >批量批准</el-button>
+        <template v-if="showProductionReportModule">
+        <el-button :loading="loading" @click="getSubmissionList">
+          <Icon v-if="!loading" icon="ep:refresh" class="mr-5px" />
+          刷新
+        </el-button>
+        </template>
+      </template>
       <template #table="{ resolveRows }">
         <el-table
           v-loading="loading"
@@ -670,11 +696,19 @@
           data-user-table-key="mes.processPool.teamLeader.submissions"
           :class="{ 'team-leader-workbench__submission-table--single-line': activeLeaderTab === 'PQC' }"
           :data="resolveRows(submissionList)"
+          row-key="id"
           border
           stripe
           :show-overflow-tooltip="true"
           @header-dragend="handleSubmissionHeaderDragend"
+          @selection-change="selectedApprovalRows = $event"
         >
+          <el-table-column
+            v-if="showBatchApproval"
+            type="selection"
+            width="48"
+            :selectable="canBatchApproveSubmission"
+          />
           <el-table-column v-if="isProductionLeader" type="expand" width="52">
             <template #default="{ row }">
               <div
@@ -1738,7 +1772,7 @@
               {{ formatActiveOrderErpQuantity(row.erpFixedQuantitySnapshot) }}
             </template>
           </el-table-column>
-          <el-table-column label="生产进度（完成工序占比）" prop="productionProgressPercent" min-width="200">
+          <el-table-column label="生产进度（已批准数量折算）" prop="productionProgressPercent" min-width="200">
             <template #default="{ row }">
               <span data-team-leader-active-order-production-progress>
                 {{ row.readBlocked ? '未知' : formatActiveOrderProgressPercent(row.productionProgressPercent) }}
@@ -1984,10 +2018,6 @@
       data-team-leader-active-order-release-error
     >
       <p>{{ releaseApplicationErrorOrder?.workOrderCode }}：{{ releaseApplicationErrorMessage }}</p>
-      <el-button v-if="releaseApplicationErrorOrder" link type="primary"
-        @click="openActiveOrderSubmissionDetail(releaseApplicationErrorOrder)">
-        查看订单详情并处理缺项
-      </el-button>
     </el-alert>
     <el-alert
       v-if="releaseApplicationBlockers.length"
@@ -3492,6 +3522,13 @@
     </template>
   </el-dialog>
 
+  <BatchSubmissionApprovalDialog
+    v-model="batchApprovalVisible"
+    :rows="selectedApprovalRows"
+    :leader-type="activeLeaderTab"
+    @approved="refreshBatchApprovedSubmissions"
+  />
+
   <el-dialog
     v-model="reviewVisible"
     :title="reviewDialogTitle"
@@ -3531,6 +3568,7 @@
       <el-form-item label="电子签名" required data-team-leader-review-signature>
         <SignatureCredentialInput
           v-model="reviewForm.reviewSignaturePassword"
+          :disabled="reviewSubmitting || (reviewDialogMode === 'APPROVAL' && !reviewForm.clearanceConfirmed)"
           data-team-leader-review-signature-password
         />
       </el-form-item>
@@ -3632,6 +3670,13 @@
       </div>
     </div>
     <template #footer>
+      <el-checkbox
+        v-if="reviewDialogMode === 'APPROVAL'"
+        v-model="reviewForm.clearanceConfirmed"
+        class="float-left"
+        :disabled="reviewSubmitting"
+        data-team-leader-clearance-confirmed
+      >已确认清场</el-checkbox>
       <el-button v-if="allocationConfirming" :disabled="reviewSubmitting" @click="backToAllocation">返回修改</el-button>
       <el-button v-else @click="reviewVisible = false">取消</el-button>
       <el-button
@@ -3641,7 +3686,7 @@
         :disabled="!allocationSnapshot"
         @click="prepareAllocationConfirmation"
       >确认分配</el-button>
-      <el-button v-else type="primary" :loading="reviewSubmitting" data-team-leader-review-submit @click="submitReview">{{
+      <el-button v-else type="primary" :loading="reviewSubmitting" :disabled="reviewDialogMode === 'APPROVAL' && !reviewForm.clearanceConfirmed" data-team-leader-review-submit @click="submitReview">{{
         reviewDialogSubmitText
       }}</el-button>
     </template>
@@ -4057,6 +4102,7 @@
 </template>
 
 <script setup lang="ts">
+import { isSystemPasswordStrong, SYSTEM_PASSWORD_MESSAGE } from '@/views/system/user/systemPasswordPolicy'
 import { checkPermi } from '@/utils/permission'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
@@ -4065,6 +4111,7 @@ import ActiveOrderWorkOrderDialog from './components/ActiveOrderWorkOrderDialog.
 const activeOrderWorkOrderDialogRef = ref<InstanceType<typeof ActiveOrderWorkOrderDialog>>()
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import BatchSubmissionApprovalDialog from './components/BatchSubmissionApprovalDialog.vue'
 import ActiveOrderDeviationDialog from './components/ActiveOrderDeviationDialog.vue'
 import {useWorkflowInteractionLog} from './workflowInteractionLog'
 useWorkflowInteractionLog('TEAM_LEADER')
@@ -4134,6 +4181,7 @@ import {
   simulateTeamLeaderActiveOrderCompletion,
   removeTeamLeaderActiveOrder,
   resetTemporaryTeamEmployeeSignaturePassword,
+  resetTemporaryTeamEmployeeSignaturePin,
   reviewTeamLeaderSubmission,
   saveTeamProcessDefectReason,
   saveTeamProcessConfigDeviceBinding,
@@ -5028,6 +5076,21 @@ const canApproveProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
   canAllocateSubmission(row) && !row.released &&
   row.submissionReviewStatus !== 'APPROVED' && row.submissionReviewStatus !== 'REJECTED'
 
+const batchApprovalVisible = ref(false)
+const selectedApprovalRows = ref<ProcessPoolTimelineEventVO[]>([])
+const showBatchApproval = computed(() => !handoffReadOnly.value &&
+  !isProductionReportHistoryTab.value && !isPqcFormHistoryTab.value &&
+  (showProductionReportModule.value || (activeLeaderTab.value === 'PQC' && showPqcManagementModule.value)))
+const canBatchApproveSubmission = (row: ProcessPoolTimelineEventVO) =>
+  isProductionLeader.value ? canApproveProductionSubmission(row) : canReviewSubmission(row)
+const refreshBatchApprovedSubmissions = async () => {
+  await Promise.all([getSubmissionList(), ...(isProductionLeader.value ? [loadActiveOrders()] : [])])
+}
+watch([activeLeaderTab, activeProductionModuleTab, activePqcModuleTab], () => {
+  selectedApprovalRows.value = []
+  batchApprovalVisible.value = false
+})
+
 const canRejectProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
   route.query.handoffReadOnly !== '1' &&
   isProductionLeader.value &&
@@ -5218,7 +5281,7 @@ const submissionMultiFilterDefinitions = computed<ListMultiFilterDefinition[]>((
       operators: ['eq'],
       placeholder: '轮次'
     },
-    ...(activeLeaderTab.value === 'PQC' ? [] : [{
+    ...(activeLeaderTab.value === 'PQC' || showProductionReportModule.value ? [] : [{
       key: 'submissionReviewStatus',
       label: '复核状态',
       type: 'select',
@@ -5237,6 +5300,7 @@ const reviewForm = reactive({
   reviewStatus: 'APPROVED' as 'APPROVED' | 'REJECTED',
   allocationMode: 'FIFO' as 'FIFO' | 'MANUAL',
   reviewRemark: '',
+  clearanceConfirmed: true,
   reviewSignaturePassword: ''
 })
 
@@ -5748,7 +5812,8 @@ const formatActiveOrderProgressPercent = (value: number | string | undefined) =>
   }
   const parsed = Number(value)
   if (!Number.isFinite(parsed)) return String(value).trim()
-  return `${parsed.toFixed(1).replace(/\.0$/, '')}%`
+  const displayed = parsed < 100 ? Math.min(Number(parsed.toFixed(1)), 99.9) : parsed
+  return `${displayed.toFixed(1).replace(/\.0$/, '')}%`
 }
 
 const PRO_REPORT_ALLOCATION_VERSION_CONFLICT_CODE = 1040760357
@@ -6241,8 +6306,7 @@ const resetTemporarySignaturePassword = async (row: TeamProductionEmployeeRespVO
   try {
     const result = await ElMessageBox.prompt('请输入新的临时工签名密码（用于密码签名方式）', '重置密码', {
       inputType: 'password',
-      inputPattern: /\S+/,
-      inputErrorMessage: '签名凭据不能为空',
+      inputValidator: (value: string) => isSystemPasswordStrong(value) || SYSTEM_PASSWORD_MESSAGE,
       confirmButtonText: '重置',
       cancelButtonText: '取消'
     })
@@ -6255,6 +6319,27 @@ const resetTemporarySignaturePassword = async (row: TeamProductionEmployeeRespVO
   } catch (error) {
     if (error === 'cancel' || error === 'close') return
     ElMessage.error(resolveErrorMessage(error, '临时工签名密码重置失败'))
+  }
+}
+
+const resetTemporarySignaturePin = async (row: TeamProductionEmployeeRespVO) => {
+  try {
+    const result = await ElMessageBox.prompt(`请输入${row.displayName || row.employeeName}的新 PIN 码（六位数字）`, '重置 PIN 码', {
+      inputType: 'password',
+      inputPattern: /^[0-9]{6}$/,
+      inputErrorMessage: 'PIN 码必须为六位数字',
+      confirmButtonText: '重置',
+      cancelButtonText: '取消'
+    })
+    await resetTemporaryTeamEmployeeSignaturePin({
+      employeeProfileId: requirePositiveNumber(row.id, '生产人员档案ID不能为空'),
+      signaturePin: result.value
+    })
+    ElMessage.success('PIN 码已重置，使用 PIN 签名时请使用新码')
+    await refreshProductionPersonnel()
+  } catch (error) {
+    if (error === 'cancel' || error === 'close') return
+    ElMessage.error(resolveErrorMessage(error, '临时工签名 PIN 码重置失败'))
   }
 }
 
@@ -8621,7 +8706,7 @@ const buildSubmissionParams = (): TeamLeaderSubmissionPageReqVO => {
     roundNo: normalizePositiveNumber(queryParams.roundNo),
     submissionReviewStatus: isPqcFormHistoryTab.value
       ? 'APPROVED'
-      : activeLeaderTab.value === 'PQC'
+      : activeLeaderTab.value === 'PQC' || showProductionReportModule.value
         ? 'PENDING'
         : queryParams.submissionReviewStatus || undefined,
     pqcFormView: isPqcFormHistoryTab.value
@@ -8639,6 +8724,7 @@ const buildSubmissionParams = (): TeamLeaderSubmissionPageReqVO => {
 
 let submissionReadGeneration = 0
 async function getSubmissionList() {
+  selectedApprovalRows.value = []
   const generation = ++submissionReadGeneration
   const scope = JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath, buildSubmissionParams()])
   const isCurrent = () => generation === submissionReadGeneration && scope === JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath, buildSubmissionParams()])
@@ -8853,7 +8939,7 @@ const openDetail = async (event: ProcessPoolTimelineEventVO) => {
 }
 
 const leaderReviewGuard = createFormalActionGuard(() => JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath, reviewEvent.value?.id, reviewDialogMode.value]))
-const resetLeaderReviewContext = () => { leaderReviewGuard.invalidate(); reviewSubmitting.value = false; reviewForm.reviewSignaturePassword = ''; allocationConfirming.value = false }
+const resetLeaderReviewContext = () => { leaderReviewGuard.invalidate(); reviewSubmitting.value = false; reviewForm.reviewSignaturePassword = ''; reviewForm.clearanceConfirmed = true; allocationConfirming.value = false }
 watch(reviewVisible, resetLeaderReviewContext, { flush: 'sync' })
 watch(() => route.fullPath, () => { resetLeaderReviewContext(); reviewVisible.value = false }, { flush: 'sync' })
 onBeforeUnmount(resetLeaderReviewContext)
@@ -9010,6 +9096,10 @@ const submitReview = async () => {
   if (reviewSubmitting.value) return
   let isCurrent = leaderReviewGuard.capture()
   const mode = reviewDialogMode.value
+  if (mode === 'APPROVAL' && !reviewForm.clearanceConfirmed) {
+    ElMessage.error('请先确认清场后再签名批准')
+    return
+  }
   const status = reviewForm.reviewStatus
   const productionLeader = isProductionLeader.value
   const eventId = requirePositiveNumber(reviewEvent.value?.id, '工序池提交事件编号不能为空')

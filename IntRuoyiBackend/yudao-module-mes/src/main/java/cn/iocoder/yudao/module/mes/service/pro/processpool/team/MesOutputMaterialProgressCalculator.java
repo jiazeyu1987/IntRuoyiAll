@@ -4,6 +4,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessP
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolReportAllocationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolTeamLeaderScopeDO;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
@@ -24,6 +26,37 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_P
 public final class MesOutputMaterialProgressCalculator {
 
     private MesOutputMaterialProgressCalculator() {
+    }
+
+    /** 每道工序等权；超产最多贡献一道完整工序，不能替代其他工序。 */
+    public static BigDecimal processCompletionRatio(BigDecimal approvedQuantity, BigDecimal targetQuantity) {
+        if (targetQuantity == null || targetQuantity.signum() <= 0) {
+            throw new IllegalArgumentException("生产进度缺少有效的工序目标数量");
+        }
+        return approvedQuantity.max(BigDecimal.ZERO).min(targetQuantity)
+                .divide(targetQuantity, 18, RoundingMode.DOWN);
+    }
+
+    public static BigDecimal productionProgressPercent(Collection<BigDecimal> processRatios) {
+        if (processRatios.isEmpty()) throw new IllegalArgumentException("生产进度缺少正式工序");
+        // 向下保留六位，避免尚未达标的数量被四舍五入成100%而通过完工判断。
+        return processRatios.stream().reduce(BigDecimal.ZERO, BigDecimal::add)
+                .multiply(BigDecimal.valueOf(100))
+                .divide(BigDecimal.valueOf(processRatios.size()), 6, RoundingMode.DOWN);
+    }
+
+    /** 生产完成进度只取当前分配所绑定的已批准报工；待审批数量仍供用量、剩余量和超产校验使用。 */
+    public static List<MesProcessPoolReportAllocationDO> approvedAllocations(
+            Collection<MesProcessPoolReportAllocationDO> allocations,
+            Collection<MesProcessPoolSubmissionReviewDO> reviews) {
+        Map<Long, MesProcessPoolSubmissionReviewDO> reviewsById = new LinkedHashMap<>();
+        reviews.forEach(review -> reviewsById.put(review.getId(), review));
+        return allocations.stream().filter(allocation -> {
+            MesProcessPoolSubmissionReviewDO review = reviewsById.get(allocation.getReviewId());
+            return MesProcessPoolSubmissionReviewDO.hasApprovedReviewEvidence(review)
+                    && Objects.equals(allocation.getEventId(), review.getEventId())
+                    && MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PRODUCTION.equals(review.getLeaderType());
+        }).toList();
     }
 
     public static BigDecimal calculateConservativeProcessProgress(

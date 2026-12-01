@@ -3531,6 +3531,12 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                                 LinkedHashMap::new, Collectors.toList()));
         List<MesProcessPoolReportAllocationDO> reportAllocations =
                 reportAllocationMapper.selectListByActiveOrderIds(activeOrderIds);
+        List<Long> reviewIds = reportAllocations.stream().map(MesProcessPoolReportAllocationDO::getReviewId)
+                .filter(Objects::nonNull).distinct().toList();
+        Map<Long, List<MesProcessPoolReportAllocationDO>> approvedByOrder =
+                MesOutputMaterialProgressCalculator.approvedAllocations(reportAllocations,
+                        reviewIds.isEmpty() ? List.of() : submissionReviewMapper.selectBatchIds(reviewIds)).stream()
+                        .collect(Collectors.groupingBy(MesProcessPoolReportAllocationDO::getActiveOrderId));
         Map<Long, List<MesProcessPoolReportAllocationDO>> allocationsByActiveOrderId = reportAllocations.stream()
                 .filter(allocation -> allocation.getActiveOrderId() != null)
                 .collect(Collectors.groupingBy(MesProcessPoolReportAllocationDO::getActiveOrderId,
@@ -3590,17 +3596,18 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
                 List<ProcessIdentity> processIdentities = resolveFormalProgressProcessIdentities(activeOrder,
                         routeVersionsById.get(activeOrder.getRouteVersionId()), snapshotProcessIdentities);
-                int totalProcessCount = processIdentities.size();
-                long completedProcessCount = processIdentities.stream()
-                        .filter(process -> isProductionProcessFullyAllocated(activeOrder, process,
-                                targetQuantityByProcess, progressQuantityByProcess))
-                        .count();
+                var approvedAllocations = approvedByOrder.getOrDefault(activeOrder.getId(), List.of());
+                var approvedProgressQuantityByProcess = approvedAllocations.size() == allocations.size()
+                        ? progressQuantityByProcess : resolveConservativeProcessProgressQuantities(activeOrder,
+                                snapshots, approvedAllocations, productionEvents);
+                BigDecimal productionProgressPercent = calculateProductionProgressPercent(activeOrder,
+                        processIdentities, targetQuantityByProcess, approvedProgressQuantityByProcess);
                 List<MesPqcInspectionTaskDO> pqcTasks = pqcTasksByActiveOrderId.getOrDefault(activeOrder.getId(),
                         List.of());
                 List<MesProcessPoolOrderProcessCompletionDO> completions = completionsByWorkOrderId
                         .getOrDefault(activeOrder.getWorkOrderId(), List.of());
                 progressByActiveOrderId.put(activeOrder.getId(), new ActiveOrderProgress(
-                        toProgressPercent(completedProcessCount, totalProcessCount),
+                        productionProgressPercent,
                         calculateInspectionProgressPercent(pqcTasks, pqcCoverageService.missingExpectedPqcTaskIdentities(activeOrder, pqcTasks).size()),
                         hasFormalProductionReview(activeOrder, snapshots, completions),
                         processRemainingQuantities,
@@ -3740,22 +3747,28 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         return targets;
     }
 
-    private static boolean isProductionProcessFullyAllocated(
+    private static BigDecimal calculateProductionProgressPercent(
             MesProcessPoolActiveOrderDO activeOrder,
-            ProcessIdentity process,
+            List<ProcessIdentity> processes,
             Map<ProcessIdentity, BigDecimal> targetQuantityByProcess,
             Map<ActiveOrderProcessIdentity, BigDecimal> progressQuantityByProcess) {
-        BigDecimal targetQuantity = targetQuantityByProcess.get(process);
-        if (targetQuantity == null) {
-            BigDecimal erpQuantity = activeOrder.getErpFixedQuantitySnapshot();
-            if (erpQuantity == null || erpQuantity.compareTo(BigDecimal.ZERO) <= 0) {
+        if (processes.isEmpty()) {
+            throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrder.getId());
+        }
+        List<BigDecimal> processRatios = new ArrayList<>();
+        for (ProcessIdentity process : processes) {
+            BigDecimal targetQuantity = targetQuantityByProcess.get(process);
+            if (targetQuantity == null) {
+                targetQuantity = activeOrder.getErpFixedQuantitySnapshot();
+            }
+            if (targetQuantity == null || targetQuantity.signum() <= 0) {
                 throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrder.getId());
             }
-            targetQuantity = erpQuantity;
+            BigDecimal approvedQuantity = progressQuantityByProcess.getOrDefault(new ActiveOrderProcessIdentity(
+                    activeOrder.getId(), process.routeProcessId(), process.processId()), BigDecimal.ZERO);
+            processRatios.add(MesOutputMaterialProgressCalculator.processCompletionRatio(approvedQuantity, targetQuantity));
         }
-        BigDecimal allocatedQuantity = progressQuantityByProcess.getOrDefault(new ActiveOrderProcessIdentity(
-                activeOrder.getId(), process.routeProcessId(), process.processId()), BigDecimal.ZERO);
-        return allocatedQuantity.compareTo(targetQuantity) >= 0;
+        return MesOutputMaterialProgressCalculator.productionProgressPercent(processRatios);
     }
 
     private static List<ProcessIdentity> resolveFormalProgressProcessIdentities(

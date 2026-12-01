@@ -192,10 +192,14 @@
         @click.self="closePqcFactsDialog"
       >
         <section class="frontline-pqc-fact-dialog__panel" data-pqc-facts-dialog-panel>
-          <header class="frontline-pqc-fact-dialog__header">
+          <header class="frontline-pqc-fact-dialog__header has-regulation">
             <div>
               <span class="frontline-pqc-fact-dialog__eyebrow">方法和标准</span>
               <h3 id="pqc-facts-dialog-title">{{ activePqcFactsItem.label }}</h3>
+            </div>
+            <div class="frontline-pqc-fact-dialog__regulation">
+              <span>检验规程编号</span>
+              <strong>{{ activePqcRegulationCode || '缺少规程编号' }}</strong>
             </div>
             <button
               type="button"
@@ -590,6 +594,7 @@
           <label for="frontlinePqcSignaturePassword">{{ pqcSignatureCredentialType === 'PIN' ? 'PIN 码' : '登录密码' }}</label>
           <SignatureCredentialInput
             id="frontlinePqcSignaturePassword"
+            autofocus
             :model-value="pqcSignaturePassword" :credential-type="pqcSignatureCredentialType"
             :disabled="payloadLoading"
             data-pqc-signature-password
@@ -683,6 +688,7 @@
             </button>
             <button
               class="frontline-production-process-current"
+              :class="{ 'is-quantity-complete': isSelectedProductionQuantityComplete }"
               type="button"
               data-frontline-production-process-current
               :disabled="isProductionProcessNavigationBlocked"
@@ -1315,6 +1321,13 @@
       <section class="frontline-production-submit-confirmation-dialog">
         <h3 id="frontlineProductionSubmitConfirmationTitle">确认正式提交</h3>
         <p class="frontline-production-submit-confirmation-employee">{{ selectedEmployeeLabel }}</p>
+        <div v-if="manualPickMaterials.length" class="frontline-manual-pick">
+          <label v-for="m in manualPickMaterials" :key="m.materialId">{{ m.materialName }} · 手工领料批号
+            <el-select v-model="manualPickLots[String(m.materialId)]" multiple :teleported="false" placeholder="选择本次使用的批号">
+              <el-option v-for="lot in m.batchCodes" :key="lot" :value="lot" :label="lot" />
+            </el-select>
+          </label>
+        </div>
         <p data-production-submit-confirmation-message>
           {{ productionFormalSubmitConfirmationText }}
         </p>
@@ -1325,11 +1338,13 @@
           <span>签名凭据（PIN 码或密码）</span>
           <SignatureCredentialInput
             id="frontlineProductionSignaturePassword"
+            autofocus
             disable-autofill
             v-model="productionSignaturePassword" :employee-scope="employeeSignaturePasswordScope"
             :frontline-scope="productionSignatureScope"
             data-production-submit-signature-password
             :disabled="payloadLoading"
+            @pin-complete="confirmProductionFormalSubmitConfirmation"
             @keydown.enter.prevent="confirmProductionFormalSubmitConfirmation"
           />
         </label>
@@ -2288,6 +2303,12 @@ const selectedProductionProcessSubmittedQuantityLabel = computed(() => {
 
 const selectedProcessLabel = computed(() => formatProcessLabel(deviceState.selectedProcess))
 
+const isSelectedProductionQuantityComplete = computed(() => {
+  const order = selectedActiveOrder.value
+  const process = deviceState.selectedProcess
+  return !!order && isFrontlineProductionProcess(process) && process.submittedQuantity >= order.quantity
+})
+
 const productionSopFileUrl = ref('')
 const productionSopLoading = ref(false)
 const productionSopLoadError = ref('')
@@ -2725,6 +2746,11 @@ const activePqcFactsItem = computed(() =>
     : undefined
 )
 
+const activePqcRegulationCode = computed(() => {
+  const process = deviceState.selectedProcess
+  return isFrontlinePqcProcess(process) ? process.regulationCode?.trim() : undefined
+})
+
 const templateModeMismatch = computed(() =>
   Boolean(employeeTemplateCode.value && employeeTemplateCode.value !== expectedTemplateCode.value)
 )
@@ -2910,6 +2936,16 @@ watch(selectedProductionMaterialKey, () => {
   selectedProductionLossReasonKeys.value = []
   selectedProductionLossReasonKey.value = undefined
 })
+
+const manualPickMaterials = computed(() => (deviceState.runtimeConfig?.inputMaterials || []).filter(m => m.sourceSnapshotHash && m.batchCodes.length))
+const manualPickLots = ref<Record<string,string[]>>({})
+watch(() => deviceState.runtimeConfig?.frontlineSessionSnapshotId, () => { manualPickLots.value = {} })
+const confirmedPickLots = () => {
+  for (const m of manualPickMaterials.value) {
+    if (!manualPickLots.value[String(m.materialId)]?.length) throw new Error('请选择' + m.materialName + '的实际领料批号')
+  }
+  return manualPickLots.value
+}
 
 const configuredProductionMaterials = computed<ProductionMaterialOption[]>(() =>
   (deviceState.runtimeConfig?.materials || []).map((material) => ({
@@ -5782,6 +5818,10 @@ const confirmProductionFormalSubmitConfirmation = () => {
     showFrontlineError('请输入所选员工的电子签名凭据（PIN 码或密码）。')
     return
   }
+  try { confirmedPickLots() } catch (error) {
+    showFrontlineError(error instanceof Error ? error.message : String(error))
+    return
+  }
   resolveProductionFormalSubmitConfirmation(true)
 }
 
@@ -6840,6 +6880,7 @@ const buildProductionStructuredRawPayload = (
   materialDetails: ProFrontlineFeedbackMaterialReqVO[]
 ) => ({
   ...rawPayload,
+  manualPickLots: confirmedPickLots(),
   activeOrderProcess: {
     activeOrderId: formalContext.activeOrderId,
     activeOrderProcessSnapshotId: formalContext.activeOrderProcessSnapshotId,

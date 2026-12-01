@@ -363,6 +363,41 @@ public class MesTeamLeaderRuntimeConfigServiceImpl implements MesTeamLeaderRunti
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void resetTemporaryEmployeeSignaturePin(Long leaderUserId, Long employeeProfileId, String signaturePin) {
+        if (leaderUserId == null || employeeProfileId == null) {
+            throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "temporarySignaturePin");
+        }
+        if (!cn.iocoder.yudao.module.system.service.signature.SignatureCredentialPolicy.validPin(signaturePin)) {
+            throw new IllegalArgumentException("PIN 码必须为六位数字");
+        }
+        Long tenantId = cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId();
+        var profile = employeeProfileMapper.selectSignatureIdentityForUpdate(tenantId, employeeProfileId);
+        if (profile == null || !Objects.equals(profile.getLeaderUserId(), leaderUserId)) {
+            throw exception(PRO_PROCESS_POOL_TEAM_EMPLOYEE_PROFILE_NOT_EXISTS, employeeProfileId);
+        }
+        if (!"TEMPORARY".equals(profile.getEmployeeType()) || profile.getSystemUserId() != null) {
+            throw exception(PRO_PROCESS_POOL_TEAM_FORMAL_SIGNATURE_PASSWORD_MANAGED_BY_USER,
+                    resolveProfileDisplayName(profile));
+        }
+        String type = cn.iocoder.yudao.module.system.service.signature.SignatureCredentialPolicy.requireType(profile.getSignatureCredentialType());
+        String hash = passwordEncoder.encode(signaturePin);
+        if (employeeProfileMapper.updateSignatureSettings(tenantId, employeeProfileId, type, hash) != 1) {
+            throw new IllegalStateException("SIGNATURE_PIN_RESET_WRITE_FAILED");
+        }
+        var stored = employeeProfileMapper.selectSignatureIdentityForUpdate(tenantId, employeeProfileId);
+        if (stored == null || !hash.equals(stored.getSignaturePinHash())
+                || !type.equals(stored.getSignatureCredentialType())
+                || profile.getSignatureCredentialVersion() == null || stored.getSignatureCredentialVersion() == null
+                || stored.getSignatureCredentialVersion() <= profile.getSignatureCredentialVersion()) {
+            throw new IllegalStateException("SIGNATURE_PIN_RESET_READBACK_FAILED");
+        }
+        TeamMaintenanceAuditSupport.insertAudit(auditMapper, leaderUserId, leaderUserId,
+                "RESET_TEMP_SIGNATURE_PIN", "TEAM_EMPLOYEE_PROFILE", profile.getId(), "SUCCESS",
+                "重置临时工签名 PIN 码：" + resolveProfileDisplayName(profile), profile.toString(), stored.toString());
+    }
+
+    @Override
     public List<MesProcessPoolTeamMaintenanceAuditDO> listEmployeeAuditRecords(Long leaderUserId, Long employeeProfileId) {
         if (leaderUserId == null) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "employeeAuditLeader");

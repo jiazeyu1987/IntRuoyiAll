@@ -1,5 +1,5 @@
 <template>
-  <ContentWrap v-loading="loading || deleting" class="route-tree">
+  <ContentWrap v-loading="loading || deleting || statusUpdating" class="route-tree">
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <div class="route-tree__layout">
       <aside class="route-tree__sidebar">
@@ -68,6 +68,12 @@
           <el-tag>{{ selected.nodeType === 'GROUP' ? (selected.activeRouteVersionId ? '目录模板' : '目录') : '工艺流程' }}</el-tag>
           <el-tag v-if="selected.activeRouteVersionNo" type="success">{{ selected.activeRouteVersionNo }}</el-tag>
           <el-tag v-if="selected.pendingStatus" type="warning">{{ statusLabel(selected.pendingStatus) }}</el-tag>
+          <el-switch v-if="selected.nodeType === 'FLOW' && routeStatusKnown"
+            :model-value="selected.status" :active-value="CommonStatusEnum.ENABLE" :inactive-value="CommonStatusEnum.DISABLE"
+            inline-prompt active-text="启用" inactive-text="禁用" aria-label="工艺流程启用状态" :width="64"
+            :loading="statusUpdating" :disabled="!hasPermission(['mes:pro-route:update']) || loading || saving || publishing || deleting || productBusy || quickConfigBusy"
+            :before-change="changeRouteStatus" />
+          <el-tag v-else-if="selected.nodeType === 'FLOW'" type="danger">状态未知</el-tag>
         </div>
         <div class="route-tree__actions">
           <el-button v-if="publishableDraft && hasPermission(['mes:pro-route:version-submit'])" type="success" :loading="publishing" :disabled="productBusy || deleting || quickConfigBusy"
@@ -186,6 +192,7 @@ import { useUserStore } from '@/store/modules/user'
 import { hasPermission } from '@/directives/permission/hasPermi'
 import { submitRouteVersionWithTreeReview } from './routeTreePublish'
 import { authContextRevision, getTenantId, getVisitTenantId } from '@/utils/auth'
+import { CommonStatusEnum } from '@/utils/constants'
 const emit = defineEmits<{ edit: [row: ProRouteVO]; view: [id?: number]; versions: [row: ProRouteVO]; changed: [] }>()
 const message = useMessage()
 const rows = ref<RouteTreeNode[]>([]), selected = ref<RouteTreeNode>(), loading = ref(false), saving = ref(false), error = ref('')
@@ -304,6 +311,33 @@ const productBusy = ref(false)
 const deleting = ref(false)
 const leaderBusy = ref(false), coefficientBusy = ref(false)
 const quickConfigBusy = computed(() => leaderBusy.value || coefficientBusy.value)
+const statusUpdating = ref(false)
+const routeStatusKnown = computed(() => selected.value?.status === CommonStatusEnum.ENABLE || selected.value?.status === CommonStatusEnum.DISABLE)
+const changeRouteStatus = async (): Promise<boolean> => {
+  const node = selected.value
+  if (!node || node.id == null || node.nodeType !== 'FLOW' || !routeStatusKnown.value ||
+    !hasPermission(['mes:pro-route:update']) || statusUpdating.value || loading.value || saving.value ||
+    publishing.value || deleting.value || productBusy.value || quickConfigBusy.value) return false
+  const status = node.status === CommonStatusEnum.ENABLE ? CommonStatusEnum.DISABLE : CommonStatusEnum.ENABLE
+  const action = status === CommonStatusEnum.ENABLE ? '启用' : '禁用'
+  statusUpdating.value = true
+  try {
+    await ElMessageBox.confirm(`确认${action}工艺流程“${node.name}”吗？`, '状态确认', { type: 'warning' })
+    await ProRouteApi.updateRouteStatus(node.id, status)
+    node.status = status
+    const row = rows.value.find(item => String(item.id) === String(node.id))
+    if (row) row.status = status
+    if (String(bindings.value?.id) === String(node.id)) bindings.value!.status = status
+    message.success(`工艺流程已${action}`)
+    emit('changed')
+  } catch (failure) {
+    if (!isRouteConfirmCancel(failure)) message.error(resolveRouteOperationErrorMessage(failure, `${action}工艺流程失败`))
+  } finally {
+    statusUpdating.value = false
+  }
+  // 由保存成功后的真实状态驱动开关，阻止组件自行提前切换。
+  return false
+}
 const productsChanged = async () => { await load(); emit('changed') }
 const findPublishableDraft = async (node: RouteTreeNode) => {
   if (node.id == null || node.pendingStatus !== 'DRAFT' ||

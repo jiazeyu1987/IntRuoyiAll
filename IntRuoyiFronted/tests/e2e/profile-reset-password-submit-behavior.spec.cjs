@@ -306,12 +306,25 @@ async function main() {
       p.validation(undefined); await p.submit(); assert.equal(p.calls.length, 1)
     })
   }
-  for (const failure of [new Error('old password rejected'), new Error('password history rejected'), new Error('Network Error'), 'business failure text']) {
+  for (const [failure, expected] of [
+    [{ code: 1002003005 }, '旧密码不正确，请输入当前登录密码'],
+    [{ code: 1002003032 }, '新密码不能与当前密码或最近 5 次历史密码重复，请使用未用过的密码'],
+    [{ code: 1002003021 }, '新密码强度不足，至少 8 位且必须包含大写字母、小写字母、数字和特殊字符'],
+    [{ code: 401 }, '登录已失效，请重新登录后修改密码'],
+    [{ code: 500 }, '服务异常，暂时无法修改密码，请联系管理员'],
+    [{ code: 'ERR_NETWORK' }, '网络连接失败，无法确认密码是否修改成功，请检查网络后重新登录确认'],
+    ...['ECONNABORTED', 'ETIMEDOUT'].map((code) => [{ code }, '修改密码请求超时，无法确认是否修改成功，请重新登录确认']),
+    [{ response: { status: 502 } }, '修改密码请求失败（HTTP 502），请联系管理员'],
+    [{ code: 1002003999 }, '密码修改失败（错误码：1002003999），请联系管理员'],
+    [new Error('unclassified failure'), '密码修改请求异常，未能获取具体原因，请联系管理员'],
+    ['business failure text', '密码修改请求异常，未能获取具体原因，请联系管理员'],
+    [null, '密码修改请求异常，未能获取具体原因，请联系管理员']
+  ]) {
     await run('AC2 business/network rejection displays once, preserves fields and retries', async (p) => {
       p.fill(); p.request(() => Promise.reject(failure)); await p.submit()
       assert.equal(p.calls.length, 1); assert.equal(p.calls[0].ignoreErrorMessage, true)
       assert.equal(p.sessionClears(), 0); assert.deepEqual(p.navigations, [])
-      assert.deepEqual(p.errors, ['密码修改失败，请检查输入后重试'])
+      assert.deepEqual(p.errors, [expected])
       assert.equal(p.globalErrors.length, 0); assert.equal(p.success.length, 0)
       assert.deepEqual(p.snapshot(), valid()); await p.controls(false)
       p.fill({ oldPassword: strong('corrected') }); p.request(async () => ({}))
@@ -338,12 +351,13 @@ async function main() {
     await assert.rejects(p.api.updateUserPassword('synthetic-old', 'synthetic-new'), /default caller failure/)
     assert.equal(p.globalErrors.length, 0)
   })
-  for (const [name, response, expectedLocal] of [
-    ['old password business error', { code: 1002003001, msg: 'old password rejected' }, 'old password rejected'],
-    ['history business error', { code: 1002003002, msg: 'password history rejected' }, 'password history rejected'],
-    ['ordinary 500 response', { code: 500, msg: 'password update rejected' }, 'password update rejected'],
-    ['network adapter rejection', { networkFailure: true }, 'Network Error']
-  ]) await run(`AC2 real axios wrapper/interceptors: ${name}, generic local once and default global suppressed`, async (p) => {
+  for (const [name, response, expectedLocal, expectedDisplay] of [
+    ['old password business error', { code: 1002003005, msg: '用户密码校验失败' }, '用户密码校验失败', '旧密码不正确，请输入当前登录密码'],
+    ['history business error', { code: 1002003032, msg: '新密码不能与当前密码或最近 5 次历史密码重复' }, '新密码不能与当前密码或最近 5 次历史密码重复', '新密码不能与当前密码或最近 5 次历史密码重复，请使用未用过的密码'],
+    ['strength business error', { code: 1002003021, msg: '密码强度不足' }, '密码强度不足', '新密码强度不足，至少 8 位且必须包含大写字母、小写字母、数字和特殊字符'],
+    ['ordinary 500 response', { code: 500, msg: 'password update rejected' }, 'password update rejected', '服务异常，暂时无法修改密码，请联系管理员'],
+    ['network adapter rejection', { networkFailure: true }, 'Network Error', '网络连接失败，无法确认密码是否修改成功，请检查网络后重新登录确认']
+  ]) await run(`AC2 real axios wrapper/interceptors: ${name}, specific local once and default global suppressed`, async (p) => {
     p.fill(); p.request(async () => response)
     await p.submit()
     assert.equal(p.calls.length, 1)
@@ -352,14 +366,14 @@ async function main() {
     assert.equal(p.calls[0].contentType, 'application/json')
     assert.equal(p.calls[0].ignoreErrorMessage, true)
     assert.deepEqual(p.calls[0].data, { oldPassword: valid().oldPassword, newPassword: valid().newPassword })
-    assert.deepEqual(p.errors, ['密码修改失败，请检查输入后重试']); assert.deepEqual(p.globalErrors, [])
+    assert.deepEqual(p.errors, [expectedDisplay]); assert.deepEqual(p.globalErrors, [])
     assert.equal(p.success.length, 0); assert.deepEqual(p.snapshot(), valid())
     await p.controls(false)
     // Upstream wrapper suppresses interceptor notification but still propagates failure.
     await assert.rejects(p.api.updateUserPassword(valid().oldPassword, valid().newPassword), (error) => error.message === expectedLocal)
     assert.equal(p.calls[1].ignoreErrorMessage, true)
     assert.deepEqual(p.globalErrors, [])
-    assert.deepEqual(p.errors, ['密码修改失败，请检查输入后重试'])
+    assert.deepEqual(p.errors, [expectedDisplay])
     p.request(async () => ({ code: 200, data: true })); await p.submit()
     assert.deepEqual(p.snapshot(), empty()); assert.equal(p.success.length, 1)
     assert.deepEqual(p.globalErrors, []); await p.controls(false)
@@ -383,11 +397,23 @@ async function main() {
     const input = valid(); p.fill(input)
     p.request(() => Promise.reject(new Error(`request oldPassword=${input.oldPassword} newPassword=${input.newPassword}`)))
     await p.submit()
-    assert.deepEqual(p.errors, ['密码修改失败，请检查输入后重试'])
+    assert.deepEqual(p.errors, ['密码修改请求异常，未能获取具体原因，请联系管理员'])
     assert.equal(p.globalErrors.length, 0); assert.equal(p.sessionClears(), 0)
     assert.deepEqual(p.navigations, []); assert.deepEqual(p.snapshot(), input)
     assert.ok(p.errors.every((text) => !text.includes(input.oldPassword) && !text.includes(input.newPassword)))
   })
+
+  for (const [code, expected] of [
+    [1002003005, '旧密码不正确，请输入当前登录密码'],
+    [1002003032, '新密码不能与当前密码或最近 5 次历史密码重复，请使用未用过的密码']
+  ]) await run('business error code selects safe text even when server message contains credentials', async (p) => {
+    const input = valid(); p.fill(input)
+    p.request(async () => ({ code, msg: `oldPassword=${input.oldPassword} newPassword=${input.newPassword}` }))
+    await p.submit()
+    assert.deepEqual(p.errors, [expected]); assert.deepEqual(p.globalErrors, [])
+    assert.deepEqual(p.snapshot(), input); assert.equal(p.sessionClears(), 0)
+    await p.controls(false)
+  }, { realTransport: true })
 
   for (const stage of ['session', 'validation']) await run(`AC3 committed change reports ${stage} cleanup failure accurately and unlocks`, async (p) => {
     p.fill()

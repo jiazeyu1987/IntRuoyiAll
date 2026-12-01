@@ -10,7 +10,7 @@ const source = readFileSync(filename, 'utf8')
 const { descriptor, errors } = parse(source)
 assert.deepEqual(errors, [])
 const names = ['canAllocateSubmission', 'canApproveProductionSubmission', 'openProductionApproval',
-  'requireProductionDisplayedReview', 'buildReviewSignaturePayload', 'submitReview']
+  'requireProductionDisplayedReview', 'buildReviewSignaturePayload', 'resetLeaderReviewContext', 'submitReview']
 const ast = ts.createSourceFile('leader.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
 const statements = ast.statements.filter(s => ts.isVariableStatement(s) &&
   s.declarationList.declarations.some(d => names.includes(d.name.getText(ast))))
@@ -34,13 +34,13 @@ function harness() {
     route: { query: {} }, isProductionLeader: { value: true },
     isProductionReportHistoryTab: { value: false }, reviewVisible: { value: false },
     reviewSubmitting: { value: false }, reviewDialogMode: { value: 'REVIEW' },
+    allocationConfirming: { value: false },
     reviewEvent: { value: undefined }, allocationSnapshot: { value: undefined },
     reviewForm: { reviewSignaturePassword: '', reviewRemark: '' },
     structuredClone, toRaw: value => value,
     requireWritableHandoff: () => c.route.query.handoffReadOnly !== '1',
     requirePositiveNumber: value => { assert.ok(value > 0); return value },
-    leaderReviewGuard: { capture: () => () => current },
-    resetLeaderReviewContext() { c.reviewForm.reviewSignaturePassword = '' },
+    leaderReviewGuard: { capture: () => () => current, invalidate() {} },
     resetReviewAllocation() { c.allocationSnapshot.value = undefined },
     getCurrentTeamLeaderReportAllocation: async () => snapshot,
     applyAllocationSnapshot: value => { c.allocationSnapshot.value = value },
@@ -92,6 +92,27 @@ test('blank signature and rejected signature never report successful approval', 
   assert.equal(h.c.reviewVisible.value, true)
   assert.equal(h.c.reviewSubmitting.value, false)
   assert.equal(h.errors.at(-1), '签名验证失败')
+})
+
+test('clearance is checked on opening; unchecking blocks approval even with a valid signature', async () => {
+  const h = harness()
+  h.c.reviewForm.clearanceConfirmed = false
+  await h.c.openProductionApproval(h.event)
+  assert.equal(h.c.reviewForm.clearanceConfirmed, true)
+  h.c.reviewForm.reviewSignaturePassword = '123456'
+  h.c.reviewForm.clearanceConfirmed = false
+  await h.c.submitReview()
+  assert.equal(h.sent.length, 0)
+  assert.deepEqual(h.successes, [])
+  assert.equal(h.c.reviewVisible.value, true)
+  assert.equal(h.c.reviewSubmitting.value, false)
+  assert.equal(h.errors.at(-1), '请先确认清场后再签名批准')
+  h.c.reviewForm.clearanceConfirmed = true
+  await h.c.submitReview()
+  assert.equal(h.sent.length, 1)
+  h.c.reviewForm.clearanceConfirmed = false
+  await h.c.openProductionApproval(h.event)
+  assert.equal(h.c.reviewForm.clearanceConfirmed, true)
 })
 
 test('approved, rejected, released, historical, PQC and read-only rows have no approval action', () => {
