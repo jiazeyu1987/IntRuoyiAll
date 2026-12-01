@@ -141,7 +141,10 @@
           </el-scrollbar>
         </div>
 
-        <div class="b-t-solid border-t-1px border-[var(--el-border-color)]">
+        <div
+          v-show="!isRegistrationCertificateUploadProcess"
+          class="b-t-solid border-t-1px border-[var(--el-border-color)]"
+        >
           <!-- 操作栏按钮 -->
           <ProcessInstanceOperationButton
             ref="operationButtonRef"
@@ -197,6 +200,11 @@ const router = useRouter()
 const processInstanceLoading = ref(false) // 流程实例的加载中
 const processInstance = ref<any>({}) // 流程实例
 const processDefinition = ref<any>({}) // 流程定义
+const isRegistrationCertificateUploadProcess = computed(
+  () =>
+    processDefinition.value?.key === 'dcc-registration-certificate-access' &&
+    processInstance.value?.formVariables?.requestOperation === 'UPLOAD_CERTIFICATE'
+)
 const registrationRequestId = computed(() => {
   if (processDefinition.value?.key !== 'dcc-registration-certificate-access') return undefined
   const matched = /^DCC_REG_CERT_ACCESS:([1-9]\d*)$/.exec(String(processInstance.value?.businessKey || ''))
