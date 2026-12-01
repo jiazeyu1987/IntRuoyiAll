@@ -1283,7 +1283,10 @@
     "20261130_released_attachment_file.sql",
     "20261201_dcc_preview_reading_microsecond_balance.sql",
     "20261201_mes_active_order_pick_source.sql",
-    "20261201_mes_process_navigation_grouping.sql"
+    "20261201_mes_process_navigation_grouping.sql",
+    "20261201_mes_production_report_correction_permission.sql",
+    "20261201_operation_log_in_process_navigation.sql",
+    "20261201_permission_assignment_operate_log.sql"
   ],
   "migrationScopes": [
     {

@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260929_system_permission_command_receipt; type=schema; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260929_system_permission_command_receipt; type=schema; riskLevel=medium; requiresTargetPreflight=true
 -- Permission commands no longer depend on GxP policy, mode, ledger or event tables at runtime.
 -- Pause permission writes during migration and backend switch; do not mix old/new permission writers.
 -- Keep historical audit tables untouched; copy only existing command receipts for retry protection.

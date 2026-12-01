@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20261112_unified_operation_log_navigation,20261027_in_process_order_menu; type=menu; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20261112_unified_operation_log_navigation,20261027_in_process_order_menu; type=menu; riskLevel=medium; requiresTargetPreflight=true
 -- 将日志展示入口集中到系统操作日志，原表、原权限和角色的数据范围不变。
 -- Target roles/packages: only existing holders of source query permissions or retired log menus.
 -- Grant only the permission-free navigation shell and its ancestors, never system:operate-log:query.

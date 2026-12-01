@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20261109_mes_pqc_packaging_leader_role,20261114_mes_production_leader_deviation_create; type=permission; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20261109_mes_pqc_packaging_leader_role,20261114_mes_production_leader_deviation_create; type=permission; riskLevel=medium; requiresTargetPreflight=true
 -- Reuse the existing revision permission; grant only existing production/packaging leader roles.
 -- Do not grant the PQC page or change employee ownership, signatures or report data.
 SET NAMES utf8mb4;

@@ -32,6 +32,10 @@
     {
       "id": "mes-active-order-pick-source",
       "file": "mes-active-order-pick-source.sql"
+    },
+    {
+      "id": "permission-command-operate-log",
+      "file": "permission-command-operate-log.sql"
     }
   ]
 }
