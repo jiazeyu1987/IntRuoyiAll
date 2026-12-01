@@ -404,7 +404,7 @@ CREATE TABLE IF NOT EXISTS `system_operate_log` (
     `biz_id`          bigint(20)    NOT NULL,
     `action`          varchar(2000) NOT NULL DEFAULT '',
     `success`         bit(1) NOT NULL DEFAULT '1',
-    `extra`             varchar(512)  NOT NULL DEFAULT '',
+    `extra`             clob,
     `request_method`   varchar(16)            DEFAULT '',
     `request_url`      varchar(255)           DEFAULT '',
     `user_ip`          varchar(50)            DEFAULT NULL,

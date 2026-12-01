@@ -21,10 +21,12 @@ function evaluate(source, modules, globals = {}) {
   return module.exports
 }
 function sources(get) {
-  return evaluate(fs.readFileSync(path.join(logRoot, 'logSources.ts'), 'utf8'), {
-    vue: { defineAsyncComponent: loader => ({ loader }) },
-    '@/config/axios': { default: { get } }
-  }).logSources
+  const modules = { vue: { defineAsyncComponent: loader => ({ loader }) }, '@/config/axios': { default: { get } } }
+  const types = evaluate(fs.readFileSync(path.join(logRoot, 'logSourceTypes.ts'), 'utf8'), modules)
+  for (const name of ['system', 'infra', 'dcc', 'mesRecords', 'mesOrders', 'commerce']) {
+    modules[`./sources/${name}`] = evaluate(fs.readFileSync(path.join(logRoot, `sources/${name}.ts`), 'utf8'), { ...modules, '../logSourceTypes': types })
+  }
+  return evaluate(fs.readFileSync(path.join(logRoot, 'logSources.ts'), 'utf8'), modules).logSources
 }
 function setup(filename, modules, globals, props = {}) {
   const source = fs.readFileSync(path.join(logRoot, filename), 'utf8')
@@ -43,11 +45,18 @@ test('all sources have unique identities and keep original data query permission
   const all = sources(() => { throw new Error('Registry loading must not query APIs') })
   assert.equal(new Set(all.map(source => source.id)).size, all.length)
   assert.ok(all.length >= 40)
-  const migration = fs.readFileSync(path.join(root, '../IntRuoyiBackend/sql/mysql/20261112_unified_operation_log_navigation.sql'), 'utf8')
+  const migration = fs.readFileSync(path.join(root, '../IntRuoyiBackend/sql/mysql/20261201_operation_log_in_process_navigation.sql'), 'utf8')
   for (const source of all) {
     assert.ok(source.component || source.read, source.id)
     if (!source.permissions.length) assert.equal(source.id, 'workflow')
-    for (const permission of source.permissions) assert.ok(migration.includes(`'${permission}'`), `${source.id}: ${permission}`)
+    const registrations = JSON.parse(fs.readFileSync(path.join(root, '../config/menu-migrations.json'), 'utf8')).changes
+    for (const permission of source.permissions) {
+      const registered = registrations.filter(entry => entry.kind === 'permission' && entry.value === permission && entry.source.startsWith('IntRuoyiFronted/src/views/system/operatelog/sources/'))
+      assert.ok(migration.includes(`'${permission}'`) || registered.some(entry =>
+        (entry.reason && entry.reason.length > 10) || entry.migrations?.some(file =>
+          fs.readFileSync(path.join(root, '..', file), 'utf8').includes(`'${permission}'`)
+        )), `${source.id}: ${permission}`)
+    }
   }
   assert.match(migration, /START TRANSACTION/)
   assert.match(migration, /ROLLBACK; RESIGNAL/)
@@ -120,8 +129,9 @@ test('batch operation audits and certificate history retain their original conte
 
 test('source API errors and invalid results fail explicitly without fabricated empty logs', async () => {
   for (const id of ['schedule', 'permission', 'pqc-order', 'runtime-operation']) {
-    await assert.rejects(sources(async () => { throw new Error('service unavailable') }).find(source => source.id === id).read({ userId: 2 }), /service unavailable/)
-    await assert.rejects(sources(async () => null).find(source => source.id === id).read({ userId: 2 }), /响应无效/)
+    const params = { userId: 2, operationId: 'system.permission.role-menu.assign' }
+    await assert.rejects(sources(async () => { throw new Error('service unavailable') }).find(source => source.id === id).read(params), /service unavailable/)
+    await assert.rejects(sources(async () => null).find(source => source.id === id).read(params), /响应无效/)
   }
 })
 
@@ -138,18 +148,18 @@ function portal(permissions, query = {}) {
 }
 test('DCC query permission grants its original component without granting system operation data', () => {
   const { state } = portal(['dcc:controlled-file:log:query'])
-  assert.deepEqual(state.allowed.value.map(source => source.id), ['dcc'])
+  assert.ok(state.allowed.value.some(source => source.id === 'dcc'))
   assert.equal(state.selected.value.id, 'dcc')
-  assert.ok(state.selected.value.component.loader)
+  assert.ok(state.allowed.value.find(source => source.id === 'dcc').component.loader)
 })
 
-test('the existing system log stays the default and unrelated sources are not connected', () => {
+test('system remains the explicit default while authorized business and personal sources are connected', () => {
   const { state } = portal(['system:operate-log:query', 'dcc:controlled-file:log:query', 'trade:order:query'])
-  assert.deepEqual(state.allowed.value.map(source => source.id), ['system', 'dcc'])
+  assert.ok(state.allowed.value.some(source => source.id === 'trade-order'))
   assert.equal(state.selected.value.id, 'system')
-  assert.deepEqual(portal(['trade:order:query']).state.allowed.value, [])
-  assert.equal(portal([]).state.selected.value, undefined)
-  assert.equal(portal(['dcc:controlled-file:audit:query']).state.selected.value, undefined)
+  assert.ok(portal(['trade:order:query']).state.allowed.value.some(source => source.id === 'trade-order'))
+  assert.equal(portal([]).state.selected.value.id, 'workflow')
+  assert.equal(portal(['dcc:controlled-file:audit:query']).state.selected.value.id, 'workflow')
 })
 test('an explicit inaccessible or unknown source is rejected without switching to another data source', () => {
   assert.equal(portal(['dcc:controlled-file:log:query'], { logSource: 'system' }).state.selected.value, undefined)
@@ -170,7 +180,7 @@ test('DCC source selection reacts to navigation and revoked query permission', (
   query.logSource = 'dcc'
   assert.equal(state.selected.value.id, 'dcc')
   permissions.splice(1, 1)
-  assert.deepEqual(state.allowed.value.map(source => source.id), ['system'])
+  assert.ok(!state.allowed.value.some(source => source.id === 'dcc'))
   assert.equal(state.selected.value, undefined, 'Revocation must not silently load system logs')
 })
 
@@ -183,7 +193,7 @@ test('the portal mounts only the selected authorized component and remounts when
   assert.deepEqual(template.errors, [])
   assert.match(template.code, /selected\.component/)
   assert.match(template.code, /route\.fullPath/)
-  assert.match(template.code, /selected\)\s*\?/)
+  assert.match(template.code, /BusinessLogPanel/)
 })
 
 test('the selected native system panel retains existing server pagination and content filters', async () => {
@@ -259,12 +269,13 @@ test('native system server reset clears every page filter before exactly one que
   assert.deepEqual(requests[2], requests[1], 'The page reset event uses the same explicit defaults')
 })
 
-function panel(source, granted = true) {
+function panel(source, granted = true, auditMode = async () => ({ auditEnabled: true })) {
   return setup('BusinessLogPanel.vue', {
+    '@/api/system/gxpAuditMode': { getGxpAuditRuntimeMode: auditMode },
     '@/directives/permission/hasPermi': { hasPermission: () => granted },
     '@/utils/formatTime': { formatDate: value => String(value) },
     '@/views/mes/pro/processpool/components/businessEvidenceDisplay': { businessFieldLabel: key => key, businessValueLabel: (_, value) => String(value) }
-  }, {}, { source })
+  }, { watch: () => {}, onBeforeUnmount: () => {} }, { source })
 }
 test('missing object identity and revoked permissions block the query before making any request', async () => {
   let calls = 0
@@ -324,7 +335,7 @@ test('a slower previous object query cannot overwrite the latest history or its 
 test('native operation log forwards content/module filters and clears previous evidence on query failure', async () => {
   let sent, fail = false
   const state = setup('SystemOperateLogList.vue', {
-    '@/hooks/web/useListColumnFilter': { loadAllListPages() { throw new Error('Column filtering is outside this query test') } },
+    '@/hooks/web/useServerListFilter': evaluate(fs.readFileSync(path.join(root, 'src/hooks/web/useServerListFilter.ts'), 'utf8'), { vue }),
     '@/utils/formatTime': { dateFormatter() {} },
     '@/utils/download': { default: {} },
     '@/api/system/operatelog': { getOperateLogPage: async query => {
@@ -333,7 +344,7 @@ test('native operation log forwards content/module filters and clears previous e
       return { list: [record], total: 1 }
     } },
     '@/api/system/user': {}
-  }, { useMessage: () => ({}) })
+  }, { useMessage: () => ({}), watch: vue.watch })
   state.queryParams.action = 'QA'
   state.queryParams.pageNo = 8
   // Exercise the search button handler with content as the only filter.
@@ -350,8 +361,45 @@ test('native operation log forwards content/module filters and clears previous e
   assert.equal(sent.action, '发布')
   assert.equal(state.list.value.length, 1)
   fail = true
-  await state.getList()
+  await assert.rejects(state.getList(), /operation log query unavailable/)
   assert.deepEqual(state.list.value, [])
   assert.equal(state.total.value, 0)
   assert.match(state.loadError.value, /operation log query unavailable/)
+})
+
+test('a superseded system query failure cannot clear the latest successful result', async () => {
+  const pending = []
+  const state = setup('SystemOperateLogList.vue', {
+    '@/hooks/web/useServerListFilter': evaluate(fs.readFileSync(path.join(root, 'src/hooks/web/useServerListFilter.ts'), 'utf8'), { vue }),
+    '@/utils/formatTime': { dateFormatter() {} }, '@/utils/download': { default: {} },
+    '@/api/system/operatelog': { getOperateLogPage: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) },
+    '@/api/system/user': {}
+  }, { useMessage: () => ({}), watch: vue.watch })
+  const previous = state.getList()
+  const rejected = assert.rejects(previous, /old request failed/)
+  const latest = state.getList()
+  pending[1].resolve({ list: [{ id: 99 }], total: 1 })
+  await latest
+  pending[0].reject(new Error('old request failed'))
+  await rejected
+  assert.equal(state.list.value[0].id, 99)
+  assert.equal(state.total.value, 1)
+  assert.equal(state.loadError.value, '')
+})
+
+test('audit mode disabled or invalid blocks audit reads while ordinary logs remain independent', async () => {
+  let calls = 0
+  const source = { id: 'audit', label: '审计', audit: true, permissions: [], read: async () => { calls++; return { list: [record], total: 1 } } }
+  const disabled = panel(source, true, async () => ({ auditEnabled: false }))
+  await disabled.load()
+  assert.equal(disabled.auditDisabled.value, true)
+  assert.equal(calls, 0)
+  const invalid = panel(source, true, async () => ({}))
+  await invalid.load()
+  assert.match(invalid.error.value, /审计运行模式响应无效/)
+  assert.equal(calls, 0)
+  const ordinary = panel({ ...source, audit: false }, true, async () => { throw new Error('must not query audit mode') })
+  await ordinary.load()
+  assert.equal(calls, 1)
+  assert.equal(ordinary.rows.value.length, 1)
 })

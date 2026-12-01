@@ -5,7 +5,7 @@ const decl=(name,required=true)=>{const node=ast.statements.find(n=>ts.isVariabl
 function flowHelper(){const c={exports:{}};vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/views/dcc/controlled-file/detail/native-approval-progress.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,c);return c.exports}
 function host(type='OBSOLETE',changes={}){
  const c={exports:{},String,computed:vue.computed,viewerMode:vue.ref(false),isBrowserTraceabilityPage:vue.ref(false),showDetailManagementActions:vue.ref(false),isApprovalUploadHandlingPage:vue.ref(true),isSignoffTask:vue.ref(true),signoffAssignmentState:vue.ref(undefined),fileDetail:vue.ref({id:'4033',needTraining:true}),approvalProcessInstanceId:vue.ref('actual-obsolete-bpm'),approvalTodoTask:vue.ref({id:'actual-task',processInstanceId:'actual-obsolete-bpm',taskDefinitionKey:'MATRIX_REVIEW',status:1,assigneeUserId:'1'}),approvalProgressScope:vue.ref({fileId:'4033',bpmRound:'actual-obsolete-bpm',applicationType:type}),applicationRoundSelection:vue.ref({primaryBpmRound:'actual-obsolete-bpm',blockedReason:'',lockPrimaryRound:true}),applicationRoundContextKey:vue.ref('actual-context'),applicationApprovalRead:vue.ref({contextKey:'actual-context',processInstanceId:'actual-obsolete-bpm',taskId:'actual-task'}),currentUserId:vue.ref('1'),checkPermi:()=>true,...changes}
- const script=decl('currentApprovalApplicationType',false)+decl('currentApprovalTaskName')+decl('canShowSignoffAssignment',false)+decl('approvalHandlingTrainingText',false)+decl('approvalHandlingProcessText',false)+'\nexports.allowed=canShowSignoffAssignment;exports.taskName=currentApprovalTaskName;exports.training=approvalHandlingTrainingText;exports.process=approvalHandlingProcessText;'
+ const script=decl('currentApprovalApplicationType')+decl('currentApprovalTaskName')+decl('canShowSignoffAssignment')+decl('approvalHandlingTrainingText')+'\nexports.allowed=canShowSignoffAssignment;exports.taskName=currentApprovalTaskName;exports.training=approvalHandlingTrainingText;'
  Object.assign(c,flowHelper())
  if(!Object.hasOwn(changes,'approvalProgressScope'))c.approvalProgressScope.value.flowContract={controlledFileId:'4033',bpmRound:'actual-obsolete-bpm',applicationType:type,status:'READY',processDefinitionId:'exact',deploymentId:'deployment',definitionDigest:'a'.repeat(64),executionContract:'PUBLIC_MATRIX_NATIVE_V1',flowRule:type==='OBSOLETE'?'PUBLIC_V5_OBSOLETE_APPROVAL_END':'PUBLIC_V5_TRAINING_AFTER_DOCUMENT_CONTROL',needTraining:type==='OBSOLETE'?null:true,formInstanceId:type==='OBSOLETE'?'50':null,formInstanceCode:type==='OBSOLETE'?'FORM-50':null}
  vm.runInNewContext(ts.transpileModule(script,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,c)
@@ -44,7 +44,8 @@ test('current task title separates leader assignment and actual review only afte
  assert.match(h.taskName.value,/正在核验/)
 })
 test('actual handling application copy uses current verified obsolete round rather than original file training flag',()=>{
- const obsolete=host('OBSOLETE');assert.match(obsolete.training.value,/无需培训/);assert.match(obsolete.process.value,/签名指派.*实际会签人会签.*批准.*结束/)
- for(const type of ['UPLOAD','REVISION']){const h=host(type);assert.equal(h.training.value,'需要培训');assert.match(h.process.value,/主管.*签名指派.*实际会签人会签.*批准.*文控标准化审核.*培训.*受控.*生效.*下发/)}
+ assert.ok(descriptor.template.content.includes('label="培训要求">{{ approvalHandlingTrainingText }}'))
+ const obsolete=host('OBSOLETE');assert.match(obsolete.training.value,/无需培训/)
+ for(const type of ['UPLOAD','REVISION']){const h=host(type);assert.equal(h.training.value,'需要培训');h.c.approvalProgressScope.value.flowContract.needTraining=false;assert.equal(h.training.value,'无需培训')}
  assert.equal(host('OBSOLETE',{approvalProgressScope:vue.ref(undefined)}).training.value,'本次申请身份尚未核验')
 })

@@ -16,11 +16,11 @@ import java.util.stream.Collectors;
 @Mapper
 public interface UserRoleMapper extends BaseMapperX<UserRoleDO> {
 
-    default List<UserRoleDO> selectPermissionRowsForUpdate(Long tenantId, Long userId) {
-        return selectList(new LambdaQueryWrapper<UserRoleDO>()
-                .eq(UserRoleDO::getTenantId, tenantId).eq(UserRoleDO::getUserId, userId)
-                .orderByAsc(UserRoleDO::getId).last("FOR UPDATE"));
-    }
+    // Flush the calling session's cache after MyBatis-Plus batch inserts in a separate batch session.
+    @org.apache.ibatis.annotations.Select("SELECT * FROM system_user_role WHERE tenant_id=#{tenantId} AND user_id=#{userId} AND deleted=0 ORDER BY id FOR UPDATE")
+    @org.apache.ibatis.annotations.Options(flushCache = org.apache.ibatis.annotations.Options.FlushCachePolicy.TRUE, useCache = false)
+    List<UserRoleDO> selectPermissionRowsForUpdate(@org.apache.ibatis.annotations.Param("tenantId") Long tenantId,
+            @org.apache.ibatis.annotations.Param("userId") Long userId);
 
     default List<UserRoleDO> selectListByUserId(Long userId) {
         return selectList(UserRoleDO::getUserId, userId);

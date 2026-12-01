@@ -1,4 +1,5 @@
 import router from './router'
+import { operationLogDestination } from '@/utils/operationLogNavigation'
 import type { RouteRecordRaw } from 'vue-router'
 import { isRelogin } from '@/config/axios/service'
 import { getAccessToken } from '@/utils/auth'
@@ -117,6 +118,11 @@ router.beforeEach(async (to, from, next) => {
         const nextData = to.path === path ? { path, query, replace: true } : { path, query }
         next(nextData)
       } else {
+        const logDestination = operationLogDestination(to.path, to.query, to.hash)
+        if (logDestination) {
+          next(logDestination)
+          return
+        }
         if (isOperationLogPath(to.path) && !canAccessOperationLogs(userStore.getRoles)) {
           next({ path: '/403', query: { redirect: to.fullPath }, replace: true })
           return

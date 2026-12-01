@@ -1,0 +1,32 @@
+import { defineAsyncComponent } from 'vue'
+const DccLogs = defineAsyncComponent(() => import('@/views/dcc/controlled-file/logs/index.vue'))
+import { field, page, list, type LogSource } from '../logSourceTypes'
+
+export const dccLogSources: LogSource[] = [
+  {
+    id: 'dcc', label: 'DCC 文控日志', group: 'DCC 文控',
+    permissions: ['dcc:controlled-file:log:query'], component: DccLogs,
+    description: '查询原始文控审计、提交、审批、发布、分发、修订、签出、作废、项目编号及培训记录。'
+  },
+  {
+    id: 'certificate-history', label: '注册证履历', group: 'DCC 文控',
+    permissions: ['dcc:registration-certificate:query-current'],
+    fields: [field('certificateId', '注册证编号', true), field('versionId', '版本编号')],
+    read: (params) => list(`/dcc/registration-certificates/${encodeURIComponent(params.certificateId)}/history`)(params)
+  },
+  ...(['published', 'obsoleted'] as const).map((kind): LogSource => ({
+    id: `dcc-${kind}-time`, label: `DCC ${kind === 'published' ? '升版' : '作废'}时间审计`,
+    group: 'DCC 文控',
+    permissions: [`intern-user:time-maintenance:dcc-${kind}-time-audit:query`],
+    description: '由实习用户时间维护功能提供，未启用该服务时请求会明确报错。',
+    fields: [field('controlledFileId', '受控文件编号', true)],
+    read: list(`/intern-user/time-maintenance/dcc/${kind}-time/audits`)
+  })),
+  {
+    id: 'signature-authorization', label: '电子签名授权审计', group: 'DCC 文控',
+    permissions: ['dcc:controlled-file:signature:manage'],
+    description: '还需电子签名管理员或租户管理员角色，由原服务校验；保留原始授权审计。',
+    fields: [field('userId', '用户编号', true)],
+    read: (params) => page(`/dcc/electronic-signature-authorizations/${encodeURIComponent(params.userId)}/audits/page`)(params)
+  }
+]

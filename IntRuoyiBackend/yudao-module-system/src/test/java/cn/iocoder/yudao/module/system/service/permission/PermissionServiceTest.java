@@ -17,7 +17,7 @@ import cn.iocoder.yudao.module.system.dal.mysql.permission.UserRoleMapper;
 import cn.iocoder.yudao.module.system.enums.permission.DataScopeEnum;
 import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import cn.iocoder.yudao.module.system.service.dept.DeptService;
-import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditCommand;
+import cn.iocoder.yudao.module.system.dal.dataobject.logger.OperateLogDO;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService;
 import cn.iocoder.yudao.module.system.service.user.AdminUserService;
 import jakarta.annotation.Resource;
@@ -78,6 +78,7 @@ public class PermissionServiceTest extends BaseDbUnitTest {
     @MockitoBean private cn.iocoder.yudao.module.system.dal.mysql.gxpaudit.GxpAuditEventMapper auditEvents;
     @MockitoBean private cn.iocoder.yudao.module.system.dal.mysql.gxpaudit.GxpAuditPolicyActivationMapper auditActivations;
     @MockitoBean private cn.iocoder.yudao.module.system.dal.mysql.gxpaudit.GxpAuditPolicyOperationMapper auditOperations;
+    @MockitoBean private cn.iocoder.yudao.module.system.dal.mysql.logger.OperateLogMapper operateLogs;
     @Resource private javax.sql.DataSource commandDataSource;
 
     @BeforeEach
@@ -100,7 +101,12 @@ public class PermissionServiceTest extends BaseDbUnitTest {
         var policy = new cn.iocoder.yudao.module.system.dal.dataobject.gxpaudit.GxpAuditPolicyOperationDO();
         policy.setActive(true); policy.setApplicability("GXP");
         when(auditOperations.selectByPolicyVersionForUpdate(eq(1L),eq("permission-service-test-only"),anyString())).thenReturn(policy);
+        when(commandReceipts.lockTenant(1L)).thenReturn(1L);
         when(commandReceipts.insert(any())).thenReturn(1);
+        when(operateLogs.insert(any(OperateLogDO.class))).thenAnswer(call -> {
+            ((OperateLogDO) call.getArgument(0)).setId(301L);
+            return 1;
+        });
         when(gxpAuditService.append(any())).thenReturn(
                 new cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditAppendResult(301L,1L,"ab".repeat(32),false));
     }
@@ -309,24 +315,25 @@ public class PermissionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    public void assignRoleMenuShouldAppendUnifiedGxpAuditAndRollbackOnAppendFailure() {
+    public void assignRoleMenuShouldWriteOperateLogAndRollbackOnLogFailure() {
         Long roleId = 1L;
         RoleMenuDO existing = randomPojo(RoleMenuDO.class).setRoleId(roleId).setMenuId(100L);
         existing.setTenantId(1L);
         roleMenuMapper.insert(existing);
-        when(gxpAuditService.append(any())).thenThrow(new IllegalStateException("audit append failed"));
+        when(operateLogs.insert(any(OperateLogDO.class))).thenThrow(new IllegalStateException("log insert failed"));
 
         assertThrows(IllegalStateException.class, () -> permissionService.assignRoleMenu(roleId, asSet(200L),
                 "测试分配角色菜单权限失败回滚", "TEST-ROLE-MENU-ROLLBACK"));
 
         assertEquals(asSet(100L), roleMenuMapper.selectListByRoleId(roleId).stream()
                 .map(RoleMenuDO::getMenuId).collect(Collectors.toSet()));
-        ArgumentCaptor<GxpAuditCommand> auditCaptor = ArgumentCaptor.forClass(GxpAuditCommand.class);
-        verify(gxpAuditService).append(auditCaptor.capture());
-        assertEquals("system.permission.role-menu.assign", auditCaptor.getValue().getOperationId());
-        assertEquals("SYSTEM_ROLE:" + roleId, auditCaptor.getValue().getSubjectId());
-        assertNotNull(auditCaptor.getValue().getBeforeState());
-        assertNotNull(auditCaptor.getValue().getAfterState());
+        ArgumentCaptor<OperateLogDO> auditCaptor = ArgumentCaptor.forClass(OperateLogDO.class);
+        verify(operateLogs).insert(auditCaptor.capture());
+        verifyNoInteractions(gxpAuditService);
+        assertTrue(auditCaptor.getValue().getExtra().contains("system.permission.role-menu.assign"));
+        assertEquals(roleId, auditCaptor.getValue().getBizId());
+        assertTrue(auditCaptor.getValue().getExtra().contains("before"));
+        assertTrue(auditCaptor.getValue().getExtra().contains("after"));
     }
 
     @Test
@@ -450,23 +457,24 @@ public class PermissionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    public void assignUserRoleShouldAppendUnifiedGxpAuditAndRollbackOnAppendFailure() {
+    public void assignUserRoleShouldWriteOperateLogAndRollbackOnLogFailure() {
         Long userId = 1L;
         UserRoleDO existing = randomPojo(UserRoleDO.class).setUserId(userId).setRoleId(100L).setTenantId(1L);
         userRoleMapper.insert(existing);
-        when(gxpAuditService.append(any())).thenThrow(new IllegalStateException("audit append failed"));
+        when(operateLogs.insert(any(OperateLogDO.class))).thenThrow(new IllegalStateException("log insert failed"));
 
         assertThrows(IllegalStateException.class, () -> permissionService.assignUserRole(userId, asSet(200L),
                 "测试分配用户角色失败回滚", "TEST-USER-ROLE-ROLLBACK"));
 
         assertEquals(asSet(100L), userRoleMapper.selectListByUserId(userId).stream()
                 .map(UserRoleDO::getRoleId).collect(Collectors.toSet()));
-        ArgumentCaptor<GxpAuditCommand> auditCaptor = ArgumentCaptor.forClass(GxpAuditCommand.class);
-        verify(gxpAuditService).append(auditCaptor.capture());
-        assertEquals("system.permission.user-role.assign", auditCaptor.getValue().getOperationId());
-        assertEquals("SYSTEM_USER:" + userId, auditCaptor.getValue().getSubjectId());
-        assertNotNull(auditCaptor.getValue().getBeforeState());
-        assertNotNull(auditCaptor.getValue().getAfterState());
+        ArgumentCaptor<OperateLogDO> auditCaptor = ArgumentCaptor.forClass(OperateLogDO.class);
+        verify(operateLogs).insert(auditCaptor.capture());
+        verifyNoInteractions(gxpAuditService);
+        assertTrue(auditCaptor.getValue().getExtra().contains("system.permission.user-role.assign"));
+        assertEquals(userId, auditCaptor.getValue().getBizId());
+        assertTrue(auditCaptor.getValue().getExtra().contains("before"));
+        assertTrue(auditCaptor.getValue().getExtra().contains("after"));
     }
 
     @Test
@@ -537,7 +545,8 @@ public class PermissionServiceTest extends BaseDbUnitTest {
 
         assertEquals(Set.of(200L), userRoleMapper.selectListByUserId(1L).stream()
                 .map(UserRoleDO::getRoleId).collect(Collectors.toSet()));
-        verify(gxpAuditService).append(any());
+        verify(operateLogs).insert(any(OperateLogDO.class));
+        verifyNoInteractions(gxpAuditService);
     }
 
     @ParameterizedTest
@@ -587,7 +596,8 @@ public class PermissionServiceTest extends BaseDbUnitTest {
 
         assertEquals(Set.of(100L, 200L), userRoleMapper.selectListByUserId(1L).stream()
                 .map(UserRoleDO::getRoleId).collect(Collectors.toSet()));
-        verify(gxpAuditService).append(any());
+        verify(operateLogs).insert(any(OperateLogDO.class));
+        verifyNoInteractions(gxpAuditService);
     }
 
     @ParameterizedTest
@@ -767,7 +777,7 @@ public class PermissionServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    public void assignRoleDataScopeShouldAppendUnifiedGxpAudit() {
+    public void assignRoleDataScopeShouldWriteOperateLog() {
         Long roleId = 1L;
         Integer dataScope = DataScopeEnum.DEPT_CUSTOM.getScope();
         Set<Long> dataScopeDeptIds = asSet(10L, 20L);
@@ -775,12 +785,13 @@ public class PermissionServiceTest extends BaseDbUnitTest {
         permissionService.assignRoleDataScope(roleId, dataScope, dataScopeDeptIds,
                 "测试分配角色数据权限审计", "TEST-ROLE-DATA-SCOPE-AUDIT");
 
-        ArgumentCaptor<GxpAuditCommand> auditCaptor = ArgumentCaptor.forClass(GxpAuditCommand.class);
-        verify(gxpAuditService).append(auditCaptor.capture());
-        assertEquals("system.permission.role-data-scope.assign", auditCaptor.getValue().getOperationId());
-        assertEquals("SYSTEM_ROLE:" + roleId, auditCaptor.getValue().getSubjectId());
-        assertNotNull(auditCaptor.getValue().getBeforeState());
-        assertNotNull(auditCaptor.getValue().getAfterState());
+        ArgumentCaptor<OperateLogDO> auditCaptor = ArgumentCaptor.forClass(OperateLogDO.class);
+        verify(operateLogs).insert(auditCaptor.capture());
+        verifyNoInteractions(gxpAuditService);
+        assertTrue(auditCaptor.getValue().getExtra().contains("system.permission.role-data-scope.assign"));
+        assertEquals(roleId, auditCaptor.getValue().getBizId());
+        assertTrue(auditCaptor.getValue().getExtra().contains("before"));
+        assertTrue(auditCaptor.getValue().getExtra().contains("after"));
     }
 
     @Test

@@ -171,6 +171,7 @@ const exportLoading = ref(false) // 导出的加载中
 const listPageRequest = useLatestListRequest()
 watch(listPageRequest.loading, value => { loading.value = value }, { flush: 'sync' })
 const getList = async () => {
+  const requestedGeneration = listPageRequest.generation.value + 1
   loadError.value = ''
   try {
     return await listPageRequest.run(() => OperateLogApi.getOperateLogPage({ ...queryParams }), data => {
@@ -178,7 +179,14 @@ const getList = async () => {
     total.value = data.total
   })
   }
-  catch (error) { loadError.value = error instanceof Error ? error.message : '操作日志查询失败'; throw error }
+  catch (error) {
+    if (requestedGeneration === listPageRequest.generation.value) {
+      list.value = []
+      total.value = 0
+      loadError.value = error instanceof Error ? error.message : '操作日志查询失败'
+    }
+    throw error
+  }
 }
 
 /** 搜索按钮操作 */

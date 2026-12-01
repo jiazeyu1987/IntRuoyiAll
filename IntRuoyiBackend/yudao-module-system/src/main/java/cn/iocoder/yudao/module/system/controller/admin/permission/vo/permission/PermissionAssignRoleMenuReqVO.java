@@ -19,12 +19,12 @@ public class PermissionAssignRoleMenuReqVO {
     @NotNull(message = "菜单编号列表不能为空")
     private Set<Long> menuIds;
 
-    @Schema(description = "GxP 审计变更原因", requiredMode = Schema.RequiredMode.REQUIRED, example = "新增 QA 审计菜单权限")
-    @NotBlank(message = "GxP 审计变更原因不能为空")
+    @Schema(description = "权限变更原因", requiredMode = Schema.RequiredMode.REQUIRED, example = "新增 QA 审计菜单权限")
+    @NotBlank(message = "权限变更原因不能为空")
     private String reason;
 
-    @Schema(description = "GxP 审计幂等键", requiredMode = Schema.RequiredMode.REQUIRED, example = "SYSTEM-PERM-ROLE-MENU-1-uuid")
-    @NotBlank(message = "GxP 审计幂等键不能为空")
+    @Schema(description = "权限分配请求编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "SYSTEM-PERM-ROLE-MENU-1-uuid")
+    @NotBlank(message = "权限分配请求编号不能为空")
     private String idempotencyKey;
 
 }

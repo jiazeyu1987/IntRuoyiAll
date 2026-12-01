@@ -15,8 +15,8 @@ public class PermissionCommandReceiptDO {
     private byte[] sourcePayloadHash;
     private String identityJson;
     private String sourceJson;
-    private Long auditEventId;
-    private byte[] auditEventHash;
+    /** Null only for pre-extraction receipts copied by the migration; no log is fabricated. */
+    private Long operateLogId;
     private String resultJson;
     private LocalDateTime createdAtUtc;
 }

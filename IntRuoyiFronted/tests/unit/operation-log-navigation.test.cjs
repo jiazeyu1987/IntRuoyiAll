@@ -1,0 +1,20 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const ts = require('typescript')
+const vm = require('node:vm')
+const path = require('node:path')
+const context = { exports: {} }
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname, '../../src/utils/operationLogNavigation.ts'), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, context)
+const destination = context.exports.operationLogDestination
+const query = { jobId: '17', createTime: ['start', 'end'], logSource: 'wrong' }
+const result = destination('/infra/job-log/', query, '#evidence')
+assert.equal(result.path, '/system/log/operate-log')
+assert.equal(result.query.logSource, 'job')
+assert.equal(result.query.jobId, '17')
+assert.equal(result.query.createTime, query.createTime)
+assert.equal(result.hash, '#evidence')
+assert.equal(query.logSource, 'wrong')
+assert.equal(destination('/system/log/operate-log', {}), undefined)
+assert.equal(destination('/mes/pro/feedback', {}), undefined)
+assert.equal(destination('/pay/notify', {}).query.logSource, 'payment')
+console.log('operation log navigation: passed')

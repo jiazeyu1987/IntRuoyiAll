@@ -11,11 +11,11 @@ import java.util.List;
 @Mapper
 public interface RoleMenuMapper extends BaseMapperX<RoleMenuDO> {
 
-    default List<RoleMenuDO> selectPermissionRowsForUpdate(Long tenantId, Long roleId) {
-        return selectList(new LambdaQueryWrapper<RoleMenuDO>()
-                .eq(RoleMenuDO::getTenantId, tenantId).eq(RoleMenuDO::getRoleId, roleId)
-                .orderByAsc(RoleMenuDO::getId).last("FOR UPDATE"));
-    }
+    // Flush the calling session's cache after MyBatis-Plus batch inserts in a separate batch session.
+    @org.apache.ibatis.annotations.Select("SELECT * FROM system_role_menu WHERE tenant_id=#{tenantId} AND role_id=#{roleId} AND deleted=0 ORDER BY id FOR UPDATE")
+    @org.apache.ibatis.annotations.Options(flushCache = org.apache.ibatis.annotations.Options.FlushCachePolicy.TRUE, useCache = false)
+    List<RoleMenuDO> selectPermissionRowsForUpdate(@org.apache.ibatis.annotations.Param("tenantId") Long tenantId,
+            @org.apache.ibatis.annotations.Param("roleId") Long roleId);
 
     default List<RoleMenuDO> selectListByRoleId(Long roleId) {
         return selectList(RoleMenuDO::getRoleId, roleId);

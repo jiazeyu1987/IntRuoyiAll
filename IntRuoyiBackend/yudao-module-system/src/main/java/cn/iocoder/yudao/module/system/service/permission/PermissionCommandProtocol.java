@@ -5,16 +5,18 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.framework.tenant.core.util.TenantUtils;
 import cn.iocoder.yudao.module.system.dal.dataobject.permission.PermissionCommandReceiptDO;
-import cn.iocoder.yudao.module.system.dal.dataobject.gxpaudit.GxpAuditEventDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.logger.OperateLogDO;
+import cn.iocoder.yudao.module.system.dal.mysql.logger.OperateLogMapper;
+import cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper;
+import cn.iocoder.yudao.module.system.dal.mysql.permission.RoleMapper;
+import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
+import cn.iocoder.yudao.framework.common.util.servlet.ServletUtils;
 import cn.iocoder.yudao.module.system.dal.mysql.permission.PermissionCommandReceiptMapper;
-import cn.iocoder.yudao.module.system.dal.mysql.gxpaudit.*;
-import cn.iocoder.yudao.module.system.service.gxpaudit.*;
 import com.baomidou.mybatisplus.core.toolkit.IdWorker;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.*;
 import jakarta.annotation.Resource;
-import org.springframework.beans.BeanWrapperImpl;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,14 +39,10 @@ public class PermissionCommandProtocol {
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
             .enable(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
     private static final String RESULT = canonical(Map.of("schemaVersion", "system.permission.result.v1", "kind", "VOID"));
-    private static final String EVIDENCE_TYPE = "SYSTEM_PERMISSION_COMMAND_RECEIPT";
     @Resource private PermissionCommandReceiptMapper receipts;
-    @Resource private GxpAuditEventMapper events;
-    @Resource private GxpAuditPolicyActivationMapper activations;
-    @Resource private GxpAuditPolicyOperationMapper operations;
-    @Resource private GxpAuditService audit;
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private GxpLocalDevelopmentPolicy localDevelopmentPolicy;
+    @Resource private OperateLogMapper operateLogs;
+    @Resource private AdminUserMapper users;
+    @Resource private RoleMapper roles;
 
     public record Command(PermissionCommandReceiptDO receipt, String key, String reason, boolean replayed,
                           Long tenantId, boolean tenantAdministration) {
@@ -86,7 +84,7 @@ public class PermissionCommandProtocol {
         require(actor != null && actor.getId() != null && actor.getId() > 0
                 && Objects.equals(tenant, actor.getTenantId()), "authenticated-tenant-actor-required");
         String identity = canonical(List.of(subjectType, subject.toString(), sourceKey));
-        String key = "GXP2:" + hash(canonical(Map.of("identity", List.of(subjectType, subject.toString(), sourceKey),
+        String key = hash(canonical(Map.of("identity", List.of(subjectType, subject.toString(), sourceKey),
                 "operationId", operation, "tenantId", tenant.toString())));
         Map<String, Object> input = new TreeMap<>(data);
         input.put("reason", reason);
@@ -95,34 +93,18 @@ public class PermissionCommandProtocol {
                 "sourceKey", sourceKey, "sourceKeySha256", hex(digest(originalKey)),
                 "actorId", actor.getId().toString(), "input", input, "inputSha256", inputHash));
 
-        // Same ordering as the writer; all lookups below are current reads, not RR snapshots.
-        audit.acquireLedgerLock();
-        cn.iocoder.yudao.module.system.dal.dataobject.gxpaudit.GxpAuditPolicyOperationDO policy;
-        if (!cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.disabled()) {
-        if (localDevelopmentPolicy != null) {
-            policy = localDevelopmentPolicy.findOperation(tenant, operation);
-        } else {
-            var activation = activations.selectLatestForUpdate(tenant);
-            require(activation != null, "activation-required");
-            policy = operations.selectByPolicyVersionForUpdate(tenant, activation.getPolicyVersion(), operation);
-        }
-        require(policy != null && Boolean.TRUE.equals(policy.getActive()) && "GXP".equals(policy.getApplicability()),
-                "active-operation-required");
-        }
+        // Serialize permission requests independently of the GxP ledger, including retries.
+        require(receipts.lockTenant(tenant) != null, "permission-tenant-not-found");
         var saved = receipts.selectForUpdate(tenant, operation, digest(originalKey));
-        var event = cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.disabled() ? null : events.selectByIdempotencyKeyForUpdate(tenant, key);
         PermissionCommandReceiptDO draft = new PermissionCommandReceiptDO();
         draft.setTenantId(tenant); draft.setOperationId(operation); draft.setSubjectId(subjectType + ":" + subject);
         draft.setSourceKey(originalKey); draft.setSourceKeySha256(digest(originalKey));
         draft.setSourcePayloadHash(unhex(inputHash)); draft.setIdentityJson(identity); draft.setSourceJson(source);
         draft.setResultJson(RESULT);
         if (saved != null) {
-            validateReplay(saved, draft, event, key, actor.getId(), reason);
+            validateReplay(saved, draft);
             return new Command(saved, key, reason, true, targetTenant, management);
         }
-        require(event == null, "event-without-receipt");
-        // A legacy event cannot be silently upgraded or supplied a missing success receipt.
-        require(cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.disabled() || events.selectByIdempotencyKeyForUpdate(tenant, sourceKey) == null, "legacy-event-without-receipt");
         draft.setId(IdWorker.getId());
         draft.setCreatedAtUtc(LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MILLIS));
         return new Command(draft, key, reason, false, targetTenant, management);
@@ -140,34 +122,68 @@ public class PermissionCommandProtocol {
     private void finishInternal(Command command, Map<String, Object> before, Map<String, Object> after) {
         require(!command.replayed(), "replay-cannot-write");
         var receipt = command.receipt();
-        String beforeJson = canonical(before), afterJson = canonical(after);
-        String beforeVersion = "sha256:" + hash(beforeJson), afterVersion = "sha256:" + hash(afterJson);
-        if (cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.disabled()) {
-            receipt.setAuditEventId(-receipt.getId());
-            receipt.setAuditEventHash(digest("DEVELOPMENT_DISABLED".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-            require(receipts.insert(receipt) == 1, "receipt-insert-failed");
-            return;
+        var source = tree(receipt.getSourceJson());
+        String operation = receipt.getOperationId();
+        Long subjectId = Long.valueOf(receipt.getSubjectId().substring(receipt.getSubjectId().indexOf(':') + 1));
+        String subType = switch (operation) {
+            case "system.permission.user-role.assign" -> "用户角色分配";
+            case "system.permission.role-menu.assign" -> "角色菜单分配";
+            case "system.permission.role-data-scope.assign" -> "角色数据范围分配";
+            default -> throw new IllegalArgumentException("Unsupported permission operation");
+        };
+        Map<String, Object> detail = new TreeMap<>();
+        detail.put("operationId", operation);
+        detail.put("requestId", command.key());
+        detail.put("targetTenantId", command.tenantId().toString());
+        detail.put("subjectId", receipt.getSubjectId());
+        detail.put("reason", command.reason());
+        detail.put("before", before);
+        detail.put("after", after);
+        String subjectLabel = TenantUtils.execute(command.tenantId(), () -> {
+            if ("system.permission.user-role.assign".equals(operation)) {
+                var user = users.selectById(subjectId);
+                require(user != null, "permission-user-not-found");
+                return user.getUsername() + "（" + user.getNickname() + "，用户ID：" + subjectId + "）";
+            }
+            var role = roles.selectById(subjectId);
+            require(role != null, "permission-role-not-found");
+            return role.getName() + "（角色ID：" + subjectId + "）";
+        });
+        detail.put("subjectLabel", subjectLabel);
+        String action = subType + "；对象：" + subjectLabel;
+        if (!"system.permission.role-data-scope.assign".equals(operation)) {
+            String field = "system.permission.user-role.assign".equals(operation) ? "roleIds" : "menuIds";
+            var previous = new TreeSet<>((List<String>) before.get(field));
+            var current = new TreeSet<>((List<String>) after.get(field));
+            var added = new TreeSet<>(current); added.removeAll(previous);
+            var removed = new TreeSet<>(previous); removed.removeAll(current);
+            detail.put("addedIds", added);
+            detail.put("removedIds", removed);
+            action += "；新增 " + added.size() + " 项，解除 " + removed.size() + " 项";
         }
-        var result = audit.append(GxpAuditCommand.builder()
-                .operationId(receipt.getOperationId()).subjectId(receipt.getSubjectId())
-                .subjectVersion(afterVersion)
-                .reason(command.reason()).idempotencyKey(command.key()).requestId(command.key())
-                .source("PermissionServiceImpl")
-                .beforeState(GxpAuditStateEnvelope.builder().state("PRESENT")
-                        .objectVersion(beforeVersion).canonicalJson(beforeJson).build())
-                .afterState(GxpAuditStateEnvelope.builder().state("PRESENT")
-                        .objectVersion(afterVersion).canonicalJson(afterJson).build())
-                .evidences(List.of(evidence(receipt))).build());
-        require(result != null && result.eventId() != null && result.eventId() > 0
-                && result.ledgerSequence() != null && result.ledgerSequence() > 0 && !result.replayed(),
-                "new-event-receipt-required");
-        receipt.setAuditEventId(result.eventId());
-        receipt.setAuditEventHash(unhex(result.eventHash()));
+        OperateLogDO log = new OperateLogDO();
+        log.setUserId(Long.valueOf(source.path("actorId").asText()));
+        log.setUserType(UserTypeEnum.ADMIN.getValue());
+        log.setType("权限分配");
+        log.setSubType(subType);
+        log.setBizId(subjectId);
+        log.setAction(action);
+        log.setSuccess(true);
+        log.setTraceId(command.key());
+        log.setExtra(canonical(detail));
+        var request = ServletUtils.getRequest();
+        if (request != null) {
+            log.setRequestMethod(request.getMethod());
+            log.setRequestUrl(request.getRequestURI());
+            log.setUserIp(ServletUtils.getClientIP(request));
+            log.setUserAgent(ServletUtils.getUserAgent(request));
+        }
+        require(operateLogs.insert(log) == 1 && log.getId() != null, "operate-log-insert-failed");
+        receipt.setOperateLogId(log.getId());
         require(receipts.insert(receipt) == 1, "receipt-insert-failed");
     }
 
-    private static void validateReplay(PermissionCommandReceiptDO saved, PermissionCommandReceiptDO expected,
-                                       GxpAuditEventDO event, String key, Long actor, String reason) {
+    private static void validateReplay(PermissionCommandReceiptDO saved, PermissionCommandReceiptDO expected) {
         require(saved.getId() != null && saved.getId() > 0 && saved.getCreatedAtUtc() != null, "receipt-metadata");
         require(Objects.equals(saved.getTenantId(), expected.getTenantId())
                 && Objects.equals(saved.getOperationId(), expected.getOperationId())
@@ -178,43 +194,6 @@ public class PermissionCommandProtocol {
                 && tree(saved.getIdentityJson()).equals(tree(expected.getIdentityJson()))
                 && tree(saved.getSourceJson()).equals(tree(expected.getSourceJson()))
                 && tree(saved.getResultJson()).equals(tree(RESULT)), "receipt-binding-conflict");
-        if (cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.disabled()) return;
-        require(event != null && Objects.equals(saved.getAuditEventId(), event.getId())
-                && Objects.equals(event.getTenantId(), expected.getTenantId())
-                && Objects.equals(event.getOperationId(), expected.getOperationId())
-                && Objects.equals(event.getSubjectId(), expected.getSubjectId())
-                && Objects.equals(event.getIdempotencyKey(), key)
-                && Objects.equals(event.getActorId(), actor) && Objects.equals(event.getReason(), reason)
-                && "SUCCESS".equals(event.getResultStatus()) && Integer.valueOf(2).equals(event.getEventSchemaVersion())
-                && "GXP_CANONICAL_V2".equals(event.getCanonicalizationVersion())
-                && "SHA-256".equals(event.getAlgorithm())
-                && Arrays.equals(saved.getAuditEventHash(), unhex(event.getEventHash())), "event-binding-conflict");
-        require(event.getCanonicalEventJson() != null
-                && hash(event.getCanonicalEventJson()).equals(event.getEventHash()), "event-hash-conflict");
-        // Validate protocol bindings against the authoritative hash-bearing event, not a
-        // reconstruction of timestamps rounded by the database's timestamp precision.
-        JsonNode canonicalEvent = tree(event.getCanonicalEventJson());
-        var bean = new BeanWrapperImpl(event);
-        for (String field : List.of("tenantId", "operationId", "subjectId", "subjectVersion", "actorId",
-                "reason", "idempotencyKey", "resultStatus", "eventSchemaVersion", "canonicalizationVersion",
-                "algorithm", "evidenceManifestJson", "beforeStateJson", "afterStateJson", "statePayloadHash")) {
-            // Parse both sides identically: Java Long width is not a JSON type difference.
-            // Strict tree equality still rejects strings, fractional numbers and missing fields.
-            require(Objects.equals(canonicalEvent.get(field), tree(canonical(bean.getPropertyValue(field)))),
-                    "event-columns-conflict");
-        }
-        require(tree(event.getEvidenceManifestJson()).equals(tree(canonical(List.of(evidence(expectedWithId(expected, saved.getId())))))),
-                "receipt-evidence-conflict");
-    }
-
-    private static PermissionCommandReceiptDO expectedWithId(PermissionCommandReceiptDO expected, Long id) {
-        expected.setId(id);
-        return expected;
-    }
-
-    private static GxpAuditEvidence evidence(PermissionCommandReceiptDO receipt) {
-        return new GxpAuditEvidence(EVIDENCE_TYPE, receipt.getId().toString(), "1",
-                hash(canonical(tree(receipt.getSourceJson()))), "COMMAND_SOURCE");
     }
 
     /** Closed domain data. Collection IDs are numeric-sorted decimal strings, not JSON numbers. */

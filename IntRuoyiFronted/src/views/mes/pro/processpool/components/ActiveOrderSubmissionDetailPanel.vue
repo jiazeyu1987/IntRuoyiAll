@@ -459,8 +459,8 @@
                         <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index"><MaterialCodeLink :code="material.materialCode" empty-text="未记录" /></div></template><span v-else>未记录</span></td>
                         <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialName || '未记录' }}</div></template><span v-else>未记录</span></td>
                         <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialSpecification || '未记录' }}</div></template><span v-else>未记录</span></td>
-                        <td>{{ formatTraceQuantity(row.outputQuantity) }}<small v-if="row.currentOutputQuantity !== undefined && String(row.currentOutputQuantity) !== String(row.originalOutputQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalOutputQuantity) }}</small><small class="block">本单分配：{{ formatTraceQuantity(row.submittedQuantity) }}</small></td>
-                        <td>{{ formatTraceQuantity(row.lossQuantity) }}<small v-if="row.currentLossQuantity !== undefined && String(row.currentLossQuantity) !== String(row.originalLossQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalLossQuantity) }}</small></td>
+                        <td>{{ formatTraceQuantity(row.outputQuantity) }}<small v-if="row.currentOutputQuantity != null && Number(row.currentOutputQuantity) !== Number(row.originalOutputQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalOutputQuantity) }}</small><small class="block">本单分配：{{ formatTraceQuantity(row.submittedQuantity) }}</small></td>
+                        <td>{{ formatTraceQuantity(row.lossQuantity) }}<small v-if="row.currentLossQuantity != null && Number(row.currentLossQuantity) !== Number(row.originalLossQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalLossQuantity) }}</small></td>
                         <td>{{ formatTraceQuantity(row.totalQuantity) }}</td>
                         <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'workplace') }}</td>
                         <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'material') }}</td>
@@ -1813,8 +1813,8 @@
                   <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index"><MaterialCodeLink :code="material.materialCode" empty-text="未记录" /></div></template><span v-else>未记录</span></td>
                   <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialName || '未记录' }}</div></template><span v-else>未记录</span></td>
                   <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialSpecification || '未记录' }}</div></template><span v-else>未记录</span></td>
-                  <td>{{ formatTraceQuantity(row.outputQuantity) }}<small v-if="row.currentOutputQuantity !== undefined && String(row.currentOutputQuantity) !== String(row.originalOutputQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalOutputQuantity) }}</small><small class="block">本单分配：{{ formatTraceQuantity(row.submittedQuantity) }}</small></td>
-                  <td>{{ formatTraceQuantity(row.lossQuantity) }}<small v-if="row.currentLossQuantity !== undefined && String(row.currentLossQuantity) !== String(row.originalLossQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalLossQuantity) }}</small></td>
+                  <td>{{ formatTraceQuantity(row.outputQuantity) }}<small v-if="row.currentOutputQuantity != null && Number(row.currentOutputQuantity) !== Number(row.originalOutputQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalOutputQuantity) }}</small><small class="block">本单分配：{{ formatTraceQuantity(row.submittedQuantity) }}</small></td>
+                  <td>{{ formatTraceQuantity(row.lossQuantity) }}<small v-if="row.currentLossQuantity != null && Number(row.currentLossQuantity) !== Number(row.originalLossQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalLossQuantity) }}</small></td>
                   <td>{{ formatTraceQuantity(row.totalQuantity) }}</td>
                   <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'workplace') }}</td>
                   <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'material') }}</td>
@@ -3077,8 +3077,8 @@ interface ActiveOrderProductionSubmissionRow {
 }
 
 interface ActiveOrderProductionRecordRow extends ActiveOrderProductionSubmissionRow {
-  currentOutputQuantity?: number | string
-  currentLossQuantity?: number | string
+  currentOutputQuantity?: number | string | null
+  currentLossQuantity?: number | string | null
   originalOutputQuantity?: number | string
   originalLossQuantity?: number | string
   materials: TeamLeaderActiveOrderSubmissionMaterialDetailRespVO[]

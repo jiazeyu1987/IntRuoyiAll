@@ -68,6 +68,7 @@ test('actual signer never mounts assignment inputs or loads assignment relation 
     }) },
     '@/api/dcc/controlledFile/relations': { listHistoricalRelations: unexpected, listRelationArrangements: unexpected },
     '@/api/dcc/controlledFile/workflowLifecycle': { assignWorkflowSignoff: unexpected },
+    '@/api/dcc/controlledFile/workflow': { getControlledFile: unexpected },
     '@/api/system/user': { getSimpleUserList: unexpected },
     '../workflow/workflow-actions': actions,
     '../workflow/SignoffAssignmentPanel.vue': { setup: () => { assignmentForms++; return () => vue.h('input') } }
@@ -140,31 +141,39 @@ test('candidate labels distinguish duplicate names with accounts and retain acco
   } finally { panel.app.unmount() }
 })
 
-test('actual detail save refuses an injected user outside the exact department context', async () => {
+for (const processDefinitionKey of ['dcc-controlled-file-upload', 'dcc-controlled-file-revision', 'dcc-controlled-file-obsolete']) {
+test(`actual ${processDefinitionKey} detail save refuses an injected user outside the exact department context`, async () => {
   const writes = [], peopleReads = []
   const context = { controlledFileId: '10', processInstanceId: 'round-a', taskId: 'task-a',
     obligationId: 'a', departmentId: '51', departmentName: 'A部门', assigned: false, canAssign: true,
-    processDefinitionKey: 'dcc-controlled-file-upload', assigneeOptions: [{ id: '99', name: '本人' }] }
+    processDefinitionKey, assigneeOptions: [{ id: '99', name: '本人' }] }
   const panel = mount('src/views/dcc/controlled-file/detail/DetailSignoffAssignment.vue',
     { fileId: '10', processInstanceId: 'round-a', taskId: 'task-a' }, {
       '@/api/dcc/controlledFile/applicationRead': { getSignoffAssignmentContext: async () => context },
       '@/api/dcc/controlledFile/workflowLifecycle': { assignWorkflowSignoff: async (...args) => { writes.push(args); return true } },
-      '@/api/dcc/controlledFile/relations': { listHistoricalRelations: async () => [] },
-      '@/api/system/user': { getSimpleUserList: async () => { peopleReads.push(true); return [] } },
+      '@/api/dcc/controlledFile/workflow': { getControlledFile: () => { throw Error('empty relations must not read file details') } },
+      '@/api/dcc/controlledFile/relations': { listHistoricalRelations: async () => [], listRelationArrangements: async () => [] },
+      '@/api/system/user': { getSimpleUserList: async () => { peopleReads.push(true); return [{ id: '200', nickname: '跨部门整改负责人' }] } },
       '../workflow/workflow-actions': actions
     })
   try {
     await drain()
     assert.equal(panel.state.ready, true)
+    if (panel.state.canRemediate) panel.state.arrangementsRef = { validate: () => [] }
     await assert.rejects(panel.state.saveAssignment({ taskId: 'another-task', assigneeUserId: '99', password: 'unit-only', reason: '指派' }), /上下文/)
     assert.equal(writes.length, 0)
     await assert.rejects(panel.state.saveAssignment({ taskId: 'task-a', assigneeUserId: '200', password: 'unit-only', reason: '指派' }), /本部门|候选/)
     assert.equal(writes.length, 0)
-    assert.equal(peopleReads.length, 0)
+    assert.equal(peopleReads.length, processDefinitionKey === 'dcc-controlled-file-obsolete' ? 0 : 1)
+    assert.deepEqual(Array.from(panel.state.assignmentUsers, user => user.id), ['99'])
     await panel.state.saveAssignment({ taskId: 'task-a', assigneeUserId: '99', password: 'unit-only', reason: '指派本人' })
     assert.equal(writes.length, 1)
+    assert.equal(writes[0][0], '10')
+    assert.equal(writes[0][1].assigneeUserId, '99')
   } finally { panel.app.unmount() }
 })
+
+}
 
 test('signature opinion and password start locked and task changes erase entered content', async () => {
   const panel=assignment()
@@ -212,7 +221,7 @@ test('assignment card contains flow notes and persistent clear control while act
   const { descriptor } = parse(read('src/views/dcc/controlled-file/workflow/SignoffAssignmentPanel.vue'))
   const template = descriptor.template.content
   assert.doesNotMatch(template, /label="提交后流转"|\{\{ departmentId \}\}/)
-  assert.match(template, /class="signature-area"[\s\S]*下一节点：实际会签人会签。指派本人时同样进入该环节。[\s\S]*本次补充的文件和整改安排随指派签名提交。/)
+  assert.match(template, /class="signature-area"[\s\S]*下一节点：实际会签人会签。指派本人时同样进入该环节。[\s\S]*本次关联文件的增减及整改安排随指派签名提交。/)
   assert.match(template, /class="assignee-clear"[\s\S]*aria-label="清空会签人"/)
   assert.ok(template.indexOf("确认指派并签名") < template.indexOf('slot name="actions"'))
 })

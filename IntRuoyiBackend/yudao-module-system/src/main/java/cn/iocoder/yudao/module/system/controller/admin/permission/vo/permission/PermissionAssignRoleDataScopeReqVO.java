@@ -26,12 +26,12 @@ public class PermissionAssignRoleDataScopeReqVO {
     @NotNull(message = "部门编号列表不能为空")
     private Set<Long> dataScopeDeptIds;
 
-    @Schema(description = "GxP 审计变更原因", requiredMode = Schema.RequiredMode.REQUIRED, example = "限定 QA 角色数据访问范围")
-    @NotBlank(message = "GxP 审计变更原因不能为空")
+    @Schema(description = "权限变更原因", requiredMode = Schema.RequiredMode.REQUIRED, example = "限定 QA 角色数据访问范围")
+    @NotBlank(message = "权限变更原因不能为空")
     private String reason;
 
-    @Schema(description = "GxP 审计幂等键", requiredMode = Schema.RequiredMode.REQUIRED, example = "SYSTEM-PERM-DATA-SCOPE-1-uuid")
-    @NotBlank(message = "GxP 审计幂等键不能为空")
+    @Schema(description = "权限分配请求编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "SYSTEM-PERM-DATA-SCOPE-1-uuid")
+    @NotBlank(message = "权限分配请求编号不能为空")
     private String idempotencyKey;
 
 }

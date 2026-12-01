@@ -19,12 +19,12 @@ public class PermissionAssignUserRoleReqVO {
     @NotNull(message = "角色编号列表不能为空")
     private Set<Long> roleIds;
 
-    @Schema(description = "GxP 审计变更原因", requiredMode = Schema.RequiredMode.REQUIRED, example = "岗位职责调整")
-    @NotBlank(message = "GxP 审计变更原因不能为空")
+    @Schema(description = "权限变更原因", requiredMode = Schema.RequiredMode.REQUIRED, example = "岗位职责调整")
+    @NotBlank(message = "权限变更原因不能为空")
     private String reason;
 
-    @Schema(description = "GxP 审计幂等键", requiredMode = Schema.RequiredMode.REQUIRED, example = "SYSTEM-PERM-USER-ROLE-1-uuid")
-    @NotBlank(message = "GxP 审计幂等键不能为空")
+    @Schema(description = "权限分配请求编号", requiredMode = Schema.RequiredMode.REQUIRED, example = "SYSTEM-PERM-USER-ROLE-1-uuid")
+    @NotBlank(message = "权限分配请求编号不能为空")
     private String idempotencyKey;
 
 }

@@ -29,7 +29,6 @@ import cn.iocoder.yudao.module.system.dal.redis.RedisKeyConstants;
 import cn.iocoder.yudao.module.system.enums.permission.DataScopeEnum;
 import cn.iocoder.yudao.module.system.enums.permission.RoleCodeEnum;
 import cn.iocoder.yudao.module.system.service.dept.DeptService;
-import cn.iocoder.yudao.module.system.service.gxpaudit.GxpWriteOperation;
 import cn.iocoder.yudao.module.system.service.user.AdminUserService;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Suppliers;
@@ -255,9 +254,8 @@ public class PermissionServiceImpl implements PermissionService {
             @CacheEvict(value = RedisKeyConstants.PERMISSION_MENU_ID_LIST,
             allEntries = true) // allEntries 清空所有缓存，主要一次更新涉及到的 menuIds 较多，反倒批量会更快
     })
-    @GxpWriteOperation(operationId = "system.permission.role-menu.assign")
     public void assignRoleMenu(Long roleId, Set<Long> menuIds, String reason, String idempotencyKey) {
-        requireGxpPermissionAuditEvidence(reason, idempotencyKey);
+        requirePermissionCommandEvidence(reason, idempotencyKey);
         Map<String, Object> requested = permissionSetState("roleId", roleId, "menuIds", menuIds);
         var command = permissionCommandProtocol.begin("system.permission.role-menu.assign", roleId,
                 reason, idempotencyKey, requested);
@@ -394,9 +392,8 @@ public class PermissionServiceImpl implements PermissionService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     @CacheEvict(value = RedisKeyConstants.USER_ROLE_ID_LIST, key = "#userId")
-    @GxpWriteOperation(operationId = "system.permission.user-role.assign")
     public void assignUserRole(Long userId, Set<Long> roleIds, String reason, String idempotencyKey) {
-        requireGxpPermissionAuditEvidence(reason, idempotencyKey);
+        requirePermissionCommandEvidence(reason, idempotencyKey);
         var command = permissionCommandProtocol.begin("system.permission.user-role.assign", userId,
                 reason, idempotencyKey, permissionSetState("userId", userId, "roleIds", roleIds));
         applyUserRole(command, userId, roleIds, false);
@@ -607,10 +604,9 @@ public class PermissionServiceImpl implements PermissionService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @GxpWriteOperation(operationId = "system.permission.role-data-scope.assign")
     public void assignRoleDataScope(Long roleId, Integer dataScope, Set<Long> dataScopeDeptIds,
                                     String reason, String idempotencyKey) {
-        requireGxpPermissionAuditEvidence(reason, idempotencyKey);
+        requirePermissionCommandEvidence(reason, idempotencyKey);
         Map<String, Object> requested = new LinkedHashMap<>();
         requested.put("roleId", String.valueOf(roleId));
         requested.put("dataScope", dataScope);
@@ -695,10 +691,10 @@ public class PermissionServiceImpl implements PermissionService {
         return SpringUtil.getBean(getClass());
     }
 
-    private void requireGxpPermissionAuditEvidence(String reason, String idempotencyKey) {
+    private void requirePermissionCommandEvidence(String reason, String idempotencyKey) {
         PermissionCommandProtocol.validateKey(idempotencyKey);
         if (StrUtil.hasBlank(reason, idempotencyKey)) {
-            throw new IllegalArgumentException("GxP permission audit reason and idempotencyKey are required");
+            throw new IllegalArgumentException("Permission change reason and idempotencyKey are required");
         }
     }
 

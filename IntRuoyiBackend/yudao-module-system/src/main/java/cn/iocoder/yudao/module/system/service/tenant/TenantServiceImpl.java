@@ -64,8 +64,6 @@ public class TenantServiceImpl implements TenantService {
     @Resource
     private cn.iocoder.yudao.module.system.dal.mysql.permission.ApprovalAuthorityRevisionMapper approvalAuthorityRevisionMapper;
 
-    @Resource
-    private cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService approvalAuditService;
 
     @SuppressWarnings("SpringJavaAutowiredFieldsWarningInspection")
     @Autowired(required = false) // 由于 yudao.tenant.enable 配置项，可以关闭多租户的功能，所以这里只能不强制注入
@@ -132,8 +130,6 @@ public class TenantServiceImpl implements TenantService {
         // 创建租户的管理员
         TenantUtils.execute(tenant.getId(), () -> {
             configApi.initializeTenantConfiguration();
-            // Administrator provisioning writes permission audit events in this transaction.
-            approvalAuditService.acquireLedgerLock();
             if (approvalAuthorityRevisionMapper.initializeNewTenant(tenant.getId()) != 1) {
                 throw new IllegalStateException("APPROVAL_NEW_TENANT_AUTHORITY_INITIALIZATION_FAILED");
             }

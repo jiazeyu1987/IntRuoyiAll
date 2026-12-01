@@ -597,8 +597,8 @@ export interface TeamLeaderActiveOrderSubmissionDetailRespVO {
   originalBusinessIdentityJson?: string
   /** 当前订单分配数量，用于进度；不等于事件原始生产数量。 */
   submittedQuantity: number | string
-  currentOutputQuantity?: number | string
-  currentLossQuantity?: number | string
+  currentOutputQuantity?: number | string | null
+  currentLossQuantity?: number | string | null
   originalOutputQuantity: number | string
   originalLossQuantity: number | string
   submitterName: string
