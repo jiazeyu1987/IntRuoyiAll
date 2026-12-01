@@ -1,0 +1,134 @@
+{
+  "baseCommit": "8daaf06343a8505ec4c322d5ec95125909fd1bee",
+  "migrationCount": 951,
+  "currentContractCount": 9,
+  "canonicalSqlEol": "CRLF",
+  "newMigrations": [
+    {
+      "migrationId": "20261201_mes_production_report_correction_permission",
+      "file": "sql/mysql/20261201_mes_production_report_correction_permission.sql",
+      "sha256": "24adced1fee60e797a13e98be1411dac5a29c9c3bf46874de41ceaedea573801",
+      "type": "permission",
+      "allowedEnvironments": [
+        "test",
+        "backup",
+        "prod"
+      ],
+      "dependsOn": [
+        "20261109_mes_pqc_packaging_leader_role",
+        "20261114_mes_production_leader_deviation_create"
+      ],
+      "riskLevel": "medium",
+      "requiresTargetPreflight": true,
+      "supersedes": [],
+      "allowedPublishScopes": [],
+      "applyOrder": null,
+      "sessionProfile": "",
+      "approvedHook": "",
+      "resultAssertion": "",
+      "targetPreflight": {
+        "reference": "sql/mysql/target-preflight/20261201_mes_production_report_correction_permission.preflight.sql",
+        "sha256": "0385b4aa2f045d1b0bc91d8d6dfc2588e4055016b8d47fd2fd506fe13936802e",
+        "readOnly": true
+      }
+    },
+    {
+      "migrationId": "20261201_operation_log_in_process_navigation",
+      "file": "sql/mysql/20261201_operation_log_in_process_navigation.sql",
+      "sha256": "2cc479f8c19d28cfa66360c99c44565cf676c0d284e5ec5edc7c077f29c69099",
+      "type": "menu",
+      "allowedEnvironments": [
+        "test",
+        "backup",
+        "prod"
+      ],
+      "dependsOn": [
+        "20261112_unified_operation_log_navigation",
+        "20261027_in_process_order_menu"
+      ],
+      "riskLevel": "medium",
+      "requiresTargetPreflight": true,
+      "supersedes": [],
+      "allowedPublishScopes": [],
+      "applyOrder": null,
+      "sessionProfile": "",
+      "approvedHook": "",
+      "resultAssertion": "",
+      "targetPreflight": {
+        "reference": "sql/mysql/target-preflight/20261201_operation_log_in_process_navigation.preflight.sql",
+        "sha256": "ce018f1052029b0e0df1dcb504eba96b01a95da608fc6ae2cd4d0636d95ac696",
+        "readOnly": true
+      }
+    },
+    {
+      "migrationId": "20261201_permission_assignment_operate_log",
+      "file": "sql/mysql/20261201_permission_assignment_operate_log.sql",
+      "sha256": "69fea66105d8fb7aec1fbb53a0e927ce59bfb2434021260f16fd874e499b832d",
+      "type": "schema",
+      "allowedEnvironments": [
+        "test",
+        "backup",
+        "prod"
+      ],
+      "dependsOn": [
+        "20260929_system_permission_command_receipt"
+      ],
+      "riskLevel": "medium",
+      "requiresTargetPreflight": true,
+      "supersedes": [],
+      "allowedPublishScopes": [],
+      "applyOrder": null,
+      "sessionProfile": "",
+      "approvedHook": "",
+      "resultAssertion": "",
+      "targetPreflight": {
+        "reference": "sql/mysql/target-preflight/20261201_permission_assignment_operate_log.preflight.sql",
+        "sha256": "59ac1c93e4b309c245f528bdbb5a42ea4fd2828fe72cd092975b57bd11c002b4",
+        "readOnly": true
+      }
+    }
+  ],
+  "newContracts": [
+    {
+      "id": "permission-command-operate-log",
+      "file": "sql/mysql/database-contracts/permission-command-operate-log.sql",
+      "sha256": "9366c875bb0dec64bec9c36cec4e21fcd812d03e18d4791c290319451c12339a"
+    }
+  ],
+  "environmentPlans": {
+    "test": {
+      "history": "PASS",
+      "cachedLedgerRecords": 881,
+      "buildAndRuntimePlanMatch": true,
+      "additions": {
+        "20261201_mes_production_report_correction_permission": "APPLY",
+        "20261201_operation_log_in_process_navigation": "APPLY",
+        "20261201_permission_assignment_operate_log": "APPLY"
+      }
+    },
+    "prod": {
+      "history": "PASS",
+      "cachedLedgerRecords": 876,
+      "buildAndRuntimePlanMatch": true,
+      "additions": {
+        "20261201_mes_production_report_correction_permission": "APPLY",
+        "20261201_operation_log_in_process_navigation": "APPLY",
+        "20261201_permission_assignment_operate_log": "APPLY"
+      }
+    },
+    "backup": {
+      "history": "PASS",
+      "cachedLedgerRecords": 757,
+      "buildAndRuntimePlanMatch": true,
+      "additions": {
+        "20261201_mes_production_report_correction_permission": "APPLY",
+        "20261201_operation_log_in_process_navigation": "APPLY",
+        "20261201_permission_assignment_operate_log": "APPLY"
+      }
+    }
+  },
+  "sealedPackageChecks": 55,
+  "existingRegisteredMigrationBytesPreserved": 921,
+  "threeNewSqlBodiesUnchanged": true,
+  "remoteAccess": false
+}
