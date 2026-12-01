@@ -206,6 +206,43 @@ class MesActiveOrderHandoffOwnerResolverTest {
     default->throw new IllegalArgumentException(defect);}
    assertThrows(RuntimeException.class,()->service.assertPqcLeaderCorrector(pqcEvent(),343L));verifyNoInteractions(scopes);
   }
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(strings={"valid","multiple","missing","unsigned","wrongBefore","wrongCurrent","missingDiff","brokenChain"})
+  void patrolTaskAssociationFollowsOnlyVerifiedContinuousCorrections(String scenario) {
+   var handoff=frozenResponsibilityFixture();
+   allowUser(343L,"mes:pro-process-pool-team-leader:review");
+   var event=pqcEvent().setFeedbackSourceId(57L).setRawPayload("{\"pqcTaskId\":57}");
+   when(pqcTasks.selectById(57L)).thenReturn(pqcTask().setId(57L));
+   var revisions=mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventRevisionMapper.class);
+   var verified=mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesCorrectionSignatureEvidenceReader.class);
+   ReflectionTestUtils.setField(service,"eventRevisions",revisions);
+   ReflectionTestUtils.setField(service,"correctionEvidence",verified);
+   var first=MesProProcessPoolEventRevisionDO.builder().id(1L).beforePayload("{\"pqcTaskId\":55}")
+    .afterPayload("{\"pqcTaskId\":57}").build();
+   var second=MesProProcessPoolEventRevisionDO.builder().id(2L).beforePayload("{\"pqcTaskId\":56}")
+    .afterPayload("{\"pqcTaskId\":57}").build();
+   boolean multiple=Set.of("multiple","brokenChain").contains(scenario);
+   if(multiple)first.setAfterPayload("{\"pqcTaskId\":56}");
+   if("wrongBefore".equals(scenario))first.setBeforePayload("{\"pqcTaskId\":54}");
+   if("wrongCurrent".equals(scenario))event.setRawPayload("{\"pqcTaskId\":57,\"changed\":true}");
+   if("brokenChain".equals(scenario))second.setBeforePayload("{\"pqcTaskId\":56,\"changed\":true}");
+   when(revisions.selectListByEventId(176L)).thenReturn("missing".equals(scenario)?List.of():multiple?List.of(second,first):List.of(first));
+   when(verified.read(any(),any())).thenAnswer(call->{
+    if("unsigned".equals(scenario))throw new IllegalStateException("invalid signature");
+    MesProProcessPoolEventRevisionDO revision=call.getArgument(1);
+    var before=cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree(revision.getBeforePayload()).path("pqcTaskId").asText();
+    var after=cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree(revision.getAfterPayload()).path("pqcTaskId").asText();
+    assertEquals(Long.valueOf(after),call.getArgument(0,MesProProcessPoolEventDO.class).getFeedbackSourceId());
+    var diff=MesProProcessPoolEventRevisionDiffDO.builder().fieldCode("PQC.TASK_ID").beforeValue(before).afterValue(after).build();
+    return new cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesCorrectionSignatureEvidenceReader.Verified(null,null,"signer","missingDiff".equals(scenario)?List.of():List.of(diff));
+   });
+   if(Set.of("valid","multiple").contains(scenario)) {
+    assertEquals(List.of(343L),service.frozenPqcReviewers(event,handoff));
+    assertTrue(handoff.getResponsibilitySnapshotJson().contains("55"));
+   } else assertThrows(RuntimeException.class,()->service.frozenPqcReviewers(event,handoff));
+   verifyNoInteractions(scopes);
+  }
+
   cn.iocoder.yudao.module.mes.dal.dataobject.pro.handoff.MesActiveOrderHandoffTaskDO frozenResponsibilityFixture(){
    when(pqcTasks.selectById(55L)).thenReturn(pqcTask());
    var orders=mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper.class);ReflectionTestUtils.setField(service,"orders",orders);

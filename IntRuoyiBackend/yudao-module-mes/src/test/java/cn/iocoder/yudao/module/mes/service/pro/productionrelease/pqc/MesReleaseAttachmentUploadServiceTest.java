@@ -52,6 +52,7 @@ class MesReleaseAttachmentUploadServiceTest {
         order.setTenantId(1L);
         when(orders.selectById(30L)).thenReturn(order);
         when(applications.selectList(any(Wrapper.class))).thenAnswer(call -> List.of(application));
+        when(applications.selectById(31L)).thenAnswer(call -> application);
         for (int i = 0; i < 4; i++) {
             var definition = MesReleaseAttachmentUploadService.DEFINITIONS.get(i);
             long id = 100L + i;
@@ -70,8 +71,7 @@ class MesReleaseAttachmentUploadServiceTest {
         when(tasks.updateById(any(MesProEdhrWorkTaskDO.class))).thenReturn(1);
         when(tasks.selectById(anyLong())).thenAnswer(call -> inserted.stream()
                 .filter(task -> task.getId().equals(call.getArgument(0))).findFirst().orElse(null));
-        when(tasks.selectList(any(Wrapper.class))).thenAnswer(call -> inserted.stream()
-                .filter(task -> !"DONE".equals(task.getStatus())).toList());
+        when(tasks.selectList(any(Wrapper.class))).thenAnswer(call -> List.copyOf(inserted));
     }
 
     @AfterEach void cleanup() { SecurityContextHolder.clearContext(); TenantContextHolder.clear(); }
@@ -111,6 +111,19 @@ class MesReleaseAttachmentUploadServiceTest {
         assertTrue(service.complete(71L, 202L, 20L, "FINISHED_PRODUCT_FILE"));
         assertEquals("TODO", inserted.get(3).getStatus());
         assertTrue(service.validateUpload(71L, 203L, 20L, "FINISHED_PRODUCT_FILE"));
+    }
+
+    @Test void completedDutyAllowsAdditionalFilesUntilRelease() {
+        service.initialize(application, 7L);
+        inserted.get(0).setStatus("DONE");
+        assertEquals(4, service.editable(71L, 20L).size());
+        assertTrue(service.validateUpload(71L, 200L, 20L, "INCOMING_INSPECTION_FILE"));
+        assertTrue(service.complete(71L, 200L, 20L, "INCOMING_INSPECTION_FILE"));
+        verify(tasks, never()).update(any(MesProEdhrWorkTaskDO.class), any(Wrapper.class));
+        application.setApplicationStatus("RELEASED");
+        assertTrue(service.editable(71L, 20L).isEmpty());
+        assertThrows(IllegalStateException.class,
+                () -> service.validateUpload(71L, 200L, 20L, "INCOMING_INSPECTION_FILE"));
     }
 
     @Test void staleRoundAndCrossTenantIdentityCannotUseUploadTask() {

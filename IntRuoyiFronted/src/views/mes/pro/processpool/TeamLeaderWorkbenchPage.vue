@@ -10297,7 +10297,7 @@ const handleCopyLatestSimulationActiveOrder = async (row: TeamLeaderActiveOrderR
   let result: TeamLeaderActiveOrderSimulationCopyRespVO | undefined
   try {
     await ElMessageBox.confirm(
-      '系统将创建一张仅供测试、可清理的新工单，复制产品、数量、客户等基础信息，并重新绑定最新生效工艺路线和最新正式发布 QA 规程。不复制原订单的报工、进度、PQC 结果、批记录、领料、异常或放行历史。',
+      '系统将创建一张仅供测试、可清理的新工单，复制产品、数量、客户等基础信息及生产用料清单（标记为测试来源），并重新绑定最新生效工艺路线和最新正式发布 QA 规程。不复制原订单的报工、进度、PQC 结果、批记录、领料、异常或放行历史。',
       '确认复制测试单',
       { type: 'warning', confirmButtonText: '确认复制', cancelButtonText: '取消' }
     )

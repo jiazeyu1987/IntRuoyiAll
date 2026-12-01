@@ -411,6 +411,14 @@
   }
 }
 
+.frontline-pqc-stage .frontline-production-process-current {
+  color: #000;
+
+  &.is-submitted {
+    color: #15805f;
+  }
+}
+
 .frontline-production-process-submitted {
   display: flex;
   max-width: 100%;

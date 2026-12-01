@@ -1305,6 +1305,7 @@
                 v-for="duty in dossierFiles?.uploadTasks?.filter(task => task.categoryKey === category.key) || []"
                 :key="duty.workTaskId"
                 :disabled="activeOrderDossierMutationLocked"
+                multiple
                 :show-file-list="false"
                 :http-request="(options) => uploadDossierFile(category.key, options, duty.workTaskId)"
                 v-hasPermi="['mes:pro-edhr-batch-execution:upload']"
@@ -1312,11 +1313,12 @@
               >
                 <el-button
                   type="primary" :disabled="activeOrderDossierMutationLocked"
-                  :loading="dossierFileUploadingKey === duty.workTaskId">上传{{ duty.label }}</el-button>
+                  :loading="Boolean(dossierFileUploadCounts[duty.workTaskId])">上传{{ duty.label }}</el-button>
               </el-upload>
               <el-upload
                 v-if="!uploadOnly"
                 :disabled="activeOrderDossierMutationLocked"
+                multiple
                 :show-file-list="false"
                 :http-request="(options) => uploadDossierFile(category.key, options)"
                 v-hasPermi="[
@@ -1329,7 +1331,7 @@
                 <el-button
                   type="primary"
                   :disabled="activeOrderDossierMutationLocked"
-                  :loading="dossierFileUploadingKey === category.key"
+                  :loading="Boolean(dossierFileUploadCounts[category.key])"
                   :title="activeOrderDossierMutationLockReason"
                 >
                   上传文件
@@ -1390,8 +1392,10 @@
                     type="danger"
                     v-hasPermi="[
                       'mes:pro-process-pool-team-leader:maintain',
-                      'mes:pro-production-release:pqc-approve'
+                      'mes:pro-production-release:pqc-approve',
+                      'mes:pro-edhr-batch-execution:upload'
                     ]"
+                    v-if="!uploadOnly || dossierFiles?.uploadTasks?.some(task => task.categoryKey === category.key)"
                     data-active-order-dossier-file-delete
                     :disabled="activeOrderDossierMutationLocked"
                     :title="activeOrderDossierMutationLockReason"
@@ -1539,6 +1543,22 @@
               </tbody>
             </table>
           </section>
+        </el-tab-pane>
+        <el-tab-pane
+          v-if="hasReleasedCorrections"
+          label="更正"
+          name="releasedCorrections"
+          lazy
+          data-active-order-released-corrections-tab
+        >
+          <ReleasedCorrectionPanel
+            v-if="releasedBatchId"
+            :key="releasedBatchId"
+            :batch-id="releasedBatchId"
+            :active-order-id="detail.activeOrderId"
+            :read-only="readOnly"
+            @saved="$emit('retry')"
+          />
         </el-tab-pane>
         <el-tab-pane v-if="hasCorrections" label="补正历史" name="correctionHistory" data-active-order-correction-history-tab>
           <ActiveOrderCorrectionHistoryPanel
@@ -2255,6 +2275,8 @@ import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
 import DeviationTracePane from '@/views/mes/pro/edhr/components/DeviationTracePane.vue'
 import { getDeviationPage } from '@/api/mes/pro/edhr/deviation'
 import { getActiveOrderCorrections } from '@/api/mes/pro/edhr/activeOrderCorrection'
+import ReleasedCorrectionPanel from './ReleasedCorrectionPanel.vue'
+import { getReleasedCorrections, getReleasedAttachmentVersions } from '@/api/mes/pro/edhr/releasedCorrections'
 
 const props = defineProps<{
   hideOrderSummary?: boolean
@@ -2298,7 +2320,7 @@ const pqcInspectionRecordFormVisible = ref(false)
 const dossierFiles = ref<ActiveOrderDossierFilesRespVO>()
 const dossierFileLoading = ref(false)
 const dossierFileError = ref('')
-const dossierFileUploadingKey = ref('')
+const dossierFileUploadCounts = ref<Record<string, number>>({})
 const dossierPreviewDialogVisible = ref(false)
 const selectedDossierPreviewSource = ref<OnlineFilePreviewSource | null>(null)
 const selectedDossierPreviewTitle = ref('')
@@ -2448,14 +2470,17 @@ const showPqcSubmissionTab = computed(
 const showSummaryTab = computed(() => !embedded.value)
 const hasDeviations = ref(false)
 const hasCorrections = ref(false)
+const hasReleasedCorrections = ref(false)
 const conditionalTabError = ref('')
 let conditionalTabGeneration = 0
 const loadConditionalTabs = async () => {
   const generation = ++conditionalTabGeneration
   hasDeviations.value = false
   hasCorrections.value = false
+  hasReleasedCorrections.value = false
   conditionalTabError.value = ''
   const activeOrderId = props.detail?.activeOrderId
+  const batchId = props.releasedBatchId
   if (!activeOrderId || props.loading || props.error) return
   const errors: string[] = []
   await Promise.all([
@@ -2487,11 +2512,34 @@ const loadConditionalTabs = async () => {
         errors.push(`补正历史查询失败：${error instanceof Error ? error.message : String(error)}`)
         conditionalTabError.value = errors.join('；')
       }
+    })(),
+    (async () => {
+      if (!batchId) return
+      try {
+        const [fields, versions] = await Promise.all([
+          getReleasedCorrections(batchId),
+          getReleasedAttachmentVersions(batchId)
+        ])
+        if (generation !== conditionalTabGeneration) return
+        if (!Array.isArray(fields) || !Array.isArray(versions)) {
+          throw new Error('更正记录响应格式错误')
+        }
+        hasReleasedCorrections.value = versions.length > 0 || fields.some(
+          (field) => field.revision > 0 || field.history.length > 0
+        )
+        if (!hasReleasedCorrections.value && activeTab.value === 'releasedCorrections') {
+          void resetTabs()
+        }
+      } catch (error) {
+        if (generation !== conditionalTabGeneration) return
+        errors.push(`更正记录查询失败：${error instanceof Error ? error.message : String(error)}`)
+        conditionalTabError.value = errors.join('；')
+      }
     })()
   ])
 }
 watch(
-  () => [props.detail, props.loading, props.error, showSummaryTab.value],
+  () => [props.detail, props.loading, props.error, props.releasedBatchId, showSummaryTab.value],
   () => { void loadConditionalTabs() },
   { immediate: true }
 )
@@ -4325,7 +4373,7 @@ const loadDossierFiles = async () => {
     dossierFiles.value = undefined
     dossierFileLoading.value = false
     dossierFileError.value = contextError
-    dossierFileUploadingKey.value = ''
+    dossierFileUploadCounts.value = {}
     dossierPreviewDialogVisible.value = false
     selectedDossierPreviewSource.value = null
     selectedDossierPreviewTitle.value = ''
@@ -4334,7 +4382,7 @@ const loadDossierFiles = async () => {
   const requestToken = dossierRequestContext.begin(readContext.identity)
   if (requestToken.contextChanged) {
     dossierFiles.value = undefined
-    dossierFileUploadingKey.value = ''
+    dossierFileUploadCounts.value = {}
     dossierPreviewDialogVisible.value = false
     selectedDossierPreviewSource.value = null
     selectedDossierPreviewTitle.value = ''
@@ -4394,7 +4442,8 @@ const uploadDossierFile = async (categoryKey: string, options: UploadRequestOpti
     options.onError?.(new Error('资料上下文已切换，不能继续上传。') as UploadError)
     return
   }
-  dossierFileUploadingKey.value = workTaskId || categoryKey
+  const uploadingKey = workTaskId || categoryKey
+  dossierFileUploadCounts.value[uploadingKey] = (dossierFileUploadCounts.value[uploadingKey] || 0) + 1
   try {
     await uploadActiveOrderDossierFile(
       {
@@ -4424,7 +4473,7 @@ const uploadDossierFile = async (categoryKey: string, options: UploadRequestOpti
     options.onError?.((error instanceof Error ? error : new Error(message)) as UploadError)
   } finally {
     if (dossierRequestContext.isCurrentContext(operationToken)) {
-      dossierFileUploadingKey.value = ''
+      dossierFileUploadCounts.value[uploadingKey] -= 1
     }
   }
 }
@@ -4578,7 +4627,7 @@ onBeforeUnmount(() => {
   dossierFiles.value = undefined
   dossierFileLoading.value = false
   dossierFileError.value = ''
-  dossierFileUploadingKey.value = ''
+  dossierFileUploadCounts.value = {}
   dossierPreviewDialogVisible.value = false
   selectedDossierPreviewSource.value = null
   selectedDossierPreviewTitle.value = ''

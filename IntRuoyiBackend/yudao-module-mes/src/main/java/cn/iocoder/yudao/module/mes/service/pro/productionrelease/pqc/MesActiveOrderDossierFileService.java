@@ -113,7 +113,7 @@ public class MesActiveOrderDossierFileService {
                                 .toList()))
                 .toList();
         return new Result(activeOrderId, applicationId, categories,
-                attachmentUploads.pending(cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId(), activeOrderId));
+                attachmentUploads.editable(cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId(), activeOrderId));
     }
 
     @Transactional(readOnly = true)
@@ -218,12 +218,14 @@ public class MesActiveOrderDossierFileService {
             throw ServiceExceptionUtil.invalidParamException("缺少资料文件编号，不能删除。");
         }
         gxpAuditService.acquireLedgerLock();
-        var authorized = dossierReadScopeService.requireMutation(actorUserId, command.activeOrderId(), command.applicationId(), true);
+        var authorized = dossierReadScopeService.requireMutation(actorUserId, command.activeOrderId(), command.applicationId(), true, command.categoryKey());
         ResolvedContext context = new ResolvedContext(activeOrderMapper.selectByIdForUpdate(authorized.activeOrder().getId()), authorized.application());
         if (context.activeOrder() == null) throw dossierFileBlocked("活跃订单已不存在，请重新加载");
         assertMutable(context.activeOrder());
         if (context.application() != null && context.application().getBatchExecutionId() != null) {
-            if (!correctionService.requireMarketCorrectionMutation(actorUserId, context.activeOrder().getId(), context.application().getId()))
+            if (attachmentUploads.isAssigned(actorUserId, command.activeOrderId(), command.categoryKey()))
+                lifecycleGuard.requireAssignedDossierMutable(context.application().getBatchExecutionId());
+            else if (!correctionService.requireMarketCorrectionMutation(actorUserId, context.activeOrder().getId(), context.application().getId()))
                 lifecycleGuard.requireDossierMutable(context.application().getBatchExecutionId());
         }
         MesProcessPoolActiveOrderDossierFileDO row = dossierFileMapper.selectById(command.attachmentId());
@@ -244,6 +246,7 @@ public class MesActiveOrderDossierFileService {
         if (deleted != 1) {
             throw new IllegalStateException("删除资料文件关系失败，不能确认删除成功：" + row.getId());
         }
+        dossierCompletionService.reopenDeletedAttachment(actorUserId, row.getActiveOrderId(), row.getCategoryKey(), row.getId());
         // Logical removal is atomic with the audits. Retain the immutable object for signed history.
         advanceManifest(context.activeOrder());
         recordDossierOperation("DOSSIER_DELETE", "活跃订单资料删除", actorUserId, operatorName, row, row.getSha256(), null,

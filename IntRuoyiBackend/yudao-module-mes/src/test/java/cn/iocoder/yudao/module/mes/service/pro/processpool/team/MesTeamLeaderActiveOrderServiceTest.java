@@ -100,6 +100,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
 
@@ -149,6 +152,8 @@ class MesTeamLeaderActiveOrderServiceTest {
     private MesProWorkOrderService workOrderService;
     @Mock
     private MesProWorkOrderMapper workOrderMapper;
+    @Mock
+    private MesKingdeeProductionMaterialListMapper simulationMaterialListMapper;
     @Mock
     private MesMdItemMapper itemMapper;
     @Mock
@@ -290,6 +295,7 @@ class MesTeamLeaderActiveOrderServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "pqcCoverageService", pqcCoverageService);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "dataCleanupMapper", dataCleanupMapper);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "localTestRunSourceGuard", localTestRunSourceGuard);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "simulationMaterialListMapper", simulationMaterialListMapper);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "completionReceiptMapper", completionReceiptMapper);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "completionBackfillMapper", completionBackfillMapper);
         lenient().when(completionReceiptMapper.selectByActiveOrderIdForUpdate(anyLong())).thenReturn(null);
@@ -2248,6 +2254,7 @@ class MesTeamLeaderActiveOrderServiceTest {
         verify(handoffService,never()).productionReady(anyLong(),anyLong());
         verify(pqcInspectionTaskMapper,never()).selectListByActiveOrderIdForUpdate(8101L);
         verify(processSnapshotMapper,never()).selectListByActiveOrderIdForUpdate(8101L);
+        verify(simulationMaterialListMapper).selectListByProductionOrderNo("WO-9001");
         var tasks=org.mockito.ArgumentCaptor.forClass(MesPqcInspectionTaskDO.class);
         verify(pqcInspectionTaskMapper,atLeastOnce()).insert(tasks.capture());
         for(var task:tasks.getAllValues()) {
@@ -2260,7 +2267,52 @@ class MesTeamLeaderActiveOrderServiceTest {
     }
 
     @Test
+    void simulationCopyKeepsPlannedMaterialsWithNewIdentityAndExplicitTestProvenance() {
+        var source = confirmedWorkOrder();
+        var target = confirmedWorkOrder(9101L, "SIM-COPY-WO-9001", new BigDecimal("200"), 1001L);
+        var original = MesKingdeeProductionMaterialListDO.builder().id(71L).workOrderId(source.getId())
+                .sourceFormId("PRD_PPBOM").sourceBillNo("ERP-BOM-1").sourceEntryId("ERP-ENTRY-1")
+                .workOrderBomId(99L).productionOrderNo(source.getCode()).productionOrderLineNo(1)
+                .productCode("PRODUCT-1").childMaterialId(81L).childMaterialCode("M-1")
+                .childMaterialName("测试物料").childUnitName("件").requiredQuantity(new BigDecimal("10"))
+                .rawPayload("ERP source evidence").build();
+        when(simulationMaterialListMapper.selectListByProductionOrderNo(source.getCode())).thenReturn(List.of(original));
+        when(simulationMaterialListMapper.insert(any(MesKingdeeProductionMaterialListDO.class))).thenReturn(1);
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "copySimulationMaterialLists",
+                source, target, "SIMCOPY-unit");
+        var captor = org.mockito.ArgumentCaptor.forClass(MesKingdeeProductionMaterialListDO.class);
+        verify(simulationMaterialListMapper).insert(captor.capture());
+        var copied = captor.getValue();
+        assertNotEquals(original.getId(), copied.getId());
+        assertEquals("SIMULATION_COPY", copied.getSourceFormId());
+        assertEquals("SIM-MATERIAL-9101", copied.getSourceBillNo());
+        assertEquals(target.getCode(), copied.getProductionOrderNo());
+        assertEquals(target.getId(), copied.getWorkOrderId());
+        assertEquals(original.getChildMaterialCode(), copied.getChildMaterialCode());
+        assertEquals(original.getRequiredQuantity(), copied.getRequiredQuantity());
+        assertNull(copied.getWorkOrderBomId());
+        assertNull(copied.getSourceModifyTime());
+        assertTrue(copied.getRawPayload().contains("sourceMaterialListId"));
+        assertEquals("ERP source evidence", original.getRawPayload());
+        assertEquals("ERP-BOM-1", original.getSourceBillNo());
+    }
+
+    @Test
+    void simulationCopyRejectsMaterialsLinkedToAnotherWorkOrder() {
+        var source = confirmedWorkOrder();
+        when(simulationMaterialListMapper.selectListByProductionOrderNo(source.getCode()))
+                .thenReturn(List.of(MesKingdeeProductionMaterialListDO.builder().id(71L).workOrderId(999L).build()));
+        assertThrows(IllegalStateException.class, () -> org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                service, "copySimulationMaterialLists", source, source, "SIMCOPY-unit"));
+        verify(simulationMaterialListMapper, never()).insert(any(MesKingdeeProductionMaterialListDO.class));
+    }
+
+    @Test
     void cleanupLatestSimulationActiveOrderShouldDeleteOnlyOwnedSimulationCopyData() {
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                new org.apache.ibatis.builder.MapperBuilderAssistant(
+                        new com.baomidou.mybatisplus.core.MybatisConfiguration(), "simulation-material-test"),
+                MesKingdeeProductionMaterialListDO.class);
         MesProcessPoolActiveOrderDO simulation = existingActiveOrder(8201L, "ACTIVE", 0)
                 .setWorkOrderId(9101L)
                 .setSimulated(Boolean.TRUE)
@@ -2286,6 +2338,10 @@ class MesTeamLeaderActiveOrderServiceTest {
         verify(processSnapshotMapper).deleteByActiveOrderId(8201L);
         verify(pqcInspectionTaskMapper).deleteByActiveOrderId(8201L);
         verify(workOrderBomMapper).deleteByWorkOrderId(9101L);
+        verify(simulationMaterialListMapper).delete(argThat(
+                (com.baomidou.mybatisplus.core.conditions.Wrapper<MesKingdeeProductionMaterialListDO> query) ->
+                        query.getSqlSegment().contains("work_order_id")
+                                && query.getSqlSegment().contains("source_form_id")));
         verify(workOrderMapper).deleteById(9101L);
         verify(activeOrderMapper).deleteById(8201L);
     }

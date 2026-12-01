@@ -89,8 +89,9 @@ public class MesActiveOrderDossierReadScopeService {
                 && permissionApi.hasAnyPermissions(actor, "mes:pro-process-pool-team-leader:maintain")) {
             return new Context(active, app);
         }
-        if (!deleting && categoryKey != null && permissionApi.hasAnyPermissions(actor, "mes:pro-edhr-batch-execution:upload")
-                && dossierCompletionService.isAssigned(actor, activeId, categoryKey)) {
+        if (categoryKey != null && permissionApi.hasAnyPermissions(actor, "mes:pro-edhr-batch-execution:upload")
+                && (deleting ? attachmentUploads.isAssigned(actor, activeId, categoryKey)
+                    : dossierCompletionService.isAssigned(actor, activeId, categoryKey))) {
             return new Context(active, app);
         }
         requireApplication(app, active, tenant);

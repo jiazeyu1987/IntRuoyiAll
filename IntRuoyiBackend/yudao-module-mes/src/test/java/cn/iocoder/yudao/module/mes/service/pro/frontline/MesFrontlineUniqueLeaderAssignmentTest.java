@@ -128,10 +128,11 @@ class MesFrontlineUniqueLeaderAssignmentTest {
         });
         when(employeeProfileMapper.selectById(8101L)).thenReturn(oldProfile);
         when(employeeProfileMapper.selectById(8102L)).thenReturn(newProfile);
-        when(employeeProfileMapper.updateById(any(MesProcessPoolTeamEmployeeProfileDO.class))).thenAnswer(invocation -> {
-            var update = invocation.getArgument(0, MesProcessPoolTeamEmployeeProfileDO.class);
-            profiles.stream().filter(profile -> profile.getId().equals(update.getId())).findFirst().orElseThrow()
-                    .setEnabled(update.getEnabled());
+        when(employeeProfileMapper.updateEnabledStatus(org.mockito.ArgumentMatchers.eq(1L), any(),
+                org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.nullable(java.time.LocalDateTime.class))).thenAnswer(invocation -> {
+            Long id = invocation.getArgument(1);
+            profiles.stream().filter(profile -> profile.getId().equals(id)).findFirst().orElseThrow()
+                    .setEnabled(invocation.getArgument(2));
             return 1;
         });
         var scopes = mock(MesProcessPoolTeamLeaderScopeMapper.class);

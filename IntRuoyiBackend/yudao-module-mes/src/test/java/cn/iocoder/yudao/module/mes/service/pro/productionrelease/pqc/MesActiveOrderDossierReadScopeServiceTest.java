@@ -95,7 +95,7 @@ class MesActiveOrderDossierReadScopeServiceTest {
                 .requireMutation(PQC_ACTOR, ACTIVE, APPLICATION, false).application().getId());
     }
 
-    @Test void uploadDutyPermitsOnlyAssignedCategoryAndCannotDelete() {
+    @Test void uploadDutyPermitsUploadAndDeleteOnlyInAssignedCategory() {
         var service = (MesActiveOrderDossierReadScopeService) f.target;
         var completion = mock(MesActiveOrderDossierCompletionService.class);
         var uploads = mock(MesReleaseAttachmentUploadService.class);
@@ -111,6 +111,11 @@ class MesActiveOrderDossierReadScopeServiceTest {
                 false, "STERILIZATION_FILE"));
         assertThrows(ServiceException.class, () -> service.requireMutation(ACTOR, ACTIVE, APPLICATION,
                 true, "INCOMING_INSPECTION_FILE"));
+        when(uploads.isAssigned(ACTOR, ACTIVE, "INCOMING_INSPECTION_FILE")).thenReturn(true);
+        assertEquals(APPLICATION, service.requireMutation(ACTOR, ACTIVE, APPLICATION, true,
+                "INCOMING_INSPECTION_FILE").application().getId());
+        assertThrows(ServiceException.class, () -> service.requireMutation(ACTOR, ACTIVE, APPLICATION,
+                true, "STERILIZATION_FILE"));
     }
     @ParameterizedTest
     @ValueSource(booleans = {false, true})

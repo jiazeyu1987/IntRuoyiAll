@@ -36,6 +36,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.process.MesProProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesRouteDccProjectBindingDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper;
 import cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationProcessDO;
@@ -269,6 +271,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
     private final MesProcessPoolActiveOrderPickListBindingMapper pickListBindingMapper;
     private final MesProcessPoolActiveOrderPickListBindingItemMapper pickListBindingItemMapper;
     private final MesProWorkOrderBomMapper workOrderBomMapper;
+    @Resource
+    private MesKingdeeProductionMaterialListMapper simulationMaterialListMapper;
     private final MesProEdhrBatchExecutionMapper batchExecutionMapper;
     private final MesWmProductIssueMapper productIssueMapper;
     private final MesProcessPoolWorkOrderAbnormalMapper workOrderAbnormalMapper;
@@ -1366,6 +1370,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         Long copiedWorkOrderId = workOrderService.createWorkOrder(createReqVO);
         workOrderService.confirmWorkOrder(copiedWorkOrderId);
         MesProWorkOrderDO copiedWorkOrder = workOrderService.validateWorkOrderExists(copiedWorkOrderId);
+        copySimulationMaterialLists(sourceWorkOrder, copiedWorkOrder, simulationRunId);
         MesTeamLeaderActiveOrderAddResult added = addActiveOrder(MesTeamLeaderActiveOrderAddReqBO.builder()
                 .leaderUserId(leaderUserId).workOrderId(copiedWorkOrder.getId())
                 .idempotencyKey(simulationRunId).simulated(Boolean.TRUE)
@@ -1393,6 +1398,38 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 .qaRegulationVersionId(copiedActiveOrder.getQaRegulationVersionId())
                 .simulationRunId(simulationRunId)
                 .build();
+    }
+
+    private void copySimulationMaterialLists(MesProWorkOrderDO source, MesProWorkOrderDO target,
+                                             String simulationRunId) {
+        // Copy planned materials only. ERP identity, issued lots and historical evidence stay on the source.
+        for (MesKingdeeProductionMaterialListDO row : simulationMaterialListMapper
+                .selectListByProductionOrderNo(source.getCode())) {
+            if (row.getWorkOrderId() != null && !Objects.equals(source.getId(), row.getWorkOrderId())) {
+                throw new IllegalStateException("SIMULATION_COPY_MATERIAL_ORDER_MISMATCH");
+            }
+            Long id = IdUtil.getSnowflakeNextId();
+            MesKingdeeProductionMaterialListDO copy = MesKingdeeProductionMaterialListDO.builder()
+                    .id(id).sourceFormId("SIMULATION_COPY")
+                    .sourceBillNo("SIM-MATERIAL-" + target.getId()).sourceEntryId(id.toString())
+                    .productionOrderNo(target.getCode()).productionOrderLineNo(row.getProductionOrderLineNo())
+                    .productionOrderStatus(row.getProductionOrderStatus())
+                    .productCode(row.getProductCode()).productId(target.getProductId())
+                    .workOrderId(target.getId()).workOrderCode(target.getCode())
+                    .childMaterialId(row.getChildMaterialId()).childMaterialCode(row.getChildMaterialCode())
+                    .childMaterialName(row.getChildMaterialName())
+                    .childMaterialSpecification(row.getChildMaterialSpecification())
+                    .childMaterialType(row.getChildMaterialType()).childUnitName(row.getChildUnitName())
+                    .numerator(row.getNumerator()).denominator(row.getDenominator())
+                    .requiredQuantity(row.getRequiredQuantity()).drawingNumber(row.getDrawingNumber())
+                    .issueMethod(row.getIssueMethod()).demandTime(row.getDemandTime())
+                    .rawPayload(JsonUtils.toJsonString(Map.of("sourceMaterialListId", row.getId(),
+                            "sourceWorkOrderId", source.getId(), "simulationRunId", simulationRunId)))
+                    .build();
+            if (simulationMaterialListMapper.insert(copy) != 1) {
+                throw new IllegalStateException("SIMULATION_COPY_MATERIAL_NOT_PERSISTED");
+            }
+        }
     }
 
     private MesTeamLeaderActiveOrderSimulationCopyResult resolveIdempotentSimulationCopy(
@@ -1469,6 +1506,9 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             workOrderAbnormalMapper.delete(new LambdaQueryWrapperX<MesProcessPoolWorkOrderAbnormalDO>()
                     .eq(MesProcessPoolWorkOrderAbnormalDO::getWorkOrderId, activeOrder.getWorkOrderId()));
             workOrderBomMapper.deleteByWorkOrderId(activeOrder.getWorkOrderId());
+            simulationMaterialListMapper.delete(new LambdaQueryWrapperX<MesKingdeeProductionMaterialListDO>()
+                    .eq(MesKingdeeProductionMaterialListDO::getWorkOrderId, activeOrder.getWorkOrderId())
+                    .eq(MesKingdeeProductionMaterialListDO::getSourceFormId, "SIMULATION_COPY"));
             workOrderMapper.deleteById(activeOrder.getWorkOrderId());
         }
         activeOrderMapper.deleteById(activeOrderId);

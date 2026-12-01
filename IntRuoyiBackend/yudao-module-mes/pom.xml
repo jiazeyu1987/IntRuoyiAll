@@ -1065,6 +1065,7 @@
             <build><plugins>
                 <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId>
                     <configuration><skip>false</skip><testIncludes>
+                                <testInclude>**/MesReleaseAttachmentUploadServiceTest.java</testInclude>
                                 <testInclude>**/MesOpenPqcCorrectionTaskVisibilityTest.java</testInclude>
                                 <testInclude>**/MesOpenPqcReleaseTaskVisibilityTest.java</testInclude>
 
@@ -1107,6 +1108,7 @@
                 </plugin>
                 <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId>
                     <configuration><skip>false</skip><skipTests>false</skipTests><includes>
+                                <include>**/MesReleaseAttachmentUploadServiceTest.java</include>
                                 <include>**/MesOpenPqcCorrectionTaskVisibilityTest.java</include>
                                 <include>**/MesOpenPqcReleaseTaskVisibilityTest.java</include>
                                 <include>**/MesProEdhrDeviationHandlingServiceTest.java</include>

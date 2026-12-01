@@ -70,3 +70,42 @@ test('personal workbench navigation preserves exact upload task, batch and categ
   assert.equal(calls[0].query.tab, 'FINISHED_PRODUCT_FILE')
   assert.equal(calls[0].query.batchExecutionId, '8001')
 })
+
+
+test('multiple uploads keep the button busy until every file finishes and refresh the file list', async () => {
+  const requests = []
+  const pending = []
+  const counts = { value: {} }
+  let refreshes = 0
+  let successes = 0
+  const upload = evaluateVariable(pages[1], 'uploadDossierFile', {
+    activeOrderDossierMutationLocked: { value: false },
+    activeOrderDossierMutationLockReason: { value: '' },
+    dossierFileError: { value: '' },
+    props: { detail: { activeOrderId: 20 } },
+    resolveDossierReadContext: () => ({ identity: { activeOrderId: 20 } }),
+    dossierRequestContext: { capture: () => ({}), isCurrentContext: () => true },
+    dossierFileUploadCounts: counts,
+    dossierFiles: { value: { applicationId: 31 } },
+    uploadActiveOrderDossierFile: data => {
+      requests.push(data)
+      return new Promise(resolve => pending.push(resolve))
+    },
+    loadDossierFiles: async () => { refreshes++ },
+    ElMessage: { success: () => {}, error: () => assert.fail('unexpected upload error') }
+  })
+  const options = name => ({ file: { name }, onSuccess: () => { successes++ }, onError: assert.fail })
+  const first = upload('INCOMING_INSPECTION_FILE', options('first.pdf'), '200')
+  const second = upload('INCOMING_INSPECTION_FILE', options('second.pdf'), '200')
+  assert.equal(counts.value['200'], 2)
+  pending[0]()
+  await first
+  assert.equal(counts.value['200'], 1)
+  pending[1]()
+  await second
+  assert.equal(counts.value['200'], 0)
+  assert.deepEqual(requests.map(request => request.file.name), ['first.pdf', 'second.pdf'])
+  assert.ok(requests.every(request => request.workTaskId === '200' && request.applicationId === 31))
+  assert.equal(refreshes, 2)
+  assert.equal(successes, 2)
+})

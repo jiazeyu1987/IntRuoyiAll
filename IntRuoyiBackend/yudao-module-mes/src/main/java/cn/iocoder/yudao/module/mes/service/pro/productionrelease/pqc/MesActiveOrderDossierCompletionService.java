@@ -35,6 +35,7 @@ public class MesActiveOrderDossierCompletionService {
     public static final String TASK_TYPE = "DOSSIER_COMPLETE";
     public static final String SCOPE_TYPE = "ACTIVE_ORDER_DOSSIER";
     @jakarta.annotation.Resource private MesReleaseAttachmentUploadService attachmentUploads;
+    @jakarta.annotation.Resource private cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrOperationAuditEventMapper auditEvents;
     private static final List<String> CATEGORIES = List.of("INCOMING_INSPECTION_FILE", "STERILIZATION_FILE", "FINISHED_PRODUCT_FILE", "OTHER_FILE");
     private final MesProcessPoolActiveOrderMapper activeOrderMapper;
     private final MesProcessPoolActiveOrderDossierFileMapper fileMapper;
@@ -136,6 +137,39 @@ public class MesActiveOrderDossierCompletionService {
             throw new IllegalStateException("资料待办状态已改变，不能确认补齐");
         audit(task, actor, "DOSSIER_COMPLETE", "资料已上传补齐", attachmentId);
         return true;
+    }
+
+    /** Reopen only the duty whose last surviving uploaded file was removed. */
+    @Transactional(rollbackFor = Exception.class)
+    public void reopenDeletedAttachment(Long actor, Long activeOrderId, String category, Long attachmentId) {
+        var events = auditEvents.selectListByObject(SCOPE_TYPE, String.valueOf(activeOrderId));
+        var filesByTask = new java.util.HashMap<Long, java.util.Set<Long>>();
+        for (var event : events) {
+            if (!"DOSSIER_COMPLETE".equals(event.getOperationType()) || !"SUCCESS".equals(event.getResultStatus())
+                    || event.getWorkTaskId() == null) continue;
+            var metadata = JsonUtils.parseObject(event.getMetadataJson(), com.fasterxml.jackson.databind.JsonNode.class);
+            if (metadata == null || !metadata.hasNonNull("attachmentId")
+                    || !metadata.get("attachmentId").canConvertToLong() || metadata.get("attachmentId").asLong() <= 0)
+                throw new IllegalStateException("资料完成记录缺少附件编号");
+            filesByTask.computeIfAbsent(event.getWorkTaskId(), ignored -> new java.util.HashSet<>())
+                    .add(metadata.get("attachmentId").asLong());
+        }
+        var remaining = fileMapper.selectListByActiveOrderId(activeOrderId).stream()
+                .map(file -> file.getId()).collect(java.util.stream.Collectors.toSet());
+        for (var entry : filesByTask.entrySet()) {
+            if (!entry.getValue().contains(attachmentId) || entry.getValue().stream().anyMatch(remaining::contains)) continue;
+            var task = taskMapper.selectById(entry.getKey());
+            if (task == null || !"DONE".equals(task.getStatus()) || !currentRound(task)
+                    || !Objects.equals(task.getBusinessScopeId(), activeOrderId)
+                    || !Objects.equals(task.getReviewSourceType(), category)) continue;
+            var update = new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<MesProEdhrWorkTaskDO>()
+                    .eq(MesProEdhrWorkTaskDO::getId, task.getId()).eq(MesProEdhrWorkTaskDO::getStatus, "DONE")
+                    .set(MesProEdhrWorkTaskDO::getStatus, "TODO").set(MesProEdhrWorkTaskDO::getCompletedAt, null);
+            if (MesReleaseAttachmentUploadService.SOURCE.equals(task.getResponsibilitySourceType()))
+                update.set(MesProEdhrWorkTaskDO::getAssigneeUserId, null);
+            if (taskMapper.update(null, update) != 1) throw new IllegalStateException("资料任务状态已改变，不能删除附件");
+            audit(task, actor, "DOSSIER_REOPEN", "附件已删除，等待重新上传", attachmentId);
+        }
     }
 
     private MesProEdhrWorkTaskDO activeTask(Long orderId, String category) {

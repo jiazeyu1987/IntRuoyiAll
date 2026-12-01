@@ -737,6 +737,12 @@ const mergeStaticRoutesWithDynamicRoutes = (
   collectConfigNames(dynamicRoutes)
   for (let index = mergedStaticRoutes.length - 1; index >= 0; index--) {
     const route = mergedStaticRoutes[index]
+    // 未授权审批中心时，同时移除预设导航和已注册路由，不能保留完整管理菜单。
+    if (isApprovalCenterShellRoute(route) && !dynamicRoutes.some(isApprovalCenterShellRoute)) {
+      staticRouteNamesToRemove.push(getRouteName(route))
+      mergedStaticRoutes.splice(index, 1)
+      continue
+    }
     if (route.children?.some(child => publishedConfigNames.has(String(child.name))) &&
         String(route.name).endsWith('ConfigRoot')) {
       staticRouteNamesToRemove.push(String(route.name))

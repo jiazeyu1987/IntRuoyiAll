@@ -89,6 +89,32 @@ class MesActiveOrderDossierCompletionServiceTest {
         verify(audit).recordInCallerTransaction(any());
     }
 
+    @Test void deletingLastFileReopensOnlyItsDutyAndKeepsOtherFilesComplete() {
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                new org.apache.ibatis.builder.MapperBuilderAssistant(new org.apache.ibatis.session.Configuration(), "test"),
+                MesProEdhrWorkTaskDO.class);
+        var events = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrOperationAuditEventMapper.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "auditEvents", events);
+        var task = new MesProEdhrWorkTaskDO().setId(31L).setStatus("DONE").setBusinessScopeId(10L)
+                .setReviewSourceType("FINISHED_PRODUCT_FILE").setResponsibilitySourceType(MesReleaseAttachmentUploadService.SOURCE);
+        when(tasks.selectById(31L)).thenReturn(task);
+        when(events.selectListByObject("ACTIVE_ORDER_DOSSIER", "10")).thenReturn(List.of(
+                new cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrOperationAuditEventDO()
+                        .setWorkTaskId(31L).setOperationType("DOSSIER_COMPLETE").setResultStatus("SUCCESS")
+                        .setMetadataJson("{\"attachmentId\":91}"),
+                new cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrOperationAuditEventDO()
+                        .setWorkTaskId(31L).setOperationType("DOSSIER_COMPLETE").setResultStatus("SUCCESS")
+                        .setMetadataJson("{\"attachmentId\":92}")));
+        when(files.selectListByActiveOrderId(10L)).thenReturn(List.of(new MesProcessPoolActiveOrderDossierFileDO().setId(92L)));
+        service.reopenDeletedAttachment(7L, 10L, "FINISHED_PRODUCT_FILE", 91L);
+        verify(tasks, never()).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+        when(files.selectListByActiveOrderId(10L)).thenReturn(List.of(new MesProcessPoolActiveOrderDossierFileDO().setId(93L)));
+        when(tasks.update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(1);
+        service.reopenDeletedAttachment(7L, 10L, "FINISHED_PRODUCT_FILE", 92L);
+        verify(tasks).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+        verify(audit).recordInCallerTransaction(argThat(command -> "DOSSIER_REOPEN".equals(command.getOperationType())));
+    }
+
     @Test void explicitOwnerCreatesCategorySpecificTodoWithoutInboxNotice() {
         var task = service.assign(7L, 10L, "OTHER_FILE", 8L, "补齐设备说明");
         assertEquals("DOSSIER_COMPLETE", task.getTaskType());

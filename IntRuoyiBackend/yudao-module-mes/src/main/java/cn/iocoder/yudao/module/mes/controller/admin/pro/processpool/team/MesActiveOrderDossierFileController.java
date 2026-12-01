@@ -69,7 +69,7 @@ public class MesActiveOrderDossierFileController {
     }
 
     @PostMapping("/delete")
-    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-process-pool-team-leader:maintain', 'mes:pro-production-release:pqc-approve')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-process-pool-team-leader:maintain', 'mes:pro-production-release:pqc-approve', 'mes:pro-edhr-batch-execution:upload')")
     public CommonResult<Boolean> delete(@RequestBody DeleteReqVO reqVO) {
         dossierFileService.delete(SecurityFrameworkUtils.getLoginUserId(),
                 new MesActiveOrderDossierFileService.DeleteCommand(reqVO.getActiveOrderId(),

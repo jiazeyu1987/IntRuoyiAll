@@ -9,6 +9,11 @@ import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface MesProcessPoolTeamEmployeeProfileMapper extends BaseMapperX<MesProcessPoolTeamEmployeeProfileDO> {
+    // Re-enabling must explicitly clear disabled_at; updateById skips null fields.
+    @Update("UPDATE mes_pro_process_pool_team_employee_profile SET enabled=#{enabled},disabled_at=#{disabledAt},update_time=CURRENT_TIMESTAMP WHERE tenant_id=#{tenant} AND id=#{id} AND deleted=0")
+    int updateEnabledStatus(@Param("tenant") Long tenant, @Param("id") Long id,
+                           @Param("enabled") boolean enabled, @Param("disabledAt") java.time.LocalDateTime disabledAt);
+
     @org.apache.ibatis.annotations.Update("UPDATE mes_pro_process_pool_team_employee_profile SET signature_credential_type=#{type},signature_pin_hash=#{hash},update_time=CURRENT_TIMESTAMP WHERE tenant_id=#{tenantId} AND id=#{profileId} AND deleted=0")
     int updateSignatureSettings(@org.apache.ibatis.annotations.Param("tenantId") Long tenantId,@org.apache.ibatis.annotations.Param("profileId") Long profileId,@org.apache.ibatis.annotations.Param("type") String type,@org.apache.ibatis.annotations.Param("hash") String hash);
 

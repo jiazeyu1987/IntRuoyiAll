@@ -282,7 +282,8 @@ public class MesTeamLeaderRuntimeConfigServiceImpl implements MesTeamLeaderRunti
                 .disabledAt(enabled ? null : LocalDateTime.now())
                 .build();
         try {
-            if (employeeProfileMapper.updateById(update) != 1) {
+            if (employeeProfileMapper.updateEnabledStatus(lockedIdentity.getTenantId(), profile.getId(),
+                    enabled, update.getDisabledAt()) != 1) {
                 throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "employeeProfileStatusWrite");
             }
         } catch (DuplicateKeyException error) {

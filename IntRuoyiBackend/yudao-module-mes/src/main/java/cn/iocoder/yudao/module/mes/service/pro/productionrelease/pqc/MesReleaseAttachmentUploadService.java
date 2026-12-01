@@ -110,24 +110,36 @@ public class MesReleaseAttachmentUploadService {
                 .map(task -> new Duty(String.valueOf(task.getId()), task.getReviewSourceType(), task.getReviewSourceName())).toList();
     }
 
+    /** Completed duties remain editable until market release. */
+    public List<Duty> editable(Long actor, Long activeOrderId) {
+        return duties(actor, activeOrderId, null, false).stream()
+                .filter(task -> {
+                    var app = applications.selectById(task.getReviewSourceId());
+                    return app != null && List.of("REPORT_UPLOAD_PENDING", "MANAGER_RELEASE_PENDING")
+                            .contains(app.getApplicationStatus());
+                })
+                .map(task -> new Duty(String.valueOf(task.getId()), task.getReviewSourceType(), task.getReviewSourceName())).toList();
+    }
+
     public boolean hasDuty(Long actor, Long activeOrderId) {
         return !duties(actor, activeOrderId, null, false).isEmpty();
     }
 
     public boolean isAssigned(Long actor, Long activeOrderId, String category) {
-        return pending(actor, activeOrderId).stream().anyMatch(duty -> duty.categoryKey().equals(category));
+        return editable(actor, activeOrderId).stream().anyMatch(duty -> duty.categoryKey().equals(category));
     }
 
     public boolean validateUpload(Long actor, Long taskId, Long activeOrderId, String category) {
         var task = tasks.selectById(taskId);
         if (task == null || !SOURCE.equals(task.getResponsibilitySourceType())) return false;
-        if (pending(actor, activeOrderId).stream().noneMatch(duty -> duty.workTaskId().equals(String.valueOf(taskId))
-                && duty.categoryKey().equals(category))) throw new IllegalStateException("放行资料上传任务已完成、轮次已过期或不属于当前用户");
+        if (editable(actor, activeOrderId).stream().noneMatch(duty -> duty.workTaskId().equals(String.valueOf(taskId))
+                && duty.categoryKey().equals(category))) throw new IllegalStateException("放行资料上传任务已锁定、轮次已过期或不属于当前用户");
         return true;
     }
 
     public boolean complete(Long actor, Long taskId, Long activeOrderId, String category) {
         if (taskId == null || !validateUpload(actor, taskId, activeOrderId, category)) return false;
+        if ("DONE".equals(tasks.selectById(taskId).getStatus())) return true;
         if (tasks.update(new MesProEdhrWorkTaskDO().setStatus("DONE").setAssigneeUserId(actor).setCompletedAt(LocalDateTime.now()),
                 new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<MesProEdhrWorkTaskDO>()
                         .eq(MesProEdhrWorkTaskDO::getId, taskId).in(MesProEdhrWorkTaskDO::getStatus, "TODO", "DOING", "OVERDUE")) != 1)

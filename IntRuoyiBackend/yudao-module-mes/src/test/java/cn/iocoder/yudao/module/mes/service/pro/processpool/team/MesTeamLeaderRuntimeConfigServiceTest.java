@@ -84,6 +84,8 @@ class MesTeamLeaderRuntimeConfigServiceTest {
         lenient().when(scopeMapper.insert(any(MesProcessPoolTeamLeaderScopeDO.class))).thenReturn(1);
         lenient().when(scopeMapper.updateById(any(MesProcessPoolTeamLeaderScopeDO.class))).thenReturn(1);
         lenient().when(employeeProfileMapper.updateById(any(MesProcessPoolTeamEmployeeProfileDO.class))).thenReturn(1);
+        lenient().when(employeeProfileMapper.updateEnabledStatus(any(), any(), org.mockito.ArgumentMatchers.anyBoolean(),
+                org.mockito.ArgumentMatchers.nullable(LocalDateTime.class))).thenReturn(1);
         service = new MesTeamLeaderRuntimeConfigServiceImpl(scopeService, routeStartAuthorizationService,
                 employeeProfileMapper, scopeMapper, deviceMapper, processDeviceMapper, parameterRuleMapper,
                 routeProcessMapper, defectReasonMapper, auditMapper,
@@ -602,11 +604,10 @@ class MesTeamLeaderRuntimeConfigServiceTest {
                 .enabled(Boolean.FALSE)
                 .build());
 
-        ArgumentCaptor<MesProcessPoolTeamEmployeeProfileDO> disableCaptor =
-                ArgumentCaptor.forClass(MesProcessPoolTeamEmployeeProfileDO.class);
-        verify(employeeProfileMapper, org.mockito.Mockito.times(2)).updateById(disableCaptor.capture());
-        assertEquals(Boolean.FALSE, disableCaptor.getValue().getEnabled());
-        assertNotNull(disableCaptor.getValue().getDisabledAt());
+        ArgumentCaptor<LocalDateTime> disabledAt = ArgumentCaptor.forClass(LocalDateTime.class);
+        verify(employeeProfileMapper).updateEnabledStatus(org.mockito.ArgumentMatchers.eq(1L),
+                org.mockito.ArgumentMatchers.eq(8801L), org.mockito.ArgumentMatchers.eq(false), disabledAt.capture());
+        assertNotNull(disabledAt.getValue());
 
         MesProcessPoolTeamMaintenanceAuditDO audit = MesProcessPoolTeamMaintenanceAuditDO.builder()
                 .id(9901L)
@@ -717,7 +718,6 @@ class MesTeamLeaderRuntimeConfigServiceTest {
                 .enabled(false).displayName("张三").build();
         when(employeeProfileMapper.selectById(8802L)).thenReturn(profile);
         lenient().when(employeeProfileMapper.selectList(any())).thenReturn(List.of());
-        when(employeeProfileMapper.updateById(any(MesProcessPoolTeamEmployeeProfileDO.class))).thenReturn(1);
         when(scopeMapper.selectProductionEmployeeScope(3001L, 2001L)).thenReturn(
                 MesProcessPoolTeamLeaderScopeDO.builder().id(7001L).leaderUserId(3001L)
                         .leaderType("PRODUCTION").scopeType("EMPLOYEE").employeeUserId(2001L).enabled(false).build());
@@ -725,10 +725,43 @@ class MesTeamLeaderRuntimeConfigServiceTest {
         service.updateEmployeeEnabled(MesTeamEmployeeStatusUpdateReqBO.builder().leaderUserId(3001L)
                 .employeeProfileId(8802L).enabled(true).build());
 
+        verify(employeeProfileMapper).updateEnabledStatus(1L, 8802L, true, null);
         ArgumentCaptor<MesProcessPoolTeamLeaderScopeDO> scope = ArgumentCaptor.forClass(MesProcessPoolTeamLeaderScopeDO.class);
         verify(scopeMapper).updateById(scope.capture());
         assertEquals(Boolean.TRUE, scope.getValue().getEnabled());
         verify(auditMapper).insert(any(MesProcessPoolTeamMaintenanceAuditDO.class));
+    }
+
+    @Test
+    void enablingPersistsClearedDisabledTimeAndRespectsTenantAndDeletedRows() throws Exception {
+        var source = new org.apache.ibatis.datasource.unpooled.UnpooledDataSource("org.h2.Driver",
+                "jdbc:h2:mem:employee_status_" + java.util.UUID.randomUUID() + ";MODE=MySQL", "sa", "");
+        var config = new Configuration(new org.apache.ibatis.mapping.Environment("test",
+                new org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory(), source));
+        config.addMapper(MesProcessPoolTeamEmployeeProfileMapper.class);
+        try (var session = new org.apache.ibatis.session.SqlSessionFactoryBuilder().build(config).openSession(true)) {
+            var db = session.getConnection();
+            try (var statement = db.createStatement()) {
+                statement.execute("CREATE TABLE mes_pro_process_pool_team_employee_profile(id BIGINT PRIMARY KEY, tenant_id BIGINT, enabled BOOLEAN, disabled_at TIMESTAMP, update_time TIMESTAMP, deleted INT)");
+                statement.execute("INSERT INTO mes_pro_process_pool_team_employee_profile VALUES(1,1,true,NULL,NULL,0),(2,2,false,CURRENT_TIMESTAMP,NULL,0),(3,1,false,CURRENT_TIMESTAMP,NULL,1)");
+            }
+            var mapper = session.getMapper(MesProcessPoolTeamEmployeeProfileMapper.class);
+            var disabled = LocalDateTime.of(2026, 12, 1, 10, 0);
+            assertEquals(1, mapper.updateEnabledStatus(1L, 1L, false, disabled));
+            try (var statement = db.createStatement(); var rows = statement.executeQuery("SELECT enabled,disabled_at FROM mes_pro_process_pool_team_employee_profile WHERE id=1")) {
+                assertTrue(rows.next());
+                assertEquals(false, rows.getBoolean(1));
+                assertEquals(disabled, rows.getTimestamp(2).toLocalDateTime());
+            }
+            assertEquals(1, mapper.updateEnabledStatus(1L, 1L, true, null));
+            try (var statement = db.createStatement(); var rows = statement.executeQuery("SELECT enabled,disabled_at FROM mes_pro_process_pool_team_employee_profile WHERE id=1")) {
+                assertTrue(rows.next());
+                assertTrue(rows.getBoolean(1));
+                assertNull(rows.getTimestamp(2));
+            }
+            assertEquals(0, mapper.updateEnabledStatus(1L, 2L, true, null));
+            assertEquals(0, mapper.updateEnabledStatus(1L, 3L, true, null));
+        }
     }
 
     @Test

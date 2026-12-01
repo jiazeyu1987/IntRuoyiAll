@@ -50,7 +50,7 @@ class MesTeamEmployeeOwnershipTransactionTest {
             profile.setId(1L);
             return jdbc.update("INSERT INTO employee_profile(id,enabled) VALUES(1,true)");
         });
-        when(profiles.updateById(any(MesProcessPoolTeamEmployeeProfileDO.class))).thenAnswer(invocation ->
+        when(profiles.updateEnabledStatus(eq(1L), eq(1L), eq(true), isNull())).thenAnswer(invocation ->
                 jdbc.update("UPDATE employee_profile SET enabled=true WHERE id=1"));
         if ("ENABLE".equals(action)) {
             jdbc.update("INSERT INTO employee_profile(id,enabled) VALUES(1,false)");
@@ -103,7 +103,7 @@ class MesTeamEmployeeOwnershipTransactionTest {
         if ("ENABLE".equals(action)) {
             locks.verify(profiles).selectSignatureIdentityForUpdate(1L, 1L);
             locks.verify(authority).lockTenantApprovalAuthority(1L);
-            locks.verify(profiles).updateById(any(MesProcessPoolTeamEmployeeProfileDO.class));
+            locks.verify(profiles).updateEnabledStatus(1L, 1L, true, null);
         } else {
             locks.verify(users).lockSignatureIdentity(7L);
             locks.verify(authority).lockTenantApprovalAuthority(1L);

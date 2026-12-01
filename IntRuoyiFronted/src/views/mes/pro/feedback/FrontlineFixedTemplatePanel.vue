@@ -72,6 +72,7 @@
             class="frontline-production-process-current"
             type="button"
             data-pqc-process-current
+            :class="{ 'is-submitted': pqcSelectedStageSubmitted }"
             :disabled="isPqcProcessNavigationBlocked"
             @click="openPicker('process')"
           >

@@ -41,6 +41,8 @@ public class MesActiveOrderHandoffOwnerResolver {
     @Resource private cn.iocoder.yudao.module.signature.api.ElectronicSignatureQueryService signatureQuery;
     @Resource private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper orders;
     @Resource private MesActiveOrderHandoffTaskMapper handoffTasks;
+    @Resource private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventRevisionMapper eventRevisions;
+    @Resource private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesCorrectionSignatureEvidenceReader correctionEvidence;
 
     public void user(Long id,String permission) {
         identityUser(id);
@@ -222,7 +224,7 @@ public class MesActiveOrderHandoffOwnerResolver {
         require("SYSTEM_USER".equals(snapshot.path("identityDomain").asText())
                 &&sameId(snapshot,"activeOrderId",pqc.getActiveOrderId())&&sameId(snapshot,"workOrderId",pqc.getWorkOrderId())
                 &&!snapshot.hasNonNull("routeProcessId")&&!snapshot.hasNonNull("processId")
-                &&sameId(snapshot,"pqcTaskId",pqc.getId())&&sameId(snapshot,"qaProcessId",pqc.getQaProcessId())
+                &&sameId(snapshot,"qaProcessId",pqc.getQaProcessId())
                 &&sameId(snapshot,"routeVersionId",pqc.getRouteVersionId())&&sameId(snapshot,"regulationVersionId",pqc.getRegulationVersionId())
                 &&sameId(snapshot,"sourceId",event.getId())&&sameId(snapshot,"roundId",task.getRoundId())
                 &&Objects.equals(snapshot.path("sourceType").asText(),task.getSourceType())
@@ -230,8 +232,60 @@ public class MesActiveOrderHandoffOwnerResolver {
                 &&(!"PROCESS_POOL_EVENT".equals(task.getSourceType())
                     ||Objects.equals(task.getRoundId(),event.getId())),
                 "PQC复核冻结办理责任与原任务冲突");
+        validatePqcTaskAssociation(event,task,pqc,snapshot);
         handlers.forEach(validateLeader);
         return handlers;
+    }
+
+    /** A signed patrol-round correction moves the task, but never changes its frozen reviewers. */
+    private void validatePqcTaskAssociation(MesProProcessPoolEventDO event,MesActiveOrderHandoffTaskDO handoff,
+            MesPqcInspectionTaskDO pqc,JsonNode snapshot) {
+        if(sameId(snapshot,"pqcTaskId",pqc.getId()))return;
+        Long expectedTask=requiredPqcTaskId(snapshot);
+        var revisions=eventRevisions.selectListByEventId(event.getId());
+        require(revisions!=null&&!revisions.isEmpty(),"PQC任务关联变化缺少正式签名修订");
+        var ordered=new ArrayList<>(revisions);
+        ordered.sort(Comparator.comparing(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO::getId));
+        String previousPayload=null;
+        boolean moved=false;
+        for(var revision:ordered) {
+            // A resubmission handoff already freezes the association after its own signed revision.
+            if(EVENT_SIGNED_REVISION.equals(handoff.getSourceType())&&revision.getId()<=handoff.getRoundId())continue;
+            var before=JsonUtils.parseTree(revision.getBeforePayload());
+            var after=JsonUtils.parseTree(revision.getAfterPayload());
+            require(Objects.equals(requiredPqcTaskId(before),expectedTask),"PQC任务关联修订链与冻结任务不一致");
+            if(previousPayload!=null)require(samePayload(previousPayload,revision.getBeforePayload()),"PQC任务关联修订链不连续");
+            // Verifies tenant/event identity, signed before/after challenge, field differences and audit evidence.
+            Long nextTask=requiredPqcTaskId(after);
+            var eventAtRevision=new MesProProcessPoolEventDO();
+            org.springframework.beans.BeanUtils.copyProperties(event,eventAtRevision);
+            eventAtRevision.setFeedbackSourceId(nextTask);
+            var verified=correctionEvidence.read(eventAtRevision,revision);
+            if(!Objects.equals(expectedTask,nextTask)) {
+                Long sourceTask=expectedTask;
+                require(verified.changes().stream().anyMatch(change->"PQC.TASK_ID".equals(change.getFieldCode())
+                        &&sourceTask.toString().equals(change.getBeforeValue())&&nextTask.toString().equals(change.getAfterValue())),
+                        "PQC任务关联变化缺少已核验的任务编号差异");
+                moved=true;
+            }
+            expectedTask=nextTask;previousPayload=revision.getAfterPayload();
+        }
+        require(moved&&Objects.equals(expectedTask,pqc.getId())&&samePayload(previousPayload,event.getRawPayload()),
+                "PQC当前任务未与完整签名修订链一致");
+    }
+
+    private static Long requiredPqcTaskId(JsonNode payload) {
+        var value=payload==null?null:payload.get("pqcTaskId");
+        require(value!=null&&(value.isIntegralNumber()||value.isTextual())&&value.asText().matches("[1-9][0-9]{0,18}")
+                &&new java.math.BigInteger(value.asText()).compareTo(java.math.BigInteger.valueOf(Long.MAX_VALUE))<=0,
+                "PQC签名修订缺少有效任务编号");
+        return Long.valueOf(value.asText());
+    }
+
+    private static boolean samePayload(String left,String right) {
+        return left!=null&&right!=null&&Objects.equals(
+                cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(left),
+                cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(right));
     }
 
     /** Request-local bulk reads retain every member's original frozen responsibility checks. */
