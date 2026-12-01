@@ -68,7 +68,7 @@ const labels: Record<string, string> = {
   sourceIp: '访问来源地址',
   userAgent: '浏览器信息',
   purpose: '使用用途',
-  accessEventCode: '访问事件编号',
+  accessEventCode: '访问事件码',
   diffGroup: '差异类别',
   reportCount: '表单数量',
   source: '来源',
@@ -292,6 +292,20 @@ const labels: Record<string, string> = {
   categoryCodesJson: '偏差类别',
   investigationMembersJson: '调查成员',
   capaAttachmentsJson: 'CAPA附件',
+  occurredAt: '发生时间',
+  accessEventId: '访问事件编号',
+  traceCode: '水印追踪码',
+  watermarkTraceCode: '水印追踪码',
+  controlledFileId: '受控文件编号',
+  fileVersionNo: '文件版本',
+  userIdentifier: '用户标识',
+  userDisplayName: '用户显示名',
+  deptId: '部门编号',
+  deptName: '部门名称',
+  tenantName: '租户名称',
+  failureCode: '失败码',
+  privacyMode: '隐私模式',
+  watermarkPayloadJson: '水印载荷',
   fileName: '文件名称',
   fileUrl: '文件地址',
   url: '文件地址',
@@ -567,6 +581,15 @@ export interface EvidenceRow {
   label: string
   value: string
   productCode?: string
+}
+
+/** 用于表格单元格和修改预览，保留所有业务字段，不显示 JSON 语法。 */
+export const formatBusinessValueText = (value: unknown): string => {
+  if (value == null) return '未记录'
+  if (typeof value !== 'object') return businessValueLabel('', value)
+  const result = readBusinessEvidence(JSON.stringify(value))
+  if (result.error) return result.error
+  return result.rows.map((row) => `${row.label}：${row.value}`).join('；')
 }
 
 export const readBusinessEvidence = (source?: string, rootField = '') => {

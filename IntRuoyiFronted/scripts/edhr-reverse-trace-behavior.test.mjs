@@ -50,6 +50,7 @@ function environment(overrides = {}) {
     vue, '@vueuse/core': { useWindowSize: () => ({ width: vue.ref(1280), height: vue.ref(720) }) }, 'vue-router': { useRoute: () => route, useRouter: () => router },
     'element-plus': { ElMessage: Object.fromEntries(['warning', 'error', 'info'].map((k) => [k, (v) => calls.messages.push(v)])) },
     '@/api/mes/pro/edhr/reverseTrace': api,
+    '@/views/mes/pro/processpool/workflowInteractionLog': { useWorkflowInteractionLog: () => ({ blocked() {}, cancel() {}, saveError: vue.ref(''), saving: vue.ref(0) }) },
     '@/utils/auth': { getTenantId: () => identity.tenantId, getVisitTenantId: () => identity.visitTenantId },
     '@/store/modules/user': { useUserStore: () => user },
     '@/directives/permission/hasPermi': {
@@ -122,8 +123,8 @@ function environment(overrides = {}) {
       app.directive('loading', {})
       app.component('ElDrawer', { setup(_, { attrs, slots }) { return () => vue.h('section', { ...attrs, class: 'el-drawer' }, [vue.h('div', { class: 'el-drawer__body' }, slots.default?.())]) } })
       app.component('ElTableColumn', { render: () => null })
-      for (const name of ['ContentWrap', 'ElForm', 'ElFormItem', 'Pagination', 'ElAlert', 'ElTag', 'ElDatePicker', 'ElTabs', 'ElTabPane', 'ElButton', 'ElEmpty', 'ElSelect', 'ElOption', 'ElInput', 'ElTable', 'ElPagination', 'ElCollapse', 'ElCollapseItem', 'ElDescriptions', 'ElDescriptionsItem']) {
-        app.component(name, { setup(_, { attrs, slots }) { return () => vue.h('div', attrs, slots.default?.()) } })
+      for (const name of ['ContentWrap', 'ElForm', 'ElFormItem', 'Pagination', 'ElAlert', 'ElTag', 'ElDatePicker', 'ElTabs', 'ElTabPane', 'ElButton', 'ElEmpty', 'ElSelect', 'ElOption', 'ElInput', 'ElTable', 'ElPagination', 'ElCollapse', 'ElCollapseItem', 'ElDescriptions', 'ElDescriptionsItem', 'ElPopover']) {
+        app.component(name, { setup(_, { attrs, slots }) { return () => vue.h('div', attrs, [slots.tag?.(), slots.default?.()]) } })
       }
     }
     app.mount({})
@@ -137,7 +138,11 @@ async function ready(env = environment(), category = 'FIELD') {
   mounted.state.activeCategory.value = category
   mounted.props.visible = true
   await flush()
-  assert.equal(mounted.state.conditions.value.length, 1, 'catalog loaded into actual setup')
+  assert.equal(mounted.state.conditions.value.length, 0, 'no implicit search condition')
+  const first = mounted.state.catalog.value?.items.find(item => item.category === category)
+  assert.ok(first, 'requested catalog loaded into actual setup')
+  mounted.state.addConditionFromItem(first)
+  assert.equal(mounted.state.conditions.value.length, 1)
   return { ...env, ...mounted }
 }
 
@@ -237,6 +242,7 @@ test('R6 editing restored draft during catalog load supersedes cached input', as
 
 test('R6 invalid condition renders an alert and removal while query is disabled', async () => {
   const e = environment(); const m = e.mount(panelFile, { visible: true }, true); await flush()
+  m.state.addConditionFromItem(item()); await flush()
   e.api.getReverseTraceCatalog = async () => catalog([item(99)], { catalogVersion: 'v2' })
   m.state.releaseApprovedTime.value = ['2026-03-01', '2026-04-01']; await flush()
   assert.ok(m.nodes.some(n => n.attrs.role === 'alert'))
@@ -247,7 +253,7 @@ test('R6 invalid condition renders an alert and removal while query is disabled'
 
 test('initially visible panel loads its anchor exactly once', async () => {
   const e = environment(); const m = e.mount(panelFile, { visible: true }); await flush()
-  assert.equal(e.calls.catalog.length, 1); assert.equal(e.calls.catalog[0].anchorBatchExecutionId, '100'); m.unmount()
+  assert.equal(e.calls.catalog.length, 6); assert.equal(new Set(e.calls.catalog.map(r => r.category)).size, 6); assert.equal(e.calls.catalog[0].anchorBatchExecutionId, '100'); m.unmount()
 })
 for (const field of ['value', 'operator']) test(`editing ${field} invalidates successful query and evidence`, async () => {
   const e = await ready(); const s = e.state; await s.runQuery(); await s.loadEvidence('200')
@@ -279,7 +285,7 @@ test('evidence uses immutable normalized query rather than editable draft', asyn
 test('both add entry points enforce ten conditions', async () => {
   const e = await ready(environment({ catalog: () => catalog(Array.from({ length: 12 }, (_, i) => item(i + 1))) }))
   for (let i = 2; i <= 12; i++) e.state.addConditionFromItem(item(i))
-  e.state.addCondition(); assert.equal(e.state.conditions.value.length, 10); e.unmount()
+  e.state.updateSelectedItems(Array.from({ length: 12 }, (_, i) => e.state.itemKey(item(i + 1)))); assert.equal(e.state.conditions.value.length, 10); e.unmount()
 })
 for (const defect of ['version', 'total', 'missing-total', 'missing-page', 'duplicate']) test(`catalog rejects ${defect} instead of publishing partial data`, async () => {
   const first = Array.from({ length: 100 }, (_, i) => item(i))
@@ -290,7 +296,7 @@ for (const defect of ['version', 'total', 'missing-total', 'missing-page', 'dupl
 test('catalog reads beyond one hundred pages without silently truncating', async () => {
   const e = environment({ catalog: (r) => catalog(Array.from({ length: r.pageNo === 101 ? 1 : 100 }, (_, i) => item((r.pageNo - 1) * 100 + i)), { total: 10001 }) })
   const m = e.mount(); await m.state.loadCatalog()
-  assert.equal(m.state.catalog.value.items.length, 10001); assert.equal(e.calls.catalog.length, 101); m.unmount()
+  assert.equal(m.state.catalog.value.items.length, 10001); assert.equal(e.calls.catalog.length, 106); m.unmount()
 })
 test('query and evidence have independent accessible page handlers', async () => {
   const e = await ready(); await e.state.runQuery()
@@ -363,7 +369,7 @@ for (const origin of ['history', 'detail']) test(`return restores original ${ori
   const target = e.calls.push.at(-1)
   assert.equal(typeof target.query.reverseTraceReturn, 'string', 'navigation must carry an opaque return reference')
   assert.notEqual(target.query.tab, 'reverseTrace', 'target must not silently become a new anchor')
-  e.unmount(); const detail = e.mount(detailFile); await flush(); await detail.state.goBack(); detail.unmount()
+  e.unmount(); const detail = e.mount(detailFile); await flush(); detail.unmount(); await detail.state.goBack()
   assert.equal(e.route.path, origin === 'history' ? historyPath : detailPath)
   if (origin === 'detail') assert.equal(e.route.query.batchExecutionId, '100')
   assert.equal(e.route.query.reverseTraceAnchor, '100')
@@ -497,8 +503,7 @@ for (const source of ['catalog', 'query', 'evidence']) test(`server 403 from ${s
     const back = e.mount(panelFile, { visible: true, restoreKey: key }); await flush()
     assert.equal(back.state.queryResponse.value, undefined)
     assert.equal(back.state.evidenceResponse.value, undefined)
-    assert.equal(back.state.conditions.value.length, 1, 'old two-condition drafts were revoked')
-    assert.equal(back.state.conditions.value[0].value, '10')
+    assert.equal(back.state.conditions.value.length, 0, 'old drafts were revoked; no implicit condition')
     back.unmount()
   }
 })
@@ -538,8 +543,8 @@ test('query page hash drift rejects changed results and late API errors remain v
 test('a requested blocked category preserves its reason and another available category remains queryable', async () => {
   const categories = ['FIELD', 'PARAMETER', 'EQUIPMENT', 'PERSON', 'INSPECTION', 'MATERIAL'].map((category) => ({ category, status: category === 'INSPECTION' ? 'BLOCKED' : 'AVAILABLE', reasonCode: category === 'INSPECTION' ? 'SOURCE_MISSING' : undefined, reason: category === 'INSPECTION' ? '检验正式来源缺失' : undefined }))
   const e = environment({ catalog: () => catalog([item()], { categories }) }); const m = e.mount(panelFile, { visible: true }); await flush()
-  m.state.activeCategory.value = 'INSPECTION'; await m.state.handleCategoryChange('INSPECTION')
-  assert.equal(m.state.catalog.value?.categories.length, 2)
+  m.state.addConditionFromItem(item())
+  assert.equal(m.state.catalog.value?.categories.length, 6)
   assert.equal(m.state.categoryStatus('INSPECTION').reason, '检验正式来源缺失')
   await m.state.runQuery(); assert.equal(e.calls.query.length, 1); assert.equal(m.state.queryResponse.value.queryStatus, 'MATCHED'); m.unmount()
 })
@@ -553,7 +558,7 @@ for (const source of ['non-released', 'missing-chain', 'missing-adapter']) test(
   const e = environment({ catalog: () => response }); const m = e.mount(panelFile, { visible: true }, true); await flush()
   assert.equal(m.state.catalogError.value, '')
   assert.deepEqual(copy(m.state.categoryCatalogs.value.FIELD), { ...response, categories: [categories[0]] })
-  assert.equal(m.nodes.filter((n) => n.attrs.title === reason).length, 1, 'requested category reason reaches its rendered alert')
+  assert.equal(m.nodes.filter((n) => n.attrs.title?.endsWith('：' + reason)).length, 6, 'all blocked categories show their reasons')
   assert.equal(m.state.conditions.value.length, 0); assert.equal(Object.values(m.state.categoryLoading.value).some(Boolean), false)
   await m.state.runQuery(); assert.equal(e.calls.query.length, 0)
   assert.equal(m.state.queryResponse.value, undefined); assert.equal(m.state.evidenceResponse.value, undefined)
@@ -593,8 +598,9 @@ test('history form inputs and list page survive detail return without relying on
   await flush()
   history.state.openReverseTrace({ id: '100', batchExecutionId: '100' })
   const p = e.mount(panelFile, { visible: true, anchorBatchExecutionId: history.state.reverseTraceBatchExecutionId.value, historyListState: history.state.queryParams }); await flush()
+  p.state.addConditionFromItem(item())
   await p.state.runQuery(); await p.state.openTargetDetail('200'); p.unmount(); history.unmount()
-  const target = e.mount(detailFile); await flush(); await target.state.goBack(); target.unmount()
+  const target = e.mount(detailFile); await flush(); target.unmount(); await target.state.goBack()
   const restored = e.mount(feature + 'BatchRecordHistoryPage.vue'); await flush()
   assert.equal(restored.state.queryParams.workOrderCode, 'WO-7'); assert.equal(restored.state.queryParams.productName, '产品甲')
   assert.equal(restored.state.queryParams.batchCode, 'LOT-9'); assert.equal(restored.state.queryParams.pageNo, 3); assert.equal(restored.state.queryParams.pageSize, 50)
@@ -607,7 +613,7 @@ test('history form inputs and list page survive detail return without relying on
 })
 test('expired target Return navigates to history with a requery notice and no target anchor', async () => {
   const e = environment({ route: { path: detailPath, query: { batchExecutionId: '200', from: historyPath, reverseTraceReturn: 'expired' } } })
-  const target = e.mount(detailFile); await flush(); await target.state.goBack(); target.unmount()
+  const target = e.mount(detailFile); await flush(); target.unmount(); await target.state.goBack()
   assert.equal(e.route.path, historyPath); assert.equal(e.route.query.reverseTraceExpired, '1')
   const history = e.mount(feature + 'BatchRecordHistoryPage.vue'); await flush()
   assert.equal(history.state.reverseTraceVisible.value, false); assert.equal(history.state.reverseTraceBatchExecutionId.value, '')
@@ -736,4 +742,29 @@ test('R7 rejection from a previous query cannot revoke a freshly queried snapsho
   assert.equal(s.queryResponse.value.coverageStatus, 'COMPLETE')
   assert.ok(s.successfulQuery.value); assert.equal(s.dirty.value, false)
   assert.equal(s.blockedReason.value, ''); e.unmount()
+})
+
+
+test('unified search finds every category and submits selected conditions with AND', async () => {
+  const categories = ['FIELD', 'PARAMETER', 'EQUIPMENT', 'PERSON', 'INSPECTION', 'MATERIAL']
+  const items = categories.map((category, i) => ({ ...item(i), category, label: `条件${i}`, savedValue: `${i}`, qualifiers: { deviceCode: `CODE${i}` } }))
+  const e = environment({ catalog: () => catalog(items, { categories: categories.map(category => ({ category, status: 'AVAILABLE' })) }) })
+  const m = e.mount(panelFile, { visible: true }); await flush()
+  assert.equal(m.state.conditions.value.length, 0)
+  for (const [i, candidate] of items.entries()) {
+    m.state.filterCatalog(`条件${i} CODE${i}`)
+    assert.deepEqual(m.state.searchItems.value.map(row => row.category), [candidate.category])
+  }
+  m.state.updateSelectedItems(items.map(m.state.itemKey))
+  await m.state.runQuery()
+  assert.equal(e.calls.query[0].logic, 'AND')
+  assert.equal(e.calls.query[0].conditions.length, 6)
+  m.state.conditions.value[1].operator = 'GT'; m.state.conditions.value[1].value = '42'
+  m.state.updateSelectedItems(items.slice(1).map(m.state.itemKey))
+  assert.equal(m.state.conditions.value[0].value, '42')
+  assert.equal(m.state.conditions.value[0].operator, 'GT')
+  assert.equal(m.state.queryResponse.value, undefined)
+  m.state.resetConditions()
+  assert.equal(m.state.conditions.value.length, 0)
+  m.unmount()
 })

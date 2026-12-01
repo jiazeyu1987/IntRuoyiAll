@@ -29,7 +29,7 @@ function setup(response) {
 }
 test('DCC sources are independent of GxP switch and component loads lazily', () => {
   const { sources, find } = setup([])
-  assert.equal(sources.length, 5)
+  assert.equal(sources.length, 6)
   assert.ok(sources.every(s => !s.audit))
   assert.equal(typeof find('dcc').component.loader, 'function')
 })
@@ -62,4 +62,19 @@ test('signature authorization uses original paged endpoint and errors propagate'
   assert.equal(calls[0].url, '/dcc/electronic-signature-authorizations/12/audits/page')
   await assert.rejects(setup(new Error('Forbidden')).find('signature-authorization').read({ userId: 12 }), /Forbidden/)
   await assert.rejects(setup({}).find('certificate-history').read({ certificateId: 42 }), /日志列表响应无效/)
+})
+
+test('access audit retains separate permission, trace filters and time range', async () => {
+  const { find, calls } = setup({ list: [], total: 0 })
+  const source = find('dcc-access-audit')
+  assert.equal(source.permissions[0], 'dcc:controlled-file:audit:query')
+  await source.read({ accessEventCode: 'event', watermarkTraceCode: 'trace', requestId: 'req',
+    occurredAtStart: '2026-01-01 00:00:00', occurredAtEnd: '2026-01-02 00:00:00', pageNo: 1, pageSize: 10 })
+  assert.equal(calls[0].url, '/dcc/controlled-file-audits/page')
+  assert.equal(calls[0].params.watermarkTraceCode, 'trace')
+  assert.equal(calls[0].params.accessEventCode, 'event')
+  assert.equal(calls[0].params.requestId, 'req')
+  assert.equal(calls[0].params.occurredAt.length, 2)
+  assert.equal(calls[0].params.occurredAtStart, undefined)
+  assert.throws(() => source.read({ occurredAtStart: '2026-01-01' }), /同时填写/)
 })

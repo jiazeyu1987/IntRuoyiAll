@@ -837,6 +837,39 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
                 .invokeMethod(service, "resolveOperationFacts", 8101L));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"DOSSIER_UPLOAD", "DOSSIER_DELETE"})
+    void dossierFileFactsUseTheSnapshotForTheRecordedOperation(String operation) {
+        var event = dossierEvent(operation).setObjectType("ACTIVE_ORDER_DOSSIER_FILE")
+                .setObjectId("91").setActorUsername("资料上传人")
+                .setBeforeSummaryHash("DOSSIER_DELETE".equals(operation) ? "b".repeat(64) : null)
+                .setAfterSummaryHash("DOSSIER_UPLOAD".equals(operation) ? "a".repeat(64) : null);
+        when(operationAuditEventMapper.selectSuccessfulListByActiveOrderId(8101L)).thenReturn(List.of(event));
+        List<MesTeamLeaderActiveOrderDetail.OperationFact> facts = org.springframework.test.util.ReflectionTestUtils
+                .invokeMethod(service, "resolveOperationFacts", 8101L);
+        assertEquals(1, facts.size());
+        assertEquals(operation, facts.get(0).getOperationType());
+        assertEquals("91", facts.get(0).getSourceId());
+        assertEquals("DOSSIER_DELETE".equals(operation) ? "b".repeat(64) : "a".repeat(64),
+                facts.get(0).getSourceSnapshotHash());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missingBefore", "wrongOrder", "wrongObject", "uploadWithoutAfter"})
+    void dossierDeletionDoesNotBypassSnapshotOrOrderValidation(String invalid) {
+        var event = dossierEvent("DOSSIER_DELETE").setObjectType("ACTIVE_ORDER_DOSSIER_FILE")
+                .setObjectId("91").setActorUsername("资料上传人").setBeforeSummaryHash("b".repeat(64));
+        switch (invalid) {
+            case "missingBefore" -> event.setBeforeSummaryHash(null).setAfterSummaryHash("a".repeat(64));
+            case "wrongOrder" -> event.setMetadataJson(event.getMetadataJson().replace("8101", "8102"));
+            case "wrongObject" -> event.setObjectType("ACTIVE_ORDER");
+            case "uploadWithoutAfter" -> event.setOperationType("DOSSIER_UPLOAD");
+        }
+        when(operationAuditEventMapper.selectSuccessfulListByActiveOrderId(8101L)).thenReturn(List.of(event));
+        assertThrows(IllegalStateException.class, () -> org.springframework.test.util.ReflectionTestUtils
+                .invokeMethod(service, "resolveOperationFacts", 8101L));
+    }
+
     private MesProEdhrOperationAuditEventDO dossierEvent(String operation) {
         return MesProEdhrOperationAuditEventDO.builder().id(8802L).objectType("ACTIVE_ORDER_DOSSIER")
                 .objectId("8101").workTaskId(81L).operationType(operation).actionName("资料责任操作")

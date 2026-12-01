@@ -1372,7 +1372,7 @@
                           <div class="edhr-page-shell__evidence-value">{{ formatFieldPosition(row) }}</div>
                         </div>
                         <div class="edhr-page-shell__evidence-item">
-                          <div class="edhr-page-shell__evidence-label">旧值 JSON</div>
+                          <div class="edhr-page-shell__evidence-label">修改前内容</div>
                           <div class="edhr-page-shell__evidence-value">{{ resolveJsonPreview(row.oldValueJson) }}</div>
                         </div>
                         <div class="edhr-page-shell__evidence-item">
@@ -1380,7 +1380,7 @@
                           <div class="edhr-page-shell__evidence-value">{{ row.expectedOldValueHash || '--' }}</div>
                         </div>
                         <div class="edhr-page-shell__evidence-item">
-                          <div class="edhr-page-shell__evidence-label">新值 JSON</div>
+                          <div class="edhr-page-shell__evidence-label">修改后内容</div>
                           <div class="edhr-page-shell__evidence-value">{{ resolveJsonPreview(row.newValueJson) }}</div>
                         </div>
                         <div class="edhr-page-shell__evidence-item">
@@ -1550,6 +1550,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatBusinessValueText } from '@/views/mes/pro/processpool/components/businessEvidenceDisplay'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import { createSecureUuid } from '@/utils/uuid'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
@@ -3574,17 +3575,14 @@ const resolveDisplayValue = (value: EdhrFieldTypedJsonValue) => {
   if (value == null || value === '') {
     return '--'
   }
-  if (typeof value === 'object') {
-    return JSON.stringify(value)
-  }
-  return String(value)
+  return formatBusinessValueText(value)
 }
 
 const resolveJsonPreview = (value: EdhrFieldTypedJsonValue) => {
   if (value === undefined) {
     return '--'
   }
-  return JSON.stringify(value)
+  return formatBusinessValueText(value)
 }
 
 const formatFieldPosition = (row: Pick<PendingFieldChange, 'rowIndex' | 'columnIndex'>) => {

@@ -152,6 +152,30 @@ class ErpTenantCopyTest {
         assertEquals(0L, count("erp_product", 3));
     }
 
+    @Test void warehouseGeneratedColumnsAreRecomputedAndOrdinaryValuesArePreserved() {
+        jdbc.execute("ALTER TABLE erp_kingdee_warehouse_sync_record ADD COLUMN active_source_flag tinyint"
+            + " GENERATED ALWAYS AS (CASE WHEN deleted=0 THEN 1 ELSE NULL END)");
+        jdbc.execute("ALTER TABLE erp_kingdee_warehouse_sync_record ADD COLUMN active_warehouse_id bigint"
+            + " GENERATED ALWAYS AS (CASE WHEN deleted=0 THEN warehouse_id ELSE NULL END)");
+        jdbc.execute("ALTER TABLE erp_kingdee_warehouse_sync_record ADD COLUMN sync_status varchar(20) DEFAULT 'new'");
+        jdbc.update("INSERT INTO erp_warehouse(id,tenant_id,name) VALUES(100,2,'source-warehouse')");
+        jdbc.update("INSERT INTO erp_kingdee_warehouse_sync_record"
+            + "(id,tenant_id,warehouse_id,source_fid,sync_status) VALUES(200,2,100,'W001','synced')");
+        var preview = service.preview(2, 3);
+        assertEquals(2L, preview.total());
+        assertTrue(service.copy(2, 3).copied());
+        long targetWarehouse = id("erp_warehouse", 3);
+        assertNotEquals(100L, targetWarehouse);
+        assertEquals(1, jdbc.queryForObject("SELECT active_source_flag FROM erp_kingdee_warehouse_sync_record WHERE tenant_id=3", Integer.class));
+        assertEquals(targetWarehouse, jdbc.queryForObject("SELECT active_warehouse_id FROM erp_kingdee_warehouse_sync_record WHERE tenant_id=3", Long.class));
+        assertEquals("W001", jdbc.queryForObject("SELECT source_fid FROM erp_kingdee_warehouse_sync_record WHERE tenant_id=3", String.class));
+        assertEquals("synced", jdbc.queryForObject("SELECT sync_status FROM erp_kingdee_warehouse_sync_record WHERE tenant_id=3", String.class));
+        jdbc.update("UPDATE erp_kingdee_warehouse_sync_record SET deleted=1 WHERE tenant_id=3");
+        assertNull(jdbc.queryForObject("SELECT active_source_flag FROM erp_kingdee_warehouse_sync_record WHERE tenant_id=3", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT active_source_flag FROM erp_kingdee_warehouse_sync_record WHERE tenant_id=2", Integer.class));
+        assertEquals(100L, jdbc.queryForObject("SELECT active_warehouse_id FROM erp_kingdee_warehouse_sync_record WHERE tenant_id=2", Long.class));
+    }
+
     @Test void missingLocalDependencyRollsBackPreviouslyInsertedTablesAndReleasesLocks() {
         seedSales();
         jdbc.update("UPDATE erp_sale_order_items SET product_id=999 WHERE tenant_id=2");

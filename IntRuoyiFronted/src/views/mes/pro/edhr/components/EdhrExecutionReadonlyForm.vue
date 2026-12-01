@@ -164,6 +164,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatBusinessValueText } from '@/views/mes/pro/processpool/components/businessEvidenceDisplay'
 import type {
   EdhrBatchExecutionReviewFormViewModel,
   EdhrBatchExecutionReviewSignatureRecord,
@@ -866,9 +867,7 @@ const toTime = (value: string | undefined) => {
 
 const stringifyValue = (value: unknown) => {
   if (value == null) return ''
-  if (typeof value === 'string') return value
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
-  return JSON.stringify(value)
+  return formatBusinessValueText(value)
 }
 
 const stringifyCellValue = (cellValue: CellValue) => {

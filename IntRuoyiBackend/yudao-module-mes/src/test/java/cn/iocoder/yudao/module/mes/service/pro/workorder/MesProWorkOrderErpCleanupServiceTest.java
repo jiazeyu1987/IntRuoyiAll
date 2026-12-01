@@ -126,6 +126,48 @@ class MesProWorkOrderErpCleanupServiceTest {
         assertTrue(service.analyze().getMissingWorkOrders().get(0).getRetainReason().contains("冻结"));
     }
 
+    @Test void selectedDeletionRetainsDownstreamOrdersAndDeletesOnlyUnusedOrders() {
+        reset(configService); // 手动删除不依赖 ERP 配置或可用性。
+        when(workOrderMapper.selectByIdForUpdate(1L)).thenReturn(order(1L));
+        when(workOrderMapper.selectByIdForUpdate(2L)).thenReturn(order(2L));
+        when(cleanupMapper.selectRetainReason(1L, 1L)).thenReturn(null);
+        when(cleanupMapper.selectRetainReason(1L, 2L)).thenReturn("已进入排产，保留工单");
+        when(workOrderMapper.deleteById(1L)).thenReturn(1);
+        var result = service.deleteSelected(List.of(2L, 1L));
+        assertEquals(1, result.getDeletedCount());
+        assertEquals(2L, result.getRetainedItems().get(0).workOrderId());
+        assertTrue(result.getRetainedItems().get(0).reason().contains("排产"));
+        verify(workOrderMapper, never()).deleteById(2L);
+        verify(bomMapper, never()).deleteByWorkOrderId(2L);
+        verify(cleanupMapper).deleteSyncRecords(1L, 1L);
+        verify(cleanupMapper, never()).deleteSyncRecords(1L, 2L);
+        verifyNoInteractions(configService, productionOrderClient);
+        var ordered = inOrder(gxpAuditService, workOrderMapper, bomMapper);
+        ordered.verify(gxpAuditService).acquireLedgerLock();
+        ordered.verify(workOrderMapper).selectByIdForUpdate(1L);
+        ordered.verify(workOrderMapper).selectByIdForUpdate(2L);
+        ordered.verify(bomMapper).deleteByWorkOrderId(1L);
+    }
+
+    @Test void missingSelectedOrderRejectsBatchBeforeAnyDeletion() {
+        reset(configService);
+        when(workOrderMapper.selectByIdForUpdate(1L)).thenReturn(order(1L));
+        assertThrows(RuntimeException.class, () -> service.deleteSelected(List.of(1L, 2L)));
+        verifyNoInteractions(bomMapper);
+        verify(workOrderMapper, never()).deleteById(anyLong());
+    }
+
+    @Test void selectedProducedOrderIsRetainedAndDuplicatesRejected() {
+        reset(configService);
+        var row = order(1L); row.setQuantityProduced(BigDecimal.ONE);
+        when(workOrderMapper.selectByIdForUpdate(1L)).thenReturn(row);
+        var result = service.deleteSelected(List.of(1L));
+        assertEquals(0, result.getDeletedCount());
+        assertEquals(1, result.getRetainedItems().size());
+        assertThrows(RuntimeException.class, () -> service.deleteSelected(List.of(1L, 1L)));
+        verifyNoInteractions(bomMapper, cleanupMapper);
+    }
+
     private MesProWorkOrderErpCleanupReqVO request() {
         when(workOrderMapper.selectListAll()).thenReturn(List.of(order(1L)));
         when(syncRecordMapper.selectList()).thenReturn(List.of(record(1L)));

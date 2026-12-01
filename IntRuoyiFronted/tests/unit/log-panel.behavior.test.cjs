@@ -47,3 +47,20 @@ test('revoked permission and switched sources discard late responses', async () 
   resolve({ list: [{ id: 8 }], total: 1 }); await second
   assert.deepEqual(h.panel.rows.value, []); h.stop()
 })
+
+test('datetime query fields use backend timestamp format while text fields retain inputs', () => {
+  assert.match(descriptor.template.content, /el-date-picker v-else-if="field.type === 'datetime'"/)
+  assert.match(descriptor.template.content, /value-format="YYYY-MM-DD HH:mm:ss"/)
+  assert.match(descriptor.template.content, /el-input v-else v-model="query\[field.key\]"/)
+})
+
+test('readable details format declared timestamps without changing identifiers or raw evidence', () => {
+  const h = harness()
+  h.panel.detail.value = { occurredAt: 1795977441000, createTime: 1795977441000, issuedAt: 1795977441000, expiresAt: 1795977441000, accessEventId: 1795977441000, requestId: '1795977441000' }
+  const result = JSON.parse(h.panel.readableDetail.value)
+  for (const key of ['occurredAt', 'createTime', 'issuedAt', 'expiresAt']) assert.equal(result[key], new Date(1795977441000).toISOString())
+  assert.equal(result.accessEventId, 1795977441000)
+  assert.equal(result.requestId, '1795977441000')
+  assert.equal(h.panel.detail.value.occurredAt, 1795977441000)
+  h.stop()
+})

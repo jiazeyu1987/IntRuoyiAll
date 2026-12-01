@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.erp.service.tenantcopy;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import java.sql.*;
 import java.util.*;
@@ -32,6 +33,7 @@ public class ErpTenantCopyEngine {
         Map<String, Long> copied = new LinkedHashMap<>();
         for (var table : tables) {
             identities.put(table.table(), new HashMap<>());
+            Set<String> generatedColumns = generatedColumns(table.table());
             long cursor = 0, count = 0;
             while (true) {
                 var rows = jdbc.queryForList("SELECT s.* FROM " + table.table()
@@ -42,6 +44,8 @@ public class ErpTenantCopyEngine {
                     Map<String, Object> row = new LinkedHashMap<>();
                     raw.forEach((key, value) -> row.put(key.toLowerCase(Locale.ROOT), value));
                     long oldId = ((Number) row.remove("id")).longValue();
+                    // Recompute derived values in the target, after identities and reset fields change.
+                    row.keySet().removeAll(generatedColumns);
                     for (String column : row.keySet()) {
                         if (column.endsWith("_id") && !Set.of("tenant_id", "source_form_id", "source_entry_id").contains(column)
                             && !table.references().containsKey(column) && !table.resets().containsKey(column))
@@ -89,6 +93,22 @@ public class ErpTenantCopyEngine {
             if (!Objects.equals(actual, copied.get(table.table()))) throw new IllegalStateException("复制数量校验失败: " + table.label());
         }
         return copied;
+    }
+
+    private Set<String> generatedColumns(String table) {
+        return jdbc.execute((ConnectionCallback<Set<String>>) connection -> {
+            DatabaseMetaData metadata = connection.getMetaData();
+            String escape = metadata.getSearchStringEscape();
+            String pattern = table.replace("_", escape + "_");
+            Set<String> generated = new HashSet<>();
+            try (ResultSet columns = metadata.getColumns(connection.getCatalog(), null, pattern, null)) {
+                while (columns.next()) {
+                    if ("YES".equals(columns.getString("IS_GENERATEDCOLUMN")))
+                        generated.add(columns.getString("COLUMN_NAME").toLowerCase(Locale.ROOT));
+                }
+            }
+            return generated;
+        });
     }
 
     private List<Long> insertBatch(String table, List<PreparedRow> batch) {

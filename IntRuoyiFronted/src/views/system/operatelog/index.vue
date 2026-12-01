@@ -2,7 +2,7 @@
   <ContentWrap>
     <el-form inline>
       <el-form-item label="日志来源">
-        <el-select :model-value="selected?.id" class="!w-320px" filterable @change="selectSource">
+        <el-select :model-value="selected?.internal ? undefined : selected?.id" :placeholder="selected?.internal ? selected.label : '请选择日志来源'" class="!w-320px" filterable @change="selectSource">
           <el-option-group v-for="group in groups" :key="group.label" :label="group.label">
             <el-option v-for="source in group.sources" :key="source.id" :label="source.label" :value="source.id" />
           </el-option-group>

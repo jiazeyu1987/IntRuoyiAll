@@ -184,8 +184,8 @@ assert.match(source, /await getWorkOrderAdmissionList\(\)/)
 assert.match(source, /title="为产品绑定工艺路线"/)
 assert.match(
   source,
-  /<el-table-column[\s\S]*?type="selection"[\s\S]*?:selectable="isAdmissionRowSelectable"/,
-  '不可加入工单不能被选择提交。'
+  /:selectable="\(row\) => hasErpWorkOrderCleanupPermission \|\| isAdmissionRowSelectable\(row\)"/,
+  '删除选取与入池资格分开，只有具备删除权限时才放开选择。'
 )
 
 for (const contract of [

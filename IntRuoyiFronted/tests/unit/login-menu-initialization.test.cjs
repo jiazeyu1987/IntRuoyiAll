@@ -63,6 +63,7 @@ function setup() {
   const relogin = { show: false }
   loadSource('src/permission.ts', {
     './router': { default: router },
+    '@/utils/operationLogNavigation': loadSource('src/utils/operationLogNavigation.ts', {}),
     '@/config/axios/service': { isRelogin: relogin },
     '@/utils/auth': { getAccessToken: () => token },
     '@/utils/operationLogAccess': loadSource('src/utils/operationLogAccess.ts', {}),

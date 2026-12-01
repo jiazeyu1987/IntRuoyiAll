@@ -5062,6 +5062,7 @@ const requiresOwnProductionReturnCorrection = (row: ProcessPoolTimelineEventVO) 
 }
 
 const canCorrectSubmission = (row: ProcessPoolTimelineEventVO) =>
+  checkPermi(['mes:pro-process-pool:event-revision:update']) &&
   route.query.handoffReadOnly !== '1' &&
   !(isProductionReportHistoryTab.value || isPqcFormHistoryTab.value) &&
   !requiresOwnProductionReturnCorrection(row) &&

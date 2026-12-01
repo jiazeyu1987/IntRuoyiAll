@@ -15,8 +15,8 @@ assert.match(api, /selectable:\s*boolean/, 'admission diff API row must expose s
 
 assert.match(
   page,
-  /<el-table-column\s+type="selection"\s+width="48"\s+:selectable="isAdmissionRowSelectable"\s*\/>/,
-  'admission table selection must delegate to row selectable guard'
+  /:selectable="\(row\) => hasErpWorkOrderCleanupPermission \|\| isAdmissionRowSelectable\(row\)"/,
+  '有删除权限时可选择待删除工单；入池提交仍须单独校验准入条件'
 )
 assert.match(
   page,

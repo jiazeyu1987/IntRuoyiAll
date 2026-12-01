@@ -541,6 +541,7 @@
                   <el-button
                     type="primary"
                     :loading="workOrderAdmissionSaving"
+                    :disabled="selectedWorkOrderDeleting"
                     @click="submitWorkOrderAdmission"
                   >
                     <Icon icon="ep:check" class="mr-5px" /> 选中工单加入排产工单池
@@ -549,7 +550,17 @@
                     v-if="hasErpWorkOrderCleanupPermission"
                     type="danger"
                     plain
-                    :disabled="erpWorkOrderCleanupDeleting"
+                    :loading="selectedWorkOrderDeleting"
+                    :disabled="selectedWorkOrders.length === 0 || workOrderAdmissionSaving || erpWorkOrderCleanupDeleting"
+                    @click="deleteSelectedWorkOrders"
+                  >
+                    <Icon icon="ep:delete" class="mr-5px" /> 删除选中工单
+                  </el-button>
+                  <el-button
+                    v-if="hasErpWorkOrderCleanupPermission"
+                    type="danger"
+                    plain
+                    :disabled="erpWorkOrderCleanupDeleting || selectedWorkOrderDeleting"
                     @click="openErpCleanupPreview"
                   >
                     <Icon icon="ep:delete" class="mr-5px" /> {{ erpWorkOrderCleanupAnalyzing ? '查看预检进度' : erpWorkOrderCleanupPreview || erpWorkOrderCleanupError ? '查看 ERP 预检结果' : '清理 ERP 不存在工单' }}
@@ -588,7 +599,7 @@
                     <el-table-column
                       type="selection"
                       width="48"
-                      :selectable="isAdmissionRowSelectable"
+                      :selectable="(row) => hasErpWorkOrderCleanupPermission || isAdmissionRowSelectable(row)"
                     />
                     <el-table-column
                       v-if="isWorkOrderAdmissionColumnVisible('workOrderCode')"
@@ -2541,6 +2552,7 @@ const scheduleOrderActiveTab = ref<'scheduleOrders' | 'workOrderAdmission'>('sch
 const workOrderAdmissionLoading = ref(false)
 const workOrderAdmissionLoadError = ref('')
 const workOrderAdmissionSaving = ref(false)
+const selectedWorkOrderDeleting = ref(false)
 const workOrderAdmissionList = ref<MesProScheduleOrderAdmissionDiffRowVO[]>([])
 const selectedWorkOrders = ref<MesProScheduleOrderAdmissionDiffRowVO[]>([])
 const workOrderAdmissionTotal = ref(0)
@@ -4139,6 +4151,37 @@ const confirmDeleteErpMissingWorkOrders = async () => {
     message.error(erpWorkOrderCleanupError.value)
   } finally {
     erpWorkOrderCleanupDeleting.value = false
+  }
+}
+
+const deleteSelectedWorkOrders = async () => {
+  const ids = selectedWorkOrders.value.map((row) => row.workOrderId)
+  if (!ids.length || selectedWorkOrderDeleting.value) return
+  try {
+    await message.confirm(
+      `确认删除选中的 ${ids.length} 个同步工单？已进入排产、生产或有下游记录的工单将保留，并显示原因。仅删除本系统工单及同步关联，不删除 ERP 原单；后续 ERP 同步可能重新导入。`
+    )
+  } catch (action) {
+    if (action === 'cancel' || action === 'close') return
+    throw action
+  }
+  selectedWorkOrderDeleting.value = true
+  try {
+    const result = await MesProScheduleOrderApi.deleteSelectedWorkOrders(ids)
+    selectedWorkOrders.value = []
+    erpWorkOrderCleanupPreview.value = undefined
+    workOrderAdmissionQueryParams.pageNo = 1
+    await ElMessageBox.alert(
+      h('div', { style: { whiteSpace: 'pre-wrap', maxHeight: '60vh', overflowY: 'auto' } },
+        `已删除 ${result.deletedCount} 个工单，保留 ${result.retainedItems.length} 个。` +
+        result.retainedItems.map((item) => `\n${item.workOrderCode}：${item.reason}`).join('')),
+      '工单删除结果',
+      { type: result.retainedItems.length ? 'warning' : 'success', confirmButtonText: '知道了',
+        closeOnClickModal: false, closeOnPressEscape: false, showClose: false }
+    )
+    await getWorkOrderAdmissionList()
+  } finally {
+    selectedWorkOrderDeleting.value = false
   }
 }
 

@@ -606,6 +606,16 @@ export const MesProScheduleOrderApi = {
     return await request.post({ url: '/mes/pro/schedule-order/revoke-manual-finish', data })
   },
 
+  deleteSelectedWorkOrders: async (workOrderIds: number[]): Promise<{
+    deletedCount: number
+    retainedItems: { workOrderId: number; workOrderCode: string; reason: string }[]
+  }> => {
+    return await request.post({
+      url: '/mes/pro/schedule-order/delete-selected-work-orders',
+      data: { workOrderIds }
+    })
+  },
+
   deleteScheduleOrders: async (data: MesProScheduleOrderDeleteReqVO) => {
     return await request.delete({ url: '/mes/pro/schedule-order/batch-delete', data })
   },

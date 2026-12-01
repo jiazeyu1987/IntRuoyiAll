@@ -4,6 +4,22 @@ import { field, page, list, type LogSource } from '../logSourceTypes'
 
 export const dccLogSources: LogSource[] = [
   {
+    id: 'dcc-access-audit', label: '受控文件访问审计', group: 'DCC 文控',
+    permissions: ['dcc:controlled-file:audit:query'],
+    description: '按访问事件、水印追溯和请求编号查询原始访问日志及关联证据。',
+    fields: [field('accessEventCode', '访问事件码'), field('watermarkTraceCode', '水印追踪码'),
+      field('controlledFileId', '受控文件编号'), field('userId', '访问用户编号'),
+      field('actionType', '操作类型'), field('result', '访问结果'), field('failureCode', '失败码'),
+      field('requestId', '请求编号'),
+      { key: 'occurredAtStart', label: '开始时间', type: 'datetime' },
+      { key: 'occurredAtEnd', label: '结束时间', type: 'datetime' }],
+    read: ({ occurredAtStart, occurredAtEnd, ...params }) => {
+      if (Boolean(occurredAtStart) !== Boolean(occurredAtEnd)) throw new Error('请同时填写开始时间和结束时间')
+      return page('/dcc/controlled-file-audits/page')({ ...params,
+        ...(occurredAtStart ? { occurredAt: [occurredAtStart, occurredAtEnd] } : {}) })
+    }
+  },
+  {
     id: 'dcc', label: 'DCC 文控日志', group: 'DCC 文控',
     permissions: ['dcc:controlled-file:log:query'], component: DccLogs,
     description: '查询原始文控审计、提交、审批、发布、分发、修订、签出、作废、项目编号及培训记录。'

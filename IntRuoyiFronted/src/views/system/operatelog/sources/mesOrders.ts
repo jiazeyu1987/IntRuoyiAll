@@ -2,6 +2,7 @@ import request from '@/config/axios'
 import { field, list, gxp, type LogSource } from '../logSourceTypes'
 
 export const mesOrderLogSources: LogSource[] = ([
+  { id: 'submission-allocation-audit', label: '报工分配调整审计', permissions: ['mes:pro-process-pool-team-leader:query'], fields: [field('eventId', '提交事件编号', true), { key: 'leaderType', label: '组长类型', required: true, options: [{ label: '生产组长', value: 'PRODUCTION' }, { label: 'PQC组长', value: 'PQC' }] }], read: list('/mes/pro/process-pool/team-leader/submission/allocation/audit') },
   { id: 'workflow', label: '本人失败、取消与拦截（最近100条）', permissions: [], description: '仅显示当前登录用户的最近记录。', read: list('/mes/pro/workflow-interaction-log/own-recent') },
   { id: 'schedule', label: '排产工单操作', permissions: ['mes:pro-schedule-order:query'], fields: [field('scheduleOrderId', '排产工单编号', true)], read: list('/mes/pro/schedule-order/operation-log') },
   { id: 'employee-profile-audit', label: '生产人员档案操作追溯', permissions: ['mes:pro-process-pool-team-leader:query'], fields: [field('employeeProfileId', '人员档案编号')], description: '仅查询当前生产组长负责范围内的人员档案记录。', read: list('/mes/pro/process-pool/team-leader/employee-profile/audit/list') },

@@ -204,7 +204,7 @@
                       data-edhr-batch-action="reject"
                       @click="handleRejectClick(row)"
                     >
-                      驳回
+                      发起不合格评审
                     </el-button>
                     <el-button
                       v-hasPermi="[
@@ -245,7 +245,7 @@
                       data-edhr-batch-action="reject"
                       @click="handleRejectClick(row)"
                     >
-                      驳回
+                      发起不合格评审
                     </el-button>
                     <el-button
                       v-hasPermi="[
@@ -404,8 +404,15 @@
       </template>
     </Dialog>
 
-    <Dialog class="edhr-detail-surface" title="驳回并发起不合格评审" v-model="rejectDialogVisible" width="760px" :fullscreen="false">
-      <template #title><div class="edhr-detail-heading"><h2>驳回并发起不合格评审</h2><p>核对批次信息并填写不合格原因</p></div></template>
+    <Dialog class="edhr-detail-surface" title="发起不合格评审" v-model="rejectDialogVisible" width="760px" :fullscreen="false">
+      <template #title><div class="edhr-detail-heading"><h2>发起不合格评审</h2><p>核对批次信息并填写不合格原因</p></div></template>
+      <el-alert
+        title="提交后将冻结该批次及对应工单，暂停相关生产、检验和放行，并交由所选 QA 责任人评审。后续由 QA 决定让步放行、返工或作废。"
+        type="warning"
+        :closable="false"
+        show-icon
+        class="edhr-batch-page__dialog-alert"
+      />
       <el-alert
         v-if="rejectError"
         :title="rejectError"
@@ -454,7 +461,7 @@
             v-model="rejectForm.nonconformanceReason"
             type="textarea"
             :rows="3"
-            placeholder="请输入驳回进入不合格评审的原因"
+            placeholder="请输入发起不合格评审的原因"
           />
         </el-form-item>
         <el-form-item label="签名凭据" required>
@@ -467,7 +474,7 @@
       <template #footer>
         <el-button @click="rejectDialogVisible = false">取 消</el-button>
         <el-button type="danger" :loading="rejectLoading" @click="submitRejectBatchExecution">
-          确认驳回并进入不合格流程
+          确认发起并冻结
         </el-button>
       </template>
     </Dialog>
@@ -1551,7 +1558,7 @@ onBeforeUnmount(resetRejectContext)
 const openRejectDialog = (row: EdhrBatchExecutionRespVO) => {
   resetRejectContext()
   if (!row.id) {
-    message.error('当前批次缺少批次执行 ID，无法驳回。')
+    message.error('当前批次缺少批次执行 ID，无法发起不合格评审。')
     return
   }
   selectedRejectBatch.value = row
@@ -1563,12 +1570,12 @@ const openRejectDialog = (row: EdhrBatchExecutionRespVO) => {
 const handleRejectClick = async (row: EdhrBatchExecutionRespVO) => {
   const isCurrent = rejectContextGuard.capture()
   try {
-    await message.confirm(`确认驳回批次 ${row.batchExecutionCode || row.id} 吗？驳回后将进入不合格评审并冻结批次和工单。`)
+    await message.confirm(`确认为批次 ${row.batchExecutionCode || row.id} 发起不合格评审吗？提交后将冻结该批次及对应工单，暂停相关生产、检验和放行，并交由所选 QA 责任人评审。后续由 QA 决定让步放行、返工或作废。`)
     if (isCurrent()) openRejectDialog(row)
   } catch (error) {
     if (!isCurrent()) return
     if (error === 'cancel' || error === 'close') return
-    message.error(resolveErrorMessage(error, '驳回确认失败。'))
+    message.error(resolveErrorMessage(error, '发起不合格评审确认失败。'))
   }
 }
 
@@ -1578,7 +1585,7 @@ const submitRejectBatchExecution = async () => {
   const reason = rejectForm.nonconformanceReason.trim()
   const password = rejectForm.signaturePassword.trim()
   if (!batch?.id) {
-    rejectError.value = '当前批次缺少批次执行 ID，无法驳回。'
+    rejectError.value = '当前批次缺少批次执行 ID，无法发起不合格评审。'
     return
   }
   if (!rejectForm.qaReviewerUserId) {
@@ -1611,12 +1618,12 @@ const submitRejectBatchExecution = async () => {
     if (!isCurrent()) return
     rejectDialogVisible.value = false
     isCurrent = rejectContextGuard.capture()
-    message.success(`已驳回并进入不合格评审流程${review.reviewCode ? `：${review.reviewCode}` : ''}`)
+    message.success(`已发起不合格评审并冻结批次和工单${review.reviewCode ? `：${review.reviewCode}` : ''}`)
     if (!(await loadBatchList(isCurrent))) return
     if (isCurrent() && loadError.value) throw new Error(loadError.value)
   } catch (error) {
     if (!isCurrent()) return
-    rejectError.value = writeSucceeded ? `驳回并发起评审已成功，刷新失败：${resolveErrorMessage(error, '请刷新核对。')}` : resolveErrorMessage(error, '驳回并发起不合格评审失败，请查看后端错误信息。')
+    rejectError.value = writeSucceeded ? `发起不合格评审已成功，刷新失败：${resolveErrorMessage(error, '请刷新核对。')}` : resolveErrorMessage(error, '发起不合格评审失败，请查看后端错误信息。')
     message.error(rejectError.value)
   } finally {
     if (isCurrent()) rejectLoading.value = false

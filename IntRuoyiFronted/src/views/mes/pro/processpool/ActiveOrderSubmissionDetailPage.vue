@@ -1,14 +1,6 @@
 <template>
   <ContentWrap>
     <ActiveOrderDetailLayout data-team-leader-active-order-detail-page>
-      <ActiveOrderReplenishmentList
-        v-if="detail && !handoffReadOnly"
-        :active-order-id="requireActiveOrderId()"
-      />
-      <ActiveOrderMaterialSourceNotices
-        v-if="detail && !handoffReadOnly"
-        :active-order-id="requireActiveOrderId()"
-      />
       <ActiveOrderSubmissionDetailPanel
         :read-only="handoffReadOnly"
         :handoff-read-only="handoffReadOnly"
@@ -43,8 +35,6 @@ import ActiveOrderSubmissionDetailPanel from './components/ActiveOrderSubmission
 import { checkPermi } from '@/utils/permission'
 import OrderPickEditor from './components/OrderPickEditor.vue'
 import ActiveOrderDetailLayout from './components/ActiveOrderDetailLayout.vue'
-import ActiveOrderReplenishmentList from './components/ActiveOrderReplenishmentList.vue'
-import ActiveOrderMaterialSourceNotices from './components/ActiveOrderMaterialSourceNotices.vue'
 import {
   getTeamLeaderActiveOrderDetail,
   getTeamLeaderActiveOrderProductionMaterialLists,

@@ -544,9 +544,14 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         if (event != null && "ACTIVE_ORDER_DOSSIER".equals(event.getObjectType())) {
             return toDossierOperationFact(event, activeOrderId);
         }
+        // Deletion evidence identifies the removed file; there is no file snapshot after deletion.
+        boolean dossierDeletion = event != null && "ACTIVE_ORDER_DOSSIER_FILE".equals(event.getObjectType())
+                && "DOSSIER_DELETE".equals(event.getOperationType());
+        String sourceSnapshotHash = event == null ? null
+                : dossierDeletion ? event.getBeforeSummaryHash() : event.getAfterSummaryHash();
         if (event == null || event.getId() == null || event.getOccurredAt() == null
                 || event.getActorUserId() == null || event.getResultStatus() == null
-                || event.getAfterSummaryHash() == null || event.getAfterSummaryHash().isBlank()
+                || sourceSnapshotHash == null || sourceSnapshotHash.isBlank()
                 || event.getMetadataJson() == null || event.getMetadataJson().isBlank()) {
             throw new IllegalStateException("ACTIVE_ORDER_OPERATION_FACT_INCOMPLETE"
                     + " eventId=" + (event == null ? null : event.getId())
@@ -611,7 +616,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 .setQaUserId(metadata.getLong("qaUserId"))
                 .setResultStatus(event.getResultStatus())
                 .setOccurredAt(event.getOccurredAt())
-                .setSourceSnapshotHash(event.getAfterSummaryHash());
+                .setSourceSnapshotHash(sourceSnapshotHash);
     }
 
     private MesTeamLeaderActiveOrderDetail.OperationFact toDossierOperationFact(

@@ -41,12 +41,25 @@ function load(file) {
   cache.set(absolute, exports)
   return exports
 }
-const { readBusinessEvidence } = load(
+const { readBusinessEvidence, formatBusinessValueText } = load(
   'src/views/mes/pro/processpool/components/businessEvidenceDisplay.ts'
 )
 const ReadableData = load('src/components/BusinessData/ReadableData.vue').default
 const Input = load('src/components/BusinessData/BusinessJsonInput.vue').default
 const ApplicationConfirmation = load('src/views/dcc/controlled-file/detail/ApplicationConfirmationContent.vue').default
+test('field previews show readable objects and arrays while preserving scalar values and errors', () => {
+  const device = { id: '1900000000000000001', name: '超声波清洗机', code: 'B09393' }
+  const original = JSON.stringify(device)
+  assert.equal(formatBusinessValueText(device), '记录编号：1900000000000000001；名称：超声波清洗机；编码：B09393')
+  assert.equal(JSON.stringify(device), original)
+  assert.equal(formatBusinessValueText(['甲', '乙']), '第 1 项：甲；第 2 项：乙')
+  assert.equal(formatBusinessValueText({ actualValue: false }), '实际值：否')
+  assert.equal(formatBusinessValueText(false), '否')
+  assert.equal(formatBusinessValueText(0), '0')
+  assert.equal(formatBusinessValueText('原始文字'), '原始文字')
+  assert.equal(formatBusinessValueText(null), '未记录')
+  assert.match(formatBusinessValueText({ canonicalJson: '{invalid' }), /格式错误/)
+})
 test('certificate history labels and exact snapshot identities remain readable without raw JSON', async () => {
   const { certificateHistoryLabel } = load('src/views/dcc/registration-certificate/history/historyDisplay.ts')
   assert.equal(certificateHistoryLabel('ACTIVATION_APPLIED'), '新版本生效')
@@ -159,7 +172,13 @@ test('projection repair labels preserve every original identifier, status and ha
 
 test('showroom diff keeps bilingual business content while release identifiers and blocker codes stay closed', async () => {
   const { formatVersionCenterBlocker } = load('src/views/showroom-admin/version-center/contracts.ts')
+  const script = parse(fs.readFileSync(path.join(root, 'src/views/showroom-admin/version-center/VersionDiffPanel.vue'), 'utf8')).descriptor.scriptSetup.content
+  const ast = ts.createSourceFile('diff.ts', script, ts.ScriptTarget.Latest, true)
+  const helpers = ast.statements.filter(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(item => ['technicalBlockerLabels', 'blockerMessage'].includes(item.name.getText(ast))))
+  const helperCode = ts.transpileModule(helpers.map(node => node.getText(ast)).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const blockerMessage = Function(`${helperCode}; return blockerMessage;`)()
   const app = templateApp('src/views/showroom-admin/version-center/VersionDiffPanel.vue', {
+    permissions: { canRepublish: false, republishDisabledReason: '请先处理发布阻塞项' }, blockerMessage,
     fieldDiffs: [{ fieldCode: 'TITLE', label: '标题', labelEn: 'Title', changed: true, selectedValueZh: '原标题', selectedValueEn: 'Original title', currentContentValueZh: '新标题', currentContentValueEn: 'New title' }],
     currentContentVersion: { revisionNo: 2 }, currentPublicVersion: null, showCurrentPublicSummary: false,
     currentRelease: { releaseId: 'release-original-id', manifestHash: 'original-manifest-hash', companyRevisionId: 17, productCurrentReleaseRevisionId: 18, publishedAt: '2026-11-02 09:00:00' },
@@ -258,7 +277,7 @@ test('real document access details explain audit fields and preview purpose in C
   assert.equal(result.error, '')
   assert.deepEqual(
     result.rows.map((row) => row.label),
-    ['请求追踪编号', '访问来源地址', '浏览器信息', '使用用途', '访问事件编号']
+    ['请求追踪编号', '访问来源地址', '浏览器信息', '使用用途', '访问事件码']
   )
   assert.equal(result.rows[3].value, '在线文件预览')
 })
@@ -269,7 +288,9 @@ test('readable evidence displays complete hashes without raw JSON and escapes ma
   const html = await renderToString(app)
   assert.match(html, /&lt;script&gt;bad&lt;\/script&gt;/)
   assert.doesNotMatch(html, /<script>|<details[^>]*open/)
-  assert.doesNotMatch(html, /<pre|<details/)
+  assert.doesNotMatch(html, /<pre/)
+  assert.match(html, /<details class="readable-data__checksum">/)
+  assert.match(html, /查看内容校验信息/)
   assert.match(html, /a{64}/)
   assert.match(html, /b{64}/)
 })

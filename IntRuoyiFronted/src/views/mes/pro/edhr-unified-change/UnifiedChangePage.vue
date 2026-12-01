@@ -105,7 +105,7 @@
               <div v-if="row.impactSummaryJson">
                 <p v-for="line in summarizeRecordedImpact(row.impactSummaryJson).lines" :key="line">{{ line }}</p>
                 <p v-if="summarizeRecordedImpact(row.impactSummaryJson).warning" role="status">{{ summarizeRecordedImpact(row.impactSummaryJson).warning }}</p>
-                <details><summary>查看影响范围原始数据（技术）</summary><pre class="edhr-unified-change__json">{{ row.impactSummaryJson }}</pre></details>
+                <details><summary>查看影响范围明细</summary><ReadableData title="影响范围明细" :source="row.impactSummaryJson" /></details>
               </div>
               <span v-else>未记录影响范围</span>
               <div class="edhr-unified-change__muted">复算：{{ formatDateTime(row.impactRecalculatedAt) }}</div>
@@ -308,6 +308,7 @@
 </template>
 
 <script setup lang="ts">
+import ReadableData from '@/components/BusinessData/ReadableData.vue'
 import {
   approveEdhrUnifiedChange,
   createEdhrUnifiedChange,
@@ -847,15 +848,6 @@ const summarizeRecordedImpact = (raw: string): { lines: string[]; warning: strin
   color: #4b5563;
   font-size: 12px;
   line-height: 1.5;
-}
-
-.edhr-unified-change__json {
-  max-height: 360px;
-  overflow: auto;
-  white-space: pre-wrap;
-  color: #172033;
-  line-height: 1.5;
-  word-break: break-all;
 }
 
 .edhr-unified-change__actions {

@@ -15,39 +15,6 @@ const { start, done } = useNProgress()
 
 const { loadStart, loadDone } = usePageLoading()
 
-const parseURL = (
-  url: string | null | undefined
-): { basePath: string; paramsObject: { [key: string]: string } } => {
-  // 如果输入为 null 或 undefined，返回空字符串和空对象
-  if (url == null) {
-    return { basePath: '', paramsObject: {} }
-  }
-
-  // 找到问号 (?) 的位置，它之前是基础路径，之后是查询参数
-  const questionMarkIndex = url.indexOf('?')
-  let basePath = url
-  const paramsObject: { [key: string]: string } = {}
-
-  // 如果找到了问号，说明有查询参数
-  if (questionMarkIndex !== -1) {
-    // 获取 basePath
-    basePath = url.substring(0, questionMarkIndex)
-
-    // 从 URL 中获取查询字符串部分
-    const queryString = url.substring(questionMarkIndex + 1)
-
-    // 使用 URLSearchParams 遍历参数
-    const searchParams = new URLSearchParams(queryString)
-    searchParams.forEach((value, key) => {
-      // 封装进 paramsObject 对象
-      paramsObject[key] = value
-    })
-  }
-
-  // 返回 basePath 和 paramsObject
-  return { basePath, paramsObject }
-}
-
 // 路由不重定向白名单
 const whiteList = [
   '/login',
@@ -110,12 +77,11 @@ router.beforeEach(async (to, from, next) => {
           to.path === '/user/profile' && to.query.tab === 'resetPwd'
             ? to.fullPath
             : from.query.redirect || to.fullPath
-        // 修复跳转时不带参数的问题
-        const redirect = decodeURIComponent(redirectPath as string)
-        const { basePath, paramsObject: query } = parseURL(redirect)
+        // 由路由器解析完整地址，避免二次解码破坏参数中的 #、& 和重复键。
+        const { path: basePath, query, hash } = router.resolve(redirectPath as string)
         // 登录回到默认入口时统一进入个人中心，保留业务页面的登录回跳。
         const path = basePath === '/' || basePath === '/index' ? '/user/profile' : basePath
-        const nextData = to.path === path ? { path, query, replace: true } : { path, query }
+        const nextData = to.path === path ? { path, query, hash, replace: true } : { path, query, hash }
         next(nextData)
       } else {
         const logDestination = operationLogDestination(to.path, to.query, to.hash)

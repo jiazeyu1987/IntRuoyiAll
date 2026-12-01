@@ -6,6 +6,7 @@
         <el-select v-if="field.options" v-model="query[field.key]" class="!w-240px" clearable>
           <el-option v-for="option in field.options" :key="option.value" v-bind="option" />
         </el-select>
+        <el-date-picker v-else-if="field.type === 'datetime'" v-model="query[field.key]" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" format="YYYY-MM-DD HH:mm:ss" clearable :placeholder="`请选择${field.label}`" />
         <el-input v-else v-model="query[field.key]" clearable :placeholder="`请输入${field.label}`" @keyup.enter="search" />
       </el-form-item>
       <el-form-item><el-button type="primary" :loading="loading" @click="search">查询</el-button></el-form-item>
@@ -25,8 +26,7 @@
   </ContentWrap>
   <Dialog v-model="detailVisible" :title="`${source.label}详情`" width="min(1100px, 95vw)">
     <div v-loading="detailLoading">
-    <ReadableData v-if="detail" :source="JSON.stringify(detail, null, 2)" title="完整操作记录" />
-    <details v-if="detail"><summary>原始记录</summary><pre class="raw-detail">{{ JSON.stringify(detail, null, 2) }}</pre></details>
+    <ReadableData v-if="detail" :source="readableDetail" title="完整操作记录" />
     </div>
   </Dialog>
 </template>
@@ -76,6 +76,15 @@ const cellText = (key: string, value: unknown) => {
   }
   return businessValueLabel(key, value)
 }
+// Format only declared timestamp fields for the readable view; raw evidence stays unchanged.
+const detailTimeFields = new Set(['occurredAt', 'serverOccurredAt', 'createTime', 'operationTime', 'operatorTime', 'beginTime', 'endTime', 'issuedAt', 'expiresAt'])
+const readableDetail = computed(() => detail.value ? JSON.stringify(detail.value, (key, value) => {
+  if (detailTimeFields.has(key) && (typeof value === 'number' || typeof value === 'string')) {
+    const date = new Date(value)
+    return Number.isNaN(date.getTime()) ? value : formatDate(date)
+  }
+  return value
+}, 2) : undefined)
 let loadedQuery: Record<string, any> | undefined
 let querySequence = 0, detailSequence = 0
 const assertPermission = () => {
@@ -154,6 +163,3 @@ watch([() => props.source, permitted], async () => {
 }, { immediate: true })
 onBeforeUnmount(() => { ++querySequence; ++detailSequence })
 </script>
-<style scoped>
-.raw-detail { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }
-</style>

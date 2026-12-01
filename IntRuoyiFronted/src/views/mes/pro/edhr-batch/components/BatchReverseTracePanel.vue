@@ -3,6 +3,7 @@
     :model-value="visible"
     title="反查关联批次"
     :size="drawerWidth"
+    append-to-body
     destroy-on-close
     data-edhr-reverse-trace-panel
     @close="close"
@@ -32,109 +33,64 @@
         />
       </div>
 
-      <div>
-        <div class="batch-reverse-trace-panel__section-title">选择当前批次已保存信息</div>
-        <el-tabs v-model="activeCategory" @tab-change="handleCategoryChange">
-          <el-tab-pane
-            v-for="category in categories"
-            :key="category"
-            :label="categoryLabels[category]"
-            :name="category"
-          >
-            <div v-loading="categoryLoading[category]" class="batch-reverse-trace-panel__category" :data-edhr-reverse-trace-catalog-category="category">
-            <el-alert v-if="categoryErrors[category]" :title="categoryErrors[category]" type="error" :closable="false" show-icon />
-            <el-button v-if="categoryErrors[category] || (!categoryCatalogs[category] && !categoryLoading[category])" @click="loadCategory(category)">重新加载本类别</el-button>
-            <el-alert
-              v-if="categoryStatus(category) && categoryStatus(category)?.status !== 'AVAILABLE'"
-              :title="categoryStatus(category)?.reason || '该类别来源暂不可用'"
-              :type="categoryStatus(category)?.status === 'BLOCKED' ? 'warning' : 'info'"
-              :closable="false"
-              show-icon
-            />
-            <div v-if="categoryItems(category).length" class="batch-reverse-trace-panel__items">
-              <el-button
-                v-for="(item, itemIndex) in categoryItems(category)"
-                :key="`${item.evidenceKey}:${item.sourceRef || itemIndex}`"
-                text
-                class="batch-reverse-trace-panel__catalog-item"
-                :data-edhr-reverse-trace-catalog-item="item.evidenceKey"
-                :disabled="conditions.length >= 10 || categoryLoading[category] || !!catalogError"
-                @click="addConditionFromItem(item)"
-              >
-                <span>{{ item.label || item.evidenceKey }}<small class="batch-reverse-trace-panel__context">{{ itemContext(item) }}</small></span>
-                <span class="batch-reverse-trace-panel__catalog-value">
-                  {{ item.savedValue ?? '已记录' }}{{ item.unit ? ' ' + item.unit : '' }}
-                </span>
-              </el-button>
-            </div>
-            <el-empty v-else :description="categoryLoading[category] ? '正在读取本类别完整目录，可切换其他类别' : categoryErrors[category] ? '本类别目录加载失败' : categoryCatalogs[category] ? '当前批次暂无可用记录' : '尚未加载本类别目录'" :image-size="60" />
-            </div>
-          </el-tab-pane>
-        </el-tabs>
-      </div>
-
-      <div>
-        <div class="batch-reverse-trace-panel__conditions-header">
-          <span class="batch-reverse-trace-panel__section-title">查询条件</span>
-          <el-button
-            type="primary"
-            link
-            :disabled="conditions.length >= 10 || !!catalogError || !categoryCatalogs[activeCategory] || categoryLoading[activeCategory]"
-            data-edhr-reverse-trace-add-condition
-            @click="addCondition"
-          >
-            添加条件
-          </el-button>
-        </div>
-
-        <el-empty v-if="!conditions.length" description="请从上方目录选择一条记录" :image-size="70" />
-
-        <div
-          v-for="(condition, index) in conditions"
-          :key="condition.conditionId"
-          class="batch-reverse-trace-panel__condition"
-          :data-edhr-reverse-trace-condition="index"
+      <div class="batch-reverse-trace-panel__search">
+        <label class="batch-reverse-trace-panel__section-title" for="reverse-trace-search">搜索反查条件</label>
+        <el-select
+          id="reverse-trace-search"
+          :model-value="selectedItemKeys"
+          multiple
+          filterable
+          :reserve-keyword="false"
+          :multiple-limit="10"
+          :disabled="!!catalogError || !authorized"
+          :filter-method="filterCatalog"
+          placeholder="搜索字段、工艺参数、设备、人员、检验结果或物料批次"
+          no-match-text="没有匹配的条件，请尝试名称、编号或记录值"
+          :no-data-text="catalogLoading ? '正在读取全部条件…' : searchText ? '没有匹配的条件，请尝试名称、编号或记录值' : '当前批次没有可用条件'"
+          class="batch-reverse-trace-panel__search-input"
+          data-edhr-reverse-trace-search
+          data-edhr-reverse-trace-add-condition
+          @change="updateSelectedItems"
+          @visible-change="(open) => { if (!open) searchText = '' }"
         >
-          <el-tag>{{ categoryLabels[condition.category] }}</el-tag>
-          <div class="batch-reverse-trace-panel__condition-main">
-            <div class="batch-reverse-trace-panel__condition-label">
-              {{ condition.item.label || condition.item.evidenceKey }}
-              <small class="batch-reverse-trace-panel__context">{{ itemContext(condition.item) }}</small>
-              <small v-if="conditionErrors[index]" role="alert" class="batch-reverse-trace-panel__context">{{ conditionErrors[index] }}</small>
-            </div>
-            <el-select v-model="condition.operator" class="!w-120px" data-edhr-reverse-trace-operator>
-              <el-option
-                v-for="operator in condition.item.allowedOperators"
-                :key="operator"
-                :label="operatorLabel(operator)"
-                :value="operator"
-              />
-            </el-select>
-            <el-select
-              v-if="condition.operator !== 'OUT_OF_LIMIT' && condition.item.allowedValues?.length"
-              v-model="condition.value"
-              class="batch-reverse-trace-panel__condition-value"
-              data-edhr-reverse-trace-value
-            >
-              <el-option v-for="value in condition.item.allowedValues" :key="value" :label="value" :value="value" />
-            </el-select>
-            <el-input
-              v-else-if="condition.operator !== 'OUT_OF_LIMIT'"
-              v-model="condition.value"
-              class="batch-reverse-trace-panel__condition-value"
-              :placeholder="conditionPlaceholder(condition)"
-              data-edhr-reverse-trace-value
-            />
-          </div>
-          <el-button link type="danger" data-edhr-reverse-trace-remove-condition @click="removeCondition(index)">
-            删除
-          </el-button>
-        </div>
-      </div>
-
-      <div class="batch-reverse-trace-panel__logic">
-        <span>组合方式</span>
-        <el-tag type="info">同时满足全部条件</el-tag>
+          <template #tag>
+            <span v-for="(condition, index) in conditions" :key="condition.conditionId" class="batch-reverse-trace-panel__token">
+              <span v-if="index" class="batch-reverse-trace-panel__and">&amp;</span>
+              <el-popover trigger="click" :width="editorWidth" placement="bottom-start">
+                <template #reference>
+                  <el-tag closable :type="conditionErrors[index] ? 'danger' : 'info'" @close.stop="removeCondition(index)" @click.stop>
+                    <button type="button" class="batch-reverse-trace-panel__token-button" :aria-label="'编辑条件：' + conditionSummary(condition)">
+                      {{ conditionSummary(condition) }}
+                    </button>
+                  </el-tag>
+                </template>
+                <div class="batch-reverse-trace-panel__editor" :data-edhr-reverse-trace-condition="index">
+                  <strong>{{ categoryLabels[condition.category] }} · {{ condition.item.label || condition.item.evidenceKey }}</strong>
+                  <small class="batch-reverse-trace-panel__context">{{ itemContext(condition.item) }}</small>
+                  <small v-if="conditionErrors[index]" role="alert">{{ conditionErrors[index] }}</small>
+                  <el-select v-model="condition.operator" aria-label="比较方式" data-edhr-reverse-trace-operator>
+                    <el-option v-for="operator in condition.item.allowedOperators" :key="operator" :label="operatorLabel(operator)" :value="operator" />
+                  </el-select>
+                  <el-select v-if="condition.operator !== 'OUT_OF_LIMIT' && condition.item.allowedValues?.length" v-model="condition.value" aria-label="比较值" data-edhr-reverse-trace-value>
+                    <el-option v-for="value in condition.item.allowedValues" :key="value" :label="value" :value="value" />
+                  </el-select>
+                  <el-input v-else-if="condition.operator !== 'OUT_OF_LIMIT'" v-model="condition.value" :placeholder="conditionPlaceholder(condition)" aria-label="比较值" data-edhr-reverse-trace-value />
+                  <el-button link type="danger" data-edhr-reverse-trace-remove-condition @click="removeCondition(index)">删除条件</el-button>
+                </div>
+              </el-popover>
+            </span>
+          </template>
+          <el-option v-for="item in searchItems" :key="itemKey(item)" :value="itemKey(item)" :label="catalogItemLabel(item)" :disabled="!item.allowedOperators?.length">
+            <span :data-edhr-reverse-trace-catalog-item="item.evidenceKey">{{ catalogItemLabel(item) }}</span>
+            <small class="batch-reverse-trace-panel__context">{{ itemContext(item) }}</small>
+          </el-option>
+        </el-select>
+        <small class="batch-reverse-trace-panel__context">所有条件在此搜索；多个条件同时满足（&amp;）。点击已选标签可修改比较方式和值，最多 10 条。</small>
+        <small v-if="catalogLoading" role="status">正在读取全部类别，已读取 {{ loadedCategoryCount }}/6 类…</small>
+        <template v-for="category in categories" :key="category">
+          <el-alert v-if="categoryErrors[category] || categoryStatus(category)?.status === 'BLOCKED'" :title="categoryLabels[category] + '：' + (categoryErrors[category] || categoryStatus(category)?.reason || '来源不可用')" type="error" :closable="false" show-icon />
+          <el-button v-if="categoryErrors[category]" @click="loadCategory(category)">重试加载{{ categoryLabels[category] }}</el-button>
+        </template>
       </div>
 
       <el-alert
@@ -303,6 +259,7 @@ const permissionDenied = ref(false)
 const authorized = computed(() => !permissionDenied.value && canReverseTrace())
 const { width: viewportWidth } = useWindowSize()
 const drawerWidth = computed(() => Math.min(viewportWidth.value, 960))
+const editorWidth = computed(() => Math.min(viewportWidth.value - 48, 360))
 
 const categories: ReverseTraceCategory[] = ['FIELD', 'PARAMETER', 'EQUIPMENT', 'PERSON', 'INSPECTION', 'MATERIAL']
 const categoryLabels: Record<ReverseTraceCategory, string> = {
@@ -363,8 +320,30 @@ const targetScope = computed<ReverseTraceTargetScope>(() => ({
   releaseApprovedTo: releaseApprovedTime.value?.[1]
 }))
 
-const categoryItems = (category: ReverseTraceCategory) =>
-  categoryCatalogs.value[category]?.items || []
+const searchText = ref('')
+const catalogLoading = computed(() => categories.some(category => categoryLoading.value[category]))
+const loadedCategoryCount = computed(() => Object.keys(categoryCatalogs.value).length)
+const selectedItemKeys = computed(() => conditions.value.map(row => itemKey(row.item)))
+const catalogItemLabel = (item: ReverseTraceCatalogItem) =>
+  `${categoryLabels[item.category]} · ${item.label || item.evidenceKey}：${item.savedValue ?? '已记录'}${item.unit ? ' ' + item.unit : ''}`
+const searchItems = computed(() => {
+  const words = searchText.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
+  return (catalog.value?.items || []).filter(item => {
+    const text = [catalogItemLabel(item), item.evidenceKey, itemContext(item), ...Object.values(item.qualifiers || {})].join(' ').toLocaleLowerCase()
+    return words.every(word => text.includes(word))
+  })
+})
+const filterCatalog = (value: string) => { searchText.value = value }
+const updateSelectedItems = (keys: string[]) => {
+  conditions.value = conditions.value.filter(row => keys.includes(itemKey(row.item)))
+  for (const key of keys) {
+    const item = catalog.value?.items.find(candidate => itemKey(candidate) === key)
+    if (item) addConditionFromItem(item)
+  }
+  searchText.value = ''
+}
+const conditionSummary = (row: ConditionRow) =>
+  `${categoryLabels[row.category]} · ${row.item.label || row.item.evidenceKey} ${operatorLabel(row.operator)}${row.operator === 'OUT_OF_LIMIT' ? '' : ' ' + row.value + (row.item.unit ? ' ' + row.item.unit : '')}`
 
 const categoryStatus = (category: ReverseTraceCategory) =>
   categoryCatalogs.value[category]?.categories.find((item) => item.category === category)
@@ -583,7 +562,6 @@ const loadCategory = (category: ReverseTraceCategory): Promise<boolean> => {
   const scope = copyReverseTraceState(targetScope.value)
   const isCurrent = () => generation === catalogGeneration && !!owner && owner === reverseTraceIdentity()
     && anchor === props.anchorBatchExecutionId
-  const needed = () => activeCategory.value === category || conditions.value.some(row => row.category === category)
   if (!owner || !anchor || !categories.includes(category)) return Promise.resolve(false)
   categoryLoading.value[category] = true
   delete categoryErrors.value[category]
@@ -627,9 +605,6 @@ const loadCategory = (category: ReverseTraceCategory): Promise<boolean> => {
           seen.add(key)
         }
         items.push(...page.items)
-        // Switching away stops unused pagination after its current natural response.
-        // Partial pages are discarded; revisiting starts a fresh complete read.
-        if (!needed()) return false
         if (items.length === page.total) {
           categoryCatalogs.value[category] = { ...firstPage, items }
           revalidateConditions()
@@ -641,7 +616,7 @@ const loadCategory = (category: ReverseTraceCategory): Promise<boolean> => {
       if (rejectRevokedPermission(errorValue)) return false
       delete categoryCatalogs.value[category]
       categoryErrors.value[category] = errorValue instanceof Error ? errorValue.message : '反查目录加载失败，请检查接口和权限。'
-      if (needed() || catalogError.value) invalidateResults()
+      invalidateResults()
       return false
     } finally {
       if (isCurrent()) { categoryLoading.value[category] = false; categoryRequests.delete(category) }
@@ -673,19 +648,14 @@ const loadCatalog = async (saved?: ReverseTraceSavedState, preserve = true) => {
   blockedReason.value = ''
   clearResults()
   dirty.value = preserve || !!saved
-  const required = [...new Set([activeCategory.value, ...conditions.value.map(row => row.category)])]
-  const complete = await Promise.all(required.map(loadCategory))
+  await Promise.all(categories.map(loadCategory))
   if (generation !== catalogGeneration || owner !== reverseTraceIdentity()) return
-    if (saved?.anchorBatchExecutionId === anchor && draftRevision === conditionRevision && complete.every(Boolean) && !catalogError.value) {
+    if (saved?.anchorBatchExecutionId === anchor && draftRevision === conditionRevision && conditions.value.every(row => !!categoryCatalogs.value[row.category]) && !catalogError.value) {
       await restoreState(saved)
     } else if (preserve || draftRevision !== conditionRevision) {
       revalidateConditions()
       blockedReason.value = conditionErrors.value.filter(Boolean).join('；')
     } else {
-      settingConditions = true
-      const firstAvailable = categoryItems(activeCategory.value)[0]
-      if (firstAvailable) addConditionFromItem(firstAvailable)
-      settingConditions = false
       dirty.value = false
       if (saved || props.restoreKey) blockedReason.value = '原反查状态已失效或目录发生变化，请重新查询。'
     }
@@ -695,8 +665,7 @@ const addConditionFromItem = (item: ReverseTraceCatalogItem) => {
   if (!authorized.value) return
   if (conditions.value.length >= 10) { ElMessage.warning('最多添加10条查询条件。'); return }
   if (!item.allowedOperators?.length) { ElMessage.warning('该记录缺少正式比较方式，请重新加载目录。'); return }
-  if (conditions.value.some((condition) => condition.item.evidenceKey === item.evidenceKey
-    && condition.item.sourceRef === item.sourceRef)) return
+  if (conditions.value.some(condition => itemKey(condition.item) === itemKey(item))) return
   conditionSequence.value += 1
   conditions.value.push({
     conditionId: 'C' + conditionSequence.value,
@@ -710,15 +679,6 @@ const addConditionFromItem = (item: ReverseTraceCatalogItem) => {
   clearResults()
 }
 
-const addCondition = () => {
-  const item = categoryItems(activeCategory.value)[0]
-  if (!item) {
-    ElMessage.warning('当前类别暂无可用记录。')
-    return
-  }
-  addConditionFromItem(item)
-}
-
 const removeCondition = (index: number) => {
   conditions.value.splice(index, 1)
   dirty.value = true
@@ -729,9 +689,8 @@ const resetConditions = () => {
   conditions.value = []
   clearResults()
   dirty.value = false
-  const firstAvailable = categoryItems(activeCategory.value)[0]
-  if (firstAvailable) addConditionFromItem(firstAvailable)
-  dirty.value = false
+  searchText.value = ''
+  blockedReason.value = ''
 }
 
 const runQuery = async (page = 1, reuse = false) => {
@@ -857,7 +816,6 @@ const openTargetDetail = async (targetBatchExecutionId: string) => {
   })
 }
 
-const handleCategoryChange = (category: ReverseTraceCategory) => loadCategory(category)
 const close = () => {
   rememberedKey = saveState()
   invalidate()
@@ -875,6 +833,7 @@ watch(() => [props.visible, props.anchorBatchExecutionId, props.restoreKey, reve
   if (previous && values[3] !== previous[3]) permissionDenied.value = false
   if (previous && (values[1] !== previous[1] || values[2] !== previous[2] || values[3] !== previous[3])) rememberedKey = undefined
   invalidate()
+  searchText.value = ''
   if (!props.visible) return
   const saved = readReverseTraceState(rememberedKey || props.restoreKey)
   settingConditions = true
@@ -898,7 +857,8 @@ const resolveReverseSourceStatus = (status?: string) => status === 'RELEASED_HIS
 </script>
 
 <style scoped>
-.batch-reverse-trace-panel { display: grid; gap: 14px; }
+.batch-reverse-trace-panel { display: grid; gap: 14px; min-width: 0; }
+.batch-reverse-trace-panel > * { min-width: 0; }
 .batch-reverse-trace-panel__context { display: block; color: #64748b; white-space: normal; }
 .batch-reverse-trace-panel__anchor,
 .batch-reverse-trace-panel__scope,
@@ -906,20 +866,18 @@ const resolveReverseSourceStatus = (status?: string) => status === 'RELEASED_HIS
 .batch-reverse-trace-panel__conditions-header,
 .batch-reverse-trace-panel__results-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .batch-reverse-trace-panel__section-title { color: #1f2d3d; font-weight: 600; }
-.batch-reverse-trace-panel__category { min-height: 120px; }
-.batch-reverse-trace-panel__items { display: grid; gap: 6px; }
-.batch-reverse-trace-panel__catalog-item { display: flex; justify-content: space-between; width: 100%; height: auto; min-height: 32px; padding: 8px 10px; border: 1px solid #e5e7eb; border-radius: 6px; white-space: normal; text-align: left; }
-.batch-reverse-trace-panel__catalog-item :deep(> span) { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; width: 100%; min-width: 0; }
-.batch-reverse-trace-panel__catalog-item :deep(> span > span:first-child) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.batch-reverse-trace-panel__catalog-value { flex-shrink: 0; color: #64748b; white-space: nowrap; }
-.batch-reverse-trace-panel__condition { display: flex; align-items: center; gap: 8px; padding: 10px; border: 1px solid #e5e7eb; border-radius: 6px; }
-.batch-reverse-trace-panel__condition-main { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; }
-.batch-reverse-trace-panel__condition-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.batch-reverse-trace-panel__condition-value { max-width: 180px; }
+.batch-reverse-trace-panel__search, .batch-reverse-trace-panel__editor { display: grid; gap: 10px; }
+.batch-reverse-trace-panel__search-input { width: 100%; min-width: 0; }
+.batch-reverse-trace-panel__search-input :deep(.el-select__wrapper) { min-height: 52px; padding: 10px; }
+.batch-reverse-trace-panel__token { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
+.batch-reverse-trace-panel__token :deep(.el-tag) { height: auto; min-height: 28px; max-width: 100%; white-space: normal; }
+.batch-reverse-trace-panel__token-button { border: 0; padding: 2px 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.batch-reverse-trace-panel__and { color: #64748b; }
 .batch-reverse-trace-panel__actions { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 720px) {
-  .batch-reverse-trace-panel__condition-main, .batch-reverse-trace-panel__scope { flex-wrap: wrap; }
-  .batch-reverse-trace-panel__condition-label { flex-basis: 100%; }
+  .batch-reverse-trace-panel__scope { flex-wrap: wrap; }
+  .batch-reverse-trace-panel__scope :deep(.el-date-editor) { width: 100%; min-width: 0; flex: 1 1 100%; }
+  .batch-reverse-trace-panel__token :deep(.el-tag__content) { min-width: 0; }
   .batch-reverse-trace-panel :deep(.el-pagination) { flex-wrap: wrap; }
 }
 </style>

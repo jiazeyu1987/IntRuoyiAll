@@ -159,7 +159,10 @@ test('system remains the explicit default while authorized business and personal
   assert.equal(state.selected.value.id, 'system')
   assert.ok(portal(['trade:order:query']).state.allowed.value.some(source => source.id === 'trade-order'))
   assert.equal(portal([]).state.selected.value.id, 'workflow')
-  assert.equal(portal(['dcc:controlled-file:audit:query']).state.selected.value.id, 'workflow')
+  const auditOnly = portal(['dcc:controlled-file:audit:query'])
+  assert.ok(auditOnly.state.allowed.value.some(source => source.id === 'dcc-access-audit'))
+  assert.ok(!auditOnly.state.allowed.value.some(source => source.id === 'dcc'))
+  assert.equal(portal(['dcc:controlled-file:audit:query'], { logSource: 'dcc' }).state.selected.value, undefined)
 })
 test('an explicit inaccessible or unknown source is rejected without switching to another data source', () => {
   assert.equal(portal(['dcc:controlled-file:log:query'], { logSource: 'system' }).state.selected.value, undefined)
@@ -402,4 +405,13 @@ test('audit mode disabled or invalid blocks audit reads while ordinary logs rema
   await ordinary.load()
   assert.equal(calls, 1)
   assert.equal(ordinary.rows.value.length, 1)
+})
+
+ test('internal field audit detail remains reachable without becoming a selectable source', () => {
+  const { state } = portal(['mes:pro-batch-record-execution:field-audit-query'], { logSource: 'field-detail', id: '17' })
+  assert.equal(state.selected.value.id, 'field-detail')
+  assert.ok(!state.allowed.value.some(source => source.id === 'field-detail'))
+  const template = fs.readFileSync(path.join(logRoot, 'index.vue'), 'utf8')
+  assert.ok(template.includes(':model-value="selected?.internal ? undefined : selected?.id"'))
+  assert.ok(template.includes('selected?.internal ? selected.label'))
 })

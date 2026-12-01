@@ -1,6 +1,8 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProWorkOrderSelectedDeleteReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProWorkOrderSelectedDeleteRespVO;
 import cn.iocoder.yudao.framework.apilog.core.annotation.ApiAccessLog;
 import cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
@@ -280,6 +282,15 @@ public class MesProScheduleOrderController {
     @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:admission-diff') && @ss.hasPermission('mes:pro-work-order:delete')")
     public CommonResult<Integer> deleteErpMissingWorkOrders(@Valid @RequestBody MesProWorkOrderErpCleanupReqVO reqVO) {
         return success(workOrderErpCleanupService.deleteMissing(reqVO));
+    }
+
+    @PostMapping("/delete-selected-work-orders")
+    @Operation(summary = "删除选中的同步工单，保留已有下游流程的工单")
+    @ApiAccessLog(operateType = cn.iocoder.yudao.framework.apilog.core.enums.OperateTypeEnum.DELETE)
+    @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:admission-diff') && @ss.hasPermission('mes:pro-work-order:delete')")
+    public CommonResult<MesProWorkOrderSelectedDeleteRespVO> deleteSelectedWorkOrders(
+            @Valid @RequestBody MesProWorkOrderSelectedDeleteReqVO reqVO) {
+        return success(workOrderErpCleanupService.deleteSelected(reqVO.getWorkOrderIds()));
     }
 
     @PostMapping("/preflight")

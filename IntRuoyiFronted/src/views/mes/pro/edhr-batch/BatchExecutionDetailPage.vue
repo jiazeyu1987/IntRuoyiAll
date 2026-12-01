@@ -1554,6 +1554,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatBusinessValueText } from '@/views/mes/pro/processpool/components/businessEvidenceDisplay'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import '@/views/mes/pro/edhr/shared/detail-surface.scss'
@@ -2341,15 +2342,7 @@ const hasDetailPreviewValue = (value: unknown) => {
 
 const formatDetailPreviewValue = (value: unknown) => {
   if (!hasDetailPreviewValue(value)) return '--'
-  if (typeof value === 'boolean') return value ? '是' : '否'
-  if (typeof value === 'object') {
-    try {
-      return JSON.stringify(value)
-    } catch {
-      return String(value)
-    }
-  }
-  return String(value)
+  return formatBusinessValueText(value)
 }
 
 const selectedPreviewAssistFields = computed<DetailPreviewAssistField[]>(() => {

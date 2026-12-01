@@ -3,6 +3,7 @@ import request from '@/config/axios'
 import { type LogSource, field, page, list } from '../logSourceTypes'
 
 export const infraLogSources: LogSource[] = [
+  { id: 'erp-failure-retry', label: 'ERP同步失败重试（最近50条）', permissions: ['erp:kingdee-sync:query'], fields: [field('runId', '同步运行编号', true), field('failureId', '失败记录编号', true)], description: '查询指定同步运行和失败记录的最近50条重试执行结果。', read: list('/erp/kingdee-sync/failure/retry') },
   { id: 'api-access', label: '接口访问', permissions: ['infra:api-access-log:query'], component: defineAsyncComponent(() => import('@/views/infra/apiAccessLog/index.vue')) },
   { id: 'api-error', label: '接口异常', permissions: ['infra:api-error-log:query'], component: defineAsyncComponent(() => import('@/views/infra/apiErrorLog/index.vue')) },
   { id: 'job', label: '任务调度', permissions: ['infra:job:query'], component: defineAsyncComponent(() => import('@/views/infra/job/logger/index.vue')) },

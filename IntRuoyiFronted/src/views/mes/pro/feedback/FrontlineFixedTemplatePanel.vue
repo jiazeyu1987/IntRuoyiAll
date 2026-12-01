@@ -860,6 +860,7 @@
                 <section class="frontline-production-defect-section defect-section" aria-label="损耗原因明细">
                   <el-select v-model="selectedProductionLossReasonKey"
                     class="frontline-production-device-param-select frontline-production-loss-reason-select"
+                    :append-to="frontlinePanelRef"
                     filterable clearable
                     placeholder="输入编码或描述选择损耗原因" aria-label="选择生产损耗原因"
                     :disabled="payloadLoading" @change="selectProductionLossReason">

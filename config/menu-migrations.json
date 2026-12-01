@@ -1,5 +1,6 @@
 {
   "changes": [
+    {"source":"IntRuoyiFronted/src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue","kind":"permission","value":"mes:pro-process-pool:event-revision:update","migrations":["IntRuoyiBackend/sql/mysql/20261201_mes_production_report_correction_permission.sql"]},
     {"source":"IntRuoyiBackend/sql/mysql/20261201_mes_process_navigation_grouping.sql","kind":"menu","value":"工艺流程、生产工艺管理、工序设置归入工序管理；损耗原因移至生产执行并紧随生产放行","migrations":["IntRuoyiBackend/sql/mysql/20261201_mes_process_navigation_grouping.sql"]},
     {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/processpool/team/OrderPickRegistrationController.java","kind":"permission","value":"mes:pro-process-pool-team-leader:maintain","reason":"领料来源查看、ERP预览和登记接口复用既有生产组长维护权限，服务校验当前组长归属，保存时校验订单状态及领料引用状态；无新增菜单、权限标识、角色或租户套餐授权，无需迁移。"},
     {"source":"IntRuoyiFronted/src/views/mes/pro/processpool/ActiveOrderSubmissionDetailPage.vue","kind":"permission","value":"mes:pro-process-pool-team-leader:maintain","reason":"活跃订单详情中的领料登记入口复用既有生产组长维护权限，沿用详情页面与领料登记内部组件；接口校验当前组长归属、订单可编辑状态及领料引用状态，不新增菜单、权限标识、角色或租户套餐授权，无需迁移。"},
@@ -5236,6 +5237,10 @@
     {"source":"IntRuoyiFronted/src/views/system/operatelog/sources/system.ts","kind":"permission","value":"system:notify-message:query","reason":"统一操作日志来源复用原业务查询权限 system:notify-message:query；仅按已有权限显示来源，不新增菜单、角色或租户套餐授权。"},
     {"source":"IntRuoyiFronted/src/views/system/operatelog/sources/system.ts","kind":"permission","value":"system:operate-log:query","reason":"统一操作日志来源复用原业务查询权限 system:operate-log:query；仅按已有权限显示来源，不新增菜单、角色或租户套餐授权。"},
     {"source":"IntRuoyiFronted/src/views/system/operatelog/sources/system.ts","kind":"permission","value":"system:sms-log:query","reason":"统一操作日志来源复用原业务查询权限 system:sms-log:query；仅按已有权限显示来源，不新增菜单、角色或租户套餐授权。"},
-    {"source":"IntRuoyiFronted/src/views/system/operatelog/sources/system.ts","kind":"permission","value":"system:temporary-role-grant:query","reason":"统一操作日志来源复用原业务查询权限 system:temporary-role-grant:query；仅按已有权限显示来源，不新增菜单、角色或租户套餐授权。"}
+    {"source":"IntRuoyiFronted/src/views/system/operatelog/sources/system.ts","kind":"permission","value":"system:temporary-role-grant:query","reason":"统一操作日志来源复用原业务查询权限 system:temporary-role-grant:query；仅按已有权限显示来源，不新增菜单、角色或租户套餐授权。"},
+    {"source":"IntRuoyiFronted/src/views/system/operatelog/sources/mesRecords.ts","kind":"permission","value":"mes:pro-edhr-release:event-query","reason":"统一操作日志来源复用既有 mes:pro-edhr-release:event-query 权限；该权限已由 IntRuoyiBackend/sql/mysql/20260618_mes_edhr_release_transaction_lifecycle.sql 定义。只按原查询权限显示来源，不新增菜单、角色或租户套餐授权，无需新迁移。"},
+    {"source":"IntRuoyiFronted/src/views/system/operatelog/sources/mesRecords.ts","kind":"permission","value":"mes:pro-edhr-recordbook-entry:query","reason":"统一操作日志来源复用既有 mes:pro-edhr-recordbook-entry:query 权限；该权限已由 IntRuoyiBackend/sql/mysql/20260618_mes_edhr_recordbook_management.sql 定义。只按原查询权限显示来源，不新增菜单、角色或租户套餐授权，无需新迁移。"},
+    {"source":"IntRuoyiFronted/src/views/system/operatelog/sources/dcc.ts","kind":"permission","value":"dcc:controlled-file:audit:query","reason":"统一操作日志来源复用既有 dcc:controlled-file:audit:query 权限；该权限已由 IntRuoyiBackend/sql/mysql/20260529_dcc_audit_menu_permission.sql 定义。只按原查询权限显示来源，不新增菜单、角色或租户套餐授权，无需新迁移。"},
+    {"source":"IntRuoyiFronted/src/views/system/operatelog/sources/infra.ts","kind":"permission","value":"erp:kingdee-sync:query","reason":"统一操作日志来源复用既有 erp:kingdee-sync:query 权限；该权限已由 IntRuoyiBackend/sql/mysql/20260612_erp_kingdee_sync_menu.sql 定义。只按原查询权限显示来源，不新增菜单、角色或租户套餐授权，无需新迁移。"}
   ]
 }

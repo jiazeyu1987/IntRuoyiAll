@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProductionOrd
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeProperties;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProWorkOrderErpCleanupPreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProWorkOrderErpCleanupReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProWorkOrderSelectedDeleteRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionOrderSyncRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionOrderSyncRecordMapper;
@@ -161,6 +162,43 @@ public class MesProWorkOrderErpCleanupService {
             }
         }
         return items.size();
+    }
+
+    /** 手动删除仅检查本系统的下游引用，不以 ERP 原单是否存在作为条件。 */
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
+    public MesProWorkOrderSelectedDeleteRespVO deleteSelected(List<Long> workOrderIds) {
+        if (workOrderIds == null || workOrderIds.isEmpty() || workOrderIds.size() > 1000
+                || workOrderIds.stream().anyMatch(Objects::isNull) || workOrderIds.stream().distinct().count() != workOrderIds.size()) {
+            throw blocked("请选择 1 至 1000 个不重复的工单");
+        }
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        gxpAuditService.acquireLedgerLock();
+        var result = new MesProWorkOrderSelectedDeleteRespVO();
+        List<Long> deletableIds = new ArrayList<>();
+        for (Long id : workOrderIds.stream().sorted().toList()) {
+            MesProWorkOrderDO workOrder = workOrderMapper.selectByIdForUpdate(id);
+            if (workOrder == null) {
+                throw blocked("工单已变化或已删除，请刷新列表后重试");
+            }
+            String reason = retainReason(tenantId, workOrder);
+            if (reason != null) {
+                result.getRetainedItems().add(new MesProWorkOrderSelectedDeleteRespVO.RetainedItem(
+                        id, workOrder.getCode(), reason));
+            } else {
+                deletableIds.add(id);
+            }
+        }
+        for (Long id : deletableIds) {
+            bomMapper.deleteByWorkOrderId(id);
+            cleanupMapper.deleteMaterialSnapshots(tenantId, id);
+            cleanupMapper.deleteScheduleIssues(tenantId, id);
+            cleanupMapper.deleteSyncRecords(tenantId, id);
+            if (workOrderMapper.deleteById(id) != 1) {
+                throw blocked("工单发生并发变化，删除已回滚，请刷新列表后重试");
+            }
+        }
+        result.setDeletedCount(deletableIds.size());
+        return result;
     }
 
     private String retainReason(Long tenantId, MesProWorkOrderDO workOrder) {

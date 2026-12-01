@@ -55,3 +55,15 @@ test('runtime history paginates a list rather than requiring a page envelope', a
   assert.equal(result.total, 2)
   assert.equal(calls.at(-1).url, '/infra/runtime-control/operations')
 })
+test('ERP retry requests scoped history and paginates the returned recent list', async () => {
+  const source = get('erp-failure-retry')
+  assert.equal(source.permissions[0], 'erp:kingdee-sync:query')
+  assert.ok(source.fields.every(field => field.required))
+  response = [{ status: 'FAIL' }, { status: 'OK' }]
+  const result = await source.read({ runId: 81, failureId: 82, pageNo: 2, pageSize: 1 })
+  assert.equal(result.list[0].status, 'OK')
+  assert.equal(result.total, 2)
+  assert.equal(calls.at(-1).url, '/erp/kingdee-sync/failure/retry')
+  assert.equal(calls.at(-1).params.runId, 81)
+  assert.equal(calls.at(-1).params.failureId, 82)
+})

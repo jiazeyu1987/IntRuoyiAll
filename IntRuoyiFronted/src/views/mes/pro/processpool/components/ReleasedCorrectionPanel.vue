@@ -1,20 +1,6 @@
 <template>
   <el-card class="mb-16px" v-loading="loading">
-    <template #header
-      ><strong>已上市批记录 · 更正记录内容</strong
-      ><el-button class="ml-12px" @click="load">刷新</el-button></template
-    >
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
-    <el-alert
-      v-if="risk.length"
-      title="更正后待重新评估"
-      type="warning"
-      :closable="false"
-      show-icon
-    >
-      <p v-for="field in risk" :key="field.fieldKey">{{ field.label }}：{{ field.reviewReason }}</p>
-      原放行事实和签名保留；此提示不代表已经重新复核。
-    </el-alert>
     <el-select
       v-model="group"
       filterable
@@ -24,11 +10,13 @@
       ><el-option label="全部" value="全部" /><el-option
         v-for="name in groups"
         :key="name"
-        :label="name"
+        :label="displayGroup(name)"
         :value="name"
     /></el-select>
     <el-table :data="shown" max-height="520" empty-text="无可更正的人工记录">
-      <el-table-column prop="group" label="分组" width="110" />
+      <el-table-column prop="group" label="分组" width="110">
+        <template #default="{ row }">{{ displayGroup(row.group) }}</template>
+      </el-table-column>
       <el-table-column prop="label" label="记录内容" min-width="220" />
       <el-table-column label="当前值" min-width="180"
         ><template #default="{ row }"
@@ -209,6 +197,9 @@
         ><input type="file" @change="chooseFile" /></el-form-item
       ><el-form-item v-else label="新值"
         ><el-select v-if="selected.type === 'select' || selected.type === 'boolean'" v-model="value"
+          ><template #label="{ label }">{{
+            selected.type === 'select' ? displayValue(value, selected) : label
+          }}</template
           ><el-option
             v-for="option in editorOptions"
             :key="String(option.value)"
@@ -380,12 +371,11 @@ const chooseFile = (event: Event) => {
   file.value = (event.target as HTMLInputElement).files?.[0]
 }
 const editable = computed(() => !props.readOnly && hasPermission(['mes:pro-edhr-release:approve']))
+// 内部编号只用于区分和筛选记录，不展示在分组名称中。
+const displayGroup = (name: string) => name.replace(/\s*\/\s*(?:任务|提交)\d+$/, '')
 const groups = computed(() => [...new Set(fields.value.map((field) => field.group))])
 const shown = computed(() =>
   fields.value.filter((field) => group.value === '全部' || field.group === group.value)
-)
-const risk = computed(() =>
-  fields.value.filter((field) => field.reviewRequired && field.history.length > 0)
 )
 const allHistory = computed(() =>
   fields.value

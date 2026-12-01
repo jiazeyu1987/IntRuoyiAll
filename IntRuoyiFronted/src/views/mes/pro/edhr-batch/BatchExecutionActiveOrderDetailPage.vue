@@ -63,6 +63,8 @@ defineOptions({ name: 'MesProEdhrBatchExecutionActiveOrderDetail' })
 
 const route = useRoute()
 const router = useRouter()
+const detailPagePath = route.path
+const isDetailPage = () => route.path === detailPagePath
 
 const detail = ref<TeamLeaderActiveOrderDetailRespVO>()
 const productionMaterialLists = ref<ErpProductionMaterialListVO[]>([])
@@ -198,9 +200,14 @@ const goBack = async () => {
 }
 
 watch(
-  () => [route.query.batchExecutionId, route.query.activeOrderId, route.query.from],
+  () => [route.path, route.query.batchExecutionId, route.query.activeOrderId, route.query.from],
   () => {
     marketReleaseReadOnly.value = true
+    if (!isDetailPage()) {
+      stopMarketReleaseAccess()
+      detailSequence++
+      return
+    }
     void refreshMarketReleaseAccess()
     void loadDetail()
   }
@@ -211,14 +218,15 @@ let accessTimer: ReturnType<typeof setInterval> | undefined
 let accessGeneration = 0
 let accessChecking = false
 const refreshMarketReleaseAccess = async () => {
-  if (accessChecking || document.hidden) return
-  const scope = JSON.stringify(resolveDetailQuery()), generation = accessGeneration
+  if (accessChecking || document.hidden || !isDetailPage()) return
+  const currentScope = () => JSON.stringify([route.path, route.query.batchExecutionId, route.query.activeOrderId])
+  const scope = currentScope(), generation = accessGeneration
   accessChecking = true
   try {
     const state = await getMarketReleaseAccess(resolveDetailQuery())
-    if (generation === accessGeneration && scope === JSON.stringify(resolveDetailQuery())) marketReleaseReadOnly.value = !state.writable
+    if (generation === accessGeneration && scope === currentScope()) marketReleaseReadOnly.value = !state.writable
   } catch (failure) {
-    if (generation !== accessGeneration || scope !== JSON.stringify(resolveDetailQuery())) return
+    if (generation !== accessGeneration || scope !== currentScope()) return
     detailSequence++; detail.value = undefined; productionMaterialLists.value = []; reverseTraceVisible.value = false
     marketReleaseReadOnly.value = true
     ElMessage.error(failure instanceof Error ? failure.message : '该批记录访问权限已变化，请重新进入列表。')

@@ -15,13 +15,23 @@
         <template #default="{ row }">{{ row.processName || row.processCode }}</template>
       </el-table-column>
       <el-table-column label="数量" prop="outputQuantity" min-width="100" />
+      <el-table-column v-if="leaderType === 'PRODUCTION'" label="确认清场" width="110" align="center">
+        <template #default="{ row }">
+          <el-checkbox
+            v-model="row.clearanceConfirmed"
+            :disabled="submitting"
+            :aria-label="`${row.actualEmployeeUserName}的${row.processName || row.processCode}报工确认清场`"
+            data-team-leader-batch-clearance-confirmed
+          />
+        </template>
+      </el-table-column>
     </el-table>
     <el-form label-width="92px" class="mt-20px" @submit.prevent>
       <el-form-item label="电子签名" required>
         <SignatureCredentialInput
           v-if="visible"
           v-model="signaturePassword"
-          :disabled="submitting"
+          :disabled="submitting || !allClearanceConfirmed"
           data-team-leader-batch-approval-signature
         />
       </el-form-item>
@@ -31,7 +41,7 @@
       <el-button
         type="success"
         :loading="submitting"
-        :disabled="!pendingRows.length || !signaturePassword.trim()"
+        :disabled="!pendingRows.length || !signaturePassword.trim() || !allClearanceConfirmed"
         data-team-leader-batch-approval-submit
         @click="submit"
       >签名并批准</el-button>
@@ -68,7 +78,10 @@ const emit = defineEmits<{
 const visible = computed({ get: () => props.modelValue, set: value => emit('update:modelValue', value) })
 const route = useRoute()
 const invalidation = useApprovalCenterInvalidationStore()
-const pendingRows = ref<ProcessPoolTimelineEventVO[]>([])
+const pendingRows = ref<(ProcessPoolTimelineEventVO & { clearanceConfirmed: boolean })[]>([])
+const allClearanceConfirmed = computed(() =>
+  props.leaderType !== 'PRODUCTION' || pendingRows.value.every(row => row.clearanceConfirmed)
+)
 const signaturePassword = ref('')
 const submitting = ref(false)
 const guard = createFormalActionGuard(() => JSON.stringify([
@@ -80,7 +93,8 @@ const reset = () => {
 }
 watch(visible, value => {
   reset()
-  if (value) pendingRows.value = JSON.parse(JSON.stringify(props.rows))
+  if (value) pendingRows.value = (JSON.parse(JSON.stringify(props.rows)) as ProcessPoolTimelineEventVO[])
+    .map(row => ({ ...row, clearanceConfirmed: true }))
 }, { flush: 'sync' })
 watch(() => [route.fullPath, invalidation.syncSession().key, props.leaderType], () => {
   reset()
@@ -91,6 +105,10 @@ onDeactivated(() => { reset(); visible.value = false })
 
 const submit = async () => {
   if (submitting.value || !pendingRows.value.length || !signaturePassword.value.trim()) return
+  if (!allClearanceConfirmed.value) {
+    ElMessage.error('请确认每条生产报工均已清场后再签名批准')
+    return
+  }
   const isCurrent = guard.capture()
   const leaderType = props.leaderType
   const rows = [...pendingRows.value]
