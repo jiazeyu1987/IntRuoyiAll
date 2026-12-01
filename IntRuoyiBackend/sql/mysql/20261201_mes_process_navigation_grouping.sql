@@ -22,7 +22,7 @@ BEGIN
       (id=5710 AND parent_id=991514 AND component='mes/pro/process/index' AND path='/mes/pro/process') OR
       (id=2026113001 AND parent_id IN (991514,991516) AND component='mes/pro/lossreason/index' AND path='/mes/pro/loss-reason')))<>3
     OR (SELECT COUNT(*) FROM system_menu WHERE deleted=0 AND status=0 AND type=2
-      AND parent_id=991516 AND path='/mes/pro/production-release/pqc'
+      AND parent_id=991516 AND path='/mes/production-release/pqc'
       AND component='mes/pro/production-release/PqcProductionReleasePage')<>1
     OR (SELECT COUNT(*) FROM system_menu WHERE deleted=0 AND status=0 AND type=2
       AND parent_id=991514 AND component='mes/pro/craft/index' AND path='/mes/pro/craft')<>1 THEN
@@ -36,7 +36,7 @@ BEGIN
   SELECT id INTO craft_id FROM system_menu WHERE deleted=0 AND status=0 AND type=2
     AND parent_id=991514 AND component='mes/pro/craft/index' AND path='/mes/pro/craft';
   SELECT sort INTO release_sort FROM system_menu WHERE deleted=0 AND status=0 AND type=2
-    AND parent_id=991516 AND path='/mes/pro/production-release/pqc'
+    AND parent_id=991516 AND path='/mes/production-release/pqc'
     AND component='mes/pro/production-release/PqcProductionReleasePage';
   UPDATE system_menu SET parent_id=991514,sort=35,updater='process-navigation',update_time=NOW()
     WHERE id=5720 AND (parent_id<>991514 OR sort<>35);

@@ -1,0 +1,67 @@
+{
+  "baseCommit": "b60b6a1ce2870860d182cf4b40417ef6af4a5077",
+  "migrationCount": 948,
+  "currentContractCount": 8,
+  "canonicalSqlEol": "CRLF",
+  "newMigrations": [
+    {
+      "migrationId": "20261201_mes_process_navigation_grouping",
+      "file": "sql/mysql/20261201_mes_process_navigation_grouping.sql",
+      "sha256": "d4c560ce44c804bd6416a647151d712038695671d5cc7abda80dd5919819fb3e",
+      "type": "menu",
+      "allowedEnvironments": [
+        "test",
+        "backup",
+        "prod"
+      ],
+      "dependsOn": [
+        "20261130_mes_loss_reason_menu",
+        "20261026_rename_production_execution_menus"
+      ],
+      "riskLevel": "low",
+      "requiresTargetPreflight": true,
+      "supersedes": [],
+      "allowedPublishScopes": [],
+      "applyOrder": null,
+      "sessionProfile": "",
+      "approvedHook": "",
+      "resultAssertion": "",
+      "targetPreflight": {
+        "reference": "sql/mysql/target-preflight/20261201_mes_process_navigation_grouping.preflight.sql",
+        "sha256": "1e6b6d884cd6bdacca553e43c5cd8a4539fd781c9b458a7fcd1e413541efec63",
+        "readOnly": true
+      }
+    }
+  ],
+  "databaseContractUnchanged": true,
+  "environmentPlans": {
+    "test": {
+      "history": "PASS",
+      "cachedLedgerRecords": 879,
+      "buildAndRuntimePlanMatch": true,
+      "additions": {
+        "20261201_mes_process_navigation_grouping": "APPLY"
+      }
+    },
+    "prod": {
+      "history": "PASS",
+      "cachedLedgerRecords": 874,
+      "buildAndRuntimePlanMatch": true,
+      "additions": {
+        "20261201_mes_process_navigation_grouping": "APPLY"
+      }
+    },
+    "backup": {
+      "history": "PASS",
+      "cachedLedgerRecords": 757,
+      "buildAndRuntimePlanMatch": true,
+      "additions": {
+        "20261201_mes_process_navigation_grouping": "APPLY"
+      }
+    }
+  },
+  "sealedPackageChecks": 54,
+  "otherRegisteredMigrationBytesPreserved": 920,
+  "changedMigrationBodyOnlyCorrectsTwoPaths": true,
+  "remoteAccess": false
+}
