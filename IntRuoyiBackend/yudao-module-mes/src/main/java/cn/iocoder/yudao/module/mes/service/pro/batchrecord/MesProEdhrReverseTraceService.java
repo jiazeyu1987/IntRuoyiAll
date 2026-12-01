@@ -11,6 +11,8 @@ public interface MesProEdhrReverseTraceService {
 
     CatalogResponse getCatalog(CatalogRequest request);
 
+    CatalogResponse getSearchCatalog(CatalogRequest request);
+
     QueryResponse query(QueryRequest request);
 
     EvidenceResponse evidence(EvidenceRequest request);

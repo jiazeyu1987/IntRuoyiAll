@@ -87,6 +87,19 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
     @Override
     @Transactional(readOnly = true)
     public CatalogResponse getCatalog(CatalogRequest request) {
+        return buildCatalog(request, true);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CatalogResponse getSearchCatalog(CatalogRequest request) {
+        if (request == null || request.getCategory() != null) {
+            throw new IllegalArgumentException("统一搜索目录必须包含全部类别");
+        }
+        return buildCatalog(request, false);
+    }
+
+    private CatalogResponse buildCatalog(CatalogRequest request, boolean paginate) {
         validateCatalogRequest(request);
         Long anchorId = parsePositiveId(request.getAnchorBatchExecutionId(), "anchorBatchExecutionId");
         MesProEdhrBatchExecutionDO anchor;
@@ -128,7 +141,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
             return response.setTotal(null);
         }
         for (Category category : categories(request.getCategory())) {
-            MesProEdhrReverseTraceSourceAdapter adapter = adapterForCategory(category);
+            MesProEdhrReverseTraceSourceAdapter adapter = snapshot.adapters().get(category);
             MesProEdhrReverseTraceSourceAdapter.CatalogResult result = readCatalogSafely(adapter, anchor);
             if (result == null) {
                 response.getCategories().add(blockedCategory(category,
@@ -151,6 +164,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         if (response.getCategories().stream().allMatch(category -> BLOCKED.equals(category.getStatus()))) {
             return response.setTotal(null).setItems(new ArrayList<>());
         }
+        if (!paginate) return response.setTotal((long) response.getItems().size());
         int from = Math.min((request.getPageNo() - 1) * request.getPageSize(), response.getItems().size());
         int to = Math.min(from + request.getPageSize(), response.getItems().size());
         List<CatalogItem> page = new ArrayList<>(response.getItems().subList(from, to));
@@ -196,7 +210,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         if (!hasCompleteAdapterCoverage()) {
             return blockedQuery(base, SOURCE_MISSING, "六类正式来源适配器未完整接入");
         }
-        AdapterResolution resolution = resolveAdapters(anchor, request.getConditions());
+        AdapterResolution resolution = resolveAdapters(anchor, request.getConditions(), snapshot.adapters());
         if (!resolution.complete()) {
             return blockedQuery(base, resolution.reasonCode(), resolution.reason());
         }
@@ -257,7 +271,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         if (!hasCompleteAdapterCoverage()) {
             return blockedEvidence(base, SOURCE_MISSING, "六类正式来源适配器未完整接入");
         }
-        AdapterResolution resolution = resolveAdapters(anchor, query.getConditions());
+        AdapterResolution resolution = resolveAdapters(anchor, query.getConditions(), snapshot.adapters());
         if (!resolution.complete()) {
             return blockedEvidence(base, resolution.reasonCode(), resolution.reason());
         }
@@ -430,8 +444,8 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         return grouped;
     }
 
-    private AdapterResolution resolveAdapters(MesProEdhrBatchExecutionDO anchor, List<Condition> conditions) {
-        Map<Category, MesProEdhrReverseTraceSourceAdapter> byCategory = adapterMap();
+    private AdapterResolution resolveAdapters(MesProEdhrBatchExecutionDO anchor, List<Condition> conditions,
+                                              Map<Category, MesProEdhrReverseTraceSourceAdapter> byCategory) {
         Map<Category, List<Condition>> byCondition = new EnumMap<>(Category.class);
         for (Condition condition : conditions) {
             MesProEdhrReverseTraceSourceAdapter adapter = byCategory.values().stream()
@@ -507,12 +521,16 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         if (anchor != null) versionSources.put(anchor.getId(), anchor);
         candidates.forEach(batch -> versionSources.putIfAbsent(batch.getId(), batch));
         StringBuilder source = new StringBuilder("P2-CATALOG-V1|");
+        Map<Category, MesProEdhrReverseTraceSourceAdapter> readers = new EnumMap<>(Category.class);
+        for (MesProEdhrReverseTraceSourceAdapter adapter : sourceAdapters) {
+            readers.put(adapter.category(), Objects.requireNonNull(adapter.newReadSession(), "正式来源读取会话缺失"));
+        }
         for (MesProEdhrBatchExecutionDO batch : versionSources.values().stream()
                 .sorted(Comparator.comparing(MesProEdhrBatchExecutionDO::getId)).toList()) {
             append(source, "batch.id", id(batch.getId()));
             append(source, "batch.update", time(batch.getUpdateTime()));
             append(source, "batch.aggregate", batch.getAggregateHash());
-            for (MesProEdhrReverseTraceSourceAdapter adapter : sourceAdapters.stream()
+            for (MesProEdhrReverseTraceSourceAdapter adapter : readers.values().stream()
                     .sorted(Comparator.comparing(item -> item.category().name())).toList()) {
                 MesProEdhrReverseTraceSourceAdapter.CatalogResult result = readCatalogSafely(adapter, batch);
                 append(source, "source." + adapter.category(), result == null ? null : result.sourceVersion());
@@ -520,7 +538,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
             }
         }
         String digest = hash(source.toString());
-        return new CatalogSnapshot("catalog-v1:" + digest, digest);
+        return new CatalogSnapshot("catalog-v1:" + digest, digest, readers);
     }
 
     private MesProEdhrReverseTraceSourceAdapter.CatalogResult readCatalogSafely(
@@ -954,7 +972,8 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         }
     }
 
-    private record CatalogSnapshot(String version, String sourceDigest) { }
+    private record CatalogSnapshot(String version, String sourceDigest,
+                                   Map<Category, MesProEdhrReverseTraceSourceAdapter> adapters) { }
 
     private record AdapterResolution(boolean complete, String reasonCode,
                                      Map<Category, MesProEdhrReverseTraceSourceAdapter> byCategory,

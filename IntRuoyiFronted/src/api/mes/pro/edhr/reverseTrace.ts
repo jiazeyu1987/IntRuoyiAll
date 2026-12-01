@@ -160,6 +160,13 @@ export const queryReverseTrace = async (data: ReverseTraceQueryRequest) => {
   })
 }
 
+export const getReverseTraceSearchCatalog = async (params: Pick<ReverseTraceCatalogRequest, 'anchorBatchExecutionId' | 'targetScope'>) => {
+  return await request.get<ReverseTraceCatalogResponse>({
+    url: REVERSE_TRACE_BASE_URL + '/search-catalog',
+    params
+  })
+}
+
 export const getReverseTraceEvidence = async (data: ReverseTraceEvidenceRequest) => {
   return await request.post<ReverseTraceEvidenceResponse>({
     url: REVERSE_TRACE_BASE_URL + '/evidence',

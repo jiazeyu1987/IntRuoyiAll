@@ -37,6 +37,13 @@ public class MesProEdhrReverseTraceController {
         return success(reverseTraceService.getCatalog(request));
     }
 
+    @GetMapping("/search-catalog")
+    @io.swagger.v3.oas.annotations.Operation(summary = "读取统一反查搜索目录")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query')")
+    public CommonResult<CatalogResponse> searchCatalog(@Valid CatalogRequest request) {
+        return success(reverseTraceService.getSearchCatalog(request));
+    }
+
     @PostMapping("/query")
     @io.swagger.v3.oas.annotations.Operation(summary = "反查关联批次")
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query')")

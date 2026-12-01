@@ -691,6 +691,14 @@ class MesProEdhrReverseTraceServiceTest {
                 new MesProEdhrReverseTraceModels.CatalogRequest().setAnchorBatchExecutionId(String.valueOf(newer.getId())));
         assertTrue(catalog.getItems().stream().anyMatch(item -> "fixture-field".equals(item.getEvidenceKey())
                 && "B".equals(item.getQualifiers().get("sampleId"))));
+        var complete = fixtureService.getSearchCatalog(new MesProEdhrReverseTraceModels.CatalogRequest()
+                .setAnchorBatchExecutionId(String.valueOf(newer.getId())).setPageSize(1));
+        assertEquals(6, complete.getCategories().size());
+        assertEquals(7, complete.getItems().size());
+        assertEquals(7L, complete.getTotal());
+        assertEquals(catalog.getCatalogVersion(), complete.getCatalogVersion());
+        assertThrows(IllegalArgumentException.class, () -> fixtureService.getSearchCatalog(
+                new MesProEdhrReverseTraceModels.CatalogRequest().setAnchorBatchExecutionId(String.valueOf(newer.getId())).setCategory(FIELD)));
 
         MesProEdhrReverseTraceModels.QueryResponse result = fixtureService.query(queryRequest()
                 .setCatalogVersion(catalog.getCatalogVersion())

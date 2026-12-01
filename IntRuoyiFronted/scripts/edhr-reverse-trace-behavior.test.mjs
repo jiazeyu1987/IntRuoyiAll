@@ -19,7 +19,7 @@ const copy = (value) => JSON.parse(JSON.stringify(value))
 const flush = async () => { for (let i = 0; i < 12; i++) await vue.nextTick() }
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
 const item = (n = 1) => ({ category: 'FIELD', evidenceKey: `FIELD:v1:${n}`, sourceView: 'SAVED_RECORD', sourceRef: `row:${n}`, savedValue: '10', valueType: 'number', allowedOperators: ['EQ', 'GT'] })
-const catalog = (items = [item()], extras = {}) => ({ anchorBatchExecutionId: '100', catalogVersion: 'v1', categories: [{ category: items[0]?.category || 'FIELD', status: 'AVAILABLE' }], items, total: items.length, ...extras })
+const catalog = (items = [item()], extras = {}) => ({ anchorBatchExecutionId: '100', catalogVersion: 'v1', categories: ['FIELD', 'PARAMETER', 'EQUIPMENT', 'PERSON', 'INSPECTION', 'MATERIAL'].map(category => ({ category, status: items.some(item => item.category === category) ? 'AVAILABLE' : 'NO_RECORDED_FACT' })), items, total: items.length, ...extras })
 const result = (request, extras = {}) => ({ catalogVersion: 'v1', queryHash: 'hash1', normalizedQuery: copy(request), queryStatus: 'MATCHED', coverageStatus: 'COMPLETE', total: 25, list: [{ batchExecutionId: '200', releaseStatus: 'RELEASED' }], ...extras })
 
 // Execute compiled application setup with Vue's actual renderer, reactivity and lifecycle.
@@ -29,7 +29,7 @@ function environment(overrides = {}) {
   const identity = vue.reactive({ userId: 7, tenantId: 1, visitTenantId: undefined, permissions: new Set(['mes:pro-edhr-batch-execution:query']) })
   const route = vue.reactive({ path: historyPath, query: {}, ...overrides.route })
   const api = {
-    getReverseTraceCatalog: async (request) => {
+    getReverseTraceSearchCatalog: async (request) => {
       calls.catalog.push(copy(request))
       const response = await (overrides.catalog || (() => catalog()))(request)
       // Formal category requests return one category, including global BLOCKED guards.
@@ -150,7 +150,7 @@ test('R6 dates retain multiple custom conditions and new metadata', async () => 
   const e = await ready(environment({ catalog: () => catalog([item(1), item(2)]) })); const s = e.state
   s.addConditionFromItem(item(2)); s.conditions.value[0].operator = 'GT'; s.conditions.value[0].value = '42'; s.conditions.value[1].value = '17'
   await s.runQuery(); const before = copy(s.conditions.value)
-  e.api.getReverseTraceCatalog = async () => catalog([{ ...item(2), label: 'updated' }, item(1)], { catalogVersion: 'v2' })
+  e.api.getReverseTraceSearchCatalog = async () => catalog([{ ...item(2), label: 'updated' }, item(1)], { catalogVersion: 'v2' })
   s.releaseApprovedTime.value = ['2026-03-01', '2026-04-01']; await flush()
   assert.deepEqual(s.conditions.value.map(c => [c.conditionId, c.item.evidenceKey, c.operator, c.value]), before.map(c => [c.conditionId, c.item.evidenceKey, c.operator, c.value]))
   assert.equal(s.conditions.value[1].item.label, 'updated'); assert.equal(s.queryResponse.value, undefined); e.unmount()
@@ -164,7 +164,7 @@ for (const defect of ['missing', 'sourceView', 'sourceRef', 'semanticIdentity', 
   if (defect === 'qualifiers') changed.qualifiers = { version: '2' }
   if (defect === 'operator') changed.allowedOperators = ['EQ']
   if (defect === 'value') changed.allowedValues = ['10']
-  e.api.getReverseTraceCatalog = async () => catalog(defect === 'missing' ? [item(99)] : [changed], { catalogVersion: 'v2', ...(defect === 'blocked' ? { categories: [{ category: 'FIELD', status: 'BLOCKED' }] } : {}) })
+  e.api.getReverseTraceSearchCatalog = async () => catalog(defect === 'missing' ? [item(99)] : [changed], { catalogVersion: 'v2', ...(defect === 'blocked' ? { categories: [{ category: 'FIELD', status: 'BLOCKED' }] } : {}) })
   s.releaseApprovedTime.value = ['2026-03-01', '2026-04-01']; await flush()
   assert.equal(s.conditions.value[0].value, '42'); assert.equal(s.conditions.value[0].operator, 'GT')
   await s.runQuery(); assert.equal(e.calls.query.length, 0); assert.match(s.blockedReason.value, /条件/); e.unmount()
@@ -172,7 +172,7 @@ for (const defect of ['missing', 'sourceView', 'sourceRef', 'semanticIdentity', 
 for (const failure of [false, true]) test(`R6 newer scope wins over old ${failure ? 'failure' : 'success'}`, async () => {
   const e = await ready(); const s = e.state; s.conditions.value[0].value = '42'
   const older = deferred(), newer = deferred(); let count = 0
-  e.api.getReverseTraceCatalog = () => ++count === 1 ? older.promise : newer.promise
+  e.api.getReverseTraceSearchCatalog = () => ++count === 1 ? older.promise : newer.promise
   s.releaseApprovedTime.value = ['2026-01-01', '2026-02-01']; s.releaseApprovedTime.value = ['2026-03-01', '2026-04-01']
   newer.resolve(catalog([item()], { catalogVersion: 'newest' })); await flush()
   if (failure) older.reject(new Error('old error')); else older.resolve(catalog([item(99)]))
@@ -182,13 +182,13 @@ for (const failure of [false, true]) test(`R6 newer scope wins over old ${failur
 for (const phase of ['pending', 'failed', 'changed-version']) test(`R6 reopen preserves drafts after ${phase}`, async () => {
   const e = await ready(environment({ catalog: () => catalog([item(1), item(2)]) })); const s = e.state
   s.addConditionFromItem(item(2)); s.conditions.value[0].operator = 'GT'; s.conditions.value[0].value = '42'; await s.runQuery()
-  const pending = deferred(); e.api.getReverseTraceCatalog = () => pending.promise
+  const pending = deferred(); e.api.getReverseTraceSearchCatalog = () => pending.promise
   s.releaseApprovedTime.value = ['2026-03-01', '2026-04-01']
   if (phase === 'failed') { pending.reject(new Error('offline')); await flush(); await s.runQuery(); assert.equal(e.calls.query.length, 1) }
   if (phase === 'changed-version') { pending.resolve(catalog([item(1), item(2)], { catalogVersion: 'v2' })); await flush() }
   s.close(); e.props.visible = false; await flush()
   if (phase === 'pending') { pending.resolve(catalog([item(99)])); await flush() }
-  e.api.getReverseTraceCatalog = async () => catalog([item(1), item(2)], { catalogVersion: 'v2' }); e.props.visible = true; await flush()
+  e.api.getReverseTraceSearchCatalog = async () => catalog([item(1), item(2)], { catalogVersion: 'v2' }); e.props.visible = true; await flush()
   assert.equal(s.conditions.value.length, 2); assert.equal(s.conditions.value[0].value, '42'); assert.equal(s.conditions.value[0].operator, 'GT')
   assert.deepEqual([...s.releaseApprovedTime.value], ['2026-03-01', '2026-04-01']); assert.equal(s.queryResponse.value, undefined); e.unmount()
 })
@@ -202,7 +202,7 @@ test('R6 scope refresh after return key reopens latest draft and revokes old cac
 })
 for (const action of ['edit', 'remove', 'reset']) test(`R6 pending catalog survives condition ${action}`, async () => {
   const e = await ready(); const s = e.state; const pending = deferred()
-  e.api.getReverseTraceCatalog = () => pending.promise
+  e.api.getReverseTraceSearchCatalog = () => pending.promise
   s.releaseApprovedTime.value = ['2026-03-01', '2026-04-01']; await flush()
   if (action === 'edit') s.conditions.value[0].value = '42'
   if (action === 'remove') s.removeCondition(0)
@@ -217,7 +217,7 @@ for (const action of ['edit', 'remove', 'reset']) test(`R6 pending catalog survi
 
 test('an older category response cannot clear the newer category loading state', async () => {
   const e = await ready(); const s = e.state; const older = deferred(), newer = deferred(); let count = 0
-  e.api.getReverseTraceCatalog = () => ++count === 1 ? older.promise : newer.promise
+  e.api.getReverseTraceSearchCatalog = () => ++count === 1 ? older.promise : newer.promise
   s.releaseApprovedTime.value = ['2026-01-01', '2026-02-01']; await flush()
   s.releaseApprovedTime.value = ['2026-03-01', '2026-04-01']; await flush()
   assert.equal(s.categoryLoading.value.FIELD, true)
@@ -230,7 +230,7 @@ test('an older category response cannot clear the newer category loading state',
 
 test('R6 editing restored draft during catalog load supersedes cached input', async () => {
   const e = await ready(); const key = e.state.saveState(); e.unmount()
-  const pending = deferred(); e.api.getReverseTraceCatalog = () => pending.promise
+  const pending = deferred(); e.api.getReverseTraceSearchCatalog = () => pending.promise
   const m = e.mount(panelFile, { visible: true, restoreKey: key }); await flush()
   m.state.conditions.value[0].value = '42'; await flush()
   pending.resolve(catalog()); await flush()
@@ -243,7 +243,7 @@ test('R6 editing restored draft during catalog load supersedes cached input', as
 test('R6 invalid condition renders an alert and removal while query is disabled', async () => {
   const e = environment(); const m = e.mount(panelFile, { visible: true }, true); await flush()
   m.state.addConditionFromItem(item()); await flush()
-  e.api.getReverseTraceCatalog = async () => catalog([item(99)], { catalogVersion: 'v2' })
+  e.api.getReverseTraceSearchCatalog = async () => catalog([item(99)], { catalogVersion: 'v2' })
   m.state.releaseApprovedTime.value = ['2026-03-01', '2026-04-01']; await flush()
   assert.ok(m.nodes.some(n => n.attrs.role === 'alert'))
   assert.ok(m.nodes.some(n => n.attrs['data-edhr-reverse-trace-remove-condition'] !== undefined))
@@ -253,7 +253,7 @@ test('R6 invalid condition renders an alert and removal while query is disabled'
 
 test('initially visible panel loads its anchor exactly once', async () => {
   const e = environment(); const m = e.mount(panelFile, { visible: true }); await flush()
-  assert.equal(e.calls.catalog.length, 6); assert.equal(new Set(e.calls.catalog.map(r => r.category)).size, 6); assert.equal(e.calls.catalog[0].anchorBatchExecutionId, '100'); m.unmount()
+  assert.equal(e.calls.catalog.length, 1); assert.equal(e.calls.catalog[0].category, undefined); assert.equal(e.calls.catalog[0].anchorBatchExecutionId, '100'); m.unmount()
 })
 for (const field of ['value', 'operator']) test(`editing ${field} invalidates successful query and evidence`, async () => {
   const e = await ready(); const s = e.state; await s.runQuery(); await s.loadEvidence('200')
@@ -287,17 +287,24 @@ test('both add entry points enforce ten conditions', async () => {
   for (let i = 2; i <= 12; i++) e.state.addConditionFromItem(item(i))
   e.state.updateSelectedItems(Array.from({ length: 12 }, (_, i) => e.state.itemKey(item(i + 1)))); assert.equal(e.state.conditions.value.length, 10); e.unmount()
 })
-for (const defect of ['version', 'total', 'missing-total', 'missing-page', 'duplicate']) test(`catalog rejects ${defect} instead of publishing partial data`, async () => {
-  const first = Array.from({ length: 100 }, (_, i) => item(i))
-  const e = environment({ catalog: (r) => r.pageNo === 1 ? catalog(first, { total: 101 }) : catalog(defect === 'missing-page' ? [] : [defect === 'duplicate' ? item(0) : item(100)], { total: defect === 'missing-total' ? undefined : defect === 'total' ? 102 : 101, catalogVersion: defect === 'version' ? 'v2' : 'v1' }) })
+for (const defect of ['version', 'total', 'missing-total', 'missing-category', 'duplicate']) test(`catalog rejects ${defect} instead of publishing partial data`, async () => {
+  const response = catalog([item(1), item(2)])
+  if (defect === 'version') response.catalogVersion = ''
+  if (defect === 'total') response.total = 3
+  if (defect === 'missing-total') delete response.total
+  if (defect === 'missing-category') response.categories.pop()
+  if (defect === 'duplicate') response.items[1] = item(1)
+  const e = environment({ catalog: () => response })
   const m = e.mount(); m.props.visible = true; await flush()
-  assert.equal(m.state.catalog.value, undefined); assert.ok(m.state.catalogError.value || m.state.categoryErrors.value.FIELD); m.unmount()
+  assert.equal(m.state.catalog.value, undefined); assert.ok(m.state.catalogError.value); m.unmount()
 })
-test('catalog reads beyond one hundred pages without silently truncating', async () => {
-  const e = environment({ catalog: (r) => catalog(Array.from({ length: r.pageNo === 101 ? 1 : 100 }, (_, i) => item((r.pageNo - 1) * 100 + i)), { total: 10001 }) })
+
+test('unified catalog receives all items in one request without truncating', async () => {
+  const e = environment({ catalog: () => catalog(Array.from({ length: 10001 }, (_, i) => item(i))) })
   const m = e.mount(); await m.state.loadCatalog()
-  assert.equal(m.state.catalog.value.items.length, 10001); assert.equal(e.calls.catalog.length, 106); m.unmount()
+  assert.equal(m.state.catalog.value.items.length, 10001); assert.equal(e.calls.catalog.length, 1); m.unmount()
 })
+
 test('query and evidence have independent accessible page handlers', async () => {
   const e = await ready(); await e.state.runQuery()
   assert.equal(typeof e.state.changeResultPage, 'function'); assert.equal(typeof e.state.changeEvidencePage, 'function')
@@ -344,7 +351,7 @@ test('equipment condition uses namespaced equipment identity and retains PQC con
 })
 test('OUT_OF_LIMIT query and evidence preserve a null operand', async () => {
   const outOfLimitItem = { ...item(), category: 'PARAMETER', allowedOperators: ['OUT_OF_LIMIT'], savedValue: '' }
-  const e = await ready(environment({ catalog: () => catalog([outOfLimitItem], { categories: [{ category: 'PARAMETER', status: 'AVAILABLE' }] }) }), 'PARAMETER')
+  const e = await ready(environment({ catalog: () => catalog([outOfLimitItem]) }), 'PARAMETER')
   await e.state.runQuery()
   assert.equal(e.calls.query[0].conditions[0].operator, 'OUT_OF_LIMIT')
   assert.equal(e.calls.query[0].conditions[0].value, null)
@@ -386,7 +393,7 @@ for (const kind of ['catalog', 'evidence']) for (const action of ['edit', 'add',
   const pending = deferred(); const e = await ready(); const s = e.state
   await s.runQuery()
   let running
-  if (kind === 'catalog') { e.api.getReverseTraceCatalog = () => pending.promise; running = s.loadCatalog() }
+  if (kind === 'catalog') { e.api.getReverseTraceSearchCatalog = () => pending.promise; running = s.loadCatalog() }
   else { e.api.getReverseTraceEvidence = () => pending.promise; running = s.loadEvidence('200') }
   if (action === 'edit') {
     if (!s.conditions.value.length) s.addConditionFromItem(item())
@@ -397,8 +404,8 @@ for (const kind of ['catalog', 'evidence']) for (const action of ['edit', 'add',
   if (action === 'reset') s.resetConditions()
   if (action === 'close') s.close()
   if (action === 'unmount') e.unmount()
-  if (action === 'anchor') { e.api.getReverseTraceCatalog = async () => catalog([], { anchorBatchExecutionId: '101' }); e.props.anchorBatchExecutionId = '101' }
-  if (action === 'scope') { e.api.getReverseTraceCatalog = async () => catalog([]); s.releaseApprovedTime.value = ['2026-01-01', '2026-02-01'] }
+  if (action === 'anchor') { e.api.getReverseTraceSearchCatalog = async () => catalog([], { anchorBatchExecutionId: '101' }); e.props.anchorBatchExecutionId = '101' }
+  if (action === 'scope') { e.api.getReverseTraceSearchCatalog = async () => catalog([]); s.releaseApprovedTime.value = ['2026-01-01', '2026-02-01'] }
   const keepsCatalog = kind === 'catalog' && ['edit', 'add', 'remove', 'reset'].includes(action)
   const draft = copy(s.conditions.value)
   await flush()
@@ -438,7 +445,7 @@ for (const changed of ['user', 'tenant', 'visit-tenant', 'permission', 'version'
   if (changed === 'tenant') e.identity.tenantId = 2
   if (changed === 'visit-tenant') e.identity.visitTenantId = 2
   if (changed === 'permission') e.identity.permissions.clear()
-  if (changed === 'version') e.api.getReverseTraceCatalog = async () => catalog([item()], { catalogVersion: 'v2' })
+  if (changed === 'version') e.api.getReverseTraceSearchCatalog = async () => catalog([item()], { catalogVersion: 'v2' })
   const m = e.mount(panelFile, { visible: true, restoreKey: key }); await flush()
   assert.equal(m.state.queryResponse.value, undefined); assert.match(m.state.blockedReason.value, /重新查询/)
   m.unmount()
@@ -485,7 +492,7 @@ for (const source of ['catalog', 'query', 'evidence']) test(`server 403 from ${s
   const denied = Object.assign(new Error('没有该操作权限'), { code: 403 })
   let deniedCalls = 0
   const reject = async () => { deniedCalls++; throw denied }
-  if (source === 'catalog') { e.api.getReverseTraceCatalog = reject; await s.loadCategory('EQUIPMENT') }
+  if (source === 'catalog') { e.api.getReverseTraceSearchCatalog = reject; await s.loadCatalog() }
   if (source === 'query') { e.api.queryReverseTrace = reject; await s.runQuery() }
   if (source === 'evidence') { e.api.getReverseTraceEvidence = reject; await s.loadEvidence('200') }
   assert.equal(s.authorized.value, false)
@@ -493,12 +500,12 @@ for (const source of ['catalog', 'query', 'evidence']) test(`server 403 from ${s
   assert.equal(s.queryResponse.value, undefined); assert.equal(s.evidenceResponse.value, undefined)
   assert.equal(s.successfulQuery.value, undefined); assert.equal(s.saveState(), undefined)
   assert.match(s.blockedReason.value, /权限.*重新登录/)
-  await s.runQuery(); await s.loadEvidence('200'); await s.loadCategory('MATERIAL'); await s.loadCatalog()
+  await s.runQuery(); await s.loadEvidence('200'); await s.loadCatalog()
   assert.equal(deniedCalls, 1, 'known permission denial blocks subsequent requests')
   s.close(); e.props.visible = false; await flush(); e.props.visible = true; await flush()
   assert.equal(s.conditions.value.length, 0); assert.equal(s.authorized.value, false)
   e.unmount()
-  e.api.getReverseTraceCatalog = async () => catalog([item(1), item(2)])
+  e.api.getReverseTraceSearchCatalog = async () => catalog([item(1), item(2)])
   for (const key of keys) {
     const back = e.mount(panelFile, { visible: true, restoreKey: key }); await flush()
     assert.equal(back.state.queryResponse.value, undefined)
@@ -567,7 +574,7 @@ for (const source of ['non-released', 'missing-chain', 'missing-adapter']) test(
 })
 test('null catalog total without formal blocked semantics remains an error', async () => {
   const e = environment({ catalog: () => catalog([], { total: null }) }); const m = e.mount(panelFile, { visible: true }); await flush()
-  assert.equal(m.state.catalog.value, undefined); assert.match(m.state.categoryErrors.value.FIELD, /总数/)
+  assert.equal(m.state.catalog.value, undefined); assert.match(m.state.catalogError.value, /未完整读取/)
   assert.equal(m.state.conditions.value.length, 0); m.unmount()
 })
 test('compiled drawer template captures actual parent body scroll events', async () => {

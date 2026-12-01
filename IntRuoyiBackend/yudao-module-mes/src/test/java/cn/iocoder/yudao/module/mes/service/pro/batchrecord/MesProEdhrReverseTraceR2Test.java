@@ -111,6 +111,7 @@ class MesProEdhrReverseTraceR2Test {
             if (category == Category.FIELD) continue;
             var empty = mock(MesProEdhrReverseTraceSourceAdapter.class);
             when(empty.category()).thenReturn(category);
+            when(empty.newReadSession()).thenReturn(empty);
             when(empty.readCatalog(any())).thenReturn(new MesProEdhrReverseTraceSourceAdapter.CatalogResult(
                     "empty-v1", "empty-" + category, "NO_RECORDED_FACT", "NO_RECORDED_FACT", "No recorded facts", List.of()));
             adapters.add(empty);

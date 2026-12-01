@@ -35,6 +35,12 @@ final class MesProEdhrReverseTraceTestFixtureAdapter implements MesProEdhrRevers
     }
 
     @Override
+    public MesProEdhrReverseTraceSourceAdapter newReadSession() {
+        // This fixture has no persisted reads or mutable cache.
+        return this;
+    }
+
+    @Override
     public boolean supports(String evidenceKey) {
         return fixtureKey().equals(evidenceKey);
     }

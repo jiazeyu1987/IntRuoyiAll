@@ -38,6 +38,34 @@ import static org.mockito.Mockito.when;
 /** Actual adapter over hashed formal receipts; no database or live business writes. */
 class MesProEdhrFormalReverseTraceCatalogOccurrenceTest {
 
+    @Test
+    void requestSessionReadsEvidenceOnceAndNextRequestRevalidatesPersistedSource() {
+        var fixture = new Fixture(materialPayload(2));
+        var reader = fixture.adapter.newReadSession();
+        var catalog = reader.readCatalog(fixture.batch);
+        var item = catalog.items().get(0);
+        var condition = new Condition().setConditionId("C1").setEvidenceKey(item.getEvidenceKey())
+                .setSourceView(item.getSourceView()).setQualifiers(item.getQualifiers()).setOperator("EQ").setValue(32);
+        assertSame(catalog, reader.readCatalog(fixture.batch));
+        assertTrue(reader.evaluate(fixture.batch, List.of(condition)).matches().get(0).matched());
+        assertEquals(1, reader.readEvidence(fixture.batch, List.of(condition)).items().size());
+        org.mockito.Mockito.verify(fixture.originMapper, org.mockito.Mockito.times(1)).selectListByBatchExecutionId(fixture.batch.getId());
+        org.mockito.Mockito.verify(fixture.receiptMapper, org.mockito.Mockito.times(1)).selectByIdAndTenantId(8101L, 1L);
+        org.mockito.Mockito.verify(fixture.traceMapper, org.mockito.Mockito.times(1)).selectListByBatchExecutionId(fixture.batch.getId());
+
+        when(fixture.traceMapper.selectListByBatchExecutionId(fixture.batch.getId())).thenReturn(List.of());
+        assertThrows(IllegalStateException.class, () -> fixture.adapter.newReadSession().readCatalog(fixture.batch));
+    }
+
+    @Test
+    void requestSessionCannotReuseSameBatchIdAcrossTenants() {
+        var fixture = new Fixture(materialPayload(2));
+        var reader = fixture.adapter.newReadSession();
+        reader.readCatalog(fixture.batch);
+        var otherTenant = new MesProEdhrBatchExecutionDO().setId(fixture.batch.getId()).setTenantId(2L);
+        assertThrows(IllegalStateException.class, () -> reader.readCatalog(otherTenant));
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {2, 8})
     void materialAtomsProduceOneOccurrenceEachAndFlattenedSummaryProducesNone(int materialCount) {
@@ -219,12 +247,12 @@ class MesProEdhrFormalReverseTraceCatalogOccurrenceTest {
                 .setWorkOrderId(1001L).setRouteId(2001L).setRouteVersionId(2002L).setAggregateHash("batch-hash")
                 .setTenantId(1L);
         final MesProEdhrFormalReverseTraceAdapter adapter;
+        final MesProEdhrBatchExecutionOriginMapper originMapper = mock(MesProEdhrBatchExecutionOriginMapper.class);
+        final MesProEdhrBatchExecutionTraceLinkMapper traceMapper = mock(MesProEdhrBatchExecutionTraceLinkMapper.class);
+        final MesProcessPoolActiveOrderCompletionReceiptMapper receiptMapper = mock(MesProcessPoolActiveOrderCompletionReceiptMapper.class);
 
         Fixture(JSONObject... payloads) {
             batch.setUpdateTime(LocalDateTime.of(2026, 10, 4, 11, 0));
-            var originMapper = mock(MesProEdhrBatchExecutionOriginMapper.class);
-            var traceMapper = mock(MesProEdhrBatchExecutionTraceLinkMapper.class);
-            var receiptMapper = mock(MesProcessPoolActiveOrderCompletionReceiptMapper.class);
             List<JSONObject> events = new ArrayList<>();
             List<Map<String, Object>> allocations = new ArrayList<>();
             List<Map<String, Object>> reviews = new ArrayList<>();

@@ -86,10 +86,9 @@
           </el-option>
         </el-select>
         <small class="batch-reverse-trace-panel__context">所有条件在此搜索；多个条件同时满足（&amp;）。点击已选标签可修改比较方式和值，最多 10 条。</small>
-        <small v-if="catalogLoading" role="status">正在读取全部类别，已读取 {{ loadedCategoryCount }}/6 类…</small>
+        <small v-if="catalogLoading" role="status">正在读取搜索条件…</small>
         <template v-for="category in categories" :key="category">
-          <el-alert v-if="categoryErrors[category] || categoryStatus(category)?.status === 'BLOCKED'" :title="categoryLabels[category] + '：' + (categoryErrors[category] || categoryStatus(category)?.reason || '来源不可用')" type="error" :closable="false" show-icon />
-          <el-button v-if="categoryErrors[category]" @click="loadCategory(category)">重试加载{{ categoryLabels[category] }}</el-button>
+          <el-alert v-if="categoryStatus(category)?.status === 'BLOCKED'" :title="categoryLabels[category] + '：' + (categoryStatus(category)?.reason || '来源不可用')" type="error" :closable="false" show-icon />
         </template>
       </div>
 
@@ -231,7 +230,7 @@ import {
 } from '../reverseTraceState'
 
 import {
-  getReverseTraceCatalog,
+  getReverseTraceSearchCatalog,
   getReverseTraceEvidence,
   queryReverseTrace,
   type ReverseTraceCatalogItem,
@@ -271,10 +270,9 @@ const categoryLabels: Record<ReverseTraceCategory, string> = {
   MATERIAL: '物料批次'
 }
 
-type CatalogResponse = Awaited<ReturnType<typeof getReverseTraceCatalog>>
+type CatalogResponse = Awaited<ReturnType<typeof getReverseTraceSearchCatalog>>
 const categoryCatalogs = ref<Partial<Record<ReverseTraceCategory, CatalogResponse>>>({})
 const categoryLoading = ref<Partial<Record<ReverseTraceCategory, boolean>>>({})
-const categoryErrors = ref<Partial<Record<ReverseTraceCategory, string>>>({})
 const catalogVersion = ref('')
 const querying = ref(false)
 const loadingEvidence = ref(false)
@@ -309,7 +307,7 @@ let evidenceSequence = 0
 let settingConditions = false
 let rememberedKey: string | undefined
 let catalogGeneration = 0
-const categoryRequests = new Map<ReverseTraceCategory, Promise<boolean>>()
+
 const drawerBody = () => panelBody.value?.closest<HTMLElement>('.el-drawer__body')
 const rememberScroll = () => { scrollTop.value = drawerBody()?.scrollTop ?? 0 }
 const restoreScroll = () => { const body = drawerBody(); if (body) body.scrollTop = scrollTop.value }
@@ -322,7 +320,6 @@ const targetScope = computed<ReverseTraceTargetScope>(() => ({
 
 const searchText = ref('')
 const catalogLoading = computed(() => categories.some(category => categoryLoading.value[category]))
-const loadedCategoryCount = computed(() => Object.keys(categoryCatalogs.value).length)
 const selectedItemKeys = computed(() => conditions.value.map(row => itemKey(row.item)))
 const catalogItemLabel = (item: ReverseTraceCatalogItem) =>
   `${categoryLabels[item.category]} · ${item.label || item.evidenceKey}：${item.savedValue ?? '已记录'}${item.unit ? ' ' + item.unit : ''}`
@@ -442,7 +439,6 @@ const invalidate = () => {
   requestSequence.value++
   catalogGeneration++
   categoryLoading.value = {}
-  categoryRequests.clear()
   invalidateResults()
 }
 const current = (sequence: number, owner: string) => sequence === requestSequence.value && !!owner && owner === reverseTraceIdentity()
@@ -457,7 +453,6 @@ const rejectRevokedPermission = (error: unknown) => {
   conditions.value = []
   settingConditions = false
   categoryCatalogs.value = {}
-  categoryErrors.value = {}
   catalogVersion.value = ''
   catalogError.value = '当前反查权限已失效，请重新登录后再查询。'
   blockedReason.value = catalogError.value
@@ -552,78 +547,57 @@ const revalidateConditions = () => {
   settingConditions = previous
 }
 
-const loadCategory = (category: ReverseTraceCategory): Promise<boolean> => {
-  if (!authorized.value) return Promise.resolve(false)
-  if (categoryRequests.has(category)) return categoryRequests.get(category)!
-  if (categoryCatalogs.value[category]) return Promise.resolve(true)
+const loadCategories = async (): Promise<boolean> => {
   const generation = catalogGeneration
   const owner = reverseTraceIdentity()
   const anchor = props.anchorBatchExecutionId
   const scope = copyReverseTraceState(targetScope.value)
   const isCurrent = () => generation === catalogGeneration && !!owner && owner === reverseTraceIdentity()
     && anchor === props.anchorBatchExecutionId
-  if (!owner || !anchor || !categories.includes(category)) return Promise.resolve(false)
-  categoryLoading.value[category] = true
-  delete categoryErrors.value[category]
-  const running = (async () => {
-    try {
-      let firstPage: CatalogResponse | undefined
-      const items: ReverseTraceCatalogItem[] = []
-      const seen = new Set<string>()
-      for (let pageNo = 1; ; pageNo++) {
-        const page = await getReverseTraceCatalog({ anchorBatchExecutionId: anchor, targetScope: scope, category, pageNo, pageSize: 100 })
-        if (!isCurrent()) return false
-        if (page.anchorBatchExecutionId !== anchor || !Array.isArray(page.items) || !Array.isArray(page.categories)
-          || page.categories.length !== 1 || page.categories[0].category !== category
-          || page.items.some(item => item.category !== category)) throw new Error('反查目录缺少完整身份或本类别信息。')
-        const status = page.categories[0]
-        if (!['AVAILABLE', 'BLOCKED', 'NO_RECORDED_FACT', 'NOT_APPLICABLE'].includes(status.status)) throw new Error('反查目录类别状态无效。')
-        if (page.catalogVersion) {
-          if (catalogVersion.value && catalogVersion.value !== page.catalogVersion) {
-            catalogError.value = '反查目录跨类别版本已变化，请重新加载全部所选类别。'
-            invalidateResults()
-            throw new Error(catalogError.value)
-          }
-          catalogVersion.value = page.catalogVersion
-        }
-        if (page.total == null && page.items.length === 0 && status.status === 'BLOCKED'
-          && status.reasonCode?.trim() && status.reason?.trim()) {
-          if (firstPage) throw new Error('反查目录分页来源已阻断，请重新加载本类别。')
-          categoryCatalogs.value[category] = page
-          revalidateConditions()
-          return true
-        }
-        if (!page.catalogVersion || !Number.isSafeInteger(page.total) || page.total! < 0) throw new Error('反查目录缺少完整版本、身份或总数。')
-        if (status.status !== 'AVAILABLE' && (page.items.length || page.total !== 0)) throw new Error('反查目录来源状态与记录不一致。')
-        if (firstPage && (firstPage.catalogVersion !== page.catalogVersion || firstPage.total !== page.total
-          || JSON.stringify(firstPage.categories) !== JSON.stringify(page.categories))) throw new Error('反查目录版本、状态或总数已变化，请重新加载本类别。')
-        firstPage ||= page
-        if (page.items.length !== Math.min(100, page.total! - items.length)) throw new Error('反查目录分页不完整，请重新加载本类别。')
-        for (const item of page.items) {
-          const key = itemKey(item)
-          if (seen.has(key)) throw new Error('反查目录分页包含重复记录，请重新加载本类别。')
-          seen.add(key)
-        }
-        items.push(...page.items)
-        if (items.length === page.total) {
-          categoryCatalogs.value[category] = { ...firstPage, items }
-          revalidateConditions()
-          return true
-        }
+  if (!authorized.value || !owner || !anchor) return false
+  categories.forEach(category => { categoryLoading.value[category] = true })
+  try {
+    const response = await getReverseTraceSearchCatalog({ anchorBatchExecutionId: anchor, targetScope: scope })
+    if (!isCurrent()) return false
+    if (response.anchorBatchExecutionId !== anchor || !Array.isArray(response.items) || !Array.isArray(response.categories)
+      || response.categories.length !== categories.length
+      || new Set(response.categories.map(status => status.category)).size !== categories.length
+      || response.categories.some(status => !categories.includes(status.category)
+        || !['AVAILABLE', 'BLOCKED', 'NO_RECORDED_FACT', 'NOT_APPLICABLE'].includes(status.status))
+      || response.items.some(item => !categories.includes(item.category))) throw new Error('反查目录缺少完整身份或类别信息。')
+    const allBlocked = response.categories.every(status => status.status === 'BLOCKED')
+    if (allBlocked) {
+      if (response.total !== null || response.items.length || response.categories.some(status => !status.reasonCode?.trim() || !status.reason?.trim())) {
+        throw new Error('反查目录阻断信息不完整。')
       }
-    } catch (errorValue) {
-      if (!isCurrent()) return false
-      if (rejectRevokedPermission(errorValue)) return false
-      delete categoryCatalogs.value[category]
-      categoryErrors.value[category] = errorValue instanceof Error ? errorValue.message : '反查目录加载失败，请检查接口和权限。'
-      invalidateResults()
-      return false
-    } finally {
-      if (isCurrent()) { categoryLoading.value[category] = false; categoryRequests.delete(category) }
+    } else if (!response.catalogVersion || !Number.isSafeInteger(response.total) || response.total! < 0
+      || response.items.length !== response.total) throw new Error('反查目录未完整读取，请重新加载。')
+    const seen = new Set<string>()
+    for (const item of response.items) {
+      const key = itemKey(item)
+      if (seen.has(key)) throw new Error('反查目录包含重复记录，请重新加载。')
+      seen.add(key)
     }
-  })()
-  categoryRequests.set(category, running)
-  return running
+    const loaded: Partial<Record<ReverseTraceCategory, CatalogResponse>> = {}
+    for (const status of response.categories) {
+      const items = response.items.filter(item => item.category === status.category)
+      if (status.status !== 'AVAILABLE' && items.length) throw new Error('反查目录来源状态与记录不一致。')
+      if (status.status === 'BLOCKED' && (!status.reasonCode?.trim() || !status.reason?.trim())) throw new Error('反查目录阻断信息不完整。')
+      loaded[status.category] = { ...response, categories: [status], items, total: status.status === 'BLOCKED' ? null : items.length }
+    }
+    catalogVersion.value = response.catalogVersion || ''
+    categoryCatalogs.value = loaded
+    revalidateConditions()
+    return true
+  } catch (errorValue) {
+    if (!isCurrent()) return false
+    if (rejectRevokedPermission(errorValue)) return false
+    catalogError.value = errorValue instanceof Error ? errorValue.message : '反查目录加载失败，请检查接口和权限。'
+    invalidateResults()
+    return false
+  } finally {
+    if (isCurrent()) categories.forEach(category => { categoryLoading.value[category] = false })
+  }
 }
 
 const loadCatalog = async (saved?: ReverseTraceSavedState, preserve = true) => {
@@ -638,7 +612,6 @@ const loadCatalog = async (saved?: ReverseTraceSavedState, preserve = true) => {
   const draftRevision = conditionRevision
   const owner = reverseTraceIdentity()
   categoryCatalogs.value = {}
-  categoryErrors.value = {}
   catalogVersion.value = ''
   catalogError.value = ''
   if (!owner) { blockedReason.value = '当前身份或权限不可用，请重新查询。'; return }
@@ -648,7 +621,7 @@ const loadCatalog = async (saved?: ReverseTraceSavedState, preserve = true) => {
   blockedReason.value = ''
   clearResults()
   dirty.value = preserve || !!saved
-  await Promise.all(categories.map(loadCategory))
+  await loadCategories()
   if (generation !== catalogGeneration || owner !== reverseTraceIdentity()) return
     if (saved?.anchorBatchExecutionId === anchor && draftRevision === conditionRevision && conditions.value.every(row => !!categoryCatalogs.value[row.category]) && !catalogError.value) {
       await restoreState(saved)

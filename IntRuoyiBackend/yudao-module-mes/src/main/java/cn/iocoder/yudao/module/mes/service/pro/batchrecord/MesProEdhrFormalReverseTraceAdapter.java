@@ -69,6 +69,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSSSSS"),
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
     private final Window window;
+    private final ReadSession session;
     private final Category category;
     private final MesProBatchRecordExecutionMapper executionMapper;
     private final MesProEdhrBatchExecutionOriginMapper originMapper;
@@ -96,6 +97,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
                                         MesProEdhrReleaseTransactionMapper releaseTransactionMapper,
                                         MesProcessPoolActiveOrderCompletionReceiptMapper completionReceiptMapper) {
         this.window = null;
+        this.session = null;
         this.category = Objects.requireNonNull(category);
         this.executionMapper = executionMapper;
         this.originMapper = originMapper;
@@ -113,6 +115,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
 
     private MesProEdhrFormalReverseTraceAdapter(MesProEdhrFormalReverseTraceAdapter source, Window window, Category category) {
         this.window = window;
+        this.session = new ReadSession();
         this.category = category;
         this.executionMapper = source.executionMapper;
         this.originMapper = source.originMapper;
@@ -126,6 +129,20 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
         this.releaseApplicationMapper = source.releaseApplicationMapper;
         this.releaseTransactionMapper = source.releaseTransactionMapper;
         this.completionReceiptMapper = source.completionReceiptMapper;
+    }
+
+    private static final class ReadSession {
+        Long tenantId;
+        final Map<Long, List<Fact>> facts = new LinkedHashMap<>();
+        final Map<Long, CatalogResult> catalogs = new LinkedHashMap<>();
+        final Map<Long, JSONObject> snapshots = new LinkedHashMap<>();
+        final Map<Long, List<MesProEdhrBatchExecutionOriginDO>> origins = new LinkedHashMap<>();
+        final Map<Long, MesProcessPoolActiveOrderCompletionReceiptDO> receipts = new LinkedHashMap<>();
+    }
+
+    @Override
+    public MesProEdhrReverseTraceSourceAdapter newReadSession() {
+        return new MesProEdhrFormalReverseTraceAdapter(this, null, category);
     }
 
     /** Request-local bounded read set. Never retained by the singleton adapter. */
@@ -270,7 +287,10 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
     }
 
     private MesProcessPoolActiveOrderCompletionReceiptDO readReceipt(Long id, Long tenantId) {
-        return window == null ? completionReceiptMapper.selectByIdAndTenantId(id, tenantId) : window.receipts.get(id);
+        if (window != null) return window.receipts.get(id);
+        if (session == null) return completionReceiptMapper.selectByIdAndTenantId(id, tenantId);
+        if (!session.receipts.containsKey(id)) session.receipts.put(id, completionReceiptMapper.selectByIdAndTenantId(id, tenantId));
+        return session.receipts.get(id);
     }
 
     @Override public Category category() { return category; }
@@ -284,6 +304,12 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
 
     @Override
     public CatalogResult readCatalog(MesProEdhrBatchExecutionDO batch) {
+        checkSessionOwner(batch);
+        if (session == null || batch == null || batch.getId() == null) return readUncachedCatalog(batch);
+        return session.catalogs.computeIfAbsent(batch.getId(), ignored -> readUncachedCatalog(batch));
+    }
+
+    private CatalogResult readUncachedCatalog(MesProEdhrBatchExecutionDO batch) {
         if (batch == null || batch.getId() == null) {
             return new CatalogResult(null, null, "SOURCE_MISSING", "SOURCE_MISSING", "批次来源身份缺失", List.of());
         }
@@ -303,6 +329,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
 
     @Override
     public EvaluationResult evaluate(MesProEdhrBatchExecutionDO batch, List<Condition> conditions) {
+        checkSessionOwner(batch);
         List<Fact> facts = readFacts(batch);
         List<ConditionMatch> matches = conditions.stream().map(condition -> {
             Fact fact = facts.stream().filter(item -> Objects.equals(item.item().getEvidenceKey(), condition.getEvidenceKey()))
@@ -315,6 +342,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
 
     @Override
     public EvidenceResult readEvidence(MesProEdhrBatchExecutionDO batch, List<Condition> conditions) {
+        checkSessionOwner(batch);
         List<Fact> facts = readFacts(batch);
         List<EvidenceItem> items = new ArrayList<>();
         for (Condition condition : conditions) {
@@ -365,7 +393,19 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
         return new ValidationResult(true, null, null);
     }
 
+    private void checkSessionOwner(MesProEdhrBatchExecutionDO batch) {
+        if (session == null) return;
+        if (batch == null || batch.getTenantId() == null) throw sourceMissing("读取会话租户身份缺失");
+        if (session.tenantId == null) session.tenantId = batch.getTenantId();
+        else if (!Objects.equals(session.tenantId, batch.getTenantId())) throw sourceConflict("读取会话批次租户不一致");
+    }
+
     private List<Fact> readFacts(MesProEdhrBatchExecutionDO batch) {
+        if (session == null) return loadFacts(batch);
+        return session.facts.computeIfAbsent(batch.getId(), ignored -> loadFacts(batch));
+    }
+
+    private List<Fact> loadFacts(MesProEdhrBatchExecutionDO batch) {
         return switch (category) {
             case FIELD -> readFieldFacts(batch);
             case PARAMETER, EQUIPMENT, PERSON -> readEventFacts(batch);
@@ -1246,6 +1286,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
             throw sourceMissing("批次或租户身份缺失");
         }
         if (window != null && window.snapshots.containsKey(batch.getId())) return window.snapshots.get(batch.getId());
+        if (session != null && session.snapshots.containsKey(batch.getId())) return session.snapshots.get(batch.getId());
         MesProEdhrBatchExecutionOriginDO origin = resolveOrigin(batch);
         if (origin == null || origin.getCompletionBackfillReceiptId() == null) {
             throw sourceMissing("完工正式来源回执缺失");
@@ -1260,6 +1301,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
         MesProEdhrReverseTraceReceiptValidator.validate(batch, origin, receipt);
         JSONObject snapshot = parseJsonObject(receipt.getFormalSourceSnapshotJson(), "完工正式来源快照JSON");
         if (window != null) window.snapshots.put(batch.getId(), snapshot);
+        if (session != null) session.snapshots.put(batch.getId(), snapshot);
         return snapshot;
     }
 
@@ -1330,7 +1372,10 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
     }
 
     private MesProEdhrBatchExecutionOriginDO resolveOrigin(MesProEdhrBatchExecutionDO batch) {
-        List<MesProEdhrBatchExecutionOriginDO> origins = window == null ? originMapper.selectListByBatchExecutionId(batch.getId()) : window.origins.get(batch.getId());
+        List<MesProEdhrBatchExecutionOriginDO> origins;
+        if (window != null) origins = window.origins.get(batch.getId());
+        else if (session != null) origins = session.origins.computeIfAbsent(batch.getId(), originMapper::selectListByBatchExecutionId);
+        else origins = originMapper.selectListByBatchExecutionId(batch.getId());
         if (origins == null) {
             throw new IllegalStateException("SOURCE_MISSING: 批次正式来源查询返回空结果");
         }
