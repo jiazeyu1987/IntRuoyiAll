@@ -34,11 +34,9 @@
         <section v-if="restartUpload" v-show="restartTab === 'overview'" class="restart-upload__section">
           <h2>提交范围</h2>
           <slot name="restart-scope" :busy="busy || submitted || loading" :attributes="snapshot.actual" ></slot>
-          <details class="restart-upload__attributes">
-            <summary>申请属性：{{ restartAttributeSummary }} · 修改</summary>
-            <ProjectAttributesFields :model-value="snapshot.actual" :readonly="busy || submitted" @update:model-value="updateActual" />
-            <el-button :disabled="busy || submitted" link type="primary" @click="restoreAttributes">恢复草稿原始属性</el-button>
-          </details>
+          <ProjectApplicationAttributes action="UPLOAD" collapsible :saved-snapshot="snapshot"
+            :readonly="busy || submitted" :restore-saved-defaults="restoreAttributes"
+            @change="updateActual($event.actual)" />
         </section>
         <section v-if="restartUpload" v-show="restartTab === 'overview'" class="restart-upload__section">
           <h2>文件信息</h2>
@@ -101,8 +99,14 @@
           <el-form-item label="批准人">
             <div>
               {{ approverNames }}
-              <div v-for="group in approvalGroups" :key="group.sourceNodeId" data-testid="dcc-application-approval-rule-group">原批准组 {{ group.sourceNodeId }}：{{ group.summary }}</div>
-              <div v-for="(limitation, index) in approvalCapabilityLimitations" :key="index">运行能力说明：{{ limitation }}</div>
+              <el-popover placement="bottom" :width="560" :popper-style="{ maxWidth: 'calc(100vw - 32px)' }" trigger="click">
+                <template #reference><el-button link type="primary">查看详情</el-button></template>
+                <div class="application-approval-details">
+                  <p>{{ approvalRule }}</p>
+                  <div v-for="group in approvalGroups" :key="group.sourceNodeId" data-testid="dcc-application-approval-rule-group">原批准组 {{ group.sourceNodeId }}：{{ group.summary }}</div>
+                  <div v-for="(limitation, index) in approvalCapabilityLimitations" :key="index">运行能力说明：{{ limitation }}</div>
+                </div>
+              </el-popover>
             </div>
           </el-form-item>
           <el-form-item label="培训"
@@ -142,10 +146,6 @@
           >
         </template>
       </template>
-      <section v-if="restartUpload" v-show="restartTab === 'body'" class="restart-upload__section">
-        <h2>正文与附件</h2>
-        <slot name="restart-body" :busy="busy || submitted || loading" ></slot>
-      </section>
       <section v-if="restartUpload && restartTab === 'application'" class="restart-upload__section">
         <h2>原申请与审批</h2>
         <slot name="restart-history" :source="restartSource" ></slot>
@@ -188,8 +188,9 @@
           </template>
         </DccRevisionPanel>
       </div>
-      <aside v-if="restartUpload" class="restart-upload__preview" aria-label="文件上传与预览">
-        <h2>文件上传与预览</h2>
+      <aside v-if="restartUpload" class="restart-upload__preview" aria-label="正文与附件">
+        <h2>正文与附件</h2>
+        <p class="restart-upload__body-hint">已保留原申请的正文与附件，请核对后重新提交。</p>
         <div class="restart-upload__file">
           <Icon icon="ep:document" :size="30" />
           <div><strong>{{ file.sourceOriginalFileName || file.fileName || file.title }}</strong>
@@ -293,6 +294,7 @@ import { signoffIdentity, normalizeSignoffDepartments, normalizeDraftSignoffDepa
   signoffDepartmentOptions, approvalUserOptions, resolvedUploadApprovers } from '../upload/signoff-departments'
 import type { UploadApprovalAccount, UploadApprovalGroup } from '../upload/signoff-departments'
 import ProjectAttributesFields from '../project-attributes/ProjectAttributesFields.vue'
+import ProjectApplicationAttributes from '../project-attributes/ProjectApplicationAttributes.vue'
 import {
   validateAttributes,
   type AttributeSnapshot,
@@ -313,7 +315,7 @@ const opened = ref(false),
   busy = ref(false),
   error = ref('')
 const restartTabs = [
-  { value: 'overview', label: '文件概览' }, { value: 'body', label: '正文与附件' },
+  { value: 'overview', label: '文件概览' },
   { value: 'application', label: '申请与审批' }, { value: 'relations', label: '关联文件' }
 ]
 const restartTab = ref('overview'), restartChecksVisible = ref(false)
@@ -343,13 +345,6 @@ const isPublicMatrixExecution = (value: unknown) => value === 'PUBLIC_MATRIX_NAT
 const snapshot = ref<PanelSnapshot>(),
   selectedApplicationFile = ref<ControlledFileVO>(),
   revisionOptions = ref<ControlledFileRevisionOptions>()
-const restartAttributeSummary = computed(() => {
-  const actual = snapshot.value?.actual
-  if (!actual) return '尚未读取'
-  if (actual.libraryScope) return actual.libraryScope === 'QMS' ? 'QMS 文件' : '通用文件'
-  const identity = (value?: string) => value === 'Y' ? '是' : value === 'N' ? '否' : value === 'NA' ? '不适用' : '未记录'
-  return `目标市场 ${actual.targetMarkets.join('、')} · 注册人 ${identity(actual.licenseHolder)} · 生产方 ${identity(actual.actualManufacturer)} · 文件转移 ${identity(actual.documentTransfer)}`
-})
 const preparationBlockers = ref<string[]>([])
 const effectiveMode = ref<WorkingApplicationSelection['effectiveMode']>(null), effectiveDate = ref<string | null>(null),
   needTraining = ref<boolean | undefined>(false),
@@ -1268,8 +1263,9 @@ onMounted(async () => {
 .restart-upload h2 { margin: 0 0 12px; font-size: 18px; font-weight: 700; }
 .restart-upload__section { margin-bottom: 16px; }
 .restart-upload__section > h2 { padding: 6px 12px; background: #e8f0f4; border-radius: 4px; }
-.restart-upload__attributes { padding: 8px 12px; margin-top: 8px; border-radius: 4px; background: #f0f6f7; }
-.restart-upload__attributes summary { margin-bottom: 8px; cursor: pointer; color: var(--restart-accent); }
+.application-approval-details { max-height: 55vh; overflow: auto; overflow-wrap: anywhere; }
+.application-approval-details > div { margin-top: 8px; }
+.restart-upload__body-hint { margin: 0; font-size: 13px; color: var(--el-text-color-secondary); }
 .restart-upload__main :deep(.el-select) { width: 100%; }
 .restart-upload__main :deep(.el-form-item) { margin-bottom: 12px; }
 .restart-upload__preview { display: flex; flex-direction: column; gap: 12px; }

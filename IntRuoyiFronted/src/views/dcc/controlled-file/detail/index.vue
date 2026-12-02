@@ -161,10 +161,6 @@
         </dl>
         <el-button v-if="canEditMetadata" link type="primary" :disabled="busy" @click="openMetadataDialog">修改基础信息</el-button>
       </template>
-      <template #restart-body>
-        <el-alert title="正文和附件已从原申请保留。此重新申请流程使用已有正文和附件，不通过检出、检入另建版本。" type="info" :closable="false" />
-        <ControlledFileAttachments :file="fileDetail" :body-read-context="detailBodyPreviewState.context" :context-error="detailBodyPreviewState.error" compact />
-      </template>
       <template #restart-preview>
         <el-alert v-if="detailBodyPreviewState.error" :title="detailBodyPreviewState.error" type="error" :closable="false" />
         <ReviewDocumentPreview :controlled-file-id="controlledFileId" :source="detailBodyPreviewState.source"
@@ -180,7 +176,15 @@
           :file="fileDetail" :read-authority="readDetailAuthority" :body-read-context="detailBodyPreviewState.context" :allow-edit="false" />
       </template>
     </DetailApplicationPanel>
-    <div v-if="!isRejectedUploadApplicationPage" class="dcc-detail-layout" :class="{ 'dcc-review-layout': isApprovalUploadHandlingPage }">
+    <ContentWrap v-if="restartUploadEntryRequested && !isRejectedUploadApplicationPage" class="dcc-detail-surface">
+      <h1 class="text-24px font-700">受控文件提交</h1>
+      <el-alert :title="restartUploadEntryBlocker" type="warning" :closable="false" show-icon />
+      <p>原申请及驳回记录保留。请从原申请进入重新发起，系统会核对并打开本次申请工作稿。</p>
+      <el-button v-if="canOpenRejectedUploadRestart" type="primary" :loading="applicationRestartLoading"
+        @click="restartCurrentApplication()">打开本次重新申请</el-button>
+      <el-button @click="router.back()">返回</el-button>
+    </ContentWrap>
+    <div v-if="!isRejectedUploadApplicationPage && !restartUploadEntryRequested" class="dcc-detail-layout" :class="{ 'dcc-review-layout': isApprovalUploadHandlingPage }">
     <template v-if="!useControlledDetailLayout">
 
     <ContentWrap class="dcc-detail-surface">
@@ -5847,6 +5851,27 @@ const isRejectedUploadApplicationPage = computed(() => {
     && showDetailManagementActions.value && !isExternalReviewProcess.value && canPrepareFileApplication.value
     && checkPermi(['dcc:controlled-file:submit', 'dcc:controlled-file:edit'])
 })
+const restartUploadEntryRequested = computed(() => route.query.management === '1' && route.query.restartApplication === '1'
+  && !route.query.revisionIntent && (!fileDetail.value || fileDetail.value.changeType === 'NEW'))
+const restartUploadEntryBlocker = computed(() => {
+  const file = fileDetail.value
+  if (accessExplanationError.value) return accessExplanationError.value
+  if (!file || !isWorkingBrowserDetailCurrent.value) return '正在核对本次申请文件，请稍候。'
+  if (!file.rejectedUploadApplicationId) return '当前文件未返回原驳回申请身份，无法打开重新申请表单。请从受控浏览的“重新发起本次申请”入口进入。'
+  if (file.status !== 'WORKING' || String(file.predecessorControlledFileId) !== String(file.rejectedUploadApplicationId))
+    return '当前打开的是原申请或原送审正文，不是驳回后生成的重新申请工作稿。'
+  if (!isCurrentFileRequester.value) return '仅原申请人可填写并重新提交本次申请。'
+  if (file.canEditFile !== true || !checkPermi(['dcc:controlled-file:submit', 'dcc:controlled-file:edit']))
+    return '当前账号缺少本文件编辑或提交权限，不能重新申请。'
+  if (fileChangesLocked.value) return '文件已检出，请先处理检出状态，再重新申请。'
+  if (pendingRevisions.value.length) return '已有变更申请正在办理，请先核对正在办理的申请。'
+  return '当前文件不满足重新申请条件，请返回原申请核对状态。'
+})
+const canOpenRejectedUploadRestart = computed(() => Boolean(fileDetail.value?.rejectedUploadApplicationId)
+  && rejectedUploadRestartOnly.value && isWorkingBrowserDetailCurrent.value && isCurrentFileRequester.value
+  && fileDetail.value?.canEditFile === true && !fileChangesLocked.value && !pendingRevisions.value.length
+  && showDetailManagementActions.value && !isExternalReviewProcess.value
+  && checkPermi(['dcc:controlled-file:submit', 'dcc:controlled-file:edit']))
 const applicationRestartLoading = ref(false)
 const restartCurrentApplication = async (intent?: RevisionIntent) => {
   if (fileChangesLocked.value) { message.warning('文件已检出，请先检入或撤销检出后再办理变更'); return }

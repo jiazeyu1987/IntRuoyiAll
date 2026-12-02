@@ -6,8 +6,8 @@ const vue = require('vue')
 const sfc = require('vue/compiler-sfc')
 const base = 'src/views/dcc/controlled-file/'
 const source = fs.readFileSync(base + 'project-attributes/ProjectApplicationAttributes.vue', 'utf8')
-function setup() {
-  const props = { action: 'UPLOAD', collapsible: true }
+function setup(overrides = {}) {
+  const props = { action: 'UPLOAD', collapsible: true, ...overrides }
   const stateExports = {}
   new Function('exports', ts.transpileModule(fs.readFileSync(base + 'project-attributes/state.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(stateExports)
   const defaults = { targetMarkets: ['CE'], licenseHolder: 'Y', actualManufacturer: 'N', documentTransfer: 'N' }
@@ -43,12 +43,33 @@ test('parent-confirmed project changes prompt once and restore still reads proje
   assert.equal(panel.state.actual.licenseHolder, 'Y')
 })
 test('affected Vue components compile their templates and scripts', () => {
-  for (const file of ['upload/index.vue', 'project-attributes/ProjectApplicationAttributes.vue', 'project-attributes/ProjectAttributesFields.vue']) {
+  for (const file of ['upload/index.vue', 'detail/DetailApplicationPanel.vue', 'project-attributes/ProjectApplicationAttributes.vue', 'project-attributes/ProjectAttributesFields.vue']) {
     const filename = base + file, { descriptor, errors } = sfc.parse(fs.readFileSync(filename, 'utf8'), { filename })
     assert.deepEqual(errors, [])
     const script = sfc.compileScript(descriptor, { id: file })
     const template = sfc.compileTemplate({ source: descriptor.template.content, filename, id: file, compilerOptions: { bindingMetadata: script.bindings } })
     assert.deepEqual(template.errors, [])
+  }
+})
+
+test('resubmission restores the saved draft through its handler and respects readonly', async () => {
+  let restored = 0
+  const restoreSavedDefaults = async () => { restored++ }
+  const result = setup({ restoreSavedDefaults })
+  await result.panel.restore()
+  assert.equal(restored, 1)
+  assert.equal(result.confirms, 0)
+  assert.equal(result.panel.state.actual, undefined)
+  await setup({ restoreSavedDefaults, readonly: true }).panel.restore()
+  assert.equal(restored, 1)
+})
+
+test('saved library attributes show scope without reading project-only fields', () => {
+  for (const libraryScope of ['QMS', 'GENERAL']) {
+    const { panel } = setup({ savedSnapshot: { projectId: '5', applicationType: 'UPLOAD',
+      defaultSource: { libraryScope }, actual: { libraryScope } } })
+    assert.equal(panel.state.error, '')
+    assert.equal(panel.summary.value, `${libraryScope === 'QMS' ? 'QMS 文件' : '通用文件'}，项目属性不适用`)
   }
 })
 
