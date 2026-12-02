@@ -86,7 +86,8 @@
           :readonly="busy || submitted"
           @update:model-value="updateActual"
         />
-        <el-button v-if="canEditSourceDraft" :disabled="busy || submitted" @click="saveAttributes">保存本次申请草稿</el-button>
+        <p v-if="canEditSourceDraft && needsBaselinePreparation">请先点击“为本次升版准备审批配置”并确认，再保存草稿。</p>
+        <el-button v-if="canEditSourceDraft" :disabled="busy || submitted || needsBaselinePreparation" @click="saveAttributes">保存本次申请草稿</el-button>
         <el-button v-if="selectedIntent !== 'REPLACEMENT'" :disabled="busy" @click="restoreAttributes"
           >恢复{{ working || selectedIterationId ? '草稿原始' : '项目当前' }}默认属性</el-button
         >
@@ -254,6 +255,7 @@ const applicationCustomMatrix = ref<ApplicationCustomMatrix | null>(null)
 const refreshCustomPanel = () => { void refreshPanelMatrix(false).then(() => { error.value = '' }).catch(cause => { error.value = cause instanceof Error ? cause.message : String(cause) }) }
 const approvalMatrixState = ref<UploadApprovalMatrixState>()
 const newActionPreparationEligible = ref(false), preparedNewActionBaseline = ref(false)
+const needsBaselinePreparation = computed(() => newActionPreparationEligible.value && !preparedNewActionBaseline.value)
 const newActionPreparationFacts = ref<WorkingApplicationAttributes>()
 const departmentChoiceMissing = ref(false)
 const departments = ref<Array<{ id: string; name: string }>>([]),
@@ -762,6 +764,7 @@ const updateActual = (value: ProjectAttributes) => {
 const departmentSelectionKey = (ids: Array<string | number> | null | undefined) =>
   JSON.stringify(ids == null ? ids : ids.map(signoffIdentity).sort())
 const saveAttributes = async () => {
+  if (needsBaselinePreparation.value) return
   if (selectedIntent.value === 'REPLACEMENT' || snapshotIntent.value === 'REPLACEMENT') { error.value = '独立换版申请不能保存或恢复原工作草稿'; return }
   if (!snapshot.value || busy.value || submitted.value) return
   const token = generation, selectionToken = selectionGeneration

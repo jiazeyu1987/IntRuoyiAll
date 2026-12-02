@@ -4,8 +4,8 @@
       <div class="office-navigation__group">
         <el-input v-model="searchQuery" size="small" aria-label="正文搜索关键词" placeholder="搜索正文" @keyup.enter="searchDocument(0)" />
         <el-button size="small" :disabled="!navigationReady || navigationBusy || !searchQuery.trim()" @click="searchDocument(0)">搜索</el-button>
-        <el-button size="small" :disabled="!navigationReady || navigationBusy || !matchCount" @click="searchDocument(matchIndex - 1)">上一处</el-button>
-        <el-button size="small" :disabled="!navigationReady || navigationBusy || !matchCount" @click="searchDocument(matchIndex + 1)">下一处</el-button>
+        <el-button size="small" :disabled="!hasCurrentMatches || navigationBusy" @click="searchDocument(matchIndex - 1)">上一处</el-button>
+        <el-button size="small" :disabled="!hasCurrentMatches || navigationBusy" @click="searchDocument(matchIndex + 1)">下一处</el-button>
         <span role="status">{{ navigationMessage }}</span>
       </div>
       <div class="office-navigation__group">
@@ -169,8 +169,10 @@ const matchIndex = ref(-1)
 const currentPage = ref(1)
 const pageCount = ref(0)
 const pageInput = ref('1')
-const navigationMessage = computed(() => !navigationReady.value ? '正文导航加载中' : searchedQuery.value
-  ? matchCount.value ? `第 ${matchIndex.value + 1} / ${matchCount.value} 处匹配` : '未找到匹配内容' : '')
+const hasSearchResult = computed(() => navigationReady.value && !navigationError.value && !!searchedQuery.value && searchedQuery.value === searchQuery.value.trim())
+const hasCurrentMatches = computed(() => hasSearchResult.value && matchCount.value > 0)
+const navigationMessage = computed(() => !navigationReady.value ? '正文导航加载中' : navigationBusy.value ? '正文导航中…'
+  : hasSearchResult.value ? (hasCurrentMatches.value ? `“${searchedQuery.value}”：第 ${matchIndex.value + 1} / ${matchCount.value} 处匹配` : `未找到“${searchedQuery.value}”`) : '')
 let navigationWindow: Window | null = null
 let navigationRequest = 0
 let navigationTimer: ReturnType<typeof setTimeout> | undefined
