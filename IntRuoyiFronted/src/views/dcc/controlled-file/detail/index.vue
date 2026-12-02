@@ -5,6 +5,11 @@
     <el-alert data-testid="dcc-detail-read-error" :title="accessExplanationError"
       type="error" :closable="false" show-icon />
   </ContentWrap>
+  <ContentWrap v-else-if="!fileDetail || !isWorkingBrowserDetailCurrent"
+    class="dcc-detail-surface" data-testid="dcc-detail-loading" aria-busy="true">
+    <p role="status">正在加载受控文件详情，请稍候。</p>
+    <el-skeleton :rows="6" animated />
+  </ContentWrap>
   <ContentWrap class="dcc-detail-surface" v-else-if="viewerMode">
     <div class="detail-viewer-page">
       <div class="detail-viewer-page__toolbar">
