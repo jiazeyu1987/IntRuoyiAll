@@ -26,13 +26,9 @@ test('signature governance workbench renders child route content directly', () =
   assert.match(source, /activeTab/)
   assert.match(source, /signatureTabRoutes/)
   assert.match(source, /route\.path/)
-  assert.match(source, /SIGNATURE_MANAGE_PERMISSION\s*=\s*'dcc:controlled-file:signature:manage'/)
-  assert.match(source, /SIGNATURE_ADMIN_ROLE\s*=\s*'electronic_signature_admin'/)
-  assert.match(source, /canViewAuthorizations/)
-  assert.match(source, /userStore\.getPermissions\.has\(SIGNATURE_MANAGE_PERMISSION\)/)
-  assert.match(source, /userStore\.getRoles\.includes\(SIGNATURE_ADMIN_ROLE\)/)
-  assert.match(source, /当前账号没有电子签名管理员权限/)
-  assert.match(source, /activeTab\s*===\s*'authorizations'\s*&&\s*canViewAuthorizations/)
+  assert.match(source, /canAccessSignaturePath\(route.path, userStore.getRoles, userStore.getPermissions\)/)
+  assert.match(source, /activeTab === 'authorizations' && canAccessCurrentTab/)
+  assert.doesNotMatch(source, /SignatureGovernanceMySignaturePane/)
   assert.doesNotMatch(source, /route\.query\.tab/)
   assert.doesNotMatch(source, /<el-tabs/)
   assert.doesNotMatch(source, /<el-tab-pane/)
@@ -49,7 +45,6 @@ test('signature governance workbench renders child route content directly', () =
   assert.doesNotMatch(source, /刷新电子签名/)
   for (const tabPath of [
     '/signature-governance/signature-records',
-    '/signature-governance/my-signature',
     '/signature-governance/authorizations',
     '/signature-governance/retention',
     '/signature-governance/periodic-review',
@@ -60,7 +55,6 @@ test('signature governance workbench renders child route content directly', () =
   }
   for (const embeddedComponent of [
     'SignatureGovernanceRecordsPane',
-    'SignatureGovernanceMySignaturePane',
     'DccSignatureAuthorizationsPane',
     'RetentionGovernanceListPane',
     'PeriodicReviewGovernanceListPane',
@@ -71,7 +65,6 @@ test('signature governance workbench renders child route content directly', () =
   }
   for (const tabName of [
     'signature-records',
-    'my-signature',
     'authorizations',
     'retention',
     'periodic-review',
@@ -122,7 +115,6 @@ test('signature governance route is reachable without adding a fake menu', () =>
   assert.match(routeSource, /signature-governance:policy:query/)
   for (const [routeName, routePath, title] of [
     ['SignatureGovernanceSignatureRecords', 'signature-records', '签名记录'],
-    ['SignatureGovernanceMySignature', 'my-signature', '我的签名'],
     ['SignatureGovernanceAuthorizations', 'authorizations', '用户授权'],
     ['SignatureGovernanceRetention', 'retention', '长期留存'],
     ['SignatureGovernancePeriodicReview', 'periodic-review', '周期复核'],
@@ -146,19 +138,7 @@ test('signature governance route is reachable without adding a fake menu', () =>
     /permission:\s*\[\s*'signature-governance:policy:query'\s*\]/,
     'ordinary signature governance query permission must not expose all user authorization states'
   )
-  const mySignatureRoute = routeSource.match(
-    /path:\s*'my-signature'[\s\S]*?name:\s*'SignatureGovernanceMySignature'[\s\S]*?meta:\s*\{[\s\S]*?\n\s*\}/
-  )?.[0] || ''
-  assert.match(
-    mySignatureRoute,
-    /permission:\s*\[\s*'signature-governance:policy:query'\s*\]/,
-    'my signature route must stay available to ordinary signature governance users'
-  )
-  assert.doesNotMatch(
-    mySignatureRoute,
-    /permission:\s*\[\s*'dcc:controlled-file:signature:manage'\s*\]/,
-    'my signature route must not require all-user authorization management permission'
-  )
+  assert.doesNotMatch(routeSource, /path:\s*'my-signature'/)
   for (const [routeName, routePath, title] of [
     ['SignatureGovernanceFileSignatures', 'file-signatures', '文件签名记录'],
     ['SignatureGovernanceBatchSignatures', 'batch-signatures', '批记录签名记录']
@@ -196,7 +176,6 @@ test('signature governance merge removes stale dynamic overview menu child', () 
     permissionSource,
     /filterSignatureGovernanceDynamicChildren\(\s*staticRoute,\s*dynamicRoute\.children\s*\|\|\s*\[\]\s*\)/s
   )
-  assert.match(permissionSource, /SIGNATURE_MY_SIGNATURE_ROUTE_PATH\s*=\s*'my-signature'/)
   assert.match(permissionSource, /resolveSignatureGovernanceRedirect/)
   assert.match(permissionSource, /resolveHiddenShellRedirect\(\s*staticRoute,\s*dynamicRoute,\s*mergedRoute\.redirect,\s*dynamicChildren\s*\)/)
   assert.match(
@@ -236,7 +215,6 @@ test('signature governance owns unified signature entry paths in profile and E2E
 
   for (const expectedPath of [
     '/signature-governance/signature-records',
-    '/signature-governance/my-signature',
     '/signature-governance/authorizations'
   ]) {
     assert.match(`${profileSource}\n${helperSource}`, new RegExp(expectedPath.replace(/[/?-]/g, '\\$&')))

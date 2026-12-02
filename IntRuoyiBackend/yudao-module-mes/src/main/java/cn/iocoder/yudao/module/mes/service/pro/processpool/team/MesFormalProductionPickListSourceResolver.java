@@ -20,9 +20,12 @@ import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING;
 
-/** Read-only authoritative resolver shared by frontline batch lookup and completion freezing. */
+/** Authoritative source resolver. Only completion may import missing ERP pick lists; lookups remain read-only. */
 @Component
 public class MesFormalProductionPickListSourceResolver {
+
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.erp.service.production.kingdee.ErpKingdeeProductionPickListService pickListSyncService;
 
     private final MesLocalTestRunSourceGuard localSources;
     private final MesProWorkOrderMapper workOrderMapper;
@@ -41,8 +44,17 @@ public class MesFormalProductionPickListSourceResolver {
     }
 
     public Resolution resolveSelected(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO order) {
+        return resolveSelected(order, false);
+    }
+
+    public Resolution resolveSelectedForCompletion(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO order) {
+        return resolveSelected(order, true);
+    }
+
+    private Resolution resolveSelected(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO order,
+                                       boolean syncMissing) {
         var selected = OrderPickSelection.read(order.getPickSelectionJson());
-        if (!OrderPickSelection.manual(selected)) return resolve(order.getWorkOrderId());
+        if (!OrderPickSelection.manual(selected)) return resolve(order.getWorkOrderId(), false, syncMissing);
         var work = workOrderMapper.selectById(order.getWorkOrderId());
         if (work == null || !Objects.equals(work.getCode(), selected.productionOrderNo())) throw invalid("手工领料工单身份不一致");
         localSources.validate(work, true);
@@ -59,6 +71,10 @@ public class MesFormalProductionPickListSourceResolver {
     }
 
     private Resolution resolve(Long workOrderId, boolean allowEmpty) {
+        return resolve(workOrderId, allowEmpty, false);
+    }
+
+    private Resolution resolve(Long workOrderId, boolean allowEmpty, boolean syncMissing) {
         MesProWorkOrderDO workOrder = workOrderId == null ? null : workOrderMapper.selectById(workOrderId);
         if (workOrder == null || StrUtil.isBlank(workOrder.getCode())) {
             throw invalid("WORK_ORDER_CODE_REQUIRED:" + workOrderId);
@@ -67,6 +83,14 @@ public class MesFormalProductionPickListSourceResolver {
         String productionOrderNo = StrUtil.trim(workOrder.getCode());
         List<ErpKingdeeProductionPickListItemDO> discovered =
                 pickListItemMapper.selectListByProductionOrderNo(productionOrderNo);
+        if (syncMissing && !localTest && (discovered == null || discovered.isEmpty())) {
+            int imported = pickListSyncService.syncByProductionOrderNo(productionOrderNo);
+            if (imported == 0) {
+                throw new ServiceException(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING.getCode(),
+                        "ERP中未查询到生产订单(" + productionOrderNo + ")对应的领料单，无法继续完工");
+            }
+            discovered = pickListItemMapper.selectListByProductionOrderNo(productionOrderNo);
+        }
         if (allowEmpty && discovered != null && discovered.isEmpty()) return new Resolution(workOrder, productionOrderNo, List.of(), "");
         if (discovered == null || discovered.isEmpty()) {
             throw new ServiceException(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING.getCode(),

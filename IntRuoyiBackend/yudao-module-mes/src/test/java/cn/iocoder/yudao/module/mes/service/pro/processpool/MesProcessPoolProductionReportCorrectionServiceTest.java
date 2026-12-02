@@ -134,6 +134,8 @@ class MesProcessPoolProductionReportCorrectionServiceTest {
         service = new MesProcessPoolProductionReportCorrectionService(
                 eventMapper, fragmentMapper, feedbackMapper, feedbackMaterialMapper, revisionService,
                 signatureService, lossReasonValidator, scopeService, reportManagementSummaryService);
+        ReflectionTestUtils.setField(service, "correctionAllocations", org.mockito.Mockito.mock(
+                cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesProductionQuantityCorrectionAllocationService.class));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "nonconformanceReviewService", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService.class));
         var fixtureOwners = org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffOwnerResolver.class);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "handoffOwners", fixtureOwners);

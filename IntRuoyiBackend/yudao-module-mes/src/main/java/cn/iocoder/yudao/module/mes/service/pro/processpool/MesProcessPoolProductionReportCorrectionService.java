@@ -68,6 +68,9 @@ public class MesProcessPoolProductionReportCorrectionService {
     @jakarta.annotation.Resource
     private MesSharedProductionReportCorrectionGuard sharedReportGuard;
 
+    @Resource
+    private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesProductionQuantityCorrectionAllocationService correctionAllocations;
+
     private final MesProProcessPoolEventMapper eventMapper;
     private final MesProProcessPoolQuantityFragmentMapper fragmentMapper;
     private final MesProFeedbackMapper feedbackMapper;
@@ -220,6 +223,11 @@ public class MesProcessPoolProductionReportCorrectionService {
             throw exception(PRO_PROCESS_POOL_SIGNATURE_EMPLOYEE_MISMATCH);
         }
         String signatureContentHash = verifyCorrectionSignature(command, event, challengeHash, signature);
+
+        if (command.getOutputQuantity().compareTo(beforeOutput) < 0) {
+            correctionAllocations.clearForQuantityReduction(event, command.getActorUserId(), command.getChangeReason());
+            outputFragment = requireOutputFragment(event.getId());
+        }
 
         Long revisionId = revisionService.updateProductionReportRecord(MesProcessPoolEventRevisionUpdateReqBO.builder()
                 .eventId(event.getId())

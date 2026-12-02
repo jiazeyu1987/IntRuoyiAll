@@ -6,7 +6,6 @@ const RESULT_DIR = path.resolve(process.cwd(), 'test-results', 'signature-govern
 const FORBIDDEN_LIVE_TENANTS = new Set(['芋道源码', 'yudao', 'Yudao', 'YUDAO'])
 const SIGNATURE_TAB_PATHS = {
   签名记录: '/signature-governance/signature-records',
-  我的签名: '/signature-governance/my-signature',
   用户授权: '/signature-governance/authorizations',
   长期留存: '/signature-governance/retention',
   周期复核: '/signature-governance/periodic-review',

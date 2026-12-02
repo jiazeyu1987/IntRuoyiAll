@@ -1,6 +1,5 @@
 <template>
-  <el-card v-show="resultOnly ? Boolean(error || resultError) : !hideWhenEmpty || tasks.length > 0 || Boolean(error || resultError)" data-active-order-handoff-panel class="mb-4">
-
+  <div v-show="resultOnly ? Boolean(error || resultError) : !hideWhenEmpty || tasks.length > 0 || Boolean(error || resultError)" data-active-order-handoff-panel :class="{ 'handoff-list': !resultOnly }">
     <el-alert v-if="error" :title="error" type="error" :closable="false" class="mb-4" />
     <el-alert v-if="resultError" :title="resultError" type="error" :closable="false" class="mb-4" />
     <UnifiedListTemplate
@@ -113,7 +112,7 @@
         <el-button v-if="selected?.notificationDeliveryEnabled" type="primary" :loading="retrying" :disabled="!retryable || !retryReason.trim() || receiptLoading" @click="retry">重试本人通知</el-button>
       </template>
     </el-dialog>
-  </el-card>
+  </div>
 </template>
 <script setup lang="ts">
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
@@ -370,3 +369,16 @@ const allColumnDisplayFilters0: ListColumnFilterDefinition[] = [
   }
 ]
 </script>
+
+<style scoped>
+.handoff-list {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.handoff-list > .unified-list-template--contained {
+  flex: 1;
+}
+</style>

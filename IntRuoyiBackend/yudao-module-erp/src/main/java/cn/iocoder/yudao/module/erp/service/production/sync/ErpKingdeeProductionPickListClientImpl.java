@@ -604,6 +604,59 @@ public class ErpKingdeeProductionPickListClientImpl implements ErpKingdeeProduct
     public List<ErpKingdeeProductionPickList> fetchByCode(ErpKingdeeProperties properties, String code) {
         properties.validateBaseConfig();
         String cookieHeader = login(properties);
+        return fetchByFilter(properties, cookieHeader, "FBillNo = '" + code.replace("'", "''") + "'");
+    }
+
+    @Override
+    public List<ErpKingdeeProductionPickList> fetchByProductionOrderNo(
+            ErpKingdeeProperties properties, String productionOrderNo) {
+        if (StrUtil.isBlank(productionOrderNo)) throw new IllegalArgumentException("生产订单号不能为空");
+        properties.validateBaseConfig();
+        String cookie = login(properties);
+        // Discover matching bills first; retrieve each complete bill, including lines for other orders.
+        Map<String, String> bills = new LinkedHashMap<>();
+        java.util.Set<String> seenPages = new java.util.HashSet<>();
+        int startRow = 0;
+        while (true) {
+            Map<String, Object> query = new LinkedHashMap<>();
+            query.put("FormId", FORM_ID);
+            query.put("FieldKeys", "FID,FBillNo");
+            query.put("FilterString", "FMoBillNo = '" + productionOrderNo.trim().replace("'", "''") + "'");
+            query.put("OrderString", "FID ASC,FEntity_FEntryID ASC");
+            query.put("StartRow", startRow);
+            query.put("Limit", INCREMENTAL_QUERY_PAGE_LIMIT);
+            JsonNode rows = postQuery(properties, cookie, query, "ERP pick lists by production order");
+            validateRows(rows);
+            if (!rows.isEmpty() && !seenPages.add(rows.toString())) {
+                throw new IllegalStateException("ERP page cursor repeated a page");
+            }
+            for (JsonNode row : rows) {
+                String fid = requiredText(row, 0, "FID");
+                String billNo = requiredText(row, 1, "FBillNo");
+                String previous = bills.putIfAbsent(fid, billNo);
+                if (previous != null && !previous.equals(billNo)) {
+                    throw exception(KINGDEE_PRODUCTION_PICK_LIST_RESPONSE_INVALID, "FID has conflicting bill numbers");
+                }
+            }
+            if (rows.size() < INCREMENTAL_QUERY_PAGE_LIMIT) break;
+            startRow += rows.size();
+        }
+        List<ErpKingdeeProductionPickList> result = new ArrayList<>();
+        for (var bill : bills.entrySet()) {
+            var complete = fetchByFilter(properties, cookie, "FID = '" + bill.getKey().replace("'", "''") + "'");
+            if (complete.size() != 1 || !bill.getKey().equals(complete.get(0).getFid())
+                    || !bill.getValue().equals(complete.get(0).getBillNo())
+                    || complete.get(0).getLines().stream().noneMatch(line ->
+                    productionOrderNo.trim().equals(line.getProductionOrderNo()))) {
+                throw exception(KINGDEE_PRODUCTION_PICK_LIST_RESPONSE_INVALID, "生产订单关联的领料单已变化，请重试");
+            }
+            result.add(complete.get(0));
+        }
+        return result;
+    }
+
+    private List<ErpKingdeeProductionPickList> fetchByFilter(
+            ErpKingdeeProperties properties, String cookieHeader, String filter) {
         int startRow = 0;
         java.util.Set<String> seenPages = new java.util.HashSet<>();
         Map<String, ErpKingdeeProductionPickList> result = new LinkedHashMap<>();
@@ -611,7 +664,7 @@ public class ErpKingdeeProductionPickListClientImpl implements ErpKingdeeProduct
             Map<String, Object> query = new LinkedHashMap<>();
             query.put("FormId", FORM_ID);
             query.put("FieldKeys", INCREMENTAL_FIELD_KEYS);
-            query.put("FilterString", "FBillNo = '" + code.replace("'", "''") + "'");
+            query.put("FilterString", filter);
             query.put("OrderString", "FID ASC,FEntity_FEntryID ASC");
             query.put("StartRow", startRow);
             query.put("Limit", INCREMENTAL_QUERY_PAGE_LIMIT);

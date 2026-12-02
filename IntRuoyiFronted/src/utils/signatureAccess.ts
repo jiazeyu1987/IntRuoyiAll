@@ -15,6 +15,7 @@ export const canAccessSignaturePath = (
   permissions: Set<string>
 ): boolean => {
   const normalized = path.replace(/\/+$/, '')
+  if (normalized === '/signature-governance/my-signature') return false
   if (!normalized.startsWith('/signature-governance/')) return true
   const tab = normalized.slice('/signature-governance/'.length)
   if (!governanceTabs.has(tab)) return true
@@ -48,6 +49,6 @@ export const filterSignatureMenus = (
     const children = route.children
       ? filterSignatureMenus(route.children, roles, permissions, path)
       : undefined
-    if (path === '/signature-governance' && route.children?.length && !children?.length) return []
+    if (path === '/signature-governance' && !children?.length) return []
     return [{ ...route, ...(children ? { children } : {}) }]
   })

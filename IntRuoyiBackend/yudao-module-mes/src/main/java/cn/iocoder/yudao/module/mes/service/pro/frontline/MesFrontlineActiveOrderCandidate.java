@@ -17,6 +17,7 @@ public record MesFrontlineActiveOrderCandidate(Long activeOrderId,
                                                String routeCode,
                                                String routeName,
                                                LocalDateTime latestSubmitTime,
+                                               BigDecimal inspectionProgressPercent,
                                                boolean readBlocked,
                                                String readBlockReason) {
 }

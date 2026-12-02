@@ -21,9 +21,9 @@ class WorkbenchCountQueryPersistenceTest {
         jdbc = new JdbcTemplate(new DriverManagerDataSource(
             "jdbc:h2:mem:workbench_count_" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", ""));
         jdbc.execute("CREATE TABLE fixture_task(tenant_id BIGINT, task_key VARCHAR(160), task_type VARCHAR(30), source VARCHAR(30), detail VARCHAR(80), status_label VARCHAR(30))");
-        jdbc.execute("CREATE TABLE system_profile_workbench_task_visibility(tenant_id BIGINT, user_id BIGINT, task_key VARCHAR(160), deleted INT)");
+        jdbc.execute("CREATE TABLE system_profile_workbench_task_visibility(tenant_id BIGINT, user_id BIGINT, task_key VARCHAR(160), deleted INT,removed_at TIMESTAMP)");
         jdbc.update("INSERT INTO fixture_task VALUES(1,'S:a','type','source','needle','pending'),(1,'S:A','type','source','needle','pending'),(1,'S:hidden','type','source','needle','pending'),(1,'S:other','other','source','hay','pending'),(2,'S:foreign','type','source','needle','pending')");
-        jdbc.update("INSERT INTO system_profile_workbench_task_visibility VALUES(1,3,'S:hidden',0),(2,3,'S:a',0),(1,4,'S:A',0)");
+        jdbc.update("INSERT INTO system_profile_workbench_task_visibility VALUES(1,3,'S:hidden',0,NULL),(2,3,'S:a',0,CURRENT_TIMESTAMP),(1,4,'S:A',0,CURRENT_TIMESTAMP)");
         configuration = new Configuration();
         String resource = "yudao-module-system/src/main/resources/mapper/profileworkbench/WorkbenchQuerySql.xml";
         try (var input = Files.newInputStream(Path.of("..").resolve(resource))) {
@@ -61,6 +61,13 @@ class WorkbenchCountQueryPersistenceTest {
         assertEquals(2L, count("visible","needle"));
         assertEquals(1L, count("hidden","needle"));
         assertEquals(0L, count("visible","missing"));
+    }
+
+    @Test void personalDeletionExcludesTheTaskFromAllCountsIncludingHidden() {
+        jdbc.update("UPDATE system_profile_workbench_task_visibility SET removed_at=CURRENT_TIMESTAMP WHERE tenant_id=1 AND user_id=3");
+        jdbc.update("INSERT INTO system_profile_workbench_task_visibility VALUES(1,3,'S:a',0,CURRENT_TIMESTAMP)");
+        assertEquals(2L,count(null,null));assertEquals(2L,count("visible",null));assertEquals(0L,count("hidden",null));
+        assertEquals(1L,count("visible","needle"));
     }
 
     @Test void duplicateBusinessIdentityFailsEvenWhenExcludedByFilterOrPartition() {

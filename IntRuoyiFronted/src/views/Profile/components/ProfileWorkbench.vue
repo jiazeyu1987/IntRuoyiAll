@@ -143,7 +143,7 @@
             v-if="isTodoColumnVisible('actions')"
             label="操作"
             prop="actions"
-            :width="getTodoColumnWidthString('actions', 170)"
+            :width="getTodoColumnWidthString('actions', 210)"
             fixed="right"
           >
             <template #default="{ row }">
@@ -185,6 +185,14 @@
                 @click="handleRestoreTodo(row)"
               >
                 恢复
+              </el-button>
+              <el-button
+                link
+                type="danger"
+                :disabled="!actionsReady || Boolean(actionTaskKey)"
+                @click="handleDeleteTodo(row)"
+              >
+                删除
               </el-button>
             </template>
           </el-table-column>
@@ -259,7 +267,7 @@ const todoDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'detail', label: '待办详情', minWidth: 360, sortable: 'custom' },
   { key: 'statusLabel', label: '状态', width: 120, sortable: 'custom' },
   { key: 'createdAt', label: '时间', width: 200, sortable: false },
-  { key: 'actions', label: '操作', width: 170, hideable: false, business: false }
+  { key: 'actions', label: '操作', width: 210, hideable: false, business: false }
 ]
 
 const {
@@ -493,8 +501,8 @@ const getTodoActionLabel = (row: ProfileWorkbenchTodoRow) => {
       PRODUCTION_RETURN: '去更正生产',
       PQC_HANDOFF: '去检验',
       PQC_REVIEW: '去复核检验',
-      PQC_RETURN: '去填写检验',
-      QA_DECISION_HANDOFF: '去接手'
+      PQC_RETURN: '去更正检验',
+      QA_DECISION_HANDOFF: '处理评审结果'
     }
     return labels[row.action.payload.taskType] ?? '查看任务'
   }
@@ -529,7 +537,7 @@ const openTodo = async (row: ProfileWorkbenchTodoRow, showOrderDetail = false) =
 
 const runVisibilityAction = async (
   row: ProfileWorkbenchTodoRow,
-  restore: boolean,
+  operation: 'hide' | 'restore' | 'delete',
   confirmed = false
 ) => {
   if (visibilityWritePending.value || (actionTaskKey.value && !confirmed)) return
@@ -559,7 +567,7 @@ const runVisibilityAction = async (
   invalidatePage()
   let writeSucceeded = false
   try {
-    await setProfileWorkbenchTaskVisibility(context, row.taskKey, restore ? 'restore' : 'hide')
+    await setProfileWorkbenchTaskVisibility(context, row.taskKey, operation)
     if (!ownsAction()) return
     writeSucceeded = true
     visibilityWritePending.value = false
@@ -570,10 +578,15 @@ const runVisibilityAction = async (
     const refreshGeneration = requestGeneration
     const refreshed = await refresh
     if (!ownsAction() || refreshGeneration !== requestGeneration) return
-    if (refreshed) ElMessage.success(restore ? '任务已恢复' : '任务已隐藏，可在已隐藏中恢复')
+    const message = { restore: '任务已恢复', hide: '任务已隐藏', delete: '已从我的工作台删除' }[operation]
+    if (refreshed) ElMessage.success(operation === 'hide' ? '任务已隐藏，可在已隐藏中恢复' : message)
     else
       loadErrorMessages.value.unshift(
-        restore ? '任务已恢复，但列表刷新失败，请重试。' : '任务已隐藏，但列表刷新失败，请重试。'
+        {
+          restore: '任务已恢复，但列表刷新失败，请重试。',
+          hide: '任务已隐藏，但列表刷新失败，请重试。',
+          delete: '已从我的工作台删除，但列表刷新失败，请重试。'
+        }[operation]
       )
   } catch (error) {
     if (!ownsAction()) return
@@ -587,9 +600,7 @@ const runVisibilityAction = async (
         error,
         writeSucceeded
           ? '任务操作已成功，但列表刷新失败，请重试。'
-          : restore
-            ? '恢复任务失败，请重试。'
-            : '隐藏任务失败，请重试。'
+          : { restore: '恢复任务失败，请重试。', hide: '隐藏任务失败，请重试。', delete: '删除任务失败，请重试。' }[operation]
       )
     ]
   } finally {
@@ -599,7 +610,7 @@ const runVisibilityAction = async (
     }
   }
 }
-const handleHideTodo = async (row: ProfileWorkbenchTodoRow) => {
+const confirmVisibilityAction = async (row: ProfileWorkbenchTodoRow, operation: 'hide' | 'delete') => {
   if (actionTaskKey.value) return
   const lease = beginWorkbenchRead()
   const generation = requestGeneration
@@ -612,20 +623,24 @@ const handleHideTodo = async (row: ProfileWorkbenchTodoRow) => {
   actionTaskKey.value = row.taskKey
   try {
     await ElMessageBox.confirm(
-      `确认隐藏“${row.detail || row.source}”？可在“已隐藏”中恢复。`,
-      '隐藏个人工作台任务',
-      { confirmButtonText: '隐藏', cancelButtonText: '取消', type: 'warning' }
+      operation === 'delete'
+        ? `确认从我的工作台删除“${row.detail || row.source}”？删除后无法恢复，原业务任务仍可在业务页面办理。`
+        : `确认隐藏“${row.detail || row.source}”？可在“已隐藏”中恢复。`,
+      operation === 'delete' ? '删除个人工作台任务' : '隐藏个人工作台任务',
+      { confirmButtonText: operation === 'delete' ? '删除' : '隐藏', cancelButtonText: '取消', type: 'warning' }
     )
     if (!ownsConfirmation()) return
-    await runVisibilityAction(row, false, true)
+    await runVisibilityAction(row, operation, true)
   } catch (error) {
     if (ownsConfirmation() && error !== 'cancel' && error !== 'close')
-      ElMessage.error(resolveErrorMessage(error, '隐藏确认失败'))
+      ElMessage.error(resolveErrorMessage(error, '任务操作确认失败'))
   } finally {
     if (ownsConfirmation()) actionTaskKey.value = ''
   }
 }
-const handleRestoreTodo = (row: ProfileWorkbenchTodoRow) => runVisibilityAction(row, true)
+const handleHideTodo = (row: ProfileWorkbenchTodoRow) => confirmVisibilityAction(row, 'hide')
+const handleDeleteTodo = (row: ProfileWorkbenchTodoRow) => confirmVisibilityAction(row, 'delete')
+const handleRestoreTodo = (row: ProfileWorkbenchTodoRow) => runVisibilityAction(row, 'restore')
 const handleVisibilityTabChange = () => {
   queryParams.pageNo = 1
   void loadWorkbench({ silent: true })

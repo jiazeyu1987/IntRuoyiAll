@@ -10,7 +10,7 @@ const filename = path.resolve(__dirname, '../../src/views/mes/pro/processpool/Qa
 const { descriptor } = parse(fs.readFileSync(filename, 'utf8'))
 const source = ts.createSourceFile(filename + '.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
 const names = ['createEmptyQaInspectionTypeRules', 'buildQaInspectionTypeRules',
-  'replaceQaInspectionTypeRules', 'applyQaRegulationConfiguration',
+  'qaContentSnapshot', 'replaceQaInspectionTypeRules', 'applyQaRegulationConfiguration',
   'flattenQaRegulationProcesses', 'buildQaRegulationSavePayload', 'resolveRequiredText',
   'resolveCommonMemberInspectionRules', 'buildCommonRegulationItemsUpgradePayload']
 const functions = source.statements.filter(statement => ts.isVariableStatement(statement) &&
@@ -27,7 +27,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(path.dirname(fil
 
 function harness() {
   const ref = value => ({ value })
-  const context = {
+  const context = { savedQaContent: ref(),
     qaEquipmentDirtyRows: new Set(), loadedQaVersionId: { value: undefined }, selectedDccProjectCodeLabel: { value: '项目' }, ElMessageBox: { confirm: async () => {} },
     qaRegulationDraft: { dccProjectCodeId: 10 }, qaInspectionTypeRules: [],
     commonRegulationBindingRows: ref([]), commonRegulationBindingRowSerial: 0,

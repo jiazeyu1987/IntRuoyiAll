@@ -14,7 +14,13 @@ public record OrderPickSelection(int revision, String mode, Long documentId, Str
     public static final String MANUAL = "MES_MANUAL_PICK";
     public static final String CONFIRMED = "MANUAL_CONFIRMED";
     public record Line(Long id, Long materialListId, String code, String name, String specification,
-                       String unit, String lot, BigDecimal quantity) {}
+                       String unit, String lot, BigDecimal quantity, Long materialId) {
+        // Historical revisions keep their ERP material-list identity; new revisions store the route material identity.
+        public Line(Long id, Long materialListId, String code, String name, String specification,
+                    String unit, String lot, BigDecimal quantity) {
+            this(id, materialListId, code, name, specification, unit, lot, quantity, null);
+        }
+    }
     public static OrderPickSelection read(String json) {
         if (json == null) return null; // Existing orders have no explicit selection and use ERP.
         var selection = JsonUtils.parseObject(json, OrderPickSelection.class);

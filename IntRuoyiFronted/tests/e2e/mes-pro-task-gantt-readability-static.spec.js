@@ -324,7 +324,7 @@ assert.match(
 )
 assert.match(realE2e, /天\/格/, 'real E2E must assert the selected day interval unit remains visible')
 
-const backendRoot = resolve(repoRoot, '..', 'ruoyi-vue-pro/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes')
+const backendRoot = resolve(repoRoot, '..', 'IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes')
 const ganttVo = readFileSync(
   resolve(backendRoot, 'controller/admin/pro/task/vo/GanttDataRespVO.java'),
   'utf8'

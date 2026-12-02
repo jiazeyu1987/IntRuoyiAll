@@ -17,7 +17,7 @@ import static org.mockito.Mockito.*;
 class OrderPickRegistrationServiceTest {
     final MesProcessPoolActiveOrderMapper orders=mock(MesProcessPoolActiveOrderMapper.class);
     final MesProWorkOrderMapper works=mock(MesProWorkOrderMapper.class);
-    final MesKingdeeProductionMaterialListMapper catalog=mock(MesKingdeeProductionMaterialListMapper.class);
+    final OrderPickMaterialCatalog catalog=mock(OrderPickMaterialCatalog.class);
     final MesFormalProductionPickListSourceResolver erp=mock(MesFormalProductionPickListSourceResolver.class);
     final MesLocalTestRunSourceGuard guard=mock(MesLocalTestRunSourceGuard.class);
     final OrderPickRegistrationService service=new OrderPickRegistrationService(orders,works,catalog,erp,guard,mock(MesPackagingLeaderAccess.class));
@@ -32,8 +32,8 @@ class OrderPickRegistrationServiceTest {
         order.setTenantId(1L);
         when(orders.selectByIdForUpdate(7L)).thenReturn(order);
         when(works.selectById(9L)).thenReturn(MesProWorkOrderDO.builder().id(9L).code("MO-1").build());
-        when(catalog.selectListByProductionOrderNo("MO-1")).thenReturn(List.of(MesKingdeeProductionMaterialListDO.builder()
-                .id(11L).workOrderId(9L).childMaterialCode("M1").childMaterialName("料").childUnitName("件").build()));
+        when(catalog.list(order)).thenReturn(List.of(new OrderPickMaterialCatalog.Material(11L,"M1","料",null,"件",false,List.of()),
+                new OrderPickMaterialCatalog.Material(12L,"WIP","半成品",null,"件",true,List.of())));
         when(orders.appendPickRevision(eq(1L),eq(7L),anyInt(),anyString())).thenReturn(1);
         when(orders.selectPickSource(eq(7L),eq(3),anyString())).thenAnswer(call->{
             order.setPickSelectionJson(call.getArgument(2,String.class));return 1;
@@ -42,6 +42,8 @@ class OrderPickRegistrationServiceTest {
     @Test void manualSelectionUsesOnlyRegisteredRowsAcrossSerializationAndCompletion(){
         var saved=service.save(2L,7L,command).selection();
         assertEquals(2L,saved.actorId());assertEquals("P-1",saved.paperNo());
+        assertEquals(11L,saved.rows().get(0).materialId());
+        assertNull(saved.rows().get(0).materialListId());
         verifyNoInteractions(erp);
         var headers=mock(ErpKingdeeProductionPickListMapper.class);
         var items=mock(ErpKingdeeProductionPickListItemMapper.class);
@@ -85,5 +87,18 @@ class OrderPickRegistrationServiceTest {
         var duplicate=new OrderPickRegistrationService.Command(0,"MANUAL",null,"盘点",List.of(entry("A",6),entry(" A ",4)));
         assertThrows(ServiceException.class,()->service.save(2L,7L,duplicate));
         verify(orders,never()).appendPickRevision(anyLong(),anyLong(),anyInt(),anyString());
+    }
+    @Test void refusesUnrelatedAndInternalMaterialsEvenWhenSubmittedDirectly(){
+        for (long materialId : List.of(12L,99L)) {
+            var invalid = new OrderPickRegistrationService.Command(0,"MANUAL",null,"现场领料",
+                    List.of(new OrderPickRegistrationService.Entry(materialId,"A",BigDecimal.ONE)));
+            assertThrows(ServiceException.class,()->service.save(2L,7L,invalid));
+        }
+        verify(orders,never()).appendPickRevision(anyLong(),anyLong(),anyInt(),anyString());
+    }
+    @Test void catalogRequiresTheSameOrderOwnershipAsSaving(){
+        when(orders.selectById(7L)).thenReturn(order);
+        assertEquals(2,service.materials(2L,7L).size());
+        assertThrows(ServiceException.class,()->service.materials(3L,7L));
     }
 }

@@ -404,6 +404,44 @@ class ErpKingdeeProductionPickListClientImplTest {
         server.verify();
     }
 
+    @Test
+    void productionOrderQueryLoadsCompleteBillsAndDeduplicatesDiscoveryLines() {
+        var rest = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(rest).build();
+        expectLogin(server);
+        server.expect(requestTo(queryUrl()))
+                .andExpect(content().string(containsString("FMoBillNo+%3D+%27MO001%27")))
+                .andExpect(content().string(not(containsString("FDate+%3E"))))
+                .andRespond(withSuccess("[[1001,\"PICK001\"],[1001,\"PICK001\"]]", MediaType.APPLICATION_JSON));
+        String first = "[1001,\"PICK001\",\"2025-09-02 00:00:00\",\"C\",\"881\",\"库存组织\",\"881\",\"生产组织\",null,null,null,2001,\"MAT001\",\"物料一\",null,\"支\",6,6,8,null,null,null,null,null,\"MO001\",1,\"PPBOM001\",null,null,null,null,null,\"2025-09-02 08:00:00\"]";
+        String second = first.replace("2001,", "2002,").replace("MO001", "MO002");
+        server.expect(requestTo(queryUrl()))
+                .andExpect(content().string(containsString("FID+%3D+%271001%27")))
+                .andExpect(content().string(not(containsString("FMoBillNo+%3D"))))
+                .andRespond(withSuccess("[" + first + "," + second + "]", MediaType.APPLICATION_JSON));
+        var result = clientWithFailureReporting(rest).fetchByProductionOrderNo(buildProperties(), "MO001");
+        assertEquals(1, result.size());
+        assertEquals(List.of("MO001", "MO002"), result.get(0).getLines().stream()
+                .map(ErpKingdeeProductionPickList.Line::getProductionOrderNo).toList());
+        server.verify();
+    }
+
+    @Test
+    void productionOrderNotFoundReturnsEmptyAndPermissionErrorsRemainErrors() {
+        var rest = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(rest).build();
+        expectLogin(server);
+        server.expect(requestTo(queryUrl())).andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+        assertTrue(clientWithFailureReporting(rest).fetchByProductionOrderNo(buildProperties(), "MO001").isEmpty());
+        server.verify();
+        server.reset();
+        expectLogin(server);
+        server.expect(requestTo(queryUrl())).andRespond(withSuccess(queryError("无权查询领料单"), MediaType.APPLICATION_JSON));
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> clientWithFailureReporting(rest).fetchByProductionOrderNo(buildProperties(), "MO001"));
+        server.verify();
+    }
+
     private static void expectLogin(MockRestServiceServer server) {
         server.expect(requestTo(
                         "https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc"))

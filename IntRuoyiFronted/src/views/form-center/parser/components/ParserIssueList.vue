@@ -43,4 +43,10 @@ p {
   padding: 6px 0;
   color: var(--el-color-warning-dark-2);
 }
+/* The production editor shares the viewport edge with the 40px Backtop, inset by 40px. */
+.simple-parser .parser-issue {
+  padding-inline-end: 80px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
 </style>

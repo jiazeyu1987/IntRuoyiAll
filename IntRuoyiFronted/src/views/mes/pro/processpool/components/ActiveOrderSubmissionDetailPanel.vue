@@ -2583,6 +2583,7 @@ interface ActiveOrderMarketReleaseSummary {
 const resolveInitialActiveTab = () => {
   const requestedTab = props.initialActiveTab?.trim()
   if (!requestedTab) return ''
+  if (requestedTab === 'materials' && displayMode.value === 'full') return requestedTab
   const allowedDossierTabNames = dossierFileTabDefinitions.map((category) =>
     buildDossierFileTabName(category.key)
   )

@@ -5,6 +5,7 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import cn.iocoder.yudao.module.system.api.workbench.WorkbenchTaskOperation;
 import static cn.iocoder.yudao.module.system.api.workbench.WorkbenchFailure.*;
 
 @Service
@@ -35,9 +36,8 @@ public class IndexQueryApplication implements WorkbenchQueryApplication {
         long start=System.nanoTime();Identity id=identity();return transaction.count(token,tokens.verify(token,epoch,id.tenant,id.user),start);
     }
     @Override public VisibilityResponse visibility(WorkbenchVisibilityRequest request) {
-        Identity id=identity();if(request==null||request.taskKey()==null||request.taskKey().isBlank()||request.taskKey().length()>160
-            ||(!"hide".equals(request.operation())&&!"restore".equals(request.operation()))) throw INVALID_QUERY.exception();
+        Identity id=identity();if(request==null||request.taskKey()==null||request.taskKey().isBlank()||request.taskKey().length()>160) throw INVALID_QUERY.exception();
         var claim=tokens.verify(request.queryVersion(),request.contextEpoch(),id.tenant,id.user);
-        return transaction.visibility(claim,request.taskKey(),"hide".equals(request.operation()));
+        return transaction.visibility(claim,request.taskKey(),WorkbenchTaskOperation.parse(request.operation()));
     }
 }

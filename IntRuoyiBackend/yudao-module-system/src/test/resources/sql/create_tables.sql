@@ -363,6 +363,7 @@ CREATE TABLE IF NOT EXISTS "system_profile_workbench_task_visibility" (
     "source" varchar(64) NOT NULL,
     "business_id" varchar(80) DEFAULT NULL,
     "detail" varchar(500) DEFAULT NULL,
+    "removed_at" datetime DEFAULT NULL,
     "hidden_at" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "creator" varchar(64) DEFAULT '',
     "create_time" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,

@@ -831,9 +831,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                     .configuredWorkerCount(pool != null ? pool.configuredWorkerCount : null)
                     .currentWorkerCount(pool != null ? pool.currentWorkerCount : null)
                     .effectiveHourlyCapacity(effectiveHourlyCapacity)
-                    .plannedDurationMinutes(effectiveHourlyCapacity != null
-                            ? calculateCalendarProcessMinutes(workOrder.getQuantity(), effectiveHourlyCapacity)
-                            : null)
+                    .plannedDurationMinutes(resolvePlannedTaskMinutes(processTasks))
                     .startTime(startTime)
                     .endTime(endTime)
                     .bottleneck(Boolean.FALSE)
@@ -1158,7 +1156,7 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 ? scheduleOrderProcessMap.get(ext.getScheduleOrderProcessId()) : null;
         MesProScheduleOrderDO scheduleOrder = scheduleOrderMapByWorkOrderId.get(task.getWorkOrderId());
         TaskExecutionSummary executionSummary = executionSummaryByTaskId.getOrDefault(task.getId(), TaskExecutionSummary.empty());
-        String shiftCode = resolveShiftCode(task, line, shiftsByPlanId);
+        String shiftCode = resolveShiftCode(task, line, shiftsByPlanId, scheduleOrderProcess);
         Long processId = task.getProcessId() != null ? task.getProcessId()
                 : (scheduleOrderProcess != null ? scheduleOrderProcess.getProcessId() : null);
         String processName = resolveCalendarProcessName(process, scheduleOrderProcess, processId);
@@ -1246,7 +1244,11 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
 
     private String resolveShiftCode(MesProTaskDO task,
                                     MesMdProductionLineDO line,
-                                    Map<Long, List<MesCalPlanShiftDO>> shiftsByPlanId) {
+                                    Map<Long, List<MesCalPlanShiftDO>> shiftsByPlanId, MesProScheduleOrderProcessDO snapshot) {
+        if (snapshot != null && snapshot.getNightShiftEnabled() != null) {
+            return snapshot.getNightShiftEnabled() ? MesProScheduleCalendarRuleSupport.DATE_SHIFT_NIGHT
+                    : MesProScheduleCalendarRuleSupport.DATE_SHIFT_DAY;
+        }
         if (task.getStartTime() == null) {
             return MesProScheduleCalendarRuleSupport.DATE_SHIFT_DAY;
         }
@@ -1258,12 +1260,13 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 LocalDateTime shiftEnd = buildShiftDateTime(taskDate, shift.getEndTime());
                 if (!shiftEnd.isAfter(shiftStart)) {
                     shiftEnd = shiftEnd.plusDays(1);
+                    if (task.getStartTime().isBefore(shiftStart)) {
+                        shiftStart = shiftStart.minusDays(1);
+                        shiftEnd = shiftEnd.minusDays(1);
+                    }
                 }
                 if ((task.getStartTime().isEqual(shiftStart) || task.getStartTime().isAfter(shiftStart))
                         && task.getStartTime().isBefore(shiftEnd)) {
-                    if (shifts.size() == 1 && isWideDayShiftCoveringNight(shiftStart, shiftEnd, shift)) {
-                        return resolveShiftCodeByStartHour(task.getStartTime());
-                    }
                     return normalizeShiftCode(shift);
                 }
             }
@@ -1272,12 +1275,6 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             }
         }
         return resolveShiftCodeByStartHour(task.getStartTime());
-    }
-
-    private boolean isWideDayShiftCoveringNight(LocalDateTime shiftStart, LocalDateTime shiftEnd, MesCalPlanShiftDO shift) {
-        return MesProScheduleCalendarRuleSupport.DATE_SHIFT_DAY.equals(normalizeShiftCode(shift))
-                && !shiftStart.toLocalTime().isAfter(LocalTime.of(8, 0))
-                && shiftEnd.toLocalTime().isAfter(LocalTime.of(18, 0));
     }
 
     private String resolveShiftCodeByStartHour(LocalDateTime startTime) {
@@ -1839,16 +1836,16 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         return poolMap;
     }
 
-    private Integer calculateCalendarProcessMinutes(BigDecimal workOrderQuantity, BigDecimal effectiveHourlyCapacity) {
-        if (workOrderQuantity == null || effectiveHourlyCapacity == null || effectiveHourlyCapacity.compareTo(BigDecimal.ZERO) <= 0) {
+    // Finite plans persist one task per working segment; infinite plans persist continuous elapsed time.
+    // Sum the persisted segments, never the envelope spanning rest days or rounded 8-hour duration blocks.
+    private Integer resolvePlannedTaskMinutes(List<MesProTaskDO> tasks) {
+        if (tasks.isEmpty() || tasks.stream().anyMatch(task -> task.getStartTime() == null
+                || task.getEndTime() == null || task.getEndTime().isBefore(task.getStartTime()))) {
             return null;
         }
-        return workOrderQuantity.divide(effectiveHourlyCapacity, 8, java.math.RoundingMode.UP)
-                .multiply(BigDecimal.valueOf(60))
-                .setScale(0, java.math.RoundingMode.UP)
-                .intValue();
+        return Math.toIntExact(tasks.stream().mapToLong(task ->
+                Duration.between(task.getStartTime(), task.getEndTime()).toMinutes()).sum());
     }
-
     private void markCalendarBottleneck(List<MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem> processItems) {
         MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem bottleneck = processItems.stream()
                 .filter(item -> item.getEffectiveHourlyCapacity() != null)

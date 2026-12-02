@@ -29,5 +29,8 @@ public interface ErpKingdeeProductionPickListService {
 
     int syncByCode(String code);
 
+    /** Import complete ERP bills for one production order, joining the caller's transaction. */
+    int syncByProductionOrderNo(String productionOrderNo);
+
     ErpKingdeeProductionPickListSyncResult syncCheckpoint(Long runId, LocalDateTime start, LocalDateTime end, boolean recent);
 }

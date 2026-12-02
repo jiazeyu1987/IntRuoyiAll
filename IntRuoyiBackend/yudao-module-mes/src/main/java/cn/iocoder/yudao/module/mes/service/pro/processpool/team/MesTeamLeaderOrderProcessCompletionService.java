@@ -39,6 +39,10 @@ import java.util.stream.Collectors;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_SCHEDULE_PROCESS_MATCH_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_SCHEDULE_TARGET_MISMATCH;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_SCHEDULE_PLAN_QUANTITY_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_SCHEDULE_PROGRESS_TOTAL_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_REPORT_ALLOCATION_QUANTITY_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_REPORT_ALLOCATION_REMAINING_NOT_ENOUGH;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_WORK_ORDER_DUPLICATE;
@@ -265,14 +269,14 @@ public class MesTeamLeaderOrderProcessCompletionService {
                 .filter(process -> Objects.equals(process.getProcessId(), processId))
                 .toList();
         if (matches.size() != 1) {
-            throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, workOrderId);
+            throw exception(PRO_PROCESS_POOL_SCHEDULE_PROCESS_MATCH_INVALID, scheduleOrder.getId(), routeProcessId, processId, matches.size());
         }
         MesProScheduleOrderProcessDO currentProcess = matches.get(0);
 
-        BigDecimal plannedQuantity = requirePositive(currentProcess.getPlannedQuantity(), workOrderId);
+        BigDecimal plannedQuantity = requirePositive(currentProcess.getPlannedQuantity(), currentProcess.getId());
         BigDecimal normalizedTargetQuantity = normalizeQuantity(targetQuantity);
         if (plannedQuantity.compareTo(normalizedTargetQuantity) != 0) {
-            throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, workOrderId);
+            throw exception(PRO_PROCESS_POOL_SCHEDULE_TARGET_MISMATCH, currentProcess.getId(), plannedQuantity, normalizedTargetQuantity);
         }
         BigDecimal reportedQuantity = normalizeQuantity(confirmedQuantity);
         BigDecimal remainingQuantity = completionFloor.subtract(reportedQuantity).max(BigDecimal.ZERO).setScale(6, RoundingMode.HALF_UP);
@@ -338,7 +342,7 @@ public class MesTeamLeaderOrderProcessCompletionService {
 
     private BigDecimal calculateProgressPercent(BigDecimal completedQuantity, BigDecimal totalQuantity) {
         if (totalQuantity.compareTo(BigDecimal.ZERO) <= 0) {
-            throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, "scheduleProgressTotal");
+            throw exception(PRO_PROCESS_POOL_SCHEDULE_PROGRESS_TOTAL_INVALID, totalQuantity);
         }
         return completedQuantity.multiply(BigDecimal.valueOf(100))
                 .divide(totalQuantity, 6, RoundingMode.HALF_UP)
@@ -351,10 +355,10 @@ public class MesTeamLeaderOrderProcessCompletionService {
                 : value.setScale(6, RoundingMode.HALF_UP);
     }
 
-    private BigDecimal requirePositive(BigDecimal value, Object contextId) {
+    private BigDecimal requirePositive(BigDecimal value, Long scheduleProcessId) {
         BigDecimal normalized = normalizeQuantity(value);
         if (normalized.compareTo(BigDecimal.ZERO) <= 0) {
-            throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, contextId);
+            throw exception(PRO_PROCESS_POOL_SCHEDULE_PLAN_QUANTITY_INVALID, scheduleProcessId, value);
         }
         return normalized;
     }

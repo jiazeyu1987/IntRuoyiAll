@@ -87,7 +87,7 @@ test('actual reuse confirmation and page request preserve exact Long IDs', async
   const ref = value => ({ value })
   const context = {
     reuseRequestId: 'request', requestId: ref('request'), error: ref(''),
-    processes: ref([{}]), reuseMatches: ref(matches), mutate: fn => fn(),
+    processes: ref([{ processId, value: { equipmentGroups: [{}, { equipmentRequired: false }] }, craftSelections: { 1: 'hidden' } }]), reuseMatches: ref(matches), mutate: fn => fn(),
     nextTick: async () => {}, issues: ref([]), generatePublishPreview: async () => {},
     selectedProject: ref({ projectName: 'product' }), projectId: ref(1), workshopId: ref(2),
     routeName: ref('route'), recognition: ref({ product: {} }), output: () => ({})
@@ -97,6 +97,16 @@ test('actual reuse confirmation and page request preserve exact Long IDs', async
   await context.confirmReuse(confirmed)
   context.processes.value = JSON.parse(JSON.stringify(context.processes.value))
   const request = JSON.parse(JSON.stringify(context.buildRequest()))
+  assert.equal(context.processes.value[0].craftSelections[1], 'hidden')
+  assert.equal(request.processSelections[0].craftSelections.length, 1)
+  state.open(matches, request.processSelections)
+  assert.equal(state.invalidSelection.value, false)
+  context.processes.value[0].value.equipmentGroups[1].equipmentRequired = true
+  const reopened = context.buildRequest().processSelections
+  assert.equal(reopened[0].craftSelections[1].craftId, 'hidden')
+  matches[0].candidates[0].groups.push({ groupIndex: 1, crafts: [], parameters: [] })
+  state.open(matches, reopened)
+  assert.equal(state.invalidSelection.value, true)
   assert.equal(request.processSelections[0].processId, processId)
   assert.equal(request.processSelections[0].craftSelections[0].craftId, craftId)
 })
