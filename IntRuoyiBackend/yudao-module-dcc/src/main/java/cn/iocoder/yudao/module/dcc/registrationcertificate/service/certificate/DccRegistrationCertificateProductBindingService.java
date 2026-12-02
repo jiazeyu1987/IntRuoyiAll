@@ -42,6 +42,15 @@ public class DccRegistrationCertificateProductBindingService {
                 // An identical binding is idempotent; a different project/product within this certificate is a conflict.
                 var rows = jdbc.queryForList("SELECT product_catalog_id,project_code_id FROM dcc_registration_certificate_product WHERE tenant_id=? AND certificate_id=? AND (product_catalog_id=? OR project_code_id=?) FOR UPDATE",
                         tenantId, certificateId, product.productCatalogId(), product.projectCodeId());
+                if (rows.isEmpty()) {
+                    var otherCertificates = jdbc.queryForList("""
+                            SELECT certificate_id FROM dcc_registration_certificate_product
+                            WHERE tenant_id=? AND project_code_id=? AND certificate_id<>? LIMIT 1 FOR UPDATE
+                            """, Long.class, tenantId, product.projectCodeId(), certificateId);
+                    if (!otherCertificates.isEmpty()) {
+                        throw invalidParamException("产品「" + product.productName() + "」所选项目已被其他注册证占用。一个项目只能对应一张注册证，请选择未被占用的项目");
+                    }
+                }
                 if (rows.size()!=1 || !Objects.equals(((Number) rows.get(0).get("product_catalog_id")).longValue(), product.productCatalogId())
                         || !Objects.equals(((Number) rows.get(0).get("project_code_id")).longValue(), product.projectCodeId())) {
                     throw invalidParamException("产品「" + product.productName() + "」在本注册证中的项目与产品关联不一致，请刷新后核对");

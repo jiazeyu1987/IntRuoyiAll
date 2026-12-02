@@ -50,6 +50,13 @@ class DccRegistrationCertificateProductBindingServiceTest {
         assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM dcc_registration_certificate_product",Integer.class));
         assertTrue(service.containsProduct(1L,101L,1L));
     }
+    @Test void reportsProjectAlreadyInUseWhenProjectUniquenessBlocksAnotherCertificate() {
+        jdbc.execute("CREATE UNIQUE INDEX uk_project ON dcc_registration_certificate_product(tenant_id,project_code_id)");
+        tx.executeWithoutResult(s->service.confirm(1L,101L,List.of(product(1)),9L));
+        var error=assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                ()->tx.executeWithoutResult(s->service.reserve(1L,102L,List.of(product(1)),9L)));
+        assertTrue(error.getMessage().contains("所选项目已被其他注册证占用"));
+    }
     @Test void mismatchedProjectRollsBackTheWholeSelectionWithinCertificate() {
         tx.executeWithoutResult(s->service.confirm(1L,101L,List.of(product(2)),9L));
         var changedProject=new DccRegistrationCertificateProjectProduct(999L,2L,"P2","产品2",List.of());
