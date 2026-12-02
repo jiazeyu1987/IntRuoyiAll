@@ -1,0 +1,66 @@
+{
+  "baseCommit": "8fd80e7a9d52e32e1a2606c2dd41b972c6c15e63",
+  "migrationCount": 952,
+  "currentContractCount": 9,
+  "canonicalSqlEol": "CRLF",
+  "newMigrations": [
+    {
+      "migrationId": "20261201_dcc_registration_certificate_number_label_notify_template",
+      "file": "sql/mysql/20261201_dcc_registration_certificate_number_label_notify_template.sql",
+      "sha256": "6d835725bedfdb3a7a611ad1594b3dba7d7c96bf9b8484f01d0c926f882e354f",
+      "type": "seed",
+      "allowedEnvironments": [
+        "test",
+        "backup",
+        "prod"
+      ],
+      "dependsOn": [
+        "20261126_dcc_registration_certificate_typed_event_notify_template"
+      ],
+      "riskLevel": "low",
+      "requiresTargetPreflight": true,
+      "supersedes": [],
+      "allowedPublishScopes": [],
+      "applyOrder": null,
+      "sessionProfile": "",
+      "approvedHook": "",
+      "resultAssertion": "",
+      "targetPreflight": {
+        "reference": "sql/mysql/target-preflight/20261201_dcc_registration_certificate_number_label_notify_template.preflight.sql",
+        "sha256": "c153c1c43acff8b41549425125ca0e552e8b4fc5795a93826c6eb6bb61c82cf9",
+        "readOnly": true
+      }
+    }
+  ],
+  "newContracts": [],
+  "environmentPlans": {
+    "test": {
+      "history": "PASS",
+      "cachedLedgerRecords": 884,
+      "buildAndRuntimePlanMatch": true,
+      "additions": {
+        "20261201_dcc_registration_certificate_number_label_notify_template": "APPLY"
+      }
+    },
+    "prod": {
+      "history": "PASS",
+      "cachedLedgerRecords": 879,
+      "buildAndRuntimePlanMatch": true,
+      "additions": {
+        "20261201_dcc_registration_certificate_number_label_notify_template": "APPLY"
+      }
+    },
+    "backup": {
+      "history": "PASS",
+      "cachedLedgerRecords": 757,
+      "buildAndRuntimePlanMatch": true,
+      "additions": {
+        "20261201_dcc_registration_certificate_number_label_notify_template": "APPLY"
+      }
+    }
+  },
+  "sealedPackageChecks": 56,
+  "existingRegisteredMigrationBytesPreserved": 924,
+  "newSqlBodyUnchanged": true,
+  "remoteAccess": false
+}

@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20261126_dcc_registration_certificate_typed_event_notify_template; type=seed; riskLevel=low
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20261126_dcc_registration_certificate_typed_event_notify_template; type=seed; riskLevel=low; requiresTargetPreflight=true
 -- Render the certificate number label supplied by the application, including FDA K/P number.
 -- Deploy together with the notifier providing certificateNumberLabel; old application instances cannot send this template.
 -- Preserve status, sender, category and delivered message snapshots.
