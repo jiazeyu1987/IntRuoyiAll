@@ -163,7 +163,6 @@
 <script setup lang="ts">
 import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 
-import { checkPermi } from '@/utils/permission'
 import { DICT_TYPE } from '@/utils/dict'
 import { dateFormatter, dateFormatter2 } from '@/utils/formatTime'
 import * as ReceivablePlanApi from '@/api/crm/receivable/plan'

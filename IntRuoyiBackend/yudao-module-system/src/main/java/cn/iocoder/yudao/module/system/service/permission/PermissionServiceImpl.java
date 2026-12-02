@@ -91,6 +91,8 @@ public class PermissionServiceImpl implements PermissionService {
     private AdminUserMapper adminUserMapper;
     @Resource
     private TenantMapper tenantMapper;
+    @Resource
+    private TenantCommonMenuService commonMenuService;
 
     @Override
     public boolean hasAnyPermissions(Long userId, String... permissions) {
@@ -123,6 +125,9 @@ public class PermissionServiceImpl implements PermissionService {
                 && Arrays.stream(permissions).anyMatch(permission -> !ErpDataPermission.requiresExplicitGrant(permission))) {
             return true;
         }
+
+        Set<String> requested = new HashSet<>(Arrays.asList(permissions));
+        if (commonMenuService.effective(userId).stream().anyMatch(menu -> requested.contains(menu.getPermission()))) return true;
 
         // 情况四：永久角色无法放行时，才判断临时角色并记录使用审计
         List<RoleDO> temporaryRoles = getEnableTemporaryRoleListByUserId(userId);
@@ -374,6 +379,11 @@ public class PermissionServiceImpl implements PermissionService {
         return roleMenuMapper.selectListByRoleId(convertSet(roles, RoleDO::getId)).stream()
                 .filter(grant -> !scopedIds.contains(grant.getMenuId()) || !legacyRoleIds.contains(grant.getRoleId()))
                 .map(RoleMenuDO::getMenuId).collect(java.util.stream.Collectors.toCollection(HashSet::new));
+    }
+
+    @Override
+    public Set<Long> getCommonMenuListByUserId(Long userId) {
+        return convertSet(commonMenuService.effective(userId), MenuDO::getId);
     }
 
     @Override

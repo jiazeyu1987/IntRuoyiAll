@@ -228,12 +228,7 @@ const requireCertificateId = () => {
   return props.certificateId
 }
 
-const requireVersionId = () => {
-  if (!props.versionId) {
-    throw new Error('缺少注册证版本 ID，无法执行该操作。')
-  }
-  return props.versionId
-}
+
 
 const requirePendingVersionId = () => {
   if (!pendingVersionId.value) {

@@ -127,7 +127,6 @@
 <script lang="ts" setup>
 import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 
-import { checkPermi } from '@/utils/permission'
 import { dateFormatter } from '@/utils/formatTime'
 import { DICT_TYPE } from '@/utils/dict'
 import { FollowUpRecordApi, FollowUpRecordVO } from '@/api/crm/followup'

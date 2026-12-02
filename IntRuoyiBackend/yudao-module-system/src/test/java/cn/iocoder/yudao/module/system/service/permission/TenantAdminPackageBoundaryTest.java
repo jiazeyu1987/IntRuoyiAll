@@ -52,6 +52,7 @@ class TenantAdminPackageBoundaryTest {
         ReflectionTestUtils.setField(permissionService, "roleMenuMapper", roleMenus);
         ReflectionTestUtils.setField(permissionService, "userRoleMapper", userRoles);
         ReflectionTestUtils.setField(permissionService, "systemEntitlementService", mock(SystemEntitlementService.class));
+        ReflectionTestUtils.setField(permissionService, "commonMenuService", mock(TenantCommonMenuService.class));
         ReflectionTestUtils.setField(permissionService, "temporaryRoleGrantService", mock(TemporaryRoleGrantService.class));
         ReflectionTestUtils.setField(authController, "permissionService", permissionService);
         ReflectionTestUtils.setField(authController, "menuService", menuService);

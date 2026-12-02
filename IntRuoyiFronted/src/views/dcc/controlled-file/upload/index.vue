@@ -848,7 +848,6 @@ import { buildProjectFolderTree } from '../basic-data/components/project-folder-
 import { readProjectProductIdentity, formatProjectProductSource } from './project-product-identity'
 import { getTenantId, getVisitTenantId } from '@/utils/auth'
 import { buildControlledFileViewerPath } from '../view/presentation'
-import { buildSubmittedApplicationRoute } from '../shared/submitted-application-navigation'
 import type { AttributeSnapshot } from '../project-attributes/state'
 import type { FormItemContext, FormRules, UploadFiles, UploadProps, UploadRawFile, UploadUserFile } from 'element-plus'
 import { formatToDate } from '@/utils/dateUtil'
@@ -2904,50 +2903,6 @@ const confirmUploadApplication = (rows: UploadConfirmationRow[], submit: () => P
       }
     }
   })
-}
-
-const saveUploadDraft = async () => {
-  if (isExternalReview.value || submitLoading.value || uploadSubmitted.value || projectAttributesLoading.value
-    || uploadPreviewLoading.value || hasUnreadyAttachmentUploads.value) return
-  submitLoading.value = true
-  try {
-    const clickedContext = captureUploadSubmissionContext()
-    if (!previewUpload.value || !isVersionNoFormatValid.value || !formData.fileNumber.trim()
-      || !formData.categoryId || !formData.fileTypeTaxonomyId) throw new Error('请完成正文上传、编号、初始版本和文件类型后保存草稿')
-    if (!isLibraryUpload.value && (projectProductLoading.value || projectProductError.value || projectProductResolvedId.value !== formData.dccProjectCodeId))
-      throw new Error(projectProductError.value || '当前项目产品身份尚未读取完成')
-    const product = validateDccProjectProductCode(formData.productCode, isProductRequiredForSelectedCategory.value, isRequiredProjectCodeBound.value)
-    if (!product.valid) throw new Error(product.message)
-    const attachments = resolveReadyAttachmentUploads()
-    if (!attachments) throw new Error('附件尚未全部上传完成')
-    if (currentVersionLookupTimer) { clearTimeout(currentVersionLookupTimer); currentVersionLookupTimer = undefined }
-    await loadCurrentVersionByFileNumber({ suppressWorkingDraftRetryConflictMessage: true })
-    if (currentVersionLookupError.value || existingUploadIdentityBlockReason.value)
-      throw new Error(currentVersionLookupError.value || existingUploadIdentityBlockReason.value)
-    await refreshRouteReadiness()
-    if (captureUploadSubmissionContext() !== clickedContext) throw new Error('项目、文件或本次配置已变化，请核对后重新保存')
-    if (routeReadinessError.value || !approvalMatrixState.value || (!isCustomApprovalSource.value && !approvalMatrixState.value.after))
-      throw new Error(routeReadinessError.value || '正式审批矩阵尚未配置，不能保存申请工作稿')
-    if (!(await confirmUploadMatrixChange('SAVE'))) return
-    if (captureUploadSubmissionContext() !== clickedContext) throw new Error('项目、文件或本次配置已变化，请核对后重新保存')
-    const draft = freezeUploadApplicationDraft(true)
-    const id = await uploadSubmitterService.saveDraft(draft,
-      JSON.parse(JSON.stringify(previewUpload.value)), undefined,
-      JSON.parse(JSON.stringify(attachments)))
-    uploadSubmitted.value = true
-    const exactId = referenceIdentity(id)
-    message.success('申请工作稿已保存')
-    try {
-      await router.push(buildSubmittedApplicationRoute(exactId, { management: '1', from: 'browser', returnTo: router.resolve({ name: 'DccControlledFileBrowser' }).path }))
-    } catch (navigationError) { message.error(`工作稿已保存，但页面跳转失败：${resolveUploadErrorMessage(navigationError, '请从受控文件目录查看工作稿')}`) }
-  } catch (cause) {
-    if (isApprovalMatrixStaleError(cause)) {
-      message.error(await refreshRejectedUploadMatrix(cause))
-      return
-    }
-    message.error(resolveUploadErrorMessage(cause, '申请工作稿保存失败，请核对后重试'))
-  }
-  finally { submitLoading.value = false }
 }
 
 const submitForm = async () => {

@@ -30,7 +30,7 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 
-/** Three closed permission commands. No issuance endpoint or historical repair path. */
+/** Closed permission commands. No issuance endpoint or historical repair path. */
 @Component
 @Transactional(propagation = Propagation.MANDATORY, rollbackFor = Exception.class)
 public class PermissionCommandProtocol {
@@ -72,7 +72,7 @@ public class PermissionCommandProtocol {
         utf8(reason);
         require(subject != null && subject > 0, "subject-required");
         boolean user = "system.permission.user-role.assign".equals(operation);
-        String subjectType = user ? "SYSTEM_USER" : "SYSTEM_ROLE";
+        String subjectType = "system.permission.tenant-common-menu.assign".equals(operation) ? "SYSTEM_TENANT" : user ? "SYSTEM_USER" : "SYSTEM_ROLE";
         Map<String, Object> domainData = new TreeMap<>(data);
         if (management) {
             domainData.remove("targetTenantId");
@@ -128,6 +128,7 @@ public class PermissionCommandProtocol {
         String subType = switch (operation) {
             case "system.permission.user-role.assign" -> "用户角色分配";
             case "system.permission.role-menu.assign" -> "角色菜单分配";
+            case "system.permission.tenant-common-menu.assign" -> "租户通用权限分配";
             case "system.permission.role-data-scope.assign" -> "角色数据范围分配";
             default -> throw new IllegalArgumentException("Unsupported permission operation");
         };
@@ -145,6 +146,7 @@ public class PermissionCommandProtocol {
                 require(user != null, "permission-user-not-found");
                 return user.getUsername() + "（" + user.getNickname() + "，用户ID：" + subjectId + "）";
             }
+            if ("system.permission.tenant-common-menu.assign".equals(operation)) return "本租户全体用户（租户ID：" + subjectId + "）";
             var role = roles.selectById(subjectId);
             require(role != null, "permission-role-not-found");
             return role.getName() + "（角色ID：" + subjectId + "）";
@@ -200,12 +202,13 @@ public class PermissionCommandProtocol {
     static void validateData(String operation, Long id, Map<String, Object> data) {
         Set<String> fields = switch (operation) {
             case "system.permission.role-menu.assign" -> Set.of("roleId", "menuIds");
+            case "system.permission.tenant-common-menu.assign" -> Set.of("tenantId", "menuIds");
             case "system.permission.user-role.assign" -> Set.of("userId", "roleIds");
             case "system.permission.role-data-scope.assign" -> Set.of("roleId", "dataScope", "dataScopeDeptIds");
             default -> throw new IllegalArgumentException("Unsupported permission operation");
         };
         require(data.keySet().equals(fields), "domain-fields");
-        require(id.toString().equals(data.get(fields.contains("userId") ? "userId" : "roleId")), "domain-subject");
+        require(id.toString().equals(data.get(fields.contains("tenantId") ? "tenantId" : fields.contains("userId") ? "userId" : "roleId")), "domain-subject");
     }
 
     static List<String> ids(Collection<Long> values) {

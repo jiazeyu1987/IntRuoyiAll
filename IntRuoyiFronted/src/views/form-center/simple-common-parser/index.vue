@@ -449,7 +449,6 @@
 <script setup lang="ts">
 import SamplingRuleEditor from '@/views/mes/qc/template/SamplingRuleEditor.vue'
 import { computed, nextTick, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import Draggable from 'vuedraggable'
 import { useParserEditing } from '../parser/useParserEditing'
 import ParserProcessToolbar from '../parser/components/ParserProcessToolbar.vue'
@@ -481,7 +480,6 @@ import { createPqcWord, readPqcWord, pqcWordFilename, pqcWordMime } from '../par
 
 defineOptions({ name: 'FormCenterSimpleCommonParser' })
 const message = useMessage()
-const router = useRouter()
 const busyText = ref('正在处理，请稍候…')
 const trialSession = ref(0)
 const finalEditor = ref<{ $el: HTMLElement }>()

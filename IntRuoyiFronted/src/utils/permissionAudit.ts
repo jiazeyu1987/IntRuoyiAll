@@ -9,7 +9,7 @@ export class PermissionAuditKeyError extends Error {
 
 /** 权限分配请求使用密码学随机 UUID；getRandomValues 在内网 HTTP 页面也可用。 */
 export const createPermissionAuditIdempotencyKey = (
-  operation: 'USER-ROLE' | 'ROLE-MENU' | 'DATA-SCOPE',
+  operation: 'USER-ROLE' | 'ROLE-MENU' | 'DATA-SCOPE' | 'TENANT-COMMON-MENU',
   subjectId: number
 ): string => {
   if (typeof globalThis.crypto?.getRandomValues !== 'function') {

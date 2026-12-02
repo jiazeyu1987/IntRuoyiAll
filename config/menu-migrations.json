@@ -1,5 +1,8 @@
 {
   "changes": [
+    {"source": "IntRuoyiBackend/yudao-module-system/src/main/java/cn/iocoder/yudao/module/system/controller/admin/permission/TenantCommonMenuController.java", "kind": "permission", "value": "system:permission:assign-role-menu", "reason": "租户通用权限内部配置入口复用现有权限角色页面和菜单分配权限，另要求本租户管理员角色；不新增页面路由、权限标识、角色或租户套餐菜单授权。新增独立存储由 20261202_system_tenant_common_menu.sql 迁移创建，初始不授权任何菜单。"},
+    {"source": "IntRuoyiFronted/src/views/system/role/TenantCommonMenus.vue", "kind": "permission", "value": "system:permission:assign-role-menu", "reason": "租户通用权限内部配置入口复用现有权限角色页面和菜单分配权限，另要求本租户管理员角色；不新增页面路由、权限标识、角色或租户套餐菜单授权。新增独立存储由 20261202_system_tenant_common_menu.sql 迁移创建，初始不授权任何菜单。"},
+    {"source": "IntRuoyiFronted/src/views/system/role/index.vue", "kind": "permission", "value": "system:permission:assign-role-menu", "reason": "租户通用权限内部配置入口复用现有权限角色页面和菜单分配权限，另要求本租户管理员角色；不新增页面路由、权限标识、角色或租户套餐菜单授权。新增独立存储由 20261202_system_tenant_common_menu.sql 迁移创建，初始不授权任何菜单。"},
     {"source":"IntRuoyiFronted/src/views/dcc/registration-certificate/upload/MyApplications.vue","kind":"permission","value":"dcc:registration-certificate:renewal:upload","reason":"我的申请内部组件重新发起被驳回续证时复用既有续证上传权限、续证弹窗和后端审批接口；校验当前有效证件及待办状态，不新增页面、路由、菜单、权限标识或角色和租户套餐授权，无需迁移。"},
     {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/controller/admin/audit/DccRegistrationCertificateDownloadAuditController.java","kind":"permission","value":"system:operate-log:query","reason":"只读下载流水复用现有统一操作日志权限和管理员、审计角色限制，显式租户隔离；无新增权限、菜单、角色或租户套餐授权，无需迁移。"},
     {"source":"IntRuoyiFronted/src/views/system/operatelog/sources/dcc.ts","kind":"permission","value":"system:operate-log:query","reason":"注册证下载流水复用统一操作日志查询权限，后端同时限制现有管理员及审计角色；仅新增已有页面的日志来源，无新增菜单、路由、权限标识或角色及套餐授权，无需迁移。"},

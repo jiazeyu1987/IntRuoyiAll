@@ -69,6 +69,8 @@ public class PermissionServiceTest extends BaseDbUnitTest {
     @MockitoBean
     private SystemEntitlementService systemEntitlementService;
     @MockitoBean
+    private TenantCommonMenuService commonMenuService;
+    @MockitoBean
     private TemporaryRoleGrantService temporaryRoleGrantService;
     @MockitoBean
     private GxpAuditService gxpAuditService;

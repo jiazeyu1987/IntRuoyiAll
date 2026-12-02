@@ -284,6 +284,7 @@ class PermissionReceiptMysqlConcurrencyTest {
         @Bean DeptService deptService() { return mock(DeptService.class); }
         @Bean AdminUserService userService() { return mock(AdminUserService.class); }
         @Bean SystemEntitlementService systemEntitlementService() { return mock(SystemEntitlementService.class); }
+        @Bean TenantCommonMenuService commonMenuService() { return mock(TenantCommonMenuService.class); }
         @Bean TemporaryRoleGrantService temporaryRoleGrantService() { return mock(TemporaryRoleGrantService.class); }
     }
 }
