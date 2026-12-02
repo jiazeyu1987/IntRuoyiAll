@@ -216,7 +216,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         if (!resolution.complete()) {
             return blockedQuery(base, resolution.reasonCode(), resolution.reason());
         }
-        Evaluation evaluation = evaluateCandidates(candidates, request.getConditions(), resolution.byCategory(), readSession);
+        Evaluation evaluation = evaluateCandidates(candidates, request.getConditions(), resolution.byCategory(), readSession, request.getMatchMode());
         base.getCoverage().setEvaluatedBatchCount(candidates.size());
         if (evaluation.blockedReason() != null) {
             return blockedQuery(base, evaluation.blockedReason(), evaluation.reason());
@@ -278,7 +278,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         if (!resolution.complete()) {
             return blockedEvidence(base, resolution.reasonCode(), resolution.reason());
         }
-        Evaluation evaluation = evaluateCandidates(candidates, query.getConditions(), resolution.byCategory(), readSession);
+        Evaluation evaluation = evaluateCandidates(candidates, query.getConditions(), resolution.byCategory(), readSession, query.getMatchMode());
         if (evaluation.blockedReason() != null) {
             return blockedEvidence(base, evaluation.blockedReason(), evaluation.reason());
         }
@@ -309,20 +309,22 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
                     || !Objects.equals(evidence.sourceIdentity(), targetCatalog.sourceIdentity())) {
                 return blockedEvidence(base, SOURCE_CONFLICT, "证据来源版本或身份不一致");
             }
-            items.addAll(evidence.items() == null ? List.of() : evidence.items());
+            for (EvidenceItem item : evidence.items() == null ? List.<EvidenceItem>of() : evidence.items()) {
+                if (!validEvidenceItem(item, id(target.getId()), evidence.sourceIdentity(), entry.getValue())) {
+                    return blockedEvidence(base, SOURCE_CONFLICT, "证据条目来源、条件或正式记录信息不一致");
+                }
+                items.add(item);
+            }
+        }
+        if ("SAME_OPERATION".equals(upper(query.getMatchMode()))) {
+            Set<String> common = commonOperationKeys(items, query.getConditions());
+            items.removeIf(item -> !common.contains(operationKey(item)));
         }
         Map<String, EvidenceItem> uniqueEvidence = new LinkedHashMap<>();
         for (EvidenceItem item : items) {
-            if (item == null || StrUtil.isBlank(item.getConditionId()) || StrUtil.isBlank(item.getSourceRef())
-                    || StrUtil.isBlank(item.getRecordStatus()) || StrUtil.isBlank(item.getTargetBatchExecutionId())
-                    || !Objects.equals(item.getTargetBatchExecutionId(), id(target.getId()))
-                    || StrUtil.isBlank(item.getSourceIdentity()) || StrUtil.isBlank(item.getSourceStage())
-                    || StrUtil.isBlank(item.getSourceAction())) {
-                return blockedEvidence(base, SOURCE_CONFLICT, "证据缺少条件、来源引用或记录状态");
-            }
             String key = String.join("|", item.getConditionId(), item.getSourceRef(), id(target.getId()),
                     item.getSourceStage(), item.getSourceAction(), item.getRecordStatus(),
-                    time(item.getRecordedAt()), trim(item.getActualValue()));
+                    time(item.getRecordedAt()), trim(item.getActualValue()), trim(operationKey(item)));
             uniqueEvidence.putIfAbsent(key, item);
         }
         for (Condition condition : query.getConditions()) {
@@ -341,6 +343,31 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
                 .setItems(new ArrayList<>(items.subList(from, to))).setTotal((long) items.size());
     }
 
+    private static boolean validEvidenceItem(EvidenceItem item, String targetId, String sourceIdentity,
+                                             List<Condition> conditions) {
+        return item != null && Objects.equals(item.getTargetBatchExecutionId(), targetId)
+                && Objects.equals(item.getSourceIdentity(), sourceIdentity)
+                && conditions.stream().anyMatch(condition -> Objects.equals(condition.getConditionId(), item.getConditionId()))
+                && StrUtil.isNotBlank(item.getSourceRef()) && StrUtil.isNotBlank(item.getRecordStatus())
+                && StrUtil.isNotBlank(item.getSourceStage()) && StrUtil.isNotBlank(item.getSourceAction());
+    }
+
+    static Set<String> commonOperationKeys(List<EvidenceItem> items, List<Condition> conditions) {
+        Set<String> common = null;
+        for (Condition condition : conditions) {
+            Set<String> keys = items.stream().filter(Objects::nonNull)
+                    .filter(item -> Objects.equals(item.getConditionId(), condition.getConditionId()))
+                    .map(MesProEdhrReverseTraceServiceImpl::operationKey).filter(StrUtil::isNotBlank)
+                    .collect(Collectors.toSet());
+            if (common == null) common = new HashSet<>(keys); else common.retainAll(keys);
+        }
+        return common == null ? Set.of() : common;
+    }
+
+    private static String operationKey(EvidenceItem item) {
+        return item == null || item.getSourceContext() == null ? null : item.getSourceContext().get("operationKey");
+    }
+
     static String canonicalQueryHash(QueryRequest request) {
         return canonicalQueryHash(request, request.getCatalogVersion(), request.getSourceVersionDigest());
     }
@@ -355,9 +382,14 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         append(canonical, "scope.from", time(scope == null ? null : scope.getReleaseApprovedFrom()));
         append(canonical, "scope.to", time(scope == null ? null : scope.getReleaseApprovedTo()));
         append(canonical, "logic", upper(request.getLogic()));
+        append(canonical, "matchMode", upper(request.getMatchMode()));
         List<Condition> conditions = request.getConditions() == null ? List.of() : request.getConditions();
         for (int index = 0; index < conditions.size(); index++) {
             Condition condition = conditions.get(index);
+            append(canonical, "condition." + index + ".identityScope", upper(condition.getIdentityScope()));
+            append(canonical, "condition." + index + ".processId", trim(condition.getProcessId()));
+            append(canonical, "condition." + index + ".occurredFrom", time(condition.getOccurredFrom()));
+            append(canonical, "condition." + index + ".occurredTo", time(condition.getOccurredTo()));
             append(canonical, "condition." + index + ".id", trim(condition.getConditionId()));
             append(canonical, "condition." + index + ".evidenceKey", trim(condition.getEvidenceKey()));
             append(canonical, "condition." + index + ".sourceView", upper(condition.getSourceView()));
@@ -374,7 +406,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
 
     private Evaluation evaluateCandidates(List<MesProEdhrBatchExecutionDO> candidates, List<Condition> conditions,
                                           Map<Category, MesProEdhrReverseTraceSourceAdapter> adapters,
-                                          MesProEdhrReverseTraceReadSession readSession) {
+                                          MesProEdhrReverseTraceReadSession readSession, String matchMode) {
         List<MesProEdhrBatchExecutionDO> matched = new ArrayList<>();
         for (MesProEdhrBatchExecutionDO candidate : candidates) {
             if (!isCompleteChainContext(toChainContext(candidate, candidate.getId(), readSession))) {
@@ -382,6 +414,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
             }
             Map<Category, List<Condition>> grouped = groupByCategory(conditions, adapters);
             boolean candidateMatched = true;
+            List<EvidenceItem> operationEvidence = new ArrayList<>();
             for (Map.Entry<Category, List<Condition>> entry : grouped.entrySet()) {
                 MesProEdhrReverseTraceSourceAdapter adapter = adapters.get(entry.getKey());
                 MesProEdhrReverseTraceSourceAdapter.CatalogResult catalog = readCatalogSafely(adapter, candidate);
@@ -390,7 +423,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
                     return new Evaluation(List.of(), SOURCE_CONFLICT, "候选来源目录版本或身份缺失");
                 }
                 for (Condition condition : entry.getValue()) {
-                    CatalogItem item = findCatalogItem(catalog.items(), condition);
+                    CatalogItem item = findCatalogItem(catalog.items(), condition, true);
                     if (item == null) {
                         candidateMatched = false;
                         continue;
@@ -415,6 +448,28 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
                         || !Objects.equals(result.sourceIdentity(), catalog.sourceIdentity())) {
                     return new Evaluation(List.of(), SOURCE_CONFLICT, "正式来源评估版本或身份不一致");
                 }
+                if ("SAME_OPERATION".equals(upper(matchMode))) {
+                    MesProEdhrReverseTraceSourceAdapter.EvidenceResult evidence;
+                    try {
+                        evidence = adapter.readEvidence(candidate, entry.getValue());
+                    } catch (IllegalStateException exception) {
+                        if (!isSourceFailure(exception)) throw exception;
+                        return new Evaluation(List.of(), sourceFailureCode(exception), sourceFailureReason(exception));
+                    }
+                    if (evidence == null || !Objects.equals(evidence.targetBatchExecutionId(), id(candidate.getId()))
+                            || !Objects.equals(evidence.sourceVersion(), catalog.sourceVersion())
+                            || !Objects.equals(evidence.sourceIdentity(), catalog.sourceIdentity())) {
+                        return new Evaluation(List.of(), SOURCE_CONFLICT, "同次操作证据来源版本或身份不一致");
+                    }
+                    if (evidence.items() != null) {
+                        for (EvidenceItem item : evidence.items()) {
+                            if (!validEvidenceItem(item, id(candidate.getId()), evidence.sourceIdentity(), entry.getValue())) {
+                                return new Evaluation(List.of(), SOURCE_CONFLICT, "证据条目来源、条件或正式记录信息不一致");
+                            }
+                            operationEvidence.add(item);
+                        }
+                    }
+                }
                 Map<String, MesProEdhrReverseTraceSourceAdapter.ConditionMatch> matches =
                         (result.matches() == null ? List.<MesProEdhrReverseTraceSourceAdapter.ConditionMatch>of() : result.matches())
                                 .stream().collect(Collectors.toMap(MesProEdhrReverseTraceSourceAdapter.ConditionMatch::conditionId,
@@ -426,6 +481,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
                     }
                 }
             }
+            if ("SAME_OPERATION".equals(upper(matchMode)) && commonOperationKeys(operationEvidence, conditions).isEmpty()) candidateMatched = false;
             if (candidateMatched) {
                 matched.add(candidate);
             }
@@ -475,7 +531,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         return new AdapterResolution(true, null, byCategory, byCondition, null);
     }
 
-    private boolean matchesCatalogItem(CatalogItem item, Condition condition) {
+    private boolean matchesCatalogItem(CatalogItem item, Condition condition, boolean candidate) {
         if (item == null || condition == null
                 || !Objects.equals(item.getEvidenceKey(), condition.getEvidenceKey())
                 || !Objects.equals(item.getSourceView(), condition.getSourceView())) {
@@ -489,6 +545,11 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
             return true;
         }
         Map<String, String> itemQualifiers = item.getQualifiers();
+        if (candidate && "PROCESS_PARAMETER".equals(upper(condition.getIdentityScope()))) {
+            return item.getCategory() == Category.PARAMETER && itemQualifiers != null
+                    && Objects.equals(qualifiers.get("processId"), itemQualifiers.get("processId"))
+                    && Objects.equals(qualifiers.get("unit"), itemQualifiers.get("unit"));
+        }
         return itemQualifiers != null && qualifiers.entrySet().stream()
                 .allMatch(entry -> Objects.equals(entry.getValue(), itemQualifiers.get(entry.getKey())));
     }
@@ -503,17 +564,22 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
     }
 
     private CatalogItem findCatalogItem(List<CatalogItem> items, Condition condition) {
+        return findCatalogItem(items, condition, false);
+    }
+
+    private CatalogItem findCatalogItem(List<CatalogItem> items, Condition condition, boolean candidate) {
         if (items == null || condition == null) {
             return null;
         }
-        List<CatalogItem> matches = items.stream().filter(item -> matchesCatalogItem(item, condition)).toList();
+        List<CatalogItem> matches = items.stream().filter(item -> matchesCatalogItem(item, condition, candidate)).toList();
         if (matches.isEmpty()) {
             return null;
         }
         CatalogItem first = matches.get(0);
         // 同一条件可对应多条正式事实；这里只校验条件契约，评估与证据读取仍保留全部事实。
-        return matches.stream().allMatch(item -> Objects.equals(first.getSemanticIdentity(), item.getSemanticIdentity())
-                && Objects.equals(first.getQualifiers(), item.getQualifiers())
+        return matches.stream().allMatch(item -> (candidate && "PROCESS_PARAMETER".equals(upper(condition.getIdentityScope()))
+                || Objects.equals(first.getSemanticIdentity(), item.getSemanticIdentity())
+                && Objects.equals(first.getQualifiers(), item.getQualifiers()))
                 && Objects.equals(first.getValueType(), item.getValueType())
                 && Objects.equals(first.getUnit(), item.getUnit())
                 && Objects.equals(first.getAllowedOperators(), item.getAllowedOperators())) ? first : null;
@@ -836,13 +902,13 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         return new QueryRequest().setAnchorBatchExecutionId(request.getAnchorBatchExecutionId())
                 .setCatalogVersion(request.getCatalogVersion()).setTargetScope(request.getTargetScope())
                 .setSourceVersionDigest(request.getSourceVersionDigest())
-                .setLogic(request.getLogic()).setConditions(request.getConditions())
+                .setMatchMode(request.getMatchMode()).setLogic(request.getLogic()).setConditions(request.getConditions())
                 .setPageNo(request.getPageNo()).setPageSize(request.getPageSize());
     }
 
     private static QueryRequest normalizeQuery(QueryRequest request) {
         QueryRequest result = new QueryRequest().setAnchorBatchExecutionId(trim(request.getAnchorBatchExecutionId()))
-                .setCatalogVersion(trim(request.getCatalogVersion())).setSourceVersionDigest(trim(request.getSourceVersionDigest())).setLogic(upper(request.getLogic()))
+                .setMatchMode(upper(request.getMatchMode())).setCatalogVersion(trim(request.getCatalogVersion())).setSourceVersionDigest(trim(request.getSourceVersionDigest())).setLogic(upper(request.getLogic()))
                 .setPageNo(request.getPageNo()).setPageSize(request.getPageSize())
                 .setTargetScope(new TargetScope().setKind(upper(request.getTargetScope().getKind()))
                         .setReleaseApprovedFrom(request.getTargetScope().getReleaseApprovedFrom())
@@ -850,6 +916,8 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         result.setConditions(request.getConditions().stream().map(condition ->
                 new Condition().setConditionId(trim(condition.getConditionId())).setEvidenceKey(trim(condition.getEvidenceKey()))
                         .setSourceView(upper(condition.getSourceView())).setOperator(upper(condition.getOperator()))
+                        .setIdentityScope(upper(condition.getIdentityScope())).setProcessId(StrUtil.isBlank(condition.getProcessId()) ? null : condition.getProcessId().trim())
+                        .setOccurredFrom(condition.getOccurredFrom()).setOccurredTo(condition.getOccurredTo())
                         .setValue(condition.getValue()).setQualifiers(condition.getQualifiers())).toList());
         return result;
     }
@@ -884,12 +952,27 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         if (!AND.equals(upper(request.getLogic()))) {
             throw new IllegalArgumentException("logic must be AND");
         }
+        if (!Set.of("SAME_BATCH", "SAME_OPERATION").contains(upper(request.getMatchMode()))) {
+            throw new IllegalArgumentException("matchMode must be SAME_BATCH or SAME_OPERATION");
+        }
         Set<String> conditionIds = new HashSet<>();
         for (Condition condition : request.getConditions()) {
             if (condition == null || StrUtil.isBlank(condition.getConditionId())
                     || !condition.getConditionId().equals(condition.getConditionId().trim())
                     || !conditionIds.add(condition.getConditionId())) {
                 throw new IllegalArgumentException("conditionId must be unique");
+            }
+            if (!Set.of("EXACT", "PROCESS_PARAMETER").contains(upper(condition.getIdentityScope()))
+                    || ("PROCESS_PARAMETER".equals(upper(condition.getIdentityScope()))
+                    && (condition.getEvidenceKey() == null || !condition.getEvidenceKey().startsWith("PARAMETER:")))) {
+                throw new IllegalArgumentException("identityScope must be EXACT or PARAMETER-only PROCESS_PARAMETER");
+            }
+            if (StrUtil.isNotBlank(condition.getProcessId())) {
+                parsePositiveId(condition.getProcessId().trim(), "processId");
+            }
+            if (condition.getOccurredFrom() != null && condition.getOccurredTo() != null
+                    && condition.getOccurredFrom().isAfter(condition.getOccurredTo())) {
+                throw new IllegalArgumentException("occurredFrom must not be after occurredTo");
             }
         }
     }

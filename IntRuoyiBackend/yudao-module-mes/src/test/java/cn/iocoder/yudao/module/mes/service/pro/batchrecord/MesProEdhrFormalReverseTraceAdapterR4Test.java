@@ -199,6 +199,13 @@ class MesProEdhrFormalReverseTraceAdapterR4Test {
     }
 
     @Test
+    void qaSourceWithoutProductionSnapshotsDoesNotInventProcessContext() {
+        var catalog = adapter().readCatalog(batch);
+        assertTrue(catalog.items().stream().allMatch(item -> !item.getSourceContext().containsKey("processId")));
+        assertTrue(catalog.items().stream().allMatch(item -> !item.getSourceContext().containsKey("operationKey")));
+    }
+
+    @Test
     void realReviewProducerYieldsTwoActionsForOneReviewerDistinctFromSubmitter() {
         var adapter = adapter();
         var evidence = adapter.readEvidence(batch, List.of(condition("PQC_REVIEW", 31L), condition("PQC_REVIEW_SIGNATURE", 31L)));

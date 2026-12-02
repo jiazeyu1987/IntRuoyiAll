@@ -379,6 +379,8 @@ class MesProEdhrFormalReverseTraceAdapterTest {
         assertEquals("MAT-01", materialItem.getSourceContext().get("materialNumber"));
         assertEquals("LOT-01", materialItem.getSourceContext().get("lotNumber"));
         var equipmentItem = adapter(Category.EQUIPMENT).readCatalog(batch).items().get(0);
+        assertEquals("4001", equipmentItem.getSourceContext().get("processId"));
+        assertFalse(equipmentItem.getSourceContext().containsKey("operationKey"));
         assertEquals("PQC-01", equipmentItem.getSourceContext().get("selectedEquipmentCode"));
         assertEquals("检验台", equipmentItem.getSourceContext().get("selectedEquipmentName"));
         var inspection = adapter(Category.INSPECTION);
@@ -1105,6 +1107,83 @@ class MesProEdhrFormalReverseTraceAdapterTest {
         assertEquals("FLOW-07", evidence.items().get(0).getSourceStage());
         assertEquals("FLOW-09", adapter(Category.PERSON).readEvidence(batch,
                 List.of(condition("PERSON:SYSTEM_USER:LISTING_RELEASE_SUBMIT:43", "EQ", 43))).items().get(0).getSourceStage());
+    }
+
+    @Test
+    void parameterNamesComeFromFrozenProcessAndRangeKeepsProcessIdentity() {
+        stubEvent("{\"deviceParameterReadings\":[{\"parameterCode\":\"POWER\",\"deviceId\":7,\"value\":35,\"unit\":\"%\"}]}");
+        var definition = java.util.Map.of("routeProcessId", 3001L, "processId", 4001L,
+                "deviceId", 7L, "parameterCode", "POWER", "parameterName", "清洗功率");
+        stubReceipt(com.alibaba.fastjson.JSON.toJSONString(java.util.Map.of(
+                "allocations", List.of(java.util.Map.of("eventId", 5001L)),
+                "snapshots", List.of(java.util.Map.of("routeProcessId", 3001L, "processId", 4001L,
+                        "processNameSnapshot", "粗洗工序", "parameterSnapshotJson", com.alibaba.fastjson.JSON.toJSONString(List.of(definition)))))));
+        var adapter = adapter(Category.PARAMETER);
+        assertEquals("粗洗工序 · 清洗功率 [POWER]", adapter.readCatalog(batch).items().get(0).getLabel());
+        for (String range : List.of("30,40", "35,40", "30,35")) {
+            assertTrue(adapter.evaluate(batch, List.of(formalParameterCondition("PARAMETER:POWER", "BETWEEN", range))).matches().get(0).matched());
+        }
+        org.junit.jupiter.api.Assertions.assertFalse(adapter.evaluate(batch,
+                List.of(formalParameterCondition("PARAMETER:POWER", "BETWEEN", "36,40"))).matches().get(0).matched());
+        var wrongProcess = formalParameterCondition("PARAMETER:POWER", "BETWEEN", "30,40");
+        var identity = new java.util.HashMap<>(wrongProcess.getQualifiers());
+        identity.put("routeProcessId", "3002");
+        wrongProcess.setQualifiers(identity);
+        org.junit.jupiter.api.Assertions.assertFalse(adapter.evaluate(batch, List.of(wrongProcess)).matches().get(0).matched());
+    }
+
+    @Test
+    void processParameterScopeCrossesVersionsButNeverProcessesOrUnits() {
+        String payload = "{\"deviceParameterReadings\":[{\"parameterCode\":\"TEMP\",\"value\":32,\"unit\":\"C\"}]}";
+        stubEvent(payload);
+        var condition = formalParameterCondition("PARAMETER:TEMP", "BETWEEN", "32,32").setIdentityScope("process_parameter");
+        batch.setRouteVersionId(9999L);
+        stubEvent(payload, 9999L, 9998L, 4001L);
+        var adapter = adapter(Category.PARAMETER);
+        assertTrue(adapter.evaluate(batch, List.of(condition)).matches().get(0).matched());
+        assertTrue(adapter.validateCondition(adapter.readCatalog(batch).items().get(0), condition).valid());
+        condition.setIdentityScope("EXACT");
+        assertFalse(adapter.evaluate(batch, List.of(condition)).matches().get(0).matched());
+        condition.setIdentityScope("PROCESS_PARAMETER");
+        stubEvent(payload.replace("\"unit\":\"C\"", "\"unit\":\"F\""), 9999L, 9998L, 4001L);
+        assertFalse(adapter.evaluate(batch, List.of(condition)).matches().get(0).matched());
+        stubEvent(payload, 9999L, 9998L, 4002L);
+        assertFalse(adapter.evaluate(batch, List.of(condition)).matches().get(0).matched());
+    }
+
+    @Test
+    void productionEquipmentUsesFrozenProcessAndInclusiveOccurrenceTime() {
+        stubEvent("{\"selectedDevices\":[{\"deviceId\":77}]}");
+        var adapter = adapter(Category.EQUIPMENT);
+        var condition = condition("EQUIPMENT:PRODUCTION:deviceId:77", "EQ", 77)
+                .setProcessId("4001").setOccurredFrom(batch.getUpdateTime()).setOccurredTo(batch.getUpdateTime());
+        var item = adapter.readCatalog(batch).items().get(0);
+        assertEquals("event:5001#routeProcess:3001#process:4001", item.getSourceContext().get("operationKey"));
+        assertEquals(batch.getUpdateTime(), item.getOccurredAt());
+        assertTrue(adapter.evaluate(batch, List.of(condition)).matches().get(0).matched());
+        assertEquals(batch.getUpdateTime(), adapter.readEvidence(batch, List.of(condition)).items().get(0).getOccurredAt());
+        condition.setProcessId(" ");
+        assertTrue(adapter.evaluate(batch, List.of(condition)).matches().get(0).matched());
+        condition.setProcessId("4002");
+        assertFalse(adapter.evaluate(batch, List.of(condition)).matches().get(0).matched());
+        condition.setProcessId("4001").setOccurredFrom(batch.getUpdateTime().plusNanos(1));
+        assertFalse(adapter.evaluate(batch, List.of(condition)).matches().get(0).matched());
+        condition.setOccurredFrom(null).setOccurredTo(batch.getUpdateTime().minusNanos(1));
+        assertFalse(adapter.evaluate(batch, List.of(condition)).matches().get(0).matched());
+    }
+
+    @Test
+    void missingOccurrenceTimeCannotSatisfyTimeFilter() throws Exception {
+        var adapter = adapter(Category.EQUIPMENT);
+        var item = new MesProEdhrReverseTraceModels.CatalogItem().setSavedValue("77")
+                .setValueType("number").setSourceContext(Map.of()).setQualifiers(Map.of());
+        var method = MesProEdhrFormalReverseTraceAdapter.class.getDeclaredMethod("matches", Condition.class,
+                MesProEdhrReverseTraceModels.CatalogItem.class);
+        method.setAccessible(true);
+        var condition = condition("EQUIPMENT:PRODUCTION:deviceId:77", "EQ", 77).setOccurredTo(batch.getUpdateTime());
+        assertEquals(false, method.invoke(adapter, condition, item));
+        condition.setOccurredTo(null).setOccurredFrom(batch.getUpdateTime());
+        assertEquals(false, method.invoke(adapter, condition, item));
     }
 
     private MesProEdhrBatchExecutionTraceLinkDO stubEvent(String payload) {

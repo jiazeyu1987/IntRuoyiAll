@@ -123,7 +123,7 @@ function environment(overrides = {}) {
       app.directive('loading', {})
       app.component('ElDrawer', { setup(_, { attrs, slots }) { return () => vue.h('section', { ...attrs, class: 'el-drawer' }, [vue.h('div', { class: 'el-drawer__body' }, slots.default?.())]) } })
       app.component('ElTableColumn', { render: () => null })
-      for (const name of ['ContentWrap', 'ElForm', 'ElFormItem', 'Pagination', 'ElAlert', 'ElTag', 'ElDatePicker', 'ElTabs', 'ElTabPane', 'ElButton', 'ElEmpty', 'ElSelect', 'ElOption', 'ElInput', 'ElTable', 'ElPagination', 'ElCollapse', 'ElCollapseItem', 'ElDescriptions', 'ElDescriptionsItem', 'ElPopover']) {
+      for (const name of ['ElRadioGroup', 'ElRadioButton', 'ContentWrap', 'ElForm', 'ElFormItem', 'Pagination', 'ElAlert', 'ElTag', 'ElDatePicker', 'ElTabs', 'ElTabPane', 'ElButton', 'ElEmpty', 'ElSelect', 'ElOption', 'ElInput', 'ElTable', 'ElPagination', 'ElCollapse', 'ElCollapseItem', 'ElDescriptions', 'ElDescriptionsItem', 'ElPopover']) {
         app.component(name, { setup(_, { attrs, slots }) { return () => vue.h('div', attrs, [slots.tag?.(), slots.default?.()]) } })
       }
     }
@@ -865,5 +865,128 @@ test('equipment choices collapse repeated uses while production and inspection s
   m.state.updateSelectedItems(m.state.searchItems.value.map(m.state.itemKey))
   await m.state.runQuery()
   assert.deepEqual(e.calls.query[0].conditions.map(row => row.evidenceKey), [device.evidenceKey, pqc.evidenceKey])
+  m.unmount()
+})
+
+test('process parameter search and two-bound range preserve the selected process', async () => {
+  const rough = { ...item(1), category: 'PARAMETER', evidenceKey: 'PARAMETER:POWER', label: '粗洗工序 · 清洗功率 [POWER]', unit: '%', savedValue: '35', allowedOperators: ['EQ', 'BETWEEN'], qualifiers: { routeProcessId: '3001', processId: '4001', unit: '%' } }
+  const fine = { ...rough, sourceRef: 'event:2', label: '精洗工序 · 清洗功率 [POWER]', qualifiers: { ...rough.qualifiers, routeProcessId: '3002' } }
+  const e = environment({ catalog: () => catalog([rough, fine]) })
+  const m = e.mount(panelFile, { visible: true }); await flush()
+  m.state.searchCategory.value = 'PARAMETER'
+  m.state.filterCatalog('粗洗 功率')
+  assert.deepEqual(m.state.searchItems.value.map(x => x.sourceRef), [rough.sourceRef])
+  m.state.addConditionFromItem(rough)
+  const row = m.state.conditions.value[0]
+  row.operator = 'BETWEEN'
+  m.state.setRangeBound(row, 0, '30')
+  assert.match(m.state.rangeError(row), /最小值和最大值/)
+  m.state.setRangeBound(row, 1, '40')
+  await m.state.runQuery()
+  assert.equal(e.calls.query[0].conditions[0].value, '30,40')
+  assert.equal(e.calls.query[0].conditions[0].qualifiers.routeProcessId, '3001')
+  m.state.setRangeBound(row, 0, '41')
+  await m.state.runQuery()
+  assert.equal(e.calls.query.length, 1)
+  assert.match(m.state.rangeError(row), /不能大于/)
+  m.state.setRangeBound(row, 0, 'abc')
+  assert.match(m.state.rangeError(row), /有效/)
+  m.unmount()
+})
+
+test('match mode and condition scope are carried by query and invalidate old results', async () => {
+  const m = await ready()
+  await m.state.runQuery()
+  assert.equal(m.calls.query[0].matchMode, 'SAME_BATCH')
+  m.state.matchMode.value = 'SAME_OPERATION'
+  assert.equal(m.state.queryResponse.value, undefined)
+  assert.equal(m.state.successfulQuery.value, undefined)
+  const row = m.state.conditions.value[0]
+  row.processId = '4001'
+  row.occurredTime = ['2026-01-01 00:00:00', '2026-02-01 00:00:00']
+  await m.state.runQuery()
+  const request = m.calls.query.at(-1)
+  assert.equal(request.matchMode, 'SAME_OPERATION')
+  assert.equal(request.conditions[0].processId, '4001')
+  assert.equal(request.conditions[0].occurredFrom, row.occurredTime[0])
+  assert.equal(request.conditions[0].occurredTo, row.occurredTime[1])
+  row.occurredTime[0] = '2026-01-02 00:00:00'
+  assert.equal(m.state.queryResponse.value, undefined)
+  m.unmount()
+})
+
+test('parameter cross-version scope preserves formal process and unit', async () => {
+  const parameter = { ...item(1), category: 'PARAMETER', unit: '%', qualifiers: { processId: '4001', unit: '%' }, sourceContext: { processId: '4001', processName: '粗洗' } }
+  const m = await ready(environment({ catalog: () => catalog([parameter]) }), 'PARAMETER')
+  m.state.searchCategory.value = 'PARAMETER'
+  m.state.filterCatalog('粗洗')
+  assert.equal(m.state.searchItems.value.length, 1)
+  await m.state.runQuery()
+  const row = m.state.conditions.value[0]
+  row.identityScope = 'PROCESS_PARAMETER'
+  assert.equal(m.state.queryResponse.value, undefined)
+  await m.state.runQuery()
+  assert.equal(m.calls.query.at(-1).conditions[0].identityScope, 'PROCESS_PARAMETER')
+  assert.equal(m.calls.query.at(-1).conditions[0].processId, '4001')
+  assert.equal(m.calls.query.at(-1).conditions[0].qualifiers.unit, '%')
+  m.unmount()
+})
+
+test('condition tags show process, record time and cross-version scope without exposing operation keys', async () => {
+  const parameter = { ...item(1), category: 'PARAMETER', sourceContext: { processId: '4001', processName: '粗洗' } }
+  const m = await ready(environment({ catalog: () => catalog([parameter]) }), 'PARAMETER')
+  const row = m.state.conditions.value[0]
+  row.identityScope = 'PROCESS_PARAMETER'
+  row.occurredTime = ['2026-01-01 00:00:00', '2026-02-01 00:00:00']
+  const summary = m.state.conditionSummary(row)
+  assert.match(summary, /粗洗/)
+  assert.match(summary, /跨版本/)
+  assert.match(summary, /记录 2026-01-01 00:00:00 至 2026-02-01 00:00:00/)
+  assert.equal(m.state.formatEvidenceContext({ processName: '粗洗', operationKey: 'internal:key' }), '工序：粗洗')
+  row.processId = ''
+  assert.equal(m.state.toCondition(row).processId, undefined)
+  m.unmount()
+})
+
+test('process choices are limited to facts for the selected condition identity', async () => {
+  const field = item(1)
+  const device = { ...item(2), category: 'EQUIPMENT', evidenceKey: 'EQUIPMENT:PRODUCTION:7', sourceContext: { processId: '4001', processName: '粗洗' } }
+  const other = { ...device, evidenceKey: 'EQUIPMENT:PRODUCTION:8', sourceRef: 'other', sourceContext: { processId: '4002', processName: '精洗' } }
+  const m = await ready(environment({ catalog: () => catalog([field, device, other]) }))
+  assert.deepEqual(m.state.conditionProcessOptions(m.state.conditions.value[0]), [])
+  m.state.addConditionFromItem(device)
+  assert.deepEqual(m.state.conditionProcessOptions(m.state.conditions.value[1]), [{ id: '4001', name: '粗洗' }])
+  m.unmount()
+})
+
+test('evidence displays a single record timestamp without implying equipment runtime', () => {
+  const source = readFileSync(path.join(root, panelFile), 'utf8')
+  assert.equal((source.match(/label="记录时间"/g) || []).length, 2)
+  assert.doesNotMatch(source, /label="发生时间"/)
+  assert.match(source, /prop="recordedAt" label="记录时间"/)
+})
+
+test('shared p003 across distinct processes never replaces the selected parameter process name', async () => {
+  const rough = { ...item(1), category: 'PARAMETER', evidenceKey: 'PARAMETER:p003', qualifiers: { processId: '9007199254740993001', routeProcessId: '9007199254740994001' }, sourceContext: { processId: '9007199254740993001', processName: '粗洗' } }
+  const fine = { ...rough, sourceRef: 'fine', qualifiers: { processId: '9007199254740993002', routeProcessId: '9007199254740994002' }, sourceContext: { processId: '9007199254740993002', processName: '精洗' } }
+  const pack = { ...rough, sourceRef: 'pack', qualifiers: { processId: '9007199254740993003', routeProcessId: '9007199254740994003' }, sourceContext: { processId: '9007199254740993003', processName: '单包装' } }
+  const m = await ready(environment({ catalog: () => catalog([rough, fine, pack]) }), 'PARAMETER')
+  const row = m.state.conditions.value[0]
+  assert.deepEqual(m.state.conditionProcessOptions(row), [{ id: '9007199254740993001', name: '粗洗' }])
+  assert.match(m.state.conditionSummary(row), /粗洗/)
+  assert.doesNotMatch(m.state.conditionSummary(row), /精洗|单包装/)
+  assert.equal(m.state.toCondition(row).processId, '9007199254740993001')
+  m.unmount()
+})
+
+test('range labels use readable bounds and condition editor can scroll within viewport', async () => {
+  const m = await ready()
+  const row = m.state.conditions.value[0]
+  row.operator = 'BETWEEN'
+  row.value = '30,40'
+  row.item.unit = '%'
+  assert.match(m.state.conditionSummary(row), /30 至 40 %/)
+  const source = readFileSync(path.join(root, panelFile), 'utf8')
+  assert.match(source, /max-height: min\(540px, 65vh\); overflow-y: auto/)
   m.unmount()
 })

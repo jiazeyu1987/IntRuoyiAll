@@ -27,10 +27,14 @@ export interface ReverseTraceConditionRow {
   item: ReverseTraceCatalogItem
   operator: string
   value: string
+  identityScope?: 'EXACT' | 'PROCESS_PARAMETER'
+  processId?: string
+  occurredTime?: string[]
 }
 export interface ReverseTraceSavedState {
   anchorBatchExecutionId: string
   catalogVersion: string
+  matchMode?: 'SAME_BATCH' | 'SAME_OPERATION'
   releaseApprovedTime?: string[]
   activeCategory: ReverseTraceCategory
   conditions: ReverseTraceConditionRow[]

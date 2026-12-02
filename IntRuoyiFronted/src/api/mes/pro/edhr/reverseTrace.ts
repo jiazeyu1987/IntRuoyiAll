@@ -15,6 +15,10 @@ export interface ReverseTraceTargetScope {
 }
 
 export interface ReverseTraceCondition {
+  identityScope?: 'EXACT' | 'PROCESS_PARAMETER'
+  processId?: string
+  occurredFrom?: string
+  occurredTo?: string
   conditionId: string
   evidenceKey: string
   sourceView: string
@@ -45,6 +49,8 @@ export interface ReverseTraceCatalogItem {
   qualifiers?: Record<string, string>
   allowedOperators?: string[]
   allowedValues?: string[]
+  sourceContext?: Record<string, string>
+  occurredAt?: string | number
   recordedAt?: string | number
   recordStatus?: string
   recordedStandard?: string
@@ -70,6 +76,7 @@ export interface ReverseTraceQueryRequest {
   catalogVersion: string
   sourceVersionDigest?: string
   targetScope: ReverseTraceTargetScope
+  matchMode?: 'SAME_BATCH' | 'SAME_OPERATION'
   logic: 'AND'
   conditions: ReverseTraceCondition[]
   pageNo: number

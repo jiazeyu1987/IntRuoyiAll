@@ -361,7 +361,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
                                     .setSourceContext(fact.sourceContext())
                                     .setActualValue(fact.item().getSavedValue()).setRecordStatus(fact.item().getRecordStatus())
                                     .setRecordedStandard(fact.item().getRecordedStandard())
-                                    .setRecordedAt(fact.item().getRecordedAt())));
+                                    .setOccurredAt(fact.item().getOccurredAt()).setRecordedAt(fact.item().getRecordedAt())));
         }
         return new EvidenceResult(sourceVersion(facts, batch), sourceIdentity(batch), String.valueOf(batch.getId()), items);
     }
@@ -391,9 +391,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
                 || !hasCompleteParameterSemanticIdentity(condition.getQualifiers()))) {
             return new ValidationResult(false, "CONDITION_INVALID", "参数条件必须包含完整路线版本、路线工序、工序和单位限定");
         }
-        if (condition.getQualifiers() != null && !condition.getQualifiers().isEmpty()
-                && (item.getQualifiers() == null || condition.getQualifiers().entrySet().stream()
-                .anyMatch(entry -> !Objects.equals(entry.getValue(), item.getQualifiers().get(entry.getKey()))))) {
+        if (!qualifiersMatch(condition, item)) {
             return new ValidationResult(false, "CONDITION_INVALID", "条件限定与正式来源不一致");
         }
         return new ValidationResult(true, null, null);
@@ -830,6 +828,36 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
                 }
             }
         }
+        List<Fact> projected = new ArrayList<>();
+        for (Fact original : facts) {
+            String ref = original.item().getSourceRef();
+            if (ref == null || !ref.startsWith("event:")) { projected.add(original); continue; }
+            String eventId = ref.substring(6).split("#", 2)[0];
+            List<JSONObject> eventAllocations = allocationsByEventId.get(Long.valueOf(eventId));
+            if (eventAllocations == null) throw sourceMissing("生产事实的正式分配缺失");
+            Set<String> seenProcesses = new java.util.HashSet<>();
+            for (JSONObject allocation : eventAllocations) {
+                String routeProcessId = allocation.getString("routeProcessId");
+                String processId = allocation.getString("processId");
+                if (!seenProcesses.add(routeProcessId + ":" + processId)) continue;
+                if (category == Category.PARAMETER && (!Objects.equals(routeProcessId, original.item().getQualifiers().get("routeProcessId"))
+                        || !Objects.equals(processId, original.item().getQualifiers().get("processId")))) continue;
+                List<JSONObject> frozenProcesses = snapshotRows(snapshot.get("snapshots")).stream()
+                        .filter(row -> Objects.equals(routeProcessId, row.getString("routeProcessId"))
+                                && Objects.equals(processId, row.getString("processId"))).toList();
+                if (frozenProcesses.size() != 1) throw sourceConflict("生产事实所属正式工序快照不唯一");
+                Map<String, String> context = new LinkedHashMap<>(original.sourceContext());
+                context.put("operationKey", "event:" + eventId + "#routeProcess:" + routeProcessId + "#process:" + processId);
+                context.put("processId", processId);
+                context.put("routeProcessId", routeProcessId);
+                putQualifier(context, "processName", frozenProcesses.get(0).getString("processNameSnapshot"));
+                CatalogItem item = JSON.parseObject(JSON.toJSONString(original.item()), CatalogItem.class);
+                item.setSourceContext(Map.copyOf(context));
+                projected.add(new Fact(item, original.stage(), original.action(), Map.copyOf(context)));
+            }
+        }
+        facts = projected;
+        if (category == Category.PARAMETER) describeParameters(facts, snapshot);
         if (category == Category.PERSON) {
             facts.addAll(readFormalPqcPersonFacts(snapshot, targetTenantId, targetActiveOrderId, targetWorkOrderId,
                     targetRouteId, routeVersionId));
@@ -838,6 +866,34 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
         if (category == Category.PERSON) facts.addAll(readReviewAndReleasePersonFacts(batch, frozenReviews));
         if (category == Category.EQUIPMENT) facts.addAll(readPqcEquipmentFacts(batch));
         return facts;
+    }
+
+    private void describeParameters(List<Fact> facts, JSONObject snapshot) {
+        for (Fact fact : facts) {
+            CatalogItem item = fact.item();
+            Map<String, String> identity = item.getQualifiers();
+            List<JSONObject> processes = snapshotRows(snapshot.get("snapshots")).stream()
+                    .filter(row -> Objects.equals(row.getString("routeProcessId"), identity.get("routeProcessId"))
+                            && Objects.equals(row.getString("processId"), identity.get("processId"))).toList();
+            if (processes.size() != 1) throw sourceConflict("参数所属正式工序快照不唯一");
+            JSONObject process = processes.get(0);
+            String processName = process.getString("processNameSnapshot");
+            String parameterName = null;
+            String definitions = process.getString("parameterSnapshotJson");
+            if (StrUtil.isNotBlank(definitions)) {
+                List<JSONObject> matches = readParameterArray(JSON.parse(definitions), "正式参数定义").stream()
+                        .filter(row -> Objects.equals("PARAMETER:" + row.getString("parameterCode"), item.getEvidenceKey())
+                                && Objects.equals(row.getString("deviceId"), identity.get("deviceId"))
+                                && Objects.equals(row.getString("routeProcessId"), identity.get("routeProcessId"))
+                                && Objects.equals(row.getString("processId"), identity.get("processId"))).toList();
+                if (matches.size() != 1) throw sourceConflict("参数定义与正式工序或设备不一致");
+                parameterName = matches.get(0).getString("parameterName");
+            }
+            // Missing historical names are explicit; never infer names from a current configuration.
+            item.setLabel((StrUtil.isBlank(processName) ? "工序名称未记录" : processName) + " · "
+                    + (StrUtil.isBlank(parameterName) ? "参数名称未记录" : parameterName)
+                    + " [" + item.getEvidenceKey().substring("PARAMETER:".length()) + "]");
+        }
     }
 
     private List<JSONObject> readParameterArray(Object raw, String sourceName) {
@@ -911,6 +967,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
         Object rawDetails = snapshot.get("pqcDetails");
         if (!(rawDetails instanceof Collection<?>)) throw sourceMissing("正式PQC快照明细缺失");
         List<JSONObject> details = snapshotRows(rawDetails);
+        var processContexts = frozenProcessContexts(snapshot);
         if (details.isEmpty()) return List.of();
         Object rawTasks = snapshot.get("pqcTasks");
         if (!(rawTasks instanceof Collection<?>)) throw sourceMissing("正式PQC任务快照缺失");
@@ -962,20 +1019,21 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
             if (pqcRecord == null) throw sourceMissing("正式PQC记录未完整读取");
             validateFormalPqcRecord(pqcRecord, recordId, event, targetTenantId, targetWorkOrderId, targetRouteId, task);
             MesProcessPoolSubmissionReviewDO review = readFormalPqcReview(reviewId, eventId, targetTenantId);
+            var context = processContexts.getOrDefault(task.getString("routeProcessId"), Map.of());
             if (pqcRecord.getActualEmployeeId() != null) {
                 facts.add(fact("PERSON:SYSTEM_USER:PQC_OPERATOR:" + pqcRecord.getActualEmployeeId(), "PQC检验人",
                         pqcRecord.getActualEmployeeId(), "FLOW-05", "PQC_OPERATOR", "pqc-record:" + pqcRecord.getId(),
-                        pqcRecord.getServerSubmitTime()));
+                        pqcRecord.getServerSubmitTime(), SOURCE_VIEW, Map.of(), context));
             }
             if (pqcRecord.getSignatureUserId() != null) {
                 facts.add(fact("PERSON:SYSTEM_USER:PQC_SIGNATURE:" + pqcRecord.getSignatureUserId(), "PQC提交签名人",
                         pqcRecord.getSignatureUserId(), "FLOW-05", "PQC_SIGNATURE", "pqc-record:" + pqcRecord.getId(),
-                        pqcRecord.getServerSubmitTime()));
+                        pqcRecord.getServerSubmitTime(), SOURCE_VIEW, Map.of(), context));
             }
             facts.add(fact("PERSON:SYSTEM_USER:PQC_REVIEW:" + review.getLeaderUserId(), "PQC复核人",
-                    review.getLeaderUserId(), "FLOW-05", "PQC_REVIEW", "review:" + review.getId(), review.getReviewedAt()));
+                    review.getLeaderUserId(), "FLOW-05", "PQC_REVIEW", "review:" + review.getId(), review.getReviewedAt(), SOURCE_VIEW, Map.of(), context));
             facts.add(fact("PERSON:SYSTEM_USER:PQC_REVIEW_SIGNATURE:" + review.getReviewSignatureUserId(), "PQC复核签名人",
-                    review.getReviewSignatureUserId(), "FLOW-05", "PQC_REVIEW_SIGNATURE", "review:" + review.getId(), review.getReviewedAt()));
+                    review.getReviewSignatureUserId(), "FLOW-05", "PQC_REVIEW_SIGNATURE", "review:" + review.getId(), review.getReviewedAt(), SOURCE_VIEW, Map.of(), context));
         }
         return facts;
     }
@@ -1176,6 +1234,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
     }
 
     private List<Fact> readInspectionFacts(MesProEdhrBatchExecutionDO batch) {
+        var processContexts = frozenProcessContexts(readFormalSnapshot(batch));
         return readFormalPqcDetails(batch).stream()
                 .map(detail -> {
                     if (("NUMBER".equalsIgnoreCase(detail.getResultType()) || "NUMERIC".equalsIgnoreCase(detail.getResultType()))
@@ -1187,7 +1246,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
                             + detail.getRouteProcessId() + ":" + detail.getSampleNo() + ":" + detail.getItemCode();
                     Fact fact = fact(evidenceKey, detail.getItemName(), value, "FLOW-05", "PQC_ITEM_RESULT",
                             "pqc-aggregate-snapshot:" + detail.getId(), detail.getAggregatedAt(), SOURCE_VIEW,
-                            pqcQualifiers(detail));
+                            pqcQualifiers(detail), processContexts.getOrDefault(String.valueOf(detail.getRouteProcessId()), Map.of()));
                     fact.item().setResultType(detail.getResultType()).setJudgement(detail.getJudgement())
                             .setUnit(detail.getStandardUnit()).setStandardPrecision(detail.getStandardPrecision());
                     setRecordedStandard(fact.item(), detail.getStandardLowerLimit() == null ? null : detail.getStandardLowerLimit().toPlainString(),
@@ -1213,12 +1272,13 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
     }
 
     private List<Fact> readPqcEquipmentFacts(MesProEdhrBatchExecutionDO batch) {
+        var processContexts = frozenProcessContexts(readFormalSnapshot(batch));
         return readFormalPqcDetails(batch).stream()
                 .filter(detail -> detail.getSelectedEquipmentId() != null)
                 .map(detail -> fact("EQUIPMENT:PQC:selectedEquipmentId:" + detail.getSelectedEquipmentId(),
                         StrUtil.blankToDefault(detail.getSelectedEquipmentName(), "检验设备"), detail.getSelectedEquipmentId(),
                         "FLOW-05", "PQC_EQUIPMENT_USED", "pqc-aggregate-snapshot:" + detail.getId(), detail.getAggregatedAt(),
-                        SOURCE_VIEW, Map.of(), pqcEquipmentContext(detail)))
+                        SOURCE_VIEW, Map.of(), pqcEquipmentContext(detail, processContexts)))
                 .toList();
     }
 
@@ -1277,8 +1337,27 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
         return context;
     }
 
-    private Map<String, String> pqcEquipmentContext(MesPqcProcessInspectionAggregateDetailDO detail) {
+    private Map<String, Map<String, String>> frozenProcessContexts(JSONObject snapshot) {
+        Map<String, Map<String, String>> contexts = new LinkedHashMap<>();
+        // Independent QA sources legitimately have no production process snapshots.
+        // Production allocation validation remains mandatory in readEventFacts.
+        if (snapshot.get("snapshots") == null) return contexts;
+        for (JSONObject process : snapshotRows(snapshot.get("snapshots"))) {
+            String routeProcessId = process.getString("routeProcessId");
+            String processId = process.getString("processId");
+            if (StrUtil.isBlank(routeProcessId) || StrUtil.isBlank(processId)) continue;
+            Map<String, String> context = new LinkedHashMap<>();
+            context.put("routeProcessId", routeProcessId);
+            context.put("processId", processId);
+            putQualifier(context, "processName", process.getString("processNameSnapshot"));
+            if (contexts.putIfAbsent(routeProcessId, Map.copyOf(context)) != null) throw sourceConflict("正式工序快照身份重复");
+        }
+        return contexts;
+    }
+
+    private Map<String, String> pqcEquipmentContext(MesPqcProcessInspectionAggregateDetailDO detail, Map<String, Map<String, String>> processes) {
         Map<String, String> context = new LinkedHashMap<>(pqcQualifiers(detail));
+        context.putAll(processes.getOrDefault(String.valueOf(detail.getRouteProcessId()), Map.of()));
         putQualifier(context, "equipmentNamespace", "PQC");
         putQualifier(context, "selectedEquipmentName", detail.getSelectedEquipmentName());
         return context;
@@ -1435,7 +1514,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
         String savedValue = value == null ? null : String.valueOf(value);
         CatalogItem item = new CatalogItem().setEvidenceKey(evidenceKey).setCategory(category).setSourceView(sourceView)
                 .setSourceRef(sourceRef).setSemanticIdentity(evidenceKey).setLabel(label).setValueType(value instanceof Number ? "number" : "string")
-                .setSavedValue(savedValue).setRecordedAt(recordedAt).setRecordStatus("RECORDED")
+                .setSavedValue(savedValue).setOccurredAt(recordedAt).setRecordedAt(recordedAt).setRecordStatus("RECORDED")
                 .setSourceContext(sourceContext == null ? Map.of() : Map.copyOf(sourceContext))
                 .setQualifiers(qualifiers == null ? Map.of() : Map.copyOf(qualifiers))
                 .setAllowedOperators(category == Category.INSPECTION
@@ -1446,6 +1525,9 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
 
     private boolean matches(Condition condition, CatalogItem item) {
         if (item == null) return false;
+        if (StrUtil.isNotBlank(condition.getProcessId()) && !Objects.equals(condition.getProcessId(), item.getSourceContext().get("processId"))) return false;
+        if (condition.getOccurredFrom() != null && (item.getOccurredAt() == null || item.getOccurredAt().isBefore(condition.getOccurredFrom()))) return false;
+        if (condition.getOccurredTo() != null && (item.getOccurredAt() == null || item.getOccurredAt().isAfter(condition.getOccurredTo()))) return false;
         if (!qualifiersMatch(condition, item)) return false;
         String operator = condition.getOperator().toUpperCase(Locale.ROOT);
         if ("JUDGEMENT_EQ".equals(operator)) return Objects.equals(item.getJudgement(), String.valueOf(condition.getValue()));
@@ -1502,6 +1584,11 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
                 && (!hasCompleteParameterSemanticIdentity(condition.getQualifiers())
                 || !hasCompleteParameterSemanticIdentity(item.getQualifiers()))) {
             return false;
+        }
+        if ("PROCESS_PARAMETER".equalsIgnoreCase(condition.getIdentityScope())) {
+            return category == Category.PARAMETER
+                    && Objects.equals(condition.getQualifiers().get("processId"), item.getQualifiers().get("processId"))
+                    && Objects.equals(condition.getQualifiers().get("unit"), item.getQualifiers().get("unit"));
         }
         if (condition.getQualifiers() == null || condition.getQualifiers().isEmpty()) return true;
         if (item.getQualifiers() == null) return false;

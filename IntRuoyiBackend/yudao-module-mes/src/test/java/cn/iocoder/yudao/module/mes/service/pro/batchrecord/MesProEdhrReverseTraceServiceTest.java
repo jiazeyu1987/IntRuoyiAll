@@ -711,6 +711,131 @@ class MesProEdhrReverseTraceServiceTest {
         assertEquals(2L, result.getTotal());
     }
 
+    @Test
+    void processParameterQueryMatchesCandidateAcrossRouteVersionsButExactDoesNot() {
+        var anchor = releasedBatch();
+        var candidate = releasedBatch().setId(900000000000000000L);
+        stubCompleteChainContext(anchor);
+        stubCompleteChainContext(candidate);
+        when(batchExecutionMapper.selectPage(any(EdhrBatchExecutionPageReqVO.class))).thenAnswer(invocation -> {
+            EdhrBatchExecutionPageReqVO request = invocation.getArgument(0);
+            return request.getBatchExecutionIds() == null ? new PageResult<>(List.of(anchor, candidate), 2L)
+                    : new PageResult<>(List.of(anchor), 1L);
+        });
+        when(visibilityService.canViewBatch(any(), any())).thenReturn(true);
+        var parameter = spy(new MesProEdhrReverseTraceTestFixtureAdapter(MesProEdhrReverseTraceModels.Category.PARAMETER));
+        doAnswer(invocation -> "PARAMETER:power".equals(invocation.getArgument(0)))
+                .when(parameter).supports(any());
+        doAnswer(invocation -> {
+            MesProEdhrBatchExecutionDO batch = invocation.getArgument(0);
+            String version = Objects.equals(batch.getId(), anchor.getId()) ? "3001" : "4001";
+            var item = new MesProEdhrReverseTraceModels.CatalogItem().setEvidenceKey("PARAMETER:power")
+                    .setCategory(MesProEdhrReverseTraceModels.Category.PARAMETER).setSourceView("RECORDED")
+                    .setValueType("number").setUnit("W").setAllowedOperators(List.of("EQ"))
+                    .setQualifiers(Map.of("routeVersionId", version, "routeProcessId", version + "2", "processId", "3003", "unit", "W"));
+            return new MesProEdhrReverseTraceSourceAdapter.CatalogResult("fixture-v1-" + batch.getId(),
+                    "fixture-source-" + batch.getId(), "AVAILABLE", null, null, List.of(item));
+        }).when(parameter).readCatalog(any());
+        doAnswer(invocation -> new MesProEdhrReverseTraceSourceAdapter.ValidationResult(invocation.getArgument(0) != null, null, null))
+                .when(parameter).validateCondition(any(), any());
+        var adapters = java.util.Arrays.stream(MesProEdhrReverseTraceModels.Category.values())
+                .map(category -> category == MesProEdhrReverseTraceModels.Category.PARAMETER ? parameter
+                        : (MesProEdhrReverseTraceSourceAdapter) new MesProEdhrReverseTraceTestFixtureAdapter(category)).toList();
+        service = new MesProEdhrReverseTraceServiceImpl(batchExecutionMapper, originMapper, activeOrderMapper,
+                completionReceiptMapper, releaseApplicationMapper, releaseTransactionMapper, visibilityService, adapters);
+        var catalog = service.getCatalog(new MesProEdhrReverseTraceModels.CatalogRequest().setAnchorBatchExecutionId(String.valueOf(anchor.getId())));
+        var condition = new MesProEdhrReverseTraceModels.Condition().setConditionId("power").setEvidenceKey("PARAMETER:power")
+                .setSourceView("RECORDED").setOperator("EQ").setValue(35)
+                .setQualifiers(Map.of("routeVersionId", "3001", "routeProcessId", "30012", "processId", "3003", "unit", "W"));
+        var query = queryRequest().setCatalogVersion(catalog.getCatalogVersion()).setConditions(List.of(condition));
+        assertEquals(1L, service.query(query).getTotal());
+        condition.setIdentityScope("PROCESS_PARAMETER");
+        assertEquals(2L, service.query(query).getTotal());
+    }
+
+    @Test
+    void sameOperationUsesAllHitsAndEvidenceOnlyContainsCommonOperations() {
+        var request = prepareInvalidEvaluation(new EvaluationResult(
+                "fixture-v1-900000000000000000", "fixture-source-900000000000000000", "COMPLETE", null, null, List.of()));
+        var first = request.getConditions().get(0);
+        var second = new MesProEdhrReverseTraceModels.Condition().setConditionId("C2")
+                .setEvidenceKey(first.getEvidenceKey()).setSourceView("RECORDED").setOperator("EQ").setValue("fixture");
+        var conditions = List.of(first, second);
+        java.util.concurrent.atomic.AtomicBoolean shared = new java.util.concurrent.atomic.AtomicBoolean(false);
+        doAnswer(invocation -> {
+            MesProEdhrBatchExecutionDO batch = invocation.getArgument(0);
+            List<MesProEdhrReverseTraceModels.Condition> requested = invocation.getArgument(1);
+            List<MesProEdhrReverseTraceModels.EvidenceItem> items = new java.util.ArrayList<>();
+            for (var condition : requested) {
+                List<String> operations = shared.get() ? List.of("event:" + condition.getConditionId(), "event:common")
+                        : List.of("event:" + condition.getConditionId());
+                for (String operation : operations) {
+                    items.add(new MesProEdhrReverseTraceModels.EvidenceItem().setConditionId(condition.getConditionId())
+                            .setTargetBatchExecutionId(String.valueOf(batch.getId()))
+                            .setSourceIdentity("fixture-source-" + batch.getId()).setSourceStage("FLOW-04")
+                            .setSourceAction("fixture").setSourceRef("ref-" + condition.getConditionId() + operation)
+                            .setRecordStatus("RECORDED").setActualValue("fixture")
+                            .setSourceContext(Map.of("operationKey", operation)));
+                }
+            }
+            return new MesProEdhrReverseTraceSourceAdapter.EvidenceResult("fixture-v1-" + batch.getId(),
+                    "fixture-source-" + batch.getId(), String.valueOf(batch.getId()), items);
+        }).when(testedField).readEvidence(any(), anyList());
+        var query = queryRequest().setCatalogVersion(request.getCatalogVersion()).setConditions(conditions);
+        assertEquals(1L, service.query(query).getTotal());
+        query.setMatchMode("SAME_OPERATION");
+        assertEquals(0L, service.query(query).getTotal());
+        shared.set(true);
+        var matched = service.query(query);
+        assertEquals(1L, matched.getTotal());
+        var evidence = service.evidence(request.setConditions(conditions).setMatchMode("SAME_OPERATION")
+                .setQueryHash(matched.getQueryHash()));
+        assertEquals("MATCHED", evidence.getEvidenceStatus());
+        assertEquals(2L, evidence.getTotal());
+        assertTrue(evidence.getItems().stream().allMatch(item -> "event:common".equals(item.getSourceContext().get("operationKey"))));
+    }
+
+    @Test
+    void sameOperationQueryRejectsForgedTargetAndExtraConditionEvidence() {
+        var request = prepareInvalidEvaluation(new EvaluationResult(
+                "fixture-v1-900000000000000000", "fixture-source-900000000000000000", "COMPLETE", null, null, List.of()));
+        java.util.concurrent.atomic.AtomicBoolean forgedTarget = new java.util.concurrent.atomic.AtomicBoolean(true);
+        doAnswer(invocation -> {
+            MesProEdhrBatchExecutionDO batch = invocation.getArgument(0);
+            var item = new MesProEdhrReverseTraceModels.EvidenceItem()
+                    .setConditionId(forgedTarget.get() ? "C1" : "EXTRA")
+                    .setTargetBatchExecutionId(forgedTarget.get() ? "123" : String.valueOf(batch.getId()))
+                    .setSourceIdentity("fixture-source-" + batch.getId()).setSourceStage("FLOW-04")
+                    .setSourceAction("fixture").setSourceRef("ref").setRecordStatus("RECORDED")
+                    .setSourceContext(Map.of("operationKey", "event:common"));
+            return new MesProEdhrReverseTraceSourceAdapter.EvidenceResult("fixture-v1-" + batch.getId(),
+                    "fixture-source-" + batch.getId(), String.valueOf(batch.getId()), List.of(item));
+        }).when(testedField).readEvidence(any(), anyList());
+        var query = queryRequest().setCatalogVersion(request.getCatalogVersion()).setConditions(request.getConditions())
+                .setMatchMode("SAME_OPERATION");
+        var invalidTarget = service.query(query);
+        assertEquals("BLOCKED", invalidTarget.getQueryStatus());
+        assertEquals("SOURCE_CONFLICT", invalidTarget.getReasonCode());
+        forgedTarget.set(false);
+        var extraCondition = service.query(query);
+        assertEquals("BLOCKED", extraCondition.getQueryStatus());
+        assertEquals("SOURCE_CONFLICT", extraCondition.getReasonCode());
+    }
+
+    @Test
+    void normalizedQueryWithoutProcessFilterCanRetrieveEvidence() {
+        var request = prepareInvalidEvaluation(new EvaluationResult(
+                "fixture-v1-900000000000000000", "fixture-source-900000000000000000", "COMPLETE", null, null, List.of()));
+        var result = service.query(queryRequest().setCatalogVersion(request.getCatalogVersion())
+                .setConditions(request.getConditions()));
+        var normalized = result.getNormalizedQuery();
+        assertNull(normalized.getConditions().get(0).getProcessId());
+        var evidence = service.evidence(request.setConditions(normalized.getConditions())
+                .setMatchMode(normalized.getMatchMode()).setQueryHash(result.getQueryHash()));
+        assertEquals("MATCHED", evidence.getEvidenceStatus());
+        assertEquals(1L, evidence.getTotal());
+    }
+
     @ParameterizedTest
     @MethodSource("invalidEvaluations")
     void queryBlocksInvalidEvaluationWithoutPartialResults(EvaluationResult evaluation,

@@ -69,6 +69,8 @@ public final class MesProEdhrReverseTraceModels {
         @NotBlank(message = "查询逻辑不能为空")
         private String logic;
 
+        private String matchMode = "SAME_BATCH";
+
         @Valid
         @NotEmpty(message = "查询条件不能为空")
         @Size(max = 10, message = "查询条件最多10条")
@@ -116,6 +118,11 @@ public final class MesProEdhrReverseTraceModels {
 
         private Map<String, String> qualifiers;
 
+        private String identityScope = "EXACT";
+        private String processId;
+        private LocalDateTime occurredFrom;
+        private LocalDateTime occurredTo;
+
         @JsonIgnore
         @AssertTrue(message = "除超出当时标准外的条件必须提供条件值")
         public boolean isValueValidForOperator() {
@@ -150,6 +157,8 @@ public final class MesProEdhrReverseTraceModels {
 
         @NotBlank(message = "查询逻辑不能为空")
         private String logic;
+
+        private String matchMode = "SAME_BATCH";
 
         @Valid
         @NotEmpty(message = "查询条件不能为空")
@@ -208,6 +217,7 @@ public final class MesProEdhrReverseTraceModels {
         private Integer standardPrecision;
         private Map<String, String> sourceContext;
         private Map<String, String> qualifiers;
+        private LocalDateTime occurredAt;
         private List<String> allowedOperators = new ArrayList<>();
         private List<String> allowedValues = new ArrayList<>();
         private LocalDateTime recordedAt;
