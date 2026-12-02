@@ -974,6 +974,7 @@ public class SchedulePlanner {
         List<MesProScheduleOrderDO> scheduleOrders = new ArrayList<>();
         Map<Long, MesProScheduleOrderDO> scheduleOrderMap = new LinkedHashMap<>();
         Map<Long, List<MesProScheduleOrderProcessDO>> scheduleOrderProcessesByOrderId = new LinkedHashMap<>();
+        Map<Long, List<MesProScheduleOrderProcessDO>> pendingProcessSnapshotUpdatesByOrderId = new LinkedHashMap<>();
         Map<Long, MesProRouteProductDO> routeProductByWorkOrderId = new LinkedHashMap<>();
         Map<Long, MesProRouteDO> routeMap = new LinkedHashMap<>();
         Map<Long, List<MesProRouteProcessDO>> routeProcessesByWorkOrderId = new LinkedHashMap<>();
@@ -1285,6 +1286,7 @@ public class SchedulePlanner {
         BigDecimal effectiveHourlyCapacity = BigDecimal.ZERO;
         String capacitySource = CAPACITY_SOURCE_WORKER;
         Long primaryWorkstationId;
+        RouteProcessResourceSnapshot resourceSnapshot;
 
         ProcessResourcePool(Long lineId, Long processId, String processName) {
             this.lineId = lineId;

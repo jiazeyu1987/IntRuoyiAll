@@ -8,28 +8,33 @@ import cn.iocoder.yudao.module.mes.dal.mysql.md.unitmeasure.MesMdUnitMeasureMapp
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import lombok.RequiredArgsConstructor;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper;
+import cn.iocoder.yudao.module.erp.dal.mysql.production.kingdee.ErpKingdeeProductionPickListItemMapper;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
 import static cn.iocoder.yudao.module.mes.service.pro.processpool.team.OrderPickSelection.invalid;
 
-/** Manual picking uses the order's frozen production inputs, independently of ERP material lists. */
+/** Manual picking merges this order's material list, pick-list materials and frozen process inputs. */
 @Service
 @RequiredArgsConstructor
 public class OrderPickMaterialCatalog {
     private final MesProcessPoolActiveOrderProcessSnapshotMapper processes;
     private final MesMdItemMapper items;
     private final MesMdUnitMeasureMapper units;
+    private final MesProWorkOrderMapper works;
+    private final MesKingdeeProductionMaterialListMapper materialLists;
+    private final ErpKingdeeProductionPickListItemMapper pickItems;
 
     public record Process(Long routeProcessId, String code, String name) {}
     public record Material(Long materialId, String code, String name, String specification, String unit,
-                           boolean internalTransfer, List<Process> processes) {}
+                           List<Process> processes) {}
 
     public List<Material> list(MesProcessPoolActiveOrderDO order) {
         var snapshots = processes.selectListByActiveOrderId(order.getId());
         if (snapshots.isEmpty()) throw invalid("工单缺少已确定的工序，请先确认工艺路线");
         Map<Long, List<Process>> inputs = new LinkedHashMap<>();
-        Set<Long> outputs = new HashSet<>();
         for (var p : snapshots) {
             if (!Objects.equals(p.getActiveOrderId(), order.getId())
                     || !Objects.equals(p.getWorkOrderId(), order.getWorkOrderId())
@@ -51,9 +56,25 @@ public class OrderPickMaterialCatalog {
             if (inputIds.stream().anyMatch(outputIds::contains)) throw invalid("同一工序的输入输出物料重复");
             for (Long id : inputIds)
                 inputs.computeIfAbsent(id, ignored -> new ArrayList<>()).add(process);
-            outputs.addAll(outputIds);
         }
-        List<Material> result = new ArrayList<>();
+        var work = works.selectById(order.getWorkOrderId());
+        if (work == null || work.getCode() == null || work.getCode().isBlank())
+            throw invalid("工单缺少生产订单编号");
+        // Each source contributes materials independently; empty lists are legitimate, query failures propagate.
+        Map<String, Material> merged = new LinkedHashMap<>();
+        for (var row : materialLists.selectListByProductionOrderNo(work.getCode())) {
+            if (!Objects.equals(work.getCode(), row.getProductionOrderNo()))
+                throw invalid("生产用料清单与当前工单不一致");
+            mergeOrderMaterial(merged, row.getChildMaterialCode(), row.getChildUnitName());
+        }
+        // Actual issued units take precedence over planning units; quantities are never converted.
+        Map<String, Material> issued = new LinkedHashMap<>();
+        for (var row : pickItems.selectListByProductionOrderNo(work.getCode())) {
+            if (!Objects.equals(work.getCode(), row.getProductionOrderNo()))
+                throw invalid("领料明细与当前工单不一致");
+            mergeOrderMaterial(issued, row.getMaterialNumber(), row.getUnitName());
+        }
+        merged.putAll(issued);
         for (var input : inputs.entrySet()) {
             var item = items.selectById(input.getKey());
             if (item == null || item.getCode() == null || item.getCode().isBlank()
@@ -62,10 +83,29 @@ public class OrderPickMaterialCatalog {
             var unit = item.getUnitMeasureId() == null ? null : units.selectById(item.getUnitMeasureId());
             if (unit == null || unit.getName() == null || unit.getName().isBlank())
                 throw invalid("物料缺少计量单位：" + item.getCode());
-            result.add(new Material(item.getId(), item.getCode(), item.getName(), item.getSpecification(),
-                    unit.getName(), outputs.contains(item.getId()), List.copyOf(input.getValue())));
+            var existing = merged.get(item.getCode());
+            if (existing != null && !Objects.equals(existing.materialId(), item.getId()))
+                throw invalid("物料身份或计量单位不一致：" + item.getCode());
+            merged.put(item.getCode(), new Material(item.getId(), item.getCode(), item.getName(), item.getSpecification(),
+                    existing == null ? unit.getName() : existing.unit(), List.copyOf(input.getValue())));
         }
-        return List.copyOf(result);
+        return List.copyOf(merged.values());
+    }
+
+    private void mergeOrderMaterial(Map<String, Material> merged, String code, String sourceUnit) {
+        if (code == null || code.isBlank()) throw invalid("工单用料缺少物料编码");
+        var item = items.selectByCode(code);
+        if (item == null || item.getId() == null || !code.equals(item.getCode())
+                || item.getName() == null || item.getName().isBlank())
+            throw invalid("工单物料主档不完整：" + code);
+        if (sourceUnit == null || sourceUnit.isBlank())
+            throw invalid("工单用料缺少计量单位：" + code);
+        var existing = merged.get(code);
+        if (existing != null && (!Objects.equals(existing.materialId(), item.getId())
+                || !existing.unit().equals(sourceUnit)))
+            throw invalid("同一物料的工单用料单位或身份不一致：" + code);
+        merged.putIfAbsent(code, new Material(item.getId(), code, item.getName(), item.getSpecification(),
+                sourceUnit, List.of()));
     }
 
     private List<Long> ids(JSONObject config, String key) {

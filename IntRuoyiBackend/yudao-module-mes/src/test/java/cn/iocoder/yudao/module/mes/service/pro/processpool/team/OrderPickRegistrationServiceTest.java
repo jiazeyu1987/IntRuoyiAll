@@ -32,8 +32,8 @@ class OrderPickRegistrationServiceTest {
         order.setTenantId(1L);
         when(orders.selectByIdForUpdate(7L)).thenReturn(order);
         when(works.selectById(9L)).thenReturn(MesProWorkOrderDO.builder().id(9L).code("MO-1").build());
-        when(catalog.list(order)).thenReturn(List.of(new OrderPickMaterialCatalog.Material(11L,"M1","料",null,"件",false,List.of()),
-                new OrderPickMaterialCatalog.Material(12L,"WIP","半成品",null,"件",true,List.of())));
+        when(catalog.list(order)).thenReturn(List.of(new OrderPickMaterialCatalog.Material(11L,"M1","料",null,"件",List.of()),
+                new OrderPickMaterialCatalog.Material(12L,"WIP","半成品",null,"件",List.of())));
         when(orders.appendPickRevision(eq(1L),eq(7L),anyInt(),anyString())).thenReturn(1);
         when(orders.selectPickSource(eq(7L),eq(3),anyString())).thenAnswer(call->{
             order.setPickSelectionJson(call.getArgument(2,String.class));return 1;
@@ -88,13 +88,25 @@ class OrderPickRegistrationServiceTest {
         assertThrows(ServiceException.class,()->service.save(2L,7L,duplicate));
         verify(orders,never()).appendPickRevision(anyLong(),anyLong(),anyInt(),anyString());
     }
-    @Test void refusesUnrelatedAndInternalMaterialsEvenWhenSubmittedDirectly(){
-        for (long materialId : List.of(12L,99L)) {
+    @Test void refusesUnrelatedMaterialsEvenWhenSubmittedDirectly(){
+        for (long materialId : List.of(99L)) {
             var invalid = new OrderPickRegistrationService.Command(0,"MANUAL",null,"现场领料",
                     List.of(new OrderPickRegistrationService.Entry(materialId,"A",BigDecimal.ONE)));
             assertThrows(ServiceException.class,()->service.save(2L,7L,invalid));
         }
         verify(orders,never()).appendPickRevision(anyLong(),anyLong(),anyInt(),anyString());
+    }
+    @Test void savesRouteInputWithoutReasonOrPaperNumber() {
+        var minimal = new OrderPickRegistrationService.Command(0,"MANUAL",null,null,
+                List.of(new OrderPickRegistrationService.Entry(12L,"LOT-12",BigDecimal.TEN)));
+        var saved = service.save(2L,7L,minimal).selection();
+        assertNull(saved.reason());
+        assertNull(saved.paperNo());
+        assertEquals(12L,saved.rows().get(0).materialId());
+        var persisted = OrderPickSelection.read(order.getPickSelectionJson());
+        assertEquals("LOT-12",persisted.rows().get(0).lot());
+        assertEquals(BigDecimal.TEN,persisted.rows().get(0).quantity());
+        assertFalse(persisted.source().header().getDescription().contains("null"));
     }
     @Test void catalogRequiresTheSameOrderOwnershipAsSaving(){
         when(orders.selectById(7L)).thenReturn(order);

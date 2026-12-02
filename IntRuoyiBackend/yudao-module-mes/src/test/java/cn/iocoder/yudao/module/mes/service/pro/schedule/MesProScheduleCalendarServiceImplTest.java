@@ -1764,6 +1764,67 @@ class MesProScheduleCalendarServiceImplTest {
     }
 
     @Test
+    void getWorkOrderAnalysis_shouldReadSavedResourcesWithoutProductionLine() {
+        MesProTaskDO task = MesProTaskDO.builder().id(100L).workOrderId(200L).processId(400L)
+                .quantity(new BigDecimal("1020")).startTime(LocalDateTime.of(2026, 12, 2, 8, 0))
+                .endTime(LocalDateTime.of(2026, 12, 2, 18, 12)).build();
+        MesProScheduleOrderProcessDO snapshot = MesProScheduleOrderProcessDO.builder().id(601L)
+                .processId(400L).processName("粗洗").hourlyCapacityTotal(new BigDecimal("100"))
+                .resourceSnapshotJson("""
+                        {"workstationId":"300","workstationName":"排产时工作站","productionLineId":null,
+                         "capacitySource":"MACHINE","machineCount":2,"configuredWorkerCount":0,"currentWorkerCount":0}
+                        """).build();
+        when(workOrderService.getWorkOrder(200L)).thenReturn(MesProWorkOrderDO.builder()
+                .id(200L).productId(500L).quantity(new BigDecimal("1020")).build());
+        when(taskMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(List.of(task));
+        when(itemService.getItemMap(anyCollection())).thenReturn(Collections.emptyMap());
+        when(processService.getProcessMap(anyCollection())).thenReturn(Collections.emptyMap());
+        // 同工序另一台未绑产线的工作站不能被当作本任务的资源。
+        when(workstationMapper.selectListByProcessIds(anyCollection(), any())).thenReturn(List.of(
+                MesMdWorkstationDO.builder().id(999L).processId(400L).name("其他工作站").build()));
+        when(taskScheduleExtMapper.selectListByTaskIds(anyCollection())).thenReturn(List.of(
+                MesProTaskScheduleExtDO.builder().taskId(100L).scheduleOrderProcessId(601L).build()));
+        when(scheduleOrderProcessMapper.selectByIds(anyCollection())).thenReturn(List.of(snapshot));
+
+        var item = service.getWorkOrderAnalysis(200L).getProcesses().get(0);
+        assertEquals(List.of("排产时工作站"), item.getWorkstationNames());
+        assertEquals(1, item.getWorkstationCount());
+        assertEquals(2, item.getMachineCount());
+        assertEquals(0, item.getConfiguredWorkerCount());
+        assertEquals(0, item.getCurrentWorkerCount());
+        assertEquals("MACHINE", item.getCapacitySource());
+        assertEquals(new BigDecimal("100"), item.getEffectiveHourlyCapacity());
+        assertEquals(612, item.getPlannedDurationMinutes());
+
+        // 修复后新任务有工作站ID；资源仍取正式快照，不取工作站后来修改的值。
+        task.setWorkstationId(300L);
+        when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(
+                MesMdWorkstationDO.builder().id(300L).name("改名后的工作站").processId(400L).build()));
+        var linkedItem = service.getWorkOrderAnalysis(200L).getProcesses().get(0);
+        assertEquals(item, linkedItem);
+
+        MesMdWorkstationDO movedWorkstation = MesMdWorkstationDO.builder().id(300L).name("改名后")
+                .processId(400L).productionLineId(600L).build();
+        when(workstationMapper.selectByIds(anyCollection())).thenReturn(List.of(movedWorkstation));
+        when(workstationMapper.selectListByProcessIds(anyCollection(), any())).thenReturn(List.of(movedWorkstation));
+        when(productionLineService.getProductionLineMap(anyCollection())).thenReturn(Map.of(
+                600L, MesMdProductionLineDO.builder().id(600L).build()));
+        when(workstationCapacityService.getCapacityMetrics(anyCollection(), any())).thenReturn(Map.of(
+                300L, buildCapacityMetrics(8, 9, new BigDecimal("999"), new BigDecimal("999"))));
+        assertEquals(item, service.getWorkOrderAnalysis(200L).getProcesses().get(0));
+
+        // 老快照未保存设备数量时，保留未知，不将空值伪装成0或套用今天的设备配置。
+        snapshot.setResourceSnapshotJson(snapshot.getResourceSnapshotJson().replace("\"machineCount\":2,", ""));
+        var historicalItem = service.getWorkOrderAnalysis(200L).getProcesses().get(0);
+        assertNull(historicalItem.getMachineCount());
+        assertEquals(0, historicalItem.getConfiguredWorkerCount());
+        assertEquals(List.of("排产时工作站"), historicalItem.getWorkstationNames());
+
+        snapshot.setResourceSnapshotJson("invalid-json");
+        assertThrows(RuntimeException.class, () -> service.getWorkOrderAnalysis(200L));
+    }
+
+    @Test
     void getDayDetail_shouldDisplayScheduleRouteNameAsLineName() {
         stubRuleAndSimulation();
         MesProTaskDO task = MesProTaskDO.builder()

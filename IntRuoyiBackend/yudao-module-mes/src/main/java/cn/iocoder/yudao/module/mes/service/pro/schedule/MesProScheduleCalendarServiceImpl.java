@@ -815,10 +815,16 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                     .collect(Collectors.toCollection(LinkedHashSet::new));
             CalendarProcessResourcePool pool = selectCalendarProcessPool(resourcePoolMap, processLineIds, processId);
             MesProScheduleOrderProcessDO routeProcessSnapshot = resolveRouteProcessSnapshot(processTasks, extMap, scheduleOrderProcessMap);
+            RouteProcessResourceSnapshot resources = RouteProcessResourceSnapshot.read(routeProcessSnapshot);
+            if (resources != null && resources.getWorkstationId() != null && resources.getProductionLineId() == null) {
+                // 工作站后来绑定产线，也不能把当前产线资源替换为本次排产的历史依据。
+                pool = null;
+            }
             BigDecimal effectiveHourlyCapacity = pool != null ? pool.effectiveHourlyCapacity : resolveRouteProcessEffectiveHourlyCapacity(routeProcessSnapshot);
             LocalDateTime startTime = processTasks.stream().map(MesProTaskDO::getStartTime).filter(Objects::nonNull).min(LocalDateTime::compareTo).orElse(null);
             LocalDateTime endTime = processTasks.stream().map(MesProTaskDO::getEndTime).filter(Objects::nonNull).max(LocalDateTime::compareTo).orElse(null);
-            processItems.add(MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem.builder()
+            MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem item =
+                    MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem.builder()
                     .processId(processId)
                     .processName(resolveCalendarProcessName(process, routeProcessSnapshot, processId))
                     .processSort(processSort++)
@@ -835,7 +841,12 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                     .startTime(startTime)
                     .endTime(endTime)
                     .bottleneck(Boolean.FALSE)
-                    .build());
+                    .build();
+            // 工序快照候选的资源来源是排产时的快照，不依赖现有产线池，也不补算历史资源。
+            if (pool == null && resources != null) {
+                resources.applyTo(item);
+            }
+            processItems.add(item);
         }
         markCalendarBottleneck(processItems);
         MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem bottleneck = processItems.stream()

@@ -706,22 +706,37 @@ public class MesProcessPoolPqcInspectionCorrectionService {
         for (var requested : command.getItemResults()) {
             var original = details.stream().filter(d -> Objects.equals(d.getItemCode(), requested.getItemCode()))
                     .findFirst().orElseThrow(() -> exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "itemResults.itemCode"));
+            String equipmentNumber = StrUtil.trimToNull(requested.getSelectedEquipmentNumber());
             if (Objects.equals(original.getSelectedEquipmentId(), requested.getSelectedEquipmentId())
-                    && Objects.equals(original.getSelectedEquipmentNumber(), requested.getSelectedEquipmentNumber())) {
+                    && Objects.equals(StrUtil.trimToNull(original.getSelectedEquipmentNumber()), equipmentNumber)) {
                 continue;
             }
-            if (requested.getSelectedEquipmentId() == null || StrUtil.isBlank(requested.getSelectedEquipmentNumber())) {
-                throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "ownReturn.configuredEquipmentRequired");
+            // Like the original form, an empty selection explicitly clears all equipment snapshot fields.
+            if (requested.getSelectedEquipmentId() == null && equipmentNumber == null) {
+                changes.put(requested.getItemCode(), new MesPqcItemEquipmentOption(
+                        requested.getItemCode(), null, null, null, null, false, Integer.MAX_VALUE));
+                continue;
+            }
+            if (equipmentNumber == null || equipmentNumber.length() > 64) {
+                throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED,
+                        "检验项目「" + requested.getItemCode() + "」请填写不超过64字的设备编号");
             }
             if (options == null) {
                 options = itemEquipmentConfigService.listEnabledEquipmentOptionsByProjectVersionAndItemCodes(
                         task.getDccProjectCodeId(), task.getRegulationVersionId(), MesPqcInspectionItemPlan.require(task).keySet());
             }
-            var selected = options.getOrDefault(requested.getItemCode(), List.of()).stream()
+            var itemOptions = options.getOrDefault(requested.getItemCode(), List.of());
+            if (requested.getSelectedEquipmentId() == null && equipmentNumber != null
+                    && equipmentNumber.length() <= 64 && !itemOptions.isEmpty()) {
+                changes.put(requested.getItemCode(), new MesPqcItemEquipmentOption(
+                        requested.getItemCode(), null, null, null, equipmentNumber, false, Integer.MAX_VALUE));
+                continue;
+            }
+            var selected = itemOptions.stream()
                     .filter(option -> Objects.equals(option.equipmentId(), requested.getSelectedEquipmentId())
                             && Objects.equals(option.equipmentNumber(), requested.getSelectedEquipmentNumber()))
                     .findFirst().orElseThrow(() -> exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED,
-                            "ownReturn.configuredEquipmentRequired"));
+                            "检验项目「" + requested.getItemCode() + "」请选择当前配置中的设备，或填写不超过64字的其他设备"));
             changes.put(requested.getItemCode(), selected);
         }
         return changes;

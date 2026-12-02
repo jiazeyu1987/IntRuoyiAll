@@ -18,9 +18,6 @@ import static cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHand
 @Service
 @Slf4j
 public class MesActiveOrderHandoffDeliveryService {
-    private static final Set<String> RETIRED_EDHR_NOTICES = Set.of(
-            "QA_REVIEW", "QA_DECISION_HANDOFF", "NCR_FREEZE_NOTICE", "NCR_DISPOSITION_NOTICE",
-            "PRODUCTION_RETURN", "PQC_RETURN");
     @Resource private MesActiveOrderHandoffDeliveryMapper mapper;
     @Resource private MesActiveOrderHandoffTaskMapper tasks;
     @Resource private MesActiveOrderHandoffDeliveryTransactionService transactions;
@@ -71,13 +68,14 @@ public class MesActiveOrderHandoffDeliveryService {
         });
     }
     public boolean notificationDeliveryEnabled(MesActiveOrderHandoffTaskDO task) {
-        return notificationDeliveryEnabled(task.getTaskType())
-                && !JsonUtils.parseTree(task.getResponsibilitySnapshotJson()).has("activeOrderJoin");
-    }
-    public boolean notificationDeliveryEnabled(String taskType) {
-        require(TYPES.contains(taskType), "未知交接类型");
-        return !RETIRED_EDHR_NOTICES.contains(taskType)
-                && !Set.of("PQC_HANDOFF", "PRODUCTION_REVIEW", "PQC_REVIEW").contains(taskType);
+        String type = task.getTaskType();
+        require(TYPES.contains(type), "未知交接类型");
+        return switch (type) {
+            case "NCR_FREEZE_NOTICE", "NCR_DISPOSITION_NOTICE", "QA_DECISION_HANDOFF" ->
+                    Boolean.TRUE.equals(task.getNotificationOnly()) && "DONE".equals(task.getStatus());
+            case "PRODUCTION_HANDOFF" -> !JsonUtils.parseTree(task.getResponsibilitySnapshotJson()).has("activeOrderJoin");
+            default -> false;
+        };
     }
     public Set<Long> ownReceiptTaskIds(Collection<Long> taskIds, Long actor) {
         require(actor != null, "请先登录");
@@ -97,7 +95,7 @@ public class MesActiveOrderHandoffDeliveryService {
     public void retry(Long id,Integer version,Long actor,String reason) {
         require(reason!=null&&!reason.isBlank()&&reason.length()<=1000,"请填写通知重试原因");
         var row=mapper.exact(tenant(),id); require(row!=null,"通知投递不存在");var task=tasks.selectById(row.getHandoffTaskId());access(task,actor);
-        require(!RETIRED_EDHR_NOTICES.contains(task.getTaskType()),"eDHR站内信通知已停用，禁止补发历史通知");
+        require(notificationDeliveryEnabled(task),"eDHR站内信通知已停用，禁止补发历史通知");
         require(!"CANCELED".equals(task.getStatus()),"旧周期交接已取消，禁止重试办理通知");
         require(Objects.equals(actor,row.getUserId()),"仅原收件人可以重试本人通知");
         require(Objects.equals(version,row.getRowVersion())&&Set.of("PENDING","FAILED").contains(row.getStatus()),"通知已发送或版本变化，请刷新");
@@ -106,8 +104,8 @@ public class MesActiveOrderHandoffDeliveryService {
     private void dispatchPending(Long taskId) {
         var task = tasks.selectById(taskId);
         require(task != null, "交接通知原任务不存在");
-        if (RETIRED_EDHR_NOTICES.contains(task.getTaskType())) return;
-        if ("CANCELED".equals(task.getStatus()) || Set.of("PRODUCTION_REVIEW", "PQC_REVIEW").contains(task.getTaskType())) return;
+        if (!notificationDeliveryEnabled(task)) return;
+        if ("CANCELED".equals(task.getStatus())) return;
         for(var row:mapper.forTask(tenant(),taskId)) {
             if(!"PENDING".equals(row.getStatus()))continue;
             try { dispatch(row,"正式业务提交后自动投递交接通知"); }
@@ -117,7 +115,7 @@ public class MesActiveOrderHandoffDeliveryService {
     private void dispatch(MesActiveOrderHandoffDeliveryDO row,String reason) {
         var task=tasks.selectById(row.getHandoffTaskId());
         require(task!=null&&!Set.of("PQC_HANDOFF", "PQC_REVIEW", "PRODUCTION_REVIEW").contains(task.getTaskType()),"生产复核、PQC检验接手及复核通知已取消或交接不存在");
-        require(!RETIRED_EDHR_NOTICES.contains(task.getTaskType()),"eDHR站内信通知已停用，禁止发送历史通知");
+        require(notificationDeliveryEnabled(task),"eDHR站内信通知已停用，禁止发送历史通知");
         var attempt=transactions.recordAttempt(row.getId(),row.getRowVersion(),reason);
         try {
             var request=new NotifySendSingleToUserIdempotentReqDTO();request.setUserId(attempt.getUserId());request.setTemplateCode(TEMPLATE);request.setBusinessKey(attempt.getBusinessKey());

@@ -40,7 +40,7 @@ public record OrderPickSelection(int revision, String mode, Long documentId, Str
         if (!manual(this)) throw invalid("当前领料来源不是手工登记");
         var header = ErpKingdeeProductionPickListDO.builder().id(documentId).sourceFid(documentId.toString())
                 .sourceFormId(MANUAL).sourceBillNo(billNo).documentStatus(CONFIRMED).billDate(registeredAt)
-                .description("登记人：" + actorId + "；纸质单号：" + Objects.toString(paperNo,"") + "；原因：" + reason)
+                .description("登记人：" + actorId + "；纸质单号：" + Objects.toString(paperNo,"") + (reason == null || reason.isBlank() ? "" : "；原因：" + reason))
                 .sourceModifyTime(registeredAt).build();
         List<ErpKingdeeProductionPickListItemDO> items = rows.stream().map(r ->
                 ErpKingdeeProductionPickListItemDO.builder().id(r.id).productionPickListId(documentId)

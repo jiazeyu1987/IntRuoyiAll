@@ -1,5 +1,4 @@
 <template>
-  <WorkflowInteractionLog :save-error="workflowLogSaveError" :saving="workflowLogSaving" />
   <ContentWrap>
     <ActiveOrderDetailLayout v-if="detailVisible" data-pqc-production-release-order-detail>
       <el-button data-pqc-production-release-detail-back @click="detailVisible = false">
@@ -256,10 +255,8 @@
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
-import WorkflowInteractionLog from '@/views/mes/pro/processpool/components/WorkflowInteractionLog.vue'
 import {useWorkflowInteractionLog} from '@/views/mes/pro/processpool/workflowInteractionLog'
 const workflowLog=useWorkflowInteractionLog('PQC_RELEASE')
-const {saveError:workflowLogSaveError,saving:workflowLogSaving}=workflowLog
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'

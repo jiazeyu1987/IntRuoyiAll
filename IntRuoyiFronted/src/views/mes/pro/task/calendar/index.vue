@@ -2665,7 +2665,7 @@ function buildProcessWorkstationLabel(process: ProScheduleCalendarWorkOrderAnaly
 }
 
 function buildCapacitySourceLabel(source?: string | null) {
-  return ({ MACHINE: '设备', WORKER: '人力', ROUTE_PROCESS: '工序快照' } as Record<string, string>)[source || ''] || '未知'
+  return ({ MACHINE: '设备', WORKER: '人力', ROUTE_PROCESS: '工序快照', MANUAL_OVERRIDE: '手工产能' } as Record<string, string>)[source || ''] || '未知'
 }
 
 function buildQuantityLabel(value?: number | null, suffix = '') {

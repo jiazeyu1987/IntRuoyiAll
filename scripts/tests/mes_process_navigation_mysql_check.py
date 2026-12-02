@@ -91,9 +91,14 @@ SELECT menu_ids='[99]' FROM system_tenant_package WHERE id=3;
         self.assertIn('menu missing or changed', self.sql((ROOT / (MID + '.sql')).read_text('utf8'), rejected=True))
         self.assertEqual('991514', self.sql('SELECT parent_id FROM system_menu WHERE id=2026113001;'))
 
-    def test_wrong_release_path_is_rejected_without_menu_or_grant_changes(self):
+    def test_local_menu_path_and_ambiguous_identity(self):
         self.navigation_fixture()
         self.sql("UPDATE system_menu SET path='/mes/pro/production-release/pqc' WHERE id=605071315;")
+        self.assertEqual('TARGET_PREFLIGHT_PASS:' + MID, self.preflight(MID))
+        self.apply(MID)
+        self.assertEqual('/mes/pro/production-release/pqc', self.sql('SELECT path FROM system_menu WHERE id=605071315;'))
+        self.sql("""INSERT INTO system_menu(id,name,type,parent_id,path,component,permission)
+          SELECT 44,'another release',type,parent_id,'/another',component,permission FROM system_menu WHERE id=605071315;""")
         snapshot = 'SELECT * FROM system_menu ORDER BY id; SELECT * FROM system_role_menu ORDER BY id; SELECT * FROM system_tenant_package ORDER BY id;'
         before = self.sql(snapshot)
         self.assertIn(':PAGE_IDENTITY', self.preflight(MID))
@@ -122,6 +127,6 @@ if __name__ == '__main__':
     suite = unittest.TestSuite(NavigationMysqlTest(name) for name in (
         'test_navigation_grouping', 'test_invalid_prerequisites_do_not_move_menus',
         'test_preflight_rejects_changed_directories_pages_and_package_shapes',
-        'test_wrong_release_path_is_rejected_without_menu_or_grant_changes'))
+        'test_local_menu_path_and_ambiguous_identity'))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     raise SystemExit(not result.wasSuccessful())

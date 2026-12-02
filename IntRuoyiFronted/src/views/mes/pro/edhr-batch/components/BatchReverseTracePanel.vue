@@ -5,23 +5,34 @@
     :size="drawerWidth"
     append-to-body
     destroy-on-close
+    class="reverse-trace-drawer"
     data-edhr-reverse-trace-panel
     @close="close"
     @opened="restoreScroll"
     @scroll.capture="rememberScroll"
   >
+    <template #header="{ titleId, titleClass }">
+      <div class="batch-reverse-trace-panel__heading">
+        <h2 :id="titleId" :class="titleClass">反查关联批次</h2>
+      </div>
+    </template>
     <div ref="panelBody" class="batch-reverse-trace-panel">
       <el-alert v-if="catalogError" :title="catalogError" type="error" :closable="false" show-icon />
       <el-button v-if="catalogError" @click="loadCatalog()">重新加载目录</el-button>
       <el-alert v-if="blockedReason" :title="blockedReason" type="warning" :closable="false" show-icon />
 
       <div class="batch-reverse-trace-panel__anchor">
-        <span>当前批次</span>
-        <el-tag>{{ catalog?.chainContext?.batchExecutionCode || '批次信息加载中' }}</el-tag>
+        <div class="batch-reverse-trace-panel__anchor-info">
+          <span>当前批次</span>
+          <strong>{{ catalog?.chainContext?.batchExecutionCode || '批次信息加载中' }}</strong>
+        </div>
       </div>
 
+      <section class="batch-reverse-trace-panel__filters" aria-label="反查搜索设置">
       <div class="batch-reverse-trace-panel__scope">
-        <span class="batch-reverse-trace-panel__section-title">查询范围</span>
+        <div class="batch-reverse-trace-panel__scope-label">
+          <span class="batch-reverse-trace-panel__section-title">查询范围</span>
+        </div>
         <el-date-picker
           v-model="releaseApprovedTime"
           type="datetimerange"
@@ -34,7 +45,10 @@
       </div>
 
       <div class="batch-reverse-trace-panel__search">
-        <label class="batch-reverse-trace-panel__section-title" for="reverse-trace-search">搜索反查条件</label>
+        <div class="batch-reverse-trace-panel__search-heading">
+          <label class="batch-reverse-trace-panel__section-title" for="reverse-trace-search">搜索反查条件</label>
+          <span class="batch-reverse-trace-panel__count">已选 {{ conditions.length }} / 10</span>
+        </div>
         <el-radio-group v-model="searchCategory" aria-label="条件类型" class="batch-reverse-trace-panel__categories" @change="filterCatalog('')">
           <el-radio-button v-for="category in categories" :key="category" :value="category">{{ categoryLabels[category] }}</el-radio-button>
         </el-radio-group>
@@ -79,6 +93,12 @@
                   <el-select v-else-if="condition.operator !== 'OUT_OF_LIMIT' && condition.item.allowedValues?.length" v-model="condition.value" aria-label="比较值" data-edhr-reverse-trace-value>
                     <el-option v-for="value in condition.item.allowedValues" :key="value" :label="value" :value="value" />
                   </el-select>
+                  <div v-else-if="condition.operator === 'BETWEEN'" class="batch-reverse-trace-panel__range">
+                    <el-input :model-value="rangeBound(condition, 0)" aria-label="最小值" placeholder="最小值" @update:model-value="setRangeBound(condition, 0, $event)" />
+                    <span>至</span>
+                    <el-input :model-value="rangeBound(condition, 1)" aria-label="最大值" placeholder="最大值" @update:model-value="setRangeBound(condition, 1, $event)" />
+                    <span v-if="condition.item.unit">{{ condition.item.unit }}</span>
+                  </div>
                   <el-input v-else-if="condition.operator !== 'OUT_OF_LIMIT'" v-model="condition.value" :placeholder="conditionPlaceholder(condition)" aria-label="比较值" data-edhr-reverse-trace-value />
                   <el-button link type="danger" data-edhr-reverse-trace-remove-condition @click="removeCondition(index)">删除条件</el-button>
                 </div>
@@ -90,8 +110,6 @@
             <small class="batch-reverse-trace-panel__context">{{ itemContext(item) }}</small>
           </el-option>
         </el-select>
-        <small class="batch-reverse-trace-panel__context" role="status">{{ searchHint }}</small>
-        <small class="batch-reverse-trace-panel__context">先选类型，再输入名称查找并添加。已选条件会保留，多个条件须同时满足。点击标签可修改条件，最多 10 条。</small>
         <small v-if="catalogLoading" role="status">正在读取搜索条件…</small>
         <template v-for="category in categories" :key="category">
           <el-alert v-if="categoryStatus(category)?.status === 'BLOCKED'" :title="categoryLabels[category] + '：' + (categoryStatus(category)?.reason || '来源不可用')" type="error" :closable="false" show-icon />
@@ -99,7 +117,7 @@
       </div>
 
       <el-alert
-        v-if="dirty"
+        v-if="dirty && conditions.length"
         title="条件已修改，请重新查询。"
         type="info"
         :closable="false"
@@ -111,6 +129,19 @@
         <el-button type="primary" :disabled="!conditions.length || querying || !catalog?.catalogVersion || !!catalogError || conditionErrors.some(Boolean) || !authorized" data-edhr-reverse-trace-query @click="runQuery()">
           查询
         </el-button>
+      </div>
+
+      </section>
+
+      <div v-if="!queryResponse && !querying && !catalogError && !blockedReason" class="batch-reverse-trace-panel__empty">
+        <svg width="44" height="44" viewBox="0 0 44 44" fill="none" aria-hidden="true">
+          <rect x="6" y="5" width="24" height="31" rx="4" stroke="currentColor" stroke-width="1.5" />
+          <path d="M12 13h12M12 19h7M12 25h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          <circle cx="29" cy="28" r="7" fill="var(--el-bg-color)" stroke="currentColor" stroke-width="1.5" />
+          <path d="m34 33 5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        </svg>
+        <strong>{{ catalogLoading ? '正在读取可用条件' : '从一个条件开始追溯' }}</strong>
+        <p>{{ catalogLoading ? '读取完成后，即可选择并组合搜索条件' : '添加人员、设备或工艺参数等条件，查询关联批次' }}</p>
       </div>
 
       <div v-if="queryResponse || querying" v-loading="querying" class="batch-reverse-trace-panel__results" data-edhr-reverse-trace-results>
@@ -328,7 +359,7 @@ const searchText = ref('')
 const searchCategory = ref<ReverseTraceCategory>()
 const searchResultLimit = 20
 const searchPlaceholder = computed(() => searchCategory.value
-  ? ({ PERSON: '输入姓名，如：张三', EQUIPMENT: '输入设备名称，如：气密测试仪', FIELD: '输入字段名称或记录值', PARAMETER: '输入工艺参数名称', INSPECTION: '输入检验项目名称或结果', MATERIAL: '输入物料名称或批号' })[searchCategory.value]
+  ? ({ PERSON: '输入姓名，如：张三', EQUIPMENT: '输入设备名称，如：气密测试仪', FIELD: '输入字段名称或记录值', PARAMETER: '输入工序和参数名称，如：粗洗 功率', INSPECTION: '输入检验项目名称或结果', MATERIAL: '输入物料名称或批号' })[searchCategory.value]
   : '请先选择上方的条件类型')
 const catalogLoading = computed(() => categories.some(category => categoryLoading.value[category]))
 const selectedItemKeys = computed(() => conditions.value.map(row => itemKey(row.item)))
@@ -424,6 +455,19 @@ const statusLabel = (status?: string) =>
   ({ MATCHED: '已命中', NO_MATCH: '无命中', BLOCKED: '已阻断' })[status || ''] || status || '未知'
 
 const statusTagType = (status?: string) => (status === 'MATCHED' ? 'success' : status === 'NO_MATCH' ? 'info' : 'warning')
+
+const rangeBound = (row: ConditionRow, index: number) => String(row.value ?? '').split(',')[index]?.trim() || ''
+const setRangeBound = (row: ConditionRow, index: number, value: string) => {
+  const bounds = [rangeBound(row, 0), rangeBound(row, 1)]
+  bounds[index] = value
+  row.value = bounds.join(',')
+}
+const rangeError = (row: ConditionRow) => {
+  if (row.operator !== 'BETWEEN') return ''
+  const bounds = String(row.value ?? '').split(',').map(value => value.trim())
+  if (bounds.length !== 2 || bounds.some(value => !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) || !Number.isFinite(Number(value)))) return '请填写有效的最小值和最大值。'
+  return Number(bounds[0]) > Number(bounds[1]) ? '最小值不能大于最大值。' : ''
+}
 
 const conditionPlaceholder = (condition: ConditionRow) =>
   condition.operator === 'BETWEEN' ? '输入范围，例如 10,20' : '输入比较值'
@@ -573,6 +617,7 @@ const sameConditionIdentity = (row: ConditionRow, item: ReverseTraceCatalogItem)
 const currentConditionItem = (row: ConditionRow) => catalog.value?.items.find(item => sameConditionIdentity(row, item))
 const conditionErrors = computed(() => conditions.value.map(row => {
   const item = currentConditionItem(row)
+  if (rangeError(row)) return rangeError(row)
   if (catalogError.value) return `条件 ${row.conditionId} 等待统一目录版本校验，请重新加载目录。`
   if (!categoryCatalogs.value[row.category] || categoryLoading.value[row.category]
     || categoryCatalogs.value[row.category]?.catalogVersion !== catalogVersion.value
@@ -875,28 +920,58 @@ const resolveReverseSourceStatus = (status?: string) => status === 'RELEASED_HIS
 </script>
 
 <style scoped>
-.batch-reverse-trace-panel { display: grid; gap: 14px; min-width: 0; }
+.batch-reverse-trace-panel__range { display: flex; align-items: center; gap: 8px; }
+.batch-reverse-trace-panel__range > span { flex-shrink: 0; }
+:global(.reverse-trace-drawer .el-drawer__header) { margin-bottom: 0; padding: 24px 28px 22px; border-bottom: 1px solid var(--el-border-color-lighter); align-items: flex-start; }
+:global(.reverse-trace-drawer .el-drawer__body) { padding: 24px 28px; background: var(--el-fill-color-extra-light); }
+.batch-reverse-trace-panel__heading h2 { margin: 0; color: var(--el-text-color-primary); font-size: 20px; font-weight: 600; line-height: 1.4; }
+.batch-reverse-trace-panel { display: grid; gap: 20px; min-width: 0; color: var(--el-text-color-primary); }
 .batch-reverse-trace-panel > * { min-width: 0; }
-.batch-reverse-trace-panel__context { display: block; color: #64748b; white-space: normal; }
-.batch-reverse-trace-panel__anchor,
-.batch-reverse-trace-panel__scope,
-.batch-reverse-trace-panel__logic,
-.batch-reverse-trace-panel__conditions-header,
-.batch-reverse-trace-panel__results-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.batch-reverse-trace-panel__section-title { color: #1f2d3d; font-weight: 600; }
-.batch-reverse-trace-panel__search, .batch-reverse-trace-panel__editor { display: grid; gap: 10px; }
-.batch-reverse-trace-panel__categories { display: flex; flex-wrap: wrap; gap: 6px; }
+.batch-reverse-trace-panel__context { display: block; color: var(--el-text-color-secondary); white-space: normal; line-height: 1.7; }
+.batch-reverse-trace-panel__anchor { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 16px 20px; border: 1px solid var(--el-color-primary-light-8); border-left: 3px solid var(--el-color-primary); border-radius: 8px; background: var(--el-color-primary-light-9); }
+.batch-reverse-trace-panel__anchor-info { display: grid; gap: 6px; min-width: 0; }
+.batch-reverse-trace-panel__anchor-info span { font-size: 12px; color: var(--el-text-color-regular); }
+.batch-reverse-trace-panel__anchor-info strong { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.batch-reverse-trace-panel__filters { display: grid; gap: 20px; padding: 24px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-bg-color); }
+.batch-reverse-trace-panel__scope { display: grid; grid-template-columns: 210px minmax(0, 1fr); align-items: center; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--el-border-color-lighter); }
+.batch-reverse-trace-panel__scope-label { display: grid; gap: 6px; }
+.batch-reverse-trace-panel__scope :deep(.el-date-editor) { width: 100%; min-width: 0; height: 38px; box-sizing: border-box; }
+.batch-reverse-trace-panel__search-heading, .batch-reverse-trace-panel__results-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.batch-reverse-trace-panel__section-title { font-size: 14px; font-weight: 600; color: var(--el-text-color-primary); }
+.batch-reverse-trace-panel__count { color: var(--el-text-color-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.batch-reverse-trace-panel__search, .batch-reverse-trace-panel__editor { display: grid; gap: 12px; min-width: 0; }
+.batch-reverse-trace-panel__categories { display: flex; flex-wrap: wrap; gap: 6px; padding: 5px; border-radius: 8px; background: var(--el-fill-color-light); width: fit-content; max-width: 100%; }
+.batch-reverse-trace-panel__categories :deep(.el-radio-button__inner) { border: 0; border-radius: 5px; background: transparent; box-shadow: none; padding: 10px 14px; color: var(--el-text-color-regular); }
+.batch-reverse-trace-panel__categories :deep(.is-active .el-radio-button__inner) { background: var(--el-color-primary); color: var(--el-color-white); box-shadow: none; }
+.batch-reverse-trace-panel__categories :deep(.el-radio-button__original-radio:focus-visible + .el-radio-button__inner) { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
 .batch-reverse-trace-panel__search-input { width: 100%; min-width: 0; }
-.batch-reverse-trace-panel__search-input :deep(.el-select__wrapper) { min-height: 52px; padding: 10px; }
+.batch-reverse-trace-panel__search-input :deep(.el-select__wrapper) { min-height: 56px; padding: 12px; border-radius: 7px; }
 .batch-reverse-trace-panel__token { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
-.batch-reverse-trace-panel__token :deep(.el-tag) { height: auto; min-height: 28px; max-width: 100%; white-space: normal; }
-.batch-reverse-trace-panel__token-button { border: 0; padding: 2px 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
-.batch-reverse-trace-panel__and { color: #64748b; }
-.batch-reverse-trace-panel__actions { display: flex; justify-content: flex-end; gap: 8px; }
+.batch-reverse-trace-panel__token :deep(.el-tag) { height: auto; min-height: 30px; max-width: 100%; white-space: normal; border-radius: 5px; }
+.batch-reverse-trace-panel__token :deep(.el-tag--info) { color: var(--el-color-primary-dark-2); background: var(--el-color-primary-light-9); border-color: var(--el-color-primary-light-8); }
+.batch-reverse-trace-panel__token :deep(.el-tag__content) { min-width: 0; }
+.batch-reverse-trace-panel__token-button { border: 0; padding: 3px 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.batch-reverse-trace-panel__and { color: var(--el-text-color-secondary); }
+.batch-reverse-trace-panel__actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; border-top: 1px solid var(--el-border-color-lighter); padding-top: 18px; }
+.batch-reverse-trace-panel__actions :deep(.el-button) { margin: 0; min-width: 76px; height: 36px; border-radius: 6px; }
+.batch-reverse-trace-panel__empty { display: grid; justify-items: center; align-content: center; gap: 12px; min-height: 210px; padding: 28px 12px; text-align: center; }
+.batch-reverse-trace-panel__empty svg { color: var(--el-color-primary-light-3); }
+.batch-reverse-trace-panel__empty strong { font-size: 14px; font-weight: 500; color: var(--el-text-color-regular); }
+.batch-reverse-trace-panel__empty p { margin: 0; font-size: 13px; color: var(--el-text-color-secondary); line-height: 1.7; }
+.batch-reverse-trace-panel__results { display: grid; gap: 16px; padding: 20px; min-height: 140px; background: var(--el-bg-color); border: 1px solid var(--el-border-color-lighter); border-radius: 10px; }
+.batch-reverse-trace-panel__results :deep(.el-table th.el-table__cell) { background: var(--el-fill-color-light); color: var(--el-text-color-regular); font-weight: 500; }
+.batch-reverse-trace-panel__evidence { padding: 0 20px; background: var(--el-bg-color); border-radius: 8px; }
 @media (max-width: 720px) {
-  .batch-reverse-trace-panel__scope { flex-wrap: wrap; }
-  .batch-reverse-trace-panel__scope :deep(.el-date-editor) { width: 100%; min-width: 0; flex: 1 1 100%; }
-  .batch-reverse-trace-panel__token :deep(.el-tag__content) { min-width: 0; }
+  :global(.reverse-trace-drawer .el-drawer__header) { padding: 20px 16px; }
+  :global(.reverse-trace-drawer .el-drawer__body) { padding: 16px; }
+  .batch-reverse-trace-panel { gap: 16px; }
+  .batch-reverse-trace-panel__filters, .batch-reverse-trace-panel__results { padding: 16px; }
+  .batch-reverse-trace-panel__scope { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .batch-reverse-trace-panel__anchor { padding: 14px 16px; }
+  .batch-reverse-trace-panel__categories { width: 100%; box-sizing: border-box; }
+  .batch-reverse-trace-panel__categories :deep(.el-radio-button) { flex: 1 0 28%; }
+  .batch-reverse-trace-panel__categories :deep(.el-radio-button__inner) { width: 100%; padding: 10px 6px; }
+  .batch-reverse-trace-panel__actions { flex-wrap: wrap; }
   .batch-reverse-trace-panel :deep(.el-pagination) { flex-wrap: wrap; }
 }
 </style>

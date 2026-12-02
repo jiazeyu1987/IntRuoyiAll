@@ -2925,7 +2925,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                         .operatorUsername(SecurityFrameworkUtils.getLoginUserNickname()).build()));
     }
 
-    private void syncRuntimeTaskEntitlement(MesProEdhrWorkTaskDO task) {
+    void syncRuntimeTaskEntitlement(MesProEdhrWorkTaskDO task) {
         if (!requiresRuntimeTaskEntitlement(task)) {
             return;
         }
@@ -2942,6 +2942,24 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 .operatorUserId(SecurityFrameworkUtils.getLoginUserId())
                 .operatorUsername(SecurityFrameworkUtils.getLoginUserNickname())
                 .build()));
+    }
+
+    /** Resolve the formal business qualification; a lifecycle transfer never creates qualification. */
+    Set<Long> lifecycleRecipients(MesProEdhrWorkTaskDO task) {
+        if (Set.of(TASK_TYPE_FILL, TASK_TYPE_REWORK).contains(task.getTaskType())) {
+            validateProcessFormResponsibilityScopeSnapshot(task);
+            var batch = batchExecutionMapper.selectById(task.getBatchExecutionId());
+            var batchTask = batchTaskMapper.selectById(task.getBatchTaskId());
+            var rule = findProcessFormFillRule(batch, task.getRouteId(), batchTask);
+            if (rule == null || !hasProcessFormCandidateSource(rule)) {
+                throw exception(PRO_EDHR_WORK_TASK_ASSIGNMENT_RULE_MISSING);
+            }
+            return parseCandidateUserIds(candidateResolver.resolveProcessFormRule(rule).userSnapshot());
+        }
+        return candidateResolver.resolveReviewCandidates(task.getSignatureCellKey(), task.getReviewSourceType(),
+                        task.getReviewSourceId(), task.getReviewSourceId() == null ? List.of() : List.of(task.getReviewSourceId()))
+                .stream().map(MesProEdhrCandidateResolver.MesProEdhrCandidateUser::userId)
+                .collect(java.util.stream.Collectors.toSet());
     }
 
     private void revokeRuntimeTaskEntitlement(MesProEdhrWorkTaskDO task) {

@@ -287,6 +287,66 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
         verifyNoInteractions(f.aggregationService);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "clear", "blank", "custom", "customChanged", "customUnchanged", "unconfigured", "tooLong"})
+    void ownReturnUsesOriginalFormEquipmentRulesAndPersistsTheWholeSnapshot(String state) {
+        Fixture f = new Fixture("NUMERIC", decimal("1"), decimal("5"), 1);
+        var rejected = MesProcessPoolSubmissionReviewDO.builder().id(91L).eventId(Fixture.EVENT_ID)
+                .leaderType("PQC").reviewStatus("REJECTED").build();
+        rejected.setTenantId(1L);
+        when(f.reviewMapper.selectLatestByEventIdForUpdate(Fixture.EVENT_ID)).thenReturn(rejected);
+        var context = new MesFrontlineReturnCorrectionService.ReturnContext(f.eventMapper.selectById(Fixture.EVENT_ID),
+                rejected, 5001L, 0L, "1900000000000000001");
+        var own = mock(MesFrontlineReturnCorrectionService.class);
+        ReflectionTestUtils.setField(f.service, "ownReturnService", own);
+        when(own.requireOwnReturned(Fixture.EVENT_ID, 5001L, 91L, 0L, Fixture.ACTOR_ID, "PQC")).thenReturn(context);
+        var configs = mock(cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcItemEquipmentConfigService.class);
+        ReflectionTestUtils.setField(f.service, "itemEquipmentConfigService", configs);
+        var original = f.pieceDetailMapper.selectListByTaskId(Fixture.TASK_ID).get(0);
+        original.setSelectedEquipmentId(24L).setSelectedEquipmentCode("OLD-CODE")
+                .setSelectedEquipmentName("原配置设备").setSelectedEquipmentNumber("FM-E-24");
+        if (state.startsWith("custom") && !"custom".equals(state)) {
+            original.setSelectedEquipmentId(null).setSelectedEquipmentCode(null)
+                    .setSelectedEquipmentName(null).setSelectedEquipmentNumber("原手填设备");
+        }
+        var command = f.command("2.5");
+        var item = command.getItemResults().get(0);
+        String expectedNumber = switch (state) {
+            case "clear", "blank" -> null;
+            case "customUnchanged" -> "原手填设备";
+            default -> "新手填设备";
+        };
+        item.setSelectedEquipmentNumber("blank".equals(state) ? "  " : expectedNumber);
+        if ("custom".equals(state)) item.setSelectedEquipmentNumber("  新手填设备  ");
+        if ("tooLong".equals(state)) item.setSelectedEquipmentNumber("X".repeat(65));
+        when(configs.listEnabledEquipmentOptionsByProjectVersionAndItemCodes(any(), any(), any()))
+                .thenReturn("unconfigured".equals(state) ? Map.of() : Map.of(item.getItemCode(), List.of(
+                        new cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcItemEquipmentOption(
+                                item.getItemCode(), 24L, "OLD-CODE", "原配置设备", "FM-E-24", false, 1))));
+        if (List.of("unconfigured", "tooLong").contains(state)) {
+            assertThrows(ServiceException.class, () -> f.service.correctOwnReturned(command, 5001L, 91L, 0L));
+            verifyNoInteractions(f.signatureService, f.revisionService);
+            verify(f.pieceDetailMapper, never()).deleteByTaskId(any());
+            return;
+        }
+        f.service.correctOwnReturned(command, 5001L, 91L, 0L);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<MesPqcInspectionPieceDetailDO>> rows = ArgumentCaptor.forClass(List.class);
+        verify(f.pieceDetailMapper).insertBatch(rows.capture());
+        var saved = rows.getValue().get(0);
+        assertNull(saved.getSelectedEquipmentId());
+        assertNull(saved.getSelectedEquipmentCode());
+        assertNull(saved.getSelectedEquipmentName());
+        assertEquals(expectedNumber, saved.getSelectedEquipmentNumber());
+        var revision = ArgumentCaptor.forClass(MesProcessPoolEventRevisionUpdateReqBO.class);
+        verify(f.revisionService).updatePqcInspectionRecord(revision.capture());
+        assertEquals(!"customUnchanged".equals(state), revision.getValue().getChangedFields().stream()
+                .anyMatch(field -> field.getFieldCode().equals("PQC.EQUIPMENT." + item.getItemCode())));
+        verify(own).complete(context, 701L, Fixture.ACTOR_ID);
+        verifyNoInteractions(f.aggregationService);
+    }
+
     @Test
     void originalPqcFormAllowsOnlyTheOwnersReturnedSubmittedTask() {
         var service = mock(cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlinePqcContextServiceImpl.class,

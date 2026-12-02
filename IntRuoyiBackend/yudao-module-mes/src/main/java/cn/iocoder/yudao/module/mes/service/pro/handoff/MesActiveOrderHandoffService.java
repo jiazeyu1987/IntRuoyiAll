@@ -48,6 +48,10 @@ public class MesActiveOrderHandoffService {
         require(actor!=null,"请先登录"); return tasks.own(tenant(),actor);
     }
     @Transactional(readOnly=true,propagation=Propagation.SUPPORTS)
+    public List<MesActiveOrderHandoffTaskDO> listOwnHistory(Long actor) {
+        require(actor!=null,"请先登录"); return tasks.ownHistory(tenant(),actor);
+    }
+    @Transactional(readOnly=true,propagation=Propagation.SUPPORTS)
     public List<MesActiveOrderHandoffTaskDO> listOwnReturnTasks(Long actor,String leaderType) {
         require(Set.of("PRODUCTION","PQC").contains(leaderType),"退回业务类型无效");
         return listOwnTasks(actor).stream().filter(t->"TODO".equals(t.getStatus())
@@ -554,8 +558,8 @@ public class MesActiveOrderHandoffService {
         task.setActionUrl(actionUrl(task));validate(task);
         require(tasks.insert(task)==1,"正式交接任务未持久化");
         audit.append("task-created",MesActiveOrderHandoffService.class.getName()+"#create","MES_HANDOFF_TASK",task.getId(),0,null,task,reason);
-        if (!atOrderJoin && !Set.of("QA_REVIEW", "QA_DECISION_HANDOFF", "NCR_FREEZE_NOTICE", "NCR_DISPOSITION_NOTICE",
-                "PRODUCTION_RETURN", "PQC_RETURN", "PQC_HANDOFF").contains(type))
+        if (notificationOnly || (!atOrderJoin && !Set.of("QA_REVIEW", "QA_DECISION_HANDOFF",
+                "PRODUCTION_RETURN", "PQC_RETURN", "PQC_HANDOFF").contains(type)))
             delivery.schedule(task);
         return task;
     }

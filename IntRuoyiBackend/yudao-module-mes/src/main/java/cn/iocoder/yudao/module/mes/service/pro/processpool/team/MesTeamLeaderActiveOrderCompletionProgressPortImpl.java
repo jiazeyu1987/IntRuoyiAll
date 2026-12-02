@@ -13,7 +13,6 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPool
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +32,9 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
 
     @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService pqcCoverageService;
+
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver concessionProgressResolver;
 
 
     private final MesProcessPoolActiveOrderProcessSnapshotMapper snapshotMapper;
@@ -103,7 +105,7 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
             processRatios.add(MesOutputMaterialProgressCalculator.processCompletionRatio(conservativeProgress, range.lower()));
         }
 
-        long inspectionComplete = tasks.stream().filter(Objects::nonNull).peek(task -> {
+        tasks.stream().filter(Objects::nonNull).forEach(task -> {
             if (!Objects.equals(activeOrder.getId(), task.getActiveOrderId())
                     || !Objects.equals(activeOrder.getWorkOrderId(), task.getWorkOrderId())
                     || !Objects.equals(activeOrder.getRouteId(), task.getRouteId())
@@ -112,18 +114,12 @@ public class MesTeamLeaderActiveOrderCompletionProgressPortImpl
                     || task.getRouteProcessId() != null || task.getProcessId() != null) {
                 throw sourceMissing(activeOrder, "PQC_TASK");
             }
-        }).filter(task -> MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus())).count();
+        });
         return new MesTeamLeaderActiveOrderCompletionProgress()
                 .setProductionProgressPercent(MesOutputMaterialProgressCalculator.productionProgressPercent(processRatios))
-                .setInspectionProgressPercent(percent(inspectionComplete, tasks.size() + pqcCoverageService.missingExpectedPqcTaskIdentities(activeOrder, tasks).size()));
-    }
-
-    private static BigDecimal percent(long completed, long total) {
-        if (total <= 0) {
-            return BigDecimal.ZERO;
-        }
-        return BigDecimal.valueOf(completed).multiply(BigDecimal.valueOf(100))
-                .divide(BigDecimal.valueOf(total), 6, RoundingMode.HALF_UP);
+                .setInspectionProgressPercent(cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionProgress
+                        .calculateInspectionProgressPercent(tasks, pqcCoverageService.missingExpectedPqcTaskIdentities(activeOrder, tasks).size(),
+                                concessionProgressResolver.completedTaskIds(activeOrder, tasks)));
     }
 
     private static String key(Long routeProcessId, Long processId) {

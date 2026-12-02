@@ -128,8 +128,7 @@ public class MesProductionSignatureEvidenceService {
                 && Objects.equals(event.getActualEmployeeId(), active.getLeaderUserId())
                 && "SIMULATED_PRODUCTION_SUBMIT".equals(event.getTemplateType()));
         var workOrder = workOrderMapper.selectById(event.getWorkOrderId());
-        require(workOrder != null && Objects.equals(tenantId, workOrder.getTenantId())
-                && "SIM-COPY-CODX-PQC-20260807-SP-WO-05-OPYAO451788352161891".equals(workOrder.getCode()));
+        require(workOrder != null && Objects.equals(tenantId, workOrder.getTenantId()));
         require(Boolean.TRUE.equals(payload.getBoolean("simulated"))
                 && "STAGE1".equals(payload.getString("simulationStage"))
                 && run.equals(payload.getString("simulationRunId"))

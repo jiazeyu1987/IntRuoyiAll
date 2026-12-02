@@ -1058,14 +1058,24 @@ public class MesProcessPoolProductionReportCorrectionService {
     }
 
     private Long requireLong(JsonNode node, String fieldName) {
-        if (node == null || !node.canConvertToLong()) {
+        Long value = longOrNull(node);
+        if (value == null) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, fieldName);
         }
-        return node.longValue();
+        return value;
     }
 
     private Long longOrNull(JsonNode node) {
-        return node != null && node.canConvertToLong() ? node.longValue() : null;
+        if (node == null || node.isNull()) return null;
+        if (node.isIntegralNumber() && node.canConvertToLong()) return node.longValue();
+        if (node.isTextual()) {
+            String value = node.textValue();
+            if (value.matches("[1-9][0-9]{0,18}") &&
+                    (value.length() < 19 || value.compareTo("9223372036854775807") <= 0)) {
+                return Long.valueOf(value);
+            }
+        }
+        return null;
     }
 
     private String text(JsonNode node, String fieldName) {

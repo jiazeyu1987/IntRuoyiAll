@@ -761,7 +761,8 @@ const knownDevice = (code?: string | null) =>
 const issues = computed(() => {
   const result = reviewIssues(processes.value)
   if (!routeName.value.trim()) result.unshift({ process: -1, message: '请填写工艺流程名称' })
-  if (!workshopId.value) result.unshift({ process: -1, message: '请选择工作站所属车间' })
+  if (!workshopId.value)
+    result.unshift({ process: -1, message: '请选择工作站所属车间', target: 'workshop' })
   if (!processes.value.length)
     result.push({ process: -1, message: '请添加工序', target: 'addProcess' })
   const reusedProcesses = new Set<number | string>()
@@ -816,7 +817,11 @@ async function focusIssue() {
     const target =
       issue.target === 'addProcess'
         ? workspaceEditor.value?.querySelector<HTMLElement>('[data-issue-field="addProcess"]')
-        : metadataEditor.value?.querySelector<HTMLElement>('[aria-label="工艺流程名称"]')
+        : metadataEditor.value?.querySelector<HTMLElement>(
+            issue.target === 'workshop'
+              ? '[aria-label="工作站所属车间"]'
+              : '[aria-label="工艺流程名称"]'
+          )
     target?.scrollIntoView({ block: 'center' })
     target?.focus()
     return

@@ -3,6 +3,8 @@ export interface SupervisorHandoverContext {
   assigneeName: string
   applicantUserId?: string
   suggestedAssigneeUserId?: string
+  lifecycleDocumentType?: string
+  lifecycleDocumentNo?: string
   reason: string
   notice: string
 }

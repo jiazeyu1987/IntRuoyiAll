@@ -748,6 +748,51 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
         return new LockedDecisionSource(application, activeOrder);
     }
 
+    /** Administrative personnel handover; the caller owns document validation and its audit transaction. */
+    @Transactional(rollbackFor = Exception.class)
+    public void lifecycleHandover(Long taskId, Long previous, Long recipient, String reason) {
+        gxpAuditService.acquireLedgerLock();
+        var observed = workTaskMapper.selectById(taskId);
+        if (observed == null || !BUSINESS_SCOPE_RELEASE_APPLICATION.equals(observed.getBusinessScopeType()))
+            throw new IllegalStateException("PQC_RELEASE_TASK_REQUIRED");
+        var source = lockDecisionSource(observed.getBusinessScopeId());
+        var application = source.application();
+        var task = workTaskMapper.selectByIdAndTenantForUpdate(taskId, TenantContextHolder.getRequiredTenantId());
+        requireProcessableTask(application, taskId, application.getVersion(), previous);
+        if (task == null || Objects.equals(previous,recipient)
+                || !"ROLE".equals(task.getResponsibilitySourceType())
+                || !MesProductionReleaseRoleCodes.PQC_RELEASE_OWNER.equals(task.getResponsibilitySourceKey())
+                || StrUtil.isNotBlank(task.getBpmTaskId())
+                || (task.getBatchExecutionId()!=null && !Objects.equals(task.getBatchExecutionId(),application.getBatchExecutionId()))
+                || !Objects.equals(task.getWorkOrderId(),application.getWorkOrderId()))
+            throw new IllegalStateException("PQC_RELEASE_OWNERSHIP_CHANGED_OR_LOCKED");
+        if (!"ACTIVE".equals(source.activeOrder().getActiveStatus())
+                || !"ACTIVE".equals(source.activeOrder().getBusinessStatus()))
+            throw new IllegalStateException("PQC_RELEASE_ACTIVE_ORDER_NOT_PROCESSABLE");
+        var batch = contentBatchMapper.selectById(application.getBatchExecutionId());
+        if (batch == null || batch.getStatus()==null || Set.of(15,40,50,60).contains(batch.getStatus()))
+            throw new IllegalStateException("PQC_RELEASE_BATCH_NOT_PROCESSABLE");
+        nonconformanceReviewService.ensureWorkOrderNotFrozen(application.getWorkOrderId(), "PQC责任交接");
+        nonconformanceReviewService.ensureBatchNotFrozen(application.getBatchExecutionId(), "PQC责任交接");
+        if (!candidateResolver.resolveRequiredCandidates(TenantContextHolder.getRequiredTenantId(),
+                MesProductionReleaseRoleCodes.PQC_RELEASE_OWNER).candidateUserIds().contains(recipient))
+            throw new IllegalStateException("PQC_RELEASE_RECIPIENT_NOT_QUALIFIED");
+        var owners = new java.util.LinkedHashSet<>(java.util.Arrays.asList(task.getCandidateUserSnapshot().split(",")));
+        owners.removeIf(id -> id.trim().equals(previous.toString()));
+        owners.add(recipient.toString());
+        var update = new MesProEdhrWorkTaskDO().setId(taskId).setCandidateUserSnapshot(String.join(",", owners))
+                .setSourceUserId(previous).setReason(reason).setOwnershipLastTransferredAt(java.time.LocalDateTime.now())
+                .setOwnershipLastTransferredBy(cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId());
+        if (Objects.equals(task.getAssigneeUserId(),previous)) update.setAssigneeUserId(recipient);
+        if (workTaskMapper.updateById(update)!=1) throw new IllegalStateException("PQC_RELEASE_HANDOVER_UPDATE_FAILED");
+        if (applicationMapper.update(new MesProcessPoolActiveOrderReleaseApplicationDO().setVersion(application.getVersion()+1),
+                new cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX<MesProcessPoolActiveOrderReleaseApplicationDO>()
+                        .eq(MesProcessPoolActiveOrderReleaseApplicationDO::getId,application.getId())
+                        .eq(MesProcessPoolActiveOrderReleaseApplicationDO::getVersion,application.getVersion())
+                        .eq(MesProcessPoolActiveOrderReleaseApplicationDO::getApplicationStatus,MesReleaseFlowStatus.PQC_RELEASE_PENDING))!=1)
+            throw new IllegalStateException("PQC_RELEASE_VERSION_CHANGED");
+    }
+
     private record LockedDecisionSource(MesProcessPoolActiveOrderReleaseApplicationDO application,
                                         MesProcessPoolActiveOrderDO activeOrder) {
     }

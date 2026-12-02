@@ -517,10 +517,10 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L)))
                 .thenReturn(List.of(completion(301L, 101L, 201L), completion(302L, 101L, 202L)));
 
-        ServiceException ex = assertThrows(ServiceException.class,
+        var ex = assertThrows(cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException.class,
                 () -> port.prepare(20L, order(), command()));
 
-        assertEquals(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING.getCode(), ex.getCode());
+        assertTrue(ex.getMessage().contains("存在重复的正式生产复核记录"));
     }
 
     @Test
@@ -669,6 +669,59 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         var error = assertThrows(ServiceException.class, () -> port.prepare(20L, order(), command()));
         assertEquals(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING.getCode(), error.getCode());
         verify(backfillMapper, org.mockito.Mockito.never()).insert(any(MesProcessPoolActiveOrderCompletionBackfillDO.class));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "missing,缺少正式生产复核记录", "duplicate,存在重复的正式生产复核记录",
+            "status,生产复核尚未达到完工状态", "quantity,复核确认数量为9，未达到应完成数量10",
+            "zero,复核确认数量必须大于零", "review,缺少组长复核确认记录",
+            "event,缺少对应的生产报工记录", "trace,缺少来源报工明细",
+            "allocation,缺少报工数量分配明细", "hash,缺少生产复核汇总校验信息",
+            "invalidAllocation,报工数量分配明细格式损坏", "staleAllocation,报工数量分配明细与当前订单不一致"
+    })
+    void productionFailuresExplainTheProcessAndActualCause(String failure, String expectedReason) {
+        when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L))
+                .thenReturn(List.of(snapshot().setProcessNameSnapshot("清洗")));
+        var source = completion();
+        switch (failure) {
+            case "missing" -> source.setRouteProcessId(999L);
+            case "status" -> source.setCompletionStatus("IN_PROGRESS");
+            case "quantity" -> source.setConfirmedQuantity(BigDecimal.valueOf(9));
+            case "zero" -> source.setConfirmedQuantity(BigDecimal.ZERO);
+            case "review" -> source.setLastReviewId(null);
+            case "event" -> source.setLastEventId(null);
+            case "trace" -> source.setSourceEventIdsJson(null);
+            case "allocation" -> source.setSourceAllocationIdsJson(null);
+            case "hash" -> source.setAggregateHash(null);
+            case "invalidAllocation" -> source.setSourceAllocationIdsJson("broken");
+            case "staleAllocation" -> source.setSourceAllocationIdsJson("[999]");
+        }
+        when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L)))
+                .thenReturn("duplicate".equals(failure) ? List.of(source, completion()) : List.of(source));
+        var error = assertThrows(cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException.class,
+                () -> port.prepare(20L, order(), command()));
+        var blocker = error.getFailure().getBlockers().get(0);
+        assertTrue(blocker.getReason().startsWith("工序“清洗”："));
+        assertTrue(blocker.getReason().contains(expectedReason), blocker.getReason());
+        assertTrue(blocker.getSuggestion().contains("报工管理"));
+        assertFalse(error.getMessage().matches(".*(ID|编号|编码|PRODUCTION_COMPLETION|activeOrderId).*"));
+        assertEquals(101L, blocker.getRouteProcessId());
+        verify(backfillMapper, org.mockito.Mockito.never()).insert(any(MesProcessPoolActiveOrderCompletionBackfillDO.class));
+    }
+
+    @Test
+    void reportsEveryAffectedProcessAndEveryMissingFact() {
+        when(snapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
+                snapshot().setProcessNameSnapshot("清洗"), snapshot(102L, 2L).setProcessNameSnapshot("包装")));
+        when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L)))
+                .thenReturn(List.of(completion().setLastEventId(null).setLastReviewId(null)));
+        var error = assertThrows(cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException.class,
+                () -> port.prepare(20L, order(), command()));
+        assertEquals(2, error.getFailure().getBlockers().size());
+        assertEquals("工序“清洗”：缺少对应的生产报工记录；缺少组长复核确认记录",
+                error.getFailure().getBlockers().get(0).getReason());
+        assertEquals("工序“包装”：缺少正式生产复核记录", error.getFailure().getBlockers().get(1).getReason());
     }
 
     private MesTeamLeaderActiveOrderReleaseLossSourceReadResult lossSources(BigDecimal loss) {

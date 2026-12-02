@@ -159,6 +159,17 @@ test('停发任务无回执时隐藏按钮，已有历史回执或仍发送通�
  ])assert.equal(render({row,showReceipts(){}},[]).type,row.notificationReceiptAvailable?'receipt-button':vue.Comment)
 })
 
+test('业务历史只补发本人失败通知，不重新办理已完成业务',async()=>{
+ const task={...returnTask(),status:'DONE',notificationDeliveryEnabled:true,notificationReceiptAvailable:true}
+ const retries=[]
+ const p=panel({myHandoffs:async historyOnly=>{assert.equal(historyOnly,true);return [task]},handoffReceipts:async()=>[{id:'44',status:'FAILED',rowVersion:2}],retryHandoff:async value=>retries.push(value)},{query:{}},null,{defineProps:()=>({historyOnly:true})})
+ await p.load();assert.equal(p.tasks.value[0].id,task.id)
+ await p.showReceipts(task);assert.equal(p.receipts.value[0].id,'44')
+ p.retryReason.value='补发本人通知';assert.equal(p.retryable.value,true);await p.retry()
+ assert.deepEqual(retries,[{id:'44',rowVersion:2,reason:'补发本人通知'}])
+ assert.equal(task.status,'DONE')
+})
+
 test('停发任务历史失败回执可读，但不能从页面触发重试',async()=>{
  const task={...returnTask(),notificationDeliveryEnabled:false,notificationReceiptAvailable:true}
  const p=panel({handoffReceipts:async()=>[{id:'44',status:'FAILED',rowVersion:2}],retryHandoff:async()=>assert.fail('停发任务禁止重试')})

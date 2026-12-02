@@ -49,7 +49,7 @@ export const MdItemApi = {
     return await request.get({ url: `/mes/md/item/get?id=` + id })
   },
 
-  getItemNames: async (ids: number[]): Promise<Record<string, string>> => {
+  getItemNames: async (ids: (number | string)[]): Promise<Record<string, string>> => {
     return await request.get({ url: `/mes/md/item/names`, params: { ids: ids.join(',') } })
   },
 
