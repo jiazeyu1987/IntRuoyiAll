@@ -22,7 +22,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.resolve(__dirname,
 
 function harness(projects = []) {
   const selected = [], queries = [], warnings = []
-  const context = {
+  const context = { confirmDiscardQaContent: () => true,
     requireExactJavaLong: helper.exports.requireExactJavaLong,
     qaEquipmentDirtyRows: new Set(),
     qaRegulationDraft: {},

@@ -1,12 +1,5 @@
 <template>
   <div class="pqc-leader-workbench-page" data-pqc-leader-workbench-page>
-    <ContentWrap v-if="isPackagingLeader">
-      <h1 class="m-0 text-18px font-semibold">包装检验</h1>
-      <p class="mb-0 mt-8px text-14px text-[var(--el-text-color-secondary)]">
-        查看本租户全部在制活跃订单，管理自己的检验人员并复核其提交
-      </p>
-    </ContentWrap>
-    <PqcPackagingActiveOrders v-if="isPackagingLeader" />
     <TeamLeaderWorkbenchPage
       leader-type="PQC"
       :show-leader-type-tabs="false"
@@ -19,7 +12,6 @@
 
 <script setup lang="ts">
 import TeamLeaderWorkbenchPage from '@/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue'
-import PqcPackagingActiveOrders from './PqcPackagingActiveOrders.vue'
 import { useUserStore } from '@/store/modules/user'
 
 const userStore = useUserStore()

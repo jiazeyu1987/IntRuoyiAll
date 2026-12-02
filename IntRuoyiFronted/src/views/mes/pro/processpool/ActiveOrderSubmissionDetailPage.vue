@@ -2,6 +2,9 @@
   <ContentWrap>
     <ActiveOrderDetailLayout data-team-leader-active-order-detail-page>
       <ActiveOrderSubmissionDetailPanel
+        :initial-active-tab="
+          pickSavedFor === String(route.params.activeOrderId) ? 'materials' : undefined
+        "
         :read-only="handoffReadOnly"
         :handoff-read-only="handoffReadOnly"
         :detail="detail"
@@ -13,10 +16,17 @@
         :error="error"
         @retry="loadDetail"
       >
-        <template v-if="detail && !handoffReadOnly && checkPermi(['mes:pro-process-pool-team-leader:maintain'])" #pick-source>
+        <template
+          v-if="
+            detail && !handoffReadOnly && checkPermi(['mes:pro-process-pool-team-leader:maintain'])
+          "
+          #pick-source
+        >
           <OrderPickEditor
-            :key="String(detail.activeOrderId)" :active-order-id="String(detail.activeOrderId)"
-            :materials="productionMaterialLists" :material-error="productionMaterialListError" @saved="loadDetail" />
+            :key="String(detail.activeOrderId)"
+            :active-order-id="String(detail.activeOrderId)"
+            @saved="onPickSaved"
+          />
         </template>
         <template #summary-actions>
           <el-button data-team-leader-active-order-detail-back @click="goBack">返回</el-button>
@@ -47,8 +57,11 @@ defineOptions({ name: 'MesProcessPoolActiveOrderSubmissionDetail' })
 
 const route = useRoute()
 const inProcessReadOnly = computed(() => route.name === 'MesInProcessOrderDetail')
-const handoffReadOnly = computed(() => inProcessReadOnly.value || route.query.handoffReadOnly === '1')
+const handoffReadOnly = computed(
+  () => inProcessReadOnly.value || route.query.handoffReadOnly === '1'
+)
 const router = useRouter()
+const pickSavedFor = ref('')
 
 const detail = ref<TeamLeaderActiveOrderDetailRespVO>()
 const sourceWorkOrder = ref<ProWorkOrderVO>()
@@ -146,6 +159,11 @@ const loadDetail = async () => {
   }
 }
 
+const onPickSaved = () => {
+  pickSavedFor.value = String(route.params.activeOrderId)
+  void loadDetail()
+}
+
 const goBack = () => {
   if (inProcessReadOnly.value) return router.push('/mes/pro/in-process-order')
   router.back()
@@ -154,6 +172,7 @@ const goBack = () => {
 watch(
   () => [route.params.activeOrderId, route.query.sourceWorkOrderCode],
   () => {
+    pickSavedFor.value = ''
     void loadDetail()
   }
 )

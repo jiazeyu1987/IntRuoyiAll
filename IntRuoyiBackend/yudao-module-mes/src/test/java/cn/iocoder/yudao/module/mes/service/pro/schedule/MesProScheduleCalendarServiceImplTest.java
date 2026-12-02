@@ -80,6 +80,41 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
 @ExtendWith(MockitoExtension.class)
 class MesProScheduleCalendarServiceImplTest {
 
+    @Test
+    void formalShiftSnapshotShouldDetermineDayAndNightWithoutWorkstation() throws Exception {
+        var method = MesProScheduleCalendarServiceImpl.class.getDeclaredMethod("resolveShiftCode",
+                MesProTaskDO.class, MesMdProductionLineDO.class, Map.class, MesProScheduleOrderProcessDO.class);
+        method.setAccessible(true);
+        var task = MesProTaskDO.builder().startTime(LocalDateTime.of(2026, 12, 2, 18, 12)).build();
+        assertEquals("DAY", method.invoke(service, task, null, Map.of(),
+                MesProScheduleOrderProcessDO.builder().nightShiftEnabled(false).build()));
+        task.setStartTime(LocalDateTime.of(2026, 12, 3, 2, 0));
+        assertEquals("NIGHT", method.invoke(service, task, null, Map.of(),
+                MesProScheduleOrderProcessDO.builder().nightShiftEnabled(true).build()));
+        var line = MesMdProductionLineDO.builder().calendarPlanId(1L).build();
+        assertEquals("NIGHT", method.invoke(service, task, line, Map.of(1L, List.of(
+                MesCalPlanShiftDO.builder().name("夜班").sort(2).startTime("20:00").endTime("08:00").build())), null));
+        task.setStartTime(LocalDateTime.of(2026, 12, 2, 18, 12));
+        assertEquals("DAY", method.invoke(service, task, line, Map.of(1L, List.of(
+                MesCalPlanShiftDO.builder().name("白班").sort(1).startTime("08:00").endTime("18:30").build())), null));
+    }
+
+    @Test
+    void plannedMinutesShouldSumActualSegmentsIncludingPreparationAndExcludeRestDays() throws Exception {
+        var method = MesProScheduleCalendarServiceImpl.class.getDeclaredMethod("resolvePlannedTaskMinutes", List.class);
+        method.setAccessible(true);
+        // Persisted segment lengths already include quantity factors and preparation/waiting.
+        var halfQuantity = MesProTaskDO.builder().quantity(new BigDecimal("5"))
+                .startTime(LocalDateTime.of(2026, 12, 4, 17, 0))
+                .endTime(LocalDateTime.of(2026, 12, 4, 18, 30)).build();
+        var doubleQuantity = MesProTaskDO.builder().quantity(new BigDecimal("20"))
+                .startTime(LocalDateTime.of(2026, 12, 7, 8, 0))
+                .endTime(LocalDateTime.of(2026, 12, 7, 12, 30)).build();
+        assertEquals(360, method.invoke(service, List.of(halfQuantity, doubleQuantity)));
+        assertNull(method.invoke(service, List.of(MesProTaskDO.builder().build())));
+        doubleQuantity.setEndTime(doubleQuantity.getStartTime().minusMinutes(1));
+        assertNull(method.invoke(service, List.of(doubleQuantity)));
+    }
     @InjectMocks
     private MesProScheduleCalendarServiceImpl service;
 
@@ -596,7 +631,7 @@ class MesProScheduleCalendarServiceImplTest {
     }
 
     @Test
-    void getMonth_shouldCountLateTaskInWideSingleDayShiftAsNightShift() {
+    void getMonth_shouldCountLateTaskInWideSingleDayShiftAsDayShift() {
         stubRuleAndSimulation();
         MesProTaskDO task = MesProTaskDO.builder()
                 .id(100L)
@@ -652,8 +687,8 @@ class MesProScheduleCalendarServiceImplTest {
         var resp = service.getMonth("2026-05");
 
         var day = resp.getDays().stream().filter(item -> "2026-05-13".equals(item.getDate())).findFirst().orElseThrow();
-        assertEquals(0, day.getDayShiftTaskCount());
-        assertEquals(1, day.getNightShiftTaskCount());
+        assertEquals(1, day.getDayShiftTaskCount());
+        assertEquals(0, day.getNightShiftTaskCount());
     }
 
     @Test
@@ -1437,8 +1472,8 @@ class MesProScheduleCalendarServiceImplTest {
                 .processId(400L)
                 .itemId(500L)
                 .quantity(BigDecimal.ONE)
-                .startTime(LocalDateTime.of(2026, 5, 13, 8, 0))
-                .endTime(LocalDateTime.of(2026, 5, 13, 16, 0))
+                .startTime(LocalDateTime.of(2026, 5, 13, 18, 12))
+                .endTime(LocalDateTime.of(2026, 5, 13, 18, 30))
                 .build();
         task.setUpdateTime(LocalDateTime.of(2026, 5, 13, 9, 0));
         when(taskMapper.selectListByStartTimeRange(isNull(), any())).thenReturn(List.of(task));
@@ -1457,11 +1492,19 @@ class MesProScheduleCalendarServiceImplTest {
         productItem.setName("Item 01");
         when(itemService.getItemMap(anyCollection())).thenReturn(Map.of(500L, productItem));
         when(taskScheduleExtMapper.selectListByTaskIds(anyCollection())).thenReturn(List.of(
-                MesProTaskScheduleExtDO.builder().taskId(100L).scheduleSource("MANUAL").locked(false).riskStatus("WORKSTATION_MISSING").build()));
+                MesProTaskScheduleExtDO.builder().taskId(100L).scheduleOrderProcessId(601L).scheduleSource("AUTO").locked(false).riskStatus("WORKSTATION_MISSING").build()));
         when(scheduleIssueMapper.selectListByWorkOrderIds(anyCollection())).thenReturn(Collections.emptyList());
 
+        when(scheduleOrderProcessMapper.selectByIds(anyCollection())).thenReturn(List.of(
+                MesProScheduleOrderProcessDO.builder().id(601L).nightShiftEnabled(false).build()));
         var resp = service.getDayDetail("2026-05-13");
 
+        assertEquals(1, resp.getDayShiftTaskCount());
+        assertEquals(0, resp.getNightShiftTaskCount());
+        var monthDay = service.getMonth("2026-05").getDays().stream()
+                .filter(item -> "2026-05-13".equals(item.getDate())).findFirst().orElseThrow();
+        assertEquals(1, monthDay.getDayShiftTaskCount());
+        assertEquals(0, monthDay.getNightShiftTaskCount());
         assertEquals(1, resp.getWorkshops().size());
         assertNull(resp.getWorkshops().get(0).getWorkshopId());
         assertEquals("工作站不存在", resp.getWorkshops().get(0).getWorkshopName());
@@ -1541,6 +1584,8 @@ class MesProScheduleCalendarServiceImplTest {
         @SuppressWarnings("unchecked")
         List<Object> processes = readRequiredField(analysis, "processes", List.class);
         assertEquals(2, processes.size());
+        assertEquals(60, readRequiredField(processes.get(0), "plannedDurationMinutes", Integer.class));
+        assertEquals(180, readRequiredField(processes.get(1), "plannedDurationMinutes", Integer.class));
         var machineProcess = (cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.calendar.MesProScheduleCalendarWorkOrderAnalysisRespVO.ProcessAnalysisItem) processes.get(0);
         assertEquals(0, machineProcess.getConfiguredWorkerCount());
         assertEquals(0, machineProcess.getCurrentWorkerCount());
@@ -1678,13 +1723,17 @@ class MesProScheduleCalendarServiceImplTest {
     @Test
     void getWorkOrderAnalysis_shouldSumSegmentsSeparateSnapshotsAndExcludeCanceledTasks() {
         when(workOrderService.getWorkOrder(200L)).thenReturn(MesProWorkOrderDO.builder()
-                .id(200L).productId(500L).quantity(new BigDecimal("2019")).build());
+                .id(200L).productId(500L).quantity(new BigDecimal("1000")).build());
         List<MesProTaskDO> tasks = new ArrayList<>();
         List<MesProTaskScheduleExtDO> extensions = new ArrayList<>();
-        String[] quantities = {"1050", "969", "500", "2019"};
+        String[] quantities = {"1050", "950", "500", "1000"};
+        LocalDateTime friday = LocalDateTime.of(2026, 12, 4, 8, 0);
+        int[] minutes = {123, 95, 50, 200};
         for (int i = 0; i < quantities.length; i++) {
             tasks.add(MesProTaskDO.builder().id(100L + i).workOrderId(200L).processId(400L)
                     .quantity(new BigDecimal(quantities[i]))
+                    .startTime(friday.plusDays(i == 1 ? 3 : 0))
+                    .endTime(friday.plusDays(i == 1 ? 3 : 0).plusMinutes(minutes[i]))
                     .status(i == 3 ? cn.iocoder.yudao.module.mes.enums.pro.MesProTaskStatusEnum.CANCELED.getStatus() : null)
                     .build());
             extensions.add(MesProTaskScheduleExtDO.builder().taskId(100L + i)
@@ -1696,12 +1745,14 @@ class MesProScheduleCalendarServiceImplTest {
         when(workstationMapper.selectListByProcessIds(anyCollection(), any())).thenReturn(Collections.emptyList());
         when(taskScheduleExtMapper.selectListByTaskIds(anyCollection())).thenReturn(extensions);
         when(scheduleOrderProcessMapper.selectByIds(anyCollection())).thenReturn(List.of(
-                MesProScheduleOrderProcessDO.builder().id(601L).processId(400L).build(),
-                MesProScheduleOrderProcessDO.builder().id(602L).processId(400L).build()));
+                MesProScheduleOrderProcessDO.builder().id(601L).processId(400L).productionQuantityFactor(new BigDecimal("2")).build(),
+                MesProScheduleOrderProcessDO.builder().id(602L).processId(400L).productionQuantityFactor(new BigDecimal("0.5")).build()));
         var processes = service.getWorkOrderAnalysis(200L).getProcesses();
         assertEquals(2, processes.size());
-        assertEquals(0, new BigDecimal("2019").compareTo(processes.get(0).getScheduledQuantity()));
+        assertEquals(0, new BigDecimal("2000").compareTo(processes.get(0).getScheduledQuantity()));
         assertEquals(0, new BigDecimal("500").compareTo(processes.get(1).getScheduledQuantity()));
+        assertEquals(218, processes.get(0).getPlannedDurationMinutes());
+        assertEquals(50, processes.get(1).getPlannedDurationMinutes());
         assertNull(processes.get(0).getWorkstationCount());
         assertNull(processes.get(0).getMachineCount());
         assertNull(processes.get(0).getConfiguredWorkerCount());

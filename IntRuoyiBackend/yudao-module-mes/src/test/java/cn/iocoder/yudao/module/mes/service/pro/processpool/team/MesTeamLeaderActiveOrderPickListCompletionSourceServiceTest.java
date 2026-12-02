@@ -34,14 +34,16 @@ class MesTeamLeaderActiveOrderPickListCompletionSourceServiceTest {
     @Mock private ErpKingdeeProductionPickListItemMapper pickListItemMapper;
     @Mock private MesProcessPoolActiveOrderPickListBindingMapper bindingMapper;
     @Mock private MesProcessPoolActiveOrderPickListBindingItemMapper bindingItemMapper;
+    @Mock private cn.iocoder.yudao.module.erp.service.production.kingdee.ErpKingdeeProductionPickListService pickListSyncService;
+    @Mock private MesLocalTestRunSourceGuard localSources;
+    private MesFormalProductionPickListSourceResolver resolver;
     private MesTeamLeaderActiveOrderPickListCompletionSourceService service;
 
     @BeforeEach
     void setUp() {
-        service = new MesTeamLeaderActiveOrderPickListCompletionSourceService(
-                new MesFormalProductionPickListSourceResolver(workOrderMapper, pickListMapper, pickListItemMapper,
-                        org.mockito.Mockito.mock(MesLocalTestRunSourceGuard.class)),
-                bindingMapper, bindingItemMapper);
+        resolver = new MesFormalProductionPickListSourceResolver(workOrderMapper, pickListMapper, pickListItemMapper, localSources);
+        org.springframework.test.util.ReflectionTestUtils.setField(resolver, "pickListSyncService", pickListSyncService);
+        service = new MesTeamLeaderActiveOrderPickListCompletionSourceService(resolver, bindingMapper, bindingItemMapper);
         org.mockito.Mockito.lenient().when(workOrderMapper.selectById(30L)).thenReturn(
                 cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO.builder()
                         .id(30L).code("MO-001").build());
@@ -71,6 +73,7 @@ class MesTeamLeaderActiveOrderPickListCompletionSourceServiceTest {
 
         assertEquals(List.of(101L, 102L), result.stream()
                 .map(MesProcessPoolActiveOrderPickListBindingDO::getPickListId).toList());
+        org.mockito.Mockito.verifyNoInteractions(pickListSyncService);
         verify(bindingMapper, org.mockito.Mockito.times(2)).insert(any(MesProcessPoolActiveOrderPickListBindingDO.class));
         verify(bindingItemMapper, org.mockito.Mockito.times(2)).insert(any(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingItemDO.class));
     }
@@ -80,10 +83,59 @@ class MesTeamLeaderActiveOrderPickListCompletionSourceServiceTest {
         when(pickListItemMapper.selectListByProductionOrderNo("MO-001")).thenReturn(List.of());
         ServiceException error = assertThrows(ServiceException.class,
                 () -> service.freezeAll(order(), 20L, "complete-1"));
-        assertEquals("当前系统缺少生产订单(MO-001)对应的领料单,请在确保ERP里存在然后在系统里进行同步",
+        assertEquals("ERP中未查询到生产订单(MO-001)对应的领料单，无法继续完工",
                 error.getMessage());
         verify(bindingMapper, never()).insert(any(MesProcessPoolActiveOrderPickListBindingDO.class));
         verify(bindingItemMapper, never()).insert(any(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingItemDO.class));
+    }
+
+    @Test
+    void completionContinuesAfterImportingAnApprovedBill() {
+        var sourceItem = item(101L, 1001L);
+        when(pickListItemMapper.selectListByProductionOrderNo("MO-001"))
+                .thenReturn(List.of(), List.of(sourceItem));
+        when(pickListSyncService.syncByProductionOrderNo("MO-001")).thenReturn(1);
+        when(pickListMapper.selectById(101L)).thenReturn(header(101L));
+        var saved = binding(101L).setId(8101L).setSourceSnapshotHash(
+                MesFormalProductionPickListSourceResolver.snapshotHash(header(101L), List.of(sourceItem)));
+        when(bindingMapper.selectListByActiveOrderId(10L)).thenReturn(List.of(), List.of(saved));
+        when(bindingItemMapper.selectListByBindingId(8101L)).thenReturn(List.of(frozen(8101L, sourceItem)));
+        when(bindingMapper.insert(any(MesProcessPoolActiveOrderPickListBindingDO.class))).thenReturn(1);
+        when(bindingItemMapper.insert(any(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingItemDO.class))).thenReturn(1);
+        assertEquals(1, service.freezeAll(order(), 20L, "complete-1").size());
+        var sequence = org.mockito.Mockito.inOrder(pickListItemMapper, pickListSyncService);
+        sequence.verify(pickListItemMapper).selectListByProductionOrderNo("MO-001");
+        sequence.verify(pickListSyncService).syncByProductionOrderNo("MO-001");
+        sequence.verify(pickListItemMapper).selectListByProductionOrderNo("MO-001");
+    }
+
+    @Test
+    void importedUnapprovedBillStillBlocksCompletion() {
+        when(pickListItemMapper.selectListByProductionOrderNo("MO-001"))
+                .thenReturn(List.of(), List.of(item(101L, 1001L)));
+        when(pickListSyncService.syncByProductionOrderNo("MO-001")).thenReturn(1);
+        when(pickListMapper.selectById(101L)).thenReturn(header(101L).setDocumentStatus("A"));
+        assertThrows(ServiceException.class, () -> service.freezeAll(order(), 20L, "complete-1"));
+        org.mockito.Mockito.verifyNoInteractions(bindingMapper, bindingItemMapper);
+    }
+
+    @Test
+    void erpFailureStopsCompletionWithoutWritingBindings() {
+        when(pickListItemMapper.selectListByProductionOrderNo("MO-001")).thenReturn(List.of());
+        when(pickListSyncService.syncByProductionOrderNo("MO-001"))
+                .thenThrow(new IllegalStateException("ERP连接失败"));
+        assertEquals("ERP连接失败", assertThrows(IllegalStateException.class,
+                () -> service.freezeAll(order(), 20L, "complete-1")).getMessage());
+        org.mockito.Mockito.verifyNoInteractions(bindingMapper, bindingItemMapper);
+    }
+
+    @Test
+    void previewAndLocalTestSourcesNeverImportFromErp() {
+        when(pickListItemMapper.selectListByProductionOrderNo("MO-001")).thenReturn(List.of());
+        assertEquals(0, resolver.preview(30L).sources().size());
+        when(localSources.validate(any(), org.mockito.ArgumentMatchers.eq(true))).thenReturn(true);
+        assertThrows(ServiceException.class, () -> service.freezeAll(order(), 20L, "complete-1"));
+        org.mockito.Mockito.verifyNoInteractions(pickListSyncService);
     }
 
     @Test

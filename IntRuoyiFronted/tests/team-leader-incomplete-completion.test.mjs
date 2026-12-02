@@ -32,8 +32,8 @@ function harness(action) {
   runInNewContext(code, c)
   return { c, sent, dialogs, errors }
 }
-const row = (p=90,q=100) => ({ id:81, workOrderCode:'ORDER-1000', version:2, productionProgressPercent:p, inspectionProgressPercent:q, formalProductionReviewComplete:true })
-for (const [p,q] of [[90,100],[100,90],[90,90],[100,100]]) {
+const row = (p=90,q=100) => ({ id:81, workOrderCode:'ORDER-1000', version:2, productionProgressPercent:p, inspectionProgressPercent:q, formalProductionReviewComplete:p>=100&&q>=100 })
+for (const [p,q] of [[7.1,0],[0,0],[90,100],[100,90],[90,90],[100,100]]) {
   test(`progress ${p}/${q}: confirm then submit`, async () => {
     const h=harness(), order=row(p,q)
     assert.equal(h.c.canApplyActiveOrderRelease(order),true)
@@ -49,6 +49,6 @@ for(const action of ['cancel','close']) test(`${action} sends nothing`,async()=>
 })
 test('formal review, abnormal, read and application guards remain effective',()=>{
   const h=harness()
-  for(const patch of [{abnormal:true},{readBlocked:true},{formalProductionReviewComplete:false},{releaseApplyBlockReason:'missing source'},{releaseApplicationStatus:'PQC_RELEASE_PENDING'}]) assert.equal(h.c.canApplyActiveOrderRelease({...row(),...patch}),false)
+  for(const patch of [{abnormal:true},{readBlocked:true},{releaseApplyBlockReason:'missing source'},{releaseApplicationStatus:'PQC_RELEASE_PENDING'}]) assert.equal(h.c.canApplyActiveOrderRelease({...row(),...patch}),false)
   h.c.handoffReadOnly.value=true; assert.equal(h.c.canApplyActiveOrderRelease(row()),false)
 })

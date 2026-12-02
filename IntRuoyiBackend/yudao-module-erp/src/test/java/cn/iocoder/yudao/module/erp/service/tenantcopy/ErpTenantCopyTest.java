@@ -227,6 +227,30 @@ class ErpTenantCopyTest {
             jdbc.queryForObject("SELECT unit_id FROM erp_product WHERE tenant_id=3", Long.class));
     }
 
+    @Test void filteredOrderMembershipIsSelectedOnceAcrossPagesAndExcludesNativeDeletedAndOtherTenantRows() {
+        seedSales();
+        List<Object[]> items = new ArrayList<>();
+        for (int i = 0; i < 1203; i++) items.add(new Object[]{1000 + i, 2, 50, 40, 10, "entry-" + i});
+        jdbc.batchUpdate("INSERT INTO erp_sale_order_items(id,tenant_id,order_id,product_id,product_unit_id,source_entry_id) VALUES(?,?,?,?,?,?)", items);
+        jdbc.update("INSERT INTO erp_sale_order(id,tenant_id,customer_id) VALUES(3000,2,30),(3001,2,30)");
+        jdbc.update("INSERT INTO erp_kingdee_sale_order_sync_record(tenant_id,sale_order_id,deleted) VALUES(2,3001,1)");
+        jdbc.update("INSERT INTO erp_sale_order_items(id,tenant_id,order_id,product_id,product_unit_id,deleted)"
+            + " VALUES(4000,2,3000,40,10,0),(4001,2,3001,40,10,0),(4002,2,50,40,10,1),(4003,4,50,40,10,0)");
+
+        long previewCount = service.preview(2, 3).tables().stream()
+            .filter(table -> table.table().equals("erp_sale_order_items")).findFirst().orElseThrow().count();
+        assertEquals(1204L, previewCount);
+        assertTrue(service.copy(2, 3).copied());
+        assertEquals(previewCount, count("erp_sale_order_items", 3));
+        assertEquals(1L, count("erp_sale_order", 3));
+        assertEquals(id("erp_sale_order", 3), jdbc.queryForObject(
+            "SELECT order_id FROM erp_sale_order_items WHERE tenant_id=3 AND source_entry_id='entry-1202'", Long.class));
+        assertEquals(id("erp_product", 3), jdbc.queryForObject(
+            "SELECT product_id FROM erp_sale_order_items WHERE tenant_id=3 AND source_entry_id='entry-1202'", Long.class));
+        verify(jdbc, times(1)).queryForList(startsWith("SELECT s.id FROM erp_sale_order_items s"), eq(Long.class), eq(2L));
+        verify(jdbc, never()).queryForList(contains("s.id>? AND EXISTS"), any(Object[].class));
+    }
+
     @Test void doesNotCopyNativeOrdersAndPreservesProductionMaterialDependencies() {
         jdbc.update("INSERT INTO erp_sale_order(id,tenant_id,name) VALUES(100,2,'native')");
         jdbc.update("INSERT INTO mes_md_item(id,tenant_id,product_master_id) VALUES(101,2,12345)");

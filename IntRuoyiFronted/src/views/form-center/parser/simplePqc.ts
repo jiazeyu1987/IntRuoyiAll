@@ -138,6 +138,7 @@ export function differences(
     'standardText',
     'resultType',
     'applicableInspectionTypes',
+    'finalInspectionQuantity',
     'firstInspectionQuantity',
     'inspectionLevel',
     'aql',
@@ -158,25 +159,67 @@ export function differences(
       return
     }
     const old = matches[0]
-    if (
-      JSON.stringify(p.items.map((i) => i.itemName)) !==
-      JSON.stringify(old.items.map((i) => i.itemName))
-    )
-      result.push(`${p.processName}：项目列表或顺序已修改`)
-    p.items.forEach((item) => {
-      const candidates = old.items.filter((i) => i.itemName === item.itemName)
-      if (candidates.length !== 1) {
-        result.push(`${p.processName} / ${item.itemName}：新增或存在同名项目`)
-        return
+    type Item = QaInspectionRegulationItemVO
+    const value = (i: Item, field: (typeof fields)[number]) =>
+      field === 'equipmentOptions'
+        ? i.equipmentOptions.map((e) => [
+            e.equipmentId,
+            e.equipmentCode,
+            e.equipmentName,
+            e.equipmentNumber,
+            e.defaultFlag,
+            e.sort
+          ])
+        : field === 'applicableInspectionTypes'
+          ? [...i.applicableInspectionTypes].sort()
+          : i[field]
+    const signature = (i: Item) => JSON.stringify(fields.map((field) => value(i, field)))
+    const pairs = new Map<Item, Item>()
+    for (const name of Array.from(new Set([...p.items, ...old.items].map((i) => i.itemName)))) {
+      let incoming = p.items.filter((i) => i.itemName === name)
+      let existing = old.items.filter((i) => i.itemName === name)
+      const matchUnique = (key: (i: Item) => string) => {
+        const next = new Set(existing)
+        incoming = incoming.filter((i) => {
+          const id = key(i)
+          const matches = existing.filter((e) => key(e) === id)
+          if (!id || matches.length !== 1 || incoming.filter((e) => key(e) === id).length !== 1)
+            return true
+          pairs.set(i, matches[0])
+          next.delete(matches[0])
+          return false
+        })
+        existing = Array.from(next)
       }
+      matchUnique((i) => i.itemCode?.trim())
+      matchUnique(signature)
+      if (incoming.length === 1 && existing.length === 1) {
+        pairs.set(incoming[0], existing[0])
+      } else if (incoming.length && existing.length) {
+        result.push(
+          `${p.processName} / ${name}：同名项目待对应（本次 ${incoming.length}，当前版本 ${existing.length}）`
+        )
+      } else if (incoming.length || existing.length) {
+        result.push(
+          `${incoming.length ? '新增项目' : '删除项目'}：${p.processName} / ${name}（${incoming.length || existing.length}）`
+        )
+      }
+    }
+    const positions: number[] = []
+    for (const item of p.items) {
+      const previous = pairs.get(item)
+      if (!previous) continue
+      positions.push(old.items.indexOf(previous))
       for (const field of fields) {
-        if (JSON.stringify(item[field] ?? null) !== JSON.stringify(candidates[0][field] ?? null))
+        if (
+          JSON.stringify(value(item, field) ?? null) !==
+          JSON.stringify(value(previous, field) ?? null)
+        )
           result.push(`${p.processName} / ${item.itemName}：${field}`)
       }
-    })
-    old.items
-      .filter((i) => !p.items.some((n) => n.itemName === i.itemName))
-      .forEach((i) => result.push(`删除项目：${p.processName} / ${i.itemName}`))
+    }
+    if (positions.some((n, index) => index > 0 && n < positions[index - 1]))
+      result.push(`${p.processName}：项目列表或顺序已修改`)
   })
   current.processes
     .filter((p) => !draft.processes.some((n) => n.processName === p.processName))
@@ -188,11 +231,23 @@ export function differences(
     'inspectionTypeRules'
   ] as const) {
     const normalize = (value: unknown) =>
-      field === 'effectiveDate' && Array.isArray(value)
-        ? value
-            .map((part, index) => (index === 0 ? String(part) : String(part).padStart(2, '0')))
-            .join('-')
-        : value
+      field === 'inspectionTypeRules' && Array.isArray(value)
+        ? value.map((r) => [
+            r.key,
+            r.inspectionType,
+            r.label,
+            r.roundLabel,
+            r.required,
+            r.fixedQuantity,
+            r.notApplicableReason,
+            r.taskRule,
+            r.releaseGate
+          ])
+        : field === 'effectiveDate' && Array.isArray(value)
+          ? value
+              .map((part, index) => (index === 0 ? String(part) : String(part).padStart(2, '0')))
+              .join('-')
+          : value
     if (
       JSON.stringify(normalize(draft[field]) ?? null) !==
       JSON.stringify(normalize(current[field]) ?? null)

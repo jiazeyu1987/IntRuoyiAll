@@ -9,7 +9,7 @@ const { parse } = require('vue/compiler-sfc')
 const root = path.resolve(__dirname, '../..')
 const panel = parse(fs.readFileSync(path.join(root, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'), 'utf8')).descriptor
 const ast = ts.createSourceFile('panel.ts', panel.scriptSetup.content, ts.ScriptTarget.Latest, true)
-const names = ['hasPqcEquipmentOptions', 'isPqcCustomEquipmentSelection', 'returnToPqcEquipmentOptions',
+const names = ['getPqcItemSelection', 'getPqcItemSelectionKey', 'hydrateReturnedPqcTask', 'hasPqcEquipmentOptions', 'isPqcCustomEquipmentSelection', 'returnToPqcEquipmentOptions',
   'updatePqcItemSelectedEquipment', 'assertPqcItemEquipmentSelection', 'buildPqcItemResultsPayload']
 const statements = ast.statements.filter(statement =>
   ts.isFunctionDeclaration(statement) ? names.includes(statement.name.text) :
@@ -19,7 +19,6 @@ const code = ts.transpileModule(statements.map(s => s.getText(ast)).join('\n') +
   { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 
 function harness() {
-  const selection = { selectedEquipmentId: undefined, selectedEquipmentNumber: '原手填设备' }
   const item = { key: 'A', label: '尺寸', equipmentOptions: [
     { equipmentId: 24, equipmentNumber: 'FM-E-24' },
     { equipmentId: 25, equipmentNumber: 'FM-E-25' }
@@ -32,11 +31,12 @@ function harness() {
   let touched = 0
   const deps = { pqcSelectedTaskReadonly: ref(false), payloadLoading: ref(false), pqcSubmitResultUncertain: ref(false),
     activePqcTaskOption: ref(task), pqcTaskInspectionItemMap: ref({ A: item }),
-    FRONTLINE_OTHER_OPTION_VALUE: '__OTHER__', getPqcItemSelection: () => selection,
+    FRONTLINE_OTHER_OPTION_VALUE: '__OTHER__', pqcItemSelections: {}, pqcPieceValues: { A: ['2', '3'] },
+    getPqcTaskDraft: () => ({}), getPqcPieceStateKeyForTask: key => key,
     markPqcTaskTouched: () => { touched++ }, mapPqcInspectionItem: value => value,
     getPqcExactPieceValuesForTask: () => ['2', '3'] }
-  return { ...deps, task, returned, selection, item, touched: () => touched,
-    ...new Function(...Object.keys(deps), code)(...Object.values(deps)) }
+  const methods = new Function(...Object.keys(deps), code)(...Object.values(deps))
+  return { ...deps, task, returned, get selection() { return methods.getPqcItemSelection('A') }, item, touched: () => touched, ...methods }
 }
 
 function findElement(node, marker) {
@@ -79,6 +79,26 @@ test('owner returned custom equipment can return to configured options and sign 
   assert.equal(request.correction.signaturePassword, 'fresh-test-pin')
   assert.deepEqual(request.correction.itemResults, itemResults)
   assert.equal(h.returned.pqc.items[0].selectedEquipmentNumber, '原手填设备')
+})
+
+test('returned equipment starts from the rejected round even after a prior empty read and existing samples', async () => {
+  const h = harness()
+  const normal = { ...h.task, returnedSubmission: undefined }
+  assert.deepEqual(h.getPqcItemSelection('A', normal), {})
+  const original = h.returned.pqc.items[0]
+  Object.assign(original, { selectedEquipmentId: 24, selectedEquipmentNumber: 'FM-E-24' })
+  h.hydrateReturnedPqcTask(h.task)
+  assert.deepEqual(h.buildPqcItemResultsPayload(h.task), [{ itemCode: 'A', sampleValues: ['2', '3'],
+    selectedEquipmentId: 24, selectedEquipmentNumber: 'FM-E-24' }])
+  h.updatePqcItemSelectedEquipment('A', { target: { value: '25' } })
+  h.hydrateReturnedPqcTask(h.task)
+  assert.equal(h.selection.selectedEquipmentId, 25)
+  h.updatePqcItemSelectedEquipment('A', { target: { value: '' } })
+  h.hydrateReturnedPqcTask(h.task)
+  assert.equal(h.selection.selectedEquipmentId, undefined)
+  assert.equal(h.selection.selectedEquipmentNumber, undefined)
+  h.returned.row.rejectedReviewId++
+  assert.equal(h.selection.selectedEquipmentId, 24)
 })
 
 for (const state of ['pqcSelectedTaskReadonly', 'payloadLoading', 'pqcSubmitResultUncertain']) {

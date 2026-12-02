@@ -4,12 +4,10 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper;
-import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.dto.MesProcessPoolCreateEventReqDTO;
 import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.BeforeEach;
+import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesProductionReportManagementSummaryService;
@@ -35,14 +33,7 @@ class MesProcessPoolTimeSignatureTest extends BaseDbUnitTest {
     @MockitoBean
     private MesProductionReportManagementSummaryService reportManagementSummaryService;
     @MockitoBean
-    private MesProWorkOrderMapper workOrderMapper;
-
-    @BeforeEach
-    void stubExistingWorkOrder() {
-        org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(org.mockito.ArgumentMatchers.any()))
-                .thenAnswer(invocation -> new MesProWorkOrderDO()
-                        .setId(invocation.getArgument(0)).setTemporaryFrozen(false));
-    }
+    private MesProEdhrNonconformanceReviewService nonconformanceReviewService;
 
     @Test
     void shouldUseServerSubmitTimeAndKeepActualEmployeeAsSignatureSubject() {
@@ -86,6 +77,31 @@ class MesProcessPoolTimeSignatureTest extends BaseDbUnitTest {
 
         assertEquals(PRO_PROCESS_POOL_SIGNATURE_DUPLICATE.getCode(), ex.getCode());
         assertEquals(1L, processPoolEventMapper.selectCount());
+    }
+
+    @Test
+    void stage1SubmissionsDoNotClaimOrRequireAnUnusedFormalSignatureNumber() {
+        for (String template : new String[]{"SIMULATED_PRODUCTION_SUBMIT", "PRODUCTION_SIMPLE", "SIMULATED_PQC_INSPECTION"}) {
+            var request = validEventReq();
+            request.setSignatureId(180L);
+            request.setTemplateType(template);
+            if (template.startsWith("SIMULATED_")) {
+                request.setSimulated(true);
+                request.setSimulationStage("STAGE1");
+            }
+            if ("SIMULATED_PQC_INSPECTION".equals(template)) {
+                request.setEventType("PQC_INSPECTION");
+                request.setRouteProcessId(null);
+                request.setProcessId(null);
+                request.setQaProcessId(randomLongId());
+            }
+            processPoolEventService.createEvent(request);
+        }
+        var duplicate = validEventReq();
+        duplicate.setSignatureId(180L);
+        assertEquals(PRO_PROCESS_POOL_SIGNATURE_DUPLICATE.getCode(), assertThrows(ServiceException.class,
+                () -> processPoolEventService.createEvent(duplicate)).getCode());
+        assertEquals(3L, processPoolEventMapper.selectCount());
     }
 
     private static MesProcessPoolCreateEventReqDTO validEventReq() {

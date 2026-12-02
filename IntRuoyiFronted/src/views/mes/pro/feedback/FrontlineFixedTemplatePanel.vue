@@ -862,10 +862,10 @@
                     class="frontline-production-device-param-select frontline-production-loss-reason-select"
                     :append-to="frontlinePanelRef"
                     filterable clearable
-                    placeholder="输入编码或描述选择损耗原因" aria-label="选择生产损耗原因"
+                    placeholder="输入名称选择损耗原因" aria-label="选择生产损耗原因"
                     :disabled="payloadLoading" @change="selectProductionLossReason">
                     <el-option v-for="reason in configuredDefectReasons" :key="reason.key"
-                      :value="reason.key" :label="`${reason.reasonCode} / ${reason.label}`" />
+                      :value="reason.key" :label="reason.label" />
                   </el-select>
                   <div class="frontline-production-defect-grid defect-grid">
                     <div
@@ -1529,6 +1529,13 @@
                   <span :data-pqc-order-option-quantity="isPqcMode ? '' : undefined">{{ row.activeOrder.readBlocked && row.activeOrder.quantity == null ? '未知' : formatProductionQuantity(row.activeOrder.quantity) }}</span>
                 </template>
               </el-table-column>
+              <el-table-column
+                :label="isPqcMode ? '检验进度' : '生产进度'"
+                :prop="isPqcMode ? 'activeOrder.inspectionProgressPercent' : 'activeOrder.productionProgressPercent'"
+                width="130"
+                align="right"
+                :formatter="formatOrderPickerProgress"
+              />
               <el-table-column label="操作" width="220" align="center" fixed="right">
                 <template #default="{ row }">
                   <el-button
@@ -4101,9 +4108,6 @@ const hydrateReturnedPqcTask = (option: PqcTaskOptionSnapshot) => {
       if (!key) throw new Error('退回检验记录缺少原填写上下文。')
       if (!pqcPieceValues[key]) {
         pqcPieceValues[key] = item.sampleValues.slice()
-        const selection = getPqcItemSelection(item.itemCode, option)
-        selection.selectedEquipmentId = item.selectedEquipmentId
-        selection.selectedEquipmentNumber = item.selectedEquipmentNumber
       }
     }
   }
@@ -4204,7 +4208,9 @@ const applyPqcItemEquipmentDefaults = (
 const getPqcItemSelectionKey = (
   taskOption: PqcTaskOptionSnapshot,
   itemKey: PqcInspectionItemKey
-) => `${taskOption.pqcTaskId}:${itemKey}`
+) => taskOption.returnedSubmission
+  ? `${taskOption.pqcTaskId}:return:${taskOption.returnedSubmission.row.rejectedReviewId}:${itemKey}`
+  : `${taskOption.pqcTaskId}:${itemKey}`
 
 const getPqcItemSelection = (
   itemKey: PqcInspectionItemKey,
@@ -4215,7 +4221,11 @@ const getPqcItemSelection = (
   }
   const selectionKey = getPqcItemSelectionKey(taskOption, itemKey)
   if (!pqcItemSelections[selectionKey]) {
-    pqcItemSelections[selectionKey] = {}
+    const original = taskOption.returnedSubmission?.pqc?.items.find(item => item.itemCode === itemKey)
+    pqcItemSelections[selectionKey] = original ? {
+      selectedEquipmentId: original.selectedEquipmentId,
+      selectedEquipmentNumber: original.selectedEquipmentNumber
+    } : {}
   }
   return pqcItemSelections[selectionKey]
 }
@@ -5223,7 +5233,13 @@ const handleResetPqc = () => {
   resetPqcSubmissionDraft()
 }
 
-const openPicker = (picker: PickerType) => {
+const formatOrderPickerProgress = (_row: unknown, _column: unknown, value?: number | null) => {
+  if (value == null) return '未返回进度'
+  const displayed = value < 100 ? Math.min(Number(value.toFixed(1)), 99.9) : value
+  return `${displayed.toFixed(1).replace(/\.0$/, '')}%`
+}
+
+const openPicker = async (picker: PickerType) => {
   if (isPqcMode.value && (picker === 'employee' || isPqcProcessNavigationBlocked.value)) {
     return
   }
@@ -5231,6 +5247,18 @@ const openPicker = (picker: PickerType) => {
   if (picker === 'order') {
     activeOrderKeyword.value = ''
     nextTick(() => activeOrderSearchInputRef.value?.focus())
+    if (deviceState.loadingActiveOrders) return
+    const epoch = initialHandoffEpoch
+    const isCurrent = () => epoch === initialHandoffEpoch && route.path === frontlinePagePath
+    try {
+      const loadOrders = isPqcMode.value ? loadFrontlinePqcActiveOrders : loadFrontlineProductionActiveOrders
+      await loadOrders(deviceState, isCurrent)
+    } catch (error) {
+      if (isCurrent()) {
+        if (activePicker.value === 'order') closePicker()
+        showFrontlineError(error)
+      }
+    }
   }
 }
 

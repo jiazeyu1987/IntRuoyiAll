@@ -548,19 +548,6 @@ const remainingRouter: AppRouteRecordRaw[] = [
         }
       },
       {
-        path: 'my-signature',
-        component: signatureGovernanceView,
-        name: 'SignatureGovernanceMySignature',
-        meta: {
-          noCache: true,
-          hidden: true,
-          canTo: true,
-          title: '我的签名',
-          activeMenu: '/signature-governance/my-signature',
-          permission: ['signature-governance:policy:query']
-        }
-      },
-      {
         path: 'file-signatures',
         redirect: '/signature-governance/signature-records',
         name: 'SignatureGovernanceFileSignatures',

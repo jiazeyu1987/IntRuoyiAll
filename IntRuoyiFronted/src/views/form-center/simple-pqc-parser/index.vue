@@ -332,15 +332,17 @@
       >
         <template #action="{ issue }">
           <div v-if="issue.field === 'equipment'" class="issue-equipment-actions">
-            <el-switch
-              :model-value="needsEquipment(issueEquipment(issue))"
-              :disabled="busy || published"
-              :aria-label="`${issue.message}：是否需要设备`"
-              inline-prompt
-              active-text="需要设备"
-              inactive-text="无需设备"
-              @change="(required) => toggleIssueEquipment(issue, required)"
-            />
+            <label>
+              <input
+                type="checkbox"
+                role="switch"
+                :checked="needsEquipment(issueEquipment(issue))"
+                :disabled="busy || published"
+                :aria-label="`${issue.message}：是否需要设备`"
+                @change="toggleIssueEquipment(issue, ($event.target as HTMLInputElement).checked)"
+              />
+              需要设备
+            </label>
             <el-select
               :model-value="issueEquipment(issue).equipmentOptions.map((e) => e.equipmentId)"
               class="issue-equipment-select"
@@ -419,7 +421,7 @@
         <h3>与当前 QA 规程的差异（{{ changes.length }}）</h3>
         <p v-if="!changes.length">检验业务字段一致，发布版本单独管理。</p>
         <ul
-          ><li v-for="change in changes" :key="change">{{ translateDifference(change) }}</li></ul
+          ><li v-for="(change, index) in changes" :key="index">{{ translateDifference(change) }}</li></ul
         >
         <el-collapse
           ><el-collapse-item
@@ -463,15 +465,17 @@
         >
           <template #action="{ issue }">
             <div v-if="issue.field === 'equipment'" class="issue-equipment-actions">
-              <el-switch
-                :model-value="needsEquipment(issueEquipment(issue))"
-                :disabled="busy || published"
-                :aria-label="`${issue.message}：是否需要设备`"
-                inline-prompt
-                active-text="需要设备"
-                inactive-text="无需设备"
-                @change="(required) => toggleIssueEquipment(issue, required)"
-              />
+              <label>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  :checked="needsEquipment(issueEquipment(issue))"
+                  :disabled="busy || published"
+                  :aria-label="`${issue.message}：是否需要设备`"
+                  @change="toggleIssueEquipment(issue, ($event.target as HTMLInputElement).checked)"
+                />
+                需要设备
+              </label>
               <el-select
                 :model-value="issueEquipment(issue).equipmentOptions.map((e) => e.equipmentId)"
                 class="issue-equipment-select"
@@ -518,8 +522,8 @@
 
 <script setup lang="ts">
 import SamplingRuleEditor from '@/views/mes/qc/template/SamplingRuleEditor.vue'
-import { computed, nextTick, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import Draggable from 'vuedraggable'
 import { useParserEditing } from '../parser/useParserEditing'
 import ParserProcessToolbar from '../parser/components/ParserProcessToolbar.vue'
@@ -644,6 +648,18 @@ const {
   },
   published
 )
+function warnBeforeDraftUnload(event: BeforeUnloadEvent) {
+  if (!dirty.value) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+const attachDraftGuard = () => window.addEventListener('beforeunload', warnBeforeDraftUnload)
+const detachDraftGuard = () => window.removeEventListener('beforeunload', warnBeforeDraftUnload)
+onMounted(attachDraftGuard)
+onActivated(attachDraftGuard)
+onDeactivated(detachDraftGuard)
+onBeforeUnmount(detachDraftGuard)
+onBeforeRouteLeave(() => !dirty.value || confirmReplace('编制草稿尚未保存，确定离开？'))
 function reorderProcesses(list: Draft['processes']) {
   if (busy.value || published.value) return
   const code = process.value?.processCode
@@ -1112,6 +1128,8 @@ function translateDifference(text: string) {
     resultType: '结果填写方式',
     applicableInspectionTypes: '适用检验类型',
     firstInspectionQuantity: '首检数量',
+    finalInspectionQuantity: '末检数量',
+    aql: 'AQL',
     inspectionLevel: '巡检检验水平',
     standardLowerLimit: '下限',
     standardUpperLimit: '上限',
@@ -1120,6 +1138,7 @@ function translateDifference(text: string) {
     critical: '关键项目',
     failureRule: '不合格处理',
     equipmentOptions: '设备关联',
+    equipmentRequired: '是否需要设备',
     equipmentUnboundReason: '器具未绑定原因',
     effectiveDate: '生效日期',
     finalInspectionApplicable: '末检适用性',

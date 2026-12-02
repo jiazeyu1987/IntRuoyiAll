@@ -99,9 +99,9 @@ public class IndexQueryTransaction {
         return new ProfileWorkbenchTodoPageRespVO(4,claim.version().registryRevision(),token,claim.contextEpoch(),Long.toString(claim.version().visibilityVersion()),rows,totals.filtered(),totals.business(),totals.hidden(),effective,pageSize,LocalDateTime.ofInstant(tokens.now(),ZoneOffset.UTC));
     }
     @Transactional(propagation=Propagation.REQUIRES_NEW,isolation=Isolation.REPEATABLE_READ,rollbackFor=Exception.class,timeout=10)
-    public WorkbenchQueryApplication.VisibilityResponse visibility(IndexQueryTokens.Claim claim,String key,boolean hide) {
+    public WorkbenchQueryApplication.VisibilityResponse visibility(IndexQueryTokens.Claim claim,String key,WorkbenchTaskOperation operation) {
         var query=query(claim,true);
-        var result=visibility.writeJoined(claim.tenant(),claim.user(),claim.version().visibilityVersion(),key,hide,()->{
+        var result=visibility.writeJoined(claim.tenant(),claim.user(),claim.version().visibilityVersion(),key,operation,()->{
             tokens.alive(claim);return repository.eligibleTask(query,key);
         });
         tokens.alive(claim);

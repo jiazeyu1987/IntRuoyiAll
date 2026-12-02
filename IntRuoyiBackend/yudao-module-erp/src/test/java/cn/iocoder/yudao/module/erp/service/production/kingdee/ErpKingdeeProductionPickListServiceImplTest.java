@@ -302,6 +302,74 @@ class ErpKingdeeProductionPickListServiceImplTest {
         verify(productionPickListMapper, never()).selectPageByProductionPickListIds(any(), any());
     }
 
+    @Test
+    void productionOrderImportWritesHeaderAndAllLinesInTheCallerTransaction() {
+        when(kingdeeConfigService.getEffectiveProperties()).thenReturn(properties);
+        when(productionPickListClient.fetchByProductionOrderNo(properties, "MO001")).thenReturn(List.of(buildPickList()));
+        doAnswer(invocation -> { ((ErpKingdeeProductionPickListDO) invocation.getArgument(0)).setId(501L); return 1; })
+                .when(productionPickListMapper).insert(any(ErpKingdeeProductionPickListDO.class));
+        when(productionPickListItemMapper.insertBatch(any(), eq(1000))).thenReturn(true);
+        assertEquals(1, service.syncByProductionOrderNo("MO001"));
+        verify(productionPickListItemMapper).deleteByProductionPickListId(501L);
+        verify(productionPickListItemMapper).insertBatch(any(), eq(1000));
+        org.mockito.Mockito.verifyNoInteractions(itemExecutor);
+    }
+
+    @Test
+    void productionOrderImportDoesNotHidePersistenceFailure() {
+        when(kingdeeConfigService.getEffectiveProperties()).thenReturn(properties);
+        when(productionPickListClient.fetchByProductionOrderNo(properties, "MO001")).thenReturn(List.of(buildPickList()));
+        doAnswer(invocation -> { ((ErpKingdeeProductionPickListDO) invocation.getArgument(0)).setId(501L); return 1; })
+                .when(productionPickListMapper).insert(any(ErpKingdeeProductionPickListDO.class));
+        when(productionPickListItemMapper.insertBatch(any(), eq(1000))).thenReturn(false);
+        assertThrows(IllegalStateException.class, () -> service.syncByProductionOrderNo("MO001"));
+    }
+
+    @Test
+    void importJoinsCompletionTransactionSeesOwnWritesAndRollsBackWithCompletion() {
+        var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                "jdbc:h2:mem:pick_order_import_tx;DB_CLOSE_DELAY=-1", "sa", "");
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+        jdbc.execute("DROP TABLE IF EXISTS pick_import_header");
+        jdbc.execute("DROP TABLE IF EXISTS pick_import_line");
+        jdbc.execute("CREATE TABLE pick_import_header (id BIGINT PRIMARY KEY, bill_no VARCHAR(100))");
+        jdbc.execute("CREATE TABLE pick_import_line (header_id BIGINT, production_order_no VARCHAR(100))");
+        var manager = new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource);
+        var proxyFactory = new org.springframework.aop.framework.ProxyFactory(service);
+        proxyFactory.addAdvice(new org.springframework.transaction.interceptor.TransactionInterceptor(
+                manager, new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()));
+        var transactionalService = (ErpKingdeeProductionPickListService) proxyFactory.getProxy();
+        when(kingdeeConfigService.getEffectiveProperties()).thenReturn(properties);
+        when(productionPickListClient.fetchByProductionOrderNo(properties, "MO001")).thenReturn(List.of(buildPickList()));
+        doAnswer(invocation -> {
+            ErpKingdeeProductionPickListDO record = invocation.getArgument(0);
+            record.setId(501L);
+            return jdbc.update("INSERT INTO pick_import_header VALUES (?, ?)", record.getId(), record.getSourceBillNo());
+        }).when(productionPickListMapper).insert(any(ErpKingdeeProductionPickListDO.class));
+        doAnswer(invocation -> {
+            Collection<ErpKingdeeProductionPickListItemDO> lines = invocation.getArgument(0);
+            for (var line : lines) jdbc.update("INSERT INTO pick_import_line VALUES (?, ?)",
+                    line.getProductionPickListId(), line.getProductionOrderNo());
+            return true;
+        }).when(productionPickListItemMapper).insertBatch(any(), eq(1000));
+        var completionTransaction = new org.springframework.transaction.support.TransactionTemplate(manager);
+        completionTransaction.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        assertThrows(IllegalStateException.class, () -> completionTransaction.execute(status -> {
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM pick_import_header", Integer.class));
+            assertEquals(1, transactionalService.syncByProductionOrderNo("MO001"));
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM pick_import_line", Integer.class));
+            throw new IllegalStateException("后续完工失败");
+        }));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM pick_import_header", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM pick_import_line", Integer.class));
+        completionTransaction.executeWithoutResult(status -> {
+            assertEquals(1, transactionalService.syncByProductionOrderNo("MO001"));
+            assertEquals("MO001", jdbc.queryForObject("SELECT production_order_no FROM pick_import_line", String.class));
+        });
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM pick_import_header", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM pick_import_line", Integer.class));
+    }
+
     private static ErpKingdeeProductionPickList buildPickList() {
         ErpKingdeeProductionPickList.Line line = new ErpKingdeeProductionPickList.Line();
         line.setEntryId("2001");

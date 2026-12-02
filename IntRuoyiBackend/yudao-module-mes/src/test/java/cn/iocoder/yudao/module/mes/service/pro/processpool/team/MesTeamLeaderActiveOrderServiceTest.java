@@ -2854,7 +2854,7 @@ class MesTeamLeaderActiveOrderServiceTest {
         assertEquals(new BigDecimal("0.000000"), activeOrders.get(0).getProductionProgressPercent());
         assertEquals(new BigDecimal("0.000000"), activeOrders.get(0).getInspectionProgressPercent());
         assertFalse(activeOrders.get(0).getFormalProductionReviewComplete());
-        assertTrue(activeOrders.get(0).getReleaseApplyBlockReason().contains("生产复核未完成"));
+        assertNull(activeOrders.get(0).getReleaseApplyBlockReason());
         assertTrue(activeOrders.get(0).getAbnormal());
         assertEquals("设备停机", activeOrders.get(0).getAbnormalReason());
         assertEquals(LocalDateTime.of(2026, 8, 7, 11, 0), activeOrders.get(0).getAbnormalReportedAt());

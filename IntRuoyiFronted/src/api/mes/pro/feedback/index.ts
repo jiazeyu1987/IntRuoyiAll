@@ -425,6 +425,8 @@ export interface FrontlinePqcInspectionItemVO {
 }
 
 export interface FrontlineActiveOrderVO {
+  productionProgressPercent?: number | null
+  inspectionProgressPercent?: number | null
   readBlocked?: boolean
   readBlockReason?: string
 

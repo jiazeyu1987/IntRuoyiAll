@@ -36,6 +36,10 @@
     {
       "id": "permission-command-operate-log",
       "file": "permission-command-operate-log.sql"
+    },
+    {
+      "id": "mes-stage1-event-signature-scope",
+      "file": "mes-stage1-event-signature-scope.sql"
     }
   ]
 }

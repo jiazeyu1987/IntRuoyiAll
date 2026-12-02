@@ -604,9 +604,13 @@ CREATE TABLE IF NOT EXISTS "mes_pro_process_pool_event" (
     "update_time" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "deleted" bit NOT NULL DEFAULT FALSE,
     "tenant_id" bigint NOT NULL DEFAULT 0,
+    "checked_signature_id" bigint GENERATED ALWAYS AS (CASE WHEN "simulated" AND "simulation_stage" = 'STAGE1'
+            AND (("event_type" = 'PRODUCTION_SUBMIT' AND "template_type" = 'SIMULATED_PRODUCTION_SUBMIT')
+              OR ("event_type" = 'PQC_INSPECTION' AND "template_type" = 'SIMULATED_PQC_INSPECTION'))
+          THEN NULL ELSE "signature_id" END),
     PRIMARY KEY ("id"),
     CONSTRAINT "uk_mes_pro_process_pool_event_signature"
-        UNIQUE ("tenant_id", "signature_id", "deleted"),
+        UNIQUE NULLS DISTINCT ("tenant_id", "checked_signature_id", "deleted"),
     CONSTRAINT "uk_mes_pro_process_pool_event_idem"
         UNIQUE ("tenant_id", "event_type", "work_order_id", "route_process_id", "process_id", "actual_employee_id", "event_idempotency_key", "deleted"),
     CONSTRAINT "uk_mes_pro_process_pool_event_qa_idem"

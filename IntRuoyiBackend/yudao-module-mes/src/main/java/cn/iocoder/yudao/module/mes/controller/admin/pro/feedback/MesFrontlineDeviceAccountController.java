@@ -345,6 +345,7 @@ public class MesFrontlineDeviceAccountController {
         respVO.setProductName(candidate.productName());
         respVO.setBatchCode(candidate.batchCode());
         respVO.setQuantity(candidate.quantity());
+        respVO.setInspectionProgressPercent(candidate.inspectionProgressPercent());
         respVO.setRouteId(candidate.routeId());
         respVO.setRouteVersionId(candidate.routeVersionId());
         respVO.setRouteCode(candidate.routeCode());
@@ -365,6 +366,7 @@ public class MesFrontlineDeviceAccountController {
                 .setProductCode(activeOrder.getProductCode())
                 .setProductName(activeOrder.getProductName())
                 .setBatchCode(activeOrder.getBatchCode())
+                .setProductionProgressPercent(activeOrder.getProductionProgressPercent())
                 .setQuantity(activeOrder.getErpFixedQuantitySnapshot() == null
                         ? activeOrder.getQuantity() : activeOrder.getErpFixedQuantitySnapshot())
                 .setRouteId(activeOrder.getRouteId())

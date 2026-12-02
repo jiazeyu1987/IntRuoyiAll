@@ -5,21 +5,9 @@
      NULL is a rejected source contract, never a substituted zero or distinct-only count. -->
 <sql id="exactCount">
 <bind name="queryValidated" value="q.validated()"/>
-<choose>
-<!-- An unfiltered total validates uniqueness and counts the same business rows in one scan. -->
-<when test="q.visibilityFilter.partition == null and q.taskType == null and q.filterField == null and (q.listFilters == null or q.listFilters == '')">
-SELECT CASE WHEN COUNT(*)=COUNT(DISTINCT CAST(CONVERT(r.task_key USING utf8mb4) AS BINARY))
- THEN COUNT(*) ELSE NULL END
-FROM (<include refid="${baseRef}"/>) r
-</when>
-<!-- Validate every business identity and count the selected partition in the same scan.
-     Repeating the business base here doubles complex source SQL and its interceptor parsing. -->
-<otherwise>
 SELECT CASE WHEN COUNT(*)=COUNT(DISTINCT CAST(CONVERT(r.task_key USING utf8mb4) AS BINARY))
  THEN COUNT(CASE WHEN 1=1 <include refid="cn.iocoder.yudao.module.system.api.workbench.WorkbenchQuerySql.conditions"/> THEN 1 END) ELSE NULL END
 FROM (<include refid="${baseRef}"/>) r
-</otherwise>
-</choose>
 </sql>
 <sql id="normalizedProjection">
 <bind name="queryValidated" value="q.validated()"/>
@@ -39,11 +27,12 @@ FROM (<include refid="${baseRef}"/>) b
 <!-- Keep optional boundaries adjacent: JSQLParser treats consecutive blank lines as an end of statement. -->
 <sql id="conditions"><if test="q.listFilters != null and q.listFilters != '' and !q.listFilterWrapper.emptyOfNormal">AND (${q.listFilterWrapper.sqlSegment})</if><if test="q.taskType != null">AND CAST(CONVERT(r.task_type USING utf8mb4) AS BINARY)=CAST(CONVERT(#{q.taskType} USING utf8mb4) AS BINARY)</if><if test="q.filterField != null and q.filterValue != ''">
 AND <choose><when test="q.filterOperator == 'eq'"><include refid="cn.iocoder.yudao.module.system.api.workbench.WorkbenchQuerySql.filterText"/>=CAST(CONVERT(#{q.filterValue} USING utf8mb4) AS BINARY)</when>
-<when test="q.filterOperator == 'contains'">LOCATE(CAST(CONVERT(#{q.filterValue} USING utf8mb4) AS BINARY),<include refid="cn.iocoder.yudao.module.system.api.workbench.WorkbenchQuerySql.filterText"/>) &gt; 0</when><otherwise><bind name="rejectedQuery" value="@cn.iocoder.yudao.module.system.api.workbench.SortContract@rejectQuery()"/></otherwise></choose></if><if test="q.visibilityFilter.partition != null">
-AND <if test="q.visibilityFilter.partition == 'visible'">NOT</if> EXISTS(
+<when test="q.filterOperator == 'contains'">LOCATE(CAST(CONVERT(#{q.filterValue} USING utf8mb4) AS BINARY),<include refid="cn.iocoder.yudao.module.system.api.workbench.WorkbenchQuerySql.filterText"/>) &gt; 0</when><otherwise><bind name="rejectedQuery" value="@cn.iocoder.yudao.module.system.api.workbench.SortContract@rejectQuery()"/></otherwise></choose></if>
+AND <if test="q.visibilityFilter.partition != 'hidden'">NOT</if> EXISTS(
  SELECT 1 FROM system_profile_workbench_task_visibility v
  WHERE v.tenant_id=#{q.visibilityFilter.tenantId} AND v.user_id=#{q.visibilityFilter.userId} AND v.deleted=0
- AND CAST(CONVERT(v.task_key USING utf8mb4) AS BINARY)=CAST(CONVERT(r.task_key USING utf8mb4) AS BINARY))</if></sql>
+ <if test="q.visibilityFilter.partition == null">AND v.removed_at IS NOT NULL</if><if test="q.visibilityFilter.partition == 'hidden'">AND v.removed_at IS NULL</if>
+ AND CAST(CONVERT(v.task_key USING utf8mb4) AS BINARY)=CAST(CONVERT(r.task_key USING utf8mb4) AS BINARY))</sql>
 <sql id="after"><if test="after != null">
 AND (
 <if test="q.sortKey != null">

@@ -12,6 +12,11 @@ function extract(names, context) {
   vm.runInNewContext(ts.transpileModule(statements.map(s => s.getText(ast)).join('\n') + '\nglobalThis.actions={' + names.join(',') + '}', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context)
   return context.actions
 }
+const equipmentModule = { exports: {} }
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/views/form-center/parser/simplePqc.ts', 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+}).outputText, { module: equipmentModule, exports: equipmentModule.exports })
+const { needsEquipment } = equipmentModule.exports
 const ref = value => ({ value })
 function publishedHarness(status, fail = false) {
   const calls = []
@@ -38,8 +43,8 @@ test('published version read failure is exposed and clears stale data and loadin
   assert.equal(h.context.qaCurrentPublishedVersionLoading.value, false)
 })
 function equipmentHarness() {
-  const calls = [], row = { itemName: '尺寸', itemCode: 'I1', equipmentOptions: [] }
-  const context = { qaEquipmentBaseline: new Map(), qaEquipmentDirtyRows: new Set(), qaMachineryOptions: ref([{ id: 1, code: 'E1', name: '卡尺' }]), qaRegulationItems: ref([row]), qaCurrentConfigurationLoading: ref(false), selectedQaRegulationVersionStatus: ref('DRAFT'), selectedQaRegulationVersionId: ref(2), qaCurrentPublishedVersion: ref(), qaEquipmentAutoSaving: ref(false), qaRegulationSaving: ref(false), qaRegulationPublishing: ref(false), canEditCommonRegulationBindings: ref(true), qaRegulationDraft: { dccProjectCodeId: 10 }, resolveDccProjectId: String, resolvePositiveId: Number, resolveRequiredText: s => s, resolveDccProjectCodeErrorMessage: e => e.message, ElMessage: { success() {}, error() {}, warning() {} }, toQaEquipmentOptions: saved => saved.equipmentGroups.map(g => ({ equipmentId: g.equipmentId, equipmentNumber: g.equipmentNumbers[0].equipmentNumber })), QcTemplateApi: { savePqcItemEquipmentConfigBatch: async payload => { calls.push(structuredClone(payload)); return payload } } }
+  const calls = [], row = { itemName: '尺寸', itemCode: 'I1', inspectionTool: '卡尺', equipmentOptions: [] }
+  const context = { needsEquipment, qaEquipmentBaseline: new Map(), qaEquipmentDirtyRows: new Set(), qaMachineryOptions: ref([{ id: 1, code: 'E1', name: '卡尺' }]), qaRegulationItems: ref([row]), qaCurrentConfigurationLoading: ref(false), selectedQaRegulationVersionStatus: ref('DRAFT'), selectedQaRegulationVersionId: ref(2), qaCurrentPublishedVersion: ref(), qaEquipmentAutoSaving: ref(false), qaRegulationSaving: ref(false), qaRegulationPublishing: ref(false), canEditCommonRegulationBindings: ref(true), qaRegulationDraft: { dccProjectCodeId: 10 }, resolveDccProjectId: String, resolvePositiveId: Number, resolveRequiredText: s => s, resolveDccProjectCodeErrorMessage: e => e.message, ElMessage: { success() {}, error() {}, warning() {} }, toQaEquipmentOptions: saved => saved.equipmentGroups.map(g => ({ equipmentId: g.equipmentId, equipmentNumber: g.equipmentNumbers[0].equipmentNumber })), QcTemplateApi: { savePqcItemEquipmentConfigBatch: async payload => { calls.push(structuredClone(payload)); return payload } } }
   const names = ['resolvePositiveId', 'resolveRequiredText', 'rememberQaEquipmentBaseline', 'discardQaItemEquipment', 'getQaItemNameGroup', 'applyQaEquipmentOptionsToItemNameGroup', 'addQaItemEquipment', 'removeQaItemEquipment', 'handleQaItemEquipmentChange', 'saveQaItemEquipment']
   return { row, context, calls, ...extract(names, context) }
 }

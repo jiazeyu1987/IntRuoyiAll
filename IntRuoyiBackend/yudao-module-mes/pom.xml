@@ -123,6 +123,27 @@
 
     <profiles>
         <profile>
+            <id>mes-manual-pick-tests</id>
+            <build><plugins>
+                <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId>
+                    <configuration><skip>false</skip><testIncludes>
+                        <testInclude>**/OrderPick*Test.java</testInclude>
+                        <testInclude>**/MesActiveOrderTransferTraceServiceTest.java</testInclude>
+                        <testInclude>**/MesProFrontlineFeedbackSubmitServiceTest.java</testInclude>
+                        <testInclude>**/MesFrontlineProcessMaterialServiceTest.java</testInclude>
+                    </testIncludes></configuration>
+                </plugin>
+                <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId>
+                    <configuration><skipTests>false</skipTests><includes>
+                        <include>**/OrderPick*Test.java</include>
+                        <include>**/MesActiveOrderTransferTraceServiceTest.java</include>
+                        <include>**/MesProFrontlineFeedbackSubmitServiceTest.java</include>
+                        <include>**/MesFrontlineProcessMaterialServiceTest.java</include>
+                    </includes><failIfNoTests>false</failIfNoTests></configuration>
+                </plugin>
+            </plugins></build>
+        </profile>
+        <profile>
             <id>mes-edhr-reverse-trace-tests</id>
             <properties>
                 <mes.main-output-directory>${project.build.directory}/reverse-trace-classes</mes.main-output-directory>

@@ -35,7 +35,7 @@ test('parameter warning is advisory and leaves formal abnormal and release prere
   assert.equal(handlers.canApplyActiveOrderRelease(complete), true)
   assert.equal(handlers.canApplyActiveOrderRelease({ ...complete, abnormal: true }), false)
   assert.equal(handlers.canApplyActiveOrderRelease({ ...complete, readBlocked: true }), false)
-  assert.equal(handlers.canApplyActiveOrderRelease({ ...complete, productionProgressPercent: 50 }), false)
+  assert.equal(handlers.canApplyActiveOrderRelease({ ...complete, productionProgressPercent: 50 }), true)
 })
 
 test('workbench template compiles after removing the list parameter warning', () => {
@@ -50,6 +50,7 @@ test('order identity and quantity warnings render without parameter labels for e
   for (const [quantity, parameter] of [[false, false], [true, false], [false, true], [true, true]]) {
     const app = Vue.createSSRApp({
       data: () => ({ row: { workOrderCode: 'WO-627', hasQuantityConflict: quantity, hasParameterAbnormal: parameter } }),
+      methods: { checkPermi: () => false },
       render
     })
     app.component('ElTag', { setup: (_, { slots }) => () => Vue.h('span', slots.default()) })

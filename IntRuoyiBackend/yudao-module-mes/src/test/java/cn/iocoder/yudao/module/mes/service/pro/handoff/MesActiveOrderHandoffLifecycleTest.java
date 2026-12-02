@@ -76,18 +76,23 @@ class MesActiveOrderHandoffLifecycleTest {
   assertEquals(341L,order.getLeaderUserId());
   verify(tasks,never()).close(anyLong(),anyLong(),anyInt(),anyString(),anyLong(),anyLong(),any());
  }
- @Test void productionReadyCreatesSeparateActionablePersonalTasksWithoutRouteAssignments() {
+ @Test void activeOrderJoinKeepsProductionAndPqcResponsibilitiesWithoutPersonalDispatch() {
   when(owners.productionEmployees(order)).thenReturn("342,346");
+  var mapper=(MesPqcInspectionTaskMapper)ReflectionTestUtils.getField(service,"pqcTasks");
+  var source=pqcSource().setTaskStatus("PENDING");
+  when(mapper.selectListByActiveOrderId(413L)).thenReturn(List.of(source));
+  when(mapper.selectById(55L)).thenReturn(source);when(owners.pqcEmployees()).thenReturn("344");
   service.productionReady(413L,341L);
   var captured=ArgumentCaptor.forClass(MesActiveOrderHandoffTaskDO.class);
-  verify(tasks,times(2)).insert(captured.capture());
-  assertEquals(List.of("342","346"),captured.getAllValues().stream().map(MesActiveOrderHandoffTaskDO::getCandidateUserSnapshot).toList());
+  verify(tasks,times(3)).insert(captured.capture());
+  assertEquals(List.of("342","346","344"),captured.getAllValues().stream().map(MesActiveOrderHandoffTaskDO::getCandidateUserSnapshot).toList());
   for(var task:captured.getAllValues()) {
-   assertEquals("PRODUCTION_HANDOFF",task.getTaskType());assertFalse(task.getNotificationOnly());
-   assertEquals(Long.valueOf(task.getCandidateUserSnapshot()),task.getRoundId());
+   assertTrue(JsonUtils.parseTree(task.getResponsibilitySnapshotJson()).path("activeOrderJoin").asBoolean());
+   assertFalse(task.getNotificationOnly());
    assertEquals("TODO",task.getStatus());assertNull(task.getRouteProcessId());
-   MesActiveOrderHandoffContract.validate(task);verify(delivery).schedule(task);
+   MesActiveOrderHandoffContract.validate(task);
   }
+  verifyNoInteractions(delivery);
  }
  @Test void productionSubmitClosesOnlyActualEmployeesInitialTask() {
   var own=initialProductionTask(10L,"342");var other=initialProductionTask(11L,"346");
@@ -110,6 +115,7 @@ class MesActiveOrderHandoffLifecycleTest {
   var captured=ArgumentCaptor.forClass(MesActiveOrderHandoffTaskDO.class);verify(tasks).insert(captured.capture());
   var task=captured.getValue();assertFalse(task.getNotificationOnly());assertEquals("TODO",task.getStatus());
   assertEquals("PQC_INSPECTION_TASK",task.getSourceType());assertEquals(55L,task.getSourceId());assertNull(task.getRouteProcessId());
+  assertFalse(JsonUtils.parseTree(task.getResponsibilitySnapshotJson()).has("activeOrderJoin"));
   assertTrue(task.getActionUrl().contains("pqcTaskId=55"));verifyNoInteractions(delivery);
   when(tasks.byIdentity(413L,"PQC_HANDOFF","PQC_INSPECTION_TASK",55L,55L)).thenReturn(task);
   service.pqcReady(55L,341L);verify(tasks,times(1)).insert(any(MesActiveOrderHandoffTaskDO.class));

@@ -893,7 +893,11 @@ CREATE TABLE mes_pro_process_pool_event (
   update_time timestamp(0) NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   deleted boolean NOT NULL DEFAULT FALSE,
   tenant_id bigint NOT NULL DEFAULT 0,
-  CONSTRAINT uk_mes_pro_process_pool_event_signature UNIQUE NULLS DISTINCT (tenant_id, signature_id, deleted),
+  checked_signature_id bigint GENERATED ALWAYS AS (CASE WHEN simulated AND simulation_stage = 'STAGE1'
+            AND ((event_type = 'PRODUCTION_SUBMIT' AND template_type = 'SIMULATED_PRODUCTION_SUBMIT')
+              OR (event_type = 'PQC_INSPECTION' AND template_type = 'SIMULATED_PQC_INSPECTION'))
+          THEN NULL ELSE signature_id END),
+  CONSTRAINT uk_mes_pro_process_pool_event_signature UNIQUE NULLS DISTINCT (tenant_id, checked_signature_id, deleted),
   CONSTRAINT uk_mes_pro_process_pool_event_idem UNIQUE NULLS DISTINCT (tenant_id, event_type, work_order_context_key, route_process_id, process_id, actual_employee_id, event_idempotency_key, deleted),
   CONSTRAINT uk_mes_pro_process_pool_event_qa_idem UNIQUE NULLS DISTINCT (tenant_id, event_type, work_order_id, qa_process_id, actual_employee_id, event_idempotency_key, deleted),
   CONSTRAINT uk_mes_pro_process_pool_event_pqc_task UNIQUE NULLS DISTINCT (tenant_id, pqc_submission_task_id),

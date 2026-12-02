@@ -31,7 +31,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_SCHEDULE_PROCESS_MATCH_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_SCHEDULE_TARGET_MISMATCH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -248,7 +249,28 @@ class MesTeamLeaderOrderProcessCompletionServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> service.applyConfirmedAllocations(event, List.of(confirmedLine)));
 
-        assertEquals(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED.getCode(), ex.getCode());
+        assertEquals(PRO_PROCESS_POOL_SCHEDULE_PROCESS_MATCH_INVALID.getCode(), ex.getCode());
+    }
+
+    @Test
+    void shouldRejectFormalScheduleQuantityDifferentFromActiveOrderTarget() {
+        MesProProcessPoolEventDO event = event();
+        MesProcessPoolReportAllocationDO confirmedLine = allocation(9001L, "300");
+        List<MesProcessPoolReportAllocationDO> sourceAllocations = List.of(confirmedLine);
+        when(workOrderMapper.selectListByIdsForUpdate(List.of(9001L))).thenReturn(List.of(workOrder("300")));
+        when(allocationMapper.selectListByWorkOrderIdsAndProcessForUpdate(List.of(9001L), 5001L, 6001L))
+                .thenReturn(sourceAllocations);
+        when(orderProcessTargetService.requireTarget(8101L, 9001L, 5001L, 6001L)).thenReturn(target("900"));
+        stubProcessProgress("900", "300");
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(9001L))).thenReturn(List.of(scheduleOrder("300")));
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(7701L))
+                .thenReturn(List.of(scheduleProcess("300")));
+        stubSingleOutputProgress(8101L, 9001L, 5001L, 6001L, event, sourceAllocations);
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> service.applyConfirmedAllocations(event, List.of(confirmedLine)));
+
+        assertEquals(PRO_PROCESS_POOL_SCHEDULE_TARGET_MISMATCH.getCode(), ex.getCode());
     }
 
     @Test

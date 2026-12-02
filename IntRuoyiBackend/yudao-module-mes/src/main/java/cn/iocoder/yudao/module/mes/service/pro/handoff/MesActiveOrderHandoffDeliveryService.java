@@ -33,7 +33,7 @@ public class MesActiveOrderHandoffDeliveryService {
         require(TransactionSynchronizationManager.isSynchronizationActive(),"通知意图必须加入正式交接事务");
         require(!"PQC_HANDOFF".equals(task.getTaskType()),"PQC检验接手通知已取消");
         validate(task);
-        if (!notificationDeliveryEnabled(task.getTaskType())) return;
+        if (!notificationDeliveryEnabled(task)) return;
         audit.lock(); Long currentTenant=tenant();
         String params=JsonUtils.toJsonString(Map.of("activeOrderId",task.getActiveOrderId().toString(),
                 "taskName",label(task.getTaskType()),"actionUrl",task.getActionUrl(),"reason",task.getReason(),"handoffTaskId",task.getId().toString(),"handoffType",task.getTaskType()));
@@ -69,6 +69,10 @@ public class MesActiveOrderHandoffDeliveryService {
                 }
             }
         });
+    }
+    public boolean notificationDeliveryEnabled(MesActiveOrderHandoffTaskDO task) {
+        return notificationDeliveryEnabled(task.getTaskType())
+                && !JsonUtils.parseTree(task.getResponsibilitySnapshotJson()).has("activeOrderJoin");
     }
     public boolean notificationDeliveryEnabled(String taskType) {
         require(TYPES.contains(taskType), "未知交接类型");

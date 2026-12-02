@@ -26,7 +26,7 @@
         <el-table-column prop="count" :label="result.copied ? '已复制条数' : '可复制条数'" width="140" />
       </el-table>
     </template>
-    <p v-if="copying" role="status">正在复制并校验关联，请等待完成。数据较多时可能需要数分钟。</p>
+    <p v-if="copying" role="status">正在复制并校验关联，请保持页面打开。百万级数据可能需要数十分钟，最长等待约一小时。</p>
     <template #footer>
       <el-button :disabled="busy" @click="visible = false">{{ result?.copied ? '关闭' : '取消' }}</el-button>
       <el-button v-if="!result?.copied" :disabled="!sourceTenantId || busy" :loading="previewing" @click="preview">

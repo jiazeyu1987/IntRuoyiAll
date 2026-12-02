@@ -233,27 +233,8 @@ public class ErpKingdeeProductionPickListServiceImpl
         ErpKingdeeProductionPickListSyncResult result =
                 new ErpKingdeeProductionPickListSyncResult();
         for (ErpKingdeeProductionPickList pickList : pickLists) {
-            java.util.function.Supplier<ErpKingdeeProductionPickListSyncResult> work = () -> {
-                ErpKingdeeProductionPickListSyncResult single = new ErpKingdeeProductionPickListSyncResult();
-            ErpKingdeeProductionPickListDO existing =
-                    productionPickListMapper.selectBySource(
-                            ErpKingdeeProductionPickList.FORM_ID, pickList.getFid());
-            ErpKingdeeProductionPickListDO record = buildRecord(pickList, now);
-            if (skipExisting && existing != null) {
-                single.addSkipped(pickList.getFid());
-                return single;
-            }
-            if (existing == null) {
-                productionPickListMapper.insert(record);
-                single.addCreated();
-            } else {
-                record.setId(existing.getId());
-                productionPickListMapper.updateById(record);
-                single.addUpdated();
-            }
-            upsertItems(record.getId(), pickList, now);
-                return single;
-            };
+            java.util.function.Supplier<ErpKingdeeProductionPickListSyncResult> work =
+                    () -> savePickList(pickList, now, skipExisting);
             java.util.function.Function<ErpKingdeeProductionPickListSyncResult, cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult> counts = single -> cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncRunResult.success(
                     null, single.getCreatedCount(), single.getUpdatedCount(), single.getSkippedCount(), 0);
             var outcome = checkpoint ? itemExecutor.executeAndAdvance(pickList.getFid(), pickList.getBillNo(), "SAVE", work, counts)
@@ -263,6 +244,42 @@ public class ErpKingdeeProductionPickListServiceImpl
             }
         }
         return result;
+    }
+
+    private ErpKingdeeProductionPickListSyncResult savePickList(
+            ErpKingdeeProductionPickList pickList, LocalDateTime now, boolean skipExisting) {
+        ErpKingdeeProductionPickListSyncResult single = new ErpKingdeeProductionPickListSyncResult();
+        ErpKingdeeProductionPickListDO existing =
+                productionPickListMapper.selectBySource(
+                        ErpKingdeeProductionPickList.FORM_ID, pickList.getFid());
+        ErpKingdeeProductionPickListDO record = buildRecord(pickList, now);
+        if (skipExisting && existing != null) {
+            single.addSkipped(pickList.getFid());
+            return single;
+        }
+        if (existing == null) {
+            productionPickListMapper.insert(record);
+            single.addCreated();
+        } else {
+            record.setId(existing.getId());
+            productionPickListMapper.updateById(record);
+            single.addUpdated();
+        }
+        upsertItems(record.getId(), pickList, now);
+        return single;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int syncByProductionOrderNo(String productionOrderNo) {
+        if (StrUtil.isBlank(productionOrderNo)) throw new IllegalArgumentException("生产订单号不能为空");
+        var properties = kingdeeConfigService.getEffectiveProperties();
+        var bills = productionPickListClient.fetchByProductionOrderNo(properties, productionOrderNo.trim());
+        // Use the completion transaction: subsequent source reads see our writes even at REPEATABLE READ.
+        // Any import failure aborts completion, rather than skipping a failed bill.
+        LocalDateTime now = LocalDateTime.now();
+        for (var bill : bills) savePickList(bill, now, false);
+        return bills.size();
     }
 
     private ErpKingdeeProductionPickListDO buildRecord(

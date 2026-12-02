@@ -34,7 +34,7 @@ public class MesActiveOrderHandoffController {
         var receiptTaskIds = delivery.ownReceiptTaskIds(rows.stream().map(MesActiveOrderHandoffTaskDO::getId).toList(), actor);
         return success(rows.stream().map(task -> {
             var row = BeanUtils.toBean(task, OwnTask.class);
-            boolean enabled = delivery.notificationDeliveryEnabled(task.getTaskType());
+            boolean enabled = delivery.notificationDeliveryEnabled(task);
             row.setNotificationDeliveryEnabled(enabled);
             row.setNotificationReceiptAvailable(enabled || receiptTaskIds.contains(task.getId()));
             return row;

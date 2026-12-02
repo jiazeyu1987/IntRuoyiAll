@@ -77,7 +77,9 @@ public class MesProcessPoolEventServiceImpl implements MesProcessPoolEventServic
                 nonconformanceReviewService.ensureWorkOrderNotFrozen(reqDTO.getWorkOrderId(), "生产报工");
             }
         }
-        validateUniqueSignature(reqDTO.getSignatureId());
+        if (!isStage1SimulationSubmission(reqDTO)) {
+            validateUniqueSignature(reqDTO.getSignatureId());
+        }
 
         LocalDateTime serverSubmitTime = LocalDateTime.now();
         MesProProcessPoolDO pool = getOrCreatePool(reqDTO, serverSubmitTime);
@@ -231,6 +233,14 @@ public class MesProcessPoolEventServiceImpl implements MesProcessPoolEventServic
         if (!Objects.equals(actualEmployeeId, signatureUserId)) {
             throw exception(PRO_PROCESS_POOL_SIGNATURE_EMPLOYEE_MISMATCH);
         }
+    }
+
+    // Matches the nullable checked_signature_id key in the event table.
+    private boolean isStage1SimulationSubmission(MesProcessPoolCreateEventReqDTO request) {
+        return Boolean.TRUE.equals(request.getSimulated()) && "STAGE1".equals(request.getSimulationStage())
+                && ((isProductionSubmit(request) && "SIMULATED_PRODUCTION_SUBMIT".equals(request.getTemplateType()))
+                    || (MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION.equals(request.getEventType())
+                        && "SIMULATED_PQC_INSPECTION".equals(request.getTemplateType())));
     }
 
     private void validateUniqueSignature(Long signatureId) {

@@ -1,11 +1,5 @@
 <template>
   <div class="production-leader-workbench-page" data-production-leader-workbench-page>
-    <ContentWrap v-if="isPackagingLeader">
-      <h1 class="m-0 text-18px font-semibold">包装组长</h1>
-      <p class="mb-0 mt-8px text-14px text-[var(--el-text-color-secondary)]">
-        查看本租户全部活跃工单，审核自己员工的报工，并办理整单完工
-      </p>
-    </ContentWrap>
     <TeamLeaderWorkbenchPage
       leader-type="PRODUCTION"
       :show-leader-type-tabs="false"

@@ -31,6 +31,7 @@ public class MesProcessPoolReportAllocationAdjustmentAuditDO extends TenantBaseD
     public static final String SOURCE_MANUAL = "MANUAL";
     public static final String SOURCE_ORDER_CHANGE = "ORDER_CHANGE";
     public static final String SOURCE_SUBMISSION_REJECTED = "SUBMISSION_REJECTED";
+    public static final String SOURCE_QUANTITY_CORRECTION = "QUANTITY_CORRECTION";
 
     @TableId
     private Long id;

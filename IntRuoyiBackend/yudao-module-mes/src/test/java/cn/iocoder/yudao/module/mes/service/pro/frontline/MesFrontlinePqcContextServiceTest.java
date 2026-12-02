@@ -352,6 +352,7 @@ class MesFrontlinePqcContextServiceTest {
                 pieceDetailMapper, itemService, scopeMapper,
                 adminUserApi, eventService, pqcRecordMapper, signatureService, nonconformanceReviewService,
                 gxpAuditService);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "pqcCoverageService", mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class));
         var historyReader = mock(MesFrontlinePqcReviewHistoryReader.class);
         when(historyReader.read(any(), any(), any())).thenReturn(
                 new MesFrontlinePqcReviewHistoryReader.Projection("PENDING", List.of()));
@@ -383,6 +384,29 @@ class MesFrontlinePqcContextServiceTest {
         assertEquals(List.of(ROUTE_VERSION_ID, ROUTE_VERSION_ID, ROUTE_VERSION_ID),
                 result.stream().map(MesFrontlineActiveOrderCandidate::routeVersionId).toList());
         verify(pqcTaskMapper).selectActiveOrderIdsByTaskStatus(Set.of(5001L, 5002L, 5003L), "PENDING");
+    }
+
+    @Test
+    void listActiveOrdersProgressCountsConfirmedAndMissingTasksAndExcludesCancelled() {
+        prepareActiveOrderList(routeVersion());
+        var confirmed = MesPqcInspectionTaskDO.builder().id(1L).inspectionType("FIRST")
+                .taskStatus("CONFIRMED").build();
+        var submitted = MesPqcInspectionTaskDO.builder().id(2L).inspectionType("FIRST")
+                .taskStatus("SUBMITTED").build();
+        var pending = MesPqcInspectionTaskDO.builder().id(3L).inspectionType("FIRST")
+                .taskStatus("PENDING").build();
+        var cancelled = MesPqcInspectionTaskDO.builder().id(4L).inspectionType("FIRST")
+                .taskStatus("CANCELLED").build();
+        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID))
+                .thenReturn(List.of(confirmed, submitted, pending, cancelled));
+        var coverage = (cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService)
+                org.springframework.test.util.ReflectionTestUtils.getField(service, "pqcCoverageService");
+        when(coverage.missingExpectedPqcTaskIdentities(any(), eq(List.of(confirmed, submitted, pending))))
+                .thenReturn(List.of("missing"));
+        assertEquals(new BigDecimal("25.000000"), service.listActiveOrders().get(0).inspectionProgressPercent());
+
+        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of());
+        assertEquals(new BigDecimal("0.000000"), service.listActiveOrders().get(0).inspectionProgressPercent());
     }
 
     @Test
@@ -439,6 +463,7 @@ class MesFrontlinePqcContextServiceTest {
         when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(task));
         var candidate = service.listActiveOrders().get(0);
         assertTrue(candidate.readBlocked());
+        assertNull(candidate.inspectionProgressPercent());
         assertTrue(candidate.readBlockReason().contains("缺少冻结抽样证据"));
         assertTrue(candidate.readBlockReason().contains("7001"));
         assertNull(task.getInspectionSamplingPlanJson());

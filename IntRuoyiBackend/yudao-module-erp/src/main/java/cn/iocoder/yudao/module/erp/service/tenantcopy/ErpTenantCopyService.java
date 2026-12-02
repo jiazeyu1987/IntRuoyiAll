@@ -62,7 +62,8 @@ public class ErpTenantCopyService {
             TransactionTemplate transaction = new TransactionTemplate(transactionManager);
             transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
             transaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
-            transaction.setTimeout(600);
+            // Multi-million-row imports are atomic; allow an hour, with longer HTTP deadlines.
+            transaction.setTimeout(copy ? 3600 : 600);
             transaction.setReadOnly(!copy);
             return Objects.requireNonNull(transaction.execute(status -> execute(source, target, copy)));
         } finally {

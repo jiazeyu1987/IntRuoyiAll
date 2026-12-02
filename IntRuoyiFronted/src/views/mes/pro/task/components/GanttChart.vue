@@ -16,6 +16,7 @@ import {
   READABLE_SHIFT_COLUMN_WIDTH,
   READABLE_SHORT_TASK_HOURS,
   escapeGanttHtml,
+  buildGanttScheduleTooltipRows,
   getGanttWorkOrderProcessLabel,
   getGanttTaskDurationHours,
   normalizeGanttTasksForReadability
@@ -487,6 +488,7 @@ const initGantt = () => {
       <div class="gantt-readable-tooltip__title">${escapeGanttHtml(label)}</div>
       <div class="gantt-readable-tooltip__row"><span>工单编码</span><strong>${escapeGanttHtml(task.workOrderCode)}</strong></div>
       ${processRow}
+      ${buildGanttScheduleTooltipRows(task)}
     </div>`
   }
 

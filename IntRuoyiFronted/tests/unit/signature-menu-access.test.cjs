@@ -26,7 +26,7 @@ assert.equal(allowed(records, ['electronic_signature_admin'], new Set()), false)
 assert.equal(allowed(authorizations, ['audit_admin'], new Set([manage])), false)
 assert.equal(allowed(authorizations, ['electronic_signature_admin'], new Set([manage])), true)
 assert.equal(allowed(authorizations, ['electronic_signature_admin'], new Set()), false)
-assert.equal(allowed('/signature-governance/my-signature', ['tenant_admin'], new Set()), true)
+assert.equal(allowed('/signature-governance/my-signature', ['tenant_admin'], new Set()), false)
 const menus = [{ path: '/system', children: [
   { path: 'user' },
   { path: '/signature-governance', children: [
@@ -42,9 +42,9 @@ assert.equal(operatorMenus[0].children[1].children[0].path, 'signature-records')
 const noQueryMenus = filter(menus, ['operator'], new Set([manage]))
 assert.equal(noQueryMenus[0].children.length, 1, 'Hide the empty signature menu when record query is not granted')
 assert.equal(noQueryMenus[0].children[0].path, 'user', 'Keep unrelated menus')
-for (const tab of ['signature-records', 'authorizations', 'retention', 'periodic-review', 'csv-package', 'policy', 'my-signature']) {
+for (const tab of ['signature-records', 'authorizations', 'retention', 'periodic-review', 'csv-package', 'policy']) {
   assert.equal(allowed(`/signature-governance/${tab}`, ['tenant_admin'], new Set([manage, query])), true, tab)
-  if (tab !== 'my-signature' && tab !== 'signature-records') {
+  if (tab !== 'signature-records') {
     assert.equal(allowed(`/signature-governance/${tab}`, ['operator'], new Set([manage, query])), false, tab)
   }
 }
@@ -58,7 +58,6 @@ const legacyMenus = [{ path: '/system', children: [
 ] }]
 const filteredLegacyMenus = filter(legacyMenus, ['tenant_admin'], new Set([manage, query]))
 assert.equal(filteredLegacyMenus[0].children[0].path, 'overview', 'Other overview menus remain available')
-assert.equal(filteredLegacyMenus[0].children[1].children.length, 1)
-assert.equal(filteredLegacyMenus[0].children[1].children[0].path, 'my-signature')
+assert.equal(filteredLegacyMenus[0].children.length, 1, 'Remove the signature group when it only contains retired pages')
 assert.equal(legacyMenus[0].children[1].children.length, 3, 'Legacy filtering must not mutate routes')
 console.log('signature menu access: passed')

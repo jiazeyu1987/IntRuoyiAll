@@ -37,6 +37,10 @@ public class MesFrontlineActiveOrderRespVO {
     private String batchCode;
     @Schema(description = "生产数量", requiredMode = Schema.RequiredMode.REQUIRED, example = "125.5")
     private BigDecimal quantity;
+    @Schema(description = "订单生产进度（百分比）")
+    private BigDecimal productionProgressPercent;
+    @Schema(description = "订单检验进度（百分比）")
+    private BigDecimal inspectionProgressPercent;
     @Schema(description = "工艺路线编号")
     private Long routeId;
     @Schema(description = "工艺路线编码")

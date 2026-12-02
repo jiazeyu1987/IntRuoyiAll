@@ -20,6 +20,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_FIFO_ALLOCATED_FRAGMENT_LOCKED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_FIFO_CONTEXT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_FIFO_QUANTITY_INVALID;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_OUTPUT_BELOW_ALLOCATED_QUANTITY;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_FIFO_WORK_ORDER_PLANNED_START_TIME_DUPLICATE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_FIFO_WORK_ORDER_PLANNED_START_TIME_REQUIRED;
 
@@ -102,7 +103,8 @@ public class MesProcessPoolFifoAllocationService {
                 .map(MesProcessPoolFifoAllocationLineDO::getAllocatedQuantity)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         if (quantity.compareTo(allocated) < 0) {
-            throw exception(PRO_PROCESS_POOL_FIFO_ALLOCATED_FRAGMENT_LOCKED, fragmentId);
+            throw exception(PRO_PROCESS_POOL_OUTPUT_BELOW_ALLOCATED_QUANTITY,
+                    quantity.stripTrailingZeros().toPlainString(), allocated.stripTrailingZeros().toPlainString());
         }
     }
 

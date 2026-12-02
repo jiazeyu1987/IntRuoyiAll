@@ -1363,7 +1363,7 @@
             </template>
           </el-table-column>
           <el-table-column
-            v-if="isSubmissionColumnVisible('operation')"
+            v-if="isSubmissionColumnVisible('operation') && resolveRows(submissionList).some(hasSubmissionOperation)"
             label="操作"
             prop="operation"
             :width="
@@ -1850,6 +1850,7 @@
                 :loading="releaseApplicationSubmittingId === row.id"
                 :title="resolveActiveOrderReleaseApplyDisabledReason(row)"
                 v-if="!handoffReadOnly"
+                v-hasPermi="['mes:pro-process-pool-team-leader:release-apply']"
                 data-team-leader-active-order-release-apply
                 @click="submitActiveOrderReleaseApplication(row)"
               >
@@ -3737,6 +3738,13 @@
       :rules="correctionFormRules"
       label-position="top"
     >
+      <el-alert
+        v-if="correctionQuantityReduced"
+        title="调小完成数量后，原订单分配将清空，请在修改成功后重新分配。"
+        type="warning"
+        :closable="false"
+        show-icon
+      />
       <section
         v-if="
           correctionForm.correctionMode === 'PRODUCTION' &&
@@ -3749,8 +3757,8 @@
           <el-form-item label="完成数量" prop="outputQuantity">
             <el-input-number
               v-model="correctionForm.outputQuantity"
-              :min="0.001"
-              :precision="3"
+              :min="1"
+              :precision="0"
               :controls="false"
               class="team-leader-workbench__full-control"
               data-production-report-correction-output
@@ -3759,7 +3767,7 @@
           <el-form-item label="损耗合计">
             <el-input-number
               :model-value="correctionLossQuantity"
-              :precision="3"
+              :precision="0"
               :controls="false"
               disabled
               class="team-leader-workbench__full-control"
@@ -3772,7 +3780,7 @@
         class="team-leader-workbench__correction-section">
         <h3 class="team-leader-workbench__correction-title">{{ correctionForm.materialDetails.length ? '未分到物料的损耗' : '损耗明细' }}</h3>
         <el-form-item v-for="detail in correctionForm.lossDetails" :key="detail.reasonId" :label="detail.reasonName">
-          <el-input-number v-model="detail.quantity" :min="0" :precision="3" :controls="false"
+          <el-input-number v-model="detail.quantity" :min="0" :precision="0" :controls="false"
             :aria-label="detail.reasonName + '损耗数量'" />
         </el-form-item>
       </section>
@@ -5100,6 +5108,13 @@ const canRejectProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
   Boolean(row.id) &&
   !(row.reportAllocations || []).some((allocation) => allocation.released)
 
+const hasSubmissionOperation = (row: ProcessPoolTimelineEventVO) =>
+  // 非生产报工保留详情入口；生产报工的批准入口包含在可分配条件内。
+  !isProductionLeader.value ||
+  canCorrectSubmission(row) ||
+  canAllocateSubmission(row) ||
+  canRejectProductionSubmission(row)
+
 const formatSubmissionSourceEventIds = (row: ProcessPoolTimelineEventVO) => {
   const ids = [
     row.submittedEventId,
@@ -5320,6 +5335,10 @@ const correctionForm = reactive({
 })
 
 const correctionFormRef = ref()
+const correctionQuantityReduced = computed(() =>
+  correctionForm.correctionMode === 'PRODUCTION' &&
+  Number(correctionForm.outputQuantity) < Number(correctionEvent.value?.outputQuantity)
+)
 const correctionActiveMaterialKey = ref('')
 const correctionActiveDeviceKeys = reactive<Record<string, string>>({})
 const correctionFormRules = {
@@ -5912,8 +5931,7 @@ const resolveActiveOrderRowClassName = ({ row }: { row: TeamLeaderActiveOrderRes
 const canApplyActiveOrderRelease = (row: TeamLeaderActiveOrderRespVO) => {
   if (handoffReadOnly.value || row.readBlocked || row.abnormal) return false
   if (row.releaseApplicationStatus) return false
-  if (!row.formalProductionReviewComplete || row.releaseApplyBlockReason) return false
-  return true
+  return !row.releaseApplyBlockReason
 }
 
 const resolveActiveOrderReleaseApplyDisabledReason = (row: TeamLeaderActiveOrderRespVO) => {
@@ -5928,7 +5946,6 @@ const resolveActiveOrderReleaseApplyDisabledReason = (row: TeamLeaderActiveOrder
     return `已进入${formatActiveOrderReleaseStatus(row.releaseApplicationStatus)}`
   }
   if (row.releaseApplyBlockReason) return row.releaseApplyBlockReason
-  if (!row.formalProductionReviewComplete) return '生产复核未完成，请先在报工管理中完成工序复核和数量确认'
   return '确认完工并提交生产放行申请'
 }
 
@@ -9609,7 +9626,9 @@ const submitCorrection = async () => {
     if (!isCurrent()) return
     if (approvalEvent && !approvalInvalidation.isCurrent(approvalEvent.session.key)) return
     ElMessage.success(
-      isPqcCorrection ? 'PQC表单修改已提交，修改日志已记录' : '修改已提交，修改日志已记录'
+      isPqcCorrection ? 'PQC表单修改已提交，修改日志已记录'
+        : correctionQuantityReduced.value ? '数量已修改，原订单分配已清空，请重新分配'
+        : '修改已提交，修改日志已记录'
     )
     correctionVisible.value = false
     isCurrent = correctionGuard.capture()

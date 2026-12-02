@@ -26,7 +26,7 @@ class WorkbenchModuleSqlContractTest {
    var q=query();String c=sql(count.get(i),Map.of("q",q));assertTrue(c.contains("COUNT(DISTINCT CAST(CONVERT(r.task_key USING utf8mb4) AS BINARY))"));assertTrue(c.contains("THEN COUNT(CASE WHEN 1=1"));assertTrue(c.indexOf("COUNT(DISTINCT")<c.indexOf("system_profile_workbench_task_visibility"));assertFalse(c.contains(" IN (?)"));
    assertFalse(c.contains("SELECT CASE WHEN (SELECT"),"filtered counts must not repeat the business base");
    String all=sql(count.get(i),Map.of("q",q.partition(null)));
-   assertTrue(all.contains("COUNT(DISTINCT CAST(CONVERT(r.task_key USING utf8mb4) AS BINARY))"));assertTrue(all.contains("THEN COUNT(*) ELSE NULL END"));
+   assertTrue(all.contains("COUNT(DISTINCT CAST(CONVERT(r.task_key USING utf8mb4) AS BINARY))"));assertTrue(all.contains("v.removed_at IS NOT NULL"));
    assertFalse(all.contains("SELECT CASE WHEN (SELECT"));assertFalse(c.contains("AS due_group"));assertFalse(all.contains("AS due_group"));
    var args=new HashMap<String,Object>();args.put("q",q);args.put("fetchLimit",101);args.put("after",new ChunkCursor("FIXTURE","类别","来源","é","待处理",null,null,"row-😀"));String s=sql(chunk.get(i),args);
    assertTrue(s.contains("AS DATETIME(6)"));assertTrue(s.contains("CONVERT(r.row_order_key USING utf8mb4) AS BINARY) DESC"));assertTrue(s.contains("r.due_group ASC,r.due_sort ASC,r.created_sort DESC"));assertTrue(s.contains("NOT EXISTS"));assertTrue(s.contains("CONVERT(v.task_key USING utf8mb4)"));assertTrue(s.contains("LIMIT ?"));
@@ -109,7 +109,9 @@ class WorkbenchModuleSqlContractTest {
     String parsed=tenant.parserSingle(bound.getSql(),null);
     String context=statement+" / "+visibility+" / "+variant;
     assertEquals(bound.getParameterMappings().size(),parsed.chars().filter(c->c=='?').count(),context);
-    assertEquals(!"all".equals(visibility),parsed.contains("system_profile_workbench_task_visibility"),context);
+    assertTrue(parsed.contains("system_profile_workbench_task_visibility"),context);
+    assertEquals("all".equals(visibility),parsed.contains("v.removed_at IS NOT NULL"),context);
+    assertEquals("hidden".equals(visibility),parsed.contains("v.removed_at IS NULL"),context);
     if(!"all".equals(visibility)) {
      assertTrue(parsed.contains("v.user_id = ?"),context);
      assertTrue(parsed.contains("CONVERT( v.task_key USING utf8mb4 )"),context);
