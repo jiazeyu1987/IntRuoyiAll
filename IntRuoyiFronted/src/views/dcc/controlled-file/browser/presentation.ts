@@ -26,6 +26,7 @@ type BrowserRowReadableState = {
 }
 
 interface BrowserVersionSummarySource {
+  rejectedUploadApplicationId?: string | null
   versionNo?: string
   status?: string
   effectiveDate?: string | readonly number[] | null
@@ -86,7 +87,10 @@ export const getBrowserVersionSummary = (
     currentActiveVersionNo === String(version.versionNo || '').trim()
   let versionKindText = '版本属性未记录'
   let versionKindTagType: DccControlledFileTagType = 'info'
-  if (version.status === 'WORKING') {
+  if (version.rejectedUploadApplicationId != null) {
+    versionKindText = '上传申请已驳回'
+    versionKindTagType = 'danger'
+  } else if (version.status === 'WORKING') {
     versionKindText = '工作小版本'
     versionKindTagType = 'warning'
   } else if (version.status === 'CONTROLLED_PENDING_EFFECTIVE') {

@@ -1,5 +1,17 @@
 <template>
-  <ContentWrap>
+  <ContentWrap :class="{ 'restart-upload': restartUpload }" :body-style="restartUpload ? { padding: '16px' } : { padding: '10px' }">
+    <template v-if="restartUpload">
+      <h1 class="restart-upload__heading">受控文件提交</h1>
+      <nav class="restart-upload__tabs" aria-label="重新申请页签">
+        <button v-for="tab in restartTabs" :key="tab.value" type="button"
+          :class="{ 'is-active': restartTab === tab.value }" :aria-current="restartTab === tab.value ? 'page' : undefined"
+          @click="restartTab = tab.value">{{ tab.label }}</button>
+      </nav>
+      <el-alert class="restart-upload__rejection" type="error" :closable="false" show-icon
+        :title="restartSourceLoading ? '正在读取驳回意见' : restartSourceError || `驳回意见：${restartSource?.rejectReason || '原申请未记录驳回意见，请核对原审批记录'}`"
+        description="原申请、驳回意见和签名记录保留；请核对修改后重新提交，新一轮审批将重新开始。" />
+      <el-button v-if="restartSourceError" link type="primary" @click="loadRestartSource">重新读取原申请</el-button>
+    </template>
     <template v-if="!opened">
       <el-button v-if="file.status === 'WORKING'" type="primary" plain @click="open()">准备本次申请</el-button>
       <template v-else>
@@ -7,7 +19,9 @@
         <el-button type="primary" plain @click="open('REPLACEMENT')">发起换版变更</el-button>
       </template>
     </template>
-    <section v-else v-loading="loading" aria-label="本次文件申请">
+    <section v-else v-loading="loading" aria-label="本次文件申请" :class="{ 'restart-upload__workbench': restartUpload }">
+      <div :class="{ 'restart-upload__grid': restartUpload }">
+      <div :class="{ 'restart-upload__main': restartUpload }">
       <h3 v-if="selectedIntent">{{ selectedIntent === 'PARTIAL' ? '局部变更申请' : '换版变更申请' }}</h3>
       <el-alert v-if="error" :title="error" type="error" :closable="false" />
       <CustomApplicationMatrixEditor v-if="snapshot?.approvalSourceMode === 'APPLICATION_CUSTOM'"
@@ -17,10 +31,28 @@
       <el-alert v-if="snapshot && applicationSelectionError" :title="applicationSelectionError" type="warning" :closable="false" />
       <el-alert v-if="preparationBlockers.length" :title="'默认审批路线有待处理项；提交时将按本次会签部门重新校验：' + preparationBlockers.join('；')" type="warning" :closable="false" />
       <template v-if="snapshot">
+        <section v-if="restartUpload" v-show="restartTab === 'overview'" class="restart-upload__section">
+          <h2>提交范围</h2>
+          <slot name="restart-scope" :busy="busy || submitted || loading" :attributes="snapshot.actual" ></slot>
+          <details class="restart-upload__attributes">
+            <summary>申请属性：{{ restartAttributeSummary }} · 修改</summary>
+            <ProjectAttributesFields :model-value="snapshot.actual" :readonly="busy || submitted" @update:model-value="updateActual" />
+            <el-button :disabled="busy || submitted" link type="primary" @click="restoreAttributes">恢复草稿原始属性</el-button>
+          </details>
+        </section>
+        <section v-if="restartUpload" v-show="restartTab === 'overview'" class="restart-upload__section">
+          <h2>文件信息</h2>
+          <slot name="restart-information" :busy="busy || submitted || loading" ></slot>
+          <el-form label-width="96px" :disabled="busy || submitted">
+            <el-form-item label="申请说明"><el-input v-model="description" type="textarea" :rows="2" /></el-form-item>
+          </el-form>
+        </section>
+        <div v-show="!restartUpload || restartTab === 'overview' || restartTab === 'application'" :class="{ 'restart-upload__section': restartUpload }">
+        <h2 v-if="restartUpload">审批与下发</h2>
         <el-button v-if="canChangeWorkingType" data-testid="dcc-working-type-change-open" :disabled="busy || submitted || loading" @click="beginTypeChange">主动变更文件类型</el-button>
         <el-button v-if="newActionPreparationEligible && !preparedNewActionBaseline" :disabled="busy || submitted" @click="prepareNewActionBaseline">为本次升版准备审批配置</el-button>
         <el-alert v-if="preparedNewActionBaseline" :title="selectedIntent === 'REPLACEMENT' ? '本次换版审批配置已确认，将在提交正式变更时核验并保存。' : '本次新升版配置仅已预览，尚未保存；请明确保存本次申请草稿。'" type="info" :closable="false" />
-        <p
+        <p v-if="!restartUpload"
           >{{ file.sourceOriginalFileName || file.fileName || file.title }} ·
           {{ getDccVersionDisplayText(file.versionNo) }}</p
         >
@@ -80,6 +112,8 @@
             ></el-form-item
           >
         </el-form>
+        </div>
+        <template v-if="!restartUpload">
         <p>本次实际属性</p>
         <ProjectAttributesFields
           :model-value="snapshot.actual"
@@ -98,7 +132,8 @@
               readonly
             /> </el-collapse-item
         ></el-collapse>
-        <template v-if="initial">
+        </template>
+        <template v-if="initial && !restartUpload">
           <el-form-item label="初始申请说明"
             ><el-input v-model="description" type="textarea" :disabled="busy"
           /></el-form-item>
@@ -107,6 +142,18 @@
           >
         </template>
       </template>
+      <section v-if="restartUpload" v-show="restartTab === 'body'" class="restart-upload__section">
+        <h2>正文与附件</h2>
+        <slot name="restart-body" :busy="busy || submitted || loading" ></slot>
+      </section>
+      <section v-if="restartUpload && restartTab === 'application'" class="restart-upload__section">
+        <h2>原申请与审批</h2>
+        <slot name="restart-history" :source="restartSource" ></slot>
+      </section>
+      <section v-if="restartUpload && restartTab === 'relations'" class="restart-upload__section">
+        <h2>关联文件</h2>
+        <slot name="restart-relations" :busy="busy || submitted || loading" ></slot>
+      </section>
         <DccRevisionPanel
           v-if="!initial && revisionOptions"
           :key="idempotencyKey"
@@ -140,7 +187,33 @@
             >
           </template>
         </DccRevisionPanel>
+      </div>
+      <aside v-if="restartUpload" class="restart-upload__preview" aria-label="文件上传与预览">
+        <h2>文件上传与预览</h2>
+        <div class="restart-upload__file">
+          <Icon icon="ep:document" :size="30" />
+          <div><strong>{{ file.sourceOriginalFileName || file.fileName || file.title }}</strong>
+            <p>{{ (file.sourceOriginalFileName || file.fileName || file.title).split('.').pop()?.toUpperCase() }}</p></div>
+        </div>
+        <slot name="restart-preview" ></slot>
+      </aside>
+      </div>
+      <footer v-if="restartUpload" class="restart-upload__footer">
+        <el-button link type="primary" @click="restartChecksVisible = true">查看校验详情</el-button>
+        <div>
+          <el-button :disabled="busy || submitted || loading || !snapshot || !canEditSourceDraft || needsBaselinePreparation" @click="saveAttributes">保存申请草稿</el-button>
+          <el-button type="primary" :loading="busy" :disabled="loading || !canSubmit || !applicationFacts || submitted || restartSourceLoading || !!restartSourceError || !restartSource" @click="submitInitial">重新提交</el-button>
+        </div>
+      </footer>
     </section>
+    <el-dialog v-if="restartUpload" v-model="restartChecksVisible" title="提交前校验详情" width="min(680px, calc(100vw - 32px))" append-to-body>
+      <el-alert v-if="error" :title="error" type="error" :closable="false" />
+      <p>{{ restartSourceLoading ? '原申请读取中' : restartSourceError || (restartSource ? '已核对原驳回申请身份' : '尚未读取原驳回申请') }}</p>
+      <p>{{ loading ? '正在读取本次申请' : applicationSelectionError || '本次申请属性、部门、培训和生效方式已填写' }}</p>
+      <p>{{ canSubmit ? '工作稿允许提交；提交时将重新核验审批路线和附件清单。' : '工作稿尚不满足提交条件，请处理页面提示。' }}</p>
+      <p v-for="blocker in preparationBlockers" :key="blocker">{{ blocker }}</p>
+      <template #footer><el-button @click="restartChecksVisible = false">返回填写</el-button></template>
+    </el-dialog>
     <el-dialog v-model="typeChangeVisible" title="主动变更文件类型" width="760px" :close-on-click-modal="false" :close-on-press-escape="!typeChangeConfirming" :show-close="!typeChangeConfirming" @closed="cancelTypeChange">
       <el-alert v-if="typeChangeError" data-testid="dcc-working-type-change-error" :title="typeChangeError" type="error" :closable="false" />
       <p>仅变更本工作稿的已维护文件类型。原驳回记录保留；取消不改变草稿或其他已填内容。</p>
@@ -232,18 +305,51 @@ import ProtectedPdfViewer from '../view/index.vue'
 import { buildDccControlledFilePreviewSource, type OnlineFilePreviewSource } from '@/api/common/filePreview'
 import { formatControlledFileDateTime } from './presentation'
 
-const props = defineProps<{ file: ControlledFileVO; initialIntent?: RevisionIntent; initialIterationId?: string; initialOpen?: boolean }>()
+const props = defineProps<{ file: ControlledFileVO; initialIntent?: RevisionIntent; initialIterationId?: string; initialOpen?: boolean; restartUpload?: boolean }>()
 const emit = defineEmits<{ submitted: [fileId: string]; prepareBody: [targetVersion?: string, intent?: RevisionIntent] }>()
 const message = useMessage()
 const opened = ref(false),
   loading = ref(false),
   busy = ref(false),
   error = ref('')
+const restartTabs = [
+  { value: 'overview', label: '文件概览' }, { value: 'body', label: '正文与附件' },
+  { value: 'application', label: '申请与审批' }, { value: 'relations', label: '关联文件' }
+]
+const restartTab = ref('overview'), restartChecksVisible = ref(false)
+const restartSource = ref<ControlledFileVO>(), restartSourceLoading = ref(false), restartSourceError = ref('')
+let restartSourceGeneration = 0
+const loadRestartSource = async () => {
+  const token = ++restartSourceGeneration, file = props.file
+  restartSource.value = undefined; restartSourceLoading.value = true; restartSourceError.value = ''
+  try {
+    if (file.status !== 'WORKING' || file.changeType !== 'NEW' || !file.rejectedUploadApplicationId
+      || String(file.predecessorControlledFileId) !== String(file.rejectedUploadApplicationId))
+      throw new Error('本工作稿与原驳回上传申请身份不一致，请重新进入申请')
+    const source = await getControlledFile(file.rejectedUploadApplicationId)
+    if (token !== restartSourceGeneration || props.file !== file) return
+    if (String(source.id) !== String(file.rejectedUploadApplicationId) || String(source.masterId) !== String(file.masterId)
+      || String(source.dccProjectCodeId) !== String(file.dccProjectCodeId) || String(source.requesterId) !== String(file.requesterId)
+      || source.status !== 'REJECTED' || source.changeType !== 'NEW')
+      throw new Error('原驳回申请与本工作稿不一致，请重新读取正式申请')
+    restartSource.value = source
+  } catch (cause) {
+    if (token === restartSourceGeneration) restartSourceError.value = cause instanceof Error ? cause.message : String(cause)
+  } finally { if (token === restartSourceGeneration) restartSourceLoading.value = false }
+}
+watch(() => props.file, () => { if (props.restartUpload) void loadRestartSource() }, { immediate: true })
 type PanelSnapshot = AttributeSnapshot & Pick<Partial<WorkingApplicationAttributes>, 'approvalSourceMode' | 'applicationCustomMatrix' | 'applicationContextKey' | 'attributeRound' | 'applicationCustomMatrixDigest'>
 const isPublicMatrixExecution = (value: unknown) => value === 'PUBLIC_MATRIX_NATIVE_V1' || value === 'PUBLIC_MATRIX_NATIVE_V2'
 const snapshot = ref<PanelSnapshot>(),
   selectedApplicationFile = ref<ControlledFileVO>(),
   revisionOptions = ref<ControlledFileRevisionOptions>()
+const restartAttributeSummary = computed(() => {
+  const actual = snapshot.value?.actual
+  if (!actual) return '尚未读取'
+  if (actual.libraryScope) return actual.libraryScope === 'QMS' ? 'QMS 文件' : '通用文件'
+  const identity = (value?: string) => value === 'Y' ? '是' : value === 'N' ? '否' : value === 'NA' ? '不适用' : '未记录'
+  return `目标市场 ${actual.targetMarkets.join('、')} · 注册人 ${identity(actual.licenseHolder)} · 生产方 ${identity(actual.actualManufacturer)} · 文件转移 ${identity(actual.documentTransfer)}`
+})
 const preparationBlockers = ref<string[]>([])
 const effectiveMode = ref<WorkingApplicationSelection['effectiveMode']>(null), effectiveDate = ref<string | null>(null),
   needTraining = ref<boolean | undefined>(false),
@@ -275,6 +381,7 @@ let selectionGeneration = 0
 let generation = 0
 onBeforeUnmount(() => {
   generation++
+  restartSourceGeneration++
 })
 const working = computed(() => props.file.status === 'WORKING')
 const initial = computed(() => snapshot.value?.applicationType === 'UPLOAD')
@@ -1062,6 +1169,8 @@ const submitInitial = async () => {
   if (busy.value || submitted.value || !canSubmit.value) return
   const token = generation
   try {
+    if (props.restartUpload && (restartSourceLoading.value || restartSourceError.value || !restartSource.value))
+      throw new Error(restartSourceError.value || '原驳回申请尚未核对完成，请稍候再提交')
     if (!applicationFacts.value) throw new Error(applicationSelectionError.value)
     const payload = buildInitialCommand(
       description.value,
@@ -1116,3 +1225,72 @@ onMounted(async () => {
   if (props.initialIterationId && revisionOptions.value) await selectIteration(props.initialIterationId)
 })
 </script>
+<style scoped>
+.restart-upload {
+  --restart-accent: #008577;
+  --el-color-primary: var(--restart-accent);
+  margin-bottom: 0;
+  background: #f3f8fa;
+}
+.restart-upload :deep(.el-card__body) {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 130px);
+  min-height: 520px;
+  padding: 16px;
+}
+.restart-upload__heading { margin: 0 0 4px; font-size: 25px; font-weight: 700; }
+.restart-upload__tabs { display: flex; gap: 12px; border-bottom: 1px solid #dfe9ed; }
+.restart-upload__tabs button {
+  padding: 12px 16px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  font-size: 16px;
+  color: var(--el-text-color-primary);
+  cursor: pointer;
+}
+.restart-upload__tabs .is-active { border-bottom-color: var(--restart-accent); color: var(--restart-accent); font-weight: 600; }
+.restart-upload__tabs button:focus-visible { outline: 2px solid var(--restart-accent); outline-offset: -2px; }
+.restart-upload__rejection { flex-shrink: 0; margin: 10px 0; border: 1px solid #ffc2c2; border-left: 3px solid #f56c6c; }
+.restart-upload__workbench { display: flex; flex: 1; flex-direction: column; min-height: 0; gap: 12px; }
+.restart-upload__grid { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); gap: 12px; flex: 1; min-height: 0; }
+.restart-upload__main, .restart-upload__preview {
+  min-width: 0;
+  min-height: 0;
+  padding: 16px;
+  border: 1px solid #dfe9ed;
+  border-radius: 6px;
+  background: #fff;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.restart-upload h2 { margin: 0 0 12px; font-size: 18px; font-weight: 700; }
+.restart-upload__section { margin-bottom: 16px; }
+.restart-upload__section > h2 { padding: 6px 12px; background: #e8f0f4; border-radius: 4px; }
+.restart-upload__attributes { padding: 8px 12px; margin-top: 8px; border-radius: 4px; background: #f0f6f7; }
+.restart-upload__attributes summary { margin-bottom: 8px; cursor: pointer; color: var(--restart-accent); }
+.restart-upload__main :deep(.el-select) { width: 100%; }
+.restart-upload__main :deep(.el-form-item) { margin-bottom: 12px; }
+.restart-upload__preview { display: flex; flex-direction: column; gap: 12px; }
+.restart-upload__file { display: flex; align-items: center; gap: 12px; overflow-wrap: anywhere; }
+.restart-upload__file p { margin: 4px 0 0; color: var(--el-text-color-secondary); font-size: 12px; }
+.restart-upload__preview :deep(.protected-viewer-shell) { flex: 1; min-height: 400px; }
+.restart-upload__preview :deep(.onlyoffice-viewer-shell) { flex: 1; height: auto; min-height: 360px; }
+.restart-upload__footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 10px; border-top: 1px solid #dfe9ed; }
+.restart-upload__footer > div { display: flex; gap: 10px; }
+.restart-upload__footer :deep(.el-button + .el-button) { margin-left: 0; }
+@media (max-width: 1000px) {
+  .restart-upload :deep(.el-card__body) { height: auto; min-height: 0; }
+  .restart-upload__grid { grid-template-columns: minmax(0, 1fr); }
+  .restart-upload__main { overflow: visible; }
+  .restart-upload__preview { min-height: 500px; }
+  .restart-upload__footer { position: sticky; bottom: 0; padding: 12px 0; background: #f3f8fa; z-index: 2; }
+  .restart-upload__tabs { gap: 0; overflow-x: auto; }
+  .restart-upload__tabs button { flex-shrink: 0; padding: 10px; }
+}
+@media (max-width: 520px) {
+  .restart-upload__footer { align-items: stretch; flex-direction: column; }
+  .restart-upload__footer > div { justify-content: flex-end; }
+}
+</style>

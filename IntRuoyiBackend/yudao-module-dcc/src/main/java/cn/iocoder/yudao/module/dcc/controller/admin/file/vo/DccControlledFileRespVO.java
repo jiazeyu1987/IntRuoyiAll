@@ -132,6 +132,8 @@ public class DccControlledFileRespVO {
     private LocalDateTime approvedTime;
     private LocalDateTime publishedTime;
     private String changeType;
+    @com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING)
+    private Long rejectedUploadApplicationId;
     @com.fasterxml.jackson.annotation.JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     private LocalDateTime controlledTime;
     /** Original controlled import provenance, independent of historical control/effect dates. */
