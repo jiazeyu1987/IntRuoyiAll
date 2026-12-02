@@ -21,6 +21,7 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class MesMarketReleaseHandoverService {
+    @jakarta.annotation.Resource private MesProEdhrNonconformanceReviewService lifecycleFreezeGuard;
     private final MesMarketReleaseHandoverMapper handovers;
     private final MesMarketReleaseAccess access;
     private final MesProEdhrBatchExecutionVisibilityService visibility;
@@ -70,7 +71,7 @@ public class MesMarketReleaseHandoverService {
         boolean handover=pending && original && !current.active();
         var options=handover ? eligibleUsers().stream().filter(user -> !Objects.equals(user.id(),actor)).toList() : List.<UserOption>of();
         return new Context(batchId,task==null ? null : task.getId(),version(history),true,current.writable(),handover,
-                pending && current.original() && current.active(),current.currentUserName(),
+                pending && current.original() && current.active() && !isLifecycleHandover(history),current.currentUserName(),
                 pending ? "" : "该单尚无可办理的正式上市放行待办，或已完成、冻结、作废",
                 options,history);
     }
@@ -86,6 +87,17 @@ public class MesMarketReleaseHandoverService {
     }
 
     private Context change(Long batchId,Long recipient,String reason,String expectedVersion,String commandKey,boolean recall) {
+        return change(batchId,recipient,reason,expectedVersion,commandKey,recall,null);
+    }
+
+    /** Called only by the lifecycle service after validating and locking the personnel document. */
+    @Transactional(rollbackFor=Exception.class)
+    public void lifecycleHandover(Long batchId, Long taskId, Long previous, Long recipient, String reason) {
+        require(previous!=null && recipient!=null && !Objects.equals(previous,recipient),"交接人员无效");
+        change(batchId,recipient,reason,taskId.toString(),"LIFECYCLE_"+UUID.randomUUID(),false,previous);
+    }
+
+    private Context change(Long batchId,Long recipient,String reason,String expectedVersion,String commandKey,boolean recall,Long lifecyclePrevious) {
         require(reason!=null && !reason.isBlank() && reason.length()<=1000,"请填写有效的交接或回收原因");
         require(commandKey!=null && commandKey.matches("[A-Za-z0-9_-]{8,100}"),"操作请求编号无效");
         Long actor=actor(),tenant=TenantContextHolder.getRequiredTenantId();
@@ -102,9 +114,12 @@ public class MesMarketReleaseHandoverService {
                     && (recall || Objects.equals(replay.getRecipientUserId(),recipient)),"同一请求编号不能用于不同交接内容");
             return context(batchId);
         }
-        require(Objects.equals(version(history),expectedVersion),"交接状态已变化，请刷新后重试");
-        var ctx=context(batchId);
-        require(recall ? ctx.canRecall() : ctx.canHandover(),recall ? "当前用户不能回收该单" : "当前用户不能交接该单");
+        if(lifecyclePrevious==null) {
+            require(Objects.equals(version(history),expectedVersion),"交接状态已变化，请刷新后重试");
+            var ctx=context(batchId);
+            require(recall ? ctx.canRecall() : ctx.canHandover(),recall ? "当前用户不能回收该单" : "当前用户不能交接该单");
+        }
+        require(batch.getStatus()!=null && !Set.of(15,40,50,60).contains(batch.getStatus()),"批次已冻结、关闭或作废");
         var transaction=transactions.selectCurrentByBatchExecutionId(batchId);
         require(transaction==null || Objects.equals(transaction.getTenantId(),TenantContextHolder.getRequiredTenantId()),"放行事务租户归属不一致");
         require(transaction!=null && "PENDING_APPROVAL".equals(transaction.getReleaseStatus()),"放行已完成或状态已变化");
@@ -113,7 +128,17 @@ public class MesMarketReleaseHandoverService {
         require(task!=null,"正式上市放行待办不存在");
         task=tasks.selectByIdAndTenantForUpdate(task.getId(),tenant);
         require(task!=null && Set.of("TODO","DOING","OVERDUE").contains(task.getStatus()),"放行任务已完成或不再可办理");
-        Long original=prior==null ? actor : prior.getOriginalUserId();
+        if(lifecyclePrevious!=null) {
+            require(!Boolean.TRUE.equals(task.getOwnershipLocked())
+                    || MesEdhrLifecycleHandoverService.isFormalMarketReleaseTask(task),"任务所有权已锁定");
+            require(Objects.equals(task.getId().toString(),expectedVersion),"上市放行任务已变化，请刷新");
+            require(task.getBpmTaskId()==null || task.getBpmTaskId().isBlank(),"关联BPM任务必须同步交接");
+            lifecycleFreezeGuard.ensureWorkOrderNotFrozen(batch.getWorkOrderId(),"上市放行责任交接");
+            lifecycleFreezeGuard.ensureBatchNotFrozen(batchId,"上市放行责任交接");
+            require(MesProEdhrWorkTaskAuthorization.isAssignedOrCandidate(task,lifecyclePrevious),"任务归属已变化，请刷新");
+            require(prior==null || Objects.equals(access.get(batchId,lifecyclePrevious).currentUserId(),lifecyclePrevious),"上市放行责任已变化，请刷新");
+        }
+        Long original=lifecyclePrevious!=null ? lifecyclePrevious : prior==null ? actor : prior.getOriginalUserId();
         Long next=recall ? original : recipient;
         require(eligibleUsers().stream().anyMatch(user -> Objects.equals(user.id(),next)),"接收人不具备当前上市放行资格");
         var sourceOrigins=origins.selectListByBatchExecutionId(batchId);
@@ -151,7 +176,7 @@ public class MesMarketReleaseHandoverService {
         taskService.syncMarketReleaseHandoverEntitlements(task,original);
         audit(row,before,reason.trim(),commandKey,recall,batch);
 
-        return context(batchId);
+        return lifecyclePrevious==null ? context(batchId) : null;
     }
 
     private List<UserOption> eligibleUsers() {
@@ -174,6 +199,10 @@ public class MesMarketReleaseHandoverService {
     }
     private static String version(List<Row> rows) {
         return rows.isEmpty() ? "NONE" : rows.get(0).getId()+":"+(rows.get(0).getRecalledAt()==null ? "ACTIVE" : "RECALLED");
+    }
+    static boolean isLifecycleHandover(List<Row> rows) {
+        return !rows.isEmpty() && rows.get(0).getCommandKey()!=null
+                && rows.get(0).getCommandKey().startsWith("LIFECYCLE_");
     }
     private static Long actor() {
         Long actor=SecurityFrameworkUtils.getLoginUserId();require(actor!=null,"请先登录");return actor;

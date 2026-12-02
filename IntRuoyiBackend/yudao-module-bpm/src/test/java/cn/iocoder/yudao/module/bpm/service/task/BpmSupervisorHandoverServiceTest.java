@@ -114,6 +114,7 @@ class BpmSupervisorHandoverServiceTest extends BaseMockitoUnitTest {
         when(adminUserApi.getUser(1L)).thenReturn(new AdminUserRespDTO().setId(1L).setNickname("管理员"));
         when(candidateInvoker.calculateUsersByActivity(any(), anyString(), anyLong(), anyString(), any()))
                 .thenReturn(java.util.Set.of(20L));
+        when(handoverMapper.lockAccount(1L,10L)).thenReturn(new BpmSupervisorHandoverMapper.LifecycleAccount());
         service.handover(1L, request());
         var order = inOrder(taskService);
         order.verify(taskService).setVariableLocal("task-1", BpmSupervisorHandoverService.HANDOVER_VARIABLE, true);
@@ -121,6 +122,41 @@ class BpmSupervisorHandoverServiceTest extends BaseMockitoUnitTest {
         order.verify(taskService).setOwner("task-1", "10");
         order.verify(taskService).setAssignee("task-1", "20");
         verify(taskService, never()).complete(anyString());
+    }
+
+    private BpmSupervisorHandoverReqVO lifecycleRequest() {
+        var task = supervisorTask();
+        lenient().when(task.getId()).thenReturn("task-1");
+        lenient().when(task.getName()).thenReturn("批准");
+        when(adminUserApi.getUser(1L)).thenReturn(new AdminUserRespDTO().setId(1L));
+        when(candidateInvoker.calculateUsersByActivity(any(), anyString(), anyLong(), anyString(), any()))
+                .thenReturn(java.util.Set.of(20L));
+        when(handoverMapper.lockAccount(1L,10L)).thenReturn(new BpmSupervisorHandoverMapper.LifecycleAccount()
+                .setDocumentType("TRANSFER").setDocumentNo("T-01").setNickname("原主管"));
+        return request().setLifecycleDocumentType("TRANSFER").setLifecycleDocumentNo("T-01");
+    }
+
+    @Test void omittedDocumentRejectedBeforeAnyTaskMutation() {
+        var req = lifecycleRequest().setLifecycleDocumentType(null).setLifecycleDocumentNo(null);
+        assertThrows(ServiceException.class, () -> service.handover(1L, req));
+        verify(taskService, never()).setAssignee(any(),any());
+        verify(taskService, never()).setVariableLocal(any(),any(),any());
+    }
+
+    @Test void changedDocumentRejectedBeforeAnyTaskMutation() {
+        var req = lifecycleRequest().setLifecycleDocumentNo("old");
+        assertThrows(ServiceException.class, () -> service.handover(1L, req));
+        verify(taskService, never()).setAssignee(any(),any());
+    }
+
+    @Test void confirmedLifecycleTransferRecordsDocumentAndBothParticipants() {
+        var req = lifecycleRequest();
+        when(handoverMapper.record(1L, req,"批准","process-1","原主管","接任主管",1L)).thenReturn(1);
+        service.handover(1L,req);
+        var order = inOrder(handoverMapper,taskService);
+        order.verify(handoverMapper).lockAccount(1L,10L);
+        order.verify(taskService).setAssignee("task-1","20");
+        order.verify(handoverMapper).record(1L,req,"批准","process-1","原主管","接任主管",1L);
     }
 
     @Test void supervisorChangeCannotTransferAnotherEmployeesTask() {
@@ -145,6 +181,7 @@ class BpmSupervisorHandoverServiceTest extends BaseMockitoUnitTest {
         when(adminUserApi.getUser(1L)).thenReturn(new AdminUserRespDTO().setId(1L).setNickname("管理员"));
         when(adminUserApi.getDirectSupervisorRelation(30L)).thenReturn(new AdminUserDirectSupervisorRespDTO(1L, 30L, 20L, 2L));
         service.handover(1L, request().setApplicantUserId(30L));
+        verify(handoverMapper,never()).record(any(),any(),any(),any(),any(),any(),any());
         verify(taskService).setAssignee("task-1", "20");
         verify(taskService, never()).complete(anyString());
     }

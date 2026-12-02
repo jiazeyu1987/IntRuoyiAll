@@ -353,6 +353,9 @@ class MesFrontlinePqcContextServiceTest {
                 adminUserApi, eventService, pqcRecordMapper, signatureService, nonconformanceReviewService,
                 gxpAuditService);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "pqcCoverageService", mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "concessionProgressResolver",
+                new cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver(
+                        mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper.class)));
         var historyReader = mock(MesFrontlinePqcReviewHistoryReader.class);
         when(historyReader.read(any(), any(), any())).thenReturn(
                 new MesFrontlinePqcReviewHistoryReader.Projection("PENDING", List.of()));

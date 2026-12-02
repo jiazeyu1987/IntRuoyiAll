@@ -199,11 +199,11 @@ class MesActiveOrderHandoffLifecycleTest {
   var task=qaTask(92L);when(tasks.byIdentity(413L,"QA_REVIEW","NONCONFORMANCE_REVIEW",92L,92L)).thenReturn(task);stubClose(task,345L,92L);
   service.qaDisposed(review,413L,null,345L);
   var captured=ArgumentCaptor.forClass(MesActiveOrderHandoffTaskDO.class);verify(tasks).insert(captured.capture());
-  assertEquals("DONE",captured.getValue().getStatus());assertTrue(captured.getValue().getNotificationOnly());verifyNoInteractions(delivery);
+  assertEquals("DONE",captured.getValue().getStatus());assertTrue(captured.getValue().getNotificationOnly());verify(delivery).schedule(captured.getValue());
  }
  @org.junit.jupiter.params.ParameterizedTest
  @org.junit.jupiter.params.provider.ValueSource(strings={"concession_release","rework","void"})
- void qaOutcomePreservesFrozenLedgerWithoutInboxDelivery(String disposition) {
+ void qaOutcomeNotifiesOriginalFrozenRecipients(String disposition) {
   var review=disposedReview(disposition);var frozen=frozenNotice();
   Long successor=null;
   if("rework".equals(disposition)) {
@@ -224,7 +224,7 @@ class MesActiveOrderHandoffLifecycleTest {
   assertTrue(result.getReason().contains("NCR-91"));assertTrue(result.getReason().contains(review.getReviewOpinion()));
   assertTrue(result.getReason().contains(switch(disposition){case "concession_release"->"让步不代替PQC生产放行或上市批准";case "rework"->"原周期不得继续正常生产";default->"停止正常推进";}));
   assertEquals(1,created.stream().filter(t->"QA_DECISION_HANDOFF".equals(t.getTaskType())).count());
-  assertEquals("341,342,344",frozen.getCandidateUserSnapshot());verify(delivery,never()).schedule(result);
+  assertEquals("341,342,344",frozen.getCandidateUserSnapshot());verify(delivery).schedule(result);
   verify(owners,never()).productionEmployees(order); // Never recalculate the original frozen recipients.
   when(tasks.selectById(result.getId())).thenReturn(result);
   var context=service.navigationContext(result.getId(),342L);assertFalse(context.processable());
@@ -236,12 +236,12 @@ class MesActiveOrderHandoffLifecycleTest {
   var capture=ArgumentCaptor.forClass(MesActiveOrderHandoffTaskDO.class);verify(tasks,times(2)).insert(capture.capture());
   for(var t:capture.getAllValues())when(tasks.byIdentity(413L,t.getTaskType(),"NONCONFORMANCE_REVIEW",91L,91L)).thenReturn(t);
   service.qaDisposed(review,413L,null,345L);
-  verify(tasks,times(2)).insert(any(MesActiveOrderHandoffTaskDO.class));verifyNoInteractions(delivery);
+  verify(tasks,times(2)).insert(any(MesActiveOrderHandoffTaskDO.class));verify(delivery).schedule(argThat(t -> "NCR_DISPOSITION_NOTICE".equals(t.getTaskType())));
  }
- @Test void formalDispositionDoesNotDependOnInboxDelivery() {
+ @Test void formalDispositionQueuesReadOnlyOutcome() {
   var review=disposedReview("concession_release");frozenNotice();
   assertDoesNotThrow(()->service.qaDisposed(review,413L,null,345L));
-  verify(tasks,times(2)).insert(any(MesActiveOrderHandoffTaskDO.class));verifyNoInteractions(delivery);
+  verify(tasks,times(2)).insert(any(MesActiveOrderHandoffTaskDO.class));verify(delivery).schedule(argThat(t -> "NCR_DISPOSITION_NOTICE".equals(t.getTaskType())));
  }
  @Test void resultRejectsForeignFreezeSnapshotAndDoesNotAddDuplicateLeaderNotice() {
   var review=disposedReview("concession_release");var frozen=frozenNotice();frozen.setTenantId(2L);

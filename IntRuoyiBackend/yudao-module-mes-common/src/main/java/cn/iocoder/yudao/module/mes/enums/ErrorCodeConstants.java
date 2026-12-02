@@ -1274,7 +1274,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_PROCESS_POOL_SUBMISSION_REVIEW_SIGNATURE_REQUIRED = new ErrorCode(1_040_760_330,
             "生产组长复核必须提供本人电子签名密码：eventId={}");
     ErrorCode PRO_PROCESS_POOL_PQC_RECORD_REQUIRED = new ErrorCode(1_040_760_331,
-            "PQC 提交事件缺少可汇集的正式检验记录：eventId={}");
+            "本次 PQC 检验记录缺失、不完整或状态不正确，暂时无法继续。请联系 PQC 检验人员核对并处理后重试。");
     ErrorCode PRO_PROCESS_POOL_PQC_PROCESS_INSPECTION_ALREADY_AGGREGATED = new ErrorCode(1_040_760_332,
             "PQC 提交事件已汇集为过程检验记录，禁止重复汇集：eventId={}，reviewId={}");
     ErrorCode PRO_PROCESS_POOL_REVISION_REJECTED_REVIEW_REQUIRED = new ErrorCode(1_040_760_333,

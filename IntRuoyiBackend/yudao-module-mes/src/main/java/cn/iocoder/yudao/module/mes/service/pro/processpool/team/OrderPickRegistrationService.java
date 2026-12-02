@@ -63,16 +63,16 @@ public class OrderPickRegistrationService {
         Long documentId = null;
         String bill = null;
         if ("MANUAL".equals(command.mode)) {
-            if (command.reason == null || command.reason.isBlank() || command.reason.length()>500
+            if (command.reason != null && command.reason.length()>500
                     || command.paperNo != null && command.paperNo.length()>128
-                    || command.rows == null || command.rows.isEmpty()) throw invalid("请填写手工登记原因及领料明细");
+                    || command.rows == null || command.rows.isEmpty()) throw invalid("请填写有效的领料明细");
             var catalog = materials.list(order);
             Set<List<String>> keys = new HashSet<>();
             for (Entry entry: command.rows) {
                 if (entry == null || entry.lot == null || entry.lot.isBlank() || entry.lot.length()>128
                         || entry.quantity == null || entry.quantity.signum()<=0 || entry.quantity.scale()>6
                         || entry.quantity.compareTo(new BigDecimal("1000000000000"))>=0) throw invalid("批号或实领数量无效");
-                var m = catalog.stream().filter(x -> x.materialId().equals(entry.materialId) && !x.internalTransfer())
+                var m = catalog.stream().filter(x -> x.materialId().equals(entry.materialId))
                         .findFirst().orElseThrow(() -> invalid("所选物料不属于本工单需要领用的工序输入物料"));
                 if (!keys.add(List.of(m.code(),entry.lot.trim()))) throw invalid("同一物料的同一批号请合并为一行");
                 rows.add(new OrderPickSelection.Line(IdUtil.getSnowflakeNextId(),null,m.code(),

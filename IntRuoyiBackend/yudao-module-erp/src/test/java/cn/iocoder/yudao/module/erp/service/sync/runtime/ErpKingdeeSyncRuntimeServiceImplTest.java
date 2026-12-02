@@ -52,6 +52,45 @@ class ErpKingdeeSyncRuntimeServiceImplTest {
     }
 
     @Test
+    void pageSyncRunsInsideNotSupportedScopeWithSuspendedCallerTransaction() {
+        var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                "jdbc:h2:mem:erp_not_supported;DB_CLOSE_DELAY=-1", "sa", "");
+        var manager = new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource);
+        var outer = new org.springframework.transaction.support.TransactionTemplate(manager);
+        var suspended = new org.springframework.transaction.support.TransactionTemplate(manager);
+        suspended.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_NOT_SUPPORTED);
+        var command = buildCommand();
+        command.setPageTransactions(true);
+        command.setTargetCode("MO-001");
+        outer.executeWithoutResult(outerStatus -> {
+            suspended.executeWithoutResult(status -> {
+                org.junit.jupiter.api.Assertions.assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+                org.junit.jupiter.api.Assertions.assertTrue(org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive());
+                var result = runtimeService.executeSync(command,
+                        context -> ErpKingdeeSyncRunResult.success(null, 1, 0, 0, 0));
+                assertEquals(1, result.getCreatedCount());
+            });
+            org.junit.jupiter.api.Assertions.assertTrue(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+        });
+        org.mockito.Mockito.verifyNoInteractions(watermarkMapper);
+    }
+
+    @Test
+    void pageSyncStillRejectsAnActualTransactionBeforeLockingOrWriting() {
+        var manager = new org.springframework.jdbc.datasource.DataSourceTransactionManager(
+                new org.springframework.jdbc.datasource.DriverManagerDataSource("jdbc:h2:mem:erp_active_tx", "sa", ""));
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(manager);
+        var command = buildCommand();
+        command.setPageTransactions(true);
+        transaction.executeWithoutResult(status -> assertThrows(IllegalStateException.class,
+                () -> runtimeService.executeSync(command, context -> {
+                    org.junit.jupiter.api.Assertions.fail("Must not start sync inside an actual transaction");
+                    return null;
+                })));
+        org.mockito.Mockito.verifyNoInteractions(sourceLock, cancellation, runMapper, watermarkMapper);
+    }
+
+    @Test
     void handlerFractionalWatermarkCannotRoundForwardInDatabase() {
         var command = buildCommand();
         var end = LocalDateTime.of(2026, 11, 29, 2, 0, 0, 800_000_000);

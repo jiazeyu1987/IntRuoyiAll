@@ -56,6 +56,25 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
         { org.springframework.test.util.ReflectionTestUtils.setField(port, "packagingAccess", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPackagingLeaderAccess.class)); }
         org.springframework.test.util.ReflectionTestUtils.setField(port, "pqcCoverageService",
                 org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(port, "concessionProgressResolver",
+                new cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver(
+                        org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper.class)));
+    }
+
+    @Test
+    void completionProgressCountsExplicitConcessionWithoutConfirmingTask() {
+        readsLockedFormalSourcesAndReturnsDualHundred();
+        var task = MesPqcInspectionTaskDO.builder().id(301L).activeOrderId(10L).workOrderId(30L)
+                .routeId(40L).routeVersionId(41L).qaProcessId(901L).regulationVersionId(9902L)
+                .submittedEventId(601L).taskStatus("SUBMITTED").build();
+        when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(task));
+        var concessions = org.mockito.Mockito.mock(
+                cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver.class);
+        when(concessions.completedTaskIds(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn(java.util.Set.of(301L));
+        org.springframework.test.util.ReflectionTestUtils.setField(port, "concessionProgressResolver", concessions);
+        assertEquals(new BigDecimal("100.000000"), port.read(20L, order()).getInspectionProgressPercent());
+        assertEquals("SUBMITTED", task.getTaskStatus());
     }
 
     @Test

@@ -16,8 +16,9 @@ public class ErpKingdeeSyncRuntimeServiceImpl implements ErpKingdeeSyncRuntimeSe
 
     @Override
     public ErpKingdeeSyncRunResult executeSync(ErpKingdeeSyncCommand command, ErpKingdeeSyncTask task) {
-        if (command.isPageTransactions() && (TransactionSynchronizationManager.isActualTransactionActive()
-                || TransactionSynchronizationManager.isSynchronizationActive())) {
+        // NOT_SUPPORTED can keep an empty Spring synchronization scope after suspending
+        // the caller transaction. Only an actual transaction prevents independent page commits.
+        if (command.isPageTransactions() && TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("分页同步不能在已有数据库事务中启动");
         }
         String syncType = command.getSyncType().getType();

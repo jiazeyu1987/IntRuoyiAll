@@ -118,6 +118,9 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
     @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService pqcCoverageService;
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver concessionProgressResolver;
+
     private static final String PQC_INSPECTION_TASK_SOURCE_TYPE = "MES_PQC_INSPECTION_TASK";
     private static final String GXP_PQC_SUBMIT_OPERATION = "mes.pqc.submit";
     private static final String GXP_PQC_SOURCE_LOCATOR =
@@ -283,7 +286,8 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                 var effectiveTasks = tasks.stream()
                         .filter(task -> !PQC_TASK_STATUS_CANCELLED.equals(task.getTaskStatus())).toList();
                 int missing = pqcCoverageService.missingExpectedPqcTaskIdentities(activeOrder, effectiveTasks).size();
-                inspectionProgressPercent = calculateInspectionProgressPercent(effectiveTasks, missing);
+                inspectionProgressPercent = calculateInspectionProgressPercent(effectiveTasks, missing,
+                        concessionProgressResolver.completedTaskIds(activeOrder, effectiveTasks));
             } catch (ServiceException ex) {
                 if (!Objects.equals(ex.getCode(), PRO_PQC_QA_SOURCE_SNAPSHOT_REQUIRED.getCode())
                         && !Objects.equals(ex.getCode(), PRO_PQC_QA_SOURCE_SNAPSHOT_INVALID.getCode())

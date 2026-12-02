@@ -5,13 +5,23 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInsp
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
+import java.util.Set;
 
 public final class MesPqcInspectionProgress {
     private MesPqcInspectionProgress() {}
 
     public static BigDecimal calculateInspectionProgressPercent(List<MesPqcInspectionTaskDO> effectiveTasks, int missingCount) {
+        return calculateInspectionProgressPercent(effectiveTasks, missingCount, Set.of());
+    }
+
+    /** Completion is not a passing quality result or a production/market release decision. */
+    public static BigDecimal calculateInspectionProgressPercent(List<MesPqcInspectionTaskDO> effectiveTasks,
+                                                                int missingCount, Set<Long> concessionTaskIds) {
         long confirmed = effectiveTasks.stream()
-                .filter(task -> MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus()))
+                .filter(task -> MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus())
+                        || (MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED.equals(task.getTaskStatus())
+                            && task.getId() != null
+                            && concessionTaskIds.contains(task.getId())))
                 .count();
         int total = effectiveTasks.size() + missingCount;
         return total == 0 ? BigDecimal.ZERO.setScale(6) : BigDecimal.valueOf(confirmed)

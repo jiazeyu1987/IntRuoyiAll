@@ -246,8 +246,9 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
         assertEquals(0, new BigDecimal("10").compareTo(feedbackCaptor.getValue().getQualifiedQuantity()));
     }
 
-    @Test
-    void simulateCompletionShouldSubmitEveryConfiguredPqcTask() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void simulateCompletionShouldSubmitEveryConfiguredPqcTask(boolean stage1) {
         MesProcessPoolActiveOrderDO activeOrder = activeOrder();
         List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots = List.of(
                 processSnapshot(5001L, 6001L),
@@ -284,8 +285,10 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
         when(itemMapper.selectById(1001L)).thenReturn(material(1001L, "INPUT-001", "输入物料"));
         when(itemMapper.selectById(1002L)).thenReturn(material(1002L, "OUTPUT-001", "中间产物"));
         when(itemMapper.selectById(1003L)).thenReturn(material(1003L, "OUTPUT-002", "输出物料"));
+        if (!stage1) {
         when(materialBatchQueryService.listBatchCodes(9001L, "INPUT-001")).thenReturn(List.of("IN-LOT-001"));
         when(materialBatchQueryService.listBatchCodes(9001L, "OUTPUT-001")).thenReturn(List.of("IN-LOT-002"));
+        }
         when(processDeviceMapper.selectList(any())).thenReturn(List.of(
                 processDevice(12L, 702L), processDevice(11L, 701L)));
         when(deviceMapper.selectById(701L)).thenReturn(device(701L, "DEVICE-001", "第一台设备"));
@@ -323,10 +326,10 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
         when(pqcPieceDetailMapper.selectListByTaskId(8301L)).thenReturn(List.of());
         when(pqcPieceDetailMapper.selectListByTaskId(8302L)).thenReturn(List.of());
         when(pqcPieceDetailMapper.insertBatch(any(List.class))).thenReturn(Boolean.TRUE);
-        when(pqcInspectionTaskMapper.updateSubmittedIfPending(8301L, 1, "SIMULATED:8301:1:scrapQuantity:1:inspectionResult:SUCCESS",
+        when(pqcInspectionTaskMapper.updateSubmittedIfPending(8301L, 1, cn.hutool.crypto.digest.DigestUtil.sha256Hex("SIMULATED:8301:1:scrapQuantity:1:inspectionResult:SUCCESS"),
                 MesPqcInspectionTaskDO.TASK_STATUS_PENDING, MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED))
                 .thenReturn(1);
-        when(pqcInspectionTaskMapper.updateSubmittedIfPending(8302L, 1, "SIMULATED:8302:1:scrapQuantity:1:inspectionResult:SUCCESS",
+        when(pqcInspectionTaskMapper.updateSubmittedIfPending(8302L, 1, cn.hutool.crypto.digest.DigestUtil.sha256Hex("SIMULATED:8302:1:scrapQuantity:1:inspectionResult:SUCCESS"),
                 MesPqcInspectionTaskDO.TASK_STATUS_PENDING, MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED))
                 .thenReturn(1);
         when(processPoolEventService.createPqcInspectionEvent(any())).thenReturn(8001L, 8002L);
@@ -336,7 +339,11 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
                 .thenReturn(List.of(confirmedPqcTask, secondConfirmedPqcTask),
                         List.of(confirmedPqcTask, secondConfirmedPqcTask));
 
-        MesTeamLeaderActiveOrderSimulationResult result = service.simulateActiveOrderCompletion(3001L, 8101L);
+        if (stage1) {
+            when(pqcInspectionTaskMapper.updateConfirmedIfSubmitted(any(), any(), any())).thenReturn(1);
+        }
+        MesTeamLeaderActiveOrderSimulationResult result = service.simulateActiveOrderCompletion(3001L, 8101L,
+                stage1 ? "STAGE1" : null, stage1 ? "NO-PICK-P1" : null);
 
         assertEquals(8101L, result.getActiveOrderId());
         assertEquals(2, result.getProductionSubmitCount());
@@ -369,8 +376,14 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
                 .allMatch(req -> req.getRawPayload().contains("\"direction\":\"OUTPUT\"")));
         assertTrue(productionCaptor.getAllValues().stream()
                 .allMatch(req -> req.getRawPayload().contains("\"outputQuantity\":200.000000")));
-        assertTrue(productionCaptor.getAllValues().stream()
-                .anyMatch(req -> req.getRawPayload().contains("IN-LOT-001")));
+        if (stage1) {
+            org.mockito.Mockito.verifyNoInteractions(materialBatchQueryService);
+            assertTrue(productionCaptor.getAllValues().stream()
+                    .allMatch(req -> req.getRawPayload().contains("\"batchCodes\":[]")));
+        } else {
+            assertTrue(productionCaptor.getAllValues().stream()
+                    .anyMatch(req -> req.getRawPayload().contains("IN-LOT-001")));
+        }
         assertEquals(List.of(701L, 701L), productionCaptor.getAllValues().stream()
                 .map(MesProcessPoolCreateEventReqDTO::getDeviceId).toList());
         assertEquals(List.of(801L, 802L), productionCaptor.getAllValues().stream()
@@ -438,10 +451,12 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
                 .map(MesProcessPoolSubmissionReviewDO::getReviewSignatureId).toList());
         org.mockito.Mockito.verify(signatureService, org.mockito.Mockito.times(2))
                 .recordStage1SimulationSignature(3001L,
-                        MesProBatchRecordExecutionSignatureService.ACTION_PRODUCTION_SUBMIT, 8101L, null, null);
+                        MesProBatchRecordExecutionSignatureService.ACTION_PRODUCTION_SUBMIT, 8101L,
+                        stage1 ? "STAGE1" : null, stage1 ? "NO-PICK-P1" : null);
         org.mockito.Mockito.verify(signatureService, org.mockito.Mockito.times(2))
                 .recordStage1SimulationSignature(3001L,
-                        MesProBatchRecordExecutionSignatureService.ACTION_PQC_SUBMIT, 8101L, null, null);
+                        MesProBatchRecordExecutionSignatureService.ACTION_PQC_SUBMIT, 8101L,
+                        stage1 ? "STAGE1" : null, stage1 ? "NO-PICK-P1" : null);
         org.mockito.Mockito.verify(signatureService, org.mockito.Mockito.times(4))
                 .recordStage1SimulationSignature(any(),
                         org.mockito.Mockito.eq(MesProBatchRecordExecutionSignatureService.ACTION_TEAM_LEADER_REVIEW),
@@ -459,7 +474,8 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
                 allocationUpdateCaptor.getAllValues().stream()
                         .filter(allocation -> allocation.getReviewId() != null)
                         .toList();
-        assertEquals(2, linkedAllocationUpdates.size());
+        assertEquals(2, linkedAllocationUpdates.stream()
+                .map(MesProcessPoolReportAllocationDO::getEventId).distinct().count());
         assertTrue(linkedAllocationUpdates.stream().allMatch(allocation ->
                 allocation.getConfirmedAt() != null
                         && allocation.getConfirmedAt().equals(
@@ -515,7 +531,7 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
                         "第一台PQC设备", "PQC-NO-001", true, 1))));
         when(pqcPieceDetailMapper.selectListByTaskId(8301L)).thenReturn(List.of());
         when(pqcPieceDetailMapper.insertBatch(any(List.class))).thenReturn(Boolean.TRUE);
-        when(pqcInspectionTaskMapper.updateSubmittedIfPending(8301L, 1, "SIMULATED:8301:1:scrapQuantity:1:inspectionResult:SUCCESS",
+        when(pqcInspectionTaskMapper.updateSubmittedIfPending(8301L, 1, cn.hutool.crypto.digest.DigestUtil.sha256Hex("SIMULATED:8301:1:scrapQuantity:1:inspectionResult:SUCCESS"),
                 MesPqcInspectionTaskDO.TASK_STATUS_PENDING, MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED))
                 .thenReturn(1);
         when(pqcInspectionTaskMapper.updateConfirmedIfSubmitted(8301L,
@@ -657,7 +673,7 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> payload = org.springframework.test.util.ReflectionTestUtils.invokeMethod(service,
                 "buildSimulationMaterialPayload", activeOrder, routeVersion,
-                processSnapshot(5001L, 6001L), BigDecimal.ONE, null, List.of());
+                processSnapshot(5001L, 6001L), BigDecimal.ONE, null, List.of(), false);
 
         assertTrue(String.valueOf(payload.get("inputMaterialDetails")).contains("placeholderMaterial=true"));
         verify(materialBatchQueryService, never()).listBatchCodes(any(), any());

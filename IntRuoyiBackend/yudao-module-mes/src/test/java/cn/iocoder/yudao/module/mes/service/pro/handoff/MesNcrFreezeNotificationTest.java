@@ -73,14 +73,14 @@ class MesNcrFreezeNotificationTest extends MesActiveOrderHandoffLifecycleTest {
         assertEquals("DONE",notice.getStatus());assertTrue(notice.getNotificationOnly());assertEquals("341",notice.getCandidateUserSnapshot());
         assertTrue(notice.getActionUrl().startsWith("/user/profile?"));assertTrue(notice.getActionUrl().endsWith("tab=notifyMessage"));
         assertEquals("SYSTEM_USER",JsonUtils.parseTree(notice.getResponsibilitySnapshotJson()).path("identityDomain").asText());
-        assertNull(notice.getDueTime());verifyNoInteractions(delivery);
+        assertNull(notice.getDueTime());verify(delivery).schedule(notice);
         when(tasks.byIdentity(413L,"NCR_FREEZE_NOTICE","NONCONFORMANCE_REVIEW",91L,91L)).thenReturn(notice);
         order.setLeaderUserId(349L);service.ncrFrozen(review,343L);
-        verify(tasks,times(1)).insert(any(MesActiveOrderHandoffTaskDO.class));verifyNoInteractions(delivery);
+        verify(tasks,times(1)).insert(any(MesActiveOrderHandoffTaskDO.class));verifyNoMoreInteractions(delivery);
     }
-    @Test void frozenLedgerDoesNotRequireInboxAndCannotBeTodo() {
+    @Test void frozenLedgerQueuesNoticeAndCannotBeTodo() {
         assertDoesNotThrow(()->service.ncrFrozen(review,343L));
-        verifyNoInteractions(delivery);
+        verify(delivery).schedule(any());
         var capture=ArgumentCaptor.forClass(MesActiveOrderHandoffTaskDO.class);verify(tasks).insert(capture.capture());
         capture.getValue().setStatus("TODO");assertThrows(RuntimeException.class,()->MesActiveOrderHandoffContract.validate(capture.getValue()));
     }

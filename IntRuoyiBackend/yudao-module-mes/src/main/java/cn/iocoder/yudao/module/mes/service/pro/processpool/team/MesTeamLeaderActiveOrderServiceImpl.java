@@ -264,6 +264,9 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
     private final MesPqcInspectionTaskMapper pqcInspectionTaskMapper;
     @Resource
     private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService pqcCoverageService;
+
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver concessionProgressResolver;
     private final MesWorkOrderAbnormalStateService abnormalStateService;
     private final MesProcessPoolActiveOrderReleaseApplicationMapper releaseApplicationMapper;
     private final DccProjectCodeMapper dccProjectCodeMapper;
@@ -3648,7 +3651,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                         .getOrDefault(activeOrder.getWorkOrderId(), List.of());
                 progressByActiveOrderId.put(activeOrder.getId(), new ActiveOrderProgress(
                         productionProgressPercent,
-                        calculateInspectionProgressPercent(pqcTasks, pqcCoverageService.missingExpectedPqcTaskIdentities(activeOrder, pqcTasks).size()),
+                        calculateInspectionProgressPercent(pqcTasks, pqcCoverageService.missingExpectedPqcTaskIdentities(activeOrder, pqcTasks).size(),
+                                concessionProgressResolver.completedTaskIds(activeOrder, pqcTasks)),
                         hasFormalProductionReview(activeOrder, snapshots, completions),
                         processRemainingQuantities,
                         quantityConflictProcessCount > 0,
@@ -3700,10 +3704,12 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             JSONObject reading = readings.getJSONObject(index);
             String status = reading.getString("parameterStatus");
             if (status != null && !status.isBlank() && !"NORMAL".equals(status)) return true;
-            BigDecimal value = reading.getBigDecimal("value");
-            if (value == null) continue;
             BigDecimal lower = reading.getBigDecimal("lowerLimit");
             BigDecimal upper = reading.getBigDecimal("upperLimit");
+            // 无数值上下限的文字参数只检查已保存状态，不将文字值转换成数字。
+            if (lower == null && upper == null) continue;
+            BigDecimal value = reading.getBigDecimal("value");
+            if (value == null) continue;
             if ((lower != null && value.compareTo(lower) < 0)
                     || (upper != null && value.compareTo(upper) > 0)) return true;
         }

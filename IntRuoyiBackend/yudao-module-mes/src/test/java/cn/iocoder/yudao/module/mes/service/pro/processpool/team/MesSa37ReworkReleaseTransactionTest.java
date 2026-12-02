@@ -109,6 +109,7 @@ class MesSa37ReworkReleaseTransactionTest {
                 mock(MesReportAllocationReleaseStateService.class),new MesTeamLeaderOrderProcessTargetService(snapshots),
                 mock(MesReportAllocationQuantityFragmentService.class),aggregation,mock(MesProductionReportManagementSummaryService.class));
         progress=new MesTeamLeaderActiveOrderCompletionProgressPortImpl(snapshots,allocations,tasks,events);
+        ReflectionTestUtils.setField(progress,"reviewMapper",reviews);
         var pqcCoverage=mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class);
         when(pqcCoverage.missingExpectedPqcTaskIdentities(any(),any())).thenAnswer(call -> {
             List<MesPqcInspectionTaskDO> actualTasks=call.getArgument(1);
@@ -241,10 +242,10 @@ class MesSa37ReworkReleaseTransactionTest {
             assertTrue(progress.read(20L,orders.selectById(next)).isDoubleComplete());
             var completion=completions.selectListByWorkOrderIds(List.of(30L)).get(0);
             completion.setSourceAllocationIdsJson("[201]");completions.updateById(completion);
-            var mismatch=assertThrows(ServiceException.class, () -> backfill.prepare(20L,orders.selectById(next),
+            var mismatch=assertThrows(cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException.class, () -> backfill.prepare(20L,orders.selectById(next),
                     new MesTeamLeaderActiveOrderCompletionCommand().setConfirmNoReplenishmentInfo(true)));
-            assertEquals(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING.getCode(),mismatch.getCode());
-            assertTrue(mismatch.getMessage().contains("PRODUCTION_COMPLETION_SOURCE_ALLOCATIONS"));
+            assertTrue(mismatch.getMessage().contains("报工数量分配明细与当前订单不一致"));
+            assertEquals("PRODUCTION_COMPLETION_SOURCE_ALLOCATIONS", mismatch.getFailure().getBlockers().get(0).getFieldCode());
             aggregation.reconcileAffectedAllocations(events.selectById(401L),List.of(restored));
             var result=application.apply(20L,new MesTeamLeaderActiveOrderReleaseApplyCommand().setActiveOrderId(next)
                     .setIdempotencyKey("sa37-release").setConfirmNoReplenishmentInfo(true));

@@ -54,7 +54,7 @@ class MesDeviationWorkbenchCategoryTest {
         assertTrue(s.contains("未关联批次（按生产订单办理）"));
         assertTrue(s.contains("task_type IN ('DEVIATION_RECEIVE','DEVIATION_CORRECT','DEVIATION_VERIFY'"));
     }
-    @Test void frontlineSubmissionReviewsNeverEnterWorkbenchCountListIdentityOrExport() throws Exception {
+    @Test void personalDutiesIncludeInitialAndReviewWorkButExcludeNoticesAcrossAllReads() throws Exception {
         var c = sql();
         var p = new HashMap<String, Object>();
         p.put("q", query()); p.put("id", 13L); p.put("after", null); p.put("fetchLimit", 101);
@@ -65,7 +65,7 @@ class MesDeviationWorkbenchCategoryTest {
                 + UUID.randomUUID() + ";MODE=MySQL", "sa", "")) {
             try (var st = db.createStatement()) {
                 st.execute("CREATE TABLE duties(task_type VARCHAR(64))");
-                for (String type : List.of("PRODUCTION_REVIEW", "PQC_REVIEW", "PRODUCTION_RETURN",
+                for (String type : List.of("PRODUCTION_HANDOFF", "PQC_HANDOFF", "NCR_FREEZE_NOTICE", "NCR_DISPOSITION_NOTICE", "PRODUCTION_REVIEW", "PQC_REVIEW", "PRODUCTION_RETURN",
                         "PQC_RETURN", "QA_REVIEW", "QA_DECISION_HANDOFF")) {
                     st.execute("INSERT INTO duties VALUES ('" + type + "')");
                 }
@@ -80,7 +80,12 @@ class MesDeviationWorkbenchCategoryTest {
                     try (var rows = st.executeQuery("SELECT task_type FROM duties h WHERE " + eligibility.group())) {
                         while (rows.next()) visible.add(rows.getString(1));
                     }
-                    assertEquals(Set.of("PRODUCTION_RETURN", "PQC_RETURN", "QA_REVIEW", "QA_DECISION_HANDOFF"),
+                    assertFalse(sql.contains("$.activeOrderJoin"), statement);
+                    assertTrue(sql.contains("h.status='TODO' AND h.notification_only=0"), statement);
+                    assertTrue(sql.contains("ao.active_status='ACTIVE'"), statement);
+                    assertTrue(sql.contains("pt.task_status='PENDING'"), statement);
+                    if (!statement.endsWith("exportHandoff")) assertTrue(sql.contains("FIND_IN_SET(?,h.candidate_user_snapshot)>0"), statement);
+                    assertEquals(Set.of("PRODUCTION_HANDOFF", "PQC_HANDOFF", "PRODUCTION_REVIEW", "PQC_REVIEW", "PRODUCTION_RETURN", "PQC_RETURN", "QA_REVIEW", "QA_DECISION_HANDOFF"),
                             visible, statement);
                 }
             }
