@@ -830,6 +830,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
                 }
             }
         }
+        if (category == Category.PARAMETER) describeParameters(facts, snapshot);
         if (category == Category.PERSON) {
             facts.addAll(readFormalPqcPersonFacts(snapshot, targetTenantId, targetActiveOrderId, targetWorkOrderId,
                     targetRouteId, routeVersionId));
@@ -838,6 +839,34 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
         if (category == Category.PERSON) facts.addAll(readReviewAndReleasePersonFacts(batch, frozenReviews));
         if (category == Category.EQUIPMENT) facts.addAll(readPqcEquipmentFacts(batch));
         return facts;
+    }
+
+    private void describeParameters(List<Fact> facts, JSONObject snapshot) {
+        for (Fact fact : facts) {
+            CatalogItem item = fact.item();
+            Map<String, String> identity = item.getQualifiers();
+            List<JSONObject> processes = snapshotRows(snapshot.get("snapshots")).stream()
+                    .filter(row -> Objects.equals(row.getString("routeProcessId"), identity.get("routeProcessId"))
+                            && Objects.equals(row.getString("processId"), identity.get("processId"))).toList();
+            if (processes.size() != 1) throw sourceConflict("参数所属正式工序快照不唯一");
+            JSONObject process = processes.get(0);
+            String processName = process.getString("processNameSnapshot");
+            String parameterName = null;
+            String definitions = process.getString("parameterSnapshotJson");
+            if (StrUtil.isNotBlank(definitions)) {
+                List<JSONObject> matches = readParameterArray(JSON.parse(definitions), "正式参数定义").stream()
+                        .filter(row -> Objects.equals("PARAMETER:" + row.getString("parameterCode"), item.getEvidenceKey())
+                                && Objects.equals(row.getString("deviceId"), identity.get("deviceId"))
+                                && Objects.equals(row.getString("routeProcessId"), identity.get("routeProcessId"))
+                                && Objects.equals(row.getString("processId"), identity.get("processId"))).toList();
+                if (matches.size() != 1) throw sourceConflict("参数定义与正式工序或设备不一致");
+                parameterName = matches.get(0).getString("parameterName");
+            }
+            // Missing historical names are explicit; never infer names from a current configuration.
+            item.setLabel((StrUtil.isBlank(processName) ? "工序名称未记录" : processName) + " · "
+                    + (StrUtil.isBlank(parameterName) ? "参数名称未记录" : parameterName)
+                    + " [" + item.getEvidenceKey().substring("PARAMETER:".length()) + "]");
+        }
     }
 
     private List<JSONObject> readParameterArray(Object raw, String sourceName) {

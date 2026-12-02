@@ -97,6 +97,24 @@ class PermissionCommandReceiptBehaviorTest {
         assertThrows(IllegalStateException.class, () -> PermissionCommandProtocol.validateKey("a".repeat(1025)));
     }
 
+    @Test void commonMenuCommandRecordsTenantIdentityAndReplaysWithoutAnotherLog() {
+        var op = "system.permission.tenant-common-menu.assign";
+        var previous = Map.<String,Object>of("tenantId","91","menuIds",List.of());
+        var current = Map.<String,Object>of("tenantId","91","menuIds",List.of("1200","1221"));
+        var command = protocol.begin(op,91L,"全员开放审批入口","common-key",current);
+        protocol.finish(command, previous, current);
+        var log = ArgumentCaptor.forClass(OperateLogDO.class);
+        verify(logs).insert(log.capture());
+        assertEquals("SYSTEM_TENANT:91", command.receipt().getSubjectId());
+        assertEquals("租户通用权限分配",log.getValue().getSubType());
+        assertTrue(log.getValue().getExtra().contains("1200"));
+        when(receipts.selectForUpdate(eq(91L),eq(op),any())).thenReturn(command.receipt());
+        assertTrue(protocol.begin(op,91L,"全员开放审批入口","common-key",current).replayed());
+        verify(logs,times(1)).insert(any(OperateLogDO.class));
+        assertThrows(IllegalStateException.class, () -> protocol.begin(op,91L,"other","common-key",
+                Map.of("tenantId","92","menuIds",List.of())));
+    }
+
     @Test void missingTenantOrFailedLogCannotReturnSuccess() {
         when(receipts.lockTenant(91L)).thenReturn(null);
         assertThrows(IllegalStateException.class, () -> protocol.begin(OP, 12L, "reason", "key", after));

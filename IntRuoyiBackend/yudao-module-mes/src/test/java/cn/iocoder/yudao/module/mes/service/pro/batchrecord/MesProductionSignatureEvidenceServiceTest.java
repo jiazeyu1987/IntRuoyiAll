@@ -98,9 +98,22 @@ class MesProductionSignatureEvidenceServiceTest {
         verify(signatures, times(4)).verifyEvidence(1101L);
     }
 
-    @Test void simulationOnAnotherWorkOrderIsRejected() {
+    @Test void simulationOnAnyWorkOrderWithMatchingEvidenceIsAccepted() {
         simulationFixture();
-        var workOrder = new MesProWorkOrderDO(); workOrder.setTenantId(1L); workOrder.setCode("REAL-WO");
+        var workOrder = new MesProWorkOrderDO(); workOrder.setTenantId(1L); workOrder.setCode("881MO104677");
+        when(workOrders.selectById(30L)).thenReturn(workOrder);
+        assertTrue(service.isValidForEvent(event));
+    }
+
+    @Test void simulationWithMissingWorkOrderIsRejected() {
+        simulationFixture();
+        when(workOrders.selectById(30L)).thenReturn(null);
+        assertThrows(ServiceException.class, () -> service.isValidForEvent(event));
+    }
+
+    @Test void simulationWithCrossTenantWorkOrderIsRejected() {
+        simulationFixture();
+        var workOrder = new MesProWorkOrderDO(); workOrder.setTenantId(2L);
         when(workOrders.selectById(30L)).thenReturn(workOrder);
         assertThrows(ServiceException.class, () -> service.isValidForEvent(event));
     }

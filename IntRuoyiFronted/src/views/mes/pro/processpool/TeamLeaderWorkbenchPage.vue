@@ -2012,13 +2012,13 @@
     <el-alert
       v-if="releaseApplicationErrorMessage"
       class="mt-12px"
-      title="生产放行申请未完成"
+      title="完工及生产放行申请未完成"
       type="error"
       :closable="false"
       show-icon
       data-team-leader-active-order-release-error
     >
-      <p>{{ releaseApplicationErrorOrder?.workOrderCode }}：{{ releaseApplicationErrorMessage }}</p>
+      <p>{{ releaseApplicationErrorMessage }}</p>
     </el-alert>
     <el-alert
       v-if="releaseApplicationBlockers.length"
@@ -2040,12 +2040,9 @@
           effect="plain"
           data-team-leader-active-order-release-blocker-type
         >
-          {{ blocker.blockerType }}
+          待处理
         </el-tag>
         <span> {{ blocker.reason }}；{{ blocker.suggestion }}</span>
-        <span data-team-leader-active-order-release-blocker-locator>
-          ；{{ resolveActiveOrderReleaseBlockerLocator(blocker) }}
-        </span>
       </div>
     </el-alert>
     <el-alert
@@ -4110,6 +4107,8 @@
 </template>
 
 <script setup lang="ts">
+import { requireExactJavaLong } from '@/utils/exactJavaLong'
+import { parseExactIntegerJson } from '@/utils/exactIntegerJson'
 import { isSystemPasswordStrong, SYSTEM_PASSWORD_MESSAGE } from '@/views/system/user/systemPasswordPolicy'
 import { checkPermi } from '@/utils/permission'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
@@ -4424,7 +4423,7 @@ interface ProductionReportCorrectionLossDetailRow {
 }
 
 interface ProductionReportCorrectionMaterialRow {
-  materialId: number
+  materialId: string
   materialCode?: string
   materialName?: string
   outputQuantity: number
@@ -4613,7 +4612,6 @@ let activeOrderCandidateRequest = 0
 const releaseApplicationSubmittingId = ref<number | string>()
 const releaseApplicationBlockers = ref<TeamLeaderActiveOrderReleaseBlockerRespVO[]>([])
 const releaseApplicationErrorMessage = ref('')
-const releaseApplicationErrorOrder = ref<TeamLeaderActiveOrderRespVO>()
 const releaseApplicationIdempotencyKeys = new Map<number | string, string>()
 const releaseApplicationLocks = reactive(new Map<number | string, ActiveOrderReleaseApplicationLockState>())
 const releaseApplicationUncertainMessage = ref('')
@@ -5072,14 +5070,18 @@ const requiresOwnProductionReturnCorrection = (row: ProcessPoolTimelineEventVO) 
 const canCorrectSubmission = (row: ProcessPoolTimelineEventVO) =>
   checkPermi(['mes:pro-process-pool:event-revision:update']) &&
   route.query.handoffReadOnly !== '1' &&
-  !(isProductionReportHistoryTab.value || isPqcFormHistoryTab.value) &&
+  !isPqcFormHistoryTab.value &&
   !requiresOwnProductionReturnCorrection(row) &&
-  (isProductionLeader.value || !row.released) &&
+  !row.released &&
+  !(row.reportAllocations || []).some((allocation) => allocation.released) &&
   Boolean(row.id)
 
 const canAllocateSubmission = (row: ProcessPoolTimelineEventVO) =>
   route.query.handoffReadOnly !== '1' &&
-  isProductionLeader.value && !isProductionReportHistoryTab.value && Boolean(row.id)
+  isProductionLeader.value &&
+  (!isProductionReportHistoryTab.value || row.submissionReviewStatus === 'APPROVED') &&
+  !row.released && !(row.reportAllocations || []).some((allocation) => allocation.released) &&
+  Boolean(row.id)
 
 const canApproveProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
   canAllocateSubmission(row) && !row.released &&
@@ -5896,29 +5898,6 @@ const formatActiveOrderReleaseStatusTag = (status?: string) => {
 const isActiveOrderNcrClosed = (row: TeamLeaderActiveOrderRespVO) =>
   row.releaseApplicationStatus === 'NONCONFORMANCE_VOID' ||
   row.releaseApplicationStatus === 'NONCONFORMANCE_REWORK'
-
-const resolveActiveOrderReleaseBlockerLocator = (
-  blocker: TeamLeaderActiveOrderReleaseBlockerRespVO
-) => {
-  const locatorParts = [
-    `对象类型：${blocker.objectType}`,
-    `对象ID：${blocker.objectId}`,
-    `对象编码：${blocker.objectCode}`
-  ]
-  if (blocker.routeProcessId !== undefined) {
-    locatorParts.push(`路线工序ID：${blocker.routeProcessId}`)
-  }
-  if (blocker.processId !== undefined) {
-    locatorParts.push(`工序ID：${blocker.processId}`)
-  }
-  if (blocker.fieldCode) {
-    locatorParts.push(`字段：${blocker.fieldCode}`)
-  }
-  if (blocker.cellKey) {
-    locatorParts.push(`单元格：${blocker.cellKey}`)
-  }
-  return locatorParts.join('；')
-}
 
 const isActiveOrderReleaseApplicationLocked = (activeOrderId: number | string) =>
   releaseApplicationLocks.has(activeOrderId)
@@ -7528,7 +7507,7 @@ const parsePqcOriginalPayload = (payloadJson?: string) => {
     return undefined
   }
   try {
-    const parsed = JSON.parse(text)
+    const parsed = parseExactIntegerJson(text)
     return isRecord(parsed) ? parsed : undefined
   } catch (error) {
     console.warn('PQC提交原始payload解析失败', error)
@@ -7781,10 +7760,10 @@ const toProductionMaterialRow = (value: unknown): ProductionReportCorrectionMate
   if (!isRecord(value)) {
     return undefined
   }
-  const materialId = Number(value.materialId)
+  const materialId = requireExactJavaLong(value.materialId, '物料编号')
   const outputQuantity = optionalCorrectionNumber(value.outputQuantity)
   const lossQuantity = optionalCorrectionNumber(value.lossQuantity) ?? 0
-  if (!Number.isFinite(materialId) || materialId <= 0 || outputQuantity === undefined) {
+  if (outputQuantity === undefined) {
     return undefined
   }
   return {
@@ -7903,7 +7882,6 @@ const enrichSubmissionMaterialNames = async (rows: ProcessPoolTimelineEventVO[])
     .flatMap((row) => resolveProductionMaterialRows(row))
     .filter(
       (item) =>
-        item.materialId > 0 &&
         (!item.materialName || isPlaceholderMaterialName(item.materialName)) &&
         !submissionMaterialNameCache.value[String(item.materialId)]
     )
@@ -9519,7 +9497,7 @@ const buildProductionCorrectionRequest = () => {
         throw new Error('物料损耗数量不能小于 0')
       }
       return {
-        materialId: requirePositiveNumber(item.materialId, '物料不能为空'),
+        materialId: requireExactJavaLong(item.materialId, '物料编号'),
         outputQuantity: materialOutputQuantity,
         lossQuantity: materialLossQuantity,
         lossDetails: item.lossDetails
@@ -10142,7 +10120,6 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
   releaseApplicationLocks.set(request.rowId, 'UNCERTAIN')
   releaseApplicationBlockers.value = []
   releaseApplicationErrorMessage.value = ''
-  releaseApplicationErrorOrder.value = undefined
   releaseApplicationUncertainMessage.value = ''
   let result: TeamLeaderActiveOrderReleaseApplyRespVO | undefined
   let recovered = false
@@ -10175,7 +10152,6 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
       if (!isCurrent()) return
       const failure = resolveActiveOrderReleaseFailure(writeError)
       releaseApplicationBlockers.value = failure?.blockers ?? []
-      releaseApplicationErrorOrder.value = row
       releaseApplicationErrorMessage.value = failure?.blockers[0].reason ?? resolveErrorMessage(writeError, '生产完工或放行申请失败')
       releaseApplicationLocks.delete(request.rowId)
       releaseApplicationUncertainMessage.value = ''

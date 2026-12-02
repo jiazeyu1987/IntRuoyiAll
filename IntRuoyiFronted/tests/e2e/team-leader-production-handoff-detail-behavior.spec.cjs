@@ -59,7 +59,7 @@ function harness(leader = 'PRODUCTION', original = task(leader), selected = prod
   const detail = vue.ref({ id: 999 }), detailVisible = vue.ref(true), errors = [], calls = []
   let context = { task: original, current: true, processable: true }
   let response = selected
-  const values = { route, detail, detailVisible, handoffActiveOrderAnchor: vue.ref(),
+  const values = { checkPermi: () => true, route, detail, detailVisible, handoffActiveOrderAnchor: vue.ref(),
     handoffNavigationContext: async id => { calls.push(['context', id]); return typeof context === 'function' ? context(id) : context },
     resolveActiveOrderHandoffTarget: navigation.exports.resolveActiveOrderHandoffTarget,
     isClosedHandoffCompletion: navigation.exports.isClosedHandoffCompletion,

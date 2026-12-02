@@ -38,7 +38,7 @@ public class MesProjectionExport implements WorkbenchProjectionExport {
     }
     private Task exportTask(long tenant, Watermark watermark, SourceDescriptor source, MesEdhrWorkbenchRow row) {
             Map<String,String> payload=new LinkedHashMap<>();payload.put("id",row.getBusinessId());payload.put("taskType",row.getDomainTaskType());
-            if("批次冻结，暂不可处理".equals(row.getStatusLabel())) payload.put("blockedReason","批次已冻结，待不合格/偏差处理解除后才能继续此任务");
+            if("工单冻结，暂不可处理".equals(row.getStatusLabel())) payload.put("blockedReason","工单已冻结，当前不能办理此任务"); if("批次冻结，暂不可处理".equals(row.getStatusLabel())) payload.put("blockedReason","批次已冻结，待不合格/偏差处理解除后才能继续此任务");
             put(payload,"actionUrl",row.getActionUrl());put(payload,"batchExecutionId",row.getBatchExecutionId());put(payload,"batchTaskId",row.getBatchTaskId());put(payload,"executionId",row.getExecutionId());put(payload,"businessScopeType",row.getBusinessScopeType());put(payload,"businessScopeId",row.getBusinessScopeId());
             return task(tenant,watermark,source,row,new ActionEnvelope(source.actionKind(),source.payloadVersion(),payload),AudienceKind.CANDIDATE_SET,candidates(row.getOwnerUserId(),row.getCandidateUserSnapshot()));
     }

@@ -46,3 +46,22 @@ export const getUserRoleList = async (userId: number) => {
 export const assignUserRole = async (data: PermissionAssignUserRoleReqVO) => {
   return await request.post({ url: '/system/permission/assign-user-role', data })
 }
+
+interface CommonMenuOption {
+  id: number
+  parentId: number
+  name: string
+  type: number
+}
+export interface TenantCommonMenus {
+  tenantId: number
+  choices: CommonMenuOption[]
+  menuIds: number[]
+}
+
+export const getTenantCommonMenus = (): Promise<TenantCommonMenus> =>
+  request.get({ url: '/system/permission/tenant-common-menus' })
+
+export const saveTenantCommonMenus = (
+  data: Omit<PermissionAssignRoleMenuReqVO, 'roleId'> & { tenantId: number }
+) => request.post({ url: '/system/permission/tenant-common-menus', data })

@@ -1,5 +1,17 @@
 {
   "changes": [
+    {"source": "IntRuoyiBackend/sql/mysql/20261202_mes_process_navigation_permission_identity.sql", "kind": "menu", "value": "工序导航按既有PQC查询权限及组件定位生产放行页面，保留原路径与叶子授权；新编号承接未执行及已执行旧迁移的环境", "migrations": ["IntRuoyiBackend/sql/mysql/20261202_mes_process_navigation_permission_identity.sql"]},
+    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/controller/admin/file/DccLifecycleHandoverController.java","kind":"permission","value":"system:user:update","reason":"受控文件人员交接接口同时复用现有用户更新和受控文件审批权限，入口位于用户管理内部交接弹窗；不新增权限、菜单、角色或租户套餐授权，无需菜单迁移。"},
+    {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/batchrecord/MesEdhrLifecycleHandoverController.java","kind":"permission","value":"system:user:query","reason":"人员离职转岗的eDHR任务列表复用现有用户查询权限，作为用户管理内部交接弹窗的数据来源；无新增权限、菜单、角色或租户套餐授权，无需菜单迁移。"},
+    {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/batchrecord/MesEdhrLifecycleHandoverController.java","kind":"permission","value":"system:user:update","reason":"人员离职转岗的eDHR任务交接复用现有用户更新权限，服务检查任务状态及接收人；无新增权限、菜单、角色或租户套餐授权，无需菜单迁移。"},
+    {"source":"IntRuoyiFronted/src/views/system/user/SupervisorHandoverDialog.vue","kind":"permission","value":"dcc:controlled-file:approve","reason":"用户管理内部交接弹窗的受控文件类别复用既有审批权限，与后端交接接口一致；无新增页面、路由、菜单、权限或角色及套餐授权，无需迁移。"},
+    {"source":"IntRuoyiFronted/src/views/system/user/SupervisorHandoverDialog.vue","kind":"permission","value":"system:user:query","reason":"用户管理内部交接弹窗的eDHR任务查询复用既有用户查询权限，与后端交接接口一致；无新增页面、路由、菜单、权限或角色及套餐授权，无需迁移。"},
+    {"source":"IntRuoyiFronted/src/views/system/user/SupervisorHandoverDialog.vue","kind":"permission","value":"system:user:update","reason":"用户管理内部交接弹窗复用既有用户更新权限控制交接操作，与后端交接接口一致；无新增页面、路由、菜单、权限或角色及套餐授权，无需迁移。"},
+    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/controller/admin/file/DccLifecycleHandoverController.java","kind":"permission","value":"dcc:controlled-file:approve","reason":"离职转岗中的受控文件审批交接复用现有受控文件审批权限，同时要求用户更新权限；沿用用户管理内部交接入口，不新增菜单、路由、权限标识或角色及租户套餐授权，无需菜单迁移。"},
+    {"source":"IntRuoyiFronted/src/views/system/user/index.vue","kind":"permission","value":"system:user:query","reason":"离职转岗任务交接复用用户管理查询及更新权限，已有用户菜单内打开内部弹窗，各类别沿用既有权限，无新增菜单或权限标识及角色租户套餐授权，无需菜单迁移。"},
+    {"source": "IntRuoyiBackend/yudao-module-system/src/main/java/cn/iocoder/yudao/module/system/controller/admin/permission/TenantCommonMenuController.java", "kind": "permission", "value": "system:permission:assign-role-menu", "reason": "租户通用权限内部配置入口复用现有权限角色页面和菜单分配权限，另要求本租户管理员角色；不新增页面路由、权限标识、角色或租户套餐菜单授权。新增独立存储由 20261202_system_tenant_common_menu.sql 迁移创建，初始不授权任何菜单。"},
+    {"source": "IntRuoyiFronted/src/views/system/role/TenantCommonMenus.vue", "kind": "permission", "value": "system:permission:assign-role-menu", "reason": "租户通用权限内部配置入口复用现有权限角色页面和菜单分配权限，另要求本租户管理员角色；不新增页面路由、权限标识、角色或租户套餐菜单授权。新增独立存储由 20261202_system_tenant_common_menu.sql 迁移创建，初始不授权任何菜单。"},
+    {"source": "IntRuoyiFronted/src/views/system/role/index.vue", "kind": "permission", "value": "system:permission:assign-role-menu", "reason": "租户通用权限内部配置入口复用现有权限角色页面和菜单分配权限，另要求本租户管理员角色；不新增页面路由、权限标识、角色或租户套餐菜单授权。新增独立存储由 20261202_system_tenant_common_menu.sql 迁移创建，初始不授权任何菜单。"},
     {"source": "IntRuoyiFronted/src/router/modules/remaining.ts", "kind": "router", "value": "b41a799fe7ad477fd30adcce7ace28a90e45679e56d868999a911fd25046c54c", "migrations": ["IntRuoyiBackend/sql/mysql/20261202_profile_signature_settings_menu.sql"]},
     {"source":"IntRuoyiFronted/src/views/dcc/registration-certificate/upload/MyApplications.vue","kind":"permission","value":"dcc:registration-certificate:renewal:upload","reason":"我的申请内部组件重新发起被驳回续证时复用既有续证上传权限、续证弹窗和后端审批接口；校验当前有效证件及待办状态，不新增页面、路由、菜单、权限标识或角色和租户套餐授权，无需迁移。"},
     {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/controller/admin/audit/DccRegistrationCertificateDownloadAuditController.java","kind":"permission","value":"system:operate-log:query","reason":"只读下载流水复用现有统一操作日志权限和管理员、审计角色限制，显式租户隔离；无新增权限、菜单、角色或租户套餐授权，无需迁移。"},
@@ -3395,6 +3407,18 @@
       "kind": "permission",
       "value": "mes:pro-feedback:query",
       "reason": "个人工作台复用既有一线生产/PQC查询、组长查询权限，接入本人正式交接待办和岗位操作入口；原页面继续校验责任人、权限和状态。不新增菜单、页面路由、权限标识、角色或租户套餐授权。"
+    },
+    {
+      "source": "IntRuoyiFronted/src/views/Profile/components/ProfileWorkbench.vue",
+      "kind": "permission",
+      "value": "mes:pro-edhr-nonconformance-review:query",
+      "reason": "个人工作台的“业务历史”按钮复用已有不合格评审查询权限，打开现有交接历史面板；不新增菜单、权限标识或角色、租户套餐授权。"
+    },
+    {
+      "source": "IntRuoyiFronted/src/views/Profile/components/ProfileWorkbench.vue",
+      "kind": "permission",
+      "value": "mes:pro-edhr-work-task:query",
+      "reason": "个人工作台的“业务历史”和“生产任务记录”入口复用已有生产任务查询权限；不新增菜单、权限标识或角色、租户套餐授权。"
     },
     {
       "source": "IntRuoyiFronted/src/views/Profile/components/ProfileWorkbench.vue",

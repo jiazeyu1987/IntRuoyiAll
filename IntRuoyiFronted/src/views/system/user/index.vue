@@ -313,7 +313,7 @@
                             <el-dropdown-item v-if="scope.row.loginLocked === 1 && checkPermi(['system:user:update'])" @click="handleUnlock(scope.row)">解锁</el-dropdown-item>
                             <el-dropdown-item v-if="checkPermi(['system:user:update'])" :disabled="scope.row.status !== CommonStatusEnum.ENABLE" @click="directSupervisorRef?.open(scope.row.id)">设置直属主管</el-dropdown-item>
                             <el-dropdown-item v-if="checkPermi(['system:user:update'])" :disabled="Boolean(scope.row.lifecycleDeactivatedTime)" @click="openLifecycleDeactivate(scope.row)">离职/转岗</el-dropdown-item>
-                            <el-dropdown-item v-if="checkPermi(['bpm:task:manager-query'])" @click="openAccountHandover(scope.row)">交接待办</el-dropdown-item>
+                            <el-dropdown-item v-if="checkPermi(['bpm:task:manager-query']) || (Boolean(scope.row.lifecycleDocumentNo) && checkPermi(['system:user:query']))" @click="openAccountHandover(scope.row)">{{ scope.row.lifecycleDocumentNo ? '离职/转岗交接待办' : '交接待办' }}</el-dropdown-item>
                           </el-dropdown-menu>
                         </template>
                       </el-dropdown>
@@ -914,10 +914,10 @@ const openLifecycleDeactivate = (row: UserApi.UserVO) => {
   lifecycleDeactivateFormRef.value.open(row)
 }
 
-const openAccountHandover = (row: Pick<UserApi.UserVO, 'id' | 'username' | 'nickname'>, notice = '请选择未完成待办并确认接收人；未交接事项可从本账号的“交接待办”继续办理。') =>
+const openAccountHandover = (row: Pick<UserApi.UserVO, 'id' | 'username' | 'nickname' | 'lifecycleDocumentType' | 'lifecycleDocumentNo'>, notice = '请选择未完成待办并确认接收人；未交接事项可从本账号的“交接待办”继续办理。') =>
   handoverRef.value?.open({ assigneeUserId: row.id, assigneeName: row.nickname || row.username,
-    reason: '', notice })
-const openLifecycleHandover = (row: Pick<UserApi.UserVO, 'id' | 'username' | 'nickname'>) =>
+    lifecycleDocumentType: row.lifecycleDocumentType, lifecycleDocumentNo: row.lifecycleDocumentNo, reason: '', notice })
+const openLifecycleHandover = (row: Pick<UserApi.UserVO, 'id' | 'username' | 'nickname' | 'lifecycleDocumentType' | 'lifecycleDocumentNo'>) =>
   openAccountHandover(row, '离职/转岗停用已登记，请办理现有待办交接；定时生效前新增的待办仍需另行交接。')
 
 /** 初始化 */

@@ -100,6 +100,8 @@ public interface MesActiveOrderHandoffTaskMapper extends BaseMapperX<MesActiveOr
     }
     @Select("SELECT * FROM mes_active_order_handoff_task WHERE tenant_id=#{tenant} AND deleted=FALSE AND FIND_IN_SET(#{actor},candidate_user_snapshot)>0 ORDER BY create_time DESC,id DESC")
     List<MesActiveOrderHandoffTaskDO> own(@Param("tenant") Long tenant,@Param("actor") Long actor);
+    @Select("SELECT * FROM mes_active_order_handoff_task h WHERE h.tenant_id=#{tenant} AND h.deleted=FALSE AND FIND_IN_SET(#{actor},h.candidate_user_snapshot)>0 AND (h.status IN ('DONE','CANCELED') OR h.notification_only=1 OR EXISTS (SELECT 1 FROM mes_pro_process_pool_active_order a WHERE a.tenant_id=h.tenant_id AND a.id=h.active_order_id AND a.deleted=0 AND a.active_status='CLOSED')) ORDER BY create_time DESC,id DESC")
+    List<MesActiveOrderHandoffTaskDO> ownHistory(@Param("tenant") Long tenant,@Param("actor") Long actor);
     @Update("UPDATE mes_active_order_handoff_task SET status='TODO',completed_by=NULL,completion_source_id=NULL,completed_at=NULL,row_version=row_version+1,update_time=NOW() WHERE tenant_id=#{tenant} AND id=#{id} AND row_version=#{version} AND status='CANCELED' AND task_type='PQC_HANDOFF' AND deleted=FALSE")
     int reopen(@Param("tenant") Long tenant,@Param("id") Long id,@Param("version") Integer version);
     @Update("UPDATE mes_active_order_handoff_task SET status=#{status},completed_by=#{actor},completion_source_id=#{source},completed_at=#{at},row_version=row_version+1,update_time=#{at} WHERE tenant_id=#{tenant} AND id=#{id} AND row_version=#{version} AND status='TODO' AND deleted=FALSE")

@@ -4,10 +4,12 @@ export interface PdfViewportLike {
 }
 
 export interface PdfRenderTaskLike {
+  cancel(): void
   promise: Promise<void>
 }
 
 export interface PdfPageProxyLike {
+  getTextContent(): Promise<{ items: Array<{ str?: string }> }>
   getViewport(params: { scale: number }): PdfViewportLike
   render(params: {
     canvasContext: CanvasRenderingContext2D

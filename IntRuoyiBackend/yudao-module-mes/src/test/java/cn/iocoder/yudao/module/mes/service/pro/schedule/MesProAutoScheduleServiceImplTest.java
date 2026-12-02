@@ -613,7 +613,7 @@ class MesProAutoScheduleServiceImplTest {
                                 .routeProcessId(3L).useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
                                 .productionQuantityFactor(factor).build()));
                 ReflectionTestUtils.invokeMethod(autoScheduleService, "refreshScheduleOrderProcessesFromRouteConfig",
-                        scheduleOrder, List.of(scheduleOrderProcess), false);
+                        scheduleOrder, List.of(scheduleOrderProcess), new ArrayList<>());
                 assertEquals(0, new BigDecimal("2019").multiply(factor)
                         .compareTo(scheduleOrderProcess.getPlannedQuantity()));
                 assertEquals(0, factor.compareTo(scheduleOrderProcess.getProductionQuantityFactor()));
@@ -810,7 +810,7 @@ class MesProAutoScheduleServiceImplTest {
 
         @SuppressWarnings("unchecked")
         List<MesProScheduleOrderProcessDO> result = ReflectionTestUtils.invokeMethod(autoScheduleService,
-                "refreshScheduleOrderProcessesFromRouteConfig", order, List.of(first, second), false);
+                "refreshScheduleOrderProcessesFromRouteConfig", order, List.of(first, second), new ArrayList<>());
 
         assertNotNull(result);
         assertEquals(800L, first.getRouteVersionId());
@@ -860,7 +860,7 @@ class MesProAutoScheduleServiceImplTest {
         @SuppressWarnings("unchecked")
         List<MesProScheduleOrderProcessDO> result = ReflectionTestUtils.invokeMethod(autoScheduleService,
                 "refreshScheduleOrderProcessesFromRouteConfig", scheduleOrder,
-                List.of(scheduleOrderProcess), false);
+                List.of(scheduleOrderProcess), new ArrayList<>());
 
         assertNotNull(result);
         assertEquals(0, new BigDecimal("60").compareTo(scheduleOrderProcess.getHourlyCapacityTotal()));
@@ -905,7 +905,7 @@ class MesProAutoScheduleServiceImplTest {
         @SuppressWarnings("unchecked")
         List<MesProScheduleOrderProcessDO> result = ReflectionTestUtils.invokeMethod(autoScheduleService,
                 "refreshScheduleOrderProcessesFromRouteConfig", scheduleOrder,
-                List.of(scheduleOrderProcess), false);
+                List.of(scheduleOrderProcess), new ArrayList<>());
 
         assertNotNull(result);
         assertEquals(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode(), scheduleOrderProcess.getCapacityMode());
@@ -951,7 +951,7 @@ class MesProAutoScheduleServiceImplTest {
         @SuppressWarnings("unchecked")
         List<MesProScheduleOrderProcessDO> result = ReflectionTestUtils.invokeMethod(autoScheduleService,
                 "refreshScheduleOrderProcessesFromRouteConfig", scheduleOrder,
-                List.of(scheduleOrderProcess), false);
+                List.of(scheduleOrderProcess), new ArrayList<>());
 
         assertNotNull(result);
         assertEquals(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode(), scheduleOrderProcess.getCapacityMode());
@@ -1061,7 +1061,7 @@ class MesProAutoScheduleServiceImplTest {
 
         @SuppressWarnings("unchecked")
         List<MesProScheduleOrderProcessDO> refreshed = ReflectionTestUtils.invokeMethod(autoScheduleService,
-                "refreshScheduleOrderProcessesFromRouteConfig", scheduleOrder, List.of(scheduleOrderProcess), false);
+                "refreshScheduleOrderProcessesFromRouteConfig", scheduleOrder, List.of(scheduleOrderProcess), new ArrayList<>());
 
         assertNotNull(refreshed);
         assertEquals(700L, scheduleOrderProcess.getRouteVersionId());
@@ -1110,7 +1110,7 @@ class MesProAutoScheduleServiceImplTest {
                         .build()));
 
         ReflectionTestUtils.invokeMethod(autoScheduleService,
-                "refreshScheduleOrderProcessesFromRouteConfig", scheduleOrder, List.of(scheduleOrderProcess), false);
+                "refreshScheduleOrderProcessesFromRouteConfig", scheduleOrder, List.of(scheduleOrderProcess), new ArrayList<>());
 
         assertEquals(new BigDecimal("10.5"), scheduleOrderProcess.getShiftHours());
         assertEquals(new BigDecimal("25.714286"), scheduleOrderProcess.getHourlyCapacityTotal());
@@ -1155,7 +1155,7 @@ class MesProAutoScheduleServiceImplTest {
                         .build()));
 
         ReflectionTestUtils.invokeMethod(autoScheduleService,
-                "refreshScheduleOrderProcessesFromRouteConfig", scheduleOrder, List.of(scheduleOrderProcess), false);
+                "refreshScheduleOrderProcessesFromRouteConfig", scheduleOrder, List.of(scheduleOrderProcess), new ArrayList<>());
 
         assertEquals(new BigDecimal("10.5"), scheduleOrderProcess.getShiftHours());
         assertEquals(new BigDecimal("25.714286"), scheduleOrderProcess.getHourlyCapacityTotal());
@@ -1200,7 +1200,7 @@ class MesProAutoScheduleServiceImplTest {
                         .build()));
 
         ReflectionTestUtils.invokeMethod(autoScheduleService,
-                "refreshScheduleOrderProcessesFromRouteConfig", scheduleOrder, List.of(scheduleOrderProcess), false);
+                "refreshScheduleOrderProcessesFromRouteConfig", scheduleOrder, List.of(scheduleOrderProcess), new ArrayList<>());
 
         assertEquals(new BigDecimal("10.5"), scheduleOrderProcess.getShiftHours());
         assertEquals(new BigDecimal("25.714286"), scheduleOrderProcess.getHourlyCapacityTotal());
@@ -1671,7 +1671,7 @@ class MesProAutoScheduleServiceImplTest {
 
         ServiceException ex = assertThrows(ServiceException.class, () ->
                 ReflectionTestUtils.invokeMethod(autoScheduleService,
-                        "refreshScheduleOrderProcessesFromRouteConfig", order, List.of(process), false));
+                        "refreshScheduleOrderProcessesFromRouteConfig", order, List.of(process), new ArrayList<>()));
 
         assertEquals(PRO_AUTO_SCHEDULE_ROUTE_VERSION_REQUIRED.getCode(), ex.getCode());
         verify(routeVersionMapper, never()).selectByRouteIdAndVersionNo(anyLong(), anyString());
@@ -1815,6 +1815,88 @@ class MesProAutoScheduleServiceImplTest {
         assertNull(generatedTask.getWorkstation());
         assertEquals("球囊扩张导管", readRequiredStringField(generatedTask, "line"));
         verify(taskMapper, never()).insert(any(MesProTaskDO.class));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({", false", "2, false", "2, true"})
+    void apply_shouldPreserveBoundWorkstationAndResourceSnapshotWithoutProductionLine(Integer machineQuantity, boolean blocked) {
+        workstation.setProductionLineId(null);
+        workstation.setShiftHours(new BigDecimal("8"));
+        routeProcess.setWorkstationId(30L);
+        scheduleOrder.setQuantity(BigDecimal.ONE);
+        scheduleOrderProcess.setEnabled(true);
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(700L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder().id(9001L).routeVersionId(700L).routeProcessId(3L)
+                        .capacityMode(MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode())
+                        .nightShiftEnabled(false).build()));
+        doReturn(Map.of(30L, buildCapacityMetrics(0, 0, BigDecimal.ONE, new BigDecimal("8"))))
+                .when(workstationCapacityService).getCapacityMetricsUsingShiftHours(any());
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any())).thenReturn(List.of(
+                cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO.builder()
+                        .workstationId(30L).quantity(machineQuantity).build()));
+        when(materialStockMapper.selectListByItemIds(any())).thenReturn(List.of(stock));
+        when(workstationMapper.selectListByProcessIds(any(), any())).thenReturn(List.of(workstation));
+        when(productionLineService.getProductionLineMap(any())).thenReturn(Collections.emptyMap());
+        when(planService.getPlanMap(any())).thenReturn(Collections.emptyMap());
+        when(capacityPlanMapper.selectListByLineIdsAndDate(any(), any())).thenReturn(Collections.emptyList());
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(Collections.emptyList());
+
+        var preview = autoScheduleService.preview(buildReq());
+        assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
+        var analysis = preview.getWorkOrderAnalyses().get(0).getProcesses().get(0);
+        assertEquals(1, analysis.getWorkstationCount());
+        assertEquals(List.of("WS-1"), analysis.getWorkstationNames());
+        assertEquals(machineQuantity, analysis.getMachineCount());
+        assertEquals(0, analysis.getConfiguredWorkerCount());
+        assertEquals(0, analysis.getCurrentWorkerCount());
+        assertEquals("MACHINE", analysis.getCapacitySource());
+        var request = buildReq();
+        writeRequiredStringField(request, "calendarContextToken", readRequiredStringField(preview, "calendarContextToken"));
+        // 模拟正式应用时重新读取的旧快照，避免预览中的内存修改影响本次验证。
+        scheduleOrderProcess.setRouteVersionId(600L);
+        scheduleOrderProcess.setPredecessorRouteProcessIdsJson(null);
+        if (blocked) {
+            var preflight = passPreflightResp();
+            preflight.setResult("BLOCKED");
+            var issue = new cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightIssueRespVO();
+            issue.setSeverity("BLOCKED");
+            issue.setWorkOrderId(workOrder.getId());
+            issue.setMessage("正式应用前检查发现阻断");
+            preflight.setIssues(List.of(issue));
+            when(scheduleOrderService.preflight(any())).thenReturn(preflight);
+            var result = autoScheduleService.apply(request);
+            assertFalse(result.getApplied());
+            assertTrue(result.getCreatedTaskIds().isEmpty());
+            assertTrue(result.getDeletedTaskIds().isEmpty());
+            assertTrue(result.getIssues().stream().anyMatch(row -> "BLOCKING".equals(row.getSeverity())));
+            verify(scheduleOrderProcessMapper, never()).updateById(any(MesProScheduleOrderProcessDO.class));
+            verify(taskMapper, never()).insert(any(MesProTaskDO.class));
+            verify(taskMapper, never()).deleteById(anyLong());
+            return;
+        }
+        assertTrue(autoScheduleService.apply(request).getApplied());
+
+        ArgumentCaptor<MesProTaskDO> tasks = ArgumentCaptor.forClass(MesProTaskDO.class);
+        verify(taskMapper, atLeastOnce()).insert(tasks.capture());
+        assertTrue(tasks.getAllValues().stream().allMatch(task -> Objects.equals(30L, task.getWorkstationId())));
+        ArgumentCaptor<MesProTaskScheduleExtDO> extensions = ArgumentCaptor.forClass(MesProTaskScheduleExtDO.class);
+        verify(taskScheduleExtMapper, atLeastOnce()).insert(extensions.capture());
+        assertTrue(extensions.getAllValues().stream().allMatch(ext -> Objects.equals(601L, ext.getScheduleOrderProcessId())));
+        ArgumentCaptor<MesProScheduleOrderProcessDO> snapshots = ArgumentCaptor.forClass(MesProScheduleOrderProcessDO.class);
+        verify(scheduleOrderProcessMapper, atLeastOnce()).updateById(snapshots.capture());
+        assertTrue(snapshots.getAllValues().stream().filter(row -> row.getResourceSnapshotJson() != null)
+                .map(RouteProcessResourceSnapshot::read)
+                .anyMatch(resources -> Objects.equals(30L, resources.getWorkstationId())
+                        && Objects.equals(machineQuantity, resources.getMachineCount())));
+
+        tasks.getAllValues().forEach(task -> task.setStatus(0));
+        extensions.getAllValues().forEach(ext -> ext.setLocked(true));
+        when(taskMapper.selectListByWorkOrderIds(any())).thenReturn(tasks.getAllValues());
+        when(taskScheduleExtMapper.selectListByTaskIds(any())).thenReturn(extensions.getAllValues());
+        var replan = autoScheduleService.replanPreview(buildReplanReq());
+        assertEquals(0, replan.getSummary().getBlockingIssueCount(), replan.getIssues().toString());
+        assertEquals(tasks.getAllValues().size(), replan.getSummary().getPreservedTaskCount());
+        assertEquals(0, replan.getSummary().getGeneratedTaskCount());
     }
 
     @Test

@@ -30,7 +30,7 @@ export interface ProcessPoolProductionReportCorrectionLossDetailReqVO {
 }
 
 export interface ProcessPoolProductionReportCorrectionMaterialDetailReqVO {
-  materialId: number
+  materialId: number | string
   outputQuantity: number
   lossQuantity: number
   lossDetails: ProcessPoolProductionReportCorrectionLossDetailReqVO[]

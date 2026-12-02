@@ -1,5 +1,4 @@
 <template>
-  <WorkflowInteractionLog :save-error="workflowLogSaveError" :saving="workflowLogSaving" />
   <ContentWrap class="edhr-record-viewport">
     <div class="edhr-batch-page">
       <UnifiedListTemplate
@@ -204,7 +203,7 @@
                       data-edhr-batch-action="reject"
                       @click="handleRejectClick(row)"
                     >
-                      发起不合格评审
+                      不合格
                     </el-button>
                     <el-button
                       v-hasPermi="[
@@ -245,7 +244,7 @@
                       data-edhr-batch-action="reject"
                       @click="handleRejectClick(row)"
                     >
-                      发起不合格评审
+                      不合格
                     </el-button>
                     <el-button
                       v-hasPermi="[
@@ -836,10 +835,8 @@ import { createSecureUuid } from '@/utils/uuid'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
-import WorkflowInteractionLog from '@/views/mes/pro/processpool/components/WorkflowInteractionLog.vue'
 import {useWorkflowInteractionLog} from '@/views/mes/pro/processpool/workflowInteractionLog'
 const workflowLog=useWorkflowInteractionLog('MARKET_RELEASE')
-const {saveError:workflowLogSaveError,saving:workflowLogSaving}=workflowLog
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
 import '@/views/mes/pro/edhr/shared/detail-surface.scss'

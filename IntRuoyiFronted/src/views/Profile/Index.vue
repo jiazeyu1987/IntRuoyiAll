@@ -40,6 +40,9 @@
             @read-status-change="handleUnreadNotifyMessageRefresh"
           />
         </el-tab-pane>
+        <el-tab-pane label="人员交接记录" name="personnelHandover" lazy>
+          <PersonnelHandoverRecords v-if="activeName === 'personnelHandover'" :key="userStore.getUser.id" />
+        </el-tab-pane>
         <el-tab-pane :label="t('profile.info.basicInfo')" name="basicInfo">
           <BasicInfo />
         </el-tab-pane>
@@ -77,6 +80,7 @@ import { useUserStore } from '@/store/modules/user'
 import BusinessConfigMigrationNotice from '@/views/system/config-migration/BusinessConfigMigrationNotice.vue'
 import MyNotifyMessageList from '@/views/system/notify/my/components/MyNotifyMessageList.vue'
 import { BasicInfo, ProfileWorkbench, ResetPwd, UserSocial } from './components'
+import PersonnelHandoverRecords from './components/PersonnelHandoverRecords.vue'
 import PqcReleaseCorrection from './components/PqcReleaseCorrection.vue'
 import ActiveOrderHandoffPanel from '@/views/mes/pro/handoff/ActiveOrderHandoffPanel.vue'
 import { hasPermission } from '@/directives/permission/hasPermi'
