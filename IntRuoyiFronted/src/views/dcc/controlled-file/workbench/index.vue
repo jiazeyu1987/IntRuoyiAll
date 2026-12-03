@@ -310,12 +310,12 @@
         <el-alert type="info" :closable="false" show-icon title="请选择需要关联的现有升版版本" />
         <el-radio-group v-model="revisionDialog.selectedRevisionControlledFileId" class="revision-existing-list">
           <el-radio
-            v-for="item in revisionDialog.options.sourceIterations"
+            v-for="(item, index) in revisionDialog.options.sourceIterations"
             :key="item.controlledFileId"
             :label="item.controlledFileId"
             border
           >
-            {{ getWorkbenchImpactVersionLabel(item) }} / {{ controlledFileStatusLabel(item.status) }}
+            {{ getWorkbenchImpactVersionLabel(item, index) }} / {{ controlledFileStatusLabel(item.status) }}
             <el-tag v-if="item.controlledFileId === revisionDialog.options.openMajorRevision?.controlledFileId" size="small" type="success">
               当前开放大版本
             </el-tag>

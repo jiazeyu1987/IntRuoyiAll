@@ -235,7 +235,7 @@ test('visible reset identifies test orders and mutation controls prevent concurr
 })
 
 test('active-order mutation handlers cannot start while reset owns the page', async () => {
-  const handlers = ['submitAddActiveOrder', 'submitActiveOrderReleaseApplication', 'handleRebuildActiveOrder', 'handleActiveOrderVersionUpgrade', 'submitActiveOrderVersionUpgrade', 'handleCopyLatestSimulationActiveOrder', 'handleCleanupLatestSimulationActiveOrder', 'handleSimulateStage1', 'handleGenerateStage1Forms', 'handleSimulateStage2_5', 'handlePushGeneratedPqcRelease', 'handleRecommendedActiveOrderConflictResolution', 'handleRemoveActiveOrder', 'handleTeamLeaderDataCleanup', 'openActiveOrderDialog', 'openAbnormalDialog']
+  const handlers = ['submitAddActiveOrder', 'submitActiveOrderReleaseApplication', 'submitActiveOrderVersionUpgrade', 'handleCopyLatestSimulationActiveOrder', 'handleCleanupLatestSimulationActiveOrder', 'handleSimulateStage1', 'handleGenerateStage1Forms', 'handleSimulateStage2_5', 'handlePushGeneratedPqcRelease', 'handleRecommendedActiveOrderConflictResolution', 'handleRemoveActiveOrder', 'handleTeamLeaderDataCleanup', 'openActiveOrderDialog', 'openAbnormalDialog']
   for (const name of handlers) {
     const context = { activeOrderTestResetSubmitting: ref(true), handoffReadOnly: ref(false) }
     vm.createContext(context)

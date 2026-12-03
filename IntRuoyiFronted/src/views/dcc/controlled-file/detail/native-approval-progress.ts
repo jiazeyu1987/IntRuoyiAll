@@ -5,16 +5,16 @@ import type { DccEffectiveMode } from '@/api/dcc/controlledFile/workflow'
 export interface ApprovalProgressScope {
   fileId: string
   bpmRound: string
-  applicationType: DccApplicationType | 'LEGACY'
+  applicationType: DccApplicationType | 'LEGACY' | 'EXTERNAL_REVIEW'
   flowContract?: ControlledFileRoundFlowContract | null
 }
 export interface ApprovalProgressTask { id?: string; processInstanceId?: string; taskDefinitionKey?: string; status?: number; children?: ApprovalProgressTask[] }
 export type ApprovalProgressStage = Omit<DccTaskStageProgress, 'stageCode'> & { stageCode: string }
 export const resolveApprovalProgressScope = (input: {
   fileId: string; bpmRound: string; nativeBpmRound?: string; rounds: ControlledFileApplicationRound[]
-  approvalDetail?: { processInstance?: { id?: string; processDefinitionId?: string }; processDefinition?: { id?: string; key?: string } } | null
+  approvalDetail?: { processInstance?: { id?: string; businessKey?: string; processDefinitionId?: string }; processDefinition?: { id?: string; key?: string } } | null
 }): ApprovalProgressScope => {
-  if (!input.fileId || !input.bpmRound || !Array.isArray(input.rounds)) throw new Error('审批进度轮次身份缺失')
+  if (!input.fileId || !input.bpmRound || !Array.isArray(input.rounds)) throw new Error('审批进度缺少当前申请轮次，无法读取审批步骤。')
   const matched = input.rounds.filter(row => String(row.controlledFileId) === input.fileId && row.bpmRound === input.bpmRound)
   if (matched.length === 1 && ['UPLOAD', 'REVISION', 'OBSOLETE'].includes(matched[0].applicationType)) {
     return { fileId: input.fileId, bpmRound: input.bpmRound, applicationType: matched[0].applicationType,
@@ -22,41 +22,48 @@ export const resolveApprovalProgressScope = (input: {
   }
   const detail = input.approvalDetail
   if (matched.length === 0 && input.nativeBpmRound === input.bpmRound && detail?.processInstance?.id === input.bpmRound
+    && detail.processInstance.businessKey === input.fileId && detail.processDefinition?.key === 'dcc-external-file-review'
+    && detail.processDefinition.id && detail.processInstance.processDefinitionId === detail.processDefinition.id) {
+    return { fileId: input.fileId, bpmRound: input.bpmRound, applicationType: 'EXTERNAL_REVIEW' }
+  }
+  if (matched.length === 0 && input.nativeBpmRound === input.bpmRound && detail?.processInstance?.id === input.bpmRound
     && detail.processDefinition?.key === 'dcc-controlled-file-approval' && detail.processDefinition.id
     && detail.processInstance.processDefinitionId === detail.processDefinition.id) {
     return { fileId: input.fileId, bpmRound: input.bpmRound, applicationType: 'LEGACY' }
   }
-  throw new Error('当前文件与BPM的审批流程身份未记录或不一致')
+  throw new Error('当前文件与审批流程不匹配，无法读取审批进度，请刷新后重试。')
 }
 const flattenTasks = (tasks: ApprovalProgressTask[]): ApprovalProgressTask[] => tasks.flatMap(task => [task, ...flattenTasks(task.children || [])])
 export const getNativeApprovalFlowUnavailableReason = (scope?: ApprovalProgressScope): string => {
-  if (!scope || scope.applicationType === 'LEGACY') return '本轮原生流程合同未记录'
+  if (scope?.applicationType === 'EXTERNAL_REVIEW') return ''
+  if (!scope || scope.applicationType === 'LEGACY') return '当前申请的审批流程信息未记录，暂时无法展示审批步骤。'
   const flow = scope.flowContract
-  if (!flow) return '本轮流程合同未记录，无法展示审批顺序'
+  if (!flow) return '审批流程信息未记录，暂时无法展示审批顺序。'
   if (String(flow.controlledFileId) !== scope.fileId || flow.bpmRound !== scope.bpmRound
-    || flow.applicationType !== scope.applicationType) throw new Error('本轮流程合同身份不一致')
-  if (flow.status === 'NOT_RECORDED') return '本轮流程合同未记录，历史申请证据仍可查阅'
-  if (flow.status === 'UNSUPPORTED_DEFINITION') return '本轮实际流程定义不支持，历史申请证据仍可查阅'
-  if (flow.status !== 'READY') throw new Error('本轮流程合同状态不支持')
+    || flow.applicationType !== scope.applicationType) throw new Error('审批流程与当前申请不匹配，无法展示审批顺序。')
+  if (flow.status === 'NOT_RECORDED') return '当前申请的审批流程信息未记录，历史申请证据仍可查阅。'
+  if (flow.status === 'UNSUPPORTED_DEFINITION') return '当前审批流程规则不支持展示审批进度，历史申请证据仍可查阅。'
+  if (flow.status !== 'READY') throw new Error('当前审批流程状态不支持展示，请联系管理员核对。')
   if (!flow.processDefinitionId || !flow.deploymentId || !/^[a-f0-9]{64}$/.test(flow.definitionDigest))
-    throw new Error('本轮流程合同定义身份缺失')
+    throw new Error('审批流程定义信息不完整，无法展示审批进度。')
   const obsolete = scope.applicationType === 'OBSOLETE'
   if (obsolete) {
     if (flow.executionContract !== 'PUBLIC_MATRIX_NATIVE_V1' || flow.flowRule !== 'PUBLIC_V5_OBSOLETE_APPROVAL_END'
       || flow.needTraining !== null || !flow.formInstanceId || !flow.formInstanceCode)
-      throw new Error('本轮作废流程合同不一致')
+      throw new Error('当前作废申请的审批规则不一致，请联系管理员核对。')
   } else {
-    if (typeof flow.needTraining !== 'boolean') throw new Error('本轮流程合同培训选择未记录')
+    if (typeof flow.needTraining !== 'boolean') throw new Error('当前申请是否需要培训尚未记录，无法展示审批步骤。')
     if (!((flow.executionContract === 'PUBLIC_MATRIX_NATIVE_V1' && flow.flowRule === 'PUBLIC_V5_TRAINING_AFTER_DOCUMENT_CONTROL')
       || (flow.executionContract === 'PUBLIC_MATRIX_NATIVE_V2' && flow.flowRule === 'PUBLIC_V6_DELAYED_EFFECTIVE_CONFIRM'
         && Number.isSafeInteger(flow.attributeRound) && flow.attributeRound > 0)
       || (flow.executionContract === 'LEGACY_V4_ACTION' && flow.flowRule === 'LEGACY_V4_TRAINING_BEFORE_DOCUMENT_CONTROL')))
-      throw new Error('本轮流程合同规则不支持')
+      throw new Error('当前审批流程规则不支持，无法展示审批进度。')
   }
   return ''
 }
 
 export const getNativeApprovalProcessText = (scope?: ApprovalProgressScope): string => {
+  if (scope?.applicationType === 'EXTERNAL_REVIEW') return '文控初审 → 会签 → 批准 → 文控终审；按本轮外来文件审批记录展示。'
   if (scope?.applicationType === 'LEGACY') return '按本轮原四级审批记录展示'
   const reason = getNativeApprovalFlowUnavailableReason(scope)
   if (reason) return reason
@@ -75,7 +82,7 @@ export const buildNativeApprovalProgress = (scope: ApprovalProgressScope, facts:
   effectiveMode?: DccEffectiveMode | null
   signoffAssignment?: { taskId: string; assigned: boolean }
 }, tasks: ApprovalProgressTask[]): ApprovalProgressStage[] => {
-  if (scope.applicationType === 'LEGACY' || scope.fileId !== facts.fileId) throw new Error('原生审批进度上下文无效')
+  if (scope.applicationType === 'LEGACY' || scope.applicationType === 'EXTERNAL_REVIEW' || scope.fileId !== facts.fileId) throw new Error('原生审批进度上下文无效')
   if (facts.effectiveMode === 'CONTROLLED_IMPORT' && scope.applicationType !== 'OBSOLETE')
     throw new Error('受控导入不是上传或变更申请的生效方式')
   const unavailable = getNativeApprovalFlowUnavailableReason(scope)
@@ -160,7 +167,7 @@ export const resolveSignatureDuty = (signature: { taskId?: string; actionType?: 
     return ['APPROVE', 'REJECT'].includes(signature.actionType || '') ? '会签人' : '签名职责未记录'
   }
   if (!['APPROVE', 'REJECT'].includes(signature.actionType || '')) return '签名职责未记录'
-  return ({ SUPERVISOR_REVIEW: '直属主管', MATRIX_APPROVAL: '批准人', DOC_CONTROL_REVIEW: '文控审核人', APPLICANT_TRAINING_RECORD: '本次上传人培训记录', DELAYED_EFFECTIVE_CONFIRM: '原编制人延迟生效确认' } as Record<string, string>)[key || ''] || '签名职责未记录'
+  return ({ SUPERVISOR_REVIEW: '直属主管', MATRIX_APPROVAL: '批准人', DOC_CONTROL_REVIEW: '文控审核人', DOC_CONTROL_APPROVAL: '文控批准人', APPLICANT_TRAINING_RECORD: '本次上传人培训记录', DELAYED_EFFECTIVE_CONFIRM: '原编制人延迟生效确认' } as Record<string, string>)[key || ''] || '签名职责未记录'
 }
 
 export const resolveRecordedSignatureDuty = (

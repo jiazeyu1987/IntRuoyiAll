@@ -654,6 +654,14 @@ class DccApprovalTaskAdapterTest {
             when(process.getProcessDefinitionKey()).thenReturn(definition);
             org.junit.jupiter.api.Assertions.assertNull(link.get());
         }
+        file.setProcessType("EXTERNAL_REVIEW"); file.setProcessDefinitionKey("dcc-external-file-review");
+        file.setProcessInstanceId("selected-history-round");
+        when(process.getProcessDefinitionKey()).thenReturn("dcc-external-file-review");
+        var external = cn.iocoder.yudao.module.dcc.service.file.DccControlledFileBodyReadContext.fromWire(file.getId(), link.get().get("bodyReadContext"));
+        assertEquals("EXTERNAL_REVIEW", external.applicationType());
+        assertEquals("selected-history-round", external.bpmRound());
+        file.setProcessInstanceId("another-round");
+        org.junit.jupiter.api.Assertions.assertNull(link.get());
         when(process.getProcessDefinitionKey()).thenReturn(DccControlledFileProcessDefinitionKeys.UPLOAD);
         file.setVersionNo(null);
         org.junit.jupiter.api.Assertions.assertNull(link.get());

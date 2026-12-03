@@ -34,6 +34,14 @@ public class DccSelectedDetailReadService {
         var file=requireFile(id);
         if (bpm==null || bpm.isBlank() || !bpm.equals(bpm.strip()))
             throw new IllegalArgumentException("精确详情申请轮次缺失");
+        if ("EXTERNAL_REVIEW".equals(file.getProcessType())
+                && DccExternalFileReviewServiceImpl.BPM_PROCESS_DEFINITION_KEY.equals(file.getProcessDefinitionKey())) {
+            if (type != null && !"EXTERNAL_REVIEW".equals(type)) throw exception(CONTROLLED_FILE_ACCESS_DENIED);
+            var intent = task != null && tasks.getTask(task) != null
+                    ? DccControlledFileBodyReadContext.Intent.APPROVAL_TASK : DccControlledFileBodyReadContext.Intent.APPROVAL_HISTORY;
+            return authorizedProjection(actor, file, new DccControlledFileBodyReadContext(intent, id.toString(),
+                    file.getVersionNo(), "EXTERNAL_REVIEW", bpm, task));
+        }
         var bound=Objects.requireNonNull(rounds.selectApplicationRounds(file.getTenantId(),file.getDccProjectCodeId(),id),
                 "formal detail application mappings").stream().filter(row -> Objects.equals(row.getBpmRound(),bpm)).toList();
         if (bound.size()!=1 || !Objects.equals(bound.get(0).getControlledFileId(),id)

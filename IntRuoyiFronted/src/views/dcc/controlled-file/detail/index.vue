@@ -448,7 +448,8 @@
         <div class="approval-file-overview-scroll">
         <el-descriptions class="approval-file-overview" title="文件概览" :column="3" label-width="112px" border data-testid="dcc-approval-file-overview">
           <el-descriptions-item label="项目">{{ currentDccProjectCodeText }}</el-descriptions-item>
-          <el-descriptions-item label="存储文件夹">{{ fileDetail?.projectFolderName || '未记录' }}</el-descriptions-item>
+          <el-descriptions-item v-if="isExternalReviewProcess" label="提交目录">{{ fileDetail?.directoryPath || '未记录' }}</el-descriptions-item>
+          <el-descriptions-item v-else label="存储文件夹">{{ fileDetail?.projectFolderName || '未记录' }}</el-descriptions-item>
           <el-descriptions-item label="文件分类">{{ categoryNameMap.get(fileDetail?.categoryId || 0) || '未记录' }}</el-descriptions-item>
           <el-descriptions-item label="产品编号"><ProductCodeLink :code="fileDetail?.productCode" empty-text="未记录" /></el-descriptions-item>
           <el-descriptions-item label="产品名称">{{ fileDetail?.productName || '未记录' }}</el-descriptions-item>
@@ -640,7 +641,7 @@
     <section ref="reviewApplicationRef" :class="{ 'review-section': isApprovalUploadHandlingPage }">
     <div v-if="isApprovalUploadHandlingPage && !isSupervisorReviewPage" class="mb-12px text-15px font-600" data-testid="dcc-approval-application-heading">申请与审批</div>
     <DetailApplicationHistory
-      v-if="fileDetail?.id && hasRelationApplicationContext" :key="relationApplicationContextKey" :file-id="fileDetail.id"
+      v-if="fileDetail?.id && hasRelationApplicationContext && !isExternalReviewProcess" :key="relationApplicationContextKey" :file-id="fileDetail.id"
       :expected-version-no="fileDetail.versionNo"
       :read-authority="readDetailAuthority"
       :body-read-context="detailReadSelectionState.selection?.bodyReadContext || (detailBodyPreviewState.context?.intent !== 'DAILY' ? detailBodyPreviewState.context : undefined)"
@@ -650,11 +651,21 @@
       :context-error="applicationRoundSelection.blockedReason"
       :lock-primary-round="applicationRoundSelection.lockPrimaryRound" show-node-records
       @selection-change="onApplicationSelectionChange" />
+    <ContentWrap v-if="isExternalReviewProcess" class="dcc-detail-surface" data-testid="dcc-external-approval-progress">
+      <el-alert v-if="approvalProgressError" :title="approvalProgressError" type="error" :closable="false" />
+      <el-table v-else :data="displayStageProgressList" border>
+        <el-table-column prop="stageName" label="审批环节" min-width="140" />
+        <el-table-column label="办理人" min-width="140"><template #default="{ row }">{{ formatStageProgressActors(row) }}</template></el-table-column>
+        <el-table-column prop="completionText" label="完成进度" min-width="100" />
+        <el-table-column label="处理时间" min-width="175"><template #default="{ row }">{{ formatStageProgressTime(row) }}</template></el-table-column>
+        <el-table-column label="电子签名" min-width="140"><template #default="{ row }">{{ formatStageSignatureStatus(row) }}</template></el-table-column>
+      </el-table>
+    </ContentWrap>
     </section>
     <el-alert
       v-if="relationApplicationSelectionError" :title="relationApplicationSelectionError"
       type="error" :closable="false" />
-    <section ref="reviewRelationsRef" :class="{ 'review-section': isApprovalUploadHandlingPage }">
+    <section v-if="!isExternalReviewProcess" ref="reviewRelationsRef" :class="{ 'review-section': isApprovalUploadHandlingPage }">
     <DetailRelationsPanel
       v-if="fileDetail?.id && fileDetail.masterId && fileDetail.dccProjectCodeId"
       :key="String(fileDetail.id)" :file="fileDetail"
@@ -1057,7 +1068,7 @@
           <template #default="{ row }">
             <div class="route-snapshot-summary" data-testid="dcc-detail-route-snapshot-obligation">
               <div v-for="obligation in row.departmentObligations" :key="obligation.obligationId || obligation.snapshotId">
-                {{ obligation.departmentName || `部门#${obligation.departmentId}` }}
+                {{ obligation.departmentName || '部门名称未记录' }}
               </div>
               <div v-if="!row.departmentObligations?.length">-</div>
             </div>
@@ -1074,9 +1085,9 @@
           <template #default="{ row }">
             <div class="route-snapshot-summary" data-testid="dcc-detail-route-snapshot-assignee-snapshot">
               <div v-for="obligation in row.departmentObligations" :key="`${obligation.obligationId || obligation.snapshotId}-assignee`">
-                {{ obligation.departmentName || `部门#${obligation.departmentId}` }}：{{ obligation.assigneeName || userNameMap.get(obligation.assigneeUserId) || `用户#${obligation.assigneeUserId}` }}
+                {{ obligation.departmentName || '部门名称未记录' }}：{{ obligation.assigneeName || userNameMap.get(obligation.assigneeUserId) || '用户姓名未记录' }}
                 <span class="text-12px text-[var(--el-text-color-secondary)]">
-                  （快照 #{{ obligation.snapshotId || '-' }} · {{ obligation.obligationId || '-' }}）
+
                 </span>
               </div>
               <div v-if="!row.departmentObligations?.length">-</div>
@@ -2284,7 +2295,7 @@
                   class="flex items-center gap-8px text-13px"
                 >
                   <span class="min-w-120px text-[var(--el-text-color-secondary)]">
-                    {{ deptNameMap.get(scope.departmentId) || `部门#${scope.departmentId}` }}
+                    {{ deptNameMap.get(scope.departmentId) || '部门名称未记录' }}
                   </span>
                   <el-select
                     v-model="scope.distributionMedium"
@@ -2669,7 +2680,7 @@
     >
       <el-table-column label="部门" min-width="180">
         <template #default="{ row }">
-          {{ deptNameMap.get(row.departmentId) || `部门#${row.departmentId}` }}
+          {{ deptNameMap.get(row.departmentId) || '部门名称未记录' }}
         </template>
       </el-table-column>
       <el-table-column label="发放方式" width="130">
@@ -2889,7 +2900,7 @@
         {{
           controlledPrintResultDialog.record.printUserName ||
           userNameMap.get(controlledPrintResultDialog.record.printUserId) ||
-          `用户#${controlledPrintResultDialog.record.printUserId}`
+          '用户姓名未记录'
         }}
       </el-descriptions-item>
       <el-descriptions-item label="打印时间">
@@ -3756,13 +3767,13 @@ const reviewBodyContentRef = ref<HTMLElement>()
 const reviewTaskRef = ref<HTMLElement>()
 const reviewApplicationRef = ref<HTMLElement>()
 const reviewRelationsRef = ref<HTMLElement>()
-const reviewSections = [
+const reviewSections = computed(() => [
   { label: '文件概览', element: () => reviewOverviewRef.value },
   { label: '正文与附件', element: () => reviewBodyRef.value },
   { label: '当前任务', element: () => reviewTaskRef.value },
   { label: '申请与审批', element: () => reviewApplicationRef.value },
-  { label: '关联文件', element: () => reviewRelationsRef.value }
-]
+  ...(!isExternalReviewProcess.value ? [{ label: '关联文件', element: () => reviewRelationsRef.value }] : [])
+])
 const isSupervisorReviewPage = computed(() => isApprovalUploadHandlingPage.value
   && (approvalTodoTask.value?.taskDefinitionKey === 'SUPERVISOR_REVIEW'
     || fileDetail.value?.status === 'PENDING_SUPERVISOR_REVIEW'))
@@ -3894,6 +3905,7 @@ const canShowSignoffAssignment = computed(() => {
     && applicationRoundSelection.value.primaryBpmRound === approvalProcessInstanceId.value
 })
 const approvalHandlingTrainingText = computed(() => {
+  if (approvalProgressScope.value?.applicationType === 'EXTERNAL_REVIEW') return '按外来文件评审流程办理'
   if (!currentApprovalApplicationType.value) return '本次申请身份尚未核验'
   const scope = approvalProgressScope.value
   const reason = getNativeApprovalFlowUnavailableReason(scope)
@@ -4373,7 +4385,7 @@ const signatureTraceRows = computed<SignatureTraceRow[]>(() => {
   if (file.requesterId) {
     rows.push({
       traceRole: '上传人',
-      actorName: userNameMap.value.get(file.requesterId) || `用户#${file.requesterId}`,
+      actorName: userNameMap.value.get(file.requesterId) || '用户姓名未记录',
       approvalCommentText: '-',
       signedAtText: formatControlledFileDateTime(file.submittedTime),
       signatureModeText: '上传提交',
@@ -4452,11 +4464,9 @@ const getVersionHistoryIdentityText = (version: ControlledFileVersionHistoryVO) 
     version.fileNumber,
     version.versionNo ? `版本 ${getDccVersionDisplayText(version.versionNo)}` : '',
     version.title,
-    `文件 #${version.id}`,
-    version.revisionAttemptNo == null ? '' : `升版尝试 ${version.revisionAttemptNo}`,
-    version.processInstanceId ? `BPM ${version.processInstanceId}` : ''
+    version.revisionAttemptNo == null ? '' : `升版尝试 ${version.revisionAttemptNo}`
   ].filter((item): item is string => Boolean(item))
-  return identityParts.length ? identityParts.join(' · ') : `记录 #${version.id}`
+  return identityParts.length ? identityParts.join(' · ') : '版本展示信息未记录'
 }
 const getVersionChangeReasonText = (version: ControlledFileVersionHistoryVO) => {
   const remark = String(version.remark || '').trim()
@@ -4471,7 +4481,7 @@ const getVersionSourceTraceText = (version: ControlledFileVersionHistoryVO) => [
 ].filter(Boolean).join('；')
 const getVersionOperatorText = (version: ControlledFileVersionHistoryVO) => {
   const actor = version.submitterId
-    ? userNameMap.value.get(version.submitterId) || `用户 #${version.submitterId}`
+    ? userNameMap.value.get(version.submitterId) || '用户姓名未记录'
     : '-'
   if (version.submittedTime != null) return `${actor}；提交：${formatControlledFileDateTime(version.submittedTime)}`
   if (version.createTime != null) return `${actor}；创建：${formatControlledFileDateTime(version.createTime)}`
@@ -4496,7 +4506,7 @@ const getSuccessorVersionSummary = (version: ControlledFileVersionHistoryVO) => 
     return '无后继版本'
   }
   const successor = versionHistoryById.value.get(successorId)
-  return successor ? getVersionHistoryIdentityText(successor) : `后继记录缺失：#${successorId}`
+  return successor ? getVersionHistoryIdentityText(successor) : '后继版本记录未找到，请联系管理员核对。'
 }
 const versionHistoryRows = computed(() =>
   (fileDetail.value?.versionHistory || []).map((version) => ({
@@ -4654,7 +4664,7 @@ const asRouteSnapshotDetail = (snapshot: ControlledFileRouteSnapshotVO) =>
 
 const formatDepartmentObligations = (snapshot: ControlledFileRouteSnapshotVO) =>
   (asRouteSnapshotDetail(snapshot).departmentObligations || [])
-    .map((obligation) => obligation.departmentName || `部门#${obligation.departmentId || '-'}`)
+    .map((obligation) => obligation.departmentName || '部门名称未记录')
     .join('、') || '-'
 
 const formatAssigneeSnapshots = (snapshot: ControlledFileRouteSnapshotVO) =>
@@ -4662,8 +4672,8 @@ const formatAssigneeSnapshots = (snapshot: ControlledFileRouteSnapshotVO) =>
     .map((obligation) => {
       const assigneeName =
         obligation.assigneeName ||
-        `用户#${obligation.assigneeUserId || '-'}`
-      return `${obligation.departmentName || `部门#${obligation.departmentId || '-'}`}：${assigneeName}（快照 #${obligation.snapshotId || '-'} · ${obligation.obligationId || '-'}）`
+        '用户姓名未记录'
+      return `${obligation.departmentName || '部门名称未记录'}：${assigneeName}`
     })
     .join('；') || '-'
 
@@ -4682,7 +4692,7 @@ const getRouteSnapshotCandidateText = (snapshot: ControlledFileRouteSnapshotVO) 
   }
   if (snapshot.candidateSourceType === 'DEPT') {
     const names = asRouteSnapshotDetail(snapshot).candidateSourceNames || []
-    return names.map((name, index) => name || `部门#${candidateIds[index] || '-'}`).join('、') || '未返回会签部门'
+    return names.map(name => name || '部门名称未记录').join('、') || '未返回会签部门'
   }
   return '按路线配置解析'
 }
@@ -4891,7 +4901,7 @@ const trainingStatusRows = computed(() =>
     const summary = getDetailTrainingAssignmentSummary(row)
     return {
       ...row,
-      departmentName: deptNameMap.value.get(row.departmentId) || `部门#${row.departmentId}`,
+      departmentName: deptNameMap.value.get(row.departmentId) || '部门名称未记录',
       traineeName: getTrainingAssignmentUserSummary(row, userNameMap.value),
       trainingSummary: summary,
       trainingSummaryText: [
@@ -4954,7 +4964,7 @@ const controlledPrintRecordRows = computed(() =>
   controlledPrintRecords.value.map((record) => ({
     ...record,
     copyNumbers: formatControlledPrintCopyNumberRange(record),
-    printUserName: record.printUserName || userNameMap.value.get(record.printUserId) || `用户#${record.printUserId}`,
+    printUserName: record.printUserName || userNameMap.value.get(record.printUserId) || '用户姓名未记录',
     approvalStatusText: getControlledPrintStatusLabel(record.approvalStatus)
   }))
 )
@@ -5250,7 +5260,7 @@ const loadData = async (sequence: number, requestedId: string, requestedRoute: s
   userNameMap.value = new Map(
     users.map((item: UserVO) => {
       const displayName = getControlledDetailPersonText(buildDetailUserDisplayName(item))
-      return [item.id, displayName === '-' ? `用户#${item.id}` : displayName]
+      return [item.id, displayName === '-' ? '用户姓名未记录' : displayName]
     })
   )
   approvalUserNameMap.value = new Map(
@@ -5370,7 +5380,7 @@ const findCurrentUserTodoTask = (taskList: DccTaskLike[]) => {
 const syncStageProgress = () => {
   const scope = approvalProgressScope.value
   if (!scope) { stageProgressList.value = []; return }
-  if (scope.applicationType !== 'LEGACY') {
+  if (scope.applicationType !== 'LEGACY' && scope.applicationType !== 'EXTERNAL_REVIEW') {
     const unavailable = getNativeApprovalFlowUnavailableReason(scope)
     if (unavailable) {
       stageProgressList.value = []
@@ -5498,7 +5508,7 @@ const loadApprovalDetail = async (sequence = detailLoadSequence, requestedId = c
   } catch (cause) {
     if (isCurrentDetailLoad(sequence, requestedId, requestedRoute)) {
       approvalProgressScope.value = undefined
-      approvalProgressError.value = resolveReadSideErrorMessage(cause, '审批进度身份核验失败')
+      approvalProgressError.value = resolveReadSideErrorMessage(cause, '无法确认当前申请的审批进度，请刷新后核对。')
       stageProgressList.value = []
     }
     if (isCurrentDetailLoad(sequence, requestedId, requestedRoute)) applicationApprovalRead.value = {
@@ -5611,7 +5621,7 @@ const resolveUserNames = (userIds: number[]) => {
   if (!userIds || userIds.length === 0) {
     return '-'
   }
-  return userIds.map((item) => userNameMap.value.get(item) || `用户#${item}`).join('、')
+  return userIds.map((item) => userNameMap.value.get(item) || '用户姓名未记录').join('、')
 }
 
 
@@ -6893,7 +6903,7 @@ const getPaperDistributionRecipientNames = (distribution: ControlledFileDistribu
   if (!userIds.length) {
     return '-'
   }
-  return userIds.map((userId) => userNameMap.value.get(userId) || `用户#${userId}`).join('、')
+  return userIds.map((userId) => userNameMap.value.get(userId) || '用户姓名未记录').join('、')
 }
 
 const getDistributionRecipientDisplay = (distribution: ControlledFileDistributionStatusVO) => {
@@ -6938,12 +6948,12 @@ const getDistributionRecoverUserSummary = (distribution: ControlledFileDistribut
   if (!distribution.recoveredBy) {
     return '-'
   }
-  return userNameMap.value.get(distribution.recoveredBy) || `用户#${distribution.recoveredBy}`
+  return userNameMap.value.get(distribution.recoveredBy) || '用户姓名未记录'
 }
 
 const distributionStatusRows = computed(() =>
   (fileDetail.value?.distributionStatuses || []).map((distribution) => {
-    const departmentName = deptNameMap.value.get(distribution.departmentId) || `部门#${distribution.departmentId}`
+    const departmentName = deptNameMap.value.get(distribution.departmentId) || '部门名称未记录'
     const recipientText = getDistributionRecipientDisplay(distribution)
     const distributionSummaryText = [
       getDistributionStatusLabel(distribution.status, fileDetail.value),
@@ -7639,6 +7649,7 @@ const readActionDialogRequest = () => ({
   processInstanceId: approvalProcessInstanceId.value,
   action: actionDialog.mode,
   fileNumber: fileDetail.value?.fileNumber || '',
+  title: fileDetail.value?.title || '',
   versionNo: fileDetail.value?.versionNo || '',
   external: isExternalReviewProcess.value,
   collectFourthNodeFiles: shouldCollectFourthNodeFiles.value,
@@ -7698,7 +7709,7 @@ const submitActionDialog = async () => {
     return fingerprint === JSON.stringify([current.form, current.externalForm, current.external, current.collectFourthNodeFiles])
   }
   let signatureSent = false, signatureSucceeded = false, resumingReading = false
-  const originalRecord = `文件 #${request.fileId}（${getDccVersionDisplayText(request.versionNo)}），原任务 #${request.taskId}`
+  const originalRecord = `原记录《${[request.fileNumber, request.title, request.versionNo ? getDccVersionDisplayText(request.versionNo) : ''].filter(Boolean).join(' · ') || '文件展示信息未记录'}》`
   actionDialog.submitting = true
   actionDialog.inlineError = ''
   actionDialog.fieldErrors = {}

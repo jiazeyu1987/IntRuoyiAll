@@ -96,6 +96,8 @@ public class ErpKingdeeTableAutoSyncServiceImpl implements ErpKingdeeTableAutoSy
         }
         ErpKingdeeTableAutoSyncPlanDO plan = planMapper.selectCurrentTenantPlan();
         Long tenantId = TenantContextHolder.getRequiredTenantId();
+        boolean startTimeChanged = plan != null
+                && !Objects.equals(plan.getDailyStartTime(), reqVO.getDailyStartTime());
         if (plan == null) {
             plan = new ErpKingdeeTableAutoSyncPlanDO().setTenantId(tenantId);
             planMapper.insert(plan);
@@ -106,10 +108,8 @@ public class ErpKingdeeTableAutoSyncServiceImpl implements ErpKingdeeTableAutoSy
         if (Boolean.TRUE.equals(plan.getEnabled())) {
             plan.setJobId(ensureDispatcherJob());
         }
-        // Persist configuration only: a concurrent automatic claim owns its retry counters/status.
-        planMapper.updateById(new ErpKingdeeTableAutoSyncPlanDO().setId(plan.getId())
-                .setEnabled(plan.getEnabled()).setDailyStartTime(plan.getDailyStartTime())
-                .setCronExpression(plan.getCronExpression()).setJobId(plan.getJobId()));
+        // Only a schedule change starts a fresh retry budget; ordinary saves preserve runtime state.
+        planMapper.saveConfiguration(plan, startTimeChanged);
 
         savePlanItems(plan.getId(), tenantId, items);
         return buildPlanResp(plan);

@@ -225,6 +225,36 @@ class DccControlledFileDetailAuthorizationGuardTest extends BaseMockitoUnitTest 
                 () -> guard.requireBodyRead(99L,file,g07Context(DccControlledFileBodyReadContext.Intent.VERSION_HISTORY,null,null)));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"tenant","file","round","task","version","definition","requester"})
+    void externalTaskUsesExactOwnLineageAndRejectsChangedIdentity(String changed) {
+        g07Actor(); var file=g07File("PENDING_DOC_CONTROL_REVIEW");
+        file.setProcessType("EXTERNAL_REVIEW");file.setProcessDefinitionKey(DccExternalFileReviewServiceImpl.BPM_PROCESS_DEFINITION_KEY);
+        file.setProcessInstanceId("round-exact");
+        var history=org.mockito.Mockito.mock(org.flowable.engine.history.HistoricProcessInstance.class);
+        var runtime=org.mockito.Mockito.mock(org.flowable.engine.runtime.ProcessInstance.class);
+        var task=org.mockito.Mockito.mock(org.flowable.task.api.Task.class);
+        when(bpmProcessInstanceService.getHistoricProcessInstance("round-exact")).thenReturn(history);
+        when(bpmProcessInstanceService.getProcessInstance("round-exact")).thenReturn(runtime);
+        when(history.getId()).thenReturn("round-exact");when(history.getTenantId()).thenReturn("31");
+        when(history.getProcessDefinitionKey()).thenReturn(DccExternalFileReviewServiceImpl.BPM_PROCESS_DEFINITION_KEY);
+        when(history.getProcessDefinitionId()).thenReturn("external-definition");when(history.getBusinessKey()).thenReturn("910");when(history.getStartUserId()).thenReturn("99");
+        when(runtime.getId()).thenReturn("round-exact");when(runtime.getTenantId()).thenReturn("31");when(runtime.getProcessDefinitionId()).thenReturn("external-definition");when(runtime.getBusinessKey()).thenReturn("910");
+        when(bpmTaskService.getTask("task-exact")).thenReturn(task);when(task.getId()).thenReturn("task-exact");when(task.getTenantId()).thenReturn("31");when(task.getProcessInstanceId()).thenReturn("round-exact");when(task.getProcessDefinitionId()).thenReturn("external-definition");when(task.getAssignee()).thenReturn("99");
+        var context=new DccControlledFileBodyReadContext(DccControlledFileBodyReadContext.Intent.APPROVAL_TASK,"910","A/1-2","EXTERNAL_REVIEW","round-exact","task-exact");
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(()->guard.requireBodyRead(99L,file,context));
+        switch(changed) {
+            case "tenant" -> when(history.getTenantId()).thenReturn("32");
+            case "file" -> when(history.getBusinessKey()).thenReturn("911");
+            case "round" -> file.setProcessInstanceId("other-round");
+            case "task" -> when(task.getAssignee()).thenReturn("88");
+            case "version" -> file.setVersionNo("B/1");
+            case "definition" -> when(task.getProcessDefinitionId()).thenReturn("other-definition");
+            case "requester" -> when(history.getStartUserId()).thenReturn("88");
+        }
+        assertThrows(RuntimeException.class,()->guard.requireBodyRead(99L,file,context));
+        org.mockito.Mockito.verifyNoInteractions(applicationRoundService,boundWorkflowContractResolver);
+    }
     private void g07Round(DccControlledFileDO file, boolean active) {
         file.setProcessInstanceId("round-exact");
         var history = org.mockito.Mockito.mock(org.flowable.engine.history.HistoricProcessInstance.class);

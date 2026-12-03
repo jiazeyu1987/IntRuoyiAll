@@ -76,11 +76,11 @@ test('actual history source and selected-body fact template hides only structura
   finally { h.unmount() }
 })
 
-test('real history identity helper hides work counters without losing the exact file and BPM identity', () => {
+test('real history identity helper hides work counters without exposing internal file and workflow identities', () => {
   const identity = run(['getVersionHistoryIdentityText'], {}, 'getVersionHistoryIdentityText')
   const version = Object.freeze({ id: '9223372036854775702', versionNo: 'A/1-2', fileNumber: 'F1', title: '历史文件', processInstanceId: 'history-round' })
   assert.match(identity(version), /草稿/); assert.doesNotMatch(identity(version), /A\/1-2/)
-  assert.match(identity(version), /9223372036854775702/); assert.match(identity(version), /history-round/); assert.equal(version.versionNo, 'A/1-2')
+  assert.doesNotMatch(identity(version), /9223372036854775702|history-round/); assert.match(identity(version), /F1.*历史文件/); assert.equal(version.versionNo, 'A/1-2')
 })
 
 test('real signing result prompt shows draft while untouched response evidence remains bound to raw version', () => {

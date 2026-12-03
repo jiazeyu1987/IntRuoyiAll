@@ -8,7 +8,7 @@ const ts = require('typescript')
 const source = fs.readFileSync(path.resolve(__dirname,
   '../../src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue'), 'utf8')
 const start = source.indexOf('const submitActiveOrderReleaseApplication =')
-const end = source.indexOf('\nconst handleRebuildActiveOrder', start)
+const end = source.indexOf('\nconst submitActiveOrderVersionUpgrade', start)
 assert.ok(start > 0 && end > start)
 const handler = ts.transpileModule(source.slice(start, end), {
   compilerOptions: { target: ts.ScriptTarget.ES2022 }
@@ -47,10 +47,12 @@ for (const structured of [false, true]) {
     const blocker = { reason: '补料单物料尚未关联所属工序', suggestion: '请打开订单详情签名关联' }
     const failure = Object.assign(new Error('申请被拒绝'), structured ? { details: { blockers: [blocker] } } : {})
     const h = harness(failure)
-    const row = { id: 1009200589, workOrderId: '30', routeId: '40', routeVersionId: '50', version: 1 }
+    const row = { id: 1009200589, workOrderCode: 'TEST-RELEASE-001', workOrderId: '30', routeId: '40', routeVersionId: '50', version: 1 }
     await h.context.run(row)
     assert.equal(h.context.releaseApplicationErrorMessage.value, structured ? blocker.reason : failure.message)
-    assert.equal(h.context.releaseApplicationErrorOrder.value, row)
+    assert.deepEqual({ ...h.context.releaseApplicationErrorOrder.value }, row)
+    row.workOrderCode = 'ANOTHER-ORDER'
+    assert.equal(h.context.releaseApplicationErrorOrder.value.workOrderCode, 'TEST-RELEASE-001')
     assert.equal(h.context.releaseApplicationBlockers.value.length, structured ? 1 : 0)
     assert.equal(h.context.releaseApplicationSubmittingId.value, undefined)
     assert.equal(h.context.releaseApplicationLocks.has(row.id), false)
@@ -65,6 +67,7 @@ test('persistent feedback can be dismissed and clears its message for the next e
     source.indexOf('v-if="releaseApplicationBlockers.length"'))
   assert.match(panel, /:closable="true"/)
   assert.match(panel, /@close="releaseApplicationErrorMessage = ''"/)
+  assert.match(panel, /工单号：\{\{ releaseApplicationErrorOrder\.workOrderCode \}\}/)
   assert.doesNotMatch(panel, /openActiveOrderSubmissionDetail|查看订单详情并处理缺项/)
 })
 

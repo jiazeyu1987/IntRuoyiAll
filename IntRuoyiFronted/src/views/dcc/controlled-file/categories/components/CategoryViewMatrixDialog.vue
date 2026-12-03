@@ -166,8 +166,8 @@
             </div>
             <div class="view-matrix-user-grid" data-testid="dcc-view-matrix-dialog-effective-user-grid">
               <span
-                v-for="userName in group.users"
-                :key="`${group.key}-${userName}`"
+                v-for="(userName, userIndex) in group.users"
+                :key="`${group.key}-${userIndex}`"
                 class="view-matrix-user-chip"
                 :title="userName"
               >
@@ -277,19 +277,21 @@ const resolvePreviewSubjectGroupTitle = (
 }
 
 const previewUserGroups = computed(() => {
-  const groups = new Map<string, { key: string; title: string; users: string[] }>()
+  const groups = new Map<string, { key: string; title: string; users: string[]; userKeys: Set<string> }>()
   for (const subject of previewData.value?.viewSubjects || []) {
-    const userName = subject.userName || (subject.userId ? `用户#${subject.userId}` : '')
+    const userName = subject.userName || (subject.userId ? '用户姓名未记录' : '')
     if (!userName) {
       continue
     }
     const title = resolvePreviewSubjectGroupTitle(subject)
     const key = `${title}-${subject.subjectType || ''}-${subject.subjectId || subject.subjectLabel || ''}`
     if (!groups.has(key)) {
-      groups.set(key, { key, title, users: [] })
+      groups.set(key, { key, title, users: [], userKeys: new Set() })
     }
     const group = groups.get(key)
-    if (group && !group.users.includes(userName)) {
+    const userKey = subject.userId ? `user:${subject.userId}` : `name:${userName}`
+    if (group && !group.userKeys.has(userKey)) {
+      group.userKeys.add(userKey)
       group.users.push(userName)
     }
   }

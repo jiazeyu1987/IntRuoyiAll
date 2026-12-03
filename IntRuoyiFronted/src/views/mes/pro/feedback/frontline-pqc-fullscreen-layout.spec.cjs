@@ -2,7 +2,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 
-const viewSource = fs.readFileSync(path.join(__dirname, 'FrontlineFixedTemplatePanel.vue'), 'utf8')
+const viewSource = fs.readFileSync(path.join(__dirname, 'frontlineFixedTemplate.scss'), 'utf8')
 
 const findRule = (selector) => {
   const index = viewSource.indexOf(selector)
@@ -36,17 +36,19 @@ assert.doesNotMatch(
 )
 
 const screenRule = findRule(
-  '.frontline-operator-panel.is-pqc-fullscreen .frontline-operator-screen.is-pqc,'
+  '.frontline-pqc-stage .frontline-operator-screen.is-pqc {'
 )
-assert.match(screenRule, /width:\s*100%;/, 'PQC fullscreen screen should fill the outer panel width.')
+assert.match(screenRule, /width:\s*1920px;/, 'PQC stage uses the reference canvas width.')
 assert.match(screenRule, /max-width:\s*none;/, 'PQC fullscreen screen should not be capped by a fixed max-width.')
-assert.match(screenRule, /height:\s*100%;/, 'PQC fullscreen screen should fill the outer panel height.')
+assert.match(screenRule, /height:\s*1080px;/, 'PQC stage uses the reference canvas height.')
 assert.match(screenRule, /min-height:\s*0;/, 'PQC fullscreen screen should not force unused vertical blank space.')
 assert.doesNotMatch(
   screenRule,
   /max-width:\s*1480px/,
   'PQC fullscreen screen must remove the old 1480px cap that created large left/right whitespace.'
 )
+
+assert.match(screenRule, /transform:\s*scale\(var\(--frontline-pqc-scale\)\)/)
 
 const productionPanelRule = findRule('.frontline-operator-panel.is-production-fullscreen,')
 assert.match(

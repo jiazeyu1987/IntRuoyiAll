@@ -125,7 +125,7 @@ class ErpKingdeeStockSyncServiceImplTest {
             unit.setId(50L);
             return 1;
         }).when(productUnitMapper).insert(any(ErpProductUnitDO.class));
-        when(productMapper.insertBatch(any(Collection.class), eq(1000))).thenReturn(true);
+        when(productMapper.insert(any(ErpProductDO.class))).thenReturn(1);
 
         ErpKingdeeStockSyncResult result = syncService.syncStocks();
 

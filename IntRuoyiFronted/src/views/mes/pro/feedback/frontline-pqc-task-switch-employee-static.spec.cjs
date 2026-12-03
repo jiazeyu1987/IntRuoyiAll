@@ -69,7 +69,7 @@ for (const [functionName, endMarker, optionName] of taskSelectionFunctions) {
 
 const ruleSelection = sliceBetween(panelSource, 'const selectPqcInspectionRule = async',
   'const updatePqcQuantity', 'PQC inspection rule selection')
-assert.match(panelSource, /@click="selectPqcInspectionRule\(tab\.ruleKey\)"/)
+assert.match(panelSource, /@select-rule="selectPqcInspectionRule"/)
 assert.match(panelSource, /@click="selectPqcInspectionTab\(item\.key\)"/)
 assert.match(ruleSelection, /getPqcTaskOptionForRule\(currentProcess, ruleKey, activePqcTabKey\.value\)/)
 assert.match(ruleSelection, /activePqcTaskOptionId\.value !== currentRuleOption\.pqcTaskId \|\| !deviceState\.selectedEmployee/)

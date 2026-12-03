@@ -487,7 +487,12 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
             HistoricTaskInstance task, HistoricProcessInstance process) {
         String definition = process.getProcessDefinitionKey();
         String applicationType;
-        if (DccControlledFileProcessDefinitionKeys.UPLOAD.equals(definition)) applicationType = "UPLOAD";
+        if ("dcc-external-file-review".equals(definition)) {
+            if (!"EXTERNAL_REVIEW".equals(file.getProcessType()) || !Objects.equals(definition, file.getProcessDefinitionKey())
+                    || !Objects.equals(file.getProcessInstanceId(), task.getProcessInstanceId())) return null;
+            applicationType = "EXTERNAL_REVIEW";
+        }
+        else if (DccControlledFileProcessDefinitionKeys.UPLOAD.equals(definition)) applicationType = "UPLOAD";
         else if (DccControlledFileProcessDefinitionKeys.REVISION.equals(definition)) applicationType = "REVISION";
         else if (DccControlledFileProcessDefinitionKeys.LEGACY_APPROVAL.equals(definition)
                 && task.getProcessInstanceId() != null

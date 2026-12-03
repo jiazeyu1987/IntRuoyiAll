@@ -20,8 +20,8 @@ const second = Object.freeze({ controlledFileId: '9223372036854775702', versionN
 
 test('real workbench impact presentation labels each working candidate without changing raw identity or comparison facts', () => {
   const labels = [first, second].map(presentation.getWorkbenchImpactVersionLabel)
-  assert.equal(labels[0], `草稿 · 文件 #${first.controlledFileId}`)
-  assert.equal(labels[1], `草稿 · 文件 #${second.controlledFileId}`)
+  assert.equal(labels[0], '草稿（第1项）')
+  assert.equal(labels[1], '草稿（第2项）')
   assert.doesNotMatch(labels.join(' '), /A\/1-[12]/)
   assert.equal(first.versionNo, 'A/1-1'); assert.equal(second.versionNo, 'A/1-2')
   assert.equal(second.controlledFileId, '9223372036854775702')

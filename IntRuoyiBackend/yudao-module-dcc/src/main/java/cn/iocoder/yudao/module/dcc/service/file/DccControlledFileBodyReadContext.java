@@ -27,9 +27,10 @@ public record DccControlledFileBodyReadContext(Intent intent, String controlledF
             exact(expectedVersionNo, 128);
             boolean roundRequired = Set.of(Intent.APPROVAL_TASK, Intent.APPROVAL_HISTORY, Intent.TRAINING_APPLICATION).contains(intent);
             if (roundRequired || applicationType != null || bpmRound != null) {
-                if (intent == Intent.VERSION_HISTORY || !Set.of("UPLOAD", "REVISION", "OBSOLETE").contains(applicationType == null ? "" : applicationType)) invalid();
+                if (intent == Intent.VERSION_HISTORY || !Set.of("UPLOAD", "REVISION", "OBSOLETE", "EXTERNAL_REVIEW").contains(applicationType == null ? "" : applicationType)) invalid();
                 exact(bpmRound, 64);
             }
+            if ("EXTERNAL_REVIEW".equals(applicationType) && !Set.of(Intent.APPROVAL_TASK, Intent.APPROVAL_HISTORY, Intent.AUTHORING).contains(intent)) invalid();
             if (intent == Intent.APPROVAL_TASK) exact(taskId, 64);
             else if (intent == Intent.APPROVAL_HISTORY) { if (taskId != null) exact(taskId, 64); }
             else if (taskId != null) invalid();

@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="cn.iocoder.yudao.module.dcc.workbench.DccApprovalWorkbenchMapper">
+  <sql id="engine"><include refid="cn.iocoder.yudao.module.bpm.dal.mysql.approval.ApprovalFlowableTaskQueryMapper.source"/></sql>
+  <sql id="eligible">
+    <include refid="cn.iocoder.yudao.module.bpm.dal.mysql.approval.ApprovalFlowableTaskQueryMapper.authorized"/>
+    AND CAST(t.TENANT_ID_ AS BINARY)=CAST(#{tenantText} AS BINARY)
+    AND ((d.KEY_ IN ('dcc-controlled-file-obsolete','dcc-controlled-file-obsolete-approval') AND o.projection_code='NATIVE_FORM')
+      OR (d.KEY_ NOT IN ('dcc-controlled-file-obsolete','dcc-controlled-file-obsolete-approval') AND o.projection_code='DCC_TASK'
+        AND NOT (d.KEY_ IN ('dcc-controlled-file-upload','dcc-controlled-file-revision') AND t.TASK_DEF_KEY_='DOC_CONTROL_REVIEW' AND EXISTS
+          (SELECT 1 FROM dcc_controlled_file completed WHERE completed.tenant_id=#{tenant}
+            AND CAST(CAST(completed.id AS CHAR) AS BINARY)=CAST(o.authority_id AS BINARY) AND completed.status IN ('ACTIVE','SUPERSEDED','OBSOLETE')))))
+    <if test="taskId != null">AND CAST(t.ID_ AS BINARY)=CAST(#{taskId} AS BINARY)</if>
+    AND d.KEY_ IN ('dcc-controlled-file-approval','dcc-controlled-file-upload','dcc-controlled-file-revision','dcc-controlled-file-obsolete','dcc-controlled-file-obsolete-approval','dcc-external-file-review')
+  </sql>
+  <sql id="fileIdentity">
+    ((d.KEY_ NOT IN ('dcc-controlled-file-obsolete','dcc-controlled-file-obsolete-approval')
+      AND CAST(CAST(f.id AS CHAR) AS BINARY)=CAST(p.BUSINESS_KEY_ AS BINARY)
+      AND CAST(f.process_instance_id AS BINARY)=CAST(t.PROC_INST_ID_ AS BINARY)
+      AND CAST(f.process_definition_key AS BINARY)=CAST(d.KEY_ AS BINARY)
+      AND o.authority_type='CONTROLLED_FILE'
+      AND CAST(o.authority_id AS BINARY)=CAST(CAST(f.id AS CHAR) AS BINARY)
+      AND CAST(o.authority_version AS BINARY)=CAST(f.version_no AS BINARY)
+      AND ((d.KEY_='dcc-external-file-review' AND f.process_type='EXTERNAL_REVIEW')
+        OR (d.KEY_!='dcc-external-file-review' AND (f.process_type IS NULL OR f.process_type!='EXTERNAL_REVIEW'))))
+    OR (d.KEY_ IN ('dcc-controlled-file-obsolete','dcc-controlled-file-obsolete-approval') AND o.authority_type='FORM_ACTION'
+      AND EXISTS (SELECT 1 FROM bpm_form_action_instance form WHERE form.tenant_id=#{tenant} AND form.deleted=0
+        AND CAST(CAST(form.id AS CHAR) AS BINARY)=CAST(o.authority_id AS BINARY)
+        AND CAST(form.bpm_process_instance_id AS BINARY)=CAST(t.PROC_INST_ID_ AS BINARY)
+        AND CAST(CONCAT('FORM_ACTION:',form.instance_code) AS BINARY)=CAST(p.BUSINESS_KEY_ AS BINARY)
+        AND form.system_code='DCC' AND form.object_type='CONTROLLED_FILE' AND form.action_code='OBSOLETE'
+        AND CAST(form.object_id AS BINARY)=CAST(CAST(f.id AS CHAR) AS BINARY)
+        AND CAST(form.object_version AS BINARY)=CAST(f.version_no AS BINARY)
+        AND CAST(form.object_version AS BINARY)=CAST(o.authority_version AS BINARY)
+        AND EXISTS (SELECT 1 FROM ACT_RU_VARIABLE v WHERE v.PROC_INST_ID_=t.PROC_INST_ID_ AND v.TASK_ID_ IS NULL
+          AND v.NAME_='objectId' AND CAST(v.TEXT_ AS BINARY)=CAST(form.object_id AS BINARY))
+        AND EXISTS (SELECT 1 FROM ACT_RU_VARIABLE v WHERE v.PROC_INST_ID_=t.PROC_INST_ID_ AND v.TASK_ID_ IS NULL
+          AND v.NAME_='objectType' AND v.TEXT_='CONTROLLED_FILE')
+        AND EXISTS (SELECT 1 FROM ACT_RU_VARIABLE v WHERE v.PROC_INST_ID_=t.PROC_INST_ID_ AND v.TASK_ID_ IS NULL
+          AND v.NAME_='systemCode' AND v.TEXT_='DCC')
+        AND EXISTS (SELECT 1 FROM ACT_RU_VARIABLE v WHERE v.PROC_INST_ID_=t.PROC_INST_ID_ AND v.TASK_ID_ IS NULL
+          AND v.NAME_='actionCode' AND v.TEXT_='OBSOLETE')
+        AND EXISTS (SELECT 1 FROM ACT_RU_VARIABLE v WHERE v.PROC_INST_ID_=t.PROC_INST_ID_ AND v.TASK_ID_ IS NULL
+          AND v.NAME_='objectVersion' AND CAST(v.TEXT_ AS BINARY)=CAST(form.object_version AS BINARY)))))
+  </sql>
+  <sql id="fileFrom">
+    FROM dcc_controlled_file f WHERE f.tenant_id=#{tenant} AND f.deleted=0
+      AND CAST(p.TENANT_ID_ AS BINARY)=CAST(#{tenantText} AS BINARY)
+      AND CAST(d.TENANT_ID_ AS BINARY)=CAST(#{tenantText} AS BINARY)
+      AND <include refid="fileIdentity"/>
+  </sql>
+  <select id="countBrokenDomain" timeout="10" resultType="long">
+    SELECT COUNT(*) FROM <include refid="engine"/> WHERE <include refid="eligible"/>
+      AND (SELECT COUNT(*) <include refid="fileFrom"/>) != 1
+  </select>
+  <sql id="base">
+    SELECT 'DCC_APPROVAL' AS source_id,t.ID_ AS row_order_key,t.ID_ AS business_id,
+      CONCAT('DCC_APPROVAL:',t.ID_) AS task_key,'文控' AS task_type,'文控审批' AS source,
+      CONCAT(f.title,CHAR(10),'文件编号：',f.file_number,'｜版本：',f.version_no,'｜节点：',t.NAME_) AS detail,
+      '待审批' AS status_label,t.CREATE_TIME_ AS created_at,t.DUE_DATE_ AS due_at,
+      CAST(f.id AS CHAR) AS controlled_file_id,t.PROC_INST_ID_ AS process_instance_id,d.KEY_ AS process_definition_key
+    FROM <include refid="engine"/>
+    JOIN dcc_controlled_file f ON f.tenant_id=#{tenant} AND f.deleted=0
+      AND <include refid="fileIdentity"/>
+    WHERE <include refid="eligible"/>
+      AND EXISTS (SELECT 1 <include refid="fileFrom"/>)
+  </sql>
+  <select id="count" timeout="10" resultType="java.lang.Long">
+    <include refid="cn.iocoder.yudao.module.system.api.workbench.WorkbenchQuerySql.exactCount"><property name="baseRef" value="cn.iocoder.yudao.module.dcc.workbench.DccApprovalWorkbenchMapper.base"/></include>
+  </select>
+  <select id="chunk" timeout="10" resultType="cn.iocoder.yudao.module.dcc.workbench.DccApprovalWorkbenchRow">
+    <bind name="chunkValidated" value="q.validatedChunk(after,fetchLimit)"/>
+    SELECT r.* FROM (<include refid="cn.iocoder.yudao.module.system.api.workbench.WorkbenchQuerySql.normalizedProjection"><property name="baseRef" value="cn.iocoder.yudao.module.dcc.workbench.DccApprovalWorkbenchMapper.base"/></include>) r
+    <where><include refid="cn.iocoder.yudao.module.system.api.workbench.WorkbenchQuerySql.conditions"/><include refid="cn.iocoder.yudao.module.system.api.workbench.WorkbenchQuerySql.after"/></where>
+    <include refid="cn.iocoder.yudao.module.system.api.workbench.WorkbenchQuerySql.order"/> LIMIT #{fetchLimit}
+  </select>
+  <select id="rows" timeout="10" resultType="cn.iocoder.yudao.module.dcc.workbench.DccApprovalWorkbenchRow"><include refid="base"/><if test="lockIdentity != null and lockIdentity"> FOR UPDATE</if></select>
+</mapper>

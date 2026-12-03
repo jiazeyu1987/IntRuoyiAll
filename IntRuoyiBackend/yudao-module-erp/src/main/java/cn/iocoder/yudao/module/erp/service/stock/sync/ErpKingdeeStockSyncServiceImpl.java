@@ -336,7 +336,10 @@ public class ErpKingdeeStockSyncServiceImpl implements ErpKingdeeStockSyncServic
             productsToCreate.add(buildProduct(row, categoryId));
             missingMaterialNumbers.add(entry.getKey());
         }
-        productMapper.insertBatch(productsToCreate, 1000);
+        // Insert through the current transaction session so its cached empty lookup is invalidated.
+        for (ErpProductDO product : productsToCreate) {
+            productMapper.insert(product);
+        }
         List<ErpProductDO> createdProducts = productMapper.selectListByBarCodes(missingMaterialNumbers);
         for (ErpProductDO product : createdProducts) {
             productIds.put(product.getBarCode(), product.getId());

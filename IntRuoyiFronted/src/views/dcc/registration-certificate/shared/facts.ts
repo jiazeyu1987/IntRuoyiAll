@@ -13,8 +13,12 @@ export interface CertificateFacts {
 }
 export const emptyFacts = (): CertificateFacts => ({ certificateType: 'DOMESTIC', ownProduct: true, certificateStatus: 'VALID', classification: '', ceCertificates: [] })
 export const parseFacts = (json?: string): CertificateFacts => {
-  if (!json) throw new Error('注册证完整信息缺失，请先执行注册证字段迁移')
-  const facts = JSON.parse(json)
+  if (!json) throw new Error('注册证完整信息缺失，请联系管理员补全后重新打开。')
+  let facts: CertificateFacts
+  try { facts = JSON.parse(json) } catch (cause) {
+    console.error('注册证完整信息解析失败', { errorType: cause instanceof Error ? cause.name : typeof cause })
+    throw new Error('注册证完整信息格式有误，无法读取，请联系管理员核对后重新打开。')
+  }
   if (!facts || !['DOMESTIC', 'CE', 'FDA'].includes(facts.certificateType)) throw new Error('注册证类型无效')
   return facts
 }

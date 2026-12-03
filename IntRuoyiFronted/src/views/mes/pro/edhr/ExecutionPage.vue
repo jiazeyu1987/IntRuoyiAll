@@ -2697,7 +2697,7 @@ const parsedSnapshot = computed(() => {
   const rawSnapshot = execution.value?.executionSnapshotJson
   if (typeof rawSnapshot !== 'string' || !rawSnapshot.trim()) {
     return {
-      error: 'eDHR 执行快照缺少 executionSnapshotJson，无法渲染执行页。',
+      error: '批记录表单内容缺失，无法打开填写页面，请联系管理员核对。',
       parsed: undefined as ProFeedbackEdhrExecutionSnapshotVO | undefined
     }
   }
@@ -2708,10 +2708,9 @@ const parsedSnapshot = computed(() => {
       parsed: JSON.parse(rawSnapshot) as ProFeedbackEdhrExecutionSnapshotVO
     }
   } catch (error) {
-    const errorMessage =
-      error instanceof Error && error.message.trim() ? error.message : '未知解析错误'
+    console.error('批记录表单内容解析失败', { errorType: error instanceof Error ? error.name : typeof error })
     return {
-      error: `executionSnapshotJson 解析失败：${errorMessage}`,
+      error: '批记录表单内容无法读取，请联系管理员核对后重新打开。',
       parsed: undefined as ProFeedbackEdhrExecutionSnapshotVO | undefined
     }
   }
@@ -4187,7 +4186,7 @@ const trackingReadonlyFormRenderError = computed(() => {
     return '缺少电子批记录模板布局，无法按原模板展示填写结果。'
   }
   if (typeof execution.value.executionSnapshotJson !== 'string' || !execution.value.executionSnapshotJson.trim()) {
-    return '缺少 executionSnapshotJson，无法按原模板展示填写结果。'
+    return '批记录表单内容缺失，无法按原模板展示填写结果，请联系管理员核对。'
   }
   if (!Array.isArray(execution.value.cellValues)) {
     return '缺少电子批记录单元格填写值，无法按原模板展示填写结果。'
@@ -4987,9 +4986,15 @@ const parseAssistPreviewCellValues = (
   if (rawCellValuesJson == null || !String(rawCellValuesJson).trim()) {
     return []
   }
-  const parsed = JSON.parse(String(rawCellValuesJson))
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(String(rawCellValuesJson))
+  } catch (error) {
+    console.error('工序预览填写数据解析失败', { errorType: error instanceof Error ? error.name : typeof error })
+    throw new Error('工序预览的填写数据无法读取，请重新打开；仍有问题时请联系管理员核对。')
+  }
   if (!Array.isArray(parsed)) {
-    throw new Error('工序预览 cellValuesJson 不是数组，无法在填写页查看。')
+    throw new Error('工序预览的填写数据格式有误，无法查看，请联系管理员核对。')
   }
   return parsed
     .map((item): NonNullable<ProFeedbackEdhrExecutionVO['cellValues']>[number] | null => {
@@ -5024,14 +5029,14 @@ const loadAssistBatchTaskPreviewExecution = async (
   if (!isCurrent()) return
   const task = (batchDetail.tasks || []).find((item) => sameRouteQueryId(item.id, batchTaskId))
   if (!task || isAssistSpecialBatchTask(task)) {
-    throw new Error(`批次任务 ${batchTaskId} 不是可查看的普通工序任务，无法在填写页切换。`)
+    throw new Error('当前工序不是可查看的普通工序，无法在填写页切换，请从批记录列表核对后重新进入。')
   }
   const formViewModel = preview.formViewModel
   if (!formViewModel || typeof formViewModel.executionSnapshotJson !== 'string' || !formViewModel.executionSnapshotJson.trim()) {
-    throw new Error(`批次任务 ${batchTaskId} 缺少正式表单预览快照，无法在填写页查看。`)
+    throw new Error('当前工序未记录正式表单的预览内容，无法在填写页查看，请联系管理员核对。')
   }
   if (typeof formViewModel.sheetLayoutJson !== 'string' || !formViewModel.sheetLayoutJson.trim()) {
-    throw new Error(`批次任务 ${batchTaskId} 缺少正式表单布局，无法在填写页查看。`)
+    throw new Error('当前工序缺少正式表单布局，无法在填写页查看，请联系管理员核对。')
   }
   const detail: ProFeedbackEdhrExecutionVO = {
     id: preview.executionId || 0,
@@ -5128,7 +5133,7 @@ const loadExecution = async () => {
     execution.value = undefined
     loadedExecutionContextKey.value = ''
     latestArchive.value = undefined
-    loadError.value = '缺少 eDHR 执行记录 ID，无法加载执行页。'
+    loadError.value = '未选择有效的执行记录，无法打开填写页面，请从批记录列表重新进入。'
     return
   }
 
@@ -5143,7 +5148,7 @@ const loadExecution = async () => {
       throw new Error('未能取得有效的执行记录，请刷新后核对。')
     }
     if (typeof detail.executionSnapshotJson !== 'string' || !detail.executionSnapshotJson.trim()) {
-      throw new Error('eDHR 执行记录缺少 executionSnapshotJson，无法渲染执行表单。')
+      throw new Error('执行记录缺少批记录表单内容，无法展示填写表单，请联系管理员核对。')
     }
     execution.value = detail
     hydrateDraftState(detail)

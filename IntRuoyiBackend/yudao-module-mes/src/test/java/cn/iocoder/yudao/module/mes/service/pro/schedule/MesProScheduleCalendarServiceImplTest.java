@@ -407,6 +407,51 @@ class MesProScheduleCalendarServiceImplTest {
     }
 
     @Test
+    void refreshPlanCapacityForShiftHours_shouldAllowTenantWithoutProductionLines() {
+        when(productionLineMapper.selectListByStatus(0)).thenReturn(List.of());
+
+        assertDoesNotThrow(() -> service.refreshPlanCapacityForShiftHours(new BigDecimal("10.5")));
+
+        verifyNoInteractions(simulationMapper, planShiftService, planShiftMapper, capacityPlanMapper);
+    }
+
+    @Test
+    void refreshPlanCapacityForShiftHours_shouldAllowLinesWithoutCalendarPlans() {
+        when(productionLineMapper.selectListByStatus(0)).thenReturn(List.of(
+                MesMdProductionLineDO.builder().id(600L).name("未配置排班的产线").build()));
+
+        assertDoesNotThrow(() -> service.refreshPlanCapacityForShiftHours(new BigDecimal("10.5")));
+
+        verifyNoInteractions(simulationMapper, planShiftService, planShiftMapper, capacityPlanMapper);
+    }
+
+    @Test
+    void refreshPlanCapacityForShiftHours_shouldRejectInvalidHoursEvenWithoutLines() {
+        for (BigDecimal hours : Arrays.asList(null, BigDecimal.ZERO, new BigDecimal("-1"))) {
+            ServiceException ex = assertThrows(ServiceException.class,
+                    () -> service.refreshPlanCapacityForShiftHours(hours));
+            assertEquals("班次小时必须大于 0", ex.getMessage());
+        }
+        verifyNoInteractions(productionLineMapper, simulationMapper, planShiftService, planShiftMapper, capacityPlanMapper);
+    }
+
+    @Test
+    void refreshPlanCapacityForShiftHours_shouldRejectBoundPlanWithoutShifts() {
+        when(productionLineMapper.selectListByStatus(0)).thenReturn(List.of(
+                MesMdProductionLineDO.builder().id(600L).name("Line 01").calendarPlanId(800L).build()));
+        when(simulationMapper.selectByTenantId(1L)).thenReturn(
+                MesProScheduleCalendarSimulationDO.builder().id(11L)
+                        .currentDate(LocalDate.now().atStartOfDay()).build());
+        when(planShiftService.getPlanShiftListByPlanId(800L)).thenReturn(List.of());
+
+        ServiceException ex = assertThrows(ServiceException.class,
+                () -> service.refreshPlanCapacityForShiftHours(new BigDecimal("10.5")));
+
+        assertEquals("产线 Line 01 未配置排班班次，无法同步班时", ex.getMessage());
+        verifyNoInteractions(planShiftMapper, capacityPlanMapper);
+    }
+
+    @Test
     void refreshPlanCapacityForShiftHours_shouldUpdatePrimaryShiftWindowAndFutureCapacityPlans() {
         MesProScheduleCalendarSimulationDO simulation = MesProScheduleCalendarSimulationDO.builder()
                 .id(11L)

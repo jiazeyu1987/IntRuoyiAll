@@ -23,6 +23,9 @@ const units = fs.readdirSync(path.join(root, 'src/workbench-sources')).map(modul
     '@/workbench/contracts': contracts,
     '@/utils/dccDistributionNavigation': evaluate(read('src/utils/dccDistributionNavigation.ts')),
     '@/utils/exactJavaLong': evaluate(read('src/utils/exactJavaLong.ts')),
+    './approvalNavigation': evaluate(read('src/workbench-sources/dcc/approvalNavigation.ts'), {
+      '../../utils/exactJavaLong': evaluate(read('src/utils/exactJavaLong.ts'))
+    }),
     '@/utils/activeOrderHandoffNavigation': { resolveActiveOrderHandoffTarget: x => ({ ...x, type: 'activeOrderHandoff' }), navigateToActiveOrderHandoff: async (...args) => formalCalls.push(args) },
     '@/utils/edhrWorkTaskNavigation': { navigateToEdhrWorkTask: async (...args) => formalCalls.push(args) }
   }).default)
@@ -30,12 +33,12 @@ const clone = x => structuredClone(x)
 const descriptors = units.flatMap(unit => unit.sources.map(source => source.descriptor))
 const directory = () => ({ contractVersion: 1, registryRevision: manifest.registryRevision, sources: clone(descriptors) })
 
-test('actual discovered six sources match both build manifests and keep labels/ranks', () => {
+test('actual discovered seven sources match both build manifests and keep labels/ranks', () => {
   const registry = createSourceRegistry(units, manifest)
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, '../IntRuoyiBackend/yudao-server/src/main/resources/workbench-manifest.json'), 'utf8')), manifest)
-  assert.equal(registry.validateDirectory(directory()).sources.length, 6)
+  assert.equal(registry.validateDirectory(directory()).sources.length, 7)
   assert.deepEqual(descriptors.map(d => [d.sourceId, d.sortRank]).sort((a,b) => a[1]-b[1]), [
-    ['DCC_DISTRIBUTION',0],['DCC_TRAINING',1],['EDHR_WORK_TASK',2],['EDHR_DEVIATION_TASK',3],['SHOWROOM_ASSIGNMENT',4],['BPM_EDHR_VOID',5]])
+    ['DCC_DISTRIBUTION',0],['DCC_TRAINING',1],['EDHR_WORK_TASK',2],['EDHR_DEVIATION_TASK',3],['SHOWROOM_ASSIGNMENT',4],['BPM_EDHR_VOID',5],['DCC_APPROVAL',7]])
 })
 test('neutral Java API imports and shared query/navigation consumers keep business policy in source units', () => {
   const apiRoot = path.join(root, '../IntRuoyiBackend/yudao-module-system/src/main/java/cn/iocoder/yudao/module/system/api/workbench')

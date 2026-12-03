@@ -1972,8 +1972,7 @@ export const parseControlledFilePreviewMetadata = (
 }
 
 const assertNoForbiddenDccRequestFields = (
-  payload: Record<string, unknown>,
-  context: string
+  payload: Record<string, unknown>
 ) => {
   const forbiddenFields = DCC_FORBIDDEN_FILE_CAPABILITY_FIELDS.filter((field) =>
     Object.prototype.hasOwnProperty.call(payload, field)
@@ -1986,7 +1985,7 @@ const assertNoForbiddenDccRequestFields = (
 }
 
 const assertControlledFileRequestIdentity = (
-  payload: Record<string, unknown>, field: string, context: string
+  payload: Record<string, unknown>, field: string
 ) => {
   const value = payload[field]
   if ((typeof value !== 'number' && typeof value !== 'string')
@@ -2001,7 +2000,7 @@ const assertControlledFileSubmitRequest = (
   context: string
 ) => {
   const payload = assertRecordPayload(data, context)
-  assertNoForbiddenDccRequestFields(payload, context)
+  assertNoForbiddenDccRequestFields(payload)
   if (payload.uploadTicket !== undefined && payload.uploadTicket !== null) {
     throw new DccControlledFileContractError('上传信息使用了已停用的提交方式，请刷新页面后重新上传。')
   }
@@ -2022,8 +2021,8 @@ const assertControlledFileSubmitRequest = (
     throw new DccControlledFileContractError('新增受控文件的存储目录由系统确定，请刷新页面后重新提交。')
   }
   if (payload.processType !== 'EXTERNAL_REVIEW') {
-    assertControlledFileRequestIdentity(payload, 'dccProjectCodeId', context)
-    assertControlledFileRequestIdentity(payload, 'projectFolderId', context)
+    assertControlledFileRequestIdentity(payload, 'dccProjectCodeId')
+    assertControlledFileRequestIdentity(payload, 'projectFolderId')
     const placementReason = payload.projectFolderChangeReason
     if (placementReason != null && (typeof placementReason !== 'string' || placementReason.trim().length > 500)) {
       throw new DccControlledFileContractError('项目文件夹调整说明必须为500字以内的文字，请核对后提交。')
@@ -2031,14 +2030,14 @@ const assertControlledFileSubmitRequest = (
     if (!Array.isArray(payload.relatedControlledFileIds)) {
       throw new DccControlledFileContractError('关联文件选择信息不完整，请重新确认关联文件后提交。')
     }
-    payload.relatedControlledFileIds.forEach(id => assertControlledFileRequestIdentity({ id }, 'id', context))
+    payload.relatedControlledFileIds.forEach(id => assertControlledFileRequestIdentity({ id }, 'id'))
     if (payload.selectedSignoffDepartmentIds !== undefined) {
       const departments = payload.selectedSignoffDepartmentIds
       if (!Array.isArray(departments) || !departments.length || new Set(departments.map(String)).size !== departments.length)
         throw new DccControlledFileContractError('请选择至少一个会签部门，且不能重复选择同一部门。')
-      departments.forEach(id => assertControlledFileRequestIdentity({ id }, 'id', context))
+      departments.forEach(id => assertControlledFileRequestIdentity({ id }, 'id'))
     }
-    assertControlledFileRequestIdentity(payload, 'fileTypeTaxonomyId', context)
+    assertControlledFileRequestIdentity(payload, 'fileTypeTaxonomyId')
   }
 }
 
@@ -2047,7 +2046,7 @@ const assertRequiredTicketRequest = (
   field: string,
   context: string
 ) => {
-  assertNoForbiddenDccRequestFields(data, context)
+  assertNoForbiddenDccRequestFields(data)
   assertRequiredString(data, field, context)
 }
 
@@ -2390,7 +2389,7 @@ export const checkinControlledFile = async (
       throw new Error('检入附件票据或独立上传会话无效/重复')
     tickets.add(entry.uploadTicket);sessions.add(entry.sessionId)
   }
-  assertControlledFileRequestIdentity({id},'id','DCC checkin')
+  assertControlledFileRequestIdentity({id},'id')
   return await request.post({ url: `/dcc/controlled-files/${id}/checkin`, data })
 }
 
@@ -2425,7 +2424,7 @@ export const getControlledFile = async (id: number | string, selection?: {
     if (value !== undefined && (typeof value !== 'string' || !value || value !== value.trim()
       || value.length > 64 || /[\u0000-\u001f\u007f]/.test(value))) throw new Error('详情申请或任务身份无效')
   }
-  if (selection.applicationType !== undefined && !['UPLOAD', 'REVISION', 'OBSOLETE'].includes(selection.applicationType))
+  if (selection.applicationType !== undefined && !['UPLOAD', 'REVISION', 'OBSOLETE', 'EXTERNAL_REVIEW'].includes(selection.applicationType))
     throw new Error('详情申请类型无效')
   if ((selection.taskId !== undefined || selection.applicationType !== undefined) && selection.bpmRound === undefined)
     throw new Error('指定详情申请或任务缺少精确申请轮次')
@@ -2604,10 +2603,7 @@ export const approveControlledFileTask = async (
   id: number | string,
   data: ControlledFileApproveTaskReqVO
 ): Promise<DccSignatureActionRespVO> => {
-  assertNoForbiddenDccRequestFields(
-    data as unknown as Record<string, unknown>,
-    'DCC controlled file approve task'
-  )
+  assertNoForbiddenDccRequestFields(data as unknown as Record<string, unknown>)
   const response = await postControlledFileTaskAction<unknown>(
     `/dcc/controlled-files/${id}/approve-task`,
     data,
@@ -2620,10 +2616,7 @@ export const approveExternalFileReviewTask = async (
   id: number | string,
   data: ExternalFileReviewApproveTaskReqVO
 ): Promise<boolean> => {
-  assertNoForbiddenDccRequestFields(
-    data as unknown as Record<string, unknown>,
-    'DCC external file review approve task'
-  )
+  assertNoForbiddenDccRequestFields(data as unknown as Record<string, unknown>)
   return await postControlledFileTaskAction<boolean>(
     `/dcc/external-file-reviews/${id}/approve-task`,
     data
@@ -2972,8 +2965,8 @@ export const downloadControlledFileAttachmentWithName = async (
   attachmentId: number | string,
   options: ControlledFileDownloadOptions
 ): Promise<ControlledFileDownloadResult> => {
-  assertControlledFileRequestIdentity({ id }, 'id', 'DCC attachment download')
-  assertControlledFileRequestIdentity({ attachmentId }, 'attachmentId', 'DCC attachment download')
+  assertControlledFileRequestIdentity({ id }, 'id')
+  assertControlledFileRequestIdentity({ attachmentId }, 'attachmentId')
   if (options?.nonControlledWarningConfirmed !== true) throw new Error('请先确认附件下载后的文件为非受控文件')
   const downloadRequestId = createControlledFileDownloadRequestId()
   const response = await axios.get<Blob>(`${axiosConfig.base_url}/dcc/controlled-files/${id}/attachments/${attachmentId}/download`, {
@@ -3017,7 +3010,7 @@ export const getControlledFilePreviewMetadata = async (
 
 const assertDistributionPreviewRequest = (id: number | string, task: import('@/utils/dccDistributionNavigation').DccDistributionReadIdentity) => {
   for (const [field, value] of Object.entries({ controlledFileId: task.controlledFileId, distributionId: task.distributionId, recipientId: task.recipientId }))
-    assertControlledFileRequestIdentity({ [field]: value }, field, 'DCC distribution preview')
+    assertControlledFileRequestIdentity({ [field]: value }, field)
   if (String(id) !== task.controlledFileId || !task.versionNo || !task.approvalProcessInstanceId)
     throw new Error('下发预览身份与所选版本不一致')
 }

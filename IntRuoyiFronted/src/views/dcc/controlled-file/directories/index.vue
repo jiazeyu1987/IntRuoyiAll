@@ -438,7 +438,7 @@ const handleDeleteParentFolder = async (row: ControlledFileDirectoryVO) => {
   try {
     const activeTransfer = await getDirectoryActiveNasTransfer(row.id)
     if (activeTransfer.active) {
-      const shouldContinue = await confirmStopActiveNasTransfer(activeTransfer.taskId)
+      const shouldContinue = await confirmStopActiveNasTransfer()
       if (!shouldContinue) {
         return
       }
@@ -461,11 +461,10 @@ const handleDeleteParentFolder = async (row: ControlledFileDirectoryVO) => {
   }
 }
 
-const confirmStopActiveNasTransfer = async (taskId?: number): Promise<boolean> => {
+const confirmStopActiveNasTransfer = async (): Promise<boolean> => {
   try {
-    const taskText = taskId ? `任务 ${taskId}` : '当前任务'
     await message.confirm(
-      `该目录下仍有后台收集正在运行（${taskText}）。确认停止后台收集后再继续删除父文件夹？`,
+      '该目录下仍有后台收集正在运行。确认停止当前后台收集后再继续删除父文件夹？',
       '确认停止后台收集'
     )
     return true

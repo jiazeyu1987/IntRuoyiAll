@@ -305,3 +305,12 @@ test('material errors clear as files are chosen and retained originals satisfy t
  changed.state.retainedFiles=[{id:8,fileKind:'CHANGE_APPROVAL',retained:true,originalName:'原批件.pdf'}];await drain();assert.equal(changed.state.primaryMaterialError,'')
  }finally{changed.app.unmount()}
 })
+
+ test('failed replacement prefill cannot submit retained content; loading blocks and valid reopening recovers', async()=>{
+ let broken=false,release;const calls=[];
+ const good=()=>({request:{status:'REJECTED',detailJson:JSON.stringify({factsJson:JSON.stringify(domestic()),ownerCompanyName:'原公司',draft:{productName:'Previous',ownerCompanyId:20,projectCodeId:null,entrustedProduction:false,selfProduction:true,entrustedEnterpriseIds:[]}})},files:[{id:1,fileKind:'REGISTRATION_CERTIFICATE',originalName:'原证.pdf'}]});
+ const c=mount('upload/UploadDialog.vue',{modelValue:false,requestId:'1'},uploadApi({getMyRegistrationCertificateUpload:async()=>broken?{request:{detailJson:'broken'},files:[]}:good(),submitRegistrationCertificateUpload:async data=>calls.push(data)}));
+ try{c.props.modelValue=true;await drain();assert.equal(c.state.productName,'Previous');c.props.modelValue=false;await drain();c.props.requestId='2';broken=true;c.props.modelValue=true;await drain();assert.equal(c.state.productName,'');assert.equal(c.state.retainedFiles.length,0);assert.match(c.state.prefillError,/无法重提/);await c.state.submit();assert.equal(calls.length,0);
+ c.props.modelValue=false;await drain();broken=false;c.props.modelValue=true;await drain();c.state.hydrating=true;await c.state.submit();assert.equal(calls.length,0);c.state.hydrating=false;await drain();assert.equal(c.state.prefillError,'');await c.state.submit();assert.equal(calls.length,1);
+ }finally{c.app.unmount()}
+})

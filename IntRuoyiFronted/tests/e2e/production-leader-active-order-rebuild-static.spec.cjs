@@ -20,16 +20,13 @@ assert.doesNotMatch(page, /data-team-leader-rebuild-active-order|@click="handleR
 assert.match(activeOrderColumns, /data-team-leader-active-order-release-apply/, 'complete action must remain available')
 
 const handler = page.slice(
-  page.indexOf('const handleRebuildActiveOrder'),
+  page.indexOf('const handleRecommendedActiveOrderConflictResolution'),
   page.indexOf('const handleRemoveActiveOrder')
 )
 assert.match(handler, /previewTeamLeaderActiveOrderRebuild/, 'handler must preview before destructive rebuild')
 assert.match(handler, /hasHistoricalRuntimeData/, 'handler must branch on historical runtime data')
-assert.match(handler, /报工记录/, 'destructive confirmation must mention production reports')
-assert.match(handler, /生产进度/, 'destructive confirmation must mention production progress')
-assert.match(handler, /PQC 检验结果/, 'destructive confirmation must mention PQC results')
-assert.match(handler, /生产快照/, 'confirmation must mention production snapshots')
-assert.match(handler, /PQC 快照/, 'confirmation must mention PQC snapshots')
+assert.match(handler, /preview.releaseApplicationCount > 0/, 'release history must block destructive rebuild')
+assert.match(handler, /confirmDeleteHistoricalRuntimeData: false/, 'the active conflict action preserves historical evidence')
 assert.match(handler, /rebuildTeamLeaderActiveOrder/, 'handler must call confirmed rebuild endpoint')
 assert.match(handler, /await loadActiveOrders\(\)/, 'successful rebuild must refresh active order list')
 

@@ -16,6 +16,36 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 class ErpKingdeePurchaseOrderClientImplTest {
+    @Test
+    void bothReaderEntrypointsUseActualEntryFieldForHistoryAndIncrementalWindows() {
+        for (boolean single : List.of(false, true)) {
+            for (boolean history : List.of(false, true)) {
+                var rest = new RestTemplate();
+                var server = MockRestServiceServer.bindTo(rest).build();
+                server.expect(requestTo(containsString("ValidateUser")))
+                        .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                                .header(HttpHeaders.SET_COOKIE, "session=test"));
+                var requests = new java.util.ArrayList<String>();
+                server.expect(org.springframework.test.web.client.ExpectedCount.manyTimes(), requestTo(containsString("ExecuteBillQuery")))
+                        .andRespond(request -> {
+                            String body = java.net.URLDecoder.decode(((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString(), java.nio.charset.StandardCharsets.UTF_8);
+                            requests.add(body);
+                            return withSuccess(requests.size() == 1 || requests.size() == 3 ? "[[1,\"2026-01-01 09:00:00\"]]" : requests.size() == 2 ? "[[1,\"PO1\",\"2026-01-01T00:00:00\",\"Z\",\"A\",\"A\",\"881\",null,null,null,null,0,0,0,null,null,0,0,0,0,0,0,0,0,\"1\",null,0,\"2026-01-01 09:00:00\"]]" : "[]", MediaType.APPLICATION_JSON).createResponse(request);
+                        });
+                var client = new ErpKingdeePurchaseOrderClientImpl(rest);
+                var start = history ? null : LocalDateTime.of(2026, 1, 1, 0, 0);
+                var end = history ? null : LocalDateTime.of(2026, 1, 2, 0, 0);
+                var result = single ? client.openPurchaseOrderReader(buildConfiguredProperties(), history, start, end).apply(0)
+                        : client.fetchPurchaseOrderBatch(buildConfiguredProperties(), history, start, end);
+                assertEquals(1, result.orders().size());
+                assertEquals(0, result.failures().size());
+                assertEquals("1", result.orders().get(0).getLines().get(0).getEntryId());
+                org.junit.jupiter.api.Assertions.assertTrue(requests.stream().anyMatch(body -> body.contains("FPOOrderEntry_FEntryID > 0") && body.contains("OrderString") && body.contains("FPOOrderEntry_FEntryID ASC")), requests.toString());
+                org.junit.jupiter.api.Assertions.assertTrue(requests.stream().noneMatch(body -> body.contains("FPurchaseOrderEntry_FEntryID")));
+                server.verify();
+            }
+        }
+    }
 
     @Test
     void batchDiscardsChangedPurchaseAndContinuesToLaterOrder() {

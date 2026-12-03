@@ -54,9 +54,10 @@ for (const single of [false, true]) {
         detail: ref({ id: 7, batchExecutionId: 4, status: 'OPEN', level: 'CRITICAL', canTransferToNcr: true }),
         selectedCritical: ref([{ id: 7, batchExecutionId: 4 }]), isCriticalOpen: () => true,
         batchNcrLoading: ref(false), batchNcrVisible: ref(true), batchNcrGuard: guard,
-        batchNcrForm: { nonconformanceReason: 'reason', signaturePassword: 'pw', remark: '' },
+        createSecureUuid: () => 'request-uuid',
+        batchNcrForm: { qaReviewerUserId: 9, nonconformanceReason: 'reason', signaturePassword: 'pw', remark: '' },
         ncrCreateLoading: ref(false), ncrCreateVisible: ref(true), ncrCreateGuard: guard, ncrCreateError: ref(''),
-        ncrCreateForm: { nonconformanceReason: 'reason', signaturePassword: 'pw', remark: '', idempotencyKey: 'request1' },
+        ncrCreateForm: { qaReviewerUserId: 9, nonconformanceReason: 'reason', signaturePassword: 'pw', remark: '', idempotencyKey: 'request1' },
         error: ref(''),
         getEdhrBatchExecution: async () => ({ id: 4, activeOrderId: outcome === 'missing-source' ? undefined : 33 }),
         createCriticalDeviationReview: async payload => { writes++; assert.equal(payload.batchExecutionId, 4); if (outcome === 'write-fail') throw Error('write failed'); if (outcome === 'stale') return wait.promise; return { batchExecutionId: 4, activeOrderId: outcome === 'missing-source' ? undefined : 33 } },
@@ -65,7 +66,7 @@ for (const single of [false, true]) {
         ElMessage: { success: x => notices.push(x) }
       }
       const name = single ? 'submitNcrCreate' : 'submitBatchNcr'
-      execute(extract(single ? 'edhr-deviation/DeviationDetail.vue' : 'edhr-deviation/index.vue', name, single ? 'loadNcrReviewDetail' : 'loadBatchOptions'), [name], runtime)
+      execute(extract(single ? 'edhr-deviation/DeviationDetail.vue' : 'edhr-deviation/index.vue', name, single ? 'toHandlingDateTime' : 'loadOrderOptions'), [name], runtime)
       const pending = runtime[name]()
       if (outcome === 'stale') { await new Promise(setImmediate); key = 'new-dialog'; guard.invalidate(); runtime.ncrCreateLoading.value = true; runtime.batchNcrLoading.value = true; wait.resolve({ batchExecutionId: 4, activeOrderId: 33 }) }
       await pending
@@ -89,12 +90,12 @@ const productionFixture = () => {
     hasReturnNotification: ref(false), submitConfirmationOpen: ref(false), productionSubmitSuccessOpen: ref(false),
     deviceState: { selectedActiveOrder: { activeOrderId: 33 }, selectedProcess: { activeOrderId: 33, routeProcessId: 5 }, lastError: undefined },
     isFrontlineProductionProcess: p => Boolean(p?.routeProcessId), isSameProcess: (a, b) => a.routeProcessId === b.routeProcessId,
-    context: {}, draft: { fieldValues: {} }, productionSignaturePassword: ref('pw'),
+    context: {}, draft: { fieldValues: {} }, productionSignaturePassword: ref('pw'), quantityDraftId: ref(undefined), quantityDraftMessage: ref(''),
     assertProductionSubmissionReady: () => [], buildProductionFieldValues: () => ({}), assertFormalPayloadContext: () => {},
     buildFrontlineTemplatePayload: () => ({}), requestProductionFormalSubmitConfirmation: async () => true,
     buildProductionFormalSubmitConfirmation: () => ({}), buildFrontlineFormalSubmitPayload: () => ({ processPoolContext: { activeOrderId: 33 } }),
     ProFeedbackApi: {
-      frontlineSubmit: async () => { writes++; return { id: 10 } },
+      frontlineSubmit: async () => { writes++; return { id: 10, submissionStatus: 'SUBMITTED', processPoolEventId: 10 } },
       getFrontlineProductionActiveOrderProcesses: async () => { reads++; if (failedRead) throw Error('read offline'); return [{ activeOrderId: 33, routeProcessId: 5 }] }
     },
     rememberProductionMaterialDeviceDrafts: () => {}, resetProductionSubmissionDraft: () => resets++,
@@ -184,7 +185,7 @@ test('actual leader review stale response freezes event and cannot close a new d
   for (const failed of [false, true]) {
     const inv = invalidation(), wait = deferred(); let key = 'event12', reads = 0
     const guard = createFormalActionGuard(() => key), runtime = {
-      approvalInvalidation: inv.store, leaderReviewGuard: guard, reviewSubmitting: ref(false), reviewVisible: ref(true),
+      requireWritableHandoff: () => true, approvalInvalidation: inv.store, leaderReviewGuard: guard, reviewSubmitting: ref(false), reviewVisible: ref(true),
       reviewDialogMode: ref('REVIEW'), reviewEvent: ref({ id: 12, expectedReviews: [] }), isProductionLeader: ref(false),
       reviewForm: { reviewStatus: 'APPROVED', reviewRemark: 'opinion' }, requirePositiveNumber: x => x,
       resolveCurrentLeaderType: () => 'PQC', buildReviewSignaturePayload: () => ({ signaturePassword: 'pw' }),
@@ -233,7 +234,7 @@ for (const kind of ['approve', 'batch-reject']) {
       approveEdhrExecution: () => wait.promise, rejectEdhrExecution: () => wait.promise,
       resolveApproveSuccessMessage: () => 'success', resolveRejectSuccessMessage: () => 'success', EDHR_EXECUTION_STATUS: { REJECTED: 2 },
       rejectLoading: ref(false), rejectError: ref(''), rejectDialogVisible: ref(true), selectedRejectBatch: ref({ id: 4 }),
-      rejectForm: { nonconformanceReason: 'reason', signaturePassword: 'pw' }, rejectEdhrBatchExecutionToNonconformanceReview: () => wait.promise,
+      rejectForm: { qaReviewerUserId: 9, nonconformanceReason: 'reason', signaturePassword: 'pw' }, rejectEdhrBatchExecutionToNonconformanceReview: () => wait.promise,
       loadDetail: async () => reads++, getList: async () => reads++, loadError: ref(''), resolveErrorMessage: e => e.message,
       message: { success: x => notices.push(x), error: x => notices.push(x) }
     }
@@ -251,15 +252,26 @@ for (const kind of ['approve', 'batch-reject']) {
   })
 }
 
-test('actual manager predicate freezes session, route, task and dialog generation', () => {
-  const inv = invalidation(), runtime = { approvalInvalidation: inv.store, route: { fullPath: '/task1' }, managerReleaseDialogGeneration: 1, managerReleaseTask: ref({ id: 11 }), managerReleaseDialogVisible: ref(true) }
-  const source = extract('edhr-work-task/WorkTaskBoardPage.vue', 'captureManagerReleaseContext', 'resetManagerReleaseDialog').split('watch(managerReleaseDialogVisible')[0]
-  execute(source, ['captureManagerReleaseContext'], runtime)
-  const current = runtime.captureManagerReleaseContext(); assert.equal(current(), true)
-  inv.switchSession(); assert.equal(current(), false)
-  const sameSession = runtime.captureManagerReleaseContext(); runtime.route.fullPath = '/task2'; assert.equal(sameSession(), false)
-  const sameRoute = runtime.captureManagerReleaseContext(); runtime.managerReleaseTask.value = { id: 22 }; assert.equal(sameRoute(), false)
-  const sameTask = runtime.captureManagerReleaseContext(); runtime.managerReleaseDialogGeneration++; assert.equal(sameTask(), false)
+test('actual market release predicate freezes session, route, task and dialog generation', () => {
+  const inv = invalidation(), context = { releaseTransactionId: 'tx11', releaseApprovalWorkTaskId: 11 }
+  const runtime = { approvalInvalidation: inv.store, route: { fullPath: '/task1' },
+    marketReleaseRouteGeneration: 1, releaseContext: ref(context), selectedReleaseBatch: ref({ id: 4 }),
+    releaseDialogVisible: ref(true), generation: 1, routeKey: '/task1', context, batch: { id: 4 } }
+  execute(extract('edhr-batch/BatchExecutionListPage.vue', 'marketReleaseWriteScope', 'isDefinitiveMarketReleaseFailure'), ['marketReleaseWriteScope'], runtime)
+  runtime.scopeKey = runtime.marketReleaseWriteScope(context)
+  const source = readFileSync(new URL('../src/views/mes/pro/edhr-batch/BatchExecutionListPage.vue', import.meta.url), 'utf8')
+  const start = source.indexOf('const isCurrent = () => generation === marketReleaseRouteGeneration && releaseDialogVisible.value')
+  assert.ok(start > 0)
+  const predicate = source.slice(start, source.indexOf('  releaseLoading.value = true', start))
+  execute(predicate, ['isCurrent'], runtime)
+  assert.equal(runtime.isCurrent(), true)
+  inv.switchSession(); assert.equal(runtime.isCurrent(), false)
+  runtime.scopeKey = runtime.marketReleaseWriteScope(context)
+  runtime.route.fullPath = '/task2'; assert.equal(runtime.isCurrent(), false)
+  runtime.route.fullPath = '/task1'; runtime.releaseContext.value = { ...context, releaseApprovalWorkTaskId: 22 }
+  assert.equal(runtime.isCurrent(), false)
+  runtime.releaseContext.value = context; runtime.marketReleaseRouteGeneration++
+  assert.equal(runtime.isCurrent(), false)
 })
 
 test('actual terminal receipt contexts cannot be bypassed by route-query-only changes', () => {
@@ -317,11 +329,13 @@ const releaseHarness = () => {
   const receipt = () => ({ applicationId: '11', activeOrderId: row.id, workOrderId: '41', routeId: '42', routeVersionId: '43', batchExecutionId: '12', pqcReleaseWorkTaskId: '13', status: 'PQC_RELEASE_PENDING', sourceSnapshotHash: 'formal-hash', version: 1, appliedAt: '2026-10-07', requestIdempotencyKey: 'current-request' })
   let reads = 0, writes = 0, refreshes = 0
   const runtime = {
-    Object, Date, Number, String, Set, Map, h,
+    Object, Date, Number, String, Set, Map, h, requireWritableHandoff: () => true,
+    isActiveOrderProgressComplete: value => Number(value) >= 100,
+    formatActiveOrderProgressPercent: value => String(value) + '%',
     releaseApplicationIdempotencyKeys: new Map([[row.id, 'current-request']]), releaseApplicationLocks: new Map(),
     releaseApplicationSubmittingId: ref(undefined), releaseApplicationErrorMessage: ref(''), releaseApplicationErrorOrder: ref(undefined), releaseApplicationBlockers: ref([]), releaseApplicationUncertainMessage: ref(''), activeOrderTestResetSubmitting: ref(false),
     approvalInvalidation: {
-      syncSession: () => session,
+      syncSession: () => session, isCurrent: key => key === session.key,
       captureHandoffReceiptSuccess: (scope, type, id) => state.capture(scope, { sourceTaskType: 'ACTIVE_ORDER_HANDOFF', businessSourceType: type, businessSourceId: id }),
       publishEdhrSuccess: event => { events.push(event); state.publish(event) }
     },
@@ -335,7 +349,7 @@ const releaseHarness = () => {
     ElMessage: { success: x => notices.push(x), error: x => notices.push(x), warning: x => notices.push(x) }
   }
   const file = 'processpool/TeamLeaderWorkbenchPage.vue'
-  execute(extract(file, 'getOrCreateActiveOrderReleaseIdempotencyKey', 'leaderReleaseGuard') + extract(file, 'assertActiveOrderReleaseApplicationReceipt', 'handleRebuildActiveOrder'), ['freezeActiveOrderReleaseRequest', 'confirmActiveOrderReleaseApplicationReceipt', 'recoverUncertainActiveOrderReleaseApplication', 'submitActiveOrderReleaseApplication', 'requireActiveOrderReleaseIdentity', 'isActiveOrderReleaseTransportTimeout'], runtime)
+  execute(extract(file, 'getOrCreateActiveOrderReleaseIdempotencyKey', 'leaderReleaseGuard') + extract(file, 'assertActiveOrderReleaseApplicationReceipt', 'submitActiveOrderVersionUpgrade'), ['freezeActiveOrderReleaseRequest', 'confirmActiveOrderReleaseApplicationReceipt', 'recoverUncertainActiveOrderReleaseApplication', 'submitActiveOrderReleaseApplication', 'requireActiveOrderReleaseIdentity', 'isActiveOrderReleaseTransportTimeout'], runtime)
   return { runtime, row, receipt, events, notices, payloads, state, counts: () => ({ reads, writes, refreshes }), route: () => { routeKey = 'order2'; runtime.leaderReleaseGuard.invalidate() }, account: () => { session = { key: 's2', tenantId: '2', loginUserId: '8' }; state.setSession(session.key) } }
 }
 const transportTimeout = () => ({ isAxiosError: true, code: 'ECONNABORTED', request: {}, message: 'timeout' })

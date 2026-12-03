@@ -134,7 +134,7 @@
         <el-table :data="previewData.viewSubjects || []" data-testid="dcc-view-matrix-effective-users">
           <el-table-column label="用户" min-width="160">
             <template #default="{ row }">
-              {{ row.userName || `用户#${row.userId}` }}
+              {{ row.userName || '用户姓名未记录' }}
             </template>
           </el-table-column>
           <el-table-column label="来源" min-width="260">

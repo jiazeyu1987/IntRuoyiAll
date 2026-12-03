@@ -30,7 +30,7 @@ function loader(query, getControlledFile) {
     fileDetail:vue.ref(),applicationApprovalRead:vue.ref(),applicationRoundContextKey:vue.ref('exact-context'),
     workingBrowserLoadedContext:vue.ref(),fileAccessExplanation:vue.ref(),categories:vue.ref([]),directories:vue.ref([]),
     activeApprovalPrintTemplate:vue.ref(),paperDistributionRecords:vue.ref([]),
-    categoryNameMap:vue.ref(),directoryNameMap:vue.ref(),directoryPathMap:vue.ref(),userNameMap:vue.ref(),departmentList:vue.ref([]),deptNameMap:vue.ref(),
+    categoryNameMap:vue.ref(),directoryNameMap:vue.ref(),directoryPathMap:vue.ref(),userNameMap:vue.ref(),approvalUserNameMap:vue.ref(),departmentList:vue.ref([]),deptNameMap:vue.ref(),
     loadActiveObsoleteAction:async()=>{},loadActivePublishAction:async()=>{},loadControlledPrintRecords:async()=>{},flattenTree:()=>[]}
   host.isCurrentDetailLoad=(sequence,id,route)=>sequence===host.detailLoadSequence&&id===host.controlledFileId.value&&route===host.route.fullPath
   vm.runInNewContext(ts.transpileModule(declarations('src/views/dcc/controlled-file/detail/index.vue',['loadData'])+'\nexports.load=loadData',{

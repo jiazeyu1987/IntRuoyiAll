@@ -8,8 +8,9 @@ const source = fs.readFileSync(
 )
 
 assert(
-  source.includes('后端将禁止重建，请先完成或关闭放行链路后再操作'),
-  '重建确认文案必须提示已有放行申请时后端禁止重建'
+  source.includes('preview.hasHistoricalRuntimeData || preview.releaseApplicationCount > 0') &&
+    source.includes('已有报工、检验或放行证据，禁止重建；历史记录必须保留。'),
+  '当前冲突处理入口必须在已有放行证据时阻止重建并说明保留历史记录'
 )
 
 assert(

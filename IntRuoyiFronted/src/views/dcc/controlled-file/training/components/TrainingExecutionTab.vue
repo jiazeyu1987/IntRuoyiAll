@@ -52,7 +52,7 @@
       <el-table-column label="文件编号" min-width="160" prop="fileNumber" />
       <el-table-column label="受训用户" min-width="220">
         <template #default="{ row }">
-          {{ userNameMap.get(row.userId) || `用户#${row.userId}` }}
+          {{ userNameMap.get(row.userId) || '用户姓名未记录' }}
         </template>
       </el-table-column>
       <el-table-column label="来源部门" min-width="220">

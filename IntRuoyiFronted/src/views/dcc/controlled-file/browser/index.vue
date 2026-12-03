@@ -428,7 +428,7 @@
                   type="warning"
                   data-testid="dcc-controlled-browser-checked-out-by"
                 >
-                  已由 {{ getCheckoutDisplayName(getSelectedVersion(row)) }} 检出
+                  {{ getCheckoutDisplayName(getSelectedVersion(row)) }}
                   · 检出时间：{{ getSelectedVersion(row).checkedOutTime == null ? '未记录' : formatControlledFileDateTime(getSelectedVersion(row).checkedOutTime) }}
                 </el-tag>
                 <el-button
@@ -1702,8 +1702,7 @@ const getBrowserVersionOptionLabel = (version: ControlledFileBrowserVersion) => 
   return [
     label,
     hasCreateTime ? `编制时间：${formatControlledFileDateTime(version.createTime)}` : '编制时间未提供',
-    version.changeDescription?.trim() || '说明未提供',
-    `文件 #${version.id}`
+    version.changeDescription?.trim() || '说明未提供'
   ].join(' · ')
 }
 
@@ -1845,7 +1844,7 @@ const getCheckoutActionBlockReason = (
 
 
 const getCheckoutDisplayName = (file: ControlledFileVO | ControlledFileBrowserVersion) =>
-  file.checkedOutByName || (file.checkedOutBy ? `用户 ${file.checkedOutBy}` : '')
+  file.checkedOutByName ? `已由${file.checkedOutByName}检出` : (file.checkedOutBy ? '文件已检出，检出人姓名未记录' : '')
 
 const mergeCheckoutProjection = (
   target: ControlledFileBrowserRow | ControlledFileBrowserVersion,

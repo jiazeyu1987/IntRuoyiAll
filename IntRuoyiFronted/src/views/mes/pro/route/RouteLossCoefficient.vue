@@ -52,20 +52,23 @@ const validate = () => {
   if (props.disabled || !props.versionId || value.value === undefined || !Number.isFinite(value.value) || value.value < 1) {
     throw new Error('请打开“工序开始 → 损耗系数”，在草稿版本中填写大于等于1的数值后再保存')
   }
+  return { versionId: props.versionId, submitted: value.value, previous: baseline.value }
 }
 const save = async () => {
-  validate()
-  if (!hasChanges()) return
+  const change = validate()
+  if (!change) return
+  const { versionId, submitted, previous } = change
+  const request = generation
   saving.value = true
   error.value = ''
   try {
-    const current = await ProRouteApi.getRouteLossCoefficient(props.versionId)
-    if (Number(current.lossCoefficient) !== baseline.value) throw new Error('损耗系数已被其他操作修改，请重新打开流程后再设置')
-    const submitted = value.value
-    await ProRouteApi.saveRouteLossCoefficient({ routeVersionId: props.versionId,
+    const current = await ProRouteApi.getRouteLossCoefficient(versionId)
+    if (request !== generation) throw new Error('工艺路线版本已切换，请重新保存')
+    if (Number(current.lossCoefficient) !== previous) throw new Error('损耗系数已被其他操作修改，请重新打开流程后再设置')
+    await ProRouteApi.saveRouteLossCoefficient({ routeVersionId: versionId,
       expectedRouteSnapshotSha256: current.routeSnapshotSha256, lossCoefficient: submitted })
-    baseline.value = submitted
-    await props.afterSave?.(props.versionId)
+    if (request === generation) baseline.value = submitted
+    await props.afterSave?.(versionId)
   } finally {
     saving.value = false
   }

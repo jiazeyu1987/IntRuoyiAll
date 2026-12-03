@@ -282,8 +282,7 @@ const queryParams = reactive<{
 }>({
   pageNo: 1,
   pageSize: 10,
-  categoryId: undefined,
-  actionType: 'NEW'
+  categoryId: undefined
 })
 
 const routeDefaultColumns: UserTableColumnDefinition[] = [
@@ -340,7 +339,7 @@ const routeQuickFilterDefinitions = computed<TableQuickFilterDefinition[]>(() =>
     type: 'select',
     queryParamKey: 'categoryId',
     options: categoryOptions.value.map((item) => ({
-      label: item.name || `类别#${item.id}`,
+      label: item.name || '类别名称未记录',
       value: item.id
     })),
     placeholder: '请选择文件类别'
@@ -534,12 +533,12 @@ const getRouteNodeCandidateIds = (node: ControlledFileApprovalRouteNodeVO) => {
 
 const resolveRouteNodeUserName = (userId: number) => {
   const user = users.value.find((candidate) => candidate.id === userId)
-  return user ? formatDccSimpleUserLabel(user) : `用户#${userId}`
+  return user ? formatDccSimpleUserLabel(user) : '用户姓名未记录'
 }
 
 const resolveRouteNodePositionName = (positionId: number) => {
   const positionName = resolveDccPositionName(positionId, positions.value)
-  return isRouteNodeTechnicalLabel(positionName) ? '' : positionName
+  return isRouteNodeTechnicalLabel(positionName) ? '审批角色名称未记录' : positionName
 }
 
 const resolveRouteNodePositionNames = (node: ControlledFileApprovalRouteNodeVO) => {
@@ -554,7 +553,7 @@ const formatRouteActionType = (actionType?: string | null) =>
 
 const resolveRouteNodeDepartmentNames = (node: ControlledFileApprovalRouteNodeVO) =>
   getRouteNodeCandidateIds(node)
-    .map((id) => departments.value.find((department) => department.id === id)?.name || `部门#${id}`)
+    .map((id) => departments.value.find((department) => department.id === id)?.name || '部门名称未记录')
     .join('、')
 
 const formatRouteNodeSubject = (node: ControlledFileApprovalRouteNodeVO) => {
@@ -584,7 +583,7 @@ const formatRouteNodeSubject = (node: ControlledFileApprovalRouteNodeVO) => {
   if (node.candidateSourceType === 'POSITION') {
     return '-'
   }
-  return candidateIds.join('、')
+  return '未能识别候选人来源类型，请联系管理员核对'
 }
 
 const formatRouteNodeAssignees = (row: ControlledFileApprovalRouteVO, stageNo: number) => {
@@ -594,7 +593,14 @@ const formatRouteNodeAssignees = (row: ControlledFileApprovalRouteVO, stageNo: n
         (left.stageOrder ?? left.stageNo) - (right.stageOrder ?? right.stageNo) ||
         left.sort - right.sort
     ) ?? []
-  const subjects = [...new Set(stageNodes.map(formatRouteNodeSubject).filter(Boolean))]
+  const subjects = [...new Map(stageNodes.map((node) => {
+    const label = formatRouteNodeSubject(node)
+    const candidateIds = getRouteNodeCandidateIds(node)
+    const key = candidateIds.length
+      ? JSON.stringify([node.candidateSourceType, candidateIds, node.subjectType, node.subjectId, node.subjectLabel, node.subjectName, node.subjectDepartmentPath])
+      : label
+    return [key, label] as const
+  }).filter(([, label]) => Boolean(label))).values()]
   return subjects.length ? subjects.join('、') : '-'
 }
 
@@ -602,7 +608,7 @@ const resolvePositionNames = (ids: number[]) => {
   if (!ids?.length) {
     return '-'
   }
-  return ids.map((id) => resolveDccPositionName(id, positions.value)).join(' / ')
+  return ids.map(resolveRouteNodePositionName).join(' / ')
 }
 
 const resolveDepartmentNames = (ids: number[]) => {
@@ -610,7 +616,7 @@ const resolveDepartmentNames = (ids: number[]) => {
     return '-'
   }
   return ids
-    .map((id) => departments.value.find((department) => department.id === id)?.name || `部门#${id}`)
+    .map((id) => departments.value.find((department) => department.id === id)?.name || '部门名称未记录')
     .join(' / ')
 }
 
@@ -631,7 +637,7 @@ const resolveUserNames = (userIds: number[]) => {
   return userIds
     .map((id) => {
       const user = users.value.find((candidate) => candidate.id === id)
-      return user ? formatDccSimpleUserLabel(user) : `用户#${id}`
+      return user ? formatDccSimpleUserLabel(user) : '用户姓名未记录'
     })
     .join(' / ')
 }

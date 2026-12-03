@@ -172,16 +172,16 @@ test('checkin merge retains each draft summary from its exact version history, i
   ))(exports, list, display.getDccVersionDisplayText, value => String(value), id => typeof id === 'string')
   const labels = row => exports.options(row).map(exports.label).sort()
   const expected = [
-    `草稿 · 编制时间：2026-10-27 16:49:57 · mjmj · 文件 #${SECOND}`,
+    `草稿 · 编制时间：2026-10-27 16:49:57 · mjmj`,
     'B/7',
-    `草稿 · 编制时间：2026-10-27 16:45:17 · 123 · 文件 #${FILE}`
+    `草稿 · 编制时间：2026-10-27 16:45:17 · 123`
   ].sort()
   assert.deepEqual(labels(list.value[0]), expected)
   exports.merge(response, FILE)
   assert.deepEqual(labels(list.value[0]), expected)
   assert.equal(list.value[0].selectedVersionId, SECOND)
   assert.deepEqual(labels(response), expected)
-  assert.equal(exports.label({ id: SECOND, versionNo: 'B/7-2', createTime: ' ', changeDescription: ' ' }), `草稿 · 编制时间未提供 · 说明未提供 · 文件 #${SECOND}`)
+  assert.equal(exports.label({ id: SECOND, versionNo: 'B/7-2', createTime: ' ', changeDescription: ' ' }), `草稿 · 编制时间未提供 · 说明未提供`)
   assert.equal(response.versionHistory[0], second)
   assert.equal(second.versionNo, 'B/7-2')
 })

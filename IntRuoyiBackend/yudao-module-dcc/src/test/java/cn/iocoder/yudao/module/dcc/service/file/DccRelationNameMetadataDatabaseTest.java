@@ -237,6 +237,21 @@ class DccRelationNameMetadataDatabaseTest extends BaseDbUnitTest {
         assertEquals("500",json.get("projectFolderId").textValue());
         assertEquals(before,jdbc.queryForMap("SELECT * FROM dcc_project_file_placement WHERE id=1"));
     }
+    @Test void externalDirectoryDoesNotBorrowOrdinaryDerivedProjectFolder() {
+        jdbc.update("DELETE FROM dcc_project_file_placement WHERE id=1");
+        jdbc.update("INSERT INTO dcc_project_folder_storage_mapping(tenant_id,project_code_id,project_folder_id,category_id,base_directory_id,storage_directory_id) VALUES(1,5,500,2,2,3)");
+        var file=files.selectById(9007199254740993L);
+        file.setProcessType("EXTERNAL_REVIEW");file.setProcessDefinitionKey(DccExternalFileReviewServiceImpl.BPM_PROCESS_DEFINITION_KEY);
+        var response=new cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileRespVO();
+        ReflectionTestUtils.invokeMethod(query,"populateDetailProjectStorageLocation",response,file);
+        assertEquals(false,response.isHasProjectStorageMapping());assertNull(response.getProjectFolderId());assertNull(response.getProjectFolderName());
+        file.setProcessType("CONTROLLED_FILE");
+        assertEquals("DCC_FILE_PROJECT_LOCATION_MISSING",assertThrows(IllegalStateException.class,
+                ()->ReflectionTestUtils.invokeMethod(query,"populateDetailProjectStorageLocation",response,file)).getMessage());
+        file.setProcessType("EXTERNAL_REVIEW");file.setProcessDefinitionKey(DccControlledFileProcessDefinitionKeys.UPLOAD);
+        assertEquals("DCC_FILE_PROJECT_LOCATION_MISSING",assertThrows(IllegalStateException.class,
+                ()->ReflectionTestUtils.invokeMethod(query,"populateDetailProjectStorageLocation",response,file)).getMessage());
+    }
     @Test void normalWorkingDetailCarriesItsExactStoredFormalBaselineWithoutBorrowingMasterHead() {
         jdbc.update("UPDATE dcc_controlled_file_master SET latest_controlled_file_id=NULL WHERE id=10");
         jdbc.update("UPDATE dcc_controlled_file SET status='WORKING',controlled_time=NULL,version_no='A/1-1',revision_base_active_controlled_file_id=20 WHERE id=9007199254740993");

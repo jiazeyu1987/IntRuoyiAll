@@ -187,6 +187,17 @@ public class ApprovalFlowableTaskQueryService {
         return p;
     }
 
+    /** Same DCC task candidate/ownership contract as the approval center, scoped to this tenant. */
+    public Map<String,Object> dccWorkbenchParameters(long tenant,long user) {
+        if (!Objects.equals(TenantContextHolder.getRequiredTenantId(),tenant))
+            throw new IllegalStateException("DCC_APPROVAL_WORKBENCH_TENANT_MISMATCH");
+        var context=ApprovalTaskQueryContext.of(user,ApprovalTaskViewType.TODO,
+                cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode.DCC,null,1,100,false);
+        var p=parameters(context,"DCC_TASK",false);
+        verify(p);
+        return p;
+    }
+
     static String literalKeyword(String keyword) {
         if(keyword==null || keyword.isBlank()) return null;
         return "%"+keyword.trim().toLowerCase(Locale.ROOT).replace("!","!!").replace("%","!%").replace("_","!_")+"%";

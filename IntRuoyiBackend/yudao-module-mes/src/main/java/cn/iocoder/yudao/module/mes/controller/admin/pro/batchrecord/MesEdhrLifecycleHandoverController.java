@@ -14,6 +14,12 @@ import org.springframework.web.bind.annotation.*;
 @Validated
 public class MesEdhrLifecycleHandoverController {
     private final MesEdhrLifecycleHandoverService service;
+
+    @ExceptionHandler(cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException.class)
+    public CommonResult<cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowFailureRespVO> handleReleaseBlocker(
+            cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException exception) {
+        return cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowExceptionAdvice.toResult(exception);
+    }
     @GetMapping("/page")
     @PreAuthorize("@ss.hasPermission('system:user:query')")
     public CommonResult<PageResult<MesEdhrLifecycleHandoverService.Row>> page(@Valid PageParam page,
