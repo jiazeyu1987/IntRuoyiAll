@@ -643,7 +643,11 @@ class DccRevisionDatabaseTest extends BaseDbUnitTest {
     @Test void unresolvedHistoricalSourceIdentityBlocksNewClaims() {
         additionalMaster(11L);
         jdbc.update("INSERT INTO dcc_controlled_file_name_claim(tenant_id,master_id,normalized_name) VALUES(1,10,'legacy-template')");
-        assertThrows(IllegalStateException.class, () -> claimService.claimIdentity(1L,"SOP.pdf",5L,6L,"SOP-001",11L));
+        cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException(
+                () -> claimService.claimIdentity(1L,"SOP.pdf",5L,6L,"SOP-001",11L),
+                cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_HISTORICAL_SOURCE_VERIFICATION_REQUIRED);
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_name_claim WHERE deleted=0", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_name_claim WHERE master_id=11", Integer.class));
     }
     @Test void wrongTenantCannotReserveOrReleaseIdentity() {
         assertThrows(IllegalArgumentException.class, () -> claimService.claimIdentity(2L,"SOP.pdf",5L,6L,"SOP-001",10L));

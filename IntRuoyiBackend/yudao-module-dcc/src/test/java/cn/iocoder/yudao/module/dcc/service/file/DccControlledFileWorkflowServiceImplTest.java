@@ -4709,8 +4709,13 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         var preview=new cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadPreviewReqVO();
         preview.setCategoryId(10L);preview.setDccProjectCodeId(3000L);preview.setFileTypeTaxonomyId(8803L);
         preview.setFileName("SOP-001");preview.setUploadContext("NEW_UPLOAD");
-        assertServiceException(()->workflowService.validateSourceUploadContext(99L,preview),DCC_PROJECT_ACCESS_DENIED);
-        assertServiceException(()->workflowService.submitControlledFile(99L,buildSubmitReqVO("A/1")),DCC_PROJECT_ACCESS_DENIED);
+        String deniedMessage = "缺少项目【LIB-" + scope + " / " + scope + "】编辑权限，请联系项目管理员";
+        var previewDenied = assertThrows(ServiceException.class, () -> workflowService.validateSourceUploadContext(99L,preview));
+        assertEquals(DCC_PROJECT_ACCESS_DENIED.getCode(), previewDenied.getCode());
+        assertEquals(deniedMessage, previewDenied.getMessage());
+        var submitDenied = assertThrows(ServiceException.class, () -> workflowService.submitControlledFile(99L,buildSubmitReqVO("A/1")));
+        assertEquals(DCC_PROJECT_ACCESS_DENIED.getCode(), submitDenied.getCode());
+        assertEquals(deniedMessage, submitDenied.getMessage());
         verify(controlledFileMapper,never()).insert(any(DccControlledFileDO.class));
         verify(bpmProcessInstanceApi,never()).createProcessInstance(any(),any());
     }
