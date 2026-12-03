@@ -313,6 +313,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     private java.util.Map<Long, DccControlledFileMessageJobDO> messageJobs;
     @InjectMocks
     private DccControlledFileFinalizationServiceImpl finalizationService;
+    @Mock private DccControlledFileNameClaimService nameClaimService;
 
     private final AtomicLong distributionIdGenerator = new AtomicLong(2000L);
     private final AtomicLong trainingIdGenerator = new AtomicLong(3000L);
@@ -881,9 +882,11 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         verify(platformAdapter, never()).recordRejected(any(), any(), any(), any());
     }
 
-    @Test
-    void handleProcessInstanceStatusChanged_rejectUsesConditionalApprovalStatusTransition() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"NEW", "REVISION"})
+    void handleProcessInstanceStatusChanged_rejectUsesConditionalApprovalStatusTransition(String changeType) {
         DccControlledFileDO file = buildRevisionApprovalCandidate(916L, 716L, 18L, 116L);
+        file.setChangeType(changeType);
         when(controlledFileMapper.selectById(916L)).thenReturn(file);
         when(controlledFileMapper.markRejectedAfterApprovalEvent(any(), eq(916L), eq("process-916"),
                 eq(DccControlledFileProcessDefinitionKeys.LEGACY_APPROVAL),
@@ -898,6 +901,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
                 eq(99L));
         verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
         verify(platformAdapter).recordRejected(file, 99L, "资料不通过", "process-916");
+        if ("NEW".equals(changeType)) verify(nameClaimService).releaseRejectedNewUpload(1L, 716L);
+        else verify(nameClaimService, never()).releaseRejectedNewUpload(any(), any());
     }
 
     @Test

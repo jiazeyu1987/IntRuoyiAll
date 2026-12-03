@@ -4524,6 +4524,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     void rejectTask_success_updatesRejectedStatusAfterSignature() {
         when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
                 .id(900L)
+                .masterId(700L).changeType("NEW")
                 .categoryId(10L)
                 .processDefinitionKey(DccControlledFileWorkflowServiceImpl.BPM_PROCESS_DEFINITION_KEY)
                 .processInstanceId("proc-1")
@@ -4559,6 +4560,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         verify(controlledFileMapper).updateById(updateCaptor.capture());
         assertEquals(DccControlledFileStatusEnum.REJECTED.getStatus(), updateCaptor.getValue().getStatus());
         assertEquals("need changes", updateCaptor.getValue().getRejectReason());
+        verify(nameClaimService).releaseRejectedNewUpload(1L, 700L);
     }
 
     @Test void checkedOutPendingEffectiveBaselineAcceptsCheckinSourcePreview() {

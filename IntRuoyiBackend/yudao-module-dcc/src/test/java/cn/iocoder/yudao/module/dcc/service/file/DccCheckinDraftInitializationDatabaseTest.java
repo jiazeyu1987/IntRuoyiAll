@@ -139,6 +139,7 @@ class DccCheckinDraftInitializationDatabaseTest extends BaseDbUnitTest {
         wire(bodies,"fileConfigService",configs);
         files.insert(working(20L,null,"A/1"));
         when(permissions.hasCategoryPermission(any(),any(),any())).thenReturn(true);
+        when(permissions.hasFilePermission(any(),any(),any())).thenReturn(true);
         scope=new DccControlledFileAssignmentScopeService();defaults(scope);wire(scope,"assignmentFileMapper",assignmentFiles,"distributionRecipientMapper",recipients);
         related=new DccControlledFileRelatedFileServiceImpl();defaults(related);wire(related,"controlledFileMapper",files,"controlledFileMasterMapper",masters,"relatedFileMapper",relations);
         var relationResolver=new cn.iocoder.yudao.module.dcc.service.file.relations.DccLatestControlledFileResolverImpl();
@@ -322,23 +323,33 @@ class DccCheckinDraftInitializationDatabaseTest extends BaseDbUnitTest {
         assertEquals(99L,files.selectById(target).getRequesterId());var saved=snapshots.readReservedDraft(99L,5L,"REVISION",target);
         assertEquals(fda,attributes.readValue(saved.getDefaultSourceJson()));assertNull(saved.getSourceApplicationId());verify(access,never()).assertProjectEditorOrOwner(88L,5L);
     }
-    @Test void actualSubmittedRejectedSourceForkThenSecondCheckinKeepOriginalSnapshot() throws Exception {
+    @Test void rejectedUploadCannotCheckoutOrCheckinAndKeepsOriginalSnapshot() {
         initial();long source=tx().execute(s->workflow.submitWorkingIteration(99L,20L,a29ExpectedServerManifest(20L,request("INITIAL"))));
         String nativeBpm=files.selectById(source).getProcessInstanceId();assertNotNull(engine.getRuntimeService().createProcessInstanceQuery().processInstanceId(nativeBpm).singleResult());
         // A owns BPM rejection/termination. This fixture supplies its persisted rejected fact;
         // native process id and frozen mapping remain real, without claiming the rejection task was exercised.
-        jdbc.update("UPDATE dcc_controlled_file SET status='REJECTED' WHERE id=?",source);changeDefault();checkout(source);
-        var upload=new FileDO();upload.setId(101L);upload.setConfigId(1L);upload.setName("SOP.pdf");upload.setPath("incoming/SOP.pdf");upload.setUrl("isolated-test");upload.setType("application/pdf");upload.setSize(4L);infraFiles.insert(upload);bytes.put(upload.getPath(),new byte[]{9,8,7,6});
-        var tickets=mock(cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketService.class);
-        when(tickets.resolveForBinding(any())).thenReturn(new cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketBoundFile("fresh-ticket",101L,"SOP.pdf","application/pdf",4L));
-        // Set the explicit external ticket port on the proxy's real target, not a mock business service.
-        Object target=((org.springframework.aop.framework.Advised)query).getTargetSource().getTarget();wire(target,"uploadTicketService",tickets);
-        var r=edit("fork fresh body");r.setUploadTicket("fresh-ticket");r.setSessionId(DccSourceUploadSession.scope(DccSourceUploadSession.checkinPrefix(source),"C-fork"));
-        DccRevisionAttachmentsDatabaseTest.a24BoundSourcePort(query,tickets,r,2L,101L,"SOP.pdf","application/pdf",4L,cn.hutool.crypto.digest.DigestUtil.sha256Hex(new byte[]{9,8,7,6}));
-        long fork=tx().execute(s->query.checkinControlledFile(99L,source,r)).getId();long next=checkin(fork,"fork second");
-        var one=snapshots.readReservedDraft(99L,5L,"UPLOAD",fork);var two=snapshots.readReservedDraft(99L,5L,"UPLOAD",next);
-        assertEquals(source,one.getSourceApplicationId());assertEquals(rounds.require("UPLOAD",source,nativeBpm),one.getSourceApplicationRound());assertEquals(fork,two.getSourceApplicationId());
-        assertEquals(nmpa,attributes.readValue(two.getDefaultSourceJson()));assertEquals(ce,attributes.readValue(two.getActualAttributesJson()));assertTrue(attributeRows.find("UPLOAD",source,one.getSourceApplicationRound()).getSubmitted());
+        jdbc.update("UPDATE dcc_controlled_file SET status='REJECTED' WHERE id=?",source);
+        var checkoutFailure=assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,()->checkout(source));
+        assertEquals(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_CHECKOUT_NOT_ALLOWED.getCode(),checkoutFailure.getCode());
+        assertNull(checkouts.selectActiveByMasterIdForRead(1L,10L));
+        // An isolated stale lock must not make a rejected upload eligible for checkin.
+        var stale=DccControlledFileCheckoutDO.builder().masterId(10L).baseIterationId(source).actorId(99L)
+                .baseSourceSha256(files.selectById(source).getSourceSha256()).reason("stale rejected upload lock").status("ACTIVE").build();
+        stale.setTenantId(1L);checkouts.insert(stale);
+        jdbc.update("UPDATE dcc_controlled_file SET checked_out_by=99 WHERE id=?",source);
+        String sourceBefore=JsonUtils.toJsonString(files.selectById(source));
+        int round=rounds.require("UPLOAD",source,nativeBpm);
+        String snapshotBefore=JsonUtils.toJsonString(attributeRows.find("UPLOAD",source,round));
+        int fileCount=count("dcc_controlled_file"),roundCount=count("dcc_application_round_link"),attributeCount=count("dcc_project_application_attributes"),bodyCount=bytes.size();
+        var checkinFailure=assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                ()->tx().execute(s->query.checkinControlledFile(99L,source,edit("rejected upload must not fork"))));
+        assertEquals(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_CHECKIN_NOT_ALLOWED.getCode(),checkinFailure.getCode());
+        assertEquals(sourceBefore,JsonUtils.toJsonString(files.selectById(source)));
+        assertEquals(snapshotBefore,JsonUtils.toJsonString(attributeRows.find("UPLOAD",source,round)));
+        assertEquals(fileCount,count("dcc_controlled_file"));assertEquals(roundCount,count("dcc_application_round_link"));
+        assertEquals(attributeCount,count("dcc_project_application_attributes"));assertEquals(bodyCount,bytes.size());
+        assertEquals(stale.getId(),checkouts.selectActiveByMasterIdForRead(1L,10L).getId());
+        verify(storage,never()).createFileAndReturnId(any(),any(),any(),any());
     }
     @ParameterizedTest @ValueSource(strings={"ROUND","ATTRIBUTES","SOURCE_JSON","ACTUAL_JSON"})
     void missingSavedSourceRejectsAndPreservesCheckout(String missing){initial();checkout(20L);
@@ -350,7 +361,7 @@ class DccCheckinDraftInitializationDatabaseTest extends BaseDbUnitTest {
     @ParameterizedTest @ValueSource(strings={"PROJECT","CATEGORY","ACTOR","TENANT","SCOPE"})
     void permissionFailuresHaveNoNewBusinessWrites(String denied){initial();checkout(20L);
         if(denied.equals("PROJECT"))doThrow(new IllegalArgumentException("VIEW-only project actor")).when(access).assertProjectEditorOrOwner(99L,5L);
-        if(denied.equals("CATEGORY"))when(permissions.hasCategoryPermission(any(),any(),any())).thenReturn(false);
+        if(denied.equals("CATEGORY")){when(permissions.hasCategoryPermission(any(),any(),any())).thenReturn(false);when(permissions.hasFilePermission(any(),any(),any())).thenReturn(false);}
         if(denied.equals("SCOPE")){var port=mock(cn.iocoder.yudao.module.system.api.permission.PermissionApi.class);when(port.hasAnyPermissions(eq(99L),any(String[].class))).thenAnswer(c->Arrays.asList((String[])c.getArgument(1)).contains("dcc:project-code-assignment:execute"));wire(scope,"permissionApi",port);}
         if(denied.equals("TENANT"))TenantContextHolder.setTenantId(2L);
         Long actor=denied.equals("ACTOR")?88L:99L;

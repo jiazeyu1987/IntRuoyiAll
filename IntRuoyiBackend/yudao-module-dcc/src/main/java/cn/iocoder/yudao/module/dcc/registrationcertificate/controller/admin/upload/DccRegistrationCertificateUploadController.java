@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.upl
 
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateProjectProduct;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.pojo.PageParam;
 import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.common.util.monitor.TracerUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
@@ -87,7 +88,8 @@ public class DccRegistrationCertificateUploadController {
             @RequestParam(value = "ids", required = false) List<Long> ids) {
         DccProjectCodePageReqVO query = new DccProjectCodePageReqVO();
         query.setPageNo(1);
-        query.setPageSize(20);
+        // This selector has no paging controls; return every matching enabled project.
+        query.setPageSize(PageParam.PAGE_SIZE_NONE);
         query.setKeyword(keyword == null || keyword.isBlank() ? null : keyword.trim());
         query.setStatus("ENABLE");
         Long tenantId=TenantContextHolder.getRequiredTenantId();
