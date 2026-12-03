@@ -7,22 +7,37 @@
       <el-descriptions-item label="登录类型">
         <dict-tag :type="DICT_TYPE.SYSTEM_LOGIN_TYPE" :value="detailData.logType" />
       </el-descriptions-item>
-      <el-descriptions-item label="用户名称">
+      <el-descriptions-item label="用户账号">
         {{ detailData.username }}
       </el-descriptions-item>
-      <el-descriptions-item label="登录地址">
+      <el-descriptions-item label="来源 IP">
         {{ detailData.userIp }}
       </el-descriptions-item>
-      <el-descriptions-item label="浏览器">
-        {{ detailData.userAgent }}
+      <el-descriptions-item label="操作系统">
+        {{ detailData.operatingSystem }}
       </el-descriptions-item>
-      <el-descriptions-item label="登陆结果">
+      <el-descriptions-item label="浏览器">
+        {{ detailData.browserName }}
+      </el-descriptions-item>
+      <el-descriptions-item label="浏览器版本">
+        {{ detailData.browserVersion }}
+      </el-descriptions-item>
+      <el-descriptions-item label="原始浏览器信息">
+        <span class="break-all">{{ detailData.userAgent }}</span>
+      </el-descriptions-item>
+      <el-descriptions-item label="登录结果">
         <dict-tag :type="DICT_TYPE.SYSTEM_LOGIN_RESULT" :value="detailData.result" />
       </el-descriptions-item>
       <el-descriptions-item label="登录日期">
         {{ formatDate(detailData.createTime) }}
       </el-descriptions-item>
     </el-descriptions>
+    <el-alert
+      class="mt-12px"
+      title="系统和浏览器信息来自登录时浏览器的上报，仅供参考；Windows 不区分 10 和 11，无法识别的项目显示“未知”。"
+      type="info"
+      :closable="false"
+    />
   </Dialog>
 </template>
 <script lang="ts" setup>

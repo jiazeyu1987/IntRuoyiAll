@@ -761,7 +761,7 @@ const getResponsibilitySummary = async () => {
     responsibilityList.value = []
     responsibilityTotal.value = 0
     responsibilitySummary.value = undefined
-    responsibilityError.value = '缺少执行ID，无法加载字段责任汇总。'
+    responsibilityError.value = '未关联执行记录，无法加载字段责任汇总。'
     return
   }
   responsibilityLoading.value = true
@@ -887,7 +887,7 @@ const handleVerify = async () => {
   const verifyQuery = buildQuery()
   if (!verifyQuery.executionId) {
     verifyResult.value = undefined
-    actionError.value = '缺少执行ID，无法校验字段审计链。'
+    actionError.value = '未关联执行记录，无法校验字段审计链。'
     message.error(actionError.value)
     return
   }
@@ -925,7 +925,7 @@ const openDetail = async (row: EdhrFieldAuditEntryVO) => {
 
 const openExecution = async (row: EdhrFieldAuditEntryVO) => {
   if (!row.executionId) {
-    message.error('当前字段审计记录缺少执行ID，无法打开执行表单。')
+    message.error('当前字段审计记录未关联执行记录，无法打开执行表单。')
     return
   }
   await router.push({

@@ -38,9 +38,9 @@ public class MesDeviationResponsibilityRecoveryService {
         var target = administratorService.requireReceiver(req.getReceiverId());
         var deviation = deviationMapper.selectByTenantAndIdForUpdate(tenant, req.getDeviationId());
         if (deviation == null || !Objects.equals(tenant, deviation.getTenantId())) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, req.getDeviationId());
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, new Object[]{}, req.getDeviationId());
         }
-        if (!"OPEN".equals(deviation.getStatus())) throw exception(PRO_EDHR_DEVIATION_HANDLING_CLOSED, deviation.getId());
+        if (!"OPEN".equals(deviation.getStatus())) throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_CLOSED, new Object[]{}, deviation.getId());
         if (deviation.getReceiverId() != null) throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, "仅补录缺失接收人");
         var before = new TreeMap<String, Object>();
         before.put("deviationId", deviation.getId());
@@ -50,7 +50,7 @@ public class MesDeviationResponsibilityRecoveryService {
         if (!Objects.equals(deviation.getVersion(), req.getExpectedDeviationVersion())
                 || deviationMapper.assignMissingReceiver(tenant, deviation.getId(), req.getExpectedDeviationVersion(),
                     target.getId(), target.getNickname(), actor) != 1) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_VERSION_CONFLICT, deviation.getId());
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_VERSION_CONFLICT, new Object[]{}, deviation.getId());
         }
         var after = new TreeMap<String, Object>(before);
         after.put("receiverId", target.getId());
@@ -71,5 +71,14 @@ public class MesDeviationResponsibilityRecoveryService {
                         "receiverId", target.getId(), "beforeVersion", req.getExpectedDeviationVersion(),
                         "afterVersion", req.getExpectedDeviationVersion() + 1,
                         "beforeContent", before, "afterContent", after))));
+    }
+
+    /** Keep internal record context in server diagnostics, while formatting only business details for users. */
+    private static cn.iocoder.yudao.framework.common.exception.ServiceException readableBusinessFailure(
+            cn.iocoder.yudao.framework.common.exception.ErrorCode errorCode, Object[] businessDetails,
+            Object... diagnosticContext) {
+        org.slf4j.LoggerFactory.getLogger(MesDeviationResponsibilityRecoveryService.class).warn("Business operation rejected, code={}, context={}",
+                errorCode.getCode(), java.util.Arrays.toString(diagnosticContext));
+        return cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(errorCode, businessDetails);
     }
 }

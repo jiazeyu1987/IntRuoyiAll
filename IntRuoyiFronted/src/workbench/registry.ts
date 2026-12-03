@@ -63,7 +63,7 @@ export const requireWorkbenchDirectory = () => {
 export const requireAuthorizedSource = (id: string) => {
   requireWorkbenchDirectory()
   const source = authorizedWorkbenchSources().find(source => source.sourceId === id)
-  if (!source) throw new Error('SOURCE_FORBIDDEN: 工作台来源未获当前目录授权。')
+  if (!source) throw new Error('当前工作台事项未获访问授权，请核对账号权限。')
   workbenchRegistry.require(id)
   return source
 }
@@ -76,7 +76,7 @@ export const openWorkbenchAction = async (router: Router, sourceId: string, acti
   const d = requireAuthorizedSource(sourceId)
   if (!action || action.actionKind !== d.actionKind || action.payloadVersion !== d.payloadVersion ||
     !action.payload || typeof action.payload !== 'object' || Array.isArray(action.payload) || Object.values(action.payload).some(value => typeof value !== 'string')) {
-    throw new Error('ACTION_IDENTITY_INVALID: 工作台动作合同不一致。')
+    throw new Error('工作台事项的操作信息与当前配置不一致，请刷新后重新打开。')
   }
   await workbenchRegistry.require(sourceId).open(router, action.payload, isCurrent)
 }

@@ -81,6 +81,7 @@ function content(schemaVersion = 3) {
   return {
     filename: '原文.docx',
     routeName: '自定义工艺流程',
+    workshopId: 17,
     processes,
     recognition: {
       schemaVersion,
@@ -127,6 +128,16 @@ test('disabled equipment group retains source parameters and its opt-out through
 test('ordinary Word stays on the existing recognition path; invalid ZIP fails', async () => {
   assert.equal(await readSimpleWord(template), undefined)
   await assert.rejects(() => readSimpleWord(new Uint8Array([1, 2, 3]).buffer))
+})
+
+test('legacy exports without workshop remain explicit missing data; invalid workshop IDs fail', async () => {
+  const legacy = content()
+  delete legacy.workshopId
+  const restored = await readSimpleWord(await (await exportSimpleWord(template, legacy)).arrayBuffer())
+  assert.equal(restored.workshopId, undefined)
+  for (const workshopId of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(() => exportSimpleWord(template, { ...content(), workshopId }), /车间ID/)
+  }
 })
 test('modified visible Word and corrupted snapshots fail instead of silently re-recognizing', async () => {
   const bytes = await (await exportSimpleWord(template, content())).arrayBuffer()

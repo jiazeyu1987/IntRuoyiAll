@@ -37,12 +37,14 @@ class MesWorkOrderAbnormalReportServiceTest {
     private MesWorkOrderAbnormalStateService abnormalStateService;
     @Mock
     private MesProcessPoolActiveOrderReleaseApplicationMapper applicationMapper;
+    @Mock
+    private MesPackagingLeaderAccess packagingAccess;
 
     private MesWorkOrderAbnormalReportService service;
 
     @BeforeEach
     void setUp() {
-        service = new MesWorkOrderAbnormalReportServiceImpl(abnormalMapper, activeOrderMapper, abnormalStateService, applicationMapper);
+        service = new MesWorkOrderAbnormalReportServiceImpl(abnormalMapper, activeOrderMapper, abnormalStateService, applicationMapper, packagingAccess);
     }
 
     @Test
@@ -143,5 +145,59 @@ class MesWorkOrderAbnormalReportServiceTest {
                     invocation.getArgument(0, MesProcessPoolWorkOrderAbnormalDO.class).setId(id);
                     return 1;
                 });
+    }
+
+    @Test
+    void packagingLeaderCanReportAcrossTeamsWithActualReporterRecorded() {
+        var order = MesProcessPoolActiveOrderDO.builder().id(7001L).leaderUserId(3001L)
+                .workOrderId(5001L).activeStatus("ACTIVE").build();
+        when(activeOrderMapper.selectByIdForUpdate(7001L)).thenReturn(order);
+        when(packagingAccess.canAccess(3002L, order)).thenReturn(true);
+        whenInsertId(8103L);
+
+        assertEquals(8103L, service.markAndReport(MesWorkOrderAbnormalReportReqBO.builder()
+                .activeOrderId(7001L).markerUserId(3002L).abnormalDescription(" 包装设备故障 ").build()));
+
+        var saved = ArgumentCaptor.forClass(MesProcessPoolWorkOrderAbnormalDO.class);
+        verify(abnormalMapper).insert(saved.capture());
+        assertEquals(3002L, saved.getValue().getMarkerUserId());
+        assertEquals(3002L, saved.getValue().getReporterUserId());
+        assertEquals("包装设备故障", saved.getValue().getAbnormalDescription());
+        assertEquals(3001L, order.getLeaderUserId());
+    }
+
+    @Test
+    void unrelatedLeaderCannotReportAcrossTeams() {
+        when(activeOrderMapper.selectByIdForUpdate(7001L)).thenReturn(
+                MesProcessPoolActiveOrderDO.builder().id(7001L).leaderUserId(3001L)
+                        .workOrderId(5001L).activeStatus("ACTIVE").build());
+        assertThrows(ServiceException.class, () -> service.markAndReport(MesWorkOrderAbnormalReportReqBO.builder()
+                .activeOrderId(7001L).markerUserId(3002L).abnormalDescription("设备故障").build()));
+        verifyNoInteractions(abnormalMapper, abnormalStateService, applicationMapper);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"NONCONFORMANCE_VOID", "NONCONFORMANCE_REWORK"})
+    void packagingLeaderCannotReportQaClosedCycle(String status) {
+        var order = MesProcessPoolActiveOrderDO.builder().id(7001L).leaderUserId(3001L)
+                .workOrderId(5001L).activeStatus("ACTIVE").build();
+        when(activeOrderMapper.selectByIdForUpdate(7001L)).thenReturn(order);
+        when(packagingAccess.canAccess(3002L, order)).thenReturn(true);
+        when(applicationMapper.selectLatestByActiveOrderId(7001L)).thenReturn(
+                MesProcessPoolActiveOrderReleaseApplicationDO.builder().applicationStatus(status).build());
+        assertThrows(ServiceException.class, () -> service.markAndReport(MesWorkOrderAbnormalReportReqBO.builder()
+                .activeOrderId(7001L).markerUserId(3002L).abnormalDescription("设备故障").build()));
+        verifyNoInteractions(abnormalMapper, abnormalStateService);
+    }
+
+    @Test
+    void packagingLeaderCannotReportInactiveOrder() {
+        var order = MesProcessPoolActiveOrderDO.builder().id(7001L).leaderUserId(3001L)
+                .workOrderId(5001L).activeStatus("REMOVED").build();
+        when(activeOrderMapper.selectByIdForUpdate(7001L)).thenReturn(order);
+        when(packagingAccess.canAccess(3002L, order)).thenReturn(true);
+        assertThrows(ServiceException.class, () -> service.markAndReport(MesWorkOrderAbnormalReportReqBO.builder()
+                .activeOrderId(7001L).markerUserId(3002L).abnormalDescription("设备故障").build()));
+        verifyNoInteractions(abnormalMapper, abnormalStateService, applicationMapper);
     }
 }

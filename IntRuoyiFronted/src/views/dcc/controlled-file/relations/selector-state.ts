@@ -24,41 +24,41 @@ export class FileSelectorState {
       this.assertIdentity(row)
       if (!this.selected.some(item => item.masterId === row.masterId)) this.selected.push({ ...row })
     })
-    if (this.context.selectionMode === 'single' && this.selected.length > 1) throw new Error('DCC_SELECTOR_SINGLE_SELECTION_REQUIRED')
+    if (this.context.selectionMode === 'single' && this.selected.length > 1) throw new Error('本次只能选择一个文件，请调整已选文件。')
   }
   private assertIdentity(row: FileCandidate) {
     this.assertRowIdentity(row)
-    if (this.context.relationProjectId != null && row.projectId !== this.context.relationProjectId) throw new Error('DCC_SELECTOR_PROJECT_MISMATCH')
-    if (row.masterId === this.context.masterId && this.context.forbidSelfRelation !== false) throw new Error('DCC_SELECTOR_SELF_RELATION')
+    if (this.context.relationProjectId != null && row.projectId !== this.context.relationProjectId) throw new Error('所选文件不属于当前项目，请选择当前项目的文件。')
+    if (row.masterId === this.context.masterId && this.context.forbidSelfRelation !== false) throw new Error('不能将当前文件关联到自身，请选择其他文件。')
   }
   private assertRowIdentity(row: FileCandidate) {
     const ids = [row.tenantId, row.masterId, row.controlledFileId, row.projectId]
-    if (ids.some(id => typeof id !== 'string' || !/^[1-9]\d*$/.test(id))) throw new Error('DCC_SELECTOR_IDENTITY_INVALID')
-    if (row.tenantId !== this.context.tenantId) throw new Error('DCC_SELECTOR_TENANT_MISMATCH')
-    if (row.pendingEffect && row.executable) throw new Error('DCC_SELECTOR_VERSION_STATE_INVALID')
+    if (ids.some(id => typeof id !== 'string' || !/^[1-9]\d*$/.test(id))) throw new Error('文件关联信息不完整或无效，请刷新列表后重新选择。')
+    if (row.tenantId !== this.context.tenantId) throw new Error('所选文件不属于当前租户，无法关联，请重新选择。')
+    if (row.pendingEffect && row.executable) throw new Error('文件版本状态不一致，请刷新列表后重新选择。')
   }
   select(row: FileCandidate) {
-    if (this.saving) throw new Error('DCC_SELECTOR_SAVING')
+    if (this.saving) throw new Error('正在保存文件选择，请等待保存完成后再操作。')
     this.assertIdentity(row)
     this.assertSelectable(row)
-    if (this.isLocked(row.masterId)) throw new Error('DCC_SELECTOR_EXISTING_RELATION')
+    if (this.isLocked(row.masterId)) throw new Error('该文件已有关联，不能重复选择或移除。')
     if (this.context.selectionMode === 'single') { this.selected = [{ ...row }]; return }
     if (!this.selected.some(item => item.masterId === row.masterId)) this.selected.push({ ...row })
   }
   remove(masterId: string) {
-    if (this.saving) throw new Error('DCC_SELECTOR_SAVING')
-    if (this.isLocked(masterId)) throw new Error('DCC_SELECTOR_EXISTING_RELATION')
+    if (this.saving) throw new Error('正在保存文件选择，请等待保存完成后再操作。')
+    if (this.isLocked(masterId)) throw new Error('该文件已有关联，不能重复选择或移除。')
     this.selected = this.selected.filter(row => row.masterId !== masterId)
   }
   isLocked(masterId: string) { return this.context.lockedMasterIds?.includes(masterId) === true }
   clear() {
-    if (this.saving) throw new Error('DCC_SELECTOR_SAVING')
+    if (this.saving) throw new Error('正在保存文件选择，请等待保存完成后再操作。')
     this.selected = this.selected.filter(row => this.isLocked(row.masterId))
   }
   private assertSelectable(row: FileCandidate) {
-    if (this.context.requirePreview && !row.canPreview) throw new Error('DCC_SELECTOR_CONTENT_PERMISSION_DENIED')
+    if (this.context.requirePreview && !row.canPreview) throw new Error('当前账号无权预览该文件内容，请联系管理员确认权限。')
     if (!row.controlled || row.status !== 'ACTIVE' || row.pendingEffect || !row.executable)
-      throw new Error('DCC_SELECTOR_EFFECTIVE_CONTROLLED_REQUIRED')
+      throw new Error('请选择已生效且可以执行的受控文件。')
   }
   begin(query: SelectorQuery): RequestToken {
     this.rows = []; this.total = 0; this.error = ''; this.loading = true
@@ -67,9 +67,9 @@ export class FileSelectorState {
   private matches(token: RequestToken) { return token.generation === this.generation && token.sequence === this.sequence }
   resolve(token: RequestToken, page: SelectorPage) {
     if (!this.matches(token)) return
-    if (!Number.isSafeInteger(page.total) || page.total < 0 || !Array.isArray(page.list)) throw new Error('DCC_SELECTOR_INVALID_PAGE')
+    if (!Number.isSafeInteger(page.total) || page.total < 0 || !Array.isArray(page.list)) throw new Error('文件列表信息不完整或无效，请刷新后重试。')
     page.list.forEach(row => this.assertRowIdentity(row))
-    if (new Set(page.list.map(row => row.masterId)).size !== page.list.length) throw new Error('DCC_SELECTOR_DUPLICATE_PAGE_IDENTITY')
+    if (new Set(page.list.map(row => row.masterId)).size !== page.list.length) throw new Error('文件列表存在重复记录，请刷新后重试。')
     this.rows = page.list.map(row => ({ ...row })); this.total = page.total; this.loading = false
     return true
   }
@@ -84,7 +84,7 @@ export class FileSelectorState {
   }
   assertPreview(row: FileCandidate) {
     this.assertIdentity(row)
-    if (!row.canPreview) throw new Error('DCC_SELECTOR_CONTENT_PERMISSION_DENIED')
+    if (!row.canPreview) throw new Error('当前账号无权预览该文件内容，请联系管理员确认权限。')
   }
   async save(persist: (rows: FileCandidate[]) => Promise<unknown>, confirmed: boolean) {
     if (!confirmed || this.saving) return false
@@ -92,7 +92,7 @@ export class FileSelectorState {
     try {
       if (this.context.allowEmptySelection === false && this.selected.length === 0) throw new Error('请先选择文件')
       if (this.context.selectionMode === 'single' && this.selected.length !== 1) throw new Error('请选择一个文件')
-      this.selected.forEach(row => { this.assertIdentity(row); this.assertSelectable(row); if (this.isLocked(row.masterId)) throw new Error('DCC_SELECTOR_EXISTING_RELATION') })
+      this.selected.forEach(row => { this.assertIdentity(row); this.assertSelectable(row); if (this.isLocked(row.masterId)) throw new Error('该文件已有关联，不能重复选择或移除。') })
       await persist(this.selected.map(row => ({ ...row })))
       return generation === this.generation
     } catch (error) {

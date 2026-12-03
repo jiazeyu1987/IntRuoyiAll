@@ -245,7 +245,7 @@ const receiveCodeLink = async () => {
   const rawId = route.path === '/mes/wm/warehouse/location' ? route.query.id : undefined
   const detailId = parsePositiveRouteQueryId(rawId)
   if (rawId !== undefined && rawId !== null && rawId !== '' && !detailId) {
-    throw new Error('仓储详情 ID 必须为正整数')
+    throw new Error('未关联有效的库位记录，无法打开详情')
   }
   if (route.path !== '/mes/wm/warehouse/location') return
   queryFormRef.value?.resetFields()

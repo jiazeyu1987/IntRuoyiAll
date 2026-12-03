@@ -127,12 +127,6 @@
                   <th>生产周期</th>
                   <td>{{ summaryProductionCycleText }}</td>
                 </tr>
-                <tr>
-                  <th>UDI编号</th>
-                  <td colspan="3" data-active-order-udi-control-document-no>
-                    {{ detail.udiControlDocumentNo || '未填写' }}
-                  </td>
-                </tr>
               </tbody>
             </table>
 
@@ -459,7 +453,7 @@
                         <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index"><MaterialCodeLink :code="material.materialCode" empty-text="未记录" /></div></template><span v-else>未记录</span></td>
                         <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialName || '未记录' }}</div></template><span v-else>未记录</span></td>
                         <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialSpecification || '未记录' }}</div></template><span v-else>未记录</span></td>
-                        <td>{{ formatTraceQuantity(row.outputQuantity) }}<small v-if="row.currentOutputQuantity != null && Number(row.currentOutputQuantity) !== Number(row.originalOutputQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalOutputQuantity) }}</small><small class="block">本单分配：{{ formatTraceQuantity(row.submittedQuantity) }}</small></td>
+                        <td>{{ formatTraceQuantity(row.outputQuantity) }}<small v-if="row.currentOutputQuantity != null && Number(row.currentOutputQuantity) !== Number(row.originalOutputQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalOutputQuantity) }}</small></td>
                         <td>{{ formatTraceQuantity(row.lossQuantity) }}<small v-if="row.currentLossQuantity != null && Number(row.currentLossQuantity) !== Number(row.originalLossQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalLossQuantity) }}</small></td>
                         <td>{{ formatTraceQuantity(row.totalQuantity) }}</td>
                         <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'workplace') }}</td>
@@ -738,7 +732,7 @@
                             <td>{{ row.standardText }}</td>
                             <td>{{ row.resultSummaryText }}</td>
                             <td>{{ row.equipmentText }}</td>
-                            <td>{{ row.judgementText }}</td>
+                            <td :data-pqc-judgement="row.judgementText">{{ row.judgementText }}</td>
                           </tr>
                         </tbody>
                       </table>
@@ -787,7 +781,7 @@
               </div>
               <div>
                 <span>样本检验结论</span>
-                <strong>{{ pqcInspectionRecordSummary.judgementText }}</strong>
+                <strong :data-pqc-judgement="pqcInspectionRecordSummary.judgementText">{{ pqcInspectionRecordSummary.judgementText }}</strong>
               </div>
               <div>
                 <span>批次数量</span>
@@ -896,7 +890,10 @@
                   >
                     {{ row.equipmentText }}
                   </td>
-                  <td class="team-leader-workbench__pqc-inspection-record-judgement-cell">
+                  <td
+                    class="team-leader-workbench__pqc-inspection-record-judgement-cell"
+                    :data-pqc-judgement="row.judgementText"
+                  >
                     {{ row.judgementText }}
                   </td>
                   <td>
@@ -1104,6 +1101,7 @@
             productionMaterialListLoading ? 'loading' : productionMaterialListError ? 'error' : 'success'
           "
         >
+          <slot name="material-registration"></slot>
           <el-alert
             v-if="productionMaterialListError"
             :title="productionMaterialListError"
@@ -1129,7 +1127,7 @@
               class="team-leader-workbench__production-material-list-document order-document"
               data-active-order-production-material-list-document
             >
-              <h3>生产用料清单</h3>
+              <h3>生产用料清单 <el-tag v-if="document.rows[0]?.sourceFormId === 'MES_MANUAL'" type="success">手工登记</el-tag></h3>
               <div class="order-document__description">
                 <div><span>单据编号：</span><strong>{{ document.sourceBillNo }}</strong></div>
                 <div><span>物料条目：</span><strong>{{ document.rows.length }}</strong></div>
@@ -1813,7 +1811,7 @@
                   <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index"><MaterialCodeLink :code="material.materialCode" empty-text="未记录" /></div></template><span v-else>未记录</span></td>
                   <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialName || '未记录' }}</div></template><span v-else>未记录</span></td>
                   <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialSpecification || '未记录' }}</div></template><span v-else>未记录</span></td>
-                  <td>{{ formatTraceQuantity(row.outputQuantity) }}<small v-if="row.currentOutputQuantity != null && Number(row.currentOutputQuantity) !== Number(row.originalOutputQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalOutputQuantity) }}</small><small class="block">本单分配：{{ formatTraceQuantity(row.submittedQuantity) }}</small></td>
+                  <td>{{ formatTraceQuantity(row.outputQuantity) }}<small v-if="row.currentOutputQuantity != null && Number(row.currentOutputQuantity) !== Number(row.originalOutputQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalOutputQuantity) }}</small></td>
                   <td>{{ formatTraceQuantity(row.lossQuantity) }}<small v-if="row.currentLossQuantity != null && Number(row.currentLossQuantity) !== Number(row.originalLossQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalLossQuantity) }}</small></td>
                   <td>{{ formatTraceQuantity(row.totalQuantity) }}</td>
                   <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'workplace') }}</td>
@@ -1978,7 +1976,7 @@
             </div>
             <div>
               <span>样本检验结论</span>
-              <strong>{{ pqcInspectionRecordSummary.judgementText }}</strong>
+              <strong :data-pqc-judgement="pqcInspectionRecordSummary.judgementText">{{ pqcInspectionRecordSummary.judgementText }}</strong>
             </div>
             <div>
               <span>批次数量</span>
@@ -2087,7 +2085,10 @@
                 >
                   {{ row.equipmentText }}
                 </td>
-                <td class="team-leader-workbench__pqc-inspection-record-judgement-cell">
+                <td
+                  class="team-leader-workbench__pqc-inspection-record-judgement-cell"
+                  :data-pqc-judgement="row.judgementText"
+                >
                   {{ row.judgementText }}
                 </td>
                 <td>
@@ -2583,7 +2584,7 @@ interface ActiveOrderMarketReleaseSummary {
 const resolveInitialActiveTab = () => {
   const requestedTab = props.initialActiveTab?.trim()
   if (!requestedTab) return ''
-  if (requestedTab === 'materials' && displayMode.value === 'full') return requestedTab
+  if (['materials', 'productionMaterialLists'].includes(requestedTab) && displayMode.value === 'full') return requestedTab
   const allowedDossierTabNames = dossierFileTabDefinitions.map((category) =>
     buildDossierFileTabName(category.key)
   )
@@ -4425,8 +4426,8 @@ const uploadDossierFile = async (categoryKey: string, options: UploadRequestOpti
   }
   const activeOrderId = props.detail?.activeOrderId
   if (!activeOrderId) {
-    ElMessage.error('缺少活跃订单ID，不能上传资料文件。')
-    options.onError?.(new Error('缺少活跃订单ID') as UploadError)
+    ElMessage.error('未关联活跃订单，不能上传资料文件。')
+    options.onError?.(new Error('未关联活跃订单') as UploadError)
     return
   }
   let operationIdentity: DossierContextIdentity | undefined
@@ -4555,7 +4556,7 @@ const deleteDossierFile = async (categoryKey: string, file: ActiveOrderDossierFi
   }
   const operationToken = operationIdentity && dossierRequestContext.capture(operationIdentity)
   if (!operationToken) return
-  await ElMessageBox.confirm(`确认删除资料文件“${file.fileName || file.attachmentId}”？`, '删除确认', {
+  await ElMessageBox.confirm(file.fileName ? `确认删除资料文件“${file.fileName}”？` : '确认删除所选资料文件？', '删除确认', {
     confirmButtonText: '删除',
     cancelButtonText: '取消',
     type: 'warning'
@@ -4635,6 +4636,14 @@ onBeforeUnmount(() => {
 })
 </script>
 <style scoped>
+[data-pqc-judgement='通过'] {
+  color: var(--el-color-success);
+}
+
+[data-pqc-judgement='不通过'] {
+  color: var(--el-color-danger);
+}
+
 .active-order-material-match-warnings {
   margin: 12px 0;
   color: var(--el-color-danger);

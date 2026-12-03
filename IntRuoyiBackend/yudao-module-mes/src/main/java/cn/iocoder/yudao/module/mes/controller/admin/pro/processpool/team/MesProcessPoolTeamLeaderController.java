@@ -1092,6 +1092,7 @@ public class MesProcessPoolTeamLeaderController {
 
     private static MesTeamLeaderActiveOrderRespVO toActiveOrderRespVO(MesTeamLeaderActiveOrderRow activeOrder) {
         return new MesTeamLeaderActiveOrderRespVO()
+                .setLeaderUserId(activeOrder.getLeaderUserId())
                 .setId(activeOrder.getId())
                 .setWorkOrderId(activeOrder.getWorkOrderId())
                 .setWorkOrderCode(activeOrder.getWorkOrderCode())
@@ -1160,7 +1161,6 @@ public class MesProcessPoolTeamLeaderController {
         return new MesTeamLeaderActiveOrderDetailRespVO()
                 .setActiveOrderId(detail.getActiveOrderId())
                 .setVersion(detail.getVersion())
-                .setUdiControlDocumentNo(detail.getUdiControlDocumentNo())
                 .setWorkOrderId(detail.getWorkOrderId())
                 .setWorkOrderCode(detail.getWorkOrderCode())
                 .setBatchCode(detail.getBatchCode())
@@ -1592,6 +1592,8 @@ public class MesProcessPoolTeamLeaderController {
         return new MesTeamLeaderActiveOrderCandidateRespVO()
                 .setWorkOrderId(candidate.getWorkOrderId())
                 .setWorkOrderCode(candidate.getWorkOrderCode())
+                .setProjectCode(candidate.getProjectCode())
+                .setProductName(candidate.getProductName())
                 .setCandidateState(candidate.getCandidateState())
                 .setEligible(candidate.isEligible())
                 .setIneligibleReason(candidate.getIneligibleReason());

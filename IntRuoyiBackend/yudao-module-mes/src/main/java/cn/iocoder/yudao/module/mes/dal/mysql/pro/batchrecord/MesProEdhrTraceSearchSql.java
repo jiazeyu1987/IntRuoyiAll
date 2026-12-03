@@ -16,12 +16,27 @@ import java.time.ZoneId;
  * formal evidence reader. A malformed, nonmatching document therefore cannot fail another batch's search.
  */
 public final class MesProEdhrTraceSearchSql {
-    private static final String B = "mes_pro_edhr_batch_execution";
+    private final String B;
+    private final boolean activeOrder;
     private static final String P = "mes_pro_process_pool_";
-    private MesProEdhrTraceSearchSql() { }
+    private MesProEdhrTraceSearchSql(boolean activeOrder) {
+        this.activeOrder = activeOrder;
+        this.B = activeOrder ? "r" : "mes_pro_edhr_batch_execution";
+    }
 
     public static void apply(LambdaQueryWrapperX<MesProEdhrBatchExecutionDO> query,
                              EdhrBatchExecutionPageReqVO request, MesProEdhrTraceSearchScope scope) {
+        new MesProEdhrTraceSearchSql(false).applyInternal(query, request, scope);
+    }
+
+    /** Search saved production evidence directly when QA voided the order before batch creation. */
+    public static void applyActiveOrder(LambdaQueryWrapperX<MesProEdhrBatchExecutionDO> query,
+            EdhrBatchExecutionPageReqVO request, MesProEdhrTraceSearchScope scope) {
+        new MesProEdhrTraceSearchSql(true).applyInternal(query, request, scope);
+    }
+
+    private void applyInternal(LambdaQueryWrapperX<MesProEdhrBatchExecutionDO> query,
+            EdhrBatchExecutionPageReqVO request, MesProEdhrTraceSearchScope scope) {
         java.util.Objects.requireNonNull(scope, "反查身份数据范围缺失");
         if (!request.isTraceBusinessTimeValid()) throw new IllegalArgumentException("业务时间范围无效");
         if (StrUtil.isNotBlank(request.getTracePerson())) {
@@ -58,7 +73,7 @@ public final class MesProEdhrTraceSearchSql {
         }
     }
 
-    private static String person(boolean time) {
+    private String person(boolean time) {
         List<String> sources = new ArrayList<>();
         sources.add(live("JOIN " + P + "report_allocation a ON " + liveOwner("a")
                 + " AND a.lifecycle_status='CURRENT' JOIN " + P + "event e ON " + owned("e") + " AND e.id=a.event_id",
@@ -85,6 +100,10 @@ public final class MesProEdhrTraceSearchSql {
         sources.add(archive(rows("$.pqcDetails", "j", "review_id BIGINT PATH '$.reviewId'")
                 + " JOIN " + P + "submission_review v ON " + owned("v") + " AND v.id=j.review_id",
                 users("v.leader_user_id", "v.review_signature_user_id", "v.reviewed_at", time)));
+        if (activeOrder) {
+            sources.add(user("r.qa_user_id", "r.closed_at", time));
+            return "(" + String.join(" OR ", sources) + ")";
+        }
         sources.add("EXISTS (SELECT 1 FROM mes_pro_edhr_release_transaction t WHERE " + owned("t")
                 + " AND t.batch_execution_id=" + B + ".id AND ("
                 + user("t.submitted_by", "t.submitted_at", time) + " OR " + user("t.approved_by", "t.approved_at", time) + "))");
@@ -94,7 +113,7 @@ public final class MesProEdhrTraceSearchSql {
         return "(" + String.join(" OR ", sources) + ")";
     }
 
-    private static String equipment() {
+    private String equipment() {
         String liveEvents = "JOIN " + P + "report_allocation a ON " + liveOwner("a")
                 + " AND a.lifecycle_status='CURRENT' JOIN " + P + "event e ON " + owned("e") + " AND e.id=a.event_id";
         String frozenEvents = rows("$.productionFacts.events", "j", "payload LONGTEXT PATH '$.rawPayload'");
@@ -108,7 +127,7 @@ public final class MesProEdhrTraceSearchSql {
                 + live(livePqc, pqcEquipment()) + " OR " + archive(frozenPqc, pqcEquipment()) + ")";
     }
 
-    private static String devices(String payload) {
+    private String devices(String payload) {
         String columns = "device_id BIGINT PATH '$.deviceId', device_code LONGTEXT PATH '$.deviceCode', device_name LONGTEXT PATH '$.deviceName'";
         String predicate = "x.device_id IS NOT NULL AND (" + contains("x.device_code", "{0}") + " OR "
                 + contains("x.device_name", "{0}") + " OR x.device_id IN (SELECT i.id FROM " + P + "team_device i WHERE "
@@ -119,13 +138,13 @@ public final class MesProEdhrTraceSearchSql {
                 + ", '$.materialDetails[*].selectedDevices[*]' COLUMNS (" + columns + ")) x WHERE " + predicate + "))";
     }
 
-    private static String pqcEquipment() {
+    private String pqcEquipment() {
         return "d.selected_equipment_id IS NOT NULL AND (" + contains("d.selected_equipment_code", "{0}")
                 + " OR " + contains("d.selected_equipment_name", "{0}") + " OR "
                 + contains("d.selected_equipment_number", "{0}") + ")";
     }
 
-    private static String material(String material, String lot) {
+    private String material(String material, String lot) {
         List<String> conditions = new ArrayList<>();
         if (material != null) conditions.add("(" + contains("m.material_name", material) + " OR " + contains("m.material_number", material) + ")");
         if (lot != null) conditions.add(contains("m.lot_number", lot));
@@ -136,29 +155,34 @@ public final class MesProEdhrTraceSearchSql {
                 + "material_name LONGTEXT PATH '$.materialName',lot_number LONGTEXT PATH '$.lotNumber'"), predicate) + ")";
     }
 
-    private static String live(String joins, String condition) {
+    private String live(String joins, String condition) {
+        if (activeOrder) {
+            return "EXISTS (SELECT 1 FROM " + P + "active_order o " + joins + " WHERE " + owned("o")
+                    + " AND o.id=r.active_order_id AND o.work_order_id=r.work_order_id AND (" + condition + "))";
+        }
         return origin(joins, "o.completion_backfill_receipt_id IS NULL AND (" + condition + ")");
     }
 
-    private static String archive(String joins, String condition) {
+    private String archive(String joins, String condition) {
+        if (activeOrder) return "FALSE";
         return origin("JOIN " + P + "active_order_completion_receipt r ON " + owned("r")
                 + " AND r.id=o.completion_backfill_receipt_id " + joins, "(" + condition + ")");
     }
 
-    private static String origin(String joins, String condition) {
+    private String origin(String joins, String condition) {
         return "EXISTS (SELECT 1 FROM mes_pro_edhr_batch_execution_origin o " + joins + " WHERE " + owned("o")
                 + " AND o.batch_execution_id=" + B + ".id AND " + condition + ")";
     }
 
-    private static String owned(String alias) {
+    private String owned(String alias) {
         return alias + ".tenant_id=" + B + ".tenant_id AND " + alias + ".deleted=0";
     }
 
-    private static String liveOwner(String alias) {
-        return owned(alias) + " AND " + alias + ".active_order_id=o.active_order_id";
+    private String liveOwner(String alias) {
+        return owned(alias) + " AND " + alias + ".active_order_id=" + (activeOrder ? "o.id" : "o.active_order_id");
     }
 
-    private static String rows(String path, String alias, String columns) {
+    private String rows(String path, String alias, String columns) {
         String document = "JSON_EXTRACT(" + safeJson("r.formal_source_snapshot_json") + ",'" + path + "')";
         // snapshotRows supports either rows or a map of row arrays; normalize only those two shapes.
         String array = "CASE JSON_TYPE(" + document + ") WHEN 'OBJECT' THEN JSON_EXTRACT(" + document
@@ -166,39 +190,39 @@ public final class MesProEdhrTraceSearchSql {
         return "JOIN JSON_TABLE(" + array + ", '$[*]' COLUMNS (" + columns + ")) " + alias + " ON TRUE";
     }
 
-    private static String safeJson(String expression) {
+    private String safeJson(String expression) {
         return "CASE WHEN JSON_VALID(" + expression + ") THEN " + expression + " ELSE NULL END";
     }
 
-    private static String contains(String expression, String parameter) {
+    private String contains(String expression, String parameter) {
         return "LOCATE(LOWER(" + parameter + "),LOWER(" + expression + ") COLLATE utf8mb4_bin)>0";
     }
 
-    private static String persons(String employee, String systemUser, String time, boolean byTime) {
+    private String persons(String employee, String systemUser, String time, boolean byTime) {
         if (byTime) return "(" + employee + " IS NOT NULL OR " + systemUser + " IS NOT NULL) AND " + time + " BETWEEN {0} AND {1}";
         return "(" + employee + " IN (SELECT i.id FROM " + P + "team_employee_profile i WHERE " + owned("i")
                 + " AND (LOCATE({0},i.employee_code)>0 OR LOCATE({0},i.employee_name)>0 OR LOCATE({0},i.display_name)>0)) OR "
                 + user(systemUser, time, false) + ")";
     }
 
-    private static String users(String first, String second, String time, boolean byTime) {
+    private String users(String first, String second, String time, boolean byTime) {
         return "(" + user(first, time, byTime) + " OR " + user(second, time, byTime) + ")";
     }
 
-    private static String user(String id, String time, boolean byTime) {
+    private String user(String id, String time, boolean byTime) {
         if (byTime) return "(" + id + " IS NOT NULL AND " + time + " BETWEEN {0} AND {1})";
         return id + " IN (__TRACE_SYSTEM_USER_IDS__)";
     }
 
-    private static String personColumns() {
+    private String personColumns() {
         return "employee_id BIGINT PATH '$.actualEmployeeId',user_id BIGINT PATH '$.signatureUserId',business_time VARCHAR(64) PATH '$.serverSubmitTime'";
     }
 
-    private static String reviewColumns() {
+    private String reviewColumns() {
         return "leader_id BIGINT PATH '$.leaderUserId',signature_id BIGINT PATH '$.reviewSignatureUserId',business_time VARCHAR(64) PATH '$.reviewedAt'";
     }
 
-    private static String frozenTime(String field) {
+    private String frozenTime(String field) {
         // Compare epochs in their original unit, using bounds converted by the same JVM zone as
         // the evidence reader. No dependency on MySQL session timezone or timezone table setup.
         return "(CASE WHEN " + field + " REGEXP '^-?[0-9]+$' THEN CAST(" + field

@@ -670,7 +670,7 @@ const resolvePdfPreviewErrorMessage = (error: unknown) => {
 
 const openRecordPdfPreview = async (row: SignatureGovernanceRecordRespVO) => {
   if (!row.globalId) {
-    message.error('当前签名记录缺少全局记录 ID')
+    message.error('当前签名记录信息不完整，无法获取签名文件，请刷新后核对')
     return
   }
   signatureRecordPdfPreviewDialog.visible = true
@@ -694,7 +694,7 @@ const openRecordPdfPreview = async (row: SignatureGovernanceRecordRespVO) => {
 
 const handleRecordPdfDownload = async (row: SignatureGovernanceRecordRespVO) => {
   if (!row.globalId) {
-    message.error('当前签名记录缺少全局记录 ID')
+    message.error('当前签名记录信息不完整，无法获取签名文件，请刷新后核对')
     return
   }
   setRecordActionLoading(downloadingRecordIds, row.globalId, true)

@@ -44,7 +44,7 @@ public class DccLifecycleHandoverService {
    }
    String blocker=blocker(file,task);
    var user=users.getUser(assigneeUserId);
-   rows.add(new Row(task.getId(),task.getName(),task.getProcessInstanceId(),task.getAssignee(),user!=null&&Integer.valueOf(0).equals(user.getStatus()),blocker==null,blocker));
+   rows.add(new Row(task.getId(),file.getFileNumber()+" / "+task.getName(),task.getProcessInstanceId(),task.getAssignee(),user!=null&&Integer.valueOf(0).equals(user.getStatus()),blocker==null,blocker));
   }
   int from=Math.min(rows.size(),(page.getPageNo()-1)*page.getPageSize());
   return new PageResult<>(rows.subList(from,Math.min(rows.size(),from+page.getPageSize())),(long)rows.size());
@@ -74,13 +74,18 @@ public class DccLifecycleHandoverService {
   var recipient=users.getUser(request.getAssigneeUserId());
   if(recipient==null||!Objects.equals(recipient.getTenantId(),TenantContextHolder.getRequiredTenantId())||!Integer.valueOf(0).equals(recipient.getStatus())||Objects.equals(request.getPreviousAssigneeUserId(),request.getAssigneeUserId())) throw new IllegalStateException("接收人必须是本租户可用的其他人员");
   if(Objects.equals(file.getRequesterId(),recipient.getId())) throw new IllegalStateException("申请人不能接收自己的审批任务");
+  if(recipient.getPostIds()==null || recipient.getPostIds().isEmpty()) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ROUTE_NOT_READY,"接收人未配置系统岗位");
   readiness.requireReadyParticipants(task.getTaskDefinitionKey(),List.of(recipient.getId()));
   final String stage=task.getTaskDefinitionKey();
   var route=routes.selectListByControlledFileId(file.getId()).stream().filter(r->stage.equals(r.getStageCode())).findFirst().orElseThrow(()->new IllegalStateException("阶段快照缺失"));
+  if ("USER".equals(route.getCandidateSourceType())) requireDistinctRecipient(route.getResolvedUserIds(), recipient.getId());
+  if("MATRIX_REVIEW".equals(stage) && !"DEPT".equals(route.getCandidateSourceType())
+    && !(DccExternalFileReviewServiceImpl.BPM_PROCESS_DEFINITION_KEY.equals(file.getProcessDefinitionKey()) && "USER".equals(route.getCandidateSourceType())))
+   throw new IllegalStateException("Matrix candidate snapshot does not match workflow contract");
   DccControlledFileTaskAssigneeSnapshotDO obligation=null;
-  if("MATRIX_REVIEW".equals(stage)) {
+  if("MATRIX_REVIEW".equals(stage) && "DEPT".equals(route.getCandidateSourceType())) {
    obligation=signoffs.obligation(file.getId(),task);
-   if(!Objects.equals(obligation.getDepartmentId(),recipient.getDeptId())) throw new IllegalStateException("接收人必须属于会签责任部门");
+   if(!Objects.equals(obligation.getDepartmentId(),recipient.getDeptId())) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_HANDOVER_DEPARTMENT_REQUIRED);
    if(!Objects.equals(obligation.getAssigneeUserId(),request.getPreviousAssigneeUserId())) throw new IllegalStateException("会签责任人与待办不一致");
   }
   if(signatureRows.selectListByControlledFileId(file.getId()).stream().anyMatch(s->Objects.equals(s.getTaskId(),request.getId()) && Set.of("APPROVE","REJECT","RETURN").contains(s.getActionType()))) throw new IllegalStateException("已签署的审批任务不能交接");
@@ -120,7 +125,12 @@ public class DccLifecycleHandoverService {
   // Assignment listeners must notify only; handover is never an approval.
   taskService.setVariableLocal(task.getId(),cn.iocoder.yudao.module.bpm.service.task.BpmSupervisorHandoverService.HANDOVER_VARIABLE,true);
   taskService.setAssignee(task.getId(),String.valueOf(recipient.getId()));
-  ledger.record(new BpmLifecycleHandoverRecordReqDTO().setSourceType("DCC_TASK").setTaskId(task.getId()).setTaskName(task.getName()).setProcessInstanceId(task.getProcessInstanceId()).setPreviousUserId(request.getPreviousAssigneeUserId()).setRecipientId(recipient.getId()).setDocumentType(request.getLifecycleDocumentType()).setDocumentNo(request.getLifecycleDocumentNo()).setReason(request.getReason()).setActorId(actor));
+  ledger.record(new BpmLifecycleHandoverRecordReqDTO().setSourceType("DCC_TASK").setTaskId(task.getId()).setTaskName(file.getFileNumber()+" / "+task.getName()).setProcessInstanceId(task.getProcessInstanceId()).setPreviousUserId(request.getPreviousAssigneeUserId()).setRecipientId(recipient.getId()).setDocumentType(request.getLifecycleDocumentType()).setDocumentNo(request.getLifecycleDocumentNo()).setReason(request.getReason()).setActorId(actor));
+ }
+ static void requireDistinctRecipient(String users, Long recipient) {
+  if(users==null || users.isBlank()) throw new IllegalStateException("阶段人员快照为空");
+  if(Arrays.asList(users.split(",")).contains(String.valueOf(recipient)))
+   throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ROUTE_NOT_READY,"接收人已承担本阶段审批责任，不能重复交接");
  }
  static String replaceAt(String ids,Long previous,Long recipient,int index) {
   if(index<0) return replace(ids,previous,recipient);

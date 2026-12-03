@@ -1704,7 +1704,8 @@ const isBlankString = (value: unknown) => typeof value === 'string' && value.tri
 
 const assertRecordPayload = (data: unknown, context: string): Record<string, unknown> => {
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    throw new DccControlledFileContractError(`${context} payload is not an object`)
+    console.error('受控文件处理信息校验失败', { context })
+    throw new DccControlledFileContractError('受控文件处理信息格式有误，无法继续，请刷新后核对；仍有问题时请联系管理员。')
   }
   return data as Record<string, unknown>
 }
@@ -1718,8 +1719,9 @@ const assertNoForbiddenDccFileCapabilityFields = (
     Object.prototype.hasOwnProperty.call(payload, field)
   )
   if (exposedFields.length > 0) {
+    console.error('受控文件响应校验失败', { context, fields: exposedFields })
     throw new DccControlledFileContractError(
-      `${context} response exposes forbidden file capability fields: ${exposedFields.join(', ')}`
+      '受控文件服务返回了不允许公开的文件访问配置，无法继续，请联系管理员。'
     )
   }
 }
@@ -1731,7 +1733,8 @@ const assertRequiredString = (
 ): string => {
   const value = payload[field]
   if (typeof value !== 'string' || !value.trim()) {
-    throw new DccControlledFileContractError(`${context} response missing required field: ${field}`)
+    console.error('受控文件响应校验失败', { context, field })
+    throw new DccControlledFileContractError('受控文件服务返回的必要信息缺失或格式有误，无法继续，请刷新后重试；仍有问题时请联系管理员。')
   }
   return value.trim()
 }
@@ -1743,7 +1746,8 @@ const assertRequiredNumber = (
 ): number => {
   const value = payload[field]
   if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new DccControlledFileContractError(`${context} response missing required field: ${field}`)
+    console.error('受控文件响应校验失败', { context, field })
+    throw new DccControlledFileContractError('受控文件服务返回的必要信息缺失或格式有误，无法继续，请刷新后重试；仍有问题时请联系管理员。')
   }
   return value
 }
@@ -1755,7 +1759,8 @@ const assertRequiredBoolean = (
 ): boolean => {
   const value = payload[field]
   if (typeof value !== 'boolean') {
-    throw new DccControlledFileContractError(`${context} response missing required field: ${field}`)
+    console.error('受控文件响应校验失败', { context, field })
+    throw new DccControlledFileContractError('受控文件服务返回的必要信息缺失或格式有误，无法继续，请刷新后重试；仍有问题时请联系管理员。')
   }
   return value
 }
@@ -1767,7 +1772,8 @@ const assertRequiredObject = (
 ): Record<string, unknown> => {
   const value = payload[field]
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new DccControlledFileContractError(`${context} response missing required field: ${field}`)
+    console.error('受控文件响应校验失败', { context, field })
+    throw new DccControlledFileContractError('受控文件服务返回的必要信息缺失或格式有误，无法继续，请刷新后重试；仍有问题时请联系管理员。')
   }
   return value as Record<string, unknown>
 }
@@ -1778,7 +1784,8 @@ const readOptionalString = (payload: Record<string, unknown>, field: string): st
     return undefined
   }
   if (typeof value !== 'string') {
-    throw new DccControlledFileContractError(`DCC response field has invalid type: ${field}`)
+    console.error('受控文件响应校验失败', { field })
+    throw new DccControlledFileContractError('受控文件服务返回的信息格式有误，请刷新后重试；仍有问题时请联系管理员。')
   }
   return value.trim()
 }
@@ -1789,7 +1796,8 @@ const readOptionalTimestamp = (payload: Record<string, unknown>, field: string):
     return undefined
   }
   if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new DccControlledFileContractError(`DCC response field has invalid type: ${field}`)
+    console.error('受控文件响应校验失败', { field })
+    throw new DccControlledFileContractError('受控文件服务返回的信息格式有误，请刷新后重试；仍有问题时请联系管理员。')
   }
   return value
 }
@@ -1806,7 +1814,8 @@ const readOptionalNullableString = (
     return null
   }
   if (typeof value !== 'string') {
-    throw new DccControlledFileContractError(`DCC response field has invalid type: ${field}`)
+    console.error('受控文件响应校验失败', { field })
+    throw new DccControlledFileContractError('受控文件服务返回的信息格式有误，请刷新后重试；仍有问题时请联系管理员。')
   }
   return value.trim()
 }
@@ -1823,7 +1832,8 @@ const readOptionalPreviewKind = (
     typeof value !== 'string' ||
     !CONTROLLED_FILE_PREVIEW_KINDS.includes(value as ControlledFilePreviewKind)
   ) {
-    throw new DccControlledFileContractError(`DCC response field has invalid preview kind: ${field}`)
+    console.error('受控文件响应校验失败', { field })
+    throw new DccControlledFileContractError('受控文件服务返回的预览方式无效，无法预览，请联系管理员。')
   }
   return value as ControlledFilePreviewKind
 }
@@ -1835,7 +1845,8 @@ const assertRequiredPreviewKind = (
 ): ControlledFilePreviewKind => {
   const value = assertRequiredString(payload, field, context)
   if (!CONTROLLED_FILE_PREVIEW_KINDS.includes(value as ControlledFilePreviewKind)) {
-    throw new DccControlledFileContractError(`${context} response has invalid preview kind: ${value}`)
+    console.error('受控文件响应校验失败', { context, field })
+    throw new DccControlledFileContractError('受控文件服务返回的预览方式无效，无法预览，请联系管理员。')
   }
   return value as ControlledFilePreviewKind
 }
@@ -1918,20 +1929,20 @@ export const parseControlledFilePreviewMetadata = (
   if (payload.receiptAcknowledged != null) {
     const value = payload.receiptAcknowledged
     if (typeof value !== 'boolean') {
-      throw new DccControlledFileContractError('DCC preview metadata has invalid receiptAcknowledged')
+      throw new DccControlledFileContractError('阅读回执状态信息有误，请刷新后核对。')
     }
     receiptAcknowledged = value
   }
   const previewRegisteredAt=readOptionalString(payload,'previewRegisteredAt')
   if(!previewRegisteredAt || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(previewRegisteredAt)
-      || !Number.isFinite(Date.parse(previewRegisteredAt)))throw new DccControlledFileContractError('DCC preview metadata missing valid persisted preview registration time')
+      || !Number.isFinite(Date.parse(previewRegisteredAt)))throw new DccControlledFileContractError('预览登记时间缺失或无效，请刷新后重试。')
   const parts=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(Z|[+-](\d{2}):(\d{2}))$/.exec(previewRegisteredAt)!
   const [year,month,day,hour,minute,second]=parts.slice(1,7).map(Number),calendar=new Date(0)
   calendar.setUTCFullYear(year,month-1,day);calendar.setUTCHours(hour,minute,second,0)
   if(year<1 || calendar.getUTCFullYear()!==year || calendar.getUTCMonth()!==month-1 || calendar.getUTCDate()!==day
       || calendar.getUTCHours()!==hour || calendar.getUTCMinutes()!==minute || calendar.getUTCSeconds()!==second
       || parts[7]!=='Z' && (Number(parts[8])>18 || Number(parts[9])>59 || Number(parts[8])===18 && Number(parts[9])!==0))
-    throw new DccControlledFileContractError('DCC preview registration time has invalid calendar or offset')
+    throw new DccControlledFileContractError('预览登记时间有误，请联系管理员核对。')
   return {
     previewRegisteredAt,
     controlledFileId: readOptionalString(payload, 'controlledFileId'),
@@ -1967,7 +1978,7 @@ const assertNoForbiddenDccRequestFields = (
   )
   if (forbiddenFields.length > 0) {
     throw new DccControlledFileContractError(
-      `${context} request uses forbidden file capability fields: ${forbiddenFields.join(', ')}`
+      '请求包含不允许自行指定的文件访问配置，无法继续，请刷新页面后重试。'
     )
   }
 }
@@ -1979,7 +1990,7 @@ const assertControlledFileRequestIdentity = (
   if ((typeof value !== 'number' && typeof value !== 'string')
     || (typeof value === 'number' && !Number.isSafeInteger(value))
     || !/^[1-9][0-9]*$/.test(String(value)) || BigInt(String(value)) > 9223372036854775807n) {
-    throw new DccControlledFileContractError(`${context} request has invalid identity: ${field}`)
+    throw new DccControlledFileContractError('所选文件或关联配置的信息无效，无法继续，请重新打开页面后核对。')
   }
 }
 
@@ -1990,7 +2001,7 @@ const assertControlledFileSubmitRequest = (
   const payload = assertRecordPayload(data, context)
   assertNoForbiddenDccRequestFields(payload, context)
   if (payload.uploadTicket !== undefined && payload.uploadTicket !== null) {
-    throw new DccControlledFileContractError(`${context} request uses obsolete field: uploadTicket`)
+    throw new DccControlledFileContractError('上传信息使用了已停用的提交方式，请刷新页面后重新上传。')
   }
   assertRequiredString(payload, 'sessionId', context)
   assertRequiredString(payload, 'originalUploadTicket', context)
@@ -2006,23 +2017,23 @@ const assertControlledFileSubmitRequest = (
     || (typeof payload.processType === 'string' && !payload.processType.trim())
   if (normalControlledProcess && payload.changeType === 'NEW'
     && Object.prototype.hasOwnProperty.call(payload, 'directoryId')) {
-    throw new DccControlledFileContractError(`${context} normal NEW storage directory is resolved by the server`)
+    throw new DccControlledFileContractError('新增受控文件的存储目录由系统确定，请刷新页面后重新提交。')
   }
   if (payload.processType !== 'EXTERNAL_REVIEW') {
     assertControlledFileRequestIdentity(payload, 'dccProjectCodeId', context)
     assertControlledFileRequestIdentity(payload, 'projectFolderId', context)
     const placementReason = payload.projectFolderChangeReason
     if (placementReason != null && (typeof placementReason !== 'string' || placementReason.trim().length > 500)) {
-      throw new DccControlledFileContractError(`${context} request folder explanation must be text within 500 characters`)
+      throw new DccControlledFileContractError('项目文件夹调整说明必须为500字以内的文字，请核对后提交。')
     }
     if (!Array.isArray(payload.relatedControlledFileIds)) {
-      throw new DccControlledFileContractError(`${context} request requires related file selections`)
+      throw new DccControlledFileContractError('关联文件选择信息不完整，请重新确认关联文件后提交。')
     }
     payload.relatedControlledFileIds.forEach(id => assertControlledFileRequestIdentity({ id }, 'id', context))
     if (payload.selectedSignoffDepartmentIds !== undefined) {
       const departments = payload.selectedSignoffDepartmentIds
       if (!Array.isArray(departments) || !departments.length || new Set(departments.map(String)).size !== departments.length)
-        throw new DccControlledFileContractError(`${context} request requires unique nonempty signoff departments`)
+        throw new DccControlledFileContractError('请选择至少一个会签部门，且不能重复选择同一部门。')
       departments.forEach(id => assertControlledFileRequestIdentity({ id }, 'id', context))
     }
     assertControlledFileRequestIdentity(payload, 'fileTypeTaxonomyId', context)
@@ -2254,7 +2265,7 @@ export const uploadControlledFilePreview = async (
   })
   const uploadResp = parseControlledFileUploadResp((res as { data?: unknown }).data)
   if (uploadResp.requestId !== requestId) {
-    throw new DccControlledFileContractError('DCC upload response request id mismatch')
+    throw new DccControlledFileContractError('上传结果与本次请求不一致，无法确认上传结果，请刷新后核对。')
   }
   return uploadResp
 }
@@ -2712,7 +2723,7 @@ export const getAxiosHeader = (headers: AxiosResponse['headers'], headerName: st
 export const decodePreviewWatermark = (rawHeader: unknown): ControlledPreviewWatermark => {
   const encoded = typeof rawHeader === 'string' ? rawHeader.trim() : ''
   if (!encoded) {
-    throw new DccControlledFileContractError('DCC preview response missing required watermark header')
+    throw new DccControlledFileContractError('预览文件缺少必要的水印信息，无法预览，请联系管理员。')
   }
   try {
     const normalized = encoded.replace(/-/g, '+').replace(/_/g, '/')
@@ -2730,7 +2741,8 @@ export const decodePreviewWatermark = (rawHeader: unknown): ControlledPreviewWat
     if (error instanceof DccControlledFileContractError) {
       throw error
     }
-    throw new DccControlledFileContractError('DCC preview response watermark header is invalid', error)
+    console.error('预览水印解码失败', { errorType: error instanceof Error ? error.name : typeof error })
+    throw new DccControlledFileContractError('预览文件的水印信息无法读取，请刷新后重试；仍有问题时请联系管理员。', error)
   }
 }
 
@@ -2751,7 +2763,8 @@ const decodeContentDispositionFileName = (rawHeader: unknown): string | null => 
     try {
       return decodeURIComponent(encodedFileName)
     } catch (error) {
-      throw new DccControlledFileContractError('DCC download response filename is invalid', error)
+      console.error('下载文件名称解码失败', { errorType: error instanceof Error ? error.name : typeof error })
+      throw new DccControlledFileContractError('下载文件名称无法读取，请重新下载；仍有问题时请联系管理员。', error)
     }
   }
   const plainMatch = contentDisposition.match(/filename\s*=\s*("?)([^";]+)\1/i)
@@ -2766,18 +2779,18 @@ const assertControlledFileDownloadHeaders = (
   for (const header of DCC_DOWNLOAD_REQUIRED_RESPONSE_HEADERS) {
     const value = getAxiosHeader(response.headers, header.name)
     if (typeof value !== 'string' || !value.trim()) {
-      throw new DccControlledFileContractError(`DCC download response missing required header: ${header.name}`)
+      throw new DccControlledFileContractError('下载结果缺少必要的核验信息，无法保存，请重新下载；仍有问题时请联系管理员。')
     }
     evidence[header.target] = value.trim()
   }
   if (evidence.downloadRequestId !== expectedDownloadRequestId) {
-    throw new DccControlledFileContractError('DCC download response request id mismatch')
+    throw new DccControlledFileContractError('下载结果与本次请求不一致，请刷新后核对。')
   }
   const fileName = decodeContentDispositionFileName(
     getAxiosHeader(response.headers, 'Content-Disposition')
   )
   if (!fileName) {
-    throw new DccControlledFileContractError('DCC download response missing required filename')
+    throw new DccControlledFileContractError('下载结果缺少文件名称，无法保存，请重新下载。')
   }
   return {
     fileName,
@@ -2795,15 +2808,16 @@ const assertControlledFileDownloadBusinessResult = async (
   try {
     payload = JSON.parse(await response.data.text())
   } catch (cause) {
-    throw new DccControlledFileContractError(`${operation}错误响应不是有效 JSON，无法核验${operation}结果`, cause)
+    console.error('文件处理失败信息解析异常', { operation, errorType: cause instanceof Error ? cause.name : typeof cause })
+    throw new DccControlledFileContractError(`${operation}失败信息无法读取，无法确认处理结果，请刷新后核对。`, cause)
   }
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    throw new DccControlledFileContractError(`${operation}错误响应缺少正式业务错误`)
+    throw new DccControlledFileContractError(`${operation}失败信息不完整，无法确认失败原因，请联系管理员。`)
   }
   const result = payload as Record<string, unknown>
   if (typeof result.code !== 'number' || !Number.isInteger(result.code) || result.code === 0 ||
       typeof result.msg !== 'string' || !result.msg.trim()) {
-    throw new DccControlledFileContractError(`${operation}错误响应缺少正式业务错误码或原因`)
+    throw new DccControlledFileContractError(`${operation}失败信息缺少有效的处理结果或原因，请联系管理员。`)
   }
   throw Object.assign(new Error(result.msg.trim()), { code: result.code, details: result.data ?? null })
 }
@@ -2811,7 +2825,7 @@ const assertControlledFileDownloadBusinessResult = async (
 const assertNoClientProvidedDownloadName = (clientProvidedFileName: unknown) => {
   if (clientProvidedFileName !== undefined && clientProvidedFileName !== null) {
     throw new DccControlledFileContractError(
-      'DCC download API no longer accepts a client-provided file name'
+      '下载请求中的文件命名方式已不适用，请刷新页面后重新下载。'
     )
   }
 }
@@ -2819,7 +2833,7 @@ const assertNoClientProvidedDownloadName = (clientProvidedFileName: unknown) => 
 const createControlledFileDownloadRequestId = (): string => {
   const crypto = globalThis.crypto
   if (!crypto || typeof crypto.getRandomValues !== 'function') {
-    throw new DccControlledFileContractError('DCC download request id requires crypto.getRandomValues()')
+    throw new DccControlledFileContractError('当前浏览器无法安全发起文件请求，请使用支持安全连接的浏览器重新打开页面。')
   }
   return createSecureUuid()
 }

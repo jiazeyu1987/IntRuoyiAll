@@ -463,6 +463,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         MesProAutoScheduleApplyRespVO respVO = new MesProAutoScheduleApplyRespVO();
         respVO.setApplied(CollUtil.isNotEmpty(applyWorkOrderIds));
         respVO.setSummary(buildSummary(computation, computation.issues));
+        respVO.getSummary().setGeneratedTaskCount(createdTaskIds.size());
+        respVO.getSummary().setPreservedTaskCount(appliedPreservedTasks.size());
         respVO.setCreatedTaskIds(createdTaskIds);
         respVO.setDeletedTaskIds(deleteTaskIds);
         respVO.setPreservedTaskIds(appliedPreservedTasks.stream().map(MesProTaskDO::getId).toList());

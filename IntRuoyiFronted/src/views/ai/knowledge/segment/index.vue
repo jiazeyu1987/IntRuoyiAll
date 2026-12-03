@@ -234,7 +234,7 @@ const handleStatusChange = async (row: KnowledgeSegmentVO) => {
 onMounted(() => {
   // 如果文档 ID 不存在，显示错误提示并关闭页面
   if (!route.query.documentId) {
-    message.error('文档 ID 不存在，无法查看分段列表')
+    message.error('打开信息缺少文档，无法查看分段列表，请从文档列表重新进入。')
     // 关闭当前路由，返回到文档列表页面
     router.push({ name: 'AiKnowledgeDocument' })
     return

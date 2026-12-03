@@ -82,7 +82,7 @@ class MesFrontlinePqcSubmitReceiptControllerTest {
                     Object[] args = new Object[method.getParameterCount()];
                     for (int i = 0; i < args.length; i++) {
                         args[i] = method.getParameterTypes()[i] == String.class ? "PQC"
-                                : method.getParameterTypes()[i] == Long.class ? 6101L : null;
+                                : (method.getParameterTypes()[i] == Long.class || method.getParameterTypes()[i] == long.class) ? Long.valueOf(6101) : null;
                     }
                     String permission = guard.value().contains("event-revision:update")
                             ? "mes:pro-process-pool:event-revision:update"
@@ -101,7 +101,7 @@ class MesFrontlinePqcSubmitReceiptControllerTest {
                     }
                 }
             }
-            assertEquals(15, protectedMethods);
+            assertEquals(17, protectedMethods);
             // The shared return endpoints remain available to production for their own production returns.
             var returnFactory = new org.springframework.aop.framework.ProxyFactory(targets.get(1));
             returnFactory.setProxyTargetClass(true);
@@ -144,7 +144,7 @@ class MesFrontlinePqcSubmitReceiptControllerTest {
         GetMapping getMapping = method.getAnnotation(GetMapping.class);
         assertNotNull(getMapping);
         assertArrayEquals(new String[]{"/pqc/submit-receipt"}, getMapping.value());
-        assertEquals("@ss.hasPermission('mes:pro-feedback:query') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission')",
+        assertEquals("@ss.hasPermission('mes:pro-feedback:query') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')",
                 method.getAnnotation(PreAuthorize.class).value());
     }
 

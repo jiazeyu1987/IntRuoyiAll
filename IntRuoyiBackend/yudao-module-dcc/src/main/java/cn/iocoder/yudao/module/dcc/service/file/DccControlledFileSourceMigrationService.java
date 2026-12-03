@@ -124,12 +124,21 @@ public class DccControlledFileSourceMigrationService {
                 || candidate.getSourceFileId().equals(migration.getIsolatedSourceFileId())) {
             return;
         }
-        throw exception(CONTROLLED_FILE_SOURCE_MIGRATION_CONFLICT, candidate.getId());
+        throw readableBusinessFailure(CONTROLLED_FILE_SOURCE_MIGRATION_CONFLICT, new Object[]{}, candidate.getId());
     }
 
     private void markFailed(DccControlledFileSourceMigrationDO migration, RuntimeException failure) {
         migration.setMigrationStatus("FAILED");
         migration.setErrorMessage(StrUtil.subWithLength(failure.getMessage(), 0, 1000));
         migrationMapper.updateById(migration);
+    }
+
+    /** Keep internal record context in server diagnostics, while formatting only business details for users. */
+    private static cn.iocoder.yudao.framework.common.exception.ServiceException readableBusinessFailure(
+            cn.iocoder.yudao.framework.common.exception.ErrorCode errorCode, Object[] businessDetails,
+            Object... diagnosticContext) {
+        org.slf4j.LoggerFactory.getLogger(DccControlledFileSourceMigrationService.class).warn("Business operation rejected, code={}, context={}",
+                errorCode.getCode(), java.util.Arrays.toString(diagnosticContext));
+        return cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(errorCode, businessDetails);
     }
 }

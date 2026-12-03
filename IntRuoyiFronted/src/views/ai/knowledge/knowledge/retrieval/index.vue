@@ -157,7 +157,7 @@ const getKnowledgeInfo = async (id: number) => {
 onMounted(() => {
   // 如果知识库 ID 不存在，显示错误提示并关闭页面
   if (!route.query.id) {
-    message.error('知识库 ID 不存在，无法进行召回测试')
+    message.error('尚未选择有效的知识库，无法进行召回测试，请从知识库列表重新进入。')
     router.back()
     return
   }

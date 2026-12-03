@@ -1665,7 +1665,9 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         }
         PreparedSubmitContext context = prepareSubmitContext(userId, reqVO, true, true, ignoredControlledFileId,
                 requireUploadTickets,storage);
-        DccControlledFileApprovalRouteAssigneeResolver.ResolvedRoute resolvedRoute = matrix==null?routeReadinessService
+        DccControlledFileApprovalRouteAssigneeResolver.ResolvedRoute resolvedRoute = DccExternalFileReviewServiceImpl.BPM_PROCESS_DEFINITION_KEY.equals(processDefinitionKey)
+                ? routeReadinessService.evaluateExternal(context.category().getId(), userId, reqVO.getSelectedSignoffUserIds()).requireReady()
+                : matrix==null?routeReadinessService
                 .evaluateDepartments(context.category().getId(), userId, reqVO.getSelectedSignoffDepartmentIds(),
                         DccControlledFileProcessDefinitionKeys.toActionType(processDefinitionKey))
                 .requireReady():approvalRouteAssigneeResolver.resolvePublicMatrix(matrix.source(),userId,reqVO.getChangeType(),reqVO.getSelectedSignoffDepartmentIds());
@@ -1674,11 +1676,11 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             workflowDatePolicy.requireEffectiveConfiguration(reqVO.getEffectiveMode(),reqVO.getEffectiveDate());
         // The initial selected route is frozen by the same INSERT, without a second mutable projection write.
         var frozenSignoff=resolvedRoute.nodes().stream().filter(node->"MATRIX_REVIEW".equals(node.stageCode()))
-                .findFirst().orElseThrow(()->exception(CONTROLLED_FILE_ROUTE_RUNTIME_MISMATCH)).candidateSourceIds();
+                .findFirst().orElseThrow(()->exception(CONTROLLED_FILE_ROUTE_RUNTIME_MISMATCH));
         String pendingStatus = toPendingStatus(resolveTaskStage(resolvedRoute.nodes().get(0).stageCode()));
         DccControlledFileDO file = insertControlledFile(context, userId,
                 DccControlledFileStatusEnum.WORKING.getStatus(),
-                processDefinitionKey, true, "SUBMISSION",frozenSignoff,matrix==null?null:matrix.beforeCanonical());
+                processDefinitionKey, true, "SUBMISSION","DEPT".equals(frozenSignoff.candidateSourceType()) ? frozenSignoff.candidateSourceIds() : List.of(),matrix==null?null:matrix.beforeCanonical());
         if(matrix!=null){var prepared=executionContracts.requireOrdinaryPublic(reqVO.getExecutionContract(),
                 reqVO.getExpectedProcessDefinitionId(),reqVO.getExpectedDefinitionDigest(),processDefinitionKey);
             file.setPreparedWorkflowContract(prepared.executionContract());file.setPreparedProcessDefinitionId(prepared.processDefinitionId());file.setPreparedDefinitionDigest(prepared.definitionDigest());}

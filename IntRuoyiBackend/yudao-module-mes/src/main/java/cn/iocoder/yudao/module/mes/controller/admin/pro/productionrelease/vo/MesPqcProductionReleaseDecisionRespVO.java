@@ -21,7 +21,6 @@ public class MesPqcProductionReleaseDecisionRespVO {
     private String decision;
     private String status;
     private String rejectReason;
-    private String udiControlDocumentNo;
     // Read-only identity from the persisted formal decision; historical absence is preserved.
     private String decisionIdempotencyKey;
     private String decisionPayloadHash;

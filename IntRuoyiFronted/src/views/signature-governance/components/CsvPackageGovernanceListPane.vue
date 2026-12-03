@@ -432,23 +432,29 @@ const openApprovalEvidenceEntrypoint = async (entrypoint: ApprovalEvidenceEntryp
 }
 
 const downloadFieldAuditExportPayload = (exportPayload: EdhrFieldAuditExportRespVO) => {
-  if (!exportPayload.fileName?.trim()) throw new Error('字段审计导出响应缺少 fileName，无法下载。')
-  if (!exportPayload.contentType?.trim()) throw new Error('字段审计导出响应缺少 contentType，无法下载。')
+  if (!exportPayload.fileName?.trim()) throw new Error('导出的字段审计文件缺少文件名，无法下载。')
+  if (!exportPayload.contentType?.trim()) throw new Error('导出的字段审计文件缺少文件格式信息，无法下载。')
   const { content } = exportPayload
   let bytes: Uint8Array
   if (Array.isArray(content)) {
-    if (!content.length) throw new Error('字段审计导出响应 content 为空，无法下载。')
+    if (!content.length) throw new Error('导出的字段审计文件内容为空，无法下载，请重新导出。')
     bytes = Uint8Array.from(content)
   } else if (typeof content === 'string' && content.trim()) {
     const base64Content = content.includes(',') ? content.slice(content.indexOf(',') + 1) : content
-    const binary = window.atob(base64Content)
-    if (!binary.length) throw new Error('字段审计导出响应 content 为空，无法下载。')
+    let binary: string
+    try {
+      binary = window.atob(base64Content)
+    } catch (error) {
+      console.error('字段审计导出文件内容解码失败', error)
+      throw new Error('字段审计导出文件内容格式错误，无法下载，请重新导出；仍失败时请联系管理员。')
+    }
+    if (!binary.length) throw new Error('导出的字段审计文件内容为空，无法下载，请重新导出。')
     bytes = new Uint8Array(binary.length)
     for (let index = 0; index < binary.length; index += 1) {
       bytes[index] = binary.charCodeAt(index)
     }
   } else {
-    throw new Error('字段审计导出响应缺少 content，无法下载。')
+    throw new Error('导出的字段审计文件缺少文件内容，无法下载。')
   }
   downloadByData(new Blob([bytes], { type: exportPayload.contentType }), exportPayload.fileName, exportPayload.contentType)
 }
@@ -459,7 +465,7 @@ const exportDccSignatureEvidenceFromCsv = async () => {
   }
   const candidate = selectedDccSignatureCandidate.value
   if (!candidate?.controlledFileId) {
-    throw new Error('请先在 CSV 质量包选择包含受控文件 ID 的 DCC 签名样本。')
+    throw new Error('请先在 CSV 质量包选择已关联受控文件的签名样本。')
   }
   await downloadDccSignatureEvidenceExport(candidate.controlledFileId)
 }

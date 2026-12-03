@@ -37,6 +37,36 @@ class MesActiveOrderHandoffLifecycleTest {
   ReflectionTestUtils.setField(owners,"handoffTasks",tasks);ReflectionTestUtils.setField(owners,"orders",orders);
   when(owners.frozenPqcReviewers(any(),any())).thenCallRealMethod();
  }
+ @org.junit.jupiter.params.ParameterizedTest
+ @org.junit.jupiter.params.provider.ValueSource(booleans={false,true})
+ void leaderCorrectionConsumesExactOriginalReturnAndCreatesNewReview(boolean historicalEmployeeTask) {
+  event.setWorkOrderId(274L);
+  var rejected=review(700L).setLeaderType("PRODUCTION");
+  when(reviews.selectLatestByEventIdForUpdate(176L)).thenReturn(rejected);
+  var returned=new MesActiveOrderHandoffTaskDO().setId(21L).setActiveOrderId(413L).setWorkOrderId(274L)
+      .setRouteProcessId(91L).setSourceId(176L).setRoundId(700L).setStatus("TODO").setRowVersion(0)
+      .setTaskType(historicalEmployeeTask?"PRODUCTION_RETURN":"PRODUCTION_REVIEW")
+      .setSourceType(historicalEmployeeTask?"PROCESS_POOL_EVENT":MesActiveOrderHandoffContract.EVENT_REJECTED_REVIEW)
+      .setCandidateUserSnapshot(historicalEmployeeTask?"342":"341")
+      .setResponsibilitySnapshotJson("{\"correctionOrigin\":\"LEADER_PRODUCTION_RETURN\"}");
+  returned.setTenantId(1L);
+  when(tasks.byIdentity(413L,returned.getTaskType(),returned.getSourceType(),176L,700L)).thenReturn(returned);
+  assertSame(returned,service.requireProductionLeaderReturn(event,rejected,341L));
+  assertThrows(RuntimeException.class,()->service.requireProductionLeaderReturn(event,rejected,349L));
+  var revision=MesProProcessPoolEventRevisionDO.builder().id(800L).build();
+  when(revisions.selectById(800L)).thenReturn(revision);when(revisions.selectListByEventId(176L)).thenReturn(List.of(revision));
+  stubClose(returned,341L,800L);
+  service.completeProductionLeaderReturnCorrection(176L,700L,800L,341L);
+  verify(corrections).verifyProductionLeaderRevision(event,rejected,revision,341L);
+  assertEquals("DONE",returned.getStatus());assertEquals(800L,returned.getCompletionSourceId());
+  var captured=ArgumentCaptor.forClass(MesActiveOrderHandoffTaskDO.class);verify(tasks).insert(captured.capture());
+  assertEquals("PRODUCTION_REVIEW",captured.getValue().getTaskType());assertEquals("341",captured.getValue().getCandidateUserSnapshot());
+  assertEquals(MesActiveOrderHandoffContract.EVENT_SIGNED_REVISION,captured.getValue().getSourceType());
+  assertEquals(800L,captured.getValue().getRoundId());assertEquals(341L,captured.getValue().getInitiatedBy());
+  assertTrue(captured.getValue().getResponsibilitySnapshotJson().contains("LEADER_PRODUCTION_CORRECTION"));
+  verify(events,never()).insert(any(MesProProcessPoolEventDO.class));
+ }
+
  @Test void routeUpgradeKeepsOriginalProcessIdentityAndNameForHandoff() {
   service.productionSubmitted(413L,176L,342L);
   var captured=ArgumentCaptor.forClass(MesActiveOrderHandoffTaskDO.class);verify(tasks).insert(captured.capture());
@@ -553,8 +583,11 @@ class MesActiveOrderHandoffLifecycleTest {
   if("valid".equals(defect)){
    service.reviewed(176L,7001L);assertEquals(7000L,original.getCompletionSourceId());
    var captured=ArgumentCaptor.forClass(MesActiveOrderHandoffTaskDO.class);verify(tasks).insert(captured.capture());
-   assertEquals("PRODUCTION_RETURN",captured.getValue().getTaskType());assertEquals(7001L,captured.getValue().getRoundId());
-   assertEquals("TODO",captured.getValue().getStatus());assertFalse(captured.getValue().getNotificationOnly());verifyNoInteractions(delivery);
+   assertEquals("PRODUCTION_REVIEW",captured.getValue().getTaskType());assertEquals(7001L,captured.getValue().getRoundId());
+   assertEquals(MesActiveOrderHandoffContract.EVENT_REJECTED_REVIEW,captured.getValue().getSourceType());
+   assertEquals("341",captured.getValue().getCandidateUserSnapshot());
+   assertTrue(captured.getValue().getResponsibilitySnapshotJson().contains("LEADER_PRODUCTION_RETURN"));
+   assertEquals("TODO",captured.getValue().getStatus());assertFalse(captured.getValue().getNotificationOnly());
    verify(tasks,never()).close(any(),eq(5L),any(),any(),any(),any(),any());
   }else assertThrows(RuntimeException.class,()->service.reviewed(176L,7001L));
  }

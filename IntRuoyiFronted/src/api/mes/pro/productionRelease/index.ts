@@ -56,7 +56,6 @@ export interface MesPqcProductionReleaseApproveReqVO {
   expectedVersion: number
   idempotencyKey: string
   signaturePassword: string
-  udiControlDocumentNo: string
   approvalOpinion?: string
 }
 
@@ -87,7 +86,6 @@ export interface MesPqcProductionReleaseDecisionRespVO {
   version: number
   decidedBy?: string
   decidedAt?: string | number
-  udiControlDocumentNo?: string
   decisionIdempotencyKey?: string | null
   decisionPayloadHash?: string | null
 }

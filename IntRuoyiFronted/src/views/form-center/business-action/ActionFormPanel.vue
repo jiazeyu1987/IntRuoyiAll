@@ -666,16 +666,16 @@ const buildSubmitPayload = (): SubmitFormInstanceReqVO => {
     return payload
   }
   if (Array.isArray(selectedAssignees) || typeof selectedAssignees !== 'object') {
-    throw new Error('startUserSelectAssignees 必须是对象')
+    throw new Error('发起时指定的审批人配置格式错误')
   }
   const normalized: Record<string, number[]> = {}
   for (const [taskKey, assignees] of Object.entries(selectedAssignees)) {
     if (!taskKey || !Array.isArray(assignees)) {
-      throw new Error('startUserSelectAssignees 的每个节点必须配置审批人数组')
+      throw new Error('发起时指定的每个审批节点必须配置审批人列表')
     }
     const userIds = assignees.map((item) => Number(item)).filter((item) => Number.isInteger(item) && item > 0)
     if (userIds.length !== assignees.length) {
-      throw new Error('startUserSelectAssignees 只能包含正整数用户ID')
+      throw new Error('发起时指定的审批人包含无效账号')
     }
     normalized[taskKey] = userIds
   }
@@ -683,16 +683,16 @@ const buildSubmitPayload = (): SubmitFormInstanceReqVO => {
   const selectedApproveAssignees = actionFormData.value.approveUserSelectAssignees
   if (selectedApproveAssignees !== undefined && selectedApproveAssignees !== null) {
     if (Array.isArray(selectedApproveAssignees) || typeof selectedApproveAssignees !== 'object') {
-      throw new Error('approveUserSelectAssignees 必须是对象')
+      throw new Error('审批时指定的后续审批人配置格式错误')
     }
     const approveNormalized: Record<string, number[]> = {}
     for (const [taskKey, assignees] of Object.entries(selectedApproveAssignees)) {
       if (!taskKey || !Array.isArray(assignees)) {
-        throw new Error('approveUserSelectAssignees 的每个节点必须配置审批人数组')
+        throw new Error('审批时指定的每个后续节点必须配置审批人列表')
       }
       const userIds = assignees.map((item) => Number(item)).filter((item) => Number.isInteger(item) && item > 0)
       if (userIds.length !== assignees.length) {
-        throw new Error('approveUserSelectAssignees 只能包含正整数用户ID')
+        throw new Error('审批时指定的后续审批人包含无效账号')
       }
       approveNormalized[taskKey] = userIds
     }

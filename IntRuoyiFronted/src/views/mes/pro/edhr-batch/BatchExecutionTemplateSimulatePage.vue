@@ -234,7 +234,7 @@ const resetSimulationValues = () => {
 const loadTemplate = async (task: EdhrBatchExecutionTaskRespVO) => {
   const reportId = String(task.batchRecordReportId || '').trim()
   if (!reportId) {
-    throw new Error('当前任务缺少模板ID，无法进入模拟填写。')
+    throw new Error('当前任务未关联表单模板，无法进入模拟填写。')
   }
   const [cellRuleResp, markerResp] = await Promise.all([
     BatchRecordReportApi.getCellRules(reportId),
@@ -288,7 +288,7 @@ const loadPage = async () => {
       throw new Error('当前批次中找不到对应模板任务，无法进入模拟填写。')
     }
     if (!task.batchRecordReportId) {
-      throw new Error('当前任务缺少模板ID，无法进入模拟填写。')
+      throw new Error('当前任务未关联表单模板，无法进入模拟填写。')
     }
     await loadTemplate(task)
     resetSimulationValues()

@@ -439,7 +439,8 @@ const appendUploadPreviewErrorDetail = (message: string, detail: string) => {
   if (!normalizedDetail || normalizedDetail === message || normalizedDetail.includes(message)) {
     return message
   }
-  return `${message} 原始错误：${normalizedDetail}`
+  console.warn('受控文件上传预览失败：', normalizedDetail)
+  return message
 }
 
 export const resolveUploadPreviewErrorMessage = (error: unknown, fallback: string) => {
@@ -456,7 +457,7 @@ export const resolveUploadPreviewErrorMessage = (error: unknown, fallback: strin
     )
   ) {
     return appendUploadPreviewErrorDetail(
-      '文件存储服务不可用：请联系平台/运维检查 MinIO 或对象存储服务，本次预览不会继续。',
+      '文件存储服务不可用，本次无法预览，请联系管理员检查文件存储服务。',
       rawMessage
     )
   }

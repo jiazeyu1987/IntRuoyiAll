@@ -115,7 +115,7 @@ test('invalid or missing task certificate dates stay visible as load errors and 
     const c = mount(Date.now(), { ...oldCertificate, effectiveDate: value }, { taskKind: 'RENEWAL' })
     try {
       await drain(); c.host.handle(); await drain()
-      assert.match(c.host.error, /生效日期缺失或不是有效的毫秒时间戳/)
+      assert.match(c.host.error, /生效日期缺失或日期格式有误/)
       assert.equal(c.renewal.visible, false)
       assert.equal(c.host.detail, undefined)
       assert.equal(c.nodes('el-alert')[0].props.title, c.host.error)

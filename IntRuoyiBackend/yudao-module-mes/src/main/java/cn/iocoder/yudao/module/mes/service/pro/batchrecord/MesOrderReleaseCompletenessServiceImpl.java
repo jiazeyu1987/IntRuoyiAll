@@ -366,7 +366,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                                 : Objects.equals(PQC_DEFAULT_ROUND_NO, task.getRoundNo()))
                             && Objects.equals(activeOrder.getId(), task.getActiveOrderId())
                             && Objects.equals(activeOrder.getWorkOrderId(), task.getWorkOrderId())).toList();
-                    if (matches.isEmpty() || (!Objects.equals("PATROL", stage.inspectionType()) && matches.size() != 1)) {
+                    if (matches.isEmpty() || ("FINAL".equals(stage.inspectionType()) && matches.size() != 1)) {
                         missing.add(identity + " 缺少整单QA阶段任务");
                     } else {
                         Set<String> expectedItems = items.stream().filter(item ->

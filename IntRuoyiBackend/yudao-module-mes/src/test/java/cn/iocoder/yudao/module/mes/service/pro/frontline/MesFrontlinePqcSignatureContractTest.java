@@ -199,7 +199,7 @@ class MesFrontlinePqcSignatureContractTest extends BaseDbUnitTest {
         ReflectionTestUtils.setField(controller, "pqcContextService", service);
         var req = new MesFrontlinePqcSubmitReqVO().setActiveOrderId(ACTIVE_ORDER_ID).setPqcTaskId(pqcTaskId)
                 .setRegulationVersionId(REGULATION_VERSION_ID).setQaProcessId(QA_PROCESS_ID)
-                .setActualEmployeeId(signer).setActualInspectionQuantity(2).setScrapQuantity(0)
+                .setActualEmployeeId(signer).setInspectionTotal(2L).setActualInspectionQuantity(2).setScrapQuantity(0)
                 .setSignaturePassword("sign-123").setRawPayload(Map.of()).setClientSubmitTime(submitTime);
         req.setItemResults(List.of(new MesFrontlinePqcSubmitReqVO.ItemResult()
                 .setItemCode("ID-001").setSampleValues(List.of("合格", "合格"))));
@@ -254,6 +254,10 @@ class MesFrontlinePqcSignatureContractTest extends BaseDbUnitTest {
         var fixture = new MesSignaturePersistenceFixture(signatureRecords, adminUserApi, transactionManager);
         var writer = fixture.writer;
         actualQuery = fixture.query;
+        var provider = mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);
+        when(provider.identityDomain()).thenReturn("SYSTEM_USER");
+        when(provider.credentialType(anyLong())).thenReturn("PASSWORD");
+        ReflectionTestUtils.setField(writer, "authenticationProviders", List.of(provider));
         var auditUsers = mock(cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper.class);
         when(auditUsers.selectGxpAuditActor(eq(1L), anyLong())).thenAnswer(inv -> {
             var actor = new AdminUserDO().setId(inv.getArgument(1))

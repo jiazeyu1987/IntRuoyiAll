@@ -424,7 +424,7 @@ const resetQuery = async () => {
 
 const openDetail = async (row: EdhrDomainTracePageRowVO) => {
   if (!row.executionId) {
-    message.error('当前追溯记录缺少执行ID，无法查看详情。')
+    message.error('当前追溯记录未关联执行记录，无法查看详情。')
     return
   }
   await router.push({

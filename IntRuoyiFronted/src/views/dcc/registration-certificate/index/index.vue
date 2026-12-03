@@ -52,6 +52,7 @@
               />
               <ExcelExportButton
                 v-if="checkPermi(['dcc:registration-certificate:query-current'])"
+                :filter-definitions="currentQuickFilterDefinitions"
                 :query="appliedExportQuery"
                 :draft="queryParams"
                 :record-ids="selectedCertificates.map(row => row.versionId)"

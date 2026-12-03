@@ -3551,7 +3551,7 @@ const resolveTypedJsonValue = (
   }
   if (field.valueType === 'BOOLEAN') {
     if (typeof value !== 'boolean') {
-      throw new Error(`${field.label} 必须是布尔值，不能保存字段审计。`)
+      throw new Error(`请确认${field.label}的勾选状态，当前填写内容无法保存字段审计。`)
     }
     return value
   }
@@ -3563,7 +3563,7 @@ const resolveTypedJsonValue = (
     if (value != null && typeof value === 'object') {
       return value as Record<string, unknown> | unknown[]
     }
-    throw new Error(`${field.label} 必须是 JSON 对象或数组，不能保存字段审计。`)
+    throw new Error(`${field.label}的填写内容格式错误，不能保存字段审计，请核对原始填写内容。`)
   }
   if (value == null) {
     return ''
@@ -5140,7 +5140,7 @@ const loadExecution = async () => {
     const detail = await ProFeedbackApi.getEdhrExecution(currentExecutionId, workTaskId.value)
     if (!isCurrent()) return
     if (!detail?.id) {
-      throw new Error('eDHR 执行记录未返回有效执行记录 ID。')
+      throw new Error('未能取得有效的执行记录，请刷新后核对。')
     }
     if (typeof detail.executionSnapshotJson !== 'string' || !detail.executionSnapshotJson.trim()) {
       throw new Error('eDHR 执行记录缺少 executionSnapshotJson，无法渲染执行表单。')

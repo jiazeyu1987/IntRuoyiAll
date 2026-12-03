@@ -824,7 +824,7 @@ const setPreviewingControlledFile = (controlledFileId: number, loading: boolean)
 const openSignaturePdfPreview = async (signature: DccElectronicSignatureVO) => {
   const controlledFileId = signature.controlledFileId
   if (!controlledFileId) {
-    message.error('签名证据预览缺少受控文件 ID')
+    message.error('签名证据预览未关联受控文件')
     return
   }
   signaturePdfPreviewDialog.visible = true

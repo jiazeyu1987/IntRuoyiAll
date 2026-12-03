@@ -500,20 +500,20 @@ const validateDraftApprovalMatrix = (matrix: ApprovalMatrixBaselineVO): void => 
   if (!matrix || matrix.formatVersion !== 'DCC_APPROVAL_MATRIX_BASELINE_V2'
     || !Number.isSafeInteger(matrix.routeVersionNo) || matrix.routeVersionNo <= 0
     || typeof matrix.matrixDigest !== 'string' || !/^[a-f0-9]{64}$/.test(matrix.matrixDigest)
-    || !Array.isArray(matrix.nodes) || !matrix.nodes.length) throw new Error('草稿原审批矩阵身份或配置事实不完整')
+    || !Array.isArray(matrix.nodes) || !matrix.nodes.length) throw new Error('草稿原审批配置不完整，无法读取申请信息，请联系管理员检查审批配置。')
   for (const id of [matrix.tenantId, matrix.categoryId, matrix.fileTypeTaxonomyId, matrix.routeId]) {
-    if (typeof id !== 'string') throw new Error('草稿原矩阵ID不是精确十进制字符串')
+    if (typeof id !== 'string') throw new Error('草稿原审批配置的关联信息无效，请联系管理员检查审批配置。')
     identity(id)
   }
   const seen = new Set<string>()
   for (const node of matrix.nodes) {
     if (!node || typeof node.id !== 'string' || seen.has(identity(node.id)))
-      throw new Error('草稿原矩阵规则身份缺失或重复')
+      throw new Error('草稿原审批规则缺少关联信息或存在重复规则，请联系管理员检查审批配置。')
     seen.add(node.id)
     if (node.candidateSourceId !== null) identity(node.candidateSourceId)
     if (node.subjectId !== null) identity(node.subjectId)
     if (node.candidateSourceIds !== null && typeof node.candidateSourceIds !== 'string')
-      throw new Error('草稿原矩阵候选配置不是正式原始CSV')
+      throw new Error('草稿原审批规则的候选人员配置格式有误，请联系管理员检查审批配置。')
   }
 }
 export const getWorkingApplicationAttributes = async (

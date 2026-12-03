@@ -23,6 +23,9 @@ public class MesTeamLeaderActiveOrderRespVO {
     @Schema(description = "活跃订单记录编号", example = "8101")
     private Long id;
 
+    @Schema(description = "订单所属生产组长编号")
+    private Long leaderUserId;
+
     @Schema(description = "生产订单编号", example = "9001")
     private Long workOrderId;
 

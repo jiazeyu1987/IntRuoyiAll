@@ -66,7 +66,7 @@ public class MesProScheduleOrderDO extends BaseDO {
     private BigDecimal quantity;
 
     /**
-     * 承诺交期
+     * 承诺交期；允许入池后维护，未填写时为空，不由 ERP 需求日期代填
      */
     private LocalDate promiseDate;
 

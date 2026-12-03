@@ -22,14 +22,14 @@ public class DccControlledFileSourceGlobalClaimService {
     public void claim(Long tenantId, Long sourceFileId, Long controlledFileId, String sourceSha256,
                       Long actorId, Long governanceBatchId, Long governanceItemId) {
         if (sourceFileId == null || controlledFileId == null || sourceSha256 == null) {
-            throw exception(CONTROLLED_FILE_SOURCE_OWNERSHIP_CONFLICT, sourceFileId);
+            throw readableBusinessFailure(CONTROLLED_FILE_SOURCE_OWNERSHIP_CONFLICT, new Object[]{}, sourceFileId);
         }
         DccControlledFileSourceGlobalClaimDO existing = claimMapper.selectBySourceFileId(sourceFileId);
         if (matches(existing, tenantId, sourceFileId, controlledFileId, sourceSha256)) {
             return;
         }
         if (existing != null) {
-            throw exception(CONTROLLED_FILE_SOURCE_OWNERSHIP_CONFLICT, sourceFileId);
+            throw readableBusinessFailure(CONTROLLED_FILE_SOURCE_OWNERSHIP_CONFLICT, new Object[]{}, sourceFileId);
         }
         DccControlledFileSourceGlobalClaimDO claim = DccControlledFileSourceGlobalClaimDO.builder()
                 .sourceFileId(sourceFileId)
@@ -49,7 +49,7 @@ public class DccControlledFileSourceGlobalClaimService {
             if (matches(concurrent, tenantId, sourceFileId, controlledFileId, sourceSha256)) {
                 return;
             }
-            throw exception(CONTROLLED_FILE_SOURCE_OWNERSHIP_CONFLICT, sourceFileId);
+            throw readableBusinessFailure(CONTROLLED_FILE_SOURCE_OWNERSHIP_CONFLICT, new Object[]{}, sourceFileId);
         }
     }
 
@@ -60,5 +60,14 @@ public class DccControlledFileSourceGlobalClaimService {
                 && Objects.equals(claim.getSourceFileId(), sourceFileId)
                 && Objects.equals(claim.getControlledFileId(), controlledFileId)
                 && Objects.equals(claim.getSourceSha256(), sourceSha256);
+    }
+
+    /** Keep internal record context in server diagnostics, while formatting only business details for users. */
+    private static cn.iocoder.yudao.framework.common.exception.ServiceException readableBusinessFailure(
+            cn.iocoder.yudao.framework.common.exception.ErrorCode errorCode, Object[] businessDetails,
+            Object... diagnosticContext) {
+        org.slf4j.LoggerFactory.getLogger(DccControlledFileSourceGlobalClaimService.class).warn("Business operation rejected, code={}, context={}",
+                errorCode.getCode(), java.util.Arrays.toString(diagnosticContext));
+        return cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(errorCode, businessDetails);
     }
 }

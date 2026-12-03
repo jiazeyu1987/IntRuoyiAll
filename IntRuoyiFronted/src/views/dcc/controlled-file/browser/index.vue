@@ -2260,10 +2260,10 @@ const submitCheckin = async () => {
         controlledFileId: updatedFile.id,
         versionNo: updatedFile.versionNo
       }
-      message.warning(`文件已成功检入，新版本为 ${versionIdentity}（ID ${updatedFile.id}），但刷新列表失败，请重新加载。`)
+      message.warning(`文件已成功检入，新版本为 ${versionIdentity}，但刷新列表失败，请重新加载。`)
     } else {
       checkinRefreshPending.value = undefined
-      message.success(`文件已检入，新版本为 ${versionIdentity}（ID ${updatedFile.id}）`)
+      message.success(`文件已检入，新版本为 ${versionIdentity}`)
     }
   } catch (error) {
     if (current()) message.error(resolveBrowserErrorMessage(error, '文件检入失败，请稍后重试。'))
@@ -3705,7 +3705,7 @@ const handlePagination = async (payload?: BrowserPaginationPayload) => {
 const openPreview = (file: ControlledFileBrowserVersion) => {
   const normalizedId = String(file?.id || '').trim()
   if (!normalizedId) {
-    message.error('文件预览缺少文件 ID，无法打开预览。')
+    message.error('未关联待预览的文件，无法打开预览。')
     return
   }
   const working = browserMode.value === 'working' ? workingBrowserIdentityQuery(route.query) : {}
@@ -3746,7 +3746,7 @@ const handleObsolete = (file: ControlledFileBrowserVersion) => {
 const openManagement = (id: number | string, operationQuery: Record<string, string> = {}) => {
   const normalizedId = String(id || '').trim()
   if (!normalizedId) {
-    message.error('文件处理缺少文件 ID，无法打开管理页。')
+    message.error('未关联待处理的文件，无法打开管理页。')
     return
   }
   router.push({

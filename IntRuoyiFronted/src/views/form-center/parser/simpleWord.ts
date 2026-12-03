@@ -7,6 +7,7 @@ import type { BatchRecordTotalRecognitionJson as Recognition } from './productio
 export interface SimpleWordContent {
   filename: string
   routeName: string
+  workshopId?: number
   recognition: Recognition
   processes: EditableProcess[]
 }
@@ -28,6 +29,7 @@ function validate(value: SimpleWordContent): SimpleWordContent {
   )
     throw new Error('Word 中的生产编制数据无效')
   const ids = new Set<string>()
+  if (value.workshopId != null) requireExactJavaLong(value.workshopId, 'Word 中的车间ID')
   for (const process of value.processes) {
     if (
       !process ||
@@ -38,7 +40,8 @@ function validate(value: SimpleWordContent): SimpleWordContent {
       (process.processCode != null && typeof process.processCode !== 'string')
     )
       throw new Error('Word 中的工序数据无效')
-    if (process.processId != null) requireExactJavaLong(process.processId, 'Word 中的工序数据无效：工序ID')
+    if (process.processId != null)
+      requireExactJavaLong(process.processId, 'Word 中的工序数据无效：工序ID')
     ids.add(process.id)
     if (process.craftSelections != null) {
       if (typeof process.craftSelections !== 'object' || Array.isArray(process.craftSelections))

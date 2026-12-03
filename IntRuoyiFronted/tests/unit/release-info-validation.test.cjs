@@ -19,16 +19,16 @@ test('valid release metadata remains readable', async () => {
   assert.deepEqual(await readReleaseInfo(jsonResponse(value)), value)
 })
 test('HTML, missing resources and broken JSON provide actionable errors', async () => {
-  await assert.rejects(readReleaseInfo(new Response('<!DOCTYPE html>', { headers: { 'content-type': 'text/html' } })), /返回类型为 text\/html/)
-  await assert.rejects(readReleaseInfo(new Response('', { status: 404 })), /HTTP 404/)
-  await assert.rejects(readReleaseInfo(new Response('{', { headers: { 'content-type': 'application/json' } })), /不是有效 JSON/)
+  await assert.rejects(readReleaseInfo(new Response('<!DOCTYPE html>', { headers: { 'content-type': 'text/html' } })), /返回的内容不是版本信息/)
+  await assert.rejects(readReleaseInfo(new Response('', { status: 404 })), /版本信息请求未成功/)
+  await assert.rejects(readReleaseInfo(new Response('{', { headers: { 'content-type': 'application/json' } })), /版本信息内容格式错误/)
 })
 test('invalid release tags and malformed change lists fail before rendering', async () => {
   for (const value of [null, [], {}, { releaseTag: 123 }, { releaseTag: ' ' }]) {
-    await assert.rejects(readReleaseInfo(jsonResponse(value)), /有效 releaseTag/)
+    await assert.rejects(readReleaseInfo(jsonResponse(value)), /缺少有效的发布版本/)
   }
   for (const changeSet of [null, [], 'text', { gitChanges: 'text' }, { gitChanges: [1] }]) {
-    await assert.rejects(readReleaseInfo(jsonResponse({ releaseTag: '2026-11-14-14-12-24', changeSet })), /数据格式无效/)
+    await assert.rejects(readReleaseInfo(jsonResponse({ releaseTag: '2026-11-14-14-12-24', changeSet })), /版本变化说明格式错误/)
   }
 })
 function dock(development, response) {
@@ -40,7 +40,7 @@ function dock(development, response) {
   let mounted
   const requests = []
   const state = Function('ref', 'computed', 'onMounted', 'readReleaseInfo', 'fetch', `${code}; return {statusText, loadError};`)(
-    vue.ref, vue.computed, fn => { mounted = fn }, readReleaseInfo, async url => { requests.push(url); return response })
+    vue.ref, vue.computed, fn => { mounted = fn }, readReleaseInfo, async url => { requests.push(url); if (response instanceof Error) throw response; return response })
   return { state, requests, mount: () => mounted() }
 }
 test('development identifies itself explicitly and never requests nonexistent published metadata', async () => {
@@ -61,5 +61,13 @@ test('published mode exposes an HTML metadata response as failure, without inven
   const { state, mount } = dock(false, new Response('<!DOCTYPE html>', { headers: { 'content-type': 'text/html' } }))
   await mount()
   assert.equal(state.statusText.value, '版本信息读取失败')
-  assert.match(state.loadError.value, /text\/html/)
+  assert.match(state.loadError.value, /返回的内容不是版本信息/)
+})
+
+test('published mode reports a network failure in readable Chinese without exposing the fetch exception', async () => {
+  const { state, mount } = dock(false, new TypeError('Failed to fetch: internal transport detail'))
+  await mount()
+  assert.equal(state.statusText.value, '版本信息读取失败')
+  assert.match(state.loadError.value, /无法连接版本信息服务/)
+  assert.doesNotMatch(state.loadError.value, /Failed to fetch|internal transport detail/)
 })

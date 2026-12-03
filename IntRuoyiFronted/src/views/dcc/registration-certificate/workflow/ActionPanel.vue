@@ -223,7 +223,7 @@ const resetIdempotencyKey = (operation: IdempotencyOperation) => {
 
 const requireCertificateId = () => {
   if (!props.certificateId) {
-    throw new Error('缺少注册证主档 ID，无法执行该操作。')
+    throw new Error('未关联注册证主档，无法执行该操作。')
   }
   return props.certificateId
 }

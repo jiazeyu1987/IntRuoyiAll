@@ -28,19 +28,19 @@
           :inline="true"
           label-width="68px"
         >
-          <el-form-item label="用户名称" prop="username">
+          <el-form-item label="用户账号" prop="username">
             <el-input
               v-model="queryParams.username"
-              placeholder="请输入用户名称"
+              placeholder="请输入用户账号"
               clearable
               @keyup.enter="handleQuery"
               class="!w-240px"
             />
           </el-form-item>
-          <el-form-item label="登录地址" prop="userIp">
+          <el-form-item label="来源 IP" prop="userIp">
             <el-input
               v-model="queryParams.userIp"
-              placeholder="请输入登录地址"
+              placeholder="请输入来源 IP"
               clearable
               @keyup.enter="handleQuery"
               class="!w-240px"
@@ -79,10 +79,12 @@
               <dict-tag :type="DICT_TYPE.SYSTEM_LOGIN_TYPE" :value="scope.row.logType" />
             </template>
           </el-table-column>
-          <el-table-column label="用户名称" align="center" prop="username" width="180" />
-          <el-table-column label="登录地址" align="center" prop="userIp" width="180" />
-          <el-table-column label="浏览器" align="center" prop="userAgent" />
-          <el-table-column label="登陆结果" align="center" prop="result">
+          <el-table-column label="用户账号" align="center" prop="username" width="180" />
+          <el-table-column label="来源 IP" align="center" prop="userIp" width="180" />
+          <el-table-column label="操作系统" align="center" prop="operatingSystem" min-width="130" />
+          <el-table-column label="浏览器" align="center" prop="browserName" min-width="120" />
+          <el-table-column label="浏览器版本" align="center" prop="browserVersion" min-width="150" />
+          <el-table-column label="登录结果" align="center" prop="result">
             <template #default="scope">
               <dict-tag :type="DICT_TYPE.SYSTEM_LOGIN_RESULT" :value="scope.row.result" />
             </template>
@@ -185,7 +187,7 @@ const handleExport = async () => {
     // 发起导出
     exportLoading.value = true
     const data = await LoginLogApi.exportLoginLog(queryParams)
-    download.excel(data, '登录日志.xls')
+    download.excel(data, '登录日志.xlsx')
   } catch {
   } finally {
     exportLoading.value = false
@@ -207,7 +209,7 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
   },
   {
     key: 'result',
-    label: '登陆结果',
+    label: '登录结果',
     type: 'select',
     options: listColumnDictOptions(DICT_TYPE.SYSTEM_LOGIN_RESULT)
   }
@@ -226,22 +228,36 @@ const listFilterColumns0 = [
   },
   {
     key: 'username',
-    label: '用户名称',
+    label: '用户账号',
     visible: true
   },
   {
     key: 'userIp',
-    label: '登录地址',
+    label: '来源 IP',
     visible: true
   },
   {
-    key: 'userAgent',
+    key: 'operatingSystem',
+    label: '操作系统',
+    // 由保存的 UA 解析，仅展示，不注册为数据库筛选字段。
+    business: false,
+    visible: true
+  },
+  {
+    key: 'browserName',
     label: '浏览器',
+    business: false,
+    visible: true
+  },
+  {
+    key: 'browserVersion',
+    label: '浏览器版本',
+    business: false,
     visible: true
   },
   {
     key: 'result',
-    label: '登陆结果',
+    label: '登录结果',
     visible: true
   },
   {

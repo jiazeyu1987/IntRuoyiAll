@@ -65,9 +65,9 @@ export const saveFolderTemplate = (data: { id?: number; name: string; descriptio
   request.put({ url: '/dcc/folder-templates', data, ignoreErrorMessage: true })
 export const deleteFolderTemplate = (id: number, reason: string): Promise<boolean> => request.delete({ url: `/dcc/folder-templates/${id}`, params: { reason }, ignoreErrorMessage: true })
 const folderIdentity = (value: string | number, allowRoot = false): string => {
-  if (typeof value === 'number' && !Number.isSafeInteger(value)) throw new Error('项目目录ID超出安全整数范围')
+  if (typeof value === 'number' && !Number.isSafeInteger(value)) throw new Error('项目目录关联信息无法准确识别，请刷新页面后重试。')
   const id = String(value)
-  if (!(allowRoot ? /^(0|[1-9][0-9]*)$/ : /^[1-9][0-9]*$/).test(id)) throw new Error('项目目录ID不合法')
+  if (!(allowRoot ? /^(0|[1-9][0-9]*)$/ : /^[1-9][0-9]*$/).test(id)) throw new Error('项目目录关联信息无效，请重新打开项目目录后重试。')
   return id
 }
 /** VIEW/EDIT/OWNER的正式只读目录；不从NAS、文件列表或缓存补空目录。 */

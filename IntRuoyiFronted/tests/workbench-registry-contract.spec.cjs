@@ -112,7 +112,7 @@ test('duplicate source/action/rank and unit fail separately', () => {
 test('manifest alone disables compiled module; disabled request fails and authorized empty directory succeeds', () => {
   const disabled = clone(manifest); disabled.modules[0].enabled = false
   const registry = createSourceRegistry(units, disabled)
-  assert.throws(() => registry.require('DCC_TRAINING'), /MODULE_DISABLED/)
+  assert.throws(() => registry.require('DCC_TRAINING'), /所属功能已停用/)
   assert.equal(registry.validateDirectory({ ...directory(), sources: [] }).sources.length, 0)
 })
 test('local/remote contract/payload/revision mismatch and unknown directory source fail', () => {
@@ -126,7 +126,7 @@ test('five real module handlers carry formal identities and MES invokes formal n
   const registry = createSourceRegistry(units, manifest), pushes = [], router = { push: async route => pushes.push(route) }
   await registry.require('DCC_DISTRIBUTION').open(router, { controlledFileId:'9007199254740993', distributionId:'2', recipientId:'3', version:'A/1', approvalProcessInstanceId:'original-round' })
   await registry.require('DCC_TRAINING').open(router, { controlledFileId:'1', progressId:'4' })
-  assert.throws(() => registry.require('WORK_ORDER'), /SOURCE_NOT_REGISTERED/)
+  assert.throws(() => registry.require('WORK_ORDER'), /尚未配置处理功能/)
   await registry.require('SHOWROOM_ASSIGNMENT').open(router, { assignmentId:'5' })
   const payload = { id:'6', taskType:'FILL', batchExecutionId:'7', batchTaskId:'8' }
   await registry.require('EDHR_WORK_TASK').open(router, payload)

@@ -21,7 +21,6 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
     private List<cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesReleasedRecordCorrectionService.FieldView> releasedCorrections;
     private Long activeOrderId;
     private Integer version;
-    private String udiControlDocumentNo;
     /** Batch-only supplemental opinions; original decision and signature remain immutable. */
     private java.util.Map<String, String> releasedOpinionCorrections;
     private java.util.Map<String, Object> releasedAttachmentCorrections;

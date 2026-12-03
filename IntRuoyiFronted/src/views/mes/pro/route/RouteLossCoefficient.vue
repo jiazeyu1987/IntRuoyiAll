@@ -47,11 +47,15 @@ const load = async () => {
     if (request === generation) loading.value = false
   }
 }
-const save = async () => {
+const validate = () => {
   if (!hasChanges()) return
   if (props.disabled || !props.versionId || value.value === undefined || !Number.isFinite(value.value) || value.value < 1) {
-    throw new Error('请在草稿版本中填写大于等于1的损耗系数')
+    throw new Error('请打开“工序开始 → 损耗系数”，在草稿版本中填写大于等于1的数值后再保存')
   }
+}
+const save = async () => {
+  validate()
+  if (!hasChanges()) return
   saving.value = true
   error.value = ''
   try {
@@ -71,5 +75,5 @@ const handleSave = async () => {
   catch (e) { error.value = e instanceof Error ? e.message : String(e) }
 }
 watch(() => props.versionId, load, { immediate: true })
-defineExpose({ hasChanges, discard, save })
+defineExpose({ hasChanges, discard, validate, save })
 </script>

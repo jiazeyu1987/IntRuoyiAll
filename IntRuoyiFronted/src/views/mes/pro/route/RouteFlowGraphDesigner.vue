@@ -3167,7 +3167,8 @@ const openProcessTargetLink = async () => {
   if (!checkPermi(['mes:pro-process:query'])) return
   const processId = selectedNode.value?.processId || selectedRouteProcess.value?.processId
   if (!processId) {
-    throw new Error(`工序跳转缺少工序编号: routeProcessId=${selectedRouteProcessId.value}`)
+    console.error(`工序跳转缺少工序编号: routeProcessId=${selectedRouteProcessId.value}`)
+    throw new Error('当前路线工序未关联工序资料，无法打开工序详情。')
   }
   await persistRouteFlowReturnState()
   await router.push({
@@ -3183,7 +3184,8 @@ const openLegacyBatchRecordTargetLink = async (report: RouteFlowLegacyBatchRecor
   if (!canQueryBatchRecordReports.value) return
   const reportId = normalizeNullableText(report.batchRecordReportId)
   if (!reportId) {
-    throw new Error(`批记录表单跳转缺少报表编号: routeProcessId=${selectedRouteProcessId.value}`)
+    console.error(`批记录表单跳转缺少报表编号: routeProcessId=${selectedRouteProcessId.value}`)
+    throw new Error('所选批记录表单缺少关联信息，无法打开表单详情。')
   }
   await persistRouteFlowReturnState()
   await router.push({
@@ -3201,9 +3203,8 @@ const openWorkstationTargetLink = async () => {
   const row = selectedRouteProcess.value
   const workstationCode = row?.workstationCode?.trim()
   if (!row?.workstationId || !workstationCode) {
-    throw new Error(
-      `工作站跳转缺少工作站编码: routeProcessId=${row?.id}, workstationId=${row?.workstationId}`
-    )
+    console.error('工作站关联信息不完整', { routeProcessId: row?.id, workstationId: row?.workstationId })
+    throw new Error('所选工作站缺少关联信息或工作站编码，无法打开详情。')
   }
   await persistRouteFlowReturnState()
   await router.push({
@@ -3219,7 +3220,8 @@ const openWorkstationTargetLink = async () => {
 const openMachineryTargetLink = async (machinery: ProcessDetailMachineryTarget) => {
   if (!checkPermi(['mes:dv-machinery:query'])) return
   if (!machinery.machineryId) {
-    throw new Error(`设备跳转缺少设备编号: routeProcessId=${selectedRouteProcessId.value}`)
+    console.error(`设备跳转缺少设备编号: routeProcessId=${selectedRouteProcessId.value}`)
+    throw new Error('所选设备关联信息不完整，无法打开设备详情。')
   }
   await persistRouteFlowReturnState()
   await router.push({
@@ -3300,7 +3302,8 @@ const handleProcessDetailLinkClick = async (link: ProcessDetailLinkItem) => {
 
 const focusRouteProcessNode = async (routeProcessId: MesRouteId) => {
   if (!findNode(routeProcessId)) {
-    throw new Error(`流转关系图定位失败：路线工序不存在 routeProcessId=${routeProcessId}`)
+    console.error(`流转关系图定位失败：路线工序不存在 routeProcessId=${routeProcessId}`)
+    throw new Error('无法在流转关系图中找到对应工序，请刷新路线后核对。')
   }
   selectedRouteProcessId.value = routeProcessId
   selectedBoundaryType.value = null
@@ -3327,7 +3330,8 @@ const openSelectedProcessDetailFocusLink = async (
 ) => {
   const routeProcessId = selectedRouteProcessId.value
   if (!routeProcessId) {
-    throw new Error(`流转关系图定位失败：缺少选中路线工序 field=${fieldKey}`)
+    console.error(`流转关系图定位失败：缺少选中路线工序 field=${fieldKey}`)
+    throw new Error('尚未选中路线工序，无法定位对应配置项。')
   }
   selectedBoundaryType.value = null
   selectedEdgeKey.value = ''
@@ -3418,9 +3422,8 @@ const requireRecordBindingSlotType = (
 ): ProRouteFlowFormSlotType => {
   const formSlotType = resolveRecordBindingSlotType(binding.formSlotType, binding.formBindingKey)
   if (!formSlotType) {
-    throw new Error(
-      `表单槽位绑定缺少显式槽位类型：formBindingKey=${binding.formBindingKey || '-'}`
-    )
+    console.error(`表单槽位绑定缺少显式槽位类型：formBindingKey=${binding.formBindingKey || '-'}`)
+    throw new Error('表单关联配置不完整，无法确定填写用途，请核对表单用途配置。')
   }
   return formSlotType
 }
@@ -3433,9 +3436,8 @@ const requireLegacyBatchRecordSlotType = (
     report.batchRecordReportId
   )
   if (!formSlotType) {
-    throw new Error(
-      `批记录表单绑定缺少显式槽位类型：reportId=${report.batchRecordReportId || '-'}`
-    )
+    console.error(`批记录表单绑定缺少显式槽位类型：reportId=${report.batchRecordReportId || '-'}`)
+    throw new Error('批记录表单关联配置不完整，无法确定填写用途，请核对表单用途配置。')
   }
   return formSlotType
 }
@@ -3814,7 +3816,8 @@ const hasProductionProcessConfigJsonDraftChanges = (routeProcessId?: MesRouteId)
 const syncProductionProcessConfigJsonDraftFromCache = (routeProcessId: MesRouteId) => {
   const config = findProductionProcessConfig(routeProcessId)
   if (!config) {
-    throw new Error(`设备参数保存后未读取到最新生产配置：routeProcessId=${routeProcessId}`)
+    console.error(`设备参数保存后未读取到最新生产配置：routeProcessId=${routeProcessId}`)
+    throw new Error('未能读取当前工序的最新生产配置，请刷新后核对。')
   }
   const text = JSON.stringify(normalizeProductionProcessConfig(config), null, 2)
   productionProcessConfigJsonDrafts[routeProcessId] = text
@@ -4253,7 +4256,8 @@ const handleSelectedBatchRecordReportIdsChange = (
       }
       const option = optionByReportId.get(reportId)
       if (!option) {
-        throw new Error(`批记录表单选择失败：报表不存在 reportId=${reportId}`)
+        console.error(`批记录表单选择失败：报表不存在 reportId=${reportId}`)
+        throw new Error('当前可选列表中未找到所选批记录表单，无法完成选择，请刷新后核对。')
       }
       return {
         batchRecordReportId: option.reportId,
@@ -5075,7 +5079,8 @@ const openFormTemplateCellLink = async (binding: RouteFlowRecordBinding) => {
   const routeProcessId = selectedRouteProcessId.value
   const templateId = Number(binding.formTemplateId || 0)
   if (!routeProcessId || !Number.isFinite(templateId) || templateId <= 0) {
-    throw new Error(`过程检验表单链接缺少正式模板身份: routeProcessId=${routeProcessId || '-'}`)
+    console.error(`过程检验表单链接缺少正式模板身份: routeProcessId=${routeProcessId || '-'}`)
+    throw new Error('当前工序或过程检验表单的关联信息不完整，无法打开表单详情。')
   }
   await persistRouteFlowReturnState()
   const versionNo = normalizeNullableText(binding.lastPublishedTemplateVersionNo)
@@ -5655,7 +5660,8 @@ const selectRouteProcessNode = (
 ) => {
   const nextRouteProcessId = requireRouteProcessId(routeProcessId)
   if (!findNode(nextRouteProcessId)) {
-    throw new Error(`流转关系图选择失败：路线工序不存在 routeProcessId=${routeProcessId}`)
+    console.error(`流转关系图选择失败：路线工序不存在 routeProcessId=${routeProcessId}`)
+    throw new Error('当前流转关系图中未找到所选工序，请刷新后核对。')
   }
   selectedRouteProcessId.value = nextRouteProcessId
   selectedBoundaryType.value = null
@@ -5674,7 +5680,8 @@ const selectProcessDetailField = (
   options: { persist?: boolean } = {}
 ) => {
   if (!selectedProcessDetailFields.value.some((field) => field.key === fieldKey)) {
-    throw new Error(`字段明细选择失败：配置项不存在 fieldKey=${fieldKey}`)
+    console.error(`字段明细选择失败：配置项不存在 fieldKey=${fieldKey}`)
+    throw new Error('当前工序中未找到所选配置项，无法打开明细，请刷新后核对。')
   }
   selectedProcessDetailFieldKey.value = fieldKey
   if (
@@ -6406,7 +6413,8 @@ const getOrCreateRouteProcessAttributeDraft = (
   if (existingDraft) return existingDraft
   const node = routeNodes.value.find((item) => sameRouteProcessId(item.routeProcessId, routeProcessId))
   if (!node) {
-    throw new Error(`工序独立同步失败：路线工序不存在 routeProcessId=${routeProcessId}`)
+    console.error(`工序独立同步失败：路线工序不存在 routeProcessId=${routeProcessId}`)
+    throw new Error('无法同步工序配置：未找到对应的路线工序，请刷新后核对。')
   }
   const configCache = selectedProcessRouteConfigCache.value
   if (!configCache) {
@@ -8088,6 +8096,7 @@ const saveFromParent = async () => {
   saving.value = true
   let persistedRouteVersionId: MesRouteId | undefined
   try {
+    lossCoefficientEditor.value?.validate()
     syncRouteNodesFromFlow()
     await ensureSelectedProcessRouteConfigCache()
     const result = await persistRouteProcessDraftChanges()
@@ -8930,7 +8939,8 @@ const normalizeRouteProcessIdList = (values: MesRouteId[]) =>
 const ensureRouteProcessRelationTargets = (routeProcessIds: MesRouteId[]) => {
   routeProcessIds.forEach((routeProcessId) => {
     if (!findNode(routeProcessId)) {
-      throw new Error(`流转关系调整失败：路线工序 ${routeProcessId} 不存在。`)
+      console.error(`流转关系调整失败：路线工序 ${routeProcessId} 不存在。`)
+      throw new Error('无法调整流转关系：未找到对应的路线工序，请刷新后核对。')
     }
   })
 }

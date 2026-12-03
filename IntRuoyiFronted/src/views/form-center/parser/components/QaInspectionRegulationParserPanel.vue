@@ -369,7 +369,13 @@ const applyQaEditedJson = () => {
     return
   }
   try {
-    const parsed = JSON.parse(qaEditableJson.value) as unknown
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(qaEditableJson.value) as unknown
+    } catch (error) {
+      console.error('QA 检验规程内容解析失败', error)
+      throw new Error('QA 检验规程内容格式错误，无法读取')
+    }
     const mapping = validateQaRecognitionJson(parsed)
     qaPreviewJson.value = mapping
     resetQaJsonSearchPosition()
@@ -497,32 +503,26 @@ const locateNextQaJsonKeyword = async () => {
 
 const validateQaRecognitionJson = (value: unknown): QaInspectionRegulationParseVO => {
   if (!isRecordValue(value)) {
-    throw new Error('QA 检验规程 JSON 顶层必须是对象')
+    throw new Error('QA 检验规程内容结构错误')
   }
   if (value.schemaVersion !== 1) {
-    throw new Error('QA 检验规程 JSON schemaVersion 必须为 1')
+    throw new Error('QA 检验规程格式版本必须为 1')
   }
-  for (const field of [
-    'sourceFileName',
-    'regulationCode',
-    'regulationName',
-    'versionNo',
-    'effectiveDate'
-  ]) {
-    requireQaText(value[field], `QA 检验规程 JSON ${field}`)
+  for (const [field, label] of Object.entries({"sourceFileName": "来源文件名称", "regulationCode": "规程编号", "regulationName": "规程名称", "versionNo": "规程版本", "effectiveDate": "生效日期"})) {
+    requireQaText(value[field], label)
   }
   if (!Array.isArray(value.processes) || !value.processes.length) {
-    throw new Error('QA 检验规程 JSON processes 必须是非空数组')
+    throw new Error('QA 检验规程必须包含至少一道工序')
   }
   value.processes.forEach((process, processIndex) => {
     if (!isRecordValue(process)) {
-      throw new Error(`QA 检验规程 JSON processes[${processIndex}] 必须是对象`)
+      throw new Error(`QA 检验规程第 ${processIndex + 1} 道工序内容格式错误`)
     }
-    requireQaText(process.processCode, `processes[${processIndex}].processCode`)
-    requireQaText(process.processName, `processes[${processIndex}].processName`)
-    requireQaPositiveInteger(process.sort, `processes[${processIndex}].sort`)
+    requireQaText(process.processCode, `第 ${processIndex + 1} 道工序的编码`)
+    requireQaText(process.processName, `第 ${processIndex + 1} 道工序的名称`)
+    requireQaPositiveInteger(process.sort, `第 ${processIndex + 1} 道工序的排序号`)
     if (!Array.isArray(process.items) || !process.items.length) {
-      throw new Error(`QA 检验规程 JSON processes[${processIndex}].items 必须是非空数组`)
+      throw new Error(`QA 检验规程第 ${processIndex + 1} 道工序必须包含至少一个检验项目`)
     }
     process.items.forEach((item, itemIndex) => validateQaItem(item, processIndex, itemIndex))
   })
@@ -530,48 +530,40 @@ const validateQaRecognitionJson = (value: unknown): QaInspectionRegulationParseV
 }
 
 const validateQaItem = (value: unknown, processIndex: number, itemIndex: number) => {
-  const path = `processes[${processIndex}].items[${itemIndex}]`
+  const path = `第 ${processIndex + 1} 道工序的第 ${itemIndex + 1} 个检验项目`
   if (!isRecordValue(value)) {
-    throw new Error(`QA 检验规程 JSON ${path} 必须是对象`)
+    throw new Error(`QA 检验规程${path}内容格式错误`)
   }
-  for (const field of [
-    'itemCode',
-    'itemName',
-    'inspectionMethod',
-    'inspectionTool',
-    'samplingPlanText',
-    'standardText',
-    'resultType'
-  ]) {
-    requireQaText(value[field], `${path}.${field}`)
+  for (const [field, label] of Object.entries({"itemCode": "检验项目编码", "itemName": "检验项目名称", "inspectionMethod": "检验方法", "inspectionTool": "检验工具", "samplingPlanText": "抽样方案", "standardText": "判定标准", "resultType": "结果类型"})) {
+    requireQaText(value[field], `${path}的${label}`)
   }
-  requireQaPositiveInteger(value.itemSort, `${path}.itemSort`)
+  requireQaPositiveInteger(value.itemSort, `${path}的排序号`)
   if (
     !Array.isArray(value.applicableInspectionTypes) ||
     !value.applicableInspectionTypes.length ||
     value.applicableInspectionTypes.some((type) => type !== 'FIRST' && type !== 'PATROL')
   ) {
-    throw new Error(`QA 检验规程 JSON ${path}.applicableInspectionTypes 无效`)
+    throw new Error(`QA 检验规程${path}的适用检验类型无效，请选择首检或巡检`)
   }
-  validateQaOptionalNumber(value.firstInspectionQuantity, `${path}.firstInspectionQuantity`)
+  validateQaOptionalNumber(value.firstInspectionQuantity, `${path}的首检数量`)
   if (
     value.applicableInspectionTypes.includes('PATROL') &&
     !['I', 'II', 'III', 'S1', 'S2', 'S3', 'S4'].includes(String(value.inspectionLevel))
   ) {
-    throw new Error(`QA 检验规程 JSON ${path}.inspectionLevel 无效`)
+    throw new Error(`QA 检验规程${path}的检验水平无效，请选择有效的检验水平`)
   }
-  validateQaOptionalNumber(value.aql, `${path}.aql`)
+  validateQaOptionalNumber(value.aql, `${path}的接收质量限`)
 }
 
 const requireQaText = (value: unknown, path: string) => {
   if (typeof value !== 'string' || !value.trim()) {
-    throw new Error(`QA 检验规程 JSON ${path} 必须是非空文本`)
+    throw new Error(`QA 检验规程${path} 必须是非空文本`)
   }
 }
 
 const requireQaPositiveInteger = (value: unknown, path: string) => {
   if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
-    throw new Error(`QA 检验规程 JSON ${path} 必须是正整数`)
+    throw new Error(`QA 检验规程${path} 必须是正整数`)
   }
 }
 
@@ -581,7 +573,7 @@ const validateQaOptionalNumber = (value: unknown, path: string) => {
     value !== null &&
     (typeof value !== 'number' || !Number.isFinite(value))
   ) {
-    throw new Error(`QA 检验规程 JSON ${path} 必须是数字或空值`)
+    throw new Error(`QA 检验规程${path} 必须是数字或空值`)
   }
 }
 

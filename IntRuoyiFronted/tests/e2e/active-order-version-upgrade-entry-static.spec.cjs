@@ -32,11 +32,9 @@ assert(
   'frontend API must call backend submit endpoint for active-order version upgrade'
 )
 assert(
-  pageSource.includes('data-team-leader-active-order-version-upgrade') &&
-    pageSource.includes("v-hasPermi=\"['mes:pro-process-pool-team-leader:version-upgrade']\"") &&
-    pageSource.includes('handleActiveOrderVersionUpgrade(row)') &&
-    /<el-dropdown-item\b[^>]*data-team-leader-active-order-version-upgrade[^>]*>[\s\S]*?升级\s*<\/el-dropdown-item>/.test(pageSource),
-  'active-order row menu must expose an Upgrade item wired to the version-upgrade permission and flow'
+  !pageSource.includes('data-team-leader-active-order-version-upgrade') &&
+    !pageSource.includes('@click="handleActiveOrderVersionUpgrade(row)"'),
+  'active-order row menu must not expose the removed Upgrade entry'
 )
 assert(
   pageSource.includes('版本升级重启') &&

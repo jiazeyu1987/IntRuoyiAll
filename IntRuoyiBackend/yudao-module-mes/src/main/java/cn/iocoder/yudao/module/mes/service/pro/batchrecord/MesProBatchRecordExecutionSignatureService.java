@@ -547,6 +547,33 @@ public class MesProBatchRecordExecutionSignatureService {
                 .setPasswordVerified(Boolean.FALSE).setSignedAt(result.signedAt()).setSignatureDisplayAt(result.signedAt());
     }
 
+    /** The production correction service resolves and authorizes the original signer; callers cannot select one. */
+    @Transactional(rollbackFor = Exception.class)
+    public MesProBatchRecordExecutionFieldAuditSignatureResult recordProductionReturnCorrectionSignature(
+            Long signerId, MesProBatchRecordExecutionFieldAuditSignatureCommand command) {
+        Long operator = SecurityFrameworkUtils.getLoginUserId();
+        AdminUserDO signer = signerId == null ? null : adminUserService.getUser(signerId);
+        if (operator == null || signer == null || !authorizationService.isElectronicSignatureEnabled(signerId)
+                || !"PRODUCTION_REPORT_CORRECTION".equals(command.getReasonCategory())
+                || !Long.valueOf(0).equals(command.getExecutionId())
+                || command.getSignatureChallengeHash() == null || !command.getSignatureChallengeHash().matches("[0-9a-f]{64}")) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_SIGNATURE_NOT_AUTHORIZED);
+        }
+        rejectUserSelectedSignatureTime(command.getSignatureTimeCommand());
+        String subject = MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(0L, ACTION_FIELD_CHANGE,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                command.getSignatureChallengeHash());
+        var signed = electronicSignatureService.signAuthorized(new ElectronicSignatureCommand("MES", ACTION_FIELD_CHANGE,
+                "MES_BATCH_RECORD", subject, MesBatchRecordSignatureSubjectAdapter.subjectVersion(subject),
+                command.getPassword(), command.getReasonText().trim(),
+                "MES_PRODUCTION_RETURN|" + operator + "|" + signerId + "|" + command.getSignatureChallengeHash(), null, null),
+                new AuthorizedSignatureIdentity(AuthorizedSignatureIdentity.SYSTEM_USER, signerId, signer.getNickname()), null);
+        return new MesProBatchRecordExecutionFieldAuditSignatureResult().setSignatureId(signed.signatureId())
+                .setActorId(signerId).setActorName(signer.getNickname()).setSignedAt(signed.signedAt())
+                .setOperatorId(operator).setOperatorName(adminUserService.getUser(operator).getNickname())
+                .setSignatureDisplayAt(signed.signedAt()).setSignatureMode(SIGNATURE_MODE_PASSWORD).setPasswordVerified(true);
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public MesProBatchRecordExecutionFieldAuditSignatureResult recordFieldChangeSignature(
             MesProBatchRecordExecutionFieldAuditSignatureCommand command) {

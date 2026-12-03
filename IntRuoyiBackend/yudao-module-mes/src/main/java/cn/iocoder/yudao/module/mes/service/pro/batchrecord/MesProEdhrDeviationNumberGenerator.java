@@ -38,12 +38,21 @@ public class MesProEdhrDeviationNumberGenerator {
         }
         String yearMonth = YearMonth.now(clock.withZone(BUSINESS_ZONE)).format(YEAR_MONTH_FORMAT);
         if (sequenceMapper.allocateNext(tenantId, yearMonth) <= 0) {
-            throw exception(PRO_EDHR_DEVIATION_SEQUENCE_ALLOCATION_FAILED, tenantId, yearMonth);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_SEQUENCE_ALLOCATION_FAILED, new Object[]{}, tenantId, yearMonth);
         }
         Long value = sequenceMapper.selectLastInsertedId();
         if (value == null || value <= 0) {
-            throw exception(PRO_EDHR_DEVIATION_SEQUENCE_ALLOCATION_FAILED, tenantId, yearMonth);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_SEQUENCE_ALLOCATION_FAILED, new Object[]{}, tenantId, yearMonth);
         }
         return "PC-" + yearMonth + "-" + String.format(Locale.ROOT, "%04d", value);
+    }
+
+    /** Keep internal record context in server diagnostics, while formatting only business details for users. */
+    private static cn.iocoder.yudao.framework.common.exception.ServiceException readableBusinessFailure(
+            cn.iocoder.yudao.framework.common.exception.ErrorCode errorCode, Object[] businessDetails,
+            Object... diagnosticContext) {
+        org.slf4j.LoggerFactory.getLogger(MesProEdhrDeviationNumberGenerator.class).warn("Business operation rejected, code={}, context={}",
+                errorCode.getCode(), java.util.Arrays.toString(diagnosticContext));
+        return cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(errorCode, businessDetails);
     }
 }

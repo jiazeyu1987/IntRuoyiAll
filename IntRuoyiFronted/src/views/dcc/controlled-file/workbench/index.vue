@@ -627,7 +627,7 @@ const buildTaskRows = async () => {
     resolveControlledFileIdFromProcessInstance(item)
   )
   if (controlledFileIds.some((item) => !item)) {
-    throw new Error('DCC 工作台审批待办缺少受控文件业务对象 ID，无法定位受控文件')
+    throw new Error('DCC 工作台审批待办未关联受控文件，无法定位受控文件')
   }
   const [files, taskLists] = await Promise.all([
     Promise.all(controlledFileIds.map((id) => getControlledFile(id))),

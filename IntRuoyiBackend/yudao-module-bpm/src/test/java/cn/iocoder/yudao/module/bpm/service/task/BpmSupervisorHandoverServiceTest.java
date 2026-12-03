@@ -81,8 +81,12 @@ class BpmSupervisorHandoverServiceTest extends BaseMockitoUnitTest {
         verify(taskService, never()).setAssignee(anyString(), anyString());
     }
 
-    @Test void nativeDccTaskCannotUseGenericHandover() {
-        definition(task(), "dcc-controlled-file-approval");
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"dcc-controlled-file-approval", "dcc-controlled-file-upload",
+            "dcc-controlled-file-revision", "dcc-controlled-file-obsolete", "dcc-controlled-file-obsolete-approval",
+            "dcc-external-file-review", "mes-edhr-approval-v1"})
+    void nativeBusinessTaskCannotUseGenericHandover(String definitionKey) {
+        definition(task(), definitionKey);
         assertThrows(ServiceException.class, () -> service.handover(1L, request()));
         verify(taskService, never()).setAssignee(anyString(), anyString());
     }

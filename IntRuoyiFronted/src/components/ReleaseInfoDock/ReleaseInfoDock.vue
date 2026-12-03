@@ -14,7 +14,13 @@ const gitChangeItems = computed(() => {
 })
 
 const loadReleaseInfo = async () => {
-  const response = await fetch(`${import.meta.env.BASE_URL}release-info.json`, { cache: 'no-store' })
+  let response: Response
+  try {
+    response = await fetch(`${import.meta.env.BASE_URL}release-info.json`, { cache: 'no-store' })
+  } catch (error) {
+    console.error('Release metadata network request failed', error)
+    throw new Error('无法连接版本信息服务，请检查网络连接后刷新页面。')
+  }
   releaseInfo.value = await readReleaseInfo(response)
 }
 
@@ -52,7 +58,7 @@ onMounted(async () => {
       </section>
     </div>
     <div v-else class="release-info-dialog__error">
-      版本信息读取失败：{{ loadError || 'release-info.json 不可读' }}
+      版本信息读取失败：{{ loadError || '版本信息尚未取得，请刷新页面后重试' }}
     </div>
   </ElDialog>
 </template>

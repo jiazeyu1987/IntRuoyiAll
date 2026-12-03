@@ -87,7 +87,7 @@ class MesFrontlinePqcEmployeeSwitchServiceTest {
         MesQaInspectionRegulationService regulationService = mock(MesQaInspectionRegulationService.class);
         when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder());
         when(workOrderMapper.selectById(WORK_ORDER_ID)).thenReturn(
-                MesProWorkOrderDO.builder().id(WORK_ORDER_ID).productId(4001L).build());
+                MesProWorkOrderDO.builder().id(WORK_ORDER_ID).productId(4001L).quantity(java.math.BigDecimal.TEN).build());
         when(routeMapper.selectByIdIgnoreDeleted(ROUTE_ID)).thenReturn(
                 MesProRouteDO.builder().id(ROUTE_ID).code("RT-01").name("正式路线").build());
         when(regulationService.getLockedVersionForOrder(DCC_PROJECT_ID, REGULATION_ID, REGULATION_VERSION_ID))

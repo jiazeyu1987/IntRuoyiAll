@@ -506,7 +506,6 @@ const signRelease = async (page) => {
   await row.locator('[data-pqc-production-release-approve]').click()
   const dialog = page.locator('[data-pqc-production-release-dialog]:visible')
   await dialog.waitFor({ state: 'visible', timeout: 30000 })
-  await dialog.locator('input[placeholder="请输入UDI编号"]').fill(`UDI-${RUN_ID}`)
   await dialog.locator('input[type="password"]').fill(PASSWORD)
   await dialog.locator('textarea').fill(`M6电子签名放行 ${RUN_ID}`)
   const data = await waitBusinessWrite(

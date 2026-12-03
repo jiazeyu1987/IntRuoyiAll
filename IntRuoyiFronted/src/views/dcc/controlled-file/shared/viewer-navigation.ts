@@ -15,7 +15,7 @@ export const openControlledFileViewer = (
 ) => {
   const normalizedId = String(controlledFileId || '').trim()
   if (!normalizedId) {
-    throw new Error('DCC 受控文件预览缺少文件 ID，无法打开受控预览页。')
+    throw new Error('DCC 受控文件预览未关联文件，无法打开受控预览页。')
   }
   const context = serializeDccBodyReadContext(normalizedId, bodyReadContext)
   return router.push(buildControlledFileViewerPath(normalizedId, from, route.fullPath, context))
@@ -30,7 +30,7 @@ export const openControlledFileTraceability = (
 ) => {
   const normalizedId = String(controlledFileId || '').trim()
   if (!normalizedId) {
-    throw new Error('DCC 受控文件追溯缺少文件 ID，无法打开追溯或签核页。')
+    throw new Error('DCC 受控文件追溯未关联文件，无法打开追溯或签核页。')
   }
   return router.push(buildControlledFileTraceabilityPath(normalizedId, from, route.fullPath, scope))
 }

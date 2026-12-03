@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.md.item.MesMdItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolTeamMaintenanceAuditMapper;
@@ -18,7 +19,8 @@ class MesActiveOrderWorkOrderServiceTest {
     private final MesProWorkOrderMapper workOrders = mock(MesProWorkOrderMapper.class);
     private final MesMdItemMapper items = mock(MesMdItemMapper.class);
     private final MesProcessPoolTeamMaintenanceAuditMapper audits = mock(MesProcessPoolTeamMaintenanceAuditMapper.class);
-    private final MesActiveOrderWorkOrderService service = new MesActiveOrderWorkOrderService(orders, workOrders, items, audits);
+    private final MesPackagingLeaderAccess packagingAccess = mock(MesPackagingLeaderAccess.class);
+    private final MesActiveOrderWorkOrderService service = new MesActiveOrderWorkOrderService(orders, workOrders, items, audits, packagingAccess);
 
     @BeforeEach
     void setup() {
@@ -71,6 +73,65 @@ class MesActiveOrderWorkOrderServiceTest {
                 .id(10L).leaderUserId(2L).activeStatus("ACTIVE").build());
         assertThrows(ServiceException.class, () -> service.detail(1L, 10L));
         verifyNoInteractions(workOrders, items);
+    }
+
+    @Test
+    void ownerAndAuthorizedPackagingLeaderCanReadSameWorkOrder() {
+        var order = MesProcessPoolActiveOrderDO.builder()
+                .id(10L).leaderUserId(1L).workOrderId(20L).activeStatus("ACTIVE").build();
+        when(orders.selectById(10L)).thenReturn(order);
+        when(packagingAccess.canAccess(2L, order)).thenReturn(true);
+        var workOrder = new MesProWorkOrderDO();
+        workOrder.setId(20L);
+        workOrder.setProductId(30L);
+        workOrder.setMaterialSpecification("SPEC");
+        when(workOrders.selectById(20L)).thenReturn(workOrder);
+        var item = new MesMdItemDO();
+        item.setCode("PRODUCT");
+        item.setName("产品");
+        when(items.selectById(30L)).thenReturn(item);
+
+        for (long actor : new long[]{1L, 2L}) {
+            var result = service.detail(actor, 10L);
+            assertEquals(20L, result.getId());
+            assertEquals("PRODUCT", result.getProductCode());
+            assertEquals("SPEC", result.getProductSpecification());
+        }
+        verifyNoInteractions(audits);
+    }
+
+    @Test
+    void authorizedPackagingLeaderCanFillBatchCode() {
+        var order = orders.selectByIdForUpdate(10L);
+        when(packagingAccess.canAccess(2L, order)).thenReturn(true);
+        var workOrder = new MesProWorkOrderDO();
+        workOrder.setId(20L);
+        when(workOrders.selectByIdForUpdate(20L)).thenReturn(workOrder);
+        when(workOrders.updateById(any(MesProWorkOrderDO.class))).thenReturn(1);
+
+        service.fillBatchCode(2L, 10L, " BATCH ");
+
+        var saved = ArgumentCaptor.forClass(MesProWorkOrderDO.class);
+        verify(workOrders).updateById(saved.capture());
+        assertEquals("BATCH", saved.getValue().getBatchCode());
+        var audit = ArgumentCaptor.forClass(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolTeamMaintenanceAuditDO.class);
+        verify(audits).insert(audit.capture());
+        assertEquals(1L, audit.getValue().getLeaderUserId());
+        assertEquals(2L, audit.getValue().getOperatorUserId());
+    }
+
+    @Test
+    void packagingAccessDoesNotAllowInactiveOrMissingOrders() {
+        var order = MesProcessPoolActiveOrderDO.builder()
+                .id(10L).leaderUserId(1L).activeStatus("REMOVED").build();
+        when(orders.selectById(10L)).thenReturn(order);
+        when(orders.selectByIdForUpdate(10L)).thenReturn(order);
+        when(packagingAccess.canAccess(2L, order)).thenReturn(true);
+        assertThrows(ServiceException.class, () -> service.detail(2L, 10L));
+        assertThrows(ServiceException.class, () -> service.fillBatchCode(2L, 10L, "BATCH"));
+        assertThrows(ServiceException.class, () -> service.detail(2L, 99L));
+        assertThrows(ServiceException.class, () -> service.detail(null, 10L));
+        verifyNoInteractions(workOrders, items, audits);
     }
 
     @Test

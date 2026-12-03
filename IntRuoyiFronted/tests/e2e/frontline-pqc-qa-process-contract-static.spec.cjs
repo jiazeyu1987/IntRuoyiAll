@@ -431,7 +431,7 @@ assert.throws(
         pqcTaskOptions: [task(999, 'FIRST', 10, [2026, 2, 30], 'PENDING')]
       }
     ]),
-  /PQC任务业务日期无效.*pqcTaskId=999/,
+  /PQC任务的业务日期信息有误，无法加载任务/,
   'An invalid business date must fail explicitly with the task identity.'
 )
 

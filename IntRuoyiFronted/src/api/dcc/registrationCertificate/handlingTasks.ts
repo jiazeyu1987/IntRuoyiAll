@@ -21,7 +21,7 @@ const certificateDateFormatter = new Intl.DateTimeFormat('en-CA', {
 })
 const certificateDate = (value: number|null|undefined, field: string): string => {
  if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isFinite(new Date(value).getTime())) {
-  throw new Error(`办理任务注册证${field}缺失或不是有效的毫秒时间戳`)
+  throw new Error(`办理任务注册证${field}缺失或日期格式有误，请联系管理员核对。`)
  }
  const parts = certificateDateFormatter.formatToParts(value)
  return ['year', 'month', 'day'].map(type => parts.find(part => part.type === type)!.value).join('-')

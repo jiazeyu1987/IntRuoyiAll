@@ -124,7 +124,7 @@ public class DccControlledFileSourceOwnershipService {
             if (matches(owner, controlledFileId, preparedSource.sourceFileId())) {
                 return;
             }
-            throw exception(CONTROLLED_FILE_SOURCE_OWNERSHIP_CONFLICT, preparedSource.sourceFileId());
+            throw readableBusinessFailure(CONTROLLED_FILE_SOURCE_OWNERSHIP_CONFLICT, new Object[]{}, preparedSource.sourceFileId());
         }
     }
 
@@ -200,5 +200,14 @@ public class DccControlledFileSourceOwnershipService {
     }
 
     private record SourceContent(FileDO file, byte[] content, String sha256) {
+    }
+
+    /** Keep internal record context in server diagnostics, while formatting only business details for users. */
+    private static cn.iocoder.yudao.framework.common.exception.ServiceException readableBusinessFailure(
+            cn.iocoder.yudao.framework.common.exception.ErrorCode errorCode, Object[] businessDetails,
+            Object... diagnosticContext) {
+        org.slf4j.LoggerFactory.getLogger(DccControlledFileSourceOwnershipService.class).warn("Business operation rejected, code={}, context={}",
+                errorCode.getCode(), java.util.Arrays.toString(diagnosticContext));
+        return cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(errorCode, businessDetails);
     }
 }

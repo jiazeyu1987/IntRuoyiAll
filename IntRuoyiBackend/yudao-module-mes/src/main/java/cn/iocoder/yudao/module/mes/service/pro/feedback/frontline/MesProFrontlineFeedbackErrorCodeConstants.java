@@ -29,7 +29,7 @@ public interface MesProFrontlineFeedbackErrorCodeConstants {
     ErrorCode PRO_FRONTLINE_FEEDBACK_MATERIAL_INVALID =
             new ErrorCode(1_040_753_612, "一线报工物料明细无效：{}");
     ErrorCode PRO_FRONTLINE_FEEDBACK_MATERIAL_PERSIST_FAILED =
-            new ErrorCode(1_040_753_613, "一线报工物料明细保存失败：feedbackId={}");
+            new ErrorCode(1_040_753_613, "一线报工物料明细保存失败");
     ErrorCode PRO_FRONTLINE_FEEDBACK_MATERIAL_BATCH_SOURCE_INVALID =
             new ErrorCode(1_040_753_614, "一线报工物料同步批号来源无效：{}");
 

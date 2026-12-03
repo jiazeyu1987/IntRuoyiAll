@@ -53,7 +53,7 @@ const loadPreview = async () => {
   try {
     const result = await previewWorkingTypeStorageRecovery(fileId)
     if (token !== generation || !props.modelValue || props.fileId !== fileId) return
-    if (result.controlledFileId !== fileId) throw new Error('类型存储恢复文件身份不一致')
+    if (result.controlledFileId !== fileId) throw new Error('类型存储恢复预览与所选文件不一致，请重新打开恢复窗口后核对。')
     preview.value = result
   } catch (cause) { if (token === generation) error.value = message(cause) }
   finally { if (token === generation) busy.value = false }
@@ -70,7 +70,7 @@ const confirm = async () => {
     if (token !== generation || !props.modelValue || props.fileId !== fileId) return
     if (result.controlledFileId !== fileId || result.masterId !== selected.masterId || !result.recovered || !result.recoveryEvidenceId
       || result.originalProofId !== selected.originalProofId || result.originalProofSha256 !== selected.originalProofSha256)
-      throw new Error('类型存储恢复回执与原对象不一致，请重新核对')
+      throw new Error('类型存储恢复结果与原文件不一致，请重新打开恢复窗口后核对。')
     preview.value = result
     emit('recovered', fileId); emit('update:modelValue', false)
   } catch (cause) { if (token === generation) error.value = message(cause) }

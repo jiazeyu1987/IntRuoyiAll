@@ -7,6 +7,9 @@ import java.time.LocalDateTime;
 @Data
 public class EdhrBatchHistoryRowRespVO {
     private Long id;
+    /** Standalone QA voids use the review identity and the exact production cycle. */
+    private Long activeOrderId;
+    private String recordCode;
     private String batchExecutionCode;
     private String workOrderCode;
     private String batchCode;

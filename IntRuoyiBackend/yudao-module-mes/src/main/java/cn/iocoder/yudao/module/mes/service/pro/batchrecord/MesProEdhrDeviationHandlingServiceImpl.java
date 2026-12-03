@@ -103,7 +103,7 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         MesProEdhrDeviationDO deviation = deviationMapper.selectByTenantAndId(tenantId, deviationId);
         if (deviation == null) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, deviationId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, new Object[]{}, deviationId);
         }
         MesProEdhrDeviationHandlingDO handling = handlingMapper
                 .selectByTenantAndDeviationId(tenantId, deviationId);
@@ -120,10 +120,10 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         MesProEdhrDeviationDO deviation = deviationMapper.selectByTenantAndIdForUpdate(tenantId, deviationId);
         if (deviation == null) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, deviationId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, new Object[]{}, deviationId);
         }
         if (MesProEdhrDeviationServiceImpl.STATUS_CLOSED.equals(deviation.getStatus())) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_CLOSED, deviationId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_CLOSED, new Object[]{}, deviationId);
         }
         MesProEdhrDeviationHandlingDO current = handlingMapper
                 .selectByTenantAndDeviationIdForUpdate(tenantId, deviationId);
@@ -142,23 +142,23 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
         }
         if (current == null) {
             if (expectedVersion != 0) {
-                throw exception(PRO_EDHR_DEVIATION_HANDLING_VERSION_CONFLICT, deviationId);
+                throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_VERSION_CONFLICT, new Object[]{}, deviationId);
             }
             validateReviewerAssignments(deviation, next);
             next.setContentVersion(1);
             next.setContentHash(contentHash(next));
             if (handlingMapper.insert(next) != 1 || next.getId() == null) {
-                throw exception(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, deviationId);
+                throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, new Object[]{}, deviationId);
             }
             syncCorrectiveTask(deviation, next);
             dispatchReviewTasks(deviation, next);
             return toResp(deviation, next);
         }
         if (!Objects.equals(current.getContentVersion(), expectedVersion)) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_VERSION_CONFLICT, deviationId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_VERSION_CONFLICT, new Object[]{}, deviationId);
         }
         if (!hasText(reqVO.getRevisionReason())) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_REVISION_REASON_REQUIRED, deviationId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_REVISION_REASON_REQUIRED, new Object[]{}, deviationId);
         }
         validateReviewerAssignments(deviation, next);
         return persistRevision(actorUserId, deviation, current, next, reqVO.getRevisionReason());
@@ -174,7 +174,7 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
                 .setContentVersion(current.getContentVersion() + 1)
                 .setContentHash(contentHash(next));
         if (handlingMapper.updateContent(tenantId, deviationId, expectedVersion, next) != 1) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_VERSION_CONFLICT, deviationId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_VERSION_CONFLICT, new Object[]{}, deviationId);
         }
         syncCorrectiveTask(deviation, next);
         reviewTaskService.cancelAll(deviationId, "偏差处理内容已修订，原版本签署任务失效");
@@ -222,7 +222,7 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
             throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, "提交本人调查记录");
         }
         if (!investigationComplete(current) || !reviewerAssignments(current).keySet().containsAll(requiredNodes(deviation))) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_REQUIRED, deviation.getId());
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_REQUIRED, new Object[]{"请补齐调查、处置及验证内容"}, deviation.getId());
         }
         validateReviewerAssignments(deviation, current);
         if (Objects.equals(current.getCorrectiveOwnerId(), reviewerAssignments(current).get(NODE_VERIFIER))) {
@@ -251,7 +251,7 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
             throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, "有效整改待办");
         }
         if (!hasText(req.getResult()) || req.getCompletedAt() == null) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_REQUIRED, deviation.getId());
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_REQUIRED, new Object[]{"请补齐调查、处置及验证内容"}, deviation.getId());
         }
         if (reviewerAssignments(current).get(NODE_VERIFIER) == null
                 || Objects.equals(actor, reviewerAssignments(current).get(NODE_VERIFIER))) {
@@ -261,7 +261,7 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
             java.net.URI uri = java.net.URI.create(url);
             if (!("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
                     || uri.getHost() == null || uri.getUserInfo() != null) {
-                throw exception(PRO_EDHR_DEVIATION_HANDLING_REQUIRED, "证据链接必须为有效的 HTTP 或 HTTPS 地址");
+                throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_REQUIRED, new Object[]{"证据链接必须为有效的 HTTP 或 HTTPS 地址"}, "证据链接必须为有效的 HTTP 或 HTTPS 地址");
             }
         }
         var next = copy(current).setCorrectiveStatus("SUBMITTED").setCorrectiveResult(req.getResult().trim())
@@ -352,19 +352,19 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
 
     private MesProEdhrDeviationDO lockedOpenDeviation(Long id) {
         var deviation = deviationMapper.selectByTenantAndIdForUpdate(TenantContextHolder.getRequiredTenantId(), id);
-        if (deviation == null) throw exception(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, id);
+        if (deviation == null) throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, new Object[]{}, id);
         if (!MesProEdhrDeviationServiceImpl.STATUS_OPEN.equals(deviation.getStatus())) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_CLOSED, id);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_CLOSED, new Object[]{}, id);
         }
         return deviation;
     }
 
     private MesProEdhrDeviationHandlingDO lockedHandling(Long id, Integer version, String hash) {
         var current = handlingMapper.selectByTenantAndDeviationIdForUpdate(TenantContextHolder.getRequiredTenantId(), id);
-        if (current == null) throw exception(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, id);
+        if (current == null) throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, new Object[]{}, id);
         if (version == null || hash == null || !Objects.equals(version, current.getContentVersion())
                 || !Objects.equals(hash, current.getContentHash())) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_VERSION_CONFLICT, id);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_VERSION_CONFLICT, new Object[]{}, id);
         }
         return current;
     }
@@ -404,24 +404,27 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
         gxpAuditService.acquireLedgerLock();
         MesProEdhrDeviationDO deviation = deviationMapper.selectByTenantAndIdForUpdate(tenantId, deviationId);
         if (deviation == null) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, deviationId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, new Object[]{}, deviationId);
         }
         if (MesProEdhrDeviationServiceImpl.STATUS_CLOSED.equals(deviation.getStatus())) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_CLOSED, deviationId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_CLOSED, new Object[]{}, deviationId);
         }
         MesProEdhrDeviationHandlingDO handling = handlingMapper
                 .selectByTenantAndDeviationIdForUpdate(tenantId, deviationId);
         if (handling == null || handling.getContentVersion() == null || handling.getContentHash() == null) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, deviationId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, new Object[]{}, deviationId);
         }
         if (expectedContentVersion == null || !hasText(expectedContentHash)
                 || !Objects.equals(handling.getContentVersion(), expectedContentVersion)
                 || !Objects.equals(handling.getContentHash(), expectedContentHash)) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_VERSION_CONFLICT, deviationId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_VERSION_CONFLICT, new Object[]{}, deviationId);
         }
-        if (!requiredNodes(deviation).contains(node) || !readyForReview(handling)
+        if (!requiredNodes(deviation).contains(node)) {
+            throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, "所选审核节点不可办理");
+        }
+        if (!readyForReview(handling)
                 || !Objects.equals(reviewerAssignments(handling).get(node), actorUserId)) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, node);
+            throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, MesDeviationTaskDescription.title("DEVIATION_SIGN", node, false));
         }
         var signatures = effectiveSignatures(deviation, handling, requiredNodes(deviation));
         if (signatures.containsKey(node)) return signatures.get(node);
@@ -449,26 +452,26 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         MesProEdhrDeviationDO deviation = deviationMapper.selectByTenantAndIdForUpdate(tenantId, deviationId);
         if (deviation == null) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, deviationId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, new Object[]{}, deviationId);
         }
         if (MesProEdhrDeviationServiceImpl.STATUS_CLOSED.equals(deviation.getStatus())) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_CLOSED, deviationId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_CLOSED, new Object[]{}, deviationId);
         }
         MesProEdhrDeviationHandlingDO handling = handlingMapper
                 .selectByTenantAndDeviationIdForUpdate(tenantId, deviationId);
         if (handling == null) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, deviationId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, new Object[]{}, deviationId);
         }
         if (expectedContentVersion == null || !hasText(expectedContentHash)
                 || !Objects.equals(handling.getContentVersion(), expectedContentVersion)
                 || !Objects.equals(handling.getContentHash(), expectedContentHash)) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_VERSION_CONFLICT, deviationId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_VERSION_CONFLICT, new Object[]{}, deviationId);
         }
         if (!readyForReview(handling)) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_REQUIRED, deviationId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_REQUIRED, new Object[]{"请补齐调查、处置及验证内容"}, deviationId);
         }
         if (!Objects.equals(reviewerAssignments(handling).get(NODE_QA), actorUserId)) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, "CLOSE");
+            throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, "正式关闭偏差");
         }
         List<String> requiredNodes = MesProEdhrDeviationServiceImpl.LEVEL_CRITICAL.equals(deviation.getLevel())
                 ? List.of(NODE_PREPARER, NODE_VERIFIER, NODE_DEPARTMENT_OWNER, NODE_QA,
@@ -476,11 +479,11 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
         Map<String, Long> signatures = effectiveSignatures(deviation, handling, requiredNodes);
         for (String node : requiredNodes) {
             if (!signatures.containsKey(node)) {
-                throw exception(PRO_EDHR_DEVIATION_HANDLING_SIGNATURE_REQUIRED, node, deviationId);
+                throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_SIGNATURE_REQUIRED, new Object[]{MesDeviationTaskDescription.title("DEVIATION_SIGN", node, false)}, node, deviationId);
             }
         }
         if (deviation.getInitiatorSignatureId() == null) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_SIGNATURE_REQUIRED, "INITIATOR", deviationId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_SIGNATURE_REQUIRED, new Object[]{"偏差发起人签署"}, "INITIATOR", deviationId);
         }
         var closeTask = reviewTaskService.require(deviationId, handling, "CLOSE", actorUserId);
         LocalDateTime closedAt = LocalDateTime.now(MesProEdhrDeviationNumberGenerator.BUSINESS_ZONE);
@@ -488,7 +491,7 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
         String closeSignatures = JSON.toJSONString(new TreeMap<>(signatures));
         if (deviationMapper.closeNormally(tenantId, deviationId, "NORMAL_COMPLETED", closedAt,
                 actorUserId, expectedContentVersion, expectedContentHash, closeSignatures) != 1) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_CLOSE_FAILED, deviationId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_CLOSE_FAILED, new Object[]{}, deviationId);
         }
         workTaskService.completeDeviationTask(deviationId, MesProEdhrWorkTaskService.TASK_TYPE_DEVIATION_RECEIVE,
                 "偏差已正式关闭");
@@ -874,13 +877,13 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
 
     private void requirePermission(String permission) {
         if (securityFrameworkService == null || !securityFrameworkService.hasPermission(permission)) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, permission);
+            throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, permissionAction(permission));
         }
     }
 
     private void requireAnyPermission(String... permissions) {
         if (securityFrameworkService == null || !securityFrameworkService.hasAnyPermissions(permissions)) {
-            throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, String.join(",", permissions));
+            throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, java.util.Arrays.stream(permissions).map(MesProEdhrDeviationHandlingServiceImpl::permissionAction).collect(java.util.stream.Collectors.joining("或")));
         }
     }
 
@@ -902,5 +905,26 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
 
     private String trimToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    /** Keep internal record context in server diagnostics, while formatting only business details for users. */
+    private static cn.iocoder.yudao.framework.common.exception.ServiceException readableBusinessFailure(
+            cn.iocoder.yudao.framework.common.exception.ErrorCode errorCode, Object[] businessDetails,
+            Object... diagnosticContext) {
+        org.slf4j.LoggerFactory.getLogger(MesProEdhrDeviationHandlingServiceImpl.class).warn("Business operation rejected, code={}, context={}",
+                errorCode.getCode(), java.util.Arrays.toString(diagnosticContext));
+        return cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(errorCode, businessDetails);
+    }
+
+    private static String permissionAction(String permission) {
+        return switch (permission) {
+            case "mes:pro-edhr-deviation:handle" -> "处理偏差调查";
+            case "mes:pro-edhr-deviation:verify" -> "核验偏差处理结果";
+            case "mes:pro-edhr-deviation:department-confirm" -> "部门负责人确认";
+            case "mes:pro-edhr-deviation:qa-close" -> "QA 关闭确认";
+            case "mes:pro-edhr-deviation:quality-approve" -> "质量负责人批准";
+            case "mes:pro-edhr-deviation:critical-management-approve" -> "管理者代表批准";
+            default -> throw new IllegalArgumentException("偏差处理操作权限配置无效");
+        };
     }
 }

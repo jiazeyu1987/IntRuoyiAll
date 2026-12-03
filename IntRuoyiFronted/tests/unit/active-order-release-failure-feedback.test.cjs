@@ -60,10 +60,11 @@ for (const structured of [false, true]) {
   })
 }
 
-test('persistent feedback has a non-expiring error panel without a detail processing entry', () => {
+test('persistent feedback can be dismissed and clears its message for the next error', () => {
   const panel = source.slice(source.indexOf('v-if="releaseApplicationErrorMessage"'),
     source.indexOf('v-if="releaseApplicationBlockers.length"'))
-  assert.match(panel, /:closable="false"/)
+  assert.match(panel, /:closable="true"/)
+  assert.match(panel, /@close="releaseApplicationErrorMessage = ''"/)
   assert.doesNotMatch(panel, /openActiveOrderSubmissionDetail|查看订单详情并处理缺项/)
 })
 

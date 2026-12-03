@@ -153,6 +153,8 @@ export type TeamLeaderActiveOrderCandidateState = 'ADDABLE' | 'REUSABLE' | 'RECO
 export interface TeamLeaderActiveOrderCandidateRespVO {
   workOrderId: number | string
   workOrderCode: string
+  projectCode?: string
+  productName?: string
   candidateState: TeamLeaderActiveOrderCandidateState
   eligible: boolean
   ineligibleReason?: string
@@ -718,7 +720,6 @@ export interface TeamLeaderActiveOrderProcessDetailRespVO {
 export interface TeamLeaderActiveOrderDetailRespVO {
   activeOrderId: number
   version: number
-  udiControlDocumentNo?: string
   workOrderId: number
   workOrderCode: string
   batchCode?: string
@@ -822,6 +823,7 @@ export interface ActiveOrderDossierFileDeleteReqVO extends ActiveOrderDossierFil
 }
 
 export interface TeamLeaderActiveOrderRespVO {
+  leaderUserId: number | string
   readBlocked?: boolean
   readBlockReason?: string
 

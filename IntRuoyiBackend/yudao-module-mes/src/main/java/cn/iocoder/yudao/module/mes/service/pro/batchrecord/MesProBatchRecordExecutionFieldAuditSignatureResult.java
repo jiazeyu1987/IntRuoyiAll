@@ -15,6 +15,10 @@ public class MesProBatchRecordExecutionFieldAuditSignatureResult {
 
     private String actorName;
 
+    private Long operatorId;
+
+    private String operatorName;
+
     private String signatureMode;
 
     private Boolean passwordVerified;

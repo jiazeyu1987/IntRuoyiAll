@@ -91,6 +91,7 @@ class MesMarketReleaseHandoverTest {
     private AdminUserRespDTO user(long id) {var user=new AdminUserRespDTO();user.setId(id);user.setNickname("人员"+id);user.setStatus(0);return user;}
 
     @Test void handoverAndRecallAreExclusiveAndAudited() {
+        task.setOwnershipLocked(true);
         service.handover(50L,200L,"交接测试","NONE","handover-key-1");
         assertFalse(access.get(50L,100L).writable());assertTrue(access.get(50L,100L).visible());
         assertTrue(access.get(50L,200L).writable());assertEquals("200",task.getCandidateUserSnapshot());
@@ -116,6 +117,30 @@ class MesMarketReleaseHandoverTest {
         assertEquals(1,history.size());verify(tasks,times(1)).updateById(any(MesProEdhrWorkTaskDO.class));
         verifyNoInteractions(notifications);
         assertThrows(ServiceException.class,()->service.handover(50L,300L,"交接测试","NONE","handover-key-1"));
+    }
+    @Test void lifecycleHandoverAcceptsFormalLockedRoleWithoutCompletingTaskOrAllowingRecall() {
+        task.setOwnershipLocked(true).setResponsibilitySourceType("ROLE")
+                .setResponsibilitySourceKey(MesProductionReleaseRoleCodes.MANAGEMENT_REPRESENTATIVE);
+        var freezeGuard=mock(MesProEdhrNonconformanceReviewService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"lifecycleFreezeGuard",freezeGuard);
+        service.lifecycleHandover(50L,70L,100L,200L,"离职交接测试");
+        assertEquals(200L,task.getAssigneeUserId());
+        assertEquals("200",task.getCandidateUserSnapshot());
+        assertEquals("TODO",task.getStatus());
+        assertTrue(task.getOwnershipLocked());
+        assertEquals("PENDING_APPROVAL",transaction.getReleaseStatus());
+        assertFalse(service.context(50L).canRecall());
+        assertFalse(access.get(50L,100L).writable());
+        assertTrue(access.get(50L,200L).writable());
+        verify(freezeGuard).ensureWorkOrderNotFrozen(55L,"上市放行责任交接");
+        verify(freezeGuard).ensureBatchNotFrozen(50L,"上市放行责任交接");
+    }
+    @Test void lifecycleHandoverRejectsOtherLockedOwnershipBeforeWriting() {
+        task.setOwnershipLocked(true).setResponsibilitySourceType("ROLE")
+                .setResponsibilitySourceKey("OTHER_ROLE");
+        assertThrows(ServiceException.class,()->service.lifecycleHandover(50L,70L,100L,200L,"离职交接测试"));
+        verify(tasks,never()).updateById(any(MesProEdhrWorkTaskDO.class));
+        verify(handovers,never()).insert(any(Row.class));
     }
     @Test void finishedReleaseStaleVersionForeignTenantAndUnqualifiedRecipientAreRejected() {
         assertThrows(ServiceException.class,()->service.handover(50L,200L,"交接测试","stale","handover-key-1"));

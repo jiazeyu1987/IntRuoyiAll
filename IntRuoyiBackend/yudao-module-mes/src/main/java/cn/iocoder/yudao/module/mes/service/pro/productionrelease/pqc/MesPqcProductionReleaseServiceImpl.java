@@ -208,7 +208,7 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
                 .setIdempotencyKey(command.getIdempotencyKey())
                 .setPayloadHash(decisionPayloadHash("APPROVE", command.getApplicationId(),
                         command.getPqcReleaseWorkTaskId(), command.getExpectedVersion(), actorUserId,
-                        StrUtil.trim(command.getApprovalOpinion()), StrUtil.trim(command.getUdiControlDocumentNo()))));
+                        StrUtil.trim(command.getApprovalOpinion()))));
     }
 
     private MesPqcProductionReleaseDecisionResult approveAuthenticated(Long actorUserId,
@@ -218,10 +218,9 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
         signatureAuthentication.lockAndRevalidate(signer, clock.instant());
         String idempotencyKey = MesReleaseFlowIdempotency.requireKey(command.getIdempotencyKey());
         String opinion = trimAndValidateOptionalText(command.getApprovalOpinion(), "approvalOpinion");
-        String udiControlDocumentNo = trimAndValidateUdiDocumentNo(command.getUdiControlDocumentNo());
         String payloadHash = decisionPayloadHash("APPROVE", command.getApplicationId(),
                 command.getPqcReleaseWorkTaskId(), command.getExpectedVersion(), actorUserId,
-                opinion, udiControlDocumentNo);
+                opinion);
         LockedDecisionSource source = lockDecisionSource(command.getApplicationId());
         MesProcessPoolActiveOrderReleaseApplicationDO application = source.application();
         MesPqcProductionReleaseDecisionResult replay = replayOrRejectProcessedApplication(
@@ -229,8 +228,6 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
         if (replay != null) {
             return replay;
         }
-        MesProcessPoolActiveOrderDO activeOrder = source.activeOrder();
-        ensureUdiDocumentConsistency(activeOrder, udiControlDocumentNo);
         MesProEdhrWorkTaskDO workTask = requireProcessableTask(
                 application, command.getPqcReleaseWorkTaskId(), command.getExpectedVersion(), actorUserId);
         nonconformanceReviewService.ensureWorkOrderNotFrozen(application.getWorkOrderId(), "PQC放行");
@@ -256,16 +253,12 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
                 .setLossReportFormCenterInstanceIds(List.of())
                 .setLossReportFieldAuditIds(List.of())
                 .setLossReportFieldAuditHeadHashes(List.of())
-                .setUdiControlDocumentNo(udiControlDocumentNo)
                 .setReportSnapshotHash(activeOrderFactsSnapshotHash)
                 .setVersion(command.getExpectedVersion() + 2)
                 .setDecidedBy(actorUserId)
                 .setDecidedAt(decidedAt)
                 .setDecisionIdempotencyKey(idempotencyKey)
                 .setDecisionPayloadHash(payloadHash);
-        if (StrUtil.isBlank(activeOrder.getUdiControlDocumentNo())) {
-            requireUdiDocumentUpdate(activeOrder, udiControlDocumentNo, actorUserId);
-        }
         int updated = applicationMapper.approveFromPending(application.getId(), command.getExpectedVersion(),
                 batchExecutionId, actorUserId, decidedAt, activeOrderFactsSnapshotHash,
                 JSON.toJSONString(result));
@@ -309,7 +302,7 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
                     "provide the formal PQC rejection reason");
         }
         String payloadHash = decisionPayloadHash("REJECT", command.getApplicationId(),
-                command.getPqcReleaseWorkTaskId(), command.getExpectedVersion(), actorUserId, reason, null);
+                command.getPqcReleaseWorkTaskId(), command.getExpectedVersion(), actorUserId, reason);
         MesProcessPoolActiveOrderReleaseApplicationDO application = lockDecisionSource(command.getApplicationId()).application();
         MesPqcProductionReleaseDecisionResult replay = replayOrRejectProcessedApplication(
                 application, actorUserId, "REJECT", idempotencyKey, payloadHash);
@@ -373,7 +366,6 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
         }
         after.put("sourceSnapshotHash", result.getSourceSnapshotHash());
         after.put("reportSnapshotHash", result.getReportSnapshotHash());
-        after.put("udiControlDocumentNo", result.getUdiControlDocumentNo());
         if ("APPROVE".equals(result.getDecision())) {
             before.put("affectedState", Objects.requireNonNull(affectedBefore));
             after.put("affectedState", affectedStates.capture(result.getBatchExecutionId(),
@@ -643,21 +635,6 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
         }
     }
 
-    private String trimAndValidateUdiDocumentNo(String value) {
-        String trimmed = StrUtil.trim(value);
-        if (StrUtil.isBlank(trimmed)) {
-            throw blocker(MesReleaseFlowBlockerType.UNSUPPORTED_RELEASE_ACTION, null,
-                    "PQC_RELEASE_UDI_DOCUMENT", null, "UDI编号不能为空",
-                    "provide a trimmed UDI control document number");
-        }
-        if (trimmed.length() > 128) {
-            throw blocker(MesReleaseFlowBlockerType.UNSUPPORTED_RELEASE_ACTION, null,
-                    "PQC_RELEASE_UDI_DOCUMENT", null, "UDI编号长度不能超过128个字符",
-                    "shorten the UDI control document number to at most 128 characters");
-        }
-        return trimmed;
-    }
-
     private String trimAndValidateOptionalText(String value, String fieldName) {
         String trimmed = StrUtil.trim(value);
         if (trimmed != null && trimmed.length() > 500) {
@@ -672,41 +649,17 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
         if (activeOrderId == null || activeOrderId <= 0) {
             throw blocker(MesReleaseFlowBlockerType.AUTHORITATIVE_RECEIPT_CONTEXT_REQUIRED, null,
                     "ACTIVE_ORDER", activeOrderId == null ? null : String.valueOf(activeOrderId),
-                    "缺少正式活跃订单来源，无法保存UDI编号",
+                    "缺少正式活跃订单来源",
                     "provide the release application's formal activeOrderId");
         }
         MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectByIdForUpdate(activeOrderId);
         if (activeOrder == null) {
             throw blocker(MesReleaseFlowBlockerType.AUTHORITATIVE_RECEIPT_CONTEXT_REQUIRED, null,
                     "ACTIVE_ORDER", String.valueOf(activeOrderId),
-                    "正式活跃订单来源不存在，无法保存UDI编号",
+                    "正式活跃订单来源不存在",
                     "use the active order referenced by the release application");
         }
         return activeOrder;
-    }
-
-    private void ensureUdiDocumentConsistency(MesProcessPoolActiveOrderDO activeOrder,
-                                               String udiControlDocumentNo) {
-        if (StrUtil.isNotBlank(activeOrder.getUdiControlDocumentNo())
-                && !Objects.equals(StrUtil.trim(activeOrder.getUdiControlDocumentNo()), udiControlDocumentNo)) {
-            throw blocker(MesReleaseFlowBlockerType.UNSUPPORTED_RELEASE_ACTION, null,
-                    "ACTIVE_ORDER", String.valueOf(activeOrder.getId()),
-                    "活跃订单已有不同的UDI编号，不能覆盖",
-                    "reuse the existing UDI control document number");
-        }
-    }
-
-    private void requireUdiDocumentUpdate(MesProcessPoolActiveOrderDO activeOrder,
-                                           String udiControlDocumentNo,
-                                           Long actorUserId) {
-        int updated = activeOrderMapper.updateUdiControlDocumentNo(
-                activeOrder.getId(), udiControlDocumentNo, actorUserId);
-        if (updated != 1) {
-            throw blocker(MesReleaseFlowBlockerType.RELEASE_TRANSACTION_NOT_PROCESSABLE, null,
-                    "ACTIVE_ORDER", String.valueOf(activeOrder.getId()),
-                    "活跃订单UDI编号保存失败",
-                    "retry after verifying the formal active order source");
-        }
     }
 
     @jakarta.annotation.Resource private cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper contentBatchMapper;
@@ -1050,10 +1003,9 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
 
     private String decisionPayloadHash(
             String decision, Long applicationId, Long workTaskId, Integer expectedVersion, Long actorUserId,
-            String detail, String udiControlDocumentNo) {
+            String detail) {
         return MesReleaseFlowIdempotency.payloadHash(decision, String.valueOf(applicationId),
-                String.valueOf(workTaskId), String.valueOf(expectedVersion), String.valueOf(actorUserId), detail,
-                udiControlDocumentNo);
+                String.valueOf(workTaskId), String.valueOf(expectedVersion), String.valueOf(actorUserId), detail);
     }
 
     private boolean empty(List<?> values) {

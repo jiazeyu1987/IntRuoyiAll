@@ -137,10 +137,10 @@ const directoryClick = (node: DirectoryNode) => {
   try { navigation.selectFolder(node); if (props.supplemental) keyword.value = ''; scope.value = 'directory'; projectId.value = navigation.projectId!; folderId.value = navigation.folderId; return search() }
   catch (cause) { navigation.directoryError = cause instanceof Error ? cause.message : String(cause) }
 }
-const choose = (row: FileCandidate, checked: boolean) => { try { checked ? state.select(row) : state.remove(row.masterId) } catch (error) { state.error = String(error) } }
+const choose = (row: FileCandidate, checked: boolean) => { try { checked ? state.select(row) : state.remove(row.masterId) } catch (error) { console.error('文件选择失败', error instanceof Error ? error.message : typeof error); state.error = error instanceof Error ? error.message : String(error) } }
 const preview = async (row: FileCandidate) => {
   const context = state.context.contextKey, generation=state.contextGeneration
-  try { state.assertPreview(row); await props.openPreview({ ...row }) } catch (error) { if (context === state.context.contextKey && generation===state.contextGeneration) state.error = String(error) }
+  try { state.assertPreview(row); await props.openPreview({ ...row }) } catch (error) { if (context === state.context.contextKey && generation===state.contextGeneration) state.error = error instanceof Error ? error.message : String(error) }
 }
 const close = () => { if (state.saving) return; navigation.close(); state.reset(selectionContext(), []); emit('update:modelValue', false) }
 const confirm = async () => { if (await state.save(props.persist, true)) { emit('confirmed', state.selected.map(row => ({ ...row }))); close() } }

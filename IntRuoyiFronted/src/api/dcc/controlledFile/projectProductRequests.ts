@@ -82,7 +82,7 @@ export const getDccProjectReviewerRole = async (): Promise<DccProjectReviewerRol
   const result = await request.get({ url: `${requestUrl}/reviewer-role`, ignoreErrorMessage: true })
   if (!result || typeof result.roleId !== 'string' || !Array.isArray(result.candidates)
     || result.candidates.some(candidate => !candidate || typeof candidate.userId !== 'string'))
-    throw new Error('项目审核员角色或候选身份不是精确字符串')
+    throw new Error('项目审核员角色或候选账号关联信息有误，请联系管理员检查审核配置。')
   return requireProjectReviewerRole(result)
 }
 
@@ -90,7 +90,7 @@ export const dccProjectProductRequestIdentity = (value: unknown): string => {
   if ((typeof value !== 'string' && typeof value !== 'number')
     || (typeof value === 'number' && !Number.isSafeInteger(value))
     || !/^[1-9][0-9]*$/.test(String(value)) || BigInt(value) > 9223372036854775807n) {
-    throw new Error('项目及产品申请身份无效')
+    throw new Error('项目及产品申请关联信息无效，请重新打开申请后重试。')
   }
   return String(value)
 }
@@ -98,14 +98,14 @@ export const dccProjectProductRequestIdentity = (value: unknown): string => {
 const validateRequestResponse = (result: DccProjectProductCreateRespVO, expectedId?: string): DccProjectProductCreateRespVO => {
   if (!result || typeof result !== 'object' || Array.isArray(result) || typeof result.id !== 'string'
     || (expectedId != null && dccProjectProductRequestIdentity(result.id) !== expectedId))
-    throw new Error('项目及产品申请详情身份与请求不一致')
+    throw new Error('项目及产品申请详情与所选申请不一致，请重新打开申请后核对。')
   dccProjectProductRequestIdentity(result.id)
   projectRequestContract(result)
   for (const key of ['projectLeaderUserId', 'folderTemplateId', 'reviewerRoleId', 'applicantUserId', 'configuredReviewerUserId',
     'reviewerUserId', 'approverUserId', 'generatedProjectCodeId', 'generatedProductCatalogId', 'relationId',
     'previousRequestId', 'resubmittedRequestId', 'writeOperatorUserId'] as const) {
     if (result[key] != null) {
-      if (typeof result[key] !== 'string') throw new Error('项目申请返回身份不是精确字符串')
+      if (typeof result[key] !== 'string') throw new Error('项目申请返回的关联信息格式有误，请刷新后核对；仍有问题时请联系管理员。')
       dccProjectProductRequestIdentity(result[key])
     }
   }
@@ -114,7 +114,7 @@ const validateRequestResponse = (result: DccProjectProductCreateRespVO, expected
 const createPayload = (data: DccProjectProductCreateReqVO): DccProjectProductCreateReqVO => {
   for (const field of ['reviewContract', 'reviewerRoleId', 'reviewerRoleCode', 'configuredReviewerUserId',
     'configuredReviewerUsername', 'configuredReviewerNickname', 'reviewerUserId', 'approverUserId', 'canReview']) {
-    if (Object.prototype.hasOwnProperty.call(data, field)) throw new Error('项目申请不能由客户端指定审核合同或审核人')
+    if (Object.prototype.hasOwnProperty.call(data, field)) throw new Error('项目申请不允许自行指定审核规则或审核人，请刷新后按正式配置提交。')
   }
   if (data.projectLeaderUserId != null) dccProjectProductRequestIdentity(data.projectLeaderUserId)
   if (data.folderTemplateId != null) dccProjectProductRequestIdentity(data.folderTemplateId)
@@ -167,7 +167,7 @@ export const getDccProjectProductRequests = async (): Promise<DccProjectProductC
   const seen = new Set<string>()
   return rows.map(row => {
     const result = validateRequestResponse(row)
-    if (seen.has(result.id)) throw new Error('项目申请记录身份重复')
+    if (seen.has(result.id)) throw new Error('项目申请列表存在重复记录，请刷新后核对。')
     seen.add(result.id); return result
   })
 }
@@ -197,7 +197,7 @@ export const approveDccProjectProductRequest = async (
     url: `${requestUrl}/${requestId}/approve/${approve ? 'approve' : 'reject'}`,
     data: actionPayload(data, !approve), ignoreErrorMessage: true
   }), requestId)
-  if (result.reviewContract != null || !(approve ? ['COMPLETED', 'WRITE_FAILED'] : ['REJECTED']).includes(result.status)) throw new Error('旧批准回执与本次申请合同不一致')
+  if (result.reviewContract != null || !(approve ? ['COMPLETED', 'WRITE_FAILED'] : ['REJECTED']).includes(result.status)) throw new Error('原申请的批准结果与本次申请审核规则不一致，请刷新后核对。')
   return result
 }
 

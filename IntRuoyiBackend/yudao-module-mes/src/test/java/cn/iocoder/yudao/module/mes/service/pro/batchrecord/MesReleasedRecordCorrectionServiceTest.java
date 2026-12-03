@@ -33,7 +33,7 @@ class MesReleasedRecordCorrectionServiceTest {
         // H2 stores a bound JSON string as a JSON string literal; use text to represent MySQL's returned JSON document.
         for (String name : List.of("20261130_mes_released_parameter_revision.sql","20261130_mes_released_record_revision.sql"))
             jdbc.execute(Files.readString(Path.of("../sql/mysql/"+name)).replace("JSON NOT NULL","VARCHAR NOT NULL"));
-        snapshot.setUdiControlDocumentNo("UDI-001");
+        snapshot.setWorkOrderCode("VALUE-001");
         var p = new MesTeamLeaderActiveOrderDetail.SubmissionDeviceParameterDetail().setDeviceId(2L).setParameterCode("TEMP").setValue(new BigDecimal("12.0"));
         snapshot.setProcesses(List.of(new MesTeamLeaderActiveOrderDetail.ProcessDetail().setRouteProcessId(7L)
                 .setSubmissions(List.of(new MesTeamLeaderActiveOrderDetail.SubmissionDetail().setEventId(8L).setDeviceParameters(List.of(p))))));
@@ -43,7 +43,9 @@ class MesReleasedRecordCorrectionServiceTest {
         when(details.getReadableDetail(1L)).thenReturn(snapshot);
         when(signatures.recordFieldChangeSignature(any())).thenReturn(new MesProBatchRecordExecutionFieldAuditSignatureResult()
                 .setActorId(3L).setActorName("审核员").setSignedAt(LocalDateTime.now()).setSignatureId(99L));
-        service = new MesReleasedRecordCorrectionService(jdbc,batches,releases,details,access,signatures,List.of(new MesReleasedBasicFieldProvider()));
+        service = new MesReleasedRecordCorrectionService(jdbc,batches,releases,details,access,signatures,List.of((MesReleasedCorrectionFieldProvider) (id, view) -> List.of(new MesReleasedCorrectionField(
+                "{\"scope\":\"test\",\"field\":\"text\"}", "基本信息", "测试字段", "text", view.getWorkOrderCode(), List.of(), null,
+                true, "测试复核", value -> {}, value -> view.setWorkOrderCode((String) value)))));
     }
     @AfterEach void cleanup() { TenantContextHolder.clear(); }
     private MesReleasedRecordCorrectionService.FieldView field(String group) {
@@ -54,19 +56,28 @@ class MesReleasedRecordCorrectionServiceTest {
     }
     @Test void appendsHistoryAndPreservesSignedSourceAndTenantBoundary() {
         var original = field("基本信息");
-        change(original,"UDI-002");
-        assertThrows(ServiceException.class,() -> change(original,"UDI-003"));
-        change(field("基本信息"),"UDI-003");
+        change(original,"VALUE-002");
+        assertThrows(ServiceException.class,() -> change(original,"VALUE-003"));
+        change(field("基本信息"),"VALUE-003");
         var current = field("基本信息");
-        assertEquals("UDI-001",current.originalValue());
-        assertEquals("UDI-003",current.currentValue());
+        assertEquals("VALUE-001",current.originalValue());
+        assertEquals("VALUE-003",current.currentValue());
         assertEquals(2,current.history().size());
-        assertEquals("UDI-002",current.history().get(1).beforeValue());
+        assertEquals("VALUE-002",current.history().get(1).beforeValue());
         assertEquals("审核员",current.history().get(1).actorName());
-        assertEquals("UDI-001",snapshot.getUdiControlDocumentNo());
+        assertEquals("VALUE-001",snapshot.getWorkOrderCode());
         TenantContextHolder.setTenantId(5L);
         assertEquals(0,field("基本信息").revision());
-        assertThrows(ServiceException.class,() -> change(field("基本信息"),"UDI-004"));
+        assertThrows(ServiceException.class,() -> change(field("基本信息"),"VALUE-004"));
+    }
+    @Test void retiredUdiHistoryDoesNotAppearOrBlockOtherFields() {
+        String identity = "{\"scope\":\"basic\",\"field\":\"udiControlDocumentNo\"}";
+        jdbc.update("INSERT INTO mes_released_record_revision (tenant_id,batch_id,field_key,field_identity,revision,release_id,before_value,after_value,reason,actor_id,actor_name,signed_at,signature_id,review_required,review_reason) VALUES (4,1,?,?,1,9,?,?,'原始更正',3,'审核员',CURRENT_TIMESTAMP,99,TRUE,'复核')",
+                MesReleasedRecordCorrectionService.key(identity), identity, "\"OLD\"", "\"NEW\"");
+        assertTrue(service.list(1L).stream().noneMatch(f -> f.identity().contains("udiControlDocumentNo")));
+        assertThrows(ServiceException.class, () -> service.change(new MesReleasedRecordCorrectionService.Change(
+                1L, MesReleasedRecordCorrectionService.key(identity), 1, "X", "原因", "test")));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM mes_released_record_revision", Integer.class));
     }
     @Test void continuesExistingEquipmentHistoryAndRejectsNumericalNoop() {
         var f = field("生产设备参数");
@@ -96,19 +107,19 @@ class MesReleasedRecordCorrectionServiceTest {
     }
     @Test void signatureFailureOrMissingEvidenceCannotAppendHistory() {
         var f = field("基本信息");
-        change(f,"UDI-002");
+        change(f,"VALUE-002");
         when(signatures.recordFieldChangeSignature(any())).thenThrow(new ServiceException(403,"签名失败"));
-        assertThrows(ServiceException.class,() -> change(field("基本信息"),"UDI-003"));
+        assertThrows(ServiceException.class,() -> change(field("基本信息"),"VALUE-003"));
         doReturn(new MesProBatchRecordExecutionFieldAuditSignatureResult()).when(signatures).recordFieldChangeSignature(any());
-        assertThrows(IllegalStateException.class,() -> change(field("基本信息"),"UDI-003"));
+        assertThrows(IllegalStateException.class,() -> change(field("基本信息"),"VALUE-003"));
         assertEquals(1,field("基本信息").revision());
-        assertEquals("UDI-002",field("基本信息").currentValue());
+        assertEquals("VALUE-002",field("基本信息").currentValue());
     }
     @Test void corruptIdentityAndRevisionAreExplicitFailures() {
-        change(field("基本信息"),"UDI-002");
+        change(field("基本信息"),"VALUE-002");
         jdbc.update("UPDATE mes_released_record_revision SET field_identity='{}'");
         assertThrows(ServiceException.class,() -> service.list(1L));
-        assertThrows(ServiceException.class,() -> service.change(new MesReleasedRecordCorrectionService.Change(1L,MesReleasedRecordCorrectionService.key("{\"scope\":\"basic\",\"field\":\"udiControlDocumentNo\"}"),1,"X","原因","test")));
+        assertThrows(ServiceException.class,() -> service.change(new MesReleasedRecordCorrectionService.Change(1L,MesReleasedRecordCorrectionService.key("{\"scope\":\"test\",\"field\":\"text\"}"),1,"X","原因","test")));
         jdbc.update("UPDATE mes_released_record_revision SET revision=3");
         assertThrows(ServiceException.class,() -> service.list(1L));
     }

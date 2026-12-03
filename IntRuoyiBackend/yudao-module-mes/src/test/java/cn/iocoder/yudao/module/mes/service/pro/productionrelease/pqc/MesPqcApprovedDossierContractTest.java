@@ -50,7 +50,7 @@ class MesPqcApprovedDossierContractTest extends BaseDbUnitTest {
                 .setWorkOrderCode("WORK-001").setBatchCode("BATCH-001").setSourceSnapshotHash("source");
         app.setTenantId(1L);
         var active = new MesProcessPoolActiveOrderDO().setId(activeId).setWorkOrderId(workId).setLeaderUserId(99L)
-                .setBusinessStatus("COMPLETED").setUdiControlDocumentNo("UDI-001");
+                .setBusinessStatus("COMPLETED");
         active.setTenantId(1L);
         tasks.insert(new MesProEdhrWorkTaskDO().setId(taskId).setTaskCode("PQC-001").setTaskType("PQC_PRODUCTION_RELEASE")
                 .setBusinessScopeType("RELEASE_APPLICATION").setBusinessScopeId(appId).setBatchExecutionId(batchId)
@@ -122,7 +122,7 @@ class MesPqcApprovedDossierContractTest extends BaseDbUnitTest {
         try {
             pqc.approve(actor, new MesPqcProductionReleaseApproveCommand().setApplicationId(appId)
                     .setPqcReleaseWorkTaskId(taskId).setExpectedVersion(1).setIdempotencyKey("pqc-approve")
-                    .setApprovalOpinion("approved").setSignaturePassword("password").setUdiControlDocumentNo("UDI-001"));
+                    .setApprovalOpinion("approved").setSignaturePassword("password"));
             var done = tasks.selectById(taskId);
             assertEquals("DONE", done.getStatus()); assertEquals("APPROVE", done.getReason());
             var upload = new MesActiveOrderDossierFileService.UploadCommand(activeId, appId, "OTHER_FILE",

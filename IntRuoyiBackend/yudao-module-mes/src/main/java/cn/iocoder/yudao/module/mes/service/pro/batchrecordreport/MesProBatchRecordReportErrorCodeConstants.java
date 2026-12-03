@@ -25,7 +25,7 @@ public interface MesProBatchRecordReportErrorCodeConstants {
     ErrorCode PRO_BATCH_RECORD_REPORT_BOUND_BY_ROUTE_PROCESS = new ErrorCode(1_040_509_018, "电子批记录报表已被工艺路线工序绑定，不能删除：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_NAME_EMPTY = new ErrorCode(1_040_509_020, "电子批记录报表名称不能为空");
     ErrorCode PRO_BATCH_RECORD_REPORT_NAME_TOO_LONG = new ErrorCode(1_040_509_021, "电子批记录报表名称长度不能超过 50 个字符");
-    ErrorCode PRO_BATCH_RECORD_REPORT_JSON_INVALID = new ErrorCode(1_040_509_022, "电子批记录报表 JSON 无效：{}");
+    ErrorCode PRO_BATCH_RECORD_REPORT_JSON_INVALID = new ErrorCode(1_040_509_022, "电子批记录报表配置无效：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_SIGNATURE_ACTION_INVALID = new ErrorCode(1_040_509_023, "电子批记录签名动作无效：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_SIGNATURE_CELL_MISSING = new ErrorCode(1_040_509_024, "电子批记录签名单元格不存在：第 {} 行第 {} 列");
     ErrorCode PRO_BATCH_RECORD_REPORT_CELL_RULE_INVALID = new ErrorCode(1_040_509_025, "电子批记录单元格规则无效：{}");
@@ -131,7 +131,7 @@ public interface MesProBatchRecordReportErrorCodeConstants {
     ErrorCode PRO_BATCH_RECORD_REPORT_IMPORT_INTEGRITY_INVALID =
             new ErrorCode(1_040_509_081, "电子批记录导入完整性校验失败：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_TOTAL_RECOGNITION_JSON_INVALID =
-            new ErrorCode(1_040_509_082, "批记录总识别 JSON 完整性校验失败：{}");
+            new ErrorCode(1_040_509_082, "批记录总识别内容完整性校验失败：{}");
     ErrorCode PRO_BATCH_RECORD_REPORT_DELETE_CONTROLLED_FORBIDDEN =
             new ErrorCode(1_040_509_083, "电子批记录报表属于受控批记录版本，不能物理删除，请通过升版或作废审批流程处理：{}");
 }

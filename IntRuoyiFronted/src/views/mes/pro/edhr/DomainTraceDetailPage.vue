@@ -481,7 +481,7 @@ const openExecution = async () => {
   if (!checkPermi(['mes:pro-batch-record-execution:query'])) return
   const executionId = detail.value?.executionId || parseExecutionId()
   if (!executionId) {
-    message.error('缺少执行ID，无法打开执行表单。')
+    message.error('未关联执行记录，无法打开执行表单。')
     return
   }
   await router.push({

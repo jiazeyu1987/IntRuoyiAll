@@ -1587,7 +1587,7 @@ const submitReview = async () => {
   }
   const sourceTaskId = reviewTask.value.sourceTaskId
   if (typeof sourceTaskId !== 'string' || sourceTaskId.trim().length === 0) {
-    ElMessage.error('审批任务缺少正式来源任务 ID，请刷新后核对')
+    ElMessage.error('审批任务未关联正式来源任务，请刷新后核对')
     return
   }
   const task = Object.freeze({ ...reviewTask.value, sourceTaskId })

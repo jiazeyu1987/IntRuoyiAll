@@ -31,7 +31,7 @@ public class MesProFeedbackMaterialServiceImpl implements MesProFeedbackMaterial
                 .map(entry -> toDataObject(command, entry))
                 .toList();
         if (!Boolean.TRUE.equals(materialMapper.insertBatch(rows))) {
-            throw exception(PRO_FRONTLINE_FEEDBACK_MATERIAL_PERSIST_FAILED, command.feedbackId());
+            throw readableBusinessFailure(PRO_FRONTLINE_FEEDBACK_MATERIAL_PERSIST_FAILED, new Object[]{}, command.feedbackId());
         }
     }
 
@@ -132,5 +132,14 @@ public class MesProFeedbackMaterialServiceImpl implements MesProFeedbackMaterial
 
     private static cn.iocoder.yudao.framework.common.exception.ServiceException invalid(String detail) {
         return exception(PRO_FRONTLINE_FEEDBACK_MATERIAL_INVALID, detail);
+    }
+
+    /** Keep internal record context in server diagnostics, while formatting only business details for users. */
+    private static cn.iocoder.yudao.framework.common.exception.ServiceException readableBusinessFailure(
+            cn.iocoder.yudao.framework.common.exception.ErrorCode errorCode, Object[] businessDetails,
+            Object... diagnosticContext) {
+        org.slf4j.LoggerFactory.getLogger(MesProFeedbackMaterialServiceImpl.class).warn("Business operation rejected, code={}, context={}",
+                errorCode.getCode(), java.util.Arrays.toString(diagnosticContext));
+        return cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(errorCode, businessDetails);
     }
 }

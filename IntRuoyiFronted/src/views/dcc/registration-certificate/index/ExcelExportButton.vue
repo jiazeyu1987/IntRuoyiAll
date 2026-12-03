@@ -35,12 +35,14 @@
 </template>
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { factLabels, factOptions } from '../shared/facts'
+import type { TableQuickFilterDefinition } from '@/hooks/web/useTableQuickFilter'
 import { ElMessage } from 'element-plus'
 import download from '@/utils/download'
 import { previewExcelExport, fetchExcelExport, getExcelExportStatus, type ExportPreview, type ExportStatus } from '@/api/dcc/registrationCertificate/excelExport'
 import type { DccRegistrationCertificatePageReqVO } from '@/api/dcc/registrationCertificate'
 import { cloneExportQuery, exportQueryKey } from './exportScope'
-const props = defineProps<{ query: DccRegistrationCertificatePageReqVO; draft: DccRegistrationCertificatePageReqVO; recordIds: (number | string)[]; total: number; disabledReason: string }>()
+const props = defineProps<{ filterDefinitions: TableQuickFilterDefinition[]; query: DccRegistrationCertificatePageReqVO; draft: DccRegistrationCertificatePageReqVO; recordIds: (number | string)[]; total: number; disabledReason: string }>()
 const visible = ref(false), busy = ref(false), previewing = ref(false), submitted = ref(false)
 const preview = ref<ExportPreview>(), status = ref<ExportStatus>(), error = ref('')
 const confirmedQuery = ref<DccRegistrationCertificatePageReqVO>({})
@@ -48,8 +50,39 @@ const hasFilters = computed(() => exportQueryKey(props.query) !== '{}')
 const hasDraft = computed(() => exportQueryKey(props.draft, true) !== exportQueryKey(confirmedQuery.value, true))
 const typeNames: Record<string,string> = { DOMESTIC: '国内注册证', CE: 'CE证书', FDA: 'FDA证书' }
 const typeSummary = computed(() => Object.entries(preview.value?.types || {}).map(([key, count]) => `${typeNames[key] || key} ${count}条`).join('，'))
-const filterNames: Record<string,string> = { certificateType: '注册证类型', productName: '产品', classification: '分类', firstObtainedStart: '首次获证起', firstObtainedEnd: '首次获证止', approvalStart: '批准日期起', approvalEnd: '批准日期止', effectiveStart: '生效日期起', effectiveEnd: '生效日期止', expiryStart: '有效期起', expiryEnd: '有效期止', ownerCompanyName: '所属公司', listFilters: '快捷筛选', fieldFilters: '分类组合条件' }
-const filterSummary = computed(() => Object.entries(JSON.parse(exportQueryKey(confirmedQuery.value))).map(([key,value]) => `${filterNames[key] || key}：${typeof value === 'object' ? JSON.stringify(value) : typeNames[String(value)] || value}`).join('；') || '未设置筛选，导出当前列表全部结果')
+const filterNames: Record<string,string> = { ceRevision: '证书修订版本', ceCertificateNo: 'CE证书编号', ceIssueStart: '证书签发起始日期', ceIssueEnd: '证书签发截止日期', listingStart: '列名起始日期', listingEnd: '列名截止日期', reminder: '提醒状态', hasProjectCode: '项目代码', hasRegistrationFile: '注册证文件', certificateType: '注册证类型', productName: '产品', classification: '分类', firstObtainedStart: '首次获证起', firstObtainedEnd: '首次获证止', approvalStart: '批准日期起', approvalEnd: '批准日期止', effectiveStart: '生效日期起', effectiveEnd: '生效日期止', expiryStart: '有效期起', expiryEnd: '有效期止', ownerCompanyName: '所属公司', listFilters: '快捷筛选', fieldFilters: '分类组合条件' }
+const filterSummary = computed(() => {
+  try {
+    const query = JSON.parse(exportQueryKey(confirmedQuery.value))
+    const operators: Record<string, string> = { contains: '包含', eq: '等于', in: '属于', between: '介于', gte: '不早于', lte: '不晚于' }
+    const describe = (key: string, value: unknown, operator = 'eq', end?: unknown): string => {
+      if (key === 'projectCodeId') return '仅导出当前关联项目范围'
+      if (key === 'productMasterId') return '仅导出当前关联产品范围'
+      if (key === 'ownerCompanyId') return '仅导出当前关联公司范围'
+      const definition = props.filterDefinitions.find(item => item.key === key)
+      const label = definition?.label || filterNames[key] || factLabels[key]
+      if (!label || !operators[operator]) return '部分筛选条件无法展示，请返回列表核对'
+      const options = definition?.options || factOptions(key, query.certificateType || 'DOMESTIC')
+      const display = (item: unknown): string => {
+        const option = options.find(option => String(option.value) === String(item))
+        if (option) return option.label
+        if (key === 'certificateType') return typeNames[String(item)] || '注册证类型无法展示，请返回列表核对'
+        if (options.length || definition?.type === 'select') return '所选条件无法展示，请返回列表核对'
+        if (typeof item === 'boolean') return item ? '是' : '否'
+        return String(item)
+      }
+      return `${label}${operators[operator]}：${Array.isArray(value) ? value.map(display).join('、') : display(value)}${end === undefined ? '' : ' 至 ' + display(end)}`
+    }
+    return Object.entries(query).flatMap(([key, value]) => {
+      if (key === 'fieldFilters') return Object.entries(value as Record<string, unknown>).map(([field, fact]) => describe(field, fact, ['ownProduct', 'entrustedProduction', 'selfProduction'].includes(field) ? 'eq' : 'contains'))
+      if (key === 'listFilters') return JSON.parse(String(value)).map((condition: { key: string; operator: string; value: unknown; valueEnd?: unknown }) => describe(condition.key, condition.value, condition.operator, condition.valueEnd))
+      return [describe(key, value, key.endsWith('Start') ? 'gte' : key.endsWith('End') ? 'lte' : (['ceRevision', 'ceCertificateNo'].includes(key) || props.filterDefinitions.find(item => item.key === key)?.type === 'text') ? 'contains' : 'eq')]
+    }).join('；') || '未设置筛选，导出当前列表全部结果'
+  } catch (cause) {
+    console.error('导出筛选摘要解析失败', { errorType: cause instanceof Error ? cause.name : typeof cause })
+    return '部分筛选条件无法展示，请返回列表核对'
+  }
+})
 const terminal = computed(() => status.value && ['FAILED', 'EXPIRED', 'INVALID'].includes(status.value.state))
 const close = (done: () => void) => { if (!busy.value) done() }
 const reason = (e: unknown) => e instanceof Error ? e.message : String(e)

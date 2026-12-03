@@ -27,10 +27,16 @@ import {formatRegistrationCertificateWorkflowStatus} from '../shared/state'
 import {formatApplicationCertificateType,formatApplicationFileReview,formatApplicationSubmittedAt} from '../shared/applicationDisplay'
 const renewing=ref(false),renewalCertificate=ref<DccRegistrationCertificateDetailVO>()
 const requests=ref<any[]>([]),loading=ref(false),error=ref(''),editing=ref(false),changing=ref(false),sourceId=ref<number|string>(),showDetail=ref(false),selectedFacts=ref<CertificateFacts>(),selectedFiles=ref<any[]>([])
-const summary=(row:any)=>JSON.parse(row.detailJson)
-const certificateTypeLabel=(row:any)=>{const detail=summary(row);return detail.factsJson?formatApplicationCertificateType(JSON.parse(detail.factsJson).certificateType):'历史申请（完整字段迁移前）'}
+const parseApplicationContent=(text:string,label:string)=>{
+ try{return JSON.parse(text)}catch(cause){
+  console.error(`注册证申请${label}解析失败`,cause)
+  throw new Error(`注册证申请${label}格式错误，无法读取，请联系注册部核对申请留档`)
+ }
+}
+const summary=(row:any)=>parseApplicationContent(row.detailJson,'内容')
+const certificateTypeLabel=(row:any)=>{const detail=summary(row);return detail.factsJson?formatApplicationCertificateType(parseApplicationContent(detail.factsJson,'完整字段').certificateType):'历史申请（完整字段迁移前）'}
 const load=async()=>{loading.value=true;error.value='';try{requests.value=await getMyRegistrationCertificateUploads()}catch(e){error.value=e instanceof Error?e.message:String(e)}finally{loading.value=false}}
 const retry=async(row:any)=>{error.value='';try{const frozen=summary(row);sourceId.value=row.id;if(frozen.operation==='CHANGE_CERTIFICATE')changing.value=true;else if(frozen.operation==='UPLOAD_CERTIFICATE'&&frozen.draft)editing.value=true;else if(frozen.operation==='RENEWAL_CERTIFICATE'){if(!row.certificateId)throw new Error('续证申请缺少关联注册证，请联系注册部核对');const current=await getRegistrationCertificateDetail(row.certificateId);if(current.status!=='CURRENT')throw new Error('该注册证已不是当前有效证件，不能重新发起续证');if(!checkPermi(['dcc:registration-certificate:renewal:upload']))throw new Error('没有发起续证的权限');if(current.hasPendingRenewal)throw new Error('该注册证已有待审批或待生效的延续，请勿重复提交');renewalCertificate.value=current;renewing.value=true}else throw new Error('该历史申请未保存可重提内容，请联系注册部核对')}catch(e){error.value=e instanceof Error?e.message:String(e)}}
-const show=async(row:any)=>{try{const data=await getMyRegistrationCertificateUpload(row.id);const frozen=JSON.parse(data.request.detailJson);if(!frozen.factsJson)throw new Error('该历史申请未保存完整字段，请查看原审批归档');selectedFacts.value=JSON.parse(frozen.factsJson);selectedFiles.value=data.files;showDetail.value=true}catch(e){error.value=e instanceof Error?e.message:String(e)}}
+const show=async(row:any)=>{try{const data=await getMyRegistrationCertificateUpload(row.id);const frozen=parseApplicationContent(data.request.detailJson,'内容');if(!frozen.factsJson)throw new Error('该历史申请未保存完整字段，请查看原审批归档');selectedFacts.value=parseApplicationContent(frozen.factsJson,'完整字段');selectedFiles.value=data.files;showDetail.value=true}catch(e){error.value=e instanceof Error?e.message:String(e)}}
 onMounted(load)
 </script>

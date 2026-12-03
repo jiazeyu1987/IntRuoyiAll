@@ -57,17 +57,17 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
     ErrorCode PRO_EDHR_BATCH_EXECUTION_ROUTE_MISMATCH =
             new ErrorCode(1_040_750_421, "eDHR 批次请求工艺路线与工单产品对应路线不一致：{}");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_ROUTE_VERSION_REQUIRED =
-            new ErrorCode(1_040_750_422, "eDHR 批次执行对应工艺路线缺少生效版本，routeId={}");
+            new ErrorCode(1_040_750_422, "eDHR 批次执行对应工艺路线缺少生效版本");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_PENDING_VOID_ACTION_LOCKED =
             new ErrorCode(1_040_750_423, "作废申请待处理，只能撤回作废申请");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_PRODUCT_ROUTE_BINDING_REQUIRED =
             new ErrorCode(1_040_750_424, "当前工单产品未绑定启用的工艺路线，请先完成产品与工艺路线绑定");
     ErrorCode PRO_EDHR_BATCH_EXECUTION_PRODUCT_IDENTITY_REQUIRED =
-            new ErrorCode(1_040_750_429, "工单 {} 的产品主数据缺失或编码、名称为空，无法创建批次：productId={}");
+            new ErrorCode(1_040_750_429, "工单 {} 的产品主数据缺失或编码、名称为空，无法创建批次");
     ErrorCode PRO_EDHR_BATCH_ENTRY_TYPE_REQUIRED =
-            new ErrorCode(1_040_750_470, "批次入口缺少 entryType");
+            new ErrorCode(1_040_750_470, "批次入口缺少来源类型");
     ErrorCode PRO_EDHR_BATCH_ENTRY_BUSINESS_ID_REQUIRED =
-            new ErrorCode(1_040_750_471, "批次入口缺少 entryBusinessId");
+            new ErrorCode(1_040_750_471, "批次入口缺少来源业务记录");
     ErrorCode PRO_EDHR_BATCH_ENTRY_CREDENTIAL_REQUIRED =
             new ErrorCode(1_040_750_472, "批次入口缺少正式前置凭证");
     ErrorCode PRO_EDHR_BATCH_ENTRY_SCENARIO_MISMATCH =
@@ -75,9 +75,9 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
     ErrorCode PRO_EDHR_BATCH_ENTRY_SOURCE_RELATION_REQUIRED =
             new ErrorCode(1_040_750_474, "批次入口缺少正式来源关系");
     ErrorCode PRO_EDHR_BATCH_ENTRY_SOURCE_CONTEXT_REQUIRED =
-            new ErrorCode(1_040_750_475, "批次入口缺少 sourceContextHash");
+            new ErrorCode(1_040_750_475, "批次入口的来源信息不完整，请从原业务页面重新进入");
     ErrorCode PRO_EDHR_BATCH_ENTRY_IDEMPOTENCY_REQUIRED =
-            new ErrorCode(1_040_750_476, "批次入口缺少幂等键");
+            new ErrorCode(1_040_750_476, "本次批次创建提交的校验信息不完整，请刷新页面后重试");
     ErrorCode PRO_EDHR_BATCH_ENTRY_TENANT_REQUIRED =
             new ErrorCode(1_040_750_481, "批次入口缺少安全租户上下文");
     ErrorCode PRO_EDHR_BATCH_ENTRY_BACKFILL_NOT_SUCCEEDED =
@@ -95,7 +95,7 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
     ErrorCode PRO_EDHR_INDEPENDENT_RECEIPT_PERMISSION_DENIED =
             new ErrorCode(1_040_750_484, "当前用户无权签发或撤销独立批次正式前置凭证");
     ErrorCode PRO_EDHR_INDEPENDENT_RECEIPT_IDEMPOTENCY_CONFLICT =
-            new ErrorCode(1_040_750_485, "独立批次正式前置凭证幂等键与来源载荷冲突");
+            new ErrorCode(1_040_750_485, "本次前置凭证提交与此前提交的来源内容不一致，请刷新后核对");
     ErrorCode PRO_EDHR_INDEPENDENT_RECEIPT_SOURCE_CHANGED =
             new ErrorCode(1_040_750_486, "独立批次正式来源快照已变化");
     ErrorCode PRO_EDHR_INDEPENDENT_RECEIPT_TENANT_MISMATCH =
@@ -115,7 +115,7 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
     ErrorCode PRO_EDHR_RELEASE_SIGNOFF_REQUIRED =
             new ErrorCode(1_040_750_433, "eDHR 放行批准缺少签核证据");
     ErrorCode PRO_EDHR_RELEASE_IDEMPOTENCY_KEY_REQUIRED =
-            new ErrorCode(1_040_750_434, "eDHR 放行动作缺少幂等键");
+            new ErrorCode(1_040_750_434, "本次放行提交的校验信息不完整，请刷新页面后重试");
     ErrorCode PRO_EDHR_RELEASE_OWNER_INVALID =
             new ErrorCode(1_040_750_435, "仅放行责任人可放行 eDHR 批次：{}");
     ErrorCode PRO_EDHR_RELEASE_SIGNATURE_PASSWORD_REQUIRED =
@@ -129,7 +129,7 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
     ErrorCode PRO_EDHR_FLOW_INTERVENTION_AUTHORIZATION_REQUIRED =
             new ErrorCode(1_040_750_442, "eDHR 管理员干预必须填写授权依据");
     ErrorCode PRO_EDHR_FLOW_INTERVENTION_IDEMPOTENCY_KEY_REQUIRED =
-            new ErrorCode(1_040_750_443, "eDHR 流程干预缺少幂等键");
+            new ErrorCode(1_040_750_443, "本次流程干预提交的校验信息不完整，请刷新页面后重试");
     ErrorCode PRO_EDHR_FLOW_INTERVENTION_BACKEND_MUTATION_FORBIDDEN =
             new ErrorCode(1_040_750_444, "后台修数、SQL 或直接改状态不能作为合规流程干预");
     ErrorCode PRO_EDHR_FLOW_INTERVENTION_ACTION_INVALID =
@@ -145,7 +145,7 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
     ErrorCode PRO_EDHR_UNIFIED_CHANGE_SIGNOFF_REQUIRED =
             new ErrorCode(1_040_750_450, "eDHR 统一变更缺少签核证据");
     ErrorCode PRO_EDHR_UNIFIED_CHANGE_IDEMPOTENCY_KEY_REQUIRED =
-            new ErrorCode(1_040_750_451, "eDHR 统一变更缺少幂等键");
+            new ErrorCode(1_040_750_451, "本次统一变更提交的校验信息不完整，请刷新页面后重试");
     ErrorCode PRO_EDHR_UNIFIED_CHANGE_OVERWRITE_FORBIDDEN =
             new ErrorCode(1_040_750_452, "eDHR 统一变更禁止覆盖当前历史版本");
     ErrorCode PRO_EDHR_UNIFIED_CHANGE_STATUS_INVALID =
@@ -189,25 +189,25 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
     ErrorCode PRO_EDHR_NONCONFORMANCE_REVIEW_FROZEN_ACTION_LOCKED =
             new ErrorCode(1_040_750_474, "当前批次存在不合格评审冻结，禁止{}：{}");
     ErrorCode PRO_EDHR_DEVIATION_BATCH_NOT_EXISTS =
-            new ErrorCode(1_040_750_475, "偏差关联的正式批记录不存在或不属于当前租户：batchExecutionId={}");
+            new ErrorCode(1_040_750_475, "偏差关联的正式批记录不存在或不属于当前租户");
     ErrorCode PRO_EDHR_DEVIATION_BATCH_MARKET_RELEASED =
-            new ErrorCode(1_040_750_476, "上市放行后不能新增偏差：batchExecutionId={}");
+            new ErrorCode(1_040_750_476, "上市放行后不能新增偏差");
     ErrorCode PRO_EDHR_DEVIATION_IDEMPOTENCY_CONFLICT =
-            new ErrorCode(1_040_750_477, "偏差发起幂等键已用于不同请求：idempotencyKey={}");
+            new ErrorCode(1_040_750_477, "本次偏差发起与此前提交的内容不一致，请刷新后核对");
     ErrorCode PRO_EDHR_DEVIATION_IDEMPOTENCY_KEY_REQUIRED =
-            new ErrorCode(1_040_750_478, "偏差发起必须提供幂等键");
+            new ErrorCode(1_040_750_478, "本次偏差发起提交的校验信息不完整，请刷新页面后重试");
     ErrorCode PRO_EDHR_DEVIATION_SEQUENCE_ALLOCATION_FAILED =
-            new ErrorCode(1_040_750_479, "偏差编号序列分配失败：tenantId={}，yearMonth={}");
+            new ErrorCode(1_040_750_479, "偏差编号序列分配失败");
     ErrorCode PRO_EDHR_DEVIATION_INITIATOR_REQUIRED =
             new ErrorCode(1_040_750_480, "偏差发起缺少当前登录用户身份");
     ErrorCode PRO_EDHR_DEVIATION_MARKET_RELEASE_BLOCKED =
-            new ErrorCode(1_040_750_481, "批记录存在未关闭偏差，禁止上市放行：batchExecutionId={}");
+            new ErrorCode(1_040_750_481, "批记录存在未关闭偏差，禁止上市放行");
     ErrorCode PRO_EDHR_DEVIATION_LEVEL_INVALID =
-            new ErrorCode(1_040_750_482, "偏差等级无效，只允许 NORMAL 或 CRITICAL");
+            new ErrorCode(1_040_750_482, "偏差等级无效，请选择普通偏差或重大（关键）偏差");
     ErrorCode PRO_EDHR_DEVIATION_CATEGORY_INVALID =
             new ErrorCode(1_040_750_483, "偏差类别缺失或包含不支持的类别编码");
     ErrorCode PRO_EDHR_DEVIATION_REQUIRED_CONTENT_MISSING =
-            new ErrorCode(1_040_750_484, "偏差说明、等级依据或幂等键不能为空");
+            new ErrorCode(1_040_750_484, "偏差说明或等级判定依据未填写，或提交校验信息不完整，请补齐填写内容并刷新后重试");
     ErrorCode PRO_EDHR_DEVIATION_CREATE_FAILED =
             new ErrorCode(1_040_750_485, "偏差记录持久化失败");
     ErrorCode PRO_EDHR_DEVIATION_SIGNATURE_REQUIRED =
@@ -221,23 +221,23 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
     ErrorCode PRO_EDHR_NONCONFORMANCE_REVIEW_DEVIATION_NOT_OPEN =
             new ErrorCode(1_040_750_508, "所选偏差已关闭或已关联不合格评审");
     ErrorCode PRO_EDHR_NONCONFORMANCE_REVIEW_DEVIATION_IDEMPOTENCY_CONFLICT =
-            new ErrorCode(1_040_750_509, "关键偏差转审幂等键与请求载荷冲突");
+            new ErrorCode(1_040_750_509, "本次关键偏差转审与此前提交的内容不一致，请刷新后核对");
     ErrorCode PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS =
-            new ErrorCode(1_040_750_493, "偏差处理记录不存在：deviationId={}");
+            new ErrorCode(1_040_750_493, "偏差处理记录不存在");
     ErrorCode PRO_EDHR_DEVIATION_HANDLING_CLOSED =
-            new ErrorCode(1_040_750_494, "偏差已关闭，处理记录只读：deviationId={}");
+            new ErrorCode(1_040_750_494, "偏差已关闭，处理记录只读");
     ErrorCode PRO_EDHR_DEVIATION_HANDLING_VERSION_CONFLICT =
-            new ErrorCode(1_040_750_495, "偏差处理记录已被修改，请刷新后重试：deviationId={}");
+            new ErrorCode(1_040_750_495, "偏差处理记录已被修改，请刷新后重试");
     ErrorCode PRO_EDHR_DEVIATION_HANDLING_REVISION_REASON_REQUIRED =
-            new ErrorCode(1_040_750_504, "修改偏差处理记录必须填写修订原因：deviationId={}");
+            new ErrorCode(1_040_750_504, "修改偏差处理记录必须填写修订原因");
     ErrorCode PRO_EDHR_DEVIATION_HANDLING_REQUIRED =
-            new ErrorCode(1_040_750_496, "偏差处理记录缺少必填调查、处置或验证内容：deviationId={}");
+            new ErrorCode(1_040_750_496, "偏差处理记录缺少必填调查、处置或验证内容：{}");
     ErrorCode PRO_EDHR_DEVIATION_HANDLING_SIGNATURE_REQUIRED =
-            new ErrorCode(1_040_750_497, "偏差处理缺少有效电子签名：{}，deviationId={}");
+            new ErrorCode(1_040_750_497, "偏差处理缺少有效电子签名：{}");
     ErrorCode PRO_EDHR_DEVIATION_HANDLING_NODE_INVALID =
             new ErrorCode(1_040_750_498, "偏差处理签名节点无效：{}");
     ErrorCode PRO_EDHR_DEVIATION_HANDLING_CLOSE_FAILED =
-            new ErrorCode(1_040_750_499, "偏差常规关闭失败：deviationId={}");
+            new ErrorCode(1_040_750_499, "偏差常规关闭失败");
     ErrorCode PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED =
             new ErrorCode(1_040_750_500, "当前用户无权执行偏差处理动作：{}");
     ErrorCode PRO_EDHR_NONCONFORMANCE_REVIEW_WORK_ORDER_STATE_REQUIRED =

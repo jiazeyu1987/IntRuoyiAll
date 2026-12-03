@@ -30,7 +30,7 @@ const provideViteEnv = (context) => {
   return (source) => ts.visitNode(source, visit)
 }
 
-function session({ visitTenant = true, authenticatedCache = true, refreshPayload, holdRefresh = false,
+function session({ visitTenant = true, authenticatedCache = true, refreshPayload, refreshError, holdRefresh = false,
   randomSource = { getRandomValues: values => require('node:crypto').webcrypto.getRandomValues(values) } } = {}) {
   const values = new Map()
   const mutations = []
@@ -56,6 +56,7 @@ function session({ visitTenant = true, authenticatedCache = true, refreshPayload
       refreshCalls.push({ tenant: config.headers.get('tenant-id') })
       refreshStarted.resolve()
       if (holdRefresh) await refreshGate.promise
+      if (refreshError) throw refreshError
       return response(config, refreshPayload === undefined ? { code: 0, data: newTokens } : refreshPayload)
     }
   })
@@ -83,9 +84,10 @@ function session({ visitTenant = true, authenticatedCache = true, refreshPayload
     pathname: '/dcc/controlled-file/view',
     search: '?id=186'
   }
-  const notice = () => { throw new Error('unexpected toast/notification in refresh branch') }
+  const notice = message => prompts.push({ message })
   const modules = new Map()
   const sourceFiles = {
+    '@/utils/serviceAvailability': 'src/utils/serviceAvailability.ts',
     '@/hooks/web/useCache': 'src/hooks/web/useCache.ts',
     '@/utils/auth': 'src/utils/auth.ts',
     '@/utils/uuid': 'src/utils/uuid.ts',
@@ -332,4 +334,35 @@ test('successful refresh never fabricates absent user identity or permissions', 
   await h.request()
   assertNewTokenPair(h)
   for (const key of h.protectedKeys) assert.equal(h.cache.get(key), undefined)
+})
+
+for (const [name, options] of [
+  ['network disconnect', { refreshError: new axios.AxiosError('Network Error', 'ERR_NETWORK') }],
+  ['timeout', { refreshError: new axios.AxiosError('timeout', 'ECONNABORTED') }],
+  ['gateway unavailable', { refreshError: new axios.AxiosError('unavailable', 'ERR_BAD_RESPONSE', null, null, { status: 502 }) }],
+  ['server startup failure', { refreshPayload: { code: 500, msg: 'starting' } }]
+]) {
+  test(`${name} preserves credentials and rejects all queued calls without replay`, async () => {
+    const h = session({ ...options, holdRefresh: true })
+    const results = Promise.allSettled([h.request('first'), h.request('second')])
+    await h.refreshStarted.promise
+    await flush()
+    h.refreshGate.resolve()
+    assert.deepEqual((await results).map(x => x.status), ['rejected', 'rejected'])
+    assert.equal(h.businessCalls.length, 2)
+    assert.equal(h.refreshCalls.length, 1)
+    assert.equal(h.auth.getAccessToken(), oldTokens.accessToken)
+    assert.equal(h.auth.getRefreshToken(), oldTokens.refreshToken)
+    assertPreservedIdentity(h)
+    assert.equal(h.location.href, 'https://session-fixture.invalid/dcc/controlled-file/view?id=186')
+    // A later request is allowed to proceed; no refresh lock or pending queue remains.
+    assert.equal((await h.request('first')).code, 0)
+  })
+}
+
+test('confirmed expired refresh token still clears the session', async () => {
+  const h = session({ refreshPayload: { code: 401, msg: '刷新令牌已过期' } })
+  await assert.rejects(h.request())
+  assert.equal(h.auth.getAccessToken(), undefined)
+  assert.equal(h.auth.getRefreshToken(), undefined)
 })

@@ -210,7 +210,7 @@ public class MesProcessPoolProductionReportRevisionLogService {
                 || StrUtil.isBlank(revision.getChangeReason()) || revision.getServerRevisionTime() == null
                 || revision.getRevisionSignatureId() == null || revision.getRevisionSignatureId() <= 0
                 || revision.getRevisionSignatureUserId() == null || revision.getRevisionSignatureUserId() <= 0
-                || !Objects.equals(revision.getRevisionSignatureUserId(), revision.getModifiedByUserId())) {
+                || revision.getModifiedByUserId() == null || revision.getModifiedByUserId() <= 0) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "revisionLog.auditEvidence");
         }
         if (diffs == null || diffs.isEmpty()) {
@@ -266,6 +266,22 @@ public class MesProcessPoolProductionReportRevisionLogService {
                     || !Objects.equals(actorId.longValue(), revision.getRevisionSignatureUserId())
                     || actorName == null || StrUtil.isBlank(actorName.asText())) {
                 throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "revisionSignatureSnapshot.actor");
+            }
+            if (snapshot.has("operatorId")) {
+                JsonNode operatorId = snapshot.get("operatorId"), operatorName = snapshot.get("operatorName");
+                JsonNode after = JsonUtils.parseTree(revision.getAfterPayload());
+                if (!operatorId.isIntegralNumber() || !Objects.equals(operatorId.longValue(),revision.getModifiedByUserId())
+                        || operatorName == null || StrUtil.isBlank(operatorName.asText())
+                        || !after.path("productionCorrectionOperatorId").isIntegralNumber()
+                        || after.path("productionCorrectionOperatorId").longValue() != operatorId.longValue()
+                        || !after.path("productionCorrectionSignerId").isIntegralNumber()
+                        || !Objects.equals(after.path("productionCorrectionSignerId").longValue(), revision.getRevisionSignatureUserId())) {
+                    throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "revisionSignatureSnapshot.operator");
+                }
+                return operatorName.asText().trim() + "（" + actorName.asText().trim() + "确认签名）";
+            }
+            if (!Objects.equals(revision.getRevisionSignatureUserId(),revision.getModifiedByUserId())) {
+                throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "revisionSignatureSnapshot.operator");
             }
             return actorName.asText().trim();
         } catch (RuntimeException ex) {

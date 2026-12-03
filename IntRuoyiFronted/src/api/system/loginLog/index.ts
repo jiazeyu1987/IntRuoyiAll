@@ -11,6 +11,9 @@ export interface LoginLogVO {
   status: number
   userIp: string
   userAgent: string
+  operatingSystem: string
+  browserName: string
+  browserVersion: string
   createTime: Date
 }
 

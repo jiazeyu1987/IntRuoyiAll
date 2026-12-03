@@ -756,7 +756,7 @@ const resolveCertificateIdForDetail = async () => {
   if (version !== detailLoadVersion) return ''
   const resolvedCertificateId = parsePositiveRouteQueryId(status.certificateId)
   if (!resolvedCertificateId) {
-    routeIdentityError.value = '注册证访问申请缺少正式注册证身份，无法加载详情'
+    routeIdentityError.value = '该访问申请未关联有效注册证，无法加载详情，请重新打开申请；仍有问题时请联系管理员。'
     return ''
   }
   accessRequestCertificateId.value = resolvedCertificateId

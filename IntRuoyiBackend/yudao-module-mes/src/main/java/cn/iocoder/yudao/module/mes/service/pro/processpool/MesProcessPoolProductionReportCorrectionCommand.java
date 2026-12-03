@@ -12,6 +12,7 @@ public class MesProcessPoolProductionReportCorrectionCommand {
 
     private Long eventId;
     private Long expectedRevisionId;
+    private Long expectedRejectedReviewId;
     private String expectedPayloadHash;
     private Long actorUserId;
     private BigDecimal outputQuantity;

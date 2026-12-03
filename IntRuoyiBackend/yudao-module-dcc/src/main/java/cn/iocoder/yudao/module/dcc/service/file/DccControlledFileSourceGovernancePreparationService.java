@@ -33,6 +33,8 @@ import static cn.iocoder.yudao.module.dcc.service.file.DccControlledFileSourceGo
 @Service
 public class DccControlledFileSourceGovernancePreparationService {
 
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(DccControlledFileSourceGovernancePreparationService.class);
+
     @Resource
     private DccControlledFileMapper controlledFileMapper;
     @Resource
@@ -128,8 +130,9 @@ public class DccControlledFileSourceGovernancePreparationService {
                     sourceFileId, snapshotMaxControlledFileId);
             List<DccControlledFileDO> groupCandidates = loadTenantGroup(tenantId, candidate, references);
             if (groupCandidates.size() > batchSize) {
-                throw exception(CONTROLLED_FILE_SOURCE_GOVERNANCE_BATCH_SIZE_SPLITS_GROUP,
-                        "source:" + sourceFileId);
+                LOG.warn("Source governance batch cannot fit whole group: context={}, batchSize={}, processed={}, groupSize={}",
+                        sourceFileId, batchSize, 0, groupCandidates.size());
+                throw exception(CONTROLLED_FILE_SOURCE_GOVERNANCE_BATCH_SIZE_SPLITS_GROUP);
             }
             if (!result.isEmpty() && result.size() + groupCandidates.size() > batchSize) {
                 break;

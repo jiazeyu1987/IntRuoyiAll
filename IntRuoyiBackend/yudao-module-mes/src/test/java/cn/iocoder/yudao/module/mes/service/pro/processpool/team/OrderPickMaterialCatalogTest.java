@@ -34,6 +34,8 @@ class OrderPickMaterialCatalogTest {
                 .productionConfigSnapshotJson(json).productionConfigSnapshotSha256(DigestUtil.sha256Hex(json)).build();
     }
     @BeforeEach void setup() {
+        org.springframework.test.util.ReflectionTestUtils.setField(catalog, "registrations",
+            mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.OrderMaterialRegistrationMapper.class));
         when(works.selectById(9L)).thenReturn(MesProWorkOrderDO.builder().id(9L).code("MO-9").build());
         when(lists.selectListByProductionOrderNo("MO-9")).thenReturn(List.of());
         when(picks.selectListByProductionOrderNo("MO-9")).thenReturn(List.of());
@@ -41,6 +43,28 @@ class OrderPickMaterialCatalogTest {
         for (long id : List.of(11L,12L)) when(items.selectById(id)).thenReturn(MesMdItemDO.builder().id(id).code("M"+id).name("物料"+id).unitMeasureId(30L).build());
         when(units.selectById(30L)).thenReturn(MesMdUnitMeasureDO.builder().id(30L).name("件").build());
     }
+    @Test void confirmedManualListOnlyExposesWarehouseMaterialsToPicking() {
+        var registrations = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.OrderMaterialRegistrationMapper.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(catalog, "registrations", registrations);
+        var raw = new OrderPickMaterialCatalog.Material(11L,"M11","原料",null,"件",List.of());
+        var wip = new OrderPickMaterialCatalog.Material(12L,"M12","半成品",null,"件",List.of());
+        var selection = new OrderMaterialRegistrationService.Selection(1,"MES-BOM-1","MO-9",1L,java.time.LocalDateTime.now(),"登记",List.of(
+            new OrderMaterialRegistrationService.Line(1L,raw,"ISSUE",java.math.BigDecimal.TEN),
+            new OrderMaterialRegistrationService.Line(2L,wip,"TRANSFER",null)));
+        when(registrations.latest(order.getTenantId(),7L)).thenReturn(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(selection));
+        assertEquals(List.of(raw),catalog.list(order));
+        verifyNoInteractions(lists,picks,processes);
+    }
+
+    @Test void manualProductionListUsesOnlyFrozenInputsWithoutReadingErpDocuments() {
+        when(lists.selectListByProductionOrderNo("MO-9")).thenThrow(new IllegalStateException("ERP unavailable"));
+        when(picks.selectListByProductionOrderNo("MO-9")).thenThrow(new IllegalStateException("ERP unavailable"));
+        var result = catalog.frozenInputs(order);
+        assertEquals(List.of("M11", "M12"), result.stream().map(OrderPickMaterialCatalog.Material::code).toList());
+        assertEquals(List.of("工序1", "工序2"), result.get(0).processes().stream().map(OrderPickMaterialCatalog.Process::name).toList());
+        verifyNoInteractions(lists, picks);
+    }
+
     @Test void frozenInputsAreMergedAndRemainSelectableWhenAlsoProducedByTheRoute() {
         var result = catalog.list(order);
         assertEquals(2,result.size());

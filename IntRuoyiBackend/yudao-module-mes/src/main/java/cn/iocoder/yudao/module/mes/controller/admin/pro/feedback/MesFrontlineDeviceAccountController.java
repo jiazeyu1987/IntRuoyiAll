@@ -232,6 +232,20 @@ public class MesFrontlineDeviceAccountController {
                 .toList());
     }
 
+    @PostMapping("/pqc/daily-first")
+    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
+    public CommonResult<Boolean> createDailyFirst(@RequestParam("taskId") Long taskId) {
+        pqcContextService.createDailyFirst(getLoginUserId(), taskId);
+        return success(true);
+    }
+
+    @GetMapping("/pqc/sampling-preview")
+    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:query') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
+    public CommonResult<java.util.Map<String, cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence>>
+            previewSampling(@RequestParam("taskId") Long taskId, @RequestParam("total") long total) {
+        return success(pqcContextService.previewInspectionSampling(taskId, total));
+    }
+
     @PostMapping("/pqc/patrol-round")
     @Operation(summary = "新建一次巡检，按订单连续编号")
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
@@ -318,6 +332,8 @@ public class MesFrontlineDeviceAccountController {
                         .businessDate(reqVO.getBusinessDate())
                         .shiftCode(reqVO.getShiftCode())
                         .roundNo(reqVO.getRoundNo())
+                        .inspectionTotal(reqVO.getInspectionTotal())
+                        .quantitySourceEventId(reqVO.getQuantitySourceEventId())
                         .actualInspectionQuantity(reqVO.getActualInspectionQuantity())
                         .actualEmployeeId(reqVO.getActualEmployeeId())
                         .signaturePassword(reqVO.getSignaturePassword())

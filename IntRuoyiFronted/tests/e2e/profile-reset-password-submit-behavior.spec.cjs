@@ -94,6 +94,7 @@ function mount({ realTransport = false } = {}) {
     // Only external/UI/auth dependencies are replaced. Axios creation, interceptor
     // registration/execution and both production wrappers execute their real code.
     productionService = evaluate(source('src/config/axios/service.ts').replaceAll('import.meta.env', '__testEnv'), {
+      '@/utils/serviceAvailability': evaluate(source('src/utils/serviceAvailability.ts'), { 'element-plus': {} }),
       axios,
       'element-plus': notices,
       qs: require('qs'),

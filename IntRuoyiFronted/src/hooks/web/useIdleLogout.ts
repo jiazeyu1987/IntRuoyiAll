@@ -1,3 +1,4 @@
+import { isServiceUnavailable, showServiceUnavailable } from '@/utils/serviceAvailability'
 import { ElMessage } from 'element-plus'
 import * as ConfigApi from '@/api/infra/config'
 import { useTagsViewStore } from '@/store/modules/tagsView'
@@ -93,6 +94,12 @@ export const useIdleLogout = () => {
 
   const handleIdleLogoutConfigError = async (error: unknown) => {
     console.error('Idle logout configuration is unavailable.', error)
+    if (isServiceUnavailable(error)) {
+      clearTimer()
+      idleTimeoutMs = null
+      showServiceUnavailable()
+      return
+    }
     ElMessage.error('登录空闲退出配置无效，请联系管理员')
     await handleLogout({ rethrowLogoutError: false })
   }

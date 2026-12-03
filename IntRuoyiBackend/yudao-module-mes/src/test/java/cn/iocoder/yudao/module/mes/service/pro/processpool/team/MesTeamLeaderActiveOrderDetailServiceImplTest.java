@@ -2233,7 +2233,7 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
     void activeOrderDetailExposesCurrentStatusForReleaseApplication() {
         when(activeOrderMapper.selectById(8101L)).thenReturn(MesProcessPoolActiveOrderDO.builder()
                 .id(8101L).leaderUserId(3001L).workOrderId(9001L).routeId(9201L).activeStatus("ACTIVE")
-                .udiControlDocumentNo("UDI-TEST-20260924-001/V1").build());
+                .build());
         when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
                 row(9101L, 5001L, 6001L, "粗洗", "100", null, null, null, null, null)));
         when(processMaterialService.listFrozenMaterials(8101L, 9201L, 5001L, 6001L)).thenReturn(List.of());
@@ -2250,7 +2250,6 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
 
         assertEquals(MesReleaseFlowStatus.MANAGER_RELEASE_PENDING, detail.getActiveOrderStatus().getStatus());
         assertEquals("待上市放行", detail.getActiveOrderStatus().getStatusLabel());
-        assertEquals("UDI-TEST-20260924-001/V1", detail.getUdiControlDocumentNo());
     }
 
     @Test

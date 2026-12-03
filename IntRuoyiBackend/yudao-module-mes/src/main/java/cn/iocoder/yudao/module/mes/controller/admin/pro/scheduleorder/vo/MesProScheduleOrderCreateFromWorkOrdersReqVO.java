@@ -15,7 +15,7 @@ public class MesProScheduleOrderCreateFromWorkOrdersReqVO {
     @NotEmpty(message = "生产工单不能为空")
     private List<Long> workOrderIds;
 
-    @Schema(description = "承诺交期")
+    @Schema(description = "承诺交期，可在入池后维护；未填写时保持为空")
     private LocalDate promiseDate;
 
 }

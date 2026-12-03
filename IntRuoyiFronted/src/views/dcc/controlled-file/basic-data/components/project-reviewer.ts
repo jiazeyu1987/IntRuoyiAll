@@ -22,7 +22,7 @@ const validIdentity = (value: unknown): value is string | number => {
 }
 
 export const reviewerIdentity = (value: unknown): string => {
-  if (!validIdentity(value)) throw new Error('审核账号身份无效')
+  if (!validIdentity(value)) throw new Error('审核账号关联信息无效，请重新选择审核账号。')
   return String(value)
 }
 
@@ -63,14 +63,14 @@ export const projectRequestContract = (row: Pick<DccProjectProductCreateRespVO,
     return 'DIRECT_CREATE_V1'
   }
   if (row.reviewContract == null) {
-    if (row.reviewerRoleId != null || row.reviewerRoleCode != null) throw new Error('历史项目申请包含不完整的角色审核合同')
+    if (row.reviewerRoleId != null || row.reviewerRoleCode != null) throw new Error('历史项目申请的角色审核规则不完整，请联系管理员检查审核配置。')
     return 'LEGACY'
   }
   if (row.reviewContract !== 'ROLE_SINGLE_REVIEW_V1' || row.reviewerRoleCode !== 'dcc_project_reviewer'
     || typeof row.reviewerRoleId !== 'string' || !validIdentity(row.reviewerRoleId) || typeof row.canReview !== 'boolean'
     || row.configuredReviewerUserId != null || row.configuredReviewerUsername != null || row.configuredReviewerNickname != null
     || !['PENDING_REVIEW', 'WRITING', 'COMPLETED', 'REJECTED'].includes(row.status)
-    || (row.status !== 'PENDING_REVIEW' && row.canReview)) throw new Error('项目申请的正式角色审核合同缺失或不一致')
+    || (row.status !== 'PENDING_REVIEW' && row.canReview)) throw new Error('项目申请的角色审核规则缺失或不一致，请联系管理员检查审核配置。')
   return 'ROLE_SINGLE_REVIEW_V1'
 }
 

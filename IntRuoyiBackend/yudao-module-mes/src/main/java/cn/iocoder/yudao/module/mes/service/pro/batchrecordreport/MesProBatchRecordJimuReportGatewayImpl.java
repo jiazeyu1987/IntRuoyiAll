@@ -29,6 +29,8 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 @Component
 public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecordJimuReportGateway {
 
+    private static final org.slf4j.Logger COPY_LOG = org.slf4j.LoggerFactory.getLogger(MesProBatchRecordJimuReportGatewayImpl.class);
+
     private static final String FORM_TEMPLATE_REPORT_PREFIX = "FORMTPL:";
 
     static final String FILL_FORM_PREVIEW_CSS = """
@@ -436,7 +438,7 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
         String sheetLayoutJson = StrUtil.trim(templateSchema.getString("sheetLayoutJson"));
         if (StrUtil.isBlank(sheetLayoutJson)) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_JSON_INVALID,
-                    reportId + " missing sheetLayoutJson");
+                    "表单模板未配置表格布局");
         }
         return normalizeFormTemplateDesignerJson(parseJsonObject(sheetLayoutJson, reportId), reportId).toJSONString();
     }
@@ -452,7 +454,7 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
     private JSONObject normalizeFormTemplateDesignerJson(JSONObject designerRoot, String reportId) {
         if (!(designerRoot.get("rows") instanceof JSONObject)) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_JSON_INVALID,
-                    reportId + " missing rows");
+                    "表单布局缺少行配置");
         }
         if (!(designerRoot.get("cols") instanceof JSONObject)) {
             designerRoot.put("cols", new JSONObject(true));
@@ -463,18 +465,21 @@ public class MesProBatchRecordJimuReportGatewayImpl implements MesProBatchRecord
     private JSONObject parseJsonObject(String jsonStr, String reportId) {
         if (StrUtil.isBlank(jsonStr)) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_JSON_INVALID,
-                    reportId + " blank json");
+                    "表单配置内容为空");
         }
         try {
             JSONObject root = JSON.parseObject(jsonStr);
             if (root == null) {
                 throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_JSON_INVALID,
-                        reportId + " empty json");
+                        "表单配置未包含有效内容");
             }
             return root;
+        } catch (cn.iocoder.yudao.framework.common.exception.ServiceException ex) {
+            throw ex;
         } catch (RuntimeException ex) {
+            COPY_LOG.warn("Invalid form template configuration, reportId={}", reportId, ex);
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_JSON_INVALID,
-                    reportId + " " + ex.getMessage());
+                    "表单配置格式错误或内容不完整");
         }
     }
 

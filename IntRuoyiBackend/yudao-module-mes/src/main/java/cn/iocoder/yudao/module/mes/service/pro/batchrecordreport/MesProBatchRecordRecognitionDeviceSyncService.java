@@ -284,12 +284,12 @@ public class MesProBatchRecordRecognitionDeviceSyncService {
         }
         if (matches.size() != 1) {
             throw exception(PRO_BATCH_RECORD_REPORT_TOTAL_RECOGNITION_JSON_INVALID,
-                    "JSON 设备必须匹配唯一现有设备：" + code + "，当前数量=" + matches.size());
+                    "识别结果中的设备必须唯一匹配已有设备：" + code + "，当前数量=" + matches.size());
         }
         MesProcessPoolTeamDeviceDO device = matches.get(0);
         if (!Boolean.TRUE.equals(device.getEnabled()) || !"ENABLED".equals(device.getDeviceStatus())) {
             throw exception(PRO_BATCH_RECORD_REPORT_TOTAL_RECOGNITION_JSON_INVALID,
-                    "JSON 设备不是启用状态：" + code);
+                    "识别结果中的设备尚未启用：" + code);
         }
         return device.getId();
     }

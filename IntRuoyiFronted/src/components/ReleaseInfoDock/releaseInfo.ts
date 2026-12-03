@@ -5,27 +5,34 @@ export interface ReleaseInfo {
 
 /** A successful HTML response is not release metadata (for example an SPA index page). */
 export const readReleaseInfo = async (response: Response): Promise<ReleaseInfo> => {
-  if (!response.ok) throw new Error(`release-info.json HTTP ${response.status}`)
+  if (!response.ok) {
+    console.error('Release metadata request failed', { status: response.status, url: response.url })
+    throw new Error('版本信息请求未成功，请刷新页面；仍无法读取时请联系管理员检查发布服务。')
+  }
   const contentType = response.headers.get('content-type') || ''
   if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
-    throw new Error(`release-info.json 返回类型为 ${contentType || '未提供'}，应为 application/json，请检查版本文件及静态资源路由。`)
+    console.error('Unexpected release metadata content type', { contentType, url: response.url })
+    throw new Error('服务返回的内容不是版本信息，请联系管理员检查发布内容和访问配置。')
   }
   let value: unknown
   try {
     value = await response.json()
-  } catch {
-    throw new Error('release-info.json 内容不是有效 JSON，请检查发布包中的版本文件。')
+  } catch (error) {
+    console.error('Release metadata parsing failed', error)
+    throw new Error('版本信息内容格式错误，请联系管理员检查发布包。')
   }
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
       !('releaseTag' in value) || typeof value.releaseTag !== 'string' || !value.releaseTag.trim()) {
-    throw new Error('release-info.json 缺少有效 releaseTag，无法确认运行版本。')
+    console.error('Release metadata has no valid releaseTag', value)
+    throw new Error('版本信息缺少有效的发布版本，无法确认当前运行版本，请联系管理员。')
   }
   if ('changeSet' in value && value.changeSet !== undefined) {
     const changes = value.changeSet
     if (!changes || typeof changes !== 'object' || Array.isArray(changes) ||
         ('gitChanges' in changes && changes.gitChanges !== undefined &&
           (!Array.isArray(changes.gitChanges) || changes.gitChanges.some(item => typeof item !== 'string')))) {
-      throw new Error('release-info.json 的版本变化数据格式无效。')
+      console.error('Release metadata changeSet is invalid', changes)
+      throw new Error('版本变化说明格式错误，无法展示，请联系管理员检查发布内容。')
     }
   }
   return value as ReleaseInfo

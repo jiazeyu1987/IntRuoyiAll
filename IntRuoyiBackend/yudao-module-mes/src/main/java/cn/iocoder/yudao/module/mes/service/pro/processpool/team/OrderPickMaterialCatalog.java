@@ -31,7 +31,25 @@ public class OrderPickMaterialCatalog {
     public record Material(Long materialId, String code, String name, String specification, String unit,
                            List<Process> processes) {}
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.OrderMaterialRegistrationMapper registrations;
+
     public List<Material> list(MesProcessPoolActiveOrderDO order) {
+        var selection = OrderMaterialRegistrationService.read(registrations.latest(order.getTenantId(), order.getId()));
+        if (selection != null) {
+            var work = works.selectById(order.getWorkOrderId());
+            if (work == null || !Objects.equals(work.getCode(), selection.productionOrderNo()))
+                throw invalid("手工生产用料清单与工单不一致");
+            return selection.rows().stream().filter(row -> "ISSUE".equals(row.usage())).map(OrderMaterialRegistrationService.Line::material).toList();
+        }
+        return list(order, false);
+    }
+
+    public List<Material> frozenInputs(MesProcessPoolActiveOrderDO order) {
+        return list(order, true);
+    }
+
+    private List<Material> list(MesProcessPoolActiveOrderDO order, boolean frozenOnly) {
         var snapshots = processes.selectListByActiveOrderId(order.getId());
         if (snapshots.isEmpty()) throw invalid("工单缺少已确定的工序，请先确认工艺路线");
         Map<Long, List<Process>> inputs = new LinkedHashMap<>();
@@ -62,14 +80,14 @@ public class OrderPickMaterialCatalog {
             throw invalid("工单缺少生产订单编号");
         // Each source contributes materials independently; empty lists are legitimate, query failures propagate.
         Map<String, Material> merged = new LinkedHashMap<>();
-        for (var row : materialLists.selectListByProductionOrderNo(work.getCode())) {
+        for (var row : frozenOnly ? List.<cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO>of() : materialLists.selectListByProductionOrderNo(work.getCode())) {
             if (!Objects.equals(work.getCode(), row.getProductionOrderNo()))
                 throw invalid("生产用料清单与当前工单不一致");
             mergeOrderMaterial(merged, row.getChildMaterialCode(), row.getChildUnitName());
         }
         // Actual issued units take precedence over planning units; quantities are never converted.
         Map<String, Material> issued = new LinkedHashMap<>();
-        for (var row : pickItems.selectListByProductionOrderNo(work.getCode())) {
+        for (var row : frozenOnly ? List.<cn.iocoder.yudao.module.erp.dal.dataobject.production.kingdee.ErpKingdeeProductionPickListItemDO>of() : pickItems.selectListByProductionOrderNo(work.getCode())) {
             if (!Objects.equals(work.getCode(), row.getProductionOrderNo()))
                 throw invalid("领料明细与当前工单不一致");
             mergeOrderMaterial(issued, row.getMaterialNumber(), row.getUnitName());

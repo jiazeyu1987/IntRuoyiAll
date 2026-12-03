@@ -1772,7 +1772,7 @@
               {{ formatActiveOrderErpQuantity(row.erpFixedQuantitySnapshot) }}
             </template>
           </el-table-column>
-          <el-table-column label="生产进度（已批准数量折算）" prop="productionProgressPercent" min-width="200">
+          <el-table-column label="生产进度" prop="productionProgressPercent" min-width="200">
             <template #default="{ row }">
               <span data-team-leader-active-order-production-progress>
                 {{ row.readBlocked ? '未知' : formatActiveOrderProgressPercent(row.productionProgressPercent) }}
@@ -1877,7 +1877,8 @@
                     <el-dropdown-item
                       v-if="activeLeaderTab === 'PRODUCTION'"
                       v-hasPermi="['mes:pro-process-pool-team-leader:deviation-create']"
-                      :disabled="maintenanceSubmitting || activeOrderTestResetSubmitting || activeOrderSimulationSubmittingId !== undefined || activeOrderRebuildSubmittingId !== undefined"
+                      :disabled="!isOwnedActiveOrder(row) || maintenanceSubmitting || activeOrderTestResetSubmitting || activeOrderSimulationSubmittingId !== undefined || activeOrderRebuildSubmittingId !== undefined"
+                      :title="ownerOnlyActionReason(row)"
                       data-team-leader-active-order-deviation
                       @click="activeOrderDeviationTarget = row"
                     >
@@ -1885,51 +1886,27 @@
                     </el-dropdown-item>
                     <el-dropdown-item
                       :disabled="
+                        !isOwnedActiveOrder(row) ||
                         maintenanceSubmitting ||
                         activeOrderRebuildSubmittingId !== undefined ||
                         activeOrderTestResetSubmitting || activeOrderSimulationSubmittingId !== undefined
                       "
+                      :title="ownerOnlyActionReason(row)"
                       data-team-leader-remove-active-order
                       @click="handleRemoveActiveOrder(row)"
                     >
                       <Icon v-if="maintenanceSubmitting" icon="ep:loading" class="is-loading" />
                       移除
                     </el-dropdown-item>
-                    <el-dropdown-item
-                      :disabled="
-                        maintenanceSubmitting ||
-                        activeOrderRebuildSubmittingId !== undefined ||
-                        activeOrderTestResetSubmitting || activeOrderSimulationSubmittingId !== undefined
-                      "
-                      data-team-leader-rebuild-active-order
-                      @click="handleRebuildActiveOrder(row)"
-                    >
-                      <Icon v-if="activeOrderRebuildSubmittingId === row.id" icon="ep:loading" class="is-loading" />
-                      重建
-                    </el-dropdown-item>
-                    <el-dropdown-item
-                      v-hasPermi="['mes:pro-process-pool-team-leader:version-upgrade']"
-                      :disabled="
-                        maintenanceSubmitting ||
-                        row.activeStatus !== 'ACTIVE' ||
-                        activeOrderRebuildSubmittingId !== undefined ||
-                        activeOrderTestResetSubmitting || activeOrderSimulationSubmittingId !== undefined ||
-                        activeOrderVersionUpgradeSubmittingId !== undefined
-                      "
-                      title="按全部最新正式版本发起版本升级重启审批"
-                      data-team-leader-active-order-version-upgrade
-                      @click="handleActiveOrderVersionUpgrade(row)"
-                    >
-                      <Icon v-if="activeOrderVersionUpgradeSubmittingId === row.id" icon="ep:loading" class="is-loading" />
-                      升级
-                    </el-dropdown-item>
                     <el-dropdown-item class="app-test-button"
           v-if="testModeEnabled"
                       :disabled="
+                        !isOwnedActiveOrder(row) ||
                         maintenanceSubmitting ||
                         activeOrderRebuildSubmittingId !== undefined ||
                         activeOrderTestResetSubmitting || activeOrderSimulationSubmittingId !== undefined
                       "
+                      :title="ownerOnlyActionReason(row)"
                       data-team-leader-copy-latest-simulation-order
                       @click="handleCopyLatestSimulationActiveOrder(row)"
                     >
@@ -1939,10 +1916,12 @@
                     <el-dropdown-item class="app-test-button"
                       v-if="testModeEnabled && (row.simulated && row.simulationStage === 'LATEST_VERSION_COPY')"
                       :disabled="
+                        !isOwnedActiveOrder(row) ||
                         maintenanceSubmitting ||
                         activeOrderRebuildSubmittingId !== undefined ||
                         activeOrderTestResetSubmitting || activeOrderSimulationSubmittingId !== undefined
                       "
+                      :title="ownerOnlyActionReason(row)"
                       data-team-leader-cleanup-latest-simulation-order
                       @click="handleCleanupLatestSimulationActiveOrder(row)"
                     >
@@ -2014,9 +1993,10 @@
       class="mt-12px"
       title="完工及生产放行申请未完成"
       type="error"
-      :closable="false"
+      :closable="true"
       show-icon
       data-team-leader-active-order-release-error
+      @close="releaseApplicationErrorMessage = ''"
     >
       <p>{{ releaseApplicationErrorMessage }}</p>
     </el-alert>
@@ -2196,6 +2176,10 @@
             placeholder="请输入订单号、产品编码或产品名称"
             class="team-leader-workbench__full-control"
             popper-class="team-leader-workbench__active-order-candidate-popper"
+            :popper-options="{
+              strategy: 'fixed',
+              modifiers: [{ name: 'preventOverflow', options: { padding: 16, tether: false } }]
+            }"
             @change="handleActiveOrderCandidateChange"
             @clear="handleActiveOrderCandidateClear"
           >
@@ -2215,6 +2199,18 @@
               >
                 <span class="team-leader-workbench__active-order-candidate-code">
                   {{ candidate.workOrderCode }}
+                </span>
+                <span
+                  class="team-leader-workbench__active-order-candidate-project"
+                  :title="candidate.projectCode"
+                >
+                  {{ candidate.projectCode || '未提供项目代码' }}
+                </span>
+                <span
+                  class="team-leader-workbench__active-order-candidate-product"
+                  :title="candidate.productName"
+                >
+                  {{ candidate.productName || '未提供产品名称' }}
                 </span>
                 <span
                   v-if="candidate.candidateState === 'REUSABLE'"
@@ -4016,7 +4012,19 @@
             placeholder="请说明本次修改原因"
           />
         </el-form-item>
-        <el-form-item label="签名凭据" prop="signaturePassword">
+        <el-alert
+          v-if="correctionEvent && requiresOwnProductionReturnCorrection(correctionEvent)"
+          :title="`请原签名员工 ${correctionEvent.actualEmployeeUserName || ''} 确认下方修改差异，并验证本人签名。当前登录人仅负责整改操作。`"
+          type="info"
+          :closable="false"
+          show-icon
+        />
+        <el-table v-if="correctionEvent && requiresOwnProductionReturnCorrection(correctionEvent)" :data="correctionChangePreview" aria-label="本次整改修改差异">
+          <el-table-column prop="label" label="修改项目" />
+          <el-table-column prop="beforeValue" label="修改前" />
+          <el-table-column prop="afterValue" label="修改后" />
+        </el-table>
+        <el-form-item :label="correctionEvent && requiresOwnProductionReturnCorrection(correctionEvent) ? '原员工签名凭据' : '签名凭据'" prop="signaturePassword">
           <SignatureCredentialInput
             v-model="correctionForm.signaturePassword"
             data-production-report-correction-signature-password
@@ -4111,11 +4119,19 @@ import { requireExactJavaLong } from '@/utils/exactJavaLong'
 import { parseExactIntegerJson } from '@/utils/exactIntegerJson'
 import { isSystemPasswordStrong, SYSTEM_PASSWORD_MESSAGE } from '@/views/system/user/systemPasswordPolicy'
 import { checkPermi } from '@/utils/permission'
+import { useUserStore } from '@/store/modules/user'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import ActiveOrderWorkOrderDialog from './components/ActiveOrderWorkOrderDialog.vue'
 const activeOrderWorkOrderDialogRef = ref<InstanceType<typeof ActiveOrderWorkOrderDialog>>()
+const currentUser = useUserStore()
+const isOwnedActiveOrder = (row: TeamLeaderActiveOrderRespVO) =>
+  currentUser.getUser.id > 0 &&
+  row.leaderUserId != null &&
+  String(row.leaderUserId) === String(currentUser.getUser.id)
+const ownerOnlyActionReason = (row: TeamLeaderActiveOrderRespVO) =>
+  isOwnedActiveOrder(row) ? undefined : '此操作仅限订单所属生产组长办理'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import BatchSubmissionApprovalDialog from './components/BatchSubmissionApprovalDialog.vue'
@@ -5071,7 +5087,6 @@ const canCorrectSubmission = (row: ProcessPoolTimelineEventVO) =>
   checkPermi(['mes:pro-process-pool:event-revision:update']) &&
   route.query.handoffReadOnly !== '1' &&
   !isPqcFormHistoryTab.value &&
-  !requiresOwnProductionReturnCorrection(row) &&
   !row.released &&
   !(row.reportAllocations || []).some((allocation) => allocation.released) &&
   Boolean(row.id)
@@ -5656,6 +5671,14 @@ const correctionChangePreview = computed<ProductionReportCorrectionPreviewItem[]
       afterValue: String(row.value ?? '--')
     })
   }
+  if (changes.length === 0 && requiresOwnProductionReturnCorrection(event)) {
+    changes.push({
+      key: 'PRODUCTION_RETURN_RECONFIRMATION',
+      label: '原生产数据核对',
+      beforeValue: '已退回，原数据保持不变',
+      afterValue: '由原员工确认签名后重提'
+    })
+  }
   return changes
 })
 
@@ -5970,7 +5993,7 @@ const navigateActiveOrderSubmissionDetail = (
 const openActiveOrderSubmissionDetail = (row: TeamLeaderActiveOrderRespVO) => {
   const sourceActiveOrderId = parsePositiveRouteQueryId(row.id)
   if (!sourceActiveOrderId) {
-    throw new Error('活跃订单记录ID不能为空或不是有效的十进制整数')
+    throw new Error('活跃订单关联信息缺失或无效')
   }
   navigateActiveOrderSubmissionDetail(sourceActiveOrderId)
 }
@@ -6007,7 +6030,7 @@ const loadActiveOrderConflictDetail = async (activeOrderId: number) => {
 }
 
 const openActiveOrderConflictDrawer = async (row: TeamLeaderActiveOrderRespVO) => {
-  const activeOrderId = requirePositiveNumber(row.id, '活跃订单记录ID不能为空')
+  const activeOrderId = requirePositiveNumber(row.id, '未关联有效的活跃订单')
   activeOrderConflictSelectedOrder.value = row
   activeOrderConflictActiveOrderId.value = activeOrderId
   activeOrderConflictDrawerVisible.value = true
@@ -6017,7 +6040,7 @@ const openActiveOrderConflictDrawer = async (row: TeamLeaderActiveOrderRespVO) =
 const retryActiveOrderConflictDetail = async () => {
   const activeOrderId = requirePositiveNumber(
     activeOrderConflictActiveOrderId.value,
-    '活跃订单记录ID不能为空'
+    '未关联有效的活跃订单'
   )
   await loadActiveOrderConflictDetail(activeOrderId)
 }
@@ -6117,7 +6140,7 @@ const updatePqcInspectorStatus = async (row: TeamPqcPersonnelRespVO, enabled: bo
       }
     )
     await updatePqcPersonnelStatus({
-      scopeId: requirePositiveNumber(row.scopeId, 'PQC 人员关联ID不能为空'),
+      scopeId: requirePositiveNumber(row.scopeId, '未关联有效的 PQC 人员'),
       enabled
     })
     ElMessage.success(enabled ? 'PQC 检验员已启用' : 'PQC 检验员已禁用')
@@ -6157,7 +6180,7 @@ const deleteProductionPersonnel = async (row: TeamProductionEmployeeRespVO) => {
       '删除人员',
       { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' }
     )
-    await deleteTeamProductionEmployee(requirePositiveNumber(row.id, '生产人员档案ID不能为空'))
+    await deleteTeamProductionEmployee(requirePositiveNumber(row.id, '未关联有效的生产人员档案'))
     foldedProductionPersonnelIds.value.delete(String(row.id))
     ElMessage.success('人员已删除')
     await refreshProductionPersonnel()
@@ -6263,7 +6286,7 @@ const updateEmployeeDisplayName = async (row: TeamProductionEmployeeRespVO) => {
     })
     const displayName = String(result.value || '').trim()
     await updateTeamEmployeeDisplayNameRequest({
-      employeeProfileId: requirePositiveNumber(row.id, '生产人员档案ID不能为空'),
+      employeeProfileId: requirePositiveNumber(row.id, '未关联有效的生产人员档案'),
       displayName
     })
     ElMessage.success('显示名已修改')
@@ -6288,7 +6311,7 @@ const updateEmployeeStatus = async (row: TeamProductionEmployeeRespVO, enabled: 
       }
     )
     await updateTeamEmployeeStatusRequest({
-      employeeProfileId: requirePositiveNumber(row.id, '生产人员档案ID不能为空'),
+      employeeProfileId: requirePositiveNumber(row.id, '未关联有效的生产人员档案'),
       enabled
     })
     ElMessage.success(enabled ? '员工已启用' : '员工已禁用')
@@ -6308,7 +6331,7 @@ const resetTemporarySignaturePassword = async (row: TeamProductionEmployeeRespVO
       cancelButtonText: '取消'
     })
     await resetTemporaryTeamEmployeeSignaturePassword({
-      employeeProfileId: requirePositiveNumber(row.id, '生产人员档案ID不能为空'),
+      employeeProfileId: requirePositiveNumber(row.id, '未关联有效的生产人员档案'),
       signaturePassword: String(result.value || '')
     })
     ElMessage.success('临时凭据已设置，员工首次使用须更换')
@@ -6329,7 +6352,7 @@ const resetTemporarySignaturePin = async (row: TeamProductionEmployeeRespVO) => 
       cancelButtonText: '取消'
     })
     await resetTemporaryTeamEmployeeSignaturePin({
-      employeeProfileId: requirePositiveNumber(row.id, '生产人员档案ID不能为空'),
+      employeeProfileId: requirePositiveNumber(row.id, '未关联有效的生产人员档案'),
       signaturePin: result.value
     })
     ElMessage.success('PIN 码已重置，使用 PIN 签名时请使用新码')
@@ -7079,7 +7102,7 @@ const buildRoughWashParameterSavePayloads = (
           standardText: `清洗时间默认 ${cleaningTime} min`
         }
       default:
-        throw new Error(`不支持的清洗参数编码：${template.parameterCode}`)
+        throw new Error(`清洗参数“${template.parameterName}”尚未支持，请核对参数配置`)
     }
   })
 }
@@ -7870,7 +7893,7 @@ const resolveCorrectionMaterialNames = async (
       const material = await MdItemApi.getItem(item.materialId)
       const materialName = String(material?.name || '').trim()
       if (!materialName) {
-        throw new Error(`物料 ${item.materialId} 缺少真实物料名称，不能修改`)
+        throw new Error('所选物料缺少真实名称，不能修改，请核对物料主数据')
       }
       return { ...item, materialName }
     })
@@ -7897,7 +7920,7 @@ const enrichSubmissionMaterialNames = async (rows: ProcessPoolTimelineEventVO[])
   const resolvedEntries = uniqueMaterialRows.map((item) => {
     const materialName = String(materialNames[String(item.materialId)] || '').trim()
     if (!materialName) {
-      throw new Error(`物料 ${item.materialId} 缺少真实物料名称，不能展示报工明细`)
+      throw new Error('报工物料缺少真实名称，不能展示明细，请核对物料主数据')
     }
     return [String(item.materialId), materialName] as const
   })
@@ -9424,9 +9447,7 @@ const openCorrection = async (event: ProcessPoolTimelineEventVO) => {
       return
     }
     if (!canCorrectSubmission(event)) {
-      ElMessage.error(requiresOwnProductionReturnCorrection(event)
-        ? '已退回的正式员工报工须由原提交员工在本人退回待办中补正'
-        : isPqcSubmissionRow(event) ? 'PQC历史表单不能修改' : '当前报工不能修改')
+      ElMessage.error(isPqcSubmissionRow(event) ? 'PQC历史表单不能修改' : '当前报工不能修改')
       return
     }
     if (isPqcSubmissionRow(event)) {
@@ -9473,6 +9494,13 @@ const requireCorrectionAuditFields = () => {
 }
 
 const buildProductionCorrectionRequest = () => {
+  let expectedRejectedReviewId: string | undefined
+  if (correctionEvent.value && requiresOwnProductionReturnCorrection(correctionEvent.value)) {
+    const reviews = correctionEvent.value.expectedReviews?.filter(item =>
+      String(item.eventId) === String(correctionEvent.value?.id) && item.reviewStatus === 'REJECTED') || []
+    if (reviews.length !== 1) throw new Error('缺少唯一原退回轮次，请刷新后重新打开整改记录')
+    expectedRejectedReviewId = requireExactJavaLong(reviews[0].reviewId, '原退回轮次')
+  }
   const outputQuantity = Number(correctionForm.outputQuantity)
   if (!Number.isFinite(outputQuantity) || outputQuantity <= 0) {
     throw new Error('完成数量必须大于 0')
@@ -9486,6 +9514,7 @@ const buildProductionCorrectionRequest = () => {
   }
   return {
     eventId: requirePositiveNumber(correctionForm.eventId, '工序池提交事件编号不能为空'),
+    expectedRejectedReviewId,
     outputQuantity,
     materialDetails: correctionForm.materialDetails.map((item) => {
       const materialOutputQuantity = optionalCorrectionNumber(item.outputQuantity)
@@ -9642,7 +9671,7 @@ const openAbnormalDialog = (row: TeamLeaderActiveOrderRespVO) => {
     return
   }
   resetAbnormalForm()
-  abnormalForm.activeOrderId = requirePositiveNumber(row.id, '活跃订单ID不能为空')
+  abnormalForm.activeOrderId = requirePositiveNumber(row.id, '未关联有效的活跃订单')
   abnormalDialogVisible.value = true
 }
 
@@ -9651,7 +9680,7 @@ const submitAbnormal = async () => {
   const valid = await abnormalFormRef.value?.validate?.()
   if (valid === false) return
   if (activeOrderTestResetSubmitting.value) return
-  const activeOrderId = requirePositiveNumber(abnormalForm.activeOrderId, '活跃订单ID不能为空')
+  const activeOrderId = requirePositiveNumber(abnormalForm.activeOrderId, '未关联有效的活跃订单')
   abnormalSubmitting.value = true
   try {
     await loadActiveOrders()
@@ -9903,7 +9932,7 @@ const submitAddActiveOrder = async () => {
     })
     writeCompleted = true
     if (receipt.action === 'ADD') approvalInvalidation.publishEdhrSuccess(approvalEvent)
-    requirePositiveNumber(receipt.activeOrderId, '活跃订单提交回执缺少订单ID')
+    requirePositiveNumber(receipt.activeOrderId, '活跃订单提交回执未关联订单')
     const successMessage = activeOrderCommitSuccessMessage(receipt.action)
     ElMessage.success(successMessage)
     activeOrderAddDialogVisible.value = false
@@ -10204,7 +10233,7 @@ const handleRebuildActiveOrder = async (row: TeamLeaderActiveOrderRespVO) => {
   let writeCompleted = false
   try {
     const preview = await previewTeamLeaderActiveOrderRebuild(
-      requirePositiveNumber(row.id, '活跃订单记录ID不能为空')
+      requirePositiveNumber(row.id, '未关联有效的活跃订单')
     )
     if (preview.hasHistoricalRuntimeData || preview.releaseApplicationCount > 0) {
       throw new Error('已有报工记录、生产进度、PQC 检验结果或放行证据，禁止重建；历史记录必须保留。')
@@ -10217,7 +10246,7 @@ const handleRebuildActiveOrder = async (row: TeamLeaderActiveOrderRespVO) => {
     })
     if (!requireWritableHandoff()) return
     const result = await rebuildTeamLeaderActiveOrder({
-      activeOrderId: requirePositiveNumber(row.id, '活跃订单记录ID不能为空'),
+      activeOrderId: requirePositiveNumber(row.id, '未关联有效的活跃订单'),
       confirmDeleteHistoricalRuntimeData: false
     })
     writeCompleted = true
@@ -10244,7 +10273,7 @@ const handleActiveOrderVersionUpgrade = async (row: TeamLeaderActiveOrderRespVO)
   activeOrderVersionUpgradeSubmittingId.value = row.id
   try {
     const preview = await previewTeamLeaderActiveOrderVersionUpgrade(
-      requirePositiveNumber(row.id, '活跃订单记录ID不能为空')
+      requirePositiveNumber(row.id, '未关联有效的活跃订单')
     )
     activeOrderVersionUpgradePreview.value = preview
     activeOrderVersionUpgradeReason.value = ''
@@ -10269,7 +10298,7 @@ const submitActiveOrderVersionUpgrade = async () => {
   try {
     if (!requireWritableHandoff()) return
     const result = await submitTeamLeaderActiveOrderVersionUpgrade({
-      activeOrderId: requirePositiveNumber(preview.activeOrderId, '活跃订单记录ID不能为空'),
+      activeOrderId: requirePositiveNumber(preview.activeOrderId, '未关联有效的活跃订单'),
       idempotencyKey: `active-order-version-upgrade-${preview.activeOrderId}-${createSecureUuid()}`,
       upgradeReason: activeOrderVersionUpgradeReason.value.trim(),
       confirmRestartFromBeginning: activeOrderVersionUpgradeConfirmRestart.value
@@ -10298,7 +10327,7 @@ const handleCopyLatestSimulationActiveOrder = async (row: TeamLeaderActiveOrderR
       { type: 'warning', confirmButtonText: '确认复制', cancelButtonText: '取消' }
     )
     result = await copyLatestTeamLeaderSimulationActiveOrder({
-      sourceActiveOrderId: requirePositiveNumber(row.id, '来源活跃订单ID不能为空'),
+      sourceActiveOrderId: requirePositiveNumber(row.id, '未找到有效的来源活跃订单'),
       simulationRunId: createSimulationCopyRunId()
     })
     ElMessage.success(
@@ -10332,7 +10361,7 @@ const handleCleanupLatestSimulationActiveOrder = async (row: TeamLeaderActiveOrd
     )
     if (!requireWritableHandoff()) return
     await cleanupLatestTeamLeaderSimulationActiveOrder(
-      requirePositiveNumber(row.id, '测试活跃订单ID不能为空')
+      requirePositiveNumber(row.id, '未找到有效的测试活跃订单')
     )
     writeCompleted = true
     ElMessage.success('测试模拟订单已清理')
@@ -10364,7 +10393,7 @@ const handleSimulateStage1 = async (row: TeamLeaderActiveOrderRespVO) => {
       '确认P1双100',
       { type: 'warning', confirmButtonText: '开始模拟', cancelButtonText: '取消' }
     )
-    const activeOrderId = requirePositiveNumber(row.id, '活跃订单记录ID不能为空')
+    const activeOrderId = requirePositiveNumber(row.id, '未关联有效的活跃订单')
     if (!requireWritableHandoff()) return
     const result = await simulateStage1ActiveOrderCompletion({
       simulationRunId: `STAGE1-${Date.now()}`,
@@ -10397,7 +10426,7 @@ const handleGenerateStage1Forms = async (row: TeamLeaderActiveOrderRespVO) => {
     ElMessage.error('活跃订单版本缺失，无法安全执行P2生成')
     return
   }
-  const activeOrderId = requirePositiveNumber(row.id, '活跃订单记录ID不能为空')
+  const activeOrderId = requirePositiveNumber(row.id, '未关联有效的活跃订单')
   activeOrderSimulationSubmittingId.value = row.id
   let writeCompleted = false
   try {
@@ -10470,7 +10499,7 @@ const handlePushGeneratedPqcRelease = async (row: TeamLeaderActiveOrderRespVO) =
     )
     if (!requireWritableHandoff()) return
     const result = await pushGeneratedTeamLeaderActiveOrderRelease({
-      activeOrderId: requirePositiveNumber(row.id, '活跃订单记录ID不能为空'),
+      activeOrderId: requirePositiveNumber(row.id, '未关联有效的活跃订单'),
       idempotencyKey: getOrCreateActiveOrderReleaseIdempotencyKey(row),
       applyRemark: 'P3推送P2生成记录至PQC生产放行'
     })
@@ -10498,7 +10527,7 @@ const handleRecommendedActiveOrderConflictResolution = async () => {
     return
   }
 
-  const activeOrderId = requirePositiveNumber(row.id, '活跃订单记录ID不能为空')
+  const activeOrderId = requirePositiveNumber(row.id, '未关联有效的活跃订单')
   activeOrderConflictSubmitting.value = true
   activeOrderRebuildSubmittingId.value = row.id
   let writeCompletedPhase: 'NONE' | 'REBUILT' | 'SIMULATED' = 'NONE'
@@ -10548,7 +10577,7 @@ const handleRemoveActiveOrder = async (row: TeamLeaderActiveOrderRespVO) => {
   try {
     if (!requireWritableHandoff()) return
     await removeTeamLeaderActiveOrder({
-      activeOrderId: requirePositiveNumber(row.id, '活跃订单记录ID不能为空')
+      activeOrderId: requirePositiveNumber(row.id, '未关联有效的活跃订单')
     })
     writeCompleted = true
     ElMessage.success('活跃订单已移出')
@@ -10732,7 +10761,7 @@ const submitTeamDeviceStatus = async () => {
   maintenanceSubmitting.value = true
   try {
     await updateTeamDeviceStatus({
-      deviceId: requirePositiveNumber(teamDeviceStatusForm.deviceId, '设备ID不能为空'),
+      deviceId: requirePositiveNumber(teamDeviceStatusForm.deviceId, '未选择有效的设备'),
       deviceStatus: teamDeviceStatusForm.deviceStatus
     })
     ElMessage.success('设备状态已更新')
@@ -10747,7 +10776,7 @@ const submitProcessDefectReason = async () => {
   maintenanceSubmitting.value = true
   try {
     await saveTeamProcessDefectReason({
-      processId: requirePositiveNumber(defectReasonForm.processId, '工序ID不能为空'),
+      processId: requirePositiveNumber(defectReasonForm.processId, '未选择有效的工序'),
       reasonType: defectReasonForm.reasonType,
       reasonCode: defectReasonForm.reasonCode.trim(),
       reasonName: defectReasonForm.reasonName.trim()
@@ -11421,7 +11450,8 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
 }
 
 .team-leader-workbench__active-order-candidate {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1.5fr) auto;
   width: 100%;
   align-items: center;
   justify-content: space-between;
@@ -11435,12 +11465,12 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
 }
 
 .team-leader-workbench__active-order-candidate.is-blocked {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
+  row-gap: 4px;
 }
 
-.team-leader-workbench__active-order-candidate-code {
+.team-leader-workbench__active-order-candidate-code,
+.team-leader-workbench__active-order-candidate-project,
+.team-leader-workbench__active-order-candidate-product {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -11458,6 +11488,7 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
 }
 
 .team-leader-workbench__active-order-candidate-reason {
+  grid-column: 1 / -1;
   display: block;
   width: 100%;
   color: #94a3b8;
@@ -11468,7 +11499,7 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
 }
 
 :global(.team-leader-workbench__active-order-candidate-popper) {
-  width: min(520px, calc(100vw - 32px)) !important;
+  width: min(720px, calc(100vw - 32px)) !important;
   max-width: calc(100vw - 32px);
 }
 

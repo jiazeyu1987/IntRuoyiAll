@@ -399,6 +399,19 @@
         AND (review_log.tenant_id, review_log.event_id) IN (SELECT page_scope.tenant_id, page_scope.id FROM production_page page_scope)
     </sql>
 
+    <sql id="ProductionLeaderCorrectionIdentity">
+        review_event.event_type = 'PRODUCTION_SUBMIT'
+        AND JSON_UNQUOTE(JSON_EXTRACT(review_event.raw_payload, '$.signatureIdentityDomain')) = 'SYSTEM_USER'
+        AND correction.modified_by_user_id = ranked_review.leader_user_id
+        AND correction.revision_signature_user_id = review_event.signature_user_id
+        AND correction.revision_signature_user_id = review_event.actual_employee_id
+        AND JSON_TYPE(JSON_EXTRACT(correction.after_payload, '$.productionCorrectionOperatorId')) IN ('INTEGER', 'UNSIGNED INTEGER')
+        AND JSON_UNQUOTE(JSON_EXTRACT(correction.after_payload, '$.productionCorrectionOperatorId')) = CAST(correction.modified_by_user_id AS CHAR)
+        AND JSON_TYPE(JSON_EXTRACT(correction.after_payload, '$.productionCorrectionSignerId')) IN ('INTEGER', 'UNSIGNED INTEGER')
+        AND JSON_UNQUOTE(JSON_EXTRACT(correction.after_payload, '$.productionCorrectionSignerId')) = CAST(correction.revision_signature_user_id AS CHAR)
+        AND JSON_UNQUOTE(JSON_EXTRACT(correction.revision_signature_snapshot, '$.operatorId')) = CAST(correction.modified_by_user_id AS CHAR)
+    </sql>
+
     <sql id="ScopedSubmissionReviewRows">
             SELECT ranked_review.tenant_id,
                    ranked_review.event_id,
@@ -423,7 +436,8 @@
                               )
                               AND correction.revision_signature_id <![CDATA[>]]> 0
                               AND correction.server_revision_time <![CDATA[>=]]> ranked_review.reviewed_at
-                              AND correction.revision_signature_user_id = correction.modified_by_user_id
+                              AND (correction.revision_signature_user_id = correction.modified_by_user_id
+                                   OR (<include refid="ProductionLeaderCorrectionIdentity"/>))
                               AND JSON_VALID(correction.revision_signature_snapshot)
                               AND JSON_UNQUOTE(JSON_EXTRACT(correction.revision_signature_snapshot, '$.signatureId')) =
                                   CAST(correction.revision_signature_id AS CHAR)
@@ -466,7 +480,14 @@
                                         AND correction_signature.action_code = 'FIELD_CHANGE'
                                         AND correction_signature.subject_type = 'MES_BATCH_RECORD'
                                         AND correction_signature.verification_status = 'VALID'
-                                        AND correction_signature.actor_id = correction.modified_by_user_id
+                                        AND correction_signature.actor_id = correction.revision_signature_user_id
+                                        AND (correction.revision_signature_user_id = correction.modified_by_user_id OR (
+                                            JSON_VALID(correction_signature.canonical_content_json)
+                                            AND JSON_UNQUOTE(JSON_EXTRACT(correction_signature.canonical_content_json, '$.signatureIdentity.domain')) = 'SYSTEM_USER'
+                                            AND JSON_UNQUOTE(JSON_EXTRACT(correction_signature.canonical_content_json, '$.signatureIdentity.operatorId')) = CAST(correction.modified_by_user_id AS CHAR)
+                                            AND JSON_UNQUOTE(JSON_EXTRACT(correction_signature.canonical_content_json, '$.signatureIdentity.signerId')) = CAST(correction.revision_signature_user_id AS CHAR)
+                                            AND JSON_UNQUOTE(JSON_EXTRACT(correction_signature.canonical_content_json, '$.signatureIdentity.tenantId')) = CAST(correction.tenant_id AS CHAR)
+                                        ))
                                         AND correction_signature.signed_at <![CDATA[>=]]> ranked_review.reviewed_at
                                   )
                                   AND 1 = (
@@ -487,6 +508,8 @@
                                         AND ((JSON_UNQUOTE(JSON_EXTRACT(review_event.raw_payload, '$.signatureIdentityDomain')) = 'SYSTEM_USER'
                                               AND correction.modified_by_user_id = review_event.actual_employee_id
                                               AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'OWN_RETURN_CORRECTION')
+                                           OR ((<include refid="ProductionLeaderCorrectionIdentity"/>)
+                                              AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'LEADER_PRODUCTION_CORRECTION')
                                            OR (JSON_UNQUOTE(JSON_EXTRACT(review_event.raw_payload, '$.signatureIdentityDomain')) = 'MES_EMPLOYEE_PROFILE'
                                               AND correction.modified_by_user_id = ranked_review.leader_user_id
                                               AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'LEADER_PROFILE_CORRECTION'))

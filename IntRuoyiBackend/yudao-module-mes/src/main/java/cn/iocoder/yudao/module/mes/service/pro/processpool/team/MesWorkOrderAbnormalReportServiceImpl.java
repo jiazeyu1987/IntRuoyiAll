@@ -27,15 +27,18 @@ public class MesWorkOrderAbnormalReportServiceImpl implements MesWorkOrderAbnorm
     private final MesProcessPoolActiveOrderMapper activeOrderMapper;
     private final MesWorkOrderAbnormalStateService abnormalStateService;
     private final MesProcessPoolActiveOrderReleaseApplicationMapper applicationMapper;
+    private final MesPackagingLeaderAccess packagingAccess;
 
     public MesWorkOrderAbnormalReportServiceImpl(MesProcessPoolWorkOrderAbnormalMapper abnormalMapper,
                                                  MesProcessPoolActiveOrderMapper activeOrderMapper,
                                                  MesWorkOrderAbnormalStateService abnormalStateService,
-                                                 MesProcessPoolActiveOrderReleaseApplicationMapper applicationMapper) {
+                                                 MesProcessPoolActiveOrderReleaseApplicationMapper applicationMapper,
+                                                 MesPackagingLeaderAccess packagingAccess) {
         this.abnormalMapper = abnormalMapper;
         this.activeOrderMapper = activeOrderMapper;
         this.abnormalStateService = abnormalStateService;
         this.applicationMapper = applicationMapper;
+        this.packagingAccess = packagingAccess;
     }
 
     @Override
@@ -43,7 +46,8 @@ public class MesWorkOrderAbnormalReportServiceImpl implements MesWorkOrderAbnorm
     public Long markAndReport(MesWorkOrderAbnormalReportReqBO reqBO) {
         validateReq(reqBO);
         MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectByIdForUpdate(reqBO.getActiveOrderId());
-        if (activeOrder == null || !Objects.equals(activeOrder.getLeaderUserId(), reqBO.getMarkerUserId())
+        if (activeOrder == null || !(Objects.equals(activeOrder.getLeaderUserId(), reqBO.getMarkerUserId())
+                || packagingAccess.canAccess(reqBO.getMarkerUserId(), activeOrder))
                 || !MesTeamLeaderActiveOrderServiceImpl.STATUS_ACTIVE.equals(activeOrder.getActiveStatus())
                 || activeOrder.getWorkOrderId() == null) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_NOT_EXISTS, reqBO.getActiveOrderId());

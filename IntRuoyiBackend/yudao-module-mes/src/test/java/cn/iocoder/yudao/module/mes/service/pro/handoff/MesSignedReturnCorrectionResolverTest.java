@@ -22,6 +22,21 @@ class MesSignedReturnCorrectionResolverTest {
  @Test void snapshotAloneNeverBypassesFormalFieldChangeEvidence(){doThrow(new IllegalStateException("missing formal FIELD_CHANGE challenge/audit/hash")).when(evidence).require(event,revision);var task=MesActiveOrderHandoffContractTest.review().setSourceType("PROCESS_POOL_EVENT_SIGNED_REVISION").setTaskType("PRODUCTION_REVIEW").setRoundId(800L).setCandidateUserSnapshot("341").setInitiatedBy(342L).setResponsibilitySnapshotJson("{\"correctionOrigin\":\"OWN_RETURN_CORRECTION\"}");when(tasks.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(task));assertThrows(IllegalStateException.class,()->resolver.find(event,previous));}
  @Test void alteredAfterPayloadOrAnotherRejectedRoundCannotBecomeCurrentReview(){event.setRawPayload("{\"activeOrderId\":413,\"supersededReviewId\":700,\"count\":4}");assertThrows(RuntimeException.class,()->resolver.find(event,previous));verifyNoInteractions(evidence,tasks);event.setRawPayload(revision.getAfterPayload());revision.setAfterPayload("{\"activeOrderId\":413,\"supersededReviewId\":701,\"count\":3}");assertNull(resolver.find(event,previous));verifyNoInteractions(evidence,tasks);}
 
+ @Test void productionReturnUsesLeaderOperatorAndOriginalEmployeeSignerWithSignedIdentity(){
+  previous.setLeaderType("PRODUCTION");
+  event.setRawPayload("{\"signatureIdentityDomain\":\"SYSTEM_USER\",\"activeOrderId\":413,\"supersededReviewId\":700,\"productionCorrectionOperatorId\":341,\"productionCorrectionSignerId\":342,\"count\":3}");
+  revision.setModifiedByUserId(341L).setAfterPayload(event.getRawPayload());
+  var task=MesActiveOrderHandoffContractTest.review().setSourceType("PROCESS_POOL_EVENT_SIGNED_REVISION")
+      .setTaskType("PRODUCTION_REVIEW").setRoundId(800L).setCandidateUserSnapshot("341").setInitiatedBy(341L)
+      .setResponsibilitySnapshotJson("{\"correctionOrigin\":\"LEADER_PRODUCTION_CORRECTION\"}");
+  when(tasks.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(task));
+  assertSame(revision,resolver.find(event,previous));verify(evidence).require(event,revision);
+  revision.setRevisionSignatureUserId(349L);assertThrows(RuntimeException.class,()->resolver.find(event,previous));
+  revision.setRevisionSignatureUserId(342L);revision.setModifiedByUserId(349L);
+  assertThrows(RuntimeException.class,()->resolver.find(event,previous));
+  revision.setModifiedByUserId(341L);task.setInitiatedBy(342L);assertThrows(RuntimeException.class,()->resolver.find(event,previous));
+ }
+
  @Test void profileCorrectionRequiresItsOwnOriginAndOriginalLeaderSeparateSignature(){
   var owners=(MesActiveOrderHandoffOwnerResolver)ReflectionTestUtils.getField(resolver,"owners");
   when(owners.profileProductionLeader(event)).thenReturn(341L);when(owners.originalActor(event)).thenThrow(new IllegalStateException("PROFILE is not SYSTEM_USER"));

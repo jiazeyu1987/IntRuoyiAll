@@ -8,6 +8,7 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.framework.excel.core.util.ExcelUtils;
 import cn.iocoder.yudao.module.system.controller.admin.logger.vo.loginlog.LoginLogPageReqVO;
 import cn.iocoder.yudao.module.system.controller.admin.logger.vo.loginlog.LoginLogRespVO;
+import cn.iocoder.yudao.module.system.convert.logger.LoginLogConvert;
 import cn.iocoder.yudao.module.system.dal.dataobject.logger.LoginLogDO;
 import cn.iocoder.yudao.module.system.service.logger.LoginLogService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -41,7 +42,7 @@ public class LoginLogController {
     @PreAuthorize("@ss.hasPermission('system:login-log:query')")
     public CommonResult<LoginLogRespVO> getLoginLog(Long id) {
         LoginLogDO loginLog = loginLogService.getLoginLog(id);
-        return success(BeanUtils.toBean(loginLog, LoginLogRespVO.class));
+        return success(BeanUtils.toBean(loginLog, LoginLogRespVO.class, LoginLogConvert::fillClientInfo));
     }
 
     @GetMapping("/page")
@@ -49,7 +50,7 @@ public class LoginLogController {
     @PreAuthorize("@ss.hasPermission('system:login-log:query')")
     public CommonResult<PageResult<LoginLogRespVO>> getLoginLogPage(@Valid LoginLogPageReqVO pageReqVO) {
         PageResult<LoginLogDO> pageResult = loginLogService.getLoginLogPage(pageReqVO);
-        return success(BeanUtils.toBean(pageResult, LoginLogRespVO.class));
+        return success(BeanUtils.toBean(pageResult, LoginLogRespVO.class, LoginLogConvert::fillClientInfo));
     }
 
     @GetMapping("/export-excel")
@@ -61,7 +62,7 @@ public class LoginLogController {
         List<LoginLogDO> list = loginLogService.getLoginLogPage(exportReqVO).getList();
         // 输出
         ExcelUtils.write(response, "登录日志.xls", "数据列表", LoginLogRespVO.class,
-                BeanUtils.toBean(list, LoginLogRespVO.class));
+                BeanUtils.toBean(list, LoginLogRespVO.class, LoginLogConvert::fillClientInfo));
     }
 
 }

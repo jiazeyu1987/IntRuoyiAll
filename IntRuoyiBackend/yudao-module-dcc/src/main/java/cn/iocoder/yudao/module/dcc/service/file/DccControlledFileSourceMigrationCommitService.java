@@ -99,7 +99,7 @@ public class DccControlledFileSourceMigrationCommitService {
     }
 
     private RuntimeException migrationConflict(Long controlledFileId) {
-        return exception(CONTROLLED_FILE_SOURCE_MIGRATION_CONFLICT, controlledFileId);
+        return readableBusinessFailure(CONTROLLED_FILE_SOURCE_MIGRATION_CONFLICT, new Object[]{}, controlledFileId);
     }
 
     private void claimGlobalSource(DccControlledFileDO candidate,
@@ -107,5 +107,14 @@ public class DccControlledFileSourceMigrationCommitService {
                                    Long governanceBatchId, Long governanceItemId) {
         globalClaimService.claim(candidate.getTenantId(), preparedSource.sourceFileId(), candidate.getId(),
                 preparedSource.sourceSha256(), actorId, governanceBatchId, governanceItemId);
+    }
+
+    /** Keep internal record context in server diagnostics, while formatting only business details for users. */
+    private static cn.iocoder.yudao.framework.common.exception.ServiceException readableBusinessFailure(
+            cn.iocoder.yudao.framework.common.exception.ErrorCode errorCode, Object[] businessDetails,
+            Object... diagnosticContext) {
+        org.slf4j.LoggerFactory.getLogger(DccControlledFileSourceMigrationCommitService.class).warn("Business operation rejected, code={}, context={}",
+                errorCode.getCode(), java.util.Arrays.toString(diagnosticContext));
+        return cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(errorCode, businessDetails);
     }
 }

@@ -25,6 +25,7 @@ public class ProcessPoolProductionReportCorrectionReqVO {
     // Own-return corrections use the outer rejected-review baseline instead.
     @jakarta.validation.constraints.Min(0)
     private Long expectedRevisionId;
+    private Long expectedRejectedReviewId;
     private String expectedPayloadHash;
 
     @NotNull(message = "完成数量不能为空")
@@ -52,6 +53,7 @@ public class ProcessPoolProductionReportCorrectionReqVO {
         return new MesProcessPoolProductionReportCorrectionCommand()
                 .setEventId(eventId)
                 .setExpectedRevisionId(expectedRevisionId)
+                .setExpectedRejectedReviewId(expectedRejectedReviewId)
                 .setExpectedPayloadHash(expectedPayloadHash)
                 .setOutputQuantity(outputQuantity)
                 .setMaterialDetails((materialDetails == null ? List.<MaterialDetailReqVO>of()

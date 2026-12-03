@@ -534,6 +534,32 @@ class MesProcessPoolProductionReportCorrectionAuditTransactionTest {
     }
 
     @Test
+    void reconfirmationDiffPassesRealRevisionWriterAndPreservesProductionFacts() throws Exception {
+        var target = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(service);
+        var revisionWriter = (MesProcessPoolEventRevisionService) ReflectionTestUtils.getField(target, "revisionService");
+        new org.springframework.transaction.support.TransactionTemplate(manager).execute(status -> {
+            var payload = (ObjectNode) JsonUtils.parseTree(jdbc.queryForObject("SELECT raw_payload FROM " + EVENT + " WHERE id=176", String.class));
+            payload.put("productionReturnReconfirmedReviewId", 91L);
+            var signature = insertSignature(new MesProBatchRecordExecutionFieldAuditSignatureCommand()
+                    .setPassword("isolated-test-secret").setReasonCategory("PRODUCTION_REPORT_CORRECTION").setReasonText("Reconfirmed original facts")
+                    .setSignatureChallengeHash("a".repeat(64)));
+            var revisionId = revisionWriter.updateProductionReportRecord(MesProcessPoolEventRevisionUpdateReqBO.builder()
+                    .eventId(176L).afterPayload(payload.toString()).changeReason("Reconfirmed original facts")
+                    .modifiedByUserId(3001L).revisionSignatureUserId(3001L).revisionSignatureId(signature.getSignatureId())
+                    .revisionSignatureSnapshot(JsonUtils.toJsonString(signature))
+                    .changedFields(List.of(MesProcessPoolEventRevisionFieldChangeBO.builder()
+                            .fieldCode("PRODUCTION_RETURN_RECONFIRMATION").fieldName("退回核对确认")
+                            .beforeValue("--").afterValue("91").affectsQuantityFragment(false)
+                            .originalField(MesProcessPoolFragmentOriginalField.RETURN_CONFIRMATION).build())).build());
+            assertTrue(revisionId > 0);
+            assertEquals("RETURN_CONFIRMATION", jdbc.queryForObject("SELECT original_field_code FROM " + DIFF, String.class));
+            assertEquals(0, jdbc.queryForObject("SELECT total_quantity FROM " + FRAGMENT + " WHERE id=6001", BigDecimal.class).compareTo(new BigDecimal("4")));
+            assertEquals(8001L, jdbc.queryForObject("SELECT signature_id FROM " + EVENT + " WHERE id=176", Long.class));
+            return null;
+        });
+    }
+
+    @Test
     void originalReasonScopeAndNoDifferenceGuardsRemainEffective() {
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 () -> service.correct(command().setChangeReason("  ")));

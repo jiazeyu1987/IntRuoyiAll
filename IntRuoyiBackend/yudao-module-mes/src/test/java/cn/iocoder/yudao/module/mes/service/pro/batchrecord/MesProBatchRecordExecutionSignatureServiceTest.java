@@ -675,6 +675,29 @@ class MesProBatchRecordExecutionSignatureServiceTest extends BaseMockitoUnitTest
     }
 
     @Test
+    void productionReturnSignsAsOriginalEmployeeAndKeepsLoginOperatorSeparate() {
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            when(authorizationService.isElectronicSignatureEnabled(964L)).thenReturn(true);
+            when(adminUserService.getUser(964L)).thenReturn(snapshotUser("原员工").setId(964L));
+            when(adminUserService.getUser(99L)).thenReturn(snapshotUser("责任组长"));
+            when(electronicSignatureService.signAuthorized(any(),any(),org.mockito.ArgumentMatchers.isNull())).thenReturn(unifiedSignatureResult(777L));
+            var result=signatureService.recordProductionReturnCorrectionSignature(964L,
+                    new MesProBatchRecordExecutionFieldAuditSignatureCommand().setExecutionId(0L)
+                            .setReasonCategory("PRODUCTION_REPORT_CORRECTION").setReasonText("按退回原因核对次数")
+                            .setPassword("employee-credential").setSignatureChallengeHash("a".repeat(64)));
+            assertEquals(964L,result.getActorId());assertEquals("原员工",result.getActorName());
+            assertEquals(99L,result.getOperatorId());assertEquals("责任组长",result.getOperatorName());
+            var command=ArgumentCaptor.forClass(ElectronicSignatureCommand.class);
+            var identity=ArgumentCaptor.forClass(cn.iocoder.yudao.module.signature.api.dto.AuthorizedSignatureIdentity.class);
+            verify(electronicSignatureService).signAuthorized(command.capture(),identity.capture(),org.mockito.ArgumentMatchers.isNull());
+            assertEquals(964L,identity.getValue().signerId());assertEquals("employee-credential",command.getValue().credential());
+            verify(electronicSignatureService,never()).sign(any());
+            org.mockito.Mockito.verifyNoInteractions(adminUserApi);
+        }
+    }
+
+    @Test
     void recordFieldChangeSignature_success() {
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);

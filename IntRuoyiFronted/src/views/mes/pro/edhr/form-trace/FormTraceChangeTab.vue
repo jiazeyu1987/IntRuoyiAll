@@ -673,7 +673,7 @@ const resetQuery = async () => {
 
 const openDetail = async (row: EdhrRecordChangeRespVO) => {
   if (!row.id) {
-    message.error('当前变更记录缺少ID，无法查看详情。')
+    message.error('当前变更记录信息不完整，无法查看详情。')
     return
   }
   try {
@@ -701,7 +701,7 @@ const openSelectedChangeRecordForm = () => {
     return
   }
   if (!canOpenBatchExecution(selectedChange.value)) {
-    message.error('当前变更记录缺少批次执行 ID，无法打开批记录表单。')
+    message.error('当前变更记录未关联批次执行记录，无法打开批记录表单。')
     return
   }
   openBatchTrace(selectedChange.value)
@@ -709,7 +709,7 @@ const openSelectedChangeRecordForm = () => {
 
 const openBatchExecution = async (row?: Pick<EdhrRecordChangeRespVO, 'batchExecutionId'>) => {
   if (!canOpenBatchExecution(row)) {
-    message.error('当前变更记录缺少批次执行 ID，无法打开批次详情。')
+    message.error('当前变更记录未关联批次执行记录，无法打开批次详情。')
     return
   }
   await router.push({
@@ -720,7 +720,7 @@ const openBatchExecution = async (row?: Pick<EdhrRecordChangeRespVO, 'batchExecu
 
 const openExecution = async (row?: Pick<EdhrRecordChangeRespVO, 'executionId'>) => {
   if (!canOpenExecution(row)) {
-    message.error('当前变更记录缺少执行 ID，无法打开执行表单。')
+    message.error('当前变更记录未关联执行记录，无法打开执行表单。')
     return
   }
   await router.push({

@@ -62,8 +62,7 @@ public class DccControlledFileSourceGovernanceManifestService {
 
     public void requireProcessable(DccControlledFileSourceGovernanceItemDO item) {
         if (item == null || !Objects.equals(item.getItemStatus(), "READY")) {
-            throw exception(CONTROLLED_FILE_SOURCE_GOVERNANCE_ITEM_BLOCKED,
-                    item == null ? null : item.getControlledFileId());
+            throw readableBusinessFailure(CONTROLLED_FILE_SOURCE_GOVERNANCE_ITEM_BLOCKED, new Object[]{}, item == null ? null : item.getControlledFileId());
         }
     }
 
@@ -115,5 +114,14 @@ public class DccControlledFileSourceGovernanceManifestService {
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256 digest is unavailable", ex);
         }
+    }
+
+    /** Keep internal record context in server diagnostics, while formatting only business details for users. */
+    private static cn.iocoder.yudao.framework.common.exception.ServiceException readableBusinessFailure(
+            cn.iocoder.yudao.framework.common.exception.ErrorCode errorCode, Object[] businessDetails,
+            Object... diagnosticContext) {
+        org.slf4j.LoggerFactory.getLogger(DccControlledFileSourceGovernanceManifestService.class).warn("Business operation rejected, code={}, context={}",
+                errorCode.getCode(), java.util.Arrays.toString(diagnosticContext));
+        return cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(errorCode, businessDetails);
     }
 }

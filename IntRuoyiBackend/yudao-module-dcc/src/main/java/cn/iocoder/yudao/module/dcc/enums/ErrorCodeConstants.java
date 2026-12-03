@@ -6,6 +6,8 @@ import cn.iocoder.yudao.framework.common.exception.ErrorCode;
  * DCC error codes.
  */
 public interface ErrorCodeConstants {
+    ErrorCode CONTROLLED_FILE_HANDOVER_DEPARTMENT_REQUIRED = new ErrorCode(1_080_000_375,
+            "接收人必须属于会签责任部门");
     ErrorCode CONTROLLED_FILE_CONTENT_READ_FAILED = new ErrorCode(1_080_000_374,
             "受控文件正文读取失败，请检查文件存储服务及文件是否存在");
 
@@ -138,7 +140,7 @@ public interface ErrorCodeConstants {
     ErrorCode CATEGORY_VIEW_MATRIX_EFFECTIVE_ACCESS_BLOCKED = new ErrorCode(1_080_000_108,
             "DCC view matrix effective access is blocked: {}");
     ErrorCode DCC_UPLOAD_SIZE_POLICY_MISSING = new ErrorCode(1_080_000_108, "DCC upload size policy is missing or invalid");
-    ErrorCode DCC_UPLOAD_SIZE_EXCEEDED = new ErrorCode(1_080_000_109, "DCC upload size exceeds policy limit: fileSize={}, maxBytes={}");
+    ErrorCode DCC_UPLOAD_SIZE_EXCEEDED = new ErrorCode(1_080_000_109, "上传文件大小为 {} 字节，超过当前允许的 {} 字节，请压缩文件或选择符合大小限制的文件后重新上传。");
     ErrorCode DCC_UPLOAD_SIZE_POLICY_INVALID = new ErrorCode(1_080_000_110, "DCC upload size policy is invalid: {}");
     ErrorCode CONTROLLED_FILE_VIEWER_TOKEN_CONFIG_MISSING = new ErrorCode(1_080_000_111, "DCC viewer token config is missing: {}");
     ErrorCode CONTROLLED_FILE_VIEWER_TOKEN_INVALID = new ErrorCode(1_080_000_112, "DCC viewer token is invalid");
@@ -311,15 +313,15 @@ public interface ErrorCodeConstants {
     ErrorCode CONTROLLED_FILE_SOURCE_GOVERNANCE_MANIFEST_INVALID = new ErrorCode(1_080_000_307,
             "DCC 源文件治理清单未确认或摘要不一致");
     ErrorCode CONTROLLED_FILE_SOURCE_GOVERNANCE_ITEM_BLOCKED = new ErrorCode(1_080_000_308,
-            "DCC 源文件治理明细已阻塞：controlledFileId={}");
+            "源文件处理清单中存在无法执行的记录");
     ErrorCode CONTROLLED_FILE_SOURCE_GOVERNANCE_SCOPE_INVALID = new ErrorCode(1_080_000_309,
             "DCC 源文件治理清单与明细范围不一致");
     ErrorCode CONTROLLED_FILE_SOURCE_GOVERNANCE_EXECUTION_FAILED = new ErrorCode(1_080_000_310,
-            "DCC 源文件治理执行失败：controlledFileId={}");
+            "DCC 源文件治理执行失败");
     ErrorCode CONTROLLED_FILE_SOURCE_GOVERNANCE_LEGACY_ENTRY_DISABLED = new ErrorCode(1_080_000_311,
             "DCC 旧源文件迁移入口已停用，请使用已确认治理清单");
     ErrorCode CONTROLLED_FILE_SOURCE_GOVERNANCE_BATCH_SIZE_SPLITS_GROUP = new ErrorCode(1_080_000_312,
-            "DCC 共享源治理组不能被批大小拆分：sharedGroupKey={}");
+            "本次处理的剩余数量不足以一起处理同一源文件的关联记录，请增大本批处理数量后重试");
     ErrorCode CONTROLLED_FILE_CHECKOUT_REASON_REQUIRED = new ErrorCode(1_080_000_313,
             "检出原因不能为空");
     ErrorCode CONTROLLED_FILE_CHECKOUT_NOT_ALLOWED = new ErrorCode(1_080_000_314,
@@ -371,11 +373,11 @@ public interface ErrorCodeConstants {
     ErrorCode CONTROLLED_FILE_RELATED_FILE_DUPLICATE = new ErrorCode(1_080_000_303,
             "关联文件不能重复选择");
     ErrorCode CONTROLLED_FILE_SOURCE_OWNERSHIP_CONFLICT = new ErrorCode(1_080_000_204,
-            "正式源文件已由其它受控记录占用：sourceFileId={}");
+            "正式源文件已由其它受控记录占用");
     ErrorCode CONTROLLED_FILE_SOURCE_ISOLATION_FAILED = new ErrorCode(1_080_000_205,
             "正式源文件隔离失败：{}");
     ErrorCode CONTROLLED_FILE_SOURCE_MIGRATION_CONFLICT = new ErrorCode(1_080_000_206,
-            "正式源文件历史迁移发生并发变更：controlledFileId={}");
+            "正式源文件历史迁移记录已被其他操作修改，请刷新后重试");
     ErrorCode CONTROLLED_FILE_SIGNATURE_BINDING_MIGRATION_BLOCKED = new ErrorCode(1_080_000_207,
             "历史签名受控副本绑定迁移被阻止：{}");
     ErrorCode REGISTRATION_CERTIFICATE_NOT_EXISTS = new ErrorCode(1_080_000_208,

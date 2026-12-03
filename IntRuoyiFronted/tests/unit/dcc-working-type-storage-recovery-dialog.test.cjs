@@ -95,7 +95,7 @@ test('blank reason, already recovered object and mismatched receipt never report
   const done = await mount({ preview: async () => receipt() })
   try { assert.ok(done.find('dcc-working-type-storage-recovery-receipt')); assert.equal(done.find('dcc-working-type-storage-recovery-confirm'), undefined) } finally { done.app.unmount() }
   const wrong = await mount({ confirm: async () => ({ ...receipt(), originalProofId: '8713' }) })
-  try { wrong.state.reason = 'Restore'; await wrong.click('confirm'); assert.match(wrong.state.error, /回执/); assert.equal(wrong.calls.recovered.length, 0); assert.equal(wrong.props.modelValue, true) } finally { wrong.app.unmount() }
+  try { wrong.state.reason = 'Restore'; await wrong.click('confirm'); assert.match(wrong.state.error, /恢复结果与原文件(?:证明)?不一致/); assert.equal(wrong.calls.recovered.length, 0); assert.equal(wrong.props.modelValue, true) } finally { wrong.app.unmount() }
 })
 
 test('actual API validates exact Long string identity, proof hashes and confirmation receipt', async () => {
@@ -104,7 +104,7 @@ test('actual API validates exact Long string identity, proof hashes and confirma
   const api = value.exports
   assert.equal((await api.previewWorkingTypeStorageRecovery(FILE)).controlledFileId, FILE)
   assert.equal(calls[0].url, `/dcc/controlled-files/${FILE}/working-type-storage-recovery/preview`)
-  await assert.rejects(() => api.previewWorkingTypeStorageRecovery(2054545668044084206), /身份/)
+  await assert.rejects(() => api.previewWorkingTypeStorageRecovery(2054545668044084206), /关联信息/)
   await api.confirmWorkingTypeStorageRecovery(FILE, { expectedOriginalProofId: '8712', expectedOriginalProofSha256: facts().originalProofSha256 })
-  await assert.rejects(() => api.confirmWorkingTypeStorageRecovery(FILE, { expectedOriginalProofId: '8713', expectedOriginalProofSha256: facts().originalProofSha256 }), /回执/)
+  await assert.rejects(() => api.confirmWorkingTypeStorageRecovery(FILE, { expectedOriginalProofId: '8713', expectedOriginalProofSha256: facts().originalProofSha256 }), /恢复结果与原文件(?:证明)?不一致/)
 })

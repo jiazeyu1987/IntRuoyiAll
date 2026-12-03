@@ -1,6 +1,5 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
-import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
@@ -18,7 +17,10 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrd
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProScheduleOrderProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum;
-import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.InjectMocks;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -31,14 +33,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_SCHEDULE_PROCESS_MATCH_INVALID;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_SCHEDULE_TARGET_MISMATCH;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.ArgumentMatchers.any;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class MesTeamLeaderOrderProcessCompletionServiceTest {
@@ -61,13 +60,12 @@ class MesTeamLeaderOrderProcessCompletionServiceTest {
     private MesProProcessPoolEventMapper eventMapper;
     @Mock private MesProcessPoolActiveOrderMapper activeOrderMapper;
 
+    @InjectMocks
     private MesTeamLeaderOrderProcessCompletionService service;
 
-    @BeforeEach
-    void setUp() {
-        service = new MesTeamLeaderOrderProcessCompletionService(allocationMapper, workOrderMapper,
-                completionMapper, orderProcessTargetService, scheduleOrderMapper, scheduleOrderProcessMapper,
-                processSnapshotMapper, eventMapper, activeOrderMapper);
+    @AfterEach
+    void reportingMustNotReadOrWriteScheduling() {
+        verifyNoInteractions(scheduleOrderMapper, scheduleOrderProcessMapper);
     }
 
     @Test
@@ -119,7 +117,7 @@ class MesTeamLeaderOrderProcessCompletionServiceTest {
                 .thenReturn(sourceAllocations);
         when(orderProcessTargetService.requireTarget(8101L, 9001L, 5001L, 6001L)).thenReturn(target("200"));
         stubProcessProgress("200", "200");
-        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(9001L))).thenReturn(List.of());
+        lenient().when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(9001L))).thenReturn(List.of());
         when(completionMapper.selectByWorkOrderAndProcessForUpdate(9001L, 5001L, 6001L)).thenReturn(null);
         stubSingleOutputProgress(8101L, 9001L, 5001L, 6001L, event, sourceAllocations);
 
@@ -175,11 +173,6 @@ class MesTeamLeaderOrderProcessCompletionServiceTest {
         assertAmount("199", saved.getConfirmedQuantity());
         assertEquals(MesProcessPoolOrderProcessCompletionDO.STATUS_IN_PROGRESS, saved.getCompletionStatus());
         assertEquals(MesProcessPoolOrderProcessCompletionDO.BACKFILL_STATUS_NOT_REQUIRED, saved.getBackfillStatus());
-        verify(scheduleOrderProcessMapper).updateProgress(8801L, new BigDecimal("199.000000"),
-                new BigDecimal("1.000000"), new BigDecimal("99.500000"));
-        verify(scheduleOrderMapper).updateProgressSummary(7701L, new BigDecimal("200.000000"),
-                new BigDecimal("199.000000"), new BigDecimal("1.000000"), new BigDecimal("99.500000"),
-                MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus());
     }
 
     @Test
@@ -192,7 +185,7 @@ class MesTeamLeaderOrderProcessCompletionServiceTest {
                 .thenReturn(sourceAllocations);
         when(orderProcessTargetService.requireTarget(8101L, 9001L, 5001L, 6001L)).thenReturn(target("200"));
         stubProcessProgress("200", "100");
-        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(9001L))).thenReturn(List.of());
+        lenient().when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(9001L))).thenReturn(List.of());
         when(completionMapper.selectByWorkOrderAndProcessForUpdate(9001L, 5001L, 6001L)).thenReturn(null);
         stubSingleOutputProgress(8101L, 9001L, 5001L, 6001L, event, sourceAllocations);
 
@@ -205,11 +198,10 @@ class MesTeamLeaderOrderProcessCompletionServiceTest {
         assertAmount("100", saved.getConfirmedQuantity());
         assertEquals(MesProcessPoolOrderProcessCompletionDO.STATUS_IN_PROGRESS, saved.getCompletionStatus());
         assertEquals(MesProcessPoolOrderProcessCompletionDO.BACKFILL_STATUS_NOT_REQUIRED, saved.getBackfillStatus());
-        verify(scheduleOrderProcessMapper, never()).selectListByScheduleOrderId(any());
     }
 
     @Test
-    void shouldUpdateFormalScheduleProgressByProcessTargetWithoutChangingErpQuantity() {
+    void shouldPersistActualQuantityFromActiveOrderTargetWithoutScheduling() {
         MesProProcessPoolEventDO event = event();
         MesProcessPoolReportAllocationDO confirmedLine = allocation(9001L, "300");
         List<MesProcessPoolReportAllocationDO> sourceAllocations = List.of(confirmedLine);
@@ -224,53 +216,43 @@ class MesTeamLeaderOrderProcessCompletionServiceTest {
 
         service.applyConfirmedAllocations(event, List.of(confirmedLine));
 
-        verify(scheduleOrderProcessMapper).updateProgress(8801L, new BigDecimal("300.000000"),
-                new BigDecimal("600.000000"), new BigDecimal("33.333333"));
-        verify(scheduleOrderMapper).updateProgressSummary(7701L, new BigDecimal("900.000000"),
-                new BigDecimal("300.000000"), new BigDecimal("600.000000"), new BigDecimal("33.333333"),
-                MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus());
+        var saved = ArgumentCaptor.forClass(MesProcessPoolOrderProcessCompletionDO.class);
+        verify(completionMapper).insert(saved.capture());
+        assertAmount("300", saved.getValue().getConfirmedQuantity());
+        assertAmount("900", saved.getValue().getTargetQuantity());
     }
 
-    @Test
-    void shouldRejectDuplicateFormalScheduleProcessesForSameWorkOrderAndRouteProcess() {
-        MesProProcessPoolEventDO event = event();
-        MesProcessPoolReportAllocationDO confirmedLine = allocation(9001L, "300");
-        List<MesProcessPoolReportAllocationDO> sourceAllocations = List.of(confirmedLine);
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "disabled", "different-route", "different-process", "duplicate", "quantity-mismatch"})
+    void shouldApproveRegardlessOfUnrelatedScheduleProcesses(String scenario) {
+        var event = event();
+        var line = allocation(9001L, "300");
         when(workOrderMapper.selectListByIdsForUpdate(List.of(9001L))).thenReturn(List.of(workOrder("300")));
         when(allocationMapper.selectListByWorkOrderIdsAndProcessForUpdate(List.of(9001L), 5001L, 6001L))
-                .thenReturn(sourceAllocations);
-        when(orderProcessTargetService.requireTarget(8101L, 9001L, 5001L, 6001L)).thenReturn(target("900"));
-        stubProcessProgress("900", "300");
-        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(9001L))).thenReturn(List.of(scheduleOrder("300")));
-        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(7701L))
-                .thenReturn(List.of(scheduleProcess("300"), scheduleProcess("300")));
-        stubSingleOutputProgress(8101L, 9001L, 5001L, 6001L, event, sourceAllocations);
+                .thenReturn(List.of(line));
+        when(orderProcessTargetService.requireTarget(8101L, 9001L, 5001L, 6001L)).thenReturn(target("300"));
+        stubSingleOutputProgress(8101L, 9001L, 5001L, 6001L, event, List.of(line));
+        var process = scheduleProcess("300");
+        List<MesProScheduleOrderProcessDO> processes = switch (scenario) {
+            case "missing" -> List.of();
+            case "disabled" -> List.of(process.setEnabled(false));
+            case "different-route" -> List.of(process.setRouteProcessId(999L));
+            case "different-process" -> List.of(process.setProcessId(999L));
+            case "duplicate" -> List.of(process, scheduleProcess("300"));
+            case "quantity-mismatch" -> List.of(process.setPlannedQuantity(BigDecimal.ONE));
+            default -> throw new IllegalArgumentException(scenario);
+        };
+        // 排产数据故意与报工不一致；报工既不能访问它，也不能受它影响。
+        lenient().when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(9001L)))
+                .thenReturn(List.of(scheduleOrder("300")));
+        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(7701L)).thenReturn(processes);
 
-        ServiceException ex = assertThrows(ServiceException.class,
-                () -> service.applyConfirmedAllocations(event, List.of(confirmedLine)));
+        service.applyConfirmedAllocations(event, List.of(line));
 
-        assertEquals(PRO_PROCESS_POOL_SCHEDULE_PROCESS_MATCH_INVALID.getCode(), ex.getCode());
-    }
-
-    @Test
-    void shouldRejectFormalScheduleQuantityDifferentFromActiveOrderTarget() {
-        MesProProcessPoolEventDO event = event();
-        MesProcessPoolReportAllocationDO confirmedLine = allocation(9001L, "300");
-        List<MesProcessPoolReportAllocationDO> sourceAllocations = List.of(confirmedLine);
-        when(workOrderMapper.selectListByIdsForUpdate(List.of(9001L))).thenReturn(List.of(workOrder("300")));
-        when(allocationMapper.selectListByWorkOrderIdsAndProcessForUpdate(List.of(9001L), 5001L, 6001L))
-                .thenReturn(sourceAllocations);
-        when(orderProcessTargetService.requireTarget(8101L, 9001L, 5001L, 6001L)).thenReturn(target("900"));
-        stubProcessProgress("900", "300");
-        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(9001L))).thenReturn(List.of(scheduleOrder("300")));
-        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(7701L))
-                .thenReturn(List.of(scheduleProcess("300")));
-        stubSingleOutputProgress(8101L, 9001L, 5001L, 6001L, event, sourceAllocations);
-
-        ServiceException ex = assertThrows(ServiceException.class,
-                () -> service.applyConfirmedAllocations(event, List.of(confirmedLine)));
-
-        assertEquals(PRO_PROCESS_POOL_SCHEDULE_TARGET_MISMATCH.getCode(), ex.getCode());
+        var saved = ArgumentCaptor.forClass(MesProcessPoolOrderProcessCompletionDO.class);
+        verify(completionMapper).insert(saved.capture());
+        assertAmount("300", saved.getValue().getConfirmedQuantity());
+        assertEquals(MesProcessPoolOrderProcessCompletionDO.STATUS_COMPLETED, saved.getValue().getCompletionStatus());
     }
 
     @Test
@@ -419,7 +401,7 @@ class MesTeamLeaderOrderProcessCompletionServiceTest {
     }
 
     @Test
-    void shouldCountOverageInCompletionAndPreserveActualScheduleQuantity() {
+    void shouldCountActualOverageInCompletionWithoutScheduling() {
         MesProProcessPoolEventDO event = event();
         MesProcessPoolReportAllocationDO frontlineAllocation = allocation(9001L, "10")
                 .setAllocationMode(MesProcessPoolReportAllocationDO.MODE_FRONTLINE_SELECTED);
@@ -444,11 +426,6 @@ class MesTeamLeaderOrderProcessCompletionServiceTest {
         assertEquals(MesProcessPoolOrderProcessCompletionDO.STATUS_COMPLETED, saved.getCompletionStatus());
         assertEquals(MesProcessPoolOrderProcessCompletionDO.BACKFILL_STATUS_NOT_REQUIRED,
                 saved.getBackfillStatus());
-        verify(scheduleOrderProcessMapper).updateProgress(8801L, new BigDecimal("10.000000"),
-                new BigDecimal("0.000000"), new BigDecimal("100.000000"));
-        verify(scheduleOrderMapper).updateProgressSummary(7701L, new BigDecimal("6.000000"),
-                new BigDecimal("6.000000"), new BigDecimal("0.000000"), new BigDecimal("100.000000"),
-                MesProScheduleOrderStatusEnum.FINISHED.getStatus());
     }
 
     @Test
@@ -525,10 +502,6 @@ class MesTeamLeaderOrderProcessCompletionServiceTest {
         assertEquals(MesProcessPoolOrderProcessCompletionDO.STATUS_IN_PROGRESS, savedA.getCompletionStatus());
         assertEquals(5301L, savedC.getRouteProcessId());
         assertAmount("100", savedC.getConfirmedQuantity());
-        verify(scheduleOrderProcessMapper).updateProgress(8801L, new BigDecimal("0.000000"),
-                new BigDecimal("300.000000"), new BigDecimal("0.000000"));
-        verify(scheduleOrderProcessMapper).updateProgress(8803L, new BigDecimal("100.000000"),
-                new BigDecimal("200.000000"), new BigDecimal("33.333333"));
     }
 
     private void stubSingleOutputProgress(Long activeOrderId, Long workOrderId, Long routeProcessId,
@@ -643,19 +616,19 @@ class MesTeamLeaderOrderProcessCompletionServiceTest {
     }
 
     private void stubFormalSchedule(String erpQuantity, String plannedQuantity) {
-        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(9001L)))
+        lenient().when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(9001L)))
                 .thenReturn(List.of(scheduleOrder(erpQuantity)));
-        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(7701L))
+        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(7701L))
                 .thenReturn(List.of(scheduleProcess(plannedQuantity)));
     }
 
     private void stubFormalSchedule(Long workOrderId, Long scheduleOrderId, Long scheduleProcessId,
                                     Long routeProcessId, String plannedQuantity) {
-        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(workOrderId))).thenReturn(List.of(
+        lenient().when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(workOrderId))).thenReturn(List.of(
                 MesProScheduleOrderDO.builder().id(scheduleOrderId).workOrderId(workOrderId)
                         .quantity(new BigDecimal(plannedQuantity))
                         .status(MesProScheduleOrderStatusEnum.SCHEDULED.getStatus()).build()));
-        when(scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrderId)).thenReturn(List.of(
+        lenient().when(scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrderId)).thenReturn(List.of(
                 MesProScheduleOrderProcessDO.builder().id(scheduleProcessId).scheduleOrderId(scheduleOrderId)
                         .routeProcessId(routeProcessId).processId(6001L).enabled(Boolean.TRUE)
                         .productionQuantityFactor(BigDecimal.ONE)

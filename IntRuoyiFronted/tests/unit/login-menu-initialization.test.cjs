@@ -27,6 +27,10 @@ function loadSource(file, imports) {
 }
 
 function setup() {
+  const notices = []
+  const availability = loadSource('src/utils/serviceAvailability.ts', {
+    'element-plus': { ElMessageBox: { alert: (...args) => { notices.push(args); return Promise.resolve() } } }
+  })
   let menus = []
   let token = true
   let initializationFailure
@@ -37,6 +41,7 @@ function setup() {
       if (initializationFailure) throw initializationFailure
       this.getIsSetUser = true
     },
+    resetState() { this.getIsSetUser = false },
     clearSession() { token = false; this.getIsSetUser = false }
   }
   const permission = loadSource('src/store/modules/permission.ts', {
@@ -63,6 +68,7 @@ function setup() {
   const relogin = { show: false }
   loadSource('src/permission.ts', {
     './router': { default: router },
+    '@/utils/serviceAvailability': availability,
     '@/utils/operationLogNavigation': loadSource('src/utils/operationLogNavigation.ts', {}),
     '@/config/axios/service': { isRelogin: relogin },
     '@/utils/auth': { getAccessToken: () => token },
@@ -75,7 +81,7 @@ function setup() {
     '@/store/modules/permission': { usePermissionStoreWithOut: () => permission }
   })
   return {
-    router, user, permission, loading, relogin,
+    router, user, permission, loading, relogin, notices,
     setMenus: value => { menus = value },
     signIn: () => { token = true },
     failUserInfo: error => { initializationFailure = error },
@@ -146,3 +152,27 @@ test('login form compiles with the shared initialization error alert', () => {
   const template = compileTemplate({ source: descriptor.template.content, filename, id: 'login', compilerOptions: { bindingMetadata: script.bindings } })
   assert.deepEqual(template.errors, [])
 })
+
+for (const error of [
+  Object.assign(new Error('offline'), { isAxiosError: true, code: 'ERR_NETWORK' }),
+  Object.assign(new Error('gateway'), { response: { status: 503 } }),
+  Object.assign(new Error('starting'), { code: 500 })
+]) {
+  test(`initialization ${error.message} keeps credentials and can initialize after recovery`, async () => {
+    const app = setup()
+    app.failUserInfo(error)
+    await app.router.push('/user/profile')
+    assert.equal(app.hasToken(), true)
+    assert.equal(app.user.getIsSetUser, false)
+    assert.equal(app.notices.length, 1)
+    assert.notEqual(app.router.currentRoute.value.path, '/login')
+    assert.deepEqual(app.loading, { page: false, progress: false })
+    app.failUserInfo(undefined)
+    app.setMenus(migratedMenus())
+    await app.router.push('/user/profile')
+    await app.router.isReady()
+    assert.equal(app.router.currentRoute.value.path, '/user/profile')
+    assert.equal(app.hasToken(), true)
+    assert.equal(app.user.getIsSetUser, true)
+  })
+}

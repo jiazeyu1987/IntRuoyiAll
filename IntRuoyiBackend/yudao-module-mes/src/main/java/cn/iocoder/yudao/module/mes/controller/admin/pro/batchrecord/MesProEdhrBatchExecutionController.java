@@ -128,6 +128,15 @@ public class MesProEdhrBatchExecutionController {
         return success(batchExecutionService.getPage(reqVO));
     }
 
+    @Resource
+    private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesEdhrVoidedOrderHistoryService voidedOrderHistory;
+
+    @GetMapping("/voided-order-history-page")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query')")
+    public CommonResult<PageResult<EdhrBatchHistoryRowRespVO>> getVoidedOrderHistoryPage(@Valid EdhrBatchExecutionPageReqVO reqVO) {
+        return success(voidedOrderHistory.getPage(reqVO));
+    }
+
     @GetMapping("/history-page")
     @PreAuthorize("@ss.hasPermission('mes:pro-edhr-batch-execution:query')")
     public CommonResult<PageResult<EdhrBatchHistoryRowRespVO>> getHistoryPage(@Valid EdhrBatchExecutionPageReqVO reqVO) {

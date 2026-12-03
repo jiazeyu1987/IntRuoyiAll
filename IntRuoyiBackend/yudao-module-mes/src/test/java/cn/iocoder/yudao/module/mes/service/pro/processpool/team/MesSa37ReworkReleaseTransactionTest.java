@@ -13,12 +13,12 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.*;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.*;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.*;
-import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.*;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowAuditRecorder;
 import cn.iocoder.yudao.module.mes.service.pro.MesSa36Sa38MapperFixture;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService;
 import cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseAffectedStateCollector;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.notification.MesReleaseTaskNotificationService;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.role.*;
@@ -102,14 +102,15 @@ class MesSa37ReworkReleaseTransactionTest {
         bindingItems=db.mapper(MesProcessPoolActiveOrderPickListBindingItemMapper.class);
         batchContext=db.enableBatchPersistence();
         aggregation=new MesTeamLeaderOrderProcessCompletionService(allocations,workOrders,completions,
-                new MesTeamLeaderOrderProcessTargetService(snapshots),mock(MesProScheduleOrderMapper.class),
-                mock(MesProScheduleOrderProcessMapper.class),snapshots,events,orders);
+                new MesTeamLeaderOrderProcessTargetService(snapshots),snapshots,events,orders);
         orderChanges=new MesReportAllocationOrderChangeService(orders,events,allocations,
                 db.mapper(MesProcessPoolReportAllocationStateMapper.class),db.mapper(MesProcessPoolReportAllocationAdjustmentAuditMapper.class),
                 mock(MesReportAllocationReleaseStateService.class),new MesTeamLeaderOrderProcessTargetService(snapshots),
                 mock(MesReportAllocationQuantityFragmentService.class),aggregation,mock(MesProductionReportManagementSummaryService.class));
         progress=new MesTeamLeaderActiveOrderCompletionProgressPortImpl(snapshots,allocations,tasks,events);
         ReflectionTestUtils.setField(progress,"reviewMapper",reviews);
+        ReflectionTestUtils.setField(progress,"concessionProgressResolver",
+                new MesPqcConcessionProgressResolver(mock(MesProEdhrNonconformanceReviewMapper.class)));
         var pqcCoverage=mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class);
         when(pqcCoverage.missingExpectedPqcTaskIdentities(any(),any())).thenAnswer(call -> {
             List<MesPqcInspectionTaskDO> actualTasks=call.getArgument(1);

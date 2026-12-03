@@ -15,6 +15,12 @@ public class MesTeamLeaderActiveOrderCandidateRespVO {
     @Schema(description = "生产工单号", requiredMode = Schema.RequiredMode.REQUIRED, example = "WO-9001")
     private String workOrderCode;
 
+    @Schema(description = "正式绑定的项目代码")
+    private String projectCode;
+
+    @Schema(description = "产品名称")
+    private String productName;
+
     @Schema(description = "候选动作状态", requiredMode = Schema.RequiredMode.REQUIRED,
             allowableValues = {"ADDABLE", "REUSABLE", "RECOVERABLE", "BLOCKED"}, example = "RECOVERABLE")
     private String candidateState;

@@ -442,11 +442,38 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 })
                 .toList();
         CandidateEligibilityContext context = buildCandidateEligibilityContext(workOrdersRequiringCurrentContext);
-        return workOrders.stream()
+        List<MesTeamLeaderActiveOrderCandidateBO> candidates = workOrders.stream()
                 .map(workOrder -> toActiveOrderCandidate(workOrder, context, historyByWorkOrderId))
                 .sorted((left, right) -> Boolean.compare(right.isEligible(), left.isEligible()))
                 .limit(ACTIVE_ORDER_CANDIDATE_LIMIT)
                 .toList();
+        Map<Long, MesProWorkOrderDO> workOrderById = workOrders.stream()
+                .collect(Collectors.toMap(MesProWorkOrderDO::getId, Function.identity()));
+        for (MesTeamLeaderActiveOrderCandidateBO candidate : candidates) {
+            MesProWorkOrderDO workOrder = workOrderById.get(candidate.getWorkOrderId());
+            MesMdItemDO product = workOrder.getProductId() == null ? null
+                    : itemMapper.selectById(workOrder.getProductId());
+            candidate.setProductName(product == null ? null : product.getName());
+            List<MesProcessPoolActiveOrderDO> history = historyByWorkOrderId
+                    .getOrDefault(workOrder.getId(), List.of());
+            Long projectId = null;
+            // Reusable orders retain their frozen project; new/recovered orders use the current binding.
+            if (history.size() == 1 && !STATUS_REMOVED.equals(history.get(0).getActiveStatus())) {
+                projectId = history.get(0).getDccProjectCodeId();
+            } else if (history.isEmpty() || history.size() == 1) {
+                List<Long> routeIds = context.routeBindingsByProductId()
+                        .getOrDefault(workOrder.getProductId(), List.of()).stream()
+                        .map(MesProRouteProductDO::getRouteId).distinct().toList();
+                if (routeIds.size() == 1) {
+                    MesRouteDccProjectBindingDO binding = routeDccProjectBindingMapper
+                            .selectCurrentByRouteId(routeIds.get(0));
+                    projectId = binding == null ? null : binding.getDccProjectCodeId();
+                }
+            }
+            DccProjectCodeDO project = projectId == null ? null : dccProjectCodeMapper.selectById(projectId);
+            candidate.setProjectCode(project == null ? null : project.getProjectCode());
+        }
+        return candidates;
     }
 
     private Map<Long, List<MesProcessPoolActiveOrderDO>> loadCandidateHistory(List<MesProWorkOrderDO> workOrders) {

@@ -65,7 +65,8 @@ public class MesCorrectionSignatureEvidenceReader {
                 && Objects.equals(event.getRouteId(), revision.getRouteId()) && positive(revision.getRouteId())
                 && "EFFECTIVE".equals(revision.getRevisionStatus()) && revision.getServerRevisionTime() != null
                 && positive(revision.getRevisionSignatureId()) && positive(revision.getModifiedByUserId())
-                && Objects.equals(revision.getModifiedByUserId(), revision.getRevisionSignatureUserId()), "修订正式身份不一致");
+                && (Objects.equals(revision.getModifiedByUserId(), revision.getRevisionSignatureUserId())
+                    || cn.iocoder.yudao.module.mes.service.pro.processpool.MesProductionReturnCorrectionIdentity.matches(event,revision)), "修订正式身份不一致");
         boolean production = "PRODUCTION_SUBMIT".equals(event.getEventType());
         check(production || "PQC_INSPECTION".equals(event.getEventType()), "修订业务类型无效");
         if (production) check(positive(revision.getRouteProcessId()) && positive(revision.getProcessId())
@@ -93,11 +94,11 @@ public class MesCorrectionSignatureEvidenceReader {
                 "修订正式字段差异重复");
         var snapshot = JsonUtils.parseObject(revision.getRevisionSignatureSnapshot(), MesProBatchRecordExecutionFieldAuditSignatureResult.class);
         check(snapshot != null && Objects.equals(snapshot.getSignatureId(), revision.getRevisionSignatureId())
-                && Objects.equals(snapshot.getActorId(), revision.getModifiedByUserId())
+                && Objects.equals(snapshot.getActorId(), revision.getRevisionSignatureUserId())
                 && snapshot.getSignedAt() != null && text(snapshot.getActorName()), "修订冻结签名快照不一致");
         var evidence = signatures.getById(revision.getRevisionSignatureId());
         check(evidence != null && Objects.equals(evidence.id(), revision.getRevisionSignatureId())
-                && Objects.equals(evidence.actorId(), revision.getModifiedByUserId()) && evidence.signedAt() != null
+                && Objects.equals(evidence.actorId(), revision.getRevisionSignatureUserId()) && evidence.signedAt() != null
                 && "MES".equals(evidence.moduleCode()) && ("FIELD_CHANGE".equals(evidence.actionCode())
                     || !production && "PQC_PATROL_ROUND_CORRECTION".equals(evidence.actionCode())
                     && changes.size() == 2 && changes.stream().allMatch(d -> Set.of("PQC.PATROL_ROUND", "PQC.TASK_ID").contains(d.getFieldCode())))
@@ -113,6 +114,11 @@ public class MesCorrectionSignatureEvidenceReader {
                 && Objects.equals(evidence.evidenceHash(), verified.calculatedEvidenceHash()), "修订签名完整性核验失败");
         var frozenIdentity = verifiedContent(evidence.id()).identity();
         if (frozenIdentity != null) check(Objects.equals(frozenIdentity.displayName(), snapshot.getActorName()), "修订冻结签名姓名不一致");
+        if (cn.iocoder.yudao.module.mes.service.pro.processpool.MesProductionReturnCorrectionIdentity.matches(event,revision)) {
+            check(frozenIdentity != null && "SYSTEM_USER".equals(frozenIdentity.domain())
+                    && Objects.equals(frozenIdentity.operatorId(),revision.getModifiedByUserId())
+                    && Objects.equals(frozenIdentity.signerId(),event.getSignatureUserId()),"生产整改签名人与操作人证据不一致");
+        }
         if (cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.disabled()) {
             String[] subjectParts = new String(java.util.Base64.getUrlDecoder().decode(evidence.subjectId()), java.nio.charset.StandardCharsets.UTF_8).split("\n", -1);
             check(subjectParts.length == 17, "修订签名业务主题无效");
@@ -134,7 +140,7 @@ public class MesCorrectionSignatureEvidenceReader {
                 && Objects.equals(operation, audit.getOperationId()) && Objects.equals(request, audit.getRequestId())
                 && Objects.equals("MES_PROCESS_POOL_EVENT:" + event.getId(), audit.getSubjectId())
                 && Objects.equals(evidence.id().toString(), audit.getSignatureRecordId())
-                && Objects.equals(evidence.actorId(), audit.getActorId()) && Objects.equals(evidence.reason(), audit.getReason())
+                && Objects.equals(revision.getModifiedByUserId(), audit.getActorId()) && Objects.equals(evidence.reason(), audit.getReason())
                 && Objects.equals(evidence.contentHash(), audit.getSignatureContentHash())
                 && Objects.equals(2, audit.getEventSchemaVersion()) && "SUCCESS".equals(audit.getResultStatus())
                 && "USER".equals(audit.getReasonSource()) && "SERVICE_METHOD".equals(audit.getSourceType())

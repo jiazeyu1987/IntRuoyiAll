@@ -1818,8 +1818,8 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({", false", "2, false", "2, true"})
-    void apply_shouldPreserveBoundWorkstationAndResourceSnapshotWithoutProductionLine(Integer machineQuantity, boolean blocked) {
+    @org.junit.jupiter.params.provider.CsvSource({", NONE", "2, NONE", "2, PREFLIGHT", "2, CAPACITY"})
+    void apply_shouldPreserveBoundWorkstationAndResourceSnapshotWithoutProductionLine(Integer machineQuantity, String blockingStage) {
         workstation.setProductionLineId(null);
         workstation.setShiftHours(new BigDecimal("8"));
         routeProcess.setWorkstationId(30L);
@@ -1855,17 +1855,33 @@ class MesProAutoScheduleServiceImplTest {
         // 模拟正式应用时重新读取的旧快照，避免预览中的内存修改影响本次验证。
         scheduleOrderProcess.setRouteVersionId(600L);
         scheduleOrderProcess.setPredecessorRouteProcessIdsJson(null);
-        if (blocked) {
-            var preflight = passPreflightResp();
-            preflight.setResult("BLOCKED");
-            var issue = new cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightIssueRespVO();
-            issue.setSeverity("BLOCKED");
-            issue.setWorkOrderId(workOrder.getId());
-            issue.setMessage("正式应用前检查发现阻断");
-            preflight.setIssues(List.of(issue));
-            when(scheduleOrderService.preflight(any())).thenReturn(preflight);
-            var result = autoScheduleService.apply(request);
+        if (!"NONE".equals(blockingStage)) {
+            if ("CAPACITY".equals(blockingStage)) {
+                scheduleOrder.setQuantity(new BigDecimal("1000000"));
+                workOrder.setQuantity(new BigDecimal("1000000"));
+            } else {
+                var preflight = passPreflightResp();
+                preflight.setResult("BLOCKED");
+                var issue = new cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPreflightIssueRespVO();
+                issue.setSeverity("BLOCKED");
+                issue.setWorkOrderId(workOrder.getId());
+                issue.setMessage("正式应用前检查发现阻断");
+                preflight.setIssues(List.of(issue));
+                when(scheduleOrderService.preflight(any())).thenReturn(preflight);
+            }
+            var replanRequest = buildReplanReq();
+            var replanPreview = autoScheduleService.replanPreview(replanRequest);
+            replanRequest.setCalendarContextToken(replanPreview.getCalendarContextToken());
+            if ("CAPACITY".equals(blockingStage)) {
+                assertTrue(replanPreview.getSummary().getBlockingIssueCount() > 0);
+            } else {
+                assertTrue(replanPreview.getSummary().getGeneratedTaskCount() > 0);
+            }
+            scheduleOrderProcess.setRouteVersionId(600L);
+            scheduleOrderProcess.setPredecessorRouteProcessIdsJson(null);
+            var result = autoScheduleService.replanApply(replanRequest);
             assertFalse(result.getApplied());
+            assertEquals(0, result.getSummary().getGeneratedTaskCount());
             assertTrue(result.getCreatedTaskIds().isEmpty());
             assertTrue(result.getDeletedTaskIds().isEmpty());
             assertTrue(result.getIssues().stream().anyMatch(row -> "BLOCKING".equals(row.getSeverity())));

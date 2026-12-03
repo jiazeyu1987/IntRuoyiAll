@@ -121,7 +121,7 @@ class MesEdhrOpinionSignatureChainTest {
         when(applications.handoffReportsToManager(eq(95L), eq(2), any(), eq(91L), eq(178L), eq("candidates"))).thenReturn(1);
         var orders = mock(MesProcessPoolActiveOrderMapper.class);
         when(orders.selectByIdForUpdate(180L)).thenReturn(new MesProcessPoolActiveOrderDO().setId(180L)
-                .setWorkOrderId(93L).setUdiControlDocumentNo("UDI-93"));
+                .setWorkOrderId(93L));
         var workOrders = mock(MesProWorkOrderMapper.class);
         when(workOrders.selectByIdForUpdate(93L)).thenReturn(new MesProWorkOrderDO().setId(93L));
         var manager = mock(MesProductionReleaseManagerStageInitializer.class);
@@ -845,7 +845,7 @@ class MesEdhrOpinionSignatureChainTest {
             security.when(SecurityFrameworkUtils::getLoginUser).thenReturn(signedIn);
             pqc.approve(188L, new MesPqcProductionReleaseApproveCommand().setApplicationId(95L).setPqcReleaseWorkTaskId(177L)
                     .setExpectedVersion(1).setApprovalOpinion(opinion).setSignaturePassword("test-credential")
-                    .setIdempotencyKey("opinion-chain").setUdiControlDocumentNo("UDI-93"));
+                    .setIdempotencyKey("opinion-chain"));
         }
     }
     private static void assertSameOpinion(MesEdhrApprovalOutcome result, String opinion) {

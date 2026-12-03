@@ -104,7 +104,7 @@ export const getMySignatureGovernanceRecordPage = async (
 const sanitizeSignatureRecordFileNameSegment = (value: string) => {
   const text = value.trim()
   if (!text) {
-    throw new Error('电子签名记录 PDF 缺少全局记录 ID')
+    throw new Error('签名记录信息不完整，无法获取签名文件，请刷新后核对')
   }
   return text.replace(/[\\/:*?"<>|\s]+/g, '_')
 }

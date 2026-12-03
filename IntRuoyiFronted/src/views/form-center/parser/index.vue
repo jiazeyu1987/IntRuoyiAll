@@ -1256,61 +1256,62 @@ const parseTotalRecognitionJson = (
   try {
     parsed = JSON.parse(totalRecognitionJson)
   } catch (error) {
-    throw new Error(resolveParseErrorMessage(error, '生产批记录 JSON 格式错误'))
+    console.error('生产批记录内容解析失败', error)
+    throw new Error('生产批记录内容格式错误，无法读取')
   }
   return validateTotalRecognitionJson(parsed)
 }
 
 const validateTotalRecognitionJson = (parsed: unknown): BatchRecordTotalRecognitionJson => {
   if (!isRecordValue(parsed)) {
-    throw new Error('生产批记录 JSON 结构无效')
+    throw new Error('生产批记录内容结构无效')
   }
   if (typeof parsed.schemaVersion !== 'number') {
-    throw new Error('生产批记录 JSON 缺少 schemaVersion')
+    throw new Error('生产批记录缺少数字格式的版本信息')
   }
   if (!Array.isArray(parsed.processes)) {
-    throw new Error('生产批记录 JSON 缺少 processes')
+    throw new Error('生产批记录缺少工序列表')
   }
   parsed.processes.forEach((process, processIndex) => {
-    validateProcess(process, `processes[${processIndex}]`)
+    validateProcess(process, `第 ${processIndex + 1} 道工序`)
   })
   return parsed as unknown as BatchRecordTotalRecognitionJson
 }
 
 const validateProcess = (process: unknown, path: string) => {
   if (!isRecordValue(process)) {
-    throw new Error(`生产批记录 JSON ${path} 必须是对象`)
+    throw new Error(`生产批记录${path}内容格式错误`)
   }
   if (typeof process.name !== 'string' || !process.name.trim()) {
-    throw new Error(`生产批记录 JSON ${path}.name 缺失`)
+    throw new Error(`生产批记录${path}缺少名称`)
   }
-  validateOptionalObjectArray(process, 'inputs', `${path}.inputs`)
-  validateOptionalObjectArray(process, 'outputs', `${path}.outputs`)
+  validateOptionalObjectArray(process, 'inputs', `${path}的投入物料列表`)
+  validateOptionalObjectArray(process, 'outputs', `${path}的产出物料列表`)
   const equipmentGroups = validateOptionalObjectArray(
     process,
     'equipmentGroups',
-    `${path}.equipmentGroups`
+    `${path}的设备组列表`
   )
   equipmentGroups?.forEach((group, groupIndex) => {
-    validateEquipmentGroup(group, `${path}.equipmentGroups[${groupIndex}]`)
+    validateEquipmentGroup(group, `${path}的第 ${groupIndex + 1} 个设备组`)
   })
 }
 
 const validateEquipmentGroup = (group: Record<string, unknown>, path: string) => {
-  validateOptionalObjectArray(group, 'equipmentOptions', `${path}.equipmentOptions`)
-  const parameters = validateOptionalObjectArray(group, 'parameters', `${path}.parameters`)
+  validateOptionalObjectArray(group, 'equipmentOptions', `${path}的可选设备列表`)
+  const parameters = validateOptionalObjectArray(group, 'parameters', `${path}的参数列表`)
   parameters?.forEach((parameter, parameterIndex) => {
-    validateParameter(parameter, `${path}.parameters[${parameterIndex}]`)
+    validateParameter(parameter, `${path}的第 ${parameterIndex + 1} 个参数`)
   })
 }
 
 const validateParameter = (parameter: Record<string, unknown>, path: string) => {
   if (parameter.ui !== undefined && parameter.ui !== null && !isRecordValue(parameter.ui)) {
-    throw new Error(`生产批记录 JSON ${path}.ui 必须是对象`)
+    throw new Error(`生产批记录${path}的填写控件配置格式错误`)
   }
   const ui = parameter.ui
   if (isRecordValue(ui) && ui.options !== undefined && !Array.isArray(ui.options)) {
-    throw new Error(`生产批记录 JSON ${path}.ui.options 必须是数组`)
+    throw new Error(`生产批记录${path}的可选项必须配置为列表`)
   }
 }
 
@@ -1324,11 +1325,11 @@ const validateOptionalObjectArray = (
     return undefined
   }
   if (!Array.isArray(value)) {
-    throw new Error(`生产批记录 JSON ${path} 必须是数组`)
+    throw new Error(`生产批记录${path}必须配置为列表`)
   }
   value.forEach((item, index) => {
     if (!isRecordValue(item)) {
-      throw new Error(`生产批记录 JSON ${path}[${index}] 必须是对象`)
+      throw new Error(`生产批记录${path}的第 ${index + 1} 项内容格式错误`)
     }
   })
   return value as Record<string, unknown>[]

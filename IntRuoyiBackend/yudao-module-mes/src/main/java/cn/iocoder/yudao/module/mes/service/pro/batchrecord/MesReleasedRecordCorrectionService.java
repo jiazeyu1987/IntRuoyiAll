@@ -124,13 +124,14 @@ public class MesReleasedRecordCorrectionService {
                     if (rs.getInt(3) != entries.size()+1) throw new ServiceException(409,"更正版本不连续，请核对历史");
                     entries.add(new Revision(rs.getString(2),true,
                         "设备参数更正需要重新评估",new Entry(rs.getInt(3),rs.getString(4),rs.getString(5),rs.getString(6),rs.getString(7),rs.getTimestamp(8).toLocalDateTime())));},tenant,batchId);
-        jdbc.query("SELECT field_key,field_identity,revision,before_value,after_value,reason,actor_name,signed_at,review_required,review_reason FROM mes_released_record_revision WHERE tenant_id=? AND batch_id=? ORDER BY field_key,revision",
+        jdbc.query("SELECT field_key,field_identity,revision,before_value,after_value,reason,actor_name,signed_at,review_required,review_reason FROM mes_released_record_revision WHERE tenant_id=? AND batch_id=? AND field_key<>? ORDER BY field_key,revision",
                 rs -> {var entries = history.computeIfAbsent(rs.getString(1), k -> new ArrayList<>());
                     int revision = rs.getInt(3);
                     if (revision != entries.size()+1) throw new ServiceException(409,"更正版本不连续，请核对历史");
                     entries.add(new Revision(rs.getString(2),rs.getBoolean(9),rs.getString(10),new Entry(revision,
                             JsonUtils.parseObject(rs.getString(4),Object.class),JsonUtils.parseObject(rs.getString(5),Object.class),
-                            rs.getString(6),rs.getString(7),rs.getTimestamp(8).toLocalDateTime())));},tenant,batchId);
+                            rs.getString(6),rs.getString(7),rs.getTimestamp(8).toLocalDateTime())));},tenant,batchId,
+                        key("{\"scope\":\"basic\",\"field\":\"udiControlDocumentNo\"}"));
         return history;
     }
 

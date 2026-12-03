@@ -268,7 +268,10 @@ public class MesActiveOrderHandoffService {
         if("REJECTED".equals(review.getReviewStatus())) {
             require(review.getReviewRemark()!=null&&!review.getReviewRemark().isBlank(),"退回原因不能为空");
             var identity=owners.submissionIdentity(event);
-            if(identity.isSystemUser()) createDefaultRound(order,production?"PRODUCTION_RETURN":"PQC_RETURN","PROCESS_POOL_EVENT",eventId,reviewId,
+            if (production && identity.isSystemUser()) {
+                create(order,"PRODUCTION_REVIEW",EVENT_REJECTED_REVIEW,eventId,reviewId,review.getLeaderUserId().toString(),
+                        review.getLeaderUserId(),false,"生产记录已退回，请责任组长整改并由原员工确认签名："+review.getReviewRemark(),routeProcessId,false,"LEADER_PRODUCTION_RETURN");
+            } else if(identity.isSystemUser()) createDefaultRound(order,production?"PRODUCTION_RETURN":"PQC_RETURN","PROCESS_POOL_EVENT",eventId,reviewId,
                     identity.signerId().toString(),review.getLeaderUserId(),false,review.getReviewRemark(),routeProcessId,false);
             else {
                 require(production && Objects.equals(owners.profileProductionLeader(event),review.getLeaderUserId()),"临时人员退回原生产组长责任不一致");
@@ -280,6 +283,52 @@ public class MesActiveOrderHandoffService {
             if(production) closeDecisionHandoff(order.getId(),review.getLeaderUserId(),reviewId);
 
         }
+    }
+
+    /** Supports the existing employee-addressed return and the new leader-addressed return explicitly. */
+    public MesActiveOrderHandoffTaskDO requireProductionLeaderReturn(MesProProcessPoolEventDO event,
+            MesProcessPoolSubmissionReviewDO previous, Long actor) {
+        require(previous != null && Objects.equals(previous.getTenantId(),tenant())
+                && "REJECTED".equals(previous.getReviewStatus()) && "PRODUCTION".equals(previous.getLeaderType())
+                && Objects.equals(previous.getEventId(),event.getId()) && Objects.equals(previous.getLeaderUserId(),actor)
+                && "PRODUCTION_SUBMIT".equals(event.getEventType()) && owners.submissionIdentity(event).isSystemUser(),
+                "生产整改必须由原退回轮次的责任组长办理");
+        owners.user(actor,"mes:pro-process-pool:event-revision:update");
+        var order = order(active(event),true);
+        require(Objects.equals(owners.submissionProductionLeader(event,order),actor),"生产整改员工不属于当前责任组长");
+        var leaderTask=tasks.byIdentity(order.getId(),"PRODUCTION_REVIEW",EVENT_REJECTED_REVIEW,event.getId(),previous.getId());
+        var employeeTask=tasks.byIdentity(order.getId(),"PRODUCTION_RETURN","PROCESS_POOL_EVENT",event.getId(),previous.getId());
+        var pending=java.util.stream.Stream.of(leaderTask,employeeTask).filter(Objects::nonNull)
+                .filter(t->"TODO".equals(t.getStatus())).toList();
+        require(pending.size()==1,"原退回轮次缺少唯一有效整改任务");
+        var task=pending.get(0);
+        require(Objects.equals(task.getTenantId(),tenant()) && current(task)
+                && Objects.equals(task.getWorkOrderId(),event.getWorkOrderId())
+                && Objects.equals(task.getRouteProcessId(),event.getRouteProcessId()),"整改任务与原工单工序不一致");
+        if ("PRODUCTION_RETURN".equals(task.getTaskType())) {
+            require(candidates(task.getCandidateUserSnapshot()).equals(List.of(event.getSignatureUserId())),"历史生产退回任务原签名人不一致");
+        } else {
+            access(task,actor);
+            require("LEADER_PRODUCTION_RETURN".equals(JsonUtils.parseTree(task.getResponsibilitySnapshotJson()).path("correctionOrigin").asText()),
+                    "生产整改缺少正式组长办理来源");
+        }
+        return task;
+    }
+
+    public void completeProductionLeaderReturnCorrection(Long eventId, Long rejectedReviewId, Long revisionId, Long actor) {
+        audit.lock(); var event=event(eventId); var previous=reviews.selectLatestByEventIdForUpdate(eventId);
+        require(previous!=null && Objects.equals(previous.getId(),rejectedReviewId),"生产整改退回轮次已变化");
+        var task=requireProductionLeaderReturn(event,previous,actor);
+        var revision=revisions.selectById(revisionId);
+        correctionResolver.verifyProductionLeaderRevision(event,previous,revision,actor);
+        var latestRevisions=revisions.selectListByEventId(eventId);
+        require(!latestRevisions.isEmpty() && Objects.equals(latestRevisions.get(0).getId(),revisionId),
+                "生产整改版本已被后续版本覆盖");
+        // Consume the original task, including historical employee-addressed tasks; never duplicate the report.
+        close(task,actor,revisionId,"DONE");
+        create(order(task.getActiveOrderId(),true),"PRODUCTION_REVIEW",EVENT_SIGNED_REVISION,eventId,revisionId,
+                previous.getLeaderUserId().toString(),actor,false,"生产记录已由原员工确认签名，请复核整改新版本",
+                event.getRouteProcessId(),false,"LEADER_PRODUCTION_CORRECTION");
     }
 
     public void completeProfileLeaderCorrection(Long eventId, Long rejectedReviewId, Long revisionId, Long actor) {
@@ -533,7 +582,7 @@ public class MesActiveOrderHandoffService {
         responsibility.put("initiator",initiatorIdentity);responsibility.put("activeStatus",order.getActiveStatus());responsibility.put("businessStatus",order.getBusinessStatus());
         String businessState=switch(type) {
             case "PRODUCTION_HANDOFF" -> "人员已确认，待生产接手";
-            case "PRODUCTION_REVIEW" -> "LEADER_PROFILE_RETURN".equals(correctionOrigin)?"临时人员报工已退回，待责任组长签名更正":originalSubmission?"生产已提交，待组长复核":"生产已签名补正，待组长再审";
+            case "PRODUCTION_REVIEW" -> "LEADER_PRODUCTION_RETURN".equals(correctionOrigin)?"生产记录已退回，待组长整改和原员工签名":"LEADER_PROFILE_RETURN".equals(correctionOrigin)?"临时人员报工已退回，待责任组长签名更正":originalSubmission?"生产已提交，待组长复核":"生产已签名补正，待组长再审";
             case "PQC_HANDOFF" -> "整单QA检验任务已生成，待PQC检验";
             case "PQC_REVIEW" -> originalSubmission?"PQC已提交，待组长复核":"PQC已签名补正，待组长再审";
             case "PRODUCTION_RETURN","PQC_RETURN" -> "组长已退回，待签名更正";
@@ -630,10 +679,14 @@ public class MesActiveOrderHandoffService {
                 require("PRODUCTION_REVIEW".equals(task.getTaskType()),"临时人员补正只能属于原生产复核");
                 require(previous!=null && "REJECTED".equals(previous.getReviewStatus()) && Objects.equals(previous.getId(),task.getRoundId()),"临时人员更正交接不是当前拒绝轮次");
                 var event=event(task.getSourceId());
-                require("LEADER_PROFILE_RETURN".equals(JsonUtils.parseTree(task.getResponsibilitySnapshotJson()).path("correctionOrigin").asText())
-                        && !owners.submissionIdentity(event).isSystemUser()
-                        && Objects.equals(actor,previous.getLeaderUserId()) && Objects.equals(actor,owners.profileProductionLeader(event)),
-                        "临时人员更正交接缺少原组长正式责任");
+                String origin=JsonUtils.parseTree(task.getResponsibilitySnapshotJson()).path("correctionOrigin").asText();
+                if ("LEADER_PRODUCTION_RETURN".equals(origin)) {
+                    requireProductionLeaderReturn(event,previous,actor);
+                } else {
+                    require("LEADER_PROFILE_RETURN".equals(origin) && !owners.submissionIdentity(event).isSystemUser()
+                            && Objects.equals(actor,previous.getLeaderUserId()) && Objects.equals(actor,owners.profileProductionLeader(event)),
+                            "临时人员更正交接缺少原组长正式责任");
+                }
                 profileCorrection=true;
             } else if(EVENT_SIGNED_REVISION.equals(task.getSourceType())) {
                 var correction=correctionResolver.find(event(task.getSourceId()),previous);

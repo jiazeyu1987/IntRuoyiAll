@@ -277,7 +277,7 @@ const handleSignatureImageFileChange = async (uploadFile: UploadFile) => {
 
 const handleEnableSignatureImage = async () => {
   if (!mySignatureImage.value?.id) {
-    message.error('启用签名图片缺少图片 ID')
+    message.error('当前签名图片信息不完整，无法启用，请刷新页面后重试；仍无法启用时请联系管理员')
     return
   }
   const reason = getRequiredSignatureImageReason()

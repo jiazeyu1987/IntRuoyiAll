@@ -97,7 +97,7 @@
                     <el-option value="PROCESS_PARAMETER" label="同工序同参数（跨版本）" />
                   </el-select>
                   <label v-if="condition.category !== 'PARAMETER' && conditionProcessOptions(condition).length">工序</label>
-                  <el-select :append-to="dateLayers[condition.conditionId]" v-if="condition.category !== 'PARAMETER' && conditionProcessOptions(condition).length" v-model="condition.processId" clearable :disabled="condition.category === 'PARAMETER'" placeholder="不限工序" aria-label="工序">
+                  <el-select :append-to="dateLayers[condition.conditionId]" v-if="condition.category !== 'PARAMETER' && conditionProcessOptions(condition).length" v-model="condition.processId" clearable placeholder="不限工序" aria-label="工序">
                     <el-option v-for="process in conditionProcessOptions(condition)" :key="process.id" :value="process.id" :label="process.name" />
                   </el-select>
                   <label>记录时间</label>

@@ -19,8 +19,8 @@ const row = (masterId, fileId = masterId, extras = {}) => ({ tenantId: '1', mast
 test('selection persists across projects and pages, deduplicates masters and rejects self/cross tenant', () => {
   const s = setup(); s.select(row('20')); s.select(row('20', '200')); s.select(row('30'))
   assert.equal(s.selected.length, 2)
-  assert.throws(() => s.select(row('10')), /SELF/)
-  assert.throws(() => s.select(row('40', '40', { tenantId: '2' })), /TENANT/)
+  assert.throws(() => s.select(row('10')), /不能将当前文件关联到自身/)
+  assert.throws(() => s.select(row('40', '40', { tenantId: '2' })), /不属于当前租户/)
   const request = s.begin({ projectId: '99', folderId: '88', keyword: '', pageNo: 2, pageSize: 10 })
   s.resolve(request, { total: 110, list: [row('50')] })
   assert.equal(s.selected.length, 2); assert.equal(s.total, 110); assert.equal(s.rows[0].masterId, '50')
@@ -43,11 +43,11 @@ test('errors are visible and stale errors cannot contaminate a new request', () 
 test('pending effect and obsoletion are explicit; metadata visibility never grants content', () => {
   const s = setup(), pending = row('20', '200', { pendingEffect: true, executable: false })
   assert.equal(s.label(pending), '待生效')
-  assert.throws(() => s.select(pending), /EFFECTIVE_CONTROLLED_REQUIRED/)
+  assert.throws(() => s.select(pending), /已生效且可以执行/)
   assert.equal(s.selected.length, 0)
-  assert.throws(() => s.assertPreview(pending), /CONTENT/)
+  assert.throws(() => s.assertPreview(pending), /无权预览/)
   assert.equal(s.label(row('30', '30', { controlled: false, executable: false, status: 'OBSOLETE' })), '源文件已作废')
-  assert.throws(() => s.select(row('30', '30', { controlled: false })), /CONTROLLED/)
+  assert.throws(() => s.select(row('30', '30', { controlled: false })), /受控文件/)
 })
 test('saving is context-bound, cancellation does not save, failures preserve the selection', async () => {
   const s=setup();s.select(row('20'));let writes=0
@@ -66,7 +66,7 @@ test('obsolete existing choices remain visible for removal and cannot be submitt
 test('selection changes during pending save are rejected so saved and emitted selection agree', async()=>{
   const s=setup();s.select(row('20'));let finish
   const pending=s.save(()=>new Promise(resolve=>{finish=resolve}),true)
-  assert.throws(()=>s.select(row('30')),/SAVING/);assert.throws(()=>s.remove('20'),/SAVING/)
+  assert.throws(()=>s.select(row('30')),/正在保存/);assert.throws(()=>s.remove('20'),/正在保存/)
   finish();assert.equal(await pending,true);assert.equal(s.selected.length,1)
 })
 test('single file operation mode keeps the clicked file as the only selection across pages',()=>{
@@ -79,7 +79,7 @@ test('operation mode may select its current file while relations still forbid se
   const s=setup();s.reset({contextKey:'tenant1:operation',tenantId:'1',masterId:'10',selectionMode:'single',forbidSelfRelation:false},[])
   s.select(row('10'));assert.equal(s.selected[0].masterId,'10')
   s.reset({contextKey:'tenant1:relations',tenantId:'1',masterId:'10'},[])
-  assert.throws(()=>s.select(row('10')),/SELF/)
+  assert.throws(()=>s.select(row('10')),/不能将当前文件关联到自身/)
 })
 test('reference and file operation confirmation require a selected file, empty relation clear remains valid',async()=>{
   const s=setup();let saves=0
@@ -91,17 +91,17 @@ test('reference and file operation confirmation require a selected file, empty r
   assert.equal(await s.save(async()=>{saves++},true),true);assert.equal(saves,1)
 })
 test('selector rejects lossy numeric IDs and malformed decimal identities before selection or response publication',()=>{
-  const s=setup();assert.throws(()=>s.select(row(9007199254740992,'20')),/IDENTITY/)
-  assert.throws(()=>s.select(row('020','200')),/IDENTITY/)
+  const s=setup();assert.throws(()=>s.select(row(9007199254740992,'20')),/关联信息不完整或无效/)
+  assert.throws(()=>s.select(row('020','200')),/关联信息不完整或无效/)
   const token=s.begin({keyword:'test',pageNo:1,pageSize:20})
-  assert.throws(()=>s.resolve(token,{total:1,list:[row('20','200',{projectId:0})]}),/IDENTITY/)
+  assert.throws(()=>s.resolve(token,{total:1,list:[row('20','200',{projectId:0})]}),/关联信息不完整或无效/)
   assert.equal(s.rows.length,0)
 })
 test('candidate page must contain one exact latest identity per master and cannot mark pending as executable',()=>{
   const s=setup();let token=s.begin({keyword:'test',pageNo:1,pageSize:20})
-  assert.throws(()=>s.resolve(token,{total:2,list:[row('20','200'),row('20','201')]}),/DUPLICATE/)
+  assert.throws(()=>s.resolve(token,{total:2,list:[row('20','200'),row('20','201')]}),/重复记录/)
   assert.equal(s.rows.length,0);token=s.begin({keyword:'pending',pageNo:1,pageSize:20})
-  assert.throws(()=>s.resolve(token,{total:1,list:[row('20','200',{pendingEffect:true,executable:true})]}),/VERSION/)
+  assert.throws(()=>s.resolve(token,{total:1,list:[row('20','200',{pendingEffect:true,executable:true})]}),/版本状态不一致/)
   assert.equal(s.rows.length,0)
 })
 
@@ -109,13 +109,13 @@ test('candidate page must contain one exact latest identity per master and canno
 test('locked masters cannot be selected, removed or submitted; clear respects saving', async () => {
   const s = setup(); const context = { contextKey: 'supplement', tenantId: '1', masterId: '10', relationProjectId: '20', lockedMasterIds: ['30'], requirePreview: true }
   s.reset(context, [])
-  assert.throws(() => s.select(row('30', '31', { canPreview: true })), /EXISTING_RELATION/)
-  assert.throws(() => s.remove('30'), /EXISTING_RELATION/)
-  assert.throws(() => s.select(row('40')), /CONTENT_PERMISSION/)
+  assert.throws(() => s.select(row('30', '31', { canPreview: true })), /已有关联/)
+  assert.throws(() => s.remove('30'), /已有关联/)
+  assert.throws(() => s.select(row('40')), /无权预览/)
   s.select(row('40', '41', { canPreview: true })); s.clear(); assert.equal(s.selected.length, 0); assert.equal(s.isLocked('30'), true)
   s.reset(context, [row('30', '31', { canPreview: true })]); let writes = 0
   assert.equal(await s.save(async () => writes++, true), false); assert.equal(writes, 0)
   s.reset(context, []); s.select(row('40', '41', { canPreview: true })); let finish
   const pending = s.save(() => new Promise(resolve => { finish = resolve }), true)
-  assert.throws(() => s.clear(), /SAVING/); finish(); assert.equal(await pending, true)
+  assert.throws(() => s.clear(), /正在保存/); finish(); assert.equal(await pending, true)
 })

@@ -802,7 +802,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 ? routeVersionMapper.selectById(requestedRouteVersionId)
                 : routeVersionMapper.selectActiveByRouteId(route.getId());
         if (activeRouteVersion == null) {
-            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_VERSION_REQUIRED, route.getId());
+            throw readableBusinessFailure(PRO_EDHR_BATCH_EXECUTION_ROUTE_VERSION_REQUIRED, new Object[]{}, route.getId());
         }
         if (!Objects.equals(activeRouteVersion.getRouteId(), route.getId()) || (requestedRouteVersionId != null
                 && !Objects.equals(requestedRouteVersionId, activeRouteVersion.getId()))) {
@@ -1178,14 +1178,14 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
     private MesMdItemDO requireBatchProduct(MesProWorkOrderDO workOrder) {
         MesMdItemDO product = workOrder.getProductId() == null ? null : itemMapper.selectById(workOrder.getProductId());
         if (product == null || StrUtil.isBlank(product.getCode()) || StrUtil.isBlank(product.getName())) {
-            throw exception(PRO_EDHR_BATCH_EXECUTION_PRODUCT_IDENTITY_REQUIRED, workOrder.getCode(), workOrder.getProductId());
+            throw readableBusinessFailure(PRO_EDHR_BATCH_EXECUTION_PRODUCT_IDENTITY_REQUIRED, new Object[]{workOrder.getCode()}, workOrder.getCode(), workOrder.getProductId());
         }
         return product;
     }
 
     private FrozenRouteIdentity requireFrozenRouteIdentity(MesProRouteVersionDO routeVersion, Long expectedRouteId) {
         if (routeVersion == null || !Objects.equals(expectedRouteId, routeVersion.getRouteId())) {
-            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_VERSION_REQUIRED, expectedRouteId);
+            throw readableBusinessFailure(PRO_EDHR_BATCH_EXECUTION_ROUTE_VERSION_REQUIRED, new Object[]{}, expectedRouteId);
         }
         if (StrUtil.isBlank(routeVersion.getVersionNo()) || StrUtil.isBlank(routeVersion.getRouteSnapshotJson())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_SNAPSHOT_REQUIRED);
@@ -1233,7 +1233,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         }
         MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
         if (activeRouteVersion == null) {
-            throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_VERSION_REQUIRED, route.getId());
+            throw readableBusinessFailure(PRO_EDHR_BATCH_EXECUTION_ROUTE_VERSION_REQUIRED, new Object[]{}, route.getId());
         }
         MesBatchExecutionProvisionCommand reexecuteProvisionCommand = toProvisionCommand(reqVO, source,
                 activeRouteVersion);
@@ -9528,5 +9528,14 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         private String sanitize(String value) {
             return StrUtil.nullToEmpty(value).replace('\r', ' ').replace('\n', ' ');
         }
+    }
+
+    /** Keep internal record context in server diagnostics, while formatting only business details for users. */
+    private static cn.iocoder.yudao.framework.common.exception.ServiceException readableBusinessFailure(
+            cn.iocoder.yudao.framework.common.exception.ErrorCode errorCode, Object[] businessDetails,
+            Object... diagnosticContext) {
+        org.slf4j.LoggerFactory.getLogger(MesProEdhrBatchExecutionServiceImpl.class).warn("Business operation rejected, code={}, context={}",
+                errorCode.getCode(), java.util.Arrays.toString(diagnosticContext));
+        return cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(errorCode, businessDetails);
     }
 }

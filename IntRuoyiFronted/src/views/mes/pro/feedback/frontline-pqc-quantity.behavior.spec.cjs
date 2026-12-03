@@ -9,7 +9,6 @@ const panel = fs.readFileSync(`${__dirname}/FrontlineFixedTemplatePanel.vue`, 'u
 const { descriptor } = parse(panel)
 const ast = ts.createSourceFile('panel.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
 const names = ['normalizePqcQuantity', 'setPqcQuantity', 'updatePqcQuantity', 'adjustPqcQuantity',
-  'assertPqcInspectionWithinOrderQuantity',
   'getPqcInspectionQuantityForTask', 'getPqcInspectionQuantityForItem',
   'getPqcItemQuantity', 'pqcSelectedItemQuantity', 'pqcSelectedItemMinimum',
   'getPqcPlannedQuantityForItem', 'resizePqcPieceValuesForCurrentTask', 'assertPqcSignatureAndQuantityReady']
@@ -125,31 +124,41 @@ test('real template compiles and inspection controls are editable with loss maxi
     panel.indexOf('<div\n            class="frontline-inline-error-slot"'))
   assert.doesNotMatch(block, /\sdisabled\s|\sreadonly\s/)
   assert.match(block, /:max="pqcInspectionQuantity"/)
-  assert.match(block, /:max="pqcOrderTotalQuantity"/)
+  assert.doesNotMatch(block, /:max="pqcOrderTotalQuantity"/)
   assert.match(block, /:value="pqcSelectedItemQuantity \|\| ''"/)
   assert.match(block, /:min="pqcSelectedItemMinimum"/)
-  assert.match(block, /:disabled="pqcSelectedTaskReadonly \|\| !activePqcTabKey \|\| pqcOrderTotalQuantity == null \|\| pqcSelectedItemQuantity >= pqcOrderTotalQuantity"/)
   assert.match(block, /@click="adjustPqcQuantity\('inspectionQuantity', 1\)"/)
   assert.match(block, /@click="adjustPqcQuantity\('inspectionQuantity', -1\)"/)
 })
 
-test('inspection accepts the order total, rejects excess from buttons, input and existing drafts', () => {
+test('actual quantities can exceed the work order and remain valid for submission', () => {
   const h = harness()
-  h.updatePqcQuantity('inspectionQuantity', { target: { value: '10' } })
-  assert.equal(h.stored.inspectionQuantity, 10)
-  assert.doesNotThrow(() => h.assertPqcSignatureAndQuantityReady())
-  h.adjustPqcQuantity('inspectionQuantity', 1)
-  assert.equal(h.pqcDraft.inspectionQuantity, 10)
-  const input = { value: '14' }
+  const input = { value: '3000' }
   h.updatePqcQuantity('inspectionQuantity', { target: input })
-  assert.equal(input.value, '10')
-  assert.equal(h.stored.inspectionQuantity, 10)
-  assert.equal(h.getPqcInspectionQuantityForItem(h.task, 'A'), 10)
-  assert.match(h.errors.at(-1), /不能大于总数量/)
-  h.pqcDraft.inspectionQuantity = 14
-  assert.throws(() => h.assertPqcSignatureAndQuantityReady(), /不能大于总数量/)
-  h.pqcOrderTotalQuantity.value = 20
+  assert.equal(input.value, '3000')
+  assert.equal(h.getPqcInspectionQuantityForItem(h.task, 'A'), 3000)
+  h.adjustPqcQuantity('inspectionQuantity', 1)
+  assert.equal(h.stored.inspectionQuantity, 3001)
   assert.doesNotThrow(() => h.assertPqcSignatureAndQuantityReady())
-  h.pqcOrderTotalQuantity.value = undefined
-  assert.throws(() => h.assertPqcSignatureAndQuantityReady(), /缺少有效的订单总数量/)
+})
+
+test('daily counts follow the selected process and the actual submission date', () => {
+  const declaration = ast.statements.find(s => ts.isVariableStatement(s) &&
+    s.declarationList.declarations[0].name.getText(ast) === 'pqcDaily')
+  const run = ts.transpileModule(declaration.getText(ast) + '\nreturn pqcDaily', {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 }
+  }).outputText
+  const clock = ref('2026-12-03')
+  const first = { inspectionType: 'FIRST', submittedDate: '2026-12-03', submittedEventId: 101, taskStatus: 'SUBMITTED' }
+  const state = reactive({ selectedProcess: { inspectionTypeRules: [{ key: 'PATROL', required: true }],
+    pqcTaskOptions: [first, ...['2026-12-02','2026-12-03','2026-12-03'].map(submittedDate =>
+      ({ inspectionType: 'PATROL', submittedDate, taskStatus: 'SUBMITTED' }))] } })
+  const daily = new Function('computed', 'deviceState', 'isFrontlinePqcProcess', 'inspectionClock', 'inspectionDateFormat',
+    run)(computed, state, Boolean, clock, { format: value => value })
+  assert.equal(daily.value.firstDone, true)
+  assert.equal(daily.value.patrolCount, 2)
+  clock.value = '2026-12-04'
+  assert.equal(daily.value.firstDone, false)
+  assert.equal(daily.value.patrolCount, 0)
+  assert.equal(daily.value.firstSource.submittedEventId, 101)
 })

@@ -1,4 +1,5 @@
 import router from './router'
+import { isServiceUnavailable, showServiceUnavailable } from '@/utils/serviceAvailability'
 import { operationLogDestination } from '@/utils/operationLogNavigation'
 import type { RouteRecordRaw } from 'vue-router'
 import { isRelogin } from '@/config/axios/service'
@@ -46,7 +47,7 @@ router.beforeEach(async (to, from, next) => {
       // 异步加载字典
       // 另外，间接 issue：https://gitee.com/yudaocode/yudao-ui-admin-vue3/issues/ID9FLI
       if (!dictStore.getIsSetDict) {
-        dictStore.setDictMap().then()
+        dictStore.setDictMap().catch((error) => console.error('字典加载失败', error))
       }
       if (!userStore.getIsSetUser) {
         permissionStore.initializationError = ''
@@ -60,6 +61,14 @@ router.beforeEach(async (to, from, next) => {
             ? error.message
             : '系统菜单初始化失败，请联系管理员后重新登录。'
           console.error('系统初始化失败', error)
+          if (isServiceUnavailable(error)) {
+            userStore.resetState()
+            done()
+            loadDone()
+            showServiceUnavailable(to.fullPath)
+            next(false)
+            return
+          }
           userStore.clearSession()
           done()
           loadDone()

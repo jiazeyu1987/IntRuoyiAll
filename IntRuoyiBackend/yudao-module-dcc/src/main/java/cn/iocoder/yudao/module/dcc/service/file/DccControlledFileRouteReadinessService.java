@@ -142,6 +142,23 @@ public class DccControlledFileRouteReadinessService {
                 .build());
     }
 
+    /** External review explicitly selects people; native workflows retain department obligations. */
+    public RouteReadinessEvaluation evaluateExternal(Long categoryId, Long actorId, List<Long> participants) {
+        if (participants == null || participants.isEmpty() || participants.stream().anyMatch(Objects::isNull)
+                || new LinkedHashSet<>(participants).size() != participants.size() || participants.contains(actorId))
+            throw exception(ROUTE_PREVIEW_APPROVER_NOT_FOUND);
+        adminUserApi.validateUserList(participants);
+        var route = routeAssigneeResolver.resolveRouteForReadiness(categoryId, actorId, null);
+        var nodes = route.nodes().stream().map(node -> {
+            if (!"MATRIX_REVIEW".equals(node.stageCode())) return node;
+            return new DccControlledFileApprovalRouteAssigneeResolver.ResolvedRouteNode(node.stageNo(), node.stageCode(),
+                    node.stageName(), node.stageOrder(), "USER", participants.get(0), List.copyOf(participants),
+                    node.approveMethod(), node.approveRatio(), node.requireAllApprovals(), List.copyOf(participants));
+        }).toList();
+        if (nodes.stream().noneMatch(node -> "MATRIX_REVIEW".equals(node.stageCode())))
+            throw exception(CONTROLLED_FILE_ROUTE_NOT_CONFIGURED);
+        return evaluateResolvedRoute(new DccControlledFileApprovalRouteAssigneeResolver.ResolvedRoute(route.route(), nodes));
+    }
     public RouteReadinessEvaluation evaluateDepartments(Long categoryId,Long actorId,List<Long> departments,String actionType) {
         var route=routeAssigneeResolver.resolveRouteForReadiness(categoryId,actorId,actionType,departments);
         return evaluateResolvedRoute(route);

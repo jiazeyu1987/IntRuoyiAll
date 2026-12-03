@@ -125,10 +125,9 @@ class MesPqcReleaseBatchExecutionServiceTest {
         lenient().when(applicationMapper.selectByIdForUpdate(APPLICATION_ID)).thenReturn(application());
         lenient().when(applicationMapper.selectById(APPLICATION_ID)).thenReturn(application());
         lenient().when(activeOrderMapper.selectByIdForUpdate(2001L)).thenReturn(new MesProcessPoolActiveOrderDO()
-                .setId(2001L).setWorkOrderId(3001L).setVersion(0).setUdiControlDocumentNo("UDI-TEST-20260924-001/V1"));
+                .setId(2001L).setWorkOrderId(3001L).setVersion(0));
         lenient().when(workOrderMapper.selectByIdForUpdate(3001L))
                 .thenReturn(new MesProWorkOrderDO().setId(3001L).setTemporaryFrozen(false));
-        lenient().when(activeOrderMapper.writeUdiControlDocumentNo(any(), any(), any(), any())).thenReturn(1);
         lenient().when(workTaskMapper.selectById(PQC_WORK_TASK_ID)).thenReturn(workTask());
         lenient().when(managerStageInitializer.initializeManagerReleaseStage(any())).thenReturn(
                 new MesProductionReleaseManagerStageInitializationResult()
@@ -175,7 +174,7 @@ class MesPqcReleaseBatchExecutionServiceTest {
                 new MesPqcProductionReleaseApproveCommand().setApplicationId(APPLICATION_ID)
                         .setPqcReleaseWorkTaskId(PQC_WORK_TASK_ID).setExpectedVersion(VERSION)
                         .setIdempotencyKey("pending-void").setSignaturePassword("signature-password")
-                        .setUdiControlDocumentNo("UDI-TEST-20260924-001/V1")));
+                        ));
         org.mockito.Mockito.verifyNoInteractions(signatureService, managerStageInitializer);
         org.mockito.Mockito.verify(workTaskMapper, org.mockito.Mockito.never()).completePqcDecisionTask(any(), any(), any());
     }
@@ -209,7 +208,7 @@ class MesPqcReleaseBatchExecutionServiceTest {
             activeLock.lock();
             return new MesProcessPoolActiveOrderDO().setId(2001L).setWorkOrderId(3001L)
                     .setActiveStatus("ACTIVE").setBusinessStatus("COMPLETED")
-                    .setVersion(0).setUdiControlDocumentNo("UDI-TEST-20260924-001/V1");
+                    .setVersion(0);
         });
         when(workOrderMapper.selectByIdForUpdate(3001L)).thenAnswer(invocation -> {
             decisionAttempted.countDown();
@@ -361,7 +360,6 @@ class MesPqcReleaseBatchExecutionServiceTest {
                         .setExpectedVersion(VERSION)
                         .setIdempotencyKey("pqc-approve-7001")
                         .setSignaturePassword("signature-password")
-                        .setUdiControlDocumentNo("UDI-TEST-20260924-001/V1")
                         .setApprovalOpinion("正式来源核对通过"));
 
         assertEquals("APPROVE", result.getDecision());
@@ -384,9 +382,7 @@ class MesPqcReleaseBatchExecutionServiceTest {
         verify(gxpAuditService).append(auditCaptor.capture());
         assertEquals("mes.pqc.production-release.approve", auditCaptor.getValue().getOperationId());
         assertEquals("MANAGER_RELEASE_PENDING", auditCaptor.getValue().getAfterState().getState());
-        assertEquals(result.getUdiControlDocumentNo(),
-                JSON.parseObject(auditCaptor.getValue().getAfterState().getCanonicalJson())
-                        .getString("udiControlDocumentNo"));
+        org.junit.jupiter.api.Assertions.assertFalse(JSON.parseObject(auditCaptor.getValue().getAfterState().getCanonicalJson()).containsKey("udiControlDocumentNo"));
         assertDecisionTimeMatchesClockInstant(result, "APPROVE");
     }
 
@@ -616,8 +612,8 @@ class MesPqcReleaseBatchExecutionServiceTest {
     }
 
     @Test
-    void conflictingUdiHasRequestBoundRejectionAfterRollback() {
-        var command = approveCommand("udi-conflict").setUdiControlDocumentNo("DIFFERENT-UDI");
+    void invalidOpinionHasRequestBoundRejectionAfterRollback() {
+        var command = approveCommand("udi-conflict").setApprovalOpinion("X".repeat(501));
         var failure = assertThrows(MesReleaseFlowBlockerException.class,
                 () -> service.approve(PQC_USER_ID, command));
         var receipt = failure.getFailure().getRejectedDecision();
@@ -628,7 +624,7 @@ class MesPqcReleaseBatchExecutionServiceTest {
         assertEquals(VERSION, receipt.getExpectedVersion());
         assertEquals("udi-conflict", receipt.getIdempotencyKey());
         assertTrue(receipt.getPayloadHash().matches("[a-f0-9]{64}"));
-        assertTrue(failure.getMessage().contains("UDI"));
+        assertTrue(failure.getMessage().contains("approvalOpinion"));
         var transactions = (org.springframework.transaction.PlatformTransactionManager)
                 ReflectionTestUtils.getField(service, "transactionManager");
         verify(transactions).rollback(any());
@@ -644,7 +640,7 @@ class MesPqcReleaseBatchExecutionServiceTest {
         org.mockito.Mockito.doThrow(rollbackFailure).when(transactions).rollback(any());
         var observed = assertThrows(org.springframework.transaction.TransactionSystemException.class,
                 () -> service.approve(PQC_USER_ID,
-                        approveCommand("udi-rollback-failed").setUdiControlDocumentNo("DIFFERENT-UDI")));
+                        approveCommand("udi-rollback-failed").setApprovalOpinion("X".repeat(501))));
         org.junit.jupiter.api.Assertions.assertSame(rollbackFailure, observed);
         var original = (MesReleaseFlowBlockerException) observed.getApplicationException();
         org.junit.jupiter.api.Assertions.assertNull(original.getFailure().getRejectedDecision());
@@ -697,7 +693,7 @@ class MesPqcReleaseBatchExecutionServiceTest {
         MesPqcProductionReleaseApproveCommand command = approveCommand("pqc-approve-replay");
         String payloadHash = MesReleaseFlowIdempotency.payloadHash(
                 "APPROVE", String.valueOf(APPLICATION_ID), String.valueOf(PQC_WORK_TASK_ID),
-                String.valueOf(VERSION), String.valueOf(PQC_USER_ID), null, "UDI-TEST-20260924-001/V1");
+                String.valueOf(VERSION), String.valueOf(PQC_USER_ID), null);
         MesPqcProductionReleaseDecisionResult stored = new MesPqcProductionReleaseDecisionResult()
                 .setApplicationId(APPLICATION_ID)
                 .setPqcReleaseWorkTaskId(PQC_WORK_TASK_ID)
@@ -738,7 +734,7 @@ class MesPqcReleaseBatchExecutionServiceTest {
         MesPqcProductionReleaseApproveCommand command = approveCommand("pqc-approve-replay-forbidden");
         String payloadHash = MesReleaseFlowIdempotency.payloadHash(
                 "APPROVE", String.valueOf(APPLICATION_ID), String.valueOf(PQC_WORK_TASK_ID),
-                String.valueOf(VERSION), String.valueOf(PQC_USER_ID), null, "UDI-TEST-20260924-001/V1");
+                String.valueOf(VERSION), String.valueOf(PQC_USER_ID), null);
         MesPqcProductionReleaseDecisionResult stored = new MesPqcProductionReleaseDecisionResult()
                 .setApplicationId(APPLICATION_ID)
                 .setPqcReleaseWorkTaskId(PQC_WORK_TASK_ID)
@@ -765,7 +761,7 @@ class MesPqcReleaseBatchExecutionServiceTest {
         MesPqcProductionReleaseApproveCommand command = approveCommand("pqc-approve-replay-actor-bound");
         String payloadHash = MesReleaseFlowIdempotency.payloadHash(
                 "APPROVE", String.valueOf(APPLICATION_ID), String.valueOf(PQC_WORK_TASK_ID),
-                String.valueOf(VERSION), String.valueOf(PQC_USER_ID), null, "UDI-TEST-20260924-001/V1");
+                String.valueOf(VERSION), String.valueOf(PQC_USER_ID), null);
         MesPqcProductionReleaseDecisionResult stored = new MesPqcProductionReleaseDecisionResult()
                 .setApplicationId(APPLICATION_ID)
                 .setPqcReleaseWorkTaskId(PQC_WORK_TASK_ID)
@@ -833,7 +829,7 @@ class MesPqcReleaseBatchExecutionServiceTest {
                 .setExpectedVersion(VERSION)
                 .setSignaturePassword("signature-password")
                 .setIdempotencyKey(key)
-                .setUdiControlDocumentNo("UDI-TEST-20260924-001/V1");
+                ;
     }
 
     private MesProcessPoolActiveOrderReleaseApplicationDO application() {

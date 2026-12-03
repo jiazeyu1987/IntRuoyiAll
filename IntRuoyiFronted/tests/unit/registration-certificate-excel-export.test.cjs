@@ -5,6 +5,8 @@ const ts = require('typescript')
 const vue = require('vue')
 const { parse, compileScript, compileTemplate } = require('vue/compiler-sfc')
 const transpile = source => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const facts = {}
+new Function('exports', transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/facts.ts', 'utf8')))(facts)
 const scope = {}
 new Function('exports', transpile(fs.readFileSync('src/views/dcc/registration-certificate/index/exportScope.ts', 'utf8')))(scope)
 const drain = async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); await vue.nextTick() }
@@ -20,11 +22,12 @@ function mount(api) {
     if (id === 'element-plus') return { ElMessage: { success: value => messages.push(value) } }
     if (id === '@/utils/download') return { default: { excel: (...args) => saved.push(args) } }
     if (id === './exportScope') return scope
+    if (id === '../shared/facts') return facts
     if (id.endsWith('/excelExport')) return api
     throw Error(id)
   })
   exports.default.render = () => vue.h('section')
-  const props = vue.reactive({ query: { pageNo: 2, pageSize: 10, productName: '生效产品', sortField: 'certificateNo', sortOrder: 'desc' }, draft: { productName: '草稿产品' }, recordIds: [21, 11], total: 50, disabledReason: '' })
+  const props = vue.reactive({ filterDefinitions: [{ key: 'productName', label: '产品名称', type: 'text' }, { key: 'missingFile', label: '注册证文件', type: 'select', options: [{value:false,label:'已提供'},{value:true,label:'缺失'}] }], query: { pageNo: 2, pageSize: 10, productName: '生效产品', sortField: 'certificateNo', sortOrder: 'desc' }, draft: { productName: '草稿产品' }, recordIds: [21, 11], total: 50, disabledReason: '' })
   const renderer = vue.createRenderer({ createElement: () => ({ children: [] }), createComment: () => ({}), createText: () => ({}), insert: (c,p) => p.children.push(c), remove() {}, setText() {}, setElementText() {}, patchProp() {}, parentNode: () => null, nextSibling: () => null })
   const app = renderer.createApp({ render: () => vue.h(exports.default, props) })
   const host = app.mount({ children: [] })
@@ -74,4 +77,17 @@ test('unknown result survives close/reopen; terminal failure permits a new scope
     await c.state.retry(); assert.equal(c.state.terminal, true)
     await c.state.open('FILTERED'); assert.equal(previews, 2)
   } finally { c.app.unmount() }
+})
+
+ test('summary preserves frozen scope, false and readable filter operations', async () => {
+ const c=mount({previewExcelExport:async()=>preview})
+ try {
+ c.props.query={productName:'真实产品',missingFile:false,approvalStart:'2026-01-01',fieldFilters:{remark:'说明'},listFilters:JSON.stringify([{key:'productName',operator:'contains',value:'关键词'}])}
+ await vue.nextTick()
+ await c.state.open('FILTERED')
+ const summary=c.state.filterSummary
+ assert.match(summary,/产品名称包含：真实产品/);assert.match(summary,/注册证文件等于：已提供/);assert.match(summary,/不早于：2026-01-01/);assert.match(summary,/包含：说明/);assert.match(summary,/包含：关键词/)
+ assert.doesNotMatch(summary,/fieldFilters|listFilters|\{.*\}/)
+ c.props.query.productName='后续修改';assert.equal(c.state.filterSummary,summary)
+ }finally{c.app.unmount()}
 })

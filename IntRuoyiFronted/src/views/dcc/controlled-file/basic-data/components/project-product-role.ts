@@ -9,7 +9,7 @@ export const requireProjectReviewerRole = (value: DccProjectReviewerRole): DccPr
   const ids = new Set<string>()
   const candidates = value.candidates.map(row => {
     const id = reviewerIdentity(row.userId)
-    if (ids.has(id) || !row.username?.trim() || !row.nickname?.trim()) throw new Error('项目审核员候选身份不完整或重复')
+    if (ids.has(id) || !row.username?.trim() || !row.nickname?.trim()) throw new Error('项目审核员候选账号信息不完整或存在重复账号，请联系管理员检查审核配置。')
     ids.add(id); return { ...row, userId: id }
   })
   return { ...value, roleId: reviewerIdentity(value.roleId), candidates }

@@ -11,6 +11,8 @@ public class MesTeamLeaderActiveOrderCandidateBO {
 
     private Long workOrderId;
     private String workOrderCode;
+    private String projectCode;
+    private String productName;
     private String candidateState;
     private boolean eligible;
     private String ineligibleReason;

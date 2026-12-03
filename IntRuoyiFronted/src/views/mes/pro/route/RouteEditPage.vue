@@ -1,6 +1,10 @@
 <!-- MES 工艺路线编辑页面 -->
 <template>
-  <ContentWrap class="route-edit-page">
+  <ContentWrap
+    v-loading="routeVersionChecking"
+    :inert="routeVersionChecking || undefined"
+    class="route-edit-page"
+  >
     <el-alert
       v-if="routeEditBlockingError"
       class="route-edit-page__error"
@@ -24,7 +28,7 @@
       </template>
     </el-alert>
     <RouteFormContent
-      v-else
+      v-else-if="routeVersionStateReady"
       ref="contentRef"
       mode="page"
       :basic-readonly="true"
@@ -39,7 +43,7 @@
       @name-draft-saved="handleNameDraftSaved"
     />
     <div
-      v-if="!routeEditBlockingError && !['flow', 'basic', 'product', 'dcc'].includes(activeRouteTab)"
+      v-if="routeVersionStateReady && !routeEditBlockingError && !['flow', 'basic', 'product', 'dcc'].includes(activeRouteTab)"
       class="route-edit-page__actions"
     >
       <el-button
@@ -83,6 +87,9 @@ const loadedRouteRequestKey = ref<string>()
 let loadedRouteContent: InstanceType<typeof RouteFormContent> | undefined
 const routeVersionActionLoading = ref(false)
 const routeLoadError = ref('')
+const routeVersionChecking = ref(true)
+const routeVersionStateReady = ref(false)
+let routeLoadSequence = 0
 const LIST_EDIT_ROUTE_DRAFT_ORIGIN = 'list-edit'
 const LIST_EDIT_DISCARD_ON_UNSAVED_EXIT = '1'
 const INVALID_ROUTE_EDIT_MESSAGE = '编辑工艺路线失败：缺少有效路线编号'
@@ -231,33 +238,57 @@ const syncRouteQueryAfterLatestSubmitStatus = async (latestVersion: ProRouteVers
 }
 
 const loadRoute = async () => {
+  const sequence = ++routeLoadSequence
   if (!isCurrentRouteEditPage.value) {
     routeLoadError.value = ''
     loadedRouteRequestKey.value = undefined
+    routeVersionStateReady.value = false
+    routeVersionChecking.value = false
     return
   }
   if (routeIdInvalidError.value) {
     routeLoadError.value = ''
     loadedRouteRequestKey.value = undefined
+    routeVersionStateReady.value = false
+    routeVersionChecking.value = false
     return
   }
   const nextRouteRequestKey = buildRouteRequestKey()
-  if (
-    loadedRouteRequestKey.value === nextRouteRequestKey &&
-    loadedRouteContent === contentRef.value
-  ) {
-    return
-  }
-  routeLoadError.value = ''
-  await nextTick()
-  const content = contentRef.value
-  if (!content) {
-    routeLoadError.value = '编辑工艺路线失败：表单组件未加载'
-    loadedRouteRequestKey.value = undefined
-    return
-  }
+  const requestedRouteId = routeId.value
+  const context = routeVersionEditContext.value
+  const editing = isRouteEditing.value
+  routeVersionChecking.value = true
   try {
-    await content.open('update', routeId.value, initialTab.value)
+    // 地址和缓存中的 DRAFT 仅是进入页面时的状态；重新进入时以服务端版本为准。
+    if (context) {
+      const latestVersion = await ProRouteApi.getRouteVersion(context.routeVersionId)
+      if (sequence !== routeLoadSequence) return
+      if (String(latestVersion.routeId) !== String(requestedRouteId)) {
+        throw new Error('加载工艺流程失败：版本不属于当前路线')
+      }
+      if (latestVersion.lifecycleStatus === 'CANCELLED') {
+        throw new Error('该候选版本草稿已取消，请返回工艺流程，从流程树重新打开有效版本。')
+      }
+      if (editing && latestVersion.lifecycleStatus !== 'DRAFT') {
+        throw new Error('该版本已不再是草稿，请返回工艺流程，从流程树重新打开当前版本。')
+      }
+    }
+    if (sequence !== routeLoadSequence) return
+    if (
+      !routeLoadError.value &&
+      loadedRouteRequestKey.value === nextRouteRequestKey &&
+      loadedRouteContent === contentRef.value
+    ) {
+      return
+    }
+    routeLoadError.value = ''
+    routeVersionStateReady.value = true
+    await nextTick()
+    if (sequence !== routeLoadSequence) return
+    const content = contentRef.value
+    if (!content) throw new Error('编辑工艺路线失败：表单组件未加载')
+    await content.open('update', requestedRouteId, initialTab.value)
+    if (sequence !== routeLoadSequence) return
     loadedRouteContent = content
     loadedRouteRequestKey.value = nextRouteRequestKey
     // 热更新期间表单可能已重建，旧实例完成加载不能代表新实例已初始化。
@@ -265,6 +296,7 @@ const loadRoute = async () => {
       await loadRoute()
     }
   } catch (error) {
+    if (sequence !== routeLoadSequence) return
     const errorMessage = resolveRouteOperationErrorMessage(
       error,
       '加载工艺流程失败，请查看后端返回错误'
@@ -272,6 +304,8 @@ const loadRoute = async () => {
     routeLoadError.value = errorMessage
     loadedRouteRequestKey.value = undefined
     message.error(errorMessage)
+  } finally {
+    if (sequence === routeLoadSequence) routeVersionChecking.value = false
   }
 }
 
@@ -542,6 +576,7 @@ onMounted(() => {
 
 onActivated(() => {
   void nextTick(syncRouteEditTopTag)
+  void loadRoute()
 })
 
 watch(

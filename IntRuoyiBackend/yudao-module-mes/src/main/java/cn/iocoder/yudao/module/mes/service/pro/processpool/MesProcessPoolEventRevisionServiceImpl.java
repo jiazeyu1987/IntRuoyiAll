@@ -39,6 +39,8 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_P
 @Validated
 public class MesProcessPoolEventRevisionServiceImpl implements MesProcessPoolEventRevisionService {
 
+    @jakarta.annotation.Resource private cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService verifiedSignatureFacts;
+
     private static final String REVISION_REASON_CATEGORY = "PROCESS_POOL_EVENT_REVISION";
 
     private final MesProProcessPoolEventMapper eventMapper;
@@ -128,7 +130,7 @@ public class MesProcessPoolEventRevisionServiceImpl implements MesProcessPoolEve
                 .revisionSignatureId(signature.signatureId())
                 .revisionSignatureUserId(signature.actorId())
                 .revisionSignatureSnapshot(signature.snapshotJson())
-                .modifiedByUserId(signature.actorId())
+                .modifiedByUserId(reqBO.getModifiedByUserId())
                 .serverRevisionTime(serverRevisionTime)
                 .revisionStatus(MesProProcessPoolEventRevisionDO.STATUS_EFFECTIVE)
                 .build();
@@ -251,7 +253,18 @@ public class MesProcessPoolEventRevisionServiceImpl implements MesProcessPoolEve
         validateJsonPayload(reqBO.getRevisionSignatureSnapshot(), "revisionSignatureSnapshot");
         requirePositive(reqBO.getModifiedByUserId(), "modifiedByUserId");
         if (!Objects.equals(reqBO.getRevisionSignatureUserId(), reqBO.getModifiedByUserId())) {
-            throw exception(PRO_PROCESS_POOL_SIGNATURE_EMPLOYEE_MISMATCH);
+            if (!MesProductionReturnCorrectionIdentity.matches(event, JsonUtils.parseTree(reqBO.getAfterPayload()),
+                    reqBO.getModifiedByUserId(), reqBO.getRevisionSignatureUserId())) {
+                throw exception(PRO_PROCESS_POOL_SIGNATURE_EMPLOYEE_MISMATCH);
+            }
+            var content = cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesSignatureContentProtocol.parseVerifiedContent(
+                    verifiedSignatureFacts.requireVerifiedFact(reqBO.getRevisionSignatureId()),
+                    cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId());
+            if (!Objects.equals(content.identity().operatorId(),reqBO.getModifiedByUserId())
+                    || !Objects.equals(content.identity().signerId(),reqBO.getRevisionSignatureUserId())
+                    || !"SYSTEM_USER".equals(content.identity().domain())) {
+                throw exception(PRO_PROCESS_POOL_SIGNATURE_EMPLOYEE_MISMATCH);
+            }
         }
         validateSignatureUniqueness(reqBO.getRevisionSignatureId(), event);
         return new RevisionSignatureEvidence(reqBO.getRevisionSignatureId(), reqBO.getRevisionSignatureUserId(),
@@ -341,6 +354,7 @@ public class MesProcessPoolEventRevisionServiceImpl implements MesProcessPoolEve
             case DEVICE_PARAMETERS -> "设备参数";
             case QUALITY_STATUS -> "质量状态";
             case ALLOCATABLE_STATUS -> "可分配状态";
+            case RETURN_CONFIRMATION -> "退回核对确认";
             case REMARK -> "备注";
         };
     }

@@ -1,5 +1,6 @@
 <template>
   <div class="pqc-leader-workbench-page" data-pqc-leader-workbench-page>
+    <PqcPackagingActiveOrders v-if="isPackagingLeader" />
     <TeamLeaderWorkbenchPage
       leader-type="PQC"
       :show-leader-type-tabs="false"
@@ -11,6 +12,7 @@
 </template>
 
 <script setup lang="ts">
+import PqcPackagingActiveOrders from '@/views/mes/pro/processpool/PqcPackagingActiveOrders.vue'
 import TeamLeaderWorkbenchPage from '@/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue'
 import { useUserStore } from '@/store/modules/user'
 

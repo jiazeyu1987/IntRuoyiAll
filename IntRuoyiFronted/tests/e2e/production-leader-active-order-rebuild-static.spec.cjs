@@ -15,13 +15,9 @@ const activeOrderColumns = page.slice(
   page.indexOf('data-user-table-key="mes.pro.processPool.teamLeader.activeOrders"'),
   page.indexOf('title="新增活跃订单"')
 )
-assert.match(activeOrderColumns, />\s*重建\s*</, 'active order row operation area must render rebuild button')
-assert.match(activeOrderColumns, /handleRebuildActiveOrder/, 'rebuild button must call the row handler')
-assert.ok(
-  activeOrderColumns.indexOf('data-team-leader-rebuild-active-order')
-    > activeOrderColumns.indexOf('data-team-leader-active-order-release-apply'),
-  'rebuild button must be rendered to the right of the complete action'
-)
+assert.doesNotMatch(activeOrderColumns, />\s*重建\s*</, 'active order row operation area must not render rebuild button')
+assert.doesNotMatch(page, /data-team-leader-rebuild-active-order|@click="handleRebuildActiveOrder\(row\)"/, 'removed rebuild entry must not invoke the row handler')
+assert.match(activeOrderColumns, /data-team-leader-active-order-release-apply/, 'complete action must remain available')
 
 const handler = page.slice(
   page.indexOf('const handleRebuildActiveOrder'),

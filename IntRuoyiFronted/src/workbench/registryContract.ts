@@ -3,7 +3,7 @@ import type { ModuleRegistration, SourceDirectory, SourceRegistration, Workbench
 /** Pure contract logic; eager glob discovery remains in registry.ts. */
 export const createSourceRegistry = (units: ModuleRegistration[], manifest: WorkbenchManifest) => {
   if (manifest.contractVersion !== 1 || !manifest.registryRevision || !Array.isArray(manifest.modules)) {
-    throw new Error('CONTRACT_VERSION_UNSUPPORTED: 工作台启用清单无效。')
+    throw new Error('工作台功能配置无效，请联系管理员检查配置。')
   }
   const expected = new Map<string, string>()
   const modules = new Map<string, boolean>()
@@ -41,22 +41,22 @@ export const createSourceRegistry = (units: ModuleRegistration[], manifest: Work
     }
   }
   for (const [module, enabled] of modules) {
-    if (enabled && !discovered.has(module)) throw new Error('SOURCE_NOT_REGISTERED: 已启用模块缺少注册单元。')
+    if (enabled && !discovered.has(module)) throw new Error('已启用的工作台模块未正确配置，请联系管理员。')
   }
   for (const [id, module] of expected) {
-    if (modules.get(module) && !sources.has(id)) throw new Error('SOURCE_NOT_REGISTERED: 已启用来源缺少处理器。')
+    if (modules.get(module) && !sources.has(id)) throw new Error('已启用的工作台事项缺少对应处理功能，请联系管理员。')
   }
   return {
     require(id: string) {
-      if (expected.has(id) && !modules.get(expected.get(id)!)) throw new Error('MODULE_DISABLED: 工作台来源已关闭。')
+      if (expected.has(id) && !modules.get(expected.get(id)!)) throw new Error('该工作台事项所属功能已停用，请联系管理员核对。')
       const registration = sources.get(id)
-      if (!registration) throw new Error('SOURCE_NOT_REGISTERED: 工作台来源未注册。')
+      if (!registration) throw new Error('该工作台事项尚未配置处理功能，请联系管理员。')
       return registration
     },
     validateDirectory(directory: SourceDirectory) {
       if (!directory || directory.contractVersion !== manifest.contractVersion ||
         directory.registryRevision !== manifest.registryRevision || !Array.isArray(directory.sources)) {
-        throw new Error('CONTRACT_VERSION_UNSUPPORTED: 工作台目录版本不一致。')
+        throw new Error('工作台配置版本不一致，请刷新页面；仍无法打开时请联系管理员。')
       }
       const ids = new Set<string>(), directoryRanks = new Set<number>(), directoryActions = new Set<string>()
       for (const d of directory.sources) {

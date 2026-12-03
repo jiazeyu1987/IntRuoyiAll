@@ -45,7 +45,7 @@ let generation = 0, mounted = true
 const identity = (value: unknown): string => {
   if ((typeof value !== 'string' && typeof value !== 'number') || (typeof value === 'number' && !Number.isSafeInteger(value))
       || !/^[1-9][0-9]*$/.test(String(value)) || BigInt(String(value)) > 9223372036854775807n)
-    throw new Error('检入附件缺少准确的文件版本或类别身份')
+    throw new Error('检入附件所需的文件版本或类别关联信息不完整，请重新打开检入窗口。')
   return String(value)
 }
 const contextFingerprint = () => JSON.stringify([props.contextKey, props.context])
@@ -53,7 +53,7 @@ const causeText = (cause: unknown): string => cause instanceof Error ? cause.mes
 const contextValidationError = computed(() => {
   try {
     if (!props.contextKey?.trim() || !props.context || props.context.uploadContext !== 'CHECKIN' || !props.context.sessionId?.trim())
-      return '请先核对检入源文件的正式上下文'
+      return '请先核对检入源文件及其版本信息。'
     identity(props.context.controlledFileId); identity(props.context.categoryId); return ''
   } catch (cause) { return causeText(cause) }
 })
@@ -70,7 +70,7 @@ watch(() => [ready.value, uploading.value, cleanupLoading.value, error.value, en
 
 const clean = async (upload: ControlledFileUploadRespVO) => {
   if (!upload.uploadTicket?.trim() || !upload.sessionId?.trim() || !upload.requestId?.trim())
-    throw new Error('临时附件缺少准确上传票据、会话或请求身份，无法清理')
+    throw new Error('临时附件上传凭据不完整，无法确认需要清理的附件，请联系管理员核对。')
   const result = await cleanupControlledFileUploadTicket(upload.sessionId, upload.uploadTicket, upload.requestId)
   if (result.cleanupStatus !== 'CLEANED' || result.bindable !== false) throw new Error('临时附件未确认清理，请重试')
 }
@@ -90,7 +90,7 @@ const cleanRetired = async (rows: Entry[]) => {
 watch(contextFingerprint, () => {
   generation++; const retired = entries.value; entries.value = []; fileList.value = []; error.value = ''
   if (props.disabled && retired.length) {
-    error.value = '检入保存期间上下文已变化，原附件票据保留供原版本结果核对'
+    error.value = '检入保存期间文件或版本信息已变化，原附件上传凭据已保留，请核对原版本的检入结果。'
     return
   }
   void cleanRetired(retired)
@@ -99,7 +99,7 @@ watch(contextFingerprint, () => {
 const uploadAttachment = async (options: UploadRequestOptions) => {
   if (props.disabled) { options.onError(new Error('检入正在保存，不能变更普通附件') as Parameters<typeof options.onError>[0]); return }
   if (!validContext.value || cleanupLoading.value || cleanupFailures.value.length) {
-    error.value = '请先核对检入源文件上下文并完成临时附件清理'
+    error.value = '请先核对检入源文件及版本，并完成临时附件清理。'
     options.onError(new Error(error.value) as Parameters<typeof options.onError>[0]); return
   }
   const currentGeneration = generation, fingerprint = contextFingerprint()
@@ -118,15 +118,15 @@ const uploadAttachment = async (options: UploadRequestOptions) => {
       cleanupCount.value++
       try { await clean(uploaded) } catch (cause) { rememberCleanupFailure(row.fileName, uploaded, cause) }
       finally { cleanupCount.value-- }
-      options.onError(new Error('检入上下文已改变，原附件已退出当前清单') as Parameters<typeof options.onError>[0]); return
+      options.onError(new Error('检入文件或版本已变化，原附件已退出当前清单，请核对当前版本。') as Parameters<typeof options.onError>[0]); return
     }
     if (!uploaded.uploadTicket?.trim() || !uploaded.requestId?.trim() || uploaded.fileName !== options.file.name
         || uploaded.fileSize !== options.file.size || !uploaded.contentType?.trim()
         || !new RegExp(`^dcc-checkin:${identity(context.controlledFileId)}:[a-f0-9]{32}$`).test(uploaded.sessionId))
-      throw new Error('附件响应与本次文件、精确版本或正式票据会话不一致')
+      throw new Error('附件上传结果与本次文件、版本或上传凭据不一致，请重新打开检入窗口后核对。')
     if (entries.value.some(item => String(item.uid) !== String(uid)
       && (item.upload?.uploadTicket === uploaded!.uploadTicket || item.upload?.sessionId === uploaded!.sessionId)))
-      throw new Error('普通附件响应返回重复票据或会话，请重新核对独立上传槽位')
+      throw new Error('普通附件上传结果存在重复的上传凭据，请核对附件清单并联系管理员。')
     const actual = entries.value.find(item => String(item.uid) === String(uid))!
     actual.upload = uploaded; actual.status = 'READY'; options.onSuccess(uploaded)
   } catch (cause) {

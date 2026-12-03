@@ -93,7 +93,7 @@ onBeforeUnmount(() => {
 const ensureLoadedAuthority = () => {
   if (props.file && loadedAuthority === readAuthority()) return true
   generation++; selected.value = undefined; previewVisible.value = false; downloading.value = ''
-  actionError.value = '文件加载身份、账号或租户已变化，请刷新详情后重试'
+  actionError.value = '当前文件、登录账号或访问空间已变化，请重新打开文件详情后重试。'
   return false
 }
 const preview = (row: ControlledFileAttachmentVO) => {
@@ -114,12 +114,12 @@ const download = async (row: ControlledFileAttachmentVO) => {
     downloading.value = String(row.attachmentId)
     await ElMessageBox.confirm('确认下载该附件？下载后的文件为非受控文件，系统将记录本次下载留痕。', '附件下载确认', { type: 'warning' })
     if (token !== generation || props.file?.id !== file.id || (row.canDownload !== true && !props.checkoutDownloadAllowed)
-      || fingerprint !== downloadFingerprint(props.file)) throw new Error('文件详情、附件清单、身份或下载权限已变化，请重新确认')
+      || fingerprint !== downloadFingerprint(props.file)) throw new Error('文件详情、附件清单、登录账号、访问空间或下载权限已变化，请刷新详情后重新确认。')
     actionError.value = ''
     const result = props.checkoutDownloadAllowed
       ? await downloadCheckedOutFileWithName(file.id, row.attachmentId)
       : await downloadControlledFileAttachmentWithName(file.id, row.attachmentId, { nonControlledWarningConfirmed: true })
-    if (token !== generation || fingerprint !== downloadFingerprint(props.file)) throw new Error('下载期间文件、附件、身份或权限已变化，请重新进入对应版本')
+    if (token !== generation || fingerprint !== downloadFingerprint(props.file)) throw new Error('下载期间文件、附件、登录账号、访问空间或访问权限已变化，请重新打开对应文件版本后核对。')
     downloadByData(result.blob, result.fileName, result.blob.type)
   } catch (error) {
     if (error !== 'cancel' && error !== 'close' && token === generation) actionError.value = error instanceof Error ? error.message : String(error)

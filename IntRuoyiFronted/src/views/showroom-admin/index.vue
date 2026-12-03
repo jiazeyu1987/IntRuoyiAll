@@ -2073,13 +2073,15 @@ const normalizeProductAttachmentForPayload = (
     throw new Error('附件类型不支持，无法保存产品')
   }
   if (!Number.isFinite(attachment.fileId)) {
-    throw new Error('附件文件ID缺失，无法保存产品')
+    console.error('产品附件缺少文件关联', { fileId: attachment.fileId, index })
+    throw new Error('附件尚未关联有效的上传文件，无法保存产品，请移除该附件后重新上传。')
   }
   if (!originalName) {
     throw new Error('附件文件名缺失，无法保存产品')
   }
   if (!mimeType) {
-    throw new Error('附件MIME类型缺失，无法保存产品')
+    console.error('产品附件缺少文件格式信息', { fileId: attachment.fileId, mimeType: attachment.mimeType, index })
+    throw new Error('附件缺少文件格式信息，无法保存产品，请移除该附件后重新上传。')
   }
   if (!Number.isFinite(attachment.size) || attachment.size < 0) {
     throw new Error('附件大小缺失，无法保存产品')

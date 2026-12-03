@@ -203,16 +203,6 @@
         </el-result>
 
         <el-form v-else label-width="118px" class="pqc-release-dialog__form">
-          <el-form-item label="UDI编号" required>
-            <el-input
-              v-model="releaseForm.udiControlDocumentNo"
-              data-pqc-production-release-udi-document-no
-              maxlength="128"
-              show-word-limit
-              placeholder="请输入UDI编号"
-              @keyup.enter="submitRelease"
-            />
-          </el-form-item>
           <el-form-item label="签名凭据" required>
             <SignatureCredentialInput
               v-model="releaseForm.signaturePassword"
@@ -324,7 +314,6 @@ const releaseRequestOwner = approvalInvalidation as typeof approvalInvalidation 
       scopeKey: string
       session: ReturnType<typeof approvalInvalidation.syncSession>
       idempotencyKey: string
-      udiControlDocumentNo: string
       approvalOpinion: string | undefined
       payloadHash: string
       event: ReturnType<typeof approvalInvalidation.captureEdhrSuccess>
@@ -349,7 +338,6 @@ const queryParams = reactive({
 })
 
 const releaseForm = reactive({
-  udiControlDocumentNo: '',
   signaturePassword: '',
   approvalOpinion: ''
 })
@@ -730,7 +718,6 @@ const openReleaseDialog = (row: MesPqcProductionReleasePageItemRespVO) => {
   releaseOutcomeUncertain.value = releaseRequestStates.has(releaseRequestScopeKey(row))
   if (releaseOutcomeUncertain.value) releaseError.value = '本次申请已提交或结果尚未确认，请勿重复提交。请刷新查看放行结果；仍无法确认时，请联系管理员。'
   releaseForm.signaturePassword = ''
-  releaseForm.udiControlDocumentNo = ''
   releaseForm.approvalOpinion = ''
   releaseDialogVisible.value = true
 }
@@ -739,7 +726,6 @@ const resetReleaseDialog = () => {
   releaseDialogGeneration++
   releaseSubmitting.value = false
   releaseForm.signaturePassword = ''
-  releaseForm.udiControlDocumentNo = ''
   releaseForm.approvalOpinion = ''
   releaseError.value = ''
   releaseResult.value = undefined
@@ -789,7 +775,6 @@ const freezeReleaseRequest = (row: MesPqcProductionReleasePageItemRespVO) => {
     expectedVersion: row.version, actorId: session.loginUserId, scopeKey, session,
     idempotencyKey: getOrCreateReleaseIdempotencyKey(scopeKey, row.applicationId),
     signaturePassword: releaseForm.signaturePassword.trim(),
-    udiControlDocumentNo: releaseForm.udiControlDocumentNo.trim(),
     approvalOpinion: releaseForm.approvalOpinion.trim() || undefined,
     event: approvalInvalidation.captureEdhrSuccess({ sourceTaskType: 'EDHR_WORK_TASK', sourceTaskId: String(row.pqcReleaseWorkTaskId) })
   })
@@ -820,7 +805,7 @@ const assertReleasedReceipt = (result: MesPqcProductionReleaseDecisionRespVO, re
   if (requirePqcReleaseAuthority(result, request) !== 'APPROVED' ||
     result.decisionIdempotencyKey !== request.idempotencyKey ||
     !/^[a-f0-9]{64}$/.test(result.decisionPayloadHash ?? '') || result.decisionPayloadHash !== request.payloadHash ||
-    String(result.decidedBy) !== request.actorId || result.udiControlDocumentNo !== request.udiControlDocumentNo) {
+    String(result.decidedBy) !== request.actorId) {
     throw new Error('正式决策回执缺少本次申请、任务、操作者、请求键或载荷关联；不能确认本次放行成功。')
   }
   const decisionVersion = request.expectedVersion + 2
@@ -848,7 +833,6 @@ const applyReleaseSuccess = async (
   if (!isCurrent()) return
   releaseIdempotencyKeys.delete(request.scopeKey)
   releaseForm.signaturePassword = ''
-  releaseForm.udiControlDocumentNo = ''
   releaseOutcomeUncertain.value = false
   releaseResult.value = result
   activeView.value = PQC_RELEASE_VIEW_COMPLETED
@@ -893,10 +877,8 @@ const submitRelease = async () => {
     releaseRequestStates.has(releaseRequestScopeKey(row))) return
   const isCurrent = captureReleaseContext()
   const signaturePassword = releaseForm.signaturePassword.trim()
-  const udiControlDocumentNo = releaseForm.udiControlDocumentNo.trim()
-  if (!udiControlDocumentNo || udiControlDocumentNo.length > 128 || !signaturePassword) {
-    releaseError.value = !udiControlDocumentNo ? 'UDI编号不能为空。' :
-      udiControlDocumentNo.length > 128 ? 'UDI编号长度不能超过128个字符。' : '电子签名凭据不能为空。'
+  if (!signaturePassword) {
+    releaseError.value = '电子签名凭据不能为空。'
     return
   }
   const scopeKey = releaseRequestScopeKey(row)
@@ -913,7 +895,7 @@ const submitRelease = async () => {
   let request: FrozenPqcReleaseRequest
   try {
     const payloadHash = await pqcReleasePayloadHash(['APPROVE', frozen.applicationId, frozen.pqcReleaseWorkTaskId,
-      String(frozen.expectedVersion), frozen.actorId, frozen.approvalOpinion ?? null, frozen.udiControlDocumentNo])
+      String(frozen.expectedVersion), frozen.actorId, frozen.approvalOpinion ?? null])
     if (!isCurrent()) { releaseRequestStates.delete(frozen.scopeKey); return }
     request = Object.freeze({ ...frozen, payloadHash })
     // Preserve receipt identity across remounts without retaining the signature password.
@@ -930,7 +912,7 @@ const submitRelease = async () => {
     result = await approvePqcProductionRelease({
       applicationId: request.applicationId, pqcReleaseWorkTaskId: request.pqcReleaseWorkTaskId,
       expectedVersion: request.expectedVersion, idempotencyKey: request.idempotencyKey,
-      signaturePassword: request.signaturePassword, udiControlDocumentNo: request.udiControlDocumentNo,
+      signaturePassword: request.signaturePassword,
       approvalOpinion: request.approvalOpinion
     }, { ignoreErrorMessage: true, isRequestContextCurrent: isCurrent , isSuccessReceiptContextCurrent: (() => { const receiptSessionKey = approvalInvalidation.syncSession().key; return () => approvalInvalidation.isCurrent(receiptSessionKey) })()})
     confirmReleasedReceipt(result, request)

@@ -165,6 +165,14 @@ public interface MesPqcInspectionTaskMapper extends BaseMapperX<MesPqcInspection
                 .last("LIMIT 1"));
     }
 
+    default MesPqcInspectionTaskDO selectLatestSubmittedForWorkOrder(Long workOrderId) {
+        return selectOne(new LambdaQueryWrapperX<MesPqcInspectionTaskDO>()
+                .eq(MesPqcInspectionTaskDO::getWorkOrderId, workOrderId)
+                .isNotNull(MesPqcInspectionTaskDO::getSubmittedEventId)
+                .orderByDesc(MesPqcInspectionTaskDO::getSubmittedEventId)
+                .last("LIMIT 1"));
+    }
+
     default int updateSubmittedIfPending(Long id, Integer actualInspectionQuantity,
                                          String submittedContentHash,
                                          String pendingStatus, String submittedStatus) {

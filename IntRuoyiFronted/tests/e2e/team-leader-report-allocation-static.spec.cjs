@@ -134,10 +134,14 @@ assert.match(
   /throw new Error\('同一订单编号不能重复分配'\)/,
   'allocation confirmation must reject duplicated order numbers before sending the request.'
 )
+const submitLinesStart = page.indexOf('const buildAllocationSubmitLines =')
+const submitLinesEnd = page.indexOf('\nconst prepareAllocationConfirmation', submitLinesStart)
+assert.ok(submitLinesStart >= 0 && submitLinesEnd > submitLinesStart, 'must locate allocation payload builder.')
+const submitLinesBlock = page.slice(submitLinesStart, submitLinesEnd)
 assert.match(
-  page,
-  /const\s+buildAllocationSubmitLines\s*=\s*\(\):\s*TeamLeaderReportAllocationLine\[\]\s*=>\s*\{\s*assertUniqueAllocationActiveOrders\(\)/,
-  'the final allocation payload builder must run the duplicate-order guard.'
+  submitLinesBlock,
+  /\n  assertUniqueAllocationActiveOrders\(\)\s*\n  const totalQuantity[\s\S]*return allocationRows\.value/,
+  'the final allocation payload builder must run the duplicate-order guard before building lines, after any prerequisite checks.'
 )
 assert.doesNotMatch(
   page,

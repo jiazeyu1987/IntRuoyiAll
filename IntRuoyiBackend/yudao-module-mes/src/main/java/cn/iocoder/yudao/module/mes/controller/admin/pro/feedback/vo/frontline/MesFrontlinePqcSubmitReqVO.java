@@ -49,6 +49,10 @@ public class MesFrontlinePqcSubmitReqVO {
 
     @Schema(description = "轮次")
     private Integer roundNo;
+    @NotNull(message = "检验总数不能为空")
+    @Min(value = 1, message = "检验总数必须大于0")
+    private Long inspectionTotal;
+    private Long quantitySourceEventId;
 
     @Schema(description = "实际检验数量", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotNull(message = "实际检验数量不能为空")

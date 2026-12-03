@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProces
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.kingdee.MesKingdeeProductionMaterialListQueryService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -24,9 +25,15 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_P
 
 @ExtendWith(MockitoExtension.class)
 class MesTeamLeaderActiveOrderProductionMaterialServiceTest {
+    @Mock OrderMaterialRegistrationService registrations;
     @Mock MesTeamLeaderActiveOrderDetailService detailService;
     @Mock MesKingdeeProductionMaterialListQueryService materialQueryService;
     @InjectMocks MesTeamLeaderActiveOrderProductionMaterialService service;
+
+    @BeforeEach
+    void noManualRegistrationKeepsTheErpSource() {
+        lenient().when(registrations.selectedRows(any(), any(), any())).thenReturn(null);
+    }
 
     @Test
     void ownerReadsOnlyFormalOrderAndAllPagesIncludingSecondPage() {
@@ -57,7 +64,8 @@ class MesTeamLeaderActiveOrderProductionMaterialServiceTest {
         var mapper = mock(MesProcessPoolActiveOrderMapper.class);
         var formalDetailService = mock(MesTeamLeaderActiveOrderDetailServiceImpl.class, CALLS_REAL_METHODS);
         ReflectionTestUtils.setField(formalDetailService, "activeOrderMapper", mapper);
-        var guardedService = new MesTeamLeaderActiveOrderProductionMaterialService(formalDetailService, materialQueryService);
+        ReflectionTestUtils.setField(formalDetailService, "packagingAccess", mock(MesPackagingLeaderAccess.class));
+        var guardedService = new MesTeamLeaderActiveOrderProductionMaterialService(formalDetailService, materialQueryService, registrations);
         when(mapper.selectById(409L)).thenReturn(MesProcessPoolActiveOrderDO.builder()
                 .id(409L).leaderUserId(341L).activeStatus("ACTIVE").build());
         var crossOwner = assertThrows(ServiceException.class, () -> guardedService.getList(342L, 409L));

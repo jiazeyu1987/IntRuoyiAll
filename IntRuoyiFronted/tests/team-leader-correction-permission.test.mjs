@@ -18,7 +18,7 @@ test('correction requires API permission and allows unreleased production histor
   assert.equal(ctx.canCorrect({ id: 1 }), false)
   allowed = true
   assert.equal(ctx.canCorrect({ id: 1 }), true)
-  assert.equal(ctx.canCorrect({ id: 1, ownReturn: true }), false)
+  assert.equal(ctx.canCorrect({ id: 1, ownReturn: true, submissionReviewStatus: 'REJECTED' }), true)
   ctx.route.query.handoffReadOnly = '1'
   assert.equal(ctx.canCorrect({ id: 1 }), false)
   ctx.route.query.handoffReadOnly = undefined

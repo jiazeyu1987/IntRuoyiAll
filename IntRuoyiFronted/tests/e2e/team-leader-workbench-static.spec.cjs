@@ -125,9 +125,11 @@ requirePageMarker(
   'data-team-leader-structured-detail',
   'submission detail must show structured report content'
 )
-requirePageMarker(
-  'data-team-leader-fifo-allocation',
-  'report workbench must keep FIFO allocation action'
+// FIFO controls were retired when allocation moved to explicit order/quantity input.
+assert.doesNotMatch(
+  page,
+  /data-team-leader-fifo-allocation|previewTeamLeaderReportFifoAllocation/,
+  'report workbench must use the current manual allocation flow without retired FIFO controls'
 )
 requirePageMarker(
   'data-team-leader-allocation-table',

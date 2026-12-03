@@ -523,7 +523,7 @@ const localTestProduct = computed(() => localTestProducts.value.find(row => row.
 const localTestInputOrders = computed(() => localTestDialog.orders)
 const buildLocalTestPayload = (): LocalTestDataRequest => {
   const product = localTestProduct.value
-  if (!product) throw new Error('请选择已完成的正式申请精确 ID')
+  if (!product) throw new Error('请选择已完成的正式申请记录')
   const runId = localTestDialog.runId.trim()
   if (!runId) throw new Error('请输入本轮 RUN')
   const orders = localTestInputOrders.value.map(row => ({ ...row, batchCode: row.batchCode.trim() }))

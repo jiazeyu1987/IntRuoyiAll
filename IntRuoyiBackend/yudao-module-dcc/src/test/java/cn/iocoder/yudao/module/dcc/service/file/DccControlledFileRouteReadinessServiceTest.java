@@ -45,6 +45,37 @@ class DccControlledFileRouteReadinessServiceTest extends BaseMockitoUnitTest {
     @InjectMocks
     private DccControlledFileRouteReadinessService service;
 
+    @Test void externalRejectsMissingDuplicateAndSelfParticipants() {
+        assertThrows(ServiceException.class, () -> service.evaluateExternal(10L,99L,List.of()));
+        assertThrows(ServiceException.class, () -> service.evaluateExternal(10L,99L,List.of(101L,101L)));
+        assertThrows(ServiceException.class, () -> service.evaluateExternal(10L,99L,List.of(99L)));
+    }
+    @Test void externalFreezesExplicitPeopleAndStillChecksTheirReadiness() {
+        when(routeAssigneeResolver.resolveRouteForReadiness(10L,99L,null)).thenReturn(resolvedRoute(List.of(
+            new DccControlledFileApprovalRouteAssigneeResolver.ResolvedRouteNode(1,"MATRIX_REVIEW","会签",1,
+                "DEPT",11L,List.of(11L),"ALL",100,true,List.of(103L)))));
+        when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(user(101L,"测试会签人",Set.of(1L))));
+        when(permissionApi.hasAnyPermissions(101L,"dcc:controlled-file:review")).thenReturn(true);
+        when(signatureAuthorizationService.getAuthorizationMap(List.of(101L))).thenReturn(Map.of(101L,true));
+        when(signatureImageService.requireActiveSnapshot(101L)).thenReturn(validImage());
+        var route=service.evaluateExternal(10L,99L,List.of(101L)).requireReady();
+        assertEquals("USER",route.nodes().get(0).candidateSourceType());
+        assertEquals(List.of(101L),route.nodes().get(0).candidateSourceIds());
+        assertEquals(List.of(101L),route.nodes().get(0).resolvedUserIds());
+        org.mockito.Mockito.verify(adminUserApi).validateUserList(List.of(101L));
+        for(var invalid:List.of(user(101L,"停用",Set.of(1L)).setStatus(1),
+                user(101L,"异租户",Set.of(1L)).setTenantId(2L),user(101L,"无岗位",Set.of()))) {
+            when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(invalid));
+            assertThrows(ServiceException.class,()->service.evaluateExternal(10L,99L,List.of(101L)).requireReady());
+        }
+        when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of());
+        assertThrows(ServiceException.class,()->service.evaluateExternal(10L,99L,List.of(101L)).requireReady());
+    }
+    @Test void externalRejectsUnresolvableSelectedPersonBeforeResolvingRoute() {
+        doThrow(new ServiceException(1,"不存在")).when(adminUserApi).validateUserList(List.of(101L));
+        assertThrows(ServiceException.class,()->service.evaluateExternal(10L,99L,List.of(101L)));
+        org.mockito.Mockito.verifyNoInteractions(routeAssigneeResolver);
+    }
     @Test
     void evaluate_aggregatesPostPermissionAuthorizationAndImageBlockers() {
         when(routeAssigneeResolver.resolveRouteForReadiness(10L, 99L, null)).thenReturn(resolvedRoute(List.of(
@@ -72,7 +103,7 @@ class DccControlledFileRouteReadinessServiceTest extends BaseMockitoUnitTest {
         DccControlledFileRouteReadinessService.RouteReadinessEvaluation evaluation =
                 service.evaluate(10L, 99L, List.of());
 
-        assertFalse(evaluation.response().getReady());
+        assertThrows(ServiceException.class, evaluation::requireReady);
         assertEquals(List.of(
                         "APPROVER_POST_MISSING",
                         "APPROVER_STAGE_PERMISSION_MISSING",
@@ -98,7 +129,7 @@ class DccControlledFileRouteReadinessServiceTest extends BaseMockitoUnitTest {
         DccControlledFileRouteReadinessService.RouteReadinessEvaluation evaluation =
                 service.evaluate(10L, 99L, List.of());
 
-        assertFalse(evaluation.response().getReady());
+        assertThrows(ServiceException.class, evaluation::requireReady);
         assertEquals(List.of("APPROVER_SIGNATURE_IMAGE_INVALID"),
                 evaluation.response().getBlockers().stream().map(blocker -> blocker.getReasonCode()).toList());
     }
@@ -112,7 +143,7 @@ class DccControlledFileRouteReadinessServiceTest extends BaseMockitoUnitTest {
         DccControlledFileRouteReadinessService.RouteReadinessEvaluation evaluation =
                 service.evaluate(10L, 99L, List.of());
 
-        assertFalse(evaluation.response().getReady());
+        assertThrows(ServiceException.class, evaluation::requireReady);
         assertEquals(1, evaluation.response().getBlockers().size());
         assertEquals("SUBMITTER_ORG_MAPPING_INVALID", evaluation.response().getBlockers().get(0).getReasonCode());
         assertTrue(evaluation.response().getBlockers().get(0).getMessage().contains("部门负责人"));

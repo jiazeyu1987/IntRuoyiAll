@@ -96,7 +96,7 @@ class MesReleaseParentAffectedStateTest extends BaseDbUnitTest {
         jdbc.update("INSERT INTO mes_pro_work_order (id, code, status, tenant_id) VALUES (9300, 'RELEASE-SCOPE-WO', 1, 0)");
         when(activeOrders.selectByIdForUpdate(9200L)).thenReturn(new MesProcessPoolActiveOrderDO()
                 .setId(9200L).setWorkOrderId(9300L).setVersion(4)
-                .setActiveStatus("ACTIVE").setBusinessStatus("COMPLETED").setUdiControlDocumentNo("UDI-SCOPE"));
+                .setActiveStatus("ACTIVE").setBusinessStatus("COMPLETED"));
     }
 
     @AfterEach
@@ -308,7 +308,7 @@ class MesReleaseParentAffectedStateTest extends BaseDbUnitTest {
     private MesPqcProductionReleaseApproveCommand approveCommand() {
         return new MesPqcProductionReleaseApproveCommand().setApplicationId(9600L).setPqcReleaseWorkTaskId(9700L)
                 .setExpectedVersion(1).setIdempotencyKey("scope-pqc-approve").setSignaturePassword("fixture-only")
-                .setApprovalOpinion("正式放行").setUdiControlDocumentNo("UDI-SCOPE");
+                .setApprovalOpinion("正式放行");
     }
 
     private GxpAuditCommand onlyAudit(String operation) {

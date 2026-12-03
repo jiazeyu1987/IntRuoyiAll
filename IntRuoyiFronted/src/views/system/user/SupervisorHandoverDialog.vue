@@ -35,7 +35,7 @@
       />
       <el-table-column label="原处理人" min-width="160">
         <template #default="{ row }">
-          {{ row.assigneeName || '账号不可用' }}（{{ row.assigneeUserId }}）
+          {{ source === 'DCC_TASK' ? context?.assigneeName : row.assigneeName || '账号不可用' }}（{{ row.assigneeUserId }}）
           <el-tag v-if="row.assigneeAvailable === false" type="danger" size="small">不可用</el-tag>
         </template>
       </el-table-column>
@@ -79,8 +79,8 @@
         <el-form-item label="交接原因" prop="reason">
           <el-input v-model="handover.reason" type="textarea" maxlength="500" show-word-limit />
         </el-form-item>
-        <el-form-item v-if="source === 'DCC_TASK'" label="本人PIN" prop="password" :rules="[{ required: true, message: '请输入当前管理员本人的PIN', trigger: 'blur' }]">
-          <el-input v-model="handover.password" type="password" autocomplete="off" placeholder="请输入当前管理员本人的PIN" />
+        <el-form-item v-if="source === 'DCC_TASK'" label="本人签名" prop="password" :rules="[{ required: true, message: '请输入当前管理员本人的签名凭据', trigger: 'blur' }]">
+          <SignatureCredentialInput v-model="handover.password" :disabled="saving" allow-pin-visibility assignment-presentation />
         </el-form-item>
         <el-form-item>
           <el-button type="primary" :loading="saving" @click="submit">确认交接</el-button>
@@ -98,6 +98,7 @@
 </template>
 <script setup lang="ts">
 import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
+import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import request from '@/config/axios'
 import { useUserStore } from '@/store/modules/user'
 import * as UserApi from '@/api/system/user'

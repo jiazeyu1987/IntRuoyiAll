@@ -31,11 +31,11 @@ const fixture = () => pqc.makeDraft({ regulationName: '检验规程', regulation
 }, 42)
 
 function page(kind) {
-  const saved = new Map(), confirms = [], errors = []
+  const saved = new Map(), confirms = [], errors = [], warnings = []
   const globals = {
     crypto: require('node:crypto').webcrypto,
     window: { addEventListener() {}, removeEventListener() {} },
-    useMessage: () => ({ confirm: async text => { confirms.push(text) }, success() {}, error: text => errors.push(text) }),
+    useMessage: () => ({ confirm: async text => { confirms.push(text) }, success() {}, error: text => errors.push(text), warning: text => warnings.push(text) }),
     localStorage: { setItem: (key, value) => saved.set(key, value), getItem: key => saved.get(key) },
     document: { querySelector() {} }
   }
@@ -52,6 +52,7 @@ function page(kind) {
     '@/api/mes/qc/template': { QcTemplateApi: { getCurrentQaRegulation: async () => null, listQaRegulationVersions: async () => [] } },
     '@/api/mes/qc/template/simpleCommonParser': {},
     '@/views/mes/md/workstation/components/MdWorkshopSelect.vue': {},
+    '@/api/mes/md/workstation/workshop': { MdWorkshopApi: { getWorkshopSimpleList: async () => [] } },
     '@/views/mes/qc/template/SamplingRuleEditor.vue': {},
     '@/api/mes/dv/machinery': { DvMachineryApi: { getMachineryPage: async () => ({ list: [], total: 0 }) } },
     '@/api/mes/pro/batchrecordreport/simpleParserProjects': {
@@ -71,7 +72,7 @@ function page(kind) {
   const descriptor = parse(read(filename), { filename }).descriptor
   const script = compileScript(descriptor, { id: kind })
   const component = load(script.content, imports, globals).default
-  return { component, descriptor, script, imports, globals, saved, confirms, errors }
+  return { component, descriptor, script, imports, globals, saved, confirms, errors, warnings }
 }
 function initialize(state, kind) {
   if (kind !== 'common') {
@@ -259,6 +260,24 @@ for (const kind of ['production', 'pqc', 'common']) {
   })
 }
 
+test('production: undo deletion restores content while keeping the currently selected surviving process', async t => {
+  const ctx = page('production'), state = mountState(ctx, t)
+  initialize(state, 'production')
+  await vue.nextTick()
+  const before = JSON.stringify(state.processes.value)
+  state.selectProcess('P2')
+  await state.removeProcess()
+  await vue.nextTick()
+  assert.equal(state.processes.value.length, 1)
+  assert.equal(state.selectedId.value, 'P1')
+  state.undo()
+  await vue.nextTick()
+  assert.equal(JSON.stringify(state.processes.value), before)
+  assert.equal(state.selectedId.value, 'P1')
+  assert.equal(state.current.value.id, 'P1')
+  assert.equal(state.dirty.value, false)
+})
+
 test('inspection issues point to exact missing metadata, item field and empty process actions', () => {
   for (const validate of [pqc.validateDraft, commonValidation.validateCommonDraft]) {
     const draft = fixture()
@@ -366,6 +385,39 @@ function mountState(ctx, t) {
   app.mount({ children: [] })
   t.after(() => app.unmount())
   return state
+}
+
+for (const scenario of ['enabled', 'missing', 'unavailable', 'directory failure']) {
+  test(`production: Word workshop restore handles ${scenario} without inheriting stale selection`, async t => {
+    const ctx = page('production'), warnings = ctx.warnings
+    let snapshot
+    ctx.imports['./simpleWord'].readSimpleWord = async () => snapshot
+    ctx.imports['@/api/mes/md/workstation/workshop'].MdWorkshopApi.getWorkshopSimpleList = async () => {
+      if (scenario === 'directory failure') throw '车间目录请求失败'
+      return scenario === 'enabled' ? [{ id: 17, code: 'CJ-001', name: '真实车间' }] : []
+    }
+    const state = mountState(ctx, t)
+    initialize(state, 'production')
+    const before = JSON.stringify(state.processes.value)
+    snapshot = {
+      filename: '真实导出.docx', routeName: '恢复名称',
+      recognition: production.clone(state.recognition.value),
+      processes: production.clone(state.processes.value),
+      ...(scenario === 'missing' ? {} : { workshopId: 17 })
+    }
+    await state.importWord({ raw: { name: '真实导出.docx', arrayBuffer: async () => new ArrayBuffer(0) } })
+    if (scenario === 'directory failure') {
+      assert.match(state.error.value, /车间目录请求失败/)
+      assert.equal(state.workshopId.value, 6)
+      assert.equal(state.routeName.value, '工艺流程')
+    } else {
+      assert.equal(state.workshopId.value, scenario === 'enabled' ? 17 : undefined)
+      assert.equal(state.routeName.value, '恢复名称')
+      assert.equal(warnings.length, scenario === 'enabled' ? 0 : 1)
+      assert.equal(state.issues.value.some(issue => issue.target === 'workshop'), scenario !== 'enabled')
+    }
+    assert.equal(JSON.stringify(state.processes.value), before)
+  })
 }
 
 test('production: preview uses the selected project product name even when Word omits or misidentifies it', async t => {

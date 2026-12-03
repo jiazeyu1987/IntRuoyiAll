@@ -1775,7 +1775,8 @@ const syncProcessWipShiftCapacityDrafts = (rows: MesProScheduleOrderProcessWipVO
 
 const getProcessWipRowKey = (row: MesProScheduleOrderProcessWipVO) => {
   if (row.routeVersionId == null || row.routeProcessId == null) {
-    throw new Error(`工序在制数据缺少路线工序标识，processId=${row.processId ?? '未知'}`)
+    console.error(`工序在制数据缺少路线工序标识，processId=${row.processId ?? '未知'}`)
+    throw new Error('工序在制数据未关联有效的路线工序，无法显示，请刷新后核对。')
   }
   return `${row.routeVersionId}:${row.routeProcessId}`
 }

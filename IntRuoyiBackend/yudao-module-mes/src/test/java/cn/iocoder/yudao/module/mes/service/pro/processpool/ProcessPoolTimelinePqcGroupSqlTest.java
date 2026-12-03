@@ -418,6 +418,101 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
         }
     }
 
+    @Test
+    void leaderOperatedOriginalEmployeeSignedCorrectionReopensAndThenClosesItsReview() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            leaderProductionCorrection(db);
+            assertProductionStatus(db, "PENDING");
+            assertEquals(List.of("101:0:原始记录已修改 1 次"), productionPageRows(db, productionRequest("PENDING")));
+            try (var statement = db.createStatement()) {
+                statement.executeUpdate("INSERT INTO mes_pro_process_pool_submission_review(id,tenant_id,event_id,leader_user_id,leader_type,review_status,reviewed_at) VALUES(202,1,101,9,'PRODUCTION','APPROVED','2026-10-02 14:00:00')");
+            }
+            assertProductionStatus(db, "APPROVED");
+            assertEquals(List.of(), rows(db, productionRequest("PENDING")));
+        }
+    }
+
+    @Test
+    void mysqlUnsignedLongIdentityNumbersReopenTheSameSignedRevision() throws Exception {
+        try (Connection db = database()) {
+            leaderProductionCorrection(db);
+            try (var statement = db.createStatement()) {
+                statement.execute("DROP ALIAS JSON_TYPE");
+                statement.execute("CREATE ALIAS JSON_TYPE FOR '" + getClass().getName() + ".jsonTypeUnsignedLong'");
+                statement.executeUpdate("UPDATE mes_pro_process_pool_event SET actual_employee_id=9908100467,signature_user_id=9908100467");
+                statement.executeUpdate("UPDATE mes_pro_process_pool_submission_review SET leader_user_id=9908100913");
+                statement.executeUpdate("UPDATE mes_pro_process_pool_event_revision SET modified_by_user_id=9908100913,revision_signature_user_id=9908100467");
+                statement.executeUpdate("UPDATE mes_active_order_handoff_task SET initiated_by=9908100913,candidate_user_snapshot='9908100913'");
+                statement.executeUpdate("UPDATE system_electronic_signature SET actor_id=9908100467");
+            }
+            for (String field : List.of("mes_pro_process_pool_event.raw_payload", "mes_pro_process_pool_event_revision.after_payload",
+                    "mes_pro_process_pool_event_revision.revision_signature_snapshot", "system_electronic_signature.canonical_content_json")) {
+                String[] parts = field.split("\\.");
+                try (var select = db.createStatement(); var result = select.executeQuery("SELECT id," + parts[1] + " FROM " + parts[0])) {
+                    while (result.next()) {
+                        String json = result.getString(2);
+                        if (json == null) continue;
+                        json = json.replaceAll(":9([,}])", ":9908100913$1").replaceAll(":7([,}])", ":9908100467$1");
+                        try (var update = db.prepareStatement("UPDATE " + parts[0] + " SET " + parts[1] + "=? WHERE id=?")) {
+                            update.setString(1, json); update.setLong(2, result.getLong(1)); update.executeUpdate();
+                        }
+                    }
+                }
+            }
+            assertProductionStatus(db, "PENDING");
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "OPERATOR", "SIGNER", "SNAPSHOT_OPERATOR", "SNAPSHOT_SIGNER", "FROZEN_OPERATOR", "FROZEN_SIGNER",
+            "FROZEN_DOMAIN", "FROZEN_TENANT", "ORIGIN", "ROUND", "CANDIDATE", "TENANT", "SIGNATURE_ACTOR", "SIGNATURE_STATUS"
+    })
+    void invalidDelegatedProductionIdentityDoesNotReopenReview(String invalid) throws Exception {
+        try (Connection db = database()) {
+            leaderProductionCorrection(db);
+            String mutation = switch (invalid) {
+                case "OPERATOR" -> "UPDATE mes_pro_process_pool_event_revision SET modified_by_user_id=8 WHERE id=301";
+                case "SIGNER" -> "UPDATE mes_pro_process_pool_event_revision SET after_payload=REPLACE(after_payload,'\"productionCorrectionSignerId\":7','\"productionCorrectionSignerId\":8') WHERE id=301";
+                case "SNAPSHOT_OPERATOR" -> "UPDATE mes_pro_process_pool_event_revision SET revision_signature_snapshot=REPLACE(revision_signature_snapshot,'\"operatorId\":9','\"operatorId\":8') WHERE id=301";
+                case "SNAPSHOT_SIGNER" -> "UPDATE mes_pro_process_pool_event_revision SET revision_signature_snapshot=REPLACE(revision_signature_snapshot,'\"actorId\":7','\"actorId\":8') WHERE id=301";
+                case "FROZEN_OPERATOR" -> "UPDATE system_electronic_signature SET canonical_content_json=REPLACE(canonical_content_json,'\"operatorId\":9','\"operatorId\":8') WHERE id=901";
+                case "FROZEN_SIGNER" -> "UPDATE system_electronic_signature SET canonical_content_json=REPLACE(canonical_content_json,'\"signerId\":7','\"signerId\":8') WHERE id=901";
+                case "FROZEN_DOMAIN" -> "UPDATE system_electronic_signature SET canonical_content_json=REPLACE(canonical_content_json,'SYSTEM_USER','MES_EMPLOYEE_PROFILE') WHERE id=901";
+                case "FROZEN_TENANT" -> "UPDATE system_electronic_signature SET canonical_content_json=REPLACE(canonical_content_json,'\"tenantId\":1','\"tenantId\":2') WHERE id=901";
+                case "ORIGIN" -> "UPDATE mes_active_order_handoff_task SET responsibility_snapshot_json='{\"correctionOrigin\":\"OWN_RETURN_CORRECTION\"}' WHERE id=501";
+                case "ROUND" -> "UPDATE mes_active_order_handoff_task SET round_id=302 WHERE id=501";
+                case "CANDIDATE" -> "UPDATE mes_active_order_handoff_task SET candidate_user_snapshot='8' WHERE id=501";
+                case "TENANT" -> "UPDATE mes_pro_process_pool_event_revision SET tenant_id=2 WHERE id=301";
+                case "SIGNATURE_ACTOR" -> "UPDATE system_electronic_signature SET actor_id=9 WHERE id=901";
+                case "SIGNATURE_STATUS" -> "UPDATE system_electronic_signature SET verification_status='INVALID' WHERE id=901";
+                default -> throw new IllegalArgumentException(invalid);
+            };
+            try (var statement = db.createStatement()) {
+                statement.executeUpdate(mutation);
+                if ("SIGNER".equals(invalid)) statement.executeUpdate("UPDATE mes_pro_process_pool_event SET raw_payload=REPLACE(raw_payload,'\"productionCorrectionSignerId\":7','\"productionCorrectionSignerId\":8') WHERE id=101");
+            }
+            assertProductionStatus(db, "REJECTED");
+            assertEquals(List.of(), rows(db, productionRequest("PENDING")));
+        }
+    }
+
+    private static void leaderProductionCorrection(Connection db) throws Exception {
+        productionCorrection(db);
+        String after = "{\"activeOrderId\":414,\"signatureIdentityDomain\":\"SYSTEM_USER\",\"cleaningCount\":3,\"supersededReviewId\":201,\"productionCorrectionOperatorId\":9,\"productionCorrectionSignerId\":7}";
+        try (var statement = db.prepareStatement("UPDATE mes_pro_process_pool_event_revision SET modified_by_user_id=9,revision_signature_snapshot='{\"signatureId\":901,\"actorId\":7,\"operatorId\":9,\"signedAt\":\"2026-10-02T13:00:00\"}',after_payload=? WHERE id=301")) {
+            statement.setString(1, after); statement.executeUpdate();
+        }
+        try (var statement = db.prepareStatement("UPDATE mes_pro_process_pool_event SET raw_payload=? WHERE id=101")) {
+            statement.setString(1, after); statement.executeUpdate();
+        }
+        try (var statement = db.createStatement()) {
+            statement.executeUpdate("UPDATE system_electronic_signature SET canonical_content_json='{\"signatureIdentity\":{\"domain\":\"SYSTEM_USER\",\"operatorId\":9,\"signerId\":7,\"tenantId\":1}}' WHERE id=901");
+            statement.executeUpdate("UPDATE mes_active_order_handoff_task SET initiated_by=9,responsibility_snapshot_json='{\"correctionOrigin\":\"LEADER_PRODUCTION_CORRECTION\"}' WHERE id=501");
+        }
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {
             "WRONG_USER", "WRONG_DOMAIN", "WRONG_SIGNED_DOMAIN", "WRONG_FIELD_ACTION", "INVALID_SIGNATURE",
@@ -715,5 +810,12 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
         if (json == null) return null;
         var node = JsonUtils.parseTree(json);
         return node.isIntegralNumber() ? "INTEGER" : node.isNull() ? "NULL" : node.isTextual() ? "STRING" : "OBJECT";
+    }
+
+    // Reproduces the JSON_TYPE result observed for the real MySQL correction's long account IDs.
+    public static String jsonTypeUnsignedLong(String json) {
+        if (json != null && JsonUtils.parseTree(json).isIntegralNumber()
+                && JsonUtils.parseTree(json).longValue() > Integer.MAX_VALUE) return "UNSIGNED INTEGER";
+        return jsonType(json);
     }
 }

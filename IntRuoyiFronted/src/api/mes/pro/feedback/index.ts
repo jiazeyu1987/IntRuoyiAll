@@ -341,6 +341,9 @@ export interface FrontlinePqcTaskOptionVO {
   reviewHistory?: FrontlinePqcReviewHistoryVO[]
   currentReviewStatus?: 'PENDING' | 'APPROVED' | 'REJECTED'
   returnedSubmission?: OwnReturnDetail
+  inspectionTotal?: number
+  quantitySourceEventId?: number
+  submittedDate?: string
   submittedInspection?: {
     actualInspectionQuantity: number
     scrapQuantity: number
@@ -499,6 +502,8 @@ export interface FrontlinePqcItemResultSubmitReqVO {
 }
 
 export interface FrontlinePqcInspectionSubmitReqVO {
+  inspectionTotal?: number
+  quantitySourceEventId?: number
   activeOrderId: number
   pqcTaskId: number
   regulationVersionId: number
@@ -1348,6 +1353,12 @@ export const ProFeedbackApi = {
       ignoreErrorMessage: true
     })
   },
+  createDailyFirstInspection: (taskId: number) =>
+    request.post<boolean>({ url: '/mes/pro/feedback/frontline/device-account/pqc/daily-first', params: { taskId }, ignoreErrorMessage: true }),
+  previewInspectionSampling: (taskId: number, total: number) =>
+    request.get<Record<string, NonNullable<FrontlinePqcInspectionItemVO['samplingEvidence']>>>({
+      url: '/mes/pro/feedback/frontline/device-account/pqc/sampling-preview', params: { taskId, total }, ignoreErrorMessage: true
+    }),
   createFrontlinePqcPatrolRound: async (data: { activeOrderId: number; expectedPreviousRoundNo: number }) => {
     return await request.post<number>({
       url: '/mes/pro/feedback/frontline/device-account/pqc/patrol-round',

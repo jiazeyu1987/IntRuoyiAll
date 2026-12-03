@@ -140,13 +140,14 @@ class MesOrderReleaseCompletenessServiceTest {
     }
 
     @Test
-    void evaluateInspectionResultPassesWhenConfirmedPqcTasksCoverExpectedIdentities() {
+    void evaluateInspectionResultPassesWithConfirmedFirstInspectionsOnTwoDates() {
         MesProEdhrBatchExecutionDO batch = batch();
         MesProcessPoolActiveOrderDO activeOrder = activeOrder(batch);
         when(activeOrderMapper.selectActiveByWorkOrderRouteVersion(batch.getWorkOrderId(), batch.getRouteId(),
                 batch.getRouteVersionId())).thenReturn(activeOrder);
         List<MesPqcInspectionTaskDO> tasks = List.of(
                 confirmedPqcTask(1L, "FIRST", "FIRST"),
+                confirmedPqcTask(5L, "FIRST", "FIRST").setBusinessDate(LocalDate.of(2026, 9, 14)),
                 confirmedPqcTask(2L, "PATROL", "AM"),
                 confirmedPqcTask(3L, "PATROL", "PM"),
                 confirmedPqcTask(4L, "FINAL", "FINAL"));

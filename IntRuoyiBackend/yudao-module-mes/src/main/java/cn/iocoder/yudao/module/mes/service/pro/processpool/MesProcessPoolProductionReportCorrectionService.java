@@ -123,6 +123,8 @@ public class MesProcessPoolProductionReportCorrectionService {
     @jakarta.annotation.Resource
     private MesCorrectionBaselineGuard baselineGuard;
 
+    @Resource private cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService verifiedSignatureFacts;
+
     @Transactional(rollbackFor = Exception.class)
     public Long correct(MesProcessPoolProductionReportCorrectionCommand command) {
         return correctInternal(command, null);
@@ -153,13 +155,20 @@ public class MesProcessPoolProductionReportCorrectionService {
         nonconformanceReviewService.ensureWorkOrderNotFrozen(event.getWorkOrderId(), "生产报工更正");
         if (ownReturn == null) baselineGuard.requireCurrent(event, command.getExpectedRevisionId(), command.getExpectedPayloadHash());
         Long profileRejectedReviewId = null;
+        Long employeeRejectedReviewId = null;
+        Long signerId = command.getActorUserId();
         if (ownReturn == null) {
             var identity = handoffOwners.submissionIdentity(event);
             if (identity.isSystemUser()) {
                 scopeService.assertCanAccessEmployee(command.getActorUserId(), "PRODUCTION", identity.signerId());
                 var previous = submissionReviews.selectLatestByEventIdForUpdate(event.getId());
                 if (previous != null && "REJECTED".equals(previous.getReviewStatus())) {
-                    throw new IllegalStateException("已退回的正式员工生产记录须由原提交员工在本人退回待办中补正");
+                    if (!Objects.equals(previous.getId(), command.getExpectedRejectedReviewId())) {
+                        throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "productionCorrection.rejectedReviewChanged");
+                    }
+                    handoffService.requireProductionLeaderReturn(event, previous, command.getActorUserId());
+                    employeeRejectedReviewId = previous.getId();
+                    signerId = identity.signerId();
                 }
             } else {
                 Long leader = handoffOwners.profileProductionLeader(event);
@@ -184,6 +193,15 @@ public class MesProcessPoolProductionReportCorrectionService {
         } else if (profileRejectedReviewId != null) {
             afterPayload.put("supersededReviewId", profileRejectedReviewId);
         }
+        if (employeeRejectedReviewId != null) {
+            afterPayload.put("supersededReviewId", employeeRejectedReviewId);
+            afterPayload.put("productionCorrectionOperatorId", command.getActorUserId());
+            afterPayload.put("productionCorrectionSignerId", signerId);
+        } else {
+            // Delegated identity describes this revision only, never a later ordinary correction.
+            afterPayload.remove("productionCorrectionOperatorId");
+            afterPayload.remove("productionCorrectionSignerId");
+        }
         ObjectNode fieldValues = requireObject(afterPayload.get("fieldValues"), "rawPayload.fieldValues");
         BigDecimal beforeOutput = requireDecimal(afterPayload.get("outputQuantity"), "rawPayload.outputQuantity");
         BigDecimal beforeLoss = requireDecimal(afterPayload.get("lossQuantity"), "rawPayload.lossQuantity");
@@ -198,7 +216,18 @@ public class MesProcessPoolProductionReportCorrectionService {
         applyDeviceParameterReadings(command.getDeviceParameterReadings(), afterPayload, fieldValues, changes);
 
         if (changes.isEmpty()) {
-            throw exception(PRO_PROCESS_POOL_REVISION_DIFF_REQUIRED);
+            if (employeeRejectedReviewId == null) {
+                throw exception(PRO_PROCESS_POOL_REVISION_DIFF_REQUIRED);
+            }
+            // A return may require reconfirmation without changing correct production facts.
+            // Record the exact returned round in the signed payload and revision audit.
+            var beforeConfirmation = afterPayload.get("productionReturnReconfirmedReviewId");
+            afterPayload.put("productionReturnReconfirmedReviewId", employeeRejectedReviewId);
+            changes.add(fieldChange("PRODUCTION_RETURN_RECONFIRMATION", "原数据核对重提轮次",
+                    beforeConfirmation == null ? null : beforeConfirmation.asText(), employeeRejectedReviewId,
+                    false, null, MesProcessPoolFragmentOriginalField.RETURN_CONFIRMATION));
+        } else {
+            afterPayload.remove("productionReturnReconfirmedReviewId");
         }
 
         sharedReportGuard.assertEditable(event);
@@ -207,22 +236,23 @@ public class MesProcessPoolProductionReportCorrectionService {
         CorrectionAuditState before = correctionAuditState(event, outputFragment, null);
         String afterPayloadJson = JsonUtils.toJsonString(afterPayload);
         String challengeHash = MesCorrectionBaselineGuard.challenge(event.getId(), event.getRawPayload(), afterPayloadJson, command.getChangeReason());
-        MesProBatchRecordExecutionFieldAuditSignatureResult signature =
-                signatureService.recordFieldChangeSignature(
-                        new MesProBatchRecordExecutionFieldAuditSignatureCommand()
+        var signatureCommand = new MesProBatchRecordExecutionFieldAuditSignatureCommand()
                                 .setExecutionId(0L)
                                 .setPassword(command.getSignaturePassword())
                                 .setReasonCategory("PRODUCTION_REPORT_CORRECTION")
                                 .setReasonText(command.getChangeReason().trim())
-                                .setSignatureChallengeHash(challengeHash));
+                                .setSignatureChallengeHash(challengeHash);
+        MesProBatchRecordExecutionFieldAuditSignatureResult signature = employeeRejectedReviewId == null
+                ? signatureService.recordFieldChangeSignature(signatureCommand)
+                : signatureService.recordProductionReturnCorrectionSignature(signerId, signatureCommand);
         if (signature == null || signature.getSignatureId() == null || signature.getSignatureId() <= 0
                 || signature.getSignedAt() == null) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "correctionSignature");
         }
-        if (!Objects.equals(signature.getActorId(), command.getActorUserId())) {
+        if (!Objects.equals(signature.getActorId(), signerId)) {
             throw exception(PRO_PROCESS_POOL_SIGNATURE_EMPLOYEE_MISMATCH);
         }
-        String signatureContentHash = verifyCorrectionSignature(command, event, challengeHash, signature);
+        String signatureContentHash = verifyCorrectionSignature(command, event, challengeHash, signature, employeeRejectedReviewId != null);
 
         if (command.getOutputQuantity().compareTo(beforeOutput) < 0) {
             correctionAllocations.clearForQuantityReduction(event, command.getActorUserId(), command.getChangeReason());
@@ -236,7 +266,7 @@ public class MesProcessPoolProductionReportCorrectionService {
                 .revisionSignatureId(signature.getSignatureId())
                 .revisionSignatureUserId(signature.getActorId())
                 .revisionSignatureSnapshot(JsonUtils.toJsonString(signature))
-                .modifiedByUserId(signature.getActorId())
+                .modifiedByUserId(command.getActorUserId())
                 .changedFields(changes)
                 .build());
 
@@ -261,12 +291,15 @@ public class MesProcessPoolProductionReportCorrectionService {
         if (profileRejectedReviewId != null) {
             handoffService.completeProfileLeaderCorrection(event.getId(), profileRejectedReviewId, revisionId, command.getActorUserId());
         }
+        if (employeeRejectedReviewId != null) {
+            handoffService.completeProductionLeaderReturnCorrection(event.getId(), employeeRejectedReviewId, revisionId, command.getActorUserId());
+        }
         return revisionId;
     }
 
     private String verifyCorrectionSignature(MesProcessPoolProductionReportCorrectionCommand command,
                                              MesProProcessPoolEventDO event, String challenge,
-                                             MesProBatchRecordExecutionFieldAuditSignatureResult signature) {
+                                             MesProBatchRecordExecutionFieldAuditSignatureResult signature, boolean employeeReturn) {
         if (!Objects.equals(event.getTenantId(), TenantContextHolder.getRequiredTenantId())) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "correctionSignature.tenant");
         }
@@ -275,7 +308,7 @@ public class MesProcessPoolProductionReportCorrectionService {
                 MesProBatchRecordExecutionSignatureService.ACTION_FIELD_CHANGE,
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null, challenge);
         if (evidence == null || !Objects.equals(signature.getSignatureId(), evidence.id())
-                || !Objects.equals(command.getActorUserId(), evidence.actorId())
+                || !Objects.equals(signature.getActorId(), evidence.actorId())
                 || !"MES".equals(evidence.moduleCode()) || !"FIELD_CHANGE".equals(evidence.actionCode())
                 || !"MES_BATCH_RECORD".equals(evidence.subjectType()) || !subject.equals(evidence.subjectId())
                 || !MesProBatchRecordExecutionFieldAuditHasher.sha256(subject).equals(evidence.subjectVersion())
@@ -285,15 +318,26 @@ public class MesProcessPoolProductionReportCorrectionService {
         }
         var verified = electronicSignatureQueryService.verifyEvidence(signature.getSignatureId());
         var expected = new MesBatchRecordSignatureSubjectAdapter().loadAndAuthorize(new SignatureSubjectCommand(
-                command.getActorUserId(), "MES", "FIELD_CHANGE", "MES_BATCH_RECORD", subject,
+                signature.getActorId(), "MES", "FIELD_CHANGE", "MES_BATCH_RECORD", subject,
                 evidence.subjectVersion(), command.getChangeReason().trim()));
+        String businessContent = evidence.canonicalContentJson();
+        if (employeeReturn) {
+            var content = cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesSignatureContentProtocol.parseVerifiedContent(
+                verifiedSignatureFacts.requireVerifiedFact(signature.getSignatureId()), TenantContextHolder.getRequiredTenantId());
+            if (!Objects.equals(content.identity().operatorId(), command.getActorUserId())
+                || !Objects.equals(content.identity().signerId(), signature.getActorId())
+                || !"SYSTEM_USER".equals(content.identity().domain())) {
+                throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "correctionSignature.identity");
+            }
+            businessContent = content.businessContentJson();
+        }
         if (verified == null || !Objects.equals(signature.getSignatureId(), verified.signatureId())
                 || !"VALID".equals(verified.verificationStatus())
                 || !evidence.contentHash().equals(verified.storedContentHash())
                 || !evidence.contentHash().equals(verified.calculatedContentHash())
                 || !evidence.evidenceHash().equals(verified.storedEvidenceHash())
                 || !evidence.evidenceHash().equals(verified.calculatedEvidenceHash())
-                || !JsonUtils.parseTree(expected.canonicalContentJson()).equals(JsonUtils.parseTree(evidence.canonicalContentJson()))) {
+                || !JsonUtils.parseTree(expected.canonicalContentJson()).equals(JsonUtils.parseTree(businessContent))) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "correctionSignature.content");
         }
         return evidence.contentHash();

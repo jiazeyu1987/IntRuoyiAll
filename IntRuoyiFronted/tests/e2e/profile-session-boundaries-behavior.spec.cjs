@@ -56,6 +56,7 @@ function harness() {
   } })
   const location = { href: 'https://controlled.invalid/login', pathname: '/login', search: '' }
   const transport = evaluate(read('src/config/axios/service.ts').replaceAll('import.meta.env', '__env'), {
+    '@/utils/serviceAvailability': evaluate(read('src/utils/serviceAvailability.ts'), { 'element-plus': {} }),
     axios: controlledAxios, 'element-plus': { ElMessage: { error() {}, warning() {} }, ElNotification: { error() {} }, ElMessageBox: { confirm: async () => {} } },
     qs: require('qs'), '@/config/axios/config': { config: { result_code: 0, base_url: 'https://controlled.invalid', request_timeout: 100 } },
     '@/utils/auth': auth, './errorCode': { default: { default: 'error' } }, '@/hooks/web/useCache': cacheModule,
@@ -135,7 +136,10 @@ test('parallel refresh business failure rejects every request and later renewal 
   await new Promise(resolve => setImmediate(resolve))
   release({ data: { code: 401, msg: 'controlled refresh rejection' } })
   const results = await pending
-  assert.ok(results.every(result => result.status === 'rejected' && result.reason === 'sys.api.timeoutMessage'))
+  assert.ok(results.every(result => result.status === 'rejected'))
+  assert.equal(results[0].reason, 'sys.api.timeoutMessage')
+  assert.equal(results[1].reason.code, 401)
+  assert.equal(h.auth.getAccessToken(), undefined)
   h.auth.setToken({ accessToken: 'next-login', refreshToken: 'next-refresh' })
   h.setRefreshBehavior(async () => ({ data: { code: 0, data: { accessToken: 'renewed-access', refreshToken: 'renewed-refresh' } } }))
   h.service.defaults.adapter = async config => reply(config, config.headers.Authorization === 'Bearer renewed-access' ? { code: 0, data: 'recovered' } : { code: 401 })

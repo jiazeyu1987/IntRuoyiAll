@@ -531,7 +531,7 @@ const submitTemplate = async () => {
 
 const activateTemplate = async (row: EdhrTravelerTemplateRespVO) => {
   if (!row.id) {
-    message.error('模板ID缺失，无法启用。')
+    message.error('模板信息不完整，无法启用。')
     return
   }
   try {

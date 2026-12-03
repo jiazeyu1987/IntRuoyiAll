@@ -65,7 +65,7 @@
               >
                 {{ resolveExecutionDisplay(row) }}
               </el-button>
-              <el-tooltip v-else content="缺少执行记录 ID，无法打开执行追踪。">
+              <el-tooltip v-else content="未关联执行记录，无法打开执行追踪。">
                 <span class="edhr-tracking__execution-link edhr-tracking__execution-link--disabled">
                   {{ resolveExecutionDisplay(row) }}
                 </span>
@@ -297,7 +297,7 @@ const getList = async () => {
 
 const openTrackingDetail = async (row: EdhrTrackingRowVO) => {
   if (!canOpenDetail(row)) {
-    throw new Error('缺少执行记录 ID，无法打开执行追踪。')
+    throw new Error('未关联执行记录，无法打开执行追踪。')
   }
   await router.push({
     path: '/mes/pro/feedback/edhr-execution/form',
@@ -308,7 +308,7 @@ const openTrackingDetail = async (row: EdhrTrackingRowVO) => {
 const openWorkOrder = async (row: EdhrTrackingRowVO) => {
   if (!checkPermi(['mes:pro-work-order:query'])) return
   if (!row.workOrderId) {
-    throw new Error(`追踪行缺少工单ID：executionId=${row.executionId}`)
+    throw new Error('追踪记录未关联生产工单，无法打开工单详情。')
   }
   await router.push({
     path: '/mes/pro/work-order',
@@ -322,7 +322,7 @@ const openWorkOrder = async (row: EdhrTrackingRowVO) => {
 const openBatch = (row: EdhrTrackingRowVO) => {
   if (!checkPermi(['mes:wm-batch:query'])) return
   if (!row.batchId) {
-    throw new Error(`追踪行缺少批次ID：executionId=${row.executionId}`)
+    throw new Error('追踪记录未关联生产批次，无法打开批次详情。')
   }
   if (!batchFormRef.value) {
     throw new Error('批次详情组件未挂载')

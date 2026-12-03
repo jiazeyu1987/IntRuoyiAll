@@ -53,24 +53,24 @@ export interface LifecycleProjectionRepairReceipt {
 const identity = (value: unknown, nullable = false, allowZero = false): string | null => {
   if (nullable && value === null) return null
   if (typeof value !== 'string' || !(allowZero ? /^(0|[1-9]\d*)$/ : /^[1-9]\d*$/).test(value))
-    throw new Error('生命周期投影身份必须为正式十进制字符串')
-  if (BigInt(value) > 9223372036854775807n) throw new Error('生命周期投影身份超过正式 Long 范围')
+    throw new Error('生命周期维护关联信息缺失或无效，请重新打开维护窗口后重试。')
+  if (BigInt(value) > 9223372036854775807n) throw new Error('生命周期维护关联信息超出系统允许范围，请联系管理员核对。')
   return value
 }
 const text = (value: unknown, nullable = false): string | null => {
   if (nullable && value === null) return null
   if (typeof value !== 'string' || !value.trim() || value !== value.trim())
-    throw new Error('生命周期投影文字事实缺失或格式不正确')
+    throw new Error('生命周期维护所需的信息缺失或格式有误，请刷新后核对。')
   return value
 }
 const hash = (value: unknown): string => {
   if (typeof value !== 'string' || !/^[a-f0-9]{64}$/i.test(value))
-    throw new Error('生命周期投影摘要格式不正确')
+    throw new Error('生命周期维护校验信息格式有误，请重新读取维护预览。')
   return value
 }
 const record = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw new Error('生命周期投影响应不是正式对象')
+    throw new Error('生命周期维护校验结果格式有误，请刷新后重试。')
   return value as Record<string, unknown>
 }
 const time = (value: unknown, nullable = true): string | null => {

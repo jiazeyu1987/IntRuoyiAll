@@ -21,8 +21,8 @@ test('missing or blank business msg retains the precise transport error and orig
  assert.equal(resolveUploadPreviewErrorMessage({data:{detail:'正式附件读取失败'}},'上传失败'),'正式附件读取失败')
 })
 test('actual formal storage and format business messages still follow existing actionable mapping',()=>{
- const storage=resolveUploadPreviewErrorMessage(http({msg:'MinIO bucket connection refused'}),'上传失败');assert.match(storage,/文件存储服务不可用/);assert.match(storage,/MinIO bucket connection refused/)
- const format=resolveUploadPreviewErrorMessage(http({msg:'unsupported file format'}),'上传失败');assert.match(format,/文件格式不受支持/);assert.match(format,/unsupported file format/)
+ const storage=resolveUploadPreviewErrorMessage(http({msg:'MinIO bucket connection refused'}),'上传失败');assert.match(storage,/文件存储服务不可用/);assert.doesNotMatch(storage,/MinIO bucket connection refused|原始错误/)
+ const format=resolveUploadPreviewErrorMessage(http({msg:'unsupported file format'}),'上传失败');assert.match(format,/文件格式不受支持/);assert.doesNotMatch(format,/unsupported file format|原始错误/)
 })
 test('exact NameClaim code or known full message explains name retention and existing-file routes without number or disposal advice',()=>{
  const original='文件名称已存在，请先走作废或者升版路线'

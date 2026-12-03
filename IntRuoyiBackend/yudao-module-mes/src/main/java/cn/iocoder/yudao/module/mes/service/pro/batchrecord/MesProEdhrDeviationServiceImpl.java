@@ -164,7 +164,7 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
     @Override
     public List<MesProEdhrDeviationBatchOptionRespVO> getBatchOptionsByActiveOrder(Long activeOrderId) {
         if (activeOrderId == null || activeOrderId <= 0) {
-            throw exception(PRO_EDHR_DEVIATION_BATCH_NOT_EXISTS, activeOrderId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_BATCH_NOT_EXISTS, new Object[]{}, activeOrderId);
         }
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         return batchExecutionOriginMapper.selectListByTraceFilter(activeOrderId, null, null, null).stream()
@@ -259,7 +259,7 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
         }
         MesProEdhrDeviationCreateRequestDO request = createRequestMapper.selectForUpdate(tenantId, idempotencyKey);
         if (request == null || !Objects.equals(request.getPayloadHash(), payloadHash)) {
-            throw exception(PRO_EDHR_DEVIATION_IDEMPOTENCY_CONFLICT, idempotencyKey);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_IDEMPOTENCY_CONFLICT, new Object[]{}, idempotencyKey);
         }
         if (request.getDeviationId() != null) {
             MesProEdhrDeviationDO existing = deviationMapper.selectByTenantAndId(tenantId, request.getDeviationId());
@@ -283,7 +283,7 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
             if (batch == null || !Objects.equals(tenantId, batch.getTenantId())
                     || !Objects.equals(reqVO.getBatchExecutionId(), batch.getId())
                     || Objects.equals(batch.getStatus(), MesProEdhrBatchExecutionMapper.BATCH_STATUS_VOIDED))
-                throw exception(PRO_EDHR_DEVIATION_BATCH_NOT_EXISTS, reqVO.getBatchExecutionId());
+                throw readableBusinessFailure(PRO_EDHR_DEVIATION_BATCH_NOT_EXISTS, new Object[]{}, reqVO.getBatchExecutionId());
             var origins = batchExecutionOriginMapper.selectListByBatchExecutionId(batch.getId());
             boolean formallyLinked = origins.stream().anyMatch(origin -> origin.getActiveOrderId() != null
                     && MesProEdhrBatchTraceFormalSourceResolver.isActiveOrderEntryType(origin.getEntryType()));
@@ -294,7 +294,7 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
                 throw exception(MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_ACTIVE_ORDER_SOURCE_INVALID);
             if (releaseTransactionMapper.selectListByTenantAndBatchExecutionIdForUpdate(tenantId, batch.getId()).stream()
                     .anyMatch(tx -> "RELEASED".equals(tx.getReleaseStatus())))
-                throw exception(PRO_EDHR_DEVIATION_BATCH_MARKET_RELEASED, batch.getId());
+                throw readableBusinessFailure(PRO_EDHR_DEVIATION_BATCH_MARKET_RELEASED, new Object[]{}, batch.getId());
         } else if (!byWorkOrder && !getBatchOptionsByActiveOrder(order.getId()).isEmpty()) {
             throw exception(PRO_EDHR_BATCH_FORMAL_ACTIVE_SOURCE_REQUIRED);
         }
@@ -424,12 +424,12 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
     @Override
     public MesProEdhrDeviationRespVO get(Long id) {
         if (id == null || id <= 0) {
-            throw exception(PRO_EDHR_DEVIATION_BATCH_NOT_EXISTS, id);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_BATCH_NOT_EXISTS, new Object[]{}, id);
         }
         MesProEdhrDeviationDO deviation = deviationMapper.selectByTenantAndId(
                 TenantContextHolder.getRequiredTenantId(), id);
         if (deviation == null) {
-            throw exception(PRO_EDHR_DEVIATION_BATCH_NOT_EXISTS, id);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_BATCH_NOT_EXISTS, new Object[]{}, id);
         }
         return toRespWithTransferEligibility(deviation);
     }
@@ -502,7 +502,7 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
             throw new IllegalStateException("EDHR_DEVIATION_TENANT_CONTEXT_MISMATCH");
         }
         if (deviationMapper.selectOpenIdByTenantAndBatchExecutionIdForUpdate(tenantId, batchExecutionId) != null) {
-            throw exception(PRO_EDHR_DEVIATION_MARKET_RELEASE_BLOCKED, batchExecutionId);
+            throw readableBusinessFailure(PRO_EDHR_DEVIATION_MARKET_RELEASE_BLOCKED, new Object[]{}, batchExecutionId);
         }
     }
 
@@ -681,5 +681,14 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
             return null;
         }
         return value.trim();
+    }
+
+    /** Keep internal record context in server diagnostics, while formatting only business details for users. */
+    private static cn.iocoder.yudao.framework.common.exception.ServiceException readableBusinessFailure(
+            cn.iocoder.yudao.framework.common.exception.ErrorCode errorCode, Object[] businessDetails,
+            Object... diagnosticContext) {
+        org.slf4j.LoggerFactory.getLogger(MesProEdhrDeviationServiceImpl.class).warn("Business operation rejected, code={}, context={}",
+                errorCode.getCode(), java.util.Arrays.toString(diagnosticContext));
+        return cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(errorCode, businessDetails);
     }
 }

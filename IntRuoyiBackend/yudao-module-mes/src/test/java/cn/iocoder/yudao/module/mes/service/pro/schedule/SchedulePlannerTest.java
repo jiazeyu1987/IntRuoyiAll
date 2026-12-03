@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class SchedulePlannerTest {
 
@@ -413,6 +414,22 @@ class SchedulePlannerTest {
                 computation, scheduleOrder, List.of(step), new CapacityWindowAllocator(), (date, process) -> "DAY");
 
         assertEquals(true, violates);
+    }
+
+    @Test
+    void calculateLatestStartTime_shouldNotInventDeadlineForOrderWithoutPromiseDate() {
+        SchedulePlanner planner = new SchedulePlanner();
+        SchedulePlanner.ScheduleComputation computation = latestStartComputation();
+        MesProScheduleOrderDO scheduleOrder = computation.scheduleOrders.get(0);
+        scheduleOrder.setPromiseDate(null);
+        List<SchedulePlanner.PreviewStep> steps = List.of(latestStartStep(
+                LocalDateTime.of(2026, 5, 16, 9, 0),
+                LocalDateTime.of(2026, 5, 16, 10, 0)));
+
+        assertNull(planner.calculateLatestStartTime(computation, scheduleOrder, steps,
+                new CapacityWindowAllocator(), (date, process) -> "DAY"));
+        assertFalse(planner.violatesLatestStartConstraint(computation, scheduleOrder, steps,
+                new CapacityWindowAllocator(), (date, process) -> "DAY"));
     }
 
     @Test

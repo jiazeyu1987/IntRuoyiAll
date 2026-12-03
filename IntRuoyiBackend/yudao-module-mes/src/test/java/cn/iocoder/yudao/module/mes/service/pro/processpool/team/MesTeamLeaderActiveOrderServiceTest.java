@@ -638,12 +638,16 @@ class MesTeamLeaderActiveOrderServiceTest {
         when(workOrderMapper.selectCandidatesByKeyword(eq("WO-9"), eq(List.of()), any()))
                 .thenReturn(List.of(confirmedWorkOrder()));
         stubCandidatePqcPrerequisites(publishedRegulation(9902L));
+        when(itemMapper.selectById(1001L)).thenReturn(MesMdItemDO.builder()
+                .id(1001L).name("球囊扩张压力泵").build());
 
         List<MesTeamLeaderActiveOrderCandidateBO> candidates = service.searchActiveOrderCandidates(3001L, "WO-9");
 
         assertEquals(1, candidates.size());
         assertEquals(9001L, candidates.get(0).getWorkOrderId());
         assertEquals("WO-9001", candidates.get(0).getWorkOrderCode());
+        assertEquals("ID", candidates.get(0).getProjectCode());
+        assertEquals("球囊扩张压力泵", candidates.get(0).getProductName());
         assertTrue(candidates.get(0).isEligible());
         assertEquals("ADDABLE", candidates.get(0).getCandidateState());
         assertEquals(null, candidates.get(0).getIneligibleReason());
@@ -677,17 +681,21 @@ class MesTeamLeaderActiveOrderServiceTest {
         when(workOrderMapper.selectCandidatesByKeyword(eq("WO-9"), eq(List.of()), any()))
                 .thenReturn(List.of(confirmedWorkOrder()));
         when(activeOrderMapper.selectHistoryByWorkOrderIds(List.of(9001L)))
-                .thenReturn(List.of(existingActiveOrder(8101L, "ACTIVE", 7)));
+                .thenReturn(List.of(existingActiveOrder(8101L, "ACTIVE", 7).setDccProjectCodeId(148L)));
+        when(dccProjectCodeMapper.selectById(148L)).thenReturn(DccProjectCodeDO.builder()
+                .id(148L).projectCode("FROZEN-PROJECT").build());
 
         List<MesTeamLeaderActiveOrderCandidateBO> candidates = service.searchActiveOrderCandidates(3001L, "WO-9");
 
         assertEquals(1, candidates.size());
         assertTrue(candidates.get(0).isEligible());
         assertEquals("REUSABLE", candidates.get(0).getCandidateState());
+        assertEquals("FROZEN-PROJECT", candidates.get(0).getProjectCode());
         assertEquals(null, candidates.get(0).getIneligibleReason());
         verify(routeProductMapper, never()).selectListByItemIds(any());
         verify(routeVersionMapper, never()).selectListByRouteIds(any());
         verify(inspectionRegulationMapper, never()).selectListByDccProjectCodeIds(any());
+        verify(routeDccProjectBindingMapper, never()).selectCurrentByRouteId(any());
     }
 
     @Test
@@ -827,8 +835,9 @@ class MesTeamLeaderActiveOrderServiceTest {
         assertEquals(null, candidates.get(0).getIneligibleReason());
         verify(routeProductMapper).selectListByItemIds(List.of(1002L));
         verify(routeVersionMapper).selectListByRouteIds(List.of(922119L));
-        verify(routeDccProjectBindingMapper).selectCurrentByRouteId(922119L);
-        verify(dccProjectCodeMapper).selectById(147L);
+        // Eligibility and candidate display both read the formal route project binding.
+        verify(routeDccProjectBindingMapper, times(2)).selectCurrentByRouteId(922119L);
+        verify(dccProjectCodeMapper, times(2)).selectById(147L);
         verify(inspectionRegulationMapper).selectListByDccProjectCodeIds(List.of(147L));
     }
 

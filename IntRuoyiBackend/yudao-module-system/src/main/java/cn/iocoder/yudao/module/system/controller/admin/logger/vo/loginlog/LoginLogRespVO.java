@@ -50,6 +50,18 @@ public class LoginLogRespVO {
     @ExcelProperty("浏览器 UA")
     private String userAgent;
 
+    @Schema(description = "操作系统类型，根据登录时的 UserAgent 识别，不代表准确系统版本", example = "Windows")
+    @ExcelProperty("操作系统")
+    private String operatingSystem;
+
+    @Schema(description = "浏览器名称", example = "Edge")
+    @ExcelProperty("浏览器")
+    private String browserName;
+
+    @Schema(description = "浏览器上报的版本", example = "143.0.0.0")
+    @ExcelProperty("浏览器版本")
+    private String browserVersion;
+
     @Schema(description = "登录时间", requiredMode = Schema.RequiredMode.REQUIRED)
     @ExcelProperty("登录时间")
     private LocalDateTime createTime;

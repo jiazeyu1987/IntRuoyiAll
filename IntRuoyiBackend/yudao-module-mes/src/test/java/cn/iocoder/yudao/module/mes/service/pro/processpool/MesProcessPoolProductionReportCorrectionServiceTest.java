@@ -105,11 +105,52 @@ class MesProcessPoolProductionReportCorrectionServiceTest {
         when(reviews.selectLatestByEventIdForUpdate(176L)).thenReturn(
                 cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO.builder()
                         .id(91L).eventId(176L).leaderType("PRODUCTION").reviewStatus("REJECTED").build());
-        var error = assertThrows(IllegalStateException.class, () -> service.correct(command()));
-        org.junit.jupiter.api.Assertions.assertTrue(error.getMessage().contains("本人退回待办"));
+        assertThrows(ServiceException.class, () -> service.correct(command()));
         org.mockito.Mockito.verifyNoInteractions(signatureService, revisionService, fragmentMapper, reportManagementSummaryService);
         verify(eventMapper, never()).updateById(any(MesProProcessPoolEventDO.class));
         assertEquals(event().getRawPayload(), original.getRawPayload());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void leaderCorrectsOriginalReturnedRecordWithOriginalEmployeeSignatureAndSeparateOperator(boolean reconfirmOnly) {
+        var original = event();
+        var payload = (com.fasterxml.jackson.databind.node.ObjectNode) JsonUtils.parseTree(original.getRawPayload());
+        payload.put("signatureIdentityDomain", "SYSTEM_USER"); original.setRawPayload(payload.toString());
+        when(eventMapper.selectByIdForUpdate(176L)).thenReturn(original);
+        when(fragmentMapper.selectListByEventIdForUpdate(176L)).thenReturn(List.of(fragment()));
+        var reviews = (cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper)
+                ReflectionTestUtils.getField(service,"submissionReviews");
+        when(reviews.selectLatestByEventIdForUpdate(176L)).thenReturn(
+                cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO.builder()
+                        .id(91L).eventId(176L).leaderUserId(3001L).leaderType("PRODUCTION").reviewStatus("REJECTED").build());
+        when(signatureService.recordProductionReturnCorrectionSignature(org.mockito.ArgumentMatchers.eq(964L),any()))
+                .thenReturn(newSignature().setActorId(964L).setOperatorId(3001L).setOperatorName("责任组长"));
+        when(revisionService.updateProductionReportRecord(any())).thenReturn(701L);
+        if (!reconfirmOnly) when(fragmentMapper.updateById(any(MesProProcessPoolQuantityFragmentDO.class))).thenReturn(1);
+        var request = command().setExpectedRejectedReviewId(91L);
+        if (reconfirmOnly) request.setOutputQuantity(new BigDecimal("4")).setLossDetails(List.of()).setDeviceParameterReadings(List.of());
+        assertEquals(701L,service.correct(request));
+        var captured=ArgumentCaptor.forClass(MesProcessPoolEventRevisionUpdateReqBO.class);
+        verify(revisionService).updateProductionReportRecord(captured.capture());
+        assertEquals(3001L,captured.getValue().getModifiedByUserId());
+        assertEquals(964L,captured.getValue().getRevisionSignatureUserId());
+        var after=JsonUtils.parseTree(captured.getValue().getAfterPayload());
+        assertEquals(91L,after.path("supersededReviewId").longValue());
+        assertEquals(3001L,after.path("productionCorrectionOperatorId").longValue());
+        assertEquals(964L,after.path("productionCorrectionSignerId").longValue());
+        if (reconfirmOnly) {
+            assertEquals(91L, after.path("productionReturnReconfirmedReviewId").longValue());
+            assertEquals(0, new BigDecimal(after.path("outputQuantity").asText()).compareTo(new BigDecimal("4")));
+            assertEquals(0, new BigDecimal(after.path("lossQuantity").asText()).compareTo(BigDecimal.ZERO));
+            assertEquals("PRODUCTION_RETURN_RECONFIRMATION", captured.getValue().getChangedFields().get(0).getFieldCode());
+            assertEquals(MesProcessPoolFragmentOriginalField.RETURN_CONFIRMATION, captured.getValue().getChangedFields().get(0).getOriginalField());
+            verify(fragmentMapper,never()).updateById(any(MesProProcessPoolQuantityFragmentDO.class));
+        }
+        var handoff=(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService)ReflectionTestUtils.getField(service,"handoffService");
+        verify(handoff).completeProductionLeaderReturnCorrection(176L,91L,701L,3001L);
+        verify(signatureService,never()).recordFieldChangeSignature(any());
+        assertEquals(9001L,original.getSignatureId());
     }
 
     @Test
@@ -156,6 +197,8 @@ class MesProcessPoolProductionReportCorrectionServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "handoffOwners", fixtureOwners);
         org.mockito.Mockito.lenient().when(fixtureOwners.submissionIdentity(org.mockito.ArgumentMatchers.any())).thenAnswer(call -> new cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffOwnerResolver.SubmissionIdentity("SYSTEM_USER", call.getArgument(0, cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO.class).getActualEmployeeId(), call.getArgument(0, cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO.class).getDeviceAccountId()));
         ReflectionTestUtils.setField(service,"sharedReportGuard",MesSharedProductionReportCorrectionGuardTest.openFixture());
+        ReflectionTestUtils.setField(service,"handoffService",org.mockito.Mockito.mock(
+                cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService.class));
         initializeAuditFixture();
         ReflectionTestUtils.setField(service, "submissionReviews", org.mockito.Mockito.mock(
                 cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper.class));
@@ -1065,9 +1108,16 @@ class MesProcessPoolProductionReportCorrectionServiceTest {
                 new cn.iocoder.yudao.module.system.service.gxpaudit.SignatureCreationVerification("CONSISTENT", List.of(), 1L));
         ReflectionTestUtils.setField(query, "signatureCreationVerificationService", creation);
         ReflectionTestUtils.setField(service, "electronicSignatureQueryService", query);
+        ReflectionTestUtils.setField(service, "verifiedSignatureFacts", new cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService(signatureRows, creation));
         lenient().when(signatureRows.selectById(any(java.io.Serializable.class))).thenAnswer(call -> {
-            MesProBatchRecordExecutionFieldAuditSignatureCommand input = lastArgument(signatureService, "recordFieldChangeSignature");
-            var result = newSignature();
+            var invocation = org.mockito.Mockito.mockingDetails(signatureService).getInvocations().stream()
+                    .filter(i -> i.getMethod().getName().equals("recordFieldChangeSignature") || i.getMethod().getName().equals("recordProductionReturnCorrectionSignature"))
+                    .reduce((a,b)->b).orElseThrow();
+            boolean delegated = invocation.getMethod().getName().equals("recordProductionReturnCorrectionSignature");
+            MesProBatchRecordExecutionFieldAuditSignatureCommand input = invocation.getArgument(delegated ? 1 : 0);
+            Long signer = delegated ? invocation.getArgument(0) : 3001L;
+            var result = newSignature().setActorId(signer);
+            String authentication = delegated ? "SESSION_PLUS_SELECTED_USER_PASSWORD" : "SESSION_PLUS_PASSWORD";
             String subject = MesBatchRecordSignatureSubjectAdapter.encodeSubjectId(0L, "FIELD_CHANGE",
                     null, null, null, null, null, null, null, null, null, null, null, null, null, null,
                     input.getSignatureChallengeHash());
@@ -1077,19 +1127,21 @@ class MesProcessPoolProductionReportCorrectionServiceTest {
                     "MES_BATCH_RECORD", subject, version, input.getReasonText()));
             var sorted = new java.util.TreeMap<String, Object>();
             sorted.putAll(JsonUtils.parseObject(snapshot.canonicalContentJson(), java.util.Map.class));
+            if (delegated) sorted.put("signatureIdentity", new java.util.TreeMap<>(java.util.Map.of(
+                    "domain","SYSTEM_USER","signerId",signer,"operatorId",3001L,"tenantId",1L,"displayName","原员工")));
             String canonical = JsonUtils.toJsonString(sorted);
             var definition = adapter.supportedActions().stream().filter(a -> "FIELD_CHANGE".equals(a.actionCode())).findFirst().orElseThrow();
             var record = ElectronicSignatureRecordDO.builder().id(9102L).moduleCode("MES").actionCode("FIELD_CHANGE")
-                    .subjectType("MES_BATCH_RECORD").subjectId(subject).subjectVersion(version).actorId(3001L)
+                    .subjectType("MES_BATCH_RECORD").subjectId(subject).subjectVersion(version).actorId(signer)
                     .meaningCode(definition.meaningCode()).meaningLabel(definition.meaningLabel()).reason(input.getReasonText())
                     .signedAt(result.getSignedAt()).timeEvidenceId("SERVER_CLOCK:" + result.getSignedAt())
-                    .authenticationMethod("SESSION_PLUS_PASSWORD").canonicalContentJson(canonical)
+                    .authenticationMethod(authentication).canonicalContentJson(canonical)
                     .contentHash(cn.hutool.crypto.digest.DigestUtil.sha256Hex(canonical)).algorithm("SHA-256")
                     .keyVersion("system-local-v1").policyVersion(definition.policyVersion()).verificationStatus("VALID").idempotencyKey("correction-signature-fixture").build();
             record.setTenantId(1L);
-            record.setEvidenceHash(cn.hutool.crypto.digest.DigestUtil.sha256Hex(String.join("|", "1", "3001", "MES", "FIELD_CHANGE",
+            record.setEvidenceHash(cn.hutool.crypto.digest.DigestUtil.sha256Hex(String.join("|", "1", signer.toString(), "MES", "FIELD_CHANGE",
                     "MES_BATCH_RECORD", subject, version, record.getMeaningCode(), record.getMeaningLabel(), input.getReasonText(),
-                    result.getSignedAt().toString(), record.getTimeEvidenceId(), "SESSION_PLUS_PASSWORD", record.getContentHash(),
+                    result.getSignedAt().toString(), record.getTimeEvidenceId(), authentication, record.getContentHash(),
                     "", "", "", "", "", "SHA-256", "system-local-v1", record.getPolicyVersion(), "VALID")));
             return record;
         });

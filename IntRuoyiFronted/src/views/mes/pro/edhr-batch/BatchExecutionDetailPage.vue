@@ -3513,18 +3513,18 @@ const isStaleBatchDetailRequest = (requestSerial?: number) =>
 
 const assertBatchExecutionId = () => {
   if (!batchExecutionId.value) {
-    throw new Error('URL 缺少有效批次执行ID。')
+    throw new Error('URL 未关联有效的批次执行记录。')
   }
   return batchExecutionId.value
 }
 
 const assertArchiveWorkTaskId = () => {
   if (!archiveWorkTaskId.value) {
-    throw new Error('地址缺少有效归档工作任务ID，请从个人工作台的归档待办进入最终归档。')
+    throw new Error('页面未关联有效的归档待办，请从个人工作台的归档待办进入最终归档。')
   }
   const workTaskId = Number(archiveWorkTaskId.value)
   if (!Number.isSafeInteger(workTaskId) || workTaskId <= 0) {
-    throw new Error('地址缺少有效归档工作任务ID，请从个人工作台的归档待办进入最终归档。')
+    throw new Error('页面未关联有效的归档待办，请从个人工作台的归档待办进入最终归档。')
   }
   return workTaskId
 }
@@ -5306,7 +5306,7 @@ const openNonconformanceReviewEntry = () => {
   }
   const activeOrderId = detail.value?.activeOrderId
   if (!activeOrderId) {
-    message.error('当前批次缺少正式活跃订单ID，无法发起不合格审查。')
+    message.error('当前批次未关联正式活跃订单，无法发起不合格审查。')
     return
   }
   router.push({
@@ -5418,7 +5418,7 @@ const buildTakeoverSignoffEvidenceHash = async (
 const resolveCurrentUserId = () => {
   const userId = Number(userStore.user?.id)
   if (!Number.isFinite(userId) || userId <= 0) {
-    throw new Error('当前登录用户缺少有效用户 ID，无法接管填写任务。')
+    throw new Error('当前登录用户身份信息无效，无法接管填写任务。')
   }
   return userId
 }

@@ -36,6 +36,10 @@ class MesFrontlinePqcPatrolRoundTest {
             Object dependency = mock(type); dependencies.put(type, dependency); return dependency;
         }).toArray();
         service = spy((MesFrontlinePqcContextServiceImpl) constructor.newInstance(args));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "pqcCoverageService",
+                mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "concessionProgressResolver",
+                mock(cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver.class));
         var actionLog = mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesActiveOrderActionLog.class);
         dependencies.put(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesActiveOrderActionLog.class, actionLog);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "actionLog", actionLog);
@@ -46,7 +50,7 @@ class MesFrontlinePqcPatrolRoundTest {
                 .qaRegulationVersionId(100L).pqcQaSourceVersionIdsJson("[100,200]")
                 .erpFixedQuantitySnapshot(new BigDecimal("101")).activeStatus("ACTIVE").businessStatus("ACTIVE").build();
         when(dependency(MesProcessPoolActiveOrderMapper.class).selectByIdForUpdate(1L)).thenReturn(order);
-        when(dependency(MesProWorkOrderMapper.class).selectById(2L)).thenReturn(MesProWorkOrderDO.builder().id(2L).productId(5L)
+        when(dependency(MesProWorkOrderMapper.class).selectById(2L)).thenReturn(MesProWorkOrderDO.builder().id(2L).productId(5L).quantity(new BigDecimal("101"))
                 .status(cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum.CONFIRMED.getStatus()).build());
         when(dependency(MesPqcInspectionTaskMapper.class).selectListByActiveOrderIdForUpdate(1L)).thenAnswer(call -> tasks);
         when(dependency(MesQaInspectionRegulationVersionMapper.class).selectById(anyLong()))
@@ -81,6 +85,38 @@ class MesFrontlinePqcPatrolRoundTest {
         var inOrder = inOrder(dependency(MesProcessPoolActiveOrderMapper.class), dependency(MesPqcInspectionTaskMapper.class));
         inOrder.verify(dependency(MesProcessPoolActiveOrderMapper.class)).selectByIdForUpdate(1L);
         inOrder.verify(dependency(MesPqcInspectionTaskMapper.class)).selectListByActiveOrderIdForUpdate(1L);
+    }
+
+    @Test
+    void nextPatrolUsesLastActualQuantityAcrossProcesses() {
+        var latest = MesPqcInspectionTaskDO.builder().qaProcessId(999L).actualInspectionQuantity(1).build();
+        when(dependency(MesPqcInspectionTaskMapper.class).selectLatestSubmittedForWorkOrder(2L)).thenReturn(latest);
+        service.createPatrolRound(10L, 1L, 0);
+        assertEquals(2, tasks.size());
+        tasks.forEach(task -> MesPqcInspectionItemPlan.requireSampling(task).values().forEach(rule -> {
+            assertEquals(1L, rule.totalQuantity());
+            assertEquals(1, rule.inspectionQuantity());
+        }));
+    }
+
+    @Test
+    void dailyFirstCreatesANewTaskAndRejectsSecondCreation() {
+        var yesterday = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).minusDays(1);
+        var prior = MesPqcInspectionTaskDO.builder().id(9L).activeOrderId(1L).workOrderId(2L)
+                .regulationVersionId(100L).qaProcessId(101L).inspectionRuleKey("FIRST").inspectionType("FIRST")
+                .businessDate(yesterday).shiftCode("FIRST").roundNo(1).plannedInspectionQuantity(2)
+                .inspectionItemPlanJson(MesPqcInspectionItemPlan.encode(Map.of("appearance", 2))).actualInspectionQuantity(3)
+                .taskStatus("SUBMITTED").submittedEventId(11L).build();
+        tasks.add(prior);
+        when(dependency(MesPqcInspectionTaskMapper.class).selectById(9L)).thenReturn(prior);
+        when(dependency(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper.class).selectListPqcByTaskId("MES_PQC_INSPECTION_TASK", 9L))
+                .thenReturn(List.of(new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO().setId(11L).setServerSubmitTime(yesterday.atTime(12, 0))));
+        service.createDailyFirst(10L, 9L);
+        assertEquals(2, tasks.size());
+        assertEquals("PENDING", tasks.get(1).getTaskStatus());
+        assertEquals(yesterday.plusDays(1), tasks.get(1).getBusinessDate());
+        assertEquals(11L, prior.getSubmittedEventId());
+        assertThrows(ServiceException.class, () -> service.createDailyFirst(10L, 9L));
     }
 
     @Test

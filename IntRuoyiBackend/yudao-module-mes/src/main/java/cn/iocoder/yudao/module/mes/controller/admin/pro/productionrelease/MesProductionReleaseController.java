@@ -64,7 +64,6 @@ public class MesProductionReleaseController {
                         .setExpectedVersion(reqVO.getExpectedVersion())
                         .setIdempotencyKey(reqVO.getIdempotencyKey())
                         .setApprovalOpinion(reqVO.getApprovalOpinion())
-                        .setUdiControlDocumentNo(reqVO.getUdiControlDocumentNo())
                         .setSignaturePassword(reqVO.getSignaturePassword()))));
     }
 
@@ -144,7 +143,6 @@ public class MesProductionReleaseController {
                 .setDecision(result.getDecision())
                 .setStatus(result.getStatus())
                 .setRejectReason(result.getRejectReason())
-                .setUdiControlDocumentNo(result.getUdiControlDocumentNo())
                 .setDecisionIdempotencyKey(result.getDecisionIdempotencyKey())
                 .setDecisionPayloadHash(result.getDecisionPayloadHash())
                 .setBatchExecutionId(result.getBatchExecutionId())

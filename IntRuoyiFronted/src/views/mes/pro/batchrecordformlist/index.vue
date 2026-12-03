@@ -816,7 +816,8 @@ const buildTemplatePreviewCellValues = (
   try {
     layout = sheetLayoutJson.trim() ? (JSON.parse(sheetLayoutJson) as TemplateRawLayout) : undefined
   } catch (error) {
-    throw new Error(resolveErrorMessage(error, '电子批记录模板布局 JSON 解析失败。'))
+    console.error('电子批记录模板布局解析失败', error)
+    throw new Error('电子批记录模板布局格式错误，无法生成预览。')
   }
   return rules
     .filter((rule) => {
@@ -1012,7 +1013,7 @@ const loadCellRulesNavigationReports = async (sourceReport: BatchRecordReportVO)
 const openCellRulesDialog = (row: BatchRecordReportVO) => {
   const reportId = String(row.reportId || '').trim()
   if (!reportId) {
-    throw new Error('缺少有效表单ID，无法确认填写规则。')
+    throw new Error('未关联有效的批记录表单，无法确认填写规则。')
   }
   consumedCellRulesActionKey.value = buildCellRulesActionKey(reportId)
   cellRulesDialog.report = row as RecordFormListRow

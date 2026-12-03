@@ -477,7 +477,7 @@ test('node expansion only displays and opens files bound to the exact signature 
   assert.equal(c.state.visibleStages.value.length, 0)
   await c.state.openPreview(member())
   assert.equal(c.state.previewId.value, '')
-  assert.match(c.state.error.value, /正式固定成员/)
+  assert.match(c.state.error.value, /不在本轮已确认的关联文件中/)
   assert.equal(c.calls.length, 0)
 })
 

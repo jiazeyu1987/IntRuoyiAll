@@ -33,6 +33,10 @@ public final class CanonicalPqcSubmissionV2 {
         canonical.put("actualEmployeeId", command.getActualEmployeeId());
         canonical.put("productionSubmitEventId", command.getProductionSubmitEventId());
         canonical.put("actualInspectionQuantity", command.getActualInspectionQuantity());
+        if (command.getInspectionTotal() != null) {
+            canonical.put("inspectionTotal", command.getInspectionTotal());
+            canonical.put("quantitySourceEventId", command.getQuantitySourceEventId());
+        }
         canonical.put("scrapQuantity", command.getScrapQuantity());
         canonical.put("itemResults", canonicalItems(details));
         return DigestUtil.sha256Hex(JsonUtils.toJsonString(canonical).getBytes(StandardCharsets.UTF_8));

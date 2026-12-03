@@ -22,9 +22,10 @@ public class MesActiveOrderWorkOrderService {
     private final MesProWorkOrderMapper workOrders;
     private final MesMdItemMapper items;
     private final MesProcessPoolTeamMaintenanceAuditMapper audits;
+    private final MesPackagingLeaderAccess packagingAccess;
 
     public MesProWorkOrderRespVO detail(Long actorId, Long activeOrderId) {
-        var order = requireOwner(actorId, orders.selectById(activeOrderId));
+        var order = requireAccess(actorId, orders.selectById(activeOrderId));
         var workOrder = requireWorkOrder(workOrders.selectById(order.getWorkOrderId()));
         var result = BeanUtils.toBean(workOrder, MesProWorkOrderRespVO.class);
         result.setProductSpecification(workOrder.getMaterialSpecification());
@@ -39,7 +40,7 @@ public class MesActiveOrderWorkOrderService {
         if (StrUtil.isBlank(batchCode) || batchCode.trim().length() > 64) {
             throw invalidParamException("批次号不能为空且不能超过64个字符");
         }
-        var order = requireOwner(actorId, orders.selectByIdForUpdate(activeOrderId));
+        var order = requireAccess(actorId, orders.selectByIdForUpdate(activeOrderId));
         // Lock the work order as well: the same work order can appear in multiple active orders.
         var workOrder = requireWorkOrder(workOrders.selectByIdForUpdate(order.getWorkOrderId()));
         if (StrUtil.isNotBlank(workOrder.getBatchCode())) {
@@ -50,13 +51,15 @@ public class MesActiveOrderWorkOrderService {
         update.setId(workOrder.getId());
         update.setBatchCode(value);
         if (workOrders.updateById(update) != 1) throw invalidParamException("批次号保存失败");
-        TeamMaintenanceAuditSupport.insertAudit(audits, actorId, actorId, "FILL_WORK_ORDER_BATCH_CODE",
+        TeamMaintenanceAuditSupport.insertAudit(audits, order.getLeaderUserId(), actorId, "FILL_WORK_ORDER_BATCH_CODE",
                 "WORK_ORDER", workOrder.getId(), "SUCCESS", "补填生产订单批次号",
                 workOrder.getBatchCode(), value);
     }
 
-    private MesProcessPoolActiveOrderDO requireOwner(Long actorId, MesProcessPoolActiveOrderDO order) {
-        if (actorId == null || order == null || !Objects.equals(actorId, order.getLeaderUserId())
+    private MesProcessPoolActiveOrderDO requireAccess(Long actorId, MesProcessPoolActiveOrderDO order) {
+        // Match the workbench: packaging leaders may also maintain orders across teams.
+        if (actorId == null || order == null
+                || !(Objects.equals(actorId, order.getLeaderUserId()) || packagingAccess.canAccess(actorId, order))
                 || !"ACTIVE".equals(order.getActiveStatus())) {
             throw invalidParamException("活跃订单不存在或无权操作");
         }

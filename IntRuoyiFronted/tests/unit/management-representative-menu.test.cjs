@@ -27,9 +27,9 @@ test('管理者代表隐藏四个入口，保留上市放行、历史追溯，�
   assert.deepEqual(routes, before)
 })
 
-test('其他岗位及管理员的四个入口保持原有可见性', () => {
+test('其他岗位及管理员移除表单管理入口，其余入口保持原有可见性', () => {
   for (const roles of [[], ['MES_PQC_RELEASE_OWNER'], ['pqc_permission'], ['tenant_admin']]) {
-    assert.deepEqual(filter(routes, roles), routes)
+    assert.deepEqual(filter(routes, roles), [{ ...routes[0], children: routes[0].children.slice(1) }])
   }
 })
 

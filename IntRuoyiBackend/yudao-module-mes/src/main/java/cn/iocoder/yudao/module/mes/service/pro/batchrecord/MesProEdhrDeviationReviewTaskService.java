@@ -119,7 +119,7 @@ public class MesProEdhrDeviationReviewTaskService {
                 .eq(MesProEdhrWorkTaskDO::getResponsibilitySourceVersion, handling.getContentVersion().toString())
                 .eq(MesProEdhrWorkTaskDO::getResponsibilitySourceDigest, handling.getContentHash())
                 .in(MesProEdhrWorkTaskDO::getStatus, MesProEdhrWorkTaskStatus.TODO, MesProEdhrWorkTaskStatus.OVERDUE));
-        if (tasks.size() != 1) throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, node);
+        if (tasks.size() != 1) throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, MesDeviationTaskDescription.title(taskType(node), node, handling.getCorrectiveOwnerId() != null));
         validateAssignee(node, actor);
         return tasks.get(0);
     }

@@ -28,6 +28,8 @@ import static cn.iocoder.yudao.module.dcc.service.file.DccControlledFileSourceGo
 @Service
 public class DccControlledFileSourceGovernanceBatchService {
 
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(DccControlledFileSourceGovernanceBatchService.class);
+
     public static final int MAX_BATCH_SIZE = 200;
 
     @Resource
@@ -99,8 +101,9 @@ public class DccControlledFileSourceGovernanceBatchService {
         for (List<DccControlledFileSourceGovernanceItemDO> group : groups.values()) {
             if (processed + group.size() > batchSize) {
                 if (group.size() > 1) {
-                    throw exception(CONTROLLED_FILE_SOURCE_GOVERNANCE_BATCH_SIZE_SPLITS_GROUP,
-                            group.get(0).getSharedGroupKey());
+                    LOG.warn("Source governance batch cannot fit whole group: context={}, batchSize={}, processed={}, groupSize={}",
+                            group.get(0).getSharedGroupKey(), batchSize, processed, group.size());
+                    throw exception(CONTROLLED_FILE_SOURCE_GOVERNANCE_BATCH_SIZE_SPLITS_GROUP);
                 }
                 break;
             }

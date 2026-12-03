@@ -1,5 +1,6 @@
 import {
   getEdhrBatchHistoryPage,
+  getEdhrVoidedOrderHistoryPage,
   type EdhrBatchHistoryRowRespVO
 } from '@/api/mes/pro/edhr/batchExecution'
 import { type HistorySource } from './historyPagination'
@@ -7,6 +8,7 @@ import { type HistorySource } from './historyPagination'
 export interface HistoryRow {
   key: string
   id: string | number
+  activeOrderId?: string | number
   recordCode?: string
   batchExecutionId?: number
   batchExecutionCode?: string
@@ -74,6 +76,35 @@ export function buildHistorySources(
               batchExecutionId: row.id,
               recordCode: row.batchExecutionCode,
               statusLabel: status === 60 ? '已作废' : '已放行'
+            }
+          })
+        }
+      }
+    },
+    {
+      load: async (pageNo, pageSize) => {
+        const data = await getEdhrVoidedOrderHistoryPage({
+          ...filters,
+          pageNo,
+          pageSize,
+          releaseApprovedTime: filters.releaseApprovedTime?.map((value, index) =>
+            /^\d{4}-\d{2}-\d{2}$/.test(value)
+              ? `${value} ${index === 0 ? '00:00:00' : '23:59:59'}`
+              : value
+          )
+        })
+        return {
+          total: data.total,
+          list: data.list.map((row: EdhrBatchHistoryRowRespVO): HistoryRow => {
+            if (Number(row.status) !== 60 || !row.activeOrderId || !row.recordCode) {
+              throw new Error('作废订单历史记录缺少正式来源。')
+            }
+            return {
+              ...row,
+              key: 'voided-order:' + row.id,
+              batchExecutionId: undefined,
+              batchExecutionCode: '未申请',
+              statusLabel: '已作废'
             }
           })
         }

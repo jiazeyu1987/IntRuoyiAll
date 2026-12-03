@@ -78,7 +78,7 @@ const remove = async () => {
   saving.value = true; error.value = ''
   try {
     if (!reason || reason.length > 500) throw new Error('请填写有效删除原因')
-    await ElMessageBox.confirm(`确认删除${props.libraryScope ? '当前文件库' : '项目 ' + id}的文件夹“${name}”？`, '再次确认删除', { type: 'warning' })
+    await ElMessageBox.confirm(`确认删除${props.libraryScope ? '当前文件库' : '当前项目'}的文件夹“${name}”？`, '再次确认删除', { type: 'warning' })
     if (current !== revision) return
     const result = props.libraryScope
       ? await deleteLibraryFolder(props.libraryScope, folderId, { confirmed: true, changeReason: reason })

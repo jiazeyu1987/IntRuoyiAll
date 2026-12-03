@@ -834,6 +834,8 @@ const resolveBatchArchiveDownloadName = (
 
 export interface EdhrBatchHistoryRowRespVO {
   id: number
+  activeOrderId?: EdhrRouteId
+  recordCode?: string
   batchExecutionCode: string
   workOrderCode: string
   batchCode: string
@@ -846,6 +848,13 @@ export interface EdhrBatchHistoryRowRespVO {
   releaseTransactionId?: number
   releaseStatus?: string
   releaseApprovedAt?: string
+}
+
+export const getEdhrVoidedOrderHistoryPage = async (params: EdhrBatchExecutionPageReqVO) => {
+  return await request.get<PageResult<EdhrBatchHistoryRowRespVO[]>>({
+    url: `${BATCH_EXECUTION_BASE_URL}/voided-order-history-page`,
+    params
+  })
 }
 
 export const getEdhrBatchHistoryPage = async (params: EdhrBatchExecutionPageReqVO) => {

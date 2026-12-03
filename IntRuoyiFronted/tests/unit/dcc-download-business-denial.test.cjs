@@ -14,7 +14,7 @@ test('HTTP200 JSON permission denial preserves business message, code and detail
 })
 test('invalid JSON or a successful nonattachment JSON envelope fails explicitly rather than becoming a downloaded file',async()=>{
  for(const text of ['not-json',JSON.stringify({code:0,msg:'success'}),JSON.stringify({code:40301,msg:''})]){
-  const h=host(()=>({data:new Blob([text],{type:'application/json'}),headers:{'content-type':'application/json'}}));await assert.rejects(h.download('42'),/下载错误响应/)
+  const h=host(()=>({data:new Blob([text],{type:'application/json'}),headers:{'content-type':'application/json'}}));await assert.rejects(h.download('42'),/下载失败信息/)
  }
 })
 test('genuine PDF keeps evidence/request-id/filename checks and exact binary bytes',async()=>{
@@ -24,7 +24,7 @@ test('genuine JSON attachment is retained as a binary source with all evidence h
  const blob=new Blob([JSON.stringify({code:40301,msg:'document content is not a business error'})],{type:'application/json'});let h;h=host(id=>({data:blob,headers:{...evidence(h,id),'content-type':'application/json'}}));assert.equal((await h.download('42')).blob,blob)
 })
 test('binary success with missing evidence or wrong request identity remains a strict contract failure',async()=>{
- for(const kind of ['missing','mismatch']){let h;h=host(id=>({data:new Blob(['%PDF-1.7'],{type:'application/pdf'}),headers:kind==='missing'?{'content-type':'application/pdf'}:evidence(h,'another-request')}));await assert.rejects(h.download('42'),kind==='missing'?/missing required header/:/request id mismatch/)}
+ for(const kind of ['missing','mismatch']){let h;h=host(id=>({data:new Blob(['%PDF-1.7'],{type:'application/pdf'}),headers:kind==='missing'?{'content-type':'application/pdf'}:evidence(h,'another-request')}));await assert.rejects(h.download('42'),kind==='missing'?/缺少必要的核验信息/:/下载结果与本次请求不一致/)}
 })
 
 test('HTTP request and upload session identifiers use independent shared UUID v4 values',async()=>{
@@ -41,7 +41,7 @@ test('missing or failing random source prevents download and upload session crea
  const cause=new Error('entropy unavailable')
  for(const source of [{},{getRandomValues(){throw cause}}]){
   const h=host(()=>{throw new Error('must not request')},source)
-  const expected=error=>source.getRandomValues?error===cause:error instanceof h.ContractError&&/requires crypto.getRandomValues/.test(error.message)
+  const expected=error=>source.getRandomValues?error===cause:error instanceof h.ContractError&&/当前浏览器无法安全发起文件请求/.test(error.message)
   await assert.rejects(h.download('42'),expected)
   assert.throws(()=>h.uploadSessionId(),expected)
   assert.equal(h.calls.length,0)

@@ -96,16 +96,12 @@ class MesFrontlinePqcContextServiceTest {
     }
 
     @Test
-    void inspectionQuantityCannotExceedWorkOrderTotal() {
-        MesFrontlinePqcContextServiceImpl.assertPqcInspectionWithinOrderQuantity(9, new BigDecimal("10"));
-        MesFrontlinePqcContextServiceImpl.assertPqcInspectionWithinOrderQuantity(10, new BigDecimal("10.00"));
-        var error = assertThrows(ServiceException.class, () ->
-                MesFrontlinePqcContextServiceImpl.assertPqcInspectionWithinOrderQuantity(14, new BigDecimal("10")));
-        assertTrue(error.getMessage().contains("检验数量不能大于总数量"));
-        assertThrows(ServiceException.class, () ->
-                MesFrontlinePqcContextServiceImpl.assertPqcInspectionWithinOrderQuantity(1, null));
-        assertThrows(ServiceException.class, () ->
-                MesFrontlinePqcContextServiceImpl.assertPqcInspectionWithinOrderQuantity(1, BigDecimal.ZERO));
+    void recentInspectionQuantitySuppliesNextTotalEvenWhenItExceedsOrder() {
+        assertEquals(2500L, MesFrontlinePqcContextServiceImpl.defaultInspectionTotal(null, new BigDecimal("2500")));
+        var latest = MesPqcInspectionTaskDO.builder().actualInspectionQuantity(3000).build();
+        assertEquals(3000L, MesFrontlinePqcContextServiceImpl.defaultInspectionTotal(latest, new BigDecimal("2500")));
+        latest.setActualInspectionQuantity(1000);
+        assertEquals(1000L, MesFrontlinePqcContextServiceImpl.defaultInspectionTotal(latest, new BigDecimal("2500")));
     }
 
     @Test
@@ -283,7 +279,7 @@ class MesFrontlinePqcContextServiceTest {
         var command = MesFrontlinePqcSubmitCommand.builder()
                 .activeOrderId(ACTIVE_ORDER_ID).pqcTaskId(taskId)
                 .regulationVersionId(REGULATION_VERSION_ID).qaProcessId(QA_PROCESS_ID)
-                .actualEmployeeId(3002L).actualInspectionQuantity(5).scrapQuantity(scrapQuantity)
+                .actualEmployeeId(3002L).inspectionTotal(5L).actualInspectionQuantity(5).scrapQuantity(scrapQuantity)
                 .signaturePassword("test-password").build();
 
         var error = assertThrows(ServiceException.class, () -> service.submitPqcInspection(3001L, command));
@@ -944,6 +940,7 @@ class MesFrontlinePqcContextServiceTest {
             pending.setInspectionItemPlanJson("{\"ID-001\":2}");
         }
         when(pqcTaskMapper.selectByIdForUpdate(pqcTaskId)).thenReturn(pending);
+        if ("PATROL".equals(inspectionType)) when(pqcTaskMapper.updateById(any(MesPqcInspectionTaskDO.class))).thenReturn(1);
         when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder);
         when(processSnapshotMapper.selectByActiveOrderAndProcess(ACTIVE_ORDER_ID, 30001L, 40001L))
                 .thenReturn(processSnapshot(30001L, 40001L));
@@ -1020,7 +1017,7 @@ class MesFrontlinePqcContextServiceTest {
                 .regulationVersionId(REGULATION_VERSION_ID)
                 .qaProcessId(QA_PROCESS_ID)
                 .actualEmployeeId(actualEmployeeId)
-                .actualInspectionQuantity(2)
+                .inspectionTotal(2L).actualInspectionQuantity(2)
                 .scrapQuantity(submissionScrapQuantity)
                 .signaturePassword("sign-123")
                 .itemResults(List.of(MesFrontlinePqcSubmitCommand.ItemResult.builder()
@@ -1095,6 +1092,7 @@ class MesFrontlinePqcContextServiceTest {
         assertNotNull(request.getRawPayload());
         Map<String, Object> rawPayload = JsonUtils.parseObject(request.getRawPayload(), Map.class);
         assertNull(rawPayload.get("productionSubmitEventId"));
+        assertEquals(2, rawPayload.get("inspectionTotal"));
         assertEquals(submissionScrapQuantity, rawPayload.get("scrapQuantity"));
         assertNull(rawPayload.get("nonconformanceDescription"));
         assertNull(rawPayload.get("defectDescription"));
@@ -1234,7 +1232,7 @@ class MesFrontlinePqcContextServiceTest {
         MesFrontlinePqcSubmitCommand command = MesFrontlinePqcSubmitCommand.builder()
                 .activeOrderId(ACTIVE_ORDER_ID).pqcTaskId(pqcTaskId)
                 .regulationVersionId(REGULATION_VERSION_ID).qaProcessId(QA_PROCESS_ID)
-                .actualEmployeeId(actualEmployeeId).actualInspectionQuantity(1).scrapQuantity(0)
+                .actualEmployeeId(actualEmployeeId).inspectionTotal(1L).actualInspectionQuantity(1).scrapQuantity(0)
                 .signaturePassword("sign-123")
                 .itemResults(List.of(MesFrontlinePqcSubmitCommand.ItemResult.builder()
                         .itemCode("ID-001").sampleValues(List.of("合格")).build()))
@@ -1425,7 +1423,7 @@ class MesFrontlinePqcContextServiceTest {
 
         for (long taskId : List.of(9101L, 9103L)) {
             when(processPoolEventMapper.selectListPqcByTaskId("MES_PQC_INSPECTION_TASK", taskId))
-                    .thenReturn(List.of(new MesProProcessPoolEventDO().setId(taskId + 1000)
+                    .thenReturn(List.of(new MesProProcessPoolEventDO().setId(taskId + 1000).setServerSubmitTime(LocalDateTime.of(2026, 8, 19, 10, 0))
                             .setRawPayload("{\"scrapQuantity\":0}")));
             when(pieceDetailMapper.selectListByTaskId(taskId)).thenReturn(
                     java.util.stream.IntStream.rangeClosed(1, 5).mapToObj(sample ->

@@ -15,11 +15,13 @@ import java.util.Set;
 @Service
 public class MesTeamLeaderActiveOrderProductionMaterialService {
 
+    private final OrderMaterialRegistrationService registrations;
     private final MesTeamLeaderActiveOrderDetailService detailService;
     private final MesKingdeeProductionMaterialListQueryService materialQueryService;
 
     public MesTeamLeaderActiveOrderProductionMaterialService(MesTeamLeaderActiveOrderDetailService detailService,
-            MesKingdeeProductionMaterialListQueryService materialQueryService) {
+            MesKingdeeProductionMaterialListQueryService materialQueryService, OrderMaterialRegistrationService registrations) {
+        this.registrations = registrations;
         this.detailService = detailService;
         this.materialQueryService = materialQueryService;
     }
@@ -39,6 +41,8 @@ public class MesTeamLeaderActiveOrderProductionMaterialService {
         if (productionOrderNo == null || productionOrderNo.isBlank()) {
             throw new IllegalStateException("ACTIVE_ORDER_PRODUCTION_ORDER_NO_REQUIRED:" + activeOrderId);
         }
+        var manual = registrations.selectedRows(activeOrderId, detail.getWorkOrderId(), productionOrderNo);
+        if (manual != null) return manual;
         List<MesKingdeeProductionMaterialListRespVO> rows = new ArrayList<>();
         Set<Long> rowIds = new HashSet<>();
         Long total = null;

@@ -1182,7 +1182,7 @@ const loadBatchFlowTrace = async (row: EdhrBatchExecutionRespVO) => {
   selectedTraceBatch.value = row
   batchFlowTraceTimeline.value = undefined
   try {
-    if (!row.id) throw new Error('当前批次缺少批次执行 ID，无法加载流程追踪。')
+    if (!row.id) throw new Error('当前批次未关联批次执行记录，无法加载流程追踪。')
     batchFlowTraceTimeline.value = await getEdhrBatchReviewTimeline(row.id)
   } catch (error) {
     batchFlowTraceError.value = resolveErrorMessage(error, '批次流程追踪加载失败。')
@@ -1555,7 +1555,7 @@ onBeforeUnmount(resetRejectContext)
 const openRejectDialog = (row: EdhrBatchExecutionRespVO) => {
   resetRejectContext()
   if (!row.id) {
-    message.error('当前批次缺少批次执行 ID，无法发起不合格评审。')
+    message.error('当前批次未关联批次执行记录，无法发起不合格评审。')
     return
   }
   selectedRejectBatch.value = row
@@ -1582,7 +1582,7 @@ const submitRejectBatchExecution = async () => {
   const reason = rejectForm.nonconformanceReason.trim()
   const password = rejectForm.signaturePassword.trim()
   if (!batch?.id) {
-    rejectError.value = '当前批次缺少批次执行 ID，无法发起不合格评审。'
+    rejectError.value = '当前批次未关联批次执行记录，无法发起不合格评审。'
     return
   }
   if (!rejectForm.qaReviewerUserId) {
@@ -2016,7 +2016,7 @@ const handleWithdrawVoidRequest = async (row: EdhrBatchExecutionRespVO) => {
 
 const submitVoidBatchExecution = async () => {
   if (!selectedVoidBatch.value?.id) {
-    voidError.value = '当前批次缺少批次执行 ID，无法发起作废流程。'
+    voidError.value = '当前批次未关联批次执行记录，无法发起作废流程。'
     return
   }
   if (!voidForm.reasonCategory || !voidForm.reasonText.trim() || !voidForm.password.trim()) {

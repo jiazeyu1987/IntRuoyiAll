@@ -1025,7 +1025,13 @@ const toManualReviewedRule = (rule: BatchRecordReportCellRuleVO): BatchRecordRep
 
 const parseSheetLayout = (sheetLayoutJson?: string): RuleEditorRawLayout | null => {
   if (!sheetLayoutJson?.trim()) return null
-  const parsed = JSON.parse(sheetLayoutJson) as RuleEditorRawLayout
+  let parsed: RuleEditorRawLayout
+  try {
+    parsed = JSON.parse(sheetLayoutJson) as RuleEditorRawLayout
+  } catch (error) {
+    console.error('批记录填写规则表单布局解析失败', error)
+    throw new Error('表单布局格式错误，无法进入可视化规则编辑。')
+  }
   if (!parsed?.rows || !Object.keys(parsed.rows).length) {
     throw new Error('后端未返回有效表单布局，无法进入可视化规则编辑。')
   }
@@ -2490,7 +2496,7 @@ const validateRuleRowsBeforeSave = () => {
 
 const loadCellRules = async () => {
   if (!reportId.value) {
-    errorMessage.value = '缺少有效表单ID，无法读取填写规则。'
+    errorMessage.value = '未关联有效的批记录表单，无法读取填写规则。'
     return
   }
   loading.value = true
@@ -2520,7 +2526,7 @@ const loadCellRules = async () => {
 
 const formalizeDetectedCells = async () => {
   if (!reportId.value) {
-    throw new Error('缺少有效表单ID，无法正式化可映射格子。')
+    throw new Error('未关联有效的批记录表单，无法确认可关联的填写单元格。')
   }
   saving.value = true
   errorMessage.value = ''
@@ -2541,7 +2547,7 @@ const formalizeDetectedCells = async () => {
 
 const confirmAllRules = async () => {
   if (!reportId.value) {
-    throw new Error('缺少有效表单ID，无法确认填写规则。')
+    throw new Error('未关联有效的批记录表单，无法确认填写规则。')
   }
   saving.value = true
   errorMessage.value = ''

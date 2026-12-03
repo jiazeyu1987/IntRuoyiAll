@@ -41,7 +41,7 @@ test('actual API preview/POST preserve precise Long identities, hashes and forma
  assert.equal(h.calls[0].url,'/dcc/controlled-file/workflow-lifecycle/'+FILE+'/lifecycle-projection-repair-preview')
  assert.equal(h.calls[1].url,'/dcc/controlled-file/workflow-lifecycle/'+FILE+'/repair-lifecycle-projection')
  assert.deepEqual(JSON.parse(JSON.stringify(h.calls[1].data)),command)
- await assert.rejects(()=>api({result:{...preview,fileId:9007199254740992}}).getLifecycleProjectionRepairPreview(FILE),/身份/)
+ await assert.rejects(()=>api({result:{...preview,fileId:9007199254740992}}).getLifecycleProjectionRepairPreview(FILE),/关联信息/)
  await assert.rejects(()=>api({post:{...receipt,sourceFactsHash:PRE}}).repairLifecycleProjection(FILE,command),/不一致/)
 })
 test('actual dialog only posts after qualified preview, reason and confirmation; failures remain visible',async()=>{
@@ -95,10 +95,10 @@ test('actual wrapper and dialog enforce reason 500 before POST while the actual 
 test('actual Long identity guard retains Java maximum and rejects overflow in paths and returned facts',async()=>{
  const maximum='9223372036854775807',overflow='9223372036854775808'
  const allowed=api({result:{...preview,fileId:maximum}});assert.equal((await allowed.getLifecycleProjectionRepairPreview(maximum)).fileId,maximum)
- const denied=api({result:{...preview,fileId:overflow}});await assert.rejects(()=>denied.getLifecycleProjectionRepairPreview(overflow),/身份/);assert.equal(denied.calls.length,0)
- await assert.rejects(()=>api({result:{...preview,masterId:overflow}}).getLifecycleProjectionRepairPreview(FILE),/身份/)
- const writeDenied=api();await assert.rejects(()=>writeDenied.repairLifecycleProjection(FILE,{...command('原因'),masterId:overflow}),/身份/);assert.equal(writeDenied.calls.length,0)
- await assert.rejects(()=>api({post:{...receipt,auditEventId:overflow}}).repairLifecycleProjection(FILE,command('原因')),/身份/)
+ const denied=api({result:{...preview,fileId:overflow}});await assert.rejects(()=>denied.getLifecycleProjectionRepairPreview(overflow),/关联信息/);assert.equal(denied.calls.length,0)
+ await assert.rejects(()=>api({result:{...preview,masterId:overflow}}).getLifecycleProjectionRepairPreview(FILE),/关联信息/)
+ const writeDenied=api();await assert.rejects(()=>writeDenied.repairLifecycleProjection(FILE,{...command('原因'),masterId:overflow}),/关联信息/);assert.equal(writeDenied.calls.length,0)
+ await assert.rejects(()=>api({post:{...receipt,auditEventId:overflow}}).repairLifecycleProjection(FILE,command('原因')),/关联信息/)
 })
 test('actual receipt only accepts matching allowed canonical/domain and dialog validates the preview target before reporting completion',async()=>{
  for(const states of [{canonicalStatus:'FINALIZING',domainStatus:'FINALIZING'},{canonicalStatus:'ACTIVE',domainStatus:'CONTROLLED_PENDING_EFFECTIVE'}])await assert.rejects(()=>api({post:{...receipt,...states}}).repairLifecycleProjection(FILE,command('原因')),/状态|不一致/)

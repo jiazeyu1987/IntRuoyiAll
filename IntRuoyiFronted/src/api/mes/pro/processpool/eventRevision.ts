@@ -50,6 +50,7 @@ export interface ProcessPoolProductionReportCorrectionParameterReqVO {
 }
 
 export interface ProcessPoolProductionReportCorrectionReqVO {
+  expectedRejectedReviewId?: number | string
   expectedRevisionId: number
   expectedPayloadHash: string
   eventId: number

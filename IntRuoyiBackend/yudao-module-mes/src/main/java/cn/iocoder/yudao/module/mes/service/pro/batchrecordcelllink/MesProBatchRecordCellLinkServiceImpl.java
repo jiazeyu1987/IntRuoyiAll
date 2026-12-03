@@ -253,8 +253,7 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
                 && Objects.equals(defaultSourceReportId, PROCESS_POOL_REPORT_SOURCE_REPORT_ID)
                 && routeProcessId != null
                 && routeProcesses.stream().noneMatch(process -> Objects.equals(process.getId(), routeProcessId))) {
-            throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_DCC_ROUTE_PROCESS_MISSING,
-                    effectiveRouteId, routeProcessId);
+            throw readableBusinessFailure(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_DCC_ROUTE_PROCESS_MISSING, new Object[]{}, effectiveRouteId, routeProcessId);
         }
         return new BatchRecordCellLinkWorkbenchContextRespVO()
                 .setScopeType(scope.type())
@@ -298,9 +297,7 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
         if (routeId != null) {
             MesRouteDccProjectBindingDO binding = routeDccProjectBindingMapper.selectCurrentByRouteId(routeId);
             if (binding == null || !Objects.equals(binding.getDccProjectCodeId(), dccProjectCodeId)) {
-                throw exception(
-                        MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_DCC_ROUTE_BINDING_MISMATCH,
-                        routeId, dccProjectCodeId);
+                throw readableBusinessFailure(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_DCC_ROUTE_BINDING_MISMATCH, new Object[]{}, routeId, dccProjectCodeId);
             }
             return routeId;
         }
@@ -314,9 +311,7 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
                         .filter(binding -> Objects.equals(binding.getDccProjectCodeId(), dccProjectCodeId))
                         .toList();
         if (validBindings.size() != 1) {
-            throw exception(
-                    MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_DCC_ROUTE_BINDING_REQUIRED,
-                    dccProjectCodeId);
+            throw readableBusinessFailure(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_DCC_ROUTE_BINDING_REQUIRED, new Object[]{}, dccProjectCodeId);
         }
         return validBindings.get(0).getRouteId();
     }
@@ -405,8 +400,9 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
             });
         }
         if (cells.isEmpty() || cells.stream().noneMatch(cell -> Boolean.TRUE.equals(cell.getLinkableAsTarget()))) {
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 表单没有可关联的目标单元格; context={}", reportId);
             throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                    reportId);
+                    "表单没有可关联的目标单元格");
         }
         return new BatchRecordCellLinkFormCellsRespVO()
                 .setReportId(reportId)
@@ -696,9 +692,7 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
                     StrUtil.blankToDefault(rule.getSourceFieldCode(), rule.getSourceCellKey()));
             Object sourceValue = resolveFormTemplateWorkOrderFieldValue(workOrder, field, executionBatchCode);
             if (!hasPlainValue(sourceValue)) {
-                throw exception(
-                        MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_AUTO_PERSIST_SOURCE_VALUE_MISSING,
-                        templateVersion.getId(), rule.getId(), field.code(), rule.getTargetCellKey());
+                throw readableBusinessFailure(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_AUTO_PERSIST_SOURCE_VALUE_MISSING, new Object[]{field.name()}, templateVersion.getId(), rule.getId(), field.code(), rule.getTargetCellKey());
             }
             String targetCellKey = StrUtil.blankToDefault(rule.getTargetCellKey(),
                     rule.getTargetRowIndex() == null || rule.getTargetColumnIndex() == null
@@ -744,8 +738,10 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
         try {
             recognizedFields = JSON.parseArray(templateVersion.getRecognizedSchemaJson());
         } catch (Exception ex) {
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Batch record layout parsing failed", ex);
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 识别字段配置格式错误; context={}", targetReportId);
             throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                    targetReportId);
+                    "识别字段配置格式错误");
         }
         if (recognizedFields == null || recognizedFields.isEmpty()) {
             return null;
@@ -942,8 +938,9 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
                 || reqVO.getRepeatAreaStartRowIndex() > reqVO.getRepeatAreaEndRowIndex()
                 || reqVO.getTemplateStartRowIndex() < reqVO.getRepeatAreaStartRowIndex()
                 || reqVO.getTemplateEndRowIndex() > reqVO.getRepeatAreaEndRowIndex()) {
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 模板行范围必须位于重复区域内; context={}", targetReport.reportId());
             throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                    targetReport.reportId());
+                    "模板行范围必须位于重复区域内");
         }
         Set<Integer> sequences = new LinkedHashSet<>();
         Set<String> recordRows = new LinkedHashSet<>();
@@ -952,8 +949,9 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
                     || record.getRecordSequence() <= 0 || record.getStartRowIndex() > record.getEndRowIndex()
                     || record.getStartRowIndex() < reqVO.getRepeatAreaStartRowIndex()
                     || record.getEndRowIndex() > reqVO.getRepeatAreaEndRowIndex()) {
+                org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 重复记录的序号或行范围无效; context={}", targetReport.reportId());
                 throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                        targetReport.reportId());
+                        "重复记录的序号或行范围无效");
             }
             if (!sequences.add(record.getRecordSequence())
                     || !recordRows.add(record.getStartRowIndex() + ":" + record.getEndRowIndex())) {
@@ -963,8 +961,9 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
         }
         for (int sequence = 1; sequence <= sequences.size(); sequence++) {
             if (!sequences.contains(sequence)) {
+                org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 重复记录序号必须从一开始连续排列; context={}", targetReport.reportId());
                 throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                        targetReport.reportId());
+                        "重复记录序号必须从一开始连续排列");
             }
         }
         Set<String> templateTargets = new LinkedHashSet<>();
@@ -1024,8 +1023,9 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
             for (BatchRecordRepeatRowGroupRecordVO record : records) {
                 int projectedRow = record.getStartRowIndex() + rowOffset;
                 if (projectedRow > record.getEndRowIndex()) {
+                    org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 目标行超出重复记录范围; context={}", targetCells.getReportName());
                     throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                            targetCells.getReportName());
+                            "目标行超出重复记录范围");
                 }
                 BatchRecordCellLinkCellVO projectedCell = requireCell(targetCells, projectedRow,
                         mapping.getTemplateTargetColumnIndex());
@@ -1314,31 +1314,26 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
         if (routeId == null || scope == null
                 || (!Objects.equals(scope.type(), SCOPE_TYPE_ROUTE_VERSION)
                 && !Objects.equals(scope.type(), SCOPE_TYPE_FORM_TEMPLATE_VERSION))) {
-            throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_CATALOG_MISSING,
-                    routeId);
+            throw readableBusinessFailure(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_CATALOG_MISSING, new Object[]{}, routeId);
         }
         MesRouteDccProjectBindingDO binding = routeDccProjectBindingMapper.selectCurrentByRouteId(routeId);
         if (binding == null || binding.getDccProjectCodeId() == null) {
-            throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_CATALOG_MISSING,
-                    routeId);
+            throw readableBusinessFailure(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_CATALOG_MISSING, new Object[]{}, routeId);
         }
         MesQaInspectionRegulationDO regulation = qaRegulationMapper.selectByDccProjectCodeId(
                 binding.getDccProjectCodeId());
         if (regulation == null || regulation.getId() == null || regulation.getCurrentVersionId() == null
                 || !"PUBLISHED".equals(StrUtil.trim(regulation.getLifecycleStatus()))) {
-            throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_CATALOG_MISSING,
-                    routeId);
+            throw readableBusinessFailure(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_CATALOG_MISSING, new Object[]{}, routeId);
         }
         MesQaInspectionRegulationVersionDO version = qaRegulationVersionMapper.selectById(
                 regulation.getCurrentVersionId());
         if (version == null || version.getId() == null || !"PUBLISHED".equals(StrUtil.trim(version.getLifecycleStatus()))) {
-            throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_CATALOG_MISSING,
-                    routeId);
+            throw readableBusinessFailure(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_CATALOG_MISSING, new Object[]{}, routeId);
         }
         List<MesQaInspectionRegulationProcessDO> processes = qaRegulationProcessMapper.selectListByVersionId(version.getId());
         if (processes == null || processes.isEmpty()) {
-            throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_CATALOG_MISSING,
-                    routeId);
+            throw readableBusinessFailure(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_CATALOG_MISSING, new Object[]{}, routeId);
         }
         return new PqcProcessCatalog(regulation, version, List.copyOf(processes));
     }
@@ -1494,19 +1489,16 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
     private Long parseQaProcessId(String sourceCellKey) {
         String prefix = "QA_PROCESS:";
         if (StrUtil.isBlank(sourceCellKey) || !sourceCellKey.startsWith(prefix)) {
-            throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_PROCESS_MISSING,
-                    sourceCellKey);
+            throw readableBusinessFailure(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_PROCESS_MISSING, new Object[]{}, sourceCellKey);
         }
         int separator = sourceCellKey.indexOf('|', prefix.length());
         if (separator <= prefix.length()) {
-            throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_PROCESS_MISSING,
-                    sourceCellKey);
+            throw readableBusinessFailure(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_PROCESS_MISSING, new Object[]{}, sourceCellKey);
         }
         try {
             return Long.valueOf(sourceCellKey.substring(prefix.length(), separator));
         } catch (NumberFormatException ex) {
-            throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_PROCESS_MISSING,
-                    sourceCellKey);
+            throw readableBusinessFailure(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_PROCESS_MISSING, new Object[]{}, sourceCellKey);
         }
     }
 
@@ -1527,16 +1519,13 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
         MesQaInspectionRegulationProcessDO qaProcess = catalog.processes().stream()
                 .filter(process -> Objects.equals(process.getId(), qaProcessId))
                 .findFirst()
-                .orElseThrow(() -> exception(
-                        MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_PROCESS_MISSING,
-                        qaProcessId));
+                .orElseThrow(() -> readableBusinessFailure(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_PROCESS_MISSING, new Object[]{}, qaProcessId));
         List<MesQaInspectionRegulationItemDO> items = qaRegulationItemMapper.selectListByVersionId(
                         catalog.version().getId()).stream()
                 .filter(item -> Objects.equals(qaProcess.getId(), item.getQaProcessId()))
                 .toList();
         if (items.isEmpty()) {
-            throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_ITEMS_MISSING,
-                    qaProcessId);
+            throw readableBusinessFailure(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_PQC_QA_ITEMS_MISSING, new Object[]{}, qaProcessId);
         }
         List<PqcAggregateSourceField> fields = new ArrayList<>();
         Set<String> fieldCodes = new LinkedHashSet<>();
@@ -2106,8 +2095,9 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
             }
             if ((schema.containsKey("cellRules") || schema.containsKey("signatureCellMarkers"))
                     && StrUtil.isBlank(templateVersion.getRecognizedSchemaJson())) {
+                org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 表单缺少识别字段配置; context={}", reportId);
                 throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                        reportId);
+                        "表单缺少识别字段配置");
             }
         }
         JSONObject recognizedSchema = buildTemplateRecognizedFieldsSchema(templateVersion, reportId);
@@ -2126,28 +2116,33 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
         try {
             JSONObject schema = JSON.parseObject(templateVersion.getJimuSchemaJson());
             if (schema == null) {
+                org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 表单模板配置为空; context={}", reportId);
                 throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                        reportId);
+                        "表单模板配置为空");
             }
             return schema;
         } catch (ServiceException ex) {
             throw ex;
         } catch (Exception ex) {
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Batch record layout parsing failed", ex);
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 表单模板配置格式错误; context={}", reportId);
             throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                    reportId);
+                    "表单模板配置格式错误");
         }
     }
 
     private JSONObject buildTemplateRecognizedFieldsSchema(FormTemplateVersionDO templateVersion, String reportId) {
         if (templateVersion == null || StrUtil.isBlank(templateVersion.getRecognizedSchemaJson())) {
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 表单未配置识别字段; context={}", reportId);
             throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                    reportId);
+                    "表单未配置识别字段");
         }
         try {
             JSONArray recognizedFields = JSON.parseArray(templateVersion.getRecognizedSchemaJson());
             if (recognizedFields == null || recognizedFields.isEmpty()) {
+                org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 识别字段列表为空; context={}", reportId);
                 throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                        reportId);
+                        "识别字段列表为空");
             }
             JSONArray rules = buildTemplateRecognizedFieldRules(recognizedFields, reportId);
             JSONObject schema = buildTemplateRecognizedFieldsBaseLayout(templateVersion, rules, reportId);
@@ -2160,8 +2155,10 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
         } catch (ServiceException ex) {
             throw ex;
         } catch (Exception ex) {
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Batch record layout parsing failed", ex);
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 识别字段配置格式错误; context={}", reportId);
             throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                    reportId);
+                    "识别字段配置格式错误");
         }
     }
 
@@ -2174,8 +2171,9 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
             return JSON.toJSONString(object);
         }
         if (sheetLayout != null) {
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 表格布局配置格式错误; context={}", reportId);
             throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                    reportId);
+                    "表格布局配置格式错误");
         }
         Object layout = schema == null ? null : schema.get("layout");
         if (layout instanceof String text) {
@@ -2185,8 +2183,9 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
             return JSON.toJSONString(object);
         }
         if (layout != null) {
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 表格布局配置格式错误; context={}", reportId);
             throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                    reportId);
+                    "表格布局配置格式错误");
         }
         return schema != null && schema.getJSONObject("rows") != null ? JSON.toJSONString(schema) : null;
     }
@@ -2198,8 +2197,9 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
             String label = StrUtil.blankToDefault(StrUtil.trim(field.getString("label")),
                     StrUtil.trim(field.getString("fieldCode")));
             if (StrUtil.isBlank(label)) {
+                org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 识别字段缺少标签和字段编码; context={}", reportId);
                 throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                        reportId);
+                        "识别字段缺少标签和字段编码");
             }
             int labelColumnIndex = index % 2 == 0 ? 0 : 2;
             int inputColumnIndex = labelColumnIndex + 1;
@@ -2336,13 +2336,15 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
             return object;
         }
         if (rawValue == null) {
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 识别字段内容为空; context={}", reportId);
             throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                    reportId);
+                    "识别字段内容为空");
         }
         JSONObject object = JSON.parseObject(JSON.toJSONString(rawValue));
         if (object == null) {
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 识别字段内容无效; context={}", reportId);
             throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                    reportId);
+                    "识别字段内容无效");
         }
         return object;
     }
@@ -2361,8 +2363,10 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
             }
             return List.of();
         } catch (Exception ex) {
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Batch record layout parsing failed", ex);
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 单元格规则格式错误; context={}", "cellRules");
             throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                    "cellRules");
+                    "单元格规则格式错误");
         }
     }
 
@@ -2503,14 +2507,17 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
 
     private JSONObject parseLayout(String sheetLayoutJson, String reportId) {
         if (StrUtil.isBlank(sheetLayoutJson)) {
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 表格布局内容为空; context={}", reportId);
             throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                    reportId);
+                    "表格布局内容为空");
         }
         try {
             return JSON.parseObject(sheetLayoutJson);
         } catch (Exception ex) {
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Batch record layout parsing failed", ex);
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid batch record layout: 表格布局格式错误; context={}", reportId);
             throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_LAYOUT_INVALID,
-                    reportId);
+                    "表格布局格式错误");
         }
     }
 
@@ -2531,8 +2538,9 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
             }
             return result;
         } catch (Exception ex) {
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Invalid cell values, executionId={}", executionId, ex);
             throw exception(MesProBatchRecordCellLinkErrorCodeConstants.PRO_BATCH_RECORD_CELL_LINK_CELL_VALUES_INVALID,
-                    executionId);
+                    "填写内容格式错误，无法读取单元格值");
         }
     }
 
@@ -2744,5 +2752,14 @@ public class MesProBatchRecordCellLinkServiceImpl implements MesProBatchRecordCe
             return new Scope(SCOPE_TYPE_FORM_TEMPLATE_VERSION, templateVersion.getId(),
                     null, null, null, null, templateVersion);
         }
+    }
+
+    /** Keep internal record context in server diagnostics, while formatting only business details for users. */
+    private static cn.iocoder.yudao.framework.common.exception.ServiceException readableBusinessFailure(
+            cn.iocoder.yudao.framework.common.exception.ErrorCode errorCode, Object[] businessDetails,
+            Object... diagnosticContext) {
+        org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkServiceImpl.class).warn("Business operation rejected, code={}, context={}",
+                errorCode.getCode(), java.util.Arrays.toString(diagnosticContext));
+        return cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(errorCode, businessDetails);
     }
 }

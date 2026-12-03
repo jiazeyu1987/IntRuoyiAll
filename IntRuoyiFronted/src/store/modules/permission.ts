@@ -24,6 +24,7 @@ const HIDDEN_MODULE_MENU_PATHS = new Set([
   '/mdm/form-center/inspection-parser',
   '/mes/pro/edhr-config',
   '/mes/pro/edhr-form',
+  '/mes/pro/batch-record-form-list',
   '/mes/pro/feedback/edhr-batch-test',
   '/mes/pro/feedback/edhr-form-trace',
   '/mes/md/item-type',
@@ -96,7 +97,6 @@ const moveProjectCodeToMasterData = (routes: AppRouteRecordRaw[]) => {
   target.children = [...(target.children || []), projectCode]
 }
 const MANAGEMENT_REPRESENTATIVE_HIDDEN_MENU_PATHS = new Set([
-  '/mes/pro/batch-record-form-list',
   '/mes/pro/feedback/edhr-batch-production-fill',
   '/mes/pro/feedback/edhr-batch-pqc-fill',
   '/mes/pro/production-release/pqc'

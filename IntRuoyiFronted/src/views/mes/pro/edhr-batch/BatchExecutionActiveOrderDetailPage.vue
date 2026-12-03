@@ -21,7 +21,7 @@
           :production-material-list-error="productionMaterialListError"
           :loading="loading"
           :error="error"
-          :read-only="marketReleaseReadOnly"
+          :read-only="isHistoryDetail || marketReleaseReadOnly"
           :released-batch-id="batchExecutionId"
           :initial-active-tab="initialActiveTab"
           audit-scope-type="BATCH"

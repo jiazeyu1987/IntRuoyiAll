@@ -184,7 +184,9 @@ public class BpmSupervisorHandoverService {
         if (StrUtil.isBlank(task.getProcessDefinitionId())) return "缺少流程定义";
         var definition = repositoryService.getProcessDefinition(task.getProcessDefinitionId());
         if (definition == null) return "流程定义不存在";
-        if (Set.of("mes-edhr-approval-v1", "dcc-controlled-file-approval").contains(definition.getKey())) {
+        if (Set.of("mes-edhr-approval-v1", "dcc-controlled-file-approval", "dcc-controlled-file-upload",
+                "dcc-controlled-file-revision", "dcc-controlled-file-obsolete", "dcc-controlled-file-obsolete-approval",
+                "dcc-external-file-review").contains(definition.getKey())) {
             return "请通过 eDHR/DCC 对应业务流程处理交接";
         }
         Long tenant = TenantContextHolder.getRequiredTenantId();

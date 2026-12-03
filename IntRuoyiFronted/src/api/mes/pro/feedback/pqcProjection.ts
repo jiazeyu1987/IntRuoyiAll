@@ -44,7 +44,8 @@ const normalizePqcBusinessDate = (value: FrontlinePqcBusinessDateResponse, pqcTa
         ? value
         : undefined
   if (!parts || !isValidBusinessDate(parts[0], parts[1], parts[2])) {
-    throw new Error(`PQC任务业务日期无效：pqcTaskId=${pqcTaskId}`)
+    console.error('PQC任务业务日期无效', { pqcTaskId, value })
+    throw new Error('PQC任务的业务日期信息有误，无法加载任务，请联系管理员核对。')
   }
   return formatBusinessDate(parts[0], parts[1], parts[2])
 }

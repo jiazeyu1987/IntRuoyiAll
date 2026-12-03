@@ -427,7 +427,7 @@ class MesFrontlinePqcSubmissionConcurrencyTest {
             return MesFrontlinePqcSubmitCommand.builder()
                     .activeOrderId(ACTIVE_ORDER_ID).pqcTaskId(TASK_ID)
                     .regulationVersionId(REGULATION_VERSION_ID).qaProcessId(QA_PROCESS_ID)
-                    .actualEmployeeId(actualEmployeeId).actualInspectionQuantity(1)
+                    .actualEmployeeId(actualEmployeeId).inspectionTotal(1L).actualInspectionQuantity(1)
                     .pqcSubmissionIdempotencyKey(IDEMPOTENCY_KEY)
                     .signaturePassword("valid-password").scrapQuantity(0)
                     .itemResults(List.of(MesFrontlinePqcSubmitCommand.ItemResult.builder()

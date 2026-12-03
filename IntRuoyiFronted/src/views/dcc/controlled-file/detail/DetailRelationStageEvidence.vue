@@ -158,22 +158,22 @@ const identity = (value: unknown): string => {
     !/^[1-9][0-9]*$/.test(value) ||
     BigInt(value) > 9223372036854775807n
   )
-    throw new Error('关联阶段身份必须是精确Long字符串')
+    throw new Error('关联阶段的文件或申请关联信息无效，请重新打开详情；仍有问题时请联系管理员。')
   return value
 }
 const text = (value: unknown): string => {
-  if (typeof value !== 'string' || !value.trim()) throw new Error('关联阶段冻结文字缺失')
+  if (typeof value !== 'string' || !value.trim()) throw new Error('关联阶段留存的说明信息缺失，请联系管理员核对。')
   return value
 }
 const factIdentity = (value: string | number | undefined): string => {
   if (typeof value === 'number' && !Number.isSafeInteger(value))
-    throw new Error('签名事实身份精度损失')
+    throw new Error('签名记录关联信息无法准确识别，请联系管理员核对。')
   return identity(typeof value === 'number' ? String(value) : value)
 }
 const instant = (value: unknown): string => {
   const valueText = text(value),
     parts = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/.exec(valueText)
-  if (!parts) throw new Error('关联阶段服务器时间格式无效')
+  if (!parts) throw new Error('关联阶段记录时间格式有误，请联系管理员核对。')
   const [year, month, day, hour, minute, second] = parts.slice(1).map(Number)
   const date = new Date(0)
   date.setUTCFullYear(year, month - 1, day)
@@ -187,7 +187,7 @@ const instant = (value: unknown): string => {
     date.getUTCMinutes() !== minute ||
     date.getUTCSeconds() !== second
   )
-    throw new Error('关联阶段服务器时间不是有效日历日期')
+    throw new Error('关联阶段记录时间不是有效日期，请联系管理员核对。')
   return valueText
 }
 const validate = (value: RelationRoundEvidenceView): RelationRoundEvidenceView => {
@@ -205,7 +205,7 @@ const validate = (value: RelationRoundEvidenceView): RelationRoundEvidenceView =
     !Array.isArray(value.originalUploadSelections) ||
     !Array.isArray(value.completeSelections)
   )
-    throw new Error('关联阶段证据与所选租户、文件或正式申请轮次不一致')
+    throw new Error('关联证据与当前访问空间、文件或申请轮次不一致，请重新打开详情后核对。')
   identity(value.masterId)
   identity(value.projectId)
   text(value.bpmRound)
@@ -213,13 +213,13 @@ const validate = (value: RelationRoundEvidenceView): RelationRoundEvidenceView =
   for (const fact of props.signatureFacts || []) {
     if (fact.id == null) continue
     const id = factIdentity(fact.id)
-    if (signatureIds.has(id)) throw new Error('签名事实记录身份重复，不能推断人员名字')
+    if (signatureIds.has(id)) throw new Error('签名记录存在重复关联，无法确认签名人员，请联系管理员核对。')
     signatureIds.add(id)
     if (
       (fact.actorNicknameSnapshot != null && typeof fact.actorNicknameSnapshot !== 'string') ||
       (fact.actorDeptNameSnapshot != null && typeof fact.actorDeptNameSnapshot !== 'string')
     )
-      throw new Error('签名人员冻结名称格式无效')
+      throw new Error('留存的签名人员名称格式有误，请联系管理员核对。')
   }
   if (
     !['UPLOAD', 'REVISION', 'OBSOLETE'].includes(value.applicationType) ||
@@ -249,7 +249,7 @@ const validate = (value: RelationRoundEvidenceView): RelationRoundEvidenceView =
         (header.applicationType !== value.applicationType ||
           header.attributeRound !== value.attributeRound))
     )
-      throw new Error('关联阶段头身份或义务不一致')
+      throw new Error('关联阶段的申请关联信息或办理要求不一致，请重新打开详情后核对。')
     headers.add(headerId)
     obligations.add(node)
     for (const id of [header.actorId, header.signatureId]) identity(id)
@@ -269,11 +269,11 @@ const validate = (value: RelationRoundEvidenceView): RelationRoundEvidenceView =
         typeof row.supplemental !== 'boolean' ||
         !['UPLOAD', 'SUPPLEMENT'].includes(row.origin)
       )
-        throw new Error('关联阶段成员归属不一致')
+        throw new Error('关联文件与本轮办理要求不一致，请联系管理员核对。')
       const master = identity(row.relatedMasterId)
       identity(row.selectedControlledFileId)
       identity(row.projectId)
-      if (masters.has(master)) throw new Error('关联阶段同义务内重复文件身份')
+      if (masters.has(master)) throw new Error('同一关联办理要求下存在重复文件，请联系管理员核对。')
       masters.add(master)
       text(row.fileNameSnapshot)
       text(row.fileNumberSnapshot)
@@ -304,7 +304,7 @@ const openPreview = async (member: RelationStageMemberView) => {
           row.relatedMasterId === member.relatedMasterId &&
           row.selectedControlledFileId === member.selectedControlledFileId
       )
-    if (!saved) throw new Error('预览对象不是本轮正式固定成员')
+    if (!saved) throw new Error('所选文件不在本轮已确认的关联文件中，无法预览，请重新打开详情后核对。')
     const id = identity(saved.selectedControlledFileId)
     readingId.value = id
     const metadata = await getControlledFileRelationPermissions(id)
@@ -316,7 +316,7 @@ const openPreview = async (member: RelationStageMemberView) => {
       metadata.projectId !== saved.projectId ||
       metadata.versionNo !== saved.versionNoSnapshot
     )
-      throw new Error('正文权限投影与固定所选版本不一致')
+      throw new Error('正文查看权限与所选关联版本不一致，请重新打开对应版本后核对。')
     if (metadata.pendingEffect || metadata.status === 'CONTROLLED_PENDING_EFFECTIVE')
       throw new Error('待生效历史关联不开放日常正文')
     if (!['ACTIVE', 'OBSOLETE', 'SUPERSEDED'].includes(metadata.status))

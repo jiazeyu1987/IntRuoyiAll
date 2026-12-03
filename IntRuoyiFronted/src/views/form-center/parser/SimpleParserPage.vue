@@ -635,6 +635,7 @@ import {
   type SimpleParserProject
 } from '@/api/mes/pro/batchrecordreport/simpleParserProjects'
 import MdWorkshopSelect from '@/views/mes/md/workstation/components/MdWorkshopSelect.vue'
+import { MdWorkshopApi } from '@/api/mes/md/workstation/workshop'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { ElMessageBox, type UploadFile } from 'element-plus'
@@ -959,6 +960,20 @@ async function importWord(upload: UploadFile) {
     const restored = /\.docx$/i.test(upload.raw.name)
       ? await readSimpleWord(await upload.raw.arrayBuffer())
       : undefined
+    let restoredWorkshopId: number | undefined
+    let workshopWarning = ''
+    if (restored) {
+      if (restored.workshopId == null) {
+        workshopWarning = 'Word 未保存车间信息，请重新选择工作站所属车间'
+      } else {
+        // Only the current tenant's enabled, accessible directory may restore a binding.
+        // A directory request failure aborts import before replacing any editor state.
+        const workshops = await MdWorkshopApi.getWorkshopSimpleList()
+        const workshop = workshops.find((item) => item.id === restored.workshopId)
+        if (workshop) restoredWorkshopId = workshop.id
+        else workshopWarning = 'Word 中的车间不存在、已停用或不可访问，请重新选择工作站所属车间'
+      }
+    }
     let result: Recognition
     if (restored) result = restored.recognition
     else {
@@ -988,6 +1003,7 @@ async function importWord(upload: UploadFile) {
       )
     filename.value = restored ? restored.filename : upload.raw.name
     routeName.value = restored ? restored.routeName : `${selectedProject.value!.projectName}工艺流程`
+    if (restored) workshopId.value = restoredWorkshopId
     requestId.value = createSecureUuid()
     selectedId.value = processes.value[0]?.id || ''
     mode.value = 'edit'
@@ -1000,9 +1016,10 @@ async function importWord(upload: UploadFile) {
     craftOptions.value = []
     craftError.value = ''
     if (current.value?.processId) void loadCrafts()
+    if (workshopWarning) message.warning(workshopWarning)
     message.success(
       restored
-        ? `已完整恢复 ${processes.value.length} 道工序`
+        ? `已恢复 ${processes.value.length} 道工序${workshopWarning ? '，车间需重新选择' : '及工作站所属车间'}`
         : `已识别 ${processes.value.length} 道工序，请检查识别内容`
     )
   } catch (cause) {
@@ -1021,6 +1038,7 @@ async function exportWord() {
     const content: SimpleWordContent = clone({
       filename: filename.value,
       routeName: routeName.value,
+      workshopId: workshopId.value,
       recognition: { ...recognition.value, processes: processes.value.map((p) => p.value) },
       processes: processes.value
     })

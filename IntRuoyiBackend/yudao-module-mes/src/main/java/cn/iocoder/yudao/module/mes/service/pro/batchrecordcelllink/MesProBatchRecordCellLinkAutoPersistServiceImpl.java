@@ -144,10 +144,8 @@ public class MesProBatchRecordCellLinkAutoPersistServiceImpl implements MesProBa
                                 BatchRecordCellLinkPrefillItemVO conflict) {
         if (SOURCE_TYPE_PRODUCTION_WORK_ORDER.equals(conflict.getSourceType())
                 && STATUS_SOURCE_VALUE_MISSING.equals(conflict.getStatus())) {
-            throw exception(MesProBatchRecordCellLinkErrorCodeConstants
-                            .PRO_BATCH_RECORD_CELL_LINK_AUTO_PERSIST_SOURCE_VALUE_MISSING,
-                    execution.getId(), conflict.getRuleId(), conflict.getSourceFieldCode(),
-                    conflict.getTargetCellKey());
+            throw readableBusinessFailure(MesProBatchRecordCellLinkErrorCodeConstants
+                            .PRO_BATCH_RECORD_CELL_LINK_AUTO_PERSIST_SOURCE_VALUE_MISSING, new Object[]{"所需的工单信息"}, execution.getId(), conflict.getRuleId(), conflict.getSourceFieldCode(), conflict.getTargetCellKey());
         }
         String status = conflict.getStatus();
         if (STATUS_TARGET_ALREADY_MANUAL.equals(status) && hasExistingAutoPersistAudit(namespace, execution, conflict)) {
@@ -369,5 +367,14 @@ public class MesProBatchRecordCellLinkAutoPersistServiceImpl implements MesProBa
                                  String fieldKey,
                                  MesProBatchRecordExecutionFieldAuditValueType valueType,
                                  JsonNode defaultValue) {
+    }
+
+    /** Keep internal record context in server diagnostics, while formatting only business details for users. */
+    private static cn.iocoder.yudao.framework.common.exception.ServiceException readableBusinessFailure(
+            cn.iocoder.yudao.framework.common.exception.ErrorCode errorCode, Object[] businessDetails,
+            Object... diagnosticContext) {
+        org.slf4j.LoggerFactory.getLogger(MesProBatchRecordCellLinkAutoPersistServiceImpl.class).warn("Business operation rejected, code={}, context={}",
+                errorCode.getCode(), java.util.Arrays.toString(diagnosticContext));
+        return cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(errorCode, businessDetails);
     }
 }

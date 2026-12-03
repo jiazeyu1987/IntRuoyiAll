@@ -23,7 +23,7 @@ class MesPqcReleaseAuthenticationBoundaryTest {
     @AfterEach void clear(){TenantContextHolder.clear();}
     @Test void failedPasswordAttemptCommitsBeforeReleaseFailureAndNeverAcquiresBusinessLocks() {
         var f=new Fixture(false);
-        var command = f.command().setUdiControlDocumentNo(" UDI-TEST ").setApprovalOpinion(" 核对通过 ");
+        var command = f.command().setApprovalOpinion(" 核对通过 ");
         var failure = assertThrows(MesReleaseFlowBlockerException.class,
                 ()->new TransactionTemplate(f.transactions).executeWithoutResult(tx->f.proxy.approve(2L,command)));
         assertEquals(1,f.db.queryForObject("SELECT attempts FROM auth",Integer.class));
@@ -37,7 +37,7 @@ class MesPqcReleaseAuthenticationBoundaryTest {
         assertEquals("2", receipt.getActorId());
         assertEquals(1, receipt.getExpectedVersion());
         assertEquals("approve", receipt.getIdempotencyKey());
-        assertEquals(MesReleaseFlowIdempotency.payloadHash("APPROVE", "3", "4", "1", "2", "核对通过", "UDI-TEST"),
+        assertEquals(MesReleaseFlowIdempotency.payloadHash("APPROVE", "3", "4", "1", "2", "核对通过"),
                 receipt.getPayloadHash());
     }
     @Test void uncertainAuthenticationFailureNeverBecomesCorrectableDecisionRejection() {

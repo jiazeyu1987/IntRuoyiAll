@@ -80,7 +80,7 @@ const resolveTemplateRouteIdentity = () => {
   const versionNo = normalizeRouteQueryText(route.query.versionNo)
   const templateId = Number(templateIdText)
   if (!Number.isInteger(templateId) || templateId <= 0 || !versionNo) {
-    throw new Error('缺少有效模板 ID 或版本号，无法打开表单模板 Jimu 编辑器。')
+    throw new Error('模板信息或版本号不完整，无法打开表单模板编辑器。')
   }
   return { templateId, versionNo }
 }

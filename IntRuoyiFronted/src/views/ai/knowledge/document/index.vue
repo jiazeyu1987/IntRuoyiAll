@@ -228,7 +228,7 @@ const handleSegment = (id: number) => {
 onMounted(() => {
   // 如果知识库 ID 不存在，显示错误提示并关闭页面
   if (!route.query.knowledgeId) {
-    message.error('知识库 ID 不存在，无法查看文档列表')
+    message.error('打开信息缺少知识库，无法查看文档列表，请从知识库列表重新进入。')
     // 关闭当前路由，返回到知识库列表页面
     router.push({ name: 'AiKnowledge' })
     return

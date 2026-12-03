@@ -1106,8 +1106,9 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
         try {
             return JSON.parseObject(totalRecognitionJson);
         } catch (Exception ex) {
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordReportServiceImpl.class).warn("Invalid total recognition content", ex);
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_TOTAL_RECOGNITION_JSON_INVALID,
-                    ex.getMessage());
+                    "识别内容格式错误，无法读取");
         }
     }
 
@@ -1118,12 +1119,12 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             Object rawProcess = processes.get(index);
             if (!(rawProcess instanceof JSONObject process)) {
                 throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_TOTAL_RECOGNITION_JSON_INVALID,
-                        "processes[" + index + "] 不是对象");
+                        "第 " + (index + 1) + " 项工序内容格式错误");
             }
             String processName = StrUtil.trimToNull(process.getString("name"));
             if (processName == null) {
                 throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_TOTAL_RECOGNITION_JSON_INVALID,
-                        "processes[" + index + "] 缺少工序名称");
+                        "第 " + (index + 1) + " 项工序缺少名称");
             }
             if (!processNames.add(processName)) {
                 throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_TOTAL_RECOGNITION_JSON_INVALID,
@@ -3211,20 +3212,21 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
     private void validateTotalRecognitionJsonIntegrity(String totalRecognitionJson) {
         if (StrUtil.isBlank(totalRecognitionJson)) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_TOTAL_RECOGNITION_JSON_INVALID,
-                    "JSON为空");
+                    "识别内容为空");
         }
         JSONObject root;
         try {
             root = JSON.parseObject(totalRecognitionJson);
         } catch (Exception ex) {
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordReportServiceImpl.class).warn("Invalid total recognition content", ex);
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_TOTAL_RECOGNITION_JSON_INVALID,
-                    ex.getMessage());
+                    "识别内容格式错误，无法读取");
         }
         JSONArray processes = root.getJSONArray("processes");
         if (root.getJSONObject("product") == null || root.getInteger("schemaVersion") == null
                 || processes == null || processes.isEmpty()) {
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_TOTAL_RECOGNITION_JSON_INVALID,
-                    "缺少 product、schemaVersion 或 processes");
+                    "缺少产品信息、识别格式版本或工序列表");
         }
     }
 
@@ -3536,8 +3538,10 @@ public class MesProBatchRecordReportServiceImpl implements MesProBatchRecordRepo
             }
             return root;
         } catch (Exception ex) {
+            org.slf4j.LoggerFactory.getLogger(MesProBatchRecordReportServiceImpl.class)
+                    .warn("Invalid batch record report configuration, reportId={}", reportId, ex);
             throw exception(MesProBatchRecordReportErrorCodeConstants.PRO_BATCH_RECORD_REPORT_JSON_INVALID,
-                    ex.getMessage());
+                    "报表内容无法解析或缺少可显示的表格行");
         }
     }
 

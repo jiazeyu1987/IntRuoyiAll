@@ -13,6 +13,11 @@ public interface MesFrontlinePqcContextService {
 
     void restorePatrolRound(Long loginUserId, Long activeOrderId, Integer roundNo);
 
+    void createDailyFirst(Long loginUserId, Long taskId);
+
+    java.util.Map<String, cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence>
+        previewInspectionSampling(Long taskId, long total);
+
     void createFinalInspection(Long loginUserId, Long activeOrderId);
 
     Integer createPatrolRound(Long loginUserId, Long activeOrderId, Integer expectedPreviousRoundNo);

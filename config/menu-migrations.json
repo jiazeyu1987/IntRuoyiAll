@@ -1,5 +1,7 @@
 {
   "changes": [
+    {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/handoff/MesActiveOrderHandoffService.java","kind":"permission","value":"mes:pro-process-pool:event-revision:update","reason":"生产退回整改办理复用已有生产修正权限，并校验原退回轮次及当前责任组长；无新增权限标识、页面、菜单或角色及租户套餐授权，无需迁移。"},
+    {"source": "IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/processpool/team/OrderMaterialRegistrationController.java", "kind": "permission", "value": "mes:pro-process-pool-team-leader:maintain", "reason": "生产用料清单手工登记复用已有生产组长维护权限；内部组件复用原详情页菜单，不新增权限、路由、角色或租户套餐授权。"},
     {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/controller/admin/file/DccLifecycleHandoverController.java","kind":"permission","value":"system:user:update","reason":"受控文件人员交接接口同时复用现有用户更新和受控文件审批权限，入口位于用户管理内部交接弹窗；不新增权限、菜单、角色或租户套餐授权，无需菜单迁移。"},
     {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/batchrecord/MesEdhrLifecycleHandoverController.java","kind":"permission","value":"system:user:query","reason":"人员离职转岗的eDHR任务列表复用现有用户查询权限，作为用户管理内部交接弹窗的数据来源；无新增权限、菜单、角色或租户套餐授权，无需菜单迁移。"},
     {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/batchrecord/MesEdhrLifecycleHandoverController.java","kind":"permission","value":"system:user:update","reason":"人员离职转岗的eDHR任务交接复用现有用户更新权限，服务检查任务状态及接收人；无新增权限、菜单、角色或租户套餐授权，无需菜单迁移。"},

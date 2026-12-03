@@ -3,7 +3,11 @@
     <ActiveOrderDetailLayout data-team-leader-active-order-detail-page>
       <ActiveOrderSubmissionDetailPanel
         :initial-active-tab="
-          pickSavedFor === String(route.params.activeOrderId) ? 'materials' : undefined
+          materialSavedFor === String(route.params.activeOrderId)
+            ? 'productionMaterialLists'
+            : pickSavedFor === String(route.params.activeOrderId)
+              ? 'materials'
+              : undefined
         "
         :read-only="handoffReadOnly"
         :handoff-read-only="handoffReadOnly"
@@ -28,6 +32,18 @@
             @saved="onPickSaved"
           />
         </template>
+        <template
+          v-if="
+            detail && !handoffReadOnly && checkPermi(['mes:pro-process-pool-team-leader:maintain'])
+          "
+          #material-registration
+        >
+          <OrderMaterialEditor
+            :key="String(detail.activeOrderId)"
+            :active-order-id="String(detail.activeOrderId)"
+            @saved="onMaterialsSaved"
+          />
+        </template>
         <template #summary-actions>
           <el-button data-team-leader-active-order-detail-back @click="goBack">返回</el-button>
         </template>
@@ -44,6 +60,7 @@ import { parsePositiveRouteQueryId } from '@/utils/routeQueryId'
 import ActiveOrderSubmissionDetailPanel from './components/ActiveOrderSubmissionDetailPanel.vue'
 import { checkPermi } from '@/utils/permission'
 import OrderPickEditor from './components/OrderPickEditor.vue'
+import OrderMaterialEditor from './components/OrderMaterialEditor.vue'
 import ActiveOrderDetailLayout from './components/ActiveOrderDetailLayout.vue'
 import {
   getTeamLeaderActiveOrderDetail,
@@ -62,6 +79,7 @@ const handoffReadOnly = computed(
 )
 const router = useRouter()
 const pickSavedFor = ref('')
+const materialSavedFor = ref('')
 
 const detail = ref<TeamLeaderActiveOrderDetailRespVO>()
 const sourceWorkOrder = ref<ProWorkOrderVO>()
@@ -84,7 +102,7 @@ const resolveErrorMessage = (errorValue: unknown, fallback: string) => {
 const requireActiveOrderId = () => {
   const activeOrderId = parsePositiveRouteQueryId(route.params.activeOrderId)
   if (!activeOrderId) {
-    throw new Error('活跃订单记录ID不能为空')
+    throw new Error('未关联有效的活跃订单')
   }
   return activeOrderId
 }
@@ -160,7 +178,13 @@ const loadDetail = async () => {
 }
 
 const onPickSaved = () => {
+  materialSavedFor.value = ''
   pickSavedFor.value = String(route.params.activeOrderId)
+  void loadDetail()
+}
+
+const onMaterialsSaved = () => {
+  materialSavedFor.value = String(route.params.activeOrderId)
   void loadDetail()
 }
 
@@ -172,6 +196,7 @@ const goBack = () => {
 watch(
   () => [route.params.activeOrderId, route.query.sourceWorkOrderCode],
   () => {
+    materialSavedFor.value = ''
     pickSavedFor.value = ''
     void loadDetail()
   }

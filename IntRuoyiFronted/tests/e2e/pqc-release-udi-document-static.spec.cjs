@@ -15,37 +15,12 @@ const approveReq = readBackend('yudao-module-mes/src/main/java/cn/iocoder/yudao/
 const approveCommand = readBackend('yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/productionrelease/pqc/MesPqcProductionReleaseApproveCommand.java')
 const activeOrder = readBackend('yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/dal/dataobject/pro/processpool/team/MesProcessPoolActiveOrderDO.java')
 const detail = readBackend('yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/processpool/team/MesTeamLeaderActiveOrderDetail.java')
-const udiPolicy = readBackend('yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/productionrelease/pqc/MesPqcProductionReleaseUdiPolicy.java')
-const pqcService = readBackend('yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/productionrelease/pqc/MesPqcProductionReleaseServiceImpl.java')
-const detailService = readBackend('yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/processpool/team/MesTeamLeaderActiveOrderDetailServiceImpl.java')
-const detailController = readBackend('yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/processpool/team/MesProcessPoolTeamLeaderController.java')
-
-assert.match(approveReq, /udiControlDocumentNo/)
-assert.match(approveReq, /@NotBlank[\s\S]*udiControlDocumentNo/)
-assert.match(approveCommand, /udiControlDocumentNo/)
-assert.match(activeOrder, /udiControlDocumentNo/)
-assert.match(detail, /udiControlDocumentNo/)
-assert.match(udiPolicy, /MAX_LENGTH = 128/)
-assert.match(udiPolicy, /requireNormalized/)
-assert.match(pqcService, /trimAndValidateUdiDocumentNo/)
-assert.match(pqcService, /updateUdiControlDocumentNo/)
-assert.match(pqcService, /decisionPayloadHash\([\s\S]*udiControlDocumentNo/)
-assert.match(detailService, /setUdiControlDocumentNo\(activeOrder\.getUdiControlDocumentNo\(\)\)/)
-assert.match(detailController, /setUdiControlDocumentNo\(detail\.getUdiControlDocumentNo\(\)\)/)
-assert.match(releaseApi, /udiControlDocumentNo: string/)
-assert.match(releasePage, /label="UDI编号"/)
-assert.doesNotMatch(releasePage, /线下 UDI 文件编号/)
-assert.match(releasePage, /data-pqc-production-release-udi-document-no/)
-assert.match(releasePage, /releaseForm\.udiControlDocumentNo\.trim\(\)/)
-assert.match(releasePage, /udiControlDocumentNo:/)
-assert.match(detailPanel, /<th>UDI编号<\/th>/)
-assert.doesNotMatch(detailPanel, /线下 UDI 文件编号/)
-assert.match(detailPanel, /未填写/)
-assert.match(teamLeaderApi, /udiControlDocumentNo\?: string/)
-const rejectContract = releaseApi.slice(
-  releaseApi.indexOf('export interface MesPqcProductionReleaseRejectReqVO'),
-  releaseApi.indexOf('export interface MesPqcProductionReleaseDecisionRespVO')
-)
-assert.doesNotMatch(rejectContract, /udiControlDocumentNo/)
-
-console.log('PASS: PQC release UDI frontend/backend contract')
+const backendFiles = [approveReq, approveCommand, detail,
+  readBackend('yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/productionrelease/pqc/MesPqcProductionReleaseServiceImpl.java'),
+  readBackend('yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/processpool/team/vo/MesTeamLeaderActiveOrderDetailRespVO.java')]
+for (const source of [releaseApi, releasePage, detailPanel, teamLeaderApi, ...backendFiles]) {
+  assert.doesNotMatch(source, /udiControlDocumentNo|UdiControlDocumentNo|UDI编号/)
+}
+assert.match(approveReq, /电子签名凭据不能为空/)
+assert.match(releasePage, /if \(!signaturePassword\)/)
+console.log('PASS: UDI input, display and query response removed; signature remains required')

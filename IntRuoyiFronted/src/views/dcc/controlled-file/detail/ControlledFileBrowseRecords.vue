@@ -22,7 +22,7 @@
         </div>
         <DetailRelationsPanel v-if="file.masterId && file.dccProjectCodeId" :key="`relations-${file.id}`"
           :file="file" :body-read-context="readSelectionState.selection?.bodyReadContext" :application-selection="relationApplicationSelection" :read-authority="readBrowseAuthority" :allow-edit="false" />
-        <p v-else>关联文件：缺少正式项目或文件身份，无法读取关联记录</p>
+        <p v-else>关联文件：项目或文件关联信息缺失，无法读取关联记录，请联系管理员核对。</p>
         <el-alert v-if="relationApplicationSelectionError" :title="relationApplicationSelectionError" type="error" :closable="false" />
       </section>
       <section class="controlled-detail-card">
@@ -151,9 +151,9 @@ const downloadAttachment = async (row: ControlledFileAttachmentVO) => {
     assertAttachmentBelongsToVersion(row, file.id)
     attachmentDownloading.value = String(row.attachmentId)
     await ElMessageBox.confirm('确认下载该附件？下载后的文件为非受控文件，系统将记录本次下载留痕。', '附件下载确认', { type: 'warning' })
-    if (!isCurrent() || row.canDownload !== true) throw new Error('文件、附件、身份或下载权限已变化，请重新确认')
+    if (!isCurrent() || row.canDownload !== true) throw new Error('文件、附件、登录账号、访问空间或下载权限已变化，请刷新详情后重新确认。')
     const result = await downloadControlledFileAttachmentWithName(file.id, row.attachmentId, { nonControlledWarningConfirmed: true })
-    if (!isCurrent()) throw new Error('下载期间文件、附件、身份或权限已变化，请重新进入对应版本')
+    if (!isCurrent()) throw new Error('下载期间文件、附件、登录账号、访问空间或访问权限已变化，请重新打开对应文件版本后核对。')
     attachmentActionError.value = ''
     downloadByData(result.blob, result.fileName, result.blob.type)
   } catch (cause) {
@@ -256,7 +256,7 @@ const load = async () => {
   loading.value = true
   try {
     if (!file.masterId || !file.dccProjectCodeId)
-      throw new Error('此历史文件没有正式项目或稳定文件身份，无法读取最新受控版与引用信息')
+      throw new Error('此历史文件缺少有效的项目或文件关联信息，无法读取最新受控版与引用信息，请联系管理员核对。')
     const result = await loadBrowseMetadata(file, tenant(), {
       getPermissions: getControlledFileRelationPermissions,
       getUsage: getProjectReferenceUsage

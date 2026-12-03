@@ -109,7 +109,7 @@ defineOptions({ name: 'MesInProcessOrder' })
 const router = useRouter()
 const openDetail = (row: InProcessOrder) => {
   const activeOrderId = parsePositiveRouteQueryId(row.id)
-  if (!activeOrderId) throw new Error('活跃订单记录ID不能为空或不是有效的十进制整数')
+  if (!activeOrderId) throw new Error('未关联有效的活跃订单')
   return router.push({
     name: 'MesInProcessOrderDetail',
     params: { activeOrderId }

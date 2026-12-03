@@ -141,7 +141,7 @@ const batchExecutionId = computed(() => parsePositiveRouteQueryId(route.query.id
 
 const assertBatchExecutionId = () => {
   if (!batchExecutionId.value) {
-    throw new Error('缺少有效批次执行ID，无法查看模板说明。')
+    throw new Error('未关联有效的批次执行记录，无法查看模板说明。')
   }
   return batchExecutionId.value
 }
@@ -177,7 +177,7 @@ const loadTemplateByTask = async (task: EdhrBatchExecutionTaskRespVO) => {
   const reportId = String(task.batchRecordReportId || '').trim()
   templateLoadError.value = ''
   if (!reportId) {
-    throw new Error('当前任务缺少模板ID，无法查看模板说明。')
+    throw new Error('当前任务未关联表单模板，无法查看模板说明。')
   }
   if (templateCache[reportId]) return
   try {

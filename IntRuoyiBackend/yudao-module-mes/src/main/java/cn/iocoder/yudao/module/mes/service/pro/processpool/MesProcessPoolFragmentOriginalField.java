@@ -12,6 +12,7 @@ public enum MesProcessPoolFragmentOriginalField {
     DEVICE_PARAMETERS(false),
     QUALITY_STATUS(true),
     ALLOCATABLE_STATUS(true),
+    RETURN_CONFIRMATION(false),
     REMARK(false);
 
     private final boolean allocationAffecting;

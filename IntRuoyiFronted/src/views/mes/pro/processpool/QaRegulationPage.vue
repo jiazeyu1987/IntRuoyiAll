@@ -2608,10 +2608,24 @@ onMounted(() => window.addEventListener('beforeunload', warnBeforeQaEquipmentUnl
 onActivated(() => window.addEventListener('beforeunload', warnBeforeQaEquipmentUnload))
 onDeactivated(() => window.removeEventListener('beforeunload', warnBeforeQaEquipmentUnload))
 onBeforeUnmount(() => window.removeEventListener('beforeunload', warnBeforeQaEquipmentUnload))
-onBeforeRouteLeave(() => {
-  if (!qaEquipmentDirtyRows.size) return confirmDiscardQaContent()
-  ElMessage.warning('设备配置尚未保存，请先保存后离开')
-  return false
+onBeforeRouteLeave(async () => {
+  if (qaEquipmentDirtyRows.size) {
+    ElMessage.warning('设备配置尚未保存，请先保存后离开')
+    return false
+  }
+  if (!qaContentDirty.value) return true
+  if (!confirmDiscardQaContent()) return false
+  // 页面会被 KeepAlive 缓存，允许导航本身不会清除未保存的编辑。
+  // 重新读取所选版本，保留独立保存的设备配置及历史版本选择。
+  if (loadedQaVersionId.value) {
+    await handleQaRegulationVersionChange(loadedQaVersionId.value, true)
+  } else {
+    await loadCurrentQaRegulation(resolveDccProjectId(qaRegulationDraft.dccProjectCodeId))
+    if (qaCurrentConfigurationLoadError.value) {
+      throw new Error(qaCurrentConfigurationLoadError.value)
+    }
+  }
+  return true
 })
 const QA_MACHINERY_PAGE_SIZE = 100
 const qaRegulationProjectStatusByDccId = ref(
@@ -3895,7 +3909,7 @@ const saveCommonRegulationSet = async () => {
 
 const deleteCommonRegulationSet = async (set: QaCommonRegulationSetVO) => {
   if (!set.id) {
-    throw new Error('通用规程套 ID 不能为空')
+    throw new Error('未选择有效的通用规程套')
   }
   await ElMessageBox.confirm('删除套前必须先删除其下全部套版本。是否继续？', '删除通用规程套', {
     type: 'warning'
@@ -3910,7 +3924,7 @@ const openCommonRegulationSetVersionDialog = (
   version?: QaCommonRegulationSetVO['versions'][number]
 ) => {
   if (!set.id) {
-    throw new Error('通用规程套 ID 不能为空')
+    throw new Error('未选择有效的通用规程套')
   }
   if (version && !canEditCommonSetVersion(version)) {
     ElMessage.warning('已发布通用规程套版本不可原地编辑，请新建草稿版本后发布')
@@ -4018,7 +4032,7 @@ const deleteCommonRegulationSetVersion = async (
   version: QaCommonRegulationSetVO['versions'][number]
 ) => {
   if (!version.id) {
-    throw new Error('通用规程套版本 ID 不能为空')
+    throw new Error('未选择有效的通用规程套版本')
   }
   if (!canEditCommonSetVersion(version)) {
     ElMessage.warning('非草稿通用规程套版本不可删除')
@@ -4032,14 +4046,14 @@ const deleteCommonRegulationSetVersion = async (
   ElMessage.success('通用规程套版本已删除')
 }
 
-const handleQaRegulationVersionChange = async (versionId?: number) => {
+const handleQaRegulationVersionChange = async (versionId?: number, discardConfirmed = false) => {
   if (qaEquipmentDirtyRows.size) {
     selectedQaRegulationVersionId.value = loadedQaVersionId.value
     ElMessage.warning('设备配置尚未保存，请先保存后切换版本')
     return
   }
-  if (versionId === loadedQaVersionId.value) return
-  if (!confirmDiscardQaContent()) {
+  if (versionId === loadedQaVersionId.value && !discardConfirmed) return
+  if (!discardConfirmed && !confirmDiscardQaContent()) {
     selectedQaRegulationVersionId.value = loadedQaVersionId.value
     return
   }

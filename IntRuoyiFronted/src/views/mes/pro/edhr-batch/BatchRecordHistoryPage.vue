@@ -306,14 +306,16 @@ const updateQuickFilterState = async (next: Partial<TableQuickFilterState>) => {
 }
 
 const openActiveOrderDetail = async (batch: HistoryRow) => {
-  if (!batch.batchExecutionId) {
-    ElMessage.error('当前历史追溯记录缺少批次执行编号，无法查看详情。')
+  if (!batch.batchExecutionId && !batch.activeOrderId) {
+    ElMessage.error('当前历史追溯记录缺少正式来源编号，无法查看详情。')
     return
   }
   await router.push({
     path: '/mes/pro/feedback/edhr-batch-execution/active-order-detail',
     query: {
-      batchExecutionId: String(batch.batchExecutionId),
+      ...(batch.batchExecutionId
+        ? { batchExecutionId: String(batch.batchExecutionId) }
+        : { activeOrderId: String(batch.activeOrderId) }),
       from: '/mes/pro/feedback/edhr-batch-history'
     }
   })
