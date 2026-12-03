@@ -20,6 +20,7 @@ import static org.mockito.Mockito.*;
 
 /** Fixtures follow snapshot field extraction and buildAfterCellValuesJson in the formal writers. */
 class MesProEdhrFormalReverseTraceAdapterR1Test {
+    private final MesProEdhrBatchExecutionOriginMapper origins = mock(MesProEdhrBatchExecutionOriginMapper.class);
     private final MesProBatchRecordExecutionMapper executions = mock(MesProBatchRecordExecutionMapper.class);
     private final MesProEdhrBatchExecutionTaskMapper tasks = mock(MesProEdhrBatchExecutionTaskMapper.class);
     private final FormActionInstanceMapper instances = mock(FormActionInstanceMapper.class);
@@ -27,12 +28,13 @@ class MesProEdhrFormalReverseTraceAdapterR1Test {
     private final MesProEdhrBatchExecutionDO batch = new MesProEdhrBatchExecutionDO()
             .setId(9001L).setTenantId(1L).setRouteVersionId(2002L);
     private final MesProEdhrFormalReverseTraceAdapter adapter = new MesProEdhrFormalReverseTraceAdapter(
-            Category.FIELD, executions, null, null, tasks, instances, audits,
+            Category.FIELD, executions, origins, null, tasks, instances, audits,
             null, null, null, null, null, null);
     private MesProBatchRecordExecutionDO execution;
 
     @BeforeEach
     void setUp() {
+        when(origins.selectListByBatchExecutionId(9001L)).thenReturn(List.of());
         execution = new MesProBatchRecordExecutionDO().setId(3001L).setBatchExecutionId(9001L)
                 .setBatchRecordVersionId(4001L).setBatchRecordReportId("report-A").setFieldAuditRevision(2L)
                 .setExecutionSnapshotJson("{\"fields\":["
