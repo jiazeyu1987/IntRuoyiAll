@@ -823,6 +823,31 @@ class MesProEdhrReverseTraceServiceTest {
     }
 
     @Test
+    void blockedCandidateCatalogPreservesCauseAndIdentifiesBatchAndCategory() {
+        var request = prepareInvalidEvaluation(new EvaluationResult(
+                "fixture-v1-900000000000000000", "fixture-source-900000000000000000", "COMPLETE", null, null, List.of()));
+        doAnswer(invocation -> {
+            MesProEdhrBatchExecutionDO batch = invocation.getArgument(0);
+            if (batch.getId().equals(900000000000000000L)) {
+                return new MesProEdhrReverseTraceSourceAdapter.CatalogResult(null, null, "BLOCKED",
+                        "SOURCE_MISSING", "正式回执分配事件缺失", List.of());
+            }
+            return invocation.callRealMethod();
+        }).when(testedField).readCatalog(any());
+        var catalog = service.getCatalog(new MesProEdhrReverseTraceModels.CatalogRequest()
+                .setAnchorBatchExecutionId(request.getAnchorBatchExecutionId()));
+        var response = service.query(queryRequest().setCatalogVersion(catalog.getCatalogVersion())
+                .setConditions(request.getConditions()));
+        assertEquals("BLOCKED", response.getQueryStatus());
+        assertEquals("SOURCE_MISSING", response.getReasonCode());
+        assertTrue(response.getReason().contains("正式回执分配事件缺失"));
+        assertTrue(response.getReason().contains("900000000000000000"));
+        assertTrue(response.getReason().contains("FIELD"));
+        assertTrue(response.getReason().contains(releasedBatch().getBatchCode()));
+        assertNull(response.getTotal());
+    }
+
+    @Test
     void normalizedQueryWithoutProcessFilterCanRetrieveEvidence() {
         var request = prepareInvalidEvaluation(new EvaluationResult(
                 "fixture-v1-900000000000000000", "fixture-source-900000000000000000", "COMPLETE", null, null, List.of()));

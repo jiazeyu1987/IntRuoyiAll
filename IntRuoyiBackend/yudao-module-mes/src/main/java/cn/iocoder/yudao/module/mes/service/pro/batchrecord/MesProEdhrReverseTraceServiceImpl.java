@@ -418,9 +418,18 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
             for (Map.Entry<Category, List<Condition>> entry : grouped.entrySet()) {
                 MesProEdhrReverseTraceSourceAdapter adapter = adapters.get(entry.getKey());
                 MesProEdhrReverseTraceSourceAdapter.CatalogResult catalog = readCatalogSafely(adapter, candidate);
+                String candidateContext = "候选批次=" + candidate.getBatchCode()
+                        + "（执行编号=" + id(candidate.getId()) + "），类别=" + entry.getKey() + "：";
+                if (catalog != null && (BLOCKED.equals(catalog.status())
+                        || SOURCE_MISSING.equals(catalog.status()) || SOURCE_CONFLICT.equals(catalog.status()))) {
+                    if (StrUtil.isBlank(catalog.reasonCode()) || StrUtil.isBlank(catalog.reason())) {
+                        return new Evaluation(List.of(), SOURCE_CONFLICT, candidateContext + "阻断目录缺少错误码或原因");
+                    }
+                    return new Evaluation(List.of(), catalog.reasonCode(), candidateContext + catalog.reason());
+                }
                 if (catalog == null || StrUtil.isBlank(catalog.sourceVersion())
                         || StrUtil.isBlank(catalog.sourceIdentity())) {
-                    return new Evaluation(List.of(), SOURCE_CONFLICT, "候选来源目录版本或身份缺失");
+                    return new Evaluation(List.of(), SOURCE_CONFLICT, candidateContext + "来源目录版本或身份缺失");
                 }
                 for (Condition condition : entry.getValue()) {
                     CatalogItem item = findCatalogItem(catalog.items(), condition, true);

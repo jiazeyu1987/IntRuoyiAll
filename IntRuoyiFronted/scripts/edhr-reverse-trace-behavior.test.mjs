@@ -990,3 +990,23 @@ test('range labels use readable bounds and condition editor can scroll within vi
   assert.match(source, /max-height: min\(540px, 65vh\); overflow-y: auto/)
   m.unmount()
 })
+
+test('kept-alive detail audit scope ignores destination query during route departure and resumes on return', async () => {
+  const e = environment({ route: { path: detailPath, query: { batchExecutionId: '200', from: historyPath } } })
+  const m = e.mount(detailFile)
+  await flush()
+  assert.deepEqual(m.state.auditDetailQuery.value, { batchExecutionId: '200' })
+  e.route.path = historyPath
+  e.route.query = { tab: 'reverseTrace' }
+  // Read before the asynchronous route watcher runs: this is the departing render window.
+  assert.doesNotThrow(() => m.state.auditDetailQuery.value)
+  assert.equal(m.state.auditDetailQuery.value, undefined)
+  await flush()
+  assert.equal(e.calls.detail.length, 1)
+  e.route.query = { batchExecutionId: '300', from: historyPath }
+  e.route.path = detailPath
+  await flush()
+  assert.deepEqual(m.state.auditDetailQuery.value, { batchExecutionId: '300' })
+  assert.deepEqual(e.calls.detail.at(-1), { batchExecutionId: '300' })
+  m.unmount()
+})

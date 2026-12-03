@@ -1186,6 +1186,49 @@ class MesProEdhrFormalReverseTraceAdapterTest {
         assertEquals(false, method.invoke(adapter, condition, item));
     }
 
+    @Test
+    void frozenSimulationWithoutTemplateTypeProducesSystemUserPersonCatalog() {
+        stubEvent("{\"simulated\":true,\"source\":\"active-order-simulate-completion\"}");
+        var event = frozenProductionEvents.get(0);
+        event.setTemplateType(null).setActualEmployeeId(12345L).setSignatureUserId(12345L);
+        // Rebuild the receipt through the real frozen-production fixture. The event
+        // template is intentionally absent, just as in the completion producer.
+        stubReceipt("{\"allocations\":[{\"eventId\":5001,\"routeProcessId\":3001,\"processId\":4001}]}");
+        var catalog = adapter(Category.PERSON).readCatalog(batch);
+        assertEquals("AVAILABLE", catalog.status());
+        var operators = catalog.items().stream()
+                .filter(item -> "PERSON:SYSTEM_USER:actualEmployeeId:12345".equals(item.getEvidenceKey())).toList();
+        assertEquals(1, operators.size());
+        assertEquals("12345", operators.get(0).getSavedValue());
+        assertEquals("4001", operators.get(0).getSourceContext().get("processId"));
+        assertTrue(catalog.items().stream().anyMatch(item ->
+                "PERSON:SYSTEM_USER:signatureUserId:12345".equals(item.getEvidenceKey())));
+    }
+
+    @Test
+    void simulatedProductionIdentityRequiresBothPersistedMarkers() throws Exception {
+        var adapter = adapter(Category.PERSON);
+        var method = MesProEdhrFormalReverseTraceAdapter.class.getDeclaredMethod("productionIdentityDomain",
+                MesProProcessPoolEventDO.class, com.alibaba.fastjson.JSONObject.class);
+        method.setAccessible(true);
+        var event = new MesProProcessPoolEventDO().setEventType("PRODUCTION_SUBMIT");
+        var payload = com.alibaba.fastjson.JSON.parseObject("{\"simulated\":true,\"source\":\"active-order-simulate-completion\"}");
+        assertEquals("SYSTEM_USER", method.invoke(adapter, event, payload));
+        event.setEventType("PQC_INSPECTION");
+        assertEquals(null, method.invoke(adapter, event, payload));
+        event.setEventType("PRODUCTION_SUBMIT");
+        payload.remove("source");
+        assertEquals(null, method.invoke(adapter, event, payload));
+        payload.put("source", "active-order-simulate-completion");
+        payload.put("simulated", false);
+        assertEquals(null, method.invoke(adapter, event, payload));
+        payload.put("simulated", true);
+        payload.put("signatureIdentityDomain", "MES_EMPLOYEE_PROFILE");
+        var exception = assertThrows(java.lang.reflect.InvocationTargetException.class,
+                () -> method.invoke(adapter, event, payload));
+        assertTrue(exception.getCause().getMessage().startsWith("SOURCE_CONFLICT:"));
+    }
+
     private MesProEdhrBatchExecutionTraceLinkDO stubEvent(String payload) {
         return stubEvent(payload, batch.getRouteVersionId(), 3001L, 4001L);
     }

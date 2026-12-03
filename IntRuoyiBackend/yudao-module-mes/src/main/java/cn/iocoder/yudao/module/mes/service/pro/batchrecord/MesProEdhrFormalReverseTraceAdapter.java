@@ -766,7 +766,7 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
                 if (event.getActualEmployeeId() != null || event.getSignatureUserId() != null) {
                     // Both IDs use the identity domain persisted by the production submit writer.
                     JSONObject raw = parseJsonObject(event.getRawPayload(), "生产提交人员JSON");
-                    String domain = raw == null ? null : raw.getString("signatureIdentityDomain");
+                    String domain = productionIdentityDomain(event, raw);
                     if (StrUtil.isBlank(domain)) throw sourceMissing("生产提交人员身份类型缺失");
                     if (!"SYSTEM_USER".equals(domain) && !"MES_EMPLOYEE_PROFILE".equals(domain)) {
                         throw sourceConflict("生产提交人员身份类型无法识别");
@@ -866,6 +866,22 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
         if (category == Category.PERSON) facts.addAll(readReviewAndReleasePersonFacts(batch, frozenReviews));
         if (category == Category.EQUIPMENT) facts.addAll(readPqcEquipmentFacts(batch));
         return facts;
+    }
+
+    private String productionIdentityDomain(MesProProcessPoolEventDO event, JSONObject raw) {
+        // The simulation producer records leader SYSTEM_USER IDs and marks both the
+        // payload source and simulated marker. Completion freezes these payload fields,
+        // but does not freeze templateType. Never consult the current event table.
+        if ("PRODUCTION_SUBMIT".equals(event.getEventType())
+                && raw != null && Boolean.TRUE.equals(raw.getBoolean("simulated"))
+                && "active-order-simulate-completion".equals(raw.getString("source"))) {
+            String declared = raw.getString("signatureIdentityDomain");
+            if (StrUtil.isNotBlank(declared) && !"SYSTEM_USER".equals(declared)) {
+                throw sourceConflict("模拟生产人员身份类型与正式来源契约冲突");
+            }
+            return "SYSTEM_USER";
+        }
+        return raw == null ? null : raw.getString("signatureIdentityDomain");
     }
 
     private void describeParameters(List<Fact> facts, JSONObject snapshot) {

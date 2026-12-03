@@ -115,7 +115,7 @@ const resolveDetailQuery = () => {
 }
 
 const auditDetailQuery = computed(() => {
-  if (!detail.value || loading.value || error.value) return undefined
+  if (!isDetailPage() || !detail.value || loading.value || error.value) return undefined
   return resolveDetailQuery()
 })
 
