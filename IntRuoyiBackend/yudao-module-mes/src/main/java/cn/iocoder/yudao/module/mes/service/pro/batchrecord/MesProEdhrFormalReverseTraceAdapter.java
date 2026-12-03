@@ -419,6 +419,11 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
     }
 
     private List<Fact> readFieldFacts(MesProEdhrBatchExecutionDO batch) {
+        MesProEdhrBatchExecutionOriginDO origin = resolveOrigin(batch);
+        if (origin != null && MesProEdhrBatchTraceFormalSourceResolver.isActiveOrderEntryType(origin.getEntryType())) {
+            // Active-order records are frozen in the completion receipt, never copied into legacy tasks.
+            return readEventFacts(batch);
+        }
         MesProBatchRecordExecutionPageReqVO request = new MesProBatchRecordExecutionPageReqVO();
         request.setBatchExecutionId(batch.getId());
         request.setPageSize(200);
@@ -751,7 +756,9 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
             for (JSONObject allocation : allocationsByEventId.get(event.getId())) {
                 targetProcesses.putIfAbsent(allocation.getLong("routeProcessId") + ":" + allocation.getLong("processId"), allocation);
             }
-            if (category == Category.EQUIPMENT) {
+            if (category == Category.FIELD) {
+                appendProductionFields(facts, event);
+            } else if (category == Category.EQUIPMENT) {
                 if (StrUtil.isNotBlank(event.getRawPayload())) {
                     JSONObject raw = parseJsonObject(event.getRawPayload(), "生产提交设备JSON");
                     addSelectedEquipment(facts, event, raw.get("selectedDevices"), null);
@@ -852,6 +859,15 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
                 context.put("routeProcessId", routeProcessId);
                 putQualifier(context, "processName", frozenProcesses.get(0).getString("processNameSnapshot"));
                 CatalogItem item = JSON.parseObject(JSON.toJSONString(original.item()), CatalogItem.class);
+                if (category == Category.FIELD) {
+                    String processName = frozenProcesses.get(0).getString("processNameSnapshot");
+                    if (StrUtil.isBlank(processName)) throw sourceMissing("冻结生产字段所属工序名称缺失");
+                    Map<String, String> qualifiers = Map.of("routeVersionId", String.valueOf(routeVersionId),
+                            "routeProcessId", routeProcessId, "processId", processId);
+                    item.setQualifiers(qualifiers);
+                    item.setSemanticIdentity(item.getEvidenceKey() + "|" + routeVersionId + "|" + routeProcessId + "|" + processId);
+                    item.setLabel(processName + " · " + item.getLabel());
+                }
                 item.setSourceContext(Map.copyOf(context));
                 projected.add(new Fact(item, original.stage(), original.action(), Map.copyOf(context)));
             }
@@ -866,6 +882,70 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
         if (category == Category.PERSON) facts.addAll(readReviewAndReleasePersonFacts(batch, frozenReviews));
         if (category == Category.EQUIPMENT) facts.addAll(readPqcEquipmentFacts(batch));
         return facts;
+    }
+
+    private void appendProductionFields(List<Fact> facts, MesProProcessPoolEventDO event) {
+        if (event.getServerSubmitTime() == null) throw sourceMissing("冻结生产字段记录时间缺失");
+        JSONObject raw = parseJsonObject(event.getRawPayload(), "冻结生产字段JSON");
+        BigDecimal output = recordedQuantity(raw.get("outputQuantity"), "outputQuantity");
+        BigDecimal loss = recordedQuantity(raw.get("lossQuantity"), "lossQuantity");
+        if (raw.containsKey("fieldValues")) {
+            if (!(raw.get("fieldValues") instanceof JSONObject fields)) throw sourceConflict("冻结生产fieldValues不是对象");
+            if (StrUtil.isBlank(raw.getString("templateCode"))) throw sourceMissing("冻结生产字段模板身份缺失");
+            if (!"PRODUCTION_SIMPLIFIED".equals(raw.getString("templateCode"))) throw sourceConflict("冻结生产字段模板身份不支持");
+            if (output.compareTo(recordedQuantity(fields.get("OUTPUT_QUANTITY"), "OUTPUT_QUANTITY")) != 0
+                    || loss.compareTo(recordedQuantity(fields.get("SCRAP_QUANTITY"), "SCRAP_QUANTITY")) != 0) {
+                throw sourceConflict("冻结生产字段数量与正式提交数量不一致");
+            }
+        }
+        // These are quantities recorded for this submission, not totals allocated to the target order.
+        facts.add(productionField(event, raw, "outputQuantity", "本次提交完成数量", output));
+        facts.add(productionField(event, raw, "lossQuantity", "本次提交损耗数量", loss));
+        for (String key : List.of("hasActualLoss", "zeroLossConfirmed")) {
+            if (!raw.containsKey(key)) continue;
+            if (!(raw.get(key) instanceof Boolean value)) throw sourceConflict("冻结生产确认字段不是布尔值: " + key);
+            facts.add(productionField(event, raw, key,
+                    "hasActualLoss".equals(key) ? "是否发生损耗" : "零损耗确认", value));
+        }
+        if (raw.containsKey("clearanceConfirmations")) {
+            if (!(raw.get("clearanceConfirmations") instanceof Collection<?> confirmations)) {
+                throw sourceConflict("冻结生产清场确认不是数组");
+            }
+            Set<String> keys = new java.util.HashSet<>();
+            for (Object value : confirmations) {
+                if (!(value instanceof JSONObject confirmation)
+                        || !(confirmation.get("key") instanceof String key) || StrUtil.isBlank(key)
+                        || !(confirmation.get("label") instanceof String label) || StrUtil.isBlank(label)
+                        || !(confirmation.get("confirmed") instanceof Boolean confirmed)) {
+                    throw sourceConflict("冻结生产清场确认身份或保存值缺失");
+                }
+                if (!keys.add(key)) throw sourceConflict("冻结生产清场确认字段重复");
+                facts.add(productionField(event, raw, "clearanceConfirmations:" + key, label + "确认", confirmed));
+            }
+        }
+    }
+
+    private BigDecimal recordedQuantity(Object value, String path) {
+        if (value == null) throw sourceMissing("冻结生产数量字段缺失: " + path);
+        if (!(value instanceof Number) && !(value instanceof String)) throw sourceConflict("冻结生产数量字段类型无效: " + path);
+        try {
+            return new BigDecimal(value.toString());
+        } catch (NumberFormatException exception) {
+            throw new IllegalStateException("SOURCE_CONFLICT:冻结生产数量字段不是有效数值: " + path, exception);
+        }
+    }
+
+    private Fact productionField(MesProProcessPoolEventDO event, JSONObject raw, String path, String label, Object value) {
+        Map<String, String> context = new LinkedHashMap<>();
+        context.put("fieldPath", path);
+        putQualifier(context, "sourceWorkOrderId", event.getWorkOrderId() == null ? null : String.valueOf(event.getWorkOrderId()));
+        putQualifier(context, "templateCode", raw.getString("templateCode"));
+        Fact saved = fact("FIELD:PRODUCTION_SUBMIT:" + path, label, value, "FLOW-04", "PRODUCTION_FIELD_SAVED",
+                "event:" + event.getId() + "#field:" + path, event.getServerSubmitTime(), "SAVED_RECORD", Map.of(), context);
+        saved.item().setAllowedOperators(value instanceof Number
+                ? List.of("EQ", "NE", "GT", "GE", "LT", "LE", "BETWEEN") : List.of("EQ", "NE"));
+        if (value instanceof Boolean) saved.item().setValueType("boolean").setAllowedValues(List.of("true", "false"));
+        return saved;
     }
 
     private String productionIdentityDomain(MesProProcessPoolEventDO event, JSONObject raw) {
@@ -1596,6 +1676,11 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
     }
 
     private boolean qualifiersMatch(Condition condition, CatalogItem item) {
+        if (category == Category.FIELD && item.getEvidenceKey().startsWith("FIELD:PRODUCTION_SUBMIT:")) {
+            Map<String, String> qualifiers = condition.getQualifiers();
+            if (qualifiers == null || List.of("routeVersionId", "routeProcessId", "processId").stream()
+                    .anyMatch(key -> StrUtil.isBlank(qualifiers.get(key)))) return false;
+        }
         if (category == Category.PARAMETER
                 && (!hasCompleteParameterSemanticIdentity(condition.getQualifiers())
                 || !hasCompleteParameterSemanticIdentity(item.getQualifiers()))) {
