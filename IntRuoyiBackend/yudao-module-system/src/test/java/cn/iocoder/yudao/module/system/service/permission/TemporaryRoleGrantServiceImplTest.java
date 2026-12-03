@@ -69,6 +69,8 @@ class TemporaryRoleGrantServiceImplTest extends BaseDbUnitTest {
     @MockitoBean
     private SystemEntitlementService systemEntitlementService;
     @MockitoBean
+    private TenantCommonMenuService commonMenuService;
+    @MockitoBean
     private NotifySendService notifySendService;
     @MockitoBean
     private GxpAuditService gxpAuditService;

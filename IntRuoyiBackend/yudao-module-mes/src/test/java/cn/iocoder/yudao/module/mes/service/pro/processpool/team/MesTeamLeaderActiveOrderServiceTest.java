@@ -293,6 +293,9 @@ class MesTeamLeaderActiveOrderServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "ncrResponsibilityReader",
                 org.mockito.Mockito.mock(MesActiveOrderNcrResponsibilityReader.class));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "pqcCoverageService", pqcCoverageService);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "concessionProgressResolver",
+                new cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver(
+                        org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper.class)));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "dataCleanupMapper", dataCleanupMapper);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "localTestRunSourceGuard", localTestRunSourceGuard);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "simulationMaterialListMapper", simulationMaterialListMapper);
@@ -2854,7 +2857,7 @@ class MesTeamLeaderActiveOrderServiceTest {
         assertEquals(new BigDecimal("0.000000"), activeOrders.get(0).getProductionProgressPercent());
         assertEquals(new BigDecimal("0.000000"), activeOrders.get(0).getInspectionProgressPercent());
         assertFalse(activeOrders.get(0).getFormalProductionReviewComplete());
-        assertTrue(activeOrders.get(0).getReleaseApplyBlockReason().contains("生产复核未完成"));
+        assertNull(activeOrders.get(0).getReleaseApplyBlockReason());
         assertTrue(activeOrders.get(0).getAbnormal());
         assertEquals("设备停机", activeOrders.get(0).getAbnormalReason());
         assertEquals(LocalDateTime.of(2026, 8, 7, 11, 0), activeOrders.get(0).getAbnormalReportedAt());
@@ -3054,6 +3057,11 @@ class MesTeamLeaderActiveOrderServiceTest {
         events.get(0).setRawPayload(payload.toJSONString());
         assertFalse(service.listActiveOrders(3001L).get(0).getHasParameterAbnormal());
 
+        payload.put("deviceParameterReadings", List.of(Map.of(
+                "value", "纯化水", "textValue", "纯化水", "parameterStatus", "NORMAL")));
+        events.get(0).setRawPayload(payload.toJSONString());
+        assertFalse(service.listActiveOrders(3001L).get(0).getHasParameterAbnormal());
+
         payload.put("deviceParameterReadings", List.of(Map.of("parameterStatus", "ABOVE_UPPER", "value", 1001)));
         events.get(0).setRawPayload(payload.toJSONString());
         when(reportAllocationMapper.selectListByActiveOrderIds(List.of(8101L))).thenReturn(List.of());
@@ -3085,6 +3093,30 @@ class MesTeamLeaderActiveOrderServiceTest {
         for (String payload : List.of("", "null", "{broken")) {
             assertThrows(RuntimeException.class, () -> org.springframework.test.util.ReflectionTestUtils.invokeMethod(
                     service, "hasAbnormalProductionParameters", 8101L, MesProProcessPoolEventDO.builder().rawPayload(payload).build()));
+        }
+    }
+
+    @Test
+    void shouldReadTextParametersWithoutNumericConversionAndKeepRangeValidation() {
+        for (String wrapper : List.of(
+                "{\"deviceParameterReadings\":[%s]}",
+                "{\"materialDetails\":[{\"deviceParameterReadings\":[%s]}]}")) {
+            for (String status : List.of("NORMAL", "ABNORMAL")) {
+                String payload = wrapper.formatted("""
+                        {"value":"纯化水","textValue":"纯化水","parameterStatus":"%s"}
+                        """.formatted(status));
+                MesProProcessPoolEventDO event = MesProProcessPoolEventDO.builder().rawPayload(payload).build();
+                boolean abnormal = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                        service, "hasAbnormalProductionParameters", 8101L, event);
+                assertEquals(!"NORMAL".equals(status), abnormal);
+                assertEquals(payload, event.getRawPayload());
+            }
+            String invalidNumericPayload = wrapper.formatted("""
+                    {"value":"不是数字","lowerLimit":1,"parameterStatus":"NORMAL"}
+                    """);
+            assertThrows(NumberFormatException.class, () -> org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                    service, "hasAbnormalProductionParameters", 8101L,
+                    MesProProcessPoolEventDO.builder().rawPayload(invalidNumericPayload).build()));
         }
     }
 

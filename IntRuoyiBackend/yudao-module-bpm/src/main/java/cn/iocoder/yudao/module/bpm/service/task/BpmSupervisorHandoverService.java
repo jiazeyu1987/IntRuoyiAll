@@ -85,6 +85,11 @@ public class BpmSupervisorHandoverService {
         return new PageResult<>(result, total);
     }
 
+    public PageResult<Map<String,Object>> mine(Long user, PageParam page) {
+        Long tenant = TenantContextHolder.getRequiredTenantId();
+        return new PageResult<>(handoverMapper.mine(tenant, user, (page.getPageNo()-1L)*page.getPageSize(), page.getPageSize()), handoverMapper.countMine(tenant, user));
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public void handover(Long actorId, BpmSupervisorHandoverReqVO request) {
         // 与用户停用使用一致锁顺序，避免选择人校验后立即失效。
@@ -129,6 +134,22 @@ public class BpmSupervisorHandoverService {
         }
         var actor = adminUserApi.getUser(actorId);
         if (actor == null) throw exception(HANDOVER_REJECTED, "操作人不存在");
+        String previous = null;
+        if (request.getApplicantUserId() == null) {
+            var account = handoverMapper.lockAccount(tenant, request.getPreviousAssigneeUserId());
+            if (account == null) throw exception(HANDOVER_REJECTED, "原处理人不存在，请刷新后重试");
+            if (!Objects.equals(account.getDocumentType(), request.getLifecycleDocumentType())
+                    || !Objects.equals(account.getDocumentNo(), request.getLifecycleDocumentNo()))
+                throw exception(HANDOVER_REJECTED, "原处理人的离职/转岗单据已变化或未提交，请刷新后重试");
+            if (account.getDocumentType() != null || account.getDocumentNo() != null) {
+                if (!("TRANSFER".equals(account.getDocumentType()) || "RESIGNATION".equals(account.getDocumentType()))
+                        || StrUtil.isBlank(account.getDocumentNo()) || StrUtil.isBlank(account.getNickname()))
+                    throw exception(HANDOVER_REJECTED, "原处理人或离职/转岗单据信息不完整");
+                previous = account.getNickname();
+            }
+        } else if (request.getLifecycleDocumentType() != null || request.getLifecycleDocumentNo() != null) {
+            throw exception(HANDOVER_REJECTED, "直属主管变更不能关联离职/转岗单据");
+        }
         // 保持待审状态，阻止分配监听器按历史去重自动审批。
         taskService.setVariableLocal(task.getId(), HANDOVER_VARIABLE, true);
         taskService.addComment(task.getId(), task.getProcessInstanceId(), BpmCommentTypeEnum.TRANSFER.getType(),
@@ -137,6 +158,8 @@ public class BpmSupervisorHandoverService {
                         + "）；原因：" + request.getReason().trim());
         if (StrUtil.isBlank(task.getOwner())) taskService.setOwner(task.getId(), task.getAssignee());
         taskService.setAssignee(task.getId(), target.getId().toString());
+        if (previous != null && handoverMapper.record(tenant, request, task.getName(), task.getProcessInstanceId(),
+                previous, target.getNickname(), actorId) != 1) throw exception(HANDOVER_REJECTED, "交接记录未保存");
     }
 
     private boolean isApplicantSupervisorTask(Task task) {

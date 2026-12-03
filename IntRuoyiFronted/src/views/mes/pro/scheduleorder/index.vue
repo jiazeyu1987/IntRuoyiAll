@@ -4403,9 +4403,7 @@ const applyReplan = async () => {
     message.error(error instanceof Error ? error.message : '请先确认重排范围')
     return
   }
-  replanStartDate.value = pendingReplanApply.value
-    ? dayjs(pendingReplanApply.value.payload.startTime).format('YYYY-MM-DD')
-    : defaultStartDate
+  replanStartDate.value = defaultStartDate
   replanStartDateDialogVisible.value = true
 }
 

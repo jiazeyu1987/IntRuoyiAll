@@ -118,6 +118,8 @@ import jakarta.annotation.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import static cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionProgress.calculateInspectionProgressPercent;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -219,8 +221,6 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
     private static final String SHIFT_FINAL = "FINAL";
     private static final int DEFAULT_ROUND_NO = 1;
     private static final int ACTIVE_ORDER_CANDIDATE_LIMIT = 20;
-    private static final int PROGRESS_PERCENT_SCALE = 6;
-    private static final BigDecimal PERCENT_DIVISOR = BigDecimal.valueOf(100);
     private static final BigDecimal DEFAULT_PRODUCTION_QUANTITY_FACTOR =
             BigDecimal.ONE.setScale(6, RoundingMode.HALF_UP);
     private static final String PRODUCTION_CONFIG_MIGRATION_SOURCE_ROUTE_VERSION = "ROUTE_VERSION";
@@ -264,6 +264,9 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
     private final MesPqcInspectionTaskMapper pqcInspectionTaskMapper;
     @Resource
     private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService pqcCoverageService;
+
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver concessionProgressResolver;
     private final MesWorkOrderAbnormalStateService abnormalStateService;
     private final MesProcessPoolActiveOrderReleaseApplicationMapper releaseApplicationMapper;
     private final DccProjectCodeMapper dccProjectCodeMapper;
@@ -3648,7 +3651,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                         .getOrDefault(activeOrder.getWorkOrderId(), List.of());
                 progressByActiveOrderId.put(activeOrder.getId(), new ActiveOrderProgress(
                         productionProgressPercent,
-                        calculateInspectionProgressPercent(pqcTasks, pqcCoverageService.missingExpectedPqcTaskIdentities(activeOrder, pqcTasks).size()),
+                        calculateInspectionProgressPercent(pqcTasks, pqcCoverageService.missingExpectedPqcTaskIdentities(activeOrder, pqcTasks).size(),
+                                concessionProgressResolver.completedTaskIds(activeOrder, pqcTasks)),
                         hasFormalProductionReview(activeOrder, snapshots, completions),
                         processRemainingQuantities,
                         quantityConflictProcessCount > 0,
@@ -3700,10 +3704,12 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             JSONObject reading = readings.getJSONObject(index);
             String status = reading.getString("parameterStatus");
             if (status != null && !status.isBlank() && !"NORMAL".equals(status)) return true;
-            BigDecimal value = reading.getBigDecimal("value");
-            if (value == null) continue;
             BigDecimal lower = reading.getBigDecimal("lowerLimit");
             BigDecimal upper = reading.getBigDecimal("upperLimit");
+            // 无数值上下限的文字参数只检查已保存状态，不将文字值转换成数字。
+            if (lower == null && upper == null) continue;
+            BigDecimal value = reading.getBigDecimal("value");
+            if (value == null) continue;
             if ((lower != null && value.compareTo(lower) < 0)
                     || (upper != null && value.compareTo(upper) > 0)) return true;
         }
@@ -3884,28 +3890,6 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         return List.copyOf(distinctIdentities);
     }
 
-    private static boolean isInspectionProgressCompleted(MesPqcInspectionTaskDO task) {
-        return MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus());
-    }
-
-    private static BigDecimal calculateInspectionProgressPercent(List<MesPqcInspectionTaskDO> pqcTasks, int missingCount) {
-        if (pqcTasks == null || pqcTasks.isEmpty()) {
-            return BigDecimal.ZERO.setScale(PROGRESS_PERCENT_SCALE, RoundingMode.UNNECESSARY);
-        }
-        long confirmedTaskCount = pqcTasks.stream()
-                .filter(MesTeamLeaderActiveOrderServiceImpl::isInspectionProgressCompleted)
-                .count();
-        return toProgressPercent(confirmedTaskCount, pqcTasks.size() + missingCount);
-    }
-
-    private static BigDecimal toProgressPercent(long completedProcessCount, int totalProcessCount) {
-        if (totalProcessCount <= 0) {
-            throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, "activeOrderProgress");
-        }
-        return BigDecimal.valueOf(completedProcessCount)
-                .multiply(PERCENT_DIVISOR)
-                .divide(BigDecimal.valueOf(totalProcessCount), PROGRESS_PERCENT_SCALE, RoundingMode.HALF_UP);
-    }
 
     private MesTeamLeaderActiveOrderRow toActiveOrderRow(
             MesProcessPoolActiveOrderDO activeOrder,
@@ -3951,6 +3935,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 .setReleaseApplyBlockReason(StrUtil.isBlank(workOrder.getBatchCode())
                         ? "缺少正式生产批号，请由上游岗位维护后再申请完工"
                         : !progress.formalProductionReviewComplete()
+                                && progress.productionProgressPercent().compareTo(BigDecimal.valueOf(100)) >= 0
+                                && progress.inspectionProgressPercent().compareTo(BigDecimal.valueOf(100)) >= 0
                         ? "生产复核未完成，请先在报工管理中完成工序复核和数量确认" : null)
                 .setActiveStatus(activeOrder.getActiveStatus())
                 .setBusinessStatus(activeOrder.getBusinessStatus())

@@ -43,11 +43,13 @@ for (const common of [false, true]) {
     assert.equal(route.meta.keepAliveName, name)
     assert.equal(route.meta.tagsViewKeyMode, 'path')
     route.fullPath = route.path
-    const other = { name: 'OtherPage', path: '/other', fullPath: '/other', meta: {} }
+    Object.assign(route, { query: {}, params: {}, matched: [] })
+    const other = { name: 'OtherPage', path: '/other', fullPath: '/other', meta: {}, query: {}, params: {}, matched: [] }
     const store = pinia.createPinia()
     const { useTagsViewStore } = load(read('src/store/modules/tagsView.ts'), {
       '@/router': {}, '@/utils/routerHelper': helper, pinia, '../index': { store },
-      '@/utils': {}, './user': {}, 'lodash-es': {}
+      '@/utils': {}, './user': {}, 'lodash-es': {},
+      '@/utils/tagsViewSnapshot': load(read('src/utils/tagsViewSnapshot.ts'), {})
     })
     const tags = useTagsViewStore(store)
     tags.addView(route)

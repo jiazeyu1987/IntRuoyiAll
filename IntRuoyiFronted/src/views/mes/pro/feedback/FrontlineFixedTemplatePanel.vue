@@ -1,5 +1,4 @@
 <template>
-  <WorkflowInteractionLog v-if="isPqcMode" :save-error="workflowLogSaveError" :saving="workflowLogSaving" />
   <el-alert v-if="quantityDraftId && !isPqcMode" type="warning" :closable="false" :title="quantityDraftMessage" data-production-quantity-blocked />
   <section
     ref="frontlinePanelRef"
@@ -862,10 +861,10 @@
                     class="frontline-production-device-param-select frontline-production-loss-reason-select"
                     :append-to="frontlinePanelRef"
                     filterable clearable
-                    placeholder="输入编码或描述选择损耗原因" aria-label="选择生产损耗原因"
+                    placeholder="输入名称选择损耗原因" aria-label="选择生产损耗原因"
                     :disabled="payloadLoading" @change="selectProductionLossReason">
                     <el-option v-for="reason in configuredDefectReasons" :key="reason.key"
-                      :value="reason.key" :label="`${reason.reasonCode} / ${reason.label}`" />
+                      :value="reason.key" :label="reason.label" />
                   </el-select>
                   <div class="frontline-production-defect-grid defect-grid">
                     <div
@@ -987,9 +986,6 @@
                   </button>
                 </template>
               </div>
-              <el-alert v-if="productionSubmitReadPending" title="生产提交已成功，当前工序结果尚未读取完成。请重试读取，勿再次提交。" type="warning" :closable="false">
-                <el-button :loading="payloadLoading" @click="retryProductionSubmitRead">重试读取结果</el-button>
-              </el-alert>
               <footer class="frontline-production-submit-bar bottom">
                 <button
                   class="frontline-production-reset-button minor-btn"
@@ -1000,6 +996,15 @@
                   重填
                 </button>
                 <button
+                  v-if="productionSubmitReadPending && !payloadLoading"
+                  class="frontline-production-submit-button submit-btn"
+                  type="button"
+                  @click="retryProductionSubmitRead"
+                >
+                  <span>刷新结果</span>
+                </button>
+                <button
+                  v-else
                   class="frontline-production-submit-button submit-btn"
                   type="button"
                   data-production-submit-open-confirmation
@@ -1529,6 +1534,13 @@
                   <span :data-pqc-order-option-quantity="isPqcMode ? '' : undefined">{{ row.activeOrder.readBlocked && row.activeOrder.quantity == null ? '未知' : formatProductionQuantity(row.activeOrder.quantity) }}</span>
                 </template>
               </el-table-column>
+              <el-table-column
+                :label="isPqcMode ? '检验进度' : '生产进度'"
+                :prop="isPqcMode ? 'activeOrder.inspectionProgressPercent' : 'activeOrder.productionProgressPercent'"
+                width="130"
+                align="right"
+                :formatter="formatOrderPickerProgress"
+              />
               <el-table-column label="操作" width="220" align="center" fixed="right">
                 <template #default="{ row }">
                   <el-button
@@ -1629,7 +1641,6 @@ v-model="pqcRoundOperation.sourceTaskId" aria-label="更正源工序" :disabled=
 import { createSecureUuid } from '@/utils/uuid'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
-import WorkflowInteractionLog from '@/views/mes/pro/processpool/components/WorkflowInteractionLog.vue'
 import { useWorkflowInteractionLog } from '@/views/mes/pro/processpool/workflowInteractionLog'
 import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCenterInvalidation'
 import { createFormalActionGuard, createFormalWriteReceiptState } from '@/store/modules/approvalCenterInvalidationState'
@@ -1916,7 +1927,6 @@ const isPqcMode = computed(() => props.mode === 'pqc')
 
 const message = useMessage()
 const workflowLog = useWorkflowInteractionLog(() => props.mode === 'pqc' ? 'PQC' : 'PRODUCTION')
-const {saveError:workflowLogSaveError,saving:workflowLogSaving}=workflowLog
 
 const FRONTLINE_OTHER_OPTION_VALUE = '__FRONTLINE_OTHER__'
 const FRONTLINE_OTHER_OPTION_LABEL = '其他（手动输入）'
@@ -2014,7 +2024,7 @@ const resolveFrontlineErrorMessageCandidate = (value: unknown): string | undefin
   ].map(resolveFrontlineErrorMessageCandidate)
     .find((candidate): candidate is string => Boolean(candidate))
 }
-const resolveErrorMessage = (error: unknown) => {
+const resolveErrorMessage = (error: unknown, failureLabel = '提交失败') => {
   const record = error as {
     details?: unknown
     msg?: unknown
@@ -2034,9 +2044,9 @@ const resolveErrorMessage = (error: unknown) => {
   }
   const genericMessage = candidates.find((candidate) => isGenericFrontlineErrorMessage(candidate))
   if (genericMessage) {
-    return '提交失败：后端返回系统异常，请联系组长查看后台日志。'
+    return `${failureLabel}：后端返回系统异常，请联系组长查看后台日志。`
   }
-  return '提交失败'
+  return failureLabel
 }
 const showFrontlineError = (error: unknown) => {
   frontlineErrorMessage.value = resolveErrorMessage(error)
@@ -4101,9 +4111,6 @@ const hydrateReturnedPqcTask = (option: PqcTaskOptionSnapshot) => {
       if (!key) throw new Error('退回检验记录缺少原填写上下文。')
       if (!pqcPieceValues[key]) {
         pqcPieceValues[key] = item.sampleValues.slice()
-        const selection = getPqcItemSelection(item.itemCode, option)
-        selection.selectedEquipmentId = item.selectedEquipmentId
-        selection.selectedEquipmentNumber = item.selectedEquipmentNumber
       }
     }
   }
@@ -4204,7 +4211,9 @@ const applyPqcItemEquipmentDefaults = (
 const getPqcItemSelectionKey = (
   taskOption: PqcTaskOptionSnapshot,
   itemKey: PqcInspectionItemKey
-) => `${taskOption.pqcTaskId}:${itemKey}`
+) => taskOption.returnedSubmission
+  ? `${taskOption.pqcTaskId}:return:${taskOption.returnedSubmission.row.rejectedReviewId}:${itemKey}`
+  : `${taskOption.pqcTaskId}:${itemKey}`
 
 const getPqcItemSelection = (
   itemKey: PqcInspectionItemKey,
@@ -4215,7 +4224,11 @@ const getPqcItemSelection = (
   }
   const selectionKey = getPqcItemSelectionKey(taskOption, itemKey)
   if (!pqcItemSelections[selectionKey]) {
-    pqcItemSelections[selectionKey] = {}
+    const original = taskOption.returnedSubmission?.pqc?.items.find(item => item.itemCode === itemKey)
+    pqcItemSelections[selectionKey] = original ? {
+      selectedEquipmentId: original.selectedEquipmentId,
+      selectedEquipmentNumber: original.selectedEquipmentNumber
+    } : {}
   }
   return pqcItemSelections[selectionKey]
 }
@@ -5223,7 +5236,13 @@ const handleResetPqc = () => {
   resetPqcSubmissionDraft()
 }
 
-const openPicker = (picker: PickerType) => {
+const formatOrderPickerProgress = (_row: unknown, _column: unknown, value?: number | null) => {
+  if (value == null) return '未返回进度'
+  const displayed = value < 100 ? Math.min(Number(value.toFixed(1)), 99.9) : value
+  return `${displayed.toFixed(1).replace(/\.0$/, '')}%`
+}
+
+const openPicker = async (picker: PickerType) => {
   if (isPqcMode.value && (picker === 'employee' || isPqcProcessNavigationBlocked.value)) {
     return
   }
@@ -5231,6 +5250,18 @@ const openPicker = (picker: PickerType) => {
   if (picker === 'order') {
     activeOrderKeyword.value = ''
     nextTick(() => activeOrderSearchInputRef.value?.focus())
+    if (deviceState.loadingActiveOrders) return
+    const epoch = initialHandoffEpoch
+    const isCurrent = () => epoch === initialHandoffEpoch && route.path === frontlinePagePath
+    try {
+      const loadOrders = isPqcMode.value ? loadFrontlinePqcActiveOrders : loadFrontlineProductionActiveOrders
+      await loadOrders(deviceState, isCurrent)
+    } catch (error) {
+      if (isCurrent()) {
+        if (activePicker.value === 'order') closePicker()
+        showFrontlineError(error)
+      }
+    }
   }
 }
 
@@ -7637,8 +7668,9 @@ onMounted(async () => {
   } catch (error) {
     if (!isCurrent()) return
     // Catalog failures occur before the order query; keep them visible in the order picker.
-    if (isPqcMode.value) deviceState.lastError = resolveErrorMessage(error)
-    showFrontlineError(error)
+    const loadErrorMessage = resolveErrorMessage(error, '页面加载失败')
+    if (isPqcMode.value) deviceState.lastError = loadErrorMessage
+    showFrontlineError(loadErrorMessage)
   } finally {
     frontlineInitializing.value = false
   }

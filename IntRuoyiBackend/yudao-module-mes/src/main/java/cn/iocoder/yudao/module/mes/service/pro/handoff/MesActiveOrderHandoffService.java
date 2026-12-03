@@ -48,6 +48,10 @@ public class MesActiveOrderHandoffService {
         require(actor!=null,"请先登录"); return tasks.own(tenant(),actor);
     }
     @Transactional(readOnly=true,propagation=Propagation.SUPPORTS)
+    public List<MesActiveOrderHandoffTaskDO> listOwnHistory(Long actor) {
+        require(actor!=null,"请先登录"); return tasks.ownHistory(tenant(),actor);
+    }
+    @Transactional(readOnly=true,propagation=Propagation.SUPPORTS)
     public List<MesActiveOrderHandoffTaskDO> listOwnReturnTasks(Long actor,String leaderType) {
         require(Set.of("PRODUCTION","PQC").contains(leaderType),"退回业务类型无效");
         return listOwnTasks(actor).stream().filter(t->"TODO".equals(t.getStatus())
@@ -113,24 +117,32 @@ public class MesActiveOrderHandoffService {
     }
 
     public void productionReady(Long activeOrderId,Long actor) {
+        prepareProductionHandoffs(activeOrderId,actor,true);
+    }
+
+    private void prepareProductionHandoffs(Long activeOrderId,Long actor,boolean atOrderJoin) {
         audit.lock(); var order=order(activeOrderId,true);
         String receivers=owners.productionEmployees(order);
         // Each formal employee owns their initial action; another employee's first submit cannot consume it.
         for (Long receiver : candidates(receivers))
-            createDefaultRound(order,"PRODUCTION_HANDOFF","ACTIVE_ORDER",activeOrderId,receiver,receiver.toString(),actor,false,
-                    "当轮正式人员责任已确认，请接手生产",null,false);
+            create(order,"PRODUCTION_HANDOFF","ACTIVE_ORDER",activeOrderId,receiver,receiver.toString(),actor,false,
+                    "当轮正式人员责任已确认，请接手生产",null,false,null,atOrderJoin);
         for (var pqc : pqcTasks.selectListByActiveOrderId(activeOrderId))
-            if ("PENDING".equals(pqc.getTaskStatus())) pqcReady(pqc.getId(),actor);
+            if ("PENDING".equals(pqc.getTaskStatus())) preparePqcHandoff(pqc.getId(),actor,atOrderJoin);
     }
 
     /** The inspection task is the source identity, independent of notification delivery. */
     public void pqcReady(Long pqcTaskId,Long actor) {
+        preparePqcHandoff(pqcTaskId,actor,false);
+    }
+
+    private void preparePqcHandoff(Long pqcTaskId,Long actor,boolean atOrderJoin) {
         audit.lock(); var pqc=pqcTasks.selectById(pqcTaskId);
         require(pqc!=null&&Objects.equals(pqc.getTenantId(),tenant()),"PQC正式任务不存在");
         var order=order(pqc.getActiveOrderId(),true); pqcRouteProcess(pqc,order);
         require("PENDING".equals(pqc.getTaskStatus()),"只有待检验的正式任务可以创建个人接手");
-        createDefaultRound(order,"PQC_HANDOFF","PQC_INSPECTION_TASK",pqcTaskId,pqcTaskId,
-                owners.pqcEmployees(),actor,false,"请完成整单本轮全部适用工序检验并签名提交",null,false);
+        create(order,"PQC_HANDOFF","PQC_INSPECTION_TASK",pqcTaskId,pqcTaskId,
+                owners.pqcEmployees(),actor,false,"请完成整单本轮全部适用工序检验并签名提交",null,false,null,atOrderJoin);
     }
 
     public void cancelPqcHandoff(Long pqcTaskId,Long actor) {
@@ -373,7 +385,7 @@ public class MesActiveOrderHandoffService {
         createDefaultRound(target,"QA_DECISION_HANDOFF","NONCONFORMANCE_REVIEW",review.getId(),review.getId(),
                 nextLeader.toString(),actor,voided,review.getDisposition()+"："+review.getReviewOpinion(),null,voided);
         notifyFrozenRecipientsOfQaDisposition(review,oldActiveOrderId,nextLeader,actor);
-        if(successorId!=null)productionReady(successorId,actor);
+        if(successorId!=null)prepareProductionHandoffs(successorId,actor,false);
     }
     private void notifyFrozenRecipientsOfQaDisposition(MesProEdhrNonconformanceReviewDO review,Long oldActiveOrderId,
             Long nextLeader,Long actor) {
@@ -461,6 +473,10 @@ public class MesActiveOrderHandoffService {
     }
     private MesActiveOrderHandoffTaskDO create(MesProcessPoolActiveOrderDO order,String type,String source,Long sourceId,Long round,
             String receivers,Long initiator,boolean notificationOnly,String reason,Long routeProcessId,boolean completed,String correctionOrigin) {
+        return create(order,type,source,sourceId,round,receivers,initiator,notificationOnly,reason,routeProcessId,completed,correctionOrigin,false);
+    }
+    private MesActiveOrderHandoffTaskDO create(MesProcessPoolActiveOrderDO order,String type,String source,Long sourceId,Long round,
+            String receivers,Long initiator,boolean notificationOnly,String reason,Long routeProcessId,boolean completed,String correctionOrigin,boolean atOrderJoin) {
         var existing=tasks.byIdentity(order.getId(),type,source,sourceId,round);
         if(existing!=null) {
             require(Objects.equals(existing.getCandidateUserSnapshot(),receivers),"交接重放与原冻结责任不一致");
@@ -492,6 +508,8 @@ public class MesActiveOrderHandoffService {
         boolean originalSubmission="PROCESS_POOL_EVENT".equals(source)&&type.endsWith("_REVIEW");
         var initiatorIdentity=owners.initiatorSnapshot(initiator,originalSubmission?event(sourceId):null);
         var responsibility=new LinkedHashMap<String,Object>();
+        // Preserve the original responsibility for submissions and NCR without dispatching personal work.
+        if(atOrderJoin) responsibility.put("activeOrderJoin",true);
         responsibility.put("identityDomain","SYSTEM_USER");responsibility.put("userIds",candidates(receivers));
         responsibility.put("activeOrderId",order.getId());responsibility.put("sourceType",source);responsibility.put("sourceId",sourceId);responsibility.put("roundId",round);
         responsibility.put("workOrderId",order.getWorkOrderId());responsibility.put("workOrderCode",workOrder.getCode());
@@ -540,8 +558,8 @@ public class MesActiveOrderHandoffService {
         task.setActionUrl(actionUrl(task));validate(task);
         require(tasks.insert(task)==1,"正式交接任务未持久化");
         audit.append("task-created",MesActiveOrderHandoffService.class.getName()+"#create","MES_HANDOFF_TASK",task.getId(),0,null,task,reason);
-        if (!Set.of("QA_REVIEW", "QA_DECISION_HANDOFF", "NCR_FREEZE_NOTICE", "NCR_DISPOSITION_NOTICE",
-                "PRODUCTION_RETURN", "PQC_RETURN", "PQC_HANDOFF").contains(type))
+        if (notificationOnly || (!atOrderJoin && !Set.of("QA_REVIEW", "QA_DECISION_HANDOFF",
+                "PRODUCTION_RETURN", "PQC_RETURN", "PQC_HANDOFF").contains(type)))
             delivery.schedule(task);
         return task;
     }

@@ -26,6 +26,12 @@ public class BpmSupervisorHandoverController {
         return success(service.getPage(page, assigneeUserId, applicantUserId));
     }
 
+    @GetMapping("/my-records")
+    @PreAuthorize("isAuthenticated()")
+    public CommonResult<PageResult<java.util.Map<String,Object>>> mine(@Valid PageParam page) {
+        return success(service.mine(getLoginUserId(), page));
+    }
+
     @PutMapping
     @PreAuthorize("@ss.hasPermission('bpm:task:manager-query') && @ss.hasPermission('bpm:task:update')")
     public CommonResult<Boolean> handover(@Valid @RequestBody BpmSupervisorHandoverReqVO request) {

@@ -171,6 +171,7 @@ public class AuthController {
         Set<Long> grantedMenuIds = new LinkedHashSet<>();
         grantedMenuIds.addAll(permissionService.getRoleMenuListByRoleId(convertSet(roles, RoleDO::getId)));
         grantedMenuIds.addAll(permissionService.getDynamicMenuListByUserId(loginUserId));
+        grantedMenuIds.addAll(permissionService.getCommonMenuListByUserId(loginUserId));
         grantedMenuIds.addAll(permissionService.getTemporaryMenuListByUserId(loginUserId));
         List<MenuDO> permissionMenuList = getEnabledMenuList(grantedMenuIds);
         permissionMenuList = permissionMenuList.stream()

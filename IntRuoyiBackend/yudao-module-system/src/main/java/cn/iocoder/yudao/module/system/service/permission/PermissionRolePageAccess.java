@@ -32,6 +32,7 @@ public class PermissionRolePageAccess {
                 .map(RoleDO::getId).collect(Collectors.toSet());
         Set<Long> menuIds = new HashSet<>(permissionService.getRoleMenuListByRoleId(roleIds));
         menuIds.addAll(permissionService.getDynamicMenuListByUserId(userId));
+        menuIds.addAll(permissionService.getCommonMenuListByUserId(userId));
         menuIds.addAll(permissionService.getTemporaryMenuListByUserId(userId));
         for (MenuDO granted : menuService.getMenuList(menuIds)) {
             if (!CommonStatusEnum.ENABLE.getStatus().equals(granted.getStatus())) continue;

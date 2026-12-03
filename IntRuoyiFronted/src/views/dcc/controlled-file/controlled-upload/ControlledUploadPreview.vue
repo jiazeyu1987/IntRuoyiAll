@@ -205,8 +205,9 @@ const renderPage = async () => {
     target.style.width = `${view.width}px`
     target.style.height = `${view.height}px`
     context.scale(ratio, ratio)
-    renderTask = page.render({ canvasContext: context, viewport: view }) as typeof renderTask
-    await renderTask.promise
+    const task = page.render({ canvasContext: context, viewport: view })
+    renderTask = task
+    await task.promise
     if (current !== renderSequence) return
     const visible = canvas.value
     visible.width = target.width

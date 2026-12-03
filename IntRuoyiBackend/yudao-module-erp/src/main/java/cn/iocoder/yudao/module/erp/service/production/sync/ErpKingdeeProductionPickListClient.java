@@ -20,6 +20,8 @@ public interface ErpKingdeeProductionPickListClient {
 
 
     List<ErpKingdeeProductionPickList> fetchByCode(ErpKingdeeProperties properties, String code);
+    List<ErpKingdeeProductionPickList> fetchByProductionOrderNo(ErpKingdeeProperties properties, String productionOrderNo);
+
     void forEachAfter(ErpKingdeeProperties properties, LocalDateTime start, LocalDateTime end, boolean recent,
                       long cursor, java.util.function.Consumer<ErpKingdeeProductionPickList> consume);
 }

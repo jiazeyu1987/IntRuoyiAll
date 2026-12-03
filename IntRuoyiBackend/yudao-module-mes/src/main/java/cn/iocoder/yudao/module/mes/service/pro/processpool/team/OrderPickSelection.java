@@ -14,7 +14,13 @@ public record OrderPickSelection(int revision, String mode, Long documentId, Str
     public static final String MANUAL = "MES_MANUAL_PICK";
     public static final String CONFIRMED = "MANUAL_CONFIRMED";
     public record Line(Long id, Long materialListId, String code, String name, String specification,
-                       String unit, String lot, BigDecimal quantity) {}
+                       String unit, String lot, BigDecimal quantity, Long materialId) {
+        // Historical revisions keep their ERP material-list identity; new revisions store the route material identity.
+        public Line(Long id, Long materialListId, String code, String name, String specification,
+                    String unit, String lot, BigDecimal quantity) {
+            this(id, materialListId, code, name, specification, unit, lot, quantity, null);
+        }
+    }
     public static OrderPickSelection read(String json) {
         if (json == null) return null; // Existing orders have no explicit selection and use ERP.
         var selection = JsonUtils.parseObject(json, OrderPickSelection.class);
@@ -34,7 +40,7 @@ public record OrderPickSelection(int revision, String mode, Long documentId, Str
         if (!manual(this)) throw invalid("当前领料来源不是手工登记");
         var header = ErpKingdeeProductionPickListDO.builder().id(documentId).sourceFid(documentId.toString())
                 .sourceFormId(MANUAL).sourceBillNo(billNo).documentStatus(CONFIRMED).billDate(registeredAt)
-                .description("登记人：" + actorId + "；纸质单号：" + Objects.toString(paperNo,"") + "；原因：" + reason)
+                .description("登记人：" + actorId + "；纸质单号：" + Objects.toString(paperNo,"") + (reason == null || reason.isBlank() ? "" : "；原因：" + reason))
                 .sourceModifyTime(registeredAt).build();
         List<ErpKingdeeProductionPickListItemDO> items = rows.stream().map(r ->
                 ErpKingdeeProductionPickListItemDO.builder().id(r.id).productionPickListId(documentId)

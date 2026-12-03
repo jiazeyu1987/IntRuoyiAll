@@ -371,7 +371,7 @@ public class MesTeamLeaderActiveOrderSimulationService {
         List<Map<String, Object>> deviceParameterReadings =
                 resolveSimulationDeviceParameterReadings(snapshot, leaderUserId, defaultDevice);
         Map<String, Object> payload = buildSimulationMaterialPayload(activeOrder, routeVersion, snapshot, quantity,
-                defaultDevice, deviceParameterReadings);
+                defaultDevice, deviceParameterReadings, "STAGE1".equals(simulationStage));
         payload.put("simulated", true);
         payload.put("activeOrderId", activeOrder.getId());
         payload.put("routeProcessId", snapshot.getRouteProcessId());
@@ -431,7 +431,8 @@ public class MesTeamLeaderActiveOrderSimulationService {
                                                                 MesProcessPoolActiveOrderProcessSnapshotDO snapshot,
                                                                 BigDecimal outputQuantity,
                                                                 SimulationDevice defaultDevice,
-                                                                List<Map<String, Object>> deviceParameterReadings) {
+                                                                List<Map<String, Object>> deviceParameterReadings,
+                                                                boolean progressOnly) {
         JSONObject routeSnapshot = parseRouteSnapshot(activeOrder, routeVersion);
         JSONObject processConfig = requireSingleProcessConfig(routeSnapshot, snapshot.getRouteProcessId());
         List<Long> inputMaterialIds = parseMaterialIds(processConfig, "inputMaterialIds");
@@ -441,7 +442,7 @@ public class MesTeamLeaderActiveOrderSimulationService {
         payload.put("deviceParameterReadings", deviceParameterReadings);
         payload.put("clearanceConfirmations", simulationClearanceConfirmations());
         payload.put("inputMaterialDetails", inputMaterialIds.stream()
-                .map(materialId -> inputMaterialDetail(materialsById.get(materialId), activeOrder.getWorkOrderId()))
+                .map(materialId -> inputMaterialDetail(materialsById.get(materialId), activeOrder.getWorkOrderId(), progressOnly))
                 .toList());
         payload.put("materialDetails", outputMaterialIds.stream()
                 .map(materialId -> outputMaterialDetail(materialsById.get(materialId), outputQuantity,
@@ -619,14 +620,16 @@ public class MesTeamLeaderActiveOrderSimulationService {
         return materialsById;
     }
 
-    private Map<String, Object> inputMaterialDetail(MesMdItemDO material, Long workOrderId) {
+    private Map<String, Object> inputMaterialDetail(MesMdItemDO material, Long workOrderId, boolean progressOnly) {
         Map<String, Object> detail = materialIdentity(material, "INPUT");
         if (isPlaceholderMaterialCode(material.getCode())) {
             detail.put("batchCodes", List.of());
             detail.put("placeholderMaterial", true);
             return detail;
         }
-        detail.put("batchCodes", materialBatchQueryService.listBatchCodes(workOrderId, material.getCode()));
+        // P1 prepares simulated progress only. Material lots remain unrecorded until real evidence is available.
+        detail.put("batchCodes", progressOnly ? List.of()
+                : materialBatchQueryService.listBatchCodes(workOrderId, material.getCode()));
         return detail;
     }
 
@@ -1065,8 +1068,9 @@ public class MesTeamLeaderActiveOrderSimulationService {
         }
         Integer scrapQuantity = simulatedPqcScrapQuantity(actualInspectionQuantity);
         String inspectionResult = simulatedPqcInspectionResult(pieceDetails);
-        String contentHash = "SIMULATED:" + task.getId() + ":" + actualInspectionQuantity
-                + ":scrapQuantity:" + scrapQuantity + ":inspectionResult:" + inspectionResult;
+        String contentHash = cn.hutool.crypto.digest.DigestUtil.sha256Hex(
+                "SIMULATED:" + task.getId() + ":" + actualInspectionQuantity
+                        + ":scrapQuantity:" + scrapQuantity + ":inspectionResult:" + inspectionResult);
         int updated = pqcInspectionTaskMapper.updateSubmittedIfPending(task.getId(), actualInspectionQuantity,
                 contentHash, MesPqcInspectionTaskDO.TASK_STATUS_PENDING,
                 MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED);

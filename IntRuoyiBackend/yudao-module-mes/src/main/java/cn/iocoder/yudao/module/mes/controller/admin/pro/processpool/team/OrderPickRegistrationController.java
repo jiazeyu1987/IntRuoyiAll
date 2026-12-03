@@ -22,6 +22,9 @@ public class OrderPickRegistrationController {
     @GetMapping("/erp") public CommonResult<List<ErpRow>> preview(@RequestParam Long activeOrderId) {
         return success(service.preview(getLoginUserId(),activeOrderId));
     }
+    @GetMapping("/materials") public CommonResult<List<cn.iocoder.yudao.module.mes.service.pro.processpool.team.OrderPickMaterialCatalog.Material>> materials(@RequestParam Long activeOrderId) {
+        return success(service.materials(getLoginUserId(), activeOrderId));
+    }
     @PutMapping public CommonResult<View> save(@RequestParam Long activeOrderId,@RequestBody Command command) {
         return success(service.save(getLoginUserId(),activeOrderId,command));
     }

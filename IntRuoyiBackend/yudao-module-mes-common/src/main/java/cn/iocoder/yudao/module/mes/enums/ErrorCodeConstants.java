@@ -613,6 +613,8 @@ public interface ErrorCodeConstants {
             new ErrorCode(1_040_509_003, "FIFO 分配缺少正式上下文字段：{}");
     ErrorCode PRO_PROCESS_POOL_FIFO_QUANTITY_INVALID =
             new ErrorCode(1_040_509_004, "FIFO 分配数量必须大于 0：{}");
+    ErrorCode PRO_PROCESS_POOL_OUTPUT_BELOW_ALLOCATED_QUANTITY =
+            new ErrorCode(1_040_509_005, "完成数量不能改为 {}，当前已分配数量为 {}。损耗数量不计入可分配数量；请先在报工管理中调整未放行订单的分配数量，再修改完成数量。");
 
     // ========== MES 质量管理-质检方案（1-040-600-000） ==========
     ErrorCode QC_TEMPLATE_NOT_EXISTS = new ErrorCode(1_040_600_000, "质检方案不存在");
@@ -1247,6 +1249,14 @@ public interface ErrorCodeConstants {
             "活跃订单 {} 的补料物料主数据缺失或不完整，物料编码：{}；请先在物料列表同步该物料");
     ErrorCode PRO_PROCESS_POOL_FIXED_TEST_ORDER_SETUP_REQUIRED = new ErrorCode(1_040_760_414,
             "指定测试订单配置未就绪：{}");
+    ErrorCode PRO_PROCESS_POOL_SCHEDULE_PROCESS_MATCH_INVALID = new ErrorCode(1_040_760_418,
+            "正式排产必须匹配一条已启用工序：排产单ID={}，路线工序ID={}，工序ID={}，实际匹配{}条");
+    ErrorCode PRO_PROCESS_POOL_SCHEDULE_TARGET_MISMATCH = new ErrorCode(1_040_760_419,
+            "正式排产工序计划数量与活跃订单目标数量不一致：排产工序ID={}，计划数量={}，目标数量={}");
+    ErrorCode PRO_PROCESS_POOL_SCHEDULE_PLAN_QUANTITY_INVALID = new ErrorCode(1_040_760_420,
+            "正式排产工序计划数量必须大于零：排产工序ID={}，计划数量={}");
+    ErrorCode PRO_PROCESS_POOL_SCHEDULE_PROGRESS_TOTAL_INVALID = new ErrorCode(1_040_760_421,
+            "正式排产进度计算的目标总量必须大于零：目标总量={}");
     ErrorCode PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED = new ErrorCode(1_040_760_324,
             "活跃订单缺少当前工序生产系数和目标数量快照：{}");
     ErrorCode PRO_PROCESS_POOL_REPORT_ALLOCATION_ROOT_EVENT_REQUIRED = new ErrorCode(1_040_760_325,
@@ -1264,7 +1274,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_PROCESS_POOL_SUBMISSION_REVIEW_SIGNATURE_REQUIRED = new ErrorCode(1_040_760_330,
             "生产组长复核必须提供本人电子签名密码：eventId={}");
     ErrorCode PRO_PROCESS_POOL_PQC_RECORD_REQUIRED = new ErrorCode(1_040_760_331,
-            "PQC 提交事件缺少可汇集的正式检验记录：eventId={}");
+            "本次 PQC 检验记录缺失、不完整或状态不正确，暂时无法继续。请联系 PQC 检验人员核对并处理后重试。");
     ErrorCode PRO_PROCESS_POOL_PQC_PROCESS_INSPECTION_ALREADY_AGGREGATED = new ErrorCode(1_040_760_332,
             "PQC 提交事件已汇集为过程检验记录，禁止重复汇集：eventId={}，reviewId={}");
     ErrorCode PRO_PROCESS_POOL_REVISION_REJECTED_REVIEW_REQUIRED = new ErrorCode(1_040_760_333,

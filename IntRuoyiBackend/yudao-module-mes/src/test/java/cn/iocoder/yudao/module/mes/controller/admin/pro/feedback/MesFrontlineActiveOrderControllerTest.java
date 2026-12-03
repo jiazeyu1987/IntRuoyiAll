@@ -58,12 +58,13 @@ class MesFrontlineActiveOrderControllerTest {
         when(pqcContextService.listActiveOrders()).thenReturn(List.of(new MesFrontlineActiveOrderCandidate(
                 5001L, 1001L, "WO-PQC-001", "PQC 活跃订单", 3001L, "ITEM-PQC", "PQC 产品",
                 "PQC-BATCH-001", new BigDecimal("125.500"), 2001L, 2101L, "ROUTE-PQC", "PQC 产品路线",
-                LocalDateTime.of(2026, 8, 1, 9, 0), false, null)));
+                LocalDateTime.of(2026, 8, 1, 9, 0), new BigDecimal("37.5"), false, null)));
 
         CommonResult<List<MesFrontlineActiveOrderRespVO>> response = controller.getPqcActiveOrders();
 
         MesFrontlineActiveOrderRespVO activeOrder = response.getData().get(0);
         assertEquals(5001L, activeOrder.getActiveOrderId());
+        assertEquals(new BigDecimal("37.5"), activeOrder.getInspectionProgressPercent());
         assertEquals("ID-001", activeOrder.getDccProjectCode());
         assertEquals("PQC 产品", activeOrder.getProductName());
         assertEquals("PQC-BATCH-001", activeOrder.getBatchCode());
@@ -78,7 +79,7 @@ class MesFrontlineActiveOrderControllerTest {
         when(pqcContextService.listActiveOrders()).thenReturn(List.of(new MesFrontlineActiveOrderCandidate(
                 5001L, 1001L, "WO-PQC-001", "PQC 活跃订单", 3001L, "ITEM-PQC", "PQC 产品",
                 "PQC-BATCH-001", new BigDecimal("125.500"), 2001L, 2101L, "ROUTE-PQC", "PQC 产品路线",
-                LocalDateTime.of(2026, 8, 1, 9, 0), true, "订单缺少检验规程来源快照")));
+                LocalDateTime.of(2026, 8, 1, 9, 0), null, true, "订单缺少检验规程来源快照")));
         MesFrontlineActiveOrderRespVO order = controller.getPqcActiveOrders().getData().get(0);
         assertEquals(5001L, order.getActiveOrderId());
         assertEquals(true, order.getReadBlocked());
@@ -97,6 +98,7 @@ class MesFrontlineActiveOrderControllerTest {
                         .setBatchCode("PROD-BATCH-001")
                         .setProductId(3001L)
                         .setProductName("生产产品")
+                        .setProductionProgressPercent(new BigDecimal("62.5"))
                         .setProductCode("ITEM-PROD")
                         .setQuantity(new BigDecimal("100"))
                         .setRouteId(2001L)
@@ -109,6 +111,7 @@ class MesFrontlineActiveOrderControllerTest {
         CommonResult<List<MesFrontlineActiveOrderRespVO>> response = controller.getProductionActiveOrders();
 
         assertEquals(5001L, response.getData().get(0).getActiveOrderId());
+        assertEquals(new BigDecimal("62.5"), response.getData().get(0).getProductionProgressPercent());
         assertEquals("ID-002", response.getData().get(0).getDccProjectCode());
         assertEquals("WO-PROD-001", response.getData().get(0).getWorkOrderCode());
         assertEquals("PROD-BATCH-001", response.getData().get(0).getBatchCode());

@@ -43,11 +43,15 @@ const HIDDEN_MODULE_MENU_PATHS = new Set([
   '/system/temporary-role-grant',
   '/system/user/temporary-role-grant'
 ])
-// The retired production-task page must not be registered from cached server menus.
-const removeRetiredProductionTaskPage = (routes: AppCustomRouteRecordRaw[]): AppCustomRouteRecordRaw[] =>
+// Skip retired pages before cached server menus are registered as routes.
+const removeRetiredMenuPages = (routes: AppCustomRouteRecordRaw[]): AppCustomRouteRecordRaw[] =>
   routes.filter((route) => route.path !== '/mes/pro/feedback/edhr-work-task'
-    && route.component !== 'mes/pro/edhr-work-task/WorkTaskBoardPage')
-    .map((route) => ({ ...route, ...(route.children ? { children: removeRetiredProductionTaskPage(route.children) } : {}) }))
+    && route.component !== 'mes/pro/edhr-work-task/WorkTaskBoardPage'
+    && route.componentName !== 'SignatureGovernanceMySignature'
+    && route.path !== '/signature-governance/my-signature'
+    && !(route.path === 'my-signature' && route.component === 'signature-governance/index'))
+    .map((route) => ({ ...route, ...(route.children ? { children: removeRetiredMenuPages(route.children) } : {}) }))
+    .filter((route) => route.path !== '/signature-governance' || !!route.children?.length)
 const ROOT_MENU_ORDER = [
   '/user',
   '/approval-center',
@@ -161,7 +165,6 @@ const SIGNATURE_GOVERNANCE_ROUTE_NAME = 'SignatureGovernance'
 const SIGNATURE_RECORDS_ROUTE_PATH = 'signature-records'
 const SIGNATURE_RECORDS_ROUTE_NAME = 'SignatureGovernanceSignatureRecords'
 const SIGNATURE_RECORDS_ROUTE_TITLE = '签名记录'
-const SIGNATURE_MY_SIGNATURE_ROUTE_PATH = 'my-signature'
 const LEGACY_SIGNATURE_GOVERNANCE_OVERVIEW_CHILD_PATH = 'overview'
 const LEGACY_SIGNATURE_GOVERNANCE_OVERVIEW_ROUTE_NAME = 'SignatureGovernanceOverview'
 const LEGACY_SIGNATURE_GOVERNANCE_OVERVIEW_TITLE = '总览'
@@ -325,13 +328,6 @@ const resolveSignatureGovernanceRedirect = (
   dynamicChildren: AppRouteRecordRaw[],
   currentRedirect: AppRouteRecordRaw['redirect']
 ) => {
-  if (
-    dynamicChildren.length === 1 &&
-    normalizeComparableRoutePath(getRoutePath(dynamicChildren[0])) === SIGNATURE_MY_SIGNATURE_ROUTE_PATH
-  ) {
-    return `${SIGNATURE_GOVERNANCE_ROUTE_PATH}/${SIGNATURE_MY_SIGNATURE_ROUTE_PATH}`
-  }
-
   const firstAuthorizedChildRedirect = dynamicChildren
     .map((dynamicChild) => resolveSignatureGovernanceChildRedirect(dynamicChild))
     .find((routePath) => !!routePath)
@@ -907,7 +903,7 @@ export const usePermissionStore = defineStore('permission', {
         res = cloneDeep(roleRouters as AppCustomRouteRecordRaw[])
       }
       // 菜单归属由后端授权树和菜单迁移决定，登录时不搬移业务菜单。
-      const routerMap: AppRouteRecordRaw[] = generateRoute(removeRetiredProductionTaskPage(res))
+      const routerMap: AppRouteRecordRaw[] = generateRoute(removeRetiredMenuPages(res))
       moveProjectCodeToMasterData(routerMap)
       const {
         staticRouteNamesToRemove,

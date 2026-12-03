@@ -1377,7 +1377,6 @@ import { buildControlledFileViewerPath } from '../../view/presentation'
 import { checkPermi, checkRole } from '@/utils/permission'
 import download from '@/utils/download'
 import type { FormRules } from 'element-plus'
-import { useClipboard } from '@vueuse/core'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import { useUserTableColumns, type UserTableColumnDefinition } from '@/hooks/web/useUserTableColumns'
 import {
@@ -2766,27 +2765,6 @@ const handleSortChange = ({ prop, order }: { prop?: string; order?: string | nul
   queryParams.routeStatusSort = prop === 'routeStatus' ? sortOrder : undefined
   queryParams.qaRegulationStatusSort = prop === 'qaRegulationStatus' ? sortOrder : undefined
   getList()
-}
-
-const copyBatchRecordTotalRecognitionJson = async (row: DccProjectCodeRespVO) => {
-  const { copy, copied, isSupported } = useClipboard({
-    legacy: true,
-    source: row.batchRecordTotalRecognitionJson || ''
-  })
-  if (!isSupported) {
-    message.error('当前浏览器不支持复制')
-    return
-  }
-  await copy()
-  if (unref(copied)) {
-    message.success('批记录识别资料已复制')
-  }
-}
-
-const openRecognitionJsonImport = (row: DccProjectCodeRespVO) => {
-  recognitionJsonImportProject.value = row
-  recognitionJsonImportFile.value = null
-  recognitionJsonImportVisible.value = true
 }
 
 const handleRecognitionJsonFileChange = (uploadFile: any) => {

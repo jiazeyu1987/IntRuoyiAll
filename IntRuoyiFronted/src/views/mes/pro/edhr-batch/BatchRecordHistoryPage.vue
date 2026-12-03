@@ -1,5 +1,4 @@
 <template>
-  <WorkflowInteractionLog :save-error="workflowLogSaveError" :saving="workflowLogSaving" />
   <ContentWrap class="edhr-record-viewport">
     <div
       class="edhr-history-standard-list"
@@ -25,7 +24,6 @@
         @column-change="saveColumnConfig"
         @pagination="getBatchList"
       >
-        <template #actions><BatchIntegrityCheck /></template>
         <template #table="{ resolveRows }">
           <el-table
             v-loading="loading || columnLoading"
@@ -65,7 +63,7 @@
                     type="primary"
                     data-edhr-history-reverse-trace
                     @click="openReverseTrace(row)"
-                  >反查关联批次</el-button>
+                  >反查</el-button>
                   <MarketReleaseReceipt
                     v-if="row.releaseTransactionId && hasPermission(['bpm:task:query']) && hasPermission(['mes:pro-edhr-release:query'])"
                     :release-transaction-id="row.releaseTransactionId"
@@ -126,11 +124,8 @@ import {
 } from '@/hooks/web/useUserTableColumns'
 import { useRoute, useRouter } from 'vue-router'
 
-import BatchIntegrityCheck from './components/BatchIntegrityCheck.vue'
-import WorkflowInteractionLog from '@/views/mes/pro/processpool/components/WorkflowInteractionLog.vue'
 import { useWorkflowInteractionLog } from '@/views/mes/pro/processpool/workflowInteractionLog'
 const workflowLog = useWorkflowInteractionLog('MARKET_RELEASE')
-const { saveError: workflowLogSaveError, saving: workflowLogSaving } = workflowLog
 import BatchReverseTracePanel from './components/BatchReverseTracePanel.vue'
 import MarketReleaseReceipt from './components/MarketReleaseReceipt.vue'
 import { canReverseTrace, readReverseTraceState } from './reverseTraceState'

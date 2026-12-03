@@ -67,13 +67,13 @@ public class ProfileWorkbenchTodoQueryService implements WorkbenchQueryApplicati
         Identity identity=identity(); if(request==null)throw INVALID_QUERY.exception();
         var claim=claim(request.queryVersion(),request.contextEpoch(),identity);
         String key=request.taskKey();
-        if(key==null || key.isBlank() || key.length()>160 || !("hide".equals(request.operation()) || "restore".equals(request.operation()))) throw INVALID_QUERY.exception();
+        if(key==null || key.isBlank() || key.length()>160) throw INVALID_QUERY.exception();
         int colon=key.indexOf(':'); if(colon<1 || colon==key.length()-1)throw INVALID_QUERY.exception();
         String sourceId=key.substring(0,colon),businessId=key.substring(colon+1);
         if(businessId.isBlank() || businessId.length()>80 || !claim.sources().contains(sourceId))throw TASK_NOT_ELIGIBLE.exception();
         SourceAdapter source=registry.require(sourceId);
         QueryContext q=claim.querySpec().context(identity.tenant,identity.user,claim.visibilityVersion()).partition(null);
-        var result=writer.write(identity.tenant,identity.user,claim.visibilityVersion(),key,"hide".equals(request.operation()),()->{
+        var result=writer.write(identity.tenant,identity.user,claim.visibilityVersion(),key,WorkbenchTaskOperation.parse(request.operation()),()->{
             tokens.requireAlive(claim);
             // Recheck formal authority after the personal lock, in the ordinary write transaction (USE audit is writable).
             authorize(identity,List.of(sourceId));

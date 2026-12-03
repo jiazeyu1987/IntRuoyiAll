@@ -149,7 +149,7 @@
 
 <script setup lang="ts">
 import { ALIYUN_NLS_VOICE_OPTIONS } from '@/api/ai/tts'
-const voiceLabel = (voice?: string) =>
+const voiceLabel = (voice?: string | null) =>
   voice
     ? ALIYUN_NLS_VOICE_OPTIONS.find((item) => item.value === voice)?.label ||
       '音色未识别（见追溯详情）'

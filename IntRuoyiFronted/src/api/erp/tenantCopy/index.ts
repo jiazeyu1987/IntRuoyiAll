@@ -17,4 +17,4 @@ export const previewErpTenantCopy = (data: ErpTenantCopyRequest) =>
   request.post<ErpTenantCopyResult>({ url: '/erp/tenant-copy/preview', data })
 
 export const executeErpTenantCopy = (data: ErpTenantCopyRequest) =>
-  request.post<ErpTenantCopyResult>({ url: '/erp/tenant-copy/execute', data, timeout: 660000 })
+  request.post<ErpTenantCopyResult>({ url: '/erp/tenant-copy/execute', data, timeout: 8160000 })

@@ -1,15 +1,21 @@
 <template>
   <Dialog
     v-model="visible"
-    title="确认主管待办交接"
+    :title="lifecycle ? '确认人员任务交接' : '确认主管待办交接'"
     width="1080px"
     :close-on-click-modal="false"
     :close-on-press-escape="!saving"
     :show-close="!saving"
   >
+    <el-alert v-if="context?.lifecycleDocumentNo" :title="`本次确认将记入${context.lifecycleDocumentType === 'TRANSFER' ? '转岗单' : '离职单'}：${context.lifecycleDocumentNo}`" type="info" :closable="false" class="mb-12px" />
     <el-alert :title="context?.notice" type="info" :closable="false" class="mb-12px" />
+    <el-radio-group v-if="lifecycle" v-model="source" :disabled="saving" @change="changeSource">
+      <el-radio-button value="BPM">普通流程</el-radio-button>
+      <el-radio-button value="EDHR_TASK">eDHR任务</el-radio-button>
+      <el-radio-button value="DCC_TASK">文控任务</el-radio-button>
+    </el-radio-group>
     <el-alert
-      title="此处仅查询普通 BPM 流程待办，可交接主管审批节点；接收人须符合该节点当前候选规则，仍须审批。此处不统计 eDHR、DCC 及业务模块全部待办，请到对应业务入口核对和交接。"
+      title="请逐类核对未完成任务。接收人须符合任务当前办理条件，交接不会代替填写、复核或审批。"
       type="warning"
       :closable="false"
       class="mb-12px"
@@ -18,9 +24,10 @@
       >原处理人：{{ context?.assigneeName }}（{{ context?.assigneeUserId }}）</div
     >
     <el-alert v-if="error" :title="error" type="error" :closable="false" class="mb-12px" />
-    <el-table :data="rows" v-loading="loading || saving" empty-text="该范围内没有普通 BPM 待办；请另行核对业务模块待办">
+    <el-table :data="rows" v-loading="loading || saving" empty-text="当前类别没有待交接任务，请继续核对其他类别">
       <el-table-column prop="name" label="待办名称" min-width="150" />
       <el-table-column
+        v-if="source === 'BPM'"
         prop="processInstanceId"
         label="流程实例"
         min-width="160"
@@ -29,21 +36,20 @@
       <el-table-column label="原处理人" min-width="160">
         <template #default="{ row }">
           {{ row.assigneeName || '账号不可用' }}（{{ row.assigneeUserId }}）
-          <el-tag v-if="!row.assigneeAvailable" type="danger" size="small">不可用</el-tag>
+          <el-tag v-if="row.assigneeAvailable === false" type="danger" size="small">不可用</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="交接" min-width="230">
         <template #default="{ row }">
           <el-button
-            v-if="row.transferable"
+            v-if="row.transferable && canUpdate"
             link
             type="primary"
             :disabled="saving"
             @click="selectTask(row)"
-            v-hasPermi="['bpm:task:update']"
             >确认接收人</el-button
           >
-          <span v-else>{{ row.blocker }}</span>
+          <span v-else>{{ row.blocker || (!canUpdate ? '当前账号没有交接权限' : '') }}</span>
         </template>
       </el-table-column>
     </el-table>
@@ -73,6 +79,9 @@
         <el-form-item label="交接原因" prop="reason">
           <el-input v-model="handover.reason" type="textarea" maxlength="500" show-word-limit />
         </el-form-item>
+        <el-form-item v-if="source === 'DCC_TASK'" label="本人PIN" prop="password" :rules="[{ required: true, message: '请输入当前管理员本人的PIN', trigger: 'blur' }]">
+          <el-input v-model="handover.password" type="password" autocomplete="off" placeholder="请输入当前管理员本人的PIN" />
+        </el-form-item>
         <el-form-item>
           <el-button type="primary" :loading="saving" @click="submit">确认交接</el-button>
           <el-button :disabled="saving" @click="selected = undefined">取消选择</el-button>
@@ -90,6 +99,7 @@
 <script setup lang="ts">
 import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
 import request from '@/config/axios'
+import { useUserStore } from '@/store/modules/user'
 import * as UserApi from '@/api/system/user'
 import { checkPermi } from '@/utils/permission'
 import type { SupervisorHandoverContext } from './supervisor-handover'
@@ -103,6 +113,7 @@ interface HandoverTask {
   transferable: boolean
   blocker?: string
 }
+const userStore = useUserStore()
 const message = useMessage()
 const visible = ref(false),
   loading = ref(false),
@@ -116,26 +127,36 @@ const total = ref(0),
 const selected = ref<HandoverTask>()
 const users = ref<UserApi.UserVO[]>([])
 const form = ref()
-const canQuery = computed(() => checkPermi(['bpm:task:manager-query']))
-const handover = reactive({ assigneeUserId: undefined as number | string | undefined, reason: '' })
+type Source = 'BPM' | 'EDHR_TASK' | 'DCC_TASK'
+const source = ref<Source>('BPM')
+const lifecycle = computed(() => !context.value?.applicantUserId && ['TRANSFER', 'RESIGNATION'].includes(context.value?.lifecycleDocumentType || '') && Boolean(context.value?.lifecycleDocumentNo))
+const endpoints: Record<Source, string> = { BPM: '/bpm/task/supervisor-handover', EDHR_TASK: '/mes/pro/edhr-lifecycle-handover', DCC_TASK: '/dcc/lifecycle-handover' }
+const canQuery = computed(() => source.value === 'BPM' ? checkPermi(['bpm:task:manager-query']) : source.value === 'EDHR_TASK' ? checkPermi(['system:user:query']) : checkPermi(['system:user:update']) && checkPermi(['dcc:controlled-file:approve']))
+const canUpdate = computed(() => source.value === 'BPM' ? canQuery.value && checkPermi(['bpm:task:update']) : source.value === 'EDHR_TASK' ? checkPermi(['system:user:update']) : canQuery.value)
+const changeSource = () => { pageNo.value = 1; handover.password = ''; void load() }
+const handover = reactive({ assigneeUserId: undefined as number | string | undefined, reason: '', password: '' })
 const rules = {
   assigneeUserId: [{ required: true, message: '请选择接收人', trigger: 'change' }],
   reason: [{ required: true, whitespace: true, message: '请输入交接原因', trigger: 'blur' }]
 }
 let generation = 0
 const load = async () => {
-  if (!context.value || !canQuery.value) {
+  const current = ++generation
+  rows.value = []
+  total.value = 0
+  selected.value = undefined
+  if (!context.value || !canQuery.value || (source.value !== 'BPM' && !lifecycle.value)) {
+    loading.value = false
     error.value = '当前账号没有待办管理查询权限，请联系有权限的管理员办理交接'
     return
   }
-  const current = ++generation
   loading.value = true
   error.value = ''
   rows.value = []
   selected.value = undefined
   try {
     const page = await request.get({
-      url: '/bpm/task/supervisor-handover/page',
+      url: endpoints[source.value] + '/page',
       params: {
         pageNo: pageNo.value,
         pageSize: pageSize.value,
@@ -159,6 +180,8 @@ const load = async () => {
   }
 }
 const open = async (value: SupervisorHandoverContext) => {
+  source.value = 'BPM'
+  handover.password = ''
   context.value = value
   pageNo.value = 1
   total.value = 0
@@ -169,7 +192,12 @@ const open = async (value: SupervisorHandoverContext) => {
 }
 const selectTask = async (task: HandoverTask) => {
   const current = generation
-  const candidates = await UserApi.getSimpleUserList()
+  error.value = ''
+  let candidates: UserApi.UserVO[]
+  try { candidates = await UserApi.getSimpleUserList() } catch (cause) {
+    if (current === generation && visible.value) error.value = '接收人查询失败：' + String(cause instanceof Error ? cause.message : cause)
+    return
+  }
   if (current !== generation || !visible.value) return
   users.value = candidates
   handover.assigneeUserId = context.value?.suggestedAssigneeUserId
@@ -179,30 +207,39 @@ const selectTask = async (task: HandoverTask) => {
   form.value?.clearValidate()
 }
 const submit = async () => {
-  if (saving.value || !selected.value || !(await form.value.validate())) return
+  if (!canUpdate.value || saving.value || !selected.value || !(await form.value.validate())) return
+  const current = generation
   saving.value = true
   error.value = ''
   try {
     await request.put({
-      url: '/bpm/task/supervisor-handover',
+      url: endpoints[source.value],
       data: {
         id: selected.value.id,
         previousAssigneeUserId: selected.value.assigneeUserId,
         assigneeUserId: handover.assigneeUserId,
         applicantUserId: context.value?.applicantUserId,
-        reason: handover.reason.trim()
+        lifecycleDocumentType: context.value?.lifecycleDocumentType,
+        lifecycleDocumentNo: context.value?.lifecycleDocumentNo,
+        reason: handover.reason.trim(),
+        ...(source.value === 'DCC_TASK' ? { password: handover.password } : {})
       }
     })
-    message.success('待办已交接，仍待接收人审批')
+    if (current !== generation || !visible.value) return
+    message.success('任务已交接，仍须接收人继续办理')
     await load()
   } catch (cause) {
+    if (current !== generation || !visible.value) return
     error.value = '交接未完成：' + String(cause instanceof Error ? cause.message : cause)
   } finally {
+    handover.password = ''
     saving.value = false
   }
 }
 watch(visible, (value) => {
-  if (!value) generation++
+  if (!value) { generation++; rows.value = []; selected.value = undefined; handover.password = '' }
 })
+watch(() => userStore.getUser.id, () => { visible.value = false; generation++; rows.value = []; total.value = 0; selected.value = undefined; handover.password = '' })
+onBeforeUnmount(() => { generation++; handover.password = '' })
 defineExpose({ open })
 </script>

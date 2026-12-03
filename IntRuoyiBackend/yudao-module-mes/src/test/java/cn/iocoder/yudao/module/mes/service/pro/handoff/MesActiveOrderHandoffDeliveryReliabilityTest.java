@@ -44,7 +44,7 @@ class MesActiveOrderHandoffDeliveryReliabilityTest {
  var target=new MesActiveOrderHandoffDeliveryService();ReflectionTestUtils.setField(target,"mapper",mapper);ReflectionTestUtils.setField(target,"tasks",tasks);ReflectionTestUtils.setField(target,"transactions",attempts);ReflectionTestUtils.setField(target,"platformSender",platformSender);ReflectionTestUtils.setField(target,"audit",audit);service=(MesActiveOrderHandoffDeliveryService)tx(target);
  ReflectionTestUtils.setField(target,"notificationExecutor",(org.springframework.core.task.TaskExecutor)Runnable::run);
  TenantContextHolder.setTenantId(1L);task=MesActiveOrderHandoffContractTest.review().setTaskType("PRODUCTION_HANDOFF")
- .setSourceType("ACTIVE_ORDER").setSourceId(413L).setRoundId(413L).setRouteProcessId(null)
+ .setSourceType("ACTIVE_ORDER").setSourceId(413L).setRoundId(413L).setRouteProcessId(null).setResponsibilitySnapshotJson("{}")
  .setActionUrl("/mes/pro/feedback/edhr-batch-production-fill?activeOrderId=413&cycleId=413&handoffTaskId=1900000000000000001&roundId=413&handoffType=PRODUCTION_HANDOFF");when(tasks.selectById(task.getId())).thenAnswer(i->task);
  }
  Object tx(Object target){var p=new ProxyFactory(target);p.setProxyTargetClass(true);p.addAdvice(new TransactionInterceptor(manager,new AnnotationTransactionAttributeSource()));return p.getProxy();}
@@ -55,6 +55,11 @@ class MesActiveOrderHandoffDeliveryReliabilityTest {
  MesActiveOrderHandoffDeliveryDO row(){return mapper.forTask(1L,task.getId()).get(0);}
  @Test void rollbackRemovesIntentAndNeverCallsPlatform(){assertThrows(IllegalStateException.class,()->new TransactionTemplate(manager).executeWithoutResult(s->{service.schedule(task);throw new IllegalStateException("business failed");}));assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM mes_active_order_handoff_delivery",Integer.class));verifyNoInteractions(sender);assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM system_tenant_notify_message",Integer.class));}
  @Test void afterBusinessCommitRealPlatformMessageIsIndependentlyCommitted(){commit();assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM system_tenant_notify_message",Integer.class));Long message=jdbc.queryForObject("SELECT id FROM system_tenant_notify_message",Long.class);assertEquals(message,row().getSystemMessageId());assertEquals("SENT",row().getStatus());}
+ @Test void activeOrderJoinNeverCreatesDeliveryOrMessage() {
+  task.setResponsibilitySnapshotJson("{\"activeOrderJoin\":true}");commit();
+  assertTrue(mapper.forTask(1L,task.getId()).isEmpty());verifyNoInteractions(sender);
+  assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM system_tenant_notify_message",Integer.class));
+ }
  @Test void sameTaskScheduleReplayCreatesZeroDuplicateRows(){commit();commit();assertEquals(1,mapper.forTask(1L,task.getId()).size());assertEquals("SENT",row().getStatus());assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM system_tenant_notify_message",Integer.class));verify(sender,times(1)).sendSingleMessageIdempotentlyToAdmin(any());}
  @Test void failureIsDurableVisibleAndOwnReasonedRetryRecovers(){doThrow(new IllegalStateException("platform unavailable")).when(sender).sendSingleMessageIdempotentlyToAdmin(any());commit();var failed=row();assertEquals("FAILED",failed.getStatus());assertEquals(1,failed.getAttemptCount());assertEquals("IllegalStateException",failed.getLastErrorSummary());reset(sender);assertThrows(RuntimeException.class,()->service.retry(failed.getId(),failed.getRowVersion(),343L,""));assertThrows(RuntimeException.class,()->service.retry(failed.getId(),failed.getRowVersion(),344L,"原收件人重试"));service.retry(failed.getId(),failed.getRowVersion(),343L,"原收件人重试");assertEquals("SENT",row().getStatus());assertEquals(2,row().getAttemptCount());}
  @Test void platformSuccessButSentAuditFailureCanRecoverWithoutDuplicateMessage(){var once=new AtomicBoolean(true);doAnswer(i->{if("delivery-sent".equals(i.getArgument(0))&&once.getAndSet(false))throw new IllegalStateException("ACK audit rejected");return null;}).when(audit).append(anyString(),anyString(),anyString(),anyLong(),anyInt(),any(),any(),anyString());commit();var failed=row();assertEquals("FAILED",failed.getStatus());assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM system_tenant_notify_message",Integer.class));service.retry(failed.getId(),failed.getRowVersion(),343L,"恢复真实发送回执");assertEquals("SENT",row().getStatus());assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM system_tenant_notify_message",Integer.class));verify(sender,times(2)).sendSingleMessageIdempotentlyToAdmin(any());}
@@ -151,24 +156,37 @@ class MesActiveOrderHandoffDeliveryReliabilityTest {
   var ownRows=List.of(
     new MesActiveOrderHandoffTaskDO().setId(101L).setTaskType("QA_DECISION_HANDOFF"),
     new MesActiveOrderHandoffTaskDO().setId(102L).setTaskType("PRODUCTION_REVIEW"),
-    new MesActiveOrderHandoffTaskDO().setId(103L).setTaskType("PRODUCTION_HANDOFF"));
+    new MesActiveOrderHandoffTaskDO().setId(103L).setTaskType("PRODUCTION_HANDOFF").setResponsibilitySnapshotJson("{}"),
+    new MesActiveOrderHandoffTaskDO().setId(104L).setTaskType("PRODUCTION_HANDOFF").setResponsibilitySnapshotJson("{\"activeOrderJoin\":true}"));
   when(handoff.listOwnTasks(343L)).thenReturn(ownRows);
   var controller=new cn.iocoder.yudao.module.mes.controller.admin.pro.handoff.MesActiveOrderHandoffController();
   ReflectionTestUtils.setField(controller,"handoff",handoff);ReflectionTestUtils.setField(controller,"delivery",service);
   try(var security=mockStatic(cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.class)) {
    security.when(cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils::getLoginUserId).thenReturn(343L);
-   var rows=controller.own().getData();
-   assertEquals(List.of(101L,102L,103L),rows.stream().map(MesActiveOrderHandoffTaskDO::getId).toList());
+   var rows=controller.own(false).getData();
+   assertEquals(List.of(101L,102L,103L,104L),rows.stream().map(MesActiveOrderHandoffTaskDO::getId).toList());
    assertFalse(rows.get(0).isNotificationDeliveryEnabled());assertTrue(rows.get(0).isNotificationReceiptAvailable());
    assertFalse(rows.get(1).isNotificationDeliveryEnabled());assertFalse(rows.get(1).isNotificationReceiptAvailable());
+   assertFalse(rows.get(3).isNotificationDeliveryEnabled());assertFalse(rows.get(3).isNotificationReceiptAvailable());
    assertTrue(rows.get(2).isNotificationDeliveryEnabled());assertTrue(rows.get(2).isNotificationReceiptAvailable());
   }
   verifyNoInteractions(sender);
  }
  @Test void receiptDeliveryPolicyMatchesAllSupportedHandoffTypes() {
   for(String type:MesActiveOrderHandoffContract.TYPES)
-   assertEquals("PRODUCTION_HANDOFF".equals(type),service.notificationDeliveryEnabled(type),type);
-  assertThrows(RuntimeException.class,()->service.notificationDeliveryEnabled("UNKNOWN"));
+   assertEquals("PRODUCTION_HANDOFF".equals(type),service.notificationDeliveryEnabled(new MesActiveOrderHandoffTaskDO().setTaskType(type).setResponsibilitySnapshotJson("{}")),type);
+  assertThrows(RuntimeException.class,()->service.notificationDeliveryEnabled(new MesActiveOrderHandoffTaskDO().setTaskType("UNKNOWN")));
+ }
+ @org.junit.jupiter.params.ParameterizedTest
+ @org.junit.jupiter.params.provider.ValueSource(strings={"NCR_FREEZE_NOTICE","NCR_DISPOSITION_NOTICE","QA_DECISION_HANDOFF"})
+ void informationOnlyResultIsDeliveredOnceToOriginalRecipient(String type) {
+  task=retiredEdhrTask(type);
+  if ("QA_DECISION_HANDOFF".equals(type))
+   task.setNotificationOnly(true).setStatus("DONE").setReason("void：已作废")
+     .setActionUrl(task.getActionUrl().replace("/mes/pro/process-pool/production-leader","/user/profile")+"&tab=notifyMessage");
+  commit();commit();
+  assertEquals("SENT",row().getStatus());
+  assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM system_tenant_notify_message WHERE user_id=343 AND tenant_id=1",Integer.class));
  }
  MesActiveOrderHandoffTaskDO retiredEdhrTask(String type) {
   if(Set.of("PRODUCTION_RETURN","PQC_RETURN").contains(type)) {
@@ -188,7 +206,7 @@ class MesActiveOrderHandoffDeliveryReliabilityTest {
   return result.setActionUrl(path+"?activeOrderId=413&reviewId=91&handoffTaskId="+result.getId()+"&roundId=91&handoffType="+type+(notice?"&tab=notifyMessage":""));
  }
  @org.junit.jupiter.params.ParameterizedTest
- @org.junit.jupiter.params.provider.ValueSource(strings={"QA_REVIEW","QA_DECISION_HANDOFF","NCR_FREEZE_NOTICE","NCR_DISPOSITION_NOTICE","PRODUCTION_RETURN","PQC_RETURN"})
+ @org.junit.jupiter.params.provider.ValueSource(strings={"QA_REVIEW","QA_DECISION_HANDOFF","PRODUCTION_RETURN","PQC_RETURN"})
  void retiredEdhrTasksCreateNoNotificationIntentOrMessage(String type) {
   var queued=new ArrayList<Runnable>();ReflectionTestUtils.setField(service,"notificationExecutor",(org.springframework.core.task.TaskExecutor)queued::add);
   task=retiredEdhrTask(type);commit();commit();
@@ -196,7 +214,7 @@ class MesActiveOrderHandoffDeliveryReliabilityTest {
   assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM system_tenant_notify_message",Integer.class));
  }
  @org.junit.jupiter.params.ParameterizedTest
- @org.junit.jupiter.params.provider.ValueSource(strings={"QA_REVIEW","QA_DECISION_HANDOFF","NCR_FREEZE_NOTICE","NCR_DISPOSITION_NOTICE","PRODUCTION_RETURN","PQC_RETURN"})
+ @org.junit.jupiter.params.provider.ValueSource(strings={"QA_REVIEW","QA_DECISION_HANDOFF","PRODUCTION_RETURN","PQC_RETURN"})
  void retiredEdhrTasksCannotRetryHistoricalNotification(String type) {
   doThrow(new IllegalStateException("offline")).when(sender).sendSingleMessageIdempotentlyToAdmin(any());commit();
   var failed=row();task=retiredEdhrTask(type);clearInvocations(sender);
@@ -204,7 +222,7 @@ class MesActiveOrderHandoffDeliveryReliabilityTest {
   assertTrue(error.getMessage().contains("已停用"));assertEquals(failed.getAttemptCount(),row().getAttemptCount());verifyNoInteractions(sender);
  }
  @org.junit.jupiter.params.ParameterizedTest
- @org.junit.jupiter.params.provider.ValueSource(strings={"QA_REVIEW","QA_DECISION_HANDOFF","NCR_FREEZE_NOTICE","NCR_DISPOSITION_NOTICE","PRODUCTION_RETURN","PQC_RETURN"})
+ @org.junit.jupiter.params.provider.ValueSource(strings={"QA_REVIEW","QA_DECISION_HANDOFF","PRODUCTION_RETURN","PQC_RETURN"})
  void queuedHistoricalEdhrNotificationCannotDeliver(String type) {
   var queued=new ArrayList<Runnable>();ReflectionTestUtils.setField(service,"notificationExecutor",(org.springframework.core.task.TaskExecutor)queued::add);
   commit();task=retiredEdhrTask(type);queued.get(0).run();

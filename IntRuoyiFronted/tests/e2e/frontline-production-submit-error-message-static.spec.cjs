@@ -11,7 +11,7 @@ const axiosServicePath = path.join(root, 'src/config/axios/service.ts')
 const source = fs.readFileSync(panelPath, 'utf8')
 const axiosService = fs.readFileSync(axiosServicePath, 'utf8')
 
-const resolverStart = source.indexOf('const resolveErrorMessage = (error: unknown) => {')
+const resolverStart = source.indexOf('const resolveErrorMessage = (error: unknown,')
 const resolverEnd = source.indexOf('const showFrontlineError = (error: unknown) => {', resolverStart)
 assert.ok(resolverStart >= 0 && resolverEnd > resolverStart, 'must locate frontline error resolver')
 const resolver = source.slice(resolverStart, resolverEnd)
@@ -39,12 +39,12 @@ const handler = source.slice(start, end)
 
 assert.match(
   handler,
-  /try\s*\{[\s\S]*await ProFeedbackApi\.frontlineSubmit\(formalPayload\)[\s\S]*\}\s*catch\s*\(error\)\s*\{[\s\S]*showFrontlineError\(error\)[\s\S]*\}\s*finally\s*\{/,
+  /try\s*\{[\s\S]*await ProFeedbackApi\.frontlineSubmit\(formalPayload,\s*\{[\s\S]*\}\s*catch\s*\(error\)\s*\{[\s\S]*if \(isCurrent\(\)\) showFrontlineError\(writeSucceeded \?[\s\S]*: error\)[\s\S]*\}\s*finally\s*\{/,
   'production submit API failure must be caught and displayed in the frontline error panel'
 )
 assert.doesNotMatch(
   handler,
-  /catch\s*\(error\)\s*\{[\s\S]*showFrontlineError\(error\)[\s\S]*throw error/,
+  /catch\s*\(error\)\s*\{[\s\S]*showFrontlineError\([\s\S]*throw error/,
   'production submit failures must not bubble into the global system-exception handler after local display'
 )
 assert.match(

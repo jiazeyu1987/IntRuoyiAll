@@ -28,13 +28,13 @@ public class MesActiveOrderHandoffController {
         private boolean notificationReceiptAvailable;
     }
     @GetMapping("/my-list") @PreAuthorize(OWN)
-    public CommonResult<List<OwnTask>> own() {
+    public CommonResult<List<OwnTask>> own(@RequestParam(defaultValue="false") boolean historyOnly) {
         Long actor = SecurityFrameworkUtils.getLoginUserId();
-        var rows = handoff.listOwnTasks(actor);
+        var rows = historyOnly ? handoff.listOwnHistory(actor) : handoff.listOwnTasks(actor);
         var receiptTaskIds = delivery.ownReceiptTaskIds(rows.stream().map(MesActiveOrderHandoffTaskDO::getId).toList(), actor);
         return success(rows.stream().map(task -> {
             var row = BeanUtils.toBean(task, OwnTask.class);
-            boolean enabled = delivery.notificationDeliveryEnabled(task.getTaskType());
+            boolean enabled = delivery.notificationDeliveryEnabled(task);
             row.setNotificationDeliveryEnabled(enabled);
             row.setNotificationReceiptAvailable(enabled || receiptTaskIds.contains(task.getId()));
             return row;

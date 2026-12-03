@@ -339,3 +339,19 @@ export const escapeGanttHtml = (value: unknown) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
+
+/** Read the formal API values, never the adjusted bar geometry. */
+export const buildGanttScheduleTooltipRows = (task: ReadableGanttTask): string => {
+  if (task.unscheduled) return ''
+  const formatDate = (value: GanttDateValue, field: 'startDate' | 'endDate'): string => {
+    if (!isPresent(value)) return '未提供'
+    const date = parseGanttDate(value, field, task)
+    const pad = (part: number) => String(part).padStart(2, '0')
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  }
+  const row = (label: string, value: unknown) =>
+    `<div class="gantt-readable-tooltip__row"><span>${label}</span><strong>${escapeGanttHtml(value)}</strong></div>`
+  return row('计划开始', formatDate(task.startDate, 'startDate')) +
+    row('计划结束', formatDate(task.endDate, 'endDate')) +
+    row('计划数量', isPresent(task.quantity) ? task.quantity : '未提供')
+}

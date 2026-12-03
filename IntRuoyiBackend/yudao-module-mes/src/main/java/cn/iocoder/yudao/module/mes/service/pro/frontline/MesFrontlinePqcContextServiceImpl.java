@@ -67,6 +67,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
+import static cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionProgress.calculateInspectionProgressPercent;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -112,6 +114,12 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
     private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesActiveOrderActionLog actionLog;
     @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService handoffService;
+
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService pqcCoverageService;
+
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver concessionProgressResolver;
 
     private static final String PQC_INSPECTION_TASK_SOURCE_TYPE = "MES_PQC_INSPECTION_TASK";
     private static final String GXP_PQC_SUBMIT_OPERATION = "mes.pqc.submit";
@@ -268,11 +276,18 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             MesMdItemDO item = requireProduct(itemMap, workOrder.getProductId());
             validateActiveOrderSummary(workOrder, item);
             String readBlockReason = null;
+            BigDecimal inspectionProgressPercent = null;
             try {
                 MesPqcQaSources.requireVersionIds(activeOrder);
-                for (MesPqcInspectionTaskDO task : pqcTaskMapper.selectListByActiveOrderId(activeOrder.getId())) {
+                var tasks = pqcTaskMapper.selectListByActiveOrderId(activeOrder.getId());
+                for (MesPqcInspectionTaskDO task : tasks) {
                     MesPqcInspectionItemPlan.requireSampling(task);
                 }
+                var effectiveTasks = tasks.stream()
+                        .filter(task -> !PQC_TASK_STATUS_CANCELLED.equals(task.getTaskStatus())).toList();
+                int missing = pqcCoverageService.missingExpectedPqcTaskIdentities(activeOrder, effectiveTasks).size();
+                inspectionProgressPercent = calculateInspectionProgressPercent(effectiveTasks, missing,
+                        concessionProgressResolver.completedTaskIds(activeOrder, effectiveTasks));
             } catch (ServiceException ex) {
                 if (!Objects.equals(ex.getCode(), PRO_PQC_QA_SOURCE_SNAPSHOT_REQUIRED.getCode())
                         && !Objects.equals(ex.getCode(), PRO_PQC_QA_SOURCE_SNAPSHOT_INVALID.getCode())
@@ -289,7 +304,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                     workOrder.getName(), workOrder.getProductId(), item.getCode(), item.getName(),
                     workOrder.getBatchCode(), workOrder.getQuantity(),
                     route.getId(), activeOrder.getRouteVersionId(), route.getCode(), route.getName(),
-                    context.latestSubmitTime(), readBlockReason != null, readBlockReason));
+                    context.latestSubmitTime(), inspectionProgressPercent, readBlockReason != null, readBlockReason));
         }
         candidates.sort(Comparator
                 .comparing(MesFrontlineActiveOrderCandidate::latestSubmitTime,

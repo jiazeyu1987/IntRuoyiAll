@@ -233,15 +233,16 @@
                   :model-value="material.name || ''"
                   :fetch-suggestions="searchMaterials"
                   :trigger-on-focus="false"
-                  value-key="label"
-                  :aria-label="`${direction.label}名称${index + 1}`"
-                  placeholder="物料名称，可搜索目录纠正"
-                  @update:model-value="(name) => editMaterialName(material, name)"
+                  value-key="name"
                   @select="(item) => chooseMaterial(material, item)"
+                  :aria-label="`${direction.label}名称${index + 1}`"
+                  placeholder="物料名称"
+                  @update:model-value="(name) => editMaterialName(material, name)"
                 >
-                  <template #default="{ item }"
-                    ><span>{{ item.code }} / {{ item.name }}</span></template
-                  >
+                  <template #default="{ item }">{{ item.code }} / {{ item.name }}</template>
+                  <template #append>
+                    <el-button @click.stop="openMaterialCatalog(material)">查目录</el-button>
+                  </template>
                 </el-autocomplete>
                 <el-input
                   v-model="material.code"
@@ -252,7 +253,7 @@
                   >删除</el-button
                 >
               </div>
-              <p v-if="materialError" class="error-text">{{ materialError }}</p>
+              <p v-if="suggestionError" class="error-text" role="alert">{{ suggestionError }}</p>
             </section>
             <section class="editor-section">
               <div class="section-title"
@@ -460,6 +461,22 @@
       @save="saveParameter"
     />
     <SimpleReuseDialog ref="reuseDialog" @confirm="confirmReuse" />
+    <el-dialog v-model="catalogVisible" title="选择目录物料" width="min(640px, 94vw)" top="5vh">
+      <el-radio-group v-model="catalogField" aria-label="检索方式">
+        <el-radio-button value="name">按名称</el-radio-button>
+        <el-radio-button value="code">按编码</el-radio-button>
+      </el-radio-group>
+      <el-input v-model="catalogKeyword" :placeholder="catalogField === 'code' ? '输入物料编码' : '输入物料名称'" clearable />
+      <p v-if="materialError" class="error-text" role="alert">{{ materialError }}</p>
+      <el-table v-else v-loading="catalogLoading" :data="catalogRows" max-height="50vh">
+        <el-table-column prop="code" label="物料编码" />
+        <el-table-column prop="name" label="物料名称" />
+        <el-table-column label="操作" width="80">
+          <template #default="{ row }"><el-button link type="primary" @click="selectCatalogItem(row)">选用</el-button></template>
+        </el-table-column>
+      </el-table>
+      <el-pagination v-if="catalogTotal > 30" v-model:current-page="catalogPage" :page-size="30" :total="catalogTotal" layout="prev, pager, next, total" />
+    </el-dialog>
     <el-dialog
       v-model="publishVisible"
       :title="published ? '创建结果' : '预览发布'"
@@ -744,7 +761,8 @@ const knownDevice = (code?: string | null) =>
 const issues = computed(() => {
   const result = reviewIssues(processes.value)
   if (!routeName.value.trim()) result.unshift({ process: -1, message: '请填写工艺流程名称' })
-  if (!workshopId.value) result.unshift({ process: -1, message: '请选择工作站所属车间' })
+  if (!workshopId.value)
+    result.unshift({ process: -1, message: '请选择工作站所属车间', target: 'workshop' })
   if (!processes.value.length)
     result.push({ process: -1, message: '请添加工序', target: 'addProcess' })
   const reusedProcesses = new Set<number | string>()
@@ -799,7 +817,11 @@ async function focusIssue() {
     const target =
       issue.target === 'addProcess'
         ? workspaceEditor.value?.querySelector<HTMLElement>('[data-issue-field="addProcess"]')
-        : metadataEditor.value?.querySelector<HTMLElement>('[aria-label="工艺流程名称"]')
+        : metadataEditor.value?.querySelector<HTMLElement>(
+            issue.target === 'workshop'
+              ? '[aria-label="工作站所属车间"]'
+              : '[aria-label="工艺流程名称"]'
+          )
     target?.scrollIntoView({ block: 'center' })
     target?.focus()
     return
@@ -1055,26 +1077,64 @@ function removeMaterial(direction: 'inputs' | 'outputs', index: number) {
     current.value.value[direction]!.splice(index, 1)
   })
 }
-async function searchMaterials(keyword: string, callback: (items: any[]) => void) {
+const suggestionError = ref('')
+async function searchMaterials(keyword: string, callback: (rows: MdItemVO[]) => void) {
+  suggestionError.value = ''
   if (!keyword.trim()) {
     callback([])
     return
   }
   try {
-    const result = await MdItemApi.getItemPage({
-      pageNo: 1,
-      pageSize: 30,
-      name: keyword.trim(),
-      status: 0
-    })
-    materialError.value = ''
-    callback(
-      result.list.map((item: MdItemVO) => ({ ...item, label: `${item.code} / ${item.name}` }))
-    )
+    const result = await MdItemApi.getItemPage({ name: keyword.trim(), status: 0, pageNo: 1, pageSize: 30 })
+    callback(result.list)
   } catch (cause) {
-    materialError.value = `物料目录查询失败：${errorText(cause)}`
+    suggestionError.value = `物料目录查询失败：${errorText(cause)}`
     callback([])
   }
+}
+const catalogVisible = ref(false)
+const catalogField = ref<'name' | 'code'>('name')
+const catalogKeyword = ref('')
+const catalogPage = ref(1)
+const catalogTotal = ref(0)
+const catalogRows = ref<MdItemVO[]>([])
+const catalogLoading = ref(false)
+let catalogTarget: Material | undefined
+function openMaterialCatalog(material: Material) {
+  catalogTarget = material
+  catalogField.value = material.code ? 'code' : 'name'
+  catalogKeyword.value = material.code || material.name || ''
+  catalogPage.value = 1
+  catalogVisible.value = true
+}
+watch([catalogField, catalogKeyword], () => { catalogPage.value = 1 }, { flush: 'sync' })
+watch([catalogVisible, catalogField, catalogKeyword, catalogPage], ([visible, field, keyword, page], _, cleanup) => {
+  let active = true
+  catalogRows.value = []
+  materialError.value = ''
+  if (!visible) return
+  catalogLoading.value = true
+  const timer = setTimeout(async () => {
+    try {
+      const result = await MdItemApi.getItemPage({ pageNo: page, pageSize: 30, status: 0, [field]: keyword.trim() })
+      if (active) {
+        catalogRows.value = result.list
+        catalogTotal.value = result.total
+      }
+    } catch (cause) {
+      if (active) {
+        materialError.value = `物料目录查询失败：${errorText(cause)}`
+        catalogTotal.value = 0
+      }
+    } finally {
+      if (active) catalogLoading.value = false
+    }
+  }, 250)
+  cleanup(() => { active = false; clearTimeout(timer) })
+})
+function selectCatalogItem(item: MdItemVO) {
+  if (catalogTarget) chooseMaterial(catalogTarget, item)
+  catalogVisible.value = false
 }
 function editMaterialName(material: Material, name: string) {
   material.name = name
@@ -1349,9 +1409,9 @@ function buildRequest(): SimpleParserRequest {
     processSelections: processes.value.map((process, processIndex) => ({
       processIndex,
       processId: process.processId,
-      craftSelections: Object.entries(process.craftSelections || {}).map(
-        ([groupIndex, craftId]) => ({ groupIndex: Number(groupIndex), craftId })
-      )
+      craftSelections: Object.entries(process.craftSelections || {})
+        .filter(([groupIndex]) => process.value.equipmentGroups?.[Number(groupIndex)]?.equipmentRequired !== false)
+        .map(([groupIndex, craftId]) => ({ groupIndex: Number(groupIndex), craftId }))
     }))
   }
 }
@@ -1488,11 +1548,19 @@ async function confirmReuse(selections: SimpleParserRequest['processSelections']
   mutate(() => {
     for (const selection of selections) {
       const process = processes.value[selection.processIndex]
+      const sameProcess = process.processId === selection.processId
       process.processId = selection.processId
       process.preferNewProcess = !selection.processId
       process.processCode = reuseMatches.value.find(r => r.processIndex === selection.processIndex)
         ?.candidates.find(c => c.processId === selection.processId)?.code
-      process.craftSelections = Object.fromEntries(selection.craftSelections.map(c => [c.groupIndex, c.craftId]))
+      // 关闭组只保留在草稿中；预览确认只更新参与发布的开启组。
+      const disabledSelections = Object.entries(process.craftSelections || {}).filter(
+        ([groupIndex]) => sameProcess && process.value.equipmentGroups?.[Number(groupIndex)]?.equipmentRequired === false
+      )
+      process.craftSelections = Object.fromEntries([
+        ...disabledSelections,
+        ...selection.craftSelections.map(c => [c.groupIndex, c.craftId])
+      ])
     }
   })
   await nextTick()

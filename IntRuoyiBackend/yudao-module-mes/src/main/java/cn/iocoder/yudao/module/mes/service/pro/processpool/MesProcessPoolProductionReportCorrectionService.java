@@ -68,6 +68,9 @@ public class MesProcessPoolProductionReportCorrectionService {
     @jakarta.annotation.Resource
     private MesSharedProductionReportCorrectionGuard sharedReportGuard;
 
+    @Resource
+    private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesProductionQuantityCorrectionAllocationService correctionAllocations;
+
     private final MesProProcessPoolEventMapper eventMapper;
     private final MesProProcessPoolQuantityFragmentMapper fragmentMapper;
     private final MesProFeedbackMapper feedbackMapper;
@@ -220,6 +223,11 @@ public class MesProcessPoolProductionReportCorrectionService {
             throw exception(PRO_PROCESS_POOL_SIGNATURE_EMPLOYEE_MISMATCH);
         }
         String signatureContentHash = verifyCorrectionSignature(command, event, challengeHash, signature);
+
+        if (command.getOutputQuantity().compareTo(beforeOutput) < 0) {
+            correctionAllocations.clearForQuantityReduction(event, command.getActorUserId(), command.getChangeReason());
+            outputFragment = requireOutputFragment(event.getId());
+        }
 
         Long revisionId = revisionService.updateProductionReportRecord(MesProcessPoolEventRevisionUpdateReqBO.builder()
                 .eventId(event.getId())
@@ -1050,14 +1058,24 @@ public class MesProcessPoolProductionReportCorrectionService {
     }
 
     private Long requireLong(JsonNode node, String fieldName) {
-        if (node == null || !node.canConvertToLong()) {
+        Long value = longOrNull(node);
+        if (value == null) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, fieldName);
         }
-        return node.longValue();
+        return value;
     }
 
     private Long longOrNull(JsonNode node) {
-        return node != null && node.canConvertToLong() ? node.longValue() : null;
+        if (node == null || node.isNull()) return null;
+        if (node.isIntegralNumber() && node.canConvertToLong()) return node.longValue();
+        if (node.isTextual()) {
+            String value = node.textValue();
+            if (value.matches("[1-9][0-9]{0,18}") &&
+                    (value.length() < 19 || value.compareTo("9223372036854775807") <= 0)) {
+                return Long.valueOf(value);
+            }
+        }
+        return null;
     }
 
     private String text(JsonNode node, String fieldName) {

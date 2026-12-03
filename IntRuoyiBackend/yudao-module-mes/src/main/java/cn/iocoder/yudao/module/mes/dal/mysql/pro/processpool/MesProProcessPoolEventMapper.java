@@ -122,7 +122,7 @@ public interface MesProProcessPoolEventMapper extends BaseMapperX<MesProProcessP
 
     default MesProProcessPoolEventDO selectBySignatureId(Long signatureId) {
         return selectOne(new LambdaQueryWrapperX<MesProProcessPoolEventDO>()
-                .eq(MesProProcessPoolEventDO::getSignatureId, signatureId));
+                .apply("checked_signature_id = {0}", signatureId));
     }
 
     default MesProProcessPoolEventDO selectLatestPqcByTaskId(String feedbackSourceType, Long pqcTaskId) {

@@ -194,3 +194,43 @@ test('parsed level and AQL are preserved independently by draft mapping', () => 
     assert.equal(inspectionLevelIssue(item), undefined)
   }
 })
+
+test('duplicate names pair by unique code and expose ambiguous matches and order changes', () => {
+  const d = makeDraft(parsed, 129)
+  const items = d.processes[0].items
+  items.push({ ...items[0], itemCode: 'I2', standardText: 'second' })
+  const before = structuredClone(d)
+  assert.equal(differences(d, before).length, 0)
+  items.reverse()
+  assert.match(differences(d, before).join(), /顺序/)
+  items[0].standardText = 'changed'
+  assert.match(differences(d, before).join(), /standardText/)
+  items[0].itemCode = 'NEW2'
+  items[1].itemCode = 'NEW1'
+  assert.match(differences(d, before).join(), /standardText/)
+  items[0].standardText = 'second'
+  items.reverse()
+  assert.equal(differences(d, before).length, 0)
+  items.forEach(i => { i.standardText = 'indistinguishable' })
+  items.push({ ...items[0], itemName: 'distinct' })
+  before.processes[0].items.push(structuredClone(items[2]))
+  const unresolved = differences(d, before)
+  assert.equal(unresolved.length, 1)
+  assert.match(unresolved[0], /同名/)
+})
+
+test('equipment and rules ignore object key order but retain business values and display order', () => {
+  const d = makeDraft(parsed, 129)
+  const items = d.processes[0].items
+  items[0].equipmentOptions = [{ equipmentId: 2, equipmentNumber: 'E2', defaultFlag: true }]
+  const before = structuredClone(d)
+  const reverseKeys = o => Object.fromEntries(Object.entries(o).reverse())
+  before.processes[0].items[0].equipmentOptions = items[0].equipmentOptions.map(reverseKeys)
+  before.inspectionTypeRules = d.inspectionTypeRules.map(reverseKeys)
+  assert.equal(differences(d, before).length, 0)
+  items[0].equipmentOptions[0].defaultFlag = false
+  d.inspectionTypeRules.reverse()
+  const changes = differences(d, before).join()
+  assert.match(changes, /equipmentOptions/)
+  assert.match(changes, /inspectionTypeRules/)
+})

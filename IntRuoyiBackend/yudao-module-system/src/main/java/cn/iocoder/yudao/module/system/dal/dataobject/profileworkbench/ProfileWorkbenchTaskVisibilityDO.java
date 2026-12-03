@@ -33,4 +33,6 @@ public class ProfileWorkbenchTaskVisibilityDO extends TenantBaseDO {
     private String detail;
 
     private LocalDateTime hiddenAt;
+
+    private LocalDateTime removedAt;
 }

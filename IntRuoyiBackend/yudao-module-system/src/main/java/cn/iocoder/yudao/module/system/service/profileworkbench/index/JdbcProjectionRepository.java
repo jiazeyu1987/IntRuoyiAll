@@ -208,6 +208,7 @@ public class JdbcProjectionRepository implements ProjectionRepository {
         +" AND EXISTS(SELECT 1 FROM system_workbench_authorization_projection s WHERE s.generation=t.generation AND s.tenant_id=t.tenant_id AND s.source_id=t.source_id AND s.user_id=:user AND s.task_key='' AND s.policy_id=CONCAT('source:',t.source_id) AND s.version_to IS NULL AND s.revoked=0 AND s.valid_from<=:at AND (s.valid_until IS NULL OR s.valid_until>:at))"
         +" AND (t.audience_kind='TENANT_PERMISSION_QUEUE' OR EXISTS(SELECT 1 FROM system_workbench_task_audience m WHERE m.generation=t.generation AND m.tenant_id=t.tenant_id AND m.task_key=t.task_key AND m.entity_version=t.entity_version AND m.user_id=:user))"
         +" AND EXISTS(SELECT 1 FROM system_workbench_authorization_projection a WHERE a.generation=t.generation AND a.tenant_id=t.tenant_id AND a.source_id=t.source_id AND a.user_id=:user AND (a.task_key=t.task_key OR (a.task_key='' AND t.audience_kind='TENANT_PERMISSION_QUEUE')) AND a.policy_id=t.policy_id AND a.version_to IS NULL AND a.revoked=0 AND a.valid_from<=:at AND (a.valid_until IS NULL OR a.valid_until>:at))";
+    private static final String PERSONAL_REMOVAL=" AND NOT EXISTS(SELECT 1 FROM system_profile_workbench_task_visibility d WHERE d.tenant_id=t.tenant_id AND d.user_id=:user AND CAST(d.task_key AS BINARY)=CAST(t.task_key AS BINARY) AND d.deleted=0 AND d.removed_at IS NOT NULL)";
     private static final String HIDDEN="EXISTS(SELECT 1 FROM system_profile_workbench_task_visibility h WHERE h.tenant_id=t.tenant_id AND h.user_id=:user AND CAST(h.task_key AS BINARY)=CAST(t.task_key AS BINARY) AND h.deleted=0)";
     private Map<String,Object> parameters(Query q) {
         q.spec().validate(); Map<String,Object> p=new HashMap<>();p.put("generation",q.generation());p.put("tenant",q.tenant());p.put("user",q.user());p.put("sources",q.sources());p.put("at",Timestamp.from(q.authorizationAt()));
@@ -240,20 +241,20 @@ public class JdbcProjectionRepository implements ProjectionRepository {
     }
     @Override public Totals totals(Query q) {
         transaction(false);requireRetained(q.generation(),q.tenant()); if(q.sources().isEmpty()) return new Totals(0,0,0);
-        Map<String,Object> p=parameters(q); Long all=named.queryForObject("SELECT COUNT(*)"+ELIGIBLE,p,Long.class);
-        Long hidden=named.queryForObject("SELECT COUNT(*)"+ELIGIBLE+" AND "+HIDDEN,p,Long.class);
-        Long filtered=named.queryForObject("SELECT COUNT(*)"+ELIGIBLE+filtered(q),p,Long.class);
+        Map<String,Object> p=parameters(q); Long all=named.queryForObject("SELECT COUNT(*)"+ELIGIBLE+PERSONAL_REMOVAL,p,Long.class);
+        Long hidden=named.queryForObject("SELECT COUNT(*)"+ELIGIBLE+PERSONAL_REMOVAL+" AND "+HIDDEN,p,Long.class);
+        Long filtered=named.queryForObject("SELECT COUNT(*)"+ELIGIBLE+PERSONAL_REMOVAL+filtered(q),p,Long.class);
         if(all==null||hidden==null||filtered==null||all<0||hidden<0||hidden>all||filtered<0||filtered>all||all>=9_007_199_254_740_991L) throw SOURCE_CONTRACT_INVALID.exception();
         return new Totals(all,hidden,filtered);
     }
     @Override public List<TaskSummary> page(Query q,long offset,int limit) {
         transaction(false);requireRetained(q.generation(),q.tenant()); if(offset<0||limit<1||limit>100) throw INVALID_QUERY.exception(); if(q.sources().isEmpty()) return List.of();
         Map<String,Object> p=parameters(q);p.put("offset",offset);p.put("limit",limit);
-        return named.query("SELECT t.payload"+ELIGIBLE+filtered(q)+order(q)+" LIMIT :limit OFFSET :offset",p,(r,n)->codec.decode(r.getString(1),Task.class).summary());
+        return named.query("SELECT t.payload"+ELIGIBLE+PERSONAL_REMOVAL+filtered(q)+order(q)+" LIMIT :limit OFFSET :offset",p,(r,n)->codec.decode(r.getString(1),Task.class).summary());
     }
     @Override public TaskSummary eligibleTask(Query q,String key) {
         transaction(false);requireRetained(q.generation(),q.tenant()); if(q.sources().isEmpty()) throw TASK_NOT_ELIGIBLE.exception(); Map<String,Object> p=parameters(q);p.put("key",key);
-        List<TaskSummary> rows=named.query("SELECT t.payload"+ELIGIBLE+" AND t.task_key=:key",p,(r,n)->codec.decode(r.getString(1),Task.class).summary());
+        List<TaskSummary> rows=named.query("SELECT t.payload"+ELIGIBLE+PERSONAL_REMOVAL+" AND t.task_key=:key",p,(r,n)->codec.decode(r.getString(1),Task.class).summary());
         if(rows.size()!=1) throw TASK_NOT_ELIGIBLE.exception(); return rows.get(0);
     }
 }

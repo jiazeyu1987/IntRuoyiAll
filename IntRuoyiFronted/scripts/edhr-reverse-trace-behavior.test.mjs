@@ -867,3 +867,29 @@ test('equipment choices collapse repeated uses while production and inspection s
   assert.deepEqual(e.calls.query[0].conditions.map(row => row.evidenceKey), [device.evidenceKey, pqc.evidenceKey])
   m.unmount()
 })
+
+test('process parameter search and two-bound range preserve the selected process', async () => {
+  const rough = { ...item(1), category: 'PARAMETER', evidenceKey: 'PARAMETER:POWER', label: '粗洗工序 · 清洗功率 [POWER]', unit: '%', savedValue: '35', allowedOperators: ['EQ', 'BETWEEN'], qualifiers: { routeProcessId: '3001', processId: '4001', unit: '%' } }
+  const fine = { ...rough, sourceRef: 'event:2', label: '精洗工序 · 清洗功率 [POWER]', qualifiers: { ...rough.qualifiers, routeProcessId: '3002' } }
+  const e = environment({ catalog: () => catalog([rough, fine]) })
+  const m = e.mount(panelFile, { visible: true }); await flush()
+  m.state.searchCategory.value = 'PARAMETER'
+  m.state.filterCatalog('粗洗 功率')
+  assert.deepEqual(m.state.searchItems.value.map(x => x.sourceRef), [rough.sourceRef])
+  m.state.addConditionFromItem(rough)
+  const row = m.state.conditions.value[0]
+  row.operator = 'BETWEEN'
+  m.state.setRangeBound(row, 0, '30')
+  assert.match(m.state.rangeError(row), /最小值和最大值/)
+  m.state.setRangeBound(row, 1, '40')
+  await m.state.runQuery()
+  assert.equal(e.calls.query[0].conditions[0].value, '30,40')
+  assert.equal(e.calls.query[0].conditions[0].qualifiers.routeProcessId, '3001')
+  m.state.setRangeBound(row, 0, '41')
+  await m.state.runQuery()
+  assert.equal(e.calls.query.length, 1)
+  assert.match(m.state.rangeError(row), /不能大于/)
+  m.state.setRangeBound(row, 0, 'abc')
+  assert.match(m.state.rangeError(row), /有效/)
+  m.unmount()
+})

@@ -55,6 +55,21 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class MesProcessPoolProductionReportCorrectionServiceTest {
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"2121333283992751767", "9223372036854775807"})
+    void materialCorrectionMatchesExactStringIdentity(String identity) {
+        var payload = JsonUtils.parseObject("{\"lossDetails\":[],\"materialDetails\":[{\"materialId\":\"" + identity
+                + "\",\"outputQuantity\":3,\"lossQuantity\":0}]}", com.fasterxml.jackson.databind.node.ObjectNode.class);
+        var changes = new java.util.ArrayList<MesProcessPoolEventRevisionFieldChangeBO>();
+        var requested = List.of(new MesProcessPoolProductionReportCorrectionCommand.MaterialDetailCommand()
+                .setMaterialId(Long.valueOf(identity)).setOutputQuantity(new BigDecimal("2"))
+                .setLossQuantity(BigDecimal.ZERO));
+        ReflectionTestUtils.invokeMethod(service, "applyMaterialDetails", requested, payload, changes);
+        assertEquals(identity, payload.path("materialDetails").get(0).path("materialId").asText());
+        assertEquals(2, payload.path("materialDetails").get(0).path("outputQuantity").intValue());
+        assertEquals("MATERIAL_OUTPUT." + identity, changes.get(0).getFieldCode());
+    }
+
     @Test
     void ownReturnReusesSignedBusinessCorrectionAndSchedulesASeparateLeaderReview() {
         var original=event();
@@ -134,6 +149,8 @@ class MesProcessPoolProductionReportCorrectionServiceTest {
         service = new MesProcessPoolProductionReportCorrectionService(
                 eventMapper, fragmentMapper, feedbackMapper, feedbackMaterialMapper, revisionService,
                 signatureService, lossReasonValidator, scopeService, reportManagementSummaryService);
+        ReflectionTestUtils.setField(service, "correctionAllocations", org.mockito.Mockito.mock(
+                cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesProductionQuantityCorrectionAllocationService.class));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "nonconformanceReviewService", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService.class));
         var fixtureOwners = org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffOwnerResolver.class);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "handoffOwners", fixtureOwners);

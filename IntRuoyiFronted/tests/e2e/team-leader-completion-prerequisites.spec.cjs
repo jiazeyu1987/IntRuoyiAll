@@ -37,15 +37,15 @@ vm.runInContext(executable + '\nthis.canApply = canApplyActiveOrderRelease; this
 const ready = { id: 1, productionProgressPercent: 100, inspectionProgressPercent: 100,
   formalProductionReviewComplete: true }
 assert.equal(context.canApply(ready), true)
-const noReview = { ...ready, formalProductionReviewComplete: false }
+const noReview = { ...ready, formalProductionReviewComplete: false, releaseApplyBlockReason: '生产复核未完成，请先在报工管理中完成工序复核和数量确认' }
 assert.equal(context.canApply(noReview), false)
 assert.match(context.reason(noReview), /生产复核未完成/)
 const noBatch = { ...ready, releaseApplyBlockReason: '缺少正式生产批号，请由上游岗位维护后再申请完工' }
 assert.equal(context.canApply(noBatch), false)
 assert.match(context.reason(noBatch), /缺少正式生产批号/)
-assert.equal(context.canApply({ ...ready, productionProgressPercent: 99 }), false)
-assert.equal(context.canApply({ ...ready, inspectionProgressPercent: 99 }), false)
+assert.equal(context.canApply({ ...ready, productionProgressPercent: 99 }), true)
+assert.equal(context.canApply({ ...ready, inspectionProgressPercent: 99 }), true)
 assert.equal(context.canApply({ ...ready, releaseApplicationStatus: 'PENDING' }), false)
 assert.equal(context.canApply({ ...ready, readBlocked: true }), false)
 assert.equal(context.canApply({ ...ready, abnormal: true }), false)
-console.log('PASS: Vue script/template compile; completion requires double 100%, formal review and batch; existing blockers remain enforced')
+console.log('PASS: Vue script/template compile; partial progress allows confirmation; release blockers remain enforced')

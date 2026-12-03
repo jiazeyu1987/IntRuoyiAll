@@ -54,8 +54,29 @@ class MesProductionQuantityCorrectionFifoTest {
                 .thenReturn(List.of(MesProcessPoolFifoAllocationLineDO.builder()
                         .allocatedQuantity(new BigDecimal("500")).build()));
         var service = new MesProcessPoolFifoAllocationService(lines);
-        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+        var error = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 () -> service.validateOutputQuantityMutationAllowed(7L, new BigDecimal("499")));
+        assertEquals(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants
+                .PRO_PROCESS_POOL_OUTPUT_BELOW_ALLOCATED_QUANTITY.getCode(), error.getCode());
+        assertTrue(error.getMessage().contains("完成数量不能改为 499，当前已分配数量为 500"));
+        assertTrue(error.getMessage().contains("先在报工管理中调整"));
+    }
+
+    @Test
+    void reportsTotalCurrentAllocationAndFormatsDecimalQuantities() {
+        var lines = mock(MesProcessPoolFifoAllocationLineMapper.class);
+        when(lines.selectListBySourceQuantityFragmentIdsForUpdate(List.of(95L)))
+                .thenReturn(List.of(MesProcessPoolFifoAllocationLineDO.builder()
+                                .allocatedQuantity(new BigDecimal("1000.000")).build(),
+                        MesProcessPoolFifoAllocationLineDO.builder()
+                                .allocatedQuantity(new BigDecimal("1019.000")).build()));
+        var service = new MesProcessPoolFifoAllocationService(lines);
+        var error = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.validateOutputQuantityMutationAllowed(95L, new BigDecimal("2018.000")));
+        assertTrue(error.getMessage().contains("完成数量不能改为 2018，当前已分配数量为 2019"));
+        assertTrue(error.getMessage().contains("损耗数量不计入可分配数量"));
+        verify(lines, never()).supersedeCurrentRows(any(), any());
+        verify(lines, never()).insertBatch(anyCollection());
     }
 
     @Test

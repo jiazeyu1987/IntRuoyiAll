@@ -29,15 +29,39 @@ public class ErpTenantCopyEngine {
     public Map<String, Long> copy(long source, long target, String operator) {
         if (source == target) throw new IllegalStateException("来源租户和目标租户不能相同");
         Map<String, Map<Long, Long>> identities = new LinkedHashMap<>();
+        Set<String> referencedTables = tables.stream().flatMap(t -> t.references().values().stream()).collect(Collectors.toSet());
         List<PendingReference> pending = new ArrayList<>();
         Map<String, Long> copied = new LinkedHashMap<>();
         for (var table : tables) {
-            identities.put(table.table(), new HashMap<>());
+            // Leaf/detail tables need new keys but no later row will look them up.
+            Map<Long, Long> tableIds = referencedTables.contains(table.table()) ? new HashMap<>() : null;
+            if (tableIds != null) identities.put(table.table(), tableIds);
             Set<String> generatedColumns = generatedColumns(table.table());
+            // Resolve imported-order membership once. Repeating EXISTS for every page made
+            // MySQL sort the entire matching order graph thousands of times.
+            List<Long> selectedIds = "1=1".equals(table.predicate()) ? null : jdbc.queryForList(
+                "SELECT s.id FROM " + table.table() + " s WHERE s.tenant_id=? AND s.deleted=0 AND "
+                    + table.predicate() + " ORDER BY s.id", Long.class, source);
+            int selectedOffset = 0;
             long cursor = 0, count = 0;
             while (true) {
-                var rows = jdbc.queryForList("SELECT s.* FROM " + table.table()
-                    + " s WHERE s.tenant_id=? AND s.deleted=0 AND s.id>? AND " + table.predicate() + " ORDER BY s.id LIMIT " + PAGE_SIZE, source, cursor);
+                List<Map<String, Object>> rows;
+                if (selectedIds == null) {
+                    rows = jdbc.queryForList("SELECT s.* FROM " + table.table()
+                        + " s WHERE s.tenant_id=? AND s.deleted=0 AND s.id>? ORDER BY s.id LIMIT " + PAGE_SIZE, source, cursor);
+                } else {
+                    if (selectedOffset == selectedIds.size()) break;
+                    int end = Math.min(selectedOffset + PAGE_SIZE, selectedIds.size());
+                    var pageIds = selectedIds.subList(selectedOffset, end);
+                    List<Object> arguments = new ArrayList<>();
+                    arguments.add(source);
+                    arguments.addAll(pageIds);
+                    rows = jdbc.queryForList("SELECT s.* FROM " + table.table()
+                        + " s WHERE s.tenant_id=? AND s.deleted=0 AND s.id IN ("
+                        + String.join(",", Collections.nCopies(pageIds.size(), "?")) + ") ORDER BY s.id", arguments.toArray());
+                    if (rows.size() != pageIds.size()) throw new IllegalStateException("来源复制快照数量不一致: " + table.table());
+                    selectedOffset = end;
+                }
                 if (rows.isEmpty()) break;
                 List<PreparedRow> batch = new ArrayList<>();
                 for (var raw : rows) {
@@ -76,7 +100,7 @@ public class ErpTenantCopyEngine {
                 for (int i = 0; i < batch.size(); i++) {
                     var row = batch.get(i);
                     long id = keys.get(i);
-                    identities.get(table.table()).put(row.oldId(), id);
+                    if (tableIds != null) tableIds.put(row.oldId(), id);
                     row.deferred().forEach((column, oldReference) -> pending.add(new PendingReference(table.table(), id, column, oldReference)));
                 }
                 count += batch.size();

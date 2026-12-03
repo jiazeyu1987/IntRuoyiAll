@@ -286,6 +286,19 @@ test('background failure clears snapshot, keeps existing explicit error, and lea
  assert.equal(f.page.actionsReady.value,false);assert.match(f.page.loadErrorMessages.value[0],/后台查询失败/);f.scope.stop()
 })
 
+test('confirmed personal deletion sends only the selected key and refreshes list and badge',async()=>{
+ const f=fixture();await f.page.loadWorkbench();let removed=false
+ f.setTransport(async(r,next)=>{
+  if(r.url.endsWith('/visibility')){
+   assert.equal(r.data.operation,'delete');assert.equal(r.data.taskKey,row.taskKey);removed=true
+  }
+  const result=await next(r)
+  return removed&&r.url.endsWith('/page')?{...result,rows:[],filteredTotal:0,businessTotal:2}:result
+ })
+ await f.page.handleDeleteTodo(row)
+ assert.equal(removed,true);assert.equal(f.badge.todoTotal,2);assert.equal(f.page.todoRows.value.length,0)
+ assert.ok(f.successes.includes('已从我的工作台删除'));f.scope.stop()
+})
 test('visibility write clears snapshot before request and never restores old rows on refresh failure',async()=>{
  const f=fixture();await f.page.loadWorkbench();const gate=deferred()
  f.setTransport((r,next)=>r.url.endsWith('/visibility')?gate.promise:r.url.endsWith('/context')?Promise.reject(new Error('刷新失败')):next(r))

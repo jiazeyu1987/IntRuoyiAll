@@ -34,6 +34,7 @@ const harness = (checkChanges = false) => {
     isRecord: v => v !== null && typeof v === "object", normalizeSubmissionArray: v => v || [],
     correctionChangePreview: { value: ['changed'] }, correctionFormRef: { value: { validate: async () => true } },
     requireWritableHandoff: () => true, requirePositiveNumber: value => value,
+    requireExactJavaLong: value => String(value),
     canCorrectSubmission: () => true, isPqcSubmissionRow: value => value.kind === 'PQC',
     resolveCurrentLeaderType: () => 'PRODUCTION',
     getTeamLeaderSubmissionDetail(id) { const read = deferred(); reads.set(id, read); return read.promise },

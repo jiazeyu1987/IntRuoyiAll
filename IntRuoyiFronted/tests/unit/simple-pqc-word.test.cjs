@@ -170,7 +170,7 @@ for (const common of [false, true])
       '../parser/useParserEditing': loadEditing(vue), './useParserEditing': loadEditing(vue),
       vuedraggable: {},
       vue,
-      'vue-router': { useRouter: () => ({}) },
+      'vue-router': { useRouter: () => ({}), onBeforeRouteLeave() {} },
       './draft': {},
       '@/api/mes/qc/template/simpleCommonParser': {
         SimpleCommonParserApi: {

@@ -42,7 +42,8 @@ test('unsaved PQC state survives tab switches and is released when the tab close
   const store = pinia.createPinia()
   const { useTagsViewStore } = load(read('src/store/modules/tagsView.ts'), {
     '@/router': {}, '@/utils/routerHelper': helper, pinia, '../index': { store },
-    '@/utils': {}, './user': {}, 'lodash-es': {}
+    '@/utils': {}, './user': {}, 'lodash-es': {},
+    '@/utils/tagsViewSnapshot': load(read('src/utils/tagsViewSnapshot.ts'), {})
   })
   const tags = useTagsViewStore(store)
   tags.addView(route)
@@ -50,10 +51,12 @@ test('unsaved PQC state survives tab switches and is released when the tab close
 
   const filename = 'src/views/form-center/simple-pqc-parser/index.vue'
   const descriptor = parse(read(filename), { filename }).descriptor
+  const browserWindow = new EventTarget()
+  const unloadIsAllowed = () => browserWindow.dispatchEvent(new Event('beforeunload', { cancelable: true }))
   const component = load(compileScript(descriptor, { id: 'pqc-cache' }).content, {
     '@/views/mes/qc/template/SamplingRuleEditor.vue': {},
     '../parser/components/SimpleParserHeader.vue': {},
-    vue, 'vue-router': { useRouter: () => ({}) }, vuedraggable: {},
+    vue, 'vue-router': { useRouter: () => ({}), onBeforeRouteLeave() {} }, vuedraggable: {},
       '../parser/components/ParserProcessToolbar.vue': {}, '../parser/components/ParserTrialNavigation.vue': {}, '../parser/components/ParserIssueList.vue': {},
       './components/ParserProcessToolbar.vue': {}, './components/ParserTrialNavigation.vue': {}, './components/ParserIssueList.vue': {},
       '../parser/useParserEditing': loadEditing(vue), './useParserEditing': loadEditing(vue),
@@ -67,7 +70,7 @@ test('unsaved PQC state survives tab switches and is released when the tab close
     '@/utils/auth': {}, '@/utils/uuid': require('../helpers/load-secure-uuid.cjs')(), '@/store/modules/user': {},
     '../parser/simplePqc': load(read('src/views/form-center/parser/simplePqc.ts'), {}),
     '../parser/simplePqcWord': load(read('src/views/form-center/parser/simplePqcWord.ts'), { pizzip: require('pizzip') })
-  }, { useMessage: () => ({}) }).default
+  }, { useMessage: () => ({}), window: browserWindow }).default
   const originalSetup = component.setup
   let state, mounts = 0
   component.setup = (props, context) => {
@@ -109,8 +112,10 @@ test('unsaved PQC state survives tab switches and is released when the tab close
   state.confirmedUnbound.value = ['I1']
   const originalState = state
   for (let i = 0; i < 3; i++) {
+    assert.equal(unloadIsAllowed(), false)
     active.value = false
     await vue.nextTick()
+    assert.equal(unloadIsAllowed(), true)
     active.value = true
     await vue.nextTick()
   }

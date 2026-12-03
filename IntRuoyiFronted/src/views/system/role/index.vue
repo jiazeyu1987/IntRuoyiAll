@@ -53,6 +53,7 @@
           <Icon class="mr-5px" icon="ep:delete" />
           批量删除
         </el-button>
+        <TenantCommonMenus v-if="checkRole(['tenant_admin'])" />
         <EdhrPermissionTransfer
           :export-loading="exportLoading"
           :import-loading="importLoading"
@@ -331,6 +332,8 @@ import {
   useUserTableColumns,
   type UserTableColumnDefinition
 } from '@/hooks/web/useUserTableColumns'
+import { checkRole } from '@/utils/permission'
+import TenantCommonMenus from './TenantCommonMenus.vue'
 import RoleForm from './RoleForm.vue'
 import RoleAssignedUsers from './RoleAssignedUsers.vue'
 import RoleAssignUserForm from './RoleAssignUserForm.vue'

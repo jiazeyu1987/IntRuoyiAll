@@ -1107,6 +1107,29 @@ class MesProEdhrFormalReverseTraceAdapterTest {
                 List.of(condition("PERSON:SYSTEM_USER:LISTING_RELEASE_SUBMIT:43", "EQ", 43))).items().get(0).getSourceStage());
     }
 
+    @Test
+    void parameterNamesComeFromFrozenProcessAndRangeKeepsProcessIdentity() {
+        stubEvent("{\"deviceParameterReadings\":[{\"parameterCode\":\"POWER\",\"deviceId\":7,\"value\":35,\"unit\":\"%\"}]}");
+        var definition = java.util.Map.of("routeProcessId", 3001L, "processId", 4001L,
+                "deviceId", 7L, "parameterCode", "POWER", "parameterName", "清洗功率");
+        stubReceipt(com.alibaba.fastjson.JSON.toJSONString(java.util.Map.of(
+                "allocations", List.of(java.util.Map.of("eventId", 5001L)),
+                "snapshots", List.of(java.util.Map.of("routeProcessId", 3001L, "processId", 4001L,
+                        "processNameSnapshot", "粗洗工序", "parameterSnapshotJson", com.alibaba.fastjson.JSON.toJSONString(List.of(definition)))))));
+        var adapter = adapter(Category.PARAMETER);
+        assertEquals("粗洗工序 · 清洗功率 [POWER]", adapter.readCatalog(batch).items().get(0).getLabel());
+        for (String range : List.of("30,40", "35,40", "30,35")) {
+            assertTrue(adapter.evaluate(batch, List.of(formalParameterCondition("PARAMETER:POWER", "BETWEEN", range))).matches().get(0).matched());
+        }
+        org.junit.jupiter.api.Assertions.assertFalse(adapter.evaluate(batch,
+                List.of(formalParameterCondition("PARAMETER:POWER", "BETWEEN", "36,40"))).matches().get(0).matched());
+        var wrongProcess = formalParameterCondition("PARAMETER:POWER", "BETWEEN", "30,40");
+        var identity = new java.util.HashMap<>(wrongProcess.getQualifiers());
+        identity.put("routeProcessId", "3002");
+        wrongProcess.setQualifiers(identity);
+        org.junit.jupiter.api.Assertions.assertFalse(adapter.evaluate(batch, List.of(wrongProcess)).matches().get(0).matched());
+    }
+
     private MesProEdhrBatchExecutionTraceLinkDO stubEvent(String payload) {
         return stubEvent(payload, batch.getRouteVersionId(), 3001L, 4001L);
     }

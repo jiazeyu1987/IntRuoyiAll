@@ -96,6 +96,12 @@ class MesProcessPoolProductionReportCorrectionAuditTransactionTest {
                 GxpAuditEventRelationDO.class, GxpAuditLedgerSequenceDO.class, GxpAuditPolicyActivationDO.class,
                 GxpAuditPolicyOperationDO.class)) createTable(row);
         jdbc.execute("ALTER TABLE mes_pro_feedback ADD COLUMN tenant_id BIGINT");
+        // This generated column is part of the production schema, rather than a mapped DO field.
+        jdbc.execute("ALTER TABLE " + EVENT + " ADD COLUMN checked_signature_id BIGINT GENERATED ALWAYS AS ("
+                + "CASE WHEN simulated=1 AND simulation_stage='STAGE1' AND "
+                + "((event_type='PRODUCTION_SUBMIT' AND template_type='SIMULATED_PRODUCTION_SUBMIT') OR "
+                + "(event_type='PQC_INSPECTION' AND template_type='SIMULATED_PQC_INSPECTION')) "
+                + "THEN NULL ELSE signature_id END)");
         assertEquals(SIGNATURE, ElectronicSignatureRecordDO.class.getAnnotation(TableName.class).value());
         var configuration = new MybatisConfiguration();
         configuration.setMapUnderscoreToCamelCase(true);
@@ -145,6 +151,7 @@ class MesProcessPoolProductionReportCorrectionAuditTransactionTest {
                 signer, mock(MesFrontlineLossReasonValidator.class), scope, summary);
         org.springframework.test.util.ReflectionTestUtils.setField(target, "nonconformanceReviewService", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService.class));
         ReflectionTestUtils.setField(target,"baselineGuard",new MesCorrectionBaselineGuard(revisions));
+        ReflectionTestUtils.setField(target, "correctionAllocations", mock(MesProductionQuantityCorrectionAllocationService.class));
         ReflectionTestUtils.setField(target,"submissionReviews",mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper.class));
         ReflectionTestUtils.setField(target,"sharedReportGuard",MesSharedProductionReportCorrectionGuardTest.openFixture(20L,30L));
         var fixtureOwners = org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffOwnerResolver.class);
@@ -324,7 +331,10 @@ class MesProcessPoolProductionReportCorrectionAuditTransactionTest {
         assertEquals(rejected,refreshed.getExpectedReviews().get(0).getReviewId());
         assertEquals(revisionId,refreshed.getExpectedReviews().get(0).getRevisionId());
         int before=jdbc.queryForObject("SELECT COUNT(*) FROM mes_pro_process_pool_submission_review",Integer.class);
-        assertThrows(IllegalStateException.class,()->command.rejectProductionSubmission(176L,3001L,"stale","fixture-password",stale));
+        var staleError = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> command.rejectProductionSubmission(176L,3001L,"stale","fixture-password",stale));
+        assertEquals(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_SUBMISSION_REVIEW_CONTEXT_CHANGED.getCode(),
+                staleError.getCode());
         assertEquals(before,jdbc.queryForObject("SELECT COUNT(*) FROM mes_pro_process_pool_submission_review",Integer.class));
         var current=refreshed.getExpectedReviews().get(0);
         if("REJECTED".equals(nextDecision))command.rejectProductionSubmission(176L,3001L,"checked corrected content","fixture-password",current);
@@ -378,7 +388,8 @@ class MesProcessPoolProductionReportCorrectionAuditTransactionTest {
         var snapshots=(MesProcessPoolActiveOrderProcessSnapshotMapper)ReflectionTestUtils.getField(target,"activeOrderProcessSnapshotMapper");
         var frozen=cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO.builder()
                 .activeOrderId(413L).workOrderId(20L).routeId(30L).routeVersionId(100L).routeProcessId(31L).processId(40L)
-                .overagePercentSnapshot(BigDecimal.ZERO).productionConfigSnapshotJson("{\"outputMaterialIds\":[]}").build();
+                .erpFixedQuantitySnapshot(BigDecimal.TEN).overagePercentSnapshot(BigDecimal.ZERO)
+                .productionConfigSnapshotJson("{\"outputMaterialIds\":[],\"lossCoefficient\":1}").build();
         when(snapshots.selectListByActiveOrderAndProcessForUpdate(any(),any())).thenReturn(List.of(frozen));when(snapshots.selectByActiveOrderAndProcess(any(),any(),any())).thenReturn(frozen);
         var audits=(MesProcessPoolReportAllocationAdjustmentAuditMapper)ReflectionTestUtils.getField(target,"auditMapper");when(audits.insertBatch(anyCollection())).thenReturn(true);
         return target;
@@ -404,6 +415,73 @@ class MesProcessPoolProductionReportCorrectionAuditTransactionTest {
                 .setSubmissionReviewStatus(r.getString("submissionReviewStatus")));
         var timeline=ProcessPoolTimelineTestSupport.service(mock(MesProProcessPoolTimelineReadMapper.class));
         return ReflectionTestUtils.invokeMethod(timeline,"toEventRespVO",row);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void smallerQuantityClearsAllocationAndRollsBackEverythingOnAuditFailure(boolean failAudit) throws Exception {
+        for (var row : List.of(
+                cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolReportAllocationDO.class,
+                cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolReportAllocationStateDO.class,
+                cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolReportAllocationAdjustmentAuditDO.class,
+                MesProcessPoolFifoAllocationLineDO.class)) createTable(row);
+        var config = session.getConfiguration();
+        List.of(MesProcessPoolReportAllocationMapper.class, MesProcessPoolReportAllocationStateMapper.class,
+                MesProcessPoolReportAllocationAdjustmentAuditMapper.class, MesProcessPoolFifoAllocationLineMapper.class)
+                .forEach(config::addMapper);
+        var allocations = session.getMapper(MesProcessPoolReportAllocationMapper.class);
+        var lines = session.getMapper(MesProcessPoolFifoAllocationLineMapper.class);
+        var fragments = new MesReportAllocationQuantityFragmentService(
+                session.getMapper(MesProProcessPoolQuantityFragmentMapper.class), lines,
+                mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper.class));
+        var reset = new MesProductionQuantityCorrectionAllocationService(allocations,
+                session.getMapper(MesProcessPoolReportAllocationStateMapper.class),
+                session.getMapper(MesProcessPoolReportAllocationAdjustmentAuditMapper.class), fragments,
+                mock(MesTeamLeaderOrderProcessCompletionService.class));
+        var target = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(service);
+        ReflectionTestUtils.setField(target, "correctionAllocations", reset);
+        var revisionTarget = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(
+                ReflectionTestUtils.getField(target, "revisionService"));
+        ReflectionTestUtils.setField(revisionTarget, "fifoAllocationService", new MesProcessPoolFifoAllocationService(lines));
+        var events = session.getMapper(MesProProcessPoolEventMapper.class);
+        ReflectionTestUtils.setField(target, "reportManagementSummaryService", new MesProductionReportManagementSummaryService(
+                events, allocations, mock(MesProcessPoolActiveOrderReleaseApplicationMapper.class),
+                new MesReportAllocationPoolQuantityService(), mock(MesReportAllocationReleaseStateService.class)));
+        jdbc.update("UPDATE " + FRAGMENT + " SET production_submit_event_id=176,route_process_id=31,process_id=40,"
+                + "allocated_quantity=4,available_quantity=0 WHERE id=6001");
+        jdbc.update("INSERT INTO mes_pro_process_pool_report_allocation"
+                + "(id,tenant_id,event_id,active_order_id,allocated_quantity,lifecycle_status,created_version)"
+                + " VALUES(7101,1,176,413,4,'CURRENT',1)");
+        jdbc.update("INSERT INTO mes_pro_process_pool_report_allocation_state"
+                + "(id,tenant_id,event_id,current_version) VALUES(7201,1,176,1)");
+        jdbc.update("INSERT INTO mes_pro_process_pool_fifo_allocation_line"
+                + "(id,tenant_id,source_event_id,source_quantity_fragment_id,allocated_quantity,lifecycle_status)"
+                + " VALUES(7301,1,176,6001,4,'CURRENT')");
+        var request = command().setOutputQuantity(new BigDecimal("3"));
+        request.getMaterialDetails().get(0).setOutputQuantity(new BigDecimal("3"));
+        if (failAudit) {
+            jdbc.execute("CREATE TRIGGER fail_relation BEFORE INSERT ON gxp_audit_event_relation FOR EACH ROW CALL '"
+                    + FailAfterQuantityReductionWrites.class.getName() + "'");
+            assertThrows(RuntimeException.class, () -> service.correct(request));
+            assertTrue(FAILURE_SAW_WRITES.get(), "Failure must occur after quantity, allocation and revision writes");
+        } else {
+            assertTrue(service.correct(request) > 0);
+        }
+        assertEquals(failAudit ? "CURRENT" : "SUPERSEDED", jdbc.queryForObject(
+                "SELECT lifecycle_status FROM mes_pro_process_pool_report_allocation WHERE id=7101", String.class));
+        assertEquals(failAudit ? "CURRENT" : "SUPERSEDED", jdbc.queryForObject(
+                "SELECT lifecycle_status FROM mes_pro_process_pool_fifo_allocation_line WHERE id=7301", String.class));
+        assertEquals(failAudit ? 1 : 2, jdbc.queryForObject(
+                "SELECT current_version FROM mes_pro_process_pool_report_allocation_state WHERE id=7201", Integer.class));
+        assertEquals(failAudit ? 0 : 1, count("mes_pro_process_pool_report_allocation_adjustment_audit"));
+        assertEquals(0, jdbc.queryForObject("SELECT total_quantity FROM " + FRAGMENT, BigDecimal.class)
+                .compareTo(new BigDecimal(failAudit ? "4" : "3")));
+        assertEquals(0, jdbc.queryForObject("SELECT allocated_quantity FROM " + FRAGMENT, BigDecimal.class)
+                .compareTo(new BigDecimal(failAudit ? "4" : "0")));
+        assertEquals(0, jdbc.queryForObject("SELECT available_quantity FROM " + FRAGMENT, BigDecimal.class)
+                .compareTo(new BigDecimal(failAudit ? "0" : "3")));
+        assertEquals(failAudit ? 0 : 1, count(REVISION));
+        assertEquals(failAudit ? 0 : 1, count("gxp_audit_event"));
     }
 
     @Test
@@ -532,6 +610,21 @@ class MesProcessPoolProductionReportCorrectionAuditTransactionTest {
                 "SELECT qualified_quantity FROM mes_pro_feedback", "SELECT output_quantity FROM mes_pro_feedback_material",
                 "SELECT total_quantity FROM " + FRAGMENT)) {
             assertEquals(0, new BigDecimal("4").compareTo(jdbc.queryForObject(query, BigDecimal.class)));
+        }
+    }
+
+    public static class FailAfterQuantityReductionWrites implements Trigger {
+        @Override public void fire(Connection connection, Object[] oldRow, Object[] newRow) throws SQLException {
+            try (var statement = connection.createStatement(); var rows = statement.executeQuery(
+                    "SELECT (SELECT COUNT(*) FROM mes_pro_process_pool_report_allocation_adjustment_audit),"
+                            + "(SELECT COUNT(*) FROM " + REVISION + "),"
+                            + "(SELECT total_quantity FROM " + FRAGMENT + " WHERE id=6001),"
+                            + "(SELECT lifecycle_status FROM mes_pro_process_pool_report_allocation WHERE id=7101)")) {
+                rows.next();
+                FAILURE_SAW_WRITES.set(rows.getInt(1) == 1 && rows.getInt(2) == 1 && rows.getInt(3) == 3
+                        && "SUPERSEDED".equals(rows.getString(4)));
+            }
+            throw new SQLException("Injected audit failure after quantity and allocation changes");
         }
     }
 

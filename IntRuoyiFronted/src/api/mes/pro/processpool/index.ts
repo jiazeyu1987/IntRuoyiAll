@@ -33,7 +33,7 @@ export interface ProcessPoolTimelineLossDetailVO {
 }
 
 export interface ProcessPoolTimelineMaterialDetailVO {
-  materialId?: number
+  materialId?: number | string
   materialCode?: string
   materialName?: string
   outputQuantity?: number | string

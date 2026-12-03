@@ -129,7 +129,7 @@ export const getProfileWorkbenchTodoCount = async (context: WorkbenchContext) =>
   validateCount(result, context)
   return result
 }
-export const setProfileWorkbenchTaskVisibility = async (context: WorkbenchContext, taskKey: string, operation: 'hide' | 'restore') => {
+export const setProfileWorkbenchTaskVisibility = async (context: WorkbenchContext, taskKey: string, operation: 'hide' | 'restore' | 'delete') => {
   const result = await request.post<{ changed: boolean; visibilityVersion: string; contextEpoch: string }>({
     url: '/workbench/tasks/visibility', data: { ...paramsFor(context), taskKey, operation }, ignoreErrorMessage: true, skipAuthRefreshReplay: true })
   if (!result || typeof result.changed !== 'boolean' || result.contextEpoch !== context.contextEpoch) throw new Error('工作台写入响应合同无效，请重新读取确认状态。')

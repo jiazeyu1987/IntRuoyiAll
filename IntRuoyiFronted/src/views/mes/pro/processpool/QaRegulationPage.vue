@@ -2585,15 +2585,31 @@ const discardQaItemEquipment = (row: QaRegulationItem) => {
   })
 }
 const qaEquipmentDirtyRows = reactive(new Set<QaRegulationItem>())
+const qaContentSnapshot = () => JSON.stringify({
+  versionNo: qaRegulationDraft.versionNo,
+  items: qaRegulationItems.value.map(({ equipmentOptions, ...item }) => item),
+  commonVersionIds: commonRegulationBindingRows.value.map((row) => row.commonRegulationVersionId),
+  regulationCode: qaRegulationDraft.regulationCode,
+  regulationName: qaRegulationDraft.regulationName,
+  effectiveDate: qaRegulationDraft.effectiveDate,
+  finalInspectionNotApplicableReason: qaRegulationDraft.finalInspectionNotApplicableReason,
+  inspectionTypeRules: qaInspectionTypeRules
+})
+const savedQaContent = ref(qaContentSnapshot())
+const qaContentDirty = computed(() => qaContentSnapshot() !== savedQaContent.value)
+const confirmDiscardQaContent = () =>
+  !qaContentDirty.value || window.confirm('QA 规程草稿尚未保存，确定继续？切换项目或版本会丢弃当前修改。')
 const warnBeforeQaEquipmentUnload = (event: BeforeUnloadEvent) => {
-  if (!qaEquipmentDirtyRows.size) return
+  if (!qaEquipmentDirtyRows.size && !qaContentDirty.value) return
   event.preventDefault()
   event.returnValue = ''
 }
 onMounted(() => window.addEventListener('beforeunload', warnBeforeQaEquipmentUnload))
+onActivated(() => window.addEventListener('beforeunload', warnBeforeQaEquipmentUnload))
+onDeactivated(() => window.removeEventListener('beforeunload', warnBeforeQaEquipmentUnload))
 onBeforeUnmount(() => window.removeEventListener('beforeunload', warnBeforeQaEquipmentUnload))
 onBeforeRouteLeave(() => {
-  if (!qaEquipmentDirtyRows.size) return true
+  if (!qaEquipmentDirtyRows.size) return confirmDiscardQaContent()
   ElMessage.warning('设备配置尚未保存，请先保存后离开')
   return false
 })
@@ -3232,6 +3248,7 @@ const resetQaRegulationConfiguration = (dccProjectCodeId?: number | string) => {
   qaConfigurationExists.value = false
   qaPublishedVersionNo.value = ''
   selectedQaRegulationVersionId.value = undefined
+  savedQaContent.value = qaContentSnapshot()
   qaItemsQuery.pageNo = 1
 }
 
@@ -3275,6 +3292,7 @@ const applyQaRegulationConfiguration = (
     configuration.lifecycleStatus === 'PUBLISHED' ? configuration.versionNo : ''
   selectedQaRegulationVersionId.value = configuration.publishedVersionId
   loadedQaVersionId.value = configuration.publishedVersionId
+  savedQaContent.value = qaContentSnapshot()
   qaItemsQuery.pageNo = 1
 }
 
@@ -3314,6 +3332,7 @@ const applyQaEquipmentOptionsToItemNameGroup = (
 }
 
 const loadQaEquipmentBindings = async (dccProjectCodeId: number | string) => {
+  const originalRows = [...qaRegulationItems.value]
   const groups = new Map<string, QaRegulationItem[]>()
   qaRegulationItems.value.forEach((row) => {
     const key = row.itemName.trim()
@@ -3330,7 +3349,18 @@ const loadQaEquipmentBindings = async (dccProjectCodeId: number | string) => {
           dccProjectCodeId,
           rows.map((row) => row.itemCode.trim())
         )
-        applyQaEquipmentOptionsToItemNameGroup(rows[0], toQaEquipmentOptions(config))
+        if (!qaRegulationItems.value.includes(rows[0])) return
+        const options = toQaEquipmentOptions(config)
+        applyQaEquipmentOptionsToItemNameGroup(rows[0], options)
+        if (options.length) {
+          // Only acknowledge the reason cleared by server hydration; preserve concurrent local edits.
+          const baseline = JSON.parse(savedQaContent.value)
+          for (const row of rows) {
+            const savedItem = baseline.items[originalRows.indexOf(row)]
+            if (savedItem) delete savedItem.equipmentUnboundReason
+          }
+          savedQaContent.value = JSON.stringify(baseline)
+        }
       })
     )
   } catch (error) {
@@ -4008,6 +4038,11 @@ const handleQaRegulationVersionChange = async (versionId?: number) => {
     ElMessage.warning('设备配置尚未保存，请先保存后切换版本')
     return
   }
+  if (versionId === loadedQaVersionId.value) return
+  if (!confirmDiscardQaContent()) {
+    selectedQaRegulationVersionId.value = loadedQaVersionId.value
+    return
+  }
   if (!versionId || !selectedDccProjectCode.value) {
     return
   }
@@ -4129,6 +4164,7 @@ const selectDccProjectCode = async (project?: DccProjectCodeRespVO) => {
     qaRegulationVersionOptionsLoadError.value = ''
     currentCommonRegulationBinding.value = undefined
     commonRegulationBindingRows.value = []
+    savedQaContent.value = qaContentSnapshot()
     commonRegulationBindingLoadError.value = ''
     return
   }
@@ -4147,6 +4183,10 @@ const selectDccProjectCode = async (project?: DccProjectCodeRespVO) => {
 
 const handleDccProjectCodeChange = async (projectId?: number | string) => {
   if (qaEquipmentDirtyRows.size) { qaRegulationDraft.dccProjectCodeId = selectedDccProjectCode.value ? resolveDccProjectId(selectedDccProjectCode.value.id) : undefined; ElMessage.warning('请先保存设备配置后切换项目'); return }
+  if (!confirmDiscardQaContent()) {
+    qaRegulationDraft.dccProjectCodeId = selectedDccProjectCode.value ? resolveDccProjectId(selectedDccProjectCode.value.id) : undefined
+    return
+  }
   if (!projectId) {
     await selectDccProjectCode()
     return
@@ -4263,6 +4303,7 @@ const submitQaWordImport = async () => {
     qaWordImportSubmitting.value = true
     const importOwnerModule = qaWordImportOwnerModule.value
     const importCommonRegulation = importOwnerModule === 'MES_QA_COMMON'
+    if (!importCommonRegulation && !confirmDiscardQaContent()) return
     savedResult = await QcTemplateApi.importQaRegulationWordDraft(formData, {
       ownerModule: importOwnerModule,
       publishAfterImport: importCommonRegulation
@@ -4879,12 +4920,14 @@ const previewQaRegulationDraft = async () => {
   }
   qaRegulationSaving.value = true
   try {
+    const submittedContent = JSON.parse(qaContentSnapshot())
     const result = await QcTemplateApi.saveQaRegulationDraft(payload)
     qaRegulationDraft.loadedVersionNo = result.versionNo
     qaRegulationDraft.draftRevision = result.draftRevision
     qaRegulationDraft.regulationId = result.regulationId
     qaRegulationDraft.versionNo = result.versionNo
     qaRegulationDraft.lifecycleStatus = result.lifecycleStatus
+    savedQaContent.value = JSON.stringify({ ...submittedContent, versionNo: result.versionNo })
     qaConfigurationExists.value = true
     selectedQaRegulationVersionId.value = result.draftVersionId
     loadedQaVersionId.value = result.draftVersionId

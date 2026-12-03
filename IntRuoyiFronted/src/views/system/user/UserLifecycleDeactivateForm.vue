@@ -134,7 +134,7 @@ const submitForm = async () => {
     await UserApi.recordUserLifecycleDeactivation(payload)
     message.success('离职/转岗联动停用已登记')
     dialogVisible.value = false
-    emit('handover', target)
+    emit('handover', { ...target, lifecycleDocumentType: payload.documentType, lifecycleDocumentNo: payload.documentNo.trim() })
     emit('success')
   } finally {
     formLoading.value = false

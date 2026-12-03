@@ -1,6 +1,5 @@
 <template>
-  <el-card v-show="resultOnly ? Boolean(error || resultError) : !hideWhenEmpty || tasks.length > 0 || Boolean(error || resultError)" data-active-order-handoff-panel class="mb-4">
-
+  <div v-show="resultOnly ? Boolean(error || resultError) : !hideWhenEmpty || tasks.length > 0 || Boolean(error || resultError)" data-active-order-handoff-panel :class="{ 'handoff-list': !resultOnly }">
     <el-alert v-if="error" :title="error" type="error" :closable="false" class="mb-4" />
     <el-alert v-if="resultError" :title="resultError" type="error" :closable="false" class="mb-4" />
     <UnifiedListTemplate
@@ -19,7 +18,7 @@
       :column-filter-definitions="[...listColumnFilterDefinitions0, ...allColumnDisplayFilters0]"
     >
       <template #actions>
-        <el-button class="ml-4" :loading="loading" @click="load">刷新交接</el-button>
+        <el-button class="ml-4" :loading="loading" @click="load">{{ historyOnly ? '刷新业务历史' : '刷新交接' }}</el-button>
       </template>
       <template #table="{ resolveRows }">
         <el-table
@@ -30,29 +29,29 @@
           v-loading="loading"
           row-key="id"
         >
-          <el-table-column label="交接编号" prop="id" width="190" />
+          <el-table-column :label="historyOnly ? '任务编号' : '交接编号'" prop="id" width="190" />
           <el-table-column label="当轮订单" prop="activeOrderId" width="120" />
-          <el-table-column label="交接事项" width="150">
+          <el-table-column :label="historyOnly ? '业务事项' : '交接事项'" width="150">
             <template #default="{ row }">{{ labels[row.taskType] }}</template>
           </el-table-column>
-          <el-table-column label="交接说明" prop="reason" min-width="400">
+          <el-table-column :label="historyOnly ? '业务说明' : '交接说明'" prop="reason" min-width="400">
             <template #default="{ row }">
               <BusinessMessageContent :description="describeHandoffMessage(row.taskType, row.reason)" :show-context="false" :show-title="false" />
               <BusinessMessageContext :fields="describeHandoffMessage(row.taskType, row.reason).fields" />
             </template>
           </el-table-column>
           <el-table-column label="状态" width="95">
-            <template #default="{ row }">{{ isNcrNotice(row.taskType) && row.status === 'DONE' ? '仅告知' : states[row.status] }}</template>
+            <template #default="{ row }">{{ displayTaskStatus(row) }}</template>
           </el-table-column>
           <el-table-column label="操作" width="225">
             <template #default="{ row }">
               <el-button
                 link
                 type="primary"
-                :disabled="row.status === 'CANCELED'"
+                :disabled="row.status === 'CANCELED' || (historyOnly && row.status === 'TODO')"
                 @click="openTask(row)"
               >
-                {{ isNcrNotice(row.taskType) ? '查看通知' : row.status === 'TODO' ? '处理原轮次' : '查看原轮次' }}
+                {{ isNcrNotice(row.taskType) ? '查看通知' : !historyOnly && row.status === 'TODO' ? '处理原轮次' : '查看原轮次' }}
               </el-button>
               <el-button v-if="row.notificationReceiptAvailable" link type="primary" @click="showReceipts(row)">通知回执</el-button>
             </template>
@@ -65,7 +64,7 @@
       <el-descriptions v-if="result" :column="1" border>
         <el-descriptions-item label="活跃周期">{{ result.activeOrderId }}</el-descriptions-item>
         <el-descriptions-item label="原评审 / 轮次">{{ result.sourceId }} / {{ result.roundId }}</el-descriptions-item>
-        <el-descriptions-item label="交接说明"><BusinessMessageContent :description="describeHandoffMessage(result.taskType, result.reason)" /></el-descriptions-item>
+        <el-descriptions-item :label="historyOnly ? '业务说明' : '交接说明'"><BusinessMessageContent :description="describeHandoffMessage(result.taskType, result.reason)" /></el-descriptions-item>
         <el-descriptions-item v-if="result.taskType !== 'NCR_FREEZE_NOTICE'" :label="result.taskType === 'NCR_DISPOSITION_NOTICE' ? 'QA处置人' : '完成者'">{{ result.completedBy }}</el-descriptions-item>
         <el-descriptions-item :label="isNcrNotice(result.taskType) ? '通知时间' : '完成时间'">{{ formatDateTimeValue(result.completedAt) }}</el-descriptions-item>
       </el-descriptions>
@@ -80,7 +79,7 @@
           <el-descriptions-item label="原周期"><span data-handoff-completed-cycle-id>{{ completedResult.activeOrderId }}</span></el-descriptions-item>
           <el-descriptions-item label="冻结工单"><WorkOrderCodeLink :code="completionSnapshot.workOrderCode" :work-order-id="completedResult.workOrderId" /> / {{ completedResult.workOrderId }}</el-descriptions-item>
           <el-descriptions-item label="冻结工序">{{ completionSnapshot.processName }} / {{ completedResult.routeProcessId }}</el-descriptions-item>
-          <el-descriptions-item label="交接事项">{{ labels[completedResult.taskType] }}</el-descriptions-item>
+          <el-descriptions-item :label="historyOnly ? '业务事项' : '交接事项'">{{ labels[completedResult.taskType] }}</el-descriptions-item>
           <el-descriptions-item label="原正式来源"><span data-handoff-completed-source>{{ completedResult.sourceType }} / {{ completedResult.sourceId }}</span></el-descriptions-item>
           <el-descriptions-item label="原轮次"><span data-handoff-completed-round-id>{{ completedResult.roundId }}</span></el-descriptions-item>
           <el-descriptions-item label="原交接说明"><BusinessMessageContent :description="describeHandoffMessage(completedResult.taskType, completedResult.reason)" /></el-descriptions-item>
@@ -113,7 +112,7 @@
         <el-button v-if="selected?.notificationDeliveryEnabled" type="primary" :loading="retrying" :disabled="!retryable || !retryReason.trim() || receiptLoading" @click="retry">重试本人通知</el-button>
       </template>
     </el-dialog>
-  </el-card>
+  </div>
 </template>
 <script setup lang="ts">
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
@@ -123,8 +122,8 @@ import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import { ref, computed, nextTick, onMounted, onActivated, onDeactivated, onBeforeUnmount, watch } from 'vue'
 import type { TableInstance } from 'element-plus'
-const props = withDefaults(defineProps<{ hideWhenEmpty?: boolean; initialTasks?: api.OwnHandoffTask[]; resultOnly?: boolean }>(), { hideWhenEmpty: false, resultOnly: false })
-const emit = defineEmits<{ (e: 'loaded', rows: api.OwnHandoffTask[]): void }>()
+const props = withDefaults(defineProps<{ historyOnly?: boolean; hideWhenEmpty?: boolean; initialTasks?: api.OwnHandoffTask[]; resultOnly?: boolean }>(), { hideWhenEmpty: false, resultOnly: false })
+const emit = defineEmits<{ (e: 'loaded', rows: api.OwnHandoffTask[]): void; (e: 'history-navigated'): void }>()
 import { useRouter, useRoute } from 'vue-router'
 import * as api from '@/api/mes/pro/handoff'
 import { resolveActiveOrderHandoffTarget, navigateToActiveOrderHandoff, isClosedHandoffCompletion } from '@/utils/activeOrderHandoffNavigation'
@@ -171,12 +170,17 @@ const receiptOpen = ref(false), receiptLoading = ref(false), receiptError = ref(
 let listEpoch = 0, receiptEpoch = 0
 const labels = HANDOFF_TASK_LABELS
 const isNcrNotice = (type: string) => ['NCR_FREEZE_NOTICE', 'NCR_DISPOSITION_NOTICE'].includes(type)
+const displayTaskStatus = (row: api.HandoffTask) => {
+  if (row.notificationOnly || (isNcrNotice(row.taskType) && row.status === 'DONE')) return '仅告知'
+  if (props.historyOnly && row.status === 'TODO') return '周期已关闭'
+  return states[row.status]
+}
 const states: Record<string, string> = { TODO: '待处理', DONE: '已完成', CANCELED: '周期已关闭' }
 const deliveryStates = { PENDING: '待投递', FAILED: '投递失败', SENT: '已发送' }
 const failure = (e: unknown) => e instanceof Error ? e.message : String(e)
 const load = async () => {
   const epoch = ++listEpoch; page.value = 1; loading.value = true; error.value = ''
-  try { const rows = await api.myHandoffs(); if (epoch === listEpoch) { tasks.value = rows; changePage(page.value); emit('loaded', rows) } }
+  try { const rows = await api.myHandoffs(props.historyOnly); if (epoch === listEpoch) { tasks.value = rows; changePage(page.value); emit('loaded', rows) } }
   catch (e) { if (epoch === listEpoch) { tasks.value = []; page.value = 1; error.value = failure(e) } }
   finally { if (epoch === listEpoch) loading.value = false }
 }
@@ -186,6 +190,7 @@ const openTask = async (task: api.HandoffTask) => {
     if (!target) throw new Error('该交接缺少真实页面入口')
     const previousPath = route.fullPath
     await navigateToActiveOrderHandoff(router, target)
+    if (props.historyOnly) { emit('history-navigated'); return }
     // 同一路由不会触发监听，重复查看时需要重新打开原通知。
     if (route.fullPath === previousPath && route.path === '/user/profile') await loadHandoffResult()
   } catch (e) { error.value = failure(e) }
@@ -278,7 +283,7 @@ const resetHandoffResult = () => {
 }
 const loadHandoffResult = async () => {
   resetHandoffResult()
-  if (!ownsResultRoute()) return
+  if (props.historyOnly || !ownsResultRoute()) return
   if (route.query.handoffResult === undefined) await openVoidResult()
   else await openCompletedResult()
 }
@@ -305,7 +310,7 @@ onMounted(() => { if (props.initialTasks === undefined) void load() })
 const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() => [
   {
     key: 'taskType',
-    label: '交接事项',
+    label: props.historyOnly ? '业务事项' : '交接事项',
     type: 'text',
     getValue: (row) => [labels[row.taskType]].join(' ')
   },
@@ -315,9 +320,7 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
     type: 'text',
     getValue: (row) =>
       [
-        isNcrNotice(row.taskType) && row.status === 'DONE'
-          ? '仅告知'
-          : states[row.status]
+        displayTaskStatus(row)
       ].join(' ')
   }
 ])
@@ -325,7 +328,7 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
 const listFilterColumns0 = [
   {
     key: 'id',
-    label: '交接编号',
+    label: props.historyOnly ? '任务编号' : '交接编号',
     visible: true
   },
   {
@@ -335,12 +338,12 @@ const listFilterColumns0 = [
   },
   {
     key: 'taskType',
-    label: '交接事项',
+    label: props.historyOnly ? '业务事项' : '交接事项',
     visible: true
   },
   {
     key: 'reason',
-    label: '交接说明',
+    label: props.historyOnly ? '业务说明' : '交接说明',
     visible: true
   },
   {
@@ -353,7 +356,7 @@ const listFilterColumns0 = [
 const allColumnDisplayFilters0: ListColumnFilterDefinition[] = [
   {
     key: 'taskType',
-    label: '交接事项',
+    label: props.historyOnly ? '业务事项' : '交接事项',
     type: 'text',
     getValue: (row) => [labels[row.taskType]].join(' ')
   },
@@ -363,10 +366,21 @@ const allColumnDisplayFilters0: ListColumnFilterDefinition[] = [
     type: 'text',
     getValue: (row) =>
       [
-        isNcrNotice(row.taskType) && row.status === 'DONE'
-          ? '仅告知'
-          : states[row.status]
+        displayTaskStatus(row)
       ].join(' ')
   }
 ]
 </script>
+
+<style scoped>
+.handoff-list {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.handoff-list > .unified-list-template--contained {
+  flex: 1;
+}
+</style>

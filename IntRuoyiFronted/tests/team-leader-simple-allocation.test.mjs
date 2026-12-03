@@ -39,7 +39,10 @@ test('quantity overage allows release after production and inspection are comple
   ).outputText, context)
   const complete = { productionProgressPercent: 100, inspectionProgressPercent: 100, formalProductionReviewComplete: true, hasQuantityConflict: true, quantityConflict: true }
   assert.equal(context.canRelease(complete), true)
-  for (const condition of [{ productionProgressPercent: 99 }, { inspectionProgressPercent: 99 }, { abnormal: true }, { readBlocked: true }, { releaseApplicationStatus: 'PENDING' }]) {
+  for (const partial of [{ productionProgressPercent: 99 }, { inspectionProgressPercent: 99 }]) {
+    assert.equal(context.canRelease({ ...complete, ...partial }), true)
+  }
+  for (const condition of [{ abnormal: true }, { readBlocked: true }, { releaseApplicationStatus: 'PENDING' }]) {
     assert.equal(context.canRelease({ ...complete, ...condition }), false)
   }
   context.handoffReadOnly.value = true

@@ -1286,7 +1286,16 @@
     "20261201_mes_process_navigation_grouping.sql",
     "20261201_mes_production_report_correction_permission.sql",
     "20261201_operation_log_in_process_navigation.sql",
-    "20261201_permission_assignment_operate_log.sql"
+    "20261201_permission_assignment_operate_log.sql",
+    "20261201_dcc_registration_certificate_number_label_notify_template.sql",
+    "20261202_bpm_lifecycle_handover.sql",
+    "20261202_bpm_lifecycle_handover_domains.sql",
+    "20261202_mes_process_navigation_permission_identity.sql",
+    "20261202_mes_packaging_leader_release_apply.sql",
+    "20261202_mes_stage1_event_signature_scope.sql",
+    "20261202_profile_signature_settings_menu.sql",
+    "20261202_system_tenant_common_menu.sql",
+    "20261202_system_workbench_personal_task_removal.sql"
   ],
   "migrationScopes": [
     {

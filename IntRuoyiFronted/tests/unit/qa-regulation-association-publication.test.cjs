@@ -8,7 +8,7 @@ const { parse } = require('vue/compiler-sfc')
 const filename = path.resolve(__dirname, '../../src/views/mes/pro/processpool/QaRegulationPage.vue')
 const { descriptor } = parse(fs.readFileSync(filename, 'utf8'))
 const script = ts.createSourceFile(filename + '.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
-const names = ['addCommonRegulationBindingRow', 'removeCommonRegulationBindingRow',
+const names = ['qaContentSnapshot', 'addCommonRegulationBindingRow', 'removeCommonRegulationBindingRow',
   'changeCommonRegulationBindingRow', 'runQaPublishPrecheck', 'buildQaRegulationSavePayload',
   'previewQaRegulationDraft']
 const functions = script.statements.filter(statement => ts.isVariableStatement(statement) &&
@@ -20,7 +20,7 @@ const ref = value => ({ value })
 function harness({ failPublish = false, failRefresh = false } = {}) {
   const calls = [], messages = []
   const context = {
-    qaEquipmentAutoSaving: ref(false), qaEquipmentDirtyRows: new Set(), loadedQaVersionId: { value: undefined }, selectedDccProjectCodeLabel: { value: '项目' }, ElMessageBox: { confirm: async () => {} },
+    savedQaContent: ref(), qaEquipmentAutoSaving: ref(false), qaEquipmentDirtyRows: new Set(), loadedQaVersionId: { value: undefined }, selectedDccProjectCodeLabel: { value: '项目' }, ElMessageBox: { confirm: async () => {} },
     commonRegulationBindingRows: ref([{ rowKey: 1, commonRegulationVersionId: 11,
       commonRegulationCode: 'PQC-C-001', commonRegulationName: '通用检验规程', versionNo: 'A/1' }]),
     commonRegulationBindingRowSerial: 1,

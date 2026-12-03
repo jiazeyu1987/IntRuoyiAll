@@ -48,6 +48,7 @@ class PermissionReceiptPersistenceTest extends BaseDbUnitTest {
     @MockitoBean DeptService departments;
     @MockitoBean AdminUserService users;
     @MockitoBean SystemEntitlementService entitlements;
+    @MockitoBean TenantCommonMenuService commonMenuService;
     @MockitoBean TemporaryRoleGrantService temporaryRoles;
     @MockitoBean ApprovalAuthorityApi authority;
     @Resource SqlProbe probe;
