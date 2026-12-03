@@ -114,10 +114,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
 
     @Test
     void r06TxtFinalizationStoresCompleteChineseTextWithActualStampAndBinding() throws Exception {
-        String fontPath = System.getProperty("dcc.r06.test-font");
-        org.junit.jupiter.api.Assertions.assertNotNull(fontPath, "Explicit CJK test font is required");
         var properties = new DccImageTextPdfProperties();
-        properties.setTextFont(new org.springframework.core.io.FileSystemResource(fontPath));
+        properties.setTextFont(new org.springframework.core.io.ClassPathResource("fonts/LXGWWenKai-Regular.ttf"));
         ReflectionTestUtils.setField(r06RealConversionService, "imageTextPdfProperties", properties);
         r06AssertActualStampedPublication("R06.txt", "text/plain",
                 ("R06 中文完整正文\n".repeat(100) + "最终标记 END").getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -313,6 +311,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     private java.util.Map<Long, DccControlledFileMessageJobDO> messageJobs;
     @InjectMocks
     private DccControlledFileFinalizationServiceImpl finalizationService;
+    @Mock private DccControlledFileNameClaimService nameClaimService;
+    @Mock private cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileAttachmentMapper trainingAttachments;
 
     private final AtomicLong distributionIdGenerator = new AtomicLong(2000L);
     private final AtomicLong trainingIdGenerator = new AtomicLong(3000L);
@@ -394,9 +394,6 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
             result.setVerificationStatus("VALID");
             return result;
         });
-        lenient().when(permissionApi.hasAnyRoles(any(), eq("doc_control"))).thenReturn(true);
-        lenient().when(permissionSupport.hasCategoryPermission(any(), any(),
-                eq(DccFileCategoryPermissionActionEnum.APPROVE))).thenReturn(true);
         lenient().doAnswer(invocation -> {
             DccControlledFileDistributionDO distribution = invocation.getArgument(0);
             distribution.setId(distributionIdGenerator.getAndIncrement());
@@ -705,7 +702,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
                 .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
                 .build());
         when(categoryMapper.selectById(18L)).thenReturn(category(18L, false, false));
-        when(permissionApi.hasAnyPermissions(99L, "dcc:controlled-file:approve")).thenReturn(true);
+        when(permissionSupport.hasFilePermission(file, 99L, DccFileCategoryPermissionActionEnum.EDIT)).thenReturn(true);
         finalizationService.applyApprovedPublishControlledFile(99L, 920L, "publish-effect-1");
 
         ArgumentCaptor<DccControlledFileDO> updateCaptor = ArgumentCaptor.forClass(DccControlledFileDO.class);
@@ -881,9 +878,11 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         verify(platformAdapter, never()).recordRejected(any(), any(), any(), any());
     }
 
-    @Test
-    void handleProcessInstanceStatusChanged_rejectUsesConditionalApprovalStatusTransition() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"NEW", "REVISION"})
+    void handleProcessInstanceStatusChanged_rejectUsesConditionalApprovalStatusTransition(String changeType) {
         DccControlledFileDO file = buildRevisionApprovalCandidate(916L, 716L, 18L, 116L);
+        file.setChangeType(changeType);
         when(controlledFileMapper.selectById(916L)).thenReturn(file);
         when(controlledFileMapper.markRejectedAfterApprovalEvent(any(), eq(916L), eq("process-916"),
                 eq(DccControlledFileProcessDefinitionKeys.LEGACY_APPROVAL),
@@ -898,6 +897,8 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
                 eq(99L));
         verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
         verify(platformAdapter).recordRejected(file, 99L, "资料不通过", "process-916");
+        if ("NEW".equals(changeType)) verify(nameClaimService).releaseRejectedNewUpload(1L, 716L);
+        else verify(nameClaimService, never()).releaseRejectedNewUpload(any(), any());
     }
 
     @Test
@@ -930,33 +931,27 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void precheckPublishControlledFile_requiresDocControlRole() {
+    void precheckPublishControlledFile_requiresFileEditPermission() {
         DccControlledFileDO file = buildReadyToPublishCandidate(914L, 714L, 18L, 114L);
         file.setPublishedFileId(614L);
         file.setStampedFileId(614L);
         lenient().when(controlledFileMapper.selectById(914L)).thenReturn(file);
-        lenient().when(permissionApi.hasAnyRoles(99L, "doc_control")).thenReturn(false);
+        when(permissionSupport.hasFilePermission(file, 99L, DccFileCategoryPermissionActionEnum.EDIT)).thenReturn(false);
 
         assertServiceException(() -> finalizationService.precheckPublishControlledFile(99L, 914L),
                 CONTROLLED_FILE_PUBLISH_NOT_ALLOWED);
+        verify(pendingActionGuard, never()).assertNoPendingBusinessAction(any());
     }
 
     @Test
-    void precheckPublishControlledFile_requiresCategoryApprovePermission() {
+    void precheckPublishControlledFile_rejectsRetiredOrdinaryPublishBeforePermissionCheck() {
         DccControlledFileDO file = buildReadyToPublishCandidate(915L, 715L, 18L, 115L);
-        file.setPublishedFileId(615L);
-        file.setStampedFileId(615L);
-        lenient().when(controlledFileMapper.selectById(915L)).thenReturn(file);
-        lenient().when(controlledFileMasterMapper.selectById(715L))
-                .thenReturn(DccControlledFileMasterDO.builder().id(715L).build());
-        lenient().when(categoryMapper.selectById(18L)).thenReturn(category(18L, false, false));
-        lenient().when(permissionApi.hasAnyRoles(99L, "doc_control")).thenReturn(true);
-        lenient().when(permissionApi.hasAnyPermissions(99L, "dcc:controlled-file:approve")).thenReturn(true);
-        lenient().when(permissionSupport.hasCategoryPermission(18L, 99L,
-                DccFileCategoryPermissionActionEnum.APPROVE)).thenReturn(false);
+        file.setProcessType(DccControlledFileProcessTypeEnum.CONTROLLED_FILE.getCode());
+        when(controlledFileMapper.selectById(915L)).thenReturn(file);
 
         assertServiceException(() -> finalizationService.precheckPublishControlledFile(99L, 915L),
                 CONTROLLED_FILE_PUBLISH_NOT_ALLOWED);
+        org.mockito.Mockito.verifyNoInteractions(permissionSupport, pendingActionGuard, fileService);
     }
 
     @Test
@@ -968,10 +963,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         lenient().when(controlledFileMasterMapper.selectById(716L))
                 .thenReturn(DccControlledFileMasterDO.builder().id(716L).build());
         lenient().when(categoryMapper.selectById(18L)).thenReturn(category(18L, false, false));
-        lenient().when(permissionApi.hasAnyRoles(99L, "doc_control")).thenReturn(true);
-        lenient().when(permissionApi.hasAnyPermissions(99L, "dcc:controlled-file:approve")).thenReturn(true);
-        lenient().when(permissionSupport.hasCategoryPermission(18L, 99L,
-                DccFileCategoryPermissionActionEnum.APPROVE)).thenReturn(true);
+        when(permissionSupport.hasFilePermission(file, 99L, DccFileCategoryPermissionActionEnum.EDIT)).thenReturn(true);
 
         finalizationService.precheckPublishControlledFile(99L, 916L);
 
@@ -994,7 +986,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
                 .id(723L).categoryId(18L).currentActiveControlledFileId(823L)
                 .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode()).build());
         when(categoryMapper.selectById(18L)).thenReturn(category(18L, false, false));
-        when(permissionApi.hasAnyPermissions(99L, "dcc:controlled-file:approve")).thenReturn(true);
+        when(permissionSupport.hasFilePermission(file, 99L, DccFileCategoryPermissionActionEnum.EDIT)).thenReturn(true);
         doThrow(new IllegalStateException("follow-up snapshot insert failed"))
                 .when(publicationFollowupService).recordPublishedRevision(file, previousActive);
 
@@ -1012,15 +1004,14 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void precheckPublishControlledFile_readyCandidateWithoutApprovePermissionThrows() {
+    void precheckPublishControlledFile_missingActorThrowsBeforePermissionCheck() {
         DccControlledFileDO file = buildReadyToPublishCandidate(922L, 722L, 18L, 122L);
         lenient().when(controlledFileMapper.selectById(922L)).thenReturn(file);
-        lenient().when(permissionApi.hasAnyPermissions(99L, "dcc:controlled-file:approve")).thenReturn(false);
-
-        assertServiceException(() -> finalizationService.precheckPublishControlledFile(99L, 922L),
+        assertServiceException(() -> finalizationService.precheckPublishControlledFile(null, 922L),
                 CONTROLLED_FILE_PUBLISH_NOT_ALLOWED);
 
         verify(pendingActionGuard, never()).assertNoPendingBusinessAction(any());
+        org.mockito.Mockito.verifyNoInteractions(permissionSupport);
     }
 
     @Test
@@ -1034,7 +1025,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
                 .fileNumber("FI-025")
                 .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
                 .build());
-        lenient().when(permissionApi.hasAnyPermissions(99L, "dcc:controlled-file:approve")).thenReturn(true);
+        lenient().when(permissionSupport.hasFilePermission(file, 99L, DccFileCategoryPermissionActionEnum.EDIT)).thenReturn(true);
         lenient().when(categoryMapper.selectById(18L)).thenReturn(category(18L, true, true));
         lenient().when(distributionMapper.selectListByControlledFileId(925L)).thenReturn(List.of(
                 DccControlledFileDistributionDO.builder()
@@ -1108,7 +1099,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         when(controlledFileMapper.selectListByMasterId(720L)).thenReturn(List.of(active, stalePending, candidate));
         when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
         when(categoryMapper.selectById(18L)).thenReturn(category(18L, false, false));
-        when(permissionApi.hasAnyPermissions(99L, "dcc:controlled-file:approve")).thenReturn(true);
+        when(permissionSupport.hasFilePermission(candidate, 99L, DccFileCategoryPermissionActionEnum.EDIT)).thenReturn(true);
 
         finalizationService.applyApprovedPublishControlledFile(99L, 920L, "publish-B1");
 
@@ -1318,7 +1309,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
                 .currentActiveControlledFileId(824L)
                 .status(DccControlledFileMasterStatusEnum.ACTIVE_CHAIN.getCode())
                 .build());
-        when(permissionApi.hasAnyPermissions(99L, "dcc:controlled-file:approve")).thenReturn(true);
+        when(permissionSupport.hasFilePermission(staleCandidate, 99L, DccFileCategoryPermissionActionEnum.EDIT)).thenReturn(true);
 
         assertServiceException(() -> finalizationService.applyApprovedPublishControlledFile(
                 99L, 924L, "publish-stale-revision"), CONTROLLED_FILE_PUBLISH_NOT_ALLOWED);
@@ -1359,7 +1350,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         when(categoryMapper.selectById(12L)).thenReturn(category(12L, false, false));
         stubCompleteOrdinaryApprovalRoster(file);
         stubStampedArtifact(102L, 602L);
-        when(permissionApi.hasAnyPermissions(99L, "dcc:controlled-file:approve")).thenReturn(true);
+        when(permissionSupport.hasFilePermission(file, 99L, DccFileCategoryPermissionActionEnum.EDIT)).thenReturn(true);
         when(platformAdapter.nextFinalizationRetryEventKey(file))
                 .thenReturn("dcc-finalization-retry:902:attempt-1");
 
@@ -1391,7 +1382,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         when(categoryMapper.selectById(12L)).thenReturn(category(12L, false, false));
         stubCompleteOrdinaryApprovalRoster(file);
         stubStampedArtifact(102L, 602L);
-        when(permissionApi.hasAnyPermissions(99L, "dcc:controlled-file:approve")).thenReturn(true);
+        when(permissionSupport.hasFilePermission(file, 99L, DccFileCategoryPermissionActionEnum.EDIT)).thenReturn(true);
         when(platformAdapter.nextFinalizationRetryEventKey(file))
                 .thenReturn("dcc-finalization-retry:902:attempt-1",
                         "dcc-finalization-retry:902:attempt-2");
@@ -1418,17 +1409,16 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"role", "permission"})
-    void retryStamp_missingPublishAuthorizationMustNotAdvance(String missing) {
+    @org.junit.jupiter.params.provider.NullSource
+    @org.junit.jupiter.params.provider.ValueSource(longs = {99L})
+    void retryStamp_missingPublishAuthorizationMustNotAdvance(Long actor) {
         DccControlledFileDO file = buildFinalizingFile(902L, 702L, 12L, 102L);
         file.setStatus(DccControlledFileStatusEnum.FINALIZATION_FAILED.getStatus());
         when(controlledFileMapper.selectById(902L)).thenReturn(file);
-        when(permissionApi.hasAnyRoles(99L, "doc_control")).thenReturn(!"role".equals(missing));
-        if (!"role".equals(missing)) {
-            when(permissionApi.hasAnyPermissions(99L, "dcc:controlled-file:approve"))
-                    .thenReturn(!"permission".equals(missing));
+        if (actor != null) {
+            when(permissionSupport.hasFilePermission(file, actor, DccFileCategoryPermissionActionEnum.EDIT)).thenReturn(false);
         }
-        assertServiceException(() -> finalizationService.retryStamp(99L, 902L), CONTROLLED_FILE_PUBLISH_NOT_ALLOWED);
+        assertServiceException(() -> finalizationService.retryStamp(actor, 902L), CONTROLLED_FILE_PUBLISH_NOT_ALLOWED);
         verify(platformAdapter, never()).recordFinalizationRetried(any(), any(), any());
         verify(controlledFileMapper, never()).updateById(any(DccControlledFileDO.class));
     }
@@ -1568,9 +1558,21 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void releaseManualDistribution_nativeTrainingEvidenceDoesNotWaitForLegacyTrainingRows() {
+    void releaseManualDistribution_nativeTrainingEvidenceDoesNotWaitForLegacyTrainingRows() throws Exception {
         var file=distributionReady(909L); file.setNeedTraining(true); file.setTrainingRecordFileId(110L);
+        byte[] content = "confirmed training record".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var attachment = cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileAttachmentDO.builder()
+                .controlledFileId(909L).storageFileId(110L).attachmentPurpose("TRAINING_RECORD")
+                .applicationProcessInstanceId(file.getProcessInstanceId()).uploadedBy(file.getRequesterId())
+                .uploadedAt(LocalDateTime.now()).originalFileName("training.pdf").contentType("application/pdf")
+                .fileSize((long) content.length).fileSha256(cn.hutool.crypto.digest.DigestUtil.sha256Hex(content)).build();
+        attachment.setTenantId(1L);
+        when(trainingAttachments.selectTrainingRecordForUpdate(1L, 909L, file.getProcessInstanceId())).thenReturn(attachment);
+        when(fileService.getFile(110L)).thenReturn(FileDO.builder().id(110L).configId(1L)
+                .path("dcc/training/record.pdf").name("training.pdf").type("application/pdf").size((long) content.length).build());
+        when(fileService.getFileContent(1L, "dcc/training/record.pdf")).thenReturn(content);
         finalizationService.releaseManualDistribution(99L,909L);
+        verify(fileService).getFileContent(1L, "dcc/training/record.pdf");
         verify(trainingMapper,never()).selectListByControlledFileId(909L);
         verify(bpmTaskService,never()).triggerTask(anyString(),anyString());
     }
@@ -1603,7 +1605,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         file.setEffectiveDate(java.time.LocalDate.now());
         file.setDistributionPayloadHash("a".repeat(64));
         when(controlledFileMapper.selectById(id)).thenReturn(file);
-        when(permissionSupport.hasCategoryPermission(17L,99L,DccFileCategoryPermissionActionEnum.DISTRIBUTE)).thenReturn(true);
+        when(permissionSupport.hasFilePermission(file,99L,DccFileCategoryPermissionActionEnum.DISTRIBUTE)).thenReturn(true);
         when(categoryMapper.selectById(17L)).thenReturn(category(17L,true,false));
         when(distributionMapper.selectListByControlledFileId(id)).thenReturn(List.of(DccControlledFileDistributionDO.builder()
                 .id(id+1000).controlledFileId(id).departmentId(31L).distributionMedium("PUBLIC_FOLDER").build()));
@@ -1621,7 +1623,7 @@ class DccControlledFileFinalizationServiceImplTest extends BaseMockitoUnitTest {
         file.setControlledTime(LocalDateTime.now());
         file.setActivatedTime(LocalDateTime.now());
         when(controlledFileMapper.selectById(930L)).thenReturn(file);
-        when(permissionSupport.hasCategoryPermission(17L,99L,DccFileCategoryPermissionActionEnum.DISTRIBUTE)).thenReturn(true);
+        when(permissionSupport.hasFilePermission(file,99L,DccFileCategoryPermissionActionEnum.DISTRIBUTE)).thenReturn(true);
         org.mockito.Mockito.lenient().when(categoryMapper.selectById(17L)).thenReturn(category(17L,true,false));
         org.mockito.Mockito.lenient().when(distributionRuleMapper.selectList(any(SFunction.class),eq(17L))).thenReturn(List.of(
                 DccFileCategoryDistributionRuleDO.builder().categoryId(17L).departmentId(31L).active(true)

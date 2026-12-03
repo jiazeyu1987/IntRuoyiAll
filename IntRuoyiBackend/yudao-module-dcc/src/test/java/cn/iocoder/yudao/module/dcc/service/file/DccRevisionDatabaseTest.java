@@ -513,6 +513,64 @@ class DccRevisionDatabaseTest extends BaseDbUnitTest {
         assertEquals(99L, fileMapper.selectById(21L).getCheckedOutBy());
         verify(sourceOwnershipService, never()).prepareSubmissionSource(anyLong(), anyBoolean());
     }
+    private void rejectedInitialUpload() {
+        reserve();
+        jdbc.update("UPDATE dcc_controlled_file_master SET latest_controlled_file_id=NULL,current_active_controlled_file_id=NULL WHERE id=10");
+        jdbc.update("UPDATE dcc_controlled_file SET change_type='NEW',controlled_time=NULL,activated_time=NULL WHERE master_id=10");
+        jdbc.update("UPDATE dcc_controlled_file SET status='REJECTED' WHERE id=20");
+        jdbc.update("UPDATE dcc_controlled_file SET status='WORKING',process_instance_id=NULL WHERE id=21");
+    }
+
+    @Test void historicalRejectedUploadReleasesNameAtUploadPreflightAndKeepsItsDraftAndHistory() {
+        rejectedInitialUpload();
+        assertNull(claimService.preflightNewSourceName(99L,2L,5L,6L,"SOP.pdf","new-session","a".repeat(64)));
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_name_claim WHERE deleted=0",Integer.class));
+        assertEquals(0,jdbc.queryForObject("SELECT active FROM dcc_source_name_reservation WHERE tenant_id=1 AND source_original_file_name='SOP.pdf'",Integer.class));
+        assertEquals("REJECTED",fileMapper.selectById(20L).getStatus());
+        assertEquals("WORKING",fileMapper.selectById(21L).getStatus());
+        assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file",Integer.class));
+        assertFalse(claimService.releaseRejectedNewUpload(1L,10L));
+    }
+
+    @Test void finalReservationAlsoReclaimsHistoricalRejectedNameAndBlocksTheOldDraftFromResubmitting() {
+        rejectedInitialUpload(); additionalMaster(101L);
+        claimService.claimIdentity(1L,"SOP.pdf",101L,6L,"SOP-001",101L);
+        assertEquals(101L,jdbc.queryForObject("SELECT master_id FROM dcc_controlled_file_name_claim WHERE deleted=0",Long.class));
+        assertThrows(RuntimeException.class,()->claimService.claimExistingVersion(1L,"SOP.pdf",5L,6L,"SOP-001",10L,21L));
+        assertEquals(101L,jdbc.queryForObject("SELECT modern_master_id FROM dcc_source_name_reservation WHERE active=1",Long.class));
+    }
+
+    @Test void rejectedDraftCanReacquireItsNameBeforeAnyoneElseClaimsIt() {
+        rejectedInitialUpload();
+        assertTrue(claimService.releaseRejectedNewUpload(1L,10L));
+        claimService.claimExistingVersion(1L,"SOP.pdf",5L,6L,"SOP-001",10L,21L);
+        assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_name_claim WHERE deleted=0",Integer.class));
+        assertEquals(10L,jdbc.queryForObject("SELECT modern_master_id FROM dcc_source_name_reservation WHERE active=1",Long.class));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"controlled", "activated", "pending", "revision", "baseline", "notRejected"})
+    void rejectionDoesNotReleaseControlledOrInFlightOrNeverRejectedChains(String condition) {
+        rejectedInitialUpload();
+        switch(condition) {
+            case "controlled" -> jdbc.update("UPDATE dcc_controlled_file SET controlled_time=CURRENT_TIMESTAMP WHERE id=20");
+            case "activated" -> jdbc.update("UPDATE dcc_controlled_file SET activated_time=CURRENT_TIMESTAMP WHERE id=20");
+            case "pending" -> jdbc.update("UPDATE dcc_controlled_file SET status='PENDING_APPROVAL' WHERE id=21");
+            case "revision" -> jdbc.update("UPDATE dcc_controlled_file SET change_type='REVISION' WHERE id=20");
+            case "baseline" -> jdbc.update("UPDATE dcc_controlled_file_master SET latest_controlled_file_id=20 WHERE id=10");
+            case "notRejected" -> jdbc.update("UPDATE dcc_controlled_file SET status='WITHDRAWN' WHERE id=20");
+        }
+        assertFalse(claimService.releaseRejectedNewUpload(1L,10L));
+        assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_name_claim WHERE deleted=0",Integer.class));
+        assertEquals(1,jdbc.queryForObject("SELECT active FROM dcc_source_name_reservation WHERE tenant_id=1 AND source_original_file_name='SOP.pdf'",Integer.class));
+    }
+
+    @Test void concurrentReuploadOfRejectedNameStillHasOnlyOneOwner() throws Exception {
+        rejectedInitialUpload(); additionalMaster(101L); additionalMaster(102L);
+        assertEquals(1,race(i -> { claimService.claimIdentity(1L,"SOP.pdf",(long)i,6L,"SOP-001",(long)i); return true; }));
+        assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_name_claim WHERE deleted=0",Integer.class));
+    }
+
     @Test void concurrentSameNameHasOneOwner() throws Exception {
         additionalMaster(101L); additionalMaster(102L);
         assertEquals(1,race(i -> { claimService.claimIdentity(1L,"SOP.pdf",(long)i,6L,"SOP-001",(long)i); return true; }));
@@ -585,7 +643,11 @@ class DccRevisionDatabaseTest extends BaseDbUnitTest {
     @Test void unresolvedHistoricalSourceIdentityBlocksNewClaims() {
         additionalMaster(11L);
         jdbc.update("INSERT INTO dcc_controlled_file_name_claim(tenant_id,master_id,normalized_name) VALUES(1,10,'legacy-template')");
-        assertThrows(IllegalStateException.class, () -> claimService.claimIdentity(1L,"SOP.pdf",5L,6L,"SOP-001",11L));
+        cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertServiceException(
+                () -> claimService.claimIdentity(1L,"SOP.pdf",5L,6L,"SOP-001",11L),
+                cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_HISTORICAL_SOURCE_VERIFICATION_REQUIRED);
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_name_claim WHERE deleted=0", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_name_claim WHERE master_id=11", Integer.class));
     }
     @Test void wrongTenantCannotReserveOrReleaseIdentity() {
         assertThrows(IllegalArgumentException.class, () -> claimService.claimIdentity(2L,"SOP.pdf",5L,6L,"SOP-001",10L));

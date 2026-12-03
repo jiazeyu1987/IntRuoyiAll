@@ -46,8 +46,8 @@ public class DccControlledFileNameClaimService {
             throw exception(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_RETAINED_NUMBER_EXISTS);
     }
 
-    /** Read-only early gate. A bound ticket may replay only its exact own unsent NEW draft. */
-    @Transactional(readOnly=true)
+    /** Also releases reservations left by rejected, never-controlled uploads before this rule existed. */
+    @Transactional(rollbackFor=Exception.class)
     public cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketCreated preflightNewSourceName(Long userId,Long categoryId,
             Long projectId,Long leafId,String originalName,String scopedSessionId,String bodySha256) {
         Long tenant=TenantContextHolder.getRequiredTenantId();
@@ -61,6 +61,10 @@ public class DccControlledFileNameClaimService {
         if(reservation!=null && Integer.valueOf(1).equals(reservation.getActive()) && "LEGACY_GROUP".equals(reservation.getReservationKind()))
             throw exception(CONTROLLED_FILE_NAME_EXISTS);
         var occupied=claimMapper.selectActiveByName(tenant,originalName);
+        if (occupied != null && releaseRejectedNewUpload(tenant, occupied.getMasterId())) {
+            reservation=reservationMapper.readName(tenant,originalName.getBytes(StandardCharsets.UTF_8));
+            occupied=claimMapper.selectActiveByName(tenant,originalName);
+        }
         if(occupied==null) {
             if(reservation!=null && Integer.valueOf(1).equals(reservation.getActive()))throw new IllegalStateException("active name reservation has no modern claim");
             return null;
@@ -174,6 +178,9 @@ public class DccControlledFileNameClaimService {
                 || !Objects.equals(number, master.getNormalizedFileNumber())) {
             throw new IllegalArgumentException("reservation identity must match the locked formal master");
         }
+        var previousOwner = claimMapper.selectActiveByName(tenantId, fileName);
+        if (previousOwner != null && !masterId.equals(previousOwner.getMasterId()))
+            releaseRejectedNewUpload(tenantId, previousOwner.getMasterId());
         var numbered = claimMapper.selectActiveByNumber(tenantId, projectId, leafId, number.getBytes(StandardCharsets.UTF_8));
         if (context.intent()==DccNameReservationContext.Intent.NEW_LOGICAL_FILE
                 && (!claimMapper.lockRetainedNumberOwners(tenantId,number.getBytes(StandardCharsets.UTF_8),masterId).isEmpty()
@@ -263,6 +270,36 @@ public class DccControlledFileNameClaimService {
 
     public void release(Long tenantId, Long masterId) {
         throw new IllegalStateException("immediate name release is forbidden; use retainObsoleteIdentity/releaseExpiredIdentity");
+    }
+
+    /** Rejection releases only a NEW chain that has never reached document control. History stays intact. */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean releaseRejectedNewUpload(Long tenantId, Long masterId) {
+        var master = lockMaster(tenantId, masterId);
+        if (master.getLatestControlledFileId() != null || master.getCurrentActiveControlledFileId() != null)
+            return false;
+        var chain = Objects.requireNonNull(fileMapper.selectListByMasterIdForUpdate(masterId));
+        if (chain.isEmpty() || chain.stream().noneMatch(f -> "REJECTED".equals(f.getStatus()))
+                || chain.stream().anyMatch(f -> !Objects.equals(tenantId, f.getTenantId())
+                    || !Objects.equals(masterId, f.getMasterId()) || !"NEW".equals(f.getChangeType())
+                    || f.getControlledTime() != null || f.getActivatedTime() != null
+                    || !Set.of("REJECTED", "WITHDRAWN", "WORKING").contains(f.getStatus())
+                    || "WORKING".equals(f.getStatus()) && StrUtil.isNotBlank(f.getProcessInstanceId())))
+            return false;
+        if (reservationMapper.rawLegacyClaimCount(tenantId, masterId) != 0) return false;
+        var reservations = reservationMapper.lockModernNames(tenantId, masterId);
+        if (reservations.isEmpty()) return false;
+        for (var row : reservations) {
+            var claim = claimMapper.selectActiveByName(tenantId, row.getSourceOriginalFileName());
+            if (claim == null || !Objects.equals(masterId, claim.getMasterId())
+                    || !Objects.equals(row.getModernClaimId(), claim.getId())
+                    || claim.getObsoleteTime() != null || claim.getRetainUntil() != null)
+                throw new IllegalStateException("rejected upload name reservation identity changed");
+        }
+        if (claimMapper.releaseByMasterId(tenantId, masterId) != reservations.size()
+                || reservationMapper.releaseModern(tenantId, masterId, LocalDateTime.now()) != reservations.size())
+            throw new IllegalStateException("rejected upload name release failed");
+        return true;
     }
 
     /** A calls in the obsolete transaction with an explicitly approved retention deadline. */

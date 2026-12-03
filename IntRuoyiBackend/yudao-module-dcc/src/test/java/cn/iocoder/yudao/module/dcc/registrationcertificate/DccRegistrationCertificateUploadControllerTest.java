@@ -1,6 +1,10 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate;
 
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
+import cn.iocoder.yudao.framework.common.pojo.PageParam;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.module.dcc.controller.admin.projectcode.vo.DccProjectCodePageReqVO;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.upload.DccRegistrationCertificateUploadController;
@@ -16,6 +20,9 @@ import cn.iocoder.yudao.module.dcc.service.projectcode.DccProjectCodeService;
 import cn.iocoder.yudao.module.mdm.api.enterprise.dto.MdmEnterpriseRespDTO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -38,6 +45,44 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class DccRegistrationCertificateUploadControllerTest {
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"  ", " PROJECT "})
+    void projectCandidatesIncludeMatchesBeyondFirstTwenty(String keyword) {
+        var uploadService = mock(DccRegistrationCertificateUploadService.class);
+        var projectService = mock(DccProjectCodeService.class);
+        var controller = new DccRegistrationCertificateUploadController(uploadService,
+                mock(DccRegistrationCertificateApprovalService.class), projectService);
+        var projects = java.util.stream.LongStream.rangeClosed(1, 25).mapToObj(id -> {
+            var project = new DccProjectCodeDO();
+            project.setId(id);
+            project.setProjectCode("PROJECT-" + id);
+            project.setProjectName("项目" + id);
+            return project;
+        }).toList();
+        when(projectService.getProjectCodePage(any(DccProjectCodePageReqVO.class))).thenAnswer(invocation -> {
+            DccProjectCodePageReqVO query = invocation.getArgument(0);
+            assertEquals("ENABLE", query.getStatus());
+            assertEquals(keyword == null || keyword.isBlank() ? null : keyword.trim(), query.getKeyword());
+            var rows = PageParam.PAGE_SIZE_NONE.equals(query.getPageSize())
+                    ? projects : projects.subList(0, Math.min(query.getPageSize(), projects.size()));
+            return new PageResult<>(rows, (long) projects.size());
+        });
+        when(uploadService.rejectedCertificateId(11L, 22L, null)).thenReturn(null);
+        when(uploadService.candidateBinding(11L, 25L, null)).thenReturn(
+                java.util.Map.of("disabled", true, "bindingMessage", "尚未绑定有效DCC产品"));
+
+        TenantContextHolder.setTenantId(11L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(22L);
+            var result = controller.listProjectCodes(keyword, null, null).getData();
+            assertEquals(25, result.size());
+            assertEquals("PROJECT-25", result.get(24).get("projectCode"));
+            assertEquals(true, result.get(24).get("disabled"));
+            assertEquals("尚未绑定有效DCC产品", result.get(24).get("bindingMessage"));
+        }
+    }
 
     @Test
     void projectProductUsesCurrentUserTenantAndExistingUploadPermission() throws Exception {

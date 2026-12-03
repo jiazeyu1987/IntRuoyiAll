@@ -5,6 +5,8 @@ import java.time.LocalDateTime;
 import java.util.List;
 @Mapper
 public interface DccSourceNameReservationMapper {
+    @Select("SELECT * FROM dcc_source_name_reservation WHERE tenant_id=#{tenant} AND modern_master_id=#{master} AND reservation_kind='MODERN' AND active=1 ORDER BY source_name_key FOR UPDATE")
+    List<DccSourceNameReservationDO> lockModernNames(@Param("tenant") Long tenant,@Param("master") Long master);
     @Select("SELECT * FROM dcc_source_name_reservation WHERE tenant_id=#{tenant} AND source_name_key=#{key} FOR UPDATE")
     DccSourceNameReservationDO lockName(@Param("tenant") Long tenant,@Param("key") byte[] key);
     @Select("SELECT * FROM dcc_source_name_reservation WHERE tenant_id=#{tenant} AND source_name_key=#{key}")

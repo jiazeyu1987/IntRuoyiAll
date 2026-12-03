@@ -6,6 +6,7 @@ import org.apache.pdfbox.rendering.PDFRenderer;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 
@@ -14,8 +15,6 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -138,11 +137,9 @@ class DccImageTextPdfConverterTest {
     }
 
     private static Resource requiredTestFont() {
-        // Root supplies a local existing font explicitly; no repository font or platform default is assumed.
-        String path = System.getProperty("dcc.r06.test-font");
-        assertNotNull(path, "Pass -Ddcc.r06.test-font=<existing embeddable CJK TTF>; no implicit OS font fallback");
-        assertTrue(Files.isReadable(Path.of(path)), "Configured CJK test font is unreadable");
-        return new FileSystemResource(path);
+        var font = new ClassPathResource("fonts/LXGWWenKai-Regular.ttf");
+        assertTrue(font.isReadable(), "The bundled CJK test font must be readable");
+        return font;
     }
 
     private static byte[] png() throws IOException {

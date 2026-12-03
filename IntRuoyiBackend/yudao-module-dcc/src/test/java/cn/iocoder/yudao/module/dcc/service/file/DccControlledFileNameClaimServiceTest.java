@@ -32,6 +32,7 @@ class DccControlledFileNameClaimServiceTest extends BaseMockitoUnitTest {
     @Mock
     private DccControlledFileNameClaimMapper claimMapper;
     @Mock private DccControlledFileMasterMapper masterMapper;
+    @Mock private cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper fileMapper;
 
     @BeforeEach void tenant() {
         TenantContextHolder.setTenantId(1L);

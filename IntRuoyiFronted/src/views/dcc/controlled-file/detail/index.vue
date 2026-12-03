@@ -5,6 +5,11 @@
     <el-alert data-testid="dcc-detail-read-error" :title="accessExplanationError"
       type="error" :closable="false" show-icon />
   </ContentWrap>
+  <ContentWrap v-else-if="!fileDetail || !isWorkingBrowserDetailCurrent"
+    class="dcc-detail-surface" data-testid="dcc-detail-loading" aria-busy="true">
+    <p role="status">正在加载受控文件详情，请稍候。</p>
+    <el-skeleton :rows="6" animated />
+  </ContentWrap>
   <ContentWrap class="dcc-detail-surface" v-else-if="viewerMode">
     <div class="detail-viewer-page">
       <div class="detail-viewer-page__toolbar">
@@ -46,7 +51,7 @@
           :primary-bpm-round="applicationRoundSelection.primaryBpmRound" :context-key="applicationRoundContextKey"
           :context-error="applicationRoundSelection.blockedReason" :lock-primary-round="applicationRoundSelection.lockPrimaryRound" show-node-records
           @selection-change="onApplicationSelectionChange" />
-        <template v-if="applicationViewMode && !fileChangesLocked && fileDetail.status === 'WITHDRAWN' && isCurrentFileRequester && fileDetail.canEditFile === true && !fileDetail.supersededByFileId">
+        <template v-if="applicationViewMode && !fileChangesLocked && (fileDetail.status === 'WITHDRAWN' || rejectedUploadRestartOnly) && isCurrentFileRequester && fileDetail.canEditFile === true && !fileDetail.supersededByFileId">
           <el-button v-if="fileDetail.changeType !== 'REVISION'" type="primary"
             :loading="applicationRestartLoading" @click="restartCurrentApplication()">修改并重新发起上传申请</el-button>
           <template v-else>
@@ -135,7 +140,51 @@
         :file="fileDetail" initial-open :initial-intent="controlledRevisionIntent"
         @submitted="controlledRevisionVisible = false; handleApplicationSubmitted($event)" @prepare-body="prepareApplicationBody" />
     </el-dialog>
-    <div class="dcc-detail-layout" :class="{ 'dcc-review-layout': isApprovalUploadHandlingPage }">
+    <DetailApplicationPanel v-if="isRejectedUploadApplicationPage && fileDetail" :key="`restart-upload-${fileDetail.id}`"
+      :file="fileDetail" initial-open restart-upload @submitted="handleApplicationSubmitted">
+      <template #restart-scope="{ attributes }">
+        <dl class="restart-upload-fields">
+          <div><dt>目标范围</dt><dd>{{ attributes.libraryScope === 'QMS' ? 'QMS 文件' : attributes.libraryScope === 'GENERAL' ? '通用文件' : '项目' }}</dd></div>
+          <div><dt>DCC 项目</dt><dd>{{ currentDccProjectCodeText }}</dd></div>
+          <div><dt>项目文件夹</dt><dd>{{ fileDetail.projectFolderName || '未记录' }}</dd></div>
+        </dl>
+      </template>
+      <template #restart-information="{ busy }">
+        <dl class="restart-upload-fields">
+          <div><dt>文件名称</dt><dd>{{ fileDetail.fileName || fileDetail.title }}</dd></div>
+          <div><dt>文件类型</dt><dd>{{ [fileDetail.fileTypeLevel1, fileDetail.fileTypeLevel2, fileDetail.fileTypeLevel3, fileDetail.fileTypeLevel4, fileDetail.fileTypeLevel5].filter(Boolean).join(' / ') || '未记录' }}</dd></div>
+          <div><dt>文件类别</dt><dd>{{ categoryNameMap.get(fileDetail.categoryId) || '未记录' }}</dd></div>
+          <div><dt>文件编号</dt><dd>{{ fileDetail.fileNumber || '未记录' }}</dd></div>
+          <div><dt>初始版本号</dt><dd>{{ getDccVersionDisplayText(fileDetail.versionNo) }}</dd></div>
+          <div><dt>产品编号</dt><dd><ProductCodeLink :code="fileDetail.productCode" empty-text="未记录" /> {{ fileDetail.productName }}</dd></div>
+          <div><dt>登记说明</dt><dd class="whitespace-pre-wrap">{{ fileDetail.remark || '无' }}</dd></div>
+        </dl>
+        <el-button v-if="canEditMetadata" link type="primary" :disabled="busy" @click="openMetadataDialog">修改基础信息</el-button>
+      </template>
+      <template #restart-preview>
+        <el-alert v-if="detailBodyPreviewState.error" :title="detailBodyPreviewState.error" type="error" :closable="false" />
+        <ReviewDocumentPreview :controlled-file-id="controlledFileId" :source="detailBodyPreviewState.source"
+          :file="fileDetail" :context="detailBodyPreviewState.context" :context-error="detailBodyPreviewState.error" />
+      </template>
+      <template #restart-history="{ source }">
+        <DetailApplicationHistory v-if="source" :key="String(source.id)" :file-id="source.id"
+          :expected-version-no="source.versionNo" :primary-application-type="'UPLOAD'" :primary-bpm-round="source.processInstanceId"
+          :read-authority="readDetailAuthority" :context-key="`restart-source-${fileDetail.id}-${source.id}`" lock-primary-round show-node-records />
+      </template>
+      <template #restart-relations>
+        <DetailRelationsPanel v-if="fileDetail.masterId && fileDetail.dccProjectCodeId" :key="String(fileDetail.id)"
+          :file="fileDetail" :read-authority="readDetailAuthority" :body-read-context="detailBodyPreviewState.context" :allow-edit="false" />
+      </template>
+    </DetailApplicationPanel>
+    <ContentWrap v-if="restartUploadEntryRequested && !isRejectedUploadApplicationPage" class="dcc-detail-surface">
+      <h1 class="text-24px font-700">受控文件提交</h1>
+      <el-alert :title="restartUploadEntryBlocker" type="warning" :closable="false" show-icon />
+      <p>原申请及驳回记录保留。请从原申请进入重新发起，系统会核对并打开本次申请工作稿。</p>
+      <el-button v-if="canOpenRejectedUploadRestart" type="primary" :loading="applicationRestartLoading"
+        @click="restartCurrentApplication()">打开本次重新申请</el-button>
+      <el-button @click="router.back()">返回</el-button>
+    </ContentWrap>
+    <div v-if="!isRejectedUploadApplicationPage && !restartUploadEntryRequested" class="dcc-detail-layout" :class="{ 'dcc-review-layout': isApprovalUploadHandlingPage }">
     <template v-if="!useControlledDetailLayout">
 
     <ContentWrap class="dcc-detail-surface">
@@ -550,14 +599,14 @@
         <el-descriptions-item label="申请详情"><el-button link type="primary" @click="openHistoryDetail(application.id)">查看本次变更及审批进度</el-button></el-descriptions-item>
       </el-descriptions>
     </ContentWrap>
-    <ContentWrap v-if="fileDetail?.canEditFile === true && !fileChangesLocked && showDetailManagementActions && isCurrentFileRequester && ['REJECTED', 'WITHDRAWN'].includes(fileDetail.status) && checkPermi(['dcc:controlled-file:submit', 'dcc:controlled-file:edit']) && ['dcc-controlled-file-upload', 'dcc-controlled-file-revision'].includes(fileDetail.processDefinitionKey || '')">
+    <ContentWrap v-if="fileDetail?.canEditFile === true && !fileChangesLocked && showDetailManagementActions && isCurrentFileRequester && (rejectedUploadRestartOnly || ['REJECTED', 'WITHDRAWN'].includes(fileDetail.status)) && checkPermi(['dcc:controlled-file:submit', 'dcc:controlled-file:edit']) && (rejectedUploadRestartOnly || ['dcc-controlled-file-upload', 'dcc-controlled-file-revision'].includes(fileDetail.processDefinitionKey || ''))">
       <p>原申请及签名保留。重新发起将带出上次填写的信息、正文和附件，可直接核对后提交。</p>
       <template v-if="fileDetail.changeType === 'REVISION'">
         <el-button type="primary" :loading="applicationRestartLoading" @click="restartCurrentApplication('PARTIAL')">发起局部变更</el-button>
         <el-button type="primary" :loading="applicationRestartLoading" @click="restartCurrentApplication('REPLACEMENT')">发起换版变更</el-button>
         <el-button v-if="fileDetail.revisionSourceControlledFileId" @click="openRestartObsolete">发起作废</el-button>
       </template>
-      <el-button v-else type="primary" :loading="applicationRestartLoading" @click="restartCurrentApplication()">重新发起上传申请</el-button>
+      <el-button v-else type="primary" :loading="applicationRestartLoading" @click="restartCurrentApplication()">重新发起本次申请</el-button>
     </ContentWrap>
     <DetailApplicationPanel
       v-if="fileDetail && !pendingRevisions.length && showDetailManagementActions && !isExternalReviewProcess && checkPermi(['dcc:controlled-file:submit', 'dcc:controlled-file:edit']) && canPrepareFileApplication"
@@ -612,7 +661,7 @@
       :read-authority="readDetailAuthority"
       :application-selection="relationApplicationSelection"
       :body-read-context="detailReadSelectionState.selection?.bodyReadContext || (detailBodyPreviewState.context?.intent !== 'DAILY' ? detailBodyPreviewState.context : undefined)"
-      :allow-edit="showDetailManagementActions && !fileChangesLocked && !isExternalReviewProcess" />
+      :allow-edit="showDetailManagementActions && !rejectedUploadRestartOnly && !fileChangesLocked && !isExternalReviewProcess" />
     <ContentWrap v-else-if="isApprovalUploadHandlingPage" class="dcc-detail-surface">
       <p class="font-600">关联文件</p>
       <p>暂无关联文件</p>
@@ -3812,9 +3861,16 @@ const showSignatureTraceSections = computed(
 )
 const canRetryStampPermission = computed(() => checkPermi(['dcc:controlled-file:stamp:retry']))
 const fileChangesLocked = computed(() => fileDetail.value?.checkedOut === true)
+const rejectedUploadRestartOnly = computed(() => {
+  const file = fileDetail.value
+  if (!file?.rejectedUploadApplicationId) return false
+  const preparedDraft = file.status === 'WORKING' && route.query.restartApplication === '1'
+    && String(file.predecessorControlledFileId) === String(file.rejectedUploadApplicationId)
+  return !preparedDraft
+})
 const canEditMetadata = computed(
   () => !viewerMode.value && (showDetailManagementActions.value || useControlledDetailLayout.value) && !fileChangesLocked.value
-    && hasMetadataEditorRole(userStore.getRoles) && fileDetail.value?.canEditFile === true && hasDccControlledFileActionProjection(fileDetail.value)
+    && !rejectedUploadRestartOnly.value && hasMetadataEditorRole(userStore.getRoles) && fileDetail.value?.canEditFile === true && hasDccControlledFileActionProjection(fileDetail.value)
 )
 const currentApprovalApplicationType = computed(() => {
   const scope = approvalProgressScope.value
@@ -5784,8 +5840,38 @@ const openWorkingFileInBrowser = () => {
 
 const openReturnedApplicantReworkInBrowser = () => openWorkingFileInBrowser()
 
-const canPrepareFileApplication = computed(() => !fileChangesLocked.value && fileDetail.value?.canEditFile === true
+const canPrepareFileApplication = computed(() => !rejectedUploadRestartOnly.value && !fileChangesLocked.value && fileDetail.value?.canEditFile === true
   && ['WORKING', 'ACTIVE', 'CONTROLLED_PENDING_EFFECTIVE'].includes(fileDetail.value.status))
+const isRejectedUploadApplicationPage = computed(() => {
+  const file = fileDetail.value
+  return route.query.management === '1' && route.query.restartApplication === '1'
+    && file?.status === 'WORKING' && file.changeType === 'NEW' && Boolean(file.rejectedUploadApplicationId)
+    && String(file.predecessorControlledFileId) === String(file.rejectedUploadApplicationId)
+    && isWorkingBrowserDetailCurrent.value && isCurrentFileRequester.value && !pendingRevisions.value.length
+    && showDetailManagementActions.value && !isExternalReviewProcess.value && canPrepareFileApplication.value
+    && checkPermi(['dcc:controlled-file:submit', 'dcc:controlled-file:edit'])
+})
+const restartUploadEntryRequested = computed(() => route.query.management === '1' && route.query.restartApplication === '1'
+  && !route.query.revisionIntent && (!fileDetail.value || fileDetail.value.changeType === 'NEW'))
+const restartUploadEntryBlocker = computed(() => {
+  const file = fileDetail.value
+  if (accessExplanationError.value) return accessExplanationError.value
+  if (!file || !isWorkingBrowserDetailCurrent.value) return '正在核对本次申请文件，请稍候。'
+  if (!file.rejectedUploadApplicationId) return '当前文件未返回原驳回申请身份，无法打开重新申请表单。请从受控浏览的“重新发起本次申请”入口进入。'
+  if (file.status !== 'WORKING' || String(file.predecessorControlledFileId) !== String(file.rejectedUploadApplicationId))
+    return '当前打开的是原申请或原送审正文，不是驳回后生成的重新申请工作稿。'
+  if (!isCurrentFileRequester.value) return '仅原申请人可填写并重新提交本次申请。'
+  if (file.canEditFile !== true || !checkPermi(['dcc:controlled-file:submit', 'dcc:controlled-file:edit']))
+    return '当前账号缺少本文件编辑或提交权限，不能重新申请。'
+  if (fileChangesLocked.value) return '文件已检出，请先处理检出状态，再重新申请。'
+  if (pendingRevisions.value.length) return '已有变更申请正在办理，请先核对正在办理的申请。'
+  return '当前文件不满足重新申请条件，请返回原申请核对状态。'
+})
+const canOpenRejectedUploadRestart = computed(() => Boolean(fileDetail.value?.rejectedUploadApplicationId)
+  && rejectedUploadRestartOnly.value && isWorkingBrowserDetailCurrent.value && isCurrentFileRequester.value
+  && fileDetail.value?.canEditFile === true && !fileChangesLocked.value && !pendingRevisions.value.length
+  && showDetailManagementActions.value && !isExternalReviewProcess.value
+  && checkPermi(['dcc:controlled-file:submit', 'dcc:controlled-file:edit']))
 const applicationRestartLoading = ref(false)
 const restartCurrentApplication = async (intent?: RevisionIntent) => {
   if (fileChangesLocked.value) { message.warning('文件已检出，请先检入或撤销检出后再办理变更'); return }
@@ -5797,7 +5883,7 @@ const restartCurrentApplication = async (intent?: RevisionIntent) => {
   if (!file || applicationRestartLoading.value || !ensureCurrentDetailContext()) return
   applicationRestartLoading.value = true
   try {
-    const id = await prepareControlledFileApplicationRestart(file.id)
+    const id = await prepareControlledFileApplicationRestart(file.rejectedUploadApplicationId ?? file.id)
     await router.push({ path: `/dcc/controlled-file/detail/${id}`, query: {
       management: '1', restartApplication: '1', ...(intent ? { revisionIntent: intent } : {})
     } })
@@ -8060,6 +8146,10 @@ const listColumnFilterDefinitions4 = computed<ListColumnFilterDefinition[]>(() =
 </script>
 
 <style scoped>
+.restart-upload-fields { margin: 0 0 12px; font-size: 14px; }
+.restart-upload-fields > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 12px; margin-bottom: 12px; align-items: baseline; }
+.restart-upload-fields dt { text-align: right; color: var(--el-text-color-regular); }
+.restart-upload-fields dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .approval-file-overview-scroll { overflow-x: auto; }
 .approval-file-overview { min-width: 900px; }
 .approval-file-overview :deep(.el-descriptions__table) { table-layout: fixed; }

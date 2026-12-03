@@ -416,6 +416,13 @@
           <el-table-column v-if="isDccBrowserColumnVisible('operation')" label="操作" prop="operation" align="center" :min-width="getDccBrowserColumnMinWidthString('operation', 240)">
             <template #default="{ row }">
               <div class="browser-row-actions">
+                <template v-if="isRejectedUpload(getSelectedVersion(row))">
+                  <el-button v-if="canRestartRejectedUpload(getSelectedVersion(row))"
+                    link type="primary" :loading="applicationRestartLoadingId === getSelectedVersion(row).id"
+                    @click="restartRejectedUpload(getSelectedVersion(row))">重新发起本次申请</el-button>
+                  <span v-else>仅申请人可重新发起本次申请</span>
+                </template>
+                <template v-else>
                 <el-tag
                   v-if="getSelectedVersion(row).checkedOutBy"
                   type="warning"
@@ -479,6 +486,7 @@
                 >
                   {{ getBrowserRowActionBlockReason(row) || '暂无可用操作' }}
                 </span>
+                </template>
               </div>
             </template>
           </el-table-column>
@@ -1056,6 +1064,7 @@ import {
   confirmControlledFileMetadataImport,
   confirmControlledFileRecognitionMigrationImport,
   checkoutControlledFile,
+  prepareControlledFileApplicationRestart,
   checkinControlledFile,
   cancelCheckoutControlledFile,
   cleanupControlledFileUploadTicket,
@@ -1579,6 +1588,7 @@ const buildCurrentVersionOption = (row: ControlledFileVO): ControlledFileBrowser
   fileNumber: row.fileNumber || '',
   versionNo: row.versionNo,
   changeType: row.changeType,
+  rejectedUploadApplicationId: row.rejectedUploadApplicationId,
   controlledTime: row.controlledTime,
   revisionBaseActiveControlledFileId: row.revisionBaseActiveControlledFileId,
   status: row.status,
@@ -1781,7 +1791,30 @@ const canEditVersion = (file: ControlledFileVO | ControlledFileBrowserVersion) =
   file.canEditFile === true
 
 const canCheckoutVersion = (file: ControlledFileVO | ControlledFileBrowserVersion) =>
-  Boolean(canEditVersion(file) || isDccControlledFileActionAllowed(file, 'MAJOR_REVISION'))
+  !isRejectedUpload(file) && Boolean(canEditVersion(file) || isDccControlledFileActionAllowed(file, 'MAJOR_REVISION'))
+
+const isRejectedUpload = (file: ControlledFileVO | ControlledFileBrowserVersion) =>
+  file.rejectedUploadApplicationId != null || (file.status === 'REJECTED' && file.changeType === 'NEW')
+
+const canRestartRejectedUpload = (file: ControlledFileBrowserVersion) =>
+  isRejectedUpload(file) && isValidBrowserOptionId(file.id) && file.canEditFile === true
+  && String(file.requesterId) === String(userStore.getUser.id)
+  && checkPermi(['dcc:controlled-file:submit', 'dcc:controlled-file:edit'])
+
+const applicationRestartLoadingId = ref<number | string>()
+const restartRejectedUpload = async (file: ControlledFileBrowserVersion) => {
+  if (!canRestartRejectedUpload(file) || applicationRestartLoadingId.value != null) return
+  applicationRestartLoadingId.value = file.id
+  try {
+    if (isCheckedOutByCurrentUser(file)) {
+      await ElMessageBox.confirm('此版本此前已由你检出。继续将撤销这次检出，并使用原申请的正文重新发起。', '重新发起本次申请')
+      const unlocked = await cancelCheckoutControlledFile(file.id, { reason: '重新发起已驳回的上传申请' })
+      applyCheckoutProjection(unlocked)
+    }
+    const id = await prepareControlledFileApplicationRestart(file.rejectedUploadApplicationId ?? file.id)
+    openManagement(id, { restartApplication: '1' })
+  } finally { applicationRestartLoadingId.value = undefined }
+}
 
 
 
@@ -1789,6 +1822,7 @@ const canCheckoutVersion = (file: ControlledFileVO | ControlledFileBrowserVersio
 const getCheckoutActionBlockReason = (
   file: ControlledFileBrowserVersion, action: 'CHECKOUT' | 'CHECKIN' | 'CANCEL_CHECKOUT'
 ) => {
+  if (isRejectedUpload(file)) return '上传申请已驳回，只能重新发起本次申请'
   if (!isValidBrowserOptionId(file.id)) return '文件缺少有效编号，请刷新后重试'
   if (!checkPermi(['dcc:controlled-file:edit']) || !canEditVersion(file)) {
     return '当前账号没有本文件编辑权限'
@@ -3765,10 +3799,10 @@ const hasRevisionBaseline = (file: ControlledFileBrowserVersion) =>
     || (file.status === 'WORKING' && file.revisionBaseActiveControlledFileId != null)
 
 const showRevisionActions = (file: ControlledFileBrowserVersion) =>
-  file.status === 'WORKING' || getDccVersionDisplayText(file.versionNo) === '草稿' || hasRevisionBaseline(file)
+  !isRejectedUpload(file) && (file.status === 'WORKING' || getDccVersionDisplayText(file.versionNo) === '草稿' || hasRevisionBaseline(file))
 
 const canStartRevision = (file: ControlledFileBrowserVersion, _intent: 'PARTIAL' | 'REPLACEMENT') => {
-  return hasRevisionBaseline(file) && !file.checkedOutBy && !file.checkedOut
+  return !isRejectedUpload(file) && hasRevisionBaseline(file) && !file.checkedOutBy && !file.checkedOut
     && checkPermi(['dcc:controlled-file:edit']) && file.canEditFile === true
 }
 const openRevision = (file: ControlledFileBrowserVersion, intent: 'PARTIAL' | 'REPLACEMENT') => {

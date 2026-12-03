@@ -5,7 +5,7 @@
       <span>本次申请属性</span>
       <div v-if="!readonly">
         <el-button v-if="collapsible" link type="primary" :aria-expanded="expanded" @click="expanded = !expanded">{{ expanded ? '收起' : '修改' }}</el-button>
-        <el-button link type="primary" @click="restore">恢复项目默认值</el-button>
+        <el-button link type="primary" @click="restore">{{ restoreSavedDefaults ? '恢复草稿原始属性' : '恢复项目默认值' }}</el-button>
       </div>
     </div>
     <p v-if="state.actual && collapsible" class="application-attributes__summary">{{ summary }}</p>
@@ -19,7 +19,7 @@ import { ElMessageBox } from 'element-plus'
 import { getProjectDefaults } from '@/api/dcc/controlledFile/projectAttributes'
 import ProjectAttributesFields from './ProjectAttributesFields.vue'
 import { createAttributeState, loadProjectDefaults, restoreDefaults, editActual, buildSnapshot, type ApplicationType, type AttributeSnapshot, type ProjectAttributes } from './state'
-const props = defineProps<{ action: ApplicationType; savedSnapshot?: AttributeSnapshot; readonly?: boolean; collapsible?: boolean }>()
+const props = defineProps<{ action: ApplicationType; savedSnapshot?: AttributeSnapshot; readonly?: boolean; collapsible?: boolean; restoreSavedDefaults?: () => Promise<void> }>()
 const emit = defineEmits<{ change: [snapshot: AttributeSnapshot]; 'restore-defaults': [snapshot: AttributeSnapshot]; 'project-change-cancelled': [projectId?: string] }>()
 const state = reactive(createAttributeState(props.action))
 const loading = ref(false)
@@ -27,6 +27,7 @@ const expanded = ref(false)
 const summary = computed(() => {
   const actual = state.actual
   if (!actual) return ''
+  if (actual.libraryScope) return actual.libraryScope === 'QMS' ? 'QMS 文件，项目属性不适用' : '通用文件，项目属性不适用'
   const markets: Record<string, string> = { NMPA: 'NMPA 国内', CE: 'CE 欧盟', FDA: 'FDA', MADSAP: 'MDSAP', OTHER: '其他', NA: '不适用' }
   const choices: Record<string, string> = { Y: '是', N: '否', NA: '不适用' }
   return `目标市场：${actual.targetMarkets.map(value => markets[value]).join('、') || '未选择'}${actual.otherMarket ? `（${actual.otherMarket}）` : ''}｜注册人：${choices[actual.licenseHolder ?? ''] ?? '未选择'}｜生产方：${choices[actual.actualManufacturer ?? ''] ?? '未选择'}｜文件转移：${choices[actual.documentTransfer ?? ''] ?? '未选择'}${actual.transferTo ? `（${actual.transferTo}）` : ''}`
@@ -74,6 +75,7 @@ const selectProject = async (projectId: string | number, discardConfirmed = fals
 }
 const restore = async () => {
   if (props.readonly) return
+  if (props.restoreSavedDefaults) { await props.restoreSavedDefaults(); return }
   const revision = ++commandRevision
   loading.value = true
   try {

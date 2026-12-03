@@ -443,3 +443,10 @@ justauth:
 dcc:
   workflow:
     zone-id: Asia/Shanghai
+  application-execution:
+    # 本地租户 1 已部署的 V6 上传 -> 升版关系，随 local 配置加载，避免重启漏带外部文件。
+    definition-transitions:
+      - source-process-definition-id: 49065d37-c970-11f1-aae9-b082e25ec548
+        source-definition-digest: 36bc2379b56d0ada0571fccd573024fb05f951632e0963cbcd9ab1702af7b2c2
+        target-process-definition-id: 59c2e12a-c970-11f1-aae9-b082e25ec548
+        target-definition-digest: 84d039f7fab6c81159fb049637a0ff70b6eb3e57d6dfc6b47a64475e421935d5

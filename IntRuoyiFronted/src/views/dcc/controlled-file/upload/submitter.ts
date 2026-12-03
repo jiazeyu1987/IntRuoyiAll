@@ -448,7 +448,7 @@ export const resolveUploadPreviewErrorMessage = (error: unknown, fallback: strin
   const businessCode = readErrorField(readErrorField(readErrorField(error, 'response'), 'data'), 'code')
   if (businessCode === 1080000348 || businessCode === '1080000348'
     || rawMessage === '文件名称已存在，请先走作废或者升版路线') {
-    return '文件名称已被占用；受控文件及20年保留期内的作废文件继续占用原名。请引用已有文件，或在既有文件链中办理升版。'
+    return '文件名称已被其他申请或受控文件占用；20年保留期内的作废文件也继续占用原名。请核对已有申请、引用已有文件，或在既有文件链中办理升版。'
   }
   const normalized = rawMessage.toLowerCase()
   if (

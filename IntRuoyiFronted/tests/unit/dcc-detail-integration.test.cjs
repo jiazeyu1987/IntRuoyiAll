@@ -49,6 +49,10 @@ function mount(name, props, dependencies) {
   return { state: host.$.subTree.component.setupState, props: reactive, events, app }
 }
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
+const rejectedUpload = { id: '11', masterId: 100, dccProjectCodeId: 20, requesterId: 9,
+  status: 'REJECTED', changeType: 'NEW', rejectReason: '请修正部门名单', versionNo: '草稿' }
+const restartDraft = () => ({ ...clone(baseline), id: 12, status: 'WORKING', changeType: 'NEW', requesterId: 9,
+  rejectedUploadApplicationId: '11', predecessorControlledFileId: 11 })
 const baseline = { id: 10, masterId: 100, dccProjectCodeId: 20, categoryId: 30, fileTypeTaxonomyId: 40, status: 'ACTIVE', versionNo: 'A/1', title: '说明.pdf',
   canEditFile: true, attachments: [], ordinaryAttachmentManifestHash: 'a'.repeat(64) }
 const draft = { controlledFileId: '12', projectId: '20', applicationType: 'UPLOAD', defaultSource: attrs('CE'), actual: attrs('FDA'), canSubmit: true,
@@ -78,9 +82,9 @@ test('public status labels distinguish working, controlled and effective facts a
   assert.equal(lifecycle.getDccControlledFileStatusLabel('PENDING_APPLICANT_TRAINING_RECORD'), '待文件编制人上传培训记录')
   assert.equal(lifecycle.getDccControlledFileStatusLabel('READY_TO_PUBLISH'), '待受控')
 })
-function application({ file = baseline, confirm = async () => true, readDraft = async () => clone(draft), save = async () => '21', readBody = async id => ({ ...clone(baseline), id: String(id) }), readRelations = async () => [{ fileName: '正式冻结关联.pdf', versionNo: 'B/1' }] } = {}) {
+function application({ file = baseline, restartUpload = false, confirm = async () => true, readDraft = async () => clone(draft), save = async () => '21', readBody = async id => ({ ...clone(baseline), id: String(id) }), readRelations = async () => [{ fileName: '正式冻结关联.pdf', versionNo: 'B/1' }] } = {}) {
   let defaultsReads = 0; const requests = [], relationReads = []
-  const panel = mount('DetailApplicationPanel', { file: clone(file) }, {
+  const panel = mount('DetailApplicationPanel', { file: clone(file), restartUpload }, {
     'element-plus': { ElMessageBox: { confirm } }, '@/utils': { generateUUID: () => 'unique-application' },
     '@/utils/auth': { getTenantId: () => '1', getVisitTenantId: () => undefined },
     '@/api/system/dept': { getSimpleDeptList: async () => [{ id: 50, name: '质量部' }] },
@@ -107,6 +111,84 @@ function application({ file = baseline, confirm = async () => true, readDraft = 
   })
   return { ...panel, requests, relationReads, defaultsReads: () => defaultsReads }
 }
+
+test('rejected upload workbench reads the exact original rejection and submits only the inherited working draft', async () => {
+  const reads = [], panel = application({ file: restartDraft(), restartUpload: true,
+    readDraft: async () => ({ ...clone(draft), selectedSignoffDepartmentIds: ['50'] }),
+    readBody: async id => { reads.push(id); return clone(rejectedUpload) } })
+  try {
+    await panel.state.open()
+    assert.deepEqual(reads, ['11'])
+    assert.equal(panel.state.restartSource.rejectReason, '请修正部门名单')
+    panel.state.restartTab = 'relations'
+    panel.state.description = '已按驳回意见修正'
+    panel.state.restartTab = 'overview'
+    await panel.state.submitInitial()
+    assert.equal(panel.requests.length, 1)
+    assert.equal(panel.requests[0].id, 12)
+    assert.equal(panel.requests[0].payload.changeDescription, '已按驳回意见修正')
+    assert.deepEqual(panel.requests[0].payload.selectedSignoffDepartmentIds, ['50'])
+    assert.deepEqual(panel.requests[0].payload.selectedDistributionDepartmentIds, ['50'])
+    assert.deepEqual(panel.events, ['21'])
+  } finally { panel.app.unmount() }
+})
+
+test('rejected upload workbench refuses mismatched original identity and visibly reports read failure', async () => {
+  for (const source of [{ ...rejectedUpload, id: '99' }, { ...rejectedUpload, masterId: 200 },
+    { ...rejectedUpload, requesterId: 10 }, { ...rejectedUpload, status: 'ACTIVE' }, new Error('原申请读取失败')]) {
+    const panel = application({ file: restartDraft(), restartUpload: true,
+      readDraft: async () => ({ ...clone(draft), selectedSignoffDepartmentIds: ['50'] }),
+      readBody: async () => { if (source instanceof Error) throw source; return clone(source) } })
+    try {
+      await panel.state.open()
+      assert.equal(panel.state.restartSource, undefined)
+      assert.match(panel.state.restartSourceError, /不一致|读取失败/)
+      await panel.state.submitInitial()
+      assert.equal(panel.requests.length, 0)
+      assert.equal(panel.state.error, panel.state.restartSourceError)
+    } finally { panel.app.unmount() }
+  }
+})
+
+test('late original rejection response cannot overwrite a newer restart draft', async () => {
+  const pending = deferred(), panel = application({ file: restartDraft(), restartUpload: true,
+    readBody: async id => id === '11' ? pending.promise : { ...clone(rejectedUpload), id: '15', rejectReason: '最新驳回意见' } })
+  try {
+    panel.props.file = { ...restartDraft(), id: 16, predecessorControlledFileId: 15, rejectedUploadApplicationId: '15' }
+    await vue.nextTick(); await Promise.resolve()
+    pending.resolve(clone(rejectedUpload)); await Promise.resolve(); await vue.nextTick()
+    assert.equal(panel.state.restartSource.id, '15')
+    assert.equal(panel.state.restartSource.rejectReason, '最新驳回意见')
+    assert.equal(panel.state.restartSourceError, '')
+  } finally { panel.app.unmount() }
+})
+
+test('restart workbench entry retains applicant, permission, working-copy and current-context gates', () => {
+  const source = read('src/views/dcc/controlled-file/detail/index.vue')
+  const { descriptor } = parse(source)
+  const ast = ts.createSourceFile('detail.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
+  const statement = ast.statements.find(s => ts.isVariableStatement(s)
+    && s.declarationList.declarations.some(d => d.name.getText(ast) === 'isRejectedUploadApplicationPage'))
+  const evaluate = (overrides = {}) => {
+    const env = { computed: vue.computed, fileDetail: vue.ref(restartDraft()),
+      route: { query: { management: '1', restartApplication: '1' } },
+      isWorkingBrowserDetailCurrent: vue.ref(true), isCurrentFileRequester: vue.ref(true),
+      pendingRevisions: vue.ref([]), showDetailManagementActions: vue.ref(true),
+      isExternalReviewProcess: vue.ref(false), canPrepareFileApplication: vue.ref(true),
+      checkPermi: () => true, ...overrides }
+    vm.runInNewContext(ts.transpileModule(statement.getText(ast) + '\nglobalThis.allowed = isRejectedUploadApplicationPage.value',
+      { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, env)
+    return env.allowed
+  }
+  assert.equal(evaluate(), true)
+  for (const overrides of [
+    { isCurrentFileRequester: vue.ref(false) }, { checkPermi: () => false },
+    { isWorkingBrowserDetailCurrent: vue.ref(false) }, { canPrepareFileApplication: vue.ref(false) },
+    { pendingRevisions: vue.ref([{ id: '99' }]) }, { route: { query: { management: '1' } } },
+    { fileDetail: vue.ref({ ...restartDraft(), predecessorControlledFileId: 99 }) },
+    { fileDetail: vue.ref({ ...restartDraft(), changeType: 'REVISION' }) }
+  ]) assert.equal(evaluate(overrides), false)
+})
 test('application preparation refuses absent or denied edit authorization before loading draft facts', async () => {
   for (const canEditFile of [false, undefined]) {
     let reads = 0
@@ -307,7 +389,9 @@ test('working date responses normalize a real Java date array and reject invalid
 test('ASSIGN submits validated remediation in the same signed command with the authoritative task context', async () => {
   const calls = [], ready = deferred()
   const panel = mount('DetailSignoffAssignment', { fileId: '10', processInstanceId: 'round-2', taskId: 'task-7' }, {
-    '@/api/dcc/controlledFile/applicationRead': { getSignoffAssignmentContext: async () => ({ controlledFileId: '10', processInstanceId: 'round-2', taskId: 'task-7', processDefinitionKey: 'dcc-controlled-file-revision', obligationId: 'obligation-8', departmentId: '50', departmentName: '质量部', assigned: false, canAssign: true, assigneeOptions: [{ id: '60', name: '甲' }] }) },
+    '@/store/modules/user': { useUserStore: () => ({ getUser: { id: '9' } }) },
+    '@/api/dcc/controlledFile/applicationRead': { getControlledFileRelationPermissions: async () => ({ masterId: '80', latestControlledFileId: '81' }), getSignoffAssignmentContext: async () => ({ controlledFileId: '10', processInstanceId: 'round-2', taskId: 'task-7', processDefinitionKey: 'dcc-controlled-file-revision', obligationId: 'obligation-8', departmentId: '50', departmentName: '质量部', assigned: false, canAssign: true, assigneeOptions: [{ id: '60', name: '甲' }] }) },
+    '@/api/dcc/controlledFile/workflow': { getControlledFile: async () => ({ id: '81', masterId: '80', requesterId: '60' }) },
     '@/api/dcc/controlledFile/workflowLifecycle': { assignWorkflowSignoff: async (id, request) => { calls.push({ id, request: clone(request) }); return true } },
     '@/api/dcc/controlledFile/relations': { listHistoricalRelations: async () => [{ masterId: '80', fileName: '关联文件.pdf', versionNo: 'A/1' }], listRelationArrangements: async () => { ready.resolve(); return [] } },
     '@/api/system/user': { getSimpleUserList: async () => [{ id: 60, nickname: '甲' }] },
@@ -316,7 +400,9 @@ test('ASSIGN submits validated remediation in the same signed command with the a
   try {
     await ready.promise
     for (let turn = 0; turn < 6; turn++) await Promise.resolve()
+    await new Promise(resolve => setImmediate(resolve))
     await vue.nextTick()
+    assert.equal(panel.state.ready, true, panel.state.error)
     panel.state.arrangementsRef = { validate: () => [{ relatedMasterId: '80', assigneeUserId: '60', dueAt: '2026-12-01 12:00:00' }] }
     await panel.state.saveAssignment({ taskId: 'task-7', assigneeUserId: '60', password: 'unit-only', reason: '指派' })
     assert.equal(calls[0].id, '10')

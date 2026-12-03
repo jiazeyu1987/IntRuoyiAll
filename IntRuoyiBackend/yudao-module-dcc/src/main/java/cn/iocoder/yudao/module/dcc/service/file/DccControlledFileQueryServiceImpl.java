@@ -1404,11 +1404,29 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         }
     }
 
+    // The rejected application, its submitted body and its restart draft have distinct row IDs.
+    static Long rejectedUploadApplicationId(DccControlledFileDO file, List<DccControlledFileDO> chain) {
+        if (!"NEW".equals(file.getChangeType())) return null;
+        if ("REJECTED".equals(file.getStatus())) return file.getId();
+        if (!"WORKING".equals(file.getStatus()) || file.getId() == null) return null;
+        return chain.stream().filter(application -> "NEW".equals(application.getChangeType())
+                && "REJECTED".equals(application.getStatus())
+                && Objects.equals(file.getTenantId(), application.getTenantId())
+                && Objects.equals(file.getMasterId(), application.getMasterId())
+                && Objects.equals(file.getRequesterId(), application.getRequesterId())
+                && (Objects.equals(file.getId(), application.getSelectedIterationControlledFileId())
+                    || Objects.equals(file.getPredecessorControlledFileId(), application.getId())))
+                .map(DccControlledFileDO::getId).max(Long::compareTo).orElse(null);
+    }
+
     private boolean isEditableWorkingVersion(DccControlledFileDO file, DccControlledFileMasterDO master) {
         if (file == null || file.getId() == null || file.getMasterId() == null) {
             return false;
         }
         String status = StrUtil.trimToEmpty(file.getStatus());
+        if ("NEW".equals(file.getChangeType()) && ("REJECTED".equals(status)
+                || "WORKING".equals(status) && rejectedUploadApplicationId(file,
+                    controlledFileMapper.selectListByMasterIdForUpdate(file.getMasterId())) != null)) return false;
         if ("WORKING".equals(status)
                 || DccControlledFileStatusEnum.REJECTED.getStatus().equals(status)
                 || DccControlledFileStatusEnum.PENDING_APPLICANT_REWORK.getStatus().equals(status)) {
@@ -4639,6 +4657,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         List<DccControlledFileDO> chainFiles = file.getMasterId() == null
                 ? List.of()
                 : controlledFileMapper.selectListByMasterId(file.getMasterId());
+        respVO.setRejectedUploadApplicationId(rejectedUploadApplicationId(file, chainFiles));
         respVO.setCurrentActiveVersionNo(resolveCurrentActiveVersionNo(file, chainFiles));
         respVO.setModifying(isActiveFileBeingModified(file, chainFiles));
         respVO.setCanObsolete(isObsoleteControlledStage(file)
@@ -4838,6 +4857,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 .filter(history -> isBrowserSummaryVersion(history))
                 .filter(history -> !isBlacklistedBrowserExtension(history, blacklistedExtensionPatterns))
                 .toList();
+        respVO.setRejectedUploadApplicationId(rejectedUploadApplicationId(file, chainFiles));
         respVO.setCurrentActiveVersionNo(resolveCurrentActiveVersionNo(file, chainFiles));
         respVO.setModifying(isActiveFileBeingModified(file, chainFiles));
         respVO.setCanObsolete(isObsoleteControlledStage(file)
@@ -4863,6 +4883,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 : controlledFileMapper.selectListByMasterId(file.getMasterId()).stream()
                 .filter(history -> isBrowserSummaryVersion(history))
                 .filter(history -> !isBlacklistedBrowserExtension(history, blacklistedExtensions)).toList();
+        response.setRejectedUploadApplicationId(rejectedUploadApplicationId(file, chain));
         response.setVersionHistory(buildVersionHistory(userId, file, chain, directoryManager, viewMatrixCache));
         return response;
     }
@@ -5407,6 +5428,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                     respVO.setRevisionCode(history.getRevisionCode());
                     respVO.setIterationNo(history.getIterationNo());
                     respVO.setStatus(history.getStatus());
+                    respVO.setRejectedUploadApplicationId(rejectedUploadApplicationId(history, chainFiles));
                     respVO.setCurrentActiveVersionNo(currentActiveVersionNo);
                     if (!canReadDetailProjection(userId, history, hasDirectoryManagementPermission,
                             currentViewMatrixAccessByCategory)) {

@@ -55,7 +55,7 @@ function host(overrides = {}) {
     submitControlledFileWorkingIteration: async (id, payload) => { calls.writes.push({ id, payload }); return '11' }, emit: (...args) => calls.events.push(args), message: { success() {} }, ElMessageBox: { confirm: async content => calls.confirmations.push(confirmationText(content)) }, ...overrides
   }
   c.props.file = { canEditFile: true, ...savedAttachmentFacts(), ...c.props.file }
-  const code = ['isPublicMatrixExecution', 'applicationProjection', 'applicationFacts', 'applicationSelectionError', 'revisionApplicationBlocker', 'revisionApplicationReady', 'applicationMatrixScope', 'displaySavedNewAction', 'prepareNewActionBaseline', 'open', 'refreshPanelMatrix', 'preparePanelMatrix', 'confirmation', 'departmentSelectionKey', 'saveAttributes', 'readRevisionTargetVersion', 'submitRevision', 'submitInitial'].map(declaration).join('\n') + '\nexports={open,prepareNewActionBaseline,saveAttributes,submitInitial,submitRevision,applicationFacts,revisionApplicationReady,revisionApplicationBlocker};'
+  const code = ['needsBaselinePreparation', 'isPublicMatrixExecution', 'applicationProjection', 'applicationFacts', 'applicationSelectionError', 'revisionApplicationBlocker', 'revisionApplicationReady', 'applicationMatrixScope', 'displaySavedNewAction', 'prepareNewActionBaseline', 'open', 'refreshPanelMatrix', 'preparePanelMatrix', 'confirmation', 'departmentSelectionKey', 'saveAttributes', 'readRevisionTargetVersion', 'submitRevision', 'submitInitial'].map(declaration).join('\n') + '\nexports={open,prepareNewActionBaseline,saveAttributes,submitInitial,submitRevision,applicationFacts,revisionApplicationReady,revisionApplicationBlocker};'
   vm.runInNewContext(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, c)
   return { c, calls }
 }
@@ -431,6 +431,7 @@ test('IC21 cancellation of explicit new-action preview preserves raw NULL and al
     checkControlledFileRouteReadiness: async request => { requests.push(request); return crossActionReadiness() },
     saveWorkingApplicationAttributes: async (...args) => { writes.push(args); return true } })
   await c.exports.open()
+  await c.exports.saveAttributes(); assert.equal(requests.length, 0); assert.equal(writes.length, 0)
   c.description.value = '手工说明'; c.selectedDistributionDepartments.value = []
   c.ElMessageBox.confirm = async () => { throw 'cancel' }
   await c.exports.prepareNewActionBaseline()

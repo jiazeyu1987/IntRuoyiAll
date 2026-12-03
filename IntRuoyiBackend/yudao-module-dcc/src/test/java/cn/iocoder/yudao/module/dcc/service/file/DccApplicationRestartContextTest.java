@@ -29,7 +29,7 @@ class DccApplicationRestartContextTest {
         TenantContextHolder.setTenantId(1L);
         service=new DccControlledFileQueryServiceImpl();bpm=mock(BpmProcessInstanceService.class);files=mock(DccControlledFileMapper.class);forms=mock(FormActionInstanceMapper.class);
         var permission=mock(PermissionApi.class);when(permission.hasAnyPermissions(eq(99L),any(String[].class))).thenReturn(true);
-        var categories=mock(DccControlledFileCategoryPermissionSupport.class);when(categories.hasCategoryPermission(any(),any(),any())).thenReturn(true);
+        var categories=mock(DccControlledFileCategoryPermissionSupport.class);when(categories.hasFilePermission(any(),any(),any())).thenReturn(true);
         var access=mock(DccProjectAccessService.class);when(access.hasProjectEditorOrOwner(99L,5L)).thenReturn(true);
         var rounds=mock(DccApplicationRoundService.class);when(rounds.require("OBSOLETE",20L,"exact-bpm")).thenReturn(7);
         Object[] dependencies={"bpmProcessInstanceService",bpm,"controlledFileMapper",files,"restartFormMapper",forms,"permissionApi",permission,"permissionSupport",categories,"projectAccessService",access,"applicationRoundService",rounds};

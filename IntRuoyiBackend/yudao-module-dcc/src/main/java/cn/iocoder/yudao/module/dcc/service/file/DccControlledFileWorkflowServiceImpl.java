@@ -1145,6 +1145,9 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             throw new IllegalArgumentException("请明确保存本次下发部门名单，未选择不能推断为会签名单");
         DccControlledFileDO applicantReworkPredecessor = validateWorkingIterationSubmission(userId, tenantId,
                 file, master,reqVO.getRevisionChangeType());
+        if ("NEW".equals(file.getChangeType()))
+            nameClaimService.claimExistingVersion(tenantId, nameClaimService.requireSourceName(file),
+                    file.getDccProjectCodeId(), file.getFileTypeTaxonomyId(), file.getFileNumber(), master.getId(), file.getId());
         if(!Objects.equals(initial.getPreparedWorkflowContract(),file.getPreparedWorkflowContract())
                 ||!Objects.equals(initial.getPreparedProcessDefinitionId(),file.getPreparedProcessDefinitionId())
                 ||!Objects.equals(initial.getPreparedDefinitionDigest(),file.getPreparedDefinitionDigest()))
@@ -2321,6 +2324,8 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .rejectedTime(LocalDateTime.now())
                 .rejectReason(reqVO.getReason())
                 .build());
+        if ("NEW".equals(context.file().getChangeType()))
+            nameClaimService.releaseRejectedNewUpload(TenantContextHolder.getRequiredTenantId(), context.file().getMasterId());
         return buildActionRespVO(signature, "REJECTED", DccControlledFileStatusEnum.REJECTED.getStatus());
     }
 

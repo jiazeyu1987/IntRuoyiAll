@@ -589,6 +589,7 @@ export interface ControlledFileVersionHistoryVO extends ControlledFileOwnerFacts
   sourceOriginalFileName?: string | null
   importSource?: 'CONTROLLED_IMPORT' | null
   revisionSourceControlledFileId?: number | string | null
+  rejectedUploadApplicationId?: string | null
   changeType?: ControlledFileChangeType | null
   controlledTime?: string | null
   id: number
@@ -867,6 +868,7 @@ export interface ControlledFileVO extends ControlledFileOwnerFacts {
   importSource?: 'CONTROLLED_IMPORT' | null
   importedBy?: number | string | null
   importedTime?: string | null
+  rejectedUploadApplicationId?: string | null
   changeType?: ControlledFileChangeType | null
   canReadTrainingApplicationProgress?: boolean
   id: number

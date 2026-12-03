@@ -118,6 +118,7 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
     private DccControlledFileMapper controlledFileMapper;
     @Resource
     private DccControlledFileMasterMapper controlledFileMasterMapper;
+    @Resource private DccControlledFileNameClaimService nameClaimService;
     @Resource
     private DccControlledFileDistributionMapper distributionMapper;
     @Resource
@@ -496,6 +497,7 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
         }
         transactionTemplate.executeWithoutResult(ignored -> {
             Long tenantId = TenantContextHolder.getRequiredTenantId();
+            controlledFileMasterMapper.selectByIdForUpdate(initial.getMasterId());
             DccControlledFileDO file = controlledFileMapper.selectByIdAndTenantForUpdate(tenantId, initial.getId());
             if (file == null) {
                 throw exception(CONTROLLED_FILE_NOT_EXISTS);
@@ -519,6 +521,8 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
             file.setStatus(DccControlledFileStatusEnum.REJECTED.getStatus());
             file.setRejectedTime(rejectedTime);
             file.setRejectReason(event.getReason());
+            if ("NEW".equals(file.getChangeType()))
+                nameClaimService.releaseRejectedNewUpload(tenantId, file.getMasterId());
             platformAdapter.recordRejected(file, event.getActorUserId(), event.getReason(), event.getId());
         });
     }

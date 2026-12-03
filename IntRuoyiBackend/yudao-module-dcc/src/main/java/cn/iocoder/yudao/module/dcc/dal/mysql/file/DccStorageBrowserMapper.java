@@ -72,7 +72,7 @@ public interface DccStorageBrowserMapper {
         LEFT JOIN directory_paths path ON path.id=f.directory_id
         LEFT JOIN dcc_file_category category ON category.id=f.category_id AND category.tenant_id=f.tenant_id AND category.deleted=0
         WHERE 1=1
-        <choose><when test='latest'>AND f.id=m.current_active_controlled_file_id AND f.status='ACTIVE' AND f.controlled_time IS NOT NULL AND f.activated_time IS NOT NULL</when><otherwise>AND f.version_rank=1</otherwise></choose>
+        <choose><when test='working and query.workingFileId != null'>AND f.id=#{query.workingFileId}</when><when test='latest'>AND f.id=m.current_active_controlled_file_id AND f.status='ACTIVE' AND f.controlled_time IS NOT NULL AND f.activated_time IS NOT NULL</when><otherwise>AND f.version_rank=1</otherwise></choose>
         <if test="query.keyword != null and query.keyword != ''">AND (LOCATE(LOWER(TRIM(#{query.keyword})),LOWER(f.title))>0 OR LOCATE(LOWER(TRIM(#{query.keyword})),LOWER(f.source_original_file_name))>0 OR LOCATE(LOWER(TRIM(#{query.keyword})),LOWER(f.file_name))>0 OR LOCATE(LOWER(TRIM(#{query.keyword})),LOWER(f.file_number))>0)</if>
         """;
     @Select("<script>"+CTE+"SELECT COUNT(*) FROM authorized f WHERE NOT EXISTS (SELECT 1 FROM dcc_controlled_file_master m WHERE m.id=f.master_id AND m.tenant_id=f.tenant_id AND m.deleted=0)</script>")
