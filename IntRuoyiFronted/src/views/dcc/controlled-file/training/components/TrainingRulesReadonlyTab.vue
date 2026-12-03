@@ -177,7 +177,7 @@ const loadMapping = async () => {
   try {
     const distributionRules = await getCategoryDistributionRules(queryParams.categoryId)
     mappingRows.value = distributionRules.map((rule) => {
-      const departmentName = deptNameMap.value.get(rule.departmentId) || `部门#${rule.departmentId}`
+      const departmentName = deptNameMap.value.get(rule.departmentId) || '部门名称未记录'
       const resolvedUsers = buildResolvedTrainingUsers(rule.departmentId, users.value, userNameMap.value)
       return {
         departmentId: rule.departmentId,

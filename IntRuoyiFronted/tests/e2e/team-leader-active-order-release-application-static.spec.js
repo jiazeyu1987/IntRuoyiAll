@@ -27,13 +27,14 @@ const applyRequest = extractInterface(api, 'TeamLeaderActiveOrderReleaseApplyReq
 const requestFields = [...applyRequest.matchAll(/^\s*(\w+)\??\s*:/gm)].map((match) => match[1])
 assert.deepStrictEqual(
   requestFields,
-  ['activeOrderId', 'idempotencyKey', 'applyRemark', 'confirmNoReplenishmentInfo'],
+  ['activeOrderId', 'idempotencyKey', 'applyRemark', 'confirmNoReplenishmentInfo', 'confirmIncompleteProgress'],
   'release apply request contains the original identity fields and explicit no-replenishment confirmation.'
 )
 assert.match(applyRequest, /activeOrderId:\s*number/)
 assert.match(applyRequest, /idempotencyKey:\s*string/)
 assert.match(applyRequest, /applyRemark\?:\s*string/)
 assert.match(applyRequest, /confirmNoReplenishmentInfo\?:\s*boolean/)
+assert.match(applyRequest, /confirmIncompleteProgress\?:\s*boolean/)
 assert.doesNotMatch(
   api,
   /clientRequestId/,
@@ -88,8 +89,6 @@ assert.doesNotMatch(applyResponse, /generatedDocuments/, 'V4 must not invent gen
 
 assert.match(page, /data-team-leader-active-order-release-blocker/)
 assert.match(page, /data-team-leader-active-order-release-blocker-type/)
-assert.match(page, /data-team-leader-active-order-release-blocker-locator/)
-assert.match(page, /resolveActiveOrderReleaseBlockerLocator\(blocker\)/)
 assert.match(page, /blocker\.reason/)
 assert.match(page, /blocker\.suggestion/)
 assert.doesNotMatch(
@@ -105,7 +104,7 @@ assert.doesNotMatch(
 const releaseFlow = extractBlock(
   page,
   'const releaseApplicationIdempotencyKeys',
-  'const handleRebuildActiveOrder'
+  'const submitActiveOrderVersionUpgrade'
 )
 assert.match(
   releaseFlow,
@@ -119,11 +118,12 @@ assert.doesNotMatch(
 )
 assert.match(
   releaseFlow,
-  /applyTeamLeaderActiveOrderRelease\(\{\s*activeOrderId(?:\s*,|\s*:)[\s\S]*idempotencyKey(?:\s*,|\s*:)[\s\S]*applyRemark\s*:[\s\S]*\}\)/,
+  /applyTeamLeaderActiveOrderRelease\(\{\s*activeOrderId:\s*request\.activeOrderId,[\s\S]*idempotencyKey:\s*request\.idempotencyKey,[\s\S]*confirmIncompleteProgress,[\s\S]*applyRemark\s*:/,
   'the page must submit the three formal M0 request fields.'
 )
 const applyCall =
-  releaseFlow.match(/applyTeamLeaderActiveOrderRelease\(\{[\s\S]*?\n\s*\}\)/)?.[0] || ''
+  releaseFlow.match(/applyTeamLeaderActiveOrderRelease\(\{([\s\S]*?)\n\s*\},\s*\{/)?.[1]
+assert.ok(applyCall, 'the formal apply request payload must be found before checking its fields.')
 assert.doesNotMatch(
   applyCall,
   /(?:batchExecutionId|releaseTransactionId|releaseApprovalWorkTaskId|sourceSnapshotHash|signatureEvidenceCount)\s*:/,
@@ -137,17 +137,17 @@ assert.doesNotMatch(
 
 assert.match(
   releaseFlow,
-  /const confirmActiveOrderReleaseApplicationReceipt[\s\S]*await getTeamLeaderActiveOrderRelease\(row\.id\)/,
+  /const confirmActiveOrderReleaseApplicationReceipt[\s\S]*await getTeamLeaderActiveOrderRelease\(request\.activeOrderId,/,
   'an uncertain apply response must use the formal read-only active-order receipt keyed by activeOrderId.'
 )
 assert.match(
   releaseFlow,
-  /const isDefinitiveActiveOrderReleaseBusinessFailure[\s\S]*typeof code === 'number'/,
-  'a backend business error must be distinguishable from an uncertain network response.'
+  /const isActiveOrderReleaseTransportTimeout[\s\S]*candidate\.isAxiosError === true[\s\S]*candidate\.response == null[\s\S]*candidate\.request != null/,
+  'only an Axios transport timeout without a response may enter receipt recovery.'
 )
 assert.match(
   releaseFlow,
-  /catch \(writeError\) \{[\s\S]*resolveActiveOrderReleaseFailure\(writeError\)[\s\S]*isDefinitiveActiveOrderReleaseBusinessFailure\(writeError\)[\s\S]*releaseApplicationLocks\.delete\(row\.id\)[\s\S]*recoverUncertainActiveOrderReleaseApplication\(row, writeError\)/,
+  /catch \(writeError\) \{[\s\S]*if \(isActiveOrderReleaseTransportTimeout\(writeError\)\)[\s\S]*recoverUncertainActiveOrderReleaseApplication\(request, writeError, isCurrent\)[\s\S]*resolveActiveOrderReleaseFailure\(writeError\)[\s\S]*releaseApplicationLocks\.delete\(request\.rowId\)/,
   'the write-error branch must show definitive completion/configuration failures directly and only recover genuinely uncertain responses.'
 )
 assert.match(
@@ -185,12 +185,12 @@ assert.doesNotMatch(
 )
 assert.match(
   releaseFlow,
-  /assertActiveOrderReleaseApplicationReceipt\(result, row\.id, true\)/,
+  /assertActiveOrderReleaseApplicationReceipt\(result, request\.activeOrderId, !recovered\)/,
   'the UI must consume a formal backend receipt rather than fabricate success state.'
 )
 assert.match(
   releaseFlow,
-  /系统将先完成生产订单和正式资料回填，再提交生产放行申请并生成一个PQC待办/,
+  /系统将以活跃工单明细保存生产、检验、用料和签名记录，完成订单后提交生产放行申请并生成一个PQC待办/,
   'the confirmation copy must disclose the formal completion and backfill step before the PQC application.'
 )
 

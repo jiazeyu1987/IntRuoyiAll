@@ -205,8 +205,14 @@ class DccControlledFileDetailAuthorizationGuard {
         var history = bpmProcessInstanceService.getHistoricProcessInstance(bpm);
         if (history == null || !Objects.equals(history.getId(), bpm)
                 || !Objects.equals(history.getTenantId(), file.getTenantId().toString())) bodyDenied();
-        // Explicit legacy lineage, not a fallback for a missing modern round mapping.
-        if (DccControlledFileProcessDefinitionKeys.LEGACY_APPROVAL.equals(history.getProcessDefinitionKey())) {
+        if (DccExternalFileReviewServiceImpl.BPM_PROCESS_DEFINITION_KEY.equals(history.getProcessDefinitionKey())) {
+            if (!"EXTERNAL_REVIEW".equals(context.applicationType()) || !"EXTERNAL_REVIEW".equals(file.getProcessType())
+                    || !Objects.equals(file.getProcessDefinitionKey(), history.getProcessDefinitionKey())
+                    || !Objects.equals(file.getProcessInstanceId(), bpm)
+                    || !Objects.equals(file.getId().toString(), history.getBusinessKey())
+                    || file.getRequesterId() == null || !Objects.equals(file.getRequesterId().toString(), history.getStartUserId())
+                    || !Objects.equals(file.getVersionNo(), context.expectedVersionNo())) bodyDenied();
+        } else if (DccControlledFileProcessDefinitionKeys.LEGACY_APPROVAL.equals(history.getProcessDefinitionKey())) {
             if (!Objects.equals(bpm, file.getProcessInstanceId())
                     || !Objects.equals(file.getId().toString(), history.getBusinessKey())
                     || !Objects.equals(file.getRequesterId().toString(), history.getStartUserId())

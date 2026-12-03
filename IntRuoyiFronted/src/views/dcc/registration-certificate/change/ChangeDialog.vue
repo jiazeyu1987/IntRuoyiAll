@@ -76,6 +76,12 @@
  </el-dialog>
 </template>
 <script setup lang="ts">
+const parseChangeData = (text: string, label: string) => {
+ try { return JSON.parse(text) } catch (cause) {
+  console.error('注册证变更数据解析失败', { label, errorType: cause instanceof Error ? cause.name : typeof cause })
+  throw new Error(`${label}格式有误，无法加载变更内容，请联系管理员核对后重新打开。`)
+ }
+}
 import { computed, reactive, ref, watch } from 'vue'
 import type { UploadUserFile } from 'element-plus'
 import { getUploadEntrustedEnterprises, getRegistrationCertificateDetail, getRegistrationCertificateEvidence, getMyRegistrationCertificateUpload, submitRegistrationCertificateChange, type DccRegistrationCertificateDetailVO, type DccRegistrationCertificatePageItemVO } from '@/api/dcc/registrationCertificate'
@@ -111,7 +117,7 @@ watch(()=>props.modelValue,async show=>{const current=++generation;if(!show)retu
  const source=props.requestId?await getMyRegistrationCertificateUpload(props.requestId):undefined
  if(current!==generation)return
  let frozen:any
- if(source){frozen=JSON.parse(source.request.detailJson);if(source.request.status!=='REJECTED'||frozen.operation!=='CHANGE_CERTIFICATE')throw new Error('该申请不是可重提的驳回变更申请');if(!frozen.factsJson||!frozen.draft||!source.request.certificateId)throw new Error('该申请未保存完整变更内容，不能自动回填')}
+ if(source){frozen=parseChangeData(source.request.detailJson, '原变更申请内容');if(source.request.status!=='REJECTED'||frozen.operation!=='CHANGE_CERTIFICATE')throw new Error('该申请不是可重提的驳回变更申请');if(!frozen.factsJson||!frozen.draft||!source.request.certificateId)throw new Error('该申请未保存完整变更内容，不能自动回填')}
  const certificateId=source?.request.certificateId??props.certificate?.certificateId
  if(!certificateId)throw new Error('未选择注册证')
  const data=await getRegistrationCertificateDetail(certificateId)
@@ -119,13 +125,13 @@ watch(()=>props.modelValue,async show=>{const current=++generation;if(!show)retu
  facts.value=parseFacts(data.factsJson);initialFacts=JSON.stringify(facts.value);other.value=facts.value.otherContentDescription??''
  for(const field of fields.value)values[field.key]=String((data as any)[field.prop]??'')
  entrusted.value=data.entrustedProduction;self.value=data.selfProduction
- const enterprises=JSON.parse(data.entrustedEnterprisesJson||'[]');if(!Array.isArray(enterprises))throw new Error('受托企业数据格式无效')
+ const enterprises=parseChangeData(data.entrustedEnterprisesJson||'[]', '注册证受托企业信息');if(!Array.isArray(enterprises))throw new Error('受托企业数据格式无效')
  enterpriseIds.value=enterprises.map(item=>item.enterpriseId);enterpriseOptionsFromSnapshot(enterprises);enterpriseNames.value=enterprises.map(item=>item.enterpriseName).join('\n');if(facts.value.certificateType==='DOMESTIC')await searchEnterprises();initialRelation=relation()
  if(frozen){
   facts.value=parseFacts(frozen.factsJson)
   for(const field of fields.value)values[field.key]=String(frozen.draft[field.prop]??'')
   entrusted.value=frozen.draft.entrustedProduction;self.value=frozen.draft.selfProduction
-  const names=JSON.parse(frozen.draft.entrustedEnterprisesJson);if(!Array.isArray(names))throw new Error('原申请受托企业数据无效');enterpriseIds.value=names.map(item=>item.enterpriseId);enterpriseOptionsFromSnapshot(names);enterpriseNames.value=names.map(item=>item.enterpriseName).join('\n')
+  const names=parseChangeData(frozen.draft.entrustedEnterprisesJson, '原申请受托企业信息');if(!Array.isArray(names))throw new Error('原申请受托企业数据无效');enterpriseIds.value=names.map(item=>item.enterpriseId);enterpriseOptionsFromSnapshot(names);enterpriseNames.value=names.map(item=>item.enterpriseName).join('\n')
   approvalDate.value=frozen.approvalDate||'';other.value=frozen.otherDescription||''
   retainedFiles.value=source.files.map(file=>({...file,retained:true}))
  }

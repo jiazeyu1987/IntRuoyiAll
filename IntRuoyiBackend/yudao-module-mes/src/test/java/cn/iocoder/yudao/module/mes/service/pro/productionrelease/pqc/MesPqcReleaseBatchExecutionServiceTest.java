@@ -832,6 +832,48 @@ class MesPqcReleaseBatchExecutionServiceTest {
                 ;
     }
 
+    @Test
+    void lifecycleHandoverAcceptsCompletedProductionWithoutDecidingApplication() {
+        var order = prepareLifecycleHandover("ACTIVE", "COMPLETED");
+        var batches = (cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper)
+                ReflectionTestUtils.getField(service, "contentBatchMapper");
+        when(batches.selectById(BATCH_EXECUTION_ID)).thenReturn(new cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrBatchExecutionDO().setId(BATCH_EXECUTION_ID).setStatus(0));
+        when(candidateResolver.resolveRequiredCandidates(TENANT_ID, "MES_PQC_RELEASE_OWNER"))
+                .thenReturn(new cn.iocoder.yudao.module.mes.service.pro.productionrelease.role.MesProductionReleaseRoleCandidates(1L, "MES_PQC_RELEASE_OWNER", List.of(7103L), "hash"));
+        when(workTaskMapper.updateById(any(MesProEdhrWorkTaskDO.class))).thenReturn(1);
+        when(applicationMapper.update(any(MesProcessPoolActiveOrderReleaseApplicationDO.class), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(1);
+        ((MesPqcProductionReleaseServiceImpl) service).lifecycleHandover(PQC_WORK_TASK_ID, PQC_USER_ID, 7103L, "人员交接");
+        var taskUpdate = org.mockito.ArgumentCaptor.forClass(MesProEdhrWorkTaskDO.class);
+        verify(workTaskMapper).updateById(taskUpdate.capture());
+        assertEquals("7102,7103", taskUpdate.getValue().getCandidateUserSnapshot());
+        org.junit.jupiter.api.Assertions.assertNull(taskUpdate.getValue().getStatus());
+        assertEquals("COMPLETED", order.getBusinessStatus());
+        org.mockito.Mockito.verifyNoInteractions(signatureService, managerStageInitializer);
+    }
+
+    @Test
+    void lifecycleHandoverRejectsClosedAbnormalAndUncompletedOrdersBeforeWriting() {
+        for (String[] state : List.of(new String[]{"CLOSED", "COMPLETED"}, new String[]{"ACTIVE", "ACTIVE"},
+                new String[]{"ACTIVE", "ABNORMAL"}, new String[]{"ACTIVE", "CLOSED"}, new String[]{"ACTIVE", null})) {
+            prepareLifecycleHandover(state[0], state[1]);
+            var error = assertThrows(MesReleaseFlowBlockerException.class,
+                    () -> ((MesPqcProductionReleaseServiceImpl) service).lifecycleHandover(PQC_WORK_TASK_ID, PQC_USER_ID, 7103L, "人员交接"));
+            assertTrue(error.getMessage().contains("生产已完工"));
+        }
+        verify(workTaskMapper, never()).updateById(any(MesProEdhrWorkTaskDO.class));
+        org.mockito.Mockito.verifyNoInteractions(candidateResolver);
+    }
+
+    private MesProcessPoolActiveOrderDO prepareLifecycleHandover(String activeStatus, String businessStatus) {
+        var order = new MesProcessPoolActiveOrderDO().setId(2001L).setWorkOrderId(3001L)
+                .setActiveStatus(activeStatus).setBusinessStatus(businessStatus).setVersion(0);
+        when(activeOrderMapper.selectByIdForUpdate(2001L)).thenReturn(order);
+        var task = workTask().setWorkOrderId(3001L).setBatchExecutionId(BATCH_EXECUTION_ID)
+                .setResponsibilitySourceType("ROLE").setResponsibilitySourceKey("MES_PQC_RELEASE_OWNER");
+        when(workTaskMapper.selectById(PQC_WORK_TASK_ID)).thenReturn(task);
+        when(workTaskMapper.selectByIdAndTenantForUpdate(PQC_WORK_TASK_ID, TENANT_ID)).thenReturn(task);
+        return order;
+    }
     private MesProcessPoolActiveOrderReleaseApplicationDO application() {
         return new MesProcessPoolActiveOrderReleaseApplicationDO()
                 .setId(APPLICATION_ID)

@@ -58,7 +58,7 @@
           </el-table-column>
           <el-table-column v-if="isRecordColumnVisible('signer')" label="签名人" prop="signer" :min-width="getRecordColumnMinWidthString('signer', 170)" v-bind="sortColumnAttrs('signer')">
             <template #default="{ row }">
-              <div>{{ row.signerName || row.actorNicknameSnapshot || `用户#${row.signerUserId}` }}</div>
+              <div>{{ row.signerName || row.actorNicknameSnapshot || '签名人姓名未记录' }}</div>
               <div class="signature-record-summary__meta">
                 {{ row.actorUsernameSnapshot || '旧版证据未记录' }}
               </div>
@@ -718,10 +718,10 @@ const getAuthorizationUserLabel = (row: DccElectronicSignatureAuthorizationVO) =
     username: row.username,
     nickname: row.userName || row.nickname
   })
-  return label === '-' ? `用户#${row.userId}` : label
+  return label === '-' ? '用户姓名未记录' : label
 }
 
-const formatSnapshotStatus = (value?: string) => value === 'CAPTURED' ? '已留存签名快照' : value ? `未知快照状态（${value}），请核查` : '旧版证据未记录'
+const formatSnapshotStatus = (value?: string) => value === 'CAPTURED' ? '已留存签名快照' : value ? '未能识别签名快照状态，请联系管理员核对' : '旧版证据未记录'
 
 const formatDccSignatureSnapshotValue = (value?: string | number | null) => {
   if (value === undefined || value === null) return '旧版证据未记录'

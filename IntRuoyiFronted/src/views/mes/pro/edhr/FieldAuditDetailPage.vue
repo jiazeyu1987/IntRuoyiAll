@@ -363,11 +363,11 @@ const parseDetailQuery = (): EdhrFieldAuditDetailReqVO | undefined => {
   const auditBatchId = parsePositiveRouteQueryId(route.query.auditBatchId) || undefined
   const auditItemId = parsePositiveRouteQueryId(route.query.auditItemId) || undefined
   if (!executionId) {
-    loadError.value = '缺少 executionId，无法加载字段审计详情。'
+    loadError.value = '未选择有效的批记录，无法加载字段审计详情，请从记录列表重新打开。'
     return undefined
   }
   if (!auditBatchId && !auditItemId) {
-    loadError.value = '缺少 auditBatchId 或 auditItemId，无法加载字段审计详情。'
+    loadError.value = '未选择有效的字段修改记录，无法加载审计详情，请从记录列表重新打开。'
     return undefined
   }
   return { executionId, auditBatchId, auditItemId }
@@ -379,7 +379,7 @@ const resolveDetailQueryKey = (detailQuery: EdhrFieldAuditDetailReqVO) =>
 const resolveHashStatusLabel = (status?: string) => {
   return status && status in EDHR_HASH_STATUS_LABEL_MAP
     ? EDHR_HASH_STATUS_LABEL_MAP[status as keyof typeof EDHR_HASH_STATUS_LABEL_MAP]
-    : status || '--'
+    : status ? '未能识别校验状态，请联系管理员核对' : '--'
 }
 
 const resolveHashStatusType = (status?: string) => {
@@ -428,7 +428,7 @@ const handleVerify = async () => {
   }
   const auditBatch = detail.value.auditBatch
   if (!auditBatch?.newHeadHash || !auditBatch.afterCellValuesHash) {
-    verificationError.value = '字段审计批次缺少 newHeadHash 或 afterCellValuesHash，无法校验。'
+    verificationError.value = '字段修改记录缺少完整性校验凭据，无法校验，请联系管理员核对。'
     message.error(verificationError.value)
     return
   }

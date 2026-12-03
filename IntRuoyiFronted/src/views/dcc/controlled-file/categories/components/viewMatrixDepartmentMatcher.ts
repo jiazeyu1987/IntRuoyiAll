@@ -161,7 +161,7 @@ export const matchDepartmentForViewMatrixLabel = (
       const departmentPath = buildViewMatrixDepartmentPath(department.id, departments)
       return {
         departmentId: department.id,
-        departmentName: department.name || `部门#${department.id}`,
+        departmentName: department.name || '部门名称未记录',
         departmentPath,
         score: scoreDepartment(trimmedLabel, department, departmentPath),
         rootOnly: isCompanyRoot(department, departmentById)

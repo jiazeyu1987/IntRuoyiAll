@@ -13,7 +13,7 @@ export const resolveDccTaskHandlingLocation = (
   todoTask?: { id?: unknown; processInstanceId?: unknown } | null
 ) => {
   if (!todoTask || !definitionKey || !['dcc-controlled-file-upload', 'dcc-controlled-file-revision',
-    'dcc-controlled-file-obsolete', 'dcc-controlled-file-obsolete-approval'].includes(definitionKey)) return null
+    'dcc-controlled-file-obsolete', 'dcc-controlled-file-obsolete-approval', 'dcc-external-file-review'].includes(definitionKey)) return null
   const fileId = resolveDccControlledFileBusinessId(instance, definitionKey)
   const bpm = instance?.id, task = todoTask.id
   if (!fileId || typeof bpm !== 'string' || !bpm || bpm !== bpm.trim() || bpm.length > 64
@@ -26,7 +26,8 @@ export const resolveDccTaskHandlingLocation = (
 const nativeDefinitions = new Set([
   'dcc-controlled-file-upload',
   'dcc-controlled-file-revision',
-  'dcc-controlled-file-approval'
+  'dcc-controlled-file-approval',
+  'dcc-external-file-review'
 ])
 const obsoleteDefinitions = new Set([
   'dcc-controlled-file-obsolete',
@@ -76,6 +77,7 @@ export const resolveDccApprovalBodyReadContext = (
   switch (definitionKey) {
     case 'dcc-controlled-file-upload': applicationType = 'UPLOAD'; break
     case 'dcc-controlled-file-revision': applicationType = 'REVISION'; break
+    case 'dcc-external-file-review': applicationType = 'EXTERNAL_REVIEW'; break
     case 'dcc-controlled-file-approval':
       if (file.changeType !== 'NEW' && file.changeType !== 'REVISION') throw new Error('历史审批正文缺少正式申请类型')
       applicationType = file.changeType === 'NEW' ? 'UPLOAD' : 'REVISION'; break

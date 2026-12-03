@@ -44,7 +44,7 @@
           <h3 id="dcc-notification-title">通知发送</h3>
           <el-table :data="followup.notificationDeliveries" empty-text="无通知收件人" size="small">
             <el-table-column label="收件人" min-width="150">
-              <template #default="{ row }">{{ row.userName || row.userId }}</template>
+              <template #default="{ row }">{{ row.userName || '未记录收件人姓名' }}</template>
             </el-table-column>
             <el-table-column label="部门" min-width="130" prop="deptName" />
             <el-table-column label="收件原因" min-width="240">
@@ -131,14 +131,14 @@ const resolveError = (error: unknown) => {
 }
 
 const userText = (user: DccPublicationVisibilityUserVO) =>
-  `${user.userName || user.userId}${user.deptName ? `（${user.deptName}）` : ''}`
+  `${user.userName || '用户姓名未记录'}${user.deptName ? `（${user.deptName}）` : ''}`
 
 const loadFollowup = async () => {
   const sequence = ++loadSequence
   followup.value = null
   followupLoading.value = false
   if (!/^\d+$/.test(props.controlledFileId)) {
-    followupLoadError.value = '受控文件 ID 无效'
+    followupLoadError.value = '无法确认所选文件，请重新打开文件详情后重试。'
     return
   }
   followupLoading.value = true

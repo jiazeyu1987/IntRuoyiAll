@@ -1,5 +1,14 @@
 package cn.iocoder.yudao.module.erp.service.sync;
 
+import cn.hutool.extra.spring.SpringUtil;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.quartz.core.handler.JobHandler;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.erp.controller.admin.kingdeeautosync.vo.ErpKingdeeTableAutoSyncPlanSaveReqVO;
+import cn.iocoder.yudao.module.erp.controller.admin.kingdeeautosync.vo.ErpKingdeeTableAutoSyncPlanItemSaveReqVO;
+import cn.iocoder.yudao.module.erp.dal.mysql.kingdeeautosync.ErpKingdeeTableAutoSyncPlanItemMapper;
+import cn.iocoder.yudao.module.erp.service.kingdeeautosync.ErpKingdeeTableAutoSyncServiceImpl;
+import cn.iocoder.yudao.module.infra.service.job.JobService;
 import cn.iocoder.yudao.module.erp.dal.dataobject.purchase.ErpPurchaseOrderItemDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.sale.ErpSaleOrderItemDO;
 import cn.iocoder.yudao.module.erp.dal.mysql.purchase.ErpPurchaseOrderItemMapper;
@@ -14,10 +23,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 /** Exercise generated mapper SQL and transaction behavior against a real relational database. */
 class ErpKingdeeSyncPersistenceTest {
@@ -42,6 +53,8 @@ class ErpKingdeeSyncPersistenceTest {
                     + " VALUES (101,100,'e1',10,20,1,10,'old source remark')");
         }
         jdbc.execute("CREATE TABLE erp_kingdee_table_auto_sync_plan (id bigint PRIMARY KEY,enabled boolean,"
+                + "tenant_id bigint, daily_start_time time, cron_expression varchar(64), job_id bigint,"
+                + "creator varchar(64), updater varchar(64), create_time timestamp, update_time timestamp,"
                 + "last_auto_attempt_date date, last_auto_run_date date, auto_attempt_count int DEFAULT 0, last_auto_attempt_time timestamp, last_run_time timestamp,last_status varchar(32),last_message varchar(1000),"
                 + "deleted int DEFAULT 0)");
         jdbc.update("INSERT INTO erp_kingdee_table_auto_sync_plan (id,enabled) VALUES (1,true),(2,false)");
@@ -163,5 +176,79 @@ class ErpKingdeeSyncPersistenceTest {
         assertEquals(1, jdbc.queryForObject(
                 "SELECT auto_attempt_count FROM erp_kingdee_table_auto_sync_plan WHERE id=1", Integer.class));
         assertEquals(0, mapper.claimAutoAttempt(2L, day));
+    }
+
+    @Test void changingScheduleRestoresExhaustedBudgetAndClearsRetryWait() throws Exception {
+        var day = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
+        var now = java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai"));
+        jdbc.update("UPDATE erp_kingdee_table_auto_sync_plan SET daily_start_time='02:00:00',"
+                + "auto_attempt_count=10,last_auto_attempt_date=?,last_auto_attempt_time=?,last_status='FAILED' WHERE id=1",
+                day, now);
+        var mapper = session.getMapper(ErpKingdeeTableAutoSyncPlanMapper.class);
+        assertEquals(0, mapper.claimAutoAttempt(1L, day));
+
+        saveSchedule(java.time.LocalTime.of(3, 0));
+
+        assertEquals(0, jdbc.queryForObject("SELECT auto_attempt_count FROM erp_kingdee_table_auto_sync_plan WHERE id=1", Integer.class));
+        assertNull(jdbc.queryForObject("SELECT last_auto_attempt_date FROM erp_kingdee_table_auto_sync_plan WHERE id=1", LocalDate.class));
+        assertNull(jdbc.queryForObject("SELECT last_auto_attempt_time FROM erp_kingdee_table_auto_sync_plan WHERE id=1", java.time.LocalDateTime.class));
+        assertEquals(java.time.LocalTime.of(3, 0), jdbc.queryForObject("SELECT daily_start_time FROM erp_kingdee_table_auto_sync_plan WHERE id=1", java.time.LocalTime.class));
+        assertEquals("FAILED", jdbc.queryForObject("SELECT last_status FROM erp_kingdee_table_auto_sync_plan WHERE id=1", String.class));
+        assertEquals(1, mapper.claimAutoAttempt(1L, day));
+        assertEquals(1, jdbc.queryForObject("SELECT auto_attempt_count FROM erp_kingdee_table_auto_sync_plan WHERE id=1", Integer.class));
+        assertEquals(0, mapper.claimAutoAttempt(1L, day));
+    }
+
+    @Test void savingSameSchedulePreservesExhaustedBudget() throws Exception {
+        var day = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
+        var now = java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")).withNano(0);
+        jdbc.update("UPDATE erp_kingdee_table_auto_sync_plan SET daily_start_time='02:00:00',"
+                + "auto_attempt_count=10,last_auto_attempt_date=?,last_auto_attempt_time=? WHERE id=1", day, now);
+
+        saveSchedule(java.time.LocalTime.of(2, 0));
+
+        assertEquals(10, jdbc.queryForObject("SELECT auto_attempt_count FROM erp_kingdee_table_auto_sync_plan WHERE id=1", Integer.class));
+        assertEquals(day, jdbc.queryForObject("SELECT last_auto_attempt_date FROM erp_kingdee_table_auto_sync_plan WHERE id=1", LocalDate.class));
+        assertEquals(now, jdbc.queryForObject("SELECT last_auto_attempt_time FROM erp_kingdee_table_auto_sync_plan WHERE id=1", java.time.LocalDateTime.class));
+        assertEquals(0, session.getMapper(ErpKingdeeTableAutoSyncPlanMapper.class).claimAutoAttempt(1L, day));
+    }
+
+    @Test void changingScheduleKeepsSuccessfulDailyCompletion() throws Exception {
+        var day = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
+        jdbc.update("UPDATE erp_kingdee_table_auto_sync_plan SET daily_start_time='02:00:00',"
+                + "auto_attempt_count=1,last_auto_run_date=?,last_status='SUCCESS' WHERE id=1", day);
+
+        saveSchedule(java.time.LocalTime.of(3, 0));
+
+        assertEquals(day, jdbc.queryForObject("SELECT last_auto_run_date FROM erp_kingdee_table_auto_sync_plan WHERE id=1", LocalDate.class));
+        assertEquals("SUCCESS", jdbc.queryForObject("SELECT last_status FROM erp_kingdee_table_auto_sync_plan WHERE id=1", String.class));
+        assertEquals(0, session.getMapper(ErpKingdeeTableAutoSyncPlanMapper.class).claimAutoAttempt(1L, day));
+    }
+
+    private void saveSchedule(java.time.LocalTime time) throws Exception {
+        // These save scenarios have one current plan; the disabled-plan fixture belongs to the budget test.
+        jdbc.update("UPDATE erp_kingdee_table_auto_sync_plan SET deleted=1 WHERE id=2");
+        var service = new ErpKingdeeTableAutoSyncServiceImpl();
+        var items = mock(ErpKingdeeTableAutoSyncPlanItemMapper.class);
+        var jobs = mock(JobService.class);
+        when(jobs.getJobPage(any())).thenReturn(PageResult.empty());
+        when(jobs.createJob(any())).thenReturn(4L);
+        ReflectionTestUtils.setField(service, "planMapper", session.getMapper(ErpKingdeeTableAutoSyncPlanMapper.class));
+        ReflectionTestUtils.setField(service, "planItemMapper", items);
+        ReflectionTestUtils.setField(service, "jobService", jobs);
+        var request = new ErpKingdeeTableAutoSyncPlanSaveReqVO();
+        request.setEnabled(true);
+        request.setDailyStartTime(time);
+        var item = new ErpKingdeeTableAutoSyncPlanItemSaveReqVO();
+        item.setSyncType("STOCK");
+        item.setEnabled(true);
+        request.setItems(java.util.List.of(item));
+        TenantContextHolder.setTenantId(163L);
+        try (var spring = mockStatic(SpringUtil.class)) {
+            spring.when(() -> SpringUtil.getBean("kingdeeStockSyncJob")).thenReturn(mock(JobHandler.class));
+            transactions.executeWithoutResult(status -> assertEquals(1L, service.savePlan(request).getId()));
+        } finally {
+            TenantContextHolder.clear();
+        }
     }
 }

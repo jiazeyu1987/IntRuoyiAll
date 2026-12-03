@@ -1,5 +1,6 @@
 const actionLabels: Record<string, string> = {
   BATCH_FIELD_SAVED: '保存批记录字段',
+  PRODUCTION_FIELD_SAVED: '保存生产记录字段',
   DYNAMIC_FORM_SAVED: '保存动态表单',
   FIELD_CHANGE_BEFORE: '字段变更前记录',
   FIELD_CHANGE_AFTER: '字段变更后记录',

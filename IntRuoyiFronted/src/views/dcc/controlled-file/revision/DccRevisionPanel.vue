@@ -94,13 +94,12 @@ const busy = ref(false)
 const submissionError = ref('')
 const getIterationLabel = (item: RevisionIterationOption) => {
   const label = getDccVersionDisplayText(item.versionNo)
-  if (label !== '草稿') return `${label} · 文件 #${item.id}`
+  if (label !== '草稿') return `${label}`
   const hasCreateTime = typeof item.createTime === 'number' || Boolean(item.createTime?.trim())
   return [
     label,
     hasCreateTime ? `编制时间：${formatControlledFileDateTime(item.createTime)}` : '编制时间未记录',
-    item.changeDescription?.trim() || '说明未记录',
-    `文件 #${item.id}`
+    item.changeDescription?.trim() || '说明未记录'
   ].join(' · ')
 }
 const selectableIterations = computed(() => props.iterations.filter(item => props.initialIntent === 'PARTIAL' ? item.canPartial

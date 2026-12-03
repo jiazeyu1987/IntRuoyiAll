@@ -352,7 +352,7 @@ export const getDistributionAckUserSummary = (
   if (!distribution.acknowledgedBy) {
     return '-'
   }
-  return userNameMap.get(distribution.acknowledgedBy) || `用户#${distribution.acknowledgedBy}`
+  return userNameMap.get(distribution.acknowledgedBy) || '用户姓名未记录'
 }
 
 export const getTrainingStatusLabel = (status: string | undefined) => {
@@ -391,7 +391,7 @@ export const getDistributionRecipientSummary = (
   if (recipients.length) {
     return recipients
       .map((recipient) => {
-        const userName = userNameMap.get(recipient.userId) || `用户#${recipient.userId}`
+        const userName = userNameMap.get(recipient.userId) || '用户姓名未记录'
         const acknowledgedText = recipient.acknowledgedAt
           ? `已签收 ${formatControlledFileDateTime(recipient.acknowledgedAt)}`
           : '待签收'
@@ -404,7 +404,7 @@ export const getDistributionRecipientSummary = (
     return '-'
   }
   return distribution.recipientUserIds
-    .map((userId) => userNameMap.get(userId) || `用户#${userId}`)
+    .map((userId) => userNameMap.get(userId) || '用户姓名未记录')
     .join('、')
 }
 
@@ -412,7 +412,7 @@ export const getTrainingAssignmentUserSummary = (
   assignment: ControlledFileTrainingAssignmentVO,
   userNameMap: Map<number, string>
 ) => {
-  return userNameMap.get(assignment.userId) || `用户#${assignment.userId}`
+  return userNameMap.get(assignment.userId) || '用户姓名未记录'
 }
 
 export const getDetailTrainingCompletionSummary = (
@@ -444,7 +444,7 @@ export const getSignatureActorSummary = (
   signature: ControlledFileSignatureSummaryVO,
   userNameMap: Map<number, string>
 ) => {
-  return signature.actorNicknameSnapshot || userNameMap.get(signature.actorId) || `用户#${signature.actorId}`
+  return signature.actorNicknameSnapshot || userNameMap.get(signature.actorId) || '用户姓名未记录'
 }
 
 export const formatSignatureSnapshotValue = (value?: string | number | null) => {
@@ -581,7 +581,7 @@ export const buildDetailLifecycleTimelineItems = (
   }
 
   for (const distribution of file.distributionStatuses ?? []) {
-    const departmentName = context.deptNameMap.get(distribution.departmentId) || `部门#${distribution.departmentId}`
+    const departmentName = context.deptNameMap.get(distribution.departmentId) || '部门名称未记录'
     appendLifecycleTimelineItem(items, {
       key: `distribution-${distribution.id}-issued`,
       categoryLabel: '分发',
@@ -627,7 +627,7 @@ export const buildDetailLifecycleTimelineItems = (
 
   for (const trainingStatus of file.trainingStatuses ?? []) {
     const departmentName =
-      context.deptNameMap.get(trainingStatus.departmentId) || `部门#${trainingStatus.departmentId}`
+      context.deptNameMap.get(trainingStatus.departmentId) || '部门名称未记录'
     for (const assignment of trainingStatus.assignments ?? []) {
       appendLifecycleTimelineItem(items, {
         key: `training-${trainingStatus.id}-assignment-${assignment.id}`,
@@ -664,5 +664,5 @@ const userNameMapValue = (userNameMap: Map<number, string>, userId: number | nul
   if (!userId) {
     return undefined
   }
-  return userNameMap.get(userId) || `用户#${userId}`
+  return userNameMap.get(userId) || '用户姓名未记录'
 }

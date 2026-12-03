@@ -245,7 +245,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         }
         List<MesMdProductionLineDO> lines = loadCapacityGenerationLines(new MesProScheduleCalendarCapacityGenerateReqVO());
         if (CollUtil.isEmpty(lines)) {
-            throw exception0(400, "未找到已启用且绑定排班计划的产线，无法同步班时");
+            // 只同步已有的产线排班；工作站统一班时不以配置实体产线为前提。
+            return;
         }
         LocalDateTime refreshStartDate = getOrCreateSimulation().getCurrentDate().toLocalDate().atStartOfDay();
         Map<Long, List<MesCalPlanShiftDO>> shiftsByPlanId = loadPlanShifts(lines);

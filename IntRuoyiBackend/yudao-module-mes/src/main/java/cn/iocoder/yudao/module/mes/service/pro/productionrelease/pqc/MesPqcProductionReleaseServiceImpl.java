@@ -720,8 +720,11 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
                 || !Objects.equals(task.getWorkOrderId(),application.getWorkOrderId()))
             throw new IllegalStateException("PQC_RELEASE_OWNERSHIP_CHANGED_OR_LOCKED");
         if (!"ACTIVE".equals(source.activeOrder().getActiveStatus())
-                || !"ACTIVE".equals(source.activeOrder().getBusinessStatus()))
-            throw new IllegalStateException("PQC_RELEASE_ACTIVE_ORDER_NOT_PROCESSABLE");
+                || !"COMPLETED".equals(source.activeOrder().getBusinessStatus()))
+            throw blocker(MesReleaseFlowBlockerType.STATE_VERSION_CONFLICT, application,
+                    "ACTIVE_ORDER", String.valueOf(source.activeOrder().getId()),
+                    "PQC责任交接要求订单仍处于活跃且生产已完工状态",
+                    "请刷新订单状态，确认正式完工记录及待PQC放行申请后再交接");
         var batch = contentBatchMapper.selectById(application.getBatchExecutionId());
         if (batch == null || batch.getStatus()==null || Set.of(15,40,50,60).contains(batch.getStatus()))
             throw new IllegalStateException("PQC_RELEASE_BATCH_NOT_PROCESSABLE");

@@ -32,6 +32,7 @@ function harness() {
   const process = { activeOrderId: 425, qaProcessId: 170, regulationVersionId: 70,
     pqcTaskOptions: tasks, inspectionItems: tasks[0].inspectionItems, productionSubmitCandidates: [] }
   const dependencies = {
+    getPqcTaskDraft: () => ({}),
     hasPqcTaskOptionSnapshot: option => option.taskStatus === 'PENDING',
     deviceState: { selectedProcess: process }, activePqcTaskOption: ref(tasks[0]),
     isFrontlinePqcProcess: value => Boolean(value?.qaProcessId),
@@ -40,7 +41,7 @@ function harness() {
     pqcTaskOptionIncludesItem: (option, key) => option.inspectionItems.some(item => item.itemCode === key)
   }
   return { process, ...dependencies, ...extract(['getPqcTaskOptions',
-    'getPqcCurrentSubmitTaskOptions', 'getPqcInspectionQuantityForItem'], dependencies) }
+    'getPqcCurrentSubmitTaskOptions', 'getPqcPlannedQuantityForItem', 'getPqcInspectionQuantityForItem'], dependencies) }
 }
 
 test('QA stages are executable before any production submission or production selection', () => {

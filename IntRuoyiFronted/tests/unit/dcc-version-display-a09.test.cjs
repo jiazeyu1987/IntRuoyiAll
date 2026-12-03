@@ -169,7 +169,7 @@ test('formal revision option keeps its existing version label without adding dra
   const { mounted } = revisionHost([iteration(ID, 'A/1')])
   try {
     await flush(); assert.deepEqual(mounted.errors, [])
-    assert.equal(nodes(mounted.root, 'el-option')[0].props.label, `A/1 · 文件 #${ID}`)
+    assert.equal(nodes(mounted.root, 'el-option')[0].props.label, 'A/1')
   } finally { mounted.unmount() }
 })
 

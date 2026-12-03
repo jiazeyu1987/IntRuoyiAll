@@ -414,11 +414,11 @@ const getAssignmentSummary = (row: ControlledFileApprovalPositionVO) => {
       if (isRelationship(item.assignmentType)) return relationshipLabel(item.assignmentType)
       if (item.assignmentType === 'USER') {
         const user = users.value.find((candidate) => candidate.id === item.userId)
-        return user ? formatDccSimpleUserLabel(user) : `用户#${item.userId}`
+        return user ? formatDccSimpleUserLabel(user) : '用户姓名未记录'
       }
       return (
         posts.value.find((post) => Number(post.id) === item.systemPostId)?.name ||
-        `组织角色#${item.systemPostId}`
+        '组织角色名称未记录'
       )
     })
     .filter(Boolean)

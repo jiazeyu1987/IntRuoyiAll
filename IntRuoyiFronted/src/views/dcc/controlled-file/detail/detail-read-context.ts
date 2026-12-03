@@ -1,11 +1,11 @@
-import { readDccBodyReadContextRoute, type DccBodyReadContext } from '@/api/dcc/controlledFile/bodyReadContext'
+import { readDccBodyReadContextRoute, type DccBodyReadContext, type DccBodyReadApplicationType } from '@/api/dcc/controlledFile/bodyReadContext'
 
 export interface DetailReadSelection {
   bodyReadContext?: Readonly<DccBodyReadContext>
   expectedVersionNo?: string
   bpmRound?: string
   taskId?: string
-  applicationType?: 'UPLOAD' | 'REVISION' | 'OBSOLETE'
+  applicationType?: DccBodyReadApplicationType
   lockRound: boolean
 }
 const text = (value: unknown): string => {
@@ -26,7 +26,7 @@ export const resolveDetailReadSelection = (
   const routeRound = Object.hasOwn(query, 'processInstanceId') ? text(query.processInstanceId) : undefined
   const routeTask = Object.hasOwn(query, 'taskId') ? text(query.taskId) : undefined
   const routeType = Object.hasOwn(query, 'applicationType') ? text(query.applicationType) : undefined
-  if (routeType && !['UPLOAD', 'REVISION', 'OBSOLETE'].includes(routeType))
+  if (routeType && !['UPLOAD', 'REVISION', 'OBSOLETE', 'EXTERNAL_REVIEW'].includes(routeType))
     throw new Error('详情来源的申请类型无效')
   if (explicit && (routeRound !== undefined || routeTask !== undefined || routeType !== undefined))
     throw new Error('详情来源与正文的版本、申请或任务上下文冲突')

@@ -36,7 +36,7 @@ watch(() => [props.certificateId, props.messageId], async () => {
   error.value = ''
   loading.value = true
   try {
-    if (Boolean(props.certificateId) === Boolean(props.messageId)) throw new Error('变更通知读取身份无效')
+    if (Boolean(props.certificateId) === Boolean(props.messageId)) throw new Error('变更通知入口信息缺失或冲突，请从注册证详情或通知列表重新打开。')
     const result = props.messageId
       ? [await getMyChangeConfirmation(props.messageId)]
       : await listChangeConfirmations(props.certificateId!)

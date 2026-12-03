@@ -58,7 +58,13 @@ class DccSelectedDetailReadServiceTest {
         when(query.getControlledFile(99L,id,context)).thenReturn(response);
         assertThrows(RuntimeException.class,()->reader.read(99L,id,context));
     }
-    private DccApplicationRoundSummary round(String bpm) {
+    @Test void externalSelectedReadUsesItsOwnTaskContextWithoutInventingAttributeRound() {
+        file.setProcessType("EXTERNAL_REVIEW");file.setProcessDefinitionKey(DccExternalFileReviewServiceImpl.BPM_PROCESS_DEFINITION_KEY);file.setProcessInstanceId("external-round");
+        when(tasks.getTask("external-task")).thenReturn(mock(org.flowable.task.api.Task.class));
+        reader.readApplication(99L,id,"external-round","external-task","EXTERNAL_REVIEW");
+        var selected=new DccControlledFileBodyReadContext(DccControlledFileBodyReadContext.Intent.APPROVAL_TASK,id.toString(),"A/1","EXTERNAL_REVIEW","external-round","external-task");
+        verify(guard).requireBodyRead(99L,file,selected);verifyNoInteractions(rounds);
+    }    private DccApplicationRoundSummary round(String bpm) {
         var row=new DccApplicationRoundSummary(); row.setControlledFileId(id);row.setApplicationType("REVISION");
         row.setAttributeRound(1);row.setBpmRound(bpm);return row;
     }

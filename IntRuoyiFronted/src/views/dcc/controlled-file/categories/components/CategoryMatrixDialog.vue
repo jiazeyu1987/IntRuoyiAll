@@ -286,8 +286,8 @@
             </div>
             <div class="view-matrix-user-grid">
               <span
-                v-for="userName in group.users"
-                :key="`${group.key}-${userName}`"
+                v-for="(userName, userIndex) in group.users"
+                :key="`${group.key}-${userIndex}`"
                 class="view-matrix-user-chip"
                 :title="userName"
               >
@@ -673,7 +673,7 @@ const formatResolvedSubjects = (subjects?: ControlledFileCategoryReviewMatrixSub
   const names = (subjects || [])
     .map(
       (subject) =>
-        subject.userName || subject.subjectLabel || (subject.userId ? `用户#${subject.userId}` : '')
+        subject.userName || subject.subjectLabel || (subject.userId ? '用户姓名未记录' : '')
     )
     .filter(Boolean)
   return names.length ? names.join(' / ') : '-'
@@ -860,7 +860,7 @@ const previewResolvedSubjects = computed<PreviewSubject[]>(() =>
 )
 
 const previewUserGroups = computed(() => {
-  const groups = new Map<string, { key: string; title: string; users: string[] }>()
+  const groups = new Map<string, { key: string; title: string; users: string[]; userKeys: Set<string> }>()
   for (const subject of previewResolvedSubjects.value) {
     const rule = resolvePreviewSubjectRule(subject)
     const title =
@@ -872,11 +872,13 @@ const previewUserGroups = computed(() => {
     const stageLabel = rule?.stageType === 'APPROVAL' ? '批准' : '审核'
     const key = `${stageLabel}-${title}`
     if (!groups.has(key)) {
-      groups.set(key, { key, title: `${stageLabel} · ${title}`, users: [] })
+      groups.set(key, { key, title: `${stageLabel} · ${title}`, users: [], userKeys: new Set() })
     }
     const group = groups.get(key)
-    const userName = subject.userName || (subject.userId ? `用户#${subject.userId}` : '')
-    if (group && userName && !group.users.includes(userName)) {
+    const userName = subject.userName || (subject.userId ? '用户姓名未记录' : '')
+    const userKey = subject.userId ? `user:${subject.userId}` : `name:${userName}`
+    if (group && userName && !group.userKeys.has(userKey)) {
+      group.userKeys.add(userKey)
       group.users.push(userName)
     }
   }

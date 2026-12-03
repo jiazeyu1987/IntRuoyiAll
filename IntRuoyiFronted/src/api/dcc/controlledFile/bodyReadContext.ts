@@ -1,5 +1,5 @@
 /** Read intent and exact business keys. The server independently proves all access rights. */
-export type DccBodyReadApplicationType = 'UPLOAD' | 'REVISION' | 'OBSOLETE'
+export type DccBodyReadApplicationType = 'UPLOAD' | 'REVISION' | 'OBSOLETE' | 'EXTERNAL_REVIEW'
 type SelectedVersion = { controlledFileId: string; expectedVersionNo: string }
 type ApplicationRound = { applicationType: DccBodyReadApplicationType; bpmRound: string }
 export type DccBodyReadContext =
@@ -11,7 +11,7 @@ export type DccBodyReadContext =
   | (SelectedVersion & ApplicationRound & { intent: 'APPROVAL_TASK'; taskId: string })
   | (SelectedVersion & ApplicationRound & { intent: 'APPROVAL_HISTORY'; taskId?: string })
   | (SelectedVersion & { intent: 'VERSION_HISTORY' })
-  | (SelectedVersion & ApplicationRound & { intent: 'TRAINING_APPLICATION' })
+  | (SelectedVersion & ApplicationRound & { applicationType: 'UPLOAD' | 'REVISION'; intent: 'TRAINING_APPLICATION' })
 
 export const DCC_BODY_READ_CONTEXT_HEADER = 'X-DCC-Body-Read-Context'
 const fail = (): never => { throw new Error('正文读取上下文缺少精确业务身份或包含不允许的字段') }
@@ -28,7 +28,7 @@ const exactText = (value: unknown, limit: number): string => {
   return value
 }
 const applicationRound = (value: Record<string, unknown>): ApplicationRound => {
-  if (typeof value.applicationType !== 'string' || !['UPLOAD', 'REVISION', 'OBSOLETE'].includes(value.applicationType)) return fail()
+  if (typeof value.applicationType !== 'string' || !['UPLOAD', 'REVISION', 'OBSOLETE', 'EXTERNAL_REVIEW'].includes(value.applicationType)) return fail()
   return { applicationType: value.applicationType as DccBodyReadApplicationType,
     bpmRound: exactText(value.bpmRound, 64) }
 }
@@ -62,11 +62,13 @@ export const normalizeDccBodyReadContext = (
     case 'APPROVAL_HISTORY':
       result = { intent, controlledFileId, expectedVersionNo: exactText(value.expectedVersionNo, 128),
         ...applicationRound(value), ...(Object.hasOwn(value, 'taskId') ? { taskId: exactText(value.taskId, 64) } : {}) }; break
-    case 'TRAINING_APPLICATION':
-      result = { intent, controlledFileId, expectedVersionNo: exactText(value.expectedVersionNo, 128), ...applicationRound(value) }; break
+    case 'TRAINING_APPLICATION': {
+      const round = applicationRound(value)
+      if (round.applicationType !== 'UPLOAD' && round.applicationType !== 'REVISION') return fail()
+      result = { intent, controlledFileId, expectedVersionNo: exactText(value.expectedVersionNo, 128), applicationType: round.applicationType, bpmRound: round.bpmRound }; break
+    }
     default: return fail()
   }
-  if (result.intent === 'TRAINING_APPLICATION' && result.applicationType === 'OBSOLETE') return fail()
   if (Object.keys(value).length !== Object.keys(result).length
     || Object.keys(value).some(key => !Object.hasOwn(result, key))) return fail()
   return Object.freeze(result)

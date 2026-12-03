@@ -32,7 +32,7 @@ void (async () => {
       if (!user.nickname?.trim()) throw new Error('文件编制人正式账号名称缺失')
       return { id, name: user.nickname, username: user.username }
     })
-    if (new Set(mapped.map(user => user.id)).size !== mapped.length) throw new Error('文件编制人账号身份重复')
+    if (new Set(mapped.map(user => user.id)).size !== mapped.length) throw new Error('文件编制人账号列表存在重复记录，请联系管理员核对。')
     users.value = mapped
     if (props.modelValue && !mapped.some(user => user.id === props.modelValue))
       throw new Error('本轮已确认编制人账号当前不可用，请核对正式批准记录')

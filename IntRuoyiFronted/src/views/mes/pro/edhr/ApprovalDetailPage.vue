@@ -574,7 +574,7 @@ const formatSignatureMode = (signatureMode?: EdhrSignatureSummaryVO['signatureMo
   if (!signatureMode) return ''
   const label = SIGNATURE_MODE_LABELS[signatureMode]
   if (!label) {
-    throw new Error(`未知签名方式：${String(signatureMode)}`)
+    throw new Error('未能识别签名方式，请联系管理员核对。')
   }
   return label
 }
@@ -583,7 +583,7 @@ const formatSignatureTimeMode = (signatureTimeMode?: EdhrSignatureSummaryVO['sig
   if (!signatureTimeMode) return ''
   const label = SIGNATURE_TIME_MODE_LABELS[signatureTimeMode]
   if (!label) {
-    throw new Error(`未知签名时间模式：${String(signatureTimeMode)}`)
+    throw new Error('未能识别签名时间的记录方式，请联系管理员核对。')
   }
   return label
 }
@@ -592,7 +592,7 @@ const formatApprovalSnapshotStatus = (status?: EdhrApprovalDetailVO['approvalSna
   if (!status) return ''
   const label = APPROVAL_SNAPSHOT_STATUS_LABELS[status]
   if (!label) {
-    throw new Error(`未知审批快照状态：${String(status)}`)
+    throw new Error('未能识别审批留档状态，请联系管理员核对。')
   }
   return label
 }
@@ -601,9 +601,9 @@ const formatApprovalDetailTime = (value?: string | number | Date) => formatEdhrD
 
 const resolveRejectSuccessMessage = (result: Awaited<ReturnType<typeof rejectEdhrExecution>>) => {
   if (!result.revisionExecutionId || !result.reworkTaskId) {
-    throw new Error('审批驳回后后端未返回修订草稿或返工任务。')
+    throw new Error('审批驳回结果未包含完整的修订草稿或返工任务信息，无法确认返工安排，请联系管理员核对。')
   }
-  return `已驳回并创建返工任务 ${result.reworkTaskId}，修订执行 ${result.revisionExecutionId}`
+  return '已驳回并创建返工任务，等待返工处理。'
 }
 
 const resolveApproveSuccessMessage = (result: Awaited<ReturnType<typeof approveEdhrExecution>>) => {
@@ -649,7 +649,7 @@ const loadDetail = async () => {
   const actionIsCurrent = approvalActionGuard.capture()
   const isCurrent = () => actionIsCurrent() && generation === approvalDetailReadGeneration && scope === approvalActionContextKey()
   if (!executionId.value) {
-    loadError.value = '缺少 eDHR 执行记录 ID，无法加载审批详情。'
+    loadError.value = '未选择有效的批记录，无法加载审批详情，请从审批列表重新打开。'
     return
   }
   if (!workTaskId.value) {
@@ -662,7 +662,7 @@ const loadDetail = async () => {
     const nextDetail = await getEdhrApprovalDetail(executionId.value, workTaskId.value, bpmTaskId.value, { ignoreErrorMessage: true, isRequestContextCurrent: isCurrent })
     if (!isCurrent()) return
     detail.value = nextDetail
-    if (!detail.value.executionSnapshotJson) throw new Error('eDHR 审批详情缺少 executionSnapshotJson。')
+    if (!detail.value.executionSnapshotJson) throw new Error('审批详情缺少批记录表单内容，请联系管理员核对后重新打开。')
     if (detail.value.status === EDHR_EXECUTION_STATUS.SUBMITTED && !allowedSignatureCellKey.value) {
       throw new Error('eDHR 审批详情缺少当前工作任务绑定的签字格。')
     }
@@ -751,7 +751,7 @@ const submitAction = async () => {
     approvalInvalidation.publishEdhrSuccess(event)
     if (!isCurrent()) return
     if (mode === 'reject' && result.status !== EDHR_EXECUTION_STATUS.REJECTED) {
-      throw new Error('审批驳回后后端未返回 REJECTED 状态。')
+      throw new Error('审批驳回结果状态不一致，无法确认办理结果，请刷新后核对；仍有问题时请联系管理员。')
     }
     const successText =
       mode === 'approve'

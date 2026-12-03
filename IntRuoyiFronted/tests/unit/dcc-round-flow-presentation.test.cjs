@@ -41,7 +41,7 @@ test('unavailable or malformed flow metadata cannot turn into a guessed old nati
   for (const value of [undefined, { ...flow(), status: 'NOT_RECORDED', executionContract: null, flowRule: null },
     { ...flow(), bpmRound: 'B' }, { ...flow(), applicationType: 'REVISION' }, { ...flow(), needTraining: null },
     { ...flow(), flowRule: 'UNKNOWN' }]) {
-    assert.throws(() => h.buildNativeApprovalProgress({ ...scope(), flowContract: value }, facts, []), /流程合同|培训/)
+    assert.throws(() => h.buildNativeApprovalProgress({ ...scope(), flowContract: value }, facts, []), /审批流程|培训/)
   }
 })
 test('historical A completion and training choice never borrow current B status, records or timestamps', () => {

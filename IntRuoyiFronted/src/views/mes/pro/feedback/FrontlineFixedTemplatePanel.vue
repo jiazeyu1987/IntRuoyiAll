@@ -1854,7 +1854,7 @@ interface ProductionMaterialOption extends FrontlineRuntimeMaterialVO {
 
 interface ProductionDeviceCard {
   key: string
-  deviceId: number
+  deviceId: number | string
   deviceCode?: string
   deviceName?: string
   label: string
@@ -5884,15 +5884,15 @@ const assertProductionSubmissionReady = (): ProFrontlineFeedbackMaterialReqVO[] 
   } else {
     assertProductionWholeQuantity(productionDraft.outputQuantity, '完成数量')
   }
-  const meteringValidityByDevice = new Map<number, boolean>()
+  const meteringValidityByDevice = new Map<string, boolean>()
   for (const material of materialDetails) {
     for (const device of material.selectedDevices || []) {
       const validity = device.inMeteringValidityPeriod !== false
-      const existing = meteringValidityByDevice.get(device.deviceId)
+      const existing = meteringValidityByDevice.get(String(device.deviceId))
       if (existing !== undefined && existing !== validity) {
         throw new Error(`同一设备在不同物料中的计量状态不一致：${device.deviceCode || device.deviceName || device.deviceId}`)
       }
-      meteringValidityByDevice.set(device.deviceId, validity)
+      meteringValidityByDevice.set(String(device.deviceId), validity)
     }
   }
   const missingParameters = findMissingProductionDeviceParameters(materialDetails)
@@ -6452,7 +6452,7 @@ interface FrontlineFormalSubmitContext {
   routeProcessId?: number
   processId?: number
   workstationId?: number
-  deviceId?: number
+  deviceId?: number | string
   deviceAccountUserId?: number
   itemId?: number
   approveUserId?: number
@@ -6484,9 +6484,8 @@ const readFrontlineFormalSubmitContext = (): FrontlineFormalSubmitContext => {
     routeProcessId: serverContext?.routeProcessId,
     processId: serverContext?.processId,
     workstationId: serverContext?.workstationId,
-    deviceId: activeProductionDevice.value?.key
-      ? Number(activeProductionDevice.value.key)
-      : undefined,
+    // Keep the server-issued Long identity intact; Number() rounds large device IDs.
+    deviceId: activeProductionDevice.value?.deviceId,
     deviceAccountUserId: Number(userStore.getUser?.id || 0),
     itemId: serverContext?.itemId,
     approveUserId: serverContext?.approveUserId,
@@ -6744,9 +6743,9 @@ const buildProductionSelectedDevicesFromMaterialDetails = (
   materialDetails
     .flatMap((material) => material.selectedDevices || [])
     .reduce((devices, device) => {
-      devices.set(device.deviceId, device)
+      devices.set(String(device.deviceId), device)
       return devices
-    }, new Map<number, ProFrontlineSelectedDeviceReqVO>())
+    }, new Map<string, ProFrontlineSelectedDeviceReqVO>())
     .values()
 )
 
@@ -6770,14 +6769,14 @@ const buildProductionDeviceMeteringValidityFromSelectedDevices = (
   selectedDevices: ProFrontlineSelectedDeviceReqVO[]
 ) => Array.from(
   selectedDevices.reduce((devices, device) => {
-    devices.set(device.deviceId, {
+    devices.set(String(device.deviceId), {
       deviceId: device.deviceId,
       deviceCode: device.deviceCode,
       deviceName: device.deviceName,
       inMeteringValidityPeriod: device.inMeteringValidityPeriod !== false
     })
     return devices
-  }, new Map<number, ProFrontlineSelectedDeviceReqVO>()).values()
+  }, new Map<string, ProFrontlineSelectedDeviceReqVO>()).values()
 )
 
 const buildProductionDeviceMeteringValidityForSubmitScope = (
@@ -6792,18 +6791,18 @@ const buildProductionLossDetailsForSubmitScope = (
   ? materialDetails.flatMap((material) => material.lossDetails || [])
   : buildProductionLossDetailsPayload()
 
-const findProductionDeviceCardById = (deviceId?: number) =>
+const findProductionDeviceCardById = (deviceId?: number | string) =>
   deviceId === undefined || deviceId === null
     ? undefined
-    : visibleDeviceCards.value.find((device) => Number(device.deviceId) === Number(deviceId))
+    : visibleDeviceCards.value.find((device) => String(device.deviceId) === String(deviceId))
 
 const hasProductionRequiredParameterReading = (
   readings: ProFrontlineDeviceParameterReadingReqVO[],
-  deviceId: number,
+  deviceId: number | string,
   parameter: FrontlineRuntimeDeviceParameterVO
 ) => {
   const reading = readings.find((item) =>
-    Number(item.deviceId) === Number(deviceId) &&
+    String(item.deviceId) === String(deviceId) &&
     item.parameterCode === parameter.parameterCode
   )
   if (!reading) {

@@ -137,9 +137,7 @@ const assertDccSignatureResponseForFile = (
 ) => {
   if (String(response.controlledFileId) !== String(fileId)) {
     throw new DccTaskActionError(
-      `文件签名响应文件不匹配：当前文件 ${String(fileId)}，响应文件 ${String(
-        response.controlledFileId
-      )}`
+      '签名办理结果对应的文件与所提交的文件不一致，结果尚未确认，请到原记录核对后再操作，勿重复签名。'
     )
   }
 }

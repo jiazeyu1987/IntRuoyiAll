@@ -15,10 +15,23 @@ const executable = ts.transpileModule(statements.map((s) => s.getText(ast)).join
 function harness(error, receipt = { pqcTaskId: 1, pqcEventId: 88 }, payloads = [{ pqcTaskId: 1 }]) {
   const observed = { reads: 0, resets: 0, successes: [], errors: [], submits: [] }
   const dependencies = {
+    pqcSignatureCredentialType: ref('PASSWORD'),
+    pqcSubmitGuard: { capture: () => () => true },
+    approvalInvalidation: {
+      syncSession: () => ({ key: 'session' }),
+      captureHandoffSourceSuccess: () => ({ session: { key: 'session' } }),
+      publishEdhrSuccess() {}, isCurrent: () => true
+    },
+    assertPqcFormalSubmissionReady() {},
+    cloneDeep: structuredClone,
+    pqcMethodKey: (session, payload) => session + '/' + payload.pqcTaskId,
+    pqcMethodWrites: new Set(), pqcUncertainMethods: new Set(), pqcMethodReceipts: new Map(),
+    pqcActionInProgress: ref(false), currentLoginUserId: ref(9), route: { query: {} },
+    applyPqcTaskSnapshotToDraft() {},
     isAxiosError: axios.isAxiosError,
     hasReturnNotification: ref(false), isInitialHandoffBlocked: ref(false),
     activePqcTaskOption: ref({ pqcTaskId: 1 }),
-    deviceState: { selectedProcess: {} }, isFrontlinePqcProcess: () => true,
+    deviceState: { selectedProcess: { pqcTaskOptions: [] } }, isFrontlinePqcProcess: () => true,
     pqcSubmitResultUncertain: ref(false), pqcSignatureDialogVisible: ref(true),
     payloadLoading: ref(false), pqcSignaturePassword: ref('test-only'),
     assertPqcSignatureAndQuantityReady: () => {}, assertPqcCurrentProcessAllMethodSubmissionReady: () => {},
@@ -30,6 +43,7 @@ function harness(error, receipt = { pqcTaskId: 1, pqcEventId: 88 }, payloads = [
     showFrontlineError: (e) => observed.errors.push(e instanceof Error ? e.message : String(e)),
     message: { success: (text) => observed.successes.push(text) },
     ProFeedbackApi: {
+      getPqcProcesses: async () => [{ pqcTaskOptions: [] }],
       submitFrontlinePqcInspection: async (payload) => {
         observed.submits.push(payload.pqcTaskId)
         const failure = typeof error === 'function' ? error(payload) : error
@@ -98,8 +112,8 @@ test('actual Axios response rejection preserves timeout identity and code', asyn
   const code = ts.transpileModule(`const reject = ${rejectSource}; return reject`, {
     compilerOptions: { target: ts.ScriptTarget.ES2020 }
   }).outputText
-  const reject = new Function('useI18n', 'ElMessage', 'console', code)(
-    () => ({ t: (key) => key }), { error() {} }, { log() {} })
+  const reject = new Function('useI18n', 'ElMessage', 'console', 'assertRequestContextCurrent', code)(
+    () => ({ t: (key) => key }), { error() {} }, { log() {} }, () => {})
   const original = new axios.AxiosError('transport timeout', 'ECONNABORTED', { ignoreErrorMessage: true })
   await assert.rejects(reject(original), (error) => error === original &&
     axios.isAxiosError(error) && error.code === 'ECONNABORTED' && !error.response)

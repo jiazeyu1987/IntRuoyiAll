@@ -1998,6 +1998,7 @@
       data-team-leader-active-order-release-error
       @close="releaseApplicationErrorMessage = ''"
     >
+      <p v-if="releaseApplicationErrorOrder">工单号：{{ releaseApplicationErrorOrder.workOrderCode }}</p>
       <p>{{ releaseApplicationErrorMessage }}</p>
     </el-alert>
     <el-alert
@@ -4189,7 +4190,6 @@ import {
   linkFormalTeamEmployee,
   markAndReportWorkOrderAbnormal,
   previewTeamLeaderActiveOrderRebuild,
-  previewTeamLeaderActiveOrderVersionUpgrade,
   rebuildTeamLeaderActiveOrder,
   submitTeamLeaderActiveOrderVersionUpgrade,
   copyLatestTeamLeaderSimulationActiveOrder,
@@ -4628,6 +4628,7 @@ let activeOrderCandidateRequest = 0
 const releaseApplicationSubmittingId = ref<number | string>()
 const releaseApplicationBlockers = ref<TeamLeaderActiveOrderReleaseBlockerRespVO[]>([])
 const releaseApplicationErrorMessage = ref('')
+const releaseApplicationErrorOrder = ref<TeamLeaderActiveOrderRespVO>()
 const releaseApplicationIdempotencyKeys = new Map<number | string, string>()
 const releaseApplicationLocks = reactive(new Map<number | string, ActiveOrderReleaseApplicationLockState>())
 const releaseApplicationUncertainMessage = ref('')
@@ -10149,6 +10150,7 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
   releaseApplicationLocks.set(request.rowId, 'UNCERTAIN')
   releaseApplicationBlockers.value = []
   releaseApplicationErrorMessage.value = ''
+  releaseApplicationErrorOrder.value = undefined
   releaseApplicationUncertainMessage.value = ''
   let result: TeamLeaderActiveOrderReleaseApplyRespVO | undefined
   let recovered = false
@@ -10180,6 +10182,7 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
     } else {
       if (!isCurrent()) return
       const failure = resolveActiveOrderReleaseFailure(writeError)
+      releaseApplicationErrorOrder.value = { ...row }
       releaseApplicationBlockers.value = failure?.blockers ?? []
       releaseApplicationErrorMessage.value = failure?.blockers[0].reason ?? resolveErrorMessage(writeError, '生产完工或放行申请失败')
       releaseApplicationLocks.delete(request.rowId)
@@ -10223,66 +10226,6 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
     ElMessage.error(releaseApplicationUncertainMessage.value)
   } finally {
     if (isCurrent()) releaseApplicationSubmittingId.value = undefined
-  }
-}
-
-const handleRebuildActiveOrder = async (row: TeamLeaderActiveOrderRespVO) => {
-  if (!requireWritableHandoff()) return
-  if (activeOrderTestResetSubmitting.value) return
-  activeOrderRebuildSubmittingId.value = row.id
-  let writeCompleted = false
-  try {
-    const preview = await previewTeamLeaderActiveOrderRebuild(
-      requirePositiveNumber(row.id, '未关联有效的活跃订单')
-    )
-    if (preview.hasHistoricalRuntimeData || preview.releaseApplicationCount > 0) {
-      throw new Error('已有报工记录、生产进度、PQC 检验结果或放行证据，禁止重建；历史记录必须保留。')
-    }
-    const confirmMessage = '当前订单无已提交的业务证据。确认按最新配置重建生产快照和 PQC 快照？'
-    await ElMessageBox.confirm(confirmMessage, '重建活跃订单', {
-      type: 'info',
-      confirmButtonText: '确认重建',
-      cancelButtonText: '取消'
-    })
-    if (!requireWritableHandoff()) return
-    const result = await rebuildTeamLeaderActiveOrder({
-      activeOrderId: requirePositiveNumber(row.id, '未关联有效的活跃订单'),
-      confirmDeleteHistoricalRuntimeData: false
-    })
-    writeCompleted = true
-    ElMessage.success(
-      `活跃订单已重建：生产快照 ${result.rebuiltProcessSnapshotCount} 条，PQC 快照 ${result.rebuiltPqcTaskCount} 条`
-    )
-    await loadActiveOrders()
-  } catch (error) {
-    if (error === 'cancel' || error === 'close') return
-    ElMessage.error(
-      resolveErrorMessage(
-        error,
-        writeCompleted ? '活跃订单已重建，但列表刷新失败' : '活跃订单重建失败'
-      )
-    )
-  } finally {
-    activeOrderRebuildSubmittingId.value = undefined
-  }
-}
-
-const handleActiveOrderVersionUpgrade = async (row: TeamLeaderActiveOrderRespVO) => {
-  if (!requireWritableHandoff()) return
-  if (activeOrderTestResetSubmitting.value) return
-  activeOrderVersionUpgradeSubmittingId.value = row.id
-  try {
-    const preview = await previewTeamLeaderActiveOrderVersionUpgrade(
-      requirePositiveNumber(row.id, '未关联有效的活跃订单')
-    )
-    activeOrderVersionUpgradePreview.value = preview
-    activeOrderVersionUpgradeReason.value = ''
-    activeOrderVersionUpgradeConfirmRestart.value = false
-    activeOrderVersionUpgradeDialogVisible.value = true
-  } catch (error) {
-    ElMessage.error(resolveErrorMessage(error, '活跃订单版本升级预览失败'))
-  } finally {
-    activeOrderVersionUpgradeSubmittingId.value = undefined
   }
 }
 

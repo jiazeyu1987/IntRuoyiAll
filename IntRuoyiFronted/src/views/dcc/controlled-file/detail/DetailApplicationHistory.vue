@@ -72,7 +72,7 @@
 </template>
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
-import { serializeDccBodyReadContext, type DccBodyReadContext } from '@/api/dcc/controlledFile/bodyReadContext'
+import { serializeDccBodyReadContext, type DccBodyReadContext, type DccBodyReadApplicationType } from '@/api/dcc/controlledFile/bodyReadContext'
 import {
   getControlledFileApplicationRounds,
   getControlledFileApplicationEvidence
@@ -93,7 +93,7 @@ const props = defineProps<{
   bodyReadContext?: DccBodyReadContext
   fileId: string | number
   expectedVersionNo?: string
-  primaryApplicationType?: DccApplicationType
+  primaryApplicationType?: DccBodyReadApplicationType
   primaryBpmRound?: string | null
   lockPrimaryRound?: boolean
   contextKey?: string

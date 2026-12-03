@@ -19,10 +19,10 @@ export interface ReferenceRow {
 export interface ReferenceBrowserRow extends ReferenceRow { selectedVersion: FileCandidate }
 export interface ReferenceContext { tenantId: string; projectId: string; folderId: string }
 export const referenceIdentity = (value: unknown): string => {
-  if (typeof value === 'number' && (!Number.isSafeInteger(value) || value < 1)) throw new Error('引用身份发生精度损失')
-  if (typeof value !== 'number' && typeof value !== 'string') throw new Error('引用身份缺失')
+  if (typeof value === 'number' && (!Number.isSafeInteger(value) || value < 1)) throw new Error('关联信息无法准确识别，请重新打开页面后核对。')
+  if (typeof value !== 'number' && typeof value !== 'string') throw new Error('所需关联信息缺失，请重新打开页面；仍有问题时请联系管理员。')
   const id = String(value)
-  if (!/^[1-9][0-9]*$/.test(id) || BigInt(id) > 9223372036854775807n) throw new Error('引用身份不合法')
+  if (!/^[1-9][0-9]*$/.test(id) || BigInt(id) > 9223372036854775807n) throw new Error('关联信息无效，请重新打开页面后核对。')
   return id
 }
 export const mapReferenceRows = (result: unknown, context: ReferenceContext, projectNames: Record<string, string>): ReferenceRow[] => {

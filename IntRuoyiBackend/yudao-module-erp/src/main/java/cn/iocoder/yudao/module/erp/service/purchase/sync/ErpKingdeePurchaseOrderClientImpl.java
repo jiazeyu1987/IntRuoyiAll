@@ -122,7 +122,7 @@ public class ErpKingdeePurchaseOrderClientImpl implements ErpKingdeePurchaseOrde
                 var discovery = ErpKingdeeIncrementalQuerySpec.builder().formId(ErpKingdeePurchaseOrder.FORM_ID)
                         .fieldKeys("FID,FModifyDate").baseFilter(filter).limit(limit).build().toQuery(windowStart, windowEnd);
                 read = ErpKingdeeOrderWindowReader.readAfter(discovery, limit, ErpKingdeePurchaseOrder.FORM_ID, filter, INCREMENTAL_FIELD_KEYS,
-                        "FPurchaseOrderEntry_FEntryID", INDEX_ENTRY_ID, INDEX_SOURCE_MODIFY_TIME,
+                        "FPOOrderEntry_FEntryID", INDEX_ENTRY_ID, INDEX_SOURCE_MODIFY_TIME,
                         query -> executeIncrementalBillQuery(properties, cookieHeader, windowStart, windowEnd, query), true, afterFid, single);
             } else {
                 String filter = buildPurchaseOrderQuery(properties, fullHistory).get("FilterString").toString();
@@ -132,7 +132,7 @@ public class ErpKingdeePurchaseOrderClientImpl implements ErpKingdeePurchaseOrde
                 discovery.put("FilterString", filter);
                 discovery.put("StartRow", 0);
                 read = ErpKingdeeOrderWindowReader.readAfter(discovery, limit, ErpKingdeePurchaseOrder.FORM_ID,
-                        filter, INCREMENTAL_FIELD_KEYS, "FPurchaseOrderEntry_FEntryID", INDEX_ENTRY_ID, INDEX_SOURCE_MODIFY_TIME,
+                        filter, INCREMENTAL_FIELD_KEYS, "FPOOrderEntry_FEntryID", INDEX_ENTRY_ID, INDEX_SOURCE_MODIFY_TIME,
                         query -> executeIncrementalBillQuery(properties, cookieHeader, null, null, query), true, afterFid, single);
             }
             List<ErpKingdeePurchaseOrderReadResult.Failure> failures = new ArrayList<>();

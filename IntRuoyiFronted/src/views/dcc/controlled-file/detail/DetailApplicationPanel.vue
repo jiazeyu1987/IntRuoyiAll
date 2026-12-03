@@ -54,7 +54,7 @@
           >{{ file.sourceOriginalFileName || file.fileName || file.title }} ·
           {{ getDccVersionDisplayText(file.versionNo) }}</p
         >
-        <p v-if="selectedIterationId">本次正文：{{ getDccVersionDisplayText(revisionOptions?.iterations.find(row => String(row.id) === selectedIterationId)?.versionNo) }} · 文件 #{{ selectedIterationId }}</p>
+        <p v-if="selectedIterationId">本次正文：{{ getDccVersionDisplayText(revisionOptions?.iterations.find(row => String(row.id) === selectedIterationId)?.versionNo) }}</p>
         <el-alert
           v-if="departmentChoiceMissing"
           title="草稿未保存会签部门，请重新明确选择本次部门。"

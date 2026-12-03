@@ -11,6 +11,17 @@ public interface ErpKingdeeTableAutoSyncPlanMapper extends BaseMapperX<ErpKingde
     int MAX_DAILY_ATTEMPTS = 10;
     int RETRY_INTERVAL_MINUTES = 15;
 
+    default int saveConfiguration(ErpKingdeeTableAutoSyncPlanDO plan, boolean resetAttempts) {
+        return update(new ErpKingdeeTableAutoSyncPlanDO().setId(plan.getId())
+                        .setEnabled(plan.getEnabled()).setDailyStartTime(plan.getDailyStartTime())
+                        .setCronExpression(plan.getCronExpression()).setJobId(plan.getJobId()),
+                new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ErpKingdeeTableAutoSyncPlanDO>()
+                        .eq(ErpKingdeeTableAutoSyncPlanDO::getId, plan.getId())
+                        .set(resetAttempts, ErpKingdeeTableAutoSyncPlanDO::getAutoAttemptCount, 0)
+                        .set(resetAttempts, ErpKingdeeTableAutoSyncPlanDO::getLastAutoAttemptDate, null)
+                        .set(resetAttempts, ErpKingdeeTableAutoSyncPlanDO::getLastAutoAttemptTime, null));
+    }
+
     default int claimAutoAttempt(Long id, java.time.LocalDate date) {
         java.time.LocalDateTime now = java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai"));
         return update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<ErpKingdeeTableAutoSyncPlanDO>()

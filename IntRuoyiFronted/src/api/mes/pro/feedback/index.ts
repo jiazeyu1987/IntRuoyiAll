@@ -93,7 +93,7 @@ export interface ProFrontlineLossDetailReqVO {
 }
 
 export interface ProFrontlineSelectedDeviceReqVO {
-  deviceId: number
+  deviceId: number | string
   deviceCode?: string
   deviceName?: string
   inMeteringValidityPeriod?: boolean
@@ -114,7 +114,7 @@ export type FrontlinePqcInspectionType = 'FIRST' | 'PATROL' | 'FINAL'
 export type FrontlinePqcRegulationSourceType = 'PRODUCT_QA' | 'COMMON_PACKAGING'
 
 export interface ProFrontlineDeviceParameterReadingReqVO {
-  deviceId?: number
+  deviceId?: number | string
   deviceCode?: string
   deviceName?: string
   parameterCode?: string
@@ -184,7 +184,7 @@ export interface ProFrontlineProcessPoolContextReqVO {
   routeProcessId: number
   processId: number
   workstationId: number
-  deviceId?: number
+  deviceId?: number | string
   deviceAccountUserId: number
   templateType: string
 }
@@ -226,7 +226,7 @@ export interface ProFrontlineParameterAuditItemVO {
   readingIndex: number
   materialId?: number
   materialName?: string
-  deviceId?: number
+  deviceId?: number | string
   parameterCode?: string
   parameterName?: string
   unit?: string
@@ -251,7 +251,7 @@ export interface FrontlineDeviceRouteProcessVO {
   processCode?: string
   processName?: string
   sort?: number
-  deviceId?: number | null
+  deviceId?: number | string | null
   deviceCode?: string
   deviceName?: string
   workstationId?: number | null
@@ -578,7 +578,7 @@ export interface FrontlineRuntimeDeviceParameterVO {
 }
 
 export interface FrontlineRuntimeDeviceVO {
-  deviceId: number
+  deviceId: number | string
   deviceCode?: string
   deviceName?: string
   deviceStatus?: string

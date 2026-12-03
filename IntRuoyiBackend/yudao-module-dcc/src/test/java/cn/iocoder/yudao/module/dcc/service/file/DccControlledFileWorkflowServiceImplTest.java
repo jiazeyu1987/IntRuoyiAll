@@ -4521,6 +4521,79 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void externalReviewApproveAndRejectBindExactWorkflowInstance() {
+        for (String action : List.of("APPROVE", "REJECT")) {
+            var file = externalSignatureFixture("EXTERNAL_REVIEW", DccExternalFileReviewServiceImpl.BPM_PROCESS_DEFINITION_KEY, "proc-1");
+            when(controlledFileMapper.selectById(900L)).thenReturn(file);
+            var signature = DccUnifiedSignatureResult.builder().signatureId(1001L).controlledFileId(900L).revisionId(901L).versionNo("A.1").meaningCode("MATRIX_REVIEW_"+action).controlledCopyHashStatus("NOT_APPLICABLE").evidenceStatus("VALID").evidenceHash("exact-workflow-evidence").signedAt(LocalDateTime.now()).build();
+            mockActionSignature(900L,"task-1",99L,action,
+                    actionSignature(1001L,"task-1",action,"APPROVE".equals(action)?"APPROVED":"REJECTED","MATRIX_REVIEW_"+action));
+            when(signatureVerificationService.verifyPasswordAndCreateWorkflowSignature(eq(99L), eq(900L), eq("task-1"),
+                    eq("proc-1"), eq("MATRIX_REVIEW"), eq(action), eq("credential"), eq("reason"))).thenReturn(signature);
+            if ("APPROVE".equals(action)) {
+                var request = new DccControlledFileApproveTaskReqVO();
+                request.setTaskId("task-1"); request.setPassword("credential"); request.setReason("reason");
+                workflowService.approveTaskWithProcessDefinitionKey(99L,900L,request,file.getProcessDefinitionKey(),false);
+            } else {
+                var request = new DccControlledFileRejectTaskReqVO();
+                request.setTaskId("task-1"); request.setPassword("credential"); request.setReason("reason");
+                workflowService.rejectTaskWithProcessDefinitionKey(99L,900L,request,file.getProcessDefinitionKey());
+            }
+            verify(signatureVerificationService).verifyPasswordAndCreateWorkflowSignature(99L,900L,"task-1","proc-1","MATRIX_REVIEW",action,"credential","reason");
+        }
+        verify(signatureVerificationService, never()).verifyPasswordAndCreateSignature(any(),any(),any(),any(),any(),any(),any());
+    }
+
+    @Test
+    void externalWorkflowSignatureRejectsMismatchedTypeKeyOrMissingInstance() {
+        for (var file : List.of(
+                DccControlledFileDO.builder().processType("UPLOAD").processDefinitionKey(DccExternalFileReviewServiceImpl.BPM_PROCESS_DEFINITION_KEY).processInstanceId("proc-1").build(),
+                DccControlledFileDO.builder().processType("EXTERNAL_REVIEW").processDefinitionKey("other-key").processInstanceId("proc-1").build(),
+                DccControlledFileDO.builder().processType("EXTERNAL_REVIEW").processDefinitionKey(DccExternalFileReviewServiceImpl.BPM_PROCESS_DEFINITION_KEY).build())) {
+            assertServiceException(() -> ReflectionTestUtils.invokeMethod(workflowService,"requiresWorkflowActionSignature",file), CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
+        }
+        verifyNoInteractions(signatureVerificationService);
+    }
+
+    @Test
+    void externalApprovalRejectsTaskFromAnotherInstanceBeforeSigning() {
+        var file=externalSignatureFixture("EXTERNAL_REVIEW",DccExternalFileReviewServiceImpl.BPM_PROCESS_DEFINITION_KEY,"proc-1");
+        when(controlledFileMapper.selectById(900L)).thenReturn(file);
+        Task wrongTask=mockTask("task-1","other-instance","MATRIX_REVIEW");
+        when(bpmTaskService.validateTask(99L,"task-1")).thenReturn(wrongTask);
+        var request=new DccControlledFileApproveTaskReqVO();request.setTaskId("task-1");
+        assertServiceException(()->workflowService.approveTaskWithProcessDefinitionKey(99L,900L,request,file.getProcessDefinitionKey(),false),CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
+        verifyNoInteractions(signatureVerificationService);
+        verify(bpmTaskService,never()).approveTask(any(),any());
+    }
+
+    @Test
+    void externalRejectSignatureFailureDoesNotDecideTaskOrUseLegacySignature() {
+        var file=externalSignatureFixture("EXTERNAL_REVIEW",DccExternalFileReviewServiceImpl.BPM_PROCESS_DEFINITION_KEY,"proc-1");
+        when(controlledFileMapper.selectById(900L)).thenReturn(file);
+        var refusal=new IllegalStateException("signing refused");
+        doThrow(refusal).when(signatureVerificationService).verifyPasswordAndCreateWorkflowSignature(any(),any(),any(),any(),any(),any(),any(),any());
+        var request=new DccControlledFileRejectTaskReqVO();request.setTaskId("task-1");request.setPassword("credential");request.setReason("reason");
+        assertSame(refusal,assertThrows(IllegalStateException.class,()->workflowService.rejectTaskWithProcessDefinitionKey(99L,900L,request,file.getProcessDefinitionKey())));
+        verify(signatureVerificationService,never()).verifyPasswordAndCreateSignature(any(),any(),any(),any(),any(),any(),any());
+        verify(bpmTaskService,never()).rejectTask(any(),any());
+        verify(controlledFileMapper,never()).updateById(any(DccControlledFileDO.class));
+    }
+
+    private DccControlledFileDO externalSignatureFixture(String type, String key, String instance) {
+        var file = DccControlledFileDO.builder().id(900L).tenantId(1L).categoryId(10L)
+                .processType(type).processDefinitionKey(key).processInstanceId(instance)
+                .status("PENDING_MATRIX_REVIEW").build();
+        when(routeSnapshotMapper.selectListByControlledFileId(900L)).thenReturn(List.of(
+                DccControlledFileRouteSnapshotDO.builder().id(1L).controlledFileId(900L).stageNo(2)
+                        .stageCode("MATRIX_REVIEW").requireAllApprovals(true).resolvedUserIds("99,100").build()));
+        Task task = mockTask("task-1",instance,"MATRIX_REVIEW");
+        when(bpmTaskService.validateTask(99L,"task-1")).thenReturn(task);
+        when(bpmTaskService.getRunningTaskListByProcessInstanceId(instance,null,null)).thenReturn(List.of(task));
+        return file;
+    }
+
+    @Test
     void rejectTask_success_updatesRejectedStatusAfterSignature() {
         when(controlledFileMapper.selectById(900L)).thenReturn(DccControlledFileDO.builder()
                 .id(900L)

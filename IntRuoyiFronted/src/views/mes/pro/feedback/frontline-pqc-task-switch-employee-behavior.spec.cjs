@@ -29,6 +29,8 @@ function harness({ missingEmployee = false, currentTask = 1, available = true,
   const employeePending = new Promise((resolve) => { finishEmployee = resolve })
   const processPending = new Promise((resolve) => { finishProcess = resolve })
   const dependencies = {
+    pqcSelectedTaskReadonly: ref(false),
+    getBrowsablePqcTaskOptions: () => available ? [previousOption, option] : [],
     hasReturnNotification: ref(false), isInitialHandoffBlocked: ref(false),
     selectedPqcProductionProcess: ref({ routeProcessId: 1, processId: 2 }),
     pqcProductionProcessSelection: ref({ options: [], error: '' }),
@@ -47,7 +49,7 @@ function harness({ missingEmployee = false, currentTask = 1, available = true,
     },
     resolveSelectedPqcInspectionItemKey: () => 'item-A',
     getDefaultPqcTaskOption: () => available ? previousOption : undefined,
-    getPqcTaskOptionForRule: (_, ruleKey) => available ? ruleKey === 'FIRST' ? previousOption : option : undefined,
+    getPqcTaskOptionForRule: (_, ruleKey, itemKey) => available ? itemKey === 'item-B' ? option : ruleKey === 'FIRST' ? previousOption : option : undefined,
     getPqcTaskOptionsForInspectionItem: () => available ? [option] : [],
     getPqcTaskOptions: () => available ? [previousOption, option] : [],
     pqcTaskOptionIncludesItem: () => true, preferPqcTaskOption: (options) => options[0],
@@ -141,7 +143,7 @@ test('the ordinary scoped task initializer assigns the formal ID before employee
     resolvePqcInspectionType: type => { assert.equal(type, 'PATROL') },
     clearPqcTaskOptionDraft: () => { throw new Error('valid formal task must initialize') },
     normalizePqcTaskOptionItemKey: () => 'I005', mapPqcInspectionItem: item => item,
-    applyPqcItemEquipmentDefaults: () => {}
+    hydrateReturnedPqcTask: () => {}, applyPqcItemEquipmentDefaults: () => {}
   }
   const initializerNames = ['applyPqcTaskOptionToDraft', 'applyPqcTaskSnapshotToDraft']
   const initializerCode = ts.transpileModule(ast.statements.filter(s => ts.isVariableStatement(s) &&

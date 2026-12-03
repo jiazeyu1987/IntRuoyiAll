@@ -1632,6 +1632,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                                                                  DccControlledFileBodyReadContext context) {
         var file = requireRelationIdentity(controlledFileId);
         requireApplicationReadAccess(userId, file, context);
+        // External review has an exact BPM identity but no modern attribute-round mapping.
+        if ("EXTERNAL_REVIEW".equals(file.getProcessType()) && DccExternalFileReviewServiceImpl.BPM_PROCESS_DEFINITION_KEY.equals(file.getProcessDefinitionKey())) return List.of();
         if (file.getDccProjectCodeId() == null) throw new IllegalStateException("文件未登记正式项目身份");
         var rows = Objects.requireNonNull(applicationEvidenceMapper.selectApplicationRounds(
                 file.getTenantId(), file.getDccProjectCodeId(), file.getId()), "persisted application rounds").stream()
@@ -4719,6 +4721,17 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
 
     /** Resolve only this file's registered location; never borrow another version's or a reference folder. */
     private void populateDetailProjectStorageLocation(DccControlledFileRespVO response, DccControlledFileDO file) {
+        // External review submits a real NAS directory, not an ordinary project-folder placement.
+        if ("EXTERNAL_REVIEW".equals(file.getProcessType())
+                && DccExternalFileReviewServiceImpl.BPM_PROCESS_DEFINITION_KEY.equals(file.getProcessDefinitionKey())) {
+            if (!Objects.equals(file.getTenantId(), TenantContextHolder.getRequiredTenantId())
+                    || file.getId() == null || file.getDccProjectCodeId() == null || file.getDirectoryId() == null)
+                throw new IllegalStateException("DCC_EXTERNAL_FILE_LOCATION_INVALID");
+            response.setHasProjectStorageMapping(false);
+            response.setProjectFolderId(null);
+            response.setProjectFolderName(null);
+            return;
+        }
         Long tenant = TenantContextHolder.getRequiredTenantId();
         var placement = projectFilePlacementMapper.findFile(file.getId());
         var derived = file.getDirectoryId() == null ? null : projectStorageMappingMapper.findLeaf(tenant, file.getDirectoryId());

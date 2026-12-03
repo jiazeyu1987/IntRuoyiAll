@@ -1,5 +1,6 @@
 {
   "changes": [
+    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/workbench/DccApprovalWorkbenchSource.java","kind":"permission","value":"bpm:task:query","reason":"个人工作台文控审批来源复用既有BPM任务查询权限和正式Flowable任务，查询限定当前租户和用户，审批仍沿用原BPM入口；无新增页面、菜单、权限标识或角色及租户套餐授权，无需菜单迁移。"},
     {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/handoff/MesActiveOrderHandoffService.java","kind":"permission","value":"mes:pro-process-pool:event-revision:update","reason":"生产退回整改办理复用已有生产修正权限，并校验原退回轮次及当前责任组长；无新增权限标识、页面、菜单或角色及租户套餐授权，无需迁移。"},
     {"source": "IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/processpool/team/OrderMaterialRegistrationController.java", "kind": "permission", "value": "mes:pro-process-pool-team-leader:maintain", "reason": "生产用料清单手工登记复用已有生产组长维护权限；内部组件复用原详情页菜单，不新增权限、路由、角色或租户套餐授权。"},
     {"source": "IntRuoyiBackend/sql/mysql/20261202_mes_process_navigation_permission_identity.sql", "kind": "menu", "value": "工序导航按既有PQC查询权限及组件定位生产放行页面，保留原路径与叶子授权；新编号承接未执行及已执行旧迁移的环境", "migrations": ["IntRuoyiBackend/sql/mysql/20261202_mes_process_navigation_permission_identity.sql"]},

@@ -19,9 +19,9 @@ export type DccWorkbenchTone = 'primary' | 'warning' | 'danger' | 'success' | 'i
 export const getWorkbenchImpactVersionLabel = (option: {
   controlledFileId: number | string
   versionNo: string
-}) => {
+}, index: number) => {
   const label = getDccVersionDisplayText(option.versionNo)
-  return label === '草稿' ? `${label} · 文件 #${option.controlledFileId}` : label
+  return label === '草稿' ? `${label}（第${index + 1}项）` : label
 }
 
 export interface DccWorkbenchStatusSection {

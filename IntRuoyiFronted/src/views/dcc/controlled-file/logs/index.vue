@@ -404,7 +404,7 @@ const displayText = (value?: string | number | null) => {
 }
 
 const displayOperator = (row: DccControlledFileLogRespVO) =>
-  row.operatorName || (row.operatorUserId == null ? '-' : `用户#${row.operatorUserId}`)
+  row.operatorName || (row.operatorUserId == null ? '-' : '用户姓名未记录')
 
 const getLogTypeLabel = (logType?: string | null) => {
   if (!logType) return '-'

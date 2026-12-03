@@ -100,10 +100,15 @@ test('ABA with identical file task and form still rejects old click by dialog ge
   gate.resolve(); await old; assert.equal(p.sent.length, 0); assert.equal(p.env.actionDialog.submitting, true)
 })
 test('late original signature success retains new dialog input and busy and gives original-record success guidance', async () => {
-  const gate = deferred(), p = parent({ saveGate: gate }), old = p.submitActionDialog(); await flush(); assert.equal(p.sent.length, 1)
-  await p.change({ busy: true }); const reloads = p.closed.length; gate.resolve(); await old
+  const gate = deferred(), p = parent({ saveGate: gate })
+  p.env.fileDetail.value.fileNumber = 'ORIGINAL-F'; p.env.fileDetail.value.title = '原文件标题'
+  const old = p.submitActionDialog(); await flush(); assert.equal(p.sent.length, 1)
+  await p.change({ busy: true }); p.env.fileDetail.value.fileNumber = 'NEW-F'; p.env.fileDetail.value.title = '新文件标题'
+  const reloads = p.closed.length; gate.resolve(); await old
   assert.equal(p.env.actionDialog.visible, true); assert.equal(p.env.actionDialog.submitting, true); assert.equal(p.env.actionDialog.form.reason, 'B意见'); assert.equal(p.closed.length, reloads)
-  assert.ok([...p.success, ...p.feedback].some(text => text.includes('原记录') && text.includes('10')))
+  assert.equal(p.sent[0].id, '10'); assert.equal(p.sent[0].payload.taskId, 'task-A')
+  const notice = [...p.success, ...p.feedback].find(text => text.includes('原记录') && text.includes('ORIGINAL-F'))
+  assert.ok(notice); assert.match(notice, /原文件标题/); assert.doesNotMatch(notice, /NEW-F|新文件标题/)
 })
 test('late original signature error cannot overwrite a reopened same-task dialog or unlock its in-flight request', async () => {
   const gate = deferred(), p = parent({ failGate: gate }), old = p.submitActionDialog(); await flush(); assert.equal(p.sent.length, 1)

@@ -57,7 +57,7 @@
     <template #footer>
       <div class="certificate-footer">
         <span class="certificate-footer-hint"><span class="required-mark">*</span> 为必填项，请核对信息及材料后提交</span>
-        <div class="certificate-footer-actions"><el-button :disabled="saving" @click="dialogVisible=false">取消</el-button><el-button type="primary" :loading="saving" :disabled="hydrating || (facts.ownProduct && (productLoading || !facts.projectProducts?.length || !!productError))" @click="submit">确认提交审批</el-button></div>
+        <div class="certificate-footer-actions"><el-button :disabled="saving" @click="dialogVisible=false">取消</el-button><el-button type="primary" :loading="saving" :disabled="hydrating || !!prefillError || (facts.ownProduct && (productLoading || !facts.projectProducts?.length || !!productError))" @click="submit">确认提交审批</el-button></div>
       </div>
     </template>
   </el-dialog>
@@ -86,7 +86,7 @@ const facts=ref(emptyFacts()), productName=ref(''), companyId=ref<number|string>
 const entrustedProduction=ref<boolean>(),selfProduction=ref<boolean>(),entrustedEnterpriseIds=ref<Array<number|string>>([])
 const companies=ref<DccRegistrationCertificateUploadCompanyRespVO[]>([]),projects=ref<DccRegistrationCertificateUploadProjectCodeRespVO[]>([]),enterprises=ref<DccRegistrationCertificateUploadEntrustedEnterpriseRespVO[]>([])
 const companyLoading=ref(false), projectLoading=ref(false),saving=ref(false),error=ref('')
-const productLoading=ref(false), productError=ref(''), hydrating=ref(false)
+const productLoading=ref(false), productError=ref(''), hydrating=ref(false), prefillError=ref('')
 let productLoadVersion=0
 const loadProjectProduct=async(preserveName=false)=>{
  const version=++productLoadVersion
@@ -134,6 +134,8 @@ const resetForm=()=>{++projectSearchVersion;projects.value=[];projectLoading.val
 const appendFiles=(payload:FormData,key:string,list:UploadUserFile[])=>{for(const file of list){if(!file.raw)throw new Error('上传文件内容丢失，请重新选择');payload.append(key,file.raw)}}
 const submit=async()=>{
  if(saving.value)return
+ if(hydrating.value){error.value='申请内容正在加载，请等待加载完成后提交。';return}
+ if(prefillError.value){error.value=prefillError.value;return}
  materialValidationAttempted.value=true
  error.value=''
  try{
@@ -164,10 +166,10 @@ watch(()=>facts.value.certificateType,(type,previous)=>{
  entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];descriptions.value=[]
 })
 watch(()=>facts.value.ownProduct,own=>{if(props.taskProject&&!own){facts.value.ownProduct=true;return}if(!own)projectCodeIds.value=[]})
-watch(()=>props.modelValue,async visible=>{if(!visible)return;hydrating.value=true;try{await searchOwnerCompanies();if(props.taskProject){facts.value.ownProduct=true;projectCodeIds.value=[String(props.taskProject.id)];projects.value=[props.taskProject]}else await searchProjectCodes();if(props.requestId){
- const result=await getMyRegistrationCertificateUpload(props.requestId),frozen=JSON.parse(result.request.detailJson),draft=frozen.draft
+watch(()=>props.modelValue,async visible=>{if(!visible)return;resetForm();prefillError.value='';hydrating.value=true;try{await searchOwnerCompanies();if(props.taskProject){facts.value.ownProduct=true;projectCodeIds.value=[String(props.taskProject.id)];projects.value=[props.taskProject]}else await searchProjectCodes();if(props.requestId){
+ const result=await getMyRegistrationCertificateUpload(props.requestId);let frozen;try{frozen=JSON.parse(result.request.detailJson)}catch(cause){console.error('注册证重提内容解析失败',{errorType:cause instanceof Error?cause.name:typeof cause});throw new Error('原申请内容格式有误，无法重提，请联系管理员核对。')}const draft=frozen.draft
  if(!draft||!frozen.factsJson)throw new Error('该申请未保留完整提交内容，不能自动回填，请联系注册部核对')
- facts.value=JSON.parse(frozen.factsJson);productName.value=draft.productName;companyId.value=draft.ownerCompanyId;projectCodeIds.value=(facts.value.projectProducts??[]).map(p=>String(p.projectCodeId))
+ try{facts.value=JSON.parse(frozen.factsJson)}catch(cause){console.error('注册证重提事实解析失败',{errorType:cause instanceof Error?cause.name:typeof cause});throw new Error('原申请注册证信息格式有误，无法重提，请联系管理员核对。')};productName.value=draft.productName;companyId.value=draft.ownerCompanyId;projectCodeIds.value=(facts.value.projectProducts??[]).map(p=>String(p.projectCodeId))
  if(projectCodeIds.value.length){
   const selected=await getUploadProjectCodes({ids:projectCodeIds.value,sourceRequestId:props.requestId})
   const selectedIds=new Set(selected.map(project=>String(project.id)))
@@ -178,6 +180,6 @@ watch(()=>props.modelValue,async visible=>{if(!visible)return;hydrating.value=tr
  entrustedProduction.value=draft.entrustedProduction;selfProduction.value=draft.selfProduction;entrustedEnterpriseIds.value=draft.entrustedEnterpriseIds??[]
  if(entrustedProduction.value)await searchEnterprises()
  retainedFiles.value=result.files.map(file=>({...file,retained:true}))
-}}catch(e){error.value=e instanceof Error?e.message:String(e)}finally{await nextTick();hydrating.value=false;if(facts.value.ownProduct)await loadProjectProduct(!!props.requestId)}})
+}}catch(e){error.value=e instanceof Error?e.message:String(e);if(props.requestId)prefillError.value=error.value}finally{await nextTick();hydrating.value=false;if(facts.value.ownProduct)await loadProjectProduct(!!props.requestId)}})
 </script>
 <style scoped src="../shared/certificateForm.css"></style>

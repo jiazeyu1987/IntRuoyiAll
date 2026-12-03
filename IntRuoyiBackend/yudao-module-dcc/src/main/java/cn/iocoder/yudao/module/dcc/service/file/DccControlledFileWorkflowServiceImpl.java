@@ -2264,7 +2264,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .stream()
                 .map(Task::getId)
                 .collect(Collectors.toSet());
-        DccUnifiedSignatureResult signature = isThreeWorkflowUploadOrRevision(context.file())
+        DccUnifiedSignatureResult signature = requiresWorkflowActionSignature(context.file())
                 ? signatureVerificationService.verifyPasswordAndCreateWorkflowSignature(userId,id,reqVO.getTaskId(),
                     context.file().getProcessInstanceId(),context.stageCode().getCode(),"APPROVE",reqVO.getPassword(),signedReason)
                 : signatureVerificationService.verifyPasswordAndCreateSignature(userId,id,reqVO.getTaskId(),
@@ -2308,7 +2308,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                                                                 String processDefinitionKey) {
         ValidatedTaskActionContext context = validateTaskAction(userId, id, reqVO.getTaskId(), processDefinitionKey,
                 "REJECT");
-        DccUnifiedSignatureResult signature = isThreeWorkflowUploadOrRevision(context.file())
+        DccUnifiedSignatureResult signature = requiresWorkflowActionSignature(context.file())
                 ? signatureVerificationService.verifyPasswordAndCreateWorkflowSignature(userId,id,reqVO.getTaskId(),
                     context.file().getProcessInstanceId(),context.stageCode().getCode(),"REJECT",reqVO.getPassword(),reqVO.getReason())
                 : signatureVerificationService.verifyPasswordAndCreateSignature(userId,id,reqVO.getTaskId(),
@@ -4215,6 +4215,15 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             return DccControlledFileStatusEnum.PENDING_APPLICANT_TRAINING_RECORD.getStatus();
         }
         return toPendingStatus(nextStageCode);
+    }
+
+    private boolean requiresWorkflowActionSignature(DccControlledFileDO file) {
+        boolean externalType = DccControlledFileProcessTypeEnum.EXTERNAL_REVIEW.getCode().equals(file.getProcessType());
+        boolean externalKey = DccExternalFileReviewServiceImpl.BPM_PROCESS_DEFINITION_KEY.equals(file.getProcessDefinitionKey());
+        if (externalType != externalKey || StrUtil.isBlank(file.getProcessInstanceId())) {
+            throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
+        }
+        return externalType || isThreeWorkflowUploadOrRevision(file);
     }
 
     private boolean isThreeWorkflowUploadOrRevision(DccControlledFileDO file) {

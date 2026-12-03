@@ -65,7 +65,7 @@ v-if="row.details.length" type="button" class="approval-expand" :aria-expanded="
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { getControlledFile, type ControlledFileVO } from '@/api/dcc/controlledFile/workflow'
 import { getControlledFileApplicationRounds, getControlledFileApplicationEvidence } from '@/api/dcc/controlledFile/applicationRead'
-import type { DccApplicationType } from '@/api/dcc/controlledFile/applicationRead'
+import type { DccBodyReadApplicationType } from '@/api/dcc/controlledFile/bodyReadContext'
 import { serializeDccBodyReadContext, type DccBodyReadContext } from '@/api/dcc/controlledFile/bodyReadContext'
 import { loadControlledApprovalGroups, filterControlledApprovalGroups, type ControlledApprovalGroup } from './controlled-detail-approval'
 import { formatControlledFileDateTime } from './presentation'
@@ -75,7 +75,7 @@ import { getDccVersionDisplayText } from '../shared/version-display'
 const props = defineProps<{
   file: ControlledFileVO
   bpmRound?: string | null
-  applicationType?: DccApplicationType
+  applicationType?: DccBodyReadApplicationType
   userNames?: Map<number, string>
   readAuthority?: () => string
   bodyReadContext?: DccBodyReadContext

@@ -14,7 +14,7 @@ const STATUS_LABEL_MAP = new Map<string, string>(
 )
 
 export const getTrainingProgressStatusLabel = (status: string | undefined) =>
-  status ? STATUS_LABEL_MAP.get(status) || status : '-'
+  status ? STATUS_LABEL_MAP.get(status) || '未能识别培训状态，请联系管理员核对' : '-'
 
 export const getTrainingProgressStatusTagType = (status: string | undefined) => {
   if (status === 'ACKNOWLEDGED') return 'success'
@@ -96,7 +96,7 @@ export const buildDepartmentNames = (
   departmentIds: number[] | undefined,
   deptNameMap: Map<number, string>
 ) => {
-  const names = (departmentIds || []).map((item) => deptNameMap.get(item) || `部门#${item}`)
+  const names = (departmentIds || []).map((item) => deptNameMap.get(item) || '部门名称未记录')
   return names.length ? names.join('、') : '-'
 }
 

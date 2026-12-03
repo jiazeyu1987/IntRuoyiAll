@@ -316,7 +316,7 @@ const departmentOptions = computed<SubjectOption[]>(() =>
 const deptNameMap = computed(() => new Map(depts.value.map((item) => [item.id, item.name])))
 
 const formatDepartmentName = (departmentId?: number) =>
-  departmentId ? deptNameMap.value.get(departmentId) || `部门#${departmentId}` : '-'
+  departmentId ? deptNameMap.value.get(departmentId) || '部门名称未记录' : '-'
 
 const resolveErrorMessage = (error: unknown, messageText: string) => {
   if (error instanceof Error && error.message && error.message !== 'error') {

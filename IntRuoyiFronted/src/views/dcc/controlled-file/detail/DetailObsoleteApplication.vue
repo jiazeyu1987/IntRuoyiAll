@@ -131,9 +131,9 @@ import DetailObsoleteImpact from './DetailObsoleteImpact.vue'
 import { validateAttributes, type ProjectAttributes, type AttributeSnapshot } from '../project-attributes/state'
 import { ObsoleteApplicationSession, type ObsoleteApplicationInput, type ObsoleteMatrixSelection } from './obsolete-application'
 // 与分类审阅矩阵及关系阶段快照的实际枚举一致；保留未知值，避免掩盖异常记录。
-const stageLabel = (value?: string) => value === 'SIGNOFF' ? '审核会签' : value === 'APPROVAL' ? '批准' : value ? `无法识别的审批阶段（${value}）` : '审批阶段未记录'
-const methodLabel = (value?: string) => value === 'ALL' ? '全部同意' : value === 'ANY' ? '任意一个同意' : value ? `无法识别的批准方式（${value}）` : '批准方式未记录'
-const originLabel = (value?: string) => value === 'UPLOAD' ? '上传时关联' : value === 'SUPPLEMENT' ? '审批时补充关联' : value ? `无法识别的关联来源（${value}）` : '关联来源未记录'
+const stageLabel = (value?: string) => value === 'SIGNOFF' ? '审核会签' : value === 'APPROVAL' ? '批准' : value ? `无法识别审批阶段，请联系管理员核对。` : '审批阶段未记录'
+const methodLabel = (value?: string) => value === 'ALL' ? '全部同意' : value === 'ANY' ? '任意一个同意' : value ? `无法识别批准方式，请联系管理员核对。` : '批准方式未记录'
+const originLabel = (value?: string) => value === 'UPLOAD' ? '上传时关联' : value === 'SUPPLEMENT' ? '审批时补充关联' : value ? `无法识别关联来源，请联系管理员核对。` : '关联来源未记录'
 const props = defineProps<{ modelValue: boolean; file: ControlledFileVO; allowed: boolean }>()
 const route = useRoute()
 const notificationSource = () => {
@@ -141,9 +141,9 @@ const notificationSource = () => {
   if (!keys.some(key => route.query[key] !== undefined)) return undefined
   if (keys.some(key => typeof route.query[key] !== 'string' || !String(route.query[key]).trim())
     || !/^[1-9][0-9]*$/.test(String(route.query.reworkSourceFormInstanceId))
-    || !/^[1-9][0-9]*$/.test(String(route.query.reworkSourceAttributeRound))) throw new Error('原作废任务的精确申请身份不完整')
+    || !/^[1-9][0-9]*$/.test(String(route.query.reworkSourceAttributeRound))) throw new Error('原作废任务的申请关联信息不完整，请从任务列表重新打开；仍有问题时请联系管理员。')
   const round = Number(route.query.reworkSourceAttributeRound)
-  if (!Number.isSafeInteger(round)) throw new Error('原作废任务属性轮次不精确')
+  if (!Number.isSafeInteger(round)) throw new Error('原作废任务的申请轮次信息无效，请从任务列表重新打开。')
   return { reworkSourceFormInstanceId: String(route.query.reworkSourceFormInstanceId),
     reworkSourceFormInstanceCode: String(route.query.reworkSourceFormInstanceCode),
     reworkSourceBpmProcessInstanceId: String(route.query.reworkSourceBpmProcessInstanceId), reworkSourceAttributeRound: round }
@@ -189,7 +189,7 @@ const editAttributes = (actual: ProjectAttributes) => {
 }
 const fingerprint = () => JSON.stringify([reason.value, selectedDepartments.value, snapshot.value])
 const requireEligible = () => {
-  if (!props.allowed || !props.file.dccProjectCodeId) throw new Error('当前文件不具备作废申请资格或正式项目身份')
+  if (!props.allowed || !props.file.dccProjectCodeId) throw new Error('当前文件不满足作废申请条件，或未关联有效项目，请核对文件状态和项目配置。')
   if (!reason.value.trim()) throw new Error('请填写作废原因')
   if (selectedDepartments.value.some(id => !departments.value.some(department => String(department.id) === id)))
     throw new Error('本次会签部门包含失效条目，请重新选择')
@@ -201,7 +201,7 @@ watch(() => [props.modelValue, String(props.file.id), props.file.versionNo, Stri
   if (!visible) return
   loading.value = true
   try {
-    if (!props.allowed || !props.file.dccProjectCodeId) throw new Error('当前文件不具备作废申请资格或正式项目身份')
+    if (!props.allowed || !props.file.dccProjectCodeId) throw new Error('当前文件不满足作废申请条件，或未关联有效项目，请核对文件状态和项目配置。')
     const [loaded, rows] = await Promise.all([session.load(), getSimpleDeptList()])
     if (token !== generation) return
     if (!loaded) throw new Error(session.error || '作废草稿读取失败')

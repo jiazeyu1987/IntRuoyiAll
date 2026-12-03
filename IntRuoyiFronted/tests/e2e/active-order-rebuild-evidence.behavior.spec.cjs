@@ -15,6 +15,7 @@ function harness(name, history, rejected = false, releaseApplicationCount = 0) {
   }).outputText
   const calls = { rebuild: 0, simulate: 0, confirm: 0, refresh: 0, success: [], errors: [], payloads: [] }
   const context = {
+    requireWritableHandoff: () => true, activeOrderTestResetSubmitting: { value: false },
     activeOrderRebuildSubmittingId: { value: undefined },
     activeOrderSimulationSubmittingId: { value: undefined },
     activeOrderConflictSubmitting: { value: false },
@@ -40,7 +41,8 @@ function harness(name, history, rejected = false, releaseApplicationCount = 0) {
   return { context, calls }
 }
 
-for (const name of ['handleRebuildActiveOrder', 'handleRecommendedActiveOrderConflictResolution']) {
+{
+  const name = 'handleRecommendedActiveOrderConflictResolution'
   test(`${name}: existing evidence blocks all writes and clears loading`, async () => {
     const { context, calls } = harness(name, true)
     await context.run({ id: 81 })

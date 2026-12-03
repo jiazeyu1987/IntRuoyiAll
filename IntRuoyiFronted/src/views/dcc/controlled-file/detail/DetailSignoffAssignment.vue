@@ -147,7 +147,7 @@ const withLatestUploaders = async <T extends { masterId: string; controlledFileI
   Promise.all(files.map(async file => {
     const identity = await getControlledFileRelationPermissions(file.controlledFileId)
     if (identity.masterId !== file.masterId || !identity.latestControlledFileId)
-      throw new Error(`${file.fileName}的最新版本身份缺失`)
+      throw new Error(`无法确认《${file.fileName}》对应的最新版本，请重新打开当前任务；仍有问题时请联系管理员核对。`)
     const latest = await getControlledFile(identity.latestControlledFileId)
     if (String(latest.id) !== identity.latestControlledFileId || String(latest.masterId) !== file.masterId
       || !isWorkflowId(latest.requesterId))
@@ -210,7 +210,7 @@ watch(
       ])
       if (token !== generation) return
       users.value = people.map((person) => {
-        if (!isWorkflowId(person.id) || !person.nickname) throw new Error('整改负责人目录身份缺失')
+        if (!isWorkflowId(person.id) || !person.nickname) throw new Error('整改负责人账号信息不完整或无效，请重新打开当前任务；仍有问题时请联系管理员核对。')
         return { id: String(person.id), name: person.nickname }
       })
       const files = await withLatestUploaders(relationList(history))

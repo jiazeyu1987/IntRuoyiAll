@@ -23,7 +23,7 @@ const evaluate = (decs, names, context) => {
 }
 const leader = declarations('src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue')
 test('historical handoff blocks order mutations including stale dialog submission', async () => {
-  const names = ['handoffReadOnly','requireWritableHandoff','openAbnormalDialog','submitAbnormal','openActiveOrderDialog','submitAddActiveOrder','submitActiveOrderReleaseApplication','handleRebuildActiveOrder','handleActiveOrderVersionUpgrade','submitActiveOrderVersionUpgrade','handleRemoveActiveOrder','receivePqcCorrection','submitReview','submitCorrection']
+  const names = ['handoffReadOnly','requireWritableHandoff','openAbnormalDialog','submitAbnormal','openActiveOrderDialog','submitAddActiveOrder','submitActiveOrderReleaseApplication','submitActiveOrderVersionUpgrade','handleRemoveActiveOrder','receivePqcCorrection','submitReview','submitCorrection']
   const context = { route: { query: { handoffReadOnly: '1' } }, computed: fn => ({ get value() { return fn() } }), ElMessage: { warning() {} } }
   const subject = evaluate(leader, names, context)
   for (const name of names.slice(2)) await subject[name]({ id: '48' })
@@ -69,7 +69,7 @@ test('affected Vue scripts and templates compile', () => {
 })
 
 test('material totals display independently from the process minimum', () => {
-  const context = { deviceState: { selectedProcess: { submittedQuantity: 0, targetQuantity: 6000, outputSubmittedQuantities: { 9001: 5000, 9002: 0 } } }, isFrontlineProductionProcess: () => true }
+  const context = { configuredProductionMaterials: { value: [] }, deviceState: { selectedProcess: { submittedQuantity: 0, targetQuantity: 6000, outputSubmittedQuantities: { 9001: 5000, 9002: 0 } } }, isFrontlineProductionProcess: () => true }
   const subject = evaluate(declarations('src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'), ['formatProductionSubmittedQuantity', 'productionOutputSubmittedQuantity', 'formatProductionMaterialTabLabel'], context)
   assert.equal(subject.formatProductionMaterialTabLabel({ materialId: 9001, materialName: '螺杆', materialCode: 'HIDDEN' }), '螺杆 5000/6000')
   assert.equal(subject.formatProductionMaterialTabLabel({ materialId: 9002, materialName: '按钮' }), '按钮 0/6000')
