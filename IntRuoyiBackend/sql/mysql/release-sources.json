@@ -1295,7 +1295,9 @@
     "20261202_mes_stage1_event_signature_scope.sql",
     "20261202_profile_signature_settings_menu.sql",
     "20261202_system_tenant_common_menu.sql",
-    "20261202_system_workbench_personal_task_removal.sql"
+    "20261202_system_workbench_personal_task_removal.sql",
+    "20261203_mes_order_material_registration.sql",
+    "20261203_mes_schedule_order_optional_promise_date.sql"
   ],
   "migrationScopes": [
     {
