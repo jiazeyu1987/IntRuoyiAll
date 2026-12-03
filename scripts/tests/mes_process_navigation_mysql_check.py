@@ -4,7 +4,8 @@ import unittest
 
 from release_20261201_mysql_check import ReleaseAdmissionMysqlTest, ROOT
 
-MID = '20261201_mes_process_navigation_grouping'
+LEGACY_MID = '20261201_mes_process_navigation_grouping'
+MID = '20261202_mes_process_navigation_permission_identity'
 
 
 class NavigationMysqlTest(ReleaseAdmissionMysqlTest):
@@ -91,6 +92,15 @@ SELECT menu_ids='[99]' FROM system_tenant_package WHERE id=3;
         self.assertIn('menu missing or changed', self.sql((ROOT / (MID + '.sql')).read_text('utf8'), rejected=True))
         self.assertEqual('991514', self.sql('SELECT parent_id FROM system_menu WHERE id=2026113001;'))
 
+    def test_successor_after_sealed_migration_preserves_rows_and_grants(self):
+        self.navigation_fixture()
+        self.apply(LEGACY_MID)
+        snapshot = 'SELECT * FROM system_menu ORDER BY id; SELECT * FROM system_role_menu ORDER BY id; SELECT * FROM system_tenant_package ORDER BY id;'
+        before = self.sql(snapshot)
+        self.assertEqual('TARGET_PREFLIGHT_PASS:' + MID, self.preflight(MID))
+        self.apply(MID)
+        self.assertEqual(before, self.sql(snapshot))
+
     def test_local_menu_path_and_ambiguous_identity(self):
         self.navigation_fixture()
         self.sql("UPDATE system_menu SET path='/mes/pro/production-release/pqc' WHERE id=605071315;")
@@ -127,6 +137,7 @@ if __name__ == '__main__':
     suite = unittest.TestSuite(NavigationMysqlTest(name) for name in (
         'test_navigation_grouping', 'test_invalid_prerequisites_do_not_move_menus',
         'test_preflight_rejects_changed_directories_pages_and_package_shapes',
-        'test_local_menu_path_and_ambiguous_identity'))
+        'test_local_menu_path_and_ambiguous_identity',
+        'test_successor_after_sealed_migration_preserves_rows_and_grants'))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     raise SystemExit(not result.wasSuccessful())

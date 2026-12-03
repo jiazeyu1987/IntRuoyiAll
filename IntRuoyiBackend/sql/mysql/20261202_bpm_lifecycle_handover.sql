@@ -1,4 +1,4 @@
--- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260830_system_user_lifecycle_deactivation; type=schema; riskLevel=medium
+-- release-migration: allowedEnvironments=test,backup,prod; dependsOn=20260830_system_user_lifecycle_deactivation; type=schema; riskLevel=medium; requiresTargetPreflight=true
 CREATE TABLE bpm_lifecycle_handover (
   id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   tenant_id BIGINT NOT NULL, task_id VARCHAR(64) NOT NULL, task_name VARCHAR(255) NOT NULL,
