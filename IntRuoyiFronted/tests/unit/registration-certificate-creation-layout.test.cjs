@@ -10,31 +10,48 @@ const root = 'src/views/dcc/registration-certificate/shared/'
 const transpile = source => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 const facts = {}
 new Function('exports', transpile(fs.readFileSync(root + 'facts.ts', 'utf8')))(facts)
-const script = compileScript(parse(fs.readFileSync(root + 'FactsFields.vue', 'utf8')).descriptor, { id: 'creation-layout', inlineTemplate: true })
-const component = {}
-new Function('exports', 'require', transpile(script.content))(component, id => id === './facts' ? facts : require(id))
+const creationScript = compileScript(parse(fs.readFileSync('src/views/dcc/registration-certificate/upload/CreationFactsFields.vue', 'utf8')).descriptor, { id: 'creation-native', inlineTemplate: true })
+const creationComponent = {}
+new Function('exports', 'require', transpile(creationScript.content))(creationComponent, id => id === '../shared/facts' ? facts : require(id))
 async function render(model, section) {
-  const app = vue.createSSRApp({ render: () => vue.h(elementPlus.ElForm, {}, () => vue.h(component.default, { modelValue: model, creation: true, creationSection: section })) })
+  const app = vue.createSSRApp({ render: () => vue.h(elementPlus.ElForm, {}, () => vue.h(creationComponent.default, { modelValue: model, section })) })
   app.use(elementPlus.default)
   app.provide(elementPlus.ID_INJECTION_KEY, { prefix: 1024, current: 0 })
   app.provide(elementPlus.ZINDEX_INJECTION_KEY, { current: 0 })
   return renderToString(app)
 }
-const labels = html => [...html.matchAll(/<(?:label|div)\b[^>]*class="el-form-item__label"[^>]*>(.*?)<\/(?:label|div)>/gs)].map(match => match[1].replace(/<[^>]*>/g, '').trim())
+const labels = html => [...html.replace(/<button\b[^>]*>.*?<\/button>/gs, '').matchAll(/<label\b[^>]*>(.*?)<\/label>/gs)].map(match => match[1].replace(/<[^>]*>/g, '').trim().replace(/^\*/, ''))
 
 for (const certificateType of ['DOMESTIC', 'CE', 'FDA']) {
-  test(`${certificateType}: grouping renders every existing creation field exactly once without changing data`, async () => {
-    const model = { ...facts.emptyFacts(), certificateType, remark: '原有备注', ceCertificates: [{ revision: '1', certificateNo: 'CE-01' }] }
-    const before = JSON.stringify(model)
-    const original = labels(await render(model))
-    const sections = []
-    for (const section of ['attributes', 'certificate', 'supplement']) sections.push(await render(model, section))
-    const grouped = sections.flatMap(labels)
-    assert.deepEqual(grouped.toSorted(), original.filter(label => !['注册证类型', '产品归属'].includes(label)).toSorted())
-    assert.equal(grouped.length, new Set(grouped).size, 'no duplicated fields across sections')
-    assert.deepEqual(labels(sections[2]), ['备注'])
-    assert.equal(sections[0].includes('证书Rev.记录'), false)
-    assert.equal(sections[1].includes('证书Rev.记录'), certificateType === 'CE')
-    assert.equal(JSON.stringify(model), before, 'layout must not mutate certificate facts')
-  })
+  for (const ownProduct of [true, false]) {
+    test(`${certificateType}/${ownProduct}: prototype renders every confirmed creation field once without changing data`, async () => {
+      const model = { ...facts.emptyFacts(), certificateType, ownProduct, remark: '原有备注', ceCertificates: [{ revision: '1', certificateNo: 'CE-01' }] }
+      const before = JSON.stringify(model)
+      const sections = []
+      for (const section of ['attributes', 'certificate', 'supplement']) sections.push(await render(model, section))
+      const grouped = sections.flatMap(labels)
+      const expected = facts.creationFieldsFor(certificateType).map(field => facts.factLabels[field])
+      if (certificateType === 'DOMESTIC' && !ownProduct) expected.push('实际项目代码')
+      if (certificateType === 'CE') expected.push('证书Rev.记录')
+      assert.deepEqual(grouped.toSorted(), expected.toSorted())
+      assert.equal(grouped.length, new Set(grouped).size, 'no duplicated fields across sections')
+      assert.deepEqual(labels(sections[2]), ['备注'])
+      assert.equal(sections[0].includes('证书Rev.记录'), false)
+      assert.equal(sections[1].includes('证书Rev.记录'), certificateType === 'CE')
+      assert.equal(JSON.stringify(model), before, 'layout must not mutate certificate facts')
+    })
+  }
 }
+
+test('prototype layout orders domestic dates, CE revisions and FDA approval fields without adding a CE registration number', async () => {
+  const expected = {
+    DOMESTIC: ['注册证号', '证件状态', '首次获证日期', '生效日期', '有效期至', '注册证链接'],
+    CE: ['公告机构代码', '有效期至', '证件状态', '注册证链接', '证书Rev.记录'],
+    FDA: ['注册提交类型', 'K/P号', '法规监管代码', '批准日期', '批准信函状态', '列名编号', '列名日期', '工厂登记状态', '注册证链接']
+  }
+  for (const certificateType of Object.keys(expected)) {
+    const html = await render({ ...facts.emptyFacts(), certificateType }, 'certificate')
+    assert.deepEqual(labels(html), expected[certificateType])
+    if (certificateType === 'CE') assert.ok(!html.includes('注册证号'))
+  }
+})

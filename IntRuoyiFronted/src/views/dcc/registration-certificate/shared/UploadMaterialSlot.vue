@@ -1,15 +1,15 @@
 <template>
   <div
     class="upload-material-slot"
-    :class="{ 'is-error': errorMessage, 'has-files': files.length }"
+    :class="{ 'is-error': errorMessage, 'has-files': files.length, 'is-prototype': prototype }"
   >
     <div class="upload-material-slot__header">
       <span class="upload-material-slot__title"
         ><span v-if="required" class="required-mark">*</span>{{ title }}</span
       >
       <div class="upload-material-slot__meta">
-        <span v-if="!files.length" class="upload-material-slot__optional">{{
-          required ? '必传 · 可多选' : '选填 · 可多选'
+        <span v-if="prototype || !files.length" class="upload-material-slot__optional">{{
+          prototype ? '支持多文件' : required ? '必传 · 可多选' : '选填 · 可多选'
         }}</span>
         <template v-else
           ><span class="upload-material-slot__count">已选 {{ files.length }} 项</span
@@ -19,7 +19,7 @@
         >
       </div>
     </div>
-    <el-upload
+    <div class="upload-material-slot__body"><el-upload
       v-model:file-list="files"
       class="upload-material-slot__picker"
       action="#"
@@ -29,7 +29,12 @@
       :auto-upload="false"
       :show-file-list="false"
     >
-      <div v-if="!files.length" class="upload-material-slot__empty"
+      <div v-if="prototype" class="upload-material-slot__prototype-picker">
+        <span class="upload-material-slot__cloud"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg></span>
+        <span class="upload-material-slot__choose">{{ hint }}</span>
+        <span class="upload-material-slot__prototype-hint">支持点击选择或拖拽文件至此区域</span>
+      </div>
+      <div v-else-if="!files.length" class="upload-material-slot__empty"
         ><el-icon class="upload-material-slot__upload-icon"><Upload /></el-icon
         ><span class="upload-material-slot__primary">点击或拖拽上传</span
         ><span class="upload-material-slot__hint" :title="hint">{{ hint }}</span></div
@@ -42,13 +47,13 @@
     <div
       v-if="files.length"
       class="upload-material-slot__list"
-      :class="{ 'is-overflow': files.length > 3 }"
+      :class="{ 'is-overflow': !prototype && files.length > 3 }"
     >
       <div
         v-for="(file, index) in files"
         :key="file.uid ?? `${file.name}-${index}`"
         class="upload-material-slot__row"
-        ><el-icon class="upload-material-slot__file-icon"><Document /></el-icon
+        ><span v-if="prototype" class="upload-material-slot__file-type">{{ file.name.split('.').pop()?.toUpperCase() }}</span><el-icon v-else class="upload-material-slot__file-icon"><Document /></el-icon
         ><span class="upload-material-slot__file-name" :title="file.name">{{ file.name }}</span
         ><span class="upload-material-slot__file-size">{{ formatSize(file.size) }}</span
         ><button
@@ -60,12 +65,13 @@
         ></div
       >
     </div>
-    <p v-if="files.length > 3" class="upload-material-slot__overflow-tip"
+    <p v-if="!prototype && files.length > 3" class="upload-material-slot__overflow-tip"
       >列表可上下滚动查看全部 {{ files.length }} 个文件</p
     >
     <p v-if="notice" class="upload-material-slot__notice"
       ><el-icon><InfoFilled /></el-icon><span>{{ notice }}</span></p
     >
+    </div>
     <p v-if="errorMessage" class="upload-material-slot__error"
       ><el-icon><Warning /></el-icon>{{ errorMessage }}</p
     >
@@ -79,13 +85,14 @@ import type { UploadUserFile } from 'element-plus'
 const props = withDefaults(
   defineProps<{
     modelValue: UploadUserFile[]
+    prototype?: boolean
     title: string
     hint?: string
     notice?: string
     required?: boolean
     errorMessage?: string
   }>(),
-  { hint: '支持批量选择或拖拽添加文件', notice: '', required: false, errorMessage: '' }
+  { hint: '支持批量选择或拖拽添加文件', notice: '', required: false, errorMessage: '', prototype: false }
 )
 const emit = defineEmits<{ 'update:modelValue': [UploadUserFile[]] }>()
 const files = computed({
@@ -299,4 +306,21 @@ const formatSize = (size?: number) => {
   flex-shrink: 0;
   margin-top: 2px;
 }
+.upload-material-slot.is-prototype { display: flex; flex-direction: column; }
+.is-prototype .upload-material-slot__header { min-height: 16px; margin-bottom: 6px; }
+.is-prototype .upload-material-slot__title { color: #334155; font-size: 12px; font-weight: 500; }
+.is-prototype .upload-material-slot__meta { color: #94a3b8; }
+.is-prototype .upload-material-slot__body { flex: 1; padding: 14px; border: 1px dashed #cbd5e1; border-radius: 12px; background: rgb(248 250 252 / 60%); }
+.is-prototype .upload-material-slot__body:hover { border-color: #22b3a2; background: rgb(235 249 247 / 25%); }
+.is-prototype .upload-material-slot__picker :deep(.el-upload-dragger) { min-height: 0; padding: 4px 0 0; border: 0; border-radius: 0; background: transparent; }
+.upload-material-slot__prototype-picker { display: flex; align-items: center; flex-direction: column; gap: 8px; text-align: center; }
+.upload-material-slot__cloud { display: flex; width: 36px; height: 36px; align-items: center; justify-content: center; border: 1px solid #e2e8f0; border-radius: 50%; background: #fff; color: #22b3a2; }
+.upload-material-slot__cloud svg { width: 16px; height: 16px; }
+.upload-material-slot__choose { padding: 6px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #334155; font-size: 12px; font-weight: 500; }
+.upload-material-slot__prototype-hint { color: #94a3b8; font-size: 11px; line-height: 16px; }
+.is-prototype .upload-material-slot__notice { margin-top: 12px; padding: 8px 10px; border-color: rgb(253 230 138 / 90%); border-radius: 8px; background: #fffbeb; color: #92400e; font-size: 11px; line-height: 18px; }
+.is-prototype .upload-material-slot__list { padding-top: 8px; margin-top: 12px; border-top: 1px solid rgb(226 232 240 / 70%); }
+.is-prototype .upload-material-slot__row { border: 1px solid #e2e8f0; background: #fff; }
+.upload-material-slot__file-type { flex-shrink: 0; padding: 2px 6px; border-radius: 4px; background: #ebf9f7; color: #148275; font-size: 10px; font-weight: 600; }
+.is-prototype.is-error .upload-material-slot__body { border-color: var(--el-color-danger); }
 </style>

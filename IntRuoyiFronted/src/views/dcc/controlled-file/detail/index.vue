@@ -90,6 +90,8 @@
         </div>
         <div class="controlled-detail-header__actions">
           <el-button @click="closeViewerMode"><Icon icon="ep:back" class="mr-5px" />返回</el-button>
+          <el-button v-if="canWithdraw" data-testid="dcc-withdraw-application" type="danger" plain
+            :loading="withdrawLoading" @click="handleWithdraw">撤回申请</el-button>
           <el-button v-if="canUploadApplicantTrainingRecord" data-testid="dcc-detail-upload-training-record"
             type="primary" :loading="applicantTrainingRecordDialog.submitting"
             @click="openApplicantTrainingRecordDialog">
@@ -106,6 +108,9 @@
               <el-dropdown-item :disabled="!canOpenBpmDetail" @click="handleDetailMoreCommand('bpm-detail')">BPM 详情</el-dropdown-item>
               <el-dropdown-item :disabled="!canEditMetadata" @click="handleDetailMoreCommand('edit-metadata')">修改基础信息</el-dropdown-item>
               <el-dropdown-item :disabled="!approvalHistoryExportAllowed" @click="handleDetailMoreCommand('export-process-word')">流程导出 Word</el-dropdown-item>
+              <el-dropdown-item v-if="showDetailManagementActions && detailActionState.canRetryFinalization && canRetryStampPermission" :disabled="detailDangerActionLoading" @click="handleDetailDangerCommand('retry-stamp')">重试生效</el-dropdown-item>
+              <el-dropdown-item v-if="showDetailManagementActions && canDeleteWithdrawnFlow" :disabled="detailDangerActionLoading" @click="handleDetailDangerCommand('delete-withdrawn-flow')">删除流程</el-dropdown-item>
+              <el-dropdown-item v-if="showDetailManagementActions && canResubmitWithdrawnFlow" :disabled="detailDangerActionLoading" @click="handleDetailDangerCommand('resubmit-withdrawn-flow')">重新提交</el-dropdown-item>
             </el-dropdown-menu></template>
           </el-dropdown>
           <el-button data-testid="dcc-detail-working-browser" :disabled="!fileDetail || !isWorkingBrowserDetailCurrent || !!viewerIdentityError" @click="openWorkingFileInBrowser">更多操作</el-button>
@@ -184,6 +189,25 @@
         @click="restartCurrentApplication()">打开本次重新申请</el-button>
       <el-button @click="router.back()">返回</el-button>
     </ContentWrap>
+    <template v-if="!isRejectedUploadApplicationPage && !restartUploadEntryRequested">
+    <ContentWrap v-if="fileDetail?.canEditFile === true && !fileChangesLocked && showDetailManagementActions && isCurrentFileRequester && (rejectedUploadRestartOnly || ['REJECTED', 'WITHDRAWN'].includes(fileDetail.status)) && checkPermi(['dcc:controlled-file:submit', 'dcc:controlled-file:edit']) && (rejectedUploadRestartOnly || ['dcc-controlled-file-upload', 'dcc-controlled-file-revision'].includes(fileDetail.processDefinitionKey || ''))">
+      <p>原申请及签名保留。重新发起将带出上次填写的信息、正文和附件，可直接核对后提交。</p>
+      <template v-if="fileDetail.changeType === 'REVISION'">
+        <el-button type="primary" :loading="applicationRestartLoading" @click="restartCurrentApplication('PARTIAL')">发起局部变更</el-button>
+        <el-button type="primary" :loading="applicationRestartLoading" @click="restartCurrentApplication('REPLACEMENT')">发起换版变更</el-button>
+        <el-button v-if="fileDetail.revisionSourceControlledFileId" @click="openRestartObsolete">发起作废</el-button>
+      </template>
+      <el-button v-else type="primary" :loading="applicationRestartLoading" @click="restartCurrentApplication()">重新发起本次申请</el-button>
+    </ContentWrap>
+    <DetailApplicationPanel
+      v-if="(!useControlledDetailLayout || fileDetail?.status === 'WORKING') && fileDetail && !pendingRevisions.length && showDetailManagementActions && !isExternalReviewProcess && checkPermi(['dcc:controlled-file:submit', 'dcc:controlled-file:edit']) && canPrepareFileApplication"
+      :key="String(fileDetail.id)" :file="fileDetail"
+      :initial-open="route.query.restartApplication === '1'"
+      :initial-intent="route.query.revisionIntent === 'PARTIAL' || route.query.revisionIntent === 'REPLACEMENT' ? route.query.revisionIntent : undefined"
+      :initial-iteration-id="typeof route.query.revisionIterationId === 'string' ? route.query.revisionIterationId : undefined"
+      @submitted="handleApplicationSubmitted" @prepare-body="prepareApplicationBody"
+    />
+    </template>
     <div v-if="!isRejectedUploadApplicationPage && !restartUploadEntryRequested" class="dcc-detail-layout" :class="{ 'dcc-review-layout': isApprovalUploadHandlingPage }">
     <template v-if="!useControlledDetailLayout">
 
@@ -600,23 +624,6 @@
         <el-descriptions-item label="申请详情"><el-button link type="primary" @click="openHistoryDetail(application.id)">查看本次变更及审批进度</el-button></el-descriptions-item>
       </el-descriptions>
     </ContentWrap>
-    <ContentWrap v-if="fileDetail?.canEditFile === true && !fileChangesLocked && showDetailManagementActions && isCurrentFileRequester && (rejectedUploadRestartOnly || ['REJECTED', 'WITHDRAWN'].includes(fileDetail.status)) && checkPermi(['dcc:controlled-file:submit', 'dcc:controlled-file:edit']) && (rejectedUploadRestartOnly || ['dcc-controlled-file-upload', 'dcc-controlled-file-revision'].includes(fileDetail.processDefinitionKey || ''))">
-      <p>原申请及签名保留。重新发起将带出上次填写的信息、正文和附件，可直接核对后提交。</p>
-      <template v-if="fileDetail.changeType === 'REVISION'">
-        <el-button type="primary" :loading="applicationRestartLoading" @click="restartCurrentApplication('PARTIAL')">发起局部变更</el-button>
-        <el-button type="primary" :loading="applicationRestartLoading" @click="restartCurrentApplication('REPLACEMENT')">发起换版变更</el-button>
-        <el-button v-if="fileDetail.revisionSourceControlledFileId" @click="openRestartObsolete">发起作废</el-button>
-      </template>
-      <el-button v-else type="primary" :loading="applicationRestartLoading" @click="restartCurrentApplication()">重新发起本次申请</el-button>
-    </ContentWrap>
-    <DetailApplicationPanel
-      v-if="fileDetail && !pendingRevisions.length && showDetailManagementActions && !isExternalReviewProcess && checkPermi(['dcc:controlled-file:submit', 'dcc:controlled-file:edit']) && canPrepareFileApplication"
-      :key="String(fileDetail.id)" :file="fileDetail"
-      :initial-open="route.query.restartApplication === '1'"
-      :initial-intent="route.query.revisionIntent === 'PARTIAL' || route.query.revisionIntent === 'REPLACEMENT' ? route.query.revisionIntent : undefined"
-      :initial-iteration-id="typeof route.query.revisionIterationId === 'string' ? route.query.revisionIterationId : undefined"
-      @submitted="handleApplicationSubmitted" @prepare-body="prepareApplicationBody"
-    />
     <DetailSignoffAssignment
       ref="signoffAssignmentRef"
       v-if="!isApprovalUploadHandlingPage && fileDetail && approvalTodoTask && canShowSignoffAssignment"
@@ -878,7 +885,7 @@
       <ControlledFileBasicInfoPanel
         :file="fileDetail"
         :category-name="categoryNameMap.get(fileDetail?.categoryId || 0) || '-'"
-        :directory-name="directoryNameMap.get(fileDetail?.directoryId || 0) || '-'"
+        :directory-name="directoryNameMap.get(fileDetail?.directoryId || 0) || fileDetail?.directoryPath || '-'"
         :requester-name="userNameMap.get(fileDetail?.requesterId || 0) || ''"
         :column="2"
         :show-product-recognition="canEditMetadata && !!fileDetail"
@@ -3836,12 +3843,11 @@ const showDetailManagementActions = computed(
     !isBrowserTraceabilityPage.value &&
     (showFullDetailSections.value || fileDetail.value?.status === 'FINALIZATION_FAILED')
 )
-const useControlledDetailLayout = computed(() => isBrowserTraceabilityPage.value
-  || (!isApprovalUploadHandlingPage.value
-    && ['ACTIVE', 'CONTROLLED_PENDING_EFFECTIVE', 'SUPERSEDED', 'OBSOLETE', 'PENDING_APPLICANT_TRAINING_RECORD'].includes(fileDetail.value?.status || '')))
+// 普通详情统一使用新版布局，审批办理保留专用任务布局。
+const useControlledDetailLayout = computed(() => isBrowserTraceabilityPage.value || !isApprovalUploadHandlingPage.value)
 const isViewedControlledVersionCurrent = computed(() => Boolean(fileDetail.value?.currentActiveVersionNo)
   && fileDetail.value?.currentActiveVersionNo === fileDetail.value?.versionNo)
-const controlledDetailTab = ref('overview')
+const controlledDetailTab = ref(route.query.tab === 'version' ? 'version' : 'overview')
 const controlledRevisionVisible = ref(false)
 const controlledRevisionIntent = ref<RevisionIntent>('PARTIAL')
 const canStartControlledRevision = computed(() => isWorkingBrowserDetailCurrent.value && !detailReadSelectionState.value.error
@@ -3853,7 +3859,10 @@ const openControlledRevision = (intent: RevisionIntent) => {
   controlledRevisionIntent.value = intent
   controlledRevisionVisible.value = true
 }
-watch(() => route.fullPath, () => { controlledDetailTab.value = 'overview'; controlledRevisionVisible.value = false })
+watch(() => route.fullPath, () => {
+  controlledDetailTab.value = route.query.tab === 'version' ? 'version' : 'overview'
+  controlledRevisionVisible.value = false
+})
 const controlledBrowseRecordsRef = ref<InstanceType<typeof ControlledFileBrowseRecords>>()
 const locateControlledTrainingAttachment = async (id: number | string) => {
   controlledDetailTab.value = 'overview'
@@ -5204,7 +5213,6 @@ const loadData = async (sequence: number, requestedId: string, requestedRoute: s
   const [
     detail,
     categoryList,
-    directoryTree,
     users,
     departments,
     paperRecords,
@@ -5214,10 +5222,6 @@ const loadData = async (sequence: number, requestedId: string, requestedRoute: s
       ? { bodyReadContext: selectedRead.bodyReadContext }
       : { bpmRound: selectedRead.bpmRound, taskId: selectedRead.taskId, applicationType: selectedRead.applicationType }),
     canReadControlledFileAuxiliaries ? getFileCategoryList() : Promise.resolve([]),
-    // 审批页使用本次申请的 directoryPath；文控选目录另按文件类别加载。
-    canReadControlledFileAuxiliaries && !isApprovalUploadHandlingPage.value
-      ? getDirectoryTree()
-      : Promise.resolve([]),
     canReadControlledFileAuxiliaries ? getSimpleUserList() : Promise.resolve([]),
     canReadControlledFileAuxiliaries ? getSimpleDeptList() : Promise.resolve([]),
     viewerMode.value || !showLifecycleTraceSections.value || !canReadControlledFileAuxiliaries
@@ -5245,18 +5249,15 @@ const loadData = async (sequence: number, requestedId: string, requestedRoute: s
   if (!isCurrentDetailLoad(sequence, requestedId, requestedRoute)) return false
   fileAccessExplanation.value = detail.accessExplanation || null
   categories.value = categoryList
-  directories.value = directoryTree
+  // 详情使用文件的 directoryPath；全量目录树仅在修改基础信息时读取。
+  directories.value = []
   activeApprovalPrintTemplate.value = approvalPrintTemplate
   paperDistributionRecords.value = paperRecords || []
   await loadControlledPrintRecords()
   if (!isCurrentDetailLoad(sequence, requestedId, requestedRoute)) return false
   categoryNameMap.value = new Map(categoryList.map((item) => [item.id as number, item.name]))
-  directoryNameMap.value = new Map(
-    flattenTree(directoryTree).map((item) => [item.id as number, item.name])
-  )
-  directoryPathMap.value = new Map(
-    flattenTree(directoryTree).map((item) => [item.id as number, item.directoryPath || item.name])
-  )
+  directoryNameMap.value = new Map()
+  directoryPathMap.value = new Map()
   userNameMap.value = new Map(
     users.map((item: UserVO) => {
       const displayName = getControlledDetailPersonText(buildDetailUserDisplayName(item))
@@ -5714,12 +5715,26 @@ const detailBodyPreviewState = computed(() => {
 
 
 
-const openMetadataDialog = () => {
+const openMetadataDialog = async () => {
   if (!canEditMetadata.value) {
     message.warning('后端动作投影未放行基础信息修改，请刷新后重试。')
     return
   }
-  metadataDialogVisible.value = true
+  const sequence = detailLoadSequence
+  const requestedId = controlledFileId.value
+  const requestedRoute = route.fullPath
+  try {
+    const directoryTree = await getDirectoryTree()
+    if (!isCurrentDetailLoad(sequence, requestedId, requestedRoute) || !canEditMetadata.value) return
+    directories.value = directoryTree
+    directoryNameMap.value = new Map(flattenTree(directoryTree).map(item => [item.id as number, item.name]))
+    directoryPathMap.value = new Map(flattenTree(directoryTree).map(item => [item.id as number, item.directoryPath || item.name]))
+    metadataDialogVisible.value = true
+  } catch (error) {
+    if (isCurrentDetailLoad(sequence, requestedId, requestedRoute)) {
+      message.error(resolveReadSideErrorMessage(error, '目录读取失败，无法修改基础信息。'))
+    }
+  }
 }
 
 const handleRecognizeProjectCode = async () => {

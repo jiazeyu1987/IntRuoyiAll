@@ -167,7 +167,6 @@
           :application-unavailable-reason="revisionApplicationBlocker"
           :initial-selected-iteration-id="selectedIterationId"
           :initial-intent="selectedIntent"
-          :initial-description="description"
           @selected-iteration-changed="selectIteration"
           @intent-changed="selectIntent"
           :facts="file"

@@ -30,7 +30,7 @@ v-if="!loading && !error && !contextError" :data="records" :span-method="spanGro
                 <strong>{{ getDccVersionDisplayText(row.group.version) }}</strong>
                 <span>{{ row.group.applicationLabel }}</span>
                 <span v-if="row.group.submittedAt != null" class="approval-group-time">提交：{{ formatControlledFileDateTime(row.group.submittedAt) }}</span>
-                <span v-if="duplicateGroup(row.group)" class="approval-secondary">本版本第 {{ groupOrdinal(row.group) }} 次申请</span>
+                <span v-if="groupOrdinal(row.group) != null" class="approval-secondary">本版本第 {{ groupOrdinal(row.group) }} 次申请</span>
               </button>
               <el-alert v-if="row.group.error" :title="row.group.error" type="error" :closable="false" />
               <div v-if="expandedGroups.includes(row.group.key) && !row.group.rows.length && !row.group.error" class="approval-secondary">暂无可查办理记录</div>
@@ -96,8 +96,12 @@ const records = computed(() => visibleGroups.value.flatMap(group => [
     ? [...group.rows].sort((a, b) => formatControlledFileDateTime(a.time).localeCompare(formatControlledFileDateTime(b.time))).map(row => ({ ...row, key: `${group.key}:${row.key}` }))
     : [])
 ]))
-const duplicateGroup = (group: ControlledApprovalGroup) => groups.value.filter(item => item.version === group.version).length > 1
-const groupOrdinal = (group: ControlledApprovalGroup) => groups.value.filter(item => item.version === group.version).findIndex(item => item.key === group.key) + 1
+const groupOrdinal = (group: ControlledApprovalGroup) => {
+  const applications = groups.value.filter(item => item.version === group.version)
+  if (applications.length < 2 || applications.some(item => item.submittedAt == null || formatControlledFileDateTime(item.submittedAt) === '-')) return undefined
+  applications.sort((a, b) => formatControlledFileDateTime(a.submittedAt).localeCompare(formatControlledFileDateTime(b.submittedAt)))
+  return applications.findIndex(item => item.key === group.key) + 1
+}
 const toggleGroup = (key: string) => {
   expandedGroups.value = expandedGroups.value.includes(key) ? expandedGroups.value.filter(value => value !== key) : [...expandedGroups.value, key]
 }
@@ -128,11 +132,10 @@ watch(() => [props.file, props.bpmRound, props.applicationType, props.contextKey
     if (props.contextError) throw new Error(props.contextError)
     if (props.bodyReadContext) serializeDccBodyReadContext(props.file.id, props.bodyReadContext)
     const result = await loadControlledApprovalGroups(props.file, {
-      detail: (id, context) => getControlledFile(id, { bodyReadContext: context }),
-      rounds: (id, context) => getControlledFileApplicationRounds(id, context ? serializeDccBodyReadContext(id, context) : undefined),
-      evidence: (id, type, round, context) => getControlledFileApplicationEvidence(id, type, round,
-        context ? serializeDccBodyReadContext(id, context) : undefined)
-    }, props.userNames, props.bodyReadContext)
+      detail: id => getControlledFile(id),
+      rounds: id => getControlledFileApplicationRounds(id),
+      evidence: (id, type, round) => getControlledFileApplicationEvidence(id, type, round)
+    }, props.userNames)
     if (current()) groups.value = result
   } catch {
     if (current()) error.value = props.contextError || '审批记录读取失败，请重试。'

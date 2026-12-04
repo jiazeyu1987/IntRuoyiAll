@@ -24,6 +24,19 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 class DccControlledFileDetailAuthorizationGuardTest extends BaseMockitoUnitTest {
+    @Test void rejectedApplicationDetailDoesNotGrantControlledHistoryBodyAccess() {
+        g07Actor();
+        var file = g07File("REJECTED");
+        file.setPublishedFileId(null);
+        file.setControlledTime(null);
+        file.setActivatedTime(null);
+        assertTrue(guard.isAllowed(99L, file, false, null));
+        assertFalse(guard.canReadRetainedVersion(99L, file, null));
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> guard.requireBodyRead(99L, file,
+                        g07Context(DccControlledFileBodyReadContext.Intent.VERSION_HISTORY, null, null)));
+    }
+
     @Mock private DccProjectReferenceReadAccess projectReferenceReadAccess;
     @Mock private DccArchiveAccessService archiveAccess;
     @Test void archivedHistoryIntentDoesNotGrantFormerApproverBodyRead() {

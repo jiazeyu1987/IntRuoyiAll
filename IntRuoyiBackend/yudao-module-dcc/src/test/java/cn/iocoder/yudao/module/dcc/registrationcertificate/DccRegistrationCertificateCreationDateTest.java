@@ -12,7 +12,6 @@ class DccRegistrationCertificateCreationDateTest {
         facts.setOwnProduct(false);
         facts.setCertificateStatus("VALID");
         facts.setClassification("II");
-        facts.setApprovalDate(LocalDate.of(2026, 11, 27));
         facts.setExpiryDate(LocalDate.of(2027, 1, 20));
         if ("DOMESTIC".equals(type)) {
             facts.setCertificateNo("DATE-TEST");
@@ -24,11 +23,12 @@ class DccRegistrationCertificateCreationDateTest {
     }
 
     @Test
-    void domesticAndCeCreationRetainExplicitApprovalDate() {
+    void domesticAndCeCreationRejectRemovedApprovalDate() {
         for (String type : new String[]{"DOMESTIC", "CE"}) {
             var facts = facts(type);
             assertDoesNotThrow(facts::validateCreation);
-            assertEquals(facts.getApprovalDate(), DccRegistrationCertificateFacts.parse(facts.toJson()).getApprovalDate());
+            facts.setApprovalDate(LocalDate.of(2026, 11, 27));
+            assertEquals("国内和CE新建注册证不支持批准日期字段", assertThrows(RuntimeException.class, facts::validateCreation).getMessage());
         }
     }
 
@@ -43,26 +43,38 @@ class DccRegistrationCertificateCreationDateTest {
     }
 
     @Test
-    void missingApprovalDateCannotCreateEitherType() {
-        for (String type : new String[]{"DOMESTIC", "CE"}) {
-            var facts = facts(type);
+    void domesticCreationAcceptsMissingApprovalDateForOwnAndOtherProducts() {
+        for (boolean ownProduct : new boolean[]{true, false}) {
+            var facts = facts("DOMESTIC");
+            facts.setOwnProduct(ownProduct);
             facts.setApprovalDate(null);
-            assertEquals("请填写批准日期", assertThrows(RuntimeException.class, facts::validateCreation).getMessage());
+            assertDoesNotThrow(facts::validateCreation);
+            assertNull(DccRegistrationCertificateFacts.parse(facts.toJson()).getApprovalDate());
+            facts.setFirstObtainedDate(facts.getEffectiveDate().plusDays(1));
+            assertEquals("首次获证日期不能晚于生效日期", assertThrows(RuntimeException.class, facts::validateCreation).getMessage());
         }
     }
 
     @Test
-    void domesticApprovalMustNotFollowEffectiveDate() {
-        var facts = facts("DOMESTIC");
-        facts.setApprovalDate(LocalDate.of(2026, 11, 29));
-        assertEquals("批准日期不能晚于生效日期", assertThrows(RuntimeException.class, facts::validateCreation).getMessage());
-    }
-
-    @Test
-    void ceApprovalMustPrecedeExpiryWithoutIndependentEffectiveDate() {
+    void ceCreationAcceptsMultipleRevisionsWithIndependentOptionalDetailsAndNoApprovalDate() {
         var facts = facts("CE");
-        assertNull(facts.getEffectiveDate());
-        facts.setApprovalDate(facts.getExpiryDate());
-        assertEquals("批准日期必须早于有效期至", assertThrows(RuntimeException.class, facts::validateCreation).getMessage());
+        facts.setApprovalDate(null);
+        var numbered = new DccRegistrationCertificateFacts.CeCertificate();
+        numbered.setRevision("1");
+        numbered.setCertificateNo("CE-1");
+        var dated = new DccRegistrationCertificateFacts.CeCertificate();
+        dated.setRevision("2");
+        dated.setIssueDate(LocalDate.of(2026, 11, 27));
+        var revisionOnly = new DccRegistrationCertificateFacts.CeCertificate();
+        revisionOnly.setRevision("3");
+        facts.setCeCertificates(java.util.List.of(numbered, dated, revisionOnly));
+        assertDoesNotThrow(facts::validateCreation);
+        var saved = DccRegistrationCertificateFacts.parse(facts.toJson());
+        assertNull(saved.getApprovalDate());
+        assertEquals(3, saved.getCeCertificates().size());
+        assertNull(saved.getCeCertificates().get(0).getIssueDate());
+        assertNull(saved.getCeCertificates().get(1).getCertificateNo());
+        facts.setExpiryDate(null);
+        assertEquals("请填写有效期至", assertThrows(RuntimeException.class, facts::validateCreation).getMessage());
     }
 }

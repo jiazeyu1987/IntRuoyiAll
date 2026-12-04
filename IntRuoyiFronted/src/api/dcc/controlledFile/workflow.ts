@@ -1003,7 +1003,7 @@ export interface ControlledFileCheckinReqVO {
   sessionId?: string
   changeDescription: string
   needTraining: boolean
-  remark?: string
+  remark: string
 }
 
 export interface ControlledFileCancelCheckoutReqVO {

@@ -16,7 +16,7 @@ class DccCheckoutFailureRollbackTest {
                         "dcc", "service", "file", "DccControlledFileQueryServiceImpl.java"),
                 StandardCharsets.UTF_8);
         assertTrue(service.contains("cleanupPreparedSourceIfNeeded(preparedSource)"));
-        assertTrue(service.contains("CONTROLLED_FILE_CHECKIN_NO_CHANGE"));
+        assertTrue(service.contains("StrUtil.isBlank(reqVO.getRemark())"));
         assertTrue(service.contains("CONTROLLED_FILE_CHECKIN_NOT_OWNER"));
         assertTrue(service.contains("@Transactional(rollbackFor = Exception.class)"));
     }

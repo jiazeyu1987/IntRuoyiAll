@@ -63,11 +63,11 @@ test('empty records use text and related files are listed in one place without m
   assert.ok(history.includes('<DetailApprovalRecords'))
   assert.ok(records.includes('v-if="!records.length"'))
   assert.ok(records.includes('<el-table v-else'))
-  for (const source of [history, relations]) assert.ok(!source.includes('<DetailRelationStageEvidence'))
+  for (const source of [history, records, relations]) assert.ok(!source.includes('<DetailRelationStageEvidence'))
   for (const label of ['关联来源：', '所选申请：', 'label="冻结编号"']) assert.ok(!relations.includes(label))
   assert.ok(relations.includes('files.length'))
 })
-test('compiled Vue renders empty text and connects inline confirmations to the exact signed node', async () => {
+test('compiled Vue keeps approval facts without repeating related files from assignment evidence', async () => {
   const vue = require('vue'), { renderToString } = require('vue/server-renderer')
   const { parse, compileScript } = require('vue/compiler-sfc')
   const filename = 'src/views/dcc/controlled-file/detail/DetailApprovalRecords.vue'
@@ -79,11 +79,6 @@ test('compiled Vue renders empty text and connects inline confirmations to the e
     if (id === './presentation') return { formatControlledFileDateTime: value => value || '未记录' }
     if (id === '../shared/signature-evidence') return { getDccSignatureOpinionLabel: value => value || '未记录' }
     if (id === '../shared/version-display') return { getDccVersionDisplayText: value => value }
-    if (id === './DetailRelationStageEvidence.vue') return { __esModule: true, default: {
-      inheritAttrs: false,
-      props: ['signatureId', 'taskId'],
-      setup: props => () => vue.h('stage-evidence', { 'data-signature': props.signatureId, 'data-task': props.taskId })
-    } }
     throw new Error(`Unexpected dependency: ${id}`)
   } }
   vm.runInNewContext(ts.transpileModule(script.content, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, context)
@@ -100,11 +95,17 @@ test('compiled Vue renders empty text and connects inline confirmations to the e
   const empty = evidence(); empty.nodeRecords = []; empty.signatures = []; empty.relationEvidence = null
   const text = await render(empty)
   assert.match(text, /暂无前序审批或电子签名记录/); assert.doesNotMatch(text, /<table/)
-  const html = await render(evidence())
+  const data = evidence()
+  data.nodeRecords[0].comment = '同意指派并补充关联'
+  data.relationEvidence.stages[0].snapshot.members[0] = {
+    ...data.relationEvidence.stages[0].snapshot.members[0],
+    fileNameSnapshot: '问题汇总11.9.docx', fileNumberSnapshot: 'CHINA', versionNoSnapshot: 'C/1'
+  }
+  const html = await render(data)
   for (const name of ['张三', '李四', '有效']) assert.ok(html.includes(name), name)
   assert.doesNotMatch(html, /确认文件负责人|王五/)
-  assert.match(html, /data-signature="71"/)
-  assert.match(html, /data-task="task"/)
+  assert.match(html, /同意指派并补充关联/)
+  assert.doesNotMatch(html, /stage-evidence|问题汇总11\.9\.docx|CHINA|C\/1|整改要求/)
   assert.doesNotMatch(html, /账号 #|签名投影|SIGNATURE:71/)
   const assigned = evidence()
   assigned.nodeRecords[0].assignmentTarget = { userId: '90', nickname: '李四', obligationDepartmentName: '生产部' }

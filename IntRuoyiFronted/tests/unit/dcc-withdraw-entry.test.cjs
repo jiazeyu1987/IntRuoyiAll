@@ -88,16 +88,23 @@ function renderEntry(mode, allowed) {
   const buttons = []
   const renderer = vue.createRenderer({
     createElement: type => ({ type, children: [] }), createText: text => ({ text }), createComment: () => ({}),
-    insert: (child, parent) => parent.children.push(child), remove() {}, setText() {},
+    insert: (child, parent, anchor) => {
+      if (child.parent) child.parent.children.splice(child.parent.children.indexOf(child), 1)
+      child.parent = parent
+      const index = anchor ? parent.children.indexOf(anchor) : -1
+      parent.children.splice(index < 0 ? parent.children.length : index, 0, child)
+    },
+    remove: child => { if (child.parent) child.parent.children.splice(child.parent.children.indexOf(child), 1) }, setText() {},
     setElementText: (node, text) => { node.text = text },
     patchProp: (node, key, previous, value) => {
       node[key] = value
       if (key === 'data-testid' && value === 'dcc-withdraw-application') buttons.push(node)
-    }, parentNode: () => null, nextSibling: () => null
+    }, parentNode: node => node.parent, nextSibling: node => node.parent?.children[node.parent.children.indexOf(node) + 1]
   })
   const render = vue.compile(template)
   const app = renderer.createApp({
     data: () => ({ distributionReadMode: false, accessExplanationError: '', fileDetail: {},
+      isWorkingBrowserDetailCurrent: true, useControlledDetailLayout: mode === 'trace',
       viewerMode: mode === 'viewer', isBrowserTraceabilityPage: mode === 'trace',
       showDetailManagementActions: false, isApprovalUploadHandlingPage: true,
       canWithdraw: allowed, withdrawLoading: false, handleWithdraw() {} }), render

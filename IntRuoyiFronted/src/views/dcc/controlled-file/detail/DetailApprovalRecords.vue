@@ -27,13 +27,6 @@
         <template #default="{ row }">
           <div>{{ getDccSignatureOpinionLabel(row.comment) }}</div>
           <p v-for="field in row.confirmedFields.filter(field => !['signoffAssignee', 'obligationDepartment', 'fileOwner'].includes(field.field))" :key="field.field" class="approval-record-secondary">{{ field.label }}：{{ field.value || '未记录' }}</p>
-          <DetailRelationStageEvidence
-            v-if="evidence.relationEvidence && row.relationStages.some(stage => stage.snapshot.members.some(member => member.assigneeUserId != null))"
-            :evidence="evidence.relationEvidence" :tenant-id="evidence.relationEvidence.tenantId"
-            :file-id="String(evidence.controlledFileId)" :application-type="evidence.applicationType"
-            :bpm-round="evidence.bpmRound" :attribute-round="evidence.relationEvidence.attributeRound"
-            :context-key="row.recordId" :signature-id="row.signatureId" :task-id="row.taskId"
-            remediation-only :signature-facts="evidence.signatures" :node-records="evidence.nodeRecords" />
         </template>
       </el-table-column>
       <el-table-column label="处理时间" min-width="175">
@@ -52,7 +45,6 @@ import type { ControlledFileApplicationEvidence } from '@/api/dcc/controlledFile
 import { buildApprovalRecords, approvalNodeLabel, approvalResultLabel, approvalSignatureStatus } from './approval-records'
 import { formatControlledFileDateTime } from './presentation'
 import { getDccSignatureOpinionLabel } from '../shared/signature-evidence'
-import DetailRelationStageEvidence from './DetailRelationStageEvidence.vue'
 const props = defineProps<{ evidence: ControlledFileApplicationEvidence }>()
 const records = computed(() => buildApprovalRecords(props.evidence))
 const recordsElement = ref<HTMLElement>()

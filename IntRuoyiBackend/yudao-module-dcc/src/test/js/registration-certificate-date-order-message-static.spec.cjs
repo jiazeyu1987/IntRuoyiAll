@@ -26,8 +26,8 @@ assert.match(
 
 assert.match(
   commandServiceTest,
-  new RegExp(`assertEquals\\("${expectedMessage}",\\s*order\\.getMessage\\(\\)\\)`),
-  'date order backend test should assert the Chinese message contract'
+  /assertEquals\("批准日期不能早于首次获证日期",\s*order\.getMessage\(\)\)/,
+  'approval before first obtained must identify the conflicting dates'
 )
 
 console.log('registration certificate date order message static contract passed')

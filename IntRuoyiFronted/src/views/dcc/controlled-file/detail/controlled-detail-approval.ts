@@ -114,10 +114,10 @@ export interface ControlledApprovalGroup {
 }
 
 interface ApprovalHistoryReaders {
-  detail: (id: number | string, context: import('@/api/dcc/controlledFile/bodyReadContext').DccBodyReadContext) => Promise<ControlledFileVO>
-  rounds: (id: number | string, context?: import('@/api/dcc/controlledFile/bodyReadContext').DccBodyReadContext) => Promise<import('@/api/dcc/controlledFile/applicationRead').ControlledFileApplicationRound[]>
-  evidence: (id: number | string, type: import('@/api/dcc/controlledFile/applicationRead').DccApplicationType, round: string,
-    context?: import('@/api/dcc/controlledFile/bodyReadContext').DccBodyReadContext) => Promise<ControlledFileApplicationEvidence>
+  detail: (id: number | string) => Promise<ControlledFileVO>
+  rounds: (id: number | string) => Promise<import('@/api/dcc/controlledFile/applicationRead').ControlledFileApplicationRound[]>
+  evidence: (id: number | string, type: import('@/api/dcc/controlledFile/applicationRead').DccApplicationType,
+    round: string) => Promise<ControlledFileApplicationEvidence>
 }
 
 export const approvalApplicationLabel = (type: string, change?: string | null): string =>
@@ -127,8 +127,7 @@ export const approvalApplicationLabel = (type: string, change?: string | null): 
 
 /** Enumerate only the authorized logical-file history; each read independently enforces existing access rules. */
 export const loadControlledApprovalGroups = async (
-  file: ControlledFileVO, readers: ApprovalHistoryReaders, userNames?: Map<number, string>,
-  initialContext?: import('@/api/dcc/controlledFile/bodyReadContext').DccBodyReadContext
+  file: ControlledFileVO, readers: ApprovalHistoryReaders, userNames?: Map<number, string>
 ): Promise<ControlledApprovalGroup[]> => {
   const groups: ControlledApprovalGroup[] = []
   const versions = new Map<string, { id: number | string; versionNo: string }>()
@@ -139,13 +138,9 @@ export const loadControlledApprovalGroups = async (
   }
   for (const version of versions.values()) {
     let detail: ControlledFileVO
-    // Enumerating all applications is a separate permission-checked read, never a reuse of one round's grant.
-    const context = String(version.id) === String(file.id)
-      ? initialContext && !('bpmRound' in initialContext) ? initialContext : undefined : {
-      intent: 'VERSION_HISTORY' as const, controlledFileId: String(version.id), expectedVersionNo: version.versionNo
-    }
+    // Approval metadata uses each row's detail permission, including rejected applications without a controlled body.
     try {
-      detail = String(version.id) === String(file.id) ? file : await readers.detail(version.id, context!)
+      detail = String(version.id) === String(file.id) ? file : await readers.detail(version.id)
       if (String(detail.id) !== String(version.id) || detail.versionNo !== version.versionNo
         || !file.masterId || String(detail.masterId) !== String(file.masterId)) throw new Error('版本身份不一致')
     } catch {
@@ -156,7 +151,7 @@ export const loadControlledApprovalGroups = async (
     let mappings: import('@/api/dcc/controlledFile/applicationRead').ControlledFileApplicationRound[] = []
     let mappingError = ''
     try {
-      mappings = validateApplicationRoundMappings(detail.id, await readers.rounds(detail.id, context))
+      mappings = validateApplicationRoundMappings(detail.id, await readers.rounds(detail.id))
     } catch { mappingError = '本版本申请关联读取失败，以下仅列已授权的独立记录。' }
     const mappedRounds = new Set<string>()
     for (const mapping of mappings) {
@@ -172,7 +167,7 @@ export const loadControlledApprovalGroups = async (
       let evidence: ControlledFileApplicationEvidence | undefined
       try {
         // Evidence authorizes its own explicit application; reading its body is not a prerequisite.
-        const result = await readers.evidence(detail.id, mapping.applicationType, mapping.bpmRound, context)
+        const result = await readers.evidence(detail.id, mapping.applicationType, mapping.bpmRound)
         if (String(result.controlledFileId) !== String(detail.id) || result.versionNo !== detail.versionNo
           || result.applicationType !== mapping.applicationType || result.bpmRound !== mapping.bpmRound
           || (result.attributeRound != null && result.attributeRound !== mapping.attributeRound)) throw new Error('申请证据身份不一致')

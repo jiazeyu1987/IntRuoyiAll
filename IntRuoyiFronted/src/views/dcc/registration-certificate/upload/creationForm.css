@@ -1,0 +1,143 @@
+/* Layout and controls ported from code_artifact+(3).html; business data stays in Vue. */
+.certificate-creation-overlay { background: rgb(15 23 42 / 45%); backdrop-filter: blur(1.5px); }
+.certificate-creation-dialog.el-dialog {
+  --el-color-primary: #22b3a2; --el-color-primary-light-9: #ebf9f7;
+  width: 980px; max-width: calc(100vw - 40px); height: 88vh; margin-top: 6vh;
+  display: flex; flex-direction: column; padding: 0; overflow: hidden;
+  border: 1px solid rgb(226 232 240 / 80%); border-radius: 12px; background: #fff;
+  box-shadow: 0 20px 50px -12px rgb(15 23 42 / 25%);
+  color: #1e293b; font-family: Inter, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 14px; line-height: 1.5;
+}
+.certificate-creation-dialog *, .certificate-creation-dialog *::before, .certificate-creation-dialog *::after { box-sizing: border-box; }
+.certificate-creation-dialog button, .certificate-creation-dialog input, .certificate-creation-dialog select, .certificate-creation-dialog textarea { font-family: inherit; }
+.certificate-creation-dialog button { cursor: pointer; transition: background-color .15s, border-color .15s, box-shadow .15s; }
+.certificate-creation-dialog button:disabled { cursor: not-allowed; opacity: .55; }
+.certificate-creation-dialog button:focus-visible { outline: 2px solid #22b3a2; outline-offset: 2px; }
+.certificate-creation-dialog svg { display: block; width: 16px; height: 16px; flex-shrink: 0; }
+.certificate-creation-dialog > .el-dialog__header { flex-shrink: 0; padding: 16px 24px 14px; margin: 0; border-bottom: 1px solid #e2e8f0; }
+.certificate-creation-dialog > .el-dialog__body { display: flex; flex: 1; min-height: 0; padding: 0; }
+.certificate-creation-dialog > .el-dialog__footer { flex-shrink: 0; padding: 14px 24px; border-top: 1px solid #e2e8f0; background: rgb(248 250 252 / 90%); }
+.certificate-creation-dialog .certificate-creation-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.certificate-creation-dialog .certificate-creation-title { display: flex; align-items: center; gap: 10px; }
+.certificate-creation-dialog h1 { margin: 0; color: #0f172a; font-size: 18px; line-height: 28px; font-weight: 600; letter-spacing: -.025em; }
+.certificate-creation-dialog .certificate-creation-badge { padding: 2px 8px; border: 1px solid rgb(167 229 221 / 70%); border-radius: 999px; background: #ebf9f7; color: #148275; font-size: 11px; font-weight: 500; white-space: nowrap; }
+.certificate-creation-dialog .certificate-close { display: flex; width: 32px; height: 32px; align-items: center; justify-content: center; border: 0; border-radius: 8px; color: #94a3b8; background: transparent; }
+.certificate-creation-dialog .certificate-close svg { width: 20px; height: 20px; }
+.certificate-creation-dialog .certificate-close:hover { background: #f1f5f9; color: #334155; }
+.certificate-creation-dialog .certificate-type-bar { display: flex; align-items: center; gap: 16px; }
+.certificate-creation-dialog .certificate-type-label { flex-shrink: 0; color: #334155; font-size: 12px; font-weight: 500; }
+.certificate-creation-dialog .required-mark { margin-right: 3px; color: #ef4444; }
+.certificate-creation-dialog .certificate-type-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: 1; max-width: 576px; padding: 4px; border: 1px solid rgb(226 232 240 / 80%); border-radius: 12px; background: rgb(241 245 249 / 90%); }
+.certificate-creation-dialog .certificate-type-tabs button { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 12px; border: 0; border-radius: 8px; background: transparent; color: #64748b; font-size: 14px; font-weight: 500; line-height: 20px; }
+.certificate-creation-dialog .certificate-type-tabs button:hover { color: #334155; background: rgb(255 255 255 / 50%); }
+.certificate-creation-dialog .certificate-type-tabs button.is-active { color: #148275; background: #fff; box-shadow: 0 1px 3px rgb(15 23 42 / 10%), 0 0 0 1px rgb(167 229 221 / 70%); }
+.certificate-creation-dialog .certificate-type-tabs small { padding: 2px 6px; border-radius: 4px; background: #e2e8f0; color: #64748b; font-size: 10px; font-weight: 600; line-height: 14px; }
+.certificate-creation-dialog .certificate-type-tabs .is-active small { color: #148275; background: #ebf9f7; }
+.certificate-creation-dialog .registration-certificate-upload-body { width: 100%; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 20px 24px; scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+.certificate-creation-dialog .registration-certificate-upload-body form { margin: 0; }
+.certificate-creation-dialog .certificate-section + .certificate-section { margin-top: 24px; }
+.certificate-creation-dialog .certificate-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 8px; margin-bottom: 14px; border-bottom: 1px solid #f1f5f9; }
+.certificate-creation-dialog .certificate-section-heading > div { display: flex; align-items: center; gap: 8px; }
+.certificate-creation-dialog .certificate-section-mark { flex-shrink: 0; width: 4px; height: 16px; border-radius: 999px; background: #22b3a2; }
+.certificate-creation-dialog h2 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: #1e293b; white-space: nowrap; }
+.certificate-creation-dialog .certificate-section-subtitle { color: #94a3b8; font-size: 11px; font-weight: 400; }
+.certificate-creation-dialog .certificate-ownership-badge { flex-shrink: 0; padding: 2px 8px; border-radius: 4px; background: #f1f5f9; color: #64748b; font-size: 11px; }
+.certificate-creation-dialog .certificate-field-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.certificate-creation-dialog .certificate-field-grid + .certificate-field-grid, .certificate-creation-dialog .creation-facts-fields > div + div { margin-top: 16px; }
+.certificate-creation-dialog .field-wrap { min-width: 0; }
+.certificate-creation-dialog .field-wrap > label { display: block; margin-bottom: 6px; color: #334155; font-size: 12px; line-height: 16px; font-weight: 500; }
+.certificate-creation-dialog .form-control { display: block; width: 100%; min-width: 0; height: 36px; padding: 0 12px; border: 1px solid #e2e8f0; border-radius: 8px; outline: 0; background: #fff; color: #1e293b; font-size: 14px; line-height: 20px; transition: border-color .15s, box-shadow .15s; }
+.certificate-creation-dialog .form-control::placeholder { color: #94a3b8; opacity: 1; }
+.certificate-creation-dialog .form-control:focus { border-color: #22b3a2; box-shadow: 0 0 0 3px rgb(34 179 162 / 15%); }
+.certificate-creation-dialog textarea.form-control { height: auto; min-height: 86px; padding: 12px; resize: vertical; }
+.certificate-creation-dialog .font-mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.certificate-creation-dialog .field-wrap .el-select { display: block; width: 100%; }
+.certificate-creation-dialog .field-wrap .el-select__wrapper { min-height: 36px; padding: 4px 12px; border-radius: 8px; background: #fff; box-shadow: 0 0 0 1px #e2e8f0 inset; font-size: 14px; }
+.certificate-creation-dialog .field-wrap .el-select__wrapper.is-focused { box-shadow: 0 0 0 1px #22b3a2 inset, 0 0 0 3px rgb(34 179 162 / 15%); }
+.certificate-creation-dialog .certificate-product-readout { display: flex; align-items: center; gap: 32px; margin-top: 14px; padding: 10px 16px; border: 1px dashed rgb(203 213 225 / 90%); border-radius: 8px; background: #f8fafc; }
+.certificate-creation-dialog .certificate-product-code { display: flex; flex: 1; min-width: 0; align-items: center; gap: 10px; color: #64748b; font-size: 12px; }
+.certificate-creation-dialog .certificate-product-code > span { flex-shrink: 0; }
+.certificate-creation-dialog .certificate-product-code strong { overflow: hidden; text-overflow: ellipsis; padding: 2px 8px; border: 1px solid #e2e8f0; border-radius: 4px; background: #fff; color: #1e293b; font-family: ui-monospace, Consolas, monospace; font-size: 14px; }
+.certificate-creation-dialog .certificate-product-code em { color: #94a3b8; }
+.certificate-creation-dialog .certificate-product-name { display: flex; flex: 1.4; min-width: 0; align-items: center; gap: 10px; }
+.certificate-creation-dialog .certificate-product-name label { flex-shrink: 0; color: #64748b; font-size: 12px; font-weight: 500; }
+.certificate-creation-dialog .certificate-product-name .form-control { height: 28px; padding: 0 4px; border-color: transparent; background: transparent; font-size: 13px; }
+.certificate-creation-dialog .certificate-product-name .form-control:hover, .certificate-creation-dialog .certificate-product-name .form-control:focus { background: #fff; border-color: #cbd5e1; }
+.certificate-creation-dialog .certificate-product-readout.is-external { padding: 14px; border-style: solid; border-color: rgb(253 230 138 / 70%); background: rgb(255 251 235 / 40%); }
+.certificate-creation-dialog .is-external .certificate-product-name { display: block; }
+.certificate-creation-dialog .is-external .certificate-product-name label { display: block; margin-bottom: 6px; }
+.certificate-creation-dialog .is-external .certificate-product-name .form-control { height: 36px; padding: 0 12px; border-color: #e2e8f0; background: #fff; font-size: 14px; }
+.certificate-creation-dialog .certificate-pill-group { display: flex; align-items: center; gap: 10px; }
+.certificate-creation-dialog .certificate-pill-group button { display: flex; flex: 1; height: 36px; align-items: center; justify-content: center; gap: 6px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; color: #475569; font-size: 14px; font-weight: 500; }
+.certificate-creation-dialog .certificate-pill-group button:hover { border-color: #cbd5e1; background: #f8fafc; }
+.certificate-creation-dialog .certificate-pill-group button.is-selected { border-color: #22b3a2; background: #ebf9f7; color: #148275; }
+.certificate-creation-dialog .radio-dot { width: 14px; height: 14px; border: 1px solid #cbd5e1; border-radius: 50%; background: #fff; }
+.certificate-creation-dialog .is-selected .radio-dot { border: 4px solid #22b3a2; }
+.certificate-creation-dialog .certificate-production-row, .certificate-creation-dialog .certificate-entrusted-enterprise { margin-top: 14px; }
+.certificate-creation-dialog .certificate-link-input { position: relative; }
+.certificate-creation-dialog .certificate-link-input svg { position: absolute; left: 12px; top: 10px; color: #94a3b8; pointer-events: none; }
+.certificate-creation-dialog .certificate-link-input .form-control { padding-left: 36px; }
+.certificate-creation-dialog .certificate-fda-panel { padding: 16px; border: 1px solid rgb(226 232 240 / 80%); border-radius: 12px; background: rgb(248 250 252 / 75%); }
+.certificate-creation-dialog .certificate-fda-panel-heading { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.certificate-creation-dialog .certificate-fda-panel-heading strong { padding: 2px 8px; border: 1px solid #e2e8f0; border-radius: 4px; background: #fff; color: #334155; font-size: 11px; font-weight: 600; }
+.certificate-creation-dialog .certificate-fda-panel-heading > span { color: #94a3b8; font-size: 11px; }
+.certificate-creation-dialog .certificate-revisions { padding-top: 4px; }
+.certificate-creation-dialog .certificate-revision-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.certificate-creation-dialog .certificate-revision-heading label { font-size: 12px; font-weight: 500; color: #334155; }
+.certificate-creation-dialog .certificate-add-revision { display: flex; align-items: center; gap: 4px; padding: 4px 10px; border: 1px solid #22b3a2; border-radius: 8px; color: #1a9e8e; background: #fff; font-size: 12px; font-weight: 500; }
+.certificate-creation-dialog .certificate-add-revision:hover { background: #ebf9f7; }
+.certificate-creation-dialog .certificate-revision-table { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+.certificate-creation-dialog .certificate-revision-table table { width: 100%; min-width: 520px; border-collapse: collapse; text-align: left; }
+.certificate-creation-dialog .certificate-revision-table th { padding: 10px 12px; background: #f8fafc; color: #475569; font-size: 12px; font-weight: 500; }
+.certificate-creation-dialog .certificate-revision-table th:first-child { width: 112px; }
+.certificate-creation-dialog .certificate-revision-table th:nth-child(3) { width: 176px; }
+.certificate-creation-dialog .certificate-revision-table th:last-child { width: 64px; text-align: center; }
+.certificate-creation-dialog .certificate-revision-table td { padding: 8px; border-top: 1px solid #f1f5f9; }
+.certificate-creation-dialog .certificate-revision-table .form-control { height: 32px; padding: 0 10px; border-radius: 6px; font-size: 12px; }
+.certificate-creation-dialog .certificate-revision-table .certificate-revision-empty { padding: 28px; color: #94a3b8; text-align: center; font-size: 12px; }
+.certificate-creation-dialog .certificate-delete-revision { padding: 4px 8px; border: 0; border-radius: 4px; color: #ef4444; background: transparent; font-size: 12px; }
+.certificate-creation-dialog .certificate-delete-revision:hover { background: #fef2f2; }
+.certificate-creation-dialog .upload-material-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.certificate-creation-dialog .upload-material-grid.is-fda { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.certificate-creation-dialog .certificate-retained-files { margin-top: 14px; }
+.certificate-creation-dialog .certificate-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.certificate-creation-dialog .certificate-completion { display: flex; align-items: center; gap: 8px; color: #475569; font-size: 12px; white-space: nowrap; }
+.certificate-creation-dialog .certificate-completion strong { color: #1e293b; font-weight: 600; font-variant-numeric: tabular-nums; }
+.certificate-creation-dialog .certificate-progress-dot { width: 8px; height: 8px; border-radius: 50%; background: #fbbf24; }
+.certificate-creation-dialog .certificate-progress-track { width: 112px; height: 6px; margin-left: 4px; overflow: hidden; border-radius: 999px; background: #e2e8f0; }
+.certificate-creation-dialog .certificate-progress-track > span { display: block; height: 100%; border-radius: 999px; background: #22b3a2; transition: width .3s; }
+.certificate-creation-dialog .certificate-progress-badge { margin-left: 4px; padding: 2px 8px; border: 1px solid rgb(253 230 138 / 70%); border-radius: 4px; background: #fffbeb; color: #b45309; font-size: 11px; font-weight: 500; }
+.certificate-creation-dialog .is-complete .certificate-progress-dot { background: #22b3a2; }
+.certificate-creation-dialog .is-complete .certificate-progress-badge { border-color: #a7e5dd; background: #ebf9f7; color: #148275; }
+.certificate-creation-dialog .certificate-footer-actions { display: flex; align-items: center; justify-content: flex-end; flex-shrink: 0; gap: 10px; }
+.certificate-creation-dialog .certificate-button { display: inline-flex; height: 38px; align-items: center; justify-content: center; gap: 6px; padding: 8px 16px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #334155; font-size: 14px; font-weight: 500; line-height: 20px; }
+.certificate-creation-dialog .certificate-button:hover { background: #f8fafc; }
+.certificate-creation-dialog .certificate-button.is-primary { padding-inline: 20px; border-color: #22b3a2; background: #22b3a2; color: #fff; box-shadow: 0 1px 2px rgb(15 23 42 / 5%); }
+.certificate-creation-dialog .certificate-button.is-primary:hover { border-color: #1a9e8e; background: #1a9e8e; }
+@media (min-width: 640px) { .certificate-creation-dialog .columns-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 768px) { .certificate-creation-dialog .columns-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 767px) {
+ .certificate-creation-dialog .upload-material-grid.is-fda { grid-template-columns: minmax(0, 1fr); }
+ .certificate-creation-dialog .certificate-section-subtitle { display: none; }
+ .certificate-creation-dialog .certificate-progress-badge { display: none; }
+ .certificate-creation-dialog .certificate-progress-track { width: 80px; }
+}
+@media (max-width: 639px) {
+ .certificate-creation-dialog.el-dialog { max-width: calc(100vw - 24px); height: 94vh; margin-top: 3vh; }
+ .certificate-creation-dialog > .el-dialog__header { padding: 16px 20px 14px; }
+ .certificate-creation-dialog > .el-dialog__footer { padding: 14px 20px; }
+ .certificate-creation-dialog h1 { font-size: 16px; }
+ .certificate-creation-dialog .certificate-creation-title { gap: 8px; }
+ .certificate-creation-dialog .certificate-type-bar { align-items: stretch; flex-direction: column; gap: 8px; }
+ .certificate-creation-dialog .certificate-type-tabs { max-width: none; flex: auto; }
+ .certificate-creation-dialog .certificate-type-tabs button { font-size: 12px; }
+ .certificate-creation-dialog .certificate-type-tabs small { display: none; }
+ .certificate-creation-dialog .registration-certificate-upload-body { padding: 20px; }
+ .certificate-creation-dialog .certificate-product-readout { align-items: stretch; flex-direction: column; gap: 12px; }
+ .certificate-creation-dialog .certificate-product-name { flex-direction: column; align-items: stretch; gap: 6px; }
+ .certificate-creation-dialog .certificate-fda-panel-heading > span { display: none; }
+ .certificate-creation-dialog .upload-material-grid { grid-template-columns: minmax(0, 1fr); }
+ .certificate-creation-dialog .certificate-footer { align-items: stretch; flex-direction: column; }
+ .certificate-creation-dialog .certificate-progress-track { width: 112px; }
+}

@@ -398,10 +398,10 @@ public class DccRevisionAttachmentsDatabaseTest {
         assertEquals(before,f.snapshot());assertEquals(bytes,f.bytes.size());
     }
 
-    @Test void a20_remarkNullVersusExplicitClearAndChangedTrainingCannotReplay() throws Exception {
-        var query=f.configureQuery();var input=f.checkinRequest();input.setRemark(null);f.tx.execute(s->query.checkinControlledFile(99L,20L,input));String before=f.snapshot();
+    @Test void a20_blankRemarkAndChangedTrainingCannotReplay() throws Exception {
+        var query=f.configureQuery();var input=f.checkinRequest();f.tx.execute(s->query.checkinControlledFile(99L,20L,input));String before=f.snapshot();
         input.setRemark("");assertThrows(RuntimeException.class,()->f.tx.execute(s->query.checkinControlledFile(99L,20L,input)));assertEquals(before,f.snapshot());
-        input.setRemark(null);input.setNeedTraining(true);assertThrows(RuntimeException.class,()->f.tx.execute(s->query.checkinControlledFile(99L,20L,input)));assertEquals(before,f.snapshot());
+        input.setRemark("new remark");input.setNeedTraining(true);assertThrows(RuntimeException.class,()->f.tx.execute(s->query.checkinControlledFile(99L,20L,input)));assertEquals(before,f.snapshot());
     }
 
     @Test void a20_equivalentSavedWhitespaceReplaysWhileChangedDiagramTicketCannot() throws Exception {

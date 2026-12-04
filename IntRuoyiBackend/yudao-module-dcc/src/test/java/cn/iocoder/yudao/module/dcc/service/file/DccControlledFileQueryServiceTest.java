@@ -1398,8 +1398,9 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void checkinDrawingRejectsWhenCadPdfAndMetadataAreUnchanged() throws Exception {
+    void checkinDrawingAllowsUnchangedContentWithRequiredDescriptionAndRemark() throws Exception {
         DccControlledFileCheckinReqVO request = prepareDrawingCheckin();
+        controlledFileMapper.selectById(900L).setRemark(request.getRemark());
         request.setDrawingPdfUploadTicket("UT-DRAWING-PDF");
         stubDrawingCheckinPdf("%PDF-1.7 unchanged companion".getBytes(StandardCharsets.US_ASCII));
         when(sourceOwnershipService.prepareSubmissionSource(101L, false))
@@ -1407,10 +1408,9 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         when(sourceOwnershipService.inspectSource(201L))
                 .thenReturn(new DccControlledFilePreparedSource(201L, 201L, "old-pdf-sha", false));
 
-        a21StubExactCheckoutResult(request, 901L, 101L, cn.hutool.crypto.digest.DigestUtil.sha256Hex("new-sha"));
-        assertServiceException(() -> queryService.checkinControlledFile(99L, 900L, request),
-                cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_CHECKIN_NO_CHANGE);
-        verify(controlledFileMapper, never()).insert(any(DccControlledFileDO.class));
+        a21StubExactCheckoutResult(request, 901L, 101L, cn.hutool.crypto.digest.DigestUtil.sha256Hex("old-sha"));
+        assertEquals(901L, queryService.checkinControlledFile(99L, 900L, request).getId());
+        verify(controlledFileMapper).insert(any(DccControlledFileDO.class));
     }
 
     @Test
@@ -1437,11 +1437,13 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .thenReturn(new DccControlledFilePreparedSource(201L, 201L, "new-pdf-sha", false));
     }
 
-    @Test
-    void metadataOnlyDrawingCheckinCopiesCompanionToKeepPreviewOwnershipUnambiguous() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void metadataOnlyDrawingCheckinCopiesCompanionToKeepPreviewOwnershipUnambiguous(boolean sameRemark) {
         DccControlledFileCheckinReqVO request = prepareDrawingCheckin();
         request.setUploadTicket(null);
         request.setRemark("修正图纸备注");
+        if (sameRemark) controlledFileMapper.selectById(900L).setRemark(request.getRemark());
         when(sourceOwnershipService.prepareSubmissionSource(100L, false))
                 .thenReturn(new DccControlledFilePreparedSource(101L, 100L, cn.hutool.crypto.digest.DigestUtil.sha256Hex("old-sha"), true));
         when(sourceOwnershipService.createVerifiedCopy(700L))
@@ -1496,6 +1498,18 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         request.setVersionChangeType("MAJOR");
         a21StubExactCheckoutResult(request, 901L, 101L, cn.hutool.crypto.digest.DigestUtil.sha256Hex("new-sha"));
         assertServiceException(() -> queryService.checkinControlledFile(99L, 900L, request), CONTROLLED_FILE_CHECKIN_REQUEST_INVALID);
+        verify(sourceOwnershipService, never()).prepareSubmissionSource(anyLong(), anyBoolean());
+        verify(controlledFileMapper, never()).insert(any(DccControlledFileDO.class));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullAndEmptySource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"  "})
+    void blankDescriptionCannotCheckinWithRemark(String description) {
+        var request = prepareDrawingCheckin();
+        request.setChangeDescription(description);
+        assertServiceException(() -> queryService.checkinControlledFile(99L, 900L, request),
+                CONTROLLED_FILE_CHECKIN_REQUEST_INVALID);
         verify(sourceOwnershipService, never()).prepareSubmissionSource(anyLong(), anyBoolean());
         verify(controlledFileMapper, never()).insert(any(DccControlledFileDO.class));
     }
@@ -1556,6 +1570,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         existing.setSourceFileId(101L);
         existing.setDrawingPdfFileId(201L);
         existing.setChangeDescription("修改CAD正文");
+        existing.setRemark(request.getRemark());
         when(controlledFileMapper.selectById(901L)).thenReturn(existing);
         when(fileMapper.selectById(201L)).thenReturn(FileDO.builder()
                 .id(201L).name("corrected.pdf").type("application/pdf").build());
@@ -2544,8 +2559,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.NullAndEmptySource
     @org.junit.jupiter.params.provider.ValueSource(strings={"  "})
-    void absentOrAlreadyEmptyRemarkCannotManufactureANewWorkingVersion(String remark) {
-        var request=prepareDrawingCheckin();request.setUploadTicket(null);request.setRemark(remark);
+    void blankRemarkCannotCheckinEvenWithReplacementSource(String remark) {
+        var request=prepareDrawingCheckin();request.setRemark(remark);
         controlledFileMapper.selectById(900L).setRemark(remark==null?"original remark":null);
         a21StubExactCheckoutResult(request, 901L, 101L, cn.hutool.crypto.digest.DigestUtil.sha256Hex("new-sha"));
         assertServiceException(()->queryService.checkinControlledFile(99L,900L,request),CONTROLLED_FILE_CHECKIN_REQUEST_INVALID);
@@ -7824,6 +7839,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     /** A21 fixture: no selected attachment is an explicit read/ready empty list. */
     private static DccControlledFileCheckinReqVO a21ExplicitCheckinRequest() {
         var input = new DccControlledFileCheckinReqVO();
+        input.setRemark("检入备注");
         input.setNeedTraining(false);
         input.setAttachmentUploadTickets(java.util.List.of());
         input.setSessionId(checkinSession("session-checkin"));

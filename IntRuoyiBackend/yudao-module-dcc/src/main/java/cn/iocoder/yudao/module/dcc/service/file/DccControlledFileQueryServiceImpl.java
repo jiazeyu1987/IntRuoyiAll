@@ -155,7 +155,6 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_CHECKOUT_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DRAWING_PDF_FILE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_CHECKIN_REQUEST_INVALID;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_CHECKIN_NO_CHANGE;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_CHECKIN_NOT_ALLOWED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ALREADY_CHECKED_OUT;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_CHECKIN_NOT_OWNER;
@@ -1112,7 +1111,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
 
     private DccControlledFileRespVO doCheckinControlledFile(Long userId, Long id,
                                                              DccControlledFileCheckinReqVO reqVO) {
-        if (reqVO == null || StrUtil.isBlank(reqVO.getChangeDescription())) {
+        if (reqVO == null || StrUtil.isBlank(reqVO.getChangeDescription()) || StrUtil.isBlank(reqVO.getRemark())) {
             throw exception(CONTROLLED_FILE_CHECKIN_REQUEST_INVALID);
         }
         Long tenantId = TenantContextHolder.getRequiredTenantId();
@@ -1176,10 +1175,6 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         String verifiedSourceName=nameClaimService.requireSourceName(file);
         if(StrUtil.isBlank(verifiedSourceName))throw exception(CONTROLLED_FILE_CHECKIN_NOT_ALLOWED);
         boolean hasUpload = StrUtil.isNotBlank(reqVO.getUploadTicket());
-        boolean hasMetadata = hasRemarkChange(file, reqVO.getRemark());
-        if (!hasUpload && !hasMetadata) {
-            throw exception(CONTROLLED_FILE_CHECKIN_REQUEST_INVALID);
-        }
         if (!hasUpload && (DccControlledFileStatusEnum.REJECTED.getStatus().equals(file.getStatus())
                 || DccControlledFileStatusEnum.WITHDRAWN.getStatus().equals(file.getStatus())
                 || DccControlledFileStatusEnum.PENDING_APPLICANT_REWORK.getStatus().equals(file.getStatus()))) {
@@ -1196,7 +1191,6 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         DccControlledFilePreparedSource preparedSource = null;
         DccControlledFilePreparedSource preparedDrawingPdf = null;
         Long drawingPdfFileId;
-        String drawingPdfSha256 = null;
         String uploadTicket = StrUtil.trimToNull(reqVO.getUploadTicket());
         String sourceOriginalFileName = verifiedSourceName;
         try {
@@ -1211,7 +1205,6 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 }
                 sourceOriginalFileName = bound.fileName();
                 drawingPdfFileId = resolveCheckinDrawingPdf(userId, file, reqVO, bound.fileName());
-                drawingPdfSha256 = resolveDrawingPdfSha256(drawingPdfFileId);
                 preparedSource = sourceOwnershipService.prepareSubmissionSource(bound.storageFileId(), false);
             } else {
                 if (StrUtil.isNotBlank(reqVO.getDrawingPdfUploadTicket())) {
@@ -1225,10 +1218,6 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             if (!hasUpload && (!Objects.equals(file.getSourceFileId(), preparedSource.originSourceFileId())
                     || !Objects.equals(baseHash, preparedSource.sourceSha256()))) {
                 throw exception(CONTROLLED_FILE_CHECKIN_NOT_ALLOWED);
-            }
-            boolean drawingPdfChanged = hasUpload && hasDrawingPdfChanged(file, drawingPdfSha256);
-            if (Objects.equals(baseHash, preparedSource.sourceSha256()) && !hasMetadata && !drawingPdfChanged) {
-                throw exception(CONTROLLED_FILE_CHECKIN_NO_CHANGE);
             }
             if (!hasUpload) {
                 preparedDrawingPdf = prepareMetadataOnlyDrawingPdfCopy(file);
@@ -1587,32 +1576,6 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         return sourceOwnershipService.inspectSource(file.getSourceFileId()).sourceSha256();
     }
 
-    private String resolveDrawingPdfSha256(Long drawingPdfFileId) {
-        if (drawingPdfFileId == null) {
-            return null;
-        }
-        DccControlledFilePreparedSource preparedPdf = sourceOwnershipService.inspectSource(drawingPdfFileId);
-        if (preparedPdf == null || StrUtil.isBlank(preparedPdf.sourceSha256())) {
-            throw exception(CONTROLLED_FILE_CHECKIN_NOT_ALLOWED);
-        }
-        return preparedPdf.sourceSha256();
-    }
-
-    private boolean hasDrawingPdfChanged(DccControlledFileDO file, String drawingPdfSha256) {
-        if (StrUtil.isBlank(drawingPdfSha256)) {
-            return false;
-        }
-        if (file == null || file.getDrawingPdfFileId() == null) {
-            return true;
-        }
-        String currentPdfSha256 = resolveDrawingPdfSha256(file.getDrawingPdfFileId());
-        return !Objects.equals(currentPdfSha256, drawingPdfSha256);
-    }
-
-    private boolean hasRemarkChange(DccControlledFileDO file, String remark) {
-        return remark != null && !Objects.equals(StrUtil.trimToEmpty(remark), StrUtil.trimToEmpty(file.getRemark()));
-    }
-
     private DccControlledFileDO requireRelationIdentity(Long id) {
         var file=controlledFileMapper.selectById(id);
         if(file==null || !Objects.equals(file.getTenantId(),TenantContextHolder.getRequiredTenantId()))
@@ -1674,7 +1637,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             detailAuthorizationGuard.requireApplicationHistoryRead(userId, file, context);
         } else if (context != null) {
             detailAuthorizationGuard.requireBodyRead(userId, file, context);
-        } else if (userId == null || !canAccessDetail(userId, file)) {
+        } else if (userId == null || !canReadDetail(userId, file)) {
             throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         }
     }
@@ -2348,7 +2311,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 .previousSourceSha256(previousHash)
                 .changeDescription(StrUtil.trim(reqVO.getChangeDescription()))
                 .effectiveDate(file.getEffectiveDate())
-                .remark(reqVO.getRemark() == null ? file.getRemark() : StrUtil.trim(reqVO.getRemark()))
+                .remark(StrUtil.trim(reqVO.getRemark()))
                 .status("WORKING")
                 .submitterId(userId)
                 .requesterId(userId)

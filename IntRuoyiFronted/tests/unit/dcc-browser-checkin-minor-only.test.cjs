@@ -207,7 +207,7 @@ test('actual checkout entries follow checkout state but only the checkout actor 
     state.userStore.getUser.id=role==='actor'?USER:'88'
     state.ElMessageBox={prompt:async()=>({value:'cancel own checkout'})};state.cancelCheckoutControlledFile=async()=>{cancellations++;return {id:FILE}}
     state.applyCheckoutProjection=()=>{}
-    vm.runInContext(ts.transpileModule(block('isCheckedOutByCurrentUser','canEditVersion')+'\n'+block('getCheckoutActionBlockReason','getCheckoutDisplayName')+'\n'+block('handleCancelCheckout','isLatestVersionSelected')+'\nexports.actor=isCheckedOutByCurrentUser;exports.cancel=handleCancelCheckout',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,state)
+    vm.runInContext(ts.transpileModule(block('isRejectedUpload','canRestartRejectedUpload')+'\n'+block('isCheckedOutByCurrentUser','canEditVersion')+'\n'+block('getCheckoutActionBlockReason','getCheckoutDisplayName')+'\n'+block('handleCancelCheckout','isLatestVersionSelected')+'\nexports.actor=isCheckedOutByCurrentUser;exports.cancel=handleCancelCheckout',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,state)
     state.isCheckedOutByCurrentUser=state.exports.actor
     const values={row:{},getSelectedVersion:()=>state.checkinTarget.value,isCheckedOutByCurrentUser:state.exports.actor,
       isValidBrowserOptionId:state.isValidBrowserOptionId,canCheckoutVersion:()=>role==='OWNER',checkoutLoadingId:undefined,handleCheckout(){},handleCheckin(){},handleCancelCheckout(){}}
@@ -223,11 +223,11 @@ test('actual checkout entries follow checkout state but only the checkout actor 
   }
 })
 
-test('clearing an existing remark is a real remark-only checkin', async () => {
+test('clearing an existing remark is blocked by the required remark validation', async () => {
   const {state,calls}=stateFor();state.checkinUpload.value=undefined;state.checkinUploadContext.value=undefined;state.checkinSourceState.value='idle'
   state.checkinForm.remark='   '
-  await state.exports.submit();assert.equal(calls.writes.length,1)
-  assert.equal(calls.writes[0][1].remark,'');assert.equal(calls.writes[0][1].uploadTicket,undefined)
+  await state.exports.submit();assert.equal(calls.writes.length,0)
+  assert.deepEqual(calls.errors,['请输入检入备注。'])
 })
 
 test('an already empty remark is unchanged and cannot manufacture another working version', async () => {
