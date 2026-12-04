@@ -3244,6 +3244,7 @@ watch(directoryKeyword, async (value) => {
 watch(
   () => [route.query.browserMode, route.query.directoryId, route.query.workingFileId, route.query.workingMasterId],
   () => {
+    if (route.path !== DCC_BROWSER_ROUTE_PATH) return
     if (route.query.browserMode === 'QMS' || route.query.browserMode === 'GENERAL' || route.query.browserMode === 'archive') browserMode.value = route.query.browserMode
     else if (route.query.browserMode === 'working' && (route.query.workingFileId !== undefined || route.query.workingMasterId !== undefined)) browserMode.value = 'working'
     else if (['storage', 'working'].includes(String(route.query.browserMode)) || route.query.directoryId) browserMode.value = 'storage'
@@ -3819,7 +3820,7 @@ const openRevision = (file: ControlledFileBrowserVersion, intent: 'PARTIAL' | 'R
   }
   const baselineId = file.status === 'WORKING' ? file.revisionBaseActiveControlledFileId : file.id
   if (baselineId == null) throw new Error('所选正文缺少正式受控来源，无法发起变更')
-  openManagement(baselineId, { revisionIntent: intent,
+  openManagement(baselineId, { tab: 'version', revisionIntent: intent,
     ...(file.status === 'WORKING' ? { revisionIterationId: String(file.id) } : {}) })
 }
 

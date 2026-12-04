@@ -878,7 +878,7 @@
       <ControlledFileBasicInfoPanel
         :file="fileDetail"
         :category-name="categoryNameMap.get(fileDetail?.categoryId || 0) || '-'"
-        :directory-name="directoryNameMap.get(fileDetail?.directoryId || 0) || '-'"
+        :directory-name="directoryNameMap.get(fileDetail?.directoryId || 0) || fileDetail?.directoryPath || '-'"
         :requester-name="userNameMap.get(fileDetail?.requesterId || 0) || ''"
         :column="2"
         :show-product-recognition="canEditMetadata && !!fileDetail"
@@ -3841,7 +3841,7 @@ const useControlledDetailLayout = computed(() => isBrowserTraceabilityPage.value
     && ['ACTIVE', 'CONTROLLED_PENDING_EFFECTIVE', 'SUPERSEDED', 'OBSOLETE', 'PENDING_APPLICANT_TRAINING_RECORD'].includes(fileDetail.value?.status || '')))
 const isViewedControlledVersionCurrent = computed(() => Boolean(fileDetail.value?.currentActiveVersionNo)
   && fileDetail.value?.currentActiveVersionNo === fileDetail.value?.versionNo)
-const controlledDetailTab = ref('overview')
+const controlledDetailTab = ref(route.query.tab === 'version' ? 'version' : 'overview')
 const controlledRevisionVisible = ref(false)
 const controlledRevisionIntent = ref<RevisionIntent>('PARTIAL')
 const canStartControlledRevision = computed(() => isWorkingBrowserDetailCurrent.value && !detailReadSelectionState.value.error
@@ -3853,7 +3853,10 @@ const openControlledRevision = (intent: RevisionIntent) => {
   controlledRevisionIntent.value = intent
   controlledRevisionVisible.value = true
 }
-watch(() => route.fullPath, () => { controlledDetailTab.value = 'overview'; controlledRevisionVisible.value = false })
+watch(() => route.fullPath, () => {
+  controlledDetailTab.value = route.query.tab === 'version' ? 'version' : 'overview'
+  controlledRevisionVisible.value = false
+})
 const controlledBrowseRecordsRef = ref<InstanceType<typeof ControlledFileBrowseRecords>>()
 const locateControlledTrainingAttachment = async (id: number | string) => {
   controlledDetailTab.value = 'overview'
@@ -5204,7 +5207,6 @@ const loadData = async (sequence: number, requestedId: string, requestedRoute: s
   const [
     detail,
     categoryList,
-    directoryTree,
     users,
     departments,
     paperRecords,
@@ -5214,10 +5216,6 @@ const loadData = async (sequence: number, requestedId: string, requestedRoute: s
       ? { bodyReadContext: selectedRead.bodyReadContext }
       : { bpmRound: selectedRead.bpmRound, taskId: selectedRead.taskId, applicationType: selectedRead.applicationType }),
     canReadControlledFileAuxiliaries ? getFileCategoryList() : Promise.resolve([]),
-    // 审批页使用本次申请的 directoryPath；文控选目录另按文件类别加载。
-    canReadControlledFileAuxiliaries && !isApprovalUploadHandlingPage.value
-      ? getDirectoryTree()
-      : Promise.resolve([]),
     canReadControlledFileAuxiliaries ? getSimpleUserList() : Promise.resolve([]),
     canReadControlledFileAuxiliaries ? getSimpleDeptList() : Promise.resolve([]),
     viewerMode.value || !showLifecycleTraceSections.value || !canReadControlledFileAuxiliaries
@@ -5245,18 +5243,15 @@ const loadData = async (sequence: number, requestedId: string, requestedRoute: s
   if (!isCurrentDetailLoad(sequence, requestedId, requestedRoute)) return false
   fileAccessExplanation.value = detail.accessExplanation || null
   categories.value = categoryList
-  directories.value = directoryTree
+  // 详情使用文件的 directoryPath；全量目录树仅在修改基础信息时读取。
+  directories.value = []
   activeApprovalPrintTemplate.value = approvalPrintTemplate
   paperDistributionRecords.value = paperRecords || []
   await loadControlledPrintRecords()
   if (!isCurrentDetailLoad(sequence, requestedId, requestedRoute)) return false
   categoryNameMap.value = new Map(categoryList.map((item) => [item.id as number, item.name]))
-  directoryNameMap.value = new Map(
-    flattenTree(directoryTree).map((item) => [item.id as number, item.name])
-  )
-  directoryPathMap.value = new Map(
-    flattenTree(directoryTree).map((item) => [item.id as number, item.directoryPath || item.name])
-  )
+  directoryNameMap.value = new Map()
+  directoryPathMap.value = new Map()
   userNameMap.value = new Map(
     users.map((item: UserVO) => {
       const displayName = getControlledDetailPersonText(buildDetailUserDisplayName(item))
@@ -5714,12 +5709,26 @@ const detailBodyPreviewState = computed(() => {
 
 
 
-const openMetadataDialog = () => {
+const openMetadataDialog = async () => {
   if (!canEditMetadata.value) {
     message.warning('后端动作投影未放行基础信息修改，请刷新后重试。')
     return
   }
-  metadataDialogVisible.value = true
+  const sequence = detailLoadSequence
+  const requestedId = controlledFileId.value
+  const requestedRoute = route.fullPath
+  try {
+    const directoryTree = await getDirectoryTree()
+    if (!isCurrentDetailLoad(sequence, requestedId, requestedRoute) || !canEditMetadata.value) return
+    directories.value = directoryTree
+    directoryNameMap.value = new Map(flattenTree(directoryTree).map(item => [item.id as number, item.name]))
+    directoryPathMap.value = new Map(flattenTree(directoryTree).map(item => [item.id as number, item.directoryPath || item.name]))
+    metadataDialogVisible.value = true
+  } catch (error) {
+    if (isCurrentDetailLoad(sequence, requestedId, requestedRoute)) {
+      message.error(resolveReadSideErrorMessage(error, '目录读取失败，无法修改基础信息。'))
+    }
+  }
 }
 
 const handleRecognizeProjectCode = async () => {

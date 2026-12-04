@@ -21,7 +21,7 @@ function host() {
     dccSignatureEvidenceList:vue.ref([]),dccSignatureEvidenceTotal:vue.ref(0),dccSignatureEvidenceLoading:vue.ref(false),dccSignatureEvidenceError:vue.ref(''),
     controlledPrintRecords:vue.ref([]),controlledPrintRecordsLoading:vue.ref(false),controlledPrintRecordsError:vue.ref(''),
     checkPermi:()=>true,distributionReadMode:vue.ref(false),viewerMode:vue.ref(false),showLifecycleTraceSections:vue.ref(true),isApprovalUploadHandlingPage:vue.ref(false),
-    categories:vue.ref([]),directories:vue.ref([]),activeApprovalPrintTemplate:vue.ref(null),categoryNameMap:vue.ref(),directoryNameMap:vue.ref(),directoryPathMap:vue.ref(),userNameMap:vue.ref(),departmentList:vue.ref([]),deptNameMap:vue.ref(),
+    categories:vue.ref([]),directories:vue.ref([]),activeApprovalPrintTemplate:vue.ref(null),categoryNameMap:vue.ref(),directoryNameMap:vue.ref(),directoryPathMap:vue.ref(),userNameMap:vue.ref(),approvalUserNameMap:vue.ref(),departmentList:vue.ref([]),deptNameMap:vue.ref(),
     getControlledFile:async id=>{reads.push(['file',id]);return{id}},getFileCategoryList:async()=>[],getDirectoryTree:async()=>[],getSimpleUserList:async()=>[],getSimpleDeptList:async()=>[],
     getPaperDistributionRecords:async id=>{reads.push(['paper',id]);return[]},getActiveApprovalPrintTemplate:async()=>null,
     getControlledFileAccessExplanation:async id=>{reads.push(['access',id]);return{reason:'真实权限说明'}},
@@ -65,12 +65,35 @@ test('approval detail uses its submitted directory path without requesting the u
   assert.deepEqual(h.messages,[])
 })
 
-test('ordinary detail still loads the global tree and exposes a real directory load failure',async()=>{
+test('ordinary detail uses its file directory path without waiting for the global directory tree',async()=>{
   const h=host();let calls=0
+  h.c.getControlledFile=async id=>({id,directoryPath:'文件所属/正式目录'})
   h.c.getDirectoryTree=async()=>{calls++;throw new Error('目录读取失败')}
   await h.reload()
-  assert.equal(calls,1);assert.equal(h.c.fileDetail.value,undefined)
-  assert.equal(h.messages[0],'目录读取失败')
+  assert.equal(calls,0);assert.equal(h.c.fileDetail.value.directoryPath,'文件所属/正式目录')
+  assert.deepEqual(h.messages,[])
+})
+
+test('metadata editing loads its directories on demand and refuses failed or stale reads',async()=>{
+  const statement=ast.statements.find(s=>s.declarationList?.declarations.some(d=>d.name.text==='openMetadataDialog'))
+  for(const outcome of ['success','failure','stale','denied']){
+    const errors=[],warnings=[]
+    let calls=0,current=true
+    const c={exports:{},detailLoadSequence:1,controlledFileId:vue.ref('10'),route:{fullPath:'/detail/10'},
+      canEditMetadata:vue.ref(outcome!=='denied'),metadataDialogVisible:vue.ref(false),directories:vue.ref([]),
+      directoryNameMap:vue.ref(new Map()),directoryPathMap:vue.ref(new Map()),
+      isCurrentDetailLoad:()=>current,flattenTree:nodes=>nodes,resolveReadSideErrorMessage:e=>e.message,
+      message:{error:text=>errors.push(text),warning:text=>warnings.push(text)},
+      getDirectoryTree:async()=>{calls++;if(outcome==='failure')throw new Error('目录读取超时');if(outcome==='stale')current=false;return[{id:1,name:'目录',directoryPath:'根/目录'}]}}
+    vm.runInNewContext(ts.transpileModule(statement.getText(ast)+'\nexports.open=openMetadataDialog',{
+      compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,c)
+    await c.exports.open()
+    assert.equal(calls,outcome==='denied'?0:1)
+    assert.equal(c.metadataDialogVisible.value,outcome==='success')
+    assert.equal(errors.length,outcome==='failure'?1:0)
+    assert.equal(warnings.length,outcome==='denied'?1:0)
+    if(outcome==='success')assert.equal(c.directoryPathMap.value.get(1),'根/目录')
+  }
 })
 
 test('document control still reads the category scoped directory and propagates its real error',async()=>{

@@ -50,3 +50,19 @@ test('an unchanged active browser does not replace its route',async()=>{
  const f=fixture('/dcc/controlled-file/browser',{pageNo:'1',pageSize:'20',scope:'global'})
  await f.sync();assert.equal(f.replaced.length,0)
 })
+
+test('retained storage browser ignores detail query and keeps its loaded list on return',()=>{
+ const watcher=ast.statements.find(s=>ts.isExpressionStatement(s)&&s.getText(ast).includes('() => [route.query.browserMode, route.query.directoryId, route.query.workingFileId, route.query.workingMasterId]'))
+ assert.ok(watcher)
+ let callback
+ const mode={value:'storage'}, rows=['selected-file'], updates=[]
+ const browserMode={get value(){return mode.value},set value(value){if(value!==mode.value){updates.push(value);rows.length=0}mode.value=value}}
+ const route={path:'/dcc/controlled-file/detail/10',query:{management:'1',revisionIntent:'PARTIAL'}}
+ vm.runInNewContext(ts.transpileModule(watcher.getText(ast),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,
+  {route,browserMode,DCC_BROWSER_ROUTE_PATH:'/dcc/controlled-file/browser',watch:(_,fn)=>{callback=fn}})
+ callback();assert.equal(mode.value,'storage');assert.deepEqual(rows,['selected-file'])
+ route.path='/dcc/controlled-file/browser';route.query={browserMode:'storage'}
+ callback();assert.deepEqual(rows,['selected-file']);assert.deepEqual(updates,[])
+ route.query={browserMode:'working',workingFileId:'11'};callback()
+ assert.equal(mode.value,'working')
+})
