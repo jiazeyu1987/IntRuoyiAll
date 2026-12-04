@@ -935,9 +935,20 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
                         true, false, List.of(30L))));
 
         assertEquals(REGISTRATION_CERTIFICATE_DATE_ORDER_INVALID.getCode(), order.getCode());
-        assertEquals("注册证日期顺序不正确：首次获证日期不能晚于生效日期，生效日期必须早于有效期至", order.getMessage());
+        assertEquals("批准日期不能早于首次获证日期", order.getMessage());
         assertEquals(REGISTRATION_CERTIFICATE_FIRST_OBTAINED_DATE_INVALID.getCode(), firstFuture.getCode());
         assertEquals(REGISTRATION_CERTIFICATE_APPROVAL_DATE_INVALID.getCode(), approvalFuture.getCode());
+    }
+
+    @Test
+    void validatorIdentifiesApprovalAfterEffectiveDate() {
+        var validator = validatorAt("2026-08-17T01:00:00Z");
+        var error = assertThrows(ServiceException.class, () -> validator.validate(1L, 99L,
+                copyDraft(validDraft(), LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 3),
+                        LocalDate.of(2026, 2, 2), LocalDate.of(2031, 2, 2), null, "CERT-001",
+                        true, false, List.of(30L))));
+        assertEquals(REGISTRATION_CERTIFICATE_DATE_ORDER_INVALID.getCode(), error.getCode());
+        assertEquals("批准日期不能晚于生效日期", error.getMessage());
     }
 
     @Test

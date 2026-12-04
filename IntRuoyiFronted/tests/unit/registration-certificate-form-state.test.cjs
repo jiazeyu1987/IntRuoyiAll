@@ -37,6 +37,25 @@ const uploadApi=extra=>({getUploadOwnerCompanies:async()=>[{id:10,name:'公司'}
 async function fillUpload(s,facts){s.facts=facts;await drain();s.companyId=10;s.productName='测试产品';s.entrustedProduction=false;s.selfProduction=true}
 const raw=name=>({name,raw:new Blob([name],{type:'application/pdf'})})
 
+test('domestic upload identifies date conflicts, retains input, and submits after correction',async()=>{
+ const cases=[
+  [{approvalDate:'2023-12-31'},'批准日期不能早于首次获证日期'],
+  [{approvalDate:'2024-01-03'},'批准日期不能晚于生效日期'],
+  [{firstObtainedDate:'2024-01-03'},'首次获证日期不能晚于生效日期'],
+  [{expiryDate:'2024-01-02'},'生效日期必须早于有效期至'],
+  [{expiryDate:'2024-01-01'},'生效日期必须早于有效期至']
+ ]
+ for(const [dates,message] of cases){
+  const calls=[],c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({submitRegistrationCertificateUpload:async data=>calls.push(data)}))
+  try{
+   c.props.modelValue=true;await drain();const facts={...domestic(),...dates};await fillUpload(c.state,facts);c.state.files=[raw('certificate.pdf')]
+   await c.state.submit();assert.equal(c.state.error,message);assert.equal(calls.length,0);assert.deepEqual(c.state.facts,facts);assert.equal(c.state.files.length,1)
+   Object.assign(c.state.facts,domestic());await c.state.submit();assert.equal(c.state.error,'');assert.equal(calls.length,1)
+  }finally{c.app.unmount()}
+ }
+ assert.doesNotThrow(()=>factsModule.validateCreationFacts({...domestic(),approvalDate:'2024-01-02'}))
+})
+
 test('upload notifies its parent only after closing, and cancellation never navigates',async()=>{
  let saved=0
  const c=mount('upload/UploadDialog.vue',{modelValue:false,onSaved:()=>saved++},uploadApi({submitRegistrationCertificateUpload:async()=>{}}))

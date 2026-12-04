@@ -195,8 +195,11 @@ public class DccRegistrationCertificatePrerequisiteValidator {
                 || first.isAfter(effective) || !effective.isBefore(expiry)) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_DATE_ORDER_INVALID);
         }
-        if (approval != null && (first.isAfter(approval) || approval.isAfter(effective))) {
-            throw new ServiceException(REGISTRATION_CERTIFICATE_DATE_ORDER_INVALID);
+        if (approval != null && first.isAfter(approval)) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_DATE_ORDER_INVALID.getCode(), "批准日期不能早于首次获证日期");
+        }
+        if (approval != null && approval.isAfter(effective)) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_DATE_ORDER_INVALID.getCode(), "批准日期不能晚于生效日期");
         }
         LocalDate businessDate = businessClock.businessDate();
         if (first.isAfter(businessDate)) {

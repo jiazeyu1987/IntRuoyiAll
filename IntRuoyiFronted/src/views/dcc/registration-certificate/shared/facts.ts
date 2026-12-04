@@ -58,6 +58,7 @@ export const validateCreationFacts = (facts: CertificateFacts) => {
   if (facts.certificateType === 'DOMESTIC' && facts.ownProduct === false && !facts.projectCode?.trim()) throw new Error('请填写实际项目代码')
   if (facts.certificateType !== 'FDA') {
     if (!facts.approvalDate) throw new Error('请填写批准日期')
+    if (facts.certificateType === 'DOMESTIC' && facts.firstObtainedDate && facts.approvalDate < facts.firstObtainedDate) throw new Error('批准日期不能早于首次获证日期')
     if (facts.certificateType === 'DOMESTIC' && facts.effectiveDate && facts.approvalDate > facts.effectiveDate) throw new Error('批准日期不能晚于生效日期')
     if (facts.certificateType === 'CE' && facts.expiryDate && facts.approvalDate >= facts.expiryDate) throw new Error('批准日期必须早于有效期至')
   }
