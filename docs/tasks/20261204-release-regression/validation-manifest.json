@@ -1,0 +1,163 @@
+{
+  "baseline": "aa59d211c5ae27f55cf4623a14f0510a24b35afe",
+  "productionCodeChanged": false,
+  "businessE2E": false,
+  "frontend": {
+    "files": [
+      "scripts/edhr-reverse-trace-behavior.test.mjs",
+      "tests/approval-center-invalidation-round1.test.mjs",
+      "tests/e2e/active-order-rebuild-evidence.behavior.spec.cjs",
+      "tests/e2e/active-order-test-reset-behavior.spec.cjs",
+      "tests/e2e/dcc-static-022-remark-only-checkin-static.spec.cjs",
+      "tests/e2e/edhr-batch-reverse-trace-static.spec.cjs",
+      "tests/e2e/mes-pro-schedule-order-admission-unified-list-template-static.spec.js",
+      "tests/e2e/mes-schedule-order-admission-wrap-static.spec.js",
+      "tests/e2e/mes-schedule-order-tab-controls-toolbar-static.spec.js",
+      "tests/e2e/mes-scheduler-workbench-process-wip-double-shift-static.spec.js",
+      "tests/e2e/production-leader-active-order-rebuild-static.spec.cjs",
+      "tests/e2e/reverse-trace-action-labels.behavior.spec.cjs",
+      "tests/e2e/scheduler-workbench-capacity-source-navigation-static.spec.js",
+      "tests/e2e/team-leader-active-order-rebuild-release-lock-static.spec.cjs",
+      "tests/e2e/team-leader-active-order-release-application-static.spec.js",
+      "tests/e2e/team-leader-complete-refresh-sync-static.spec.cjs",
+      "tests/frontline-pqc-total-sampling.test.mjs",
+      "tests/frontline-production-device-identity.test.mjs",
+      "tests/team-leader-batch-allocation-eligibility.test.mjs",
+      "tests/unit/active-order-release-failure-feedback.test.cjs",
+      "tests/unit/dcc-approval-dialog-context.test.cjs",
+      "tests/unit/dcc-approval-records.test.cjs",
+      "tests/unit/dcc-browser-checkin-minor-only.test.cjs",
+      "tests/unit/dcc-browser-html-alignment.test.cjs",
+      "tests/unit/dcc-browser-route-ownership.test.cjs",
+      "tests/unit/dcc-checkin-required-fields.test.cjs",
+      "tests/unit/dcc-content-detail-split.test.cjs",
+      "tests/unit/dcc-controlled-detail-approval.test.cjs",
+      "tests/unit/dcc-detail-loading-layout.test.cjs",
+      "tests/unit/dcc-detail-reading-context-boundary.test.cjs",
+      "tests/unit/dcc-detail-route-read.test.cjs",
+      "tests/unit/dcc-external-review-read-context.test.cjs",
+      "tests/unit/dcc-rejected-information-retention.test.cjs",
+      "tests/unit/dcc-revision-version-tab.test.cjs",
+      "tests/unit/dcc-round-flow-presentation.test.cjs",
+      "tests/unit/dcc-version-display-a09.test.cjs",
+      "tests/unit/dcc-version-display-detail-a12.test.cjs",
+      "tests/unit/dcc-version-display-wiring.test.cjs",
+      "tests/unit/dcc-version-display-workbench-a17.test.cjs",
+      "tests/unit/dcc-withdraw-entry.test.cjs",
+      "tests/unit/frontline-pqc-busy-state.test.cjs",
+      "tests/unit/frontline-pqc-completion.test.cjs",
+      "tests/unit/frontline-pqc-continue-inspection.test.cjs",
+      "tests/unit/frontline-pqc-groups.test.cjs",
+      "tests/unit/frontline-pqc-inspection-type-selector.test.cjs",
+      "tests/unit/frontline-pqc-patrol-rounds.test.cjs",
+      "tests/unit/frontline-pqc-progress.test.cjs",
+      "tests/unit/frontline-pqc-submitted-readonly.test.cjs",
+      "tests/unit/handoff-readonly-progress-time.test.cjs",
+      "tests/unit/qa-regulation-publication-equipment.test.cjs",
+      "tests/unit/qa-regulation-report-issues-regression.test.cjs",
+      "tests/unit/qa-regulation-stage-rules.test.cjs",
+      "tests/unit/readable-business-data.test.cjs",
+      "tests/unit/registration-certificate-ce-creation.test.cjs",
+      "tests/unit/registration-certificate-creation-layout.test.cjs",
+      "tests/unit/registration-certificate-form-state.test.cjs",
+      "tests/unit/registration-certificate-upload-material.test.cjs",
+      "tests/unit/voided-order-history.test.cjs",
+      "tests/workbench-dcc-approval-entry.spec.cjs",
+      "tests/workbench-registry-contract.spec.cjs",
+      "tests/workbench-s3-behavior.spec.cjs",
+      "tests/unit/batch-submission-approval.test.cjs"
+    ],
+    "fileCount": 62,
+    "tests": 713,
+    "passed": 713,
+    "failed": 0,
+    "skipped": 0,
+    "command": "node --test --test-reporter=tap <files, working directory IntRuoyiFronted>",
+    "dependencySource": "Reused installed node_modules; package.json and pnpm-lock.yaml unchanged",
+    "lockSha256": "9bd71a0c2deccd512c901d3911c4a50c0050fd37b6af2e5a8d92fc3c3fca7019"
+  },
+  "backend": {
+    "command": "mvn -pl yudao-module-mes -am -Dtest=MesTeamLeaderActiveOrderServiceTest#rebuild*,MesFrontlinePqcPatrolRoundTest -Dsurefire.failIfNoSpecifiedTests=false test",
+    "suites": [
+      {
+        "name": "cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlinePqcPatrolRoundTest",
+        "tests": 25,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "cases": [
+          "finalCreationIncludesOnlyEnabledProcessesAndUsesTheirOwnQuantity",
+          "groupDeletionCancelsHandoffsAndDeletesOnlyThatGroupsPendingTasks",
+          "acceptsRoundsBeyondTwoAndKeepsNumbersAcrossBusinessDates",
+          "refusesRestoreForMissingMixedOrSubmittedRoundsBeforeAnyWrites",
+          "nextPatrolUsesLastActualQuantityAcrossProcesses",
+          "refusesRestoreWhenPiecesExistOrOrderSnapshotNoLongerContainsTheRound",
+          "releaseCoverageIncludesEveryCreatedRoundAndEveryFrozenSource",
+          "firstInspectionCanContinueOnTheSameDayWithoutOverwritingPriorResults",
+          "patrolEnabledOrdersRemainSelectableWithoutPendingTasksUntilReleased",
+          "finalCreationFailsWhenNoProcessEnabled",
+          "patrolProjectionKeepsCommonQaSourceIdentityEvenBeforeAnyTasksExist",
+          "missingSnapshotIsExplicitlyBlockedWithoutBlockingHealthyOrdersOrDerivingSources",
+          "rejectsCorruptPatrolRoundBeforeAllocatingNewTasks",
+          "groupDeletionRejectsEveryKindOfSubmittedEvidenceWithoutWriting",
+          "requiresFrozenSourcesBeforePatrolCreationWithoutDerivingThemFromExistingTasks",
+          "cancelsOnlyEmptyRoundsAndNeverReusesTheirNumber",
+          "groupsCreateIndependentStagesAndOnlyIncludeConfiguredFinal",
+          "pendingTaskOverlayDistinguishesIdenticalStagesInDifferentGroups",
+          "dailyFirstCreatesANewTaskAndRejectsSecondCreation",
+          "createsExactlyRequestedRoundsAcrossAllProcessesAndRejectsDuplicateRequest",
+          "rejectsReleasedOrdersAndAbsentPatrolDefinitions",
+          "restoresOriginalTasksWithoutChangingNumbersPlansOrCancellationAudit",
+          "orderListDoesNotHideUnexpectedDataAccessFailures",
+          "missingMatrixLevelCannotUseFirstInspectionQuantity",
+          "restoreRespectsReleaseAndNonconformanceLocks"
+        ],
+        "sha256": "bdb183661709de358fa6bf8d429a3deb3ac12c02bcace0f6059b4749bb9e0b8b"
+      },
+      {
+        "name": "cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderServiceTest",
+        "tests": 12,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "cases": [
+          "rebuildPreviewShouldExposeExistingSnapshotsWithoutTreatingPendingPqcTasksAsResults",
+          "rebuildActiveOrderShouldRejectOrdersAlreadyInReleaseFlow",
+          "rebuildActiveOrderShouldResolveLatestPublishedQaVersionInsteadOfRegulationPointer",
+          "rebuildPreviewShouldRejectWhenPendingNonconformanceExists",
+          "rebuildActiveOrderRejectsEvidenceEvenWhenDeletionConfirmed(boolean)[1]",
+          "rebuildActiveOrderRejectsEvidenceEvenWhenDeletionConfirmed(boolean)[2]",
+          "rebuildCommitShouldRejectWhenCompletionBackfillExists",
+          "rebuildPreviewShouldRejectWhenCompletionReceiptExists",
+          "rebuildAuditFailureRollsBackDeletedRowsAndNewSnapshots(boolean)[1]",
+          "rebuildAuditFailureRollsBackDeletedRowsAndNewSnapshots(boolean)[2]",
+          "rebuildCommitShouldRejectWhenPendingNonconformanceExists",
+          "rebuildActiveOrderWithoutEvidenceRebuildsSnapshotsFromCurrentSources"
+        ],
+        "sha256": "82702512c2082e28c21acb3673868889b9d7cdc7fb4c89092884bcbdcc4e91b0"
+      }
+    ]
+  },
+  "evidence": [
+    {
+      "file": "baseline.tap",
+      "sha256": "ad258d44354b4e28d263d14adcee9a60d1fa126d86790f28c059aaf2e1b1dec3"
+    },
+    {
+      "file": "frontend-final.tap",
+      "sha256": "7ebf757a5b5a4d9281d4d2e188c9aed5defa397b470a865a5eb973c08ed932a3"
+    },
+    {
+      "file": "batch-approval.tap",
+      "sha256": "f8556f83d8f9031c12838c600048e4c3752b01298531b8872f3f7399890a4cdd"
+    },
+    {
+      "file": "backend-tests.log",
+      "sha256": "7cdde77fea788dea7e1ca3cfb078533b6bcabdaa09e63ba3c56303ee9fcb2219"
+    },
+    {
+      "file": "final-files.json",
+      "sha256": "f198e8a52474d5b3fc0256c4d3a10ffa65b41dd1954fcacfce9a7b15067bfeb2"
+    }
+  ]
+}
