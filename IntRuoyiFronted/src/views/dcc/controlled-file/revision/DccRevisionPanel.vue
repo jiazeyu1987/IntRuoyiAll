@@ -74,7 +74,6 @@ const props = defineProps<{
   applicationUnavailableReason?: string
   initialSelectedIterationId?: string
   initialIntent?: RevisionIntent
-  initialDescription?: string
   facts: RevisionFacts
   iterations: RevisionIterationOption[]
   canPartial: boolean
@@ -89,7 +88,7 @@ const props = defineProps<{
 const emit = defineEmits<{ submitted: [command: RevisionCommand]; selectedIterationChanged: [id: string]; intentChanged: [intent: RevisionIntent | undefined]; prepareBody: [targetVersion?: string, intent?: RevisionIntent] }>()
 const selectedId = ref(props.initialSelectedIterationId || '')
 const intent = ref<RevisionIntent | undefined>(props.initialIntent)
-const description = ref(props.initialDescription || '')
+const description = ref('')
 const busy = ref(false)
 const submissionError = ref('')
 const getIterationLabel = (item: RevisionIterationOption) => {
@@ -121,15 +120,12 @@ const bodyPreparationHint = computed(() => {
 watch(() => props.baselineId, () => {
   selectedId.value = ''; intent.value = undefined; description.value = ''; submissionError.value = ''
 })
-watch(() => props.initialSelectedIterationId, (id, previous) => {
+watch(() => props.initialSelectedIterationId, (id) => {
   selectedId.value = id || ''
-  if (id !== previous) description.value = props.initialDescription || ''
 })
 watch(() => props.initialIntent, (value) => { intent.value = value })
-watch(() => props.initialDescription, (value, previous) => {
-  if (description.value === (previous || '')) description.value = value || ''
-})
 watch(selectedId, (id) => {
+  description.value = ''
   if (id !== (props.initialSelectedIterationId || '')) emit('selectedIterationChanged', id)
 }, { flush: 'sync' })
 watch(intent, (value) => emit('intentChanged', value), { flush: 'sync' })
