@@ -69,7 +69,8 @@ function environment(overrides = {}) {
         calls.detail.push(copy(params))
         return (overrides.detail || (async (request) => ({ id: request.batchExecutionId || request.activeOrderId, processes: [{}] })))(params)
       },
-      getEdhrBatchHistoryPage: overrides.history || (async () => ({ list: [], total: 0 }))
+      getEdhrBatchHistoryPage: overrides.history || (async () => ({ list: [], total: 0 })),
+      getEdhrVoidedOrderHistoryPage: overrides.voidedHistory || (async () => ({ list: [], total: 0 }))
     }
   }
   function load(filename) {
@@ -591,7 +592,10 @@ test('compiled drawer template captures actual parent body scroll events', async
 })
 test('history form inputs and list page survive detail return without relying on route filters', async () => {
   const requests = []
-  const e = environment({ history: async (request) => { requests.push(copy(request)); return { list: [], total: 0 } } })
+  const e = environment({ history: async (request) => {
+    requests.push(copy(request)); const offset = (request.pageNo - 1) * request.pageSize
+    return { list: Array.from({ length: Math.min(request.pageSize, 151 - offset) }, (_, i) => ({ id: String(offset + i + 1), status: 40 })), total: 151 }
+  } })
   const history = e.mount(feature + 'BatchRecordHistoryPage.vue'); await flush()
   const conditions = [
     { id: 'wo', key: 'workOrderCode', operator: 'contains', value: 'WO-7' },
@@ -628,16 +632,21 @@ test('expired target Return navigates to history with a requery notice and no ta
 })
 for (const outcome of ['success', 'failure']) test(`old history ${outcome} cannot overwrite new filters, page or loading`, async () => {
   const old = deferred(), latest = deferred(); const requests = []
-  const e = environment({ history: (request) => { requests.push(copy(request)); return requests.length === 1 ? old.promise : latest.promise } })
+  const e = environment({ history: (request) => {
+    requests.push(copy(request))
+    if (requests.length === 1) return old.promise
+    return request.pageNo === 1 ? latest.promise : Promise.resolve({ list: [{ id: '300', status: 40 }], total: 61 })
+  } })
   const m = e.mount(feature + 'BatchRecordHistoryPage.vue'); await flush()
   Object.assign(m.state.queryParams, { workOrderCode: 'WO-NEW', pageNo: 3 })
   const running = m.state.getBatchList(); assert.equal(m.state.loading.value, true)
-  latest.resolve({ list: [{ id: '300', status: 40 }], total: 21 }); await running
-  assert.equal(requests[1].pageNo, 3); assert.equal(requests[1].workOrderCode, 'WO-NEW')
+  latest.resolve({ list: Array.from({ length: 20 }, (_, i) => ({ id: String(200 + i), status: 40 })), total: 61 }); await running
+  assert.equal(requests[1].pageNo, 1); assert.equal(requests[1].workOrderCode, 'WO-NEW')
+  assert.equal(requests.at(-1).pageNo, 3); assert.equal(requests.at(-1).workOrderCode, 'WO-NEW')
   if (outcome === 'success') old.resolve({ list: [{ id: '100', status: 40 }], total: 1 })
   else old.reject(new Error('旧列表请求失败'))
   await flush()
-  assert.deepEqual(copy(m.state.batchList.value), [{ id: '300', status: 40, key: 'history:300', batchExecutionId: '300', statusLabel: '已放行' }]); assert.equal(m.state.total.value, 21)
+  assert.deepEqual(copy(m.state.batchList.value), [{ id: '300', status: 40, key: 'history:300', batchExecutionId: '300', statusLabel: '已放行' }]); assert.equal(m.state.total.value, 61)
   assert.equal(m.state.loadError.value, ''); assert.equal(m.state.loading.value, false); m.unmount()
 })
 test('old history completion cannot end the loading state owned by a pending new page', async () => {
@@ -647,7 +656,7 @@ test('old history completion cannot end the loading state owned by a pending new
   m.state.queryParams.pageNo = 2; const running = m.state.getBatchList()
   old.resolve({ list: [{ id: '100', status: 40 }], total: 1 }); await flush()
   assert.equal(m.state.loading.value, true); assert.deepEqual(copy(m.state.batchList.value), [])
-  latest.resolve({ list: [{ id: '200', status: 40 }], total: 20 }); await running
+  latest.resolve({ list: [{ id: '200', status: 40 }], total: 40 }); await running
   assert.equal(m.state.loading.value, false); assert.equal(m.state.batchList.value[0].id, '200'); m.unmount()
 })
 

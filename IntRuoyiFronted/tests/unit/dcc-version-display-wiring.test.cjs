@@ -167,9 +167,9 @@ test('checkin merge retains each draft summary from its exact version history, i
   const response = Object.freeze({ id: SECOND, versionNo: second.versionNo, status: second.status, versionHistory: Object.freeze([second, formal, first]) })
   const list = { value: [{ id: formal.id, versionNo: formal.versionNo, versionHistory: [second, formal, first] }] }
   const exports = {}
-  new Function('exports', 'list', 'getDccVersionDisplayText', 'formatControlledFileDateTime', 'isValidBrowserOptionId', compile(
+  new Function('exports', 'list', 'getDccVersionDisplayText', 'formatControlledFileDateTime', 'isValidBrowserOptionId', 'browserMode', compile(
     declarations.map(s => s.getText(ast)).join('\n') + '\nexports.merge=mergeCheckinResult;exports.options=getVersionOptions;exports.label=getBrowserVersionOptionLabel;'
-  ))(exports, list, display.getDccVersionDisplayText, value => String(value), id => typeof id === 'string')
+  ))(exports, list, display.getDccVersionDisplayText, value => String(value), id => typeof id === 'string', vue.ref('working'))
   const labels = row => exports.options(row).map(exports.label).sort()
   const expected = [
     `草稿 · 编制时间：2026-10-27 16:49:57 · mjmj`,
@@ -196,14 +196,15 @@ test('mounted project relation header uses draft text while exact permission res
 
 test('mounted real revision panel selects the second identically named draft and submits only its exact ID', async () => {
   const commands = [], facts = { projectAttributes: { targetMarkets: ['NA'], licenseHolder: 'NA', actualManufacturer: 'NA', documentTransfer: 'N' }, selectedSignoffDepartmentIds: ['100'], selectedDistributionDepartmentIds: [], needTraining: false, effectiveMode: 'AFTER_STANDARDIZATION_SIGNATURE', effectiveDate: null }
-  const iterations = [FILE, SECOND].map((id, i) => ({ id, versionNo: `A/1-${i + 1}`, canPartial: true, canReplacement: true, canPreview: false }))
+  const iterations = [FILE, SECOND].map((id, i) => ({ id, versionNo: `A/1-${i + 1}`, createTime: `2026-12-03 10:0${i}:00`, changeDescription: `职责修改${i + 1}`, canPartial: true, canReplacement: true, canPreview: false }))
   const mounted = mount(component('revision/DccRevisionPanel.vue'), { baselineId: '300', baselineVersionNo: 'A/1', partialTarget: { versionNo: 'A/2', unavailableReason: null }, replacementTarget: { versionNo: 'B/1', unavailableReason: null }, idempotencyKey: 'g08-real-click', applicationFacts: facts, applicationReady: true, facts: { selectedIterationVersionNo: 'A/1-2' }, iterations, canPartial: true, canReplacement: true, submitRevision: async command => commands.push(command) })
   try {
     await flush(); noRawDraft(mounted)
     const options = findAll(mounted.root, 'el-option')
     assert.deepEqual(options.map(n => n.props.value), [FILE, SECOND])
     assert.doesNotMatch(options.map(n => n.props.label).join(' '), /A\/1-[12]/)
-    assert.match(options[0].props.label, new RegExp(FILE)); assert.match(options[1].props.label, new RegExp(SECOND))
+    assert.match(options[0].props.label, /10:00:00.*职责修改1/); assert.match(options[1].props.label, /10:01:00.*职责修改2/)
+    assert.doesNotMatch(options.map(n => n.props.label).join(' '), new RegExp(`${FILE}|${SECOND}`))
     const button = findAll(mounted.root, 'el-button').find(n => text(n) === '提交正式变更')
     await button.props.onClick(); await flush(); assert.equal(commands.length, 0)
     findAll(mounted.root, 'el-select')[0].props['onUpdate:modelValue'](SECOND)
@@ -263,7 +264,7 @@ test('mounted signed stage snapshot hides the counter and its real preview handl
   const header = { id: snapshotId, tenantId: '1', sourceFileId: SECOND, sourceMasterId: '100', projectId: '20', processInstanceId: 'round-1', taskId: 'task-1', obligationId: 'dept-5', stageCode: 'MATRIX_REVIEW', nodeInstanceId: 'node-1', departmentId: '5', actorId: '7', signatureId: '9007199254740995', signedAt: '2026-10-14 12:00:01', commandKey: 'key', payloadHash: 'a'.repeat(64), expectedDigest: 'b'.repeat(64), completeDigest: 'c'.repeat(64), actionType: 'ASSIGN', reason: '本次真实意见', applicationType: 'REVISION', attributeRound: 1, formActionInstanceId: null }
   const evidence = { tenantId: '1', fileId: SECOND, masterId: '100', projectId: '20', applicationType: 'REVISION', attributeRound: 1, bpmRound: 'round-1', recorded: true, unavailableReason: null, originalUploadSelections: [], completeSelections: [], relationDigest: 'd'.repeat(64), stages: [{ snapshot: { header, members: [member] }, signatureEvidenceStatus: 'INVALID', signatureIdentityMatches: true }] }
   const calls = []
-  const mounted = mount(component('detail/DetailRelationStageEvidence.vue', { '@/api/dcc/controlledFile/applicationRead': { getControlledFileRelationPermissions: async id => { calls.push(id); return { ...candidate(id), status: 'OBSOLETE', canPreview: true } } } }), { evidence, tenantId: '1', fileId: SECOND, applicationType: 'REVISION', bpmRound: 'round-1', attributeRound: 1, contextKey: 'frozen-stage' })
+  const mounted = mount(component('detail/DetailRelationStageEvidence.vue', { '@/api/common/filePreview': { buildDccControlledFilePreviewSource: id => ({ type: 'DCC_CONTROLLED_FILE', controlledFileId: id }) }, '@/api/dcc/controlledFile/applicationRead': { getControlledFileRelationPermissions: async id => { calls.push(id); return { ...candidate(id), status: 'OBSOLETE', canPreview: true } } } }), { evidence, tenantId: '1', fileId: SECOND, applicationType: 'REVISION', bpmRound: 'round-1', attributeRound: 1, contextKey: 'frozen-stage' })
   try {
     await flush(); noRawDraft(mounted)
     await findAll(mounted.root, 'el-button').find(n => text(n) === '查看固定版本').props.onClick()
@@ -277,7 +278,7 @@ test('actual browser initialization uses the exact response row rather than the 
   const declarations = ast.statements.filter(s => s.declarationList?.declarations.some(d => ['resolveInitialSelectedVersionId', 'getSelectedVersion'].includes(d.name.text)))
   const options = [{ id: FILE, versionNo: 'A/1-1', status: 'WORKING' }, { id: SECOND, versionNo: 'A/1-2', status: 'WORKING' }]
   const exports = {}
-  new Function('exports', 'getVersionOptions', 'resolveWorkingBrowserSelection', 'route', compile(declarations.map(s => s.getText(ast)).join('\n') + '\nexports.initial=resolveInitialSelectedVersionId;exports.selected=getSelectedVersion;'))(exports, () => options, () => undefined, { query: {} })
+  new Function('exports', 'getVersionOptions', 'resolveWorkingBrowserSelection', 'route', 'browserMode', compile(declarations.map(s => s.getText(ast)).join('\n') + '\nexports.initial=resolveInitialSelectedVersionId;exports.selected=getSelectedVersion;'))(exports, () => options, () => undefined, { query: {} }, vue.ref('working'))
   assert.equal(exports.initial({ id: SECOND }), SECOND)
   assert.equal(exports.selected({ id: SECOND, selectedVersionId: SECOND }).id, SECOND)
   assert.throws(() => exports.selected({ id: SECOND, selectedVersionId: '999' }), /所选版本身份已失效/)

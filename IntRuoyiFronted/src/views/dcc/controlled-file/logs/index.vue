@@ -463,9 +463,7 @@ const openLogDetail = (row: DccControlledFileLogRespVO) => {
   detailVisible.value = true
 }
 
-onMounted(() => {
-  getList()
-})
+onMounted(getList)
 
 
 const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() => [

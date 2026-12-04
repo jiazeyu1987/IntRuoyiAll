@@ -149,13 +149,13 @@
           >
             <template #default="{ row }">
               <el-button
-                v-if="row.sourceId === 'EDHR_WORK_TASK' && row.action.payload.taskType === 'PQC_PRODUCTION_RELEASE'"
+                v-if="actionsReady && workbenchDetailActionLabel(row.sourceId, row.action.payload)"
                 link
                 type="primary"
                 :disabled="!actionsReady || Boolean(actionTaskKey) || Boolean(row.action.payload.blockedReason)"
                 @click="openTodo(row, true)"
               >
-                详情
+                {{ workbenchDetailActionLabel(row.sourceId, row.action.payload) }}
               </el-button>
               <el-button
                 v-if="activeVisibilityTab !== 'hidden'"
@@ -235,7 +235,7 @@ import { useUserStore } from '@/store/modules/user'
 
 import { getAccessToken } from '@/utils/auth'
 import { formatDateTimeValue } from '@/utils/formatTime'
-import { authorizedWorkbenchSources, refreshWorkbenchDirectory, openWorkbenchAction, workbenchIdentityKey } from '@/workbench/registry'
+import { authorizedWorkbenchSources, refreshWorkbenchDirectory, openWorkbenchAction, workbenchDetailActionLabel, workbenchIdentityKey } from '@/workbench/registry'
 
 
 import { beginWorkbenchRead, isWorkbenchReadCurrent, invalidateWorkbenchContext, registerWorkbenchFocusRefresh, workbenchInvalidationReason, workbenchLifetime, type WorkbenchReadLease } from '@/workbench/queryContext'
@@ -522,18 +522,7 @@ const openTodo = async (row: ProfileWorkbenchTodoRow, showOrderDetail = false) =
   const callerCurrent = () =>
     !disposed && generation === requestGeneration && isWorkbenchReadCurrent(lease)
   try {
-    if (showOrderDetail) {
-      if (row.sourceId !== 'EDHR_WORK_TASK' || row.action.payload.taskType !== 'PQC_PRODUCTION_RELEASE') {
-        throw new Error('当前待办不支持查看生产放行订单详情。')
-      }
-      if (!row.action.payload.actionUrl) throw new Error('生产放行待办缺少正式处理入口。')
-      const url = new URL(row.action.payload.actionUrl, window.location.origin)
-      url.searchParams.set('releaseMode', 'detail')
-      const action = { ...row.action, payload: { ...row.action.payload, actionUrl: url.href } }
-      await openWorkbenchAction(router, row.sourceId, action, callerCurrent)
-    } else {
-      await openWorkbenchAction(router, row.sourceId, row.action, callerCurrent)
-    }
+    await openWorkbenchAction(router, row.sourceId, row.action, callerCurrent, showOrderDetail)
   } catch (error) {
     if (!disposed && generation === requestGeneration && isWorkbenchReadCurrent(lease)) {
       ElMessage.error(resolveErrorMessage(error, '进入任务失败'))

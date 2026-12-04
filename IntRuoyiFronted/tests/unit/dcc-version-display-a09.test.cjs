@@ -13,7 +13,7 @@ function moduleFrom(filename, dependencies = {}) {
   const exports = {}
   new Function('exports', 'require', compile(fs.readFileSync(filename, 'utf8')))(exports, name => {
     if (name in dependencies) return dependencies[name]
-    if (name === 'dayjs') return require(name)
+    if (name === 'dayjs' || name === 'vue') return require(name)
     const resolved = name.startsWith('@/') ? path.join(frontendRoot, 'src', name.slice(2) + '.ts') : path.resolve(path.dirname(filename), name + '.ts')
     return moduleFrom(resolved)
   })
@@ -23,7 +23,7 @@ const helper = moduleFrom(path.join(sourceRoot, 'shared/version-display.ts'))
 const detailPresentation = moduleFrom(path.join(sourceRoot, 'detail/presentation.ts'))
 const blankChild = { setup: () => () => vue.h('aside') }
 function component(file, dependencies = {}, globals = {}) {
-  const filename = path.join(sourceRoot, file)
+  const filename = path.isAbsolute(file) ? file : path.join(sourceRoot, file)
   const { descriptor, errors } = parse(fs.readFileSync(filename, 'utf8'), { filename })
   assert.deepEqual(errors, [])
   const script = compileScript(descriptor, { id: file, inlineTemplate: true })
@@ -33,8 +33,13 @@ function component(file, dependencies = {}, globals = {}) {
     if (name === 'vue') return vue
     if (name === '../shared/version-display') return helper
     if (name === '../detail/presentation') return detailPresentation
-    if (name.endsWith('.vue')) return { __esModule: true, default: blankChild }
-    return moduleFrom(path.resolve(path.dirname(filename), name + '.ts'))
+    if (name.endsWith('.vue')) {
+      if (['@/components/BusinessData/ReadableData.vue', '@/views/mes/pro/processpool/components/BusinessEvidenceDetails.vue'].includes(name)) {
+        return { __esModule: true, default: component(path.join(frontendRoot, 'src', name.slice(2))) }
+      }
+      return { __esModule: true, default: blankChild }
+    }
+    return moduleFrom(name.startsWith('@/') ? path.join(frontendRoot, 'src', name.slice(2) + '.ts') : path.resolve(path.dirname(filename), name + '.ts'))
   }, ...Object.values(globals))
   return exports.default
 }
@@ -64,7 +69,7 @@ function mount(c, props) {
   return { root, errors, unmount: () => app.unmount() }
 }
 const flush = async () => { for (let i = 0; i < 12; i++) { await Promise.resolve(); await vue.nextTick() } }
-const tableShell = { setup: (_, { slots }) => () => vue.h('main', {}, slots.table?.({ sortColumnAttrs: () => ({}), handleSortChange() {} })) }
+const tableShell = { setup: (_, { slots }) => () => vue.h('main', {}, slots.table?.({ resolveRows: rows => rows, sortColumnAttrs: () => ({}), handleSortChange() {} })) }
 function logHost(rows, error) {
   const calls = [], messages = []
   const api = moduleFrom(path.join(frontendRoot, 'src/api/dcc/controlledFile/logs.ts'), { '@/config/axios': { __esModule: true, default: { get: async request => { calls.push(JSON.parse(JSON.stringify(request))); if (error) throw error; return { list: rows, total: rows.length } } } } })
@@ -90,9 +95,14 @@ test('mounted full log page uses 草稿 only in its structured version cell and 
     nodes(mounted.root, 'el-button').find(n => text(n) === '详情').props.onClick(); await flush()
     const cells = nodes(mounted.root, 'el-descriptions-item')
     assert.equal(text(cells.find(n => n.props.label === '版本')), '草稿')
-    for (const [label, field] of [['摘要', 'summary'], ['旧值', 'oldValueText'], ['新值', 'newValueText'], ['原因', 'reason'], ['详情 JSON', 'detailJson']]) {
+    for (const [label, field] of [['摘要', 'summary'], ['旧值', 'oldValueText'], ['新值', 'newValueText'], ['原因', 'reason']]) {
       assert.equal(text(cells.find(n => n.props.label === label)), row[field])
     }
+    const evidence = text(cells.find(n => n.props.label === '操作明细'))
+    assert.match(evidence, /操作记录/)
+    assert.match(evidence, /A\/1-2/)
+    assert.ok(evidence.includes(ID))
+    assert.equal(row.detailJson, '{"versionNo":"A/1-2","id":"9223372036854775701"}')
     assert.equal(row.versionNo, 'A/1-2'); assert.equal(row.id, ID)
   } finally { mounted.unmount() }
 })
@@ -111,7 +121,7 @@ test('mounted log structured version keeps formal A/1 and explicitly reports unr
 test('full log request failure remains visible without fabricated rows or a detail action', async () => {
   const { mounted, messages } = logHost([], new Error('本次日志读取被拒绝'))
   try {
-    await flush(); assert.deepEqual(mounted.errors, []); assert.deepEqual(messages, ['本次日志读取被拒绝'])
+    await flush(); assert.deepEqual(mounted.errors.map(error => error.message), ['本次日志读取被拒绝']); assert.deepEqual(messages, ['本次日志读取被拒绝'])
     assert.equal(nodes(mounted.root, 'el-alert')[0].props.title, '本次日志读取被拒绝')
     assert.equal(nodes(mounted.root, 'el-button').length, 0)
   } finally { mounted.unmount() }
