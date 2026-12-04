@@ -10,13 +10,14 @@ function loadDisplayModule(path){const out={};new Function('exports','require',t
 const pathModule=require('node:path')
 const loadTs=file=>{const exports={};new Function('exports','require',transpile(fs.readFileSync(file,'utf8')))(exports,id=>loadTs(id.startsWith('@/')?'src/'+id.slice(2)+'.ts':pathModule.join(pathModule.dirname(file),id+'.ts')));return exports}
 const drain=async()=>{for(let i=0;i<30;i++)await Promise.resolve();await vue.nextTick()}
-function mount(path,props,api={}){
+function mount(path,props,api={},permissions=[]){
  const source=fs.readFileSync('src/views/dcc/registration-certificate/'+path,'utf8')
  const script=compileScript(parse(source).descriptor,{id:path})
  const template=compileTemplate({id:path,source:parse(source).descriptor.template.content,compilerOptions:{bindingMetadata:script.bindings}});assert.deepEqual(template.errors,[])
  const exports={},messages=[]
  new Function('exports','require','useMessage',transpile(script.content))(exports,id=>{
   if(id==='vue')return vue
+  if(id==='@/utils/permission')return {checkPermi:requested=>requested.some(permission=>permissions.includes(permission))}
   if(id==='@/api/dcc/registrationCertificate')return {getUploadEntrustedEnterprises:async()=>[],...api}
   if(id==='@/api/common/filePreview')return {buildDccRegistrationCertificatePreviewSource:businessFileId=>({type:'DCC_REGISTRATION_CERTIFICATE',businessFileId})}
   if(id==='@/utils')return {generateUUID:()=> 'test-key'}
@@ -136,6 +137,23 @@ test('actual new upload type switch retains shared facts, clears domestic fields
 test('renewal rejection cannot open upload dialog just because its frozen submission has a draft',async()=>{
  const c=mount('upload/MyApplications.vue',{}, {getMyRegistrationCertificateUploads:async()=>[]})
  try{await drain();c.state.retry({id:43,detailJson:JSON.stringify({operation:'RENEWAL_CERTIFICATE',draft:current()})});assert.equal(c.state.editing,false);assert.equal(c.state.changing,false);assert.match(c.state.error,/续证/)}finally{c.app.unmount()}
+})
+
+for(const scenario of [
+ {name:'authorized current certificate',permissions:['dcc:registration-certificate:renewal:upload'],status:'CURRENT',pending:false,opens:true},
+ {name:'permission denied',permissions:[],status:'CURRENT',pending:false,error:/权限/},
+ {name:'historical certificate',permissions:['dcc:registration-certificate:renewal:upload'],status:'SUPERSEDED',pending:false,error:/当前有效/},
+ {name:'pending renewal',permissions:['dcc:registration-certificate:renewal:upload'],status:'CURRENT',pending:true,error:/待审批或待生效/}
+])test('renewal retry uses current certificate and permission: '+scenario.name,async()=>{
+ const reads=[],certificate={...current(),status:scenario.status,hasPendingRenewal:scenario.pending}
+ const c=mount('upload/MyApplications.vue',{}, {getMyRegistrationCertificateUploads:async()=>[],getRegistrationCertificateDetail:async id=>{reads.push(id);return certificate}},scenario.permissions)
+ try{
+  await drain();await c.state.retry({id:43,certificateId:'9223372036854775701',detailJson:JSON.stringify({operation:'RENEWAL_CERTIFICATE',draft:{status:'CURRENT'}})})
+  assert.deepEqual(reads,['9223372036854775701']);assert.equal(c.state.editing,false);assert.equal(c.state.changing,false)
+  assert.equal(c.state.renewing,!!scenario.opens)
+  if(scenario.error)assert.match(c.state.error,scenario.error)
+  else{assert.equal(c.state.error,'');assert.deepEqual(c.state.renewalCertificate,certificate)}
+ }finally{c.app.unmount()}
 })
 
 test('normal change loads all current approved material names from the selected current version',async()=>{

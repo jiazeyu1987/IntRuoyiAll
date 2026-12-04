@@ -2,6 +2,48 @@ const assert=require('node:assert/strict')
 const test=require('node:test')
 const {fixture,deferred,tick,descriptor,dir,row,read,compile}=require('./helpers/workbench-s3-fixture.cjs')
 
+const productionReleaseItem=()=>({id:'9007199254740993',taskType:'PQC_PRODUCTION_RELEASE',businessScopeType:'RELEASE_APPLICATION',businessScopeId:'9223372036854775807',actionUrl:'/mes/production-release/pqc?applicationId=9223372036854775807&releaseMode=review'})
+test('Profile detail action reaches formal production release navigator and preserves exact original payload',async()=>{
+ const item=Object.freeze(productionReleaseItem()),f=fixture({mes:true,item,open:async()=>assert.fail('release detail must not open a batch form')})
+ try{
+  await f.page.loadWorkbench()
+  assert.equal(f.registry.workbenchDetailActionLabel('EDHR_WORK_TASK',item),'详情')
+  assert.equal(f.registry.workbenchDetailActionLabel('EDHR_DEVIATION_TASK',item),'')
+  await f.page.openTodo(f.page.todoRows.value[0],true)
+  assert.deepEqual(f.messages,[]);assert.equal(f.routes.length,1)
+  const target=new URL(f.routes[0].path+'?'+new URLSearchParams(f.routes[0].query),'https://example.test')
+  assert.equal(target.pathname,'/mes/production-release/pqc')
+  assert.equal(target.searchParams.get('applicationId'),item.businessScopeId)
+  assert.equal(target.searchParams.get('workTaskId'),item.id)
+  assert.equal(target.searchParams.get('releaseMode'),'detail')
+  assert.match(item.actionUrl,/releaseMode=review$/)
+ }finally{f.scope.stop()}
+})
+for(const patch of [{blockedReason:'业务状态禁止查看'},{id:'9223372036854775808'},{actionUrl:'https://outside.test/mes/production-release/pqc?applicationId=9223372036854775807'},{actionUrl:'/mes/production-release/pqc?applicationId=2'},{taskType:'FILL'}])test('Profile detail rejects invalid source identity or blocked payload '+JSON.stringify(patch),async()=>{
+ const f=fixture({mes:true,item:{...productionReleaseItem(),...patch},open:async()=>assert.fail()})
+ try{await f.page.loadWorkbench();await f.page.openTodo(f.page.todoRows.value[0],true);assert.equal(f.routes.length,0);assert.equal(f.messages.length,1)}finally{f.scope.stop()}
+})
+test('Profile detail rechecks source authorization and envelope before navigation',async()=>{
+ const f=fixture({mes:true,item:productionReleaseItem(),open:async()=>assert.fail()})
+ try{
+  await f.page.loadWorkbench();const current=f.page.todoRows.value[0]
+  await f.page.openTodo({...current,action:{...current.action,payloadVersion:2}},true)
+  assert.equal(f.routes.length,0);assert.match(f.messages.at(-1),/操作信息/)
+  f.setTransport((r,next)=>r.url.endsWith('/sources')?Promise.resolve({...dir,sources:[]}):next(r))
+  await f.page.openTodo(current,true)
+  assert.equal(f.routes.length,0)
+  assert.throws(()=>f.registry.workbenchDetailActionLabel('EDHR_WORK_TASK',current.action.payload),/授权/)
+ }finally{f.scope.stop()}
+})
+test('Profile detail unmount during directory refresh prevents navigation',async()=>{
+ const gate=deferred(),f=fixture({mes:true,item:productionReleaseItem(),open:async()=>assert.fail()})
+ try{
+  await f.page.loadWorkbench();f.setTransport((r,next)=>r.url.endsWith('/sources')?gate.promise.then(()=>next(r)):next(r))
+  const pending=f.page.openTodo(f.page.todoRows.value[0],true);await tick();f.hooks.unmount();gate.resolve();await pending
+  assert.equal(f.routes.length,0);assert.deepEqual(f.messages,[])
+ }finally{f.scope.stop()}
+})
+
 test('HTTP workbench reads use independent UUID v4 epochs without randomUUID',()=>{
  const {webcrypto}=require('node:crypto')
  const httpCrypto={getRandomValues:bytes=>webcrypto.getRandomValues(bytes)}

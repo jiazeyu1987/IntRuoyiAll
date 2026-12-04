@@ -9,6 +9,13 @@ const root = path.resolve(__dirname, '../..')
 const read = name => fs.readFileSync(path.join(root, 'src/views/dcc/controlled-file', name), 'utf8')
 const compile = source => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 const display = {}; new Function('exports', compile(read('shared/version-display.ts')))(display)
+function production(file) {
+  const exports = {}
+  new Function('exports', 'require', compile(fs.readFileSync(file, 'utf8')))(exports, name => production(name.startsWith('@/') ? path.join(root, 'src', name.slice(2) + '.ts') : path.resolve(path.dirname(file), name + '.ts')))
+  return exports
+}
+const { getDccControlledFileStatusLabel } = production(path.join(root, 'src/views/dcc/controlled-file/shared/lifecycle.ts'))
+const { readBusinessEvidence } = production(path.join(root, 'src/views/mes/pro/processpool/components/businessEvidenceDisplay.ts'))
 const { descriptor } = parse(read('detail/index.vue'))
 const ast = ts.createSourceFile('detail.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
 const declaration = name => {
@@ -42,13 +49,14 @@ function render(template, values) {
 }
 const run = (names, values, result) => {
   const exports = {}
-  new Function('exports', ...Object.keys(values), 'getDccVersionDisplayText', compile(names.map(declaration).join('\n') + '\nexports.result=' + result))(exports, ...Object.values(values), display.getDccVersionDisplayText)
+  new Function('exports', ...Object.keys(values), 'getDccVersionDisplayText', 'getDccControlledFileStatusLabel', 'readBusinessEvidence', compile(names.map(declaration).join('\n') + '\nexports.result=' + result))(exports, ...Object.values(values), display.getDccVersionDisplayText, getDccControlledFileStatusLabel, readBusinessEvidence)
   return exports.result
 }
 
 test('actual generic header and basic version facts render only 草稿 while formal A/1 stays unchanged', () => {
-  const fragments = elements.filter(n => (n.tag === 'span' && /fileDetail\?\.versionNo/.test(n.loc.source)) || (n.tag === 'el-descriptions-item' && ['版本号', '来源受控版本', '选用正文小版本'].includes(attr(n, 'label'))))
-  assert.equal(fragments.length, 4)
+  const fragments = elements.filter(n => (n.tag === 'span' && /fileDetail\?\.versionNo/.test(n.loc.source)) || (n.tag === 'el-descriptions-item' && ['版本号', '来源受控版本', '选用正文小版本'].includes(attr(n, 'label')) && !n.loc.source.includes('application.')))
+  assert.equal(fragments.length, 3)
+  assert.deepEqual(fragments.filter(n => n.tag === 'el-descriptions-item').map(n => attr(n, 'label')), ['来源受控版本', '选用正文小版本'])
   for (const versionNo of ['A/1-2', 'A/1']) {
     const fileDetail = Object.freeze({ id: '9223372036854775702', versionNo, revisionSourceVersionNo: 'A/1', selectedIterationVersionNo: versionNo })
     const h = render(fragments.map(n => n.loc.source).join(''), { fileDetail })
@@ -83,21 +91,24 @@ test('real history identity helper hides work counters without exposing internal
   assert.doesNotMatch(identity(version), /9223372036854775702|history-round/); assert.match(identity(version), /F1.*历史文件/); assert.equal(version.versionNo, 'A/1-2')
 })
 
-test('real signing result prompt shows draft while untouched response evidence remains bound to raw version', () => {
+test('real signing result prompt shows business status while response evidence stays unchanged', () => {
   const prompt = run(['buildActionSuccessMessage'], {}, 'buildActionSuccessMessage')
-  const response = Object.freeze({ versionNo: 'A/1-2', evidenceHashShort: 'abc123' })
-  assert.match(prompt('approve', response), /版本 草稿/); assert.doesNotMatch(prompt('approve', response), /A\/1-2/)
-  assert.match(prompt('approve', response), /abc123/); assert.equal(response.versionNo, 'A/1-2')
-  assert.match(prompt('approve', { versionNo: 'A/1', evidenceHashShort: 'def' }), /版本 A\/1/)
+  const response = Object.freeze({ versionNo: 'A/1-2', evidenceHashShort: 'abc123', nextStatus: 'PENDING_DOC_CONTROL_REVIEW' })
+  assert.match(prompt('approve', response), /审批已通过并签名.*当前状态：/); assert.doesNotMatch(prompt('approve', response), /A\/1-2|abc123/)
+  assert.equal(response.versionNo, 'A/1-2'); assert.equal(response.evidenceHashShort, 'abc123')
+  assert.match(prompt('approve', response, 'MATRIX_APPROVAL'), /下一节点：文控审核/)
 })
 
 test('real printable version fields use draft while the process audit JSON remains byte-for-byte original', () => {
   const file = Object.freeze({ versionNo: 'A/1-2', title: '文件', fileNumber: 'F1' })
-  const process = { rawVersion: 'A/1-2', processInstanceId: 'history-round' }
+  const process = Object.freeze({ rawVersion: 'A/1-2', processInstance: Object.freeze({ id: 'history-round', status: 2 }), tasks: Object.freeze([]) })
+  const original = JSON.stringify(process)
   const build = run(['escapeReceiptHtml', 'buildProcessPrintHtml'], { fileDetail: vue.ref(file) }, 'buildProcessPrintHtml')
   const html = build(process)
   assert.match(html, /<th>版本<\/th><td>草稿<\/td>/)
-  assert.ok(html.includes('&quot;rawVersion&quot;: &quot;A/1-2&quot;'))
+  assert.match(html, /A\/1-2/); assert.match(html, /history-round/); assert.match(html, /审批通过/)
+  assert.equal(JSON.stringify(process), original)
+  assert.throws(() => build({ rawVersion: 'A/1-2' }), /缺少流程实例或审批任务列表/)
   assert.equal(process.rawVersion, 'A/1-2'); assert.equal(file.versionNo, 'A/1-2')
   const receipt = run(['escapeReceiptHtml', 'buildDistributionReceiptPrintHtml'], { buildDistributionReceiptRows: () => [{ versionNo: 'A/1-2' }] }, 'buildDistributionReceiptPrintHtml')
   assert.match(receipt(), /<td>草稿<\/td>/); assert.doesNotMatch(receipt(), /A\/1-2/)

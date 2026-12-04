@@ -67,7 +67,12 @@ export const requireAuthorizedSource = (id: string) => {
   workbenchRegistry.require(id)
   return source
 }
-export const openWorkbenchAction = async (router: Router, sourceId: string, action: ActionEnvelope, callerCurrent: () => boolean) => {
+export const workbenchDetailActionLabel = (sourceId: string, payload: Record<string, string>) => {
+  requireAuthorizedSource(sourceId)
+  const detail = workbenchRegistry.require(sourceId).detailAction
+  return detail?.available(payload) ? detail.label : ''
+}
+export const openWorkbenchAction = async (router: Router, sourceId: string, action: ActionEnvelope, callerCurrent: () => boolean, showDetail = false) => {
   const lease = beginWorkbenchRead()
   const isCurrent = () => isWorkbenchReadCurrent(lease) && callerCurrent()
   if (!isCurrent()) throw new Error('工作台动作上下文已变化。')
@@ -78,5 +83,10 @@ export const openWorkbenchAction = async (router: Router, sourceId: string, acti
     !action.payload || typeof action.payload !== 'object' || Array.isArray(action.payload) || Object.values(action.payload).some(value => typeof value !== 'string')) {
     throw new Error('工作台事项的操作信息与当前配置不一致，请刷新后重新打开。')
   }
-  await workbenchRegistry.require(sourceId).open(router, action.payload, isCurrent)
+  const source = workbenchRegistry.require(sourceId)
+  if (showDetail) {
+    if (!source.detailAction?.available(action.payload)) throw new Error('当前待办不支持查看详情。')
+    return await source.detailAction.open(router, action.payload, isCurrent)
+  }
+  await source.open(router, action.payload, isCurrent)
 }
