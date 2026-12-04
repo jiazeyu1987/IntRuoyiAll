@@ -24,7 +24,7 @@ const render = (type, creation, extra = {}) => {
 test('CE creation removes four inputs while retaining expiry, remarks and revision records', async () => {
   const html = await render('CE', true)
   for (const label of ['Initial Issue Date', '型号规格', '变更描述']) assert.ok(!html.includes(label), label)
-  assert.ok(html.includes('批准日期'))
+  assert.ok(!html.includes('批准日期'))
   for (const label of ['有效期至', '产品英文名称', '公告机构代码', '备注', '证书Rev.记录']) assert.ok(html.includes(label), label)
   assert.doesNotThrow(() => facts.validateFacts({ certificateType: 'CE', ownProduct: false, classification: 'IIa', certificateStatus: 'VALID', expiryDate: '2030-01-01', ceCertificates: [] }))
   assert.throws(() => facts.validateFacts({ certificateType: 'CE', classification: 'IIa', certificateStatus: 'VALID' }), /请填写有效期至/)
@@ -35,7 +35,7 @@ test('creation has independent fields and record forms keep change details separ
   for (const label of ['型号规格', '变更描述', '有效期至', '证书Rev.记录']) assert.ok(ce.includes(label), label)
   for (const label of ['Initial Issue Date', '首次获证日期']) assert.ok(!ce.includes(label), label)
   const domestic = await render('DOMESTIC', true)
-  assert.ok(domestic.includes('批准日期'))
+  assert.ok(!domestic.includes('批准日期'))
   assert.ok(!domestic.includes('变更描述'))
   for (const label of ['首次获证日期', '有效期至', '证件状态']) assert.ok(domestic.includes(label), label)
   const fda = await render('FDA', true)
@@ -51,9 +51,9 @@ test('creation schema and validation reject removed fields while change validati
   for (const type of ['DOMESTIC', 'CE', 'FDA']) {
     const model = type === 'FDA'
       ? { certificateType: type, ownProduct: false, classification: 'II', submissionType: 'PMA', customerHeld: false, approvalLetterStatus: 'VALID', factoryRegistrationStatus: 'ACTIVE', approvalDate: '2026-01-01' }
-      : { certificateType: type, ownProduct: false, classification: 'II', certificateStatus: 'VALID', approvalDate: '2025-01-01', expiryDate: '2030-01-01', ...(type === 'DOMESTIC' ? { certificateNo: 'CN-1', projectCode: 'CUSTOMER-CN', firstObtainedDate: '2025-01-01', effectiveDate: '2025-01-02' } : {}) }
+      : { certificateType: type, ownProduct: false, classification: 'II', certificateStatus: 'VALID', expiryDate: '2030-01-01', ...(type === 'DOMESTIC' ? { certificateNo: 'CN-1', projectCode: 'CUSTOMER-CN', firstObtainedDate: '2025-01-01', effectiveDate: '2025-01-02' } : {}) }
     assert.doesNotThrow(() => facts.validateCreationFacts(model))
-    const removed = ['changeDescription', ...(type === 'CE' ? ['firstObtainedDate', 'modelSpecifications'] : [])]
+    const removed = ['changeDescription', ...(type !== 'FDA' ? ['approvalDate'] : []), ...(type === 'CE' ? ['firstObtainedDate', 'modelSpecifications'] : [])]
     for (const field of removed) {
       assert.ok(!facts.creationFieldsFor(type).includes(field))
       const invalid = { ...model, [field]: field === 'modelSpecifications' ? ['A'] : field.endsWith('Date') ? '2025-01-01' : '变更内容' }
@@ -63,20 +63,26 @@ test('creation schema and validation reject removed fields while change validati
   }
 })
 
-test('domestic and CE creation require explicit approval dates with their own date order', () => {
-  for (const certificateType of ['DOMESTIC', 'CE']) {
-    const model = { certificateType, ownProduct: false, classification: 'II', certificateStatus: 'VALID', expiryDate: '2027-01-20', approvalDate: '2026-11-27', ...(certificateType === 'DOMESTIC' ? { certificateNo: 'CN-1', projectCode: 'CUSTOMER-CN', firstObtainedDate: '2026-11-26', effectiveDate: '2026-11-28' } : {}) }
-    assert.ok(facts.creationFieldsFor(certificateType).includes('approvalDate'))
+test('domestic creation omits approval date and accepts facts without it for either product ownership', async () => {
+  assert.equal(facts.creationFieldsFor('DOMESTIC').includes('approvalDate'), false)
+  for (const ownProduct of [true, false]) {
+    const model = { certificateType: 'DOMESTIC', ownProduct, classification: 'II', certificateStatus: 'VALID', certificateNo: 'CN-1', projectCode: 'CUSTOMER-CN', firstObtainedDate: '2026-11-26', effectiveDate: '2026-11-28', expiryDate: '2027-01-20' }
     assert.doesNotThrow(() => facts.validateCreationFacts(model))
-    for (const approvalDate of [undefined, null, '']) assert.throws(() => facts.validateCreationFacts({ ...model, approvalDate }), /请填写批准日期/)
-    const invalid = { ...model, approvalDate: certificateType === 'CE' ? model.expiryDate : '2026-11-29' }
-    assert.throws(() => facts.validateCreationFacts(invalid), certificateType === 'CE' ? /批准日期必须早于有效期至/ : /批准日期不能晚于生效日期/)
+    assert.ok(!(await render('DOMESTIC', true, { modelValue: model, creationSection: 'certificate' })).includes('批准日期'))
+    assert.equal(model.approvalDate, undefined)
   }
+})
+
+test('CE creation accepts expiry and multiple independent optional revision details without approval date', () => {
+  const model = { certificateType: 'CE', ownProduct: false, classification: 'II', certificateStatus: 'VALID', expiryDate: '2027-01-20', ceCertificates: [{ revision: '1', certificateNo: 'CE-1' }, { revision: '2', issueDate: '2026-11-27' }, { revision: '3' }] }
+  assert.equal(facts.creationFieldsFor('CE').includes('approvalDate'), false)
+  assert.doesNotThrow(() => facts.validateCreationFacts(model))
+  assert.throws(() => facts.validateCreationFacts({ ...model, expiryDate: undefined }), /请填写有效期至/)
 })
 
 test('change certificate sections omit original domestic and CE approval dates but readonly facts retain them', async () => {
   for (const type of ['DOMESTIC', 'CE']) {
-    assert.ok((await render(type, true, { creationSection: 'certificate' })).includes('批准日期'))
+    assert.ok(!(await render(type, true, { creationSection: 'certificate' })).includes('批准日期'))
     assert.ok(!(await render(type, true, { creationSection: 'certificate', change: true })).includes('批准日期'))
     assert.ok((await render(type, false, { readonly: true })).includes('批准日期'))
   }
@@ -85,10 +91,21 @@ test('change certificate sections omit original domestic and CE approval dates b
 
 
 test('other domestic creation exposes and requires its own project code without requiring a system project', async () => {
-  const model = { certificateType: 'DOMESTIC', ownProduct: false, classification: 'I', certificateStatus: 'VALID', certificateNo: 'CN-OTHER', firstObtainedDate: '2026-11-28', approvalDate: '2026-11-28', effectiveDate: '2026-11-28', expiryDate: '2028-11-28' }
+  const model = { certificateType: 'DOMESTIC', ownProduct: false, classification: 'I', certificateStatus: 'VALID', certificateNo: 'CN-OTHER', firstObtainedDate: '2026-11-28', effectiveDate: '2026-11-28', expiryDate: '2028-11-28' }
   for (const projectCode of [undefined, '', '  ']) assert.throws(() => facts.validateCreationFacts({ ...model, projectCode }), /请填写实际项目代码/)
   assert.doesNotThrow(() => facts.validateCreationFacts({ ...model, projectCode: 'CUSTOMER-CN' }))
   assert.doesNotThrow(() => facts.validateCreationFacts({ ...model, ownProduct: true }))
   assert.ok((await render('DOMESTIC', true, { creationSection: 'attributes' })).includes('实际项目代码'))
   assert.ok(!(await render('CE', true, { creationSection: 'attributes' })).includes('实际项目代码'))
+})
+
+test('new certificate date fields follow the domestic CE and FDA split', async () => {
+  const expected = { DOMESTIC: ['首次获证日期', '生效日期', '有效期至'], CE: ['有效期至'], FDA: ['批准日期', '列名日期'] }
+  for (const type of ['DOMESTIC', 'CE', 'FDA']) {
+    const html = await render(type, true, { creationSection: 'certificate' })
+    for (const label of ['首次获证日期', '生效日期', '有效期至', '批准日期', '列名日期']) {
+      assert.equal(html.includes(label), expected[type].includes(label), type + ': ' + label)
+    }
+    assert.equal(html.includes('添加Rev.记录'), type === 'CE')
+  }
 })

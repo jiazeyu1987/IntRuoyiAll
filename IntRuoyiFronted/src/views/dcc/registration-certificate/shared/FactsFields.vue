@@ -54,7 +54,7 @@ const visibleFields = computed(() => {
   if (!props.creationSection) return fields
   return fields.filter(field => props.creationSection === 'attributes' ? attributeFields.includes(field) : props.creationSection === 'supplement' ? field === 'remark' : !attributeFields.includes(field) && field !== 'remark')
 })
-const requiredCreationFields = computed(() => ['classification', ...(model.value.certificateType === 'DOMESTIC' ? ['certificateNo', 'firstObtainedDate', 'approvalDate', 'effectiveDate', 'expiryDate'] : []), ...(model.value.certificateType === 'CE' ? ['approvalDate', 'expiryDate'] : []), ...(model.value.certificateType === 'FDA' ? ['submissionType', 'customerHeld', 'approvalLetterStatus', 'factoryRegistrationStatus'] : ['certificateStatus'])])
+const requiredCreationFields = computed(() => ['classification', ...(model.value.certificateType === 'DOMESTIC' ? ['certificateNo', 'firstObtainedDate', 'effectiveDate', 'expiryDate'] : []), ...(model.value.certificateType === 'CE' ? ['expiryDate'] : []), ...(model.value.certificateType === 'FDA' ? ['submissionType', 'customerHeld', 'approvalLetterStatus', 'factoryRegistrationStatus'] : ['certificateStatus'])])
 const addModelSpecification = () => { model.value.modelSpecifications ??= []; model.value.modelSpecifications.push('') }
 const addRevision = () => { model.value.ceCertificates ??= []; model.value.ceCertificates.push({revision:''}) }
 </script>

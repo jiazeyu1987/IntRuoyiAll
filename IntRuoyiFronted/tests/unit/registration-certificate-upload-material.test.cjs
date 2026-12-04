@@ -38,3 +38,10 @@ test('required error and FDA description notice remain independent of chosen-fil
  const fixed=await render([item('letter.pdf')],{notice:'链接不能替代'})
  assert.doesNotMatch(fixed,/is-error/);assert.match(fixed,/链接不能替代/)
 })
+
+test('prototype card retains real multi-file selection, removal and mandatory material notices',async()=>{
+ const html=await render([item('letter.pdf'),item('description.docx')],{prototype:true,hint:'选择文件',notice:'必须上传批准后的产品描述文件，链接不能替代文件。'})
+ for(const text of ['is-prototype','选择文件','支持多文件','letter.pdf','description.docx','删除letter.pdf','删除description.docx','链接不能替代文件'])assert.ok(html.includes(text),text)
+ assert.match(html,/multiple/)
+ assert.doesNotMatch(html,/模拟上传|清空/)
+})
