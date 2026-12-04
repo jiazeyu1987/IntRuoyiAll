@@ -2251,6 +2251,7 @@ let processSelectionRequestId = 0
 let activeOrderSelectionRequestId = 0
 let productionEmployeeSelectionRequestId = 0
 let pqcActiveOrderRefreshPromise: Promise<void> | undefined
+let pqcAutomaticOrderSelectionAttempted = false
 const productionStageStyle = computed(() => {
   const scale = productionViewportScale.value
   return {
@@ -5871,20 +5872,27 @@ const handleSelectProcess = async (
     return
   }
   const selectedProcess = process
+  const selectedOrder = deviceState.selectedActiveOrder
   if (shouldClosePickerImmediately) {
     closePicker()
   }
 
-  if (isFrontlinePqcProcess(selectedProcess)) {
-    persistCurrentPqcTaskDraft()
-    clearPqcExecutionSelection(true)
-    await selectFrontlinePqcProcess(deviceState, selectedProcess)
-  } else {
-    await selectFrontlineProcess(deviceState, selectedProcess)
-  }
-  if (selectionRequestId !== processSelectionRequestId) {
+  const isCurrentProcessSelection = () => selectionRequestId === processSelectionRequestId &&
+    deviceState.selectedActiveOrder === selectedOrder && toRaw(deviceState.selectedProcess) === toRaw(selectedProcess)
+  try {
+    if (isFrontlinePqcProcess(selectedProcess)) {
+      persistCurrentPqcTaskDraft()
+      clearPqcExecutionSelection(true)
+      await selectFrontlinePqcProcess(deviceState, selectedProcess)
+    } else {
+      await selectFrontlineProcess(deviceState, selectedProcess)
+    }
+  } catch (error) {
+    if (selectionRequestId === processSelectionRequestId &&
+      deviceState.selectedActiveOrder === selectedOrder) throw error
     return
   }
+  if (!isCurrentProcessSelection()) return
   applyProcessToContext(selectedProcess)
   if (
     isFrontlineProductionProcess(selectedProcess) &&
@@ -5960,15 +5968,23 @@ const handleSelectEmployee = async (employee: FrontlineEmployeeCandidateVO) => {
   if (shouldClosePickerImmediately) {
     closePicker()
   }
+  const selectedOrder = deviceState.selectedActiveOrder
+  const selectedProcess = deviceState.selectedProcess
+  let employeeRequestToken = deviceState.employeeSwitchRequestToken
+  const isCurrentEmployeeSelection = () => deviceState.selectedActiveOrder === selectedOrder &&
+    deviceState.selectedProcess === selectedProcess && deviceState.employeeSwitchRequestToken === employeeRequestToken
   let result: FrontlineEmployeeSwitchResult
   try {
-    result = isPqcMode.value
-      ? await switchFrontlinePqcActualEmployee(deviceState, activePqcTaskOption.value, employee.userId)
-      : await switchFrontlineActualEmployee(deviceState, employee.userId, employee.systemUserId ? 'SYSTEM_USER' : 'MES_EMPLOYEE_PROFILE')
+    const pendingSelection = isPqcMode.value
+      ? switchFrontlinePqcActualEmployee(deviceState, activePqcTaskOption.value, employee.userId)
+      : switchFrontlineActualEmployee(deviceState, employee.userId, employee.systemUserId ? 'SYSTEM_USER' : 'MES_EMPLOYEE_PROFILE')
+    employeeRequestToken = deviceState.employeeSwitchRequestToken
+    result = await pendingSelection
   } catch (error) {
-    showFrontlineError(error)
+    if (isCurrentEmployeeSelection()) showFrontlineError(error)
     return
   }
+  if (!isCurrentEmployeeSelection()) return
   if (shouldClosePickerImmediately && selectionRequestId !== productionEmployeeSelectionRequestId) {
     return
   }
@@ -7666,8 +7682,15 @@ const refreshPqcActiveOrdersAndEnsureSelection = async () => {
   const refreshPromise = (async () => {
     if (hasInitialHandoffQuery.value) { await initializeInitialHandoffSelection(); return }
     if (route.query.returnTaskId !== undefined) { await initializePqcReturnedSelection(); return }
+    const previousOrder = deviceState.selectedActiveOrder
+    const allowInitialSelection = !pqcAutomaticOrderSelectionAttempted && !previousOrder
+    pqcAutomaticOrderSelectionAttempted = true
     const activeOrders = await loadFrontlinePqcActiveOrders(deviceState, isCurrent)
     if (!isCurrent()) return
+    if (previousOrder && !deviceState.selectedActiveOrder) {
+      showFrontlineError(deviceState.lastError || '当前订单已不可用，请重新选择订单。')
+      return
+    }
     if (deviceState.selectedActiveOrder && !payloadLoading.value && !pqcActionInProgress.value) {
       const selected = deviceState.selectedProcess
       const orderId = deviceState.selectedActiveOrder.activeOrderId
@@ -7691,7 +7714,7 @@ const refreshPqcActiveOrdersAndEnsureSelection = async () => {
         }
       }
     }
-    if (!deviceState.selectedActiveOrder) {
+    if (allowInitialSelection && !deviceState.selectedActiveOrder) {
       const initialActiveOrder = activeOrders.find((order) => !order.readBlocked)
       if (initialActiveOrder) {
         await handleSelectActiveOrder(initialActiveOrder)
@@ -7743,6 +7766,7 @@ const clearFrontlineEntryState = () => {
   selectedPqcGroupNo.value = undefined
   clearFrontlineError()
   pqcActiveOrderRefreshPromise = undefined
+  pqcAutomaticOrderSelectionAttempted = false
   deviceState.loadingActiveOrders = false
   deviceState.loadingProcesses = false
   deviceState.loadingEmployees = false

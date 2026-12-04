@@ -120,7 +120,7 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
                 }
                 return openCandidate;
             }
-            throw exception(PRO_ROUTE_VERSION_CONFLICT,
+            throw exception(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_CANDIDATE_STATE_BLOCKED,
                     reqVO.getRouteId(), openCandidate.getId(), openCandidate.getLifecycleStatus());
         }
         String routeSnapshotJson = routeService.buildCurrentRouteSnapshotJson(reqVO.getRouteId(), active.getId());
@@ -166,10 +166,13 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
                     candidate.getId(), candidate.getLifecycleStatus());
         }
         craftService.assertEditable(candidate);
-        if (StrUtil.isBlank(reqVO.getExpectedRouteSnapshotSha256())
-                || !Objects.equals(candidate.getRouteSnapshotSha256(), reqVO.getExpectedRouteSnapshotSha256())) {
-            throw exception(PRO_ROUTE_VERSION_CONFLICT, candidate.getRouteId(),
-                    reqVO.getExpectedRouteSnapshotSha256(), candidate.getRouteSnapshotSha256());
+        if (StrUtil.isBlank(reqVO.getExpectedRouteSnapshotSha256())) {
+            throw exception(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_CANDIDATE_FINGERPRINT_REQUIRED,
+                    candidate.getId());
+        }
+        if (!Objects.equals(candidate.getRouteSnapshotSha256(), reqVO.getExpectedRouteSnapshotSha256())) {
+            throw exception(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_CANDIDATE_CONTENT_CONFLICT,
+                    candidate.getId());
         }
         JSONObject migrated = JSON.parseObject(migrateLegacyProductionConfigs(
                 candidate, candidate.getRouteSnapshotJson(), reqVO.getMissingOveragePercent()))
@@ -400,7 +403,7 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
         }
         Long openCandidateCount = routeVersionMapper.countOpenCandidatesByRouteId(candidate.getRouteId());
         if (openCandidateCount != null && openCandidateCount > 1) {
-            throw exception(PRO_ROUTE_VERSION_CONFLICT,
+            throw exception(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_CANDIDATE_OPEN_COUNT_CONFLICT,
                     candidate.getRouteId(), candidate.getId(), openCandidateCount);
         }
         MesProRouteVersionBlockerRespVO blockers = getPublishBlockers(candidate);
@@ -449,8 +452,7 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
         bpmProcessInstanceApi.cancelProcessInstance(operatorUserId, candidate.getApprovalProcessInstanceId(),
                 "route version approval withdraw: routeVersionId=" + candidate.getId());
         if (routeVersionMapper.updateApprovalFieldsToDraft(candidate.getId()) != 1) {
-            throw exception(PRO_ROUTE_VERSION_CONFLICT,
-                    candidate.getRouteId(), candidate.getLifecycleStatus(), "changed concurrently");
+            throw exception(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_CANDIDATE_CONTENT_CONFLICT, candidate.getId());
         }
         platformAdapter.recordWithdrawn(candidate, operatorUserId);
         candidate.setLifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
@@ -473,7 +475,7 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
         }
         Long openCandidateCount = routeVersionMapper.countOpenCandidatesByRouteId(candidate.getRouteId());
         if (openCandidateCount != null && openCandidateCount > 0) {
-            throw exception(PRO_ROUTE_VERSION_CONFLICT,
+            throw exception(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_CANDIDATE_OPEN_COUNT_CONFLICT,
                     candidate.getRouteId(), candidate.getId(), openCandidateCount);
         }
         MesProRouteVersionDO update = new MesProRouteVersionDO();

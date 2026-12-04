@@ -10607,7 +10607,27 @@ onBeforeUnmount(() => {
   )
 })
 
+// 仅接续本页已加载快照上的名称保存，不重载尚未保存的配置。
+// 指纹不同表示期间已有其他修改，保留旧指纹，让后续保存明确报冲突。
+const acknowledgeRouteNameDraftSave = (
+  routeVersionId: MesRouteId,
+  previousRouteSnapshotSha256: string,
+  routeSnapshotSha256: string
+) => {
+  const snapshot = selectedProcessRouteConfigCache.value?.productionProcessConfigSnapshot
+  if (
+    snapshot &&
+    sameRouteProcessId(snapshot.routeVersionId, routeVersionId) &&
+    previousRouteSnapshotSha256 &&
+    routeSnapshotSha256 &&
+    snapshot.routeSnapshotSha256 === previousRouteSnapshotSha256
+  ) {
+    snapshot.routeSnapshotSha256 = routeSnapshotSha256
+  }
+}
+
 defineExpose({
+  acknowledgeRouteNameDraftSave,
   autoLayoutOnEntry,
   validateBeforeSubmit,
   saveFromParent,

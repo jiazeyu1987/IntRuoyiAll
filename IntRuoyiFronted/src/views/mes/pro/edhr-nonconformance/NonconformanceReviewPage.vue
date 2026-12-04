@@ -535,9 +535,9 @@ const reviewValidationErrors = computed(() => ({
 }))
 const reviewWorkspaceMaterials = computed(() => {
   const materials = canDisposeSelectedReview.value && !selectedReviewReadOnly.value
-    ? disposeForm.reviewMaterialUrls.map((url) => ({ url, fileName: disposeForm.reviewMaterialNames[url] }))
+    ? disposeForm.reviewMaterialUrls.map((url) => ({ url, fileId: disposeForm.reviewMaterialIds[url], fileName: disposeForm.reviewMaterialNames[url] }))
     : parseReviewMaterialsJson(selectedReview.value)
-  return materials.map((material) => ({ url: material.url, fileName: resolveReviewMaterialName(material) }))
+  return materials.map((material) => ({ url: material.url, fileId: material.fileId, fileName: resolveReviewMaterialName(material) }))
 })
 const dismissMaterialUploadAttempt = (key: number) => {
   if (disposeLoading.value) return

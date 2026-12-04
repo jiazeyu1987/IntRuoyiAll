@@ -54,6 +54,9 @@ export const refreshWorkbenchDirectory = (): Promise<SourceDirectory> => {
   pendingDirectory = { scope, epoch, promise }
   return promise
 }
+export const isWorkbenchDirectoryReady = () =>
+  workbenchDirectoryState.value === 'loaded' && directoryScope.value === workbenchIdentityKey() && Boolean(directory.value)
+
 export const requireWorkbenchDirectory = () => {
   if (workbenchDirectoryState.value !== 'loaded' || directoryScope.value !== workbenchIdentityKey() || !directory.value) {
     throw new Error('工作台授权目录尚未成功加载。')

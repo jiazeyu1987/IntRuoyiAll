@@ -664,7 +664,10 @@ export const ProRouteApi = {
     name: string
     expectedRouteSnapshotSha256: string
   }) => {
-    return await request.post({ url: `${PRO_ROUTE_VERSION_BASE_URL}/name/save`, data })
+    return await request.post<{ previousRouteSnapshotSha256: string; routeSnapshotSha256: string }>({
+      url: `${PRO_ROUTE_VERSION_BASE_URL}/name/save`,
+      data
+    })
   },
 
   // 查询候选版本发布阻断项

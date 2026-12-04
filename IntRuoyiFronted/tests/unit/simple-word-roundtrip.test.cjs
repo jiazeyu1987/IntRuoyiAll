@@ -7,8 +7,8 @@ const ts = require('typescript')
 const PizZip = require('pizzip')
 const root = path.resolve(__dirname, '../..')
 const modules = {}
-function load(name) {
-  if (modules[name]) return modules[name]
+function load(name, browserGlobals = {}, cache = modules) {
+  if (cache[name]) return cache[name]
   const source = fs.readFileSync(path.join(root, `src/views/form-center/parser/${name}.ts`), 'utf8')
   const code = ts.transpileModule(source, {
     compilerOptions: {
@@ -19,7 +19,7 @@ function load(name) {
   }).outputText
   const context = {
     exports: {},
-    crypto: require('node:crypto').webcrypto,
+    ...browserGlobals,
     TextEncoder,
     TextDecoder,
     atob,
@@ -29,10 +29,10 @@ function load(name) {
       const module = { exports: {} }; vm.runInNewContext(output, module); return module.exports
     })() : id === '@/utils/uuid' ? require('../helpers/load-secure-uuid.cjs')({
       getRandomValues: bytes => require('node:crypto').webcrypto.getRandomValues(bytes)
-    }) : (id === './simpleRecognition' ? load('simpleRecognition') : require(id))
+    }) : (id === './simpleRecognition' ? load('simpleRecognition', browserGlobals, cache) : require(id))
   }
   vm.runInNewContext(code, context)
-  return (modules[name] = context.exports)
+  return (cache[name] = context.exports)
 }
 const { exportSimpleWord, readSimpleWord } = load('simpleWord')
 const template = fs.readFileSync(path.join(root, 'src/assets/templates/simple-parser-export.docx'))
@@ -177,3 +177,31 @@ test('invalid or imprecise IDs fail explicitly', async () => {
     }
   }
 })
+
+for (const [environment, globals] of [['without crypto', {}], ['without subtle', { crypto: {} }]]) {
+  test(`HTTP Word export/import ${environment} preserves standard UTF-8 SHA-256 and detects edits`, async () => {
+    const word = load('simpleWord', globals, {})
+    const original = content()
+    original.routeName = '中文 😀\n第二行\r\n末行'
+    const bytes = await (await word.exportSimpleWord(template, original)).arrayBuffer()
+    assert.deepEqual(plain(await word.readSimpleWord(bytes)), original)
+    const zip = new PizZip(bytes)
+    const document = zip.file('word/document.xml').asText()
+    const part = zip.file('customXml/simple-parser.xml').asText()
+    const encoded = part.match(/>([A-Za-z0-9+/=]+)<\/snapshot>$/)[1]
+    const snapshot = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'))
+    const standardHash = require('node:crypto').createHash('sha256').update(document, 'utf8').digest('hex')
+    assert.equal(snapshot.documentHash, standardHash)
+    assert.match(snapshot.documentHash, /^[0-9a-f]{64}$/)
+
+    // Build the version-1 snapshot with the former Web Crypto algorithm, independently
+    // of the implementation under test, so old exports remain readable.
+    snapshot.documentHash = Buffer.from(await require('node:crypto').webcrypto.subtle.digest(
+      'SHA-256', new TextEncoder().encode(document)
+    )).toString('hex')
+    zip.file('customXml/simple-parser.xml', part.replace(encoded, Buffer.from(JSON.stringify(snapshot), 'utf8').toString('base64')))
+    assert.deepEqual(plain(await word.readSimpleWord(zip.generate({ type: 'arraybuffer' }))), original)
+    zip.file('word/document.xml', document.replace('中文', '正文已改'))
+    await assert.rejects(() => word.readSimpleWord(zip.generate({ type: 'arraybuffer' })), /正文已修改/)
+  })
+}

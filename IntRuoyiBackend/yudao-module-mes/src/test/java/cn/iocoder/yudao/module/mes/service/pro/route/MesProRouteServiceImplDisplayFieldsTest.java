@@ -72,6 +72,25 @@ class MesProRouteServiceImplDisplayFieldsTest {
     }
 
     @Test
+    void processChangeReportsBlockedCandidateStateAndPreservesSourceVersionGuard() {
+        when(routeMapper.selectById(9001L)).thenReturn(MesProRouteDO.builder().id(9001L).build());
+        when(routeVersionMapper.selectActiveByRouteId(9001L)).thenReturn(MesProRouteVersionDO.builder().id(2001L).build());
+        MesProRouteVersionDO candidate = MesProRouteVersionDO.builder().id(2002L).sourceRouteVersionId(2001L)
+                .lifecycleStatus("PENDING_APPROVAL").build();
+        when(routeVersionMapper.selectOpenCandidateByRouteId(9001L)).thenReturn(candidate);
+        var ex = org.junit.jupiter.api.Assertions.assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> routeService.maintainRouteVersionAfterProcessChange(9001L));
+        assertEquals(1040271060, ex.getCode());
+        assertEquals("已有候选版本处于不可编辑状态，请先处理该候选版本，routeId=9001，candidateRouteVersionId=2002，status=PENDING_APPROVAL", ex.getMessage());
+        candidate.setLifecycleStatus("DRAFT");
+        candidate.setSourceRouteVersionId(1999L);
+        ex = org.junit.jupiter.api.Assertions.assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> routeService.maintainRouteVersionAfterProcessChange(9001L));
+        assertEquals(1040271032, ex.getCode());
+        assertEquals("工艺路线当前生效版本已变化，routeId=9001，expectedActiveVersionId=1999，actualActiveVersionId=2001", ex.getMessage());
+    }
+
+    @Test
     void getRoutePageRespVO_returnsOwnerKeyProcessAndProductCodes() {
         MesProRouteDO route = MesProRouteDO.builder()
                 .id(1L)

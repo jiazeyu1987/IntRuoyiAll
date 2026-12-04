@@ -72,6 +72,99 @@ class MesProRouteProcessFlowServiceImplTest {
         return binding;
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "empty", "null", "not-array", "invalid-entry"})
+    void saveGraph_shouldPreserveEmptyUsesAndRejectIncompleteUseArrays(String shape) {
+        MesProRouteVersionDO candidate = stubProductionCandidate();
+        JSONObject snapshot = JSON.parseObject(candidate.getRouteSnapshotJson());
+        JSONObject configs = snapshot.getJSONObject("configSnapshots");
+        for (String key : List.of("batchUseConfigs", "scheduleUseConfigs")) {
+            if ("empty".equals(shape)) configs.put(key, JSON.parseArray("[]"));
+            if ("null".equals(shape)) configs.put(key, null);
+            if ("missing".equals(shape)) configs.remove(key);
+            if ("not-array".equals(shape)) configs.put(key, new JSONObject());
+            if ("invalid-entry".equals(shape)) configs.put(key, JSON.parseArray("[null]"));
+        }
+        candidate.setRouteSnapshotJson(JSON.toJSONString(snapshot,
+                com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue));
+        MesProRouteProcessFlowSaveReqVO request = productionCandidateRequest();
+        request.setRouteProcessDeletes(List.of(22L));
+        request.setEdges(List.of());
+        request.setBoundaryEdges(List.of(boundary("START", 21L, 1), boundary("END", 21L, 1)));
+        request.setLayouts(List.of(layout(21L, 10, 20)));
+        request.setProductionProcessConfig(productionConfig(candidate.getId(), List.of(productionProcess(21L, 201L))));
+        if (!"empty".equals(shape)) {
+            ServiceException failure = assertThrows(ServiceException.class, () -> flowService.saveGraph(request));
+            assertEquals(ErrorCodeConstants.PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE.getCode(), failure.getCode());
+            org.mockito.Mockito.verifyNoInteractions(routeCandidateConfigService);
+            return;
+        }
+        assertTrue(flowService.saveGraph(request).getValid());
+        ArgumentCaptor<Map<String, Object>> saved = ArgumentCaptor.forClass(Map.class);
+        verify(routeCandidateConfigService).saveConfigSnapshots(eq(candidate.getId()), eq("original-hash"), saved.capture());
+        for (String key : List.of("batchUseConfigs", "scheduleUseConfigs")) {
+            assertEquals("empty".equals(shape), saved.getValue().containsKey(key));
+            if ("empty".equals(shape)) assertEquals("[]", JSON.toJSONString(saved.getValue().get(key)));
+        }
+    }
+
+    @Test
+    void saveGraph_shouldLeaveUseConfigsUntouchedWhenOnlyReorderingProcesses() {
+        MesProRouteVersionDO candidate = stubProductionCandidate();
+        JSONObject snapshot = JSON.parseObject(candidate.getRouteSnapshotJson());
+        for (String key : List.of("batchUseConfigs", "scheduleUseConfigs")) {
+            snapshot.getJSONObject("configSnapshots").put(key,
+                    JSON.parseArray("[{\"routeProcessId\":22,\"formBindings\":[{\"id\":42}]}]"));
+        }
+        candidate.setRouteSnapshotJson(snapshot.toJSONString());
+        String before = candidate.getRouteSnapshotJson();
+        MesProRouteProcessFlowSaveReqVO request = productionCandidateRequest();
+        request.setEdges(List.of(edge(22L, 21L)));
+        request.setBoundaryEdges(List.of(boundary("START", 22L, 1), boundary("END", 21L, 1)));
+        MesProRouteProcessSaveReqVO first = draftUpdate(22L, 9002L, false);
+        first.setSort(1);
+        MesProRouteProcessSaveReqVO second = draftUpdate(21L, 9002L, true);
+        second.setSort(2);
+        request.setRouteProcessUpdates(List.of(first, second));
+        assertTrue(flowService.saveGraph(request).getValid());
+        ArgumentCaptor<Map<String, Object>> saved = ArgumentCaptor.forClass(Map.class);
+        verify(routeCandidateConfigService).saveConfigSnapshots(eq(candidate.getId()), saved.capture());
+        assertFalse(saved.getValue().containsKey("batchUseConfigs"));
+        assertFalse(saved.getValue().containsKey("scheduleUseConfigs"));
+        assertEquals(before, candidate.getRouteSnapshotJson());
+    }
+
+    @Test
+    void saveGraph_shouldRemoveOnlyDeletedProcessUsesIncludingNestedBindings() {
+        MesProRouteVersionDO candidate = stubProductionCandidate();
+        JSONObject snapshot = JSON.parseObject(candidate.getRouteSnapshotJson());
+        JSONObject configs = snapshot.getJSONObject("configSnapshots");
+        for (String key : List.of("batchUseConfigs", "scheduleUseConfigs")) {
+            configs.put(key, JSON.parseArray("[{\"routeProcessId\":21,\"formBindings\":[{\"id\":1}]},"
+                    + "{\"routeProcessId\":22,\"batchRecordReports\":[{\"id\":2}]},"
+                    + "{\"routeProcessId\":999,\"formBindings\":[]}]"));
+        }
+        candidate.setRouteSnapshotJson(snapshot.toJSONString());
+        MesProRouteProcessFlowSaveReqVO request = productionCandidateRequest();
+        request.setRouteProcessDeletes(List.of(22L));
+        request.setEdges(List.of());
+        request.setBoundaryEdges(List.of(boundary("START", 21L, 1), boundary("END", 21L, 1)));
+        request.setLayouts(List.of(layout(21L, 10, 20)));
+        request.setProductionProcessConfig(productionConfig(candidate.getId(),
+                List.of(productionProcess(21L, 201L))));
+
+        assertTrue(flowService.saveGraph(request).getValid());
+        ArgumentCaptor<Map<String, Object>> saved = ArgumentCaptor.forClass(Map.class);
+        verify(routeCandidateConfigService).saveConfigSnapshots(eq(candidate.getId()), eq("original-hash"), saved.capture());
+        for (String key : List.of("batchUseConfigs", "scheduleUseConfigs")) {
+            var retained = JSON.parseArray(JSON.toJSONString(saved.getValue().get(key)));
+            assertEquals(2, retained.size());
+            assertEquals(21L, retained.getJSONObject(0).getLongValue("routeProcessId"));
+            assertEquals(1, retained.getJSONObject(0).getJSONArray("formBindings").size());
+            assertEquals(999L, retained.getJSONObject(1).getLongValue("routeProcessId"));
+        }
+    }
+
     @Test
     void sopReplacementChangesOnlyCandidateNodeAndUsesSnapshotLock() {
         MesProRouteVersionDO candidate = stubProductionCandidate();
@@ -1596,6 +1689,8 @@ class MesProRouteProcessFlowServiceImplTest {
                         "hourlyCapacity", new java.math.BigDecimal("12.5"), "remark", "preserve-me"),
                 "22", Map.of("routeProcessId", 22L, "sort", 2, "capacityMode", "MANUAL_OVERRIDE",
                         "hourlyCapacity", 99, "remark", "deleted-process-only")));
+        snapshots.put("batchUseConfigs", List.of());
+        snapshots.put("scheduleUseConfigs", List.of());
         snapshots.put("productionProcessConfigSchemaVersion", 1);
         snapshots.put("productionProcessConfigs", List.of(productionProcess(21L, 201L), productionProcess(22L, 202L)));
         candidate.setRouteSnapshotJson(JSON.toJSONString(Map.of("routeId", 9002L, "configSnapshots", snapshots)));

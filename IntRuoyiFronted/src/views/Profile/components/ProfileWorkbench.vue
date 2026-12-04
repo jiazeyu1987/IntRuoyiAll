@@ -225,7 +225,7 @@ import { useUserStore } from '@/store/modules/user'
 
 import { getAccessToken } from '@/utils/auth'
 import { formatDateTimeValue } from '@/utils/formatTime'
-import { authorizedWorkbenchSources, refreshWorkbenchDirectory, openWorkbenchAction, workbenchDetailActionLabel, workbenchIdentityKey } from '@/workbench/registry'
+import { authorizedWorkbenchSources, refreshWorkbenchDirectory, openWorkbenchAction, workbenchDetailActionLabel, isWorkbenchDirectoryReady, workbenchIdentityKey } from '@/workbench/registry'
 
 
 import { beginWorkbenchRead, isWorkbenchReadCurrent, invalidateWorkbenchContext, registerWorkbenchFocusRefresh, workbenchInvalidationReason, workbenchLifetime, type WorkbenchReadLease } from '@/workbench/queryContext'
@@ -242,7 +242,8 @@ const profileWorkbenchTodoBadgeStore = useProfileWorkbenchTodoBadgeStore()
 
 const loading = ref(false)
 const silentLoading = ref(false)
-const actionsReady = ref(false)
+const pageActionsReady = ref(false)
+const actionsReady = computed(() => pageActionsReady.value && isWorkbenchDirectoryReady())
 const actionTaskKey = ref('')
 const visibilityWritePending = ref(false)
 const activeVisibilityTab = ref<'visible' | 'hidden'>('visible')
@@ -355,7 +356,7 @@ const invalidatePage = (preserveDisplay = false) => {
     total.value = undefined
     hiddenTotal.value = undefined
   }
-  actionsReady.value = false
+  pageActionsReady.value = false
   currentContext = undefined
   currentLease = undefined
   loading.value = false
@@ -411,7 +412,7 @@ const loadWorkbench = async (options?: { silent?: boolean }): Promise<boolean> =
       token.queryKey = rawQueryKey()
       currentContext = context
       currentLease = token.lease
-      actionsReady.value = true
+      pageActionsReady.value = true
       profileWorkbenchTodoBadgeStore.savePageSnapshot(rawQueryKey(), todoRows.value, page.filteredTotal, page.hiddenTotal)
     })
     // Only this exact page response supplies its badge; never splice another count snapshot into it.
@@ -419,7 +420,7 @@ const loadWorkbench = async (options?: { silent?: boolean }): Promise<boolean> =
     return committed
   } catch (error) {
     tryCommitPage(token, () => {
-      actionsReady.value = false
+      pageActionsReady.value = false
       currentContext = undefined
       currentLease = undefined
       todoRows.value = []

@@ -36,6 +36,19 @@ import static org.mockito.ArgumentMatchers.any;
 @ExtendWith(MockitoExtension.class)
 class MesProRouteCandidateConfigServiceTest {
     @Test
+    void missingFingerprintReportsRequiredForAllPublicGuardedWrites() {
+        for (Runnable write : List.<Runnable>of(
+                () -> service.saveRouteName(2002L, " ", "名称"),
+                () -> service.saveConfigSnapshots(2002L, "", Map.of()),
+                () -> service.migrateProductionConfigSnapshots(2002L, null, Map.of()))) {
+            ServiceException ex = assertThrows(ServiceException.class, write::run);
+            assertEquals(ErrorCodeConstants.PRO_ROUTE_CANDIDATE_FINGERPRINT_REQUIRED.getCode(), ex.getCode());
+            assertEquals("保存候选版本必须提供快照指纹，请刷新后重试，candidateRouteVersionId=2002", ex.getMessage());
+        }
+        verify(routeVersionMapper, never()).update(any(MesProRouteVersionDO.class), any());
+    }
+
+    @Test
     void sopMissingOrInvalidDraftCannotReachPersistence() {
         for (String binding : new String[]{"", ",\"sopFileUrl\":42"}) {
             MesProRouteVersionDO candidate = nameDraft("DRAFT");
@@ -181,10 +194,13 @@ class MesProRouteCandidateConfigServiceTest {
     @Test
     void saveRouteName_preservesConfigsAndOnlyUpdatesDraftSnapshot() {
         MesProRouteVersionDO candidate = nameDraft("DRAFT");
-        service.saveRouteName(2002L, "original-hash", "  新名称  ");
+        var receipt = service.saveRouteName(2002L, "original-hash", "  新名称  ");
         ArgumentCaptor<MesProRouteVersionDO> captor = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
         verify(routeVersionMapper).update(captor.capture(), any());
         MesProRouteVersionDO update = captor.getValue();
+        assertEquals("original-hash", receipt.previousRouteSnapshotSha256());
+        assertEquals(update.getRouteSnapshotSha256(), receipt.routeSnapshotSha256());
+        verify(routeVersionMapper, times(1)).selectById(2002L);
         JSONObject snapshot = JSON.parseObject(update.getRouteSnapshotJson());
         assertEquals("新名称", snapshot.getString("routeName"));
         assertEquals("R-001", snapshot.getString("routeCode"));
@@ -225,7 +241,8 @@ class MesProRouteCandidateConfigServiceTest {
         when(routeVersionMapper.update(any(MesProRouteVersionDO.class), any())).thenReturn(0);
         ServiceException conflict = assertThrows(ServiceException.class,
                 () -> service.saveRouteName(2002L, "original-hash", "新名称"));
-        assertEquals(ErrorCodeConstants.PRO_ROUTE_VERSION_CONFLICT.getCode(), conflict.getCode());
+        assertEquals(ErrorCodeConstants.PRO_ROUTE_CANDIDATE_CONTENT_CONFLICT.getCode(), conflict.getCode());
+        assertEquals("候选版本内容或状态已变化，请刷新后重试，candidateRouteVersionId=2002", conflict.getMessage());
     }
 
     @BeforeEach
@@ -386,6 +403,7 @@ class MesProRouteCandidateConfigServiceTest {
                 () -> service.saveConfigSnapshot(candidate.getId(), "flowGraph", Map.of("graphVersion", 5L)));
 
         assertEquals(ErrorCodeConstants.PRO_ROUTE_VERSION_CONFLICT.getCode(), ex.getCode());
+        assertEquals("工艺路线当前生效版本已变化，routeId=9001，expectedActiveVersionId=2001，actualActiveVersionId=2003", ex.getMessage());
         verify(routeVersionMapper, never()).update(any(MesProRouteVersionDO.class), any());
     }
 
@@ -408,7 +426,8 @@ class MesProRouteCandidateConfigServiceTest {
         ServiceException ex = assertThrows(ServiceException.class, () -> service.saveConfigSnapshots(
                 candidate.getId(), "stale-hash", Map.of("productionProcessConfigs", List.of())));
 
-        assertEquals(ErrorCodeConstants.PRO_ROUTE_VERSION_CONFLICT.getCode(), ex.getCode());
+        assertEquals(ErrorCodeConstants.PRO_ROUTE_CANDIDATE_CONTENT_CONFLICT.getCode(), ex.getCode());
+        assertEquals("候选版本内容或状态已变化，请刷新后重试，candidateRouteVersionId=2002", ex.getMessage());
         verify(routeVersionMapper, never()).update(any(MesProRouteVersionDO.class), any());
     }
 
@@ -515,7 +534,8 @@ class MesProRouteCandidateConfigServiceTest {
         ServiceException ex = assertThrows(ServiceException.class, () -> service.saveConfigSnapshot(
                 candidate.getId(), "unrelatedConfig", Map.of("enabled", true)));
 
-        assertEquals(ErrorCodeConstants.PRO_ROUTE_VERSION_CONFLICT.getCode(), ex.getCode());
+        assertEquals(ErrorCodeConstants.PRO_ROUTE_CANDIDATE_CONTENT_CONFLICT.getCode(), ex.getCode());
+        assertEquals("候选版本内容或状态已变化，请刷新后重试，candidateRouteVersionId=2002", ex.getMessage());
     }
 
     @Test

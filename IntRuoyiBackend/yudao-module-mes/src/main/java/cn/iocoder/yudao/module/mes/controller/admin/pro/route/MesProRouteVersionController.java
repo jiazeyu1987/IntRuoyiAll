@@ -113,10 +113,9 @@ public class MesProRouteVersionController {
     @PostMapping("/name/save")
     @Operation(summary = "保存工艺路线草稿名称")
     @PreAuthorize("@ss.hasPermission('mes:pro-route:version-update')")
-    public CommonResult<Boolean> saveVersionName(@Valid @RequestBody MesProRouteVersionNameSaveReqVO reqVO) {
-        candidateConfigService.saveRouteName(reqVO.getRouteVersionId(),
-                reqVO.getExpectedRouteSnapshotSha256(), reqVO.getName());
-        return success(Boolean.TRUE);
+    public CommonResult<MesProRouteCandidateConfigService.RouteNameSaveReceipt> saveVersionName(@Valid @RequestBody MesProRouteVersionNameSaveReqVO reqVO) {
+        return success(candidateConfigService.saveRouteName(reqVO.getRouteVersionId(),
+                reqVO.getExpectedRouteSnapshotSha256(), reqVO.getName()));
     }
 
     @GetMapping("/loss-coefficient")

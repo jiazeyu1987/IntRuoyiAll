@@ -1,4 +1,5 @@
 export interface ReviewWorkspaceMaterial {
+  fileId?: string | number
   url: string
   fileName: string
 }

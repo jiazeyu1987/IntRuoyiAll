@@ -224,3 +224,20 @@ test('actual full Vue page handler owns directory generation identity and query'
   await assert.rejects(()=>source.open({}, {...payload,blockedReason:'当前账号已无此偏差职责的办理权限'}),/办理权限/)
   assert.equal(formalCalls.length,1)
  })
+
+ test('page actions pause during navigation directory refresh and remain blocked after failure', async () => {
+ const {fixture,deferred}=require('./helpers/workbench-s3-fixture.cjs'),f=fixture()
+ await f.page.loadWorkbench()
+ assert.equal(f.page.actionsReady.value,true)
+ const gate=deferred()
+ f.setTransport((r,next)=>r.url.endsWith('/sources')?gate.promise:next(r))
+ const navigation=f.page.openTodo(f.page.todoRows.value[0])
+ assert.equal(f.registry.workbenchDirectoryState.value,'loading')
+ assert.equal(f.page.actionsReady.value,false)
+ assert.throws(()=>f.registry.requireAuthorizedSource('SIXTH'),/尚未成功加载/)
+ gate.reject(new Error('directory unavailable'))
+ await navigation
+ assert.equal(f.page.actionsReady.value,false)
+ assert.equal(f.registry.workbenchDirectoryError.value,'directory unavailable')
+ f.scope.stop()
+})

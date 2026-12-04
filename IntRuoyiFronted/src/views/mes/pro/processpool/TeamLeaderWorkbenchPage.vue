@@ -2700,6 +2700,142 @@
     destroy-on-close
     data-team-leader-submission-detail-drawer
   >
+    <div v-loading="detailLoading" class="team-leader-workbench__detail-tab-body">
+      <el-empty v-if="!detail && !detailLoading" description="未加载到提交详情" />
+      <template v-else-if="detail">
+        <el-descriptions
+          :column="1"
+          border
+          class="team-leader-workbench__detail-descriptions"
+          label-width="400px"
+          data-team-leader-structured-detail
+        >
+          <el-descriptions-item label="服务端提交时间">
+            {{ formatDateTime(detail.submittedAt) }}
+          </el-descriptions-item>
+          <el-descriptions-item :label="employeeDetailLabel">
+            {{ detail.actualEmployeeUserName || '--' }}
+          </el-descriptions-item>
+          <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="完成数量">{{ resolveSubmissionCompletionQuantity(detail) }}</el-descriptions-item>
+          <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="损耗数量">{{ resolveSubmissionLossQuantity(detail) }}</el-descriptions-item>
+          <el-descriptions-item label="电子签名编号">{{ detail.electronicSignatureId }}</el-descriptions-item>
+          <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="分配摘要">{{ detail.fifoAllocationSummary }}</el-descriptions-item>
+          <el-descriptions-item label="复核结果">{{ resolveSubmissionReviewStatusText(detail.submissionReviewStatus) }}</el-descriptions-item>
+          <el-descriptions-item label="复核说明">{{ detail.submissionReviewRemark }}</el-descriptions-item>
+          <el-descriptions-item label="修改记录">{{ detail.modificationHistorySummary }}</el-descriptions-item>
+          <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="设备">
+            <div v-for="item in resolveSubmissionEquipmentItems(detail)" :key="item.key">
+              {{ item.label }}：{{ item.valueText }}
+            </div>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="提交参数">
+            <div v-for="item in resolveSubmissionParameterItems(detail)" :key="item.key">
+              {{ item.label }}：{{ item.valueText }}
+            </div>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="损耗明细">
+            <div v-for="item in resolveSubmissionLossBreakdownItems(detail)" :key="item.key">
+              {{ item.label }}：{{ item.valueText }}
+            </div>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="清场确认">{{ resolveProductionClearanceConfirmationText(detail, 'workplace') === '--' ? '未记录' : resolveProductionClearanceConfirmationText(detail, 'workplace') }}</el-descriptions-item>
+          <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="物料确认">{{ resolveProductionClearanceConfirmationText(detail, 'material') === '--' ? '未记录' : resolveProductionClearanceConfirmationText(detail, 'material') }}</el-descriptions-item>
+          <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="清洁确认">{{ resolveProductionClearanceConfirmationText(detail, 'cleaning') === '--' ? '未记录' : resolveProductionClearanceConfirmationText(detail, 'cleaning') }}</el-descriptions-item>
+          <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="分配记录">
+            <span v-if="!detail.reportAllocations?.length">未分配</span>
+            <div v-for="item in detail.reportAllocations" :key="item.allocationId">
+              <WorkOrderCodeLink :code="item.workOrderCode" :work-order-id="item.workOrderId" />：{{ item.allocatedQuantity }}（{{ item.released ? '已放行' : '未放行' }}）
+            </div>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="detail.displayedReviewEvidence?.length" label="复核签名记录">
+            <div v-for="evidence in detail.displayedReviewEvidence" :key="evidence.reviewId">
+              {{ evidence.status }} / {{ evidence.reason }} / 签名编号：{{ evidence.signatureId }} / 签名人编号：{{ evidence.signatureActorId }}
+            </div>
+          </el-descriptions-item>
+          <el-descriptions-item label="工序">
+            {{ detail.processName || detail.processCode || '--' }}
+          </el-descriptions-item>
+          <el-descriptions-item label="生产工单">
+            <WorkOrderCodeLink :code="detail.workOrderCode" :work-order-id="detail.workOrderId" />
+          </el-descriptions-item>
+          <el-descriptions-item
+            v-if="isPqcSubmissionRow(detail)"
+            label="损耗数量"
+            data-pqc-leader-detail-loss-quantity
+          >
+            {{ resolveSubmissionLossQuantity(detail) }}
+          </el-descriptions-item>
+
+          <el-descriptions-item v-if="detail.pqcResult || detail.pqcSummary" label="本条记录的检验结论">
+            <el-tag :type="resolvePqcTagType(detail.pqcResult)" effect="plain">
+              {{ formatPqcJudgement(detail.pqcSummary || detail.pqcResult) }}
+            </el-tag>
+          </el-descriptions-item>
+        </el-descriptions>
+
+        <div v-if="isPqcSubmissionRow(detail)" class="team-leader-workbench__detail-standard-list">
+          <div class="team-leader-workbench__submission-log-title">PQC项目明细</div>
+          <UnifiedListTemplate
+            single-line-toolbar
+            table-key="mes.processPool.teamLeader.pqcSubmissionDetailItems"
+            :query-model="pqcDetailQuery"
+            :filter-definitions="pqcDetailFilterDefinitions"
+            :quick-filter-state="pqcDetailQuickFilterState"
+            :operator-options="pqcDetailOperatorOptions"
+            :columns="pqcDetailColumns"
+            :show-query-form="true"
+            :show-column-settings="false"
+            :total="pqcDetailTotal"
+            v-model:page="pqcDetailQuery.pageNo"
+            v-model:limit="pqcDetailQuery.pageSize"
+            :filter-rows="pqcDetailRows"
+          >
+            <template #table="{ resolveRows }">
+              <el-table stripe
+                :data="resolveRows(pagedPqcDetailRows)"
+                border
+                size="small"
+                data-pqc-leader-item-snapshot-table
+                empty-text="PQC提交内容缺少正式项目明细"
+              >
+                <el-table-column label="检验项目" min-width="120">
+                  <template #default="{ row }">{{ row.itemName || row.itemCode || '--' }}</template>
+                </el-table-column>
+                <el-table-column label="检验设备" min-width="140">
+                  <template #default="{ row }">
+                    {{ row.selectedEquipmentName || row.selectedEquipmentCode || '--' }}
+                  </template>
+                </el-table-column>
+                <el-table-column label="设备编号" prop="selectedEquipmentNumber" min-width="130" />
+                <el-table-column label="损耗数量" min-width="100">
+                  <template #default="{ row }">
+                    <span data-pqc-leader-detail-item-loss-quantity>
+                      {{ formatPqcItemLossQuantity(row) }}
+                    </span>
+                  </template>
+                </el-table-column>
+                <el-table-column label="接收标准" min-width="180">
+                  <template #default="{ row }">{{ formatPqcSnapshotStandard(row) }}</template>
+                </el-table-column>
+                <el-table-column label="检验方法" prop="inspectionMethod" min-width="180" />
+                <el-table-column label="样本值" min-width="180">
+                  <template #default="{ row }">
+                    <span data-pqc-leader-detail-sample-values>
+                      {{ formatPqcSnapshotSampleValues(row) }}
+                    </span>
+                  </template>
+                </el-table-column>
+                <el-table-column label="判定" min-width="100">
+                  <template #default="{ row }">{{
+                    formatPqcJudgement(row.judgement || row.itemResult)
+                  }}</template>
+                </el-table-column>
+              </el-table>
+            </template>
+          </UnifiedListTemplate>
+        </div>
+      </template>
+    </div>
     
     <template #footer>
       <el-button

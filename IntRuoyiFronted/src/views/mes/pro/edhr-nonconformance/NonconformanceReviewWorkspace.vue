@@ -107,7 +107,7 @@
           </section>
           <section class="ncr-workspace__card">
             <h3>评审材料</h3>
-            <ul v-if="materials.length" class="ncr-workspace__readonly-files"><li v-for="material in materials" :key="material.url">{{ material.fileName }}</li></ul>
+            <ul v-if="materials.length" class="ncr-workspace__readonly-files"><li v-for="material in materials" :key="material.url"><el-button v-if="!pendingReview" link type="primary" data-edhr-ncr-material-preview @click="previewMaterial(material)">{{ material.fileName }}</el-button><span v-else>{{ material.fileName }}</span></li></ul>
             <p v-else class="ncr-workspace__hint">暂无评审材料</p>
           </section>
           <section class="ncr-workspace__card"><h3>评审意见</h3><p class="ncr-workspace__opinion">{{ review.reviewOpinion || '暂无评审意见' }}</p></section>
@@ -123,13 +123,19 @@
         <el-button type="danger" plain :disabled="busy || uploadingCount > 0" @click="emit('dispose', DISPOSITION_VOID)">作废</el-button>
       </div>
     </footer>
+    <Dialog v-model="previewVisible" :title="previewTitle" width="1120px" destroy-on-close>
+      <ProtectedPdfViewer v-if="previewSource" :preview-source="previewSource" :title="previewTitle" />
+    </Dialog>
   </section>
 </template>
 
 <script setup lang="ts">
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
+import { buildMesEdhrNonconformanceReviewMaterialPreviewSource, type OnlineFilePreviewSource } from '@/api/common/filePreview'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import QaReviewerSelect from './QaReviewerSelect.vue'
 import { DISPOSITION_CONCESSION_RELEASE, DISPOSITION_REWORK, DISPOSITION_VOID, REVIEW_STATUS_PENDING_REVIEW, type EdhrNonconformanceReviewDisposition, type EdhrNonconformanceReviewRespVO } from '@/api/mes/pro/edhr/nonconformanceReview'
@@ -167,6 +173,22 @@ const emit = defineEmits<{
   'update:signature': [value: string]
   'update:reviewerId': [value: string | number | undefined]
 }>()
+const previewVisible = ref(false)
+const previewTitle = ref('评审材料预览')
+const previewSource = ref<OnlineFilePreviewSource | null>(null)
+const previewMaterial = (material: ReviewWorkspaceMaterial) => {
+  if (!material.fileId) {
+    ElMessage.error('评审材料缺少文件编号，无法在线查看。')
+    return
+  }
+  previewSource.value = buildMesEdhrNonconformanceReviewMaterialPreviewSource(material.fileId)
+  previewTitle.value = material.fileName
+  previewVisible.value = true
+}
+watch(() => props.review.id, () => {
+  previewVisible.value = false
+  previewSource.value = null
+})
 const pendingReview = computed(() => props.review.reviewStatus === REVIEW_STATUS_PENDING_REVIEW)
 const editable = computed(() => props.canDispose && !props.readOnly)
 const busy = computed(() => props.submitting || props.assigningReviewer)

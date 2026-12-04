@@ -731,7 +731,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             return null;
         }
         if (!ROUTE_VERSION_STATUS_DRAFT.equals(openCandidate.getLifecycleStatus())) {
-            throw exception(PRO_ROUTE_VERSION_CONFLICT,
+            throw exception(PRO_ROUTE_CANDIDATE_STATE_BLOCKED,
                     routeId, openCandidate.getId(), openCandidate.getLifecycleStatus());
         }
         if (!Objects.equals(openCandidate.getSourceRouteVersionId(), activeVersion.getId())) {

@@ -29,6 +29,8 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_CONFLICT;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_CANDIDATE_FINGERPRINT_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_CANDIDATE_CONTENT_CONFLICT;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE;
 
@@ -60,14 +62,14 @@ public class MesProRouteCandidateConfigServiceImpl implements MesProRouteCandida
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void saveRouteName(Long candidateRouteVersionId, String expectedRouteSnapshotSha256, String name) {
+    public RouteNameSaveReceipt saveRouteName(Long candidateRouteVersionId, String expectedRouteSnapshotSha256, String name) {
         if (StrUtil.isBlank(name)) {
             throw cn.iocoder.yudao.module.mes.service.pro.craft.MesProCraftParameters.invalid("名称不能为空");
         }
         if (StrUtil.isBlank(expectedRouteSnapshotSha256)) {
-            throw exception(PRO_ROUTE_VERSION_CONFLICT, candidateRouteVersionId, null, null);
+            throw exception(PRO_ROUTE_CANDIDATE_FINGERPRINT_REQUIRED, candidateRouteVersionId);
         }
-        saveConfigSnapshotsInternal(candidateRouteVersionId, expectedRouteSnapshotSha256, Map.of(), name.trim());
+        return saveConfigSnapshotsInternal(candidateRouteVersionId, expectedRouteSnapshotSha256, Map.of(), name.trim());
     }
 
     @Override
@@ -90,7 +92,7 @@ public class MesProRouteCandidateConfigServiceImpl implements MesProRouteCandida
     public void saveConfigSnapshots(Long candidateRouteVersionId, String expectedRouteSnapshotSha256,
                                     Map<String, Object> incomingConfigSnapshots) {
         if (StrUtil.isBlank(expectedRouteSnapshotSha256)) {
-            throw exception(PRO_ROUTE_VERSION_CONFLICT, candidateRouteVersionId, null, null);
+            throw exception(PRO_ROUTE_CANDIDATE_FINGERPRINT_REQUIRED, candidateRouteVersionId);
         }
         saveConfigSnapshotsInternal(candidateRouteVersionId, expectedRouteSnapshotSha256, incomingConfigSnapshots);
     }
@@ -100,7 +102,7 @@ public class MesProRouteCandidateConfigServiceImpl implements MesProRouteCandida
     public void migrateProductionConfigSnapshots(Long candidateRouteVersionId, String expectedRouteSnapshotSha256,
                                                  Map<String, Object> configSnapshots) {
         if (StrUtil.isBlank(expectedRouteSnapshotSha256)) {
-            throw exception(PRO_ROUTE_VERSION_CONFLICT, candidateRouteVersionId, null, null);
+            throw exception(PRO_ROUTE_CANDIDATE_FINGERPRINT_REQUIRED, candidateRouteVersionId);
         }
         if (configSnapshots == null || !configSnapshots.keySet().equals(Set.of(
                 "productionProcessConfigSchemaVersion", "productionProcessConfigs"))) {
@@ -109,18 +111,18 @@ public class MesProRouteCandidateConfigServiceImpl implements MesProRouteCandida
         saveConfigSnapshotsInternal(candidateRouteVersionId, expectedRouteSnapshotSha256, configSnapshots, null, true);
     }
 
-    private void saveConfigSnapshotsInternal(Long candidateRouteVersionId, String expectedRouteSnapshotSha256,
+    private RouteNameSaveReceipt saveConfigSnapshotsInternal(Long candidateRouteVersionId, String expectedRouteSnapshotSha256,
                                              Map<String, Object> incomingConfigSnapshots) {
-        saveConfigSnapshotsInternal(candidateRouteVersionId, expectedRouteSnapshotSha256, incomingConfigSnapshots, null);
+        return saveConfigSnapshotsInternal(candidateRouteVersionId, expectedRouteSnapshotSha256, incomingConfigSnapshots, null);
     }
 
-    private void saveConfigSnapshotsInternal(Long candidateRouteVersionId, String expectedRouteSnapshotSha256,
+    private RouteNameSaveReceipt saveConfigSnapshotsInternal(Long candidateRouteVersionId, String expectedRouteSnapshotSha256,
                                              Map<String, Object> incomingConfigSnapshots, String routeName) {
-        saveConfigSnapshotsInternal(candidateRouteVersionId, expectedRouteSnapshotSha256,
+        return saveConfigSnapshotsInternal(candidateRouteVersionId, expectedRouteSnapshotSha256,
                 incomingConfigSnapshots, routeName, false);
     }
 
-    private void saveConfigSnapshotsInternal(Long candidateRouteVersionId, String expectedRouteSnapshotSha256,
+    private RouteNameSaveReceipt saveConfigSnapshotsInternal(Long candidateRouteVersionId, String expectedRouteSnapshotSha256,
                                              Map<String, Object> incomingConfigSnapshots, String routeName,
                                              boolean migratingProductionConfig) {
         craftService.lockCatalog();
@@ -137,8 +139,7 @@ public class MesProRouteCandidateConfigServiceImpl implements MesProRouteCandida
         validateSourceActiveVersionStillCurrent(candidate);
         if (expectedRouteSnapshotSha256 != null
                 && !Objects.equals(expectedRouteSnapshotSha256, candidate.getRouteSnapshotSha256())) {
-            throw exception(PRO_ROUTE_VERSION_CONFLICT, candidate.getRouteId(),
-                    expectedRouteSnapshotSha256, candidate.getRouteSnapshotSha256());
+            throw exception(PRO_ROUTE_CANDIDATE_CONTENT_CONFLICT, candidate.getId());
         }
         if (incomingConfigSnapshots == null || (incomingConfigSnapshots.isEmpty() && routeName == null)
                 || StrUtil.isBlank(candidate.getRouteSnapshotJson())) {
@@ -156,8 +157,7 @@ public class MesProRouteCandidateConfigServiceImpl implements MesProRouteCandida
             }
             snapshot.put("routeName", routeName);
             snapshot.put("name", routeName);
-            persistDraftSnapshot(candidate, snapshot);
-            return;
+            return persistDraftSnapshot(candidate, snapshot);
         }
         JSONObject configSnapshots = snapshot.getJSONObject(SNAPSHOT_CONFIGS_KEY);
         if (configSnapshots == null) {
@@ -194,11 +194,12 @@ public class MesProRouteCandidateConfigServiceImpl implements MesProRouteCandida
         validateProductionProcessConfigs(candidate.getId(), configSnapshots);
         validateProductionDevicesExist(candidate.getId(), configSnapshots);
 
-        persistDraftSnapshot(candidate, snapshot);
+        RouteNameSaveReceipt receipt = persistDraftSnapshot(candidate, snapshot);
         deviceIdentitySnapshots.captureDraft(candidate.getId());
+        return receipt;
     }
 
-    private void persistDraftSnapshot(MesProRouteVersionDO candidate, JSONObject snapshot) {
+    private RouteNameSaveReceipt persistDraftSnapshot(MesProRouteVersionDO candidate, JSONObject snapshot) {
         String snapshotJson = MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(snapshot);
         if (!new MesProRouteSnapshotCanonicalizer().validateExistingSopBindings(snapshotJson).ready()) {
             throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, candidate.getId());
@@ -220,9 +221,9 @@ public class MesProRouteCandidateConfigServiceImpl implements MesProRouteCandida
             updateWrapper.eq(MesProRouteVersionDO::getRouteSnapshotSha256, candidate.getRouteSnapshotSha256());
         }
         if (routeVersionMapper.update(update, updateWrapper) != 1) {
-            throw exception(PRO_ROUTE_VERSION_CONFLICT, candidate.getRouteId(),
-                    candidate.getRouteSnapshotSha256(), "changed concurrently");
+            throw exception(PRO_ROUTE_CANDIDATE_CONTENT_CONFLICT, candidate.getId());
         }
+        return new RouteNameSaveReceipt(candidate.getRouteSnapshotSha256(), update.getRouteSnapshotSha256());
     }
 
     public static void validateProductionProcessConfigs(Long routeVersionId, JSONObject configSnapshots) {
