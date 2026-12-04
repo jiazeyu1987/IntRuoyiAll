@@ -45,7 +45,7 @@ function navigation(query = {}, id = '9007199254740993') {
   ].join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, c)
   return { c, calls, messages, ...c.exports }
 }
-const node = (type, text = '') => ({ type, text, props: {}, children: [], parent: null })
+const node = (type, text = '') => ({ type, text, props: {}, style: {}, children: [], parent: null })
 const renderer = vue.createRenderer({
   createElement: type => node(type), createText: text => node('#text', text), createComment: () => node('#comment'),
   patchProp: (n, key, old, value) => { n.props[key] = value },
@@ -58,13 +58,22 @@ const renderer = vue.createRenderer({
 const text = n => n.text + n.children.map(text).join('')
 const nodes = (n, predicate) => [...(predicate(n) ? [n] : []), ...n.children.flatMap(child => nodes(child, predicate))]
 function renderBranch(condition, detail, fresh = true) {
-  const branch = descriptor.template.ast.children.find(n => n.type === 1 && n.props.some(p => p.type === 7
-    && p.name === 'else-if' && p.exp?.content === condition))
+  const children = condition === 'isBrowserTraceabilityPage'
+    ? descriptor.template.ast.children.find(n => n.type === 1 && n.tag === 'template' && n.props.some(p => p.name === 'else')).children
+    : descriptor.template.ast.children
+  const guard = condition === 'isBrowserTraceabilityPage' ? 'useControlledDetailLayout' : condition
+  const branch = children.find(n => n.type === 1 && n.props.some(p => p.type === 7
+    && ['if', 'else-if'].includes(p.name) && p.exp?.content === guard))
   assert.ok(branch, `actual ${condition} page branch`)
-  const template = branch.loc.source.replace(`v-else-if="${condition}"`, '')
+  const template = `<template v-if="fileDetail && isWorkingBrowserDetailCurrent">${branch.loc.source.replace(/v-(?:else-)?if="[^"]*"/, '')}</template>`
   const compiled = compileScript(parse(`<template>${template}</template><script setup>
     import {computed,shallowRef} from 'vue';const fileDetail=shallowRef(__detail);const controlledFileId='9007199254740993';
     const isWorkingBrowserDetailCurrent=__fresh;const viewerMode=${condition === 'viewerMode'};
+    const controlledDetailTab='overview';const controlledRevisionVisible=false;const isViewedControlledVersionCurrent=false;
+    const applicationViewMode=false;const canWithdraw=false;const canWithdrawSelectedObsolete=false;
+    const canUploadApplicantTrainingRecord=false;const openWorkingFileInBrowser=()=>{};
+    const detailReadSelectionState={};const useControlledDetailLayout=true;const controlledPrintAllowed=false;
+    const detailActionState={};const effectiveFacts=()=>({});const showDetailManagementActions=false;
     const isCurrentActiveVersion=false;const canEditMetadata=false;const categoryNameMap=new Map();
     const directoryNameMap=new Map();const userNameMap=new Map();const deptNameMap=new Map();
     const openDccProjectCode=()=>{};const openMetadataDialog=()=>{};const reloadAll=()=>{};
@@ -81,7 +90,7 @@ function renderBranch(condition, detail, fresh = true) {
   const app = renderer.createApp(c.exports.default), mounted = []
   for (const name of ['ContentWrap', 'el-button', 'el-tag', 'el-alert', 'el-descriptions', 'el-descriptions-item', 'Icon'])
     app.component(name, { setup: (_props, ctx) => () => vue.h(name, ctx.attrs, ctx.slots.default?.()) })
-  for (const name of ['ProtectedPdfViewer', 'ControlledFileBasicInfoPanel', 'ControlledFileBrowseRecords'])
+  for (const name of ['ReviewDocumentPreview', 'ControlledFileBasicInfoPanel', 'ControlledFileBrowseRecords'])
     app.component(name, { props: ['file', 'controlledFileId'], setup: props => { mounted.push({ name, ...props }); return () => vue.h(name) } })
   const dom = node('root'); app.mount(dom)
   return { app, dom, mounted }
@@ -89,12 +98,12 @@ function renderBranch(condition, detail, fresh = true) {
 
 test('actual body renders only selected name, number, version, status and body with a detail entry', () => {
   const h = renderBranch('viewerMode', { id: '9007199254740993', fileName: '历史操作规程.pdf', title: '内部简称', fileNumber: 'SOP-10',
-    versionNo: 'A/1', status: 'SUPERSEDED', processInstanceId: 'secret-round', remark: '完整记录备注' })
+    versionNo: 'A/1', status: 'SUPERSEDED', canPreview: true, processInstanceId: 'secret-round', remark: '完整记录备注' })
   try {
     for (const fact of ['历史操作规程.pdf', 'SOP-10', 'A/1', 'SUPERSEDED']) assert.ok(text(h.dom).includes(fact), fact)
     assert.equal(text(h.dom).includes('内部简称'), false)
     assert.ok(nodes(h.dom, n => n.props['data-testid'] === 'dcc-viewer-trace-entry').length)
-    assert.deepEqual(h.mounted.map(item => item.name), ['ProtectedPdfViewer'])
+    assert.deepEqual(h.mounted.map(item => item.name), ['ReviewDocumentPreview'])
     assert.equal(h.mounted[0].controlledFileId, '9007199254740993')
     assert.equal(text(h.dom).includes('完整记录备注'), false)
   } finally { h.app.unmount() }
@@ -105,7 +114,7 @@ test('actual readonly detail mounts full records for the exact version and never
     const file = { id: '9007199254740993', fileName: '所选历史正文.pdf', title: '内部简称', versionNo: 'A/1', status: 'SUPERSEDED' }
     const h = renderBranch('isBrowserTraceabilityPage', file, fresh)
     try {
-      assert.deepEqual(h.mounted.map(item => item.name), fresh ? ['ControlledFileBasicInfoPanel', 'ControlledFileBrowseRecords'] : [])
+      assert.deepEqual(h.mounted.map(item => item.name), fresh ? ['ControlledFileBrowseRecords'] : [])
       if (fresh) for (const item of h.mounted) assert.equal(item.file, file)
     } finally { h.app.unmount() }
   }
@@ -113,7 +122,7 @@ test('actual readonly detail mounts full records for the exact version and never
 
 test('actual body hides a submitted working iteration while preserving its exact preview ID', () => {
   for (const status of ['WORKING', 'DRAFT', 'PENDING_SUPERVISOR_REVIEW', 'REJECTED']) {
-    const h = renderBranch('viewerMode', { id: '9007199254740993', fileName: '精确工作稿.pdf', title: '内部简称', fileNumber: 'SOP-W', versionNo: 'A/1-2', status })
+    const h = renderBranch('viewerMode', { id: '9007199254740993', fileName: '精确工作稿.pdf', title: '内部简称', fileNumber: 'SOP-W', versionNo: 'A/1-2', status, canPreview: true })
     try {
       assert.ok(text(h.dom).includes('草稿'))
       assert.equal(text(h.dom).includes('A/1-2'), false)

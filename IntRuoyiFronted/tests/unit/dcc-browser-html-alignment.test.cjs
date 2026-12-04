@@ -226,17 +226,18 @@ test('checkout list renders the selected version checkout time and folder list e
   assert.ok(browser.includes('@select-reference="selectReference"'))
 })
 
-function compileComponent(file, resolve) {
+function compileComponent(file, resolve, useRouter) {
   const { descriptor } = parse(read(file))
   const compiled = compileScript(descriptor, { id: file, inlineTemplate: true })
   const exports = {}
   new Function(
     'exports',
     'require',
+    'useRouter',
     ts.transpileModule(compiled.content, {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
     }).outputText
-  )(exports, resolve)
+  )(exports, resolve, useRouter)
   return exports.default
 }
 const node = (type, text = '') => ({ type, text, children: [], props: {}, parent: null })
@@ -567,11 +568,12 @@ test('actual basic info hides iteration label without changing its original vers
   const file = { id: '9007199254740993', currentActiveVersionNo: 'A/1-2' }
   const component = compileComponent('shared/ControlledFileBasicInfoPanel.vue', id => {
     if (id === 'vue') return vue
+    if (id === '@/utils/businessLinkAccess') return { canOpenBusinessLink: () => false }
     if (id.endsWith('effective-facts')) return load('workflow/effective-facts.ts')
     if (id.endsWith('version-display')) return load('shared/version-display.ts')
     if (id.endsWith('presentation')) return { formatControlledFileDateTime: value => value || '未记录' }
     throw Error(id)
-  })
+  }, () => ({ resolve: () => ({ matched: [] }) }))
   const app = renderer.createApp({ render: () => vue.h(component, { file }) })
   for (const tag of ['el-descriptions', 'el-descriptions-item', 'Icon', 'el-button', 'el-link']) app.component(tag, {
     setup: (_props, ctx) => () => vue.h(tag, ctx.attrs, ctx.slots.default?.())
