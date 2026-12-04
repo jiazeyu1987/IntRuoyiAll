@@ -1297,7 +1297,8 @@
     "20261202_system_tenant_common_menu.sql",
     "20261202_system_workbench_personal_task_removal.sql",
     "20261203_mes_order_material_registration.sql",
-    "20261203_mes_schedule_order_optional_promise_date.sql"
+    "20261203_mes_schedule_order_optional_promise_date.sql",
+    "20261204_mes_pqc_inspection_groups.sql"
   ],
   "migrationScopes": [
     {

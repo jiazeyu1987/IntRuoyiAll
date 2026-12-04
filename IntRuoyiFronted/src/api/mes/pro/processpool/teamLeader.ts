@@ -1078,11 +1078,15 @@ export const getTeamLeaderSubmissionDetail = async (id: number, leaderType: Team
   })
 }
 
-export const reviewTeamLeaderSubmission = async (data: TeamLeaderSubmissionReviewReqVO) => {
+export const reviewTeamLeaderSubmission = async (
+  data: TeamLeaderSubmissionReviewReqVO,
+  options?: { ignoreErrorMessage?: boolean }
+) => {
   requireReviewSignaturePayload(data)
   return await request.post<number>({
     url: '/mes/pro/process-pool/team-leader/submission/review',
-    data
+    data,
+    ignoreErrorMessage: options?.ignoreErrorMessage
   })
 }
 

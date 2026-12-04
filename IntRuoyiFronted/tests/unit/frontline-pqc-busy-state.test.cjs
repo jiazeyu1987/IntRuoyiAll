@@ -62,3 +62,34 @@ test('missing adjacent processes and uncertain submissions retain their disabled
   assert.equal(h.isPqcNavigationUnavailable.value, true)
   assert.equal(h.isPqcProcessNextDisabled.value, true)
 })
+
+test('group controls keep their appearance during process loading while the workspace blocks input', () => {
+  const { parse } = require('vue/compiler-sfc')
+  const template = parse(source).descriptor.template.ast
+  function binding(node, matches, name) {
+    if (matches(node)) return node.props.find(p => p.name === 'bind' && p.arg?.content === name)?.exp.content
+    for (const child of node.children || []) {
+      const found = binding(child, matches, name)
+      if (found) return found
+    }
+  }
+  const disabled = new Function('isPqcNavigationUnavailable', 'deviceState',
+    `return ${binding(template, node => node.tag === 'FrontlinePqcGroupTabs', 'disabled')}`)
+  const inert = new Function('isPqcWorkspaceLocked',
+    `return ${binding(template, node => node.props?.some(p => p.name === 'class' &&
+      p.value?.content === 'frontline-pqc-workspace'), 'inert')}`)
+  const h = harness()
+  h.deviceState.selectedActiveOrder = { activeOrderId: 7 }
+  for (const loading of ['loadingEmployees', 'loadingTemplate']) {
+    for (const pending of [false, true, false]) {
+      h.deviceState[loading] = pending
+      assert.equal(disabled(h.isPqcNavigationUnavailable.value, h.deviceState), false)
+      assert.equal(inert(h.isPqcWorkspaceLocked.value), pending || undefined)
+    }
+  }
+  h.deviceState.selectedActiveOrder = undefined
+  assert.equal(disabled(h.isPqcNavigationUnavailable.value, h.deviceState), true)
+  h.deviceState.selectedActiveOrder = { activeOrderId: 7 }
+  h.pqcSubmitResultUncertain.value = true
+  assert.equal(disabled(h.isPqcNavigationUnavailable.value, h.deviceState), true)
+})

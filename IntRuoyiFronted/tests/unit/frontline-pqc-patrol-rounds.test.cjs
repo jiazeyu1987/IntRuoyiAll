@@ -11,7 +11,7 @@ function extract(names,deps){
   const code=ts.transpileModule(statements.map(s=>s.getText(ast)).join('\n')+`\nreturn {${names.join(',')}}`,{compilerOptions:{target:ts.ScriptTarget.ES2020}}).outputText
   return new Function(...Object.keys(deps),code)(...Object.values(deps))
 }
-const makeTask=n=>({pqcTaskId:100+n,inspectionType:'PATROL',inspectionRuleKey:'PATROL',roundNo:n,
+const makeTask=n=>({pqcTaskId:100+n,inspectionGroupNo:1,inspectionType:'PATROL',inspectionRuleKey:'PATROL',roundNo:n,
   regulationVersionId:20,qaProcessId:30,businessDate:'2026-11-04',shiftCode:'PATROL',taskStatus:'PENDING',
   plannedInspectionQuantity:5,inspectionItems:[{itemCode:'A'}]})
 
@@ -21,7 +21,7 @@ test('each patrol round displays its earliest persisted task creation time acros
     {pqcTaskOptions:[{...makeTask(1),createTime:1000},{...makeTask(2),createTime:5000}]}
   ])
   const {pqcPatrolRounds}=extract(['pqcPatrolRounds'],{
-    computed,allSwitchablePqcProcessOptions:options,toDateTimeValue:value=>new Date(value)
+    computed,selectedPqcGroupProcesses:options,toDateTimeValue:value=>new Date(value)
   })
   assert.deepEqual(pqcPatrolRounds.value,[
     {roundNo:1,pendingCount:2,totalCount:2,cancelled:false,cancelReason:undefined,createTime:1000},
@@ -34,7 +34,7 @@ function harness(){
   const tasks=[1,2,3,12].map(makeTask)
   const process={activeOrderId:10,qaProcessId:30,regulationVersionId:20,pqcTaskOptions:tasks}
   const dependencies={ref,reactive,computed,deviceState:reactive({selectedProcess:process,selectedEmployee:{userId:1},template:{}}),
-    selectedPqcPatrolRound:ref(1),selectedPqcInspectionRuleKey:ref('PATROL'),activePqcTaskOptionId:ref(101),
+    selectedPqcGroupNo:ref(1),selectedPqcPatrolRound:ref(1),selectedPqcInspectionRuleKey:ref('PATROL'),activePqcTaskOptionId:ref(101),
     selectedPqcInspectionKey:ref('A'),activePqcTabKey:ref('A'),isPqcProcessNavigationBlocked:ref(false),
     pqcDraft:reactive({inspectionQuantity:9,scrapQuantity:1}),pqcTaskDrafts:reactive({}),
     pqcSignatureDialogVisible:ref(false),pqcSignaturePassword:ref(''),pqcSubmitResultUncertain:ref(false),

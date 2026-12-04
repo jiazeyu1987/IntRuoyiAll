@@ -507,6 +507,16 @@ class MesFrontlinePqcPatrolRoundTest {
         assertThrows(ServiceException.class, () -> service.deleteInspectionGroup(10L, 1L, 2));
         row.setSubmittedEventId(null).setSubmittedContentHash("submitted");
         assertThrows(ServiceException.class, () -> service.deleteInspectionGroup(10L, 1L, 2));
+        row.setSubmittedContentHash(null).setTaskStatus("CANCELLED");
+        var events = dependency(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper.class);
+        when(events.selectListPqcByTaskId("MES_PQC_INSPECTION_TASK", 19L)).thenReturn(List.of(
+                new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO()));
+        assertThrows(ServiceException.class, () -> service.deleteInspectionGroup(10L, 1L, 2));
+        when(events.selectListPqcByTaskId("MES_PQC_INSPECTION_TASK", 19L)).thenReturn(List.of());
+        var pieces = dependency(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionPieceDetailMapper.class);
+        when(pieces.selectListByTaskIdForUpdate(19L)).thenReturn(List.of(
+                new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionPieceDetailDO()));
+        assertThrows(ServiceException.class, () -> service.deleteInspectionGroup(10L, 1L, 2));
         verify(dependency(MesPqcInspectionTaskMapper.class), never()).updateById(any(MesPqcInspectionTaskDO.class));
         verify(dependency(MesPqcInspectionTaskMapper.class), never()).deleteById(anyLong());
     }
@@ -524,6 +534,25 @@ class MesFrontlinePqcPatrolRoundTest {
         verify(mapper, never()).deleteById(11L);
         verify((cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService)
                 org.springframework.test.util.ReflectionTestUtils.getField(service, "handoffService")).cancelPqcHandoff(12L, 10L);
+    }
+
+    @Test
+    void pendingTaskOverlayDistinguishesIdenticalStagesInDifferentGroups() {
+        var date = java.time.LocalDate.of(2026, 12, 4);
+        var first = MesPqcInspectionTaskDO.builder().id(41L).activeOrderId(1L).inspectionGroupNo(1)
+                .regulationVersionId(100L).qaProcessId(101L).qaItemCode("").inspectionRuleKey("FIRST")
+                .inspectionType("FIRST").businessDate(date).shiftCode("FIRST").roundNo(1)
+                .plannedInspectionQuantity(2).taskStatus("PENDING").build();
+        var second = MesPqcInspectionTaskDO.builder().id(42L).activeOrderId(1L).inspectionGroupNo(2)
+                .regulationVersionId(100L).qaProcessId(101L).qaItemCode("").inspectionRuleKey("FIRST")
+                .inspectionType("FIRST").businessDate(date).shiftCode("FIRST").roundNo(1)
+                .plannedInspectionQuantity(2).taskStatus("PENDING").build();
+        for (var task : List.of(first, second)) {
+            var expected = new MesFrontlinePqcTaskOverlay.ExpectedTaskIdentity(1L, null, null, 100L, 101L,
+                    "", "FIRST", "FIRST", date, "FIRST", 1, false, 2, List.of(), task.getInspectionGroupNo());
+            assertEquals(task.getId(), MesFrontlinePqcTaskOverlay.fromExpectedTask(expected, List.of(first, second))
+                    .pqcTaskOption().pqcTaskId());
+        }
     }
 
     private static MesFrontlinePqcProcessRespVO process(long versionId, long processId) {

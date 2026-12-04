@@ -1408,7 +1408,17 @@
                   不合格审查
                 </el-button>
                 <el-button
-                  v-if="canApproveProductionSubmission(row)"
+                  v-if="canApproveProductionSubmission(row) && !hasApprovableProductionAllocation(row)"
+                  v-hasPermi="['mes:pro-process-pool-team-leader:review']"
+                  link
+                  type="primary"
+                  :data-production-report-allocate-event-id="String(row.id)"
+                  @click="openAllocation(row)"
+                >
+                  分配
+                </el-button>
+                <el-button
+                  v-if="canApproveProductionSubmission(row) && hasApprovableProductionAllocation(row)"
                   v-hasPermi="['mes:pro-process-pool-team-leader:review']"
                   link
                   type="success"
@@ -3369,6 +3379,8 @@
     v-model="batchApprovalVisible"
     :rows="selectedApprovalRows"
     :leader-type="activeLeaderTab"
+    :format-quantity="row => activeLeaderTab === 'PQC' ? resolveSubmissionCompletionQuantity(row) : row.outputQuantity"
+    :format-loss-quantity="resolveSubmissionLossQuantity"
     @approved="refreshBatchApprovedSubmissions"
   />
 
@@ -4943,13 +4955,18 @@ const canApproveProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
   canAllocateSubmission(row) && !row.released &&
   row.submissionReviewStatus !== 'APPROVED' && row.submissionReviewStatus !== 'REJECTED'
 
+const hasApprovableProductionAllocation = (row: ProcessPoolTimelineEventVO) =>
+  (row.reportAllocations || []).some(line => line.editable && Number(line.allocatedQuantity) > 0)
+
 const batchApprovalVisible = ref(false)
 const selectedApprovalRows = ref<ProcessPoolTimelineEventVO[]>([])
 const showBatchApproval = computed(() => !handoffReadOnly.value &&
   !isProductionReportHistoryTab.value && !isPqcFormHistoryTab.value &&
   (showProductionReportModule.value || (activeLeaderTab.value === 'PQC' && showPqcManagementModule.value)))
 const canBatchApproveSubmission = (row: ProcessPoolTimelineEventVO) =>
-  isProductionLeader.value ? canApproveProductionSubmission(row) : canReviewSubmission(row)
+  isProductionLeader.value
+    ? canApproveProductionSubmission(row) && hasApprovableProductionAllocation(row)
+    : canReviewSubmission(row)
 const refreshBatchApprovedSubmissions = async () => {
   await Promise.all([getSubmissionList(), ...(isProductionLeader.value ? [loadActiveOrders()] : [])])
 }
