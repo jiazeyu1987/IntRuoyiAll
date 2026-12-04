@@ -68,7 +68,7 @@ const createHarness = (overrides = {}) => {
     activeOrderSimulationSubmittingId: ref(undefined), teamLeaderDataCleanupSubmitting: ref(false),
     activeOrderRebuildSubmittingId: ref(undefined),
     activeOrderVersionUpgradeSubmittingId: ref(undefined), releaseApplicationSubmittingId: ref(undefined),
-    abnormalSubmitting: ref(false), activeOrderConflictSubmitting: ref(false),
+    abnormalSubmitting: ref(false),
     activeOrderWorkOrderKeyword: ref('OLD-ORDER'), activeOrderQuery: { pageNo: 8, pageSize: 10 },
     activeOrderOptions: ref([]),
     computed: getter => ({ get value() { return getter() } }),
@@ -81,7 +81,7 @@ const createHarness = (overrides = {}) => {
     ...overrides
   }
   vm.createContext(context)
-  const busy = page.includes('const activeOrderTestResetBlocked =') ? extract('activeOrderTestResetBlocked') : 'const activeOrderTestResetBlocked = { value: false }'
+  const busy = extract('activeOrderTestResetBlocked')
   vm.runInContext(ts.transpileModule(extract('requireWritableHandoff') + '\n' + busy + '\n' + extract('handleResetFixedSimulationActiveOrder') + '\nglobalThis.run = handleResetFixedSimulationActiveOrder', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context)
   return { context, calls, successes, errors, warnings, run: context.run }
 }
@@ -167,7 +167,7 @@ test('a completed reset unlocks the same button for the next deliberate reset', 
 })
 
 test('reset cannot overlap maintenance, simulation or another active-order mutation', async () => {
-  for (const [key, value] of Object.entries({ maintenanceSubmitting: true, activeOrderSimulationSubmittingId: 7, teamLeaderDataCleanupSubmitting: true, activeOrderRebuildSubmittingId: 7, activeOrderVersionUpgradeSubmittingId: 7, releaseApplicationSubmittingId: 7, abnormalSubmitting: true, activeOrderConflictSubmitting: true })) {
+  for (const [key, value] of Object.entries({ maintenanceSubmitting: true, activeOrderSimulationSubmittingId: 7, teamLeaderDataCleanupSubmitting: true, activeOrderRebuildSubmittingId: 7, activeOrderVersionUpgradeSubmittingId: 7, releaseApplicationSubmittingId: 7, abnormalSubmitting: true })) {
     const h = createHarness({ [key]: ref(value) })
     await h.run()
     assert.equal(h.calls.length, 0, key)
@@ -235,11 +235,17 @@ test('visible reset identifies test orders and mutation controls prevent concurr
 })
 
 test('active-order mutation handlers cannot start while reset owns the page', async () => {
-  const handlers = ['submitAddActiveOrder', 'submitActiveOrderReleaseApplication', 'submitActiveOrderVersionUpgrade', 'handleCopyLatestSimulationActiveOrder', 'handleCleanupLatestSimulationActiveOrder', 'handleSimulateStage1', 'handleGenerateStage1Forms', 'handleSimulateStage2_5', 'handlePushGeneratedPqcRelease', 'handleRecommendedActiveOrderConflictResolution', 'handleRemoveActiveOrder', 'handleTeamLeaderDataCleanup', 'openActiveOrderDialog', 'openAbnormalDialog']
+  // 96e3fb422 removed the conflict action and its loading flag together. Test
+  // every remaining mutation, including the fixed-data preparation entry.
+  assert.doesNotMatch(page, /activeOrderConflictSubmitting|handleRecommendedActiveOrderConflictResolution/)
+  const handlers = ['submitAddActiveOrder', 'submitActiveOrderReleaseApplication', 'submitActiveOrderVersionUpgrade', 'handleCopyLatestSimulationActiveOrder', 'handleCleanupLatestSimulationActiveOrder', 'handleSimulateStage1', 'handleGenerateStage1Forms', 'handleSimulateStage2_5', 'handlePushGeneratedPqcRelease', 'handlePrepareFixedTestOrderData', 'handleRemoveActiveOrder', 'handleTeamLeaderDataCleanup', 'openActiveOrderDialog', 'openAbnormalDialog']
   for (const name of handlers) {
-    const context = { activeOrderTestResetSubmitting: ref(true), handoffReadOnly: ref(false) }
+    const context = {
+      activeOrderTestResetSubmitting: ref(true), handoffReadOnly: ref(false),
+      testModeEnabled: ref(true), computed: getter => ({ get value() { return getter() } })
+    }
     vm.createContext(context)
-    vm.runInContext(ts.transpileModule(extract('requireWritableHandoff') + '\n' + extract(name) + `\nglobalThis.run = ${name}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context)
+    vm.runInContext(ts.transpileModule(extract('requireWritableHandoff') + '\n' + extract('activeOrderTestResetBlocked') + '\n' + extract(name) + `\nglobalThis.run = ${name}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context)
     // No API, dialog or mutable state is supplied: reaching any of them is a failure.
     await context.run({ id: 42 }, 'UP')
   }

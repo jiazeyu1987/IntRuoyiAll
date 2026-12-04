@@ -163,12 +163,12 @@ assert(
     routerHelperSource.includes('meta.hideFooter = true'),
   '排产工单动态路由必须写入 hideFooter 元信息。'
 )
-assert(
-  appViewSource.includes('const shouldShowFooter = computed') &&
-    appViewSource.includes('currentRoute.meta?.hideFooter !== true') &&
-    appViewSource.includes('<Footer v-if="shouldShowFooter" />'),
-  '应用主视图必须按当前路由 hideFooter 控制全局 Footer 是否渲染。'
-)
+// c97ef0f2a removed the global Footer entirely. Preserve the user-visible
+// requirement (no copyright/footer or reserved footer height) in its current form.
+assert.doesNotMatch(appViewSource, /<Footer\b|<footer\b|import\s.*\bFooter\b|app-footer-height|shouldShowFooter/,
+  '应用主视图已全局移除页脚，不能重新渲染页脚或预留页脚高度。')
+assert.match(appViewSource, /<section[\s\S]*?class="[^"]*\bpb-0\b[^"]*"[\s\S]*?<router-view/,
+  '应用主视图必须保留无底部留白的页面容器和真实路由视图。')
 assert.match(
   source,
   /\.schedule-order-pool__tabs\s+:deep\(\.el-tabs__content\)\s*\{[\s\S]*flex:\s*1 1 auto;[\s\S]*min-height:\s*0;[\s\S]*overflow:\s*hidden;/,
