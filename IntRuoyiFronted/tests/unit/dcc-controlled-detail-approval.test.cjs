@@ -107,8 +107,8 @@ test('initial, partial, replacement and repeated same-version applications retai
   assert.ok(groups.every(g => !g.error))
   assert.equal(groups[0].rows.length, 3); assert.equal(groups[1].rows.length, 2)
   assert.equal(groups[2].version, 'A/6')
-  assert.equal(calls.find(call => call.id === 9).context.intent, 'VERSION_HISTORY')
-  assert.equal(calls.some(call => call.context.intent === 'APPROVAL_HISTORY'), false)
+  assert.ok(calls.every(call => call.context === undefined))
+  assert.equal(calls.some(call => call.context?.intent === 'APPROVAL_HISTORY'), false)
   assert.equal(api.filterControlledApprovalGroups(groups, 'A/7', '').length, 2)
   assert.equal(api.filterControlledApprovalGroups(groups, '', 'UPLOAD').length, 1)
   assert.equal(api.filterControlledApprovalGroups(groups, 'A/6', 'REVISION').length, 0)
@@ -236,14 +236,12 @@ test('context changes discard late responses and clear filters and expansion', a
 
 
 
-test('a supplied one-round context does not narrow the separately authorized all-application query', async () => {
+test('all-application metadata reads are independent of body grants', async () => {
   const { file, readers } = historyFixture()
   let received
   const read = readers.rounds
   readers.rounds = async (id, context) => { if (String(id) === String(file.id)) received = context; return read(id, context) }
-  const groups = await api.loadControlledApprovalGroups(file, readers, undefined, {
-    intent: 'APPROVAL_HISTORY', controlledFileId: '10', expectedVersionNo: 'A/7', applicationType: 'REVISION', bpmRound: 'round'
-  })
+  const groups = await api.loadControlledApprovalGroups(file, readers)
   assert.equal(received, undefined)
   assert.equal(groups.filter(group => group.version === 'A/7').length, 2)
 })
@@ -254,7 +252,7 @@ test('authorized approval evidence remains readable when separate APPROVAL_HISTO
   let bodyRequests = 0
   const evidenceRequests = []
   readers.detail = async (id, context) => {
-    if (context.intent === 'APPROVAL_HISTORY') { bodyRequests++; throw new Error('1080000012') }
+    if (context?.intent === 'APPROVAL_HISTORY') { bodyRequests++; throw new Error('1080000012') }
     return detail(id, context)
   }
   readers.evidence = async (id, type, round, context) => {
@@ -268,7 +266,7 @@ test('authorized approval evidence remains readable when separate APPROVAL_HISTO
   assert.equal(evidenceRequests.length, 4)
   assert.ok(evidenceRequests.every(request => request.context?.intent !== 'APPROVAL_HISTORY'))
   assert.equal(evidenceRequests.find(request => request.id === 10).context, undefined)
-  assert.equal(evidenceRequests.find(request => request.id === 9).context.intent, 'VERSION_HISTORY')
+  assert.ok(evidenceRequests.every(request => request.context === undefined))
   assert.ok(groups.every(group => !group.error))
   assert.ok(groups.every(group => group.rows.some(row => row.details.includes('指派会签人：李四'))))
 })
@@ -285,4 +283,51 @@ test('loading and failure hide empty table, successful empty and populated reads
   refs[2].value = ''; assert.equal(table().props.data.length, 0)
   refs[0].value = [{ key: 'one', rows: [], version: 'A/1', applicationLabel: '新建' }]
   assert.equal(table().props.data.length, 1)
+})
+
+
+test('rejected same-version application reads detail, mapping and evidence without a body grant', async () => {
+  const { file, files, readers } = historyFixture()
+  Object.assign(files[9], { versionNo: file.versionNo, status: 'REJECTED', publishedFileId: null })
+  file.versionHistory[0].versionNo = file.versionNo
+  const requests = []
+  for (const method of ['detail', 'rounds', 'evidence']) {
+    const read = readers[method]
+    readers[method] = async (...args) => {
+      requests.push({ method, args })
+      assert.equal(args.length, method === 'evidence' ? 3 : 1)
+      return read(...args)
+    }
+  }
+  const groups = await api.loadControlledApprovalGroups(file, readers)
+  const rejected = groups.find(group => group.key.includes('initial'))
+  assert.equal(rejected.applicationLabel, '初始上传')
+  assert.equal(rejected.error, '')
+  assert.ok(rejected.rows.some(row => row.item === '提交申请'))
+  assert.ok(rejected.rows.some(row => row.key === 'TASK:initial'))
+  assert.deepEqual(requests.filter(r => r.args[0] === 9).map(r => r.method), ['detail', 'rounds', 'evidence'])
+})
+
+test('same-version application ordinals follow submission time and omit unknown chronology', () => {
+  const refs = []
+  const component = compilePanel({ vue: { ...vue, ref(v) { const r = vue.ref(v); refs.push(r); return r },
+    watch() {}, onBeforeUnmount() {}, resolveComponent: name => ({ name }), resolveDirective: () => ({}), withDirectives: node => node } })
+  const { file } = fixture(), props = vue.reactive({ file, contextError: '' })
+  const render = component.setup(props, { expose() {} })
+  refs[0].value = [
+    { key: 'approved', version: 'A/1', submittedAt: '2026-11-23 10:29:50', rows: [] },
+    { key: 'rejected', version: 'A/1', submittedAt: '2026-11-23 09:59:37', rows: [] }
+  ]
+  function collect(nodes) { return nodes.flatMap(n => [n, ...(Array.isArray(n?.children) ? collect(n.children) : [])]) }
+  const ordinal = key => {
+    const table = render(props, []).children[0].children.find(n => n.type?.name === 'el-table')
+    return collect(table.children.default()[0].children.default({ row: table.props.data.find(row => row.key === key) }))
+      .find(n => n.type === 'span' && n.props?.class === 'approval-secondary')?.children
+  }
+  assert.equal(ordinal('rejected'), '本版本第 1 次申请')
+  assert.equal(ordinal('approved'), '本版本第 2 次申请')
+  refs[3].value = 'A/1'
+  assert.equal(ordinal('approved'), '本版本第 2 次申请')
+  refs[0].value[1].submittedAt = undefined
+  assert.equal(ordinal('approved'), undefined)
 })

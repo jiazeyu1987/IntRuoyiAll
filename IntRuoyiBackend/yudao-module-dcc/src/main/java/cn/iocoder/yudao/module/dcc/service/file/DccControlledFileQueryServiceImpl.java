@@ -1674,7 +1674,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             detailAuthorizationGuard.requireApplicationHistoryRead(userId, file, context);
         } else if (context != null) {
             detailAuthorizationGuard.requireBodyRead(userId, file, context);
-        } else if (userId == null || !canAccessDetail(userId, file)) {
+        } else if (userId == null || !canReadDetail(userId, file)) {
             throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         }
     }

@@ -557,7 +557,7 @@ public class DccControlledFileController {
 
     @GetMapping("/{id:\\d+}/application-evidence")
     @Operation(summary = "Read immutable application attributes and signatures for one formal BPM round")
-    @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:query','dcc:controlled-file:review','dcc:controlled-file:approve')")
+    @PreAuthorize("isAuthenticated()")
     public CommonResult<DccControlledFileApplicationEvidence> getApplicationEvidence(
             @PathVariable("id") Long id, @RequestParam("applicationType") String applicationType,
             @RequestParam("bpmRound") String bpmRound, HttpServletRequest request) {
@@ -568,7 +568,7 @@ public class DccControlledFileController {
     }
 
     @GetMapping("/{id:\\d+}/application-rounds")
-    @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:query','dcc:controlled-file:review','dcc:controlled-file:approve')")
+    @PreAuthorize("isAuthenticated()")
     public CommonResult<List<cn.iocoder.yudao.module.dcc.service.file.DccApplicationRoundSummary>> listApplicationRounds(
             @PathVariable("id") Long id, HttpServletRequest request) {
         var context = request.getParameterValues("bodyReadContext") == null
