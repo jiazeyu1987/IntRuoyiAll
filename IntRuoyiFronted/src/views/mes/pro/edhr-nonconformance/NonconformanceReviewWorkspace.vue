@@ -43,7 +43,7 @@
         <el-form v-if="editable" label-position="top" :disabled="busy" class="ncr-workspace__form" @submit.prevent>
           <section class="ncr-workspace__card">
             <div class="ncr-workspace__section-heading">
-              <h3>评审材料 <span class="ncr-workspace__hint">（选填）</span></h3>
+              <h3>评审材料 </h3>
               <span class="ncr-workspace__hint">已上传 {{ materials.length }} / 5 份</span>
             </div>
             <el-form-item :error="errors.materials" data-edhr-ncr-review-material>

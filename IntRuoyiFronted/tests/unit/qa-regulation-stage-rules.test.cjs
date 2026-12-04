@@ -16,8 +16,7 @@ const code = ts.transpileModule(statements.map(s => s.getText(ast)).join('\n') +
 const { buildQaInspectionTypeRules, resolveCommonMemberInspectionRules } = new Function(code)()
 const previousRules = () => [
   { key: 'FIRST', inspectionType: 'FIRST', required: true, fixedQuantity: 13 },
-  { key: 'PATROL_AM', inspectionType: 'PATROL', required: true },
-  { key: 'PATROL_PM', inspectionType: 'PATROL', required: true },
+  { key: 'PATROL', inspectionType: 'PATROL', required: true },
   { key: 'FINAL', inspectionType: 'FINAL', required: false, notApplicableReason: '过程已覆盖' }
 ]
 
@@ -39,7 +38,7 @@ test('common regulation draft editing uses the same stage definitions and explic
   assert.deepEqual(rules.map(r => r.key), ['FIRST', 'PATROL', 'FINAL'])
   assert.equal(rules[2].required, true)
   assert.equal(rules[2].notApplicableReason, undefined)
-  assert.equal(member.inspectionTypeRules[3].required, false)
+  assert.equal(member.inspectionTypeRules[2].required, false)
 })
 
 test('missing final applicability cannot silently produce a publishable draft', () => {
@@ -71,4 +70,25 @@ test('common regulation numbering excludes retired and draft versions as well as
   assert.deepEqual(calls, [65])
   await assert.rejects(() => nextVersion({ commonDccProjectCodeId: 44, commonRegulationId: 66,
     versionNo: 'A/1', commonRegulationName: '大中包装' }), /缺少正式版本记录/)
+})
+
+
+test('editing bindings preserves every existing rule field and ordering', () => {
+  const input = ['PATROL', 'FIRST', 'FINAL'].map((key, i) => ({
+    key, inspectionType: key, label: key, roundLabel: '', taskRule: i === 1 ? 'custom' : '',
+    releaseGate: '', required: false, fixedQuantity: i + 1, notApplicableReason: 'original'
+  }))
+  const original = structuredClone(input)
+  const result = buildQaInspectionTypeRules(input)
+  assert.deepEqual(result, original)
+  result[0].taskRule = 'changed'
+  assert.deepEqual(input, original)
+})
+
+
+test('legacy four-rule content is never silently rewritten on read', () => {
+ const input = [...previousRules()]; input.splice(1, 1,
+   {key: 'PATROL_AM', inspectionType: 'PATROL', required: true, taskRule: 'AM'},
+   {key: 'PATROL_PM', inspectionType: 'PATROL', required: false, taskRule: 'PM'})
+ assert.deepEqual(buildQaInspectionTypeRules(input), input)
 })

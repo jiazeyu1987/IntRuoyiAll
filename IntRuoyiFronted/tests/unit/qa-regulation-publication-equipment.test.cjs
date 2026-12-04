@@ -44,7 +44,7 @@ test('published version read failure is exposed and clears stale data and loadin
 })
 function equipmentHarness() {
   const calls = [], row = { itemName: '尺寸', itemCode: 'I1', inspectionTool: '卡尺', equipmentOptions: [] }
-  const context = { needsEquipment, qaEquipmentBaseline: new Map(), qaEquipmentDirtyRows: new Set(), qaMachineryOptions: ref([{ id: 1, code: 'E1', name: '卡尺' }]), qaRegulationItems: ref([row]), qaCurrentConfigurationLoading: ref(false), selectedQaRegulationVersionStatus: ref('DRAFT'), selectedQaRegulationVersionId: ref(2), qaCurrentPublishedVersion: ref(), qaEquipmentAutoSaving: ref(false), qaRegulationSaving: ref(false), qaRegulationPublishing: ref(false), canEditCommonRegulationBindings: ref(true), qaRegulationDraft: { dccProjectCodeId: 10 }, resolveDccProjectId: String, resolvePositiveId: Number, resolveRequiredText: s => s, resolveDccProjectCodeErrorMessage: e => e.message, ElMessage: { success() {}, error() {}, warning() {} }, toQaEquipmentOptions: saved => saved.equipmentGroups.map(g => ({ equipmentId: g.equipmentId, equipmentNumber: g.equipmentNumbers[0].equipmentNumber })), QcTemplateApi: { savePqcItemEquipmentConfigBatch: async payload => { calls.push(structuredClone(payload)); return payload } } }
+  const context = { loadedQaVersionId: ref(2), needsEquipment, qaEquipmentBaseline: new Map(), qaEquipmentDirtyRows: new Set(), qaMachineryOptions: ref([{ id: 1, code: 'E1', name: '卡尺' }]), qaRegulationItems: ref([row]), qaCurrentConfigurationLoading: ref(false), selectedQaRegulationVersionStatus: ref('DRAFT'), selectedQaRegulationVersionId: ref(2), qaCurrentPublishedVersion: ref(), qaEquipmentAutoSaving: ref(false), qaRegulationSaving: ref(false), qaRegulationPublishing: ref(false), canEditCommonRegulationBindings: ref(true), qaRegulationDraft: { dccProjectCodeId: 10 }, resolveDccProjectId: String, resolvePositiveId: Number, resolveRequiredText: s => s, resolveDccProjectCodeErrorMessage: e => e.message, ElMessage: { success() {}, error() {}, warning() {} }, toQaEquipmentOptions: saved => saved.equipmentGroups.map(g => ({ equipmentId: g.equipmentId, equipmentNumber: g.equipmentNumbers[0].equipmentNumber })), QcTemplateApi: { savePqcItemEquipmentConfigBatch: async payload => { calls.push(structuredClone(payload)); return payload } } }
   const names = ['resolvePositiveId', 'resolveRequiredText', 'rememberQaEquipmentBaseline', 'discardQaItemEquipment', 'getQaItemNameGroup', 'applyQaEquipmentOptionsToItemNameGroup', 'addQaItemEquipment', 'removeQaItemEquipment', 'handleQaItemEquipmentChange', 'saveQaItemEquipment']
   return { row, context, calls, ...extract(names, context) }
 }
@@ -112,4 +112,17 @@ test('failed blank equipment save can be discarded including original unbound re
   assert.equal(h.row.equipmentUnboundReason, '原规程未要求设备')
   assert.equal(h.context.qaEquipmentDirtyRows.size, 0)
   assert.equal(h.calls.length, 0)
+})
+
+
+test('equipment save carries selected version and rejects missing context', async () => {
+ const h = equipmentHarness()
+ h.addQaItemEquipment(h.row); h.handleQaItemEquipmentChange(h.row, 0, 1)
+ await h.saveQaItemEquipment(h.row)
+ assert.equal(h.calls[0].regulationVersionId, 2)
+ const invalid = equipmentHarness()
+ invalid.addQaItemEquipment(invalid.row); invalid.handleQaItemEquipmentChange(invalid.row, 0, 1)
+ invalid.context.loadedQaVersionId.value = undefined
+ await assert.rejects(() => invalid.saveQaItemEquipment(invalid.row), /版本/)
+ assert.equal(invalid.calls.length, 0)
 })

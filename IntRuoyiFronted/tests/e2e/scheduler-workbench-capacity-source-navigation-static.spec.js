@@ -27,70 +27,10 @@ assert.match(
   'process WIP API contract must expose route version context for exact navigation'
 )
 
-assert.match(
+assert.doesNotMatch(
   workbench,
-  /@click\.stop=["']openProcessWipCapacitySource\(row\)["']/,
-  'capacity cell click must stop row-click and open capacity source'
-)
-
-assert.match(
-  workbench,
-  /const\s+openProcessWipCapacitySource\s*=\s*\(item:\s*MesProScheduleOrderProcessWipVO\)/,
-  'scheduler workbench must implement capacity source navigation handler'
-)
-
-assert.match(
-  workbench,
-  /name:\s*['"]MesProRouteEdit['"][\s\S]*tab:\s*['"]flow['"]/,
-  'capacity source navigation must open the route edit flow page'
-)
-
-assert.match(
-  workbench,
-  /routeProcessId:\s*String\(item\.routeProcessId\)/,
-  'capacity source navigation must target the exact route process'
-)
-
-assert.match(
-  workbench,
-  /routeVersionId:\s*String\(item\.routeVersionId\)[\s\S]*routeVersionNo:\s*item\.routeVersionNo[\s\S]*routeVersionStatus:\s*item\.routeVersionStatus/,
-  'capacity source navigation must open the exact source route version context'
-)
-
-assert.match(
-  workbench,
-  /throw new Error\(['"]缺少路线版本上下文，无法定位班次产能来源['"]\)/,
-  'missing route version context must fail fast before route navigation'
-)
-
-assert.match(
-  workbench,
-  /source:\s*['"]scheduler-workbench-capacity-source['"]/,
-  'capacity source navigation must mark the scheduler workbench as the navigation source'
-)
-
-assert.match(
-  workbench,
-  /item\.capacitySource\s*===\s*['"]MACHINE['"]\)\s*return\s*['"]resource['"]/,
-  'machine capacity source must focus resource fields'
-)
-
-assert.match(
-  workbench,
-  /item\.capacitySource\s*===\s*['"]WORKER['"]\)\s*return\s*['"]resource['"]/,
-  'worker capacity source must focus resource fields'
-)
-
-assert.match(
-  workbench,
-  /item\.capacitySource\s*===\s*['"]MANUAL_OVERRIDE['"]\)\s*return\s*['"]schedule['"]/,
-  'manual override capacity source must focus schedule strategy fields'
-)
-
-assert.match(
-  workbench,
-  /ElMessage\.error\(['"]缺少路线或路线工序标识，无法定位班次产能来源['"]\)/,
-  'missing route identifiers must fail fast with a visible error'
+  /scheduler-workbench__capacity-source-link|openProcessWipCapacitySource/,
+  '工序列表不再显示来源入口，也不保留对应的无用跳转代码。'
 )
 
 assert.match(

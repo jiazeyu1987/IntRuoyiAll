@@ -51,7 +51,7 @@ public final class MesProEdhrTraceSearchSql {
         if (StrUtil.isNotBlank(request.getTraceEquipment())) {
             query.apply(equipment(), request.getTraceEquipment().trim());
         }
-        if (StrUtil.isNotBlank(request.getTraceMaterial()) || StrUtil.isNotBlank(request.getTraceMaterialLot())) {
+        if (StrUtil.isNotBlank(request.getTraceMaterial()) || StrUtil.isNotBlank(request.getTraceMaterialLot()) || StrUtil.isNotBlank(request.getExactMaterialLot())) {
             List<Object> args = new ArrayList<>();
             String material = null;
             String lot = null;
@@ -63,7 +63,12 @@ public final class MesProEdhrTraceSearchSql {
                 lot = "{" + args.size() + "}";
                 args.add(request.getTraceMaterialLot().trim());
             }
-            query.apply(material(material, lot), args.toArray());
+            String exactLot = null;
+            if (StrUtil.isNotBlank(request.getExactMaterialLot())) {
+                exactLot = "{" + args.size() + "}";
+                args.add(request.getExactMaterialLot().trim());
+            }
+            query.apply(material(material, lot, exactLot), args.toArray());
         }
         if (request.getTraceBusinessTime() != null) {
             var from = request.getTraceBusinessTime()[0];
@@ -144,10 +149,11 @@ public final class MesProEdhrTraceSearchSql {
                 + contains("d.selected_equipment_number", "{0}") + ")";
     }
 
-    private String material(String material, String lot) {
+    private String material(String material, String lot, String exactLot) {
         List<String> conditions = new ArrayList<>();
         if (material != null) conditions.add("(" + contains("m.material_name", material) + " OR " + contains("m.material_number", material) + ")");
         if (lot != null) conditions.add(contains("m.lot_number", lot));
+        if (exactLot != null) conditions.add("m.lot_number=" + exactLot);
         String predicate = String.join(" AND ", conditions);
         return "(" + live("JOIN " + P + "active_order_pick_list_binding k ON " + liveOwner("k")
                 + " AND k.binding_status='BOUND' JOIN " + P + "active_order_pick_list_binding_item m ON " + owned("m") + " AND m.binding_id=k.id", predicate)

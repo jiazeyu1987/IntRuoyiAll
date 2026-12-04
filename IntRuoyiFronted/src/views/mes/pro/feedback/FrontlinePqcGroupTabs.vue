@@ -1,0 +1,44 @@
+<template>
+  <div class="pqc-group-tabs" data-pqc-inspection-group-tabs>
+    <div class="pqc-group-tabs__list" role="tablist" aria-label="检验分组">
+      <div v-for="group in groups" :key="group.groupNo" class="pqc-group-tabs__item" :class="{ active: selectedGroupNo === group.groupNo }">
+        <button
+          type="button" role="tab" :aria-selected="selectedGroupNo === group.groupNo"
+          :data-pqc-inspection-group="group.groupNo" :disabled="disabled" @click="emit('select', group.groupNo)">
+          第 {{ group.groupNo }} 组
+        </button>
+        <button
+          type="button" class="pqc-group-tabs__delete" :disabled="disabled || group.hasSubmission"
+          :aria-label="`删除第 ${group.groupNo} 组`"
+          :title="group.hasSubmission ? '已有提交记录，不能删除' : '删除此组及其未提交的填写内容'"
+          @click="emit('delete', group.groupNo)">×</button>
+      </div>
+    </div>
+    <button type="button" class="pqc-group-tabs__add" aria-label="新增检验组" :disabled="disabled" @click="emit('create')">＋</button>
+  </div>
+</template>
+
+<script setup lang="ts">
+defineProps<{
+  groups: { groupNo: number; hasSubmission: boolean }[]
+  selectedGroupNo?: number
+  disabled: boolean
+}>()
+const emit = defineEmits<{
+  (event: 'select', groupNo: number): void
+  (event: 'delete', groupNo: number): void
+  (event: 'create'): void
+}>()
+</script>
+
+<style scoped lang="scss">
+.pqc-group-tabs { display: flex; gap: 12px; min-width: 0; }
+.pqc-group-tabs__list { display: flex; gap: 10px; flex: 1; overflow-x: auto; min-width: 0; padding: 4px; }
+.pqc-group-tabs__item { display: flex; flex-shrink: 0; border: 2px solid var(--frontline-line); border-radius: 12px; background: #f8faf8; }
+.pqc-group-tabs button { min-height: 52px; border: 0; background: transparent; color: var(--frontline-ink); font: inherit; font-size: 24px; cursor: pointer; border-radius: 10px; padding: 4px 14px; }
+.pqc-group-tabs__item.active { background: var(--frontline-dark); border-color: var(--frontline-dark); button { color: #fff; } }
+.pqc-group-tabs .pqc-group-tabs__delete { font-size: 28px; padding: 4px 10px; }
+.pqc-group-tabs .pqc-group-tabs__add { flex-shrink: 0; border: 2px solid var(--frontline-line); margin: 4px 0; width: 56px; padding: 0; font-size: 30px; }
+.pqc-group-tabs button:disabled { opacity: 0.45; cursor: not-allowed; }
+.pqc-group-tabs button:focus-visible { outline: 4px solid #86c8ad; outline-offset: 2px; }
+</style>

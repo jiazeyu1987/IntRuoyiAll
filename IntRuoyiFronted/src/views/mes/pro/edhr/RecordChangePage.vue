@@ -371,7 +371,7 @@ const openDecision = (row: EdhrRecordChangeRespVO, mode: 'submit' | 'approve' | 
 }
 const performAction = async (draft: boolean) => {
   if (actionLoading.value) return
-  if (!actionForm.password.trim()) { actionError.value = '请输入本人签名凭据（PIN 码或密码）。'; return }
+  if (!actionForm.password.trim()) { actionError.value = '请输入本人签名凭据。'; return }
   if (!draft && actionMode.value !== 'approve' && !actionForm.approverUserId) { actionError.value = '请选择本次变更审批人。'; return }
   if (actionMode.value === 'request' && (!parsePositiveRouteQueryId(actionForm.batchExecutionId) || !actionForm.reasonCategory.trim() || !actionForm.reasonText.trim() || (actionForm.targetScope === 'EXECUTION' && !parsePositiveRouteQueryId(actionForm.executionId)))) {
     actionError.value = '请填写完整的变更对象与变更原因。'; return

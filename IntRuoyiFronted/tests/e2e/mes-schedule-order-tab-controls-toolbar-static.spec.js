@@ -84,7 +84,7 @@ assert.match(
 )
 assert.match(
   admissionActionsSource,
-  /<template #actions>[\s\S]*schedule-order-pool__admission-actions[\s\S]*选中工单加入排产工单池[\s\S]*UserTableColumnSettings/,
+  /<template #actions>[\s\S]*schedule-order-pool__admission-actions[\s\S]*加入[\s\S]*UserTableColumnSettings/,
   '同步工单页签工具栏必须包含入池和显示字段。'
 )
 for (const forbidden of ['schedule-order-pool__admission-summary', '可入池', '警告', '阻断']) {

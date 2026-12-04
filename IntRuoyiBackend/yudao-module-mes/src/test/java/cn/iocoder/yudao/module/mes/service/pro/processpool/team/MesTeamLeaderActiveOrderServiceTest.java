@@ -1072,7 +1072,7 @@ class MesTeamLeaderActiveOrderServiceTest {
         stubWorkOrderExists(confirmedWorkOrder());
         stubFormalRouteQaContext(1001L, 448L, activeRouteSnapshotJson(2),
                 publishedRegulation(9902L, 928609L, 6001L));
-        when(activeOrderMapper.selectLastByLeaderForUpdate(3001L))
+        when(activeOrderMapper.selectFirstByLeaderForUpdate(3001L))
                 .thenReturn(MesProcessPoolActiveOrderDO.builder().id(8000L).sortOrder(40L).build());
         stubSuccessfulActiveOrderInsert();
 
@@ -1099,7 +1099,7 @@ class MesTeamLeaderActiveOrderServiceTest {
         assertEquals(new BigDecimal("200"), activeOrder.getErpFixedQuantitySnapshot());
         assertEquals("ACTIVE", activeOrder.getActiveStatus());
         assertEquals("ACTIVE", activeOrder.getBusinessStatus());
-        assertEquals(41L, activeOrder.getSortOrder());
+        assertEquals(39L, activeOrder.getSortOrder());
         assertEquals(0, activeOrder.getVersion());
         assertNotNull(activeOrder.getJoinedAt());
         @SuppressWarnings("unchecked")
@@ -1247,7 +1247,7 @@ class MesTeamLeaderActiveOrderServiceTest {
         stubWorkOrderExists(confirmedWorkOrder());
         stubFormalRouteQaContext(1001L, 448L, activeRouteSnapshotJson(2),
                 publishedRegulation(9902L, 928609L, 6001L));
-        when(activeOrderMapper.selectLastByLeaderForUpdate(3001L))
+        when(activeOrderMapper.selectFirstByLeaderForUpdate(3001L))
                 .thenReturn(MesProcessPoolActiveOrderDO.builder().id(8000L).sortOrder(40L).build());
         stubSuccessfulActiveOrderInsert();
 

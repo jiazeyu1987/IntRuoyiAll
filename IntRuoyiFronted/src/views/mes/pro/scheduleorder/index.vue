@@ -544,7 +544,7 @@
                     :disabled="selectedWorkOrderDeleting"
                     @click="submitWorkOrderAdmission"
                   >
-                    <Icon icon="ep:check" class="mr-5px" /> 选中工单加入排产工单池
+                    <Icon icon="ep:check" class="mr-5px" /> 加入
                   </el-button>
                   <el-button
                     v-if="hasErpWorkOrderCleanupPermission"
@@ -554,7 +554,7 @@
                     :disabled="selectedWorkOrders.length === 0 || workOrderAdmissionSaving || erpWorkOrderCleanupDeleting"
                     @click="deleteSelectedWorkOrders"
                   >
-                    <Icon icon="ep:delete" class="mr-5px" /> 删除选中工单
+                    <Icon icon="ep:delete" class="mr-5px" /> 删除
                   </el-button>
                   <el-button
                     v-if="hasErpWorkOrderCleanupPermission"
@@ -563,7 +563,7 @@
                     :disabled="erpWorkOrderCleanupDeleting || selectedWorkOrderDeleting"
                     @click="openErpCleanupPreview"
                   >
-                    <Icon icon="ep:delete" class="mr-5px" /> {{ erpWorkOrderCleanupAnalyzing ? '查看预检进度' : erpWorkOrderCleanupPreview || erpWorkOrderCleanupError ? '查看 ERP 预检结果' : '清理 ERP 不存在工单' }}
+                    <Icon icon="ep:delete" class="mr-5px" /> 清理
                   </el-button>
                   <UserTableColumnSettings
                     class="schedule-order-pool__tab-column-settings"
@@ -588,7 +588,6 @@
                     border
                     :stripe="true"
                     :show-overflow-tooltip="true"
-                    :cell-class-name="getAdmissionCellClassName"
                     row-key="workOrderId"
                     :height="scheduleOrderTableHeight"
                     style="width: 100%"
@@ -4083,19 +4082,6 @@ const submitRouteBinding = async () => {
   }
 }
 
-const getAdmissionCellClassName = ({ column }: { column: { property?: string } }) => {
-  const wrapColumns = new Set([
-    'workOrderCode',
-    'productCode',
-    'productName',
-    'productSpecification',
-    'message'
-  ])
-  return wrapColumns.has(column.property || '')
-    ? 'schedule-order-pool__admission-table__cell--wrap'
-    : ''
-}
-
 const openErpCleanupPreview = () => {
   erpWorkOrderCleanupDialogVisible.value = true
   if (!erpWorkOrderCleanupAnalyzing.value && !erpWorkOrderCleanupPreview.value && !erpWorkOrderCleanupError.value) {
@@ -5814,8 +5800,14 @@ const mainListColumnFilters: ListColumnFilterDefinition[] = [
 }
 
 .schedule-order-pool__admission-message-cell {
-  align-items: flex-start;
-  flex-wrap: wrap;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.schedule-order-pool__admission-message-cell :deep(.el-tag) {
+  margin-right: 6px;
 }
 
 .schedule-order-pool__trace-dialog {
@@ -6006,26 +5998,22 @@ const mainListColumnFilters: ListColumnFilterDefinition[] = [
 }
 
 .schedule-order-pool__admission-cell-text {
-  display: inline-block;
+  display: inline;
   min-width: 0;
-  overflow: visible;
-  text-overflow: clip;
-  white-space: normal;
-  word-break: break-all;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   line-height: 18px;
 }
 
 .schedule-order-pool__admission-analysis {
-  display: inline-flex;
-  max-width: 100%;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
+  display: inline;
   line-height: 18px;
   text-align: left;
-  white-space: normal;
-  word-break: break-word;
+  white-space: nowrap;
+}
+
+.schedule-order-pool__admission-analysis :deep(.el-icon) {
+  margin-right: 4px;
+  vertical-align: middle;
 }
 
 .schedule-order-pool__admission-analysis--ready {
@@ -6058,11 +6046,10 @@ const mainListColumnFilters: ListColumnFilterDefinition[] = [
   gap: 8px;
 }
 
-.schedule-order-pool :deep(.schedule-order-pool__admission-table__cell--wrap .cell) {
-  white-space: normal;
-  word-break: break-all;
-  overflow-wrap: anywhere;
-  text-overflow: clip;
+.schedule-order-pool__admission-table :deep(.cell) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   line-height: 18px;
 }
 
@@ -6097,7 +6084,6 @@ const mainListColumnFilters: ListColumnFilterDefinition[] = [
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 16px;
 }
 
 .schedule-order-pool__preflight-summary {

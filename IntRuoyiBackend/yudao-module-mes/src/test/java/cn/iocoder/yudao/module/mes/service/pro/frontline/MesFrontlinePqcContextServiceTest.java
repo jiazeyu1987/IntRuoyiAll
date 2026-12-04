@@ -313,6 +313,7 @@ class MesFrontlinePqcContextServiceTest {
         processPoolEventMapper = mock(MesProProcessPoolEventMapper.class);
         processSnapshotMapper = mock(MesProcessPoolActiveOrderProcessSnapshotMapper.class);
         workOrderMapper = mock(MesProWorkOrderMapper.class);
+        when(workOrderMapper.selectById(WORK_ORDER_ID)).thenReturn(workOrder(WORK_ORDER_ID));
         when(workOrderMapper.selectByIdForUpdate(WORK_ORDER_ID)).thenReturn(workOrder(WORK_ORDER_ID));
         routeMapper = mock(MesProRouteMapper.class);
         routeVersionMapper = mock(MesProRouteVersionMapper.class);
@@ -940,7 +941,7 @@ class MesFrontlinePqcContextServiceTest {
             pending.setInspectionItemPlanJson("{\"ID-001\":2}");
         }
         when(pqcTaskMapper.selectByIdForUpdate(pqcTaskId)).thenReturn(pending);
-        if ("PATROL".equals(inspectionType)) when(pqcTaskMapper.updateById(any(MesPqcInspectionTaskDO.class))).thenReturn(1);
+        when(pqcTaskMapper.updateById(any(MesPqcInspectionTaskDO.class))).thenReturn(1);
         when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder);
         when(processSnapshotMapper.selectByActiveOrderAndProcess(ACTIVE_ORDER_ID, 30001L, 40001L))
                 .thenReturn(processSnapshot(30001L, 40001L));
@@ -976,7 +977,8 @@ class MesFrontlinePqcContextServiceTest {
         when(dccProjectCodeMapper.selectById(DCC_PROJECT_ID)).thenReturn(DccProjectCodeDO.builder()
                 .id(DCC_PROJECT_ID).build());
         when(regulationItemMapper.selectListByVersionId(REGULATION_VERSION_ID))
-                .thenReturn(List.of(publishedItem(inspectionType)));
+                .thenReturn("PATROL".equals(inspectionType) ? List.of(publishedItem(inspectionType))
+                        : List.of(publishedItem(inspectionType), publishedItem("PATROL")));
         when(pqcTaskMapper.updateSubmittedIfPending(anyLong(), any(), anyString(), anyString(), anyString()))
                 .thenReturn(1);
         when(signatureService.recordPqcSubmitSignature(actualEmployeeId, pqcTaskId,
@@ -1184,6 +1186,7 @@ class MesFrontlinePqcContextServiceTest {
         long signatureId = 9301L;
         LocalDateTime submitTime = LocalDateTime.of(2026, 8, 19, 15, 30);
         when(pqcTaskMapper.selectByIdForUpdate(pqcTaskId)).thenReturn(pendingTask(pqcTaskId));
+        when(pqcTaskMapper.updateById(any(MesPqcInspectionTaskDO.class))).thenReturn(1);
         when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(
                 activeOrder(ACTIVE_ORDER_ID, WORK_ORDER_ID, submitTime));
         when(processSnapshotMapper.selectByActiveOrderAndProcess(ACTIVE_ORDER_ID, 30001L, 40001L))
@@ -1204,7 +1207,7 @@ class MesFrontlinePqcContextServiceTest {
         when(dccProjectCodeMapper.selectById(DCC_PROJECT_ID)).thenReturn(
                 DccProjectCodeDO.builder().id(DCC_PROJECT_ID).build());
         when(regulationItemMapper.selectListByVersionId(REGULATION_VERSION_ID))
-                .thenReturn(List.of(publishedItem("FIRST")));
+                .thenReturn(List.of(publishedItem("FIRST"), publishedItem("PATROL")));
         when(pqcTaskMapper.updateSubmittedIfPending(anyLong(), any(), anyString(), anyString(), anyString()))
                 .thenReturn(1);
         when(signatureService.recordPqcSubmitSignature(actualEmployeeId, pqcTaskId,
@@ -1359,15 +1362,17 @@ class MesFrontlinePqcContextServiceTest {
                 .shiftCode("FIRST").roundNo(1).plannedInspectionQuantity(5).taskStatus(status).build();
     }
 
-    @Test
-    void listProcessesByActiveOrderIdUsesLockedQaSnapshotAndDedicatedProjection() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {100, 10030})
+    void listProcessesByActiveOrderIdUsesLockedQaSnapshotAndDedicatedProjection(int orderQuantity) {
         MesProcessPoolActiveOrderDO activeOrder = activeOrder(ACTIVE_ORDER_ID, WORK_ORDER_ID,
                 LocalDateTime.of(2026, 8, 12, 8, 0));
         activeOrder.setDccProjectCodeId(DCC_PROJECT_ID);
         activeOrder.setQaRegulationId(REGULATION_ID);
         activeOrder.setQaRegulationVersionId(REGULATION_VERSION_ID);
         when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder);
-        when(workOrderMapper.selectById(WORK_ORDER_ID)).thenReturn(workOrder(WORK_ORDER_ID));
+        when(workOrderMapper.selectById(WORK_ORDER_ID)).thenReturn(
+                workOrder(WORK_ORDER_ID).setQuantity(BigDecimal.valueOf(orderQuantity)));
         when(routeMapper.selectByIdIgnoreDeleted(ROUTE_ID)).thenReturn(route());
         MesQaInspectionRegulationPublishedVersionRespVO.InspectionProcess firstProcess =
                 qaPublishedProcess(QA_PROCESS_ID, "ID-QA-001", "清洗", 1,
@@ -1465,7 +1470,10 @@ class MesFrontlinePqcContextServiceTest {
         assertEquals(LocalDate.of(2026, 8, 12), pendingTask.getBusinessDate());
         assertEquals("FIRST", pendingTask.getShiftCode());
         assertEquals(1, pendingTask.getRoundNo());
-        assertEquals(5, pendingTask.getPlannedInspectionQuantity());
+        assertEquals(orderQuantity == 10030 ? 125 : 8, pendingTask.getPlannedInspectionQuantity());
+        assertEquals((long) orderQuantity, pendingTask.getInspectionTotal());
+        assertEquals(orderQuantity == 10030 ? 125 : 8,
+                pendingTask.getInspectionItems().get(0).getPlannedInspectionQuantity());
         assertEquals("MIXED", result.get(0).getTaskSummary().getState());
         assertEquals(4, result.get(0).getTaskSummary().getTotalCount());
         assertEquals(1, result.get(0).getTaskSummary().getPendingCount());
@@ -1763,6 +1771,7 @@ class MesFrontlinePqcContextServiceTest {
                 .standardText("应合格")
                 .samplingPlanText("全检")
                 .resultType("BOOLEAN")
+                .inspectionLevel("PATROL".equals(inspectionType) ? "I" : null)
                 .firstInspectionQuantity(1)
                 .build();
     }

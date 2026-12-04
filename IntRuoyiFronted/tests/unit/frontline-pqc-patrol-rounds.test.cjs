@@ -52,7 +52,7 @@ function harness(){
   }
   const functions=extract(['getPqcTaskOptions','getBrowsablePqcTaskOptions','getPqcTaskOptionsForInspectionItem','getPqcTaskOptionsByRule',
     'getPqcTaskOptionForRule','getSelectedPqcTaskOption','getPqcTaskDraftKey','createPqcTaskDraftState',
-    'getPqcTaskDraft','persistCurrentPqcTaskDraft','applyPqcTaskOptionToDraft','applyPqcTaskOptionToSelectedProcess',
+    'getPqcTaskDraft','persistCurrentPqcTaskDraft','hydrateReturnedPqcTask','applyPqcTaskOptionToDraft','applyPqcTaskOptionToSelectedProcess',
     'selectPqcInspectionRule','selectPqcPatrolRound','getPqcItemSelectionKey'],dependencies)
   return {...dependencies,...functions,tasks,process}
 }

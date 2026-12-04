@@ -152,7 +152,7 @@
           >更正原因<textarea v-model="reason" maxlength="500" aria-label="更正原因"></textarea>
         </label>
         <label
-          >本人签名凭据（PIN 码或密码）<SignatureCredentialInput
+          >本人签名凭据<SignatureCredentialInput
             v-model="password"
         /></label>
       </fieldset>
@@ -391,7 +391,7 @@ const resubmit = async () => {
     return
   }
   if (!reason.value.trim() || !password.value) {
-    errorText.value = '请填写更正原因和本人签名凭据（PIN 码或密码）'
+    errorText.value = '请填写更正原因和本人签名凭据'
     password.value = ''
     return
   }

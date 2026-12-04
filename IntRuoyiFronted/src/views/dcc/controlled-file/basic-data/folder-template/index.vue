@@ -4,7 +4,6 @@
       <el-button v-hasPermi="['dcc:project-code:update']" type="primary" :disabled="loading || !!error" @click="editor?.open()">
         <Icon icon="ep:plus" class="mr-5px" />新增模板
       </el-button>
-      <el-button :loading="loading" @click="loadTemplates">刷新</el-button>
     </div>
     <el-alert v-if="error" :title="error" type="error" :closable="false" class="mb-16px" />
     <el-table v-loading="loading" :data="templates" border stripe>
@@ -23,7 +22,6 @@
         </template>
       </el-table-column>
     </el-table>
-    <el-alert title="模板修改用于后续新申请，已有项目目录独立保留；已使用的模板可停用，不能删除。" type="info" :closable="false" class="mt-16px" />
     <FolderTemplateLibraryEditor ref="editor" @saved="loadTemplates" />
   </ContentWrap>
 </template>

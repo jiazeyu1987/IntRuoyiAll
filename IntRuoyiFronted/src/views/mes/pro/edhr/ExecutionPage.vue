@@ -1494,7 +1494,7 @@
             v-model="formReviewSignForm.comment"
             type="textarea"
             :rows="3"
-            placeholder="请输入复核备注（可选）"
+            placeholder="请输入复核备注"
           />
         </el-form-item>
         <el-alert
@@ -1531,7 +1531,7 @@
             v-model="archiveForm.comment"
             type="textarea"
             :rows="3"
-            placeholder="请输入归档说明（可选）"
+            placeholder="请输入归档说明"
           />
         </el-form-item>
         <el-form-item label="重新生成">

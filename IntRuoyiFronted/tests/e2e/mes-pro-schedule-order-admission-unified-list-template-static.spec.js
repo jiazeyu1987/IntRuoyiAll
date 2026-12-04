@@ -75,7 +75,7 @@ assert.doesNotMatch(
 )
 assert.match(
   admissionTemplate,
-  /<template #actions>[\s\S]*选中工单加入排产工单池[\s\S]*UserTableColumnSettings/
+  /<template #actions>[\s\S]*加入[\s\S]*UserTableColumnSettings/
 )
 assert.doesNotMatch(
   admissionTemplate,

@@ -732,6 +732,8 @@ async function loadResources() {
     if (!page.list.length) throw new Error('设备台账分页不完整')
   }
   if (current) {
+    if (!Number.isSafeInteger(Number(current.publishedVersionId)) || Number(current.publishedVersionId) <= 0)
+      throw new Error('检验规程版本 ID 无效')
     await Promise.all(
       current.processes
         .flatMap((p) => p.items)
@@ -741,7 +743,8 @@ async function loadResources() {
             current.processes
               .flatMap((p) => p.items)
               .filter((i) => i.itemName === item.itemName)
-              .map((i) => i.itemCode)
+              .map((i) => i.itemCode),
+            current.publishedVersionId
           )
           item.equipmentOptions = config.equipmentGroups
             .filter((g) => g.enabled !== false)

@@ -1209,14 +1209,14 @@ const submitImportedVersionApproval = (
   }
   const upgradeSubject = `${subjectName}升版`
   if (result.versionStatus === 'APPROVED') {
-    return `，${upgradeSubject} ${result.versionNo || result.batchRecordVersionId} 已生效（${resolveVersionStatusText(result.versionStatus)}）`
+    return `，${upgradeSubject} ${result.versionNo || result.batchRecordVersionId} 已生效`
   }
   if (result.versionStatus !== 'PENDING_APPROVAL') {
     throw new Error(
       `${upgradeSubject}导入未自动提交升版审批，当前状态为 ${resolveVersionStatusText(result.versionStatus)}。`
     )
   }
-  return `，已自动提交升版审批 ${result.versionNo || result.batchRecordVersionId}（${resolveVersionStatusText(result.versionStatus)}）`
+  return `，已自动提交升版审批 ${result.versionNo || result.batchRecordVersionId}`
 }
 
 const resolveWordImportRouteKey = (fileName: string) => {

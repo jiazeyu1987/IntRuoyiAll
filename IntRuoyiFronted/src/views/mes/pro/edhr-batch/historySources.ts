@@ -16,6 +16,8 @@ export interface HistoryRow {
   workOrderCode?: string
   batchCode?: string
   productName?: string
+  materialSpecification?: string
+  orderQuantity?: string | number
   startedAt?: string | number
   pqcReleasedAt?: string | number
   releaseApprovedAt?: string | number
@@ -25,6 +27,10 @@ export interface HistoryFilters {
   workOrderCode?: string
   batchCode?: string
   productName?: string
+  materialSpecification?: string
+  orderQuantity?: string | number
+  exactBatchCode?: string
+  exactMaterialLot?: string
   releaseApprovedTime?: string[]
   tracePerson?: string
   traceEquipment?: string
@@ -49,6 +55,10 @@ export function buildHistorySources(
           releasedOnly: filters.releaseApprovedTime?.length ? true : undefined,
           workOrderCode: filters.workOrderCode?.trim() || undefined,
           productName: filters.productName?.trim() || undefined,
+          materialSpecification: filters.materialSpecification?.trim() || undefined,
+          orderQuantity: filters.orderQuantity === '' ? undefined : filters.orderQuantity,
+          exactBatchCode: filters.exactBatchCode?.trim() || undefined,
+          exactMaterialLot: filters.exactMaterialLot?.trim() || undefined,
           batchCode: filters.batchCode?.trim() || undefined,
           releaseApprovedTime: filters.releaseApprovedTime?.map((value, index) =>
             /^\d{4}-\d{2}-\d{2}$/.test(value)

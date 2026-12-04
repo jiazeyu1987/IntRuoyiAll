@@ -834,7 +834,7 @@ const handleDispose = async (disposition: EdhrNonconformanceReviewDisposition) =
     !disposeForm.reviewOpinion.trim() ||
     !disposeForm.signaturePassword.trim()
   ) {
-    message.error('评审意见和电子签名凭据（PIN 码或密码）均不能为空。')
+    message.error('评审意见和电子签名凭据均不能为空。')
     return
   }
   disposeLoading.value = true

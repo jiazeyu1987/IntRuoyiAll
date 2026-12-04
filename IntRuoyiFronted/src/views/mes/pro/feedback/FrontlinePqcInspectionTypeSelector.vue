@@ -1,11 +1,11 @@
 <template>
-  <div class="pqc-inspection-selector" role="group" aria-label="选择本次检验类型">
+  <div class="pqc-inspection-selector" role="group" aria-label="选择本次检验类型" :inert="busy || undefined">
     <div v-if="tabs.length" class="pqc-inspection-selector__types">
       <div
         v-for="tab in tabs"
         :key="tab.ruleKey"
         class="pqc-inspection-selector__type"
-        :class="{ 'is-patrol': tab.type === 'PATROL' }"
+        :class="{ 'is-patrol': tab.type === 'PATROL' && (!grouped || patrolRounds.length > 1) }"
       >
         <button
           type="button"
@@ -24,17 +24,16 @@
           </span>
         </button>
         <button
-          v-if="tab.type === 'PATROL'"
+          v-if="tab.type === 'PATROL' && (!grouped || patrolRounds.length > 1)"
           type="button"
           class="pqc-inspection-selector__add"
           data-pqc-patrol-options
           aria-label="切换或新建巡检轮次"
           :disabled="disabled"
-          @click="patrolDialog?.showModal()"
-        >+</button>
+          @click="!disabled && !busy && patrolDialog?.showModal()"
+        >{{ grouped ? '轮次' : '+' }}</button>
       </div>
     </div>
-    <p v-else class="pqc-inspection-selector__empty">当前没有可选择的检验任务</p>
     <dialog
       ref="patrolDialog"
       class="pqc-inspection-selector__dialog"
@@ -65,7 +64,7 @@ type="button" class="pqc-inspection-selector__round-select" :data-pqc-patrol-rou
             </span>
             <time class="pqc-inspection-selector__created-time">{{ formatDateTimeValue(round.createTime, '新建时间缺失') }}</time>
           </button>
-          <div class="pqc-inspection-selector__round-actions">
+          <div v-if="!grouped" class="pqc-inspection-selector__round-actions">
             <button
 v-if="round.cancelled" type="button" :disabled="disabled"
               :aria-label="`恢复第 ${round.roundNo} 轮`" @click="roundAction('restore-round', round.roundNo)">恢复</button>
@@ -78,7 +77,7 @@ v-else-if="round.pendingCount < round.totalCount" type="button" :disabled="disab
           </div>
         </article>
       </div>
-      <footer>
+      <footer v-if="!grouped">
         <button
 v-if="currentTask?.inspectionType === 'PATROL'" type="button" :disabled="disabled"
           @click="patrolDialog?.close(); emit('move-draft')">移动</button>
@@ -114,6 +113,8 @@ const props = defineProps<{
   finalCreated?: boolean
   selectedPatrolRound?: number
   disabled: boolean
+  busy?: boolean
+  grouped?: boolean
 }>()
 const emit = defineEmits<{
   (event: 'select-rule', ruleKey: FrontlinePqcInspectionRuleKey): void
@@ -129,7 +130,7 @@ const patrolDialog = ref<HTMLDialogElement>()
 const displayedPatrolRound = computed(() => props.selectedPatrolRound ??
   Math.max(1, ...props.patrolRounds.filter((round) => !round.cancelled).map((round) => round.roundNo)))
 function selectType(ruleKey: FrontlinePqcInspectionRuleKey) {
-  if (props.disabled) return
+  if (props.disabled || props.busy) return
   if (ruleKey === 'PATROL') {
     if (!props.patrolRounds.length) {
       emit('create-patrol')
@@ -144,7 +145,7 @@ function selectType(ruleKey: FrontlinePqcInspectionRuleKey) {
   else emit('select-rule', ruleKey)
 }
 function roundAction(action: 'cancel-round' | 'restore-round' | 'correct-round', roundNo: number) {
-  if (props.disabled) return
+  if (props.disabled || props.busy) return
   patrolDialog.value?.close()
   if (action === 'cancel-round') emit('cancel-round', roundNo)
   else if (action === 'restore-round') emit('restore-round', roundNo)
@@ -152,7 +153,7 @@ function roundAction(action: 'cancel-round' | 'restore-round' | 'correct-round',
 }
 function selectRound(roundNo: number) {
   if (
-    props.disabled ||
+    props.disabled || props.busy ||
     !props.patrolRounds.some((round) => round.roundNo === roundNo && !round.cancelled)
   )
     return
@@ -160,12 +161,12 @@ function selectRound(roundNo: number) {
   emit('select-round', roundNo)
 }
 function createPatrol() {
-  if (props.disabled) return
+  if (props.disabled || props.busy) return
   patrolDialog.value?.close()
   emit('create-patrol')
 }
 watch(
-  () => props.disabled,
+  () => props.disabled || props.busy,
   (disabled) => {
     if (disabled) patrolDialog.value?.close()
   }
@@ -240,12 +241,6 @@ onBeforeUnmount(() => patrolDialog.value?.close())
     font-size: 14px;
     line-height: 1.3;
   }
-}
-.pqc-inspection-selector__empty {
-  margin: 0;
-  color: var(--frontline-muted);
-  text-align: center;
-  font-size: 20px;
 }
 .pqc-inspection-selector__count {
   margin-left: 6px;

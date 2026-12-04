@@ -60,7 +60,7 @@ test('component renders yellow at 3/8 and green only at 8/8, updating reactively
   })
   const parentFile = path.join(sourceDir, 'FrontlineFixedTemplatePanel.vue')
   const parent = compiler.parse(fs.readFileSync(parentFile, 'utf8'), { filename: parentFile })
-  assert.match(parent.descriptor.template.content, /:processes="allSwitchablePqcProcessOptions"/)
+  assert.match(parent.descriptor.template.content, /:processes="selectedPqcGroupProcesses"/)
   const bindings = compiler.compileScript(parent.descriptor, { id: 'parent' }).bindings
   assert.deepEqual(compiler.compileTemplate({ source: parent.descriptor.template.content, filename: parentFile, id: 'parent', compilerOptions: { bindingMetadata: bindings } }).errors, [])
   const browser = await require('playwright').chromium.launch({ headless: true })

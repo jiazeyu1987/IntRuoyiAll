@@ -219,4 +219,54 @@ class MesPqcItemEquipmentConfigServiceImplTest {
                 List.of("PQC-IDI-001-I017")))
                 .isInstanceOf(cn.iocoder.yudao.framework.common.exception.ServiceException.class);
     }
+    @Test
+    void historicalVersionRejectsEquipmentWritesBeforePersistence() {
+        when(regulationVersionMapper.selectById(9L)).thenReturn(MesQaInspectionRegulationVersionDO.builder()
+                .id(9L).regulationId(1L).lifecycleStatus("RETIRED").build());
+        when(regulationMapper.selectById(1L)).thenReturn(MesQaInspectionRegulationDO.builder()
+                .id(1L).dccProjectCodeId(129L).currentVersionId(10L).build());
+        when(regulationItemMapper.selectListByVersionId(9L)).thenReturn(List.of());
+        var request = new cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.pqc.vo.MesPqcItemEquipmentBatchConfigSaveReqVO();
+        request.setDccProjectCodeId(129L);
+        request.setRegulationVersionId(9L);
+        request.setItemCodes(List.of("OLD"));
+        assertThatThrownBy(() -> service.replaceItemConfigs(request))
+                .hasMessageContaining("historicalVersionReadOnly");
+        org.mockito.Mockito.verifyNoInteractions(configMapper, numberConfigMapper);
+    }
+
+    @Test
+    void explicitPublishedVersionReadsAndWritesOwnCompleteGroupWithoutConsultingDraft() {
+        when(regulationVersionMapper.selectById(303L)).thenReturn(MesQaInspectionRegulationVersionDO.builder()
+                .id(303L).regulationId(1L).lifecycleStatus("PUBLISHED").build());
+        when(regulationMapper.selectById(1L)).thenReturn(MesQaInspectionRegulationDO.builder()
+                .id(1L).dccProjectCodeId(129L).currentVersionId(303L).build());
+        when(regulationItemMapper.selectListByVersionId(303L)).thenReturn(
+                List.of(item(303L, "D8-A", "尺寸"), item(303L, "D8-B", "尺寸")));
+        when(dccProjectCodeMapper.selectList(any(SFunction.class), any(Collection.class))).thenReturn(
+                List.of(DccProjectCodeDO.builder().id(129L).projectName("IDPR").build()));
+        assertThat(service.getItemConfig(129L, 303L, List.of("D8-A", "D8-B"))).isNotNull();
+        var request = new cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.pqc.vo.MesPqcItemEquipmentBatchConfigSaveReqVO();
+        request.setDccProjectCodeId(129L); request.setRegulationVersionId(303L);
+        request.setItemCodes(List.of("D8-A", "D8-B")); request.setItemNameSnapshot("尺寸");
+        request.setEquipmentGroups(List.of());
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(186L);
+        try {
+            assertThat(service.replaceItemConfigs(request)).isNotNull();
+        } finally {
+            cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();
+        }
+        assertThatThrownBy(() -> service.getItemConfig(129L, 303L, List.of("D8-A")))
+                .isInstanceOf(cn.iocoder.yudao.framework.common.exception.ServiceException.class);
+        assertThatThrownBy(() -> service.getItemConfig(130L, 303L, List.of("D8-A", "D8-B")))
+                .isInstanceOf(cn.iocoder.yudao.framework.common.exception.ServiceException.class);
+        verify(configMapper).physicalDeleteByTenantIdAndItemCode(186L, "D8-A");
+        verify(configMapper).physicalDeleteByTenantIdAndItemCode(186L, "D8-B");
+        verify(numberConfigMapper).physicalDeleteByTenantIdAndItemCode(186L, "D8-A");
+        verify(numberConfigMapper).physicalDeleteByTenantIdAndItemCode(186L, "D8-B");
+        verify(configMapper, never()).physicalDeleteByTenantIdAndItemCode(186L, "D7-A");
+        verify(regulationVersionMapper, never()).selectLatestDraftByRegulationId(any());
+        verify(regulationItemMapper, never()).selectListByVersionId(298L);
+    }
+
 }

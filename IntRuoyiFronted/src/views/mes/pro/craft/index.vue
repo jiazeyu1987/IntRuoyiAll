@@ -260,7 +260,7 @@
               v-if="row.valueType === 'BOOLEAN'"
               v-model="row.defaultValue"
               :aria-label="`${row.parameterCode || row.parameterName || '未命名参数'}的默认值`"
-              placeholder="请选择是或否（必填）"
+              placeholder="请选择是或否"
               ><el-option label="是" :value="1" /><el-option label="否" :value="0"
             /></el-select>
             <el-input-number
@@ -273,7 +273,7 @@
               v-else-if="row.valueType === 'SELECT'"
               v-model="row.defaultText"
               :aria-label="`${row.parameterCode || row.parameterName || '未命名参数'}的默认值`"
-              placeholder="请输入选项中的值（必填）"
+              placeholder="请输入选项中的值"
             /> </template
         ></el-table-column>
         <el-table-column label="下拉选项" width="150"

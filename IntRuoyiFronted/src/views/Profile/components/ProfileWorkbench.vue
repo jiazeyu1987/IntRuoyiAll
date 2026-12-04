@@ -42,8 +42,6 @@
       :query-loading="loading"
     >
       <template #actions>
-        <el-button v-hasPermi="['mes:pro-feedback:query','mes:pro-process-pool-team-leader:query','mes:pro-edhr-nonconformance-review:query','mes:pro-edhr-work-task:query']" @click="businessHistoryOpen = true">业务历史</el-button>
-        <el-button v-hasPermi="['mes:pro-edhr-work-task:query']" @click="productionRecordsRef?.open()">生产任务记录</el-button>
         <el-radio-group
           v-model="activeVisibilityTab"
           :disabled="Boolean(actionTaskKey)"
@@ -200,18 +198,10 @@
         </el-table>
       </template>
     </UnifiedListTemplate>
-    <el-dialog v-model="businessHistoryOpen" title="业务历史" width="90%" destroy-on-close>
-      <ActiveOrderHandoffPanel v-if="businessHistoryOpen" history-only @history-navigated="businessHistoryOpen = false" />
-    </el-dialog>
-    <ProductionTaskRecords ref="productionRecordsRef" />
   </div>
 </template>
 
 <script lang="ts" setup>
-import ActiveOrderHandoffPanel from '@/views/mes/pro/handoff/ActiveOrderHandoffPanel.vue'
-const businessHistoryOpen = ref(false)
-import ProductionTaskRecords from './ProductionTaskRecords.vue'
-const productionRecordsRef = ref<InstanceType<typeof ProductionTaskRecords>>()
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   getProfileWorkbenchTodoPage,

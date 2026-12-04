@@ -575,7 +575,7 @@ const formatCellLocation = (row: FormFillLogItemRespVO) => {
     return `${columnIndexToLetters(columnIndex)}${rowIndex + 1}`
   }
   if (typeof rowIndex === 'number') return `第${rowIndex + 1}行`
-  if (typeof columnIndex === 'number') return `${columnIndexToLetters(columnIndex)}列（第${columnIndex + 1}列）`
+  if (typeof columnIndex === 'number') return `${columnIndexToLetters(columnIndex)}列`
   return '位置未记录'
 }
 

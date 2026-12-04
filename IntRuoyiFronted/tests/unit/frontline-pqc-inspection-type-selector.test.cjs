@@ -19,7 +19,7 @@ const tabs = [
   { ruleKey: 'FINAL', type: 'FINAL', label: '末检', submittedCount: 0, totalCount: 8 }
 ]
 
-test('existing PQC page delegates the new control to its original task selection and submit flow', () => {
+test('PQC fill page groups quantities above progress and inspection switching in the sidebar', () => {
   const filename = path.join(sourceDir, 'FrontlineFixedTemplatePanel.vue')
   const parsed = compiler.parse(fs.readFileSync(filename, 'utf8'), { filename })
   assert.deepEqual(parsed.errors, [])
@@ -31,10 +31,12 @@ test('existing PQC page delegates the new control to its original task selection
     compilerOptions: { bindingMetadata: script.bindings }
   })
   assert.deepEqual(template.errors, [])
-  assert.match(
-    parsed.descriptor.template.content,
-    /<FrontlinePqcInspectionTypeSelector[\s\S]*:tabs="pqcInspectionTypeTabs"[\s\S]*:selected-rule-key="selectedPqcInspectionRuleKey"[\s\S]*:current-task="activePqcTaskOption"[\s\S]*@select-rule="selectPqcInspectionRule"/
-  )
+  const content = parsed.descriptor.template.content
+  assert.match(content, /frontline-pqc-sidebar[\s\S]*frontline-pqc-fill-panel[\s\S]*数量填写[\s\S]*frontline-pqc-rule-panel[\s\S]*data-pqc-inspection-progress[\s\S]*<FrontlinePqcCompletionSummary[\s\S]*<FrontlinePqcInspectionTypeSelector/)
+  assert.doesNotMatch(content.slice(0, content.indexOf('</header>')), /FrontlinePqcCompletionSummary/)
+  assert.match(parsed.descriptor.template.content, /data-pqc-inspection-quantity/)
+  assert.match(parsed.descriptor.template.content, /data-pqc-scrap-quantity/)
+  assert.match(parsed.descriptor.template.content, /data-pqc-submit-open-signature/)
   const pageEntry = fs.readFileSync('src/views/mes/pro/edhr-batch/BatchPqcFillPage.vue', 'utf8')
   assert.match(pageEntry, /<FrontlineFixedTemplatePanel mode="pqc"\s*\/>/)
   assert.doesNotMatch(pageEntry, /Workspace|InspectionPage|isAssignedTask/)
@@ -197,6 +199,35 @@ test('patrol creation and selection use arbitrary server rounds without time slo
     assert.equal(await page.locator('[data-pqc-inspection-type-tab="PATROL"]').isDisabled(), true)
     assert.equal(await page.locator('[data-pqc-patrol-options]').isDisabled(), true)
     await page.evaluate(() => { window.selectorState.disabled = false })
+    const patrolButton = page.locator('[data-pqc-inspection-type-tab="PATROL"]')
+    const appearance = () => patrolButton.evaluate(button => {
+      const css = getComputedStyle(button)
+      const bounds = button.getBoundingClientRect()
+      return { opacity: css.opacity, background: css.backgroundColor, color: css.color,
+        width: bounds.width, height: bounds.height }
+    })
+    const beforeWaiting = await appearance()
+    await openPatrol()
+    await page.evaluate(() => { window.selectorState.busy = true })
+    assert.equal(await page.getByRole('dialog').isVisible(), false)
+    assert.equal(await patrolButton.isDisabled(), false)
+    assert.deepEqual(await appearance(), beforeWaiting)
+    const selectionsBeforeWaiting = await page.evaluate(() => window.selections.slice())
+    // A synthetic event also reaches the component's guard; native pointer/keyboard input is blocked by inert.
+    await patrolButton.dispatchEvent('click')
+    assert.deepEqual(await page.evaluate(() => window.selections), selectionsBeforeWaiting)
+    assert.equal(await page.locator('.pqc-inspection-selector').evaluate(el => el.inert), true)
+    const waitingBounds = await patrolButton.boundingBox()
+    await page.mouse.click(waitingBounds.x + waitingBounds.width / 2, waitingBounds.y + waitingBounds.height / 2)
+    assert.deepEqual(await page.evaluate(() => window.selections), selectionsBeforeWaiting)
+    assert.equal(await patrolButton.evaluate(button => {
+      button.focus()
+      return document.activeElement === button
+    }), false)
+    await page.locator('[data-pqc-patrol-options]').dispatchEvent('click')
+    assert.equal(await page.getByRole('dialog').isVisible(), false)
+    await page.evaluate(() => { window.selectorState.busy = false })
+    assert.deepEqual(await appearance(), beforeWaiting)
     await page.screenshot({ path: path.join(artifacts, 'selector-desktop.png') })
     const mainBounds = await page.locator('[data-pqc-inspection-type-tab="PATROL"]').boundingBox()
     const addBounds = await page.locator('[data-pqc-patrol-options]').boundingBox()
@@ -207,7 +238,8 @@ test('patrol creation and selection use arbitrary server rounds without time slo
     await openPatrol()
     await page.screenshot({ path: path.join(artifacts, 'selector-patrol.png') })
     await page.evaluate(() => { window.selectorState.tabs = [] })
-    assert.match(await page.locator('#app').innerText(), /当前没有可选择的检验任务/)
+    await page.waitForFunction(() => !document.querySelector('[data-pqc-inspection-type-tab]'))
+    assert.equal(await page.locator('[data-pqc-inspection-type-tab]').count(), 0)
     assert.deepEqual(errors, [])
   } finally { await browser.close() }
 })

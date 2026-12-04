@@ -227,7 +227,7 @@
         <el-collapse v-if="foldedProductionPersonnelRows.length" class="mt-16px">
           <el-collapse-item name="folded-personnel">
             <template #title>
-              已折叠人员（{{ foldedProductionPersonnelRows.length }}人）
+              已折叠人员
             </template>
 
             <UnifiedListTemplate
@@ -864,15 +864,6 @@
               <span data-team-leader-completion-quantity>
                 {{ resolveSubmissionCompletionQuantity(row) }}
               </span>
-              <el-tag
-                v-if="isProductionLeader && resolveProductionReportOverageQuantity(row) > 0"
-                class="team-leader-workbench__report-overage"
-                data-team-leader-report-overage
-                type="danger"
-                effect="dark"
-              >
-                数量超限 {{ resolveProductionReportOverageQuantity(row) }}（仅提示）
-              </el-tag>
             </template>
           </el-table-column>
           <el-table-column
@@ -1435,15 +1426,6 @@
                 >
                   驳回
                 </el-button>
-                <el-button
-                  v-if="canAllocateSubmission(row)"
-                  link
-                  type="success"
-                  :data-production-report-allocation-event-id="String(row.id)"
-                  @click="openAllocation(row)"
-                >
-                  分配
-                </el-button>
               </div>
             </template>
           </el-table-column>
@@ -1729,11 +1711,15 @@
           row-key="id"
           border
           stripe
-          :row-class-name="resolveActiveOrderRowClassName"
           :show-overflow-tooltip="true"
           data-team-leader-active-order-list
           data-user-table-key="mes.pro.processPool.teamLeader.activeOrders"
         >
+          <el-table-column type="expand" width="52">
+            <template #default="{ row }">
+              <ActiveOrderProcessProgress :order="row" />
+            </template>
+          </el-table-column>
           <el-table-column label="生产订单号" prop="workOrderCode" min-width="200">
             <template #default="{ row }">
               <div class="team-leader-workbench__active-order-code-cell">
@@ -1744,21 +1730,6 @@
                 >
                   <el-link v-if="checkPermi(['mes:pro-process-pool-team-leader:query'])" type="primary" :style="row.abnormal ? { color: 'inherit' } : undefined" @click.stop="activeOrderWorkOrderDialogRef?.open(row.id)">{{ row.workOrderCode }}</el-link><span v-else>{{ row.workOrderCode }}</span>
                 </span>
-                <el-tag
-                  v-if="row.hasQuantityConflict || row.quantityConflict"
-                  type="danger"
-                  effect="plain"
-                  class="team-leader-workbench__active-order-conflict-tag"
-                  data-team-leader-active-order-quantity-conflict
-                  role="button"
-                  tabindex="0"
-                  title="查看数量超限提示"
-                  @click.stop="openActiveOrderConflictDrawer(row)"
-                  @keydown.enter.prevent.stop="openActiveOrderConflictDrawer(row)"
-                  @keydown.space.prevent.stop="openActiveOrderConflictDrawer(row)"
-                >
-                  数量超限（仅提示）{{ row.overageQuantity ? ` +${formatTraceQuantity(row.overageQuantity)}` : '' }}
-                </el-tag>
               </div>
             </template>
           </el-table-column>
@@ -2035,121 +2006,6 @@
       show-icon
       data-team-leader-active-order-release-uncertain
     />
-
-    <el-drawer
-      v-model="activeOrderConflictDrawerVisible"
-      data-team-leader-active-order-conflict-drawer
-      class="team-leader-workbench__active-order-conflict-drawer-panel"
-      :title="
-        activeOrderConflictDetail
-          ? `订单 ${activeOrderConflictDetail.workOrderCode} · 数量超限提示`
-          : '数量超限提示'
-      "
-      size="760px"
-      destroy-on-close
-    >
-      <div
-        v-loading="activeOrderConflictLoading"
-        class="team-leader-workbench__active-order-conflict-drawer"
-      >
-        <el-alert
-          v-if="activeOrderConflictError"
-          :title="activeOrderConflictError"
-          type="error"
-          :closable="false"
-          show-icon
-        >
-          <template #default>
-            <el-button link type="primary" @click="retryActiveOrderConflictDetail">
-              重新加载
-            </el-button>
-          </template>
-        </el-alert>
-
-        <template v-else-if="activeOrderConflictDetail">
-          <div
-            class="team-leader-workbench__active-order-conflict-summary"
-            data-team-leader-active-order-conflict-summary
-          >
-            <div>
-              <span>生产订单</span>
-              <strong><WorkOrderCodeLink :code="activeOrderConflictDetail.workOrderCode" :work-order-id="activeOrderConflictDetail.workOrderId" /></strong>
-            </div>
-            <div>
-              <span>工艺路线</span>
-              <strong>{{ activeOrderConflictDetail.routeName }}</strong>
-            </div>
-            <div>
-              <span>超限工序</span>
-              <strong class="team-leader-workbench__quantity-conflict-text">
-                {{ resolveActiveOrderConflictCount(activeOrderConflictDetail) }}
-              </strong>
-            </div>
-            <div>
-              <span>正常工序</span>
-              <strong>{{ resolveActiveOrderNormalProcessCount(activeOrderConflictDetail) }}</strong>
-            </div>
-          </div>
-
-          <div class="team-leader-workbench__active-order-conflict-actions">
-            <el-button
-              type="primary"
-              :loading="activeOrderConflictSubmitting"
-              :disabled="resolveActiveOrderConflictCount(activeOrderConflictDetail) === 0"
-              v-if="!handoffReadOnly"
-              data-team-leader-active-order-conflict-recommended-action
-              @click="handleRecommendedActiveOrderConflictResolution"
-            >
-              按推荐方案修复
-            </el-button>
-          </div>
-
-          <div class="team-leader-workbench__active-order-conflict-process-list">
-            <section
-              v-for="process in resolveActiveOrderConflictProcesses(activeOrderConflictDetail)"
-              :key="`${process.routeProcessId}-${process.processId}`"
-              class="team-leader-workbench__active-order-conflict-process"
-              :class="{ 'is-quantity-conflict': process.quantityConflict }"
-              data-team-leader-active-order-conflict-process
-            >
-              <div class="team-leader-workbench__active-order-conflict-process-header">
-                <div class="team-leader-workbench__active-order-process-title">
-                  <strong>{{ process.processName }}</strong>
-                  <span v-if="process.processCode">{{ process.processCode }}</span>
-                </div>
-                <el-tag
-                  :type="process.quantityConflict ? 'danger' : 'success'"
-                  effect="plain"
-                  size="small"
-                >
-                  {{ process.quantityConflict ? '数量超限（仅提示）' : '未超限' }}
-                </el-tag>
-              </div>
-              <div class="team-leader-workbench__active-order-conflict-process-metrics">
-                <div>
-                  <span>应提数量</span>
-                  <strong>{{ formatTraceQuantity(process.requiredQuantity) }}</strong>
-                </div>
-                <div>
-                  <span>已提交</span>
-                  <strong>{{ formatTraceQuantity(process.submittedQuantity) }}</strong>
-                </div>
-                <div>
-                  <span>超出数量</span>
-                  <strong :class="{ 'team-leader-workbench__quantity-conflict-text': process.quantityConflict }">
-                    {{ process.quantityConflict ? formatTraceQuantity(process.overageQuantity) : '-' }}
-                  </strong>
-                </div>
-                <div>
-                  <span>提交记录</span>
-                  <strong>{{ process.submissionCount }}</strong>
-                </div>
-              </div>
-            </section>
-          </div>
-        </template>
-      </div>
-    </el-drawer>
 
     <el-dialog
       v-model="activeOrderAddDialogVisible"
@@ -2837,14 +2693,6 @@
     
     <template #footer>
       <el-button
-        v-if="detail && isProductionLeader && canAllocateSubmission(detail)"
-        type="primary"
-        :data-production-detail-allocation-event-id="String(detail.id)"
-        @click="openAllocation(detail)"
-      >
-        分配复核
-      </el-button>
-      <el-button
         v-if="detail && isProductionLeader && canRejectProductionSubmission(detail)"
         type="danger"
         :data-production-detail-reject-event-id="String(detail.id)"
@@ -2905,7 +2753,7 @@
               maxlength="500"
               show-word-limit
               aria-label="维护说明"
-              placeholder="请输入维护说明（选填）"
+              placeholder="请输入维护说明"
               data-loss-reason-inline-remark
             />
           </div>
@@ -4137,6 +3985,7 @@ import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import BatchSubmissionApprovalDialog from './components/BatchSubmissionApprovalDialog.vue'
 import ActiveOrderDeviationDialog from './components/ActiveOrderDeviationDialog.vue'
+import ActiveOrderProcessProgress from './components/ActiveOrderProcessProgress.vue'
 import {useWorkflowInteractionLog} from './workflowInteractionLog'
 useWorkflowInteractionLog('TEAM_LEADER')
 import TeamRosterImportDialog from '@/components/TeamRosterImportDialog.vue'
@@ -4222,7 +4071,6 @@ import {
   type Stage1ActiveOrderCompleteSimulationRespVO,
   type TeamLeaderActiveOrderCandidateRespVO,
   type TeamLeaderActiveOrderCommitAction,
-  type TeamLeaderActiveOrderDetailRespVO,
   type TeamLeaderActiveOrderReleaseApplyRespVO,
   type TeamLeaderActiveOrderReleaseApplicationStatus,
   type TeamLeaderActiveOrderReleaseBlockerRespVO,
@@ -4548,7 +4396,6 @@ const allocationConfirming = ref(false)
 const abnormalSubmitting = ref(false)
 const maintenanceSubmitting = ref(false)
 const activeOrderLoading = ref(false)
-const activeOrderConflictSubmitting = ref(false)
 const activeOrderRebuildSubmittingId = ref<number | string>()
 const activeOrderVersionUpgradeSubmittingId = ref<number | string>()
 const activeOrderSimulationSubmittingId = ref<number | string>()
@@ -4566,8 +4413,7 @@ const activeOrderTestResetBlocked = computed(() =>
   activeOrderRebuildSubmittingId.value !== undefined ||
   activeOrderVersionUpgradeSubmittingId.value !== undefined ||
   releaseApplicationSubmittingId.value !== undefined ||
-  abnormalSubmitting.value ||
-  activeOrderConflictSubmitting.value
+  abnormalSubmitting.value
 )
 const teamLeaderDataCleanupSubmitting = ref(false)
 const correctionSubmitting = ref(false)
@@ -4576,7 +4422,6 @@ const reviewVisible = ref(false)
 const correctionVisible = ref(false)
 const activeOrderDeviationTarget = ref<TeamLeaderActiveOrderRespVO>()
 const activeOrderAddDialogVisible = ref(false)
-const activeOrderConflictDrawerVisible = ref(false)
 const abnormalDialogVisible = ref(false)
 const loadError = ref('')
 const submissionTotal = ref(0)
@@ -4607,11 +4452,6 @@ watch(() => approvalInvalidation.syncSession().key, () => {
 onBeforeUnmount(resetCorrectionContext)
 onDeactivated(resetCorrectionContext)
 const activeOrderOptions = ref<TeamLeaderActiveOrderRespVO[]>([])
-const activeOrderConflictSelectedOrder = ref<TeamLeaderActiveOrderRespVO>()
-const activeOrderConflictDetail = ref<TeamLeaderActiveOrderDetailRespVO>()
-const activeOrderConflictLoading = ref(false)
-const activeOrderConflictError = ref('')
-const activeOrderConflictActiveOrderId = ref<number>()
 const activeOrderVersionUpgradeDialogVisible = ref(false)
 const activeOrderVersionUpgradePreview = ref<TeamLeaderActiveOrderVersionUpgradePreviewRespVO>()
 const activeOrderVersionUpgradeReason = ref('')
@@ -5144,38 +4984,6 @@ const formatSubmissionSourceEventIds = (row: ProcessPoolTimelineEventVO) => {
     .filter((id) => Number.isFinite(id) && id > 0)
     .map((id) => String(id))))
     .join(' ')
-}
-
-const findReportSelectedActiveOrder = (event: ProcessPoolTimelineEventVO) => {
-  const workOrderId = Number(event.workOrderId)
-  if (!Number.isFinite(workOrderId) || workOrderId <= 0) return undefined
-  return activeOrderOptions.value.find((order) => Number(order.workOrderId) === workOrderId)
-}
-
-const resolveActiveOrderProcessCeiling = (
-  order?: TeamLeaderActiveOrderRespVO,
-  event = reviewEvent.value
-) => {
-  const matches = order?.processRemainingQuantities?.filter(item =>
-    String(item.processId) === String(event?.processId) &&
-    String(item.routeProcessId) === String(event?.routeProcessId)
-  ) ?? []
-  if (matches.length !== 1) return undefined
-  const quantity = Number(matches[0].upperQuantity)
-  return Number.isFinite(quantity) && quantity > 0 ? quantity : undefined
-}
-
-const resolveProductionReportOverageQuantity = (event: ProcessPoolTimelineEventVO) => {
-  const outputQuantity = Number(event.outputQuantity)
-  if (!Number.isFinite(outputQuantity) || outputQuantity <= 0) return 0
-  if (event.reportAllocations?.length) {
-    return event.reportAllocations.reduce((total, allocation) => {
-      const overage = Number(allocation.overageQuantity)
-      return total + (Number.isFinite(overage) && overage > 0 ? overage : 0)
-    }, 0)
-  }
-  const orderQuantity = resolveActiveOrderProcessCeiling(findReportSelectedActiveOrder(event), event)
-  return orderQuantity === undefined ? 0 : Math.max(0, outputQuantity - orderQuantity)
 }
 
 const allocationTotalQuantity = computed(() =>
@@ -5926,11 +5734,6 @@ const isActiveOrderNcrClosed = (row: TeamLeaderActiveOrderRespVO) =>
 const isActiveOrderReleaseApplicationLocked = (activeOrderId: number | string) =>
   releaseApplicationLocks.has(activeOrderId)
 
-const resolveActiveOrderRowClassName = ({ row }: { row: TeamLeaderActiveOrderRespVO }) =>
-  row.hasQuantityConflict || row.quantityConflict
-    ? 'team-leader-workbench__active-order-row--quantity-conflict'
-    : ''
-
 const canApplyActiveOrderRelease = (row: TeamLeaderActiveOrderRespVO) => {
   if (handoffReadOnly.value || row.readBlocked || row.abnormal) return false
   if (row.releaseApplicationStatus) return false
@@ -5998,54 +5801,6 @@ const openActiveOrderSubmissionDetail = (row: TeamLeaderActiveOrderRespVO) => {
   }
   navigateActiveOrderSubmissionDetail(sourceActiveOrderId)
 }
-const resolveActiveOrderConflictProcesses = (
-  detailResult?: TeamLeaderActiveOrderDetailRespVO
-) =>
-  [...(detailResult?.processes ?? [])].sort(
-    (left, right) => Number(Boolean(right.quantityConflict)) - Number(Boolean(left.quantityConflict))
-  )
-
-const resolveActiveOrderConflictCount = (detailResult?: TeamLeaderActiveOrderDetailRespVO) =>
-  (detailResult?.processes ?? []).filter((process) => process.quantityConflict).length
-
-const resolveActiveOrderNormalProcessCount = (
-  detailResult?: TeamLeaderActiveOrderDetailRespVO
-) => (detailResult?.processes ?? []).filter((process) => !process.quantityConflict).length
-
-const loadActiveOrderConflictDetail = async (activeOrderId: number) => {
-  activeOrderConflictLoading.value = true
-  activeOrderConflictError.value = ''
-  activeOrderConflictDetail.value = undefined
-  try {
-    const detailResult = await getTeamLeaderActiveOrderDetail(activeOrderId)
-    if (!detailResult.processes?.length) {
-      throw new Error('活跃订单缺少正式工序目标，无法处理数量冲突')
-    }
-    activeOrderConflictDetail.value = detailResult
-  } catch (error) {
-    activeOrderConflictError.value = resolveErrorMessage(error, '数量冲突详情加载失败')
-    ElMessage.error(activeOrderConflictError.value)
-  } finally {
-    activeOrderConflictLoading.value = false
-  }
-}
-
-const openActiveOrderConflictDrawer = async (row: TeamLeaderActiveOrderRespVO) => {
-  const activeOrderId = requirePositiveNumber(row.id, '未关联有效的活跃订单')
-  activeOrderConflictSelectedOrder.value = row
-  activeOrderConflictActiveOrderId.value = activeOrderId
-  activeOrderConflictDrawerVisible.value = true
-  await loadActiveOrderConflictDetail(activeOrderId)
-}
-
-const retryActiveOrderConflictDetail = async () => {
-  const activeOrderId = requirePositiveNumber(
-    activeOrderConflictActiveOrderId.value,
-    '未关联有效的活跃订单'
-  )
-  await loadActiveOrderConflictDetail(activeOrderId)
-}
-
 const formatEmployeeType = (employeeType?: string) => {
   if (employeeType === 'TEMPORARY') return '临时工'
   if (employeeType === 'FORMAL') return '正式工'
@@ -6325,7 +6080,7 @@ const updateEmployeeStatus = async (row: TeamProductionEmployeeRespVO, enabled: 
 
 const resetTemporarySignaturePassword = async (row: TeamProductionEmployeeRespVO) => {
   try {
-    const result = await ElMessageBox.prompt('请输入新的临时工签名密码（用于密码签名方式）', '重置密码', {
+    const result = await ElMessageBox.prompt('请输入新的临时工签名密码', '重置密码', {
       inputType: 'password',
       inputValidator: (value: string) => isSystemPasswordStrong(value) || SYSTEM_PASSWORD_MESSAGE,
       confirmButtonText: '重置',
@@ -9938,6 +9693,7 @@ const submitAddActiveOrder = async () => {
     ElMessage.success(successMessage)
     activeOrderAddDialogVisible.value = false
     resetActiveOrderForm()
+    activeOrderQuery.pageNo = 1
     await loadActiveOrders()
   } catch (error) {
     ElMessage.error(
@@ -10265,7 +10021,7 @@ const handleCopyLatestSimulationActiveOrder = async (row: TeamLeaderActiveOrderR
   let result: TeamLeaderActiveOrderSimulationCopyRespVO | undefined
   try {
     await ElMessageBox.confirm(
-      '系统将创建一张仅供测试、可清理的新工单，复制产品、数量、客户等基础信息及生产用料清单（标记为测试来源），并重新绑定最新生效工艺路线和最新正式发布 QA 规程。不复制原订单的报工、进度、PQC 结果、批记录、领料、异常或放行历史。',
+      '系统将创建一张仅供测试、可清理的新工单，复制产品、数量、客户等基础信息及生产用料清单，并重新绑定最新生效工艺路线和最新正式发布 QA 规程。不复制原订单的报工、进度、PQC 结果、批记录、领料、异常或放行历史。',
       '确认复制测试单',
       { type: 'warning', confirmButtonText: '确认复制', cancelButtonText: '取消' }
     )
@@ -10461,57 +10217,6 @@ const handlePushGeneratedPqcRelease = async (row: TeamLeaderActiveOrderRespVO) =
   }
 }
 
-const handleRecommendedActiveOrderConflictResolution = async () => {
-  if (!requireWritableHandoff()) return
-  if (activeOrderTestResetSubmitting.value) return
-  const row = activeOrderConflictSelectedOrder.value
-  if (!row) {
-    ElMessage.error('请选择需要处理的活跃订单')
-    return
-  }
-
-  const activeOrderId = requirePositiveNumber(row.id, '未关联有效的活跃订单')
-  activeOrderConflictSubmitting.value = true
-  activeOrderRebuildSubmittingId.value = row.id
-  let writeCompletedPhase: 'NONE' | 'REBUILT' | 'SIMULATED' = 'NONE'
-  try {
-    const preview = await previewTeamLeaderActiveOrderRebuild(activeOrderId)
-    if (preview.hasHistoricalRuntimeData || preview.releaseApplicationCount > 0) {
-      throw new Error('已有报工、检验或放行证据，禁止重建；历史记录必须保留。')
-    }
-    await rebuildTeamLeaderActiveOrder({
-      activeOrderId,
-      confirmDeleteHistoricalRuntimeData: false
-    })
-    writeCompletedPhase = 'REBUILT'
-    activeOrderRebuildSubmittingId.value = undefined
-    activeOrderSimulationSubmittingId.value = row.id
-
-    if (!requireWritableHandoff()) return
-    const result = await simulateTeamLeaderActiveOrderCompletion({ activeOrderId })
-    writeCompletedPhase = 'SIMULATED'
-    ElMessage.success(
-      `推荐修复已完成：生产进度 ${formatActiveOrderProgressPercent(result.productionProgressPercent)}，检验进度 ${formatActiveOrderProgressPercent(result.inspectionProgressPercent)}`
-    )
-    await loadActiveOrders()
-    activeOrderConflictDrawerVisible.value = false
-    activeOrderConflictDetail.value = undefined
-  } catch (error) {
-    const phaseMessage =
-      writeCompletedPhase === 'REBUILT'
-        ? '重建已完成，但模拟完成失败'
-        : writeCompletedPhase === 'SIMULATED'
-          ? '写入已完成，但列表刷新失败'
-          : '推荐修复失败'
-    const errorDetail = resolveErrorMessage(error, phaseMessage)
-    ElMessage.error(errorDetail === phaseMessage ? phaseMessage : `${phaseMessage}：${errorDetail}`)
-  } finally {
-    activeOrderConflictSubmitting.value = false
-    activeOrderRebuildSubmittingId.value = undefined
-    activeOrderSimulationSubmittingId.value = undefined
-  }
-}
-
 const handleRemoveActiveOrder = async (row: TeamLeaderActiveOrderRespVO) => {
   if (!requireWritableHandoff()) return
   if (activeOrderTestResetSubmitting.value) return
@@ -10556,7 +10261,7 @@ const handlePrepareFixedTestOrderData = async (dataSet: 1 | 2) => {
     }
     const label = dataSet === 2 ? '数据2' : '数据'
     const warning = result.documents.some(row => row.preservedReferenceCount > 0)
-    const message = `${label}${warning ? '处理完成，旧关联未修复' : '补齐完成'}（生产订单：${result.workOrderCode}）；本套生产用料清单：${result.productionMaterialListNo}：` + result.documents
+    const message = `${label}${warning ? '处理完成，旧关联未修复' : '补齐完成'}；本套生产用料清单：${result.productionMaterialListNo}：` + result.documents
       .map(row => `${row.name}新增${row.createdCount}条、跳过已有${row.skippedCount}条、修复关联${row.repairedCount}条、移除旧模拟数据${row.deletedCount}条、已投产保留旧关联${row.preservedReferenceCount}条`).join('；')
     activeOrderTestDataReceipt.value = { success: !warning, warning, message }
     if (warning) {
@@ -10605,7 +10310,7 @@ const handleResetFixedSimulationActiveOrder = async () => {
     }
     activeOrderTestResetReceipt.value = { state: 'success', message: '重置完成：' + result.workOrderCode }
     ElMessage.success(
-      `本轮测试数据已清理，原工单已重新加入：${result.workOrderCode}（活跃订单 ${result.activeOrderId}）`
+      `本轮测试数据已清理，原工单已重新加入：${result.workOrderCode}`
     )
   } catch (error) {
     if (!writeStarted) {
@@ -11834,11 +11539,6 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
   gap: 6px;
 }
 
-.team-leader-workbench__report-overage {
-  color: #fff;
-  font-weight: 700;
-}
-
 .team-leader-workbench__allocation-quantity-input {
   width: 100%;
 }
@@ -11970,110 +11670,6 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
   line-height: 1.5;
 }
 
-.team-leader-workbench__active-order-conflict-tag {
-  flex: 0 0 auto;
-  cursor: pointer;
-  user-select: none;
-}
-
-.team-leader-workbench__active-order-conflict-tag:focus-visible {
-  outline: 2px solid var(--el-color-danger);
-  outline-offset: 2px;
-}
-
-.team-leader-workbench__active-order-conflict-drawer {
-  display: grid;
-  gap: 14px;
-  min-height: 180px;
-}
-
-.team-leader-workbench__active-order-conflict-drawer-panel {
-  max-width: calc(100vw - 24px);
-}
-
-.team-leader-workbench__active-order-conflict-summary {
-  display: grid;
-  grid-template-columns: minmax(150px, 1fr) minmax(190px, 1.4fr) 88px 88px;
-  gap: 1px;
-  overflow: hidden;
-  border: 1px solid var(--el-border-color-light);
-  border-radius: 6px;
-  background: var(--el-border-color-light);
-}
-
-.team-leader-workbench__active-order-conflict-summary > div {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-  padding: 11px 12px;
-  background: var(--el-bg-color);
-}
-
-.team-leader-workbench__active-order-conflict-summary span,
-.team-leader-workbench__active-order-conflict-process-metrics span {
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-}
-
-.team-leader-workbench__active-order-conflict-summary strong {
-  overflow: hidden;
-  color: var(--el-text-color-primary);
-  font-size: 14px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.team-leader-workbench__active-order-conflict-actions {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.team-leader-workbench__active-order-conflict-process-list {
-  display: grid;
-  gap: 10px;
-}
-
-.team-leader-workbench__active-order-conflict-process {
-  overflow: hidden;
-  border: 1px solid var(--el-border-color-light);
-  border-radius: 6px;
-  background: var(--el-bg-color);
-}
-
-.team-leader-workbench__active-order-conflict-process.is-quantity-conflict {
-  border-color: var(--el-color-danger-light-5);
-  background: var(--el-color-danger-light-9);
-}
-
-.team-leader-workbench__active-order-conflict-process-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--el-border-color-light);
-  background: var(--el-fill-color-lighter);
-}
-
-.team-leader-workbench__active-order-conflict-process-metrics {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(80px, 1fr));
-  gap: 1px;
-  background: var(--el-border-color-lighter);
-}
-
-.team-leader-workbench__active-order-conflict-process-metrics > div {
-  display: grid;
-  gap: 4px;
-  padding: 10px 12px;
-  background: var(--el-bg-color);
-}
-
-.team-leader-workbench__active-order-conflict-process-metrics strong {
-  color: var(--el-text-color-primary);
-  font-size: 14px;
-}
-
 .team-leader-workbench__active-order-detail {
   display: grid;
   gap: 16px;
@@ -12120,10 +11716,6 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
   border-radius: 6px;
 }
 
-:deep(.team-leader-workbench__active-order-row--quantity-conflict > td) {
-  background: var(--el-color-danger-light-9) !important;
-}
-
 .team-leader-workbench__active-order-test-menu {
   margin-left: 12px;
   vertical-align: middle;
@@ -12156,15 +11748,6 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
 .team-leader-workbench__active-order-code-cell :deep(.el-tag__content) {
   white-space: normal;
   overflow-wrap: anywhere;
-}
-
-.team-leader-workbench__active-order-process-detail.is-quantity-conflict {
-  border-color: var(--el-color-danger-light-5);
-  background: var(--el-color-danger-light-9);
-}
-
-.team-leader-workbench__quantity-conflict-text {
-  color: var(--el-color-danger);
 }
 
 .team-leader-workbench__active-order-process-header {
@@ -12248,25 +11831,11 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
   font-size: 13px;
 }
 
-:deep(.team-leader-workbench__active-order-submission-row--quantity-conflict > td) {
-  background: var(--el-color-danger-light-9) !important;
-  color: var(--el-color-danger);
-}
-
 .team-leader-workbench__active-order-submission-table .is-pending {
   color: var(--el-color-warning);
 }
 
 @media (max-width: 760px) {
-  .team-leader-workbench__active-order-conflict-summary,
-  .team-leader-workbench__active-order-conflict-process-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .team-leader-workbench__active-order-conflict-process-header {
-    align-items: flex-start;
-  }
-
   .team-leader-workbench__active-order-detail-summary {
     grid-template-columns: 1fr;
   }

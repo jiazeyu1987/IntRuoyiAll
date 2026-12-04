@@ -104,6 +104,8 @@ export interface ReverseTraceQueryResponse {
     matchSummary?: string
   }>
   total?: number
+  orderCount?: number
+  batchCount?: number
 }
 
 export interface ReverseTraceEvidenceRequest extends ReverseTraceQueryRequest {

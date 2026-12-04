@@ -177,8 +177,12 @@
           :closable="false"
           show-icon
         />
+        <p v-if="queryResponse.coverageStatus === 'COMPLETE' && queryResponse.total != null" role="status" data-edhr-reverse-trace-batch-count>
+          共命中 {{ queryResponse.batchCount }} 个生产批次，涉及 {{ queryResponse.orderCount }} 个订单（{{ queryResponse.total }} 条批次执行记录）。
+        </p>
         <el-table v-if="queryResponse.list?.length" :data="queryResponse.list" border stripe data-edhr-reverse-trace-result-table>
           <el-table-column prop="batchExecutionCode" label="批次执行" min-width="150" />
+          <el-table-column prop="batchCode" label="生产批号" min-width="150" />
           <el-table-column prop="workOrderCode" label="工单号" min-width="130" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
           <el-table-column prop="productName" label="产品" min-width="120" show-overflow-tooltip />
           <el-table-column label="命中条件" min-width="90">
@@ -844,6 +848,8 @@ const runQuery = async (page = 1, reuse = false) => {
     if (response.queryStatus !== 'BLOCKED') {
       if (response.coverageStatus !== 'COMPLETE' || !response.normalizedQuery || !response.queryHash
         || !Number.isSafeInteger(response.total) || response.total! < 0
+        || !Number.isSafeInteger(response.batchCount) || response.batchCount! < 0 || response.batchCount! > response.total!
+        || !Number.isSafeInteger(response.orderCount) || response.orderCount! < 0 || response.orderCount! > response.total!
         || response.catalogVersion !== request.catalogVersion
         || response.normalizedQuery.anchorBatchExecutionId !== request.anchorBatchExecutionId
         || (reuse && response.queryHash !== previousHash)) throw new Error('查询来源或结果快照已变化，请重新查询。')

@@ -106,11 +106,18 @@ public class MesPqcItemEquipmentConfigServiceImpl implements MesPqcItemEquipment
 
     @Override
     public MesPqcItemEquipmentConfigRespVO getItemConfig(Long dccProjectCodeId, Collection<String> itemCodes) {
+        return getItemConfig(dccProjectCodeId, null, itemCodes);
+    }
+
+    @Override
+    public MesPqcItemEquipmentConfigRespVO getItemConfig(Long dccProjectCodeId, Long regulationVersionId, Collection<String> itemCodes) {
         if (dccProjectCodeId == null || dccProjectCodeId <= 0) {
             throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "itemEquipmentConfig.dccProjectCodeId");
         }
         List<String> normalizedCodes = normalizeItemCodes(itemCodes);
-        Map<String, ConfigurableItem> itemMap = loadConfigurableItemMap(dccProjectCodeId);
+        Map<String, ConfigurableItem> itemMap = regulationVersionId == null
+                ? loadConfigurableItemMap(dccProjectCodeId)
+                : loadConfigurableItemMap(dccProjectCodeId, regulationVersionId);
         List<ConfigurableItem> items = normalizedCodes.stream()
                 .map(code -> itemMap.get(code))
                 .toList();
@@ -168,7 +175,17 @@ public class MesPqcItemEquipmentConfigServiceImpl implements MesPqcItemEquipment
             throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "itemEquipmentConfig.request");
         }
         List<String> itemCodes = normalizeItemCodes(reqVO.getItemCodes());
-        Map<String, ConfigurableItem> itemMap = loadConfigurableItemMap(reqVO.getDccProjectCodeId());
+        Map<String, ConfigurableItem> itemMap = reqVO.getRegulationVersionId() == null
+                ? loadConfigurableItemMap(reqVO.getDccProjectCodeId())
+                : loadConfigurableItemMap(reqVO.getDccProjectCodeId(), reqVO.getRegulationVersionId());
+        if (reqVO.getRegulationVersionId() != null) {
+            MesQaInspectionRegulationVersionDO version = regulationVersionMapper.selectById(reqVO.getRegulationVersionId());
+            MesQaInspectionRegulationDO regulation = regulationMapper.selectById(version.getRegulationId());
+            if (!"DRAFT".equals(version.getLifecycleStatus())
+                    && !("PUBLISHED".equals(version.getLifecycleStatus()) && Objects.equals(regulation.getCurrentVersionId(), version.getId()))) {
+                throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "itemEquipmentConfig.historicalVersionReadOnly");
+            }
+        }
         List<ConfigurableItem> items = itemCodes.stream().map(itemMap::get).toList();
         if (items.stream().anyMatch(Objects::isNull)) {
             throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID,
@@ -186,7 +203,7 @@ public class MesPqcItemEquipmentConfigServiceImpl implements MesPqcItemEquipment
         for (ConfigurableItem item : items) {
             replaceSingleItemConfig(item.itemCode(), item, reqVO.getItemNameSnapshot(), groups);
         }
-        return getItemConfig(reqVO.getDccProjectCodeId(), itemCodes);
+        return getItemConfig(reqVO.getDccProjectCodeId(), reqVO.getRegulationVersionId(), itemCodes);
     }
 
     @Override

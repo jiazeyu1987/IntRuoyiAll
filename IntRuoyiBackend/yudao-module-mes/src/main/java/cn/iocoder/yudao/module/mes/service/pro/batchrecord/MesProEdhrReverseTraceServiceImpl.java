@@ -228,10 +228,12 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
                 .map(batch -> toQueryItem(batch, anchorId, request.getConditions()))
                 .toList();
         if (matched.isEmpty()) {
-            return base.setQueryStatus(NO_MATCH).setCoverageStatus(COMPLETE).setTotal(0L);
+            return base.setQueryStatus(NO_MATCH).setCoverageStatus(COMPLETE).setTotal(0L).setOrderCount(0L).setBatchCount(0L);
         }
         return base.setQueryStatus(MATCHED).setCoverageStatus(COMPLETE).setList(new ArrayList<>(items))
-                .setTotal((long) matched.size());
+                .setTotal((long) matched.size())
+                .setOrderCount(matched.stream().map(MesProEdhrBatchExecutionDO::getWorkOrderId).distinct().count())
+                .setBatchCount(matched.stream().map(batch -> java.util.Arrays.asList(batch.getWorkOrderId(), batch.getBatchCode())).distinct().count());
     }
 
     @Override

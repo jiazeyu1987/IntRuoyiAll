@@ -25,7 +25,7 @@ class MesSimplePqcPublishServiceTest {
   q.getProcesses().get(0).setItems(List.of(first,second));
   service.publish(q);
   assertNotEquals(first.getItemCode(),second.getItemCode());
-  verify(equipment).replaceItemConfigs(argThat(c->c.getItemCodes().size()==2 && c.getEquipmentGroups().isEmpty()));
+  verify(equipment).replaceItemConfigs(argThat(c->Long.valueOf(2L).equals(c.getRegulationVersionId()) && c.getItemCodes().size()==2 && c.getEquipmentGroups().isEmpty()));
  }
  @Test void configurationFailureDoesNotFreezeVersion() {
   var q=request("真实原因");

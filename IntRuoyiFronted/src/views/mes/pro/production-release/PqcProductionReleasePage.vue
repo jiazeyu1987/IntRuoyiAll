@@ -188,7 +188,7 @@
         >
           <template v-if="releaseError.includes('\n诊断信息：')" #default>
             <details class="pqc-release-error-details">
-              <summary>查看诊断信息（供管理员排查）</summary>
+              <summary>查看诊断信息</summary>
               <div style="white-space: pre-wrap; overflow-wrap: anywhere">{{ releaseError.split('\n诊断信息：').slice(1).join('\n诊断信息：') }}</div>
             </details>
           </template>

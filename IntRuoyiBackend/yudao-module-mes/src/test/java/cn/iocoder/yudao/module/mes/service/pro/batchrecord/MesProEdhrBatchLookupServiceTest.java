@@ -49,6 +49,18 @@ class MesProEdhrBatchLookupServiceTest {
         request.setTraceMaterialLot("' OR 1=1 --"); assertFalse(matches(facts, request));
     }
 
+    @Test void exactIncomingLotDoesNotMatchPrefixesAndMustShareTheMaterialRow() {
+        var request = new EdhrBatchExecutionPageReqVO();
+        request.setExactMaterialLot("LOT-1");
+        assertTrue(MesProEdhrBatchLookupService.requested(request));
+        assertFalse(matches(List.of(material("MAT-A", "LOT-10")), request));
+        assertTrue(matches(List.of(material("MAT-A", "LOT-1")), request));
+        request.setTraceMaterial("MAT-A");
+        assertFalse(matches(List.of(material("MAT-A", "LOT-10"), material("MAT-B", "LOT-1")), request));
+        request.setExactMaterialLot("' OR 1=1 --");
+        assertFalse(matches(List.of(material("MAT-A", "LOT-1")), request));
+    }
+
     @Test void employeeAndSystemUserIdsAreSeparateNamespaces() {
         var request = new EdhrBatchExecutionPageReqVO(); request.setTracePerson("张三");
         var user = new CatalogItem().setCategory(Category.PERSON).setEvidenceKey("PERSON:SYSTEM_USER:11").setSavedValue("11");

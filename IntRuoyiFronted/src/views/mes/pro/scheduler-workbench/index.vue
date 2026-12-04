@@ -419,7 +419,6 @@
                 </el-button>
               </template>
               <template #table="{ resolveRows, sortColumnAttrs, handleSortChange: handleTemplateSortChange }">
-                <p class="mb-8px text-sm text-secondary">计划开始、计划完工来自已应用的正式工序计划；开排日期是人工设置的最早开排限制，可不设置。修改产能后，请重新排程更新计划日期。</p>
                 <el-table
                   v-if="pagedProcessWipStatistics.length"
                   data-user-table-column-explicit
@@ -520,14 +519,6 @@
                             @change="handleProcessWipShiftCapacityChange(row, $event)"
                           />
                         </div>
-                        <button
-                          type="button"
-                          class="scheduler-workbench__capacity-source-link"
-                          :title="getProcessWipCapacitySourceTooltip(row)"
-                          @click.stop="openProcessWipCapacitySource(row)"
-                        >
-                          来源
-                        </button>
                         <el-tag
                           v-if="isProcessWipDoubleShift(row)"
                           size="small"
@@ -2154,78 +2145,6 @@ const openProcessWipOrders = (item: MesProScheduleOrderProcessWipVO) => {
   } })
 }
 
-type ProcessWipCapacitySourceFocus = 'resource' | 'schedule'
-
-const resolveProcessWipCapacitySourceFocus = (
-  item: MesProScheduleOrderProcessWipVO
-): ProcessWipCapacitySourceFocus => {
-  if (item.capacitySource === 'MACHINE') return 'resource'
-  if (item.capacitySource === 'WORKER') return 'resource'
-  if (item.capacitySource === 'MANUAL_OVERRIDE') return 'schedule'
-  if (item.capacitySource === 'INFINITE_FORMULA') return 'schedule'
-  if (item.capacityMode === 'MANUAL_OVERRIDE' || item.capacityMode === 'FINITE_HOURLY') {
-    return 'schedule'
-  }
-  if (item.capacityMode === 'INFINITE_FORMULA') return 'schedule'
-  throw new Error(`未知班次产能来源：${item.capacitySource || item.capacityMode || '未返回'}`)
-}
-
-const getProcessWipCapacitySourceTooltip = (item: MesProScheduleOrderProcessWipVO) => {
-  if (item.capacitySource === 'MACHINE') return '查看设备产能来源'
-  if (item.capacitySource === 'WORKER') return '查看人工产能来源'
-  if (
-    item.capacitySource === 'MANUAL_OVERRIDE' ||
-    item.capacityMode === 'MANUAL_OVERRIDE' ||
-    item.capacityMode === 'FINITE_HOURLY'
-  ) {
-    return '查看产能覆盖设置'
-  }
-  if (item.capacitySource === 'INFINITE_FORMULA' || item.capacityMode === 'INFINITE_FORMULA') {
-    return '查看公式排产设置'
-  }
-  return '查看班次产能来源'
-}
-
-const buildProcessWipRouteVersionQuery = (item: MesProScheduleOrderProcessWipVO) => {
-  if (!item.routeVersionId || !item.routeVersionNo || !item.routeVersionStatus) {
-    throw new Error('缺少路线版本上下文，无法定位班次产能来源')
-  }
-  return {
-    routeVersionId: String(item.routeVersionId),
-    routeVersionNo: item.routeVersionNo,
-    routeVersionStatus: item.routeVersionStatus
-  }
-}
-
-const openProcessWipCapacitySource = (item: MesProScheduleOrderProcessWipVO) => {
-  if (!item.routeId || !item.routeProcessId) {
-    ElMessage.error('缺少路线或路线工序标识，无法定位班次产能来源')
-    return
-  }
-  let capacitySourceFocus: ProcessWipCapacitySourceFocus
-  let routeVersionQuery: ReturnType<typeof buildProcessWipRouteVersionQuery>
-  try {
-    capacitySourceFocus = resolveProcessWipCapacitySourceFocus(item)
-    routeVersionQuery = buildProcessWipRouteVersionQuery(item)
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '无法识别班次产能来源')
-    throw error
-  }
-  router.push({
-    name: 'MesProRouteEdit',
-    params: { id: item.routeId },
-    query: {
-      tab: 'flow',
-      routeProcessId: String(item.routeProcessId),
-      capacitySourceFocus,
-      ...routeVersionQuery,
-      capacitySource: item.capacitySource || undefined,
-      capacityMode: item.capacityMode || undefined,
-      source: 'scheduler-workbench-capacity-source'
-    }
-  })
-}
-
 const hasProcessWipSettingOverride = <K extends keyof MesProScheduleOrderProcessWipVO>(
   overrides: Partial<MesProScheduleOrderProcessWipVO>,
   key: K
@@ -2959,27 +2878,12 @@ const wipListColumnFilters: ListColumnFilterDefinition[] = [
   width: 100%;
 }
 
-.scheduler-workbench__capacity-source-link {
-  border: 0;
-  background: transparent;
-  color: #1677ff;
-  cursor: pointer;
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.3;
-  padding: 0;
-}
-
 .scheduler-workbench__shift-capacity-input {
   width: 76px;
 }
 
 .scheduler-workbench__shift-capacity-input :deep(.el-input__inner) {
   text-align: right;
-}
-
-.scheduler-workbench__capacity-source-link:hover {
-  text-decoration: underline;
 }
 
 .scheduler-workbench__shift-capacity-multiplier {

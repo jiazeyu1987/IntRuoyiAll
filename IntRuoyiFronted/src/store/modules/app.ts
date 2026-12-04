@@ -51,6 +51,7 @@ interface AppState {
   tagsViewIcon: boolean
   logo: boolean
   fixedHeader: boolean
+  headerVisible: boolean
   greyMode: boolean
   pageLoading: boolean
   layout: LayoutType
@@ -90,6 +91,7 @@ export const useAppStore = defineStore('app', {
       tagsViewIcon: true, // 是否显示标签图标
       logo: true, // logo
       fixedHeader: true, // 固定toolheader
+      headerVisible: true, // 顶部工具栏和标签栏
       footer: true, // 显示页脚
       greyMode: false, // 是否开始灰色模式，用于特殊悼念日
       fixedMenu: wsCache.get('fixedMenu') || false, // 是否固定菜单
@@ -181,6 +183,9 @@ export const useAppStore = defineStore('app', {
     }
   },
   actions: {
+    toggleHeaderVisible() {
+      this.headerVisible = !this.headerVisible
+    },
     setPrimaryLight() {
       if (this.theme.elColorPrimary) {
         const elColorPrimary = this.theme.elColorPrimary

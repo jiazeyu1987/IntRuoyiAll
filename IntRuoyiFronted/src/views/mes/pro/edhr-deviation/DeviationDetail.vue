@@ -12,7 +12,7 @@
         </div>
         <div>
           <dt>等级</dt>
-          <dd>{{ detail.level === "CRITICAL" ? "重大（关键）" : "普通" }}</dd>
+          <dd>{{ detail.level === "CRITICAL" ? "重大" : "普通" }}</dd>
         </div>
         <div>
           <dt>状态</dt>

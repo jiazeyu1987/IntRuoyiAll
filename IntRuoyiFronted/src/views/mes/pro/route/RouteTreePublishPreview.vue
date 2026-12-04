@@ -169,12 +169,12 @@ const fieldLabel = (path: string) => path.split('.').filter(key => !['configSnap
 const summary = (value: unknown): string => {
   if (value == null || value === '') return '未设置'
   if (typeof value === 'boolean') return value ? '是' : '否'
-  if (Array.isArray(value)) return value.length ? `共 ${value.length} 项配置（展开查看明细）` : '无配置项'
+  if (Array.isArray(value)) return value.length ? `共 ${value.length} 项配置` : '无配置项'
   if (objectValue(value)) {
     const entries = Object.entries(value)
     const highlights = entries.filter(([, item]) => item != null && typeof item !== 'object')
       .slice(0, 2).map(([key, item]) => `${labels[key] || key}：${summary(item)}`)
-    return `共 ${entries.length} 个配置字段${highlights.length ? `；${highlights.join('；')}` : '（展开查看明细）'}`
+    return `共 ${entries.length} 个配置字段${highlights.length ? `；${highlights.join('；')}` : ''}`
   }
   const text = String(value)
   return text.length > 70 ? `${text.slice(0, 70)}…` : text

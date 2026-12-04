@@ -3076,14 +3076,15 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
     }
 
     private Long nextSortOrderForLeader(Long leaderUserId) {
-        MesProcessPoolActiveOrderDO last = activeOrderMapper.selectLastByLeaderForUpdate(leaderUserId);
-        if (last == null) {
+        MesProcessPoolActiveOrderDO first = activeOrderMapper.selectFirstByLeaderForUpdate(leaderUserId);
+        if (first == null) {
             return 1L;
         }
-        if (last.getSortOrder() == null || last.getSortOrder() == Long.MAX_VALUE) {
+        if (first.getSortOrder() == null || first.getSortOrder() == Long.MIN_VALUE) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_MOVE_INVALID, "无法分配新的活跃订单排序值");
         }
-        return last.getSortOrder() + 1L;
+        // 列表按排序值升序展示，新加入或恢复的订单放在当前首位之前。
+        return first.getSortOrder() - 1L;
     }
 
     @Override

@@ -20,7 +20,7 @@ const flush = async () => { for (let i = 0; i < 12; i++) await vue.nextTick() }
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
 const item = (n = 1) => ({ category: 'FIELD', evidenceKey: `FIELD:v1:${n}`, sourceView: 'SAVED_RECORD', sourceRef: `row:${n}`, savedValue: '10', valueType: 'number', allowedOperators: ['EQ', 'GT'] })
 const catalog = (items = [item()], extras = {}) => ({ anchorBatchExecutionId: '100', catalogVersion: 'v1', categories: ['FIELD', 'PARAMETER', 'EQUIPMENT', 'PERSON', 'INSPECTION', 'MATERIAL'].map(category => ({ category, status: items.some(item => item.category === category) ? 'AVAILABLE' : 'NO_RECORDED_FACT' })), items, total: items.length, ...extras })
-const result = (request, extras = {}) => ({ catalogVersion: 'v1', queryHash: 'hash1', normalizedQuery: copy(request), queryStatus: 'MATCHED', coverageStatus: 'COMPLETE', total: 25, list: [{ batchExecutionId: '200', releaseStatus: 'RELEASED' }], ...extras })
+const result = (request, extras = {}) => ({ catalogVersion: 'v1', queryHash: 'hash1', normalizedQuery: copy(request), queryStatus: 'MATCHED', coverageStatus: 'COMPLETE', total: 25, orderCount: extras.total === 0 ? 0 : 1, batchCount: extras.total === 0 ? 0 : 1, list: [{ batchExecutionId: '200', releaseStatus: 'RELEASED' }], ...extras })
 
 // Execute compiled application setup with Vue's actual renderer, reactivity and lifecycle.
 // Only external I/O/child views are stubbed. No application algorithm is copied here.
@@ -1008,5 +1008,27 @@ test('kept-alive detail audit scope ignores destination query during route depar
   await flush()
   assert.deepEqual(m.state.auditDetailQuery.value, { batchExecutionId: '300' })
   assert.deepEqual(e.calls.detail.at(-1), { batchExecutionId: '300' })
+  m.unmount()
+})
+
+test('reverse trace exposes whole-query counts across pages and the production batch column', async () => {
+  const m = await ready(environment({ query: request => result(request, { total: 75, orderCount: 12, batchCount: 25, list: [{ batchExecutionId: '200', batchCode: 'PRO-001', releaseStatus: 'RELEASED' }] }) }))
+  await m.state.runQuery()
+  assert.equal(m.state.queryResponse.value.total, 75)
+  assert.equal(m.state.queryResponse.value.orderCount, 12)
+  assert.equal(m.state.queryResponse.value.list[0].batchCode, 'PRO-001')
+  const source = readFileSync(path.join(root, panelFile), 'utf8')
+  assert.equal(m.state.queryResponse.value.batchCount, 25)
+  assert.match(source, /queryResponse.batchCount.*个生产批次/)
+  assert.match(source, /queryResponse.orderCount.*个订单/)
+  assert.match(source, /prop="batchCode" label="生产批号"/)
+  m.unmount()
+})
+
+test('missing order count blocks incomplete reverse trace statistics', async () => {
+  const m = await ready(environment({ query: request => result(request, { orderCount: undefined }) }))
+  await m.state.runQuery()
+  assert.equal(m.state.queryResponse.value, undefined)
+  assert.match(m.state.blockedReason.value, /快照已变化/)
   m.unmount()
 })

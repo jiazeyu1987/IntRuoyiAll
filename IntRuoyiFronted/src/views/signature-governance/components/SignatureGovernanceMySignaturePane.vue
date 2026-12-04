@@ -45,8 +45,6 @@
       </div>
     </div>
 
-    <p class="signature-my-pane__hint">首次进入本页或实际签署需要图片时，系统会为尚未设置签名图片的用户按本人姓名生成并保存楷体默认签名。已有图片及已停用图片不会被覆盖。</p>
-
     <div class="signature-my-pane__reason" data-testid="dcc-my-signature-image-reason">
       <label class="signature-my-pane__reason-label" for="signature-image-reason">
         变更原因 <span aria-hidden="true">*</span>

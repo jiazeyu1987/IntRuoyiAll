@@ -140,7 +140,7 @@
           <el-table :data="signedDossier.files" empty-text="本次签署的资料清单为空">
             <el-table-column label="文件名" prop="fileName" />
             <el-table-column label="资料类别">
-              <template #default="{ row }">{{ dossierCategoryLabels[row.categoryKey] || `未识别类别（${row.categoryKey}）` }}</template>
+              <template #default="{ row }">{{ dossierCategoryLabels[row.categoryKey] || `未识别类别` }}</template>
             </el-table-column>
             <el-table-column label="文件大小">
               <template #default="{ row }">{{ dossierFileSizeLabel(row.fileSize) }}</template>

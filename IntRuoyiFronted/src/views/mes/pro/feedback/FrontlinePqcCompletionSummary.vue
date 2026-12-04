@@ -1,6 +1,5 @@
 <template>
   <div class="pqc-completion-summary" role="status" :aria-label="description" :title="description">
-    <span class="pqc-completion-summary__label">检验进度</span>
     <span
       v-for="stage in stages"
       :key="stage.key"
@@ -11,7 +10,6 @@
       <svg v-if="stage.completed" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3 3 7-7" /></svg>
       {{ stage.label }} ({{ stage.submittedCount }}/{{ stage.totalCount }})
     </span>
-    <span v-if="!stages.length" class="pqc-completion-summary__empty">暂无</span>
   </div>
 </template>
 
@@ -39,14 +37,6 @@ const description = computed(() => stages.value.length
   line-height: 24px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-}
-.pqc-completion-summary__label,
-.pqc-completion-summary__empty {
-  color: var(--frontline-muted);
-  white-space: nowrap;
-}
-.pqc-completion-summary__label {
-  margin-right: 2px;
 }
 .pqc-completion-summary__badge {
   display: inline-flex;

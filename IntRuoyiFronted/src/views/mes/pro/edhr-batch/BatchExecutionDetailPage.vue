@@ -1028,7 +1028,7 @@
             v-model="reopenForm.comment"
             type="textarea"
             :rows="2"
-            placeholder="请输入备注（可选）"
+            placeholder="请输入备注"
           />
         </el-form-item>
       </el-form>
@@ -1079,7 +1079,7 @@
             v-model="reexecuteForm.remark"
             type="textarea"
             :rows="2"
-            placeholder="请输入备注（可选）"
+            placeholder="请输入备注"
           />
         </el-form-item>
       </el-form>
@@ -1468,7 +1468,7 @@
         class="edhr-batch-detail__dialog-alert"
       />
       <el-alert
-        title="确认后将直接提交放行，请使用当前账号电子签名凭据（PIN 码或密码）。"
+        title="确认后将直接提交放行，请使用当前账号电子签名凭据。"
         type="warning"
         :closable="false"
         show-icon
