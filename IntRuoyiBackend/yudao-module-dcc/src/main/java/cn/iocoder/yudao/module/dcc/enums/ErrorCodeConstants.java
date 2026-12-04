@@ -327,7 +327,7 @@ public interface ErrorCodeConstants {
     ErrorCode CONTROLLED_FILE_CHECKOUT_NOT_ALLOWED = new ErrorCode(1_080_000_314,
             "当前版本不允许检出");
     ErrorCode CONTROLLED_FILE_CHECKIN_REQUEST_INVALID = new ErrorCode(1_080_000_315,
-            "检入请求缺少真实文件或修改说明");
+            "检入请求无效，请填写修改说明和检入备注，并核对检入信息");
     ErrorCode CONTROLLED_FILE_CHECKIN_NO_CHANGE = new ErrorCode(1_080_000_316,
             "检入内容与检出基线没有差异");
     ErrorCode CONTROLLED_FILE_CHECKIN_NOT_ALLOWED = new ErrorCode(1_080_000_317,

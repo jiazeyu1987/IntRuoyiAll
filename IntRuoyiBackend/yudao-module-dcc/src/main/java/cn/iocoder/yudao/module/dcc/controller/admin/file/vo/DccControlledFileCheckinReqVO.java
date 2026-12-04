@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.dcc.controller.admin.file.vo;
 import lombok.Data;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
 import java.util.List;
 
 @Data
@@ -25,10 +26,11 @@ public class DccControlledFileCheckinReqVO {
     @Valid
     private List<@NotNull DccControlledFileAttachmentUploadTicketReqVO> attachmentUploadTickets;
 
+    @NotBlank(message = "请输入修改说明")
     private String changeDescription;
 
     private Boolean needTraining;
 
-    /** Optional metadata-only change. Only the remark field is mutable in P2. */
+    @NotBlank(message = "请输入检入备注")
     private String remark;
 }

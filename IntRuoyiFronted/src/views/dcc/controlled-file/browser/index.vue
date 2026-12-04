@@ -954,7 +954,7 @@
           已上传：{{ checkinUpload.fileName }}
         </div>
         <div class="mt-6px text-12px text-[var(--el-text-color-secondary)]">
-          源文件或备注至少一项真实变化即可检入；未上传新源文件时，备注需与当前版本不同。检入不允许更改源文件名（含扩展名）。
+          修改说明和检入备注均为必填；源文件可按需上传。检入不允许更改源文件名（含扩展名）。
           <span v-if="checkinTarget?.sourceOriginalFileName">原文件名：{{ checkinTarget.sourceOriginalFileName }}</span>
         </div>
       </el-form-item>
@@ -995,7 +995,7 @@
           原申请的普通附件随本次检入保留，可在新工作版本中核对；历史培训记录须按本次流程重新填写。
         </p>
       </el-form-item>
-      <el-form-item label="检入备注">
+      <el-form-item label="检入备注" required>
         <el-input
           v-model="checkinForm.remark"
           data-testid="dcc-controlled-browser-checkin-remark"
@@ -2170,6 +2170,10 @@ const submitCheckin = async () => {
     message.warning('请输入修改说明。')
     return
   }
+  if (!normalizedCheckinRemark) {
+    message.warning('请输入检入备注。')
+    return
+  }
   const hasCheckinUpload = Boolean(uploaded?.uploadTicket)
   if (hasCheckinUpload && target.sourceOriginalFileName && uploaded?.fileName !== target.sourceOriginalFileName) {
     message.warning(`检入不允许更改源文件名（含扩展名），请使用：${target.sourceOriginalFileName}`)
@@ -2182,15 +2186,9 @@ const submitCheckin = async () => {
     message.warning('检入源文件票据与本次文件或会话不一致，请重新上传。')
     return
   }
-  const hasCheckinRemarkChange =
-    normalizedCheckinRemark !== String(target.remark || '').trim()
   const requiresFreshSource = ['REJECTED', 'PENDING_APPLICANT_REWORK'].includes(String(target.status || ''))
   if (requiresFreshSource && !hasCheckinUpload) {
     message.warning('审批驳回或返工后必须重新上传源文件，不能复用旧正文')
-    return
-  }
-  if (!hasCheckinUpload && !hasCheckinRemarkChange) {
-    message.warning('请上传修改后的源文件，或修改检入备注。')
     return
   }
   const drawingValidation = validateDrawingPdfUpload(uploaded, checkinDrawingPdfUpload.value)
