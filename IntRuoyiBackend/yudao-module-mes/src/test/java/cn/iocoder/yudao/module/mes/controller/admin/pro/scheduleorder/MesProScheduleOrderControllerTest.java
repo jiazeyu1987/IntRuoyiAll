@@ -734,6 +734,23 @@ class MesProScheduleOrderControllerTest {
     }
 
     @Test
+    void exportColumnMapping_matchesVoOrderAndPreservesSelectedColumns() {
+        var fields = java.util.Arrays.stream(
+                        cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderExportExcelVO.class.getDeclaredFields())
+                .filter(field -> field.isAnnotationPresent(cn.idev.excel.annotation.ExcelProperty.class))
+                .map(java.lang.reflect.Field::getName).toList();
+        assertEquals(MesProScheduleOrderController.DEFAULT_EXPORT_COLUMNS, fields);
+        assertEquals(Set.of(0, 1, 5), MesProScheduleOrderController.resolveExportColumnIndexes(
+                List.of("code", "erpWorkOrderCode", "quantityProgress")));
+        assertEquals(Set.of(1, 2, 5), MesProScheduleOrderController.resolveExportColumnIndexes(
+                List.of("erpWorkOrderCode", "productCode", "quantityProgress")));
+        MesProScheduleOrderRespVO row = new MesProScheduleOrderRespVO();
+        row.setCode("SCH-EXPORT-001");
+        assertEquals("SCH-EXPORT-001",
+                cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderExportExcelVO.from(row).getCode());
+    }
+
+    @Test
     void exportScheduleOrderExcel_rejectsUnsupportedColumn() {
         MesProScheduleOrderPageReqVO reqVO = new MesProScheduleOrderPageReqVO();
         reqVO.setExportColumns(List.of("erpWorkOrderCode", "notAllowed"));

@@ -1214,6 +1214,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setProcessId(process.getProcessId())
                 .setProcessCode(process.getProcessCode())
                 .setProcessName(process.getProcessName())
+                .setKeyFlag(process.getKeyFlag())
                 .setRequiredQuantity(process.getRequiredQuantity())
                 .setSubmittedQuantity(process.getSubmittedQuantity())
                 .setSubmissionCount(process.getSubmissionCount())

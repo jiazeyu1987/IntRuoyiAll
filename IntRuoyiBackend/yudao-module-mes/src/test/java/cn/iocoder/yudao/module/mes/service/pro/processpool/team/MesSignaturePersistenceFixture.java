@@ -36,8 +36,23 @@ public final class MesSignaturePersistenceFixture {
         ReflectionTestUtils.setField(writer, "signatureRecordMapper", records);
         ReflectionTestUtils.setField(writer, "adminUserApi", users);
         ReflectionTestUtils.setField(writer, "subjectAdapters", adapters);
+        var provider = mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);
+        when(provider.identityDomain()).thenReturn("SYSTEM_USER");
+        when(provider.credentialType(anyLong())).thenReturn("PASSWORD");
+        var employeeProvider = mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);
+        when(employeeProvider.identityDomain()).thenReturn("MES_EMPLOYEE_PROFILE");
+        when(employeeProvider.credentialType(anyLong())).thenReturn("PASSWORD");
+        ReflectionTestUtils.setField(writer, "authenticationProviders", List.of(provider, employeeProvider));
         ReflectionTestUtils.setField(query, "signatureRecordMapper", records);
         var audit = new GxpAuditServiceImpl();
+        var auditUsers = mock(cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper.class);
+        when(auditUsers.selectGxpAuditActor(1L, 99L)).thenAnswer(call -> {
+            var account = new cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO()
+                    .setId(99L).setUsername("device-99").setNickname("Device operator").setStatus(0);
+            account.setTenantId(1L);
+            return account;
+        });
+        ReflectionTestUtils.setField(audit, "adminUserMapper", auditUsers);
         var ledgerRows = mock(GxpAuditLedgerSequenceMapper.class);
         var policyRows = mock(GxpAuditPolicyOperationMapper.class);
         var activations = mock(GxpAuditPolicyActivationMapper.class);

@@ -8,24 +8,22 @@ const source = fs.readFileSync(
   'utf8'
 ).replace(/\r\n/g, '\n')
 
+const ts = require('typescript')
+const { parse } = require('vue/compiler-sfc')
+const script = parse(source).descriptor.scriptSetup.content
+const ast = ts.createSourceFile('panel.ts', script, ts.ScriptTarget.Latest, true)
 const extractFunctionBlock = (name) => {
-  const start = source.indexOf(`const ${name} =`)
-  assert.ok(start >= 0, `missing function: ${name}`)
-  const openIndex = source.indexOf('{', start)
-  assert.ok(openIndex > start, `missing function body: ${name}`)
-  let depth = 0
-  for (let index = openIndex; index < source.length; index += 1) {
-    const char = source[index]
-    if (char === '{') depth += 1
-    if (char === '}') {
-      depth -= 1
-      if (depth === 0) return source.slice(openIndex + 1, index)
-    }
+  for (const statement of ast.statements) {
+    if (!ts.isVariableStatement(statement)) continue
+    const declaration = statement.declarationList.declarations.find(d => d.name.getText(ast) === name)
+    if (declaration) return declaration.initializer.getText(ast)
   }
-  assert.fail(`unterminated function body: ${name}`)
+  assert.fail(`missing declaration: ${name}`)
 }
 
+const styles = fs.readFileSync(path.join(root, 'src/views/mes/pro/feedback/frontlineFixedTemplate.scss'), 'utf8')
 const extractStyleBlock = (selector) => {
+  const source = styles
   const start = source.indexOf(selector)
   assert.ok(start >= 0, `missing style selector: ${selector}`)
   const openIndex = source.indexOf('{', start)
@@ -74,12 +72,16 @@ assert.match(
 )
 
 const submitHandler = extractFunctionBlock('handleProductionFormalSubmit')
-const requestIndex = submitHandler.indexOf('await ProFeedbackApi.frontlineSubmit(formalPayload)')
-const resetIndex = submitHandler.indexOf('resetProductionSubmissionDraft()')
+const requestIndex = submitHandler.indexOf('await ProFeedbackApi.frontlineSubmit(formalPayload,')
+const validReceiptIndex = submitHandler.indexOf("submitResult.submissionStatus !== 'SUBMITTED'")
+const refreshIndex = submitHandler.indexOf('await refreshProductionSelectedProcessSubmittedQuantity(isCurrent)')
 const openIndex = submitHandler.indexOf('openProductionSubmitSuccessDialog(')
 assert.ok(requestIndex >= 0, 'formal submit request must still be awaited.')
-assert.ok(resetIndex > requestIndex, 'draft reset must happen only after explicit API success.')
-assert.ok(openIndex > resetIndex, 'success dialog must open after the next submission draft is ready.')
+assert.ok(validReceiptIndex > requestIndex && openIndex > validReceiptIndex, 'success dialog requires an awaited valid formal receipt.')
+assert.ok(refreshIndex > openIndex, 'quantity GET must not delay the confirmed success receipt.')
+assert.match(submitHandler, /productionSubmitReadPending\.value/, 'unreconciled quantity must block another formal submit.')
+assert.match(extractFunctionBlock('productionSubmitSuccessText'), /selectedEmployeeLabel\.value/, 'success copy must name the selected employee.')
+assert.match(source, /productionSubmitReadPending \? '关闭回执，查看数量核验状态' : '继续报工'/, 'pending read must expose its status when closing the receipt.')
 assert.doesNotMatch(
   submitHandler,
   /message\.success/,

@@ -251,8 +251,12 @@ class MesReportAllocationCommandServiceTest {
         when(poolQuantityService.requirePoolQuantity(event)).thenReturn(new BigDecimal("300"));
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of(oldA));
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(
                 activeOrder(8101L, 9001L), activeOrder(8103L, 9003L)));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(
+                activeOrder(8101L, 9001L), activeOrder(8103L, 9003L))) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         when(releaseStateService.findReleasedActiveOrderIdsForUpdate(anyCollection())).thenReturn(Set.of());
         when(workOrderMapper.selectListByIdsForUpdate(List.of(9003L))).thenReturn(List.of(workOrder(9003L, "C")));
         when(allocationMapper.selectListByActiveOrderIdsAndProcessForUpdate(Set.of(8103L), 6001L))
@@ -310,7 +314,10 @@ class MesReportAllocationCommandServiceTest {
         when(poolQuantityService.requirePoolQuantity(event)).thenReturn(new BigDecimal("300"));
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of());
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(activeOrder)) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         when(releaseStateService.findReleasedActiveOrderIdsForUpdate(anyCollection())).thenReturn(Set.of());
         when(workOrderMapper.selectListByIdsForUpdate(List.of(9001L))).thenReturn(List.of(workOrder));
         when(allocationMapper.selectListByActiveOrderIdsAndProcessForUpdate(Set.of(8101L), 6001L))
@@ -359,7 +366,10 @@ class MesReportAllocationCommandServiceTest {
         when(poolQuantityService.requirePoolQuantity(event)).thenReturn(new BigDecimal("500"));
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of());
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(activeOrder)) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         when(releaseStateService.findReleasedActiveOrderIdsForUpdate(anyCollection())).thenReturn(Set.of());
         when(workOrderMapper.selectListByIdsForUpdate(List.of(9001L))).thenReturn(List.of(workOrder));
         when(allocationMapper.selectListByActiveOrderIdsAndProcessForUpdate(Set.of(8101L), 6001L))
@@ -409,7 +419,10 @@ class MesReportAllocationCommandServiceTest {
         when(poolQuantityService.requirePoolQuantity(event)).thenReturn(new BigDecimal("300"));
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of());
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(activeOrder)) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         when(releaseStateService.findReleasedActiveOrderIdsForUpdate(anyCollection())).thenReturn(Set.of());
         when(workOrderMapper.selectListByIdsForUpdate(List.of(9001L))).thenReturn(List.of(workOrder));
         when(allocationMapper.selectListByActiveOrderIdsAndProcessForUpdate(Set.of(8101L), 6001L))
@@ -449,7 +462,10 @@ class MesReportAllocationCommandServiceTest {
         when(poolQuantityService.requirePoolQuantity(event)).thenReturn(new BigDecimal("80"));
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of());
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(activeOrder)) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         when(releaseStateService.findReleasedActiveOrderIdsForUpdate(anyCollection())).thenReturn(Set.of());
         when(workOrderMapper.selectListByIdsForUpdate(List.of(9001L))).thenReturn(List.of(workOrder));
         when(allocationMapper.selectListByActiveOrderIdsAndProcessForUpdate(Set.of(8101L), 6001L))
@@ -486,7 +502,10 @@ class MesReportAllocationCommandServiceTest {
         when(poolQuantityService.requirePoolQuantity(event)).thenReturn(new BigDecimal("300"));
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of());
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(completedOrder));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(completedOrder));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(completedOrder)) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
 
         ServiceException ex = assertThrows(ServiceException.class, () -> MesProductionDisplayedContextFixture.save(service, saveCommand(0, List.of(
                 MesReportAllocationSaveLine.builder().activeOrderId(8101L)
@@ -509,7 +528,10 @@ class MesReportAllocationCommandServiceTest {
         when(poolQuantityService.requirePoolQuantity(event)).thenReturn(new BigDecimal("300"));
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of());
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(activeOrder)) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         when(releaseStateService.findReleaseApplicationLockedActiveOrderIdsForUpdate(anyCollection()))
                 .thenReturn(Set.of(8101L));
 
@@ -621,7 +643,10 @@ class MesReportAllocationCommandServiceTest {
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L))
                 .thenReturn(List.of(currentWithoutReview), List.of(currentWithReview));
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(activeOrder)) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         when(releaseStateService.findReleasedActiveOrderIdsForUpdate(anyCollection())).thenReturn(Set.of());
         when(workOrderMapper.selectListByIdsForUpdate(List.of(9001L))).thenReturn(List.of(workOrder));
 
@@ -690,7 +715,10 @@ class MesReportAllocationCommandServiceTest {
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of(current));
         when(reviewMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of(legacyUnsignedReview));
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(activeOrder)) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         when(releaseStateService.findReleasedActiveOrderIdsForUpdate(anyCollection())).thenReturn(Set.of());
         when(workOrderMapper.selectListByIdsForUpdate(List.of(9001L))).thenReturn(List.of(workOrder));
 
@@ -740,7 +768,10 @@ class MesReportAllocationCommandServiceTest {
         when(poolQuantityService.requirePoolQuantity(event)).thenReturn(new BigDecimal("20"));
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of());
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(activeOrder)) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         when(releaseStateService.findReleasedActiveOrderIdsForUpdate(anyCollection())).thenReturn(Set.of());
         when(workOrderMapper.selectListByIdsForUpdate(List.of(9001L))).thenReturn(List.of(workOrder));
         when(allocationMapper.selectListByActiveOrderIdsAndProcessForUpdate(Set.of(8101L), 6001L))
@@ -768,7 +799,10 @@ class MesReportAllocationCommandServiceTest {
         when(poolQuantityService.requirePoolQuantity(event)).thenReturn(new BigDecimal("300"));
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of(allocation(7101L,8101L,9001L,5101L,"100")));
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(activeOrder)) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         when(releaseStateService.findReleasedActiveOrderIdsForUpdate(anyCollection())).thenReturn(Set.of());
         when(workOrderMapper.selectListByIdsForUpdate(List.of(9001L))).thenReturn(List.of(workOrder));
         when(allocationMapper.selectListByActiveOrderIdsAndProcessForUpdate(Set.of(8101L), 6001L))
@@ -793,7 +827,10 @@ class MesReportAllocationCommandServiceTest {
                 MesProcessPoolReportAllocationStateDO.builder().id(7201L).eventId(1001L).currentVersion(1).build());
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of(
                 allocation(7101L,8101L,9001L,5101L,"300")));
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder(8101L,9001L)));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder(8101L,9001L)));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(activeOrder(8101L,9001L))) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         ServiceException failure = assertThrows(ServiceException.class,
                 () -> MesProductionDisplayedContextFixture.save(service, saveCommand(1, List.of())));
         assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_REPORT_ALLOCATION_TOTAL_MISMATCH.getCode(), failure.getCode());
@@ -813,7 +850,10 @@ class MesReportAllocationCommandServiceTest {
                 MesProcessPoolReportAllocationStateDO.builder().id(7201L).eventId(1001L).currentVersion(1).build());
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of(
                 allocation(7101L,8101L,9001L,5101L,"300")));
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder(8101L,9001L)));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder(8101L,9001L)));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(activeOrder(8101L,9001L))) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         ServiceException failure = assertThrows(ServiceException.class,
                 () -> MesProductionDisplayedContextFixture.save(service, saveCommand(1, List.of(MesReportAllocationSaveLine.builder().activeOrderId(8101L).allocatedQuantity(null).build(), MesReportAllocationSaveLine.builder().activeOrderId(8101L).allocatedQuantity(BigDecimal.ZERO).build()))));
         assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_REPORT_ALLOCATION_TOTAL_MISMATCH.getCode(), failure.getCode());
@@ -865,7 +905,10 @@ class MesReportAllocationCommandServiceTest {
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(MesProcessPoolReportAllocationStateDO.builder()
                 .id(7201L).eventId(1001L).currentVersion(1).build());
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of(oldA));
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder(8101L, 9001L)));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder(8101L, 9001L)));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(activeOrder(8101L, 9001L))) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         when(releaseStateService.findReleasedActiveOrderIdsForUpdate(anyCollection())).thenReturn(Set.of(8101L));
 
         ServiceException ex = assertThrows(ServiceException.class, () -> MesProductionDisplayedContextFixture.save(service, saveCommand(1,
@@ -974,8 +1017,12 @@ class MesReportAllocationCommandServiceTest {
             assertEquals("APPROVED",approved.getReviewStatus());assertEquals("DONE",originalTask.getStatus());assertEquals(7301L,originalTask.getCompletionSourceId());
             assertEquals(1,latest.get().getReviewRound());assertEquals(7301L,latest.get().getSupersededReviewId());assertEquals("REJECTED",latest.get().getReviewStatus());assertInitialReviewContentEvidence(latest.get(),event);
             var returned=ArgumentCaptor.forClass(cn.iocoder.yudao.module.mes.dal.dataobject.pro.handoff.MesActiveOrderHandoffTaskDO.class);verify(tasks).insert(returned.capture());
-            assertEquals("PRODUCTION_RETURN",returned.getValue().getTaskType());assertEquals("4001",returned.getValue().getCandidateUserSnapshot());assertEquals(7401L,returned.getValue().getRoundId());
-            assertTrue(returned.getValue().getActionUrl().contains("rejectedReviewId=7401"));assertTrue(returned.getValue().getActionUrl().contains("returnTaskId="));
+            assertEquals("PRODUCTION_REVIEW",returned.getValue().getTaskType());assertEquals("3001",returned.getValue().getCandidateUserSnapshot());assertEquals(7401L,returned.getValue().getRoundId());
+            assertEquals("LEADER_PRODUCTION_RETURN", JsonUtils.parseTree(returned.getValue().getResponsibilitySnapshotJson()).path("correctionOrigin").asText());
+            assertTrue(returned.getValue().getActionUrl().startsWith("/mes/pro/process-pool/production-leader?"));
+            assertTrue(returned.getValue().getActionUrl().contains("roundId=7401"));
+            assertTrue(returned.getValue().getActionUrl().contains("handoffTaskId="));
+            assertEquals("PROCESS_POOL_EVENT_REJECTED_REVIEW", returned.getValue().getSourceType());
             verify(tasks,never()).close(any(),any(),any(),any(),any(),any(),any());
             var audit=ArgumentCaptor.forClass(GxpAuditCommand.class);verify(gxpAuditService).append(audit.capture());assertEquals("mes.production.reject",audit.getValue().getOperationId());assertEquals("2",audit.getValue().getAfterState().getObjectVersion());assertTrue(audit.getValue().getAfterState().getCanonicalJson().contains("\"allocations\":[]"));
             assertEquals(7401L,service.rejectProductionSubmission(1001L,3001L,"数量与现场不符","reject-pass", displayed));
@@ -1081,6 +1128,109 @@ class MesReportAllocationCommandServiceTest {
         verify(allocationMapper, never()).supersedeCurrentRows(anyCollection(), any());
     }
 
+    @Test
+    void saveLocksOnlyRequestedAndHistoricalOrdersInPrimaryKeyOrder() {
+        prepareLockScopeTest(List.of(allocation(7101L, 8103L, 9003L, 5001L, "10")));
+        when(activeOrderMapper.selectByIdForUpdate(8103L))
+                .thenReturn(activeOrder(8103L, 9003L).setActiveStatus("CLOSED").setLeaderUserId(999L));
+        var command = saveCommand(1, "MANUAL", List.of(
+                MesReportAllocationSaveLine.builder().activeOrderId(8101L).allocatedQuantity(BigDecimal.ONE.negate()).build()));
+        assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_REPORT_ALLOCATION_QUANTITY_REQUIRED.getCode(),
+                assertThrows(ServiceException.class, () -> MesProductionDisplayedContextFixture.save(service, command)).getCode());
+        var ordered = org.mockito.Mockito.inOrder(activeOrderMapper);
+        ordered.verify(activeOrderMapper).selectByIdForUpdate(8101L);
+        ordered.verify(activeOrderMapper).selectByIdForUpdate(8103L);
+        verify(activeOrderMapper, never()).selectByIdForUpdate(8102L);
+        verify(activeOrderMapper, never()).selectActiveListByLeaderForUpdate(3001L, true);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EmptySource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"{}"})
+    void sameWorkOrderWithoutOptionalSourcePayloadStillReachesQuantityValidation(String payload) {
+        prepareLockScopeTest(List.of());
+        var source = event().setRawPayload(payload);
+        org.mockito.Mockito.doReturn(source).when(eventMapper).selectByIdForUpdate(1001L);
+        org.mockito.Mockito.doReturn(new BigDecimal("300")).when(poolQuantityService).requirePoolQuantity(source);
+        var command = saveCommand(1, "MANUAL", List.of(
+                MesReportAllocationSaveLine.builder().activeOrderId(8101L).allocatedQuantity(BigDecimal.ONE.negate()).build()));
+        command.setExpectedReview(MesProductionDisplayedContextFixture.displayed(service, 1001L));
+        assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_REPORT_ALLOCATION_QUANTITY_REQUIRED.getCode(),
+                assertThrows(ServiceException.class, () -> service.save(command)).getCode());
+        verify(activeOrderMapper).selectByIdForUpdate(8101L);
+    }
+
+    @Test
+    void nonemptyInvalidSourcePayloadFailsBeforeTargetLock() {
+        prepareLockScopeTest(List.of());
+        var source = event().setRawPayload("{invalid-json");
+        org.mockito.Mockito.doReturn(source).when(eventMapper).selectByIdForUpdate(1001L);
+        org.mockito.Mockito.doReturn(new BigDecimal("300")).when(poolQuantityService).requirePoolQuantity(source);
+        var command = saveCommand(1, "MANUAL", List.of());
+        command.setExpectedReview(MesProductionDisplayedContextFixture.displayed(service, 1001L));
+        assertThrows(RuntimeException.class, () -> service.save(command));
+        verify(activeOrderMapper, never()).selectByIdForUpdate(8101L);
+    }
+
+    @Test
+    void nullPayloadRetainsExistingDisplayedContextHashFailure() {
+        prepareLockScopeTest(List.of());
+        var source = event().setRawPayload(null);
+        org.mockito.Mockito.doReturn(source).when(eventMapper).selectByIdForUpdate(1001L);
+        org.mockito.Mockito.doReturn(new BigDecimal("300")).when(poolQuantityService).requirePoolQuantity(source);
+        var command = saveCommand(1, "MANUAL", List.of());
+        command.setExpectedReview(MesProductionDisplayedContextFixture.displayed(service, 1001L));
+        assertThrows(NullPointerException.class, () -> service.save(command));
+        verify(activeOrderMapper, never()).selectByIdForUpdate(8101L);
+    }
+
+    @Test
+    void compatibilitySourceOutsideAllocationSetIsPrelockedInOrderWithoutBecomingTarget() {
+        prepareLockScopeTest(List.of());
+        var source = event();
+        source.setRawPayload(source.getRawPayload().replace("8101", "8100"));
+        org.mockito.Mockito.doReturn(source).when(eventMapper).selectByIdForUpdate(1001L);
+        org.mockito.Mockito.doReturn(new BigDecimal("300")).when(poolQuantityService).requirePoolQuantity(source);
+        when(activeOrderMapper.selectByIdForUpdate(8100L)).thenReturn(
+                activeOrder(8100L, 9000L).setLeaderUserId(999L).setActiveStatus("CLOSED"));
+        var command = saveCommand(1, "MANUAL", List.of(
+                MesReportAllocationSaveLine.builder().activeOrderId(8101L).allocatedQuantity(BigDecimal.ONE.negate()).build()));
+        assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_REPORT_ALLOCATION_QUANTITY_REQUIRED.getCode(),
+                assertThrows(ServiceException.class, () -> MesProductionDisplayedContextFixture.save(service, command)).getCode());
+        var ordered = org.mockito.Mockito.inOrder(activeOrderMapper);
+        ordered.verify(activeOrderMapper).selectByIdForUpdate(8100L);
+        ordered.verify(activeOrderMapper).selectByIdForUpdate(8101L);
+        verify(allocationMapper, never()).insertBatch(anyCollection());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"false,ACTIVE,999,false", "false,CLOSED,3001,false",
+            "true,ACTIVE,999,true", "true,CLOSED,999,false"})
+    void requestedOrderScopePreservesPackagingException(boolean packaging, String status, long owner, boolean accepted) {
+        prepareLockScopeTest(List.of());
+        var access = (MesPackagingLeaderAccess) ReflectionTestUtils.getField(service, "packagingAccess");
+        when(access.isPackagingLeader(3001L)).thenReturn(packaging);
+        when(activeOrderMapper.selectByIdForUpdate(8101L))
+                .thenReturn(activeOrder(8101L, 9001L).setLeaderUserId(owner).setActiveStatus(status));
+        var command = saveCommand(1, "MANUAL", List.of(
+                MesReportAllocationSaveLine.builder().activeOrderId(8101L).allocatedQuantity(BigDecimal.ONE.negate()).build()));
+        var failure = assertThrows(ServiceException.class, () -> MesProductionDisplayedContextFixture.save(service, command));
+        // A negative amount deliberately stops immediately after target scope validation.
+        assertEquals(accepted ? ErrorCodeConstants.PRO_PROCESS_POOL_REPORT_ALLOCATION_QUANTITY_REQUIRED.getCode()
+                : ErrorCodeConstants.PRO_PROCESS_POOL_REPORT_ALLOCATION_ACTIVE_ORDER_REQUIRED.getCode(), failure.getCode());
+        verify(signatureService, never()).recordTeamLeaderReviewSignature(any(), any(), any(), any(), any(), any());
+        verify(allocationMapper, never()).supersedeCurrentRows(anyCollection(), any());
+    }
+
+    private void prepareLockScopeTest(List<MesProcessPoolReportAllocationDO> current) {
+        var source = event();
+        org.mockito.Mockito.lenient().when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(source);
+        org.mockito.Mockito.lenient().when(poolQuantityService.requirePoolQuantity(source)).thenReturn(new BigDecimal("300"));
+        when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(
+                MesProcessPoolReportAllocationStateDO.builder().id(7201L).eventId(1001L).currentVersion(1).build());
+        when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(current);
+    }
+
     private static MesReportAllocationSaveCommand saveCommand(Integer version,
                                                                List<MesReportAllocationSaveLine> lines) {
         return saveCommand(version, MesProcessPoolReportAllocationDO.MODE_MANUAL, lines);
@@ -1103,7 +1253,10 @@ class MesReportAllocationCommandServiceTest {
         when(poolQuantityService.requirePoolQuantity(source)).thenReturn(new BigDecimal("220"));
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of(a,b));
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(orderB));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(orderB));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(orderB)) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(orderA);
         org.mockito.Mockito.doReturn(orderA).when(activeOrderMapper).selectById(8101L);org.mockito.Mockito.doReturn(orderB).when(activeOrderMapper).selectById(8103L);
         if("completion".equals(freeze)) {
@@ -1175,7 +1328,10 @@ class MesReportAllocationCommandServiceTest {
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L))
                 .thenReturn("new".equals(change) ? List.of(a) : List.of(a,b));
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(orderA,orderB));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(orderA,orderB));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(orderA,orderB)) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         when(workOrderMapper.selectListByIdsForUpdate(List.of(9001L,9003L)))
                 .thenReturn(List.of(workOrder(9001L,"A"),workOrder(9003L,"B")));
         when(allocationMapper.selectListByActiveOrderIdsAndProcessForUpdate(org.mockito.ArgumentMatchers.argThat(ids -> ids.contains(8103L)),org.mockito.ArgumentMatchers.eq(6001L)))
@@ -1229,11 +1385,14 @@ class MesReportAllocationCommandServiceTest {
             "new,void","reduce,void","remove,void","transfer,void"})
     void ncrBlocksEveryActualOldOrNewTargetChangeBeforeSignature(String change,String freezeState) {
         var source=event();var orderA=activeOrder(8101L,9001L);var orderB=activeOrder(8103L,9003L);
-        when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(source);
-        when(poolQuantityService.requirePoolQuantity(source)).thenReturn(new BigDecimal("300"));
+        org.mockito.Mockito.lenient().when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(source);
+        org.mockito.Mockito.lenient().when(poolQuantityService.requirePoolQuantity(source)).thenReturn(new BigDecimal("300"));
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(MesProcessPoolReportAllocationStateDO.builder().eventId(1001L).currentVersion(1).build());
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn("new".equals(change)?List.of():List.of(allocation(7101L,8101L,9001L,5101L,"100")));
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(orderA,orderB));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(orderA,orderB));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(orderA,orderB)) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         var freeze=cn.iocoder.yudao.module.mes.service.pro.MesSa09Sa14FreezeFixture.authority(9001L,freezeState);
         var freezeOrders=(MesProWorkOrderMapper)ReflectionTestUtils.getField(freeze,"workOrderMapper");
         org.mockito.Mockito.lenient().when(freezeOrders.selectByIdForUpdate(9003L)).thenReturn(workOrder(9003L,"B"));
@@ -1310,7 +1469,10 @@ class MesReportAllocationCommandServiceTest {
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of(currentFull));
         when(reviewMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of(signedApprovedReview()));
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(activeOrder)) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         when(releaseStateService.findReleasedActiveOrderIdsForUpdate(anyCollection())).thenReturn(Set.of());
         when(workOrderMapper.selectListByIdsForUpdate(List.of(9001L))).thenReturn(List.of(workOrder));
 
@@ -1356,7 +1518,10 @@ class MesReportAllocationCommandServiceTest {
         when(poolQuantityService.requirePoolQuantity(submitted)).thenReturn(new BigDecimal("300"));
         when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(MesProcessPoolReportAllocationStateDO.builder().id(7201L).currentVersion(1).build());
         when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of(row));
-        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder(8102L,9002L)));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder(8102L,9002L)));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(activeOrder(8102L,9002L))) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         when(workOrderMapper.selectListByIdsForUpdate(List.of(9002L))).thenReturn(List.of(workOrder(9002L,"B")));
         var authority=(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService)ReflectionTestUtils.getField(service,"nonconformanceReviewService");
         org.mockito.Mockito.doAnswer(call -> {

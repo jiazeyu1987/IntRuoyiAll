@@ -47,7 +47,7 @@
         >
           <div class="frontline-production-order-summary" :aria-label="productionActiveOrderSummaryLabel">
             <div class="frontline-production-order-summary__value">
-              <div class="frontline-production-order-summary__code" title="生产订单号/批次号">
+              <div class="frontline-production-order-summary__code" :title="productionActiveOrderSummaryLabel">
                 <span data-pqc-order-code>{{ productionOrderLabel }}</span><template v-if="selectedActiveOrder"> / <span data-pqc-batch-code>{{ activeOrderBatchCodeLabel }}</span></template>
               </div>
               <div v-if="selectedActiveOrder" class="frontline-production-order-summary__product" data-pqc-product-name>{{ productionProductNameLabel }}</div>
@@ -708,7 +708,7 @@
                 data-frontline-production-order-code
                 data-frontline-production-active-order-summary
               >
-                <div class="frontline-production-order-summary__code" title="生产订单号/批次号">
+                <div class="frontline-production-order-summary__code" :title="productionActiveOrderSummaryLabel">
                   <span>{{ productionOrderLabel }}</span><template v-if="selectedActiveOrder"> / <span data-frontline-production-batch-code>{{ activeOrderBatchCodeLabel }}</span></template>
                 </div>
                 <div v-if="selectedActiveOrder" class="frontline-production-order-summary__product">
@@ -1453,6 +1453,7 @@
           <span>正式提交成功</span>
           <h3 id="frontlineProductionSubmitSuccessTitle">提交成功</h3>
           <p data-production-submit-success-message>{{ productionSubmitSuccessText }}</p>
+          <p v-if="productionSubmitReadPending">正式记录已保存，正在核验最新数量；核验完成前不能再次报工。</p>
         </div>
         <button
           type="button"
@@ -1460,7 +1461,7 @@
           @click="closeProductionSubmitSuccessDialog"
         >
           <Icon icon="ep:right" :size="32" aria-hidden="true" />
-          继续报工
+          {{ productionSubmitReadPending ? '关闭回执，查看数量核验状态' : '继续报工' }}
         </button>
       </section>
     </div>
@@ -2328,7 +2329,7 @@ const productionOrderLabel = computed(() => {
 
 const activeOrderBatchCodeLabel = computed(() => {
   const batchCode = selectedActiveOrder.value?.batchCode
-  return batchCode ? Array.from(batchCode).slice(-10).join('') : '批次号缺失'
+  return batchCode ? batchCode : '批次号缺失'
 })
 
 const productionProductNameLabel = computed(() => {
@@ -2906,6 +2907,7 @@ const pqcSubmitContextKey = () => {
 }
 const pqcSubmitGuard = createFormalActionGuard(pqcSubmitContextKey)
 const pqcActionInProgress = ref(false)
+const pqcPostSubmitRefreshing = ref(false)
 const pqcMethodWrites = new Set<string>()
 const pqcMethodReceipts = new Map<string, Pick<FrontlinePqcInspectionSubmitRespVO, 'pqcEventId'>>()
 const pqcUncertainMethods = new Set<string>()
@@ -2944,6 +2946,7 @@ const isSubmitBlocked = computed(() =>
 )
 
 const isPqcSubmitBlocked = computed(() =>
+  pqcPostSubmitRefreshing.value ||
   pqcSelectedTaskReadonly.value ||
   payloadLoading.value ||
   pqcPatrolRoundCreating.value ||
@@ -5752,7 +5755,7 @@ const handleSelectActiveOrder = async (
   activeOrder: FrontlineActiveOrderVO,
   requestedProcessIdentity?: ProductionInitialProcessIdentity
 ) => {
-  if (isPqcMode.value && (payloadLoading.value || pqcSubmitResultUncertain.value)) {
+  if (isPqcMode.value && (payloadLoading.value || pqcPostSubmitRefreshing.value || pqcSubmitResultUncertain.value)) {
     showFrontlineError('当前PQC提交结果尚未确认，禁止切换订单。')
     return
   }
@@ -5851,6 +5854,7 @@ const handleSelectActiveOrder = async (
 const handleSelectProcess = async (
   process: FrontlineDeviceRouteProcessVO | FrontlinePqcProcessVO
 ) => {
+  if (isPqcMode.value && pqcPostSubmitRefreshing.value) return
   const shouldClosePickerImmediately = true
   const selectionRequestId = ++processSelectionRequestId
   if (isPqcMode.value && !isFrontlinePqcProcess(process)) {
@@ -6252,13 +6256,14 @@ const handleProductionFormalSubmit = async () => {
       resetProductionSubmissionDraft()
       quantityDraftId.value = undefined
       quantityDraftMessage.value = ''
-      openProductionSubmitSuccessDialog()
       showParameterAuditWarning(submitResult)
       clearFrontlineError()
     }
     productionSubmitReceipts.complete(key, { finish })
     productionSubmitReceiptRevision.value++
     if (!isCurrent()) return
+    // 正式回执已确认写入；后续数量读取不能阻塞成功提示，也不能允许重复报工。
+    openProductionSubmitSuccessDialog()
     if (!(await refreshProductionSelectedProcessSubmittedQuantity(isCurrent)) || !isCurrent()) return
     finish()
     productionSubmitReceipts.reconcile(key)
@@ -6435,6 +6440,7 @@ const handlePqcSignatureCredentialUpdate = (value: string) => {
 }
 
 const handleConfirmPqcSubmit = async () => {
+  if (pqcPostSubmitRefreshing.value) return
   if (hasReturnNotification.value) {
     showFrontlineError('退回通知仅允许更正原任务，禁止普通PQC提交。')
     return
@@ -6518,6 +6524,9 @@ const handleConfirmPqcSubmit = async () => {
       }
     }
     if (!isCurrent()) return
+    // Keep navigation locked until every pending task has the new quantity source.
+    // Draft reset invalidates the submit guard, so this lock has its own lifetime.
+    pqcPostSubmitRefreshing.value = true
     // Reset can select another method and invalidate this context synchronously.
     payloadLoading.value = false
     pqcActionInProgress.value = false
@@ -6571,6 +6580,7 @@ const handleConfirmPqcSubmit = async () => {
   } catch (error) {
     if (isCurrent() && !pqcSubmitResultUncertain.value) showFrontlineError(error)
   } finally {
+    pqcPostSubmitRefreshing.value = false
     methodKeys.forEach((key) => pqcMethodWrites.delete(key))
     if (isCurrent()) {
       pqcSignaturePassword.value = ''
@@ -7585,7 +7595,7 @@ const isPqcInteractionPending = computed(() =>
 )
 
 const isPqcWorkspaceLocked = computed(() =>
-  isPqcInteractionPending.value || pqcSignatureDialogVisible.value
+  pqcPostSubmitRefreshing.value || isPqcInteractionPending.value || pqcSignatureDialogVisible.value
 )
 
 const isPqcNavigationUnavailable = computed(() =>
@@ -8002,6 +8012,11 @@ onUnmounted(() => {
 
 <style scoped lang="scss">
 @use "./frontlineFixedTemplate.scss";
+
+.frontline-production-order-summary__code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 
 
 </style>

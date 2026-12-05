@@ -200,6 +200,8 @@ public class MesReportAllocationCommandService {
         if (pool.compareTo(outputQuantity) != 0) {
             throw exception(PRO_PROCESS_POOL_REPORT_ALLOCATION_TOTAL_MISMATCH, quantityText(pool));
         }
+        MesProcessPoolReportAllocationStateDO state = requireStateForUpdate(event, event.getDeviceAccountId());
+        List<MesProcessPoolReportAllocationDO> current = allocationMapper.selectListByEventIdForUpdate(eventId);
         MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectByIdForUpdate(activeOrderId);
         if (activeOrder == null || !"ACTIVE".equals(activeOrder.getActiveStatus())
                 || !Objects.equals(event.getWorkOrderId(), activeOrder.getWorkOrderId())) {
@@ -208,8 +210,6 @@ public class MesReportAllocationCommandService {
         assertActiveOrdersOpenForProduction(List.of(activeOrder));
         targetService.requireTarget(activeOrder, event.getRouteProcessId(), event.getProcessId());
         requireFrozenProductionQuantityUpper(activeOrderId, event.getRouteProcessId(), event.getProcessId(), true);
-        MesProcessPoolReportAllocationStateDO state = requireStateForUpdate(event, event.getDeviceAccountId());
-        List<MesProcessPoolReportAllocationDO> current = allocationMapper.selectListByEventIdForUpdate(eventId);
         if (!current.isEmpty() || state.getCurrentVersion() == null || state.getCurrentVersion() != 0) {
             throw exception(PRO_PROCESS_POOL_REPORT_ALLOCATION_VERSION_CONFLICT,
                     eventId, 0, state.getCurrentVersion());
@@ -343,18 +343,34 @@ public class MesReportAllocationCommandService {
         }
 
         validateDisplayedProductionContext(event, state, command.getExpectedReview());
-        List<MesProcessPoolActiveOrderDO> activeOrders = (packagingAccess.isPackagingLeader(command.getLeaderUserId())
-                ? activeOrderMapper.selectActiveListByLeaderForUpdate(command.getLeaderUserId(), true)
-                : activeOrderMapper.selectActiveListByLeaderForUpdate(command.getLeaderUserId())).stream()
-                .filter(order -> "ACTIVE".equals(order.getActiveStatus())).toList();
-        Map<Long, MesProcessPoolActiveOrderDO> activeById = activeOrders.stream().collect(Collectors.toMap(
-                MesProcessPoolActiveOrderDO::getId, Function.identity(), (a, b) -> a, LinkedHashMap::new));
         Set<Long> currentIds = current.stream().map(MesProcessPoolReportAllocationDO::getActiveOrderId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        for (Long id : currentIds) {
-            MesProcessPoolActiveOrderDO order = activeById.get(id);
-            if (order == null) order = activeOrderMapper.selectByIdForUpdate(id);
-            if (order == null) throw exception(PRO_PROCESS_POOL_REPORT_ALLOCATION_ACTIVE_ORDER_REQUIRED, id);
+        // Lock only existing allocations and requested targets, in primary-key order.
+        Set<Long> requiredIds = new java.util.TreeSet<>(currentIds);
+        if (command.getAllocations() != null) {
+            command.getAllocations().stream().filter(Objects::nonNull)
+                    .filter(line -> line.getAllocatedQuantity() != null && line.getAllocatedQuantity().signum() != 0)
+                    .map(MesReportAllocationSaveLine::getActiveOrderId).filter(Objects::nonNull)
+                    .forEach(requiredIds::add);
+        }
+        Set<Long> allocationOrderIds = new LinkedHashSet<>(requiredIds);
+        if (StrUtil.isNotBlank(event.getRawPayload())) {
+            var payload = JsonUtils.parseTree(event.getRawPayload());
+            if (payload != null) {
+                var sourceOrderNode = payload.path("activeOrderProcess").path("activeOrderId");
+                if (!sourceOrderNode.isMissingNode() && !sourceOrderNode.isNull()) requiredIds.add(sourceOrderNode.asLong());
+            }
+        }
+        boolean packagingLeader = packagingAccess.isPackagingLeader(command.getLeaderUserId());
+        Map<Long, MesProcessPoolActiveOrderDO> activeById = new LinkedHashMap<>();
+        for (Long id : requiredIds) {
+            MesProcessPoolActiveOrderDO order = activeOrderMapper.selectByIdForUpdate(id);
+            if (!allocationOrderIds.contains(id)) continue; // Source compatibility is checked separately below.
+            if (order == null || (!currentIds.contains(id) &&
+                    (!"ACTIVE".equals(order.getActiveStatus()) ||
+                            (!packagingLeader && !Objects.equals(command.getLeaderUserId(), order.getLeaderUserId()))))) {
+                throw exception(PRO_PROCESS_POOL_REPORT_ALLOCATION_ACTIVE_ORDER_REQUIRED, id);
+            }
             activeById.put(id, order);
         }
         Map<Long, BigDecimal> desired = aggregateDesired(command.getAllocations(), activeById, event.getId());

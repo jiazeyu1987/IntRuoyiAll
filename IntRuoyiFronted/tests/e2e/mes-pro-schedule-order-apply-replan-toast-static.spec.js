@@ -44,7 +44,12 @@ assert.ok(
   '手动重排必须直接接收应用结果'
 )
 assert.ok(
-  applySource.includes('idempotencyKey: buildReplanApplyIdempotencyKey(applyRequest)'),
+  applySource.includes('idempotencyKey: buildReplanApplyIdempotencyKey()') &&
+    applySource.includes('let pending = pendingReplanApply.value') &&
+    applySource.includes('if (!pending) {') &&
+    applySource.includes('pendingReplanApply.value = pending') &&
+    applySource.includes('ProTaskAutoScheduleApi.replanApply(pending.payload)') &&
+    source.includes('`MES-SCHEDULE-REPLAN-${generateUUID()}`'),
   '手动重排应用必须按本次范围生成幂等键'
 )
 assert.ok(
@@ -71,3 +76,28 @@ assert.ok(
 )
 
 console.log('PASS: MES schedule replan direct apply frontend contract')
+
+// Execute the actual notification branch with distinct server outcomes.
+const notificationStart = applySource.indexOf('    if (applyResult.applied) {')
+const notificationEnd = applySource.indexOf('    await finishReplanApplyProgress()', notificationStart)
+assert.ok(notificationStart >= 0 && notificationEnd > notificationStart)
+const notify = new Function('applyResult', 'message', 'pending',
+  'updateLastReplanParticipatingScheduleOrders', 'buildReplanApplySuccessMessage',
+  applySource.slice(notificationStart, notificationEnd))
+for (const [result, expected] of [
+  [{ applied: false, summary: { blockingIssueCount: 1 } }, 'warning'],
+  [{ applied: false, summary: { blockingIssueCount: 0 } }, 'warning'],
+  [{ applied: true, summary: { blockingIssueCount: 1 } }, 'warning'],
+  [{ applied: true, summary: { blockingIssueCount: 0 } }, 'success']
+]) {
+  const calls = []
+  let updated = false
+  notify(result, {
+    warning: text => calls.push(['warning', text]),
+    success: text => calls.push(['success', text])
+  }, { preview: {} }, () => { updated = true }, () => 'applied')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0][0], expected)
+  assert.equal(updated, result.applied)
+}
+console.log('PASS: zero/partial/full apply notifications execute correctly')

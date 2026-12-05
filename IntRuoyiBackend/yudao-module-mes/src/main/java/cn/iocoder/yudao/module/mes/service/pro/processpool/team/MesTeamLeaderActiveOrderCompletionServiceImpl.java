@@ -83,6 +83,8 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
     @Transactional(rollbackFor = Exception.class)
     public MesTeamLeaderActiveOrderCompletionResult completeForRelease(
             Long leaderUserId, Long activeOrderId, String releaseIdempotencyKey, Boolean confirmNoReplenishmentInfo, Boolean confirmIncompleteProgress) {
+        // Match complete/apply: acquire the audit ledger before order and receipt locks.
+        gxpAuditService.acquireLedgerLock();
         MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectByIdForUpdate(activeOrderId);
         if (activeOrder == null) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_NOT_EXISTS, activeOrderId);

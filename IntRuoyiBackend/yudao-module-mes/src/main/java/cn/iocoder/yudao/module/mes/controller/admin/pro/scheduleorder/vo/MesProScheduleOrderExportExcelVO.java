@@ -12,6 +12,9 @@ import java.time.LocalDateTime;
 @Builder
 public class MesProScheduleOrderExportExcelVO {
 
+    @ExcelProperty("排产号")
+    private String code;
+
     @ExcelProperty("生产工单号")
     private String erpWorkOrderCode;
 
@@ -53,6 +56,7 @@ public class MesProScheduleOrderExportExcelVO {
 
     public static MesProScheduleOrderExportExcelVO from(MesProScheduleOrderRespVO row) {
         return MesProScheduleOrderExportExcelVO.builder()
+                .code(row.getCode())
                 .erpWorkOrderCode(row.getErpWorkOrderCode())
                 .productCode(row.getProductCode())
                 .productName(row.getProductName())

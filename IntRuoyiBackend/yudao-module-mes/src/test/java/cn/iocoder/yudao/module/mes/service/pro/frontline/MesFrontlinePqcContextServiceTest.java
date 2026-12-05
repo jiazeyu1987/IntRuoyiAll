@@ -95,13 +95,13 @@ class MesFrontlinePqcContextServiceTest {
         submitPqcInspectionPermitsAdjustedActualQuantityForEveryInspectionType("FIRST", "FIRST", "FIRST", "confirmed");
     }
 
-    @Test
-    void recentInspectionQuantitySuppliesNextTotalEvenWhenItExceedsOrder() {
-        assertEquals(2500L, MesFrontlinePqcContextServiceImpl.defaultInspectionTotal(null, new BigDecimal("2500")));
-        var latest = MesPqcInspectionTaskDO.builder().actualInspectionQuantity(3000).build();
-        assertEquals(3000L, MesFrontlinePqcContextServiceImpl.defaultInspectionTotal(latest, new BigDecimal("2500")));
-        latest.setActualInspectionQuantity(1000);
-        assertEquals(1000L, MesFrontlinePqcContextServiceImpl.defaultInspectionTotal(latest, new BigDecimal("2500")));
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(longs = {20017, 120})
+    void defaultInspectionTotalUsesProductionQuantity(long productionQuantity) {
+        assertEquals(productionQuantity, MesFrontlinePqcContextServiceImpl
+                .defaultInspectionTotal(BigDecimal.valueOf(productionQuantity)));
+        assertThrows(ServiceException.class, () -> MesFrontlinePqcContextServiceImpl.defaultInspectionTotal(null));
+        assertThrows(ServiceException.class, () -> MesFrontlinePqcContextServiceImpl.defaultInspectionTotal(new BigDecimal("0.5")));
     }
 
     @Test
@@ -1435,8 +1435,13 @@ class MesFrontlinePqcContextServiceTest {
                             new MesPqcInspectionPieceDetailDO().setTaskId(taskId).setItemCode("ID-001")
                                     .setSampleNo(sample).setMeasuredValue("合格")).toList());
         }
+        when(pqcTaskMapper.selectLatestSubmittedForWorkOrder(WORK_ORDER_ID)).thenReturn(
+                MesPqcInspectionTaskDO.builder().actualInspectionQuantity(8).submittedEventId(10103L).build());
         List<MesFrontlinePqcProcessRespVO> result = service.listProcessesByActiveOrder(ACTIVE_ORDER_ID);
 
+        result.stream().flatMap(process -> process.getPqcTaskOptions().stream())
+                .filter(option -> "PENDING".equals(option.getTaskStatus()))
+                .forEach(option -> assertEquals((long) orderQuantity, option.getInspectionTotal()));
         assertEquals(2, result.size());
         assertEquals(List.of("清洗", "精洗"),
                 result.stream().map(MesFrontlinePqcProcessRespVO::getQaProcessName).toList());

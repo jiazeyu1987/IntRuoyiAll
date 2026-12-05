@@ -1703,7 +1703,9 @@ const formatAutoScheduleLatestLogText = (status?: AutoScheduleJobStatusVO | null
         ? '失败'
         : status.latestStatus === 'RUNNING'
           ? '运行中'
-          : status.latestStatus || '未知'
+          : status.latestStatus === 'NO_TENANT_RESULT'
+            ? '当前租户无执行结果'
+            : status.latestStatus || '未知'
   return `${formatDateTimeValue(status.latestBeginTime, '未知时间')} ${statusText}`
 }
 

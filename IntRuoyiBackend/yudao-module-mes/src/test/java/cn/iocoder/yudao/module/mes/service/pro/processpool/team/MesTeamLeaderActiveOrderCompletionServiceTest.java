@@ -404,6 +404,10 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
 
         var result = service.completeForRelease(20L, 10L, "release-key", null, null);
 
+        var locks = org.mockito.Mockito.inOrder(gxpAuditService, activeOrderMapper, receiptMapper);
+        locks.verify(gxpAuditService).acquireLedgerLock();
+        locks.verify(activeOrderMapper).selectByIdForUpdate(10L);
+        locks.verify(receiptMapper).selectByActiveOrderIdForUpdate(10L);
         assertEquals(99L, result.getCompletionReceiptId());
         verify(backfillPort).matchesReceiptSources(anyLong(), any(),
                 org.mockito.ArgumentMatchers.argThat(cmd -> Boolean.TRUE.equals(cmd.getConfirmNoReplenishmentInfo())), any());

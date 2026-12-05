@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.schedule;
 
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleCancelNightShiftReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleApplyRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSchedulePreviewReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoSchedulePreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedule.vo.MesProAutoScheduleReplanPreviewRespVO;
@@ -125,6 +126,59 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class MesProAutoScheduleServiceImplTest {
+
+    @Test
+    void applyAudit_whenAllBlocked_shouldKeepPreviousLatestSuccess() {
+        List<MesProScheduleOrderOperationLogDO> persisted = new ArrayList<>();
+        LocalDateTime previousTime = LocalDateTime.of(2026, 1, 1, 8, 0);
+        MesProScheduleOrderOperationLogDO previous = MesProScheduleOrderOperationLogDO.builder()
+                .scheduleOrderId(99L).operationType("AUTO_APPLY").build();
+        previous.setCreateTime(previousTime);
+        persisted.add(previous);
+        doAnswer(invocation -> {
+            persisted.add(invocation.getArgument(0));
+            return 1;
+        }).when(scheduleOrderOperationLogMapper).insert(any(MesProScheduleOrderOperationLogDO.class));
+        when(scheduleOrderOperationLogMapper.selectLatestByOperationTypes(List.of("AUTO_APPLY", "REPLAN_APPLY")))
+                .thenAnswer(invocation -> persisted.stream()
+                        .filter(log -> List.of("AUTO_APPLY", "REPLAN_APPLY").contains(log.getOperationType()))
+                        .reduce((left, right) -> right).orElse(null));
+        SchedulePlanner.ScheduleComputation computation = new SchedulePlanner.ScheduleComputation();
+        computation.scheduleOrders = List.of(MesProScheduleOrderDO.builder().id(101L).workOrderId(1L).build());
+        computation.finalSteps.put(1L, List.of(new SchedulePlanner.PreviewStep()));
+        computation.issues.add(SchedulePlanner.ScheduleIssueDraft.blocking("MATERIAL", 1L, null, null, null, "shortage"));
+        MesProAutoSchedulePreviewReqVO request = new MesProAutoSchedulePreviewReqVO();
+        request.setScheduleOrderIds(List.of(101L));
+        ReflectionTestUtils.invokeMethod(autoScheduleService, "insertScheduleApplyEventLogs",
+                "REPLAN_APPLY", request, computation, new MesProAutoScheduleApplyRespVO(), "blocked-audit");
+        assertEquals(2, persisted.size());
+        assertEquals("REPLAN_APPLY_BLOCKED", persisted.get(1).getOperationType());
+        assertEquals("[]", cn.iocoder.yudao.framework.common.util.json.JsonUtils
+                .parseTree(persisted.get(1).getAfterSnapshotJson()).path("scheduleOrderIds").toString());
+        assertEquals(previousTime, autoScheduleService.getLatestSuccessfulScheduleApply().getAppliedAt());
+        assertEquals(99L, autoScheduleService.getLatestSuccessfulScheduleApply().getScheduleOrderId());
+    }
+
+    @Test
+    void applyAudit_shouldOnlyMarkActuallyAppliedOrdersSuccessful() {
+        SchedulePlanner.ScheduleComputation computation = new SchedulePlanner.ScheduleComputation();
+        computation.scheduleOrders = List.of(
+                MesProScheduleOrderDO.builder().id(101L).workOrderId(1L).build(),
+                MesProScheduleOrderDO.builder().id(102L).workOrderId(2L).build());
+        computation.nonBlockingSkippedWorkOrderIds.add(2L);
+        computation.finalSteps.put(1L, List.of(new SchedulePlanner.PreviewStep()));
+        MesProAutoSchedulePreviewReqVO request = new MesProAutoSchedulePreviewReqVO();
+        request.setScheduleOrderIds(List.of(101L, 102L));
+        MesProAutoScheduleApplyRespVO response = new MesProAutoScheduleApplyRespVO();
+        ReflectionTestUtils.invokeMethod(autoScheduleService, "insertScheduleApplyEventLogs",
+                "REPLAN_APPLY", request, computation, response, "audit-scope");
+        ArgumentCaptor<MesProScheduleOrderOperationLogDO> logs = ArgumentCaptor.forClass(MesProScheduleOrderOperationLogDO.class);
+        verify(scheduleOrderOperationLogMapper, times(2)).insert(logs.capture());
+        assertEquals("REPLAN_APPLY", logs.getAllValues().get(0).getOperationType());
+        assertEquals("REPLAN_APPLY_SKIPPED", logs.getAllValues().get(1).getOperationType());
+        assertEquals("[101]", cn.iocoder.yudao.framework.common.util.json.JsonUtils
+                .parseTree(logs.getAllValues().get(0).getAfterSnapshotJson()).path("scheduleOrderIds").toString());
+    }
 
     @Test
     void routeCapacityProtection_shouldRequireExactSnapshotBinding() {
@@ -355,12 +409,17 @@ class MesProAutoScheduleServiceImplTest {
 
     @org.junit.jupiter.api.AfterEach
     void clearReplanContext() {
+        org.springframework.transaction.support.TransactionSynchronizationManager.clear();
         cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();
         org.springframework.security.core.context.SecurityContextHolder.clearContext();
     }
 
     @BeforeEach
     void setUp() {
+        org.springframework.transaction.support.TransactionSynchronizationManager.setActualTransactionActive(true);
+        var capacityLock = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCapacityLockMapper.class);
+        lenient().when(capacityLock.lockTenantCapacity(1L)).thenReturn(1L);
+        ReflectionTestUtils.setField(autoScheduleService, "capacityLockMapper", capacityLock);
         cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L);
         var login = new cn.iocoder.yudao.framework.security.core.LoginUser();
         login.setId(9L);

@@ -303,10 +303,22 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     @jakarta.annotation.Resource
     private MesProReplanRequestMapper replanRequestMapper;
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mes.dal.mysql.pro.schedule.MesProScheduleCapacityLockMapper capacityLockMapper;
+
     private MesProAutoScheduleApplyRespVO applyInternal(MesProAutoSchedulePreviewReqVO reqVO, String operationType,
                                                         String replanTriggerSource) {
         prepareApplyReason(reqVO, operationType);
         scheduleApplyGuard.validateCalendarContextTokenProvided(reqVO.getCalendarContextToken());
+        // Capacity is shared by different work orders. Hold this database row lock until
+        // the apply transaction commits, before reading any capacity/task occupancy.
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("排产产能锁必须在事务内获取");
+        }
+        Long capacityTenantId = TenantContextHolder.getRequiredTenantId();
+        if (!Objects.equals(capacityTenantId, capacityLockMapper.lockTenantCapacity(capacityTenantId))) {
+            throw new IllegalStateException("排产租户不存在，无法锁定共享产能");
+        }
         List<Long> scopedWorkOrderIds = CollUtil.isNotEmpty(reqVO.getScheduleOrderIds())
                 ? scheduleOrderMapper.selectByIds(reqVO.getScheduleOrderIds().stream()
                         .filter(Objects::nonNull).distinct().toList()).stream()
@@ -461,7 +473,10 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         }
 
         MesProAutoScheduleApplyRespVO respVO = new MesProAutoScheduleApplyRespVO();
-        respVO.setApplied(CollUtil.isNotEmpty(applyWorkOrderIds));
+        respVO.setApplied(computation.scheduleOrders.stream().anyMatch(order ->
+                applyWorkOrderIds.contains(order.getWorkOrderId())
+                        && !computation.nonBlockingSkippedWorkOrderIds.contains(order.getWorkOrderId())
+                        && CollUtil.isNotEmpty(computation.finalSteps.get(order.getWorkOrderId()))));
         respVO.setSummary(buildSummary(computation, computation.issues));
         respVO.getSummary().setGeneratedTaskCount(createdTaskIds.size());
         respVO.getSummary().setPreservedTaskCount(appliedPreservedTasks.size());
@@ -470,7 +485,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         respVO.setPreservedTaskIds(appliedPreservedTasks.stream().map(MesProTaskDO::getId).toList());
         respVO.setIssues(buildIssueRespList(computation.issues.stream().map(issue -> issue.toDO(null)).toList()));
         insertScheduleApplyEventLogs(operationType, reqVO, computation, respVO, requestId);
-        if (OPERATION_REPLAN_APPLY.equals(operationType)) {
+        if (OPERATION_REPLAN_APPLY.equals(operationType) && Boolean.TRUE.equals(respVO.getApplied())) {
             insertReplanExplanationSnapshot(reqVO, computation, respVO, requestId, replanTriggerSource);
         }
         return respVO;
@@ -970,7 +985,14 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("operationType", operationType);
         payload.put("requestId", requestId);
-        payload.put("scheduleOrderIds", reqVO.getScheduleOrderIds());
+        Set<Long> blockedIds = blockingWorkOrderIds(computation.issues);
+        List<Long> appliedOrderIds = computation.scheduleOrders.stream()
+                .filter(order -> !blockedIds.contains(order.getWorkOrderId()))
+                .filter(order -> !computation.nonBlockingSkippedWorkOrderIds.contains(order.getWorkOrderId()))
+                .filter(order -> CollUtil.isNotEmpty(computation.finalSteps.get(order.getWorkOrderId())))
+                .map(MesProScheduleOrderDO::getId).toList();
+        payload.put("scheduleOrderIds", appliedOrderIds);
+        payload.put("requestedScheduleOrderIds", reqVO.getScheduleOrderIds());
         payload.put("workOrderIds", reqVO.getWorkOrderIds());
         payload.put("capacityMode", reqVO.getRuntimeCapacityBasis());
         payload.put("reason", reqVO.getReason());
@@ -984,7 +1006,8 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
             scheduleOrderOperationLogMapper.insert(MesProScheduleOrderOperationLogDO.builder()
                     .scheduleOrderId(scheduleOrder.getId())
                     .scheduleOrderCode(scheduleOrder.getCode())
-                    .operationType(operationType)
+                    .operationType(appliedOrderIds.contains(scheduleOrder.getId()) ? operationType
+                            : operationType + (blockedIds.contains(scheduleOrder.getWorkOrderId()) ? "_BLOCKED" : "_SKIPPED"))
                     .beforeSnapshotJson(JsonUtils.toJsonString(scheduleOrder))
                     .afterSnapshotJson(afterSnapshotJson)
                     .reason(reqVO.getReason())
@@ -4127,6 +4150,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .filter(Objects::nonNull)
                 .filter(workOrderId -> !blockedWorkOrderIds.contains(workOrderId))
                 .filter(workOrderId -> !computation.nonBlockingSkippedWorkOrderIds.contains(workOrderId))
+                .filter(workOrderId -> CollUtil.isNotEmpty(computation.finalSteps.get(workOrderId)))
                 .count());
 
         List<LocalDateTime> startTimes = computation.finalSteps.values().stream()

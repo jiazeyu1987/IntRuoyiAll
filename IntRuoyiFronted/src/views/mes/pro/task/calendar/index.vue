@@ -1090,6 +1090,7 @@ let monthRequestSerial = 0
 let detailRequestSerial = 0
 let rulesRequestSerial = 0
 let initializationSerial = 0
+let selectionSerial = 0
 const rulesSaving = ref(false)
 const capacityGenerateLoading = ref(false)
 
@@ -1901,6 +1902,7 @@ onMounted(async () => {
 
 async function initializePage() {
   const serial = ++initializationSerial
+  const initialSelectionSerial = selectionSerial
   monthRequestSerial += 1
   detailRequestSerial += 1
   monthLoading.value = false
@@ -1909,7 +1911,7 @@ async function initializePage() {
   visibleMonthDays.value = []
   dayDetail.value = null
   try {
-    await loadRules(true)
+    await loadRules(initialSelectionSerial)
   } catch (error) {
     if (serial !== initializationSerial) return
     // 规则失败是明确的失败状态，不能继续把初始零任务当作查询结果。
@@ -1919,10 +1921,12 @@ async function initializePage() {
     return
   }
   if (serial !== initializationSerial) return
-  applyCalendarQueryContext()
+  if (initialSelectionSerial === selectionSerial) applyCalendarQueryContext()
   await Promise.all([loadMonthCalendar(), loadDayDetail(selectedDate.value)])
   const queryDate = resolveCalendarQueryDate()
-  if (queryDate) await openCalendarDateFromQuery(queryDate, shouldOpenShiftEditorFromQuery())
+  if (queryDate && initialSelectionSerial === selectionSerial) {
+    await openCalendarDateFromQuery(queryDate, shouldOpenShiftEditorFromQuery())
+  }
 }
 
 function applyCalendarQueryContext() {
@@ -1936,7 +1940,7 @@ function applyCalendarQueryContext() {
     shouldOpenShiftEditorFromQuery() && canEditCalendarDate(queryDate) ? queryDate : ''
 }
 
-async function loadRules(syncSelection = false) {
+async function loadRules(syncSelectionSerial?: number) {
   const serial = ++rulesRequestSerial
   rulesLoading.value = true
   rulesLoaded.value = false
@@ -1947,7 +1951,7 @@ async function loadRules(syncSelection = false) {
     Object.assign(rulesForm, defaultRules(), data)
     rulesForm.simulationCurrentDate = normalizeDate(data.simulationCurrentDate)
     rulesSnapshot.value = JSON.stringify(buildRulesPayload())
-    if (syncSelection && rulesForm.simulationCurrentDate) {
+    if (syncSelectionSerial === selectionSerial && rulesForm.simulationCurrentDate) {
       selectedDate.value = rulesForm.simulationCurrentDate
       currentMonth.value = dayjs(rulesForm.simulationCurrentDate).startOf('month')
     }
@@ -2091,6 +2095,7 @@ async function handleGenerateCapacityPlans() {
 }
 
 async function selectCalendarDate(date: string) {
+  selectionSerial += 1
   const nextDate = normalizeDate(date)
   const nextMonth = dayjs(nextDate).startOf('month')
   activeSidebarTab.value = 'detail'
@@ -2117,6 +2122,7 @@ async function openCalendarDateFromQuery(date: string, openShiftEditor: boolean)
   if (!nextDate) {
     return
   }
+  selectionSerial += 1
   const nextMonth = dayjs(nextDate).startOf('month')
   selectedDate.value = nextDate
   if (!nextMonth.isSame(currentMonth.value, 'month')) {
@@ -2130,6 +2136,7 @@ async function openCalendarDateFromQuery(date: string, openShiftEditor: boolean)
 }
 
 async function changeMonth(offset: number) {
+  selectionSerial += 1
   currentMonth.value = currentMonth.value.add(offset, 'month').startOf('month')
   selectedDate.value = currentMonth.value.format('YYYY-MM-DD')
   calendarShiftEditorDate.value = ''
@@ -2137,6 +2144,7 @@ async function changeMonth(offset: number) {
 }
 
 async function goToCurrentMonth() {
+  selectionSerial += 1
   currentMonth.value = dayjs().startOf('month')
   selectedDate.value = dayjs().format('YYYY-MM-DD')
   calendarShiftEditorDate.value = ''

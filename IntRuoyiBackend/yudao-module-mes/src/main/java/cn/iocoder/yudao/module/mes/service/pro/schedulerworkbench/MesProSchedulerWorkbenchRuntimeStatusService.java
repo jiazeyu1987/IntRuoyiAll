@@ -32,7 +32,7 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -81,9 +81,9 @@ public class MesProSchedulerWorkbenchRuntimeStatusService {
         if (latestLog != null) {
             response.setLatestBeginTime(latestLog.getBeginTime());
             response.setLatestEndTime(latestLog.getEndTime());
-            response.setLatestResult(latestLog.getResult());
             NightlyReplanExecutionAssessment assessment = assessNightlyReplanExecution(
                     resolveJobLogStatus(latestLog.getStatus()), latestLog.getResult());
+            response.setLatestResult(assessment.result());
             response.setLatestStatus(assessment.status());
             response.setLatestResultSummary(assessment.summary());
         }
@@ -208,48 +208,30 @@ public class MesProSchedulerWorkbenchRuntimeStatusService {
     }
 
     private NightlyReplanExecutionAssessment assessNightlyReplanExecution(String quartzStatus, String rawResult) {
+        String tenantKey = String.valueOf(TenantContextHolder.getRequiredTenantId());
         if ("RUNNING".equals(quartzStatus)) {
-            return new NightlyReplanExecutionAssessment("RUNNING", "任务正在执行");
+            return new NightlyReplanExecutionAssessment("RUNNING", "任务正在执行", null);
         }
+        // Quartz failures are global and cannot be safely attributed to this tenant.
         if ("FAILURE".equals(quartzStatus)) {
-            return new NightlyReplanExecutionAssessment("FAILURE",
-                    rawResult == null || rawResult.isBlank() ? "任务执行失败，未返回结果详情" : rawResult);
+            return new NightlyReplanExecutionAssessment("FAILURE", "任务执行失败，未提供可归属当前租户的结果", null);
         }
         if (rawResult == null || rawResult.isBlank()) {
-            return new NightlyReplanExecutionAssessment("FAILURE", "任务未返回租户执行结果");
+            return new NightlyReplanExecutionAssessment("NO_TENANT_RESULT", "本次任务未返回当前租户执行结果", null);
         }
-
         Map<String, String> tenantResults;
         try {
             tenantResults = JsonUtils.parseObject(rawResult, TENANT_JOB_RESULT_TYPE);
         } catch (RuntimeException invalidResult) {
-            return new NightlyReplanExecutionAssessment("FAILURE",
-                    "任务执行结果格式无效：" + invalidResult.getMessage());
+            // Parser diagnostics may contain the original cross-tenant payload.
+            return new NightlyReplanExecutionAssessment("FAILURE", "任务执行结果格式无效，无法读取当前租户结果", null);
         }
-        if (tenantResults == null || tenantResults.isEmpty()) {
-            return new NightlyReplanExecutionAssessment("FAILURE", "任务未返回租户执行结果");
+        if (tenantResults == null || !tenantResults.containsKey(tenantKey)) {
+            return new NightlyReplanExecutionAssessment("NO_TENANT_RESULT", "本次任务未返回当前租户执行结果", null);
         }
-
-        List<Map.Entry<String, String>> orderedResults = new ArrayList<>(tenantResults.entrySet());
-        try {
-            orderedResults.sort(Comparator.comparingLong(entry -> Long.parseLong(entry.getKey())));
-        } catch (NumberFormatException invalidTenantId) {
-            return new NightlyReplanExecutionAssessment("FAILURE",
-                    "任务执行结果包含无效租户编号：" + invalidTenantId.getMessage());
-        }
-        List<Map.Entry<String, String>> failures = orderedResults.stream()
-                .filter(entry -> !MesProNightlyReplanResult.isSuccessfulJobMessage(entry.getValue()))
-                .toList();
-        int successCount = orderedResults.size() - failures.size();
-        String status = failures.isEmpty() ? "SUCCESS" : successCount == 0 ? "FAILURE" : "PARTIAL_FAILURE";
-        List<Map.Entry<String, String>> details = failures.isEmpty() ? orderedResults : failures;
-        String detailText = details.stream()
-                .map(entry -> "租户 " + entry.getKey() + "：" + normalizeTenantResult(entry.getValue()))
-                .collect(java.util.stream.Collectors.joining("；"));
-        String detailLabel = failures.isEmpty() ? "执行详情" : "失败详情";
-        return new NightlyReplanExecutionAssessment(status,
-                "成功租户 " + successCount + " 个，失败租户 " + failures.size() + " 个；"
-                        + detailLabel + "：" + detailText);
+        String result = tenantResults.get(tenantKey);
+        String status = MesProNightlyReplanResult.isSuccessfulJobMessage(result) ? "SUCCESS" : "FAILURE";
+        return new NightlyReplanExecutionAssessment(status, normalizeTenantResult(result), result);
     }
 
     private String normalizeTenantResult(String result) {
@@ -259,7 +241,7 @@ public class MesProSchedulerWorkbenchRuntimeStatusService {
         return result.replaceFirst("^[A-Za-z0-9_.$]+Exception:\\s*", "");
     }
 
-    private record NightlyReplanExecutionAssessment(String status, String summary) {
+    private record NightlyReplanExecutionAssessment(String status, String summary, String result) {
     }
 
     private static <T> List<T> safeList(List<T> list) {

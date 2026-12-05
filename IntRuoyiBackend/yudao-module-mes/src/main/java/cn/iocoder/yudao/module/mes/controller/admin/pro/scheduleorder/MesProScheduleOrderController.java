@@ -101,6 +101,7 @@ import static cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleDailyCompareSt
 public class MesProScheduleOrderController {
 
     static final List<String> DEFAULT_EXPORT_COLUMNS = List.of(
+            "code",
             "erpWorkOrderCode",
             "productCode",
             "productName",

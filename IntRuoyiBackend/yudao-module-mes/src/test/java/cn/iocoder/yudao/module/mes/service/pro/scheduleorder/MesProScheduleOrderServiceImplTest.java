@@ -4318,6 +4318,65 @@ class MesProScheduleOrderServiceImplTest {
     }
 
     @Test
+    void createFromWorkOrder_shouldSumAllConfiguredWorkerBindings() {
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
+                .id(108L).code("ERP-MO-009").productId(28L).quantity(BigDecimal.ONE)
+                .status(MesProWorkOrderStatusEnum.CONFIRMED.getStatus()).temporaryFrozen(Boolean.FALSE).build();
+        MesProRouteProductDO routeProduct = MesProRouteProductDO.builder().routeId(38L).itemId(28L).build();
+        MesProRouteDO route = MesProRouteDO.builder().id(38L).code("ROUTE-I").status(CommonStatusEnum.ENABLE.getStatus()).build();
+        MesProRouteProcessDO routeProcess = MesProRouteProcessDO.builder()
+                .id(308L).routeId(38L).processId(48L).sort(1).workstationId(508L).build();
+        MesProRouteVersionDO routeVersion = MesProRouteVersionDO.builder().id(708L).routeId(38L).versionNo("V1").active(Boolean.TRUE).build();
+        MesProScheduleOrderCreateFromWorkOrderReqVO reqVO = new MesProScheduleOrderCreateFromWorkOrderReqVO();
+        reqVO.setWorkOrderId(108L);
+        reqVO.setPromiseDate(LocalDate.of(2026, 7, 8));
+
+        when(workOrderMapper.selectByIdForUpdate(108L)).thenReturn(workOrder);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(108L))).thenReturn(List.of());
+        when(routeProductMapper.selectByItemId(28L)).thenReturn(routeProduct);
+        when(routeMapper.selectById(38L)).thenReturn(route);
+        when(routeProcessMapper.selectListByRouteId(38L)).thenReturn(List.of(routeProcess));
+        when(routeVersionMapper.selectActiveByRouteId(38L)).thenReturn(routeVersion);
+        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(38L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
+                .thenReturn(List.of(MesProRouteFlowProcessConfigDO.builder().routeFlowConfigId(38L)
+                        .routeId(38L).routeProcessId(308L)
+                        .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()).enabled(Boolean.TRUE)
+                        .productionQuantityFactor(BigDecimal.ONE).build()));
+        when(routeScheduleConfigMapper.selectListByRouteVersionId(708L)).thenReturn(List.of(
+                MesProRouteScheduleConfigDO.builder()
+                        .id(812L)
+                        .routeVersionId(708L)
+                        .itemId(28L)
+                        .routeProcessId(308L)
+                        .capacityMode(MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode())
+                        .hourlyCapacity(new BigDecimal("9.000000"))
+                        .build()));
+        when(processMapper.selectBatchIds(List.of(48L))).thenReturn(List.of(
+                MesProProcessDO.builder().id(48L).code("B048").name("设备工序").build()
+        ));
+        when(routeProcessFlowEdgeMapper.selectListByRouteId(38L)).thenReturn(List.of());
+        when(workstationMapper.selectBatchIds(Set.of(508L))).thenReturn(List.of(
+                MesMdWorkstationDO.builder().id(508L).code("WS-508").name("设备工位")
+                        .processId(48L).shiftHours(new BigDecimal("10.5")).singleStandardHourlyCapacity(new BigDecimal("9.000000")).build()
+        ));
+        when(workstationMapper.selectListByProcessIds(
+                List.of(48L), CommonStatusEnum.ENABLE.getStatus())).thenReturn(List.of());
+        when(workstationMachineMapper.selectListByWorkstationIds(List.of(508L))).thenReturn(List.of());
+        when(workstationWorkerMapper.selectListByWorkstationIds(List.of(508L))).thenReturn(List.of(
+                MesMdWorkstationWorkerDO.builder().id(608L).workstationId(508L).quantity(1).build(),
+                MesMdWorkstationWorkerDO.builder().id(610L).workstationId(508L).quantity(2).build()
+        ));
+        when(machineryProcessMapper.selectListByMachineryIds(Set.of())).thenReturn(List.of());
+        scheduleOrderService.createFromWorkOrder(reqVO);
+
+        ArgumentCaptor<MesProScheduleOrderProcessDO> processCaptor =
+                ArgumentCaptor.forClass(MesProScheduleOrderProcessDO.class);
+        verify(scheduleOrderProcessMapper).insert(processCaptor.capture());
+        assertEquals(0, processCaptor.getValue().getShiftHours().compareTo(new BigDecimal("10.5")));
+        assertEquals(0, processCaptor.getValue().getShiftCapacityTotal().compareTo(new BigDecimal("283.5000000")));
+    }
+
+    @Test
     void createFromWorkOrders_shouldUseManualWorkerCapacityWhenWorkerQuantityMissing() {
         MesProScheduleOrderCreateFromWorkOrdersReqVO reqVO = new MesProScheduleOrderCreateFromWorkOrdersReqVO();
         reqVO.setWorkOrderIds(List.of(109L));

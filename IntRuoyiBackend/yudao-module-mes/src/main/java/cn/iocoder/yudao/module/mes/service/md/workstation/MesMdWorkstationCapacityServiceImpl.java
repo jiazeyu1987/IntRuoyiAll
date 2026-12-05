@@ -131,7 +131,9 @@ public class MesMdWorkstationCapacityServiceImpl implements MesMdWorkstationCapa
             } else if (CollUtil.isNotEmpty(machines)) {
                 todayCapacity = machineryStandardHourlyCapacity.multiply(effectiveHours);
             } else if (workstation.getSingleStandardHourlyCapacity() != null) {
-                todayCapacity = workstation.getSingleStandardHourlyCapacity().multiply(effectiveHours);
+                // 单人产能按配置人数汇总；打卡人数仅用于展示，不改变计划产能。
+                todayCapacity = workstation.getSingleStandardHourlyCapacity()
+                        .multiply(BigDecimal.valueOf(configuredWorkerCount)).multiply(effectiveHours);
             } else {
                 todayCapacity = BigDecimal.ZERO;
             }

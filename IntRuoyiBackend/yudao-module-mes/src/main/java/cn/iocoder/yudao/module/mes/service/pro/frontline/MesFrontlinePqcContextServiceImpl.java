@@ -320,8 +320,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         var order = lockEditableInspectionOrder(loginUserId, activeOrderId, "新增检验组");
         var existing = pqcTaskMapper.selectListByActiveOrderIdForUpdate(activeOrderId);
         int groupNo = Math.addExact(pqcTaskMapper.selectLastInspectionGroupNo(activeOrderId), 1);
-        long total = defaultInspectionTotal(pqcTaskMapper.selectLatestSubmittedForWorkOrder(order.getWorkOrderId()),
-                requireWorkOrder(order.getWorkOrderId()).getQuantity());
+        long total = defaultInspectionTotal(requireWorkOrder(order.getWorkOrderId()).getQuantity());
         int count = 0;
         for (var process : buildProcesses(order, existing)) {
             for (var rule : process.getInspectionTypeRules()) {
@@ -428,8 +427,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "巡检轮次已变化，请刷新后新建");
         }
         int round = Math.addExact(previousRound, 1);
-        long inspectionTotal = defaultInspectionTotal(pqcTaskMapper.selectLatestSubmittedForWorkOrder(lockedOrder.getWorkOrderId()),
-                requireWorkOrder(lockedOrder.getWorkOrderId()).getQuantity());
+        long inspectionTotal = defaultInspectionTotal(requireWorkOrder(lockedOrder.getWorkOrderId()).getQuantity());
         List<MesFrontlinePqcProcessRespVO> processes = buildProcesses(lockedOrder, existing);
         int count = 0;
         for (MesFrontlinePqcProcessRespVO process : processes) {
@@ -567,12 +565,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         return result;
     }
 
-    static long defaultInspectionTotal(MesPqcInspectionTaskDO latest, BigDecimal orderQuantity) {
-        if (latest != null) {
-            if (latest.getActualInspectionQuantity() == null || latest.getActualInspectionQuantity() <= 0)
-                throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "上一次实际检验数量无效");
-            return latest.getActualInspectionQuantity();
-        }
+    static long defaultInspectionTotal(BigDecimal orderQuantity) {
         if (orderQuantity == null || orderQuantity.signum() <= 0 || orderQuantity.stripTrailingZeros().scale() > 0)
             throw exception(PRO_FRONTLINE_SUBMIT_CONTEXT_REQUIRED, "订单总数量必须是正整数");
         return orderQuantity.longValueExact();
@@ -711,7 +704,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         for (var process : processes) {
             for (var option : process.getPqcTaskOptions()) {
                 if (!PQC_TASK_STATUS_PENDING.equals(option.getTaskStatus())) continue;
-                var total = defaultInspectionTotal(latest, orderQuantity);
+                var total = defaultInspectionTotal(orderQuantity);
                 option.setInspectionTotal(total);
                 option.setQuantitySourceEventId(latest == null ? null : latest.getSubmittedEventId());
                 var task = byId.get(option.getPqcTaskId());

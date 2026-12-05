@@ -930,6 +930,7 @@
           <el-input-number
             v-model="priorityForm.priorityNo"
             :min="1"
+            :max="2147483647"
             :step="1"
             :precision="0"
             aria-label="新优先级"
@@ -2334,10 +2335,11 @@ const scheduleOrderExportColumnOptions = [
   { key: 'currentProcessName', label: '当前工序' },
   { key: 'createTime', label: '创建时间' }
 ]
-const defaultScheduleOrderExportColumns = scheduleOrderExportColumnOptions.map(
-  (column) => column.key
-)
-const scheduleOrderExportColumns = ref<string[]>([...defaultScheduleOrderExportColumns])
+const scheduleOrderExportTableKeys: Record<string, string> = {
+  quantityProgress: 'progressPercent',
+  productionMaterialListSummary: 'productionMaterialList'
+}
+const scheduleOrderExportColumns = ref<string[]>([])
 const scheduleOrderQueryParams = reactive({
   listFilters: undefined as string | undefined,
   pageNo: 1,
@@ -3449,7 +3451,18 @@ const handleScheduleOrderSortChange = async ({
 }
 
 const openScheduleOrderExportDialog = () => {
-  scheduleOrderExportColumns.value = [...defaultScheduleOrderExportColumns]
+  const visibleBusinessKeys = new Set(
+    scheduleOrderColumns.value
+      .filter((column) => column.visible && column.business !== false)
+      .map((column) => column.key)
+  )
+  scheduleOrderExportColumns.value = scheduleOrderExportColumnOptions
+    .filter((column) => visibleBusinessKeys.has(scheduleOrderExportTableKeys[column.key] ?? column.key))
+    .map((column) => column.key)
+  if (!scheduleOrderExportColumns.value.length) {
+    message.warning('当前没有可导出的可见业务列，请先在列设置中显示需要导出的列')
+    return
+  }
   scheduleOrderExportVisible.value = true
 }
 
@@ -3551,8 +3564,8 @@ const submitPriorityAdjust = async () => {
     message.warning('排产工单编号不能为空')
     return
   }
-  if (!Number.isInteger(priorityForm.priorityNo) || priorityForm.priorityNo < 1) {
-    message.warning('优先级必须大于等于 1')
+  if (!Number.isInteger(priorityForm.priorityNo) || priorityForm.priorityNo < 1 || priorityForm.priorityNo > 2147483647) {
+    message.warning('优先级必须为 1 到 2147483647 之间的整数')
     return
   }
   if (!priorityForm.reason?.trim()) {
@@ -3600,8 +3613,8 @@ const submitPromiseDateReset = async () => {
     message.warning('承诺交期不能为空')
     return
   }
-  if (!Number.isInteger(promiseDateForm.priorityNo) || promiseDateForm.priorityNo < 1) {
-    message.warning('优先级必须大于等于 1')
+  if (!Number.isInteger(promiseDateForm.priorityNo) || promiseDateForm.priorityNo < 1 || promiseDateForm.priorityNo > 2147483647) {
+    message.warning('优先级必须为 1 到 2147483647 之间的整数')
     return
   }
   if (!promiseDateForm.reason?.trim()) {
@@ -4438,8 +4451,16 @@ const confirmApplyReplanStartChoice = async () => {
     const applyResult = await ProTaskAutoScheduleApi.replanApply(pending.payload)
     applySucceeded = true
     pendingReplanApply.value = null
-    updateLastReplanParticipatingScheduleOrders(pending.preview)
-    message.success(buildReplanApplySuccessMessage(applyResult))
+    if (applyResult.applied) {
+      updateLastReplanParticipatingScheduleOrders(pending.preview)
+      if (applyResult.summary?.blockingIssueCount > 0) {
+        message.warning(buildReplanApplySuccessMessage(applyResult) + '，部分工单被阻断，未应用')
+      } else {
+        message.success(buildReplanApplySuccessMessage(applyResult))
+      }
+    } else {
+      message.warning('本次没有工单应用排产，请检查阻断或跳过原因')
+    }
     await finishReplanApplyProgress()
     replanStartDateDialogVisible.value = false
     replanSettingsDialogVisible.value = false

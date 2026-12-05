@@ -3483,27 +3483,30 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             } else {
                 shiftHours = workstationShiftHours;
             }
-            MesMdWorkstationWorkerDO worker = workersByWorkstationId.getOrDefault(workstation.getId(), Collections.emptyList())
-                    .stream()
-                    .min(Comparator.comparing(MesMdWorkstationWorkerDO::getId, Comparator.nullsLast(Long::compareTo)))
-                    .orElse(null);
-            Integer workerQuantity = resolveSnapshotWorkerQuantity(worker);
-            if (workerQuantity == null || workerQuantity <= 0) {
+            List<MesMdWorkstationWorkerDO> workers = workersByWorkstationId.getOrDefault(
+                    workstation.getId(), Collections.emptyList());
+            if (workers.isEmpty()) {
                 hasWorkerQuantityMissing = true;
             }
-            if (!positiveResourceValue(workstation.getSingleStandardHourlyCapacity())) {
-                hasWorkerCapacityMissing = true;
+            for (MesMdWorkstationWorkerDO worker : workers) {
+                Integer workerQuantity = resolveSnapshotWorkerQuantity(worker);
+                if (workerQuantity == null || workerQuantity <= 0) {
+                    hasWorkerQuantityMissing = true;
+                }
+                if (!positiveResourceValue(workstation.getSingleStandardHourlyCapacity())) {
+                    hasWorkerCapacityMissing = true;
+                }
+                BigDecimal singleHourly = nullToZero(workstation.getSingleStandardHourlyCapacity());
+                BigDecimal hourly = singleHourly.multiply(BigDecimal.valueOf(workerQuantity == null ? 0 : workerQuantity));
+                hourlyTotal = hourlyTotal.add(hourly);
+                Map<String, Object> resource = baseResourcePayload("WORKER", workstation);
+                resource.put("workstationWorkerId", worker == null ? null : worker.getId());
+                resource.put("workerQuantity", workerQuantity);
+                resource.put("singleStandardHourlyCapacity", singleHourly);
+                resource.put("shiftHours", workstationShiftHours);
+                resource.put("hourlyCapacity", hourly);
+                resources.add(resource);
             }
-            BigDecimal singleHourly = nullToZero(workstation.getSingleStandardHourlyCapacity());
-            BigDecimal hourly = singleHourly.multiply(BigDecimal.valueOf(workerQuantity == null ? 0 : workerQuantity));
-            hourlyTotal = hourlyTotal.add(hourly);
-            Map<String, Object> resource = baseResourcePayload("WORKER", workstation);
-            resource.put("workstationWorkerId", worker == null ? null : worker.getId());
-            resource.put("workerQuantity", workerQuantity);
-            resource.put("singleStandardHourlyCapacity", singleHourly);
-            resource.put("shiftHours", workstationShiftHours);
-            resource.put("hourlyCapacity", hourly);
-            resources.add(resource);
         }
         if (shiftHours == null || shiftHours.compareTo(BigDecimal.ZERO) <= 0) {
             if (failFastOnMissingResource) {

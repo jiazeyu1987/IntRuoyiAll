@@ -384,6 +384,7 @@ class MesProcessPoolTeamLeaderControllerTest {
                         .setProcessId(6001L)
                         .setProcessCode("P-001")
                         .setProcessName("粗洗")
+                        .setKeyFlag(true)
                         .setRequiredQuantity(new BigDecimal("100"))
                         .setSubmittedQuantity(new BigDecimal("30"))
                         .setSubmissionCount(1)
@@ -404,6 +405,7 @@ class MesProcessPoolTeamLeaderControllerTest {
 
         assertEquals(8101L, response.getData().getActiveOrderId());
         assertEquals("粗洗", response.getData().getProcesses().get(0).getProcessName());
+        assertEquals(Boolean.TRUE, response.getData().getProcesses().get(0).getKeyFlag());
         assertEquals("张三", response.getData().getProcesses().get(0).getSubmissions().get(0).getSubmitterName());
         assertEquals("生产组长甲",
                 response.getData().getProcesses().get(0).getSubmissions().get(0).getReviewerName());

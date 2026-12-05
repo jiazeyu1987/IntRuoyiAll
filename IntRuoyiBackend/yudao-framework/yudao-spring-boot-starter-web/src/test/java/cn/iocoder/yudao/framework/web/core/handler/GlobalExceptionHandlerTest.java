@@ -32,6 +32,25 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class GlobalExceptionHandlerTest {
 
     @Test
+    void integerOverflow_returnsBadRequestFromRealJacksonCause() {
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        com.fasterxml.jackson.databind.JsonMappingException cause = assertThrows(
+                com.fasterxml.jackson.databind.JsonMappingException.class,
+                () -> mapper.readValue("{\"priorityNo\":2147483648}", PriorityInput.class));
+        assertInstanceOf(com.fasterxml.jackson.core.exc.InputCoercionException.class, cause.getCause());
+        org.springframework.http.converter.HttpMessageNotReadableException exception =
+                new org.springframework.http.converter.HttpMessageNotReadableException("Invalid input", cause,
+                        new org.springframework.mock.http.MockHttpInputMessage(new byte[0]));
+        CommonResult<?> result = new GlobalExceptionHandler("test-app", mock(ApiErrorLogCommonApi.class))
+                .methodArgumentTypeInvalidFormatExceptionHandler(exception);
+        assertEquals(400, result.getCode());
+    }
+
+    public static class PriorityInput {
+        public Integer priorityNo;
+    }
+
+    @Test
     void protectedStackTrace_keepsCausalDetailsWithinTextCapacityByCompressingSharedFrames() {
         StackTraceElement[] shared = new StackTraceElement[240];
         Arrays.setAll(shared, i -> new StackTraceElement("cn.iocoder.yudao.framework.ProductionInterceptor" + i,
