@@ -18,7 +18,8 @@ def sql(statement, check=True):
 
 
 def main():
-    docker('run', '-d', '--name', NAME, '--network', 'none', '--label', 'codex.task=edhr012-index-test', '-e', 'MYSQL_ALLOW_EMPTY_PASSWORD=yes', 'mysql:8.0')
+    # This fixture tests SQL and row locks; its disposable data needs no persistence.
+    docker('run', '-d', '--name', NAME, '--network', 'none', '--tmpfs', '/var/lib/mysql:rw,size=1g', '--label', 'codex.task=edhr012-index-test', '-e', 'MYSQL_ALLOW_EMPTY_PASSWORD=yes', 'mysql:8.0')
     try:
         for _ in range(90):
             if docker('exec', NAME, 'mysql', '--protocol=TCP', '-h127.0.0.1', '-uroot', '-N', '-e', 'SELECT 1', check=False).returncode == 0:
