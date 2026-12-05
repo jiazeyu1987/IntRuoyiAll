@@ -141,3 +141,9 @@
  .certificate-creation-dialog .certificate-footer { align-items: stretch; flex-direction: column; }
  .certificate-creation-dialog .certificate-progress-track { width: 112px; }
 }
+
+.certificate-creation-dialog .field-wrap .el-date-editor.el-input { width: 100%; height: 36px; }
+.certificate-creation-dialog .field-wrap .el-input__wrapper { border-radius: 8px; box-shadow: 0 0 0 1px #e2e8f0 inset; }
+.certificate-creation-dialog .field-wrap .el-input__wrapper.is-focus { box-shadow: 0 0 0 1px #22b3a2 inset; }
+
+.certificate-creation-dialog .certificate-revision-table .el-date-editor.el-input { width: 100%; height: 32px; }

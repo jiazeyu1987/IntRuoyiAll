@@ -12,7 +12,7 @@ const facts = {}
 new Function('exports', transpile(fs.readFileSync(root + 'facts.ts', 'utf8')))(facts)
 const creationScript = compileScript(parse(fs.readFileSync('src/views/dcc/registration-certificate/upload/CreationFactsFields.vue', 'utf8')).descriptor, { id: 'creation-native', inlineTemplate: true })
 const creationComponent = {}
-new Function('exports', 'require', transpile(creationScript.content))(creationComponent, id => id === '../shared/facts' ? facts : require(id))
+new Function('exports', 'require', transpile(creationScript.content))(creationComponent, id => id === '../shared/facts' ? facts : require(id === 'element-plus/es/locale/lang/zh-cn' ? 'element-plus/lib/locale/lang/zh-cn' : id))
 async function render(model, section) {
   const app = vue.createSSRApp({ render: () => vue.h(elementPlus.ElForm, {}, () => vue.h(creationComponent.default, { modelValue: model, section })) })
   app.use(elementPlus.default)
@@ -54,4 +54,20 @@ test('prototype layout orders domestic dates, CE revisions and FDA approval fiel
     assert.deepEqual(labels(html), expected[certificateType])
     if (certificateType === 'CE') assert.ok(!html.includes('注册证号'))
   }
+})
+
+test('creation and change share the layout and Chinese date picker', async () => {
+ const base='src/views/dcc/registration-certificate/'
+ for(const file of ['upload/UploadDialog.vue','change/ChangeDialog.vue']){
+  const source=fs.readFileSync(base+file,'utf8')
+  assert.match(source,/class="certificate-creation-dialog"/);assert.match(source,/creationForm.css/)
+  for(const section of ['attributes','certificate','supplement'])assert.match(source,new RegExp('<CreationFactsFields[^>]*section="'+section+'"'))
+  assert.doesNotMatch(source,/拆分为「审批信息」|横向并排上传|支持点击选择或拖拽/)
+ }
+ const source=fs.readFileSync(base+'upload/CreationFactsFields.vue','utf8')
+ assert.doesNotMatch(source,/<input[^>]*type="date"/);assert.match(source,/<el-config-provider :locale="zhCn">/)
+ const html=await render({...facts.emptyFacts(),certificateType:'DOMESTIC',firstObtainedDate:'2026-12-05'},'certificate')
+ assert.match(html,/el-date-editor/)
+ const locale=require('element-plus/lib/locale/lang/zh-cn').default
+ assert.equal(locale.el.datepicker.month1,'1 月');assert.equal(locale.el.datepicker.weeks.sun,'日')
 })
