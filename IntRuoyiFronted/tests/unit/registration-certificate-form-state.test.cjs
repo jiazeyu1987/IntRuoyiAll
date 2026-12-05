@@ -17,7 +17,7 @@ function mount(path,props,api={},permissions=[]){
  const exports={},messages=[]
  new Function('exports','require','useMessage',transpile(script.content))(exports,id=>{
   if(id==='vue')return vue
-  if(id==='@/utils/permission')return {checkPermi:requested=>requested.some(permission=>permissions.includes(permission))}
+  if(id==='element-plus/es/locale/lang/zh-cn')return require('element-plus/lib/locale/lang/zh-cn')
   if(id==='@/api/dcc/registrationCertificate')return {getUploadEntrustedEnterprises:async()=>[],...api}
   if(id==='@/api/common/filePreview')return {buildDccRegistrationCertificatePreviewSource:businessFileId=>({type:'DCC_REGISTRATION_CERTIFICATE',businessFileId})}
   if(id==='@/utils')return {generateUUID:()=> 'test-key'}
@@ -146,8 +146,8 @@ test('all certificate types submit actual field changes and optional notes witho
  const source=fs.readFileSync('src/views/dcc/registration-certificate/change/ChangeDialog.vue','utf8')
  const template=parse(source).descriptor.template.content
  assert.doesNotMatch(template,/请选择变更内容|v-model="selected"/)
- assert.match(template,/<el-input v-model="values\[field.key\]"/)
- assert.match(template,/<el-form-item label="其他变更说明">/)
+ assert.match(template,/<textarea v-model="values\[field.key\]"/)
+ assert.match(template,/<label>其他变更说明<\/label><textarea v-model="other"/)
  for(const type of ['DOMESTIC','CE','FDA']){
   const original=type==='DOMESTIC'?domestic():type==='CE'?{certificateType:type,ownProduct:false,classification:'IIa',certificateStatus:'VALID',expiryDate:'2030-01-01',notifiedBodyCode:'0123'}:{certificateType:type,ownProduct:false,classification:'II',submissionType:'PMA',customerHeld:false,approvalLetterStatus:'VALID',factoryRegistrationStatus:'ACTIVE',changeDescription:'本次变更说明'}
   const calls=[],c=mount('change/ChangeDialog.vue',{modelValue:false,certificate:{certificateId:100}},{getRegistrationCertificateDetail:async()=>({...current(),factsJson:JSON.stringify(original)}),getRegistrationCertificateEvidence:async()=>({files:[]}),submitRegistrationCertificateChange:async(id,data)=>calls.push(data)})
@@ -409,3 +409,21 @@ test('reopening a legacy rejected domestic upload removes the deleted approval d
  const c=mount('upload/UploadDialog.vue',{modelValue:false,requestId:'42'},uploadApi({getMyRegistrationCertificateUpload:async()=>({request:{status:'REJECTED',detailJson:JSON.stringify({factsJson:JSON.stringify(legacy),draft:{productName:'原产品',ownerCompanyId:10,entrustedProduction:false,selfProduction:true,entrustedEnterpriseIds:[]}})},files:[{id:1,fileKind:'REGISTRATION_CERTIFICATE',originalName:'原证.pdf'}]}),submitRegistrationCertificateUpload:async data=>calls.push(data)}));
  try{c.props.modelValue=true;await drain();assert.equal(Object.hasOwn(c.state.facts,'approvalDate'),false);await c.state.submit();assert.equal(c.state.error,'');assert.equal(calls.length,1);assert.equal(Object.hasOwn(JSON.parse(calls[0].get('factsJson')),'approvalDate'),false)}finally{c.app.unmount()}
 })
+
+for (const from of ['DOMESTIC','CE','FDA']) {
+ for (const to of ['DOMESTIC','CE','FDA'].filter(type=>type!==from)) {
+  test(`new certificate ${from} -> ${to} clears products and ignores pending results`,async()=>{
+   let resolveProduct
+   const c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({getUploadProjectProduct:()=>new Promise(resolve=>{resolveProduct=resolve})}))
+   try {
+    c.props.modelValue=true;await drain();c.state.facts.certificateType=from;await drain()
+    c.state.projectCodeIds=['501'];await drain()
+    c.state.facts.projectProducts=[{projectCodeId:'old',productCode:'OLD'}];c.state.facts.projectProduct=c.state.facts.projectProducts[0];c.state.productName='旧产品'
+    c.state.facts.certificateType=to;await drain()
+    assert.deepEqual([...c.state.projectCodeIds],[]);assert.equal(c.state.productName,'');assert.equal(c.state.facts.projectProduct,undefined);assert.equal(c.state.facts.projectProducts?.length??0,0)
+    resolveProduct({projectCodeId:'501',productCatalogId:'601',productName:'迟到的旧产品'});await drain()
+    assert.equal(c.state.productName,'');assert.equal(c.state.facts.projectProduct,undefined);assert.equal(c.state.productLoading,false)
+   } finally { c.app.unmount() }
+  })
+ }
+}

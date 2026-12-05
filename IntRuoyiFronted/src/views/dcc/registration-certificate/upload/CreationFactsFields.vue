@@ -1,5 +1,5 @@
 <template>
-  <div class="creation-facts-fields">
+  <el-config-provider :locale="zhCn"><div class="creation-facts-fields">
     <div v-for="(group, groupIndex) in groups" :key="groupIndex" :class="{ 'certificate-fda-panel': group.title }">
       <div v-if="group.title" class="certificate-fda-panel-heading"><strong>{{ group.title }}</strong><span>{{ group.subtitle }}</span></div>
       <div v-for="(row, rowIndex) in group.rows" :key="rowIndex" class="certificate-field-grid" :class="`columns-${row.length}`">
@@ -16,7 +16,8 @@
             <input :id="`creation-${field}`" v-model="model[field]" class="form-control" :placeholder="placeholders[field]" maxlength="4096"/>
           </div>
           <textarea v-else-if="field === 'remark'" :id="`creation-${field}`" v-model="model[field]" class="form-control" rows="3" maxlength="1024" :placeholder="placeholders[field]"></textarea>
-          <input v-else :id="`creation-${field}`" v-model="model[field]" class="form-control" :class="{ 'font-mono': ['certificateNo', 'productCode', 'notifiedBodyCode', 'kpNumber', 'regulationCode', 'listingNumber'].includes(field) }" :type="field.endsWith('Date') ? 'date' : 'text'" :placeholder="placeholders[field] || '请输入' + factLabels[field]" :maxlength="field === 'projectCode' ? 128 : 4096" :aria-required="required(field)"/>
+          <el-date-picker v-else-if="field.endsWith('Date')" :id="`creation-${field}`" v-model="model[field]" type="date" value-format="YYYY-MM-DD" format="YYYY-MM-DD" placeholder="请选择日期" :aria-required="required(field)"/>
+          <input v-else :id="`creation-${field}`" v-model="model[field]" class="form-control" :class="{ 'font-mono': ['certificateNo', 'productCode', 'notifiedBodyCode', 'kpNumber', 'regulationCode', 'listingNumber'].includes(field) }" type="text" :readonly="lockedFields?.includes(field)" :placeholder="placeholders[field] || '请输入' + factLabels[field]" :maxlength="field === 'projectCode' ? 128 : 4096" :aria-required="required(field)"/>
         </div>
       </div>
     </div>
@@ -24,16 +25,17 @@
       <div class="certificate-revision-heading"><label>证书Rev.记录</label><button type="button" class="certificate-add-revision" @click="addRevision"><span>＋</span>添加Rev.记录</button></div>
       <div class="certificate-revision-table"><table><thead><tr><th>Rev.</th><th>证书编号（可留空）</th><th>签发日期（可留空）</th><th>操作</th></tr></thead><tbody>
         <tr v-if="!model.ceCertificates?.length"><td colspan="4" class="certificate-revision-empty">暂无数据</td></tr>
-        <tr v-for="(row, index) in model.ceCertificates" :key="index"><td><input v-model="row.revision" class="form-control" placeholder="Rev.01" :aria-label="`第${index + 1}条Rev.`"/></td><td><input v-model="row.certificateNo" class="form-control" placeholder="请输入证书编号（可留空）" maxlength="128" :aria-label="`第${index + 1}条证书编号`"/></td><td><input v-model="row.issueDate" class="form-control" type="date" :aria-label="`第${index + 1}条签发日期`"/></td><td><button type="button" class="certificate-delete-revision" :aria-label="`删除第${index + 1}条Rev.记录`" @click="model.ceCertificates?.splice(index, 1)">删除</button></td></tr>
+        <tr v-for="(row, index) in model.ceCertificates" :key="index"><td><input v-model="row.revision" class="form-control" placeholder="Rev.01" :aria-label="`第${index + 1}条Rev.`"/></td><td><input v-model="row.certificateNo" class="form-control" placeholder="请输入证书编号（可留空）" maxlength="128" :aria-label="`第${index + 1}条证书编号`"/></td><td><el-date-picker v-model="row.issueDate" type="date" value-format="YYYY-MM-DD" format="YYYY-MM-DD" placeholder="请选择日期" :aria-label="`第${index + 1}条签发日期`"/></td><td><button type="button" class="certificate-delete-revision" :aria-label="`删除第${index + 1}条Rev.记录`" @click="model.ceCertificates?.splice(index, 1)">删除</button></td></tr>
       </tbody></table></div>
     </div>
-  </div>
+  </div></el-config-provider>
 </template>
 <script setup lang="ts">
 import { computed } from 'vue'
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { factLabels, factOptions, requiredFactFieldsFor, requiresKpNumber, type CertificateFacts } from '../shared/facts'
 const model = defineModel<CertificateFacts>({ required: true })
-const props = defineProps<{ section: 'attributes' | 'certificate' | 'supplement' }>()
+const props = defineProps<{ section: 'attributes' | 'certificate' | 'supplement'; lockedFields?: string[] }>()
 const required = (field: string) => requiredFactFieldsFor(model.value.certificateType).includes(field) || (field === 'kpNumber' && requiresKpNumber(model.value)) || field === 'projectCode'
 const groups = computed<Array<{ title?: string; subtitle?: string; rows: string[][] }>>(() => {
   const type = model.value.certificateType

@@ -1,79 +1,81 @@
 <template>
- <el-dialog v-model="visible" class="registration-certificate-upload-dialog" top="5vh" :title="requestId ? '变更驳回修改重提' : '注册证变更'" width="980px" destroy-on-close>
-  <div class="certificate-type-bar">
-   <span class="certificate-type-label">注册证类型</span>
-   <el-radio-group v-model="facts.certificateType" class="certificate-type-tabs" aria-label="注册证类型" disabled>
-    <el-radio-button value="DOMESTIC">国内 <small>NMPA</small></el-radio-button><el-radio-button value="CE">CE <small>EU CE</small></el-radio-button><el-radio-button value="FDA">FDA <small>US FDA</small></el-radio-button>
-   </el-radio-group>
-  </div>
-  <div class="registration-certificate-upload-body">
-  <el-alert title="提交后正式内容保持原样，审核通过后更新并保留全部历史。" type="info" :closable="false"/>
-  <el-form v-if="detail" v-loading="loading" label-width="140px" label-position="top" class="mt-16px">
+  <el-dialog v-model="visible" class="certificate-creation-dialog" modal-class="certificate-creation-overlay" top="6vh" append-to-body destroy-on-close :close-on-click-modal="!saving" :close-on-press-escape="!saving" :show-close="false" :title="requestId ? '变更驳回修改重提' : '注册证变更'" width="980px">
+    <template #header>
+      <div class="certificate-creation-heading">
+        <div class="certificate-creation-title"><h1>{{ requestId ? '变更驳回修改重提' : '注册证变更' }}</h1><span class="certificate-creation-badge">{{ facts.certificateType === 'DOMESTIC' ? '国内 · NMPA' : facts.certificateType === 'CE' ? 'CE · EU CE' : 'FDA · US FDA' }}</span></div>
+        <button type="button" class="certificate-close" aria-label="关闭" :disabled="saving" @click="visible=false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>
+      </div>
+      <div class="certificate-type-bar"><span class="certificate-type-label"><span class="required-mark">*</span>注册证类型</span>
+        <div class="certificate-type-tabs" role="tablist" aria-label="注册证类型">
+          <button type="button" role="tab" :aria-selected="facts.certificateType === 'DOMESTIC'" :class="{ 'is-active': facts.certificateType === 'DOMESTIC' }" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg><span>国内</span><small>NMPA</small></button>
+          <button type="button" role="tab" :aria-selected="facts.certificateType === 'CE'" :class="{ 'is-active': facts.certificateType === 'CE' }" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg><span>CE</span><small>EU CE</small></button>
+          <button type="button" role="tab" :aria-selected="facts.certificateType === 'FDA'" :class="{ 'is-active': facts.certificateType === 'FDA' }" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg><span>FDA</span><small>US FDA</small></button>
+        </div>
+      </div>
+    </template>
+    <div v-loading="loading" class="registration-certificate-upload-body">
+      <form v-if="detail" novalidate @submit.prevent="submit">
+        <el-alert title="提交后正式内容保持原样，审核通过后更新并保留全部历史。" type="info" :closable="false" class="mb-16px"/>
+        <section class="certificate-section">
+          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2></div><span class="certificate-ownership-badge">{{ facts.ownProduct ? '关联系统产品模式' : '手动录入产品模式' }}</span></div>
+          <div class="certificate-field-grid columns-3">
+            <div class="field-wrap"><label>产品归属</label><select class="form-control" disabled :value="facts.ownProduct"><option :value="true">瑛泰产品（关联系统产品）</option><option :value="false">其他（不关联系统产品）</option></select></div>
+            <div class="field-wrap"><label>数据所属公司</label><input class="form-control" :value="detail.ownerCompanyName" readonly/></div>
+            <div v-if="facts.ownProduct" class="field-wrap"><label>系统项目代码</label><input class="form-control" :value="detail.projectCode" readonly/></div>
+          </div>
+          <div class="certificate-product-readout" :class="{ 'is-external': !facts.ownProduct }">
+            <div v-if="facts.ownProduct" class="certificate-product-code"><span>DCC产品编码</span><strong>{{ (facts.projectProducts ?? (facts.projectProduct ? [facts.projectProduct] : [])).map(p=>p.productCode).join('、') }}</strong></div>
+            <div class="certificate-product-name"><label for="change-product-name"><span class="required-mark">*</span>产品中文名称</label><input id="change-product-name" v-model="values.PRODUCT_NAME" maxlength="255" class="form-control"/></div>
+          </div>
+        </section>
+        <section class="certificate-section">
+          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>主体与产品属性</h2></div></div>
+          <CreationFactsFields v-model="facts" section="attributes" :locked-fields="lockedFields"/>
+          <div v-if="facts.certificateType !== 'FDA'" class="certificate-field-grid columns-2 certificate-production-row">
+            <div class="field-wrap"><label><span class="required-mark">*</span>是否委托生产</label><div class="certificate-pill-group" role="radiogroup" aria-label="是否委托生产"><button v-for="value in [true,false]" :key="String(value)" type="button" role="radio" :aria-checked="entrusted === value" :class="{ 'is-selected': entrusted === value }" @click="entrusted=value"><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button></div></div>
+            <div class="field-wrap"><label><span class="required-mark">*</span>是否自行生产</label><div class="certificate-pill-group" role="radiogroup" aria-label="是否自行生产"><button v-for="value in [true,false]" :key="String(value)" type="button" role="radio" :aria-checked="self === value" :class="{ 'is-selected': self === value }" @click="self=value"><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button></div></div>
+          </div>
+          <div v-if="entrusted && facts.certificateType !== 'FDA'" class="field-wrap certificate-entrusted-enterprise"><label><span class="required-mark">*</span>受托企业名称</label><textarea v-if="facts.certificateType==='CE'" v-model="enterpriseNames" class="form-control" placeholder="每行一个受托企业"></textarea><el-select v-else v-model="enterpriseIds" multiple filterable remote :remote-method="searchEnterprises"><el-option v-for="item in enterprises" :key="item.id" :label="item.name" :value="item.id"/></el-select></div>
+        </section>
+        <section class="certificate-section">
+          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>{{ facts.certificateType === 'FDA' ? 'FDA 法规审批与登记信息' : '证件核心信息' }}</h2></div></div>
+          <CreationFactsFields v-model="facts" section="certificate"/>
+        </section>
    <section class="certificate-section">
-    <div class="certificate-section-heading"><h3>产品与归属</h3><span>当前保存信息</span></div>
-    <el-row :gutter="20">
-     <el-col :xs="24" :sm="12" :md="8"><el-form-item label="产品归属"><el-select v-model="facts.ownProduct" disabled><el-option label="瑛泰产品（关联系统产品）" :value="true"/><el-option label="其他（不关联系统产品）" :value="false"/></el-select></el-form-item></el-col>
-     <el-col :xs="24" :sm="12" :md="8"><el-form-item label="数据所属公司"><el-input :model-value="detail.ownerCompanyName" readonly/></el-form-item></el-col>
-     <el-col v-if="facts.ownProduct" :xs="24" :sm="24" :md="8"><el-form-item label="系统项目代码"><el-input :model-value="detail.projectCode" readonly/></el-form-item></el-col>
-    </el-row>
-    <div class="certificate-product-readout"><el-row :gutter="20">
-     <el-col v-if="facts.ownProduct" :xs="24" :sm="8"><el-form-item label="DCC产品编码"><el-input :model-value="(facts.projectProducts ?? (facts.projectProduct ? [facts.projectProduct] : [])).map(p=>p.productCode).join('、')" readonly/></el-form-item></el-col>
-     <el-col :xs="24" :sm="facts.ownProduct ? 16 : 24"><el-form-item label="产品中文名称" required><el-input v-model="values.PRODUCT_NAME" maxlength="255"/></el-form-item></el-col>
-    </el-row></div>
-   </section>
-   <section class="certificate-section">
-    <div class="certificate-section-heading"><h3>主体与产品属性</h3></div>
-    <FactsFields v-model="facts" creation creation-section="attributes" :locked-fields="lockedFields" hide-ce-models/>
-   <el-row :gutter="20" v-if="facts.certificateType !== 'FDA'">
-    <el-col :xs="24" :sm="12" :md="8"><el-form-item label="是否委托生产" required><el-select v-model="entrusted"><el-option label="是" :value="true"/><el-option label="否" :value="false"/></el-select></el-form-item></el-col>
-    <el-col :xs="24" :sm="12" :md="8"><el-form-item label="是否自行生产" required><el-select v-model="self"><el-option label="是" :value="true"/><el-option label="否" :value="false"/></el-select></el-form-item></el-col>
-    <el-col v-if="entrusted" :xs="24" :sm="24" :md="8"><el-form-item label="受托企业名称" required><el-input v-if="facts.certificateType==='CE'" v-model="enterpriseNames" type="textarea" placeholder="每行一个受托企业"/><el-select v-else v-model="enterpriseIds" multiple filterable remote :remote-method="searchEnterprises"><el-option v-for="item in enterprises" :key="item.id" :label="item.name" :value="item.id"/></el-select></el-form-item></el-col>
-   </el-row>
-
-   </section>
-   <section class="certificate-section">
-    <div class="certificate-section-heading"><h3>{{ facts.certificateType === 'FDA' ? 'FDA 审批与登记' : '证件核心信息' }}</h3></div>
-    <FactsFields v-model="facts" creation change creation-section="certificate" :locked-fields="lockedFields" hide-ce-models/>
-   </section>
-   <section class="certificate-section">
-    <div class="certificate-section-heading"><h3>补充信息</h3><span>新建时填写的信息</span></div>
-    <FactsFields v-model="facts" creation creation-section="supplement" :locked-fields="lockedFields" hide-ce-models/>
-   </section>
-   <section class="certificate-section">
-    <div class="certificate-section-heading"><h3>本次变更补充信息</h3><span>已有补充信息已带出，按实际变化修改</span></div>
-    <el-form-item v-if="facts.certificateType !== 'FDA'" label="本次批准日期" required><el-date-picker v-model="approvalDate" type="date" value-format="YYYY-MM-DD"/></el-form-item>
-   <div v-if="facts.certificateType==='CE'" class="ce-model-change">
-    <div class="ce-model-change-title">型号规格</div>
-    <div v-for="(_model,index) in facts.modelSpecifications" :key="index" class="ce-model-change-row"><el-input v-model="facts.modelSpecifications![index]" :placeholder="`型号规格 ${index+1}`"/><el-button type="danger" plain @click="facts.modelSpecifications?.splice(index,1)">删除</el-button></div>
-    <el-button plain @click="facts.modelSpecifications ??= []; facts.modelSpecifications.push('')">添加型号规格</el-button>
-   </div>
-   <el-row :gutter="24"><el-col v-for="field in fields.filter(f=>!['PRODUCT_NAME','CE_MODELS','CE_NOTIFIED_BODY'].includes(f.key))" :key="field.key" :span="field.key==='PRODUCT_NAME'||field.key==='INTENDED_USE' ? 24 : 12"><el-form-item :label="field.label"><el-input v-model="values[field.key]" type="textarea" :rows="2" maxlength="4096" :placeholder="`变更后的${field.label}`"/></el-form-item></el-col></el-row>
-
-    <el-form-item label="变更描述"><el-input v-model="facts.changeDescription" type="textarea" maxlength="4096"/></el-form-item>
-    <el-form-item label="其他变更说明"><el-input v-model="other" type="textarea" maxlength="4096" placeholder="选填，填写其他变更内容"/></el-form-item>
-   </section>
-   <section class="certificate-section">
-    <div class="certificate-section-heading"><h3>当前已批准材料</h3><span>查看当前版本文件</span></div>
+    <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>当前已批准材料</h2></div></div>
    <el-form-item><el-table :data="currentFiles" border empty-text="当前版本没有材料"><el-table-column label="材料类型" width="160"><template #default="{row}">{{row.fileKind==='REGISTRATION_CERTIFICATE'&&facts.certificateType==='FDA'?'批准信函':fileLabels[row.fileKind]||row.fileKind}}</template></el-table-column><el-table-column prop="originalName" label="文件名"/><el-table-column label="查看" width="100"><template #default="{row}"><el-button link type="primary" @click="previewFile(row.id)">在线查看</el-button></template></el-table-column></el-table></el-form-item>
    </section>
    <section class="certificate-section">
-    <div class="certificate-section-heading"><h3>本次提交材料</h3><span>支持点击选择或拖拽，所有材料均可多选</span></div>
+    <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>上传材料</h2></div></div>
    <div class="upload-material-grid" :class="{ 'is-fda': facts.certificateType === 'FDA' }">
-    <UploadMaterialSlot @update:model-value="error=''" v-model="files" title="变更批件文件" required hint="上传本次变更批准文件，支持多选" :error-message="primaryMaterialError" />
-    <UploadMaterialSlot @update:model-value="error=''" v-if="facts.certificateType==='FDA'" v-model="descriptions" title="新版产品描述材料" hint="上传批准后的产品说明、规格型号文件" notice="请上传批准后的产品描述文件，链接不能替代文件。" />
-    <UploadMaterialSlot v-model="attachments" title="变更附件" hint="可选，补充相关证明材料" />
+    <UploadMaterialSlot prototype @update:model-value="error=''" v-model="files" title="变更批件文件" required hint="上传本次变更批准文件，支持多选" :error-message="primaryMaterialError" />
+    <UploadMaterialSlot prototype @update:model-value="error=''" v-if="facts.certificateType==='FDA'" v-model="descriptions" title="新版产品描述材料" hint="上传批准后的产品说明、规格型号文件" notice="请上传批准后的产品描述文件，链接不能替代文件。" />
+    <UploadMaterialSlot prototype v-model="attachments" title="变更附件" hint="可选，补充相关证明材料" />
    </div>
    <el-form-item v-if="retainedFiles.length" label="原申请文件"><div><div v-for="file in retainedFiles" :key="file.id"><el-checkbox v-model="file.retained">{{file.originalName}}（{{file.fileKind}}）</el-checkbox></div></div></el-form-item>
 
    </section>
-  </el-form>
-  </div>
-  <el-dialog v-model="previewOpen" title="当前已批准材料" width="90%" append-to-body destroy-on-close><ProtectedPdfViewer v-if="previewSource" :preview-source="previewSource"/></el-dialog>
-  <template #footer>
-   <el-alert v-if="error" :title="error" type="error" :closable="false" class="mb-12px"/>
-   <div class="certificate-footer"><span class="certificate-footer-hint"><span class="required-mark">*</span> 为必填项，请核对变更信息及材料后提交</span><div class="certificate-footer-actions"><el-button :disabled="saving" @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" :disabled="!detail||loading" @click="submit">提交审核</el-button></div></div>
-  </template>
- </el-dialog>
+<section class="certificate-section"><div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>补充信息</h2></div></div><CreationFactsFields v-model="facts" section="supplement"/></section>
+<section class="certificate-section"><div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>本次变更补充信息</h2></div></div>    <div v-if="facts.certificateType !== 'FDA'" class="field-wrap mb-16px"><label><span class="required-mark">*</span>本次批准日期</label><el-config-provider :locale="zhCn"><el-date-picker v-model="approvalDate" type="date" value-format="YYYY-MM-DD" format="YYYY-MM-DD"/></el-config-provider></div>
+   <div v-if="facts.certificateType==='CE'" class="ce-model-change">
+    <div class="field-wrap"><label>型号规格</label></div>
+    <div v-for="(_model,index) in facts.modelSpecifications" :key="index" class="ce-model-change-row"><input class="form-control" v-model="facts.modelSpecifications![index]" :placeholder="`型号规格 ${index+1}`"/><el-button type="danger" plain @click="facts.modelSpecifications?.splice(index,1)">删除</el-button></div>
+    <el-button plain @click="facts.modelSpecifications ??= []; facts.modelSpecifications.push('')">添加型号规格</el-button>
+   </div>
+   <div class="certificate-field-grid columns-2">
+     <div v-for="field in fields.filter(f=>!['PRODUCT_NAME','CE_MODELS','CE_NOTIFIED_BODY'].includes(f.key))" :key="field.key" class="field-wrap"><label>{{ field.label }}</label><textarea v-model="values[field.key]" class="form-control" rows="2" maxlength="4096" :placeholder="`变更后的${field.label}`"></textarea></div>
+     <div class="field-wrap"><label>变更描述</label><textarea v-model="facts.changeDescription" class="form-control" rows="3" maxlength="4096"></textarea></div>
+     <div class="field-wrap"><label>其他变更说明</label><textarea v-model="other" class="form-control" rows="3" maxlength="4096" placeholder="选填，填写其他变更内容"></textarea></div>
+   </div>
+</section>
+      </form>
+    </div>
+    <el-dialog v-model="previewOpen" title="当前已批准材料" width="90%" append-to-body destroy-on-close><ProtectedPdfViewer v-if="previewSource" :preview-source="previewSource"/></el-dialog>
+    <template #footer>
+      <el-alert v-if="error" :title="error" type="error" :closable="false" class="mb-12px"/>
+      <div class="certificate-footer"><span class="certificate-footer-hint"><span class="required-mark">*</span> 为必填项，请核对变更信息及材料后提交</span><div class="certificate-footer-actions"><button type="button" class="certificate-button" :disabled="saving" @click="visible=false">取消</button><button type="button" class="certificate-button is-primary" :disabled="saving||!detail||loading" @click="submit">{{ saving ? '正在提交...' : '提交审核' }}</button></div></div>
+    </template>
+  </el-dialog>
 </template>
 <script setup lang="ts">
 const parseChangeData = (text: string, label: string) => {
@@ -86,7 +88,8 @@ import { computed, reactive, ref, watch } from 'vue'
 import type { UploadUserFile } from 'element-plus'
 import { getUploadEntrustedEnterprises, getRegistrationCertificateDetail, getRegistrationCertificateEvidence, getMyRegistrationCertificateUpload, submitRegistrationCertificateChange, type DccRegistrationCertificateDetailVO, type DccRegistrationCertificatePageItemVO } from '@/api/dcc/registrationCertificate'
 import { generateUUID } from '@/utils'
-import FactsFields from '../shared/FactsFields.vue'
+import CreationFactsFields from '../upload/CreationFactsFields.vue'
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import UploadMaterialSlot from '../shared/UploadMaterialSlot.vue'
 import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
 import { buildDccRegistrationCertificatePreviewSource, type OnlineFilePreviewSource } from '@/api/common/filePreview'
@@ -177,7 +180,7 @@ const submit=async()=>{materialValidationAttempted.value=true;error.value='';try
  saving.value=true;await submitRegistrationCertificateChange(detail.value.certificateId,data,`DCC-REG-CERT-CHANGE-${generateUUID()}`);useMessage().success('变更已提交审核');visible.value=false;emit('saved')
 }catch(e){error.value=e instanceof Error?e.message:String(e)}finally{saving.value=false}}
 </script>
-<style scoped src="../shared/certificateForm.css"></style>
+<style src="../upload/creationForm.css"></style>
 <style scoped>
 .ce-model-change { margin-bottom: 18px; }
 .ce-model-change-title { margin-bottom: 8px; color: var(--el-text-color-regular); }
