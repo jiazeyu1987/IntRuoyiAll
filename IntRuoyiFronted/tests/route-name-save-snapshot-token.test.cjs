@@ -1,7 +1,7 @@
 const { readFileSync } = require('node:fs')
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const source = readFileSync('src/views/mes/pro/route/RouteFlowGraphDesigner.vue', 'utf8')
+const source = readFileSync('src/views/mes/pro/route/RouteFlowGraphDesigner.vue', 'utf8').replace(/\r\n/g, '\n')
 const body = source.match(/const acknowledgeRouteNameDraftSave = \([\s\S]*?\) => \{([\s\S]*?)\n\}\n\ndefineExpose/)[1]
 const acknowledge = new Function('selectedProcessRouteConfigCache', 'sameRouteProcessId', 'routeVersionId', 'previousRouteSnapshotSha256', 'routeSnapshotSha256', body)
 const apply = (cache, previous, next, id = 7) => acknowledge(cache, (a, b) => String(a) === String(b), id, previous, next)
