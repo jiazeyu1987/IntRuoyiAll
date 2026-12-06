@@ -15,7 +15,9 @@ class FullIdentityIndexTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.container = 'edhr013-index-' + uuid.uuid4().hex[:12]
+        # The schema/identity fixture is disposable and never tests crash recovery.
         subprocess.run(['docker', 'run', '-d', '--name', cls.container, '--network', 'none',
+                        '--tmpfs', '/var/lib/mysql:rw,size=1g',
                         '-e', 'MYSQL_ALLOW_EMPTY_PASSWORD=yes', 'mysql:8.0.39'], check=True, capture_output=True)
         cls.addClassCleanup(lambda: subprocess.run(['docker', 'rm', '-f', cls.container], check=True, capture_output=True))
         for _ in range(60):
