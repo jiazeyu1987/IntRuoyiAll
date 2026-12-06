@@ -19,6 +19,10 @@
           <Icon :icon="isFullscreen ? 'ep:close' : 'ep:full-screen'" class="mr-4px" />
           {{ isFullscreen ? '恢复' : '最大化' }}
         </el-button>
+        <el-date-picker v-model="navigationDate" type="date" placeholder="选择定位日期"
+          aria-label="定位日期" style="width: 160px" :disabled="navigationDisabled" />
+        <el-button size="small" :disabled="navigationDisabled || !navigationDate" @click="handleLocateDate">定位日期</el-button>
+        <el-button size="small" :disabled="navigationDisabled" @click="handleLocateSelection">定位选中工单首任务</el-button>
         <div class="production-gantt-interval-control">
           <span class="production-gantt-interval-label">日期间隔</span>
           <el-slider
@@ -97,6 +101,18 @@ const GANTT_DATE_INTERVAL_STORAGE_KEY = 'mes.pro.task.gantt.dateIntervalDays'
 const DEFAULT_GANTT_DATE_INTERVAL_DAYS = 1
 const ganttLoading = ref(false)
 const ganttError = ref('')
+const navigationDate = ref<Date | null>(null)
+const navigationDisabled = computed(() => ganttLoading.value || !!ganttError.value || !ganttTasks.value.length)
+const handleLocateDate = () => {
+  if (navigationDate.value && !ganttChartRef.value?.locateDate(navigationDate.value)) {
+    message.warning('所选日期不在当前排产时间范围内')
+  }
+}
+const handleLocateSelection = () => {
+  if (!ganttChartRef.value?.locateSelectedFirstTask()) {
+    message.warning('请先点击图中的工单或任务；选中项需包含有效排产任务')
+  }
+}
 let hasActivatedGantt = false
 let ganttHeightAnimationFrame: number | null = null
 
@@ -277,6 +293,7 @@ onBeforeUnmount(() => {
 }
 
 .production-gantt-toolbar {
+  flex-wrap: wrap;
   display: flex;
   flex: 1;
   align-items: center;

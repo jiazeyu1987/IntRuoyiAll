@@ -256,7 +256,7 @@ public class MesProScheduleOrderController {
         List<MesProScheduleOrderExportExcelVO> rows = buildScheduleOrderRespVOList(pageResult.getList()).stream()
                 .map(MesProScheduleOrderExportExcelVO::from)
                 .toList();
-        ExcelUtils.write(response, "排产工单.xls", "排产工单",
+        ExcelUtils.write(response, "排产工单.xlsx", "排产工单",
                 MesProScheduleOrderExportExcelVO.class, rows, includeColumnIndexes);
     }
 

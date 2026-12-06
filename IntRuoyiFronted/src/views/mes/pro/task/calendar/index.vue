@@ -55,8 +55,10 @@
                 <strong>{{ monthLoaded && !rulesError ? activeMonthStats.taskCount : '无法确认' }}</strong>
               </span>
               <span class="toolbar-stat">
-                <label>工单</label>
-                <strong>{{ monthLoaded && !rulesError ? activeMonthStats.orderCount : '无法确认' }}</strong>
+                <el-tooltip content="按每天去重后的工单数累加；同一工单跨两天计为 2 个工单天数，并非全月去重工单数。" placement="bottom">
+                  <label tabindex="0">工单天数</label>
+                </el-tooltip>
+                <strong>{{ monthLoaded && !rulesError ? activeMonthStats.orderDayCount : '无法确认' }}</strong>
               </span>
               <span class="toolbar-stat warning">
                 <label>短缺</label>
@@ -894,7 +896,7 @@
               {{ buildQuantityLabel(row.plannedDurationMinutes, '分钟') }}
             </template>
           </el-table-column>
-          <el-table-column label="时间" width="140" align="center">
+          <el-table-column label="时间" min-width="300" align="center">
             <template #default="{ row }">
               {{ buildTaskTimeRange(row as any) }}
             </template>
@@ -1427,16 +1429,17 @@ const previewMaterialRowsByDate = computed(() => {
 })
 
 const formalMonthStats = computed(() => {
+  // 月接口仅提供每天去重的工单数，累加结果表示工单天数。
   return monthData.value.days.reduce(
     (summary, item) => {
       summary.taskCount += item.totalTaskCount || 0
-      summary.orderCount += item.totalOrderCount || 0
+      summary.orderDayCount += item.totalOrderCount || 0
       summary.shortageCount += item.shortageCount || 0
       return summary
     },
     {
       taskCount: 0,
-      orderCount: 0,
+      orderDayCount: 0,
       shortageCount: 0
     }
   )
@@ -1522,13 +1525,13 @@ const activeMonthStats = computed(() => {
     .reduce(
       (summary, item) => {
         summary.taskCount += item.totalTaskCount || 0
-        summary.orderCount += item.totalOrderCount || 0
+        summary.orderDayCount += item.totalOrderCount || 0
         summary.shortageCount += item.shortageCount || 0
         return summary
       },
       {
         taskCount: 0,
-        orderCount: 0,
+        orderDayCount: 0,
         shortageCount: 0
       }
     )
@@ -2726,8 +2729,13 @@ function isProcessCapacityOverrun(row: ProScheduleCalendarProcessCapacityItemVO)
 }
 
 function buildTaskTimeRange(task: ProScheduleCalendarTaskVO) {
-  const start = task.startTime ? dayjs(task.startTime).format('HH:mm') : '--:--'
-  const end = task.endTime ? dayjs(task.endTime).format('HH:mm') : '--:--'
+  const formatEndpoint = (value?: string) => {
+    if (!value) return '--'
+    const parsed = dayjs(value)
+    return parsed.isValid() ? parsed.format('YYYY-MM-DD HH:mm') : '时间无效'
+  }
+  const start = formatEndpoint(task.startTime)
+  const end = formatEndpoint(task.endTime)
   return `${start} - ${end}`
 }
 

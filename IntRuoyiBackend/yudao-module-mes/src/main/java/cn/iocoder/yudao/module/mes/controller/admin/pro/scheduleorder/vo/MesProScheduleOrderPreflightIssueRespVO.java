@@ -43,6 +43,9 @@ public class MesProScheduleOrderPreflightIssueRespVO {
     @Schema(description = "工序编号", example = "300")
     private Long processId;
 
+    @Schema(description = "工序编码")
+    private String processCode;
+
     @Schema(description = "工序名称", example = "吹球囊成型")
     private String processName;
 

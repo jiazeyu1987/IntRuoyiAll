@@ -230,8 +230,15 @@
                   <template #default="{ row }">
                     <div class="schedule-order-pool__quantity-progress">
                       <div class="schedule-order-pool__quantity-main">
-                        <span>总量 {{ formatQuantity(row.totalQuantity ?? row.quantity) }}</span>
-                        <strong>{{ formatPercent(row.progressPercent) }}%</strong>
+                        <span>产品数量 {{ formatQuantity(row.quantity) }}</span>
+                        <el-tooltip content="进度按工序累计量计算；本列按进度排序" placement="top">
+                          <strong tabindex="0">{{ formatPercent(row.progressPercent) }}%</strong>
+                        </el-tooltip>
+                      </div>
+                      <div>工序累计量 {{ formatQuantity(row.totalQuantity) }}</div>
+                      <div>
+                        已完成 {{ formatQuantity(row.completedQuantity) }} ·
+                        未完成 {{ formatQuantity(row.uncompletedQuantity) }}
                       </div>
                       <el-progress
                         :percentage="normalizePercent(row.progressPercent)"
@@ -1706,13 +1713,13 @@
                 {{ getPreflightResultText(preflightResult.result) }}
               </el-tag>
               <el-tag type="success" effect="light"
-                >通过 {{ preflightResult.summary?.passCount ?? 0 }}</el-tag
+                >通过工单数 {{ preflightResult.summary?.passCount ?? 0 }}</el-tag
               >
               <el-tag type="warning" effect="light"
-                >警告 {{ preflightResult.summary?.warnCount ?? 0 }}</el-tag
+                >有警告工单数 {{ preflightResult.summary?.warnCount ?? 0 }}</el-tag
               >
               <el-tag type="danger" effect="light"
-                >阻断 {{ preflightResult.summary?.blockedCount ?? 0 }}</el-tag
+                >阻断工单数 {{ preflightResult.summary?.blockedCount ?? 0 }}</el-tag
               >
             </div>
             <el-alert
@@ -1753,6 +1760,15 @@
                     <span>{{ getPreflightIssueProductName(row) }}</span>
                     <small><ProductCodeLink :code="row.productCode || findScheduleOrderByPreflightIssue(row)?.productCode" /><span v-if="!row.productCode && !findScheduleOrderByPreflightIssue(row)?.productCode">{{ getPreflightIssueProductCode(row) }}</span></small>
                   </div>
+                </template>
+              </el-table-column>
+              <el-table-column label="工序编号/名称" min-width="180">
+                <template #default="{ row }">
+                  <div v-if="row.processId != null || row.processCode || row.processName">
+                    <div>{{ row.processCode || (row.processId != null ? `ID: ${row.processId}` : '未提供工序编号') }}</div>
+                    <div>{{ row.processName || '未提供工序名称' }}</div>
+                  </div>
+                  <span v-else>未关联工序</span>
                 </template>
               </el-table-column>
               <el-table-column label="不可排原因" prop="message" min-width="250">
@@ -3477,7 +3493,7 @@ const submitScheduleOrderExport = async () => {
       ...scheduleOrderQueryParams,
       exportColumns: scheduleOrderExportColumns.value
     })
-    download.excel(data, '排产工单.xls')
+    download.excel(data, '排产工单.xlsx')
     scheduleOrderExportVisible.value = false
   } finally {
     scheduleOrderExporting.value = false
@@ -3839,7 +3855,7 @@ const getWorkOrderAdmissionList = async () => {
   workOrderAdmissionLoadError.value = ''
   // 新条件开始查询即移除旧结果，失败时不能把旧行误当作本次结果。
   workOrderAdmissionList.value = []
-  workOrderAdmissionTotal.value = 0
+  // 加载期间保留总数，避免分页器将目标页收缩到第一页并重复查询。
   selectedWorkOrders.value = []
   try {
     const data = await MesProScheduleOrderApi.getAdmissionDiff(workOrderAdmissionQueryParams)
@@ -3851,6 +3867,7 @@ const getWorkOrderAdmissionList = async () => {
     return true
   } catch (error) {
     if (requestSerial === workOrderAdmissionRequestSerial) {
+      workOrderAdmissionTotal.value = 0
       workOrderAdmissionLoadError.value = `本次查询未成功，未显示查询结果：${error instanceof Error ? error.message : String(error)}`
       console.error('[MES] 加载同步工单列表失败', error)
       message.error(
@@ -5070,9 +5087,13 @@ const mainListColumnFilters: ListColumnFilterDefinition[] = [
     label: '数量/进度',
     type: 'text',
     getValue: (row) =>
-      [formatQuantity(row.totalQuantity ?? row.quantity), formatPercent(row.progressPercent)].join(
-        ' '
-      )
+      [
+        `产品数量 ${formatQuantity(row.quantity)}`,
+        `工序累计量 ${formatQuantity(row.totalQuantity)}`,
+        `工序已完成 ${formatQuantity(row.completedQuantity)}`,
+        `工序未完成 ${formatQuantity(row.uncompletedQuantity)}`,
+        `进度 ${formatPercent(row.progressPercent)}%`
+      ].join(' ')
   },
   {
     key: 'productionMaterialList',

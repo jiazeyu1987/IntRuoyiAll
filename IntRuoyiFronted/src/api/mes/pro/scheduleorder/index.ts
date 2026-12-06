@@ -303,6 +303,7 @@ export interface MesProScheduleOrderPreflightIssueVO {
   productCode?: string
   productName?: string
   processId?: number
+  processCode?: string
   processName?: string
   message: string
   ownerRole?: string

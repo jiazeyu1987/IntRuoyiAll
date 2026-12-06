@@ -1379,6 +1379,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         issue.setProductId(scheduleOrder.getProductId());
         if (process != null) {
             issue.setProcessId(process.getProcessId());
+            issue.setProcessCode(process.getProcessCode());
             issue.setProcessName(process.getProcessName());
         }
         issue.setMessage(message);

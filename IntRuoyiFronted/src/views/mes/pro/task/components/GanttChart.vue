@@ -634,6 +634,47 @@ const refreshGanttScaleAfterDateIntervalChange = () => {
   }
 }
 
+/** 只改变视口；不改动任务排程。 */
+const locateDate = (date: Date) => {
+  if (!ganttInited.value || !Number.isFinite(date.getTime())) return false
+  const state = gantt.getState()
+  const dayStart = new Date(date.getFullYear(), date.getMonth(), date.getDate())
+  const minDay = new Date(state.min_date.getFullYear(), state.min_date.getMonth(), state.min_date.getDate())
+  const maxDay = new Date(state.max_date.getFullYear(), state.max_date.getMonth(), state.max_date.getDate())
+  if (dayStart < minDay || dayStart > maxDay) return false
+  gantt.showDate(new Date(Math.max(dayStart.getTime(), state.min_date.getTime())))
+  requestCollapsedProjectOverflowSync()
+  return true
+}
+
+const locateSelectedFirstTask = () => {
+  if (!ganttInited.value) return false
+  const selectedId = gantt.getSelectedId()
+  if (!selectedId || !gantt.isTaskExists(selectedId)) return false
+  const selected = gantt.getTask(selectedId)
+  const candidates: any[] = []
+  const collect = (task: any) => {
+    if (task.type !== gantt.config.types.project && !task.unscheduled &&
+        task.start_date instanceof Date && Number.isFinite(task.start_date.getTime())) {
+      candidates.push(task)
+    }
+  }
+  if (selected.type === gantt.config.types.project) gantt.eachTask(collect, selectedId)
+  else collect(selected)
+  candidates.sort((a, b) => a.start_date.getTime() - b.start_date.getTime())
+  const target = candidates[0]
+  if (!target) return false
+  let parent = gantt.getParent(target.id)
+  while (parent && gantt.isTaskExists(parent)) {
+    gantt.open(parent)
+    parent = gantt.getParent(parent)
+  }
+  gantt.showTask(target.id)
+  gantt.showDate(target.start_date)
+  requestCollapsedProjectOverflowSync()
+  return true
+}
+
 const collapseAllProjects = () => {
   if (!ganttInited.value) {
     return
@@ -727,7 +768,7 @@ onBeforeUnmount(() => {
   }
 })
 
-defineExpose({ loadData, collapseAllProjects, expandAllProjects })
+defineExpose({ loadData, collapseAllProjects, expandAllProjects, locateDate, locateSelectedFirstTask })
 </script>
 
 <style>

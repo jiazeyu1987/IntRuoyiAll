@@ -65,7 +65,7 @@ assert(
   'API 导出方法必须走 blob 下载请求。'
 )
 assert(
-  pageSource.includes("download.excel(data, '排产工单.xls')"),
+  pageSource.includes("download.excel(data, '排产工单.xlsx')"),
   '导出成功后必须使用既有 Excel 下载工具。'
 )
 

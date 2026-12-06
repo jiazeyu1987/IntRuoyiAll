@@ -725,6 +725,14 @@ class MesProScheduleOrderControllerTest {
         assertEquals(PageParam.PAGE_SIZE_NONE, reqVO.getPageSize());
         assertEquals("application/vnd.ms-excel;charset=UTF-8", response.getContentType());
         assertNotNull(response.getHeader("Content-Disposition"));
+        assertEquals(true, response.getHeader("Content-Disposition").endsWith(".xlsx"));
+        try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(
+                new java.io.ByteArrayInputStream(response.getContentAsByteArray()))) {
+            var sheet = workbook.getSheet("排产工单");
+            assertNotNull(sheet);
+            assertEquals(1, sheet.getLastRowNum());
+            assertEquals("WO-EXPORT-001", sheet.getRow(1).getCell(0).getStringCellValue());
+        }
         verify(scheduleOrderService).getScheduleOrderPage(reqVO);
         PreAuthorize preAuthorize = MesProScheduleOrderController.class
                 .getMethod("exportScheduleOrderExcel", MesProScheduleOrderPageReqVO.class, jakarta.servlet.http.HttpServletResponse.class)
