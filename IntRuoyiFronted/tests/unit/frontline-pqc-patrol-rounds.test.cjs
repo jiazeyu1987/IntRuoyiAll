@@ -6,6 +6,7 @@ const {ref,reactive,computed}=require('vue')
 const source=fs.readFileSync('src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue','utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const ast=ts.createSourceFile('panel.ts',source,ts.ScriptTarget.Latest,true)
 function extract(names,deps){
+  deps={isPqcMode:ref(true),confirmPqcPieceContextSwitch:()=>true,...deps}
   const statements=ast.statements.filter(s=>ts.isVariableStatement(s)&&s.declarationList.declarations.every(d=>names.includes(d.name.getText(ast))))
   assert.equal(statements.length,names.length)
   const code=ts.transpileModule(statements.map(s=>s.getText(ast)).join('\n')+`\nreturn {${names.join(',')}}`,{compilerOptions:{target:ts.ScriptTarget.ES2020}}).outputText

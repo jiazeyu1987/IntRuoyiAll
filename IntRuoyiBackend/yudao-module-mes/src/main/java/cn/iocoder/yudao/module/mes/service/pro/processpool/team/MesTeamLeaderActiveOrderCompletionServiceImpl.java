@@ -93,7 +93,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_NOT_OWNED, activeOrder.getId());
         }
         MesProcessPoolActiveOrderCompletionReceiptDO existing =
-                receiptMapper.selectByActiveOrderIdForUpdate(activeOrder.getId());
+                readCompletionReceipt(activeOrder);
         if (existing != null) {
             if (existing.getExpectedVersion() == null || existing.getRequestIdempotencyKey() == null
                     || existing.getRequestIdempotencyKey().isBlank()) {
@@ -150,9 +150,9 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                 + (Boolean.TRUE.equals(command.getConfirmNoReplenishmentInfo()) ? "|true" : "")
                 + (Boolean.TRUE.equals(command.getConfirmIncompleteProgress()) ? "|confirmIncompleteProgress" : ""));
         MesProcessPoolActiveOrderCompletionReceiptDO existingByOrder =
-                receiptMapper.selectByActiveOrderIdForUpdate(activeOrder.getId());
+                readCompletionReceipt(activeOrder);
         MesProcessPoolActiveOrderCompletionReceiptDO existingByKey =
-                receiptMapper.selectByIdempotencyKeyForUpdate(command.getIdempotencyKey());
+                receiptMapper.selectByIdempotencyKey(command.getIdempotencyKey());
         if (existingByOrder != null || existingByKey != null) {
             MesProcessPoolActiveOrderCompletionReceiptDO existing = existingByOrder != null ? existingByOrder : existingByKey;
             if (java.util.Objects.equals(existing.getActiveOrderId(), activeOrder.getId())
@@ -244,7 +244,16 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
         receipt.setCompletedBy(leaderUserId);
         receipt.setCreateTime(completedAt);
         receipt.setReceiptHash(MesTeamLeaderActiveOrderCompletionReceiptHash.compute(receipt));
-        if (receiptMapper.insert(receipt) != 1 || receipt.getId() == null || receipt.getId() <= 0) {
+        int inserted;
+        try {
+            inserted = receiptMapper.insert(receipt);
+        } catch (org.springframework.dao.DuplicateKeyException conflict) {
+            // A different order may concurrently claim the same tenant-scoped key.
+            // Reject the entire transaction; do not retry or return another order's receipt.
+            throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_IDEMPOTENCY_CONFLICT,
+                    activeOrder.getId(), command.getIdempotencyKey());
+        }
+        if (inserted != 1 || receipt.getId() == null || receipt.getId() <= 0) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_PERSISTENCE_FAILED, activeOrder.getId());
         }
         MesProcessPoolActiveOrderCompletionReceiptDO persisted =
@@ -265,6 +274,16 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
         handoffService.productionLeaderContinued(activeOrder.getId(), leaderUserId, receipt.getId());
         handoffService.executionCompleted(activeOrder.getId(),leaderUserId,receipt.getId());
         return toResult(receipt);
+    }
+
+    private MesProcessPoolActiveOrderCompletionReceiptDO readCompletionReceipt(MesProcessPoolActiveOrderDO order) {
+        // The order row is already locked. A completed order has a receipt committed in
+        // the same transaction; use a current read for retries even under an outer RR snapshot.
+        // Never lock a missing receipt: different orders can share its InnoDB index gap.
+        if ("COMPLETED".equals(order.getBusinessStatus()) || "RELEASED".equals(order.getBusinessStatus())) {
+            return receiptMapper.selectByActiveOrderIdForUpdate(order.getId());
+        }
+        return receiptMapper.selectByActiveOrderId(order.getId());
     }
 
     private GxpAuditAppendResult appendCompletionGxpAudit(MesProcessPoolActiveOrderDO activeOrder,

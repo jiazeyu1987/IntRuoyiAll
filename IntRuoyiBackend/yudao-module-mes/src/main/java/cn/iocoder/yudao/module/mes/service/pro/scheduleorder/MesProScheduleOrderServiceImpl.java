@@ -782,7 +782,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         if (StrUtil.isNotBlank(pageReqVO.getProductName())) {
             productIdFilters.add(toProductIds(itemMapper.selectListByNameLike(pageReqVO.getProductName())));
         }
-        return intersectLongFilters(productIdFilters);
+        List<Long> productIds = intersectLongFilters(productIdFilters);
+        // An empty intersection means no matching product, not an absent filter.
+        return !productIdFilters.isEmpty() && productIds.isEmpty() ? List.of(-1L) : productIds;
     }
 
     private List<Long> toProductIds(List<MesMdItemDO> matchedProducts) {
@@ -881,6 +883,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         var filter = MesProAdmissionListQuery.filter(pageReqVO);
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         Map<Long, AdmissionRouteCheck> routeCheckCache = new HashMap<>();
+        Map<Long, AdmissionRouteCheck> sharedRouteChecks = new HashMap<>();
         int pageNo = Math.max(Objects.requireNonNullElse(pageReqVO.getPageNo(), 1), 1);
         int pageSize = Objects.requireNonNullElse(pageReqVO.getPageSize(), 10);
         long offset = PageParam.PAGE_SIZE_NONE.equals(pageSize) ? 0L : (long) (pageNo - 1) * pageSize;
@@ -892,7 +895,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             if (!fullSummary || total == 0 || PageParam.PAGE_SIZE_NONE.equals(pageSize) || (offset == 0 && total <= pageSize)) {
                 List<Long> pageIds = offset >= total ? List.of()
                         : admissionListMapper.selectBasicPageIds(tenantId, base, pageReqVO, offset);
-                var rows = buildAdmissionPageRows(pageIds, routeCheckCache);
+                var rows = buildAdmissionPageRows(pageIds, routeCheckCache, sharedRouteChecks);
                 var result = new MesProScheduleOrderAdmissionDiffPageRespVO();
                 result.setTotal(total);
                 result.setList(rows);
@@ -904,7 +907,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         // Route/resource eligibility depends on product, not work-order quantity or identity.
         // Fetch only that distinct dimension; work-order entities are fetched only after SQL count/page.
         for (Long productId : admissionListMapper.selectRouteCheckProductIds(tenantId, base)) {
-            AdmissionRouteCheck check = checkWorkOrderRoute(MesProWorkOrderDO.builder().productId(productId).build());
+            AdmissionRouteCheck check = checkWorkOrderRoute(MesProWorkOrderDO.builder().productId(productId).build(), sharedRouteChecks);
             routeCheckCache.put(productId, check);
             routeOutcomes.add(admissionRouteOutcome(productId, check));
         }
@@ -913,7 +916,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         long total = ((Number) aggregate.get("total")).longValue();
         List<Long> pageIds = total == 0 ? List.of() : admissionListMapper.selectPageIds(
                 tenantId, base, filter, MesProAdmissionListQuery.BASE_OUTCOMES, routeOutcomes, pageReqVO, offset);
-        var rows = buildAdmissionPageRows(pageIds, routeCheckCache);
+        var rows = buildAdmissionPageRows(pageIds, routeCheckCache, sharedRouteChecks);
         MesProScheduleOrderAdmissionDiffPageRespVO result = new MesProScheduleOrderAdmissionDiffPageRespVO();
         result.setList(rows);
         result.setTotal(total);
@@ -927,7 +930,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     private List<MesProScheduleOrderAdmissionDiffRespVO> buildAdmissionPageRows(
-            List<Long> pageIds, Map<Long, AdmissionRouteCheck> routeCheckCache) {
+            List<Long> pageIds, Map<Long, AdmissionRouteCheck> routeCheckCache,
+            Map<Long, AdmissionRouteCheck> sharedRouteChecks) {
         Map<Long, MesProWorkOrderDO> workOrderById = pageIds.isEmpty() ? Map.of() : workOrderMapper.selectListByIds(pageIds)
                 .stream().collect(Collectors.toMap(MesProWorkOrderDO::getId, item -> item));
         Map<Long, MesProScheduleOrderDO> scheduleOrderByWorkOrderId = pageIds.isEmpty() ? Map.of() : scheduleOrderMapper
@@ -936,7 +940,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                         (left, right) -> left, LinkedHashMap::new));
         return pageIds.stream()
                 .map(id -> buildAdmissionDiffRow(Objects.requireNonNull(workOrderById.get(id), "入池分页工单不存在"),
-                        scheduleOrderByWorkOrderId.get(id), routeCheckCache)).toList();
+                        scheduleOrderByWorkOrderId.get(id), routeCheckCache, sharedRouteChecks)).toList();
     }
 
     private MesProAdmissionListQuery.Outcome admissionRouteOutcome(Long productId, AdmissionRouteCheck check) {
@@ -1052,7 +1056,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
 
     private MesProScheduleOrderAdmissionDiffRespVO buildAdmissionDiffRow(
             MesProWorkOrderDO workOrder, MesProScheduleOrderDO scheduleOrder,
-            Map<Long, AdmissionRouteCheck> routeCheckCache) {
+            Map<Long, AdmissionRouteCheck> routeCheckCache, Map<Long, AdmissionRouteCheck> sharedRouteChecks) {
         MesProScheduleOrderAdmissionDiffRespVO row = new MesProScheduleOrderAdmissionDiffRespVO();
         row.setWorkOrderId(workOrder.getId());
         row.setWorkOrderCode(workOrder.getCode());
@@ -1076,7 +1080,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
             return row;
         }
         AdmissionRouteCheck routeCheck = routeCheckCache.computeIfAbsent(workOrder.getProductId(),
-                ignored -> checkWorkOrderRoute(workOrder));
+                ignored -> checkWorkOrderRoute(workOrder, sharedRouteChecks));
         if (!routeCheck.routeReady()) {
             if (routeCheck.warnOnly()) {
                 applyAdmissionWarning(row, routeCheck.reasonCode(), routeCheck.message(),
@@ -1103,7 +1107,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return AdmissionRouteCheck.blocked(outcome.reasonCode(), outcome.message(), outcome.ownerRole(), action);
     }
 
-    private AdmissionRouteCheck checkWorkOrderRoute(MesProWorkOrderDO workOrder) {
+    private AdmissionRouteCheck checkWorkOrderRoute(MesProWorkOrderDO workOrder,
+                                                   Map<Long, AdmissionRouteCheck> sharedRouteChecks) {
         List<MesProRouteProductDO> routeProducts = routeProductMapper.selectListByItemId(workOrder.getProductId());
         if (CollUtil.isEmpty(routeProducts)) {
             return blockedAdmissionRouteOutcome("BLOCKED_MISSING_ROUTE",
@@ -1114,10 +1119,22 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                     routeAction(workOrder.getProductId(), null, "维护路线"));
         }
         MesProRouteProductDO routeProduct = routeProducts.get(0);
-        MesProRouteDO route = routeMapper.selectById(routeProduct.getRouteId());
+        AdmissionRouteCheck check = sharedRouteChecks.computeIfAbsent(routeProduct.getRouteId(),
+                routeId -> checkAdmissionRoute(workOrder, routeId));
+        // Route-level actions contain the current product identity; never reuse another product's link.
+        if (check.action() != null && ROUTE_LIST_TARGET.equals(check.action().getTargetRouteName())) {
+            return new AdmissionRouteCheck(check.routeReady(), check.warnOnly(), check.reasonCode(),
+                    check.message(), check.ownerRole(),
+                    routeAction(workOrder.getProductId(), routeProduct.getRouteId(), check.action().getActionLabel()));
+        }
+        return check;
+    }
+
+    private AdmissionRouteCheck checkAdmissionRoute(MesProWorkOrderDO workOrder, Long routeId) {
+        MesProRouteDO route = routeMapper.selectById(routeId);
         if (route == null || ObjUtil.notEqual(route.getStatus(), CommonStatusEnum.ENABLE.getStatus())) {
             return AdmissionRouteCheck.blocked("BLOCKED_ROUTE_DISABLED", "产品绑定的工艺路线不存在或未启用",
-                    "工艺维护", routeAction(workOrder.getProductId(), routeProduct.getRouteId(), "维护路线"));
+                    "工艺维护", routeAction(workOrder.getProductId(), routeId, "维护路线"));
         }
         MesProRouteVersionDO activeRouteVersion = routeVersionMapper.selectActiveByRouteId(route.getId());
         if (activeRouteVersion == null) {

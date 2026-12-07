@@ -981,10 +981,15 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
             throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrderId);
         }
         Map<String, MesMdItemDO> result = new LinkedHashMap<>();
-        for (String materialCode : materialCodes) {
-            MesMdItemDO item = itemMapper.selectByCode(materialCode);
+        Set<String> seenCodes = new java.util.HashSet<>();
+        for (MesMdItemDO item : itemMapper.selectListByCodes(materialCodes)) {
+            String materialCode = item.getCode();
+            if (!seenCodes.add(materialCode)) {
+                throw new com.baomidou.mybatisplus.core.exceptions.MybatisPlusException(
+                        "Expected one material master per code: " + materialCode);
+            }
             // 补料展示以正式补料单为来源，本地主数据仅补充可选的物料 ID。
-            if (item != null && item.getId() != null && trimToNull(item.getCode()) != null) {
+            if (item.getId() != null && trimToNull(materialCode) != null) {
                 result.put(materialCode, item);
             }
         }
@@ -1867,6 +1872,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                     .setEventId(row.getEventId())
                     .setOriginalBusinessIdentityJson(new MesSubmissionBusinessIdentityReader(eventMapper, businessReviewMapper).read(row.getEventId(), row.getReviewerSignatureId()))
                     .setSubmittedQuantity(row.getSubmittedQuantity())
+                    .setReviewStatus(row.getReviewStatus())
                     .setOriginalOutputQuantity(bigDecimalValue(originalPayload.get("outputQuantity"), activeOrderId))
                     .setOriginalLossQuantity(bigDecimalValue(originalPayload.get("lossQuantity"), activeOrderId))
                     .setSubmitterName(row.getSubmitterName())

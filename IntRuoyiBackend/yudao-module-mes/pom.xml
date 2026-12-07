@@ -646,6 +646,9 @@
                         <artifactId>maven-compiler-plugin</artifactId>
                         <configuration>
                             <testIncludes>
+                                <testInclude>**/SchedulePlannerTest.java</testInclude>
+                                <testInclude>**/MesProScheduleOrderProductFilterTest.java</testInclude>
+                                <testInclude>**/MesProAdmissionListServiceTest.java</testInclude>
                                 <testInclude>**/MesProScheduleOrderControllerTest.java</testInclude>
                                 <testInclude>**/MesProScheduleOrderServiceImplTest.java</testInclude>
                                 <testInclude>**/MesProScheduleOrderUpdateReqVOTest.java</testInclude>
@@ -683,6 +686,9 @@
                         <artifactId>maven-surefire-plugin</artifactId>
                         <configuration>
                             <includes>
+                                <include>**/SchedulePlannerTest.java</include>
+                                <include>**/MesProScheduleOrderProductFilterTest.java</include>
+                                <include>**/MesProAdmissionListServiceTest.java</include>
                                 <include>**/MesProScheduleOrderControllerTest.java</include>
                                 <include>**/MesProScheduleOrderServiceImplTest.java</include>
                                 <include>**/MesProScheduleOrderUpdateReqVOTest.java</include>

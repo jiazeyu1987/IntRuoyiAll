@@ -25,6 +25,10 @@
       </template>
     </el-alert>
     <template v-else-if="detail">
+      <el-alert v-if="detail.reworkSource" type="info" :closable="false" show-icon
+        :title="`当前为返工周期；原活跃订单 ${detail.reworkSource.sourceActiveOrderId}，不合格评审 ${detail.reworkSource.reviewCode}`" />
+      <el-alert v-else-if="detail.activeOrderStatus?.status === 'NONCONFORMANCE_REWORK'" type="warning" :closable="false"
+        title="当前为已转返工的原周期记录，请在返工活跃订单中查看后续执行记录。" />
       <div
         class="team-leader-workbench__active-order-detail-summary"
         :class="{
@@ -433,8 +437,8 @@
                       <th>输出物料编码</th>
                       <th>输出物料名称</th>
                       <th>规格型号</th>
-                      <th>原始生产数量</th>
-                      <th>原始损耗数量</th>
+                      <th>当前提交生产数量</th>
+                      <th>当前提交损耗数量</th>
                       <th>总数量</th>
                       <th>清场确认</th>
                       <th>物料确认</th>
@@ -449,12 +453,12 @@
                       :key="row.key"
                     >
                       <tr data-active-order-production-record-main-row>
-                        <td>{{ formatDateTime(row.submittedAt) }}</td>
+                        <td>{{ formatDateTime(row.submittedAt) }}<small class="block">{{ formatProductionRecordReviewStatus(row.reviewStatus) }}</small></td>
                         <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index"><MaterialCodeLink :code="material.materialCode" empty-text="未记录" /></div></template><span v-else>未记录</span></td>
                         <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialName || '未记录' }}</div></template><span v-else>未记录</span></td>
                         <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialSpecification || '未记录' }}</div></template><span v-else>未记录</span></td>
-                        <td>{{ formatTraceQuantity(row.outputQuantity) }}<small v-if="row.currentOutputQuantity != null && Number(row.currentOutputQuantity) !== Number(row.originalOutputQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalOutputQuantity) }}</small></td>
-                        <td>{{ formatTraceQuantity(row.lossQuantity) }}<small v-if="row.currentLossQuantity != null && Number(row.currentLossQuantity) !== Number(row.originalLossQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalLossQuantity) }}</small></td>
+                        <td>{{ formatTraceQuantity(row.outputQuantity) }}<small class="block">首次值请查补正历史</small></td>
+                        <td>{{ formatTraceQuantity(row.lossQuantity) }}<small class="block">首次值请查补正历史</small></td>
                         <td>{{ formatTraceQuantity(row.totalQuantity) }}</td>
                         <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'workplace') }}</td>
                         <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'material') }}</td>
@@ -573,14 +577,16 @@
                 </table>
                 <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录" />
                 <div class="team-leader-workbench__production-record-totals">
+                  <span>当前已批准生产数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).approvedOutputQuantity) }}</span>
+                  <span>当前已批准损耗数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).approvedLossQuantity) }}</span>
                   <span>
-                    当前生产数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).outputQuantity) }}
+                    当前提交生产数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).outputQuantity) }}
                   </span>
                   <span>
-                    当前损耗数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).lossQuantity) }}
+                    当前提交损耗数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).lossQuantity) }}
                   </span>
                   <strong>
-                    原始总数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).totalQuantity) }}
+                    当前提交总数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).totalQuantity) }}
                   </strong>
                 </div>
               </section>
@@ -1791,8 +1797,8 @@
                 <th>输出物料编码</th>
                 <th>输出物料名称</th>
                 <th>规格型号</th>
-                <th>原始生产数量</th>
-                <th>原始损耗数量</th>
+                <th>当前提交生产数量</th>
+                <th>当前提交损耗数量</th>
                 <th>总数量</th>
                 <th>清场确认</th>
                 <th>物料确认</th>
@@ -1807,12 +1813,12 @@
                 :key="row.key"
               >
                 <tr data-active-order-production-record-main-row>
-                  <td>{{ formatDateTime(row.submittedAt) }}</td>
+                  <td>{{ formatDateTime(row.submittedAt) }}<small class="block">{{ formatProductionRecordReviewStatus(row.reviewStatus) }}</small></td>
                   <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index"><MaterialCodeLink :code="material.materialCode" empty-text="未记录" /></div></template><span v-else>未记录</span></td>
                   <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialName || '未记录' }}</div></template><span v-else>未记录</span></td>
                   <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialSpecification || '未记录' }}</div></template><span v-else>未记录</span></td>
-                  <td>{{ formatTraceQuantity(row.outputQuantity) }}<small v-if="row.currentOutputQuantity != null && Number(row.currentOutputQuantity) !== Number(row.originalOutputQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalOutputQuantity) }}</small></td>
-                  <td>{{ formatTraceQuantity(row.lossQuantity) }}<small v-if="row.currentLossQuantity != null && Number(row.currentLossQuantity) !== Number(row.originalLossQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalLossQuantity) }}</small></td>
+                  <td>{{ formatTraceQuantity(row.outputQuantity) }}<small class="block">首次值请查补正历史</small></td>
+                  <td>{{ formatTraceQuantity(row.lossQuantity) }}<small class="block">首次值请查补正历史</small></td>
                   <td>{{ formatTraceQuantity(row.totalQuantity) }}</td>
                   <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'workplace') }}</td>
                   <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'material') }}</td>
@@ -1931,9 +1937,11 @@
           </table>
           <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录" />
           <div class="team-leader-workbench__production-record-totals">
-            <span>当前生产数量合计：{{ formatTraceQuantity(productionRecordTotals.outputQuantity) }}</span>
-            <span>当前损耗数量合计：{{ formatTraceQuantity(productionRecordTotals.lossQuantity) }}</span>
-            <strong>原始总数量合计：{{ formatTraceQuantity(productionRecordTotals.totalQuantity) }}</strong>
+            <span>当前已批准生产数量合计：{{ formatTraceQuantity(productionRecordTotals.approvedOutputQuantity) }}</span>
+            <span>当前已批准损耗数量合计：{{ formatTraceQuantity(productionRecordTotals.approvedLossQuantity) }}</span>
+            <span>当前提交生产数量合计：{{ formatTraceQuantity(productionRecordTotals.outputQuantity) }}</span>
+            <span>当前提交损耗数量合计：{{ formatTraceQuantity(productionRecordTotals.lossQuantity) }}</span>
+            <strong>当前提交总数量合计：{{ formatTraceQuantity(productionRecordTotals.totalQuantity) }}</strong>
           </div>
         </section>
       </el-dialog>
@@ -2210,6 +2218,7 @@
 </template>
 
 <script setup lang="ts">
+import { matchesPqcSourceEvent } from './pqcSourceEvent'
 import { checkPermi } from '@/utils/permission'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
@@ -2300,6 +2309,7 @@ const props = defineProps<{
   auditScopeId?: ActiveOrderAuditIdentity
   signatureScopeType?: ActiveOrderSignatureScope
   signatureScopeId?: ActiveOrderSignatureIdentity
+  focusPqcEventId?: number | string
   initialActiveTab?: string
 }>()
 
@@ -2582,6 +2592,7 @@ interface ActiveOrderMarketReleaseSummary {
 }
 
 const resolveInitialActiveTab = () => {
+  if (props.focusPqcEventId !== undefined) return 'pqcSubmissions'
   const requestedTab = props.initialActiveTab?.trim()
   if (!requestedTab) return ''
   if (['materials', 'productionMaterialLists'].includes(requestedTab) && displayMode.value === 'full') return requestedTab
@@ -3079,6 +3090,7 @@ interface ActiveOrderProductionSubmissionRow {
 }
 
 interface ActiveOrderProductionRecordRow extends ActiveOrderProductionSubmissionRow {
+  reviewStatus?: string
   currentOutputQuantity?: number | string | null
   currentLossQuantity?: number | string | null
   originalOutputQuantity?: number | string
@@ -3191,6 +3203,7 @@ const buildProductionRecordRows = (
     }
     rows.push({
       ...toActiveOrderProductionEventSubmissionRow(submission),
+      reviewStatus: submission.reviewStatus,
       currentOutputQuantity: submission.currentOutputQuantity,
       currentLossQuantity: submission.currentLossQuantity,
       originalOutputQuantity: submission.originalOutputQuantity,
@@ -3214,13 +3227,18 @@ const selectedProductionInputMaterials = computed(
   () => selectedProductionRecordProcess.value?.inputMaterials ?? []
 )
 
+const formatProductionRecordReviewStatus = (status?: string) =>
+  (({ APPROVED: '已批准', REJECTED: '已拒绝', PENDING: '待批准', PENDING_REVIEW: '待批准' } as Record<string, string>)[status || ''] || '批准状态未记录')
+
 const buildProductionRecordTotals = (rows: ActiveOrderProductionRecordRow[]) => {
   const sum = (field: keyof Pick<ActiveOrderProductionRecordRow, 'outputQuantity' | 'lossQuantity' | 'totalQuantity'>) =>
     rows.reduce((total, row) => total + (toNumberOrUndefined(row[field]) ?? 0), 0)
   return {
     outputQuantity: sum('outputQuantity'),
     lossQuantity: sum('lossQuantity'),
-    totalQuantity: sum('totalQuantity')
+    totalQuantity: sum('totalQuantity'),
+    approvedOutputQuantity: rows.filter(row => row.reviewStatus === 'APPROVED').reduce((total, row) => total + Number(row.outputQuantity), 0),
+    approvedLossQuantity: rows.filter(row => row.reviewStatus === 'APPROVED').reduce((total, row) => total + Number(row.lossQuantity), 0)
   }
 }
 
@@ -3860,7 +3878,10 @@ const pqcProcessGroups = computed<ActiveOrderDetailPqcProcessGroup[]>(() => {
   const detailResult = props.detail
   if (!detailResult) return []
   const groupsByQaProcessId = new Map<number, ActiveOrderDetailPqcProcessGroup>()
-  for (const submission of detailResult.pqcSubmissions ?? []) {
+  const submissions = detailResult.pqcSubmissions ?? []
+  const focusedSubmissions = props.focusPqcEventId === undefined ? submissions
+    : submissions.filter((submission) => matchesPqcSourceEvent(submission, props.focusPqcEventId!))
+  for (const submission of focusedSubmissions) {
       const qaProcessId = Number(submission.qaProcessId)
       const qaProcessSort = Number(submission.qaProcessSort)
       const qaProcessName = normalizeActiveOrderPqcText(submission.qaProcessName)

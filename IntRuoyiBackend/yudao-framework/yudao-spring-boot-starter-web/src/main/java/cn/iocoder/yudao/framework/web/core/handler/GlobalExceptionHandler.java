@@ -503,6 +503,15 @@ public class GlobalExceptionHandler {
         return stack.toString();
     }
 
+    // Only fixed, reviewed messages may cross the credential-protected response boundary.
+    // Never expose ServiceException.message: it may contain submitted credentials.
+    private String protectedBusinessMessage(Integer code) {
+        if (Integer.valueOf(1_040_750_516).equals(code)) {
+            return "当前工单已有待处置不合格评审，请在不合格评审列表查看；无查看权限时请联系评审负责人";
+        }
+        return "操作未完成，请检查输入后重试";
+    }
+
     private CommonResult<?> protectedExceptionHandler(HttpServletRequest request, Throwable exception) {
         if (exception instanceof UncheckedExecutionException && exception.getCause() != null) {
             return protectedExceptionHandler(request, exception.getCause());
@@ -511,10 +520,10 @@ public class GlobalExceptionHandler {
         log.warn("[protectedExceptionHandler][{}]\n{}", REQUEST_PARAMETERS_PROTECTED, protectedStackTrace(exception));
         createExceptionLog(request, exception);
         if (exception instanceof ServiceException serviceException) {
-            return CommonResult.error(serviceException.getCode(), "操作未完成，请检查输入后重试");
+            return CommonResult.error(serviceException.getCode(), protectedBusinessMessage(serviceException.getCode()));
         }
         if (exception.getCause() instanceof ServiceException serviceException) {
-            return CommonResult.error(serviceException.getCode(), "操作未完成，请检查输入后重试");
+            return CommonResult.error(serviceException.getCode(), protectedBusinessMessage(serviceException.getCode()));
         }
         if (exception instanceof MissingServletRequestParameterException
                 || exception instanceof MethodArgumentTypeMismatchException

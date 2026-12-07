@@ -347,7 +347,7 @@ class SchedulePlannerTest {
     }
 
     @Test
-    void selectBestProcessLineCandidate_shouldFallbackToRouteProcessWhenAllLinesFail() {
+    void selectBestProcessLineCandidate_shouldRejectWhenAllBoundLinesFail() {
         SchedulePlanner planner = new SchedulePlanner();
         SchedulePlanner.ScheduleComputation computation = candidateComputation(200L, 11L, 12L);
         AtomicInteger routeFallbackCalls = new AtomicInteger();
@@ -362,24 +362,38 @@ class SchedulePlannerTest {
                     return routeCandidate(LocalDateTime.of(2026, 5, 15, 9, 0));
                 });
 
-        assertEquals(null, selected.lineId);
-        assertEquals(1, routeFallbackCalls.get());
+        assertEquals(null, selected);
+        assertEquals(0, routeFallbackCalls.get());
+        assertEquals(1, computation.issues.size());
+        assertEquals("line 11 failure", computation.issues.get(0).message);
+    }
+
+    @Test
+    void selectBestProcessLineCandidate_shouldUseRouteProcessWhenNoLinesAreBound() {
+        SchedulePlanner planner = new SchedulePlanner();
+        SchedulePlanner.ScheduleComputation computation = candidateComputation(200L);
+        SchedulePlanner.ProcessLineCandidate route = routeCandidate(LocalDateTime.of(2026, 5, 15, 9, 0));
+
+        SchedulePlanner.ProcessLineCandidate selected = planner.selectBestProcessLineCandidate(
+                computation, routeProcess(200L), null,
+                lineId -> { throw new AssertionError("No production line should be simulated"); },
+                () -> route);
+
+        assertEquals(route, selected);
         assertEquals(List.of(), computation.issues);
     }
 
     @Test
-    void selectBestProcessLineCandidate_shouldKeepFirstLineFailureWhenFallbackAlsoFails() {
+    void selectBestProcessLineCandidate_shouldKeepRequiredLineFailureWithoutTryingRoute() {
         SchedulePlanner planner = new SchedulePlanner();
         SchedulePlanner.ScheduleComputation computation = candidateComputation(200L, 11L, 12L);
 
         SchedulePlanner.ProcessLineCandidate selected = planner.selectBestProcessLineCandidate(
-                computation, routeProcess(200L), null,
+                computation, routeProcess(200L), 11L,
                 lineId -> SchedulePlanner.ProcessLineCandidate.failed(
                         SchedulePlanner.ScheduleIssueDraft.blocking("LINE", 1L, 2L, null, null,
                                 "line " + lineId + " failure")),
-                () -> SchedulePlanner.ProcessLineCandidate.failed(
-                        SchedulePlanner.ScheduleIssueDraft.blocking("CAPACITY", 1L, 2L, null, null,
-                                "route process failure")));
+                () -> { throw new AssertionError("Required line failure must not use route scheduling"); });
 
         assertEquals(null, selected);
         assertEquals(1, computation.issues.size());

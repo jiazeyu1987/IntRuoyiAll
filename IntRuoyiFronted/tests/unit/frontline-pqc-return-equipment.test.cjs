@@ -102,11 +102,11 @@ test('returned equipment starts from the rejected round even after a prior empty
 })
 
 for (const state of ['pqcSelectedTaskReadonly', 'payloadLoading', 'pqcSubmitResultUncertain']) {
-  test(`${state} prevents returning to options and changing selected equipment`, () => {
+  test(`${state} prevents changing equipment; request waiting preserves the control appearance`, () => {
     const h = harness()
     h[state].value = true
     assert.equal(buttonDisabled(h.pqcSelectedTaskReadonly.value, h.payloadLoading.value,
-      h.pqcSubmitResultUncertain.value, h.task), true)
+      h.pqcSubmitResultUncertain.value, h.task), state !== 'payloadLoading')
     h.returnToPqcEquipmentOptions('A')
     h.updatePqcItemSelectedEquipment('A', { target: { value: '25' } })
     assert.deepEqual(h.selection, { selectedEquipmentId: undefined, selectedEquipmentNumber: '原手填设备' })

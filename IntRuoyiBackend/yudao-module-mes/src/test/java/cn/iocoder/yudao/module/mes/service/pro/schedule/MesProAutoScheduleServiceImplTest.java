@@ -84,6 +84,8 @@ import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleApplyG
 import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleDefaultCompatibilityPolicy;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleInputAssembler;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleTopologyResolver;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.SchedulePlanner.DailyProcessCapacityLedger;
+import cn.iocoder.yudao.module.mes.service.pro.schedule.identity.RouteProcessIdentity;
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncResult;
 import cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionMaterialListSyncService;
@@ -126,6 +128,110 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class MesProAutoScheduleServiceImplTest {
+
+    @Test
+    void existingWorkerAndMachineTasks_shouldDelayRouteCandidateAfterLedgerInitialization() {
+        for (String source : List.of("WORKER", "MACHINE")) {
+            SchedulePlanner.ScheduleComputation computation = new SchedulePlanner.ScheduleComputation();
+            LocalDateTime start = LocalDateTime.of(2026, 12, 7, 8, 0);
+            computation.requestStartTime = start;
+            computation.calendarSummary = new MesProScheduleCalendarRulesRespVO();
+            computation.calendarContext = new SchedulePlanner.AutoScheduleCalendarContext(
+                    start.toLocalDate(), start.toLocalDate(), Set.of(),
+                    Map.of(start.toLocalDate().toString(), MesProScheduleCalendarRuleSupport.DATE_SHIFT_DAY), "test");
+            MesProRouteProcessDO route = MesProRouteProcessDO.builder()
+                    .id(401L).routeId(801L).processId(501L).workstationId(701L).build();
+            MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
+                    .id(101L).workOrderId(201L).build();
+            MesProScheduleOrderProcessDO process = MesProScheduleOrderProcessDO.builder()
+                    .id(301L).scheduleOrderId(101L).routeProcessId(401L).processId(501L)
+                    .capacitySource(source).hourlyCapacityTotal(new BigDecimal("60"))
+                    .shiftHours(new BigDecimal("8")).build();
+            MesProTaskDO existing = MesProTaskDO.builder().id(601L).workOrderId(201L)
+                    .processId(501L).workstationId(701L).quantity(BigDecimal.ONE)
+                    .startTime(start).endTime(start.plusMinutes(17)).build();
+            computation.routeProcessesByWorkOrderId.put(201L, List.of(route));
+            when(taskMapper.selectListByProcessIds(any())).thenReturn(List.of(existing));
+            when(scheduleOrderMapper.selectEffectiveListByWorkOrderIds(any())).thenReturn(List.of(order));
+            MesProScheduleOrderProcessDO otherOccurrence = MesProScheduleOrderProcessDO.builder()
+                    .id(302L).scheduleOrderId(101L).routeProcessId(402L).processId(501L)
+                    .capacitySource(source).build();
+            when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(any()))
+                    .thenReturn(List.of(otherOccurrence, process));
+            MesProTaskScheduleExtDO scopeExt = MesProTaskScheduleExtDO.builder()
+                    .taskId(999L).scheduleOrderProcessId(999L).build();
+            computation.taskExtMap.put(999L, scopeExt);
+            when(taskScheduleExtMapper.selectListByTaskIds(any())).thenReturn(List.of(
+                    MesProTaskScheduleExtDO.builder().taskId(601L).scheduleOrderProcessId(301L).build()));
+            ReflectionTestUtils.invokeMethod(autoScheduleService, "initializeProcessCapacityLedger", computation);
+            assertSame(scopeExt, computation.taskExtMap.get(999L));
+            assertFalse(computation.lineProcessAvailableFrom.containsKey(RouteProcessIdentity.availabilityKey(402L)));
+            SchedulePlanner.ProcessLineCandidate candidate = ReflectionTestUtils.invokeMethod(autoScheduleService,
+                    "simulateRouteProcessCandidate", computation,
+                    MesProWorkOrderDO.builder().id(202L).quantity(BigDecimal.ONE).build(),
+                    MesProRouteProductDO.builder().routeId(801L).build(), route, process,
+                    BigDecimal.ONE, computation.processCapacityLedger, start);
+            assertNotNull(candidate);
+            assertTrue(candidate.failureIssues == null || candidate.failureIssues.isEmpty(), source);
+            assertFalse(candidate.plans.isEmpty(), source);
+            assertFalse(candidate.plans.get(0).startTime.isBefore(existing.getEndTime()), source);
+
+            computation.taskExtMap.remove(601L);
+            computation.lineProcessAvailableFrom.clear();
+            when(taskScheduleExtMapper.selectListByTaskIds(any())).thenReturn(List.of());
+            ReflectionTestUtils.invokeMethod(autoScheduleService, "initializeProcessCapacityLedger", computation);
+            assertTrue(computation.lineProcessAvailableFrom.isEmpty());
+            assertTrue(computation.issues.stream().anyMatch(issue -> issue.message.contains("多个正式路线工序")),
+                    "同基础工序无法确定正式节点时必须阻断，不能取第一项");
+            assertEquals(Boolean.TRUE, ReflectionTestUtils.invokeMethod(autoScheduleService,
+                    "hasGlobalBlockingIssues", computation.issues), "范围外旧任务占用未知也必须阻止本次排产");
+            computation.issues.clear();
+            existing.setEndTime(start.minusMinutes(1));
+            existing.setStartTime(start.minusMinutes(18));
+            ReflectionTestUtils.invokeMethod(autoScheduleService, "initializeProcessCapacityLedger", computation);
+            assertEquals(Boolean.FALSE, ReflectionTestUtils.invokeMethod(autoScheduleService,
+                    "hasGlobalBlockingIssues", computation.issues), "已结束旧任务不应触发新的时间占用阻断");
+        }
+    }
+
+    @Test
+    void seedExistingRouteTask_shouldRestoreTimeWithoutLineOrQuantity() {
+        SchedulePlanner.ScheduleComputation computation = new SchedulePlanner.ScheduleComputation();
+        computation.requestStartTime = LocalDateTime.of(2026, 12, 7, 8, 0);
+        MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
+                .id(101L).workOrderId(201L).build();
+        MesProScheduleOrderProcessDO process = MesProScheduleOrderProcessDO.builder()
+                .id(301L).scheduleOrderId(101L).routeProcessId(401L).processId(501L)
+                .capacitySource("ROUTE_PROCESS").build();
+        MesProTaskDO task = MesProTaskDO.builder().id(601L).workOrderId(201L)
+                .processId(501L).workstationId(701L)
+                .startTime(computation.requestStartTime).endTime(computation.requestStartTime.plusMinutes(17))
+                .build();
+        ReflectionTestUtils.invokeMethod(autoScheduleService, "seedTaskDailyProcessCapacity",
+                computation, new DailyProcessCapacityLedger(), task, Map.of(201L, order),
+                Map.of(101L, List.of(process)), new HashSet<Long>());
+
+        assertEquals(task.getEndTime(), computation.lineProcessAvailableFrom.get(
+                RouteProcessIdentity.availabilityKey(401L)));
+        assertFalse(computation.lineProcessAvailableFrom.containsKey(RouteProcessIdentity.availabilityKey(402L)));
+        assertEquals(1, computation.issues.size(), "缺数量仍须报告日产能错误，但不能丢失时间占用");
+
+        task.setQuantity(BigDecimal.ZERO);
+        task.setEndTime(task.getEndTime().minusMinutes(5));
+        ReflectionTestUtils.invokeMethod(autoScheduleService, "seedTaskDailyProcessCapacity",
+                computation, new DailyProcessCapacityLedger(), task, Map.of(201L, order),
+                Map.of(101L, List.of(process)), new HashSet<Long>());
+        assertEquals(computation.requestStartTime.plusMinutes(17), computation.lineProcessAvailableFrom.get(
+                RouteProcessIdentity.availabilityKey(401L)), "较早任务不能覆盖已有较晚占用");
+
+        task.setStatus(MesProTaskStatusEnum.CANCELED.getStatus());
+        task.setEndTime(computation.requestStartTime.plusHours(2));
+        ReflectionTestUtils.invokeMethod(autoScheduleService, "seedTaskDailyProcessCapacity",
+                computation, new DailyProcessCapacityLedger(), task, Map.of(201L, order),
+                Map.of(101L, List.of(process)), new HashSet<Long>());
+        assertEquals(computation.requestStartTime.plusMinutes(17), computation.lineProcessAvailableFrom.get(
+                RouteProcessIdentity.availabilityKey(401L)), "取消任务不能占用时间");
+    }
 
     @Test
     void applyAudit_whenAllBlocked_shouldKeepPreviousLatestSuccess() {
@@ -3484,7 +3590,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void replanPreview_shouldUseRouteProcessCapacityWhenLineCalendarCapacityIsInsufficient() {
+    void replanPreview_shouldBlockWhenBoundLineCalendarCapacityIsInsufficient() {
         workOrder.setQuantity(new BigDecimal("91"));
         routeProduct.setQuantity(91);
         scheduleOrderProcess.setEnabled(Boolean.TRUE);
@@ -3514,12 +3620,13 @@ class MesProAutoScheduleServiceImplTest {
 
         MesProAutoScheduleReplanPreviewRespVO preview = autoScheduleService.replanPreview(buildReplanReq());
 
-        assertEquals(0, preview.getSummary().getBlockingIssueCount(), preview.getIssues().toString());
-        assertFalse(preview.getIssues().stream().anyMatch(issue ->
-                "CAPACITY".equals(issue.getIssueType())
-                        && "路线工序可用日历产能不足".equals(issue.getMessage())));
-        assertEquals(91, preview.getSummary().getGeneratedTaskCount());
-        assertTrue(preview.getTasks().stream().anyMatch(task -> "301_1".equals(task.getParent())));
+        assertTrue(preview.getSummary().getBlockingIssueCount() > 0, preview.getIssues().toString());
+        assertTrue(preview.getIssues().stream().anyMatch(issue ->
+                "CAPACITY".equals(issue.getIssueType()) && "BLOCKING".equals(issue.getSeverity())
+                        && issue.getMessage().contains("产线计划产能")));
+        assertEquals(0, preview.getSummary().getGeneratedTaskCount());
+        assertFalse(preview.getTasks().stream().anyMatch(task ->
+                readRequiredStringField(task, "id").contains("_preview_")));
     }
 
     @Test

@@ -11,6 +11,7 @@ function harness(getSignatureSettings) {
   const errors = []
   let current = true
   const deps = {
+    pqcPostSubmitRefreshing: ref(false),
     getSignatureSettings, payloadLoading: ref(false), hasReturnNotification: ref(false),
     isInitialHandoffBlocked: ref(false), pqcSubmitResultUncertain: ref(false), isPqcMode: ref(true),
     clearFrontlineError() {}, showFrontlineError: error => errors.push(error),

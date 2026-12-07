@@ -179,7 +179,7 @@ public interface MesProEdhrBatchExecutionErrorCodeConstants {
     ErrorCode PRO_EDHR_NONCONFORMANCE_REVIEW_NOT_EXISTS =
             new ErrorCode(1_040_750_469, "eDHR 不合格评审单不存在");
     ErrorCode PRO_EDHR_NONCONFORMANCE_REVIEW_PENDING_EXISTS =
-            new ErrorCode(1_040_750_470, "当前 eDHR 批次已存在待处置不合格评审单");
+            new ErrorCode(1_040_750_516, "当前工单已有待处置不合格评审，请在不合格评审列表查看；无查看权限时请联系评审负责人");
     ErrorCode PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID =
             new ErrorCode(1_040_750_471, "eDHR 不合格评审来源类型无效");
     ErrorCode PRO_EDHR_NONCONFORMANCE_REVIEW_DISPOSITION_INVALID =

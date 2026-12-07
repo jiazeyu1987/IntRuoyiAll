@@ -594,6 +594,7 @@ export interface TeamLeaderActiveOrderLossDetail {
   quantity: number | string
 }
 export interface TeamLeaderActiveOrderSubmissionDetailRespVO {
+  reviewStatus?: string
   lossDetails?: TeamLeaderActiveOrderLossDetail[]
   eventId: number
   originalBusinessIdentityJson?: string

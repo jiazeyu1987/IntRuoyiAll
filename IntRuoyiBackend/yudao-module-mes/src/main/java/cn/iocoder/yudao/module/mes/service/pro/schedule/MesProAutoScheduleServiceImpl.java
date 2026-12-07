@@ -2620,6 +2620,14 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         List<MesProTaskDO> processResourceTasks = taskMapper.selectListByProcessIds(processIds);
+        Set<Long> missingExtTaskIds = processResourceTasks.stream().map(MesProTaskDO::getId)
+                .filter(Objects::nonNull).filter(id -> !computation.taskExtMap.containsKey(id))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (!missingExtTaskIds.isEmpty()) {
+            for (MesProTaskScheduleExtDO ext : taskScheduleExtMapper.selectListByTaskIds(missingExtTaskIds)) {
+                computation.taskExtMap.putIfAbsent(ext.getTaskId(), ext);
+            }
+        }
         List<MesProTaskDO> contextTasks = new ArrayList<>();
         contextTasks.addAll(computation.preservedTasks);
         contextTasks.addAll(processResourceTasks);
@@ -2694,14 +2702,36 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         if (scheduleOrder == null || !isAttributable(scheduleOrder)) {
             return;
         }
+        MesProScheduleOrderProcessDO scheduleOrderProcess = resolveSeedScheduleOrderProcess(computation, task,
+                scheduleOrder, processByScheduleOrderId);
+        List<MesProScheduleOrderProcessDO> seedProcesses = computation.scheduleOrderProcessesByOrderId
+                .getOrDefault(scheduleOrder.getId(), processByScheduleOrderId
+                        .getOrDefault(scheduleOrder.getId(), Collections.emptyList()));
+        MesProTaskScheduleExtDO seedExt = computation.taskExtMap.get(task.getId());
+        boolean explicitProcessMatch = seedExt != null && seedExt.getScheduleOrderProcessId() != null
+                && seedProcesses.stream().anyMatch(process -> Objects.equals(process.getId(), seedExt.getScheduleOrderProcessId()));
+        if (task.getEndTime() != null && task.getEndTime().isAfter(computation.requestStartTime)
+                && !explicitProcessMatch && seedProcesses.stream()
+                .filter(process -> Objects.equals(process.getProcessId(), task.getProcessId())).count() > 1) {
+            computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_CAPACITY, null,
+                    task.getProcessId(), task.getWorkstationId(), null,
+                    "已有任务#" + task.getId() + "对应多个正式路线工序且缺少明确关联，无法计算时间占用"));
+            return;
+        }
+        // 路线工序的时间账本和日产能账本独立；恢复已有任务的时间占用，
+        // 与本次候选使用同一个正式路线工序键，不把整个工作站强制改为单通道。
+        if (scheduleOrderProcess != null && scheduleOrderProcess.getRouteProcessId() != null
+                && task.getEndTime() != null && task.getEndTime().isAfter(computation.requestStartTime)) {
+            computation.lineProcessAvailableFrom.merge(
+                    RouteProcessIdentity.availabilityKey(scheduleOrderProcess.getRouteProcessId()), task.getEndTime(),
+                    (oldVal, newVal) -> oldVal.isAfter(newVal) ? oldVal : newVal);
+        }
         if (task.getQuantity() == null || task.getStartTime() == null) {
             computation.issues.add(ScheduleIssueDraft.blocking(ISSUE_TYPE_CAPACITY, task.getWorkOrderId(),
                     task.getProcessId(), task.getWorkstationId(), null,
                     "已有有效任务缺少开始时间或数量，无法计算已占日产能"));
             return;
         }
-        MesProScheduleOrderProcessDO scheduleOrderProcess = resolveSeedScheduleOrderProcess(computation, task,
-                scheduleOrder, processByScheduleOrderId);
         Long processId = scheduleOrderProcess != null && scheduleOrderProcess.getProcessId() != null
                 ? scheduleOrderProcess.getProcessId()
                 : task.getProcessId();

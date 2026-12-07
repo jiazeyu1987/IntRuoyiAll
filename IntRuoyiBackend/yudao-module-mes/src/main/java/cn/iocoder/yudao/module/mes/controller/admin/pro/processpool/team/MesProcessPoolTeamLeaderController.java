@@ -1283,6 +1283,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setEventId(submission.getEventId())
                 .setOriginalBusinessIdentityJson(submission.getOriginalBusinessIdentityJson())
                 .setSubmittedQuantity(submission.getSubmittedQuantity())
+                .setReviewStatus(submission.getReviewStatus())
                 .setOriginalOutputQuantity(submission.getOriginalOutputQuantity())
                 .setOriginalLossQuantity(submission.getOriginalLossQuantity())
                 .setSubmitterName(submission.getSubmitterName())

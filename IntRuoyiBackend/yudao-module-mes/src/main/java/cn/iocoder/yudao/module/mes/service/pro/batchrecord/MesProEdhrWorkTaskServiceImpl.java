@@ -923,8 +923,10 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
                 missingPermissions.add("工作任务查询");
             }
             if (!missingPermissions.isEmpty()) {
+                AdminUserRespDTO selectedUser = adminUserApi.getUser(assigneeUserId);
                 throw exception(PRO_EDHR_DEVIATION_TASK_ASSIGNEE_PERMISSION_MISSING,
-                        String.join("、", missingPermissions));
+                        (TASK_TYPE_DEVIATION_RECEIVE.equals(taskType) ? "调查责任人" : "纠正责任人")
+                                + "「" + selectedUser.getNickname() + "」：" + String.join("、", missingPermissions));
             }
         }
         String scopeType = "EDHR_DEVIATION";

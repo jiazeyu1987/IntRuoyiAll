@@ -8588,9 +8588,12 @@ const formatPqcSnapshotStandard = (detail: PqcItemSnapshotDetail) => {
   const lower = detail.standardLowerLimit
   const upper = detail.standardUpperLimit
   const unit = detail.standardUnit || ''
-  const range =
-    lower !== undefined || upper !== undefined ? `${lower ?? '--'} ~ ${upper ?? '--'}${unit}` : ''
-  return [detail.standardText, range].filter(Boolean).join('；') || '未配置'
+  const hasLower = lower !== undefined && lower !== null && String(lower).trim() !== ''
+  const hasUpper = upper !== undefined && upper !== null && String(upper).trim() !== ''
+  const range = hasLower && hasUpper
+    ? `${lower} ~ ${upper}${unit}`
+    : hasLower ? `≥ ${lower}${unit}` : hasUpper ? `≤ ${upper}${unit}` : ''
+  return [detail.standardText, range].filter(Boolean).join('；') || '无'
 }
 
 const resolvePqcInspectionTypeText = (value: unknown) => {
@@ -8913,7 +8916,9 @@ const openPqcSubmissionNonconformanceReview = (row: ProcessPoolTimelineEventVO) 
   }
   const query: Record<string, string> = {
     activeOrderId: String(row.activeOrderId),
-    autoCreate: '1'
+    autoCreate: '1',
+    sourceType: 'PQC_SUBMISSION',
+    sourceId: String(row.id)
   }
   router.push({
     name: 'MesProFeedbackEdhrNonconformanceReview',

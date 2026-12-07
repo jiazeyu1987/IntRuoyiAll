@@ -375,7 +375,7 @@
               <el-table :data="handling.signatureHistory" size="small" border>
                 <el-table-column label="节点" width="140"><template #default="scope">{{ nodeLabels[scope.row.node] }}</template></el-table-column>
                 <el-table-column label="签名人" min-width="150"><template #default="scope">{{ resolveUserName(scope.row.actorId) }}</template></el-table-column>
-                <el-table-column prop="validityStatus" label="有效性" width="150" />
+                <el-table-column prop="validityStatus" label="有效性" width="150"><template #default="{ row }">{{ row.validityStatus === 'CURRENT_VALID' ? '当前有效' : row.validityStatus === 'SUPERSEDED_INVALID' ? '已被替代，失效' : row.validityStatus }}</template></el-table-column>
                 <el-table-column prop="meaningLabel" label="签名含义" min-width="140" />
                 <el-table-column label="签署时间" min-width="220"><template #default="scope">{{ formatTime(scope.row.signedAt) }} {{ scope.row.timeZone ? `(${scope.row.timeZone})` : '' }}</template></el-table-column>
               </el-table>

@@ -11,6 +11,7 @@ const ast = ts.createSourceFile('panel.ts', descriptor.scriptSetup.content, ts.S
 const declarations = new Map(ast.statements.filter(ts.isVariableStatement).flatMap(statement =>
   statement.declarationList.declarations.map(d => [d.name.getText(ast), statement.getText(ast)])))
 function load(names, deps) {
+  deps = { pqcPostSubmitRefreshing: ref(false), confirmPqcPieceContextSwitch: () => true, ...deps }
   const code = names.map(name => { assert.ok(declarations.has(name), name); return declarations.get(name) }).join('\n')
   return new Function(...Object.keys(deps), ts.transpileModule(code + `\nreturn { ${names.join(',')} }`,
     { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText)(...Object.values(deps))
