@@ -1602,6 +1602,7 @@ class MesProScheduleOrderServiceImplTest {
                 .processName("人工人数缺失工序")
                 .enabled(Boolean.TRUE)
                 .progressPercent(new BigDecimal("20"))
+                .shiftHours(new BigDecimal("8"))
                 .shiftCapacityTotal(new BigDecimal("16"))
                 .remainingQuantity(new BigDecimal("120.000000"))
                 .build();
@@ -4098,14 +4099,14 @@ class MesProScheduleOrderServiceImplTest {
         assertNull(finiteSnapshot.getShiftCapacityTotal());
         assertEquals(Boolean.TRUE, finiteSnapshot.getNightShiftEnabled());
         assertEquals(900L, finiteSnapshot.getCalendarRuleId());
-        assertTrue(finiteSnapshot.getResourceSnapshotJson().contains("\"capacityMode\":\"FINITE_HOURLY\""));
+        assertTrue(finiteSnapshot.getResourceSnapshotJson().contains("\"capacityMode\":\"MANUAL_OVERRIDE\""));
 
         MesProScheduleOrderProcessDO infiniteSnapshot = snapshots.get(1);
         assertEquals(700L, infiniteSnapshot.getRouteVersionId());
         assertEquals(801L, infiniteSnapshot.getRouteScheduleConfigId());
         assertEquals(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode(), infiniteSnapshot.getCapacityMode());
-        assertEquals(new BigDecimal("1.500000"), infiniteSnapshot.getInfiniteDurationQuantityFactor());
-        assertEquals(new BigDecimal("12.000000"), infiniteSnapshot.getInfiniteDurationBaseMinutes());
+        assertNull(infiniteSnapshot.getInfiniteDurationQuantityFactor());
+        assertNull(infiniteSnapshot.getInfiniteDurationBaseMinutes());
         assertEquals(Boolean.FALSE, infiniteSnapshot.getNightShiftEnabled());
     }
 

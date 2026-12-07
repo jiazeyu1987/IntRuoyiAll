@@ -10,7 +10,7 @@ import org.springframework.stereotype.Service;
 public class MesUpstreamWorkOrderStatusApplication {
     private final MesProWorkOrderService orders;
 
-    public boolean applyExplicitVoid(Long workOrderId, String documentStatus, String productionStatus) {
+    public boolean applyExplicitVoid(Long workOrderId, String documentStatus) {
         if (!"Z".equals(documentStatus)) return false;
         orders.cancelWorkOrderFromErp(workOrderId);
         return true;

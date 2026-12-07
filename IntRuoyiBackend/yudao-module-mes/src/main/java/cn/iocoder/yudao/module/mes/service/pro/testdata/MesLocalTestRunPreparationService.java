@@ -72,15 +72,18 @@ public class MesLocalTestRunPreparationService {
 
   @jakarta.annotation.Resource private cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesUpstreamWorkOrderStatusApplication upstreamStatusApplication;
   @jakarta.annotation.Resource private cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService upstreamAudit;
+  @jakarta.annotation.Resource private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper upstreamCycles;
 
   @Transactional(rollbackFor = Exception.class)
   @com.mzt.logapi.starter.annotation.LogRecord(type = "LOCAL_TEST_RUN", subType = "模拟明确上游作废",
       bizNo = "{{#workOrderId}}", success = "本地明确Z输入，RUN={{#runId}}，工单={{#workOrderId}}，操作者={{#actor}}")
   public void simulateUpstreamVoid(String runId, Long workOrderId, Long actor) {
     upstreamAudit.acquireLedgerLock();
+    // Match real cancellation's ledger -> cycles -> order lock order, including local audit-disabled mode.
+    upstreamCycles.selectAllCyclesByWorkOrderIdForUpdate(workOrderId);
     var order = requireOwnUpstreamInput(runId, workOrderId, actor);
     if (Objects.equals(order.getStatus(), 3)) throw blocked("测试工单已经取消，不重复模拟");
-    if (!upstreamStatusApplication.applyExplicitVoid(workOrderId, "Z", "5"))
+    if (!upstreamStatusApplication.applyExplicitVoid(workOrderId, "Z"))
       throw blocked("明确作废输入未被应用");
   }
 

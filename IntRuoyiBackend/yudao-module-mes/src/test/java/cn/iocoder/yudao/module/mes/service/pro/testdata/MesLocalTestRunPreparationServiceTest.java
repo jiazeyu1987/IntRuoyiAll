@@ -230,6 +230,8 @@ class MesLocalTestRunPreparationServiceTest {
     var env=mock(org.springframework.core.env.Environment.class);
     when(env.acceptsProfiles(any(org.springframework.core.env.Profiles.class))).thenReturn(true);
     org.springframework.test.util.ReflectionTestUtils.setField(service,"environment",env);
+    org.springframework.test.util.ReflectionTestUtils.setField(service,"upstreamCycles",
+        mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper.class));
     var domain=mock(cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService.class);
     org.springframework.test.util.ReflectionTestUtils.setField(service,"upstreamStatusApplication",
         new cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesUpstreamWorkOrderStatusApplication(domain));

@@ -1245,7 +1245,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void refreshScheduleOrderProcessesFromRouteConfig_shouldUseDefaultShiftHoursWhenWorkbenchShiftHoursMissing() {
+    void refreshScheduleOrderProcessesFromRouteConfig_shouldKeepSavedShiftHoursWithoutGlobalWorkbenchHours() {
         scheduleOrderProcess.setEnabled(Boolean.TRUE);
         scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
         scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
@@ -1288,7 +1288,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void refreshScheduleOrderProcessesFromRouteConfig_shouldDefaultWorkbenchShiftHoursWhenAnyWorkstationMissing() {
+    void refreshScheduleOrderProcessesFromRouteConfig_shouldKeepSavedShiftHoursWhenWorkstationsAreIncomplete() {
         scheduleOrderProcess.setEnabled(Boolean.TRUE);
         scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
         scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
@@ -1331,7 +1331,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void refreshScheduleOrderProcessesFromRouteConfig_shouldDefaultWorkbenchShiftHoursWhenWorkbenchValuesDiffer() {
+    void refreshScheduleOrderProcessesFromRouteConfig_shouldKeepSavedShiftHoursWhenWorkstationsDiffer() {
         scheduleOrderProcess.setEnabled(Boolean.TRUE);
         scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
         scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);

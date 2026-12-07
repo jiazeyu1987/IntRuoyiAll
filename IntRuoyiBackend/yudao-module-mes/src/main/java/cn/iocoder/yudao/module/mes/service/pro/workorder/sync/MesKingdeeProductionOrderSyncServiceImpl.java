@@ -785,7 +785,7 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
                     "ERP status query did not return production order: " + syncRecord.getSourceBillNo());
         }
         if (isKingdeeVoided(statusOrder)) {
-            cancelSyncedWorkOrder(workOrder, result);
+            cancelSyncedWorkOrder(workOrder, statusOrder.getDocumentStatus(), result);
             return;
         }
         if (isKingdeeFinished(statusOrder)) {
@@ -812,12 +812,12 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
 
     @Resource private MesUpstreamWorkOrderStatusApplication upstreamStatusApplication;
 
-    private void cancelSyncedWorkOrder(MesProWorkOrderDO workOrder,
+    private void cancelSyncedWorkOrder(MesProWorkOrderDO workOrder, String documentStatus,
                                        MesKingdeeProductionOrderSyncResult result) {
         if (Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.CANCELED.getStatus())) {
             return;
         }
-        upstreamStatusApplication.applyExplicitVoid(workOrder.getId(), "Z", null);
+        upstreamStatusApplication.applyExplicitVoid(workOrder.getId(), documentStatus);
         result.addCanceled(workOrder.getId());
     }
 

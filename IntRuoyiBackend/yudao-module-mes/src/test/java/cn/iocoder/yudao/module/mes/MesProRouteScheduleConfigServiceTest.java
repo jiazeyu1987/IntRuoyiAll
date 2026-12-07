@@ -652,7 +652,7 @@ class MesProRouteScheduleConfigServiceTest {
     }
 
     @Test
-    void saveConfig_shouldRejectInfiniteFormulaWhenFactorOrBaseIsInvalid() {
+    void saveConfig_shouldRejectRetiredInfiniteFormulaMode() {
         MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
         reqVO.setCapacityMode("INFINITE_FORMULA");
         reqVO.setHourlyCapacity(new BigDecimal("99"));
@@ -767,7 +767,7 @@ class MesProRouteScheduleConfigServiceTest {
     }
 
     @Test
-    void saveConfig_shouldRejectResourceCalculatedNightShiftWhenMachineProcessCapacityIsMissing() {
+    void saveConfig_shouldRejectRetiredResourceModeBeforeResourceValidation() {
         MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
         reqVO.setCapacityMode("RESOURCE_CALCULATED");
         reqVO.setHourlyCapacity(new BigDecimal("99"));
@@ -824,7 +824,7 @@ class MesProRouteScheduleConfigServiceTest {
     }
 
     @Test
-    void saveConfig_shouldSaveResourceCalculatedDraftSnapshotWithoutActiveWipSync() {
+    void saveConfig_shouldRejectRetiredResourceCalculatedModeWithoutWipSync() {
         MesProRouteScheduleConfigSaveReqVO reqVO = baseReq();
         reqVO.setCapacityMode("RESOURCE_CALCULATED");
         reqVO.setHourlyCapacity(new BigDecimal("99"));

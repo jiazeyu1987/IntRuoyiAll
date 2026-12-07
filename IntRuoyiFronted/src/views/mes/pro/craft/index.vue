@@ -447,9 +447,10 @@
 import { checkPermi } from '@/utils/permission'
 import ProcessRegroupDetails from '../process/ProcessRegroupDetails.vue'
 import type { ProcessRegroupImpact } from '@/api/mes/pro/process'
+import { parseExactIntegerJson } from '@/utils/exactIntegerJson'
 const processRegroupHistory = computed<ProcessRegroupImpact | undefined>(() =>
   history.value?.afterJson && ['PROCESS_MERGE', 'PROCESS_SPLIT'].includes(history.value.changeType)
-    ? JSON.parse(history.value.afterJson) : undefined)
+    ? parseExactIntegerJson(history.value.afterJson) : undefined)
 import CraftRegroupDialog from './CraftRegroupDialog.vue'
 import CraftRegroupDetails from './CraftRegroupDetails.vue'
 import type { CraftRegroupImpact } from '@/api/mes/pro/craft'

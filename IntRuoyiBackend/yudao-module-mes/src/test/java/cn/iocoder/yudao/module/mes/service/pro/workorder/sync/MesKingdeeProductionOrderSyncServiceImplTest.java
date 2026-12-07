@@ -1223,7 +1223,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         ErpKingdeeProductionOrder voidedOrder = buildOrder();
         voidedOrder.setBillNo("WO-VOID");
         voidedOrder.setDocumentStatus("Z");
-        voidedOrder.setStatus("1");
+        voidedOrder.setStatus("5");
 
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of(voidedOrder));
         when(syncRecordMapper.selectList()).thenReturn(List.of(syncRecord));
@@ -1258,7 +1258,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         ErpKingdeeProductionOrder voidedOrder = buildOrder();
         voidedOrder.setBillNo("WO-VOID");
         voidedOrder.setDocumentStatus("Z");
-        voidedOrder.setStatus("1");
+        voidedOrder.setStatus("5");
 
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of(voidedOrder));
         when(syncRecordMapper.selectList()).thenReturn(List.of(syncRecord));
