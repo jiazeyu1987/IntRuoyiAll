@@ -22,7 +22,11 @@
         :prop="`thresholdRecipientUserIds.${threshold.key}`"
       >
         <div class="recipient-editor">
-          <div class="selected-recipient-tags" data-testid="selected-recipient-tags">
+          <div
+            v-if="formData.thresholdRecipientUserIds[threshold.key].length"
+            class="selected-recipient-tags"
+            data-testid="selected-recipient-tags"
+          >
             <el-tag
               v-for="userId in formData.thresholdRecipientUserIds[threshold.key]"
               :key="userId"
@@ -38,8 +42,8 @@
             :multiple="true"
             :hide-selected-label="true"
             :user-options="userOptions"
-            placeholder="选择通知接收人"
-            @change="handleRecipientChange"
+            :placeholder="formData.thresholdRecipientUserIds[threshold.key].length ? '' : '选择通知接收人'"
+            @change="handleRecipientChange(threshold.key, $event)"
           />
         </div>
       </el-form-item>
@@ -182,7 +186,12 @@ const submit = async () => {
   }
 }
 
-const handleRecipientChange = (users: UserVO | UserVO[] | undefined) => {
+const validateRecipients = async (threshold: ThresholdKey) => {
+  await nextTick()
+  await formRef.value?.validateField(`thresholdRecipientUserIds.${threshold}`).catch(() => false)
+}
+
+const handleRecipientChange = (threshold: ThresholdKey, users: UserVO | UserVO[] | undefined) => {
   const changedUsers = Array.isArray(users) ? users : users ? [users] : []
   for (const user of changedUsers) {
     const userId = normalizeUserId(user.id)
@@ -190,12 +199,14 @@ const handleRecipientChange = (users: UserVO | UserVO[] | undefined) => {
       userOptions.value.push(user)
     }
   }
+  void validateRecipients(threshold)
 }
 
 const removeRecipient = (threshold: ThresholdKey, userId: number) => {
   const normalizedUserId = normalizeUserId(userId)
   formData.thresholdRecipientUserIds[threshold] = (formData.thresholdRecipientUserIds[threshold] || [])
     .filter((currentUserId) => normalizeUserId(currentUserId) !== normalizedUserId)
+  void validateRecipients(threshold)
 }
 
 function createEmptyRecipients(): RegistrationCertificateThresholdRecipientUserIds {
@@ -231,19 +242,49 @@ defineExpose({ open })
 .recipient-editor {
   display: flex;
   width: 100%;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  box-sizing: border-box;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 0 10px;
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--el-border-radius-base);
+}
+
+.recipient-editor:focus-within {
+  border-color: var(--el-color-primary);
+}
+
+.el-form-item.is-error .recipient-editor {
+  border-color: var(--el-color-danger);
 }
 
 .selected-recipient-tags {
   display: flex;
-  min-height: 24px;
+  max-width: 100%;
   flex-wrap: wrap;
   gap: 6px;
+  padding: 3px 0;
+}
+
+.selected-recipient-tags :deep(.el-tag) {
+  max-width: 100%;
+}
+
+.selected-recipient-tags :deep(.el-tag__content) {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .recipient-picker-trigger {
-  width: 100%;
+  flex: 1;
+  min-width: 32px;
+}
+
+.recipient-picker-trigger :deep(.el-input .el-input__wrapper) {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
 }
 </style>
