@@ -49,6 +49,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { useTestMode } from '@/store/modules/testMode'
 
 import { ElMessage } from 'element-plus'
@@ -79,9 +80,9 @@ const form = reactive<ErpNasTableSyncPlanVO>({
 })
 
 const resolveErrorMessage = (error: unknown, defaultMessage: string) => {
-  if (error instanceof Error && error.message.trim()) return error.message
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
   const responseMessage = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
-  return typeof responseMessage === 'string' && responseMessage.trim() ? responseMessage : defaultMessage
+  return typeof responseMessage === 'string' && responseMessage.trim() ? toChineseErrorMessage(responseMessage) : defaultMessage
 }
 
 const applyPlan = (plan: ErpNasTableSyncPlanVO) => {
@@ -162,7 +163,7 @@ const handleRunOnce = async () => {
   try {
     const result = await ErpNasTableSyncApi.runOnce()
     if (result.status === 'FAILED') {
-      ElMessage.error(result.failureMessage || '立即执行一次失败')
+      ElMessage.error(toChineseErrorMessage(result.failureMessage || '立即执行一次失败'))
     } else {
       ElMessage.success('立即执行一次已完成')
     }

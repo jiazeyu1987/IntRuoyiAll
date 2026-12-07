@@ -40,11 +40,21 @@ public final class MesSubmissionListFilters {
         return "COALESCE(" + String.join(",", values) + ")";
     }
 
-    private static String quantityText(boolean loss) {
-        String value = "CASE WHEN pool_event.event_type='PQC_INSPECTION' THEN "
+    private static String quantityValue(boolean loss) {
+        return "CASE WHEN pool_event.event_type='PQC_INSPECTION' THEN "
                 + (loss ? read("scrapQuantity", "lossQuantity", "SCRAP_QUANTITY") : read("inspectionQuantity", "actualInspectionQuantity"))
                 + " ELSE " + (loss ? read("lossQuantity", "SCRAP_QUANTITY") : read("outputQuantity", "OUTPUT_QUANTITY")) + " END";
-        return "COALESCE(CONCAT((" + value + "),' 件'),'--')";
+    }
+
+    private static String quantityText(boolean loss) {
+        return "COALESCE(CONCAT((" + quantityValue(loss) + "),' 件'),'--')";
+    }
+
+    private static String processReportedQuantity() {
+        return "CASE WHEN work_order.id IS NULL OR pool_event.process_id IS NULL THEN NULL ELSE "
+                + "(SELECT COALESCE(SUM(a.allocated_quantity),0) FROM mes_pro_process_pool_report_allocation a "
+                + "WHERE a.tenant_id=pool_event.tenant_id AND a.work_order_id=pool_event.work_order_id "
+                + "AND a.process_id=pool_event.process_id AND a.deleted=0 AND a.lifecycle_status='CURRENT') END";
     }
 
     private static String inspectionTask() {
@@ -85,6 +95,10 @@ public final class MesSubmissionListFilters {
             Map.entry("employeeUser", ListFilterQueryUtils.text("CASE (CASE WHEN pool_event.event_type='PQC_INSPECTION' OR (pool_event.event_type='PRODUCTION_SUBMIT' AND pool_event.template_type='SIMULATED_PRODUCTION_SUBMIT' AND JSON_VALID(pool_event.raw_payload) AND JSON_UNQUOTE(JSON_EXTRACT(pool_event.raw_payload,'$.simulated'))='true') THEN 'SYSTEM_USER' WHEN pool_event.event_type='PRODUCTION_SUBMIT' AND JSON_VALID(pool_event.raw_payload) THEN JSON_UNQUOTE(JSON_EXTRACT(pool_event.raw_payload,'$.signatureIdentityDomain')) END) WHEN 'SYSTEM_USER' THEN (SELECT COALESCE(NULLIF(u.nickname,''),NULLIF(u.username,'')) FROM system_users u WHERE u.id=pool_event.actual_employee_id AND u.tenant_id=pool_event.tenant_id AND u.deleted=0) WHEN 'MES_EMPLOYEE_PROFILE' THEN (SELECT COALESCE(NULLIF(u.display_name,''),NULLIF(u.employee_name,'')) FROM mes_pro_process_pool_team_employee_profile u WHERE u.id=pool_event.actual_employee_id AND u.tenant_id=pool_event.tenant_id AND u.deleted=0) END")),
             Map.entry("completionQuantity", ListFilterQueryUtils.text(quantityText(false))),
             Map.entry("lossQuantity", ListFilterQueryUtils.text(quantityText(true))),
+            Map.entry("reportQuantity", ListFilterQueryUtils.number(quantityValue(false))),
+            Map.entry("reportLossQuantity", ListFilterQueryUtils.number(quantityValue(true))),
+            Map.entry("workOrderQuantity", ListFilterQueryUtils.number("work_order.quantity")),
+            Map.entry("processReportedQuantity", ListFilterQueryUtils.number(processReportedQuantity())),
             Map.entry("reportUnallocatedQuantity", ListFilterQueryUtils.text("COALESCE(CAST(pool_event.report_unallocated_quantity AS CHAR)," + scalar("pool_event.raw_payload", "$.outputQuantity") + ",'--')")),
             Map.entry("clearanceWorkplace", ListFilterQueryUtils.text(clearance("workplace"))),
             Map.entry("clearanceMaterial", ListFilterQueryUtils.text(clearance("material"))),

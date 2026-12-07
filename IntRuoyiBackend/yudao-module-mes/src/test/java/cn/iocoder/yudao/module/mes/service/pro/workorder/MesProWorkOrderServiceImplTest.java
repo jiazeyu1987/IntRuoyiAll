@@ -277,6 +277,47 @@ class MesProWorkOrderServiceImplTest {
     }
 
     @Test
+    void erpVoidCancelsFinishedSnapshotAndPreparedOrder() {
+        for (var status : java.util.List.of(MesProWorkOrderStatusEnum.FINISHED.getStatus(),
+                MesProWorkOrderStatusEnum.PREPARE.getStatus())) {
+            org.mockito.Mockito.reset(workOrderMapper, taskService, reportAllocationOrderChangeService);
+            when(activeOrderMapper.selectAllCyclesByWorkOrderIdForUpdate(202L)).thenReturn(java.util.List.of());
+            when(workOrderMapper.selectByIdForUpdate(202L)).thenReturn(MesProWorkOrderDO.builder()
+                    .id(202L).status(status).build());
+            when(workOrderMapper.updateById(any(MesProWorkOrderDO.class))).thenReturn(1);
+            workOrderService.cancelWorkOrderFromErp(202L);
+            verify(taskService).cancelTaskByOrderId(202L);
+            verify(reportAllocationOrderChangeService).invalidateWorkOrder(eq(202L), isNull(), eq("工单取消"));
+        }
+    }
+
+    @Test
+    void erpVoidRejectsReleaseEvidenceAndArchivedCompletedCycles() {
+        for (int evidence = 0; evidence < 6; evidence++) {
+            var order = MesProWorkOrderDO.builder().id(202L)
+                    .status(MesProWorkOrderStatusEnum.FINISHED.getStatus()).build();
+            if (evidence == 0) order.setReleasedAt(java.time.LocalDateTime.now());
+            if (evidence == 1) order.setReleaseDecisionId(1L);
+            var cycles = new java.util.ArrayList<cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO>();
+            if (evidence > 1 && evidence < 4) cycles.add(new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO()
+                    .setActiveStatus("CLOSED").setBusinessStatus(evidence == 2 ? "COMPLETED" : "RELEASED"));
+            if (evidence >= 4) {
+                var cycle = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO()
+                        .setActiveStatus("REMOVED").setBusinessStatus("ACTIVE");
+                if (evidence == 4) cycle.setReleaseDecisionId(9L);
+                else cycle.setReleasedAt(java.time.LocalDateTime.now());
+                cycles.add(cycle);
+            }
+            when(activeOrderMapper.selectAllCyclesByWorkOrderIdForUpdate(202L)).thenReturn(cycles);
+            when(workOrderMapper.selectByIdForUpdate(202L)).thenReturn(order);
+            org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                    () -> workOrderService.cancelWorkOrderFromErp(202L));
+        }
+        verify(taskService, never()).cancelTaskByOrderId(any());
+        verify(workOrderMapper, never()).updateById(any(MesProWorkOrderDO.class));
+    }
+
+    @Test
     void cancelWorkOrder_shouldReturnUnreleasedAllocationsBeforeStatusChange() {
         MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder().id(202L)
                 .status(MesProWorkOrderStatusEnum.CONFIRMED.getStatus()).build();

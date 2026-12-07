@@ -18,8 +18,7 @@ const workbenchPage = read(workbenchPagePath)
 
 const scheduleOrderComponents = {
   list: 'src/views/mes/pro/scheduleorder/components/ScheduleOrderMainList.vue',
-  processDetail: 'src/views/mes/pro/scheduleorder/components/ScheduleOrderProcessDetail.vue',
-  replanDrawer: 'src/views/mes/pro/scheduleorder/components/ScheduleOrderReplanDrawer.vue'
+  processDetail: 'src/views/mes/pro/scheduleorder/components/ScheduleOrderProcessDetail.vue'
 }
 const workbenchComponents = {
   processWipTable: 'src/views/mes/pro/scheduler-workbench/components/ProcessWipTable.vue'
@@ -86,8 +85,8 @@ assert.match(combined, /return `\$\{row\.routeVersionId\}:\$\{row\.routeProcessI
 assert.doesNotMatch(combined, /return `\$\{row\.processId\}`/, '工作台在制行键不得退回 processId')
 
 for (const message of [
-  '重排预览失败，请查看接口返回信息',
-  '应用重排失败，请查看接口返回信息',
+  '重排预览缺少日历上下文，不能应用重排',
+  '工作台手动重排设置无效',
   '工序在制数据缺少路线工序标识'
 ]) {
   assert.ok(combined.includes(message), `拆分后错误提示必须继续可见：${message}`)

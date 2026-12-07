@@ -72,6 +72,7 @@ async function mount(models = []) {
     URL: { createObjectURL: () => `blob:unit-${revoked.length}`, revokeObjectURL: url => revoked.push(url) },
     require(name) {
       if (name === 'vue') return vue
+      if (name === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')()
       if (name.endsWith('pdf.min.mjs')) return { GlobalWorkerOptions: {}, getDocument() {
         const model = pendingModels.shift()
         assert(model, 'PDF loader requires an explicit unit fixture')
@@ -204,7 +205,8 @@ test('switch/remove releases images and PDF tasks, resets errors/search/zoom, an
     assert.equal(h.state.ready, true)
     await h.select(file('broken.pdf'))
     broken.load.reject(new Error('Invalid PDF structure')); await flush()
-    assert.match(h.text(), /正文预览失败：Invalid PDF structure/)
+    assert.match(h.text(), /正文预览失败：PDF 文件结构损坏或格式无效/)
+    assert.doesNotMatch(h.text(), /Invalid PDF structure/)
     assert.equal(h.state.ready, false)
     await h.select(file('safe.txt', 'safe'))
     assert.equal(h.state.error, '')

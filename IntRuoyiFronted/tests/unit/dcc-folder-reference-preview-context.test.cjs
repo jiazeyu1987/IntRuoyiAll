@@ -2,7 +2,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict')
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript'),{parse}=require('vue/compiler-sfc')
 const root=path.resolve(__dirname,'../..'),file='9223372036854775701'
 const compile=source=>ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
-function moduleAt(relative){const c={exports:{},URLSearchParams,TextEncoder,TextDecoder,Uint8Array,atob,btoa,Error,BigInt};vm.runInNewContext(compile(fs.readFileSync(path.join(root,relative),'utf8')),c);return c.exports}
+function moduleAt(relative){const c={exports:{},URLSearchParams,TextEncoder,TextDecoder,Uint8Array,atob,btoa,Error,BigInt,require:id=>{assert.equal(id,'@/utils/errorMessage');return require('../helpers/load-chinese-errors.cjs')()}};vm.runInNewContext(compile(fs.readFileSync(path.join(root,relative),'utf8')),c);return c.exports}
 const presentation=moduleAt('src/views/dcc/controlled-file/view/presentation.ts'),body=moduleAt('src/api/dcc/controlledFile/bodyReadContext.ts')
 function fixture(){
  const script=parse(fs.readFileSync(path.join(root,'src/views/dcc/controlled-file/browser/ProjectBrowserPanel.vue'),'utf8')).descriptor.scriptSetup.content

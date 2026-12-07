@@ -1,23 +1,8 @@
 <template>
   <div class="route-schedule-strategy-editor">
-    <el-radio-group
-      :model-value="modelValue || 'RESOURCE_CALCULATED'"
-      :disabled="disabled"
-      size="small"
-      class="route-schedule-strategy-editor__modes"
-      @update:model-value="(value) => emit('update:modelValue', value as CapacityMode)"
-    >
-      <el-radio-button label="RESOURCE_CALCULATED">资源计算</el-radio-button>
-      <el-radio-button label="MANUAL_OVERRIDE">产能覆盖</el-radio-button>
-      <el-radio-button label="INFINITE_FORMULA">无限公式</el-radio-button>
-    </el-radio-group>
+    <el-tag size="small">产能覆盖</el-tag>
 
-    <div v-if="modelValue === 'FINITE_HOURLY'" class="route-schedule-strategy-editor__legacy">
-      <CapacitySourceTag value="FINITE_HOURLY" />
-      <span>历史策略仅展示，保存前请选择新策略。</span>
-    </div>
-
-    <div v-if="activeMode === 'MANUAL_OVERRIDE'" class="route-schedule-strategy-editor__field">
+    <div class="route-schedule-strategy-editor__field">
       <span>产能覆盖</span>
       <el-input-number
         :model-value="hourlyCapacity"
@@ -29,30 +14,6 @@
         @update:model-value="(value) => emit('update:hourlyCapacity', value as number | undefined)"
       />
       <span class="route-schedule-strategy-editor__unit">产能/h</span>
-    </div>
-
-    <div v-else-if="activeMode === 'INFINITE_FORMULA'" class="route-schedule-strategy-editor__formula">
-      <el-input-number
-        :model-value="infiniteDurationQuantityFactor"
-        :disabled="disabled"
-        :min="0.000001"
-        :precision="2"
-        :step="0.01"
-        controls-position="right"
-        size="small"
-        placeholder="数量系数"
-        @update:model-value="(value) => emit('update:infiniteDurationQuantityFactor', value as number | undefined)"
-      />
-      <el-input-number
-        :model-value="infiniteDurationBaseMinutes"
-        :disabled="disabled"
-        :min="0"
-        :precision="0"
-        controls-position="right"
-        size="small"
-        placeholder="基础分钟"
-        @update:model-value="(value) => emit('update:infiniteDurationBaseMinutes', value as number | undefined)"
-      />
     </div>
 
     <div class="route-schedule-strategy-editor__calendar">
@@ -83,7 +44,6 @@
       @loaded="preview = $event"
     />
     <CapacityDiffHint
-      v-if="activeMode === 'MANUAL_OVERRIDE'"
       :manual-hourly-capacity="hourlyCapacity"
       :resource-hourly-capacity="preview?.resourceCapacityHourly"
     />
@@ -91,10 +51,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import type { ProRouteResourceCapacityPreviewVO, ProRouteScheduleConfigVO } from '@/api/mes/pro/route'
 import CapacityDiffHint from './CapacityDiffHint.vue'
-import CapacitySourceTag from './CapacitySourceTag.vue'
 import RouteResourceCapacityPreview from './RouteResourceCapacityPreview.vue'
 
 type CapacityMode = ProRouteScheduleConfigVO['capacityMode']
@@ -120,7 +79,6 @@ const emit = defineEmits<{
 }>()
 
 const preview = ref<ProRouteResourceCapacityPreviewVO | null>(null)
-const activeMode = computed(() => (props.modelValue === 'FINITE_HOURLY' ? 'MANUAL_OVERRIDE' : props.modelValue || 'RESOURCE_CALCULATED'))
 
 const handleNightShiftChange = (value: string | number | boolean) => {
   const enabled = Boolean(value)

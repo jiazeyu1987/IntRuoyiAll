@@ -99,6 +99,12 @@ public class ProcessPoolTimelineEventRespVO {
     @Schema(description = "生产工单名称", example = "生产工单")
     private String workOrderName;
 
+    @Schema(description = "生产工单是否正在不合格评审中")
+    private Boolean nonconformanceReviewPending;
+
+    @Schema(description = "生产工单是否临时冻结")
+    private Boolean temporaryFrozen;
+
     @Schema(description = "产品编号", example = "91001")
     private Long productId;
 
@@ -152,6 +158,12 @@ public class ProcessPoolTimelineEventRespVO {
 
     @Schema(description = "完成数量")
     private BigDecimal outputQuantity;
+
+    @Schema(description = "当前生产工单总量")
+    private BigDecimal workOrderQuantity;
+
+    @Schema(description = "当前工单当前工序的有效报工分配累计数量")
+    private BigDecimal processReportedQuantity;
 
     @Schema(description = "损耗数量")
     private BigDecimal lossQuantity;

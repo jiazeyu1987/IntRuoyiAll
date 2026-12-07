@@ -13,8 +13,8 @@ const useTableSource = fs.readFileSync(useTablePath, 'utf8')
 
 assert.match(
   paginationSource,
-  /const\s+DEFAULT_PAGE_SIZE\s*=\s*20/,
-  'Pagination must define 20 as the global default page size.'
+  /defaultPageSize:\s*\{\s*type:\s*Number,\s*default:\s*20/,
+  'Pagination must use 20 by default and accept the standard list context default.'
 )
 
 assert.match(
@@ -91,8 +91,8 @@ assert.match(
 
 assert.match(
   paginationSource,
-  /const\s+nextPageSize\s*=\s*readRememberedPageSize\(\)\s*\?\?\s*DEFAULT_PAGE_SIZE/,
-  'Pagination must resolve page size from remembered value first, then default to 20.'
+  /const\s+nextPageSize\s*=\s*readRememberedPageSize\(\)\s*\?\?\s*props\.defaultPageSize/,
+  'Pagination must resolve page size from remembered value first, then the context default.'
 )
 
 assert.match(
@@ -126,8 +126,8 @@ assert.match(
 
 assert.match(
   unifiedListTemplateSource,
-  /<Pagination[\s\S]*:storage-key="tableKey"/,
-  'UnifiedListTemplate must pass its stable tableKey to Pagination for per-list page size memory.'
+  /<Pagination[\s\S]*:storage-key="`\$\{tableKey\}:\$\{isDialogList \? 'dialog' : 'page'\}`"/,
+  'UnifiedListTemplate must isolate remembered page sizes between dialogs and pages.'
 )
 
 assert.match(

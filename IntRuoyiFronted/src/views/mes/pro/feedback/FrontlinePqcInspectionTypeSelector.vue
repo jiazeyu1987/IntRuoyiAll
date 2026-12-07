@@ -5,7 +5,10 @@
         v-for="tab in tabs"
         :key="tab.ruleKey"
         class="pqc-inspection-selector__type"
-        :class="{ 'is-patrol': tab.type === 'PATROL' && (!grouped || patrolRounds.length > 1) }"
+        :class="{
+          'is-patrol': tab.type === 'PATROL' && (!grouped || patrolRounds.length > 1),
+          'is-complete': tab.totalCount > 0 && tab.submittedCount === tab.totalCount
+        }"
       >
         <button
           type="button"
@@ -195,13 +198,11 @@ onBeforeUnmount(() => patrolDialog.value?.close())
   &.is-patrol {
     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
     > button:first-child {
-      border-radius: 18px 0 0 18px;
+      border-radius: 12px 0 0 12px;
     }
     > .pqc-inspection-selector__add {
       border-left: 0;
-      border-radius: 0 18px 18px 0;
-      font-size: 36px;
-      font-weight: 900;
+      border-radius: 0 12px 12px 0;
       padding: 8px 0;
     }
   }
@@ -246,6 +247,40 @@ onBeforeUnmount(() => patrolDialog.value?.close())
   margin-left: 6px;
   font-size: 0.65em;
   white-space: nowrap;
+}
+.pqc-inspection-selector__types button {
+  min-height: 56px;
+  padding: 8px 16px;
+  border: 1px solid #e2b341;
+  border-radius: 12px;
+  background: #fff3bf;
+  color: #805b10;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+
+  &.active {
+    border-color: #e2b341;
+    background: #fff3bf;
+    color: #805b10;
+    box-shadow: inset 0 0 0 2px currentColor;
+  }
+
+  strong, .pqc-inspection-selector__count {
+    font-size: inherit;
+    font-weight: inherit;
+    line-height: inherit;
+  }
+
+  strong {
+    overflow-wrap: anywhere;
+  }
+}
+.pqc-inspection-selector__type.is-complete > button {
+  border-color: #b4d9c8;
+  background: #e1f2e9;
+  color: #156447;
 }
 .pqc-inspection-selector__dialog {
   margin: auto;
@@ -415,7 +450,7 @@ onBeforeUnmount(() => patrolDialog.value?.close())
   .pqc-inspection-selector__types button {
     padding-inline: 6px;
     strong {
-      font-size: 26px;
+      font-size: inherit;
     }
     span {
       font-size: 12px;

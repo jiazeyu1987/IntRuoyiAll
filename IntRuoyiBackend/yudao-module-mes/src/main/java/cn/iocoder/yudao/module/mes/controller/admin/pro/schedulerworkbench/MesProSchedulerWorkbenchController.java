@@ -85,7 +85,7 @@ public class MesProSchedulerWorkbenchController {
 
     @GetMapping("/policy-settings")
     @Operation(summary = "获得排产员工作台策略设置")
-    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query') or @ss.hasPermission('mes:pro-auto-schedule:replan')")
     public CommonResult<MesProSchedulerWorkbenchPolicySettingsRespVO> getPolicySettings() {
         return success(schedulerWorkbenchService.getPolicySettings());
     }

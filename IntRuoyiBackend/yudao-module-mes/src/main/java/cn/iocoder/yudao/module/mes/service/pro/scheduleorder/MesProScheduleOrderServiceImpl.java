@@ -1870,36 +1870,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         if (process == null || !Objects.equals(process.getScheduleOrderId(), order.getId())) {
             throw exception0(PRO_SCHEDULE_ORDER_ROUTE_PROCESS_REQUIRED.getCode(), "排产工序不属于当前工单");
         }
-        if (!CAPACITY_SOURCE_MANUAL_OVERRIDE.equals(process.getCapacitySource())) {
-            throw exception0(PRO_SCHEDULE_ORDER_RESOURCE_CAPACITY_REQUIRED.getCode(), "当前工序没有手工产能覆盖");
-        }
-        MesProRouteProcessDO routeProcess = routeProcessService.resolveFrozenRouteProcess(
-                process.getRouteProcessId(), order.getRouteId(), process.getProcessId());
-        MesProRouteScheduleConfigDO config = requireRouteScheduleConfig(
-                resolveRouteVersionId(process, order), routeProcess.getId(), routeProcess.getProcessId());
-        if (!isResourceCalculated(config)) {
-            throw exception0(PRO_SCHEDULE_ORDER_RESOURCE_CAPACITY_REQUIRED.getCode(),
-                    "该工序所用路线版本不是资源计算策略，不能以清除单据覆盖修改路线策略");
-        }
-        ResourceSnapshotContext context = buildResourceSnapshotContext(List.of(routeProcess), true, true);
-        validateResourceCalculatedSnapshots(List.of(routeProcess), Map.of(routeProcess.getId(), config), context);
-        ResourceSnapshot snapshot = applyScheduleConfig(context.snapshotByRouteProcessId.get(routeProcess.getId()), config);
-        requirePositiveHourlyCapacity(snapshot.hourlyCapacityTotal, routeProcess.getId());
-        requirePositiveShiftCapacity(snapshot.shiftCapacityTotal, routeProcess.getId());
-        MesProScheduleOrderProcessDO update = new MesProScheduleOrderProcessDO();
-        update.setId(process.getId());
-        update.setRouteScheduleConfigId(config.getId());
-        update.setCapacityMode(MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode());
-        update.setCapacitySource(snapshot.capacitySource);
-        update.setHourlyCapacityTotal(snapshot.hourlyCapacityTotal);
-        update.setShiftHours(snapshot.shiftHours);
-        update.setShiftCapacityTotal(snapshot.shiftCapacityTotal);
-        update.setResourceSnapshotJson(JsonUtils.toJsonString(snapshot.payload));
-        if (scheduleOrderProcessMapper.updateById(update) != 1) {
-            throw new IllegalStateException("恢复资源计算失败：工序快照未更新");
-        }
-        insertOperationLog(order, Map.of("beforeProcess", process, "afterProcess", update,
-                "requiresReplan", true), "PROCESS_CAPACITY_RESET", reqVO.getReason());
+        throw exception0(PRO_SCHEDULE_ORDER_RESOURCE_CAPACITY_REQUIRED.getCode(),
+                "排产已统一使用产能覆盖，请在排产员工作台修改班次产能");
     }
 
     @Override
@@ -2032,7 +2004,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private BigDecimal normalizePositiveShiftHours(BigDecimal shiftHours) {
         BigDecimal normalized = normalizeQuantity(shiftHours);
         if (normalized.compareTo(BigDecimal.ZERO) <= 0) {
-            throw exception(PRO_SCHEDULE_ORDER_RESOURCE_CAPACITY_REQUIRED, null);
+            throw exception(PRO_SCHEDULE_ORDER_RESOURCE_CAPACITY_REQUIRED, (Object) null);
         }
         return normalized;
     }
@@ -2046,12 +2018,12 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     }
 
     private BigDecimal resolveExistingWorkbenchHourlyCapacityOverride(MesProScheduleOrderProcessDO process) {
-        if (process == null
-                || !CAPACITY_SOURCE_MANUAL_OVERRIDE.equals(process.getCapacitySource())
-                || !MesProScheduleCapacityModeEnum.isManualOverrideLike(process.getCapacityMode())) {
+        if (process == null) {
             return null;
         }
-        return requirePositiveHourlyCapacity(process.getHourlyCapacityTotal(), process.getRouteProcessId());
+        BigDecimal shiftCapacity = requirePositiveShiftCapacity(process.getShiftCapacityTotal(), process.getRouteProcessId());
+        BigDecimal shiftHours = normalizePositiveShiftHours(process.getShiftHours());
+        return shiftCapacity.divide(shiftHours, 8, RoundingMode.HALF_UP);
     }
 
     private boolean matchesAndNormalizeCurrentRouteProcess(MesProScheduleOrderProcessDO process,
@@ -2310,7 +2282,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private String resolveCurrentRouteProcessResourceStatus(MesProRouteScheduleConfigDO routeConfig,
                                                             ResourceSnapshot capacitySnapshot) {
         if (CAPACITY_SOURCE_MANUAL_OVERRIDE.equals(capacitySnapshot.capacitySource())) {
-            return RESOURCE_STATUS_NORMAL;
+            return capacitySnapshot.resourceStatus();
         }
         if (!isResourceCalculated(routeConfig)) {
             return RESOURCE_STATUS_NORMAL;
@@ -2321,7 +2293,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private String resolveCurrentRouteProcessResourceStatusReason(MesProRouteScheduleConfigDO routeConfig,
                                                                   ResourceSnapshot capacitySnapshot) {
         if (CAPACITY_SOURCE_MANUAL_OVERRIDE.equals(capacitySnapshot.capacitySource())) {
-            return RESOURCE_REASON_NORMAL;
+            return capacitySnapshot.resourceStatusReason();
         }
         if (!isResourceCalculated(routeConfig)) {
             return RESOURCE_REASON_NORMAL;
@@ -2335,45 +2307,46 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         if (CollUtil.isEmpty(processRows)) {
             return routeCapacitySnapshot;
         }
-        BigDecimal hourlyCapacity = null;
+        BigDecimal hourlyCapacity = BigDecimal.ZERO;
         BigDecimal shiftHours = null;
         BigDecimal shiftCapacity = null;
+        String issue = null;
         for (MesProScheduleOrderProcessDO process : processRows) {
-            if (!CAPACITY_SOURCE_MANUAL_OVERRIDE.equals(process.getCapacitySource())
-                    || !MesProScheduleCapacityModeEnum.isManualOverrideLike(process.getCapacityMode())) {
-                return routeCapacitySnapshot;
+            BigDecimal currentShiftHours = normalizeQuantity(process.getShiftHours());
+            BigDecimal currentShiftCapacity = normalizeQuantity(process.getShiftCapacityTotal());
+            if (currentShiftHours.signum() <= 0 || currentShiftCapacity.signum() <= 0) {
+                hourlyCapacity = BigDecimal.ZERO;
+                shiftHours = currentShiftHours;
+                shiftCapacity = currentShiftCapacity;
+                issue = "请设置大于 0 的班次产能和班次时长";
+                break;
             }
-            BigDecimal currentHourlyCapacity = requirePositiveHourlyCapacity(
-                    process.getHourlyCapacityTotal(), process.getRouteProcessId());
-            BigDecimal currentShiftHours = normalizePositiveShiftHours(process.getShiftHours());
-            BigDecimal currentShiftCapacity = requirePositiveShiftCapacity(
-                    process.getShiftCapacityTotal(), process.getRouteProcessId());
-            if (hourlyCapacity != null && hourlyCapacity.compareTo(currentHourlyCapacity) != 0) {
-                return routeCapacitySnapshot;
-            }
-            if (shiftHours != null && shiftHours.compareTo(currentShiftHours) != 0) {
-                return routeCapacitySnapshot;
-            }
-            if (shiftCapacity != null && shiftCapacity.compareTo(currentShiftCapacity) != 0) {
-                return routeCapacitySnapshot;
+            BigDecimal currentHourlyCapacity = currentShiftCapacity.divide(currentShiftHours, 8, RoundingMode.HALF_UP);
+            if (shiftHours != null && (shiftHours.compareTo(currentShiftHours) != 0
+                    || shiftCapacity.compareTo(currentShiftCapacity) != 0)) {
+                hourlyCapacity = BigDecimal.ZERO;
+                shiftCapacity = BigDecimal.ZERO;
+                issue = "当前工序的班次产能不一致，请重新设置";
+                break;
             }
             hourlyCapacity = currentHourlyCapacity;
             shiftHours = currentShiftHours;
             shiftCapacity = currentShiftCapacity;
         }
-        if (hourlyCapacity == null || shiftHours == null || shiftCapacity == null) {
-            return routeCapacitySnapshot;
-        }
+        String status = issue == null ? RESOURCE_STATUS_NORMAL : RESOURCE_STATUS_CAPACITY_MISSING;
+        String reason = issue == null ? RESOURCE_REASON_NORMAL : issue;
         Map<String, Object> payload = new LinkedHashMap<>(routeCapacitySnapshot.payload());
         payload.put("capacityMode", MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode());
         payload.put("capacitySource", CAPACITY_SOURCE_MANUAL_OVERRIDE);
         payload.put("hourlyCapacityTotal", hourlyCapacity);
         payload.put("shiftHours", shiftHours);
         payload.put("shiftCapacityTotal", shiftCapacity);
-        payload.put("resourceStatus", RESOURCE_STATUS_NORMAL);
-        payload.put("resourceStatusReason", RESOURCE_REASON_NORMAL);
+        payload.put("resourceStatus", status);
+        payload.put("resourceStatusReason", reason);
+        payload.remove("infiniteDurationQuantityFactor");
+        payload.remove("infiniteDurationBaseMinutes");
         return new ResourceSnapshot(CAPACITY_SOURCE_MANUAL_OVERRIDE, hourlyCapacity, shiftHours, shiftCapacity,
-                RESOURCE_STATUS_NORMAL, RESOURCE_REASON_NORMAL, payload);
+                status, reason, payload);
     }
 
     private BigDecimal sumProcessQuantity(List<MesProScheduleOrderProcessDO> processes,
@@ -3017,6 +2990,10 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .multiply(productionQuantityFactor)
                 .setScale(6, RoundingMode.HALF_UP);
         ResourceSnapshot configuredSnapshot = applyScheduleConfig(resourceSnapshot, scheduleConfig);
+        configuredSnapshot.payload.put("capacityMode", MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode());
+        configuredSnapshot.payload.put("capacitySource", CAPACITY_SOURCE_MANUAL_OVERRIDE);
+        configuredSnapshot.payload.remove("infiniteDurationQuantityFactor");
+        configuredSnapshot.payload.remove("infiniteDurationBaseMinutes");
         configuredSnapshot.payload.put("productionQuantityFactor", productionQuantityFactor);
         configuredSnapshot.payload.put("plannedQuantity", quantity);
         return MesProScheduleOrderProcessDO.builder()
@@ -3032,11 +3009,11 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .processName(process == null ? null : process.getName())
                 .sort(routeProcess.getSort())
                 .enabled(processEnabled)
-                .capacitySource(configuredSnapshot.capacitySource)
-                .capacityMode(scheduleConfig.getCapacityMode())
+                .capacitySource(CAPACITY_SOURCE_MANUAL_OVERRIDE)
+                .capacityMode(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode())
                 .hourlyCapacityTotal(configuredSnapshot.hourlyCapacityTotal)
-                .infiniteDurationQuantityFactor(scheduleConfig.getInfiniteDurationQuantityFactor())
-                .infiniteDurationBaseMinutes(scheduleConfig.getInfiniteDurationBaseMinutes())
+                .infiniteDurationQuantityFactor(null)
+                .infiniteDurationBaseMinutes(null)
                 .shiftHours(configuredSnapshot.shiftHours)
                 .shiftCapacityTotal(configuredSnapshot.shiftCapacityTotal)
                 .productionQuantityFactor(productionQuantityFactor)

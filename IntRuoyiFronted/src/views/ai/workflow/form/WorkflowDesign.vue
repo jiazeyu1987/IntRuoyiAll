@@ -63,6 +63,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { useTestMode } from '@/store/modules/testMode'
 import ReadableData from '@/components/BusinessData/ReadableData.vue'
 
@@ -122,7 +123,7 @@ const goRun = async () => {
       try {
         convertedParams[paramKey] = convertParamValue(value, dataType)
       } catch (e: any) {
-        throw new Error(`参数 ${paramKey} 转换失败: ${e.message}`)
+        throw new Error(`参数 ${paramKey} 转换失败: ${toChineseErrorMessage(e.message)}`)
       }
     }
 
@@ -134,7 +135,9 @@ const goRun = async () => {
     const response = await WorkflowApi.testWorkflow(data)
     testResult.value = response
   } catch (err: any) {
-    error.value = err.response?.data?.message || '运行失败，请检查参数和网络连接'
+    error.value = toChineseErrorMessage(
+      err.response?.data?.message || err.message || '运行失败，请检查参数和网络连接'
+    )
   } finally {
     loading.value = false
   }
@@ -216,8 +219,8 @@ const convertParamValue = (value: string, dataType: string) => {
     case 'Array':
       try {
         return JSON.parse(value)
-      } catch (e: any) {
-        throw new Error(`JSON格式错误: ${e.message}`)
+      } catch {
+        throw new Error('JSON 格式错误，请检查括号、引号、逗号及字段格式')
       }
     default:
       throw new Error(`不支持的类型: ${dataType}`)

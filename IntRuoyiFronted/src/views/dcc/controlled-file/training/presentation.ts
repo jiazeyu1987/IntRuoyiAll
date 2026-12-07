@@ -1,3 +1,4 @@
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import type { TrainingExecutionRowVO, TrainingTaskProgressVO } from '@/api/dcc/controlledFile/training'
 import type { UserVO } from '@/api/system/user'
 import { formatDccSimpleUserLabel } from '../shared/utils'
@@ -102,10 +103,10 @@ export const buildDepartmentNames = (
 
 export const resolveTrainingPageErrorMessage = (error: unknown, fallback: string) => {
   if (error instanceof Error && error.message && error.message !== 'error') {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error && error !== 'error') {
-    return error
+    return toChineseErrorMessage(error)
   }
   return fallback
 }

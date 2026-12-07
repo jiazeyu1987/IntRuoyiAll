@@ -140,6 +140,9 @@ public interface MesProWorkOrderService {
      */
     void cancelWorkOrder(Long id);
 
+    /** Cancel an explicitly voided ERP order, including an ERP-finished local snapshot. */
+    void cancelWorkOrderFromErp(Long id);
+
     /**
      * 累加工单的已生产数量
      *

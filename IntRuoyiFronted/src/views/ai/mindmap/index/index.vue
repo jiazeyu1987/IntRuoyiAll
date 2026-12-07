@@ -19,6 +19,7 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import Left from './components/Left.vue'
 import Right from './components/Right.vue'
 import { AiMindMapApi, AiMindMapGenerateReqVO } from '@/api/ai/mindmap'
@@ -64,7 +65,7 @@ const submit = (data: AiMindMapGenerateReqVO) => {
     onMessage: async (res) => {
       const { code, data, msg } = JSON.parse(res.data)
       if (code !== 0) {
-        message.alert(`生成思维导图异常! ${msg}`)
+        message.alert(`生成思维导图失败：${toChineseErrorMessage(msg ?? code, code)}`)
         stopStream()
         return
       }

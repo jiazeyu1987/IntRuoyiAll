@@ -13,6 +13,7 @@ function context(api = {}) {
   }).outputText
   const module = { exports: {} }
   new Function('require', 'module', 'exports', code)(name => {
+    if (name === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')()
     assert.equal(name, '@/api/mes/pro/feedback')
     return { ProFeedbackApi: api }
   }, module, module.exports)

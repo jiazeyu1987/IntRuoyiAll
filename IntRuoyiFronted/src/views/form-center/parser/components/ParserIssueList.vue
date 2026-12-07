@@ -3,7 +3,7 @@
     <h3>待修正问题（{{ issues.length }}）</h3>
     <p v-if="!issues.length">检查通过，可以确认发布。</p>
     <div v-for="(issue, index) in issues" :key="issueKey ? issueKey(issue) : index" class="parser-issue">
-      <span>{{ issue.message }}</span>
+      <span>{{ toChineseErrorMessage(issue.message) }}</span>
       <slot name="action" :issue="issue" :index="index">
         <el-button
           v-if="issue.locatable !== false"
@@ -18,6 +18,7 @@
   </section>
 </template>
 <script setup lang="ts" generic="T extends { message: string; locatable?: boolean }">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 defineProps<{ issues: T[]; disabled?: boolean; issueKey?: (issue: T) => string }>()
 const emit = defineEmits<{ locate: [index: number] }>()
 </script>

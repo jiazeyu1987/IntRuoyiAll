@@ -170,7 +170,7 @@
           </el-descriptions-item>
           <el-descriptions-item label="发生时间">{{ formatEdhrDateTime(detail.occurredAt) }}</el-descriptions-item>
           <el-descriptions-item label="失败码">{{ detail.failureCode || '--' }}</el-descriptions-item>
-          <el-descriptions-item label="失败说明">{{ detail.failureMessage || '--' }}</el-descriptions-item>
+          <el-descriptions-item label="失败说明">{{ detail.failureMessage ? toChineseErrorMessage(detail.failureMessage) : '--' }}</el-descriptions-item>
         </el-descriptions>
 
         <el-collapse
@@ -204,6 +204,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import ReadableData from '@/components/BusinessData/ReadableData.vue'
 import {
   EdhrOperationAuditApi,
@@ -263,8 +264,8 @@ const queryParams = reactive({
 
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   const responseMessage = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
-  if (typeof responseMessage === 'string' && responseMessage.trim()) return responseMessage
-  if (error instanceof Error && error.message.trim()) return error.message
+  if (typeof responseMessage === 'string' && responseMessage.trim()) return toChineseErrorMessage(responseMessage)
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
   return fallback
 }
 

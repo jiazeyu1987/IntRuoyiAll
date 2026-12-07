@@ -365,6 +365,8 @@ class MesFrontlinePqcSubmissionConcurrencyTest {
                      eventService, recordMapper, signatureService,
                      mock(MesProEdhrNonconformanceReviewService.class),
                      gxpAuditService);
+            org.springframework.test.util.ReflectionTestUtils.setField(service, "roundReleaseStateService",
+                    mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationReleaseStateService.class));
             var handoff = mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService.class);
             org.mockito.Mockito.doAnswer(ignored -> {
                 lockRow("active_order", ACTIVE_ORDER_ID);
@@ -564,7 +566,7 @@ class MesFrontlinePqcSubmissionConcurrencyTest {
                     .routeId(ROUTE_ID).routeVersionId(ROUTE_VERSION_ID).dccProjectCodeId(DCC_PROJECT_ID)
                     .qaRegulationId(REGULATION_ID).qaRegulationVersionId(REGULATION_VERSION_ID)
                     .pqcQaSourceVersionIdsJson("[" + REGULATION_VERSION_ID + "]")
-                    .activeStatus("ACTIVE").build();
+                    .activeStatus("ACTIVE").businessStatus("ACTIVE").build();
         }
 
         private static MesProcessPoolActiveOrderProcessSnapshotDO processSnapshot() {

@@ -31,7 +31,12 @@ public class MesEmployeeSignatureAuthenticationService implements SignatureAuthe
     @Override public String identityDomain() { return "MES_EMPLOYEE_PROFILE"; }
     @Override @Transactional(propagation=Propagation.MANDATORY)
     public String credentialType(Long actorId) {
-        return SignatureCredentialPolicy.requireType(locked(TenantContextHolder.getRequiredTenantId(),actorId).getSignatureCredentialType());
+        var row = locked(TenantContextHolder.getRequiredTenantId(), actorId);
+        var rejection = eligibility(row, LocalDateTime.ofInstant(clock.instant(), ZONE));
+        if ("IDENTITY_DISABLED".equals(rejection)) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(
+                cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.ESIGN_IDENTITY_DISABLED);
+        if (rejection != null) throw new IllegalStateException(rejection);
+        return SignatureCredentialPolicy.requireType(row.getSignatureCredentialType());
     }
     @Override @Transactional(propagation=Propagation.REQUIRES_NEW,rollbackFor=Exception.class)
     public SignatureAuthenticationOutcome authenticate(SignatureAuthenticationRequest request) {

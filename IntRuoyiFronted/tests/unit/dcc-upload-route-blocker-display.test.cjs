@@ -21,6 +21,7 @@ const readiness = findReadiness(descriptor.template.ast)
 assert.ok(readiness, 'the production upload readiness region must exist')
 const source = `<template>${readiness.loc.source}</template><script setup>
 const values = __values
+const toChineseErrorMessage = __toChineseErrorMessage
 const routeReadiness = values.routeReadiness
 const routeReadinessError = values.routeReadinessError
 const routeReadinessLoading = values.routeReadinessLoading
@@ -37,7 +38,8 @@ function render(values) {
   } }).outputText, { exports, require: id => {
     assert.equal(id, 'vue')
     return vue
-  }, __values: { routeReadinessLoading: false, routeReadinessError: '', uploadApprovers: {}, uploadApproverError: '', approvalUsersLoading: false, ...values } })
+  }, __toChineseErrorMessage: require('../helpers/load-chinese-errors.cjs')().toChineseErrorMessage,
+  __values: { routeReadinessLoading: false, routeReadinessError: '', uploadApprovers: {}, uploadApproverError: '', approvalUsersLoading: false, ...values } })
   const renderer = vue.createRenderer({
     createElement: type => ({ type, children: [], props: {}, parent: null }),
     createText: text => ({ text, parent: null }), createComment: text => ({ comment: text, parent: null }),

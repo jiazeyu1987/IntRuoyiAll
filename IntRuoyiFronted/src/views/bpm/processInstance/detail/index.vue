@@ -165,6 +165,8 @@
   <PrintDialog ref="printRef" />
 </template>
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { formatBusinessDateTime } from '@/utils/businessTime'
 import { DICT_TYPE } from '@/utils/dict'
 import { BpmModelFormType } from '@/utils/constants'
@@ -336,10 +338,10 @@ const resetDccApprovalFileSummary = () => {
 
 const resolveDccApprovalFileError = (error: unknown) => {
   if (error instanceof Error && error.message && error.message !== 'error') {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error && error !== 'error') {
-    return error
+    return toChineseErrorMessage(error)
   }
   return '受控文件审核内容加载失败，请联系文控管理员。'
 }

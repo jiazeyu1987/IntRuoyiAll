@@ -17,6 +17,20 @@ function component(name) {
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const context = { exports: {}, require: name => {
     if (name === 'vue') return vue
+    if (name === '@/utils/errorMessage') {
+      const readModule = (file, resolve) => {
+        const output = ts.transpileModule(fs.readFileSync(path.join(frontend, file), 'utf8'),
+          { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+        const value = { exports: {}, require: resolve }
+        vm.runInNewContext(output, value)
+        return value.exports
+      }
+      const codes = readModule('src/config/axios/errorCode.ts', id => { throw new Error(id) })
+      return readModule('src/utils/errorMessage.ts', id => {
+        if (id === '../config/axios/errorCode') return codes
+        throw new Error(id)
+      })
+    }
     if (name === './distribution-facts') return factsModule()
     if (name === '@/utils/formatTime') {
       const compiled = ts.transpileModule(fs.readFileSync(path.join(frontend, 'src/utils/formatTime.ts'), 'utf8'),

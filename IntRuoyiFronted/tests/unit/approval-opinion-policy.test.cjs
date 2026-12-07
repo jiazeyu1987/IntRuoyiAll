@@ -28,6 +28,8 @@ function dccActions() {
   new Function('exports', 'require', ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText)(exports, name => {
+    if (name === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')()
+
     if (name.endsWith('/workflow')) {
       const transport = action => async (id, payload) => { sent.push({ action, payload }); return { controlledFileId: id } }
       return { approveControlledFileTask: transport('approve'), rejectControlledFileTask: transport('reject'),

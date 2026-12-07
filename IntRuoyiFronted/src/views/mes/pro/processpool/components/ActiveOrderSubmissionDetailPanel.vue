@@ -2715,7 +2715,7 @@ const formatActiveOrderOperationType = (fact: TeamLeaderActiveOrderOperationFact
     return operationName
   }
   throw new Error(
-    `ACTIVE_ORDER_OPERATION_LABEL_UNMAPPED: ${operationType || operationName || '<empty>'}`
+    `订单操作类型缺少中文名称：${operationType || operationName || '空值'}`
   )
 }
 

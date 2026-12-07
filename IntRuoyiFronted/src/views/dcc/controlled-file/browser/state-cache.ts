@@ -57,7 +57,7 @@ const normalizePositiveNumber = (value: unknown, fieldName: string) => {
   }
   const parsed = Number(value)
   if (!Number.isFinite(parsed) || parsed <= 0) {
-    throw new Error(`DCC browser cache field ${fieldName} must be a positive number.`)
+    throw new Error(`受控文件浏览缓存字段 ${fieldName} 必须为正数`)
   }
   return parsed
 }
@@ -68,7 +68,7 @@ const normalizePositiveIdText = (value: unknown, fieldName: string) => {
   }
   const normalized = parsePositiveRouteQueryId(value)
   if (!normalized) {
-    throw new Error(`DCC browser cache field ${fieldName} must be a positive integer id.`)
+    throw new Error(`受控文件浏览缓存字段 ${fieldName} 必须为正整数编号`)
   }
   return Number(normalized)
 }
@@ -78,13 +78,13 @@ const normalizePositiveIdTextList = (value: unknown, fieldName: string) => {
     return undefined
   }
   if (!Array.isArray(value)) {
-    throw new Error(`DCC browser cache field ${fieldName} must be an array.`)
+    throw new Error(`受控文件浏览缓存字段 ${fieldName} 必须为列表`)
   }
   const normalizedValues = new Set<string>()
   value.forEach((item) => {
     const normalized = parsePositiveRouteQueryId(item)
     if (!normalized) {
-      throw new Error(`DCC browser cache field ${fieldName} must only contain positive integer ids.`)
+      throw new Error(`受控文件浏览缓存字段 ${fieldName} 只能包含正整数编号`)
     }
     normalizedValues.add(normalized)
   })
@@ -96,7 +96,7 @@ const normalizeOptionalString = (value: unknown, fieldName: string) => {
     return undefined
   }
   if (typeof value !== 'string') {
-    throw new Error(`DCC browser cache field ${fieldName} must be a string.`)
+    throw new Error(`受控文件浏览缓存字段 ${fieldName} 必须为文本`)
   }
   const normalized = value.trim()
   return normalized || undefined
@@ -109,7 +109,7 @@ const normalizeScope = (value: unknown) => {
   if (value === 'current' || value === 'global') {
     return value
   }
-  throw new Error('DCC browser cache field scope must be current or global.')
+  throw new Error('受控文件浏览缓存的搜索范围必须为当前目录或全部目录')
 }
 
 const normalizeRememberedState = (value: unknown): DccBrowserRememberedState | undefined => {
@@ -117,7 +117,7 @@ const normalizeRememberedState = (value: unknown): DccBrowserRememberedState | u
     return undefined
   }
   if (typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('DCC browser remembered state must be an object.')
+    throw new Error('受控文件浏览的记忆状态格式错误')
   }
   const source = value as Record<string, unknown>
   return {
@@ -145,18 +145,18 @@ const normalizeMetadataCache = (value: unknown): DccBrowserMetadataCache | undef
     return undefined
   }
   if (typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('DCC browser metadata cache must be an object.')
+    throw new Error('受控文件浏览的基础数据缓存格式错误')
   }
   const source = value as DccBrowserMetadataCache
   if (source.categories !== undefined && !Array.isArray(source.categories)) {
-    throw new Error('DCC browser metadata categories must be an array.')
+    throw new Error('受控文件浏览的类别缓存必须为列表')
   }
   if (
     source.directoryChildrenByParentKey !== undefined &&
     (typeof source.directoryChildrenByParentKey !== 'object' ||
       Array.isArray(source.directoryChildrenByParentKey))
   ) {
-    throw new Error('DCC browser directory children cache must be an object.')
+    throw new Error('受控文件浏览的子目录缓存格式错误')
   }
   return {
     categories: source.categories,
@@ -191,7 +191,7 @@ const buildStorageKey = (prefix: string, context: DccBrowserCacheContext) =>
 
 const getLocalStorage = () => {
   if (typeof window === 'undefined' || !window.localStorage) {
-    throw new Error('Browser localStorage is unavailable.')
+    throw new Error('浏览器本地存储不可用，请检查浏览器权限')
   }
   return window.localStorage
 }

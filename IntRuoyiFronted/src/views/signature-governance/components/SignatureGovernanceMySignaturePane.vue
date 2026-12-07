@@ -110,6 +110,8 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import type { UploadFile } from 'element-plus'
 import SignatureCredentialSettings from './SignatureCredentialSettings.vue'
 import {
@@ -213,9 +215,9 @@ const formatSignatureImageDateTime = (value?: string | number | Date | null) => 
 
 const resolveSignatureImageErrorMessage = (error: unknown, defaultMessage: string) => {
   const responseMessage = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
-  if (typeof responseMessage === 'string' && responseMessage.trim()) return responseMessage
-  if (error instanceof Error && error.message.trim() && error.message !== 'error') return error.message
-  if (typeof error === 'string' && error.trim() && error !== 'error') return error
+  if (typeof responseMessage === 'string' && responseMessage.trim()) return toChineseErrorMessage(responseMessage)
+  if (error instanceof Error && error.message.trim() && error.message !== 'error') return toChineseErrorMessage(error.message)
+  if (typeof error === 'string' && error.trim() && error !== 'error') return toChineseErrorMessage(error)
   return defaultMessage
 }
 

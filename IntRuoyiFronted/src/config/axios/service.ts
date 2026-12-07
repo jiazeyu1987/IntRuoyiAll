@@ -1,4 +1,5 @@
 import { isServiceUnavailable } from '@/utils/serviceAvailability'
+import { localizeRequestError, toChineseErrorMessage } from '@/utils/errorMessage'
 import axios, { AxiosError, AxiosInstance, AxiosResponse, InternalAxiosRequestConfig } from 'axios'
 
 import { ElMessage, ElNotification } from 'element-plus'
@@ -72,7 +73,8 @@ type ApiError = Error & {
 }
 
 const createApiError = (message: string, code: number | string, data: any): ApiError => {
-  const error = new Error(message) as ApiError
+  const error = new Error(toChineseErrorMessage(message, code)) as ApiError & { originalMessage: string }
+  error.originalMessage = message
   const details = data?.data ?? data?.details ?? null
   error.code = code
   error.details = details
@@ -173,7 +175,7 @@ service.interceptors.response.use(
     const ignoreErrorMessage = config.ignoreErrorMessage === true
     if (!data) {
       // 返回“[HTTP]请求没有返回值”;
-      throw new Error()
+      throw new Error('服务器未返回响应内容，请联系管理员')
     }
 
     // 检查是否需要解密响应数据
@@ -187,7 +189,7 @@ service.interceptors.response.use(
         data = ApiEncrypt.decryptResponse(data)
       } catch (error) {
         console.error('响应数据解密失败:', error)
-        throw new Error('响应数据解密失败: ' + (error as Error).message)
+        throw new Error('响应数据解密失败，请联系管理员检查加密配置')
       }
     }
 
@@ -204,7 +206,15 @@ service.interceptors.response.use(
         }
         return response.data
       }
-      data = await new Response(response.data).json()
+      try {
+        data = await new Response(response.data).json()
+      } catch (cause) {
+        assertRequestContextCurrent(config)
+        throw Object.assign(new Error('服务返回的下载错误信息格式无效，请联系管理员检查'), {
+          cause,
+          response
+        })
+      }
       assertRequestContextCurrent(config)
     }
     const code = data.code ?? result_code
@@ -214,13 +224,14 @@ service.interceptors.response.use(
       assertRequestContextCurrent(config)
     }
     // 获取错误信息
-    const msg = data.msg || data.message || errorCode[code] || errorCode['default']
+    const rawMsg = data.msg || data.message || errorCode[code] || errorCode['default']
+    const msg = toChineseErrorMessage(String(rawMsg), code)
     if (ignoreMsgs.indexOf(msg) !== -1) {
       // 如果是忽略的错误码，直接返回 msg 异常
       return Promise.reject(msg)
     } else if (code === 401) {
       if (config.skipAuthRefreshReplay) {
-        return Promise.reject(createApiError(msg, code, data))
+        return Promise.reject(createApiError(String(rawMsg), code, data))
       }
       // 如果未认证，并且未进行刷新令牌，说明可能是访问令牌过期了
       if (!isRefreshToken) {
@@ -293,10 +304,10 @@ service.interceptors.response.use(
           ElMessage.error(msg || t('sys.api.errMsg500'))
         }
       }
-      return Promise.reject(createApiError(msg, code, data))
+      return Promise.reject(createApiError(String(rawMsg), code, data))
     } else if (code === 901) {
       if (!ignoreErrorMessage) ElMessage.error('当前为演示环境，不能保存、修改或删除资料。请联系管理员确认可操作的环境。')
-      return Promise.reject(createApiError(msg, code, data))
+      return Promise.reject(createApiError(String(rawMsg), code, data))
     } else if (code !== 0 && code !== 200) {
       if (msg === '无效的刷新令牌') {
         // hard coding：忽略这个提示，直接登出
@@ -311,7 +322,7 @@ service.interceptors.response.use(
           }
         }
       }
-      return Promise.reject(createApiError(msg, code, data))
+      return Promise.reject(createApiError(String(rawMsg), code, data))
     } else {
       return data
     }
@@ -323,20 +334,9 @@ service.interceptors.response.use(
     } else {
       console.log('err' + error) // for debug
     }
-    let { message } = error
-    const responseData = error.response?.data as { msg?: unknown } | undefined
-    const { t } = useI18n()
     const ignoreErrorMessage = (error.config as RequestCustomConfig | undefined)?.ignoreErrorMessage === true
-    if (typeof responseData?.msg === 'string' && responseData.msg.trim()) {
-      message = responseData.msg
-      error.message = message
-    } else if (message === 'Network Error') {
-      message = t('sys.api.errorMessage')
-    } else if (message.includes('timeout')) {
-      message = t('sys.api.apiTimeoutMessage')
-    } else if (message.includes('Request failed with status code')) {
-      message = t('sys.api.apiRequestFailed') + message.substr(message.length - 3)
-    }
+    localizeRequestError(error)
+    const { message } = error
     if (!ignoreErrorMessage) {
       ElMessage.error(message)
     }

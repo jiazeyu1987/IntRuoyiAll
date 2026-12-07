@@ -130,7 +130,8 @@
       :total="resolvedTotal"
       :page="resolvedPage"
       :limit="resolvedLimit"
-      :storage-key="tableKey"
+      :storage-key="`${tableKey}:${isDialogList ? 'dialog' : 'page'}`"
+      :default-page-size="defaultPageSize"
       :layout="paginationLayout"
       :disabled="serverFilter && (queryLoading || columnFilter.loading.value)"
       @update:page="updatePage"
@@ -141,7 +142,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, toRaw, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeMount, ref, toRaw, watch } from 'vue'
+import { dialogInjectionKey } from 'element-plus'
 import TableMultiFilter from '@/components/TableMultiFilter/index.vue'
 import ListFilterActions from '@/components/ListFilterActions/index.vue'
 import UserTableColumnSettings from '@/components/UserTableColumnSettings/index.vue'
@@ -297,9 +299,16 @@ const emit = defineEmits<{
   pagination: [payload: UnifiedListPaginationPayload]
 }>()
 
+// Element Plus 的弹框上下文经过 Teleport 后仍有效，也覆盖嵌套组件里的列表。
+const isDialogList = !!inject(dialogInjectionKey, undefined)
+const defaultPageSize = isDialogList ? 10 : 20
+
 // Local arrays are paged here; server lists keep their existing page/limit contract.
 const localPage = ref(1)
-const localLimit = ref(20)
+const localLimit = ref(defaultPageSize)
+onBeforeMount(() => {
+  if (props.limit !== defaultPageSize) emit('update:limit', defaultPageSize)
+})
 const columnFilteringEnabled = computed(
   () => props.serverFilter || props.filterRows !== undefined || !!props.loadFilterRows || props.rows !== undefined
 )
@@ -327,13 +336,16 @@ const columnFilter = useListColumnFilter(
   }
 )
 const localFilterActive = computed(() => !props.serverFilter && columnFilter.active.value)
-const localRowsEnabled = computed(() => !props.serverFilter && props.rows !== undefined)
+const localRowsEnabled = computed(() => !props.serverFilter && (
+  props.rows !== undefined || (props.filterRows !== undefined && props.total === 0)
+))
+const localRows = computed(() => props.rows ?? props.filterRows)
 const resolvedTotal = computed(() =>
   localFilterActive.value
     ? columnFilter.rows.value.length
     : !localRowsEnabled.value
       ? props.total
-      : props.rows!.length
+      : localRows.value!.length
 )
 const resolvedPage = computed(() =>
   localFilterActive.value || localRowsEnabled.value ? localPage.value : props.page
@@ -342,7 +354,7 @@ const resolvedLimit = computed(() =>
   localFilterActive.value || localRowsEnabled.value ? localLimit.value : props.limit
 )
 const pageRows = computed(() =>
-  (localFilterActive.value ? columnFilter.rows.value : localRowsEnabled.value ? props.rows : undefined)?.slice(
+  (localFilterActive.value ? columnFilter.rows.value : localRowsEnabled.value ? localRows.value : undefined)?.slice(
     (resolvedPage.value - 1) * resolvedLimit.value,
     resolvedPage.value * resolvedLimit.value
   )
@@ -373,13 +385,13 @@ watch(
   }
 )
 const resolveRows = <T,>(original: T[]): T[] =>
-  localFilterActive.value ? (pageRows.value as T[]) : original
+  localFilterActive.value || localRowsEnabled.value ? (pageRows.value as T[]) : original
 const updatePage = (page: number) => {
   if (localRowsEnabled.value || localFilterActive.value) localPage.value = page
   emit('update:page', page)
 }
 const updateLimit = (limit: number) => {
-  if (localRowsEnabled.value || localFilterActive.value) {
+  if (!props.serverFilter) {
     localLimit.value = limit
     localPage.value = 1
   }
@@ -394,10 +406,9 @@ watch(resolvedTotal, (total) => {
 })
 watch(
   () => props.rows,
-  (rows, previousRows) => {
+  (rows) => {
     if (!props.serverFilter && rows !== undefined) {
       localPage.value = 1
-      if (previousRows === undefined) localLimit.value = props.limit
     }
   }
 )
@@ -588,7 +599,6 @@ const handleStandardFilterQuery = async () => {
     await columnFilter.apply()
     if (props.serverFilter) return
     localPage.value = 1
-    localLimit.value = props.limit
     emit('update:page', 1)
     if (!columnFilter.active.value && props.loadFilterRows) emit('column-filter-reset')
     return
@@ -693,7 +703,6 @@ defineExpose({
     columnFilter.reset()
     publishedRows = undefined
     localPage.value = 1
-    localLimit.value = props.limit
   }
 })
 </script>

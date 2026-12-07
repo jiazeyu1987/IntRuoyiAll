@@ -94,6 +94,7 @@ import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrWork
 public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService {
     @Resource private MesEdhrTaskDeadlineService taskDeadlineService;
     @Resource private MesMarketReleaseAccess marketReleaseAccess;
+    @Resource private MesEdhrRecordChangeWorkGuard recordChangeWorkGuard;
 
     @Resource private MesDeviationAdministratorService administratorService;
 
@@ -482,12 +483,34 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
         }
         var order = workOrderMapper.selectByIdForUpdate(batch.getWorkOrderId());
         if (order == null || !Objects.equals(order.getTenantId(), batch.getTenantId())
-                || !cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum.CONFIRMED.getStatus().equals(order.getStatus())) {
+                || !isRecordWorkOrderStatus(order.getStatus())) {
             throw exception(PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID, "生产工单已关闭，禁止写入");
         }
+        boolean released = isRecordReleased(order, batch.getId());
+        if (released
+                && !(Integer.valueOf(70).equals(batch.getStatus())
+                && "RECORD_CHANGE".equals(workTask.getBusinessScopeType()))) {
+            throw exception(PRO_BATCH_RECORD_EXECUTION_WRITE_TASK_INVALID, "生产工单已放行，须经正式批次重开及记录变更批准后修改");
+        }
+        if ("RECORD_CHANGE".equals(workTask.getBusinessScopeType())) {
+            recordChangeWorkGuard.requireApproved(workTask.getBusinessScopeId(), batch.getId(),
+                    workTask.getSourceExecutionId(), executionId, released);
+        }
+        nonconformanceReviewService.ensureBatchNotFrozen(batch.getId(), "批记录草稿保存");
         nonconformanceReviewService.ensureWorkOrderNotFrozen(batch.getWorkOrderId(), "批记录草稿保存");
         validateProcessFormResponsibilityScopeSnapshot(workTask);
         return workTask;
+    }
+
+    private boolean isRecordReleased(cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO order, Long batchId) {
+        var transaction = releaseTransactionMapper.selectCurrentByBatchExecutionId(batchId);
+        return order.getReleasedAt() != null || order.getReleaseDecisionId() != null
+                || (transaction != null && MesProEdhrReleaseServiceImpl.STATUS_RELEASED.equals(transaction.getReleaseStatus()));
+    }
+    /** ERP 完工也会标记 FINISHED，不能据此推断批记录已经放行。 */
+    public static boolean isRecordWorkOrderStatus(Integer status) {
+        return cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum.CONFIRMED.getStatus().equals(status)
+                || cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum.FINISHED.getStatus().equals(status);
     }
 
     @Override
@@ -2090,10 +2113,7 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
             throw new IllegalArgumentException("记录变更与原执行记录身份不能为空");
         }
         var existing = workTaskMapper.selectActiveByBusinessScopeAndType("RECORD_CHANGE", changeEventId, TASK_TYPE_REWORK);
-        if (existing != null) {
-            if (!Objects.equals(existing.getExecutionId(), targetExecutionId)) throw new IllegalStateException("记录变更待办指向其它执行记录");
-            return existing;
-        }
+
         var history = workTaskMapper.selectList(new cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX<MesProEdhrWorkTaskDO>()
                 .eq(MesProEdhrWorkTaskDO::getExecutionId, sourceExecutionId)
                 .in(MesProEdhrWorkTaskDO::getTaskType, TASK_TYPE_FILL, TASK_TYPE_REWORK)
@@ -2106,13 +2126,25 @@ public class MesProEdhrWorkTaskServiceImpl implements MesProEdhrWorkTaskService 
             throw new IllegalStateException("原填写责任快照不完整，无法派发修改任务");
         }
         var batch = source.getBatchExecutionId() == null ? null : batchExecutionMapper.selectByIdForUpdate(source.getBatchExecutionId());
-        if (batch == null || !Objects.equals(batch.getWorkOrderId(), source.getWorkOrderId())
+        if (batch == null || !Objects.equals(batch.getTenantId(), TenantContextHolder.getRequiredTenantId())
+                || !Objects.equals(batch.getWorkOrderId(), source.getWorkOrderId())
                 || batch.getStatus() == null || !Set.of(0, 10, 20, 25, 70).contains(batch.getStatus())) {
             throw new IllegalStateException("原执行记录所属批次当前不可修改，请先完成批次重开或解除冻结");
         }
         var order = workOrderMapper.selectByIdForUpdate(batch.getWorkOrderId());
-        if (order == null || !cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum.CONFIRMED.getStatus().equals(order.getStatus())) {
+        if (order == null || !Objects.equals(order.getTenantId(), batch.getTenantId())
+                || !isRecordWorkOrderStatus(order.getStatus())) {
             throw new IllegalStateException("原生产工单已关闭，不能派发记录变更修改任务");
+        }
+        nonconformanceReviewService.ensureBatchNotFrozen(batch.getId(), "记录变更修改派单");
+        boolean released = isRecordReleased(order, batch.getId());
+        if (released && !Integer.valueOf(70).equals(batch.getStatus())) {
+            throw new IllegalStateException("已放行批次必须正式重开后才能派发记录变更任务");
+        }
+        recordChangeWorkGuard.requireApproved(changeEventId, batch.getId(), sourceExecutionId, targetExecutionId, released);
+        if (existing != null) {
+            if (!Objects.equals(existing.getExecutionId(), targetExecutionId)) throw new IllegalStateException("记录变更待办指向其它执行记录");
+            return existing;
         }
         nonconformanceReviewService.ensureWorkOrderNotFrozen(batch.getWorkOrderId(), "记录变更修改派单");
         validateProcessFormResponsibilityScopeSnapshot(source);

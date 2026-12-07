@@ -100,6 +100,8 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
 
     @MockitoBean private MesProEdhrNonconformanceReviewService nonconformanceReviewService;
     @MockitoBean private MesMarketReleaseAccess marketReleaseAccess;
+    @org.springframework.boot.test.mock.mockito.MockBean
+    private MesEdhrRecordChangeWorkGuard recordChangeWorkGuard;
     @Resource private cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper workOrders;
     @Resource private javax.sql.DataSource dataSource;
     @Resource
@@ -900,6 +902,32 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
         assertEquals(1, workTaskMapper.selectList().size());
     }
 
+    @Test
+    void finishedOrderCanFillButReleasedOrderCannot() {
+        var task = insertFillTask(2881L, 9881L, "finished-order-fill");
+        var order = workOrders.selectById(task.getWorkOrderId());
+        order.setStatus(2);
+        workOrders.updateById(order);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
+            assertEquals(task.getId(), workTaskService.validateWritableFillTaskForExecution(task.getId(), 2881L).getId());
+            var batch = batchExecutionMapper.selectById(task.getBatchExecutionId());
+            var rejected = releaseTransactionForBatch(3881L, batch).setReleaseStatus("REJECTED").setReleaseDecisionId(4881L);
+            releaseTransactionMapper.insert(rejected);
+            assertEquals(task.getId(), workTaskService.validateWritableFillTaskForExecution(task.getId(), 2881L).getId());
+            rejected.setReleaseStatus("WITHDRAWN");
+            releaseTransactionMapper.updateById(rejected);
+            assertEquals(task.getId(), workTaskService.validateWritableFillTaskForExecution(task.getId(), 2881L).getId());
+            rejected.setReleaseStatus("RELEASED");
+            releaseTransactionMapper.updateById(rejected);
+            assertThrows(ServiceException.class, () -> workTaskService.validateWritableFillTaskForExecution(task.getId(), 2881L));
+            rejected.setReleaseStatus("WITHDRAWN");
+            releaseTransactionMapper.updateById(rejected);
+            order.setReleasedAt(LocalDateTime.now());
+            workOrders.updateById(order);
+            assertThrows(ServiceException.class, () -> workTaskService.validateWritableFillTaskForExecution(task.getId(), 2881L));
+        }
+    }
     @Test
     void validateWritableFillTaskForExecution_allowsCandidatePoolMemberAndRejectsOutsider() {
         MesProEdhrWorkTaskDO fillTask = insertFillTask(2001L, 9101L, "candidate-fill")

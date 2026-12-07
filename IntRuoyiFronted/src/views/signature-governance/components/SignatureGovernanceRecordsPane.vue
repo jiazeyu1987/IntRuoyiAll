@@ -255,6 +255,8 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import SignatureRecordEvidenceDialog from './SignatureRecordEvidenceDialog.vue'
 import { recordRoles, signatureCommentSummary } from './signatureRecordDisplay'
 import { buildSignatureRecordQuery, type SignatureRecordFilters } from './signatureRecordQuery'
@@ -660,10 +662,10 @@ const setRecordActionLoading = (
 
 const resolvePdfPreviewErrorMessage = (error: unknown) => {
   if (error instanceof Error && error.message && error.message !== 'error') {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error && error !== 'error') {
-    return error
+    return toChineseErrorMessage(error)
   }
   return '电子签名 PDF 处理失败，请查看错误提示后重试。'
 }

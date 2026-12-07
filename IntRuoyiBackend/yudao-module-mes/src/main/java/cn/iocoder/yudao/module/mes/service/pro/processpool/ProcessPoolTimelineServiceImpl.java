@@ -72,6 +72,7 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
         list = enrichPqcSubmissionGroupRows(reqVO, list);
         fillFeedbackMaterialDetails(list);
         fillReportAllocations(list);
+        fillProductionOrderQuantities(list);
         return new PageResult<>(list, total);
     }
 
@@ -87,7 +88,21 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
         ProcessPoolTimelineDetailRespVO detail = toDetailRespVO(event);
         fillFeedbackMaterialDetails(List.of(detail));
         fillReportAllocations(List.of(detail));
+        fillProductionOrderQuantities(List.of(detail));
         return detail;
+    }
+
+    private void fillProductionOrderQuantities(List<? extends ProcessPoolTimelineEventRespVO> events) {
+        Map<Long, ProcessPoolTimelineEventRespVO> productionRows = events.stream()
+                .filter(row -> row.getReportManagementStatus() != null)
+                .collect(Collectors.toMap(ProcessPoolTimelineEventRespVO::getId, Function.identity()));
+        if (productionRows.isEmpty()) return;
+        for (ProcessPoolTimelineEventReadDO quantities : timelineReadMapper
+                .selectProductionOrderQuantitiesByEventIds(new ArrayList<>(productionRows.keySet()))) {
+            productionRows.get(quantities.getId())
+                    .setWorkOrderQuantity(quantities.getWorkOrderQuantity())
+                    .setProcessReportedQuantity(quantities.getProcessReportedQuantity());
+        }
     }
 
     private void prepareSubmitDateWindow(ProcessPoolTimelinePageReqVO reqVO) {
@@ -146,6 +161,8 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
                 .setWorkOrderId(event.getWorkOrderId())
                 .setWorkOrderCode(event.getWorkOrderCode())
                 .setWorkOrderName(event.getWorkOrderName())
+                .setNonconformanceReviewPending(event.getNonconformanceReviewPending())
+                .setTemporaryFrozen(event.getTemporaryFrozen())
                 .setProductId(event.getProductId())
                 .setProductCode(event.getProductCode())
                 .setProductName(event.getProductName())

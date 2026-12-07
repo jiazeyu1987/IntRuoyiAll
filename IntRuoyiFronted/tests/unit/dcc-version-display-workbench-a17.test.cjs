@@ -11,6 +11,8 @@ const compile = source => ts.transpileModule(source, { compilerOptions: { module
 const helper = {}; new Function('exports', compile(fs.readFileSync(path.join(directory, '../shared/version-display.ts'), 'utf8')))(helper)
 const presentation = {}
 new Function('exports', 'require', compile(fs.readFileSync(path.join(directory, 'presentation.ts'), 'utf8')))(presentation, name => {
+    if (name === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')()
+
   if (name === '../shared/version-display') return helper
   if (name === '../shared/lifecycle' || name === '../shared/handlingSummary' || name === '@/utils/formatTime') return {}
   throw Error(name)

@@ -5,6 +5,7 @@ import {
   UploadProgressEvent
 } from 'element-plus/es/components/upload/src/upload'
 import axios, { AxiosProgressEvent } from 'axios'
+import { localizeRequestError } from '@/utils/errorMessage'
 
 /**
  * 获得上传 URL
@@ -52,7 +53,7 @@ export const useUpload = (directory?: string) => {
           'Content-Type': options.file.type || 'application/octet-stream'
         },
         onUploadProgress: uploadProgressHandler
-      })
+      }).catch((error) => { throw localizeRequestError(error) })
       assertCurrentContext()
       // 元数据登记成功后才允许表单使用该文件。
       await FileApi.createFile(

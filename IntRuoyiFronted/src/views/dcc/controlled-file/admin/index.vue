@@ -72,6 +72,8 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import dayjs from 'dayjs'
 import download from '@/utils/download'
 import {
@@ -120,10 +122,10 @@ const summaryItems = computed<SummaryItem[]>(() => {
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   const responseMessage = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
   if (typeof responseMessage === 'string' && responseMessage.trim()) {
-    return responseMessage
+    return toChineseErrorMessage(responseMessage)
   }
   if (error instanceof Error && error.message.trim()) {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   return fallback
 }

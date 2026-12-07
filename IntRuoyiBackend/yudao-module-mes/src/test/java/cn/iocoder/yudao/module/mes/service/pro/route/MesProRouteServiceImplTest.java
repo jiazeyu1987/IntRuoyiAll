@@ -1881,8 +1881,8 @@ class MesProRouteServiceImplTest {
         MesProRouteScheduleConfigDO scheduleConfig = scheduleConfigCaptor.getValue();
         assertEquals(routeVersion.getId(), scheduleConfig.getRouteVersionId());
         assertEquals(routeProcessId, scheduleConfig.getRouteProcessId());
-        assertEquals(MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode(), scheduleConfig.getCapacityMode());
-        assertNull(scheduleConfig.getHourlyCapacity());
+        assertEquals(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode(), scheduleConfig.getCapacityMode());
+        assertEquals(new BigDecimal("88"), scheduleConfig.getHourlyCapacity());
         assertNull(scheduleConfig.getInfiniteDurationQuantityFactor());
         assertNull(scheduleConfig.getInfiniteDurationBaseMinutes());
         assertEquals(Boolean.TRUE, scheduleConfig.getNightShiftEnabled());

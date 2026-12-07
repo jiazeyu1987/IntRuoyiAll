@@ -1,6 +1,7 @@
 import { h } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import ImportResultContent from '@/components/ImportResultContent/ImportResultContent.vue'
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 export interface ImportResultSection {
   title: string
@@ -19,7 +20,20 @@ export interface ImportResultOptions {
 }
 
 export const showImportResult = (result: ImportResultOptions) => {
-  return ElMessageBox.alert(h(ImportResultContent, { result }), result.title, {
+  const displayResult = {
+    ...result,
+    sections: result.sections?.map((section) => ({
+      ...section,
+      rows: section.rows.map((row) =>
+        row.map((cell, index) =>
+          cell && ['失败原因', '原因'].includes(section.columns[index])
+            ? toChineseErrorMessage(cell)
+            : cell
+        )
+      )
+    }))
+  }
+  return ElMessageBox.alert(h(ImportResultContent, { result: displayResult }), result.title, {
     confirmButtonText: '知道了',
     type: result.warning ? 'warning' : 'info',
     customClass: 'import-result-message-box'

@@ -1096,6 +1096,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setId(activeOrder.getId())
                 .setWorkOrderId(activeOrder.getWorkOrderId())
                 .setWorkOrderCode(activeOrder.getWorkOrderCode())
+                .setTemporaryFrozen(activeOrder.getTemporaryFrozen())
                 .setBatchCode(activeOrder.getBatchCode())
                 .setProductName(activeOrder.getProductName())
                 .setProductCode(activeOrder.getProductCode())

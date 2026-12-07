@@ -17,12 +17,3 @@ test('all piece context selectors invoke the guard', () => {
     assert.match(source.slice(source.indexOf(`const ${name} =`), source.indexOf(`const ${name} =`) + 280), /confirmPqcPieceContextSwitch/)
   }
 })
-
-const progressBody = source.match(/const getPqcProgressText = \(itemKey: PqcInspectionItemKey\) => \{([\s\S]*?)\n\}/)[1]
-const progress = new Function('itemKey', 'pqcTaskInspectionItemMap', 'getPqcCompletedCount', 'getPqcItemQuantity', 'getPqcStoredPieceValues', progressBody)
-test('choice progress counts explicit failures and identifies default values', () => {
-  assert.equal(progress('A', {value:{A:{type:'choice'}}}, () => 2, () => 2, () => ['合格','不合格']), '已有值 2/2 件（含默认值），不合格 1 件；待正式提交')
-})
-test('numeric progress never claims a failure count or default choice', () => {
-  assert.equal(progress('A', {value:{A:{type:'number'}}}, () => 1, () => 2, () => { throw Error('numeric values must not be classified') }), '已有数值 1/2 件；待正式提交')
-})

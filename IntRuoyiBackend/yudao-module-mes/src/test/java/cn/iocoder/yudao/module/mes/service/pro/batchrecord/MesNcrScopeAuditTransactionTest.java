@@ -303,6 +303,10 @@ public class MesNcrScopeAuditTransactionTest {
     void workOrderCancellationUsesRealCycleMapperHandoffAndAuditAndPreservesHistory(String entry, String state) {
         jdbc.update("UPDATE "+WORK+" SET status=1 WHERE id=3001");
         jdbc.update("INSERT INTO "+ACTIVE+"(id,tenant_id,work_order_id,active_status,business_status,version) VALUES(8102,1,3001,'REMOVED','COMPLETED',7)");
+        // A successful ERP cancellation must have no historical formal completion receipt.
+        if(entry.equals("erp"))
+            jdbc.update("UPDATE "+ACTIVE+" SET business_status='CANCELED' WHERE id=8102");
+
         String handoffTable="mes_active_order_handoff_task";
         for(long id:List.of(8201L,8202L,8203L)) jdbc.update("INSERT INTO "+handoffTable
                 +"(id,tenant_id,active_order_id,work_order_id,status,row_version) VALUES(?,1,?,3001,?,0)",
@@ -366,9 +370,19 @@ public class MesNcrScopeAuditTransactionTest {
                     units,
                     session.getMapper(MesProcessPoolActiveOrderMapper.class),
                     mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptMapper.class));
+            inject(sync,"upstreamStatusApplication",new cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesUpstreamWorkOrderStatusApplication(transactional));
             inject(sync,"gxpAuditService",ReflectionTestUtils.getField(service,"unifiedAudit"));
+            var executor=mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.class);
+            when(executor.execute(any(),any(),any(),any(),any())).thenAnswer(call -> {
+                java.util.function.Supplier<?> operation=call.getArgument(3);
+                return new cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.ItemResult<>(true,operation.get());
+            });
+            inject(sync,"itemExecutor",executor);
+
             var outer=(cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesKingdeeProductionOrderSyncServiceImpl)tx(sync);
-            cancel=outer::syncWorkOrders;
+            // Exercise the sync callback in a real transaction; production runtime owns item transactions.
+            var callbackTransaction=new org.springframework.transaction.support.TransactionTemplate(transactions);
+            cancel=()->callbackTransaction.executeWithoutResult(status -> sync.syncWorkOrders());
         }
         var before=snapshot();cancellationLocks.clear();
         if(!state.equals("open")) {

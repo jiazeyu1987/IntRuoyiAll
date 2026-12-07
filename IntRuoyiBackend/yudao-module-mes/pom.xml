@@ -123,6 +123,26 @@
 
     <profiles>
         <profile>
+            <id>mes-frontline-execution-state-tests</id>
+            <build><plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId>
+                    <configuration><testIncludes>
+                        <testInclude>**/MesFrontlineExecutionStateGuardTest.java</testInclude>
+                        <testInclude>**/MesFrontlineSubmitAuthorizationTest.java</testInclude>
+                        <testInclude>**/MesFrontlinePqcContextServiceTest.java</testInclude>
+                        <testInclude>**/MesFrontlinePqcPatrolRoundTest.java</testInclude>
+                        <testInclude>**/MesFrontlinePqcSubmissionConcurrencyTest.java</testInclude>
+                        <testInclude>**/MesPqcWriterContractEvidence.java</testInclude>
+                    </testIncludes></configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId>
+                    <configuration><skip>false</skip><skipTests>false</skipTests></configuration>
+                </plugin>
+            </plugins></build>
+        </profile>
+        <profile>
             <id>mes-pqc-concession-progress-tests</id>
             <build><plugins>
                 <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId>
@@ -1147,6 +1167,9 @@
                                 <testInclude>**/MesProductionReleaseApplySp1Test.java</testInclude>
                                 <testInclude>**/MesEdhrRecordChangeTaskServiceTest.java</testInclude>
                                 <testInclude>**/MesEdhrRecordChangeEditGuardTest.java</testInclude>
+                                <testInclude>**/MesEdhrRecordChangeWorkGuardTest.java</testInclude>
+                                <testInclude>**/MesProEdhrWorkTaskOrderStatusTest.java</testInclude>
+                                <testInclude>**/MesEdhrLifecycleHandoverServiceTest.java</testInclude>
                                 <testInclude>**/MesEdhrSupplementRevisionServiceTest.java</testInclude>
                                 <testInclude>**/MesEdhrRecordChangeOutcomeReaderTest.java</testInclude>
                                 <testInclude>**/MesProEdhrRecordChangeServiceTest.java</testInclude>
@@ -1190,6 +1213,9 @@
                                 <include>**/MesProductionReleaseApplySp1Test.java</include>
                                 <include>**/MesEdhrRecordChangeTaskServiceTest.java</include>
                                 <include>**/MesEdhrRecordChangeEditGuardTest.java</include>
+                                <include>**/MesEdhrRecordChangeWorkGuardTest.java</include>
+                                <include>**/MesProEdhrWorkTaskOrderStatusTest.java</include>
+                                <include>**/MesEdhrLifecycleHandoverServiceTest.java</include>
                                 <include>**/MesEdhrSupplementRevisionServiceTest.java</include>
                                 <include>**/MesEdhrRecordChangeOutcomeReaderTest.java</include>
                                 <include>**/MesProEdhrRecordChangeServiceTest.java</include>

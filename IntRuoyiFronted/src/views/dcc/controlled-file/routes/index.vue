@@ -226,6 +226,8 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
 import {
@@ -644,10 +646,10 @@ const resolveUserNames = (userIds: number[]) => {
 
 const resolveErrorMessage = (error: unknown, defaultMessage: string) => {
   if (error instanceof Error && error.message && error.message !== 'error') {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error && error !== 'error') {
-    return error
+    return toChineseErrorMessage(error)
   }
   return defaultMessage
 }

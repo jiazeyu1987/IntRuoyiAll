@@ -23,7 +23,9 @@
           <el-table-column label="送达时间（北京时间）" min-width="210">
             <template #default="{ row }">{{ formatNotificationSentAt(row.sentAt) }}</template>
           </el-table-column>
-          <el-table-column prop="lastErrorSummary" label="失败原因" min-width="200" />
+          <el-table-column prop="lastErrorSummary" label="失败原因" min-width="200">
+            <template #default="{ row }">{{ row.lastErrorSummary ? toChineseErrorMessage(row.lastErrorSummary) : '' }}</template>
+          </el-table-column>
           <el-table-column label="操作" width="110">
             <template #default="{ row }">
               <el-button
@@ -71,6 +73,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { formatNotificationSentAt } from '@/utils/notificationTime'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useUserStore } from '@/store/modules/user'

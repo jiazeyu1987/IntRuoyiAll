@@ -824,6 +824,7 @@ export interface ActiveOrderDossierFileDeleteReqVO extends ActiveOrderDossierFil
 }
 
 export interface TeamLeaderActiveOrderRespVO {
+  temporaryFrozen?: boolean
   leaderUserId: number | string
   readBlocked?: boolean
   readBlockReason?: string

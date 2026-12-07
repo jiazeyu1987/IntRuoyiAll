@@ -26,7 +26,7 @@
         </div>
         <div class="metric-item__path">{{ props.capacity?.disk?.path || '-' }}</div>
         <div v-if="props.capacity?.disk?.reason" class="metric-item__reason">
-          {{ props.capacity.disk.reason }}
+          {{ toChineseErrorMessage(props.capacity.disk.reason) }}
         </div>
       </div>
       <div class="metric-item">
@@ -42,7 +42,7 @@
         </div>
         <div class="metric-item__path">{{ props.capacity?.logDirectory?.path || '-' }}</div>
         <div v-if="props.capacity?.logDirectory?.reason" class="metric-item__reason">
-          {{ props.capacity.logDirectory.reason }}
+          {{ toChineseErrorMessage(props.capacity.logDirectory.reason) }}
         </div>
       </div>
     </div>
@@ -56,6 +56,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import type { RuntimeControlCapacityStatusVO } from '@/api/infra/runtimeControl'
 import {
   bytesText,

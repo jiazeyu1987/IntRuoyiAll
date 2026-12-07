@@ -49,6 +49,7 @@ function loadActualComponent(request, userStore) {
   const script = compileScript(descriptor, { id: 'actual-notification-entry', inlineTemplate: true })
   return executeModule(script.content, {
     vue,
+    '@/utils/errorMessage': require('../helpers/load-chinese-errors.cjs')(),
     '@/api/mes/pro/productionRelease/notification': notificationApi,
     '@/api/mes/pro/edhr/release': releaseApi,
     '@/store/modules/user': { useUserStore: () => userStore }

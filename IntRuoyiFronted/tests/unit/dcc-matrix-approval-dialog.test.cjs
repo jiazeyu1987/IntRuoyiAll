@@ -76,6 +76,8 @@ test('shared signature transport rejects blank inputs and reports wrong password
   new Function('exports', 'require', ts.transpileModule(fs.readFileSync('src/views/dcc/controlled-file/detail/approval-actions.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText)(actions, name => {
+    if (name === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')()
+
     if (name.endsWith('/workflow')) return {
       approveControlledFileTask: transport, rejectControlledFileTask: transport,
       DccTaskActionError: SignatureError, isControlledFileTaskPasswordInvalidError: error => error === passwordError

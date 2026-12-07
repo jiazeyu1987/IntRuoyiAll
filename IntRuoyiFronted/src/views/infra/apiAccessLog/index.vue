@@ -112,7 +112,7 @@
       </el-table-column>
       <el-table-column label="操作结果" align="center" prop="status">
         <template #default="scope">
-          {{ scope.row.resultCode === 0 ? '成功' : '失败(' + scope.row.resultMsg + ')' }}
+          {{ scope.row.resultCode === 0 ? '成功' : '失败（' + toChineseErrorMessage(scope.row.resultMsg || scope.row.resultCode, scope.row.resultCode) + '）' }}
         </template>
       </el-table-column>
       <el-table-column label="操作模块" align="center" prop="operateModule" width="180" />
@@ -148,6 +148,7 @@
   <ApiAccessLogDetail ref="detailRef" />
 </template>
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { DICT_TYPE, getIntDictOptions } from '@/utils/dict'
 import download from '@/utils/download'

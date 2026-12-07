@@ -1,3 +1,4 @@
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { ProFeedbackApi } from '@/api/mes/pro/feedback'
 import type {
   FrontlineActiveOrderVO,
@@ -644,9 +645,9 @@ export const switchFrontlinePqcActualEmployee = async (
 
 const resolveFrontlineErrorMessage = (error: unknown): string => {
   if (error instanceof Error) {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
-  return String(error)
+  return toChineseErrorMessage(String(error))
 }
 
 const createFrontlineBaseProcessKey = (

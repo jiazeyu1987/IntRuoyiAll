@@ -11,6 +11,8 @@
         @tab-change="handleScheduleOrderTabChange"
       >
         <el-tab-pane label="排产工单" name="scheduleOrders">
+          <el-alert v-if="replanError" :title="replanError" type="error" :closable="false" show-icon class="mb-12px" />
+          <el-alert v-if="pendingReplanApply && !replanApplyLoading" title="上次应用结果尚未确认。重试只发送原日期、原范围和原参数；请勿刷新页面。" type="warning" :closable="false" show-icon class="mb-12px" />
           <ScheduleOrderMainList
             :server-filter-query="getScheduleOrderList"
             :query-model="scheduleOrderQueryParams"
@@ -79,10 +81,11 @@
                       <el-button
                         v-hasPermi="['mes:pro-auto-schedule:replan']"
                         type="warning"
-                        :disabled="!selectedScheduleOrders.length"
-                        @click="openReplanDrawer"
+                        :loading="replanApplyLoading"
+                        :disabled="replanApplyLoading || (!pendingReplanApply && !selectedScheduleOrders.length)"
+                        @click="applyReplan"
                       >
-                        <Icon icon="ep:refresh" class="mr-5px" /> 手动重排
+                        <Icon icon="ep:refresh" class="mr-5px" /> {{ pendingReplanApply ? '重试原请求' : '手动重排' }}
                       </el-button>
                     </span>
                   </el-tooltip>
@@ -1215,10 +1218,6 @@
                   <div class="schedule-order-pool__capacity-snapshot">
                     <div class="schedule-order-pool__capacity-snapshot-title">
                       产能快照
-                      <el-button
-                        v-if="row.capacitySource === 'MANUAL_OVERRIDE' && !currentScheduleOrder?.frozen && !currentScheduleOrder?.manualFinished"
-                        v-hasPermi="['mes:pro-schedule-order:update']" link type="primary" :loading="capacityResetting"
-                        @click="resetProcessCapacity(row)">清除手工覆盖／恢复资源计算</el-button>
                       <span>{{ getProcessCapacityModeText(row.capacityMode) }}</span>
                     </div>
                     <div class="schedule-order-pool__capacity-snapshot-grid">
@@ -1643,351 +1642,6 @@
       </UnifiedListTemplate>
     </Dialog>
 
-    <ScheduleOrderReplanDrawer>
-      <Dialog v-model="replanSettingsDialogVisible" title="重排设置" width="640px">
-        <div class="schedule-order-pool__replan-settings">
-          <el-alert type="info" :closable="false" show-icon>
-            <template #title>
-              <div class="schedule-order-pool__capacity-alert">
-                <span>
-                  排产前检查是只读诊断；手动重排会生成变更预览。可归因到工单的阻断会跳过该工单，其余可排工单继续应用；全局阻断仍会停止应用。
-                </span>
-                <span>{{ runtimeCapacityBasisDifferenceText }}</span>
-              </div>
-            </template>
-          </el-alert>
-          <el-form label-width="96px">
-            <el-form-item label="重排开始">
-              <el-date-picker
-                v-model="replanForm.startTime"
-                value-format="YYYY-MM-DD"
-                type="date"
-                placeholder="请选择预览开始日期"
-                class="!w-260px"
-              />
-            </el-form-item>
-            <el-form-item label="产能口径">
-              <el-radio-group v-model="replanForm.runtimeCapacityBasis">
-                <el-radio-button label="PLANNED">计划产能</el-radio-button>
-                <el-radio-button label="ACTUAL">实际产能</el-radio-button>
-              </el-radio-group>
-            </el-form-item>
-            <el-form-item label="手工锁定">
-              <el-switch v-model="replanForm.preserveManualLockedTasks" />
-            </el-form-item>
-            <el-form-item label="重排原因">
-              <el-input
-                v-model="replanForm.reason"
-                type="textarea"
-                :rows="2"
-                maxlength="500"
-                show-word-limit
-                placeholder="可选填写本次重排的业务原因"
-              />
-            </el-form-item>
-          </el-form>
-          <el-alert :title="replanScopeSummaryText" type="warning" :closable="false" show-icon />
-        </div>
-      </Dialog>
-
-      <el-drawer v-model="replanDrawerVisible" title="排产前检查 / 手动重排" size="720px">
-        <div class="schedule-order-pool__replan">
-          <div class="schedule-order-pool__preflight-panel">
-            <div class="schedule-order-pool__preflight-head">
-              <div>
-                <span class="schedule-order-pool__preflight-title">排产前检查</span>
-                <span class="schedule-order-pool__preflight-time">
-                  {{
-                    preflightResult?.checkedAt
-                      ? formatDateTime(preflightResult.checkedAt)
-                      : '未检查'
-                  }}
-                </span>
-              </div>
-              <el-button :loading="preflightLoading" @click="runPreflight">
-                <Icon icon="ep:refresh" class="mr-5px" /> 重新检查
-              </el-button>
-            </div>
-            <div v-if="preflightResult" class="schedule-order-pool__preflight-summary">
-              <el-tag :type="getPreflightResultTag(preflightResult.result)" effect="light">
-                {{ getPreflightResultText(preflightResult.result) }}
-              </el-tag>
-              <el-tag type="success" effect="light"
-                >通过工单数 {{ preflightResult.summary?.passCount ?? 0 }}</el-tag
-              >
-              <el-tag type="warning" effect="light"
-                >有警告工单数 {{ preflightResult.summary?.warnCount ?? 0 }}</el-tag
-              >
-              <el-tag type="danger" effect="light"
-                >阻断工单数 {{ preflightResult.summary?.blockedCount ?? 0 }}</el-tag
-              >
-            </div>
-            <el-alert
-              v-if="preflightStale"
-              title="检查范围或参数已变化，请重新检查。"
-              type="warning"
-              :closable="false"
-              show-icon
-            />
-            <el-alert
-              v-if="preflightHasBlockedIssue"
-              :title="
-                preflightHasGlobalBlockedIssue
-                  ? '存在无法归因到工单的阻断问题，不能应用重排。'
-                  : '存在部分工单阻断；应用时将跳过问题工单，其余可排工单可继续重排。'
-              "
-              :type="preflightHasGlobalBlockedIssue ? 'error' : 'warning'"
-              :closable="false"
-              show-icon
-            />
-            <el-table
-              v-if="preflightResult?.issues?.length"
-              data-user-table-column-explicit
-              class="mt-12px"
-              :data="preflightResult.issues"
-              :show-overflow-tooltip="true"
-            >
-              <el-table-column label="严重度" prop="severity" width="90">
-                <template #default="{ row }">
-                  <el-tag :type="getPreflightResultTag(row.severity)" effect="light">
-                    {{ getPreflightResultText(row.severity) }}
-                  </el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column label="产品/编号" min-width="180">
-                <template #default="{ row }">
-                  <div class="schedule-order-pool__issue-product">
-                    <span>{{ getPreflightIssueProductName(row) }}</span>
-                    <small><ProductCodeLink :code="row.productCode || findScheduleOrderByPreflightIssue(row)?.productCode" /><span v-if="!row.productCode && !findScheduleOrderByPreflightIssue(row)?.productCode">{{ getPreflightIssueProductCode(row) }}</span></small>
-                  </div>
-                </template>
-              </el-table-column>
-              <el-table-column label="工序编号/名称" min-width="180">
-                <template #default="{ row }">
-                  <div v-if="row.processId != null || row.processCode || row.processName">
-                    <div>{{ row.processCode || (row.processId != null ? `ID: ${row.processId}` : '未提供工序编号') }}</div>
-                    <div>{{ row.processName || '未提供工序名称' }}</div>
-                  </div>
-                  <span v-else>未关联工序</span>
-                </template>
-              </el-table-column>
-              <el-table-column label="不可排原因" prop="message" min-width="250">
-                <template #default="{ row }">{{
-                  row.message || getReasonCodeText(row.reasonCode)
-                }}</template>
-              </el-table-column>
-              <el-table-column label="建议处理" prop="ownerRole" width="110" />
-              <el-table-column label="操作" width="170" align="center">
-                <template #default="{ row }">
-                  <el-button
-                    v-if="canOpenIssueAction(row.action)"
-                    link
-                    type="primary"
-                    @click="openIssueAction(row.action)"
-                  >
-                    {{ row.action.actionLabel }}
-                  </el-button>
-                  <el-tag v-else-if="row.action?.requiredPermission" type="info" effect="light">
-                    缺失权限 {{ row.action.requiredPermission }}
-                  </el-tag>
-                  <span v-else>-</span>
-                </template>
-              </el-table-column>
-            </el-table>
-          </div>
-
-          <div class="schedule-order-pool__replan-actions">
-            <el-button
-              v-if="hasReplanPermission"
-              type="primary"
-              :loading="replanApplyLoading || replanPreviewLoading"
-              :disabled="!canApplyReplan"
-              @click="applyReplan"
-            >
-              <Icon icon="ep:refresh" class="mr-5px" /> {{ pendingReplanApply ? '重试原请求' : '开始重排' }}
-            </el-button>
-            <span
-              v-if="hasReplanPermission && replanProjectionState.disabled"
-              class="schedule-order-pool__replan-blocker"
-              :title="replanProjectionState.blockerMessage"
-            >
-              {{ replanProjectionState.blockerMessage }}
-            </span>
-            <span
-              v-show="showReplanApplyProgress"
-              class="schedule-order-pool__replan-progress"
-              aria-live="polite"
-            >
-              <span>重排进度 {{ replanApplyProgressPercent }}%</span>
-              <el-progress
-                :percentage="replanApplyProgressPercent"
-                :stroke-width="6"
-                :show-text="false"
-              />
-            </span>
-            <el-button v-if="hasReplanPermission" @click="openReplanSettingsDialog">
-              <Icon icon="ep:setting" class="mr-5px" /> 设置
-            </el-button>
-          </div>
-
-          <el-alert
-            v-if="replanPreviewStale"
-            title="重排参数已变化，开始重排时会重新检查并生成预览。"
-            type="warning"
-            :closable="false"
-            show-icon
-          />
-          <el-alert
-            v-if="replanPreviewHasBlockedIssue"
-            :title="
-              replanPreviewHasGlobalBlockedIssue
-                ? '重排预览存在无法归因到工单的阻断问题，不能应用重排。'
-                : '重排预览存在部分工单阻断；确认后将仅应用其余可排工单。'
-            "
-            :type="replanPreviewHasGlobalBlockedIssue ? 'error' : 'warning'"
-            :closable="false"
-            show-icon
-          />
-
-          <div v-if="replanPreview" class="schedule-order-pool__replan-summary">
-            <el-descriptions :column="1" border>
-              <el-descriptions-item label="工单数">
-                {{ replanPreview.summary?.workOrderCount ?? 0 }}
-              </el-descriptions-item>
-              <el-descriptions-item label="生成任务">
-                {{ replanPreview.summary?.generatedTaskCount ?? 0 }}
-              </el-descriptions-item>
-              <el-descriptions-item label="冻结保护">
-                {{ formatPreservedTaskSummary(replanPreview.summary?.preservedTaskCount) }}
-              </el-descriptions-item>
-              <el-descriptions-item label="报工保护">
-                <el-button
-                  type="primary"
-                  link
-                  :disabled="!replanFeedbackProtectionCount"
-                  @click="replanFeedbackProtectionDialogVisible = true"
-                >
-                  报工保护({{ replanFeedbackProtectionCount }})
-                </el-button>
-              </el-descriptions-item>
-              <el-descriptions-item label="阻塞问题">
-                {{ replanPreview.summary?.blockingIssueCount ?? 0 }}
-              </el-descriptions-item>
-            </el-descriptions>
-            <el-table
-              v-if="replanIssueRows.length"
-              data-user-table-column-explicit
-              class="mt-12px"
-              :data="replanIssueRows"
-              :show-overflow-tooltip="true"
-            >
-              <el-table-column label="严重度" prop="severity" width="100" align="center">
-                <template #default="{ row }">
-                  <el-tag :type="getIssueSeverityTag(row.severity)" effect="light">
-                    {{ getIssueSeverityText(row.severity) }}
-                  </el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column label="问题" prop="problem" min-width="220" />
-              <el-table-column label="备注" min-width="320">
-                <template #default="{ row }">
-                  <div class="schedule-order-pool__issue-remark">
-                    <el-button
-                      v-if="row.issueType === 'MATERIAL'"
-                      link
-                      type="primary"
-                      @click="openMaterialShortageDialog"
-                    >
-                      查看缺料
-                    </el-button>
-                    <span v-for="part in row.remarkParts" :key="part">{{ part }}</span>
-                    <el-button
-                      v-if="row.sourceIssue && canOpenReplanIssueCalendar(row.sourceIssue)"
-                      link
-                      type="primary"
-                      @click="openReplanIssueCalendar(row.sourceIssue)"
-                    >
-                      跳到班次
-                    </el-button>
-                    <span
-                      v-if="
-                        !row.remarkParts.length && row.issueType !== 'MATERIAL' && !row.sourceIssue
-                      "
-                      >-</span
-                    >
-                  </div>
-                </template>
-              </el-table-column>
-            </el-table>
-          </div>
-        </div>
-      </el-drawer>
-
-      <Dialog v-model="replanFeedbackProtectionDialogVisible" title="报工保护明细" width="680px">
-        <el-table :data="replanFeedbackProtectedTasks" :show-overflow-tooltip="true">
-          <el-table-column label="任务" min-width="260">
-            <template #default="{ row }">
-              {{ formatProtectedTaskLabel(row) }}
-            </template>
-          </el-table-column>
-          <el-table-column label="保护原因" width="140">
-            <template #default="{ row }">
-              {{ formatProtectionReason(row.protectionReason) }}
-            </template>
-          </el-table-column>
-        </el-table>
-      </Dialog>
-    </ScheduleOrderReplanDrawer>
-
-    <Dialog
-      v-model="replanStartDateDialogVisible"
-      title="开始重排日期"
-      width="460px"
-      data-testid="schedule-order-replan-start-date-dialog"
-    >
-      <div class="schedule-order-pool__replan-start-date">
-        <el-alert
-          v-if="pendingReplanApply"
-          title="上次应用结果尚未确认。重试只发送原日期、原范围和原参数，不采用当前修改；确认结果后才能发起新重排，请勿刷新页面。"
-          type="error"
-          :closable="false"
-          show-icon
-        />
-        <el-alert
-          title="开始重排会按所选日期整天重新检查、预览并直接应用，应用成功后正式排程立即更新。"
-          type="warning"
-          :closable="false"
-          show-icon
-        />
-        <div class="schedule-order-pool__replan-start-field">
-          <div class="schedule-order-pool__replan-start-label">请选择开始重排日期</div>
-          <el-date-picker
-            v-model="replanStartDate"
-            :disabled="!!pendingReplanApply"
-            value-format="YYYY-MM-DD"
-            type="date"
-            placeholder="请选择开始日期"
-            class="!w-100%"
-          />
-        </div>
-        <div class="schedule-order-pool__replan-start-hint">
-          当前选择日期：{{ replanStartDate || '未选择' }}，计算日期从 00:00 开始；起排时间
-          {{ replanStartDateStartTime }}。下一可用班次由排程日历决定，例如白班 08:00
-          开始时，实际任务按班次 08:00 开始。
-        </div>
-        <div class="schedule-order-pool__dialog-footer">
-          <el-button @click="replanStartDateDialogVisible = false">取消</el-button>
-          <el-button
-            type="warning"
-            :loading="replanApplyLoading"
-            @click="confirmApplyReplanStartChoice"
-          >
-            {{ pendingReplanApply ? '重试原请求' : '确认应用重排' }}
-          </el-button>
-        </div>
-      </div>
-    </Dialog>
-
     <el-dialog
       v-model="erpWorkOrderCleanupDialogVisible"
       title="ERP 全量清理预检结果"
@@ -2052,20 +1706,6 @@
       </template>
     </el-dialog>
 
-    <Dialog v-model="materialShortageDialogVisible" title="物料缺料明细" width="720px">
-      <el-table
-        :data="materialShortageIssues"
-        :stripe="true"
-        :show-overflow-tooltip="true"
-        row-key="id"
-      >
-        <el-table-column label="物料" prop="materialName" min-width="180" />
-        <el-table-column label="编码" prop="materialCode" min-width="220" ><template #default="{ row }"><MaterialCodeLink :code="row.materialCode" /></template></el-table-column>
-        <el-table-column label="缺少数量" prop="shortageQty" width="140" align="right">
-          <template #default="{ row }">{{ formatQuantity(row.shortageQty) }}</template>
-        </el-table-column>
-      </el-table>
-    </Dialog>
   </div>
 </template>
 
@@ -2073,13 +1713,12 @@
 import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { h } from 'vue'
 import ProcessCodeLink from '@/components/ProcessCodeLink.vue'
-import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
 import dayjs from 'dayjs'
-import { ElMessageBox, ElNotification } from 'element-plus'
+import { ElMessageBox } from 'element-plus'
 import download from '@/utils/download'
 import { generateUUID } from '@/utils'
 import { dateFormatter, formatDate, formatDateTimeValue } from '@/utils/formatTime'
@@ -2090,7 +1729,6 @@ import {
   type MesProScheduleOrderDailyCompareVO,
   type MesProScheduleOrderIssueActionVO,
   type MesProScheduleOrderPreflightIssueVO,
-  type MesProScheduleOrderPreflightReqVO,
   type MesProScheduleOrderPreflightRespVO,
   
   type MesProScheduleOrderProcessVO,
@@ -2135,8 +1773,7 @@ import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import BaseScheduleOrderMainList from './components/ScheduleOrderMainList.vue'
 import ScheduleOrderProcessDetail from './components/ScheduleOrderProcessDetail.vue'
 import { formatQuantity, wholePieceScheduleHint } from './scheduleQuantity'
-import ScheduleOrderReplanDrawer from './components/ScheduleOrderReplanDrawer.vue'
-import { resolveControlledActionProjection } from '@/api/form-center/actionProjection'
+import { SchedulerWorkbenchApi } from '@/api/mes/pro/schedulerWorkbench'
 
 defineOptions({ name: 'MesProScheduleOrder' })
 
@@ -2487,7 +2124,6 @@ const processDialogVisible = ref(false)
 const processLoading = ref(false)
 const processError = ref('')
 let processRequestSerial = 0
-const capacityResetting = ref(false)
 watch(processDialogVisible, (visible) => {
   if (!visible) {
     processRequestSerial += 1
@@ -2699,130 +2335,13 @@ const workOrderAdmissionMultiFilterDefinitions: ListMultiFilterDefinition[] = [
     queryParamKey: 'requestDate'
   }
 ]
-const replanDrawerVisible = ref(false)
-const replanSettingsDialogVisible = ref(false)
-const preflightLoading = ref(false)
-const replanPreviewLoading = ref(false)
 const replanApplyLoading = ref(false)
-const replanApplyProgressVisible = ref(false)
-const replanApplyProgressPercent = ref(0)
+const replanError = ref('')
 const preflightResult = ref<MesProScheduleOrderPreflightRespVO | null>(null)
-const lastPreflightRequest = ref<MesProScheduleOrderPreflightReqVO | null>(null)
-const replanPreview = ref<ProTaskAutoScheduleReplanPreviewRespVO | null>(null)
-const lastReplanRequest = ref<ProTaskAutoSchedulePreviewReqVO | null>(null)
 const lastReplanParticipatingScheduleOrderIds = ref<number[]>([])
-const materialShortageDialogVisible = ref(false)
-const replanFeedbackProtectionDialogVisible = ref(false)
-const replanStartDateDialogVisible = ref(false)
-const replanStartDate = ref('')
-const replanForm = reactive({
-  startTime: '',
-  runtimeCapacityBasis: 'PLANNED' as 'PLANNED' | 'ACTUAL',
-  preserveManualLockedTasks: true,
-  reason: ''
-})
 
-const runtimeCapacityBasisDifferenceText = computed(() => {
-  const selectedModeText =
-    replanForm.runtimeCapacityBasis === 'PLANNED' ? '当前按计划产能预估。' : '当前按实际产能预估。'
-  return `${selectedModeText}计划产能是排产日历中维护的班次可用产能；实际产能是根据已报工或实际完成记录统计出的真实产出能力。`
-})
-
-const replanScopeRows = computed(() => selectedScheduleOrders.value)
-const replanScopeSummaryText = computed(() => {
-  const count = replanScopeRows.value.length
-  return count
-    ? `当前仅重排已勾选的 ${count} 个排产工单，未勾选工单不会参与检查、预览或应用。`
-    : '请先在排产工单列表勾选需要重排的工单；未明确选择时禁止检查、预览或应用。'
-})
-
-const getDefaultReplanStartDate = () => dayjs().add(1, 'day').format('YYYY-MM-DD')
-
-const buildWholeDayReplanStartTime = (date: string): string => {
-  const startDate = dayjs(date)
-  if (!startDate.isValid()) {
-    throw new Error('请选择有效的重排开始日期')
-  }
-  return startDate.startOf('day').format('YYYY-MM-DD HH:mm:ss')
-}
-
-const replanStartDateStartTime = computed(() =>
-  replanStartDate.value ? buildWholeDayReplanStartTime(replanStartDate.value) : '未选择'
-)
-
-const hasErpSourceWarning = (preflight?: MesProScheduleOrderPreflightRespVO | null) =>
-  Boolean(
-    preflight?.issues?.some(
-      (issue: MesProScheduleOrderPreflightIssueVO) =>
-        issue.reasonCode === 'WARN_ERP_SYNC_RECORD_MISSING'
-    )
-  )
-
-const buildReplanRequest = (startTime?: string): ProTaskAutoSchedulePreviewReqVO => {
-  const resolvedStartTime = startTime || buildWholeDayReplanStartTime(replanForm.startTime)
-  if (!resolvedStartTime) {
-    throw new Error('请选择重排开始日期')
-  }
-  const scopeRows = replanScopeRows.value
-  const scheduleOrderIds = scopeRows.map((item) => item.id).filter(Boolean)
-  if (!scheduleOrderIds.length) {
-    throw new Error('请先勾选需要重排的排产工单')
-  }
-  const blockedRows = scopeRows.filter((item) => !isScheduleOrderReplanable(item))
-  if (blockedRows.length) {
-    throw new Error(
-      `排产工单不可重排：${blockedRows
-        .map((item) => `${item.code || item.id}（${getScheduleOrderReplanBlockReason(item)}）`)
-        .join('，')}`
-    )
-  }
-  return {
-    scheduleOrderIds,
-    startTime: resolvedStartTime,
-    runtimeCapacityBasis: replanForm.runtimeCapacityBasis,
-    preserveManualLockedTasks: replanForm.preserveManualLockedTasks
-  }
-}
-
-const buildPreflightRequestByReplanRequest = (
-  request: ProTaskAutoSchedulePreviewReqVO
-): MesProScheduleOrderPreflightReqVO => {
-  return {
-    scopeType: 'SELECTED',
-    scheduleOrderIds: request.scheduleOrderIds,
-    includeAdmissionDiff: false,
-    startTime: request.startTime,
-    capacityMode: request.runtimeCapacityBasis
-  }
-}
-
-const replanPreviewStale = computed(() => {
-  const currentRequest = buildReplanRequestIfReady()
-  return Boolean(
-    replanPreview.value &&
-      lastReplanRequest.value &&
-      (!currentRequest ||
-        JSON.stringify(lastReplanRequest.value) !== JSON.stringify(currentRequest))
-  )
-})
-
-const preflightStale = computed(() => {
-  const currentRequest = buildPreflightRequestIfReady()
-  return Boolean(
-    preflightResult.value &&
-      lastPreflightRequest.value &&
-      (!currentRequest ||
-        JSON.stringify(lastPreflightRequest.value) !== JSON.stringify(currentRequest))
-  )
-})
-
-const preflightHasBlockedIssue = computed(() => {
-  return Boolean(
-    preflightResult.value?.issues?.some(
-      (issue: MesProScheduleOrderPreflightIssueVO) => issue.severity === 'BLOCKED'
-    )
-  )
-})
+const hasErpSourceWarning = (preflight: MesProScheduleOrderPreflightRespVO) =>
+  preflight.issues?.some((issue) => issue.reasonCode === 'WARN_ERP_SYNC_RECORD_MISSING')
 
 const isPreflightIssueAttributableToWorkOrder = (issue: MesProScheduleOrderPreflightIssueVO) => {
   if (
@@ -2848,36 +2367,6 @@ const preflightHasGlobalBlockedIssue = computed(() => {
   )
 })
 
-const findScheduleOrderByPreflightIssue = (issue: MesProScheduleOrderPreflightIssueVO) => {
-  if (!issue.scheduleOrderId) {
-    return undefined
-  }
-  const scheduleOrderId = Number(issue.scheduleOrderId)
-  return (
-    selectedScheduleOrders.value.find((item) => Number(item.id) === scheduleOrderId) ||
-    scheduleOrderList.value.find((item) => Number(item.id) === scheduleOrderId)
-  )
-}
-
-const getPreflightIssueProductName = (issue: MesProScheduleOrderPreflightIssueVO) => {
-  return issue.productName || findScheduleOrderByPreflightIssue(issue)?.productName || '-'
-}
-
-const getPreflightIssueProductCode = (issue: MesProScheduleOrderPreflightIssueVO) => {
-  return (
-    issue.productCode ||
-    findScheduleOrderByPreflightIssue(issue)?.productCode ||
-    (issue.productId ? String(issue.productId) : '-')
-  )
-}
-
-const replanPreviewHasBlockedIssue = computed(() => {
-  return Boolean(
-    (replanPreview.value?.summary?.blockingIssueCount ?? 0) > 0 ||
-      replanPreview.value?.issues?.some((issue) => issue.severity === 'BLOCKING')
-  )
-})
-
 const isAutoScheduleIssueAttributableToWorkOrder = (issue: ProTaskAutoScheduleIssueVO) => {
   return Boolean(issue.workOrderId || issue.workOrderCode)
 }
@@ -2892,250 +2381,6 @@ const hasGlobalReplanBlockingIssue = (
   return blockingIssues.some((issue) => !isAutoScheduleIssueAttributableToWorkOrder(issue))
 }
 
-const replanPreviewHasGlobalBlockedIssue = computed(() => {
-  return hasGlobalReplanBlockingIssue(replanPreview.value)
-})
-
-const replanFeedbackProtectedTasks = computed(() => {
-  return (replanPreview.value?.protectedTasks || []).filter(
-    (task) => task.protectionReason === 'FEEDBACK'
-  )
-})
-
-const replanFeedbackProtectionCount = computed(() => replanFeedbackProtectedTasks.value.length)
-
-const validateMaterialShortageIssue = (issue: ProTaskAutoScheduleIssueVO) => {
-  if (
-    !issue.materialName ||
-    !issue.materialCode ||
-    issue.shortageQty === undefined ||
-    issue.shortageQty === null
-  ) {
-    throw new Error('物料缺料接口缺少物料名称、编码或缺少数量')
-  }
-  return issue
-}
-
-const materialShortageIssues = computed(() => {
-  return (replanPreview.value?.issues || [])
-    .filter((issue) => issue.issueType === 'MATERIAL')
-    .map(validateMaterialShortageIssue)
-})
-
-type ReplanIssueRow = {
-  key: string
-  issueType: string
-  severity: string
-  problem: string
-  remarkParts: string[]
-  sourceIssue?: ProTaskAutoScheduleIssueVO
-}
-
-const replanIssueRows = computed<ReplanIssueRow[]>(() => {
-  const issues = replanPreview.value?.issues || []
-  const rows: ReplanIssueRow[] = []
-  const materialIssues = issues
-    .filter((issue) => issue.issueType === 'MATERIAL')
-    .map(validateMaterialShortageIssue)
-  if (materialIssues.length) {
-    rows.push({
-      key: 'MATERIAL',
-      issueType: 'MATERIAL',
-      severity: resolveIssueSeverity(materialIssues),
-      problem: '物料缺料',
-      remarkParts: []
-    })
-  }
-
-  const latestStartIssues = issues.filter((issue) => issue.issueType === 'LATEST_START')
-  if (latestStartIssues.length) {
-    rows.push({
-      key: 'LATEST_START',
-      issueType: 'LATEST_START',
-      severity: resolveIssueSeverity(latestStartIssues),
-      problem: '计划开工时间晚于最晚开工时间',
-      remarkParts: [`工单：${formatIssueWorkOrders(latestStartIssues)}`]
-    })
-  }
-
-  const materialDemandIssues = issues.filter((issue) => issue.issueType === 'MATERIAL_DEMAND')
-  if (materialDemandIssues.length) {
-    rows.push({
-      key: 'MATERIAL_DEMAND',
-      issueType: 'MATERIAL_DEMAND',
-      severity: resolveIssueSeverity(materialDemandIssues),
-      problem: '工单缺少物料需求',
-      remarkParts: [`工单：${formatIssueWorkOrders(materialDemandIssues)}`]
-    })
-  }
-
-  issues
-    .filter((issue) => !['MATERIAL', 'LATEST_START', 'MATERIAL_DEMAND'].includes(issue.issueType))
-    .forEach((issue, index) => {
-      rows.push({
-        key: `${issue.issueType}-${issue.id || index}`,
-        issueType: issue.issueType,
-        severity: issue.severity,
-        problem: issue.message || issue.issueType,
-        remarkParts: buildIssueRemarkParts(issue),
-        sourceIssue: issue
-      })
-    })
-
-  return rows
-})
-
-const escapeHtml = (value: string | number | undefined | null) => {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-}
-
-const buildSkippedSelectedReplanRows = (preview: ProTaskAutoScheduleReplanPreviewRespVO) => {
-  const taskWorkOrderIds = new Set(
-    (preview.tasks || [])
-      .map((task: any) => String(task.parent || ''))
-      .filter((parent) => parent.startsWith('301_'))
-      .map((parent) => Number(parent.replace('301_', '')))
-      .filter((workOrderId) => Number.isFinite(workOrderId))
-  )
-  const issues = preview.issues || []
-  return selectedScheduleOrders.value
-    .filter((row) => row.workOrderId && !taskWorkOrderIds.has(Number(row.workOrderId)))
-    .map((row) => {
-      const matchedIssues = issues.filter((issue) => issue.workOrderId === row.workOrderId)
-      const reason = matchedIssues.length
-        ? matchedIssues
-            .map((issue) => issue.message || issue.issueType)
-            .filter(Boolean)
-            .join('；')
-        : '预览未生成任务，请检查路线、日历产能或已保护任务'
-      return {
-        code: row.erpWorkOrderCode || row.code,
-        reason
-      }
-    })
-}
-
-const notifySkippedSelectedReplanRows = (preview: ProTaskAutoScheduleReplanPreviewRespVO) => {
-  const skippedRows = buildSkippedSelectedReplanRows(preview)
-  if (!skippedRows.length) {
-    return
-  }
-  const rowHtml = skippedRows
-    .slice(0, 6)
-    .map(
-      (row, index) =>
-        `<li><strong>${index + 1}. 工单：${escapeHtml(row.code)}</strong>；原因：${escapeHtml(
-          row.reason
-        )}</li>`
-    )
-    .join('')
-  const moreText =
-    skippedRows.length > 6
-      ? `<p>另有 ${skippedRows.length - 6} 个工单未参与，请在标红行查看原因。</p>`
-      : ''
-  ElNotification({
-    title: '存在未参与排产的工单',
-    message: `<div class="schedule-order-pool__skipped-notice">
-        <p>以下工单本次被阻断：</p>
-        <ul>${rowHtml}</ul>
-        ${moreText}
-        <p>系统将直接应用其余可排工单，阻断工单会标红。</p>
-      </div>`,
-    dangerouslyUseHTMLString: true,
-    type: 'warning',
-    duration: 9000
-  })
-}
-
-const canApplyReplan = computed(() => {
-  return Boolean(
-    (pendingReplanApply.value || replanProjectionState.value.allowed) &&
-      !replanPreviewLoading.value && !replanApplyLoading.value
-  )
-})
-const resolveScheduleReplanProjection = () => {
-  const scopeRows = replanScopeRows.value
-  const blockedRows = scopeRows.filter((item) => !isScheduleOrderReplanable(item))
-  const blockedScopeReason = blockedRows.length
-    ? `排产工单不可重排：${blockedRows
-        .map((item) => `${item.code || item.id}（${getScheduleOrderReplanBlockReason(item)}）`)
-        .join('，')}`
-    : ''
-  const blockerMessage =
-    (!hasReplanPermission.value && '当前账号没有手动重排权限') ||
-    (!scopeRows.length && '请先勾选需要重排的排产工单') ||
-    blockedScopeReason ||
-    (preflightHasGlobalBlockedIssue.value &&
-      '排产前检查存在无法归因到工单的阻断问题，不能应用重排') ||
-    (replanPreviewHasGlobalBlockedIssue.value &&
-      '重排预览存在无法归因到工单的阻断问题，不能应用重排') ||
-    '当前重排动作暂不可用。'
-  return resolveControlledActionProjection(
-    {
-      actionCode: 'REPLAN_APPLY',
-      actionLabel: '手动重排',
-      allowed:
-        hasReplanPermission.value &&
-        scopeRows.length > 0 &&
-        blockedRows.length === 0 &&
-        !preflightHasGlobalBlockedIssue.value &&
-        !replanPreviewHasGlobalBlockedIssue.value,
-      permissionGranted: hasReplanPermission.value,
-      locked: preflightHasGlobalBlockedIssue.value || replanPreviewHasGlobalBlockedIssue.value,
-      lockReason: blockerMessage,
-      disabledReason: blockerMessage
-    },
-    '手动重排'
-  )
-}
-const replanProjectionState = computed(resolveScheduleReplanProjection)
-let replanApplyProgressTimer: number | null = null
-
-const clearReplanApplyProgressTimer = () => {
-  if (!replanApplyProgressTimer) {
-    return
-  }
-  window.clearInterval(replanApplyProgressTimer)
-  replanApplyProgressTimer = null
-}
-
-const resetReplanApplyProgress = () => {
-  clearReplanApplyProgressTimer()
-  replanApplyProgressVisible.value = false
-  replanApplyProgressPercent.value = 0
-}
-
-const startReplanApplyProgress = () => {
-  clearReplanApplyProgressTimer()
-  replanApplyProgressVisible.value = true
-  replanApplyProgressPercent.value = 8
-  replanApplyProgressTimer = window.setInterval(() => {
-    if (replanApplyProgressPercent.value >= 90) {
-      return
-    }
-    const step = Math.max(1, Math.ceil((90 - replanApplyProgressPercent.value) * 0.18))
-    replanApplyProgressPercent.value = Math.min(90, replanApplyProgressPercent.value + step)
-  }, 400)
-}
-
-const finishReplanApplyProgress = async () => {
-  clearReplanApplyProgressTimer()
-  replanApplyProgressVisible.value = true
-  replanApplyProgressPercent.value = 100
-  await new Promise<void>((resolve) => window.setTimeout(resolve, 650))
-}
-
-const showReplanApplyProgress = computed(
-  () =>
-    replanApplyLoading.value ||
-    replanApplyProgressVisible.value ||
-    replanApplyProgressPercent.value > 0
-)
 const hasReplanPermission = computed(() => checkPermi(['mes:pro-auto-schedule:replan']))
 const latestSuccessfulScheduleApplyTimeText = computed(() => {
   if (latestSuccessfulScheduleApplyLoading.value) {
@@ -3171,82 +2416,12 @@ const latestSuccessfulScheduleApplyTooltip = computed(() => {
 })
 
 
-const PROTECTION_REASON_TEXT_MAP: Record<string, string> = {
-  FEEDBACK: '已报工',
-  FINISHED: '已完成',
-  IN_PROGRESS: '进行中',
-  LOCKED: '已锁定',
-  MANUAL: '人工任务'
-}
-
-const formatProtectedTaskLabel = (task: {
-  workOrderCode?: string
-  processName?: string
-  taskCode?: string
-}) => {
-  const workOrderCode = String(task.workOrderCode || '').trim()
-  const processName = String(task.processName || '').trim()
-  if (workOrderCode && processName) {
-    return `${workOrderCode} / ${processName}`
-  }
-  if (workOrderCode) {
-    return workOrderCode
-  }
-  if (processName) {
-    return processName
-  }
-  return String(task.taskCode || '-').trim() || '-'
-}
-
-const formatProtectionReason = (reason?: string) => {
-  const normalized = String(reason || '').trim()
-  if (!normalized) {
-    return '-'
-  }
-  return PROTECTION_REASON_TEXT_MAP[normalized] || normalized
-}
-
-const buildReplanRequestIfReady = (): ProTaskAutoSchedulePreviewReqVO | undefined => {
-  if (!replanForm.startTime) {
-    return undefined
-  }
-  const scopeRows = replanScopeRows.value
-  const scheduleOrderIds = scopeRows.map((item) => item.id).filter(Boolean)
-  if (!scheduleOrderIds.length) {
-    return undefined
-  }
-  if (scopeRows.some((item) => !isScheduleOrderReplanable(item))) {
-    return undefined
-  }
-  return {
-    scheduleOrderIds,
-    startTime: buildWholeDayReplanStartTime(replanForm.startTime),
-    runtimeCapacityBasis: replanForm.runtimeCapacityBasis,
-    preserveManualLockedTasks: replanForm.preserveManualLockedTasks
-  }
-}
-
-const buildPreflightRequestIfReady = (): MesProScheduleOrderPreflightReqVO | undefined => {
-  const currentRequest = buildReplanRequestIfReady()
-  if (!currentRequest) {
-    return undefined
-  }
-  return {
-    scopeType: 'SELECTED',
-    scheduleOrderIds: currentRequest.scheduleOrderIds,
-    includeAdmissionDiff: false,
-    startTime: currentRequest.startTime,
-    capacityMode: currentRequest.runtimeCapacityBasis
-  }
-}
-
-
 let getScheduleOrderListRequestSequence = 0
-const getScheduleOrderList = async () => {
+const getScheduleOrderList = async (ignoreErrorMessage = false) => {
   const requestId = ++getScheduleOrderListRequestSequence
   scheduleOrderLoading.value = true
   try {
-    const data = await MesProScheduleOrderApi.getScheduleOrderPage(scheduleOrderQueryParams)
+    const data = await MesProScheduleOrderApi.getScheduleOrderPage(scheduleOrderQueryParams, ignoreErrorMessage)
     if (requestId !== getScheduleOrderListRequestSequence) return false
     const rows = data.list || []
     scheduleOrderList.value =
@@ -3261,16 +2436,17 @@ const getScheduleOrderList = async () => {
   }
 }
 
-async function loadLatestSuccessfulScheduleApplyTime() {
+async function loadLatestSuccessfulScheduleApplyTime(ignoreErrorMessage = false) {
   latestSuccessfulScheduleApplyLoading.value = true
   latestSuccessfulScheduleApplyError.value = ''
   try {
     latestSuccessfulScheduleApply.value =
-      await ProTaskAutoScheduleApi.getLatestSuccessfulScheduleApply()
+      await ProTaskAutoScheduleApi.getLatestSuccessfulScheduleApply(ignoreErrorMessage)
   } catch (error) {
     latestSuccessfulScheduleApply.value = null
     latestSuccessfulScheduleApplyError.value = `加载最近成功排产时间失败：${error instanceof Error ? error.message : String(error)}`
     console.error('[MES] 加载最近成功排产时间失败', error)
+    if (ignoreErrorMessage) throw error
     message.error(latestSuccessfulScheduleApplyError.value)
   } finally {
     latestSuccessfulScheduleApplyLoading.value = false
@@ -3503,9 +2679,6 @@ const submitScheduleOrderExport = async () => {
 const handleScheduleOrderSelectionChange = (rows: MesProScheduleOrderVO[]) => {
   selectedScheduleOrders.value = rows.filter((item) => isScheduleOrderReplanable(item))
   preflightResult.value = null
-  lastPreflightRequest.value = null
-  replanPreview.value = null
-  lastReplanRequest.value = null
 }
 
 const clearScheduleOrderSelection = () => {
@@ -3532,31 +2705,6 @@ const openProcessDialog = async (row: MesProScheduleOrderVO) => {
     processError.value = `工单 ${row.erpWorkOrderCode || row.code} 工序加载失败：${error instanceof Error ? error.message : String(error)}`
   } finally {
     if (requestSerial === processRequestSerial) processLoading.value = false
-  }
-}
-
-const resetProcessCapacity = async (process: MesProScheduleOrderProcessVO) => {
-  const order = currentScheduleOrder.value
-  if (!order || capacityResetting.value) return
-  try {
-    await ElMessageBox.confirm(
-      `仅清除工单 ${order.erpWorkOrderCode || order.code} 的「${process.processName}」手工产能覆盖，按本工序所用路线版本的资源计算重新生成产能快照。不修改其他工单或共享路线。正式任务和起止时间需重新检查并应用排程。是否继续？`,
-      '恢复资源计算', { type: 'warning' }
-    )
-  } catch (error) {
-    if (error === 'cancel' || error === 'close') return
-    throw error
-  }
-  capacityResetting.value = true
-  try {
-    await MesProScheduleOrderApi.resetProcessCapacity({
-      id: order.id, scheduleOrderProcessId: process.id, reason: '排产员清除本工单单工序手工产能覆盖'
-    })
-    message.success('已恢复资源计算；请仅选择本工单重新检查并应用排程')
-    if (processDialogVisible.value && currentScheduleOrder.value?.id === order.id) await openProcessDialog(order)
-    await getScheduleOrderList()
-  } finally {
-    capacityResetting.value = false
   }
 }
 
@@ -3966,7 +3114,8 @@ const resolveReplanTaskWorkOrderId = (task: any) => {
 }
 
 const resolveReplanParticipatingScheduleOrderIds = (
-  preview: ProTaskAutoScheduleReplanPreviewRespVO
+  preview: ProTaskAutoScheduleReplanPreviewRespVO,
+  candidateRows: MesProScheduleOrderVO[]
 ) => {
   const workOrderIds = new Set<number>()
   const scheduleOrderIds = new Set<number>()
@@ -3994,7 +3143,6 @@ const resolveReplanParticipatingScheduleOrderIds = (
     }
   })
 
-  const candidateRows = [...selectedScheduleOrders.value, ...scheduleOrderList.value]
   candidateRows.forEach((row) => {
     const scheduleOrderId = normalizePositiveId(row.id)
     if (!scheduleOrderId) {
@@ -4007,13 +3155,6 @@ const resolveReplanParticipatingScheduleOrderIds = (
   })
 
   return Array.from(scheduleOrderIds)
-}
-
-const updateLastReplanParticipatingScheduleOrders = (
-  preview: ProTaskAutoScheduleReplanPreviewRespVO
-) => {
-  lastReplanParticipatingScheduleOrderIds.value =
-    resolveReplanParticipatingScheduleOrderIds(preview)
 }
 
 const isScheduleOrderParticipatingInLastReplan = (row: MesProScheduleOrderVO) => {
@@ -4242,28 +3383,6 @@ const submitWorkOrderAdmission = async () => {
   }
 }
 
-const openReplanDrawer = () => {
-  if (!hasReplanPermission.value) {
-    message.warning(replanProjectionState.value.blockerMessage || '当前账号没有手动重排权限')
-    return
-  }
-  replanDrawerVisible.value = true
-  replanSettingsDialogVisible.value = false
-  preflightResult.value = null
-  lastPreflightRequest.value = null
-  replanPreview.value = null
-  lastReplanRequest.value = null
-  replanForm.startTime = getDefaultReplanStartDate()
-}
-
-const openReplanSettingsDialog = () => {
-  replanSettingsDialogVisible.value = true
-}
-
-const isAutoOpenReplanQuery = (value: unknown) => {
-  return Array.isArray(value) ? value.includes('1') : value === '1'
-}
-
 const applyRouteProcessFilter = () => {
   const currentProcessId = Array.isArray(route.query.currentProcessId)
     ? route.query.currentProcessId[0]
@@ -4280,15 +3399,6 @@ const applyRouteProcessFilter = () => {
 }
 
 watch(
-  () => route.query.autoOpenReplan,
-  (autoOpenReplan) => {
-    if (isAutoOpenReplanQuery(autoOpenReplan)) {
-      openReplanDrawer()
-    }
-  }
-)
-
-watch(
   () => scheduleOrderSortState.value.order,
   () => {
     void syncScheduleOrderPriorityAriaSort()
@@ -4301,14 +3411,6 @@ watch(
     void syncScheduleOrderPriorityAriaSort()
   }
 )
-
-watch(replanDrawerVisible, (visible) => {
-  if (!visible) {
-    replanSettingsDialogVisible.value = false
-    replanStartDateDialogVisible.value = false
-    resetReplanApplyProgress()
-  }
-})
 
 const normalizeScheduleOrderRefreshCode = (value: unknown) => String(value ?? '').trim()
 
@@ -4345,43 +3447,10 @@ useEmitt({
   callback: handleScheduleOrderRefresh
 })
 
-const runPreflightForRequest = async (request: ProTaskAutoSchedulePreviewReqVO) => {
-  preflightLoading.value = true
-  try {
-    const preflightRequest = buildPreflightRequestByReplanRequest(request)
-    preflightResult.value = await MesProScheduleOrderApi.preflightScheduleOrders(preflightRequest)
-    lastPreflightRequest.value = preflightRequest
-    if (preflightResult.value.result === 'BLOCKED') {
-      message.warning('排产前检查存在阻断问题')
-    } else {
-      message.success('排产前检查已完成')
-    }
-    return preflightResult.value
-  } finally {
-    preflightLoading.value = false
-  }
-}
-
-const runPreflight = async () => {
-  await runPreflightForRequest(buildReplanRequest())
-}
-
-const previewReplanForRequest = async (request: ProTaskAutoSchedulePreviewReqVO) => {
-  replanPreviewLoading.value = true
-  try {
-    replanPreview.value = await ProTaskAutoScheduleApi.replanPreview(request)
-    lastReplanRequest.value = request
-    message.success('重排预览已生成')
-    return replanPreview.value
-  } finally {
-    replanPreviewLoading.value = false
-  }
-}
-
 // 已发送但未收到成功结果时，保留原始请求，不能刷新 token 后换 key 重发。
 const pendingReplanApply = ref<{
   payload: ProTaskAutoScheduleReplanApplyReqVO
-  preview: ProTaskAutoScheduleReplanPreviewRespVO
+  participatingScheduleOrderIds: number[]
 } | null>(null)
 
 const buildReplanApplyIdempotencyKey = () => `MES-SCHEDULE-REPLAN-${generateUUID()}`
@@ -4407,88 +3476,109 @@ const buildReplanApplySuccessMessage = (result: ProTaskAutoScheduleApplyRespVO) 
 }
 
 const applyReplan = async () => {
-  if (pendingReplanApply.value) {
-    replanStartDate.value = dayjs(pendingReplanApply.value.payload.startTime).format('YYYY-MM-DD')
-    replanStartDateDialogVisible.value = true
-    return
-  }
-  const defaultStartDate = getDefaultReplanStartDate()
-  try {
-    buildReplanRequest(buildWholeDayReplanStartTime(defaultStartDate))
-  } catch (error) {
-    message.error(error instanceof Error ? error.message : '请先确认重排范围')
-    return
-  }
-  replanStartDate.value = defaultStartDate
-  replanStartDateDialogVisible.value = true
-}
-
-const confirmApplyReplanStartChoice = async () => {
   if (replanApplyLoading.value) return
-  const applyRequest =
-    pendingReplanApply.value?.payload ??
-    buildReplanRequest(buildWholeDayReplanStartTime(replanStartDate.value))
-  replanForm.startTime = dayjs(applyRequest.startTime).format('YYYY-MM-DD')
   replanApplyLoading.value = true
-  startReplanApplyProgress()
-  let applySucceeded = false
+  replanError.value = ''
+  let applicationResult: ProTaskAutoScheduleApplyRespVO | undefined
   try {
+    if (!hasReplanPermission.value) throw new Error('当前账号没有手动重排权限')
     let pending = pendingReplanApply.value
     if (!pending) {
-      const preflight = await runPreflightForRequest(applyRequest)
-      if (preflight.result === 'BLOCKED' && preflightHasGlobalBlockedIssue.value) {
-        throw new Error('排产前检查存在无法归因到工单的阻断问题，不能应用重排')
-      }
-      const erpSourceWarningConfirmed = hasErpSourceWarning(preflight)
-      if (erpSourceWarningConfirmed) {
-        await message.confirm(
-          '排产范围内存在缺少 ERP 正式同步记录或正式 ID/编号的工单。确认后才会应用正式排程；请先确认这些工单来源可信。'
+      // 在第一个异步调用前固定本次范围，执行时的勾选变化不影响请求。
+      const scopeRows = selectedScheduleOrders.value.map((row) => ({ ...row }))
+      if (!scopeRows.length) throw new Error('请先勾选需要重排的排产工单')
+      const blockedRows = scopeRows.filter((row) => !isScheduleOrderReplanable(row))
+      if (blockedRows.length) {
+        throw new Error(
+          `排产工单不可重排：${blockedRows.map((row) => `${row.code || row.id}（${getScheduleOrderReplanBlockReason(row)}）`).join('，')}`
         )
       }
-      const freshPreview = await previewReplanForRequest(applyRequest)
-      if (!freshPreview?.calendarContextToken) {
+      const settings = await SchedulerWorkbenchApi.getPolicySettings(true)
+      if (
+        !Number.isInteger(settings.manualReplanStartOffsetDays) ||
+        settings.manualReplanStartOffsetDays < 0 ||
+        !['PLANNED', 'ACTUAL'].includes(settings.manualReplanRuntimeCapacityBasis)
+      ) {
+        throw new Error('工作台手动重排设置无效，请在排产员工作台检查并保存设置')
+      }
+      const startDate = dayjs().add(settings.manualReplanStartOffsetDays, 'day').startOf('day')
+      if (!startDate.isValid() || startDate.year() > 9999)
+        throw new Error('工作台重排开始天数超出有效日期范围')
+      const applyRequest: ProTaskAutoSchedulePreviewReqVO = {
+        scheduleOrderIds: scopeRows.map((row) => row.id),
+        startTime: startDate.format('YYYY-MM-DD HH:mm:ss'),
+        runtimeCapacityBasis: settings.manualReplanRuntimeCapacityBasis,
+        preserveManualLockedTasks: true
+      }
+      preflightResult.value = await MesProScheduleOrderApi.preflightScheduleOrders(
+        {
+          scopeType: 'SELECTED',
+          scheduleOrderIds: applyRequest.scheduleOrderIds,
+          includeAdmissionDiff: false,
+          startTime: applyRequest.startTime,
+          capacityMode: applyRequest.runtimeCapacityBasis
+        },
+        true
+      )
+      if (preflightHasGlobalBlockedIssue.value) {
+        throw new Error(
+          '排产前检查存在无法归因到工单的阻断问题：' +
+            (preflightResult.value.issues || [])
+              .filter(
+                (issue) =>
+                  issue.severity === 'BLOCKED' && !isPreflightIssueAttributableToWorkOrder(issue)
+              )
+              .map((issue) => issue.message)
+              .join('；')
+        )
+      }
+      if (hasErpSourceWarning(preflightResult.value)) {
+        throw new Error(
+          '工单缺少 ERP 正式来源记录，已停止重排。请先处理来源问题：' +
+            (preflightResult.value.issues || [])
+              .filter((issue) => issue.reasonCode === 'WARN_ERP_SYNC_RECORD_MISSING')
+              .map((issue) => issue.message)
+              .join('；')
+        )
+      }
+      const freshPreview = await ProTaskAutoScheduleApi.replanPreview(applyRequest, true)
+      if (!freshPreview?.calendarContextToken)
         throw new Error('重排预览缺少日历上下文，不能应用重排')
-      }
       if (hasGlobalReplanBlockingIssue(freshPreview)) {
-        throw new Error('重排预览存在无法归因到工单的阻断问题，不能应用重排')
+        throw new Error(
+          '重排预览存在无法归因到工单的阻断问题，不能应用重排：' +
+            (freshPreview.issues || [])
+              .filter((issue) => issue.severity === 'BLOCKING')
+              .map((issue) => issue.message)
+              .join('；')
+        )
       }
-      notifySkippedSelectedReplanRows(freshPreview)
       pending = {
         payload: {
           ...applyRequest,
-          reason: replanForm.reason?.trim() || undefined,
           calendarContextToken: freshPreview.calendarContextToken,
-          idempotencyKey: buildReplanApplyIdempotencyKey(),
-          ...(erpSourceWarningConfirmed ? { erpSourceRiskConfirmed: true } : {})
+          idempotencyKey: buildReplanApplyIdempotencyKey()
         },
-        preview: freshPreview
+        participatingScheduleOrderIds: resolveReplanParticipatingScheduleOrderIds(
+          freshPreview,
+          scopeRows
+        )
       }
       pendingReplanApply.value = pending
     }
-    const applyResult = await ProTaskAutoScheduleApi.replanApply(pending.payload)
-    applySucceeded = true
+    applicationResult = await ProTaskAutoScheduleApi.replanApply(pending.payload, true)
     pendingReplanApply.value = null
-    if (applyResult.applied) {
-      updateLastReplanParticipatingScheduleOrders(pending.preview)
-      if (applyResult.summary?.blockingIssueCount > 0) {
-        message.warning(buildReplanApplySuccessMessage(applyResult) + '，部分工单被阻断，未应用')
-      } else {
-        message.success(buildReplanApplySuccessMessage(applyResult))
-      }
-    } else {
-      message.warning('本次没有工单应用排产，请检查阻断或跳过原因')
-    }
-    await finishReplanApplyProgress()
-    replanStartDateDialogVisible.value = false
-    replanSettingsDialogVisible.value = false
-    replanDrawerVisible.value = false
+    lastReplanParticipatingScheduleOrderIds.value = applicationResult.applied
+      ? pending.participatingScheduleOrderIds
+      : []
     clearScheduleOrderSelection()
-    await getScheduleOrderList()
-    await loadLatestSuccessfulScheduleApplyTime()
+    // 无论后续列表读取是否成功，都通知甘特图正式应用结果。
     emitter.emit(MES_PRO_TASK_GANTT_REFRESH_EVENT, {
       source: 'REPLAN_APPLY',
       scheduleOrderIds: lastReplanParticipatingScheduleOrderIds.value
     })
+    await getScheduleOrderList(true)
+    await loadLatestSuccessfulScheduleApplyTime(true)
   } catch (error) {
     if (
       error instanceof Error &&
@@ -4496,17 +3586,42 @@ const confirmApplyReplanStartChoice = async () => {
     ) {
       pendingReplanApply.value = null
     }
-    resetReplanApplyProgress()
     console.error('[MES] 应用重排失败', error)
-    message.error(
-      applySucceeded
-        ? '重排已应用成功，但页面刷新失败，请刷新列表核对结果'
-        : error instanceof Error
-          ? error.message
-          : '应用重排失败，请查看接口返回信息'
-    )
+    replanError.value = applicationResult
+      ? `${applicationResult.applied ? '重排已应用成功' : '本次未应用排产'}，但页面刷新失败，请刷新列表核对结果。${error instanceof Error ? error.message : String(error)}`
+      : error instanceof Error
+        ? error.message
+        : String(error)
   } finally {
     replanApplyLoading.value = false
+  }
+  if (applicationResult) {
+    await ElMessageBox.alert(
+      h(
+        'div',
+        { style: { whiteSpace: 'pre-wrap' } },
+        (applicationResult.applied
+          ? buildReplanApplySuccessMessage(applicationResult)
+          : '本次未应用排产，请检查阻断或跳过原因。') +
+          (applicationResult.applied
+            ? ''
+            : `应用工单 ${applicationResult.summary?.appliedWorkOrderCount ?? 0} 个，阻断 ${applicationResult.summary?.blockedWorkOrderCount ?? 0} 个，跳过 ${applicationResult.summary?.skippedWorkOrderCount ?? 0} 个。`) +
+          (replanError.value ? `\n${replanError.value}` : '')
+      ),
+      applicationResult.applied ? '排产完成' : '本次未应用排产',
+      {
+        type:
+          !applicationResult.applied ||
+          applicationResult.summary?.blockingIssueCount > 0 ||
+          replanError.value
+            ? 'warning'
+            : 'success',
+        confirmButtonText: '知道了',
+        closeOnClickModal: false,
+        closeOnPressEscape: false,
+        showClose: false
+      }
+    )
   }
 }
 
@@ -4608,71 +3723,6 @@ const openIssueAction = (action?: MesProScheduleOrderIssueActionVO) => {
   })
 }
 
-const canOpenReplanIssueCalendar = (issue?: ProTaskAutoScheduleIssueVO) => {
-  return Boolean(issue?.calendarDate)
-}
-
-const openReplanIssueCalendar = (issue?: ProTaskAutoScheduleIssueVO) => {
-  if (!issue?.calendarDate) {
-    message.warning('缺少班次日期，无法跳转')
-    return
-  }
-  router.push({
-    name: 'MesProScheduleCalendar',
-    query: {
-      date: formatIssueDate(issue.calendarDate),
-      openShiftEditor: '1',
-      shiftId: issue.shiftId ? String(issue.shiftId) : undefined,
-      processId: issue.processId ? String(issue.processId) : undefined,
-      workOrderId: issue.workOrderId ? String(issue.workOrderId) : undefined
-    }
-  })
-}
-
-const openMaterialShortageDialog = () => {
-  if (!materialShortageIssues.value.length) {
-    throw new Error('缺少物料缺料明细')
-  }
-  materialShortageDialogVisible.value = true
-}
-
-const resolveIssueSeverity = (issues: ProTaskAutoScheduleIssueVO[]) => {
-  if (issues.some((issue) => issue.severity === 'BLOCKING' || issue.severity === 'BLOCKED')) {
-    return 'BLOCKING'
-  }
-  if (issues.some((issue) => issue.severity === 'WARN' || issue.severity === 'WARNING')) {
-    return 'WARNING'
-  }
-  return issues[0]?.severity || 'WARNING'
-}
-
-const formatIssueWorkOrders = (issues: ProTaskAutoScheduleIssueVO[]) => {
-  const codes = issues
-    .map((issue) => issue.workOrderCode || (issue.workOrderId ? String(issue.workOrderId) : ''))
-    .filter(Boolean)
-  return Array.from(new Set(codes)).join('，') || '-'
-}
-
-const buildIssueRemarkParts = (issue: ProTaskAutoScheduleIssueVO) => {
-  const parts: string[] = []
-  if (issue.workOrderCode || issue.workOrderId) {
-    parts.push(`工单：${issue.workOrderCode || issue.workOrderId}`)
-  }
-  if (issue.calendarDate) {
-    parts.push(`日期：${formatIssueDate(issue.calendarDate)}`)
-  }
-  if (issue.shiftName || issue.shiftId) {
-    parts.push(`班次：${issue.shiftName || issue.shiftId}`)
-  }
-  if (issue.processName || issue.processId) {
-    parts.push(`工序：${issue.processName || issue.processId}`)
-  }
-  if (issue.workstationName || issue.workstationId) {
-    parts.push(`工作站：${issue.workstationName || issue.workstationId}`)
-  }
-  return parts
-}
-
 const normalizePercent = (value?: number) => {
   const percent = Number(value || 0)
   return Math.max(0, Math.min(100, Number(percent.toFixed(2))))
@@ -4727,10 +3777,6 @@ const getProcessProgressRowClass = ({ row }: { row: MesProScheduleOrderProcessVO
 
 const formatDateTime = (value?: string | number | Date) => {
   return formatDateTimeValue(value, '-')
-}
-
-const formatIssueDate = (value?: string) => {
-  return value ? formatDate(new Date(value), 'YYYY-MM-DD') : '-'
 }
 
 const getStartRiskText = (row: MesProScheduleOrderVO) => {
@@ -4839,52 +3885,6 @@ const getReasonCodeText = (reasonCode?: string) => {
   )
 }
 
-const getPreflightResultText = (result: string) => {
-  return (
-    {
-      PASS: '通过',
-      WARN: '警告',
-      BLOCKED: '阻断'
-    }[result] || '未知'
-  )
-}
-
-const getPreflightResultTag = (result: string) => {
-  return (
-    {
-      PASS: 'success',
-      WARN: 'warning',
-      BLOCKED: 'danger'
-    }[result] || 'info'
-  )
-}
-
-const getIssueSeverityText = (severity?: string) => {
-  return (
-    {
-      PASS: '通过',
-      WARN: '警告',
-      WARNING: '警告',
-      BLOCKED: '阻断',
-      BLOCKING: '阻断',
-      ERROR: '错误'
-    }[severity || ''] || '未知'
-  )
-}
-
-const getIssueSeverityTag = (severity?: string) => {
-  return (
-    {
-      PASS: 'success',
-      WARN: 'warning',
-      WARNING: 'warning',
-      BLOCKED: 'danger',
-      BLOCKING: 'danger',
-      ERROR: 'danger'
-    }[severity || ''] || 'info'
-  )
-}
-
 const getDailyCompareStatusText = (status: number) => {
   return (
     {
@@ -4909,11 +3909,6 @@ const getDailyCompareStatusTag = (status: number) => {
   )
 }
 
-const formatPreservedTaskSummary = (value?: number) => {
-  const count = Number(value || 0)
-  return `${count} 个受保护任务（已完成、已报工、手工锁定部分冻结保留）`
-}
-
 const getDailyCompareDiffClass = (value?: number) => {
   const diff = Number(value || 0)
   if (diff > 0) return 'schedule-order-pool__ahead-text'
@@ -4927,17 +3922,11 @@ const getDailyCompareRowKey = (row: MesProScheduleOrderDailyCompareVO) => {
 
 
 
-onBeforeUnmount(() => {
-  resetReplanApplyProgress()
-})
 
 onMounted(async () => {
   applyRouteProcessFilter()
   await getScheduleOrderList()
   await loadLatestSuccessfulScheduleApplyTime()
-  if (isAutoOpenReplanQuery(route.query.autoOpenReplan)) {
-    openReplanDrawer()
-  }
 })
 
 
@@ -6128,129 +5117,4 @@ const mainListColumnFilters: ListColumnFilterDefinition[] = [
   gap: 10px;
 }
 
-.schedule-order-pool__preflight-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 14px;
-}
-
-.schedule-order-pool__replan {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.schedule-order-pool__replan-settings {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.schedule-order-pool__capacity-alert {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  color: #4b5563;
-  line-height: 22px;
-}
-
-.schedule-order-pool__capacity-alert span:last-child {
-  color: #263247;
-  font-weight: 600;
-}
-
-.schedule-order-pool__replan-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.schedule-order-pool__replan-blocker {
-  max-width: min(520px, 100%);
-  color: var(--el-color-warning-dark-2);
-  font-size: 13px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.schedule-order-pool__replan-progress {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 172px;
-  color: #4b5563;
-  font-size: 13px;
-}
-
-.schedule-order-pool__replan-progress :deep(.el-progress) {
-  width: 108px;
-  flex: 0 0 108px;
-}
-
-.schedule-order-pool__replan-summary {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.schedule-order-pool__replan-start-date {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.schedule-order-pool__replan-start-field {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.schedule-order-pool__replan-start-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: #263247;
-}
-
-.schedule-order-pool__replan-start-hint {
-  padding: 10px 12px;
-  border: 1px solid #dbe3ef;
-  border-radius: 6px;
-  background: #f7f9fc;
-  color: #263247;
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.schedule-order-pool__dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-.schedule-order-pool__preflight-panel {
-  padding: 12px;
-  border: 1px solid #e5e7eb;
-  border-radius: 6px;
-  background: #fafafa;
-}
-
-.schedule-order-pool__preflight-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.schedule-order-pool__preflight-title {
-  margin-right: 10px;
-  font-weight: 600;
-  color: #263247;
-}
-
-.schedule-order-pool__preflight-time {
-  color: #6b7280;
-  font-size: 12px;
-}
 </style>

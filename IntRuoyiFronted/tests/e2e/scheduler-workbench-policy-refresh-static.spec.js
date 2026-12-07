@@ -16,13 +16,13 @@ assert.equal(
 )
 
 const savePolicyMatch = pageSource.match(
-  /const savePolicySettings = async \(\) => \{[\s\S]*?\n\}/
+  /const saveSchedulerSettings = async \(\) => \{[\s\S]*?\n\}/
 )
-assert.ok(savePolicyMatch, 'savePolicySettings function must exist')
+assert.ok(savePolicyMatch, 'saveSchedulerSettings function must exist')
 const savePolicySource = savePolicyMatch[0]
 
 assert.ok(
-  savePolicySource.includes('await SchedulerWorkbenchApi.savePolicySettings({ ...policySettingsForm })'),
+  savePolicySource.includes('await SchedulerWorkbenchApi.savePolicySettings(policyPayload)'),
   'savePolicySettings must continue saving through the formal scheduler workbench policy API'
 )
 assert.ok(
@@ -31,7 +31,7 @@ assert.ok(
 )
 assert.ok(
   savePolicySource.indexOf('await Promise.all([loadSummary(), loadProcessWipStatistics()])') >
-    savePolicySource.indexOf('await SchedulerWorkbenchApi.savePolicySettings({ ...policySettingsForm })'),
+    savePolicySource.indexOf('await SchedulerWorkbenchApi.savePolicySettings(policyPayload)'),
   'refresh must happen after policy settings are saved'
 )
 

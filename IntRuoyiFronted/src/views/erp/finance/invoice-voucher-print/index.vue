@@ -40,6 +40,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import {
   createInvoiceVoucherPrintTicket,
   getInvoiceVoucherPrintAssistantStatus,
@@ -101,10 +102,10 @@ const loadAssistantEntry = async () => {
       assistantNeedsLaunch.value = true
       return
     }
-    errorMessage.value = assistantStatusMessage.value || '发票凭证打印助手启动配置缺失。'
+    errorMessage.value = toChineseErrorMessage(assistantStatusMessage.value || '发票凭证打印助手启动配置缺失。')
   } catch (error) {
     errorMessage.value =
-      error instanceof Error ? error.message : '发票凭证打印助手状态获取失败，请确认当前账号权限。'
+      toChineseErrorMessage(error instanceof Error ? error.message : '发票凭证打印助手状态获取失败，请确认当前账号权限。')
   } finally {
     loading.value = false
   }
@@ -129,7 +130,7 @@ const handleStartAssistant = async () => {
     assistantAccessUrl.value = ''
     assistantNeedsLaunch.value = true
     errorMessage.value =
-      error instanceof Error ? error.message : '发票凭证打印助手启动失败，请稍后重试。'
+      toChineseErrorMessage(error instanceof Error ? error.message : '发票凭证打印助手启动失败，请稍后重试。')
   } finally {
     assistantStarting.value = false
     loading.value = false

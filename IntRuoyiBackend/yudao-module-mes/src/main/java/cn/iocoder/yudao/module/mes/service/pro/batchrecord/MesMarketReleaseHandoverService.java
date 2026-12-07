@@ -26,6 +26,8 @@ public class MesMarketReleaseHandoverService {
     private final MesMarketReleaseAccess access;
     private final MesProEdhrBatchExecutionVisibilityService visibility;
     private final MesProEdhrBatchExecutionMapper batches;
+    @jakarta.annotation.Resource private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper lifecycleActiveOrders;
+    @jakarta.annotation.Resource private cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper lifecycleWorkOrders;
     private final MesProEdhrBatchExecutionOriginMapper origins;
     private final MesProEdhrReleaseTransactionMapper transactions;
     private final MesProEdhrWorkTaskMapper tasks;
@@ -146,6 +148,12 @@ public class MesMarketReleaseHandoverService {
         Long activeId=sourceOrigins.get(0).getActiveOrderId();
         require(sourceOrigins.stream().allMatch(o -> Objects.equals(o.getActiveOrderId(),activeId)
                 && Objects.equals(o.getTenantId(),tenant) && Objects.equals(o.getWorkOrderId(),batch.getWorkOrderId())),"活跃工单来源不一致");
+        if (lifecyclePrevious != null) {
+            var active = lifecycleActiveOrders.selectByIdForUpdate(activeId);
+            require(MesEdhrLifecycleHandoverService.isTransferableCycle(active, batch), "活跃订单已关闭或来源变化");
+            var order = lifecycleWorkOrders.selectByIdForUpdate(batch.getWorkOrderId());
+            require(MesEdhrLifecycleHandoverService.isTransferableOrder(order, batch), "生产工单已冻结、关闭或来源变化");
+        }
         Row row;
         String before=JsonUtils.toJsonString(!recall ? Map.of() : prior);
         if(recall) {

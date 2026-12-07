@@ -18,6 +18,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import Left from './components/Left.vue'
 import Right from './components/Right.vue'
 import { WriteApi, WriteVO } from '@/api/ai/write'
@@ -46,7 +47,7 @@ const submit = (data: WriteVO) => {
     onMessage: async (res) => {
       const { code, data, msg } = JSON.parse(res.data)
       if (code !== 0) {
-        message.alert(`写作异常! ${msg}`)
+        message.alert(`写作失败：${toChineseErrorMessage(msg ?? code, code)}`)
         stopStream()
         return
       }

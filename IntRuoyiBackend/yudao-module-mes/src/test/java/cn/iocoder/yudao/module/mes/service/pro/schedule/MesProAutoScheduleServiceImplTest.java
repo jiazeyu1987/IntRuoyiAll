@@ -973,6 +973,10 @@ class MesProAutoScheduleServiceImplTest {
             return rows;
         });
 
+        first.setShiftHours(BigDecimal.ONE);
+        first.setShiftCapacityTotal(new BigDecimal("25"));
+        second.setShiftHours(BigDecimal.ONE);
+        second.setShiftCapacityTotal(new BigDecimal("10"));
         @SuppressWarnings("unchecked")
         List<MesProScheduleOrderProcessDO> result = ReflectionTestUtils.invokeMethod(autoScheduleService,
                 "refreshScheduleOrderProcessesFromRouteConfig", order, List.of(first, second), new ArrayList<>());
@@ -982,25 +986,26 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals(30L, first.getRouteProcessId());
         assertEquals(300L, first.getProcessId());
         assertEquals(801L, first.getRouteScheduleConfigId());
-        assertEquals(new BigDecimal("25"), first.getHourlyCapacityTotal());
+        assertEquals(0, new BigDecimal("25").compareTo(first.getHourlyCapacityTotal()));
         assertTrue(first.getNightShiftEnabled());
         assertEquals(800L, second.getRouteVersionId());
         assertEquals(31L, second.getRouteProcessId());
         assertEquals(30L, second.getPredecessorRouteProcessId());
         assertEquals(301L, second.getProcessId());
         assertEquals(802L, second.getRouteScheduleConfigId());
-        assertEquals(MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode(), second.getCapacityMode());
+        assertEquals(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode(), second.getCapacityMode());
         verify(routeVersionMapper).selectActiveByRouteId(20L);
         verify(routeScheduleConfigMapper, never()).selectListByRouteVersionId(700L);
     }
 
-    @Test
-    void refreshScheduleOrderProcessesFromRouteConfig_shouldUseLatestWorkerHumanEfficiency() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"RESOURCE_CALCULATED", "MANUAL_OVERRIDE", "INFINITE_FORMULA"})
+    void refreshScheduleOrderProcessesFromRouteConfig_shouldKeepConfiguredShiftCapacityWhenWorkerEfficiencyChanges(String oldMode) {
         routeProcess.setWorkstationId(30L);
         workstation.setSingleStandardHourlyCapacity(new BigDecimal("60"));
         workstation.setShiftHours(new BigDecimal("8"));
         scheduleOrderProcess.setEnabled(Boolean.TRUE);
-        scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode());
+        scheduleOrderProcess.setCapacityMode(oldMode);
         scheduleOrderProcess.setHourlyCapacityTotal(new BigDecimal("30"));
         scheduleOrderProcess.setShiftHours(new BigDecimal("8"));
         scheduleOrderProcess.setShiftCapacityTotal(new BigDecimal("240"));
@@ -1028,18 +1033,19 @@ class MesProAutoScheduleServiceImplTest {
                 List.of(scheduleOrderProcess), new ArrayList<>());
 
         assertNotNull(result);
-        assertEquals(0, new BigDecimal("60").compareTo(scheduleOrderProcess.getHourlyCapacityTotal()));
+        assertEquals(0, new BigDecimal("30").compareTo(scheduleOrderProcess.getHourlyCapacityTotal()));
         assertEquals(0, new BigDecimal("8").compareTo(scheduleOrderProcess.getShiftHours()));
-        assertEquals(0, new BigDecimal("480").compareTo(scheduleOrderProcess.getShiftCapacityTotal()));
-        assertEquals("WORKER", scheduleOrderProcess.getCapacitySource());
+        assertEquals(0, new BigDecimal("240").compareTo(scheduleOrderProcess.getShiftCapacityTotal()));
+        assertEquals("MANUAL_OVERRIDE", scheduleOrderProcess.getCapacitySource());
+        assertEquals("MANUAL_OVERRIDE", scheduleOrderProcess.getCapacityMode());
         Map<?, ?> resourceSnapshot = JsonUtils.parseObject(
                 scheduleOrderProcess.getResourceSnapshotJson(), Map.class);
         assertEquals(0, new BigDecimal(String.valueOf(resourceSnapshot.get("hourlyCapacityTotal")))
-                .compareTo(new BigDecimal("60")));
+                .compareTo(new BigDecimal("30")));
     }
 
     @Test
-    void refreshScheduleOrderProcessesFromRouteConfig_shouldRecalculateManualOverrideCapacityWithCurrentShiftHours() {
+    void refreshScheduleOrderProcessesFromRouteConfig_shouldKeepConfiguredShiftCapacityWhenRouteCapacityChanges() {
         routeProcess.setWorkstationId(30L);
         workstation.setShiftHours(new BigDecimal("9"));
         scheduleOrderProcess.setEnabled(Boolean.TRUE);
@@ -1074,13 +1080,13 @@ class MesProAutoScheduleServiceImplTest {
 
         assertNotNull(result);
         assertEquals(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode(), scheduleOrderProcess.getCapacityMode());
-        assertEquals(0, new BigDecimal("120").compareTo(scheduleOrderProcess.getHourlyCapacityTotal()));
-        assertEquals(0, new BigDecimal("9").compareTo(scheduleOrderProcess.getShiftHours()));
-        assertEquals(0, new BigDecimal("1080").compareTo(scheduleOrderProcess.getShiftCapacityTotal()));
-        assertEquals("ROUTE_PROCESS", scheduleOrderProcess.getCapacitySource());
+        assertEquals(0, new BigDecimal("100").compareTo(scheduleOrderProcess.getHourlyCapacityTotal()));
+        assertEquals(0, new BigDecimal("10").compareTo(scheduleOrderProcess.getShiftHours()));
+        assertEquals(0, new BigDecimal("1000").compareTo(scheduleOrderProcess.getShiftCapacityTotal()));
+        assertEquals("MANUAL_OVERRIDE", scheduleOrderProcess.getCapacitySource());
         Map<?, ?> resourceSnapshot = JsonUtils.parseObject(
                 scheduleOrderProcess.getResourceSnapshotJson(), Map.class);
-        assertEquals(0, new BigDecimal("1080").compareTo(
+        assertEquals(0, new BigDecimal("1000").compareTo(
                 new BigDecimal(String.valueOf(resourceSnapshot.get("shiftCapacityTotal")))));
     }
 
@@ -1133,7 +1139,7 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
-    void replanPreview_shouldRefreshDailyCapacityLimitFromLatestPublishedRouteConfigWhenSnapshotCapacityIsStale() {
+    void replanPreview_shouldUseConfiguredDailyCapacityEvenWhenHourlySnapshotIsStale() {
         workOrder.setQuantity(new BigDecimal("120"));
         routeProduct.setQuantity(120);
         routeProcess.setWorkstationId(30L);
@@ -1148,8 +1154,8 @@ class MesProAutoScheduleServiceImplTest {
         scheduleOrderProcess.setReportedQuantity(BigDecimal.ZERO);
         scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
         scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
-        scheduleOrderProcess.setShiftHours(BigDecimal.ZERO);
-        scheduleOrderProcess.setShiftCapacityTotal(BigDecimal.ZERO);
+        scheduleOrderProcess.setShiftHours(new BigDecimal("8"));
+        scheduleOrderProcess.setShiftCapacityTotal(new BigDecimal("100.0"));
         when(routeScheduleConfigMapper.selectListByRouteVersionId(700L)).thenReturn(List.of(
                 MesProRouteScheduleConfigDO.builder()
                         .id(9001L)
@@ -1231,11 +1237,11 @@ class MesProAutoScheduleServiceImplTest {
         assertNotNull(refreshed);
         assertEquals(700L, scheduleOrderProcess.getRouteVersionId());
         assertEquals(9002L, scheduleOrderProcess.getRouteScheduleConfigId());
-        assertEquals(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode(), scheduleOrderProcess.getCapacityMode());
-        assertEquals("ROUTE_PROCESS", scheduleOrderProcess.getCapacitySource());
-        assertEquals(new BigDecimal("25.714286"), scheduleOrderProcess.getHourlyCapacityTotal());
-        assertEquals(new BigDecimal("7.00"), scheduleOrderProcess.getShiftHours());
-        assertEquals(new BigDecimal("180.00000200"), scheduleOrderProcess.getShiftCapacityTotal());
+        assertEquals(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode(), scheduleOrderProcess.getCapacityMode());
+        assertEquals("MANUAL_OVERRIDE", scheduleOrderProcess.getCapacitySource());
+        assertEquals(0, BigDecimal.ONE.compareTo(scheduleOrderProcess.getHourlyCapacityTotal()));
+        assertEquals(new BigDecimal("10.5"), scheduleOrderProcess.getShiftHours());
+        assertEquals(0, new BigDecimal("10.5").compareTo(scheduleOrderProcess.getShiftCapacityTotal()));
     }
 
     @Test
@@ -1246,7 +1252,6 @@ class MesProAutoScheduleServiceImplTest {
         scheduleOrderProcess.setShiftHours(new BigDecimal("10.5"));
         scheduleOrderProcess.setShiftCapacityTotal(new BigDecimal("10.5"));
         routeProcess.setWorkstationId(null);
-        when(workstationMapper.selectListForShiftHours()).thenReturn(Collections.emptyList());
         when(routeFlowConfigMapper.selectByRouteIdAndUseType(
                 20L, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType()))
                 .thenReturn(MesProRouteFlowConfigDO.builder()
@@ -1278,8 +1283,8 @@ class MesProAutoScheduleServiceImplTest {
                 "refreshScheduleOrderProcessesFromRouteConfig", scheduleOrder, List.of(scheduleOrderProcess), new ArrayList<>());
 
         assertEquals(new BigDecimal("10.5"), scheduleOrderProcess.getShiftHours());
-        assertEquals(new BigDecimal("25.714286"), scheduleOrderProcess.getHourlyCapacityTotal());
-        assertEquals(0, new BigDecimal("270.0000030").compareTo(scheduleOrderProcess.getShiftCapacityTotal()));
+        assertEquals(0, BigDecimal.ONE.compareTo(scheduleOrderProcess.getHourlyCapacityTotal()));
+        assertEquals(0, new BigDecimal("10.5").compareTo(scheduleOrderProcess.getShiftCapacityTotal()));
     }
 
     @Test
@@ -1298,8 +1303,6 @@ class MesProAutoScheduleServiceImplTest {
                 .id(980008L)
                 .shiftHours(null)
                 .build();
-        when(workstationMapper.selectListForShiftHours())
-                .thenReturn(List.of(configuredWorkstation, missingShiftHoursWorkstation));
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(20L,
                 MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(List.of(
                         MesProRouteFlowProcessConfigDO.builder()
@@ -1322,9 +1325,9 @@ class MesProAutoScheduleServiceImplTest {
         ReflectionTestUtils.invokeMethod(autoScheduleService,
                 "refreshScheduleOrderProcessesFromRouteConfig", scheduleOrder, List.of(scheduleOrderProcess), new ArrayList<>());
 
-        assertEquals(new BigDecimal("10.5"), scheduleOrderProcess.getShiftHours());
-        assertEquals(new BigDecimal("25.714286"), scheduleOrderProcess.getHourlyCapacityTotal());
-        assertEquals(0, new BigDecimal("270.0000030").compareTo(scheduleOrderProcess.getShiftCapacityTotal()));
+        assertEquals(new BigDecimal("8"), scheduleOrderProcess.getShiftHours());
+        assertEquals(0, BigDecimal.ONE.compareTo(scheduleOrderProcess.getHourlyCapacityTotal()));
+        assertEquals(0, new BigDecimal("8").compareTo(scheduleOrderProcess.getShiftCapacityTotal()));
     }
 
     @Test
@@ -1343,8 +1346,6 @@ class MesProAutoScheduleServiceImplTest {
                 .id(980008L)
                 .shiftHours(new BigDecimal("10.50"))
                 .build();
-        when(workstationMapper.selectListForShiftHours())
-                .thenReturn(List.of(configuredWorkstation, defaultedShiftHoursWorkstation));
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(20L,
                 MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())).thenReturn(List.of(
                         MesProRouteFlowProcessConfigDO.builder()
@@ -1367,9 +1368,9 @@ class MesProAutoScheduleServiceImplTest {
         ReflectionTestUtils.invokeMethod(autoScheduleService,
                 "refreshScheduleOrderProcessesFromRouteConfig", scheduleOrder, List.of(scheduleOrderProcess), new ArrayList<>());
 
-        assertEquals(new BigDecimal("10.5"), scheduleOrderProcess.getShiftHours());
-        assertEquals(new BigDecimal("25.714286"), scheduleOrderProcess.getHourlyCapacityTotal());
-        assertEquals(0, new BigDecimal("270.0000030").compareTo(scheduleOrderProcess.getShiftCapacityTotal()));
+        assertEquals(new BigDecimal("8"), scheduleOrderProcess.getShiftHours());
+        assertEquals(0, BigDecimal.ONE.compareTo(scheduleOrderProcess.getHourlyCapacityTotal()));
+        assertEquals(0, new BigDecimal("8").compareTo(scheduleOrderProcess.getShiftCapacityTotal()));
     }
 
     @Test
@@ -1379,7 +1380,6 @@ class MesProAutoScheduleServiceImplTest {
         routeProcess.setWorkstationId(null);
         // Unbound process capacity uses the unified workbench shift, not the process workstation.
         workstation.setShiftHours(new BigDecimal("8"));
-        when(workstationMapper.selectListForShiftHours()).thenReturn(List.of(workstation));
         workstation.setShiftHours(new BigDecimal("8"));
         shift.setSort(1);
         shift.setStartTime("08:00");
@@ -1392,7 +1392,7 @@ class MesProAutoScheduleServiceImplTest {
         scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
         scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
         scheduleOrderProcess.setShiftHours(new BigDecimal("8"));
-        scheduleOrderProcess.setShiftCapacityTotal(new BigDecimal("8"));
+        scheduleOrderProcess.setShiftCapacityTotal(new BigDecimal("100"));
         when(routeScheduleConfigMapper.selectListByRouteVersionId(700L)).thenReturn(List.of(
                 MesProRouteScheduleConfigDO.builder()
                         .id(9003L)
@@ -1463,7 +1463,7 @@ class MesProAutoScheduleServiceImplTest {
         scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
         scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
         scheduleOrderProcess.setShiftHours(new BigDecimal("8"));
-        scheduleOrderProcess.setShiftCapacityTotal(new BigDecimal("8"));
+        scheduleOrderProcess.setShiftCapacityTotal(new BigDecimal("100"));
         workstation.setShiftHours(new BigDecimal("8"));
         shift.setSort(1);
         shift.setStartTime("08:00");
@@ -1633,7 +1633,6 @@ class MesProAutoScheduleServiceImplTest {
         routeProcess.setWorkstationId(null);
         // Unbound process capacity uses the unified workbench shift, not the process workstation.
         workstation.setShiftHours(new BigDecimal("8"));
-        when(workstationMapper.selectListForShiftHours()).thenReturn(List.of(workstation));
         scheduleOrderProcess.setEnabled(Boolean.TRUE);
         scheduleOrderProcess.setPlannedQuantity(new BigDecimal("120"));
         scheduleOrderProcess.setRemainingQuantity(new BigDecimal("120"));
@@ -1641,7 +1640,7 @@ class MesProAutoScheduleServiceImplTest {
         scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
         scheduleOrderProcess.setHourlyCapacityTotal(BigDecimal.ONE);
         scheduleOrderProcess.setShiftHours(new BigDecimal("8"));
-        scheduleOrderProcess.setShiftCapacityTotal(new BigDecimal("8"));
+        scheduleOrderProcess.setShiftCapacityTotal(new BigDecimal("100"));
         MesProWorkOrderDO secondWorkOrder = MesProWorkOrderDO.builder()
                 .id(2L)
                 .code("WO-002")
@@ -1677,7 +1676,7 @@ class MesProAutoScheduleServiceImplTest {
                 .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
                 .hourlyCapacityTotal(BigDecimal.ONE)
                 .shiftHours(new BigDecimal("8"))
-                .shiftCapacityTotal(new BigDecimal("8"))
+                .shiftCapacityTotal(new BigDecimal("100"))
                 .build();
         when(workOrderService.getWorkOrderList(any())).thenReturn(List.of(workOrder, secondWorkOrder));
         when(scheduleOrderMapper.selectByIds(any())).thenReturn(List.of(scheduleOrder, secondScheduleOrder));
@@ -1990,12 +1989,12 @@ class MesProAutoScheduleServiceImplTest {
         routeProcess.setWorkstationId(30L);
         scheduleOrder.setQuantity(BigDecimal.ONE);
         scheduleOrderProcess.setEnabled(true);
+        scheduleOrderProcess.setShiftHours(new BigDecimal("8"));
+        scheduleOrderProcess.setShiftCapacityTotal(new BigDecimal("8"));
         when(routeScheduleConfigMapper.selectListByRouteVersionId(700L)).thenReturn(List.of(
                 MesProRouteScheduleConfigDO.builder().id(9001L).routeVersionId(700L).routeProcessId(3L)
                         .capacityMode(MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode())
                         .nightShiftEnabled(false).build()));
-        doReturn(Map.of(30L, buildCapacityMetrics(0, 0, BigDecimal.ONE, new BigDecimal("8"))))
-                .when(workstationCapacityService).getCapacityMetricsUsingShiftHours(any());
         when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any())).thenReturn(List.of(
                 cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO.builder()
                         .workstationId(30L).quantity(machineQuantity).build()));
@@ -2012,9 +2011,9 @@ class MesProAutoScheduleServiceImplTest {
         assertEquals(1, analysis.getWorkstationCount());
         assertEquals(List.of("WS-1"), analysis.getWorkstationNames());
         assertEquals(machineQuantity, analysis.getMachineCount());
-        assertEquals(0, analysis.getConfiguredWorkerCount());
-        assertEquals(0, analysis.getCurrentWorkerCount());
-        assertEquals("MACHINE", analysis.getCapacitySource());
+        assertNull(analysis.getConfiguredWorkerCount());
+        assertNull(analysis.getCurrentWorkerCount());
+        assertEquals("MANUAL_OVERRIDE", analysis.getCapacitySource());
         var request = buildReq();
         writeRequiredStringField(request, "calendarContextToken", readRequiredStringField(preview, "calendarContextToken"));
         // 模拟正式应用时重新读取的旧快照，避免预览中的内存修改影响本次验证。
@@ -4984,6 +4983,8 @@ class MesProAutoScheduleServiceImplTest {
         routeProcess.setWorkstationId(30L);
         scheduleOrderProcess.setCapacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode());
         scheduleOrderProcess.setHourlyCapacityTotal(new BigDecimal("12"));
+        scheduleOrderProcess.setShiftHours(new BigDecimal("8"));
+        scheduleOrderProcess.setShiftCapacityTotal(new BigDecimal("96"));
         shift.setSort(1);
         MesCalPlanShiftDO middleShift = MesCalPlanShiftDO.builder()
                 .id(12L)

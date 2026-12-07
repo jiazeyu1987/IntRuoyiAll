@@ -50,11 +50,11 @@ test('development identifies itself explicitly and never requests nonexistent pu
   assert.equal(state.statusText.value, '本地开发')
   assert.equal(state.loadError.value, '')
 })
-test('published mode reads metadata under the application base path and displays the real release tag', async () => {
+test('published mode reads metadata under the application base path and displays the release date', async () => {
   const { state, requests, mount } = dock(false, jsonResponse({ releaseTag: '2026-11-14-14-12-24' }))
   await mount()
   assert.deepEqual(requests, ['/app/release-info.json'])
-  assert.equal(state.statusText.value, '2026-11-14-14-12-24')
+  assert.equal(state.statusText.value, '2026-11-14')
   assert.equal(state.loadError.value, '')
 })
 test('published mode exposes an HTML metadata response as failure, without inventing a release', async () => {

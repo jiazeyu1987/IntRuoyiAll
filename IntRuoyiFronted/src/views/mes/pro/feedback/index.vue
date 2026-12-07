@@ -475,6 +475,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import ProcessCodeLink from '@/components/ProcessCodeLink.vue'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
@@ -1233,15 +1235,15 @@ const isCancelError = (error: unknown) => error === 'cancel' || error === 'close
 
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   if (error instanceof Error && error.message.trim()) {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error.trim()) {
-    return error
+    return toChineseErrorMessage(error)
   }
   if (typeof error === 'object' && error !== null && 'msg' in error) {
     const messageText = String((error as { msg?: unknown }).msg || '').trim()
     if (messageText) {
-      return messageText
+      return toChineseErrorMessage(messageText)
     }
   }
   return fallback

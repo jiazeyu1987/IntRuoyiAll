@@ -60,6 +60,7 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage, toChineseUploadErrorMessage } from '@/utils/errorMessage'
 import WxMaterialSelect from '@/views/mp/components/wx-material-select'
 import { getAccessToken } from '@/utils/auth'
 import type { UploadFiles, UploadProps, UploadRawFile } from 'element-plus'
@@ -112,7 +113,7 @@ const onBeforeUpload: UploadProps['beforeUpload'] = (rawFile: UploadRawFile) =>
 
 const onUploadSuccess: UploadProps['onSuccess'] = (res: any) => {
   if (res.code !== 0) {
-    message.error('上传出错：' + res.msg)
+    message.error('上传出错：' + toChineseErrorMessage(res.msg ?? res.code, res.code))
     return false
   }
 
@@ -124,8 +125,8 @@ const onUploadSuccess: UploadProps['onSuccess'] = (res: any) => {
   newsItem.value.thumbUrl = res.data.url
 }
 
-const onUploadError = (err: Error) => {
-  message.error('上传失败: ' + err.message)
+const onUploadError = (err: Error & { status?: number }) => {
+  message.error('上传失败：' + toChineseUploadErrorMessage(err))
 }
 </script>
 

@@ -5,6 +5,8 @@ const ts = require('typescript')
 function model() {
   const source = fs.readFileSync('src/views/dcc/controlled-file/detail/approval-actions.ts','utf8'), exports = {}, sent = []
   new Function('exports','require',ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(exports,name=>{
+    if (name === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')()
+
     if(name.endsWith('/workflow'))return {approveControlledFileTask:async(id,data)=>{sent.push(data);return{controlledFileId:id}},rejectControlledFileTask:async()=>({controlledFileId:'10'}),DccTaskActionError:Error,isControlledFileTaskPasswordInvalidError:()=>false}
     if(name==='../shared/lifecycle')return{getDccControlledFileStageByKey:()=>undefined}
     throw Error(name)

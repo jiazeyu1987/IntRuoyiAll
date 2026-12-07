@@ -395,6 +395,10 @@
         <el-table-column prop="slot" label="槽位" width="70" /><el-table-column prop="workOrderId" label="工单 ID" />
         <el-table-column prop="manifestId" label="来源 ID" />
         <el-table-column prop="workOrderCode" label="工单编号" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column><el-table-column prop="status" label="当前状态" />
+        <el-table-column label="模拟上游" width="160"><template #default="{ row }">
+          <el-button v-if="row.status !== 3" link type="danger" :disabled="localTestDialog.busy" @click="simulateLocalUpstreamVoid(row)">模拟上游明确作废</el-button>
+          <el-button v-if="row.status === 1" link type="warning" :disabled="localTestDialog.busy" @click="simulateLocalUpstreamFinish(row)">模拟上游工单完工</el-button>
+        </template></el-table-column>
         <el-table-column label="处理结果"><template #default="{ row }">{{ row.reused ? '复用原记录，状态不变' : localTestResult ? '本轮新建' : '待准备' }}</template></el-table-column>
       </el-table>
     </template>
@@ -582,6 +586,28 @@ const preflightLocalTestData = async () => {
   } finally {
     localTestDialog.busy = false
   }
+}
+const simulateLocalUpstreamVoid = async (row: { workOrderId: string; status: number }) => {
+  assertLocalTestAccess()
+  await message.confirm('模拟本轮上游明确作废Z输入，执行真实取消及级联；已现场完成或放行应拒绝。是否继续？')
+  localTestDialog.busy = true
+  try {
+    await ProWorkOrderApi.simulateLocalTestUpstreamVoid(localTestResult.value?.runId || localTestDialog.runId.trim(), row.workOrderId)
+    row.status = 3
+    message.success('明确作废输入已应用')
+    await getList()
+  } finally { localTestDialog.busy = false }
+}
+const simulateLocalUpstreamFinish = async (row: { workOrderId: string; status: number }) => {
+  assertLocalTestAccess()
+  await message.confirm('仅模拟本轮工单的上游完工状态，不生成现场完工或放行结果。是否继续？')
+  localTestDialog.busy = true
+  try {
+    await ProWorkOrderApi.simulateLocalTestUpstreamFinish(localTestResult.value?.runId || localTestDialog.runId.trim(), row.workOrderId)
+    row.status = 2
+    message.success('已模拟上游工单完工')
+    await getList()
+  } finally { localTestDialog.busy = false }
 }
 const prepareLocalTestData = async () => {
   localTestDialog.error = ''

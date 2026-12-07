@@ -91,7 +91,7 @@ public class MesProSharedChangeService implements cn.iocoder.yudao.module.mes.se
 
     public List<MesProCraftDO> parameterOptions(Long processId) { return crafts.list(processId); }
 
-    private JSONObject readSource(String type, Long id) {
+    JSONObject readSource(String type, Long id) {
         Object row = switch (type) {
             case "PROCESS" -> processMapper.selectById(id);
             case "CRAFT" -> craftMapper.selectById(id);
@@ -400,6 +400,11 @@ public class MesProSharedChangeService implements cn.iocoder.yudao.module.mes.se
     }
 
     public void assertNoPending(String type, Long sourceId, Long targetId) {
+        for (MesProCraftChangeDO change : crafts.changes()) {
+            if (Set.of("PREPARING", "PENDING", "APPLYING").contains(change.getStatus())
+                    && (MesProcessRegroupService.involves(change,type,sourceId) || MesProcessRegroupService.involves(change,type,targetId)))
+                throw invalid("该资料已有未完成的工序合并或拆分");
+        }
         for (MesProCraftChangeDO change : sharedChanges()) {
             if (!Set.of("PREPARING", "PENDING", "APPLYING").contains(change.getStatus())) continue;
             var request = JSON.parseObject(change.getAfterJson()).getJSONObject("request");
@@ -409,7 +414,8 @@ public class MesProSharedChangeService implements cn.iocoder.yudao.module.mes.se
         }
         if ("CRAFT".equals(type)) for (MesProCraftChangeDO change : crafts.changes()) {
             if (Set.of("PREPARING", "PENDING", "APPLYING").contains(change.getStatus())
-                    && (Objects.equals(sourceId, change.getCraftId()) || targetId != null && Objects.equals(targetId, change.getCraftId())))
+                    && (MesCraftRegroupService.involves(change, sourceId) || MesCraftRegroupService.involves(change, targetId)
+                    || Objects.equals(sourceId, change.getCraftId()) || targetId != null && Objects.equals(targetId, change.getCraftId())))
                 throw invalid("该工艺已有未完成的整批变更");
         }
     }

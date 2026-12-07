@@ -181,6 +181,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { ShowroomAdminApi } from '@/api/showroom-admin'
 import { useUpload } from '@/components/UploadFile/src/useUpload'
@@ -579,18 +581,18 @@ const requireUpdatedCanvasBackgroundImageUrl = (value: unknown) => {
 
 const resolveUploadErrorMessage = (error: unknown) => {
   if (error instanceof Error && error.message) {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (error && typeof error === 'object' && !Array.isArray(error)) {
     const record = error as Record<string, unknown>
     if (typeof record.msg === 'string' && record.msg.trim().length > 0) {
-      return record.msg
+      return toChineseErrorMessage(record.msg)
     }
     if (typeof record.message === 'string' && record.message.trim().length > 0) {
-      return record.message
+      return toChineseErrorMessage(record.message)
     }
   }
-  return String(error || '背景图上传失败')
+  return toChineseErrorMessage(String(error || '背景图上传失败'))
 }
 
 const buildCanvasLayoutCalculationPayload = (hallId: number, currentBlocks: CanvasBlock[]) => {

@@ -18,7 +18,7 @@ const participantResolverEnd = pageSource.indexOf(
 )
 const resolverStart = pageSource.indexOf('const getScheduleOrderProductCodeClass')
 const resolverEnd = pageSource.indexOf('const isScheduleOrderSelectable', resolverStart)
-const applyStart = pageSource.indexOf('const confirmApplyReplanStartChoice')
+const applyStart = pageSource.indexOf('const applyReplan')
 const applyEnd = pageSource.indexOf('const openDailyCompareDialog', applyStart)
 
 assert(
@@ -62,8 +62,8 @@ assert(
   'Main product code orange state must not be derived from schedule status, historical selection, or current checkbox selection.'
 )
 assert(
-  applySource.includes('updateLastReplanParticipatingScheduleOrders(freshPreview)') &&
-    applySource.indexOf('updateLastReplanParticipatingScheduleOrders(freshPreview)') >
+  /lastReplanParticipatingScheduleOrderIds\.value\s*=\s*applicationResult\.applied\s*\? pending\.participatingScheduleOrderIds\s*: \[\]/.test(applySource) &&
+    applySource.indexOf('lastReplanParticipatingScheduleOrderIds.value =') >
       applySource.indexOf('await ProTaskAutoScheduleApi.replanApply'),
   'Apply success must replace the latest participant set after the real replan apply call.'
 )

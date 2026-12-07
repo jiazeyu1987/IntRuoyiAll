@@ -34,6 +34,7 @@
   </el-dialog>
 </template>
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { computed, ref } from 'vue'
 import { factLabels, factOptions } from '../shared/facts'
 import type { TableQuickFilterDefinition } from '@/hooks/web/useTableQuickFilter'
@@ -85,7 +86,7 @@ const filterSummary = computed(() => {
 })
 const terminal = computed(() => status.value && ['FAILED', 'EXPIRED', 'INVALID'].includes(status.value.state))
 const close = (done: () => void) => { if (!busy.value) done() }
-const reason = (e: unknown) => e instanceof Error ? e.message : String(e)
+const reason = (e: unknown) => toChineseErrorMessage(e instanceof Error ? e.message : String(e))
 const open = async (mode: ExportPreview['mode']) => {
   // An unknown or running request keeps its identity; a completed export permits a new explicit scope.
   if (submitted.value && (!status.value || status.value.state === 'GENERATING')) { visible.value = true; return }
@@ -93,7 +94,7 @@ const open = async (mode: ExportPreview['mode']) => {
   visible.value = true; error.value = ''; status.value = undefined; preview.value = undefined; submitted.value = false; previewing.value = true
   try {
     preview.value = await previewExcelExport(mode, confirmedQuery.value, mode === 'SELECTED' ? props.recordIds : [])
-    if (!preview.value.allowed) error.value = preview.value.reason
+    if (!preview.value.allowed) error.value = toChineseErrorMessage(preview.value.reason)
   } catch (e) { error.value = reason(e) }
   finally { previewing.value = false }
 }
@@ -116,7 +117,7 @@ const retry = async () => {
     status.value = await getExcelExportStatus(preview.value.requestId)
     if (status.value.state === 'GENERATING') { error.value = 'Excel正在生成，请稍后重试获取'; return }
     if (status.value.state === 'CONFIRMED') { submitted.value = false; error.value = '请求尚未受理，请重新确认导出'; return }
-    if (terminal.value) { error.value = status.value.reason; return }
+    if (terminal.value) { error.value = toChineseErrorMessage(status.value.reason); return }
   } catch (e) { error.value = reason(e); return }
   finally { busy.value = false }
   await receive(true)

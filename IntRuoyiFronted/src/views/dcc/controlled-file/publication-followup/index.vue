@@ -136,7 +136,9 @@
                               {{ scope.row.reasonSummaries.join('；') }}
                             </template>
                           </el-table-column>
-                          <el-table-column label="错误" min-width="180" prop="lastErrorSummary" />
+                          <el-table-column label="错误" min-width="180" prop="lastErrorSummary">
+                            <template #default="{ row }">{{ row.lastErrorSummary ? toChineseErrorMessage(row.lastErrorSummary) : '' }}</template>
+                          </el-table-column>
                           <el-table-column label="操作" width="90">
                             <template #default="scope">
                               <el-button
@@ -245,6 +247,7 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'

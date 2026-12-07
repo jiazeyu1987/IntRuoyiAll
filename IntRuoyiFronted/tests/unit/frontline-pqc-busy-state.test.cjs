@@ -94,11 +94,12 @@ test('group controls keep their appearance during process loading while the work
   assert.equal(disabled(h.isPqcNavigationUnavailable.value, h.deviceState), true)
 })
 
-test('post-submit refresh locks context until the accepted task refresh settles', () => {
+test('post-submit background work does not lock context', () => {
   const h = harness()
-  h.pqcPostSubmitRefreshing.value = true
-  assert.equal(h.isPqcWorkspaceLocked.value, true)
-  assert.equal(h.isPqcProcessNavigationBlocked.value, true)
-  h.pqcPostSubmitRefreshing.value = false
+  // Background errors are informational and cannot prevent the next operation.
+  h.pqcPostSubmitSyncError = ref('后台核验失败')
+  assert.equal(h.isPqcWorkspaceLocked.value, false)
+  assert.equal(h.isPqcProcessNavigationBlocked.value, false)
+  h.pqcPostSubmitSyncError.value = ''
   assert.equal(h.isPqcWorkspaceLocked.value, false)
 })

@@ -1,6 +1,7 @@
 import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
 import { h, type VNode } from 'vue'
 import { useI18n } from './useI18n'
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 type MessageContent = string | VNode
 const readableMessage = (content: MessageContent) =>
@@ -30,7 +31,7 @@ export const useMessage = () => {
     },
     // 错误消息
     error(content: string) {
-      ElMessage.error(content)
+      ElMessage.error(toChineseErrorMessage(content))
     },
     // 成功消息
     success(content: string) {
@@ -46,7 +47,7 @@ export const useMessage = () => {
     },
     // 错误提示
     alertError(content: string) {
-      ElMessageBox.alert(readableMessage(content), t('common.confirmTitle'), { type: 'error' })
+      ElMessageBox.alert(readableMessage(toChineseErrorMessage(content)), t('common.confirmTitle'), { type: 'error' })
     },
     // 成功提示
     alertSuccess(content: string) {
@@ -62,7 +63,7 @@ export const useMessage = () => {
     },
     // 错误通知
     notifyError(content: string) {
-      ElNotification.error(content)
+      ElNotification.error(toChineseErrorMessage(content))
     },
     // 成功通知
     notifySuccess(content: string) {

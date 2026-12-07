@@ -35,7 +35,9 @@
       <el-table-column label="耗时" width="88">
         <template #default="{ row }">{{ row.durationMillis ?? '-' }}ms</template>
       </el-table-column>
-      <el-table-column label="错误" prop="error" min-width="168" show-overflow-tooltip />
+      <el-table-column label="错误" prop="error" min-width="168" show-overflow-tooltip>
+        <template #default="{ row }">{{ row.error ? toChineseErrorMessage(row.error) : '' }}</template>
+      </el-table-column>
     </el-table>
     <div v-if="props.latest?.alert" class="probe-alert">
       {{ props.latest.alert.title }}：{{ props.latest.alert.content }}
@@ -44,6 +46,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import type { RuntimeControlProbeLatestVO } from '@/api/infra/runtimeControl'
 import { environmentText, formatRuntimeDate, opsStatusText, opsTagType } from './shared'
 

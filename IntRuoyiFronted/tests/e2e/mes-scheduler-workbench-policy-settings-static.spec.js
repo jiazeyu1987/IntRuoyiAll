@@ -13,33 +13,19 @@ const apiSource = fs.readFileSync(
 )
 
 for (const label of [
-  '同步时',
-  '重排时',
+  '自动重排时间',
   '优先级',
-  '保护项',
-  '智能排产',
-  '产能模式',
-  '产能覆盖(产能/h)',
-  '夜班',
-  '人数',
-  '人效h'
+  '开始日期',
+  '产能口径',
 ]) {
   assert(pageSource.includes(label), `排产员工作台必须显示 ${label}`)
 }
 
 for (const token of [
-  'policySettingsForm.erpWorkOrderSyncTime',
   'policySettingsForm.nightlyReplanTime',
   'policySettingsForm.priorityRule',
-  'policySettingsForm.protectReportedTasks',
-  'policySettingsForm.protectCompletedTasks',
-  'policySettingsForm.protectLockedTasks',
-  'policySettingsForm.defaultScheduleUseEnabled',
-  'policySettingsForm.defaultScheduleCapacityMode',
-  'policySettingsForm.defaultFiniteHourlyCapacity',
-  'policySettingsForm.defaultNightShiftEnabled',
-  'policySettingsForm.defaultWorkerQuantity',
-  'policySettingsForm.defaultWorkerSingleHourlyCapacity'
+  'policySettingsForm.manualReplanStartOffsetDays',
+  'policySettingsForm.manualReplanRuntimeCapacityBasis',
 ]) {
   assert(pageSource.includes(token), `排产员工作台策略表单缺少 ${token}`)
 }

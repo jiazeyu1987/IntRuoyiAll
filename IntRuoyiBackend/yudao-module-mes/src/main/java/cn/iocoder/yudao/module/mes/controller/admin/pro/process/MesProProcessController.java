@@ -23,6 +23,8 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
+import cn.iocoder.yudao.module.mes.controller.admin.pro.craft.vo.MesCraftRegroupReqVO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.craft.MesProCraftChangeDO;
 import java.io.IOException;
 import java.util.List;
 
@@ -39,6 +41,27 @@ public class MesProProcessController {
 
     @Resource
     private MesProProcessService processService;
+
+    @Resource private cn.iocoder.yudao.module.mes.service.pro.craft.MesProcessRegroupService regroup;
+
+    @GetMapping("/regroup-options")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process:update')")
+    public CommonResult<List<MesProProcessRespVO>> regroupOptions() {
+        return success(convertList(regroup.options(), p -> new MesProProcessRespVO()
+                .setId(p.getId()).setCode(p.getCode()).setName(p.getName()).setStatus(p.getStatus())));
+    }
+
+    @PostMapping("/regroup-preview")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process:update')")
+    public CommonResult<com.alibaba.fastjson.JSONObject> previewRegroup(@Valid @RequestBody MesCraftRegroupReqVO request) {
+        return success(regroup.preview(request));
+    }
+
+    @PostMapping("/regroup")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process:update') && @ss.hasPermission('mes:pro-craft:update') && @ss.hasPermission('mes:pro-route:version-create') && @ss.hasPermission('mes:pro-route:version-update') && @ss.hasPermission('mes:pro-route:version-submit')")
+    public CommonResult<MesProCraftChangeDO> regroup(@Valid @RequestBody MesCraftRegroupReqVO request) {
+        return success(regroup.submit(request));
+    }
 
     @PostMapping("/create")
     @Operation(summary = "创建生产工序")

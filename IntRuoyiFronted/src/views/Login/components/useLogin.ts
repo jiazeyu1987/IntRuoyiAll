@@ -1,4 +1,5 @@
 import { Ref } from 'vue'
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import * as LoginApi from '@/api/login'
 import * as authUtil from '@/utils/auth'
@@ -35,7 +36,7 @@ export const resolveLoginErrorMessage = (error: unknown, context?: 'tenant' | 'a
   if (context === 'permission' || status === 403 || code === 403 || message.includes('无权限')) {
     return '您暂时没有访问此页面的权限，请联系管理员。'
   }
-  return message || '登录失败，请核对租户和账号信息；仍无法登录时请联系管理员。'
+  return message ? toChineseErrorMessage(message, status || code) : '登录失败，请核对租户和账号信息；仍无法登录时请联系管理员。'
 }
 
 export enum LoginStateEnum {

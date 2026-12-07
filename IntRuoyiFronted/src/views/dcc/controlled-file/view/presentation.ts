@@ -1,3 +1,4 @@
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 const CONTROLLED_PREVIEW_STAMP_COLOR = 'rgba(210, 37, 37, 0.96)'
 export const CONTROLLED_PREVIEW_STAMP_TEXT = '受控'
 import type { ControlledPreviewWatermark } from '@/api/dcc/controlledFile/workflow'
@@ -224,10 +225,10 @@ export const shouldBlockPreviewShortcut = (event: KeyboardEvent) => {
 
 export const resolveViewerErrorMessage = (error: unknown, fallback: string) => {
   if (error instanceof Error && error.message && error.message !== 'error') {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error && error !== 'error') {
-    return error
+    return toChineseErrorMessage(error)
   }
   return fallback
 }

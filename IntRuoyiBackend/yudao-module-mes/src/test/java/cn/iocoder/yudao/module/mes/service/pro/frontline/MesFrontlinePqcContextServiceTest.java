@@ -349,6 +349,8 @@ class MesFrontlinePqcContextServiceTest {
                 pieceDetailMapper, itemService, scopeMapper,
                 adminUserApi, eventService, pqcRecordMapper, signatureService, nonconformanceReviewService,
                 gxpAuditService);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "roundReleaseStateService",
+                mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationReleaseStateService.class));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "pqcCoverageService", mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "concessionProgressResolver",
                 new cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver(
@@ -1051,15 +1053,25 @@ class MesFrontlinePqcContextServiceTest {
         }
         if (!workState.equals("confirmed")) {
             var persisted = workOrder(WORK_ORDER_ID);
-            persisted.setStatus(workState.equals("canceled") ? 3 : workState.equals("finished") ? 2 : 1);
+            persisted.setStatus(workState.equals("canceled") ? 3 : workState.equals("finished") || workState.equals("released") ? 2 : 1);
             if (workState.equals("foreign")) persisted.setTenantId(2L);
+            if (workState.equals("released")) persisted.setReleaseDecisionId(99L);
+            if (workState.equals("frozen")) persisted.setTemporaryFrozen(true);
+            if (workState.equals("completed")) activeOrder.setBusinessStatus("COMPLETED");
+            if (workState.equals("locked")) {
+                var releaseState = (cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationReleaseStateService)
+                        org.springframework.test.util.ReflectionTestUtils.getField(service, "roundReleaseStateService");
+                when(releaseState.isReleaseApplicationLockedForUpdate(ACTIVE_ORDER_ID)).thenReturn(true);
+            }
             when(workOrderMapper.selectByIdForUpdate(WORK_ORDER_ID)).thenReturn(workState.equals("missing") ? null : persisted);
-            assertThrows(ServiceException.class, () -> service.submitPqcInspection(loginUserId, command));
-            verify(pqcTaskMapper, never()).updateSubmittedIfPending(anyLong(), any(), anyString(), anyString(), anyString());
-            verify(signatureService, never()).recordPqcSubmitSignature(any(), any(), any(), any());
-            verify(eventService, never()).createPqcInspectionEvent(any());
-            verify(gxpAuditService, never()).append(any());
-            return;
+            if (!workState.equals("finished")) {
+                assertThrows(ServiceException.class, () -> service.submitPqcInspection(loginUserId, command));
+                verify(pqcTaskMapper, never()).updateSubmittedIfPending(anyLong(), any(), anyString(), anyString(), anyString());
+                verify(signatureService, never()).recordPqcSubmitSignature(any(), any(), any(), any());
+                verify(eventService, never()).createPqcInspectionEvent(any());
+                verify(gxpAuditService, never()).append(any());
+                return;
+            }
         }
         MesFrontlinePqcSubmitResult result = service.submitPqcInspection(loginUserId, command);
 
@@ -1279,7 +1291,7 @@ class MesFrontlinePqcContextServiceTest {
                 Arguments.of("PATROL", "PATROL_AM", "AM"),
                 Arguments.of("PATROL", "PATROL_PM", "PM"),
                 Arguments.of("FINAL", "FINAL", "FINAL"))
-                .flatMap(identity -> Stream.of("confirmed", "canceled", "finished", "missing", "foreign")
+                .flatMap(identity -> Stream.of("confirmed", "canceled", "finished", "missing", "foreign", "released", "frozen", "completed", "locked")
                         .map(state -> Arguments.of(identity.get()[0], identity.get()[1], identity.get()[2], state)));
     }
 

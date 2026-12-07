@@ -567,7 +567,7 @@
       <el-table-column label="文件名称" prop="fileName" min-width="220" />
       <el-table-column label="文件编号" prop="fileNumber" min-width="180" />
       <el-table-column label="失败原因" prop="failureReason" min-width="260">
-        <template #default="{ row }">{{ row.failureReason || '-' }}</template>
+        <template #default="{ row }">{{ row.failureReason ? toChineseErrorMessage(row.failureReason) : '-' }}</template>
       </el-table-column>
     </el-table>
   </el-dialog>
@@ -660,7 +660,7 @@
         </template>
       </el-table-column>
       <el-table-column label="失败原因" prop="failureReason" min-width="260">
-        <template #default="{ row }">{{ row.failureReason || '-' }}</template>
+        <template #default="{ row }">{{ row.failureReason ? toChineseErrorMessage(row.failureReason) : '-' }}</template>
       </el-table-column>
     </el-table>
   </el-dialog>
@@ -1039,6 +1039,7 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
 import ControlledFileWorkbenchEntry from '../shared/ControlledFileWorkbenchEntry.vue'
@@ -1210,13 +1211,13 @@ const formatRecognitionStatus = (status?: string | null) => {
 const resolveBrowserErrorMessage = (error: unknown, fallback: string) => {
   const responseMessage = (error as { response?: { data?: { msg?: unknown } } })?.response?.data?.msg
   if (typeof responseMessage === 'string' && responseMessage.trim() && responseMessage !== 'error') {
-    return responseMessage.trim()
+    return toChineseErrorMessage(responseMessage.trim())
   }
   if (error instanceof Error && error.message && error.message !== 'error') {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error && error !== 'error') {
-    return error
+    return toChineseErrorMessage(error)
   }
   return fallback
 }

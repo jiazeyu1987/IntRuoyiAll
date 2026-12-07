@@ -497,8 +497,8 @@ const normalizeProcessWipStatistics = (
 }
 
 export const MesProScheduleOrderApi = {
-  getScheduleOrderPage: async (params: MesProScheduleOrderPageReqVO) => {
-    const data = await request.get({ url: '/mes/pro/schedule-order/page', params })
+  getScheduleOrderPage: async (params: MesProScheduleOrderPageReqVO, ignoreErrorMessage = false) => {
+    const data = await request.get({ url: '/mes/pro/schedule-order/page', params, ignoreErrorMessage })
     return {
       ...data,
       list: Array.isArray(data.list) ? data.list.map(normalizeScheduleOrder) : []
@@ -575,11 +575,12 @@ export const MesProScheduleOrderApi = {
     }
   },
 
-  preflightScheduleOrders: async (data: MesProScheduleOrderPreflightReqVO) => {
+  preflightScheduleOrders: async (data: MesProScheduleOrderPreflightReqVO, ignoreErrorMessage = false) => {
     return await request.post<MesProScheduleOrderPreflightRespVO>({
       url: '/mes/pro/schedule-order/preflight',
       data,
-      timeout: REPLAN_REQUEST_TIMEOUT
+      timeout: REPLAN_REQUEST_TIMEOUT,
+      ignoreErrorMessage
     })
   },
 

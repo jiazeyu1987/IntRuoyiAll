@@ -25,6 +25,14 @@ class ElectronicSignatureAuthenticationFacadeTest {
         verify(provider).authenticate(request);
     }
 
+    @Test void disabledIdentityReturnsTheExistingChineseBusinessError() {
+        when(provider.identityDomain()).thenReturn("SYSTEM_USER");
+        when(provider.authenticate(request)).thenReturn(new SignatureAuthenticationOutcome(null, "IDENTITY_DISABLED"));
+        var error = assertThrows(ServiceException.class, () -> facade.authenticate(request));
+        assertEquals(cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.ESIGN_IDENTITY_DISABLED.getCode(), error.getCode());
+        assertEquals("电子签名账号已禁用", error.getMessage());
+    }
+
     @Test void validCredentialReturnsOnlyTheAuthenticatedSigner() {
         when(provider.identityDomain()).thenReturn("SYSTEM_USER");
         var signer = new AuthenticatedSigner(1L, "SYSTEM_USER", 2L, 2L, "64088047-a256-4ee8-b162-2fc79e437031", 1L, "test-request");
