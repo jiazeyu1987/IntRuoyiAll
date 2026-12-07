@@ -96,7 +96,10 @@ class ProcessPoolTimelineReportAllocationProjectionTest {
         assertTrue(xml.contains("allocation.lifecycle_status = 'CURRENT'"));
         assertTrue(xml.contains("release_transaction.release_status = 'RELEASED'"));
         assertTrue(xml.contains("selectReportAllocationsByEventIds"));
-        assertTrue(xml.contains("planned_quantity_snapshot"));
+        assertTrue(xml.contains("process_snapshot.erp_fixed_quantity_snapshot"));
+        assertTrue(xml.contains("<sql id=\"FrozenProductionQuantityCeiling\">"));
+        assertTrue(xml.contains("<include refid=\"FrozenProductionQuantityCeiling\"/>"));
+        assertTrue(xml.contains("'$.lossCoefficient'"));
         assertTrue(xml.contains("total_allocated_quantity"));
         assertTrue(xml.contains("AS overageQuantity"));
     }

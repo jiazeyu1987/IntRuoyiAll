@@ -14,7 +14,7 @@ const listUrl = '/mes/pro/production-release-task-notification/list'
 const retryUrl = '/mes/pro/production-release-task-notification/retry'
 const tick = async () => { for (let i = 0; i < 16; i++) await Promise.resolve(); await vue.nextTick() }
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no }); return { promise, resolve, reject } }
-const receipt = (extra = {}) => ({ id: '9007199254741001', workTaskId: '2735', userId: '347', status: 'FAILED', retryAllowed: true, rowVersion: 4, attemptCount: 2, lastAttemptAt: '2026-10-03 16:00:00', sentAt: null, systemMessageId: null, lastErrorSummary: '通知模板当前不可用', ...extra })
+const receipt = (extra = {}) => ({ id: '9007199254741001', workTaskId: '2735', userId: '347', status: 'FAILED', retryAllowed: true, rowVersion: 4, attemptCount: 2, lastAttemptAt: '2026-10-03T16:00:00+08:00', sentAt: null, systemMessageId: null, lastErrorSummary: '通知模板当前不可用', ...extra })
 const formalRelease = () => ({ releaseTransactionId: '226', batchExecutionId: '900000001225', releaseApprovalWorkTaskId: '2735', releaseStatus: 'RELEASED' })
 const node = (type, text = '') => ({ type, text, props: {}, children: [], parent: null, get parentNode() { return this.parent } })
 const detach = item => { if (item.parent) { const children = item.parent.children; children.splice(children.indexOf(item), 1); item.parent = null } }
@@ -49,6 +49,9 @@ function loadActualComponent(request, userStore) {
   const script = compileScript(descriptor, { id: 'actual-notification-entry', inlineTemplate: true })
   return executeModule(script.content, {
     vue,
+    '@/utils/notificationTime': executeModule(
+      fs.readFileSync(path.join(root, 'src/utils/notificationTime.ts'), 'utf8'), {}, 'notificationTime.ts'
+    ),
     '@/utils/errorMessage': require('../helpers/load-chinese-errors.cjs')(),
     '@/api/mes/pro/productionRelease/notification': notificationApi,
     '@/api/mes/pro/edhr/release': releaseApi,
@@ -59,6 +62,9 @@ function loadActualComponent(request, userStore) {
 function installPermission(app, userStore) {
   const permissionPath = path.join(root, 'src/directives/permission/hasPermi.ts')
   const permission = executeModule(fs.readFileSync(permissionPath, 'utf8'), {
+    '@/utils/erpDataPermission': executeModule(
+      fs.readFileSync(path.join(root, 'src/utils/erpDataPermission.ts'), 'utf8'), {}, 'erpDataPermission.ts'
+    ),
     '@/store/modules/user': { useUserStore: () => userStore },
     '@/hooks/web/useI18n': { useI18n: () => ({ t: value => value }) }
   }, permissionPath)

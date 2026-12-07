@@ -100,15 +100,16 @@ class MesFrontlinePqcPatrolRoundTest {
     }
 
     @Test
-    void nextPatrolUsesLastActualQuantityAcrossProcesses() {
+    void nextPatrolUsesWorkOrderQuantityAcrossProcesses() {
         var latest = MesPqcInspectionTaskDO.builder().qaProcessId(999L).actualInspectionQuantity(1).build();
         when(dependency(MesPqcInspectionTaskMapper.class).selectLatestSubmittedForWorkOrder(2L)).thenReturn(latest);
         service.createPatrolRound(10L, 1L, 0);
         assertEquals(2, tasks.size());
         tasks.forEach(task -> MesPqcInspectionItemPlan.requireSampling(task).values().forEach(rule -> {
-            assertEquals(1L, rule.totalQuantity());
-            assertEquals(1, rule.inspectionQuantity());
+            assertEquals(101L, rule.totalQuantity());
         }));
+        tasks.forEach(task -> assertEquals(Map.of("ratio", 8, "fixed", 5), MesPqcInspectionItemPlan.require(task)));
+        verify(dependency(MesPqcInspectionTaskMapper.class), never()).selectLatestSubmittedForWorkOrder(anyLong());
     }
 
     @Test

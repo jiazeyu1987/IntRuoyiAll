@@ -56,7 +56,7 @@ const combined = splitSources.join('\n')
 for (const apiName of [
   'getScheduleOrderPage',
   'getProcessList',
-  'getOperationLog',
+  'getLatestSuccessfulScheduleApply',
   'preflightScheduleOrders',
   'replanPreview',
   'replanApply',
