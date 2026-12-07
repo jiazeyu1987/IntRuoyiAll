@@ -271,7 +271,7 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
 
     @Test
     void deviationTasksAssignReassignAndCompleteWithoutInboxMessages() {
-        insertBatch(batchForInitialFill(3101L, 4001L).setStatus(10).setTenantId(122L));
+        insertBatch(batchForInitialFill(3101L, 4001L).setWorkOrderId(4101L).setStatus(10).setTenantId(122L));
         when(adminUserApi.getUser(2101L)).thenReturn(new AdminUserRespDTO().setId(2101L).setStatus(0));
         when(adminUserApi.getUser(2102L)).thenReturn(new AdminUserRespDTO().setId(2102L).setStatus(0));
         when(permissionApi.hasAnyPermissions(2101L, "mes:pro-edhr-deviation:query")).thenReturn(true);
@@ -280,7 +280,7 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
         when(permissionApi.hasAnyPermissions(2102L, "mes:pro-edhr-deviation:query")).thenReturn(true);
         when(permissionApi.hasAnyPermissions(2102L, "mes:pro-edhr-deviation:handle")).thenReturn(true);
         when(permissionApi.hasAnyPermissions(2102L, "mes:pro-edhr-work-task:query")).thenReturn(true);
-        MesProEdhrDeviationDO deviation = new MesProEdhrDeviationDO().setId(9901L)
+        MesProEdhrDeviationDO deviation = new MesProEdhrDeviationDO().setId(9901L).setTenantId(122L)
                 .setBatchExecutionId(3101L).setWorkOrderId(4101L)
                 .setWorkOrderCode("WO-1").setBatchCode("B-1");
 
@@ -1733,7 +1733,7 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void getApprovalCenterTodoPage_excludesPersonalFillTasksAndKeepsApprovalTasks() {
+    void getApprovalCenterTodoPage_excludesPersonalFillAndReleaseTasksAndKeepsApprovalTasks() {
         MesProEdhrWorkTaskDO fillTask = insertFillTask(5110L, 2110L, "approval-center-fill")
                 .setAssigneeUserId(810L);
         workTaskMapper.updateById(fillTask);
@@ -1755,13 +1755,14 @@ class MesProEdhrWorkTaskServiceImplTest extends BaseDbUnitTest {
                     workTaskService.getApprovalCenterTodoPage(reqVO, false);
             PageResult<MesProEdhrWorkTaskRespVO> personalPage = workTaskService.getMyPage(reqVO);
 
-            assertEquals(3L, approvalPage.getTotal());
+            assertEquals(2L, approvalPage.getTotal());
+            assertFalse(approvalPage.getList().stream()
+                    .anyMatch(task -> Objects.equals(task.getId(), releaseApproveTask.getId())));
             assertFalse(approvalPage.getList().stream()
                     .anyMatch(task -> Objects.equals(task.getId(), fillTask.getId())));
             assertEquals(Set.of(
                             MesProEdhrWorkTaskService.TASK_TYPE_REVIEW,
-                            MesProEdhrWorkTaskService.TASK_TYPE_APPROVE,
-                            MesProEdhrWorkTaskService.TASK_TYPE_RELEASE_APPROVE),
+                            MesProEdhrWorkTaskService.TASK_TYPE_APPROVE),
                     approvalPage.getList().stream()
                             .map(MesProEdhrWorkTaskRespVO::getTaskType)
                             .collect(java.util.stream.Collectors.toSet()));

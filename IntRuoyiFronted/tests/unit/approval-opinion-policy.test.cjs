@@ -71,11 +71,15 @@ test('BPM opinion rules ignore old node requirement and reject whitespace while 
   await new Schema({ reason: rules.rejectReasonRule.value.reason }).validate({ reason: ' 拒绝说明 ' })
 })
 
-test('approval center submits empty APPROVE and blocks empty REJECT before transport', async () => {
+for (const [moduleCode, sourceTaskType] of [
+  ['BPM', 'BPM_TASK'],
+  ['DCC', 'DCC_PROJECT_PRODUCT_REVIEW'],
+  ['DCC', 'DCC_PROJECT_PRODUCT_APPROVAL']
+]) test(`approval center ${sourceTaskType} submits empty APPROVE and blocks empty REJECT before transport`, async () => {
   for (const result of ['APPROVE', 'REJECT']) for (const reason of [...blankReasons, ' 有效说明 ']) {
     const sent = [], errors = []
     const h = declarations('approval-center/index.vue', ['submitReview'], {
-      reviewSubmitting: ref(false), reviewTask: ref({ moduleCode: 'BPM', sourceTaskId: 'task', availableActions: ['APPROVE', 'REJECT'] }),
+      reviewSubmitting: ref(false), reviewTask: ref({ moduleCode, sourceTaskType, sourceTaskId: 'task', availableActions: ['APPROVE', 'REJECT'] }),
       canReview: () => true, reviewForm: { result, reason, signaturePassword: 'secret' },
       ElMessage: { error: text => errors.push(text), success() {}, warning() {} },
       approvalInvalidation: { syncSession: () => ({ key: 'session' }), isCurrent: () => true },
@@ -85,26 +89,12 @@ test('approval center submits empty APPROVE and blocks empty REJECT before trans
     })
     await h.submitReview()
     assert.equal(sent.length, result === 'REJECT' && !reason.trim() ? 0 : 1)
-    if (sent.length) assert.equal(sent[0].reason, reason.trim())
+    if (sent.length) {
+      assert.equal(sent[0].reason, reason.trim())
+      assert.equal(sent[0].moduleCode, moduleCode)
+      assert.equal(sent[0].sourceTaskType, sourceTaskType)
+    }
     else assert.match(errors[0], /必须填写原因/)
-  }
-})
-
-test('project product review and approval both allow empty pass opinions and require reject reasons', async () => {
-  for (const node of ['review', 'approve']) for (const approve of [true, false]) for (const reason of [...blankReasons, ' 有效说明 ', null]) {
-    const sent = [], error = ref('')
-    const transport = async (id, payload, pass) => { sent.push({ id, payload, pass }); return { id, status: 'REVIEWING' } }
-    const h = declarations('dcc/controlled-file/basic-data/components/ProductCatalogTabPanel.vue', ['handleProjectProductAction'], {
-      projectProductRequestsLoading: ref(false), projectProductLoading: ref(false), projectProductDialogVisible: ref(true),
-      canPerformProjectAction: () => true, projectProductDialogSequence: 0, projectProductActorScope: () => 'actor',
-      projectProductError: error, projectProductActionReason: ref(''), window: { prompt: () => reason },
-      reviewDccProjectProductRequest: transport, approveDccProjectProductRequest: transport,
-      projectProductExactRequestId: ref(), projectProductRequests: ref([]), loadProjectProductRequests: async () => {},
-      message: { success() {} }
-    })
-    await h.handleProjectProductAction({ id: '10' }, node, approve)
-    assert.equal(sent.length, reason === null || (!approve && !reason.trim()) ? 0 : 1)
-    if (sent.length) assert.equal(sent[0].payload.reason, reason.trim())
   }
 })
 
@@ -122,34 +112,8 @@ test('MES unified change approval permits empty opinion and retains evidence and
   assert.match(changeError.value, /提交原因/)
 })
 
-for (const [file, name, mode] of [
-  ['srm/supplier-access/index.vue', 'auditFormRules', 'auditAction'],
-  ['srm/framework-plan/index.vue', 'auditRules', 'auditAction'],
-  ['srm/procurement-plan/index.vue', 'auditRules', 'auditAction'],
-  ['srm/supplier-portal/review/index.vue', 'auditRules', 'auditMode']
-]) test(`${file} permits blank approval and rejects whitespace rejection`, async () => {
-  const action = ref('approve')
-  const h = declarations(file, [name], { [mode]: action })
-  const suffixes = file.includes('supplier-access') ? ['', 'Sample', 'Trial'] : ['']
-  for (const suffix of suffixes) {
-    action.value = 'approve' + suffix
-    for (const reason of blankReasons) await new Schema(h[name].value).validate({ auditRemark: reason })
-    action.value = 'reject' + suffix
-    for (const reason of blankReasons) await assert.rejects(new Schema(h[name].value).validate({ auditRemark: reason }))
-    await new Schema(h[name].value).validate({ auditRemark: '有意义的原因' })
-  }
-})
-
-test('payment approval permits blank explanation and its reject rule blocks whitespace', async () => {
-  const h = declarations('srm/payment-execution/index.vue', ['approveRules', 'rejectRules'])
-  for (const reason of blankReasons) {
-    await new Schema(h.approveRules).validate({ approveRemark: reason })
-    await assert.rejects(new Schema(h.rejectRules).validate({ rejectRemark: reason }))
-  }
-})
-
+// SRM was retired in d6f3f91755. Approval checks cover the active modules below.
 for (const [file, name, field] of [
-  ['srm/purchase-order/my.vue', 'rejectRules', 'rejectRemark'],
   ['mall/trade/brokerage/withdraw/BrokerageWithdrawRejectForm.vue', 'formRules', 'auditReason']
 ]) test(`${file} reject validation blocks empty and whitespace-only reasons`, async () => {
   const h = declarations(file, [name])
