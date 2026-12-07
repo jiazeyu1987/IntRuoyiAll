@@ -36,6 +36,7 @@
       @pagination="getList"
       server-filter
       :server-filter-query="getList"
+      :server-filter-reset="resetFilters"
 
 
 
@@ -55,6 +56,7 @@
         <el-form-item v-if="departments.length" label="部门">
           <el-tree-select
             v-model="queryParams.deptIds"
+            node-key="id"
             :data="departmentTree"
             :props="{ label: 'name', value: 'id' }"
             check-strictly
