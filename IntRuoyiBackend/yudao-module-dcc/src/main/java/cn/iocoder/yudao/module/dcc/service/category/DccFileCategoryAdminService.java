@@ -13,6 +13,8 @@ public interface DccFileCategoryAdminService {
     void updateCategory(DccFileCategorySaveReqVO reqVO);
     void disableCategory(Long id);
     void deleteCategory(Long id);
+    /** 删除未被业务使用的类别及其配套配置，与文件类型删除处于同一事务。 */
+    void deleteUnusedConfiguration(Long id);
     DccFileCategoryDO getCategory(Long id);
     /** Returns only categories with an explicit valid approval source; never repairs unknown stored values. */
     List<DccFileCategoryDO> getCategoryList();

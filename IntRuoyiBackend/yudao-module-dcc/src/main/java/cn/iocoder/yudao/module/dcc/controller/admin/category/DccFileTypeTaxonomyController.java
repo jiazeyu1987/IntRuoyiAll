@@ -80,7 +80,7 @@ public class DccFileTypeTaxonomyController {
     @Operation(summary = "删除文件类型分类节点")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:category:manage')")
     public CommonResult<Boolean> deleteTaxonomy(@PathVariable("id") Long id) {
-        taxonomyAdminService.deleteTaxonomy(id);
+        configurationService.delete(id);
         return success(true);
     }
 }

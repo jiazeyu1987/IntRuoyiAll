@@ -29,6 +29,19 @@ public class DccFileTypeConfigurationService {
     @Resource private DccFileDirectoryMapper directoryMapper;
 
     @Transactional(rollbackFor = Exception.class)
+    @com.mzt.logapi.starter.annotation.LogRecord(type = "DCC文件类型", subType = "删除类型及配置", bizNo = "{{#id}}", success = "删除未使用类型及配套类别配置 {{#id}}")
+    public void delete(Long id) {
+        if (taxonomyMapper.selectMappingTaxonomyForUpdate(TenantContextHolder.getRequiredTenantId(), id) == null) {
+            throw exception(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_TYPE_TAXONOMY_NOT_EXISTS);
+        }
+        for (var category : categoryMapper.selectList(DccFileCategoryDO::getFileTypeTaxonomyId, id)) {
+            categoryService.deleteUnusedConfiguration(category.getId());
+        }
+        // 类型的下级、文件和模板检查仍由原删除入口执行；失败时一起回滚配套配置。
+        taxonomyService.deleteTaxonomy(id);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
     @com.mzt.logapi.starter.annotation.LogRecord(type = "DCC文件类型", subType = "新增文件类型", bizNo = "{{#_ret}}", success = "新增类型及审批配置 {{#request}}")
     public Long create(DccFileTypeTaxonomySaveReqVO request) {
         var parent = request.getParentId() == null ? null : taxonomyMapper.selectById(request.getParentId());

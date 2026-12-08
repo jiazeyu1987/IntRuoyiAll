@@ -381,7 +381,6 @@ const uploadPolicyDialogRef = ref<InstanceType<typeof UploadSizePolicyDialog>>()
 const categoryUploadPolicyDialogRef = ref()
 const categoryFormMounted = ref(false)
 const categoryUploadPolicyDialogMounted = ref(false)
-const categoryListLoaded = ref(false)
 const categories = ref<ControlledFileCategoryVO[]>([])
 const categoryRevision = ref(0)
 const directories = ref<ControlledFileDirectoryVO[]>([])
@@ -558,7 +557,6 @@ const loadData = async () => {
       getFileTypeTaxonomyList()
     ])
     categories.value = categoryList
-    categoryListLoaded.value = true
     categoryRevision.value += 1
     directories.value = directoryTree
     fileTypeTaxonomies.value = taxonomyList
@@ -572,9 +570,7 @@ const ensureActiveTabLoaded = async (tab: PermissionTabName) => {
   if (tab !== 'list') {
     return
   }
-  if (!categoryListLoaded.value) {
-    await loadData()
-  }
+  await loadData()
 }
 
 const handleQuery = () => {
@@ -595,6 +591,7 @@ const openForm = async (type: 'create' | 'update', row?: ControlledFileCategoryV
   loading.value = true
   try {
     await import('./components/CategoryForm.vue')
+    await loadData()
     const latestDirectoryTree = await getDirectoryTree()
     directories.value = latestDirectoryTree
     await nextTick()

@@ -206,8 +206,8 @@ public interface ErrorCodeConstants {
             "DCC data relation already exists");
     ErrorCode FILE_CATEGORY_LIFECYCLE_STAGE_INVALID = new ErrorCode(1_080_000_147,
             "Controlled file category lifecycle stage is invalid: {}");
-    ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "Controlled file category cannot be deleted because child categories still exist");
-    ErrorCode FILE_CATEGORY_DELETE_REFERENCED = new ErrorCode(1_080_000_051, "Controlled file category cannot be deleted because DCC files still reference it");
+    ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "文件类别下仍有下级类别，请先删除下级类别");
+    ErrorCode FILE_CATEGORY_DELETE_REFERENCED = new ErrorCode(1_080_000_051, "文件类别已被文件、上传记录或项目文件清单使用，不能删除");
     ErrorCode FILE_CATEGORY_DELETE_RELATION_EXISTS = new ErrorCode(1_080_000_158,
             "文件类别存在审阅矩阵、查看矩阵、目录授权、分发、培训或上传策略等关联关系，请先清理关联关系后再删除");
     ErrorCode CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID = new ErrorCode(1_080_000_052, "Submitted controlled file directory is invalid");
@@ -282,9 +282,9 @@ public interface ErrorCodeConstants {
     ErrorCode FILE_TYPE_TAXONOMY_INACTIVE = new ErrorCode(1_080_000_184,
             "DCC file type taxonomy path is inactive");
     ErrorCode FILE_TYPE_TAXONOMY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_185,
-            "DCC file type taxonomy cannot be deleted because child nodes still exist");
+            "文件类型下仍有下级分类，请先删除下级分类");
     ErrorCode FILE_TYPE_TAXONOMY_DELETE_REFERENCED = new ErrorCode(1_080_000_186,
-            "DCC file type taxonomy cannot be deleted because DCC categories or files still reference it");
+            "文件类型仍被类别、受控文件或项目文件模板引用，不能删除");
     ErrorCode FILE_TYPE_TAXONOMY_PARENT_CHANGE_FORBIDDEN = new ErrorCode(1_080_000_187,
             "DCC file type taxonomy parent cannot be changed");
     ErrorCode PROJECT_CODE_DISABLED = new ErrorCode(1_080_000_188, "DCC project code is disabled");
