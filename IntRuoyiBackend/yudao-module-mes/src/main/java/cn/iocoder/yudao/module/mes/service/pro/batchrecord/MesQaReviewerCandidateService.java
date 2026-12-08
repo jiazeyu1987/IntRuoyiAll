@@ -17,11 +17,14 @@ public class MesQaReviewerCandidateService {
 
     public List<MesQaReviewerCandidateRespVO> list() {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
-        return users.selectListByStatus(CommonStatusEnum.ENABLE.getStatus()).stream()
+        var candidates = users.selectListByStatus(CommonStatusEnum.ENABLE.getStatus()).stream()
                 .filter(user -> Objects.equals(tenantId, user.getTenantId())
-                        && CommonStatusEnum.isEnable(user.getStatus()))
-                .filter(user -> permissions.hasAnyPermissions(user.getId(),
-                        "mes:pro-edhr-nonconformance-review:dispose"))
+                        && CommonStatusEnum.isEnable(user.getStatus())).toList();
+        var eligibleIds = permissions.getUserIdsWithAllPermissions(
+                candidates.stream().map(user -> user.getId()).toList(),
+                "mes:pro-edhr-nonconformance-review:dispose");
+        return candidates.stream()
+                .filter(user -> eligibleIds.contains(user.getId()))
                 .map(user -> {
                     var result = new MesQaReviewerCandidateRespVO();
                     result.setId(user.getId());

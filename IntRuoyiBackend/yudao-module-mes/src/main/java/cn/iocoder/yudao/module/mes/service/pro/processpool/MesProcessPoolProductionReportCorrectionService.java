@@ -212,6 +212,7 @@ public class MesProcessPoolProductionReportCorrectionService {
                 outputFragment, changes);
         applyLossDetails(command.getLossDetails(), beforeLoss, event.getRouteProcessId(),
                 afterPayload, fieldValues, changes);
+        validateMaterialParameterRequestCopies(command, afterPayload);
         applyMaterialDetails(command.getMaterialDetails(), afterPayload, changes);
         applyDeviceParameterReadings(command.getDeviceParameterReadings(), afterPayload, fieldValues, changes);
 
@@ -568,6 +569,42 @@ public class MesProcessPoolProductionReportCorrectionService {
         addLossReasonChanges(originalReasons, canonicalReasons, "LOSS_REASON.", "损耗原因：", changes);
     }
 
+    private void validateMaterialParameterRequestCopies(
+            MesProcessPoolProductionReportCorrectionCommand command, ObjectNode payload) {
+        ArrayNode aggregate = optionalArray(payload.get("deviceParameterReadings"));
+        if (aggregate == null || command.getMaterialDetails() == null) {
+            return;
+        }
+        Set<String> aggregateKeys = new LinkedHashSet<>();
+        for (JsonNode reading : aggregate) {
+            Long deviceId = longOrNull(reading.get("deviceId"));
+            if (deviceId != null && StrUtil.isNotBlank(text(reading, "parameterCode"))) {
+                aggregateKeys.add(parameterKey(deviceId, text(reading, "parameterCode")));
+            }
+        }
+        for (var material : command.getMaterialDetails()) {
+            if (material == null || material.getDeviceParameterReadings() == null) {
+                continue;
+            }
+            for (var reading : material.getDeviceParameterReadings()) {
+                if (reading == null || reading.getDeviceId() == null) {
+                    throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "materialDetails.deviceParameterReadings");
+                }
+                String key = parameterKey(reading.getDeviceId(), reading.getParameterCode());
+                if (!aggregateKeys.contains(key)) {
+                    continue;
+                }
+                var copies = command.getDeviceParameterReadings();
+                if (copies == null || copies.stream().noneMatch(copy -> copy != null
+                        && Objects.equals(copy.getDeviceId(), reading.getDeviceId())
+                        && Objects.equals(copy.getParameterCode(), reading.getParameterCode())
+                        && sameParameterValue(requestedParameterValue(copy), requestedParameterValue(reading)))) {
+                    throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "deviceParameterReadings.requestCopies");
+                }
+            }
+        }
+    }
+
     private void applyMaterialDetails(
             List<MesProcessPoolProductionReportCorrectionCommand.MaterialDetailCommand> requested,
         ObjectNode payload,
@@ -640,8 +677,23 @@ public class MesProcessPoolProductionReportCorrectionService {
                 material.set("selectedDevice", JsonUtils.getObjectMapper().valueToTree(change.getSelectedDevice()));
             }
             if (change.getDeviceParameterReadings() != null) {
-                material.set("deviceParameterReadings",
-                        JsonUtils.getObjectMapper().valueToTree(change.getDeviceParameterReadings()));
+                ObjectNode parameterPayload = JsonUtils.getObjectMapper().createObjectNode();
+                parameterPayload.set("deviceParameterReadings", material.get("deviceParameterReadings"));
+                Set<String> sharedKeys = new LinkedHashSet<>();
+                ArrayNode aggregateReadings = optionalArray(payload.get("deviceParameterReadings"));
+                if (aggregateReadings != null) {
+                    for (JsonNode reading : aggregateReadings) {
+                        Long deviceId = longOrNull(reading.get("deviceId"));
+                        if (deviceId != null) {
+                            sharedKeys.add(parameterKey(deviceId, text(reading, "parameterCode")));
+                        }
+                    }
+                }
+                applyDeviceParameterReadings(change.getDeviceParameterReadings(), parameterPayload,
+                        JsonUtils.getObjectMapper().createObjectNode(), changes, sharedKeys);
+                if (parameterPayload.has("deviceParameterReadings")) {
+                    material.set("deviceParameterReadings", parameterPayload.get("deviceParameterReadings"));
+                }
             }
         }
         if (!byMaterialId.isEmpty()) {
@@ -792,6 +844,14 @@ public class MesProcessPoolProductionReportCorrectionService {
             ObjectNode payload,
             ObjectNode fieldValues,
             List<MesProcessPoolEventRevisionFieldChangeBO> changes) {
+        applyDeviceParameterReadings(requested, payload, fieldValues, changes, Set.of());
+    }
+
+    private void applyDeviceParameterReadings(
+            List<MesProcessPoolProductionReportCorrectionCommand.DeviceParameterReadingCommand> requested,
+            ObjectNode payload,
+            ObjectNode fieldValues,
+            List<MesProcessPoolEventRevisionFieldChangeBO> changes, Set<String> sharedKeys) {
         ArrayNode original = optionalArray(payload.get("deviceParameterReadings"));
         Map<String, MesProcessPoolProductionReportCorrectionCommand.DeviceParameterReadingCommand> byKey =
                 (requested == null ? List.<MesProcessPoolProductionReportCorrectionCommand.DeviceParameterReadingCommand>of()
@@ -811,8 +871,11 @@ public class MesProcessPoolProductionReportCorrectionService {
                             return left;
                         },
                         LinkedHashMap::new));
-        if (byKey.isEmpty() || original == null) {
+        if (byKey.isEmpty()) {
             return;
+        }
+        if (original == null) {
+            throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "deviceParameterReadings.requestKey");
         }
 
         Map<String, Object> originalValues = new LinkedHashMap<>();
@@ -839,6 +902,9 @@ public class MesProcessPoolProductionReportCorrectionService {
             originalValues.put(key, before);
         }
 
+        if (!originalValues.keySet().containsAll(byKey.keySet())) {
+            throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "deviceParameterReadings.requestKey");
+        }
         ArrayNode updated = original.deepCopy();
         Set<String> changedKeys = new LinkedHashSet<>();
         for (JsonNode node : updated) {
@@ -868,7 +934,7 @@ public class MesProcessPoolProductionReportCorrectionService {
                 String parameterName = StrUtil.blankToDefault(text(reading, "parameterName"), parameterCode);
                 String unit = text(reading, "unit");
                 String displayName = StrUtil.isBlank(unit) ? parameterName : parameterName + "（" + unit + "）";
-                if (changedKeys.add(key)) {
+                if (changedKeys.add(key) && !sharedKeys.contains(key)) {
                     changes.add(fieldChange("DEVICE_PARAMETERS." + parameterCode, displayName,
                             before, after, false, null,
                             MesProcessPoolFragmentOriginalField.DEVICE_PARAMETERS));
@@ -886,7 +952,7 @@ public class MesProcessPoolProductionReportCorrectionService {
                 String parameterName = StrUtil.blankToDefault(text(reading, "parameterName"), parameterCode);
                 String unit = text(reading, "unit");
                 String displayName = StrUtil.isBlank(unit) ? parameterName : parameterName + "（" + unit + "）";
-                if (changedKeys.add(key)) {
+                if (changedKeys.add(key) && !sharedKeys.contains(key)) {
                     changes.add(fieldChange("DEVICE_PARAMETERS." + parameterCode, displayName,
                             before, change.getValue(), false, null,
                             MesProcessPoolFragmentOriginalField.DEVICE_PARAMETERS));

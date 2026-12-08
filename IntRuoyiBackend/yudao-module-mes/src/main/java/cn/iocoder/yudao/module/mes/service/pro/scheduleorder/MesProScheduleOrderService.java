@@ -148,6 +148,7 @@ public interface MesProScheduleOrderService {
      * 获得最近一次成功排产涉及的排产工单编号集合。
      */
     Set<Long> getLatestSuccessfulApplyScheduleOrderIds();
+    Long getLatestSuccessfulApplyLogId();
 
     /**
      * 保存当前工序在制夜班与开排日期设置。

@@ -23,11 +23,11 @@ const harness = () => {
   const catalog = deferred(), refresh = deferred(), errors = [], opened = []
   const runtime = {
     initialHandoffEpoch: 0, frontlinePagePath: '/fill', route: { path: '/fill' }, computed, frontlineInitializing: ref(true), isPqcMode: ref(true), frontlinePanelRef: ref(undefined),
-    payloadLoading: ref(false), pqcSignatureDialogVisible: ref(false), pqcSubmitResultUncertain: ref(false), pqcPatrolRoundCreating: ref(false),
+    pqcSamplingPreviewPending: ref(false), loadFrontlinePqcActiveOrders: async () => {}, payloadLoading: ref(false), pqcSignatureDialogVisible: ref(false), pqcSubmitResultUncertain: ref(false), pqcPatrolRoundCreating: ref(false),
     deviceState: { loadingActiveOrders: false, loadingProcesses: false, loadingEmployees: false, loadingTemplate: false },
     activePicker: ref(undefined), activeOrderKeyword: ref('previous'), activeOrderSearchInputRef: ref({ focus: () => opened.push('focus') }),
     nextTick: fn => fn(), document: { addEventListener() {} }, window: { addEventListener() {} },
-    syncPqcFullscreenState() {}, handlePqcForegroundRefresh() {}, scheduleProductionViewportScaleUpdate() {},
+    syncPqcFullscreenState() {}, handlePqcBeforeUnload() {}, handlePqcForegroundRefresh() {}, scheduleProductionViewportScaleUpdate() {},
     ResizeObserver: class { observe() {} }, resolveErrorMessage: error => error.message,
     initialHandoffPageMounted: false, hasInitialHandoffQuery: ref(false), hasReturnNotification: ref(false),
     hydrateContextFromRoute() {}, FrontlineTemplateApi: { getCatalog: () => catalog.promise },
@@ -35,7 +35,7 @@ const harness = () => {
     refreshPqcActiveOrdersAndEnsureSelection: () => refresh.promise.then(() => { runtime.activePicker.value = undefined }),
     showFrontlineError: error => errors.push(error), onMounted: fn => { runtime.mount = fn }
   }
-  const script = between('const isPqcProcessNavigationBlocked =', 'const isPqcProcessPreviousDisabled =') +
+  const script = between('const isPqcInteractionPending =', 'const isPqcProcessPreviousDisabled =') +
     between('const openPicker =', 'const closePicker =') +
     between('onMounted(async () => {', 'onUnmounted(() => {') +
     '\nObject.assign(globalThis, { isPqcProcessNavigationBlocked, openPicker })'
@@ -70,7 +70,7 @@ for (const phase of ['catalog', 'active-orders']) {
     if (phase === 'catalog') h.catalog.reject(error)
     else { h.catalog.resolve([]); await Promise.resolve(); h.refresh.reject(error) }
     await mounted
-    assert.equal(h.errors[0], error)
+    assert.equal(h.errors[0], error.message)
     assert.equal(h.errors.length, 1)
     assert.equal(h.runtime.frontlineInitializing.value, false)
     assert.equal(h.runtime.isPqcProcessNavigationBlocked.value, false)
@@ -96,7 +96,7 @@ test('real PQC template binds order controls to the loading guard without a prod
   const script = compileScript(descriptor, { id: 'pqc-initialization-test' })
   const template = compileTemplate({ source: descriptor.template.content, filename, id: 'pqc-initialization-test', compilerOptions: { bindingMetadata: script.bindings } })
   assert.deepEqual(template.errors, [])
-  assert.match(source, /data-pqc-order-summary-card\s+:disabled="isPqcProcessNavigationBlocked"/)
+  assert.match(source, /data-pqc-order-summary-card[\s\S]*?:disabled="isPqcNavigationUnavailable"/)
   assert.doesNotMatch(source, /data-pqc-production-process-select/)
 })
 
@@ -116,7 +116,7 @@ for(const departed of [false,true])test(`mount refresh synchronous epoch advance
  if(departed){r.initialHandoffEpoch++;r.route.path='/qa'}
  h.refresh.reject(Error('returned unavailable'));await pending
  assert.equal(h.errors.length,departed?0:1)
- if(!departed)assert.equal(h.errors[0].message,'returned unavailable')
+ if(!departed)assert.equal(h.errors[0],'returned unavailable')
 })
 for(const departed of [false,true])test(`foreground refresh epoch advance preserves ${departed?'stale isolation':'current errors'}`,async()=>{
  const h=harness(),r=h.runtime
@@ -133,5 +133,5 @@ test('current handoff build error remains visible after initializer advances epo
  r.initializeInitialHandoffSelection=async()=>{r.initialHandoffEpoch+=2;return r.initialHandoffEpoch}
  r.buildPqcFieldValues=()=>{throw Error('current build failed')}
  const pending=r.mount();h.catalog.resolve([]);await pending
- assert.equal(h.errors.length,1);assert.equal(h.errors[0].message,'current build failed')
+ assert.equal(h.errors.length,1);assert.equal(h.errors[0],'current build failed')
 })

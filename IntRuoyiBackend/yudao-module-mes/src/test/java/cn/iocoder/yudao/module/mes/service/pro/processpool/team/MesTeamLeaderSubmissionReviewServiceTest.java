@@ -88,6 +88,7 @@ class MesTeamLeaderSubmissionReviewServiceTest {
                 any(), any(), any(), any(MesTeamLeaderReviewSignatureContext.class))).thenReturn(9101L);
         ReflectionTestUtils.setField(service, "revisionMapper", revisionMapper);
         ReflectionTestUtils.setField(service, "gxpAuditService", gxpAuditService);
+        ReflectionTestUtils.setField(service, "adminUserApi", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class));
         // Unit boundary only; the real collector/transaction proof is in MesCompletionAggregationAuditTransactionTest.
         ReflectionTestUtils.setField(service, "affectedStateCollector", affectedStateCollector);
         ReflectionTestUtils.setField(service, "pqcTaskMapper", pqcTaskMapper);

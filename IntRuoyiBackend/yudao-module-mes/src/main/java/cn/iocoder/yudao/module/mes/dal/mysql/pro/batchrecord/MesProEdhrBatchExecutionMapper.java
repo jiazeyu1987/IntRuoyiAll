@@ -226,6 +226,8 @@ public interface MesProEdhrBatchExecutionMapper extends BaseMapperX<MesProEdhrBa
         ));
         ListFilterQueryUtils.apply(reqVO, queryWrapper, java.util.Map.ofEntries(
                 java.util.Map.entry("batchExecutionCode", text("batch_execution_code")),
+                java.util.Map.entry("batchCode", text("batch_code")),
+                java.util.Map.entry("createTime", dateTime("create_time")),
                 java.util.Map.entry("workOrderCode", text("work_order_code")),
                 java.util.Map.entry("product", text("COALESCE(NULLIF(product_name,''),NULLIF(product_code,''),'--')")),
                 java.util.Map.entry("route", text("COALESCE(NULLIF(route_name,''),route_code,'')")),

@@ -15,6 +15,12 @@ public class MesTeamLeaderActiveOrderCompletionLossCondition {
     public static final String BLOCKED = "BLOCKED";
 
     private Long processId;
+    private String determinationMode;
+    private Long eventId;
+    private Long feedbackId;
+    private Long reviewId;
+    private Long sourceRevisionId;
+    private java.util.List<MesTeamLeaderActiveOrderReleaseLossSourceReadResult.LossDetail> lossDetails;
     private Long routeProcessId;
     private String status;
     private Boolean hasActualLoss;

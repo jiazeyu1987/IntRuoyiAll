@@ -70,6 +70,7 @@ class MesReportAllocationCommandServiceTest {
     @Mock private MesProcessPoolActiveOrderProcessSnapshotMapper activeOrderProcessSnapshotMapper;
     @Mock private MesProBatchRecordExecutionSignatureService signatureService;
     @Mock private GxpAuditService gxpAuditService;
+    @Mock private cn.iocoder.yudao.module.system.api.user.AdminUserApi adminUserApi;
 
     private MesReportAllocationCommandService service;
 
@@ -92,6 +93,7 @@ class MesReportAllocationCommandServiceTest {
         });
         ReflectionTestUtils.setField(service, "signatureService", signatureService);
         ReflectionTestUtils.setField(service, "gxpAuditService", gxpAuditService);
+        ReflectionTestUtils.setField(service, "adminUserApi", adminUserApi);
         org.mockito.Mockito.lenient().when(workOrderMapper.selectById(9001L))
                 .thenReturn(workOrder(9001L, "SOURCE"));
         org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(8101L))
@@ -141,6 +143,35 @@ class MesReportAllocationCommandServiceTest {
                 .overagePercentSnapshot(new BigDecimal("1000"))
                 .productionConfigSnapshotJson("{\"outputMaterialIds\":[]}")
                 .build();
+    }
+
+    @Test
+    void saveLocksSignerBeforeEventAndReviewEvenWithAuditDisabled() {
+        assertThrows(ServiceException.class, () -> service.save(saveCommand(0, List.of())));
+        var order = org.mockito.Mockito.inOrder(gxpAuditService, adminUserApi, eventMapper);
+        order.verify(gxpAuditService).acquireLedgerLock();
+        order.verify(adminUserApi).lockSignatureIdentity(3001L);
+        order.verify(eventMapper).selectByIdForUpdate(1001L);
+        org.mockito.Mockito.verifyNoInteractions(reviewMapper, signatureService);
+    }
+
+    @Test
+    void rejectionLocksSignerBeforeEventAndReviewEvenWithAuditDisabled() {
+        assertThrows(ServiceException.class, () -> service.rejectProductionSubmission(
+                1001L, 3001L, "Incorrect quantity", "pin", null));
+        var order = org.mockito.Mockito.inOrder(gxpAuditService, adminUserApi, eventMapper);
+        order.verify(gxpAuditService).acquireLedgerLock();
+        order.verify(adminUserApi).lockSignatureIdentity(3001L);
+        order.verify(eventMapper).selectByIdForUpdate(1001L);
+        org.mockito.Mockito.verifyNoInteractions(reviewMapper, signatureService);
+    }
+
+    @Test
+    void identityLockFailureStopsBeforeBusinessLocksOrSignature() {
+        org.mockito.Mockito.doThrow(new IllegalStateException("identity unavailable"))
+                .when(adminUserApi).lockSignatureIdentity(3001L);
+        assertThrows(IllegalStateException.class, () -> service.save(saveCommand(0, List.of())));
+        org.mockito.Mockito.verifyNoInteractions(eventMapper, reviewMapper, signatureService);
     }
 
     @Test

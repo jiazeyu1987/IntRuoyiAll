@@ -11,6 +11,9 @@
         @tab-change="handleScheduleOrderTabChange"
       >
         <el-tab-pane label="排产工单" name="scheduleOrders">
+          <el-alert v-if="sourceRouteError" :title="sourceRouteError" type="error" :closable="false" />
+          <el-alert v-if="scheduleOrderQueryParams.currentProcessId" :title="`来源：${route.query.source === 'scheduler-workbench' ? '排产工作台' : route.query.source || '工序下钻'}；工序：${route.query.currentProcessName || scheduleOrderQueryParams.currentProcessId}；命中 ${scheduleOrderTotal} 单。${scheduleOrderQueryParams.sourceApplyLogId ? '仅展示来源统计行订单；范围或订单变化时须返回工作台刷新。' : '展示该工序下符合列表条件的全部订单。'}`" type="info" :closable="false" />
+          <el-button v-if="scheduleOrderQueryParams.sourceApplyLogId" @click="showAllProcessOrders">查看该工序全部订单</el-button>
           <el-alert v-if="replanError" :title="replanError" type="error" :closable="false" show-icon class="mb-12px" />
           <el-alert v-if="pendingReplanApply && !replanApplyLoading" title="上次应用结果尚未确认。重试只发送原日期、原范围和原参数；请勿刷新页面。" type="warning" :closable="false" show-icon class="mb-12px" />
           <ScheduleOrderMainList
@@ -240,7 +243,7 @@
                       </div>
                       <div>工序累计量 {{ formatQuantity(row.totalQuantity) }}</div>
                       <div>
-                        已完成 {{ formatQuantity(row.completedQuantity) }} ·
+                        <span v-if="row.manualFinished">已手工结束 · </span>实际已完成 {{ formatQuantity(row.completedQuantity) }} ·
                         未完成 {{ formatQuantity(row.uncompletedQuantity) }}
                       </div>
                       <el-progress
@@ -612,6 +615,7 @@
                     />
                     <el-table-column
                       v-if="isWorkOrderAdmissionColumnVisible('workOrderCode')"
+                      fixed="left"
                       label="工单编码"
                       prop="workOrderCode"
                       :width="getWorkOrderAdmissionColumnWidthString('workOrderCode')"
@@ -627,6 +631,43 @@
                         >
                           <WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" empty-text="--" style="color: inherit" />
                         </span>
+                      </template>
+                    </el-table-column>
+                    <el-table-column
+                      v-if="isWorkOrderAdmissionColumnVisible('quantity')"
+                      label="总数量（文本包含）"
+                      prop="quantity"
+                      :width="getWorkOrderAdmissionColumnWidthString('quantity', 110)"
+                      align="right"
+                      v-bind="sortColumnAttrs('quantity')"
+                    >
+                      <template #default="{ row }">{{ formatQuantity(row.quantity) }}</template>
+                    </el-table-column>
+                    <el-table-column
+                      v-if="isWorkOrderAdmissionColumnVisible('requestDate')"
+                      label="需求日期"
+                      prop="requestDate"
+                      :width="getWorkOrderAdmissionColumnWidthString('requestDate', 160)"
+                      align="center"
+                      v-bind="sortColumnAttrs('requestDate')"
+                    >
+                      <template #default="{ row }">{{ formatDateTime(row.requestDate) }}</template>
+                    </el-table-column>
+                    <el-table-column
+                      v-if="isWorkOrderAdmissionColumnVisible('admissionStatus')"
+                      label="入池状态"
+                      prop="admissionStatus"
+                      :width="getWorkOrderAdmissionColumnWidthString('admissionStatus', 120)"
+                      align="center"
+                      v-bind="sortColumnAttrs('admissionStatus')"
+                    >
+                      <template #default="{ row }">
+                        <el-tag
+                          :type="getAdmissionStatusTag(row.admissionStatus, row.severity)"
+                          effect="light"
+                        >
+                          {{ getAdmissionStatusText(row.admissionStatus) }}
+                        </el-tag>
                       </template>
                     </el-table-column>
                     <el-table-column
@@ -726,43 +767,7 @@
                         </el-button>
                       </template>
                     </el-table-column>
-                    <el-table-column
-                      v-if="isWorkOrderAdmissionColumnVisible('quantity')"
-                      label="总数量"
-                      prop="quantity"
-                      :width="getWorkOrderAdmissionColumnWidthString('quantity', 110)"
-                      align="right"
-                      v-bind="sortColumnAttrs('quantity')"
-                    >
-                      <template #default="{ row }">{{ formatQuantity(row.quantity) }}</template>
-                    </el-table-column>
-                    <el-table-column
-                      v-if="isWorkOrderAdmissionColumnVisible('requestDate')"
-                      label="需求日期"
-                      prop="requestDate"
-                      :width="getWorkOrderAdmissionColumnWidthString('requestDate', 160)"
-                      align="center"
-                      v-bind="sortColumnAttrs('requestDate')"
-                    >
-                      <template #default="{ row }">{{ formatDateTime(row.requestDate) }}</template>
-                    </el-table-column>
-                    <el-table-column
-                      v-if="isWorkOrderAdmissionColumnVisible('admissionStatus')"
-                      label="入池状态"
-                      prop="admissionStatus"
-                      :width="getWorkOrderAdmissionColumnWidthString('admissionStatus', 120)"
-                      align="center"
-                      v-bind="sortColumnAttrs('admissionStatus')"
-                    >
-                      <template #default="{ row }">
-                        <el-tag
-                          :type="getAdmissionStatusTag(row.admissionStatus, row.severity)"
-                          effect="light"
-                        >
-                          {{ getAdmissionStatusText(row.admissionStatus) }}
-                        </el-tag>
-                      </template>
-                    </el-table-column>
+
                     <el-table-column
                       v-if="isWorkOrderAdmissionColumnVisible('message')"
                       label="不可排原因"
@@ -1105,7 +1110,7 @@
         type="warning"
         :closable="false"
         show-icon
-        title="这是有权限人员执行的完成操作。完成后汇总按 100% 展示，真实工序进度仍保留，可撤销。"
+        title="手工结束只关闭工单，实际报工数量和生产进度保持真实记录，可撤销结束。"
       />
       <el-alert
         v-else
@@ -1148,8 +1153,6 @@
       </template>
     </Dialog>
 
-    
-
     <ScheduleOrderProcessDetail v-model="processDialogVisible">
       <el-alert v-if="processError" :title="processError" type="error" :closable="false" show-icon />
       <el-button v-if="processError && currentScheduleOrder" class="my-12px" @click="openProcessDialog(currentScheduleOrder)">重新加载工序</el-button>
@@ -1158,7 +1161,7 @@
         title="以下为工单已保存的工序快照。生产系数候选保存不生效；发布后，所选且可重排工单在预览时按最新生效路线试算，正式应用后更新快照与任务。冻结工单不可重排；生产中工单的数量快照也可能更新，请核对预览。共享路线变更会影响后续采用该路线的排程。" />
       <div v-if="currentScheduleOrder" class="schedule-order-pool__dialog-actions">
         <el-button @click="openDailyCompareDialog(currentScheduleOrder)">报工对比</el-button>
-        
+
       </div>
       <el-alert
         v-if="currentScheduleOrder?.manualFinished"
@@ -1166,7 +1169,7 @@
         type="warning"
         :closable="false"
         show-icon
-        title="该工单已由有权限人员完成；汇总按 100% 展示，以下工序仍保留真实进度，可撤销完成。"
+        title="该工单已手工结束；汇总和工序均展示真实生产进度，可撤销结束。"
       />
       <UnifiedListTemplate
         :reset-filters="processRouteQuickFilter.resetQuickFilter"
@@ -1730,7 +1733,7 @@ import {
   type MesProScheduleOrderIssueActionVO,
   type MesProScheduleOrderPreflightIssueVO,
   type MesProScheduleOrderPreflightRespVO,
-  
+
   type MesProScheduleOrderProcessVO,
   type MesProScheduleOrderDeleteImpactVO,
   type MesProScheduleOrderVO
@@ -1869,13 +1872,13 @@ const {
 
 const workOrderAdmissionDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'workOrderCode', label: '工单编码', minWidth: 160 },
+  { key: 'quantity', label: '总数量', width: 110 },
+  { key: 'requestDate', label: '需求日期', width: 160 },
+  { key: 'admissionStatus', label: '入池状态', width: 120 },
   { key: 'productCode', label: '产品编号', minWidth: 130 },
   { key: 'productName', label: '产品名称', minWidth: 150 },
   { key: 'productSpecification', label: '规格型号', minWidth: 140 },
   { key: 'analysis', label: '分析', width: 220 },
-  { key: 'quantity', label: '总数量', width: 110 },
-  { key: 'requestDate', label: '需求日期', width: 160 },
-  { key: 'admissionStatus', label: '入池状态', width: 120 },
   { key: 'message', label: '不可排原因', minWidth: 240 },
   { key: 'ownerRole', label: '建议处理', width: 120 },
   { key: 'operation', label: '操作', width: 190, hideable: false, business: false }
@@ -1958,14 +1961,11 @@ const {
 
 
 
-
-
-
-
 const message = useMessage()
 const router = useRouter()
 const route = useRoute()
 const scheduleOrderLoading = ref(false)
+const sourceRouteError = ref('')
 const scheduleOrderTableRef = ref<{ clearSelection?: () => void }>()
 const scheduleOrderList = ref<MesProScheduleOrderVO[]>([])
 const selectedScheduleOrders = ref<MesProScheduleOrderVO[]>([])
@@ -2002,6 +2002,11 @@ const scheduleOrderQueryParams = reactive({
   productCode: undefined as string | undefined,
   productName: undefined as string | undefined,
   currentProcessId: undefined as string | undefined,
+  sourceApplyLogId: undefined as string | undefined,
+  sourceRouteId: undefined as string | undefined,
+  sourceRouteVersionId: undefined as string | undefined,
+  sourceRouteProcessId: undefined as string | undefined,
+  sourceScheduleOrderIds: undefined as string[] | undefined,
   currentProcessKeyword: undefined as string | undefined,
   status: undefined as number | undefined,
   removedFromSchedule: false,
@@ -2197,8 +2202,6 @@ const manualFinishDialogMode = ref<'MANUAL_FINISH' | 'REVOKE_MANUAL_FINISH'>('MA
 const latestSuccessfulScheduleApply = ref<ProTaskLatestScheduleApplyRespVO | null>(null)
 const latestSuccessfulScheduleApplyLoading = ref(false)
 const latestSuccessfulScheduleApplyError = ref('')
-
-
 
 
 const scheduleOrderActiveTab = ref<'scheduleOrders' | 'workOrderAdmission'>('scheduleOrders')
@@ -2418,6 +2421,7 @@ const latestSuccessfulScheduleApplyTooltip = computed(() => {
 
 let getScheduleOrderListRequestSequence = 0
 const getScheduleOrderList = async (ignoreErrorMessage = false) => {
+  if (sourceRouteError.value) return false
   const requestId = ++getScheduleOrderListRequestSequence
   scheduleOrderLoading.value = true
   try {
@@ -2431,8 +2435,11 @@ const getScheduleOrderList = async (ignoreErrorMessage = false) => {
     scheduleOrderTotal.value = data.total
     void syncScheduleOrderPriorityAriaSort()
     return true
+  } catch (error) {
+    if (requestId !== getScheduleOrderListRequestSequence) return false
+    throw error
   } finally {
-    if (requestId === getScheduleOrderListRequestSequence)     scheduleOrderLoading.value = false
+    if (requestId === getScheduleOrderListRequestSequence) scheduleOrderLoading.value = false
   }
 }
 
@@ -2948,7 +2955,7 @@ const submitManualFinishAction = async () => {
   }
   const confirmText =
     manualFinishDialogMode.value === 'MANUAL_FINISH'
-      ? '确认完成该排产工单吗？这是有权限人员执行的完成操作；完成后汇总按 100% 展示，真实工序进度仍保留，可撤销。'
+      ? '确认手工结束该排产工单吗？这只关闭工单，实际报工数量和生产进度保持真实记录，可撤销结束。'
       : '确认撤销该排产工单的完成状态吗？撤销后将根据真实工序进度恢复汇总状态。'
   await message.confirm(confirmText)
   manualFinishSaving.value = true
@@ -2972,14 +2979,6 @@ const submitManualFinishAction = async () => {
     manualFinishSaving.value = false
   }
 }
-
-
-
-
-
-
-
-
 
 
 
@@ -3166,7 +3165,7 @@ const isScheduleOrderParticipatingInLastReplan = (row: MesProScheduleOrderVO) =>
 
 const getScheduleOrderSourceCodeText = (row: MesProScheduleOrderVO) => {
   const completedSuffix =
-    row.manualFinished || Number(row.status) === SCHEDULE_ORDER_STATUS_FINISHED ? '(已完成)' : ''
+    row.manualFinished ? '(已手工结束)' : Number(row.status) === SCHEDULE_ORDER_STATUS_FINISHED ? '(已完成)' : ''
   return `${row.erpWorkOrderCode}${completedSuffix}`
 }
 
@@ -3383,16 +3382,37 @@ const submitWorkOrderAdmission = async () => {
   }
 }
 
+const showAllProcessOrders = () => {
+  const query = { ...route.query }
+  for (const key of ['sourceApplyLogId', 'sourceRouteId', 'sourceRouteVersionId', 'sourceRouteProcessId', 'sourceScheduleOrderIds']) delete query[key]
+  query.source = 'process-all-orders'
+  window.location.assign(router.resolve({ name: 'MesProScheduleOrder', query }).href)
+}
 const applyRouteProcessFilter = () => {
+  for (const key of ['currentProcessId', 'sourceApplyLogId', 'sourceRouteId', 'sourceRouteVersionId', 'sourceRouteProcessId', 'sourceScheduleOrderIds'] as const) scheduleOrderQueryParams[key] = undefined
   const currentProcessId = Array.isArray(route.query.currentProcessId)
     ? route.query.currentProcessId[0]
     : route.query.currentProcessId
   if (!currentProcessId) {
+    if (route.query.source === 'scheduler-workbench' || Object.keys(route.query).some((key) => key.startsWith('sourceApply') || key.startsWith('sourceRoute') || key === 'sourceScheduleOrderIds')) throw new Error('来源统计范围缺少工序，请返回工作台刷新')
     return
   }
   const processId = String(currentProcessId)
   if (!/^[1-9]\d*$/.test(processId)) {
     throw new Error(`当前工序筛选参数不是有效编号: ${currentProcessId}`)
+  }
+  const sourceFields = ['sourceApplyLogId', 'sourceRouteId', 'sourceRouteVersionId', 'sourceRouteProcessId'] as const
+  for (const key of sourceFields) {
+    const value = route.query[key]
+    if (value != null && (Array.isArray(value) || !/^[1-9]\d*$/.test(String(value)))) throw new Error('来源统计范围参数无效，请返回工作台刷新')
+    scheduleOrderQueryParams[key] = value == null ? undefined : String(value)
+  }
+  const ids = route.query.sourceScheduleOrderIds
+  scheduleOrderQueryParams.sourceScheduleOrderIds = ids == null ? undefined : (Array.isArray(ids) ? ids : [ids]).map(String)
+  if (scheduleOrderQueryParams.sourceScheduleOrderIds?.some((id) => !/^[1-9]\d*$/.test(id))) throw new Error('来源订单编号无效')
+  if (route.query.source === 'scheduler-workbench' && (!scheduleOrderQueryParams.sourceApplyLogId || !scheduleOrderQueryParams.sourceScheduleOrderIds?.length)) throw new Error('来源统计范围已失效，请返回工作台刷新')
+  if (route.query.source === 'scheduler-workbench' || sourceFields.some((key) => route.query[key] != null) || ids != null) {
+    if (sourceFields.some((key) => !scheduleOrderQueryParams[key]) || !scheduleOrderQueryParams.sourceScheduleOrderIds?.length) throw new Error('来源统计范围不完整，请返回工作台刷新')
   }
   scheduleOrderQueryParams.currentProcessId = processId
   scheduleOrderQueryParams.pageNo = 1
@@ -3921,13 +3941,28 @@ const getDailyCompareRowKey = (row: MesProScheduleOrderDailyCompareVO) => {
 }
 
 
-
+const syncScheduleOrderRoute = async () => {
+  ++getScheduleOrderListRequestSequence
+  scheduleOrderLoading.value = false
+  if (route.name !== 'MesProScheduleOrder') return
+  sourceRouteError.value = ''
+  scheduleOrderList.value = []
+  scheduleOrderTotal.value = 0
+  scheduleOrderQueryParams.pageNo = 1
+  try {
+    applyRouteProcessFilter()
+  } catch (error) {
+    sourceRouteError.value = error instanceof Error ? error.message : String(error)
+    return
+  }
+  await getScheduleOrderList()
+}
 
 onMounted(async () => {
-  applyRouteProcessFilter()
-  await getScheduleOrderList()
+  await syncScheduleOrderRoute()
   await loadLatestSuccessfulScheduleApplyTime()
 })
+watch(() => [route.name, route.fullPath], () => { void syncScheduleOrderRoute() })
 
 
 const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() => [
@@ -3940,7 +3975,7 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
   },
   {
     key: 'quantity',
-    label: '总数量',
+    label: '总数量（文本包含，如 10 匹配 100）',
     type: 'text',
     getValue: (row) => [formatQuantity(row.quantity)].join(' ')
   },
@@ -3962,8 +3997,6 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
       )
   }
 ])
-
-
 
 const listColumnFilterDefinitions3 = computed<ListColumnFilterDefinition[]>(() => [
   {

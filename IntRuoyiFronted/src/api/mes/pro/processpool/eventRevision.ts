@@ -39,11 +39,11 @@ export interface ProcessPoolProductionReportCorrectionMaterialDetailReqVO {
 }
 
 export interface ProcessPoolProductionReportCorrectionSelectedDeviceReqVO {
-  deviceId: number
+  deviceId: string
 }
 
 export interface ProcessPoolProductionReportCorrectionParameterReqVO {
-  deviceId: number
+  deviceId: string
   parameterCode: string
   value?: number
   textValue?: string

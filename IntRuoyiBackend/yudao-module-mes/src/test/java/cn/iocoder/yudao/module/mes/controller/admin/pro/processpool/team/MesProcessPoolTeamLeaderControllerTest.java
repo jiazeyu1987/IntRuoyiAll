@@ -257,6 +257,20 @@ class MesProcessPoolTeamLeaderControllerTest {
     }
 
     @Test
+    void pqcSubmissionResponsePreservesReviewStatusesAndInspectionGroup() {
+        var submission = new MesTeamLeaderActiveOrderDetail.PqcSubmissionDetail()
+                .setInspectionGroupNo(2)
+                .setReviewStatuses(List.of("PENDING", "APPROVED", "REJECTED"));
+        MesTeamLeaderActiveOrderDetailRespVO.PqcSubmissionDetail response =
+                org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                        MesProcessPoolTeamLeaderController.class,
+                        "toActiveOrderPqcSubmissionDetailRespVO", submission);
+        assertNotNull(response);
+        assertEquals(2, response.getInspectionGroupNo());
+        assertEquals(submission.getReviewStatuses(), response.getReviewStatuses());
+    }
+
+    @Test
     void blockedOrderDiagnosisReachesBothWorkbenchAndFrontlineResponses() {
         MesTeamLeaderActiveOrderRow blocked = new MesTeamLeaderActiveOrderRow()
                 .setId(8101L).setWorkOrderId(9001L).setReadBlocked(true)

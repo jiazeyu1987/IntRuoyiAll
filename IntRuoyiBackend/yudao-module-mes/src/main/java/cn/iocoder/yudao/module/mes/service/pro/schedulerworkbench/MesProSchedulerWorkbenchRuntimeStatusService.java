@@ -91,6 +91,10 @@ public class MesProSchedulerWorkbenchRuntimeStatusService {
     }
 
     public void updateNightlyReplanTime(String time) {
+        updateNightlyReplanTime(time, null);
+    }
+
+    public void updateNightlyReplanTime(String time, java.util.function.Consumer<Exception> onSyncFailure) {
         JobDO job = findNightlyReplanJob();
         if (job == null) {
             throw new IllegalStateException("自动排产任务未注册，handlerName=" + NIGHTLY_REPLAN_HANDLER_NAME);
@@ -109,7 +113,11 @@ public class MesProSchedulerWorkbenchRuntimeStatusService {
         update.setRetryInterval(Objects.requireNonNull(job.getRetryInterval(), "自动排产任务缺少重试间隔"));
         update.setMonitorTimeout(job.getMonitorTimeout());
         try {
-            jobService.updateJob(update);
+            if (onSyncFailure == null) {
+                jobService.updateJob(update);
+            } else {
+                jobService.updateJobAfterCommit(update, onSyncFailure);
+            }
         } catch (org.quartz.SchedulerException ex) {
             throw new IllegalStateException("更新自动排产任务时间失败", ex);
         }

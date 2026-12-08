@@ -17,6 +17,7 @@ import static org.mockito.Mockito.*;
 
 class ErpDataRolePermissionTest extends BaseMockitoUnitTest {
     @InjectMocks private PermissionServiceImpl service;
+    @Mock private TenantCommonMenuService commonMenuService;
     @Mock private RoleService roles;
     @Mock private MenuService menus;
     @Mock private RoleMenuMapper grants;

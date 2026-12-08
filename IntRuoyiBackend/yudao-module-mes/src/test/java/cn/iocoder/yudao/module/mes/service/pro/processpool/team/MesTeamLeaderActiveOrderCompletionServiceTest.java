@@ -273,7 +273,7 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
     }
 
     @Test
-    void positiveLossRequiresFormalRecordAndPersistsSuccessStatus() {
+    void approvedProductionLossWithoutReplenishmentPersistsSuccessStatus() {
         MesProcessPoolActiveOrderDO order = order();
         when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order);
         when(receiptMapper.selectByActiveOrderId(10L)).thenReturn(null);
@@ -283,10 +283,10 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
                 .setLossReportStatus("SUCCESS")
                 .setHasActualLoss(true)
                 .setLossQuantity(BigDecimal.ONE)
-                .setLossRecordId(44L).setLossSourceIdsJson("[9101]")
+                .setLossRecordId(44L).setLossSourceIdsJson("[401]")
                 .setZeroLossConfirmationSnapshot(null)
                 .setLossConditionFactsJson("[{\"processId\":1,\"status\":\"REQUIRED\","
-                        + "\"hasActualLoss\":true,\"lossQuantity\":1,\"replenishmentSources\":[{\"itemId\":9101}],"
+                        + "\"hasActualLoss\":true,\"lossQuantity\":1,\"replenishmentSources\":[],\"determinationMode\":\"APPROVED_PRODUCTION_LOSS_V1\",\"eventId\":401,\"feedbackId\":501,\"reviewId\":601,\"sourceRevisionId\":null,\"lossDetails\":[{\"reasonId\":8301,\"reasonCode\":\"LOSS-001\",\"reasonName\":\"正常损耗\",\"quantity\":1}],"
                         + "\"sourceHash\":\"loss-source-1\"}]"));
         when(activeOrderMapper.markCompleted(10L, 2, 20L)).thenReturn(1);
         when(receiptMapper.insert(any(MesProcessPoolActiveOrderCompletionReceiptDO.class))).thenAnswer(invocation -> {

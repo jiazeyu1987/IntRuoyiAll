@@ -7,6 +7,7 @@ const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
 const source = read('../src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue')
 const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)))
 const context = {
+    requiresOwnProductionReturnCorrection: () => false,
   isRecord: value => value && typeof value === 'object',
   optionalCorrectionNumber: value => value === undefined ? undefined : Number(value),
   normalizeSubmissionArray: value => value || [],

@@ -1,12 +1,15 @@
 <template>
   <div class="scheduler-workbench" v-loading="loading">
     <el-alert v-if="summaryError" title="工作台汇总加载失败" :description="summaryError" type="error" :closable="false" show-icon />
+    <el-alert title="当前排产口径" description="当前排产卡片使用同一次成功排产范围：报工偏差仅含已排产、生产中订单；工序及路线在制含待排产、已排产、生产中订单，排除冻结和手工完成，且须有启用未完成工序；瓶颈仅取该范围前10项。今日任务、今日反馈及全局治理风险另按各自日期或全局范围统计。" type="info" :closable="false" />
     <el-button v-if="summaryError || processWipErrorMessage" @click="reloadWorkbench">重新加载工作台</el-button>
     <Dialog
       v-model="schedulerSettingsDialogVisible"
       title="排产设置"
       width="min(1120px, calc(100vw - 32px))"
     >
+      <el-alert v-if="settingsDirty" title="未保存：关闭会保留草稿，再次打开可继续编辑。" type="warning" :closable="false" />
+      <el-button v-if="settingsDirty" :disabled="schedulerSettingsSaving" @click="discardSettingsDraft">放弃草稿，恢复已加载设置</el-button>
       <el-alert
         v-if="schedulerSettingsError || schedulerSettingsSaveError"
         :title="schedulerSettingsError ? '设置加载失败，暂不可保存' : '保存未完成'"
@@ -131,7 +134,7 @@
                 </el-select>
               </el-form-item>
               <el-form-item
-                label="开始日期"
+                label="开排延后天数"
                 prop="manualReplanStartOffsetDays"
                 class="scheduler-workbench__policy-item"
               >
@@ -145,7 +148,7 @@
                       !canUpdateSettings || !schedulerSettingsLoaded || schedulerSettingsSaving
                     "
                   />
-                  <span>天后（0 今天，1 明天）</span>
+                  <span>天后（0 今天，1 明天）；对应日期：{{ manualReplanStartDatePreview }}</span>
                 </div>
               </el-form-item>
               <el-form-item
@@ -299,6 +302,45 @@
                     </template>
                   </el-table-column>
                   <el-table-column
+                    v-if="isProcessWipColumnVisible('unfinishedDemandQuantity')"
+                    label="未完需求"
+                    prop="unfinishedDemandQuantity"
+                    :width="getProcessWipColumnLayoutWidthString('unfinishedDemandQuantity', 140)"
+                    :min-width="getProcessWipColumnMinWidthString('unfinishedDemandQuantity', 128)"
+                    align="right"
+                    v-bind="sortColumnAttrs('unfinishedDemandQuantity')"
+                  >
+                    <template #default="{ row }">
+                      {{ formatNumber(row.unfinishedDemandQuantity) }}
+                    </template>
+                  </el-table-column>
+                  <el-table-column
+                    v-if="isProcessWipColumnVisible('estimatedStartTime')"
+                    label="计划开始"
+                    prop="estimatedStartTime"
+                    :width="getProcessWipColumnLayoutWidthString('estimatedStartTime', 168)"
+                    :min-width="getProcessWipColumnMinWidthString('estimatedStartTime', 156)"
+                    show-overflow-tooltip
+                    v-bind="sortColumnAttrs('estimatedStartTime')"
+                  >
+                    <template #default="{ row }">
+                      {{ formatEstimatedTime(row.estimatedStartTime) }}
+                    </template>
+                  </el-table-column>
+                  <el-table-column
+                    v-if="isProcessWipColumnVisible('estimatedCompletionTime')"
+                    label="计划完工"
+                    prop="estimatedCompletionTime"
+                    :width="getProcessWipColumnLayoutWidthString('estimatedCompletionTime', 168)"
+                    :min-width="getProcessWipColumnMinWidthString('estimatedCompletionTime', 156)"
+                    show-overflow-tooltip
+                    v-bind="sortColumnAttrs('estimatedCompletionTime')"
+                  >
+                    <template #default="{ row }">
+                      {{ formatEstimatedTime(row.estimatedCompletionTime) }}
+                    </template>
+                  </el-table-column>
+                    <el-table-column
                     v-if="isProcessWipColumnVisible('shiftCapacityTotal')"
                     label="班次产能"
                     prop="shiftCapacityTotal"
@@ -401,45 +443,7 @@
                       </div>
                     </template>
                   </el-table-column>
-                  <el-table-column
-                    v-if="isProcessWipColumnVisible('unfinishedDemandQuantity')"
-                    label="未完需求"
-                    prop="unfinishedDemandQuantity"
-                    :width="getProcessWipColumnLayoutWidthString('unfinishedDemandQuantity', 140)"
-                    :min-width="getProcessWipColumnMinWidthString('unfinishedDemandQuantity', 128)"
-                    align="right"
-                    v-bind="sortColumnAttrs('unfinishedDemandQuantity')"
-                  >
-                    <template #default="{ row }">
-                      {{ formatNumber(row.unfinishedDemandQuantity) }}
-                    </template>
-                  </el-table-column>
-                  <el-table-column
-                    v-if="isProcessWipColumnVisible('estimatedStartTime')"
-                    label="计划开始"
-                    prop="estimatedStartTime"
-                    :width="getProcessWipColumnLayoutWidthString('estimatedStartTime', 168)"
-                    :min-width="getProcessWipColumnMinWidthString('estimatedStartTime', 156)"
-                    show-overflow-tooltip
-                    v-bind="sortColumnAttrs('estimatedStartTime')"
-                  >
-                    <template #default="{ row }">
-                      {{ formatEstimatedTime(row.estimatedStartTime) }}
-                    </template>
-                  </el-table-column>
-                  <el-table-column
-                    v-if="isProcessWipColumnVisible('estimatedCompletionTime')"
-                    label="计划完工"
-                    prop="estimatedCompletionTime"
-                    :width="getProcessWipColumnLayoutWidthString('estimatedCompletionTime', 168)"
-                    :min-width="getProcessWipColumnMinWidthString('estimatedCompletionTime', 156)"
-                    show-overflow-tooltip
-                    v-bind="sortColumnAttrs('estimatedCompletionTime')"
-                  >
-                    <template #default="{ row }">
-                      {{ formatEstimatedTime(row.estimatedCompletionTime) }}
-                    </template>
-                  </el-table-column>
+
                   <el-table-column
                     v-if="isProcessWipColumnVisible('todayFeedbackQuantity')"
                     label="今日报工"
@@ -469,6 +473,7 @@
               <small>按工艺路线统计几个订单在做</small>
             </div>
             <UnifiedListTemplate
+              ref="routeActiveOrdersListRef"
               table-key="mes.pro.schedulerWorkbench.routeActiveOrders"
               :query-model="standardListQueryModel"
               :filter-definitions="standardListFilterDefinitions"
@@ -484,13 +489,14 @@
               :column-filter-definitions="listColumnFilterDefinitions0"
             >
               <template #table="{ resolveRows }">
+                <el-button v-if="!loading && !summaryError && (summary.routeActiveOrders || []).length && !resolveRows(summary.routeActiveOrders || []).length" @click="routeActiveOrdersListRef?.resetColumnFilters()">清除筛选</el-button>
                 <el-table
                   :data="resolveRows(summaryError || loading ? [] : summary.routeActiveOrders || [])"
                   data-user-table-column-explicit
                   data-user-table-key="mes.pro.schedulerWorkbench.routeActiveOrders"
                   border
                   size="small"
-                  :empty-text="loading ? '正在加载' : summaryError ? '汇总加载失败，请重试' : '暂无工艺路线在制订单'"
+                  :empty-text="loading ? '正在加载' : summaryError ? '汇总加载失败，请重试' : (summary.routeActiveOrders || []).length ? '没有符合当前条件的工艺路线' : '暂无工艺路线在制订单'"
                   @header-dragend="handleRouteActiveOrderHeaderDragend"
                 >
                   <el-table-column
@@ -1043,6 +1049,7 @@ defineOptions({ name: 'MesProSchedulerWorkbench' })
 type SchedulerWorkbenchMetricSummary = Pick<
   SchedulerWorkbenchSummaryVO,
   | 'date'
+  | 'sourceApplyLogId'
   | 'pendingScheduleOrderCount'
   | 'todayScheduledTaskCount'
   | 'todayPlannedCapacity'
@@ -1112,13 +1119,13 @@ const schedulerWorkbenchProcessWipDefaultColumns: UserTableColumnDefinition[] = 
   { key: 'processCode', label: '工序编号', width: 130, minWidth: 120, sortable: true },
   { key: 'processName', label: '工序名称', width: 160, minWidth: 140, sortable: true },
   { key: 'wipOrderCount', label: '在制单数', width: 148, minWidth: 132, sortable: true },
+  { key: 'unfinishedDemandQuantity', label: '未完需求', width: 140, minWidth: 128, sortable: true },
+  { key: 'estimatedStartTime', label: '计划开始', width: 168, minWidth: 156, sortable: true },
+  { key: 'estimatedCompletionTime', label: '计划完工', width: 168, minWidth: 156, sortable: true },
   { key: 'shiftCapacityTotal', label: '班次产能', width: 160, minWidth: 148, sortable: true },
   { key: 'shiftStatus', label: '班次状态', width: 104, minWidth: 96, sortable: true },
   { key: 'nightShiftEnabled', label: '夜班', width: 116, minWidth: 108, sortable: true },
   { key: 'plannedStartDate', label: '开排日期', width: 164, minWidth: 150, sortable: true },
-  { key: 'unfinishedDemandQuantity', label: '未完需求', width: 140, minWidth: 128, sortable: true },
-  { key: 'estimatedStartTime', label: '计划开始', width: 168, minWidth: 156, sortable: true },
-  { key: 'estimatedCompletionTime', label: '计划完工', width: 168, minWidth: 156, sortable: true },
   { key: 'todayFeedbackQuantity', label: '今日报工', width: 148, minWidth: 132, sortable: true }
 ]
 const {
@@ -1388,6 +1395,37 @@ const policySettingsForm = reactive<SchedulerWorkbenchPolicySettingsVO>({
   defaultWorkerSingleHourlyCapacity: 30,
   workerCapacityApplicabilityText: ''
 })
+// 与排产工单手动重排提交使用同一客户端日期口径；模拟日期不参与此起点。
+const manualReplanStartDatePreview = computed(() => {
+  const date = dayjs().add(policySettingsForm.manualReplanStartOffsetDays, 'day').startOf('day')
+  return date.isValid() && date.year() <= 9999 ? date.format('YYYY-MM-DD') : '超出有效日期范围'
+})
+const loadedSettingsSnapshot = ref('')
+const schedulerSyncRetryNeeded = ref(false)
+const serializeSettings = () => JSON.stringify({
+  shifts: shiftHoursForm,
+  policy: policySettingsForm,
+  rules: scheduleRulesForm
+})
+const settingsDirty = computed(() =>
+  schedulerSettingsLoaded.value && !!loadedSettingsSnapshot.value &&
+  serializeSettings() !== loadedSettingsSnapshot.value
+)
+watch(() => schedulerSettingsLoaded.value, (loaded) => {
+  if (loaded) loadedSettingsSnapshot.value = serializeSettings()
+})
+watch(() => schedulerSettingsSaving.value, (saving) => {
+  if (!saving && !schedulerSettingsSaveError.value && !schedulerSettingsDialogVisible.value) {
+    loadedSettingsSnapshot.value = serializeSettings()
+  }
+})
+const discardSettingsDraft = () => {
+  const saved = JSON.parse(loadedSettingsSnapshot.value)
+  Object.assign(shiftHoursForm, saved.shifts)
+  Object.assign(policySettingsForm, saved.policy)
+  Object.assign(scheduleRulesForm, saved.rules)
+}
+const routeActiveOrdersListRef = ref<InstanceType<typeof UnifiedListTemplate>>()
 const timeRule = (_rule: unknown, value: string, callback: (error?: Error) => void) => {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value || '')) {
     callback(new Error('时间必须为 HH:mm'))
@@ -1419,7 +1457,9 @@ const summary = ref<SchedulerWorkbenchMetricSummary>({
   routeActiveOrders: [],
   currentScheduleScopeText: ''
 })
-const canUpdateSettings = computed(() => checkPermi(['mes:pro-scheduler-workbench:update']))
+const canUpdateSettings = computed(() =>
+  checkPermi(['mes:pro-scheduler-workbench:update']) && checkPermi(['mes:pro-task:create'])
+)
 
 const loadSummary = async (requestSerial?: number) => {
   const serial = ++summaryRequestSerial
@@ -1483,7 +1523,9 @@ const loadProcessWipStatistics = async (requestSerial?: number) => {
   processWipLoading.value = true
   processWipErrorMessage.value = ''
   try {
-    const rows = await MesProScheduleOrderApi.getProcessWipStatistics()
+    const scopeId = summary.value.sourceApplyLogId
+    const rows = await MesProScheduleOrderApi.getProcessWipStatistics(scopeId)
+    if (rows.some((row) => row.sourceApplyLogId !== scopeId)) throw new Error("排产范围已变化，请重新加载工作台")
     if (serial !== processWipRequestSerial || (requestSerial !== undefined && isStaleSchedulerWorkbenchRequest(requestSerial))) return
     rows.forEach(getProcessWipRowKey)
     if (serial !== processWipRequestSerial || (requestSerial !== undefined && isStaleSchedulerWorkbenchRequest(requestSerial))) return
@@ -1723,18 +1765,31 @@ const saveSchedulerSettings = async () => {
       defaultNightShiftEnabled: true,
       defaultScheduleCapacityMode: 'MANUAL_OVERRIDE' as const
     }
-    stage = '保存班次'
-    shiftHoursSetting.value = await SchedulerWorkbenchApi.saveShiftHoursSetting({ shiftHours })
-    stage = '保存休息日规则'
-    await ProScheduleCalendarApi.updateRules(rulesPayload)
-    stage = '保存排产策略'
-    Object.assign(policySettingsForm, await SchedulerWorkbenchApi.savePolicySettings(policyPayload))
+    stage = '保存排产设置'
+    const saved = await SchedulerWorkbenchApi.saveSettings({
+      shiftHours: { shiftHours },
+      rules: rulesPayload,
+      policy: policyPayload,
+      retrySchedulerSync: schedulerSyncRetryNeeded.value
+    })
+    shiftHoursSetting.value = saved.shiftHours
+    Object.assign(scheduleRulesForm, saved.rules)
+    Object.assign(policySettingsForm, saved.policy)
+    loadedSettingsSnapshot.value = serializeSettings()
+    schedulerSyncRetryNeeded.value = !!saved.schedulerSyncError
+    if (saved.schedulerSyncError) {
+      stage = '同步定时调度'
+      throw new Error(saved.schedulerSyncError)
+    }
     stage = '刷新工作台'
-    await Promise.all([loadSummary(), loadProcessWipStatistics()])
+    await loadSummary()
+    await loadProcessWipStatistics()
     schedulerSettingsDialogVisible.value = false
     ElMessage.success('排产设置已保存')
   } catch (error) {
-    schedulerSettingsSaveError.value = stage + '失败：' + resolveSchedulerWorkbenchErrorMessage(error, '请检查设置后重试')
+    schedulerSettingsSaveError.value = (stage === '刷新工作台' || stage === '同步定时调度'
+      ? '排产设置已保存，但' + stage + '失败：' : stage + '失败：')
+      + resolveSchedulerWorkbenchErrorMessage(error, '请检查设置后重试')
     throw error
   } finally {
     schedulerSettingsSaving.value = false
@@ -1780,8 +1835,12 @@ const openSchedulerSettingsDialog = async () => {
 const openProcessWipOrders = (item: MesProScheduleOrderProcessWipVO) => {
   const processId = String(item.processId ?? '')
   if (!/^[1-9]\d*$/.test(processId)) throw new Error('工序在制订单缺少有效工序编号')
+  if (!item.sourceApplyLogId || !item.scheduleOrderIds?.length) throw new Error("来源统计范围不完整，请刷新工作台")
   router.push({ name: 'MesProScheduleOrder', query: {
-    currentProcessId: processId, currentProcessName: item.processName || undefined, source: 'scheduler-workbench'
+    currentProcessId: processId, currentProcessName: item.processName || undefined, source: 'scheduler-workbench',
+    sourceApplyLogId: String(item.sourceApplyLogId), sourceRouteId: String(item.routeId),
+    sourceRouteVersionId: String(item.routeVersionId), sourceRouteProcessId: String(item.routeProcessId),
+    sourceScheduleOrderIds: item.scheduleOrderIds.map(String)
   } })
 }
 
@@ -1978,7 +2037,13 @@ const loadSchedulerWorkbenchSecondaryData = async (requestSerial: number) => {
 
 const reloadWorkbench = async () => {
   const requestSerial = ++schedulerWorkbenchRequestSerial
-  await Promise.allSettled([loadSummary(requestSerial), loadSchedulerWorkbenchSecondaryData(requestSerial)])
+  try {
+    await loadSummary(requestSerial)
+    if (isStaleSchedulerWorkbenchRequest(requestSerial)) return
+    await loadSchedulerWorkbenchSecondaryData(requestSerial)
+  } catch {
+    if (!isStaleSchedulerWorkbenchRequest(requestSerial)) processWipStatistics.value = []
+  }
 }
 
 onMounted(async () => {

@@ -228,6 +228,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_SCHEDULE_ORDER_MANUAL_FINISH_ALREADY = new ErrorCode(1_040_270_017, "排产工单已人工完成，不能重复操作");
     ErrorCode PRO_SCHEDULE_ORDER_MANUAL_FINISH_NOT_ACTIVE = new ErrorCode(1_040_270_018, "排产工单未处于人工完成状态，不能撤销");
     ErrorCode PRO_SCHEDULE_ORDER_WORKER_QUANTITY_REQUIRED = new ErrorCode(1_040_270_019, "工序所需的人员数量尚未配置。请联系工艺维护人员，在工艺路线的排产配置中补齐人员数量后重试。");
+    ErrorCode PRO_SCHEDULE_ORDER_SOURCE_SCOPE_INVALID = new ErrorCode(1_040_270_025, "来源统计范围无效，请返回工作台刷新");
     ErrorCode PRO_SCHEDULE_ORDER_PROCESS_WIP_NOT_EXISTS = new ErrorCode(1_040_270_020, "当前没有可写入的工序在制记录，processId={}");
     ErrorCode PRO_SCHEDULE_ORDER_PROCESS_WIP_CALENDAR_RULE_REQUIRED = new ErrorCode(1_040_270_021, "工序启用夜班但缺少排程日历规则，processId={}");
     ErrorCode PRO_SCHEDULE_ORDER_RESOURCE_CAPACITY_REQUIRED = new ErrorCode(1_040_270_022, "工序尚未配置可用的工作站资源和产能。请联系工艺维护人员，在工艺路线的排产配置中检查工作站、资源及产能，补齐配置后重试。");

@@ -1,3 +1,4 @@
+const errorMessages = require('./helpers/production-error-message.cjs')
 const assert=require('node:assert/strict')
 const test=require('node:test')
 const {fixture,deferred,tick,descriptor,dir,row,read,compile}=require('./helpers/workbench-s3-fixture.cjs')
@@ -458,9 +459,9 @@ test('actual Axios response interceptor rejects S3 401 without authentication re
   ts.forEachChild(node,visit)
  }
  visit(ast);assert.ok(callback);assert.ok(creator)
- const createApiError=Function('return '+compile('const value='+creator+';').replace(/const value = /,'').replace(/;\s*$/,''))()
+ const createApiError=Function(...Object.keys(errorMessages),'return '+compile('const value='+creator+';').replace(/const value = /,'').replace(/;\s*$/,''))(...Object.values(errorMessages))
  let refreshes=0,replays=0
- const deps={ApiEncrypt:{getEncryptHeader:()=> 'encrypted'},useI18n:()=>({t:x=>x}),result_code:200,errorCode:{default:'error'},ignoreMsgs:[],
+ const deps={...errorMessages,ApiEncrypt:{getEncryptHeader:()=> 'encrypted'},useI18n:()=>({t:x=>x}),result_code:200,errorCode:{default:'error'},ignoreMsgs:[],
   createApiError,assertRequestContextCurrent:actualRequestContextGuard(ts,ast),isRefreshToken:false,getRefreshToken:()=> 'refresh',refreshToken:async()=>{refreshes++;return {data:{code:0,data:{accessToken:'a',refreshToken:'r'}}}},
   setRefreshedToken(){},getAccessToken:()=> 'a',requestList:[],service:()=>{replays++},handleAuthorized:()=>{throw new Error('unexpected relogin')}}
  const handler=Function(...Object.keys(deps),compile('const callback='+callback+';')+';return callback;')(...Object.values(deps))
@@ -557,7 +558,7 @@ test('actual request and response rejection diagnostics redact workbench config/
  const ts=require('typescript'),source=read('src/config/axios/service.ts'),ast=ts.createSourceFile('service.ts',source,ts.ScriptTarget.Latest,true)
  const callbacks=[];const walk=node=>{if(ts.isCallExpression(node)&&['service.interceptors.request.use','service.interceptors.response.use'].includes(node.expression.getText(ast)))callbacks.push(node.arguments[1].getText(ast));ts.forEachChild(node,walk)};walk(ast)
  for(const callback of callbacks){const logs=[],error={message:'Network Error',config:{skipAuthRefreshReplay:true,ignoreErrorMessage:true,params:{queryVersion:'secret-token'},headers:{Authorization:'secret-auth'}}}
-  const handler=Function('console','useI18n','ElMessage','assertRequestContextCurrent','return '+compile('const handler='+callback).replace(/^const handler = /,'').replace(/;\s*$/,''))({error:(...args)=>logs.push(args),log:(...args)=>logs.push(args)},()=>({t:x=>x}),{error:()=>assert.fail()},actualRequestContextGuard(ts,ast))
+  const handler=Function('localizeRequestError','console','useI18n','ElMessage','assertRequestContextCurrent','return '+compile('const handler='+callback).replace(/^const handler = /,'').replace(/;\s*$/,''))(errorMessages.localizeRequestError,{error:(...args)=>logs.push(args),log:(...args)=>logs.push(args)},()=>({t:x=>x}),{error:()=>assert.fail()},actualRequestContextGuard(ts,ast))
   await assert.rejects(handler(error),e=>e===error);assert.equal(JSON.stringify(logs).includes('secret'),false);assert.equal(logs.length,1)
  }
 })

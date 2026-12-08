@@ -55,6 +55,13 @@ public class MesActiveOrderDossierFileController {
                 new MesActiveOrderDossierFileService.Query(activeOrderId, applicationId)));
     }
 
+    @GetMapping("/ncr-review")
+    @PreAuthorize("isAuthenticated()")
+    public CommonResult<MesActiveOrderDossierFileService.Result> listForNonconformanceReview(
+            @RequestParam("reviewId") Long reviewId) {
+        return success(dossierFileService.listForNonconformanceReview(reviewId));
+    }
+
     @PostMapping("/upload")
     @PreAuthorize("@ss.hasAnyPermissions('mes:pro-process-pool-team-leader:maintain', 'mes:pro-production-release:pqc-approve', 'mes:pro-edhr-batch-execution:upload')")
     public CommonResult<MesActiveOrderDossierFileService.FileItem> upload(

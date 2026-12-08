@@ -66,7 +66,7 @@ public class MesPqcProcessInspectionAggregationServiceImpl
         }
         MesProProcessPoolPqcRecordDO record = pqcRecordMapper.selectByEventId(eventId);
         if (record == null) {
-            throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED, eventId);
+            throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED);
         }
         boolean pendingAggregation = MesProProcessPoolPqcRecordDO.PROCESS_INSPECTION_AGGREGATION_STATUS_PENDING.equals(
                 record.getProcessInspectionAggregationStatus());
@@ -94,7 +94,7 @@ public class MesPqcProcessInspectionAggregationServiceImpl
                     MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED,
                     MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED);
             if (taskUpdated != 1) {
-                throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED, eventId);
+                throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED);
             }
         }
         List<MesPqcProcessInspectionAggregateDetailDO> aggregateRows = pieceDetails.stream()
@@ -177,17 +177,17 @@ public class MesPqcProcessInspectionAggregationServiceImpl
                     && MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus())).toList();
         }
         if (tasks == null || tasks.isEmpty()) {
-            throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED, activeOrderId);
+            throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED);
         }
         for (MesPqcInspectionTaskDO task : tasks) {
             Long eventId = task == null ? null : task.getSubmittedEventId();
             if (eventId == null || !(MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED.equals(task.getTaskStatus())
                     || MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus()))) {
-                throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED, activeOrderId);
+                throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED);
             }
             MesProProcessPoolPqcRecordDO record = pqcRecordMapper.selectByEventId(eventId);
             if (record == null) {
-                throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED, eventId);
+                throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED);
             }
             if (MesProProcessPoolPqcRecordDO.PROCESS_INSPECTION_AGGREGATION_STATUS_AGGREGATED.equals(
                     record.getProcessInspectionAggregationStatus())) {
@@ -195,7 +195,7 @@ public class MesPqcProcessInspectionAggregationServiceImpl
                         aggregateDetailMapper.selectListByEventId(eventId);
                 if (record.getProcessInspectionReviewId() == null || existingDetails == null
                         || existingDetails.isEmpty()) {
-                    throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED, eventId);
+                    throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED);
                 }
                 continue;
             }
@@ -260,17 +260,17 @@ public class MesPqcProcessInspectionAggregationServiceImpl
                 || task.getActualInspectionQuantity() <= 0
                 || !(MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED.equals(task.getTaskStatus())
                 || MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED.equals(task.getTaskStatus()))) {
-            throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED, eventId);
+            throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED);
         }
     }
 
     private static void validatePieceDetails(MesProProcessPoolPqcRecordDO record, MesPqcInspectionTaskDO task,
                                              List<MesPqcInspectionPieceDetailDO> pieceDetails, Long eventId) {
         if (pieceDetails == null || pieceDetails.isEmpty()) {
-            throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED, eventId);
+            throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED);
         }
         if (pieceDetails.stream().anyMatch(pieceDetail -> isInvalidPieceDetail(record, task, pieceDetail))) {
-            throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED, eventId);
+            throw exception(PRO_PROCESS_POOL_PQC_RECORD_REQUIRED);
         }
     }
 

@@ -15,6 +15,7 @@ import java.util.List;
 @Accessors(chain = true)
 public class MesTeamLeaderActiveOrderReleaseLossSourceReadResult {
 
+    private String determinationMode = MesTeamLeaderActiveOrderReleaseLossSourceReader.DETERMINATION_MODE;
     private List<ProcessLossSource> processSources;
     private List<MesTeamLeaderActiveOrderReleaseBlocker> blockers;
 
@@ -22,6 +23,7 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReadResult {
     @Accessors(chain = true)
     public static class ProcessLossSource {
 
+        private String determinationMode = MesTeamLeaderActiveOrderReleaseLossSourceReader.DETERMINATION_MODE;
         private MesProcessPoolActiveOrderProcessSnapshotDO snapshot;
         private MesProFeedbackDO feedback;
         private MesProProcessPoolEventDO event;

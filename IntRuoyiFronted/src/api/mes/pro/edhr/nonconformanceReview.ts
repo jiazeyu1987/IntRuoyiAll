@@ -151,6 +151,7 @@ export interface EdhrNonconformanceReviewRespVO {
   disposition?: EdhrNonconformanceReviewDisposition
   traceSnapshotJson?: string
   deviationIdsJson?: string
+  deviationCodes?: string[]
   remark?: string
   createTime?: string
   updateTime?: string

@@ -2613,6 +2613,8 @@ class MesProScheduleCalendarServiceImplTest {
         var resp = service.getMonth("2026-05");
 
         assertEquals(31, resp.getDays().size());
+        assertEquals(1, resp.getMonthTaskCount());
+        assertEquals(1, resp.getMonthOrderCount());
         var workingDay = resp.getDays().stream()
                 .filter(day -> "2026-05-15".equals(day.getDate()))
                 .findFirst()
@@ -2637,6 +2639,16 @@ class MesProScheduleCalendarServiceImplTest {
         assertEquals(0, sundayRest.getTotalOrderCount());
         assertEquals(0, sundayRest.getDayShiftTaskCount());
         assertEquals(0, sundayRest.getNightShiftTaskCount());
+        // Two tasks of the same work order still represent one monthly order.
+        MesProTaskDO secondTask = MesProTaskDO.builder()
+                .id(101L).code("PT-REST-SPAN-SECOND").workOrderId(200L)
+                .workstationId(300L).processId(400L).itemId(500L).quantity(BigDecimal.ONE)
+                .startTime(task.getStartTime()).endTime(task.getEndTime()).build();
+        when(taskMapper.selectListByStartTimeRange(isNull(), any())).thenReturn(List.of(task, secondTask));
+        var twoTaskMonth = service.getMonth("2026-05");
+        assertEquals(2, twoTaskMonth.getMonthTaskCount());
+        assertEquals(1, twoTaskMonth.getMonthOrderCount());
+
     }
 
     @Test

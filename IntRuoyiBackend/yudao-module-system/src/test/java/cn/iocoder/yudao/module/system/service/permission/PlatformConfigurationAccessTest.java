@@ -20,6 +20,7 @@ import static org.mockito.Mockito.*;
 
 class PlatformConfigurationAccessTest extends BaseMockitoUnitTest {
     @InjectMocks private PermissionServiceImpl service;
+    @Mock private TenantCommonMenuService commonMenuService;
     @Mock private TenantMapper tenants;
     @Mock private SystemEntitlementService entitlements;
     @Mock private RoleService roles;

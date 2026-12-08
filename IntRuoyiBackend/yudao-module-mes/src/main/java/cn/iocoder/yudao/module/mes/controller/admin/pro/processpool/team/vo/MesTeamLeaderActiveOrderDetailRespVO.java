@@ -38,6 +38,7 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
     private List<InputMaterialDetail> inputMaterialUsages;
     private List<ProcessDetail> processes;
     private List<PqcSubmissionDetail> pqcSubmissions;
+    private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFormalProductionLossSummary formalLossSummary;
     private ActiveOrderStatusSummary activeOrderStatus;
     private PqcProductionReleaseSummary pqcProductionRelease;
     private ReworkSourceDetail reworkSource;
@@ -237,6 +238,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private LocalDate businessDate;
         private String shiftCode;
         private Integer roundNo;
+        private Integer inspectionGroupNo;
+        private java.util.List<String> reviewStatuses;
         private Integer actualInspectionQuantity;
         private Integer scrapQuantity;
         private Integer submittedInspectionQuantity;

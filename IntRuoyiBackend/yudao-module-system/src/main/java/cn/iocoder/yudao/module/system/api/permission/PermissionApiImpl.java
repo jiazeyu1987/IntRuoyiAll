@@ -26,6 +26,11 @@ public class PermissionApiImpl implements PermissionApi {
     private SystemEntitlementService entitlementService;
 
     @Override
+    public Set<Long> getUserIdsWithAllPermissions(Collection<Long> userIds, String... permissions) {
+        return permissionService.getUserIdsWithAllPermissions(userIds, permissions);
+    }
+
+    @Override
     public Set<Long> getUserRoleIdListByRoleIds(Collection<Long> roleIds) {
         return permissionService.getUserRoleIdListByRoleId(roleIds);
     }

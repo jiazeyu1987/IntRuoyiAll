@@ -3017,6 +3017,62 @@ class MesProScheduleOrderServiceImplTest {
     }
 
     @Test
+    void freezeAndUnfreeze_shouldRejectNullIdBeforeAnyMapperInteraction() {
+        MesProScheduleOrderBatchReqVO reqVO = new MesProScheduleOrderBatchReqVO();
+        reqVO.setIds(java.util.Arrays.asList(900L, null));
+        reqVO.setReason("冻结状态调整");
+
+        ServiceException freezeError = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.freezeScheduleOrders(reqVO));
+        ServiceException unfreezeError = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.unfreezeScheduleOrders(reqVO));
+
+        assertEquals(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants
+                .PRO_SCHEDULE_ORDER_BATCH_REQUIRED.getCode(), freezeError.getCode());
+        assertEquals(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants
+                .PRO_SCHEDULE_ORDER_BATCH_REQUIRED.getCode(), unfreezeError.getCode());
+        org.mockito.Mockito.verifyNoInteractions(scheduleOrderMapper, scheduleOrderOperationLogMapper);
+    }
+    @Test
+    void freezeScheduleOrders_shouldRejectAlreadyFrozenStateReturnedByLockingRead() {
+        MesProScheduleOrderDO locked = MesProScheduleOrderDO.builder()
+                .id(900L).code("SCH-900").frozen(Boolean.TRUE).build();
+        MesProScheduleOrderBatchReqVO reqVO = new MesProScheduleOrderBatchReqVO();
+        reqVO.setIds(List.of(900L));
+        reqVO.setReason("重复冻结");
+        when(scheduleOrderMapper.selectByIdForUpdate(900L)).thenReturn(locked);
+
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.freezeScheduleOrders(reqVO));
+
+        assertTrue(error.getMessage().contains("禁止重复冻结"));
+        verify(scheduleOrderMapper).selectByIdForUpdate(900L);
+        verify(scheduleOrderMapper, never()).selectListByIds(any());
+        verify(scheduleOrderMapper, never()).updateById(any(MesProScheduleOrderDO.class));
+        verify(scheduleOrderMapper, never()).clearFrozen(any());
+        org.mockito.Mockito.verifyNoInteractions(scheduleOrderOperationLogMapper);
+    }
+
+    @Test
+    void unfreezeScheduleOrders_shouldRejectUnfrozenStateReturnedByLockingRead() {
+        MesProScheduleOrderDO locked = MesProScheduleOrderDO.builder()
+                .id(900L).code("SCH-900").frozen(Boolean.FALSE).build();
+        MesProScheduleOrderBatchReqVO reqVO = new MesProScheduleOrderBatchReqVO();
+        reqVO.setIds(List.of(900L));
+        reqVO.setReason("重复解冻");
+        when(scheduleOrderMapper.selectByIdForUpdate(900L)).thenReturn(locked);
+
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.unfreezeScheduleOrders(reqVO));
+
+        assertTrue(error.getMessage().contains("不能解冻"));
+        verify(scheduleOrderMapper).selectByIdForUpdate(900L);
+        verify(scheduleOrderMapper, never()).selectListByIds(any());
+        verify(scheduleOrderMapper, never()).updateById(any(MesProScheduleOrderDO.class));
+        verify(scheduleOrderMapper, never()).clearFrozen(any());
+        org.mockito.Mockito.verifyNoInteractions(scheduleOrderOperationLogMapper);
+    }
+    @Test
     void freezeScheduleOrders_shouldFreezeAllRowsAndWriteTraceLogs() {
         MesProScheduleOrderDO first = MesProScheduleOrderDO.builder()
                 .id(900L)
@@ -3029,11 +3085,16 @@ class MesProScheduleOrderServiceImplTest {
                 .frozen(Boolean.FALSE)
                 .build();
         MesProScheduleOrderBatchReqVO reqVO = new MesProScheduleOrderBatchReqVO();
-        reqVO.setIds(List.of(900L, 901L));
+        reqVO.setIds(List.of(901L, 900L, 901L));
         reqVO.setReason("插单锁定");
-        when(scheduleOrderMapper.selectListByIds(List.of(900L, 901L))).thenReturn(List.of(first, second));
+        when(scheduleOrderMapper.selectByIdForUpdate(900L)).thenReturn(first);
+        when(scheduleOrderMapper.selectByIdForUpdate(901L)).thenReturn(second);
 
         scheduleOrderService.freezeScheduleOrders(reqVO);
+
+        var lockOrder = org.mockito.Mockito.inOrder(scheduleOrderMapper);
+        lockOrder.verify(scheduleOrderMapper).selectByIdForUpdate(900L);
+        lockOrder.verify(scheduleOrderMapper).selectByIdForUpdate(901L);
 
         ArgumentCaptor<MesProScheduleOrderDO> orderCaptor = ArgumentCaptor.forClass(MesProScheduleOrderDO.class);
         verify(scheduleOrderMapper, times(2)).updateById(orderCaptor.capture());
@@ -3059,7 +3120,7 @@ class MesProScheduleOrderServiceImplTest {
         MesProScheduleOrderBatchReqVO reqVO = new MesProScheduleOrderBatchReqVO();
         reqVO.setIds(List.of(900L));
         reqVO.setReason("插单已释放");
-        when(scheduleOrderMapper.selectListByIds(List.of(900L))).thenReturn(List.of(scheduleOrder));
+        when(scheduleOrderMapper.selectByIdForUpdate(900L)).thenReturn(scheduleOrder);
 
         scheduleOrderService.unfreezeScheduleOrders(reqVO);
 
@@ -3075,7 +3136,7 @@ class MesProScheduleOrderServiceImplTest {
     }
 
     @Test
-    void manualFinish_shouldForceFinishedSummaryAndWriteTraceLog() {
+    void manualFinish_shouldPreserveRealSummaryAndWriteTraceLog() {
         MesProScheduleOrderDO existing = MesProScheduleOrderDO.builder()
                 .id(900L)
                 .code("SCH-900")
@@ -3107,9 +3168,9 @@ class MesProScheduleOrderServiceImplTest {
         assertEquals(101L, update.getManualFinishedBy());
         assertEquals("排产员确认完成", update.getManualFinishedReason());
         assertEquals(MesProScheduleOrderStatusEnum.FINISHED.getStatus(), update.getStatus());
-        assertEquals(new BigDecimal("120.000000"), update.getCompletedQuantity());
-        assertEquals(BigDecimal.ZERO.setScale(6), update.getUncompletedQuantity());
-        assertEquals(new BigDecimal("100.000000"), update.getProgressPercent());
+        assertEquals(BigDecimal.ZERO.setScale(6), update.getCompletedQuantity());
+        assertEquals(new BigDecimal("120.000000"), update.getUncompletedQuantity());
+        assertEquals(BigDecimal.ZERO.setScale(6), update.getProgressPercent());
 
         ArgumentCaptor<MesProScheduleOrderOperationLogDO> logCaptor =
                 ArgumentCaptor.forClass(MesProScheduleOrderOperationLogDO.class);
@@ -3120,7 +3181,7 @@ class MesProScheduleOrderServiceImplTest {
     }
 
     @Test
-    void manualFinish_shouldLockAggregateTotalByEnabledProcessCount() {
+    void manualFinish_shouldSumActualEnabledTargets() {
         MesProScheduleOrderDO existing = MesProScheduleOrderDO.builder()
                 .id(900L)
                 .code("SCH-900")
@@ -3135,13 +3196,16 @@ class MesProScheduleOrderServiceImplTest {
         when(scheduleOrderMapper.selectById(900L)).thenReturn(existing);
         when(scheduleOrderProcessMapper.selectListByScheduleOrderId(900L)).thenReturn(List.of(
                 MesProScheduleOrderProcessDO.builder().id(1001L).scheduleOrderId(900L)
-                        .enabled(Boolean.TRUE).build(),
+                        .enabled(Boolean.TRUE).plannedQuantity(new BigDecimal("100")).build(),
                 MesProScheduleOrderProcessDO.builder().id(1002L).scheduleOrderId(900L)
-                        .enabled(Boolean.TRUE).build(),
+                        .enabled(Boolean.TRUE).plannedQuantity(new BigDecimal("200")).build(),
                 MesProScheduleOrderProcessDO.builder().id(1003L).scheduleOrderId(900L)
-                        .enabled(Boolean.TRUE).build(),
+                        .enabled(Boolean.FALSE).build(),
                 MesProScheduleOrderProcessDO.builder().id(1004L).scheduleOrderId(900L)
                         .enabled(Boolean.FALSE).build()
+        ));
+        when(feedbackMapper.selectProgressListByScheduleOrderId(900L)).thenReturn(List.of(
+                feedback(9001L, 900L, 1001L, 11L, "60.000000", LocalDateTime.of(2026, 6, 29, 9, 0))
         ));
         MesProScheduleOrderActionReqVO reqVO = new MesProScheduleOrderActionReqVO();
         reqVO.setId(900L);
@@ -3157,10 +3221,10 @@ class MesProScheduleOrderServiceImplTest {
         ArgumentCaptor<MesProScheduleOrderDO> orderCaptor = ArgumentCaptor.forClass(MesProScheduleOrderDO.class);
         verify(scheduleOrderMapper).updateById(orderCaptor.capture());
         MesProScheduleOrderDO update = orderCaptor.getValue();
-        assertEquals(new BigDecimal("3000.000000"), update.getTotalQuantity());
-        assertEquals(new BigDecimal("3000.000000"), update.getCompletedQuantity());
-        assertEquals(BigDecimal.ZERO.setScale(6), update.getUncompletedQuantity());
-        assertEquals(new BigDecimal("100.000000"), update.getProgressPercent());
+        assertEquals(new BigDecimal("300.000000"), update.getTotalQuantity());
+        assertEquals(new BigDecimal("60.000000"), update.getCompletedQuantity());
+        assertEquals(new BigDecimal("240.000000"), update.getUncompletedQuantity());
+        assertEquals(new BigDecimal("20.000000"), update.getProgressPercent());
     }
 
     @Test
@@ -3214,6 +3278,16 @@ class MesProScheduleOrderServiceImplTest {
                 ArgumentCaptor.forClass(MesProScheduleOrderOperationLogDO.class);
         verify(scheduleOrderOperationLogMapper, times(2)).insert(logCaptor.capture());
         assertEquals("REVOKE_MANUAL_FINISH", logCaptor.getAllValues().get(0).getOperationType());
+        // Simulate the persisted administrative flag after revocation, then receive more real feedback.
+        existing.setManualFinished(Boolean.FALSE);
+        existing.setStatus(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus());
+        when(feedbackMapper.selectProgressListByScheduleOrderId(900L)).thenReturn(List.of(
+                feedback(9001L, 900L, 1001L, 11L, "70.000000", LocalDateTime.of(2026, 6, 29, 10, 0))
+        ));
+        scheduleOrderService.syncFeedbackProgress(900L);
+        verify(scheduleOrderMapper).updateProgressSummary(900L, new BigDecimal("100.000000"),
+                new BigDecimal("70.000000"), new BigDecimal("30.000000"), new BigDecimal("70.000000"),
+                MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus());
     }
 
     @Test

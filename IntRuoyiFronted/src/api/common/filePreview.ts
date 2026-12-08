@@ -41,6 +41,7 @@ export type OnlineFilePreviewSource =
     }
   | {
       type: 'MES_ACTIVE_ORDER_DOSSIER_FILE'
+      reviewId?: number | string
       fileId: number | string
     }
   | {
@@ -150,7 +151,7 @@ export const getOnlineFilePreviewMetadata = async (
     )
   }
   return parseControlledFilePreviewMetadata(
-    await request.get({ url: `/dcc/file-preview/files/${source.fileId}/preview-metadata` })
+    await request.get({ url: source.type === 'MES_ACTIVE_ORDER_DOSSIER_FILE' && source.reviewId ? `/dcc/file-preview/ncr-reviews/${source.reviewId}/files/${source.fileId}/preview-metadata` : `/dcc/file-preview/files/${source.fileId}/preview-metadata` })
   )
 }
 
@@ -171,7 +172,7 @@ export const previewOnlineFileWithWatermark = async (
     ? `/dcc/registration-certificates/files/${source.businessFileId}/preview`
     : source.type === 'DCC_CONTROLLED_FILE_ATTACHMENT'
       ? `/dcc/controlled-files/${source.controlledFileId}/attachments/${source.attachmentId}/preview`
-      : `/dcc/file-preview/files/${source.fileId}/preview`
+      : source.type === 'MES_ACTIVE_ORDER_DOSSIER_FILE' && source.reviewId ? `/dcc/file-preview/ncr-reviews/${source.reviewId}/files/${source.fileId}/preview` : `/dcc/file-preview/files/${source.fileId}/preview`
   const response = await axios.get<Blob>(
     `${axiosConfig.base_url}${previewUrl}`,
     {

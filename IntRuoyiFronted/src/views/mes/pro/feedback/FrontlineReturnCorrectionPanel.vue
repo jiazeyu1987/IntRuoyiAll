@@ -458,7 +458,7 @@ const recordedObjectLabel = (group: 'materials' | 'lossReasons' | 'devices', id:
   if (!recorded?.name) return `历史未记录${kind}名称，请展开技术标识核查`
   return group === 'lossReasons' || !recorded.code ? recorded.name : `${recorded.name}（${recorded.code}）`
 }
-const recordedParameterLabel = (deviceId: number, code: string) => {
+const recordedParameterLabel = (deviceId: string, code: string) => {
   if (!draft.value?.productionDisplayNames) return '原记录参数名称信息未返回，请刷新或联系管理员'
   const recorded = draft.value.productionDisplayNames.parameters?.[`${deviceId}:${code}`]
   return recorded?.name ? `${recorded.name}（${code}）` : '历史未记录参数名称，请展开技术标识核查'

@@ -57,112 +57,169 @@ class MesTeamLeaderActiveOrderReleaseLossSourceReaderTest {
 
     @Mock private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProductionSignatureEvidenceService signatureEvidenceService;
 
+    @Mock private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventRevisionMapper revisionMapper;
+
+    private static String payload(long owner, String quantity, String details) {
+        return "{\"activeOrderId\":" + owner + ",\"activeOrderProcess\":{\"activeOrderProcessSnapshotId\":4101},"
+                + "\"lossQuantity\":" + quantity + ",\"lossDetails\":" + details
+                + ",\"hasActualLoss\":" + !"0".equals(quantity) + ",\"zeroLossConfirmed\":" + "0".equals(quantity)
+                + ",\"lossDecision\":\"" + ("0".equals(quantity) ? "NO_LOSS" : "REQUIRED") + "\"}";
+    }
+
+    private static String lossPayload(long owner) {
+        return payload(owner, "2.5", "[{\"reasonId\":8301,\"reasonCode\":\"LOSS-001\",\"reasonName\":\"正常损耗\",\"quantity\":2.5}]");
+    }
+
     @BeforeEach
     void setUp() {
-        reader = new MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl(
-                eventMapper, feedbackMapper, allocationMapper, reviewMapper);
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                new org.apache.ibatis.builder.MapperBuilderAssistant(new com.baomidou.mybatisplus.core.MybatisConfiguration(), "reader-unit"),
+                MesProcessPoolSubmissionReviewDO.class);
+        reader = new MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl(eventMapper, feedbackMapper, allocationMapper, reviewMapper);
         org.springframework.test.util.ReflectionTestUtils.setField(reader, "productionSignatureEvidenceService", signatureEvidenceService);
+        org.springframework.test.util.ReflectionTestUtils.setField(reader, "revisionMapper", revisionMapper);
         org.mockito.Mockito.lenient().when(signatureEvidenceService.isValidForEvent(org.mockito.ArgumentMatchers.any())).thenReturn(true);
-        var event = event("{}");
-        org.mockito.Mockito.lenient().when(eventMapper.selectProductionSubmitsByIdsForUpdate(org.mockito.ArgumentMatchers.anyList()))
-                .thenReturn(List.of(event));
-        when(allocationMapper.selectListByActiveOrderIdForUpdate(ACTIVE_ORDER_ID)).thenReturn(List.of(allocation()));
-        org.mockito.Mockito.lenient().when(feedbackMapper.selectListByIdsForUpdate(List.of(5101L))).thenReturn(List.of(feedback()));
-        when(reviewMapper.selectListByEventIdForUpdate(event.getId())).thenReturn(List.of(review()));
+        org.mockito.Mockito.lenient().when(eventMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(event(lossPayload(ACTIVE_ORDER_ID))));
+        org.mockito.Mockito.lenient().when(allocationMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(allocation()));
+        org.mockito.Mockito.lenient().when(feedbackMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(feedback()));
+        org.mockito.Mockito.lenient().when(reviewMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(review()));
     }
 
-    @Test
-    void crossOrderSourceCanPassTheRealLossReaderAndWriter() {
-        var sourceEvent = event("{}").setWorkOrderId(9000L);
-        when(eventMapper.selectProductionSubmitsByIdsForUpdate(List.of(1001L))).thenReturn(List.of(sourceEvent));
-        when(feedbackMapper.selectListByIdsForUpdate(List.of(5101L)))
-                .thenReturn(List.of(feedback().setWorkOrderId(9000L)));
-        var writer = new MesTeamLeaderActiveOrderReleaseLossReportWriterImpl(
-                reader, null, null, null, null, null, null, null, null, null, null);
-
-        org.springframework.test.util.ReflectionTestUtils.setField(writer, "productionSignatureEvidenceService", signatureEvidenceService);
-        var plan = writer.plan(command());
-
-        assertTrue(plan.getBlockers().isEmpty(), () -> plan.getBlockers().toString());
-        assertEquals("NO_LOSS", plan.getLossDecision());
-        assertEquals(9000L, sourceEvent.getWorkOrderId());
-    }
-
-    @Test
-    void signedReallocationUsesItsOwnTimeAndRetainsOriginalApproval() {
-        var corrected = allocation().setCreatedVersion(2)
-                .setConfirmedAt(review().getReviewedAt().plusHours(1));
-        when(allocationMapper.selectListByActiveOrderIdForUpdate(ACTIVE_ORDER_ID))
-                .thenReturn(List.of(corrected));
-        var writer = new MesTeamLeaderActiveOrderReleaseLossReportWriterImpl(
-                reader, null, null, null, null, null, null, null, null, null, null);
-        org.springframework.test.util.ReflectionTestUtils.setField(writer,
-                "productionSignatureEvidenceService", signatureEvidenceService);
-        var plan = writer.plan(command());
-        assertTrue(plan.getBlockers().isEmpty(), () -> plan.getBlockers().toString());
-        assertEquals(review().getReviewedAt().plusHours(1), corrected.getConfirmedAt());
-    }
-
-    @Test
-    void crossOrderFeedbackMustStillBelongToItsSourceEvent() {
-        when(eventMapper.selectProductionSubmitsByIdsForUpdate(List.of(1001L)))
-                .thenReturn(List.of(event("{}").setWorkOrderId(9000L)));
+    @Test void approvedProductionLossNeedsNoReplenishment() {
         var result = reader.read(command());
-        assertTrue(result.getBlockers().stream().anyMatch(b -> "LOSS_SOURCE_REQUIRED".equals(b.getBlockerType())));
+        assertTrue(result.getBlockers().isEmpty(), () -> result.getBlockers().toString());
+        assertEquals(0, new BigDecimal("2.5").compareTo(result.getProcessSources().get(0).getFormalLossQuantity()));
+        assertTrue(result.getProcessSources().get(0).getReplenishmentSources().isEmpty());
     }
 
-    @Test
-    void noReplenishmentContinuesWithoutCompletionConfirmation() {
+    @Test void originalLossStaysAfterAllOutputMovesAway() {
+        when(allocationMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of());
+        var result = reader.read(command());
+        assertTrue(result.getBlockers().isEmpty(), () -> result.getBlockers().toString());
+        assertEquals(null, result.getProcessSources().get(0).getAllocation());
+        assertEquals(0, new BigDecimal("2.5").compareTo(result.getProcessSources().get(0).getFormalLossQuantity()));
+    }
+
+    @Test void externalOutputDoesNotTransferLoss() {
+        when(eventMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(event(lossPayload(9999L))));
         var result = reader.read(command());
         assertTrue(result.getBlockers().isEmpty());
-        var source = result.getProcessSources().get(0);
-        assertEquals(BigDecimal.ZERO, source.getFormalLossQuantity());
-        assertEquals("NO_LOSS", source.getLossDecision());
-        assertTrue(source.getReplenishmentSources().isEmpty());
+        assertEquals(BigDecimal.ZERO, result.getProcessSources().get(0).getFormalLossQuantity());
     }
 
-    @Test
-    void noReplenishmentIgnoresReusableProductionLoss() {
-        var result = reader.read(command());
-        assertTrue(result.getBlockers().isEmpty());
-        var source = result.getProcessSources().get(0);
-        assertEquals(new BigDecimal("2.500"), source.getFeedback().getUnqualifiedQuantity());
-        assertEquals(BigDecimal.ZERO, source.getFormalLossQuantity());
-        assertEquals(false, source.getHasActualLoss());
-        assertEquals(true, source.getZeroLossConfirmed());
-        assertTrue(source.getReplenishmentSources().isEmpty());
+    @Test void missingSignedLossIsNotZero() {
+        when(eventMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(event("{\"activeOrderId\":8101,\"activeOrderProcess\":{\"activeOrderProcessSnapshotId\":4101}}")));
+        assertTrue(reader.read(command()).getBlockers().stream().anyMatch(b -> "LOSS_SOURCE_INVALID".equals(b.getBlockerType())));
     }
 
-    @Test
-    void processLossDoesNotRequireReplenishmentMaterialsOrSignedProcessAssociation() {
+    @Test void returnedReviewDoesNotEstablishLoss() {
+        when(allocationMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of());
+        when(reviewMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(review().setReviewStatus("RETURNED")));
         var result = reader.read(command());
-        assertTrue(result.getBlockers().isEmpty());
-        var source = result.getProcessSources().get(0);
-        assertEquals(BigDecimal.ZERO, source.getFormalLossQuantity());
-        assertTrue(source.getReplenishmentSources().isEmpty());
-        assertTrue(source.getLossDetails().isEmpty());
-        assertEquals(false, source.getHasActualLoss());
+        assertTrue(result.getProcessSources().isEmpty());
+        assertTrue(result.getBlockers().stream().anyMatch(b -> "LOSS_SOURCE_NOT_FORMED".equals(b.getBlockerType())));
     }
 
-    @Test
-    void multipleSubmissionsDoNotCountReplenishmentTwice() {
-        var second = event(1002L, 5102L, "{}");
-        org.mockito.Mockito.lenient().when(eventMapper.selectProductionSubmitsByIdsForUpdate(org.mockito.ArgumentMatchers.anyList()))
-                .thenReturn(List.of(event("{}"), second));
-        when(feedbackMapper.selectListByIdsForUpdate(List.of(5101L, 5102L)))
-                .thenReturn(List.of(feedback(), feedback(5102L, BigDecimal.ONE)));
-        when(allocationMapper.selectListByActiveOrderIdForUpdate(ACTIVE_ORDER_ID)).thenReturn(List.of(allocation(), allocation(1002L, 7102L, 7202L)));
-        when(reviewMapper.selectListByEventIdForUpdate(1002L)).thenReturn(List.of(review(1002L, 7202L)));
-        var result = reader.read(command());
+    @Test void readOnlyDoesNotRequireCompletionBatch() {
+        var result = reader.readOnly(command().setBatchCode(null).setProductId(null).setSourceSnapshotHash(null));
         assertTrue(result.getBlockers().isEmpty());
-        assertEquals(BigDecimal.ZERO, result.getProcessSources().stream()
+        assertEquals(MesTeamLeaderActiveOrderReleaseLossSourceReader.DETERMINATION_MODE, result.getDeterminationMode());
+        org.mockito.Mockito.verify(reviewMapper).selectList(org.mockito.ArgumentMatchers.argThat(
+                wrapper -> !wrapper.getSqlSegment().contains("FOR UPDATE")));
+    }
+
+    @Test void changedRevisionMustBeApprovedBeforeCounting() {
+        when(revisionMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(
+                cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO.builder().id(77L).build()));
+        assertTrue(reader.read(command()).getProcessSources().isEmpty());
+    }
+
+    @Test void anotherActiveCycleOnSameWorkOrderIsExcludedWithoutOutputAllocation() {
+        when(allocationMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of());
+        when(eventMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(event(lossPayload(9999L))));
+        assertTrue(reader.read(command()).getProcessSources().isEmpty());
+    }
+
+    @Test void unapprovedCorrectionIsExcludedFromReadOnly() {
+        when(revisionMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(
+                cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO.builder().id(77L).build()));
+        var result = reader.readOnly(command());
+        assertTrue(result.getProcessSources().isEmpty());
+        assertTrue(result.getBlockers().stream().noneMatch(b -> "LOSS_SOURCE_INVALID".equals(b.getBlockerType())));
+    }
+
+    @Test void malformedOtherCycleAndOldSnapshotDoNotBlockCurrentSource() {
+        when(eventMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(event(lossPayload(ACTIVE_ORDER_ID)), event(1002L, 5101L, "not-json"),
+                        event(1003L, 5101L, lossPayload(9999L)),
+                        event(1004L, 5101L, lossPayload(ACTIVE_ORDER_ID).replace("4101", "4100"))));
+        var result = reader.read(command());
+        assertTrue(result.getBlockers().isEmpty(), () -> result.getBlockers().toString());
+        assertEquals(1, result.getProcessSources().size());
+    }
+
+    @Test void currentAllocationMustReferenceSelectedReview() {
+        when(reviewMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(review().setId(999L)));
+        var result = reader.read(command());
+        assertTrue(result.getProcessSources().isEmpty());
+        assertTrue(result.getBlockers().stream().anyMatch(b -> "LOSS_SOURCE_INVALID".equals(b.getBlockerType())));
+    }
+
+    @Test void foreignSnapshotTenantIsRejected() {
+        var request = command();
+        request.getProcessSnapshots().get(0).setTenantId(2L);
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, () -> reader.read(request));
+    }
+
+    @Test void foreignSnapshotCycleAndRouteVersionAreRejected() {
+        var request = command();
+        request.getProcessSnapshots().get(0).setActiveOrderId(999L);
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, () -> reader.read(request));
+        var other = command();
+        other.getProcessSnapshots().get(0).setRouteVersionId(999L);
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, () -> reader.read(other));
+    }
+
+    @Test void ownedSignedLossMustAgreeWithFormalFeedbackLoss() {
+        when(feedbackMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(feedback().setUnqualifiedQuantity(BigDecimal.ONE)));
+        var result = reader.read(command());
+        assertTrue(result.getProcessSources().isEmpty());
+        assertTrue(result.getBlockers().stream().anyMatch(b -> "LOSS_SOURCE_INVALID".equals(b.getBlockerType())
+                && "lossDetails".equals(b.getFieldCode())));
+    }
+
+    @Test void currentSignedCorrectionApprovedForSameRevisionCountsOnce() {
+        var currentPayload = lossPayload(ACTIVE_ORDER_ID);
+        var revision = cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO.builder()
+                .id(77L).eventId(1001L)
+                .revisionStatus(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO.STATUS_EFFECTIVE)
+                .afterPayload(currentPayload)
+                .revisionSignatureId(1177L).revisionSignatureUserId(2101L)
+                .revisionSignatureSnapshot("{\"signedAt\":\"2026-08-01T10:00:00\"}")
+                .serverRevisionTime(LocalDateTime.of(2026, 8, 1, 10, 0)).build();
+        when(revisionMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(revision));
+        when(reviewMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(review().setSourceRevisionId(77L)));
+        var result = reader.read(command());
+        assertTrue(result.getBlockers().isEmpty(), () -> result.getBlockers().toString());
+        assertEquals(1, result.getProcessSources().size());
+        assertEquals(77L, result.getProcessSources().get(0).getReview().getSourceRevisionId());
+        assertEquals(0, new BigDecimal("2.5").compareTo(result.getProcessSources().stream()
                 .map(MesTeamLeaderActiveOrderReleaseLossSourceReadResult.ProcessLossSource::getFormalLossQuantity)
-                .reduce(BigDecimal.ZERO, BigDecimal::add));
-        assertEquals(0, result.getProcessSources().stream().mapToInt(source -> source.getReplenishmentSources().size()).sum());
+                .reduce(BigDecimal.ZERO, BigDecimal::add)));
     }
 
     private static MesTeamLeaderActiveOrderReleaseLossReportPlanCommand command() {
-        return new MesTeamLeaderActiveOrderReleaseLossReportPlanCommand()
+        var request = new MesTeamLeaderActiveOrderReleaseLossReportPlanCommand()
                 .setTenantId(1L)
                 .setActiveOrderId(ACTIVE_ORDER_ID)
                 .setWorkOrderId(WORK_ORDER_ID)
@@ -180,6 +237,8 @@ class MesTeamLeaderActiveOrderReleaseLossSourceReaderTest {
                         .routeProcessId(ROUTE_PROCESS_ID)
                         .processId(PROCESS_ID)
                         .build()));
+        request.getProcessSnapshots().get(0).setTenantId(1L);
+        return request;
     }
 
     private static MesProProcessPoolEventDO event(String payload) {

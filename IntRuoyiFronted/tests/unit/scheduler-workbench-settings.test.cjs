@@ -31,15 +31,24 @@ function harness(options = {}) {
     activeSchedulerSettingsTab: { value: 'policy' },
     shiftHoursForm: { shiftHours: options.shiftHours ?? 8.5 },
     shiftHoursSetting: { value: {} },
+    loadedSettingsSnapshot: { value: 'old-snapshot' },
+    schedulerSyncRetryNeeded: { value: false },
+    serializeSettings: () => 'saved-snapshot',
     scheduleRulesForm: { skipStatutoryHolidays: true, weekendRestMode: 'SINGLE', dateShiftModeByDate: { '2026-12-10': 'NIGHT' } },
     policySettingsForm: { nightlyReplanTime: '03:00', defaultWorkerQuantity: 7, manualReplanReason: '旧原因', manualReplanPreserveManualTasks: false, defaultScheduleUseEnabled: false, defaultNightShiftEnabled: false },
     shiftHoursFormRef: { value: { validate: () => step('validate-shifts') } },
     policySettingsFormRef: { value: { validate: () => step('validate-policy') } },
     SchedulerWorkbenchApi: {
-      saveShiftHoursSetting: async payload => { await step('save-shifts'); calls.push(['shifts', payload]); return payload },
-      savePolicySettings: async payload => { await step('save-policy'); calls.push(['policy', payload]); return payload }
+      saveSettings: async payload => {
+        await step('save-settings')
+        calls.push(['settings', payload])
+        return { shiftHours: payload.shiftHours, rules: payload.rules, policy: payload.policy,
+          schedulerSyncError: typeof options.syncError === 'function' ? options.syncError() : options.syncError }
+      },
+      saveShiftHoursSetting: () => { throw new Error('must use atomic settings endpoint') },
+      savePolicySettings: () => { throw new Error('must use atomic settings endpoint') }
     },
-    ProScheduleCalendarApi: { updateRules: async payload => { await step('save-rules'); calls.push(['rules', payload]) } },
+    ProScheduleCalendarApi: { updateRules: () => { throw new Error('must use atomic settings endpoint') } },
     loadSummary: async () => { await step('summary'); if (options.waitForRefresh) await options.waitForRefresh },
     loadProcessWipStatistics: () => step('wip'),
     resolveSchedulerWorkbenchErrorMessage: e => e.message,
@@ -53,12 +62,13 @@ test('one save validates all tabs, persists every section, refreshes and closes'
   const h = harness()
   await h.save()
   assert.deepEqual(h.calls.slice(0, 2), ['validate-shifts', 'validate-policy'])
-  assert.deepEqual(h.calls.find(c => c[0] === 'shifts')[1], { shiftHours: 8.5 })
-  assert.deepEqual(h.calls.find(c => c[0] === 'rules')[1], h.scheduleRulesForm)
-  assert.deepEqual(h.calls.find(c => c[0] === 'policy')[1], { nightlyReplanTime: '03:00', defaultWorkerQuantity: 7, manualReplanReason: '', manualReplanPreserveManualTasks: true, defaultScheduleUseEnabled: true, defaultNightShiftEnabled: true, defaultScheduleCapacityMode: 'MANUAL_OVERRIDE' })
-  assert.ok(h.calls.indexOf('save-shifts') < h.calls.indexOf('save-rules'))
-  assert.ok(h.calls.indexOf('save-rules') < h.calls.indexOf('save-policy'))
-  assert.ok(h.calls.indexOf('save-policy') < h.calls.indexOf('summary'))
+  const payload = h.calls.find(c => c[0] === 'settings')[1]
+  assert.deepEqual(payload.shiftHours, { shiftHours: 8.5 })
+  assert.deepEqual(payload.rules, h.scheduleRulesForm)
+  assert.deepEqual(payload.policy, { nightlyReplanTime: '03:00', defaultWorkerQuantity: 7, manualReplanReason: '', manualReplanPreserveManualTasks: true, defaultScheduleUseEnabled: true, defaultNightShiftEnabled: true, defaultScheduleCapacityMode: 'MANUAL_OVERRIDE' })
+  assert.equal(h.calls.filter(c => c === 'save-settings').length, 1)
+  assert.equal(payload.retrySchedulerSync, false)
+  assert.ok(h.calls.indexOf('save-settings') < h.calls.indexOf('summary'))
   assert.equal(h.calls.filter(c => c[0] === 'success').length, 1)
   assert.equal(h.schedulerSettingsDialogVisible.value, false)
   assert.equal(h.schedulerSettingsSaving.value, false)
@@ -76,18 +86,39 @@ for (const tab of ['shifts', 'policy']) {
   })
 }
 
-for (const [fail, message] of [['save-shifts', '保存班次'], ['save-rules', '保存休息日规则'], ['save-policy', '保存排产策略'], ['summary', '刷新工作台']]) {
+for (const [fail, message] of [['save-settings', '保存排产设置失败：'], ['summary', '排产设置已保存，但刷新工作台失败：'], ['wip', '排产设置已保存，但刷新工作台失败：']]) {
   test(`${fail} failure stays open and reports the failed section`, async () => {
     const h = harness({ fail })
     await assert.rejects(h.save(), error => error === h.error)
     assert.equal(h.schedulerSettingsDialogVisible.value, true)
-    assert.ok(h.schedulerSettingsSaveError.value.startsWith(message + '失败：'))
+    assert.ok(h.schedulerSettingsSaveError.value.startsWith(message))
     assert.equal(h.calls.some(c => c[0] === 'success'), false)
     assert.equal(h.schedulerSettingsSaving.value, false)
-    if (fail === 'save-shifts') assert.equal(h.calls.includes('save-rules'), false)
-    if (fail === 'save-rules') assert.equal(h.calls.includes('save-policy'), false)
+    if (fail === 'save-settings') {
+      assert.deepEqual(h.shiftHoursSetting.value, {})
+      assert.equal(h.policySettingsForm.manualReplanReason, '旧原因')
+      assert.equal(h.calls.includes('summary'), false)
+      assert.equal(h.loadedSettingsSnapshot.value, 'old-snapshot')
+    }
   })
 }
+
+test('committed settings with scheduler sync failure report saved status and retain committed baseline', async () => {
+  let syncError = 'Quartz unavailable'
+  const h = harness({ syncError: () => syncError })
+  await assert.rejects(h.save(), /Quartz unavailable/)
+  assert.equal(h.loadedSettingsSnapshot.value, 'saved-snapshot')
+  assert.equal(h.schedulerSettingsDialogVisible.value, true)
+  assert.match(h.schedulerSettingsSaveError.value, /^排产设置已保存，但同步定时调度失败：Quartz unavailable$/)
+  assert.equal(h.calls.some(c => c[0] === 'success'), false)
+  assert.equal(h.calls.includes('summary'), false)
+  assert.equal(h.schedulerSyncRetryNeeded.value, true)
+  syncError = undefined
+  await h.save()
+  assert.equal(h.calls.filter(c => c[0] === 'settings').at(-1)[1].retrySchedulerSync, true)
+  assert.equal(h.schedulerSyncRetryNeeded.value, false)
+  assert.equal(h.schedulerSettingsDialogVisible.value, false)
+})
 
 test('dialog closes only after refresh and repeated clicks cannot duplicate writes', async () => {
   let release
@@ -100,7 +131,7 @@ test('dialog closes only after refresh and repeated clicks cannot duplicate writ
   assert.equal(h.schedulerSettingsSaving.value, true)
   release()
   await saving
-  assert.equal(h.calls.filter(c => c === 'save-shifts').length, 1)
+  assert.equal(h.calls.filter(c => c === 'save-settings').length, 1)
   assert.equal(h.schedulerSettingsDialogVisible.value, false)
 })
 
@@ -116,4 +147,16 @@ test('invalid shift duration cannot reach persistence', async () => {
   await assert.rejects(h.save(), /必须大于 0/)
   assert.equal(h.activeSchedulerSettingsTab.value, 'shifts')
   assert.equal(h.calls.some(c => typeof c === 'string' && c.startsWith('save-')), false)
+})
+
+test('combined save requires both existing permissions in the UI', () => {
+  const declaration = ast.statements.find(item => item.declarationList?.declarations.some(d => d.name.text === 'canUpdateSettings'))
+  const compiled = ts.transpileModule(declaration.getText(ast) + '\nreturn canUpdateSettings', {
+    compilerOptions: { target: ts.ScriptTarget.ES2020 }
+  }).outputText
+  for (const permissions of [[], ['mes:pro-scheduler-workbench:update'], ['mes:pro-task:create'],
+    ['mes:pro-scheduler-workbench:update', 'mes:pro-task:create']]) {
+    const allowed = new Function('computed', 'checkPermi', compiled)(fn => fn(), required => required.some(p => permissions.includes(p)))
+    assert.equal(allowed, permissions.length === 2)
+  }
 })

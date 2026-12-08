@@ -1,4 +1,5 @@
 export interface ReleaseInfo {
+  sourceRepos?: { name: string; pathRole: string; commit: string; branch: string; dirty: boolean; dirtySummaryHash: string | null }[]
   releaseTag: string
   changeSet?: { gitChanges?: string[] }
 }
@@ -25,6 +26,16 @@ export const readReleaseInfo = async (response: Response): Promise<ReleaseInfo> 
       !('releaseTag' in value) || typeof value.releaseTag !== 'string' || !value.releaseTag.trim()) {
     console.error('Release metadata has no valid releaseTag', value)
     throw new Error('版本信息缺少有效的发布版本，无法确认当前运行版本，请联系管理员。')
+  }
+  if ('sourceRepos' in value && value.sourceRepos !== undefined) {
+    if (!Array.isArray(value.sourceRepos) || value.sourceRepos.some(repo =>
+      !repo || typeof repo !== 'object' || Array.isArray(repo) ||
+      ['name', 'pathRole', 'commit', 'branch'].some(key => typeof repo[key] !== 'string') ||
+      (repo.dirtySummaryHash !== null && typeof repo.dirtySummaryHash !== 'string') ||
+      typeof repo.dirty !== 'boolean'
+    )) {
+      throw new Error('版本信息中的源码仓库格式错误，请联系管理员检查发布包。')
+    }
   }
   if ('changeSet' in value && value.changeSet !== undefined) {
     const changes = value.changeSet

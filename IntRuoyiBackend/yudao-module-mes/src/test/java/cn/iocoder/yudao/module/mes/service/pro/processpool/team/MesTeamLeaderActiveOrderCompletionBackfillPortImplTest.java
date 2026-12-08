@@ -114,9 +114,9 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-    void releaseCompletionReplaysExistingReceiptAfterItsOwnBackfillWrites(boolean confirmedPartial) {
-        when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ZERO));
+    @org.junit.jupiter.params.provider.CsvSource({"false,false", "true,false", "false,true", "true,true"})
+    void releaseCompletionReplaysExistingReceiptAfterItsOwnBackfillWrites(boolean confirmedPartial, boolean hasLoss) {
+        when(lossSourceReader.read(any())).thenReturn(lossSources(hasLoss ? new BigDecimal("2.5") : BigDecimal.ZERO));
         if (confirmedPartial) {
             when(completionMapper.selectListByWorkOrderIdsForUpdate(List.of(30L))).thenReturn(List.of(
                     completion().setCompletionStatus("IN_PROGRESS").setConfirmedQuantity(BigDecimal.valueOf(9))));
@@ -169,12 +169,13 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
                 "completionReceipts", stored.get() == null ? List.of() : List.of(stored.get())));
         when(activeOrders.selectByIdForUpdate(10L)).thenReturn(activeOrder);
         when(receipts.selectByActiveOrderIdForUpdate(10L)).thenAnswer(call -> stored.get());
-        when(receipts.selectByIdempotencyKeyForUpdate(any())).thenAnswer(call -> stored.get());
+        when(receipts.selectByActiveOrderId(10L)).thenAnswer(call -> stored.get());
+        when(receipts.selectByIdempotencyKey(any())).thenAnswer(call -> stored.get());
         when(progress.read(20L, activeOrder)).thenReturn(new MesTeamLeaderActiveOrderCompletionProgress()
                 .setProductionProgressPercent(BigDecimal.valueOf(confirmedPartial ? 90 : 100))
                 .setInspectionProgressPercent(BigDecimal.valueOf(100)));
         when(activeOrders.markCompleted(10L, 2, 20L)).thenAnswer(call -> {
-            activeOrder.setVersion(3); return 1;
+            activeOrder.setVersion(3).setBusinessStatus("COMPLETED"); return 1;
         });
         when(receipts.insert(any(MesProcessPoolActiveOrderCompletionReceiptDO.class))).thenAnswer(call -> {
             var receipt = call.<MesProcessPoolActiveOrderCompletionReceiptDO>getArgument(0);
@@ -198,7 +199,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         verify(audits, org.mockito.Mockito.times(2)).append(any());
         verify(receipts, org.mockito.Mockito.times(1)).insert(any(MesProcessPoolActiveOrderCompletionReceiptDO.class));
         verify(activeOrders, org.mockito.Mockito.times(1)).markCompleted(10L, 2, 20L);
-        verify(backfillMapper, org.mockito.Mockito.times(2)).insert(any(MesProcessPoolActiveOrderCompletionBackfillDO.class));
+        verify(backfillMapper, org.mockito.Mockito.times(hasLoss ? 3 : 2)).insert(any(MesProcessPoolActiveOrderCompletionBackfillDO.class));
 
         var changed = pickListItem();
         changed.setLotNumber("REAL-SOURCE-CHANGE");
@@ -311,8 +312,8 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         var draft = port.prepare(20L, order(), command());
         verify(lossSourceReader).read(any());
         assertTrue(draft.getZeroLossConfirmationSnapshot().contains("\"evaluatedBy\":20"));
-        assertTrue(draft.getZeroLossConfirmationSnapshot().contains("\"determinationMode\":\"REPLENISHMENT_LIST_ONLY\""));
-        assertTrue(draft.getZeroLossConfirmationSnapshot().contains("\"confirmNoReplenishmentInfo\":false"));
+        assertTrue(draft.getZeroLossConfirmationSnapshot().contains("\"determinationMode\":\"APPROVED_PRODUCTION_LOSS_V1\""));
+        assertFalse(draft.getZeroLossConfirmationSnapshot().contains("confirmNoReplenishmentInfo"));
         assertFalse(draft.getZeroLossConfirmationSnapshot().contains("\"confirmedBy\""));
     }
 
@@ -356,7 +357,7 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
     }
 
     @Test
-    void positiveLossMaterializesLossRowAndFormalLossRecord() {
+    void approvedProductionLossWithoutReplenishmentMaterializesLossRecord() {
         when(lossSourceReader.read(any())).thenReturn(lossSources(BigDecimal.ONE));
 
         MesTeamLeaderActiveOrderCompletionBackfillDraft draft = port.prepare(20L, order(), command());
@@ -366,7 +367,13 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
         assertTrue(draft.getHasActualLoss());
         assertEquals(BigDecimal.ONE, draft.getLossQuantity());
         assertEquals(1103L, draft.getLossRecordId());
-        assertEquals("[9101]", draft.getLossSourceIdsJson());
+        assertEquals("[401]", draft.getLossSourceIdsJson());
+        var condition = JsonUtils.parseTree(draft.getLossConditionFactsJson()).get(0);
+        assertEquals("APPROVED_PRODUCTION_LOSS_V1", condition.path("determinationMode").asText());
+        assertEquals(401L, condition.path("eventId").asLong());
+        assertEquals(501L, condition.path("feedbackId").asLong());
+        assertEquals(601L, condition.path("reviewId").asLong());
+        assertEquals(1, condition.path("lossDetails").size());
         ArgumentCaptor<MesProcessPoolActiveOrderCompletionBackfillDO> captor =
                 ArgumentCaptor.forClass(MesProcessPoolActiveOrderCompletionBackfillDO.class);
         verify(backfillMapper, org.mockito.Mockito.times(3)).insert(captor.capture());
@@ -741,12 +748,11 @@ class MesTeamLeaderActiveOrderCompletionBackfillPortImplTest {
                                 .setSnapshot(snapshot).setFeedback(feedback).setEvent(event)
                                 .setFormalLossQuantity(loss).setHasActualLoss(loss.signum() > 0)
                                 .setZeroLossConfirmed(loss.signum() == 0).setLossDecision(loss.signum() > 0 ? "REQUIRED" : "NO_LOSS")
-                                .setReplenishmentSources(loss.signum() == 0 ? List.of() : List.of(
-                                        new MesTeamLeaderActiveOrderReleaseLossSourceReadResult.ReplenishmentSource()
-                                                .setHeaderId(91L).setItemId(9101L).setSourceBillNo("BL-91")
-                                                .setMaterialCode("MAT-1").setMaterialName("材料一").setActualQuantity(loss)))
+                                .setReplenishmentSources(List.of())
                                 .setAllocation(allocation()).setReview(MesProcessPoolSubmissionReviewDO.builder().reviewRound(0)
-                                        .id(601L).build()).setLossDetails(List.of())).toList());
+                                        .id(601L).build()).setLossDetails(loss.signum() == 0 ? List.of() : List.of(
+                                        new MesTeamLeaderActiveOrderReleaseLossSourceReadResult.LossDetail()
+                                                .setReasonId(8301L).setReasonCode("LOSS-001").setReasonName("正常损耗").setQuantity(loss)))).toList());
     }
 
     private MesTeamLeaderActiveOrderCompletionCommand command() {

@@ -5,7 +5,6 @@
       <div><dt>评审状态</dt><dd>{{ statusLabel }}</dd></div>
       <div><dt>指定QA责任人</dt><dd>{{ summary.qaReviewerName || '未指派' }}</dd></div>
       <div><dt>实际处置人</dt><dd>{{ summary.qaUserName || '尚未处置' }}</dd></div>
-      <div><dt>原周期QA交接任务</dt><dd>{{ summary.qaTaskId || '未生成' }}</dd></div>
       <div><dt>任务状态</dt><dd>{{ summary.qaTaskStatus ? taskLabels[summary.qaTaskStatus] : '未生成' }}</dd></div>
       <div><dt>处置结论</dt><dd>{{ dispositionLabel }}</dd></div>
       <div class="ncr-summary__wide"><dt>不合格原因</dt><dd>{{ summary.review.nonconformanceReason || '未记录' }}</dd></div>

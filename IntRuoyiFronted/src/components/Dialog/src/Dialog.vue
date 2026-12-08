@@ -85,7 +85,9 @@ function closeHandler() {
 }
 
 function requestClose(close: () => void, event: MouseEvent) {
-  window.dispatchEvent(new CustomEvent('workflow-dialog-close-request', { detail: event.currentTarget }))
+  window.dispatchEvent(
+    new CustomEvent('workflow-dialog-close-request', { detail: event.currentTarget })
+  )
   close()
 }
 
@@ -109,29 +111,44 @@ function closedHandler() {
     @close="closeHandler"
     @closed="closedHandler"
   >
-    <template #header="{ close }">
+    <template #header="{ close, titleId }">
       <div class="relative h-54px flex items-center justify-between pl-15px pr-15px">
-        <slot name="title">
-          {{ title }}
-        </slot>
+        <span :id="titleId">
+          <slot name="title">{{ title }}</slot>
+        </span>
         <div
           class="absolute right-15px top-[50%] h-54px flex translate-y-[-50%] items-center justify-between"
         >
-          <Icon
+          <button
             v-if="fullscreen"
-            class="is-hover mr-10px cursor-pointer"
-            :icon="isFullscreen ? 'radix-icons:exit-full-screen' : 'radix-icons:enter-full-screen'"
-            color="var(--el-color-info)"
-            hover-color="var(--el-color-primary)"
+            type="button"
+            :aria-label="isFullscreen ? '退出全屏' : '全屏显示'"
+            class="dialog-action"
             @click="toggleFull"
-          />
-          <Icon
-            class="is-hover cursor-pointer"
-            icon="ep:close"
-            hover-color="var(--el-color-primary)"
-            color="var(--el-color-info)"
+          >
+            <Icon
+              v-if="fullscreen"
+              class="is-hover mr-10px cursor-pointer"
+              :icon="
+                isFullscreen ? 'radix-icons:exit-full-screen' : 'radix-icons:enter-full-screen'
+              "
+              color="var(--el-color-info)"
+              hover-color="var(--el-color-primary)"
+            />
+          </button>
+          <button
+            type="button"
+            aria-label="关闭弹窗"
+            class="dialog-action"
             @click.stop="requestClose(close, $event)"
-          />
+          >
+            <Icon
+              class="is-hover cursor-pointer"
+              icon="ep:close"
+              hover-color="var(--el-color-primary)"
+              color="var(--el-color-info)"
+            />
+          </button>
         </div>
       </div>
     </template>
@@ -149,6 +166,12 @@ function closedHandler() {
 </template>
 
 <style lang="scss">
+.dialog-action {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 6px;
+}
 .com-dialog {
   .#{$elNamespace}-overlay-dialog {
     display: flex;

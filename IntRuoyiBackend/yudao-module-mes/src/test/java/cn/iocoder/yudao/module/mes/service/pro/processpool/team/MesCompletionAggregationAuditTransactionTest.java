@@ -227,6 +227,7 @@ class MesCompletionAggregationAuditTransactionTest {
         inject(review, "revisionMapper", sessions.getMapper(MesProProcessPoolEventRevisionMapper.class));
         inject(review, "pqcTaskMapper", sessions.getMapper(MesPqcInspectionTaskMapper.class));
         inject(review, "gxpAuditService", audit);
+        org.springframework.test.util.ReflectionTestUtils.setField(review, "adminUserApi", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class));
         inject(review, "affectedStateCollector", new MesReleaseAffectedStateCollector(source));
         reviewService = (MesTeamLeaderSubmissionReviewService) transactional(review, tx);
         jdbc.update("INSERT INTO gxp_audit_ledger_sequence(tenant_id,next_ledger_sequence) VALUES(1,1)");

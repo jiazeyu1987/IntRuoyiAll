@@ -388,6 +388,16 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
         }
 
         MesProScheduleCalendarMonthRespVO response = new MesProScheduleCalendarMonthRespVO();
+        Set<Long> monthTaskIds = new LinkedHashSet<>();
+        Set<Long> monthOrderIds = new LinkedHashSet<>();
+        for (LocalDate date = month.atDay(1); !date.isAfter(month.atEndOfMonth()); date = date.plusDays(1)) {
+            for (TaskCalendarRow row : context.tasksByDate.getOrDefault(date.toString(), Collections.emptyList())) {
+                monthTaskIds.add(Objects.requireNonNull(row.taskId, "Calendar task ID missing"));
+                monthOrderIds.add(Objects.requireNonNull(row.workOrderId, "Calendar work order ID missing"));
+            }
+        }
+        response.setMonthTaskCount(monthTaskIds.size());
+        response.setMonthOrderCount(monthOrderIds.size());
         response.setMonth(month.toString());
         response.setSimulationCurrentDate(context.simulation.getCurrentDate().toLocalDate().toString());
         response.setCurrentScheduleStatus(MesProScheduleCalendarMonthRespVO.CurrentScheduleStatus.builder()

@@ -823,11 +823,11 @@
           </el-table-column>
           <el-table-column
             v-if="isSubmissionColumnVisible('processReportedQuantity')"
-            label="总报工"
+            label="工单历次累计报工"
             prop="processReportedQuantity"
             align="center"
             :width="getSubmissionColumnWidthString('processReportedQuantity')"
-            :min-width="getSubmissionColumnMinWidthString('processReportedQuantity', 110)"
+            :min-width="getSubmissionColumnMinWidthString('processReportedQuantity', 160)"
           >
             <template #default="{ row }">{{ formatSubmissionQuantity(row.processReportedQuantity) }}</template>
           </el-table-column>
@@ -4491,7 +4491,7 @@ interface ProductionReportCorrectionMaterialRow {
 }
 
 interface ProductionReportCorrectionParameterRow {
-  deviceId: number
+  deviceId: string
   deviceCode?: string
   deviceName?: string
   parameterCode: string
@@ -4831,7 +4831,7 @@ const productionSubmissionDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'process', label: '工序', minWidth: 150 },
   { key: 'reportQuantity', label: '报工数量', minWidth: 110 },
   { key: 'workOrderQuantity', label: '订单总量', minWidth: 110 },
-  { key: 'processReportedQuantity', label: '总报工', minWidth: 110 },
+  { key: 'processReportedQuantity', label: '工单历次累计报工', minWidth: 160 },
   { key: 'reportLossQuantity', label: '损耗量', minWidth: 110 },
   { key: 'workOrder', label: '生产工单', minWidth: 160 },
   { key: 'operation', label: '操作', width: 190, hideable: false, business: false }
@@ -4842,7 +4842,7 @@ const productionReportHistoryDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'process', label: '工序', minWidth: 150 },
   { key: 'reportQuantity', label: '报工数量', minWidth: 110 },
   { key: 'workOrderQuantity', label: '订单总量', minWidth: 110 },
-  { key: 'processReportedQuantity', label: '总报工', minWidth: 110 },
+  { key: 'processReportedQuantity', label: '工单历次累计报工', minWidth: 160 },
   { key: 'reportLossQuantity', label: '损耗量', minWidth: 110 },
   { key: 'workOrder', label: '生产工单', minWidth: 160 },
   { key: 'approvedBy', label: '处理人', minWidth: 140 },
@@ -7596,15 +7596,17 @@ const normalizeProductionParameterStatus = (
   return value === 'BELOW_LOWER' || value === 'ABOVE_UPPER' ? value : 'NORMAL'
 }
 
+const requireCorrectionDeviceId = (value: unknown): string => requireExactJavaLong(value, '设备编号')
+
 const toCorrectionParameterRow = (
   reading: unknown
 ): ProductionReportCorrectionParameterRow | undefined => {
   if (!isRecord(reading)) {
     return undefined
   }
-  const deviceId = Number(reading.deviceId)
+  const deviceId = requireCorrectionDeviceId(reading.deviceId)
   const parameterCode = String(reading.parameterCode ?? '').trim()
-  if (!Number.isFinite(deviceId) || deviceId <= 0 || !parameterCode) {
+  if (!deviceId || !parameterCode) {
     return undefined
   }
   const valueType = String(reading.valueType ?? '').trim() || undefined
@@ -7664,7 +7666,7 @@ const resolveCorrectionParameterRule = (
     (row) => row.routeProcessId === routeProcessId
   )
   return processConfig?.devices
-    .find((device) => device.deviceId === parameterRow.deviceId)
+    .find((device) => requireCorrectionDeviceId(device.deviceId) === parameterRow.deviceId)
     ?.parameters.find((parameter) => parameter.parameterCode === parameterRow.parameterCode)
 }
 
@@ -7773,7 +7775,7 @@ const toProductionMaterialRow = (value: unknown): ProductionReportCorrectionMate
       })),
     selectedDevice: isRecord(value.selectedDevice)
       ? {
-          deviceId: Number(value.selectedDevice.deviceId),
+          deviceId: requireCorrectionDeviceId(value.selectedDevice.deviceId),
           deviceCode: String(value.selectedDevice.deviceCode ?? '').trim() || undefined,
           deviceName: String(value.selectedDevice.deviceName ?? '').trim() || undefined
         }
@@ -7781,11 +7783,10 @@ const toProductionMaterialRow = (value: unknown): ProductionReportCorrectionMate
     selectedDevices: normalizeSubmissionArray(value.selectedDevices)
       .filter((device): device is Record<string, unknown> => isRecord(device))
       .map((device) => ({
-        deviceId: Number(device.deviceId),
+        deviceId: requireCorrectionDeviceId(device.deviceId),
         deviceCode: String(device.deviceCode ?? '').trim() || undefined,
         deviceName: String(device.deviceName ?? '').trim() || undefined
-      }))
-      .filter((device) => Number.isFinite(device.deviceId) && device.deviceId > 0),
+      })),
     deviceParameterReadings: normalizeSubmissionArray(value.deviceParameterReadings)
       .map(toCorrectionParameterRow)
       .filter((reading): reading is ProductionReportCorrectionParameterRow => Boolean(reading))
@@ -9507,16 +9508,16 @@ const buildProductionCorrectionRequest = () => {
             quantity: Number(detail.quantity)
           })),
         selectedDevice: item.selectedDevice
-          ? { deviceId: requirePositiveNumber(item.selectedDevice.deviceId, '物料使用设备不能为空') }
+          ? { deviceId: requireCorrectionDeviceId(item.selectedDevice.deviceId) }
           : undefined,
         selectedDevices: resolveCorrectionMaterialDevices(item).map((device) => ({
-          deviceId: requirePositiveNumber(device.deviceId, '物料使用设备不能为空')
+          deviceId: requireCorrectionDeviceId(device.deviceId)
         })),
         deviceParameterReadings: item.deviceParameterReadings.flatMap((parameter) => {
           const submittedValue = normalizeCorrectionParameterSubmitValue(parameter)
           if (submittedValue === undefined) return []
           return {
-            deviceId: requirePositiveNumber(parameter.deviceId, '物料设备参数所属设备不能为空'),
+            deviceId: requireCorrectionDeviceId(parameter.deviceId),
             parameterCode: parameter.parameterCode,
             ...submittedValue
           }
@@ -9528,7 +9529,7 @@ const buildProductionCorrectionRequest = () => {
       const submittedValue = normalizeCorrectionParameterSubmitValue(item)
       if (submittedValue === undefined) return []
       return {
-        deviceId: requirePositiveNumber(item.deviceId, '设备参数所属设备不能为空'),
+        deviceId: requireCorrectionDeviceId(item.deviceId),
         parameterCode: item.parameterCode,
         ...submittedValue
       }
@@ -10989,7 +10990,7 @@ const listColumnFilterDefinitions3 = computed<ListColumnFilterDefinition[]>(() =
         },
         {
           key: 'processReportedQuantity',
-          label: '总报工',
+          label: '工单历次累计报工',
           type: 'numberRange',
           getValue: (row) => row.processReportedQuantity
         },

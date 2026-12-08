@@ -688,6 +688,8 @@ export interface TeamLeaderActiveOrderPqcSubmissionDetailRespVO {
   businessDate?: string
   shiftCode?: string
   roundNo?: number
+  reviewStatuses?: string[]
+  inspectionGroupNo?: number
   actualInspectionQuantity?: number
   scrapQuantity?: number
   submittedInspectionQuantity: number
@@ -718,7 +720,24 @@ export interface TeamLeaderActiveOrderProcessDetailRespVO {
   overageQuantity?: number | string
 }
 
+export interface FormalProductionLossSummary {
+  determinationMode: string
+  status: 'VERIFIED' | 'PENDING' | 'INVALID' | 'FROZEN' | 'HISTORICAL_FROZEN'
+  lossQuantity: number | string | null
+  sources: Array<{
+    routeProcessId: number
+    processId: number
+    eventId: string
+    feedbackId: string
+    reviewId: string
+    lossQuantity: number | string
+    lossDetails: Array<{ reasonId: number | string; reasonCode: string; reasonName: string; quantity: number | string }>
+  }>
+  blockers: Array<{ reason: string; suggestion?: string; objectCode?: string }>
+}
+
 export interface TeamLeaderActiveOrderDetailRespVO {
+  formalLossSummary?: FormalProductionLossSummary
   activeOrderId: number
   version: number
   workOrderId: number
@@ -1662,3 +1681,5 @@ export const getTeamLeaderReportAllocationAudit = async (
     params: { eventId, leaderType }
   })
 }
+
+export const getReviewDossierFiles = async (reviewId: number | string): Promise<ActiveOrderDossierFilesRespVO> => request.get({ url: '/mes/pro/process-pool/team-leader/active-order/dossier-files/ncr-review', params: { reviewId } })

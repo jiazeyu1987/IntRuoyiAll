@@ -261,7 +261,7 @@ const loadOrderOptions = async (search = '') => {
 }
 const openCreate = async () => {
   if (!(await getStandaloneDeviationEligibility())) {
-    message.error('独立发起偏差由当前账号接收。当前账号不具备有效偏差管理员资格，请联系租户管理员核查账号、偏差管理员角色、查询与处理及工作任务查询权限和租户套餐授权，或使用具备资格的账号登录。')
+    message.error('当前账号无偏差处理资格，请联系租户管理员核查角色、权限和套餐授权。')
     return
   }
   createError.value = ''

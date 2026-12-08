@@ -22,6 +22,25 @@ import static org.mockito.Mockito.when;
 class MesActiveOrderDossierBusinessFileAccessProviderTest {
 
     @Test
+    void reviewClaimRestoresScopeAndRechecksLiveOwnership() {
+        var mapper = mock(MesProcessPoolActiveOrderDossierFileMapper.class);
+        var service = mock(MesActiveOrderDossierFileService.class);
+        when(service.requireReadableReviewFile(501L, 7001L)).thenReturn(dossierFile());
+        var provider = new MesActiveOrderDossierBusinessFileAccessProvider(mapper, service);
+        var request = new BusinessFileAccessRequest(BusinessFileAccessOperation.PREVIEW, 7001L, 31L, 7L,
+                null, "NCR-1", null, null, null, false, 501L);
+        var reference = provider.resolve(request).orElseThrow();
+        assertTrue(reference.versionKey().endsWith("-NCR-501"));
+        var callback = BusinessFileAccessRequest.tokenCallback(BusinessFileAccessOperation.ONLYOFFICE_PREVIEW,
+                7001L, 31L, 7L, null, "CALLBACK", reference, null, null);
+        assertEquals(reference, provider.resolve(callback).orElseThrow());
+        provider.assertAllowed(callback, reference);
+        when(service.requireReadableReviewFile(501L, 7001L)).thenThrow(new IllegalArgumentException("订单归属变化"));
+        assertThrows(IllegalArgumentException.class, () -> provider.resolve(callback));
+        org.mockito.Mockito.verifyNoInteractions(mapper);
+    }
+
+    @Test
     void registersWithDossierServiceDependingOnFileAccessProvider() {
         var mapper = mock(MesProcessPoolActiveOrderDossierFileMapper.class);
         var row = dossierFile();
