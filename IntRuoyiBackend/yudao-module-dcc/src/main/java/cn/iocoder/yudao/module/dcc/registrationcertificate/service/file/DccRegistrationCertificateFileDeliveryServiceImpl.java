@@ -408,14 +408,9 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
         if ("FDA".equals(facts.getCertificateType())) return safeSegment(snapshot.getProductName()) + "_"
                 + safeSegment(businessFile.getOriginalName().substring(0, businessFile.getOriginalName().lastIndexOf('.'))) + extension;
         if (date == null) throw invalidParamException("对应国内证件或批件批准日期缺失，无法生成下载文件名");
-        String actualProjectCode;
-        if (Boolean.TRUE.equals(facts.getOwnProduct())) {
-            if (projectCode == null) throw invalidParamException("国内瑛泰注册证缺少系统项目代码，无法生成下载文件名");
-            actualProjectCode=projectCode.getProjectCode();
-        } else {
-            actualProjectCode=requireText(facts.getProjectCode(),"国内其他注册证实际项目代码");
-        }
-        return safeSegment(actualProjectCode) + "_" + date.format(APPROVAL_DATE_FORMAT) + "_"
+        String actualProjectCode = projectCode == null ? facts.getProjectCode() : projectCode.getProjectCode();
+        String projectPrefix = actualProjectCode == null || actualProjectCode.isBlank() ? "" : safeSegment(actualProjectCode) + "_";
+        return projectPrefix + date.format(APPROVAL_DATE_FORMAT) + "_"
                 + safeSegment(productName) + (changed ? "变更文件" : "") + "_"
                 + safeSegment(number) + (expired ? "_已失效" : "") + extension;
     }

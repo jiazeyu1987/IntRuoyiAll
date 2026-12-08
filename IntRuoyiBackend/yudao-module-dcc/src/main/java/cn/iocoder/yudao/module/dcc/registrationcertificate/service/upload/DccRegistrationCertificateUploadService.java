@@ -187,15 +187,8 @@ public class DccRegistrationCertificateUploadService {
         return prerequisiteValidator.resolveProjectProduct(requireProjectCode(tenantId, actorId, projectCodeId, true));
     }
 
-    public java.util.Map<String,Object> candidateBinding(Long tenantId, Long projectId, Long excludedCertificateId) {
-        var rows = projectProductMapper.selectBindings(tenantId, projectId);
-        var result = new java.util.LinkedHashMap<String,Object>();
-        if (rows.isEmpty()) { result.put("disabled",true);result.put("bindingMessage","尚未绑定有效DCC产品"); }
-        return result;
-    }
-
     public List<java.util.Map<String,Object>> selectedProjectCandidates(
-            Long tenantId, Long actorId, List<Long> ids, Long excludedCertificateId) {
+            Long tenantId, Long actorId, List<Long> ids) {
         if (ids.isEmpty() || ids.size() > 100 || ids.stream().anyMatch(java.util.Objects::isNull)) {
             throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请选择1至100个有效项目");
         }
@@ -205,7 +198,6 @@ public class DccRegistrationCertificateUploadService {
             row.put("id", project.getId());
             row.put("projectCode", project.getProjectCode());
             row.put("projectName", project.getProjectName());
-            row.putAll(candidateBinding(tenantId, id, excludedCertificateId));
             return row;
         }).toList();
     }
@@ -213,8 +205,6 @@ public class DccRegistrationCertificateUploadService {
         return sourceRequestId == null ? null : requireRejectedSource(tenantId,actorId,sourceRequestId).getCertificateId();
     }
 
-    @jakarta.annotation.Resource
-    private cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateProjectProductMapper projectProductMapper;
 
     @Transactional(rollbackFor = Exception.class)
     public DccRegistrationCertificateUploadSubmitResult submitUploadForApproval(
@@ -288,26 +278,18 @@ public class DccRegistrationCertificateUploadService {
             var records = facts.getCeCertificates();
             facts.setCertificateNo(records == null || records.isEmpty() ? null : records.get(records.size() - 1).getCertificateNo());
         }
-        Long productMasterId = Boolean.TRUE.equals(facts.getOwnProduct()) && projectCode != null ? projectCode.getProductMasterId() : null;
-        if (Boolean.TRUE.equals(facts.getOwnProduct())) {
-            var selected = facts.getProjectProducts();
-            if (selected == null || selected.isEmpty()) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请选择至少一个系统项目代码");
-            var products = new java.util.ArrayList<DccRegistrationCertificateProjectProduct>();
-            var ids = new java.util.HashSet<Long>();
-            for (var selection : selected) {
-                if (selection == null) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("产品关联不能为空");
-                var actualProject = requireProjectCode(tenantId, actorId, selection.projectCodeId(), handlingTaskId != null);
-                var product = prerequisiteValidator.resolveProjectProduct(actualProject);
-                if (!Objects.equals(product, selection)) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("项目的DCC产品关联已变更，请重新选择项目");
-                if (!ids.add(product.productCatalogId())) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("多个项目指向同一产品，请保留一个项目");
-                products.add(product);
-            }
-            if (!Objects.equals(products.get(0).projectCodeId(), projectCodeId)) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("首个项目与产品关联不一致");
-            facts.setProjectProduct(products.get(0));
-            facts.setProjectProducts(products);
-        } else if (projectCode != null || facts.getProjectProduct() != null || facts.getProjectProducts() != null && !facts.getProjectProducts().isEmpty()) {
-            throw new ServiceException(REGISTRATION_CERTIFICATE_PROJECT_CODE_PRODUCT_MISMATCH);
+        Long productMasterId = null;
+        var selected = facts.getProjectCodeIds() == null ? List.<Long>of() : facts.getProjectCodeIds();
+        if (selected.size() > 100 || selected.size() != new java.util.HashSet<>(selected).size())
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请选择不重复的系统项目代码，最多100个");
+        for (Long id : selected) {
+            if (id == null) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("系统项目代码不能为空");
+            requireProjectCode(tenantId, actorId, id, handlingTaskId != null);
         }
+        if (!Objects.equals(selected.isEmpty() ? null : selected.get(0), projectCodeId))
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("系统项目代码与所选项目不一致");
+        facts.setProjectProduct(null);
+        facts.setProjectProducts(List.of());
         List<UploadFile> attachments = command.attachments() == null ? List.of() : command.attachments().stream().map(DccRegistrationCertificateUploadService::requireUploadFile).toList();
         List<UploadFile> descriptions = command.productDescriptionFiles() == null ? List.of() : command.productDescriptionFiles().stream().map(DccRegistrationCertificateUploadService::requireUploadFile).toList();
         if (facts.isFda() && descriptions.isEmpty() && retained.stream().noneMatch(f -> "FDA_PRODUCT_DESCRIPTION".equals(f.getFileKind()))) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
@@ -609,9 +591,6 @@ public class DccRegistrationCertificateUploadService {
         }
         if (!DccProjectCodeStatusConstants.ENABLE.equals(projectCode.getStatus())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_PROJECT_CODE_DISABLED);
-        }
-        if (projectCode.getProductMasterId() != null && projectCode.getProductMasterId() <= 0) {
-            throw new ServiceException(REGISTRATION_CERTIFICATE_PROJECT_CODE_PRODUCT_MISMATCH);
         }
         return projectCode;
     }

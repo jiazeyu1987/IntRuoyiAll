@@ -63,6 +63,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_
 import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.APPROVER_ROLE_CODE;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -216,13 +217,15 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void grantedDomesticDownloadWithoutProjectCodeFailsWithMissingBusinessIdentity() throws Exception {
+    void grantedDomesticDownloadWithoutProjectCodeOmitsProjectFromName() throws Exception {
         FormalFixture fixture = seedGrantedDownload("ACTIVE", "CURRENT", "BOUND",
                 "registration.pdf", 20L, null);
         when(fileService.getFile(fixture.infraFileId())).thenReturn(infraFile(fixture, "registration.pdf"));
-        assertThrows(ServiceException.class,()->deliveryService.download(
-                1L, 99L, fixture.businessFileId(), "attempt-no-project-name", context("REQ-NO-PROJECT-NAME")));
-        verify(fileService,never()).getFileContent(any(),any());
+        when(fileService.getFileContent(fixture.infraConfigId(),fixture.infraPath())).thenReturn(new byte[]{1,2});
+        var result=deliveryService.download(
+                1L, 99L, fixture.businessFileId(), "attempt-no-project-name", context("REQ-NO-PROJECT-NAME"));
+        assertArrayEquals(new byte[]{1,2},result.bytes());
+        assertFalse(result.fileName().startsWith("_"));
         verify(projectCodeService, never()).getProjectCode(40L);
     }
 

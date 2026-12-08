@@ -36,12 +36,12 @@ import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { factLabels, factOptions, requiredFactFieldsFor, requiresKpNumber, type CertificateFacts } from '../shared/facts'
 const model = defineModel<CertificateFacts>({ required: true })
 const props = defineProps<{ section: 'attributes' | 'certificate' | 'supplement'; lockedFields?: string[] }>()
-const required = (field: string) => requiredFactFieldsFor(model.value.certificateType).includes(field) || (field === 'kpNumber' && requiresKpNumber(model.value)) || field === 'projectCode'
+const required = (field: string) => requiredFactFieldsFor(model.value.certificateType).includes(field) || (field === 'kpNumber' && requiresKpNumber(model.value))
 const groups = computed<Array<{ title?: string; subtitle?: string; rows: string[][] }>>(() => {
   const type = model.value.certificateType
   if (props.section === 'supplement') return [{ rows: [['remark']] }]
   if (props.section === 'attributes') {
-    if (type === 'DOMESTIC') return [{ rows: [...(model.value.ownProduct === false ? [['projectCode']] : []), ['certificateHolder', 'classification']] }]
+    if (type === 'DOMESTIC') return [{ rows: [['certificateHolder', 'classification']] }]
     if (type === 'CE') return [{ rows: [['productNameEn', 'tradeName'], ['productCode', 'classification', 'certificateHolder']] }]
     return [{ rows: [['productNameEn', 'certificateHolder'], ['productCode', 'classification', 'customerHeld']] }]
   }
