@@ -61,7 +61,7 @@ test('real template compiles and settings provide an explicit separate change co
  assert.deepEqual(result.errors,[])
  const config=fs.readFileSync('src/views/dcc/registration-certificate/config/ReminderConfigDialog.vue','utf8')
  assert.match(config,/CHANGE_CONFIRMATION.*变更生效确认人员/)
- assert.match(config,/CHANGE_CONFIRMATION: normalizeUserIds\(formData.thresholdRecipientUserIds.CHANGE_CONFIRMATION\)/)
+ assert.match(config,/CHANGE_CONFIRMATION: normalizeUserIds\(\s*formData.thresholdRecipientUserIds.CHANGE_CONFIRMATION\s*\)/)
 })
 test('changing reminder schedule preserves configured confirmation recipients and rejects malformed identities',()=>{
  const schedule=fs.readFileSync('src/views/dcc/registration-certificate/config/components/ReminderScheduleSetting.vue','utf8')

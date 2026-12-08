@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.config.vo.DccRegistrationCertificateReminderConfigRespVO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.config.vo.DccRegistrationCertificateReminderConfigUpdateReqVO;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.config.vo.DccRegistrationCertificateReminderScheduleUpdateReqVO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.service.config.DccRegistrationCertificateConfigService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -46,5 +47,15 @@ public class DccRegistrationCertificateReminderConfigController {
             @Valid @RequestBody DccRegistrationCertificateReminderConfigUpdateReqVO reqVO) {
         return success(DccRegistrationCertificateReminderConfigRespVO.of(configService.update(
                 TenantContextHolder.getRequiredTenantId(), getLoginUserId(), reqVO.toCommand())));
+    }
+
+    @PutMapping("/schedule")
+    @Operation(summary = "更新注册证提醒启停及运行时间")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:config:update')")
+    public CommonResult<DccRegistrationCertificateReminderConfigRespVO> updateSchedule(
+            @Valid @RequestBody DccRegistrationCertificateReminderScheduleUpdateReqVO reqVO) {
+        return success(DccRegistrationCertificateReminderConfigRespVO.of(configService.updateSchedule(
+                TenantContextHolder.getRequiredTenantId(), getLoginUserId(), reqVO.enabled(),
+                reqVO.dailyRunTime(), reqVO.expectedRowVersion())));
     }
 }

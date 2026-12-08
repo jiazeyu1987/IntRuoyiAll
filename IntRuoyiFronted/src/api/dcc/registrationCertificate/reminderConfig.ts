@@ -44,3 +44,17 @@ export const updateRegistrationCertificateReminderConfig = async (
     data
   })
 }
+
+export type DccRegistrationCertificateReminderScheduleUpdateReqVO = Pick<
+  DccRegistrationCertificateReminderConfigUpdateReqVO,
+  'enabled' | 'dailyRunTime' | 'expectedRowVersion'
+>
+
+export const updateRegistrationCertificateReminderSchedule = async (
+  data: DccRegistrationCertificateReminderScheduleUpdateReqVO
+) => {
+  return await request.put<DccRegistrationCertificateReminderConfigRespVO>({
+    url: `${REMINDER_CONFIG_URL}/schedule`,
+    data
+  })
+}

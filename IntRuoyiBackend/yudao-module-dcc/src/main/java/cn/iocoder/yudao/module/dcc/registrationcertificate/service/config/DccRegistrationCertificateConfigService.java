@@ -123,6 +123,26 @@ public class DccRegistrationCertificateConfigService {
         return updated;
     }
 
+    @Transactional(rollbackFor = Exception.class)
+    public DccRegistrationCertificateReminderConfig updateSchedule(
+            Long tenantId, Long actorId, Boolean enabled, String dailyRunTime, Integer expectedRowVersion) {
+        requireTenant(tenantId);
+        if (actorId == null || actorId <= 0 || enabled == null || expectedRowVersion == null
+                || expectedRowVersion <= 0 || !validDailyRunTime(dailyRunTime)) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_CONFIG_TIME_INVALID);
+        }
+        getOrCreate(tenantId);
+        int affected = jdbcTemplate.update("""
+                UPDATE dcc_registration_certificate_reminder_config
+                   SET enabled = ?, daily_run_time = ?, timezone = ?, row_version = row_version + 1
+                 WHERE tenant_id = ? AND deleted = 0 AND row_version = ?
+                """, enabled, dailyRunTime, DEFAULT_TIMEZONE, tenantId, expectedRowVersion);
+        if (affected != 1) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_CONFIG_REVISION_CONFLICT);
+        }
+        return selectRequired(tenantId);
+    }
+
     private DccRegistrationCertificateReminderConfig selectRequired(Long tenantId) {
         Optional<DccRegistrationCertificateReminderConfig> config = selectActive(tenantId);
         if (config.isEmpty()) {

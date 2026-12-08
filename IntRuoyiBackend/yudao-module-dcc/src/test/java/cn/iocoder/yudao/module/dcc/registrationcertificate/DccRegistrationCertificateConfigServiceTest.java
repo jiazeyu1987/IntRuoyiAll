@@ -213,6 +213,69 @@ class DccRegistrationCertificateConfigServiceTest extends BaseDbUnitTest {
         assertNotNull(updateConfig.getAnnotation(PutMapping.class));
     }
 
+    @Test
+    void scheduleCanBeSavedWithoutRecipientsAndDoesNotChangeAnotherTenantOrEntitlements() {
+        var current = service.getOrCreate(1L);
+        var other = service.getOrCreate(2L);
+        var updated = service.updateSchedule(1L, 99L, false, "10:30", current.rowVersion());
+        assertEquals(false, updated.enabled());
+        assertEquals("10:30", updated.dailyRunTime());
+        assertEquals(current.rowVersion() + 1, updated.rowVersion());
+        assertEquals("{}", updated.thresholdRecipientUserIdsJson());
+        assertEquals(current.thresholdDaysJson(), updated.thresholdDaysJson());
+        assertEquals(other, service.getOrCreate(2L));
+        org.mockito.Mockito.verifyNoInteractions(adminUserApi, permissionApi);
+    }
+
+    @Test
+    void schedulePreservesIncompleteRecipientConfigurationByteForByte() {
+        var current = service.getOrCreate(1L);
+        String partial = "{\"T_30\":[101],\"T_8\":[102],\"T_2\":[103],\"T_1\":[104],\"CE_T_18\":[],\"CE_T_12\":[],\"CE_T_3\":[],\"CHANGE_CONFIRMATION\":[901]}";
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_reminder_config SET threshold_recipient_user_ids_json = ? WHERE tenant_id = ?", partial, 1L);
+        var updated = service.updateSchedule(1L, 99L, true, "00:00", current.rowVersion());
+        assertEquals(partial, updated.thresholdRecipientUserIdsJson());
+        org.mockito.Mockito.verifyNoInteractions(adminUserApi, permissionApi);
+    }
+
+    @Test
+    void staleScheduleCannotOverwriteNewerScheduleOrRecipientUpdate() {
+        var current = service.getOrCreate(1L);
+        var schedule = service.updateSchedule(1L, 99L, true, "10:30", current.rowVersion());
+        var staleRecipients = assertThrows(ServiceException.class, () -> service.update(1L, 99L,
+                new DccRegistrationCertificateReminderConfigUpdateCommand(true, "09:00", recipients(), current.rowVersion())));
+        assertEquals(REGISTRATION_CERTIFICATE_REMINDER_CONFIG_REVISION_CONFLICT.getCode(), staleRecipients.getCode());
+        var configured = service.update(1L, 99L,
+                new DccRegistrationCertificateReminderConfigUpdateCommand(true, "10:30", recipients(), schedule.rowVersion()));
+        var staleSchedule = assertThrows(ServiceException.class,
+                () -> service.updateSchedule(1L, 99L, false, "11:30", schedule.rowVersion()));
+        assertEquals(REGISTRATION_CERTIFICATE_REMINDER_CONFIG_REVISION_CONFLICT.getCode(), staleSchedule.getCode());
+        assertEquals(configured, service.getOrCreate(1L));
+    }
+
+    @Test
+    void invalidScheduleFailsWithoutChangingPersistedData() {
+        var current = service.getOrCreate(1L);
+        for (String time : new String[] {null, "9:00", "24:00", "09:60", " 09:00", "09:00 "}) {
+            var error = assertThrows(ServiceException.class,
+                    () -> service.updateSchedule(1L, 99L, true, time, current.rowVersion()));
+            assertEquals(REGISTRATION_CERTIFICATE_REMINDER_CONFIG_TIME_INVALID.getCode(), error.getCode());
+        }
+        assertThrows(ServiceException.class, () -> service.updateSchedule(1L, null, true, "09:00", 1));
+        assertThrows(ServiceException.class, () -> service.updateSchedule(1L, 99L, null, "09:00", 1));
+        assertThrows(ServiceException.class, () -> service.updateSchedule(1L, 99L, true, "09:00", 0));
+        assertEquals(current, service.getOrCreate(1L));
+        org.mockito.Mockito.verifyNoInteractions(adminUserApi, permissionApi);
+    }
+
+    @Test
+    void scheduleEndpointRequiresExistingConfigurationUpdatePermission() throws Exception {
+        var method = DccRegistrationCertificateReminderConfigController.class.getMethod("updateSchedule",
+                cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.config.vo.DccRegistrationCertificateReminderScheduleUpdateReqVO.class);
+        assertEquals("/schedule", method.getAnnotation(PutMapping.class).value()[0]);
+        assertEquals("@ss.hasPermission('dcc:registration-certificate:config:update')",
+                method.getAnnotation(PreAuthorize.class).value());
+    }
+
     private Integer countConfigs(Long tenantId) {
         return jdbcTemplate.queryForObject("""
                 SELECT COUNT(*)
