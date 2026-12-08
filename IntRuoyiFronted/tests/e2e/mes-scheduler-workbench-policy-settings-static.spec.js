@@ -15,7 +15,7 @@ const apiSource = fs.readFileSync(
 for (const label of [
   '自动重排时间',
   '优先级',
-  '开始日期',
+  '开排日期',
   '产能口径',
 ]) {
   assert(pageSource.includes(label), `排产员工作台必须显示 ${label}`)

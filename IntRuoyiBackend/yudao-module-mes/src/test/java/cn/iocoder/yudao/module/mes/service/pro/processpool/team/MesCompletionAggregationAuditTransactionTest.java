@@ -80,6 +80,7 @@ class MesCompletionAggregationAuditTransactionTest {
     private MesReleaseAffectedStateCollector completionCollector;
     private DataSourceTransactionManager completionTransactionManager;
     private MesProcessPoolActiveOrderCompletionReceiptMapper completionReceiptMapper;
+    private MesTeamLeaderActiveOrderCompletionProgressPort progress;
 
     @BeforeEach
     void fixture() throws Exception {
@@ -183,7 +184,7 @@ class MesCompletionAggregationAuditTransactionTest {
             actualBackfill.write(invocation.getArgument(0), invocation.getArgument(1));
             return null;
         }).when(sourceBoundary).write(any(), anyLong());
-        var progress = mock(MesTeamLeaderActiveOrderCompletionProgressPort.class);
+        progress = mock(MesTeamLeaderActiveOrderCompletionProgressPort.class);
         when(progress.read(anyLong(), any())).thenReturn(new MesTeamLeaderActiveOrderCompletionProgress()
                 .setProductionProgressPercent(BigDecimal.valueOf(100)).setInspectionProgressPercent(BigDecimal.valueOf(100)));
         var completion = new MesTeamLeaderActiveOrderCompletionServiceImpl(
@@ -322,6 +323,25 @@ class MesCompletionAggregationAuditTransactionTest {
         assertAffectedState("before_state_json", before);
         assertAffectedState("after_state_json", affectedRows(true));
         assertEquals(2, count("gxp_audit_event"));
+    }
+
+    @Test
+    void incompleteProgressRequiresExplicitConfirmationAndPersistsVerifiedProgressEvidence() {
+        seedCompletionReviewAndNeighbor();
+        when(progress.read(anyLong(), any())).thenReturn(new MesTeamLeaderActiveOrderCompletionProgress()
+                .setProductionProgressPercent(new BigDecimal("80.5"))
+                .setInspectionProgressPercent(new BigDecimal("90")));
+        var before = businessRows();
+        assertThrows(RuntimeException.class, () -> completionService.complete(20L, completionCommand()));
+        assertEquals(before, businessRows());
+        assertAuditRollback();
+        completionService.complete(20L, completionCommand().setConfirmIncompleteProgress(true));
+        var after = JSON.parseObject(jdbc.queryForObject("SELECT after_state_json FROM gxp_audit_event "
+                + "WHERE idempotency_key NOT LIKE '%:ROWS:%'", String.class));
+        assertTrue(after.getBooleanValue("confirmIncompleteProgress"));
+        assertEquals(0, new BigDecimal("80.5").compareTo(after.getBigDecimal("productionProgressPercent")));
+        assertEquals(0, new BigDecimal("90").compareTo(after.getBigDecimal("inspectionProgressPercent")));
+        assertEquals(1, count(RECEIPT));
     }
 
     @Test

@@ -9,7 +9,6 @@ const routeApi = read('src/api/mes/pro/route/index.ts')
 const flowConfigApi = read('src/api/mes/pro/route/flowconfig.ts')
 const schedulerWorkbenchApi = read('src/api/mes/pro/schedulerWorkbench/index.ts')
 const flowGraphDesigner = read('src/views/mes/pro/route/RouteFlowGraphDesigner.vue')
-const routeProcessList = read('src/views/mes/pro/route/RouteProcessList.vue')
 const strategyEditor = read('src/views/mes/pro/route/components/RouteScheduleStrategyEditor.vue')
 const resourcePreview = read('src/views/mes/pro/route/components/RouteResourceCapacityPreview.vue')
 const capacitySourceTag = read('src/views/mes/pro/route/components/CapacitySourceTag.vue')
@@ -43,26 +42,8 @@ assert.doesNotMatch(
   /<el-option[^>]+value=["']FINITE_HOURLY["']/,
   'scheduler workbench settings must not offer legacy FINITE_HOURLY'
 )
-assert.match(
-  schedulerWorkbenchPage,
-  /value=["']RESOURCE_CALCULATED["']/,
-  'scheduler workbench settings must offer resource-calculated default mode'
-)
-assert.doesNotMatch(
-  schedulerWorkbenchPage,
-  new RegExp(`label=["']${oldManualOverrideCopy}["']`),
-  'scheduler workbench settings must not expose old manual override label'
-)
-assert.match(
-  schedulerWorkbenchPage,
-  /label=["']产能覆盖["']\s+value=["']MANUAL_OVERRIDE["']/,
-  'scheduler workbench settings must label MANUAL_OVERRIDE as 产能覆盖'
-)
-assert.match(
-  schedulerWorkbenchPage,
-  /defaultScheduleCapacityMode:\s*['"]RESOURCE_CALCULATED['"]/,
-  'scheduler workbench local default must follow the unified resource-calculated default'
-)
+assert.match(schedulerWorkbenchPage, /defaultScheduleCapacityMode:\s*['"]MANUAL_OVERRIDE['"]/, 'settings must save the current manual capacity policy')
+assert.doesNotMatch(schedulerWorkbenchPage, /<el-option[^>]+value=["'](?:RESOURCE_CALCULATED|INFINITE_FORMULA)["']/, 'settings must not offer retired capacity choices')
 assert.match(
   routeApi,
   /resource-preview/,
@@ -78,7 +59,6 @@ assert.match(resourcePreview, /getScheduleResourcePreview/, 'resource preview mu
 assert.match(capacitySourceTag, /RESOURCE_CALCULATED/, 'capacity source tag must label resource calculated mode')
 assert.match(capacityDiffHint, /manualHourlyCapacity/, 'capacity diff hint must compare manual hourly capacity')
 for (const [label, content] of [
-  ['scheduler workbench page', schedulerWorkbenchPage],
   ['schedule order page', scheduleOrderPage],
   ['capacity source tag', capacitySourceTag],
   ['capacity diff hint', capacityDiffHint]
@@ -109,8 +89,7 @@ assert.match(
 )
 
 for (const [label, content] of [
-  ['flow graph designer', flowGraphDesigner],
-  ['route process list', routeProcessList]
+  ['flow graph designer', flowGraphDesigner]
 ]) {
   assert.doesNotMatch(
     content,
@@ -130,41 +109,18 @@ for (const [label, content] of [
 }
 
 assert.match(
-  routeProcessList,
-  /v-model:night-shift-enabled=/,
-  'route process list strategy editor must expose the night shift switch'
-)
-assert.match(
-  routeProcessList,
-  /v-model:calendar-rule-id=/,
-  'route process list strategy editor must expose the calendar rule id'
-)
-
-assert.match(
   flowGraphDesigner,
-  /serializeSelectedProcessAttributesDraft[\s\S]*capacityMode:\s*draft\.capacityMode\s*\?\?\s*null/,
+  /buildSelectedProcessAttributesDraftSnapshot[\s\S]*capacityMode:\s*draft\.capacityMode\s*\?\?\s*null/,
   'flow graph draft baseline must include capacityMode so saving the graph does not silently reset strategy mode'
 )
 assert.match(
   flowGraphDesigner,
   /buildSelectedProcessAttributesDraft[\s\S]*capacityMode:\s*normalizeScheduleCapacityMode\(routeScheduleConfig\?\.capacityMode\)/,
-  'flow graph selected attribute draft must initialize missing capacityMode as RESOURCE_CALCULATED while normalizing legacy FINITE_HOURLY'
+  'flow graph selected attribute draft must use the current capacity mode normalizer'
 )
-assert.match(
-  routeProcessList,
-  /capacityMode:\s*normalizeScheduleCapacityMode\(routeScheduleConfig\?\.capacityMode\)/,
-  'route process list draft must initialize missing capacityMode as RESOURCE_CALCULATED while normalizing legacy FINITE_HOURLY'
-)
-assert.match(
-  strategyEditor,
-  /:model-value="modelValue \|\| 'RESOURCE_CALCULATED'"/,
-  'strategy editor must default visible mode to resource-calculated'
-)
-assert.match(
-  strategyEditor,
-  /label="MANUAL_OVERRIDE">产能覆盖<\/el-radio-button>/,
-  'manual override mode must be visibly named 产能覆盖'
-)
+assert.match(flowGraphDesigner, /const normalizeScheduleCapacityMode[^=]*=[\s\S]*?=>\s*'MANUAL_OVERRIDE'/, 'route saves must use the current capacity policy')
+assert.match(strategyEditor, /<el-tag[^>]*>产能覆盖<\/el-tag>/, 'strategy editor must identify the capacity override')
+assert.doesNotMatch(strategyEditor, /<el-radio-button/, 'strategy editor must not offer retired strategy choices')
 assert.match(
   strategyEditor,
   /<span>产能覆盖<\/span>/,
@@ -176,7 +132,7 @@ assert.match(strategyEditor, /update:nightShiftEnabled/, 'strategy editor must e
 assert.match(strategyEditor, /update:calendarRuleId/, 'strategy editor must emit calendarRuleId changes')
 assert.match(
   scheduleOrderApi,
-  /interface MesProScheduleOrderProcessVO[\s\S]*capacityMode\?:\s*['"]RESOURCE_CALCULATED['"]\s*\|\s*['"]MANUAL_OVERRIDE['"]/,
+  /interface MesProScheduleOrderProcessVO[\s\S]*capacityMode\?:\s*\|?\s*['"]RESOURCE_CALCULATED['"]\s*\|\s*['"]MANUAL_OVERRIDE['"]/,
   'schedule order process API type must expose frozen route strategy capacityMode'
 )
 assert.match(scheduleOrderPage, /getProcessCapacityModeText/, 'schedule order detail must render process capacity mode text')

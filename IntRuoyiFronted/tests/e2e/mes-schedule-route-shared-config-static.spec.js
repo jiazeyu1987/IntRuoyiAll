@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const frontendRoot = process.cwd()
-const pagePath = path.resolve(frontendRoot, 'src/views/mes/pro/route/RouteFlowConfigPanel.vue')
+const pagePath = path.resolve(frontendRoot, 'src/views/mes/pro/route/RouteFlowGraphDesigner.vue')
 const routeApiPath = path.resolve(frontendRoot, 'src/api/mes/pro/route/index.ts')
 const packageJsonPath = path.resolve(frontendRoot, 'package.json')
 
@@ -37,15 +37,14 @@ assert.doesNotMatch(
   /itemId:\s*selectedProductId/,
   '工艺流程排产配置保存 payload 不得提交产品维度 itemId。'
 )
-assert.match(
-  pageSource,
-  /所有关联产品共用当前路线排产配置/,
-  '工艺流程排产配置页面必须明确提示关联产品共用路线级排产配置。'
-)
-assert.match(
-  pageSource,
-  /new Map<number, ProRouteScheduleConfigVO>\(\s*configs\.map\(\(config\) => \[config\.routeProcessId, config\]\)/,
-  '工艺流程排产配置必须按 routeProcessId 建立路线级配置映射。'
-)
-
+assert.match(pageSource, /ProRouteApi\.getScheduleConfigListByRouteVersion\(readableRouteVersionId\)/,
+  'schedule configuration must load from the explicit route version shared by its products')
+assert.match(pageSource, /const findRouteProcessConfig[\s\S]*sameRouteProcessId\(item\.routeProcessId, routeProcessId\)/,
+  'route configuration must match the exact route process identity')
+const save = pageSource.slice(pageSource.indexOf('const capacityMode = normalizeScheduleCapacityMode(draft.capacityMode)'),
+  pageSource.indexOf('const buildCapacityOverrideCandidateRouteQuery'))
+assert.match(save, /routeVersionId: editingRouteVersionId/)
+assert.match(save, /routeProcessId: draft\.routeProcessId/)
+assert.match(save, /await ProRouteApi\.saveScheduleConfig\(payload, options\)/)
+assert.doesNotMatch(save, /itemId:/, 'shared route configuration must not save a product dimension')
 console.log('PASS: MES schedule route shared config static contract')

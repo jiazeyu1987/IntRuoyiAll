@@ -19,12 +19,18 @@ const code = ts.transpileModule(ast.statements.filter(node =>
 const plain = value => JSON.parse(JSON.stringify(value))
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const craft = { id: 5, code: 'CRAFT-5', name: '工艺', processId: 9, fingerprint: 'version-1', parametersJson: '[{"parameterCode":"P1"}]' }
+const validation = { exports: {} }
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.resolve(__dirname,
+  '../../src/views/mes/pro/craft/craftParameterValidation.ts'), 'utf8'), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
+}).outputText, validation)
 
 function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(bytes) }) {
   const writes = [], previews = []
   let fail = true
   const context = {
-    ...loadUuid(crypto), form: {},
+    ...loadUuid(crypto), form: {}, creatingTarget: { value: false },
+    validateCraftParameterDefaults: validation.exports.validateCraftParameterDefaults,
     editorCode: { value: '' }, readOnly: { value: false }, editorError: { value: '' },
     editorVisible: { value: false }, saving: { value: false }, impact: { value: undefined },
     impactError: { value: '' }, impactVisible: { value: false },
