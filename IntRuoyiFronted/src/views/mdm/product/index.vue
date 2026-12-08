@@ -306,7 +306,7 @@
       <el-table-column label="DCC产品编号" prop="dccProductCode" min-width="150"><template #default="{ row }"><ProductCodeLink :code="row.dccProductCode" /></template></el-table-column>
       <el-table-column label="中文名称" prop="nameCn" min-width="180" />
       <el-table-column label="失败原因" prop="failureReason" min-width="260">
-        <template #default="{ row }">{{ row.failureReason || '-' }}</template>
+        <template #default="{ row }">{{ row.failureReason ? toChineseErrorMessage(row.failureReason) : '-' }}</template>
       </el-table-column>
     </el-table>
   </el-dialog>
@@ -321,6 +321,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'

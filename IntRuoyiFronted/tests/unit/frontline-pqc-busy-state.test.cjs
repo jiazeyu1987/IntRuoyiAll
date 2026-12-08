@@ -16,7 +16,7 @@ const code = ts.transpileModule(statements.map(s => s.getText(ast)).join('\n') +
   `\nreturn {${names.join(',')}}`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 
 function harness() {
-  const deps = { computed, isPqcMode: ref(true), frontlineInitializing: ref(false),
+  const deps = { pqcPostSubmitRefreshing: ref(false), computed, isPqcMode: ref(true), frontlineInitializing: ref(false),
     pqcSamplingPreviewPending: ref(false), pqcPatrolRoundCreating: ref(false), payloadLoading: ref(false),
     pqcSignatureDialogVisible: ref(false), pqcSubmitResultUncertain: ref(false),
     previousPqcProcess: ref({ id: 1 }), nextPqcProcess: ref({ id: 3 }),
@@ -92,4 +92,14 @@ test('group controls keep their appearance during process loading while the work
   h.deviceState.selectedActiveOrder = { activeOrderId: 7 }
   h.pqcSubmitResultUncertain.value = true
   assert.equal(disabled(h.isPqcNavigationUnavailable.value, h.deviceState), true)
+})
+
+test('post-submit background work does not lock context', () => {
+  const h = harness()
+  // Background errors are informational and cannot prevent the next operation.
+  h.pqcPostSubmitSyncError = ref('后台核验失败')
+  assert.equal(h.isPqcWorkspaceLocked.value, false)
+  assert.equal(h.isPqcProcessNavigationBlocked.value, false)
+  h.pqcPostSubmitSyncError.value = ''
+  assert.equal(h.isPqcWorkspaceLocked.value, false)
 })

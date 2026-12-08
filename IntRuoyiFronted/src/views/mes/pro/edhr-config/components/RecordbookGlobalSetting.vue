@@ -40,6 +40,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { hasExplicitConfigPermission } from '@/utils/businessConfigAccess'
 import { ElMessageBox } from 'element-plus'
 import {
@@ -62,11 +64,11 @@ const settingEnabled = ref(true)
 const previousValue = ref(true)
 
 const resolveErrorMessage = (error: unknown, defaultMessage: string) => {
-  if (error instanceof Error && error.message.trim()) return error.message
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
   const responseMessage =
     (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
   return typeof responseMessage === 'string' && responseMessage.trim()
-    ? responseMessage
+    ? toChineseErrorMessage(responseMessage)
     : defaultMessage
 }
 

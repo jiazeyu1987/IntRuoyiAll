@@ -1,3 +1,4 @@
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import dayjs from 'dayjs'
 import { getDccVersionDisplayText } from '../shared/version-display'
 import type {
@@ -375,10 +376,10 @@ export const formatSignatureHashShort = formatDccHashShort
 
 export const resolveReadSideErrorMessage = (error: unknown, fallback: string) => {
   if (error instanceof Error && error.message && error.message !== 'error') {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error && error !== 'error') {
-    return error
+    return toChineseErrorMessage(error)
   }
   return fallback
 }

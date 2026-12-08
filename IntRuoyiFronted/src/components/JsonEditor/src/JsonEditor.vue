@@ -34,6 +34,7 @@ const initJsonEditor = () => {
 
   // 合并默认配置和用户自定义配置
   const options: JSONEditorOptions = {
+    language: 'zh-CN',
     mode: props.mode,
     modes: props.showModeSelection
       ? (['tree', 'code', 'form', 'text', 'view', 'preview'] as JSONEditorMode[])

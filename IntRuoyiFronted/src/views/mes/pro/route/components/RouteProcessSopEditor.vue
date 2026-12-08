@@ -45,6 +45,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import type { UploadProps, UploadRequestOptions } from 'element-plus'
 import { useUpload } from '@/components/UploadFile/src/useUpload'
 import { resolveUrlPathFileName } from '@/utils/fileName'
@@ -111,7 +112,7 @@ const openPreview = async () => {
     }
     previewMetadata.value = metadata
   } catch (error) {
-    if (sequence === previewSequence) previewError.value = error instanceof Error ? error.message : 'SOP 在线阅读失败'
+    if (sequence === previewSequence) previewError.value = toChineseErrorMessage(error instanceof Error ? error.message : 'SOP 在线阅读失败')
   } finally {
     if (sequence === previewSequence) previewLoading.value = false
   }

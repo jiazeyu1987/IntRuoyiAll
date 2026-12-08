@@ -2,7 +2,7 @@
   <div ref="credentialRoot" class="signature-credential-input" v-bind="$attrs">
     <span v-if="error" role="alert" class="signature-credential-error">{{ error }}</span>
     <template v-else-if="resolvedType">
-      <div class="signature-credential-method">{{ resolvedType === 'PIN' ? '六位 PIN 码' : (employeeScope ? '签名密码' : passwordLabel || '登录密码') }}</div>
+      <div class="signature-credential-method">{{ resolvedType === 'PIN' ? '签名PIN码（6位）' : (employeeScope ? '签名密码' : passwordLabel || '登录密码') }}</div>
       <span v-if="resolvedType === 'PIN' && modelValue && !/^[0-9]{6}$/.test(modelValue)" class="signature-credential-error" role="alert">请输入完整的六位数字 PIN 码</span>
       <div v-if="resolvedType === 'PIN'" class="signature-pin-row" :class="{ 'signature-pin-visible': allowPinVisibility && pinVisible }">
         <PinCodeInput complete-only :model-value="modelValue" :disabled="disabled" @update:model-value="update" />

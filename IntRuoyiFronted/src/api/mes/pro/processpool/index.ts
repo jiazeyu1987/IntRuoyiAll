@@ -130,6 +130,8 @@ export interface ProcessPoolTimelineEventVO {
   workOrderId?: number
   workOrderCode?: string
   workOrderName?: string
+  nonconformanceReviewPending?: boolean
+  temporaryFrozen?: boolean
   productId?: number
   productCode?: string
   productName?: string
@@ -150,6 +152,8 @@ export interface ProcessPoolTimelineEventVO {
   sourceRecordbookEntryId?: number
   sourceRecordbookEventId?: number
   outputQuantity?: number
+  workOrderQuantity?: number
+  processReportedQuantity?: number
   lossQuantity?: number
   reportAllocations: ProcessPoolTimelineReportAllocationVO[]
   reportAllocatedQuantity?: number

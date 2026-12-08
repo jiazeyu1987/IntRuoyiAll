@@ -67,7 +67,28 @@ export interface CraftChange {
   candidateIdsJson: string
   createTime: string
 }
+export interface CraftRegroupRequest {
+  requestId: string
+  mode: 'MERGE' | 'SPLIT'
+  sourceIds: number[]
+  targetIds: number[]
+  reason: string
+  assignments: Record<string, number>
+  impactToken?: string
+}
+export interface CraftRegroupImpact {
+  sources: Craft[]
+  targets: Craft[]
+  rows: Array<{key: string; route: string; version: string; node: string; device: string; sourceId: number; targetId?: number}>
+  blockers: string[]
+  complete: boolean
+  impactToken: string
+}
 export const CraftApi = {
+  regroupPreview: (data: CraftRegroupRequest): Promise<CraftRegroupImpact> =>
+    request.post({ url: '/mes/pro/craft/regroup-preview', data }),
+  regroup: (data: CraftRegroupRequest): Promise<CraftChange> =>
+    request.post({ url: '/mes/pro/craft/regroup', data }),
   list: (processId?: number | string): Promise<Craft[]> =>
     request.get({ url: '/mes/pro/craft/list', params: { processId } }),
   create: (data: CraftSave): Promise<Craft> => request.post({ url: '/mes/pro/craft/create', data }),

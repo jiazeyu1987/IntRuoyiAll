@@ -307,7 +307,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED = new ErrorCode(1_040_271_011, "工艺路线排产配置引用的排程日历规则不存在或未配置");
     ErrorCode PRO_ROUTE_SCHEDULE_HOURLY_CAPACITY_REQUIRED = new ErrorCode(1_040_271_012, "工艺路线工序排产小时产能必须大于 0，routeProcessId={}");
     ErrorCode PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED = new ErrorCode(1_040_271_013, "工艺路线工序缺少通用排产配置，routeVersionId={}，routeProcessId={}");
-    ErrorCode PRO_ROUTE_SCHEDULE_CAPACITY_MODE_INVALID = new ErrorCode(1_040_271_036, "排产策略已升级，请选择资源计算、排产产能覆盖或无限公式，routeProcessId={}");
+    ErrorCode PRO_ROUTE_SCHEDULE_CAPACITY_MODE_INVALID = new ErrorCode(1_040_271_036, "排产仅支持产能覆盖模式，routeProcessId={}");
     ErrorCode PRO_ROUTE_SCHEDULE_MANUAL_CAPACITY_REQUIRED = new ErrorCode(1_040_271_037, "排产产能覆盖小时产能必须大于 0，routeProcessId={}");
     ErrorCode PRO_ROUTE_SCHEDULE_INFINITE_DURATION_FORMULA_REQUIRED = new ErrorCode(1_040_271_038, "无限公式必须配置数量系数和基础分钟，routeProcessId={}");
     ErrorCode PRO_ROUTE_SCHEDULE_NIGHT_SHIFT_REQUIRED = new ErrorCode(1_040_271_055, "排产策略必须显式传入夜班开关，routeProcessId={}");
@@ -1150,6 +1150,8 @@ public interface ErrorCodeConstants {
             "一线运行快照不存在或已过期，请退出最大化后重新进入，snapshotId={}");
     ErrorCode PRO_FRONTLINE_SESSION_SNAPSHOT_INVALID = new ErrorCode(1_040_760_123,
             "一线运行快照校验失败：{}");
+    ErrorCode PRO_FRONTLINE_EXECUTION_STATE_BLOCKED = new ErrorCode(1_040_760_124,
+            "当前订单不能继续生产或检验：{}");
 
     // ========== MES 工序池审核副本（1-040-760-200） ==========
     ErrorCode PRO_PROCESS_POOL_REVIEW_COPY_FIELD_MAPPING_REQUIRED = new ErrorCode(1_040_760_200,

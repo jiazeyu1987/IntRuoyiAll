@@ -10,7 +10,19 @@ const source = fs.readFileSync(path.resolve(__dirname,
 const start = source.indexOf('const GENERIC_FRONTLINE_ERROR_MESSAGES =')
 const end = source.indexOf('const showFrontlineError =', start)
 assert.ok(start >= 0 && end > start)
-const context = {}
+const loadMessages = (relativePath, imports = {}) => {
+  const exports = {}
+  const compiled = ts.transpileModule(fs.readFileSync(path.resolve(__dirname, relativePath), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText
+  Function('require', 'exports', compiled)(id => imports[id], exports)
+  return exports
+}
+const codes = loadMessages('../../src/config/axios/errorCode.ts')
+const { toChineseErrorMessage } = loadMessages('../../src/utils/errorMessage.ts', {
+  '../config/axios/errorCode': codes
+})
+const context = { toChineseErrorMessage }
 vm.runInNewContext(ts.transpileModule(source.slice(start, end) +
   '\nglobalThis.resolve = resolveErrorMessage', {
   compilerOptions: { target: ts.ScriptTarget.ES2022 }

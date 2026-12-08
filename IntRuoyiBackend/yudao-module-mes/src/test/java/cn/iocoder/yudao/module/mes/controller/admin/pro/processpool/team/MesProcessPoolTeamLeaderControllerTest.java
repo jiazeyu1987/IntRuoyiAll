@@ -292,6 +292,7 @@ class MesProcessPoolTeamLeaderControllerTest {
                 .setLeaderUserId(3001L)
                 .setWorkOrderId(9001L)
                 .setWorkOrderCode("881MO090889")
+                .setTemporaryFrozen(true)
                 .setProductName("球囊扩张压力泵")
                 .setProductCode("AW.107.02.01.2010")
                 .setQuantity(new BigDecimal("2248"))
@@ -340,6 +341,7 @@ class MesProcessPoolTeamLeaderControllerTest {
         assertEquals(8101L, removeCaptor.getValue().getActiveOrderId());
 
         assertEquals(1, listResponse.getData().size());
+        assertTrue(listResponse.getData().get(0).getTemporaryFrozen());
         assertTrue(listResponse.getData().get(0).getHasParameterAbnormal());
         assertEquals(9001L, listResponse.getData().get(0).getWorkOrderId());
         assertEquals("881MO090889", listResponse.getData().get(0).getWorkOrderCode());

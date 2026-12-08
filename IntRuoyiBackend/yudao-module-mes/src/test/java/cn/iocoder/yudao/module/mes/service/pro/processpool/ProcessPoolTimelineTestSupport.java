@@ -172,6 +172,11 @@ final class ProcessPoolTimelineTestSupport {
         }
 
         @Override
+        public List<ProcessPoolTimelineEventReadDO> selectProductionOrderQuantitiesByEventIds(List<Long> eventIds) {
+            return events.stream().filter(event -> eventIds.contains(event.getId())).toList();
+        }
+
+        @Override
         public List<ProcessPoolTimelineReportAllocationReadDO> selectReportAllocationsByEventIds(List<Long> eventIds) {
             return List.of();
         }

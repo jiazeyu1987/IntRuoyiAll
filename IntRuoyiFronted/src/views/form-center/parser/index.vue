@@ -548,6 +548,7 @@ import ParserFieldsEditor from './components/ParserFieldsEditor.vue'
 
 import type { UploadFile, UploadFiles, UploadInstance, UploadUserFile } from 'element-plus'
 import download from '@/utils/download'
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import productionWordTemplateUrl from '@/assets/templates/production-process.docx?url'
 import {
   BatchRecordReportApi,
@@ -1005,7 +1006,7 @@ const downloadRecognitionWordCollection = async () => {
     const mapping = parseTotalRecognitionJson(editableRecognitionJson.value)
     if (!mapping.processes.length) throw new Error('没有可导出的工序')
     const response = await fetch(productionWordTemplateUrl)
-    if (!response.ok) throw new Error(`Word 模板加载失败（${response.status}）`)
+    if (!response.ok) throw new Error(`Word 模板加载失败：${toChineseErrorMessage(response.status)}`)
     const template = await response.arrayBuffer()
     const { createProductionWordCollection } = await import('./productionWordExport')
     const bytes = createProductionWordCollection(
@@ -1472,7 +1473,7 @@ const formatValue = (value: unknown): string => {
 const resolveParseErrorMessage = (error: unknown, fallback: string) => {
   const responseMessage = (error as { response?: { data?: { msg?: string } } })?.response?.data?.msg
   const directMessage = (error as { message?: string })?.message
-  return responseMessage || directMessage || fallback
+  return toChineseErrorMessage(responseMessage || directMessage || fallback)
 }
 </script>
 

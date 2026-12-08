@@ -154,6 +154,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { CodexWebApi, CodexWebStatusVO } from '@/api/ai/codex'
 import { ChatMessageApi, ChatMessageVO } from '@/api/ai/chat/message'
 import { ChatConversationApi, ChatConversationVO } from '@/api/ai/chat/conversation'
@@ -542,7 +543,7 @@ const doSendMessageStream = async (userMessage: ChatMessageVO) => {
       async (res) => {
         const { code, data, msg } = JSON.parse(res.data)
         if (code !== 0) {
-          message.alert(`对话异常! ${msg}`)
+          message.alert(`对话失败：${toChineseErrorMessage(msg ?? code, code)}`)
           // 如果未接收到消息，则进行删除
           if (receiveMessageFullText.value === '') {
             activeMessageList.value.pop()

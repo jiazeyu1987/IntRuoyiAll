@@ -305,6 +305,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import { getIntDictOptions, DICT_TYPE } from '@/utils/dict'
 import {
@@ -421,14 +423,14 @@ const productInfo = ref({
 
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   if (error instanceof Error && error.message.trim()) {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error.trim()) {
-    return error
+    return toChineseErrorMessage(error)
   }
   const responseMessage = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
   if (typeof responseMessage === 'string' && responseMessage.trim()) {
-    return responseMessage
+    return toChineseErrorMessage(responseMessage)
   }
   return fallback
 }

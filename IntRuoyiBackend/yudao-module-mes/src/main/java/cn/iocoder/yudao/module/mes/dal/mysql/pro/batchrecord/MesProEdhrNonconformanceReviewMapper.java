@@ -234,6 +234,19 @@ public interface MesProEdhrNonconformanceReviewMapper extends BaseMapperX<MesPro
                 .eq(MesProEdhrNonconformanceReviewDO::getReviewStatus, STATUS_PENDING_REVIEW));
     }
 
+    default List<MesProEdhrNonconformanceReviewDO> selectBlockingByWorkOrderIds(Collection<Long> workOrderIds) {
+        if (workOrderIds.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<MesProEdhrNonconformanceReviewDO>()
+                .select(MesProEdhrNonconformanceReviewDO::getWorkOrderId)
+                .in(MesProEdhrNonconformanceReviewDO::getWorkOrderId, workOrderIds)
+                .and(query -> query
+                        .eq(MesProEdhrNonconformanceReviewDO::getReviewStatus, STATUS_PENDING_REVIEW)
+                        .or()
+                        .eq(MesProEdhrNonconformanceReviewDO::getDisposition, "void")));
+    }
+
     default Long selectBlockingCountByWorkOrderId(Long workOrderId) {
         return selectCount(new LambdaQueryWrapperX<MesProEdhrNonconformanceReviewDO>()
                 .eq(MesProEdhrNonconformanceReviewDO::getWorkOrderId, workOrderId)

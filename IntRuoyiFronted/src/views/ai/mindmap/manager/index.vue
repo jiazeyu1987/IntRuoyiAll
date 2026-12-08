@@ -71,7 +71,9 @@
         :formatter="dateFormatter"
         width="180px"
       />
-      <el-table-column label="错误信息" align="center" prop="errorMessage" />
+      <el-table-column label="错误信息" align="center" prop="errorMessage">
+        <template #default="{ row }">{{ row.errorMessage ? toChineseErrorMessage(row.errorMessage) : '' }}</template>
+      </el-table-column>
       <el-table-column label="操作" align="center" width="120" fixed="right">
         <template #default="scope">
           <el-button link type="primary" @click="openPreview(scope.row)"> 预览 </el-button>
@@ -108,6 +110,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { dateFormatter } from '@/utils/formatTime'
 import { AiMindMapApi, MindMapVO } from '@/api/ai/mindmap'

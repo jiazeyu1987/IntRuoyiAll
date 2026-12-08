@@ -683,6 +683,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import Dialog from '@/components/Dialog/src/Dialog.vue'
@@ -919,11 +921,11 @@ const componentFlagOptions = computed(() => {
 
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   const responseMessage = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
-  if (typeof responseMessage === 'string' && responseMessage.trim()) return responseMessage
-  if (error instanceof Error && error.message.trim()) return error.message
-  if (typeof error === 'string' && error.trim()) return error
+  if (typeof responseMessage === 'string' && responseMessage.trim()) return toChineseErrorMessage(responseMessage)
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
+  if (typeof error === 'string' && error.trim()) return toChineseErrorMessage(error)
   const dataMessage = (error as any)?.msg || (error as any)?.message
-  if (typeof dataMessage === 'string' && dataMessage.trim()) return dataMessage
+  if (typeof dataMessage === 'string' && dataMessage.trim()) return toChineseErrorMessage(dataMessage)
   return fallback
 }
 
@@ -1914,15 +1916,15 @@ const normalizedAssistRowsForSave = () => {
   const assignedCellKeys = new Set<string>()
   rows.forEach((row, rowIndex) => {
     if (!row.description.trim()) {
-      throw new Error(`Assist row ${rowIndex + 1} requires a description.`)
+      throw new Error(`请填写辅助行 ${rowIndex + 1} 的说明`)
     }
     if (row.fields.length === 0) {
-      throw new Error(`Assist row ${rowIndex + 1} requires at least one cell.`)
+      throw new Error(`辅助行 ${rowIndex + 1} 至少需要一个单元格`)
     }
     row.fields.forEach((field) => {
       const key = cellIdentity(field.rowIndex, field.columnIndex)
       if (assignedCellKeys.has(key)) {
-        throw new Error(`Cell R${field.rowIndex + 1}C${field.columnIndex + 1} cannot belong to multiple assist rows.`)
+        throw new Error(`第 ${field.rowIndex + 1} 行、第 ${field.columnIndex + 1} 列的单元格不能属于多个辅助行`)
       }
       assignedCellKeys.add(key)
     })

@@ -38,6 +38,14 @@ public class MesProEdhrDeviationController {
     @Resource
     private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesDeviationAdministratorService administratorService;
 
+    @GetMapping("/standalone-eligibility")
+    @Operation(summary = "检查当前账号独立发起偏差资格")
+    @PreAuthorize("@ss.hasPermission('mes:pro-edhr-deviation:create')")
+    public CommonResult<Boolean> getStandaloneEligibility() {
+        Long userId = SecurityFrameworkUtils.getLoginUserId();
+        return success(administratorService.getCandidates().stream().anyMatch(candidate -> userId.equals(candidate.getId())));
+    }
+
     @GetMapping("/receiver-candidates")
     @Operation(summary = "查询当前租户有效偏差管理员")
     @PreAuthorize("@ss.hasAnyPermissions('mes:pro-edhr-deviation:create', 'mes:pro-process-pool-team-leader:deviation-create')")

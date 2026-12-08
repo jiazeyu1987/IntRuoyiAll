@@ -23,6 +23,8 @@ public class ElectronicSignatureAuthenticationFacade {
         if (outcome == null) throw new IllegalStateException("SIGNATURE_AUTHENTICATION_OUTCOME_MISSING");
         if (!outcome.succeeded()) {
             if ("BAD_CREDENTIALS".equals(outcome.rejectionCode())) throw exception(ESIGN_IDENTITY_BAD_CREDENTIALS);
+            if ("IDENTITY_DISABLED".equals(outcome.rejectionCode())) throw exception(
+                    cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.ESIGN_IDENTITY_DISABLED);
             throw new IllegalArgumentException(outcome.rejectionCode());
         }
         return outcome.signer();

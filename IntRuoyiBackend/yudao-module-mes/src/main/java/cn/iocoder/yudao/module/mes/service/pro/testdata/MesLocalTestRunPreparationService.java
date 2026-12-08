@@ -58,6 +58,55 @@ public class MesLocalTestRunPreparationService {
   private final ErpKingdeeProductionReplenishmentListMapper replenishments;
   private final ErpKingdeeProductionReplenishmentListItemMapper replenishmentItems;
 
+  @jakarta.annotation.Resource private org.springframework.core.env.Environment environment;
+
+  @Transactional(rollbackFor = Exception.class)
+  @com.mzt.logapi.starter.annotation.LogRecord(type = "LOCAL_TEST_RUN", subType = "模拟上游工单完工",
+      bizNo = "{{#workOrderId}}", success = "本地模拟上游完工，RUN={{#runId}}，工单={{#workOrderId}}，操作者={{#actor}}")
+  public void simulateUpstreamFinish(String runId, Long workOrderId, Long actor) {
+    var order = requireOwnUpstreamInput(runId, workOrderId, actor);
+    if (!Objects.equals(order.getStatus(), 1)) throw blocked("仅已确认的测试工单可模拟上游完工");
+    if (orders.updateById(new MesProWorkOrderDO().setId(workOrderId).setStatus(2)
+        .setFinishDate(LocalDateTime.now())) != 1) throw blocked("模拟上游完工写入失败");
+  }
+
+  @jakarta.annotation.Resource private cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesUpstreamWorkOrderStatusApplication upstreamStatusApplication;
+  @jakarta.annotation.Resource private cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService upstreamAudit;
+  @jakarta.annotation.Resource private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper upstreamCycles;
+
+  @Transactional(rollbackFor = Exception.class)
+  @com.mzt.logapi.starter.annotation.LogRecord(type = "LOCAL_TEST_RUN", subType = "模拟明确上游作废",
+      bizNo = "{{#workOrderId}}", success = "本地明确Z输入，RUN={{#runId}}，工单={{#workOrderId}}，操作者={{#actor}}")
+  public void simulateUpstreamVoid(String runId, Long workOrderId, Long actor) {
+    upstreamAudit.acquireLedgerLock();
+    // Match real cancellation's ledger -> cycles -> order lock order, including local audit-disabled mode.
+    upstreamCycles.selectAllCyclesByWorkOrderIdForUpdate(workOrderId);
+    var order = requireOwnUpstreamInput(runId, workOrderId, actor);
+    if (Objects.equals(order.getStatus(), 3)) throw blocked("测试工单已经取消，不重复模拟");
+    if (!upstreamStatusApplication.applyExplicitVoid(workOrderId, "Z"))
+      throw blocked("明确作废输入未被应用");
+  }
+
+  private MesProWorkOrderDO requireOwnUpstreamInput(String runId, Long workOrderId, Long actor) {
+    if (!environment.acceptsProfiles(org.springframework.core.env.Profiles.of("local")))
+      throw blocked("模拟上游完工仅允许 local 环境");
+    mode.requireEnabled(actor);
+    actors.requireReadableAccount(actor);
+    if (manifests.lockTenant(tenant()) == null) throw blocked("当前租户不存在");
+    var manifest = manifests.selectByWorkOrderId(workOrderId);
+    if (manifest == null || !SOURCE.equals(manifest.getSource())
+        || !Objects.equals(tenant(), manifest.getTenantId())
+        || !Objects.equals(runId, manifest.getRunId())
+        || !Objects.equals(String.valueOf(actor), manifest.getCreator())
+        || !Objects.equals(manifest.getInputHash(), MesLocalTestRunInputHash.hash(manifest)))
+      throw blocked("RUN、当前操作者或测试来源身份不匹配");
+    projectAccess.assertProjectViewerOrAbove(actor, manifest.getProjectId());
+    var order = orders.selectByIdForUpdate(workOrderId);
+    if (!sameOrder(manifest, order)) throw blocked("测试工单身份已变化");
+    sourceGuard.validate(order, false);
+    return order;
+  }
+
   public List<ApprovedProduct> approvedProducts(Long actor) {
     mode.requireEnabled(actor);
     actors.requireReadableAccount(actor);

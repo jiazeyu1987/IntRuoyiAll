@@ -425,7 +425,7 @@ const handleGenerate = async () => {
       voice: voiceRequired.value ? formData.voice : ''
     })) as Blob
     if (!(blob instanceof Blob) || blob.size === 0) {
-      throw new Error('empty_audio_blob')
+      throw new Error('语音生成失败：服务返回的音频内容为空')
     }
     audioUrl.value = URL.createObjectURL(blob)
     await nextTick()

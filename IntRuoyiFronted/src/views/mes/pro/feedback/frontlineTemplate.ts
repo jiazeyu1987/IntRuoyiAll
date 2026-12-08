@@ -32,7 +32,7 @@ export const FRONTLINE_TEMPLATE_ALLOWED_FIELDS: Record<FrontlineTemplateCode, re
 const getAllowedFields = (templateCode: FrontlineTemplateCode | string | undefined) => {
   const allowedFields = FRONTLINE_TEMPLATE_ALLOWED_FIELDS[templateCode as FrontlineTemplateCode]
   if (!allowedFields) {
-    throw new Error(`Unsupported frontline template code: ${String(templateCode ?? '')}`)
+    throw new Error(`不支持当前一线表单模板：${String(templateCode ?? '')}`)
   }
   return allowedFields
 }
@@ -97,5 +97,5 @@ export const createFrontlineDefaultValues = (templateCode: FrontlineTemplateCode
       PRODUCTION_SIMPLIFIED_FIELD_CODES.map((fieldCode) => [fieldCode, undefined])
     )
   }
-  throw new Error(`Unsupported frontline template code: ${String(templateCode ?? '')}`)
+  throw new Error(`不支持当前一线表单模板：${String(templateCode ?? '')}`)
 }

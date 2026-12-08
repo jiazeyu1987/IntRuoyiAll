@@ -97,8 +97,26 @@ class MesFrontlineActiveOrderProcessServiceTest {
         List<MesFrontlineActiveOrderProcess> processes = service.listProcesses(LOGIN_LEADER_ID, ACTIVE_ORDER_ID);
 
         assertEquals(1, processes.size());
+        assertEquals(0, new BigDecimal("3").compareTo(processes.get(0).totalLossQuantity()));
         assertEquals(new BigDecimal("40.000000"), processes.get(0).submittedQuantity());
         assertEquals(0, new BigDecimal("40.000000").compareTo(processes.get(0).outputSubmittedQuantities().get(OUTPUT_MATERIAL_ID)));
+    }
+
+    @Test
+    void listProcesses_countsLossOncePerEventAndRejectsMissingLoss() {
+        when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder());
+        when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(routeVersion());
+        when(processSnapshotMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
+                processSnapshotWithOutputMaterialConfig()));
+        when(reportAllocationMapper.selectListByActiveOrderIds(List.of(ACTIVE_ORDER_ID))).thenReturn(List.of(
+                reportAllocation().setAllocatedQuantity(new BigDecimal("20")),
+                reportAllocation().setAllocatedQuantity(new BigDecimal("20"))));
+        var event = productionSubmitEvent();
+        when(processPoolEventMapper.selectBatchIds(List.of(PRODUCTION_EVENT_ID))).thenReturn(List.of(event));
+        assertEquals(0, new BigDecimal("3").compareTo(
+                service.listProcesses(LOGIN_LEADER_ID, ACTIVE_ORDER_ID).get(0).totalLossQuantity()));
+        event.setRawPayload(event.getRawPayload().replace("\"lossQuantity\": 3,", ""));
+        assertThrows(ServiceException.class, () -> service.listProcesses(LOGIN_LEADER_ID, ACTIVE_ORDER_ID));
     }
 
     @Test
@@ -111,13 +129,13 @@ class MesFrontlineActiveOrderProcessServiceTest {
         var allocation = reportAllocation().setAllocatedQuantity(new BigDecimal("5000"));
         when(reportAllocationMapper.selectListByActiveOrderIds(List.of(ACTIVE_ORDER_ID))).thenReturn(List.of(allocation));
         var event = productionSubmitEvent().setReportOutputQuantity(new BigDecimal("5000"))
-                .setRawPayload("{\"materialDetails\": [{\"materialId\":9001,\"outputQuantity\":5000}]}");
+                .setRawPayload("{\"lossQuantity\":3,\"materialDetails\": [{\"materialId\":9001,\"outputQuantity\":5000}]}");
         when(processPoolEventMapper.selectBatchIds(List.of(PRODUCTION_EVENT_ID))).thenReturn(List.of(event));
         var first = service.listProcesses(LOGIN_LEADER_ID, ACTIVE_ORDER_ID).get(0);
         assertEquals(new BigDecimal("0.000000"), first.submittedQuantity());
         assertEquals(0, new BigDecimal("5000.000000").compareTo(first.outputSubmittedQuantities().get(9001L)));
         assertEquals(0, new BigDecimal("0.000000").compareTo(first.outputSubmittedQuantities().get(9002L)));
-        event.setRawPayload("{\"materialDetails\": [{\"materialId\":9001,\"outputQuantity\":5000},{\"materialId\":9002,\"outputQuantity\":5000}]}");
+        event.setRawPayload("{\"lossQuantity\":3,\"materialDetails\": [{\"materialId\":9001,\"outputQuantity\":5000},{\"materialId\":9002,\"outputQuantity\":5000}]}");
         var completed = service.listProcesses(LOGIN_LEADER_ID, ACTIVE_ORDER_ID).get(0);
         assertEquals(new BigDecimal("5000.000000"), completed.submittedQuantity());
         assertEquals(0, new BigDecimal("5000.000000").compareTo(completed.outputSubmittedQuantities().get(9002L)));
@@ -332,6 +350,7 @@ class MesFrontlineActiveOrderProcessServiceTest {
                 .processId(PROCESS_ID)
                 .rawPayload("""
                         {
+                          "lossQuantity": 3,
                           "materialDetails": [
                             {
                               "materialId": 9001,

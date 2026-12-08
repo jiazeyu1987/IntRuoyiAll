@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -14,6 +15,24 @@ import java.math.BigDecimal;
 @Schema(description = "管理后台 - MES 排产员工作台策略设置 Response VO")
 @Data
 public class MesProSchedulerWorkbenchPolicySettingsRespVO {
+
+    @Schema(description = "手动重排开始日期距当天的天数，1 为明天")
+    @NotNull(message = "手动重排开始天数不能为空")
+    @Min(value = 0, message = "手动重排开始天数不能小于 0")
+    private Integer manualReplanStartOffsetDays;
+
+    @Schema(description = "手动重排产能口径，PLANNED 或 ACTUAL")
+    @NotBlank(message = "手动重排产能口径不能为空")
+    @Pattern(regexp = "PLANNED|ACTUAL", message = "手动重排产能口径无效")
+    private String manualReplanRuntimeCapacityBasis;
+
+    @Schema(description = "手动重排保留手工任务；已锁定任务始终保护")
+    @NotNull(message = "保留手工任务设置不能为空")
+    private Boolean manualReplanPreserveManualTasks;
+
+    @Schema(description = "手动重排默认业务原因")
+    @Size(max = 500, message = "重排原因不能超过 500 字")
+    private String manualReplanReason;
 
     @Schema(description = "ERP 工单同步时间", requiredMode = Schema.RequiredMode.REQUIRED, example = "02:00")
     @NotBlank(message = "ERP工单同步时间不能为空")

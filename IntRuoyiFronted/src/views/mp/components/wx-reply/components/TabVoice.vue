@@ -53,6 +53,7 @@
   </div>
 </template>
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import WxMaterialSelect from '@/views/mp/components/wx-material-select'
 import WxVoicePlayer from '@/views/mp/components/wx-voice-play'
 import { UploadType, useBeforeUpload } from '@/views/mp/hooks/useUpload'
@@ -88,7 +89,7 @@ const beforeVoiceUpload = (rawFile: UploadRawFile) => useBeforeUpload(UploadType
 
 const onUploadSuccess = (res: any) => {
   if (res.code !== 0) {
-    message.error('上传出错：' + res.msg)
+    message.error('上传出错：' + toChineseErrorMessage(res.msg ?? res.code, res.code))
     return false
   }
 

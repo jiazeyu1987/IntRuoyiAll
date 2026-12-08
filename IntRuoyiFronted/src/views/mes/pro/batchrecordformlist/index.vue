@@ -526,6 +526,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
 import { ElLoading, ElMessageBox } from 'element-plus'
@@ -783,18 +784,18 @@ const cancelDeferredRecordFormSecondaryLoad = () => {
 
 const resolveErrorMessage = (error: unknown, defaultMessage: string) => {
   if (error instanceof Error && error.message) {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error.trim()) {
-    return error
+    return toChineseErrorMessage(error)
   }
   const responseMessage = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
   if (typeof responseMessage === 'string' && responseMessage.trim()) {
-    return responseMessage
+    return toChineseErrorMessage(responseMessage)
   }
   const dataMessage = (error as any)?.msg || (error as any)?.message
   if (typeof dataMessage === 'string' && dataMessage.trim()) {
-    return dataMessage
+    return toChineseErrorMessage(dataMessage)
   }
   return defaultMessage
 }

@@ -15,7 +15,9 @@ const taskContext = () => ({ intent: 'APPROVAL_TASK', controlledFileId: FILE,
   expectedVersionNo: 'A/1-2', applicationType: 'REVISION', bpmRound: 'round-exact', taskId: 'task-exact' })
 function load(file, dependencies = {}) {
   const host = { exports: {}, Error, TypeError, TextEncoder, TextDecoder, URLSearchParams, btoa, atob,
-    require: id => { if (id in dependencies) return dependencies[id]; throw new Error('undeclared dependency: ' + id) } }
+    require: id => {
+    if (id === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')()
+ if (id in dependencies) return dependencies[id]; throw new Error('undeclared dependency: ' + id) } }
   vm.runInNewContext(ts.transpileModule(read(file), { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022
   } }).outputText, host, { filename: file })

@@ -10,7 +10,7 @@
       <el-table data-user-table-column-explicit v-loading="loading" :data="rows" row-key="key" empty-text="暂无获授权的分发与签收记录">
         <el-table-column label="接收部门" min-width="170"><template #default="{ row }">{{ row.departmentName || departmentNames.get(Number(row.departmentId)) || '未记录部门名称' }}</template></el-table-column>
         <el-table-column label="接收人" min-width="170"><template #default="{ row }">{{ getControlledDetailPersonText(row.userName || userNames.get(Number(row.userId))) || '未记录接收人姓名' }}</template></el-table-column>
-        <el-table-column label="下发渠道" min-width="140"><template #default="{ row }">{{ getDistributionMediumLabel(row.medium) }}<span v-if="row.messageStatus === 'FAILED'" class="controlled-detail-muted"> · 发送失败{{ row.errorMessage ? `：${row.errorMessage}` : '' }}</span></template></el-table-column>
+        <el-table-column label="下发渠道" min-width="140"><template #default="{ row }">{{ getDistributionMediumLabel(row.medium) }}<span v-if="row.messageStatus === 'FAILED'" class="controlled-detail-muted"> · 发送失败{{ row.errorMessage ? `：${toChineseErrorMessage(row.errorMessage)}` : '' }}</span></template></el-table-column>
         <el-table-column label="阅读时间" min-width="180"><template #default="{ row }">{{ formatControlledFileDateTime(row.readAt) }}</template></el-table-column>
         <el-table-column label="接收人签收" min-width="240"><template #default="{ row }">
           <el-tag :type="row.acknowledgedAt ? 'success' : 'info'">{{ row.acknowledgedAt ? '已签收' : getDistributionStatusLabel(row.status, file) }}</el-tag>
@@ -53,6 +53,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { ControlledFileVO } from '@/api/dcc/controlledFile/workflow'
 import { getDistributionRecipientReceipts } from '@/api/dcc/controlledFile/distribution'

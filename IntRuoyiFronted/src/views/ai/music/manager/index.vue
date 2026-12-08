@@ -183,7 +183,9 @@
             </template>
           </el-table-column>
           <el-table-column label="任务编号" align="center" prop="taskId" width="180" />
-          <el-table-column label="错误信息" align="center" prop="errorMessage" />
+          <el-table-column label="错误信息" align="center" prop="errorMessage">
+            <template #default="{ row }">{{ row.errorMessage ? toChineseErrorMessage(row.errorMessage) : '' }}</template>
+          </el-table-column>
           <el-table-column
             label="创建时间"
             align="center"
@@ -222,6 +224,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { useTestMode } from '@/store/modules/testMode'
 
 import { isSearchFormInputEmpty } from '@/utils/search'

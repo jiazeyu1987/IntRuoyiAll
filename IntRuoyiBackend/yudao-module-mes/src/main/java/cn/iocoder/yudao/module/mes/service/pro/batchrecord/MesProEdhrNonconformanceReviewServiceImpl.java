@@ -324,6 +324,18 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
                 || activeOrder.getWorkOrderId() == null) {
             throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
         }
+        MesProProcessPoolEventDO sourceEvent = null;
+        if (reqVO.getSourceType() != null || reqVO.getSourceId() != null) {
+            if (!SOURCE_TYPE_PQC_SUBMISSION.equals(reqVO.getSourceType()) || reqVO.getSourceId() == null) {
+                throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
+            }
+            sourceEvent = requirePqcSubmissionEventForUpdate(reqVO.getSourceId());
+            Long eventActiveOrderId = resolveActiveOrderId(null, null, sourceEvent);
+            if (!Objects.equals(activeOrder.getId(), eventActiveOrderId)
+                    || !Objects.equals(activeOrder.getWorkOrderId(), sourceEvent.getWorkOrderId())) {
+                throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
+            }
+        }
         MesProEdhrNonconformanceReviewDO blockingReview = reviewMapper
                 .selectFirstBlockingByWorkOrderId(activeOrder.getWorkOrderId());
         if (blockingReview != null) {
@@ -342,8 +354,8 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
         Boolean previousWorkOrderTemporaryFrozen = captureWorkOrderExternalFreezeAtReviewStart(workOrder, now);
         MesProEdhrNonconformanceReviewDO review = MesProEdhrNonconformanceReviewDO.builder()
                 .reviewCode(buildReviewCode(now))
-                .sourceType(SOURCE_TYPE_ACTIVE_ORDER)
-                .sourceId(activeOrder.getId())
+                .sourceType(sourceEvent == null ? SOURCE_TYPE_ACTIVE_ORDER : SOURCE_TYPE_PQC_SUBMISSION)
+                .sourceId(sourceEvent == null ? activeOrder.getId() : sourceEvent.getId())
                 .activeOrderId(activeOrder.getId())
                 .batchExecutionId(batch == null ? null : batch.getId())
                 .batchExecutionCode(batch == null ? null : batch.getBatchExecutionCode())
@@ -425,7 +437,13 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
         Map<Long, MesProWorkOrderDO> workOrders = workOrderMapper.selectBatchIds(workOrderIds).stream()
                 .collect(java.util.stream.Collectors.toMap(MesProWorkOrderDO::getId,
                         java.util.function.Function.identity(), (left, right) -> left));
-        return activeOrders.stream().map(activeOrder -> {
+        java.util.Set<Long> blockedWorkOrderIds = reviewMapper.selectBlockingByWorkOrderIds(workOrderIds).stream()
+                .map(MesProEdhrNonconformanceReviewDO::getWorkOrderId)
+                .collect(java.util.stream.Collectors.toSet());
+        return activeOrders.stream()
+                .filter(activeOrder -> activeOrder.getWorkOrderId() != null
+                        && !blockedWorkOrderIds.contains(activeOrder.getWorkOrderId()))
+                .map(activeOrder -> {
             MesProWorkOrderDO workOrder = workOrders.get(activeOrder.getWorkOrderId());
             return new MesProEdhrNonconformanceReviewActiveOrderRespVO()
                     .setId(activeOrder.getId())

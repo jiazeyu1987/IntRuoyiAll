@@ -112,8 +112,18 @@ test('actual Axios response rejection preserves timeout identity and code', asyn
   const code = ts.transpileModule(`const reject = ${rejectSource}; return reject`, {
     compilerOptions: { target: ts.ScriptTarget.ES2020 }
   }).outputText
-  const reject = new Function('useI18n', 'ElMessage', 'console', 'assertRequestContextCurrent', code)(
-    () => ({ t: (key) => key }), { error() {} }, { log() {} }, () => {})
+  const load = (relativePath, imports = {}) => {
+    const exports = {}
+    const compiled = ts.transpileModule(fs.readFileSync(path.resolve(__dirname, relativePath), 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+    }).outputText
+    Function('require', 'exports', compiled)(id => imports[id], exports)
+    return exports
+  }
+  const codes = load('../../../../config/axios/errorCode.ts')
+  const { localizeRequestError } = load('../../../../utils/errorMessage.ts', { '../config/axios/errorCode': codes })
+  const reject = new Function('useI18n', 'ElMessage', 'console', 'assertRequestContextCurrent', 'localizeRequestError', code)(
+    () => ({ t: (key) => key }), { error() {} }, { log() {} }, () => {}, localizeRequestError)
   const original = new axios.AxiosError('transport timeout', 'ECONNABORTED', { ignoreErrorMessage: true })
   await assert.rejects(reject(original), (error) => error === original &&
     axios.isAxiosError(error) && error.code === 'ECONNABORTED' && !error.response)

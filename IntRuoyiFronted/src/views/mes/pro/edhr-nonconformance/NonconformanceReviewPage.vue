@@ -10,6 +10,7 @@
       />
       <ActiveOrderSubmissionDetailPanel
         :detail="orderDetail"
+        :focus-pqc-event-id="orderDetailReview?.sourceType === SOURCE_TYPE_PQC_SUBMISSION ? orderDetailReview.sourceId : undefined"
         :loading="orderDetailLoading"
         :error="orderDetailError"
         signature-scope-type="NCR_REVIEW"
@@ -32,6 +33,11 @@
         <el-tab-pane label="全部" name="all" :disabled="disposeLoading || assigningReviewer" />
         <el-tab-pane label="进行中" name="pending" :disabled="disposeLoading || assigningReviewer" />
         <el-tab-pane v-if="reviewTabOpen" :label="reviewTabTitle" name="review" :closable="!disposeLoading && !assigningReviewer">
+          <div v-if="selectedReview" class="edhr-ncr__source-summary">
+            <span>正式来源：{{ resolveSourceTypeLabel(selectedReview.sourceType) }} #{{ selectedReview.sourceId || '未记录' }}</span>
+            <el-button link type="primary" @click="openActiveOrderDetail(selectedReview)">查看原始检验、前序签名与订单履历</el-button>
+            <span v-if="selectedReview.sourceType === SOURCE_TYPE_ACTIVE_ORDER">此评审由订单发起，未绑定单条检验事件。</span>
+          </div>
           <NonconformanceReviewWorkspace
             v-if="selectedReview"
             :review="selectedReview"
@@ -199,8 +205,8 @@
             placeholder="请描述不合格现象、发生环节及相关情况"
           />
         </el-form-item>
-        <el-form-item label="签名凭据" required>
-          <SignatureCredentialInput v-model="entryForm.signaturePassword" :disabled="createLoading" />
+        <el-form-item label-width="0" required>
+          <SignatureCredentialInput v-model="entryForm.signaturePassword" :disabled="createLoading" role="group" aria-label="电子签名" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -221,6 +227,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
@@ -229,6 +237,7 @@ import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter
 import '@/views/mes/pro/edhr-batch/record-viewport.css'
 import QaReviewerSelect from '@/views/mes/pro/edhr-nonconformance/QaReviewerSelect.vue'
 import ActiveOrderDetailLayout from '../processpool/components/ActiveOrderDetailLayout.vue'
+import { matchesPqcSourceEvent } from '../processpool/components/pqcSourceEvent'
 import ActiveOrderSubmissionDetailPanel from '../processpool/components/ActiveOrderSubmissionDetailPanel.vue'
 import { useUserStore } from '@/store/modules/user'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
@@ -314,6 +323,10 @@ const openActiveOrderDetail = async (review: EdhrNonconformanceReviewRespVO) => 
     if (!summary?.review || String(summary.review.id) !== String(review.id) ||
       String(summary.review.activeOrderId) !== String(result.activeOrderId)) {
       throw new Error('评审摘要与原周期生产证据不一致。')
+    }
+    if (review.sourceType === SOURCE_TYPE_PQC_SUBMISSION &&
+      !(result.pqcSubmissions ?? []).some((submission) => review.sourceId !== undefined && matchesPqcSourceEvent(submission, review.sourceId))) {
+      throw new Error('评审绑定的原始PQC事件不在正式订单详情中，无法定位原始检验。')
     }
     orderDetail.value = result
     orderDetailSummary.value = summary
@@ -445,8 +458,8 @@ type ReviewMaterialDisplay = { url: string; fileName?: string; fileId?: string |
 
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   const responseMessage = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
-  if (typeof responseMessage === 'string' && responseMessage.trim()) return responseMessage
-  if (error instanceof Error && error.message.trim()) return error.message
+  if (typeof responseMessage === 'string' && responseMessage.trim()) return toChineseErrorMessage(responseMessage)
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
   return fallback
 }
 
@@ -681,7 +694,7 @@ const openCreateDialog = async () => {
       ? candidates.filter((order) => order.id === entryActiveOrderId.value)
       : candidates
     if (entryActiveOrderId.value && activeOrderCandidates.value.length === 0) {
-      throw new Error('当前 PQC 放行记录关联的活跃订单不存在或已失效。')
+      throw new Error('当前活跃订单不可新建评审：订单已失效或已有待处置评审。请在不合格评审列表查看已有评审；无查看权限时请联系评审负责人。')
     }
     selectedActiveOrderId.value = entryActiveOrderId.value || activeOrderCandidates.value[0]?.id
   } catch (error) {
@@ -751,6 +764,10 @@ const submitCreateReview = async () => {
   try {
     const review = await createNonconformanceReview({
       activeOrderId: selectedActiveOrderId.value,
+      ...(route.query.sourceType === SOURCE_TYPE_PQC_SUBMISSION ? {
+        sourceType: SOURCE_TYPE_PQC_SUBMISSION,
+        sourceId: Number(route.query.sourceId)
+      } : {}),
       qaReviewerUserId: entryForm.qaReviewerUserId,
       nonconformanceReason: reason,
       signaturePassword: entryForm.signaturePassword.trim()
@@ -764,6 +781,8 @@ const submitCreateReview = async () => {
     if (autoCreate.value) {
       const query = { ...route.query }
       delete query.autoCreate
+      delete query.sourceType
+      delete query.sourceId
       delete query.activeOrderId
       message.success('不合格评审已创建，编号 ' + (review.reviewCode || '--'))
       const navigationFailure = await router.replace({ query })

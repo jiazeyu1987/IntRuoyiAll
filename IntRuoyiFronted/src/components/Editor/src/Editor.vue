@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { PropType } from 'vue'
 import { Editor, Toolbar } from '@wangeditor-next/editor-for-vue'
 import { i18nChangeLanguage, IDomEditor, IEditorConfig } from '@wangeditor-next/editor'
@@ -97,10 +98,10 @@ const editorConfig = computed((): IEditorConfig => {
             ElMessage.info(s)
             break
           case 'warning':
-            ElMessage.warning(s)
+            ElMessage.warning(toChineseErrorMessage(s))
             break
           case 'error':
-            ElMessage.error(s)
+            ElMessage.error(toChineseErrorMessage(s))
             break
           default:
             ElMessage.info(s)
@@ -137,7 +138,7 @@ const editorConfig = computed((): IEditorConfig => {
               const url = (res as any).data?.data || (res as any).data
               insertFn(url, 'image', url)
             } catch (error: any) {
-              ElMessage.error(error.msg || '图片上传失败')
+              ElMessage.error(toChineseErrorMessage(error.msg || error.message || '图片上传失败'))
               console.error('Upload error:', error)
             }
           }
@@ -163,7 +164,7 @@ const editorConfig = computed((): IEditorConfig => {
               const url = (res as any).data?.data || (res as any).data
               insertFn(url, 'mp4', url)
             } catch (error: any) {
-              ElMessage.error(error.msg || '视频上传失败')
+              ElMessage.error(toChineseErrorMessage(error.msg || error.message || '视频上传失败'))
               console.error('Upload error:', error)
             }
           }

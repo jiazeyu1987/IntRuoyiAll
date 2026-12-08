@@ -179,6 +179,12 @@ public interface MesProcessPoolActiveOrderMapper extends BaseMapperX<MesProcessP
                 .last("FOR UPDATE"));
     }
 
+    default List<MesProcessPoolActiveOrderDO> selectAllCyclesByWorkOrderIdForUpdate(Long workOrderId) {
+        return selectList(new LambdaQueryWrapperX<MesProcessPoolActiveOrderDO>()
+                .eq(MesProcessPoolActiveOrderDO::getWorkOrderId, workOrderId)
+                .orderByAsc(MesProcessPoolActiveOrderDO::getId).last("FOR UPDATE"));
+    }
+
     default List<MesProcessPoolActiveOrderDO> selectListByWorkOrderIdForUpdate(Long workOrderId) {
         if (workOrderId == null) {
             return List.of();

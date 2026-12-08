@@ -145,7 +145,7 @@ const applyGanttScaleConfig = () => {
 const getGanttOrderCode = (task: any) => {
   const workOrderCode = String(task?.workOrderCode ?? '').trim()
   if (!workOrderCode) {
-    throw new Error(`production gantt task missing workOrderCode: ${task?.id || ''}`)
+    throw new Error(`生产甘特图任务缺少工单编号：${task?.id || ''}`)
   }
   return workOrderCode
 }
@@ -262,7 +262,7 @@ const initGantt = () => {
     const startPosition = gantt.posFromDate(task.start_date)
     const endPosition = gantt.posFromDate(task.end_date)
     if (!Number.isFinite(startPosition) || !Number.isFinite(endPosition)) {
-      throw new Error(`production gantt task missing timeline position: ${task.id || ''}`)
+      throw new Error(`生产甘特图任务缺少时间位置：${task.id || ''}`)
     }
     return {
       left: Math.min(startPosition, endPosition),

@@ -74,7 +74,7 @@ export const normalizeWorkbenchQuerySpec = (query: WorkbenchQuerySpec): Workbenc
     !['contains', 'eq'].includes(filter.operator) || typeof filter.value !== 'string' || filter.value.length > 1000)) throw new Error('工作台筛选条件无效。')
   if (query.sort && (!['taskType', 'source', 'detail', 'statusLabel'].includes(query.sort.key) ||
     !['asc', 'desc'].includes(query.sort.order))) throw new Error('工作台排序无效。')
-  if (query.listFilters != null && typeof query.listFilters !== 'string') throw new Error('Invalid listFilters')
+  if (query.listFilters != null && typeof query.listFilters !== 'string') throw new Error('列表筛选条件格式无效')
   return { visibility: query.visibility, taskType: query.taskType ?? null,
     ...(query.listFilters != null ? { listFilters: query.listFilters } : {}),
     quickFilter: filter ? { ...filter, value: filter.value.trim() } : null, sort: query.sort ?? null }

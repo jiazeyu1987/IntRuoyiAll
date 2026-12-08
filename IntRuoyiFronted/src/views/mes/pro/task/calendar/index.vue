@@ -580,45 +580,60 @@
   </Dialog>
 
   <Dialog :title="shortageDialogTitle" v-model="shortageDialogVisible" width="980px">
-    <el-table :data="issueDialogVisibleRows" :stripe="true" :show-overflow-tooltip="true">
-      <el-table-column label="物料编码" min-width="160">
-        <template #default="{ row }">
-          {{ buildMaterialCodeLabel(row) }}
-        </template>
-      </el-table-column>
-      <el-table-column label="物料名称" min-width="180">
-        <template #default="{ row }">
-          {{ buildMaterialNameLabel(row) }}
-        </template>
-      </el-table-column>
-      <el-table-column label="订单总需求" width="120" align="center">
-        <template #default="{ row }">
-          {{ buildQuantityLabel(row.requiredQty) }}
-        </template>
-      </el-table-column>
-      <el-table-column label="库存数量" width="120" align="center">
-        <template #default="{ row }">
-          {{ buildQuantityLabel(row.availableQty) }}
-        </template>
-      </el-table-column>
-      <el-table-column label="缺口" width="120" align="center">
-        <template #default="{ row }">
-          {{ buildQuantityLabel(row.shortageQty) }}
-        </template>
-      </el-table-column>
-      <el-table-column
-        v-if="daySummaryDialogType === 'nightShift'"
-        label="操作"
-        width="120"
-        align="center"
-      >
-        <template #default="{ row }">
-          <el-button link type="danger" :disabled="!row.taskId" @click="cancelNightShiftTask(row)">
-            取消夜班
-          </el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+    <UnifiedListTemplate
+      v-if="shortageDialogVisible"
+      table-key="mes.pro.scheduleCalendar.shortages"
+      :rows="issueDialogVisibleRows"
+      :columns="shortageColumns"
+      :column-filter-definitions="shortageFilterDefinitions"
+      :column-saving="shortageColumnSaving"
+      v-model:sort-state="shortageSortState"
+      show-column-reset
+      @column-change="saveShortageColumns"
+      @column-reset="resetShortageColumns"
+    >
+      <template #table="{ rows, sortColumnAttrs, handleSortChange }">
+        <el-table
+          :data="rows"
+          data-user-table-column-explicit
+          data-user-table-key="mes.pro.scheduleCalendar.shortages"
+          border
+          :stripe="true"
+          :show-overflow-tooltip="true"
+          @header-dragend="handleShortageHeaderDragend"
+          @sort-change="handleSortChange"
+        >
+          <el-table-column
+            v-for="column in visibleShortageColumns"
+            :key="column.key"
+            :prop="column.key"
+            :label="column.label"
+            :width="column.width"
+            :min-width="column.minWidth"
+            :align="column.key === 'materialCode' || column.key === 'materialName' ? 'left' : 'center'"
+            v-bind="sortColumnAttrs(column.key)"
+          >
+            <template #default="{ row }">
+              <template v-if="column.key === 'materialCode'">{{ buildMaterialCodeLabel(row) }}</template>
+              <template v-else-if="column.key === 'materialName'">{{ buildMaterialNameLabel(row) }}</template>
+              <template v-else>{{ buildQuantityLabel(row[column.key]) }}</template>
+            </template>
+          </el-table-column>
+          <el-table-column
+            v-if="daySummaryDialogType === 'nightShift'"
+            label="操作"
+            width="120"
+            align="center"
+          >
+            <template #default="{ row }">
+              <el-button link type="danger" :disabled="!row.taskId" @click="cancelNightShiftTask(row)">
+                取消夜班
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </template>
+    </UnifiedListTemplate>
   </Dialog>
 
   <Dialog :title="daySummaryDialogTitle" v-model="daySummaryDialogVisible" width="1120px">
@@ -927,6 +942,9 @@ import { checkPermi } from '@/utils/permission'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
+import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
+import { useUserTableColumns } from '@/hooks/web/useUserTableColumns'
+import type { ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 import dayjs, { type Dayjs } from 'dayjs'
 import { formatDateTimeValue } from '@/utils/formatTime'
 import {
@@ -1117,6 +1135,28 @@ const calendarRecoveryState = ref<CalendarRecoveryState | null>(null)
 const shortageDialogVisible = ref(false)
 const shortageDialogTitle = ref('短缺明细')
 const shortageDialogRows = ref<ShortageDialogRow[]>([])
+const shortageSortState = ref<{ prop?: string; order?: 'ascending' | 'descending' | null }>({})
+const {
+  columns: shortageColumns,
+  visibleColumns: visibleShortageColumns,
+  saving: shortageColumnSaving,
+  saveConfig: saveShortageColumns,
+  resetConfig: resetShortageColumns,
+  handleHeaderDragend: handleShortageHeaderDragend
+} = useUserTableColumns('mes.pro.scheduleCalendar.shortages', [
+  { key: 'materialCode', label: '物料编码', width: 240, minWidth: 160, sortable: 'custom' },
+  { key: 'materialName', label: '物料名称', width: 260, minWidth: 180, sortable: 'custom' },
+  { key: 'requiredQty', label: '订单总需求', width: 140, minWidth: 120, sortable: 'custom' },
+  { key: 'availableQty', label: '库存数量', width: 130, minWidth: 120, sortable: 'custom' },
+  { key: 'shortageQty', label: '缺口', width: 130, minWidth: 120, sortable: 'custom' }
+])
+const shortageFilterDefinitions: ListColumnFilterDefinition[] = [
+  { key: 'materialCode', label: '物料编码', type: 'text' },
+  { key: 'materialName', label: '物料名称', type: 'text' },
+  { key: 'requiredQty', label: '订单总需求', type: 'numberRange' },
+  { key: 'availableQty', label: '库存数量', type: 'numberRange' },
+  { key: 'shortageQty', label: '缺口', type: 'numberRange' }
+]
 const materialDialogVisible = ref(false)
 const materialDialogTab = ref<MaterialDialogTab>('total')
 const daySummaryDialogVisible = ref(false)
@@ -1214,7 +1254,19 @@ const capacityGenerateSummaryText = computed(() => {
 })
 
 const issueDialogVisibleRows = computed(() => {
-  return shortageDialogRows.value
+  const { prop, order } = shortageSortState.value
+  if (!prop || !order) return shortageDialogRows.value
+  const key = prop as 'materialCode' | 'materialName' | 'requiredQty' | 'availableQty' | 'shortageQty'
+  const direction = order === 'ascending' ? 1 : -1
+  return [...shortageDialogRows.value].sort((left, right) => {
+    const a = left[key]
+    const b = right[key]
+    if (a == null || b == null) return a == null ? (b == null ? 0 : 1) : -1
+    const difference = key === 'materialCode' || key === 'materialName'
+      ? String(a).localeCompare(String(b), 'zh-CN', { numeric: true })
+      : Number(a) - Number(b)
+    return difference * direction
+  })
 })
 
 const isPreviewCalendarOverlayActive = computed(() => {
@@ -2204,6 +2256,7 @@ function backToTaskPage() {
 
 function openShortageDialog(title: string, rows: ShortageDialogRow[]) {
   shortageDialogTitle.value = title
+  shortageSortState.value = {}
   shortageDialogRows.value = [...rows]
   shortageDialogVisible.value = true
 }

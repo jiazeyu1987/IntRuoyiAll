@@ -11,6 +11,23 @@ import java.time.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 class MesEmployeeSignatureAuthenticationServiceTest {
+    @Test void preparationRejectsDisabledAndLockedIdentitiesBeforePromptingForCredentials() {
+        var profiles=mock(MesProcessPoolTeamEmployeeProfileMapper.class);
+        var row=new MesProcessPoolTeamEmployeeProfileDO();
+        row.setId(7L);row.setTenantId(1L);row.setEnabled(true);
+        row.setSignatureCredentialType("PASSWORD");row.setSignatureCredentialStatus("ACTIVE");
+        row.setSignatureCredentialVersion(1L);row.setSignatureCredentialGeneration("ce75d9a0-9194-4bcb-a26e-ef302b9bc956");
+        when(profiles.selectSignatureIdentityForUpdate(1L,7L)).thenReturn(row);
+        var service=new MesEmployeeSignatureAuthenticationService(profiles,mock(SignatureAuthenticationEventMapper.class),mock(PasswordEncoder.class),Clock.fixed(Instant.parse("2026-10-10T02:00:00Z"),ZoneOffset.UTC));
+        TenantContextHolder.setTenantId(1L);
+        try {
+            row.setDisabledAt(LocalDateTime.of(2026,10,9,0,0));
+            var error=assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,()->service.credentialType(7L));
+            assertEquals(cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.ESIGN_IDENTITY_DISABLED.getCode(),error.getCode());
+            row.setDisabledAt(null);row.setSignatureLockedUntil(LocalDateTime.of(2026,10,11,0,0));
+            assertEquals("IDENTITY_LOCKED",assertThrows(IllegalStateException.class,()->service.credentialType(7L)).getMessage());
+        } finally {TenantContextHolder.clear();}
+    }
     @Test void wrongPasswordCommitsANormalRejectionFactAndNeverReturnsASigner() {
         var profiles=mock(MesProcessPoolTeamEmployeeProfileMapper.class);var events=mock(SignatureAuthenticationEventMapper.class);var encoder=mock(PasswordEncoder.class);
         var row=new MesProcessPoolTeamEmployeeProfileDO();row.setId(7L);row.setTenantId(1L);row.setEnabled(true);row.setSignatureCredentialType("PASSWORD");row.setSignatureCredentialStatus("ACTIVE");row.setSignaturePasswordHash("hash");row.setSignaturePasswordUpdatedAt(LocalDateTime.of(2026,10,9,10,0));row.setSignatureCredentialVersion(1L);row.setSignatureCredentialGeneration("ce75d9a0-9194-4bcb-a26e-ef302b9bc956");

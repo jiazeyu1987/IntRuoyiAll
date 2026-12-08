@@ -144,6 +144,10 @@ export interface SchedulerWorkbenchShiftHoursSaveReqVO {
 }
 
 export interface SchedulerWorkbenchPolicySettingsVO {
+  manualReplanStartOffsetDays: number
+  manualReplanRuntimeCapacityBasis: 'PLANNED' | 'ACTUAL'
+  manualReplanPreserveManualTasks: boolean
+  manualReplanReason: string
   erpWorkOrderSyncTime: string
   nightlyReplanTime: string
   priorityRule: 'PROMISE_DATE' | 'ORDER_PRIORITY' | 'CREATED_TIME'
@@ -220,8 +224,8 @@ export const SchedulerWorkbenchApi = {
   getCapacityUnificationAudit: async (): Promise<SchedulerWorkbenchCapacityUnificationAuditVO> => {
     return await request.get({ url: '/mes/pro/scheduler-workbench/capacity-unification-audit' })
   },
-  getPolicySettings: async (): Promise<SchedulerWorkbenchPolicySettingsVO> => {
-    return await request.get({ url: '/mes/pro/scheduler-workbench/policy-settings' })
+  getPolicySettings: async (ignoreErrorMessage = false): Promise<SchedulerWorkbenchPolicySettingsVO> => {
+    return await request.get({ url: '/mes/pro/scheduler-workbench/policy-settings', ignoreErrorMessage })
   },
   savePolicySettings: async (
     data: SchedulerWorkbenchPolicySettingsVO

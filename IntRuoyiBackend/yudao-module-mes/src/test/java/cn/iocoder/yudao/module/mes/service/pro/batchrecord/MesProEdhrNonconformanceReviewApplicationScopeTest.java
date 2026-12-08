@@ -347,6 +347,71 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
     }
 
     @Test
+    void activeOrderPqcEntryRejectsEventFromAnotherOrder() {
+        when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(new MesProcessPoolActiveOrderDO()
+                .setId(8101L).setActiveStatus("ACTIVE").setWorkOrderId(3001L));
+        when(processPoolEventMapper.selectByIdForUpdate(160L)).thenReturn(new MesProProcessPoolEventDO()
+                .setId(160L).setEventType(MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION).setWorkOrderId(3001L));
+        when(pqcInspectionTaskMapper.selectBySubmittedEventId(160L)).thenReturn(new MesPqcInspectionTaskDO()
+                .setId(2600L).setSubmittedEventId(160L).setActiveOrderId(8102L).setWorkOrderId(3001L));
+        assertThrows(ServiceException.class, () -> service.create(new MesProEdhrNonconformanceReviewCreateReqVO()
+                .setActiveOrderId(8101L).setSourceType("PQC_SUBMISSION").setSourceId(160L)
+                .setSignaturePassword("create-password").setNonconformanceReason("异常")));
+        verify(reviewMapper, never()).insert(any(MesProEdhrNonconformanceReviewDO.class));
+    }
+
+    @Test
+    void activeOrderPqcEntryRejectsEventFromAnotherWorkOrder() {
+        when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(new MesProcessPoolActiveOrderDO()
+                .setId(8101L).setActiveStatus("ACTIVE").setWorkOrderId(3001L));
+        when(processPoolEventMapper.selectByIdForUpdate(160L)).thenReturn(new MesProProcessPoolEventDO()
+                .setId(160L).setEventType(MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION).setWorkOrderId(3002L));
+        when(pqcInspectionTaskMapper.selectBySubmittedEventId(160L)).thenReturn(new MesPqcInspectionTaskDO()
+                .setId(2600L).setSubmittedEventId(160L).setActiveOrderId(8101L).setWorkOrderId(3002L));
+        assertThrows(ServiceException.class, () -> service.create(new MesProEdhrNonconformanceReviewCreateReqVO()
+                .setActiveOrderId(8101L).setSourceType("PQC_SUBMISSION").setSourceId(160L)
+                .setSignaturePassword("create-password").setNonconformanceReason("异常")));
+        verify(reviewMapper, never()).insert(any(MesProEdhrNonconformanceReviewDO.class));
+    }
+
+    @Test
+    void activeOrderPqcEntryPreservesFormalEventSource() {
+        when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(new MesProcessPoolActiveOrderDO()
+                .setId(8101L).setActiveStatus("ACTIVE").setBusinessStatus("ACTIVE").setWorkOrderId(3001L));
+        when(batchExecutionOriginMapper.selectListByTraceFilter(8101L, 3001L, null, null))
+                .thenReturn(List.of());
+        lenient().when(workOrderMapper.selectByIdForUpdate(3001L)).thenReturn(
+                new MesProWorkOrderDO().setId(3001L).setCode("WO-001")
+                        .setBatchCode("BATCH-001").setTemporaryFrozen(false));
+        lenient().when(workOrderMapper.updateTemporaryFrozenByIds(List.of(3001L), true)).thenReturn(1);
+        lenient().when(reviewMapper.insert(any(MesProEdhrNonconformanceReviewDO.class))).thenAnswer(invocation -> {
+            invocation.<MesProEdhrNonconformanceReviewDO>getArgument(0).setId(1202L);
+            return 1;
+        });
+
+        when(processPoolEventMapper.selectByIdForUpdate(160L)).thenReturn(new MesProProcessPoolEventDO()
+                .setId(160L).setEventType(MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION).setWorkOrderId(3001L));
+        when(pqcInspectionTaskMapper.selectBySubmittedEventId(160L)).thenReturn(new MesPqcInspectionTaskDO()
+                .setId(2600L).setSubmittedEventId(160L).setActiveOrderId(8101L).setWorkOrderId(3001L));
+        MesProEdhrNonconformanceReviewRespVO result = service.create(
+                new MesProEdhrNonconformanceReviewCreateReqVO().setSignaturePassword("create-password").setQaReviewerUserId(21L).setActiveOrderId(8101L).setSourceType("PQC_SUBMISSION").setSourceId(160L)
+                        .setNonconformanceReason("完工前发现检验异常"));
+
+        assertEquals(1202L, result.getId());
+        assertEquals("PQC_SUBMISSION", result.getSourceType());
+        assertEquals(160L, result.getSourceId());
+        assertEquals(8101L, result.getActiveOrderId());
+        assertEquals(3001L, result.getWorkOrderId());
+        assertEquals("WO-001", result.getWorkOrderCode());
+        assertEquals("BATCH-001", result.getBatchCode());
+        assertNull(result.getBatchExecutionId());
+        verify(workOrderMapper).updateTemporaryFrozenByIds(List.of(3001L), true);
+        verifyNoInteractions(batchExecutionMapper);
+        verify(operationAuditService).recordInCallerTransaction(argThat(command ->
+                command.getMetadataJson().contains("\"activeOrderId\":8101")));
+    }
+
+    @Test
     void completedOrderWithMissingBatchStillRejectsInvalidSource() {
         when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(new MesProcessPoolActiveOrderDO()
                 .setId(8101L).setActiveStatus("ACTIVE").setBusinessStatus("COMPLETED").setWorkOrderId(3001L));
@@ -521,6 +586,23 @@ class MesProEdhrNonconformanceReviewApplicationScopeTest {
         assertEquals(8101L, candidates.get(0).getId());
         assertEquals("WO-001", candidates.get(0).getWorkOrderCode());
         assertEquals("BATCH-001", candidates.get(0).getBatchCode());
+    }
+
+    @Test
+    void activeOrderCandidatesBatchChecksAllOrdersAndExcludesBlockedWorkOrders() {
+        when(activeOrderMapper.selectActiveList()).thenReturn(List.of(
+                new MesProcessPoolActiveOrderDO().setId(8101L).setWorkOrderId(3001L),
+                new MesProcessPoolActiveOrderDO().setId(8102L).setWorkOrderId(3002L),
+                new MesProcessPoolActiveOrderDO().setId(8103L).setWorkOrderId(3001L)));
+        when(workOrderMapper.selectBatchIds(List.of(3001L, 3002L))).thenReturn(List.of());
+        when(reviewMapper.selectBlockingByWorkOrderIds(List.of(3001L, 3002L))).thenReturn(List.of(
+                MesProEdhrNonconformanceReviewDO.builder().workOrderId(3001L).build()));
+
+        var candidates = service.listActiveOrderCandidates();
+
+        assertEquals(List.of(8102L), candidates.stream().map(row -> row.getId()).toList());
+        verify(reviewMapper).selectBlockingByWorkOrderIds(List.of(3001L, 3002L));
+        verify(reviewMapper, never()).selectFirstBlockingByWorkOrderId(any());
     }
 
     @Test

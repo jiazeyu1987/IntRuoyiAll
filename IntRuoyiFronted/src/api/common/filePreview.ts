@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { localizeRequestError } from '@/utils/errorMessage'
 import request from '@/config/axios'
 import { config as axiosConfig } from '@/config/axios/config'
 import { generateUUID } from '@/utils'
@@ -190,7 +191,7 @@ export const previewOnlineFileWithWatermark = async (
       timeout: axiosConfig.request_timeout,
       responseType: 'blob'
     }
-  )
+  ).catch((error) => { throw localizeRequestError(error) })
   const watermark = decodePreviewWatermark(
     getAxiosHeader(response.headers, CONTROLLED_FILE_PREVIEW_WATERMARK_HEADER)
   )

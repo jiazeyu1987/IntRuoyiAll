@@ -2222,6 +2222,8 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { requireExactJavaLong } from '@/utils/exactJavaLong'
 import SamplingRuleEditor from '@/views/mes/qc/template/SamplingRuleEditor.vue'
 import { hasPermission } from '@/directives/permission/hasPermi'
@@ -3060,9 +3062,9 @@ const qaRegulationItemsEmptyText = computed(() =>
 
 const resolveDccProjectCodeErrorMessage = (error: unknown) => {
   if (error instanceof Error && error.message.trim()) {
-    return error.message.trim()
+    return toChineseErrorMessage(error.message.trim())
   }
-  return String(error)
+  return toChineseErrorMessage(String(error))
 }
 
 const formatDccProjectCodeOption = (project: DccProjectCodeRespVO) =>

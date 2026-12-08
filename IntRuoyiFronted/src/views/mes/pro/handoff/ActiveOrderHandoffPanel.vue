@@ -100,7 +100,9 @@
       <el-table :data="receipts" v-loading="receiptLoading">
         <el-table-column label="投递状态"><template #default="{ row }">{{ deliveryStates[row.status] }}</template></el-table-column>
         <el-table-column label="尝试次数" prop="attemptCount" />
-        <el-table-column label="失败原因" prop="lastErrorSummary" min-width="220" />
+        <el-table-column label="失败原因" prop="lastErrorSummary" min-width="220">
+          <template #default="{ row }">{{ row.lastErrorSummary ? toChineseErrorMessage(row.lastErrorSummary) : '' }}</template>
+        </el-table-column>
         <el-table-column label="发送时间（北京时间）" min-width="210">
           <template #default="{ row }">{{ formatNotificationSentAt(row.sentAt) }}</template>
         </el-table-column>
@@ -115,6 +117,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import { formatNotificationSentAt } from '@/utils/notificationTime'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'

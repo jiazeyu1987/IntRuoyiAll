@@ -62,19 +62,50 @@ for (const [prop, label, key] of [
   )
 }
 
-const defaultColumns = extractArray(page, 'productionSubmissionDefaultColumns')
-const defaultOrder = [
-  "'process'",
-  "'clearanceWorkplace'",
-  "'clearanceMaterial'",
-  "'clearanceCleaning'",
-  "'workOrder'"
-].map((needle) => indexOfRequired(defaultColumns, `key: ${needle}`))
+const managementColumns = extractArray(page, 'productionSubmissionDefaultColumns')
+const quantityColumns = [
+  ['reportQuantity', '报工数量', 'resolveSubmissionCompletionQuantity(row)'],
+  ['workOrderQuantity', '订单总量', 'formatSubmissionQuantity(row.workOrderQuantity)'],
+  ['processReportedQuantity', '总报工', 'formatSubmissionQuantity(row.processReportedQuantity)'],
+  ['reportLossQuantity', '损耗量', 'resolveSubmissionLossQuantity(row)']
+]
+const managementOrder = ['process', ...quantityColumns.map(([key]) => key), 'workOrder']
+  .map((key) => indexOfRequired(managementColumns, `key: '${key}'`))
+assert.deepEqual([...managementOrder].sort((a, b) => a - b), managementOrder)
+for (const [key, label, renderer] of quantityColumns) {
+  const column = extractColumn(page, key)
+  assert.ok(column.includes(`label="${label}"`))
+  assert.ok(column.includes(`isSubmissionColumnVisible('${key}')`))
+  assert.ok(column.includes(renderer))
+}
+for (const key of ['clearanceWorkplace', 'clearanceMaterial', 'clearanceCleaning', 'reportAllocations']) {
+  assert.ok(!managementColumns.includes(`key: '${key}'`), `${key} must be hidden in report management and its column picker.`)
+}
+const managementTemplateOrder = ['process', ...quantityColumns.map(([key]) => key), 'workOrder']
+  .map((key) => indexOfRequired(page, `prop="${key}"`))
+assert.deepEqual([...managementTemplateOrder].sort((a, b) => a - b), managementTemplateOrder)
+
+// History shows the same quantities and retains its review metadata.
+const defaultColumns = extractArray(page, 'productionReportHistoryDefaultColumns')
+const defaultOrder = ['process', ...quantityColumns.map(([key]) => key), 'workOrder']
+  .map((key) => indexOfRequired(defaultColumns, `key: '${key}'`))
 assert.deepEqual(
   [...defaultOrder].sort((a, b) => a - b),
   defaultOrder,
-  'production default columns must keep clearance columns between process and workOrder.'
+  'production history must show the same quantity order as report management.'
 )
+for (const key of ['clearanceWorkplace', 'clearanceMaterial', 'clearanceCleaning', 'reportAllocations']) {
+  assert.ok(!defaultColumns.includes(`key: '${key}'`), `${key} must be hidden in history and its column picker.`)
+}
+for (const key of ['approvedBy', 'approvedAt', 'reviewStatus', 'reviewRemark', 'operation']) {
+  assert.ok(defaultColumns.includes(`key: '${key}'`))
+}
+const pqcColumns = extractArray(page, 'pqcSubmissionDefaultColumns')
+for (const [key] of quantityColumns) {
+  assert.ok(defaultColumns.includes(`key: '${key}'`))
+  assert.ok(!pqcColumns.includes(`key: '${key}'`))
+}
+assert.match(page, /showProductionReportModule\.value \|\| showProductionReportHistoryModule\.value/)
 
 assert.match(
   page,
@@ -87,4 +118,4 @@ assert.match(
   'clearance columns must parse originalPayloadJson clearanceConfirmations and avoid defaulting missing snapshots.'
 )
 
-console.log('PASS: team leader production report shows frontline clearance confirmation columns')
+console.log('PASS: report management and history show quantities and retain review metadata')

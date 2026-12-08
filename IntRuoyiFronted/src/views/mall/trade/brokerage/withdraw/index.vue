@@ -160,7 +160,7 @@
           </div>
           <!-- 提现失败原因 -->
           <div v-if="scope.row.transferErrorMsg" class="text-xs text-red-500">
-            转账失败原因：{{ scope.row.transferErrorMsg }}
+            转账失败原因：{{ toChineseErrorMessage(scope.row.transferErrorMsg) }}
           </div>
         </template>
       </el-table-column>
@@ -216,6 +216,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { DICT_TYPE, getIntDictOptions, getStrDictOptions } from '@/utils/dict'
 import { dateFormatter, formatDate } from '@/utils/formatTime'

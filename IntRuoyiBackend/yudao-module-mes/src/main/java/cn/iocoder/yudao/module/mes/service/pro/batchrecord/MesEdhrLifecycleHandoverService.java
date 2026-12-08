@@ -89,14 +89,15 @@ public class MesEdhrLifecycleHandoverService {
         var batch = batches.selectById(task.getBatchExecutionId());
         if (batch == null || batch.getStatus() == null || Set.of(15,40,50,60).contains(batch.getStatus())) return "批次已冻结、关闭或不在可办理阶段";
         var order = workOrders.selectById(batch.getWorkOrderId());
-        if (order == null || !Objects.equals(order.getTenantId(), batch.getTenantId())
-                || !Objects.equals(order.getId(), task.getWorkOrderId())
-                || !cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum.CONFIRMED.getStatus().equals(order.getStatus())) return "生产工单已关闭或来源不一致";
+        if (!isTransferableOrder(order, batch)
+                || !Objects.equals(order.getId(), task.getWorkOrderId())) return "生产工单已关闭或来源不一致";
         var source = origins.selectListByBatchExecutionId(batch.getId());
         if (source.isEmpty() || source.stream().anyMatch(o -> o.getActiveOrderId() == null
                 || !Objects.equals(o.getTenantId(), batch.getTenantId())
                 || !Objects.equals(o.getActiveOrderId(), source.get(0).getActiveOrderId())
                 || !Objects.equals(o.getWorkOrderId(), task.getWorkOrderId()))) return "缺少一致的正式活跃订单来源";
+        var active = lifecycleActiveOrders.selectById(source.get(0).getActiveOrderId());
+        if (!isTransferableCycle(active, batch)) return "活跃订单已关闭或来源变化";
         if ("RELEASE_APPROVE".equals(task.getTaskType())) {
             var transaction = releaseTransactions.selectCurrentByBatchExecutionId(batch.getId());
             return transaction!=null && "PENDING_APPROVAL".equals(transaction.getReleaseStatus())
@@ -147,14 +148,16 @@ public class MesEdhrLifecycleHandoverService {
         }
         var batch = batches.selectByIdForUpdate(observed.getBatchExecutionId());
         if (batch != null) {
-            for (var origin : origins.selectListByBatchExecutionId(batch.getId())) {
-                var active = lifecycleActiveOrders.selectByIdForUpdate(origin.getActiveOrderId());
-                require(active!=null && "ACTIVE".equals(active.getActiveStatus())
-                        && "ACTIVE".equals(active.getBusinessStatus())
-                        && Objects.equals(active.getWorkOrderId(),batch.getWorkOrderId()),"活跃订单已关闭或来源变化");
+            var source = origins.selectListByBatchExecutionId(batch.getId());
+            if (!source.isEmpty()) {
+                var active = lifecycleActiveOrders.selectByIdForUpdate(source.get(0).getActiveOrderId());
+                require(isTransferableCycle(active, batch), "活跃订单已关闭或来源变化");
             }
         }
-        if (batch != null) workOrders.selectByIdForUpdate(batch.getWorkOrderId());
+        if (batch != null) {
+            var lockedOrder = workOrders.selectByIdForUpdate(batch.getWorkOrderId());
+            require(isTransferableOrder(lockedOrder, batch), "生产工单已冻结、关闭或来源变化");
+        }
         var task = tasks.selectByIdAndTenantForUpdate(request.id, TenantContextHolder.getRequiredTenantId());
         require(task != null, "任务不存在");
         require(batch != null && Objects.equals(task.getBatchExecutionId(), batch.getId()), "任务批次归属已变化，请刷新");
@@ -174,6 +177,26 @@ public class MesEdhrLifecycleHandoverService {
         require(tasks.updateById(update) == 1, "任务归属更新失败");
         taskService.syncRuntimeTaskEntitlement(tasks.selectById(task.getId()));
         recordTransfer(request, task);
+    }
+
+    static boolean isTransferableOrder(
+            cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO order,
+            MesProEdhrBatchExecutionDO batch) {
+        return order != null && Objects.equals(order.getId(), batch.getWorkOrderId())
+                && Objects.equals(order.getTenantId(), batch.getTenantId())
+                && order.getReleasedAt() == null && order.getReleaseDecisionId() == null
+                && !Boolean.TRUE.equals(order.getTemporaryFrozen())
+                && MesProEdhrWorkTaskServiceImpl.isRecordWorkOrderStatus(order.getStatus());
+    }
+
+    static boolean isTransferableCycle(
+            cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO active,
+            MesProEdhrBatchExecutionDO batch) {
+        return active != null && "ACTIVE".equals(active.getActiveStatus())
+                && ("ACTIVE".equals(active.getBusinessStatus()) || "COMPLETED".equals(active.getBusinessStatus()))
+                && active.getReleasedAt() == null && active.getReleaseDecisionId() == null
+                && Objects.equals(active.getTenantId(), batch.getTenantId())
+                && Objects.equals(active.getWorkOrderId(), batch.getWorkOrderId());
     }
 
     private void recordTransfer(Request request, MesProEdhrWorkTaskDO task) {

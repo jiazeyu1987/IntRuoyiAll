@@ -52,6 +52,8 @@ class MesFrontlinePqcPatrolRoundTest {
         when(dependency(MesProcessPoolActiveOrderMapper.class).selectByIdForUpdate(1L)).thenReturn(order);
         when(dependency(MesProWorkOrderMapper.class).selectById(2L)).thenReturn(MesProWorkOrderDO.builder().id(2L).productId(5L).quantity(new BigDecimal("101"))
                 .status(cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum.CONFIRMED.getStatus()).build());
+        when(dependency(MesProWorkOrderMapper.class).selectByIdForUpdate(2L)).thenAnswer(
+                call -> dependency(MesProWorkOrderMapper.class).selectById(2L));
         when(dependency(MesPqcInspectionTaskMapper.class).selectListByActiveOrderIdForUpdate(1L)).thenAnswer(call -> tasks);
         when(dependency(MesQaInspectionRegulationVersionMapper.class).selectById(anyLong()))
                 .thenReturn(MesQaInspectionRegulationVersionDO.builder().versionNo("V1").build());
@@ -59,6 +61,16 @@ class MesFrontlinePqcPatrolRoundTest {
         when(dependency(MesPqcInspectionTaskMapper.class).insert(any(MesPqcInspectionTaskDO.class))).thenAnswer(call -> {
             MesPqcInspectionTaskDO task = call.getArgument(0); task.setId(1000L + tasks.size()); tasks.add(task); return 1;
         });
+    }
+
+    @Test
+    void erpFinishedWorkOrderStillAllowsPatrolRoundForOpenActiveOrder() {
+        var workOrder = MesProWorkOrderDO.builder().id(2L).productId(5L)
+                .quantity(new BigDecimal("101")).status(2).build();
+        doReturn(workOrder).when(dependency(MesProWorkOrderMapper.class)).selectByIdForUpdate(2L);
+        when(dependency(MesProWorkOrderMapper.class).selectById(2L)).thenReturn(workOrder);
+        assertEquals(1, service.createPatrolRound(10L, 1L, 0));
+        assertEquals(2, tasks.size());
     }
 
     @Test
@@ -88,15 +100,16 @@ class MesFrontlinePqcPatrolRoundTest {
     }
 
     @Test
-    void nextPatrolUsesLastActualQuantityAcrossProcesses() {
+    void nextPatrolUsesWorkOrderQuantityAcrossProcesses() {
         var latest = MesPqcInspectionTaskDO.builder().qaProcessId(999L).actualInspectionQuantity(1).build();
         when(dependency(MesPqcInspectionTaskMapper.class).selectLatestSubmittedForWorkOrder(2L)).thenReturn(latest);
         service.createPatrolRound(10L, 1L, 0);
         assertEquals(2, tasks.size());
         tasks.forEach(task -> MesPqcInspectionItemPlan.requireSampling(task).values().forEach(rule -> {
-            assertEquals(1L, rule.totalQuantity());
-            assertEquals(1, rule.inspectionQuantity());
+            assertEquals(101L, rule.totalQuantity());
         }));
+        tasks.forEach(task -> assertEquals(Map.of("ratio", 8, "fixed", 5), MesPqcInspectionItemPlan.require(task)));
+        verify(dependency(MesPqcInspectionTaskMapper.class), never()).selectLatestSubmittedForWorkOrder(anyLong());
     }
 
     @Test

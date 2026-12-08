@@ -33,7 +33,9 @@ compiler.compileScript(page, { id: 'page' })
 assert.deepEqual(compiler.compileTemplate({ source: page.template.content, filename: 'page.vue', id: 'page' }).errors, [])
 const script = ts.transpile(page.scriptSetup.content, { target: ts.ScriptTarget.ES2022 })
 function handlerContext() {
-  const ctx = { orderDetailSequence: 0, approvalInvalidation: { syncSession: () => ({ key: 'session' }) },
+  const ctx = { SOURCE_TYPE_PQC_SUBMISSION: 'PQC_SUBMISSION',
+    matchesPqcSourceEvent: (submission, id) => [submission.submittedEventId, ...(submission.submittedEventIds ?? [])].some(eventId => eventId !== undefined && String(eventId) === String(id)),
+    orderDetailSequence: 0, approvalInvalidation: { syncSession: () => ({ key: 'session' }) },
     resolveErrorMessage: e => e.message }
   for (const field of ['orderDetailVisible', 'orderDetailLoading', 'orderDetailError', 'orderDetail', 'orderDetailReview', 'orderDetailSummary']) ctx[field] = { value: undefined }
   vm.createContext(ctx)
@@ -66,4 +68,15 @@ test('missing summary and mismatched original cycle show errors without partial 
   await ctx.openActiveOrderDetail({ id: 1 })
   assert.match(ctx.orderDetailError.value, /不一致/)
   assert.equal(ctx.orderDetail.value, undefined)
+})
+
+test('missing formally bound PQC source shows explicit error without partial detail', async () => {
+  const ctx = handlerContext()
+  ctx.getNonconformanceReviewActiveOrderDetail = async () => ({ activeOrderId: 101,
+    pqcSubmissions: [{ submittedEventId: 159, pqcTaskId: 160 }] })
+  ctx.getNonconformanceReviewSummary = async () => ({ review: { id: 1, activeOrderId: 101 } })
+  await ctx.openActiveOrderDetail({ id: 1, sourceType: 'PQC_SUBMISSION', sourceId: 160 })
+  assert.match(ctx.orderDetailError.value, /原始PQC事件/)
+  assert.equal(ctx.orderDetail.value, undefined)
+  assert.equal(ctx.orderDetailSummary.value, undefined)
 })

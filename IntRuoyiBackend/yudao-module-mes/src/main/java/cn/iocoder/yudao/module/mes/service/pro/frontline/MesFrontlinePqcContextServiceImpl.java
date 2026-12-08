@@ -106,6 +106,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FRONTLINE
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FRONTLINE_PQC_TASK_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FRONTLINE_PQC_TASK_STATUS_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FRONTLINE_SUBMIT_CONTEXT_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FRONTLINE_EXECUTION_STATE_BLOCKED;
 
 @Service
 @Validated
@@ -584,10 +585,10 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                 || roundReleaseStateService.isReleaseApplicationLockedForUpdate(activeOrderId)) {
             throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "放行申请已锁定，禁止调整检验轮次");
         }
-        if (!cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum.CONFIRMED.getStatus()
-                .equals(requireWorkOrder(order.getWorkOrderId()).getStatus())) {
-            throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, "workOrder.notConfirmed");
-        }
+        MesFrontlineExecutionStateGuard.requireOpenActiveOrder(order);
+        MesFrontlineExecutionStateGuard.requireExecutableWorkOrder(
+                workOrderMapper.selectByIdForUpdate(order.getWorkOrderId()), order.getTenantId());
+        requireWorkOrder(order.getWorkOrderId());
         return order;
     }
 
@@ -1689,9 +1690,13 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             return result;
         }
         var formalWorkOrder = workOrderMapper.selectByIdForUpdate(task.getWorkOrderId());
-        if (formalWorkOrder == null || !Objects.equals(formalWorkOrder.getTenantId(), task.getTenantId())
-                || !cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum.CONFIRMED.getStatus().equals(formalWorkOrder.getStatus())) {
-            throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, "workOrder.notConfirmed");
+        MesFrontlineExecutionStateGuard.requireExecutableWorkOrder(formalWorkOrder, task.getTenantId());
+        var activeOrder = requireActiveOrder(task.getActiveOrderId());
+        MesFrontlineExecutionStateGuard.requireOpenActiveOrder(activeOrder);
+        if (roundReleaseStateService.isReleaseApplicationLockedForUpdate(activeOrder.getId())
+                || roundReleaseStateService.findReleasedActiveOrderIdsForUpdate(List.of(activeOrder.getId()))
+                        .contains(activeOrder.getId())) {
+            throw exception(PRO_FRONTLINE_EXECUTION_STATE_BLOCKED, "放行申请已锁定或订单已放行");
         }
         if (PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus())) {
             var planUpdate = MesPqcInspectionTaskDO.builder().id(task.getId())

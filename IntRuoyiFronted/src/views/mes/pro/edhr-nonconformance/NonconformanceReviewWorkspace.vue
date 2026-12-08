@@ -2,7 +2,7 @@
   <section class="ncr-workspace" data-edhr-ncr-review-panel>
     <header class="ncr-workspace__header">
       <div>
-        <div class="ncr-workspace__eyebrow">不合格评审 · <span data-edhr-ncr-review-id>{{ review.id }}</span></div>
+        <div class="ncr-workspace__eyebrow" :data-edhr-ncr-review-id="review.id">不合格评审</div>
         <h2>{{ review.reviewCode || '未生成评审单号' }}</h2>
       </div>
       <div class="ncr-workspace__header-actions">
@@ -90,8 +90,8 @@
           </section>
           <section class="ncr-workspace__card">
             <h3>电子签名</h3>
-            <el-form-item label="签名凭据" required :error="errors.signature">
-              <SignatureCredentialInput :model-value="signature" :disabled="busy" data-edhr-ncr-signature-password @update:model-value="emit('update:signature', $event)" />
+            <el-form-item label-width="0" required :error="errors.signature">
+              <SignatureCredentialInput :model-value="signature" :disabled="busy" role="group" aria-label="电子签名" data-edhr-ncr-signature-password @update:model-value="emit('update:signature', $event)" />
             </el-form-item>
           </section>
         </el-form>

@@ -159,6 +159,94 @@ class MesLocalTestRunPreparationServiceTest {
                 .build());
   }
 
+  @Test
+  void simulateUpstreamFinishRequiresLocalTestModeAndAvailableActor() {
+    var env = mock(org.springframework.core.env.Environment.class);
+    org.springframework.test.util.ReflectionTestUtils.setField(service, "environment", env);
+    assertThrows(RuntimeException.class, () -> service.simulateUpstreamFinish("RUN", 1L, 9L));
+    verifyNoInteractions(mode);
+    when(env.acceptsProfiles(any(org.springframework.core.env.Profiles.class))).thenReturn(true);
+    doThrow(new IllegalStateException("disabled")).when(mode).requireEnabled(9L);
+    assertThrows(IllegalStateException.class, () -> service.simulateUpstreamFinish("RUN", 1L, 9L));
+    reset(mode);
+    doThrow(new IllegalStateException("account disabled")).when(get(DccProjectProductActorSupport.class)).requireReadableAccount(9L);
+    assertThrows(IllegalStateException.class, () -> service.simulateUpstreamFinish("RUN", 1L, 9L));
+  }
+
+  @Test
+  void simulateUpstreamFinishChangesOnlyOwnUpstreamOrder() {
+    var result = tx.execute(s -> service.prepare(input("FINISH_RUN"), 9L));
+    var row = result.orders().get(0);
+    jdbc.update("UPDATE mes_local_test_run_manifest SET creator='9' WHERE work_order_id=?", row.workOrderId());
+    var env = mock(org.springframework.core.env.Environment.class);
+    when(env.acceptsProfiles(any(org.springframework.core.env.Profiles.class))).thenReturn(true);
+    org.springframework.test.util.ReflectionTestUtils.setField(service, "environment", env);
+    var beforeOther = orders.selectById(result.orders().get(1).workOrderId());
+    var beforeOrder = orders.selectById(row.workOrderId());
+    var inputTables = List.of("mes_pro_work_order_bom", "mes_kingdee_production_material_list",
+        "erp_kingdee_production_pick_list", "erp_kingdee_production_pick_list_item",
+        "erp_kingdee_production_replenishment_list", "erp_kingdee_production_replenishment_list_item");
+    var beforeInputs = new LinkedHashMap<String, List<Map<String, Object>>>();
+    for (var table : inputTables) beforeInputs.put(table, jdbc.queryForList("SELECT * FROM " + table + " ORDER BY id"));
+    tx.executeWithoutResult(s -> service.simulateUpstreamFinish("FINISH_RUN", row.workOrderId(), 9L));
+    assertEquals(2, orders.selectById(row.workOrderId()).getStatus());
+    assertNotNull(orders.selectById(row.workOrderId()).getFinishDate());
+    assertEquals(beforeOther.getStatus(), orders.selectById(beforeOther.getId()).getStatus());
+    var afterOrder = orders.selectById(row.workOrderId());
+    assertEquals(beforeOrder.getQuantityProduced(), afterOrder.getQuantityProduced());
+    assertEquals(beforeOrder.getQuantityChanged(), afterOrder.getQuantityChanged());
+    assertEquals(beforeOrder.getQuantityScheduled(), afterOrder.getQuantityScheduled());
+    for (var table : inputTables)
+      assertEquals(beforeInputs.get(table), jdbc.queryForList("SELECT * FROM " + table + " ORDER BY id"));
+    assertThrows(RuntimeException.class, () -> tx.executeWithoutResult(s ->
+        service.simulateUpstreamFinish("FINISH_RUN", row.workOrderId(), 9L)));
+  }
+
+  @Test
+  void simulateUpstreamFinishRejectsWrongRunCreatorAndTenant() {
+    var result = tx.execute(s -> service.prepare(input("GUARD_RUN"), 9L));
+    var id = result.orders().get(0).workOrderId();
+    var env = mock(org.springframework.core.env.Environment.class);
+    when(env.acceptsProfiles(any(org.springframework.core.env.Profiles.class))).thenReturn(true);
+    org.springframework.test.util.ReflectionTestUtils.setField(service, "environment", env);
+    jdbc.update("UPDATE mes_local_test_run_manifest SET creator='10' WHERE work_order_id=?", id);
+    assertThrows(RuntimeException.class, () -> tx.executeWithoutResult(s -> service.simulateUpstreamFinish("GUARD_RUN", id, 9L)));
+    jdbc.update("UPDATE mes_local_test_run_manifest SET creator='9' WHERE work_order_id=?", id);
+    assertThrows(RuntimeException.class, () -> tx.executeWithoutResult(s -> service.simulateUpstreamFinish("OTHER_RUN", id, 9L)));
+    jdbc.update("INSERT INTO system_tenant(id) VALUES(2)");
+    TenantContextHolder.setTenantId(2L);
+    assertThrows(RuntimeException.class, () -> tx.executeWithoutResult(s -> service.simulateUpstreamFinish("GUARD_RUN", id, 9L)));
+    TenantContextHolder.setTenantId(1L);
+    jdbc.update("UPDATE mes_local_test_run_manifest SET input_hash='TAMPERED' WHERE work_order_id=?", id);
+    assertThrows(RuntimeException.class, () -> tx.executeWithoutResult(s -> service.simulateUpstreamFinish("GUARD_RUN", id, 9L)));
+    assertEquals(1, orders.selectById(id).getStatus());
+  }
+
+  @Test
+  void explicitVoidInputReusesManifestGuardAndSharedStatusApplication() {
+    var result=tx.execute(s -> service.prepare(input("VOID_RUN"),9L));
+    var id=result.orders().get(0).workOrderId();
+    jdbc.update("UPDATE mes_local_test_run_manifest SET creator='9' WHERE work_order_id=?",id);
+    var env=mock(org.springframework.core.env.Environment.class);
+    when(env.acceptsProfiles(any(org.springframework.core.env.Profiles.class))).thenReturn(true);
+    org.springframework.test.util.ReflectionTestUtils.setField(service,"environment",env);
+    org.springframework.test.util.ReflectionTestUtils.setField(service,"upstreamCycles",
+        mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper.class));
+    var domain=mock(cn.iocoder.yudao.module.mes.service.pro.workorder.MesProWorkOrderService.class);
+    org.springframework.test.util.ReflectionTestUtils.setField(service,"upstreamStatusApplication",
+        new cn.iocoder.yudao.module.mes.service.pro.workorder.sync.MesUpstreamWorkOrderStatusApplication(domain));
+    org.springframework.test.util.ReflectionTestUtils.setField(service,"upstreamAudit",
+        mock(cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService.class));
+    assertThrows(RuntimeException.class,()->tx.executeWithoutResult(s -> service.simulateUpstreamVoid("OTHER",id,9L)));
+    verifyNoInteractions(domain);
+    jdbc.update("UPDATE mes_pro_work_order SET status=2 WHERE id=?",id);
+    tx.executeWithoutResult(s -> service.simulateUpstreamVoid("VOID_RUN",id,9L));
+    verify(domain).cancelWorkOrderFromErp(id);
+    doThrow(new IllegalStateException("released")).when(domain).cancelWorkOrderFromErp(id);
+    assertThrows(IllegalStateException.class,()->tx.executeWithoutResult(s -> service.simulateUpstreamVoid("VOID_RUN",id,9L)));
+    assertEquals(2,orders.selectById(id).getStatus());
+  }
+
   @AfterEach
   void clear() {
     TenantContextHolder.clear();

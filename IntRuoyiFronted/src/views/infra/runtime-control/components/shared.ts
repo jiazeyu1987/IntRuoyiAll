@@ -1,3 +1,4 @@
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { formatDate } from '@/utils/formatTime'
 import type { RuntimeControlDateTime } from '@/api/infra/runtimeControl'
 
@@ -51,9 +52,9 @@ export const opsTagType = (status?: string): OpsTagType => {
 
 export const environmentText = (environment?: string) => {
   const textMap: Record<string, string> = {
-    local: 'Local',
-    test: 'Test',
-    prod: 'Production',
+    local: '本地环境',
+    test: '测试环境',
+    prod: '生产环境',
     backup: '审查服'
   }
   return environment ? textMap[environment] || environment : '-'
@@ -75,7 +76,7 @@ export const actionText = (action?: string) => {
 }
 
 export const joinReasons = (reasons?: string[]) => {
-  return reasons && reasons.length > 0 ? reasons.join('；') : '-'
+  return reasons && reasons.length > 0 ? reasons.map((reason) => reason ? toChineseErrorMessage(reason) : '').join('；') : '-'
 }
 
 export const bytesText = (value?: number) => {

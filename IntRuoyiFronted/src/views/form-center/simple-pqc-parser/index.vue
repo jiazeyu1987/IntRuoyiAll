@@ -521,6 +521,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import SamplingRuleEditor from '@/views/mes/qc/template/SamplingRuleEditor.vue'
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
@@ -685,7 +686,7 @@ async function run(action: () => Promise<void>, text = '正在处理，请稍候
   try {
     await action()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
+    error.value = toChineseErrorMessage(e instanceof Error ? e.message : String(e))
     message.error(error.value)
   } finally {
     busy.value = false
@@ -709,7 +710,7 @@ async function searchProjects(keyword = '') {
         ? [selected, ...candidates]
         : candidates
   } catch (e) {
-    if (query === projectQuery) error.value = `项目列表加载失败：${String(e)}`
+    if (query === projectQuery) error.value = `项目列表加载失败：${toChineseErrorMessage(e instanceof Error ? e.message : String(e))}`
   } finally {
     if (query === projectQuery) projectLoading.value = false
   }
@@ -1013,7 +1014,7 @@ function saveLocal() {
     markSaved(time)
     message.success('草稿已保存在当前浏览器')
   } catch (cause) {
-    error.value = `${published.value ? '发布已成功，但本地结果保存失败' : '草稿保存失败'}：${String(cause)}`
+    error.value = `${published.value ? '发布已成功，但本地结果保存失败' : '草稿保存失败'}：${toChineseErrorMessage(cause instanceof Error ? cause.message : String(cause))}`
     message.error(error.value)
   }
 }

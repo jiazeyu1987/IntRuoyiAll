@@ -68,6 +68,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { useTagsViewStore } from '@/store/modules/tagsView'
 import { CommonStatusEnum } from '@/utils/constants'
 import * as WorkflowApi from '@/api/ai/workflow'
@@ -184,7 +185,7 @@ const handleSave = async () => {
     await router.push({ name: 'AiWorkflow' })
   } catch (error: any) {
     console.error('保存失败:', error)
-    message.warning(error.message || '请完善所有步骤的必填信息')
+    message.warning(toChineseErrorMessage(error.message || '请完善所有步骤的必填信息'))
   }
 }
 

@@ -227,6 +227,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { checkPermi } from '@/utils/permission'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
@@ -344,8 +346,8 @@ const queryParams = reactive({
 
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   const message = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
-  if (typeof message === 'string' && message.trim()) return message
-  if (error instanceof Error && error.message.trim()) return error.message
+  if (typeof message === 'string' && message.trim()) return toChineseErrorMessage(message)
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
   return fallback
 }
 

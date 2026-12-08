@@ -594,6 +594,7 @@ export interface TeamLeaderActiveOrderLossDetail {
   quantity: number | string
 }
 export interface TeamLeaderActiveOrderSubmissionDetailRespVO {
+  reviewStatus?: string
   lossDetails?: TeamLeaderActiveOrderLossDetail[]
   eventId: number
   originalBusinessIdentityJson?: string
@@ -823,6 +824,7 @@ export interface ActiveOrderDossierFileDeleteReqVO extends ActiveOrderDossierFil
 }
 
 export interface TeamLeaderActiveOrderRespVO {
+  temporaryFrozen?: boolean
   leaderUserId: number | string
   readBlocked?: boolean
   readBlockReason?: string

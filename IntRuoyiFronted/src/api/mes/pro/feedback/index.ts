@@ -258,6 +258,7 @@ export interface FrontlineDeviceRouteProcessVO {
   workstationCode?: string
   workstationName?: string
   submittedQuantity: number
+  totalLossQuantity: number
   outputSubmittedQuantities: Record<string, number>
   targetQuantity?: number
   lossCoefficient?: number

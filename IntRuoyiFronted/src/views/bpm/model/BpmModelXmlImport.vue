@@ -16,6 +16,7 @@
   </Dialog>
 </template>
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { ref, watch } from 'vue'
 import * as ModelApi from '@/api/bpm/model'
 import { checkPermi } from '@/utils/permission'
@@ -36,7 +37,7 @@ const open = async (id: string | number) => {
     if (token !== sequence || !visible.value) return
     if (!actual || String(actual.id) !== String(id) || Number(actual.type) !== 10) throw new Error('当前 BPMN 模型身份不匹配')
     model.value = actual
-  } catch (cause) { if (token === sequence) error.value = cause instanceof Error ? cause.message : String(cause) }
+  } catch (cause) { if (token === sequence) error.value = toChineseErrorMessage(cause instanceof Error ? cause.message : String(cause)) }
   finally { if (token === sequence) loading.value = false }
 }
 const selectFile = async (event: Event) => {
@@ -51,7 +52,7 @@ const selectFile = async (event: Event) => {
     const ids = Array.from(doc.getElementsByTagNameNS('http://www.omg.org/spec/BPMN/20100524/MODEL', 'process')).map(p => p.getAttribute('id') || '')
     buildBpmnImport(model.value!, model.value!, contents, ids)
     xml.value = contents; fileName.value = file.name
-  } catch (cause) { if (token === sequence) error.value = cause instanceof Error ? cause.message : String(cause) }
+  } catch (cause) { if (token === sequence) error.value = toChineseErrorMessage(cause instanceof Error ? cause.message : String(cause)) }
 }
 const save = async () => {
   if (loading.value || !model.value || !xml.value) return
@@ -68,7 +69,7 @@ const save = async () => {
     if (token !== sequence || !visible.value) return
     message.success('流程图已保存，请在模型列表单独发布')
     visible.value = false; emit('saved')
-  } catch (cause) { if (token === sequence) error.value = cause instanceof Error ? cause.message : String(cause) }
+  } catch (cause) { if (token === sequence) error.value = toChineseErrorMessage(cause instanceof Error ? cause.message : String(cause)) }
   finally { if (token === sequence) loading.value = false }
 }
 defineExpose({ open })

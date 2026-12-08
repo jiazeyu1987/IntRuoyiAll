@@ -253,7 +253,16 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
         String payloadHash = buildCreatePayloadHash(reqVO);
 
         gxpAuditService.acquireLedgerLock();
-        var receiver = administratorService.requireReceiver(reqVO.getReceiverId());
+        cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesDeviationAdministratorRespVO receiver;
+        try {
+            receiver = administratorService.requireReceiver(reqVO.getReceiverId());
+        } catch (cn.iocoder.yudao.framework.common.exception.ServiceException ex) {
+            if (byWorkOrder && ex.getCode().equals(MesProEdhrWorkTaskErrorCodeConstants.PRO_EDHR_DEVIATION_ADMINISTRATOR_REQUIRED.getCode())) {
+                throw new cn.iocoder.yudao.framework.common.exception.ServiceException(ex.getCode(),
+                        "独立发起偏差由当前账号接收。当前账号不具备有效偏差管理员资格，请联系租户管理员核查账号、角色、查询与处理及工作任务查询权限和租户套餐授权，或使用具备资格的账号登录");
+            }
+            throw ex;
+        }
         if (createRequestMapper.reserveOrLock(tenantId, idempotencyKey, payloadHash) < 0) {
             throw new IllegalStateException("EDHR_DEVIATION_IDEMPOTENCY_RESERVATION_FAILED");
         }
@@ -448,7 +457,7 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
             MesProEdhrDeviationRespVO response, MesProEdhrBatchExecutionDO batch, Predicate<Long> hasPendingReview) {
         response.setCanTransferToNcr(false);
         if (!STATUS_OPEN.equals(deviation.getStatus()) || !LEVEL_CRITICAL.equals(deviation.getLevel())) {
-            return response.setTransferToNcrBlockedReason("仅未关闭的关键偏差可以转不合格审批");
+            return response.setTransferToNcrBlockedReason(!STATUS_OPEN.equals(deviation.getStatus()) ? "偏差已关闭" : "普通偏差不转审");
         }
         if (deviation.getBatchExecutionId() == null && deviation.getActiveOrderId() != null) {
             var order = activeOrderMapper.selectById(deviation.getActiveOrderId());

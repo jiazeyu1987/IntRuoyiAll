@@ -461,13 +461,33 @@ public class MesProWorkOrderServiceImpl implements MesProWorkOrderService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void cancelWorkOrder(Long id) {
+        cancelWorkOrderInternal(id, false);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void cancelWorkOrderFromErp(Long id) {
+        cancelWorkOrderInternal(id, true);
+    }
+
+    private void cancelWorkOrderInternal(Long id, boolean erpVoided) {
         // Same first lock as frontline submission and the nested handoff audit.
         gxpAuditService.acquireLedgerLock();
         // 1. 校验存在 + 只有已确认状态才能取消
-        var cycles = activeOrderMapper.selectListByWorkOrderIdForUpdate(id);
+        var cycles = erpVoided ? activeOrderMapper.selectAllCyclesByWorkOrderIdForUpdate(id)
+                : activeOrderMapper.selectListByWorkOrderIdForUpdate(id);
         MesProWorkOrderDO workOrder = workOrderMapper.selectByIdForUpdate(id);
         if (workOrder == null) throw exception(PRO_WORK_ORDER_NOT_EXISTS);
-        if (ObjUtil.notEqual(workOrder.getStatus(), MesProWorkOrderStatusEnum.CONFIRMED.getStatus())) {
+        if (erpVoided && Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.CANCELED.getStatus())) return;
+        if (ObjUtil.notEqual(workOrder.getStatus(), MesProWorkOrderStatusEnum.CONFIRMED.getStatus())
+                && !(erpVoided && (Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.FINISHED.getStatus())
+                || Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.PREPARE.getStatus())))) {
+            throw exception(PRO_WORK_ORDER_NOT_CONFIRMED);
+        }
+        if (erpVoided && (workOrder.getReleasedAt() != null || workOrder.getReleaseDecisionId() != null
+                || cycles.stream().anyMatch(cycle -> "COMPLETED".equals(cycle.getBusinessStatus())
+                || "RELEASED".equals(cycle.getBusinessStatus())
+                || cycle.getReleaseDecisionId() != null || cycle.getReleasedAt() != null))) {
             throw exception(PRO_WORK_ORDER_NOT_CONFIRMED);
         }
         for (var cycle : cycles) {

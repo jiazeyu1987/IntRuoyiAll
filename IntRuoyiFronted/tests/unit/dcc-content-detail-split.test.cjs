@@ -19,7 +19,10 @@ const declaration = name => {
 const helpers = {}
 vm.runInNewContext(ts.transpileModule(read('view/presentation.ts'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS }
-}).outputText, { exports: helpers, URLSearchParams, String })
+}).outputText, { exports: helpers, URLSearchParams, String, require: id => {
+  assert.equal(id, '@/utils/errorMessage')
+  return require('../helpers/load-chinese-errors.cjs')()
+} })
 const display = {}
 vm.runInNewContext(ts.transpileModule(read('shared/version-display.ts'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS }

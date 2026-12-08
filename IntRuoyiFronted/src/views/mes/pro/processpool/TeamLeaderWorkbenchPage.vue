@@ -802,6 +802,46 @@
             <template #default="{ row }">{{ row.processName || row.processCode || '--' }}</template>
           </el-table-column>
           <el-table-column
+            v-if="isSubmissionColumnVisible('reportQuantity')"
+            label="报工数量"
+            prop="reportQuantity"
+            align="center"
+            :width="getSubmissionColumnWidthString('reportQuantity')"
+            :min-width="getSubmissionColumnMinWidthString('reportQuantity', 110)"
+          >
+            <template #default="{ row }">{{ resolveSubmissionCompletionQuantity(row) }}</template>
+          </el-table-column>
+          <el-table-column
+            v-if="isSubmissionColumnVisible('workOrderQuantity')"
+            label="订单总量"
+            prop="workOrderQuantity"
+            align="center"
+            :width="getSubmissionColumnWidthString('workOrderQuantity')"
+            :min-width="getSubmissionColumnMinWidthString('workOrderQuantity', 110)"
+          >
+            <template #default="{ row }">{{ formatSubmissionQuantity(row.workOrderQuantity) }}</template>
+          </el-table-column>
+          <el-table-column
+            v-if="isSubmissionColumnVisible('processReportedQuantity')"
+            label="总报工"
+            prop="processReportedQuantity"
+            align="center"
+            :width="getSubmissionColumnWidthString('processReportedQuantity')"
+            :min-width="getSubmissionColumnMinWidthString('processReportedQuantity', 110)"
+          >
+            <template #default="{ row }">{{ formatSubmissionQuantity(row.processReportedQuantity) }}</template>
+          </el-table-column>
+          <el-table-column
+            v-if="isSubmissionColumnVisible('reportLossQuantity')"
+            label="损耗量"
+            prop="reportLossQuantity"
+            align="center"
+            :width="getSubmissionColumnWidthString('reportLossQuantity')"
+            :min-width="getSubmissionColumnMinWidthString('reportLossQuantity', 110)"
+          >
+            <template #default="{ row }">{{ resolveSubmissionLossQuantity(row) }}</template>
+          </el-table-column>
+          <el-table-column
             v-if="isSubmissionColumnVisible('clearanceWorkplace')"
             label="清场"
             prop="clearanceWorkplace"
@@ -848,6 +888,8 @@
               <span
                 data-team-leader-submission-work-order-code
                 :data-pqc-leader-work-order="activeLeaderTab === 'PQC' ? '' : undefined"
+                :class="{ 'team-leader-workbench__frozen-work-order-code': isSubmissionOrderFrozen(row) }"
+                :title="isSubmissionOrderFrozen(row) ? (row.nonconformanceReviewPending ? '该订单正在不合格评审中' : '该订单已冻结') : undefined"
               >
                 <WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" v-if="row.workOrderCode" /><span v-else>{{ row.workOrderName || '--' }}</span>
               </span>
@@ -1735,10 +1777,10 @@
               <div class="team-leader-workbench__active-order-code-cell">
                 <span
                   data-team-leader-active-order-work-order-code
-                  :title="row.abnormal ? `${row.workOrderCode}\n${row.abnormalReason}` : row.workOrderCode"
-                  :class="{ 'team-leader-workbench__abnormal-work-order-id': row.abnormal }"
+                  :title="[row.workOrderCode, isActiveOrderFrozen(row) ? '该订单已冻结' : undefined, row.abnormal ? row.abnormalReason : undefined].filter(Boolean).join('\n')"
+                  :class="{ 'team-leader-workbench__abnormal-work-order-id': row.abnormal || isActiveOrderFrozen(row) }"
                 >
-                  <el-link v-if="checkPermi(['mes:pro-process-pool-team-leader:query'])" type="primary" :style="row.abnormal ? { color: 'inherit' } : undefined" @click.stop="activeOrderWorkOrderDialogRef?.open(row.id)">{{ row.workOrderCode }}</el-link><span v-else>{{ row.workOrderCode }}</span>
+                  <el-link v-if="checkPermi(['mes:pro-process-pool-team-leader:query'])" type="primary" :style="row.abnormal || isActiveOrderFrozen(row) ? { color: 'inherit' } : undefined" @click.stop="activeOrderWorkOrderDialogRef?.open(row.id)">{{ row.workOrderCode }}</el-link><span v-else>{{ row.workOrderCode }}</span>
                 </span>
               </div>
             </template>
@@ -4112,6 +4154,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { requireExactJavaLong } from '@/utils/exactJavaLong'
 import { parseExactIntegerJson } from '@/utils/exactIntegerJson'
 import { isSystemPasswordStrong, SYSTEM_PASSWORD_MESSAGE } from '@/views/system/user/systemPasswordPolicy'
@@ -4785,15 +4829,22 @@ const productionSubmissionDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'submittedAt', label: '提交时间', minWidth: 160 },
   { key: 'employeeUser', label: '员工', minWidth: 140 },
   { key: 'process', label: '工序', minWidth: 150 },
-  { key: 'clearanceWorkplace', label: '清场', minWidth: 90 },
-  { key: 'clearanceMaterial', label: '物料', minWidth: 90 },
-  { key: 'clearanceCleaning', label: '清洁', minWidth: 90 },
+  { key: 'reportQuantity', label: '报工数量', minWidth: 110 },
+  { key: 'workOrderQuantity', label: '订单总量', minWidth: 110 },
+  { key: 'processReportedQuantity', label: '总报工', minWidth: 110 },
+  { key: 'reportLossQuantity', label: '损耗量', minWidth: 110 },
   { key: 'workOrder', label: '生产工单', minWidth: 160 },
-  { key: 'reportAllocations', label: '分配订单', minWidth: 240 },
   { key: 'operation', label: '操作', width: 190, hideable: false, business: false }
 ]
 const productionReportHistoryDefaultColumns: UserTableColumnDefinition[] = [
-  ...productionSubmissionDefaultColumns.filter((column) => column.key !== 'operation'),
+  { key: 'submittedAt', label: '提交时间', minWidth: 160 },
+  { key: 'employeeUser', label: '员工', minWidth: 140 },
+  { key: 'process', label: '工序', minWidth: 150 },
+  { key: 'reportQuantity', label: '报工数量', minWidth: 110 },
+  { key: 'workOrderQuantity', label: '订单总量', minWidth: 110 },
+  { key: 'processReportedQuantity', label: '总报工', minWidth: 110 },
+  { key: 'reportLossQuantity', label: '损耗量', minWidth: 110 },
+  { key: 'workOrder', label: '生产工单', minWidth: 160 },
   { key: 'approvedBy', label: '处理人', minWidth: 140 },
   { key: 'approvedAt', label: '处理时间', minWidth: 160 },
   { key: 'reviewStatus', label: '处理结果', minWidth: 120 },
@@ -5064,6 +5115,12 @@ const canReviewSubmission = (row: ProcessPoolTimelineEventVO) =>
 
 const canOpenPqcSubmissionNonconformanceReview = (row: ProcessPoolTimelineEventVO) =>
   canReviewSubmission(row) && Boolean(row.activeOrderId)
+
+const isSubmissionOrderFrozen = (row: ProcessPoolTimelineEventVO) =>
+  row.nonconformanceReviewPending === true || (isProductionLeader.value && row.temporaryFrozen === true)
+
+const isActiveOrderFrozen = (row: TeamLeaderActiveOrderRespVO) =>
+  row.temporaryFrozen === true || Boolean(row.pendingNonconformanceReviews?.length)
 
 const requiresOwnProductionReturnCorrection = (row: ProcessPoolTimelineEventVO) => {
   if (!isProductionLeader.value || row.submissionReviewStatus !== 'REJECTED') return false
@@ -5737,8 +5794,8 @@ const abnormalRules = {
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   const responseMessage =
     (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
-  if (typeof responseMessage === 'string' && responseMessage.trim()) return responseMessage
-  if (error instanceof Error && error.message.trim()) return error.message
+  if (typeof responseMessage === 'string' && responseMessage.trim()) return toChineseErrorMessage(responseMessage)
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
   return fallback
 }
 
@@ -8588,9 +8645,12 @@ const formatPqcSnapshotStandard = (detail: PqcItemSnapshotDetail) => {
   const lower = detail.standardLowerLimit
   const upper = detail.standardUpperLimit
   const unit = detail.standardUnit || ''
-  const range =
-    lower !== undefined || upper !== undefined ? `${lower ?? '--'} ~ ${upper ?? '--'}${unit}` : ''
-  return [detail.standardText, range].filter(Boolean).join('；') || '未配置'
+  const hasLower = lower !== undefined && lower !== null && String(lower).trim() !== ''
+  const hasUpper = upper !== undefined && upper !== null && String(upper).trim() !== ''
+  const range = hasLower && hasUpper
+    ? `${lower} ~ ${upper}${unit}`
+    : hasLower ? `≥ ${lower}${unit}` : hasUpper ? `≤ ${upper}${unit}` : ''
+  return [detail.standardText, range].filter(Boolean).join('；') || '无'
 }
 
 const resolvePqcInspectionTypeText = (value: unknown) => {
@@ -8913,7 +8973,9 @@ const openPqcSubmissionNonconformanceReview = (row: ProcessPoolTimelineEventVO) 
   }
   const query: Record<string, string> = {
     activeOrderId: String(row.activeOrderId),
-    autoCreate: '1'
+    autoCreate: '1',
+    sourceType: 'PQC_SUBMISSION',
+    sourceId: String(row.id)
   }
   router.push({
     name: 'MesProFeedbackEdhrNonconformanceReview',
@@ -10036,17 +10098,42 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
     request = freezeActiveOrderReleaseRequest(row)
     frozenSourceKey = rowSourceKey()
     await ElMessageBox.confirm(
-      h('div', [
-        h('p', [
-          '工单号：',
+      h('div', { class: 'active-order-completion' }, [
+        h('div', { class: 'active-order-completion__order' }, [
+          h('span', '工单号'),
           h('strong', { 'data-team-leader-release-confirm-work-order': '' }, row.workOrderCode)
         ]),
-        ...(confirmIncompleteProgress ? [h('p', { class: 'text-warning', 'data-team-leader-incomplete-progress-confirm': '' },
-          `当前尚未达到双100%：生产进度 ${formatActiveOrderProgressPercent(row.productionProgressPercent)}，检验进度 ${formatActiveOrderProgressPercent(row.inspectionProgressPercent)}。确认按当前实际完成数量完工吗？`)] : []),
-        h('p', '系统将以活跃工单明细保存生产、检验、用料和签名记录，完成订单后提交生产放行申请并生成一个PQC待办。无需逐工序绑定批记录模板。')
+        h('div', { class: 'active-order-completion__progress' }, [
+          { label: '生产进度', value: row.productionProgressPercent },
+          { label: '检验进度', value: row.inspectionProgressPercent }
+        ].map(({ label, value }) => h('div', {
+          class: ['active-order-completion__metric', isActiveOrderProgressComplete(value) ? 'is-complete' : 'is-incomplete']
+        }, [
+          h('div', { class: 'active-order-completion__label' }, label),
+          h('strong', { class: 'active-order-completion__value' }, formatActiveOrderProgressPercent(value)),
+          h('div', { class: 'active-order-completion__track', 'aria-hidden': 'true' }, [
+            ...(Number.isFinite(Number(value)) && value !== undefined && value !== null && String(value).trim() !== '' ? [h('span', {
+              class: 'active-order-completion__fill',
+              style: { width: `${Math.max(0, Math.min(100, Number(value)))}%` }
+            })] : [])
+          ])
+        ]))),
+        ...(confirmIncompleteProgress ? [h('div', { class: 'active-order-completion__warning', 'data-team-leader-incomplete-progress-confirm': '' }, [
+          h('span', { class: 'active-order-completion__warning-icon', 'aria-hidden': 'true' }, '!'),
+          h('div', [
+            h('strong', '当前尚未达到双 100%'),
+            h('div', '确认按当前实际完成数量完工吗？')
+          ])
+        ])] : []),
+        h('h3', { class: 'active-order-completion__heading' }, '完工后系统将'),
+        h('ul', { class: 'active-order-completion__effects' }, [
+          h('li', '以活跃工单明细保存生产、检验、用料和签名记录'),
+          h('li', '完成订单，提交生产放行申请，并生成 1 个 PQC 待办')
+        ]),
+        h('p', { class: 'active-order-completion__note' }, 'ⓘ 无需逐工序绑定批记录模板。')
       ]),
-      confirmIncompleteProgress ? '未达到双100%，确认完工' : '提交生产放行申请',
-      { type: 'warning', confirmButtonText: confirmIncompleteProgress ? '确认完工' : '申请放行', cancelButtonText: '取消' }
+      confirmIncompleteProgress ? '确认完工' : '提交生产放行申请',
+      { type: 'warning', customClass: 'active-order-completion-confirm', confirmButtonText: confirmIncompleteProgress ? '确认完工' : '申请放行', cancelButtonText: '取消' }
     )
   } catch (confirmationAction) {
     if (!isCurrent()) return
@@ -10886,6 +10973,34 @@ const listColumnFilterDefinitions2 = computed<ListColumnFilterDefinition[]>(() =
 
 
 const listColumnFilterDefinitions3 = computed<ListColumnFilterDefinition[]>(() => [
+  ...(showProductionReportModule.value || showProductionReportHistoryModule.value
+    ? ([
+        {
+          key: 'reportQuantity',
+          label: '报工数量',
+          type: 'numberRange',
+          getValue: (row) => row.outputQuantity
+        },
+        {
+          key: 'workOrderQuantity',
+          label: '订单总量',
+          type: 'numberRange',
+          getValue: (row) => row.workOrderQuantity
+        },
+        {
+          key: 'processReportedQuantity',
+          label: '总报工',
+          type: 'numberRange',
+          getValue: (row) => row.processReportedQuantity
+        },
+        {
+          key: 'reportLossQuantity',
+          label: '损耗量',
+          type: 'numberRange',
+          getValue: (row) => row.lossQuantity
+        }
+      ] satisfies ListColumnFilterDefinition[])
+    : []),
   {
     key: 'employeeUser',
     label: employeeColumnLabel.value,
@@ -11192,6 +11307,14 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
 .team-leader-workbench__abnormal-work-order-id {
   color: var(--el-color-danger);
   font-weight: 600;
+}
+
+.team-leader-workbench__frozen-work-order-code {
+  color: var(--el-color-danger);
+}
+
+.team-leader-workbench__frozen-work-order-code :deep(.work-order-code-link) {
+  color: inherit;
 }
 
 .team-leader-workbench__personnel-actions {

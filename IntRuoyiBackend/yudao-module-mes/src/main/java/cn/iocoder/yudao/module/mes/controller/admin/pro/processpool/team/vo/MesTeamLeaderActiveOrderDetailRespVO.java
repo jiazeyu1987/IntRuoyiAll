@@ -138,6 +138,7 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private BigDecimal submittedQuantity;
         /** 正式事件原始生产量，跨单分配前，一次事件仅计算一次。 */
         private BigDecimal originalOutputQuantity;
+        private String reviewStatus;
         private BigDecimal currentOutputQuantity;
         private BigDecimal currentLossQuantity;
         /** 正式事件原始损耗量，非物料明细推算或订单分配量。 */

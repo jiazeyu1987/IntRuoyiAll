@@ -87,6 +87,8 @@ function session({ visitTenant = true, authenticatedCache = true, refreshPayload
   const notice = message => prompts.push({ message })
   const modules = new Map()
   const sourceFiles = {
+    '@/utils/errorMessage': 'src/utils/errorMessage.ts',
+    '../config/axios/errorCode': 'src/config/axios/errorCode.ts',
     '@/utils/serviceAvailability': 'src/utils/serviceAvailability.ts',
     '@/hooks/web/useCache': 'src/hooks/web/useCache.ts',
     '@/utils/auth': 'src/utils/auth.ts',

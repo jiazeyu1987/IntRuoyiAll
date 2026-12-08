@@ -256,6 +256,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import ParserFieldsEditor from './ParserFieldsEditor.vue'
 
 import download from '@/utils/download'
@@ -595,10 +597,10 @@ const compactText = (value: string) => (value.length > 32 ? `${value.slice(0, 32
 
 const resolveQaParseErrorMessage = (error: unknown, fallback: string) => {
   const responseMessage = (error as { response?: { data?: { msg?: string } } })?.response?.data?.msg
-  if (responseMessage?.trim()) return responseMessage
-  if (error instanceof Error && error.message.trim()) return error.message
-  if (typeof error === 'string' && error.trim()) return error
-  if (isRecordValue(error) && typeof error.msg === 'string' && error.msg.trim()) return error.msg
+  if (responseMessage?.trim()) return toChineseErrorMessage(responseMessage)
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
+  if (typeof error === 'string' && error.trim()) return toChineseErrorMessage(error)
+  if (isRecordValue(error) && typeof error.msg === 'string' && error.msg.trim()) return toChineseErrorMessage(error.msg)
   return fallback
 }
 

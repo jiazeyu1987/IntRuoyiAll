@@ -17,6 +17,9 @@ public interface MesProProcessPoolTimelineReadMapper {
 
     ProcessPoolTimelineEventReadDO selectTimelineDetailById(@Param("id") Long id);
 
+    List<ProcessPoolTimelineEventReadDO> selectProductionOrderQuantitiesByEventIds(
+            @Param("eventIds") List<Long> eventIds);
+
     List<ProcessPoolTimelineEventReadDO> selectPqcSubmissionGroupPayloadsByGroupIds(
             @Param("groupIds") List<String> groupIds);
 

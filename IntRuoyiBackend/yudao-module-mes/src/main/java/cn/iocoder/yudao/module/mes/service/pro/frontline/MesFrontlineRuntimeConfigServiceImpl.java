@@ -431,6 +431,7 @@ public class MesFrontlineRuntimeConfigServiceImpl implements MesFrontlineRuntime
         for (MesProcessPoolTeamEmployeeProfileDO profile : profiles) {
             if (profile == null || !Objects.equals(profile.getLeaderUserId(), leaderUserId)
                     || !Boolean.TRUE.equals(profile.getEnabled())
+                    || profile.getDisabledAt() != null
                     || !emittedProfileIds.add(profile.getId())) {
                 continue;
             }

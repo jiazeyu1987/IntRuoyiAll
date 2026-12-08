@@ -260,19 +260,21 @@ export const ProTaskAutoScheduleApi = {
     })
   },
 
-  replanPreview: async (data: ProTaskAutoSchedulePreviewReqVO) => {
+  replanPreview: async (data: ProTaskAutoSchedulePreviewReqVO, ignoreErrorMessage = false) => {
     return await request.post<ProTaskAutoScheduleReplanPreviewRespVO>({
       url: '/mes/pro/auto-schedule/replan/preview',
       data,
-      timeout: REPLAN_REQUEST_TIMEOUT
+      timeout: REPLAN_REQUEST_TIMEOUT,
+      ignoreErrorMessage
     })
   },
 
-  replanApply: async (data: ProTaskAutoScheduleReplanApplyReqVO): Promise<ProTaskAutoScheduleApplyRespVO> => {
+  replanApply: async (data: ProTaskAutoScheduleReplanApplyReqVO, ignoreErrorMessage = false): Promise<ProTaskAutoScheduleApplyRespVO> => {
     return await request.post<ProTaskAutoScheduleApplyRespVO>({
       url: '/mes/pro/auto-schedule/replan/apply',
       data,
-      timeout: REPLAN_REQUEST_TIMEOUT
+      timeout: REPLAN_REQUEST_TIMEOUT,
+      ignoreErrorMessage
     })
   },
 
@@ -282,9 +284,10 @@ export const ProTaskAutoScheduleApi = {
     })
   },
 
-  getLatestSuccessfulScheduleApply: async () => {
+  getLatestSuccessfulScheduleApply: async (ignoreErrorMessage = false) => {
     return await request.get<ProTaskLatestScheduleApplyRespVO>({
-      url: '/mes/pro/auto-schedule/apply/latest-success'
+      url: '/mes/pro/auto-schedule/apply/latest-success',
+      ignoreErrorMessage
     })
   },
 

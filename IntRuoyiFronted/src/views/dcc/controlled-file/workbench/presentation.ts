@@ -1,3 +1,4 @@
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import type { ControlledFileVO } from '@/api/dcc/controlledFile/workflow'
 import type { TrainingTaskProgressVO } from '@/api/dcc/controlledFile/training'
 import {
@@ -105,10 +106,10 @@ export const buildDccWorkbenchMetricItems = (
 
 export const resolveWorkbenchErrorMessage = (error: unknown, fallback: string) => {
   if (error instanceof Error && error.message && error.message !== 'error') {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error && error !== 'error') {
-    return error
+    return toChineseErrorMessage(error)
   }
   return fallback
 }

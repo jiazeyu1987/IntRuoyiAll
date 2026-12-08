@@ -85,7 +85,7 @@
       type="error"
     >
       <ul class="config-package-message-list">
-        <li v-for="error in precheckResult.blockingErrors" :key="error">{{ error }}</li>
+        <li v-for="error in precheckResult.blockingErrors" :key="error">{{ toChineseErrorMessage(error) }}</li>
       </ul>
     </el-alert>
 
@@ -132,6 +132,7 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import type { UploadFile, UploadFiles, UploadInstance, UploadUserFile } from 'element-plus'
 import download from '@/utils/download'
 import { useDictStore } from '@/store/modules/dict'

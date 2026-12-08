@@ -24,7 +24,6 @@ import { useAppStore } from '@/store/modules/app'
 
 defineOptions({ name: 'Pagination' })
 
-const DEFAULT_PAGE_SIZE = 20
 const PAGE_SIZE_OPTIONS = [10, 20, 30, 50, 100]
 const PAGE_SIZE_STORAGE_PREFIX = 'int:list:page-size:'
 let ANONYMOUS_PAGE_SIZE_STORAGE_SEED = 0
@@ -56,6 +55,11 @@ const props = defineProps({
   },
   // 每页显示条目个数：pageSize
   limit: {
+    type: Number,
+    default: 20
+  },
+  // 标准列表按所在页面或弹框传入初始条数。
+  defaultPageSize: {
     type: Number,
     default: 20
   },
@@ -101,7 +105,7 @@ const saveRememberedPageSize = (nextPageSize: number) => {
   window.localStorage.setItem(pageSizeStorageKey.value, String(nextPageSize))
 }
 const applyRememberedPageSize = () => {
-  const nextPageSize = readRememberedPageSize() ?? DEFAULT_PAGE_SIZE
+  const nextPageSize = readRememberedPageSize() ?? props.defaultPageSize
   if (nextPageSize === props.limit) return
   const nextPage = currentPage.value * nextPageSize > props.total ? 1 : currentPage.value
   if (nextPage !== currentPage.value) {

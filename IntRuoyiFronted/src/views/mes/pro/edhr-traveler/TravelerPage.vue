@@ -302,6 +302,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { createSecureUuid } from '@/utils/uuid'
 import ProcessCodeLink from '@/components/ProcessCodeLink.vue'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
@@ -409,9 +411,9 @@ const activeTemplateOptions = computed(() =>
 
 const resolveErrorMessage = (error: unknown, defaultMessage: string) => {
   const responseMessage = (error as { response?: { data?: { msg?: string; message?: string } } })?.response?.data
-  if (responseMessage?.msg?.trim()) return responseMessage.msg
-  if (responseMessage?.message?.trim()) return responseMessage.message
-  if (error instanceof Error && error.message.trim()) return error.message
+  if (responseMessage?.msg?.trim()) return toChineseErrorMessage(responseMessage.msg)
+  if (responseMessage?.message?.trim()) return toChineseErrorMessage(responseMessage.message)
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
   return defaultMessage
 }
 

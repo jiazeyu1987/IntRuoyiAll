@@ -154,6 +154,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import ReadableData from '@/components/BusinessData/ReadableData.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
@@ -193,14 +194,14 @@ let generation = 0
 const busy = computed(() => loading.value || confirming.value || submitting.value)
 const isCurrent = (token: number) => token === generation && visible.value
 const errorText = (error: unknown) => {
-  if (error instanceof Error) return error.message
-  if (typeof error === 'string' && error) return error
+  if (error instanceof Error) return toChineseErrorMessage(error.message)
+  if (typeof error === 'string' && error) return toChineseErrorMessage(error)
   const payload = error as {
     msg?: string
     message?: string
     response?: { data?: { msg?: string } }
   }
-  return payload?.response?.data?.msg || payload?.msg || payload?.message || '版本审查请求失败'
+  return toChineseErrorMessage(payload?.response?.data?.msg || payload?.msg || payload?.message || '版本审查请求失败')
 }
 const label = (values: Record<string, string>, value?: string) =>
   value ? values[value] || value : '未记录'

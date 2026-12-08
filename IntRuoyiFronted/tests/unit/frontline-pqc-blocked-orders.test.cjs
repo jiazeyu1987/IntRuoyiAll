@@ -13,6 +13,7 @@ function context(api = {}) {
   }).outputText
   const module = { exports: {} }
   new Function('require', 'module', 'exports', code)(name => {
+    if (name === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')()
     assert.equal(name, '@/api/mes/pro/feedback')
     return { ProFeedbackApi: api }
   }, module, module.exports)
@@ -27,7 +28,7 @@ function initializer(orders) {
     s.declarationList.declarations.some(d => d.name.getText(ast) === 'refreshPqcActiveOrdersAndEnsureSelection'))
   const calls = []
   const state = {}
-  const code = ts.transpileModule(`let pqcActiveOrderRefreshPromise;\n${statement.getText(ast)}\nreturn refreshPqcActiveOrdersAndEnsureSelection`, {
+  const code = ts.transpileModule(`let initialHandoffEpoch=1, frontlinePagePath='/pqc', route={path:'/pqc',query:{}}, pqcAutomaticOrderSelectionAttempted=false, payloadLoading={value:false}, pqcActionInProgress={value:false}; const isFrontlinePqcProcess=()=>false; let pqcActiveOrderRefreshPromise;\n${statement.getText(ast)}\nreturn refreshPqcActiveOrdersAndEnsureSelection`, {
     compilerOptions: { target: ts.ScriptTarget.ES2020 }
   }).outputText
   const run = new Function('hasReturnNotification', 'isPqcMode', 'hasInitialHandoffQuery',

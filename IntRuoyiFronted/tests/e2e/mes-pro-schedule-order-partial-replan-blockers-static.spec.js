@@ -58,46 +58,7 @@ assert.ok(
   'Blocked work order reason must use a stable visible class for review.'
 )
 
-const projectionStart = source.indexOf('const resolveScheduleReplanProjection = () => {')
-assert.ok(projectionStart >= 0, 'Replan projection helper must exist.')
-const projectionEnd = source.indexOf('\nconst replanProjectionState', projectionStart)
-assert.ok(projectionEnd > projectionStart, 'Replan projection helper block must be bounded.')
-const projectionBlock = source.slice(projectionStart, projectionEnd)
-assert.ok(
-  !projectionBlock.includes("preflightHasBlockedIssue.value && '排产前检查存在阻断问题，不能应用重排'"),
-  'Preflight issues attributable to selected work orders must not disable applying the schedulable remainder.'
-)
-assert.ok(
-  !projectionBlock.includes("replanPreviewHasBlockedIssue.value && '重排预览存在阻断问题，不能应用重排'"),
-  'Preview issues attributable to selected work orders must not disable applying the schedulable remainder.'
-)
-assert.ok(
-  !/locked:\s*preflightHasBlockedIssue\.value\s*\|\|\s*replanPreviewHasBlockedIssue\.value/.test(
-    projectionBlock
-  ),
-  'Projection lock must not treat every blocking issue as a whole-action lock.'
-)
-
-const confirmStart = source.indexOf('const confirmApplyReplanStartChoice = async () => {')
-assert.ok(confirmStart >= 0, 'Replan apply confirmation helper must exist.')
-const confirmEnd = source.indexOf('\nconst openDailyCompareDialog', confirmStart)
-assert.ok(confirmEnd > confirmStart, 'Replan apply confirmation helper block must be bounded.')
-const confirmBlock = source.slice(confirmStart, confirmEnd)
-assert.ok(
-  !confirmBlock.includes("throw new Error('排产前检查存在阻断问题，不能应用重排')"),
-  'Apply path must not throw on attributable preflight blockers before applying the schedulable remainder.'
-)
-assert.ok(
-  !confirmBlock.includes("throw new Error('重排预览存在阻断问题，不能应用重排')"),
-  'Apply path must not throw on attributable preview blockers before applying the schedulable remainder.'
-)
-assert.ok(
-  confirmBlock.includes('notifySkippedSelectedReplanRows(freshPreview)'),
-  'Apply path must notify selected rows skipped by blockers without blocking the schedulable remainder.'
-)
-assert.ok(
-  !confirmBlock.includes('await confirmSkippedSelectedReplanRows(freshPreview)'),
-  'Apply path must not wait for a second skipped-row confirmation after the user confirms the replan date.'
-)
-
-console.log('PASS: MES schedule order partial replan blockers static contract')
+const { test } = require('node:test')
+const { cases } = require('../helpers/manual-replan-cases.cjs')
+test('attributable blockers allow remaining orders', cases.partial)
+test('global blockers and ERP source problems stop without confirmation', cases.blockers)

@@ -338,6 +338,7 @@
   </el-card>
 </template>
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 const activeList = ref('configuration')
 import { formatErpListInteger } from '@/views/erp/utils/integerDisplay'
 import { useDocumentVisibility, useTimeoutPoll } from '@vueuse/core'
@@ -637,14 +638,14 @@ const form = reactive<ProfileErpTableSyncForm>({
 })
 
 const resolveErrorMessage = (error: unknown, defaultMessage: string) => {
-  if (error instanceof Error && error.message.trim()) return error.message
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
   const responseData =
     typeof error === 'object' && error !== null && 'response' in error
       ? (error as { response?: { data?: { msg?: unknown; message?: unknown } } }).response?.data
       : undefined
   const responseMessage = responseData?.msg || responseData?.message
   return typeof responseMessage === 'string' && responseMessage.trim()
-    ? responseMessage
+    ? toChineseErrorMessage(responseMessage)
     : defaultMessage
 }
 
@@ -712,7 +713,7 @@ const resolveLatestRunTime = (latestRun?: ErpKingdeeSyncRunVO) => {
 const resolveFailureReason = (latestRun?: ErpKingdeeSyncRunVO) => {
   if (!latestRun || latestRun.status !== 30) return '-'
   const failureMessage = latestRun.failureMessage?.trim()
-  return failureMessage || '-'
+  return failureMessage ? toChineseErrorMessage(failureMessage) : '-'
 }
 
 const resolveSyncTypeName = (syncType: string) =>

@@ -92,8 +92,7 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
                 .likeIfPresent(MesProScheduleOrderDO::getCode, reqVO.getCode())
                 .likeIfPresent(MesProScheduleOrderDO::getErpWorkOrderCode, reqVO.getErpWorkOrderCode())
                 .eqIfPresent(MesProScheduleOrderDO::getWorkOrderId, reqVO.getWorkOrderId())
-                .eqIfPresent(MesProScheduleOrderDO::getProductId,
-                        CollUtil.isEmpty(productIds) ? reqVO.getProductId() : null)
+                .eqIfPresent(MesProScheduleOrderDO::getProductId, reqVO.getProductId())
                 .inIfPresent(MesProScheduleOrderDO::getProductId, productIds)
                 .eqIfPresent(MesProScheduleOrderDO::getDiffStatus, reqVO.getDiffStatus())
                 .betweenIfPresent(MesProScheduleOrderDO::getPromiseDate, reqVO.getPromiseDate());

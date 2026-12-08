@@ -134,6 +134,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import BusinessJsonInput from '@/components/BusinessData/BusinessJsonInput.vue'
 import ReadableData from '@/components/BusinessData/ReadableData.vue'
 import { useVModel } from '@vueuse/core'
@@ -350,7 +351,9 @@ const handleParamsChange = () => {
     jsonError.value = ''
   } catch (error) {
     jsonError.value = JSON_PARAMS_INPUT_CONSTANTS.JSON_FORMAT_ERROR(
-      error instanceof Error ? error.message : JSON_PARAMS_INPUT_CONSTANTS.UNKNOWN_ERROR
+      error instanceof SyntaxError
+        ? '请检查括号、引号、逗号及字段格式'
+        : toChineseErrorMessage(error instanceof Error ? error.message : JSON_PARAMS_INPUT_CONSTANTS.UNKNOWN_ERROR)
     )
   }
 }

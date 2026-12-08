@@ -775,13 +775,17 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
     private void syncInactiveWorkOrder(MesKingdeeProductionOrderSyncRecordDO syncRecord,
                                        ErpKingdeeProductionOrder statusOrder,
                                        MesKingdeeProductionOrderSyncResult result) {
-        MesProWorkOrderDO workOrder = workOrderMapper.selectById(syncRecord.getWorkOrderId());
+        MesProWorkOrderDO workOrder = workOrderMapper.selectByIdForUpdate(syncRecord.getWorkOrderId());
         if (workOrder == null) {
             throw ServiceExceptionUtil.exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
                     "production order sync record points to missing work order: " + syncRecord.getId());
         }
+        if (statusOrder == null) {
+            throw ServiceExceptionUtil.exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
+                    "ERP status query did not return production order: " + syncRecord.getSourceBillNo());
+        }
         if (isKingdeeVoided(statusOrder)) {
-            cancelSyncedWorkOrder(workOrder, result);
+            cancelSyncedWorkOrder(workOrder, statusOrder.getDocumentStatus(), result);
             return;
         }
         if (isKingdeeFinished(statusOrder)) {
@@ -798,28 +802,22 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
     }
 
     private boolean isKingdeeVoided(ErpKingdeeProductionOrder statusOrder) {
-        return statusOrder == null
-                || KINGDEE_VOID_DOCUMENT_STATUS.equals(statusOrder.getDocumentStatus());
+        return statusOrder != null
+                && KINGDEE_VOID_DOCUMENT_STATUS.equals(statusOrder.getDocumentStatus());
     }
 
     private boolean isKingdeeFinished(ErpKingdeeProductionOrder statusOrder) {
-        return KINGDEE_FINISHED_STATUS.equals(statusOrder.getStatus());
+        return statusOrder != null && KINGDEE_FINISHED_STATUS.equals(statusOrder.getStatus());
     }
 
-    private void cancelSyncedWorkOrder(MesProWorkOrderDO workOrder,
+    @Resource private MesUpstreamWorkOrderStatusApplication upstreamStatusApplication;
+
+    private void cancelSyncedWorkOrder(MesProWorkOrderDO workOrder, String documentStatus,
                                        MesKingdeeProductionOrderSyncResult result) {
-        if (Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.CANCELED.getStatus())
-                || Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.FINISHED.getStatus())) {
+        if (Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.CANCELED.getStatus())) {
             return;
         }
-        if (Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.CONFIRMED.getStatus())) {
-            workOrderService.cancelWorkOrder(workOrder.getId());
-        } else {
-            workOrderMapper.updateById(new MesProWorkOrderDO()
-                    .setId(workOrder.getId())
-                    .setStatus(MesProWorkOrderStatusEnum.CANCELED.getStatus())
-                    .setCancelDate(LocalDateTime.now()));
-        }
+        upstreamStatusApplication.applyExplicitVoid(workOrder.getId(), documentStatus);
         result.addCanceled(workOrder.getId());
     }
 

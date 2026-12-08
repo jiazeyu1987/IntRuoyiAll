@@ -629,6 +629,7 @@
 
 <script setup lang="ts">
 import { createSecureUuid } from '@/utils/uuid'
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import {
   getSimpleParserProjects,
   getSimpleParserProject,
@@ -848,7 +849,7 @@ const errorText = (e: unknown) => {
     const label = project ? `项目“${project.projectCode}／${project.projectName}”` : '所选项目'
     return `当前账号没有${label}的访问权限。请联系本租户管理员，在“DCC项目代码”中找到该项目，点击“权限”分配项目访问权限后重试。`
   }
-  return e instanceof Error ? e.message : typeof e === 'string' ? e : '操作失败，请按提示重试'
+  return toChineseErrorMessage(e instanceof Error ? e.message : typeof e === 'string' ? e : '操作失败，请按提示重试')
 }
 const actionLabel = (action: string) => (action === 'CREATE' ? '新建' : '使用已有')
 const controlLabel = (control?: string) =>
@@ -1043,7 +1044,7 @@ async function exportWord() {
       processes: processes.value
     })
     const response = await fetch(wordTemplateUrl)
-    if (!response.ok) throw new Error(`Word 模板加载失败（${response.status}）`)
+    if (!response.ok) throw new Error(`Word 模板加载失败：${toChineseErrorMessage(response.status)}`)
     const blob = await exportSimpleWord(await response.arrayBuffer(), content)
     const href = URL.createObjectURL(blob)
     const link = document.createElement('a')

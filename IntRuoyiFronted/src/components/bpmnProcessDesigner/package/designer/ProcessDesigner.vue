@@ -588,7 +588,7 @@ const processUndo = () => {
 const processZoomIn = (zoomStep = 0.1) => {
   let newZoom = Math.floor(defaultZoom.value * 100 + zoomStep * 100) / 100
   if (newZoom > 4) {
-    throw new Error('[Process Designer Warn ]: The zoom ratio cannot be greater than 4')
+    throw new Error('流程图放大倍数不能超过 4 倍')
   }
   defaultZoom.value = newZoom
   bpmnModeler.get('canvas').zoom(defaultZoom.value)
@@ -596,7 +596,7 @@ const processZoomIn = (zoomStep = 0.1) => {
 const processZoomOut = (zoomStep = 0.1) => {
   let newZoom = Math.floor(defaultZoom.value * 100 - zoomStep * 100) / 100
   if (newZoom < 0.2) {
-    throw new Error('[Process Designer Warn ]: The zoom ratio cannot be less than 0.2')
+    throw new Error('流程图缩小倍数不能低于 0.2 倍')
   }
   defaultZoom.value = newZoom
   bpmnModeler.get('canvas').zoom(defaultZoom.value)

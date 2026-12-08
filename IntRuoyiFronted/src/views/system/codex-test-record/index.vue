@@ -189,7 +189,7 @@
               {{ caseResult.testDataTextSnapshot || '-' }}
             </el-descriptions-item>
             <el-descriptions-item label="失败描述">
-              {{ caseResult.failureReason || '-' }}
+              {{ caseResult.failureReason ? toChineseErrorMessage(caseResult.failureReason) : '-' }}
             </el-descriptions-item>
           </el-descriptions>
           <el-table :data="caseResult.checkpointResults" class="mt-12px" stripe>
@@ -234,6 +234,7 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 

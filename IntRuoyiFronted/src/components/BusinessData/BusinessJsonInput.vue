@@ -31,6 +31,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { computed, ref, watch } from 'vue'
 import BusinessJsonNode from './BusinessJsonNode.vue'
 import ReadableData from './ReadableData.vue'
@@ -94,7 +95,7 @@ const parseResult = computed(() => {
       error:
         error instanceof SyntaxError
           ? '资料格式错误，请选择有效的 JSON 资料文件。'
-          : (error as Error).message
+          : toChineseErrorMessage((error as Error).message)
     }
   }
 })
@@ -130,7 +131,7 @@ const importFile = async (event: Event) => {
     fileError.value =
       error instanceof SyntaxError
         ? '资料格式错误，请重新选择有效的 JSON 资料文件。'
-        : `资料导入失败：${(error as Error).message}`
+        : `资料导入失败：${toChineseErrorMessage((error as Error).message)}`
   } finally {
     input.value = ''
   }

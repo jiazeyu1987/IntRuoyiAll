@@ -170,6 +170,12 @@ export interface ProWorkOrderPageReqVO extends PageParam {
 }
 
 export const ProWorkOrderApi = {
+  simulateLocalTestUpstreamVoid: async (runId: string, workOrderId: string) => {
+    return await request.post({ url: '/mes/pro/work-order/local-test-data/simulate-upstream-void', params: { runId, workOrderId } })
+  },
+  simulateLocalTestUpstreamFinish: async (runId: string, workOrderId: string) => {
+    return await request.post({ url: '/mes/pro/work-order/local-test-data/simulate-upstream-finish', params: { runId, workOrderId } })
+  },
   getLocalTestApprovedProducts: async (): Promise<LocalTestApprovedProductVO[]> => {
     return await request.get({ url: '/mes/pro/work-order/local-test-data/approved-products' })
   },

@@ -72,6 +72,9 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.any;
 
 @ExtendWith(MockitoExtension.class)
 // Verification DTOs are consumer-port fixtures, not evidence of the creation-audit algorithm.
@@ -1048,6 +1051,22 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
     @InjectMocks
     private MesTeamLeaderActiveOrderDetailServiceImpl service;
 
+    @Test
+    void supplementMasterDataUsesOneBatchReadForDistinctCodes() {
+        var first = cn.iocoder.yudao.module.erp.dal.dataobject.production.kingdee.ErpKingdeeProductionReplenishmentListItemDO.builder()
+                .materialNumber("A").build();
+        var second = cn.iocoder.yudao.module.erp.dal.dataobject.production.kingdee.ErpKingdeeProductionReplenishmentListItemDO.builder()
+                .materialNumber("B").build();
+        when(itemMapper.selectListByCodes(any())).thenReturn(List.of(
+                MesMdItemDO.builder().id(1L).code("A").build(),
+                MesMdItemDO.builder().id(2L).code("B").build()));
+        java.util.Map<String, MesMdItemDO> result = org.springframework.test.util.ReflectionTestUtils
+                .invokeMethod(service, "loadMaterialByCode", 8101L, List.of(first, second, first));
+        assertEquals(2, result.size());
+        verify(itemMapper).selectListByCodes(java.util.Set.of("A", "B"));
+        verify(itemMapper, never()).selectByCode(any());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"MISSING", "NO_ID", "NO_CODE", "VALID"})
     void supplementDisplayKeepsSourceFactsWhenMasterDataIsMissingOrIncomplete(String state) {
@@ -1058,9 +1077,9 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
                 .requestedQuantity(new BigDecimal("12")).actualQuantity(new BigDecimal("10"))
                 .baseActualQuantity(new BigDecimal("20")).build();
         if (!"MISSING".equals(state)) {
-            when(itemMapper.selectByCode(code)).thenReturn(MesMdItemDO.builder()
+            when(itemMapper.selectListByCodes(any())).thenReturn(List.of(MesMdItemDO.builder()
                     .id("NO_ID".equals(state) ? null : 101L)
-                    .code("NO_CODE".equals(state) ? " " : code).build());
+                    .code("NO_CODE".equals(state) ? " " : code).build()));
         }
         java.util.Map<String, MesMdItemDO> materials = org.springframework.test.util.ReflectionTestUtils
                 .invokeMethod(service, "loadMaterialByCode", 8101L, List.of(supplement));
@@ -1243,10 +1262,13 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         assertEquals(List.of(), submission.getMaterials());
     }
 
-    @Test
-    void productionDisplayAndResponseDoNotReplaceOriginalQuantitiesWithMaterialDetails() {
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"APPROVED", "PENDING", "REJECTED"})
+    void productionDisplayAndResponseDoNotReplaceOriginalQuantitiesWithMaterialDetails(String reviewStatus) {
         var productionRow = row(9101L, 5001L, 6001L, "粗洗", "100", 7001L,
                 "22", "张三", null, "2026-08-13T08:10:00");
+        productionRow.setReviewStatus(reviewStatus);
         productionRow.setOriginalPayloadJson("""
                 {"outputQuantity":25,"lossQuantity":1,
                  "lossDetails":[{"reasonId":-1,"reasonCode":"SYSTEM_OTHER_LOSS","reasonName":"其他损耗","quantity":1}],
@@ -1265,6 +1287,7 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         assertEquals(new BigDecimal("25"), response.getOriginalOutputQuantity());
         assertEquals(new BigDecimal("1"), response.getOriginalLossQuantity());
         assertEquals(new BigDecimal("22"), response.getSubmittedQuantity());
+        assertEquals(reviewStatus, response.getReviewStatus());
         assertEquals(new BigDecimal("1"), response.getLossDetails().get(0).getQuantity());
         assertEquals(2, response.getMaterials().size());
         assertEquals(new BigDecimal("99"), response.getMaterials().get(0).getOutputQuantity());

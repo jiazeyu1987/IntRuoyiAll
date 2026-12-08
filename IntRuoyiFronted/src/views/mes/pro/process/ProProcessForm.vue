@@ -145,6 +145,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { createSecureUuid } from '@/utils/uuid'
 import { getRouteProjectOptions, type RouteProjectOption } from '@/api/mes/pro/route'
 import { getIntDictOptions, DICT_TYPE } from '@/utils/dict'
@@ -326,9 +328,10 @@ const resolveSelectedRouteProcess = async () => {
 }
 
 const resolveErrorMessage = (error: unknown, defaultMessage: string) => {
-  if (error instanceof Error && error.message) return error.message
+  if (error instanceof Error && error.message) return toChineseErrorMessage(error.message)
   const responseMessage = (error as { response?: { data?: { msg?: string; message?: string } } })?.response?.data
-  return responseMessage?.msg || responseMessage?.message || defaultMessage
+  const detail = responseMessage?.msg || responseMessage?.message
+  return detail ? toChineseErrorMessage(detail) : defaultMessage
 }
 
 const openAssociatedRouteConfig = () => {

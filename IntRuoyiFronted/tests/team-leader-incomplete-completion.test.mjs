@@ -40,7 +40,7 @@ for (const [p,q] of [[7.1,0],[0,0],[90,100],[100,90],[90,90],[100,100]]) {
     await h.c.submitActiveOrderReleaseApplication(order)
     assert.equal(h.dialogs.length,1); assert.equal(h.sent.length,1)
     assert.equal(h.sent[0].confirmIncompleteProgress,p<100||q<100)
-    assert.equal(h.dialogs[0][1],p<100||q<100 ? '未达到双100%，确认完工' : '提交生产放行申请')
+    assert.equal(h.dialogs[0][1],p<100||q<100 ? '确认完工' : '提交生产放行申请')
     if(p<100||q<100) { const text=JSON.stringify(h.dialogs[0][0]); assert.ok(text.includes(`${p}%`)&&text.includes(`${q}%`)) }
   })
 }

@@ -347,7 +347,9 @@
             label="失败原因"
             prop="failureMessage"
             :width="getRunColumnWidthString('failureMessage', 220)"
-          />
+          >
+            <template #default="{ row }">{{ row.failureMessage ? toChineseErrorMessage(row.failureMessage) : '' }}</template>
+          </el-table-column>
           <el-table-column label="操作" width="155" fixed="right">
             <template #default="{ row }">
               <span v-if="row.pauseAvailable" v-hasPermi="['erp:data-config:operate', erpSyncPermission(row.syncType)]">
@@ -393,7 +395,7 @@
       <el-table-column prop="sourceCode" label="来源单号" width="180" />
       <el-table-column prop="stage" label="失败阶段" width="160" />
       <el-table-column prop="reason" label="失败原因" min-width="360">
-        <template #default="{ row }"><div style="white-space: pre-wrap; user-select: text">{{ row.reason }}</div></template>
+        <template #default="{ row }"><div style="white-space: pre-wrap; user-select: text">{{ row.reason ? toChineseErrorMessage(row.reason) : '' }}</div></template>
       </el-table-column>
       <el-table-column v-if="failureSyncType" label="定向重试" width="110">
         <template #default="{ row }">
@@ -408,6 +410,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 import { erpSyncPermission } from '@/utils/erpDataPermission'

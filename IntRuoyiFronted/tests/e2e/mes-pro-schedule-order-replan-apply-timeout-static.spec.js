@@ -34,7 +34,7 @@ assert.ok(applyEnd > applyStart, '应用重排按钮处理函数范围必须可�
 const applySource = pageSource.slice(applyStart, applyEnd)
 
 assert.match(applySource, /catch\s*\(\s*error\s*\)/, '应用重排必须显式处理请求错误，避免 AxiosError 冒泡为未处理组件事件异常')
-assert.match(applySource, /message\.error/, '应用重排失败必须给用户明确错误提示')
+assert.match(applySource, /replanError\.value\s*=/, '应用重排失败必须给用户明确错误提示')
 assert.match(applySource, /console\.error/, '应用重排失败必须记录真实错误，不能静默吞异常')
 assert.doesNotMatch(applySource, /throw\s+error/, '应用重排失败已在当前事件内处理，不能继续抛出导致 Vue 记录未处理组件事件异常')
 assert.doesNotMatch(applySource, /catch\s*\(\s*\)\s*\{\s*\}/, '应用重排不能使用空 catch 吞异常')

@@ -45,7 +45,8 @@ const emit = defineEmits<{
 .pqc-group-tabs__item [data-fill-state='complete'] { color: #70dba8; }
 .pqc-group-tabs__item [data-fill-state='partial'] { color: #ffd666; }
 .pqc-group-tabs .pqc-group-tabs__delete { font-size: 28px; padding: 4px 10px; }
-.pqc-group-tabs .pqc-group-tabs__add { flex-shrink: 0; border: 2px solid var(--frontline-line); margin: 4px 0; width: 56px; padding: 0; font-size: 30px; }
+.pqc-group-tabs .pqc-group-tabs__add { flex-shrink: 0; width: 52px; height: 52px; border: 2px solid #128260; border-radius: 50%; margin: 4px 0; padding: 0; background: #128260; color: #fff; font-size: 32px; font-weight: 700; line-height: 1; }
+.pqc-group-tabs .pqc-group-tabs__add:hover:not(:disabled) { background: #0e684d; border-color: #0e684d; }
 .pqc-group-tabs button:disabled { opacity: 0.45; cursor: not-allowed; }
 .pqc-group-tabs button:focus-visible { outline: 4px solid #86c8ad; outline-offset: 2px; }
 </style>

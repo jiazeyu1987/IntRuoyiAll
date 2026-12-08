@@ -73,8 +73,9 @@
             label="失败原因"
             prop="failureReason"
             :min-width="getEffectColumnMinWidthString('failureReason', 240)"
-            v-bind="sortColumnAttrs('failureReason')"
-          />
+            v-bind="sortColumnAttrs('failureReason')">
+            <template #default="{ row }">{{ row.failureReason ? toChineseErrorMessage(row.failureReason) : '' }}</template>
+          </el-table-column>
           <el-table-column
             v-if="isEffectColumnVisible('idempotencyKey')"
             align="center"
@@ -109,6 +110,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 

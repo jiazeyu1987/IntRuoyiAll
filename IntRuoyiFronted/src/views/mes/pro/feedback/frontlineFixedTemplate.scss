@@ -2516,23 +2516,16 @@
   align-items: center;
   min-height: 0;
   overflow: auto;
+}
 
-  :deep(.pqc-completion-summary) {
-    gap: 12px;
-    font-size: 24px;
-    line-height: 1.4;
-  }
-
-  :deep(.pqc-completion-summary__label) {
-    width: 100%;
-    font-size: 20px;
-  }
-
-  :deep(.pqc-completion-summary__badge) {
-    min-height: 56px;
-    padding: 8px 16px;
-    border-radius: 12px;
-  }
+.frontline-pqc-current-selection {
+  margin: 0;
+  min-width: 0;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--frontline-ink);
+  overflow-wrap: anywhere;
 }
 
 .frontline-pqc-form-area {
@@ -3137,6 +3130,8 @@
   position: fixed;
 
   .frontline-picker__order-list {
+    // The picker owns its height; keep viewport sizing from extending the table past its shell.
+    --unified-list-height: 100%;
     min-height: 0;
     overflow: hidden;
 

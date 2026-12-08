@@ -46,7 +46,7 @@
       v-if="permissionState.errorMessage"
       type="error"
       title="权限快照或恢复接口返回错误"
-      :description="permissionState.errorMessage"
+      :description="toChineseErrorMessage(permissionState.errorMessage)"
       show-icon
       :closable="false"
       class="mt-10px"
@@ -68,7 +68,7 @@
       v-if="snapshotSummary?.lastFailureMessage"
       class="mt-10px rounded-[6px] border border-[#f4d7a3] bg-[#fffaf0] px-10px py-8px text-[12px] text-[#9a5b00]"
     >
-      快照失败原因：{{ snapshotSummary.lastFailureMessage }}
+      快照失败原因：{{ toChineseErrorMessage(snapshotSummary.lastFailureMessage) }}
     </div>
 
     <el-drawer
@@ -83,7 +83,7 @@
           v-if="permissionState.errorMessage"
           type="error"
           title="权限恢复失败"
-          :description="permissionState.errorMessage"
+          :description="toChineseErrorMessage(permissionState.errorMessage)"
           show-icon
           :closable="false"
         />
@@ -164,9 +164,9 @@
                       v-for="blocker in row.blockers"
                       :key="`${row.taskItemId}-${blocker.code}-${blocker.aceIndex ?? 'NA'}`"
                       class="truncate text-[12px] text-[#b42318]"
-                      :title="blocker.message"
+                      :title="toChineseErrorMessage(blocker.message)"
                     >
-                      {{ blocker.code }}：{{ blocker.message }}
+                      {{ blocker.code }}：{{ toChineseErrorMessage(blocker.message) }}
                     </div>
                   </div>
                   <span v-else class="text-[#6b7280]">无</span>
@@ -337,7 +337,7 @@
               v-if="restoreStatus?.lastFailureMessage"
               type="error"
               title="恢复执行失败"
-              :description="restoreStatus.lastFailureMessage"
+              :description="toChineseErrorMessage(restoreStatus.lastFailureMessage)"
               show-icon
               :closable="false"
               class="mb-10px"
@@ -402,6 +402,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
 import { ElMessageBox } from 'element-plus'
 import {

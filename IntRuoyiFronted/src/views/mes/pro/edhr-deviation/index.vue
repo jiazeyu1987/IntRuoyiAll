@@ -26,6 +26,7 @@
         <el-button v-if="selectedCritical.length > 0" v-hasPermi="['mes:pro-edhr-nonconformance-review:deviation-create']" type="danger" @click="openBatchNcr">批量发起不合格审批（{{ selectedCritical.length }}）</el-button>
       </template>
       <template #table="{ resolveRows, sortColumnAttrs, handleSortChange: handleTemplateSortChange }">
+        <el-alert title="仅未关闭的重大偏差可以转不合格审批；其他限制请查看转审说明。" type="info" :closable="false" class="mb-12px" />
         <el-table border :allow-drag-last-column="true" height="100%" v-loading="loading" :data="resolveRows(rows)" empty-text="没有偏差" row-key="id" @selection-change="handleSelectionChange" @sort-change="handleTemplateSortChange">
           <el-table-column type="selection" width="48" :selectable="isCriticalOpen" />
           <el-table-column prop="deviationCode" label="偏差编号" min-width="180" v-bind="sortColumnAttrs('deviationCode')" />
@@ -58,17 +59,17 @@
         <el-form-item label="等级依据" prop="levelBasis"><el-input v-model="createForm.levelBasis" type="textarea" :rows="2" maxlength="4000" show-word-limit /></el-form-item>
         <el-form-item label="发现位置"><el-input v-model="createForm.discoveryLocation" maxlength="255" /></el-form-item>
         <el-form-item label="紧急措施"><el-input v-model="createForm.emergencyAction" type="textarea" :rows="2" maxlength="4000" /></el-form-item>
-        <el-form-item label="签名凭据" prop="signaturePassword"><SignatureCredentialInput v-model="createForm.signaturePassword" /></el-form-item>
+        <el-form-item label-width="0" prop="signaturePassword"><SignatureCredentialInput v-model="createForm.signaturePassword" role="group" aria-label="电子签名" /></el-form-item>
       </el-form>
       <template #footer><el-button @click="createVisible = false">取消</el-button><el-button type="primary" :loading="createLoading" @click="submitCreate">签名并发起</el-button></template>
     </el-dialog>
     <el-dialog v-model="batchNcrVisible" title="批量发起不合格审批" width="520px" destroy-on-close>
-      <el-alert type="info" :closable="false" :title="`将关联 ${selectedCritical.length} 条同一批记录的关键偏差`" class="mb-12px" />
+      <el-alert type="info" :closable="false" :title="`将关联 ${selectedCritical.length} 条同一批记录的重大偏差`" class="mb-12px" />
       <el-form label-width="110px">
         <el-form-item label="不合格原因" required><el-input v-model="batchNcrForm.nonconformanceReason" type="textarea" :rows="4" maxlength="500" /></el-form-item>
         <el-form-item label="备注"><el-input v-model="batchNcrForm.remark" type="textarea" :rows="2" maxlength="500" /></el-form-item>
         <el-form-item label="QA评审责任人" required><QaReviewerSelect v-model="batchNcrForm.qaReviewerUserId" placeholder="请选择具备QA处置权限的责任人" /></el-form-item>
-        <el-form-item label="签名凭据" required><SignatureCredentialInput v-model="batchNcrForm.signaturePassword" /></el-form-item>
+        <el-form-item label-width="0" required><SignatureCredentialInput v-model="batchNcrForm.signaturePassword" role="group" aria-label="电子签名" /></el-form-item>
       </el-form>
       <template #footer><el-button @click="batchNcrVisible = false">取消</el-button><el-button type="danger" :loading="batchNcrLoading" @click="submitBatchNcr">签名并发起</el-button></template>
     </el-dialog>
@@ -82,7 +83,7 @@ import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
 import '@/views/mes/pro/edhr-batch/record-viewport.css'
-import { createDeviation, getDeviationOrderOptions, getDeviationPage, type DeviationOrderOptionRespVO, type DeviationCreateReqVO, type DeviationRespVO } from '@/api/mes/pro/edhr/deviation'
+import { getStandaloneDeviationEligibility, createDeviation, getDeviationOrderOptions, getDeviationPage, type DeviationOrderOptionRespVO, type DeviationCreateReqVO, type DeviationRespVO } from '@/api/mes/pro/edhr/deviation'
 import type { FormInstance, FormRules } from 'element-plus'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import { useTableQuickFilter, type TableQuickFilterDefinition } from '@/hooks/web/useTableQuickFilter'
@@ -259,6 +260,10 @@ const loadOrderOptions = async (search = '') => {
   } finally { if (isCurrent()) orderLoading.value = false }
 }
 const openCreate = async () => {
+  if (!(await getStandaloneDeviationEligibility())) {
+    message.error('独立发起偏差由当前账号接收。当前账号不具备有效偏差管理员资格，请联系租户管理员核查账号、偏差管理员角色、查询与处理及工作任务查询权限和租户套餐授权，或使用具备资格的账号登录。')
+    return
+  }
   createError.value = ''
   createForm.idempotencyKey = `EDHR_DEVIATION_${createSecureUuid()}`
   createForm.signaturePassword = ''

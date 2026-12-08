@@ -69,7 +69,7 @@ expectIncludes(workbench, 'syncProcessWipPlannedStartDateDrafts', '工序在制�
 expectIncludes(workbench, 'saveProcessWipSettings', '工序在制设置必须调用保存接口')
 expectIncludes(workbench, "{ key: 'nightShiftEnabled'", '快速过滤必须覆盖夜班列')
 expectIncludes(workbench, "{ key: 'plannedStartDate'", '快速过滤必须覆盖开排日期列')
-expectIncludes(workbench, 'prop="defaultNightShiftEnabled"', '工作台默认策略必须继续保留夜班入口')
+expectIncludes(workbench, 'defaultNightShiftEnabled: true', '工作台工序默认必须允许夜班')
 
 expectIncludes(scheduleOrderApi, 'nightShiftEnabled?: boolean', 'API 类型必须暴露夜班状态')
 expectNotIncludes(scheduleOrderApi, 'nightShiftMixed?: boolean', '路线工序设置不得继续暴露跨路线混合夜班状态')

@@ -202,6 +202,8 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   getProfileWorkbenchTodoPage,
@@ -345,8 +347,8 @@ const tryCommitPage = (token: PageToken, commit: () => void) => {
 }
 const resolveErrorMessage = (error: unknown, message: string) => {
   const responseMessage = (error as any)?.response?.data?.message || (error as any)?.response?.data?.msg
-  if (typeof responseMessage === 'string' && responseMessage.trim()) return responseMessage
-  if (error instanceof Error && error.message.trim()) return error.message
+  if (typeof responseMessage === 'string' && responseMessage.trim()) return toChineseErrorMessage(responseMessage)
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
   return message
 }
 const invalidatePage = (preserveDisplay = false) => {

@@ -40,7 +40,7 @@
         :closable="false"
         show-icon
         type="error"
-        title="GLOBAL_RELEASE 阻断"
+        title="全局发布阻断"
       >
         <template #default>
           <ul class="showroom-version-center-republish-dialog__blockers">
@@ -48,7 +48,7 @@
               v-for="blocker in globalReleaseBlockers"
               :key="`global-${blocker.blockerCode}-${blocker.message}`"
             >
-              [GLOBAL_RELEASE] {{ blocker.message }}
+              [全局发布] {{ toChineseErrorMessage(blocker.message) }}
             </li>
           </ul>
         </template>
@@ -58,7 +58,7 @@
         <h4>阻断项</h4>
         <ul>
           <li v-for="blocker in republishReadiness.blockers" :key="`${blocker.scope}-${blocker.blockerCode}`">
-            [{{ blocker.scope }}] {{ blocker.message }}
+            [{{ blockerScopeLabels[blocker.scope] }}] {{ toChineseErrorMessage(blocker.message) }}
           </li>
         </ul>
       </div>
@@ -79,6 +79,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import type {
   VersionCenterBlocker,
   VersionCenterPermissionVO,
@@ -87,6 +88,13 @@ import type {
 } from './contracts'
 
 defineOptions({ name: 'RepublishConfirmDialog' })
+
+const blockerScopeLabels: Record<VersionCenterBlocker['scope'], string> = {
+  SELECTED_VERSION: '所选版本',
+  CURRENT_CONTENT: '当前内容',
+  CURRENT_RELEASE: '当前发布',
+  GLOBAL_RELEASE: '全局发布'
+}
 
 const props = defineProps<{
   modelValue: boolean
