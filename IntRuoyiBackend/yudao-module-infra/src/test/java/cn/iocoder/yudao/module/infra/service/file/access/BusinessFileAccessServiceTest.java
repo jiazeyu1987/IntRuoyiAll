@@ -179,6 +179,7 @@ class BusinessFileAccessServiceTest {
     private BusinessFileAccessProvider provider(String providerId) {
         BusinessFileAccessProvider provider = mock(BusinessFileAccessProvider.class);
         when(provider.providerId()).thenReturn(providerId);
+        when(provider.resolve(org.mockito.ArgumentMatchers.any(BusinessFileAccessRequest.class))).thenCallRealMethod();
         return provider;
     }
 
