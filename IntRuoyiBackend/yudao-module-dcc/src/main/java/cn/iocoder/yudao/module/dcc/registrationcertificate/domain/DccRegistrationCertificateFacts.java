@@ -10,6 +10,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 /** The certificate's stated facts, kept with each immutable approval snapshot. */
 @Data
 public class DccRegistrationCertificateFacts {
+    private List<Long> projectCodeIds;
     private DccRegistrationCertificateProjectProduct projectProduct;
     private List<DccRegistrationCertificateProjectProduct> projectProducts;
     private String historicalSheet;
@@ -72,8 +73,6 @@ public class DccRegistrationCertificateFacts {
         if ("CE".equals(certificateType) && (firstObtainedDate != null || modelSpecifications != null))
             throw invalidParamException("CE新建注册证不支持首次获证日期和型号规格字段");
         validate();
-        if ("DOMESTIC".equals(certificateType) && Boolean.FALSE.equals(ownProduct) && blank(projectCode))
-            throw invalidParamException("请填写实际项目代码");
     }
 
     public void validateChangeFrom(DccRegistrationCertificateFacts before) {
@@ -144,6 +143,18 @@ public class DccRegistrationCertificateFacts {
     public boolean isFda() { return "FDA".equals(certificateType); }
     public boolean isExpired(LocalDate at) { return !isFda() && ("EXPIRED".equals(certificateStatus) || (expiryDate != null && expiryDate.isBefore(at))); }
     public String toJson() { return JsonUtils.toJsonString(this); }
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public List<Long> boundProjectCodeIds() {
+        var ids = new java.util.LinkedHashSet<Long>();
+        if (projectCodeIds != null) ids.addAll(projectCodeIds);
+        if (projectProducts != null) {
+            for (var product : projectProducts) {
+                if (product == null) throw invalidParamException("产品关联不能为空");
+                ids.add(product.projectCodeId());
+            }
+        }
+        return new java.util.ArrayList<>(ids);
+    }
     private static void validateLength(String value, int max, String label) {
         if (value != null && value.length() > max) {
             throw invalidParamException(label + "长度不能超过" + max + "个字符");

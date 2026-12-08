@@ -3,6 +3,7 @@
   <el-dialog v-model="visible" title="批量导入注册证" width="540px" append-to-body destroy-on-close
     :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy">
     <p>选择注册证信息表（.xlsx）。国内注册证、CE 证书和 FDA 证书将作为历史导入记录显示在注册证列表，公司证件跳过。</p>
+    <p>项目代码可留空；填写时须与已启用的系统项目代码一致，无需预先绑定产品。CE、FDA 可在原表最后追加“项目代码”列。</p>
     <input v-if="!result" type="file" accept=".xlsx" :disabled="busy" @change="selectFile" />
     <el-alert v-if="error" :title="error" type="error" :closable="false" class="mt-12px" />
     <template v-if="result">

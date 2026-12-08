@@ -70,8 +70,7 @@ class DccRegistrationCertificateUploadControllerTest {
             return new PageResult<>(rows, (long) projects.size());
         });
         when(uploadService.rejectedCertificateId(11L, 22L, null)).thenReturn(null);
-        when(uploadService.candidateBinding(11L, 25L, null)).thenReturn(
-                java.util.Map.of("disabled", true, "bindingMessage", "尚未绑定有效DCC产品"));
+
 
         TenantContextHolder.setTenantId(11L);
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
@@ -79,8 +78,8 @@ class DccRegistrationCertificateUploadControllerTest {
             var result = controller.listProjectCodes(keyword, null, null).getData();
             assertEquals(25, result.size());
             assertEquals("PROJECT-25", result.get(24).get("projectCode"));
-            assertEquals(true, result.get(24).get("disabled"));
-            assertEquals("尚未绑定有效DCC产品", result.get(24).get("bindingMessage"));
+            assertEquals(null, result.get(24).get("disabled"));
+            assertEquals(null, result.get(24).get("bindingMessage"));
         }
     }
 

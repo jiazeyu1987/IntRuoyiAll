@@ -74,7 +74,15 @@ public class DccRegistrationCertificateProductBindingService {
     }
 
     public boolean containsProject(Long tenantId, Long certificateId, Long projectId) {
-        return jdbc.queryForObject("SELECT COUNT(*) FROM dcc_registration_certificate_product WHERE tenant_id=? AND certificate_id=? AND project_code_id=? AND state='BOUND'",
-                Long.class, tenantId, certificateId, projectId) > 0;
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) FROM dcc_registration_certificate c
+                LEFT JOIN dcc_registration_certificate_snapshot s ON s.id=c.current_snapshot_id AND s.tenant_id=c.tenant_id
+                WHERE c.tenant_id=? AND c.id=? AND c.deleted=0 AND (
+                  c.project_code_id=?
+                  OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json,'$.projectCodeIds'),JSON_QUOTE(CAST(? AS CHAR)))=1
+                  OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json,'$.projectCodeIds'),CAST(? AS CHAR))=1
+                  OR EXISTS (SELECT 1 FROM dcc_registration_certificate_product b
+                    WHERE b.tenant_id=c.tenant_id AND b.certificate_id=c.id AND b.project_code_id=? AND b.state='BOUND'))
+                """, Long.class, tenantId, certificateId, projectId, projectId, projectId, projectId) > 0;
     }
 }

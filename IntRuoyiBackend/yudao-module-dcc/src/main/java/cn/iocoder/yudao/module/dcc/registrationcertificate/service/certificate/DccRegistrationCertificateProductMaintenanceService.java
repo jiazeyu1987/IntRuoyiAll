@@ -31,8 +31,9 @@ public class DccRegistrationCertificateProductMaintenanceService {
         var original=snapshots.selectById(certificate.getCurrentSnapshotId());
         if(original==null || !Objects.equals(original.getTenantId(),tenantId) || !Objects.equals(original.getVersionId(),certificate.getCurrentVersionId())) throw invalidParamException("现行注册证快照不一致");
         var facts=DccRegistrationCertificateFacts.parse(original.getFactsJson());
-        if(!Boolean.TRUE.equals(facts.getOwnProduct()) || facts.getProjectProducts()==null || facts.getProjectProducts().isEmpty()) throw invalidParamException("请先完成注册证产品关联迁移；非瑛泰产品证件不能追加系统产品");
-        var products=new ArrayList<>(facts.getProjectProducts());
+        if(!Boolean.TRUE.equals(facts.getOwnProduct())) throw invalidParamException("非瑛泰产品证件不能追加系统产品");
+        var projects=new LinkedHashSet<>(facts.boundProjectCodeIds());
+        var products=new ArrayList<>(facts.getProjectProducts()==null?List.<DccRegistrationCertificateProjectProduct>of():facts.getProjectProducts());
         var ids=new HashSet<Long>(); products.forEach(p->ids.add(p.productCatalogId()));
         if(projectIds==null || projectIds.isEmpty() || projectIds.size()!=new HashSet<>(projectIds).size()) throw invalidParamException("请选择不重复的系统项目代码");
         for(var id:projectIds){
@@ -41,6 +42,8 @@ public class DccRegistrationCertificateProductMaintenanceService {
             products.add(product);
         }
         bindings.confirm(tenantId,certificateId,products,actorId);
+        projects.addAll(projectIds);
+        facts.setProjectCodeIds(new ArrayList<>(projects));
         facts.setProjectProducts(products);
         // Append a new snapshot; the previous approved association remains available in history.
         var next=new DccRegistrationCertificateSnapshotDO();
@@ -57,6 +60,7 @@ public class DccRegistrationCertificateProductMaintenanceService {
             copy.setCreateTime(null);copy.setUpdateTime(null);
             if(entrusted.insert(copy)!=1) throw invalidParamException("保存受托企业快照失败");
         }
+        if(certificate.getProjectCodeId()==null)certificate.setProjectCodeId(facts.getProjectCodeIds().get(0));
         certificate.setCurrentSnapshotId(next.getId());certificate.setRowVersion(certificate.getRowVersion()+1);
         if(certificates.updateById(certificate)!=1) throw invalidParamException("更新注册证失败");
         var audit=DccRegistrationCertificateAuditDO.builder().tenantId(tenantId).ownerCompanyId(certificate.getOwnerCompanyId())

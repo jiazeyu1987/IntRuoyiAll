@@ -93,12 +93,12 @@ public class DccRegistrationCertificateUploadController {
         query.setKeyword(keyword == null || keyword.isBlank() ? null : keyword.trim());
         query.setStatus("ENABLE");
         Long tenantId=TenantContextHolder.getRequiredTenantId();
-        Long excluded=uploadService.rejectedCertificateId(tenantId,getLoginUserId(),sourceRequestId);
-        if (ids != null) return success(uploadService.selectedProjectCandidates(tenantId, getLoginUserId(), ids, excluded));
+        uploadService.rejectedCertificateId(tenantId,getLoginUserId(),sourceRequestId);
+        if (ids != null) return success(uploadService.selectedProjectCandidates(tenantId, getLoginUserId(), ids));
         return success(projectCodeService.getProjectCodePage(query).getList().stream().map(item->{
             java.util.Map<String,Object> row=new java.util.LinkedHashMap<>();
             row.put("id",item.getId());row.put("projectCode",item.getProjectCode());row.put("projectName",item.getProjectName());
-            row.putAll(uploadService.candidateBinding(tenantId,item.getId(),excluded));return row;
+            return row;
         }).toList());
     }
 

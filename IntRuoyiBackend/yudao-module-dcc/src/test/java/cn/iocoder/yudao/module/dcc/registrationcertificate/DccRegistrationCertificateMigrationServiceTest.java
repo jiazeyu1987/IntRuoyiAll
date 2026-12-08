@@ -223,6 +223,24 @@ class DccRegistrationCertificateMigrationServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void workbookReplayDoesNotPretendAnOldUnboundRowHasTheRequestedProject() {
+        ensureJdbcTemplate();
+        var facts = new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();
+        facts.setCertificateType("DOMESTIC");facts.setHistoricalSheet("国内注册证");facts.setHistoricalRow(2);
+        var original = new RowCommand(2,10L,null,null,"Product",null,null,null,null,null,null,
+                "II",null,null,null,null,null,null,null,null,List.of(),List.of("HISTORICAL_WORKBOOK"));
+        service.commitWorkbookRows(1L,99L,"OLD-UNBOUND","first",List.of(
+                new DccRegistrationCertificateMigrationService.WorkbookRow(original,facts)));
+        var selected = new RowCommand(2,10L,null,31L,"Product",null,null,null,null,null,null,
+                "II",null,null,null,null,null,null,null,null,List.of(),List.of("HISTORICAL_WORKBOOK"));
+        facts.setProjectCodeIds(List.of(31L));
+        var error=assertThrows(ServiceException.class,()->service.commitWorkbookRows(1L,99L,"OLD-UNBOUND","retry",List.of(
+                new DccRegistrationCertificateMigrationService.WorkbookRow(selected,facts))));
+        org.junit.jupiter.api.Assertions.assertTrue(error.getMessage().contains("已导入记录的系统项目关联与本次不一致"));
+        assertEquals(1,countWhere("dcc_registration_certificate","project_code_id IS NULL"));
+    }
+
+    @Test
     @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "REGISTRATION_IMPORT_SAMPLE", matches = ".+")
     void importInitializationWorkbookThroughUploadService() throws Exception {
         ensureJdbcTemplate();
@@ -237,7 +255,7 @@ class DccRegistrationCertificateMigrationServiceTest extends BaseDbUnitTest {
                     ++id, "REG-" + id, name);
         }
         var importer = new cn.iocoder.yudao.module.dcc.registrationcertificate.service.historicalimport.RegistrationCertificateWorkbookImportService(
-                jdbcTemplate, service);
+                jdbcTemplate, service, org.mockito.Mockito.mock(cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificatePrerequisiteValidator.class));
         var first = importer.importFile(file, 99L);
         assertEquals(java.util.Map.of("国内注册证",119,"CE证书",43,"FDA证书",19), first.sheetCounts());
         assertEquals(181, first.inserted());
@@ -259,7 +277,7 @@ class DccRegistrationCertificateMigrationServiceTest extends BaseDbUnitTest {
                 + "(80001,'IMPORT-A','导入公司甲','OWNED_COMPANY','ENABLE',1,0),"
                 + "(80002,'IMPORT-B','导入公司乙','OWNED_COMPANY','ENABLE',1,0)");
         var importer = new cn.iocoder.yudao.module.dcc.registrationcertificate.service.historicalimport.RegistrationCertificateWorkbookImportService(
-                jdbcTemplate, service);
+                jdbcTemplate, service, org.mockito.Mockito.mock(cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificatePrerequisiteValidator.class));
         var file = workbookFile("导入公司甲", "导入公司乙");
 
         var result = importer.importFile(file, 99L);
@@ -283,7 +301,7 @@ class DccRegistrationCertificateMigrationServiceTest extends BaseDbUnitTest {
                 + "(80006,'IMPORT-F','供应商','SUPPLIER','ENABLE',1,0),"
                 + "(80007,'IMPORT-G','已删除公司','OWNED_COMPANY','ENABLE',1,1)");
         var importer = new cn.iocoder.yudao.module.dcc.registrationcertificate.service.historicalimport.RegistrationCertificateWorkbookImportService(
-                jdbcTemplate, service);
+                jdbcTemplate, service, org.mockito.Mockito.mock(cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificatePrerequisiteValidator.class));
         for (String company : List.of("不存在公司", "停用公司", "其他租户公司", "重名公司", "供应商", "已删除公司")) {
             var file = workbookFile("导入公司甲", company);
             var failure = assertThrows(ServiceException.class, () -> importer.importFile(file, 99L));
