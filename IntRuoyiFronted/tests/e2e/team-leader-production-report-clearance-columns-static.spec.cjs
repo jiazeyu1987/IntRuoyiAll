@@ -66,7 +66,7 @@ const managementColumns = extractArray(page, 'productionSubmissionDefaultColumns
 const quantityColumns = [
   ['reportQuantity', '报工数量', 'resolveSubmissionCompletionQuantity(row)'],
   ['workOrderQuantity', '订单总量', 'formatSubmissionQuantity(row.workOrderQuantity)'],
-  ['processReportedQuantity', '总报工', 'formatSubmissionQuantity(row.processReportedQuantity)'],
+  ['processReportedQuantity', '工单历次累计报工', 'formatSubmissionQuantity(row.processReportedQuantity)'],
   ['reportLossQuantity', '损耗量', 'resolveSubmissionLossQuantity(row)']
 ]
 const managementOrder = ['process', ...quantityColumns.map(([key]) => key), 'workOrder']

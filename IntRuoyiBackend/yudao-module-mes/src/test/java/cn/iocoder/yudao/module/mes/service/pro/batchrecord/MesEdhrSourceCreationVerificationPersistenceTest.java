@@ -662,6 +662,18 @@ class MesEdhrSourceCreationVerificationPersistenceTest {
             GxpCreationAuditVerificationService.class, MesEdhrSourceCreationProtocolRegistry.class, MesEdhrSourceOwnerIntegrity.class,
             MesEdhrSourceCreationBindingStore.class, MesEdhrSourceCreationVerificationService.class})
     static class Application {
+        // Account directory is outside this closed nine-table ledger fixture.
+        // Only the two explicitly authenticated fixture users may resolve.
+        @Bean cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper adminUserMapper() {
+            var mapper = org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper.class);
+            for (long id : new long[] {A, B}) {
+                var user = new cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO();
+                user.setId(id); user.setTenantId(T); user.setStatus(0);
+                user.setUsername("TEST_ONLY_" + id); user.setNickname("TEST_ONLY_" + id);
+                org.mockito.Mockito.when(mapper.selectGxpAuditActor(T, id)).thenReturn(user);
+            }
+            return mapper;
+        }
         @Bean cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesEdhrManagedHandoffMaterialAssociationMapper managedAssociations() {
             return org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesEdhrManagedHandoffMaterialAssociationMapper.class);
         }

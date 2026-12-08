@@ -66,7 +66,7 @@ for (const token of [
   "from '@/api/mes/pro/scheduleCalendar'",
   'loadScheduleRules',
   'ProScheduleCalendarApi.getRules',
-  'ProScheduleCalendarApi.updateRules',
+  'SchedulerWorkbenchApi.saveSettings',
   'dateShiftModeByDate'
 ]) {
   assert.ok(pageSource.includes(token), `排产设置弹框必须复用排程日历规则接口并保留日期覆盖：${token}`)
@@ -79,9 +79,12 @@ const policySaveBlock = pageSource.slice(
 for (const token of ['skipStatutoryHolidays', 'weekendRestMode']) {
   assert.ok(
     !policySaveBlock.includes(token),
-    `排程规则字段不得通过排产策略保存接口提交：${token}`
+    `排程规则字段必须由日历规则构建器组装，不得混入策略对象：${token}`
   )
 }
+assert.match(policySaveBlock, /const rulesPayload = buildScheduleRulesPayload\(\)/)
+assert.match(policySaveBlock, /rules: rulesPayload/)
+assert.match(policySaveBlock, /policy: policyPayload/)
 
 for (const token of [
   'label-position="top"',

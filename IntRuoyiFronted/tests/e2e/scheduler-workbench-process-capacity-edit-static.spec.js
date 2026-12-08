@@ -80,7 +80,7 @@ assert.match(
 
 assert.match(
   workbenchSource,
-  /const saveSchedulerSettings = async \(\) => \{[\s\S]*await SchedulerWorkbenchApi\.saveShiftHoursSetting[\s\S]*await Promise\.all\(\[loadSummary\(\), loadProcessWipStatistics\(\)\]\)/,
+  /const saveSchedulerSettings = async \(\) => \{[\s\S]*await SchedulerWorkbenchApi\.saveSettings\([\s\S]*await loadSummary\(\)[\s\S]*await loadProcessWipStatistics\(\)/,
   'saving shift hours must refresh process WIP so edited hourly capacity is re-scaled for the new shift hours'
 )
 
