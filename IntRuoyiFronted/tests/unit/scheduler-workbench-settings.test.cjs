@@ -148,3 +148,15 @@ test('invalid shift duration cannot reach persistence', async () => {
   assert.equal(h.activeSchedulerSettingsTab.value, 'shifts')
   assert.equal(h.calls.some(c => typeof c === 'string' && c.startsWith('save-')), false)
 })
+
+test('combined save requires both existing permissions in the UI', () => {
+  const declaration = ast.statements.find(item => item.declarationList?.declarations.some(d => d.name.text === 'canUpdateSettings'))
+  const compiled = ts.transpileModule(declaration.getText(ast) + '\nreturn canUpdateSettings', {
+    compilerOptions: { target: ts.ScriptTarget.ES2020 }
+  }).outputText
+  for (const permissions of [[], ['mes:pro-scheduler-workbench:update'], ['mes:pro-task:create'],
+    ['mes:pro-scheduler-workbench:update', 'mes:pro-task:create']]) {
+    const allowed = new Function('computed', 'checkPermi', compiled)(fn => fn(), required => required.some(p => permissions.includes(p)))
+    assert.equal(allowed, permissions.length === 2)
+  }
+})

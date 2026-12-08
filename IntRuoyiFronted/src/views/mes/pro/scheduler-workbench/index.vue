@@ -1457,7 +1457,9 @@ const summary = ref<SchedulerWorkbenchMetricSummary>({
   routeActiveOrders: [],
   currentScheduleScopeText: ''
 })
-const canUpdateSettings = computed(() => checkPermi(['mes:pro-scheduler-workbench:update']))
+const canUpdateSettings = computed(() =>
+  checkPermi(['mes:pro-scheduler-workbench:update']) && checkPermi(['mes:pro-task:create'])
+)
 
 const loadSummary = async (requestSerial?: number) => {
   const serial = ++summaryRequestSerial

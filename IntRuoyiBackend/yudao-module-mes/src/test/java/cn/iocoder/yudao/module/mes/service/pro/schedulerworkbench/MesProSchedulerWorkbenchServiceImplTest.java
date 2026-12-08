@@ -752,4 +752,5 @@ class MesProSchedulerWorkbenchServiceImplTest {
         verify(runtimeStatusService, never()).updateNightlyReplanTime(org.mockito.ArgumentMatchers.anyString(), any());
         service.savePolicySettings(policy, failure, true);
         verify(runtimeStatusService).updateNightlyReplanTime(policy.getNightlyReplanTime(), failure);
-    }}
+    }
+}
