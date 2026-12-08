@@ -249,6 +249,11 @@ yudao:
   demo: false # 开启演示模式
   tencent-lbs-key: TVDBZ-TDILD-4ON4B-PFDZA-RNLKH-VVF6E # QQ 地图的密钥 https://lbs.qq.com/service/staticV2/staticGuide/staticDoc
 
+# 服务器发布使用 dev 配置，文控登记及生效时间统一按北京时间计算。
+dcc:
+  workflow:
+    zone-id: Asia/Shanghai
+
 justauth:
   enabled: true
   type:
