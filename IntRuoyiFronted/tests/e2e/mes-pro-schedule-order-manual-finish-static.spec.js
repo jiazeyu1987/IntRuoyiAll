@@ -32,7 +32,7 @@ for (const token of [
   '撤销完成',
   '完成原因',
   '撤销完成原因',
-  '有权限人员执行的完成操作',
+  '手工结束只关闭工单',
   'await message.confirm',
   'manualFinishDialogMode',
   'manualFinishScheduleOrder',
@@ -59,13 +59,15 @@ assert(
   '撤销完成按钮必须受撤销权限控制。'
 )
 assert(
-  pageSource.includes('汇总按 100% 展示，以下工序仍保留真实进度，可撤销完成'),
-  '工艺路线弹窗必须说明完成动作仅覆盖汇总并保留真实工序进度。'
+  pageSource.includes('汇总和工序均展示真实生产进度，可撤销结束'),
+  '工艺路线弹窗必须说明手工结束后仍保留真实汇总和工序进度。'
 )
 assert(
-  pageSource.includes('确认完成该排产工单吗') &&
+  pageSource.includes('确认手工结束该排产工单吗') &&
     pageSource.includes('确认撤销该排产工单的完成状态吗'),
   '完成和撤销都必须要求二次确认。'
 )
 
 console.log('PASS: MES schedule order manual finish static contract')
+
+assert(!pageSource.includes('汇总按 100% 展示'), '手工结束不得伪造百分之百进度。')

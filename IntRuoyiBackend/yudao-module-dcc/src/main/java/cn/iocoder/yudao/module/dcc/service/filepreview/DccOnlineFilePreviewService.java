@@ -14,6 +14,13 @@ public interface DccOnlineFilePreviewService {
                                             String viewerTokenId, String viewerTokenNonce,
                                             DccRequestAuditContext auditContext);
 
+    DccControlledFilePreviewMetadataRespVO getReviewPreviewMetadata(Long userId, Long fileId, Long reviewId,
+            DccRequestAuditContext auditContext);
+
+    DccControlledFileBinary readReviewPreviewFile(Long userId, Long fileId, Long reviewId, String viewerToken,
+            String accessEventCode, String watermarkTraceCode, String viewerTokenId, String viewerTokenNonce,
+            DccRequestAuditContext auditContext);
+
     DccControlledFileBinary readOnlyOfficePreviewFile(Long fileId, String token,
                                                       DccRequestAuditContext auditContext) throws Exception;
 }

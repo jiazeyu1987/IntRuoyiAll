@@ -51,6 +51,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 
 @ExtendWith(MockitoExtension.class)
@@ -172,7 +173,7 @@ class MesProSchedulerWorkbenchServiceImplTest {
                 summary.getTodayActionSuggestion());
         assertTrue(summary.getTodayActionSuggestion().contains("预览/发布前检查结果"),
                 "今日建议必须提醒工作台摘要风险不等同于本次排产最终阻断。");
-        assertEquals("报工偏差按最近一次成功排产的工单实际报工数量与排产数量计算；不再混入历史排产或其它未参与本次排产的工单。",
+        assertEquals("报工偏差按最近一次成功排产中已排产、生产中工单的工序累计报工量与工序累计计划量计算；无启用工序时计划量沿用订单数量，不混入历史或未参与本次排产的工单。",
                 summary.getCurrentScheduleScopeText());
         assertEquals("全局队列治理风险：资源未配置 2 项、维修设备 1 台、今日物料短缺 4 项；用于治理排队，不等同于本次发布阻断。",
                 summary.getGlobalRiskScopeText());
@@ -416,6 +417,15 @@ class MesProSchedulerWorkbenchServiceImplTest {
                 false, 6, new BigDecimal("28.5"));
 
         MesProSchedulerWorkbenchPolicySettingsRespVO saved = service.savePolicySettings(reqVO);
+
+        org.mockito.ArgumentCaptor<ConfigSaveReqVO> configCaptor =
+                org.mockito.ArgumentCaptor.forClass(ConfigSaveReqVO.class);
+        verify(configService).createConfig(configCaptor.capture());
+        assertTrue(configCaptor.getValue().getValue().length() > 500);
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            assertTrue(factory.getValidator().validate(configCaptor.getValue()).isEmpty(),
+                    "完整策略 JSON 应满足真实配置请求校验");
+        }
 
         assertEquals("01:30", saved.getErpWorkOrderSyncTime());
         assertEquals("03:15", saved.getNightlyReplanTime());
@@ -730,4 +740,16 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertFalse(allWorkbenchText.contains("/edhr"), "排产工作台步骤不得跳转到 EDHR 路由");
     }
 
-}
+    @Test
+    void combinedPolicyRetriesSchedulerEvenWhenSavedTimeIsUnchanged() throws Exception {
+        var policy = service.getPolicySettings();
+        var stored = new ConfigDO();
+        stored.setId(9001L);
+        stored.setValue(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(policy));
+        when(configService.getConfigByKey("mes.scheduler-workbench.policy-settings")).thenReturn(stored);
+        java.util.function.Consumer<Exception> failure = ignored -> { };
+        service.savePolicySettings(policy, failure, false);
+        verify(runtimeStatusService, never()).updateNightlyReplanTime(org.mockito.ArgumentMatchers.anyString(), any());
+        service.savePolicySettings(policy, failure, true);
+        verify(runtimeStatusService).updateNightlyReplanTime(policy.getNightlyReplanTime(), failure);
+    }}

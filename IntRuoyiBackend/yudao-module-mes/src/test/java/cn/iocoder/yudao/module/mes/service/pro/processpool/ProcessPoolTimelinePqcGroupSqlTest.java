@@ -72,6 +72,50 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
         }
     }
 
+    @Test
+    void pqcPageKeepsGroupRepresentativeAndFiltersBeforePagination() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            event(db, 1, 101, "g"); event(db, 1, 102, "g");
+            event(db, 1, 103, null); event(db, 1, 104, null); event(db, 2, 105, null);
+            try (var st = db.createStatement()) {
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET process_id=10,server_submit_time='2026-10-02 10:00:00'");
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET process_id=20 WHERE id=104");
+            }
+            var params = request(null, 1, 1);
+            var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
+            req.setProcessIds(Set.of(10L));
+            assertEquals(2, productionCount(db, params));
+            assertEquals(List.of("103:0:原始记录暂无修改"), productionPageRows(db, params));
+            req.setPageNo(2);
+            assertEquals(List.of("102:0:原始记录暂无修改"), productionPageRows(db, params));
+            req.setPageNo(3);
+            assertEquals(List.of(), productionPageRows(db, params));
+        }
+    }
+    @Test
+    void pqcDynamicTaskFiltersBindTaskJoinBeforeCountAndPagination() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            event(db, 1, 101, null); event(db, 1, 102, null);
+            try (var st = db.createStatement()) {
+                st.executeUpdate("INSERT INTO mes_pqc_inspection_task(id,tenant_id,inspection_type,round_no) VALUES(201,1,'FIRST',2),(202,1,'PATROL',3)");
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET feedback_source_type='MES_PQC_INSPECTION_TASK',pqc_task_id=id+100");
+            }
+            var params = new java.util.HashMap<String, Object>(request(null, 1, 20));
+            var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
+            req.setListFilters("[{\"key\":\"inspectionType\",\"operator\":\"eq\",\"value\":\"FIRST\"},{\"key\":\"roundNo\",\"operator\":\"eq\",\"value\":\"2\"}]");
+            params.put("ew", cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.wrapper(req,
+                    cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesSubmissionListFilters.FIELDS));
+            for (String statement : List.of("selectTimelineCount", "selectTimelinePage")) {
+                var sql = configuration().getMappedStatement(NAMESPACE + "." + statement).getBoundSql(params);
+                String rendered = tenantSql(sql);
+                org.junit.jupiter.api.Assertions.assertTrue(rendered.contains("JOIN mes_pqc_inspection_task pqc_task"));
+                org.junit.jupiter.api.Assertions.assertTrue(rendered.contains("pqc_task.inspection_type"));
+                org.junit.jupiter.api.Assertions.assertTrue(rendered.contains("pqc_task.round_no"));
+            }
+        }
+    }
     private static List<String> productionPageRows(Connection db, Map<String, Object> params) throws Exception {
         BoundSql sql = configuration().getMappedStatement(NAMESPACE + ".selectTimelinePage").getBoundSql(params);
         // Exercise the same tenant SQL rewriting used by the application, including the CTE.
@@ -318,7 +362,7 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             review(db, 1, 301, 101, "REJECTED");
             review(db, 1, 304, 104, "REJECTED");
             review(db, 2, 401, 201, "REJECTED");
-            var params = request(null, 1, 20);
+            var params = new java.util.HashMap<String, Object>(request(null, 1, 20));
             var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
             req.setEventIds(Set.of(102L, 103L));
             // The excluded rejected member still determines the group representative;
@@ -347,7 +391,7 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
                 st.executeUpdate("INSERT INTO mes_pro_process_pool_active_order_release_application(tenant_id,active_order_id,release_transaction_id) VALUES(1,12,22)");
                 st.executeUpdate("INSERT INTO mes_pro_edhr_release_transaction(id,tenant_id,release_status) VALUES(22,1,'RELEASED')");
             }
-            var params = request(null, 1, 20);
+            var params = new java.util.HashMap<String, Object>(request(null, 1, 20));
             var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
             req.setEventIds(Set.of(101L, 102L, 103L));
             req.setPqcFormView("CURRENT");

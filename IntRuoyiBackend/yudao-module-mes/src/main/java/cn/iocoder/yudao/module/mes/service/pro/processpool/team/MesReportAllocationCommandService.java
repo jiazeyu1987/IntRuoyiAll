@@ -21,6 +21,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPool
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionSignatureService;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditCommand;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditEvidence;
 import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditRelation;
@@ -90,6 +91,8 @@ public class MesReportAllocationCommandService {
 
     @Resource
     private MesProBatchRecordExecutionSignatureService signatureService;
+    @Resource
+    private AdminUserApi adminUserApi;
     @Resource
     private GxpAuditService gxpAuditService;
     @Resource
@@ -318,6 +321,8 @@ public class MesReportAllocationCommandService {
     public MesReportAllocationSnapshot save(MesReportAllocationSaveCommand command) {
         validateCommand(command);
         gxpAuditService.acquireLedgerLock();
+        // Serialize the signer before taking review gap locks, including when GxP audit is disabled.
+        adminUserApi.lockSignatureIdentity(command.getLeaderUserId());
         MesProProcessPoolEventDO event = requireEvent(command.getEventId(), true);
         scopeService.assertCanAccessEmployee(command.getLeaderUserId(), command.getLeaderType(), event.getActualEmployeeId());
         assertScope(event, command.getLeaderUserId(), command.getLeaderType());
@@ -602,6 +607,7 @@ public class MesReportAllocationCommandService {
                                            String rejectReason, String signaturePassword, MesSubmissionReviewExpectedContext expectedReview) {
         validateRejectCommand(eventId, leaderUserId, rejectReason, signaturePassword);
         gxpAuditService.acquireLedgerLock();
+        adminUserApi.lockSignatureIdentity(leaderUserId);
         MesProProcessPoolEventDO event = requireEvent(eventId, true);
         if (!MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT.equals(event.getEventType())) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "productionSubmitEvent");

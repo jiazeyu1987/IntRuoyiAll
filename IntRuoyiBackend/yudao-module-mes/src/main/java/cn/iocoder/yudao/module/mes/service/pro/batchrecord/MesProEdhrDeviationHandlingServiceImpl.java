@@ -294,7 +294,7 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
                     deviation.getReceiverId(), "调查验证不通过：" + req.getComment().trim());
         }
         return persistRevision(actor, deviation, current, next,
-                (req.getPassed() ? "整改验证通过：" : "退回整改：") + req.getComment().trim());
+                (req.getPassed() ? (current.getCorrectiveOwnerId() == null ? "调查验证通过：" : "整改验证通过：") : (current.getCorrectiveOwnerId() == null ? "退回调查：" : "退回整改：")) + req.getComment().trim());
     }
 
     @Override

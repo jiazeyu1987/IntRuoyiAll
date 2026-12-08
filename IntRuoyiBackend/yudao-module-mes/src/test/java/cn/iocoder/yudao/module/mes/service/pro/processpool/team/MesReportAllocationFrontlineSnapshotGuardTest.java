@@ -69,10 +69,11 @@ class MesReportAllocationFrontlineSnapshotGuardTest {
         { org.springframework.test.util.ReflectionTestUtils.setField(service, "handoffService", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService.class)); }
         { org.springframework.test.util.ReflectionTestUtils.setField(service, "returnCorrectionResolver", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesSignedReturnCorrectionResolver.class)); }
         org.springframework.test.util.ReflectionTestUtils.setField(service, "gxpAuditService", gxpAuditService);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "adminUserApi", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class));
     }
 
     @Test
-    void frontlineInitialAllocationMustNotRequireOrderProcessTargetSnapshot() {
+    void frontlineInitialAllocationUsesTheExactFrozenOrderProcessSnapshot() {
         MesProProcessPoolEventDO event = event();
         MesProcessPoolActiveOrderDO activeOrder = activeOrder(8101L, 9001L);
         MesProcessPoolReportAllocationStateDO state = MesProcessPoolReportAllocationStateDO.builder()
@@ -85,10 +86,19 @@ class MesReportAllocationFrontlineSnapshotGuardTest {
         when(allocationMapper.insertBatch(anyCollection())).thenReturn(true);
         when(auditMapper.insertBatch(anyCollection())).thenReturn(true);
         when(stateMapper.updateById(state)).thenReturn(1);
+        when(activeOrderProcessSnapshotMapper.selectListByActiveOrderAndProcessForUpdate(8101L, 6001L))
+                .thenReturn(List.of(cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO
+                        .builder().routeProcessId(5001L).processId(6001L)
+                        .erpFixedQuantitySnapshot(new BigDecimal("300"))
+                        .productionQuantityFactorSnapshot(BigDecimal.ONE)
+                        .plannedQuantitySnapshot(new BigDecimal("300")).overagePercentSnapshot(BigDecimal.ZERO).build()));
+        when(targetService.requireTarget(activeOrder, 5001L, 6001L)).thenReturn(
+                new MesTeamLeaderOrderProcessTarget(5001L, 6001L, new BigDecimal("300"),
+                        BigDecimal.ONE, new BigDecimal("300")));
 
         service.createInitialAllocation(1001L, 8101L, new BigDecimal("300"));
 
-        verify(targetService, never()).requireTarget(activeOrder, 5001L, 6001L);
+        verify(targetService).requireTarget(activeOrder, 5001L, 6001L);
         verify(targetService, never()).requireUniqueTargetForProcess(activeOrder, 6001L);
         ArgumentCaptor<Collection<MesProcessPoolReportAllocationDO>> allocationCaptor =
                 ArgumentCaptor.forClass(Collection.class);

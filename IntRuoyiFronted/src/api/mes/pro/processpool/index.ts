@@ -45,14 +45,14 @@ export interface ProcessPoolTimelineMaterialDetailVO {
 }
 
 export interface ProcessPoolTimelineSelectedDeviceVO {
-  deviceId?: number
+  deviceId?: number | string
   deviceCode?: string
   deviceName?: string
   inMeteringValidityPeriod?: boolean
 }
 
 export interface ProcessPoolTimelineDeviceParameterReadingVO {
-  deviceId?: number
+  deviceId?: number | string
   deviceCode?: string
   deviceName?: string
   parameterCode?: string
@@ -113,7 +113,7 @@ export interface ProcessPoolTimelineEventVO {
   signatureEmployeeUserId?: number
   signatureEmployeeUserName?: string
   electronicSignatureId?: number
-  deviceId?: number
+  deviceId?: number | string
   deviceCode?: string
   deviceName?: string
   workstationId?: number

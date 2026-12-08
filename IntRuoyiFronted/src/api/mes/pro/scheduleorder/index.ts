@@ -122,6 +122,7 @@ export interface MesProScheduleOrderProcessFeedbackHistoryVO {
 }
 
 export interface MesProScheduleOrderProcessWipVO {
+  sourceApplyLogId?: number
   routeId: number
   routeCode: string
   routeName: string
@@ -374,6 +375,11 @@ export interface MesProScheduleOrderActionReqVO {
 }
 
 export interface MesProScheduleOrderPageReqVO {
+  sourceApplyLogId?: string
+  sourceRouteId?: string
+  sourceRouteVersionId?: string
+  sourceRouteProcessId?: string
+  sourceScheduleOrderIds?: string[]
   pageNo?: number
   pageSize?: number
   code?: string
@@ -522,9 +528,9 @@ export const MesProScheduleOrderApi = {
     })
   },
 
-  getProcessWipStatistics: async () => {
+  getProcessWipStatistics: async (expectedSourceApplyLogId?: number) => {
     const data = await request.get<MesProScheduleOrderProcessWipVO[]>({
-      url: '/mes/pro/schedule-order/process-wip-statistics'
+      url: '/mes/pro/schedule-order/process-wip-statistics', params: { expectedSourceApplyLogId }
     })
     if (!Array.isArray(data)) throw new Error('工序在制统计响应格式错误')
     return data.map(normalizeProcessWipStatistics)

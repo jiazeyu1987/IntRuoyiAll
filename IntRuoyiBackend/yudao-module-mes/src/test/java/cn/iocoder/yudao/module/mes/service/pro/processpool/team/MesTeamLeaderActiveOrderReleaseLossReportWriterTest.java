@@ -107,9 +107,10 @@ class MesTeamLeaderActiveOrderReleaseLossReportWriterTest {
     }
 
     @Test
-    void replenishmentCreatesFormalLossEvenWhenProductionReportsNoLoss() {
-        mockSuccessfulPlan();
+    void replenishmentDoesNotCreateLossWithoutApprovedProductionLoss() {
         var sources = formalSources();
+        sources.getProcessSources().get(0).setFormalLossQuantity(BigDecimal.ZERO)
+                .setHasActualLoss(false).setZeroLossConfirmed(true).setLossDecision("NO_LOSS").setLossDetails(List.of());
         var feedback = sources.getProcessSources().get(0).getFeedback();
         feedback.setQualifiedQuantity(feedback.getFeedbackQuantity());
         feedback.setUnqualifiedQuantity(BigDecimal.ZERO);
@@ -119,24 +120,52 @@ class MesTeamLeaderActiveOrderReleaseLossReportWriterTest {
         when(sourceReader.read(any())).thenReturn(sources);
         var plan = writer.plan(command());
         assertTrue(plan.getBlockers().isEmpty(), () -> plan.getBlockers().toString());
-        assertEquals(new BigDecimal("2.500"), plan.getLossQuantity());
-        assertTrue(plan.getSourceObjectIds().containsAll(List.of(9301L, 8301L)));
+        assertEquals(BigDecimal.ZERO, plan.getLossQuantity());
+        assertEquals("NO_LOSS", plan.getLossDecision());
+        org.mockito.Mockito.verifyNoInteractions(bindingMapper);
     }
 
     @Test
-    void reusableProcessLossDoesNotRequireFormalLossDocumentAfterNoReplenishmentConfirmation() {
+    void approvedProductionLossWithoutReplenishmentCanMaterialize() {
+        mockSuccessfulPlan();
+        mockSuccessfulWrite();
         var sources = formalSources();
-        sources.getProcessSources().get(0).setFormalLossQuantity(BigDecimal.ZERO)
-                .setReplenishmentSources(List.of()).setHasActualLoss(false).setZeroLossConfirmed(true)
-                .setLossDecision("NO_LOSS").setLossDetails(List.of());
+        sources.getProcessSources().get(0).setReplenishmentSources(List.of());
         when(sourceReader.read(any())).thenReturn(sources);
-
         var plan = writer.plan(command());
-
         assertTrue(plan.getBlockers().isEmpty(), () -> plan.getBlockers().toString());
-        assertEquals("NO_LOSS", plan.getLossDecision());
-        assertEquals(BigDecimal.ZERO, plan.getLossQuantity());
-        org.mockito.Mockito.verifyNoInteractions(bindingMapper);
+        assertEquals(new BigDecimal("2.500"), plan.getLossQuantity());
+        assertEquals("SUCCESS", writer.write(plan, BATCH_EXECUTION_ID).getLossReportStatus());
+    }
+
+    @Test
+    void lossOnlySourceCanPlanWithoutFabricatedOutputAllocation() {
+        mockSuccessfulPlan();
+        var sources = formalSources();
+        sources.getProcessSources().get(0).setAllocation(null).setReplenishmentSources(List.of());
+        when(sourceReader.read(any())).thenReturn(sources);
+        var plan = writer.plan(command());
+        assertTrue(plan.getBlockers().isEmpty(), () -> plan.getBlockers().toString());
+        assertEquals(new BigDecimal("2.500"), plan.getLossQuantity());
+        var values = plan.getPreparedReports().get(0).getMappedValues();
+        assertEquals(0, new BigDecimal("2.5").compareTo(new BigDecimal(values.get("outputQuantity").toString())));
+        assertEquals(0, BigDecimal.ZERO.compareTo(new BigDecimal(values.get("qualifiedQuantity").toString())));
+        assertEquals(new BigDecimal("102.500"), sources.getProcessSources().get(0).getFeedback().getFeedbackQuantity());
+    }
+
+    @Test
+    void partialOutputAllocationReportsOnlyCurrentOrderSharePlusItsOwnLoss() {
+        mockSuccessfulPlan();
+        var sources = formalSources();
+        sources.getProcessSources().get(0).getAllocation().setAllocatedQuantity(new BigDecimal("25"));
+        when(sourceReader.read(any())).thenReturn(sources);
+        var plan = writer.plan(command());
+        assertTrue(plan.getBlockers().isEmpty(), () -> plan.getBlockers().toString());
+        var values = plan.getPreparedReports().get(0).getMappedValues();
+        assertEquals(0, new BigDecimal("27.5").compareTo(new BigDecimal(values.get("outputQuantity").toString())));
+        assertEquals(0, new BigDecimal("25").compareTo(new BigDecimal(values.get("qualifiedQuantity").toString())));
+        assertEquals(0, new BigDecimal("2.5").compareTo(new BigDecimal(values.get("lossQuantity").toString())));
+        assertEquals(new BigDecimal("100.000"), sources.getProcessSources().get(0).getFeedback().getQualifiedQuantity());
     }
 
     @Test
@@ -233,7 +262,7 @@ class MesTeamLeaderActiveOrderReleaseLossReportWriterTest {
     }
 
     @Test
-    void shouldBlockWhenLossDetailsDoNotMatchFormalReplenishmentLines() {
+    void shouldBlockWhenLossDetailTotalDoesNotMatchProductionLoss() {
         MesTeamLeaderActiveOrderReleaseLossSourceReadResult sources = formalSources();
         sources.getProcessSources().get(0).setLossDetails(List.of(
                 new MesTeamLeaderActiveOrderReleaseLossSourceReadResult.LossDetail()
@@ -245,7 +274,7 @@ class MesTeamLeaderActiveOrderReleaseLossReportWriterTest {
                         .setReasonId(8399L)
                         .setReasonCode("UNMAPPED-REASON")
                         .setReasonName("未建立正式快照的原因")
-                        .setQuantity(new BigDecimal("1.250"))));
+                        .setQuantity(new BigDecimal("0.250"))));
         when(sourceReader.read(any())).thenReturn(sources);
 
         MesTeamLeaderActiveOrderReleaseLossReportPlan plan = writer.plan(command());
@@ -417,8 +446,11 @@ class MesTeamLeaderActiveOrderReleaseLossReportWriterTest {
                         && field.getDisplayValue().contains("30ATM")));
         assertTrue(captor.getValue().getFields().stream()
                 .anyMatch(field -> "lossDetailsSummary".equals(field.getSourceFieldCode())
-                        && field.getDisplayValue().contains("REPLENISHMENT:MAT-1")
+                        && field.getDisplayValue().contains("LOSS-001")
                         && field.getDisplayValue().contains("loss=2.5")
+                        && field.getDisplayValue().contains("labor=1|")
+                        && field.getDisplayValue().contains("material=1.5|")
+                        && field.getDisplayValue().contains("other=0|")
                         && field.getDisplayValue().contains("signatureId=1101")
                         && field.getDisplayValue().contains("signatureId=1201")));
         assertTrue(captor.getValue().getFields().stream()
@@ -531,8 +563,8 @@ class MesTeamLeaderActiveOrderReleaseLossReportWriterTest {
                         .setLossDecision("REQUIRED")
                         .setLossDetails(List.of(new MesTeamLeaderActiveOrderReleaseLossSourceReadResult.LossDetail()
                                 .setReasonId(8301L)
-                                .setReasonCode("REPLENISHMENT:MAT-1")
-                                .setReasonName("生产补料：材料一")
+                                .setReasonCode("LOSS-001")
+                                .setReasonName("正常损耗")
                                 .setQuantity(new BigDecimal("2.500"))))))
                 .setBlockers(List.of());
     }
@@ -582,7 +614,7 @@ class MesTeamLeaderActiveOrderReleaseLossReportWriterTest {
                 .actualEmployeeId(2101L)
                 .feedbackSourceType("MES_PRO_FEEDBACK")
                 .feedbackSourceId(5101L)
-                .rawPayload("{\"lossQuantity\":999}")
+                .rawPayload("{\"activeOrderId\":8101,\"activeOrderProcess\":{\"activeOrderProcessSnapshotId\":4101},\"lossQuantity\":2.5}")
                 .serverSubmitTime(LocalDateTime.of(2026, 8, 1, 8, 30))
                 .signatureId(1101L)
                 .signatureUserId(2101L)

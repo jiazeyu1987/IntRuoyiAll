@@ -132,6 +132,7 @@ import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_SOURCE_SCOPE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_PROCESS_FLOW_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_QUANTITY_EXCEED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_BATCH_REQUIRED;
@@ -425,7 +426,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     @Transactional(rollbackFor = Exception.class)
     public void freezeScheduleOrders(MesProScheduleOrderBatchReqVO reqVO) {
         validateBatchRequest(reqVO);
-        List<MesProScheduleOrderDO> scheduleOrders = getRequiredScheduleOrders(reqVO.getIds());
+        List<MesProScheduleOrderDO> scheduleOrders = lockRequiredScheduleOrders(reqVO.getIds());
         List<String> frozenCodes = scheduleOrders.stream()
                 .filter(item -> Boolean.TRUE.equals(item.getFrozen()))
                 .map(this::getScheduleOrderCode)
@@ -457,7 +458,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     @Transactional(rollbackFor = Exception.class)
     public void unfreezeScheduleOrders(MesProScheduleOrderBatchReqVO reqVO) {
         validateBatchRequest(reqVO);
-        List<MesProScheduleOrderDO> scheduleOrders = getRequiredScheduleOrders(reqVO.getIds());
+        List<MesProScheduleOrderDO> scheduleOrders = lockRequiredScheduleOrders(reqVO.getIds());
         List<String> unfrozenCodes = scheduleOrders.stream()
                 .filter(item -> !Boolean.TRUE.equals(item.getFrozen()))
                 .map(this::getScheduleOrderCode)
@@ -491,9 +492,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
         LocalDateTime now = LocalDateTime.now();
         Long operatorId = SecurityFrameworkUtils.getLoginUserId();
-        BigDecimal scheduleOrderQuantity = resolveScheduleOrderQuantity(scheduleOrder);
-        BigDecimal totalQuantity = resolveAggregateTotalQuantity(scheduleOrderQuantity,
-                scheduleOrderProcessMapper.selectListByScheduleOrderId(scheduleOrder.getId()));
+        ProgressSummary summary = recalculateProgressSnapshot(scheduleOrder.getId(), scheduleOrder, false).summary();
         MesProScheduleOrderDO updateObj = new MesProScheduleOrderDO();
         updateObj.setId(scheduleOrder.getId());
         updateObj.setManualFinished(Boolean.TRUE);
@@ -501,10 +500,10 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         updateObj.setManualFinishedBy(operatorId);
         updateObj.setManualFinishedReason(reqVO.getReason());
         updateObj.setStatus(MesProScheduleOrderStatusEnum.FINISHED.getStatus());
-        updateObj.setTotalQuantity(totalQuantity);
-        updateObj.setCompletedQuantity(totalQuantity);
-        updateObj.setUncompletedQuantity(BigDecimal.ZERO.setScale(6));
-        updateObj.setProgressPercent(new BigDecimal("100.000000"));
+        updateObj.setTotalQuantity(summary.totalQuantity());
+        updateObj.setCompletedQuantity(summary.completedQuantity());
+        updateObj.setUncompletedQuantity(summary.uncompletedQuantity());
+        updateObj.setProgressPercent(summary.progressPercent());
         scheduleOrderMapper.updateById(updateObj);
 
         MesProScheduleOrderDO after = copyForSnapshot(scheduleOrder);
@@ -513,10 +512,10 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         after.setManualFinishedBy(operatorId);
         after.setManualFinishedReason(reqVO.getReason());
         after.setStatus(MesProScheduleOrderStatusEnum.FINISHED.getStatus());
-        after.setTotalQuantity(totalQuantity);
-        after.setCompletedQuantity(totalQuantity);
-        after.setUncompletedQuantity(BigDecimal.ZERO.setScale(6));
-        after.setProgressPercent(new BigDecimal("100.000000"));
+        after.setTotalQuantity(summary.totalQuantity());
+        after.setCompletedQuantity(summary.completedQuantity());
+        after.setUncompletedQuantity(summary.uncompletedQuantity());
+        after.setProgressPercent(summary.progressPercent());
         insertOperationLog(scheduleOrder, after, "MANUAL_FINISH", reqVO.getReason());
     }
 
@@ -720,9 +719,11 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
 
     @Override
     public PageResult<MesProScheduleOrderDO> getScheduleOrderPage(MesProScheduleOrderPageReqVO pageReqVO) {
+        validateSourceStatisticsScope(pageReqVO);
         normalizeCurrentProcessFilter(pageReqVO);
-        List<Long> currentProcessFilterIds = resolveCurrentProcessFilterIds(pageReqVO);
-        if (CollUtil.isEmpty(currentProcessFilterIds) && hasCurrentProcessFilter(pageReqVO)) {
+        boolean sourceScoped = pageReqVO.getResolvedSourceScheduleOrderIds() != null;
+        List<Long> currentProcessFilterIds = sourceScoped ? Collections.emptyList() : resolveCurrentProcessFilterIds(pageReqVO);
+        if (!sourceScoped && CollUtil.isEmpty(currentProcessFilterIds) && hasCurrentProcessFilter(pageReqVO)) {
             return new PageResult<>(Collections.emptyList(), 0L);
         }
         pageReqVO.setResolvedCurrentProcessFilterIds(currentProcessFilterIds);
@@ -738,9 +739,49 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         } finally {
             pageReqVO.setQuickFilter(originalQuickFilter);
         }
+        if (sourceScoped && !Objects.equals(pageReqVO.getSourceApplyLogId(), getLatestSuccessfulApplyLogId())) {
+            throw exception0(PRO_SCHEDULE_ORDER_SOURCE_SCOPE_INVALID.getCode(), "来源排产范围已变化，请返回工作台刷新");
+        }
         return pageResult;
     }
 
+    private void validateSourceStatisticsScope(MesProScheduleOrderPageReqVO req) {
+        // Never accept a client supplied internal resolution or silently drop a partial source scope.
+        req.setResolvedSourceScheduleOrderIds(null);
+        boolean hasSource = req.getSourceApplyLogId() != null || req.getSourceRouteId() != null
+                || req.getSourceRouteVersionId() != null || req.getSourceRouteProcessId() != null
+                || req.getSourceScheduleOrderIds() != null;
+        if (!hasSource) return;
+        if (req.getSourceApplyLogId() == null || req.getSourceRouteId() == null
+                || req.getSourceRouteVersionId() == null || req.getSourceRouteProcessId() == null
+                || req.getCurrentProcessId() == null || CollUtil.isEmpty(req.getSourceScheduleOrderIds())) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_SOURCE_SCOPE_INVALID.getCode(), "来源统计范围不完整，请返回工作台刷新");
+        }
+        if (!Objects.equals(req.getSourceApplyLogId(), getLatestSuccessfulApplyLogId())) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_SOURCE_SCOPE_INVALID.getCode(), "来源排产范围已变化，请返回工作台刷新");
+        }
+        MesProScheduleOrderProcessWipRespVO row = getProcessWipStatistics().stream()
+                .filter(item -> Objects.equals(item.getRouteId(), req.getSourceRouteId())
+                        && Objects.equals(item.getRouteVersionId(), req.getSourceRouteVersionId())
+                        && Objects.equals(item.getRouteProcessId(), req.getSourceRouteProcessId())
+                        && Objects.equals(item.getProcessId(), req.getCurrentProcessId()))
+                .findFirst().orElseThrow(() -> cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_SOURCE_SCOPE_INVALID.getCode(), "来源统计行已变化，请返回工作台刷新"));
+        Set<Long> requested = new LinkedHashSet<>(req.getSourceScheduleOrderIds());
+        if (requested.size() != req.getSourceScheduleOrderIds().size()
+                || !requested.equals(new LinkedHashSet<>(row.getScheduleOrderIds()))
+                || !Objects.equals(req.getSourceApplyLogId(), getLatestSuccessfulApplyLogId())) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_SOURCE_SCOPE_INVALID.getCode(), "来源统计订单已变化，请返回工作台刷新");
+        }
+        req.setResolvedSourceScheduleOrderIds(row.getScheduleOrderIds());
+        // The exact source row is authoritative. Other ordinary list filters may only narrow it.
+    }
+
+    @Override
+    public Long getLatestSuccessfulApplyLogId() {
+        MesProScheduleOrderOperationLogDO log = scheduleOrderOperationLogMapper.selectLatestByOperationTypes(
+                PROCESS_WIP_APPLY_OPERATION_TYPES);
+        return log == null ? null : log.getId();
+    }
     private void normalizeCurrentProcessFilter(MesProScheduleOrderPageReqVO pageReqVO) {
         if (pageReqVO.getCurrentProcessId() != null && pageReqVO.getCurrentProcessId() <= 0) {
             pageReqVO.setCurrentProcessId(null);
@@ -1634,8 +1675,12 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
 
     @Override
     public List<MesProScheduleOrderProcessWipRespVO> getProcessWipStatistics() {
+        Long sourceApplyLogId = getLatestSuccessfulApplyLogId();
         List<MesProScheduleOrderDO> scheduleOrders = selectLatestProcessWipScheduleOrders();
         if (CollUtil.isEmpty(scheduleOrders)) {
+            if (!Objects.equals(sourceApplyLogId, getLatestSuccessfulApplyLogId())) {
+                throw exception0(PRO_SCHEDULE_ORDER_SOURCE_SCOPE_INVALID.getCode(), "排产范围已变化，请刷新工作台");
+            }
             return Collections.emptyList();
         }
         Map<Long, MesProScheduleOrderDO> scheduleOrderMap = scheduleOrders.stream()
@@ -1647,6 +1692,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .filter(this::isProcessWip)
                 .toList();
         if (CollUtil.isEmpty(wipProcesses)) {
+            if (!Objects.equals(sourceApplyLogId, getLatestSuccessfulApplyLogId())) {
+                throw exception0(PRO_SCHEDULE_ORDER_SOURCE_SCOPE_INVALID.getCode(), "排产范围已变化，请刷新工作台");
+            }
             return Collections.emptyList();
         }
         Set<Long> referencedRouteProcessIds = wipProcesses.stream()
@@ -1688,6 +1736,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                 .filter(process -> readableRouteProcessIds.contains(process.getRouteProcessId()))
                 .toList();
         if (CollUtil.isEmpty(readableWipProcesses)) {
+            if (!Objects.equals(sourceApplyLogId, getLatestSuccessfulApplyLogId())) {
+                throw exception0(PRO_SCHEDULE_ORDER_SOURCE_SCOPE_INVALID.getCode(), "排产范围已变化，请刷新工作台");
+            }
             return Collections.emptyList();
         }
         // 单独投影查询结果，保留 processRows 中用户设置的排程起始约束。
@@ -1725,7 +1776,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         ResourceSnapshotContext currentResourceContext = buildResourceSnapshotContext(currentRouteProcesses, false);
         Map<RouteProcessIdentity, BigDecimal> todayFeedbackQuantityByRouteProcess =
                 sumTodayFinishedFeedbackByRouteProcess(readableWipProcesses, keyByScheduleOrderProcessId);
-        return wipProcessesByRouteProcess.entrySet().stream()
+        List<MesProScheduleOrderProcessWipRespVO> rows = wipProcessesByRouteProcess.entrySet().stream()
                 .map(entry -> {
                     RouteProcessIdentity key = entry.getKey();
                     List<MesProScheduleOrderProcessDO> processRows = entry.getValue();
@@ -1774,6 +1825,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                             .processCode(currentProcess.getCode())
                             .processName(currentProcess.getName())
                             .wipOrderCount((long) scheduleOrderIds.size())
+                            .sourceApplyLogId(sourceApplyLogId)
                             .shiftCapacityTotal(shiftCapacityTotal)
                             .capacityMode(capacityMode)
                             .capacitySource(capacitySource)
@@ -1797,6 +1849,10 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
                         .thenComparing(MesProScheduleOrderProcessWipRespVO::getProcessName,
                                 Comparator.nullsLast(String::compareTo)))
                 .toList();
+        if (!Objects.equals(sourceApplyLogId, getLatestSuccessfulApplyLogId())) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_SOURCE_SCOPE_INVALID.getCode(), "排产范围已变化，请刷新工作台");
+        }
+        return rows;
     }
 
     @Override
@@ -2488,6 +2544,19 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
     }
 
+    /** 先按稳定顺序锁定，再校验状态；不能用锁定前的快照执行冻结或解冻。 */
+    private List<MesProScheduleOrderDO> lockRequiredScheduleOrders(Collection<Long> ids) {
+        if (ids.stream().anyMatch(Objects::isNull)) {
+            throw exception(PRO_SCHEDULE_ORDER_BATCH_REQUIRED);
+        }
+        List<MesProScheduleOrderDO> orders = ids.stream().distinct().sorted()
+                .map(scheduleOrderMapper::selectByIdForUpdate)
+                .toList();
+        if (orders.stream().anyMatch(Objects::isNull)) {
+            throw exception(PRO_SCHEDULE_ORDER_NOT_EXISTS);
+        }
+        return orders;
+    }
     private List<MesProScheduleOrderDO> getRequiredScheduleOrders(Collection<Long> ids) {
         List<MesProScheduleOrderDO> scheduleOrders = scheduleOrderMapper.selectListByIds(ids);
         Set<Long> foundIds = scheduleOrders.stream()
@@ -2861,18 +2930,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         }
 
         boolean manualFinishedLocked = Boolean.TRUE.equals(scheduleOrder.getManualFinished()) && !clearManualFlag;
-        ProgressSummary summary;
-        Integer progressStatus;
-        BigDecimal scheduleOrderQuantity = resolveScheduleOrderQuantity(scheduleOrder);
-        if (manualFinishedLocked) {
-            BigDecimal totalQuantity = resolveAggregateTotalQuantity(scheduleOrderQuantity, processes);
-            summary = new ProgressSummary(totalQuantity, totalQuantity, BigDecimal.ZERO.setScale(6),
-                    new BigDecimal("100.000000"));
-            progressStatus = MesProScheduleOrderStatusEnum.FINISHED.getStatus();
-        } else {
-            summary = calculateProcessAggregateProgressSummary(scheduleOrderQuantity, processes);
-            progressStatus = resolveProgressStatus(scheduleOrder, summary, feedbackList);
-        }
+        ProgressSummary summary = calculateProcessAggregateProgressSummary(resolveScheduleOrderQuantity(scheduleOrder), processes);
+        Integer progressStatus = manualFinishedLocked ? MesProScheduleOrderStatusEnum.FINISHED.getStatus()
+                : resolveProgressStatus(scheduleOrder, summary, feedbackList);
         Map<String, Object> auditPayload = new LinkedHashMap<>();
         auditPayload.put("scheduleOrderId", scheduleOrderId);
         auditPayload.put("operationType", "SYNC_PROGRESS");
@@ -2902,20 +2962,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         return resolveOrderTotalQuantity(scheduleOrder);
     }
 
-    private BigDecimal resolveAggregateTotalQuantity(BigDecimal scheduleOrderQuantity,
-                                                     List<MesProScheduleOrderProcessDO> processes) {
-        if (CollUtil.isEmpty(processes)) {
-            return normalizeQuantity(scheduleOrderQuantity);
-        }
-        long enabledProcessCount = processes.stream()
-                .filter(process -> Boolean.TRUE.equals(process.getEnabled()))
-                .count();
-        if (enabledProcessCount <= 0) {
-            return normalizeQuantity(scheduleOrderQuantity);
-        }
-        return normalizeQuantity(scheduleOrderQuantity).multiply(BigDecimal.valueOf(enabledProcessCount))
-                .setScale(6, RoundingMode.HALF_UP);
-    }
 
     private record RecalculatedProgressSnapshot(ProgressSummary summary,
                                                 Integer status,

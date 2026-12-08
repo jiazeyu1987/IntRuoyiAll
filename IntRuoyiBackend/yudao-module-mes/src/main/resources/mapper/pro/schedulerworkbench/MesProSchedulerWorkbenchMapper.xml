@@ -48,51 +48,46 @@
           AND status = ${@cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum@APPROVING.status}
     </select>
 
+    <!-- NULL signals an enabled process with an invalid target; an empty result scope returns zero. -->
     <select id="selectCurrentSchedulePlannedQuantity" resultType="java.math.BigDecimal">
-        SELECT IFNULL(SUM(COALESCE(total_quantity, quantity, 0)), 0)
-        FROM mes_pro_schedule_order
-        WHERE deleted = 0
-          AND id IN
+        SELECT CASE
+                   WHEN IFNULL(SUM(CASE WHEN sop.id IS NOT NULL
+                            AND (sop.planned_quantity IS NULL OR sop.planned_quantity &lt;= 0)
+                            THEN 1 ELSE 0 END), 0) &gt; 0 THEN NULL
+                   ELSE IFNULL(SUM(CASE WHEN sop.id IS NULL THEN IFNULL(so.quantity, 0)
+                                       ELSE sop.planned_quantity END), 0)
+               END
+        FROM mes_pro_schedule_order so
+        LEFT JOIN mes_pro_schedule_order_process sop ON sop.schedule_order_id = so.id
+             AND sop.deleted = 0
+             AND sop.enabled = TRUE
+        WHERE so.deleted = 0
+          AND so.id IN
           <foreach collection="scheduleOrderIds" item="scheduleOrderId" open="(" separator="," close=")">
               #{scheduleOrderId}
           </foreach>
-          AND status IN (
+          AND so.status IN (
               ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@SCHEDULED.status},
               ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@IN_PROGRESS.status}
           )
     </select>
 
     <select id="selectCurrentScheduleReportedQuantity" resultType="java.math.BigDecimal">
-        SELECT IFNULL(SUM(order_reported.reported_quantity), 0)
-        FROM (
-            SELECT so.id,
-                   GREATEST(
-                       IFNULL(MAX(sop.reported_quantity), 0),
-                       IFNULL(MAX(feedback_by_order.feedback_quantity), 0)
-                   ) AS reported_quantity
-            FROM mes_pro_schedule_order so
-            LEFT JOIN mes_pro_schedule_order_process sop ON sop.schedule_order_id = so.id
-                 AND sop.deleted = 0
-                 AND sop.enabled = b'1'
-            LEFT JOIN (
-                SELECT schedule_order_id, MAX(feedback_quantity) AS feedback_quantity
-                FROM mes_pro_feedback
-                WHERE deleted = 0
-                GROUP BY schedule_order_id
-            ) feedback_by_order ON feedback_by_order.schedule_order_id = so.id
-            WHERE so.deleted = 0
-              AND so.id IN
-              <foreach collection="scheduleOrderIds" item="scheduleOrderId" open="(" separator="," close=")">
-                  #{scheduleOrderId}
-              </foreach>
-              AND so.status IN (
-                  ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@SCHEDULED.status},
-                  ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@IN_PROGRESS.status}
-              )
-            GROUP BY so.id
-        ) order_reported
+        SELECT IFNULL(SUM(sop.reported_quantity), 0)
+        FROM mes_pro_schedule_order so
+        JOIN mes_pro_schedule_order_process sop ON sop.schedule_order_id = so.id
+             AND sop.deleted = 0
+             AND sop.enabled = TRUE
+        WHERE so.deleted = 0
+          AND so.id IN
+          <foreach collection="scheduleOrderIds" item="scheduleOrderId" open="(" separator="," close=")">
+              #{scheduleOrderId}
+          </foreach>
+          AND so.status IN (
+              ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@SCHEDULED.status},
+              ${@cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum@IN_PROGRESS.status}
+          )
     </select>
-
     <select id="selectReportedDeviationDetails" resultType="cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO$ReportedDeviationDetail">
         SELECT so.id AS scheduleOrderId,
                sop.id AS scheduleOrderProcessId,

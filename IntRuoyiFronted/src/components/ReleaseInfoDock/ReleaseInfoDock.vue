@@ -15,8 +15,19 @@ const currentReleaseTag = computed(() => releaseInfo.value?.releaseTag?.trim() |
 const statusText = computed(() =>
   isDevelopment
     ? '本地开发'
-    : currentReleaseTag.value.slice(0, 10) || (loadError.value ? '版本信息读取失败' : '正在读取版本')
+    : currentReleaseTag.value.slice(0, 10) ||
+      (loadError.value ? '版本信息读取失败' : '正在读取版本')
 )
+const message = useMessage()
+const copyVersion = async (value: string) => {
+  try {
+    await navigator.clipboard.writeText(value)
+    message.success('已复制')
+  } catch (error) {
+    console.error('复制版本信息失败', error)
+    message.error('复制失败，请手动选择文本复制')
+  }
+}
 const refreshPage = () => window.location.reload()
 const gitChangeItems = computed(() => {
   return (releaseInfo.value?.changeSet?.gitChanges || []).slice(0, 10)
@@ -53,9 +64,7 @@ onMounted(async () => {
     >
       {{ statusText }}
     </button>
-    <button class="release-info-dock__refresh" type="button" @click="refreshPage">
-      刷新
-    </button>
+    <button class="release-info-dock__refresh" type="button" @click="refreshPage"> 刷新 </button>
   </div>
 
   <ElDialog v-model="dialogVisible" title="版本变更说明" width="560px" append-to-body>
@@ -64,6 +73,19 @@ onMounted(async () => {
         <p v-if="isDevelopment">当前为本地开发环境，运行工作区源码，尚未构建发布包。</p>
         <div v-else-if="releaseInfo" class="release-info-dialog">
           <section class="release-info-dialog__section">
+            <p
+              >完整发布号：<el-text tag="code">{{ releaseInfo.releaseTag }}</el-text
+              ><el-button text @click="copyVersion(releaseInfo.releaseTag)"
+                >复制发布号</el-button
+              ></p
+            >
+            <p v-if="!releaseInfo.sourceRepos?.length">源码仓库：未提供</p>
+            <p v-for="repo in releaseInfo.sourceRepos" :key="`${repo.name}:${repo.pathRole}`">
+              {{ repo.name }}（{{ repo.pathRole }}）源码提交：{{ repo.commit || '未提供' }}
+              <el-button v-if="repo.commit" text @click="copyVersion(repo.commit)"
+                >复制提交号</el-button
+              >
+            </p>
             <h3>版本变化（最多 10 条）</h3>
             <ul v-if="gitChangeItems.length">
               <li v-for="item in gitChangeItems" :key="item">{{ item }}</li>

@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.infra.service.job;
 
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import java.util.concurrent.atomic.AtomicReference;
 import cn.hutool.extra.spring.SpringUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.quartz.core.scheduler.SchedulerManager;
@@ -253,4 +256,47 @@ public class JobServiceImplTest extends BaseDbUnitTest {
         assertPojoEquals(dbJob, job);
     }
 
+    @jakarta.annotation.Resource
+    private PlatformTransactionManager transactionManager;
+
+    @Test
+    public void afterCommitSyncDoesNotRunOnRollbackAndReportsCommittedFailure() throws Exception {
+        JobDO job = randomPojo(JobDO.class, o -> o.setStatus(JobStatusEnum.NORMAL.getStatus()));
+        jobMapper.insert(job);
+        JobSaveReqVO request = randomPojo(JobSaveReqVO.class, o -> {
+            o.setId(job.getId());
+            o.setHandlerName(job.getHandlerName());
+            o.setCronExpression("0 0/1 * * * ? *");
+        });
+        var error = new AtomicReference<Exception>();
+        var tx = new TransactionTemplate(transactionManager);
+        try (MockedStatic<SpringUtil> spring = mockStatic(SpringUtil.class)) {
+            spring.when(() -> SpringUtil.getBean(eq(request.getHandlerName()))).thenReturn(jobLogCleanJob);
+            tx.executeWithoutResult(status -> {
+                try { jobService.updateJobAfterCommit(request, error::set); }
+                catch (SchedulerException ex) { throw new IllegalStateException(ex); }
+                status.setRollbackOnly();
+            });
+            org.mockito.Mockito.verifyNoInteractions(schedulerManager);
+            assertNull(error.get());
+            org.mockito.Mockito.doThrow(new SchedulerException("sync failed")).when(schedulerManager)
+                    .updateJob(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any(),
+                            org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyInt());
+            tx.executeWithoutResult(status -> {
+                try { jobService.updateJobAfterCommit(request, error::set); }
+                catch (SchedulerException ex) { throw new IllegalStateException(ex); }
+            });
+            assertNotNull(error.get());
+            assertEquals(request.getCronExpression(), jobMapper.selectById(job.getId()).getCronExpression());
+            org.mockito.Mockito.reset(schedulerManager);
+            error.set(null);
+            tx.executeWithoutResult(status -> {
+                try { jobService.updateJobAfterCommit(request, error::set); }
+                catch (SchedulerException ex) { throw new IllegalStateException(ex); }
+            });
+            assertNull(error.get());
+            verify(schedulerManager).updateJob(eq(request.getHandlerName()), eq(request.getHandlerParam()),
+                    eq(request.getCronExpression()), eq(request.getRetryCount()), eq(request.getRetryInterval()));
+        }
+    }
 }

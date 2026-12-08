@@ -462,9 +462,7 @@ public class MesTeamLeaderActiveOrderReleaseLossReportWriterImpl
                 || source.getReplenishmentSources().stream().anyMatch(item -> item == null
                 || item.getHeaderId() == null || item.getItemId() == null || StrUtil.isBlank(item.getSourceBillNo())
                 || StrUtil.isBlank(item.getMaterialCode()) || !nonNegative(item.getActualQuantity()))
-                || !decimalEquals(source.getFormalLossQuantity(), source.getReplenishmentSources().stream()
-                .map(MesTeamLeaderActiveOrderReleaseLossSourceReadResult.ReplenishmentSource::getActualQuantity)
-                .reduce(BigDecimal.ZERO, BigDecimal::add))) {
+                ) {
             blockers.add(blocker("LOSS_REPLENISHMENT_SOURCE_INVALID", snapshot, null, "REPLENISHMENT", null,
                     "lossQuantity", null, "正式补料来源或实补数量不完整、不一致", "请核对正式生产补料单"));
             return;
@@ -505,17 +503,11 @@ public class MesTeamLeaderActiveOrderReleaseLossReportWriterImpl
         BigDecimal detailTotal = detailShapeValid ? details.stream()
                 .map(MesTeamLeaderActiveOrderReleaseLossSourceReadResult.LossDetail::getQuantity)
                 .reduce(BigDecimal.ZERO, BigDecimal::add) : BigDecimal.valueOf(-1);
-        boolean allReasonsMatched = detailShapeValid && details.stream().allMatch(detail ->
-                source.getReplenishmentSources().stream().anyMatch(item ->
-                        Objects.equals(item.getItemId(), detail.getReasonId())
-                                && Objects.equals("REPLENISHMENT:" + item.getMaterialCode(), detail.getReasonCode())
-                                && Objects.equals("生产补料：" + item.getMaterialName(), detail.getReasonName())
-                                && decimalEquals(item.getActualQuantity(), detail.getQuantity())));
-        if (!detailShapeValid || !decimalEquals(source.getFormalLossQuantity(), detailTotal) || !allReasonsMatched) {
+        if (!detailShapeValid || !decimalEquals(source.getFormalLossQuantity(), detailTotal)) {
             blockers.add(blocker("LOSS_SOURCE_REQUIRED", snapshot, null, "PRODUCTION_EVENT", event.getId(),
                     "lossDetails", null,
-                    "补料明细与正式补料数量不一致",
-                    "请核对正式生产补料单明细"));
+                    "正式生产损耗明细与损耗数量不一致",
+                    "请核对签名生产提交中的损耗明细"));
         }
     }
 
@@ -544,15 +536,26 @@ public class MesTeamLeaderActiveOrderReleaseLossReportWriterImpl
                 && Objects.equals(command.getRouteId(), event.getRouteId())
                 && Objects.equals(snapshot.getRouteProcessId(), event.getRouteProcessId())
                 && Objects.equals(snapshot.getProcessId(), event.getProcessId())
-                && allocation != null && allocation.getId() != null
+                && ((allocation == null && ownsSignedLoss(command, snapshot, event))
+                || (allocation != null && allocation.getId() != null
                 && Objects.equals(event.getId(), allocation.getEventId())
                 && Objects.equals(command.getActiveOrderId(), allocation.getActiveOrderId())
                 && Objects.equals(command.getWorkOrderId(), allocation.getWorkOrderId())
                 && Objects.equals(snapshot.getRouteProcessId(), allocation.getRouteProcessId())
-                && Objects.equals(snapshot.getProcessId(), allocation.getProcessId())
+                && Objects.equals(snapshot.getProcessId(), allocation.getProcessId())))
                 && review != null && review.getId() != null
                 && Objects.equals(event.getId(), review.getEventId())
-                && Objects.equals(allocation.getReviewId(), review.getId());
+                && (allocation == null || Objects.equals(allocation.getReviewId(), review.getId()));
+    }
+
+    private boolean ownsSignedLoss(MesTeamLeaderActiveOrderReleaseLossReportPlanCommand command,
+            MesProcessPoolActiveOrderProcessSnapshotDO snapshot, MesProProcessPoolEventDO event) {
+        var payload = JsonUtils.parseTree(event.getRawPayload());
+        return payload != null
+                && Objects.equals(command.getWorkOrderId(), event.getWorkOrderId())
+                && String.valueOf(command.getActiveOrderId()).equals(payload.path("activeOrderId").asText())
+                && String.valueOf(snapshot.getId()).equals(payload.path("activeOrderProcess")
+                    .path("activeOrderProcessSnapshotId").asText());
     }
 
     private boolean validSignatures(MesProFeedbackDO feedback,
@@ -571,8 +574,8 @@ public class MesTeamLeaderActiveOrderReleaseLossReportWriterImpl
                 && StrUtil.isNotBlank(review.getReviewSignatureSnapshotJson())
                 && Objects.equals(review.getLeaderUserId(), review.getReviewSignatureUserId())
                 && Objects.equals(feedback.getApproveUserId(), review.getReviewSignatureUserId())
-                && Objects.equals(allocation.getLeaderUserId(), review.getLeaderUserId())
-                && MesReportAllocationReviewBinding.matches(allocation, review);
+                && (allocation == null || (Objects.equals(allocation.getLeaderUserId(), review.getLeaderUserId())
+                && MesReportAllocationReviewBinding.matches(allocation, review)));
     }
 
     private boolean validNonNegativeQuantities(MesProFeedbackDO feedback) {
@@ -586,11 +589,14 @@ public class MesTeamLeaderActiveOrderReleaseLossReportWriterImpl
 
     private boolean validQuantityReconciliation(MesProFeedbackDO feedback,
                                                 MesProcessPoolReportAllocationDO allocation) {
-        if (!validNonNegativeQuantities(feedback) || !nonNegative(allocation.getAllocatedQuantity())) {
+        if (!validNonNegativeQuantities(feedback)
+                || (allocation != null && !nonNegative(allocation.getAllocatedQuantity()))) {
             return false;
         }
         BigDecimal lossQuantity = feedback.getUnqualifiedQuantity();
-        return decimalEquals(feedback.getFeedbackQuantity(), feedback.getQualifiedQuantity().add(lossQuantity));
+        return decimalEquals(feedback.getFeedbackQuantity(), feedback.getQualifiedQuantity().add(lossQuantity))
+                && decimalEquals(lossQuantity, feedback.getLaborScrapQuantity()
+                .add(feedback.getMaterialScrapQuantity()).add(feedback.getOtherScrapQuantity()));
     }
 
     private MesProRouteFlowProcessBatchRecordDO formalBinding(
@@ -808,12 +814,12 @@ public class MesTeamLeaderActiveOrderReleaseLossReportWriterImpl
             MesProProcessPoolEventDO event = source.getEvent();
             MesProcessPoolSubmissionReviewDO review = source.getReview();
             values.add(switch (field) {
-                case "outputQuantity" -> feedback.getFeedbackQuantity();
-                case "qualifiedQuantity" -> feedback.getQualifiedQuantity();
+                case "outputQuantity" -> allocatedOutput(source).add(source.getFormalLossQuantity());
+                case "qualifiedQuantity" -> allocatedOutput(source);
                 case "lossQuantity" -> source.getFormalLossQuantity();
-                case "laborScrapQuantity" -> BigDecimal.ZERO;
-                case "materialScrapQuantity" -> source.getFormalLossQuantity();
-                case "otherScrapQuantity" -> BigDecimal.ZERO;
+                case "laborScrapQuantity" -> source.getFormalLossQuantity().signum() > 0 ? feedback.getLaborScrapQuantity() : BigDecimal.ZERO;
+                case "materialScrapQuantity" -> source.getFormalLossQuantity().signum() > 0 ? feedback.getMaterialScrapQuantity() : BigDecimal.ZERO;
+                case "otherScrapQuantity" -> source.getFormalLossQuantity().signum() > 0 ? feedback.getOtherScrapQuantity() : BigDecimal.ZERO;
                 case "fillerUserId" -> event.getSignatureUserId();
                 case "fillerSignedAt" -> event.getServerSubmitTime();
                 case "reviewerUserId" -> review.getReviewSignatureUserId();
@@ -876,17 +882,22 @@ public class MesTeamLeaderActiveOrderReleaseLossReportWriterImpl
         BigDecimal total = BigDecimal.ZERO;
         for (MesTeamLeaderActiveOrderReleaseLossSourceReadResult.ProcessLossSource source : sources) {
             total = total.add(switch (field) {
-                case "outputQuantity" -> source.getFeedback().getFeedbackQuantity();
-                case "qualifiedQuantity" -> source.getFeedback().getQualifiedQuantity();
+                case "outputQuantity" -> allocatedOutput(source).add(source.getFormalLossQuantity());
+                case "qualifiedQuantity" -> allocatedOutput(source);
                 case "lossQuantity" -> source.getFormalLossQuantity();
-                case "laborScrapQuantity" -> BigDecimal.ZERO;
-                case "materialScrapQuantity" -> source.getFormalLossQuantity();
-                case "otherScrapQuantity" -> BigDecimal.ZERO;
+                case "laborScrapQuantity" -> source.getFormalLossQuantity().signum() > 0 ? source.getFeedback().getLaborScrapQuantity() : BigDecimal.ZERO;
+                case "materialScrapQuantity" -> source.getFormalLossQuantity().signum() > 0 ? source.getFeedback().getMaterialScrapQuantity() : BigDecimal.ZERO;
+                case "otherScrapQuantity" -> source.getFormalLossQuantity().signum() > 0 ? source.getFeedback().getOtherScrapQuantity() : BigDecimal.ZERO;
                 default -> throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_RELEASE_SOURCE_REQUIRED,
                         "损耗单摘要字段不受支持，field=" + field);
             });
         }
         return total;
+    }
+
+    private BigDecimal allocatedOutput(MesTeamLeaderActiveOrderReleaseLossSourceReadResult.ProcessLossSource source) {
+        // A loss-only source retains its loss after all output has been allocated away.
+        return source.getAllocation() == null ? BigDecimal.ZERO : source.getAllocation().getAllocatedQuantity();
     }
 
     private String decimalText(BigDecimal value) {
@@ -974,7 +985,7 @@ public class MesTeamLeaderActiveOrderReleaseLossReportWriterImpl
         List<String> hashes = new ArrayList<>();
         for (MesTeamLeaderActiveOrderReleaseLossSourceReadResult.ProcessLossSource source : sources) {
             String feedbackHash = hashFeedback(source.getFeedback());
-            String detailsHash = sha256("LOSS_REPLENISHMENT_V1|"
+            String detailsHash = sha256(MesTeamLeaderActiveOrderReleaseLossSourceReader.DETERMINATION_MODE + "|"
                     + JsonUtils.toJsonString(source.getReplenishmentSources()) + "|" + canonicalLossDetails(List.of(source)));
             source.getReplenishmentSources().forEach(item -> {
                 sourceObjectIds.add(item.getHeaderId());
@@ -985,7 +996,9 @@ public class MesTeamLeaderActiveOrderReleaseLossReportWriterImpl
             String reviewHash = hashReview(source.getReview());
             addEvidence(sourceObjectIds, sourceValueHashes, hashes, source.getFeedback().getId(), feedbackHash);
             addEvidence(sourceObjectIds, sourceValueHashes, hashes, source.getEvent().getId(), eventHash);
-            addEvidence(sourceObjectIds, sourceValueHashes, hashes, source.getAllocation().getId(), allocationHash);
+            if (source.getAllocation() != null)
+                addEvidence(sourceObjectIds, sourceValueHashes, hashes, source.getAllocation().getId(), allocationHash);
+            else { sourceValueHashes.add(allocationHash); hashes.add(allocationHash); }
             addEvidence(sourceObjectIds, sourceValueHashes, hashes, source.getReview().getId(), reviewHash);
             sourceValueHashes.add(detailsHash);
             hashes.add(detailsHash);
@@ -1020,7 +1033,7 @@ public class MesTeamLeaderActiveOrderReleaseLossReportWriterImpl
             List<MesTeamLeaderActiveOrderReleaseSignatureEvidence> signatures) {
         for (MesTeamLeaderActiveOrderReleaseLossSourceReadResult.ProcessLossSource source : sources) {
             String feedbackHash = hashFeedback(source.getFeedback());
-            String detailsHash = sha256("LOSS_REPLENISHMENT_V1|"
+            String detailsHash = sha256(MesTeamLeaderActiveOrderReleaseLossSourceReader.DETERMINATION_MODE + "|"
                     + JsonUtils.toJsonString(source.getReplenishmentSources()) + "|" + canonicalLossDetails(List.of(source)));
             source.getReplenishmentSources().forEach(item -> {
                 sourceObjectIds.add(item.getHeaderId());
@@ -1041,7 +1054,7 @@ public class MesTeamLeaderActiveOrderReleaseLossReportWriterImpl
                     source.getReview().getReviewSignatureId(), source.getReview().getReviewSignatureUserId(),
                     source.getReview().getReviewedAt(), reviewHash));
             sourceObjectIds.add(source.getEvent().getId());
-            sourceObjectIds.add(source.getAllocation().getId());
+            if (source.getAllocation() != null) sourceObjectIds.add(source.getAllocation().getId());
             sourceObjectIds.add(source.getReview().getId());
         }
     }
@@ -1329,10 +1342,12 @@ public class MesTeamLeaderActiveOrderReleaseLossReportWriterImpl
         return sha256(join("PRODUCTION_LOSS_EVENT_V1", event.getId(), event.getEventType(), event.getWorkOrderId(),
                 event.getRouteId(), event.getRouteProcessId(), event.getProcessId(), event.getActualEmployeeId(),
                 event.getFeedbackSourceType(), event.getFeedbackSourceId(), event.getServerSubmitTime(),
-                event.getSignatureId(), event.getSignatureUserId(), event.getSignatureSnapshot(), detailsHash));
+                event.getSignatureId(), event.getSignatureUserId(), event.getSignatureSnapshot(), event.getRawPayload(), detailsHash));
     }
 
     private String hashAllocation(MesProcessPoolReportAllocationDO allocation) {
+        if (allocation == null) return sha256(MesTeamLeaderActiveOrderReleaseLossSourceReader.DETERMINATION_MODE
+                + "|LOSS_BELONGS_TO_SIGNED_ORDER_NOT_OUTPUT_ALLOCATION");
         return sha256(join("PRODUCTION_LOSS_ALLOCATION_V1", allocation.getId(), allocation.getEventId(),
                 allocation.getReviewId(), allocation.getLeaderUserId(), allocation.getActiveOrderId(),
                 allocation.getWorkOrderId(), allocation.getRouteProcessId(), allocation.getProcessId(),
@@ -1343,7 +1358,7 @@ public class MesTeamLeaderActiveOrderReleaseLossReportWriterImpl
         return sha256(join("PRODUCTION_LOSS_REVIEW_V1", review.getId(), review.getEventId(),
                 review.getLeaderUserId(), review.getLeaderType(), review.getReviewStatus(), review.getReviewedAt(),
                 review.getReviewSignatureId(), review.getReviewSignatureUserId(),
-                review.getReviewSignatureSnapshotJson()));
+                review.getReviewSignatureSnapshotJson(), review.getSourceRevisionId(), review.getReviewRound()));
     }
 
     private String hashBinding(MesProRouteFlowProcessBatchRecordDO binding) {

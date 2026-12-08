@@ -1181,6 +1181,7 @@ public class MesProcessPoolTeamLeaderController {
                         .toList())
                 .setPqcSubmissions(detail.getPqcSubmissions().stream()
                         .map(MesProcessPoolTeamLeaderController::toActiveOrderPqcSubmissionDetailRespVO).toList())
+                .setFormalLossSummary(detail.getFormalLossSummary())
                 .setActiveOrderStatus(toActiveOrderStatusSummaryRespVO(detail.getActiveOrderStatus()))
                 .setPqcProductionRelease(toActiveOrderPqcProductionReleaseSummaryRespVO(
                         detail.getPqcProductionRelease()))
@@ -1390,6 +1391,8 @@ public class MesProcessPoolTeamLeaderController {
                 .setBusinessDate(submission.getBusinessDate())
                 .setShiftCode(submission.getShiftCode())
                 .setRoundNo(submission.getRoundNo())
+                .setInspectionGroupNo(submission.getInspectionGroupNo())
+                .setReviewStatuses(submission.getReviewStatuses())
                 .setActualInspectionQuantity(submission.getActualInspectionQuantity())
                 .setScrapQuantity(submission.getScrapQuantity())
                 .setSubmittedInspectionQuantity(submission.getSubmittedInspectionQuantity())

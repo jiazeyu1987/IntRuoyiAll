@@ -394,12 +394,12 @@
           </el-card>
           <el-alert v-else type="info" :closable="false" :title="closedMessage" />
         </el-tab-pane>
-        <el-tab-pane label="整改办理" name="corrective" lazy>
+        <el-tab-pane label="办理与验证" name="corrective" lazy>
           <el-alert v-if="handlingError" type="error" :closable="false" :title="handlingError">
             <el-button size="default" link type="primary" @click="loadHandling">重试</el-button>
           </el-alert>
           <DeviationCorrectivePanel v-else-if="handling?.id" :record="handling" :owner-name="resolveUserName(handling.correctiveOwnerId)" :closed="detail.status === 'CLOSED'" :readonly="props.readonly || detail.status !== 'OPEN'" @changed="loadHandling" />
-          <el-empty v-else description="暂无整改办理记录" />
+          <el-empty v-else description="暂无办理与验证记录" />
         </el-tab-pane>
       </el-tabs>
       <Teleport :to="props.actionsTarget" :disabled="!props.actionsTarget">
@@ -948,6 +948,7 @@ const normalizeOptionalJson = (value: string) => {
 }
 const normalizeOptionalDateTime = (value: string | number | null | undefined) => toHandlingDateTime(value) || null
 const signHandling = async () => {
+  if (!signForm.password.trim()) { ElMessage.error('请填写完整的签名凭据（PIN码须输入六位数字）'); return }
   if (props.readonly || !canSignSavedHandling()) return
   if (!mySignNodes.value.includes(signForm.node)) {
     ElMessage.error('当前账号没有该节点的有效签署任务')

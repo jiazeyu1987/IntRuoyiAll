@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.schedulerworkbench;
 
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSettingsSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSettingsRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.scheduleconfig.MesProRouteResourceCapacityPreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchCapacityUnificationAuditRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSummaryRespVO;
@@ -47,6 +49,17 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULER
 @Service
 public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkbenchService {
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MesProSchedulerWorkbenchSettingsRespVO saveSettings(
+            MesProSchedulerWorkbenchSettingsSaveReqVO request) {
+        var response = new MesProSchedulerWorkbenchSettingsRespVO();
+        response.setRules(scheduleCalendarService.saveRules(request.getRules()));
+        response.setShiftHours(saveShiftHoursSetting(request.getShiftHours().getShiftHours()));
+        response.setPolicy(savePolicySettings(request.getPolicy(), error -> response.setSchedulerSyncError(error.toString()), request.isRetrySchedulerSync()));
+        return response;
+    }
+
     private static final String POLICY_SETTINGS_CONFIG_KEY = "mes.scheduler-workbench.policy-settings";
     private static final Set<String> PRIORITY_RULES = Set.of("PROMISE_DATE", "ORDER_PRIORITY", "CREATED_TIME");
     private static final BigDecimal CAPACITY_DIFF_EPSILON = new BigDecimal("0.000001");
@@ -82,20 +95,27 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
     public MesProSchedulerWorkbenchSummaryRespVO getSummary(LocalDate date) {
         LocalDateTime beginTime = date.atStartOfDay();
         LocalDateTime endTime = date.plusDays(1).atStartOfDay();
+        Long sourceApplyLogId = scheduleOrderService.getLatestSuccessfulApplyLogId();
         Set<Long> latestScheduleOrderIds = scheduleOrderService.getLatestSuccessfulApplyScheduleOrderIds();
         boolean hasLatestScheduleScope = !latestScheduleOrderIds.isEmpty();
 
         MesProSchedulerWorkbenchSummaryRespVO summary = new MesProSchedulerWorkbenchSummaryRespVO();
         summary.setDate(date);
+        summary.setSourceApplyLogId(sourceApplyLogId);
         summary.setPendingScheduleOrderCount(nvl(schedulerWorkbenchMapper.selectPendingScheduleOrderCount()));
         summary.setTodayScheduledTaskCount(nvl(schedulerWorkbenchMapper.selectTodayScheduledTaskCount(beginTime, endTime)));
         summary.setTodayPlannedCapacity(nvl(schedulerWorkbenchMapper.selectTodayPlannedCapacity(beginTime, endTime)));
         summary.setTodayFeedbackCount(nvl(schedulerWorkbenchMapper.selectTodayFeedbackCount(beginTime, endTime)));
         summary.setTodayFeedbackQuantity(nvl(schedulerWorkbenchMapper.selectTodayFeedbackQuantity(beginTime, endTime)));
         summary.setPendingApprovalFeedbackCount(nvl(schedulerWorkbenchMapper.selectPendingApprovalFeedbackCount()));
-        summary.setCurrentSchedulePlannedQuantity(hasLatestScheduleScope
-                ? nvl(schedulerWorkbenchMapper.selectCurrentSchedulePlannedQuantity(latestScheduleOrderIds))
-                : BigDecimal.ZERO);
+        BigDecimal plannedQuantity = hasLatestScheduleScope
+                ? schedulerWorkbenchMapper.selectCurrentSchedulePlannedQuantity(latestScheduleOrderIds)
+                : BigDecimal.ZERO;
+        // NULL is reserved for an enabled process with a null or non-positive target.
+        if (plannedQuantity == null) {
+            throw new IllegalStateException("排产工单工序目标数量必须大于 0，无法计算工作台工序累计计划量");
+        }
+        summary.setCurrentSchedulePlannedQuantity(plannedQuantity);
         summary.setCurrentScheduleReportedQuantity(hasLatestScheduleScope
                 ? nvl(schedulerWorkbenchMapper.selectCurrentScheduleReportedQuantity(latestScheduleOrderIds))
                 : BigDecimal.ZERO);
@@ -111,7 +131,7 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
                 + summary.getMaterialShortageCount());
         summary.setNightlyReplanText("每晚 02:00 自动重排；已报工、已完成、手工锁定任务保持不动。");
         summary.setTodayActionSuggestion(buildActionSuggestion(summary));
-        summary.setCurrentScheduleScopeText("报工偏差按最近一次成功排产的工单实际报工数量与排产数量计算；不再混入历史排产或其它未参与本次排产的工单。");
+        summary.setCurrentScheduleScopeText("报工偏差按最近一次成功排产中已排产、生产中工单的工序累计报工量与工序累计计划量计算；无启用工序时计划量沿用订单数量，不混入历史或未参与本次排产的工单。");
         summary.setGlobalRiskScopeText(buildGlobalRiskScopeText(summary));
         summary.setSteps(buildSteps(summary));
         summary.setBottlenecks(hasLatestScheduleScope
@@ -123,6 +143,9 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         summary.setRouteActiveOrders(hasLatestScheduleScope
                 ? schedulerWorkbenchMapper.selectRouteActiveOrders(latestScheduleOrderIds)
                 : Collections.emptyList());
+        if (!Objects.equals(sourceApplyLogId, scheduleOrderService.getLatestSuccessfulApplyLogId())) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_SOURCE_SCOPE_INVALID.getCode(), "排产范围已变化，请刷新工作台");
+        }
         return summary;
     }
 
@@ -153,6 +176,11 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
     @Transactional(rollbackFor = Exception.class)
     public MesProSchedulerWorkbenchPolicySettingsRespVO savePolicySettings(
             MesProSchedulerWorkbenchPolicySettingsRespVO reqVO) {
+        return savePolicySettings(reqVO, null, false);
+    }
+
+    protected MesProSchedulerWorkbenchPolicySettingsRespVO savePolicySettings(
+            MesProSchedulerWorkbenchPolicySettingsRespVO reqVO, java.util.function.Consumer<Exception> onSyncFailure, boolean forceSync) {
         MesProSchedulerWorkbenchPolicySettingsRespVO normalizedReqVO = normalizePolicySettings(reqVO);
         validatePolicySettings(normalizedReqVO);
         String value = serializePolicySettings(normalizedReqVO);
@@ -174,9 +202,13 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
             configService.updateConfig(saveReqVO);
         }
         applyWorkerHumanEfficiencyIfChanged(previousSettings, normalizedReqVO);
-        if (previousSettings == null || !Objects.equals(previousSettings.getNightlyReplanTime(),
+        if (forceSync || previousSettings == null || !Objects.equals(previousSettings.getNightlyReplanTime(),
                 normalizedReqVO.getNightlyReplanTime())) {
-            runtimeStatusService.updateNightlyReplanTime(normalizedReqVO.getNightlyReplanTime());
+            if (onSyncFailure == null) {
+                runtimeStatusService.updateNightlyReplanTime(normalizedReqVO.getNightlyReplanTime());
+            } else {
+                runtimeStatusService.updateNightlyReplanTime(normalizedReqVO.getNightlyReplanTime(), onSyncFailure);
+            }
         }
         normalizedReqVO.setWorkerCapacityApplicabilityText(WORKER_CAPACITY_APPLICABILITY_TEXT);
         return normalizedReqVO;

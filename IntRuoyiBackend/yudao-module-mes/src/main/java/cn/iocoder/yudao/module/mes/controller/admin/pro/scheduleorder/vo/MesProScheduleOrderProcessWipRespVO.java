@@ -50,6 +50,7 @@ public class MesProScheduleOrderProcessWipRespVO {
 
     @Schema(description = "当前在制订单数", example = "5")
     private Long wipOrderCount;
+    private Long sourceApplyLogId;
 
     @Schema(description = "当前班次产能", example = "500")
     private BigDecimal shiftCapacityTotal;

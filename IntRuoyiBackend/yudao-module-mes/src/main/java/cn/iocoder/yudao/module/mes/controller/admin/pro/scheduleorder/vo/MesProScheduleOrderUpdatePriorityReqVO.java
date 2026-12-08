@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo;
 
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
@@ -16,6 +17,7 @@ public class MesProScheduleOrderUpdatePriorityReqVO {
     @Schema(description = "优先级排序", requiredMode = Schema.RequiredMode.REQUIRED, example = "10")
     @NotNull(message = "优先级不能为空")
     @Min(value = 1, message = "优先级必须大于等于 1")
+    @JsonDeserialize(using = ScheduleOrderPriorityDeserializer.class)
     private Integer priorityNo;
 
 }

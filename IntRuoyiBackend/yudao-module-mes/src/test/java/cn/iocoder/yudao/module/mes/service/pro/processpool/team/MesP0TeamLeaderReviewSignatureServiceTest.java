@@ -139,6 +139,7 @@ class MesP0TeamLeaderReviewSignatureServiceTest {
         ReflectionTestUtils.setField(submissionReviewService, "signatureService", signatureService);
         ReflectionTestUtils.setField(submissionReviewService, "revisionMapper", revisionMapper);
         ReflectionTestUtils.setField(submissionReviewService, "gxpAuditService", gxpAuditService);
+        org.springframework.test.util.ReflectionTestUtils.setField(submissionReviewService, "adminUserApi", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class));
         ReflectionTestUtils.setField(submissionReviewService, "affectedStateCollector",
                 org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseAffectedStateCollector.class));
         ReflectionTestUtils.setField(submissionReviewService, "pqcTaskMapper", pqcTaskMapper);

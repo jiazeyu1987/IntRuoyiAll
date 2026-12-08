@@ -66,6 +66,7 @@ class MesReportAllocationFlowCycleRegressionTest {
                 eq("PROCESS_POOL_EVENT"), eq(10L), eq("生产报工组长复核"))).thenReturn(99L);
         ReflectionTestUtils.setField(service, "signatureService", signature);
         ReflectionTestUtils.setField(service, "gxpAuditService", gxpAuditService);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "adminUserApi", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class));
         MesProductionDisplayedContextFixture.attach(service);
         submitted = event(10L, 502L, "100");
         order = order(81L, 91L);

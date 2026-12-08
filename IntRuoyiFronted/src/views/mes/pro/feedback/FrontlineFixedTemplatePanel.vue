@@ -229,12 +229,12 @@
             </article>
             <article class="frontline-pqc-fact-dialog__detail" data-pqc-sampling-plan-text>
               <span>抽样方案</span>
-              <p>{{ activePqcFactsItem.samplingPlanText }}</p>
+              <p>规程抽样方案：{{ activePqcFactsItem.samplingPlanText }}</p>
               <p v-if="activePqcFactsItem.samplingEvidence">
                 批量 {{ activePqcFactsItem.samplingEvidence.totalQuantity }}；
                 检验水平 {{ activePqcFactsItem.samplingEvidence.inspectionLevel }}；
                 字码 {{ activePqcFactsItem.samplingEvidence.sampleCode ?? '不适用（1件全检）' }}；
-                应检 {{ activePqcFactsItem.samplingEvidence.inspectionQuantity }} 件
+                本轮应检 {{ activePqcFactsItem.samplingEvidence.inspectionQuantity }} 件
                 {{ activePqcFactsItem.samplingEvidence.fullInspection ? '（全检）' : '' }}
               </p>
             </article>
@@ -897,7 +897,7 @@
             </div>
 
             <div class="frontline-production-number-field field total is-total">
-              <label class="field-label" for="frontlineProductionScrapQuantity">损耗数量</label>
+              <label class="field-label" for="frontlineProductionScrapQuantity" title="本次提交数量经正式批准且当前生效后计入正式生产损耗；补料数量单独记录。">本次提交损耗</label>
               <input
                 class="value-box"
                 id="frontlineProductionScrapQuantity"
@@ -1996,6 +1996,7 @@ interface PqcInspectionItem {
 }
 
 interface PqcItemSelection {
+  equipmentSelectionExplicit?: boolean
   selectedEquipmentId?: number
   selectedEquipmentNumber?: string
 }
@@ -3967,9 +3968,13 @@ const updateProductionDefectQuantity = (
   defectKey: ProductionDefectKey,
   event: Event
 ) => {
-  productionDefectDraft[defectKey] = normalizeProductionQuantity(
-    (event.target as HTMLInputElement).value
-  )
+  const input = event.target as HTMLInputElement
+  if (input.value !== '' && (!/^\d+$/.test(input.value) || !Number.isSafeInteger(Number(input.value)))) {
+    showFrontlineError('损耗数量须为大于或等于零的整数。')
+    input.value = String(getProductionDefectQuantity(defectKey))
+    return
+  }
+  productionDefectDraft[defectKey] = normalizeProductionQuantity(input.value)
 }
 
 const adjustProductionDefectQuantity = (
@@ -4391,7 +4396,7 @@ const applyPqcItemEquipmentDefaults = (
   if (taskOption.returnedSubmission) return
   for (const item of items) {
     const selection = getPqcItemSelection(item.key, taskOption)
-    if (selection.selectedEquipmentId || selection.selectedEquipmentNumber) {
+    if (selection.equipmentSelectionExplicit || selection.selectedEquipmentId || selection.selectedEquipmentNumber) {
       continue
     }
     const selectedOption = getUniquePqcEquipmentOptions(item)[0]
@@ -4502,6 +4507,7 @@ const updatePqcItemSelectedEquipment = (itemKey: PqcInspectionItemKey, event: Ev
   markPqcTaskTouched()
   const value = (event.target as HTMLSelectElement).value
   const selection = getPqcItemSelection(itemKey)
+  selection.equipmentSelectionExplicit = true
   if (value === FRONTLINE_OTHER_OPTION_VALUE) {
     selection.selectedEquipmentId = undefined
     selection.selectedEquipmentNumber = FRONTLINE_OTHER_OPTION_VALUE
@@ -4521,6 +4527,7 @@ const updatePqcCustomEquipmentText = (itemKey: PqcInspectionItemKey, event: Even
   markPqcTaskTouched()
   const value = (event.target as HTMLInputElement).value
   const selection = getPqcItemSelection(itemKey)
+  selection.equipmentSelectionExplicit = true
   selection.selectedEquipmentId = undefined
   selection.selectedEquipmentNumber = value || FRONTLINE_OTHER_OPTION_VALUE
 }
@@ -4529,6 +4536,7 @@ const returnToPqcEquipmentOptions = (itemKey: PqcInspectionItemKey) => {
   if (pqcSelectedTaskReadonly.value || payloadLoading.value || pqcSubmitResultUncertain.value) return
   markPqcTaskTouched()
   const selection = getPqcItemSelection(itemKey)
+  selection.equipmentSelectionExplicit = true
   selection.selectedEquipmentId = undefined
   selection.selectedEquipmentNumber = undefined
 }
@@ -5142,6 +5150,7 @@ const deletePqcInspectionGroup = async (groupNo: number) => {
     showFrontlineError('该检验组已有提交记录或已不存在，不能删除。')
     return
   }
+  if (!window.confirm(`删除第 ${groupNo} 检验组及其未提交草稿？此操作无法撤销。`)) return
   persistCurrentPqcTaskDraft()
   const taskIds = allSwitchablePqcProcessOptions.value.flatMap(process => process.pqcTaskOptions)
     .filter(task => task.inspectionGroupNo === groupNo).map(task => task.pqcTaskId)
@@ -5415,6 +5424,8 @@ const setPqcQuantity = (field: PqcQuantityField, value: number | undefined) => {
       showFrontlineError('损耗数量不能大于检验数量。')
       return
     }
+    const values = getPqcStoredPieceValues(itemKey)
+    if (quantity < getPqcInspectionQuantityForItem(option, itemKey) && values.slice(quantity).some(value => value !== undefined && value !== null && String(value).trim() !== '') && !window.confirm(`缩减为 ${quantity} 件将删除后续已填样本结果，是否继续？`)) return
     markPqcTaskTouched()
     const draft = getPqcTaskDraft(option)
     draft.itemQuantities = { ...draft.itemQuantities, [itemKey]: quantity }

@@ -45,6 +45,8 @@ public interface MesProEdhrNonconformanceReviewService {
 
     MesProEdhrNonconformanceReviewRespVO get(Long id);
 
+    Long requireReviewActiveOrder(Long id);
+
     MesTeamLeaderActiveOrderDetail getActiveOrderDetail(Long id);
 
     MesTeamLeaderActiveOrderDetail getActiveOrderSignatureDetail(Long id, Long signatureId);

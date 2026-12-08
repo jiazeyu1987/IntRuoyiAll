@@ -1,5 +1,7 @@
 {
   "changes": [
+    {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/schedulerworkbench/MesProSchedulerWorkbenchController.java","kind":"permission","value":"mes:pro-task:create","reason":"工作台统一设置保存增加既有生产任务创建权限的联合校验，无新增菜单、权限标识或角色和租户套餐授权。"},
+    {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/service/pro/batchrecord/MesDeviationReviewerCandidateService.java","kind":"permission","value":"mes:pro-edhr-work-task:query","reason":"偏差审核候选人筛选复用20260611_mes_edhr_work_task_flow.sql中既有任务查询权限，并联合节点办理权限；不新增菜单、权限、角色或租户套餐授权。"},
     {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/schedulerworkbench/MesProSchedulerWorkbenchController.java","kind":"permission","value":"mes:pro-auto-schedule:replan","reason":"排产策略只读接口允许已有重新排产权限访问，复用20260624_mes_auto_schedule_permission_split.sql中的既有权限；无新增菜单、权限标识或角色及租户套餐授权。"},
     {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/process/MesProProcessController.java","kind":"permission","value":"mes:pro-craft:update","reason":"工序整批变更沿用工艺修改及候选路线创建、维护、提交权限，授权范围沿用现有角色和租户套餐。"},
     {"source":"IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/process/MesProProcessController.java","kind":"permission","value":"mes:pro-route:version-create","reason":"工序整批变更沿用工艺修改及候选路线创建、维护、提交权限，授权范围沿用现有角色和租户套餐。"},

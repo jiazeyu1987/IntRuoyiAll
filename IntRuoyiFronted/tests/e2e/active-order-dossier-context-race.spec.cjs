@@ -27,6 +27,7 @@ const createHarness = ({ mutations = false, confirm = () => Promise.resolve() } 
   const dossierFileLoading = { value: false }
   const dossierFileError = { value: '' }
   const dossierFileUploadingKey = { value: '' }
+  const dossierFileUploadCounts = { value: {} }
   const dossierPreviewDialogVisible = { value: false }
   const selectedDossierPreviewSource = { value: { fileId: 'A' } }
   const selectedDossierPreviewTitle = { value: 'A.pdf' }
@@ -36,6 +37,7 @@ const createHarness = ({ mutations = false, confirm = () => Promise.resolve() } 
   }
   const context = {
     props,
+    buildMesActiveOrderDossierFilePreviewSource: fileId => ({ type: 'MES_ACTIVE_ORDER_DOSSIER_FILE', fileId }),
     uploadOnly: { value: false },
     activeTab: { value: '' },
     buildDossierFileTabName: key => `dossierFile:${key}`,
@@ -45,10 +47,12 @@ const createHarness = ({ mutations = false, confirm = () => Promise.resolve() } 
     dossierFiles,
     dossierFileLoading,
     dossierFileError,
+    dossierFileUploadCounts,
     dossierFileUploadingKey,
     dossierPreviewDialogVisible,
     selectedDossierPreviewSource,
     selectedDossierPreviewTitle,
+    getReviewDossierFiles: (reviewId) => new Promise((resolve, reject) => { pendingLoads.push({ request: { reviewId }, resolve, reject }) }),
     getActiveOrderDossierFiles: (request) => new Promise((resolve, reject) => {
       pendingLoads.push({ request, resolve, reject })
     }),
@@ -65,7 +69,7 @@ const createHarness = ({ mutations = false, confirm = () => Promise.resolve() } 
     ElMessageBox: { confirm }
   }
   vm.createContext(context)
-  const names = ['createDossierRequestContext', 'dossierRequestContext', 'recordScope', 'auditScopeTypeValue', 'auditScopeIdValue', 'resolveDossierReadContext', 'loadDossierFiles',
+  const names = ['createDossierRequestContext', 'dossierRequestContext', 'recordScope', 'auditScopeTypeValue', 'auditScopeIdValue', 'resolveDossierReadContext', 'loadDossierFiles', 'previewDossierFile',
     ...(mutations ? ['activeOrderDossierMutationLockReason', 'activeOrderDossierMutationLocked', 'uploadDossierFile', 'deleteDossierFile'] : [])]
   const statements = ast.statements.filter(statement => ts.isVariableStatement(statement) && statement.declarationList.declarations.some(declaration => names.includes(declaration.name.getText(ast))))
   assert.equal(statements.length, names.length, '必须提取实际资料上下文和读写函数，不能复制实现替代测试')
@@ -73,6 +77,7 @@ const createHarness = ({ mutations = false, confirm = () => Promise.resolve() } 
   assert.ok(unmount, '必须提取实际资料卸载回调')
   const exposed = [
     'globalThis.loadDossierFiles = loadDossierFiles;',
+    'globalThis.previewDossierFile = previewDossierFile;',
     ...(mutations ? [
       'globalThis.uploadDossierFile = uploadDossierFile;',
       'globalThis.deleteDossierFile = deleteDossierFile;'
@@ -92,7 +97,8 @@ const createHarness = ({ mutations = false, confirm = () => Promise.resolve() } 
       dossierFiles,
       dossierFileLoading,
       dossierFileError,
-      dossierFileUploadingKey,
+      dossierFileUploadCounts,
+    dossierFileUploadingKey,
       dossierPreviewDialogVisible,
       selectedDossierPreviewSource,
       selectedDossierPreviewTitle
@@ -274,7 +280,7 @@ test('上传角色自动打开待办类别并携带独立任务编号上传', as
   await Promise.resolve()
   assert.equal(harness.pendingUploads[0].request.workTaskId, '201')
   assert.equal(harness.pendingUploads[0].request.applicationId, 'APP-A')
-  assert.equal(harness.refs.dossierFileUploadingKey.value, '201')
+  assert.equal(harness.refs.dossierFileUploadCounts.value['201'], 1)
   harness.pendingUploads[0].resolve()
   await new Promise(resolve => setImmediate(resolve))
   harness.pendingLoads[1].resolve({ applicationId: 'APP-A', uploadTasks: [
@@ -440,4 +446,40 @@ test('普通已上市或已作废详情保留原资料写锁', async () => {
     assert.equal(harness.pendingDeletes.length, 0)
     assert.match(harness.refs.dossierFileError.value, /仅可查看/)
   }
+})
+
+
+test('同订单切换NCR评审隔离旧响应并绑定新评审预览', async () => {
+  const h = createHarness()
+  h.props.dossierReviewId = 'R1'
+  const first = h.loadDossierFiles()
+  h.props.dossierReviewId = 'R2'
+  const second = h.loadDossierFiles()
+  assert.equal(h.pendingLoads[0].request.reviewId, 'R1')
+  assert.equal(h.pendingLoads[1].request.reviewId, 'R2')
+  h.pendingLoads[1].resolve({ context: 'R2' }); await second
+  h.pendingLoads[0].resolve({ context: 'R1' }); await first
+  assert.equal(h.refs.dossierFiles.value.context, 'R2')
+  h.previewDossierFile({ fileId: 701, fileName: 'evidence.pdf' })
+  assert.equal(h.refs.selectedDossierPreviewSource.value.reviewId, 'R2')
+})
+
+test('NCR预览实际函数的metadata和binary均携带reviewId', async () => {
+  const text = fs.readFileSync(path.resolve(__dirname, '../../src/api/common/filePreview.ts'), 'utf8')
+  const tree = ts.createSourceFile('preview.ts', text, ts.ScriptTarget.Latest, true)
+  const names = ['getOnlineFilePreviewMetadata', 'previewOnlineFileWithWatermark']
+  const declarations = tree.statements.filter(n => ts.isVariableStatement(n) && n.declarationList.declarations.some(d => names.includes(d.name.getText(tree))))
+  assert.equal(declarations.length, 2)
+  const urls = []
+  const c = vm.createContext({ exports: {}, request: { get: async ({url}) => { urls.push(url); return {} } },
+    axios: { get: async url => { urls.push(url); return { data: 'blob', headers: {} } } },
+    axiosConfig: { base_url: '/admin-api' }, parseControlledFilePreviewMetadata: x => x,
+    buildControlledFileBinaryHeaders: x => x, decodePreviewWatermark: () => ({}), getAxiosHeader: () => '',
+    DCC_VIEWER_TOKEN_HEADER: 'token', DCC_VIEWER_TOKEN_ID_HEADER: 'id', DCC_VIEWER_TOKEN_NONCE_HEADER: 'nonce',
+    DCC_ACCESS_EVENT_CODE_HEADER: 'event', DCC_WATERMARK_TRACE_CODE_HEADER: 'trace', CONTROLLED_FILE_PREVIEW_WATERMARK_HEADER: 'watermark' })
+  vm.runInContext(compile(declarations.map(n => n.getText(tree).replace(/^export /, '')).join('\n') + '\nglobalThis.run = { getOnlineFilePreviewMetadata, previewOnlineFileWithWatermark };'), c)
+  const source = { type: 'MES_ACTIVE_ORDER_DOSSIER_FILE', fileId: 701, reviewId: 'R2' }
+  await c.run.getOnlineFilePreviewMetadata(source)
+  await c.run.previewOnlineFileWithWatermark(source, { watermarkTraceCode: 'trace' })
+  assert.deepEqual(urls, ['/dcc/file-preview/ncr-reviews/R2/files/701/preview-metadata', '/admin-api/dcc/file-preview/ncr-reviews/R2/files/701/preview'])
 })

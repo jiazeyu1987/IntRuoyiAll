@@ -2,6 +2,7 @@
   <template v-if="releaseTransactionId && pending">
     <el-button
       v-hasPermi="['mes:pro-edhr-release:reject']"
+      :disabled="submitting || uncertain"
       link
       type="danger"
       @click="open('reject')"
@@ -9,16 +10,22 @@
     >
     <el-button
       v-hasPermi="['mes:pro-edhr-release:withdraw']"
+      :disabled="submitting || uncertain"
       link
       type="warning"
       @click="open('withdraw')"
       >撤回申请</el-button
     >
   </template>
+  <el-button v-if="uncertain" link type="warning" :loading="loading" @click="verifyLatest">核对最新状态</el-button>
+  <el-alert v-if="uncertain && error" :title="error" type="warning" :closable="false" />
   <Dialog
     v-model="visible"
     :title="action === 'reject' ? '不予上市放行并转交QA' : '撤回上市放行申请'"
     width="580px"
+    :before-close="beforeClose"
+    :close-on-click-modal="false"
+    :close-on-press-escape="false"
   >
     <div v-loading="loading">
       <el-alert v-if="error" :title="error" type="error" :closable="false" />
@@ -51,6 +58,7 @@
         type="danger"
         :loading="submitting"
         :disabled="
+          uncertain ||
           loading ||
           !receipt ||
           !reason.trim() ||
@@ -64,7 +72,7 @@
 </template>
 <script setup lang="ts">
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
-import { ref, watch } from 'vue'
+import { ref, watch, computed, onBeforeUnmount } from 'vue'
 import { generateUUID } from '@/utils'
 import QaReviewerSelect from '@/views/mes/pro/edhr-nonconformance/QaReviewerSelect.vue'
 import {
@@ -73,8 +81,17 @@ import {
   withdrawEdhrRelease,
   type EdhrReleaseRowVO
 } from '@/api/mes/pro/edhr/release'
-const props = defineProps<{ releaseTransactionId?: string | number; pending: boolean }>()
-const emit = defineEmits<{ changed: [] }>()
+const props = defineProps<{ releaseTransactionId?: string | number; pending: boolean; batchExecutionId?: string | number; workTaskId?: string | number; expectedVersion?: number; active?: boolean; scopeUncertain?: boolean }>()
+const emit = defineEmits<{ changed: [status?: string]; busy: [value: boolean]; uncertain: [scopeKey: string]; verified: [scopeKey: string] }>()
+const localUncertain = ref(false)
+const uncertain = computed({ get: () => props.scopeUncertain === undefined ? localUncertain.value : props.scopeUncertain, set: (value: boolean) => { localUncertain.value = value } })
+const uncertainScopes = new Set<string>()
+const scope = () => JSON.stringify([String(props.releaseTransactionId), String(props.workTaskId), props.expectedVersion])
+const definitiveFailure = (failure: unknown) => {
+  const code = (failure as { code?: unknown })?.code
+  return typeof code === 'number' && ([400, 401, 403, 404, 422].includes(code) || code >= 1_000_000_000)
+}
+const beforeClose = (done: () => void) => { if (!submitting.value) done() }
 const visible = ref(false),
   loading = ref(false),
   submitting = ref(false),
@@ -87,14 +104,18 @@ const action = ref<'reject' | 'withdraw'>('reject'),
 let generation = 0,
   key = ''
 watch(
-  () => props.releaseTransactionId,
+  () => [props.releaseTransactionId, props.workTaskId, props.expectedVersion, props.active],
   () => {
+    uncertain.value = uncertainScopes.has(scope())
     generation++
     visible.value = false
     receipt.value = undefined
+    password.value = ''
   }
 )
+onBeforeUnmount(() => { generation++; password.value = ''; emit('busy', false) })
 watch(visible, (value) => {
+  emit('busy', value)
   if (!value) {
     generation++
     password.value = ''
@@ -102,6 +123,7 @@ watch(visible, (value) => {
   }
 })
 const open = async (next: 'reject' | 'withdraw') => {
+  if (submitting.value || uncertain.value || props.active === false) return
   action.value = next
   visible.value = true
   loading.value = true
@@ -115,8 +137,15 @@ const open = async (next: 'reject' | 'withdraw') => {
   try {
     const value = await getEdhrRelease(String(props.releaseTransactionId))
     if (token !== generation) return
+    if (String(value.releaseTransactionId) !== String(props.releaseTransactionId) ||
+      (props.batchExecutionId !== undefined && String(value.batchExecutionId) !== String(props.batchExecutionId)))
+      throw new Error('上市放行事务或批次身份不一致，请刷新待办')
     if (value.releaseStatus !== 'PENDING_APPROVAL' || !value.releaseApprovalWorkTaskId)
       throw new Error('当前申请不是正式待决定状态，请刷新列表')
+    if (props.workTaskId !== undefined && String(value.releaseApprovalWorkTaskId) !== String(props.workTaskId))
+      throw new Error('上市放行任务已变更，请刷新待办')
+    if (value.version === undefined || (props.expectedVersion !== undefined && value.version !== props.expectedVersion))
+      throw new Error('上市放行版本已变更或缺失，请刷新待办')
     receipt.value = value
   } catch (failure) {
     if (token === generation)
@@ -125,11 +154,39 @@ const open = async (next: 'reject' | 'withdraw') => {
     if (token === generation) loading.value = false
   }
 }
+const statusLabel = (status: string) => ({ REJECTED: '不予上市', WITHDRAWN: '已撤回', RELEASED: '已上市放行', PENDING_APPROVAL: '待审批' }[status] || status)
+const verifyLatest = async () => {
+  if (loading.value || submitting.value || props.active === false) return
+  const currentScope = scope(), token = generation
+  loading.value = true
+  try {
+    const value = await getEdhrRelease(String(props.releaseTransactionId))
+    if (token !== generation || currentScope !== scope()) return
+    if (String(value.releaseTransactionId) !== String(props.releaseTransactionId) ||
+      (props.workTaskId !== undefined && String(value.releaseApprovalWorkTaskId) !== String(props.workTaskId)) ||
+      (props.batchExecutionId !== undefined && String(value.batchExecutionId) !== String(props.batchExecutionId)))
+      throw new Error('正式事务、任务或批次身份不一致，无法确认决定结果')
+    if (['REJECTED', 'WITHDRAWN', 'RELEASED'].includes(value.releaseStatus)) {
+      error.value = `已核对正式状态：${statusLabel(value.releaseStatus)}`
+      uncertainScopes.delete(currentScope)
+      uncertain.value = false
+      emit('verified', currentScope)
+      emit('changed', statusLabel(value.releaseStatus))
+    } else {
+      error.value = `最新正式状态：${statusLabel(value.releaseStatus)}，决定结果仍未确认，请稍后再次核对。`
+    }
+  } catch (failure) {
+    if (token === generation) error.value = failure instanceof Error ? failure.message : String(failure)
+  } finally {
+    if (token === generation) loading.value = false
+  }
+}
 const submit = async () => {
-  if (submitting.value || !receipt.value || !props.releaseTransactionId) return
+  if (uncertain.value || props.active === false || submitting.value || !receipt.value || !props.releaseTransactionId) return
   submitting.value = true
   error.value = ''
   const token = generation
+  const submittedScope = scope()
   const data = {
     releaseTransactionId: String(props.releaseTransactionId),
     workTaskId: String(receipt.value.releaseApprovalWorkTaskId),
@@ -157,8 +214,15 @@ const submit = async () => {
       emit('changed')
     }
   } catch (failure) {
+    if (!definitiveFailure(failure)) {
+      uncertainScopes.add(submittedScope)
+      if (submittedScope === scope()) uncertain.value = true
+      emit('uncertain', submittedScope)
+    }
     if (token === generation)
-      error.value = failure instanceof Error ? failure.message : String(failure)
+      error.value = definitiveFailure(failure)
+        ? (failure instanceof Error ? failure.message : String(failure))
+        : '决定结果尚未核验，请刷新正式待办核对，勿重复签署。'
   } finally {
     password.value = ''
     submitting.value = false

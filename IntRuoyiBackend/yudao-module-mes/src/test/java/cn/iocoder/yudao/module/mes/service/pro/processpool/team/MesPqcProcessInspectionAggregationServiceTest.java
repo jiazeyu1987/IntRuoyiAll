@@ -201,6 +201,24 @@ class MesPqcProcessInspectionAggregationServiceTest {
     }
 
     @Test
+    void missingPqcRecordKeepsBusinessErrorWithoutFormattingErrorLog() {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(
+                cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            ServiceException error = assertThrows(ServiceException.class,
+                    () -> service.aggregateApprovedPqcSubmission(1001L, 7001L));
+            assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_PQC_RECORD_REQUIRED.getMsg(), error.getMessage());
+            assertTrue(appender.list.isEmpty());
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+    }
+
+    @Test
     void shouldFailFastWhenApprovedSubmissionHasNoPqcRecord() {
         when(pqcRecordMapper.selectByEventId(1001L)).thenReturn(null);
 

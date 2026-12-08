@@ -83,6 +83,38 @@ public class DccOnlineFilePreviewController {
                 .body(binary.bytes());
     }
 
+    @GetMapping("/ncr-reviews/{reviewId}/files/{fileId}/preview-metadata")
+    @Operation(summary = "Get unified online file preview metadata")
+    @PreAuthorize("isAuthenticated()")
+    public CommonResult<DccControlledFilePreviewMetadataRespVO> getReviewPreviewMetadata(
+            @PathVariable("fileId") Long fileId, @PathVariable("reviewId") Long reviewId,
+            HttpServletRequest request) {
+        return success(previewService.getReviewPreviewMetadata(getLoginUserId(), fileId, reviewId,
+                auditContext(request, null)));
+    }
+
+    @GetMapping("/ncr-reviews/{reviewId}/files/{fileId}/preview")
+    @Operation(summary = "Preview one unified online file")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<byte[]> previewReviewFile(@PathVariable("fileId") Long fileId, @PathVariable("reviewId") Long reviewId,
+                                              @RequestHeader(VIEWER_TOKEN_HEADER) String viewerToken,
+                                              @RequestHeader(ACCESS_EVENT_CODE_HEADER) String accessEventCode,
+                                              @RequestHeader(WATERMARK_TRACE_CODE_HEADER) String watermarkTraceCode,
+                                              @RequestHeader(VIEWER_TOKEN_ID_HEADER) String viewerTokenId,
+                                              @RequestHeader(VIEWER_TOKEN_NONCE_HEADER) String viewerTokenNonce,
+                                              HttpServletRequest request) {
+        var binary = previewService.readReviewPreviewFile(getLoginUserId(), fileId, reviewId, viewerToken, accessEventCode,
+                watermarkTraceCode, viewerTokenId, viewerTokenNonce, auditContext(request, accessEventCode));
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(binary.contentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, contentDispositionInline(binary.fileName()))
+                .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
+                        PREVIEW_WATERMARK_HEADER + "," + ACCESS_EVENT_CODE_HEADER)
+                .header(PREVIEW_WATERMARK_HEADER, encodePreviewWatermark(binary.watermark()))
+                .header(ACCESS_EVENT_CODE_HEADER, accessEventCode)
+                .body(binary.bytes());
+    }
+
     @GetMapping("/files/{fileId}/onlyoffice-file")
     @TenantIgnore
     @PermitAll

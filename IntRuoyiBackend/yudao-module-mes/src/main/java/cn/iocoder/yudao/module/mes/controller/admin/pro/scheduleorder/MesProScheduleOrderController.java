@@ -369,8 +369,18 @@ public class MesProScheduleOrderController {
     @GetMapping("/process-wip-statistics")
     @Operation(summary = "获得当前工序在制订单统计")
     @PreAuthorize("@ss.hasPermission('mes:pro-schedule-order:query')")
-    public CommonResult<List<MesProScheduleOrderProcessWipRespVO>> getProcessWipStatistics() {
-        return success(scheduleOrderService.getProcessWipStatistics());
+    public CommonResult<List<MesProScheduleOrderProcessWipRespVO>> getProcessWipStatistics(
+            @RequestParam(required = false) Long expectedSourceApplyLogId) {
+        if (expectedSourceApplyLogId != null && !java.util.Objects.equals(expectedSourceApplyLogId,
+                scheduleOrderService.getLatestSuccessfulApplyLogId())) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_SOURCE_SCOPE_INVALID.getCode(), "排产范围已变化，请刷新工作台");
+        }
+        List<MesProScheduleOrderProcessWipRespVO> rows = scheduleOrderService.getProcessWipStatistics();
+        if (expectedSourceApplyLogId != null && !java.util.Objects.equals(expectedSourceApplyLogId,
+                scheduleOrderService.getLatestSuccessfulApplyLogId())) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_SOURCE_SCOPE_INVALID.getCode(), "排产范围已变化，请刷新工作台");
+        }
+        return success(rows);
     }
 
     @PostMapping("/process-capacity-reset")
@@ -611,14 +621,12 @@ public class MesProScheduleOrderController {
         List<MesProScheduleOrderProcessDO> enrichedProcesses = processes.stream()
                 .map(process -> mergeProgressMetrics(process, progressMetricsMap.get(process.getId())))
                 .toList();
-        if (!Boolean.TRUE.equals(vo.getManualFinished())) {
-            MesProScheduleOrderService.ProgressSummary summary = scheduleOrderService.calculateProcessAggregateProgressSummary(
-                    vo.getQuantity(), enrichedProcesses);
-            vo.setTotalQuantity(summary.totalQuantity());
-            vo.setCompletedQuantity(summary.completedQuantity());
-            vo.setUncompletedQuantity(summary.uncompletedQuantity());
-            vo.setProgressPercent(summary.progressPercent());
-        }
+        MesProScheduleOrderService.ProgressSummary summary = scheduleOrderService.calculateProcessAggregateProgressSummary(
+                vo.getQuantity(), enrichedProcesses);
+        vo.setTotalQuantity(summary.totalQuantity());
+        vo.setCompletedQuantity(summary.completedQuantity());
+        vo.setUncompletedQuantity(summary.uncompletedQuantity());
+        vo.setProgressPercent(summary.progressPercent());
         populateProcessMetrics(vo, progressMetricsMap.values());
         enrichedProcesses.stream()
                 .filter(process -> Boolean.TRUE.equals(process.getEnabled()))

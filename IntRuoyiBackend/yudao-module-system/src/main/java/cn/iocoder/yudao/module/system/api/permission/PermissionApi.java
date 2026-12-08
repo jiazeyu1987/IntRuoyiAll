@@ -14,6 +14,9 @@ import java.util.Set;
  */
 public interface PermissionApi extends PermissionCommonApi {
 
+    /** Returns enabled users in the current tenant who have every requested permission. */
+    Set<Long> getUserIdsWithAllPermissions(Collection<Long> userIds, String... permissions);
+
     /**
      * 获得拥有多个角色的用户编号集合
      *

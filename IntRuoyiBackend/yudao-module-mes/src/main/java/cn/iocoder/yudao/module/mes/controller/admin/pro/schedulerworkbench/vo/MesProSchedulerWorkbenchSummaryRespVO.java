@@ -13,6 +13,7 @@ public class MesProSchedulerWorkbenchSummaryRespVO {
 
     @Schema(description = "统计日期")
     private LocalDate date;
+    private Long sourceApplyLogId;
 
     private Long pendingScheduleOrderCount;
     private Long todayScheduledTaskCount;

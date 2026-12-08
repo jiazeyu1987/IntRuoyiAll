@@ -1,3 +1,4 @@
+const errorMessages = require('./production-error-message.cjs')
 const assert = require('node:assert/strict')
 const test = require('node:test')
 const fs = require('node:fs')
@@ -17,7 +18,7 @@ const row = { sourceId: 'SIXTH', taskKey: 'SIXTH:opaque:work-A', businessId: 'op
 function fixture(options = {}) {
  let activeDirectory=dir,activeRow=row,activeManifest={contractVersion:1,registryRevision:dir.registryRevision,modules:[{ownerModule:'sixth',enabled:true,sourceIds:['SIXTH']}]},activeUnits
  const routes=[]
- const scope=vue.effectScope(),user=vue.reactive({getUser:{id:1},getPermissions:[],getRoles:[]})
+ const scope=vue.effectScope(),user=options.user||vue.reactive({getUser:{id:1},getPermissions:[],getRoles:[]})
  const cache=options.cache||new Map(),wsCache={get:key=>cache.get(key),set:(key,value)=>cache.set(key,value),delete:key=>cache.delete(key)}
  const sessionStorage=options.sessionStorage||new Map()
  const requests=[],contexts=new Map(),hooks={},messages=[],successes=[]
@@ -39,7 +40,7 @@ function fixture(options = {}) {
  }
  const request=Object.fromEntries(['get','post'].map(method=>[method,async r=>{requests.push({method,...r});return transport(r)}]))
  const p=pinia.createPinia();pinia.setActivePinia(p)
- const deps={vue,pinia,'fixture-units':{get units(){return activeUnits}},'@/config/axios':{default:request},'@/hooks/web/useCache':{useCache:()=>({wsCache}),CACHE_KEY:{USER:'user',ROLE_ROUTERS:'routers',TenantId:'tenant',VisitTenantId:'visit',LoginForm:'form',LoginTenantHistory:'history'}},'@/utils/jsencrypt':{encrypt:x=>x,decrypt:x=>x},'@/store/modules/user':{useUserStoreWithOut:()=>user},'../index':{store:p}}
+ const deps={vue,pinia,'@/utils/errorMessage':errorMessages,'fixture-units':{get units(){return activeUnits}},'@/config/axios':{default:request},'@/hooks/web/useCache':{useCache:()=>({wsCache}),CACHE_KEY:{USER:'user',ROLE_ROUTERS:'routers',TenantId:'tenant',VisitTenantId:'visit',LoginForm:'form',LoginTenantHistory:'history'}},'@/utils/jsencrypt':{encrypt:x=>x,decrypt:x=>x},'@/store/modules/user':{useUserStoreWithOut:()=>user},'../index':{store:p}}
  const loaded={},files={'@/workbench/queryContract':'src/workbench/queryContract.ts','@/workbench/queryContext':'src/workbench/queryContext.ts','@/workbench/registry':'src/workbench/registry.ts','@/api/system/profileWorkbenchTodo':'src/api/system/profileWorkbenchTodo/index.ts'}
  function evaluate(source){
   const m={exports:{}}
@@ -75,8 +76,8 @@ function fixture(options = {}) {
   activeRow={...row,sourceId:d.sourceId,taskKey:d.sourceId+':'+options.item.id,businessId:options.item.id,taskType:d.taskType,source:d.label,action:{actionKind:d.actionKind,payloadVersion:1,payload:options.item}}
  }
  deps['@/utils/uuid']=evaluate(read('src/utils/uuid.ts'))
- const auth=evaluate(read('src/utils/auth.ts'));deps['@/utils/auth']=auth
- if(!options.cache){auth.setTenantId(1);auth.setToken({accessToken:'session-A',refreshToken:'refresh-A'})}
+ const auth=options.auth||evaluate(read('src/utils/auth.ts'));deps['@/utils/auth']=auth
+ if(!options.cache && !options.auth){auth.setTenantId(1);auth.setToken({accessToken:'session-A',refreshToken:'refresh-A'})}
  const context=load('@/workbench/queryContext'),registry=load('@/workbench/registry'),api=load('@/api/system/profileWorkbenchTodo')
  const badgeModule=scope.run(()=>evaluate(read('src/store/modules/profileWorkbenchTodoBadge.ts'))),badge=badgeModule.useProfileWorkbenchTodoBadgeStore(p)
  const s=parse(read('src/views/Profile/components/ProfileWorkbench.vue')).descriptor.scriptSetup.content
@@ -89,7 +90,7 @@ function fixture(options = {}) {
  const createPage=()=>scope.run(()=>{
   const pageScope=vue.effectScope()
   const pageBindings={...bindings,onBeforeUnmount:fn=>hooks.unmount=()=>{fn();pageScope.stop()}}
-  return pageScope.run(()=>Function(...Object.keys(pageBindings),compile(body)+';return { loadWorkbench,openTodo,handleHideTodo,handleDeleteTodo,handleRestoreTodo,handleVisibilityTabChange,todoRows,total,hiddenTotal,loading,silentLoading,actionsReady,loadErrorMessages,actionTaskKey,queryParams,activeVisibilityTab,sortState,todoEmptyText };')(...Object.values(pageBindings)))
+  return pageScope.run(()=>Function(...Object.keys({...errorMessages,...pageBindings}),compile(body)+';return { loadWorkbench,openTodo,handleHideTodo,handleDeleteTodo,handleRestoreTodo,handleVisibilityTabChange,todoRows,total,hiddenTotal,loading,silentLoading,actionsReady,loadErrorMessages,actionTaskKey,queryParams,activeVisibilityTab,sortState,todoEmptyText };')(...Object.values({...errorMessages,...pageBindings})))
  })
  const page=createPage()
  const mountMenu=()=>{

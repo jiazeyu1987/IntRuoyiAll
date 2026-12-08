@@ -47,3 +47,5 @@ assert(
 )
 
 console.log('PASS: MES schedule order completed source label static contract')
+
+assert(resolverSource.includes("'(已手工结束)'"), 'Manual administrative closure must display its own marker.')

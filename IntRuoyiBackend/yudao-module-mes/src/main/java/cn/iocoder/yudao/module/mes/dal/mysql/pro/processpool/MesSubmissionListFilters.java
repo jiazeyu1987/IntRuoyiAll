@@ -82,6 +82,10 @@ public final class MesSubmissionListFilters {
     }
 
     public static final Map<String, ListFilterQueryUtils.Field> FIELDS = Map.ofEntries(
+            Map.entry("submitDate", ListFilterQueryUtils.date("DATE(pool_event.server_submit_time)")),
+            Map.entry("templateType", ListFilterQueryUtils.text("pool_event.template_type")),
+            Map.entry("inspectionType", ListFilterQueryUtils.text("pqc_task.inspection_type")),
+            Map.entry("roundNo", ListFilterQueryUtils.text("CAST(pqc_task.round_no AS CHAR)")),
             Map.entry("submittedAt", ListFilterQueryUtils.dateTime("pool_event.server_submit_time")),
             Map.entry("approvedAt", ListFilterQueryUtils.dateTime("latest_submission_review.reviewed_at")),
             Map.entry("process", ListFilterQueryUtils.text("COALESCE(NULLIF((SELECT x.name FROM mes_pro_process x WHERE x.id=pool_event.process_id AND x.tenant_id=pool_event.tenant_id AND x.deleted=0),''),NULLIF((SELECT x.code FROM mes_pro_process x WHERE x.id=pool_event.process_id AND x.tenant_id=pool_event.tenant_id AND x.deleted=0),''),'--')")),

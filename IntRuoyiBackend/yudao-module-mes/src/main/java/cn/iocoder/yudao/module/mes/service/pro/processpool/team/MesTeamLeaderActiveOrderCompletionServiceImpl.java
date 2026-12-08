@@ -103,6 +103,10 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
             if (existing.getFormalSourceSnapshotJson() != null && !existing.getFormalSourceSnapshotJson().isBlank()) {
                 confirmIncompleteProgress = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
                         .parseExact(existing.getFormalSourceSnapshotJson()).path("confirmIncompleteProgress").asBoolean(false);
+                if (MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer
+                        .parseExact(existing.getFormalSourceSnapshotJson()).path("confirmNoReplenishmentInfo").asBoolean(false)) {
+                    recordedConfirmation = true;
+                }
             }
             if (existing.getZeroLossConfirmationSnapshot() != null
                     && !existing.getZeroLossConfirmationSnapshot().isBlank()) {
@@ -456,8 +460,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                         "LOSS_CONDITION_BLOCKED");
             }
             if (MesTeamLeaderActiveOrderCompletionLossCondition.REQUIRED.equals(condition.getStatus())) {
-                if (!condition.getHasActualLoss() || condition.getLossQuantity().signum() <= 0
-                        || (condition.getReplenishmentSources() == null || condition.getReplenishmentSources().isEmpty())) {
+                if (!condition.getHasActualLoss() || condition.getLossQuantity().signum() <= 0) {
                     throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING, activeOrderId,
                             "LOSS_CONDITION_REQUIRED_INVALID");
                 }

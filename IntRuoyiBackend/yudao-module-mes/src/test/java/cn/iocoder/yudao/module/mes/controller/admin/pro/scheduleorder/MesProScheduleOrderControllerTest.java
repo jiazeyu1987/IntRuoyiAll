@@ -364,7 +364,7 @@ class MesProScheduleOrderControllerTest {
     }
 
     @Test
-    void getScheduleOrderPage_manualFinishedKeepsLockedSummaryAndRealProcessMetrics() {
+    void getScheduleOrderPage_manualFinishedReturnsRealSummaryAndProcessMetrics() {
         MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
                 .id(10L)
                 .code("SCH-WO-001-20260612-0001")
@@ -446,13 +446,18 @@ class MesProScheduleOrderControllerTest {
                         301L, MesProProcessDO.builder().id(301L).code("PROC-001").name("切割").build(),
                         302L, MesProProcessDO.builder().id(302L).code("PROC-002").name("打磨").build()));
 
+        when(scheduleOrderService.calculateProcessAggregateProgressSummary(any(), any()))
+                .thenReturn(new MesProScheduleOrderService.ProgressSummary(new BigDecimal("200.000000"),
+                        new BigDecimal("25.000000"), new BigDecimal("175.000000"), new BigDecimal("12.500000")));
         CommonResult<PageResult<MesProScheduleOrderRespVO>> response =
                 controller.getScheduleOrderPage(new MesProScheduleOrderPageReqVO());
 
         MesProScheduleOrderRespVO vo = response.getData().getList().get(0);
-        assertEquals(new BigDecimal("100.000000"), vo.getProgressPercent());
-        assertEquals(new BigDecimal("100.000000"), vo.getCompletedQuantity());
-        assertEquals(BigDecimal.ZERO.setScale(6), vo.getUncompletedQuantity());
+        assertEquals(Boolean.TRUE, vo.getManualFinished());
+        assertEquals(new BigDecimal("200.000000"), vo.getTotalQuantity());
+        assertEquals(new BigDecimal("12.500000"), vo.getProgressPercent());
+        assertEquals(new BigDecimal("25.000000"), vo.getCompletedQuantity());
+        assertEquals(new BigDecimal("175.000000"), vo.getUncompletedQuantity());
         assertEquals(new BigDecimal("25.000000"), vo.getEffectiveCompletedQuantity());
         assertEquals(new BigDecimal("10.000000"), vo.getPendingApprovalQuantity());
         assertEquals(new BigDecimal("5.000000"), vo.getPendingInspectionQuantity());
@@ -626,7 +631,7 @@ class MesProScheduleOrderControllerTest {
                 .build();
         when(scheduleOrderService.getProcessWipStatistics()).thenReturn(List.of(clean));
 
-        CommonResult<List<MesProScheduleOrderProcessWipRespVO>> response = controller.getProcessWipStatistics();
+        CommonResult<List<MesProScheduleOrderProcessWipRespVO>> response = controller.getProcessWipStatistics(null);
 
         assertEquals(1, response.getData().size());
         assertEquals("清洗", response.getData().get(0).getProcessName());
@@ -634,7 +639,7 @@ class MesProScheduleOrderControllerTest {
         assertEquals(List.of(10L, 11L, 12L, 13L, 14L), response.getData().get(0).getScheduleOrderIds());
         verify(scheduleOrderService).getProcessWipStatistics();
         PreAuthorize preAuthorize = MesProScheduleOrderController.class
-                .getMethod("getProcessWipStatistics")
+                .getMethod("getProcessWipStatistics", Long.class)
                 .getAnnotation(PreAuthorize.class);
         assertNotNull(preAuthorize);
         assertEquals("@ss.hasPermission('mes:pro-schedule-order:query')", preAuthorize.value());

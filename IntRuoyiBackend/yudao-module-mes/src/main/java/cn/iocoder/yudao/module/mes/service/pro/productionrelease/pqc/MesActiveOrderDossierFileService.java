@@ -95,7 +95,18 @@ public class MesActiveOrderDossierFileService {
         return listResolved(context.activeOrder().getId(), context.application().getId());
     }
 
+    @Transactional(readOnly = true)
+    public Result listForNonconformanceReview(Long reviewId) {
+        Long activeOrderId = nonconformanceReviewService.requireReviewActiveOrder(reviewId);
+        Result result = listResolved(activeOrderId, null, true);
+        return new Result(result.activeOrderId(), result.applicationId(), result.categories(), java.util.List.of());
+    }
+
     private Result listResolved(Long activeOrderId, Long applicationId) {
+        return listResolved(activeOrderId, applicationId, false);
+    }
+
+    private Result listResolved(Long activeOrderId, Long applicationId, boolean reviewReadOnly) {
         List<MesProcessPoolActiveOrderDossierFileDO> rows = dossierFileMapper
                 .selectListByActiveOrderId(activeOrderId);
         Map<String, List<MesProcessPoolActiveOrderDossierFileDO>> rowsByCategory = new LinkedHashMap<>();
@@ -113,7 +124,22 @@ public class MesActiveOrderDossierFileService {
                                 .toList()))
                 .toList();
         return new Result(activeOrderId, applicationId, categories,
-                attachmentUploads.editable(cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId(), activeOrderId));
+                reviewReadOnly ? java.util.List.of() : attachmentUploads.editable(cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId(), activeOrderId));
+    }
+
+    @Transactional(readOnly = true)
+    public MesProcessPoolActiveOrderDossierFileDO requireReadableReviewFile(Long reviewId, Long fileId) {
+        Long activeOrderId = nonconformanceReviewService.requireReviewActiveOrder(reviewId);
+        if (fileId == null || fileId <= 0) throw dossierFileBlocked("缺少资料文件编号。");
+        var rows = dossierFileMapper.selectListByFileId(fileId);
+        if (rows == null || rows.size() != 1) throw dossierFileBlocked("资料文件归属不唯一或不存在。");
+        var row = rows.get(0);
+        validateDossierRow(row);
+        if (!Objects.equals(row.getFileId(), fileId) || !Objects.equals(row.getActiveOrderId(), activeOrderId)
+                || !Objects.equals(row.getTenantId(), cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId())) {
+            throw dossierFileBlocked("资料文件不属于本评审关联订单。");
+        }
+        return row;
     }
 
     @Transactional(readOnly = true)

@@ -722,6 +722,7 @@ class MesCompletionSourceProducerPersistenceTest {
         ReflectionTestUtils.setField(writer,"pqcTaskMapper",context.getBean(MesPqcInspectionTaskMapper.class));
         ReflectionTestUtils.setField(writer,"affectedStateCollector",context.getBean(MesReleaseAffectedStateCollector.class));
         ReflectionTestUtils.setField(writer,"gxpAuditService",audit);
+        org.springframework.test.util.ReflectionTestUtils.setField(writer, "adminUserApi", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class));
         long prior=ledger();ReflectionTestUtils.invokeMethod(writer,"appendPqcReviewGxpAudit",event,review,before);
         assertEquals(prior+1,ledger());
     }

@@ -76,7 +76,7 @@ public class MesProScheduleOrderExportExcelVO {
     private static String buildQuantityProgress(MesProScheduleOrderRespVO row) {
         BigDecimal totalQuantity = row.getTotalQuantity() != null ? row.getTotalQuantity() : row.getQuantity();
         BigDecimal progressPercent = row.getProgressPercent() != null ? row.getProgressPercent() : BigDecimal.ZERO;
-        return String.format("总量 %s / %s%%", formatDecimal(totalQuantity), formatDecimal(progressPercent));
+        return String.format("工序累计量 %s / %s%%", formatDecimal(totalQuantity), formatDecimal(progressPercent));
     }
 
     private static String buildCurrentProcess(MesProScheduleOrderRespVO row) {

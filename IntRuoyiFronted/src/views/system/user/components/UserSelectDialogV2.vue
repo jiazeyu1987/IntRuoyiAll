@@ -499,7 +499,7 @@ const handleQuery = () => {
   queryParams.pageNo = 1
   return getList()
 }
-const resetFilters = () =>
+const resetFilters = (): void => {
   Object.assign(queryParams, {
     pageNo: 1,
     username: '',
@@ -512,6 +512,7 @@ const resetFilters = () =>
     status: 0,
     includeChildDepts: !businessMode.value || props.departmentOptions !== undefined
   })
+}
 const resetQuery = () => {
   resetFilters()
   return getList()

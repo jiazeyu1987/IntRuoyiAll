@@ -378,7 +378,7 @@ class MesProScheduleOrderProgressServiceTest {
     }
 
     @Test
-    void syncFeedbackProgress_shouldKeepManualFinishedSummaryLockedAtOneHundredPercent() {
+    void syncFeedbackProgress_shouldKeepAdministrativeFinishWithRealProgress() {
         MesProScheduleOrderDO order = MesProScheduleOrderDO.builder()
                 .id(501L)
                 .status(MesProScheduleOrderStatusEnum.FINISHED.getStatus())
@@ -396,7 +396,7 @@ class MesProScheduleOrderProgressServiceTest {
         scheduleOrderService.syncFeedbackProgress(501L);
 
         verify(scheduleOrderMapper).updateProgressSummary(501L, new BigDecimal("100.000000"),
-                new BigDecimal("100.000000"), BigDecimal.ZERO.setScale(6), new BigDecimal("100.000000"),
+                new BigDecimal("20.000000"), new BigDecimal("80.000000"), new BigDecimal("20.000000"),
                 MesProScheduleOrderStatusEnum.FINISHED.getStatus());
     }
 

@@ -13,6 +13,7 @@
         :focus-pqc-event-id="orderDetailReview?.sourceType === SOURCE_TYPE_PQC_SUBMISSION ? orderDetailReview.sourceId : undefined"
         :loading="orderDetailLoading"
         :error="orderDetailError"
+        :dossier-review-id="orderDetailReview?.id"
         signature-scope-type="NCR_REVIEW"
         :signature-scope-id="orderDetailReview?.id"
         read-only
@@ -34,7 +35,7 @@
         <el-tab-pane label="进行中" name="pending" :disabled="disposeLoading || assigningReviewer" />
         <el-tab-pane v-if="reviewTabOpen" :label="reviewTabTitle" name="review" :closable="!disposeLoading && !assigningReviewer">
           <div v-if="selectedReview" class="edhr-ncr__source-summary">
-            <span>正式来源：{{ resolveSourceTypeLabel(selectedReview.sourceType) }} #{{ selectedReview.sourceId || '未记录' }}</span>
+            <span>正式来源：{{ resolveSourceTypeLabel(selectedReview.sourceType) }}<span v-for="code in selectedReview.deviationCodes" :key="code"> · {{ code }}</span></span>
             <el-button link type="primary" @click="openActiveOrderDetail(selectedReview)">查看原始检验、前序签名与订单履历</el-button>
             <span v-if="selectedReview.sourceType === SOURCE_TYPE_ACTIVE_ORDER">此评审由订单发起，未绑定单条检验事件。</span>
           </div>
