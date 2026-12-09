@@ -51,11 +51,6 @@
           >
             <Icon icon="ep:upload-filled" class="dcc-print-template-page__upload-icon" />
             <div class="el-upload__text">拖入 .docx 文件，或点击选择</div>
-            <template #tip>
-              <div class="el-upload__tip">
-                后端会校验 Word 包格式与必填占位符，校验失败不会启用模板。
-              </div>
-            </template>
           </el-upload>
           <el-form class="dcc-print-template-page__remark" label-width="72px">
             <el-form-item label="备注">
@@ -173,7 +168,7 @@ const placeholderRows: PlaceholderRow[] = [
 const requiredPlaceholderRows = computed(() => placeholderRows.filter((item) => item.required))
 const requiredPlaceholderContextText = computed(() => {
   const requiredNames = requiredPlaceholderRows.value.map((item) => item.name).join('、')
-  return `必填 ${requiredPlaceholderRows.value.length} 个：${requiredNames} · 后端保存时校验 Word 包和必填占位符`
+  return `必填 ${requiredPlaceholderRows.value.length} 个：${requiredNames}`
 })
 const isAllPlaceholderView = computed(() => placeholderViewMode.value === 'all')
 const displayedPlaceholderRows = computed(() =>

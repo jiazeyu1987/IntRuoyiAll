@@ -75,11 +75,6 @@
           />
         </el-select>
       </el-form-item>
-      <el-alert
-        title="此处修改模板设置；试填数据不会写入模板。数字上下限修改后会同步更新参考值。"
-        type="info"
-        :closable="false"
-      />
       <el-alert v-if="error" :title="error" type="error" :closable="false" class="mt-3" />
     </el-form>
     <template #footer

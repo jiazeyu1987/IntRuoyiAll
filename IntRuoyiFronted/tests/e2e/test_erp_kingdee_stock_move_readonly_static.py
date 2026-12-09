@@ -68,7 +68,7 @@ def test_stock_move_table_locks_header_and_horizontal_footer_for_scroll() -> Non
     style = page.split("<style scoped>", 1)[1]
 
     assert 'class="stock-move-table stock-move-table--locked"' in table_open
-    assert 'height="calc(100vh - 304px)"' in table_open
+    assert 'height="calc(100vh - var(--top-tool-height) - var(--tags-view-height) - 219px)"' in table_open
     assert ".stock-move-table--locked" in style
     assert ":deep(.el-table__header-wrapper)" in style
     assert ":deep(.el-scrollbar__bar.is-horizontal)" in style

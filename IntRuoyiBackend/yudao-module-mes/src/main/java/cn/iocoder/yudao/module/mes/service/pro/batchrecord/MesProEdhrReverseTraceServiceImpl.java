@@ -607,8 +607,18 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         for (MesProEdhrReverseTraceSourceAdapter adapter : sourceAdapters) {
             readers.put(adapter.category(), Objects.requireNonNull(adapter.newReadSession(readSession), "正式来源读取会话缺失"));
         }
-        for (MesProEdhrBatchExecutionDO batch : versionSources.values().stream()
-                .sorted(Comparator.comparing(MesProEdhrBatchExecutionDO::getId)).toList()) {
+        List<MesProEdhrBatchExecutionDO> orderedSources = versionSources.values().stream()
+                .sorted(Comparator.comparing(MesProEdhrBatchExecutionDO::getId)).toList();
+        for (MesProEdhrReverseTraceSourceAdapter reader : readers.values()) {
+            if (!(reader instanceof MesProEdhrFormalReverseTraceAdapter) || reader.category() == Category.FIELD) continue;
+            for (int start = 0; start < orderedSources.size(); start += 128) {
+                // The formal adapter retains the returned facts in this request's reader.
+                // Window failures propagate with their source and batch context; never retry
+                // individual rows against a different read set.
+                reader.readCatalogs(orderedSources.subList(start, Math.min(start + 128, orderedSources.size())));
+            }
+        }
+        for (MesProEdhrBatchExecutionDO batch : orderedSources) {
             append(source, "batch.id", id(batch.getId()));
             append(source, "batch.update", time(batch.getUpdateTime()));
             append(source, "batch.aggregate", batch.getAggregateHash());
@@ -664,31 +674,34 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
 
     private List<MesProEdhrBatchExecutionDO> loadReleasedCandidates(TargetScope scope) {
         List<MesProEdhrBatchExecutionDO> result = new ArrayList<>();
-        int pageNo = 1;
-        long total = Long.MAX_VALUE;
+        EdhrBatchExecutionPageReqVO request = new EdhrBatchExecutionPageReqVO();
+        request.setReleasedOnly(Boolean.TRUE);
+        request.setReleaseApprovedTime(releaseTime(scope));
+        request.setPageNo(1);
+        request.setPageSize(1);
+        PageResult<MesProEdhrBatchExecutionDO> count = batchExecutionMapper.selectPage(request);
+        if (count == null || count.getTotal() == null) {
+            throw new IllegalArgumentException("READ_SCOPE_INVALID: candidate page/total is missing");
+        }
+        long total = count.getTotal();
+        Long beforeId = null;
         while (result.size() < total) {
-            EdhrBatchExecutionPageReqVO request = new EdhrBatchExecutionPageReqVO();
-            request.setReleasedOnly(Boolean.TRUE);
-            request.setReleaseApprovedTime(releaseTime(scope));
-            request.setPageNo(pageNo);
-            request.setPageSize(INTERNAL_PAGE_SIZE);
-            PageResult<MesProEdhrBatchExecutionDO> page = batchExecutionMapper.selectPage(request);
-            if (page == null || page.getList() == null || page.getTotal() == null) {
-                throw new IllegalArgumentException("READ_SCOPE_INVALID: candidate page/total is missing");
-            }
-            if (page.getList().isEmpty() && result.size() < page.getTotal()) {
+            List<MesProEdhrBatchExecutionDO> window = batchExecutionMapper.selectScanWindow(request, beforeId);
+            if (window == null || window.isEmpty()) {
                 throw new IllegalArgumentException("READ_SCOPE_INVALID: candidate page is truncated");
             }
             long previous = result.isEmpty() ? Long.MAX_VALUE : result.get(result.size() - 1).getId();
-            for (MesProEdhrBatchExecutionDO batch : page.getList()) {
+            for (MesProEdhrBatchExecutionDO batch : window) {
                 if (batch == null || batch.getId() == null || batch.getId() >= previous) {
                     throw new IllegalArgumentException("READ_SCOPE_INVALID: candidate IDs are duplicate or non-monotonic");
                 }
                 previous = batch.getId();
             }
-            result.addAll(page.getList());
-            total = page.getTotal();
-            pageNo++;
+            result.addAll(window);
+            beforeId = previous;
+            if (result.size() > total) {
+                throw new IllegalArgumentException("READ_SCOPE_INVALID: candidate total does not match unique rows");
+            }
         }
         if (result.size() != total) {
             throw new IllegalArgumentException("READ_SCOPE_INVALID: candidate total does not match unique rows");

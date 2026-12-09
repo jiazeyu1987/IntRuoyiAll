@@ -219,9 +219,6 @@
             <div class="edhr-form-trace-change__record-card-header">
               <div>
                 <div class="edhr-form-trace-change__record-card-title">批记录表单快照</div>
-                <div class="edhr-form-trace-change__muted">
-                  使用表单追溯归档的执行快照打开只读表单，展示方式与批次执行填写页保持一致。
-                </div>
               </div>
               <el-button
                 type="primary"
@@ -264,13 +261,6 @@
                 </dl>
               </section>
             </div>
-            <el-alert
-              class="edhr-form-trace-change__record-alert"
-              type="info"
-              :closable="false"
-              show-icon
-              title="点击“查看批记录表单”后，将在右侧打开可视化只读表单；不会进入独立历史批记录页面，也不会触发保存、签名或放行。"
-            />
           </div>
         </el-tab-pane>
         <el-tab-pane label="变更详情" name="changeDetail">

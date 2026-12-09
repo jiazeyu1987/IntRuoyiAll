@@ -2,8 +2,6 @@
 <template>
   <Dialog :title="dialogTitle" v-model="dialogVisible" width="960px">
     <div v-if="isApprovalContextVisible" class="feedback-form-approval-context">
-      <strong>A5 审批职责：提交正式报工后回写排产进度；审批仅确认质量/合规结果。</strong>
-      <span>审批影响：{{ formData.approvalImpactText || '通过后进入质检/入库/完成判断，不会改变归属工序或重复扣减剩余数量。' }}</span>
       <span>当前审批人：{{ formData.approveUserNickname || formData.approveUserId || '-' }}</span>
       <span v-if="formData.sourceImportFileName">来源文件：{{ formData.sourceImportFileName }}</span>
       <span v-if="formData.sourceImportRecordId">
@@ -807,11 +805,6 @@ defineExpose({ open })
   border-radius: 6px;
   background: #f7f9fc;
   padding: 10px 12px;
-}
-
-.feedback-form-approval-context strong {
-  color: #263247;
-  font-size: 13px;
 }
 
 .feedback-form-approval-context span {

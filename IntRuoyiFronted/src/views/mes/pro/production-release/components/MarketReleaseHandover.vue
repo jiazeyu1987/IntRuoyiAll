@@ -22,7 +22,6 @@
         <el-form-item :label="context.canRecall ? '回收原因' : '交接原因'" required>
           <el-input v-model="reason" type="textarea" :rows="3" maxlength="1000" show-word-limit />
         </el-form-item>
-        <el-alert :title="context.canRecall ? '回收后对方将收到通知，失去该批记录的查看和办理权限。' : '交接后对方收到通知及个人工作台任务；您保留查看和回收权限。'" type="info" :closable="false" />
       </el-form>
     </div>
     <template #footer>

@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.intruoyi.tablet.tests" android:versionCode="1" android:versionName="1">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
+    <application android:label="IntRuoyi native integration tests" />
+    <instrumentation android:name=".FullscreenTest" android:targetPackage="com.intruoyi.tablet" />
+</manifest>

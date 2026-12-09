@@ -1,7 +1,6 @@
 <template>
   <el-dialog :model-value="modelValue" title="核对类型存储" width="720px" :close-on-click-modal="false"
     :close-on-press-escape="!submitting" :show-close="!submitting" :before-close="beforeClose">
-    <el-alert title="核对已保存类型与项目文件夹的存储位置。确认后保留原类型、正文、审批矩阵和历史证明，追加本次恢复记录。" type="info" :closable="false" />
     <el-alert v-if="error" data-testid="dcc-working-type-storage-recovery-error" :title="error" type="error" :closable="false" class="mt-12px" />
     <div v-if="preview" data-testid="dcc-working-type-storage-recovery-facts" class="mt-12px">
       <p>文件编号：{{ preview.fileNumber }}</p>

@@ -3,7 +3,6 @@ package cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
@@ -33,8 +32,7 @@ public class MesProScheduleOrderUpdateReqVO {
     @Schema(description = "备注")
     private String remark;
 
-    @Schema(description = "修改原因", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotBlank(message = "修改原因不能为空")
+    @Schema(description = "修改原因，可选")
     private String reason;
 
 }

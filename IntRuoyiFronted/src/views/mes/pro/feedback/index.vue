@@ -4,14 +4,6 @@
 
 
   <ContentWrap v-if="activeTab === 'feedback'">
-    <el-alert
-      v-if="isApprovalReviewFilterActive"
-      title="A5 审批职责：归属会按所选订单工序生成草稿正式报工；提交正式报工后回写排产进度；审批用于质量/合规确认，不再重复归属同一导入记录。"
-      type="info"
-      :closable="false"
-      show-icon
-      class="mb-12px"
-    />
     <UnifiedListTemplate
       class="feedback-fixed-list"
       table-key="mes.pro.feedback.main"
@@ -688,9 +680,6 @@ const feedbackQuickFilterDefinitions: TableQuickFilterDefinition[] = [
   { key: 'feedbackTime', label: '报工时间', type: 'dateRange' }
 ]
 const confirmBatchBlockReasons = computed(() => buildConfirmBatchBlockReasons(importRecordList.value))
-const isApprovalReviewFilterActive = computed(
-  () => activeTab.value === 'feedback' && queryParams.status === MesProFeedbackStatusEnum.APPROVING
-)
 
 const importQueryFormRef = ref()
 const thirdPartyImportFormRef = ref()
@@ -1465,7 +1454,7 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
 }
 
 .feedback-fixed-list {
-  height: calc(100vh - 180px);
+  height: calc(100vh - var(--top-tool-height) - var(--tags-view-height) - 95px);
   min-height: 520px;
   overflow: hidden;
 }

@@ -38,11 +38,6 @@
       :close-on-click-modal="false"
       :show-close="!busy"
     >
-      <el-alert
-        title="物料来自本订单已确定的工序配置。半成品在工序间流转时请选择“工序间流转”；只有需要领用的物料填写应发数量。"
-        type="info"
-        :closable="false"
-      />
       <el-table :data="rows" border empty-text="本订单已确定的工序没有输入物料，请先核对工艺配置">
         <el-table-column prop="material.code" label="物料编码" min-width="150" />
         <el-table-column prop="material.name" label="物料名称" min-width="130" />

@@ -1,17 +1,10 @@
 <template>
   <Dialog v-model="dialogVisible" :title="dialogTitle" width="980px">
     <div v-loading="loading">
-      <el-alert
-        class="mb-16px"
-        title="上传大小策略用于提交前校验源文件和图纸 PDF 大小；缺少有效策略时，受控文件上传会被后端阻断。"
-        type="warning"
-        :closable="false"
-      />
 
       <div class="policy-toolbar">
         <div>
           <div class="policy-title">{{ currentCategory?.name || '-' }}</div>
-          <div class="policy-caption">当前仅维护该文件类别下的上传用途策略。</div>
         </div>
         <el-button
           type="primary"

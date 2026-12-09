@@ -19,11 +19,31 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Executes production XML joins/filters in isolated H2. JSON aliases cover this fixture, not MySQL parity. */
 public class ProcessPoolTimelinePqcGroupSqlTest {
     private static final String NAMESPACE = "cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTimelineReadMapper";
     private static final Path XML = Path.of("src/main/resources/mapper/pro/processpool/MesProProcessPoolTimelineReadMapper.xml");
+
+    @Test
+    void pqcCountAndPageRankOnlyGroupsReachedByAuthorizedEvents() throws Exception {
+        var params = request("PENDING", 1, 20);
+        ((ProcessPoolTimelinePageReqVO) params.get("reqVO")).setEventIds(Set.of(101L, 102L));
+        var configuration = configuration();
+        for (String statement : List.of("selectTimelineCount", "selectTimelinePage")) {
+            var boundSql = configuration.getMappedStatement(NAMESPACE + "." + statement).getBoundSql(params);
+            String sql = boundSql.getSql().replaceAll("\\s+", " ");
+            assertTrue(sql.contains(
+                    "(pool_event.tenant_id, pool_event.id) IN ( SELECT ranked_group.tenant_id, ranked_group.id"));
+            assertTrue(sql.contains("(group_event.tenant_id, JSON_UNQUOTE(JSON_EXTRACT(group_event.raw_payload, "
+                    + "'$.pqcSubmissionGroupId'))) IN ( SELECT authorized_event.tenant_id"));
+            assertTrue(sql.contains("authorized_event.id IN ( ? , ? )"));
+            assertFalse(sql.contains("ranked_group.tenant_id = pool_event.tenant_id"));
+            assertTrue(tenantSql(boundSql).contains("pool_event.tenant_id = 1"));
+        }
+    }
 
     @Test
     void productionPageKeepsFilteringBeforePaginationAndTenantIsolation() throws Exception {
@@ -818,6 +838,7 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
     void actualGroupPayloadQueryCarriesEachDisplayedVersionAndReviewRound() throws Exception {
         try(Connection db=database()) {
             event(db,1,101,"g");event(db,1,102,"g");
+            event(db,1,103,"unrelated");review(db,1,203,103,"APPROVED");
             assertDisplayedContexts(db,List.of("101:0:0:0:PENDING","102:0:0:0:PENDING"));
             review(db,1,201,101,"REJECTED");
             review(db,2,999,101,"APPROVED");
@@ -844,6 +865,8 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
     private static void assertDisplayedContexts(Connection db,List<String> expected) throws Exception {
         var parameters=Map.<String,Object>of("groupIds",List.of("g"));
         var sql=configuration().getMappedStatement(NAMESPACE+".selectPqcSubmissionGroupPayloadsByGroupIds").getBoundSql(parameters);
+        org.junit.jupiter.api.Assertions.assertFalse(sql.getSql().contains("latest_submission_review"),
+                "Member context already uses exact per-event reviews; do not join the full review projection again");
         var actual=new ArrayList<String>();
         try(var statement=db.prepareStatement(sql.getSql())) {
             bind(statement,sql,parameters);

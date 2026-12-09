@@ -12,9 +12,6 @@
       <div class="showroom-dashboard-workbench__toolbar">
         <div>
           <h3 class="showroom-dashboard-workbench__title">Dashboard</h3>
-          <p class="showroom-dashboard-workbench__subtitle">
-            展柜后台汇总视图，所有统计均来自真实接口；精确音频陈旧数待后端契约补齐。
-          </p>
         </div>
         <el-button :loading="loading" @click="loadDashboard">刷新统计</el-button>
       </div>
@@ -25,8 +22,7 @@
         :closable="false"
         show-icon
         type="warning"
-        title="讲解音频陈旧统计待后端契约补齐"
-        description="统计暂不可用"
+        title="讲解音频陈旧统计暂不可用"
       />
     </template>
   </div>

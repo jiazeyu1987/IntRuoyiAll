@@ -525,45 +525,21 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
     @Override
     public Map<String, MesQcSamplingPlan.Evidence> previewInspectionSampling(Long taskId, long total) {
         var task = pqcTaskMapper.selectById(taskId);
-        if (task == null || !PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus())) {
-            throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, "请选择待填检验任务");
+        boolean ownReturned = task != null && PQC_TASK_STATUS_SUBMITTED.equals(task.getTaskStatus())
+                && ownReturnService.listOwnReturned(cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId(), "PQC")
+                .stream().anyMatch(row -> Objects.equals(row.eventId(), task.getSubmittedEventId())
+                        && Objects.equals(row.activeOrderId(), task.getActiveOrderId()));
+        if (task == null || (!PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus()) && !ownReturned)) {
+            throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, "请选择待填或本人已退回检验任务");
         }
         return samplingForTotal(task, total);
     }
 
-    private Map<String, MesQcSamplingPlan.Evidence> samplingForTotal(MesPqcInspectionTaskDO task, long total) {
-        Map<String, String> levels = new LinkedHashMap<>();
-        if ("PATROL".equals(task.getInspectionType())) {
-            MesPqcInspectionItemPlan.requireSampling(task).forEach((code, rule) -> levels.put(code, rule.inspectionLevel()));
-        } else {
-            // Published QA stores the shared item level on its PATROL row, not the fixed FIRST/FINAL row.
-            var rows = regulationItemMapper.selectListByVersionId(task.getRegulationVersionId());
-            var taskItems = rows.stream().filter(item -> regulationItemBelongsToTask(task, item))
-                    .map(MesQaInspectionRegulationItemDO::getItemCode).collect(Collectors.toSet());
-            if (!taskItems.equals(MesPqcInspectionItemPlan.require(task).keySet())) {
-                throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "检验任务与已发布规程的项目不一致");
-            }
-            for (var item : rows) {
-                if (!Objects.equals(task.getQaProcessId(), item.getQaProcessId())
-                        || !"PATROL".equals(item.getInspectionType()) || !taskItems.contains(item.getItemCode())) continue;
-                if (levels.containsKey(item.getItemCode())) throw new IllegalStateException("检验规程包含重复抽样项目");
-                levels.put(item.getItemCode(), item.getInspectionLevel());
-            }
-        }
-        return samplingForLevels(task, total, levels);
-    }
+    @jakarta.annotation.Resource
+    private MesPqcSamplingRecalculation samplingRecalculation;
 
-    private static Map<String, MesQcSamplingPlan.Evidence> samplingForLevels(
-            MesPqcInspectionTaskDO task, long total, Map<String, String> levels) {
-        if (total <= 0) throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "检验总数必须是正整数");
-        var itemCodes = MesPqcInspectionItemPlan.require(task).keySet();
-        if (!itemCodes.containsAll(levels.keySet())
-                || ("PATROL".equals(task.getInspectionType()) && !levels.keySet().equals(itemCodes))) {
-            throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "检验项目缺少已发布的抽样水平，不能调整检验总数");
-        }
-        Map<String, MesQcSamplingPlan.Evidence> result = new LinkedHashMap<>();
-        levels.forEach((code, level) -> result.put(code, MesQcSamplingPlan.calculate(BigDecimal.valueOf(total), level)));
-        return result;
+    private Map<String, MesQcSamplingPlan.Evidence> samplingForTotal(MesPqcInspectionTaskDO task, long total) {
+        return samplingRecalculation.calculate(task, total);
     }
 
     static long defaultInspectionTotal(BigDecimal orderQuantity) {
@@ -718,7 +694,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                     Map<String, String> levels = new LinkedHashMap<>();
                     option.getInspectionItems().stream().filter(item -> item.getInspectionLevel() != null)
                             .forEach(item -> levels.put(item.getItemCode(), item.getInspectionLevel()));
-                    evidence = samplingForLevels(task, total, levels);
+                    evidence = MesPqcSamplingRecalculation.samplingForLevels(task, total, levels);
                 }
                 if (!evidence.isEmpty()) {
                     option.getInspectionItems().forEach(item -> {
@@ -1982,6 +1958,9 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                 value.put("judgement", detail.getJudgement());
                 return value;
             });
+            if (MesProProcessPoolPqcRecordDO.INSPECTION_RESULT_FAILURE.equals(detail.getJudgement())) {
+                item.put("judgement", MesProProcessPoolPqcRecordDO.INSPECTION_RESULT_FAILURE);
+            }
             @SuppressWarnings("unchecked")
             List<String> sampleValues = (List<String>) item.get("sampleValues");
             sampleValues.add(detail.getMeasuredValue());

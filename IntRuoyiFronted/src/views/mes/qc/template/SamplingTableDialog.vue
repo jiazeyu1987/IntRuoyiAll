@@ -1,13 +1,5 @@
 <template>
   <Dialog v-model="visible" title="GB/T 2828.1 抽样对照表" width="1100px">
-    <el-alert
-      title="按 GB/T 2828.1-2012 表1查字码，按表2-A返回正常一次名义样本量。"
-      description="本查询不包含 AQL、箭头调整及接收/拒收判定。名义样本量达到或超过总数量时应全检。"
-      type="info"
-      :closable="false"
-      show-icon
-      class="mb-16px"
-    />
     <el-form :inline="true" @submit.prevent="query">
       <el-form-item label="总数量">
         <el-input-number

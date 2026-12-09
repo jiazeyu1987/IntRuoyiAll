@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -71,7 +72,12 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
                 .toList();
         list = enrichPqcSubmissionGroupRows(reqVO, list);
         fillFeedbackMaterialDetails(list);
-        fillReportAllocations(list);
+        if (MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION.equals(reqVO.getEventType())) {
+            // Inspection events never allocate production reports; keep the list contract without a table read.
+            list.forEach(row -> row.setReportAllocations(List.of()));
+        } else {
+            fillReportAllocations(list);
+        }
         fillProductionOrderQuantities(list);
         return new PageResult<>(list, total);
     }
@@ -233,6 +239,9 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
         return context;
     }
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService pqcReviewHandoffService;
+
     private List<ProcessPoolTimelineEventRespVO> enrichPqcSubmissionGroupRows(ProcessPoolTimelinePageReqVO reqVO,
                                                                               List<ProcessPoolTimelineEventRespVO> list) {
         if (list.isEmpty() || reqVO == null
@@ -308,10 +317,11 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
 
         private ProcessPoolTimelineEventRespVO toRow() {
             representative.setGroupedEventIds(List.copyOf(eventIds));
-            representative.setGroupedOriginalPayloadJsons(List.copyOf(payloadJsons));
             if (eventIds.size() <= 1 || payloads.isEmpty()) {
+                // A single event already carries its exact snapshot in originalPayloadJson.
                 return representative;
             }
+            representative.setGroupedOriginalPayloadJsons(List.copyOf(payloadJsons));
             representative.setOriginalPayloadJson(buildGroupedPqcPayloadJson());
             return representative;
         }
@@ -319,7 +329,7 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
         private String buildGroupedPqcPayloadJson() {
             Map<String, Object> groupedPayload = new LinkedHashMap<>(payloads.get(0));
             groupedPayload.put("groupedEventIds", List.copyOf(eventIds));
-            groupedPayload.put("groupedOriginalPayloadJsons", List.copyOf(payloadJsons));
+            // Exact member snapshots are sent once in the response's groupedOriginalPayloadJsons.
             groupedPayload.put("pqcItemDetails", new ArrayList<>(itemDetailByKey.values()));
             groupedPayload.put("itemResults", new ArrayList<>(itemResultByKey.values()));
             groupedPayload.put("actualInspectionQuantity", resolveGroupedQuantity("actualInspectionQuantity"));

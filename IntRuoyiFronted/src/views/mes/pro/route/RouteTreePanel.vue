@@ -146,7 +146,6 @@
           <el-option v-for="row in rows.filter(item => item.nodeType === 'FLOW')" :key="row.id" :value="row.id!" :label="row.name" />
         </el-select>
       </el-form-item>
-      <el-alert title="只复制初始工艺配置，不改变来源流程。下级目录自动继承父目录。" type="info" :closable="false" />
     </el-form>
     <template #footer><el-button @click="groupVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="saveGroup">创建目录</el-button></template>
   </Dialog>
@@ -155,7 +154,6 @@
       <el-form-item label="流程名称" required><el-input v-model="inherit.name" aria-label="继承流程名称" /></el-form-item>
       <el-form-item label="项目代码" required><RouteProjectSelect v-model="inherit.dccProjectCodeId" /></el-form-item>
       <el-form-item label="所属车间" required><MdWorkshopSelect v-model="inherit.workshopId" /></el-form-item>
-      <el-alert :title="'继承目录「' + selected?.name + '」的已发布工序、参数及表单配置。'" type="info" :closable="false" />
     </el-form>
     <template #footer><el-button @click="inheritVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="saveInherited">创建并继承</el-button></template>
   </Dialog>
@@ -169,7 +167,6 @@
           <el-option v-for="row in rows.filter(item => item.nodeType === 'GROUP' && item.id !== move.id)" :key="row.id" :value="row.id!" :label="row.name" />
         </el-select>
       </el-form-item>
-      <el-alert title="配置保持原值。工序与目标目录不同时，将列明差异并再次确认。" type="info" :closable="false" />
     </el-form>
     <template #footer><el-button @click="moveVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="saveMove">确认移动</el-button></template>
   </Dialog>

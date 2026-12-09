@@ -7,7 +7,7 @@
       </el-tabs>
 
       <section v-show="activeTab === 'traveler'" class="edhr-traveler-page__section">
-        <el-form :inline="true" :model="travelerQuery" class="edhr-traveler-page__toolbar">
+        <el-form :inline="true" :model="travelerQuery" class="edhr-traveler-page__toolbar edhr-tablet-query-row">
           <el-form-item label="流转单编码">
             <el-input v-model="travelerQuery.travelerCode" clearable class="!w-170px" />
           </el-form-item>
@@ -111,7 +111,7 @@
       </section>
 
       <section v-show="activeTab === 'template'" class="edhr-traveler-page__section">
-        <el-form :inline="true" :model="templateQuery" class="edhr-traveler-page__toolbar">
+        <el-form :inline="true" :model="templateQuery" class="edhr-traveler-page__toolbar edhr-tablet-query-row">
           <el-form-item label="模板编码">
             <el-input v-model="templateQuery.templateCode" clearable class="!w-170px" />
           </el-form-item>
@@ -662,3 +662,5 @@ onMounted(() => {
   color: var(--el-text-color-secondary);
 }
 </style>
+
+<style scoped src="../edhr/shared/tablet-toolbar.css"></style>

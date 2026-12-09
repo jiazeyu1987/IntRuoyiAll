@@ -19,12 +19,6 @@
     :before-close="beforeClose"
     @closed="resetFile"
   >
-    <el-alert
-      title="工作簿仅含项目代码、产品目录、产品与项目关系三个工作表。关系填写项目代码和产品名称；同名产品请补充产品编码、数据来源或原行号。请保留文本格式。注册证及其绑定不参与迁移。"
-      type="info"
-      :closable="false"
-      class="mb-12px"
-    />
     <el-upload
       ref="uploadRef"
       v-model:file-list="fileList"

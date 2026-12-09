@@ -19,6 +19,8 @@ import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -91,6 +93,33 @@ class MesProNightlyReplanServiceImplTest {
         assertEquals("夜间重排完成：没有待重排排产工单", result.toJobMessage());
         verify(autoScheduleService, never()).replanPreview(org.mockito.ArgumentMatchers.any());
         verify(autoScheduleService, never()).replanApplyForNightly(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void executeNightlyReplan_shouldPropagatePreviewFailureWithoutApplying() {
+        when(scheduleOrderMapper.selectListForNightlyReplan()).thenReturn(List.of(
+                MesProScheduleOrderDO.builder().id(1001L).build()));
+        IllegalStateException failure = new IllegalStateException("工单在候选查询后被冻结");
+        when(autoScheduleService.replanPreview(org.mockito.ArgumentMatchers.any())).thenThrow(failure);
+
+        assertSame(failure, assertThrows(IllegalStateException.class,
+                () -> nightlyReplanService.executeNightlyReplan(LocalDateTime.of(2026, 6, 10, 2, 30))));
+
+        verify(autoScheduleService, never()).replanApplyForNightly(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void executeNightlyReplan_shouldPropagateApplyFailure() {
+        when(scheduleOrderMapper.selectListForNightlyReplan()).thenReturn(List.of(
+                MesProScheduleOrderDO.builder().id(1001L).build()));
+        MesProAutoScheduleReplanPreviewRespVO preview = new MesProAutoScheduleReplanPreviewRespVO();
+        preview.setCalendarContextToken("nightly-calendar-token");
+        when(autoScheduleService.replanPreview(org.mockito.ArgumentMatchers.any())).thenReturn(preview);
+        IllegalStateException failure = new IllegalStateException("工单在预览后被冻结");
+        when(autoScheduleService.replanApplyForNightly(org.mockito.ArgumentMatchers.any())).thenThrow(failure);
+
+        assertSame(failure, assertThrows(IllegalStateException.class,
+                () -> nightlyReplanService.executeNightlyReplan(LocalDateTime.of(2026, 6, 10, 2, 30))));
     }
 
 }

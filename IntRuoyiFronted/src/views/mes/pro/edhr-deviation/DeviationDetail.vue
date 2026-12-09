@@ -254,7 +254,7 @@
                   </div>
                   <div>
                     <dt>处理结论</dt>
-                    <dd>{{ handling.handlingConclusion === 'CLOSED_LOOP' ? '闭环完成' : '—' }}</dd>
+                    <dd>{{ handling.handlingConclusion === 'CLOSED_LOOP' ? '整改闭环处理' : '—' }}</dd>
                   </div>
                   <div>
                     <dt>验证结果</dt>
@@ -347,7 +347,7 @@
               <el-form-item label="整改责任人"><UserSelectV2 v-model="handlingForm.correctiveOwnerId" placeholder="请选择纠正措施责任人" @change="value => handlingForm.correctiveOwnerName = value?.nickname || ''" /></el-form-item>
               <el-form-item label="整改期限"><el-date-picker v-model="handlingForm.correctiveDueAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" /></el-form-item>
               <el-form-item label="CAPA"><el-switch v-model="handlingForm.capaRequired" /><el-input v-if="handlingForm.capaRequired" v-model="handlingForm.capaCode" class="ml-8px" placeholder="CAPA编号" /></el-form-item>
-              <el-form-item label="处理结论"><el-select v-model="handlingForm.handlingConclusion"><el-option label="闭环完成" value="CLOSED_LOOP" /></el-select></el-form-item>
+              <el-form-item label="处理结论"><el-select v-model="handlingForm.handlingConclusion"><el-option label="整改闭环处理" value="CLOSED_LOOP" /></el-select></el-form-item>
               <el-form-item v-for="node in signNodeOptions" :key="node" :label="`${nodeLabels[node]}责任人`">
                 <DeviationReviewerSelect v-model="handlingForm.reviewerAssignments[node]" :node="node" :placeholder="`请选择${nodeLabels[node]}责任人`" />
               </el-form-item>

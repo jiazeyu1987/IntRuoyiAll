@@ -19,6 +19,7 @@ const code = ts.transpileModule(statements.map(s => s.getText(ast)).join('\n'), 
 function harness(row) {
   const calls = [], warnings = [], errors = []
   const values = {
+    requireWritableHandoff: () => true,
     activeOrderTestResetSubmitting: { value: false }, abnormalDialogVisible: { value: false },
     abnormalSubmitting: { value: false }, abnormalForm: { activeOrderId: 528, abnormalDescription: '实际异常' },
     abnormalFormRef: { value: { validate: async () => true } }, activeOrderOptions: { value: [row] },
@@ -34,6 +35,25 @@ function harness(row) {
 const template = compileTemplate({ source: descriptor.template.content, filename, id: 'ncr-terminal' })
 const templateAst = descriptor.template.ast
 test('真实组长模板可编译', () => assert.deepEqual(template.errors, []))
+
+test('待处理不合格评审优先显示，评审结束后恢复实际放行状态', () => {
+  const h = harness({})
+  const reviews = [{ reviewId: '528', reviewCode: 'NCR-528', qaReviewerUserId: null, qaReviewerName: null }]
+  for (const status of [undefined, 'PQC_RELEASE_PENDING', 'MANAGER_RELEASE_PENDING']) {
+    assert.equal(h.formatActiveOrderReleaseStatus(status, reviews), '不合格评审')
+    assert.equal(h.formatActiveOrderReleaseStatusTag(status, reviews), 'danger')
+    assert.equal(h.formatActiveOrderReleaseStatus(status, []), h.formatActiveOrderReleaseStatus(status))
+    assert.equal(h.formatActiveOrderReleaseStatusTag(status, []), h.formatActiveOrderReleaseStatusTag(status))
+  }
+  assert.equal(h.formatActiveOrderReleaseStatus(undefined, []), '未申请')
+  assert.equal(h.formatActiveOrderReleaseStatus('PQC_RELEASE_PENDING', []), '待PQC放行')
+})
+
+test('放行申请标签和筛选均使用当前订单的待处理评审', () => {
+  assert.match(descriptor.template.content, /formatActiveOrderReleaseStatus\(row\.releaseApplicationStatus, row\.pendingNonconformanceReviews\)/)
+  assert.match(descriptor.template.content, /formatActiveOrderReleaseStatusTag\(row\.releaseApplicationStatus, row\.pendingNonconformanceReviews\)/)
+  assert.match(descriptor.scriptSetup.content, /getValue: \(row\) => \[formatActiveOrderReleaseStatus\(row\.releaseApplicationStatus, row\.pendingNonconformanceReviews\)\]/)
+})
 
 for (const [status, label, tag] of [
   [undefined, '未申请', 'info'],

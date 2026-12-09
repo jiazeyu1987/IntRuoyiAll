@@ -48,10 +48,11 @@
                 <Icon icon="ep:bell" class="mr-5px" />通知设置
               </el-button>
               <WorkbookImport
+                v-if="canBatchImportRegistrationWorkbook"
                 @imported="loadPage"
               />
               <ExcelExportButton
-                v-if="checkPermi(['dcc:registration-certificate:query-current'])"
+                v-if="canBatchExportRegistrationCertificates"
                 :filter-definitions="currentQuickFilterDefinitions"
                 :query="appliedExportQuery"
                 :draft="queryParams"
@@ -519,6 +520,7 @@ import RegistrationCertificateRenewalDialog from '../renewal/RenewalDialog.vue'
 import RegistrationCertificateChangeDialog from '../change/ChangeDialog.vue'
 import RegistrationCertificateReminderConfigDialog from '../config/ReminderConfigDialog.vue'
 import { checkPermi, checkRole } from '@/utils/permission'
+import { useUserStore } from '@/store/modules/user'
 import { createSecureUuid } from '@/utils/uuid'
 import {
   REGISTRATION_CERTIFICATE_REMINDER_FILTER_OPTIONS,
@@ -536,8 +538,17 @@ defineOptions({ name: 'DccRegistrationCertificateIndex' })
 
 const router = useRouter()
 const route = useRoute()
+const userStore = useUserStore()
 const REGISTRATION_CERTIFICATE_ROUTE_PATH = '/mdm/registration-certificate'
 const REGISTRATION_CERTIFICATE_MANAGER_ROLE = 'dcc_registration_certificate_approver'
+const canBatchImportRegistrationWorkbook = computed(() =>
+  userStore.getRoles.includes(REGISTRATION_CERTIFICATE_MANAGER_ROLE) &&
+  checkPermi(['dcc:registration-certificate:historical-import:workbook'])
+)
+const canBatchExportRegistrationCertificates = computed(() =>
+  userStore.getRoles.includes(REGISTRATION_CERTIFICATE_MANAGER_ROLE) &&
+  checkPermi(['dcc:registration-certificate:export'])
+)
 
 const isRegistrationCertificateRoute = () => route.path === REGISTRATION_CERTIFICATE_ROUTE_PATH
 
@@ -1328,7 +1339,7 @@ const listColumnFilterDefinitions1 = computed<ListColumnFilterDefinition[]>(() =
 }
 
 .registration-certificate-current-list {
-  height: calc(100vh - 180px);
+  height: calc(100vh - var(--top-tool-height) - var(--tags-view-height) - 95px);
   min-height: 520px;
   overflow: hidden;
 }

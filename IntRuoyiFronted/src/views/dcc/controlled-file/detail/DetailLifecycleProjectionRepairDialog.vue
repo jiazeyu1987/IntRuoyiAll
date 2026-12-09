@@ -3,7 +3,6 @@
     <el-alert v-if="error" :title="error" type="error" :closable="false" class="mb-12px" />
     <div v-loading="loading">
       <template v-if="preview">
-        <el-alert title="本次维护仅修正共享生命周期投影；原文件、审批历史和电子签名保持原有事实。" type="info" :closable="false" class="mb-12px" />
         <el-descriptions :column="2" border>
           <el-descriptions-item label="文件版本">{{ preview.versionNo }}</el-descriptions-item>
           <el-descriptions-item label="文件当前状态">{{ projectionStatusLabel(preview.dccStatus) }}</el-descriptions-item>

@@ -78,12 +78,6 @@ onBeforeUnmount(() => {
 <template>
   <el-dialog v-model="dialogVisible" title="自定义模板" fullscreen>
     <div style="margin: 0 10px">
-      <el-alert
-        title="输入 @ 可选择插入流程表单选项和默认选项"
-        type="info"
-        show-icon
-        :closable="false"
-      />
     </div>
     <!-- TODO @unocss 简化 style -->
     <div style=" margin: 10px;border: 1px solid #ccc">

@@ -19,12 +19,6 @@
         }}
         · 可查看目录引用：{{ page.total }}</p
       >
-      <el-alert
-        v-if="page.detailsRestricted"
-        title="明细仅展示你的权限范围内的项目；全部引用项目数包含其他项目。"
-        type="info"
-        :closable="false"
-      />
       <el-table :data="page.list" v-loading="loading" row-key="referenceId">
         <el-table-column prop="projectName" label="引用目的项目" min-width="150" />
         <el-table-column prop="folderName" label="引用目的文件夹" min-width="150" />

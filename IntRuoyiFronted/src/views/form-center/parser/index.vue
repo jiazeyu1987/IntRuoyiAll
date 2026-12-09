@@ -466,13 +466,6 @@
       title="选择 DCC 项目代码"
       width="560px"
     >
-      <el-alert
-        class="form-parser-publish-alert"
-        :closable="false"
-        show-icon
-        title="发布会使用当前左侧编辑器中的 JSON，不会下载 JSON 文件。"
-        type="info"
-      />
       <el-form label-width="110px">
         <el-form-item label="项目代码" required>
           <el-select

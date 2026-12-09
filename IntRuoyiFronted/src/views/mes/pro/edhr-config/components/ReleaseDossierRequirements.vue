@@ -9,12 +9,6 @@
         </div>
       </template>
 
-      <el-alert
-        title="以下四份资料由服务端固定校验，不能通过配置或前端开关关闭。"
-        type="info"
-        :closable="false"
-        show-icon
-      />
 
       <div class="edhr-release-dossier-requirement-setting__grid">
         <div

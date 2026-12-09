@@ -18,7 +18,7 @@ test('showroom admin version browser history artifacts exist', () => {
   }
 })
 
-test('history workbench acts as a cross-target version browser with explicit contract gaps', () => {
+test('history workbench acts as a cross-target version browser', () => {
   const source = readText('src/views/showroom-admin/history/CompanyHistoryWorkbench.vue')
 
   for (const token of [
@@ -45,10 +45,8 @@ test('history workbench acts as a cross-target version browser with explicit con
     '产品内容',
     '讲解资产',
     '预览资产',
-    '后端未提供讲解历史列表接口',
-    '后端未提供预览资产历史列表接口',
-    '当前只支持读取最新讲解快照',
-    '当前只支持读取 live 预览资产快照'
+    '讲解历史暂不可查询',
+    '预览资产历史暂不可查询'
   ]) {
     assert.match(source, new RegExp(copyToken))
   }

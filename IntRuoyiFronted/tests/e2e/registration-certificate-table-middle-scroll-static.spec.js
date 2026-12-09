@@ -50,7 +50,7 @@ assert.match(
 const styleSource = pageSource.match(/<style scoped>[\s\S]*<\/style>/)?.[0] || ''
 assert.match(
   styleSource,
-  /\.registration-certificate-current-list\s*\{[\s\S]*height:\s*calc\(100vh - 180px\);[\s\S]*min-height:\s*520px;[\s\S]*overflow:\s*hidden;[\s\S]*\}/,
+  /\.registration-certificate-current-list\s*\{[\s\S]*height:\s*calc\(100vh - var\(--top-tool-height\) - var\(--tags-view-height\) - 95px\);[\s\S]*min-height:\s*520px;[\s\S]*overflow:\s*hidden;[\s\S]*\}/,
   '注册证当前列表必须拥有视口计算高度，保证表头和横向滚动条同时留在页面内。'
 )
 assert.match(

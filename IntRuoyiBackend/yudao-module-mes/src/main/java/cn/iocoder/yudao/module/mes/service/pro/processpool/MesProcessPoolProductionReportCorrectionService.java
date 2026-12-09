@@ -154,9 +154,20 @@ public class MesProcessPoolProductionReportCorrectionService {
         }
         nonconformanceReviewService.ensureWorkOrderNotFrozen(event.getWorkOrderId(), "生产报工更正");
         if (ownReturn == null) baselineGuard.requireCurrent(event, command.getExpectedRevisionId(), command.getExpectedPayloadHash());
+        Long approvedReviewId = null;
         Long profileRejectedReviewId = null;
         Long employeeRejectedReviewId = null;
         Long signerId = command.getActorUserId();
+        if (ownReturn == null) {
+            var approved = submissionReviews.selectLatestByEventIdForUpdate(event.getId());
+            if (approved != null && "APPROVED".equals(approved.getReviewStatus())) {
+                if (!Objects.equals(approved.getLeaderUserId(), command.getActorUserId())) {
+                    throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "productionCorrection.originalReviewLeader");
+                }
+                approvedReviewId = approved.getId();
+            }
+        }
+
         if (ownReturn == null) {
             var identity = handoffOwners.submissionIdentity(event);
             if (identity.isSystemUser()) {
@@ -188,7 +199,9 @@ public class MesProcessPoolProductionReportCorrectionService {
         }
 
         ObjectNode afterPayload = requireObject(event.getRawPayload(), "rawPayload").deepCopy();
-        if (ownReturn != null) {
+        if (approvedReviewId != null) {
+            afterPayload.put("supersededReviewId", approvedReviewId);
+        } else if (ownReturn != null) {
             afterPayload.put("supersededReviewId", ownReturn.review().getId());
         } else if (profileRejectedReviewId != null) {
             afterPayload.put("supersededReviewId", profileRejectedReviewId);
@@ -294,6 +307,9 @@ public class MesProcessPoolProductionReportCorrectionService {
         }
         if (employeeRejectedReviewId != null) {
             handoffService.completeProductionLeaderReturnCorrection(event.getId(), employeeRejectedReviewId, revisionId, command.getActorUserId());
+        }
+        if (approvedReviewId != null) {
+            handoffService.completeApprovedProductionCorrection(event.getId(), approvedReviewId, revisionId, command.getActorUserId());
         }
         return revisionId;
     }

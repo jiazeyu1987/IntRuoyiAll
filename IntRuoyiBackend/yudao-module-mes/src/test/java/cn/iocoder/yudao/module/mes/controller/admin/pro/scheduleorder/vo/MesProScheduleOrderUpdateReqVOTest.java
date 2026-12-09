@@ -16,13 +16,12 @@ class MesProScheduleOrderUpdateReqVOTest {
     }
 
     @Test
-    void priorityOnlyUpdate_shouldStillRequireReasonAndPositivePriority() {
+    void priorityOnlyUpdate_shouldRequirePositivePriorityWithoutReason() {
         MesProScheduleOrderUpdateReqVO request = request();
         request.setPriorityNo(0);
-        request.setReason(" ");
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             var violations = factory.getValidator().validate(request);
-            assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("reason")));
+            assertTrue(violations.stream().noneMatch(v -> v.getPropertyPath().toString().equals("reason")));
             assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("priorityNo")));
         }
     }
@@ -31,7 +30,6 @@ class MesProScheduleOrderUpdateReqVOTest {
         MesProScheduleOrderUpdateReqVO request = new MesProScheduleOrderUpdateReqVO();
         request.setId(900L);
         request.setPriorityNo(99);
-        request.setReason("调整优先级");
         return request;
     }
 }

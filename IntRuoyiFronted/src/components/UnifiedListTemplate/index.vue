@@ -919,11 +919,12 @@ defineExpose({
   }
 }
 
-@media (min-width: 1181px) {
+@media (min-width: 1024px) {
   .unified-list-template--single-line-toolbar .unified-list-template__query-form {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    grid-template-columns: minmax(240px, 1fr) max-content;
     align-items: start;
+    overflow-x: auto;
   }
 
   .unified-list-template--single-line-toolbar .unified-list-template__multi-filter {
@@ -946,6 +947,11 @@ defineExpose({
 
   .unified-list-template--single-line-toolbar .unified-list-template__toolbar {
     flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+
+  .unified-list-template--single-line-toolbar .unified-list-template__toolbar > :deep(*) {
+    flex-shrink: 0;
   }
 }
 </style>

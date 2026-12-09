@@ -14,7 +14,7 @@
           </el-tag>
         </div>
 
-        <el-form :inline="true" :model="packageQueryParams" class="edhr-validation__form" @submit.prevent>
+        <el-form :inline="true" :model="packageQueryParams" class="edhr-validation__form edhr-tablet-query-row" @submit.prevent>
           <el-form-item label="验证包">
             <el-input
               v-model="packageQueryParams.packageName"
@@ -984,3 +984,5 @@ onMounted(() => {
   }
 }
 </style>
+
+<style scoped src="../edhr/shared/tablet-toolbar.css"></style>

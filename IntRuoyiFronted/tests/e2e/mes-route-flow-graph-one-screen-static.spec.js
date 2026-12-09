@@ -32,7 +32,7 @@ assertIncludes(component, 'fitView', 'fit screen operation')
 assertIncludes(component, 'route-flow-graph-designer__flow', 'flow canvas class')
 assertIncludes(
   component,
-  'height: calc(100vh - 210px);',
+  'height: calc(100vh - var(--top-tool-height) - var(--tags-view-height) - 125px);',
   'one-screen fixed height fills removed bottom space'
 )
 assertIncludes(

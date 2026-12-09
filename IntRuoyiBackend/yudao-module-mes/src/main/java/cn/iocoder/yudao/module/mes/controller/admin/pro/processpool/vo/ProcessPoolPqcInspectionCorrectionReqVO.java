@@ -25,6 +25,10 @@ public class ProcessPoolPqcInspectionCorrectionReqVO {
     private Long expectedRevisionId;
     private String expectedPayloadHash;
 
+    @Schema(description = "检验总数")
+    @Min(value = 1, message = "检验总数必须大于 0")
+    private Long inspectionTotal;
+
     @Schema(description = "实际检验数量", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotNull(message = "实际检验数量不能为空")
     @Min(value = 1, message = "实际检验数量必须大于 0")
@@ -53,6 +57,7 @@ public class ProcessPoolPqcInspectionCorrectionReqVO {
                 .setEventId(eventId)
                 .setExpectedRevisionId(expectedRevisionId)
                 .setExpectedPayloadHash(expectedPayloadHash)
+                .setInspectionTotal(inspectionTotal)
                 .setActualInspectionQuantity(actualInspectionQuantity)
                 .setScrapQuantity(scrapQuantity)
                 .setItemResults(itemResults.stream()

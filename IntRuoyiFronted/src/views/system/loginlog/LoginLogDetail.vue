@@ -32,12 +32,6 @@
         {{ formatDate(detailData.createTime) }}
       </el-descriptions-item>
     </el-descriptions>
-    <el-alert
-      class="mt-12px"
-      title="系统和浏览器信息来自登录时浏览器的上报，仅供参考；Windows 不区分 10 和 11，无法识别的项目显示“未知”。"
-      type="info"
-      :closable="false"
-    />
   </Dialog>
 </template>
 <script lang="ts" setup>

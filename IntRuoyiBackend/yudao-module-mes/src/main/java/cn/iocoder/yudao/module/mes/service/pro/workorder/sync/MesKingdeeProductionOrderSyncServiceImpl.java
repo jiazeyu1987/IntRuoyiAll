@@ -737,6 +737,13 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
             if (activeWorkOrderCodes.contains(sourceBillNo)) {
                 continue;
             }
+            MesProWorkOrderDO workOrder = workOrderMapper.selectById(workOrderId);
+            // 已取消工单不再接受完工或作废状态变更；已完工工单仍需核验后续作废。
+            // 工单缺失或状态未确认不能视为终结，继续执行严格核验并报告错误。
+            if (workOrder != null
+                    && Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.CANCELED.getStatus())) {
+                continue;
+            }
             if (!recordsByBillNo.containsKey(sourceBillNo)) {
                 recordsByBillNo.put(sourceBillNo, new ArrayList<>());
                 billNosToVerify.add(sourceBillNo);

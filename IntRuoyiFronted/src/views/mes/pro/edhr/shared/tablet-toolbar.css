@@ -1,0 +1,37 @@
+@media (min-width: 1024px) {
+  .edhr-tablet-query-row,
+  .edhr-tablet-actions {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-start;
+    min-width: 0;
+    max-width: 100%;
+    gap: 12px;
+    overflow-x: auto;
+  }
+
+  .edhr-tablet-query-row > :deep(.el-form-item) {
+    flex: 0 0 auto;
+    margin-right: 0;
+  }
+
+  .edhr-tablet-query-row > :deep(.el-form-item > .el-form-item__content) {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+
+  .edhr-tablet-actions > :deep(*) {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .edhr-tablet-toolbar-head > :first-child {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .edhr-tablet-toolbar-head > .edhr-tablet-actions {
+    flex: 0 1 auto;
+  }
+}

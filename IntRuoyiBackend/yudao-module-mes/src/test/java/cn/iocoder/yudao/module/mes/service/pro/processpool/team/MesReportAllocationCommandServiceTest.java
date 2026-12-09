@@ -59,6 +59,7 @@ class MesReportAllocationCommandServiceTest {
     @Mock private MesProcessPoolReportAllocationStateMapper stateMapper;
     @Mock private MesProcessPoolReportAllocationAdjustmentAuditMapper auditMapper;
     @Mock private MesProcessPoolSubmissionReviewMapper reviewMapper;
+    @Mock private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventRevisionMapper revisionMapper;
     @Mock private MesReportAllocationPoolQuantityService poolQuantityService;
     @Mock private MesReportAllocationReleaseStateService releaseStateService;
     @Mock private MesTeamLeaderOrderProcessTargetService targetService;
@@ -92,6 +93,7 @@ class MesReportAllocationCommandServiceTest {
                 .orElseGet(()->activeOrderMapper.selectActiveListByLeader(3001L).stream().filter(o->o.getId().equals(id)).findFirst().orElse(null));
         });
         ReflectionTestUtils.setField(service, "signatureService", signatureService);
+        ReflectionTestUtils.setField(service, "revisionMapper", revisionMapper);
         ReflectionTestUtils.setField(service, "gxpAuditService", gxpAuditService);
         ReflectionTestUtils.setField(service, "adminUserApi", adminUserApi);
         org.mockito.Mockito.lenient().when(workOrderMapper.selectById(9001L))
@@ -1652,4 +1654,23 @@ class MesReportAllocationCommandServiceTest {
     private static void assertAmount(String expected, BigDecimal actual) {
         assertEquals(0, new BigDecimal(expected).compareTo(actual));
     }
+    @Test
+    void signedOldApprovalDoesNotSatisfyReviewForCurrentCorrectionRevision() {
+        MesProProcessPoolEventDO event = MesProProcessPoolEventDO.builder().id(1001L).build();
+        MesProcessPoolReportAllocationDO allocation = new MesProcessPoolReportAllocationDO().setReviewId(701L);
+        MesProcessPoolSubmissionReviewDO oldApproval = MesProcessPoolSubmissionReviewDO.builder()
+                .id(701L).eventId(1001L).reviewStatus("APPROVED").reviewSignatureId(901L)
+                .reviewSignatureUserId(3001L).reviewSignatureSnapshotJson("{\"signed\":true}")
+                .reviewedAt(LocalDateTime.now()).sourceRevisionId(null).build();
+        var currentRevision = cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO.builder()
+                .id(802L).eventId(1001L).revisionStatus("EFFECTIVE").build();
+        when(reviewMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of(oldApproval));
+        when(reviewMapper.selectLatestByEventIdForUpdate(1001L)).thenReturn(oldApproval);
+        when(revisionMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of(currentRevision));
+        Object requirement = ReflectionTestUtils.invokeMethod(service, "reviewEvidenceRequirement", event, List.of(allocation));
+        assertNotNull(requirement);
+        assertTrue((Boolean) ReflectionTestUtils.getField(requirement, "required"));
+        assertEquals(null, ReflectionTestUtils.getField(requirement, "reviewToBackfill"));
+    }
+
 }

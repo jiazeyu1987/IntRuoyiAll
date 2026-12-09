@@ -103,6 +103,11 @@ test('closed legacy records show historical status without inferring verificatio
   await method('submit', ctx, correctiveSource)()
   assert.equal(called, false)
 })
+test('investigation conclusion is described as a handling plan, not a completed closure', () => {
+  assert.match(detailSource, /handling\.handlingConclusion === 'CLOSED_LOOP' \? '整改闭环处理'/)
+  assert.match(detailSource, /<el-option label="整改闭环处理" value="CLOSED_LOOP"/)
+  assert.doesNotMatch(detailSource, /闭环完成/)
+})
 test('integrated detail and corrective components compile current templates', () => {
   for (const [name, code] of [['Detail', detailSource], ['Corrective', correctiveSource]]) {
     const { descriptor, errors } = parse(code); assert.deepEqual(errors, [])

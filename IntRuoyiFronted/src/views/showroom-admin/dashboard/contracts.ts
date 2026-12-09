@@ -10,7 +10,6 @@ export interface ShowroomDashboardCard {
   key: string
   label: string
   value: string
-  helper: string
   tagType: 'success' | 'warning' | 'info'
 }
 
@@ -47,42 +46,36 @@ export const createDashboardCards = (
       key: 'live-halls',
       label: '展柜总数',
       value: String(metrics.liveHallCount),
-      helper: '根据真实展柜分页汇总',
       tagType: 'success'
     },
     {
       key: 'products',
       label: '产品总数',
       value: String(metrics.productCount),
-      helper: '根据真实产品分页汇总',
       tagType: 'success'
     },
     {
       key: 'incomplete-products',
       label: '资料未完善产品',
       value: String(metrics.incompleteProductCount),
-      helper: '根据 incompleteStatus=INCOMPLETE 真实筛选',
       tagType: 'warning'
     },
     {
       key: 'pending-approvals',
       label: '待审批',
       value: String(metrics.pendingApprovalCount),
-      helper: '根据真实审批待办列表统计',
       tagType: 'warning'
     },
     {
       key: 'pending-assignments',
       label: '补充指派待办',
       value: String(metrics.pendingAssignmentCount),
-      helper: '根据真实 assignment/page 统计',
       tagType: 'info'
     },
     {
       key: 'stale-audio-blocked',
       label: '讲解音频陈旧',
       value: '统计暂不可用',
-      helper: '讲解音频陈旧统计待后端契约补齐',
       tagType: 'warning'
     }
   ]

@@ -618,7 +618,7 @@ watch(
 
 <style scoped lang="scss">
 .route-edit-page {
-  min-height: calc(100vh - 120px);
+  min-height: calc(100vh - var(--top-tool-height) - var(--tags-view-height) - 35px);
 }
 
 .route-edit-page__error {

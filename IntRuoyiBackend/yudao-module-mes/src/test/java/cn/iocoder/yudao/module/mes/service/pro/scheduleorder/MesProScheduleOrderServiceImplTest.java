@@ -2971,7 +2971,6 @@ class MesProScheduleOrderServiceImplTest {
         MesProScheduleOrderUpdateReqVO reqVO = new MesProScheduleOrderUpdateReqVO();
         reqVO.setId(900L);
         reqVO.setPriorityNo(99);
-        reqVO.setReason("单独调整优先级");
         when(scheduleOrderMapper.selectById(900L)).thenReturn(existing);
 
         scheduleOrderService.updateScheduleOrder(reqVO);
@@ -2985,7 +2984,7 @@ class MesProScheduleOrderServiceImplTest {
         ArgumentCaptor<MesProScheduleOrderOperationLogDO> logCaptor =
                 ArgumentCaptor.forClass(MesProScheduleOrderOperationLogDO.class);
         verify(scheduleOrderOperationLogMapper).insert(logCaptor.capture());
-        assertEquals("单独调整优先级", logCaptor.getValue().getReason());
+        assertNull(logCaptor.getValue().getReason());
         MesProScheduleOrderDO after = JsonUtils.parseObject(logCaptor.getValue().getAfterSnapshotJson(),
                 MesProScheduleOrderDO.class);
         assertEquals(99, after.getPriorityNo());

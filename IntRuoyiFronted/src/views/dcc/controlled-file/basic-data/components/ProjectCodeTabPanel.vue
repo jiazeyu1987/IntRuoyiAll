@@ -587,13 +587,6 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
     width="820px"
   >
     <el-alert
-      class="mb-12px"
-      type="info"
-      :closable="false"
-      title="审批通过后生成项目代码并绑定 MDM 产品"
-      show-icon
-    />
-    <el-alert
       v-if="productOnboardingPendingRequests.length > 0"
       class="mb-12px"
       type="warning"
@@ -1052,7 +1045,7 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
             将按全局候选中勾选的 {{ selectedAssignmentCandidateIds.length }} 份文件生成快照。
           </template>
           <template v-else>
-            将按后端当前有效项目代码口径生成 {{ associatedFilesTotal }} 份文件快照。
+            将为当前项目关联的 {{ associatedFilesTotal }} 份文件生成快照。
           </template>
         </div>
       </el-form-item>
@@ -1186,7 +1179,7 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
       </el-table-column>
       <el-table-column label="操作" width="160" fixed="right">
         <template #default="{ row }">
-          
+
           <el-button
             link
             class="scheme-d-row-action scheme-d-row-action--danger"

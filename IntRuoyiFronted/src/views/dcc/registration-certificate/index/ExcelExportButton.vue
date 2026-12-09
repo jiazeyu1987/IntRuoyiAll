@@ -20,7 +20,6 @@
         <p>已生效筛选：{{ filterSummary }}</p>
         <el-alert v-if="hasDraft" title="筛选面板有未提交的修改，本次按已生效条件导出" type="warning" :closable="false" />
       </template>
-      <p>工作簿固定保留国内、CE、FDA三张表。有明确来源的字段按系统数据填写，缺失字段留空，不因单列为空跳过记录。</p>
       <el-alert v-for="notice in (status?.structureNotices || preview?.structureNotices || [])" :key="notice" :title="notice" type="warning" :closable="false" class="mb-8px" />
       <p>生成后统一保留5分钟，重试不会延长窗口；重取会再次核验权限。</p>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />

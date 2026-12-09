@@ -70,6 +70,7 @@ export interface ProcessPoolPqcInspectionCorrectionItemReqVO {
 }
 
 export interface ProcessPoolPqcInspectionCorrectionReqVO {
+  inspectionTotal?: number
   expectedRevisionId: number
   expectedPayloadHash: string
   eventId: number

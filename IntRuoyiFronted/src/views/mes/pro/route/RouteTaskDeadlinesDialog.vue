@@ -1,6 +1,5 @@
 <template>
   <Dialog v-model="visible" title="业务处理时限" width="720px">
-    <el-alert title="仅配置已有业务约定的时限；未配置或停用表示无约定期限。保存仅影响新派单，原任务期限不变。冻结期间生产执行任务不催办，质量处置任务仍按原约定提醒。" type="info" :closable="false" />
     <el-form label-width="120px" class="mt-4" v-loading="loading" :disabled="saving">
       <el-form-item label="工艺路线">
         <el-select v-model="routeId" @change="load" filterable>

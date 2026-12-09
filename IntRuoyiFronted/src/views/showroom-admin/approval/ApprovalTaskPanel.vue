@@ -3,9 +3,6 @@
     <div class="showroom-approval-workbench__toolbar">
       <div>
         <h3 class="showroom-approval-workbench__title">审批工作台</h3>
-        <p class="showroom-approval-workbench__subtitle">
-          聚合审批队列、差异明细与版本审计，所有动作都直接命中真实审批契约。
-        </p>
       </div>
       <div class="showroom-approval-workbench__actions">
         <el-select v-model="filters.targetType" clearable placeholder="目标类型">

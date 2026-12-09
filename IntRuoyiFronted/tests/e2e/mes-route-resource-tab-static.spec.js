@@ -84,10 +84,4 @@ assert.doesNotMatch(
   'route resource table must be a read-only view derived from workstation resources'
 )
 
-assert.match(
-  routeResourceTable,
-  /维护请进入工作站详情/,
-  'route resource table must guide users to workstation detail for resource maintenance'
-)
-
 console.log('mes-route-workstation-binding-static PASS')

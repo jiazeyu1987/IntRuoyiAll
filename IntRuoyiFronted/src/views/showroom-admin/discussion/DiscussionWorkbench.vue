@@ -3,9 +3,6 @@
     <div class="showroom-discussion-workbench__toolbar">
       <div>
         <h3 class="showroom-discussion-workbench__title">产品讨论工作台</h3>
-        <p class="showroom-discussion-workbench__subtitle">
-          先选择真实产品，再进入字段 / 模块 / 审批单锚点下的讨论线程。
-        </p>
       </div>
       <div class="showroom-discussion-workbench__actions">
         <el-select v-model="selectedProductId" filterable placeholder="请选择产品">

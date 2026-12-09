@@ -13,8 +13,6 @@
         <span>可选原工序。需要新工序时，请先在工序设置中新增。</span>
       </el-form-item>
       <el-form-item label="变更原因"><el-input v-model="reason" type="textarea" maxlength="512" @input="confirmed = false" /></el-form-item>
-      <el-alert :closable="false" type="info" title="按现有路线步骤分配。步骤沿用已有 SOP、表单和工作站配置，工艺保留各自参数。目标工序沿用自己的基础资料和人工班产能。"
-        description="生效后，未列为目标的来源工序停用。独立工作站仍归原工序，可在工作站设置中调整。" />
       <ProcessRegroupDetails v-if="impact" class="mt-12px" :impact="impact">
         <template v-if="!merge" #assignment="{ row }">
           <el-select v-model="assignments[row.key]" placeholder="选择目标工序" @change="confirmed = false">

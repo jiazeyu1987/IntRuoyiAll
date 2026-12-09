@@ -1,7 +1,7 @@
 <template>
   <ContentWrap>
     <div class="edhr-record-change">
-      <el-form :inline="true" :model="queryParams" class="edhr-record-change__toolbar" @submit.prevent>
+      <el-form :inline="true" :model="queryParams" class="edhr-record-change__toolbar edhr-tablet-query-row" @submit.prevent>
         <el-form-item label="变更类型">
           <el-select v-model="queryParams.changeType" clearable class="!w-150px">
             <el-option
@@ -709,3 +709,5 @@ onMounted(async () => {
   margin-top: 4px;
 }
 </style>
+
+<style scoped src="./shared/tablet-toolbar.css"></style>

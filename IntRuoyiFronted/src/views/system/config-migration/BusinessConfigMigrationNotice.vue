@@ -1,10 +1,4 @@
 <template>
-  <el-alert
-    title="业务配置已迁移到所属模块，请选择明确的配置入口。"
-    type="info"
-    :closable="false"
-    show-icon
-  />
   <div class="config-migration-links">
     <el-button v-if="canErp" @click="configRouter.push({ name: 'ErpTableAutoSyncConfig' })"
       >ERP · 自动同步配置</el-button

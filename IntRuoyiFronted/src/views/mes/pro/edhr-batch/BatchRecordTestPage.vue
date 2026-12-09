@@ -2751,18 +2751,6 @@ onBeforeUnmount(() => {
   min-width: 128px;
 }
 
-@media (min-width: 1181px) {
-  .edhr-batch-record-test-page__list-template.unified-list-template--single-line-toolbar {
-    :deep(.unified-list-template__query-form) {
-      grid-template-columns: minmax(0, 1fr) auto;
-    }
-
-    :deep(.unified-list-template__multi-filter) {
-      min-width: 0;
-    }
-  }
-}
-
 .edhr-batch-record-test-page__alert {
   margin-bottom: 12px;
 }

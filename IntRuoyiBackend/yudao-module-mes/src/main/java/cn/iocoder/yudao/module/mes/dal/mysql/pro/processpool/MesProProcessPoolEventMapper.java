@@ -14,6 +14,17 @@ import java.util.List;
 @Mapper
 public interface MesProProcessPoolEventMapper extends BaseMapperX<MesProProcessPoolEventDO> {
 
+    /** The dedicated index is required: never scan unrelated event rows under FOR UPDATE. */
+    @org.apache.ibatis.annotations.Select("""
+            SELECT * FROM mes_pro_process_pool_event FORCE INDEX (idx_pqc_review_group)
+            WHERE tenant_id = #{tenantId} AND event_type = 'PQC_INSPECTION' AND deleted = 0
+              AND pqc_submission_group_hash = SHA2(#{groupId}, 256)
+              AND JSON_UNQUOTE(JSON_EXTRACT(raw_payload, '$.pqcSubmissionGroupId')) = #{groupId}
+            ORDER BY id FOR UPDATE
+            """)
+    List<MesProProcessPoolEventDO> selectPqcReviewGroupForUpdate(@Param("tenantId") Long tenantId,
+                                                              @Param("groupId") String groupId);
+
     default List<MesProProcessPoolEventDO> selectFormalProductionByFeedbackIds(Long tenantId,
                                                                             Collection<Long> feedbackIds) {
         if (feedbackIds.isEmpty()) return Collections.emptyList();

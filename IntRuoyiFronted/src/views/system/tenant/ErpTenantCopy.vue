@@ -1,12 +1,6 @@
 <template>
   <Dialog v-model="visible" title="复制其他租户的 ERP 数据" width="760px"
     :close-on-click-modal="false" :close-on-press-escape="!busy" :before-close="beforeClose">
-    <el-alert type="info" :closable="false" class="mb-16px">
-      <template #title>复制到空租户：{{ target?.name }}</template>
-      目标租户须先配置自己的 ERP 连接，地址和账套必须与来源一致。已有业务数据或同步历史时拒绝复制。
-      复制物料、客户、供应商、订单、BOM、库存及领补料等已有数据，重新建立内部关联。
-      不复制密码、同步进度、生产执行、审批签名和文件；生产执行状态与产品主档绑定会重置。
-    </el-alert>
     <el-form label-width="100px">
       <el-form-item label="来源租户" required>
         <el-select v-model="sourceTenantId" filterable placeholder="请选择数据来源租户"

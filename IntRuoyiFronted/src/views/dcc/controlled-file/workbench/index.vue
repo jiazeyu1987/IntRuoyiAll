@@ -307,7 +307,6 @@
     <el-alert v-if="revisionDialog.error" role="alert" type="error" :closable="false" :title="revisionDialog.error" />
     <div v-loading="revisionDialog.loading" class="revision-dialog-body">
       <template v-if="revisionDialog.options?.sourceIterations?.length">
-        <el-alert type="info" :closable="false" show-icon title="请选择需要关联的现有升版版本" />
         <el-radio-group v-model="revisionDialog.selectedRevisionControlledFileId" class="revision-existing-list">
           <el-radio
             v-for="(item, index) in revisionDialog.options.sourceIterations"

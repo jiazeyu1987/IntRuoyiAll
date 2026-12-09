@@ -119,6 +119,36 @@ class MesOperationalListFilterSqlTest {
     }
 
     @Test
+    void ordinarySubmissionFiltersSkipGroupedPayloadJoins() throws Exception {
+        Configuration configuration = new Configuration();
+        Path path = Path.of("src/main/resources/mapper/pro/processpool/MesProProcessPoolTimelineReadMapper.xml");
+        try (var input = Files.newInputStream(path)) {
+            new XMLMapperBuilder(input, configuration, path.toString(), configuration.getSqlFragments()).parse();
+        }
+        var request = new ProcessPoolTimelinePageReqVO().setEventType("PQC_INSPECTION");
+        for (String listFilters : java.util.List.of("[]", """
+                [{"key":"templateType","operator":"eq","value":"PQC_SIMPLIFIED"},
+                 {"key":"inspectionType","operator":"eq","value":"PATROL"},
+                 {"key":"roundNo","operator":"eq","value":"2"}]
+                """)) {
+            request.setListFilters(listFilters);
+            var filters = ListFilterQueryUtils.wrapper(request, MesSubmissionListFilters.FIELDS);
+            Map<String, Object> parameters = Map.of("reqVO", request, "ew", filters);
+            for (String statement : java.util.List.of("selectTimelineCount", "selectTimelinePage")) {
+                String sql = configuration.getMappedStatement("cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTimelineReadMapper." + statement)
+                        .getBoundSql(parameters).getSql();
+                assertFalse(sql.contains("LATERAL"));
+                assertFalse(sql.contains("list_filter_payload"));
+                if (!filters.isEmptyOfNormal()) {
+                    assertTrue(sql.contains("CAST(pqc_task.round_no AS CHAR)"));
+                    assertFalse(sql.contains("PATROL"));
+                }
+                assertTenantRewrite(sql);
+            }
+        }
+    }
+
+    @Test
     void timelineFiltersApplyToCountAndTheDatabasePageBeforeLimit() throws Exception {
         Configuration configuration = new Configuration();
         Path path = Path.of("src/main/resources/mapper/pro/processpool/MesProProcessPoolTimelineReadMapper.xml");

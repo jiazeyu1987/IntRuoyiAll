@@ -1,13 +1,6 @@
 <!-- 设备配置 -->
 <template>
   <div>
-    <el-alert
-      title="支持远程更新设备的配置资料，可以在下方编辑配置模板，对设备的系统参数、网络参数等进行远程配置。配置完成后，需点击「下发」按钮，设备即可进行远程配置。"
-      type="info"
-      show-icon
-      class="my-4"
-      description="如需编辑文件，请点击下方编辑按钮"
-    />
     <el-alert v-if="configError" :title="configError" type="error" :closable="false" />
     <BusinessJsonNode v-else-if="isEditing" v-model="config" ref="configEditor" />
     <ReadableData v-else-if="!configError" title="设备配置" :source="JSON.stringify(config)" />

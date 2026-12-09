@@ -35,12 +35,6 @@
       show-icon
     />
     <template v-if="config">
-      <el-alert
-        :title="editable ? '选择工艺和执行设备后，点击“应用到当前工序”保存到草稿版本；审批发布后生效。' : '当前版本仅供查看。请选择草稿版本增加工艺绑定，或从当前生效版本新建草稿。'"
-        type="info"
-        :closable="false"
-        show-icon
-      />
       <p v-if="!config.craftBindings.length">当前版本的该工序尚未绑定工艺。</p>
       <RouteCraftBinding
         v-if="editable || config.craftBindings.length"

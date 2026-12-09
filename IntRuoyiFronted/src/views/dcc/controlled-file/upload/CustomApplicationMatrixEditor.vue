@@ -1,8 +1,5 @@
 <template>
   <section v-if="approvalSourceMode === 'APPLICATION_CUSTOM'" aria-label="本次自定义审批配置">
-    <p class="mb-12px text-12px text-[var(--el-text-color-secondary)]">
-      本次配置仅用于此申请。直接主管由组织关系确定；会签部门负责人签名指派本部门会签人。
-    </p>
     <ElFormItem v-if="showSignoffDepartments" label-width="124px" label="本次会签部门" required>
       <ElSelect
         data-testid="dcc-custom-signoff-departments" :model-value="displayedSelection.departments ?? []"

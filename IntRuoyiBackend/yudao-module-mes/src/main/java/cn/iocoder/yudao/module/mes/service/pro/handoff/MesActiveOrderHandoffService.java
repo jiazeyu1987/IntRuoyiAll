@@ -211,10 +211,29 @@ public class MesActiveOrderHandoffService {
     }
     @Transactional(readOnly=true,propagation=Propagation.SUPPORTS)
     public Set<Long> listOwnPqcReviewEventIds(Long actor) {
+        return listOwnPqcReviewEventIds(actor, null, null);
+    }
+    @Transactional(readOnly=true,propagation=Propagation.SUPPORTS)
+    public Set<Long> listOwnPqcReviewEventIds(Long actor, Long eventId, Long workOrderId) {
+        return listOwnPqcReviewEventIds(actor, eventId, workOrderId, null);
+    }
+    @Transactional(readOnly=true,propagation=Propagation.SUPPORTS)
+    public Set<Long> listOwnPqcReviewEventIds(Long actor, Long eventId, Long workOrderId, String workOrderCode) {
         owners.user(actor,"mes:pro-process-pool-team-leader:review");
         var rows=tasks.selectList(new LambdaQueryWrapperX<MesActiveOrderHandoffTaskDO>()
                 .eq(MesActiveOrderHandoffTaskDO::getTenantId,tenant())
                 .eq(MesActiveOrderHandoffTaskDO::getTaskType,"PQC_REVIEW")
+                .eq(eventId != null, MesActiveOrderHandoffTaskDO::getSourceId, eventId)
+                .apply(workOrderId != null || (workOrderCode != null && !workOrderCode.isBlank()), "EXISTS (SELECT 1 FROM mes_pro_process_pool_event scoped_event"
+                        + " WHERE scoped_event.id=mes_active_order_handoff_task.source_id"
+                        + " AND scoped_event.tenant_id=mes_active_order_handoff_task.tenant_id"
+                        + " AND scoped_event.deleted=FALSE"
+                        + " AND ({0} IS NULL OR scoped_event.work_order_id={0})"
+                        + " AND ({1} IS NULL OR EXISTS (SELECT 1 FROM mes_pro_work_order scoped_order"
+                        + " WHERE scoped_order.id=scoped_event.work_order_id"
+                        + " AND scoped_order.tenant_id=scoped_event.tenant_id AND scoped_order.deleted=FALSE"
+                        + " AND scoped_order.code LIKE CONCAT('%',{1},'%'))))",
+                        workOrderId, workOrderCode == null || workOrderCode.isBlank() ? null : workOrderCode.trim())
                 .in(MesActiveOrderHandoffTaskDO::getStatus,List.of("TODO","DONE"))
                 .apply("LOCATE(CONCAT(',',{0},','),CONCAT(',',candidate_user_snapshot,','))>0",actor)
                 .exists("SELECT 1 FROM mes_pro_process_pool_event e WHERE e.id=mes_active_order_handoff_task.source_id"
@@ -231,6 +250,26 @@ public class MesActiveOrderHandoffService {
         if(ownRows.isEmpty())return Set.of();
         var eventIds=ownRows.stream().map(MesActiveOrderHandoffTaskDO::getSourceId).collect(java.util.stream.Collectors.toSet());
         return owners.frozenPqcReviewEventIds(ownRows,events.selectBatchIds(eventIds),actor);
+    }
+    public void validatePqcReviewReader(Long actor) {
+        owners.user(actor,"mes:pro-process-pool-team-leader:review");
+    }
+    public Set<Long> validateOwnPqcReviewEvents(Long actor, Set<Long> eventIds) {
+        if(eventIds.isEmpty())return Set.of();
+        var rows=tasks.selectList(new LambdaQueryWrapperX<MesActiveOrderHandoffTaskDO>()
+                .eq(MesActiveOrderHandoffTaskDO::getTenantId,tenant())
+                .eq(MesActiveOrderHandoffTaskDO::getTaskType,"PQC_REVIEW")
+                .in(MesActiveOrderHandoffTaskDO::getSourceId,eventIds)
+                .in(MesActiveOrderHandoffTaskDO::getStatus,List.of("TODO","DONE"))
+                .apply("LOCATE(CONCAT(',',{0},','),CONCAT(',',candidate_user_snapshot,','))>0",actor)
+                .exists("SELECT 1 FROM mes_pro_process_pool_active_order a WHERE a.id=mes_active_order_handoff_task.active_order_id"
+                        +" AND a.tenant_id=mes_active_order_handoff_task.tenant_id AND a.deleted=FALSE"
+                        +" AND (mes_active_order_handoff_task.status='DONE' OR a.active_status='ACTIVE')"));
+        require(rows!=null,"PQC本人冻结复核责任查询失败");
+        for(var task:rows){access(task,actor);validate(task);}
+        if(rows.isEmpty())return Set.of();
+        return owners.frozenPqcReviewEventIds(rows,events.selectBatchIds(rows.stream()
+                .map(MesActiveOrderHandoffTaskDO::getSourceId).collect(java.util.stream.Collectors.toSet())),actor);
     }
     public void reviewed(Long eventId,Long reviewId) {
         audit.lock(); var event=event(eventId); var review=reviews.selectById(reviewId);
@@ -313,6 +352,20 @@ public class MesActiveOrderHandoffService {
                     "生产整改缺少正式组长办理来源");
         }
         return task;
+    }
+
+    public void completeApprovedProductionCorrection(Long eventId, Long reviewId, Long revisionId, Long actor) {
+        audit.lock();
+        var event = event(eventId);
+        var previous = reviews.selectLatestByEventIdForUpdate(eventId);
+        require(previous != null && Objects.equals(previous.getId(), reviewId), "生产更正原通过轮次已变化");
+        var revision = revisions.selectById(revisionId);
+        correctionResolver.verifyApprovedProductionRevision(event, previous, revision, actor);
+        var latest = revisions.selectListByEventId(eventId);
+        require(!latest.isEmpty() && Objects.equals(latest.get(0).getId(), revisionId), "生产更正版本已被覆盖");
+        create(order(active(event), true), "PRODUCTION_REVIEW", EVENT_SIGNED_REVISION, eventId, revisionId,
+                previous.getLeaderUserId().toString(), actor, false, "已通过生产记录已签名更正，请重新审核新版本",
+                event.getRouteProcessId(), false, "APPROVED_PRODUCTION_CORRECTION");
     }
 
     public void completeProductionLeaderReturnCorrection(Long eventId, Long rejectedReviewId, Long revisionId, Long actor) {

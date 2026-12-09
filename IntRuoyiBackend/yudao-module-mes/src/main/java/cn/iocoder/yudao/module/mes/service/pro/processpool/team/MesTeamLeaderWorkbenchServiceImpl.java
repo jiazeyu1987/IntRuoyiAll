@@ -46,7 +46,8 @@ public class MesTeamLeaderWorkbenchServiceImpl implements MesTeamLeaderWorkbench
             throw exception(PRO_PROCESS_POOL_TEAM_SCOPE_REQUIRED, "submissionPage");
         }
         if (MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PQC.equals(leaderType)) {
-            Set<Long> reviewEventIds = handoffService.listOwnPqcReviewEventIds(leaderUserId);
+            Set<Long> reviewEventIds = handoffService.listOwnPqcReviewEventIds(
+                    leaderUserId, null, reqVO.getWorkOrderId(), reqVO.getWorkOrderCode());
             if (reviewEventIds.isEmpty()) {
                 return PageResult.empty();
             }
@@ -86,7 +87,7 @@ public class MesTeamLeaderWorkbenchServiceImpl implements MesTeamLeaderWorkbench
     public ProcessPoolTimelineDetailRespVO getSubmissionDetail(Long leaderUserId, String leaderType, Long eventId) {
         validateLeaderContext(leaderUserId, leaderType);
         if (MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PQC.equals(leaderType)
-                && !handoffService.listOwnPqcReviewEventIds(leaderUserId).contains(eventId)) {
+                && !handoffService.listOwnPqcReviewEventIds(leaderUserId, eventId, null).contains(eventId)) {
             throw exception(PRO_PROCESS_POOL_TEAM_TARGET_SCOPE_DENIED, "PQC复核事件");
         }
         ProcessPoolTimelineDetailRespVO detail = timelineService.getTimelineDetail(eventId);

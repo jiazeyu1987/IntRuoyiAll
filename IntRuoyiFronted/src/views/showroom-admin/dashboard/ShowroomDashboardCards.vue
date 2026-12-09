@@ -10,7 +10,6 @@
         <el-tag :type="card.tagType" effect="plain">{{ card.value }}</el-tag>
       </div>
       <strong class="showroom-dashboard-cards__value">{{ card.value }}</strong>
-      <p class="showroom-dashboard-cards__helper">{{ card.helper }}</p>
     </article>
   </div>
 </template>
@@ -58,12 +57,6 @@ defineProps<{
   color: #172033;
   font-size: 1.35rem;
   line-height: 1.2;
-}
-
-.showroom-dashboard-cards__helper {
-  margin: 8px 0 0;
-  color: #4b5563;
-  font-size: 0.85rem;
 }
 
 @media (max-width: 960px) {

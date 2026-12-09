@@ -1,10 +1,4 @@
 <template>
-  <el-alert
-    class="mb-15px"
-    type="info"
-    :closable="false"
-    title="配置包只覆盖当前租户的人员、组织、角色和字典。菜单、租户套餐为平台定义，仅核对一致性，不会覆盖。"
-  />
   <ContentWrap class="config-package-toolbar">
     <el-form class="-mb-15px config-package-form" :inline="true" label-width="86px">
       <el-form-item label="密码策略">

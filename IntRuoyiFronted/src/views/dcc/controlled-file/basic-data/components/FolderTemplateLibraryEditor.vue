@@ -23,7 +23,6 @@
         <el-table-column label="操作" width="80"><template #default="{ $index }"><el-button link type="danger" @click="remove($index)">移除</el-button></template></el-table-column>
       </el-table>
       <el-button class="mt-8px" @click="add">新增文件夹</el-button>
-      <el-alert class="mt-8px" title="已有项目目录独立保留；模板修改用于后续新申请。" type="info" :closable="false" />
     </el-form>
     <template #footer>
       <el-alert v-if="error" class="mb-8px" :title="error" type="error" :closable="false" show-icon />

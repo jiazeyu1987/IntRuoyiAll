@@ -2,55 +2,57 @@
   <ContentWrap>
     <div class="edhr-operation-audit">
       <el-form :inline="true" :model="queryParams" class="edhr-operation-audit__toolbar">
-        <el-form-item label="对象类型" required>
-          <el-input v-model="queryParams.objectType" clearable class="!w-160px" />
-        </el-form-item>
-        <el-form-item label="对象ID" required>
-          <el-input v-model="queryParams.objectId" clearable class="!w-180px" />
-        </el-form-item>
-        <el-form-item label="记录类型">
-          <el-select v-model="queryParams.recordCategory" clearable class="!w-150px">
-            <el-option label="批记录表" value="BATCH_RECORD" />
-            <el-option v-if="!hideRecordbookMode" label="内部记录表" value="INTERNAL_RECORD" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="动作类型">
-          <el-input v-model="queryParams.operationType" clearable class="!w-170px" />
-        </el-form-item>
-        <el-form-item label="权限决策">
-          <el-select v-model="queryParams.permissionDecision" clearable class="!w-130px">
-            <el-option
-              v-for="option in permissionDecisionOptions"
-              :key="option.value"
-              :label="option.label"
-              :value="option.value"
+        <div class="edhr-tablet-query-row">
+          <el-form-item label="对象类型" required>
+            <el-input v-model="queryParams.objectType" clearable class="!w-160px" />
+          </el-form-item>
+          <el-form-item label="对象ID" required>
+            <el-input v-model="queryParams.objectId" clearable class="!w-180px" />
+          </el-form-item>
+          <el-form-item label="记录类型">
+            <el-select v-model="queryParams.recordCategory" clearable class="!w-150px">
+              <el-option label="批记录表" value="BATCH_RECORD" />
+              <el-option v-if="!hideRecordbookMode" label="内部记录表" value="INTERNAL_RECORD" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="动作类型">
+            <el-input v-model="queryParams.operationType" clearable class="!w-170px" />
+          </el-form-item>
+          <el-form-item label="权限决策">
+            <el-select v-model="queryParams.permissionDecision" clearable class="!w-130px">
+              <el-option
+                v-for="option in permissionDecisionOptions"
+                :key="option.value"
+                :label="option.label"
+                :value="option.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="操作结果">
+            <el-select v-model="queryParams.resultStatus" clearable class="!w-140px">
+              <el-option
+                v-for="option in operationResultOptions"
+                :key="option.value"
+                :label="option.label"
+                :value="option.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="发生时间">
+            <el-date-picker
+              v-model="occurredAtRange"
+              type="datetimerange"
+              value-format="YYYY-MM-DD HH:mm:ss"
+              start-placeholder="开始时间"
+              end-placeholder="结束时间"
+              class="!w-360px"
             />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="操作结果">
-          <el-select v-model="queryParams.resultStatus" clearable class="!w-140px">
-            <el-option
-              v-for="option in operationResultOptions"
-              :key="option.value"
-              :label="option.label"
-              :value="option.value"
-            />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="发生时间">
-          <el-date-picker
-            v-model="occurredAtRange"
-            type="datetimerange"
-            value-format="YYYY-MM-DD HH:mm:ss"
-            start-placeholder="开始时间"
-            end-placeholder="结束时间"
-            class="!w-360px"
-          />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="handleQuery">查询</el-button>
-          <el-button @click="resetQuery">重置</el-button>
-        </el-form-item>
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" @click="handleQuery">查询</el-button>
+            <el-button @click="resetQuery">重置</el-button>
+          </el-form-item>
+        </div>
         <el-form-item class="edhr-operation-audit__advanced">
           <el-collapse v-model="operationAuditAdvancedFilterNames">
             <el-collapse-item title="高级筛选" name="advanced">
@@ -473,3 +475,5 @@ onMounted(() => {
   overflow-wrap: anywhere;
 }
 </style>
+
+<style scoped src="./shared/tablet-toolbar.css"></style>

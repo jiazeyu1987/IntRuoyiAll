@@ -12,7 +12,6 @@
       >
         <el-tab-pane label="排产工单" name="scheduleOrders">
           <el-alert v-if="sourceRouteError" :title="sourceRouteError" type="error" :closable="false" />
-          <el-alert v-if="scheduleOrderQueryParams.currentProcessId" :title="`来源：${route.query.source === 'scheduler-workbench' ? '排产工作台' : route.query.source || '工序下钻'}；工序：${route.query.currentProcessName || scheduleOrderQueryParams.currentProcessId}；命中 ${scheduleOrderTotal} 单。${scheduleOrderQueryParams.sourceApplyLogId ? '仅展示来源统计行订单；范围或订单变化时须返回工作台刷新。' : '展示该工序下符合列表条件的全部订单。'}`" type="info" :closable="false" />
           <el-button v-if="scheduleOrderQueryParams.sourceApplyLogId" @click="showAllProcessOrders">查看该工序全部订单</el-button>
           <el-alert v-if="replanError" :title="replanError" type="error" :closable="false" show-icon class="mb-12px" />
           <el-alert v-if="pendingReplanApply && !replanApplyLoading" title="上次应用结果尚未确认。重试只发送原日期、原范围和原参数；请勿刷新页面。" type="warning" :closable="false" show-icon class="mb-12px" />
@@ -971,9 +970,6 @@
             class="!w-220px"
           />
         </el-form-item>
-        <el-form-item label="修改原因">
-          <el-input v-model="priorityForm.reason" type="textarea" :rows="2" maxlength="500" />
-        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="priorityDialogVisible = false">取消</el-button>
@@ -1001,9 +997,6 @@
             type="date"
             class="!w-220px"
           />
-        </el-form-item>
-        <el-form-item label="修改原因">
-          <el-input v-model="promiseDateForm.reason" type="textarea" :rows="2" maxlength="500" />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -1074,13 +1067,6 @@
           :closable="false"
           show-icon
           :title="`未开始的排产任务将被取消（${deleteImpact?.pendingTaskCount ?? 0} 个）`"
-        />
-        <el-alert
-          class="mb-12px"
-          type="info"
-          :closable="false"
-          show-icon
-          title="当前生产、报工、质检和批记录将继续保留"
         />
         <el-form-item label="删除原因">
           <el-input v-model="batchActionReason" type="textarea" :rows="3" maxlength="500" />
@@ -1156,9 +1142,6 @@
     <ScheduleOrderProcessDetail v-model="processDialogVisible">
       <el-alert v-if="processError" :title="processError" type="error" :closable="false" show-icon />
       <el-button v-if="processError && currentScheduleOrder" class="my-12px" @click="openProcessDialog(currentScheduleOrder)">重新加载工序</el-button>
-      <el-alert
-        class="mb-12px" type="info" :closable="false" show-icon
-        title="以下为工单已保存的工序快照。生产系数候选保存不生效；发布后，所选且可重排工单在预览时按最新生效路线试算，正式应用后更新快照与任务。冻结工单不可重排；生产中工单的数量快照也可能更新，请核对预览。共享路线变更会影响后续采用该路线的排程。" />
       <div v-if="currentScheduleOrder" class="schedule-order-pool__dialog-actions">
         <el-button @click="openDailyCompareDialog(currentScheduleOrder)">报工对比</el-button>
 
@@ -2173,8 +2156,7 @@ const priorityForm = reactive({
   priorityNo: 1,
   promiseDate: '',
   plannedStartTime: '',
-  remark: '',
-  reason: ''
+  remark: ''
 })
 const promiseDateDialogVisible = ref(false)
 const promiseDateSaving = ref(false)
@@ -2183,8 +2165,7 @@ const promiseDateForm = reactive({
   id: undefined as number | undefined,
   promiseDate: '',
   priorityNo: 1,
-  remark: '',
-  reason: ''
+  remark: ''
 })
 const freezeDialogVisible = ref(false)
 const unfreezeDialogVisible = ref(false)
@@ -2726,7 +2707,6 @@ const openPriorityDialog = (row: MesProScheduleOrderVO) => {
   priorityForm.promiseDate = row.promiseDate || ''
   priorityForm.plannedStartTime = row.plannedStartTime || ''
   priorityForm.remark = row.remark || ''
-  priorityForm.reason = ''
   priorityDialogVisible.value = true
 }
 
@@ -2739,10 +2719,6 @@ const submitPriorityAdjust = async () => {
     message.warning('优先级必须为 1 到 2147483647 之间的整数')
     return
   }
-  if (!priorityForm.reason?.trim()) {
-    message.warning('修改原因不能为空')
-    return
-  }
   prioritySaving.value = true
   try {
     await MesProScheduleOrderApi.updateScheduleOrder({
@@ -2750,8 +2726,7 @@ const submitPriorityAdjust = async () => {
       promiseDate: priorityForm.promiseDate || undefined,
       plannedStartTime: priorityForm.plannedStartTime || undefined,
       priorityNo: priorityForm.priorityNo,
-      remark: priorityForm.remark,
-      reason: priorityForm.reason
+      remark: priorityForm.remark
     })
     message.success('排产工单已调整')
     priorityDialogVisible.value = false
@@ -2771,7 +2746,6 @@ const openPromiseDateDialog = (row: MesProScheduleOrderVO) => {
   promiseDateForm.promiseDate = row.promiseDate || ''
   promiseDateForm.priorityNo = Number(row.priorityNo || 1)
   promiseDateForm.remark = row.remark || ''
-  promiseDateForm.reason = ''
   promiseDateDialogVisible.value = true
 }
 
@@ -2788,18 +2762,13 @@ const submitPromiseDateReset = async () => {
     message.warning('优先级必须为 1 到 2147483647 之间的整数')
     return
   }
-  if (!promiseDateForm.reason?.trim()) {
-    message.warning('修改原因不能为空')
-    return
-  }
   promiseDateSaving.value = true
   try {
     await MesProScheduleOrderApi.updateScheduleOrder({
       id: promiseDateForm.id,
       promiseDate: promiseDateForm.promiseDate,
       priorityNo: promiseDateForm.priorityNo,
-      remark: promiseDateForm.remark,
-      reason: promiseDateForm.reason
+      remark: promiseDateForm.remark
     })
     message.success('承诺交期已更新')
     promiseDateDialogVisible.value = false
@@ -2998,6 +2967,24 @@ const handleScheduleOrderTabChange = async (tabName: string | number) => {
 
 const getWorkOrderAdmissionList = async () => {
   const requestSerial = ++workOrderAdmissionRequestSerial
+  const requestStartedAt = performance.now()
+  const listFilters = workOrderAdmissionQueryParams.listFilters
+  let filterCount: number | undefined
+  if (typeof listFilters === 'string') {
+    try {
+      const parsedFilters = JSON.parse(listFilters)
+      filterCount = Array.isArray(parsedFilters) ? parsedFilters.length : undefined
+    } catch (error) {
+      console.warn('[MES-ADMISSION-QUERY] 无法统计筛选条件数量', error)
+    }
+  }
+  console.info('[MES-ADMISSION-QUERY] stage=start', {
+    requestSerial,
+    pageNo: workOrderAdmissionQueryParams.pageNo,
+    pageSize: workOrderAdmissionQueryParams.pageSize,
+    quickFilterField: workOrderAdmissionQueryParams.quickFilter?.fieldKey,
+    filterCount
+  })
   workOrderAdmissionLoading.value = true
   workOrderAdmissionLoadError.value = ''
   // 新条件开始查询即移除旧结果，失败时不能把旧行误当作本次结果。
@@ -3007,16 +2994,31 @@ const getWorkOrderAdmissionList = async () => {
   try {
     const data = await MesProScheduleOrderApi.getAdmissionDiff(workOrderAdmissionQueryParams)
     if (requestSerial !== workOrderAdmissionRequestSerial) {
+      console.info('[MES-ADMISSION-QUERY] stage=superseded', {
+        requestSerial,
+        elapsedMs: Math.round(performance.now() - requestStartedAt)
+      })
       return false
     }
     workOrderAdmissionList.value = data.list || []
     workOrderAdmissionTotal.value = data.total || 0
+    console.info('[MES-ADMISSION-QUERY] stage=complete', {
+      requestSerial,
+      elapsedMs: Math.round(performance.now() - requestStartedAt),
+      total: workOrderAdmissionTotal.value,
+      pageRows: workOrderAdmissionList.value.length
+    })
     return true
   } catch (error) {
     if (requestSerial === workOrderAdmissionRequestSerial) {
       workOrderAdmissionTotal.value = 0
       workOrderAdmissionLoadError.value = `本次查询未成功，未显示查询结果：${error instanceof Error ? error.message : String(error)}`
       console.error('[MES] 加载同步工单列表失败', error)
+      console.error('[MES-ADMISSION-QUERY] stage=failed', {
+        requestSerial,
+        elapsedMs: Math.round(performance.now() - requestStartedAt),
+        error
+      })
       message.error(
         `加载同步工单列表失败：${error instanceof Error ? error.message : String(error)}`
       )
@@ -3513,6 +3515,16 @@ const applyReplan = async () => {
           `排产工单不可重排：${blockedRows.map((row) => `${row.code || row.id}（${getScheduleOrderReplanBlockReason(row)}）`).join('，')}`
         )
       }
+      try {
+        await ElMessageBox.confirm('是否确认重排？', '手动重排', {
+          confirmButtonText: '确认重排',
+          cancelButtonText: '取消',
+          type: 'warning'
+        })
+      } catch (error) {
+        if (error === 'cancel' || error === 'close') return
+        throw error
+      }
       const settings = await SchedulerWorkbenchApi.getPolicySettings(true)
       if (
         !Number.isInteger(settings.manualReplanStartOffsetDays) ||
@@ -3616,23 +3628,32 @@ const applyReplan = async () => {
     replanApplyLoading.value = false
   }
   if (applicationResult) {
+    const warnings = (applicationResult.issues || []).filter((issue) => issue.severity === 'WARNING')
+    const warningText = warnings.length
+      ? `\n\n告警 ${warnings.length} 条：\n` + warnings.map((issue, index) => {
+          const context = [issue.workOrderCode, issue.processName, issue.materialCode, issue.materialName]
+            .filter(Boolean).join(' / ')
+          return `${index + 1}. ${context ? `${context}：` : ''}${issue.message}`
+        }).join('\n')
+      : ''
     await ElMessageBox.alert(
       h(
         'div',
-        { style: { whiteSpace: 'pre-wrap' } },
+        { style: { whiteSpace: 'pre-wrap', maxHeight: '60vh', overflowY: 'auto', overflowWrap: 'anywhere' } },
         (applicationResult.applied
           ? buildReplanApplySuccessMessage(applicationResult)
           : '本次未应用排产，请检查阻断或跳过原因。') +
           (applicationResult.applied
             ? ''
             : `应用工单 ${applicationResult.summary?.appliedWorkOrderCount ?? 0} 个，阻断 ${applicationResult.summary?.blockedWorkOrderCount ?? 0} 个，跳过 ${applicationResult.summary?.skippedWorkOrderCount ?? 0} 个。`) +
-          (replanError.value ? `\n${replanError.value}` : '')
+          (replanError.value ? `\n${replanError.value}` : '') + warningText
       ),
       applicationResult.applied ? '排产完成' : '本次未应用排产',
       {
         type:
           !applicationResult.applied ||
           applicationResult.summary?.blockingIssueCount > 0 ||
+          warnings.length > 0 ||
           replanError.value
             ? 'warning'
             : 'success',

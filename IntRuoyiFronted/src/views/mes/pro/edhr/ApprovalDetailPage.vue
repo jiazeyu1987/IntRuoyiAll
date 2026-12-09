@@ -4,7 +4,6 @@
       <div class="edhr-detail__header">
         <div>
           <div class="edhr-detail__title">eDHR 审批详情</div>
-          <div class="edhr-detail__subtitle">审批详情只读展示执行快照、追踪、签名记录和归档状态</div>
         </div>
         <div class="edhr-detail__actions">
           <el-button @click="goBack">
@@ -262,12 +261,6 @@
         <el-form-item :label="actionCommentLabel">
           <el-input v-model="actionForm.comment" type="textarea" :rows="3" />
         </el-form-item>
-        <el-alert
-          title="正式电子签名时间由系统自动生成，不支持人工选择或回填。"
-          type="info"
-          :closable="false"
-          show-icon
-        />
       </el-form>
       <template #footer>
         <el-button @click="actionDialogVisible = false">取 消</el-button>
@@ -283,12 +276,6 @@
         <el-form-item label="归档备注">
           <el-input v-model="archiveForm.comment" type="textarea" :rows="3" />
         </el-form-item>
-        <el-alert
-          title="正式电子签名时间由系统自动生成，不支持人工选择或回填。"
-          type="info"
-          :closable="false"
-          show-icon
-        />
       </el-form>
       <template #footer>
         <el-button @click="archiveDialogVisible = false">取 消</el-button>

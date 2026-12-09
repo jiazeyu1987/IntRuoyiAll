@@ -4,9 +4,6 @@
       <div class="edhr-field-audit-detail__header">
         <div>
           <div class="edhr-field-audit-detail__title">字段审计详情</div>
-          <div class="edhr-field-audit-detail__subtitle">
-            展示字段变更、签名结果和校验结论，技术证据在展开区查看
-          </div>
         </div>
         <div class="edhr-field-audit-detail__actions">
           <el-button @click="backToPage">

@@ -129,7 +129,8 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         summary.setBlockingIssueCount(summary.getResourceUnconfiguredCount()
                 + summary.getRepairingMachineryCount()
                 + summary.getMaterialShortageCount());
-        summary.setNightlyReplanText("每晚 02:00 自动重排；已报工、已完成、手工锁定任务保持不动。");
+        summary.setNightlyReplanText("每晚 " + getPolicySettings().getNightlyReplanTime()
+                + " 自动重排；已报工、已完成、手工锁定任务保持不动。");
         summary.setTodayActionSuggestion(buildActionSuggestion(summary));
         summary.setCurrentScheduleScopeText("报工偏差按最近一次成功排产中已排产、生产中工单的工序累计报工量与工序累计计划量计算；无启用工序时计划量沿用订单数量，不混入历史或未参与本次排产的工单。");
         summary.setGlobalRiskScopeText(buildGlobalRiskScopeText(summary));
@@ -506,7 +507,7 @@ public class MesProSchedulerWorkbenchServiceImpl implements MesProSchedulerWorkb
         respVO.setManualReplanPreserveManualTasks(true);
         respVO.setManualReplanReason("");
         respVO.setErpWorkOrderSyncTime("02:00");
-        respVO.setNightlyReplanTime("02:00");
+        respVO.setNightlyReplanTime("02:30");
         respVO.setPriorityRule("PROMISE_DATE");
         respVO.setProtectReportedTasks(true);
         respVO.setProtectCompletedTasks(true);

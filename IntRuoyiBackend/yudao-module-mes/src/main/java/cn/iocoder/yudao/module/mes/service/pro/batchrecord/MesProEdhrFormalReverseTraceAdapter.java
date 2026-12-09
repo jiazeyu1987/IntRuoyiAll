@@ -272,11 +272,35 @@ final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTrac
             Map<Long, CatalogResult> catalogs = new LinkedHashMap<>();
             for (var batch : batches) {
                 try { catalogs.put(batch.getId(), categoryReader.readCatalog(batch)); }
-                catch (IllegalStateException exception) { throw batchFailure(batch, exception); }
+                catch (IllegalStateException exception) {
+                    if (!isSourceFailure(exception)) throw batchFailure(batch, exception);
+                    String message = exception.getMessage();
+                    boolean conflict = message.startsWith("SOURCE_CONFLICT:");
+                    String reason = message.substring(message.indexOf(':') + 1).trim();
+                    CatalogResult blocked = new CatalogResult(sourceVersion(batch), sourceIdentity(batch), "BLOCKED",
+                            conflict ? "SOURCE_CONFLICT" : "SOURCE_MISSING", reason, List.of());
+                    categoryReader.session.catalogs.put(batch.getId(), blocked);
+                    catalogs.put(batch.getId(), blocked);
+                }
             }
             results.put(requestedCategory, catalogs);
+            // Retain only this request reader's category. Evaluation and evidence reads reuse
+            // exactly the facts used to construct its directory, never a singleton cache.
+            if (session != null && requestedCategory == category) {
+                session.catalogs.putAll(catalogs);
+                session.facts.putAll(categoryReader.session.facts);
+                session.sourceVersions.putAll(categoryReader.session.sourceVersions);
+                session.snapshots.putAll(categoryReader.session.snapshots);
+                session.origins.putAll(categoryReader.session.origins);
+                session.receipts.putAll(categoryReader.session.receipts);
+            }
         }
         return results;
+    }
+
+    private static boolean isSourceFailure(IllegalStateException exception) {
+        String message = exception.getMessage();
+        return message != null && (message.startsWith("SOURCE_MISSING:") || message.startsWith("SOURCE_CONFLICT:"));
     }
 
     private static IllegalStateException batchFailure(MesProEdhrBatchExecutionDO batch, IllegalStateException cause) {

@@ -51,4 +51,21 @@ class MesSignedReturnCorrectionResolverTest {
   task.setResponsibilitySnapshotJson("{\"correctionOrigin\":\"LEADER_PROFILE_CORRECTION\"}");revision.setModifiedByUserId(349L);assertThrows(RuntimeException.class,()->resolver.find(event,previous));
  }
 
+ @Test void approvedProductionCorrectionRequiresExactSignedTaskAndOriginalLeader() {
+  previous.setReviewStatus("APPROVED").setLeaderType("PRODUCTION").setLeaderUserId(341L)
+      .setReviewedAt(LocalDateTime.of(2026,10,5,10,0));
+  event.setEventType("PRODUCTION_SUBMIT");
+  revision.setModifiedByUserId(341L).setRevisionSignatureUserId(341L)
+      .setRevisionSignatureSnapshot("{\"signatureId\":902,\"actorId\":341,\"signedAt\":\"2026-10-05T11:00:00\"}")
+      .setAfterPayload("{\"activeOrderId\":413,\"supersededReviewId\":700,\"count\":3}");
+  when(tasks.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(
+      MesActiveOrderHandoffContractTest.review().setSourceType("PROCESS_POOL_EVENT_SIGNED_REVISION")
+        .setTaskType("PRODUCTION_REVIEW").setRoundId(800L).setCandidateUserSnapshot("341").setInitiatedBy(341L)
+        .setResponsibilitySnapshotJson("{\"correctionOrigin\":\"APPROVED_PRODUCTION_CORRECTION\"}")));
+  assertSame(revision,resolver.find(event,previous));
+  verify(evidence).require(event,revision);
+  previous.setLeaderUserId(349L);
+  assertThrows(RuntimeException.class,()->resolver.find(event,previous));
+ }
+
 }

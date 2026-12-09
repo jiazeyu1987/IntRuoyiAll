@@ -10,7 +10,7 @@ const assertIncludes = (token, message) => {
 }
 
 const toolbarStart = source.indexOf(
-  '<el-form :inline="true" :model="queryParams" class="edhr-record-change__toolbar"'
+  '<el-form :inline="true" :model="queryParams" class="edhr-record-change__toolbar'
 )
 assert.ok(toolbarStart >= 0, '变更记录页必须保留主查询工具栏。')
 

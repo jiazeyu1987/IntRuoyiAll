@@ -329,7 +329,7 @@
                       {{ workbench?.releaseSummary?.precheckSummary || '尚未执行放行预检。' }}
                     </div>
                   </div>
-                  <div class="edhr-batch-detail__release-precheck-toolbar">
+                  <div class="edhr-batch-detail__release-precheck-toolbar edhr-tablet-actions">
                     <el-button
                       type="primary"
                       :disabled="isViewedReleaseStageReadonly || !canRunReleasePrecheck"
@@ -1285,9 +1285,6 @@
     </el-drawer>
 
     <el-drawer v-model="uxChecklistDrawerVisible" title="电子批记录页面体验检查清单" size="72%">
-      <div class="edhr-batch-detail__precheck-summary">
-        用于填写和收尾前逐项检查页面体验问题；发现不合理项应进入优化文档，不通过查库或口头说明绕过。
-      </div>
       <el-table :data="UX_CHECKLIST_ITEMS" empty-text="暂无体验检查项">
         <el-table-column label="检查项" prop="label" width="160" />
         <el-table-column label="验收要点" prop="check" min-width="300" />
@@ -7926,3 +7923,5 @@ watch(
   }
 }
 </style>
+
+<style scoped src="../edhr/shared/tablet-toolbar.css"></style>

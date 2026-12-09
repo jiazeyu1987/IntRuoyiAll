@@ -62,13 +62,6 @@
       </div>
     </div>
 
-    <el-alert
-      title="归属会按所选订单工序生成草稿正式报工，提交正式报工后回写排产进度。"
-      type="info"
-      :closable="false"
-      show-icon
-      class="mb-12px"
-    />
 
     <div class="candidate-table-shell">
       <div class="table-title">选择订单工序</div>

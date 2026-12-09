@@ -2,34 +2,36 @@
   <ContentWrap>
     <div class="edhr-domain-trace">
       <el-form :inline="true" :model="queryParams" class="edhr-domain-trace__toolbar">
-        <el-form-item label="执行编号">
-          <el-input v-model="queryParams.executionCode" clearable class="!w-180px" />
-        </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="queryParams.status" clearable class="!w-150px">
-            <el-option
-              v-for="option in statusOptions"
-              :key="option.value"
-              :label="option.label"
-              :value="option.value"
+        <div class="edhr-tablet-query-row">
+          <el-form-item label="执行编号">
+            <el-input v-model="queryParams.executionCode" clearable class="!w-180px" />
+          </el-form-item>
+          <el-form-item label="状态">
+            <el-select v-model="queryParams.status" clearable class="!w-150px">
+              <el-option
+                v-for="option in statusOptions"
+                :key="option.value"
+                :label="option.label"
+                :value="option.value"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="校验时间">
+            <el-date-picker
+              v-model="verifiedAtRange"
+              type="datetimerange"
+              value-format="YYYY-MM-DD HH:mm:ss"
+              start-placeholder="开始时间"
+              end-placeholder="结束时间"
+              class="!w-360px"
             />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="校验时间">
-          <el-date-picker
-            v-model="verifiedAtRange"
-            type="datetimerange"
-            value-format="YYYY-MM-DD HH:mm:ss"
-            start-placeholder="开始时间"
-            end-placeholder="结束时间"
-            class="!w-360px"
-          />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="handleQuery">查询</el-button>
-          <el-button @click="resetQuery">重置</el-button>
-          <el-button :loading="loading" @click="getList">刷新</el-button>
-        </el-form-item>
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" @click="handleQuery">查询</el-button>
+            <el-button @click="resetQuery">重置</el-button>
+            <el-button :loading="loading" @click="getList">刷新</el-button>
+          </el-form-item>
+        </div>
         <el-form-item class="edhr-domain-trace__advanced">
           <el-collapse v-model="domainTraceAdvancedFilterNames">
             <el-collapse-item title="高级筛选" name="advanced">
@@ -424,3 +426,5 @@ onMounted(() => getList())
   overflow-wrap: anywhere;
 }
 </style>
+
+<style scoped src="./shared/tablet-toolbar.css"></style>

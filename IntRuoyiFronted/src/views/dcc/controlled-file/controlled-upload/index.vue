@@ -1,7 +1,6 @@
 <template>
   <ContentWrap class="controlled-upload-page">
     <ControlledFileWorkbenchEntry class="mb-12px" />
-    <el-alert class="mb-16px" type="info" :closable="false" title="用于登记已经受控的文件，可同时上传附件。本次登记时间、生效时间及上传人由系统记录。" />
     <el-alert v-if="error" class="mb-16px" type="error" :closable="false" :title="error" />
     <el-result v-if="result" icon="success" title="已受控文件上传成功">
       <template #sub-title>

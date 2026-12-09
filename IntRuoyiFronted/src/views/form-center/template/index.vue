@@ -495,12 +495,6 @@
     title="签名位"
     width="720px"
   >
-    <el-alert
-      title="签名位来自单元格规则：控件类型为 signature 或值类型为 SIGNATURE 的单元格会进入签名清单。"
-      type="info"
-      :closable="false"
-      show-icon
-    />
     <el-table :data="templateSignatureRows" border size="small" class="mt-12px">
       <el-table-column label="字段" prop="label" min-width="180" />
       <el-table-column label="位置" width="120">

@@ -4,15 +4,11 @@
     ref="frontlinePanelRef"
     class="frontline-operator-panel"
     data-pqc-fullscreen-root
-    @focusin="lockProductionViewportForKeyboard"
-    @focusout="scheduleProductionViewportScaleUpdate"
     :class="{
       'is-pqc-fullscreen': isPqcFullscreen,
       'is-pqc-mode': isPqcMode,
       'is-production-mode': !isPqcMode,
-      'is-production-fullscreen': isProductionFullscreen,
-      'is-production-keyboard-open': isProductionFullscreen && !!productionKeyboardViewport,
-      'is-pqc-keyboard-open': isPqcFullscreen && !!productionKeyboardViewport
+      'is-production-fullscreen': isProductionFullscreen
     }"
   >
     <div class="frontline-production-viewport" :style="productionKeyboardPanelStyle">
@@ -453,7 +449,7 @@
               <button
                 type="button"
                 aria-label="检验总数减少"
-                :disabled="!activePqcTaskOption || pqcSelectedTaskReadonly || isPqcNavigationUnavailable || !!activePqcTaskOption.returnedSubmission || activePqcTaskOption.inspectionTotal == null || activePqcTaskOption.inspectionTotal <= 1"
+                :disabled="!activePqcTaskOption || pqcSelectedTaskReadonly || isPqcNavigationUnavailable || activePqcTaskOption.inspectionTotal == null || activePqcTaskOption.inspectionTotal <= 1"
                 @click="adjustPqcInspectionTotal(-1)"
               >
                 -
@@ -465,13 +461,13 @@
                 step="1"
                 inputmode="numeric"
                 :value="activePqcTaskOption?.inspectionTotal"
-                :disabled="!activePqcTaskOption || pqcSelectedTaskReadonly || isPqcNavigationUnavailable || !!activePqcTaskOption.returnedSubmission"
+                :disabled="!activePqcTaskOption || pqcSelectedTaskReadonly || isPqcNavigationUnavailable"
                 @change="changePqcInspectionTotal"
               />
               <button
                 type="button"
                 aria-label="检验总数增加"
-                :disabled="!activePqcTaskOption || pqcSelectedTaskReadonly || isPqcNavigationUnavailable || !!activePqcTaskOption.returnedSubmission || activePqcTaskOption.inspectionTotal == null"
+                :disabled="!activePqcTaskOption || pqcSelectedTaskReadonly || isPqcNavigationUnavailable || activePqcTaskOption.inspectionTotal == null"
                 @click="adjustPqcInspectionTotal(1)"
               >
                 +
@@ -2263,18 +2259,18 @@ const productionViewportScale = ref(1)
 const productionKeyboardViewport = ref<{
   panelHeight: number
   windowWidth: number
-  windowHeight: number
-  visualHeight?: number
 }>()
 const productionKeyboardPanelStyle = computed(() =>
   (isProductionFullscreen.value || isPqcFullscreen.value) && productionKeyboardViewport.value
     ? { height: `${productionKeyboardViewport.value.panelHeight}px` }
     : undefined
 )
+const productionCanvasHeight = ref(PRODUCTION_CANVAS_HEIGHT)
 const pqcStageStyle = computed(() => ({
   '--frontline-pqc-scale': String(productionViewportScale.value),
+  '--frontline-pqc-canvas-height': `${productionCanvasHeight.value}px`,
   width: `${PRODUCTION_CANVAS_WIDTH * productionViewportScale.value}px`,
-  height: `${PRODUCTION_CANVAS_HEIGHT * productionViewportScale.value}px`
+  height: `${productionCanvasHeight.value * productionViewportScale.value}px`
 }))
 let productionViewportScaleFrame: number | undefined
 let productionViewportResizeObserver: ResizeObserver | undefined
@@ -2287,6 +2283,7 @@ const productionStageStyle = computed(() => {
   const scale = productionViewportScale.value
   return {
     '--frontline-production-scale': String(scale),
+    '--frontline-production-canvas-height': `${productionCanvasHeight.value}px`,
     '--frontline-production-top-action-font-size': `${42 / scale}px`,
     '--frontline-production-return-action-font-size': `${18 / scale}px`,
     '--frontline-production-footer-action-font-size': `${54 / scale}px`,
@@ -2294,7 +2291,7 @@ const productionStageStyle = computed(() => {
     '--frontline-production-reset-font-size': `${30 / scale}px`,
     '--frontline-production-submit-font-size': `${36 / scale}px`,
     width: `${PRODUCTION_CANVAS_WIDTH * scale}px`,
-    height: `${PRODUCTION_CANVAS_HEIGHT * scale}px`
+    height: `${productionCanvasHeight.value * scale}px`
   }
 })
 const currentLoginUserId = computed(() => Number(userStore.getUser?.id || 0))
@@ -5364,7 +5361,7 @@ const adjustPqcInspectionTotal = (delta: number) => {
 const changePqcInspectionTotal = async (value: Event | number) => {
   const input = typeof value === 'number' ? undefined : value.target as HTMLInputElement
   const option = activePqcTaskOption.value
-  if (!option || pqcSamplingPreviewPending.value || isPqcProcessNavigationBlocked.value || pqcSelectedTaskReadonly.value || option.returnedSubmission) return
+  if (!option || pqcSamplingPreviewPending.value || isPqcProcessNavigationBlocked.value || pqcSelectedTaskReadonly.value ) return
   const total = typeof value === 'number' ? value : input!.valueAsNumber
   if (input) input.value = String(option.inspectionTotal ?? '')
   if (!Number.isSafeInteger(total) || total < 1) {
@@ -5445,6 +5442,12 @@ const setPqcQuantity = (field: PqcQuantityField, value: number | undefined) => {
 
 const updatePqcQuantity = (field: PqcQuantityField, event: Event) => {
   const input = event.target as HTMLInputElement
+  if (field === 'scrapQuantity' && input.value !== '' &&
+    (!/^\d+$/.test(input.value) || !Number.isSafeInteger(Number(input.value)))) {
+    showFrontlineError('损耗数量须为大于或等于零的整数。')
+    input.value = pqcDraft[field] === undefined ? '' : String(pqcDraft[field])
+    return
+  }
   setPqcQuantity(field, input.value === '' ? undefined : Number(input.value))
   const quantity = field === 'inspectionQuantity' ? pqcSelectedItemQuantity.value : pqcDraft[field]
   input.value = quantity === undefined ? '' : String(quantity)
@@ -5625,30 +5628,26 @@ const resolveProductionViewportScale = () => {
   const heightScale = availableHeight / PRODUCTION_CANVAS_HEIGHT
   const nextScale = Math.min(1, widthScale, heightScale)
   if (!Number.isFinite(nextScale) || nextScale <= 0) {
+    productionCanvasHeight.value = PRODUCTION_CANVAS_HEIGHT
     return 1
   }
+  // 隐藏顶部栏后扩展内部网格高度；仍等比缩放控件，避免窄屏平板留下整片底部空白。
+  productionCanvasHeight.value = !appStore.headerVisible &&
+    !isProductionFullscreen.value && !isPqcFullscreen.value
+    ? Math.max(PRODUCTION_CANVAS_HEIGHT, availableHeight / nextScale)
+    : PRODUCTION_CANVAS_HEIGHT
   return nextScale
 }
 
-const isProductionKeyboardInput = (target: EventTarget | null) =>
-  target instanceof HTMLElement && (
-    (target instanceof HTMLInputElement && !target.readOnly && !target.disabled &&
-      !['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'color', 'file', 'hidden'].includes(target.type)) ||
-    (target instanceof HTMLTextAreaElement && !target.readOnly && !target.disabled) ||
-    target.isContentEditable
-  )
-
-const lockProductionViewportForKeyboard = (event: FocusEvent) => {
+const lockProductionViewportForKeyboard = () => {
   if (!(isProductionFullscreen.value || isPqcFullscreen.value) || navigator.maxTouchPoints === 0 ||
-    !isProductionKeyboardInput(event.target) || productionKeyboardViewport.value) return
+    productionKeyboardViewport.value) return
   const panel = frontlinePanelRef.value
   if (!panel) return
-  // 全屏元素的高度由浏览器控制，必须固定内部容器才能阻止键盘改变居中位置。
+  // 进入全屏并完成缩放后就固定内部容器，避免首次聚焦时切换布局。
   productionKeyboardViewport.value = {
     panelHeight: panel.getBoundingClientRect().height,
-    windowWidth: window.innerWidth,
-    windowHeight: window.innerHeight,
-    visualHeight: window.visualViewport?.height
+    windowWidth: window.innerWidth
   }
 }
 
@@ -5656,13 +5655,10 @@ const releaseProductionKeyboardViewport = () => {
   const locked = productionKeyboardViewport.value
   if (!locked) return
   const widthChanged = Math.abs(window.innerWidth - locked.windowWidth) > 1
-  const inputFocused = frontlinePanelRef.value?.contains(document.activeElement) &&
-    isProductionKeyboardInput(document.activeElement)
-  const heightRestored = window.innerHeight >= locked.windowHeight - 1 &&
-    (locked.visualHeight === undefined || !window.visualViewport ||
-      window.visualViewport.height >= locked.visualHeight - 1)
-  // 失焦可能早于键盘收起动画，等视口恢复再解除；旋转和退出全屏立即解除。
-  if (!(isProductionFullscreen.value || isPqcFullscreen.value) || widthChanged || (!inputFocused && heightRestored)) {
+  // Pad 收起键盘时，窗口、可视视口和全屏元素可能分帧恢复。
+  // 保留本次全屏的内部画布，避免失焦时切换布局并在恢复途中重新缩放。
+  // 只有旋转（宽度改变）或退出全屏才重新测量。
+  if (!(isProductionFullscreen.value || isPqcFullscreen.value) || widthChanged) {
     productionKeyboardViewport.value = undefined
     return true
   }
@@ -5677,6 +5673,7 @@ const updateProductionViewportScale = () => {
   }
   if (productionKeyboardViewport.value) return
   productionViewportScale.value = resolveProductionViewportScale()
+  lockProductionViewportForKeyboard()
 }
 
 const scheduleProductionViewportScaleUpdate = () => {

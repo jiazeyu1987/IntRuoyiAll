@@ -5,9 +5,6 @@
         <div class="edhr-oq-pq__title-row">
           <div>
             <h2>OQ/PQ执行台</h2>
-            <div class="edhr-oq-pq__subtitle">
-              绑定 OQ Ready 验证包，记录执行环境、真实业务路径、步骤结果、偏差、整改措施、复测结果、复核人和关闭签核。
-            </div>
           </div>
           <el-tag type="warning">开放偏差阻断通过</el-tag>
         </div>

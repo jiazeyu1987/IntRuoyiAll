@@ -920,7 +920,16 @@ public class MesReportAllocationCommandService {
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         MesProcessPoolSubmissionReviewDO reviewToBackfill = selectReviewRequiringSignatureBackfill(event, reviewIds);
-        return new ReviewEvidenceRequirement(missingReviewId || reviewToBackfill != null, reviewToBackfill);
+        MesProcessPoolSubmissionReviewDO latestReview = reviewMapper.selectLatestByEventIdForUpdate(event.getId());
+        List<cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO> revisions =
+                revisionMapper.selectListByEventIdForUpdate(event.getId());
+        if (revisions == null) throw new IllegalStateException("生产更正版本读取失败");
+        Long effectiveRevisionId = revisions.isEmpty() ? null : revisions.get(0).getId();
+        boolean correctionNeedsReview = effectiveRevisionId != null && latestReview != null
+                && (latestReview.getSourceRevisionId() == null
+                    || !Objects.equals(latestReview.getSourceRevisionId(), effectiveRevisionId));
+        return new ReviewEvidenceRequirement(missingReviewId || reviewToBackfill != null || correctionNeedsReview,
+                correctionNeedsReview ? null : reviewToBackfill);
     }
 
     private MesProcessPoolSubmissionReviewDO selectReviewRequiringSignatureBackfill(
@@ -965,8 +974,8 @@ public class MesReportAllocationCommandService {
                 ? reviewMapper.selectLatestByEventIdForUpdate(event.getId()) : reviewToBackfill;
         MesProcessPoolSubmissionReviewDO superseded = null;
         cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO correction = null;
-        if (review != null && MesProcessPoolSubmissionReviewDO.STATUS_REJECTED.equals(review.getReviewStatus())) {
-            correction = returnCorrectionResolver.find(event, review);
+        if (review != null) correction = returnCorrectionResolver.find(event, review);
+        if (correction != null || (review != null && MesProcessPoolSubmissionReviewDO.STATUS_REJECTED.equals(review.getReviewStatus()))) {
             if (correction == null) throw exception(PRO_PROCESS_POOL_SUBMISSION_REVIEW_TERMINAL_EXISTS, event.getId(), review.getReviewStatus());
             superseded = review;
             review = null;

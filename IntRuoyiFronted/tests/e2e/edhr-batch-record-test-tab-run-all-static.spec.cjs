@@ -7,6 +7,10 @@ const page = fs.readFileSync(
   path.join(root, 'src/views/mes/pro/edhr-batch/BatchRecordTestPage.vue'),
   'utf8'
 )
+const listTemplate = fs.readFileSync(
+  path.join(root, 'src/components/UnifiedListTemplate/index.vue'),
+  'utf8'
+)
 
 const listKeys = [
   'productionLeader',
@@ -90,9 +94,9 @@ assert.doesNotMatch(
   '批量测试不得自动打开全局结果弹窗，每行回复仍必须从历史入口查看。'
 )
 assert.match(
-  page,
-  /@media\s*\(min-width:\s*1181px\)[\s\S]*unified-list-template--single-line-toolbar[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto[\s\S]*unified-list-template__multi-filter[\s\S]*min-width:\s*0/,
-  '桌面窄视口必须允许筛选区收缩，不能把测试全部和新增按钮裁切到页面外。'
+  listTemplate,
+  /@media\s*\(min-width:\s*1024px\)[\s\S]*unified-list-template--single-line-toolbar[\s\S]*grid-template-columns:\s*minmax\(240px,\s*1fr\)\s+max-content[\s\S]*overflow-x:\s*auto[\s\S]*unified-list-template__toolbar[\s\S]*flex-wrap:\s*nowrap/,
+  '平板横屏必须复用公共单行工具栏，保留筛选区宽度，并允许横向滚动访问全部按钮。'
 )
 
 console.log('edhr-batch-record-test-tab-run-all-static PASS')

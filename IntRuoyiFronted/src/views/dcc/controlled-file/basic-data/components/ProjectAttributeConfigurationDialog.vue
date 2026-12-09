@@ -9,7 +9,6 @@
       </el-form-item>
       <ProjectAttributesFields v-model="attributes" />
       <el-form-item label="修改原因" required><el-input v-model="changeReason" maxlength="500" /></el-form-item>
-      <el-alert title="修改仅影响以后新申请，已保存草稿、在途申请与历史版本保留原值。" type="info" :closable="false" />
     </el-form>
     <template #footer>
       <el-button v-hasPermi="['dcc:project-code:update']" type="primary" :loading="loading" :disabled="!ready" @click="save">保存</el-button>

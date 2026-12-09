@@ -35,7 +35,6 @@ export interface VersionPreviewSnapshot {
   targetType: VersionBrowserContentTargetType
   targetId: number
   title: string
-  description: string
   previewImageUrl: string
 }
 

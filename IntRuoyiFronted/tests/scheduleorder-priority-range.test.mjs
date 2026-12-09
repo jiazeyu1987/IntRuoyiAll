@@ -25,7 +25,7 @@ for (const [handler, formName, savingName, dialogName] of [
       let refreshes = 0
       const saving = { value: false }
       const dialog = { value: true }
-      const form = { id: 1, priorityNo: value, promiseDate: '2026-12-06', reason: 'priority correction' }
+      const form = { id: 1, priorityNo: value, promiseDate: '2026-12-06' }
       const execute = new Function(formName, savingName, dialogName, 'message', 'MesProScheduleOrderApi',
         'getScheduleOrderList', `return async () => {${match[1]}\n}`)(form, saving, dialog,
         { warning: text => warnings.push(text), success: () => {} },

@@ -1,7 +1,6 @@
 <template>
   <el-button v-hasPermi="['mes:pro-process-pool-team-leader:query']" @click="open">领料提示</el-button>
   <el-dialog v-model="visible" title="活跃订单领料提示" width="1000px" :close-on-click-modal="false">
-    <el-alert title="以下问题仅作记录，不阻止完工；原始领料数据保持不变。" type="info" :closable="false" />
     <el-alert v-if="error" :title="error" type="error" :closable="false" class="my-12px" />
     <el-table v-else v-loading="loading" :data="rows" empty-text="暂无已记录的领料提示">
       <el-table-column prop="billNo" label="领料单号" min-width="155" />

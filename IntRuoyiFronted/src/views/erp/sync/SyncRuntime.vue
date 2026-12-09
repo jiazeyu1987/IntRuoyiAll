@@ -125,13 +125,6 @@
   </ContentWrap>
 
   <ContentWrap v-show="activeList === 'watermarks'" class="erp-runtime-summary">
-    <el-alert
-      title="最近成功水位仅表示同步窗口水位，不代表当前 ERP 单据已生成 MES 工单。"
-      type="info"
-      :closable="false"
-      show-icon
-      class="mb-12px"
-    />
     <ErpLocalList
       table-key="erp.sync.watermarks"
       :rows="syncStatusRows"

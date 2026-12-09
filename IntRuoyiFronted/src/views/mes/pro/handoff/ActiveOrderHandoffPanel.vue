@@ -68,7 +68,6 @@
         <el-descriptions-item v-if="result.taskType !== 'NCR_FREEZE_NOTICE'" :label="result.taskType === 'NCR_DISPOSITION_NOTICE' ? 'QA处置人' : '完成者'">{{ result.completedBy }}</el-descriptions-item>
         <el-descriptions-item :label="isNcrNotice(result.taskType) ? '通知时间' : '完成时间'">{{ formatDateTimeValue(result.completedAt) }}</el-descriptions-item>
       </el-descriptions>
-      <el-alert :title="result?.taskType === 'NCR_FREEZE_NOTICE' ? '这是交接发生时的冻结通知，仅供查看；当前冻结状态以正式业务页面为准。' : result?.taskType === 'NCR_DISPOSITION_NOTICE' ? '这是原不合格评审的QA处置结果，仅供查看；后续操作以正式业务任务为准，处置结果不替代上市批准。' : '这是原周期已正式完成的作废结果，只能查看。'" type="info" :closable="false" class="mt-4" />
     </el-dialog>
     <el-dialog v-model="completedResultOpen" title="原周期交接完成记录" width="760px" @update:model-value="completedResultVisibilityChanged">
       <section data-active-order-handoff-completed-result>
@@ -88,7 +87,6 @@
           <el-descriptions-item label="完成来源编号"><span data-handoff-completed-completion-source>{{ completedResult.completionSourceId }}</span></el-descriptions-item>
           <el-descriptions-item label="交接状态">已完成，仅供查看</el-descriptions-item>
         </el-descriptions>
-        <el-alert title="这是原交接任务的完成记录，仅供查看；不代表复核批准结论，也不替代正式签名或原业务结果。" type="info" :closable="false" class="mt-4" />
       </section>
     </el-dialog>
     <el-dialog v-model="receiptOpen" title="本人交接通知回执" width="680px" @close="closeReceipt">
@@ -107,7 +105,6 @@
           <template #default="{ row }">{{ formatNotificationSentAt(row.sentAt) }}</template>
         </el-table-column>
       </el-table>
-      <el-alert v-if="selected && !selected.notificationDeliveryEnabled" title="此类任务已停止发送站内信，仅供查看历史通知回执。" type="info" :closable="false" class="mt-4" />
       <el-input v-if="selected?.notificationDeliveryEnabled" v-model="retryReason" type="textarea" maxlength="1000" placeholder="填写通知重试原因" class="mt-4" />
       <template #footer>
         <el-button :loading="receiptLoading" @click="refreshReceipts">刷新回执</el-button>

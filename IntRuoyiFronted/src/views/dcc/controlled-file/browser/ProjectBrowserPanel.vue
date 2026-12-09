@@ -557,7 +557,7 @@ onMounted(async () => {
 })
 </script>
 <style scoped>
-.project-browser { height:calc(100dvh - 170px); min-height:0; overflow:hidden; display:grid; grid-template-columns:minmax(260px, 18%) minmax(0, 1fr); border:1px solid var(--el-border-color-light); border-radius:6px; }
+.project-browser { height:calc(100dvh - var(--top-tool-height) - var(--tags-view-height) - 85px); min-height:0; overflow:hidden; display:grid; grid-template-columns:minmax(260px, 18%) minmax(0, 1fr); border:1px solid var(--el-border-color-light); border-radius:6px; }
 aside, main { display:flex; flex-direction:column; min-height:0; min-width:0; padding:14px; background:var(--el-bg-color); overflow:auto; }
 aside { border-right:1px solid var(--el-border-color-light); }
 h4 { margin:4px 0 12px; font-size:16px; }

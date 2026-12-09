@@ -9,12 +9,6 @@
       </el-descriptions-item>
     </el-descriptions>
 
-    <el-alert
-      class="mt-12px"
-      type="info"
-      :closable="false"
-      title="模板不包含工序负责人、工序编号、质量控制要求、工序开始配置、批记录表单和表单槽位。批记录表单请使用独立批记录导入。"
-    />
 
     <el-form class="mt-16px" label-width="90px">
       <el-form-item label="导入方式">

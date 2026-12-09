@@ -89,9 +89,6 @@
         <div class="showroom-version-browser__summary-title">
           {{ currentSummary.title }}
         </div>
-        <div class="showroom-version-browser__summary-description">
-          {{ currentSummary.description }}
-        </div>
       </div>
 
       <div v-if="isHistoryScope" class="showroom-version-browser__table-shell">
@@ -148,11 +145,8 @@
           :closable="false"
           show-icon
           type="warning"
-          title="后端未提供讲解历史列表接口"
+          title="讲解历史暂不可查询"
         />
-        <div class="showroom-version-browser__note">
-          当前只支持读取最新讲解快照，无法浏览历史版本链路。
-        </div>
 
         <el-alert
           v-if="contentLoadError"
@@ -210,11 +204,8 @@
           :closable="false"
           show-icon
           type="warning"
-          title="后端未提供预览资产历史列表接口"
+          title="预览资产历史暂不可查询"
         />
-        <div class="showroom-version-browser__note">
-          当前只支持读取 live 预览资产快照，无法浏览历史版本链路。
-        </div>
 
         <el-alert
           v-if="contentLoadError"
@@ -240,12 +231,6 @@
             </el-descriptions-item>
           </el-descriptions>
 
-          <div class="showroom-version-browser__text-block">
-            <span class="showroom-version-browser__block-label">说明</span>
-            <p class="showroom-version-browser__note">
-              {{ previewSnapshot.description }}
-            </p>
-          </div>
 
           <div v-if="previewSnapshot.previewImageUrl" class="showroom-version-browser__preview-card">
             <img
@@ -392,24 +377,20 @@ const currentSummary = computed(() => {
   if (filters.scope === 'COMPANY') {
     return {
       title: companyCurrent.value?.displayName || '公司内容',
-      description: '公司与产品已经具备真实版本链路，版本页统一承接 diff 浏览。'
     }
   }
   if (filters.scope === 'PRODUCT') {
     return {
       title: currentProductLabel.value,
-      description: '产品历史不再只藏在详情抽屉里，当前页直接承接产品 revision 与字段差异。'
     }
   }
   if (filters.scope === 'NARRATION') {
     return {
       title: `${currentAssetTargetLabel.value} · 讲解资产`,
-      description: '当前只支持读取最新讲解快照，历史列表接口尚未补齐。'
     }
   }
   return {
     title: `${currentAssetTargetLabel.value} · 预览资产`,
-    description: '当前只支持读取 live 预览资产快照，历史列表接口尚未补齐。'
   }
 })
 
@@ -619,7 +600,6 @@ const loadPreviewScope = async () => {
       targetType: 'COMPANY',
       targetId: filters.assetTargetId,
       title: `${resolveTargetTypeText(filters.assetTargetType)}预览资产`,
-      description: '当前只支持读取 live 预览资产快照，但公司级 previewImageUrl 与历史列表接口都未补齐。',
       previewImageUrl: ''
     }
     return
@@ -632,9 +612,6 @@ const loadPreviewScope = async () => {
     targetType: filters.assetTargetType,
     targetId: filters.assetTargetId,
     title: currentAssetTargetLabel.value,
-    description: previewImageUrl
-      ? '当前只支持读取 live 预览资产快照，历史列表接口尚未补齐。'
-      : '当前只支持读取 live 预览资产快照，且该目标尚未发布可读取的预览图。',
     previewImageUrl
   }
 }

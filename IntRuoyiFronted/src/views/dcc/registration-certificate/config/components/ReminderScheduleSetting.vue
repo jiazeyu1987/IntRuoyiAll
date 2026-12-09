@@ -55,14 +55,6 @@
       </el-form-item>
       <el-form-item label="接收规则">
         <div>
-          <el-alert
-            :title="loaded && recipientsUnconfigured
-              ? '国内或 CE 提醒接收人尚未配置完整，请通过通知设置补齐实际接收人。'
-              : '提醒及变更确认接收人通过通知设置维护。'"
-            type="info"
-            :closable="false"
-            show-icon
-          />
           <el-button v-if="canUpdate && loaded" @click="reminderConfigDialog?.open()">
             通知设置
           </el-button>

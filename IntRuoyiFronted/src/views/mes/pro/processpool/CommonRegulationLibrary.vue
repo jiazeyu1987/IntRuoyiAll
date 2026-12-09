@@ -3,7 +3,6 @@
     <div class="common-library__toolbar">
       <div>
         <h2>已发布通用规程</h2>
-        <p>查看通过简易通用解析发布的规程及历史版本，未加入规程套的规程也会显示。</p>
       </div>
       <div class="common-library__actions">
         <el-button
@@ -314,10 +313,6 @@ onActivated(loadVersions)
 .common-library__toolbar h2 {
   margin: 0 0 8px;
   font-size: 20px;
-}
-.common-library__toolbar p {
-  margin: 0;
-  color: var(--el-text-color-secondary);
 }
 .common-library__search {
   width: 280px;
