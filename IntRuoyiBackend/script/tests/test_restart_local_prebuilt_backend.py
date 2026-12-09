@@ -119,6 +119,10 @@ function Start-Process {
         parserErrors = $childErrors.Count
         jar = @($jarArgument | ForEach-Object { $_.Value })
         javaArray = $child.Contains('& java @backendArgs')
+        matrixSecretArgument = $child.Contains('DCC_APPROVAL_MATRIX_BASELINE_TOKEN_SIGNING_SECRET')
+        matrixCliSecret = $child.Contains('--dcc.approval-matrix.baseline-token.signing-secret=')
+        matrixEnvironmentAssignment = $child.Contains('DCC_APPROVAL_MATRIX_BASELINE_TOKEN_SIGNING_SECRET = [Text.Encoding]::UTF8.GetString')
+        configFileArgument = $child.Contains('--spring.config.additional-location=')
         port = $child.Contains('--server.port=48081')
         configPresent = $child.Contains("`$env:DCC_ONLYOFFICE_BASE_URL = 'http://fixture-onlyoffice'") -and
             $child.Contains("`$env:DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL = 'http://fixture-files'") -and
@@ -136,6 +140,15 @@ $OnlyOfficeBaseUrl = 'http://fixture-onlyoffice'
 $OnlyOfficePublicFileBaseUrl = 'http://fixture-files'
 $DccSignatureEvidenceHmacSecret = 'fixture-secret'
 $DccSignatureEvidenceKeyVersion = 'fixture-v1'
+$DccApprovalMatrixBaselineSigningSecret = if ($null -ne $inputData.matrixSecret) { [string]$inputData.matrixSecret } else { '' }
+$DccApprovalMatrixBaselineSigningSecretFile = Join-Path $RepoRoot 'matrix.dpapi'
+if ($inputData.existingSecretFile) { Set-Content -LiteralPath $DccApprovalMatrixBaselineSigningSecretFile -Value '!' }
+$env:DCC_APPROVAL_MATRIX_BASELINE_TOKEN_SIGNING_SECRET = $DccApprovalMatrixBaselineSigningSecret
+$DccConfigurationFile = ''
+if ($inputData.matrixFile) {
+    $DccConfigurationFile = Join-Path $RepoRoot 'matrix.properties'
+    [IO.File]::WriteAllText($DccConfigurationFile, 'dcc.approval-matrix.baseline-token.signing-secret=fixture-explicit-file-key-at-least-32-bytes')
+}
 if ($inputData.missingConfig) { Set-Variable -Name $inputData.missingConfig -Value ' ' }
 $PrebuiltBackendJar = [string]$inputData.jar
 $PrebuiltBackendSha256 = [string]$inputData.sha
@@ -146,18 +159,19 @@ try { Start-Backend } catch { $errorMessage = $_.Exception.Message }
     error = $errorMessage
     events = @($script:events)
     launch = $script:launch
+    matrixSecretFileContents = if (Test-Path -LiteralPath $DccApprovalMatrixBaselineSigningSecretFile) { Get-Content -LiteralPath $DccApprovalMatrixBaselineSigningSecretFile -Raw } else { $null }
     mavenArgs = $script:mavenArgs
     parameters = @($ast.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
 } | ConvertTo-Json -Depth 5 -Compress
 """
 
 
-def invoke_launcher(tmp_path, *, jar="valid", sha="valid", defect=None, **options):
+def invoke_launcher(tmp_path, *, jar="valid", sha="valid", defect=None, workspace=None, **options):
     assert POWERSHELL, "PowerShell is required for launcher behavior tests"
     fixture = tmp_path / "isolated build [verified].jar"
     digest = write_jar(fixture, defect=defect)
-    workspace = tmp_path / "selected runtime workspace"
-    (workspace / "yudao-server/target").mkdir(parents=True)
+    workspace = workspace or tmp_path / "selected runtime workspace"
+    (workspace / "yudao-server/target").mkdir(parents=True, exist_ok=True)
     (workspace / "yudao-server/pom.xml").write_text("<project/>", encoding="utf-8")
     if jar == "valid":
         jar = str(fixture)
@@ -232,6 +246,30 @@ def test_normal_build_finishes_and_copies_before_stop(tmp_path):
     assert result["mavenArgs"] == ["-pl", "yudao-server", "-am", "-DskipTests", "package"]
     assert result["events"].index("build") < result["events"].index("copy") < result["events"].index("stop-owned")
     assert next((workspace / "runtime").glob("*.jar")).read_bytes() == fixture.read_bytes()
+
+
+@pytest.mark.parametrize('secret', ['short'])
+def test_short_matrix_key_keeps_running_backend(tmp_path, secret):
+    result, _, _ = invoke_launcher(tmp_path, matrixSecret=secret)
+    assert result['error'] and 'DCC_APPROVAL_MATRIX_BASELINE_TOKEN_SIGNING_SECRET' in result['error']
+    assert_not_stopped(result)
+    assert 'schema-stub' not in result['events']
+
+
+def test_generated_matrix_key_is_persisted_encrypted_and_decrypted_in_child(tmp_path):
+    first, _, workspace = invoke_launcher(tmp_path)
+    second, _, _ = invoke_launcher(tmp_path, workspace=workspace)
+    assert first['error'] is None, first['error']
+    assert second['error'] is None, second['error']
+    assert first['launch']['matrixSecretArgument'] and first['launch']['matrixEnvironmentAssignment']
+    assert not first['launch']['matrixCliSecret']
+    assert first['matrixSecretFileContents'] == second['matrixSecretFileContents']
+
+
+def test_missing_matrix_secret_file_fails_without_regeneration_or_fallback(tmp_path):
+    result, _, _ = invoke_launcher(tmp_path, existingSecretFile='not-dpapi-ciphertext')
+    assert result['error']
+    assert_not_stopped(result)
 
 
 @pytest.mark.parametrize('missing', ['missingTenantColumns', 'missingMigrationTable', 'missingMigrationReceipt'])

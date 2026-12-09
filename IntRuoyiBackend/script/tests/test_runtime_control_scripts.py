@@ -83,6 +83,19 @@ def test_local_restart_script_is_component_scoped_and_fail_fast():
     assert "`$env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION = '$DccSignatureEvidenceKeyVersion'" in script
 
 
+def test_local_restart_requires_dedicated_approval_matrix_signing_secret():
+    script = read_script("restart-int-ruoyi-local.ps1")
+
+    assert "$DccApprovalMatrixBaselineSigningSecret = $env:DCC_APPROVAL_MATRIX_BASELINE_TOKEN_SIGNING_SECRET" in script
+    assert "DCC_APPROVAL_MATRIX_BASELINE_TOKEN_SIGNING_SECRET must contain at least 32 UTF-8 bytes" in script
+    assert "RandomNumberGenerator]::Create()" in script
+    assert "ProtectedData]::Protect" in script
+    assert "DataProtectionScope]::CurrentUser" in script
+    backend_block = script[script.index("function Start-Backend"):script.index("function Start-Website")]
+    assert "ProtectedData]::Unprotect" in backend_block
+    assert "--dcc.approval-matrix.baseline-token.signing-secret=" not in backend_block
+
+
 def test_local_restart_applies_profile_page_schema_dependencies_before_backend_start():
     script = read_script("restart-int-ruoyi-local.ps1")
 
@@ -180,7 +193,7 @@ def test_local_restart_backend_defaults_to_tokenless_codex_runner_mode():
 
     assert "$CodexTestRunnerTokenFile" not in script
     assert "function Initialize-CodexTestRunnerToken" not in script
-    assert "[Security.Cryptography.RandomNumberGenerator]::Create()" not in script
+    assert "$env:CODEX_TEST_RUNNER_TOKEN =" not in script
     assert "Codex Runner token file is empty" not in script
 
     backend_block = script[script.index("function Start-Backend"):script.index("function Start-Website")]

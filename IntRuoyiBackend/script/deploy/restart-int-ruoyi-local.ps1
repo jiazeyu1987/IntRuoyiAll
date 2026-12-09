@@ -32,6 +32,8 @@ $OnlyOfficeBaseUrl = 'http://127.0.0.1:8080'
 $OnlyOfficePublicFileBaseUrl = "http://host.docker.internal:$BackendPort"
 $DccSignatureEvidenceHmacSecret = 'CODEX-DCC-E2E-HMAC-SECRET-20260526'
 $DccSignatureEvidenceKeyVersion = 'dcc-hmac-v1'
+$DccApprovalMatrixBaselineSigningSecret = $env:DCC_APPROVAL_MATRIX_BASELINE_TOKEN_SIGNING_SECRET
+$DccApprovalMatrixBaselineSigningSecretFile = Join-Path $env:LOCALAPPDATA 'IntRuoyi\dcc-approval-matrix-signing-secret.dpapi'
 $ShowroomWebsiteReadbackOrigin = 'http://127.0.0.1:4173'
 $ShowroomReadbackProbeSiteKey = 'yingtai-showroom'
 $ShowroomReadbackProbeStage = 'TEST'
@@ -1629,6 +1631,33 @@ function Assert-BackendLaunchConfiguration {
             Fail "Missing required backend launch configuration: $name"
         }
     }
+    if ([string]::IsNullOrWhiteSpace($DccApprovalMatrixBaselineSigningSecret)) {
+        if (-not (Test-Path -LiteralPath $DccApprovalMatrixBaselineSigningSecretFile -PathType Leaf)) {
+            $bytes = [byte[]]::new(32)
+            $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+            try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+            $secret = [Convert]::ToBase64String($bytes)
+            $secretDir = Split-Path -Parent $DccApprovalMatrixBaselineSigningSecretFile
+            New-Item -ItemType Directory -Force -Path $secretDir | Out-Null
+            Add-Type -AssemblyName System.Security
+            $protected = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($secret), $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
+            [Convert]::ToBase64String($protected) | Set-Content -LiteralPath $DccApprovalMatrixBaselineSigningSecretFile -Encoding ascii
+        }
+        $script:DccApprovalMatrixBaselineSigningSecretCiphertext = (Get-Content -LiteralPath $DccApprovalMatrixBaselineSigningSecretFile -Raw -ErrorAction Stop).Trim()
+        Add-Type -AssemblyName System.Security
+        $protected = [Convert]::FromBase64String($script:DccApprovalMatrixBaselineSigningSecretCiphertext)
+        $plain = [Security.Cryptography.ProtectedData]::Unprotect($protected, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
+        try {
+            if ([Text.Encoding]::UTF8.GetByteCount([Text.Encoding]::UTF8.GetString($plain)) -lt 32) {
+                Fail 'Stored DCC approval matrix signing key must contain at least 32 UTF-8 bytes'
+            }
+        } finally { [Array]::Clear($plain, 0, $plain.Length) }
+    } else {
+        $script:DccApprovalMatrixBaselineSigningSecretCiphertext = $null
+    }
+    if (-not [string]::IsNullOrWhiteSpace($DccApprovalMatrixBaselineSigningSecret) -and [Text.Encoding]::UTF8.GetByteCount($DccApprovalMatrixBaselineSigningSecret) -lt 32) {
+        Fail 'DCC_APPROVAL_MATRIX_BASELINE_TOKEN_SIGNING_SECRET must contain at least 32 UTF-8 bytes'
+    }
 }
 
 function Start-Backend {
@@ -1696,6 +1725,7 @@ function Start-Backend {
 `$env:DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL = '$OnlyOfficePublicFileBaseUrl'
 `$env:DCC_SIGNATURE_EVIDENCE_HMAC_SECRET = '$DccSignatureEvidenceHmacSecret'
 `$env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION = '$DccSignatureEvidenceKeyVersion'
+$(if ($script:DccApprovalMatrixBaselineSigningSecretCiphertext) { "Add-Type -AssemblyName System.Security; `$protected = [Convert]::FromBase64String('$script:DccApprovalMatrixBaselineSigningSecretCiphertext'); `$plain = [Security.Cryptography.ProtectedData]::Unprotect(`$protected, `$null, [Security.Cryptography.DataProtectionScope]::CurrentUser); `$env:DCC_APPROVAL_MATRIX_BASELINE_TOKEN_SIGNING_SECRET = [Text.Encoding]::UTF8.GetString(`$plain); [Array]::Clear(`$plain, 0, `$plain.Length)" })
 Remove-Item -Path 'Env:\CODEX_TEST_RUNNER_TOKEN' -ErrorAction SilentlyContinue
 `$backendArgs = @(
   "-jar"

@@ -203,7 +203,40 @@ export default ({command, mode}: ConfigEnv): UserConfig => {
         define: {
             'import.meta.env.VITE_BASE_URL': JSON.stringify(runtimeBaseUrl),
         },
-        plugins: createVitePlugins(isBuild),
+        plugins: [
+          {
+            name: 'dcc-office-navigation-cors',
+            configureServer(server) {
+              server.middlewares.use((req, res, next) => {
+                if (req.url?.split('?')[0] !== `${server.config.base}dcc-office-navigation/config.json`
+                    || (req.method !== 'GET' && req.method !== 'HEAD')) {
+                  next()
+                  return
+                }
+                try {
+                  const origin = req.headers.origin ? new URL(req.headers.origin) : null
+                  const host = req.headers.host ? new URL(`http://${req.headers.host}`) : null
+                  if (origin && host && ['http:', 'https:'].includes(origin.protocol)
+                      && origin.hostname === host.hostname && origin.port === '8080') {
+                    res.setHeader('Access-Control-Allow-Origin', origin.origin)
+                    res.setHeader('Vary', 'Origin')
+                  }
+                } catch {
+                  res.statusCode = 400
+                  res.end('Invalid Office navigation request origin')
+                  return
+                }
+                const body = fs.readFileSync(pathResolve('public/dcc-office-navigation/config.json'))
+                res.statusCode = 200
+                res.setHeader('Content-Type', 'application/json')
+                res.setHeader('Content-Length', body.length)
+                res.setHeader('Cache-Control', 'no-store')
+                res.end(req.method === 'HEAD' ? undefined : body)
+              })
+            }
+          },
+          ...createVitePlugins(isBuild)
+        ],
         css: {
             preprocessorOptions: {
                 scss: {
