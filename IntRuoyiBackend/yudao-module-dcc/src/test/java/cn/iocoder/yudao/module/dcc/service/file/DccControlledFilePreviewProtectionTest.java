@@ -23,6 +23,7 @@ import cn.iocoder.yudao.module.dcc.service.preview.DccPreviewAccessRequest;
 import cn.iocoder.yudao.module.dcc.service.preview.DccPreviewAccessResult;
 import cn.iocoder.yudao.module.dcc.service.token.DccViewerTokenExpectedContext;
 import cn.iocoder.yudao.module.dcc.service.token.DccViewerTokenPayload;
+import cn.iocoder.yudao.module.dcc.service.token.DccPreviewSourceIdentity;
 import cn.iocoder.yudao.module.dcc.service.token.DccViewerTokenService;
 import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
@@ -113,6 +114,12 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
     private PermissionApi permissionApi;
     @Mock
     private DccControlledFileAssignmentScopeService assignmentScopeService;
+    @Mock
+    private cn.iocoder.yudao.module.system.api.user.AdminUserApi adminUserApi;
+    @Mock
+    private cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService projectAccessService;
+    @Mock
+    private DccProjectReferenceReadAccess projectReferenceReadAccess;
 
     @InjectMocks
     private DccControlledFileQueryServiceImpl queryService;
@@ -120,6 +127,22 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
     @BeforeEach
     void setUpViewMatrixAccessDefault() {
         TenantContextHolder.setTenantId(TENANT_ID);
+        var login = new cn.iocoder.yudao.framework.security.core.LoginUser();
+        login.setId(USER_ID); login.setTenantId(TENANT_ID); login.setUserType(2);
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(login, null, java.util.List.of()));
+        var user = new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO();
+        user.setId(USER_ID); user.setTenantId(TENANT_ID); user.setStatus(0);
+        when(adminUserApi.getUser(USER_ID)).thenReturn(user);
+        when(projectAccessService.listReadableProjectIds(USER_ID)).thenReturn(java.util.List.of(30L));
+        var guard = new DccControlledFileDetailAuthorizationGuard();
+        org.springframework.test.util.ReflectionTestUtils.setField(guard, "adminUserApi", adminUserApi);
+        org.springframework.test.util.ReflectionTestUtils.setField(guard, "projectAccessService", projectAccessService);
+        org.springframework.test.util.ReflectionTestUtils.setField(guard, "projectReferenceReadAccess", projectReferenceReadAccess);
+        org.springframework.test.util.ReflectionTestUtils.setField(guard, "assignmentScopeService", assignmentScopeService);
+        org.springframework.test.util.ReflectionTestUtils.setField(guard, "permissionSupport", permissionSupport);
+        org.springframework.test.util.ReflectionTestUtils.setField(guard, "viewMatrixAccessService", viewMatrixAccessService);
+        org.springframework.test.util.ReflectionTestUtils.setField(queryService, "detailAuthorizationGuard", guard);
         lenient().when(assignmentScopeService.isWithinAssignedFileScope(USER_ID, FILE_ID)).thenReturn(true);
         lenient().when(viewMatrixAccessService.canAccessCurrentViewMatrix(any(), any(DccControlledFileDO.class)))
                 .thenReturn(true);
@@ -132,6 +155,16 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
     @AfterEach
     void clearTenantContext() {
         TenantContextHolder.clear();
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void readPreviewFile_deniesUnassignedActorBeforeTokenAndStorageRead() {
+        stubReadableFile();
+        when(assignmentScopeService.isWithinAssignedFileScope(USER_ID, FILE_ID)).thenReturn(false);
+        assertServiceException(() -> readPreview(),
+                cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED);
+        verifyNoInteractions(viewerTokenService, fileService);
     }
 
     @Test
@@ -139,7 +172,7 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
         TenantContextHolder.setTenantId(TENANT_ID);
         stubReadableFile();
         stubBinaryFile();
-        when(previewAccessService.prepareAccess(any(DccPreviewAccessRequest.class)))
+        when(previewAccessService.prepareSourceBoundAccess(any(DccPreviewAccessRequest.class), any(DccPreviewSourceIdentity.class)))
                 .thenReturn(previewAccessResult());
         when(watermarkService.build(USER_ID, "preview", "spec.pdf"))
                 .thenReturn(DccControlledPreviewWatermarkRespVO.builder().purpose("preview").build());
@@ -159,13 +192,14 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
 
     @Test
     void readPreviewFile_missingViewerTokenOrContextFields_failsClosedBeforeStorageRead() throws Exception {
+        stubReadableFile();
         assertInvalidContext(null, ACCESS_EVENT_CODE, WATERMARK_TRACE_CODE, VIEWER_TOKEN_ID, VIEWER_TOKEN_NONCE);
         assertInvalidContext(VIEWER_TOKEN, null, WATERMARK_TRACE_CODE, VIEWER_TOKEN_ID, VIEWER_TOKEN_NONCE);
         assertInvalidContext(VIEWER_TOKEN, ACCESS_EVENT_CODE, null, VIEWER_TOKEN_ID, VIEWER_TOKEN_NONCE);
         assertInvalidContext(VIEWER_TOKEN, ACCESS_EVENT_CODE, WATERMARK_TRACE_CODE, null, VIEWER_TOKEN_NONCE);
         assertInvalidContext(VIEWER_TOKEN, ACCESS_EVENT_CODE, WATERMARK_TRACE_CODE, VIEWER_TOKEN_ID, null);
 
-        verifyNoInteractions(controlledFileMapper, accessEventMapper, watermarkTraceMapper, viewerTokenService,
+        verifyNoInteractions(accessEventMapper, watermarkTraceMapper, viewerTokenService,
                 fileMapper, fileService);
     }
 
@@ -232,7 +266,7 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
         stubBinaryFile();
         when(accessEventMapper.selectOne(any())).thenReturn(accessEvent());
         when(watermarkTraceMapper.selectOne(any())).thenReturn(watermarkTrace());
-        when(viewerTokenService.verify(eq(VIEWER_TOKEN), any(DccViewerTokenExpectedContext.class)))
+        when(viewerTokenService.verifySourceBound(eq(VIEWER_TOKEN), any(DccViewerTokenExpectedContext.class), any(DccPreviewSourceIdentity.class)))
                 .thenReturn(DccViewerTokenPayload.builder().tokenId(VIEWER_TOKEN_ID).nonce(VIEWER_TOKEN_NONCE).build());
         when(fileService.getFileContent(1L, "dcc/published/spec.pdf")).thenReturn("pdf".getBytes());
         when(watermarkService.build(USER_ID, "preview", "spec.pdf"))
@@ -244,14 +278,15 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
         assertArrayEquals("pdf".getBytes(), result.bytes());
         ArgumentCaptor<DccViewerTokenExpectedContext> contextCaptor =
                 ArgumentCaptor.forClass(DccViewerTokenExpectedContext.class);
-        verify(viewerTokenService).verify(eq(VIEWER_TOKEN), contextCaptor.capture());
+        verify(viewerTokenService).verifySourceBound(eq(VIEWER_TOKEN), contextCaptor.capture(),
+                eq(new DccPreviewSourceIdentity(PUBLISHED_FILE_ID, 1L, "dcc/published/spec.pdf", "spec.pdf", "application/pdf", 3L)));
         DccViewerTokenExpectedContext expectedContext = contextCaptor.getValue();
         assertEquals(TENANT_ID, expectedContext.tenantId());
         assertEquals(USER_ID, expectedContext.userId());
         assertEquals(FILE_ID, expectedContext.fileId());
         assertEquals(VERSION_NO, expectedContext.versionId());
         assertEquals(ACCESS_EVENT_ID, expectedContext.accessEventId());
-        assertEquals("CONTROLLED_PREVIEW", expectedContext.purpose());
+        assertEquals(bodyReadPurpose(), expectedContext.purpose());
         assertEquals(900L, expectedContext.ttlSeconds());
         assertEquals(VIEWER_TOKEN_ID, expectedContext.tokenId());
         assertEquals(VIEWER_TOKEN_NONCE, expectedContext.nonce());
@@ -259,7 +294,7 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
         InOrder inOrder = inOrder(accessEventMapper, watermarkTraceMapper, viewerTokenService, fileService);
         inOrder.verify(accessEventMapper).selectOne(any());
         inOrder.verify(watermarkTraceMapper).selectOne(any());
-        inOrder.verify(viewerTokenService).verify(eq(VIEWER_TOKEN), any(DccViewerTokenExpectedContext.class));
+        inOrder.verify(viewerTokenService).verifySourceBound(eq(VIEWER_TOKEN), any(DccViewerTokenExpectedContext.class), any(DccPreviewSourceIdentity.class));
         inOrder.verify(fileService).getFileContent(1L, "dcc/published/spec.pdf");
     }
 
@@ -291,11 +326,12 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
     }
 
     private void assertTokenError(ErrorCode errorCode) {
+        stubBinaryFile();
         TenantContextHolder.setTenantId(TENANT_ID);
         stubReadableFile();
         when(accessEventMapper.selectOne(any())).thenReturn(accessEvent());
         when(watermarkTraceMapper.selectOne(any())).thenReturn(watermarkTrace());
-        when(viewerTokenService.verify(eq(VIEWER_TOKEN), any(DccViewerTokenExpectedContext.class)))
+        when(viewerTokenService.verifySourceBound(eq(VIEWER_TOKEN), any(DccViewerTokenExpectedContext.class), any(DccPreviewSourceIdentity.class)))
                 .thenThrow(exception(errorCode));
 
         assertServiceException(() -> readPreview(), errorCode);
@@ -304,6 +340,9 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
     private void stubReadableFile() {
         DccControlledFileDO file = DccControlledFileDO.builder()
                 .id(FILE_ID)
+                .tenantId(TENANT_ID)
+                .dccProjectCodeId(30L)
+                .activatedTime(LocalDateTime.of(2026, 5, 28, 8, 0))
                 .categoryId(10L)
                 .directoryId(20L)
                 .publishedFileId(PUBLISHED_FILE_ID)
@@ -322,6 +361,7 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
                 .path("dcc/published/spec.pdf")
                 .name("spec.pdf")
                 .type("application/pdf")
+                .size(3L)
                 .build());
     }
 
@@ -351,12 +391,13 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
     private DccControlledFileAccessEventDO.DccControlledFileAccessEventDOBuilder accessEventBuilder() {
         return DccControlledFileAccessEventDO.builder()
                 .id(ACCESS_EVENT_ID)
+                .tenantId(TENANT_ID)
                 .accessEventCode(ACCESS_EVENT_CODE)
                 .controlledFileId(FILE_ID)
                 .fileVersionNo(VERSION_NO)
                 .userId(USER_ID)
                 .accessType("PREVIEW")
-                .purpose("CONTROLLED_PREVIEW")
+                .purpose(bodyReadPurpose())
                 .result("SUCCESS");
     }
 
@@ -373,6 +414,10 @@ class DccControlledFilePreviewProtectionTest extends BaseMockitoUnitTest {
                 .controlledFileId(FILE_ID)
                 .fileVersionNo(VERSION_NO)
                 .userId(USER_ID);
+    }
+
+    private String bodyReadPurpose() {
+        return DccControlledFileBodyReadContext.daily(FILE_ID).purpose();
     }
 
     private Object findProperty(Object target, String propertyName) {
