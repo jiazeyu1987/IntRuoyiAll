@@ -47,7 +47,7 @@
           <div v-if="event.linkedRevisionControlledFileId">关联版本记录身份：{{ event.linkedRevisionControlledFileId }}</div>
         </details>
         <div v-if="event.errorSummary" class="publication-timeline__error" role="alert">
-          错误摘要：{{ event.errorSummary }}
+          错误摘要：{{ toChineseErrorMessage(event.errorSummary) }}
         </div>
       </div>
     </li>
@@ -55,6 +55,7 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import type { DccPublicationTimelineEventVO } from '@/api/dcc/controlledFile/publicationFollowup'
 import { formatDateTimeValue } from '@/utils/formatTime'
 

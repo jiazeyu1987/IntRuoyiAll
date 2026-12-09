@@ -17,7 +17,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class MesProScheduleOrderMapperTest {
+class MesProScheduleOrderMapperTest extends cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest {
+    @jakarta.annotation.Resource
+    private MesProScheduleOrderMapper scheduleOrderMapper;
 
     @Test
     void scheduleOrderMapper_shouldExposeRouteAndProgressQueryContract() throws NoSuchMethodException {
@@ -68,4 +70,23 @@ class MesProScheduleOrderMapperTest {
         assertNotNull(selectByOrderDate);
         assertNotNull(selectByProcessDates);
     }
-}
+    @Test
+    void sourceScopePageExecutesSqlAndReturnsOnlyResolvedOrders() {
+        var ids = new java.util.ArrayList<Long>();
+        for (int i = 0; i < 3; i++) {
+            var row = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO();
+            row.setCode("SOURCE-SCOPE-" + i);
+            row.setRemovedFromSchedule(false);
+            row.setStatus(1);
+            scheduleOrderMapper.insert(row);
+            ids.add(row.getId());
+        }
+        var req = new cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderPageReqVO();
+        req.setPageNo(1); req.setPageSize(10);
+        req.setResolvedSourceScheduleOrderIds(java.util.List.of(ids.get(0), ids.get(2)));
+        var result = scheduleOrderMapper.selectPage(req);
+        assertEquals(2L, result.getTotal());
+        assertEquals(java.util.Set.of(ids.get(0), ids.get(2)), result.getList().stream()
+                .map(cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO::getId)
+                .collect(java.util.stream.Collectors.toSet()));
+    }}

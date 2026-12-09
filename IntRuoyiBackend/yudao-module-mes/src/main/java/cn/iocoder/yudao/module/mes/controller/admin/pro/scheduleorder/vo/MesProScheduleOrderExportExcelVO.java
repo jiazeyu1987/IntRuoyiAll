@@ -12,6 +12,9 @@ import java.time.LocalDateTime;
 @Builder
 public class MesProScheduleOrderExportExcelVO {
 
+    @ExcelProperty("排产号")
+    private String code;
+
     @ExcelProperty("生产工单号")
     private String erpWorkOrderCode;
 
@@ -53,6 +56,7 @@ public class MesProScheduleOrderExportExcelVO {
 
     public static MesProScheduleOrderExportExcelVO from(MesProScheduleOrderRespVO row) {
         return MesProScheduleOrderExportExcelVO.builder()
+                .code(row.getCode())
                 .erpWorkOrderCode(row.getErpWorkOrderCode())
                 .productCode(row.getProductCode())
                 .productName(row.getProductName())
@@ -72,7 +76,7 @@ public class MesProScheduleOrderExportExcelVO {
     private static String buildQuantityProgress(MesProScheduleOrderRespVO row) {
         BigDecimal totalQuantity = row.getTotalQuantity() != null ? row.getTotalQuantity() : row.getQuantity();
         BigDecimal progressPercent = row.getProgressPercent() != null ? row.getProgressPercent() : BigDecimal.ZERO;
-        return String.format("总量 %s / %s%%", formatDecimal(totalQuantity), formatDecimal(progressPercent));
+        return String.format("工序累计量 %s / %s%%", formatDecimal(totalQuantity), formatDecimal(progressPercent));
     }
 
     private static String buildCurrentProcess(MesProScheduleOrderRespVO row) {

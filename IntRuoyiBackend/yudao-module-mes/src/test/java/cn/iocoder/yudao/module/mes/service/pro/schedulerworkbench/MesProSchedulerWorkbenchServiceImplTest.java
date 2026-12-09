@@ -22,6 +22,10 @@ import cn.iocoder.yudao.module.mes.service.pro.schedule.MesProScheduleCalendarSe
 import cn.iocoder.yudao.module.mes.service.pro.scheduleorder.MesProScheduleOrderService;
 import io.swagger.v3.oas.annotations.media.Schema;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.schedule.MesProScheduleCalendarRuleDO;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.InOrder;
@@ -41,11 +45,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 
 @ExtendWith(MockitoExtension.class)
@@ -76,6 +82,18 @@ class MesProSchedulerWorkbenchServiceImplTest {
     private MesProSchedulerWorkbenchRuntimeStatusService runtimeStatusService;
     @Mock
     private MesProScheduleOrderService scheduleOrderService;
+
+    @BeforeEach
+    void setUpCalendarRule() {
+        TenantContextHolder.setTenantId(1L);
+        lenient().when(scheduleCalendarRuleMapper.selectByTenantId(1L))
+                .thenReturn(MesProScheduleCalendarRuleDO.builder().id(10L).build());
+    }
+
+    @AfterEach
+    void clearTenant() {
+        TenantContextHolder.clear();
+    }
 
     @Test
     void getSummary_shouldAggregateTodayStatsAndFixedSchedulerSteps() {
@@ -155,7 +173,7 @@ class MesProSchedulerWorkbenchServiceImplTest {
                 summary.getTodayActionSuggestion());
         assertTrue(summary.getTodayActionSuggestion().contains("预览/发布前检查结果"),
                 "今日建议必须提醒工作台摘要风险不等同于本次排产最终阻断。");
-        assertEquals("报工偏差按最近一次成功排产的工单实际报工数量与排产数量计算；不再混入历史排产或其它未参与本次排产的工单。",
+        assertEquals("报工偏差按最近一次成功排产中已排产、生产中工单的工序累计报工量与工序累计计划量计算；无启用工序时计划量沿用订单数量，不混入历史或未参与本次排产的工单。",
                 summary.getCurrentScheduleScopeText());
         assertEquals("全局队列治理风险：资源未配置 2 项、维修设备 1 台、今日物料短缺 4 项；用于治理排队，不等同于本次发布阻断。",
                 summary.getGlobalRiskScopeText());
@@ -268,6 +286,46 @@ class MesProSchedulerWorkbenchServiceImplTest {
     }
 
     @Test
+    void manualReplanSettings_shouldInitializeHistoricalConfigAndRoundTripSavedValues() {
+        ConfigDO config = new ConfigDO();
+        config.setId(9001L);
+        config.setValue("{}");
+        when(configService.getConfigByKey("mes.scheduler-workbench.policy-settings")).thenReturn(config);
+        MesProSchedulerWorkbenchPolicySettingsRespVO initial = service.getPolicySettings();
+        assertEquals(1, initial.getManualReplanStartOffsetDays());
+        assertEquals("PLANNED", initial.getManualReplanRuntimeCapacityBasis());
+        assertEquals(true, initial.getManualReplanPreserveManualTasks());
+        assertEquals("", initial.getManualReplanReason());
+        initial.setManualReplanStartOffsetDays(0);
+        initial.setManualReplanRuntimeCapacityBasis("ACTUAL");
+        initial.setManualReplanPreserveManualTasks(false);
+        initial.setManualReplanReason("  按当前产能重排  ");
+        service.savePolicySettings(initial);
+        org.mockito.ArgumentCaptor<ConfigSaveReqVO> persisted = org.mockito.ArgumentCaptor.forClass(ConfigSaveReqVO.class);
+        verify(configService).updateConfig(persisted.capture());
+        config.setValue(persisted.getValue().getValue());
+        MesProSchedulerWorkbenchPolicySettingsRespVO loaded = service.getPolicySettings();
+        assertEquals(0, loaded.getManualReplanStartOffsetDays());
+        assertEquals("ACTUAL", loaded.getManualReplanRuntimeCapacityBasis());
+        assertEquals(false, loaded.getManualReplanPreserveManualTasks());
+        assertEquals("按当前产能重排", loaded.getManualReplanReason());
+        assertEquals(true, loaded.getProtectLockedTasks());
+    }
+
+    @Test
+    void manualReplanSettings_shouldRejectInvalidSavedSettings() {
+        for (String invalid : List.of(
+                "{\"manualReplanStartOffsetDays\":-1}",
+                "{\"manualReplanRuntimeCapacityBasis\":\"UNKNOWN\"}",
+                "{\"manualReplanRuntimeCapacityBasis\":\"\"}")) {
+            ConfigDO config = new ConfigDO();
+            config.setValue(invalid);
+            when(configService.getConfigByKey("mes.scheduler-workbench.policy-settings")).thenReturn(config);
+            assertThrows(ServiceException.class, () -> service.getPolicySettings());
+        }
+    }
+
+    @Test
     void getPolicySettings_shouldReturnCurrentDefaultPolicyWhenConfigMissing() {
         when(configService.getConfigByKey("mes.scheduler-workbench.policy-settings")).thenReturn(null);
 
@@ -280,15 +338,60 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals(true, settings.getProtectCompletedTasks());
         assertEquals(true, settings.getProtectLockedTasks());
         assertEquals(true, settings.getDefaultScheduleUseEnabled());
-        assertEquals("RESOURCE_CALCULATED", settings.getDefaultScheduleCapacityMode());
-        assertEquals(null, settings.getDefaultFiniteHourlyCapacity());
-        assertEquals(false, settings.getDefaultNightShiftEnabled());
+        assertEquals("MANUAL_OVERRIDE", settings.getDefaultScheduleCapacityMode());
+        assertEquals(new BigDecimal("30"), settings.getDefaultFiniteHourlyCapacity());
+        assertEquals(true, settings.getDefaultNightShiftEnabled());
         assertEquals(5, settings.getDefaultWorkerQuantity());
         assertEquals(new BigDecimal("30"), settings.getDefaultWorkerSingleHourlyCapacity());
         assertEquals("人效h仅影响资源计算模式且产能来源为人工的工序；设备产能、手工覆盖和无限公式不受影响。人数仅作为新配置默认值，不强制重算现有工位。",
                 settings.getWorkerCapacityApplicabilityText());
         assertEquals(null, settings.getDefaultInfiniteDurationQuantityFactorHours());
         assertEquals(null, settings.getDefaultInfiniteDurationBaseHours());
+    }
+
+    @Test
+    void getPolicySettings_shouldEnableSchedulingAndNightShiftForHistoricalDisabledDefaults() {
+        ConfigDO config = new ConfigDO();
+        config.setValue("{\"defaultScheduleUseEnabled\":false,\"defaultNightShiftEnabled\":false}");
+        when(configService.getConfigByKey("mes.scheduler-workbench.policy-settings")).thenReturn(config);
+
+        MesProSchedulerWorkbenchPolicySettingsRespVO settings = service.getPolicySettings();
+
+        assertTrue(settings.getDefaultScheduleUseEnabled());
+        assertTrue(settings.getDefaultNightShiftEnabled());
+    }
+
+    @Test
+    void savePolicySettings_shouldPersistEnabledDefaultsAndSupplyHiddenModeParameters() {
+        when(configService.getConfigByKey("mes.scheduler-workbench.policy-settings")).thenReturn(null);
+        for (String mode : List.of("RESOURCE_CALCULATED", "MANUAL_OVERRIDE", "INFINITE_FORMULA")) {
+            MesProSchedulerWorkbenchPolicySettingsRespVO saved = service.savePolicySettings(policySettings(
+                    "02:00", "02:00", "PROMISE_DATE", true, true, true,
+                    false, mode, null, null, null, false, null, null));
+
+            assertTrue(saved.getDefaultScheduleUseEnabled());
+            assertTrue(saved.getDefaultNightShiftEnabled());
+            assertEquals(5, saved.getDefaultWorkerQuantity());
+            assertEquals(new BigDecimal("30"), saved.getDefaultWorkerSingleHourlyCapacity());
+            assertEquals("MANUAL_OVERRIDE", saved.getDefaultScheduleCapacityMode());
+            assertEquals(new BigDecimal("30"), saved.getDefaultFiniteHourlyCapacity());
+            assertEquals(null, saved.getDefaultInfiniteDurationQuantityFactorHours());
+            assertEquals(null, saved.getDefaultInfiniteDurationBaseHours());
+        }
+        verify(configService, org.mockito.Mockito.times(3)).createConfig(argThat((ConfigSaveReqVO config) ->
+                config.getValue().contains("\"defaultScheduleUseEnabled\":true")
+                        && config.getValue().contains("\"defaultNightShiftEnabled\":true")));
+    }
+
+    @Test
+    void savePolicySettings_shouldRejectMissingCalendarRuleBeforePersistence() {
+        when(scheduleCalendarRuleMapper.selectByTenantId(1L)).thenReturn(null);
+
+        assertThrows(IllegalStateException.class, () -> service.savePolicySettings(policySettings(
+                "02:00", "02:00", "PROMISE_DATE", true, true, true,
+                false, "RESOURCE_CALCULATED", null, null, null, false, null, null)));
+
+        verifyNoInteractions(configService, workstationMapper, runtimeStatusService);
     }
 
     @Test
@@ -314,6 +417,15 @@ class MesProSchedulerWorkbenchServiceImplTest {
                 false, 6, new BigDecimal("28.5"));
 
         MesProSchedulerWorkbenchPolicySettingsRespVO saved = service.savePolicySettings(reqVO);
+
+        org.mockito.ArgumentCaptor<ConfigSaveReqVO> configCaptor =
+                org.mockito.ArgumentCaptor.forClass(ConfigSaveReqVO.class);
+        verify(configService).createConfig(configCaptor.capture());
+        assertTrue(configCaptor.getValue().getValue().length() > 500);
+        try (var factory = jakarta.validation.Validation.buildDefaultValidatorFactory()) {
+            assertTrue(factory.getValidator().validate(configCaptor.getValue()).isEmpty(),
+                    "完整策略 JSON 应满足真实配置请求校验");
+        }
 
         assertEquals("01:30", saved.getErpWorkOrderSyncTime());
         assertEquals("03:15", saved.getNightlyReplanTime());
@@ -436,9 +548,9 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals("02:00", settings.getErpWorkOrderSyncTime());
         assertEquals("03:00", settings.getNightlyReplanTime());
         assertEquals(true, settings.getDefaultScheduleUseEnabled());
-        assertEquals("RESOURCE_CALCULATED", settings.getDefaultScheduleCapacityMode());
-        assertEquals(null, settings.getDefaultFiniteHourlyCapacity());
-        assertEquals(false, settings.getDefaultNightShiftEnabled());
+        assertEquals("MANUAL_OVERRIDE", settings.getDefaultScheduleCapacityMode());
+        assertEquals(new BigDecimal("30"), settings.getDefaultFiniteHourlyCapacity());
+        assertEquals(true, settings.getDefaultNightShiftEnabled());
         assertEquals(5, settings.getDefaultWorkerQuantity());
         assertEquals(new BigDecimal("30"), settings.getDefaultWorkerSingleHourlyCapacity());
     }
@@ -470,13 +582,13 @@ class MesProSchedulerWorkbenchServiceImplTest {
                 true, "RESOURCE_CALCULATED", new BigDecimal("96"), new BigDecimal("0.5"), new BigDecimal("1"),
                 false, 6, new BigDecimal("28.5")));
 
-        assertEquals("RESOURCE_CALCULATED", saved.getDefaultScheduleCapacityMode());
-        assertEquals(null, saved.getDefaultFiniteHourlyCapacity());
+        assertEquals("MANUAL_OVERRIDE", saved.getDefaultScheduleCapacityMode());
+        assertEquals(new BigDecimal("96"), saved.getDefaultFiniteHourlyCapacity());
         assertEquals(null, saved.getDefaultInfiniteDurationQuantityFactorHours());
         assertEquals(null, saved.getDefaultInfiniteDurationBaseHours());
         verify(configService).createConfig(argThat((ConfigSaveReqVO config) ->
-                config.getValue().contains("\"defaultScheduleCapacityMode\":\"RESOURCE_CALCULATED\"")
-                        && config.getValue().contains("\"defaultFiniteHourlyCapacity\":null")
+                config.getValue().contains("\"defaultScheduleCapacityMode\":\"MANUAL_OVERRIDE\"")
+                        && config.getValue().contains("\"defaultFiniteHourlyCapacity\":96")
                         && config.getValue().contains("\"defaultInfiniteDurationQuantityFactorHours\":null")));
     }
 
@@ -628,4 +740,17 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertFalse(allWorkbenchText.contains("/edhr"), "排产工作台步骤不得跳转到 EDHR 路由");
     }
 
+    @Test
+    void combinedPolicyRetriesSchedulerEvenWhenSavedTimeIsUnchanged() throws Exception {
+        var policy = service.getPolicySettings();
+        var stored = new ConfigDO();
+        stored.setId(9001L);
+        stored.setValue(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(policy));
+        when(configService.getConfigByKey("mes.scheduler-workbench.policy-settings")).thenReturn(stored);
+        java.util.function.Consumer<Exception> failure = ignored -> { };
+        service.savePolicySettings(policy, failure, false);
+        verify(runtimeStatusService, never()).updateNightlyReplanTime(org.mockito.ArgumentMatchers.anyString(), any());
+        service.savePolicySettings(policy, failure, true);
+        verify(runtimeStatusService).updateNightlyReplanTime(policy.getNightlyReplanTime(), failure);
+    }
 }

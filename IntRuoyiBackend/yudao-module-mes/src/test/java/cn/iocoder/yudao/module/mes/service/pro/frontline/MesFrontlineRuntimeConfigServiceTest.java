@@ -101,6 +101,7 @@ class MesFrontlineRuntimeConfigServiceTest {
                         7001L, "D-001", "压力泵", 301L, "WS-301", "精洗工位"));
         when(employeeProfileMapper.selectList(any())).thenReturn(List.of(
                 employeeProfile(8801L, 9001L, null, "TMP-001", "临时工甲", "临时工甲-A", "TEMPORARY", true),
+                employeeProfile(8803L, 9001L, null, "DISABLED", "停用员工", "停用员工", "TEMPORARY", true).setDisabledAt(java.time.LocalDateTime.now()),
                 employeeProfile(8802L, 9002L, 10002L, "E-002", "其它班组员工", "其它班组员工", "FORMAL", true)));
         when(processDeviceMapper.selectList(any())).thenReturn(List.of(
                 processDevice(9001L, 7001L),
@@ -603,6 +604,7 @@ class MesFrontlineRuntimeConfigServiceTest {
         when(employeeProfileMapper.selectList(any())).thenReturn(List.of(
                 employeeProfile(8801L, LOGIN_USER_ID, 10001L, "LOGIN-001",
                         "当前组长人员", "当前组长人员", "FORMAL", true),
+                employeeProfile(8803L, 9001L, null, "DISABLED", "停用员工", "停用员工", "TEMPORARY", true).setDisabledAt(java.time.LocalDateTime.now()),
                 employeeProfile(8802L, 9002L, 10002L, "DEVICE-001",
                         "设备scope人员", "设备scope人员", "FORMAL", true)));
         when(processDeviceMapper.selectList(any())).thenReturn(List.of(processDevice(9002L, 7001L)));

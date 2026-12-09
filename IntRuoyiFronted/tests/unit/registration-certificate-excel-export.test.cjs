@@ -19,6 +19,7 @@ function mount(api) {
   const exports = {}, saved = [], messages = []
   new Function('exports', 'require', transpile(script.content))(exports, id => {
     if (id === 'vue') return vue
+    if (id === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')()
     if (id === 'element-plus') return { ElMessage: { success: value => messages.push(value) } }
     if (id === '@/utils/download') return { default: { excel: (...args) => saved.push(args) } }
     if (id === './exportScope') return scope

@@ -2142,7 +2142,7 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
             </el-form-item>
           </el-col>
         </el-row>
-        <el-form-item label="文档组成（可添加多份 Word 规程）" required>
+        <el-form-item label="文档组成" required>
           <el-table
             :data="commonRegulationSetVersionForm.members"
             row-key="sort"
@@ -2222,6 +2222,8 @@ v-if="row.finalInspectionEnabled" :model-value="row.finalInspectionQuantity"
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { requireExactJavaLong } from '@/utils/exactJavaLong'
 import SamplingRuleEditor from '@/views/mes/qc/template/SamplingRuleEditor.vue'
 import { hasPermission } from '@/directives/permission/hasPermi'
@@ -3060,9 +3062,9 @@ const qaRegulationItemsEmptyText = computed(() =>
 
 const resolveDccProjectCodeErrorMessage = (error: unknown) => {
   if (error instanceof Error && error.message.trim()) {
-    return error.message.trim()
+    return toChineseErrorMessage(error.message.trim())
   }
-  return String(error)
+  return toChineseErrorMessage(String(error))
 }
 
 const formatDccProjectCodeOption = (project: DccProjectCodeRespVO) =>
@@ -3197,13 +3199,7 @@ const buildQaInspectionTypeRules = (
   if (!finalRule || typeof finalRule.required !== 'boolean') {
     throw new Error('检验规程缺少明确的末检适用性配置')
   }
-  return createEmptyQaInspectionTypeRules().map((rule) => ({
-    ...rule,
-    fixedQuantity: rules.find((source) => source.key === rule.key)?.fixedQuantity,
-    ...(rule.key === 'FINAL'
-      ? { required: finalRule.required, notApplicableReason: finalRule.notApplicableReason }
-      : {})
-  }))
+  return rules.map((rule) => ({ ...rule }))
 }
 
 const replaceQaInspectionTypeRules = (rules: QaInspectionRegulationInspectionTypeRuleVO[]) => {
@@ -3361,7 +3357,8 @@ const loadQaEquipmentBindings = async (dccProjectCodeId: number | string) => {
       Array.from(groups.values()).map(async (rows) => {
         const config = await QcTemplateApi.getPqcItemEquipmentConfigBatch(
           dccProjectCodeId,
-          rows.map((row) => row.itemCode.trim())
+          rows.map((row) => row.itemCode.trim()),
+          resolvePositiveId(loadedQaVersionId.value, '检验规程版本 ID')
         )
         if (!qaRegulationItems.value.includes(rows[0])) return
         const options = toQaEquipmentOptions(config)
@@ -3682,6 +3679,7 @@ const saveQaItemEquipment = async (row: QaRegulationItem) => {
     if (new Set(ids).size !== ids.length) throw new Error('同一检验项目不能重复绑定同一台设备')
     const saved = await QcTemplateApi.savePqcItemEquipmentConfigBatch({
       dccProjectCodeId,
+      regulationVersionId: resolvePositiveId(loadedQaVersionId.value, '检验规程版本 ID'),
       itemCode: itemCodes[0],
       itemCodes,
       itemNameSnapshot: row.itemName.trim(),

@@ -1,4 +1,5 @@
 import axios, { AxiosError, type AxiosResponse } from 'axios'
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { ElMessageBox } from 'element-plus'
 import request from '@/config/axios'
 import { config as axiosConfig } from '@/config/axios/config'
@@ -2052,9 +2053,11 @@ const assertRequiredTicketRequest = (
 
 export class DccTaskActionError extends Error {
   code?: number
+  originalMessage: string
 
   constructor(message: string, code?: number) {
-    super(message)
+    super(toChineseErrorMessage(message, code))
+    this.originalMessage = message
     this.name = 'DccTaskActionError'
     this.code = code
   }

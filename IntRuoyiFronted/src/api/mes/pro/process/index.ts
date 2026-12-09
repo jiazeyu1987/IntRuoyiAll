@@ -1,4 +1,17 @@
 import request from '@/config/axios'
+import type { CraftChange, CraftRegroupRequest } from '@/api/mes/pro/craft'
+
+export interface ProcessRegroupImpact {
+  input: CraftRegroupRequest
+  processes: Record<string, ProProcessVO>
+  rows: Array<{
+    key: string; kind: string; label: string; source: string; target?: string
+    parameters?: Array<{ parameterCode: string; parameterName: string; standardText?: string; defaultValue?: string | number; unit?: string }>
+  }>
+  blockers: string[]
+  complete: boolean
+  impactToken: string
+}
 import type { MesRouteId } from '@/api/mes/pro/route'
 
 export interface ProProcessRouteVO {
@@ -68,6 +81,11 @@ export interface ProProcessMachineryVO {
 
 // MES 生产工序 API
 export const ProProcessApi = {
+  regroupOptions: (): Promise<ProProcessVO[]> => request.get({ url: '/mes/pro/process/regroup-options' }),
+  regroupPreview: (data: CraftRegroupRequest): Promise<ProcessRegroupImpact> =>
+    request.post({ url: '/mes/pro/process/regroup-preview', data }),
+  regroup: (data: CraftRegroupRequest): Promise<CraftChange> =>
+    request.post({ url: '/mes/pro/process/regroup', data }),
   // 查询生产工序列表分页
   getProcessPage: async (params: any) => {
     return await request.get({ url: `/mes/pro/process/page`, params })

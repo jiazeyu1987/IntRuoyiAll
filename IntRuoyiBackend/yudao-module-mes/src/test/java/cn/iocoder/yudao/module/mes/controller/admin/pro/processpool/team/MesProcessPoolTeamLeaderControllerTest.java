@@ -257,6 +257,20 @@ class MesProcessPoolTeamLeaderControllerTest {
     }
 
     @Test
+    void pqcSubmissionResponsePreservesReviewStatusesAndInspectionGroup() {
+        var submission = new MesTeamLeaderActiveOrderDetail.PqcSubmissionDetail()
+                .setInspectionGroupNo(2)
+                .setReviewStatuses(List.of("PENDING", "APPROVED", "REJECTED"));
+        MesTeamLeaderActiveOrderDetailRespVO.PqcSubmissionDetail response =
+                org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                        MesProcessPoolTeamLeaderController.class,
+                        "toActiveOrderPqcSubmissionDetailRespVO", submission);
+        assertNotNull(response);
+        assertEquals(2, response.getInspectionGroupNo());
+        assertEquals(submission.getReviewStatuses(), response.getReviewStatuses());
+    }
+
+    @Test
     void blockedOrderDiagnosisReachesBothWorkbenchAndFrontlineResponses() {
         MesTeamLeaderActiveOrderRow blocked = new MesTeamLeaderActiveOrderRow()
                 .setId(8101L).setWorkOrderId(9001L).setReadBlocked(true)
@@ -292,6 +306,7 @@ class MesProcessPoolTeamLeaderControllerTest {
                 .setLeaderUserId(3001L)
                 .setWorkOrderId(9001L)
                 .setWorkOrderCode("881MO090889")
+                .setTemporaryFrozen(true)
                 .setProductName("球囊扩张压力泵")
                 .setProductCode("AW.107.02.01.2010")
                 .setQuantity(new BigDecimal("2248"))
@@ -340,6 +355,7 @@ class MesProcessPoolTeamLeaderControllerTest {
         assertEquals(8101L, removeCaptor.getValue().getActiveOrderId());
 
         assertEquals(1, listResponse.getData().size());
+        assertTrue(listResponse.getData().get(0).getTemporaryFrozen());
         assertTrue(listResponse.getData().get(0).getHasParameterAbnormal());
         assertEquals(9001L, listResponse.getData().get(0).getWorkOrderId());
         assertEquals("881MO090889", listResponse.getData().get(0).getWorkOrderCode());
@@ -384,6 +400,7 @@ class MesProcessPoolTeamLeaderControllerTest {
                         .setProcessId(6001L)
                         .setProcessCode("P-001")
                         .setProcessName("粗洗")
+                        .setKeyFlag(true)
                         .setRequiredQuantity(new BigDecimal("100"))
                         .setSubmittedQuantity(new BigDecimal("30"))
                         .setSubmissionCount(1)
@@ -404,6 +421,7 @@ class MesProcessPoolTeamLeaderControllerTest {
 
         assertEquals(8101L, response.getData().getActiveOrderId());
         assertEquals("粗洗", response.getData().getProcesses().get(0).getProcessName());
+        assertEquals(Boolean.TRUE, response.getData().getProcesses().get(0).getKeyFlag());
         assertEquals("张三", response.getData().getProcesses().get(0).getSubmissions().get(0).getSubmitterName());
         assertEquals("生产组长甲",
                 response.getData().getProcesses().get(0).getSubmissions().get(0).getReviewerName());

@@ -266,9 +266,24 @@ class MesProScheduleOrderPreflightServiceTest {
                 MesProScheduleOrderProcessDO.builder()
                         .scheduleOrderId(23L)
                         .processId(503L)
+                        .processCode("PROC-503")
                         .processName("默认工序")
                         .routeProcessId(5301L)
                         .routeScheduleConfigId(6301L)
+                        .enabled(Boolean.TRUE)
+                        .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
+                        .hourlyCapacityTotal(new BigDecimal("1.000000"))
+                        .nightShiftEnabled(Boolean.FALSE)
+                        .resourceSnapshotJson(JsonUtils.toJsonString(java.util.Map.of(
+                                "configVersion", MesProRouteServiceImpl.DEFAULT_SCHEDULE_CONFIG_VERSION)))
+                        .build(),
+                MesProScheduleOrderProcessDO.builder()
+                        .scheduleOrderId(23L)
+                        .processId(504L)
+                        .processCode("PROC-504")
+                        .processName("下一默认工序")
+                        .routeProcessId(5302L)
+                        .routeScheduleConfigId(6302L)
                         .enabled(Boolean.TRUE)
                         .capacityMode(MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode())
                         .hourlyCapacityTotal(new BigDecimal("1.000000"))
@@ -291,6 +306,18 @@ class MesProScheduleOrderPreflightServiceTest {
         assertEquals(0, result.getSummary().getPassCount());
         assertEquals(1, result.getSummary().getWarnCount());
         assertEquals(0, result.getSummary().getBlockedCount());
+        var defaultConfigIssues = result.getIssues().stream()
+                .filter(issue -> "WARN_DEFAULT_ROUTE_SCHEDULE_CONFIG".equals(issue.getReasonCode()))
+                .toList();
+        assertEquals(2, defaultConfigIssues.size());
+        assertTrue(defaultConfigIssues.stream().anyMatch(issue -> Long.valueOf(503L).equals(issue.getProcessId())
+                && "PROC-503".equals(issue.getProcessCode())
+                && "默认工序".equals(issue.getProcessName())
+                && Long.valueOf(5301L).equals(issue.getAction().getTargetQuery().get("routeProcessId"))));
+        assertTrue(defaultConfigIssues.stream().anyMatch(issue -> Long.valueOf(504L).equals(issue.getProcessId())
+                && "PROC-504".equals(issue.getProcessCode())
+                && "下一默认工序".equals(issue.getProcessName())
+                && Long.valueOf(5302L).equals(issue.getAction().getTargetQuery().get("routeProcessId"))));
         assertTrue(result.getIssues().stream()
                 .anyMatch(issue -> "WARN_DEFAULT_ROUTE_SCHEDULE_CONFIG".equals(issue.getReasonCode())
                         && "WARN".equals(issue.getSeverity())

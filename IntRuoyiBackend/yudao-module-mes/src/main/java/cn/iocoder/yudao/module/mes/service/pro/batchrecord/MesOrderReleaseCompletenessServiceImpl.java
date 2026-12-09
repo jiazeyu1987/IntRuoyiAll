@@ -325,6 +325,20 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                                                           List<MesPqcInspectionTaskDO> tasks) {
         List<String> missing = new ArrayList<>(invalidOrDuplicatePqcTaskIdentities(tasks));
         if (!missing.isEmpty()) return missing;
+        if (tasks.isEmpty()) return missingExpectedPqcTaskIdentitiesForGroup(activeOrder, tasks);
+        // Each inspection group owns its stages and patrol rounds independently.
+        Map<Integer, List<MesPqcInspectionTaskDO>> tasksByGroup = tasks.stream()
+                .collect(Collectors.groupingBy(MesPqcInspectionTaskDO::getInspectionGroupNo,
+                        LinkedHashMap::new, Collectors.toList()));
+        tasksByGroup.forEach((groupNo, groupTasks) ->
+                missingExpectedPqcTaskIdentitiesForGroup(activeOrder, groupTasks).forEach(reason ->
+                        missing.add("inspectionGroupNo=" + groupNo + " " + reason)));
+        return missing;
+    }
+
+    private List<String> missingExpectedPqcTaskIdentitiesForGroup(MesProcessPoolActiveOrderDO activeOrder,
+                                                                List<MesPqcInspectionTaskDO> tasks) {
+        List<String> missing = new ArrayList<>();
         if (activeOrder.getQaRegulationVersionId() == null) {
             return List.of("活跃订单缺少冻结QA规程版本");
         }
@@ -418,6 +432,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
 
     private String invalidPqcTaskIdentityReason(MesPqcInspectionTaskDO task) {
         if (task == null || task.getId() == null || task.getActiveOrderId() == null
+                || task.getInspectionGroupNo() == null || task.getInspectionGroupNo() < 1
                 || task.getRouteProcessId() != null || task.getProcessId() != null
                 || task.getRegulationVersionId() == null || task.getQaProcessId() == null
                 || StrUtil.isNotBlank(task.getQaItemCode()) || StrUtil.isBlank(task.getInspectionRuleKey())
@@ -483,6 +498,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
             return "taskId=null";
         }
         return "activeOrderId=" + task.getActiveOrderId()
+                + ", inspectionGroupNo=" + task.getInspectionGroupNo()
                 + ", routeProcessId=" + task.getRouteProcessId()
                 + ", processId=" + task.getProcessId()
                 + ", regulationVersionId=" + task.getRegulationVersionId()

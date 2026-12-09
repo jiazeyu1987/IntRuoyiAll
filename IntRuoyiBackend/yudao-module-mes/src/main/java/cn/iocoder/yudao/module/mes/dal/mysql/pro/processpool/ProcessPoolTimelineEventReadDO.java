@@ -42,6 +42,8 @@ public class ProcessPoolTimelineEventReadDO {
     private Long workOrderId;
     private String workOrderCode;
     private String workOrderName;
+    private Boolean nonconformanceReviewPending;
+    private Boolean temporaryFrozen;
     private Long productId;
     private String productCode;
     private String productName;
@@ -63,6 +65,8 @@ public class ProcessPoolTimelineEventReadDO {
             feedbackMaterials;
     private String reportManagementStatus;
     private BigDecimal reportOutputQuantity;
+    private BigDecimal workOrderQuantity;
+    private BigDecimal processReportedQuantity;
     private BigDecimal reportAllocatedQuantity;
     private BigDecimal reportUnallocatedQuantity;
     private String reportReleaseStatus;

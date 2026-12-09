@@ -17,8 +17,12 @@
         </el-button>
         <el-button size="small" @click="toggleGanttFullscreen">
           <Icon :icon="isFullscreen ? 'ep:close' : 'ep:full-screen'" class="mr-4px" />
-          {{ isFullscreen ? '恢复' : '最大化' }}
+          {{ isFullscreen ? '退出全屏' : '最大化' }}
         </el-button>
+        <el-date-picker v-model="navigationDate" type="date" placeholder="选择定位日期"
+          aria-label="定位日期" style="width: 160px" :disabled="navigationDisabled" />
+        <el-button size="small" :disabled="navigationDisabled || !navigationDate" @click="handleLocateDate">定位日期</el-button>
+        <el-button size="small" :disabled="navigationDisabled" @click="handleLocateSelection">定位选中工单首任务</el-button>
         <div class="production-gantt-interval-control">
           <span class="production-gantt-interval-label">日期间隔</span>
           <el-slider
@@ -45,9 +49,16 @@
           class="production-gantt-restore-button"
           @click="exitGanttFullscreen"
         >
-          恢复
+          退出全屏
         </el-button>
-        <div class="production-gantt-fullscreen-rail__title">视图控制</div>
+        <el-button size="small" @click="handleCollapseAllProjects">全部折叠</el-button>
+        <el-button size="small" @click="handleExpandAllProjects">全部展开</el-button>
+        <el-date-picker :append-to="ganttFullscreenHostRef" v-model="navigationDate" type="date" placeholder="选择定位日期" aria-label="定位日期" :disabled="navigationDisabled" style="width: 150px" />
+        <el-button size="small" :disabled="navigationDisabled || !navigationDate" @click="handleLocateDate">定位日期</el-button>
+        <el-button size="small" :disabled="navigationDisabled" @click="handleLocateSelection">定位选中工单首任务</el-button>
+        <span>日期间隔 {{ ganttDateIntervalDays }} 天/格</span>
+        <el-slider :show-tooltip="false" v-model="ganttDateIntervalDays" :min="1" :max="15" :step="1" aria-label="日期间隔" />
+        <div class="production-gantt-fullscreen-rail__title">层级说明</div>
         <div class="production-gantt-fullscreen-rail__hint">订单</div>
         <div class="production-gantt-fullscreen-rail__hint">工序</div>
       </aside>
@@ -97,6 +108,18 @@ const GANTT_DATE_INTERVAL_STORAGE_KEY = 'mes.pro.task.gantt.dateIntervalDays'
 const DEFAULT_GANTT_DATE_INTERVAL_DAYS = 1
 const ganttLoading = ref(false)
 const ganttError = ref('')
+const navigationDate = ref<Date | null>(null)
+const navigationDisabled = computed(() => ganttLoading.value || !!ganttError.value || !ganttTasks.value.length)
+const handleLocateDate = () => {
+  if (navigationDate.value && !ganttChartRef.value?.locateDate(navigationDate.value)) {
+    message.warning('所选日期不在当前排产时间范围内')
+  }
+}
+const handleLocateSelection = () => {
+  if (!ganttChartRef.value?.locateSelectedFirstTask()) {
+    message.warning('请先点击图中的工单或任务；选中项需包含有效排产任务')
+  }
+}
 let hasActivatedGantt = false
 let ganttHeightAnimationFrame: number | null = null
 
@@ -277,6 +300,7 @@ onBeforeUnmount(() => {
 }
 
 .production-gantt-toolbar {
+  flex-wrap: wrap;
   display: flex;
   flex: 1;
   align-items: center;
@@ -350,7 +374,9 @@ onBeforeUnmount(() => {
 .production-gantt-fullscreen-rail {
   box-sizing: border-box;
   display: flex;
-  width: 132px;
+  width: 200px;
+  overflow-y: auto;
+  max-height: 100%;
   flex: none;
   flex-direction: column;
   gap: 10px;
@@ -360,6 +386,13 @@ onBeforeUnmount(() => {
   background: #172033;
   color: #fff;
   box-shadow: 0 12px 28px rgb(15 23 42 / 16%);
+}
+
+.production-gantt-fullscreen-rail .el-button {
+  margin-left: 0;
+  white-space: normal;
+  min-height: 32px;
+  height: auto;
 }
 
 .production-gantt-restore-button {

@@ -13,6 +13,7 @@ const apiSource = fs.readFileSync(
 )
 
 const defaultColumns = [
+  'code',
   'erpWorkOrderCode',
   'productCode',
   'productName',
@@ -37,11 +38,8 @@ assert(
     pageSource.includes('scheduleOrderExportVisible'),
   '排产工单页必须提供导出列选择弹窗入口。'
 )
-assert(
-  pageSource.includes('scheduleOrderExportColumns') &&
-    pageSource.includes('defaultScheduleOrderExportColumns'),
-  '导出列必须有默认可见列配置。'
-)
+// 执行页面真实打开函数，验证默认选择随当前可见业务列变化。
+require('../unit/mes-pro-schedule-order-export-visible-columns.test.js')
 for (const column of defaultColumns) {
   assert(
     pageSource.includes(`key: '${column}'`) ||
@@ -67,7 +65,7 @@ assert(
   'API 导出方法必须走 blob 下载请求。'
 )
 assert(
-  pageSource.includes("download.excel(data, '排产工单.xls')"),
+  pageSource.includes("download.excel(data, '排产工单.xlsx')"),
   '导出成功后必须使用既有 Excel 下载工具。'
 )
 

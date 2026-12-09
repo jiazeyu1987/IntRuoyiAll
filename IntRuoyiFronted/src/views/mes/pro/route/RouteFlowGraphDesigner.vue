@@ -2173,6 +2173,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { checkPermi } from '@/utils/permission'
 import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
 import RouteLossReasonBinding from './components/RouteLossReasonBinding.vue'
@@ -5338,13 +5340,9 @@ function formatRouteProcessIdList(routeProcessIds: MesRouteId[]) {
   return names.length > 0 ? names.join('、') : '-'
 }
 
-const formatRouteProcessScheduleStrategySummary = () => {
-  const capacityMode = normalizeScheduleCapacityMode(selectedProcessAttributes.capacityMode)
-  if (capacityMode === 'RESOURCE_CALCULATED') return '资源计算'
-  if (capacityMode === 'INFINITE_FORMULA') return '无限公式'
-  if (!isSelectedProcessCapacityOverrideActive.value) return '资源计算'
-  return `产能覆盖：${formatRouteProcessCapacity(selectedProcessAttributes.hourlyCapacity)} 产能/h`
-}
+const formatRouteProcessScheduleStrategySummary = () =>
+  `产能覆盖：${formatRouteProcessCapacity(selectedProcessAttributes.hourlyCapacity)} 产能/h`
+
 
 const processDetailFieldOptions = computed<ProcessDetailFieldOption[]>(() => {
   const routeProcess = selectedRouteProcess.value
@@ -6144,8 +6142,8 @@ const normalizeHourlyCapacity = (value?: number | string | null) => {
   return numeric === undefined ? undefined : Number(numeric.toFixed(6))
 }
 
-const normalizeScheduleCapacityMode = (mode?: ProRouteScheduleConfigVO['capacityMode'] | null) =>
-  mode === 'FINITE_HOURLY' ? 'MANUAL_OVERRIDE' : mode || 'RESOURCE_CALCULATED'
+const normalizeScheduleCapacityMode = (_mode?: ProRouteScheduleConfigVO['capacityMode'] | null): ProRouteScheduleConfigVO['capacityMode'] =>
+  'MANUAL_OVERRIDE'
 
 const findRouteProcessConfig = <T extends { routeProcessId?: MesRouteId | null }>(
   rows: T[] | undefined,
@@ -6654,18 +6652,7 @@ const saveSelectedScheduleCapacity = async (
     calendarRuleId: draft.calendarRuleId ?? undefined,
     remark: draft.remark || undefined
   }
-  if (capacityMode === 'MANUAL_OVERRIDE') {
-    payload.hourlyCapacity = resolveSelectedHourlyCapacity(draft)
-  } else if (capacityMode === 'INFINITE_FORMULA') {
-    if (!positiveNumber(draft.infiniteDurationQuantityFactor)) {
-      throw new Error('保存工序属性失败：无限公式数量系数必须大于 0。')
-    }
-    if (draft.infiniteDurationBaseMinutes === undefined || draft.infiniteDurationBaseMinutes < 0) {
-      throw new Error('保存工序属性失败：无限公式基础分钟不能小于 0。')
-    }
-    payload.infiniteDurationQuantityFactor = draft.infiniteDurationQuantityFactor
-    payload.infiniteDurationBaseMinutes = draft.infiniteDurationBaseMinutes
-  }
+  payload.hourlyCapacity = resolveSelectedHourlyCapacity(draft)
   await ProRouteApi.saveScheduleConfig(payload, options)
 }
 
@@ -7097,13 +7084,7 @@ const submitCapacityOverride = async () => {
     if (hourlyCapacity === undefined || hourlyCapacity <= 0) {
       throw new Error('产能覆盖保存失败：产能覆盖必须大于 0。')
     }
-    const capacityModeToSave = isRouteProcessCapacityOverrideDifferentFromDefault(
-      hourlyCapacity,
-      shiftHours,
-      selectedRouteProcess.value?.processShiftCapacityTotal
-    )
-      ? 'MANUAL_OVERRIDE'
-      : 'RESOURCE_CALCULATED'
+    const capacityModeToSave = 'MANUAL_OVERRIDE'
     const payload: ProRouteScheduleConfigVO = {
       id: selectedProcessAttributes.routeScheduleConfigId ?? undefined,
       routeVersionId,
@@ -8169,10 +8150,7 @@ const handleCheckFullFlowReadiness = async () => {
     fullFlowReadinessResult.value = result
   } catch (error) {
     if (requestId === fullFlowReadinessRequestId) {
-      const detail = resolveErrorMessage(error, '流程条件检测失败，请重试。')
-      fullFlowReadinessError.value = detail === 'Network Error'
-        ? '网络连接失败，请检查网络后重新检测。'
-        : detail
+      fullFlowReadinessError.value = resolveErrorMessage(error, '流程条件检测失败，请重试。')
     }
   } finally {
     if (requestId === fullFlowReadinessRequestId) fullFlowReadinessLoading.value = false
@@ -9926,7 +9904,7 @@ const findNode = (routeProcessId: MesRouteId) => {
 
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   if (error instanceof Error && error.message) {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   return fallback
 }
@@ -10607,7 +10585,27 @@ onBeforeUnmount(() => {
   )
 })
 
+// 仅接续本页已加载快照上的名称保存，不重载尚未保存的配置。
+// 指纹不同表示期间已有其他修改，保留旧指纹，让后续保存明确报冲突。
+const acknowledgeRouteNameDraftSave = (
+  routeVersionId: MesRouteId,
+  previousRouteSnapshotSha256: string,
+  routeSnapshotSha256: string
+) => {
+  const snapshot = selectedProcessRouteConfigCache.value?.productionProcessConfigSnapshot
+  if (
+    snapshot &&
+    sameRouteProcessId(snapshot.routeVersionId, routeVersionId) &&
+    previousRouteSnapshotSha256 &&
+    routeSnapshotSha256 &&
+    snapshot.routeSnapshotSha256 === previousRouteSnapshotSha256
+  ) {
+    snapshot.routeSnapshotSha256 = routeSnapshotSha256
+  }
+}
+
 defineExpose({
+  acknowledgeRouteNameDraftSave,
   autoLayoutOnEntry,
   validateBeforeSubmit,
   saveFromParent,

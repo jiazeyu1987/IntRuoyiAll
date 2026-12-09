@@ -87,8 +87,8 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
     void sourceAdapterFailureMustNotChangeOrderOrCreateReceipt() {
         MesProcessPoolActiveOrderDO order = order();
         when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order);
-        when(receiptMapper.selectByActiveOrderIdForUpdate(10L)).thenReturn(null);
-        when(receiptMapper.selectByIdempotencyKeyForUpdate("key-1")).thenReturn(null);
+        when(receiptMapper.selectByActiveOrderId(10L)).thenReturn(null);
+        when(receiptMapper.selectByIdempotencyKey("key-1")).thenReturn(null);
         when(progressPort.read(anyLong(), any())).thenReturn(progress());
         when(backfillPort.prepare(anyLong(), any(), any())).thenThrow(new IllegalStateException("source missing"));
 
@@ -106,8 +106,8 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
     void txAWriteFailureMustNotMarkOrderOrCreateReceipt() {
         MesProcessPoolActiveOrderDO order = order();
         when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order);
-        when(receiptMapper.selectByActiveOrderIdForUpdate(10L)).thenReturn(null);
-        when(receiptMapper.selectByIdempotencyKeyForUpdate("key-1")).thenReturn(null);
+        when(receiptMapper.selectByActiveOrderId(10L)).thenReturn(null);
+        when(receiptMapper.selectByIdempotencyKey("key-1")).thenReturn(null);
         when(progressPort.read(anyLong(), any())).thenReturn(progress());
         when(backfillPort.prepare(anyLong(), any(), any())).thenReturn(draft());
         org.mockito.Mockito.doThrow(new IllegalStateException("process inspection write failed"))
@@ -130,8 +130,8 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
             when(access.canAccess(20L, order)).thenReturn(true);
         }
         when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order);
-        when(receiptMapper.selectByActiveOrderIdForUpdate(10L)).thenReturn(null);
-        when(receiptMapper.selectByIdempotencyKeyForUpdate("key-1")).thenReturn(null);
+        when(receiptMapper.selectByActiveOrderId(10L)).thenReturn(null);
+        when(receiptMapper.selectByIdempotencyKey("key-1")).thenReturn(null);
         when(progressPort.read(anyLong(), any())).thenReturn(progress().setProductionProgressPercent(BigDecimal.valueOf(production))
                 .setInspectionProgressPercent(BigDecimal.valueOf(inspection)));
         when(backfillPort.prepare(anyLong(), any(), any())).thenReturn(draft());
@@ -172,8 +172,8 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
     void completionAuditFailureMustPropagateAfterFormalReceiptWrite() {
         MesProcessPoolActiveOrderDO order = order();
         when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order);
-        when(receiptMapper.selectByActiveOrderIdForUpdate(10L)).thenReturn(null);
-        when(receiptMapper.selectByIdempotencyKeyForUpdate("key-1")).thenReturn(null);
+        when(receiptMapper.selectByActiveOrderId(10L)).thenReturn(null);
+        when(receiptMapper.selectByIdempotencyKey("key-1")).thenReturn(null);
         when(progressPort.read(anyLong(), any())).thenReturn(progress());
         when(backfillPort.prepare(anyLong(), any(), any())).thenReturn(draft());
         when(activeOrderMapper.markCompleted(10L, 2, 20L)).thenReturn(1);
@@ -204,8 +204,8 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
                 java.util.Map.of("signatureId", 12742L, "canonicalContentJson", sourceJson));
         prepared.setFormalSourceSnapshotJson(sourceJson).setSignatureSnapshotJson(signatureJson);
         when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order);
-        when(receiptMapper.selectByActiveOrderIdForUpdate(10L)).thenReturn(null);
-        when(receiptMapper.selectByIdempotencyKeyForUpdate("key-1")).thenReturn(null);
+        when(receiptMapper.selectByActiveOrderId(10L)).thenReturn(null);
+        when(receiptMapper.selectByIdempotencyKey("key-1")).thenReturn(null);
         when(progressPort.read(anyLong(), any())).thenReturn(progress());
         when(backfillPort.prepare(anyLong(), any(), any())).thenReturn(prepared);
         when(activeOrderMapper.markCompleted(10L, 2, 20L)).thenReturn(1);
@@ -240,8 +240,8 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
     void writerWithoutFormalResultIdsMustNotMarkOrderOrCreateReceipt() {
         MesProcessPoolActiveOrderDO order = order();
         when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order);
-        when(receiptMapper.selectByActiveOrderIdForUpdate(10L)).thenReturn(null);
-        when(receiptMapper.selectByIdempotencyKeyForUpdate("key-1")).thenReturn(null);
+        when(receiptMapper.selectByActiveOrderId(10L)).thenReturn(null);
+        when(receiptMapper.selectByIdempotencyKey("key-1")).thenReturn(null);
         when(progressPort.read(anyLong(), any())).thenReturn(progress());
         when(backfillPort.prepare(anyLong(), any(), any())).thenReturn(draft()
                 .setBatchRecordId(null).setProcessInspectionId(null));
@@ -258,8 +258,8 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
     void blockedOrIncompleteLossDraftMustNotWriteAnything() {
         MesProcessPoolActiveOrderDO order = order();
         when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order);
-        when(receiptMapper.selectByActiveOrderIdForUpdate(10L)).thenReturn(null);
-        when(receiptMapper.selectByIdempotencyKeyForUpdate("key-1")).thenReturn(null);
+        when(receiptMapper.selectByActiveOrderId(10L)).thenReturn(null);
+        when(receiptMapper.selectByIdempotencyKey("key-1")).thenReturn(null);
         when(progressPort.read(anyLong(), any())).thenReturn(progress());
         when(backfillPort.prepare(anyLong(), any(), any()))
                 .thenReturn(draft().setLossConditionFactsJson("[{\"processId\":1,\"status\":\"BLOCKED\","
@@ -273,20 +273,20 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
     }
 
     @Test
-    void positiveLossRequiresFormalRecordAndPersistsSuccessStatus() {
+    void approvedProductionLossWithoutReplenishmentPersistsSuccessStatus() {
         MesProcessPoolActiveOrderDO order = order();
         when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order);
-        when(receiptMapper.selectByActiveOrderIdForUpdate(10L)).thenReturn(null);
-        when(receiptMapper.selectByIdempotencyKeyForUpdate("key-1")).thenReturn(null);
+        when(receiptMapper.selectByActiveOrderId(10L)).thenReturn(null);
+        when(receiptMapper.selectByIdempotencyKey("key-1")).thenReturn(null);
         when(progressPort.read(anyLong(), any())).thenReturn(progress());
         when(backfillPort.prepare(anyLong(), any(), any())).thenReturn(draft()
                 .setLossReportStatus("SUCCESS")
                 .setHasActualLoss(true)
                 .setLossQuantity(BigDecimal.ONE)
-                .setLossRecordId(44L).setLossSourceIdsJson("[9101]")
+                .setLossRecordId(44L).setLossSourceIdsJson("[401]")
                 .setZeroLossConfirmationSnapshot(null)
                 .setLossConditionFactsJson("[{\"processId\":1,\"status\":\"REQUIRED\","
-                        + "\"hasActualLoss\":true,\"lossQuantity\":1,\"replenishmentSources\":[{\"itemId\":9101}],"
+                        + "\"hasActualLoss\":true,\"lossQuantity\":1,\"replenishmentSources\":[],\"determinationMode\":\"APPROVED_PRODUCTION_LOSS_V1\",\"eventId\":401,\"feedbackId\":501,\"reviewId\":601,\"sourceRevisionId\":null,\"lossDetails\":[{\"reasonId\":8301,\"reasonCode\":\"LOSS-001\",\"reasonName\":\"正常损耗\",\"quantity\":1}],"
                         + "\"sourceHash\":\"loss-source-1\"}]"));
         when(activeOrderMapper.markCompleted(10L, 2, 20L)).thenReturn(1);
         when(receiptMapper.insert(any(MesProcessPoolActiveOrderCompletionReceiptDO.class))).thenAnswer(invocation -> {
@@ -305,9 +305,10 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
         verify(receiptMapper).insert(any(MesProcessPoolActiveOrderCompletionReceiptDO.class));
     }
 
-    @Test
-    void sameKeyReplayReturnsImmutableReceiptAfterVersionIncrement() {
-        MesProcessPoolActiveOrderDO order = order().setVersion(3);
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"COMPLETED", "RELEASED"})
+    void sameKeyReplayReturnsImmutableReceiptAfterVersionIncrement(String businessStatus) {
+        MesProcessPoolActiveOrderDO order = order().setVersion(3).setBusinessStatus(businessStatus);
         MesProcessPoolActiveOrderCompletionReceiptDO existing = MesProcessPoolActiveOrderCompletionReceiptDO.builder()
                 .id(99L).activeOrderId(10L).requestIdempotencyKey("key-1")
                 .requestPayloadHash("bdb037e6af3b4afeb31311f003a442327dd3b8b6ab02f520aacd0f1129032d7a")
@@ -315,7 +316,7 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
                 .provisionHandoff("PENDING_FLOW6").build();
         when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order);
         when(receiptMapper.selectByActiveOrderIdForUpdate(10L)).thenReturn(existing);
-        when(receiptMapper.selectByIdempotencyKeyForUpdate("key-1")).thenReturn(existing);
+        when(receiptMapper.selectByIdempotencyKey("key-1")).thenReturn(existing);
         when(backfillPort.matchesReceiptSources(anyLong(), any(), any(), any())).thenReturn(true);
 
         MesTeamLeaderActiveOrderCompletionResult result = service.complete(20L,
@@ -329,7 +330,7 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
 
     @Test
     void sameKeyReplayWithChangedFormalSourceMustFailInsteadOfReturningStaleReceipt() {
-        MesProcessPoolActiveOrderDO order = order().setVersion(3);
+        MesProcessPoolActiveOrderDO order = order().setVersion(3).setBusinessStatus("COMPLETED");
         MesProcessPoolActiveOrderCompletionReceiptDO existing = MesProcessPoolActiveOrderCompletionReceiptDO.builder()
                 .id(99L).activeOrderId(10L).requestIdempotencyKey("key-1")
                 .requestPayloadHash("bdb037e6af3b4afeb31311f003a442327dd3b8b6ab02f520aacd0f1129032d7a")
@@ -337,7 +338,7 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
                 .provisionHandoff("PENDING_FLOW6").build();
         when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order);
         when(receiptMapper.selectByActiveOrderIdForUpdate(10L)).thenReturn(existing);
-        when(receiptMapper.selectByIdempotencyKeyForUpdate("key-1")).thenReturn(existing);
+        when(receiptMapper.selectByIdempotencyKey("key-1")).thenReturn(existing);
         when(backfillPort.matchesReceiptSources(anyLong(), any(), any(), any()))
                 .thenReturn(false);
 
@@ -362,7 +363,7 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
                         .setExpectedVersion(2).setIdempotencyKey("key-1")));
 
         verify(receiptMapper, never()).selectByActiveOrderIdForUpdate(anyLong());
-        verify(receiptMapper, never()).selectByIdempotencyKeyForUpdate(any());
+        verify(receiptMapper, never()).selectByIdempotencyKey(any());
         verify(backfillPort, never()).prepare(anyLong(), any(), any());
     }
 
@@ -376,8 +377,8 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
             when(access.canAccess(20L, order)).thenReturn(true);
         }
         when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order);
-        when(receiptMapper.selectByActiveOrderIdForUpdate(10L)).thenReturn(null);
-        when(receiptMapper.selectByIdempotencyKeyForUpdate("key-1")).thenReturn(null);
+        when(receiptMapper.selectByActiveOrderId(10L)).thenReturn(null);
+        when(receiptMapper.selectByIdempotencyKey("key-1")).thenReturn(null);
         when(progressPort.read(anyLong(), any())).thenReturn(
                 progress().setProductionProgressPercent(BigDecimal.valueOf(99)));
 
@@ -397,13 +398,17 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
                 .requestPayloadHash(cn.hutool.crypto.digest.DigestUtil.sha256Hex("10|2|original-completion-key|true"))
                 .sourceSnapshotHash("source-hash").expectedVersion(2).completedVersion(3)
                 .zeroLossConfirmationSnapshot("{\"confirmNoReplenishmentInfo\":true,\"confirmedBy\":20}").build();
-        when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order().setVersion(3));
+        when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order().setVersion(3).setBusinessStatus("COMPLETED"));
         when(receiptMapper.selectByActiveOrderIdForUpdate(10L)).thenReturn(existing);
-        when(receiptMapper.selectByIdempotencyKeyForUpdate("original-completion-key")).thenReturn(existing);
+        when(receiptMapper.selectByIdempotencyKey("original-completion-key")).thenReturn(existing);
         org.mockito.Mockito.lenient().when(backfillPort.matchesReceiptSources(anyLong(), any(), any(), any())).thenReturn(true);
 
         var result = service.completeForRelease(20L, 10L, "release-key", null, null);
 
+        var locks = org.mockito.Mockito.inOrder(gxpAuditService, activeOrderMapper, receiptMapper);
+        locks.verify(gxpAuditService).acquireLedgerLock();
+        locks.verify(activeOrderMapper).selectByIdForUpdate(10L);
+        locks.verify(receiptMapper).selectByActiveOrderIdForUpdate(10L);
         assertEquals(99L, result.getCompletionReceiptId());
         verify(backfillPort).matchesReceiptSources(anyLong(), any(),
                 org.mockito.ArgumentMatchers.argThat(cmd -> Boolean.TRUE.equals(cmd.getConfirmNoReplenishmentInfo())), any());
@@ -411,7 +416,7 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
 
     @Test
     void releaseCompletionReusesExistingReceiptIdentityAndRevalidatesCurrentSource() {
-        MesProcessPoolActiveOrderDO order = order().setVersion(3);
+        MesProcessPoolActiveOrderDO order = order().setVersion(3).setBusinessStatus("COMPLETED");
         MesProcessPoolActiveOrderCompletionReceiptDO existing = MesProcessPoolActiveOrderCompletionReceiptDO.builder()
                 .id(99L).activeOrderId(10L).requestIdempotencyKey("original-completion-key")
                 .requestPayloadHash("8e9ae074ef36b3938dae18c619f84ea504026a2334c9e7520a72d0810ffb117d")
@@ -419,7 +424,7 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
                 .provisionHandoff("PENDING_FLOW6").build();
         when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order);
         when(receiptMapper.selectByActiveOrderIdForUpdate(10L)).thenReturn(existing);
-        when(receiptMapper.selectByIdempotencyKeyForUpdate("original-completion-key")).thenReturn(existing);
+        when(receiptMapper.selectByIdempotencyKey("original-completion-key")).thenReturn(existing);
         when(backfillPort.matchesReceiptSources(anyLong(), any(), any(), any())).thenReturn(true);
 
         MesTeamLeaderActiveOrderCompletionResult result =
@@ -429,6 +434,48 @@ class MesTeamLeaderActiveOrderCompletionServiceTest {
         verify(backfillPort).matchesReceiptSources(anyLong(), any(), any(), any());
         verify(backfillPort, never()).prepare(anyLong(), any(), any());
         verify(activeOrderMapper, never()).markCompleted(anyLong(), any(), anyLong());
+    }
+
+    @Test
+    void activeOrderNeverLocksMissingReceiptOrIdempotencyKey() {
+        when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order());
+        when(progressPort.read(anyLong(), any())).thenReturn(progress().setProductionProgressPercent(BigDecimal.ZERO));
+        assertThrows(RuntimeException.class, () -> service.complete(20L, command()));
+        var locks = org.mockito.Mockito.inOrder(activeOrderMapper, receiptMapper);
+        locks.verify(activeOrderMapper).selectByIdForUpdate(10L);
+        locks.verify(receiptMapper).selectByActiveOrderId(10L);
+        locks.verify(receiptMapper).selectByIdempotencyKey("key-1");
+        verify(receiptMapper, never()).selectByActiveOrderIdForUpdate(anyLong());
+        verify(receiptMapper, never()).selectByIdempotencyKeyForUpdate(any());
+    }
+
+    @Test
+    void duplicateReceiptInsertRejectsEntireCompletionWithBusinessConflict() {
+        prepareReceiptInsertFailure(new org.springframework.dao.DuplicateKeyException("tenant key already claimed"));
+        var failure = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.complete(20L, command()));
+        assertEquals(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants
+                .PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_IDEMPOTENCY_CONFLICT.getCode(), failure.getCode());
+        verify(receiptMapper, never()).selectByIdAndTenantId(any(), any());
+        verify(gxpAuditService, never()).append(any());
+    }
+
+    @Test
+    void nonUniquePersistenceFailurePropagatesUnchanged() {
+        var original = new org.springframework.dao.DataAccessResourceFailureException("database unavailable");
+        prepareReceiptInsertFailure(original);
+        org.junit.jupiter.api.Assertions.assertSame(original,
+                assertThrows(org.springframework.dao.DataAccessResourceFailureException.class,
+                        () -> service.complete(20L, command())));
+        verify(gxpAuditService, never()).append(any());
+    }
+
+    private void prepareReceiptInsertFailure(RuntimeException failure) {
+        when(activeOrderMapper.selectByIdForUpdate(10L)).thenReturn(order());
+        when(progressPort.read(anyLong(), any())).thenReturn(progress());
+        when(backfillPort.prepare(anyLong(), any(), any())).thenReturn(draft());
+        when(activeOrderMapper.markCompleted(10L, 2, 20L)).thenReturn(1);
+        when(receiptMapper.insert(any(MesProcessPoolActiveOrderCompletionReceiptDO.class))).thenThrow(failure);
     }
 
     private MesTeamLeaderActiveOrderCompletionCommand command() {

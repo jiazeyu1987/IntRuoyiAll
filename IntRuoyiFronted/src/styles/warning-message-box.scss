@@ -1,0 +1,200 @@
+// 覆盖公共 hook 和直接调用 ElMessageBox 的警告框，保留组件原有焦点、关闭和层级管理。
+.el-message-box:has(.el-message-box-icon--warning) {
+  --warning-dialog-accent: #009b90;
+  --warning-dialog-amber: #d7912d;
+
+  box-sizing: border-box;
+  width: 640px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 24px 30px;
+  overflow-y: auto;
+  color: var(--el-text-color-primary);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 14px;
+  box-shadow: 0 20px 64px rgb(0 0 0 / 20%);
+
+  .el-message-box__header {
+    padding: 0 32px 18px 0;
+    margin-bottom: 18px;
+    border-bottom: 1px solid var(--el-border-color-lighter);
+  }
+
+  .el-message-box__title {
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.4;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  .el-message-box__headerbtn {
+    top: 22px;
+    right: 22px;
+    width: 28px;
+    height: 28px;
+    font-size: 22px;
+  }
+
+  .el-message-box__content {
+    padding: 0;
+    font-size: 16px;
+    line-height: 1.65;
+  }
+
+  .el-message-box__container {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    padding: 18px;
+    background: var(--el-color-warning-light-9);
+    border-radius: 10px;
+  }
+
+  .el-message-box__status {
+    position: static;
+    flex: 0 0 28px;
+    margin-top: 2px;
+    font-size: 28px;
+    color: var(--warning-dialog-amber);
+    transform: none;
+  }
+
+  .el-message-box__message {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    text-align: left;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .el-message-box__btns {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 14px;
+    padding: 16px 0 0;
+    margin-top: 22px;
+    border-top: 1px solid var(--el-border-color-lighter);
+
+    .el-button {
+      min-width: 88px;
+      height: 40px;
+      padding: 0 24px;
+      margin: 0;
+      font-size: 16px;
+      border-radius: 6px;
+    }
+
+    .el-button--primary {
+      --el-button-bg-color: var(--warning-dialog-accent);
+      --el-button-border-color: var(--warning-dialog-accent);
+      --el-button-hover-bg-color: #00877e;
+      --el-button-hover-border-color: #00877e;
+      --el-button-active-bg-color: #00766e;
+      --el-button-active-border-color: #00766e;
+
+      font-weight: 600;
+    }
+  }
+
+  // 完工确认包含进度和操作后果，仅内部警告条使用浅橙底色。
+  &.active-order-completion-confirm {
+    .el-message-box__container {
+      display: block;
+      padding: 0;
+      background: transparent;
+    }
+
+    .el-message-box__status {
+      display: none;
+    }
+  }
+
+  @media (width <= 600px) {
+    padding: 20px;
+
+    .el-message-box__title { font-size: 21px; }
+    .el-message-box__headerbtn { top: 18px; right: 16px; }
+    .el-message-box__container { gap: 12px; padding: 14px; }
+    .el-message-box__btns { gap: 10px; }
+  }
+}
+
+.active-order-completion {
+  white-space: normal;
+
+  &__order {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    margin-bottom: 18px;
+
+    > span { color: var(--el-text-color-secondary); }
+    > strong { font-size: 21px; overflow-wrap: anywhere; }
+  }
+
+  &__progress {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    padding: 18px 24px;
+    margin-bottom: 16px;
+    background: var(--el-fill-color-light);
+    border-radius: 10px;
+  }
+
+  &__metric {
+    min-width: 0;
+
+    + .active-order-completion__metric {
+      padding-left: 24px;
+      margin-left: 24px;
+      border-left: 1px solid var(--el-border-color);
+    }
+  }
+
+  &__label { color: var(--el-text-color-regular); font-weight: 600; }
+  &__value { display: block; font-size: 36px; font-weight: 700; line-height: 1.4; }
+  &__metric.is-complete { color: var(--warning-dialog-accent); }
+  &__metric.is-incomplete { color: var(--warning-dialog-amber); }
+  &__track { height: 11px; margin-top: 6px; overflow: hidden; background: var(--el-border-color-lighter); border-radius: 6px; }
+  &__fill { display: block; height: 100%; background: currentcolor; border-radius: inherit; }
+
+  &__warning {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 18px;
+    margin-bottom: 12px;
+    background: var(--el-color-warning-light-9);
+    border-radius: 10px;
+
+    strong { display: block; font-size: 19px; }
+  }
+
+  &__warning-icon {
+    display: inline-flex;
+    flex: 0 0 30px;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    font-size: 23px;
+    font-weight: 700;
+    line-height: 1;
+    color: #fff;
+    background: var(--warning-dialog-amber);
+    border-radius: 50%;
+  }
+
+  &__heading { margin: 8px 0 2px; font-size: 19px; font-weight: 700; }
+  &__effects { padding-left: 26px; margin: 0; list-style: disc; }
+  &__effects li::marker { color: var(--warning-dialog-accent); }
+  &__note { margin: 14px 0 0; font-size: 14px; color: var(--el-text-color-secondary); }
+
+  @media (width <= 600px) {
+    &__progress { padding: 14px; }
+    &__metric + .active-order-completion__metric { padding-left: 14px; margin-left: 14px; }
+    &__value { font-size: 28px; }
+  }
+}

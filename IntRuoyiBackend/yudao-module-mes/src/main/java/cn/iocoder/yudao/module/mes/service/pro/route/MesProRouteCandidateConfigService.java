@@ -5,8 +5,11 @@ package cn.iocoder.yudao.module.mes.service.pro.route;
  */
 public interface MesProRouteCandidateConfigService {
 
-    /** 仅修改草稿快照中的路线名称，不改变生效路线。 */
-    void saveRouteName(Long candidateRouteVersionId, String expectedRouteSnapshotSha256, String name);
+    /** 本次原子保存前后的快照指纹。 */
+    record RouteNameSaveReceipt(String previousRouteSnapshotSha256, String routeSnapshotSha256) {}
+
+    /** 仅修改草稿快照中的路线名称，不改变生效路线，返回本次保存的指纹。 */
+    RouteNameSaveReceipt saveRouteName(Long candidateRouteVersionId, String expectedRouteSnapshotSha256, String name);
 
     /**
      * 保存候选版本的配置快照。

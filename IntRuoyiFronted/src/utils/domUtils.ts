@@ -30,7 +30,7 @@ const camelCase = function (name: string) {
 export function hasClass(el: Element, cls: string) {
   if (!el || !cls) return false
   if (cls.indexOf(' ') !== -1) {
-    throw new Error('className should not contain space.')
+    throw new Error('样式类名不能包含空格')
   }
   if (el.classList) {
     return el.classList.contains(cls)

@@ -87,6 +87,18 @@ class MesMarketReleaseHandoverTest {
         origin.setTenantId(1L);
         when(origins.selectListByBatchExecutionId(50L)).thenReturn(List.of(origin));
     }
+    private void configureLifecycleSources() {
+        var activeMapper=mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper.class);
+        var orderMapper=mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper.class);
+        var active=new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO().setWorkOrderId(55L).setActiveStatus("ACTIVE").setBusinessStatus("COMPLETED");
+        active.setTenantId(1L);
+        var order=new cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO().setId(55L).setStatus(cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum.FINISHED.getStatus());
+        order.setTenantId(1L);
+        when(activeMapper.selectByIdForUpdate(500L)).thenReturn(active);
+        when(orderMapper.selectByIdForUpdate(55L)).thenReturn(order);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"lifecycleActiveOrders",activeMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"lifecycleWorkOrders",orderMapper);
+    }
     @AfterEach void clear() { security.close();TenantContextHolder.clear(); }
     private AdminUserRespDTO user(long id) {var user=new AdminUserRespDTO();user.setId(id);user.setNickname("人员"+id);user.setStatus(0);return user;}
 
@@ -123,6 +135,7 @@ class MesMarketReleaseHandoverTest {
                 .setResponsibilitySourceKey(MesProductionReleaseRoleCodes.MANAGEMENT_REPRESENTATIVE);
         var freezeGuard=mock(MesProEdhrNonconformanceReviewService.class);
         org.springframework.test.util.ReflectionTestUtils.setField(service,"lifecycleFreezeGuard",freezeGuard);
+        configureLifecycleSources();
         service.lifecycleHandover(50L,70L,100L,200L,"离职交接测试");
         assertEquals(200L,task.getAssigneeUserId());
         assertEquals("200",task.getCandidateUserSnapshot());

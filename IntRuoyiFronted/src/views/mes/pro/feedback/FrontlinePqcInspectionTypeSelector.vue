@@ -1,11 +1,14 @@
 <template>
-  <div class="pqc-inspection-selector" role="group" aria-label="选择本次检验类型">
+  <div class="pqc-inspection-selector" role="group" aria-label="选择本次检验类型" :inert="busy || undefined">
     <div v-if="tabs.length" class="pqc-inspection-selector__types">
       <div
         v-for="tab in tabs"
         :key="tab.ruleKey"
         class="pqc-inspection-selector__type"
-        :class="{ 'is-patrol': tab.type === 'PATROL' }"
+        :class="{
+          'is-patrol': tab.type === 'PATROL' && (!grouped || patrolRounds.length > 1),
+          'is-complete': tab.totalCount > 0 && tab.submittedCount === tab.totalCount
+        }"
       >
         <button
           type="button"
@@ -24,17 +27,16 @@
           </span>
         </button>
         <button
-          v-if="tab.type === 'PATROL'"
+          v-if="tab.type === 'PATROL' && (!grouped || patrolRounds.length > 1)"
           type="button"
           class="pqc-inspection-selector__add"
           data-pqc-patrol-options
           aria-label="切换或新建巡检轮次"
           :disabled="disabled"
-          @click="patrolDialog?.showModal()"
-        >+</button>
+          @click="!disabled && !busy && patrolDialog?.showModal()"
+        >{{ grouped ? '轮次' : '+' }}</button>
       </div>
     </div>
-    <p v-else class="pqc-inspection-selector__empty">当前没有可选择的检验任务</p>
     <dialog
       ref="patrolDialog"
       class="pqc-inspection-selector__dialog"
@@ -65,7 +67,7 @@ type="button" class="pqc-inspection-selector__round-select" :data-pqc-patrol-rou
             </span>
             <time class="pqc-inspection-selector__created-time">{{ formatDateTimeValue(round.createTime, '新建时间缺失') }}</time>
           </button>
-          <div class="pqc-inspection-selector__round-actions">
+          <div v-if="!grouped" class="pqc-inspection-selector__round-actions">
             <button
 v-if="round.cancelled" type="button" :disabled="disabled"
               :aria-label="`恢复第 ${round.roundNo} 轮`" @click="roundAction('restore-round', round.roundNo)">恢复</button>
@@ -78,7 +80,7 @@ v-else-if="round.pendingCount < round.totalCount" type="button" :disabled="disab
           </div>
         </article>
       </div>
-      <footer>
+      <footer v-if="!grouped">
         <button
 v-if="currentTask?.inspectionType === 'PATROL'" type="button" :disabled="disabled"
           @click="patrolDialog?.close(); emit('move-draft')">移动</button>
@@ -114,6 +116,8 @@ const props = defineProps<{
   finalCreated?: boolean
   selectedPatrolRound?: number
   disabled: boolean
+  busy?: boolean
+  grouped?: boolean
 }>()
 const emit = defineEmits<{
   (event: 'select-rule', ruleKey: FrontlinePqcInspectionRuleKey): void
@@ -129,7 +133,7 @@ const patrolDialog = ref<HTMLDialogElement>()
 const displayedPatrolRound = computed(() => props.selectedPatrolRound ??
   Math.max(1, ...props.patrolRounds.filter((round) => !round.cancelled).map((round) => round.roundNo)))
 function selectType(ruleKey: FrontlinePqcInspectionRuleKey) {
-  if (props.disabled) return
+  if (props.disabled || props.busy) return
   if (ruleKey === 'PATROL') {
     if (!props.patrolRounds.length) {
       emit('create-patrol')
@@ -144,7 +148,7 @@ function selectType(ruleKey: FrontlinePqcInspectionRuleKey) {
   else emit('select-rule', ruleKey)
 }
 function roundAction(action: 'cancel-round' | 'restore-round' | 'correct-round', roundNo: number) {
-  if (props.disabled) return
+  if (props.disabled || props.busy) return
   patrolDialog.value?.close()
   if (action === 'cancel-round') emit('cancel-round', roundNo)
   else if (action === 'restore-round') emit('restore-round', roundNo)
@@ -152,7 +156,7 @@ function roundAction(action: 'cancel-round' | 'restore-round' | 'correct-round',
 }
 function selectRound(roundNo: number) {
   if (
-    props.disabled ||
+    props.disabled || props.busy ||
     !props.patrolRounds.some((round) => round.roundNo === roundNo && !round.cancelled)
   )
     return
@@ -160,12 +164,12 @@ function selectRound(roundNo: number) {
   emit('select-round', roundNo)
 }
 function createPatrol() {
-  if (props.disabled) return
+  if (props.disabled || props.busy) return
   patrolDialog.value?.close()
   emit('create-patrol')
 }
 watch(
-  () => props.disabled,
+  () => props.disabled || props.busy,
   (disabled) => {
     if (disabled) patrolDialog.value?.close()
   }
@@ -194,13 +198,11 @@ onBeforeUnmount(() => patrolDialog.value?.close())
   &.is-patrol {
     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
     > button:first-child {
-      border-radius: 18px 0 0 18px;
+      border-radius: 12px 0 0 12px;
     }
     > .pqc-inspection-selector__add {
       border-left: 0;
-      border-radius: 0 18px 18px 0;
-      font-size: 36px;
-      font-weight: 900;
+      border-radius: 0 12px 12px 0;
       padding: 8px 0;
     }
   }
@@ -241,16 +243,44 @@ onBeforeUnmount(() => patrolDialog.value?.close())
     line-height: 1.3;
   }
 }
-.pqc-inspection-selector__empty {
-  margin: 0;
-  color: var(--frontline-muted);
-  text-align: center;
-  font-size: 20px;
-}
 .pqc-inspection-selector__count {
   margin-left: 6px;
   font-size: 0.65em;
   white-space: nowrap;
+}
+.pqc-inspection-selector__types button {
+  min-height: 56px;
+  padding: 8px 16px;
+  border: 1px solid #e2b341;
+  border-radius: 12px;
+  background: #fff3bf;
+  color: #805b10;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+
+  &.active {
+    border-color: #e2b341;
+    background: #fff3bf;
+    color: #805b10;
+    box-shadow: inset 0 0 0 2px currentColor;
+  }
+
+  strong, .pqc-inspection-selector__count {
+    font-size: inherit;
+    font-weight: inherit;
+    line-height: inherit;
+  }
+
+  strong {
+    overflow-wrap: anywhere;
+  }
+}
+.pqc-inspection-selector__type.is-complete > button {
+  border-color: #b4d9c8;
+  background: #e1f2e9;
+  color: #156447;
 }
 .pqc-inspection-selector__dialog {
   margin: auto;
@@ -420,7 +450,7 @@ onBeforeUnmount(() => patrolDialog.value?.close())
   .pqc-inspection-selector__types button {
     padding-inline: 6px;
     strong {
-      font-size: 26px;
+      font-size: inherit;
     }
     span {
       font-size: 12px;

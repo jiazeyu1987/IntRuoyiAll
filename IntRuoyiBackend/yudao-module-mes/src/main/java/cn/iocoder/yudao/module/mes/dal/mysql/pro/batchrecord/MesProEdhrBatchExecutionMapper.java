@@ -172,6 +172,23 @@ public interface MesProEdhrBatchExecutionMapper extends BaseMapperX<MesProEdhrBa
                 .likeIfPresent(MesProEdhrBatchExecutionDO::getRouteCode, reqVO.getRouteCode())
                 .eqIfPresent(MesProEdhrBatchExecutionDO::getStatus, reqVO.getStatus())
                 .betweenIfPresent(MesProEdhrBatchExecutionDO::getCreateTime, reqVO.getCreateTime());
+        if (StrUtil.isNotBlank(reqVO.getExactBatchCode())) {
+            queryWrapper.eq(MesProEdhrBatchExecutionDO::getBatchCode, reqVO.getExactBatchCode().trim());
+        }
+        if (StrUtil.isNotBlank(reqVO.getMaterialSpecification()) || reqVO.getOrderQuantity() != null) {
+            String orderSql = "EXISTS (SELECT 1 FROM mes_pro_work_order w WHERE w.id=mes_pro_edhr_batch_execution.work_order_id"
+                    + " AND w.tenant_id=mes_pro_edhr_batch_execution.tenant_id AND w.deleted=0";
+            java.util.List<Object> args = new java.util.ArrayList<>();
+            if (StrUtil.isNotBlank(reqVO.getMaterialSpecification())) {
+                orderSql += " AND LOCATE({0},w.material_specification)>0";
+                args.add(reqVO.getMaterialSpecification().trim());
+            }
+            if (reqVO.getOrderQuantity() != null) {
+                orderSql += " AND w.quantity={" + args.size() + "}";
+                args.add(reqVO.getOrderQuantity());
+            }
+            queryWrapper.apply(orderSql + ")", args.toArray());
+        }
         MesMarketReleaseHandoverMapper.readable(queryWrapper,"mes_pro_edhr_batch_execution.id");
         if (reqVO.getStatuses() != null && !reqVO.getStatuses().isEmpty()) {
             queryWrapper.in(MesProEdhrBatchExecutionDO::getStatus, reqVO.getStatuses());
@@ -209,6 +226,8 @@ public interface MesProEdhrBatchExecutionMapper extends BaseMapperX<MesProEdhrBa
         ));
         ListFilterQueryUtils.apply(reqVO, queryWrapper, java.util.Map.ofEntries(
                 java.util.Map.entry("batchExecutionCode", text("batch_execution_code")),
+                java.util.Map.entry("batchCode", text("batch_code")),
+                java.util.Map.entry("createTime", dateTime("create_time")),
                 java.util.Map.entry("workOrderCode", text("work_order_code")),
                 java.util.Map.entry("product", text("COALESCE(NULLIF(product_name,''),NULLIF(product_code,''),'--')")),
                 java.util.Map.entry("route", text("COALESCE(NULLIF(route_name,''),route_code,'')")),

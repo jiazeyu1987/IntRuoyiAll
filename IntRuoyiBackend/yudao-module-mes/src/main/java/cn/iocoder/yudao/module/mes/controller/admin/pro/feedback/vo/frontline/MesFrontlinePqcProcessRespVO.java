@@ -61,6 +61,7 @@ public class MesFrontlinePqcProcessRespVO {
         @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING)
         private LocalDate submittedDate;
         private Long pqcTaskId;
+        private Integer inspectionGroupNo;
         private Long routeProcessId;
         private Long processId;
         private String productionProcessName;

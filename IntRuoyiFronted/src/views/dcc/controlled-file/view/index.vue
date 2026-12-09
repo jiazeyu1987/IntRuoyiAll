@@ -457,6 +457,7 @@ import {
   shouldBlockPreviewShortcut
 } from './presentation'
 import OnlyOfficeReadOnlyViewer from './OnlyOfficeReadOnlyViewer.vue'
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { extractPdfTextPages, findPdfTextMatches, type PdfTextMatch, type PdfTextPage } from './pdf-tools'
 import { createPreviewReadingApi, type PreviewReadingScope, type PreviewReadingSummary } from '@/api/dcc/controlledFile/readingSession'
 import { createPreviewReadingLifecycle } from './reading-lifecycle'
@@ -616,7 +617,7 @@ const markRegisteredPreviewVisible = (generation: number) => {
     if (!isCurrentRenderVersion(generation)) return
     const owner = previewReadingOwner
     if (owner?.generation === generation) reportReadingFailure(owner, error)
-    else readingError.value = resolveViewerErrorMessage(error, '正文阅读会话启动失败')
+    else readingError.value = toChineseErrorMessage(resolveViewerErrorMessage(error, '正文阅读会话启动失败'))
   })
 }
 const handleMediaLoaded = (event: Event) => {
@@ -788,7 +789,7 @@ const assertReadingIdentity = (owner: ViewerReadingOwner) => {
 }
 const reportReadingFailure = (owner: ViewerReadingOwner, error: unknown) => {
   owner.failed = true
-  const message = resolveViewerErrorMessage(error, '正文阅读计时或统计请求失败')
+  const message = toChineseErrorMessage(resolveViewerErrorMessage(error, '正文阅读计时或统计请求失败'))
   if (owner.reportedErrors.has(message)) return
   owner.reportedErrors.add(message)
   if (isReadingOwner(owner)) {
@@ -829,7 +830,7 @@ const closePreviewReading = () => {
     .then(() => undefined)
     .catch(error => {
       reportReadingFailure(owner, error)
-      readingCloseError.value = resolveViewerErrorMessage(error, '旧正文阅读会话停止失败')
+      readingCloseError.value = toChineseErrorMessage(resolveViewerErrorMessage(error, '旧正文阅读会话停止失败'))
     })
 }
 const startPreviewReading = async (generation: number) => {
@@ -921,7 +922,7 @@ const pauseReading = async () => {
   try {
     await previewReadingOwner?.lifecycle.pause()
   } catch (error) {
-    readingCloseError.value = resolveViewerErrorMessage(error, '正文阅读会话停止失败')
+    readingCloseError.value = toChineseErrorMessage(resolveViewerErrorMessage(error, '正文阅读会话停止失败'))
     throw error
   }
   await Promise.all([...readingSummaryPending])
@@ -1387,7 +1388,7 @@ const loadPdfTextIndex = async (document: ViewerCanvasDocumentProxy, currentRend
   } catch (error) {
     if (!isCurrentRenderVersion(currentRenderVersion)) return
     pdfTextStatus.value = 'error'
-    pdfSearchError.value = resolveViewerErrorMessage(error, 'PDF 正文文本读取失败，无法搜索。')
+    pdfSearchError.value = toChineseErrorMessage(resolveViewerErrorMessage(error, 'PDF 正文文本读取失败，无法搜索。'))
   }
 }
 
@@ -1477,7 +1478,7 @@ const loadPreview = async () => {
     }
   } catch (error) {
     if (isCurrentRenderVersion(currentRenderVersion)) {
-      errorMessage.value = resolveViewerErrorMessage(error, '受控预览加载失败，请查看错误提示后重试。')
+      errorMessage.value = toChineseErrorMessage(resolveViewerErrorMessage(error, '受控预览加载失败，请查看错误提示后重试。'))
       clearRegisteredPreview()
     }
   } finally {

@@ -233,11 +233,11 @@ public class MesFrontlineActiveOrderProcessServiceImpl implements MesFrontlineAc
                 node.getInteger("sort"), workstationId, normalize(node.getString("workstationCode")),
                 normalize(node.getString("workstationName")),
                 cn.iocoder.yudao.module.mes.service.pro.route.MesRouteLossCoefficient.frozen(snapshot.getProductionConfigSnapshotJson()),
-                cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesProductionQuantityRange.of(snapshot).lower(), progress.quantity(),
+                cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesProductionQuantityRange.of(snapshot).lower(), progress.quantity(), progress.lossQuantity(),
                 Boolean.TRUE.equals(node.getBoolean("checkFlag")), progress.outputQuantities());
     }
 
-    private record ProcessProgress(BigDecimal quantity, Map<Long, BigDecimal> outputQuantities) {}
+    private record ProcessProgress(BigDecimal quantity, BigDecimal lossQuantity, Map<Long, BigDecimal> outputQuantities) {}
 
     private Map<ProcessIdentity, ProcessProgress> resolveSubmittedQuantities(
             MesProcessPoolActiveOrderDO activeOrder,
@@ -259,11 +259,40 @@ public class MesFrontlineActiveOrderProcessServiceImpl implements MesFrontlineAc
                     ? MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(activeOrder, snapshot,
                             productionEvents, currentAllocations)
                     : zeroSubmittedQuantity(snapshot);
-            result.put(identity, new ProcessProgress(quantity,
+            result.put(identity, new ProcessProgress(quantity, totalLossQuantity(activeOrder, identity, currentAllocations, productionEvents),
                     MesOutputMaterialProgressCalculator.cumulativeOutputQuantities(activeOrder, snapshot,
                             productionEvents, currentAllocations)));
         }
         return result;
+    }
+
+    private BigDecimal totalLossQuantity(MesProcessPoolActiveOrderDO order, ProcessIdentity identity,
+                                         List<MesProcessPoolReportAllocationDO> allocations,
+                                         List<MesProProcessPoolEventDO> events) {
+        Set<Long> ids = new LinkedHashSet<>();
+        for (MesProcessPoolReportAllocationDO allocation : allocations) {
+            if (Objects.equals(identity.routeProcessId(), allocation.getRouteProcessId())
+                    && Objects.equals(identity.processId(), allocation.getProcessId())) {
+                if (allocation.getEventId() == null) throw snapshotInvalid(order.getId(), "损耗统计缺少正式事件编号");
+                ids.add(allocation.getEventId());
+            }
+        }
+        BigDecimal total = BigDecimal.ZERO;
+        for (MesProProcessPoolEventDO event : events) {
+            if (!ids.remove(event.getId())) continue;
+            if (!Objects.equals(order.getRouteId(), event.getRouteId())
+                    || !Objects.equals(identity.routeProcessId(), event.getRouteProcessId())
+                    || !Objects.equals(identity.processId(), event.getProcessId())
+                    || !MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT.equals(event.getEventType())) {
+                throw snapshotInvalid(order.getId(), "损耗统计正式事件身份不一致");
+            }
+            JSONObject payload = JSON.parseObject(event.getRawPayload());
+            BigDecimal loss = payload == null ? null : payload.getBigDecimal("lossQuantity");
+            if (loss == null || loss.signum() < 0) throw snapshotInvalid(order.getId(), "正式生产事件缺少有效损耗总量");
+            total = total.add(loss);
+        }
+        if (!ids.isEmpty()) throw snapshotInvalid(order.getId(), "损耗统计正式事件不存在");
+        return total;
     }
 
     private static boolean hasSubmittedAllocation(

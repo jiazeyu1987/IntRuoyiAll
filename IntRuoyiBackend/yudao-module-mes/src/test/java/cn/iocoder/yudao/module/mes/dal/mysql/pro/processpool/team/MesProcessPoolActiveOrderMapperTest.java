@@ -32,6 +32,28 @@ class MesProcessPoolActiveOrderMapperTest {
     }
 
     @Test
+    void admissionSortAllocationReadsSmallestSortValueAndListKeepsAscendingOrder() {
+        MesProcessPoolActiveOrderMapper mapper = mock(MesProcessPoolActiveOrderMapper.class, CALLS_REAL_METHODS);
+        doReturn(null).when(mapper).selectOne(any(Wrapper.class));
+        doReturn(List.of()).when(mapper).selectList(any(Wrapper.class));
+
+        mapper.selectFirstByLeaderForUpdate(3001L);
+        mapper.selectActiveListByLeader(3001L);
+        mapper.selectActiveListByLeaderForUpdate(3001L);
+
+        ArgumentCaptor<Wrapper> first = ArgumentCaptor.forClass(Wrapper.class);
+        verify(mapper).selectOne(first.capture());
+        assertSqlContainsInOrder(first.getValue(), "leader_user_id =", "ORDER BY sort_order ASC,id ASC",
+                "LIMIT 1 FOR UPDATE");
+        ArgumentCaptor<Wrapper> lists = ArgumentCaptor.forClass(Wrapper.class);
+        verify(mapper, times(2)).selectList(lists.capture());
+        for (Wrapper<?> wrapper : lists.getAllValues()) {
+            assertSqlContainsInOrder(wrapper, "leader_user_id =", "active_status =",
+                    "ORDER BY sort_order ASC,joined_at ASC,id ASC");
+        }
+    }
+
+    @Test
     void selectActiveByWorkOrderAndRouteUsesLatestActiveOrderQueryInsteadOfSelectOne() {
         MesProcessPoolActiveOrderMapper mapper = mock(MesProcessPoolActiveOrderMapper.class, CALLS_REAL_METHODS);
         MesProcessPoolActiveOrderDO latest = activeOrder(48L, LocalDateTime.of(2026, 8, 8, 11, 18));

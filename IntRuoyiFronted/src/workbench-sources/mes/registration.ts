@@ -16,6 +16,17 @@ const registration: ModuleRegistration = {
     {
       descriptor: { sourceId: 'EDHR_WORK_TASK', ownerModule: 'mes', contractVersion: 1, sortRank: 2,
         label: 'eDHR工作任务', taskType: '批记录', policyId: 'mes.edhr.policy', actionKind: 'mes.edhr.open', payloadVersion: 1 },
+      detailAction: {
+        label: '详情',
+        available: payload => payload.taskType === 'PQC_PRODUCTION_RELEASE',
+        open: async (router, payload, isCurrent) => {
+          if (payload.taskType !== 'PQC_PRODUCTION_RELEASE') throw new Error('当前待办不支持查看生产放行订单详情。')
+          if (!payload.actionUrl) throw new Error('生产放行待办缺少正式处理入口。')
+          const url = new URL(payload.actionUrl, window.location.origin)
+          url.searchParams.set('releaseMode', 'detail')
+          return openEdhrTask(router, { ...payload, actionUrl: url.href }, isCurrent)
+        }
+      },
       open: async (router, payload, isCurrent) => {
         if (payload.blockedReason) throw new Error(payload.blockedReason)
         if (['PRODUCTION_HANDOFF', 'PRODUCTION_REVIEW', 'PRODUCTION_RETURN', 'PQC_HANDOFF', 'PQC_REVIEW', 'PQC_RETURN', 'QA_DECISION_HANDOFF', 'QA_REVIEW'].includes(payload.taskType)) {

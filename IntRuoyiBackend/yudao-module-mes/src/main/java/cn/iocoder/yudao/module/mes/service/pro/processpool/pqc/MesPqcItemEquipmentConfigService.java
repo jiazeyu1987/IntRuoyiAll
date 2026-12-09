@@ -17,6 +17,8 @@ public interface MesPqcItemEquipmentConfigService {
 
     MesPqcItemEquipmentConfigRespVO getItemConfig(Long dccProjectCodeId, Collection<String> itemCodes);
 
+    MesPqcItemEquipmentConfigRespVO getItemConfig(Long dccProjectCodeId, Long regulationVersionId, Collection<String> itemCodes);
+
     MesPqcItemEquipmentConfigRespVO replaceItemConfig(MesPqcItemEquipmentConfigSaveReqVO reqVO);
 
     MesPqcItemEquipmentConfigRespVO replaceItemConfigs(MesPqcItemEquipmentBatchConfigSaveReqVO reqVO);

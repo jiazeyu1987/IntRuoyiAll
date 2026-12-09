@@ -6,6 +6,9 @@ import java.util.List;
 import java.util.Optional;
 
 public interface MesFrontlinePqcContextService {
+    Integer createInspectionGroup(Long loginUserId, Long activeOrderId);
+
+    void deleteInspectionGroup(Long loginUserId, Long activeOrderId, Integer inspectionGroupNo);
 
     List<MesFrontlineActiveOrderCandidate> listActiveOrders();
 

@@ -41,6 +41,11 @@ public interface MesProcessPoolActiveOrderCompletionReceiptMapper
                 .last("FOR UPDATE"));
     }
 
+    default MesProcessPoolActiveOrderCompletionReceiptDO selectByIdempotencyKey(String idempotencyKey) {
+        return selectOne(new LambdaQueryWrapperX<MesProcessPoolActiveOrderCompletionReceiptDO>()
+                .eq(MesProcessPoolActiveOrderCompletionReceiptDO::getRequestIdempotencyKey, idempotencyKey));
+    }
+
     default MesProcessPoolActiveOrderCompletionReceiptDO selectByIdempotencyKeyForUpdate(String idempotencyKey) {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             return null;

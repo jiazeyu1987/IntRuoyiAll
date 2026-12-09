@@ -280,6 +280,21 @@
 
     <Dialog class="edhr-detail-surface" title="上市放行确认" v-model="releaseDialogVisible" width="560px" :fullscreen="false" :before-close="beforeMarketReleaseDialogClose">
       <template #title><div class="edhr-detail-heading"><h2>上市放行确认</h2></div></template>
+      <el-alert v-if="releaseNegativeUncertain" title="负向决定结果尚未核验，请刷新正式待办核对，勿重复签署。" type="warning" :closable="false" />
+      <MarketReleaseNegativeDecision
+        v-if="releaseContext && !releaseLoading && !releaseResultUncertain && !releaseCompletedReadOnly"
+        :active="releaseDialogVisible"
+        :scope-uncertain="releaseNegativeUncertain"
+        :release-transaction-id="releaseContext.releaseTransactionId"
+        :batch-execution-id="releaseContext.batchExecutionId"
+        :work-task-id="releaseContext.releaseApprovalWorkTaskId"
+        :expected-version="releaseContext.version"
+        :pending="releaseContext.releaseStatus === 'PENDING_APPROVAL'"
+        @busy="releaseNegativeBusy = $event"
+        @uncertain="releaseNegativeUncertainScopes.add($event)"
+        @verified="releaseNegativeUncertainScopes.delete($event)"
+        @changed="(status) => { if (status) message.success(`已核对正式状态：${status}`); releaseDialogVisible = false; getList() }"
+      />
       <el-alert
         v-if="releaseTransactionMissing"
         title="正式上市放行事务尚未生成。"
@@ -370,11 +385,11 @@
           />
         </el-form-item>
         <el-form-item label="放行意见">
-          <el-input v-model="releaseForm.reason" type="textarea" :rows="3" maxlength="4000" placeholder="请输入放行意见（选填）" />
+          <el-input v-model="releaseForm.reason" type="textarea" :rows="3" maxlength="4000" placeholder="请输入放行意见" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button :disabled="releaseLoading" @click="releaseDialogVisible = false">取 消</el-button>
+        <el-button :disabled="releaseLoading || releaseNegativeBusy" @click="releaseDialogVisible = false">取 消</el-button>
         <MarketReleaseReceipt
           v-if="releaseResultUncertain && releaseContext?.releaseTransactionId"
           :release-transaction-id="releaseContext.releaseTransactionId"
@@ -395,7 +410,7 @@
           v-else-if="releaseContext?.releaseTransactionId"
           type="primary"
           :loading="releaseLoading"
-          :disabled="releaseContextLoading || !releasePreview || releaseResultUncertain || !!releaseAccessError"
+          :disabled="releaseNegativeBusy || releaseNegativeUncertain || releaseContextLoading || !releasePreview || releaseResultUncertain || !!releaseAccessError"
           @click="submitRelease"
         >
           确认上市放行
@@ -830,6 +845,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { canOpenBusinessLink } from '@/utils/businessLinkAccess'
 import { createSecureUuid } from '@/utils/uuid'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
@@ -864,6 +881,7 @@ import {
 } from '@/api/mes/pro/edhr/batchExecution'
 import { getApprovalReviewPreview, reviewApprovalTask, type ApprovalReviewPreview, type ApprovalDecisionReceipt } from '@/api/approval-center'
 import MarketReleaseReceipt from './components/MarketReleaseReceipt.vue'
+import MarketReleaseNegativeDecision from '@/views/mes/pro/production-release/components/MarketReleaseNegativeDecision.vue'
 import { getMarketReleaseAccess } from '@/api/mes/pro/edhr/marketReleaseHandover'
 import {
   getEdhrRelease,
@@ -939,6 +957,11 @@ const {
 
 const loading = ref(false)
 const voidLoading = ref(false)
+const releaseNegativeBusy = ref(false)
+const releaseNegativeUncertainScopes = reactive(new Set<string>())
+const releaseNegativeUncertain = computed(() => releaseContext.value != null && releaseNegativeUncertainScopes.has(JSON.stringify([
+  String(releaseContext.value.releaseTransactionId), String(releaseContext.value.releaseApprovalWorkTaskId), releaseContext.value.version
+])))
 const releaseLoading = ref(false)
 const rejectLoading = ref(false)
 const releaseContextLoading = ref(false)
@@ -1033,8 +1056,8 @@ const voidStartUserSelectAssignees = reactive<Record<string, number[]>>({})
 
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   const responseMessage = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
-  if (typeof responseMessage === 'string' && responseMessage.trim()) return responseMessage
-  if (error instanceof Error && error.message.trim()) return error.message
+  if (typeof responseMessage === 'string' && responseMessage.trim()) return toChineseErrorMessage(responseMessage)
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
   return fallback
 }
 
@@ -1590,7 +1613,7 @@ const submitRejectBatchExecution = async () => {
     return
   }
   if (!reason || !password) {
-    rejectError.value = '不合格原因和电子签名凭据（PIN 码或密码）均不能为空。'
+    rejectError.value = '不合格原因和电子签名凭据均不能为空。'
     return
   }
   rejectLoading.value = true
@@ -1839,7 +1862,7 @@ const openPqcReleasePending = async () => {
 }
 
 const beforeMarketReleaseDialogClose = (done: () => void) => {
-  if (!releaseLoading.value) done()
+  if (!releaseLoading.value && !releaseNegativeBusy.value) done()
 }
 
 const confirmMarketReceipt = (receipt: ApprovalDecisionReceipt) => {
@@ -1861,7 +1884,7 @@ const confirmMarketReceipt = (receipt: ApprovalDecisionReceipt) => {
 }
 
 const submitRelease = async () => {
-  if (!releaseDialogVisible.value || releaseLoading.value || releaseContextLoading.value) return
+  if (!releaseDialogVisible.value || releaseNegativeBusy.value || releaseNegativeUncertain.value || releaseLoading.value || releaseContextLoading.value) return
   if (releaseAccessError.value) return
   if (releaseResultUncertain.value) return
   if (releaseCompletedReadOnly.value || releaseContext.value?.releaseStatus === 'RELEASED') {
@@ -2020,7 +2043,7 @@ const submitVoidBatchExecution = async () => {
     return
   }
   if (!voidForm.reasonCategory || !voidForm.reasonText.trim() || !voidForm.password.trim()) {
-    voidError.value = '请填写原因分类、原因说明和电子签名凭据（PIN 码或密码）。'
+    voidError.value = '请填写原因分类、原因说明和电子签名凭据。'
     return
   }
   voidLoading.value = true

@@ -95,7 +95,7 @@ class MesMdWorkstationCapacityServiceTest {
         assertEquals(4, metrics.getConfiguredWorkerCount());
         assertEquals(3, metrics.getCurrentWorkerCount());
         assertEquals(0, metrics.getMachineryStandardHourlyCapacity().compareTo(BigDecimal.ZERO));
-        assertEquals(0, metrics.getTodayCapacity().compareTo(new BigDecimal("75.0")));
+        assertEquals(0, metrics.getTodayCapacity().compareTo(new BigDecimal("300.0")));
     }
 
     @Test
@@ -157,7 +157,7 @@ class MesMdWorkstationCapacityServiceTest {
                 .getCapacityMetrics(List.of(workstation), new BigDecimal("8")).get(4L);
 
         assertEquals(2, metrics.getCurrentWorkerCount());
-        assertEquals(0, metrics.getTodayCapacity().compareTo(new BigDecimal("80")));
+        assertEquals(0, metrics.getTodayCapacity().compareTo(BigDecimal.ZERO));
     }
 
     @Test
@@ -175,7 +175,7 @@ class MesMdWorkstationCapacityServiceTest {
 
         assertEquals(5, metrics.getConfiguredWorkerCount());
         assertEquals(0, metrics.getCurrentWorkerCount());
-        assertEquals(0, metrics.getTodayCapacity().compareTo(new BigDecimal("80")));
+        assertEquals(0, metrics.getTodayCapacity().compareTo(new BigDecimal("400")));
     }
 
     @Test
@@ -230,7 +230,9 @@ class MesMdWorkstationCapacityServiceTest {
                 .shiftHours(new BigDecimal("8"))
                 .singleStandardHourlyCapacity(new BigDecimal("15"))
                 .build();
-        when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(any())).thenReturn(List.of());
+        when(workstationWorkerService.getWorkstationWorkerListByWorkstationIds(any())).thenReturn(List.of(
+                MesMdWorkstationWorkerDO.builder().workstationId(11L).quantity(2).build(),
+                MesMdWorkstationWorkerDO.builder().workstationId(12L).quantity(2).build()));
         when(workRecordService.getClockInWorkRecordListByWorkstationIds(any())).thenReturn(List.of());
         when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any())).thenReturn(List.of());
         when(machineryService.getMachineryMap(any())).thenReturn(Map.of());
@@ -238,8 +240,8 @@ class MesMdWorkstationCapacityServiceTest {
         Map<Long, MesMdWorkstationCapacityMetrics> metrics = capacityService
                 .getCapacityMetricsUsingShiftHours(List.of(beforeChange, afterChange));
 
-        assertEquals(0, metrics.get(11L).getTodayCapacity().compareTo(new BigDecimal("240")));
-        assertEquals(0, metrics.get(12L).getTodayCapacity().compareTo(new BigDecimal("120")));
+        assertEquals(0, metrics.get(11L).getTodayCapacity().compareTo(new BigDecimal("480")));
+        assertEquals(0, metrics.get(12L).getTodayCapacity().compareTo(new BigDecimal("240")));
     }
 
     @Test
@@ -334,7 +336,7 @@ class MesMdWorkstationCapacityServiceTest {
         assertNull(metrics.get(1L).getTodayCapacity());
         assertNull(metrics.get(2L).getTodayCapacity());
         assertNull(metrics.get(3L).getTodayCapacity());
-        assertEquals(0, metrics.get(4L).getTodayCapacity().compareTo(new BigDecimal("75")));
+        assertEquals(0, metrics.get(4L).getTodayCapacity().compareTo(BigDecimal.ZERO));
         assertEquals(0, metrics.get(5L).getTodayCapacity().compareTo(BigDecimal.ZERO));
     }
 

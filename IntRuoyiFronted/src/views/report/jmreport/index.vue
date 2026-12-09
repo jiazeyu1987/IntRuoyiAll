@@ -134,6 +134,8 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { dateFormatter } from '@/utils/formatTime'
 import { getRefreshToken } from '@/utils/auth'
 import { BatchRecordReportApi, type BatchRecordReportVO } from '@/api/mes/pro/batchrecordreport'
@@ -179,14 +181,14 @@ const activeRoute = computed(
 
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   if (error instanceof Error && error.message.trim()) {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error.trim()) {
-    return error
+    return toChineseErrorMessage(error)
   }
   const responseMessage = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
   if (typeof responseMessage === 'string' && responseMessage.trim()) {
-    return responseMessage
+    return toChineseErrorMessage(responseMessage)
   }
   return fallback
 }

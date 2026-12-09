@@ -2,7 +2,7 @@
   <el-dialog
     v-model="visible"
     title="批量批准"
-    width="min(760px, calc(100vw - 32px))"
+    width="min(960px, calc(100vw - 32px))"
     :close-on-click-modal="!submitting"
     :close-on-press-escape="!submitting"
     :show-close="!submitting"
@@ -14,7 +14,13 @@
       <el-table-column label="提交的工序" min-width="220">
         <template #default="{ row }">{{ row.processName || row.processCode }}</template>
       </el-table-column>
-      <el-table-column label="数量" prop="outputQuantity" min-width="100" />
+      <el-table-column label="生产订单号" prop="workOrderCode" min-width="200" show-overflow-tooltip />
+      <el-table-column :label="leaderType === 'PQC' ? '检验数量' : '数量'" min-width="100">
+        <template #default="{ row }">{{ formatQuantity(row) }}</template>
+      </el-table-column>
+      <el-table-column label="损耗数量" min-width="100">
+        <template #default="{ row }">{{ formatLossQuantity(row) }}</template>
+      </el-table-column>
       <el-table-column v-if="leaderType === 'PRODUCTION'" label="确认清场" width="110" align="center">
         <template #default="{ row }">
           <el-checkbox
@@ -70,6 +76,8 @@ const props = defineProps<{
   modelValue: boolean
   rows: ProcessPoolTimelineEventVO[]
   leaderType: TeamLeaderType
+  formatQuantity: (row: ProcessPoolTimelineEventVO) => string | number | undefined
+  formatLossQuantity: (row: ProcessPoolTimelineEventVO) => string
 }>()
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
@@ -158,7 +166,7 @@ const submit = async () => {
         await reviewTeamLeaderSubmission({
           eventId: row.id, leaderType, reviewStatus: 'APPROVED',
           expectedReviews: row.expectedReviews, signaturePassword: credential
-        })
+        }, { ignoreErrorMessage: true })
       }
       invalidation.publishEdhrSuccess(success)
       approvedCount++
@@ -169,8 +177,15 @@ const submit = async () => {
     allApproved = true
   } catch (error) {
     if (isCurrent()) {
-      const message = error instanceof Error ? error.message : String(error)
-      ElMessage.error(`已批准 ${approvedCount} 条，其余未批准：${message}`)
+      // The freeze error includes internal review IDs; show only its business meaning.
+      const isNonconformanceReview = error !== null && typeof error === 'object' &&
+        'code' in error && String(error.code) === '1040750474'
+      const message = isNonconformanceReview
+        ? '该活跃订单正在不合格评审中'
+        : error instanceof Error ? error.message : String(error)
+      ElMessage.error(isNonconformanceReview && approvedCount === 0
+        ? message
+        : `已批准 ${approvedCount} 条，其余未批准：${message}`)
     }
   } finally {
     signaturePassword.value = ''

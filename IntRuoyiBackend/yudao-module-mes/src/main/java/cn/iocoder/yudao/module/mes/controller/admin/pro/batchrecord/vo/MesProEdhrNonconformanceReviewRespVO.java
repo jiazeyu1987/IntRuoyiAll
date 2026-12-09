@@ -48,6 +48,7 @@ public class MesProEdhrNonconformanceReviewRespVO {
     private Long qaCreateSignatureId;
 
     private String deviationIdsJson;
+    private java.util.List<String> deviationCodes;
 
     private String idempotencyKey;
 

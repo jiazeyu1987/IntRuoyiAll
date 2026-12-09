@@ -210,6 +210,23 @@ test('rejected renewal checks current certificate, permission and pending renewa
  }
 })
 
+for(const scenario of [
+ {name:'authorized current certificate',permissions:['dcc:registration-certificate:renewal:upload'],status:'CURRENT',pending:false,opens:true},
+ {name:'permission denied',permissions:[],status:'CURRENT',pending:false,error:/权限/},
+ {name:'historical certificate',permissions:['dcc:registration-certificate:renewal:upload'],status:'SUPERSEDED',pending:false,error:/当前有效/},
+ {name:'pending renewal',permissions:['dcc:registration-certificate:renewal:upload'],status:'CURRENT',pending:true,error:/待审批或待生效/}
+])test('renewal retry uses current certificate and permission: '+scenario.name,async()=>{
+ const reads=[],certificate={...current(),status:scenario.status,hasPendingRenewal:scenario.pending}
+ const c=mount('upload/MyApplications.vue',{}, {getMyRegistrationCertificateUploads:async()=>[],getRegistrationCertificateDetail:async id=>{reads.push(id);return certificate}},scenario.permissions)
+ try{
+  await drain();await c.state.retry({id:43,certificateId:'9223372036854775701',detailJson:JSON.stringify({operation:'RENEWAL_CERTIFICATE',draft:{status:'CURRENT'}})})
+  assert.deepEqual(reads,['9223372036854775701']);assert.equal(c.state.editing,false);assert.equal(c.state.changing,false)
+  assert.equal(c.state.renewing,!!scenario.opens)
+  if(scenario.error)assert.match(c.state.error,scenario.error)
+  else{assert.equal(c.state.error,'');assert.deepEqual(c.state.renewalCertificate,certificate)}
+ }finally{c.app.unmount()}
+})
+
 test('normal change loads all current approved material names from the selected current version',async()=>{
  const calls=[],files=[{fileKind:'REGISTRATION_CERTIFICATE',originalName:'原证.pdf'},{fileKind:'CERTIFICATE_ATTACHMENT',originalName:'附件.pdf'},{fileKind:'FDA_PRODUCT_DESCRIPTION',originalName:'描述.pdf'}]
  const c=mount('change/ChangeDialog.vue',{modelValue:false,certificate:{certificateId:100}},{getRegistrationCertificateDetail:async()=>current(),getRegistrationCertificateEvidence:async(...args)=>{calls.push(args);return {files}}})

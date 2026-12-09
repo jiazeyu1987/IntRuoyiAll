@@ -1,3 +1,4 @@
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import {
   approveControlledFileTask,
   DccTaskActionError,
@@ -48,7 +49,7 @@ const DCC_APPROVAL_ROUTE_RUNTIME_MISMATCH_MESSAGE =
   '审批路线快照与当前实际任务分配不一致，请联系流程管理员检查任务分配后再审批。'
 
 const appendDccApprovalErrorDetail = (message: string, detail: string) => {
-  const normalizedDetail = detail.trim()
+  const normalizedDetail = detail.trim() ? toChineseErrorMessage(detail).trim() : ''
   if (!normalizedDetail || normalizedDetail === message || normalizedDetail.includes(message)) {
     return message
   }
@@ -95,7 +96,7 @@ export const resolveDccApprovalSignatureErrorMessage = (
   if (/evidence|snapshot|hash|persist|proof|证据|快照|哈希|hash|留痕/.test(normalized)) {
     return appendDccApprovalErrorDetail(DCC_APPROVAL_SIGNATURE_EVIDENCE_MESSAGE, rawMessage)
   }
-  return rawMessage || fallback
+  return rawMessage ? toChineseErrorMessage(rawMessage) : fallback
 }
 
 export const getDccApprovalActionLabels = (stageCode?: string) => {

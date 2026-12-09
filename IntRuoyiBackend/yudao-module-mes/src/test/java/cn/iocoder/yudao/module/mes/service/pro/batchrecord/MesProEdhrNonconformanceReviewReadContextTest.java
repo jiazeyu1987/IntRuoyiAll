@@ -26,6 +26,7 @@ class MesProEdhrNonconformanceReviewReadContextTest {
     @Mock MesActiveOrderHandoffTaskMapper summaryHandoffTaskMapper;
     @Mock AdminUserService summaryUserService;
     @Mock MesMarketReleaseAccess summaryMarketReleaseAccess;
+    @Mock cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrDeviationMapper deviationMapper;
     @InjectMocks MesProEdhrNonconformanceReviewServiceImpl service;
     @BeforeEach void tenant() { TenantContextHolder.setTenantId(1L); }
     @AfterEach void clear() { TenantContextHolder.clear(); }
@@ -124,5 +125,26 @@ class MesProEdhrNonconformanceReviewReadContextTest {
         doThrow(new IllegalStateException("denied")).when(summaryMarketReleaseAccess).requireActiveOrderReadable(409L);
         assertThrows(IllegalStateException.class, () -> service.getSummary(501L));
         verifyNoInteractions(summaryUserService, summaryHandoffTaskMapper);
+    }
+
+    @Test void allListEntrypointsLoadDeviationCodesInOneBatch() {
+        var a = review().setSourceType("DEVIATION").setDeviationIdsJson("[11]");
+        var b = review().setId(502L).setSourceType("DEVIATION").setDeviationIdsJson("[12]");
+        var rows = java.util.List.of(a, b);
+        var first = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrDeviationDO().setId(11L).setDeviationCode("PC11"); first.setTenantId(1L);
+        var second = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrDeviationDO().setId(12L).setDeviationCode("PC12"); second.setTenantId(1L);
+        when(deviationMapper.selectBatchIds(anyCollection())).thenReturn(java.util.List.of(first, second));
+        var page = new cn.iocoder.yudao.framework.common.pojo.PageResult<MesProEdhrNonconformanceReviewDO>(rows, 2L);
+        var request = new cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrNonconformanceReviewPageReqVO();
+        when(reviewMapper.selectPage(request)).thenReturn(page);
+        when(reviewMapper.selectPendingPage(request)).thenReturn(page);
+        when(reviewMapper.selectListByBatchExecutionId(7L)).thenReturn(rows);
+        assertEquals(java.util.List.of("PC11"), service.getPage(request).getList().get(0).getDeviationCodes());
+        verify(deviationMapper, times(1)).selectBatchIds(java.util.List.of(11L, 12L));
+        assertEquals(java.util.List.of("PC12"), service.getPendingPage(request).getList().get(1).getDeviationCodes());
+        verify(deviationMapper, times(2)).selectBatchIds(java.util.List.of(11L, 12L));
+        assertEquals(2, service.listByBatchExecutionId(7L).size());
+        verify(deviationMapper, times(3)).selectBatchIds(java.util.List.of(11L, 12L));
+        verifyNoMoreInteractions(deviationMapper);
     }
 }

@@ -5,7 +5,7 @@
     <p>实际生效时间：{{ formatDateTimeValue(facts.effectiveTime, '尚未记录') }}</p>
     <p v-if="automaticResultLoading">自动下发结果读取中。</p>
     <el-alert v-else-if="automaticResultError || automaticProjectionError" :title="automaticResultError || automaticProjectionError" type="error" :closable="false" show-icon />
-    <el-alert v-else-if="automaticResult?.status === 'FAILED'" :title="'自动下发失败：' + (automaticResult.errorMessage || automaticResult.errorCode || '失败原因尚未记录')" type="error" :closable="false" show-icon />
+    <el-alert v-else-if="automaticResult?.status === 'FAILED'" :title="'自动下发失败：' + toChineseErrorMessage(automaticResult.errorMessage || automaticResult.errorCode || '失败原因尚未记录')" type="error" :closable="false" show-icon />
     <p v-else-if="automaticResult?.status === 'NOT_CREATED'">尚未建立自动下发批次。</p>
     <p v-else-if="automaticResult?.status === 'PENDING'">自动下发事件已接收，等待准备。</p>
     <p v-else-if="automaticResult?.status === 'DISPATCH_READY'">下发义务已准备，通知尚未全部送达。</p>
@@ -13,7 +13,7 @@
     <p v-if="!automaticProjectionError && automaticResult?.status === 'FAILED' && automaticResult.failureAt">实际失败时间：{{ formatDateTimeValue(automaticResult.failureAt, '尚未记录') }}</p>
     <el-button v-if="retryEligible" type="primary" :loading="retryBusy" :disabled="retryBusy || automaticResultLoading" @click="retryDistribution">重试自动下发</el-button>
     <p v-if="retryError" role="alert">{{ retryError }}</p>
-    <p v-if="retryOutcome?.status === 'FAILED'" role="alert">重试后仍未完成下发：{{ retryOutcome.errorMessage || retryOutcome.errorCode || '失败原因尚未记录' }}</p>
+    <p v-if="retryOutcome?.status === 'FAILED'" role="alert">重试后仍未完成下发：{{ toChineseErrorMessage(retryOutcome.errorMessage || retryOutcome.errorCode || '失败原因尚未记录') }}</p>
     <p v-if="!effective">文件受控且生效之后，系统按本次保存的下发部门全员自动通知；当前不创建签收任务。</p>
     <p v-else-if="!facts.distributedTime">文件已受控并生效，自动下发尚未建立完成，请核对下发结果。</p>
     <p v-else>本次下发义务已建立。发送、打开和电子签名收到分别记录。</p>
@@ -33,12 +33,15 @@
         <el-table-column label="实际签名时间"><template #default="{ row }">{{ formatDateTimeValue(row.signedAt, '未签') }}</template></el-table-column>
         <el-table-column label="签名人"><template #default="{ row }">{{ row.signerNameSnapshot || '未签' }}</template></el-table-column>
         <el-table-column label="完成时间"><template #default="{ row }">{{ formatDateTimeValue(row.distributionCompletedAt, '未完成') }}</template></el-table-column>
-        <el-table-column prop="errorMessage" label="发送失败原因" />
+        <el-table-column prop="errorMessage" label="发送失败原因">
+          <template #default="{ row }">{{ row.errorMessage ? toChineseErrorMessage(row.errorMessage) : '' }}</template>
+        </el-table-column>
       </el-table>
     </template>
   </section>
 </template>
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import type { WorkflowId, WorkflowDistributionScope, WorkflowRecipientOption } from './workflow-actions'
 import { validateDistributionFacts, validateAutomaticDistributionRetryResult, type DistributionRecipientFact, type DistributionLifecycleFacts, type AutomaticDistributionResult, type AutomaticDistributionRetryCommand } from './distribution-facts'
@@ -105,7 +108,7 @@ const retryDistribution = async () => {
     emit('retried', result)
     emit('refresh')
   } catch (cause) {
-    if (current()) retryError.value = cause instanceof Error ? cause.message : '自动下发重试失败，请刷新核对真实批次事实'
+    if (current()) retryError.value = cause instanceof Error ? toChineseErrorMessage(cause.message) : '自动下发重试失败，请刷新核对真实批次事实'
   } finally { if (mounted && generation === retryGeneration) retryBusy.value = false }
 }
 const effectiveChoice = computed(() => {

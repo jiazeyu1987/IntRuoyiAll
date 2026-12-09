@@ -246,6 +246,22 @@ public class MesFrontlineDeviceAccountController {
         return success(pqcContextService.previewInspectionSampling(taskId, total));
     }
 
+    @PostMapping("/pqc/inspection-group")
+    @Operation(summary = "新建一组独立首检、巡检及适用末检")
+    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
+    public CommonResult<Integer> createInspectionGroup(@RequestParam("activeOrderId") @NotNull Long activeOrderId) {
+        return success(pqcContextService.createInspectionGroup(getLoginUserId(), activeOrderId));
+    }
+
+    @PostMapping("/pqc/inspection-group/delete")
+    @Operation(summary = "删除整组均无提交记录的检验组")
+    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
+    public CommonResult<Boolean> deleteInspectionGroup(@Valid @RequestBody
+            cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcDeleteGroupReqVO req) {
+        pqcContextService.deleteInspectionGroup(getLoginUserId(), req.getActiveOrderId(), req.getInspectionGroupNo());
+        return success(true);
+    }
+
     @PostMapping("/pqc/patrol-round")
     @Operation(summary = "新建一次巡检，按订单连续编号")
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
@@ -415,6 +431,7 @@ public class MesFrontlineDeviceAccountController {
         respVO.setLossCoefficient(process.lossCoefficient());
         respVO.setTargetQuantity(process.targetQuantity());
         respVO.setSubmittedQuantity(process.submittedQuantity());
+        respVO.setTotalLossQuantity(process.totalLossQuantity());
         respVO.setOutputSubmittedQuantities(process.outputSubmittedQuantities());
         return respVO;
     }

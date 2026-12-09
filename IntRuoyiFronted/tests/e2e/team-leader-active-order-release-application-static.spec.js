@@ -190,7 +190,7 @@ assert.match(
 )
 assert.match(
   releaseFlow,
-  /系统将以活跃工单明细保存生产、检验、用料和签名记录，完成订单后提交生产放行申请并生成一个PQC待办/,
+  /以活跃工单明细保存生产、检验、用料和签名记录[\s\S]*完成订单，提交生产放行申请，并生成 1 个 PQC 待办/,
   'the confirmation copy must disclose the formal completion and backfill step before the PQC application.'
 )
 

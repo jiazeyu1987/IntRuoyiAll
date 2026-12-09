@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench;
 
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSettingsSaveReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchSettingsRespVO;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.http.HttpUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.schedulerworkbench.vo.MesProSchedulerWorkbenchCapacityUnificationAuditRespVO;
@@ -48,6 +50,14 @@ import static org.springframework.format.annotation.DateTimeFormat.ISO.DATE;
 @Validated
 public class MesProSchedulerWorkbenchController {
 
+    @PutMapping("/settings")
+    @Operation(summary = "一次保存排产员工作台全部设置")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:update') and @ss.hasPermission('mes:pro-task:create')")
+    public CommonResult<MesProSchedulerWorkbenchSettingsRespVO> saveSettings(
+            @Valid @RequestBody MesProSchedulerWorkbenchSettingsSaveReqVO request) {
+        return success(schedulerWorkbenchService.saveSettings(request));
+    }
+
     @Resource
     private MesProSchedulerWorkbenchService schedulerWorkbenchService;
     @Resource
@@ -85,7 +95,7 @@ public class MesProSchedulerWorkbenchController {
 
     @GetMapping("/policy-settings")
     @Operation(summary = "获得排产员工作台策略设置")
-    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query')")
+    @PreAuthorize("@ss.hasPermission('mes:pro-scheduler-workbench:query') or @ss.hasPermission('mes:pro-auto-schedule:replan')")
     public CommonResult<MesProSchedulerWorkbenchPolicySettingsRespVO> getPolicySettings() {
         return success(schedulerWorkbenchService.getPolicySettings());
     }

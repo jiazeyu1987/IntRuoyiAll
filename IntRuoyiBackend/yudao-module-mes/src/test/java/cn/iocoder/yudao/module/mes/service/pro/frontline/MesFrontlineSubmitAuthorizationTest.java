@@ -130,8 +130,12 @@ class MesFrontlineSubmitAuthorizationTest {
         assertThrows(ServiceException.class, () -> submitAuthorizationService.authorize(command));
     }
 
-    @Test
-    void shouldAuthorizeValidActiveOrderWithFrozenProcessSnapshot() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {1, 2})
+    void shouldAuthorizeValidActiveOrderWithFrozenProcessSnapshot(int workOrderStatus) {
+        when(workOrderMapper.selectByIdForUpdate(41L)).thenReturn(
+                cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO.builder()
+                        .id(41L).status(workOrderStatus).build());
         when(contextService.resolveResponsibleLeaderUserId(9001L)).thenReturn(3001L);
         when(activeOrderMapper.selectByIdForUpdate(81L)).thenReturn(
                 MesProcessPoolActiveOrderDO.builder().id(81L).leaderUserId(3001L).workOrderId(41L)
@@ -222,7 +226,7 @@ class MesFrontlineSubmitAuthorizationTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"missing", "canceled", "finished", "released", "foreign"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"missing", "canceled", "draft", "invalid", "released", "frozen", "foreign"})
     void refusesNewProductionFromStaleConfirmedWorkOrderContext(String state) {
         when(contextService.resolveResponsibleLeaderUserId(9001L)).thenReturn(3001L);
         var active = MesProcessPoolActiveOrderDO.builder().id(81L).leaderUserId(3001L).workOrderId(41L)
@@ -230,8 +234,10 @@ class MesFrontlineSubmitAuthorizationTest {
         active.setTenantId(1L);
         when(activeOrderMapper.selectByIdForUpdate(81L)).thenReturn(active);
         var order = cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO.builder()
-                .id(41L).status(state.equals("canceled") ? 3 : state.equals("finished") ? 2 : state.equals("released") ? 4 : 1).build();
+                .id(41L).status(state.equals("canceled") ? 3 : state.equals("draft") ? 0 : state.equals("invalid") ? 4 : state.equals("released") ? 2 : 1).build();
         order.setTenantId(state.equals("foreign") ? 2L : 1L);
+        if (state.equals("released")) order.setReleaseDecisionId(9L);
+        if (state.equals("frozen")) order.setTemporaryFrozen(true);
         when(workOrderMapper.selectByIdForUpdate(41L)).thenReturn(state.equals("missing") ? null : order);
         assertThrows(ServiceException.class, () -> submitAuthorizationService.authorizeActiveOrder(9001L,81L,41L,21L,71L,31L));
         org.mockito.Mockito.verifyNoInteractions(processSnapshotMapper);

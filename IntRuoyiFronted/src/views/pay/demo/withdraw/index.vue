@@ -74,7 +74,9 @@
         align="center"
         prop="transferErrorMsg"
         min-width="200"
-      />
+      >
+        <template #default="{ row }">{{ row.transferErrorMsg ? toChineseErrorMessage(row.transferErrorMsg) : '' }}</template>
+      </el-table-column>
     </el-table>
     <!-- 分页 -->
     <Pagination
@@ -90,6 +92,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { dateFormatter } from '@/utils/formatTime'
 import * as DemoWithdrawApi from '@/api/pay/demo/withdraw'
 import DemoWithdrawForm from './DemoWithdrawForm.vue'

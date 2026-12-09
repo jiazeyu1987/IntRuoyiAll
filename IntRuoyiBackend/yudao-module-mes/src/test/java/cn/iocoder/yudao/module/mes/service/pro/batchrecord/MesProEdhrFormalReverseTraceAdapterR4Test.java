@@ -127,6 +127,7 @@ class MesProEdhrFormalReverseTraceAdapterR4Test {
         task.setTenantId(1L);
         when(tasks.selectById(8001L)).thenReturn(task);
         ReflectionTestUtils.setField(producer, "gxpAuditService", audit);
+        org.springframework.test.util.ReflectionTestUtils.setField(producer, "adminUserApi", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class));
         ReflectionTestUtils.setField(producer, "affectedStateCollector",
                 org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseAffectedStateCollector.class));
         ReflectionTestUtils.setField(producer, "pqcTaskMapper", tasks);

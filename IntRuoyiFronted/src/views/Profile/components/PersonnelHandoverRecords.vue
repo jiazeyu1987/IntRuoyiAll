@@ -1,7 +1,5 @@
 <template>
-  <p>这里记录离职或转岗时，你实际移出或接收的任务。交接完成后，接收人仍须继续办理。</p>
   <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
-  <el-button @click="load" :loading="loading">刷新记录</el-button>
   <el-table :data="rows" v-loading="loading" empty-text="没有本人移入或移出的记录">
     <el-table-column label="来源" width="110">
       <template #default="{ row }">{{ sourceNames[row.sourceType] }}</template>

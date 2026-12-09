@@ -17,6 +17,9 @@ public class MesPqcItemEquipmentBatchConfigSaveReqVO extends MesPqcItemEquipment
     @NotNull(message = "DCC 项目代码不能为空")
     private Long dccProjectCodeId;
 
+    @Schema(description = "检验规程版本 ID")
+    private Long regulationVersionId;
+
     @Schema(description = "同名检验项目对应的全部检验项目编号", requiredMode = Schema.RequiredMode.REQUIRED)
     @NotEmpty(message = "检验项目编号列表不能为空")
     private List<String> itemCodes;

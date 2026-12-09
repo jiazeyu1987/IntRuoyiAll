@@ -12,7 +12,7 @@ const shiftCapacityColumn = pageSource.match(
 assert(shiftCapacityColumn, '工序列表必须保留班次产能列。')
 assert(
   shiftCapacityColumn.includes('formatProcessWipShiftCapacity(row.shiftCapacityTotal)'),
-  '班次产能必须显示为整数并继续保留来源点击入口。'
+  '班次产能必须继续显示为整数。'
 )
 assert(
   shiftCapacityColumn.includes('v-if="isProcessWipDoubleShift(row)"'),

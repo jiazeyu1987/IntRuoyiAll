@@ -526,6 +526,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
 import { ElLoading, ElMessageBox } from 'element-plus'
@@ -783,18 +784,18 @@ const cancelDeferredRecordFormSecondaryLoad = () => {
 
 const resolveErrorMessage = (error: unknown, defaultMessage: string) => {
   if (error instanceof Error && error.message) {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error.trim()) {
-    return error
+    return toChineseErrorMessage(error)
   }
   const responseMessage = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
   if (typeof responseMessage === 'string' && responseMessage.trim()) {
-    return responseMessage
+    return toChineseErrorMessage(responseMessage)
   }
   const dataMessage = (error as any)?.msg || (error as any)?.message
   if (typeof dataMessage === 'string' && dataMessage.trim()) {
-    return dataMessage
+    return toChineseErrorMessage(dataMessage)
   }
   return defaultMessage
 }
@@ -1209,14 +1210,14 @@ const submitImportedVersionApproval = (
   }
   const upgradeSubject = `${subjectName}升版`
   if (result.versionStatus === 'APPROVED') {
-    return `，${upgradeSubject} ${result.versionNo || result.batchRecordVersionId} 已生效（${resolveVersionStatusText(result.versionStatus)}）`
+    return `，${upgradeSubject} ${result.versionNo || result.batchRecordVersionId} 已生效`
   }
   if (result.versionStatus !== 'PENDING_APPROVAL') {
     throw new Error(
       `${upgradeSubject}导入未自动提交升版审批，当前状态为 ${resolveVersionStatusText(result.versionStatus)}。`
     )
   }
-  return `，已自动提交升版审批 ${result.versionNo || result.batchRecordVersionId}（${resolveVersionStatusText(result.versionStatus)}）`
+  return `，已自动提交升版审批 ${result.versionNo || result.batchRecordVersionId}`
 }
 
 const resolveWordImportRouteKey = (fileName: string) => {

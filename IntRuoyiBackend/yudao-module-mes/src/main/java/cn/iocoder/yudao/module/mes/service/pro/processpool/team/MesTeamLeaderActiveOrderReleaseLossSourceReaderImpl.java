@@ -1,6 +1,11 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
 import cn.hutool.core.util.StrUtil;
+import com.alibaba.fastjson2.JSON;
+import com.alibaba.fastjson2.JSONObject;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventRevisionMapper;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
@@ -30,6 +35,9 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_P
 public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
         implements MesTeamLeaderActiveOrderReleaseLossSourceReader {
 
+    @Resource
+    private MesProProcessPoolEventRevisionMapper revisionMapper;
+
     private static final String FEEDBACK_SOURCE_TYPE = "MES_PRO_FEEDBACK";
 
     @Resource
@@ -54,14 +62,28 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
     @Override
     public MesTeamLeaderActiveOrderReleaseLossSourceReadResult read(
             MesTeamLeaderActiveOrderReleaseLossReportPlanCommand command) {
+        return read(command, true);
+    }
+
+    @Override
+    public MesTeamLeaderActiveOrderReleaseLossSourceReadResult readOnly(
+            MesTeamLeaderActiveOrderReleaseLossReportPlanCommand command) {
+        return read(command, false);
+    }
+
+    private MesTeamLeaderActiveOrderReleaseLossSourceReadResult read(
+            MesTeamLeaderActiveOrderReleaseLossReportPlanCommand command, boolean lock) {
         validateCommand(command);
         List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots = command.getProcessSnapshots().stream()
                 .filter(Objects::nonNull)
                 .sorted(Comparator.comparing(MesProcessPoolActiveOrderProcessSnapshotDO::getRouteProcessId)
                         .thenComparing(MesProcessPoolActiveOrderProcessSnapshotDO::getProcessId))
                 .toList();
-        List<MesProcessPoolReportAllocationDO> targetAllocations = allocationMapper
-                .selectListByActiveOrderIdForUpdate(command.getActiveOrderId());
+        List<MesProcessPoolReportAllocationDO> targetAllocations = allocationMapper.selectList(new LambdaQueryWrapperX<MesProcessPoolReportAllocationDO>()
+                .eq(MesProcessPoolReportAllocationDO::getTenantId, command.getTenantId())
+                .eq(MesProcessPoolReportAllocationDO::getActiveOrderId, command.getActiveOrderId())
+                .eq(MesProcessPoolReportAllocationDO::getLifecycleStatus, "CURRENT")
+                .orderByAsc(MesProcessPoolReportAllocationDO::getId).last(lock ? "FOR UPDATE" : ""));
         if (targetAllocations == null || targetAllocations.stream().anyMatch(allocation -> allocation == null
                 || !Objects.equals(command.getActiveOrderId(), allocation.getActiveOrderId())
                 || !Objects.equals(command.getWorkOrderId(), allocation.getWorkOrderId())
@@ -71,8 +93,15 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
         }
         targetAllocations = targetAllocations.stream().filter(allocation -> allocation.getAllocatedQuantity().signum() > 0).toList();
         List<Long> sourceEventIds = targetAllocations.stream().map(MesProcessPoolReportAllocationDO::getEventId).distinct().toList();
-        List<MesProProcessPoolEventDO> events = sourceEventIds.isEmpty() ? List.of()
-                : orderedEvents(eventMapper.selectProductionSubmitsByIdsForUpdate(sourceEventIds));
+        var query = new LambdaQueryWrapperX<MesProProcessPoolEventDO>()
+                .eq(MesProProcessPoolEventDO::getTenantId, command.getTenantId())
+                .eq(MesProProcessPoolEventDO::getEventType, MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT)
+                .and(q -> {
+                    q.eq(MesProProcessPoolEventDO::getWorkOrderId, command.getWorkOrderId())
+                            .apply("CASE WHEN JSON_VALID(raw_payload) THEN JSON_UNQUOTE(JSON_EXTRACT(raw_payload, '$.activeOrderId')) END = {0}", command.getActiveOrderId());
+                    if (!sourceEventIds.isEmpty()) q.or().in(MesProProcessPoolEventDO::getId, sourceEventIds);
+                }).orderByAsc(MesProProcessPoolEventDO::getId).last(lock ? "FOR UPDATE" : "");
+        List<MesProProcessPoolEventDO> events = orderedEvents(eventMapper.selectList(query));
         LinkedHashSet<Long> feedbackIds = new LinkedHashSet<>();
         for (MesProProcessPoolEventDO event : events) {
             if (event != null && FEEDBACK_SOURCE_TYPE.equals(event.getFeedbackSourceType())
@@ -82,7 +111,9 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
         }
         Map<Long, MesProFeedbackDO> feedbackById = new LinkedHashMap<>();
         if (!feedbackIds.isEmpty()) {
-            List<MesProFeedbackDO> feedbacks = feedbackMapper.selectListByIdsForUpdate(List.copyOf(feedbackIds));
+            List<MesProFeedbackDO> feedbacks = feedbackMapper.selectList(new LambdaQueryWrapperX<MesProFeedbackDO>()
+                    .in(MesProFeedbackDO::getId, feedbackIds).orderByAsc(MesProFeedbackDO::getId)
+                    .last(lock ? "FOR UPDATE" : ""));
             if (feedbacks != null) {
                 feedbacks.stream().filter(Objects::nonNull)
                         .sorted(Comparator.comparing(MesProFeedbackDO::getId))
@@ -93,7 +124,7 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
         List<MesTeamLeaderActiveOrderReleaseLossSourceReadResult.ProcessLossSource> sources = new ArrayList<>();
         List<MesTeamLeaderActiveOrderReleaseBlocker> blockers = new ArrayList<>();
         if (!events.stream().map(MesProProcessPoolEventDO::getId).toList().containsAll(sourceEventIds)) {
-            blockers.add(blocker("LOSS_SOURCE_REQUIRED", null, "PRODUCTION_EVENT", null, null,
+            blockers.add(blocker("LOSS_SOURCE_INVALID", null, "PRODUCTION_EVENT", null, null,
                     "分配指向的正式生产来源事件缺失", "请恢复分配对应的生产来源后重新申请"));
         }
         for (MesProcessPoolActiveOrderProcessSnapshotDO snapshot : snapshots) {
@@ -104,9 +135,58 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
             for (MesProProcessPoolEventDO event : matchingEvents) {
                 MesProFeedbackDO feedback = feedbackById.get(event.getFeedbackSourceId());
                 MesProcessPoolReportAllocationDO allocation = uniqueAllocation(command, snapshot, event, targetAllocations);
-                MesProcessPoolSubmissionReviewDO review = uniqueReview(event, allocation);
-                if (!validFormalJoin(command, snapshot, event, feedback, allocation, review)) {
-                    blockers.add(blocker("LOSS_SOURCE_REQUIRED", snapshot, "PRODUCTION_FEEDBACK",
+                if (allocation == null && targetAllocations.stream().anyMatch(item -> Objects.equals(event.getId(), item.getEventId()))) {
+                    blockers.add(blocker("LOSS_SOURCE_INVALID", snapshot, "PRODUCTION_EVENT", event.getId(), "allocation",
+                            "当前输出分配与工序身份不唯一或不一致", "请核对当前分配"));
+                    continue;
+                }
+                // Unallocated historical submissions cannot provide evidence for this cycle.
+                // Inspect only their identity before validating the current source payload.
+                if (allocation == null && !JSON.isValidObject(event.getRawPayload())) continue;
+                JSONObject payload = JSON.parseObject(event.getRawPayload());
+                if (allocation == null && (payload == null
+                        || !String.valueOf(command.getActiveOrderId()).equals(payload.getString("activeOrderId"))
+                        || payload.getJSONObject("activeOrderProcess") == null
+                        || !String.valueOf(snapshot.getId()).equals(payload.getJSONObject("activeOrderProcess").getString("activeOrderProcessSnapshotId")))) continue;
+                if (payload == null || payload.getLong("activeOrderId") == null || payload.getLong("activeOrderId") <= 0
+                        || payload.getJSONObject("activeOrderProcess") == null) {
+                    blockers.add(blocker("LOSS_SOURCE_INVALID", snapshot, "PRODUCTION_EVENT", event.getId(), "activeOrderProcess",
+                            "签名来源缺少订单工序归属", "请核对签名来源"));
+                    continue;
+                }
+                boolean owned = payload != null && Objects.equals(command.getActiveOrderId(), payload.getLong("activeOrderId"))
+                        && Objects.equals(snapshot.getId(), payload.getJSONObject("activeOrderProcess") == null ? null : payload.getJSONObject("activeOrderProcess").getLong("activeOrderProcessSnapshotId"));
+                if (payload != null && Objects.equals(command.getActiveOrderId(), payload.getLong("activeOrderId")) && !owned) {
+                    blockers.add(blocker("LOSS_SOURCE_INVALID", snapshot, "PRODUCTION_EVENT", event.getId(), "activeOrderProcessSnapshotId",
+                            "签名损耗工序快照与当前订单工序不一致", "请核对签名来源"));
+                    continue;
+                }
+                if (allocation == null && !owned) continue;
+                var reviews = reviewMapper.selectList(new LambdaQueryWrapperX<MesProcessPoolSubmissionReviewDO>()
+                        .eq(MesProcessPoolSubmissionReviewDO::getTenantId, command.getTenantId())
+                        .eq(MesProcessPoolSubmissionReviewDO::getEventId, event.getId())
+                        .eq(MesProcessPoolSubmissionReviewDO::getLeaderType, "PRODUCTION")
+                        .orderByAsc(MesProcessPoolSubmissionReviewDO::getId).last(lock ? "FOR UPDATE" : ""));
+                MesProcessPoolSubmissionReviewDO review = reviews == null ? null : reviews.stream()
+                        .filter(item -> "PRODUCTION".equals(item.getLeaderType()))
+                        .max(Comparator.comparing(MesProcessPoolSubmissionReviewDO::getId)).orElse(null);
+                if (allocation == null && (review == null || !"APPROVED".equals(review.getReviewStatus()))) continue;
+                // Same effective revision ordering as MesProProcessPoolEventRevisionMapper.
+                var revisions = revisionMapper.selectList(new LambdaQueryWrapperX<MesProProcessPoolEventRevisionDO>()
+                        .eq(MesProProcessPoolEventRevisionDO::getTenantId, command.getTenantId())
+                        .eq(MesProProcessPoolEventRevisionDO::getEventId, event.getId())
+                        .eq(MesProProcessPoolEventRevisionDO::getRevisionStatus, MesProProcessPoolEventRevisionDO.STATUS_EFFECTIVE)
+                        .orderByDesc(MesProProcessPoolEventRevisionDO::getServerRevisionTime)
+                        .orderByDesc(MesProProcessPoolEventRevisionDO::getId).last(lock ? "FOR UPDATE" : ""));
+                var revision = revisions == null || revisions.isEmpty() ? null : revisions.get(0);
+                boolean currentRevision = review != null && Objects.equals(review.getSourceRevisionId(), revision == null ? null : revision.getId())
+                        && (revision == null || (revision.getRevisionSignatureId() != null && revision.getRevisionSignatureUserId() != null
+                        && revision.getServerRevisionTime() != null && StrUtil.isNotBlank(revision.getRevisionSignatureSnapshot())
+                        && Objects.equals(JSON.parseObject(revision.getAfterPayload()), payload)));
+                if (!lock && (review == null || !"APPROVED".equals(review.getReviewStatus())
+                        || !Objects.equals(review.getSourceRevisionId(), revision == null ? null : revision.getId()))) continue;
+                if (!currentRevision || !validFormalJoin(command, snapshot, event, feedback, allocation, review)) {
+                    blockers.add(blocker("LOSS_SOURCE_INVALID", snapshot, "PRODUCTION_FEEDBACK",
                             event.getFeedbackSourceId(), null,
                             "损耗来源未形成当前活跃订单的生产反馈、签名提交、分配和生产复核唯一闭环",
                             "请修复正式生产反馈追溯后重新申请"));
@@ -119,22 +199,31 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
                             "请由正式填写人和生产组长完成电子签名"));
                     continue;
                 }
-                // Replenishment documents are retained at order level for display only.
-                // Their quantities do not establish a process loss or a scrap quantity.
+                BigDecimal quantity = owned ? payload.getBigDecimal("lossQuantity") : BigDecimal.ZERO;
+                List<MesTeamLeaderActiveOrderReleaseLossSourceReadResult.LossDetail> details = owned
+                        ? payload.getList("lossDetails", MesTeamLeaderActiveOrderReleaseLossSourceReadResult.LossDetail.class) : List.of();
+                if (quantity == null || quantity.signum() < 0 || details == null
+                        || (owned && (feedback.getUnqualifiedQuantity() == null
+                        || quantity.compareTo(feedback.getUnqualifiedQuantity()) != 0))
+                        || (owned && (!Objects.equals(quantity.signum() > 0, payload.getBoolean("hasActualLoss"))
+                        || !Objects.equals(quantity.signum() == 0, payload.getBoolean("zeroLossConfirmed"))
+                        || !Objects.equals(quantity.signum() > 0 ? "REQUIRED" : "NO_LOSS", payload.getString("lossDecision"))))
+                        || details.stream().anyMatch(item -> item == null || item.getQuantity() == null || item.getQuantity().signum() <= 0
+                        || item.getReasonId() == null || StrUtil.hasBlank(item.getReasonCode(), item.getReasonName()))
+                        || details.stream().map(MesTeamLeaderActiveOrderReleaseLossSourceReadResult.LossDetail::getQuantity)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add).compareTo(quantity) != 0) {
+                    blockers.add(blocker("LOSS_SOURCE_INVALID", snapshot, "PRODUCTION_EVENT", event.getId(), "lossDetails",
+                            "签名生产损耗数量或原因快照缺失、不一致", "请完成签名更正并重新批准"));
+                    continue;
+                }
                 sources.add(new MesTeamLeaderActiveOrderReleaseLossSourceReadResult.ProcessLossSource()
-                        .setSnapshot(snapshot)
-                        .setFeedback(feedback)
-                        .setEvent(event)
-                        .setAllocation(allocation)
-                        .setReview(review)
-                        .setReplenishmentSources(List.of()).setFormalLossQuantity(BigDecimal.ZERO)
-                        .setLossDetails(List.of())
-                        .setHasActualLoss(false)
-                        .setZeroLossConfirmed(true)
-                        .setLossDecision("NO_LOSS"));
+                        .setSnapshot(snapshot).setFeedback(feedback).setEvent(event).setAllocation(allocation).setReview(review)
+                        .setReplenishmentSources(List.of()).setFormalLossQuantity(quantity).setLossDetails(details)
+                        .setHasActualLoss(quantity.signum() > 0).setZeroLossConfirmed(quantity.signum() == 0)
+                        .setLossDecision(quantity.signum() > 0 ? "REQUIRED" : "NO_LOSS"));
             }
-            if (sources.size() == sourcesBefore && matchingEvents.isEmpty()) {
-                blockers.add(blocker("LOSS_SOURCE_REQUIRED", snapshot, "ROUTE_PROCESS",
+            if (sources.size() == sourcesBefore ) {
+                blockers.add(blocker("LOSS_SOURCE_NOT_FORMED", snapshot, "ROUTE_PROCESS",
                         snapshot.getRouteProcessId(), null,
                         "当前活跃订单工序缺少正式生产反馈提交",
                         "请完成当前批次生产反馈并形成签名事件"));
@@ -154,12 +243,14 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
                 || command.getActiveOrderId() == null || command.getActiveOrderId() <= 0
                 || command.getWorkOrderId() == null || command.getWorkOrderId() <= 0
                 || command.getRouteId() == null || command.getRouteId() <= 0
-                || command.getRouteVersionId() == null || command.getRouteVersionId() <= 0
-                || command.getProductId() == null || command.getProductId() <= 0
-                || StrUtil.isBlank(command.getBatchCode()) || StrUtil.isBlank(command.getSourceSnapshotHash())
                 || command.getProcessSnapshots() == null || command.getProcessSnapshots().isEmpty()
                 || command.getProcessSnapshots().stream().anyMatch(snapshot -> snapshot == null
-                || snapshot.getRouteProcessId() == null || snapshot.getProcessId() == null)) {
+                || snapshot.getId() == null || snapshot.getRouteProcessId() == null || snapshot.getProcessId() == null
+                || !Objects.equals(command.getTenantId(), snapshot.getTenantId())
+                || !Objects.equals(command.getActiveOrderId(), snapshot.getActiveOrderId())
+                || !Objects.equals(command.getWorkOrderId(), snapshot.getWorkOrderId())
+                || !Objects.equals(command.getRouteId(), snapshot.getRouteId())
+                || command.getRouteVersionId() == null || !Objects.equals(command.getRouteVersionId(), snapshot.getRouteVersionId()))) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "activeOrderReleaseLossSourceRead");
         }
     }
@@ -192,20 +283,6 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
         return formal.size() == 1 ? formal.get(0) : null;
     }
 
-    private MesProcessPoolSubmissionReviewDO uniqueReview(
-            MesProProcessPoolEventDO event, MesProcessPoolReportAllocationDO allocation) {
-        List<MesProcessPoolSubmissionReviewDO> reviews = reviewMapper.selectListByEventIdForUpdate(event.getId());
-        if (allocation == null) {
-            return null;
-        }
-        List<MesProcessPoolSubmissionReviewDO> formal = reviews == null ? List.of() : reviews.stream()
-                .filter(Objects::nonNull)
-                .filter(review -> Objects.equals(allocation.getReviewId(), review.getId())
-                        && Objects.equals(event.getId(), review.getEventId()))
-                .toList();
-        return formal.size() == 1 ? formal.get(0) : null;
-    }
-
     private boolean validFormalJoin(
             MesTeamLeaderActiveOrderReleaseLossReportPlanCommand command,
             MesProcessPoolActiveOrderProcessSnapshotDO snapshot,
@@ -218,8 +295,10 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
                 && Objects.equals(event.getWorkOrderId(), feedback.getWorkOrderId())
                 && Objects.equals(command.getRouteId(), feedback.getRouteId())
                 && Objects.equals(snapshot.getProcessId(), feedback.getProcessId())
-                && allocation != null && allocation.getId() != null && allocation.getReviewId() != null
-                && review != null && review.getId() != null;
+                && (allocation == null || (allocation.getId() != null && allocation.getReviewId() != null))
+                && review != null && review.getId() != null
+                && Objects.equals(event.getId(), review.getEventId())
+                && (allocation == null || Objects.equals(allocation.getReviewId(), review.getId()));
     }
 
     private boolean validSignatures(MesProFeedbackDO feedback,
@@ -238,8 +317,8 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
                 && StrUtil.isNotBlank(review.getReviewSignatureSnapshotJson())
                 && Objects.equals(review.getLeaderUserId(), review.getReviewSignatureUserId())
                 && Objects.equals(feedback.getApproveUserId(), review.getReviewSignatureUserId())
-                && Objects.equals(allocation.getLeaderUserId(), review.getLeaderUserId())
-                && MesReportAllocationReviewBinding.matches(allocation, review);
+                && (allocation == null || (Objects.equals(allocation.getLeaderUserId(), review.getLeaderUserId())
+                && MesReportAllocationReviewBinding.matches(allocation, review)));
     }
 
     private List<MesProProcessPoolEventDO> orderedEvents(List<MesProProcessPoolEventDO> events) {

@@ -34,6 +34,14 @@ public class EdhrBatchExecutionPageReqVO extends PageParam {
 
     private String productName;
 
+    private String materialSpecification;
+
+    @jakarta.validation.constraints.DecimalMin(value = "0", message = "订单生产数量不能小于0")
+    private java.math.BigDecimal orderQuantity;
+
+    private String exactBatchCode;
+    private String exactMaterialLot;
+
     private Long routeId;
 
     private String routeCode;

@@ -12,6 +12,8 @@ test('missing predecessor evidence is a definite failure with guidance and no su
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText
   new Function('exports', 'require', code)(model, id => {
+    if (id === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')()
+
     if (id.endsWith('/workflow')) return {
       DccTaskActionError, isControlledFileTaskPasswordInvalidError: () => false,
       approveControlledFileTask: async () => { throw new DccTaskActionError('evidence prerequisite is missing', 1080000087) }

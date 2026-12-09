@@ -326,6 +326,7 @@ public class MesProcessPoolPqcInspectionCorrectionService {
                 || !Objects.equals(source.getRegulationVersionId(), target.getRegulationVersionId())
                 || !Objects.equals(source.getQaProcessId(), target.getQaProcessId())
                 || !Objects.equals(source.getWorkOrderId(), target.getWorkOrderId())
+                || !Objects.equals(source.getInspectionGroupNo(), target.getInspectionGroupNo())
                 || !MesPqcInspectionItemPlan.require(source).equals(MesPqcInspectionItemPlan.require(target))
                 || CollUtil.isNotEmpty(pieceDetailMapper.selectListByTaskIdForUpdate(target.getId()))) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "目标必须是同一工序、同一检验项目及抽样数量的空白待检轮次，请刷新");

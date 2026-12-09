@@ -168,7 +168,7 @@
           v-if="directoryError"
           type="error"
           title="刷新目录失败"
-          :description="directoryError"
+          :description="toChineseErrorMessage(directoryError)"
           show-icon
           :closable="false"
           class="mb-12px"
@@ -220,7 +220,7 @@
             class="mb-6px text-[12px] leading-[18px] text-[#6b7280]"
           >
             <div>{{ item.path }}</div>
-            <div class="text-[#9a5b00]">{{ item.reason }}</div>
+            <div class="text-[#9a5b00]">{{ item.reason ? toChineseErrorMessage(item.reason) : '' }}</div>
           </div>
         </div>
       </el-card>
@@ -235,7 +235,7 @@
       <el-alert
         v-if="transferDialog.errorMessage"
         type="error"
-        :title="transferDialog.errorMessage"
+        :title="toChineseErrorMessage(transferDialog.errorMessage)"
         show-icon
         :closable="false"
         class="mb-16px"
@@ -383,7 +383,7 @@
           v-if="transferDialog.result.lastFailureMessage"
           class="mt-12px rounded-[6px] border border-[#f4d7a3] bg-[#fffaf0] px-12px py-10px text-[12px] text-[#9a5b00]"
         >
-          最近错误：{{ transferDialog.result.lastFailureMessage }}
+          最近错误：{{ toChineseErrorMessage(transferDialog.result.lastFailureMessage) }}
         </div>
         <div
           v-if="transferDialog.result.failureReportPath || transferDialog.result.failureReportError"
@@ -396,7 +396,7 @@
             生成时间：{{ transferDialog.result.failureReportGeneratedAt }}
           </div>
           <div v-if="transferDialog.result.failureReportError" class="text-[#b42318]">
-            报告生成错误：{{ transferDialog.result.failureReportError }}
+            报告生成错误：{{ toChineseErrorMessage(transferDialog.result.failureReportError) }}
           </div>
         </div>
 
@@ -414,7 +414,9 @@
         >
           <el-table-column label="NAS 路径" min-width="220" prop="nasPath" show-overflow-tooltip />
           <el-table-column label="阶段" width="120" prop="stage" />
-          <el-table-column label="原因" min-width="220" prop="reason" show-overflow-tooltip />
+          <el-table-column label="原因" min-width="220" prop="reason" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.reason ? toChineseErrorMessage(row.reason) : '' }}</template>
+          </el-table-column>
         </el-table>
       </div>
 
@@ -441,7 +443,7 @@
         v-if="controlAuditDialog.errorMessage"
         type="error"
         title="统计任务失败"
-        :description="controlAuditDialog.errorMessage"
+        :description="toChineseErrorMessage(controlAuditDialog.errorMessage)"
         show-icon
         :closable="false"
         class="mb-16px"
@@ -479,7 +481,7 @@
           v-if="controlAuditFiles.errorMessage"
           type="error"
           title="未受控文件下载失败"
-          :description="controlAuditFiles.errorMessage"
+          :description="toChineseErrorMessage(controlAuditFiles.errorMessage)"
           show-icon
           :closable="false"
           class="mb-12px"
@@ -587,13 +589,7 @@
           </el-table-column>
           <el-table-column label="原因" min-width="220" show-overflow-tooltip>
             <template #default="{ row }">
-              {{
-                row.originalPathSyncError ||
-                row.archiveError ||
-                row.localWriteError ||
-                row.classificationReason ||
-                '-'
-              }}
+              {{ resolveNasControlAuditFileReason(row) }}
             </template>
           </el-table-column>
           <el-table-column label="操作" width="132" fixed="right">
@@ -645,6 +641,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { useTestMode } from '@/store/modules/testMode'
 
@@ -1538,6 +1535,12 @@ const clearStaleControlAuditTask = () => {
   clearLastControlAuditTaskId()
   controlAuditDialog.result = null
   resetNasControlAuditFiles()
+}
+
+const resolveNasControlAuditFileReason = (row: DccNasControlAuditFileRespVO) => {
+  const reason =
+    row.originalPathSyncError || row.archiveError || row.localWriteError || row.classificationReason
+  return reason ? toChineseErrorMessage(reason) : '-'
 }
 
 const loadNasControlAuditFilePage = async (taskId = controlAuditDialog.result?.taskId) => {

@@ -42,6 +42,13 @@ public class MesProScheduleOrderPageReqVO extends PageParam {
 
     @Schema(description = "当前工序编号", example = "300")
     private Long currentProcessId;
+    private Long sourceApplyLogId;
+    private Long sourceRouteId;
+    private Long sourceRouteVersionId;
+    private Long sourceRouteProcessId;
+    private List<Long> sourceScheduleOrderIds;
+    @Schema(hidden = true)
+    private List<Long> resolvedSourceScheduleOrderIds;
 
     @Schema(hidden = true)
     private List<Long> resolvedCurrentProcessFilterIds;

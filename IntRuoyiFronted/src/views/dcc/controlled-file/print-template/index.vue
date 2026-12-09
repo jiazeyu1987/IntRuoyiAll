@@ -125,6 +125,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import type { UploadFile, UploadUserFile } from 'element-plus'
 import { updateFile } from '@/api/infra/file'
 import { formatDateTimeValue } from '@/utils/formatTime'
@@ -180,10 +182,10 @@ const displayedPlaceholderRows = computed(() =>
 
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   if (error instanceof Error && error.message && error.message !== 'error') {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error && error !== 'error') {
-    return error
+    return toChineseErrorMessage(error)
   }
   return fallback
 }

@@ -20,6 +20,18 @@ import org.springframework.web.bind.annotation.*;
 public class MesLocalTestRunDataController {
   private final MesLocalTestRunPreparationService service;
 
+  @PostMapping("/simulate-upstream-finish")
+  public CommonResult<Boolean> simulateUpstreamFinish(@RequestParam String runId, @RequestParam Long workOrderId) {
+    service.simulateUpstreamFinish(runId, workOrderId, SecurityFrameworkUtils.getLoginUserId());
+    return success(true);
+  }
+
+  @PostMapping("/simulate-upstream-void")
+  public CommonResult<Boolean> simulateUpstreamVoid(@RequestParam String runId, @RequestParam Long workOrderId) {
+    service.simulateUpstreamVoid(runId, workOrderId, SecurityFrameworkUtils.getLoginUserId());
+    return success(true);
+  }
+
   @GetMapping("/approved-products")
   public CommonResult<List<ApprovedProduct>> approvedProducts() {
     return success(service.approvedProducts(SecurityFrameworkUtils.getLoginUserId()));

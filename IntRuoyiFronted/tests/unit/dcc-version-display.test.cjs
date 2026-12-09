@@ -21,6 +21,8 @@ const loadProductionModule = (relativePath) => {
     Error,
     URLSearchParams,
     require: (id) => {
+    if (id === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')()
+
       assert.ok(id.startsWith('.'), `Unexpected production dependency: ${id}`)
       return loadProductionModule(path.relative(controlledFileRoot, path.resolve(path.dirname(filename), id + '.ts')))
     }

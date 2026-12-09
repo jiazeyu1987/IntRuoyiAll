@@ -26,7 +26,7 @@ public interface MesEdhrVoidedOrderHistoryMapper {
     long count(@Param("tenantId") Long tenantId, @Param("ew") LambdaQueryWrapperX<MesProEdhrBatchExecutionDO> query);
 
     @InterceptorIgnore(tenantLine = "true", dataPermission = "true")
-    @Select("<script>SELECT r.id, r.active_order_id, r.review_code AS record_code, r.work_order_code, r.batch_code, i.name AS product_name, "
+    @Select("<script>SELECT r.id, r.active_order_id, r.review_code AS record_code, r.work_order_code, r.batch_code, i.name AS product_name, w.material_specification, w.quantity AS order_quantity, "
             + "60 AS status, ao.joined_at AS started_at, r.create_time, r.update_time" + FROM
             + "ORDER BY r.id DESC LIMIT #{limit} OFFSET #{offset}</script>")
     List<EdhrBatchHistoryRowRespVO> page(@Param("tenantId") Long tenantId,

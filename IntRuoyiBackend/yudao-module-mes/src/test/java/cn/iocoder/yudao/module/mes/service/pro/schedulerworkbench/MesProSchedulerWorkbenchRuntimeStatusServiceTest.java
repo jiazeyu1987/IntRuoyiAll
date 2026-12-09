@@ -20,6 +20,9 @@ import cn.iocoder.yudao.module.mes.enums.cal.MesCalPlanStatusEnum;
 import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanService;
 import cn.iocoder.yudao.module.mes.service.cal.plan.MesCalPlanShiftService;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.CapacityWindowAllocator;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -61,6 +64,12 @@ class MesProSchedulerWorkbenchRuntimeStatusServiceTest {
     private MesProCapacityPlanMapper capacityPlanMapper;
     @Spy
     private CapacityWindowAllocator capacityWindowAllocator = new CapacityWindowAllocator();
+
+    @BeforeEach
+    void setTenant() { TenantContextHolder.setTenantId(1L); }
+
+    @AfterEach
+    void clearTenant() { TenantContextHolder.clear(); }
 
     @Test
     void getAutoScheduleJobStatus_shouldExposeRegisteredJobAndLatestLog() {
@@ -118,8 +127,47 @@ class MesProSchedulerWorkbenchRuntimeStatusServiceTest {
 
         MesProSchedulerWorkbenchAutoScheduleJobStatusRespVO status = service.getAutoScheduleJobStatus();
 
-        assertEquals("PARTIAL_FAILURE", status.getLatestStatus());
+        assertEquals("FAILURE", status.getLatestStatus());
+        assertFalse(status.getLatestResult().contains("162"));
+        assertFalse(status.getLatestResultSummary().contains("没有待重排"));
         assertTrue(status.getLatestResult().contains("preview calendar context token"));
+    }
+
+    @Test
+    void jobResultsShouldRemainTenantScopedForSuccessFailureAndMissingEntries() {
+        String success = "夜间重排完成：没有待重排排产工单";
+        stubJobResult(JobLogStatusEnum.SUCCESS.getStatus(),
+                "{\"1\":\"" + success + "\",\"2\":\"ServiceException: SECRET_ORDER_2\"}");
+        assertEquals("SUCCESS", service.getAutoScheduleJobStatus().getLatestStatus());
+        assertEquals(success, service.getAutoScheduleJobStatus().getLatestResult());
+        assertFalse(service.getAutoScheduleJobStatus().getLatestResultSummary().contains("SECRET"));
+        TenantContextHolder.setTenantId(2L);
+        assertEquals("FAILURE", service.getAutoScheduleJobStatus().getLatestStatus());
+        assertEquals("ServiceException: SECRET_ORDER_2", service.getAutoScheduleJobStatus().getLatestResult());
+        TenantContextHolder.setTenantId(3L);
+        assertEquals("NO_TENANT_RESULT", service.getAutoScheduleJobStatus().getLatestStatus());
+        assertEquals(null, service.getAutoScheduleJobStatus().getLatestResult());
+    }
+
+    @Test
+    void globalFailuresAndMalformedPayloadsMustNeverExposeRawDetails() {
+        for (int quartzStatus : List.of(JobLogStatusEnum.SUCCESS.getStatus(), JobLogStatusEnum.FAILURE.getStatus())) {
+            stubJobResult(quartzStatus, "SECRET_OTHER_TENANT_ORDER malformed payload");
+            var response = service.getAutoScheduleJobStatus();
+            assertEquals("FAILURE", response.getLatestStatus());
+            assertEquals(null, response.getLatestResult());
+            assertFalse(response.getLatestResultSummary().contains("SECRET"));
+        }
+    }
+
+    private void stubJobResult(int status, String result) {
+        JobDO job = JobDO.builder().id(71L).name("MES nightly replan")
+                .status(JobStatusEnum.NORMAL.getStatus())
+                .handlerName(MesProSchedulerWorkbenchRuntimeStatusService.NIGHTLY_REPLAN_HANDLER_NAME)
+                .cronExpression("0 0 2 * * ?").build();
+        when(jobService.getJobPage(any())).thenReturn(new PageResult<>(List.of(job), 1L));
+        when(jobLogService.getJobLogPage(any())).thenReturn(new PageResult<>(
+                List.of(JobLogDO.builder().jobId(71L).status(status).result(result).build()), 1L));
     }
 
     @Test

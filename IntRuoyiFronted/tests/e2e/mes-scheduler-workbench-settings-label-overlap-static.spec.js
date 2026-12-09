@@ -8,41 +8,12 @@ const pageSource = fs.readFileSync(
   'utf8'
 )
 
-const settingsLabelRule = pageSource.match(
-  /\.scheduler-workbench__settings-field :deep\(\.el-form-item__label\) \{[\s\S]*?\n\}/
-)
-const policyLabelRule = pageSource.match(
-  /\.scheduler-workbench__policy-item :deep\(\.el-form-item__label\) \{[\s\S]*?\n\}/
-)
-
-assert.ok(settingsLabelRule, '班时和排程规则字段必须定义标签布局规则。')
-assert.ok(policyLabelRule, '策略字段必须定义标签布局规则。')
-
-for (const [name, rule] of [
-  ['班时/排程规则', settingsLabelRule[0]],
-  ['策略', policyLabelRule[0]]
-]) {
-  assert.match(
-    rule,
-    /width:\s*var\(--scheduler-settings-label-width\)\s*!important/,
-    `${name}标签必须覆盖 Element Plus label-width=0 的内联宽度，避免标签文字被输入控件覆盖。`
-  )
-  assert.match(
-    rule,
-    /min-width:\s*var\(--scheduler-settings-label-width\)/,
-    `${name}标签必须保留固定最小标签列。`
-  )
-  assert.match(
-    rule,
-    /overflow:\s*visible/,
-    `${name}标签不得裁切中文标签文字。`
-  )
-}
-
-assert.match(
-  pageSource,
-  /--scheduler-settings-label-width:\s*12[0-9]px/,
-  '排产设置弹框标签列必须至少 120px，避免“同步时/产能模式/保护项”等标签挤压。'
-)
-
+const settings = pageSource.slice(pageSource.indexOf('v-model="schedulerSettingsDialogVisible"'), pageSource.indexOf('</Dialog>'))
+assert.equal((settings.match(/label-position="top"/g) || []).length, 3, '所有设置表单的标签应位于输入框上方，避免横向挤压。')
+assert.doesNotMatch(settings, /label-width="0"/, '顶部标签不应继续使用零宽标签列。')
+const labelRule = pageSource.match(/\.scheduler-workbench__settings-dialog :deep\(\.el-form-item__label\) \{[\s\S]*?\n\}/)
+assert.ok(labelRule, '设置表单必须统一标签间距。')
+assert.match(labelRule[0], /height:\s*auto/)
+assert.match(labelRule[0], /margin-bottom:\s*8px/)
+assert.match(pageSource, /grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/)
 console.log('mes-scheduler-workbench-settings-label-overlap-static.spec.js passed')

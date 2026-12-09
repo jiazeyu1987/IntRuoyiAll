@@ -69,6 +69,8 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
 
     @Resource
     private GxpAuditService gxpAuditService;
+    @Resource
+    private cn.iocoder.yudao.module.system.api.user.AdminUserApi adminUserApi;
 
     @Resource
     private MesReleaseAffectedStateCollector affectedStateCollector;
@@ -96,6 +98,7 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
     public Long reviewSubmission(MesTeamLeaderSubmissionReviewReqBO reqBO) {
         validateReq(reqBO);
         gxpAuditService.acquireLedgerLock();
+        adminUserApi.lockSignatureIdentity(reqBO.getLeaderUserId());
         if (MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PRODUCTION.equals(reqBO.getLeaderType())
                 && MesProcessPoolSubmissionReviewDO.STATUS_REJECTED.equals(reqBO.getReviewStatus())) {
             return reportAllocationCommandService.rejectProductionSubmission(

@@ -1,35 +1,36 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-
-const repoRoot = path.resolve(__dirname, '..', '..')
-const pageSource = fs.readFileSync(
-  path.join(repoRoot, 'src/views/mes/pro/scheduler-workbench/index.vue'),
-  'utf8'
-)
-
-assert.match(
-  pageSource,
-  /<el-form-item[\s\S]*?label="优先级"[\s\S]*?class="scheduler-workbench__policy-item scheduler-workbench__policy-item--priority"/,
-  '优先级必须使用独立策略表单项类，避免标签被默认栅格挤压。'
-)
-
-assert.match(
-  pageSource,
-  /<el-form-item[\s\S]*?label="保护项"[\s\S]*?class="scheduler-workbench__policy-item scheduler-workbench__policy-checks">/,
-  '保护项必须使用统一策略表单项类，避免标签与复选框区域重叠。'
-)
-
-for (const cssFragment of [
-  '.scheduler-workbench__policy-item',
-  'grid-template-columns: 128px minmax(0, 1fr);',
-  '.scheduler-workbench__policy-item :deep(.el-form-item__label)',
-  'white-space: nowrap;',
-  'padding-right: 12px;',
-  '.scheduler-workbench__policy-checks :deep(.el-form-item__content)',
-  'flex-wrap: wrap;'
-]) {
-  assert.ok(pageSource.includes(cssFragment), `策略区缺少布局约束: ${cssFragment}`)
+const source = fs.readFileSync(path.resolve(__dirname, '../../src/views/mes/pro/scheduler-workbench/index.vue'), 'utf8')
+const settings = source.slice(source.indexOf('v-model="schedulerSettingsDialogVisible"'), source.indexOf('</Dialog>'))
+for (const section of ['自动排产', '手动重排']) {
+  assert.ok(settings.includes(`settings-section-title">${section}</div>`), `缺少设置分组：${section}`)
 }
-
-console.log('mes-scheduler-workbench-policy-label-layout-static.spec.js passed')
+const panes = [...settings.matchAll(/<el-tab-pane\s+label="([^"]+)"\s+name="([^"]+)"[^>]*>([\s\S]*?)<\/el-tab-pane>/g)]
+assert.deepEqual(panes.map(p => [p[1], p[2]]), [['班次设置', 'shifts'], ['排产策略', 'policy']])
+assert.match(settings, /v-model="activeSchedulerSettingsTab"/)
+const footer = settings.match(/<template #footer>[\s\S]*?<\/template>/)?.[0]
+assert.ok(footer)
+assert.equal((settings.match(/@click="saveSchedulerSettings"/g) || []).length, 1)
+assert.match(footer, /@click="saveSchedulerSettings"/)
+for (const pane of panes) assert.doesNotMatch(pane[3], /<el-button/)
+const fields = panes.map(p => [...p[3].matchAll(/v-model="([^"]+)"/g)].map(m => m[1]))
+assert.deepEqual(fields[0], ['shiftHoursForm.shiftHours', 'scheduleRulesForm.skipStatutoryHolidays', 'scheduleRulesForm.weekendRestMode'])
+assert.deepEqual(fields[1], ['nightlyReplanTime', 'priorityRule', 'manualReplanStartOffsetDays', 'manualReplanRuntimeCapacityBasis'].map(f => 'policySettingsForm.' + f))
+assert.doesNotMatch(settings, /工序默认|label="产能模式"|capacity-mode-description/)
+assert.doesNotMatch(settings, /label="(?:ERP 同步时间|默认重排原因|强制保护|保留手工任务)"/)
+assert.ok(panes[1][3].indexOf('settings-section-title">手动重排</div>') < panes[1][3].indexOf('label="优先级"'), '优先级必须显示在手动重排分组')
+assert.doesNotMatch(settings, /lazy(?:=|\s|>)/, '非当前页签也须挂载，以便保存时校验全部配置')
+assert.equal((settings.match(/label-position="top"/g) || []).length, 3, '设置标签置于输入框上方')
+assert.match(source, /grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/)
+assert.match(source, /@media \(max-width: 768px\)[\s\S]*?scheduler-workbench__policy-form[\s\S]*?grid-template-columns: 1fr/)
+assert.doesNotMatch(settings, /运行状态|scheduler-workbench__runtime|全部数据包|fullConfig|技术任务详情/)
+assert.doesNotMatch(source, /getAutoScheduleJobStatus|getNightShiftCapacityStatus|loadRuntimeStatus|exportFullConfigPackage|importFullConfigPackage/)
+assert.doesNotMatch(settings, /技术任务详情|workerCapacityApplicabilityText|夜班只代表|独占的项目关联/)
+const numericInputs = settings.match(/<el-input-number\b[\s\S]*?\/>/g)
+assert.equal(numericInputs.length, 2)
+for (const input of numericInputs) {
+  const integer = /manualReplanStartOffsetDays/.test(input)
+  assert.ok(input.includes(`:precision="${integer ? 0 : 2}"`), '整数保持整数，小数最多两位')
+}
+console.log('PASS: compact grouped scheduling settings and numeric precision')

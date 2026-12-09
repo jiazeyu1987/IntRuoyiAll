@@ -71,6 +71,16 @@ public class JobServiceImpl implements JobService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateJob(JobSaveReqVO updateReqVO) throws SchedulerException {
+        updateJob(updateReqVO, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateJobAfterCommit(JobSaveReqVO updateReqVO, java.util.function.Consumer<Exception> onSyncFailure) throws SchedulerException {
+        updateJob(updateReqVO, Objects.requireNonNull(onSyncFailure));
+    }
+
+    private void updateJob(JobSaveReqVO updateReqVO, java.util.function.Consumer<Exception> onSyncFailure) throws SchedulerException {
         validateCronExpression(updateReqVO.getCronExpression());
         // 1.1 校验存在
         JobDO job = validateJobExists(updateReqVO.getId());
@@ -87,8 +97,24 @@ public class JobServiceImpl implements JobService {
         jobMapper.updateById(updateObj);
 
         // 3. 更新 Job 到 Quartz 中
-        schedulerManager.updateJob(job.getHandlerName(), updateReqVO.getHandlerParam(), updateReqVO.getCronExpression(),
-                updateReqVO.getRetryCount(), updateReqVO.getRetryInterval());
+        if (onSyncFailure == null) {
+            schedulerManager.updateJob(job.getHandlerName(), updateReqVO.getHandlerParam(), updateReqVO.getCronExpression(),
+                    updateReqVO.getRetryCount(), updateReqVO.getRetryInterval());
+            return;
+        }
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        try {
+                            schedulerManager.updateJob(job.getHandlerName(), updateReqVO.getHandlerParam(),
+                                    updateReqVO.getCronExpression(), updateReqVO.getRetryCount(), updateReqVO.getRetryInterval());
+                        } catch (Exception ex) {
+                            log.error("任务配置已提交，但同步调度器失败，jobId={}", job.getId(), ex);
+                            onSyncFailure.accept(ex);
+                        }
+                    }
+                });
     }
 
     private void validateJobHandlerExists(String handlerName) {

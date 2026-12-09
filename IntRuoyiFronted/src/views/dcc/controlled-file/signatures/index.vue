@@ -372,6 +372,8 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
@@ -705,10 +707,10 @@ const authorizationActionTargetText = computed(() => {
 
 const resolveSignaturePageErrorMessage = (error: unknown, fallback: string) => {
   if (error instanceof Error && error.message && error.message !== 'error') {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error && error !== 'error') {
-    return error
+    return toChineseErrorMessage(error)
   }
   return fallback
 }

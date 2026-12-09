@@ -1,384 +1,189 @@
 <template>
   <div class="scheduler-workbench" v-loading="loading">
     <el-alert v-if="summaryError" title="工作台汇总加载失败" :description="summaryError" type="error" :closable="false" show-icon />
+    <el-alert title="当前排产口径" description="当前排产卡片使用同一次成功排产范围：报工偏差仅含已排产、生产中订单；工序及路线在制含待排产、已排产、生产中订单，排除冻结和手工完成，且须有启用未完成工序；瓶颈仅取该范围前10项。今日任务、今日反馈及全局治理风险另按各自日期或全局范围统计。" type="info" :closable="false" />
     <el-button v-if="summaryError || processWipErrorMessage" @click="reloadWorkbench">重新加载工作台</el-button>
-    <Dialog v-model="schedulerSettingsDialogVisible" title="排产设置" width="1280px">
-      <el-alert v-if="schedulerSettingsError" title="排产设置加载失败，当前显示值不可视为已保存配置，已禁止编辑和保存" :description="schedulerSettingsError" type="error" :closable="false" show-icon />
-      <el-button v-if="schedulerSettingsError" @click="ensureSchedulerSettingsLoaded">重新加载设置</el-button>
-      <div class="scheduler-workbench__settings-dialog" v-loading="schedulerSettingsLoading">
-        <div class="scheduler-workbench__panel-head">
-          <span>排产</span>
-          <small>班时策略</small>
-        </div>
-        <div class="scheduler-workbench__settings-grid">
-        <el-form
-          ref="shiftHoursFormRef"
-          :model="shiftHoursForm"
-          :rules="shiftHoursRules"
-          class="scheduler-workbench__shift-form scheduler-workbench__settings-block"
-          label-width="0"
-        >
-          <div class="scheduler-workbench__settings-block-head">
-            <span>班时</span>
-            <small>{{ shiftHoursSettingText }}</small>
-          </div>
-          <div class="scheduler-workbench__settings-row">
-            <el-form-item
-              label="1班"
-              prop="shiftHours"
-              class="scheduler-workbench__settings-field"
+    <Dialog
+      v-model="schedulerSettingsDialogVisible"
+      title="排产设置"
+      width="min(1120px, calc(100vw - 32px))"
+    >
+      <el-alert v-if="settingsDirty" title="未保存：关闭会保留草稿，再次打开可继续编辑。" type="warning" :closable="false" />
+      <el-button v-if="settingsDirty" :disabled="schedulerSettingsSaving" @click="discardSettingsDraft">放弃草稿，恢复已加载设置</el-button>
+      <el-alert
+        v-if="schedulerSettingsError || schedulerSettingsSaveError"
+        :title="schedulerSettingsError ? '设置加载失败，暂不可保存' : '保存未完成'"
+        :description="schedulerSettingsError || schedulerSettingsSaveError"
+        type="error"
+        :closable="false"
+        show-icon
+      />
+      <el-button v-if="schedulerSettingsError" @click="ensureSchedulerSettingsLoaded">
+        重新加载
+      </el-button>
+      <div
+        class="scheduler-workbench__settings-dialog"
+        v-loading="schedulerSettingsLoading || schedulerSettingsSaving"
+      >
+        <el-tabs v-model="activeSchedulerSettingsTab" class="scheduler-workbench__settings-tabs">
+          <el-tab-pane label="班次设置" name="shifts">
+            <div class="scheduler-workbench__settings-grid">
+              <el-form
+                ref="shiftHoursFormRef"
+                :model="shiftHoursForm"
+                :rules="shiftHoursRules"
+                label-position="top"
+                class="scheduler-workbench__settings-block scheduler-workbench__shift-form"
+              >
+                <div class="scheduler-workbench__settings-section-title">班次</div>
+                <el-form-item
+                  label="每班时长"
+                  prop="shiftHours"
+                  class="scheduler-workbench__settings-field"
+                >
+                  <div class="scheduler-workbench__input-with-unit">
+                    <el-input-number
+                      v-model="shiftHoursForm.shiftHours"
+                      :min="0.01"
+                      :precision="2"
+                      controls-position="right"
+                      class="scheduler-workbench__settings-control"
+                      :disabled="
+                        !canUpdateSettings || !schedulerSettingsLoaded || schedulerSettingsSaving
+                      "
+                    />
+                    <span class="scheduler-workbench__shift-unit">时</span>
+                  </div>
+                </el-form-item>
+              </el-form>
+              <el-form
+                label-position="top"
+                class="scheduler-workbench__settings-block scheduler-workbench__schedule-rules-form"
+                v-loading="scheduleRulesLoading"
+              >
+                <div class="scheduler-workbench__settings-section-title">休息日</div>
+                <div class="scheduler-workbench__settings-row">
+                  <el-form-item label="跳过法定节假日" class="scheduler-workbench__settings-field">
+                    <div
+                      class="scheduler-workbench__settings-control scheduler-workbench__switch-control"
+                    >
+                      <el-switch
+                        v-model="scheduleRulesForm.skipStatutoryHolidays"
+                        :disabled="
+                          !canUpdateSettings || !schedulerSettingsLoaded || schedulerSettingsSaving
+                        "
+                      />
+                    </div>
+                  </el-form-item>
+                  <el-form-item label="周末模式" class="scheduler-workbench__settings-field">
+                    <el-select
+                      v-model="scheduleRulesForm.weekendRestMode"
+                      class="scheduler-workbench__settings-control"
+                      :disabled="
+                        !canUpdateSettings || !schedulerSettingsLoaded || schedulerSettingsSaving
+                      "
+                    >
+                      <el-option label="双休" value="DOUBLE" />
+                      <el-option label="单休" value="SINGLE" />
+                      <el-option label="周末全上班" value="NONE" />
+                    </el-select>
+                  </el-form-item>
+                </div>
+              </el-form>
+            </div>
+          </el-tab-pane>
+          <el-tab-pane label="排产策略" name="policy">
+            <el-form
+              ref="policySettingsFormRef"
+              :model="policySettingsForm"
+              :rules="policySettingsRules"
+              label-position="top"
+              class="scheduler-workbench__policy-form scheduler-workbench__settings-block"
             >
-              <div class="scheduler-workbench__input-with-unit">
-                <el-input-number
-                  v-model="shiftHoursForm.shiftHours"
-                  :min="0.01"
-                  :precision="2"
-                  controls-position="right"
+              <div class="scheduler-workbench__settings-section-title">自动排产</div>
+              <el-form-item
+                label="自动重排时间"
+                prop="nightlyReplanTime"
+                class="scheduler-workbench__policy-item"
+              >
+                <el-input
+                  v-model="policySettingsForm.nightlyReplanTime"
+                  placeholder="HH:mm"
                   class="scheduler-workbench__settings-control"
-                  :disabled="!canUpdateSettings || !schedulerSettingsLoaded"
+                  :disabled="
+                    !canUpdateSettings || !schedulerSettingsLoaded || schedulerSettingsSaving
+                  "
                 />
-                <span class="scheduler-workbench__shift-unit">时</span>
-              </div>
-            </el-form-item>
-            <div class="scheduler-workbench__settings-actions scheduler-workbench__settings-actions--compact">
-              <el-button
-                v-if="canUpdateSettings"
-                type="primary"
-                class="scheduler-workbench__settings-button"
-                :disabled="!schedulerSettingsLoaded"
-                :loading="shiftHoursSaving"
-                @click="saveShiftHoursSetting"
+              </el-form-item>
+              <div class="scheduler-workbench__settings-section-title">手动重排</div>
+              <el-form-item
+                label="优先级"
+                prop="priorityRule"
+                class="scheduler-workbench__policy-item scheduler-workbench__policy-item--priority"
               >
-                保存
-              </el-button>
-            </div>
-          </div>
-        </el-form>
-
-        <el-form
-          class="scheduler-workbench__schedule-rules-form scheduler-workbench__settings-block"
-          label-width="0"
-          v-loading="scheduleRulesLoading"
-        >
-          <div class="scheduler-workbench__settings-block-head">
-            <span>排程规则</span>
-            <small>同步日历休息日规则</small>
-          </div>
-          <div class="scheduler-workbench__settings-row">
-            <el-form-item
-              label="跳过法定节假日"
-              class="scheduler-workbench__settings-field"
-            >
-              <div class="scheduler-workbench__settings-control scheduler-workbench__switch-control">
-                <el-switch
-                  v-model="scheduleRulesForm.skipStatutoryHolidays"
-                  :disabled="!canUpdateSettings || !schedulerSettingsLoaded"
-                />
-              </div>
-            </el-form-item>
-            <el-form-item label="周末模式" class="scheduler-workbench__settings-field">
-              <el-select
-                v-model="scheduleRulesForm.weekendRestMode"
-                class="scheduler-workbench__settings-control"
-                :disabled="!canUpdateSettings || !schedulerSettingsLoaded"
+                <el-select
+                  v-model="policySettingsForm.priorityRule"
+                  class="scheduler-workbench__settings-control"
+                  :disabled="
+                    !canUpdateSettings || !schedulerSettingsLoaded || schedulerSettingsSaving
+                  "
+                >
+                  <el-option label="交期优先" value="PROMISE_DATE" />
+                  <el-option label="订单优先" value="ORDER_PRIORITY" />
+                  <el-option label="创建优先" value="CREATED_TIME" />
+                </el-select>
+              </el-form-item>
+              <el-form-item
+                label="开排延后天数"
+                prop="manualReplanStartOffsetDays"
+                class="scheduler-workbench__policy-item"
               >
-                <el-option label="双休" value="DOUBLE" />
-                <el-option label="单休" value="SINGLE" />
-                <el-option label="周末全上班" value="NONE" />
-              </el-select>
-            </el-form-item>
-            <div class="scheduler-workbench__settings-actions scheduler-workbench__settings-actions--compact">
-              <el-button
-                v-if="canUpdateSettings"
-                type="primary"
-                class="scheduler-workbench__settings-button"
-                :disabled="!schedulerSettingsLoaded || !scheduleRulesDirty"
-                :loading="scheduleRulesSaving"
-                @click="saveScheduleRules"
+                <div class="scheduler-workbench__offset-field">
+                  <el-input-number
+                    v-model="policySettingsForm.manualReplanStartOffsetDays"
+                    :min="0"
+                    :max="2147483647"
+                    :precision="0"
+                    :disabled="
+                      !canUpdateSettings || !schedulerSettingsLoaded || schedulerSettingsSaving
+                    "
+                  />
+                  <span>天后（0 今天，1 明天）；对应日期：{{ manualReplanStartDatePreview }}</span>
+                </div>
+              </el-form-item>
+              <el-form-item
+                label="产能口径"
+                prop="manualReplanRuntimeCapacityBasis"
+                class="scheduler-workbench__policy-item"
               >
-                保存规则
-              </el-button>
-            </div>
-          </div>
-        </el-form>
-
-        <el-form
-          ref="policySettingsFormRef"
-          :model="policySettingsForm"
-          :rules="policySettingsRules"
-          class="scheduler-workbench__policy-form scheduler-workbench__settings-block"
-          label-width="0"
-        >
-          <div class="scheduler-workbench__settings-block-head">
-            <span>策略</span>
-            <small>同步重排优先保护</small>
-          </div>
-          <el-form-item
-            label="同步时"
-            prop="erpWorkOrderSyncTime"
-            class="scheduler-workbench__policy-item"
-          >
-            <el-input
-              v-model="policySettingsForm.erpWorkOrderSyncTime"
-              placeholder="HH:mm"
-              class="scheduler-workbench__settings-control"
-              :disabled="!canUpdateSettings || !schedulerSettingsLoaded"
-            />
-          </el-form-item>
-          <el-form-item
-            label="重排时"
-            prop="nightlyReplanTime"
-            class="scheduler-workbench__policy-item"
-          >
-            <el-input
-              v-model="policySettingsForm.nightlyReplanTime"
-              placeholder="HH:mm"
-              class="scheduler-workbench__settings-control"
-              :disabled="!canUpdateSettings || !schedulerSettingsLoaded"
-            />
-          </el-form-item>
-          <el-form-item
-            label="优先级"
-            prop="priorityRule"
-            class="scheduler-workbench__policy-item scheduler-workbench__policy-item--priority"
-          >
-            <el-select
-              v-model="policySettingsForm.priorityRule"
-              class="scheduler-workbench__settings-control"
-              :disabled="!canUpdateSettings || !schedulerSettingsLoaded"
-            >
-              <el-option label="交期优先" value="PROMISE_DATE" />
-              <el-option label="订单优先" value="ORDER_PRIORITY" />
-              <el-option label="创建优先" value="CREATED_TIME" />
-            </el-select>
-          </el-form-item>
-          <el-form-item title="强制保护，不可关闭：已报工、生产中、已完成和手工锁定任务不能被发布或重排覆盖。" label="强制保护" class="scheduler-workbench__policy-item scheduler-workbench__policy-checks">
-            <el-checkbox :model-value="true" disabled>
-              已报工/生产中
-            </el-checkbox>
-            <el-checkbox :model-value="true" disabled>
-              已完成
-            </el-checkbox>
-            <el-checkbox :model-value="true" disabled>
-              手工锁定
-            </el-checkbox>
-          </el-form-item>
-          <el-form-item
-            label="智能排产"
-            prop="defaultScheduleUseEnabled"
-            class="scheduler-workbench__policy-item"
-          >
-            <el-switch
-              v-model="policySettingsForm.defaultScheduleUseEnabled"
-              :disabled="!canUpdateSettings || !schedulerSettingsLoaded"
-              inline-prompt
-              active-text="开启"
-              inactive-text="关闭"
-            />
-          </el-form-item>
-          <el-form-item
-            label="产能模式"
-            prop="defaultScheduleCapacityMode"
-            class="scheduler-workbench__policy-item scheduler-workbench__policy-item--priority"
-          >
-            <el-select
-              v-model="policySettingsForm.defaultScheduleCapacityMode"
-              class="scheduler-workbench__settings-control"
-              :disabled="!canUpdateSettings || !schedulerSettingsLoaded"
-            >
-              <el-option label="资源计算" value="RESOURCE_CALCULATED" />
-              <el-option label="产能覆盖" value="MANUAL_OVERRIDE" />
-              <el-option label="无限" value="INFINITE_FORMULA" />
-            </el-select>
-          </el-form-item>
-          <el-form-item
-            v-if="policySettingsForm.defaultScheduleCapacityMode === 'MANUAL_OVERRIDE'"
-            label="产能覆盖(产能/h)"
-            prop="defaultFiniteHourlyCapacity"
-            class="scheduler-workbench__policy-item"
-          >
-            <el-input-number
-              v-model="policySettingsForm.defaultFiniteHourlyCapacity"
-              :min="0.000001"
-              :precision="6"
-              controls-position="right"
-              class="scheduler-workbench__settings-control"
-              :disabled="!canUpdateSettings || !schedulerSettingsLoaded"
-            />
-          </el-form-item>
-          <el-form-item
-            v-if="policySettingsForm.defaultScheduleCapacityMode === 'INFINITE_FORMULA'"
-            label="默认系数 a(h/件)"
-            prop="defaultInfiniteDurationQuantityFactorHours"
-            class="scheduler-workbench__policy-item"
-          >
-            <el-input-number
-              v-model="policySettingsForm.defaultInfiniteDurationQuantityFactorHours"
-              :min="0.000001"
-              :precision="6"
-              controls-position="right"
-              class="scheduler-workbench__settings-control"
-              :disabled="!canUpdateSettings || !schedulerSettingsLoaded"
-            />
-          </el-form-item>
-          <el-form-item
-            v-if="policySettingsForm.defaultScheduleCapacityMode === 'INFINITE_FORMULA'"
-            label="默认固定值 b(h)"
-            prop="defaultInfiniteDurationBaseHours"
-            class="scheduler-workbench__policy-item"
-          >
-            <el-input-number
-              v-model="policySettingsForm.defaultInfiniteDurationBaseHours"
-              :min="0"
-              :precision="6"
-              controls-position="right"
-              class="scheduler-workbench__settings-control"
-              :disabled="!canUpdateSettings || !schedulerSettingsLoaded"
-            />
-          </el-form-item>
-          <el-form-item
-            label="默认允许使用夜班"
-            prop="defaultNightShiftEnabled"
-            class="scheduler-workbench__policy-item"
-          >
-            <el-switch
-              v-model="policySettingsForm.defaultNightShiftEnabled"
-              :disabled="!canUpdateSettings || !schedulerSettingsLoaded"
-              inline-prompt
-              active-text="允许"
-              inactive-text="不允许"
-            />
-          </el-form-item>
-          <el-form-item
-            label="人数"
-            prop="defaultWorkerQuantity"
-            class="scheduler-workbench__policy-item"
-          >
-            <el-input-number
-              v-model="policySettingsForm.defaultWorkerQuantity"
-              :min="1"
-              :precision="0"
-              controls-position="right"
-              class="scheduler-workbench__settings-control"
-              :disabled="!canUpdateSettings || !schedulerSettingsLoaded"
-            />
-          </el-form-item>
-          <el-form-item
-            label="人效h"
-            prop="defaultWorkerSingleHourlyCapacity"
-            class="scheduler-workbench__policy-item"
-          >
-            <el-input-number
-              v-model="policySettingsForm.defaultWorkerSingleHourlyCapacity"
-              :min="0.000001"
-              :precision="6"
-              controls-position="right"
-              class="scheduler-workbench__settings-control"
-              :disabled="!canUpdateSettings || !schedulerSettingsLoaded"
-            />
-          </el-form-item>
-          <div class="scheduler-workbench__policy-runtime-status">
-            <el-alert
-              :title="policySettingsForm.workerCapacityApplicabilityText"
-              type="info"
-              :closable="false"
-              show-icon
-            />
-            <el-alert
-              title="默认允许使用夜班只代表新工序默认允许排夜班；不会自动创建夜班班次、设备或产能。"
-              type="warning"
-              :closable="false"
-              show-icon
-            />
-            <div class="scheduler-workbench__runtime-card">
-              <div>
-                <strong>可用夜班班次与产能</strong>
-                <small>{{ nightShiftCapacityStatusText }}</small>
-              </div>
-              <el-tag :type="nightShiftCapacityTagType" effect="light">
-                {{ nightShiftCapacityStatus?.available ? '可用' : '不可用' }}
-              </el-tag>
-              <small
-                v-if="nightShiftCapacityStatus?.shifts?.length"
-                class="scheduler-workbench__runtime-detail"
-              >
-                {{
-                  nightShiftCapacityStatus.shifts
-                    .map(
-                      (shift) =>
-                        `${shift.shiftName || shift.shiftId || '夜班'} ${shift.startTime || '--'}-${shift.endTime || '--'}，产线 ${shift.capacityLineCount || 0} 条`
-                    )
-                    .join('；')
-                }}
-              </small>
-            </div>
-            <div class="scheduler-workbench__runtime-card">
-              <div>
-                <strong>自动排产任务</strong>
-                <small>{{ autoScheduleJobStatusText }}</small>
-              </div>
-              <el-tag :type="autoScheduleJobTagType" effect="light">
-                {{ autoScheduleJobStatus?.enabled ? '已启用' : '未启用' }}
-              </el-tag>
-              <small
-                class="scheduler-workbench__runtime-detail"
-                :class="{ 'is-danger': isAutoScheduleLatestFailure(autoScheduleJobStatus) }"
-              >
-                下次自动排产
-                {{ formatDateTimeValue(autoScheduleJobStatus?.nextTriggerTime, '未计算') }}；最近日志
-                {{ formatAutoScheduleLatestLogText(autoScheduleJobStatus) }}；执行结果
-                {{ formatAutoScheduleLatestResultText(autoScheduleJobStatus) }}
-              </small>
-              <details class="scheduler-workbench__runtime-detail">
-                <summary>技术任务详情</summary>
-                <p>处理器：mesProNightlyReplanJob</p>
-                <p>定时表达式：{{ autoScheduleJobStatus?.cronExpression || '未配置' }}</p>
-              </details>
-            </div>
-          </div>
-          <el-alert type="info" :closable="false" title="导入全部数据包时，每条工艺流程必须包含独占的项目关联；缺少项目代码或项目已被其他流程占用时，整包导入失败。" />
-          <div class="scheduler-workbench__settings-actions">
-            <el-button
-              plain
-              class="scheduler-workbench__settings-button"
-              :loading="fullConfigExporting"
-              @click="exportFullConfigPackage"
-            >
-              <Icon icon="ep:download" class="mr-5px" /> 导出全部数据包
-            </el-button>
-            <el-button
-              v-if="canUpdateSettings"
-              plain
-              class="scheduler-workbench__settings-button"
-              :loading="fullConfigImporting"
-              @click="openFullConfigImport"
-            >
-              <Icon icon="ep:upload" class="mr-5px" /> 导入全部数据包
-            </el-button>
-            <el-button
-              v-if="canUpdateSettings"
-              type="primary"
-              class="scheduler-workbench__settings-button"
-              :disabled="!schedulerSettingsLoaded"
-              :loading="policySettingsSaving"
-              @click="savePolicySettings"
-            >
-              保存策略
-            </el-button>
-          </div>
-        </el-form>
-
+                <el-select
+                  v-model="policySettingsForm.manualReplanRuntimeCapacityBasis"
+                  :disabled="
+                    !canUpdateSettings || !schedulerSettingsLoaded || schedulerSettingsSaving
+                  "
+                >
+                  <el-option label="计划产能" value="PLANNED" />
+                  <el-option label="实际产能" value="ACTUAL" />
+                </el-select>
+              </el-form-item>
+            </el-form>
+          </el-tab-pane>
+        </el-tabs>
       </div>
-      </div>
+      <template #footer>
+        <div class="scheduler-workbench__settings-footer">
+          <el-button
+            v-if="canUpdateSettings"
+            type="primary"
+            :disabled="!schedulerSettingsLoaded || schedulerSettingsLoading"
+            :loading="schedulerSettingsSaving"
+            @click="saveSchedulerSettings"
+          >
+            保存
+          </el-button>
+        </div>
+      </template>
     </Dialog>
-    <input
-      ref="fullConfigInputRef"
-      type="file"
-      class="scheduler-workbench__hidden-input"
-      accept=".json,application/json"
-      @change="handleFullConfigFileChange"
-    />
-
     <div class="scheduler-workbench__side-panels">
       <section class="scheduler-workbench__panel scheduler-workbench__wip-tabs-panel">
         <el-tabs v-model="activeWipTab" class="scheduler-workbench__wip-tabs">
@@ -419,7 +224,6 @@
                 </el-button>
               </template>
               <template #table="{ resolveRows, sortColumnAttrs, handleSortChange: handleTemplateSortChange }">
-                <p class="mb-8px text-sm text-secondary">计划开始、计划完工来自已应用的正式工序计划；开排日期是人工设置的最早开排限制，可不设置。修改产能后，请重新排程更新计划日期。</p>
                 <el-table
                   v-if="pagedProcessWipStatistics.length"
                   data-user-table-column-explicit
@@ -498,6 +302,45 @@
                     </template>
                   </el-table-column>
                   <el-table-column
+                    v-if="isProcessWipColumnVisible('unfinishedDemandQuantity')"
+                    label="未完需求"
+                    prop="unfinishedDemandQuantity"
+                    :width="getProcessWipColumnLayoutWidthString('unfinishedDemandQuantity', 140)"
+                    :min-width="getProcessWipColumnMinWidthString('unfinishedDemandQuantity', 128)"
+                    align="right"
+                    v-bind="sortColumnAttrs('unfinishedDemandQuantity')"
+                  >
+                    <template #default="{ row }">
+                      {{ formatNumber(row.unfinishedDemandQuantity) }}
+                    </template>
+                  </el-table-column>
+                  <el-table-column
+                    v-if="isProcessWipColumnVisible('estimatedStartTime')"
+                    label="计划开始"
+                    prop="estimatedStartTime"
+                    :width="getProcessWipColumnLayoutWidthString('estimatedStartTime', 168)"
+                    :min-width="getProcessWipColumnMinWidthString('estimatedStartTime', 156)"
+                    show-overflow-tooltip
+                    v-bind="sortColumnAttrs('estimatedStartTime')"
+                  >
+                    <template #default="{ row }">
+                      {{ formatEstimatedTime(row.estimatedStartTime) }}
+                    </template>
+                  </el-table-column>
+                  <el-table-column
+                    v-if="isProcessWipColumnVisible('estimatedCompletionTime')"
+                    label="计划完工"
+                    prop="estimatedCompletionTime"
+                    :width="getProcessWipColumnLayoutWidthString('estimatedCompletionTime', 168)"
+                    :min-width="getProcessWipColumnMinWidthString('estimatedCompletionTime', 156)"
+                    show-overflow-tooltip
+                    v-bind="sortColumnAttrs('estimatedCompletionTime')"
+                  >
+                    <template #default="{ row }">
+                      {{ formatEstimatedTime(row.estimatedCompletionTime) }}
+                    </template>
+                  </el-table-column>
+                    <el-table-column
                     v-if="isProcessWipColumnVisible('shiftCapacityTotal')"
                     label="班次产能"
                     prop="shiftCapacityTotal"
@@ -520,14 +363,6 @@
                             @change="handleProcessWipShiftCapacityChange(row, $event)"
                           />
                         </div>
-                        <button
-                          type="button"
-                          class="scheduler-workbench__capacity-source-link"
-                          :title="getProcessWipCapacitySourceTooltip(row)"
-                          @click.stop="openProcessWipCapacitySource(row)"
-                        >
-                          来源
-                        </button>
                         <el-tag
                           v-if="isProcessWipDoubleShift(row)"
                           size="small"
@@ -608,45 +443,7 @@
                       </div>
                     </template>
                   </el-table-column>
-                  <el-table-column
-                    v-if="isProcessWipColumnVisible('unfinishedDemandQuantity')"
-                    label="未完需求"
-                    prop="unfinishedDemandQuantity"
-                    :width="getProcessWipColumnLayoutWidthString('unfinishedDemandQuantity', 140)"
-                    :min-width="getProcessWipColumnMinWidthString('unfinishedDemandQuantity', 128)"
-                    align="right"
-                    v-bind="sortColumnAttrs('unfinishedDemandQuantity')"
-                  >
-                    <template #default="{ row }">
-                      {{ formatNumber(row.unfinishedDemandQuantity) }}
-                    </template>
-                  </el-table-column>
-                  <el-table-column
-                    v-if="isProcessWipColumnVisible('estimatedStartTime')"
-                    label="计划开始"
-                    prop="estimatedStartTime"
-                    :width="getProcessWipColumnLayoutWidthString('estimatedStartTime', 168)"
-                    :min-width="getProcessWipColumnMinWidthString('estimatedStartTime', 156)"
-                    show-overflow-tooltip
-                    v-bind="sortColumnAttrs('estimatedStartTime')"
-                  >
-                    <template #default="{ row }">
-                      {{ formatEstimatedTime(row.estimatedStartTime) }}
-                    </template>
-                  </el-table-column>
-                  <el-table-column
-                    v-if="isProcessWipColumnVisible('estimatedCompletionTime')"
-                    label="计划完工"
-                    prop="estimatedCompletionTime"
-                    :width="getProcessWipColumnLayoutWidthString('estimatedCompletionTime', 168)"
-                    :min-width="getProcessWipColumnMinWidthString('estimatedCompletionTime', 156)"
-                    show-overflow-tooltip
-                    v-bind="sortColumnAttrs('estimatedCompletionTime')"
-                  >
-                    <template #default="{ row }">
-                      {{ formatEstimatedTime(row.estimatedCompletionTime) }}
-                    </template>
-                  </el-table-column>
+
                   <el-table-column
                     v-if="isProcessWipColumnVisible('todayFeedbackQuantity')"
                     label="今日报工"
@@ -676,6 +473,7 @@
               <small>按工艺路线统计几个订单在做</small>
             </div>
             <UnifiedListTemplate
+              ref="routeActiveOrdersListRef"
               table-key="mes.pro.schedulerWorkbench.routeActiveOrders"
               :query-model="standardListQueryModel"
               :filter-definitions="standardListFilterDefinitions"
@@ -691,13 +489,14 @@
               :column-filter-definitions="listColumnFilterDefinitions0"
             >
               <template #table="{ resolveRows }">
+                <el-button v-if="!loading && !summaryError && (summary.routeActiveOrders || []).length && !resolveRows(summary.routeActiveOrders || []).length" @click="routeActiveOrdersListRef?.resetColumnFilters()">清除筛选</el-button>
                 <el-table
                   :data="resolveRows(summaryError || loading ? [] : summary.routeActiveOrders || [])"
                   data-user-table-column-explicit
                   data-user-table-key="mes.pro.schedulerWorkbench.routeActiveOrders"
                   border
                   size="small"
-                  :empty-text="loading ? '正在加载' : summaryError ? '汇总加载失败，请重试' : '暂无工艺路线在制订单'"
+                  :empty-text="loading ? '正在加载' : summaryError ? '汇总加载失败，请重试' : (summary.routeActiveOrders || []).length ? '没有符合当前条件的工艺路线' : '暂无工艺路线在制订单'"
                   @header-dragend="handleRouteActiveOrderHeaderDragend"
                 >
                   <el-table-column
@@ -1201,6 +1000,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import ProcessCodeLink from '@/components/ProcessCodeLink.vue'
 import RouteCodeLink from '@/components/RouteCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
@@ -1210,13 +1011,9 @@ import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter
 
 import dayjs from 'dayjs'
 import { ElMessage } from 'element-plus'
-import download from '@/utils/download'
 import { formatDateTimeValue } from '@/utils/formatTime'
 import {
   SchedulerWorkbenchApi,
-  type AutoScheduleJobStatusVO,
-  type NightShiftCapacityStatusVO,
-  type SchedulerWorkbenchFullConfigImportRespVO,
   type SchedulerWorkbenchPolicySettingsVO,
   type SchedulerWorkbenchRouteActiveOrderVO,
   type SchedulerWorkbenchShiftHoursVO,
@@ -1252,6 +1049,7 @@ defineOptions({ name: 'MesProSchedulerWorkbench' })
 type SchedulerWorkbenchMetricSummary = Pick<
   SchedulerWorkbenchSummaryVO,
   | 'date'
+  | 'sourceApplyLogId'
   | 'pendingScheduleOrderCount'
   | 'todayScheduledTaskCount'
   | 'todayPlannedCapacity'
@@ -1272,23 +1070,20 @@ const processWipLoading = ref(false)
 const processWipErrorMessage = ref('')
 const summaryError = ref('')
 const schedulerSettingsError = ref('')
+const schedulerSettingsSaveError = ref('')
 let summaryRequestSerial = 0
 let processWipRequestSerial = 0
-const shiftHoursSaving = ref(false)
 const scheduleRulesLoading = ref(false)
-const scheduleRulesSaving = ref(false)
-const policySettingsSaving = ref(false)
-const fullConfigExporting = ref(false)
-const fullConfigImporting = ref(false)
+const schedulerSettingsSaving = ref(false)
 const schedulerSettingsLoading = ref(false)
 const schedulerSettingsLoaded = ref(false)
 const schedulerSettingsDialogVisible = ref(false)
+const activeSchedulerSettingsTab = ref('shifts')
 const selectedDate = ref(dayjs().format('YYYY-MM-DD'))
 const router = useRouter()
 const DEFAULT_SHIFT_HOURS = 10.5
 const shiftHoursFormRef = ref()
 const policySettingsFormRef = ref()
-const fullConfigInputRef = ref<HTMLInputElement>()
 const processWipStatistics = ref<MesProScheduleOrderProcessWipVO[]>([])
 const processWipPlannedStartDateDrafts = reactive<Record<string, string | undefined>>({})
 const processWipShiftCapacityDrafts = reactive<Record<string, number | undefined>>({})
@@ -1297,8 +1092,6 @@ const activeWipTab = ref('process-list')
 const replanExplanationLoading = ref(false)
 const replanExplanationError = ref('')
 const replanExplanation = ref<ProTaskReplanExplanationRespVO | null>(null)
-const autoScheduleJobStatus = ref<AutoScheduleJobStatusVO | null>(null)
-const nightShiftCapacityStatus = ref<NightShiftCapacityStatusVO | null>(null)
 let replanExplanationRequest: Promise<void> | null = null
 let schedulerWorkbenchRequestSerial = 0
 
@@ -1307,10 +1100,10 @@ const isStaleSchedulerWorkbenchRequest = (requestSerial: number) =>
 
 const resolveSchedulerWorkbenchErrorMessage = (error: unknown, defaultMessage: string) => {
   if (error instanceof Error && error.message) {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error.trim()) {
-    return error.trim()
+    return toChineseErrorMessage(error.trim())
   }
   return defaultMessage
 }
@@ -1326,13 +1119,13 @@ const schedulerWorkbenchProcessWipDefaultColumns: UserTableColumnDefinition[] = 
   { key: 'processCode', label: '工序编号', width: 130, minWidth: 120, sortable: true },
   { key: 'processName', label: '工序名称', width: 160, minWidth: 140, sortable: true },
   { key: 'wipOrderCount', label: '在制单数', width: 148, minWidth: 132, sortable: true },
+  { key: 'unfinishedDemandQuantity', label: '未完需求', width: 140, minWidth: 128, sortable: true },
+  { key: 'estimatedStartTime', label: '计划开始', width: 168, minWidth: 156, sortable: true },
+  { key: 'estimatedCompletionTime', label: '计划完工', width: 168, minWidth: 156, sortable: true },
   { key: 'shiftCapacityTotal', label: '班次产能', width: 160, minWidth: 148, sortable: true },
   { key: 'shiftStatus', label: '班次状态', width: 104, minWidth: 96, sortable: true },
   { key: 'nightShiftEnabled', label: '夜班', width: 116, minWidth: 108, sortable: true },
   { key: 'plannedStartDate', label: '开排日期', width: 164, minWidth: 150, sortable: true },
-  { key: 'unfinishedDemandQuantity', label: '未完需求', width: 140, minWidth: 128, sortable: true },
-  { key: 'estimatedStartTime', label: '计划开始', width: 168, minWidth: 156, sortable: true },
-  { key: 'estimatedCompletionTime', label: '计划完工', width: 168, minWidth: 156, sortable: true },
   { key: 'todayFeedbackQuantity', label: '今日报工', width: 148, minWidth: 132, sortable: true }
 ]
 const {
@@ -1581,8 +1374,11 @@ const defaultScheduleRules = (): ProScheduleCalendarRulesRespVO => ({
   simulationCurrentDate: ''
 })
 const scheduleRulesForm = reactive(defaultScheduleRules())
-const scheduleRulesSnapshot = ref('')
 const policySettingsForm = reactive<SchedulerWorkbenchPolicySettingsVO>({
+  manualReplanStartOffsetDays: 1,
+  manualReplanRuntimeCapacityBasis: 'PLANNED',
+  manualReplanPreserveManualTasks: true,
+  manualReplanReason: '',
   erpWorkOrderSyncTime: '02:00',
   nightlyReplanTime: '02:00',
   priorityRule: 'PROMISE_DATE',
@@ -1590,15 +1386,46 @@ const policySettingsForm = reactive<SchedulerWorkbenchPolicySettingsVO>({
   protectCompletedTasks: true,
   protectLockedTasks: true,
   defaultScheduleUseEnabled: true,
-  defaultScheduleCapacityMode: 'RESOURCE_CALCULATED',
-  defaultFiniteHourlyCapacity: undefined,
+  defaultScheduleCapacityMode: 'MANUAL_OVERRIDE',
+  defaultFiniteHourlyCapacity: 30,
   defaultInfiniteDurationQuantityFactorHours: undefined,
   defaultInfiniteDurationBaseHours: undefined,
-  defaultNightShiftEnabled: false,
+  defaultNightShiftEnabled: true,
   defaultWorkerQuantity: 5,
   defaultWorkerSingleHourlyCapacity: 30,
   workerCapacityApplicabilityText: ''
 })
+// 与排产工单手动重排提交使用同一客户端日期口径；模拟日期不参与此起点。
+const manualReplanStartDatePreview = computed(() => {
+  const date = dayjs().add(policySettingsForm.manualReplanStartOffsetDays, 'day').startOf('day')
+  return date.isValid() && date.year() <= 9999 ? date.format('YYYY-MM-DD') : '超出有效日期范围'
+})
+const loadedSettingsSnapshot = ref('')
+const schedulerSyncRetryNeeded = ref(false)
+const serializeSettings = () => JSON.stringify({
+  shifts: shiftHoursForm,
+  policy: policySettingsForm,
+  rules: scheduleRulesForm
+})
+const settingsDirty = computed(() =>
+  schedulerSettingsLoaded.value && !!loadedSettingsSnapshot.value &&
+  serializeSettings() !== loadedSettingsSnapshot.value
+)
+watch(() => schedulerSettingsLoaded.value, (loaded) => {
+  if (loaded) loadedSettingsSnapshot.value = serializeSettings()
+})
+watch(() => schedulerSettingsSaving.value, (saving) => {
+  if (!saving && !schedulerSettingsSaveError.value && !schedulerSettingsDialogVisible.value) {
+    loadedSettingsSnapshot.value = serializeSettings()
+  }
+})
+const discardSettingsDraft = () => {
+  const saved = JSON.parse(loadedSettingsSnapshot.value)
+  Object.assign(shiftHoursForm, saved.shifts)
+  Object.assign(policySettingsForm, saved.policy)
+  Object.assign(scheduleRulesForm, saved.rules)
+}
+const routeActiveOrdersListRef = ref<InstanceType<typeof UnifiedListTemplate>>()
 const timeRule = (_rule: unknown, value: string, callback: (error?: Error) => void) => {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value || '')) {
     callback(new Error('时间必须为 HH:mm'))
@@ -1606,44 +1433,13 @@ const timeRule = (_rule: unknown, value: string, callback: (error?: Error) => vo
   }
   callback()
 }
-const positiveIntegerRule = (label: string) => {
-  return (_rule: unknown, value: number | undefined, callback: (error?: Error) => void) => {
-    if (value === undefined || value === null || !Number.isInteger(Number(value)) || Number(value) <= 0) {
-      callback(new Error(`${label}必须是大于 0 的整数`))
-      return
-    }
-    callback()
-  }
-}
-const positiveNumberRule = (label: string, min = 0, inclusive = false) => {
-  return (_rule: unknown, value: number | undefined, callback: (error?: Error) => void) => {
-    if (value === undefined || value === null || Number.isNaN(Number(value))) {
-      callback(new Error(`${label}不能为空`))
-      return
-    }
-    if ((inclusive && Number(value) < min) || (!inclusive && Number(value) <= min)) {
-      callback(new Error(`${label}${inclusive ? '不能小于' : '必须大于'} ${min}`))
-      return
-    }
-    callback()
-  }
-}
 const policySettingsRules = {
-  erpWorkOrderSyncTime: [{ validator: timeRule, trigger: 'blur' }],
+  manualReplanStartOffsetDays: [{ validator: (_rule: unknown, value: number, callback: (error?: Error) => void) => {
+    callback(Number.isInteger(value) && value >= 0 ? undefined : new Error('开始天数必须是非负整数'))
+  }, trigger: 'change' }],
+  manualReplanRuntimeCapacityBasis: [{ required: true, message: '请选择产能口径', trigger: 'change' }],
   nightlyReplanTime: [{ validator: timeRule, trigger: 'blur' }],
-  priorityRule: [{ required: true, message: '排产优先级规则不能为空', trigger: 'change' }],
-  defaultScheduleCapacityMode: [{ required: true, message: '默认产能模式不能为空', trigger: 'change' }],
-  defaultFiniteHourlyCapacity: [{ validator: positiveNumberRule('产能覆盖(产能/h)'), trigger: 'blur' }],
-  defaultInfiniteDurationQuantityFactorHours: [
-    { validator: positiveNumberRule('默认系数 a(h/件)'), trigger: 'blur' }
-  ],
-  defaultInfiniteDurationBaseHours: [
-    { validator: positiveNumberRule('默认固定值 b(h)', 0, true), trigger: 'blur' }
-  ],
-  defaultWorkerQuantity: [{ validator: positiveIntegerRule('人数'), trigger: 'blur' }],
-  defaultWorkerSingleHourlyCapacity: [
-    { validator: positiveNumberRule('人效h'), trigger: 'blur' }
-  ]
+  priorityRule: [{ required: true, message: '排产优先级规则不能为空', trigger: 'change' }]
 }
 const summary = ref<SchedulerWorkbenchMetricSummary>({
   date: selectedDate.value,
@@ -1661,68 +1457,9 @@ const summary = ref<SchedulerWorkbenchMetricSummary>({
   routeActiveOrders: [],
   currentScheduleScopeText: ''
 })
-const canUpdateSettings = computed(() => checkPermi(['mes:pro-scheduler-workbench:update']))
-const scheduleRulesDirty = computed(
-  () => JSON.stringify(buildScheduleRulesPayload()) !== scheduleRulesSnapshot.value
+const canUpdateSettings = computed(() =>
+  checkPermi(['mes:pro-scheduler-workbench:update']) && checkPermi(['mes:pro-task:create'])
 )
-
-const shiftHoursSettingText = computed(() => {
-  const setting = shiftHoursSetting.value
-  if (setting.distinctShiftHoursCount > 1) {
-    return `未统一 ${setting.configuredWorkstationCount}/${setting.workstationCount}`
-  }
-  if (setting.shiftHours) {
-    return `当前${formatNumber(setting.shiftHours)}h`
-  }
-  return '未配置'
-})
-
-const autoScheduleJobTagType = computed(() => {
-  if (!autoScheduleJobStatus.value?.configured) return 'danger'
-  return autoScheduleJobStatus.value.enabled ? 'success' : 'warning'
-})
-
-const autoScheduleJobStatusText = computed(() => {
-  const status = autoScheduleJobStatus.value
-  if (!status?.configured) return '自动排产任务未注册'
-  const enabledText = status.enabled ? '已注册并启用' : '已注册但未启用'
-  return enabledText
-})
-
-const nightShiftCapacityTagType = computed(() =>
-  nightShiftCapacityStatus.value?.available ? 'success' : 'danger'
-)
-
-const nightShiftCapacityStatusText = computed(() => {
-  const status = nightShiftCapacityStatus.value
-  if (!status) return '正在读取可用夜班班次和产能'
-  if (!status.availableShiftCount) return '没有可用夜班班次'
-  if (!status.capacityLineCount) return '已有夜班班次，但没有可用夜班产能'
-  return `可用夜班 ${status.availableShiftCount} 个，具备夜班产能的产线 ${status.capacityLineCount} 条`
-})
-
-const formatAutoScheduleLatestLogText = (status?: AutoScheduleJobStatusVO | null) => {
-  if (!status?.latestBeginTime) return '暂无执行日志'
-  const statusText =
-    status.latestStatus === 'SUCCESS'
-      ? '成功'
-      : status.latestStatus === 'PARTIAL_FAILURE'
-        ? '部分失败'
-      : status.latestStatus === 'FAILURE'
-        ? '失败'
-        : status.latestStatus === 'RUNNING'
-          ? '运行中'
-          : status.latestStatus || '未知'
-  return `${formatDateTimeValue(status.latestBeginTime, '未知时间')} ${statusText}`
-}
-
-const formatAutoScheduleLatestResultText = (status?: AutoScheduleJobStatusVO | null) => {
-  if (!status?.latestBeginTime) return '暂无执行结果'
-  return status.latestResultSummary || '执行结果缺失'
-}
-
-const isAutoScheduleLatestFailure = (status?: AutoScheduleJobStatusVO | null) =>
-  status?.latestStatus === 'FAILURE' || status?.latestStatus === 'PARTIAL_FAILURE'
 
 const loadSummary = async (requestSerial?: number) => {
   const serial = ++summaryRequestSerial
@@ -1786,7 +1523,9 @@ const loadProcessWipStatistics = async (requestSerial?: number) => {
   processWipLoading.value = true
   processWipErrorMessage.value = ''
   try {
-    const rows = await MesProScheduleOrderApi.getProcessWipStatistics()
+    const scopeId = summary.value.sourceApplyLogId
+    const rows = await MesProScheduleOrderApi.getProcessWipStatistics(scopeId)
+    if (rows.some((row) => row.sourceApplyLogId !== scopeId)) throw new Error("排产范围已变化，请重新加载工作台")
     if (serial !== processWipRequestSerial || (requestSerial !== undefined && isStaleSchedulerWorkbenchRequest(requestSerial))) return
     rows.forEach(getProcessWipRowKey)
     if (serial !== processWipRequestSerial || (requestSerial !== undefined && isStaleSchedulerWorkbenchRequest(requestSerial))) return
@@ -1975,7 +1714,6 @@ const loadScheduleRules = async () => {
   try {
     const rules = await ProScheduleCalendarApi.getRules()
     Object.assign(scheduleRulesForm, defaultScheduleRules(), rules)
-    scheduleRulesSnapshot.value = JSON.stringify(buildScheduleRulesPayload())
   } catch (error) {
     schedulerSettingsLoaded.value = false
     schedulerSettingsError.value = resolveSchedulerWorkbenchErrorMessage(error, '排程规则加载失败，请重新加载设置')
@@ -1989,124 +1727,72 @@ const loadPolicySettings = async () => {
   Object.assign(policySettingsForm, await SchedulerWorkbenchApi.getPolicySettings())
 }
 
-const loadRuntimeStatus = async () => {
-  const [jobStatus, capacityStatus] = await Promise.all([
-    SchedulerWorkbenchApi.getAutoScheduleJobStatus(),
-    SchedulerWorkbenchApi.getNightShiftCapacityStatus()
-  ])
-  autoScheduleJobStatus.value = jobStatus
-  nightShiftCapacityStatus.value = capacityStatus
-}
-
-const saveShiftHoursSetting = async () => {
-  if (!schedulerSettingsLoaded.value) throw new Error('排产设置尚未成功加载，禁止保存')
-  await shiftHoursFormRef.value.validate()
-  if (!shiftHoursForm.shiftHours || shiftHoursForm.shiftHours <= 0) {
-    throw new Error('班次小时必须大于 0')
-  }
-  shiftHoursSaving.value = true
-  try {
-    shiftHoursSetting.value = await SchedulerWorkbenchApi.saveShiftHoursSetting({
-      shiftHours: shiftHoursForm.shiftHours
-    })
-    shiftHoursSetting.value = {
-      ...shiftHoursSetting.value,
-      shiftHours: shiftHoursSetting.value.shiftHours ?? DEFAULT_SHIFT_HOURS
-    }
-    shiftHoursForm.shiftHours = shiftHoursSetting.value.shiftHours ?? DEFAULT_SHIFT_HOURS
-    await Promise.all([loadSummary(), loadProcessWipStatistics()])
-    ElMessage.success('班次小时已统一保存')
-  } finally {
-    shiftHoursSaving.value = false
-  }
-}
-
-const savePolicySettings = async () => {
-  if (!schedulerSettingsLoaded.value) throw new Error('排产设置尚未成功加载，禁止保存')
-  await policySettingsFormRef.value.validate()
-  policySettingsSaving.value = true
-  try {
-    Object.assign(
-      policySettingsForm,
-      await SchedulerWorkbenchApi.savePolicySettings({ ...policySettingsForm })
-    )
-    await loadRuntimeStatus()
-    await Promise.all([loadSummary(), loadProcessWipStatistics()])
-    ElMessage.success('排产策略已保存')
-  } finally {
-    policySettingsSaving.value = false
-  }
-}
-
 const buildScheduleRulesPayload = (): ProScheduleCalendarRulesUpdateReqVO => ({
   skipStatutoryHolidays: scheduleRulesForm.skipStatutoryHolidays,
   weekendRestMode: scheduleRulesForm.weekendRestMode,
   dateShiftModeByDate: { ...(scheduleRulesForm.dateShiftModeByDate || {}) }
 })
 
-const saveScheduleRules = async () => {
+const saveSchedulerSettings = async () => {
+  if (schedulerSettingsSaving.value) return
   if (!schedulerSettingsLoaded.value) throw new Error('排产设置尚未成功加载，禁止保存')
-  scheduleRulesSaving.value = true
+  schedulerSettingsSaveError.value = ''
+  schedulerSettingsSaving.value = true
+  let stage = '校验设置'
   try {
-    await ProScheduleCalendarApi.updateRules(buildScheduleRulesPayload())
-    ElMessage.success('排程规则已更新，请重新生成预览后再发布排产')
-    await loadScheduleRules()
+    for (const [tab, form] of [
+      ['shifts', shiftHoursFormRef.value],
+      ['policy', policySettingsFormRef.value]
+    ] as const) {
+      try {
+        await form.validate()
+      } catch (error) {
+        activeSchedulerSettingsTab.value = tab
+        throw error
+      }
+    }
+    const shiftHours = shiftHoursForm.shiftHours
+    if (!Number.isFinite(shiftHours) || shiftHours <= 0) {
+      activeSchedulerSettingsTab.value = 'shifts'
+      throw new Error('班次小时必须大于 0')
+    }
+    const rulesPayload = buildScheduleRulesPayload()
+    const policyPayload = {
+      ...policySettingsForm,
+      manualReplanReason: '',
+      manualReplanPreserveManualTasks: true,
+      defaultScheduleUseEnabled: true,
+      defaultNightShiftEnabled: true,
+      defaultScheduleCapacityMode: 'MANUAL_OVERRIDE' as const
+    }
+    stage = '保存排产设置'
+    const saved = await SchedulerWorkbenchApi.saveSettings({
+      shiftHours: { shiftHours },
+      rules: rulesPayload,
+      policy: policyPayload,
+      retrySchedulerSync: schedulerSyncRetryNeeded.value
+    })
+    shiftHoursSetting.value = saved.shiftHours
+    Object.assign(scheduleRulesForm, saved.rules)
+    Object.assign(policySettingsForm, saved.policy)
+    loadedSettingsSnapshot.value = serializeSettings()
+    schedulerSyncRetryNeeded.value = !!saved.schedulerSyncError
+    if (saved.schedulerSyncError) {
+      stage = '同步定时调度'
+      throw new Error(saved.schedulerSyncError)
+    }
+    stage = '刷新工作台'
+    await loadSummary()
+    await loadProcessWipStatistics()
+    schedulerSettingsDialogVisible.value = false
+    ElMessage.success('排产设置已保存')
+  } catch (error) {
+    schedulerSettingsSaveError.value = (stage === '刷新工作台' || stage === '同步定时调度'
+      ? '排产设置已保存，但' + stage + '失败：' : stage + '失败：')
+      + resolveSchedulerWorkbenchErrorMessage(error, '请检查设置后重试')
+    throw error
   } finally {
-    scheduleRulesSaving.value = false
-  }
-}
-
-const unwrapDownloadedBlob = (payload: unknown, actionName: string): Blob => {
-  if (payload instanceof Blob) {
-    return payload
-  }
-  if (
-    payload &&
-    typeof payload === 'object' &&
-    'data' in payload &&
-    (payload as { data?: unknown }).data instanceof Blob
-  ) {
-    return (payload as { data: Blob }).data
-  }
-  if (payload && typeof payload === 'object') {
-    return new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' })
-  }
-  throw new Error(`${actionName}返回的下载数据不是 Blob`)
-}
-
-const exportFullConfigPackage = async () => {
-  fullConfigExporting.value = true
-  try {
-    const data = await SchedulerWorkbenchApi.exportFullConfigPackage()
-    download.json(unwrapDownloadedBlob(data, '导出排产员工作台全部数据包'), '排产员工作台全部数据包.json')
-    ElMessage.success('排产员工作台全部数据包已导出')
-  } finally {
-    fullConfigExporting.value = false
-  }
-}
-
-const openFullConfigImport = () => {
-  fullConfigInputRef.value?.click()
-}
-
-const handleFullConfigFileChange = async (event: Event) => {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) {
-    return
-  }
-  const formData = new FormData()
-  formData.append('file', file)
-  fullConfigImporting.value = true
-  try {
-    const result: SchedulerWorkbenchFullConfigImportRespVO =
-      await SchedulerWorkbenchApi.importFullConfigPackage(formData)
-    ElMessage.success(
-      `导入完成；用户角色绑定 ${result.userRoleBindingCount} 条；分配角色 ${result.assignedRoleCount} 条；手动重排主数据 ${result.replanMasterDataCount} 条；排产工单数据 ${result.replanScheduleOrderDataCount} 条；运行态数据 ${result.replanRuntimeDataCount} 条；策略设置 ${result.policySettingsCount} 条`
-    )
-  } finally {
-    fullConfigImporting.value = false
+    schedulerSettingsSaving.value = false
   }
 }
 
@@ -2123,8 +1809,7 @@ const ensureSchedulerSettingsLoaded = async () => {
         const results = await Promise.allSettled([
           loadShiftHoursSetting(),
           loadPolicySettings(),
-          loadScheduleRules(),
-          loadRuntimeStatus()
+          loadScheduleRules()
         ])
         const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
         if (failures.length) throw failures[0].reason
@@ -2142,6 +1827,7 @@ const ensureSchedulerSettingsLoaded = async () => {
 }
 
 const openSchedulerSettingsDialog = async () => {
+  schedulerSettingsSaveError.value = ''
   schedulerSettingsDialogVisible.value = true
   await ensureSchedulerSettingsLoaded()
 }
@@ -2149,81 +1835,13 @@ const openSchedulerSettingsDialog = async () => {
 const openProcessWipOrders = (item: MesProScheduleOrderProcessWipVO) => {
   const processId = String(item.processId ?? '')
   if (!/^[1-9]\d*$/.test(processId)) throw new Error('工序在制订单缺少有效工序编号')
+  if (!item.sourceApplyLogId || !item.scheduleOrderIds?.length) throw new Error("来源统计范围不完整，请刷新工作台")
   router.push({ name: 'MesProScheduleOrder', query: {
-    currentProcessId: processId, currentProcessName: item.processName || undefined, source: 'scheduler-workbench'
+    currentProcessId: processId, currentProcessName: item.processName || undefined, source: 'scheduler-workbench',
+    sourceApplyLogId: String(item.sourceApplyLogId), sourceRouteId: String(item.routeId),
+    sourceRouteVersionId: String(item.routeVersionId), sourceRouteProcessId: String(item.routeProcessId),
+    sourceScheduleOrderIds: item.scheduleOrderIds.map(String)
   } })
-}
-
-type ProcessWipCapacitySourceFocus = 'resource' | 'schedule'
-
-const resolveProcessWipCapacitySourceFocus = (
-  item: MesProScheduleOrderProcessWipVO
-): ProcessWipCapacitySourceFocus => {
-  if (item.capacitySource === 'MACHINE') return 'resource'
-  if (item.capacitySource === 'WORKER') return 'resource'
-  if (item.capacitySource === 'MANUAL_OVERRIDE') return 'schedule'
-  if (item.capacitySource === 'INFINITE_FORMULA') return 'schedule'
-  if (item.capacityMode === 'MANUAL_OVERRIDE' || item.capacityMode === 'FINITE_HOURLY') {
-    return 'schedule'
-  }
-  if (item.capacityMode === 'INFINITE_FORMULA') return 'schedule'
-  throw new Error(`未知班次产能来源：${item.capacitySource || item.capacityMode || '未返回'}`)
-}
-
-const getProcessWipCapacitySourceTooltip = (item: MesProScheduleOrderProcessWipVO) => {
-  if (item.capacitySource === 'MACHINE') return '查看设备产能来源'
-  if (item.capacitySource === 'WORKER') return '查看人工产能来源'
-  if (
-    item.capacitySource === 'MANUAL_OVERRIDE' ||
-    item.capacityMode === 'MANUAL_OVERRIDE' ||
-    item.capacityMode === 'FINITE_HOURLY'
-  ) {
-    return '查看产能覆盖设置'
-  }
-  if (item.capacitySource === 'INFINITE_FORMULA' || item.capacityMode === 'INFINITE_FORMULA') {
-    return '查看公式排产设置'
-  }
-  return '查看班次产能来源'
-}
-
-const buildProcessWipRouteVersionQuery = (item: MesProScheduleOrderProcessWipVO) => {
-  if (!item.routeVersionId || !item.routeVersionNo || !item.routeVersionStatus) {
-    throw new Error('缺少路线版本上下文，无法定位班次产能来源')
-  }
-  return {
-    routeVersionId: String(item.routeVersionId),
-    routeVersionNo: item.routeVersionNo,
-    routeVersionStatus: item.routeVersionStatus
-  }
-}
-
-const openProcessWipCapacitySource = (item: MesProScheduleOrderProcessWipVO) => {
-  if (!item.routeId || !item.routeProcessId) {
-    ElMessage.error('缺少路线或路线工序标识，无法定位班次产能来源')
-    return
-  }
-  let capacitySourceFocus: ProcessWipCapacitySourceFocus
-  let routeVersionQuery: ReturnType<typeof buildProcessWipRouteVersionQuery>
-  try {
-    capacitySourceFocus = resolveProcessWipCapacitySourceFocus(item)
-    routeVersionQuery = buildProcessWipRouteVersionQuery(item)
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '无法识别班次产能来源')
-    throw error
-  }
-  router.push({
-    name: 'MesProRouteEdit',
-    params: { id: item.routeId },
-    query: {
-      tab: 'flow',
-      routeProcessId: String(item.routeProcessId),
-      capacitySourceFocus,
-      ...routeVersionQuery,
-      capacitySource: item.capacitySource || undefined,
-      capacityMode: item.capacityMode || undefined,
-      source: 'scheduler-workbench-capacity-source'
-    }
-  })
 }
 
 const hasProcessWipSettingOverride = <K extends keyof MesProScheduleOrderProcessWipVO>(
@@ -2419,7 +2037,13 @@ const loadSchedulerWorkbenchSecondaryData = async (requestSerial: number) => {
 
 const reloadWorkbench = async () => {
   const requestSerial = ++schedulerWorkbenchRequestSerial
-  await Promise.allSettled([loadSummary(requestSerial), loadSchedulerWorkbenchSecondaryData(requestSerial)])
+  try {
+    await loadSummary(requestSerial)
+    if (isStaleSchedulerWorkbenchRequest(requestSerial)) return
+    await loadSchedulerWorkbenchSecondaryData(requestSerial)
+  } catch {
+    if (!isStaleSchedulerWorkbenchRequest(requestSerial)) processWipStatistics.value = []
+  }
 }
 
 onMounted(async () => {
@@ -2628,241 +2252,104 @@ const wipListColumnFilters: ListColumnFilterDefinition[] = [
   font-weight: 400;
 }
 
-.scheduler-workbench__settings-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
 .scheduler-workbench__settings-dialog {
-  --scheduler-settings-label-width: 124px;
-  --scheduler-settings-control-height: 32px;
-  --scheduler-settings-button-min-width: 136px;
-
   max-height: 70vh;
   overflow-y: auto;
-  padding-right: 4px;
+  padding: 4px 12px 8px 4px;
+}
+
+.scheduler-workbench__settings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px 24px;
 }
 
 .scheduler-workbench__settings-block {
-  border-top: 1px solid var(--el-border-color-lighter);
-  padding-top: 14px;
-}
-
-.scheduler-workbench__settings-grid > :first-child {
-  border-top: 0;
-  padding-top: 0;
-}
-
-.scheduler-workbench__settings-block-head {
-  display: flex;
-  grid-column: 1 / -1;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 12px;
-  color: #263247;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.scheduler-workbench__settings-block-head small {
-  color: #4b5563;
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.scheduler-workbench__shift-form {
-  display: grid;
-  gap: 0;
+  min-width: 0;
 }
 
 .scheduler-workbench__settings-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(280px, 1fr));
-  align-items: end;
-  gap: 12px 18px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
 }
 
-.scheduler-workbench__shift-form :deep(.el-form-item),
-.scheduler-workbench__schedule-rules-form :deep(.el-form-item),
-.scheduler-workbench__policy-form :deep(.el-form-item) {
-  margin-bottom: 0;
-}
-
-.scheduler-workbench__settings-field {
+.scheduler-workbench__policy-form {
   display: grid;
-  grid-template-columns: var(--scheduler-settings-label-width) minmax(0, 1fr);
-  align-items: center;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px 24px;
 }
 
-.scheduler-workbench__settings-field :deep(.el-form-item__label) {
-  display: inline-flex;
-  align-items: center;
-  width: var(--scheduler-settings-label-width) !important;
-  min-width: var(--scheduler-settings-label-width);
-  height: var(--scheduler-settings-control-height);
-  flex: 0 0 var(--scheduler-settings-label-width);
-  overflow: visible;
-  padding-right: 12px;
-  color: #263247;
-  line-height: var(--scheduler-settings-control-height);
-  white-space: nowrap;
+
+.scheduler-workbench__settings-grid .scheduler-workbench__settings-section-title {
+  margin-bottom: 16px;
 }
 
-.scheduler-workbench__settings-field :deep(.el-form-item__content) {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  margin-left: 0 !important;
-}
-
-.scheduler-workbench__settings-control {
-  width: 100%;
-  min-height: var(--scheduler-settings-control-height);
-}
-
-.scheduler-workbench__settings-control :deep(.el-input__wrapper),
-.scheduler-workbench__settings-control :deep(.el-select__wrapper),
-.scheduler-workbench__settings-control :deep(.el-input-number__decrease),
-.scheduler-workbench__settings-control :deep(.el-input-number__increase) {
-  min-height: var(--scheduler-settings-control-height);
-}
-
-.scheduler-workbench__settings-button {
-  min-width: var(--scheduler-settings-button-min-width);
-  min-height: var(--scheduler-settings-control-height);
-  border-radius: 6px;
+.scheduler-workbench__settings-section-title {
+  grid-column: 1 / -1;
+  color: var(--el-text-color-primary);
+  font-size: 13px;
   font-weight: 600;
 }
 
-.scheduler-workbench__input-with-unit {
-  display: grid;
+.scheduler-workbench__settings-dialog :deep(.el-form-item) {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.scheduler-workbench__settings-dialog :deep(.el-form-item__label) {
+  height: auto;
+  padding: 0;
+  margin-bottom: 8px;
+  line-height: 20px;
+  color: var(--el-text-color-regular);
+}
+
+.scheduler-workbench__settings-dialog :deep(.el-form-item__content) {
+  min-width: 0;
+  margin-left: 0 !important;
+}
+
+.scheduler-workbench__settings-dialog :deep(.el-input-number),
+.scheduler-workbench__settings-dialog :deep(.el-select),
+.scheduler-workbench__settings-control {
   width: 100%;
-  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.scheduler-workbench__input-with-unit {
+  display: flex;
+  width: 100%;
   align-items: center;
   gap: 8px;
 }
 
 .scheduler-workbench__shift-unit {
-  color: #4b5563;
+  flex-shrink: 0;
+  color: var(--el-text-color-secondary);
 }
 
-.scheduler-workbench__policy-form {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(280px, 1fr));
-  gap: 12px 18px;
-}
-
-.scheduler-workbench__policy-item {
-  display: grid;
-  grid-template-columns: var(--scheduler-settings-label-width) minmax(0, 1fr);
+.scheduler-workbench__offset-field {
+  display: flex;
+  width: 100%;
   align-items: center;
+  gap: 8px;
 }
 
-.scheduler-workbench__policy-item :deep(.el-form-item__label) {
-  display: inline-flex;
-  align-items: center;
-  width: var(--scheduler-settings-label-width) !important;
-  min-width: var(--scheduler-settings-label-width);
-  height: var(--scheduler-settings-control-height);
-  flex: 0 0 var(--scheduler-settings-label-width);
-  overflow: visible;
-  padding-right: 12px;
-  color: #263247;
-  line-height: var(--scheduler-settings-control-height);
+.scheduler-workbench__offset-field :deep(.el-input-number) {
+  width: 120px;
+  flex-shrink: 0;
+}
+
+.scheduler-workbench__offset-field span {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
   white-space: nowrap;
 }
 
-.scheduler-workbench__policy-item :deep(.el-form-item__content) {
+.scheduler-workbench__settings-footer {
   display: flex;
-  min-width: 0;
-  align-items: center;
-  margin-left: 0 !important;
-}
-
-.scheduler-workbench__policy-item--priority {
-  min-width: 0;
-}
-
-.scheduler-workbench__policy-checks,
-.scheduler-workbench__policy-runtime-status,
-.scheduler-workbench__settings-actions {
-  grid-column: 1 / -1;
-}
-
-.scheduler-workbench__policy-runtime-status {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.scheduler-workbench__policy-runtime-status > :deep(.el-alert) {
-  grid-column: 1 / -1;
-}
-
-.scheduler-workbench__runtime-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 8px 12px;
-  border: 1px solid var(--el-border-color-light);
-  border-radius: 6px;
-  padding: 12px;
-}
-
-.scheduler-workbench__runtime-card > div {
-  display: grid;
-  min-width: 0;
-  gap: 4px;
-}
-
-.scheduler-workbench__runtime-card small {
-  color: var(--el-text-color-secondary);
-  line-height: 20px;
-}
-
-.scheduler-workbench__runtime-detail {
-  grid-column: 1 / -1;
-  overflow-wrap: anywhere;
-}
-
-.scheduler-workbench__policy-checks :deep(.el-form-item__label) {
-  line-height: 22px;
-  padding-top: 9px;
-}
-
-.scheduler-workbench__policy-checks :deep(.el-form-item__content) {
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: 8px 18px;
-  padding-top: 5px;
-}
-
-.scheduler-workbench__schedule-rules-form {
-  display: grid;
-  gap: 0;
-}
-
-.scheduler-workbench__switch-control {
-  display: inline-flex;
-  align-items: center;
-}
-
-.scheduler-workbench__settings-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
   justify-content: flex-end;
-}
-
-.scheduler-workbench__settings-actions--compact {
-  grid-column: auto;
-  align-self: end;
-}
-
-.scheduler-workbench__hidden-input {
-  display: none;
 }
 
 .scheduler-workbench__side-panels {
@@ -2959,27 +2446,12 @@ const wipListColumnFilters: ListColumnFilterDefinition[] = [
   width: 100%;
 }
 
-.scheduler-workbench__capacity-source-link {
-  border: 0;
-  background: transparent;
-  color: #1677ff;
-  cursor: pointer;
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.3;
-  padding: 0;
-}
-
 .scheduler-workbench__shift-capacity-input {
   width: 76px;
 }
 
 .scheduler-workbench__shift-capacity-input :deep(.el-input__inner) {
   text-align: right;
-}
-
-.scheduler-workbench__capacity-source-link:hover {
-  text-decoration: underline;
 }
 
 .scheduler-workbench__shift-capacity-multiplier {
@@ -3242,21 +2714,19 @@ const wipListColumnFilters: ListColumnFilterDefinition[] = [
   font-weight: 600;
 }
 
+@media (max-width: 1024px) {
+  .scheduler-workbench__policy-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 768px) {
   .scheduler-workbench__settings-grid,
-  .scheduler-workbench__shift-form,
-  .scheduler-workbench__schedule-rules-form {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
+  .scheduler-workbench__settings-row,
   .scheduler-workbench__policy-form {
     grid-template-columns: 1fr;
   }
 
-  .scheduler-workbench__policy-runtime-status {
-    grid-template-columns: 1fr;
-  }
 
   .scheduler-workbench__side-panels {
     grid-template-columns: 1fr;

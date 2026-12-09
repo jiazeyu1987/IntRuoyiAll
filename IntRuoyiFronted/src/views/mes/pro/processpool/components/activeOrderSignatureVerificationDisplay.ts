@@ -1,14 +1,14 @@
 import type { ActiveOrderSignatureEvidence } from '@/api/mes/pro/edhr/activeOrderSignature'
 
 type Verification = ActiveOrderSignatureEvidence['verification']
-const dimensions = { CONSISTENT: '一致', MISSING: '未记录', MISMATCH: '不一致', DEVELOPMENT_DISABLED: '已停用（本地开发）' } as const
+const dimensions = { CONSISTENT: '一致', MISSING: '未记录', MISMATCH: '不一致', DEVELOPMENT_DISABLED: '已停用' } as const
 const statuses = {
   VALID: { label: '本地核验通过', type: 'success' },
   INCOMPLETE: { label: '证据未完整', type: 'warning' },
   MISMATCH: { label: '不一致', type: 'danger' }
 } as const
 const reasons: Record<string, string> = {
-  GXP_AUDIT_DEVELOPMENT_DISABLED: '本地开发环境已停用创建审计',
+  GXP_AUDIT_DEVELOPMENT_DISABLED: '创建审计已停用',
   AUDIT_LINK_MISSING: '创建审计未记录',
   AUDIT_LINK_DUPLICATE: '创建审计关联重复',
   AUDIT_INTEGRITY_FAILED: '创建审计完整性不一致',
@@ -38,6 +38,6 @@ export const signatureVerificationDisplay = (verification: Verification) => ({
   timeSource: verification.timeSource === 'SERVER_CLOCK' ? '服务器时钟' : '未知来源',
   timeTrust: verification.timeTrustStatus === 'NOT_BOUND' ? '未绑定外部可信时间' : verification.timeTrustStatus,
   reasons: verification.reasonCodes.length
-    ? verification.reasonCodes.map(code => reasons[code] ? `${reasons[code]}（${code}）` : code).join('；')
+    ? verification.reasonCodes.map(code => reasons[code] ? reasons[code] : code).join('；')
     : '无异常原因'
 })

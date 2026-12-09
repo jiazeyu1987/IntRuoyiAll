@@ -1,0 +1,87 @@
+{
+  "baselineCommit": "bbb5e2c62231f6359b19ce17857ae8f8fdfcdd4f",
+  "node": "v24.19.0",
+  "baseline": {
+    "files": 21,
+    "tests": 221,
+    "pass": 207,
+    "fail": 14,
+    "failedTests": [
+      "actual handling flow text cannot display an old selected scope before current file and round are verified",
+      "mounted full log page uses 草稿 only in its structured version cell and preserves audit originals and exact read ID",
+      "mounted log structured version keeps formal A/1 and explicitly reports unrecorded version",
+      "full log request failure remains visible without fabricated rows or a detail action",
+      "actual generic header and basic version facts render only 草稿 while formal A/1 stays unchanged",
+      "real signing result prompt shows draft while untouched response evidence remains bound to raw version",
+      "real printable version fields use draft while the process audit JSON remains byte-for-byte original",
+      "checkin merge retains each draft summary from its exact version history, including after reload",
+      "mounted real revision panel selects the second identically named draft and submits only its exact ID",
+      "mounted signed stage snapshot hides the counter and its real preview handler reads the fixed ID",
+      "actual browser initialization uses the exact response row rather than the first same-label draft",
+      "rejected CHANGE request opens change dialog, not first upload form",
+      "renewal rejection cannot open upload dialog just because its frozen submission has a draft",
+      "neutral Java API imports and shared query/navigation consumers keep business policy in source units"
+    ]
+  },
+  "final": {
+    "files": [
+      "scripts/edhr-reverse-trace-behavior.test.mjs",
+      "tests/approval-center-invalidation-round1.test.mjs",
+      "tests/e2e/active-order-rebuild-evidence.behavior.spec.cjs",
+      "tests/e2e/active-order-test-reset-behavior.spec.cjs",
+      "tests/e2e/edhr-batch-reverse-trace-static.spec.cjs",
+      "tests/e2e/production-leader-active-order-rebuild-static.spec.cjs",
+      "tests/e2e/reverse-trace-action-labels.behavior.spec.cjs",
+      "tests/e2e/team-leader-active-order-rebuild-release-lock-static.spec.cjs",
+      "tests/e2e/team-leader-active-order-release-application-static.spec.js",
+      "tests/e2e/team-leader-complete-refresh-sync-static.spec.cjs",
+      "tests/frontline-production-device-identity.test.mjs",
+      "tests/unit/active-order-release-failure-feedback.test.cjs",
+      "tests/unit/dcc-approval-dialog-context.test.cjs",
+      "tests/unit/dcc-detail-reading-context-boundary.test.cjs",
+      "tests/unit/dcc-external-review-read-context.test.cjs",
+      "tests/unit/dcc-round-flow-presentation.test.cjs",
+      "tests/unit/dcc-version-display-a09.test.cjs",
+      "tests/unit/dcc-version-display-detail-a12.test.cjs",
+      "tests/unit/dcc-version-display-wiring.test.cjs",
+      "tests/unit/dcc-version-display-workbench-a17.test.cjs",
+      "tests/unit/handoff-readonly-progress-time.test.cjs",
+      "tests/unit/readable-business-data.test.cjs",
+      "tests/unit/registration-certificate-form-state.test.cjs",
+      "tests/workbench-dcc-approval-entry.spec.cjs",
+      "tests/workbench-registry-contract.spec.cjs",
+      "tests/workbench-s3-behavior.spec.cjs"
+    ],
+    "tests": 452,
+    "pass": 452,
+    "fail": 0,
+    "skip": 0
+  },
+  "evidence": {
+    "clean-baseline-with-deps.tap": {
+      "sha256": "b9b64796a1d98b5bb74c611cadbe8e814ac1a48ef4aac7620187654743d5de9e",
+      "bytes": 121170,
+      "localPath": ".runtime\\frontend-validation-20261204\\clean-baseline-with-deps.tap"
+    },
+    "combined-final.tap": {
+      "sha256": "79e7b040069bd1ab336ba2314f06ca4386ee5d40ff62209605d6b8ad01f3d5e4",
+      "bytes": 104030,
+      "localPath": ".runtime\\frontend-validation-20261204\\combined-final.tap"
+    },
+    "dependencies.json": {
+      "sha256": "d6215c5e09af3c1f7d8d496119a41ddf5fa3075c826ac1ef1c998f04019b5339",
+      "bytes": 14988,
+      "localPath": ".runtime\\frontend-validation-20261204\\dependencies.json"
+    },
+    "original-test-files.json": {
+      "sha256": "66fec6e8ebbce107d0c05aa7ec7e6822ecd44fb0418df40de4ac139ecc90a88a",
+      "bytes": 1264,
+      "localPath": ".runtime\\frontend-validation-20261204\\original-test-files.json"
+    },
+    "combined-test-files.json": {
+      "sha256": "0671b1e61747c7f3f7ddaf0a057dc9ae7f9ad9ccadc8c05fc03ab25449c2f4a0",
+      "bytes": 1526,
+      "localPath": ".runtime\\frontend-validation-20261204\\combined-test-files.json"
+    }
+  }
+}

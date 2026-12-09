@@ -301,6 +301,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import ExecutionCodeLink from '@/components/ExecutionCodeLink.vue'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
@@ -524,8 +526,8 @@ const archiveGateText = computed(() => {
 
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   const responseMessage = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
-  if (typeof responseMessage === 'string' && responseMessage.trim()) return responseMessage
-  if (error instanceof Error && error.message.trim()) return error.message
+  if (typeof responseMessage === 'string' && responseMessage.trim()) return toChineseErrorMessage(responseMessage)
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
   return fallback
 }
 
@@ -714,7 +716,7 @@ const submitAction = async () => {
     return
   }
   if (!actionForm.password.trim()) {
-    actionError.value = '当前签名凭据（PIN 码或密码）不能为空。'
+    actionError.value = '当前签名凭据不能为空。'
     return
   }
   if (actionMode.value === 'reject' && !actionForm.rejectReason.trim()) {

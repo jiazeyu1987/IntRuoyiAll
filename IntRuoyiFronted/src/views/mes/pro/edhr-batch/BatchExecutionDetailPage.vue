@@ -381,7 +381,9 @@
                       </div>
                     </template>
                   </el-table-column>
-                  <el-table-column label="失败原因" min-width="240" prop="failureReason" />
+                  <el-table-column label="失败原因" min-width="240" prop="failureReason">
+                    <template #default="{ row }">{{ row.failureReason ? toChineseErrorMessage(row.failureReason) : '' }}</template>
+                  </el-table-column>
                   <el-table-column label="处理建议" min-width="240" prop="remediationSuggestion" />
                 </el-table>
               </div>
@@ -1028,7 +1030,7 @@
             v-model="reopenForm.comment"
             type="textarea"
             :rows="2"
-            placeholder="请输入备注（可选）"
+            placeholder="请输入备注"
           />
         </el-form-item>
       </el-form>
@@ -1079,7 +1081,7 @@
             v-model="reexecuteForm.remark"
             type="textarea"
             :rows="2"
-            placeholder="请输入备注（可选）"
+            placeholder="请输入备注"
           />
         </el-form-item>
       </el-form>
@@ -1468,7 +1470,7 @@
         class="edhr-batch-detail__dialog-alert"
       />
       <el-alert
-        title="确认后将直接提交放行，请使用当前账号电子签名凭据（PIN 码或密码）。"
+        title="确认后将直接提交放行，请使用当前账号电子签名凭据。"
         type="warning"
         :closable="false"
         show-icon
@@ -1554,6 +1556,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { formatBusinessValueText } from '@/views/mes/pro/processpool/components/businessEvidenceDisplay'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
@@ -3503,8 +3506,8 @@ const releaseReturnForm = reactive({
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   const responseMessage =
     (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
-  if (typeof responseMessage === 'string' && responseMessage.trim()) return responseMessage
-  if (error instanceof Error && error.message.trim()) return error.message
+  if (typeof responseMessage === 'string' && responseMessage.trim()) return toChineseErrorMessage(responseMessage)
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
   return fallback
 }
 

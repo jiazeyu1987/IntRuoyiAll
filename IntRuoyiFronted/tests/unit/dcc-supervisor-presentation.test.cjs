@@ -8,6 +8,8 @@ const base = 'src/views/dcc/controlled-file/'
 function load(file) {
   if (cache.has(file)) return cache.get(file)
   const context = { exports: {}, require: name => {
+    if (name === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')()
+
     if (name === '../shared/lifecycle' || name === './lifecycle') return load(base + 'shared/lifecycle.ts')
     if (name === './stage-name') return load(base + 'shared/stage-name.ts')
     if (name === '@/api/dcc/controlledFile/workflow') return {}

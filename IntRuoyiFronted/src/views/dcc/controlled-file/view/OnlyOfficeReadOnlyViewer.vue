@@ -111,6 +111,7 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 declare global {
   interface Window {
     DocsAPI?: {
@@ -306,10 +307,10 @@ const buildDocumentKey = (value: string) => {
 
 const resolveOnlyOfficeErrorMessage = (error: unknown) => {
   if (error instanceof Error && error.message) {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error.trim()) {
-    return error.trim()
+    return toChineseErrorMessage(error.trim())
   }
   return 'OnlyOffice 预览初始化失败'
 }
@@ -323,7 +324,7 @@ const resolveOnlyOfficeDocumentErrorMessage = (event: unknown) => {
   const errorDescription = dataRecord.errorDescription || eventRecord.errorDescription
   const details = [
     errorCode ? `错误码 ${String(errorCode)}` : '',
-    errorDescription ? String(errorDescription) : ''
+    errorDescription ? toChineseErrorMessage(String(errorDescription)) : '预览服务未提供具体原因，请联系管理员'
   ].filter(Boolean).join('，')
   return details ? `OnlyOffice 文档加载失败：${details}` : 'OnlyOffice 文档加载失败'
 }

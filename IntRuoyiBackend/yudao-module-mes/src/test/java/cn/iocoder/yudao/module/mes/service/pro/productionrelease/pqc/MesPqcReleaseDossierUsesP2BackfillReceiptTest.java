@@ -74,18 +74,22 @@ class MesPqcReleaseDossierUsesP2BackfillReceiptTest {
         TenantContextHolder.clear();
     }
 
-    @Test
-    void p2CompletionBackfillReceiptIsTheFormalPqcReleaseDossier() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void p2CompletionBackfillReceiptIsTheFormalPqcReleaseDossier(boolean hasLoss) {
         when(activeOrderMapper.selectById(10L)).thenReturn(activeOrder());
         when(pickListBindingMapper.selectListByActiveOrderId(10L)).thenReturn(List.of(
                 MesProcessPoolActiveOrderPickListBindingDO.builder().id(601L).activeOrderId(10L).build()));
         when(workOrderMapper.selectById(20L)).thenReturn(workOrder());
         when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(snapshot()));
         when(completionMapper.selectListByWorkOrderIds(List.of(20L))).thenReturn(List.of());
-        when(pqcTaskMapper.selectListByActiveOrderId(10L)).thenReturn(List.of());
+        when(pqcTaskMapper.selectEffectiveListByActiveOrderId(10L)).thenReturn(List.of());
         when(aggregateDetailMapper.selectListByActiveOrderId(10L)).thenReturn(List.of());
         when(sourceSnapshotHasher.hash(any())).thenReturn("application-source-hash");
-        when(completionReceiptPort.getByActiveOrderId(10L, 1L)).thenReturn(p2Receipt());
+        var receipt = p2Receipt();
+        if (hasLoss) receipt.setHasActualLoss(true).setLossQuantity(new BigDecimal("2.5"))
+                .setLossRecordId(93L).setLossReportStatus("SUCCESS").setZeroLossConfirmationSnapshot(null);
+        when(completionReceiptPort.getByActiveOrderId(10L, 1L)).thenReturn(receipt);
 
         MesPqcReleaseDossierPlan plan = port.plan(application(), 7101L);
         MesPqcReleaseDossierWriteResult write = port.write(plan, 9001L);
@@ -93,10 +97,10 @@ class MesPqcReleaseDossierUsesP2BackfillReceiptTest {
         assertTrue(Boolean.TRUE.equals(plan.getCompletionBackfillDossier()));
         assertEquals(List.of(91L), write.getBatchRecordEvidenceIds());
         assertEquals(List.of(92L), write.getProcessInspectionEvidenceIds());
-        assertEquals(List.of(), write.getLossReportEvidenceIds());
-        assertEquals("NOT_REQUIRED", write.getLossReportStatus());
-        assertEquals(Boolean.FALSE, write.getHasActualLoss());
-        assertEquals(BigDecimal.ZERO, write.getLossQuantity());
+        assertEquals(hasLoss ? List.of(93L) : List.of(), write.getLossReportEvidenceIds());
+        assertEquals(hasLoss ? "SUCCESS" : "NOT_REQUIRED", write.getLossReportStatus());
+        assertEquals(hasLoss, write.getHasActualLoss());
+        assertEquals(receipt.getLossQuantity(), write.getLossQuantity());
         verify(batchRecordWriter, never()).plan(any());
         verify(batchRecordWriter, never()).write(any(), any());
         verify(processInspectionWriter, never()).plan(any());

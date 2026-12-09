@@ -15,15 +15,24 @@ public final class MesPqcInspectionItemPlan {
     private MesPqcInspectionItemPlan() { }
 
     public static Map<String, MesQcSamplingPlan.Evidence> requireSampling(MesPqcInspectionTaskDO task) {
-        if (!"PATROL".equals(task.getInspectionType())) return Map.of();
+        // FIRST/FINAL tasks start with their fixed QA item plan; total-based evidence is frozen at submission.
+        if (!"PATROL".equals(task.getInspectionType())
+                && (task.getInspectionSamplingPlanJson() == null || task.getInspectionSamplingPlanJson().isBlank())) {
+            return Map.of();
+        }
         if (task.getInspectionSamplingPlanJson() == null || task.getInspectionSamplingPlanJson().isBlank())
             throw exception(PRO_PQC_SAMPLING_EVIDENCE_REQUIRED, task.getActiveOrderId(), task.getId());
         Map<String, MesQcSamplingPlan.Evidence> evidence =
                 JsonUtils.parseObject(task.getInspectionSamplingPlanJson(), new TypeReference<LinkedHashMap<String,
                         MesQcSamplingPlan.Evidence>>() { });
+        // Task generation serializes an empty map for FIRST/FINAL before total-based sampling is submitted.
+        if (!"PATROL".equals(task.getInspectionType()) && evidence != null && evidence.isEmpty()) {
+            return Map.of();
+        }
         Map<String, Integer> quantities = JsonUtils.parseObject(task.getInspectionItemPlanJson(),
                 new TypeReference<LinkedHashMap<String, Integer>>() { });
-        if (evidence == null || quantities == null || !evidence.keySet().equals(quantities.keySet()))
+        if (evidence == null || quantities == null || !quantities.keySet().containsAll(evidence.keySet())
+                || ("PATROL".equals(task.getInspectionType()) && !evidence.keySet().equals(quantities.keySet())))
             throw new IllegalStateException("PQC matrix sampling evidence does not match item plan");
         for (var entry : evidence.entrySet()) {
             var rule = entry.getValue();

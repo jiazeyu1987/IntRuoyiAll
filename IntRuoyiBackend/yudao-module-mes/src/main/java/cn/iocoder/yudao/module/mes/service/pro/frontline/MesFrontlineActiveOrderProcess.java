@@ -20,6 +20,7 @@ public record MesFrontlineActiveOrderProcess(Long activeOrderId,
                                              BigDecimal lossCoefficient,
                                              BigDecimal targetQuantity,
                                              BigDecimal submittedQuantity,
+                                             BigDecimal totalLossQuantity,
                                              Boolean checkFlag,
                                              Map<Long, BigDecimal> outputSubmittedQuantities) {
 
@@ -40,7 +41,7 @@ public record MesFrontlineActiveOrderProcess(Long activeOrderId,
                                           BigDecimal targetQuantity) {
         this(activeOrderId, routeId, routeVersionId, routeCode, routeName, routeProcessId, processId, processCode,
                 processName, sort, workstationId, workstationCode, workstationName, lossCoefficient,
-                targetQuantity, BigDecimal.ZERO, Boolean.FALSE, Map.of());
+                targetQuantity, BigDecimal.ZERO, BigDecimal.ZERO, Boolean.FALSE, Map.of());
     }
 
     public MesFrontlineActiveOrderProcess(Long activeOrderId,
@@ -61,7 +62,7 @@ public record MesFrontlineActiveOrderProcess(Long activeOrderId,
                                           Boolean checkFlag) {
         this(activeOrderId, routeId, routeVersionId, routeCode, routeName, routeProcessId, processId, processCode,
                 processName, sort, workstationId, workstationCode, workstationName, lossCoefficient,
-                targetQuantity, BigDecimal.ZERO, checkFlag, Map.of());
+                targetQuantity, BigDecimal.ZERO, BigDecimal.ZERO, checkFlag, Map.of());
     }
 
     public MesFrontlineRouteProcessCandidate toRouteProcessCandidate() {

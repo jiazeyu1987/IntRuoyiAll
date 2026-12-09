@@ -1494,7 +1494,7 @@
             v-model="formReviewSignForm.comment"
             type="textarea"
             :rows="3"
-            placeholder="请输入复核备注（可选）"
+            placeholder="请输入复核备注"
           />
         </el-form-item>
         <el-alert
@@ -1531,7 +1531,7 @@
             v-model="archiveForm.comment"
             type="textarea"
             :rows="3"
-            placeholder="请输入归档说明（可选）"
+            placeholder="请输入归档说明"
           />
         </el-form-item>
         <el-form-item label="重新生成">
@@ -1550,6 +1550,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { formatBusinessValueText } from '@/views/mes/pro/processpool/components/businessEvidenceDisplay'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import { createSecureUuid } from '@/utils/uuid'
@@ -2116,14 +2118,14 @@ const isRecordbookUnrestrictedMode = computed(() => {
 
 const resolveErrorMessage = (error: unknown, defaultMessage: string) => {
   if (error instanceof Error && error.message.trim()) {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error.trim()) {
-    return error
+    return toChineseErrorMessage(error)
   }
   const responseMessage = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
   if (typeof responseMessage === 'string' && responseMessage.trim()) {
-    return responseMessage
+    return toChineseErrorMessage(responseMessage)
   }
   return defaultMessage
 }
@@ -3327,7 +3329,7 @@ const resolveAssistFieldGridStyle = (field: AssistFillField) => {
   }
   const displayColumnIndex = assistGridColumnDisplayIndexMap.value.get(field.assistGridColumnIndex)
   if (displayColumnIndex === undefined) {
-    throw new Error('Missing compressed assist grid column index.')
+    throw new Error('辅助表格缺少压缩列编号')
   }
   return {
     gridRow: String(field.assistGridRowIndex + 1),

@@ -1,9 +1,14 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref, unref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useAppStore } from '@/store/modules/app'
 import { useDesign } from '@/hooks/web/useDesign'
 
 defineOptions({ name: 'Logo' })
+
+const props = defineProps({
+  toggleHeader: { type: Boolean, default: false }
+})
 
 const { getPrefixCls } = useDesign()
 
@@ -58,15 +63,32 @@ watch(
 
 <template>
   <div>
-    <router-link
+    <component
+      :is="props.toggleHeader ? 'button' : RouterLink"
       :class="[
         prefixCls,
         layout !== 'classic' ? `${prefixCls}__Top` : '',
-        'flex !h-[var(--logo-height)] items-center cursor-pointer pl-8px relative decoration-none overflow-hidden'
+        'flex !h-[var(--logo-height)] items-center cursor-pointer pl-8px relative decoration-none overflow-hidden',
+        { 'header-toggle': props.toggleHeader }
       ]"
-      to="/"
+      :to="props.toggleHeader ? undefined : '/'"
+      :type="props.toggleHeader ? 'button' : undefined"
+      :aria-expanded="props.toggleHeader ? appStore.headerVisible : undefined"
+      :aria-label="
+        props.toggleHeader ? (appStore.headerVisible ? '隐藏顶部栏' : '显示顶部栏') : undefined
+      "
+      :title="
+        props.toggleHeader
+          ? appStore.headerVisible
+            ? '点击隐藏顶部栏'
+            : '点击显示顶部栏'
+          : undefined
+      "
+      @click="props.toggleHeader && appStore.toggleHeaderVisible()"
     >
-      <span class="logo-icon-frame flex h-40px w-40px shrink-0 items-center justify-center overflow-hidden">
+      <span
+        class="logo-icon-frame flex h-40px w-40px shrink-0 items-center justify-center overflow-hidden"
+      >
         <img
           class="h-full w-full object-contain object-center"
           src="@/assets/imgs/sidebar-brand-logo.png"
@@ -76,6 +98,21 @@ watch(
       <div v-if="show" class="ml-18px text-16px font-700 text-[var(--logo-title-text-color)]">
         {{ title }}
       </div>
-    </router-link>
+    </component>
   </div>
 </template>
+
+<style scoped>
+.header-toggle {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+}
+
+.header-toggle:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: -2px;
+}
+</style>

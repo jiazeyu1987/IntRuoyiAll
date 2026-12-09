@@ -87,6 +87,99 @@ class MesOrderReleaseCompletenessServiceTest {
     }
 
     @Test
+    void inspectionProgressReaches100ForTwoCompleteGroupsWith32ConfirmedTasks() {
+        var order = activeOrder(batch());
+        var processes = LongStream.range(7001, 7010).mapToObj(id ->
+                cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationProcessDO.builder()
+                        .id(id).regulationVersionId(9902L).build()).toList();
+        var items = new ArrayList<cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationItemDO>();
+        var tasks = new ArrayList<MesPqcInspectionTaskDO>();
+        for (var process : processes) {
+            for (String type : process.getId() < 7008L ? List.of("FIRST", "PATROL") : List.of("PATROL")) {
+                items.add(cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationItemDO.builder()
+                        .regulationVersionId(9902L).qaProcessId(process.getId()).itemCode("QA-ITEM-A")
+                        .inspectionType(type).build());
+                for (int group = 1; group <= 2; group++) {
+                    tasks.add(confirmedPqcTask((long) tasks.size() + 1, type, type,
+                            9902L, process.getId(), "QA-ITEM-A", type).setInspectionGroupNo(group)
+                            .setBusinessDate(LocalDate.of(2026, 12, 5 + group)));
+                }
+            }
+        }
+        when(qaProcessMapper.selectListByVersionIds(List.of(9902L))).thenReturn(processes);
+        when(qaItemMapper.selectListByVersionId(9902L)).thenReturn(items);
+        when(regulationVersionMapper.selectById(9902L)).thenReturn(regulationVersion(false, "末检不适用"));
+
+        var missing = service.missingExpectedPqcTaskIdentities(order, tasks);
+
+        assertEquals(32, tasks.size());
+        assertTrue(missing.isEmpty(), missing.toString());
+        assertEquals(0, cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionProgress
+                .calculateInspectionProgressPercent(tasks, missing.size()).compareTo(BigDecimal.valueOf(100)));
+    }
+
+    @Test
+    void completeGroupsOnSameDateHaveIndependentFirstPatrolAndFinalTasks() {
+        var tasks = completeInspectionGroup(1);
+        tasks.addAll(completeInspectionGroup(2));
+        assertTrue(service.missingExpectedPqcTaskIdentities(activeOrder(batch()), tasks).isEmpty());
+    }
+
+    @Test
+    void patrolRoundCountsCanDifferBetweenGroups() {
+        var tasks = completeInspectionGroup(1);
+        tasks.add(confirmedPqcTask(99L, "PATROL", "PM").setInspectionGroupNo(1));
+        tasks.addAll(completeInspectionGroup(2));
+        assertTrue(service.missingExpectedPqcTaskIdentities(activeOrder(batch()), tasks).isEmpty());
+    }
+
+    @Test
+    void anotherGroupCannotSupplyMissingInspectionStage() {
+        var tasks = completeInspectionGroup(1);
+        var secondGroup = completeInspectionGroup(2);
+        secondGroup.removeIf(task -> "PATROL".equals(task.getInspectionType()));
+        tasks.addAll(secondGroup);
+        var missing = service.missingExpectedPqcTaskIdentities(activeOrder(batch()), tasks);
+        assertEquals(1, missing.size());
+        assertTrue(missing.get(0).contains("inspectionGroupNo=2"));
+        assertTrue(missing.get(0).contains("PATROL"));
+    }
+
+    @Test
+    void duplicateTaskWithinGroupStillBlocksCoverage() {
+        var tasks = completeInspectionGroup(1);
+        tasks.add(confirmedPqcTask(99L, "PATROL", "PATROL").setInspectionGroupNo(1));
+        var missing = service.missingExpectedPqcTaskIdentities(activeOrder(batch()), tasks);
+        assertEquals(1, missing.size());
+        assertTrue(missing.get(0).contains("存在重复任务"));
+    }
+
+    @Test
+    void invalidInspectionGroupIsReportedAsInvalidIdentity() {
+        for (Integer group : java.util.Arrays.asList(null, 0, -1)) {
+            var tasks = completeInspectionGroup(1);
+            tasks.get(0).setInspectionGroupNo(group);
+            var missing = service.missingExpectedPqcTaskIdentities(activeOrder(batch()), tasks);
+            assertEquals(1, missing.size());
+            assertTrue(missing.get(0).contains("真实身份字段不完整"));
+        }
+    }
+
+    @Test
+    void emptyInspectionTasksStillReportRequiredStages() {
+        assertEquals(3, service.missingExpectedPqcTaskIdentities(activeOrder(batch()), List.of()).size());
+    }
+
+    private static ArrayList<MesPqcInspectionTaskDO> completeInspectionGroup(int group) {
+        var tasks = new ArrayList<MesPqcInspectionTaskDO>();
+        for (String type : List.of("FIRST", "PATROL", "FINAL")) {
+            tasks.add(confirmedPqcTask((long) group * 10 + tasks.size(), type, type)
+                    .setInspectionGroupNo(group));
+        }
+        return tasks;
+    }
+
+    @Test
     void evaluateInspectionResultSummarizesLargePendingPqcTaskSetWithinReleaseCheckColumnBudget() {
         MesProEdhrBatchExecutionDO batch = MesProEdhrBatchExecutionDO.builder()
                 .workOrderId(980008L)

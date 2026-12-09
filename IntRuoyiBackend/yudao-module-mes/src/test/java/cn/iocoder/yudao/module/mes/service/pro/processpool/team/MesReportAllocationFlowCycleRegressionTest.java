@@ -66,13 +66,17 @@ class MesReportAllocationFlowCycleRegressionTest {
                 eq("PROCESS_POOL_EVENT"), eq(10L), eq("生产报工组长复核"))).thenReturn(99L);
         ReflectionTestUtils.setField(service, "signatureService", signature);
         ReflectionTestUtils.setField(service, "gxpAuditService", gxpAuditService);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "adminUserApi", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class));
         MesProductionDisplayedContextFixture.attach(service);
         submitted = event(10L, 502L, "100");
         order = order(81L, 91L);
         snapshot = snapshot(order, "[501,502]");
         when(events.selectByIdForUpdate(10L)).thenReturn(submitted);
         when(events.selectById(10L)).thenReturn(submitted);
-        when(orders.selectActiveListByLeaderForUpdate(30L)).thenReturn(List.of(order));
+        org.mockito.Mockito.lenient().when(orders.selectActiveListByLeaderForUpdate(30L)).thenReturn(List.of(order));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(order)) {
+            org.mockito.Mockito.lenient().when(orders.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         when(orders.selectById(81L)).thenReturn(order);
         MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder().id(91L).code("B").quantity(new BigDecimal("100")).build();
         when(workOrders.selectListByIdsForUpdate(anyCollection())).thenReturn(List.of(workOrder));
@@ -94,8 +98,12 @@ class MesReportAllocationFlowCycleRegressionTest {
 
     @Test
     void unrelatedCompletedOrderMustNotBlockConfirmation() {
-        when(orders.selectActiveListByLeaderForUpdate(30L)).thenReturn(List.of(
+        org.mockito.Mockito.lenient().when(orders.selectActiveListByLeaderForUpdate(30L)).thenReturn(List.of(
                 order(82L, 92L).setBusinessStatus("COMPLETED"), order));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(
+                order(82L, 92L).setBusinessStatus("COMPLETED"), order)) {
+            org.mockito.Mockito.lenient().when(orders.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         MesReportAllocationSnapshot result = MesProductionDisplayedContextFixture.save(service, command("100"));
         assertAmount("100", result.getTotalAllocatedQuantity());
         verify(releases).findReleaseApplicationLockedActiveOrderIdsForUpdate(Set.of(81L));
@@ -112,7 +120,10 @@ class MesReportAllocationFlowCycleRegressionTest {
 
     @Test
     void unrelatedReleaseApplicationMustNotBlockConfirmation() {
-        when(orders.selectActiveListByLeaderForUpdate(30L)).thenReturn(List.of(order(82L, 92L), order));
+        org.mockito.Mockito.lenient().when(orders.selectActiveListByLeaderForUpdate(30L)).thenReturn(List.of(order(82L, 92L), order));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(order(82L, 92L), order)) {
+            org.mockito.Mockito.lenient().when(orders.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         when(releases.findReleaseApplicationLockedActiveOrderIdsForUpdate(anyCollection())).thenAnswer(invocation ->
                 invocation.<Collection<Long>>getArgument(0).contains(82L) ? Set.of(82L) : Set.of());
         assertAmount("100", MesProductionDisplayedContextFixture.save(service, command("100")).getTotalAllocatedQuantity());
@@ -121,7 +132,10 @@ class MesReportAllocationFlowCycleRegressionTest {
     @Test
     void completedShareCannotBeSilentlyRemovedToExceedPool() {
         MesProcessPoolActiveOrderDO old = order(82L, 92L).setBusinessStatus("COMPLETED");
-        when(orders.selectActiveListByLeaderForUpdate(30L)).thenReturn(List.of(old, order));
+        org.mockito.Mockito.lenient().when(orders.selectActiveListByLeaderForUpdate(30L)).thenReturn(List.of(old, order));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(old, order)) {
+            org.mockito.Mockito.lenient().when(orders.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
         var existing = allocation(10L, old, "100");
         String before = cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(existing);
         when(allocations.selectListByEventIdForUpdate(10L)).thenReturn(List.of(existing));
@@ -180,25 +194,28 @@ class MesReportAllocationFlowCycleRegressionTest {
     @Test
     void unequalCombinedMaterialsMustNotHideActualOverage() {
         submitted.setRawPayload("{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":150},{\"materialId\":502,\"outputQuantity\":100}]}");
-        ServiceException error = assertThrows(ServiceException.class, () -> MesProductionDisplayedContextFixture.save(service, command("100")));
-        assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_REPORT_ALLOCATION_OVERAGE_LIMIT_EXCEEDED.getCode(), error.getCode());
-        verify(allocations, never()).insertBatch(anyCollection());
+        var result = MesProductionDisplayedContextFixture.save(service, command("100"));
+        assertAmount("50", result.getLines().get(0).getOverageQuantity());
+        assertTrue(result.getLines().get(0).getNeedsAdjustment());
+        verify(allocations).insertBatch(anyCollection());
     }
 
     @Test
     void partialAllocationUsesProportionOfUnequalMaterials() {
         submitted.setRawPayload("{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":150},{\"materialId\":502,\"outputQuantity\":100}]}");
         stubOtherAllocation(event(11L, 501L, "30"), "30");
-        ServiceException error = assertThrows(ServiceException.class, () -> MesProductionDisplayedContextFixture.save(service, command("50")));
-        assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_REPORT_ALLOCATION_OVERAGE_LIMIT_EXCEEDED.getCode(), error.getCode());
+        var result = MesProductionDisplayedContextFixture.save(service, command("50"));
+        assertAmount("5", result.getLines().get(0).getOverageQuantity());
+        assertTrue(result.getLines().get(0).getNeedsAdjustment());
         // 甲 30 + 150 * (50 / 100) = 105; 不能错误地算成 80。
     }
 
     @Test
-    void actualSameMaterialOverageMustRemainRejected() {
+    void actualSameMaterialOverageIsSavedAsAdjustmentConflict() {
         stubOtherAllocation(event(11L, 502L, "100"), "100");
-        ServiceException error = assertThrows(ServiceException.class, () -> MesProductionDisplayedContextFixture.save(service, command("100")));
-        assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_REPORT_ALLOCATION_OVERAGE_LIMIT_EXCEEDED.getCode(), error.getCode());
+        var result = MesProductionDisplayedContextFixture.save(service, command("100"));
+        assertAmount("100", result.getLines().get(0).getOverageQuantity());
+        assertTrue(result.getLines().get(0).getNeedsAdjustment());
     }
 
     @Test
@@ -263,8 +280,8 @@ class MesReportAllocationFlowCycleRegressionTest {
 
     private static MesProcessPoolActiveOrderProcessSnapshotDO snapshot(MesProcessPoolActiveOrderDO order, String ids) {
         return MesProcessPoolActiveOrderProcessSnapshotDO.builder().activeOrderId(order.getId()).workOrderId(order.getWorkOrderId())
-                .routeId(40L).routeProcessId(50L).processId(60L).plannedQuantitySnapshot(new BigDecimal("100"))
-                .overagePercentSnapshot(BigDecimal.ZERO).productionConfigSnapshotJson("{\"outputMaterialIds\":" + ids + "}").build();
+                .routeId(40L).routeProcessId(50L).processId(60L).erpFixedQuantitySnapshot(new BigDecimal("100")).productionQuantityFactorSnapshot(BigDecimal.ONE).plannedQuantitySnapshot(new BigDecimal("100"))
+                .overagePercentSnapshot(BigDecimal.ZERO).productionConfigSnapshotJson("{\"lossCoefficient\":1,\"outputMaterialIds\":" + ids + "}").build();
     }
 
     private static MesProcessPoolReportAllocationDO allocation(Long event, MesProcessPoolActiveOrderDO order, String quantity) {

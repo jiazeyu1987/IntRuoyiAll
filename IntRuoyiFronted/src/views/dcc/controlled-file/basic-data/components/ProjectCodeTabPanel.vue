@@ -467,7 +467,7 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
       <el-table-column label="存放位置" prop="storageLocation" min-width="120" />
       <el-table-column label="优先级" prop="priority" min-width="100" />
       <el-table-column label="失败原因" prop="failureReason" min-width="240">
-        <template #default="{ row }">{{ row.failureReason || '-' }}</template>
+        <template #default="{ row }">{{ row.failureReason ? toChineseErrorMessage(row.failureReason) : '-' }}</template>
       </el-table-column>
     </el-table>
   </el-dialog>
@@ -1365,6 +1365,7 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { getDccControlledFileStatusLabel } from '../../shared/lifecycle'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'

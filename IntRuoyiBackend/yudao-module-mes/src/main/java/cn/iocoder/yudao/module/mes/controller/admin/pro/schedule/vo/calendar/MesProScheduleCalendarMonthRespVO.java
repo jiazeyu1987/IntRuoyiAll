@@ -6,11 +6,17 @@ import lombok.Data;
 
 import java.util.List;
 
-@Schema(description = "管理后台 - MES 排程日历月份视图 Response VO")
+@Schema(description = "绠＄悊鍚庡彴 - MES 鎺掔▼鏃ュ巻鏈堜唤瑙嗗浘 Response VO")
 @Data
 public class MesProScheduleCalendarMonthRespVO {
 
     private String month;
+
+    @Schema(description = "月内任务主键去重数，跨日任务计一次")
+    private Integer monthTaskCount;
+
+    @Schema(description = "月内工单主键去重数，同一工单多个任务计一次")
+    private Integer monthOrderCount;
 
     private String simulationCurrentDate;
 

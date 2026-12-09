@@ -43,7 +43,7 @@ public class MesProEdhrBatchLookupService {
 
     public static boolean requested(EdhrBatchExecutionPageReqVO request) {
         return StrUtil.isNotBlank(request.getTracePerson()) || StrUtil.isNotBlank(request.getTraceEquipment())
-                || StrUtil.isNotBlank(request.getTraceMaterial()) || StrUtil.isNotBlank(request.getTraceMaterialLot())
+                || StrUtil.isNotBlank(request.getTraceMaterial()) || StrUtil.isNotBlank(request.getTraceMaterialLot()) || StrUtil.isNotBlank(request.getExactMaterialLot())
                 || request.getTraceBusinessTime() != null;
     }
 
@@ -97,7 +97,7 @@ public class MesProEdhrBatchLookupService {
         Set<Category> categories = EnumSet.noneOf(Category.class);
         if (StrUtil.isNotBlank(request.getTracePerson()) || request.getTraceBusinessTime() != null) categories.add(Category.PERSON);
         if (StrUtil.isNotBlank(request.getTraceEquipment())) categories.add(Category.EQUIPMENT);
-        if (StrUtil.isNotBlank(request.getTraceMaterial()) || StrUtil.isNotBlank(request.getTraceMaterialLot())) categories.add(Category.MATERIAL);
+        if (StrUtil.isNotBlank(request.getTraceMaterial()) || StrUtil.isNotBlank(request.getTraceMaterialLot()) || StrUtil.isNotBlank(request.getExactMaterialLot())) categories.add(Category.MATERIAL);
         return batches -> {
             if (batches.isEmpty()) return List.of();
             for (var batch : batches) {
@@ -391,10 +391,11 @@ public class MesProEdhrBatchLookupService {
         if (StrUtil.isNotBlank(request.getTraceEquipment()) && facts.stream().noneMatch(item -> item.getCategory() == Category.EQUIPMENT
                 && (contextMatches(item, request.getTraceEquipment(), "deviceCode", "deviceName", "selectedEquipmentCode", "selectedEquipmentName", "selectedEquipmentNumber")
                 || item.getEvidenceKey().startsWith("EQUIPMENT:PRODUCTION:") && devices.contains(Long.valueOf(item.getSavedValue()))))) return false;
-        if ((StrUtil.isNotBlank(request.getTraceMaterial()) || StrUtil.isNotBlank(request.getTraceMaterialLot()))
+        if ((StrUtil.isNotBlank(request.getTraceMaterial()) || StrUtil.isNotBlank(request.getTraceMaterialLot()) || StrUtil.isNotBlank(request.getExactMaterialLot()))
                 && facts.stream().noneMatch(item -> item.getCategory() == Category.MATERIAL
                 && (StrUtil.isBlank(request.getTraceMaterial()) || contains(item.getLabel(), request.getTraceMaterial()) || contextMatches(item, request.getTraceMaterial(), "materialNumber"))
-                && (StrUtil.isBlank(request.getTraceMaterialLot()) || contextMatches(item, request.getTraceMaterialLot(), "lotNumber")))) return false;
+                && (StrUtil.isBlank(request.getTraceMaterialLot()) || contextMatches(item, request.getTraceMaterialLot(), "lotNumber"))
+                && (StrUtil.isBlank(request.getExactMaterialLot()) || Objects.equals(request.getExactMaterialLot().trim(), item.getSourceContext().get("lotNumber"))))) return false;
         if (request.getTraceBusinessTime() != null && facts.stream().noneMatch(item -> item.getCategory() == Category.PERSON && item.getRecordedAt() != null
                 && !item.getRecordedAt().isBefore(request.getTraceBusinessTime()[0]) && !item.getRecordedAt().isAfter(request.getTraceBusinessTime()[1]))) return false;
         return true;

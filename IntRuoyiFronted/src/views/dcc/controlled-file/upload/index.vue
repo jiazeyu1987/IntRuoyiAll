@@ -601,7 +601,7 @@
                                 blocker.userId ?? '未记录'
                               }}）</span
                             >
-                            <span>；原因：{{ blocker.message }}</span>
+                            <span>；原因：{{ toChineseErrorMessage(blocker.message) }}</span>
                           </li>
                         </ul>
                       </template>
@@ -805,7 +805,7 @@
             <p>{{ check.description }}</p>
             <ul v-if="check.key === 'approval-chain' && routeReadiness && !routeReadiness.ready">
               <li v-for="(blocker, index) in routeReadiness.blockers" :key="index">
-                {{ blocker.stageName || blocker.stageCode }} {{ blocker.userName }}：{{ blocker.message }}
+                {{ blocker.stageName || blocker.stageCode }} {{ blocker.userName }}：{{ toChineseErrorMessage(blocker.message) }}
               </li>
             </ul>
             <p class="upload-preflight-row__help">处理方式：{{ preflightRemedy(check.key) }}</p>
@@ -823,6 +823,7 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { h, onActivated } from 'vue'
 import { ElMessageBox, genFileId } from 'element-plus'

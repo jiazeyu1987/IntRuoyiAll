@@ -46,9 +46,9 @@
               >
                 <Icon icon="ep:plus" class="mr-5px" />新增工艺
               </el-button>
-              <el-button :loading="loading" @click="load"
-                ><Icon icon="ep:refresh" class="mr-5px" />刷新</el-button
-              >
+              <el-button v-hasPermi="['mes:pro-craft:update']" @click="regroupDialog?.open('MERGE')">合并工艺</el-button>
+              <el-button v-hasPermi="['mes:pro-craft:update']" @click="regroupDialog?.open('SPLIT')">拆分工艺</el-button>
+              <el-button :loading="loading" @click="load"><Icon icon="ep:refresh" class="mr-5px" />刷新</el-button>
             </template>
             <template #table="{ resolveRows, sortColumnAttrs, handleSortChange }">
               <el-table
@@ -166,7 +166,7 @@
                   <template #default="{ row }">
                     <el-button link type="primary" @click="showHistory(row)">查看变更</el-button>
                     <el-button
-                      v-if="row.status === 'PENDING'"
+                      v-if="row.status === 'PENDING' && (!['PROCESS_MERGE', 'PROCESS_SPLIT'].includes(row.changeType) || checkPermi(['mes:pro-process:update']))"
                       v-hasPermi="['mes:pro-craft:update']"
                       link
                       type="danger"
@@ -199,7 +199,7 @@
         <el-select
           v-model="form.processId"
           filterable
-          :disabled="!!form.id"
+          :disabled="!!form.id || creatingTarget"
           placeholder="请选择工序"
         >
           <el-option
@@ -260,7 +260,7 @@
               v-if="row.valueType === 'BOOLEAN'"
               v-model="row.defaultValue"
               :aria-label="`${row.parameterCode || row.parameterName || '未命名参数'}的默认值`"
-              placeholder="请选择是或否（必填）"
+              placeholder="请选择是或否"
               ><el-option label="是" :value="1" /><el-option label="否" :value="0"
             /></el-select>
             <el-input-number
@@ -273,7 +273,7 @@
               v-else-if="row.valueType === 'SELECT'"
               v-model="row.defaultText"
               :aria-label="`${row.parameterCode || row.parameterName || '未命名参数'}的默认值`"
-              placeholder="请输入选项中的值（必填）"
+              placeholder="请输入选项中的值"
             /> </template
         ></el-table-column>
         <el-table-column label="下拉选项" width="150"
@@ -404,6 +404,8 @@
     </template>
     <RouteTreePublishPreview v-else-if="history?.changeType === 'TREE' && treeHistory"
       :preview="treeHistory" :reason="history.reason" read-only />
+    <CraftRegroupDetails v-else-if="regroupHistory" :impact="regroupHistory" />
+    <ProcessRegroupDetails v-else-if="processRegroupHistory" :impact="processRegroupHistory" />
     <template v-else-if="history?.changeType === 'SHARED'">
       <el-descriptions :column="1" border class="mt-12px">
         <el-descriptions-item label="变更对象">{{ sharedHistory?.data?.code }} / {{ sharedHistory?.data?.name }}</el-descriptions-item>
@@ -438,9 +440,25 @@
       <el-table-column label="版本状态" width="110"><template #default="{row}">{{ historyRouteStatus(row.status) }}</template></el-table-column>
     </el-table>
   </Dialog>
+  <CraftRegroupDialog ref="regroupDialog" :crafts="crafts" :processes="processes" @submitted="load" @new-target="openTargetEditor" />
   <SharedChangeDialog ref="sharedChangeDialog" @submitted="load" />
 </template>
 <script setup lang="ts">
+import { checkPermi } from '@/utils/permission'
+import ProcessRegroupDetails from '../process/ProcessRegroupDetails.vue'
+import type { ProcessRegroupImpact } from '@/api/mes/pro/process'
+import { parseExactIntegerJson } from '@/utils/exactIntegerJson'
+const processRegroupHistory = computed<ProcessRegroupImpact | undefined>(() =>
+  history.value?.afterJson && ['PROCESS_MERGE', 'PROCESS_SPLIT'].includes(history.value.changeType)
+    ? parseExactIntegerJson(history.value.afterJson) : undefined)
+import CraftRegroupDialog from './CraftRegroupDialog.vue'
+import CraftRegroupDetails from './CraftRegroupDetails.vue'
+import type { CraftRegroupImpact } from '@/api/mes/pro/craft'
+const regroupDialog = ref<InstanceType<typeof CraftRegroupDialog>>()
+const creatingTarget = ref(false)
+const regroupHistory = computed<CraftRegroupImpact | undefined>(() =>
+  history.value && ['MERGE', 'SPLIT'].includes(history.value.changeType) && history.value.afterJson
+    ? JSON.parse(history.value.afterJson) : undefined)
 import { createSecureUuid } from '@/utils/uuid'
 import { validateCraftParameterDefaults } from './craftParameterValidation'
 import RouteCodeLink from '@/components/RouteCodeLink.vue'
@@ -534,7 +552,11 @@ const changeFilterDefinitions: ListMultiFilterDefinition[] = [
     options: [
       { label: '新增', value: '新增' },
       { label: '修改', value: '修改' },
-      { label: '初始化', value: '初始化' }
+      { label: '初始化', value: '初始化' },
+      { label: '工艺合并', value: '工艺合并' },
+      { label: '工艺拆分', value: '工艺拆分' },
+      { label: '工序合并', value: '工序合并' },
+      { label: '工序拆分', value: '工序拆分' }
     ]
   },
   {
@@ -662,7 +684,7 @@ const resetTypeFields = (p: CraftParameter) => {
   p.decimalScale = null
 }
 const typeLabel = (s: string) =>
-  (({ CREATE: '新增', UPDATE: '修改', INITIALIZE: '初始化', SHARED: '关联变更', TREE: '树形统一变更' }) as Record<string, string>)[s] || s
+  (({ PROCESS_MERGE: '工序合并', PROCESS_SPLIT: '工序拆分', MERGE: '工艺合并', SPLIT: '工艺拆分', CREATE: '新增', UPDATE: '修改', INITIALIZE: '初始化', SHARED: '关联变更', TREE: '树形统一变更' }) as Record<string, string>)[s] || s
 const statusLabel = (s: string) =>
   (
     ({
@@ -762,7 +784,14 @@ async function load() {
     loading.value = false
   }
 }
+function openTargetEditor(source: Craft) {
+  openEditor()
+  creatingTarget.value = true
+  form.processId = source.processId
+  form.parameters = JSON.parse(source.parametersJson)
+}
 function openEditor(craft?: Craft, detail = false) {
+  creatingTarget.value = false
   Object.assign(form, {
     id: craft?.id,
     name: craft?.name || '',
@@ -815,7 +844,8 @@ async function saveOrPreview() {
   saving.value = true
   try {
     if (!form.id) {
-      await CraftApi.create(form)
+      const target = await CraftApi.create(form)
+      if (creatingTarget.value) regroupDialog.value?.addTarget(target.id)
       editorVisible.value = false
       message.success('工艺已新增')
       await load()

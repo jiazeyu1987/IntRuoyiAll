@@ -34,21 +34,25 @@ public final class MesSharedRouteSnapshotChange {
 
     /** 保持节点身份、连线、逐工序批记录和表单槽位；只更新工序身份及其展示字段。 */
     public static void process(JSONObject root, Long sourceId, JSONObject target) {
-        rewriteProcess(root, sourceId, target);
+        rewriteProcess(root, sourceId, target, true);
     }
 
-    private static void rewriteProcess(Object value, Long sourceId, JSONObject target) {
+    static void regroupProcess(JSONObject root, Long sourceId, JSONObject target) {
+        rewriteProcess(root, sourceId, target, false);
+    }
+
+    private static void rewriteProcess(Object value, Long sourceId, JSONObject target, boolean replaceInstructions) {
         if (value instanceof JSONObject object) {
             if (Objects.equals(sourceId, object.getLong("processId"))) {
                 object.put("processId", target.getLong("id"));
                 if (object.containsKey("processName")) object.put("processName", target.getString("name"));
                 if (object.containsKey("processCode")) object.put("processCode", target.getString("code"));
-                if (object.containsKey("attention")) object.put("attention", target.get("attention"));
-                if (object.containsKey("sopFileUrl")) object.put("sopFileUrl", target.get("sopFileUrl"));
+                if (replaceInstructions && object.containsKey("attention")) object.put("attention", target.get("attention"));
+                if (replaceInstructions && object.containsKey("sopFileUrl")) object.put("sopFileUrl", target.get("sopFileUrl"));
             }
-            for (Object child : object.values()) rewriteProcess(child, sourceId, target);
+            for (Object child : object.values()) rewriteProcess(child, sourceId, target, replaceInstructions);
         } else if (value instanceof JSONArray array) {
-            for (Object child : array) rewriteProcess(child, sourceId, target);
+            for (Object child : array) rewriteProcess(child, sourceId, target, replaceInstructions);
         }
     }
 

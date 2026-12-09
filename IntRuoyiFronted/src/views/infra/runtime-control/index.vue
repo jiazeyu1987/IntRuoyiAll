@@ -802,6 +802,7 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import * as RuntimeControlApi from '@/api/infra/runtimeControl'
 import type { RuntimeControlOperationVO, RuntimeControlStatusVO } from '@/api/infra/runtimeControl'
@@ -2264,7 +2265,7 @@ const lastOperationText = (operation?: RuntimeControlOperationVO) => {
 }
 
 const errorMessage = (error: unknown) => {
-  return error instanceof Error ? error.message : String(error || '运行控制台请求失败')
+  return toChineseErrorMessage(error instanceof Error ? error.message : String(error || '运行控制台请求失败'))
 }
 
 const reportActionError = (error: unknown) => {

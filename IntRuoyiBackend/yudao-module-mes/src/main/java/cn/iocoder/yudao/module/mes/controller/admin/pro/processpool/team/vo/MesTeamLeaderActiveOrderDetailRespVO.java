@@ -38,6 +38,7 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
     private List<InputMaterialDetail> inputMaterialUsages;
     private List<ProcessDetail> processes;
     private List<PqcSubmissionDetail> pqcSubmissions;
+    private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFormalProductionLossSummary formalLossSummary;
     private ActiveOrderStatusSummary activeOrderStatus;
     private PqcProductionReleaseSummary pqcProductionRelease;
     private ReworkSourceDetail reworkSource;
@@ -138,6 +139,7 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private BigDecimal submittedQuantity;
         /** 正式事件原始生产量，跨单分配前，一次事件仅计算一次。 */
         private BigDecimal originalOutputQuantity;
+        private String reviewStatus;
         private BigDecimal currentOutputQuantity;
         private BigDecimal currentLossQuantity;
         /** 正式事件原始损耗量，非物料明细推算或订单分配量。 */
@@ -236,6 +238,8 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private LocalDate businessDate;
         private String shiftCode;
         private Integer roundNo;
+        private Integer inspectionGroupNo;
+        private java.util.List<String> reviewStatuses;
         private Integer actualInspectionQuantity;
         private Integer scrapQuantity;
         private Integer submittedInspectionQuantity;

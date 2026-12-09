@@ -97,11 +97,11 @@ public interface MesProcessPoolActiveOrderMapper extends BaseMapperX<MesProcessP
                 .last("FOR UPDATE"));
     }
 
-    default MesProcessPoolActiveOrderDO selectLastByLeaderForUpdate(Long leaderUserId) {
+    default MesProcessPoolActiveOrderDO selectFirstByLeaderForUpdate(Long leaderUserId) {
         return selectOne(new LambdaQueryWrapperX<MesProcessPoolActiveOrderDO>()
                 .eq(MesProcessPoolActiveOrderDO::getLeaderUserId, leaderUserId)
-                .orderByDesc(MesProcessPoolActiveOrderDO::getSortOrder)
-                .orderByDesc(MesProcessPoolActiveOrderDO::getId)
+                .orderByAsc(MesProcessPoolActiveOrderDO::getSortOrder)
+                .orderByAsc(MesProcessPoolActiveOrderDO::getId)
                 .last("LIMIT 1 FOR UPDATE"));
     }
 
@@ -177,6 +177,12 @@ public interface MesProcessPoolActiveOrderMapper extends BaseMapperX<MesProcessP
                 .eq(MesProcessPoolActiveOrderDO::getWorkOrderId, workOrderId)
                 .orderByAsc(MesProcessPoolActiveOrderDO::getId)
                 .last("FOR UPDATE"));
+    }
+
+    default List<MesProcessPoolActiveOrderDO> selectAllCyclesByWorkOrderIdForUpdate(Long workOrderId) {
+        return selectList(new LambdaQueryWrapperX<MesProcessPoolActiveOrderDO>()
+                .eq(MesProcessPoolActiveOrderDO::getWorkOrderId, workOrderId)
+                .orderByAsc(MesProcessPoolActiveOrderDO::getId).last("FOR UPDATE"));
     }
 
     default List<MesProcessPoolActiveOrderDO> selectListByWorkOrderIdForUpdate(Long workOrderId) {

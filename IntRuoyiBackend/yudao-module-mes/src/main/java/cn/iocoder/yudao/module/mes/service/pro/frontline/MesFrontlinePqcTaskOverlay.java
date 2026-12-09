@@ -84,6 +84,7 @@ public record MesFrontlinePqcTaskOverlay(Long activeOrderId,
                 .filter(Objects::nonNull)
                 .filter(task -> MesPqcInspectionTaskDO.TASK_STATUS_PENDING.equals(task.getTaskStatus()))
                 .filter(task -> Objects.equals(expectedTask.activeOrderId(), task.getActiveOrderId()))
+                .filter(task -> Objects.equals(expectedTask.inspectionGroupNo(), task.getInspectionGroupNo()))
                 .filter(task -> Objects.equals(expectedTask.routeProcessId(), task.getRouteProcessId()))
                 .filter(task -> Objects.equals(expectedTask.processId(), task.getProcessId()))
                 .filter(task -> Objects.equals(expectedTask.regulationVersionId(), task.getRegulationVersionId()))
@@ -142,7 +143,8 @@ public record MesFrontlinePqcTaskOverlay(Long activeOrderId,
                                        Integer roundNo,
                                        Boolean finalInspectionApplicable,
                                        Integer plannedInspectionQuantity,
-                                       List<MesFrontlinePqcInspectionItem> inspectionItems) {
+                                       List<MesFrontlinePqcInspectionItem> inspectionItems,
+                                       Integer inspectionGroupNo) {
 
         public ExpectedTaskIdentity {
             inspectionItems = inspectionItems == null ? List.of() : List.copyOf(inspectionItems);

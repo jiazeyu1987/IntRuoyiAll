@@ -34,6 +34,8 @@ import static cn.iocoder.yudao.module.bpm.enums.ErrorCodeConstants.APPROVAL_VIEW
 @Service
 public class ApprovalCenterServiceImpl implements ApprovalCenterService {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ApprovalCenterServiceImpl.class);
+
     private final ApprovalTaskProviderRegistry providerRegistry;
     private final PermissionApi permissionApi;
     private final AdminUserApi adminUserApi;
@@ -88,7 +90,15 @@ public class ApprovalCenterServiceImpl implements ApprovalCenterService {
         long total = 0;
         for (var provider : visibleProviders(loginUserId, view, null)) {
             var context = ApprovalTaskQueryContext.of(loginUserId, view, provider.getModuleCode(), null, 1, 10, globalView);
-            var count = requirePage(provider.window(context, countOnly));
+            long started = System.nanoTime();
+            PageResult<ApprovalTaskSummary> count;
+            try {
+                count = requirePage(provider.window(context, countOnly));
+            } finally {
+                // Retain failed-query timing while allowing the original exception to propagate.
+                log.info("approval.todo-count provider={} elapsedMs={}", provider.getModuleCode(),
+                        java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+            }
             if (count.getTotal() < 0 || !count.getList().isEmpty()) {
                 throw new IllegalStateException("APPROVAL_QUERY_COUNT_INVALID: " + provider.getModuleCode());
             }

@@ -92,8 +92,7 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
                 .likeIfPresent(MesProScheduleOrderDO::getCode, reqVO.getCode())
                 .likeIfPresent(MesProScheduleOrderDO::getErpWorkOrderCode, reqVO.getErpWorkOrderCode())
                 .eqIfPresent(MesProScheduleOrderDO::getWorkOrderId, reqVO.getWorkOrderId())
-                .eqIfPresent(MesProScheduleOrderDO::getProductId,
-                        CollUtil.isEmpty(productIds) ? reqVO.getProductId() : null)
+                .eqIfPresent(MesProScheduleOrderDO::getProductId, reqVO.getProductId())
                 .inIfPresent(MesProScheduleOrderDO::getProductId, productIds)
                 .eqIfPresent(MesProScheduleOrderDO::getDiffStatus, reqVO.getDiffStatus())
                 .betweenIfPresent(MesProScheduleOrderDO::getPromiseDate, reqVO.getPromiseDate());
@@ -125,6 +124,10 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
                     + "AND sp.tenant_id=mes_pro_schedule_order.tenant_id AND sp.deleted=0 AND sp.enabled=1 "
                     + "AND (sp.progress_percent IS NULL OR sp.progress_percent<100) "
                     + "AND rp.process_id IN (" + placeholders + "))", reqVO.getResolvedCurrentProcessFilterIds().toArray());
+        }
+        if (reqVO.getResolvedSourceScheduleOrderIds() != null) {
+            if (reqVO.getResolvedSourceScheduleOrderIds().isEmpty()) throw new IllegalArgumentException("来源订单范围不能为空");
+            queryWrapper.in(MesProScheduleOrderDO::getId, reqVO.getResolvedSourceScheduleOrderIds());
         }
         applyPageSort(queryWrapper, reqVO);
         return selectPage(reqVO, ListFilterQueryUtils.apply(reqVO, queryWrapper, MesScheduleOrderListFilters.augment(LIST_FILTER_FIELDS)));
@@ -312,7 +315,8 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
     }
 
     default int clearFrozen(Long id) {
-        return update(null, new LambdaUpdateWrapper<MesProScheduleOrderDO>()
+        // 传入实体，使用与冻结相同的应用审计字段填充器；wrapper 显式清空冻结附属字段。
+        return update(new MesProScheduleOrderDO(), new LambdaUpdateWrapper<MesProScheduleOrderDO>()
                 .eq(MesProScheduleOrderDO::getId, id)
                 .set(MesProScheduleOrderDO::getFrozen, Boolean.FALSE)
                 .set(MesProScheduleOrderDO::getFrozenTime, null)

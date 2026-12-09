@@ -64,6 +64,26 @@ class MesActiveOrderDossierFileServiceTest {
     }
 
     @Test
+    void reviewFileScopeRejectsOtherOrderAndTenant() {
+        var f = fixture();
+        var review = mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService.class);
+        ReflectionTestUtils.setField(f.service, "nonconformanceReviewService", review);
+        when(review.requireReviewActiveOrder(501L)).thenReturn(10L);
+        var row = dossierFile(8001L, 10L, 55L, "INCOMING_INSPECTION_FILE", 7001L, "incoming.pdf");
+        row.setTenantId(1L);
+        when(f.dossierFileMapper.selectListByFileId(7001L)).thenReturn(List.of(row));
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L);
+        try {
+            assertEquals(row, f.service.requireReadableReviewFile(501L, 7001L));
+            row.setActiveOrderId(11L);
+            assertThrows(RuntimeException.class, () -> f.service.requireReadableReviewFile(501L, 7001L));
+            row.setActiveOrderId(10L); row.setTenantId(2L);
+            assertThrows(RuntimeException.class, () -> f.service.requireReadableReviewFile(501L, 7001L));
+        } finally { cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear(); }
+        org.mockito.Mockito.verifyNoInteractions(f.readScope);
+    }
+
+    @Test
     void repeatedNamesReceiveDifferentStorageLocations() {
         var fixture = fixture();
         when(fixture.activeOrderMapper.selectById(10L)).thenReturn(MesProcessPoolActiveOrderDO.builder()

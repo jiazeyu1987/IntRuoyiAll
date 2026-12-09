@@ -540,6 +540,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
@@ -1479,10 +1481,10 @@ const sortCellRules = (rules: BatchRecordReportCellRuleVO[]) =>
   )
 
 const resolveErrorMessage = (error: unknown, fallback: string) => {
-  if (error instanceof Error && error.message.trim()) return error.message
-  if (typeof error === 'string' && error.trim()) return error
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
+  if (typeof error === 'string' && error.trim()) return toChineseErrorMessage(error)
   const dataMessage = (error as any)?.msg || (error as any)?.message
-  if (typeof dataMessage === 'string' && dataMessage.trim()) return dataMessage
+  if (typeof dataMessage === 'string' && dataMessage.trim()) return toChineseErrorMessage(dataMessage)
   return fallback
 }
 

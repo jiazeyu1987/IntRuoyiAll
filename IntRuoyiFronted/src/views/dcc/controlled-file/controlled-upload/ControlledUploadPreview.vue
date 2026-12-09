@@ -57,6 +57,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { getDocument, GlobalWorkerOptions, type PdfDocumentProxyLike, type PdfPageProxyLike } from '../view/vendor/pdf.min.mjs'
 
@@ -173,12 +174,12 @@ const search = async () => {
     if (found.length) await showMatch()
     else searchStatus.value = kind.value === 'pdf' ? '未找到匹配正文；扫描 PDF 需先具备可搜索文字。' : '未找到匹配正文。'
   } catch (cause) {
-    if (current === searchSequence) searchStatus.value = `正文搜索失败：${cause instanceof Error ? cause.message : String(cause)}`
+    if (current === searchSequence) searchStatus.value = `正文搜索失败：${toChineseErrorMessage(cause instanceof Error ? cause.message : String(cause))}`
   } finally { if (current === searchSequence) searching.value = false }
 }
 
 const fail = (cause: unknown) => {
-  error.value = `正文预览失败：${cause instanceof Error ? cause.message : String(cause)}`
+  error.value = `正文预览失败：${toChineseErrorMessage(cause instanceof Error ? cause.message : String(cause))}`
   ready.value = false
   busy.value = false
 }

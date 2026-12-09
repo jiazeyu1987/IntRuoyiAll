@@ -137,7 +137,9 @@
       />
       <el-table-column label="宽度" align="center" prop="width" />
       <el-table-column label="高度" align="center" prop="height" />
-      <el-table-column label="错误信息" align="center" prop="errorMessage" />
+      <el-table-column label="错误信息" align="center" prop="errorMessage">
+        <template #default="{ row }">{{ row.errorMessage ? toChineseErrorMessage(row.errorMessage) : '' }}</template>
+      </el-table-column>
       <el-table-column label="任务编号" align="center" prop="taskId" />
       <el-table-column label="操作" align="center" width="100" fixed="right">
         <template #default="scope">
@@ -163,6 +165,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { isSearchFormInputEmpty } from '@/utils/search'
 import { getIntDictOptions, DICT_TYPE, getStrDictOptions, getBoolDictOptions } from '@/utils/dict'
 import { dateFormatter } from '@/utils/formatTime'

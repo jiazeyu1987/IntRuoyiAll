@@ -29,6 +29,8 @@
       :column-filter-definitions="listColumnFilterDefinitions0"
     >
       <template #actions>
+        <el-button v-hasPermi="['mes:pro-process:update']" @click="regroupDialog?.open('MERGE')">合并工序</el-button>
+        <el-button v-hasPermi="['mes:pro-process:update']" @click="regroupDialog?.open('SPLIT')">拆分工序</el-button>
         <el-button
           type="primary"
           plain
@@ -179,6 +181,7 @@
   </ContentWrap>
 
   <!-- 表单弹窗：添加/修改 -->
+  <ProcessRegroupDialog ref="regroupDialog" @submitted="getList" />
   <ProProcessForm ref="formRef" @success="getList" />
 
   <Dialog :title="processMachineryDialogTitle" v-model="processMachineryDialogVisible" width="920px">
@@ -235,6 +238,8 @@ import {
 } from '@/api/mes/pro/process'
 import { ProRouteApi, type ProRouteVO } from '@/api/mes/pro/route'
 import ProProcessForm from './ProProcessForm.vue'
+import ProcessRegroupDialog from './ProcessRegroupDialog.vue'
+const regroupDialog = ref<InstanceType<typeof ProcessRegroupDialog>>()
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import { useUserTableColumns, type UserTableColumnDefinition } from '@/hooks/web/useUserTableColumns'
 import {

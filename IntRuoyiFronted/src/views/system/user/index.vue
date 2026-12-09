@@ -807,7 +807,7 @@ const handleAdvancedCommand = async (command: string) => {
       await handleDeleteSelectedDept()
       break
     default:
-      throw new Error(`Unsupported system user advanced command: ${command}`)
+      throw new Error(`不支持当前用户管理操作：${command}`)
   }
 }
 

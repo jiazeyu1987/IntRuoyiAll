@@ -731,7 +731,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             return null;
         }
         if (!ROUTE_VERSION_STATUS_DRAFT.equals(openCandidate.getLifecycleStatus())) {
-            throw exception(PRO_ROUTE_VERSION_CONFLICT,
+            throw exception(PRO_ROUTE_CANDIDATE_STATE_BLOCKED,
                     routeId, openCandidate.getId(), openCandidate.getLifecycleStatus());
         }
         if (!Objects.equals(openCandidate.getSourceRouteVersionId(), activeVersion.getId())) {
@@ -878,8 +878,8 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         routeScheduleConfigMapper.insert(MesProRouteScheduleConfigDO.builder()
                 .routeVersionId(activeVersion.getId())
                 .routeProcessId(routeProcess.getId())
-                .capacityMode(MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode())
-                .hourlyCapacity(null)
+                .capacityMode(MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode())
+                .hourlyCapacity(defaults.getDefaultFiniteHourlyCapacity())
                 .infiniteDurationQuantityFactor(null)
                 .infiniteDurationBaseMinutes(null)
                 .nightShiftEnabled(nightShiftEnabled)

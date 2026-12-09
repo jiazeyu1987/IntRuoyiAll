@@ -106,7 +106,7 @@
         class="mt-4"
       >
         <ul
-          ><li v-for="error in preview.errors" :key="error">{{ error }}</li></ul
+          ><li v-for="error in preview.errors" :key="error">{{ toChineseErrorMessage(error) }}</li></ul
         >
       </el-alert>
       <h3>2. 核对角色及完整菜单授权</h3>
@@ -178,6 +178,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { checkPermi } from '@/utils/permission'
 import download from '@/utils/download'
 import * as Transfer from '@/api/system/role/edhrPermissionTransfer'

@@ -74,10 +74,20 @@ public class DccOnlineFilePreviewServiceImpl implements DccOnlineFilePreviewServ
     private BusinessFileAccessService businessFileAccessService;
 
     @Override
-    public DccControlledFilePreviewMetadataRespVO getPreviewMetadata(Long userId, Long fileId,
+    public DccControlledFilePreviewMetadataRespVO getPreviewMetadata(Long userId, Long fileId, DccRequestAuditContext context) {
+        return getReviewPreviewMetadata(userId, fileId, null, context);
+    }
+    @Override
+    public DccControlledFileBinary readPreviewFile(Long userId, Long fileId, String token, String event, String trace,
+            String tokenId, String nonce, DccRequestAuditContext context) {
+        return readReviewPreviewFile(userId, fileId, null, token, event, trace, tokenId, nonce, context);
+    }
+
+    @Override
+    public DccControlledFilePreviewMetadataRespVO getReviewPreviewMetadata(Long userId, Long fileId, Long reviewId,
                                                                      DccRequestAuditContext auditContext) {
         DccRequestAuditContext requiredAuditContext = requireAuditContext(auditContext);
-        AuthorizedInfraFile authorizedFile = requireBusinessPreviewableInfraFile(userId, fileId, requiredAuditContext);
+        AuthorizedInfraFile authorizedFile = requireBusinessPreviewableInfraFile(userId, fileId, requiredAuditContext, reviewId);
         FileDO file = authorizedFile.file();
         DccControlledFilePreviewKindEnum previewKind =
                 DccControlledFilePreviewKindEnum.resolve(displayFileName(file), file.getType());
@@ -120,14 +130,14 @@ public class DccOnlineFilePreviewServiceImpl implements DccOnlineFilePreviewServ
     }
 
     @Override
-    public DccControlledFileBinary readPreviewFile(Long userId, Long fileId, String viewerToken,
+    public DccControlledFileBinary readReviewPreviewFile(Long userId, Long fileId, Long reviewId, String viewerToken,
                                                    String accessEventCode, String watermarkTraceCode,
                                                    String viewerTokenId, String viewerTokenNonce,
                                                    DccRequestAuditContext auditContext) {
         requirePreviewContext(viewerToken, accessEventCode, watermarkTraceCode, viewerTokenId, viewerTokenNonce);
         DccRequestAuditContext requiredAuditContext = requireAuditContext(auditContext)
                 .withRequestId(auditContext.requestIdOr(accessEventCode));
-        FileDO file = requireBusinessPreviewableInfraFile(userId, fileId, requiredAuditContext).file();
+        FileDO file = requireBusinessPreviewableInfraFile(userId, fileId, requiredAuditContext, reviewId).file();
         DccControlledFileAccessEventDO accessEvent = selectAccessEvent(accessEventCode);
         DccControlledFileWatermarkTraceDO watermarkTrace = selectWatermarkTrace(watermarkTraceCode);
         requireMatchingPreviewEvidence(userId, file, accessEvent, watermarkTrace);
@@ -193,7 +203,7 @@ public class DccOnlineFilePreviewServiceImpl implements DccOnlineFilePreviewServ
     }
 
     private AuthorizedInfraFile requireBusinessPreviewableInfraFile(Long userId, Long fileId,
-                                                                    DccRequestAuditContext auditContext) {
+                                                                    DccRequestAuditContext auditContext, Long reviewId) {
         if (fileId == null || fileId <= 0) {
             throw exception(FILE_NOT_EXISTS);
         }
@@ -208,7 +218,8 @@ public class DccOnlineFilePreviewServiceImpl implements DccOnlineFilePreviewServ
                     auditContext.requireRequestId("online file preview"),
                     null,
                     auditContext.sourceIp(),
-                    auditContext.userAgent()));
+                    auditContext.userAgent(), false, reviewId));
+            if (reviewId != null && reference.isEmpty()) throw exception(CONTROLLED_FILE_ACCESS_DENIED);
             return new AuthorizedInfraFile(requireInfraFile(fileId), reference.orElse(null));
         } catch (BusinessFileAccessDeniedException ex) {
             throw exception(CONTROLLED_FILE_ACCESS_DENIED);

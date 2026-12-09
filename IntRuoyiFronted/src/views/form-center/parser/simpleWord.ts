@@ -1,6 +1,7 @@
 import { requireExactJavaLong } from '@/utils/exactJavaLong'
 import PizZip from 'pizzip'
 import Docxtemplater from 'docxtemplater'
+import CryptoJS from 'crypto-js'
 import { clone, parseRecognition, type EditableProcess } from './simpleRecognition'
 import type { BatchRecordTotalRecognitionJson as Recognition } from './productionRecognition'
 
@@ -15,10 +16,10 @@ export interface SimpleWordContent {
 const snapshotPart = 'customXml/simple-parser.xml'
 const snapshotNamespace = 'urn:intruoyi:simple-parser:word:v1'
 const mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-const digest = async (text: string) =>
-  Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))))
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('')
+const digest = (text: string) =>
+  CryptoJS.SHA256(CryptoJS.lib.WordArray.create(new TextEncoder().encode(text))).toString(
+    CryptoJS.enc.Hex
+  )
 
 function validate(value: SimpleWordContent): SimpleWordContent {
   if (

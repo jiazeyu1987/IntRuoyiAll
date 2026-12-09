@@ -116,7 +116,7 @@ const submitForm = async () => {
   const existProperty = attributeOptions.value.find((item) => item.name === formData.value.name)
   if (existProperty) {
     if (existProperty.id == null) {
-      throw new Error('property id is required')
+      throw new Error('缺少商品属性编号')
     }
     // 添加到属性列表
     attributeList.value.push({

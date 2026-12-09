@@ -40,6 +40,11 @@ public class MesProCraftService {
     @Resource private ObjectProvider<MesProRouteTreeService> routeTrees;
     @Resource private org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate jdbc;
 
+    @Resource private cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService security;
+    @Resource private ObjectProvider<MesCraftRegroupService> regroup;
+    @Resource private ObjectProvider<MesProcessRegroupService> processRegroup;
+    private final ThreadLocal<JSONObject> preparingCraftOwners = new ThreadLocal<>();
+
     public void lockCatalog() {
         Long tenant = TenantContextHolder.getRequiredTenantId();
         craftMapper.ensureSequence(tenant);
@@ -101,7 +106,13 @@ public class MesProCraftService {
     public MesProCraftDO create(MesProCraftSaveReqVO request) {
         lockCatalog();
         if (request.getId() != null) throw invalid("新增工艺不能指定编号");
-        requireProcess(request.getProcessId());
+        var process = processMapper.selectById(request.getProcessId());
+        if (process == null || !Objects.equals(0,process.getStatus())) throw invalid("请选择启用的所属工序");
+        for (var pending : changes()) {
+            if (Set.of("PREPARING", "PENDING", "APPLYING").contains(pending.getStatus())
+                    && MesProcessRegroupService.involves(pending,"PROCESS",process.getId()))
+                throw invalid("所属工序正在合并或拆分，暂不能新增工艺");
+        }
         JSONArray parameters = normalize(request.getParameters());
         validateDefinitions(request.getProcessId(), parameters);
         MesProCraftDO craft = insertCraft(request.getName(), request.getProcessId(), parameters);
@@ -234,7 +245,7 @@ public class MesProCraftService {
         return result;
     }
 
-    private List<MesProRouteVersionDO> openCandidates() {
+    List<MesProRouteVersionDO> openCandidates() {
         return versionMapper.selectList(new LambdaQueryWrapperX<MesProRouteVersionDO>()
                 .in(MesProRouteVersionDO::getLifecycleStatus, List.of("DRAFT", "PENDING_APPROVAL", "READY_TO_PUBLISH")));
     }
@@ -441,6 +452,8 @@ public class MesProCraftService {
     public void completeEmptyBatch(MesProCraftChangeDO change) {
         if (!"BATCH".equals(change.getApprovalScope()) || !"PENDING".equals(change.getStatus())
                 || !JSON.parseArray(change.getCandidateIdsJson()).isEmpty()) throw invalid("整批变更状态不正确");
+        if (MesCraftRegroupService.isRegroup(change)) regroup.getObject().verify(change);
+        if (MesProcessRegroupService.handles(change)) processRegroup.getObject().verifyAndApply(change);
         applyCraft(change);
     }
 
@@ -449,14 +462,25 @@ public class MesProCraftService {
                                    List<MesProRouteVersionDO> references,
                                    java.util.function.BiConsumer<MesProRouteVersionDO, JSONObject> transform) {
         lockCatalog();
-        MesProCraftChangeDO change = newChange(null, "SHARED", before, proposal.toJSONString(), reason);
+        return submitGrouped("SHARED", before, proposal, reason, references, transform);
+    }
+
+    MesProCraftChangeDO submitGrouped(String type, String before, JSONObject proposal, String reason,
+                                      List<MesProRouteVersionDO> references,
+                                      java.util.function.BiConsumer<MesProRouteVersionDO, JSONObject> transform) {
+        MesProCraftChangeDO change = newChange(null, type, before, proposal.toJSONString(), reason);
         if (changeMapper.insert(change) != 1) throw invalid("共享资料变更记录保存失败");
         for (MesProRouteVersionDO active : references) {
             MesProRouteVersionDO candidate = newCandidate(active, reason);
             JSONObject snapshot = JSON.parseObject(active.getRouteSnapshotJson());
             snapshot.getJSONObject("configSnapshots").remove("craftChangeId");
             transform.accept(active, snapshot);
-            saveGroupedCandidate(change, candidate, snapshot);
+            if (MesProcessRegroupService.handles(change)) preparingCraftOwners.set(proposal.getJSONObject("craftOwners"));
+            try {
+                saveGroupedCandidate(change, candidate, snapshot);
+            } finally {
+                preparingCraftOwners.remove();
+            }
         }
         submitGroup(change);
         return changeMapper.selectById(change.getId());
@@ -487,9 +511,11 @@ public class MesProCraftService {
                     || !Objects.equals(hashes.getString(v.getId() + ":source"), active.getRouteSnapshotSha256()))
                 throw invalid("关联流程的正式参数已变化，整次工艺修改不能生效");
         }
+        if (MesCraftRegroupService.isRegroup(change)) regroup.getObject().verify(change);
         if ("TREE".equals(change.getChangeType())) routeTrees.getObject().verifyChange(change);
         if ("SHARED".equals(change.getChangeType())) sharedChanges.getObject().verifyBeforePublish(change);
         if ("UPDATE".equals(change.getChangeType())) verifyCraftBeforePublish(change);
+        if (MesProcessRegroupService.handles(change)) processRegroup.getObject().verifyAndApply(change);
         change.setStatus("APPLYING"); saveChange(change);
         for (Long id : ids) lifecycle.getObject().publishCandidate(id, publisherId);
         applyCraft(change);
@@ -499,6 +525,7 @@ public class MesProCraftService {
         if (changeMapper.updateById(change) != 1) throw invalid("工艺变更状态保存失败");
     }
     private void applyCraft(MesProCraftChangeDO change) {
+        if (MesCraftRegroupService.isRegroup(change)) regroup.getObject().retireSources(change);
         if ("SHARED".equals(change.getChangeType())) sharedChanges.getObject().apply(change);
         if ("UPDATE".equals(change.getChangeType())) {
             MesProCraftDO after = JSON.parseObject(change.getAfterJson(), MesProCraftDO.class);
@@ -525,10 +552,11 @@ public class MesProCraftService {
     public void assertEditable(MesProRouteVersionDO version) {
         if (groupId(version) != null) throw invalid("该候选版本属于工艺整批升级，请在工艺库处理整次修改");
     }
-    private void assertNoPending(Long craftId) {
+    void assertNoPending(Long craftId) {
         for (MesProCraftChangeDO change : changes()) {
             if (!Set.of("PREPARING", "PENDING", "APPLYING").contains(change.getStatus())) continue;
-            if (Objects.equals(craftId, change.getCraftId()) || "INITIALIZE".equals(change.getChangeType()))
+            if (MesProcessRegroupService.involves(change, "CRAFT", craftId) || MesCraftRegroupService.involves(change, craftId)
+                    || Objects.equals(craftId, change.getCraftId()) || "INITIALIZE".equals(change.getChangeType()))
                 throw invalid("该工艺存在尚未完成的关联升级");
             if ("SHARED".equals(change.getChangeType())) {
                 JSONObject request = JSON.parseObject(change.getAfterJson()).getJSONObject("request");
@@ -543,6 +571,8 @@ public class MesProCraftService {
         lockCatalog();
         MesProCraftChangeDO change = changeMapper.selectById(id);
         if (change == null) throw invalid("工艺修改记录不存在");
+        if (MesProcessRegroupService.handles(change) && !security.hasPermission("mes:pro-process:update"))
+            throw new org.springframework.security.access.AccessDeniedException("缺少工序修改权限");
         if ("CANCELLED".equals(change.getStatus())) return;
         if (!"PENDING".equals(change.getStatus())) throw invalid("当前修改不能取消");
         abort(change, SecurityFrameworkUtils.getLoginUserId());
@@ -661,6 +691,14 @@ public class MesProCraftService {
     public void validateBindings(JSONObject snapshots) {
         JSONArray values = snapshots.getJSONArray("productionProcessConfigs");
         if (values == null) return;
+        JSONObject projected = preparingCraftOwners.get();
+        Long groupId = snapshots.getLong("craftChangeId");
+        if (projected == null && groupId != null) {
+            MesProCraftChangeDO change = changeMapper.selectById(groupId);
+            if (change != null && MesProcessRegroupService.handles(change)
+                    && Set.of("PREPARING","PENDING").contains(change.getStatus()))
+                projected = JSON.parseObject(change.getAfterJson()).getJSONObject("craftOwners");
+        }
         for (Object raw : values) {
             JSONObject config = (JSONObject) raw;
             List<JSONObject> bound = bindings(config);
@@ -677,9 +715,11 @@ public class MesProCraftService {
                     if (Objects.equals(id, change.getCraftId()) && Set.of("PREPARING", "APPLYING").contains(change.getStatus()))
                         parameters = JSON.parseArray(JSON.parseObject(change.getAfterJson()).getString("parametersJson"));
                 }
-                if (!Objects.equals(craft.getProcessId(), config.getLong("processId")))
+                Long owner = craft.getProcessId();
+                if (projected != null && projected.containsKey(id.toString())) owner = projected.getLong(id.toString());
+                if (!Objects.equals(owner, config.getLong("processId")))
                     throw invalid("工艺归属或参数内容已变化，请重新选择工艺");
-                if (!Objects.equals(fingerprint(craft.getProcessId(), parameters), binding.getString("craftFingerprint")))
+                if (!Objects.equals(fingerprint(owner, parameters), binding.getString("craftFingerprint")))
                     throw invalid("工艺归属或参数内容已变化，请重新选择工艺");
                 JSONArray ids = binding.getJSONArray("craftDeviceIds");
                 if (ids == null) throw invalid("工艺缺少执行设备关联");

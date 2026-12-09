@@ -1,3 +1,4 @@
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import {
   DCC_CONTROLLED_FILE_STATUS_OPTIONS,
   getDccControlledFileStageByStatus,
@@ -256,10 +257,10 @@ export const isControlledFileRowDownloadable = (status: string | undefined) => {
 
 export const resolveControlledFileActionErrorMessage = (error: unknown, fallback: string) => {
   if (error instanceof Error && error.message && error.message !== 'error') {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error && error !== 'error') {
-    return error
+    return toChineseErrorMessage(error)
   }
   return fallback
 }

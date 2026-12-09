@@ -94,17 +94,21 @@ test('QA content guard preserves cancelled edits, ignores independently saved eq
 
 test('equipment hydration clears stale unbound reason without marking concurrent content edits saved', async () => {
   const ast = ts.createSourceFile('page.ts', source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1], ts.ScriptTarget.Latest, true)
-  const names = ['qaContentSnapshot', 'savedQaContent', 'getQaItemNameGroup', 'applyQaEquipmentOptionsToItemNameGroup', 'loadQaEquipmentBindings']
+  const names = ['qaContentSnapshot', 'savedQaContent', 'getQaItemNameGroup', 'applyQaEquipmentOptionsToItemNameGroup', 'loadQaEquipmentBindings', 'resolvePositiveId']
   const code = ast.statements.filter(s => ts.isVariableStatement(s) &&
     names.includes(s.declarationList.declarations[0].name.getText(ast))).map(s => s.getText(ast)).join('\n')
   let finish
+  const calls = []
   const row = { itemCode: 'A', itemName: 'Dimension', equipmentOptions: [], equipmentUnboundReason: 'Old', standardText: 'Original' }
-  const ctx = { ref: value => ({ value }), qaRegulationDraft: {}, qaInspectionTypeRules: [], commonRegulationBindingRows: { value: [] },
+  const ctx = { loadedQaVersionId: {value: 303}, resolvePositiveId: Number, ref: value => ({ value }), qaRegulationDraft: {}, qaInspectionTypeRules: [], commonRegulationBindingRows: { value: [] },
     qaRegulationItems: { value: [row] }, qaEquipmentBindingLoadError: {}, resolveDccProjectCodeErrorMessage: String,
-    toQaEquipmentOptions: x => x, QcTemplateApi: { getPqcItemEquipmentConfigBatch: () => new Promise(r => { finish = r }) } }
+    toQaEquipmentOptions: x => x, QcTemplateApi: { getPqcItemEquipmentConfigBatch: (...args) => { calls.push(args); return new Promise(r => { finish = r }) } } }
   vm.runInNewContext(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText +
     '\nglobalThis.load = loadQaEquipmentBindings; globalThis.dirty = () => qaContentSnapshot() !== savedQaContent.value', ctx)
   const loading = ctx.load('1')
+  assert.equal(calls[0][0], '1')
+  assert.deepEqual(Array.from(calls[0][1]), ['A'])
+  assert.equal(calls[0][2], 303)
   row.standardText = 'Changed'
   finish([{ equipmentId: 1 }])
   await loading
@@ -112,4 +116,8 @@ test('equipment hydration clears stale unbound reason without marking concurrent
   assert.equal(ctx.dirty(), true)
   row.standardText = 'Original'
   assert.equal(ctx.dirty(), false)
+  ctx.loadedQaVersionId.value = undefined
+  await assert.rejects(() => ctx.load('1'), /版本/)
+  assert.equal(calls.length, 1)
+  assert.match(ctx.qaEquipmentBindingLoadError.value, /加载失败/)
 })

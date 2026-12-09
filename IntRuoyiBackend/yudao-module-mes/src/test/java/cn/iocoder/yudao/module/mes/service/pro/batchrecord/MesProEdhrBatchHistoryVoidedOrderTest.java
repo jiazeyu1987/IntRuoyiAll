@@ -37,6 +37,31 @@ class MesProEdhrBatchHistoryVoidedOrderTest {
         }
     }
 
+    @Test void exactIncomingLotBuildsItsOwnBoundParameterWithoutFuzzyLot() {
+        var request = new EdhrBatchExecutionPageReqVO();
+        request.setExactMaterialLot("LOT-1");
+        var query = new LambdaQueryWrapperX<MesProEdhrBatchExecutionDO>();
+        MesProEdhrTraceSearchSql.applyActiveOrder(query, request, new MesProEdhrTraceSearchScope(Set.of()));
+        assertTrue(query.getSqlSegment().contains("m.lot_number="));
+        assertEquals(List.of("LOT-1"), new ArrayList<>(query.getParamNameValuePairs().values()));
+        assertFalse(query.getSqlSegment().contains("LOWER(m.lot_number)"));
+    }
+
+    @Test void orderSpecificationQuantityAndExactBatchApplyTogetherBeforePaging() throws Exception {
+        try (var c = database()) {
+            var request = new EdhrBatchExecutionPageReqVO();
+            request.setMaterialSpecification("A-10");
+            request.setOrderQuantity(new java.math.BigDecimal("12.500"));
+            request.setExactBatchCode("LOT");
+            assertEquals(List.of(1L), query(c, request, 20L, true, 0));
+            request.setOrderQuantity(new java.math.BigDecimal("12"));
+            assertEquals(List.of(), query(c, request, 20L, true, 0));
+            request.setOrderQuantity(new java.math.BigDecimal("12.5"));
+            request.setExactBatchCode("LO");
+            assertEquals(List.of(), query(c, request, 20L, true, 0));
+        }
+    }
+
     @Test void mapperCountAndProjectionPreserveReviewAndCycleIdentity() throws Exception {
         try (var c = database()) {
             var config = new MybatisConfiguration();
@@ -96,6 +121,9 @@ class MesProEdhrBatchHistoryVoidedOrderTest {
             String code = id==1 ? "881MO072484" : "WO-"+id;
             s.execute("INSERT INTO mes_pro_edhr_nonconformance_review VALUES("+id+","+tenant+","+id+","+id+","+batchId+","+(id==6?1:0)+",'"+status+"','"+disposition+"','"+code+"','LOT',30,30)");
         }
+        s.execute("ALTER TABLE mes_pro_work_order ADD material_specification VARCHAR");
+        s.execute("ALTER TABLE mes_pro_work_order ADD quantity DECIMAL(18,4)");
+        s.execute("UPDATE mes_pro_work_order SET material_specification='A-10',quantity=12.5 WHERE id=1");
         s.execute("ALTER TABLE mes_pro_edhr_nonconformance_review ADD review_code VARCHAR");
         s.execute("ALTER TABLE mes_pro_edhr_nonconformance_review ADD create_time TIMESTAMP");
         s.execute("ALTER TABLE mes_pro_edhr_nonconformance_review ADD update_time TIMESTAMP");

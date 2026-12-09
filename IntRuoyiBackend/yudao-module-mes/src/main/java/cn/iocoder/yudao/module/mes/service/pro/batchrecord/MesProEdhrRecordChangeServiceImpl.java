@@ -772,7 +772,6 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                         .setCellValuesHash(execution.getCellValuesHash()));
 
         MesProBatchRecordExecutionDO revision = supplementRevisionService.create(event, execution);
-        workTaskService.createRecordChangeRework(event.getId(), execution.getId(), revision.getId(), event.getReasonText());
         LocalDateTime now = now();
         changeEventMapper.updateById(new MesProEdhrRecordChangeEventDO()
                 .setId(event.getId())
@@ -782,6 +781,7 @@ public class MesProEdhrRecordChangeServiceImpl implements MesProEdhrRecordChange
                 .setApprovedAt(now)
                 .setApprovalSignatureId(approvalSignatureId)
                 .setEffectiveAt(now));
+        workTaskService.createRecordChangeRework(event.getId(), execution.getId(), revision.getId(), event.getReasonText());
         recordChangeTaskService.complete(changeEventMapper.selectById(event.getId()));
         return toResp(changeEventMapper.selectById(event.getId()));
     }

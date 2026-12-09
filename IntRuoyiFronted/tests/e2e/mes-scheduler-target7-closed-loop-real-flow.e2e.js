@@ -169,9 +169,11 @@ async function openWorkbench(page) {
 async function verifySchedulerRuntimeStatusUi(page) {
   await openWorkbench(page)
   await page.getByRole('button', { name: /排产设置/ }).first().click()
-  for (const text of ['默认允许使用夜班', '可用夜班班次与产能', '自动排产任务', '处理器 mesProNightlyReplanJob']) {
-    await page.getByText(text).first().waitFor({ state: 'visible', timeout: 30000 })
-  }
+  const dialog = page.locator('.scheduler-workbench__settings-dialog')
+  await page.getByRole('tab', { name: '排产策略', exact: true }).click()
+  await dialog.getByText('自动重排时间', { exact: true }).waitFor({ state: 'visible' })
+  assert.equal(await dialog.locator('.scheduler-workbench__runtime-card').count(), 0, '设置弹框已移除运行状态卡片。')
+  assert.equal(await dialog.getByRole('button', { name: /导入全部数据包|导出全部数据包/ }).count(), 0, '设置弹框已移除数据包导入导出入口。')
   await page.keyboard.press('Escape')
   await settle(page)
 }

@@ -122,6 +122,7 @@ export interface MesProScheduleOrderProcessFeedbackHistoryVO {
 }
 
 export interface MesProScheduleOrderProcessWipVO {
+  sourceApplyLogId?: number
   routeId: number
   routeCode: string
   routeName: string
@@ -303,6 +304,7 @@ export interface MesProScheduleOrderPreflightIssueVO {
   productCode?: string
   productName?: string
   processId?: number
+  processCode?: string
   processName?: string
   message: string
   ownerRole?: string
@@ -373,6 +375,11 @@ export interface MesProScheduleOrderActionReqVO {
 }
 
 export interface MesProScheduleOrderPageReqVO {
+  sourceApplyLogId?: string
+  sourceRouteId?: string
+  sourceRouteVersionId?: string
+  sourceRouteProcessId?: string
+  sourceScheduleOrderIds?: string[]
   pageNo?: number
   pageSize?: number
   code?: string
@@ -496,8 +503,8 @@ const normalizeProcessWipStatistics = (
 }
 
 export const MesProScheduleOrderApi = {
-  getScheduleOrderPage: async (params: MesProScheduleOrderPageReqVO) => {
-    const data = await request.get({ url: '/mes/pro/schedule-order/page', params })
+  getScheduleOrderPage: async (params: MesProScheduleOrderPageReqVO, ignoreErrorMessage = false) => {
+    const data = await request.get({ url: '/mes/pro/schedule-order/page', params, ignoreErrorMessage })
     return {
       ...data,
       list: Array.isArray(data.list) ? data.list.map(normalizeScheduleOrder) : []
@@ -521,9 +528,9 @@ export const MesProScheduleOrderApi = {
     })
   },
 
-  getProcessWipStatistics: async () => {
+  getProcessWipStatistics: async (expectedSourceApplyLogId?: number) => {
     const data = await request.get<MesProScheduleOrderProcessWipVO[]>({
-      url: '/mes/pro/schedule-order/process-wip-statistics'
+      url: '/mes/pro/schedule-order/process-wip-statistics', params: { expectedSourceApplyLogId }
     })
     if (!Array.isArray(data)) throw new Error('工序在制统计响应格式错误')
     return data.map(normalizeProcessWipStatistics)
@@ -574,11 +581,12 @@ export const MesProScheduleOrderApi = {
     }
   },
 
-  preflightScheduleOrders: async (data: MesProScheduleOrderPreflightReqVO) => {
+  preflightScheduleOrders: async (data: MesProScheduleOrderPreflightReqVO, ignoreErrorMessage = false) => {
     return await request.post<MesProScheduleOrderPreflightRespVO>({
       url: '/mes/pro/schedule-order/preflight',
       data,
-      timeout: REPLAN_REQUEST_TIMEOUT
+      timeout: REPLAN_REQUEST_TIMEOUT,
+      ignoreErrorMessage
     })
   },
 

@@ -26,6 +26,7 @@ const event = (id, loss) => ({ id, routeProcessId: 501, outputQuantity: 6000,
 const harness = (checkChanges = false) => {
   const reads = new Map(), names = new Map(), errors = [], watchers = [], writes = []
   const context = {
+    requiresOwnProductionReturnCorrection: () => false,
     route: { fullPath: '/leader' }, approvalInvalidation: { syncSession: () => ({ key: 'session1' }) },
     watch: (getter, callback) => watchers.push({ getter, callback }), onBeforeUnmount() {}, onDeactivated() {},
     processConfigRows: { value: [] }, correctionForm: {}, correctionEvent: { value: undefined },

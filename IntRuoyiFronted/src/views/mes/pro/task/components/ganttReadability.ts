@@ -62,14 +62,14 @@ const toTrimmedText = (value: unknown) => String(value ?? '').trim()
 export const getGanttWorkOrderProcessLabel = (task: ReadableGanttTask) => {
   const workOrderCode = toTrimmedText(task.workOrderCode)
   if (!workOrderCode) {
-    throw new Error(`production gantt task missing workOrderCode: ${getTaskLabel(task)}`)
+    throw new Error(`生产甘特图任务缺少工单编号：${getTaskLabel(task)}`)
   }
   if (isProjectTask(task)) {
     return workOrderCode
   }
   const process = toTrimmedText(task.process)
   if (!process) {
-    throw new Error(`production gantt task missing process: ${getTaskLabel(task)}`)
+    throw new Error(`生产甘特图任务缺少工序：${getTaskLabel(task)}`)
   }
   return `${workOrderCode} / ${process}`
 }
@@ -98,7 +98,7 @@ const parseLocalDateParts = (value: string) => {
 }
 
 const toReadableError = (fieldName: string, task: ReadableGanttTask) =>
-  `production gantt task missing ${fieldName}: ${getTaskLabel(task)}`
+  `生产甘特图任务缺少 ${fieldName} 字段：${getTaskLabel(task)}`
 
 const toMissingScheduleReason = (task: ReadableGanttTask) => {
   const hasStart = isPresent(resolveDateValue(task, 'startDate'))
@@ -123,7 +123,7 @@ export const parseGanttDate = (
 
   if (value instanceof Date) {
     if (Number.isNaN(value.getTime())) {
-      throw new Error(`production gantt task invalid ${fieldName}: ${getTaskLabel(task)}`)
+      throw new Error(`生产甘特图任务的 ${fieldName} 字段无效：${getTaskLabel(task)}`)
     }
     return cloneDate(value)
   }
@@ -131,7 +131,7 @@ export const parseGanttDate = (
   if (typeof value === 'number') {
     const parsed = new Date(value)
     if (Number.isNaN(parsed.getTime())) {
-      throw new Error(`production gantt task invalid ${fieldName}: ${getTaskLabel(task)}`)
+      throw new Error(`生产甘特图任务的 ${fieldName} 字段无效：${getTaskLabel(task)}`)
     }
     return parsed
   }
@@ -139,7 +139,7 @@ export const parseGanttDate = (
   const parsedByParts = parseLocalDateParts(String(value))
   const parsed = parsedByParts ?? new Date(String(value))
   if (Number.isNaN(parsed.getTime())) {
-    throw new Error(`production gantt task invalid ${fieldName}: ${getTaskLabel(task)}`)
+    throw new Error(`生产甘特图任务的 ${fieldName} 字段无效：${getTaskLabel(task)}`)
   }
   return parsed
 }
@@ -176,7 +176,7 @@ const resolveOwnTaskRange = (task: ReadableGanttTask): TaskRange => {
   let endDate = parseGanttDate(rawEnd, 'endDate', task)
 
   if (endDate.getTime() < startDate.getTime()) {
-    throw new Error(`production gantt task endDate before startDate: ${getTaskLabel(task)}`)
+    throw new Error(`生产甘特图任务的结束时间早于开始时间：${getTaskLabel(task)}`)
   }
 
   if (endDate.getTime() === startDate.getTime()) {
@@ -186,7 +186,7 @@ const resolveOwnTaskRange = (task: ReadableGanttTask): TaskRange => {
     } else if (isMidnight(startDate) && isMidnight(endDate)) {
       endDate = addHours(startDate, WORKDAY_HOURS)
     } else {
-      throw new Error(`production gantt task zero duration: ${getTaskLabel(task)}`)
+      throw new Error(`生产甘特图任务的时长不能为零：${getTaskLabel(task)}`)
     }
   }
 
@@ -216,7 +216,7 @@ export const normalizeGanttTasksForReadability = (
 
   for (const task of items) {
     if (task.id === null || task.id === undefined || task.id === '') {
-      throw new Error('production gantt task missing id')
+      throw new Error('生产甘特图任务缺少编号')
     }
   }
 
@@ -240,7 +240,7 @@ export const normalizeGanttTasksForReadability = (
       return cached
     }
     if (resolving.has(taskId)) {
-      throw new Error(`production gantt task parent cycle: ${getTaskLabel(task)}`)
+      throw new Error(`生产甘特图任务的上下级关系存在循环：${getTaskLabel(task)}`)
     }
     resolving.add(taskId)
 

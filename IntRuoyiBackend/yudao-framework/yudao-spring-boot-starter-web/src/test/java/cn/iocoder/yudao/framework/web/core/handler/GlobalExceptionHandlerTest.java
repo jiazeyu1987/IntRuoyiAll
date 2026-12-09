@@ -32,6 +32,37 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class GlobalExceptionHandlerTest {
 
     @Test
+    void protectedBusinessMessage_onlyExposesFixedAllowlistedGuidance() {
+        GlobalExceptionHandler handler = new GlobalExceptionHandler("test-app", mock(ApiErrorLogCommonApi.class));
+        String allowed = ReflectionTestUtils.invokeMethod(handler, "protectedBusinessMessage", 1_040_750_516);
+        String unknown = ReflectionTestUtils.invokeMethod(handler, "protectedBusinessMessage", 1_040_750_470);
+        assertNotNull(allowed);
+        assertTrue(allowed.contains("不合格评审列表"));
+        assertEquals("操作未完成，请检查输入后重试", unknown);
+        assertNotEquals(allowed, unknown);
+    }
+
+
+    @Test
+    void integerOverflow_returnsBadRequestFromRealJacksonCause() {
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        com.fasterxml.jackson.databind.JsonMappingException cause = assertThrows(
+                com.fasterxml.jackson.databind.JsonMappingException.class,
+                () -> mapper.readValue("{\"priorityNo\":2147483648}", PriorityInput.class));
+        assertInstanceOf(com.fasterxml.jackson.core.exc.InputCoercionException.class, cause.getCause());
+        org.springframework.http.converter.HttpMessageNotReadableException exception =
+                new org.springframework.http.converter.HttpMessageNotReadableException("Invalid input", cause,
+                        new org.springframework.mock.http.MockHttpInputMessage(new byte[0]));
+        CommonResult<?> result = new GlobalExceptionHandler("test-app", mock(ApiErrorLogCommonApi.class))
+                .methodArgumentTypeInvalidFormatExceptionHandler(exception);
+        assertEquals(400, result.getCode());
+    }
+
+    public static class PriorityInput {
+        public Integer priorityNo;
+    }
+
+    @Test
     void protectedStackTrace_keepsCausalDetailsWithinTextCapacityByCompressingSharedFrames() {
         StackTraceElement[] shared = new StackTraceElement[240];
         Arrays.setAll(shared, i -> new StackTraceElement("cn.iocoder.yudao.framework.ProductionInterceptor" + i,

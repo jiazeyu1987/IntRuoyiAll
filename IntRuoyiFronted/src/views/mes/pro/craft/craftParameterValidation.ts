@@ -3,7 +3,10 @@ import type { CraftParameter } from '@/api/mes/pro/craft'
 /** 在保存和预览共用入口检查必填默认值，后端仍负责完整规则校验。 */
 export const validateCraftParameterDefaults = (parameters: CraftParameter[]): string => {
   for (const [index, parameter] of parameters.entries()) {
-    const label = `第${index + 1}行参数“${parameter.parameterName || parameter.parameterCode || '未命名参数'}”${parameter.parameterCode ? `（${parameter.parameterCode}）` : ''}`
+    const parameterName = parameter.parameterName || parameter.parameterCode || '未命名参数'
+    const codeSuffix = parameter.parameterCode && parameterName !== parameter.parameterCode
+      ? `（${parameter.parameterCode}）` : ''
+    const label = `第${index + 1}行参数“${parameterName}”${codeSuffix}`
     if (
       parameter.valueType === 'BOOLEAN' &&
       parameter.defaultValue !== 0 &&

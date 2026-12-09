@@ -45,14 +45,14 @@ export interface ProcessPoolTimelineMaterialDetailVO {
 }
 
 export interface ProcessPoolTimelineSelectedDeviceVO {
-  deviceId?: number
+  deviceId?: number | string
   deviceCode?: string
   deviceName?: string
   inMeteringValidityPeriod?: boolean
 }
 
 export interface ProcessPoolTimelineDeviceParameterReadingVO {
-  deviceId?: number
+  deviceId?: number | string
   deviceCode?: string
   deviceName?: string
   parameterCode?: string
@@ -113,7 +113,7 @@ export interface ProcessPoolTimelineEventVO {
   signatureEmployeeUserId?: number
   signatureEmployeeUserName?: string
   electronicSignatureId?: number
-  deviceId?: number
+  deviceId?: number | string
   deviceCode?: string
   deviceName?: string
   workstationId?: number
@@ -130,6 +130,8 @@ export interface ProcessPoolTimelineEventVO {
   workOrderId?: number
   workOrderCode?: string
   workOrderName?: string
+  nonconformanceReviewPending?: boolean
+  temporaryFrozen?: boolean
   productId?: number
   productCode?: string
   productName?: string
@@ -150,6 +152,8 @@ export interface ProcessPoolTimelineEventVO {
   sourceRecordbookEntryId?: number
   sourceRecordbookEventId?: number
   outputQuantity?: number
+  workOrderQuantity?: number
+  processReportedQuantity?: number
   lossQuantity?: number
   reportAllocations: ProcessPoolTimelineReportAllocationVO[]
   reportAllocatedQuantity?: number

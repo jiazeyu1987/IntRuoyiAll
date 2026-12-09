@@ -91,9 +91,17 @@ public class MesEdhrSourceCreationVerificationService {
         completionHeader(main, row, null);
         JsonNode before = strict(main.columns().beforeStateJson()), after = strict(main.columns().afterStateJson());
         keys(before, Set.of("activeOrderId", "activeStatus", "businessStatus", "version", "affectedRowAuditManifest"));
-        keys(after, Set.of("activeOrderId", "completedVersion", "completionReceiptId", "completionStatus", "batchRecordStatus",
+        keys(after, Set.of("activeOrderId", "completedVersion", "completionReceiptId", "completionStatus",
+                "confirmIncompleteProgress", "productionProgressPercent", "inspectionProgressPercent", "batchRecordStatus",
                 "processInspectionStatus", "batchRecordId", "processInspectionId", "lossReportStatus", "hasActualLoss", "lossQuantity",
                 "zeroLossConfirmationSnapshot", "sourceSnapshotHash", "completionReceiptHash", "affectedRowAuditManifest"));
+        require(after.get("confirmIncompleteProgress").isBoolean()
+                && after.get("productionProgressPercent").isNumber()
+                && after.get("inspectionProgressPercent").isNumber(), "SOURCE_OWNER_INTEGRITY_FAILED");
+        require(after.get("confirmIncompleteProgress").booleanValue()
+                || (after.get("productionProgressPercent").decimalValue().compareTo(java.math.BigDecimal.valueOf(100)) == 0
+                    && after.get("inspectionProgressPercent").decimalValue().compareTo(java.math.BigDecimal.valueOf(100)) == 0),
+                "SOURCE_OWNER_INTEGRITY_FAILED");
         businessLong(before.get("activeOrderId"), row.getActiveOrderId()); eqNode(before, "activeStatus", TextNode.valueOf("ACTIVE"));
         text(before.get("businessStatus")); eqNode(before, "version", IntNode.valueOf(row.getExpectedVersion()));
         businessLong(after.get("activeOrderId"), row.getActiveOrderId()); businessLong(after.get("completionReceiptId"), row.getId());

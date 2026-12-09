@@ -83,6 +83,7 @@ public class MesSimplePqcPublishService {
         for (var entry : groups.entrySet()) {
             var config = new MesPqcItemEquipmentBatchConfigSaveReqVO();
             config.setDccProjectCodeId(request.getDccProjectCodeId());
+            config.setRegulationVersionId(draft.getDraftVersionId());
             config.setItemCode(entry.getValue().get(0).getItemCode());
             config.setItemCodes(entry.getValue().stream().map(MesQaInspectionRegulationSaveReqVO.InspectionItem::getItemCode).toList());
             config.setItemNameSnapshot(entry.getKey());

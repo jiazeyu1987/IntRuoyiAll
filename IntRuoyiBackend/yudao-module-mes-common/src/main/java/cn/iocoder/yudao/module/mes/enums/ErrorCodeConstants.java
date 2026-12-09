@@ -228,6 +228,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_SCHEDULE_ORDER_MANUAL_FINISH_ALREADY = new ErrorCode(1_040_270_017, "排产工单已人工完成，不能重复操作");
     ErrorCode PRO_SCHEDULE_ORDER_MANUAL_FINISH_NOT_ACTIVE = new ErrorCode(1_040_270_018, "排产工单未处于人工完成状态，不能撤销");
     ErrorCode PRO_SCHEDULE_ORDER_WORKER_QUANTITY_REQUIRED = new ErrorCode(1_040_270_019, "工序所需的人员数量尚未配置。请联系工艺维护人员，在工艺路线的排产配置中补齐人员数量后重试。");
+    ErrorCode PRO_SCHEDULE_ORDER_SOURCE_SCOPE_INVALID = new ErrorCode(1_040_270_025, "来源统计范围无效，请返回工作台刷新");
     ErrorCode PRO_SCHEDULE_ORDER_PROCESS_WIP_NOT_EXISTS = new ErrorCode(1_040_270_020, "当前没有可写入的工序在制记录，processId={}");
     ErrorCode PRO_SCHEDULE_ORDER_PROCESS_WIP_CALENDAR_RULE_REQUIRED = new ErrorCode(1_040_270_021, "工序启用夜班但缺少排程日历规则，processId={}");
     ErrorCode PRO_SCHEDULE_ORDER_RESOURCE_CAPACITY_REQUIRED = new ErrorCode(1_040_270_022, "工序尚未配置可用的工作站资源和产能。请联系工艺维护人员，在工艺路线的排产配置中检查工作站、资源及产能，补齐配置后重试。");
@@ -291,6 +292,10 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_ROUTE_VERSION_NOT_EXISTS = new ErrorCode(1_040_271_030, "工艺路线版本不存在，routeVersionId={}");
     ErrorCode PRO_ROUTE_VERSION_PUBLISH_POLICY_NOT_FOUND = new ErrorCode(1_040_271_057, "当前租户未配置已发布的工艺路线版本发布策略，请在平台业务审批策略中配置并发布后重试");
     ErrorCode PRO_ROUTE_VERSION_ACTIVE_NOT_EXISTS = new ErrorCode(1_040_271_031, "工艺路线缺少当前生效版本，routeId={}");
+    ErrorCode PRO_ROUTE_CANDIDATE_FINGERPRINT_REQUIRED = new ErrorCode(1_040_271_058, "保存候选版本必须提供快照指纹，请刷新后重试，candidateRouteVersionId={}");
+    ErrorCode PRO_ROUTE_CANDIDATE_CONTENT_CONFLICT = new ErrorCode(1_040_271_059, "候选版本内容或状态已变化，请刷新后重试，candidateRouteVersionId={}");
+    ErrorCode PRO_ROUTE_CANDIDATE_STATE_BLOCKED = new ErrorCode(1_040_271_060, "已有候选版本处于不可编辑状态，请先处理该候选版本，routeId={}，candidateRouteVersionId={}，status={}");
+    ErrorCode PRO_ROUTE_CANDIDATE_OPEN_COUNT_CONFLICT = new ErrorCode(1_040_271_061, "工艺路线存在其他未结束的候选版本，请先处理，routeId={}，candidateRouteVersionId={}，openCandidateCount={}");
     ErrorCode PRO_ROUTE_VERSION_CONFLICT = new ErrorCode(1_040_271_032, "工艺路线当前生效版本已变化，routeId={}，expectedActiveVersionId={}，actualActiveVersionId={}");
     ErrorCode PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE = new ErrorCode(1_040_271_033, "工艺路线候选版本未满足发布条件，routeVersionId={}，status={}");
     ErrorCode PRO_ROUTE_VERSION_PRODUCTION_REFERENCE_FORBIDDEN = new ErrorCode(1_040_271_034, "未发布的工艺路线版本不能用于生产引用，routeVersionId={}，status={}");
@@ -303,7 +308,7 @@ public interface ErrorCodeConstants {
     ErrorCode PRO_ROUTE_SCHEDULE_CALENDAR_RULE_REQUIRED = new ErrorCode(1_040_271_011, "工艺路线排产配置引用的排程日历规则不存在或未配置");
     ErrorCode PRO_ROUTE_SCHEDULE_HOURLY_CAPACITY_REQUIRED = new ErrorCode(1_040_271_012, "工艺路线工序排产小时产能必须大于 0，routeProcessId={}");
     ErrorCode PRO_ROUTE_SCHEDULE_CONFIG_REQUIRED = new ErrorCode(1_040_271_013, "工艺路线工序缺少通用排产配置，routeVersionId={}，routeProcessId={}");
-    ErrorCode PRO_ROUTE_SCHEDULE_CAPACITY_MODE_INVALID = new ErrorCode(1_040_271_036, "排产策略已升级，请选择资源计算、排产产能覆盖或无限公式，routeProcessId={}");
+    ErrorCode PRO_ROUTE_SCHEDULE_CAPACITY_MODE_INVALID = new ErrorCode(1_040_271_036, "排产仅支持产能覆盖模式，routeProcessId={}");
     ErrorCode PRO_ROUTE_SCHEDULE_MANUAL_CAPACITY_REQUIRED = new ErrorCode(1_040_271_037, "排产产能覆盖小时产能必须大于 0，routeProcessId={}");
     ErrorCode PRO_ROUTE_SCHEDULE_INFINITE_DURATION_FORMULA_REQUIRED = new ErrorCode(1_040_271_038, "无限公式必须配置数量系数和基础分钟，routeProcessId={}");
     ErrorCode PRO_ROUTE_SCHEDULE_NIGHT_SHIFT_REQUIRED = new ErrorCode(1_040_271_055, "排产策略必须显式传入夜班开关，routeProcessId={}");
@@ -1146,6 +1151,8 @@ public interface ErrorCodeConstants {
             "一线运行快照不存在或已过期，请退出最大化后重新进入，snapshotId={}");
     ErrorCode PRO_FRONTLINE_SESSION_SNAPSHOT_INVALID = new ErrorCode(1_040_760_123,
             "一线运行快照校验失败：{}");
+    ErrorCode PRO_FRONTLINE_EXECUTION_STATE_BLOCKED = new ErrorCode(1_040_760_124,
+            "当前订单不能继续生产或检验：{}");
 
     // ========== MES 工序池审核副本（1-040-760-200） ==========
     ErrorCode PRO_PROCESS_POOL_REVIEW_COPY_FIELD_MAPPING_REQUIRED = new ErrorCode(1_040_760_200,

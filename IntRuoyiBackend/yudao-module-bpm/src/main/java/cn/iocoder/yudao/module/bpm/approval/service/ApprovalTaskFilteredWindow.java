@@ -10,10 +10,21 @@ public final class ApprovalTaskFilteredWindow {
     @FunctionalInterface public interface Source { PageResult<ApprovalTaskSummary> page(long offset,long limit); }
     public static PageResult<ApprovalTaskSummary> read(List<Source> sources,ApprovalTaskQueryContext context,
             ApprovalQueryWindow requested,boolean exactFilteredCount,Predicate<ApprovalTaskSummary> matches) {
+        // SQL already applies static filters. Count without constructing cursors that load task details.
+        if (!exactFilteredCount && requested.limit() == 0) {
+            long total = 0;
+            for (var source : sources) {
+                var page = Objects.requireNonNull(source.page(0, 0), "APPROVAL_QUERY_PAGE_REQUIRED");
+                long count = Objects.requireNonNull(page.getTotal(), "APPROVAL_QUERY_COUNT_REQUIRED");
+                var rows = Objects.requireNonNull(page.getList(), "APPROVAL_QUERY_ROWS_REQUIRED");
+                if (count < 0 || !rows.isEmpty()) throw new IllegalStateException("APPROVAL_QUERY_COUNT_INVALID");
+                total = Math.addExact(total, count);
+            }
+            return new PageResult<>(List.of(), total);
+        }
         var queue=new PriorityQueue<Cursor>((a,b)->ApprovalCenterServiceImpl.compareRows(a.peek(),b.peek(),context.getViewType()));
         long unfilteredTotal=0;
         for(var source:sources){var cursor=new Cursor(source);unfilteredTotal=Math.addExact(unfilteredTotal,cursor.total);if(cursor.hasNext())queue.add(cursor);}
-        if(!exactFilteredCount&&requested.limit()==0)return new PageResult<>(List.of(),unfilteredTotal);
         long count=0,end=Math.addExact(requested.offset(),requested.limit());var result=new ArrayList<ApprovalTaskSummary>();
         while(!queue.isEmpty()) {
             var cursor=queue.remove();var row=cursor.next();

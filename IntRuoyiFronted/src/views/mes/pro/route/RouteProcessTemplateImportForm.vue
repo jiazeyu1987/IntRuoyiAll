@@ -74,6 +74,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { showImportResult } from '@/utils/importResult'
 import { ProRouteApi } from '@/api/mes/pro/route'
 import type {
@@ -187,10 +189,10 @@ const resetForm = async () => {
 
 const getErrorMessage = (error: unknown, defaultMessage: string) => {
   if (error instanceof Error && error.message) {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error) {
-    return error
+    return toChineseErrorMessage(error)
   }
   return defaultMessage
 }

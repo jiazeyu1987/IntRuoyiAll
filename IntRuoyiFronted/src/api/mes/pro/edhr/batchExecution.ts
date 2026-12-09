@@ -81,6 +81,10 @@ export interface EdhrBatchExecutionPageReqVO extends PageParam {
   tracePerson?: string
   traceEquipment?: string
   traceMaterial?: string
+  materialSpecification?: string
+  orderQuantity?: string | number
+  exactBatchCode?: string
+  exactMaterialLot?: string
   traceMaterialLot?: string
   traceBusinessTime?: string[]
   createTime?: string[]
@@ -840,6 +844,8 @@ export interface EdhrBatchHistoryRowRespVO {
   workOrderCode: string
   batchCode: string
   productName: string
+  materialSpecification?: string
+  orderQuantity?: number
   status: number
   startedAt?: string
   pqcReleasedAt?: string

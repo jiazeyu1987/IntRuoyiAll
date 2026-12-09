@@ -62,6 +62,8 @@ export interface ProScheduleCalendarMonthDayVO {
 }
 
 export interface ProScheduleCalendarMonthRespVO {
+  monthTaskCount: number
+  monthOrderCount: number
   month: string
   simulationCurrentDate: string
   currentScheduleStatus: ProScheduleCalendarCurrentScheduleStatusVO

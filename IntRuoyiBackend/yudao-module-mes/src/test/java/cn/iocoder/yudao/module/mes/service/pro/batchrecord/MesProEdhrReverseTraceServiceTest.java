@@ -662,6 +662,8 @@ class MesProEdhrReverseTraceServiceTest {
 
         assertEquals("MATCHED", result.getQueryStatus());
         assertEquals(2L, result.getTotal());
+        assertEquals(1L, result.getOrderCount(), "同一订单的多个批次只计算一个订单");
+        assertEquals(1L, result.getBatchCount(), "同一订单同一生产批号的多次执行只计算一个生产批次");
     }
 
     @Test

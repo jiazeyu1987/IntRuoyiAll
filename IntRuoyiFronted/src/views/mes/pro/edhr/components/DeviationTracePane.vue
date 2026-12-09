@@ -7,8 +7,8 @@
     <el-empty v-else-if="!rows.length" description="没有偏差" />
     <el-table v-else :data="rows" row-key="id" size="small">
       <el-table-column prop="deviationCode" label="偏差编号" min-width="170" />
-      <el-table-column label="来源" min-width="180"><template #default="{ row }"><span v-if="row.batchExecutionCode">{{ row.batchExecutionCode }}</span><template v-else-if="row.activeOrderId"><WorkOrderCodeLink :code="row.workOrderCode" empty-text="订单" />（生产中发起）</template><span v-else>—</span></template></el-table-column>
-      <el-table-column label="等级" width="110"><template #default="{ row }">{{ row.level === 'CRITICAL' ? '重大（关键）' : '普通' }}</template></el-table-column>
+      <el-table-column label="来源" min-width="180"><template #default="{ row }"><span v-if="row.batchExecutionCode">{{ row.batchExecutionCode }}</span><template v-else-if="row.activeOrderId"><WorkOrderCodeLink :code="row.workOrderCode" empty-text="订单" /></template><span v-else>—</span></template></el-table-column>
+      <el-table-column label="等级" width="110"><template #default="{ row }">{{ row.level === 'CRITICAL' ? '重大' : '普通' }}</template></el-table-column>
       <el-table-column label="状态" width="90"><template #default="{ row }">{{ row.status === 'OPEN' ? '未处理' : '已处理' }}</template></el-table-column>
       <el-table-column label="不合格评审" min-width="220"><template #default="{ row }">{{ row.nonconformanceReviewCode || (row.nonconformanceReviewId ? `#${row.nonconformanceReviewId}` : '—') }}<span v-if="row.nonconformanceDisposition"> / {{ nonconformanceDispositionLabel(row.nonconformanceDisposition) }}</span></template></el-table-column>
       <el-table-column label="详情" width="160" fixed="right"><template #default="{ row }"><el-button link type="primary" @click="openDeviation(row)">查看发起与处理</el-button></template></el-table-column>

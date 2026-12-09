@@ -11,15 +11,18 @@ const ast = ts.createSourceFile('panel.ts', descriptor.scriptSetup.content, ts.S
 const declarations = new Map(ast.statements.filter(ts.isVariableStatement).flatMap(statement =>
   statement.declarationList.declarations.map(d => [d.name.getText(ast), statement.getText(ast)])))
 function load(names, deps) {
+  deps = { pqcPostSubmitRefreshing: ref(false), confirmPqcPieceContextSwitch: () => true, ...deps }
   const code = names.map(name => { assert.ok(declarations.has(name), name); return declarations.get(name) }).join('\n')
   return new Function(...Object.keys(deps), ts.transpileModule(code + `\nreturn { ${names.join(',')} }`,
     { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText)(...Object.values(deps))
 }
 test('completed tasks remain browsable alongside pending tasks; cancelled and malformed tasks do not', () => {
   const { getBrowsablePqcTaskOptions } = load(['getBrowsablePqcTaskOptions'], {
+    selectedPqcGroupNo: ref(1),
     resolveFrontlinePqcTaskInvalidFields: option => option.valid ? [] : ['task identity']
   })
-  const tasks = ['PENDING', 'SUBMITTED', 'CONFIRMED', 'CANCELLED'].map((taskStatus, i) => ({ pqcTaskId: i, taskStatus, valid: true }))
+  const tasks = ['PENDING', 'SUBMITTED', 'CONFIRMED', 'CANCELLED'].map((taskStatus, i) => ({ pqcTaskId: i, inspectionGroupNo: 1, taskStatus, valid: true }))
+  tasks.push({ pqcTaskId: 10, inspectionGroupNo: 2, taskStatus: 'SUBMITTED', valid: true })
   tasks.push({ taskStatus: 'SUBMITTED', valid: false })
   assert.deepEqual(getBrowsablePqcTaskOptions({ pqcTaskOptions: tasks }).map(t => t.taskStatus), ['PENDING', 'SUBMITTED', 'CONFIRMED'])
 })

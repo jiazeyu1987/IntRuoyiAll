@@ -63,6 +63,7 @@ function setup(options = {}) {
     diff = result(),
     unmount
   const deps = {
+    ...require('../helpers/load-chinese-errors.cjs')(),
     ref,
     computed,
     watch,

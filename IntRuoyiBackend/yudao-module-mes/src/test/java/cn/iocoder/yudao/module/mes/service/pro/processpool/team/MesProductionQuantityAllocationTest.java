@@ -42,7 +42,7 @@ class MesProductionQuantityAllocationTest {
         when(dependency("stateMapper",MesProcessPoolReportAllocationStateMapper.class).selectByEventIdForUpdate(100L)).thenReturn(state);
         var orders=dependency("activeOrderMapper",MesProcessPoolActiveOrderMapper.class);
         when(orders.selectActiveListByLeaderForUpdate(20L)).thenReturn(List.of(a,b));
-        when(orders.selectByIdForUpdate(10L)).thenReturn(a);when(orders.selectById(10L)).thenReturn(a);when(orders.selectById(11L)).thenReturn(b);
+        when(orders.selectByIdForUpdate(11L)).thenReturn(b);when(orders.selectByIdForUpdate(10L)).thenReturn(a);when(orders.selectById(10L)).thenReturn(a);when(orders.selectById(11L)).thenReturn(b);
         var works=dependency("workOrderMapper",MesProWorkOrderMapper.class);
         when(works.selectListByIdsForUpdate(anyList())).thenReturn(List.of(work(30L),work(31L)));
         when(works.selectListByIds(anyList())).thenReturn(List.of(work(30L),work(31L)));

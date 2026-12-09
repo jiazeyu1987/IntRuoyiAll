@@ -324,6 +324,18 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
                 || activeOrder.getWorkOrderId() == null) {
             throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
         }
+        MesProProcessPoolEventDO sourceEvent = null;
+        if (reqVO.getSourceType() != null || reqVO.getSourceId() != null) {
+            if (!SOURCE_TYPE_PQC_SUBMISSION.equals(reqVO.getSourceType()) || reqVO.getSourceId() == null) {
+                throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
+            }
+            sourceEvent = requirePqcSubmissionEventForUpdate(reqVO.getSourceId());
+            Long eventActiveOrderId = resolveActiveOrderId(null, null, sourceEvent);
+            if (!Objects.equals(activeOrder.getId(), eventActiveOrderId)
+                    || !Objects.equals(activeOrder.getWorkOrderId(), sourceEvent.getWorkOrderId())) {
+                throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
+            }
+        }
         MesProEdhrNonconformanceReviewDO blockingReview = reviewMapper
                 .selectFirstBlockingByWorkOrderId(activeOrder.getWorkOrderId());
         if (blockingReview != null) {
@@ -342,8 +354,8 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
         Boolean previousWorkOrderTemporaryFrozen = captureWorkOrderExternalFreezeAtReviewStart(workOrder, now);
         MesProEdhrNonconformanceReviewDO review = MesProEdhrNonconformanceReviewDO.builder()
                 .reviewCode(buildReviewCode(now))
-                .sourceType(SOURCE_TYPE_ACTIVE_ORDER)
-                .sourceId(activeOrder.getId())
+                .sourceType(sourceEvent == null ? SOURCE_TYPE_ACTIVE_ORDER : SOURCE_TYPE_PQC_SUBMISSION)
+                .sourceId(sourceEvent == null ? activeOrder.getId() : sourceEvent.getId())
                 .activeOrderId(activeOrder.getId())
                 .batchExecutionId(batch == null ? null : batch.getId())
                 .batchExecutionCode(batch == null ? null : batch.getBatchExecutionCode())
@@ -425,7 +437,13 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
         Map<Long, MesProWorkOrderDO> workOrders = workOrderMapper.selectBatchIds(workOrderIds).stream()
                 .collect(java.util.stream.Collectors.toMap(MesProWorkOrderDO::getId,
                         java.util.function.Function.identity(), (left, right) -> left));
-        return activeOrders.stream().map(activeOrder -> {
+        java.util.Set<Long> blockedWorkOrderIds = reviewMapper.selectBlockingByWorkOrderIds(workOrderIds).stream()
+                .map(MesProEdhrNonconformanceReviewDO::getWorkOrderId)
+                .collect(java.util.stream.Collectors.toSet());
+        return activeOrders.stream()
+                .filter(activeOrder -> activeOrder.getWorkOrderId() != null
+                        && !blockedWorkOrderIds.contains(activeOrder.getWorkOrderId()))
+                .map(activeOrder -> {
             MesProWorkOrderDO workOrder = workOrders.get(activeOrder.getWorkOrderId());
             return new MesProEdhrNonconformanceReviewActiveOrderRespVO()
                     .setId(activeOrder.getId())
@@ -1249,7 +1267,8 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
     }
 
     /** The review's persisted cycle is authoritative, including after rework replaces the active order. */
-    private Long requireReviewActiveOrder(Long id) {
+    @Override
+    public Long requireReviewActiveOrder(Long id) {
         if (id == null || id <= 0) throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_SOURCE_INVALID);
         MesProEdhrNonconformanceReviewDO review = reviewMapper.selectById(id);
         if (review == null) throw exception(PRO_EDHR_NONCONFORMANCE_REVIEW_NOT_EXISTS);
@@ -1269,21 +1288,19 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
     public PageResult<MesProEdhrNonconformanceReviewRespVO> getPage(
             MesProEdhrNonconformanceReviewPageReqVO reqVO) {
         PageResult<MesProEdhrNonconformanceReviewDO> page = reviewMapper.selectPage(reqVO);
-        return new PageResult<>(page.getList().stream().map(this::toResp).toList(), page.getTotal());
+        return new PageResult<>(toResponses(page.getList()), page.getTotal());
     }
 
     @Override
     public PageResult<MesProEdhrNonconformanceReviewRespVO> getPendingPage(
             MesProEdhrNonconformanceReviewPageReqVO reqVO) {
         PageResult<MesProEdhrNonconformanceReviewDO> page = reviewMapper.selectPendingPage(reqVO);
-        return new PageResult<>(page.getList().stream().map(this::toResp).toList(), page.getTotal());
+        return new PageResult<>(toResponses(page.getList()), page.getTotal());
     }
 
     @Override
     public List<MesProEdhrNonconformanceReviewRespVO> listByBatchExecutionId(Long batchExecutionId) {
-        return reviewMapper.selectListByBatchExecutionId(batchExecutionId).stream()
-                .map(this::toResp)
-                .toList();
+        return toResponses(reviewMapper.selectListByBatchExecutionId(batchExecutionId));
     }
 
     @Override
@@ -2118,7 +2135,23 @@ public class MesProEdhrNonconformanceReviewServiceImpl implements MesProEdhrNonc
     }
 
     private MesProEdhrNonconformanceReviewRespVO toResp(MesProEdhrNonconformanceReviewDO review) {
-        return BeanUtils.toBean(review, MesProEdhrNonconformanceReviewRespVO.class);
+        return toResponses(java.util.List.of(review)).get(0);
+    }
+
+    private java.util.List<MesProEdhrNonconformanceReviewRespVO> toResponses(java.util.List<MesProEdhrNonconformanceReviewDO> reviews) {
+        var ids = reviews.stream().filter(review -> SOURCE_TYPE_DEVIATION.equals(review.getSourceType()) && review.getDeviationIdsJson() != null)
+                .flatMap(review -> JSON.parseArray(review.getDeviationIdsJson(), Long.class).stream()).distinct().toList();
+        var codes = ids.isEmpty() ? java.util.Map.<Long, MesProEdhrDeviationDO>of() : deviationMapper.selectBatchIds(ids).stream()
+                .filter(deviation -> Objects.equals(deviation.getTenantId(), TenantContextHolder.getRequiredTenantId()))
+                .collect(java.util.stream.Collectors.toMap(MesProEdhrDeviationDO::getId, deviation -> deviation));
+        return reviews.stream().map(review -> {
+            var response = BeanUtils.toBean(review, MesProEdhrNonconformanceReviewRespVO.class);
+            if (SOURCE_TYPE_DEVIATION.equals(review.getSourceType()) && review.getDeviationIdsJson() != null) {
+                response.setDeviationCodes(JSON.parseArray(review.getDeviationIdsJson(), Long.class).stream()
+                        .map(id -> codes.containsKey(id) ? codes.get(id).getDeviationCode() : "关联偏差记录缺失").toList());
+            }
+            return response;
+        }).toList();
     }
 
     private LocalDateTime now() {

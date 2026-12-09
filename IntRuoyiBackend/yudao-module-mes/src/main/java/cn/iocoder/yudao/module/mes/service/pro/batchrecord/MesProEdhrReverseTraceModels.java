@@ -238,6 +238,8 @@ public final class MesProEdhrReverseTraceModels {
         private Coverage coverage;
         private List<QueryItem> list = new ArrayList<>();
         private Long total;
+        private Long orderCount;
+        private Long batchCount;
     }
 
     @Data

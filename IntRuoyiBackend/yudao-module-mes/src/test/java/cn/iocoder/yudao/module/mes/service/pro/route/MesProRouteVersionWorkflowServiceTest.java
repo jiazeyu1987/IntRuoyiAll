@@ -74,6 +74,26 @@ class MesProRouteVersionWorkflowServiceTest {
     private MesProRouteCandidateConfigService candidateConfigService;
 
     @Test
+    void withdrawConcurrentStateChangeAndReopenExistingCandidateReportCandidateErrors() {
+        MesProRouteVersionDO pending = openCandidate(activeVersion(), "PENDING_APPROVAL");
+        pending.setApprovalProcessInstanceId("approval");
+        when(routeVersionMapper.selectByIdForUpdate(pending.getId())).thenReturn(pending);
+        when(routeVersionMapper.updateApprovalFieldsToDraft(pending.getId())).thenReturn(0);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(503L);
+            ServiceException ex = assertThrows(ServiceException.class, () -> service.withdrawCandidate(pending.getId()));
+            assertEquals(ErrorCodeConstants.PRO_ROUTE_CANDIDATE_CONTENT_CONFLICT.getCode(), ex.getCode());
+            assertEquals("候选版本内容或状态已变化，请刷新后重试，candidateRouteVersionId=" + pending.getId(), ex.getMessage());
+        }
+        pending.setLifecycleStatus("REJECTED");
+        when(routeVersionMapper.countOpenCandidatesByRouteId(9001L)).thenReturn(1L);
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.reopenRejectedCandidate(pending.getId()));
+        assertEquals(ErrorCodeConstants.PRO_ROUTE_CANDIDATE_OPEN_COUNT_CONFLICT.getCode(), ex.getCode());
+        assertEquals("工艺路线存在其他未结束的候选版本，请先处理，routeId=9001，candidateRouteVersionId=" + pending.getId() + "，openCandidateCount=1", ex.getMessage());
+        verify(routeVersionMapper, never()).updateById(org.mockito.ArgumentMatchers.any(MesProRouteVersionDO.class));
+    }
+
+    @Test
     void migrateProductionConfig_shouldOnlyAddProductionConfigToSelectedDraftAndPreserveFormalPercent() {
         MesProRouteVersionDO candidate = draftCandidate(activeVersion());
         candidate.setRouteSnapshotJson(snapshotWithoutProductionConfigs());
@@ -101,7 +121,7 @@ class MesProRouteVersionWorkflowServiceTest {
 
     @Test
     void migrateProductionConfig_shouldRejectActiveStaleAndExistingSnapshotsWithoutSaving() {
-        for (String condition : List.of("active", "pending", "stale", "existing")) {
+        for (String condition : List.of("active", "pending", "stale", "missing", "existing")) {
             MesProRouteVersionDO candidate = draftCandidate(activeVersion());
             candidate.setRouteSnapshotJson(snapshotWithoutProductionConfigs());
             candidate.setRouteSnapshotSha256("draft-sha");
@@ -111,9 +131,16 @@ class MesProRouteVersionWorkflowServiceTest {
             when(routeVersionMapper.selectByIdForUpdate(candidate.getId())).thenReturn(candidate);
             var request = migrationRequest(candidate);
             if (condition.equals("stale")) request.setExpectedRouteSnapshotSha256("old-sha");
+            if (condition.equals("missing")) request.setExpectedRouteSnapshotSha256(null);
             try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
                 security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(507L);
-                assertThrows(ServiceException.class, () -> service.migrateProductionConfig(request));
+                ServiceException ex = assertThrows(ServiceException.class, () -> service.migrateProductionConfig(request));
+                if (condition.equals("stale") || condition.equals("missing")) {
+                    var error = condition.equals("stale") ? ErrorCodeConstants.PRO_ROUTE_CANDIDATE_CONTENT_CONFLICT
+                            : ErrorCodeConstants.PRO_ROUTE_CANDIDATE_FINGERPRINT_REQUIRED;
+                    assertEquals(error.getCode(), ex.getCode());
+                    assertEquals(error.getMsg().replace("{}", candidate.getId().toString()), ex.getMessage());
+                }
             }
         }
         verify(candidateConfigService, never()).migrateProductionConfigSnapshots(any(), any(), any());
@@ -371,10 +398,12 @@ class MesProRouteVersionWorkflowServiceTest {
         assertEquals(existingDraft.getVersionNo(), existing.getVersionNo());
 
         ServiceException pendingEx = assertThrows(ServiceException.class, () -> service.createCandidate(reqVO));
-        assertEquals(ErrorCodeConstants.PRO_ROUTE_VERSION_CONFLICT.getCode(), pendingEx.getCode());
+        assertEquals(ErrorCodeConstants.PRO_ROUTE_CANDIDATE_STATE_BLOCKED.getCode(), pendingEx.getCode());
 
         ServiceException readyEx = assertThrows(ServiceException.class, () -> service.createCandidate(reqVO));
-        assertEquals(ErrorCodeConstants.PRO_ROUTE_VERSION_CONFLICT.getCode(), readyEx.getCode());
+        assertEquals(ErrorCodeConstants.PRO_ROUTE_CANDIDATE_STATE_BLOCKED.getCode(), readyEx.getCode());
+        assertEquals("已有候选版本处于不可编辑状态，请先处理该候选版本，routeId=9001，candidateRouteVersionId=" + pendingApproval.getId() + "，status=PENDING_APPROVAL", pendingEx.getMessage());
+        assertEquals("已有候选版本处于不可编辑状态，请先处理该候选版本，routeId=9001，candidateRouteVersionId=" + readyToPublish.getId() + "，status=READY_TO_PUBLISH", readyEx.getMessage());
         verify(routeVersionMapper, never()).insert(org.mockito.ArgumentMatchers.any(MesProRouteVersionDO.class));
     }
 
@@ -483,7 +512,8 @@ class MesProRouteVersionWorkflowServiceTest {
         ServiceException ex = assertThrows(ServiceException.class,
                 () -> service.submitCandidate(candidate.getId()));
 
-        assertEquals(ErrorCodeConstants.PRO_ROUTE_VERSION_CONFLICT.getCode(), ex.getCode());
+        assertEquals(ErrorCodeConstants.PRO_ROUTE_CANDIDATE_OPEN_COUNT_CONFLICT.getCode(), ex.getCode());
+        assertEquals("工艺路线存在其他未结束的候选版本，请先处理，routeId=9001，candidateRouteVersionId=" + candidate.getId() + "，openCandidateCount=2", ex.getMessage());
         verify(bpmProcessInstanceApi, never()).createProcessInstance(
                 org.mockito.ArgumentMatchers.anyLong(),
                 org.mockito.ArgumentMatchers.any(BpmProcessInstanceCreateReqDTO.class));

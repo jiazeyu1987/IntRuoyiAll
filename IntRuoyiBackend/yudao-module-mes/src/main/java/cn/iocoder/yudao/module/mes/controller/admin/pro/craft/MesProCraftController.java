@@ -35,6 +35,20 @@ public class MesProCraftController {
     public CommonResult<MesProCraftChangeDO> update(@Valid @RequestBody MesProCraftSaveReqVO request) {
         return success(service.updateAll(request));
     }
+    @Resource private cn.iocoder.yudao.module.mes.service.pro.craft.MesCraftRegroupService regroup;
+
+    @PostMapping("/regroup-preview")
+    @PreAuthorize("@ss.hasPermission('mes:pro-craft:update')")
+    public CommonResult<Map<String,Object>> regroupPreview(@Valid @RequestBody MesCraftRegroupReqVO request) {
+        return success(regroup.preview(request));
+    }
+
+    @PostMapping("/regroup")
+    @PreAuthorize("@ss.hasPermission('mes:pro-craft:update') && @ss.hasPermission('mes:pro-route:version-create') && @ss.hasPermission('mes:pro-route:version-update') && @ss.hasPermission('mes:pro-route:version-submit')")
+    public CommonResult<MesProCraftChangeDO> regroup(@Valid @RequestBody MesCraftRegroupReqVO request) {
+        return success(regroup.submit(request));
+    }
+
     @GetMapping("/initialization-preview")
     @PreAuthorize("@ss.hasPermission('mes:pro-craft:initialize')")
     public CommonResult<Map<String,Object>> initializationPreview() {

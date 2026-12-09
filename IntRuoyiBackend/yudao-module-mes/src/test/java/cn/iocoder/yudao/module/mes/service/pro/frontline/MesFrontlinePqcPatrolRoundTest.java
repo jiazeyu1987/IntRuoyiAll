@@ -52,6 +52,8 @@ class MesFrontlinePqcPatrolRoundTest {
         when(dependency(MesProcessPoolActiveOrderMapper.class).selectByIdForUpdate(1L)).thenReturn(order);
         when(dependency(MesProWorkOrderMapper.class).selectById(2L)).thenReturn(MesProWorkOrderDO.builder().id(2L).productId(5L).quantity(new BigDecimal("101"))
                 .status(cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum.CONFIRMED.getStatus()).build());
+        when(dependency(MesProWorkOrderMapper.class).selectByIdForUpdate(2L)).thenAnswer(
+                call -> dependency(MesProWorkOrderMapper.class).selectById(2L));
         when(dependency(MesPqcInspectionTaskMapper.class).selectListByActiveOrderIdForUpdate(1L)).thenAnswer(call -> tasks);
         when(dependency(MesQaInspectionRegulationVersionMapper.class).selectById(anyLong()))
                 .thenReturn(MesQaInspectionRegulationVersionDO.builder().versionNo("V1").build());
@@ -59,6 +61,16 @@ class MesFrontlinePqcPatrolRoundTest {
         when(dependency(MesPqcInspectionTaskMapper.class).insert(any(MesPqcInspectionTaskDO.class))).thenAnswer(call -> {
             MesPqcInspectionTaskDO task = call.getArgument(0); task.setId(1000L + tasks.size()); tasks.add(task); return 1;
         });
+    }
+
+    @Test
+    void erpFinishedWorkOrderStillAllowsPatrolRoundForOpenActiveOrder() {
+        var workOrder = MesProWorkOrderDO.builder().id(2L).productId(5L)
+                .quantity(new BigDecimal("101")).status(2).build();
+        doReturn(workOrder).when(dependency(MesProWorkOrderMapper.class)).selectByIdForUpdate(2L);
+        when(dependency(MesProWorkOrderMapper.class).selectById(2L)).thenReturn(workOrder);
+        assertEquals(1, service.createPatrolRound(10L, 1L, 0));
+        assertEquals(2, tasks.size());
     }
 
     @Test
@@ -88,15 +100,16 @@ class MesFrontlinePqcPatrolRoundTest {
     }
 
     @Test
-    void nextPatrolUsesLastActualQuantityAcrossProcesses() {
+    void nextPatrolUsesWorkOrderQuantityAcrossProcesses() {
         var latest = MesPqcInspectionTaskDO.builder().qaProcessId(999L).actualInspectionQuantity(1).build();
         when(dependency(MesPqcInspectionTaskMapper.class).selectLatestSubmittedForWorkOrder(2L)).thenReturn(latest);
         service.createPatrolRound(10L, 1L, 0);
         assertEquals(2, tasks.size());
         tasks.forEach(task -> MesPqcInspectionItemPlan.requireSampling(task).values().forEach(rule -> {
-            assertEquals(1L, rule.totalQuantity());
-            assertEquals(1, rule.inspectionQuantity());
+            assertEquals(101L, rule.totalQuantity());
         }));
+        tasks.forEach(task -> assertEquals(Map.of("ratio", 8, "fixed", 5), MesPqcInspectionItemPlan.require(task)));
+        verify(dependency(MesPqcInspectionTaskMapper.class), never()).selectLatestSubmittedForWorkOrder(anyLong());
     }
 
     @Test
@@ -117,6 +130,45 @@ class MesFrontlinePqcPatrolRoundTest {
         assertEquals(yesterday.plusDays(1), tasks.get(1).getBusinessDate());
         assertEquals(11L, prior.getSubmittedEventId());
         assertThrows(ServiceException.class, () -> service.createDailyFirst(10L, 9L));
+    }
+
+    @Test
+    void firstInspectionCanContinueOnTheSameDayWithoutOverwritingPriorResults() {
+        var audit = mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrOperationAuditService.class);
+        var users = mock(cn.iocoder.yudao.module.system.service.user.AdminUserService.class);
+        var actor = new cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO();
+        actor.setNickname("检验员");
+        when(users.getUser(10L)).thenReturn(actor);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "actionLog",
+                new cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesActiveOrderActionLog(audit, users));
+        var today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
+        var prior = MesPqcInspectionTaskDO.builder().id(9L).activeOrderId(1L).workOrderId(2L)
+                .regulationVersionId(100L).qaProcessId(101L).inspectionRuleKey("FIRST").inspectionType("FIRST")
+                .businessDate(today).shiftCode("FIRST").roundNo(1).plannedInspectionQuantity(2)
+                .inspectionItemPlanJson(MesPqcInspectionItemPlan.encode(Map.of("appearance", 2)))
+                .actualInspectionQuantity(3).taskStatus("CONFIRMED").submittedEventId(11L).build();
+        tasks.add(prior);
+        var mapper = dependency(MesPqcInspectionTaskMapper.class);
+        when(mapper.selectById(9L)).thenReturn(prior);
+        service.createDailyFirst(10L, 9L);
+        var second = tasks.get(1);
+        assertEquals(2, second.getRoundNo());
+        assertEquals(today, second.getBusinessDate());
+        assertEquals("PENDING", second.getTaskStatus());
+        assertEquals("CONFIRMED", prior.getTaskStatus());
+        assertEquals(11L, prior.getSubmittedEventId());
+        assertEquals(3, prior.getActualInspectionQuantity());
+        assertThrows(ServiceException.class, () -> service.createDailyFirst(10L, 9L));
+        second.setTaskStatus("SUBMITTED");
+        when(mapper.selectById(second.getId())).thenReturn(second);
+        assertThrows(ServiceException.class, () -> service.createDailyFirst(10L, 9L));
+        service.createDailyFirst(10L, second.getId());
+        assertEquals(3, tasks.get(2).getRoundNo());
+        verify(audit, times(2)).recordInCallerTransaction(argThat(command ->
+                "PQC_FIRST_CREATE".equals(command.getOperationType())
+                        && "新建首检轮次".equals(command.getActionName())));
+        assertTrue(org.springframework.test.util.ReflectionTestUtils.<Boolean>invokeMethod(
+                service, "ruleIdentityMatches", tasks.get(2)));
     }
 
     @Test
@@ -429,6 +481,91 @@ class MesFrontlinePqcPatrolRoundTest {
     void finalCreationFailsWhenNoProcessEnabled() {
         assertThrows(ServiceException.class, () -> service.createFinalInspection(10L, 1L));
         assertTrue(tasks.isEmpty());
+    }
+
+    @Test
+    void groupsCreateIndependentStagesAndOnlyIncludeConfiguredFinal() {
+        var enabled = process(100L, 101L);
+        var first = new MesFrontlinePqcProcessRespVO.QaInspectionTypeRule();
+        first.setKey("FIRST"); first.setRequired(true);
+        var last = new MesFrontlinePqcProcessRespVO.QaInspectionTypeRule();
+        last.setKey("FINAL"); last.setRequired(true);
+        enabled.setInspectionTypeRules(List.of(first, enabled.getInspectionTypeRules().get(0), last));
+        enabled.getInspectionItems().forEach(item -> {
+            item.setApplicableInspectionTypes(List.of("FIRST", "PATROL", "FINAL"));
+            item.setFirstInspectionQuantity(2); item.setFinalInspectionQuantity(3);
+        });
+        doReturn(List.of(enabled, process(200L, 201L))).when(service).buildProcesses(eq(order), anyList());
+        when(dependency(MesPqcInspectionTaskMapper.class).selectLastInspectionGroupNo(1L)).thenReturn(1, 2);
+        assertEquals(2, service.createInspectionGroup(10L, 1L));
+        assertEquals(3, service.createInspectionGroup(10L, 1L));
+        assertEquals(8, tasks.size());
+        for (int group : List.of(2, 3)) {
+            var rows = tasks.stream().filter(task -> task.getInspectionGroupNo() == group).toList();
+            assertEquals(4, rows.size());
+            assertEquals(1, rows.stream().filter(task -> "FINAL".equals(task.getInspectionType())).count());
+            assertTrue(rows.stream().allMatch(task -> task.getRoundNo() == 1 && "PENDING".equals(task.getTaskStatus())));
+        }
+    }
+
+    @Test
+    void groupDeletionRejectsEveryKindOfSubmittedEvidenceWithoutWriting() {
+        var row = MesPqcInspectionTaskDO.builder().id(19L).inspectionGroupNo(2).taskStatus("PENDING").build();
+        tasks.add(row);
+        for (String status : List.of("SUBMITTED", "CONFIRMED", "RETURNED")) {
+            row.setTaskStatus(status);
+            assertThrows(ServiceException.class, () -> service.deleteInspectionGroup(10L, 1L, 2));
+        }
+        row.setTaskStatus("PENDING").setSubmittedEventId(44L);
+        assertThrows(ServiceException.class, () -> service.deleteInspectionGroup(10L, 1L, 2));
+        row.setSubmittedEventId(null).setSubmittedContentHash("submitted");
+        assertThrows(ServiceException.class, () -> service.deleteInspectionGroup(10L, 1L, 2));
+        row.setSubmittedContentHash(null).setTaskStatus("CANCELLED");
+        var events = dependency(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper.class);
+        when(events.selectListPqcByTaskId("MES_PQC_INSPECTION_TASK", 19L)).thenReturn(List.of(
+                new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO()));
+        assertThrows(ServiceException.class, () -> service.deleteInspectionGroup(10L, 1L, 2));
+        when(events.selectListPqcByTaskId("MES_PQC_INSPECTION_TASK", 19L)).thenReturn(List.of());
+        var pieces = dependency(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionPieceDetailMapper.class);
+        when(pieces.selectListByTaskIdForUpdate(19L)).thenReturn(List.of(
+                new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionPieceDetailDO()));
+        assertThrows(ServiceException.class, () -> service.deleteInspectionGroup(10L, 1L, 2));
+        verify(dependency(MesPqcInspectionTaskMapper.class), never()).updateById(any(MesPqcInspectionTaskDO.class));
+        verify(dependency(MesPqcInspectionTaskMapper.class), never()).deleteById(anyLong());
+    }
+
+    @Test
+    void groupDeletionCancelsHandoffsAndDeletesOnlyThatGroupsPendingTasks() {
+        var mapper = dependency(MesPqcInspectionTaskMapper.class);
+        tasks.add(MesPqcInspectionTaskDO.builder().id(11L).inspectionGroupNo(1).taskStatus("CONFIRMED").submittedEventId(90L).build());
+        tasks.add(MesPqcInspectionTaskDO.builder().id(12L).inspectionGroupNo(2).taskStatus("PENDING").build());
+        tasks.add(MesPqcInspectionTaskDO.builder().id(13L).inspectionGroupNo(2).taskStatus("CANCELLED").build());
+        when(mapper.updateById(any(MesPqcInspectionTaskDO.class))).thenReturn(1);
+        when(mapper.deleteById(anyLong())).thenReturn(1);
+        service.deleteInspectionGroup(10L, 1L, 2);
+        verify(mapper).deleteById(12L); verify(mapper).deleteById(13L);
+        verify(mapper, never()).deleteById(11L);
+        verify((cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService)
+                org.springframework.test.util.ReflectionTestUtils.getField(service, "handoffService")).cancelPqcHandoff(12L, 10L);
+    }
+
+    @Test
+    void pendingTaskOverlayDistinguishesIdenticalStagesInDifferentGroups() {
+        var date = java.time.LocalDate.of(2026, 12, 4);
+        var first = MesPqcInspectionTaskDO.builder().id(41L).activeOrderId(1L).inspectionGroupNo(1)
+                .regulationVersionId(100L).qaProcessId(101L).qaItemCode("").inspectionRuleKey("FIRST")
+                .inspectionType("FIRST").businessDate(date).shiftCode("FIRST").roundNo(1)
+                .plannedInspectionQuantity(2).taskStatus("PENDING").build();
+        var second = MesPqcInspectionTaskDO.builder().id(42L).activeOrderId(1L).inspectionGroupNo(2)
+                .regulationVersionId(100L).qaProcessId(101L).qaItemCode("").inspectionRuleKey("FIRST")
+                .inspectionType("FIRST").businessDate(date).shiftCode("FIRST").roundNo(1)
+                .plannedInspectionQuantity(2).taskStatus("PENDING").build();
+        for (var task : List.of(first, second)) {
+            var expected = new MesFrontlinePqcTaskOverlay.ExpectedTaskIdentity(1L, null, null, 100L, 101L,
+                    "", "FIRST", "FIRST", date, "FIRST", 1, false, 2, List.of(), task.getInspectionGroupNo());
+            assertEquals(task.getId(), MesFrontlinePqcTaskOverlay.fromExpectedTask(expected, List.of(first, second))
+                    .pqcTaskOption().pqcTaskId());
+        }
     }
 
     private static MesFrontlinePqcProcessRespVO process(long versionId, long processId) {

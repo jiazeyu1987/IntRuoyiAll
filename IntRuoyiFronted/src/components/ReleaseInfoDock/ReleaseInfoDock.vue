@@ -6,9 +6,29 @@ const isDevelopment = import.meta.env.DEV
 const releaseInfo = ref<ReleaseInfo | null>(null)
 const loadError = ref('')
 const dialogVisible = ref(false)
+const activeTab = ref('changes')
+const androidAppVersion = '2026-12-07-12-53-48'
+const androidApkFilename = `IntRuoyi-${androidAppVersion}-debug.apk`
+const androidApkUrl = `http://172.30.30.57:9000/yudao/downloads/android/${androidApkFilename}`
 
 const currentReleaseTag = computed(() => releaseInfo.value?.releaseTag?.trim() || '')
-const statusText = computed(() => isDevelopment ? '本地开发' : currentReleaseTag.value || (loadError.value ? '版本信息读取失败' : '正在读取版本'))
+const statusText = computed(() =>
+  isDevelopment
+    ? '本地开发'
+    : currentReleaseTag.value.slice(0, 10) ||
+      (loadError.value ? '版本信息读取失败' : '正在读取版本')
+)
+const message = useMessage()
+const copyVersion = async (value: string) => {
+  try {
+    await navigator.clipboard.writeText(value)
+    message.success('已复制')
+  } catch (error) {
+    console.error('复制版本信息失败', error)
+    message.error('复制失败，请手动选择文本复制')
+  }
+}
+const refreshPage = () => window.location.reload()
 const gitChangeItems = computed(() => {
   return (releaseInfo.value?.changeSet?.gitChanges || []).slice(0, 10)
 })
@@ -44,30 +64,63 @@ onMounted(async () => {
     >
       {{ statusText }}
     </button>
+    <button class="release-info-dock__refresh" type="button" @click="refreshPage"> 刷新 </button>
   </div>
 
   <ElDialog v-model="dialogVisible" title="版本变更说明" width="560px" append-to-body>
-    <p v-if="isDevelopment">当前为本地开发环境，运行工作区源码，尚未构建发布包。</p>
-    <div v-else-if="releaseInfo" class="release-info-dialog">
-      <section class="release-info-dialog__section">
-        <h3>版本变化（最多 10 条）</h3>
-        <ul v-if="gitChangeItems.length">
-          <li v-for="item in gitChangeItems" :key="item">{{ item }}</li>
-        </ul>
-        <p v-else>版本变化说明未生成</p>
-      </section>
-    </div>
-    <div v-else class="release-info-dialog__error">
-      版本信息读取失败：{{ loadError || '版本信息尚未取得，请刷新页面后重试' }}
-    </div>
+    <ElTabs v-model="activeTab">
+      <ElTabPane label="版本变更" name="changes">
+        <p v-if="isDevelopment">当前为本地开发环境，运行工作区源码，尚未构建发布包。</p>
+        <div v-else-if="releaseInfo" class="release-info-dialog">
+          <section class="release-info-dialog__section">
+            <p
+              >完整发布号：<el-text tag="code">{{ releaseInfo.releaseTag }}</el-text
+              ><el-button text @click="copyVersion(releaseInfo.releaseTag)"
+                >复制发布号</el-button
+              ></p
+            >
+            <p v-if="!releaseInfo.sourceRepos?.length">源码仓库：未提供</p>
+            <p v-for="repo in releaseInfo.sourceRepos" :key="`${repo.name}:${repo.pathRole}`">
+              {{ repo.name }}（{{ repo.pathRole }}）源码提交：{{ repo.commit || '未提供' }}
+              <el-button v-if="repo.commit" text @click="copyVersion(repo.commit)"
+                >复制提交号</el-button
+              >
+            </p>
+            <h3>版本变化（最多 10 条）</h3>
+            <ul v-if="gitChangeItems.length">
+              <li v-for="item in gitChangeItems" :key="item">{{ item }}</li>
+            </ul>
+            <p v-else>版本变化说明未生成</p>
+          </section>
+        </div>
+        <div v-else class="release-info-dialog__error">
+          版本信息读取失败：{{ loadError || '版本信息尚未取得，请刷新页面后重试' }}
+        </div>
+      </ElTabPane>
+      <ElTabPane label="安卓App" name="android">
+        <div class="android-app-download">
+          <a
+            class="android-app-download__button"
+            :href="androidApkUrl"
+            :download="androidApkFilename"
+          >
+            下载 APK
+          </a>
+          <p class="android-app-download__version">版本：{{ androidAppVersion }}</p>
+        </div>
+      </ElTabPane>
+    </ElTabs>
   </ElDialog>
 </template>
 
 <style lang="scss" scoped>
 .release-info-dock {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
   width: 100%;
   min-height: 42px;
   padding: 7px 8px;
@@ -75,11 +128,15 @@ onMounted(async () => {
   background: var(--left-menu-bg-color);
 }
 
-.release-info-dock__version {
+.release-info-dock__version,
+.release-info-dock__refresh {
+  box-sizing: border-box;
+  height: var(--el-component-size);
   max-width: 100%;
-  padding: 3px 7px;
+  padding: 0 10px;
   overflow: hidden;
-  font-size: 12px;
+  font-family: inherit;
+  font-size: var(--el-font-size-base);
   font-variant-numeric: tabular-nums;
   line-height: 18px;
   color: #1677ff;
@@ -91,6 +148,15 @@ onMounted(async () => {
   border-radius: 5px;
 }
 
+.release-info-dock__version {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.release-info-dock__refresh {
+  flex: 0 0 auto;
+}
+
 .release-info-dock__version.is-error {
   color: #c2410c;
   background: #fff7ed;
@@ -98,7 +164,9 @@ onMounted(async () => {
 }
 
 .release-info-dock__version:hover,
-.release-info-dock__version:focus-visible {
+.release-info-dock__version:focus-visible,
+.release-info-dock__refresh:hover,
+.release-info-dock__refresh:focus-visible {
   border-color: #1677ff;
   outline: none;
 }
@@ -140,13 +208,47 @@ onMounted(async () => {
   overflow-wrap: anywhere;
 }
 
+.android-app-download {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 36px 0;
+}
+
+.android-app-download__button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 360px;
+  min-height: 72px;
+  font-size: 24px;
+  font-weight: 600;
+  color: var(--el-color-white);
+  text-decoration: none;
+  background: var(--el-color-primary);
+  border-radius: var(--el-border-radius-base);
+
+  &:hover {
+    background: var(--el-color-primary-light-3);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--el-color-primary);
+    outline-offset: 3px;
+  }
+}
+
+.android-app-download__version {
+  margin: 0;
+  color: var(--el-text-color-secondary);
+}
+
 @media (max-width: 640px) {
   .release-info-dock {
     padding: 7px 6px;
-  }
-
-  .release-info-dock__version {
-    max-width: 82px;
   }
 }
 </style>

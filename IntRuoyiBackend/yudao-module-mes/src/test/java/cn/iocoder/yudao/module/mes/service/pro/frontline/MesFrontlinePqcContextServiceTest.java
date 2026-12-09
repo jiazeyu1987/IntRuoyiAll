@@ -95,13 +95,13 @@ class MesFrontlinePqcContextServiceTest {
         submitPqcInspectionPermitsAdjustedActualQuantityForEveryInspectionType("FIRST", "FIRST", "FIRST", "confirmed");
     }
 
-    @Test
-    void recentInspectionQuantitySuppliesNextTotalEvenWhenItExceedsOrder() {
-        assertEquals(2500L, MesFrontlinePqcContextServiceImpl.defaultInspectionTotal(null, new BigDecimal("2500")));
-        var latest = MesPqcInspectionTaskDO.builder().actualInspectionQuantity(3000).build();
-        assertEquals(3000L, MesFrontlinePqcContextServiceImpl.defaultInspectionTotal(latest, new BigDecimal("2500")));
-        latest.setActualInspectionQuantity(1000);
-        assertEquals(1000L, MesFrontlinePqcContextServiceImpl.defaultInspectionTotal(latest, new BigDecimal("2500")));
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(longs = {20017, 120})
+    void defaultInspectionTotalUsesProductionQuantity(long productionQuantity) {
+        assertEquals(productionQuantity, MesFrontlinePqcContextServiceImpl
+                .defaultInspectionTotal(BigDecimal.valueOf(productionQuantity)));
+        assertThrows(ServiceException.class, () -> MesFrontlinePqcContextServiceImpl.defaultInspectionTotal(null));
+        assertThrows(ServiceException.class, () -> MesFrontlinePqcContextServiceImpl.defaultInspectionTotal(new BigDecimal("0.5")));
     }
 
     @Test
@@ -313,6 +313,7 @@ class MesFrontlinePqcContextServiceTest {
         processPoolEventMapper = mock(MesProProcessPoolEventMapper.class);
         processSnapshotMapper = mock(MesProcessPoolActiveOrderProcessSnapshotMapper.class);
         workOrderMapper = mock(MesProWorkOrderMapper.class);
+        when(workOrderMapper.selectById(WORK_ORDER_ID)).thenReturn(workOrder(WORK_ORDER_ID));
         when(workOrderMapper.selectByIdForUpdate(WORK_ORDER_ID)).thenReturn(workOrder(WORK_ORDER_ID));
         routeMapper = mock(MesProRouteMapper.class);
         routeVersionMapper = mock(MesProRouteVersionMapper.class);
@@ -348,6 +349,8 @@ class MesFrontlinePqcContextServiceTest {
                 pieceDetailMapper, itemService, scopeMapper,
                 adminUserApi, eventService, pqcRecordMapper, signatureService, nonconformanceReviewService,
                 gxpAuditService);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "roundReleaseStateService",
+                mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationReleaseStateService.class));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "pqcCoverageService", mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "concessionProgressResolver",
                 new cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver(
@@ -940,7 +943,7 @@ class MesFrontlinePqcContextServiceTest {
             pending.setInspectionItemPlanJson("{\"ID-001\":2}");
         }
         when(pqcTaskMapper.selectByIdForUpdate(pqcTaskId)).thenReturn(pending);
-        if ("PATROL".equals(inspectionType)) when(pqcTaskMapper.updateById(any(MesPqcInspectionTaskDO.class))).thenReturn(1);
+        when(pqcTaskMapper.updateById(any(MesPqcInspectionTaskDO.class))).thenReturn(1);
         when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder);
         when(processSnapshotMapper.selectByActiveOrderAndProcess(ACTIVE_ORDER_ID, 30001L, 40001L))
                 .thenReturn(processSnapshot(30001L, 40001L));
@@ -976,7 +979,8 @@ class MesFrontlinePqcContextServiceTest {
         when(dccProjectCodeMapper.selectById(DCC_PROJECT_ID)).thenReturn(DccProjectCodeDO.builder()
                 .id(DCC_PROJECT_ID).build());
         when(regulationItemMapper.selectListByVersionId(REGULATION_VERSION_ID))
-                .thenReturn(List.of(publishedItem(inspectionType)));
+                .thenReturn("PATROL".equals(inspectionType) ? List.of(publishedItem(inspectionType))
+                        : List.of(publishedItem(inspectionType), publishedItem("PATROL")));
         when(pqcTaskMapper.updateSubmittedIfPending(anyLong(), any(), anyString(), anyString(), anyString()))
                 .thenReturn(1);
         when(signatureService.recordPqcSubmitSignature(actualEmployeeId, pqcTaskId,
@@ -1049,15 +1053,25 @@ class MesFrontlinePqcContextServiceTest {
         }
         if (!workState.equals("confirmed")) {
             var persisted = workOrder(WORK_ORDER_ID);
-            persisted.setStatus(workState.equals("canceled") ? 3 : workState.equals("finished") ? 2 : 1);
+            persisted.setStatus(workState.equals("canceled") ? 3 : workState.equals("finished") || workState.equals("released") ? 2 : 1);
             if (workState.equals("foreign")) persisted.setTenantId(2L);
+            if (workState.equals("released")) persisted.setReleaseDecisionId(99L);
+            if (workState.equals("frozen")) persisted.setTemporaryFrozen(true);
+            if (workState.equals("completed")) activeOrder.setBusinessStatus("COMPLETED");
+            if (workState.equals("locked")) {
+                var releaseState = (cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationReleaseStateService)
+                        org.springframework.test.util.ReflectionTestUtils.getField(service, "roundReleaseStateService");
+                when(releaseState.isReleaseApplicationLockedForUpdate(ACTIVE_ORDER_ID)).thenReturn(true);
+            }
             when(workOrderMapper.selectByIdForUpdate(WORK_ORDER_ID)).thenReturn(workState.equals("missing") ? null : persisted);
-            assertThrows(ServiceException.class, () -> service.submitPqcInspection(loginUserId, command));
-            verify(pqcTaskMapper, never()).updateSubmittedIfPending(anyLong(), any(), anyString(), anyString(), anyString());
-            verify(signatureService, never()).recordPqcSubmitSignature(any(), any(), any(), any());
-            verify(eventService, never()).createPqcInspectionEvent(any());
-            verify(gxpAuditService, never()).append(any());
-            return;
+            if (!workState.equals("finished")) {
+                assertThrows(ServiceException.class, () -> service.submitPqcInspection(loginUserId, command));
+                verify(pqcTaskMapper, never()).updateSubmittedIfPending(anyLong(), any(), anyString(), anyString(), anyString());
+                verify(signatureService, never()).recordPqcSubmitSignature(any(), any(), any(), any());
+                verify(eventService, never()).createPqcInspectionEvent(any());
+                verify(gxpAuditService, never()).append(any());
+                return;
+            }
         }
         MesFrontlinePqcSubmitResult result = service.submitPqcInspection(loginUserId, command);
 
@@ -1184,6 +1198,7 @@ class MesFrontlinePqcContextServiceTest {
         long signatureId = 9301L;
         LocalDateTime submitTime = LocalDateTime.of(2026, 8, 19, 15, 30);
         when(pqcTaskMapper.selectByIdForUpdate(pqcTaskId)).thenReturn(pendingTask(pqcTaskId));
+        when(pqcTaskMapper.updateById(any(MesPqcInspectionTaskDO.class))).thenReturn(1);
         when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(
                 activeOrder(ACTIVE_ORDER_ID, WORK_ORDER_ID, submitTime));
         when(processSnapshotMapper.selectByActiveOrderAndProcess(ACTIVE_ORDER_ID, 30001L, 40001L))
@@ -1204,7 +1219,7 @@ class MesFrontlinePqcContextServiceTest {
         when(dccProjectCodeMapper.selectById(DCC_PROJECT_ID)).thenReturn(
                 DccProjectCodeDO.builder().id(DCC_PROJECT_ID).build());
         when(regulationItemMapper.selectListByVersionId(REGULATION_VERSION_ID))
-                .thenReturn(List.of(publishedItem("FIRST")));
+                .thenReturn(List.of(publishedItem("FIRST"), publishedItem("PATROL")));
         when(pqcTaskMapper.updateSubmittedIfPending(anyLong(), any(), anyString(), anyString(), anyString()))
                 .thenReturn(1);
         when(signatureService.recordPqcSubmitSignature(actualEmployeeId, pqcTaskId,
@@ -1276,7 +1291,7 @@ class MesFrontlinePqcContextServiceTest {
                 Arguments.of("PATROL", "PATROL_AM", "AM"),
                 Arguments.of("PATROL", "PATROL_PM", "PM"),
                 Arguments.of("FINAL", "FINAL", "FINAL"))
-                .flatMap(identity -> Stream.of("confirmed", "canceled", "finished", "missing", "foreign")
+                .flatMap(identity -> Stream.of("confirmed", "canceled", "finished", "missing", "foreign", "released", "frozen", "completed", "locked")
                         .map(state -> Arguments.of(identity.get()[0], identity.get()[1], identity.get()[2], state)));
     }
 
@@ -1359,15 +1374,17 @@ class MesFrontlinePqcContextServiceTest {
                 .shiftCode("FIRST").roundNo(1).plannedInspectionQuantity(5).taskStatus(status).build();
     }
 
-    @Test
-    void listProcessesByActiveOrderIdUsesLockedQaSnapshotAndDedicatedProjection() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {100, 10030})
+    void listProcessesByActiveOrderIdUsesLockedQaSnapshotAndDedicatedProjection(int orderQuantity) {
         MesProcessPoolActiveOrderDO activeOrder = activeOrder(ACTIVE_ORDER_ID, WORK_ORDER_ID,
                 LocalDateTime.of(2026, 8, 12, 8, 0));
         activeOrder.setDccProjectCodeId(DCC_PROJECT_ID);
         activeOrder.setQaRegulationId(REGULATION_ID);
         activeOrder.setQaRegulationVersionId(REGULATION_VERSION_ID);
         when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder);
-        when(workOrderMapper.selectById(WORK_ORDER_ID)).thenReturn(workOrder(WORK_ORDER_ID));
+        when(workOrderMapper.selectById(WORK_ORDER_ID)).thenReturn(
+                workOrder(WORK_ORDER_ID).setQuantity(BigDecimal.valueOf(orderQuantity)));
         when(routeMapper.selectByIdIgnoreDeleted(ROUTE_ID)).thenReturn(route());
         MesQaInspectionRegulationPublishedVersionRespVO.InspectionProcess firstProcess =
                 qaPublishedProcess(QA_PROCESS_ID, "ID-QA-001", "清洗", 1,
@@ -1430,8 +1447,13 @@ class MesFrontlinePqcContextServiceTest {
                             new MesPqcInspectionPieceDetailDO().setTaskId(taskId).setItemCode("ID-001")
                                     .setSampleNo(sample).setMeasuredValue("合格")).toList());
         }
+        when(pqcTaskMapper.selectLatestSubmittedForWorkOrder(WORK_ORDER_ID)).thenReturn(
+                MesPqcInspectionTaskDO.builder().actualInspectionQuantity(8).submittedEventId(10103L).build());
         List<MesFrontlinePqcProcessRespVO> result = service.listProcessesByActiveOrder(ACTIVE_ORDER_ID);
 
+        result.stream().flatMap(process -> process.getPqcTaskOptions().stream())
+                .filter(option -> "PENDING".equals(option.getTaskStatus()))
+                .forEach(option -> assertEquals((long) orderQuantity, option.getInspectionTotal()));
         assertEquals(2, result.size());
         assertEquals(List.of("清洗", "精洗"),
                 result.stream().map(MesFrontlinePqcProcessRespVO::getQaProcessName).toList());
@@ -1465,7 +1487,10 @@ class MesFrontlinePqcContextServiceTest {
         assertEquals(LocalDate.of(2026, 8, 12), pendingTask.getBusinessDate());
         assertEquals("FIRST", pendingTask.getShiftCode());
         assertEquals(1, pendingTask.getRoundNo());
-        assertEquals(5, pendingTask.getPlannedInspectionQuantity());
+        assertEquals(orderQuantity == 10030 ? 125 : 8, pendingTask.getPlannedInspectionQuantity());
+        assertEquals((long) orderQuantity, pendingTask.getInspectionTotal());
+        assertEquals(orderQuantity == 10030 ? 125 : 8,
+                pendingTask.getInspectionItems().get(0).getPlannedInspectionQuantity());
         assertEquals("MIXED", result.get(0).getTaskSummary().getState());
         assertEquals(4, result.get(0).getTaskSummary().getTotalCount());
         assertEquals(1, result.get(0).getTaskSummary().getPendingCount());
@@ -1763,6 +1788,7 @@ class MesFrontlinePqcContextServiceTest {
                 .standardText("应合格")
                 .samplingPlanText("全检")
                 .resultType("BOOLEAN")
+                .inspectionLevel("PATROL".equals(inspectionType) ? "I" : null)
                 .firstInspectionQuantity(1)
                 .build();
     }

@@ -33,6 +33,10 @@ public class MesPqcInspectionTaskDO extends TenantBaseDO {
     private Long id;
 
     private Long activeOrderId;
+    /** Order-level inspection tab; historical and initial tasks belong to group 1. */
+    @Builder.Default
+    @com.baomidou.mybatisplus.annotation.TableField(updateStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.NEVER)
+    private Integer inspectionGroupNo = 1;
     private Long workOrderId;
     private Long routeId;
     private Long routeVersionId;

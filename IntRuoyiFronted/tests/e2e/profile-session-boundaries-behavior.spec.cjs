@@ -1,3 +1,4 @@
+const errorMessages = require('../helpers/production-error-message.cjs')
 // Controlled production Vue/Pinia/Axios execution; no browser, server or real credentials.
 const assert = require('node:assert/strict')
 const nodeTest = require('node:test')
@@ -21,6 +22,7 @@ function evaluate(text, imports, globals = {}) {
   return module.exports
 }
 function script(file, globals, exports) {
+  globals = { ...errorMessages, ...globals }
   const source = parse(read(file)).descriptor.scriptSetup.content
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
   const body = ast.statements.filter(s => !ts.isImportDeclaration(s)).map(s => s.getText(ast)).join('\n')
@@ -56,6 +58,7 @@ function harness() {
   } })
   const location = { href: 'https://controlled.invalid/login', pathname: '/login', search: '' }
   const transport = evaluate(read('src/config/axios/service.ts').replaceAll('import.meta.env', '__env'), {
+    '@/utils/errorMessage': errorMessages,
     '@/utils/serviceAvailability': evaluate(read('src/utils/serviceAvailability.ts'), { 'element-plus': {} }),
     axios: controlledAxios, 'element-plus': { ElMessage: { error() {}, warning() {} }, ElNotification: { error() {} }, ElMessageBox: { confirm: async () => {} } },
     qs: require('qs'), '@/config/axios/config': { config: { result_code: 0, base_url: 'https://controlled.invalid', request_timeout: 100 } },
@@ -145,29 +148,28 @@ test('parallel refresh business failure rejects every request and later renewal 
   h.service.defaults.adapter = async config => reply(config, config.headers.Authorization === 'Bearer renewed-access' ? { code: 0, data: 'recovered' } : { code: 401 })
   assert.equal((await h.service.get('/recovered')).data, 'recovered')
 })
+const { fixture: contextFixture, tick: workbenchTick, row: workbenchRow } = require('../helpers/workbench-s3-fixture.cjs')
 function workbench(h) {
-  const permission = vue.reactive({ getRouters: [] }), requests = [], unmount = []
-  const checkPermi = permissions => permissions.some(permission => h.user.getPermissions.has(permission))
-  const badgeModule = evaluate(read('src/store/modules/profileWorkbenchTodoBadge.ts'), {
-    pinia, vue, '../index': { store: h.store }, '@/api/system/profileWorkbenchTodo': { getProfileWorkbenchTodoCount: async () => { throw new Error('unexpected separate badge request') } },
-    '@/store/modules/permission': { usePermissionStoreWithOut: () => permission }, '@/store/modules/user': h.userModule,
-    '@/utils/auth': h.auth, '@/utils/permission': { checkPermi }
+  const f = contextFixture({ user: h.user, auth: h.auth })
+  const requests = []
+  f.setTransport((request, original) => request.url.endsWith('/page')
+    ? new Promise((resolve, reject) => requests.push({ query: request.params, resolve, reject }))
+    : original(request))
+  const page = { rows: [workbenchRow], filteredTotal: 1, hiddenTotal: 0, businessTotal: 1, effectivePageNo: 1 }
+  // Resolve through the real API's context envelope checks.
+  f.setTransport(async (request, original) => {
+    const result = await original(request)
+    if (!request.url.endsWith('/page')) return result
+    return { ...result, contractVersion: 3, registryRevision: f.contexts.get(request.params.queryVersion).registryRevision,
+      queryVersion: request.params.queryVersion, contextEpoch: request.params.contextEpoch,
+      visibilityVersion: '1', pageSize: request.params.pageSize, readAt: '2026-12-08T00:00:00' }
   })
-  const badge = badgeModule.useProfileWorkbenchTodoBadgeStore(h.store)
-  const scope = vue.effectScope()
-  const component = scope.run(() => script('src/views/Profile/components/ProfileWorkbench.vue', {
-    ...vue, ...h.auth, ...badgeModule, checkPermi, ...h.cacheModule,
-    defineOptions() {}, useRouter: () => ({ push() {} }), useUserStore: () => h.user, usePermissionStore: () => permission,
-    useUserTableColumns: () => ({}), useTableQuickFilter: () => ({}), onMounted() {}, onBeforeUnmount: fn => unmount.push(fn),
-    getProfileWorkbenchTodoPage: query => new Promise((resolve, reject) => requests.push({ query, resolve, reject })),
-    ElMessage: { error() {} }, ElMessageBox: { confirm: async () => {} }
-  }, 'loadWorkbench, todoRows, total, loading, loadErrorMessages'))
-  const page = { list: [{ taskKey: 'fixture' }], total: 1, hiddenTotal: 0, businessTotal: 1, effectivePageNo: 1 }
-  return { component, badge, requests, page, dispose: () => { unmount.forEach(fn => fn()); scope.stop() } }
+  return { component: f.page, badge: f.badge, requests, page, dispose: () => { f.hooks.unmount(); f.scope.stop() } }
 }
 test('mounted workbench never reloads anonymously after clearSession and discards previous page/badge results', async () => {
   const h = harness(), w = workbench(h)
   const pending = w.component.loadWorkbench()
+  await workbenchTick()
   assert.equal(w.requests.length, 1)
   h.user.clearSession()
   assert.equal(w.requests.length, 1, 'synchronous logout watchers must not send anonymous requests')
@@ -178,18 +180,21 @@ test('mounted workbench never reloads anonymously after clearSession and discard
   assert.equal(await w.component.loadWorkbench(), false)
   w.dispose()
 })
-test('valid permission-scope changes reload; disposal blocks requests and stale result/error commits', async () => {
+test('valid identity changes reload; disposal blocks requests and stale result/error commits', async () => {
   const h = harness(), w = workbench(h)
   const initial = w.component.loadWorkbench()
-  h.user.permissions = new Set(['dcc:controlled-file:query'])
+  await workbenchTick()
+  h.user.user = { ...h.user.user, id: 43 }
+  await workbenchTick()
   assert.equal(w.requests.length, 2)
-  assert.deepEqual(w.requests[1].query.enabledSources, ['DCC_DISTRIBUTION'])
+  assert.notEqual(w.requests[0].query.contextEpoch, w.requests[1].query.contextEpoch)
   w.requests[0].resolve(w.page)
   assert.equal(await initial, false)
   w.requests[1].resolve(w.page)
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(w.component.total.value, 1)
   const pending = w.component.loadWorkbench()
+  await workbenchTick()
   w.dispose()
   const afterDispose = w.component.loadWorkbench()
   assert.equal(w.requests.length, 3)
@@ -202,6 +207,7 @@ test('valid permission-scope changes reload; disposal blocks requests and stale 
 test('workbench rejects missing identity and token removal prevents in-flight error badge commits', async () => {
   const h = harness(), w = workbench(h)
   const pending = w.component.loadWorkbench()
+  await workbenchTick()
   h.auth.removeToken()
   w.requests[0].reject(new Error('late unauthorized response'))
   assert.equal(await pending, false)

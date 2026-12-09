@@ -24,6 +24,11 @@ export interface SourceDirectory {
 export interface SourceRegistration {
   descriptor: SourceDescriptor
   open: (router: Router, payload: Record<string, string>, isCurrent?: () => boolean) => Promise<unknown>
+  detailAction?: {
+    label: string
+    available: (payload: Record<string, string>) => boolean
+    open: SourceRegistration['open']
+  }
 }
 export interface ModuleRegistration {
   ownerModule: string

@@ -182,7 +182,8 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                 canonicalSourceSeed(activeOrder, workOrder, pickListBindings, pickListItems,
                         snapshots, allocations, completions, tasks, details, productionFacts,
                         replenishmentQuery.readSources(activeOrder.getWorkOrderId()),
-                        Boolean.TRUE.equals(command.getConfirmIncompleteProgress())));
+                        Boolean.TRUE.equals(command.getConfirmIncompleteProgress()),
+                        Boolean.TRUE.equals(command.getConfirmNoReplenishmentInfo())));
         String sourceSeedHash = sha256(sourceSeed);
         MesTeamLeaderActiveOrderReleaseLossReportPlanCommand lossCommand =
                 new MesTeamLeaderActiveOrderReleaseLossReportPlanCommand()
@@ -226,8 +227,9 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         boolean hasActualLoss = conditions.stream().anyMatch(item -> Boolean.TRUE.equals(item.getHasActualLoss()));
         BigDecimal lossQuantity = conditions.stream().map(MesTeamLeaderActiveOrderCompletionLossCondition::getLossQuantity)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        List<Long> replenishmentItemIds = conditions.stream().flatMap(item -> item.getReplenishmentSources().stream())
-                .map(MesTeamLeaderActiveOrderReleaseLossSourceReadResult.ReplenishmentSource::getItemId)
+        List<Long> productionLossSourceIds = lossSources.getProcessSources().stream()
+                .filter(item -> Boolean.TRUE.equals(item.getHasActualLoss()))
+                .map(item -> item.getEvent().getId())
                 .distinct().sorted().toList();
         String sourceSnapshotHash = MesTeamLeaderActiveOrderCompletionSourceSnapshotCanonicalizer.sourceSnapshotHash(
                 sourceSeed, lossConditionFactsJson);
@@ -253,12 +255,11 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                         : MesProcessPoolActiveOrderCompletionReceiptDO.LOSS_REPORT_STATUS_NOT_REQUIRED)
                 .setHasActualLoss(hasActualLoss)
                 .setLossQuantity(lossQuantity)
-                .setLossSourceIdsJson(JsonUtils.toJsonString(replenishmentItemIds))
+                .setLossSourceIdsJson(JsonUtils.toJsonString(productionLossSourceIds))
                 .setZeroLossConfirmationSnapshot(hasActualLoss ? null
                         : JsonUtils.toJsonString(Map.of("activeOrderId", activeOrder.getId(),
                         "sourceSnapshotHash", sourceSnapshotHash, "status", "NO_FORMAL_LOSS",
-                        "evaluatedBy", leaderUserId, "determinationMode", "REPLENISHMENT_LIST_ONLY",
-                        "confirmNoReplenishmentInfo", Boolean.TRUE.equals(command.getConfirmNoReplenishmentInfo()))))
+                        "evaluatedBy", leaderUserId, "determinationMode", MesTeamLeaderActiveOrderReleaseLossSourceReader.DETERMINATION_MODE)))
                 .setLossConditionFactsJson(lossConditionFactsJson);
     }
 
@@ -357,7 +358,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
             }
             if (MesTeamLeaderActiveOrderCompletionLossCondition.REQUIRED.equals(condition.getStatus())) {
                 if (!Boolean.TRUE.equals(condition.getHasActualLoss())
-                        || condition.getLossQuantity().signum() <= 0 || (condition.getReplenishmentSources() == null || condition.getReplenishmentSources().isEmpty())) {
+                        || condition.getLossQuantity().signum() <= 0) {
                     throw sourceMissingById(activeOrderId, "BACKFILL_WRITE_LOSS_CONDITION_REQUIRED_INVALID");
                 }
                 hasActualLoss = true;
@@ -618,6 +619,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         }
         boolean actual = quantity.signum() > 0;
         Map<String, Object> lossSource = new LinkedHashMap<>();
+        lossSource.put("determinationMode", MesTeamLeaderActiveOrderReleaseLossSourceReader.DETERMINATION_MODE);
         lossSource.put("event", source.getEvent());
         lossSource.put("feedback", source.getFeedback());
         lossSource.put("allocation", source.getAllocation());
@@ -627,6 +629,10 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         lossSource.put("formalLossQuantity", quantity);
         String sourceHash = sha256(JsonUtils.toJsonString(lossSource));
         return new MesTeamLeaderActiveOrderCompletionLossCondition()
+                .setDeterminationMode(MesTeamLeaderActiveOrderReleaseLossSourceReader.DETERMINATION_MODE)
+                .setEventId(source.getEvent().getId()).setFeedbackId(feedback.getId())
+                .setReviewId(source.getReview().getId()).setSourceRevisionId(source.getReview().getSourceRevisionId())
+                .setLossDetails(source.getLossDetails())
                 .setProcessId(source.getSnapshot().getProcessId())
                 .setRouteProcessId(source.getSnapshot().getRouteProcessId())
                 .setStatus(actual ? MesTeamLeaderActiveOrderCompletionLossCondition.REQUIRED
@@ -778,9 +784,11 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                                                List<MesPqcProcessInspectionAggregateDetailDO> details,
                                                Map<String, Object> productionFacts,
                                                List<MesActiveOrderReplenishmentQueryService.Line> replenishments,
-                                               boolean confirmIncompleteProgress) {
+                                               boolean confirmIncompleteProgress, boolean confirmNoReplenishmentInfo) {
         Map<String, Object> seed = new LinkedHashMap<>();
         if (confirmIncompleteProgress) seed.put("confirmIncompleteProgress", true);
+        // Retain the exact request flag for idempotent replay; it never determines loss quantity.
+        if (confirmNoReplenishmentInfo) seed.put("confirmNoReplenishmentInfo", true);
         Map<String, Object> orderBinding = new LinkedHashMap<>();
         orderBinding.put("id", order.getId());
         orderBinding.put("tenantId", order.getTenantId());

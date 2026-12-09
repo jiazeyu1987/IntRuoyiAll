@@ -266,7 +266,7 @@
               <el-input v-model="changeForm.reason" type="textarea" :rows="3" />
             </el-form-item>
             <details>
-              <summary>技术数据（变更快照与影响范围）</summary>
+              <summary>技术数据</summary>
             <el-form-item label="差异快照">
               <el-input v-model="changeForm.diffSnapshotJson" type="textarea" :rows="4" />
             </el-form-item>
@@ -290,7 +290,7 @@
             </el-form-item>
           </template>
           <details>
-            <summary>技术详情（请求唯一标识）</summary>
+            <summary>技术详情</summary>
             <el-form-item label="幂等键">
               <el-input v-model="changeForm.idempotencyKey" />
             </el-form-item>
@@ -308,6 +308,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import ReadableData from '@/components/BusinessData/ReadableData.vue'
 import {
   approveEdhrUnifiedChange,
@@ -423,10 +425,10 @@ const changeDialogTitle = computed(() => {
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   const responseMessage = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
   if (typeof responseMessage === 'string' && responseMessage.trim()) {
-    return responseMessage
+    return toChineseErrorMessage(responseMessage)
   }
   if (error instanceof Error && error.message.trim()) {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   return fallback
 }

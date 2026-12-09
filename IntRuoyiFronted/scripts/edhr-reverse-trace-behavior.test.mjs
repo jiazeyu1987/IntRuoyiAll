@@ -20,7 +20,7 @@ const flush = async () => { for (let i = 0; i < 12; i++) await vue.nextTick() }
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
 const item = (n = 1) => ({ category: 'FIELD', evidenceKey: `FIELD:v1:${n}`, sourceView: 'SAVED_RECORD', sourceRef: `row:${n}`, savedValue: '10', valueType: 'number', allowedOperators: ['EQ', 'GT'] })
 const catalog = (items = [item()], extras = {}) => ({ anchorBatchExecutionId: '100', catalogVersion: 'v1', categories: ['FIELD', 'PARAMETER', 'EQUIPMENT', 'PERSON', 'INSPECTION', 'MATERIAL'].map(category => ({ category, status: items.some(item => item.category === category) ? 'AVAILABLE' : 'NO_RECORDED_FACT' })), items, total: items.length, ...extras })
-const result = (request, extras = {}) => ({ catalogVersion: 'v1', queryHash: 'hash1', normalizedQuery: copy(request), queryStatus: 'MATCHED', coverageStatus: 'COMPLETE', total: 25, list: [{ batchExecutionId: '200', releaseStatus: 'RELEASED' }], ...extras })
+const result = (request, extras = {}) => ({ catalogVersion: 'v1', queryHash: 'hash1', normalizedQuery: copy(request), queryStatus: 'MATCHED', coverageStatus: 'COMPLETE', total: 25, orderCount: extras.total === 0 ? 0 : 1, batchCount: extras.total === 0 ? 0 : 1, list: [{ batchExecutionId: '200', releaseStatus: 'RELEASED' }], ...extras })
 
 // Execute compiled application setup with Vue's actual renderer, reactivity and lifecycle.
 // Only external I/O/child views are stubbed. No application algorithm is copied here.
@@ -69,7 +69,8 @@ function environment(overrides = {}) {
         calls.detail.push(copy(params))
         return (overrides.detail || (async (request) => ({ id: request.batchExecutionId || request.activeOrderId, processes: [{}] })))(params)
       },
-      getEdhrBatchHistoryPage: overrides.history || (async () => ({ list: [], total: 0 }))
+      getEdhrBatchHistoryPage: overrides.history || (async () => ({ list: [], total: 0 })),
+      getEdhrVoidedOrderHistoryPage: overrides.voidedHistory || (async () => ({ list: [], total: 0 }))
     }
   }
   function load(filename) {
@@ -591,7 +592,10 @@ test('compiled drawer template captures actual parent body scroll events', async
 })
 test('history form inputs and list page survive detail return without relying on route filters', async () => {
   const requests = []
-  const e = environment({ history: async (request) => { requests.push(copy(request)); return { list: [], total: 0 } } })
+  const e = environment({ history: async (request) => {
+    requests.push(copy(request)); const offset = (request.pageNo - 1) * request.pageSize
+    return { list: Array.from({ length: Math.min(request.pageSize, 151 - offset) }, (_, i) => ({ id: String(offset + i + 1), status: 40 })), total: 151 }
+  } })
   const history = e.mount(feature + 'BatchRecordHistoryPage.vue'); await flush()
   const conditions = [
     { id: 'wo', key: 'workOrderCode', operator: 'contains', value: 'WO-7' },
@@ -628,16 +632,21 @@ test('expired target Return navigates to history with a requery notice and no ta
 })
 for (const outcome of ['success', 'failure']) test(`old history ${outcome} cannot overwrite new filters, page or loading`, async () => {
   const old = deferred(), latest = deferred(); const requests = []
-  const e = environment({ history: (request) => { requests.push(copy(request)); return requests.length === 1 ? old.promise : latest.promise } })
+  const e = environment({ history: (request) => {
+    requests.push(copy(request))
+    if (requests.length === 1) return old.promise
+    return request.pageNo === 1 ? latest.promise : Promise.resolve({ list: [{ id: '300', status: 40 }], total: 61 })
+  } })
   const m = e.mount(feature + 'BatchRecordHistoryPage.vue'); await flush()
   Object.assign(m.state.queryParams, { workOrderCode: 'WO-NEW', pageNo: 3 })
   const running = m.state.getBatchList(); assert.equal(m.state.loading.value, true)
-  latest.resolve({ list: [{ id: '300', status: 40 }], total: 21 }); await running
-  assert.equal(requests[1].pageNo, 3); assert.equal(requests[1].workOrderCode, 'WO-NEW')
+  latest.resolve({ list: Array.from({ length: 20 }, (_, i) => ({ id: String(200 + i), status: 40 })), total: 61 }); await running
+  assert.equal(requests[1].pageNo, 1); assert.equal(requests[1].workOrderCode, 'WO-NEW')
+  assert.equal(requests.at(-1).pageNo, 3); assert.equal(requests.at(-1).workOrderCode, 'WO-NEW')
   if (outcome === 'success') old.resolve({ list: [{ id: '100', status: 40 }], total: 1 })
   else old.reject(new Error('旧列表请求失败'))
   await flush()
-  assert.deepEqual(copy(m.state.batchList.value), [{ id: '300', status: 40, key: 'history:300', batchExecutionId: '300', statusLabel: '已放行' }]); assert.equal(m.state.total.value, 21)
+  assert.deepEqual(copy(m.state.batchList.value), [{ id: '300', status: 40, key: 'history:300', batchExecutionId: '300', statusLabel: '已放行' }]); assert.equal(m.state.total.value, 61)
   assert.equal(m.state.loadError.value, ''); assert.equal(m.state.loading.value, false); m.unmount()
 })
 test('old history completion cannot end the loading state owned by a pending new page', async () => {
@@ -647,7 +656,7 @@ test('old history completion cannot end the loading state owned by a pending new
   m.state.queryParams.pageNo = 2; const running = m.state.getBatchList()
   old.resolve({ list: [{ id: '100', status: 40 }], total: 1 }); await flush()
   assert.equal(m.state.loading.value, true); assert.deepEqual(copy(m.state.batchList.value), [])
-  latest.resolve({ list: [{ id: '200', status: 40 }], total: 20 }); await running
+  latest.resolve({ list: [{ id: '200', status: 40 }], total: 40 }); await running
   assert.equal(m.state.loading.value, false); assert.equal(m.state.batchList.value[0].id, '200'); m.unmount()
 })
 
@@ -1008,5 +1017,27 @@ test('kept-alive detail audit scope ignores destination query during route depar
   await flush()
   assert.deepEqual(m.state.auditDetailQuery.value, { batchExecutionId: '300' })
   assert.deepEqual(e.calls.detail.at(-1), { batchExecutionId: '300' })
+  m.unmount()
+})
+
+test('reverse trace exposes whole-query counts across pages and the production batch column', async () => {
+  const m = await ready(environment({ query: request => result(request, { total: 75, orderCount: 12, batchCount: 25, list: [{ batchExecutionId: '200', batchCode: 'PRO-001', releaseStatus: 'RELEASED' }] }) }))
+  await m.state.runQuery()
+  assert.equal(m.state.queryResponse.value.total, 75)
+  assert.equal(m.state.queryResponse.value.orderCount, 12)
+  assert.equal(m.state.queryResponse.value.list[0].batchCode, 'PRO-001')
+  const source = readFileSync(path.join(root, panelFile), 'utf8')
+  assert.equal(m.state.queryResponse.value.batchCount, 25)
+  assert.match(source, /queryResponse.batchCount.*个生产批次/)
+  assert.match(source, /queryResponse.orderCount.*个订单/)
+  assert.match(source, /prop="batchCode" label="生产批号"/)
+  m.unmount()
+})
+
+test('missing order count blocks incomplete reverse trace statistics', async () => {
+  const m = await ready(environment({ query: request => result(request, { orderCount: undefined }) }))
+  await m.state.runQuery()
+  assert.equal(m.state.queryResponse.value, undefined)
+  assert.match(m.state.blockedReason.value, /快照已变化/)
   m.unmount()
 })

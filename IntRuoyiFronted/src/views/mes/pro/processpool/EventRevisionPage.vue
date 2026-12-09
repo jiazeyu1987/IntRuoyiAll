@@ -128,6 +128,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import BusinessJsonInput from '@/components/BusinessData/BusinessJsonInput.vue'
 import { ElMessage } from 'element-plus'
@@ -171,8 +173,8 @@ const resultRevisionId = ref<number>()
 const resolveErrorMessage = (error: unknown, defaultMessage: string) => {
   const responseMessage =
     (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
-  if (typeof responseMessage === 'string' && responseMessage.trim()) return responseMessage
-  if (error instanceof Error && error.message.trim()) return error.message
+  if (typeof responseMessage === 'string' && responseMessage.trim()) return toChineseErrorMessage(responseMessage)
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
   return defaultMessage
 }
 

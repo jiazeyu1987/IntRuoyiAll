@@ -10,7 +10,13 @@ public record BusinessFileAccessRequest(
         BusinessFileAccessReference claim,
         String sourceIp,
         String userAgent,
-        boolean tokenClaimRequired) {
+        boolean tokenClaimRequired, Long reviewId) {
+
+    public BusinessFileAccessRequest(BusinessFileAccessOperation operation, Long fileId, Long tenantId,
+            Long userId, String serviceIdentity, String requestId, BusinessFileAccessReference claim,
+            String sourceIp, String userAgent, boolean tokenClaimRequired) {
+        this(operation, fileId, tenantId, userId, serviceIdentity, requestId, claim, sourceIp, userAgent, tokenClaimRequired, null);
+    }
 
     public BusinessFileAccessRequest(BusinessFileAccessOperation operation, Long fileId, Long tenantId,
                                      Long userId, String serviceIdentity, String requestId,

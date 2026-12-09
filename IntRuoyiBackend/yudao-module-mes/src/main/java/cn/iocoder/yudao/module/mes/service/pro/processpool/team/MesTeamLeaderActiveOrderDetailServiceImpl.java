@@ -82,6 +82,8 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_P
 public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderActiveOrderDetailService {
     @jakarta.annotation.Resource private cn.iocoder.yudao.module.system.api.permission.PermissionApi permissionApi;
     @jakarta.annotation.Resource private MesPackagingLeaderAccess packagingAccess;
+    @jakarta.annotation.Resource private MesTeamLeaderActiveOrderReleaseLossSourceReader formalLossSourceReader;
+    @jakarta.annotation.Resource private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptMapper formalLossReceiptMapper;
 
     @jakarta.annotation.Resource private MesLocalTestRunSourceGuard localSources;
     @jakarta.annotation.Resource private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesMarketReleaseAccess marketReleaseAccess;
@@ -274,6 +276,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 .setActiveOrderStatus(resolveActiveOrderStatus(application))
                 .setOperationFacts(resolveOperationFacts(activeOrderId))
                 .setReworkSource(resolveReworkSource(activeOrder));
+        if (signatureId == null) attachFormalLossSummary(detail, activeOrder, rows);
         attachPickListMetadata(detail, activeOrderId, OrderPickSelection.read(activeOrder.getPickSelectionJson()));
         attachPqcProductionRelease(detail, application, signaturePurpose);
         List<MesTeamLeaderActiveOrderDetail.OperationFact> operationFacts = new ArrayList<>(detail.getOperationFacts());
@@ -285,6 +288,36 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         return detail;
     }
 
+
+    private void attachFormalLossSummary(MesTeamLeaderActiveOrderDetail detail, MesProcessPoolActiveOrderDO order,
+            List<MesTeamLeaderActiveOrderDetailReadDO> rows) {
+        var receipt = formalLossReceiptMapper.selectByActiveOrderId(order.getId());
+        if (receipt != null && cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptDO
+                .RECEIPT_STATUS_BACKFILL_SUCCEEDED.equals(receipt.getReceiptStatus())) {
+            if (!Objects.equals(order.getTenantId(), receipt.getTenantId())
+                    || !Objects.equals(order.getId(), receipt.getActiveOrderId())
+                    || !Objects.equals(order.getWorkOrderId(), receipt.getWorkOrderId())
+                    || !Objects.equals(order.getRouteId(), receipt.getRouteId())
+                    || !Objects.equals(order.getRouteVersionId(), receipt.getRouteVersionId()))
+                throw new IllegalStateException("FORMAL_LOSS_RECEIPT_SCOPE_MISMATCH");
+            detail.setFormalLossSummary(MesFormalProductionLossSummary.fromReceipt(receipt));
+            return;
+        }
+        Map<Long, cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO> snapshots = new LinkedHashMap<>();
+        for (var row : rows) snapshots.computeIfAbsent(row.getSnapshotId(), id -> {
+            var snapshot = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO()
+                    .setId(id).setActiveOrderId(order.getId()).setWorkOrderId(order.getWorkOrderId())
+                    .setRouteId(order.getRouteId()).setRouteVersionId(order.getRouteVersionId())
+                    .setRouteProcessId(row.getRouteProcessId()).setProcessId(row.getProcessId());
+            snapshot.setTenantId(order.getTenantId());
+            return snapshot;
+        });
+        detail.setFormalLossSummary(MesFormalProductionLossSummary.fromRead(formalLossSourceReader.readOnly(
+                new MesTeamLeaderActiveOrderReleaseLossReportPlanCommand().setTenantId(order.getTenantId())
+                        .setActiveOrderId(order.getId()).setWorkOrderId(order.getWorkOrderId())
+                        .setRouteId(order.getRouteId()).setRouteVersionId(order.getRouteVersionId())
+                        .setProcessSnapshots(List.copyOf(snapshots.values())))));
+    }
 
     private MesTeamLeaderActiveOrderDetail.ReworkSourceDetail resolveReworkSource(MesProcessPoolActiveOrderDO current) {
         Long sourceId = current.getReworkSourceActiveOrderId(), reviewId = current.getReworkReviewId();
@@ -981,10 +1014,15 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
             throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrderId);
         }
         Map<String, MesMdItemDO> result = new LinkedHashMap<>();
-        for (String materialCode : materialCodes) {
-            MesMdItemDO item = itemMapper.selectByCode(materialCode);
+        Set<String> seenCodes = new java.util.HashSet<>();
+        for (MesMdItemDO item : itemMapper.selectListByCodes(materialCodes)) {
+            String materialCode = item.getCode();
+            if (!seenCodes.add(materialCode)) {
+                throw new com.baomidou.mybatisplus.core.exceptions.MybatisPlusException(
+                        "Expected one material master per code: " + materialCode);
+            }
             // 补料展示以正式补料单为来源，本地主数据仅补充可选的物料 ID。
-            if (item != null && item.getId() != null && trimToNull(item.getCode()) != null) {
+            if (item.getId() != null && trimToNull(materialCode) != null) {
                 result.put(materialCode, item);
             }
         }
@@ -1745,6 +1783,11 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                     .setBusinessDate(firstTask.getBusinessDate())
                     .setShiftCode(firstTask.getShiftCode())
                     .setRoundNo(firstTask.getRoundNo())
+                    .setInspectionGroupNo(firstTask.getInspectionGroupNo())
+                    .setReviewStatuses(originalBusinessIdentities.values().stream().map(identity -> {
+                        String status = JSON.parseObject(identity).getString("reviewStatus");
+                        return status == null ? "PENDING" : status;
+                    }).toList())
                     .setActualInspectionQuantity(actualInspectionQuantity)
                     .setScrapQuantity(scrapQuantity)
                     .setSubmittedInspectionQuantity(submittedInspectionQuantity)
@@ -1867,6 +1910,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                     .setEventId(row.getEventId())
                     .setOriginalBusinessIdentityJson(new MesSubmissionBusinessIdentityReader(eventMapper, businessReviewMapper).read(row.getEventId(), row.getReviewerSignatureId()))
                     .setSubmittedQuantity(row.getSubmittedQuantity())
+                    .setReviewStatus(row.getReviewStatus())
                     .setOriginalOutputQuantity(bigDecimalValue(originalPayload.get("outputQuantity"), activeOrderId))
                     .setOriginalLossQuantity(bigDecimalValue(originalPayload.get("lossQuantity"), activeOrderId))
                     .setSubmitterName(row.getSubmitterName())

@@ -33,25 +33,22 @@ for (const token of [
   'scheduler-workbench__settings-row',
   'scheduler-workbench__settings-field',
   'scheduler-workbench__settings-control',
-  'scheduler-workbench__settings-button',
-  'scheduler-workbench__settings-actions--compact',
-  '排程规则',
+  '休息日',
   '跳过法定节假日',
   '周末模式',
-  '保存规则',
   'scheduleRulesForm.skipStatutoryHolidays',
   'scheduleRulesForm.weekendRestMode',
-  'saveScheduleRules',
-  'saveShiftHoursSetting',
-  'savePolicySettings',
-  'openFullConfigImport',
-  '导出全部数据包',
-  '导入全部数据包',
-  '保存策略'
+  'saveSchedulerSettings',
+  'scheduler-workbench__settings-footer'
 ]) {
   assert.ok(dialogSource[0].includes(token), `排产设置弹框缺少原有设置能力：${token}`)
 }
 for (const token of [
+  'openFullConfigImport',
+  'exportFullConfigPackage',
+  'handleFullConfigFileChange',
+  '导出全部数据包',
+  '导入全部数据包',
   'openRouteConfigImport',
   'exportRouteConfigPackage',
   'routeConfigInputRef',
@@ -69,32 +66,32 @@ for (const token of [
   "from '@/api/mes/pro/scheduleCalendar'",
   'loadScheduleRules',
   'ProScheduleCalendarApi.getRules',
-  'ProScheduleCalendarApi.updateRules',
+  'SchedulerWorkbenchApi.saveSettings',
   'dateShiftModeByDate'
 ]) {
   assert.ok(pageSource.includes(token), `排产设置弹框必须复用排程日历规则接口并保留日期覆盖：${token}`)
 }
 
 const policySaveBlock = pageSource.slice(
-  pageSource.indexOf('const savePolicySettings'),
-  pageSource.indexOf('const buildScheduleRulesPayload')
+  pageSource.indexOf('const saveSchedulerSettings'),
+  pageSource.indexOf('let schedulerSettingsRequest')
 )
 for (const token of ['skipStatutoryHolidays', 'weekendRestMode']) {
   assert.ok(
     !policySaveBlock.includes(token),
-    `排程规则字段不得通过排产策略保存接口提交：${token}`
+    `排程规则字段必须由日历规则构建器组装，不得混入策略对象：${token}`
   )
 }
+assert.match(policySaveBlock, /const rulesPayload = buildScheduleRulesPayload\(\)/)
+assert.match(policySaveBlock, /rules: rulesPayload/)
+assert.match(policySaveBlock, /policy: policyPayload/)
 
 for (const token of [
-  '--scheduler-settings-label-width',
-  '--scheduler-settings-control-height',
-  '--scheduler-settings-button-min-width',
-  'grid-template-columns: repeat(3, minmax(280px, 1fr))',
-  'min-height: var(--scheduler-settings-control-height)',
-  'min-width: var(--scheduler-settings-button-min-width)',
-  'align-items: end',
-  'justify-content: flex-end'
+  'label-position="top"',
+  'grid-template-columns: repeat(3, minmax(0, 1fr))',
+  'grid-column: 1 / -1',
+  'min-width: 0',
+  'margin-bottom: 8px'
 ]) {
   assert.ok(pageSource.includes(token), `排产设置弹框必须统一对齐和尺寸样式：${token}`)
 }

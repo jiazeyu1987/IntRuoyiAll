@@ -16,6 +16,9 @@ import static java.util.Collections.singleton;
  */
 public interface PermissionService {
 
+    /** Returns enabled users in the current tenant who have every requested permission. */
+    Set<Long> getUserIdsWithAllPermissions(Collection<Long> userIds, String... permissions);
+
     /**
      * 判断是否有权限，任一一个即可
      *

@@ -1,6 +1,49 @@
+const errorMessages = require('./helpers/production-error-message.cjs')
 const assert=require('node:assert/strict')
 const test=require('node:test')
 const {fixture,deferred,tick,descriptor,dir,row,read,compile}=require('./helpers/workbench-s3-fixture.cjs')
+
+const productionReleaseItem=()=>({id:'9007199254740993',taskType:'PQC_PRODUCTION_RELEASE',businessScopeType:'RELEASE_APPLICATION',businessScopeId:'9223372036854775807',actionUrl:'/mes/production-release/pqc?applicationId=9223372036854775807&releaseMode=review'})
+test('Profile detail action reaches formal production release navigator and preserves exact original payload',async()=>{
+ const item=Object.freeze(productionReleaseItem()),f=fixture({mes:true,item,open:async()=>assert.fail('release detail must not open a batch form')})
+ try{
+  await f.page.loadWorkbench()
+  assert.equal(f.registry.workbenchDetailActionLabel('EDHR_WORK_TASK',item),'详情')
+  assert.equal(f.registry.workbenchDetailActionLabel('EDHR_DEVIATION_TASK',item),'')
+  await f.page.openTodo(f.page.todoRows.value[0],true)
+  assert.deepEqual(f.messages,[]);assert.equal(f.routes.length,1)
+  const target=new URL(f.routes[0].path+'?'+new URLSearchParams(f.routes[0].query),'https://example.test')
+  assert.equal(target.pathname,'/mes/production-release/pqc')
+  assert.equal(target.searchParams.get('applicationId'),item.businessScopeId)
+  assert.equal(target.searchParams.get('workTaskId'),item.id)
+  assert.equal(target.searchParams.get('releaseMode'),'detail')
+  assert.match(item.actionUrl,/releaseMode=review$/)
+ }finally{f.scope.stop()}
+})
+for(const patch of [{blockedReason:'业务状态禁止查看'},{id:'9223372036854775808'},{actionUrl:'https://outside.test/mes/production-release/pqc?applicationId=9223372036854775807'},{actionUrl:'/mes/production-release/pqc?applicationId=2'},{taskType:'FILL'}])test('Profile detail rejects invalid source identity or blocked payload '+JSON.stringify(patch),async()=>{
+ const f=fixture({mes:true,item:{...productionReleaseItem(),...patch},open:async()=>assert.fail()})
+ try{await f.page.loadWorkbench();await f.page.openTodo(f.page.todoRows.value[0],true);assert.equal(f.routes.length,0);assert.equal(f.messages.length,1)}finally{f.scope.stop()}
+})
+test('Profile detail rechecks source authorization and envelope before navigation',async()=>{
+ const f=fixture({mes:true,item:productionReleaseItem(),open:async()=>assert.fail()})
+ try{
+  await f.page.loadWorkbench();const current=f.page.todoRows.value[0]
+  await f.page.openTodo({...current,action:{...current.action,payloadVersion:2}},true)
+  assert.equal(f.routes.length,0);assert.match(f.messages.at(-1),/操作信息/)
+  f.setTransport((r,next)=>r.url.endsWith('/sources')?Promise.resolve({...dir,sources:[]}):next(r))
+  await f.page.openTodo(current,true)
+  assert.equal(f.routes.length,0)
+  assert.throws(()=>f.registry.workbenchDetailActionLabel('EDHR_WORK_TASK',current.action.payload),/授权/)
+ }finally{f.scope.stop()}
+})
+test('Profile detail unmount during directory refresh prevents navigation',async()=>{
+ const gate=deferred(),f=fixture({mes:true,item:productionReleaseItem(),open:async()=>assert.fail()})
+ try{
+  await f.page.loadWorkbench();f.setTransport((r,next)=>r.url.endsWith('/sources')?gate.promise.then(()=>next(r)):next(r))
+  const pending=f.page.openTodo(f.page.todoRows.value[0],true);await tick();f.hooks.unmount();gate.resolve();await pending
+  assert.equal(f.routes.length,0);assert.deepEqual(f.messages,[])
+ }finally{f.scope.stop()}
+})
 
 test('HTTP workbench reads use independent UUID v4 epochs without randomUUID',()=>{
  const {webcrypto}=require('node:crypto')
@@ -416,9 +459,9 @@ test('actual Axios response interceptor rejects S3 401 without authentication re
   ts.forEachChild(node,visit)
  }
  visit(ast);assert.ok(callback);assert.ok(creator)
- const createApiError=Function('return '+compile('const value='+creator+';').replace(/const value = /,'').replace(/;\s*$/,''))()
+ const createApiError=Function(...Object.keys(errorMessages),'return '+compile('const value='+creator+';').replace(/const value = /,'').replace(/;\s*$/,''))(...Object.values(errorMessages))
  let refreshes=0,replays=0
- const deps={ApiEncrypt:{getEncryptHeader:()=> 'encrypted'},useI18n:()=>({t:x=>x}),result_code:200,errorCode:{default:'error'},ignoreMsgs:[],
+ const deps={...errorMessages,ApiEncrypt:{getEncryptHeader:()=> 'encrypted'},useI18n:()=>({t:x=>x}),result_code:200,errorCode:{default:'error'},ignoreMsgs:[],
   createApiError,assertRequestContextCurrent:actualRequestContextGuard(ts,ast),isRefreshToken:false,getRefreshToken:()=> 'refresh',refreshToken:async()=>{refreshes++;return {data:{code:0,data:{accessToken:'a',refreshToken:'r'}}}},
   setRefreshedToken(){},getAccessToken:()=> 'a',requestList:[],service:()=>{replays++},handleAuthorized:()=>{throw new Error('unexpected relogin')}}
  const handler=Function(...Object.keys(deps),compile('const callback='+callback+';')+';return callback;')(...Object.values(deps))
@@ -515,7 +558,7 @@ test('actual request and response rejection diagnostics redact workbench config/
  const ts=require('typescript'),source=read('src/config/axios/service.ts'),ast=ts.createSourceFile('service.ts',source,ts.ScriptTarget.Latest,true)
  const callbacks=[];const walk=node=>{if(ts.isCallExpression(node)&&['service.interceptors.request.use','service.interceptors.response.use'].includes(node.expression.getText(ast)))callbacks.push(node.arguments[1].getText(ast));ts.forEachChild(node,walk)};walk(ast)
  for(const callback of callbacks){const logs=[],error={message:'Network Error',config:{skipAuthRefreshReplay:true,ignoreErrorMessage:true,params:{queryVersion:'secret-token'},headers:{Authorization:'secret-auth'}}}
-  const handler=Function('console','useI18n','ElMessage','assertRequestContextCurrent','return '+compile('const handler='+callback).replace(/^const handler = /,'').replace(/;\s*$/,''))({error:(...args)=>logs.push(args),log:(...args)=>logs.push(args)},()=>({t:x=>x}),{error:()=>assert.fail()},actualRequestContextGuard(ts,ast))
+  const handler=Function('localizeRequestError','console','useI18n','ElMessage','assertRequestContextCurrent','return '+compile('const handler='+callback).replace(/^const handler = /,'').replace(/;\s*$/,''))(errorMessages.localizeRequestError,{error:(...args)=>logs.push(args),log:(...args)=>logs.push(args)},()=>({t:x=>x}),{error:()=>assert.fail()},actualRequestContextGuard(ts,ast))
   await assert.rejects(handler(error),e=>e===error);assert.equal(JSON.stringify(logs).includes('secret'),false);assert.equal(logs.length,1)
  }
 })

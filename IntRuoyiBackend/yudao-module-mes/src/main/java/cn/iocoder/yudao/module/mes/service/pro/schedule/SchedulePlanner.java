@@ -140,10 +140,6 @@ public class SchedulePlanner {
             }
         }
         if (selected == null && firstFailure != null) {
-            ProcessLineCandidate routeProcessCandidate = routeProcessCandidateSupplier.get();
-            if (!hasFailureIssues(routeProcessCandidate)) {
-                return routeProcessCandidate;
-            }
             computation.issues.addAll(firstFailure);
         }
         return selected;

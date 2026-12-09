@@ -228,7 +228,9 @@
             <div class="edhr-form-trace-release__muted">{{ resolveReleaseCheckSourceObjectTypeLabel(row.sourceObjectType) }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="失败原因" min-width="260" prop="failureReason" />
+        <el-table-column label="失败原因" min-width="260" prop="failureReason">
+          <template #default="{ row }">{{ row.failureReason ? toChineseErrorMessage(row.failureReason) : '' }}</template>
+        </el-table-column>
         <el-table-column label="下一步动作" min-width="260" prop="remediationSuggestion" />
       </el-table>
       <Pagination
@@ -248,6 +250,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
@@ -391,10 +394,10 @@ const releaseQuickFilter = useTableQuickFilter(
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   const responseMessage = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
   if (typeof responseMessage === 'string' && responseMessage.trim()) {
-    return responseMessage
+    return toChineseErrorMessage(responseMessage)
   }
   if (error instanceof Error && error.message.trim()) {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   return fallback
 }

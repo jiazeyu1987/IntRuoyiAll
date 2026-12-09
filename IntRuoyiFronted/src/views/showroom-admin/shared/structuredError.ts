@@ -1,3 +1,5 @@
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 export interface ShowroomStructuredErrorDetails {
   backendErrorCode?: string
   operation?: string
@@ -106,7 +108,7 @@ const pickRequestTarget = (error: unknown) => {
 }
 
 const isNetworkResponseUnavailable = (error: unknown, message: string) => {
-  return message === 'Network Error' && !hasResponse(error)
+  return !hasResponse(error) && (message === 'Network Error' || (isRecord(error) && error.code === 'ERR_NETWORK'))
 }
 
 const resolveBackendErrorCode = (
@@ -126,18 +128,18 @@ export const formatShowroomStructuredError = (error: unknown, operationLabel: st
   const details = pickDetails(error)
   const message = pickMessage(error)
   if (isNetworkResponseUnavailable(error, message)) {
-    const lines = [`${operationLabel}失败：NETWORK_RESPONSE_UNAVAILABLE`]
+    const lines = [`${operationLabel}失败：未收到服务响应`]
     const requestTarget = pickRequestTarget(error)
     if (requestTarget) {
       lines.push(`请求：${requestTarget}`)
     }
     lines.push('原因：浏览器没有收到后端响应；请检查后端服务、网络连通、CORS 或反向代理是否中断连接。')
-    lines.push(`原始错误：${message}`)
     return lines.join('\n')
   }
 
   const backendErrorCode = resolveBackendErrorCode(message, details)
-  const lines = [`${operationLabel}失败：${backendErrorCode || message}`]
+  const lines = [`${operationLabel}失败：${toChineseErrorMessage(message)}`]
+  if (backendErrorCode) lines.push(`错误编号：${backendErrorCode}`)
 
   if (details) {
     const targetParts = [
@@ -164,12 +166,12 @@ export const formatShowroomStructuredError = (error: unknown, operationLabel: st
     }
 
     const resourceLine = [
-      `fileId=${toDisplayValue(details.fileId)}`,
-      `assetId=${toDisplayValue(details.assetId)}`,
-      `contentHash=${toDisplayValue(details.contentHash)}`
+      `文件编号=${toDisplayValue(details.fileId)}`,
+      `素材编号=${toDisplayValue(details.assetId)}`,
+      `内容校验值=${toDisplayValue(details.contentHash)}`
     ]
     if (details.narrationVersionId !== undefined && details.narrationVersionId !== null) {
-      resourceLine.push(`narrationVersionId=${details.narrationVersionId}`)
+      resourceLine.push(`讲解版本编号=${details.narrationVersionId}`)
     }
     lines.push(`资源：${resourceLine.join('，')}`)
 
@@ -179,10 +181,6 @@ export const formatShowroomStructuredError = (error: unknown, operationLabel: st
     if (details.operation) {
       lines.push(`操作：${details.operation}`)
     }
-  }
-
-  if (!details && backendErrorCode && message !== backendErrorCode) {
-    lines.push(message)
   }
 
   return lines.join('\n')

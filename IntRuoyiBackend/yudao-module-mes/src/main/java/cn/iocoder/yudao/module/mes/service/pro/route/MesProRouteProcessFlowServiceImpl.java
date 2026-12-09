@@ -518,6 +518,7 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
                     reqVO, nextVersion, routeProcessDraftValidation.routeProcesses(), candidateVersion));
             configSnapshots.put(SCHEDULE_CONFIGS_KEY,
                     buildCandidateScheduleConfigSnapshot(candidateVersion, routeProcessDraftValidation.routeProcesses()));
+            appendDeletedProcessUseConfigSnapshots(candidateVersion, reqVO.getRouteProcessDeletes(), configSnapshots);
             MesProRouteProductionProcessConfigSaveReqVO productionConfig = reqVO.getProductionProcessConfig();
             if (productionConfig == null) {
                 if (!safeList(reqVO.getRouteProcessCreates()).isEmpty()
@@ -745,6 +746,37 @@ public class MesProRouteProcessFlowServiceImpl implements MesProRouteProcessFlow
         node.put("keyFlag", Boolean.TRUE.equals(routeProcess.getKeyFlag()));
         node.put("checkFlag", Boolean.TRUE.equals(routeProcess.getCheckFlag()));
         return node;
+    }
+
+    private void appendDeletedProcessUseConfigSnapshots(MesProRouteVersionDO candidateVersion,
+                                                        List<Long> deletedProcessIds,
+                                                        Map<String, Object> updates) {
+        if (safeList(deletedProcessIds).isEmpty()) {
+            return;
+        }
+        Set<Long> deletedIds = new HashSet<>(deletedProcessIds);
+        JSONObject configs = JSON.parseObject(candidateVersion.getRouteSnapshotJson())
+                .getJSONObject(SNAPSHOT_CONFIGS_KEY);
+        if (configs == null) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, candidateVersion.getId());
+        }
+        for (String key : List.of("batchUseConfigs", "scheduleUseConfigs")) {
+            if (!(configs.get(key) instanceof JSONArray existing)) {
+                throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, candidateVersion.getId());
+            }
+            JSONArray retained = new JSONArray();
+            for (int index = 0; index < existing.size(); index++) {
+                if (!(existing.get(index) instanceof JSONObject config)) {
+                    throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, candidateVersion.getId());
+                }
+                // Remove the entire process-owned configuration, including its nested bindings.
+                // Unknown references remain intact so publication still rejects invalid snapshots.
+                if (!deletedIds.contains(config.getLong("routeProcessId"))) {
+                    retained.add(config);
+                }
+            }
+            updates.put(key, retained);
+        }
     }
 
     private JSONObject buildCandidateScheduleConfigSnapshot(MesProRouteVersionDO candidateVersion,

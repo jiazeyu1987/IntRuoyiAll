@@ -116,6 +116,7 @@ class MesP0TeamLeaderReviewSignatureServiceTest {
                 .thenAnswer(invocation -> List.of(MesProcessPoolActiveOrderProcessSnapshotDO.builder()
                         .activeOrderId(invocation.getArgument(0)).routeProcessId(5001L)
                         .processId(invocation.getArgument(1)).overagePercentSnapshot(BigDecimal.ZERO)
+                        .erpFixedQuantitySnapshot(new BigDecimal("80"))
                         .productionConfigSnapshotJson("{\"outputMaterialIds\":[]}").build()));
         org.mockito.Mockito.lenient().when(snapshotMapper.selectByActiveOrderAndProcess(
                 org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong(),
@@ -139,6 +140,7 @@ class MesP0TeamLeaderReviewSignatureServiceTest {
         ReflectionTestUtils.setField(submissionReviewService, "signatureService", signatureService);
         ReflectionTestUtils.setField(submissionReviewService, "revisionMapper", revisionMapper);
         ReflectionTestUtils.setField(submissionReviewService, "gxpAuditService", gxpAuditService);
+        org.springframework.test.util.ReflectionTestUtils.setField(submissionReviewService, "adminUserApi", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class));
         ReflectionTestUtils.setField(submissionReviewService, "affectedStateCollector",
                 org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseAffectedStateCollector.class));
         ReflectionTestUtils.setField(submissionReviewService, "pqcTaskMapper", pqcTaskMapper);

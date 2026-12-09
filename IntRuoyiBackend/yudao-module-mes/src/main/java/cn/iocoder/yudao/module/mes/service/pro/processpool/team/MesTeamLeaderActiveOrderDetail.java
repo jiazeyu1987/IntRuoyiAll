@@ -28,6 +28,7 @@ public class MesTeamLeaderActiveOrderDetail {
     private List<InputMaterialDetail> inputMaterialUsages = List.of();
     private List<ProcessDetail> processes = List.of();
     private List<PqcSubmissionDetail> pqcSubmissions = List.of();
+    private MesFormalProductionLossSummary formalLossSummary;
     private ActiveOrderStatusSummary activeOrderStatus;
     private PqcProductionReleaseSummary pqcProductionRelease;
     private ReworkSourceDetail reworkSource;
@@ -126,6 +127,7 @@ public class MesTeamLeaderActiveOrderDetail {
         private BigDecimal submittedQuantity;
         /** 正式事件原始生产量，跨单分配前，一次事件仅计算一次。 */
         private BigDecimal originalOutputQuantity;
+        private String reviewStatus;
         /** 正式事件原始损耗量，非物料明细推算或订单分配量。 */
         private BigDecimal originalLossQuantity;
         private String submitterName;
@@ -218,6 +220,8 @@ public class MesTeamLeaderActiveOrderDetail {
         private LocalDate businessDate;
         private String shiftCode;
         private Integer roundNo;
+        private Integer inspectionGroupNo;
+        private java.util.List<String> reviewStatuses;
         private Integer actualInspectionQuantity;
         private Integer scrapQuantity;
         private Integer submittedInspectionQuantity;

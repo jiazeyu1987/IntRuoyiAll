@@ -14,7 +14,7 @@
       <el-table-column prop="requestedQuantity" label="本次填写" width="110" />
       <el-table-column prop="upperQuantity" label="数量上限" width="110" />
       <el-table-column label="处理状态" min-width="200">
-        <template #default="{ row }">{{ row.status === 'BLOCKED' ? '历史未提交草稿，可恢复提交' : '历史已核对草稿，尚未正式提交' }}<p v-if="row.reviewReason">历史核对意见（仅供追溯）：{{ row.reviewReason }}</p></template>
+        <template #default="{ row }">{{ row.status === 'BLOCKED' ? '历史未提交草稿，可恢复提交' : '历史已核对草稿，尚未正式提交' }}<p v-if="row.reviewReason">历史核对意见：{{ row.reviewReason }}</p></template>
       </el-table-column>
       <el-table-column v-if="!leader" label="操作" width="130">
         <template #default="{ row }">

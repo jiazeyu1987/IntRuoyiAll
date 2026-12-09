@@ -17,6 +17,10 @@ import java.util.Set;
 @Mapper
 public interface MesPqcInspectionTaskMapper extends BaseMapperX<MesPqcInspectionTaskDO> {
 
+    // Include logically deleted groups so a deleted tab number is never reused.
+    @org.apache.ibatis.annotations.Select("SELECT COALESCE(MAX(inspection_group_no), 0) FROM mes_pqc_inspection_task WHERE active_order_id = #{activeOrderId}")
+    int selectLastInspectionGroupNo(@Param("activeOrderId") Long activeOrderId);
+
     default List<MesPqcInspectionTaskDO> selectEffectiveListByActiveOrderId(Long activeOrderId) {
         return selectListByActiveOrderId(activeOrderId).stream()
                 .filter(task -> !"CANCELLED".equals(task.getTaskStatus())).toList();
@@ -139,6 +143,7 @@ public interface MesPqcInspectionTaskMapper extends BaseMapperX<MesPqcInspection
                                                       Integer roundNo) {
         return selectOne(new LambdaQueryWrapperX<MesPqcInspectionTaskDO>()
                 .eq(MesPqcInspectionTaskDO::getActiveOrderId, activeOrderId)
+                .eq(MesPqcInspectionTaskDO::getInspectionGroupNo, 1)
                 .eq(MesPqcInspectionTaskDO::getRegulationVersionId, regulationVersionId)
                 .eq(MesPqcInspectionTaskDO::getQaProcessId, qaProcessId)
                 .eq(MesPqcInspectionTaskDO::getQaItemCode, qaItemCode)

@@ -31,7 +31,7 @@
           </div>
           <div class="calendar-status-strip">
             <span class="status-chip">
-              <label>任务总数</label>
+              <label title="服务端当前排产状态：通常为截至查询结束日期的活跃任务数；无日期结果时可能返回全局当前任务数，与月内去重统计范围不同。">当前排产任务（服务端状态）</label>
               <strong>{{ monthLoading || rulesLoading ? '加载中' : !monthLoaded || rulesError ? '无法确认' : monthData.currentScheduleStatus?.totalTaskCount ?? 0 }}</strong>
             </span>
             <span class="status-chip">
@@ -51,11 +51,13 @@
             </div>
             <div class="toolbar-stat-strip">
               <span class="toolbar-stat">
-                <label>任务</label>
+                <label title="按本月任务主键去重；同一任务跨多天只计一次。">月内任务数</label>
                 <strong>{{ monthLoaded && !rulesError ? activeMonthStats.taskCount : '无法确认' }}</strong>
               </span>
               <span class="toolbar-stat">
-                <label>工单</label>
+                <el-tooltip content="按本月工单主键去重；同一工单多个任务或跨多天只计一次。" placement="bottom">
+                  <label tabindex="0">月内工单数</label>
+                </el-tooltip>
                 <strong>{{ monthLoaded && !rulesError ? activeMonthStats.orderCount : '无法确认' }}</strong>
               </span>
               <span class="toolbar-stat warning">
@@ -578,45 +580,60 @@
   </Dialog>
 
   <Dialog :title="shortageDialogTitle" v-model="shortageDialogVisible" width="980px">
-    <el-table :data="issueDialogVisibleRows" :stripe="true" :show-overflow-tooltip="true">
-      <el-table-column label="物料编码" min-width="160">
-        <template #default="{ row }">
-          {{ buildMaterialCodeLabel(row) }}
-        </template>
-      </el-table-column>
-      <el-table-column label="物料名称" min-width="180">
-        <template #default="{ row }">
-          {{ buildMaterialNameLabel(row) }}
-        </template>
-      </el-table-column>
-      <el-table-column label="订单总需求" width="120" align="center">
-        <template #default="{ row }">
-          {{ buildQuantityLabel(row.requiredQty) }}
-        </template>
-      </el-table-column>
-      <el-table-column label="库存数量" width="120" align="center">
-        <template #default="{ row }">
-          {{ buildQuantityLabel(row.availableQty) }}
-        </template>
-      </el-table-column>
-      <el-table-column label="缺口" width="120" align="center">
-        <template #default="{ row }">
-          {{ buildQuantityLabel(row.shortageQty) }}
-        </template>
-      </el-table-column>
-      <el-table-column
-        v-if="daySummaryDialogType === 'nightShift'"
-        label="操作"
-        width="120"
-        align="center"
-      >
-        <template #default="{ row }">
-          <el-button link type="danger" :disabled="!row.taskId" @click="cancelNightShiftTask(row)">
-            取消夜班
-          </el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+    <UnifiedListTemplate
+      v-if="shortageDialogVisible"
+      table-key="mes.pro.scheduleCalendar.shortages"
+      :rows="issueDialogVisibleRows"
+      :columns="shortageColumns"
+      :column-filter-definitions="shortageFilterDefinitions"
+      :column-saving="shortageColumnSaving"
+      v-model:sort-state="shortageSortState"
+      show-column-reset
+      @column-change="saveShortageColumns"
+      @column-reset="resetShortageColumns"
+    >
+      <template #table="{ rows, sortColumnAttrs, handleSortChange }">
+        <el-table
+          :data="rows"
+          data-user-table-column-explicit
+          data-user-table-key="mes.pro.scheduleCalendar.shortages"
+          border
+          :stripe="true"
+          :show-overflow-tooltip="true"
+          @header-dragend="handleShortageHeaderDragend"
+          @sort-change="handleSortChange"
+        >
+          <el-table-column
+            v-for="column in visibleShortageColumns"
+            :key="column.key"
+            :prop="column.key"
+            :label="column.label"
+            :width="column.width"
+            :min-width="column.minWidth"
+            :align="column.key === 'materialCode' || column.key === 'materialName' ? 'left' : 'center'"
+            v-bind="sortColumnAttrs(column.key)"
+          >
+            <template #default="{ row }">
+              <template v-if="column.key === 'materialCode'">{{ buildMaterialCodeLabel(row) }}</template>
+              <template v-else-if="column.key === 'materialName'">{{ buildMaterialNameLabel(row) }}</template>
+              <template v-else>{{ buildQuantityLabel(row[column.key]) }}</template>
+            </template>
+          </el-table-column>
+          <el-table-column
+            v-if="daySummaryDialogType === 'nightShift'"
+            label="操作"
+            width="120"
+            align="center"
+          >
+            <template #default="{ row }">
+              <el-button link type="danger" :disabled="!row.taskId" @click="cancelNightShiftTask(row)">
+                取消夜班
+              </el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </template>
+    </UnifiedListTemplate>
   </Dialog>
 
   <Dialog :title="daySummaryDialogTitle" v-model="daySummaryDialogVisible" width="1120px">
@@ -683,6 +700,8 @@
           @keydown.enter.prevent="selectDaySummaryWorkOrder(group.key)"
           @keydown.space.prevent="selectDaySummaryWorkOrder(group.key)"
         >
+          <strong>{{ group.workOrderCode }}</strong>
+          <el-button link type="primary" @click.stop="copyDayWorkOrderCode(group.workOrderCode)" @keydown.stop>复制工单号</el-button>
           <span class="day-summary-workorder-card__line-name" :title="group.lineNames">
             {{ group.lineNames }}
           </span>
@@ -894,7 +913,7 @@
               {{ buildQuantityLabel(row.plannedDurationMinutes, '分钟') }}
             </template>
           </el-table-column>
-          <el-table-column label="时间" width="140" align="center">
+          <el-table-column label="时间" min-width="300" align="center">
             <template #default="{ row }">
               {{ buildTaskTimeRange(row as any) }}
             </template>
@@ -925,6 +944,9 @@ import { checkPermi } from '@/utils/permission'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
+import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
+import { useUserTableColumns } from '@/hooks/web/useUserTableColumns'
+import type { ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 import dayjs, { type Dayjs } from 'dayjs'
 import { formatDateTimeValue } from '@/utils/formatTime'
 import {
@@ -983,6 +1005,10 @@ interface CalendarCell {
 }
 
 interface DaySummaryTaskDetailRow extends ProScheduleCalendarTaskVO {
+  workshopId?: number | null
+  workshopCode?: string
+  lineId?: number | null
+  lineCode?: string
   workshopTitle: string
   lineTitle: string
   lineNameTitle: string
@@ -1071,6 +1097,8 @@ const defaultRules = (): ProScheduleCalendarRulesRespVO => ({
 
 const defaultMonthData = (): ProScheduleCalendarMonthRespVO => ({
   month: '',
+  monthTaskCount: 0,
+  monthOrderCount: 0,
   simulationCurrentDate: '',
   currentScheduleStatus: {
     hasCurrentSchedule: false,
@@ -1090,6 +1118,7 @@ let monthRequestSerial = 0
 let detailRequestSerial = 0
 let rulesRequestSerial = 0
 let initializationSerial = 0
+let selectionSerial = 0
 const rulesSaving = ref(false)
 const capacityGenerateLoading = ref(false)
 
@@ -1114,6 +1143,28 @@ const calendarRecoveryState = ref<CalendarRecoveryState | null>(null)
 const shortageDialogVisible = ref(false)
 const shortageDialogTitle = ref('短缺明细')
 const shortageDialogRows = ref<ShortageDialogRow[]>([])
+const shortageSortState = ref<{ prop?: string; order?: 'ascending' | 'descending' | null }>({})
+const {
+  columns: shortageColumns,
+  visibleColumns: visibleShortageColumns,
+  saving: shortageColumnSaving,
+  saveConfig: saveShortageColumns,
+  resetConfig: resetShortageColumns,
+  handleHeaderDragend: handleShortageHeaderDragend
+} = useUserTableColumns('mes.pro.scheduleCalendar.shortages', [
+  { key: 'materialCode', label: '物料编码', width: 240, minWidth: 160, sortable: 'custom' },
+  { key: 'materialName', label: '物料名称', width: 260, minWidth: 180, sortable: 'custom' },
+  { key: 'requiredQty', label: '订单总需求', width: 140, minWidth: 120, sortable: 'custom' },
+  { key: 'availableQty', label: '库存数量', width: 130, minWidth: 120, sortable: 'custom' },
+  { key: 'shortageQty', label: '缺口', width: 130, minWidth: 120, sortable: 'custom' }
+])
+const shortageFilterDefinitions: ListColumnFilterDefinition[] = [
+  { key: 'materialCode', label: '物料编码', type: 'text' },
+  { key: 'materialName', label: '物料名称', type: 'text' },
+  { key: 'requiredQty', label: '订单总需求', type: 'numberRange' },
+  { key: 'availableQty', label: '库存数量', type: 'numberRange' },
+  { key: 'shortageQty', label: '缺口', type: 'numberRange' }
+]
 const materialDialogVisible = ref(false)
 const materialDialogTab = ref<MaterialDialogTab>('total')
 const daySummaryDialogVisible = ref(false)
@@ -1152,6 +1203,15 @@ const workOrderDetailUnavailableReason = computed(() => {
 let workOrderDetailVisit = 0
 const { push } = router
 const message = useMessage()
+const copyDayWorkOrderCode = async (code: string) => {
+  try {
+    await navigator.clipboard.writeText(code)
+    message.success('工单号已复制')
+  } catch (error) {
+    console.error('复制工单号失败', error)
+    message.error('复制失败，请手动选择工单号复制')
+  }
+}
 
 const rulesDirty = computed(() => JSON.stringify(buildRulesPayload()) !== rulesSnapshot.value)
 
@@ -1211,7 +1271,19 @@ const capacityGenerateSummaryText = computed(() => {
 })
 
 const issueDialogVisibleRows = computed(() => {
-  return shortageDialogRows.value
+  const { prop, order } = shortageSortState.value
+  if (!prop || !order) return shortageDialogRows.value
+  const key = prop as 'materialCode' | 'materialName' | 'requiredQty' | 'availableQty' | 'shortageQty'
+  const direction = order === 'ascending' ? 1 : -1
+  return [...shortageDialogRows.value].sort((left, right) => {
+    const a = left[key]
+    const b = right[key]
+    if (a == null || b == null) return a == null ? (b == null ? 0 : 1) : -1
+    const difference = key === 'materialCode' || key === 'materialName'
+      ? String(a).localeCompare(String(b), 'zh-CN', { numeric: true })
+      : Number(a) - Number(b)
+    return difference * direction
+  })
 })
 
 const isPreviewCalendarOverlayActive = computed(() => {
@@ -1255,13 +1327,16 @@ const previewTaskRows = computed<DaySummaryTaskDetailRow[]>(() => {
   return (autoSchedulePreview.value?.tasks || [])
     .map((task) => task as PreviewTaskSource)
     .filter(
-      (task): task is PreviewTaskSource & { originalId: number } =>
-        Number(task.type) === 303 && typeof task.originalId === 'number'
+      (task): task is PreviewTaskSource & { originalId: number } => {
+        if (Number(task.type) !== 303) return false
+        if (!Number.isFinite(task.originalId)) throw new Error('预览任务缺少任务主键，无法统计')
+        return true
+      }
     )
     .flatMap((task): DaySummaryTaskDetailRow[] => {
       const workOrderId = resolvePreviewWorkOrderId(task)
       if (!workOrderId) {
-        return []
+        throw new Error('预览任务缺少工单主键，无法统计')
       }
       const parentTask = task.parent ? previewParentTaskMap.value.get(task.parent) : undefined
       const previewLineName = resolvePreviewTaskLineName(workOrderId)
@@ -1425,21 +1500,11 @@ const previewMaterialRowsByDate = computed(() => {
   return result
 })
 
-const formalMonthStats = computed(() => {
-  return monthData.value.days.reduce(
-    (summary, item) => {
-      summary.taskCount += item.totalTaskCount || 0
-      summary.orderCount += item.totalOrderCount || 0
-      summary.shortageCount += item.shortageCount || 0
-      return summary
-    },
-    {
-      taskCount: 0,
-      orderCount: 0,
-      shortageCount: 0
-    }
-  )
-})
+const formalMonthStats = computed(() => ({
+  taskCount: monthData.value.monthTaskCount,
+  orderCount: monthData.value.monthOrderCount,
+  shortageCount: monthData.value.days.reduce((sum, day) => sum + (day.shortageCount || 0), 0)
+}))
 
 const previewCalendarDayMap = computed(() => {
   const map = new Map<string, ProScheduleCalendarMonthDayVO>()
@@ -1516,21 +1581,25 @@ const activeMonthStats = computed(() => {
   if (!isPreviewCalendarOverlayActive.value) {
     return formalMonthStats.value
   }
-  return [...activeCalendarDayMap.value.values()]
-    .filter((item) => dayjs(item.date).isSame(currentMonth.value, 'month'))
-    .reduce(
-      (summary, item) => {
-        summary.taskCount += item.totalTaskCount || 0
-        summary.orderCount += item.totalOrderCount || 0
-        summary.shortageCount += item.shortageCount || 0
-        return summary
-      },
-      {
-        taskCount: 0,
-        orderCount: 0,
-        shortageCount: 0
+  const taskIds = new Set<number>()
+  const orderIds = new Set<number>()
+  previewTaskRowsByDate.value.forEach((rows, date) => {
+    if (!dayjs(date).isSame(currentMonth.value, 'month')) return
+    rows.forEach((row) => {
+      if (!Number.isFinite(row.taskId) || !Number.isFinite(row.workOrderId)) {
+        throw new Error('预览月统计缺少任务或工单主键，无法去重')
       }
-    )
+      taskIds.add(row.taskId)
+      orderIds.add(row.workOrderId)
+    })
+  })
+  return {
+    taskCount: taskIds.size,
+    orderCount: orderIds.size,
+    shortageCount: [...activeCalendarDayMap.value.values()]
+      .filter((item) => dayjs(item.date).isSame(currentMonth.value, 'month'))
+      .reduce((sum, item) => sum + (item.shortageCount || 0), 0)
+  }
 })
 
 const selectedDayTaskRows = computed<DaySummaryTaskDetailRow[]>(() => {
@@ -1544,6 +1613,10 @@ const selectedDayTaskRows = computed<DaySummaryTaskDetailRow[]>(() => {
     workshop.lines.flatMap((line) =>
       (line.tasks || []).map((task) => ({
         ...task,
+        workshopId: workshop.workshopId,
+        workshopCode: workshop.workshopCode,
+        lineId: line.lineId,
+        lineCode: line.lineCode,
         workshopTitle: buildWorkshopTitle(workshop),
         lineTitle: buildLineTitle(line),
         lineNameTitle: buildLineNameTitle(line)
@@ -1638,6 +1711,7 @@ const selectedDayOpenIssueCount = computed(() => {
 
 const selectedDayWorkOrderRows = computed<DaySummaryWorkOrderDetailRow[]>(() => {
   const orderMap = new Map<string, DaySummaryWorkOrderDetailRow>()
+  const locationsByOrder = new Map<string, { workshops: Map<string, string>; lines: Map<string, string> }>()
   selectedDayTaskRows.value.forEach((task) => {
     const orderKey = String(
       task.workOrderId || task.workOrderCode || task.taskId || buildTaskKey(task)
@@ -1677,18 +1751,35 @@ const selectedDayWorkOrderRows = computed<DaySummaryWorkOrderDetailRow[]>(() => 
       throw new Error(`工单 ${task.workOrderId} 的计划量不一致`)
     }
 
-    const workshopNames = new Set(current.workshopNames ? current.workshopNames.split(' / ') : [])
-    const lineNames = new Set(current.lineNames ? current.lineNames.split(' / ') : [])
+    let locations = locationsByOrder.get(orderKey)
+    if (!locations) {
+      locations = { workshops: new Map(), lines: new Map() }
+      locationsByOrder.set(orderKey, locations)
+    }
+    const workshopKey = JSON.stringify(
+      task.workshopId != null
+        ? ['id', task.workshopId]
+        : ['code-title', task.workshopCode, task.workshopTitle]
+    )
+    const lineKey = JSON.stringify([
+      workshopKey,
+      task.lineId != null ? ['id', task.lineId] : ['code-title', task.lineCode, task.lineTitle]
+    ])
     if (task.workshopTitle) {
-      workshopNames.add(task.workshopTitle)
+      locations.workshops.set(workshopKey, task.workshopTitle)
     }
     if (task.lineNameTitle) {
-      lineNames.add(task.lineNameTitle)
+      locations.lines.set(lineKey, task.lineNameTitle)
     }
-    current.workshopNames = [...workshopNames].filter(Boolean).join(' / ')
-    current.lineNames = [...lineNames].filter(Boolean).join(' / ')
   })
-  return [...orderMap.values()]
+  return [...orderMap.entries()].map(([orderKey, row]) => {
+    const locations = locationsByOrder.get(orderKey)!
+    return {
+      ...row,
+      workshopNames: [...locations.workshops.values()].join(' / '),
+      lineNames: [...locations.lines.values()].join(' / ')
+    }
+  })
 })
 
 const selectedDayWorkOrderPlanQuantity = computed(() => {
@@ -1901,6 +1992,7 @@ onMounted(async () => {
 
 async function initializePage() {
   const serial = ++initializationSerial
+  const initialSelectionSerial = selectionSerial
   monthRequestSerial += 1
   detailRequestSerial += 1
   monthLoading.value = false
@@ -1909,7 +2001,7 @@ async function initializePage() {
   visibleMonthDays.value = []
   dayDetail.value = null
   try {
-    await loadRules(true)
+    await loadRules(initialSelectionSerial)
   } catch (error) {
     if (serial !== initializationSerial) return
     // 规则失败是明确的失败状态，不能继续把初始零任务当作查询结果。
@@ -1919,10 +2011,12 @@ async function initializePage() {
     return
   }
   if (serial !== initializationSerial) return
-  applyCalendarQueryContext()
+  if (initialSelectionSerial === selectionSerial) applyCalendarQueryContext()
   await Promise.all([loadMonthCalendar(), loadDayDetail(selectedDate.value)])
   const queryDate = resolveCalendarQueryDate()
-  if (queryDate) await openCalendarDateFromQuery(queryDate, shouldOpenShiftEditorFromQuery())
+  if (queryDate && initialSelectionSerial === selectionSerial) {
+    await openCalendarDateFromQuery(queryDate, shouldOpenShiftEditorFromQuery())
+  }
 }
 
 function applyCalendarQueryContext() {
@@ -1936,7 +2030,7 @@ function applyCalendarQueryContext() {
     shouldOpenShiftEditorFromQuery() && canEditCalendarDate(queryDate) ? queryDate : ''
 }
 
-async function loadRules(syncSelection = false) {
+async function loadRules(syncSelectionSerial?: number) {
   const serial = ++rulesRequestSerial
   rulesLoading.value = true
   rulesLoaded.value = false
@@ -1947,7 +2041,7 @@ async function loadRules(syncSelection = false) {
     Object.assign(rulesForm, defaultRules(), data)
     rulesForm.simulationCurrentDate = normalizeDate(data.simulationCurrentDate)
     rulesSnapshot.value = JSON.stringify(buildRulesPayload())
-    if (syncSelection && rulesForm.simulationCurrentDate) {
+    if (syncSelectionSerial === selectionSerial && rulesForm.simulationCurrentDate) {
       selectedDate.value = rulesForm.simulationCurrentDate
       currentMonth.value = dayjs(rulesForm.simulationCurrentDate).startOf('month')
     }
@@ -2010,13 +2104,16 @@ async function loadMonthCalendar() {
 }
 
 async function loadDayDetail(date: string) {
+  const requestedSelectionSerial = selectionSerial
+  const isCurrentSelection = () => requestedSelectionSerial === selectionSerial && date === selectedDate.value
+  if (!isCurrentSelection()) return false
   const serial = ++detailRequestSerial
   dayDetail.value = null
   detailLoading.value = true
   detailErrorMessage.value = ''
   try {
     const data = await ProScheduleCalendarApi.getDayDetail({ date })
-    if (serial !== detailRequestSerial) return
+    if (serial !== detailRequestSerial || !isCurrentSelection()) return false
     validateDayDetailWorkOrderQuantities(data)
     dayDetail.value = {
       ...data,
@@ -2042,8 +2139,9 @@ async function loadDayDetail(date: string) {
       }
     }
     clearCalendarRecovery('detail')
+    return true
   } catch (error) {
-    if (serial !== detailRequestSerial) return
+    if (serial !== detailRequestSerial || !isCurrentSelection()) return false
     const recovery = buildCalendarRecoveryState(error, {
       area: 'detail',
       action: '加载日详情',
@@ -2053,6 +2151,7 @@ async function loadDayDetail(date: string) {
     dayDetail.value = null
     detailErrorMessage.value = recovery.title
     calendarRecoveryState.value = recovery
+    return false
   } finally {
     if (serial === detailRequestSerial) detailLoading.value = false
   }
@@ -2091,6 +2190,7 @@ async function handleGenerateCapacityPlans() {
 }
 
 async function selectCalendarDate(date: string) {
+  const requestedSelectionSerial = ++selectionSerial
   const nextDate = normalizeDate(date)
   const nextMonth = dayjs(nextDate).startOf('month')
   activeSidebarTab.value = 'detail'
@@ -2100,11 +2200,14 @@ async function selectCalendarDate(date: string) {
     currentMonth.value = nextMonth
     await loadMonthCalendar()
   }
-  await loadDayDetail(nextDate)
+  if (requestedSelectionSerial !== selectionSerial) return false
+  return await loadDayDetail(nextDate)
 }
 
 async function openCalendarMetricDetail(date: string, type: CalendarMetricDialogType) {
-  await selectCalendarDate(date)
+  const selection = selectCalendarDate(date)
+  const requestedSelectionSerial = selectionSerial
+  if (!(await selection) || requestedSelectionSerial !== selectionSerial) return
   if (type === 'shortages') {
     openShortageDialog('短缺明细', selectedDayShortages.value)
     return
@@ -2117,12 +2220,14 @@ async function openCalendarDateFromQuery(date: string, openShiftEditor: boolean)
   if (!nextDate) {
     return
   }
+  const requestedSelectionSerial = ++selectionSerial
   const nextMonth = dayjs(nextDate).startOf('month')
   selectedDate.value = nextDate
   if (!nextMonth.isSame(currentMonth.value, 'month')) {
     currentMonth.value = nextMonth
     await loadMonthCalendar()
   }
+  if (requestedSelectionSerial !== selectionSerial) return
   calendarShiftEditorDate.value = openShiftEditor && canEditCalendarDate(nextDate) ? nextDate : ''
   if (!dayDetail.value || dayDetail.value.date !== nextDate) {
     await loadDayDetail(nextDate)
@@ -2130,6 +2235,7 @@ async function openCalendarDateFromQuery(date: string, openShiftEditor: boolean)
 }
 
 async function changeMonth(offset: number) {
+  selectionSerial += 1
   currentMonth.value = currentMonth.value.add(offset, 'month').startOf('month')
   selectedDate.value = currentMonth.value.format('YYYY-MM-DD')
   calendarShiftEditorDate.value = ''
@@ -2137,6 +2243,7 @@ async function changeMonth(offset: number) {
 }
 
 async function goToCurrentMonth() {
+  selectionSerial += 1
   currentMonth.value = dayjs().startOf('month')
   selectedDate.value = dayjs().format('YYYY-MM-DD')
   calendarShiftEditorDate.value = ''
@@ -2193,6 +2300,7 @@ function backToTaskPage() {
 
 function openShortageDialog(title: string, rows: ShortageDialogRow[]) {
   shortageDialogTitle.value = title
+  shortageSortState.value = {}
   shortageDialogRows.value = [...rows]
   shortageDialogVisible.value = true
 }
@@ -2718,8 +2826,13 @@ function isProcessCapacityOverrun(row: ProScheduleCalendarProcessCapacityItemVO)
 }
 
 function buildTaskTimeRange(task: ProScheduleCalendarTaskVO) {
-  const start = task.startTime ? dayjs(task.startTime).format('HH:mm') : '--:--'
-  const end = task.endTime ? dayjs(task.endTime).format('HH:mm') : '--:--'
+  const formatEndpoint = (value?: string) => {
+    if (!value) return '--'
+    const parsed = dayjs(value)
+    return parsed.isValid() ? parsed.format('YYYY-MM-DD HH:mm') : '时间无效'
+  }
+  const start = formatEndpoint(task.startTime)
+  const end = formatEndpoint(task.endTime)
   return `${start} - ${end}`
 }
 
@@ -2803,6 +2916,10 @@ function normalizeDate(value?: string) {
 function normalizeMonthCalendarData(
   data: ProScheduleCalendarMonthRespVO
 ): ProScheduleCalendarMonthRespVO {
+  if (!Number.isInteger(data.monthTaskCount) || data.monthTaskCount < 0 ||
+      !Number.isInteger(data.monthOrderCount) || data.monthOrderCount < 0) {
+    throw new Error('月排程缺少有效的任务/工单主键去重统计')
+  }
   return {
     ...data,
     simulationCurrentDate: normalizeDate(data.simulationCurrentDate),
@@ -3256,7 +3373,15 @@ function buildCalendarRecoveryState(
 .calendar-metric-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 4px;
+}
+
+.calendar-metric-list .calendar-metric-item {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px;
 }
 
 .calendar-metric-item,

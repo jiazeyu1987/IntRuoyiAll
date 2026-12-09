@@ -1,4 +1,8 @@
 import request from '@/config/axios'
+import type {
+  ProScheduleCalendarRulesRespVO,
+  ProScheduleCalendarRulesUpdateReqVO
+} from '@/api/mes/pro/scheduleCalendar'
 
 export const SCHEDULER_WORKBENCH_IMPORT_TIMEOUT = 120000
 
@@ -58,6 +62,7 @@ export interface SchedulerWorkbenchRouteActiveOrderVO {
 }
 
 export interface SchedulerWorkbenchSummaryVO {
+  sourceApplyLogId?: number
   date: string
   pendingScheduleOrderCount: number
   todayScheduledTaskCount: number
@@ -143,7 +148,25 @@ export interface SchedulerWorkbenchShiftHoursSaveReqVO {
   shiftHours: number
 }
 
+export interface SchedulerWorkbenchSettingsSaveReqVO {
+  shiftHours: SchedulerWorkbenchShiftHoursSaveReqVO
+  rules: ProScheduleCalendarRulesUpdateReqVO
+  policy: SchedulerWorkbenchPolicySettingsVO
+  retrySchedulerSync: boolean
+}
+
+export interface SchedulerWorkbenchSettingsRespVO {
+  shiftHours: SchedulerWorkbenchShiftHoursVO
+  rules: ProScheduleCalendarRulesRespVO
+  policy: SchedulerWorkbenchPolicySettingsVO
+  schedulerSyncError?: string
+}
+
 export interface SchedulerWorkbenchPolicySettingsVO {
+  manualReplanStartOffsetDays: number
+  manualReplanRuntimeCapacityBasis: 'PLANNED' | 'ACTUAL'
+  manualReplanPreserveManualTasks: boolean
+  manualReplanReason: string
   erpWorkOrderSyncTime: string
   nightlyReplanTime: string
   priorityRule: 'PROMISE_DATE' | 'ORDER_PRIORITY' | 'CREATED_TIME'
@@ -206,6 +229,11 @@ export interface SchedulerWorkbenchFullConfigImportRespVO {
 }
 
 export const SchedulerWorkbenchApi = {
+  saveSettings: async (
+    data: SchedulerWorkbenchSettingsSaveReqVO
+  ): Promise<SchedulerWorkbenchSettingsRespVO> => {
+    return await request.put({ url: '/mes/pro/scheduler-workbench/settings', data })
+  },
   getSummary: async (date: string): Promise<SchedulerWorkbenchSummaryVO> => {
     return await request.get({ url: '/mes/pro/scheduler-workbench/summary', params: { date } })
   },
@@ -220,8 +248,8 @@ export const SchedulerWorkbenchApi = {
   getCapacityUnificationAudit: async (): Promise<SchedulerWorkbenchCapacityUnificationAuditVO> => {
     return await request.get({ url: '/mes/pro/scheduler-workbench/capacity-unification-audit' })
   },
-  getPolicySettings: async (): Promise<SchedulerWorkbenchPolicySettingsVO> => {
-    return await request.get({ url: '/mes/pro/scheduler-workbench/policy-settings' })
+  getPolicySettings: async (ignoreErrorMessage = false): Promise<SchedulerWorkbenchPolicySettingsVO> => {
+    return await request.get({ url: '/mes/pro/scheduler-workbench/policy-settings', ignoreErrorMessage })
   },
   savePolicySettings: async (
     data: SchedulerWorkbenchPolicySettingsVO

@@ -123,17 +123,23 @@ test('actual record formatter uses this-round training selection and describes a
   context.fileDetail.value.activatedTime = 'activated'
   assert.match(context.exports.format({ stageCode: 'DISTRIBUTED' }), /系统自动下发/)
 })
-test('actual handling flow text cannot display an old selected scope before current file and round are verified', () => {
+test('actual handling training text requires the current file and round before displaying recorded training', () => {
   const h = helper()
   const ast = ts.createSourceFile('detail.ts', parse(fs.readFileSync('src/views/dcc/controlled-file/detail/index.vue', 'utf8'))
     .descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
-  const declaration = ast.statements.find(node => ts.isVariableStatement(node)
-    && node.declarationList.declarations.some(d => d.name.text === 'approvalHandlingProcessText'))
+  const declarations = ['currentApprovalApplicationType', 'approvalHandlingTrainingText'].map(name =>
+    ast.statements.find(node => ts.isVariableStatement(node)
+      && node.declarationList.declarations.some(d => d.name.text === name)).getText(ast)).join('\n')
   const context = { exports: {}, computed: vue.computed, approvalProgressScope: vue.ref(scope()),
-    currentApprovalApplicationType: vue.ref(undefined), getNativeApprovalProcessText: h.getNativeApprovalProcessText }
-  vm.runInNewContext(ts.transpileModule(declaration.getText(ast) + '\nexports.text=approvalHandlingProcessText',
+    fileDetail: vue.ref({ id: '11' }), approvalProcessInstanceId: vue.ref('A'),
+    getNativeApprovalFlowUnavailableReason: h.getNativeApprovalFlowUnavailableReason }
+  vm.runInNewContext(ts.transpileModule(declarations + '\nexports.text=approvalHandlingTrainingText',
     { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context)
   assert.equal(context.exports.text.value, '本次申请身份尚未核验')
-  context.currentApprovalApplicationType.value = 'UPLOAD'
-  assert.match(context.exports.text.value, /主管.*文控.*培训/)
+  context.fileDetail.value.id = '10'; context.approvalProcessInstanceId.value = 'B'
+  assert.equal(context.exports.text.value, '本次申请身份尚未核验')
+  context.approvalProcessInstanceId.value = 'A'
+  assert.equal(context.exports.text.value, '需要培训')
+  context.approvalProgressScope.value = scope(flow(false))
+  assert.equal(context.exports.text.value, '无需培训')
 })

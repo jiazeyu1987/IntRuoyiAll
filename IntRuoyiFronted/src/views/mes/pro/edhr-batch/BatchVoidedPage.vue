@@ -72,6 +72,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import '@/views/mes/pro/edhr-batch/record-viewport.css'
 import { onMounted, reactive, ref, watch } from 'vue'
@@ -108,8 +110,8 @@ const queryParams = reactive({
 const resolveErrorMessage = (error: unknown) => {
   const responseMessage =
     (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
-  if (typeof responseMessage === 'string' && responseMessage.trim()) return responseMessage
-  if (error instanceof Error && error.message.trim()) return error.message
+  if (typeof responseMessage === 'string' && responseMessage.trim()) return toChineseErrorMessage(responseMessage)
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
   return '已作废放行申请加载失败，请重试。'
 }
 

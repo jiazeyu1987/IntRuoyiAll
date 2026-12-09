@@ -142,7 +142,10 @@ async function save() {
   }
   const missingRule = config.value.parameterRules?.find((r) => !ids.includes(Number(r.deviceId)))
   if (missingRule) {
-    error.value = `参数“${missingRule.parameterName || missingRule.parameterCode}”（${missingRule.parameterCode}）引用的设备未加入本工序设备组，请先处理参数及工艺关联。`
+    const parameterName = missingRule.parameterName || missingRule.parameterCode
+    const codeSuffix = missingRule.parameterCode && parameterName !== missingRule.parameterCode
+      ? `（${missingRule.parameterCode}）` : ''
+    error.value = `参数“${parameterName}”${codeSuffix}引用的设备未加入本工序设备组，请先处理参数及工艺关联。`
     return
   }
   saving.value = true

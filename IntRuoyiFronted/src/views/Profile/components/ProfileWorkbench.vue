@@ -42,8 +42,6 @@
       :query-loading="loading"
     >
       <template #actions>
-        <el-button v-hasPermi="['mes:pro-feedback:query','mes:pro-process-pool-team-leader:query','mes:pro-edhr-nonconformance-review:query','mes:pro-edhr-work-task:query']" @click="businessHistoryOpen = true">业务历史</el-button>
-        <el-button v-hasPermi="['mes:pro-edhr-work-task:query']" @click="productionRecordsRef?.open()">生产任务记录</el-button>
         <el-radio-group
           v-model="activeVisibilityTab"
           :disabled="Boolean(actionTaskKey)"
@@ -149,13 +147,13 @@
           >
             <template #default="{ row }">
               <el-button
-                v-if="row.sourceId === 'EDHR_WORK_TASK' && row.action.payload.taskType === 'PQC_PRODUCTION_RELEASE'"
+                v-if="actionsReady && workbenchDetailActionLabel(row.sourceId, row.action.payload)"
                 link
                 type="primary"
                 :disabled="!actionsReady || Boolean(actionTaskKey) || Boolean(row.action.payload.blockedReason)"
                 @click="openTodo(row, true)"
               >
-                详情
+                {{ workbenchDetailActionLabel(row.sourceId, row.action.payload) }}
               </el-button>
               <el-button
                 v-if="activeVisibilityTab !== 'hidden'"
@@ -200,18 +198,12 @@
         </el-table>
       </template>
     </UnifiedListTemplate>
-    <el-dialog v-model="businessHistoryOpen" title="业务历史" width="90%" destroy-on-close>
-      <ActiveOrderHandoffPanel v-if="businessHistoryOpen" history-only @history-navigated="businessHistoryOpen = false" />
-    </el-dialog>
-    <ProductionTaskRecords ref="productionRecordsRef" />
   </div>
 </template>
 
 <script lang="ts" setup>
-import ActiveOrderHandoffPanel from '@/views/mes/pro/handoff/ActiveOrderHandoffPanel.vue'
-const businessHistoryOpen = ref(false)
-import ProductionTaskRecords from './ProductionTaskRecords.vue'
-const productionRecordsRef = ref<InstanceType<typeof ProductionTaskRecords>>()
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   getProfileWorkbenchTodoPage,
@@ -235,7 +227,7 @@ import { useUserStore } from '@/store/modules/user'
 
 import { getAccessToken } from '@/utils/auth'
 import { formatDateTimeValue } from '@/utils/formatTime'
-import { authorizedWorkbenchSources, refreshWorkbenchDirectory, openWorkbenchAction, workbenchIdentityKey } from '@/workbench/registry'
+import { authorizedWorkbenchSources, refreshWorkbenchDirectory, openWorkbenchAction, workbenchDetailActionLabel, isWorkbenchDirectoryReady, workbenchIdentityKey } from '@/workbench/registry'
 
 
 import { beginWorkbenchRead, isWorkbenchReadCurrent, invalidateWorkbenchContext, registerWorkbenchFocusRefresh, workbenchInvalidationReason, workbenchLifetime, type WorkbenchReadLease } from '@/workbench/queryContext'
@@ -252,7 +244,8 @@ const profileWorkbenchTodoBadgeStore = useProfileWorkbenchTodoBadgeStore()
 
 const loading = ref(false)
 const silentLoading = ref(false)
-const actionsReady = ref(false)
+const pageActionsReady = ref(false)
+const actionsReady = computed(() => pageActionsReady.value && isWorkbenchDirectoryReady())
 const actionTaskKey = ref('')
 const visibilityWritePending = ref(false)
 const activeVisibilityTab = ref<'visible' | 'hidden'>('visible')
@@ -354,8 +347,8 @@ const tryCommitPage = (token: PageToken, commit: () => void) => {
 }
 const resolveErrorMessage = (error: unknown, message: string) => {
   const responseMessage = (error as any)?.response?.data?.message || (error as any)?.response?.data?.msg
-  if (typeof responseMessage === 'string' && responseMessage.trim()) return responseMessage
-  if (error instanceof Error && error.message.trim()) return error.message
+  if (typeof responseMessage === 'string' && responseMessage.trim()) return toChineseErrorMessage(responseMessage)
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
   return message
 }
 const invalidatePage = (preserveDisplay = false) => {
@@ -365,7 +358,7 @@ const invalidatePage = (preserveDisplay = false) => {
     total.value = undefined
     hiddenTotal.value = undefined
   }
-  actionsReady.value = false
+  pageActionsReady.value = false
   currentContext = undefined
   currentLease = undefined
   loading.value = false
@@ -421,7 +414,7 @@ const loadWorkbench = async (options?: { silent?: boolean }): Promise<boolean> =
       token.queryKey = rawQueryKey()
       currentContext = context
       currentLease = token.lease
-      actionsReady.value = true
+      pageActionsReady.value = true
       profileWorkbenchTodoBadgeStore.savePageSnapshot(rawQueryKey(), todoRows.value, page.filteredTotal, page.hiddenTotal)
     })
     // Only this exact page response supplies its badge; never splice another count snapshot into it.
@@ -429,7 +422,7 @@ const loadWorkbench = async (options?: { silent?: boolean }): Promise<boolean> =
     return committed
   } catch (error) {
     tryCommitPage(token, () => {
-      actionsReady.value = false
+      pageActionsReady.value = false
       currentContext = undefined
       currentLease = undefined
       todoRows.value = []
@@ -522,18 +515,7 @@ const openTodo = async (row: ProfileWorkbenchTodoRow, showOrderDetail = false) =
   const callerCurrent = () =>
     !disposed && generation === requestGeneration && isWorkbenchReadCurrent(lease)
   try {
-    if (showOrderDetail) {
-      if (row.sourceId !== 'EDHR_WORK_TASK' || row.action.payload.taskType !== 'PQC_PRODUCTION_RELEASE') {
-        throw new Error('当前待办不支持查看生产放行订单详情。')
-      }
-      if (!row.action.payload.actionUrl) throw new Error('生产放行待办缺少正式处理入口。')
-      const url = new URL(row.action.payload.actionUrl, window.location.origin)
-      url.searchParams.set('releaseMode', 'detail')
-      const action = { ...row.action, payload: { ...row.action.payload, actionUrl: url.href } }
-      await openWorkbenchAction(router, row.sourceId, action, callerCurrent)
-    } else {
-      await openWorkbenchAction(router, row.sourceId, row.action, callerCurrent)
-    }
+    await openWorkbenchAction(router, row.sourceId, row.action, callerCurrent, showOrderDetail)
   } catch (error) {
     if (!disposed && generation === requestGeneration && isWorkbenchReadCurrent(lease)) {
       ElMessage.error(resolveErrorMessage(error, '进入任务失败'))

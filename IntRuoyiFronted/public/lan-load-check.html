@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>局域网资源加载检测</title>
+<style>
+  body { font: 16px/1.6 system-ui,sans-serif; margin: 24px; color: #172b22; background: #f5f7f6; }
+  main { max-width: 1000px; margin: auto; }
+  h1 { font-size: 24px; }
+  button { padding: 12px 24px; font: inherit; cursor: pointer; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; background: white; padding: 20px; border: 1px solid #ccd6d0; }
+</style>
+<main>
+  <h1>局域网资源加载检测</h1>
+  <p>只检查页面文件的下载情况，不登录、不提交业务数据。检测前请关闭其他卡住的“瑛泰管理系统”标签页，避免未完成请求占用连接。请等待检测结束后，将结果截图发给开发人员。</p>
+  <button id="run">重新检测</button>
+  <pre id="result">正在启动检测……</pre>
+</main>
+<script>
+  'use strict';
+  const result = document.getElementById('result');
+  const button = document.getElementById('run');
+  const paths = [
+    '/logo.gif',
+    '/src/main.ts',
+    '/src/permission.ts',
+    '/node_modules/.vite-env-local-8081/deps/vue-router.js?v=9437829d',
+    '/node_modules/.vite-env-local-8081/deps/@iconify_iconify.js?v=9437829d',
+    '/node_modules/element-plus/theme-chalk/el-col.css'
+  ];
+  const log = line => { result.textContent += line + '\n'; };
+  async function check(path) {
+    const started = performance.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    let headersMs;
+    let bytes = 0;
+    let status;
+    try {
+      const response = await fetch(path, { cache: 'no-store', signal: controller.signal, credentials: 'omit' });
+      headersMs = Math.round(performance.now() - started);
+      status = response.status;
+      const reader = response.body.getReader();
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        bytes += part.value.byteLength;
+      }
+      log((response.ok ? '成功' : 'HTTP错误') + '  ' + response.status + '  ' + bytes +
+        ' 字节  ' + Math.round(performance.now() - started) + ' ms\n' + path);
+    } catch (error) {
+      log('失败  ' + error.name + ': ' + error.message + '\n' + path + '\n' +
+        (headersMs === undefined ? '尚未收到响应头' :
+          '已收到 HTTP ' + status + '；响应头耗时 ' + headersMs + ' ms；已下载 ' + bytes + ' 字节'));
+    } finally {
+      clearTimeout(timer);
+      const entries = performance.getEntriesByName(new URL(path, location.href).href);
+      const timing = entries[entries.length - 1];
+      if (timing && timing.startTime >= started - 1 && timing.requestStart > 0) {
+        log('  发请求前等待 ' + Math.round(timing.requestStart - timing.startTime) +
+          ' ms；等待响应 ' + Math.round(Math.max(0, timing.responseStart - timing.requestStart)) +
+          ' ms；传输 ' + Math.round(Math.max(0, timing.responseEnd - timing.responseStart)) + ' ms');
+      }
+    }
+  }
+  async function run() {
+    button.disabled = true;
+    result.textContent = '';
+    log('地址：' + location.origin);
+    log('时间：' + new Date().toISOString());
+    log('浏览器：' + navigator.userAgent);
+    log('检测版本：2（记录响应头和传输阶段）');
+    log('\n一、逐个下载');
+    for (const path of paths) await check(path);
+    log('\n二、同时下载');
+    await Promise.all(paths.map(check));
+    log('\n检测结束。失败详情可在 F12 → Console / Network 查看。');
+    button.disabled = false;
+  }
+  button.addEventListener('click', run);
+  run().catch(error => { log('检测程序出错：' + error.message); button.disabled = false; });
+</script>
+</html>

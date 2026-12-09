@@ -102,7 +102,9 @@ class MesProRouteVersionControllerTest {
         request.setRouteVersionId(1002L);
         request.setName("新名称");
         request.setExpectedRouteSnapshotSha256("expected-hash");
-        assertEquals(Boolean.TRUE, controller.saveVersionName(request).getData());
+        var receipt = new MesProRouteCandidateConfigService.RouteNameSaveReceipt("expected-hash", "saved-hash");
+        when(candidateConfigService.saveRouteName(1002L, "expected-hash", "新名称")).thenReturn(receipt);
+        assertEquals(receipt, controller.saveVersionName(request).getData());
         verify(candidateConfigService).saveRouteName(1002L, "expected-hash", "新名称");
         Method method = MesProRouteVersionController.class.getDeclaredMethod(
                 "saveVersionName", MesProRouteVersionNameSaveReqVO.class);

@@ -38,9 +38,7 @@ assert(
 )
 for (const token of [
   'scheduler-workbench__settings-grid',
-  'saveShiftHoursSetting',
-  'savePolicySettings',
-  'saveScheduleRules'
+  'saveSchedulerSettings'
 ]) {
   assert(settingsDialogSource.includes(token), `排产设置弹框必须保留业务设置能力：${token}`)
 }

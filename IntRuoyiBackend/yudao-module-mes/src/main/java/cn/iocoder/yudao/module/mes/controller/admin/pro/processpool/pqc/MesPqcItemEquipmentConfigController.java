@@ -58,8 +58,9 @@ public class MesPqcItemEquipmentConfigController {
     @PreAuthorize("@ss.hasPermission('mes:qc-template:query')")
     public CommonResult<MesPqcItemEquipmentConfigRespVO> getBatchConfig(
             @RequestParam("dccProjectCodeId") Long dccProjectCodeId,
+            @RequestParam(value = "regulationVersionId", required = false) Long regulationVersionId,
             @RequestParam("itemCodes") String itemCodes) {
-        return success(itemEquipmentConfigService.getItemConfig(dccProjectCodeId,
+        return success(itemEquipmentConfigService.getItemConfig(dccProjectCodeId, regulationVersionId,
                 Arrays.stream(itemCodes.split(",")).map(String::trim).filter(code -> !code.isEmpty()).toList()));
     }
 

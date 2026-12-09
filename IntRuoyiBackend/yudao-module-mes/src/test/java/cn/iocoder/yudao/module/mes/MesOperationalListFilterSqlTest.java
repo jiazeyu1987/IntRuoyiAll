@@ -100,6 +100,25 @@ class MesOperationalListFilterSqlTest {
     }
 
     @Test
+    void visibleSubmissionFiltersUseTheirActualSerializedKeys() {
+        var request = new ProcessPoolTimelinePageReqVO();
+        request.setListFilters("""
+                [{"key":"submitDate","operator":"eq","value":"2026-12-08"},
+                 {"key":"templateType","operator":"eq","value":"PQC_SIMPLIFIED"},
+                 {"key":"inspectionType","operator":"eq","value":"PATROL"},
+                 {"key":"roundNo","operator":"eq","value":"2"}]
+                """);
+        String sql = ListFilterQueryUtils.wrapper(request, MesSubmissionListFilters.FIELDS).getSqlSegment();
+        assertTrue(sql.contains("DATE(pool_event.server_submit_time)"));
+        assertTrue(sql.contains("pool_event.template_type"));
+        assertTrue(sql.contains("pqc_task.inspection_type"));
+        assertTrue(sql.contains("CAST(pqc_task.round_no AS CHAR)"));
+        assertFalse(sql.contains("PATROL"));
+        request.setListFilters("[{\"key\":\"unconfigured\",\"operator\":\"eq\",\"value\":\"x\"}]");
+        assertThrows(RuntimeException.class, () -> ListFilterQueryUtils.wrapper(request, MesSubmissionListFilters.FIELDS));
+    }
+
+    @Test
     void timelineFiltersApplyToCountAndTheDatabasePageBeforeLimit() throws Exception {
         Configuration configuration = new Configuration();
         Path path = Path.of("src/main/resources/mapper/pro/processpool/MesProProcessPoolTimelineReadMapper.xml");

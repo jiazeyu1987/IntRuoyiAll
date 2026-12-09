@@ -34,6 +34,8 @@ function parent({ confirm = async () => true, readyGate, saveGate, failGate, cle
   env.actionDialogContextKey = { get value() { return JSON.stringify([env.route.fullPath, env.controlledFileId.value, String(env.fileDetail.value.id), env.approvalTodoTask.value.id, env.approvalProcessInstanceId.value, env.actionDialog.mode, String(env.currentUserId.value)]) } }
   const model = {}, transport = async (id, payload) => { sent.push({ id, payload }); if (saveGate) await saveGate.promise; if (failGate) { await failGate.promise; throw Error('original signature rejected') } return { controlledFileId: id } }
   new Function('exports', 'require', ts.transpileModule(fs.readFileSync('src/views/dcc/controlled-file/detail/approval-actions.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(model, id => {
+    if (id === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')()
+
     if (id.endsWith('/workflow')) return { approveControlledFileTask: transport, rejectControlledFileTask: transport, DccTaskActionError: Error, isControlledFileTaskPasswordInvalidError: () => false }
     if (id === '../shared/lifecycle') return { getDccControlledFileStageByKey: () => undefined }
     throw Error(id)
@@ -75,7 +77,7 @@ test('explicit signature failure resumes current reading but stop failure never 
   const signing=p.submitActionDialog();await flush();failure.resolve();await signing
   assert.equal(paused,1);assert.equal(p.sent.length,1);assert.equal(resumed,1)
   const q=parent({viewer:{pauseReading:async()=>{throw Error('reading stop unconfirmed')},resumeReading:async()=>{resumed++}}})
-  await q.submitActionDialog();assert.equal(q.sent.length,0);assert.equal(resumed,1);assert.match(q.env.actionDialog.inlineError,/reading stop unconfirmed/)
+  await q.submitActionDialog();assert.equal(q.sent.length,0);assert.equal(resumed,1);assert.match(q.env.actionDialog.inlineError,/请联系管理员查看详情/)
 })
 test('compiler is read only and approval never offers a compiler picker',()=>{
   const template=parse(fs.readFileSync('src/views/dcc/controlled-file/detail/index.vue','utf8')).descriptor.template.content
@@ -195,6 +197,6 @@ test('busy supervisor submission ignores repeated clicks and keeps opinion after
     assert.equal(p.env.actionDialog.visible, true)
     assert.equal(p.env.actionDialog.submitting, false)
     assert.equal(p.env.actionDialog.form.reason, opinion)
-    assert.match(p.env.actionDialog.inlineError, /original signature rejected/)
+    assert.match(p.env.actionDialog.inlineError, /请联系管理员查看详情/)
   }
 })

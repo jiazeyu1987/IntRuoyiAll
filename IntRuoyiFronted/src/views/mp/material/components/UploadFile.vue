@@ -19,6 +19,7 @@
   </el-upload>
 </template>
 <script lang="ts" setup>
+import { toChineseErrorMessage, toChineseUploadErrorMessage } from '@/utils/errorMessage'
 import type { UploadProps, UploadUserFile } from 'element-plus'
 import {
   HEADERS,
@@ -53,7 +54,7 @@ const onBeforeUpload = props.type === UploadType.Image ? beforeImageUpload : bef
 /** 上传成功处理 */
 const onUploadSuccess: UploadProps['onSuccess'] = (res: any) => {
   if (res.code !== 0) {
-    message.alertError('上传出错：' + res.msg)
+    message.alertError('上传出错：' + toChineseErrorMessage(res.msg ?? res.code, res.code))
     return false
   }
 
@@ -67,7 +68,7 @@ const onUploadSuccess: UploadProps['onSuccess'] = (res: any) => {
 }
 
 /** 上传失败处理 */
-const onUploadError = (err: Error) => message.error('上传失败: ' + err.message)
+const onUploadError = (err: Error & { status?: number }) => message.error('上传失败：' + toChineseUploadErrorMessage(err))
 </script>
 
 <style lang="scss" scoped>

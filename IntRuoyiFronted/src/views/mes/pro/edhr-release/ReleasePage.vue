@@ -140,7 +140,7 @@
           <el-table :data="signedDossier.files" empty-text="本次签署的资料清单为空">
             <el-table-column label="文件名" prop="fileName" />
             <el-table-column label="资料类别">
-              <template #default="{ row }">{{ dossierCategoryLabels[row.categoryKey] || `未识别类别（${row.categoryKey}）` }}</template>
+              <template #default="{ row }">{{ dossierCategoryLabels[row.categoryKey] || `未识别类别` }}</template>
             </el-table-column>
             <el-table-column label="文件大小">
               <template #default="{ row }">{{ dossierFileSizeLabel(row.fileSize) }}</template>
@@ -192,7 +192,9 @@
             <div class="edhr-release-page__muted">{{ resolveReleaseCheckSourceObjectTypeLabel(row.sourceObjectType) }}</div>
           </template>
         </el-table-column>
-        <el-table-column label="失败原因" min-width="260" prop="failureReason" />
+        <el-table-column label="失败原因" min-width="260" prop="failureReason">
+          <template #default="{ row }">{{ row.failureReason ? toChineseErrorMessage(row.failureReason) : '' }}</template>
+        </el-table-column>
         <el-table-column label="下一步动作" min-width="260" prop="remediationSuggestion" />
       </el-table>
       <Pagination
@@ -209,6 +211,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import RouteCodeLink from '@/components/RouteCodeLink.vue'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
@@ -316,10 +319,10 @@ const checkItemQuery = reactive<EdhrReleaseCheckItemPageReqVO>({
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   const responseMessage = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
   if (typeof responseMessage === 'string' && responseMessage.trim()) {
-    return responseMessage
+    return toChineseErrorMessage(responseMessage)
   }
   if (error instanceof Error && error.message.trim()) {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   return fallback
 }

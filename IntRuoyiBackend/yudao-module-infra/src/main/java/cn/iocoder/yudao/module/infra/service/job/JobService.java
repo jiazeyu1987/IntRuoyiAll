@@ -31,6 +31,9 @@ public interface JobService {
      */
     void updateJob(@Valid JobSaveReqVO updateReqVO) throws SchedulerException;
 
+    /** 保存任务配置，事务提交后同步调度器；同步失败明确报告已提交状态。 */
+    void updateJobAfterCommit(@Valid JobSaveReqVO updateReqVO, java.util.function.Consumer<Exception> onSyncFailure) throws SchedulerException;
+
     /**
      * 更新定时任务的状态
      *

@@ -47,6 +47,7 @@ export const useRenderLayout = () => {
         >
           {logo.value ? (
             <Logo
+              toggleHeader
               class={[
                 'bg-[var(--left-menu-bg-color)] relative',
                 {
@@ -80,11 +81,12 @@ export const useRenderLayout = () => {
               `${prefixCls}-content-scrollbar`,
               {
                 '!h-[calc(100%-var(--top-tool-height)-var(--tags-view-height))] mt-[calc(var(--top-tool-height)+var(--tags-view-height))]':
-                  fixedHeader.value
+                  fixedHeader.value && appStore.headerVisible
               }
             ]}
           >
             <div
+              v-show={appStore.headerVisible}
               class={[
                 {
                   'fixed top-0 left-0 z-10': fixedHeader.value,
@@ -111,7 +113,14 @@ export const useRenderLayout = () => {
               ) : undefined}
             </div>
 
-            <AppView></AppView>
+            {/* 隐藏顶部栏后，正文内按视口计算高度的页面也需释放对应空间。 */}
+            <AppView
+              style={
+                appStore.headerVisible
+                  ? undefined
+                  : { '--top-tool-height': '0px', '--tags-view-height': '0px' }
+              }
+            ></AppView>
           </ElScrollbar>
         </div>
       </>

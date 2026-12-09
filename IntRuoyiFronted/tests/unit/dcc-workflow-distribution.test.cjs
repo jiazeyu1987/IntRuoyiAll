@@ -10,13 +10,40 @@ const ts = require(path.join(frontend, 'node_modules/typescript'))
 const { parse, compileScript, compileTemplate } = require(path.join(frontend, 'node_modules/vue/compiler-sfc'))
 const folder = path.join(frontend, 'src/views/dcc/controlled-file/workflow')
 function component(name) {
-  const { descriptor, errors } = parse(fs.readFileSync(path.join(folder, name), 'utf8'), { filename: name })
+  const { descriptor, errors } = parse(fs.readFileSync(path.resolve(folder, name), 'utf8'), { filename: name })
   assert.deepEqual(errors, [])
   assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename: name, id: name }).errors, [])
   const compiled = ts.transpileModule(compileScript(descriptor, { id: name, inlineTemplate: true }).content,
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   const context = { exports: {}, require: name => {
     if (name === 'vue') return vue
+    if (name === '@/components/SignatureCredentialInput/SignatureCredentialInput.vue') {
+      return { default: component(path.join(frontend, 'src/components/SignatureCredentialInput/SignatureCredentialInput.vue')) }
+    }
+    if (name === './PinCodeInput.vue') {
+      return { default: component(path.join(frontend, 'src/components/SignatureCredentialInput/PinCodeInput.vue')) }
+    }
+    if (name === '@/api/system/user/profile') {
+      return { getSignatureSettings: async () => ({ credentialType: 'PASSWORD' }) }
+    }
+    if (name === '@/api/mes/pro/employeeSignatureCredential') {
+      const unexpectedScope = () => { throw new Error('Distribution receipt must use the current user signature settings') }
+      return { getEmployeeSignatureQualification: unexpectedScope, getFrontlineSignatureSettings: unexpectedScope }
+    }
+    if (name === '@/utils/errorMessage') {
+      const readModule = (file, resolve) => {
+        const output = ts.transpileModule(fs.readFileSync(path.join(frontend, file), 'utf8'),
+          { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+        const value = { exports: {}, require: resolve }
+        vm.runInNewContext(output, value)
+        return value.exports
+      }
+      const codes = readModule('src/config/axios/errorCode.ts', id => { throw new Error(id) })
+      return readModule('src/utils/errorMessage.ts', id => {
+        if (id === '../config/axios/errorCode') return codes
+        throw new Error(id)
+      })
+    }
     if (name === './distribution-facts') return factsModule()
     if (name === '@/utils/formatTime') {
       const compiled = ts.transpileModule(fs.readFileSync(path.join(frontend, 'src/utils/formatTime.ts'), 'utf8'),
@@ -31,7 +58,7 @@ function component(name) {
       vm.runInNewContext(compiled,actual);return actual.exports
     }
     throw new Error('Unexpected runtime dependency ' + name)
-  }, Error, Date, BigInt }
+  }, Error, Date, BigInt, window: { addEventListener() {}, removeEventListener() {} } }
   vm.runInNewContext(compiled, context)
   return context.exports.default
 }
@@ -131,6 +158,7 @@ test('signed receipt component invokes exact version once and rejects late old-c
     contextKey: 'tenant1-user99', canAcknowledge: true, onSaved: value => saved.push(value),
     save: request => { assert.equal(request.controlledFileId, '42'); calls++; return new Promise(resolve => { finish = resolve }) } })
   try {
+    await new Promise(resolve => setImmediate(resolve))
     input(view, 'password', 'test-value'); input(view, 'textarea', '收到此版本'); await vue.nextTick()
     const button = all(view.rootNode).find(n => n.type === 'el-button')
     const first = button.props.onClick(); await button.props.onClick(); assert.equal(calls, 1)
@@ -142,6 +170,7 @@ test('receipt component false response is visible and never claims a signed time
   const view = mount('DistributionReceiptConfirm.vue', { controlledFileId: '42', distributionId: '51', recipientId: '71', versionNo: 'B/1',
     contextKey: 'tenant1-user99', canAcknowledge: true, save: async () => false })
   try {
+    await new Promise(resolve => setImmediate(resolve))
     input(view, 'password', 'test-value'); input(view, 'textarea', '收到此版本'); await vue.nextTick()
     await all(view.rootNode).find(n => n.type === 'el-button').props.onClick(); await vue.nextTick()
     assert.match(text(view.rootNode), /未返回正式保存成功/); assert.equal(text(view.rootNode).includes('电子签名已保存'), false)

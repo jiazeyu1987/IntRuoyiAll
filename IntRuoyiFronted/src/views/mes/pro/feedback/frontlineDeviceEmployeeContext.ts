@@ -1,3 +1,4 @@
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { ProFeedbackApi } from '@/api/mes/pro/feedback'
 import type {
   FrontlineActiveOrderVO,
@@ -240,6 +241,13 @@ export const clearFrontlinePqcSelectionIfUnavailable = (
   if (stillAvailable) {
     return
   }
+  state.pqcActiveOrderSelectionRequestToken += 1
+  state.processSelectionRequestToken += 1
+  state.employeeSwitchRequestToken += 1
+  state.loadingProcesses = false
+  state.loadingEmployees = false
+  state.loadingTemplate = false
+  state.lastError = '当前订单已不可用，请重新选择订单。'
   state.selectedActiveOrder = undefined
   state.selectedProcess = undefined
   state.selectedEmployee = undefined
@@ -428,6 +436,9 @@ export const selectFrontlinePqcActiveOrder = async (
     throw error
   }
   const requestToken = ++state.pqcActiveOrderSelectionRequestToken
+  state.processSelectionRequestToken += 1
+  state.employeeSwitchRequestToken += 1
+  state.runtimeConfig = undefined
   invalidateFrontlinePqcProcessCacheForActiveOrder(state, activeOrder.activeOrderId)
   const cacheKey = buildFrontlinePqcActiveOrderProcessCacheKey(activeOrder, actualEmployeeId)
   const cachedProcesses = state.pqcProcessOptionsCache.get(cacheKey)
@@ -634,9 +645,9 @@ export const switchFrontlinePqcActualEmployee = async (
 
 const resolveFrontlineErrorMessage = (error: unknown): string => {
   if (error instanceof Error) {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
-  return String(error)
+  return toChineseErrorMessage(String(error))
 }
 
 const createFrontlineBaseProcessKey = (

@@ -603,6 +603,8 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { createSecureUuid } from '@/utils/uuid'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import ReadableData from '@/components/BusinessData/ReadableData.vue'
@@ -1704,7 +1706,8 @@ const submitReview = async () => {
         }
         return
       }
-      if (/审批资料已变化|审批预览已过期|STALE_CONTENT|APPROVAL_PREPARE_EXPIRED/.test(message)) {
+      const originalMessage = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+      if (/审批资料已变化|审批预览已过期|STALE_CONTENT|APPROVAL_PREPARE_EXPIRED/.test(originalMessage)) {
         reviewForm.signaturePassword = ''
         reviewForm.passwordFocused = false
         reviewPreview.value = undefined
@@ -2009,10 +2012,10 @@ const formatTimelineTime = (value?: string) => {
 
 const resolveErrorMessage = (error: unknown) => {
   if (error instanceof Error && error.message) {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string') {
-    return error
+    return toChineseErrorMessage(error)
   }
   return '审批中心请求失败'
 }

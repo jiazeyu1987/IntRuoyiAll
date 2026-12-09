@@ -45,26 +45,22 @@ class MesProSchedulerWorkbenchMapperXmlTest {
     }
 
     @Test
-    void selectCurrentScheduleReportedQuantity_shouldUseActualReportedQuantityNotProgressFraction() throws IOException {
+    void selectCurrentScheduleReportedQuantity_shouldSumEnabledProcessReportedQuantity() throws IOException {
         String mapperXml = Files.readString(MAPPER_XML, StandardCharsets.UTF_8);
         String sql = selectSql(mapperXml, "selectCurrentScheduleReportedQuantity");
 
-        assertTrue(sql.contains("so.id IN") && sql.contains("collection=\"scheduleOrderIds\""),
-                "当前排产实际报工数量必须限定最近一次成功排产工单范围");
-        assertTrue(sql.contains("MAX(sop.reported_quantity)"),
-                "当前排产实际报工数量必须优先使用工序快照真实报工数量，不能使用进度折算值");
-        assertTrue(sql.contains("MAX(feedback_by_order.feedback_quantity)"),
-                "当前排产实际报工数量必须能回看真实报工单数量");
-        assertTrue(sql.contains("GREATEST("),
-                "同一排产工单多工序时必须取订单层实际完成量，避免把每道工序重复相加");
-        assertTrue(sql.contains("GROUP BY so.id"),
-                "当前排产实际报工数量必须先按排产工单归集，再汇总工作台总数");
-        assertFalse(sql.contains("completed_quantity"),
-                "completed_quantity 是进度折算值，不能作为用户直觉里的实际报工数量");
-        assertFalse(sql.contains("progress_percent"),
-                "进度百分比不能参与报工偏差数量计算");
+        assertTrue(sql.contains("SUM(sop.reported_quantity)"));
+        assertTrue(sql.contains("sop.enabled = TRUE"));
+        assertTrue(sql.contains("sop.deleted = 0") && sql.contains("so.deleted = 0"));
+        assertTrue(sql.contains("so.id IN") && sql.contains("collection=\"scheduleOrderIds\""));
+        assertTrue(sql.contains("MesProScheduleOrderStatusEnum@SCHEDULED.status"));
+        assertTrue(sql.contains("MesProScheduleOrderStatusEnum@IN_PROGRESS.status"));
+        assertFalse(sql.contains("mes_pro_feedback"));
+        assertFalse(sql.contains("GREATEST("));
+        assertFalse(sql.contains("MAX("));
+        assertFalse(sql.contains("completed_quantity"));
+        assertFalse(sql.contains("progress_percent"));
     }
-
     @Test
     void selectRouteActiveOrders_shouldAlignWithProcessWipScope() throws IOException {
         String mapperXml = Files.readString(MAPPER_XML, StandardCharsets.UTF_8);

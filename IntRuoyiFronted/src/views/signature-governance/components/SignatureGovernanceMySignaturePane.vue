@@ -45,8 +45,6 @@
       </div>
     </div>
 
-    <p class="signature-my-pane__hint">首次进入本页或实际签署需要图片时，系统会为尚未设置签名图片的用户按本人姓名生成并保存楷体默认签名。已有图片及已停用图片不会被覆盖。</p>
-
     <div class="signature-my-pane__reason" data-testid="dcc-my-signature-image-reason">
       <label class="signature-my-pane__reason-label" for="signature-image-reason">
         变更原因 <span aria-hidden="true">*</span>
@@ -112,6 +110,8 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import type { UploadFile } from 'element-plus'
 import SignatureCredentialSettings from './SignatureCredentialSettings.vue'
 import {
@@ -215,9 +215,9 @@ const formatSignatureImageDateTime = (value?: string | number | Date | null) => 
 
 const resolveSignatureImageErrorMessage = (error: unknown, defaultMessage: string) => {
   const responseMessage = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
-  if (typeof responseMessage === 'string' && responseMessage.trim()) return responseMessage
-  if (error instanceof Error && error.message.trim() && error.message !== 'error') return error.message
-  if (typeof error === 'string' && error.trim() && error !== 'error') return error
+  if (typeof responseMessage === 'string' && responseMessage.trim()) return toChineseErrorMessage(responseMessage)
+  if (error instanceof Error && error.message.trim() && error.message !== 'error') return toChineseErrorMessage(error.message)
+  if (typeof error === 'string' && error.trim() && error !== 'error') return toChineseErrorMessage(error)
   return defaultMessage
 }
 

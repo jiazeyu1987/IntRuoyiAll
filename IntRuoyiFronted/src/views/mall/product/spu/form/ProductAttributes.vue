@@ -169,7 +169,7 @@ const handleInputConfirm = async (index: number, propertyId: number) => {
     const existValue = attributeOptions.value.find((item) => item.name === inputValue.value)
     if (existValue) {
       if (existValue.id == null) {
-        throw new Error('property value id is required')
+        throw new Error('缺少商品属性值编号')
       }
       attributeIndex.value = null
       inputValue.value = ''

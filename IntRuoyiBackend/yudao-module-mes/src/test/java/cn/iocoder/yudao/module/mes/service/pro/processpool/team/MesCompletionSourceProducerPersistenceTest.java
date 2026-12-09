@@ -269,7 +269,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Real isolated H2 source producer. Synthetic upstream prerequisites are not public submit acceptance. */
 @SpringBootTest(classes = MesCompletionSourceProducerPersistenceTest.Configuration.class, properties = {
         "spring.main.allow-circular-references=true",
-        "spring.datasource.url=jdbc:h2:mem:ac02_completion_a_historical_r2_positive;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
+        "spring.datasource.url=jdbc:h2:mem:ac02_completion_a_historical_r2_positive;MODE=MySQL;DATABASE_TO_LOWER=TRUE;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1",
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.datasource.username=sa",
         "spring.sql.init.continue-on-error=false",
@@ -326,6 +326,7 @@ class MesCompletionSourceProducerPersistenceTest {
         try (var connection = context.getBean(DataSource.class).getConnection()) {
             assertTrue(connection.getMetaData().getURL().startsWith("jdbc:h2:mem:ac02_completion_a_historical_r2_positive"));
         }
+        MesSignatureDetailFixture.installJsonFunctions(jdbc);
         for (String table : cleanupTables()) assertEquals(0L, count(table), "Preseed database must be empty: " + table);
         TenantContextHolder.setTenantId(TENANT);
         byte[] random = new byte[32]; new SecureRandom().nextBytes(random);
@@ -357,6 +358,8 @@ class MesCompletionSourceProducerPersistenceTest {
             checkedSql("INSERT INTO system_entitlement_grant(id,tenant_id,subject_type,subject_id,resolved_user_id,permission_code,menu_id,policy_code,active_claim_count,status) VALUES (76104302,?,'USER',?,?,'mes:pro-process-pool-team-leader:review',76104301,'AC02_TEST_ONLY',1,'ACTIVE')", TENANT,LEADER,LEADER);
             insert(context.getBean(MesProWorkOrderMapper.class), initialRow10());
             insert(context.getBean(MesProcessPoolActiveOrderMapper.class), initialRow11());
+            seedFrozenQaCoverage();
+            checkedSql("INSERT INTO infra_tenant_config(id,tenant_id,category,type,name,config_key,value,visible) VALUES (76104501,?,'security',1,'Password age','system.user.password-max-age-days','90',TRUE)", TENANT);
             var snapshot = initialRow12();
             String config = JsonUtils.toJsonString(Map.of("outputMaterialIds", List.of(76104108L)));
             snapshot.setProductionConfigSnapshotJson(config);
@@ -571,6 +574,9 @@ class MesCompletionSourceProducerPersistenceTest {
             // A approved synthetic upstream protocol; real configured writer, actual real signatures/audit.
             String rawProduction = JsonUtils.toJsonString(Map.of("activeOrderId", ORDER,
                     "signatureIdentityDomain", "SYSTEM_USER", "source", SYNTHETIC,
+                    "activeOrderProcess", Map.of("activeOrderProcessSnapshotId", initialRow12().getId()),
+                    "lossQuantity", BigDecimal.ZERO, "lossDetails", List.of(),
+                    "hasActualLoss", false, "zeroLossConfirmed", true, "lossDecision", "NO_LOSS",
                     "materialDetails", List.of(Map.of("materialId",76104108L,"outputQuantity",new BigDecimal("1024.000000")))));
             Long productionSignature = signatures.recordProductionSubmitSignature(OPERATOR,password,SYNTHETIC,productionContext);
             var production = initialRow5(); production.setDeviceAccountId(OPERATOR);
@@ -635,6 +641,8 @@ class MesCompletionSourceProducerPersistenceTest {
             String beforeReview=JsonUtils.toJsonString(context.getBean(MesReleaseAffectedStateCollector.class)
                     .capturePqcSubmission(event.getId(),event.getFeedbackSourceId()));
             var pqcReview=review(event,PQC_LEADER,initialRow4());pqcReviewId=pqcReview.getId();
+            assertEquals(1, context.getBean(MesPqcInspectionTaskMapper.class).updateConfirmedIfSubmitted(
+                    task.getId(), MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED, MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED));
             if(removePieces==2) {
                 for(Long id:pieceIds) checkedSql("DELETE FROM mes_pqc_inspection_piece_detail WHERE id=?",id);
                 assertEquals(0L,count("mes_pqc_inspection_piece_detail"));
@@ -659,6 +667,12 @@ class MesCompletionSourceProducerPersistenceTest {
             }
         });
         login(LEADER);
+        tx(() -> {
+            var order = context.getBean(MesProcessPoolActiveOrderMapper.class).selectById(ORDER);
+            var progress = context.getBean(MesTeamLeaderActiveOrderCompletionProgressPortImpl.class).read(LEADER, order);
+            assertEquals(0, BigDecimal.valueOf(100).compareTo(progress.getProductionProgressPercent()), "Frozen production progress: " + progress);
+            assertEquals(0, BigDecimal.valueOf(100).compareTo(progress.getInspectionProgressPercent()), "Frozen QA progress: " + progress);
+        });
     }
 
     private MesProcessPoolSubmissionReviewDO review(MesProProcessPoolEventDO event,long actor,MesProcessPoolSubmissionReviewDO row) {
@@ -722,6 +736,7 @@ class MesCompletionSourceProducerPersistenceTest {
         ReflectionTestUtils.setField(writer,"pqcTaskMapper",context.getBean(MesPqcInspectionTaskMapper.class));
         ReflectionTestUtils.setField(writer,"affectedStateCollector",context.getBean(MesReleaseAffectedStateCollector.class));
         ReflectionTestUtils.setField(writer,"gxpAuditService",audit);
+        org.springframework.test.util.ReflectionTestUtils.setField(writer, "adminUserApi", org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class));
         long prior=ledger();ReflectionTestUtils.invokeMethod(writer,"appendPqcReviewGxpAudit",event,review,before);
         assertEquals(prior+1,ledger());
     }
@@ -760,7 +775,7 @@ class MesCompletionSourceProducerPersistenceTest {
         var bindings=context.getBean(MesProcessPoolActiveOrderPickListBindingMapper.class).selectListByActiveOrderId(ORDER);
         for(var binding:bindings) { expected.add(binding.getId());context.getBean(MesProcessPoolActiveOrderPickListBindingItemMapper.class)
                 .selectListByBindingId(binding.getId()).forEach(item->expected.add(item.getId())); }
-        expected.add(76104851L);expected.add(76104852L);
+        // Completion freezes approved ERP bindings, without requiring a second local warehouse issue.
         assertEquals(JsonUtils.toJsonString(expected),receipt.getBatchRecordSourceIdsJson());
         var encoded=JsonUtils.parseTree(receipt.getBatchRecordSourceIdsJson());
         for(int n=0;n<expected.size();n++) {
@@ -824,7 +839,31 @@ class MesCompletionSourceProducerPersistenceTest {
             assertNotNull(in);return new String(in.readAllBytes(),StandardCharsets.UTF_8).lines().filter(line->line.startsWith("DELETE FROM ")).toList();
         } catch(java.io.IOException error) {throw new IllegalStateException("Finite owned cleanup resource missing",error);}
     }
-    private List<String> cleanupTables() {return cleanupStatements().stream().map(line->line.split(" ")[2]).toList();}
+    private List<String> cleanupTables() {
+        var tables = new ArrayList<>(cleanupStatements().stream().map(line->line.split(" ")[2]).toList());
+        tables.addAll(List.of("system_signature_authentication_event", "infra_tenant_config", "mes_local_test_run_manifest", "mes_qa_inspection_regulation_item", "mes_qa_inspection_regulation_process", "mes_qa_inspection_regulation_version"));
+        return tables;
+    }
+    private void seedFrozenQaCoverage() {
+        var version = new cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationVersionDO();
+        version.setId(76104110L); version.setTenantId(TENANT); version.setVersionNo("AC02_QA_V1");
+        version.setFinalInspectionApplicable(false);
+        version.setFinalInspectionNotApplicableReason(SYNTHETIC);
+        version.setInspectionTypeRulesJson(JsonUtils.toJsonString(List.of(
+                Map.of("key", "FIRST", "inspectionType", "FIRST", "required", true),
+                Map.of("key", "PATROL", "inspectionType", "PATROL", "required", false),
+                Map.of("key", "FINAL", "inspectionType", "FINAL", "required", false))));
+        insert(context.getBean(cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationVersionMapper.class), version);
+        var process = new cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationProcessDO();
+        process.setId(76104111L); process.setTenantId(TENANT); process.setRegulationVersionId(version.getId());
+        process.setProcessCode("AC02_QA_PROCESS"); process.setProcessName(SYNTHETIC); process.setSort(1);
+        insert(context.getBean(cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationProcessMapper.class), process);
+        var item = new cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationItemDO();
+        item.setId(76104112L); item.setTenantId(TENANT); item.setRegulationVersionId(version.getId());
+        item.setQaProcessId(process.getId()); item.setItemCode("AC02_NUMERIC_01"); item.setInspectionType("FIRST");
+        item.setFirstInspectionQuantity(1024);
+        insert(context.getBean(cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationItemMapper.class), item);
+    }
     @AfterEach
     void cleanupOnlyCapturedTaskRows() {
         try {
@@ -856,14 +895,16 @@ class MesCompletionSourceProducerPersistenceTest {
         row.setWorkOrderId(76104101L);
         row.setRouteId(76104103L);
         row.setRouteVersionId(76104104L);
-        row.setRouteProcessId(76104105L);
-        row.setProcessId(76104106L);
+        row.setRouteProcessId(null);
+        row.setProcessId(null);
         row.setQaProcessId(76104111L);
-        row.setQaItemCode("AC02_NUMERIC_01");
+        row.setQaItemCode(null);
         row.setRegulationVersionId(76104110L);
         row.setQaRegulationVersionNo("AC02_QA_V1");
         row.setInspectionType("FIRST");
         row.setInspectionRuleKey("FIRST");
+        row.setInspectionGroupNo(1);
+        row.setInspectionItemPlanJson("{\"AC02_NUMERIC_01\":1024}");
         row.setBusinessDate(LocalDate.parse("2026-10-10"));
         row.setShiftCode("FIRST");
         row.setRoundNo(1);
@@ -1115,6 +1156,8 @@ class MesCompletionSourceProducerPersistenceTest {
         row.setRouteId(76104103L);
         row.setRouteVersionId(76104104L);
         row.setErpFixedQuantitySnapshot(new BigDecimal("1024.000000"));
+        row.setQaRegulationVersionId(76104110L);
+        row.setPqcQaSourceVersionIdsJson("[76104110]");
         row.setActiveStatus("ACTIVE");
         row.setBusinessStatus("ACTIVE");
         row.setJoinedAt(LocalDateTime.parse("2026-10-10T00:00:00"));
@@ -1227,6 +1270,12 @@ class MesCompletionSourceProducerPersistenceTest {
             YudaoJacksonAutoConfiguration.class, YudaoMybatisAutoConfiguration.class, MybatisPlusAutoConfiguration.class,
             MybatisPlusJoinAutoConfiguration.class})
     @Import({SpringUtil.class,
+            MesPackagingLeaderAccess.class,
+            MesLocalTestRunSourceGuard.class,
+            MesFixedTestOrderModeGuard.class,
+            MesFixedTestOrderCompletionSourceInitializer.class,
+            MesOrderReleaseCompletenessServiceImpl.class,
+            cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver.class,
             MesTeamLeaderActiveOrderCompletionServiceImpl.class,
             MesProBatchRecordExecutionSignatureService.class,
             MesTeamLeaderActiveOrderCompletionProgressPortImpl.class,
@@ -1238,16 +1287,22 @@ class MesCompletionSourceProducerPersistenceTest {
             GxpAuditServiceImpl.class,
             MesReleaseAffectedStateCollector.class,
             MesActiveOrderHandoffService.class,
+            cn.iocoder.yudao.module.mes.service.pro.handoff.MesNcrFreezeRecipientResolver.class,
+            MesEdhrTaskDeadlineService.class,
             AdminUserServiceImpl.class,
+            cn.iocoder.yudao.module.system.service.user.AdminUserDirectSupervisorService.class,
             ApprovalAuthorityService.class,
             GlobalApprovalAuthorityCoordinator.class,
             DeptServiceImpl.class,
+            cn.iocoder.yudao.module.system.service.dept.DeptSupervisorService.class,
             PostServiceImpl.class,
             PermissionServiceImpl.class,
+            cn.iocoder.yudao.module.system.service.permission.TenantCommonMenuService.class,
             RoleServiceImpl.class,
             DccElectronicSignatureAuthorizationServiceImpl.class,
             AdminUserApiImpl.class,
             ElectronicSignatureServiceImpl.class,
+            cn.iocoder.yudao.module.system.service.signature.SystemSignatureAuthenticationService.class,
             MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl.class,
             MesFormalProductionPickListSourceResolver.class,
             MesActiveOrderHandoffOwnerResolver.class,
@@ -1270,10 +1325,12 @@ class MesCompletionSourceProducerPersistenceTest {
             ElectronicSignatureVerifiedFactService.class,
             MesProEdhrCandidateResolver.class,
             MesProEdhrOperationAuditServiceImpl.class,
+            MesMarketReleaseAccess.class,
             MesActiveOrderHandoffDeliveryTransactionService.class,
             MesReleaseTaskNotificationPlatformSender.class,
             MesCorrectionSignatureEvidenceReader.class,
             ConfigServiceImpl.class,
+            cn.iocoder.yudao.module.infra.service.config.TenantConfigService.class,
             NotifySendServiceImpl.class,
             ActiveOrderSnapshotResolver.class,
             MesProductionSubmissionReadBinding.class,
@@ -1290,6 +1347,112 @@ class MesCompletionSourceProducerPersistenceTest {
             MesBatchRecordSignatureSubjectAdapter.class,
             MesTeamLeaderActiveOrderCompletionFlow6ReceiptPortImpl.class})
     static class Configuration {
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper> mesProBatchRecordExecutionMapper(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProBatchRecordExecutionMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesMarketReleaseHandoverMapper> mesMarketReleaseHandoverMapper(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesMarketReleaseHandoverMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.system.dal.mysql.signature.SignatureAuthenticationEventMapper> signatureAuthenticationEventMapper(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.system.dal.mysql.signature.SignatureAuthenticationEventMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+
+        @Bean org.springframework.core.task.TaskExecutor applicationTaskExecutor() { return Runnable::run; }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper> mesProEdhrBatchExecutionMapper(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrBatchExecutionMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper> handoffPrerequisiteMapper0(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+
+        @Bean cn.iocoder.yudao.module.erp.service.production.kingdee.ErpKingdeeProductionPickListService pickListSyncService() {
+            // This fixture owns already persisted ERP sources; any network sync is an error.
+            return org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.service.production.kingdee.ErpKingdeeProductionPickListService.class,
+                    invocation -> { throw new AssertionError("Unexpected external ERP sync: " + invocation.getMethod().getName()); });
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.mes.dal.mysql.pro.testdata.MesLocalTestRunManifestMapper> localSourceMapper0(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.mes.dal.mysql.pro.testdata.MesLocalTestRunManifestMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper> localSourceMapper1(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationProcessMapper> releasePrerequisiteMapper0(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationProcessMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationItemMapper> releasePrerequisiteMapper1(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationItemMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationVersionMapper> releasePrerequisiteMapper2(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationVersionMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolWorkOrderAbnormalMapper> releasePrerequisiteMapper3(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolWorkOrderAbnormalMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper> releasePrerequisiteMapper4(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.mes.dal.mysql.wm.materialstock.MesWmMaterialStockMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper> releasePrerequisiteMapper5(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.system.dal.mysql.permission.TenantCommonMenuMapper> tenantCommonMenuMapper(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.system.dal.mysql.permission.TenantCommonMenuMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.infra.dal.mysql.config.TenantConfigMapper> tenantConfigMapper(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.infra.dal.mysql.config.TenantConfigMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
+        @Bean @DependsOn({"jsonUtils", "dataSourceScriptDatabaseInitializer"})
+        MapperFactoryBean<cn.iocoder.yudao.module.system.dal.mysql.logger.OperateLogMapper> operateLogMapper(SqlSessionFactory factory) {
+            var bean = new MapperFactoryBean<>(cn.iocoder.yudao.module.system.dal.mysql.logger.OperateLogMapper.class);
+            bean.setSqlSessionFactory(factory);
+            return bean;
+        }
         // Register the actual strict Spring initializer directly: the conditional test
         // configuration can be parsed before datasource auto-configuration is registered.
         @Bean

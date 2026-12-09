@@ -2,10 +2,6 @@
   <section v-loading="loading" class="material-registration">
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <template v-if="state">
-      <p
-        >可使用 ERP
-        生产用料清单，或按本订单已确定的工序输入物料手工登记。请逐项确认需要领用或工序间流转。</p
-      >
       <p v-if="state.selection">
         手工单号：{{ state.selection.billNo }} · 登记人编号：{{ state.selection.actorId }} ·
         {{ formatDateTimeValue(state.selection.registeredAt) }} · 第

@@ -44,6 +44,15 @@ import jakarta.annotation.Resource;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.function.Supplier;
+import java.util.function.Predicate;
+import java.util.function.BiPredicate;
+import java.util.stream.Collectors;
+import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.SystemEntitlementGrantDO;
+import cn.iocoder.yudao.module.system.dal.dataobject.permission.TemporaryRoleGrantDO;
+import cn.iocoder.yudao.module.system.dal.mysql.permission.SystemEntitlementGrantMapper;
+import cn.iocoder.yudao.module.system.dal.mysql.permission.TemporaryRoleGrantMapper;
 import java.util.regex.Pattern;
 
 import static cn.iocoder.yudao.framework.common.util.collection.CollectionUtils.convertSet;
@@ -93,9 +102,27 @@ public class PermissionServiceImpl implements PermissionService {
     private TenantMapper tenantMapper;
     @Resource
     private TenantCommonMenuService commonMenuService;
+    @Resource
+    private SystemEntitlementGrantMapper entitlementGrantMapper;
+    @Resource
+    private TemporaryRoleGrantMapper temporaryRoleGrantMapper;
 
     @Override
     public boolean hasAnyPermissions(Long userId, String... permissions) {
+        return hasAnyPermissions(userId, permissions,
+                permission -> systemEntitlementService.hasAnyPermission(userId, permission),
+                () -> getEnablePermanentRoleListByUserIdFromCache(userId),
+                () -> commonMenuService.effective(userId),
+                () -> getEnableTemporaryRoleListByUserId(userId), this::hasAnyPermission,
+                roles -> roleService.hasAnySuperAdmin(convertSet(roles, RoleDO::getId)));
+    }
+
+    private boolean hasAnyPermissions(Long userId, String[] permissions, Predicate<String> entitlement,
+                                      Supplier<List<RoleDO>> permanentRoleSupplier,
+                                      Supplier<List<MenuDO>> commonMenuSupplier,
+                                      Supplier<List<RoleDO>> temporaryRoleSupplier,
+                                      BiPredicate<List<RoleDO>, String> rolePermission,
+                                      Predicate<List<RoleDO>> superAdmin) {
         // 如果为空，说明已经有权限
         if (ArrayUtil.isEmpty(permissions)) {
             return true;
@@ -106,41 +133,111 @@ public class PermissionServiceImpl implements PermissionService {
 
         // 情况一：动态权益优先判断。无静态角色的责任型用户也可能拥有最小入口权限。
         for (String permission : permissions) {
-            if (systemEntitlementService.hasAnyPermission(userId, permission)) {
+            if (entitlement.test(permission)) {
                 return true;
             }
         }
 
         // 情况二：先判断用户永久角色，永久角色可放行时不记录临时权限使用
-        List<RoleDO> permanentRoles = getEnablePermanentRoleListByUserIdFromCache(userId);
+        List<RoleDO> permanentRoles = permanentRoleSupplier.get();
         for (String permission : permissions) {
-            if (hasAnyPermission(permanentRoles, permission)) {
+            if (rolePermission.test(permanentRoles, permission)) {
                 return true;
             }
         }
 
         // 情况三：如果永久角色是超管，也说明有权限
         if (CollUtil.isNotEmpty(permanentRoles)
-                && roleService.hasAnySuperAdmin(convertSet(permanentRoles, RoleDO::getId))
+                && superAdmin.test(permanentRoles)
                 && Arrays.stream(permissions).anyMatch(permission -> !ErpDataPermission.requiresExplicitGrant(permission))) {
             return true;
         }
 
         Set<String> requested = new HashSet<>(Arrays.asList(permissions));
-        if (commonMenuService.effective(userId).stream().anyMatch(menu -> requested.contains(menu.getPermission()))) return true;
+        if (commonMenuSupplier.get().stream().anyMatch(menu -> requested.contains(menu.getPermission()))) return true;
 
         // 情况四：永久角色无法放行时，才判断临时角色并记录使用审计
-        List<RoleDO> temporaryRoles = getEnableTemporaryRoleListByUserId(userId);
+        List<RoleDO> temporaryRoles = temporaryRoleSupplier.get();
         if (CollUtil.isEmpty(temporaryRoles)) {
             return false;
         }
         for (String permission : permissions) {
-            if (hasAnyPermission(temporaryRoles, permission)) {
+            if (rolePermission.test(temporaryRoles, permission)) {
                 temporaryRoleGrantService.recordPermissionUse(userId, permission);
                 return true;
             }
         }
         return false;
+    }
+
+    @Override
+    @DataPermission(enable = false)
+    public Set<Long> getUserIdsWithAllPermissions(Collection<Long> userIds, String... permissions) {
+        Long tenantId = TenantContextHolder.getRequiredTenantId();
+        if (CollUtil.isEmpty(userIds)) return Set.of();
+        Objects.requireNonNull(permissions, "permissions");
+        List<AdminUserDO> users = adminUserMapper.selectList(new LambdaQueryWrapperX<AdminUserDO>()
+                .eq(AdminUserDO::getTenantId, tenantId)
+                .eq(AdminUserDO::getStatus, CommonStatusEnum.ENABLE.getStatus())
+                .in(AdminUserDO::getId, userIds));
+        Set<Long> enabledIds = convertSet(users, AdminUserDO::getId);
+        if (enabledIds.isEmpty() || permissions.length == 0) return enabledIds;
+
+        // Load user-specific grants once per candidate request. Nothing is cached across requests.
+        Map<Long, Set<String>> entitlements = entitlementGrantMapper.selectList(
+                new LambdaQueryWrapperX<SystemEntitlementGrantDO>()
+                        .eq(SystemEntitlementGrantDO::getTenantId, tenantId)
+                        .eq(SystemEntitlementGrantDO::getStatus, "ACTIVE")
+                        .in(SystemEntitlementGrantDO::getResolvedUserId, enabledIds)
+                        .in(SystemEntitlementGrantDO::getPermissionCode, Arrays.asList(permissions)))
+                .stream().collect(Collectors.groupingBy(SystemEntitlementGrantDO::getResolvedUserId,
+                        Collectors.mapping(SystemEntitlementGrantDO::getPermissionCode, Collectors.toSet())));
+        List<UserRoleDO> permanentGrants = userRoleMapper.selectList(new LambdaQueryWrapperX<UserRoleDO>()
+                .eq(UserRoleDO::getTenantId, tenantId).in(UserRoleDO::getUserId, enabledIds));
+        LocalDateTime now = LocalDateTime.now();
+        List<TemporaryRoleGrantDO> temporaryGrants = temporaryRoleGrantMapper.selectList(
+                new LambdaQueryWrapperX<TemporaryRoleGrantDO>()
+                        .eq(TemporaryRoleGrantDO::getTenantId, tenantId)
+                        .in(TemporaryRoleGrantDO::getUserId, enabledIds)
+                        .eq(TemporaryRoleGrantDO::getStatus, "ACTIVE")
+                        .le(TemporaryRoleGrantDO::getEffectiveTime, now)
+                        .gt(TemporaryRoleGrantDO::getExpireTime, now));
+        Set<Long> roleIds = new HashSet<>(convertSet(permanentGrants, UserRoleDO::getRoleId));
+        roleIds.addAll(convertSet(temporaryGrants, TemporaryRoleGrantDO::getRoleId));
+        Map<Long, RoleDO> roles = roleIds.isEmpty() ? Map.of() : roleService.getRoleListFromCache(roleIds).stream()
+                .filter(role -> CommonStatusEnum.isEnable(role.getStatus()))
+                .collect(Collectors.toMap(RoleDO::getId, role -> role));
+        Map<Long, List<RoleDO>> permanentRoles = candidateRoles(permanentGrants.stream().collect(
+                Collectors.groupingBy(UserRoleDO::getUserId,
+                        Collectors.mapping(UserRoleDO::getRoleId, Collectors.toSet()))), roles);
+        Map<Long, List<RoleDO>> temporaryRoles = candidateRoles(temporaryGrants.stream().collect(
+                Collectors.groupingBy(TemporaryRoleGrantDO::getUserId,
+                        Collectors.mapping(TemporaryRoleGrantDO::getRoleId, Collectors.toSet()))), roles);
+        // Enabled users of one tenant share common menus. Preserve the actor and package checks.
+        Supplier<List<MenuDO>> commonMenus = Suppliers.memoize(() -> commonMenuService.effective(users.get(0).getId()));
+        Map<List<RoleDO>, Map<String, Boolean>> rolePermissions = new HashMap<>();
+        BiPredicate<List<RoleDO>, String> checkRoles = (userRoles, permission) -> rolePermissions
+                .computeIfAbsent(userRoles, ignored -> new HashMap<>())
+                .computeIfAbsent(permission, ignored -> hasAnyPermission(userRoles, permission));
+        Map<List<RoleDO>, Boolean> superAdmins = new HashMap<>();
+        Predicate<List<RoleDO>> checkSuperAdmin = userRolesList -> superAdmins.computeIfAbsent(userRolesList,
+                ignored -> roleService.hasAnySuperAdmin(convertSet(userRolesList, RoleDO::getId)));
+        Set<Long> result = new LinkedHashSet<>();
+        for (Long userId : enabledIds) {
+            boolean eligible = Arrays.stream(permissions).allMatch(permission -> hasAnyPermissions(userId,
+                    new String[]{permission}, entitlements.getOrDefault(userId, Set.of())::contains,
+                    () -> permanentRoles.getOrDefault(userId, List.of()), commonMenus,
+                    () -> temporaryRoles.getOrDefault(userId, List.of()), checkRoles, checkSuperAdmin));
+            if (eligible) result.add(userId);
+        }
+        return result;
+    }
+
+    private Map<Long, List<RoleDO>> candidateRoles(Map<Long, Set<Long>> grants, Map<Long, RoleDO> roles) {
+        Map<Long, List<RoleDO>> result = new HashMap<>();
+        grants.forEach((userId, ids) -> result.put(userId, ids.stream().sorted()
+                .map(roles::get).filter(Objects::nonNull).toList()));
+        return result;
     }
 
     private String[] filterPlatformPermissions(Long userId, String[] permissions) {

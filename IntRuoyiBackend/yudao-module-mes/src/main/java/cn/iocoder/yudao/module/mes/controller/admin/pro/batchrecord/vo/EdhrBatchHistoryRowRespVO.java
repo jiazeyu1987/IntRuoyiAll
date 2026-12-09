@@ -14,6 +14,8 @@ public class EdhrBatchHistoryRowRespVO {
     private String workOrderCode;
     private String batchCode;
     private String productName;
+    private String materialSpecification;
+    private java.math.BigDecimal orderQuantity;
     private Integer status;
     private LocalDateTime startedAt;
     private LocalDateTime pqcReleasedAt;

@@ -258,9 +258,9 @@ public class MesProcessPoolEventServiceImpl implements MesProcessPoolEventServic
 
     private MesProProcessPoolDO getOrCreatePool(MesProcessPoolCreateEventReqDTO reqDTO, LocalDateTime serverSubmitTime) {
         MesProProcessPoolDO pool = MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION.equals(reqDTO.getEventType())
-                ? processPoolMapper.selectByQaContext(reqDTO.getWorkOrderId(), reqDTO.getRouteId(),
+                ? processPoolMapper.selectByQaContextForUpdate(reqDTO.getWorkOrderId(), reqDTO.getRouteId(),
                 reqDTO.getQaProcessId())
-                : processPoolMapper.selectByContext(reqDTO.getWorkOrderId(), reqDTO.getRouteId(),
+                : processPoolMapper.selectByContextForUpdate(reqDTO.getWorkOrderId(), reqDTO.getRouteId(),
                 reqDTO.getRouteProcessId(), reqDTO.getProcessId(), reqDTO.getDeviceId(), reqDTO.getWorkstationId());
         if (pool != null) {
             return pool;

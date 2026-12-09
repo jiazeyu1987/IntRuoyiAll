@@ -57,7 +57,7 @@
         {{ refundDetail.channelErrorCode }}
       </el-descriptions-item>
       <el-descriptions-item label="渠道错误码描述">
-        {{ refundDetail.channelErrorMsg }}
+        {{ refundDetail.channelErrorMsg ? toChineseErrorMessage(refundDetail.channelErrorMsg) : '' }}
       </el-descriptions-item>
     </el-descriptions>
     <el-descriptions :column="1" label-class-name="desc-label" direction="vertical" border>
@@ -70,6 +70,7 @@
   </Dialog>
 </template>
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { DICT_TYPE } from '@/utils/dict'
 import { formatDate } from '@/utils/formatTime'
 import * as RefundApi from '@/api/pay/refund'

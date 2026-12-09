@@ -1,4 +1,5 @@
 import axios, { AxiosError } from 'axios'
+import { localizeRequestError } from '@/utils/errorMessage'
 import request from '@/config/axios'
 import { config as axiosConfig } from '@/config/axios/config'
 import { getAccessToken, getTenantId, getVisitTenantId } from '@/utils/auth'
@@ -388,7 +389,7 @@ export const fetchDccSignatureEvidencePdfArtifact = async (
     await assertDccSignatureEvidencePdfArtifact(blob, fileName)
     return { blob, fileName }
   } catch (error) {
-    throw await toDccSignatureEvidenceExportError(error)
+    throw localizeRequestError(await toDccSignatureEvidenceExportError(error))
   }
 }
 

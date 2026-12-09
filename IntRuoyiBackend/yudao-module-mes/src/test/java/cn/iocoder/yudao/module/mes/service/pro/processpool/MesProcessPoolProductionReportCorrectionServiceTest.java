@@ -424,6 +424,18 @@ class MesProcessPoolProductionReportCorrectionServiceTest {
     }
 
     @Test
+    void rejectsUnknownDeviceParameterIdentityBeforeCreatingRevision() {
+        when(eventMapper.selectByIdForUpdate(176L)).thenReturn(eventWithDeviceReadingsButMissingParameterCopies());
+        when(fragmentMapper.selectListByEventIdForUpdate(176L)).thenReturn(List.of(fragment()));
+        var request = command().setOutputQuantity(new BigDecimal("4")).setLossDetails(List.of())
+                .setDeviceParameterReadings(List.of(new MesProcessPoolProductionReportCorrectionCommand.DeviceParameterReadingCommand()
+                        .setDeviceId(2121333283992751767L).setParameterCode("pressure").setValue(new BigDecimal("85"))));
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, () -> service.correct(request));
+        verify(revisionService, never()).updateProductionReportRecord(any());
+        verify(signatureService, never()).recordFieldChangeSignature(any());
+    }
+
+    @Test
     void correctsDeviceParameterReadingWhenEquipmentParameterCopiesAreMissing() {
         when(eventMapper.selectByIdForUpdate(176L)).thenReturn(eventWithDeviceReadingsButMissingParameterCopies());
         when(fragmentMapper.selectListByEventIdForUpdate(176L)).thenReturn(List.of(fragment()));
@@ -743,6 +755,45 @@ class MesProcessPoolProductionReportCorrectionServiceTest {
         verify(revisionService, never()).updateProductionReportRecord(any());
         verify(feedbackMapper, never()).updateCorrectedProductionReport(
                 any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void sharedParameterDiffSuppressionUsesDeviceAndCodeTogether() {
+        var payload = JsonUtils.getObjectMapper().createObjectNode();
+        var readings = payload.putArray("deviceParameterReadings");
+        readings.addObject().put("deviceId", 41L).put("parameterCode", "temperature").put("value", 20);
+        readings.addObject().put("deviceId", 42L).put("parameterCode", "temperature").put("value", 20);
+        var requests = List.of(
+                new MesProcessPoolProductionReportCorrectionCommand.DeviceParameterReadingCommand()
+                        .setDeviceId(41L).setParameterCode("temperature").setValue(new BigDecimal("30")),
+                new MesProcessPoolProductionReportCorrectionCommand.DeviceParameterReadingCommand()
+                        .setDeviceId(42L).setParameterCode("temperature").setValue(new BigDecimal("31")));
+        List<MesProcessPoolEventRevisionFieldChangeBO> changes = new java.util.ArrayList<>();
+        ReflectionTestUtils.invokeMethod(service, "applyDeviceParameterReadings", requests, payload,
+                JsonUtils.getObjectMapper().createObjectNode(), changes, java.util.Set.of("41:temperature"));
+        assertEquals(1, changes.size());
+        assertEquals("31", changes.get(0).getAfterValue());
+        assertEquals(30, payload.path("deviceParameterReadings").get(0).path("value").intValue());
+        assertEquals(31, payload.path("deviceParameterReadings").get(1).path("value").intValue());
+    }
+
+    @Test
+    void rejectsMaterialOnlyParameterRequestWhenAggregateCopyExists() {
+        when(eventMapper.selectByIdForUpdate(176L)).thenReturn(eventWithDuplicateParameterCopies(false));
+        when(fragmentMapper.selectListByEventIdForUpdate(176L)).thenReturn(List.of(fragment()));
+        var request = duplicateParameterCommand(false).setDeviceParameterReadings(List.of());
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, () -> service.correct(request));
+        verify(revisionService, never()).updateProductionReportRecord(any());
+    }
+
+    @Test
+    void rejectsConflictingMaterialAndAggregateParameterRequests() {
+        when(eventMapper.selectByIdForUpdate(176L)).thenReturn(eventWithDuplicateParameterCopies(false));
+        when(fragmentMapper.selectListByEventIdForUpdate(176L)).thenReturn(List.of(fragment()));
+        var request = duplicateParameterCommand(false);
+        request.getDeviceParameterReadings().forEach(reading -> reading.setValue(new BigDecimal("30")));
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, () -> service.correct(request));
+        verify(revisionService, never()).updateProductionReportRecord(any());
     }
 
     @Test

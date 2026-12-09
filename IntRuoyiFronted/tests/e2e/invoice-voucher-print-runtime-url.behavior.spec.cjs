@@ -10,12 +10,12 @@ const source = fs.readFileSync(filename, 'utf8')
 const descriptor = parse(source, { filename }).descriptor
 function harness(status, started = status, ticket = 'short-lived') {
   const calls = []
-  const ctx = { ref: value => ({ value }), URL, Error, defineOptions() {}, onMounted() {},
+  const ctx = { ...require('../helpers/load-chinese-errors.cjs')(), ref: value => ({ value }), URL, Error, defineOptions() {}, onMounted() {},
     getInvoiceVoucherPrintAssistantStatus: async () => { calls.push('status'); if (status instanceof Error) throw status; return status },
     startInvoiceVoucherPrintAssistant: async () => { calls.push('start'); return started },
     createInvoiceVoucherPrintTicket: async () => { calls.push('ticket'); return { ticket } } }
   vm.createContext(ctx)
-  const script = descriptor.scriptSetup.content.replace(/import\s*\{[\s\S]*?\}\s*from\s*'@\/api\/login'/, '')
+  const script = descriptor.scriptSetup.content.replace(/import\s*\{[\s\S]*?\}\s*from\s*'@\/api\/login'/, '').replace(/import\s*\{[^}]+\}\s*from\s*'@\/utils\/errorMessage'/, '')
   vm.runInContext(ts.transpileModule(script + '\nglobalThis.page = { loadAssistantEntry, handleStartAssistant, assistantAccessUrl, errorMessage, assistantNeedsLaunch, loading }', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, ctx)
   return { ...ctx.page, calls }
 }

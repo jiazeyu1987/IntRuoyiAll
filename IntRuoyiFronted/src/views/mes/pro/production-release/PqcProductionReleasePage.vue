@@ -188,7 +188,7 @@
         >
           <template v-if="releaseError.includes('\n诊断信息：')" #default>
             <details class="pqc-release-error-details">
-              <summary>查看诊断信息（供管理员排查）</summary>
+              <summary>查看诊断信息</summary>
               <div style="white-space: pre-wrap; overflow-wrap: anywhere">{{ releaseError.split('\n诊断信息：').slice(1).join('\n诊断信息：') }}</div>
             </details>
           </template>
@@ -242,6 +242,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
@@ -347,8 +349,8 @@ const formatDateTime = (value?: string | number) => formatEdhrDateTime(value)
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   const responseMessage =
     (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
-  if (typeof responseMessage === 'string' && responseMessage.trim()) return responseMessage
-  if (error instanceof Error && error.message.trim()) return error.message
+  if (typeof responseMessage === 'string' && responseMessage.trim()) return toChineseErrorMessage(responseMessage)
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
   return fallback
 }
 

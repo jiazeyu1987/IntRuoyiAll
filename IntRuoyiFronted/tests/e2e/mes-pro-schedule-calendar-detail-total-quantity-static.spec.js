@@ -7,7 +7,9 @@ const pagePath = path.resolve(process.cwd(), 'src/views/mes/pro/task/calendar/in
 assert(fs.existsSync(pagePath), 'Schedule calendar page must exist.')
 
 const source = fs.readFileSync(pagePath, 'utf8')
-const detailStart = source.indexOf('<div class="detail-summary-grid">')
+// Match the class token independently of Vue directives and attribute order.
+const detailOpeningTag = /<div\b[^>]*\sclass="(?:[^"]*\s)?detail-summary-grid(?:\s[^"]*)?"[^>]*>/.exec(source)
+const detailStart = detailOpeningTag?.index ?? -1
 const detailEnd = source.indexOf('<p class="shift-rule-hint"', detailStart)
 
 assert.notEqual(detailStart, -1, 'Day detail summary grid must exist.')

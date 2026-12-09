@@ -17,6 +17,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FRONTLINE
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FRONTLINE_SIGNATURE_EMPLOYEE_MISMATCH;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FRONTLINE_SUBMIT_CONTEXT_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FRONTLINE_TEMPLATE_MISMATCH;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FRONTLINE_EXECUTION_STATE_BLOCKED;
 
 @Service
 public class MesFrontlineSubmitAuthorizationServiceImpl implements MesFrontlineSubmitAuthorizationService {
@@ -73,22 +74,16 @@ public class MesFrontlineSubmitAuthorizationServiceImpl implements MesFrontlineS
         }
         assertActiveOrderOpenForProduction(activeOrder);
         var order = workOrderMapper.selectByIdForUpdate(workOrderId);
-        if (order == null || !Objects.equals(order.getTenantId(), activeOrder.getTenantId())
-                || !cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum.CONFIRMED.getStatus().equals(order.getStatus())) {
-            throw exception(PRO_FRONTLINE_SUBMIT_CONTEXT_REQUIRED, "workOrder.notConfirmed");
-        }
+        MesFrontlineExecutionStateGuard.requireExecutableWorkOrder(order, activeOrder.getTenantId());
         requireFrozenActiveOrderProcess(activeOrder, routeProcessId, processId);
         sequenceGuard.requireAllowed(activeOrder, routeProcessId);
     }
 
     private void assertActiveOrderOpenForProduction(MesProcessPoolActiveOrderDO activeOrder) {
-        if (!"ACTIVE".equals(activeOrder.getBusinessStatus())) {
-            throw exception(PRO_FRONTLINE_SUBMIT_CONTEXT_REQUIRED,
-                    "activeOrder.businessStatus=" + activeOrder.getBusinessStatus());
-        }
+        MesFrontlineExecutionStateGuard.requireOpenActiveOrder(activeOrder);
         if (releaseStateService.isReleaseApplicationLockedForUpdate(activeOrder.getId())) {
-            throw exception(PRO_FRONTLINE_SUBMIT_CONTEXT_REQUIRED,
-                    "activeOrder.releaseApplicationLocked=" + activeOrder.getId());
+            throw exception(PRO_FRONTLINE_EXECUTION_STATE_BLOCKED,
+                    "放行申请已锁定，不能继续报工或检验");
         }
     }
 

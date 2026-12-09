@@ -47,6 +47,9 @@ public class MesEdhrVoidedOrderHistoryService {
         if (StrUtil.isNotBlank(request.getWorkOrderCode())) query.apply("r.work_order_code LIKE {0}", "%" + request.getWorkOrderCode().trim() + "%");
         if (StrUtil.isNotBlank(request.getBatchCode())) query.apply("r.batch_code LIKE {0}", "%" + request.getBatchCode().trim() + "%");
         if (StrUtil.isNotBlank(request.getProductName())) query.apply("i.name LIKE {0}", "%" + request.getProductName().trim() + "%");
+        if (StrUtil.isNotBlank(request.getMaterialSpecification())) query.apply("LOCATE({0},w.material_specification)>0", request.getMaterialSpecification().trim());
+        if (request.getOrderQuantity() != null) query.apply("w.quantity={0}", request.getOrderQuantity());
+        if (StrUtil.isNotBlank(request.getExactBatchCode())) query.apply("r.batch_code={0}", request.getExactBatchCode().trim());
         // These orders were voided before release; a release-time condition cannot match them.
         if (Boolean.TRUE.equals(request.getReleasedOnly()) || request.getReleaseApprovedTime() != null && request.getReleaseApprovedTime().length > 0)
             query.apply("1=0");

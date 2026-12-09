@@ -72,6 +72,50 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
         }
     }
 
+    @Test
+    void pqcPageKeepsGroupRepresentativeAndFiltersBeforePagination() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            event(db, 1, 101, "g"); event(db, 1, 102, "g");
+            event(db, 1, 103, null); event(db, 1, 104, null); event(db, 2, 105, null);
+            try (var st = db.createStatement()) {
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET process_id=10,server_submit_time='2026-10-02 10:00:00'");
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET process_id=20 WHERE id=104");
+            }
+            var params = request(null, 1, 1);
+            var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
+            req.setProcessIds(Set.of(10L));
+            assertEquals(2, productionCount(db, params));
+            assertEquals(List.of("103:0:原始记录暂无修改"), productionPageRows(db, params));
+            req.setPageNo(2);
+            assertEquals(List.of("102:0:原始记录暂无修改"), productionPageRows(db, params));
+            req.setPageNo(3);
+            assertEquals(List.of(), productionPageRows(db, params));
+        }
+    }
+    @Test
+    void pqcDynamicTaskFiltersBindTaskJoinBeforeCountAndPagination() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            event(db, 1, 101, null); event(db, 1, 102, null);
+            try (var st = db.createStatement()) {
+                st.executeUpdate("INSERT INTO mes_pqc_inspection_task(id,tenant_id,inspection_type,round_no) VALUES(201,1,'FIRST',2),(202,1,'PATROL',3)");
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET feedback_source_type='MES_PQC_INSPECTION_TASK',pqc_task_id=id+100");
+            }
+            var params = new java.util.HashMap<String, Object>(request(null, 1, 20));
+            var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
+            req.setListFilters("[{\"key\":\"inspectionType\",\"operator\":\"eq\",\"value\":\"FIRST\"},{\"key\":\"roundNo\",\"operator\":\"eq\",\"value\":\"2\"}]");
+            params.put("ew", cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.wrapper(req,
+                    cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesSubmissionListFilters.FIELDS));
+            for (String statement : List.of("selectTimelineCount", "selectTimelinePage")) {
+                var sql = configuration().getMappedStatement(NAMESPACE + "." + statement).getBoundSql(params);
+                String rendered = tenantSql(sql);
+                org.junit.jupiter.api.Assertions.assertTrue(rendered.contains("JOIN mes_pqc_inspection_task pqc_task"));
+                org.junit.jupiter.api.Assertions.assertTrue(rendered.contains("pqc_task.inspection_type"));
+                org.junit.jupiter.api.Assertions.assertTrue(rendered.contains("pqc_task.round_no"));
+            }
+        }
+    }
     private static List<String> productionPageRows(Connection db, Map<String, Object> params) throws Exception {
         BoundSql sql = configuration().getMappedStatement(NAMESPACE + ".selectTimelinePage").getBoundSql(params);
         // Exercise the same tenant SQL rewriting used by the application, including the CTE.
@@ -84,6 +128,68 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
                         + ":" + rows.getString("modificationHistorySummary"));
             }
             return result;
+        }
+    }
+
+    @Test
+    void orderReviewFlagUsesOnlyPendingReviewsOfTheSameTenantAndWorkOrder() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            event(db, 1, 101, null);
+            try (var st = db.createStatement()) {
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET event_type='PRODUCTION_SUBMIT',work_order_id=10");
+                st.executeUpdate("INSERT INTO mes_pro_edhr_nonconformance_review VALUES(2,10,0,'pending_review'),(1,11,0,'pending_review'),(1,10,1,'pending_review'),(1,10,0,'closed')");
+            }
+            assertOrderReviewPending(db, false);
+            try (var st = db.createStatement()) {
+                st.executeUpdate("INSERT INTO mes_pro_edhr_nonconformance_review VALUES(1,10,0,'pending_review')");
+            }
+            assertOrderReviewPending(db, true);
+            try (var st = db.createStatement()) {
+                st.executeUpdate("UPDATE mes_pro_edhr_nonconformance_review SET review_status='closed' WHERE tenant_id=1 AND work_order_id=10 AND deleted=0");
+            }
+            assertOrderReviewPending(db, false);
+        }
+    }
+
+    private static void assertOrderReviewPending(Connection db, boolean expected) throws Exception {
+        var params = productionRequest(null);
+        var sql = configuration().getMappedStatement(NAMESPACE + ".selectTimelinePage").getBoundSql(params);
+        try (var st = db.prepareStatement(tenantSql(sql))) {
+            bind(st, sql, params);
+            try (var rows = st.executeQuery()) {
+                org.junit.jupiter.api.Assertions.assertTrue(rows.next());
+                assertEquals(expected, rows.getBoolean("nonconformanceReviewPending"));
+                org.junit.jupiter.api.Assertions.assertFalse(rows.next());
+            }
+        }
+    }
+
+    @Test
+    void productionPageReflectsOrderFreezeAndUnfreezeWithoutAReview() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            event(db, 1, 101, null);
+            try (var st = db.createStatement()) {
+                st.executeUpdate("UPDATE mes_pro_process_pool_event SET event_type='PRODUCTION_SUBMIT',work_order_id=10");
+                st.executeUpdate("INSERT INTO mes_pro_work_order(id,tenant_id,temporary_frozen) VALUES(10,1,TRUE),(10,2,FALSE)");
+            }
+            for (boolean frozen : List.of(true, false)) {
+                try (var st = db.createStatement()) {
+                    st.executeUpdate("UPDATE mes_pro_work_order SET temporary_frozen=" + frozen + " WHERE id=10 AND tenant_id=1");
+                }
+                var params = productionRequest(null);
+                var sql = configuration().getMappedStatement(NAMESPACE + ".selectTimelinePage").getBoundSql(params);
+                try (var st = db.prepareStatement(tenantSql(sql))) {
+                    bind(st, sql, params);
+                    try (var rows = st.executeQuery()) {
+                        org.junit.jupiter.api.Assertions.assertTrue(rows.next());
+                        assertEquals(frozen, rows.getBoolean("temporaryFrozen"));
+                        org.junit.jupiter.api.Assertions.assertFalse(rows.getBoolean("nonconformanceReviewPending"));
+                        org.junit.jupiter.api.Assertions.assertFalse(rows.next());
+                    }
+                }
+            }
         }
     }
 
@@ -135,8 +241,63 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
                 }).parserSingle(sql.getSql(), null);
     }
 
+    @Test
+    void productionQuantitiesUseWholeOrderProcessCurrentAllocations() throws Exception {
+        try (Connection db = database()) {
+            try (var st = db.createStatement()) {
+                st.execute("ALTER TABLE mes_pro_process_pool_event ADD process_id BIGINT");
+                st.execute("ALTER TABLE mes_pro_work_order ADD quantity DECIMAL(18,2)");
+                st.execute("CREATE TABLE mes_pro_process_pool_report_allocation(tenant_id BIGINT,event_id BIGINT,work_order_id BIGINT,process_id BIGINT,allocated_quantity DECIMAL(18,2),lifecycle_status VARCHAR(40),deleted INT DEFAULT 0)");
+                st.executeUpdate("INSERT INTO mes_pro_work_order(id,tenant_id,quantity,deleted) VALUES(20,1,500,0),(21,1,800,0),(22,1,900,1),(23,2,900,0)");
+                st.executeUpdate("INSERT INTO mes_pro_process_pool_event(id,tenant_id,event_type,work_order_id,process_id,deleted) VALUES(101,1,'PRODUCTION_SUBMIT',20,40,0),(102,1,'PRODUCTION_SUBMIT',20,40,0),(103,1,'PRODUCTION_SUBMIT',21,40,0),(104,1,'PRODUCTION_SUBMIT',22,40,0),(105,1,'PRODUCTION_SUBMIT',23,40,0),(106,1,'PRODUCTION_SUBMIT',20,NULL,0),(107,2,'PRODUCTION_SUBMIT',20,40,0),(108,1,'PQC_INSPECTION',20,40,0),(109,1,'PRODUCTION_SUBMIT',20,40,1)");
+                // Only event 101 is requested. Event 102's allocation must still contribute.
+                st.executeUpdate("INSERT INTO mes_pro_process_pool_report_allocation(tenant_id,event_id,work_order_id,process_id,allocated_quantity,lifecycle_status,deleted) VALUES(1,101,20,40,60.25,'CURRENT',0),(1,102,20,40,50.5,'CURRENT',0),(1,101,20,41,900,'CURRENT',0),(1,101,24,40,900,'CURRENT',0),(1,101,20,40,900,'SUPERSEDED',0),(1,101,20,40,900,'CURRENT',1),(2,101,20,40,900,'CURRENT',0)");
+            }
+            var params = Map.<String, Object>of("eventIds", List.of(101L, 103L, 104L, 105L, 106L, 107L, 108L, 109L));
+            var sql = configuration().getMappedStatement(NAMESPACE + ".selectProductionOrderQuantitiesByEventIds").getBoundSql(params);
+            try (var st = db.prepareStatement(tenantSql(sql))) {
+                bind(st, sql, params);
+                var quantities = new java.util.HashMap<Long, java.math.BigDecimal>();
+                var totals = new java.util.HashMap<Long, java.math.BigDecimal>();
+                try (var rows = st.executeQuery()) {
+                    while (rows.next()) {
+                        quantities.put(rows.getLong("id"), rows.getBigDecimal("processReportedQuantity"));
+                        totals.put(rows.getLong("id"), rows.getBigDecimal("workOrderQuantity"));
+                    }
+                }
+                assertEquals(Set.of(101L, 103L, 104L, 105L, 106L), quantities.keySet());
+                assertEquals(0, new java.math.BigDecimal("110.75").compareTo(quantities.get(101L)));
+                assertEquals(0, new java.math.BigDecimal("500").compareTo(totals.get(101L)));
+                assertEquals(0, java.math.BigDecimal.ZERO.compareTo(quantities.get(103L)));
+                assertEquals(0, new java.math.BigDecimal("800").compareTo(totals.get(103L)));
+                // Missing/deleted/cross-tenant orders and unknown processes must remain unknown.
+                for (Long id : List.of(104L, 105L, 106L)) {
+                    org.junit.jupiter.api.Assertions.assertNull(quantities.get(id));
+                }
+                org.junit.jupiter.api.Assertions.assertNull(totals.get(104L));
+                org.junit.jupiter.api.Assertions.assertNull(totals.get(105L));
+            }
+            var fields = cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesSubmissionListFilters.FIELDS;
+            try (var st = db.prepareStatement("SELECT pool_event.id FROM mes_pro_process_pool_event pool_event "
+                    + "LEFT JOIN mes_pro_work_order work_order ON work_order.id=pool_event.work_order_id "
+                    + "AND work_order.tenant_id=pool_event.tenant_id AND work_order.deleted=0 "
+                    + "WHERE pool_event.tenant_id=1 AND pool_event.deleted=0 AND pool_event.event_type='PRODUCTION_SUBMIT' "
+                    + "AND (" + fields.get("processReportedQuantity").expression() + ")>=? "
+                    + "AND " + fields.get("workOrderQuantity").expression() + "=? ORDER BY pool_event.id")) {
+                st.setBigDecimal(1, new java.math.BigDecimal("110.75"));
+                st.setBigDecimal(2, new java.math.BigDecimal("500"));
+                var ids = new ArrayList<Long>();
+                try (var rows = st.executeQuery()) {
+                    while (rows.next()) ids.add(rows.getLong(1));
+                }
+                assertEquals(List.of(101L, 102L), ids);
+            }
+        }
+    }
+
     private static void productionPageSchema(Connection db) throws Exception {
         try (var st = db.createStatement()) {
+            st.execute("CREATE TABLE mes_pro_edhr_nonconformance_review(tenant_id BIGINT,work_order_id BIGINT,deleted INT DEFAULT 0,review_status VARCHAR(40))");
             for (String column : List.of("server_submit_time TIMESTAMP", "process_id BIGINT", "device_id BIGINT",
                     "template_type VARCHAR(40)", "pool_id BIGINT", "device_account_id BIGINT", "workstation_id BIGINT",
                     "route_id BIGINT", "qa_process_id BIGINT", "pqc_task_id BIGINT", "feedback_source_type VARCHAR(40)",
@@ -144,7 +305,7 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
                     "report_allocated_quantity DECIMAL", "report_unallocated_quantity DECIMAL", "report_release_status VARCHAR(40)")) {
                 st.execute("ALTER TABLE mes_pro_process_pool_event ADD " + column);
             }
-            for (String column : List.of("code VARCHAR(40)", "name VARCHAR(40)", "product_id BIGINT", "batch_code VARCHAR(40)")) {
+            for (String column : List.of("code VARCHAR(40)", "name VARCHAR(40)", "product_id BIGINT", "batch_code VARCHAR(40)", "temporary_frozen BOOLEAN")) {
                 st.execute("ALTER TABLE mes_pro_work_order ADD " + column);
             }
             for (String table : List.of("mes_md_item", "mes_pro_process", "mes_md_workstation")) {
@@ -201,7 +362,7 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             review(db, 1, 301, 101, "REJECTED");
             review(db, 1, 304, 104, "REJECTED");
             review(db, 2, 401, 201, "REJECTED");
-            var params = request(null, 1, 20);
+            var params = new java.util.HashMap<String, Object>(request(null, 1, 20));
             var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
             req.setEventIds(Set.of(102L, 103L));
             // The excluded rejected member still determines the group representative;
@@ -230,7 +391,7 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
                 st.executeUpdate("INSERT INTO mes_pro_process_pool_active_order_release_application(tenant_id,active_order_id,release_transaction_id) VALUES(1,12,22)");
                 st.executeUpdate("INSERT INTO mes_pro_edhr_release_transaction(id,tenant_id,release_status) VALUES(22,1,'RELEASED')");
             }
-            var params = request(null, 1, 20);
+            var params = new java.util.HashMap<String, Object>(request(null, 1, 20));
             var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
             req.setEventIds(Set.of(101L, 102L, 103L));
             req.setPqcFormView("CURRENT");

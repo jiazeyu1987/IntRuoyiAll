@@ -25,7 +25,7 @@ public class BusinessFileAccessService {
             String providerId = resolveProviderId(provider, request);
             Optional<BusinessFileAccessReference> reference;
             try {
-                reference = provider.resolve(request.fileId());
+                reference = provider.resolve(request);
             } catch (RuntimeException ex) {
                 throw denied(request, providerId, "provider resolution failed", ex);
             }

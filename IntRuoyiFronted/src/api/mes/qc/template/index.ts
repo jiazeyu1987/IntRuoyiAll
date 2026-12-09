@@ -438,6 +438,7 @@ export interface PqcItemEquipmentConfigSaveReqVO {
 }
 
 export interface PqcItemEquipmentBatchConfigSaveReqVO extends PqcItemEquipmentConfigSaveReqVO {
+  regulationVersionId?: number | string
   dccProjectCodeId: number | string
   itemCodes: string[]
 }
@@ -704,11 +705,12 @@ export const QcTemplateApi = {
   // 查询当前 QA 项目同名检验项目对应的全部设备配置
   getPqcItemEquipmentConfigBatch: async (
     dccProjectCodeId: number | string,
-    itemCodes: string[]
+    itemCodes: string[],
+    regulationVersionId?: number | string
   ): Promise<PqcItemEquipmentConfigVO> => {
     return await request.get({
       url: '/mes/pqc/item-equipment/config/batch',
-      params: { dccProjectCodeId, itemCodes: itemCodes.join(',') }
+      params: { dccProjectCodeId, regulationVersionId, itemCodes: itemCodes.join(',') }
     })
   },
 

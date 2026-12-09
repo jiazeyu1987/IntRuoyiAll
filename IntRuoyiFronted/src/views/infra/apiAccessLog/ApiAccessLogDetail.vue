@@ -38,7 +38,7 @@
       <el-descriptions-item label="操作结果">
         <div v-if="detailData.resultCode === 0">正常</div>
         <div v-else-if="detailData.resultCode > 0">
-          失败 | {{ detailData.resultCode }} | {{ detailData.resultMsg }}
+          失败（错误编号：{{ detailData.resultCode }}）：{{ toChineseErrorMessage(detailData.resultMsg || detailData.resultCode, detailData.resultCode) }}
         </div>
       </el-descriptions-item>
       <el-descriptions-item label="操作模块">
@@ -56,6 +56,7 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 import { DICT_TYPE } from '@/utils/dict'
 import { formatDate } from '@/utils/formatTime'
 import * as ApiAccessLog from '@/api/infra/apiAccessLog'

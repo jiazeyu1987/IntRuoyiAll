@@ -171,7 +171,7 @@ class MesFrontlinePqcTaskOverlayTest {
                                                                              String shiftCode, int roundNo) {
         return new MesFrontlinePqcTaskOverlay.ExpectedTaskIdentity(ACTIVE_ORDER_ID, routeProcessId, processId,
                 REGULATION_VERSION_ID, qaProcessId, itemCode(inspectionType), inspectionRuleKey, inspectionType,
-                businessDate, shiftCode, roundNo, true, 5, List.of());
+                businessDate, shiftCode, roundNo, true, 5, List.of(), 1);
     }
 
     private static MesPqcInspectionTaskDO task(long id, long activeOrderId, long regulationVersionId,

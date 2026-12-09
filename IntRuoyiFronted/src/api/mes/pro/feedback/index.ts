@@ -258,6 +258,7 @@ export interface FrontlineDeviceRouteProcessVO {
   workstationCode?: string
   workstationName?: string
   submittedQuantity: number
+  totalLossQuantity: number
   outputSubmittedQuantities: Record<string, number>
   targetQuantity?: number
   lossCoefficient?: number
@@ -326,6 +327,7 @@ export interface FrontlinePqcReviewHistoryVO {
 }
 
 export interface FrontlinePqcTaskOptionVO {
+  inspectionGroupNo: number
   pqcTaskId: number
   routeProcessId?: number | null
   processId?: number | null
@@ -1353,6 +1355,10 @@ export const ProFeedbackApi = {
       ignoreErrorMessage: true
     })
   },
+  createFrontlinePqcInspectionGroup: (activeOrderId: number) =>
+    request.post<number>({ url: '/mes/pro/feedback/frontline/device-account/pqc/inspection-group', params: { activeOrderId }, ignoreErrorMessage: true }),
+  deleteFrontlinePqcInspectionGroup: (data: { activeOrderId: number; inspectionGroupNo: number }) =>
+    request.post<boolean>({ url: '/mes/pro/feedback/frontline/device-account/pqc/inspection-group/delete', data, ignoreErrorMessage: true }),
   createDailyFirstInspection: (taskId: number) =>
     request.post<boolean>({ url: '/mes/pro/feedback/frontline/device-account/pqc/daily-first', params: { taskId }, ignoreErrorMessage: true }),
   previewInspectionSampling: (taskId: number, total: number) =>

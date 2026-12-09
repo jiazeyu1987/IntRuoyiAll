@@ -61,6 +61,8 @@ module.exports = function loadFixedVersionPreview() {
   const common = {
     exports: {},
     require: (dep) => {
+    if (dep === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')()
+
       if (dep.endsWith('/workflow')) return workflow.exports
       if (dep.endsWith('/bodyReadContext')) return body.exports
       if (dep === 'axios') return { __esModule: true, default: workflow.axios }
@@ -71,7 +73,10 @@ module.exports = function loadFixedVersionPreview() {
     }
   }
   vm.runInNewContext(compile(read('src/api/common/filePreview.ts')), common)
-  const view = { exports: {}, URLSearchParams }
+  const view = { exports: {}, URLSearchParams, require: dep => {
+    if (dep === '@/utils/errorMessage') return require('../helpers/load-chinese-errors.cjs')()
+    throw Error(dep)
+  } }
   vm.runInNewContext(compile(read('src/views/dcc/controlled-file/view/presentation.ts')), view)
   return { body: body.exports, common: common.exports, view: view.exports, calls }
 }

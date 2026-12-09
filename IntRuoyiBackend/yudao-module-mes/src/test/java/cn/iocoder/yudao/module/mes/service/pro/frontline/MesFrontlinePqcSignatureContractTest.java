@@ -166,8 +166,19 @@ class MesFrontlinePqcSignatureContractTest extends BaseDbUnitTest {
         long pqcTaskId = 9101L;
         LocalDateTime submitTime = LocalDateTime.of(2026, 8, 19, 15, 30);
         MesProcessPoolActiveOrderDO activeOrder = activeOrder(ACTIVE_ORDER_ID, WORK_ORDER_ID, submitTime);
-        when(pqcTaskMapper.selectByIdForUpdate(pqcTaskId)).thenReturn(
-                pendingTask(pqcTaskId, "FIRST", "FIRST", "FIRST"));
+        var pendingInspection = pendingTask(pqcTaskId, "FIRST", "FIRST", "FIRST");
+        when(pqcTaskMapper.selectByIdForUpdate(pqcTaskId)).thenReturn(pendingInspection);
+        when(pqcTaskMapper.updateById(any(MesPqcInspectionTaskDO.class))).thenAnswer(call -> {
+            MesPqcInspectionTaskDO saved = call.getArgument(0);
+            assertEquals(pqcTaskId, saved.getId());
+            assertEquals(pendingInspection.getInspectionSamplingPlanJson(), saved.getInspectionSamplingPlanJson());
+            assertEquals(pendingInspection.getInspectionItemPlanJson(), saved.getInspectionItemPlanJson());
+            assertEquals(pendingInspection.getPlannedInspectionQuantity(), saved.getPlannedInspectionQuantity());
+            // FIRST fixed-plan inspection has no total-based sampling evidence.
+            assertEquals(Map.of(), cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.requireSampling(saved.setInspectionType("FIRST")));
+            org.junit.jupiter.api.Assertions.assertNotNull(saved.getInspectionItemPlanJson());
+            return 1;
+        });
         when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder);
         when(processSnapshotMapper.selectByActiveOrderAndProcess(ACTIVE_ORDER_ID, 30001L, 40001L))
                 .thenReturn(processSnapshot(30001L, 40001L));
@@ -208,6 +219,7 @@ class MesFrontlinePqcSignatureContractTest extends BaseDbUnitTest {
         try {
             var resp = new org.springframework.transaction.support.TransactionTemplate(transactionManager)
                     .execute(status -> controller.submitPqcInspection(req).getData());
+            verify(pqcTaskMapper).updateById(any(MesPqcInspectionTaskDO.class));
             var event = persistedEvents.selectById(resp.getPqcEventId());
             assertEquals(loginUserId, event.getDeviceAccountId());
             assertNull(event.getDeviceId());

@@ -25,6 +25,10 @@
       </template>
     </el-alert>
     <template v-else-if="detail">
+      <el-alert v-if="detail.reworkSource" type="info" :closable="false" show-icon
+        :title="`当前为返工周期；原活跃订单 ${detail.reworkSource.sourceActiveOrderId}，不合格评审 ${detail.reworkSource.reviewCode}`" />
+      <el-alert v-else-if="detail.activeOrderStatus?.status === 'NONCONFORMANCE_REWORK'" type="warning" :closable="false"
+        title="当前为已转返工的原周期记录，请在返工活跃订单中查看后续执行记录。" />
       <div
         class="team-leader-workbench__active-order-detail-summary"
         :class="{
@@ -305,9 +309,29 @@
           label="生产表单"
           name="productionSubmissions"
         >
+          <section class="mb-12px" data-formal-production-loss-summary>
+            <h4>正式生产损耗</h4>
+            <p>{{ formalLossDisplay.message }}</p>
+            <p>正式损耗数量：{{ formalLossDisplay.quantity }}</p>
+            <p>补料仅作为关联证据，不计入正式损耗；正式损耗不等同于不可回收报废。</p>
+            <p v-for="(blocker, index) in formalLossDisplay.blockers" :key="index">{{ blocker.reason }}<span v-if="blocker.suggestion">；{{ blocker.suggestion }}</span></p>
+            <el-table :data="formalLossDisplay.sources" border empty-text="暂无可核验的正式损耗来源">
+              <el-table-column prop="routeProcessId" label="工艺工序标识" />
+              <el-table-column prop="eventId" label="生产事件" />
+              <el-table-column prop="feedbackId" label="报工记录" />
+              <el-table-column prop="reviewId" label="批准记录" />
+              <el-table-column prop="lossQuantity" label="正式损耗数量" />
+              <el-table-column label="损耗原因明细" min-width="220">
+                <template #default="{ row }">
+                  <div v-for="(reason, index) in row.lossDetails" :key="index">{{ reason.reasonName }}（{{ reason.reasonCode }}）：{{ reason.quantity }}</div>
+                </template>
+              </el-table-column>
+            </el-table>
+          </section>
           <el-collapse class="mb-12px" data-active-order-loss-details>
             <el-collapse-item title="工序损耗明细与汇总" name="lossReasons">
-              <h4>按工序、损耗原因汇总</h4>
+              <h4>按工序、损耗原因汇总提交记录</h4>
+              <p>以下为生产提交记录，包含待批准或退回记录，不作为正式损耗合计。正式损耗以当前生效且已批准的生产记录为准，补料数量单独记录。</p>
               <el-table :data="lossReasonSummary" border empty-text="暂无损耗记录">
                 <el-table-column prop="processName" label="工序" min-width="150" />
                 <el-table-column prop="reasonCode" label="损耗原因编码" width="170" />
@@ -433,8 +457,8 @@
                       <th>输出物料编码</th>
                       <th>输出物料名称</th>
                       <th>规格型号</th>
-                      <th>原始生产数量</th>
-                      <th>原始损耗数量</th>
+                      <th>提交生产数量</th>
+                      <th>提交损耗数量</th>
                       <th>总数量</th>
                       <th>清场确认</th>
                       <th>物料确认</th>
@@ -449,12 +473,12 @@
                       :key="row.key"
                     >
                       <tr data-active-order-production-record-main-row>
-                        <td>{{ formatDateTime(row.submittedAt) }}</td>
+                        <td>{{ formatDateTime(row.submittedAt) }}<small class="block">{{ formatProductionRecordReviewStatus(row.reviewStatus) }}</small></td>
                         <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index"><MaterialCodeLink :code="material.materialCode" empty-text="未记录" /></div></template><span v-else>未记录</span></td>
                         <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialName || '未记录' }}</div></template><span v-else>未记录</span></td>
                         <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialSpecification || '未记录' }}</div></template><span v-else>未记录</span></td>
-                        <td>{{ formatTraceQuantity(row.outputQuantity) }}<small v-if="row.currentOutputQuantity != null && Number(row.currentOutputQuantity) !== Number(row.originalOutputQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalOutputQuantity) }}</small></td>
-                        <td>{{ formatTraceQuantity(row.lossQuantity) }}<small v-if="row.currentLossQuantity != null && Number(row.currentLossQuantity) !== Number(row.originalLossQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalLossQuantity) }}</small></td>
+                        <td>{{ formatTraceQuantity(row.outputQuantity) }}<small class="block">首次值请查补正历史</small></td>
+                        <td>{{ formatTraceQuantity(row.lossQuantity) }}<small class="block">首次值请查补正历史</small></td>
                         <td>{{ formatTraceQuantity(row.totalQuantity) }}</td>
                         <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'workplace') }}</td>
                         <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'material') }}</td>
@@ -573,14 +597,16 @@
                 </table>
                 <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录" />
                 <div class="team-leader-workbench__production-record-totals">
+                  <span>已批准生产数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).approvedOutputQuantity) }}</span>
+                  <span>已批准提交损耗合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).approvedLossQuantity) }}</span>
                   <span>
-                    当前生产数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).outputQuantity) }}
+                    提交生产数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).outputQuantity) }}
                   </span>
                   <span>
-                    当前损耗数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).lossQuantity) }}
+                    全部提交损耗合计（含未批准）：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).lossQuantity) }}
                   </span>
                   <strong>
-                    原始总数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).totalQuantity) }}
+                    提交总数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).totalQuantity) }}
                   </strong>
                 </div>
               </section>
@@ -682,7 +708,7 @@
                           </strong>
                         </div>
                         <div>
-                          <span>复核人</span>
+                          <span>复核人 · {{ resolvePqcReviewStatusText(submission) }}</span>
                           <strong>
                             <template
                               v-for="signature in submission.reviewerSignatures ?? []"
@@ -768,15 +794,15 @@
                 <strong>{{ activeOrderProductSpecificationText }}</strong>
               </div>
               <div>
-                <span>检验数量</span>
+                <span>累计提交检验数量（含待审）</span>
                 <strong>{{ pqcInspectionRecordSummary.inspectionQuantityText }}</strong>
               </div>
               <div>
-                <span>PQC提交</span>
-                <strong>{{ pqcInspectionRecordSummary.submissionCount }} 次</strong>
+                <span>累计PQC提交（含待审）</span>
+                <strong>{{ pqcInspectionRecordSummary.submissionCount }} 次（待审 {{ pqcInspectionRecordSummary.pendingCount }} 次）</strong>
               </div>
               <div>
-                <span>检验项目</span>
+                <span>已批准检验项目</span>
                 <strong>{{ pqcInspectionRecordSummary.itemCount }} 项</strong>
               </div>
               <div>
@@ -881,7 +907,7 @@
                   <td class="team-leader-workbench__pqc-inspection-record-center-cell">
                     {{ row.inspectionQuantityText }}
                   </td>
-                  <td data-pqc-inspection-record-result-cell>{{ row.resultText }}</td>
+                  <td data-pqc-inspection-record-result-cell><details><summary>{{ row.sampleSummaryText }}</summary>{{ row.resultText }}</details></td>
                   <td
                     v-if="row.isEquipmentFirstRow"
                     :rowspan="row.equipmentRowSpan"
@@ -1407,7 +1433,7 @@
             <el-empty
               v-if="
                 (auditScopeTypeValue !== 'BATCH' || detail?.activeOrderStatus?.status !== 'NOT_APPLIED') &&
-                !dossierFileLoading && !resolveDossierFileCategory(category.key).files.length
+                !dossierFileError && !dossierFileLoading && !resolveDossierFileCategory(category.key).files.length
               "
               :image-size="56"
               description="暂无文件"
@@ -1431,7 +1457,7 @@
         </el-tab-pane>
         <el-tab-pane
           v-if="showSummaryTab && pqcLossReportRows.length > 0"
-          label="生产过程损耗报告单"
+          label="PQC检验损耗记录"
           name="pqcLossReport"
           data-active-order-pqc-loss-report-tab
         >
@@ -1443,7 +1469,7 @@
               <tbody>
                 <tr>
                   <th colspan="8" class="team-leader-workbench__active-order-summary-title">
-                    生产过程损耗报告单
+                    PQC检验损耗记录
                   </th>
                 </tr>
                 <tr>
@@ -1536,7 +1562,7 @@
                   </td>
                 </tr>
                 <tr v-if="!pqcLossReportRows.length">
-                  <td colspan="8">暂无生产过程损耗记录</td>
+                  <td colspan="8">暂无PQC检验损耗记录</td>
                 </tr>
               </tbody>
             </table>
@@ -1594,7 +1620,7 @@
                     :data-active-order-operation-type="fact.operationType"
                   >
                     <td>{{ formatActiveOrderOperationType(fact) }}</td>
-                    <td>{{ fact.actorName }}<div v-if="fact.actorUserId" class="text-xs text-gray-500">用户编号：{{ fact.actorUserId }}</div></td>
+                    <td>{{ fact.actorName }}</td>
                     <td>{{ formatActiveOrderOperationResultStatus(fact.resultStatus) }}</td>
                     <td>{{ formatDateTime(fact.occurredAt) }}</td>
                   </tr>
@@ -1791,8 +1817,8 @@
                 <th>输出物料编码</th>
                 <th>输出物料名称</th>
                 <th>规格型号</th>
-                <th>原始生产数量</th>
-                <th>原始损耗数量</th>
+                <th>提交生产数量</th>
+                <th>提交损耗数量</th>
                 <th>总数量</th>
                 <th>清场确认</th>
                 <th>物料确认</th>
@@ -1807,12 +1833,12 @@
                 :key="row.key"
               >
                 <tr data-active-order-production-record-main-row>
-                  <td>{{ formatDateTime(row.submittedAt) }}</td>
+                  <td>{{ formatDateTime(row.submittedAt) }}<small class="block">{{ formatProductionRecordReviewStatus(row.reviewStatus) }}</small></td>
                   <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index"><MaterialCodeLink :code="material.materialCode" empty-text="未记录" /></div></template><span v-else>未记录</span></td>
                   <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialName || '未记录' }}</div></template><span v-else>未记录</span></td>
                   <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialSpecification || '未记录' }}</div></template><span v-else>未记录</span></td>
-                  <td>{{ formatTraceQuantity(row.outputQuantity) }}<small v-if="row.currentOutputQuantity != null && Number(row.currentOutputQuantity) !== Number(row.originalOutputQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalOutputQuantity) }}</small></td>
-                  <td>{{ formatTraceQuantity(row.lossQuantity) }}<small v-if="row.currentLossQuantity != null && Number(row.currentLossQuantity) !== Number(row.originalLossQuantity)" class="block">已更正 · 原始：{{ formatTraceQuantity(row.originalLossQuantity) }}</small></td>
+                  <td>{{ formatTraceQuantity(row.outputQuantity) }}<small class="block">首次值请查补正历史</small></td>
+                  <td>{{ formatTraceQuantity(row.lossQuantity) }}<small class="block">首次值请查补正历史</small></td>
                   <td>{{ formatTraceQuantity(row.totalQuantity) }}</td>
                   <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'workplace') }}</td>
                   <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'material') }}</td>
@@ -1931,9 +1957,11 @@
           </table>
           <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录" />
           <div class="team-leader-workbench__production-record-totals">
-            <span>当前生产数量合计：{{ formatTraceQuantity(productionRecordTotals.outputQuantity) }}</span>
-            <span>当前损耗数量合计：{{ formatTraceQuantity(productionRecordTotals.lossQuantity) }}</span>
-            <strong>原始总数量合计：{{ formatTraceQuantity(productionRecordTotals.totalQuantity) }}</strong>
+            <span>已批准生产数量合计：{{ formatTraceQuantity(productionRecordTotals.approvedOutputQuantity) }}</span>
+            <span>已批准提交损耗合计：{{ formatTraceQuantity(productionRecordTotals.approvedLossQuantity) }}</span>
+            <span>提交生产数量合计：{{ formatTraceQuantity(productionRecordTotals.outputQuantity) }}</span>
+            <span>全部提交损耗合计（含未批准）：{{ formatTraceQuantity(productionRecordTotals.lossQuantity) }}</span>
+            <strong>提交总数量合计：{{ formatTraceQuantity(productionRecordTotals.totalQuantity) }}</strong>
           </div>
         </section>
       </el-dialog>
@@ -1963,15 +1991,15 @@
               <strong>{{ activeOrderProductSpecificationText }}</strong>
             </div>
             <div>
-              <span>检验数量</span>
+              <span>累计提交检验数量（含待审）</span>
               <strong>{{ pqcInspectionRecordSummary.inspectionQuantityText }}</strong>
             </div>
             <div>
-              <span>PQC提交</span>
+              <span>累计PQC提交（含待审）</span>
               <strong>{{ pqcInspectionRecordSummary.submissionCount }} 次</strong>
             </div>
             <div>
-              <span>检验项目</span>
+              <span>已批准检验项目</span>
               <strong>{{ pqcInspectionRecordSummary.itemCount }} 项</strong>
             </div>
             <div>
@@ -2076,7 +2104,7 @@
                 <td class="team-leader-workbench__pqc-inspection-record-center-cell">
                   {{ row.inspectionQuantityText }}
                 </td>
-                <td data-pqc-inspection-record-result-cell>{{ row.resultText }}</td>
+                <td data-pqc-inspection-record-result-cell><details><summary>{{ row.sampleSummaryText }}</summary>{{ row.resultText }}</details></td>
                 <td
                   v-if="row.isEquipmentFirstRow"
                   :rowspan="row.equipmentRowSpan"
@@ -2198,7 +2226,7 @@
           <el-descriptions-item label="核验范围">{{ signatureVerificationDisplay(signatureEvidenceViewer.state.selected.verification).scope }}</el-descriptions-item>
           <el-descriptions-item label="时间来源">{{ signatureVerificationDisplay(signatureEvidenceViewer.state.selected.verification).timeSource }}</el-descriptions-item>
           <el-descriptions-item label="时间信任">{{ signatureVerificationDisplay(signatureEvidenceViewer.state.selected.verification).timeTrust }}</el-descriptions-item>
-          <el-descriptions-item label="核验原因" :span="2">{{ signatureVerificationDisplay(signatureEvidenceViewer.state.selected.verification).reasons }}</el-descriptions-item>
+          <el-descriptions-item label="核验原因" :span="2">{{ signatureVerificationDisplay(signatureEvidenceViewer.state.selected.verification).reasons }}<details><summary>技术详情</summary>{{ signatureEvidenceViewer.state.selected.verification.reasonCodes.join('；') }}</details></el-descriptions-item>
 
             </el-descriptions>
           </details>
@@ -2210,6 +2238,7 @@
 </template>
 
 <script setup lang="ts">
+import { matchesPqcSourceEvent } from './pqcSourceEvent'
 import { checkPermi } from '@/utils/permission'
 import ProductionBatchCodeLink from '@/components/ProductionBatchCodeLink.vue'
 import WorkOrderCodeLink from '@/components/WorkOrderCodeLink.vue'
@@ -2243,6 +2272,7 @@ import {
 import {
   deleteActiveOrderDossierFile,
   getActiveOrderDossierFiles,
+  getReviewDossierFiles,
   uploadActiveOrderDossierFile
 } from '@/api/mes/pro/processpool/teamLeader'
 import { useUserStore } from '@/store/modules/user'
@@ -2296,10 +2326,12 @@ const props = defineProps<{
   recordScope?: 'DETAIL_RECORD' | 'FORMAL_BATCH_SOURCE_DETAIL'
   productionRouteProcessId?: number | string
   pqcReleaseApplicationId?: number | string
+  dossierReviewId?: number | string
   auditScopeType?: ActiveOrderAuditScope
   auditScopeId?: ActiveOrderAuditIdentity
   signatureScopeType?: ActiveOrderSignatureScope
   signatureScopeId?: ActiveOrderSignatureIdentity
+  focusPqcEventId?: number | string
   initialActiveTab?: string
 }>()
 
@@ -2328,7 +2360,8 @@ const selectedDossierPreviewTitle = ref('')
 type DossierContextIdentity = {
   activeOrderId: number | string
   applicationId?: number | string
-  scope?: 'BATCH'
+  scope?: 'BATCH' | 'NCR_REVIEW'
+  reviewId?: number | string
   batchExecutionId?: number | string
 }
 
@@ -2349,6 +2382,7 @@ const createDossierRequestContext = () => {
     identity?.activeOrderId == null ? null : String(identity.activeOrderId),
     identity?.applicationId == null ? null : String(identity.applicationId),
     identity?.scope ?? null,
+    identity?.reviewId ?? null,
     identity?.batchExecutionId == null ? null : String(identity.batchExecutionId)
   ])
 
@@ -2582,6 +2616,7 @@ interface ActiveOrderMarketReleaseSummary {
 }
 
 const resolveInitialActiveTab = () => {
+  if (props.focusPqcEventId !== undefined) return 'pqcSubmissions'
   const requestedTab = props.initialActiveTab?.trim()
   if (!requestedTab) return ''
   if (['materials', 'productionMaterialLists'].includes(requestedTab) && displayMode.value === 'full') return requestedTab
@@ -2704,7 +2739,7 @@ const formatActiveOrderOperationType = (fact: TeamLeaderActiveOrderOperationFact
     return operationName
   }
   throw new Error(
-    `ACTIVE_ORDER_OPERATION_LABEL_UNMAPPED: ${operationType || operationName || '<empty>'}`
+    `订单操作类型缺少中文名称：${operationType || operationName || '空值'}`
   )
 }
 
@@ -2971,6 +3006,22 @@ const productionMaterialListDocuments = computed<ProductionMaterialListDocument[
   })
 })
 
+const buildFormalLossDisplay = (summary?: TeamLeaderActiveOrderDetailRespVO['formalLossSummary']) => {
+  const blockers = summary?.blockers ?? []
+  if (!summary || !['VERIFIED', 'PENDING', 'FROZEN', 'HISTORICAL_FROZEN'].includes(summary.status)) {
+    return { message: '正式损耗未能核验，请查看核验原因。', quantity: '未能核验', sources: [], blockers }
+  }
+  const message = summary.status === 'HISTORICAL_FROZEN'
+    ? '历史冻结回执：按原签署口径展示，不使用新算法重算。'
+    : summary.status === 'FROZEN'
+      ? '已完工：展示完工时冻结的正式损耗回执。'
+      : summary.status === 'PENDING'
+        ? '当前已批准损耗如下，尚待形成或确认其余正式来源。'
+        : '当前生效且已正式批准的生产损耗。'
+  return { message, quantity: summary.lossQuantity === null || summary.lossQuantity === undefined ? '未记录' : String(summary.lossQuantity), sources: summary.sources, blockers }
+}
+const formalLossDisplay = computed(() => buildFormalLossDisplay(props.detail?.formalLossSummary))
+
 const lossReasonDetails = computed(() => (props.detail?.processes || []).flatMap(process =>
   process.submissions.flatMap(submission => (submission.lossDetails || []).map(reason => ({
     ...reason, processName: process.processName, routeProcessId: process.routeProcessId,
@@ -3079,6 +3130,7 @@ interface ActiveOrderProductionSubmissionRow {
 }
 
 interface ActiveOrderProductionRecordRow extends ActiveOrderProductionSubmissionRow {
+  reviewStatus?: string
   currentOutputQuantity?: number | string | null
   currentLossQuantity?: number | string | null
   originalOutputQuantity?: number | string
@@ -3191,6 +3243,7 @@ const buildProductionRecordRows = (
     }
     rows.push({
       ...toActiveOrderProductionEventSubmissionRow(submission),
+      reviewStatus: submission.reviewStatus,
       currentOutputQuantity: submission.currentOutputQuantity,
       currentLossQuantity: submission.currentLossQuantity,
       originalOutputQuantity: submission.originalOutputQuantity,
@@ -3214,13 +3267,18 @@ const selectedProductionInputMaterials = computed(
   () => selectedProductionRecordProcess.value?.inputMaterials ?? []
 )
 
+const formatProductionRecordReviewStatus = (status?: string) =>
+  (({ APPROVED: '已批准', REJECTED: '已拒绝', PENDING: '待批准', PENDING_REVIEW: '待批准' } as Record<string, string>)[status || ''] || '批准状态未记录')
+
 const buildProductionRecordTotals = (rows: ActiveOrderProductionRecordRow[]) => {
   const sum = (field: keyof Pick<ActiveOrderProductionRecordRow, 'outputQuantity' | 'lossQuantity' | 'totalQuantity'>) =>
     rows.reduce((total, row) => total + (toNumberOrUndefined(row[field]) ?? 0), 0)
   return {
     outputQuantity: sum('outputQuantity'),
     lossQuantity: sum('lossQuantity'),
-    totalQuantity: sum('totalQuantity')
+    totalQuantity: sum('totalQuantity'),
+    approvedOutputQuantity: rows.filter(row => row.reviewStatus === 'APPROVED').reduce((total, row) => total + Number(row.outputQuantity), 0),
+    approvedLossQuantity: rows.filter(row => row.reviewStatus === 'APPROVED').reduce((total, row) => total + Number(row.lossQuantity), 0)
   }
 }
 
@@ -3449,17 +3507,12 @@ const formatActiveOrderPqcItemUniqueSummary = (values: Array<string | number | n
 const formatActiveOrderPqcItemSampleSummary = (
   items: TeamLeaderActiveOrderPqcSubmissionItemDetailRespVO[]
 ) => {
-  const sampleNos = Array.from(
-    new Set(
-      items
-        .map((item) => Number(item.sampleNo))
-        .filter((sampleNo) => Number.isFinite(sampleNo) && sampleNo > 0)
-    )
-  ).sort((left, right) => left - right)
-  if (!sampleNos.length) return `${items.length} 件`
-  const visibleSamples = sampleNos.slice(0, 8).join('、')
-  const suffix = sampleNos.length > 8 ? `…共 ${sampleNos.length} 件` : `共 ${sampleNos.length} 件`
-  return `样本 ${visibleSamples}，${suffix}`
+  const failed = items.filter(item => normalizePqcInspectionJudgement(item) === '不通过')
+  const passed = items.filter(item => normalizePqcInspectionJudgement(item) === '通过')
+  const positions = failed.map(item => item.sampleNo == null ? '样本号未记录' : String(item.sampleNo)).join('、')
+  const unknown = items.length - passed.length - failed.length
+  return `OK ${passed.length} 件 · NG ${failed.length} 件${positions ? `（样本 ${positions}）` : ''}${unknown ? ` · 判定未记录 ${unknown} 件` : ''}`
+
 }
 
 const formatActiveOrderPqcItemResultSummary = (
@@ -3821,6 +3874,7 @@ const pqcInspectionRecordSummary = computed(() => {
   const batchQuantity = formatTraceQuantity(props.detail?.workOrderQuantity)
   return {
     submissionCount: submissions.length,
+    pendingCount: submissions.filter(submission => (submission.reviewStatuses ?? []).includes('PENDING')).length,
     itemCount: pqcInspectionRecordRows.value.length,
     inspectionQuantityText: inspectionQuantities.length
       ? `${inspectionQuantities.reduce((total, value) => total + value, 0)} 件`
@@ -3860,7 +3914,10 @@ const pqcProcessGroups = computed<ActiveOrderDetailPqcProcessGroup[]>(() => {
   const detailResult = props.detail
   if (!detailResult) return []
   const groupsByQaProcessId = new Map<number, ActiveOrderDetailPqcProcessGroup>()
-  for (const submission of detailResult.pqcSubmissions ?? []) {
+  const submissions = detailResult.pqcSubmissions ?? []
+  const focusedSubmissions = props.focusPqcEventId === undefined ? submissions
+    : submissions.filter((submission) => matchesPqcSourceEvent(submission, props.focusPqcEventId!))
+  for (const submission of focusedSubmissions) {
       const qaProcessId = Number(submission.qaProcessId)
       const qaProcessSort = Number(submission.qaProcessSort)
       const qaProcessName = normalizeActiveOrderPqcText(submission.qaProcessName)
@@ -4272,19 +4329,21 @@ const replenishmentMaterials = computed<ActiveOrderDetailReplenishmentMaterialRo
   return Array.from(rowsByKey.values())
 })
 
-const resolvePqcInspectionTypeText = (pqcSubmission: TeamLeaderActiveOrderPqcSubmissionDetailRespVO) => {
-  if (pqcSubmission.inspectionRuleKey === 'PATROL') return `巡检 · 第 ${pqcSubmission.roundNo} 轮`
-  const inspectionType = pqcSubmission.inspectionType
-  if (inspectionType === 'FIRST') return '首检'
-  if (inspectionType === 'FINAL') return '末检'
-  if (inspectionType === 'PATROL') return '巡检'
-  if (inspectionType === 'PROCESS') return '巡检'
-  return inspectionType || '检验'
+const resolvePqcReviewStatusText = (submission: TeamLeaderActiveOrderPqcSubmissionDetailRespVO) => {
+  const labels = (submission.reviewStatuses ?? []).map(status => status === 'APPROVED' ? '已批准' : status === 'REJECTED' ? '已退回' : status === 'PENDING' ? '待复核' : '复核状态未记录')
+  return labels.length ? [...new Set(labels)].join('、') : '复核状态未记录'
+}
+
+const resolvePqcInspectionTypeText = (submission: TeamLeaderActiveOrderPqcSubmissionDetailRespVO) => {
+  const group = submission.inspectionGroupNo == null ? '组号未记录' : `第 ${submission.inspectionGroupNo} 组`
+  const type = submission.inspectionType
+  const label = type === 'FIRST' ? '首检' : type === 'FINAL' ? '末检' : ['PATROL', 'PROCESS'].includes(type || '') ? '巡检' : type || '检验'
+  return `${label} · ${group}${submission.roundNo == null ? '' : ` · 第 ${submission.roundNo} 轮`}`
 }
 
 const buildPqcInspectionTabs = (submissions: TeamLeaderActiveOrderPqcSubmissionDetailRespVO[]) => {
   const labels = [...new Set(submissions.map(resolvePqcInspectionTypeText))]
-  const rank = (label: string) => label === '首检' ? 0 : label.startsWith('巡检') ? 1 : label === '末检' ? 2 : 3
+  const rank = (label: string) => label.startsWith('首检') ? 0 : label.startsWith('巡检') ? 1 : label.startsWith('末检') ? 2 : 3
   return labels.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b, 'zh-CN', { numeric: true }))
     .map(label => ({ label, submissions: submissions.filter(submission => resolvePqcInspectionTypeText(submission) === label) }))
 }
@@ -4331,6 +4390,7 @@ const resolveDossierReadContext = (): {
   const activeOrderId = props.detail?.activeOrderId
   const applicationId = props.pqcReleaseApplicationId
   if (!activeOrderId || props.loading || props.error) return undefined
+  if (props.dossierReviewId) return { identity: { activeOrderId, scope: 'NCR_REVIEW', reviewId: props.dossierReviewId } }
   if (auditScopeTypeValue.value !== 'BATCH') {
     return { identity: { activeOrderId, applicationId } }
   }
@@ -4392,7 +4452,9 @@ const loadDossierFiles = async () => {
   dossierFileLoading.value = true
   dossierFileError.value = ''
   try {
-    const response = readContext.batchQuery
+    const response = props.dossierReviewId
+      ? await getReviewDossierFiles(props.dossierReviewId)
+      : readContext.batchQuery
       ? await getEdhrBatchActiveOrderDossierFiles(readContext.batchQuery)
       : await getActiveOrderDossierFiles({
           activeOrderId: readContext.identity.activeOrderId as number,
@@ -4485,7 +4547,9 @@ const previewDossierFile = (file: ActiveOrderDossierFileItemVO) => {
     ElMessage.error('附件缺少文件编号，无法在线预览。')
     return
   }
-  selectedDossierPreviewSource.value = buildMesActiveOrderDossierFilePreviewSource(file.fileId)
+  selectedDossierPreviewSource.value = props.dossierReviewId
+    ? { type: 'MES_ACTIVE_ORDER_DOSSIER_FILE', fileId: file.fileId, reviewId: props.dossierReviewId }
+    : buildMesActiveOrderDossierFilePreviewSource(file.fileId)
   selectedDossierPreviewTitle.value = file.fileName || '资料文件预览'
   dossierPreviewDialogVisible.value = true
 }
@@ -4613,6 +4677,7 @@ watch(
     props.detail?.activeOrderId,
     props.detail?.activeOrderStatus?.status,
     props.pqcReleaseApplicationId,
+    props.dossierReviewId,
     auditScopeTypeValue.value,
     auditScopeIdValue.value,
     props.loading,

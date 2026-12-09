@@ -17,8 +17,10 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteProductMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteFlowConfigMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesProRouteVersionMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.route.MesRouteDccProjectBindingMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProRouteFlowConfigTypeEnum;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
+import cn.iocoder.yudao.module.mes.service.audit.MesVersionOperateLogService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,6 +35,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -60,6 +64,12 @@ class MesProRouteServiceImplDisplayFieldsTest {
     private MesMdItemService itemService;
     @Mock
     private MesProRouteControlledContentAdapter platformAdapter;
+    @Mock
+    private MesRouteDccProjectBindingMapper routeDccProjectBindingMapper;
+    @Mock
+    private MesVersionOperateLogService versionOperateLogService;
+    @Mock
+    private MesProRouteDeviceIdentitySnapshotService deviceIdentitySnapshots;
 
     @InjectMocks
     private MesProRouteServiceImpl routeService;
@@ -69,6 +79,25 @@ class MesProRouteServiceImplDisplayFieldsTest {
         lenient().when(routeProcessFlowEdgeMapper.selectConfiguredRouteIdsByRouteIds(any())).thenReturn(List.of());
         lenient().when(routeProcessFlowBoundaryEdgeMapper.selectConfiguredRouteIdsByRouteIds(any())).thenReturn(List.of());
         lenient().when(routeProcessMapper.selectRelationConfiguredRouteIdsByRouteIds(any())).thenReturn(List.of());
+    }
+
+    @Test
+    void processChangeReportsBlockedCandidateStateAndPreservesSourceVersionGuard() {
+        when(routeMapper.selectById(9001L)).thenReturn(MesProRouteDO.builder().id(9001L).build());
+        when(routeVersionMapper.selectActiveByRouteId(9001L)).thenReturn(MesProRouteVersionDO.builder().id(2001L).build());
+        MesProRouteVersionDO candidate = MesProRouteVersionDO.builder().id(2002L).sourceRouteVersionId(2001L)
+                .lifecycleStatus("PENDING_APPROVAL").build();
+        when(routeVersionMapper.selectOpenCandidateByRouteId(9001L)).thenReturn(candidate);
+        var ex = org.junit.jupiter.api.Assertions.assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> routeService.maintainRouteVersionAfterProcessChange(9001L));
+        assertEquals(1040271060, ex.getCode());
+        assertEquals("已有候选版本处于不可编辑状态，请先处理该候选版本，routeId=9001，candidateRouteVersionId=2002，status=PENDING_APPROVAL", ex.getMessage());
+        candidate.setLifecycleStatus("DRAFT");
+        candidate.setSourceRouteVersionId(1999L);
+        ex = org.junit.jupiter.api.Assertions.assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> routeService.maintainRouteVersionAfterProcessChange(9001L));
+        assertEquals(1040271032, ex.getCode());
+        assertEquals("工艺路线当前生效版本已变化，routeId=9001，expectedActiveVersionId=1999，actualActiveVersionId=2001", ex.getMessage());
     }
 
     @Test
@@ -129,6 +158,7 @@ class MesProRouteServiceImplDisplayFieldsTest {
         assertEquals("V2", row.getActiveRouteVersionNo());
         assertEquals(Boolean.TRUE, row.getScheduleRouteEnabled());
         assertEquals(Boolean.FALSE, row.getBatchRouteEnabled());
+        verify(routeDccProjectBindingMapper).selectCurrentListByRouteIds(Set.of(1L));
     }
 
     @Test
@@ -232,6 +262,14 @@ class MesProRouteServiceImplDisplayFieldsTest {
         saveReqVO.setOwnerName("李四");
 
         routeService.updateRoute(saveReqVO);
+
+        verify(versionOperateLogService).route(eq("创建"), isNull(), argThat(version ->
+                version != null && Long.valueOf(3L).equals(version.getRouteId())
+                        && Boolean.TRUE.equals(version.getActive())
+                        && "V1".equals(version.getVersionNo())), isNull());
+        verify(deviceIdentitySnapshots).captureCreated(argThat(version ->
+                version != null && Long.valueOf(3L).equals(version.getRouteId())
+                        && "V1".equals(version.getVersionNo())));
 
         verify(routeMapper).updateById(org.mockito.ArgumentMatchers.<MesProRouteDO>argThat(updated ->
                 updated != null

@@ -440,11 +440,16 @@ const persistRouteNameDraft = async () => {
   if (isDraftCandidateVersion.value && current.name !== savedRouteName.value) {
     throw new Error('草稿名称已被修改，请重新进入页面后再保存')
   }
-  await ProRouteApi.saveRouteVersionName({
+  const saved = await ProRouteApi.saveRouteVersionName({
     routeVersionId: candidate.id,
     name,
     expectedRouteSnapshotSha256: current.routeSnapshotSha256
   })
+  routeFlowGraphDesignerRef.value?.acknowledgeRouteNameDraftSave(
+    candidate.id,
+    saved.previousRouteSnapshotSha256,
+    saved.routeSnapshotSha256
+  )
   formData.value.name = name
   savedRouteName.value = name
   if (!isDraftCandidateVersion.value) emit('name-draft-saved', candidate)

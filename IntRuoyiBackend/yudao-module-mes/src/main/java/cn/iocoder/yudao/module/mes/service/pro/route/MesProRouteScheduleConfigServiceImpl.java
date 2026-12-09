@@ -45,7 +45,6 @@ import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import jakarta.annotation.Resource;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
@@ -95,9 +94,6 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
             MesProRouteVersionLifecycleServiceImpl.STATUS_READY_TO_PUBLISH,
             MesProRouteVersionLifecycleServiceImpl.STATUS_REJECTED,
             MesProRouteVersionLifecycleServiceImpl.STATUS_CANCELLED);
-
-    @Value("${mes.schedule.allow-legacy-finite-hourly-write:false}")
-    private boolean allowLegacyFiniteHourlyWrite = false;
 
     @Resource
     private MesProRouteVersionMapper routeVersionMapper;
@@ -150,7 +146,6 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
             reqVO.setCalendarRuleId(resolveCalendarRuleId(reqVO.getCalendarRuleId()));
             validateNightShiftResources(routeProcess, reqVO.getCapacityMode());
         }
-        rejectLegacyFiniteHourlyWriteAfterMigration(reqVO, null);
         routeCandidateConfigService.saveConfigSnapshot(routeVersion.getId(), SCHEDULE_CONFIGS_KEY,
                 buildMergedScheduleConfigSnapshot(reqVO, routeVersion, routeProcess));
         return routeVersion.getId();
@@ -910,45 +905,16 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
     }
 
     private void validateCapacity(MesProRouteScheduleConfigSaveReqVO reqVO) {
-        if (MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(reqVO.getCapacityMode())) {
-            if (!allowLegacyFiniteHourlyWrite) {
-                throw exception(PRO_ROUTE_SCHEDULE_CAPACITY_MODE_INVALID, reqVO.getRouteProcessId());
-            }
-            if (!positive(reqVO.getHourlyCapacity())) {
-                throw exception(PRO_ROUTE_SCHEDULE_MANUAL_CAPACITY_REQUIRED, reqVO.getRouteProcessId());
-            }
-            return;
+        if (!MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode().equals(reqVO.getCapacityMode())) {
+            throw exception(PRO_ROUTE_SCHEDULE_CAPACITY_MODE_INVALID, reqVO.getRouteProcessId());
         }
-        if (MesProScheduleCapacityModeEnum.MANUAL_OVERRIDE.getMode().equals(reqVO.getCapacityMode())) {
-            if (!positive(reqVO.getHourlyCapacity())) {
-                throw exception(PRO_ROUTE_SCHEDULE_MANUAL_CAPACITY_REQUIRED, reqVO.getRouteProcessId());
-            }
-            return;
+        if (!positive(reqVO.getHourlyCapacity())) {
+            throw exception(PRO_ROUTE_SCHEDULE_MANUAL_CAPACITY_REQUIRED, reqVO.getRouteProcessId());
         }
-        if (MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode().equals(reqVO.getCapacityMode())) {
-            return;
-        }
-        if (MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(reqVO.getCapacityMode())) {
-            if (!positive(reqVO.getInfiniteDurationQuantityFactor())
-                    || reqVO.getInfiniteDurationBaseMinutes() == null
-                    || reqVO.getInfiniteDurationBaseMinutes().compareTo(BigDecimal.ZERO) < 0) {
-                throw exception(PRO_ROUTE_SCHEDULE_INFINITE_DURATION_FORMULA_REQUIRED, reqVO.getRouteProcessId());
-            }
-            return;
-        }
-        throw exception(PRO_ROUTE_SCHEDULE_CAPACITY_MODE_INVALID, reqVO.getRouteProcessId());
+        reqVO.setInfiniteDurationQuantityFactor(null);
+        reqVO.setInfiniteDurationBaseMinutes(null);
     }
 
-    private void rejectLegacyFiniteHourlyWriteAfterMigration(MesProRouteScheduleConfigSaveReqVO reqVO,
-                                                            MesProRouteScheduleConfigDO existing) {
-        if (!MesProScheduleCapacityModeEnum.FINITE_HOURLY.getMode().equals(reqVO.getCapacityMode())) {
-            return;
-        }
-        if (allowLegacyFiniteHourlyWrite) {
-            return;
-        }
-        throw exception(PRO_ROUTE_SCHEDULE_CAPACITY_MODE_INVALID, reqVO.getRouteProcessId());
-    }
     private void normalizeConfig(MesProRouteScheduleConfigDO config, MesProRouteScheduleConfigDO existing) {
         if (MesProScheduleCapacityModeEnum.isManualOverrideLike(config.getCapacityMode())) {
             config.setInfiniteDurationQuantityFactor(null);

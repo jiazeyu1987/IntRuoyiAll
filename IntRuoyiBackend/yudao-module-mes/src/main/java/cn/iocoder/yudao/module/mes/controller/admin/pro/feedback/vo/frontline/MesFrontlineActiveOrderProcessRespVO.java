@@ -26,6 +26,8 @@ public class MesFrontlineActiveOrderProcessRespVO {
     private BigDecimal lossCoefficient;
     private BigDecimal targetQuantity;
     private BigDecimal submittedQuantity;
+    @Schema(description = "当前工序关联正式生产事件的累计损耗，每个事件仅计一次")
+    private BigDecimal totalLossQuantity;
     @Schema(description = "按冻结输出零件统计的累计提交量（含待复核），键为物料ID")
     private Map<Long, BigDecimal> outputSubmittedQuantities;
 }

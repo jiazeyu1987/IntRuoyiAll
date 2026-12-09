@@ -143,6 +143,8 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { checkPermi } from '@/utils/permission'
 import { EDHR_EXECUTION_STATUS } from '@/api/mes/pro/edhr/approval'
 import {
@@ -196,8 +198,8 @@ const ARCHIVE_STATUS_LABELS: Record<NonNullable<EdhrTrackingRowVO['archiveStatus
 
 const resolveErrorMessage = (error: unknown, fallback: string) => {
   const message = (error as any)?.response?.data?.msg || (error as any)?.response?.data?.message
-  if (typeof message === 'string' && message.trim()) return message
-  if (error instanceof Error && error.message.trim()) return error.message
+  if (typeof message === 'string' && message.trim()) return toChineseErrorMessage(message)
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
   return fallback
 }
 

@@ -155,6 +155,10 @@ const queryParams = reactive<HistoryFilters & { pageNo: number; pageSize: number
   pageSize: 20,
   workOrderCode: '',
   productName: '',
+  materialSpecification: '',
+  orderQuantity: undefined,
+  exactBatchCode: '',
+  exactMaterialLot: '',
   batchCode: '',
   releaseApprovedTime: undefined,
   tracePerson: '',
@@ -193,6 +197,10 @@ const getBatchList = async () => {
 }
 
 const filterDefinitions: TableQuickFilterDefinition[] = [
+  { key: 'materialSpecification', label: '规格型号', type: 'text', queryParamKey: 'materialSpecification', operators: ['contains'] },
+  { key: 'orderQuantity', label: '订单生产数量', type: 'text', placeholder: '输入订单生产数量', queryParamKey: 'orderQuantity', operators: ['eq'] },
+  { key: 'exactBatchCode', label: '指定生产批号', type: 'text', queryParamKey: 'exactBatchCode', operators: ['eq'] },
+  { key: 'exactMaterialLot', label: '指定来料批号', type: 'text', queryParamKey: 'exactMaterialLot', operators: ['eq'] },
   {
     key: 'workOrderCode',
     label: '工单号',
@@ -258,6 +266,8 @@ const defaultColumns: UserTableColumnDefinition[] = [
   { key: 'batchExecutionCode', label: '批次执行编码', width: 210 },
   { key: 'workOrderCode', label: '工单号', width: 220 },
   { key: 'productName', label: '产品名称', width: 200 },
+  { key: 'materialSpecification', label: '规格型号', width: 180 },
+  { key: 'orderQuantity', label: '订单生产数量', width: 140 },
   { key: 'batchCode', label: '生产批号', width: 210 },
   { key: 'startedAt', label: '开始时间', width: 180 },
   { key: 'pqcReleasedAt', label: 'PQC放行时间', width: 180 },
@@ -288,7 +298,7 @@ const restoreHistoryFilterState = () => {
     return [{
       id: `history-${definition.key}`,
       key: definition.key,
-      operator: definition.type === 'dateRange' ? 'between' as const : 'contains' as const,
+      operator: definition.operators![0],
       value: Array.isArray(value) ? [...value] : value
     }]
   })

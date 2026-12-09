@@ -573,7 +573,19 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 }
             }
         }
+        Map<Long, MesProWorkOrderDO> historyOrders = new LinkedHashMap<>();
+        if (!page.getList().isEmpty()) {
+            for (var order : workOrderMapper.selectBatchIds(page.getList().stream()
+                    .map(MesProEdhrBatchExecutionDO::getWorkOrderId).distinct().toList())) {
+                if (!Objects.equals(order.getTenantId(), TenantContextHolder.getRequiredTenantId())) {
+                    throw new IllegalStateException("历史追溯订单租户不一致");
+                }
+                historyOrders.put(order.getId(), order);
+            }
+        }
         List<EdhrBatchHistoryRowRespVO> rows = page.getList().stream().map(batch -> {
+            var order = historyOrders.get(batch.getWorkOrderId());
+            if (order == null) throw new IllegalStateException("历史追溯订单不存在：" + batch.getWorkOrderId());
             MesProEdhrReleaseTransactionDO release = releases.get(batch.getId());
             var times = historyTimes.get(batch.getId());
             return new EdhrBatchHistoryRowRespVO()
@@ -582,6 +594,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                     .setWorkOrderCode(batch.getWorkOrderCode())
                     .setBatchCode(batch.getBatchCode())
                     .setProductName(batch.getProductName())
+                    .setMaterialSpecification(order.getMaterialSpecification())
+                    .setOrderQuantity(order.getQuantity())
                     .setStatus(batch.getStatus())
                     .setCreateTime(batch.getCreateTime())
                     .setUpdateTime(batch.getUpdateTime())

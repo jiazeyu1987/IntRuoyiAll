@@ -105,7 +105,7 @@ const total = ref(0) // 列表的总页数
 const list = ref<PropertyApi.PropertyValueVO[]>([]) // 列表的数据
 const propertyId = Number(Array.isArray(params.propertyId) ? params.propertyId[0] : params.propertyId)
 if (Number.isNaN(propertyId)) {
-  throw new Error('propertyId is required')
+  throw new Error('缺少商品属性编号')
 }
 
 const queryParams = reactive({

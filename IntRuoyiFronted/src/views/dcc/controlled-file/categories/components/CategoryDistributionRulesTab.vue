@@ -174,6 +174,8 @@
 </template>
 
 <script lang="ts" setup>
+import { toChineseErrorMessage } from '@/utils/errorMessage'
+
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
 import { getSimpleDeptList, type DeptVO } from '@/api/system/dept'
@@ -333,10 +335,10 @@ const formatDepartmentName = (departmentId?: number) =>
 
 const resolveErrorMessage = (error: unknown, messageText: string) => {
   if (error instanceof Error && error.message && error.message !== 'error') {
-    return error.message
+    return toChineseErrorMessage(error.message)
   }
   if (typeof error === 'string' && error && error !== 'error') {
-    return error
+    return toChineseErrorMessage(error)
   }
   return messageText
 }

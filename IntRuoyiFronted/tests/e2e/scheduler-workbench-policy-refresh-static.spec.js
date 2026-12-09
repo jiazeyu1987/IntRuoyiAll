@@ -6,7 +6,7 @@ const repoRoot = path.resolve(__dirname, '..', '..')
 const pageSource = fs.readFileSync(
   path.join(repoRoot, 'src/views/mes/pro/scheduler-workbench/index.vue'),
   'utf8'
-)
+).replace(/\r\n/g, '\n')
 const packageJson = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'))
 
 assert.equal(
@@ -16,22 +16,22 @@ assert.equal(
 )
 
 const savePolicyMatch = pageSource.match(
-  /const savePolicySettings = async \(\) => \{[\s\S]*?\n\}/
+  /const saveSchedulerSettings = async \(\) => \{[\s\S]*?\n\}/
 )
-assert.ok(savePolicyMatch, 'savePolicySettings function must exist')
+assert.ok(savePolicyMatch, 'saveSchedulerSettings function must exist')
 const savePolicySource = savePolicyMatch[0]
 
 assert.ok(
-  savePolicySource.includes('await SchedulerWorkbenchApi.savePolicySettings({ ...policySettingsForm })'),
+  savePolicySource.includes('await SchedulerWorkbenchApi.saveSettings({'),
   'savePolicySettings must continue saving through the formal scheduler workbench policy API'
 )
 assert.ok(
-  savePolicySource.includes('await Promise.all([loadSummary(), loadProcessWipStatistics()])'),
+  savePolicySource.includes('await loadSummary()\n    await loadProcessWipStatistics()'),
   'savePolicySettings must refresh summary and process WIP after saving policy settings'
 )
 assert.ok(
-  savePolicySource.indexOf('await Promise.all([loadSummary(), loadProcessWipStatistics()])') >
-    savePolicySource.indexOf('await SchedulerWorkbenchApi.savePolicySettings({ ...policySettingsForm })'),
+  savePolicySource.indexOf('await loadSummary()\n    await loadProcessWipStatistics()') >
+    savePolicySource.indexOf('await SchedulerWorkbenchApi.saveSettings({'),
   'refresh must happen after policy settings are saved'
 )
 

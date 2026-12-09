@@ -1,0 +1,18 @@
+const fs = require('node:fs')
+const assert = require('node:assert/strict')
+const root = '../IntRuoyiBackend/yudao-module-mes/src/main/resources/mapper/pro/processpool/'
+const timeline = fs.readFileSync(root + 'MesProProcessPoolTimelineReadMapper.xml', 'utf8')
+const detail = fs.readFileSync(root + 'MesProcessPoolActiveOrderDetailReadMapper.xml', 'utf8')
+const identity = timeline.match(/<sql id="ProductionLeaderCorrectionIdentity">([\s\S]*?)<\/sql>/)[1].trim()
+const scoped = timeline.slice(timeline.indexOf('<sql id="ScopedSubmissionReviewRows">'))
+const expected = scoped.slice(scoped.indexOf("CASE WHEN ranked_review.review_status = 'REJECTED'"), scoped.indexOf(' AS review_status,'))
+  .replaceAll('<include refid="ProductionLeaderCorrectionIdentity"/>', identity)
+  .replaceAll('ranked_review.', 'latest_review.').replaceAll('review_event.', 'pool_event.')
+const normalize = value => value.replace(/\s+/g, ' ').trim()
+const actual = [...detail.matchAll(/CASE WHEN latest_review.review_status = 'REJECTED'[\s\S]*?END AS reviewStatus/g)]
+assert.equal(actual.length, 2)
+for (const match of actual) assert.equal(normalize(match[0].replace(/ AS reviewStatus$/, '')), normalize(expected))
+assert.equal((detail.match(/SELECT id, tenant_id, event_id, leader_user_id, leader_type, review_signature_id/g) || []).length, 2)
+assert.equal((detail.match(/review_log.leader_type,/g) || []).length, 2)
+for (const alias of ['ranked_review.', 'review_event.']) assert.ok(!actual.some(match => match[0].includes(alias)))
+console.log('PASS: both detail review projections match Timeline correction, superseded review and handoff facts with complete aliases')

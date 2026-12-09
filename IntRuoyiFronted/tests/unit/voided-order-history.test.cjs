@@ -65,3 +65,24 @@ test('history details route by formal active order ID and remain read only', asy
   const detail = fs.readFileSync(path.join(root, 'BatchExecutionActiveOrderDetailPage.vue'), 'utf8')
   assert.match(detail, /:read-only="isHistoryDetail \|\| marketReleaseReadOnly"/)
 })
+
+test('specification, exact lots and zero order quantity reach both sources and preserve result columns', async () => {
+  const calls = []
+  const h = load('historySources.ts', {
+    getEdhrBatchHistoryPage: async params => {
+      calls.push(params)
+      return { total: 1, list: [{ id: 1, status: 40, materialSpecification: 'A-10', orderQuantity: 0, batchCode: 'LOT-1' }] }
+    },
+    getEdhrVoidedOrderHistoryPage: async params => { calls.push(params); return { total: 0, list: [] } }
+  })
+  const result = await loadHistoryPage(h.buildHistorySources({ materialSpecification: 'A-10', orderQuantity: 0, exactBatchCode: 'LOT-1', exactMaterialLot: 'IN-1' }, () => true), 1, 20)
+  for (const call of calls) {
+    assert.equal(call.materialSpecification, 'A-10')
+    assert.equal(call.orderQuantity, 0)
+    assert.equal(call.exactBatchCode, 'LOT-1')
+    assert.equal(call.exactMaterialLot, 'IN-1')
+  }
+  assert.equal(calls.length, 2)
+  assert.equal(result.list[0].materialSpecification, 'A-10')
+  assert.equal(result.list[0].orderQuantity, 0)
+})

@@ -114,6 +114,10 @@ class MesTeamLeaderReviewSignatureRoundTest {
         audit = mock(GxpAuditService.class);
         var unified = new ElectronicSignatureServiceImpl();
         ReflectionTestUtils.setField(unified, "adminUserApi", credentials);
+        var provider = mock(cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi.class);
+        when(provider.identityDomain()).thenReturn("SYSTEM_USER");
+        when(provider.credentialType(anyLong())).thenReturn("PASSWORD");
+        ReflectionTestUtils.setField(unified, "authenticationProviders", List.of(provider));
         ReflectionTestUtils.setField(unified, "signatureRecordMapper", signatures);
         ReflectionTestUtils.setField(unified, "gxpAuditService", audit);
         ReflectionTestUtils.setField(unified, "subjectAdapters", List.of(new MesBatchRecordSignatureSubjectAdapter()));
@@ -150,6 +154,7 @@ class MesTeamLeaderReviewSignatureRoundTest {
         ReflectionTestUtils.setField(target, "revisionMapper", revisions);
         ReflectionTestUtils.setField(target, "pqcTaskMapper", tasks);
         ReflectionTestUtils.setField(target, "gxpAuditService", audit);
+        ReflectionTestUtils.setField(target, "adminUserApi", credentials);
         ReflectionTestUtils.setField(target, "affectedStateCollector", mock(MesReleaseAffectedStateCollector.class));
         service = (MesTeamLeaderSubmissionReviewService) transactional(target);
         event = event(1001L, 5101L, "{\"outputQuantity\":10}");

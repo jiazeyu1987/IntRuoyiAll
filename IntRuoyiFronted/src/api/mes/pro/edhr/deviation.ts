@@ -232,3 +232,5 @@ export const submitDeviationCorrective = (data: DeviationHandlingVersion & { res
   request.post<DeviationHandlingRespVO>({ url: '/mes/pro/edhr-deviation-handling/corrective-submit', data })
 export const verifyDeviationCorrective = (data: DeviationHandlingVersion & { passed: boolean; comment: string }) =>
   request.post<DeviationHandlingRespVO>({ url: '/mes/pro/edhr-deviation-handling/corrective-verify', data })
+
+export const getStandaloneDeviationEligibility = () => request.get<boolean>({ url: '/mes/pro/edhr-deviation/standalone-eligibility' })
