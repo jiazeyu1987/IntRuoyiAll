@@ -30,6 +30,7 @@ function setup(id) {
     form: vue.reactive({ id, name: '专用测试工艺', processId: 22, reason: '仅测试',
       parameters: [parameter('BOOLEAN')] }),
     editorError: vue.ref(''), saving: vue.ref(false), editorVisible: vue.ref(true),
+    creatingTarget: vue.ref(false),
     impact: vue.ref(), impactError: vue.ref(''), impactVisible: vue.ref(false),
     CraftApi: {
       create: async () => { calls.push('create') },

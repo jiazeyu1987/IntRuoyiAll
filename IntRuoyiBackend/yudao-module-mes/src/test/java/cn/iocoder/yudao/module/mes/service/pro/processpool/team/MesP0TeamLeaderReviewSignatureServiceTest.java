@@ -116,6 +116,7 @@ class MesP0TeamLeaderReviewSignatureServiceTest {
                 .thenAnswer(invocation -> List.of(MesProcessPoolActiveOrderProcessSnapshotDO.builder()
                         .activeOrderId(invocation.getArgument(0)).routeProcessId(5001L)
                         .processId(invocation.getArgument(1)).overagePercentSnapshot(BigDecimal.ZERO)
+                        .erpFixedQuantitySnapshot(new BigDecimal("80"))
                         .productionConfigSnapshotJson("{\"outputMaterialIds\":[]}").build()));
         org.mockito.Mockito.lenient().when(snapshotMapper.selectByActiveOrderAndProcess(
                 org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong(),
