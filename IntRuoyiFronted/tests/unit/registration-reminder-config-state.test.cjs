@@ -10,20 +10,22 @@ const defaults = () => ({
   thresholdDaysJson: '[30,8,2,1]', rowVersion: 1,
   thresholdRecipientUserIds: { T_30: [], T_8: [], T_2: [], T_1: [], CE_T_18: [], CE_T_12: [], CE_T_3: [] }
 })
-function mount(path, api) {
+function mount(path, api, props = { canUpdate: true }) {
   const descriptor = parse(fs.readFileSync('src/views/dcc/registration-certificate/config/' + path, 'utf8')).descriptor
   const script = compileScript(descriptor, { id: path })
   assert.deepEqual(compileTemplate({ id: path, source: descriptor.template.content,
     compilerOptions: { bindingMetadata: script.bindings } }).errors, [])
   const exports = {}, messages = []
-  const globals = { ref: vue.ref, reactive: vue.reactive, computed: vue.computed, onMounted: vue.onMounted,
+  const globals = { ref: vue.ref, reactive: vue.reactive, computed: vue.computed, onMounted: vue.onMounted, nextTick: vue.nextTick,
     useMessage: () => ({ error: text => messages.push(text), success: text => messages.push(text) }) }
   const js = ts.transpileModule(script.content, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022
   } }).outputText
   new Function('exports', 'require', ...Object.keys(globals), js)(exports, id => {
     if (id === 'vue') return vue
-    if (id === '@/api/dcc/registrationCertificate/reminderConfig') return api
+    if (id === 'element-plus') return { ElCard: {} }
+    if (id === '@/components/Dialog') return { Dialog: {} }
+    if (id === '@/api/dcc/registrationCertificate/reminderConfig' || id === '@/api/dcc/registrationCertificate/handlingTasks') return api
     if (id === '@/utils/businessConfigAccess') return { hasExplicitConfigPermission: () => true }
     if (id === '@/api/system/user') return { getSimpleUserList: async () => [] }
     if (id.endsWith('.vue')) return { default: {} }
@@ -33,7 +35,7 @@ function mount(path, api) {
   const renderer = vue.createRenderer({ createElement: () => ({ children: [] }), createComment: () => ({ children: [] }),
     createText: () => ({ children: [] }), insert: (c, p) => p.children.push(c), remove() {}, setText() {},
     setElementText() {}, patchProp() {}, parentNode: () => null, nextSibling: () => null })
-  const app = renderer.createApp({ render: () => vue.h(exports.default, { canUpdate: true }) })
+  const app = renderer.createApp({ render: () => vue.h(exports.default, props) })
   const host = app.mount({ children: [] })
   return { state: host.$.subTree.component.setupState, app, messages }
 }
@@ -117,5 +119,99 @@ test('schedule shows separate domestic and CE windows and flags missing CE recip
     assert.equal(c.state.recipientsUnconfigured, false)
     c.state.form.thresholdRecipientUserIds.CE_T_12 = []
     assert.equal(c.state.recipientsUnconfigured, true)
+  } finally { c.app.unmount() }
+})
+
+
+test('separate saves synchronize persisted values and version without overwriting the other editor draft', async () => {
+  const config = defaults()
+  const api = { getRegistrationCertificateReminderConfig: async () => config }
+  const schedule = mount('components/ReminderScheduleSetting.vue', api)
+  const recipients = mount('ReminderConfigDialog.vue', api)
+  try {
+    await drain()
+    await recipients.state.open()
+    schedule.state.form.dailyRunTime = '10:30'
+    recipients.state.formData.thresholdRecipientUserIds.T_30 = [101]
+    const recipientResult = { ...config, rowVersion: 2, thresholdRecipientUserIds: { ...config.thresholdRecipientUserIds, T_30: [101] } }
+    schedule.state.syncRecipientConfig(recipientResult)
+    assert.equal(schedule.state.form.dailyRunTime, '10:30')
+    assert.equal(schedule.state.form.rowVersion, 2)
+    assert.deepEqual(schedule.state.form.thresholdRecipientUserIds.T_30, [101])
+    recipients.state.formData.thresholdRecipientUserIds.T_8 = [202]
+    recipients.state.syncScheduleConfig({ ...recipientResult, rowVersion: 3, dailyRunTime: '10:30' })
+    assert.equal(recipients.state.formData.dailyRunTime, '10:30')
+    assert.equal(recipients.state.formData.rowVersion, 3)
+    assert.deepEqual(recipients.state.formData.thresholdRecipientUserIds.T_8, [202])
+  } finally { schedule.app.unmount(); recipients.app.unmount() }
+})
+
+
+test('handling configuration rejects fractional deadlines and marks configured only after successful persistence', async () => {
+  const writes = []
+  const api = {
+    getHandlingConfig: async () => null,
+    saveHandlingConfig: async value => { writes.push(value); return { ...value, responsibleName: '注册负责人' } }
+  }
+  const c = mount('components/HandlingTaskSettings.vue', api)
+  try {
+    await drain()
+    assert.equal(c.state.configured, false)
+    Object.assign(c.state.form, { responsibleUserId: '101', projectUploadDays: 1.5, renewalDays: 30 })
+    await c.state.save()
+    assert.equal(writes.length, 0)
+    assert.match(c.state.error, /整数/)
+    c.state.form.projectUploadDays = 10
+    await c.state.save()
+    assert.equal(writes.length, 1)
+    assert.equal(c.state.configured, true)
+  } finally { c.app.unmount() }
+  const readonly = mount('components/HandlingTaskSettings.vue', api, { canUpdate: false })
+  try {
+    await drain()
+    Object.assign(readonly.state.form, { responsibleUserId: '101', projectUploadDays: 10, renewalDays: 30 })
+    await readonly.state.save()
+    assert.equal(writes.length, 1)
+  } finally { readonly.app.unmount() }
+})
+
+test('configuration page compiles with all three configuration sections', () => {
+  const descriptor = parse(fs.readFileSync('src/views/dcc/registration-certificate/config/index.vue', 'utf8')).descriptor
+  const script = compileScript(descriptor, { id: 'config-page' })
+  assert.deepEqual(compileTemplate({ id: 'config-page', source: descriptor.template.content,
+    compilerOptions: { bindingMetadata: script.bindings } }).errors, [])
+})
+
+
+test('refreshing recipients clears previous form validation', async () => {
+  const c = mount('ReminderConfigDialog.vue', { getRegistrationCertificateReminderConfig: async () => defaults() })
+  let cleared = 0
+  try {
+    c.state.formRef = { clearValidate: () => { cleared++ } }
+    await c.state.open()
+    assert.equal(cleared, 1)
+    await c.state.open()
+    assert.equal(cleared, 2)
+  } finally { c.app.unmount() }
+})
+
+
+test('runtime settings save independently with unconfigured recipients and send no recipient data', async () => {
+  const writes = []
+  const c = mount('components/ReminderScheduleSetting.vue', {
+    getRegistrationCertificateReminderConfig: async () => defaults(),
+    updateRegistrationCertificateReminderSchedule: async data => {
+      writes.push(data)
+      return { ...defaults(), enabled: data.enabled, dailyRunTime: data.dailyRunTime, rowVersion: 2 }
+    }
+  })
+  try {
+    await drain()
+    c.state.form.enabled = false
+    c.state.form.dailyRunTime = '10:30'
+    await c.state.handleSave()
+    assert.deepEqual(writes, [{ enabled: false, dailyRunTime: '10:30', expectedRowVersion: 1 }])
+    assert.equal(c.state.form.rowVersion, 2)
+    assert.deepEqual(c.state.form.thresholdRecipientUserIds, defaults().thresholdRecipientUserIds)
   } finally { c.app.unmount() }
 })

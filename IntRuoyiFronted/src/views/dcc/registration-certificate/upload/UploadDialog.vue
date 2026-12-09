@@ -16,15 +16,14 @@
     <div v-loading="hydrating" class="registration-certificate-upload-body">
       <form novalidate @submit.prevent="submit">
         <section class="certificate-section">
-          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2><span class="certificate-section-subtitle">三类共用基础关联信息</span></div><span class="certificate-ownership-badge">{{ facts.ownProduct ? '关联系统产品模式' : '手动录入产品模式' }}</span></div>
+          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2><span class="certificate-section-subtitle">三类共用基础关联信息</span></div><span class="certificate-ownership-badge">{{ facts.ownProduct ? '瑛泰产品' : '其他产品' }}</span></div>
           <div class="certificate-field-grid columns-3">
-            <div class="field-wrap"><label for="creation-ownership"><span class="required-mark">*</span>产品归属</label><select id="creation-ownership" v-model="facts.ownProduct" class="form-control"><option :value="true">瑛泰产品（关联系统产品）</option><option :value="false">其他（不关联系统产品）</option></select></div>
+            <div class="field-wrap"><label for="creation-ownership"><span class="required-mark">*</span>产品归属</label><select id="creation-ownership" v-model="facts.ownProduct" class="form-control"><option :value="true">瑛泰产品</option><option :value="false">其他</option></select></div>
             <div class="field-wrap"><label for="creation-company"><span class="required-mark">*</span>数据所属公司</label><el-select id="creation-company" v-model="companyId" filterable remote :remote-method="searchOwnerCompanies" :loading="companyLoading"><el-option v-for="item in companies" :key="item.id" :label="item.name" :value="item.id"/></el-select></div>
-            <div v-if="facts.ownProduct" class="field-wrap"><label for="creation-project"><span class="required-mark">*</span>系统项目代码</label><el-select id="creation-project" v-model="projectCodeIds" multiple filterable remote clearable :remote-method="searchProjectCodes" :loading="projectLoading"><el-option v-for="item in projects" :key="item.id" :label="[item.projectCode,item.projectName].filter(Boolean).join(' - ')" :value="String(item.id)" :disabled="item.disabled"><span>{{ [item.projectCode,item.projectName].filter(Boolean).join(' - ') }}</span><small v-if="item.bindingMessage">（{{ item.bindingMessage }}）</small></el-option></el-select></div>
+            <div class="field-wrap"><label for="creation-project">系统项目代码（选填）</label><el-select id="creation-project" v-model="projectCodeIds" multiple filterable remote clearable :remote-method="searchProjectCodes" :loading="projectLoading"><el-option v-for="item in projects" :key="item.id" :label="[item.projectCode,item.projectName].filter(Boolean).join(' - ')" :value="String(item.id)" :disabled="item.disabled"><span>{{ [item.projectCode,item.projectName].filter(Boolean).join(' - ') }}</span><small v-if="item.bindingMessage">（{{ item.bindingMessage }}）</small></el-option></el-select></div>
           </div>
           <div class="certificate-product-readout" :class="{ 'is-external': !facts.ownProduct }">
-            <div v-if="facts.ownProduct" class="certificate-product-code"><span>DCC产品编码</span><strong v-if="facts.projectProducts?.length">{{ facts.projectProducts.map(p => p.productCode).join('、') }}</strong><em v-else>选择项目后自动显示</em></div>
-            <div class="certificate-product-name"><label for="creation-product-name"><span class="required-mark">*</span>产品中文名称</label><input id="creation-product-name" v-model="productName" :placeholder="facts.ownProduct ? '选择项目后自动显示，可按证载名称修改' : '请输入产品中文名称'" maxlength="255" class="form-control"/></div>
+            <div class="certificate-product-name"><label for="creation-product-name"><span class="required-mark">*</span>产品中文名称</label><input id="creation-product-name" v-model="productName" placeholder="请输入证载产品中文名称" maxlength="255" class="form-control"/></div>
           </div>
         </section>
         <section class="certificate-section">
@@ -52,14 +51,13 @@
         <section class="certificate-section">
           <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>补充信息</h2></div></div><CreationFactsFields v-model="facts" section="supplement"/>
         </section>
-        <el-alert v-if="productError" :title="productError" type="error" :closable="false"/>
         <el-alert v-if="error" :title="error" type="error" :closable="false"/>
       </form>
     </div>
     <template #footer>
       <div class="certificate-footer">
         <div class="certificate-completion" :class="{ 'is-complete': completion.completed === completion.total }"><span class="certificate-progress-dot"></span><span>必填项已完成</span><strong>{{completion.completed}} / {{completion.total}}</strong><div class="certificate-progress-track" role="progressbar" :aria-valuenow="completion.completed" :aria-valuemax="completion.total" aria-valuemin="0" aria-label="必填项完成进度"><span :style="{ width: `${completion.completed / completion.total * 100}%` }"></span></div><span class="certificate-progress-badge">{{ completion.completed === completion.total ? '可提交审批' : `还差 ${completion.total - completion.completed} 项` }}</span></div>
-        <div class="certificate-footer-actions"><button type="button" class="certificate-button" :disabled="saving" @click="dialogVisible=false">取消</button><button type="button" class="certificate-button is-primary" :disabled="saving || hydrating || !!prefillError || (facts.ownProduct && (productLoading || !facts.projectProducts?.length || !!productError))" @click="submit"><svg v-if="!saving" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>{{ saving ? '正在提交...' : '确认提交审批' }}</button></div>
+        <div class="certificate-footer-actions"><button type="button" class="certificate-button" :disabled="saving" @click="dialogVisible=false">取消</button><button type="button" class="certificate-button is-primary" :disabled="saving || hydrating || !!prefillError" @click="submit"><svg v-if="!saving" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>{{ saving ? '正在提交...' : '确认提交审批' }}</button></div>
       </div>
     </template>
   </el-dialog>
@@ -67,7 +65,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import type { UploadUserFile } from 'element-plus'
-import { getMyRegistrationCertificateUpload, getUploadEntrustedEnterprises, getUploadOwnerCompanies, getUploadProjectCodes, getUploadProjectProduct, submitRegistrationCertificateUpload,
+import { getMyRegistrationCertificateUpload, getUploadEntrustedEnterprises, getUploadOwnerCompanies, getUploadProjectCodes, submitRegistrationCertificateUpload,
  type DccRegistrationCertificateUploadCompanyRespVO, type DccRegistrationCertificateUploadEntrustedEnterpriseRespVO, type DccRegistrationCertificateUploadProjectCodeRespVO } from '@/api/dcc/registrationCertificate'
 import { generateUUID } from '@/utils'
 import CreationFactsFields from './CreationFactsFields.vue'
@@ -88,27 +86,7 @@ const facts=ref(emptyFacts()), productName=ref(''), companyId=ref<number|string>
 const entrustedProduction=ref<boolean>(),selfProduction=ref<boolean>(),entrustedEnterpriseIds=ref<Array<number|string>>([])
 const companies=ref<DccRegistrationCertificateUploadCompanyRespVO[]>([]),projects=ref<DccRegistrationCertificateUploadProjectCodeRespVO[]>([]),enterprises=ref<DccRegistrationCertificateUploadEntrustedEnterpriseRespVO[]>([])
 const companyLoading=ref(false), projectLoading=ref(false),saving=ref(false),error=ref('')
-const productLoading=ref(false), productError=ref(''), hydrating=ref(false), prefillError=ref('')
-let productLoadVersion=0
-const loadProjectProduct=async(preserveName=false)=>{
- const version=++productLoadVersion
- productError.value='';productLoading.value=false;delete facts.value.projectProduct;facts.value.projectProducts=[]
- if(!preserveName)productName.value=''
- if(!facts.value.ownProduct||!projectCodeIds.value.length)return
- const ids=[...projectCodeIds.value]
- productLoading.value=true
- try{
-  const products=await Promise.all(ids.map(id=>getUploadProjectProduct(id)))
-  if(version!==productLoadVersion)return
-  if(products.some((p,i)=>String(p.projectCodeId)!==String(ids[i])))throw new Error('项目与DCC产品关联不一致，请重新选择项目')
-  const unique=new Map(products.map(product=>[String(product.productCatalogId),product]))
-  if(unique.size!==products.length)throw new Error('多个项目指向同一产品，请仅保留一个项目')
-  facts.value.projectProducts=products;facts.value.projectProduct=products[0]
-  if(!preserveName||!productName.value.trim())productName.value=products.map(p=>p.productName).join('、')
- }catch(e){if(version===productLoadVersion)productError.value=e instanceof Error?e.message:String(e)}
- finally{if(version===productLoadVersion)productLoading.value=false}
-}
-watch([()=>facts.value.ownProduct,projectCodeIds],()=>{if(!hydrating.value)void loadProjectProduct()})
+const hydrating=ref(false), prefillError=ref('')
 const files=ref<UploadUserFile[]>([]),attachments=ref<UploadUserFile[]>([]),descriptions=ref<UploadUserFile[]>([])
 const materialValidationAttempted=ref(false)
 const primaryMaterialError=computed(()=>materialValidationAttempted.value&&!files.value.length&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='REGISTRATION_CERTIFICATE')?(facts.value.certificateType==='FDA'?'请上传 FDA 批准信函':'请上传正式注册证文件'):'')
@@ -117,8 +95,6 @@ const descriptionMaterialError=computed(()=>materialValidationAttempted.value&&f
 const completion = computed(() => {
  const present = (value: unknown) => value !== undefined && value !== null && (typeof value === 'string' ? !!value.trim() : true)
  const checks = [present(companyId.value), !!productName.value.trim(), ...requiredFactFieldsFor(facts.value.certificateType).map(field => present(facts.value[field]))]
- if (facts.value.ownProduct) checks.push(!!projectCodeIds.value.length && !!facts.value.projectProducts?.length && !productLoading.value && !productError.value)
- else if (facts.value.certificateType === 'DOMESTIC') checks.push(!!facts.value.projectCode?.trim())
  if (requiresKpNumber(facts.value)) checks.push(!!facts.value.kpNumber?.trim())
  if (facts.value.certificateType !== 'FDA') {
   const productionValid = entrustedProduction.value === true || selfProduction.value === true
@@ -148,7 +124,7 @@ const searchProjectCodes=async(keyword='')=>{
 }
 const searchEnterprises=async(keyword='')=>{enterprises.value=await getUploadEntrustedEnterprises({keyword})}
 const onProductionChange=async()=>{if(!entrustedProduction.value) entrustedEnterpriseIds.value=[];else await searchEnterprises()}
-const resetForm=()=>{++projectSearchVersion;projects.value=[];projectLoading.value=false;++productLoadVersion;productLoading.value=false;productError.value='';materialValidationAttempted.value=false;retainedFiles.value=[];facts.value=emptyFacts();productName.value='';companyId.value=undefined;projectCodeIds.value=[];entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];attachments.value=[];descriptions.value=[];error.value=''}
+const resetForm=()=>{++projectSearchVersion;projects.value=[];projectLoading.value=false;materialValidationAttempted.value=false;retainedFiles.value=[];facts.value=emptyFacts();productName.value='';companyId.value=undefined;projectCodeIds.value=[];entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];attachments.value=[];descriptions.value=[];error.value=''}
 const appendFiles=(payload:FormData,key:string,list:UploadUserFile[])=>{for(const file of list){if(!file.raw)throw new Error('上传文件内容丢失，请重新选择');payload.append(key,file.raw)}}
 const submit=async()=>{
  if(saving.value)return
@@ -158,16 +134,15 @@ const submit=async()=>{
  error.value=''
  try{
   validateCreationFacts(facts.value)
-  if(facts.value.ownProduct&&(productLoading.value||productError.value||!facts.value.projectProducts?.length))throw new Error(productError.value||'请先选择已绑定DCC产品的项目')
   if(props.taskProject&&!projectCodeIds.value.some(id=>String(id)===String(props.taskProject!.id)))throw new Error('必须保留任务所属项目')
   if(productName.value.length>255)throw new Error('关联产品名称总长度不能超过255个字符')
   if(!companyId.value||!productName.value.trim())throw new Error('请填写数据所属公司和产品中文名称')
-  if(facts.value.ownProduct&&!projectCodeIds.value.length)throw new Error('请选择实际项目代码')
   if(facts.value.certificateType!=='FDA'&&(entrustedProduction.value===undefined||selfProduction.value===undefined||(!entrustedProduction.value&&!selfProduction.value)))throw new Error('请选择生产方式，两项不能同时为否')
   if(entrustedProduction.value&&!entrustedEnterpriseIds.value.length)throw new Error('委托生产为是时必须填写受托企业')
   if(!files.value.length&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='REGISTRATION_CERTIFICATE'))throw new Error('请上传注册证或FDA批准信函')
   if(facts.value.certificateType==='FDA'&&!descriptions.value.length&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='FDA_PRODUCT_DESCRIPTION'))throw new Error('FDA必须上传批准后的产品描述材料')
   const payload=new FormData();if(props.handlingTaskId)payload.append('handlingTaskId',String(props.handlingTaskId));if(props.requestId){payload.append('sourceRequestId',String(props.requestId));retainedFiles.value.filter(f=>f.retained).forEach(f=>payload.append('retainedFileIds',String(f.id)))}payload.append('companyId',String(companyId.value));payload.append('productName',productName.value.trim());if(projectCodeIds.value.length)payload.append('projectCodeId',String(projectCodeIds.value[0]))
+  facts.value.projectCodeIds=[...projectCodeIds.value];delete facts.value.projectProduct;delete facts.value.projectProducts;delete facts.value.projectCode
   payload.append('factsJson',JSON.stringify(facts.value));payload.append('classification',facts.value.classification)
   for(const field of ['certificateNo','firstObtainedDate','effectiveDate','expiryDate','remark'])if(facts.value[field])payload.append(field,facts.value[field])
   payload.append('entrustedProduction',String(facts.value.certificateType==='FDA'?false:entrustedProduction.value));payload.append('selfProduction',String(facts.value.certificateType==='FDA'?false:selfProduction.value))
@@ -181,16 +156,16 @@ watch(()=>facts.value.certificateType,(type,previous)=>{
  materialValidationAttempted.value=false
  const old=facts.value
  facts.value={certificateType:type,ownProduct:old.ownProduct,classification:old.classification,certificateHolder:old.certificateHolder,registrationLink:old.registrationLink,remark:old.remark,...(type==='FDA'?{}:{certificateStatus:'VALID'}),...(type==='CE'?{ceCertificates:[]}:{})}
- ++productLoadVersion;productLoading.value=false;productError.value='';projectCodeIds.value=[];productName.value=''
+ projectCodeIds.value=[];productName.value=''
  entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];descriptions.value=[]
 })
-watch(()=>facts.value.ownProduct,own=>{if(props.taskProject&&!own){facts.value.ownProduct=true;return}if(!own)projectCodeIds.value=[]})
+
 watch(()=>props.modelValue,async visible=>{if(!visible)return;resetForm();prefillError.value='';hydrating.value=true;try{await searchOwnerCompanies();if(props.taskProject){facts.value.ownProduct=true;projectCodeIds.value=[String(props.taskProject.id)];projects.value=[props.taskProject]}else await searchProjectCodes();if(props.requestId){
  const result=await getMyRegistrationCertificateUpload(props.requestId);let frozen;try{frozen=JSON.parse(result.request.detailJson)}catch(cause){console.error('注册证重提内容解析失败',{errorType:cause instanceof Error?cause.name:typeof cause});throw new Error('原申请内容格式有误，无法重提，请联系管理员核对。')}const draft=frozen.draft
  if(!draft||!frozen.factsJson)throw new Error('该申请未保留完整提交内容，不能自动回填，请联系注册部核对')
  try{facts.value=JSON.parse(frozen.factsJson)}catch(cause){console.error('注册证重提事实解析失败',{errorType:cause instanceof Error?cause.name:typeof cause});throw new Error('原申请注册证信息格式有误，无法重提，请联系管理员核对。')};
  if(facts.value.certificateType!=='FDA')delete facts.value.approvalDate
- productName.value=draft.productName;companyId.value=draft.ownerCompanyId;projectCodeIds.value=(facts.value.projectProducts??[]).map(p=>String(p.projectCodeId))
+ productName.value=draft.productName;companyId.value=draft.ownerCompanyId;projectCodeIds.value=[...new Set([...(facts.value.projectCodeIds??[]),...(facts.value.projectProducts??[]).map(p=>p.projectCodeId)].map(String))]
  if(projectCodeIds.value.length){
   const selected=await getUploadProjectCodes({ids:projectCodeIds.value,sourceRequestId:props.requestId})
   const selectedIds=new Set(selected.map(project=>String(project.id)))
@@ -201,6 +176,6 @@ watch(()=>props.modelValue,async visible=>{if(!visible)return;resetForm();prefil
  entrustedProduction.value=draft.entrustedProduction;selfProduction.value=draft.selfProduction;entrustedEnterpriseIds.value=draft.entrustedEnterpriseIds??[]
  if(entrustedProduction.value)await searchEnterprises()
  retainedFiles.value=result.files.map(file=>({...file,retained:true}))
-}}catch(e){error.value=e instanceof Error?e.message:String(e);if(props.requestId)prefillError.value=error.value}finally{await nextTick();hydrating.value=false;if(facts.value.ownProduct)await loadProjectProduct(!!props.requestId)}})
+}}catch(e){error.value=e instanceof Error?e.message:String(e);if(props.requestId)prefillError.value=error.value}finally{await nextTick();hydrating.value=false}})
 </script>
 <style src="./creationForm.css"></style>

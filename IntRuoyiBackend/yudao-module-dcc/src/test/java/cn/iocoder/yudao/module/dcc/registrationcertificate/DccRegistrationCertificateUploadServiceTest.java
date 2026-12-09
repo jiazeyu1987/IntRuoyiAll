@@ -105,7 +105,6 @@ class DccRegistrationCertificateUploadServiceTest {
 
     private DccRegistrationCertificateUploadService uploadService;
 
-    @Mock private cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateProjectProductMapper projectProductMapper;
     @Mock private cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateProductBindingService productBindings;
 
     @Mock
@@ -124,7 +123,6 @@ class DccRegistrationCertificateUploadServiceTest {
                 projectCodeFileAssociationService, fileService, projectCodeService, enterpriseApi, businessClock,
                 businessEventNotifier);
         org.springframework.test.util.ReflectionTestUtils.setField(uploadService, "registrationHandlingTasks", registrationHandlingTasks);
-        org.springframework.test.util.ReflectionTestUtils.setField(uploadService, "projectProductMapper", projectProductMapper);
         org.springframework.test.util.ReflectionTestUtils.setField(uploadService, "productBindings", productBindings);
         var validator = new DccRegistrationCertificatePrerequisiteValidator(
                 companyScopeApi, enterpriseApi, productApi, projectCodeService, businessClock);
@@ -147,10 +145,7 @@ class DccRegistrationCertificateUploadServiceTest {
                 .projectName("Exact selected project").status(DccProjectCodeStatusConstants.ENABLE).build();
         project.setTenantId(TENANT_ID);
         when(projectCodeService.getProjectCode(ACTOR_ID, id)).thenReturn(project);
-        when(projectProductMapper.selectBindings(TENANT_ID, id)).thenReturn(List.of(
-                new cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateProjectProductMapper.Row(
-                        TENANT_ID,id,10L,"P10","Product ten","CONFIRMED",1L)));
-        var result = uploadService.selectedProjectCandidates(TENANT_ID, ACTOR_ID, List.of(id,id), null);
+        var result = uploadService.selectedProjectCandidates(TENANT_ID, ACTOR_ID, List.of(id,id));
         assertEquals(1, result.size());
         assertEquals(id, result.get(0).get("id"));
         assertEquals("REAL-733", result.get(0).get("projectCode"));
@@ -160,20 +155,17 @@ class DccRegistrationCertificateUploadServiceTest {
         org.mockito.Mockito.verifyNoInteractions(productBindings);
     }
 
-    @Test void selectedProjectCandidatesPreservesMissingFormalProductDisabledState() {
+    @Test void selectedProjectCandidatesAllowsProjectWithoutProduct() {
         mockProjectCodeWithoutProductBinding();
-        when(projectProductMapper.selectBindings(TENANT_ID,1001L)).thenReturn(List.of());
-        var row=uploadService.selectedProjectCandidates(TENANT_ID,ACTOR_ID,List.of(1001L),null).get(0);
-        assertEquals(true,row.get("disabled"));
-        assertEquals("尚未绑定有效DCC产品",row.get("bindingMessage"));
+        var row=uploadService.selectedProjectCandidates(TENANT_ID,ACTOR_ID,List.of(1001L)).get(0);
+        assertEquals(false,row.containsKey("disabled"));
     }
 
     @Test void selectedProjectCandidatesPropagatesRevokedPermission() {
         var denied=new IllegalStateException("project access denied");
         when(projectCodeService.getProjectCode(ACTOR_ID,1001L)).thenThrow(denied);
         assertEquals(denied,assertThrows(IllegalStateException.class,()->
-                uploadService.selectedProjectCandidates(TENANT_ID,ACTOR_ID,List.of(1001L),null)));
-        org.mockito.Mockito.verifyNoInteractions(projectProductMapper);
+                uploadService.selectedProjectCandidates(TENANT_ID,ACTOR_ID,List.of(1001L))));
     }
 
     @ParameterizedTest
@@ -183,25 +175,11 @@ class DccRegistrationCertificateUploadServiceTest {
                 .status("DISABLED".equals(scenario)?"DISABLE":DccProjectCodeStatusConstants.ENABLE).build();
         project.setTenantId("FOREIGN_TENANT".equals(scenario)?TENANT_ID+1:TENANT_ID);
         when(projectCodeService.getProjectCode(ACTOR_ID,1001L)).thenReturn(project);
-        assertThrows(ServiceException.class,()->uploadService.selectedProjectCandidates(TENANT_ID,ACTOR_ID,List.of(1001L),null));
-        org.mockito.Mockito.verifyNoInteractions(projectProductMapper);
+        assertThrows(ServiceException.class,()->uploadService.selectedProjectCandidates(TENANT_ID,ACTOR_ID,List.of(1001L)));
     }
-    @Test void validProductCandidateIsAvailableWithoutCheckingOtherCertificates() {
-        when(projectProductMapper.selectBindings(TENANT_ID,100L)).thenReturn(List.of(
-            new cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateProjectProductMapper.Row(
-                TENANT_ID,100L,10L,"P10","产品十","CONFIRMED",1L)));
-        assertEquals(Map.of(),uploadService.candidateBinding(TENANT_ID,100L,null));
-        org.mockito.Mockito.verifyNoInteractions(productBindings);
-    }
-
-    @Test void projectWithoutProductIdentityRemainsDisabled() {
-        when(projectProductMapper.selectBindings(TENANT_ID,100L)).thenReturn(List.of());
-        assertEquals(true,uploadService.candidateBinding(TENANT_ID,100L,null).get("disabled"));
-    }
-
     @ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({"MDM,,DOMESTIC", "CATALOG,,DOMESTIC", "MDM,701,DOMESTIC", "MDM,,CE", "MULTI,,DOMESTIC", "MULTI,,CE", "STATED,,DOMESTIC"})
-    void submitUploadUsesBoundDccProductRegardlessOfShowroomBinding(String productSource, Long handlingTaskId, String certificateType) {
+    void submitUploadBindsProjectsWithoutResolvingProducts(String productSource, Long handlingTaskId, String certificateType) {
         mockOwnedCompany();
         if ("MDM".equals(productSource)) mockProjectCode();
         else mockProjectCodeWithoutProductBinding();
@@ -240,8 +218,7 @@ class DccRegistrationCertificateUploadServiceTest {
             var facts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(command.factsJson());
             var first=facts.getProjectProduct();
             var second=new DccRegistrationCertificateProjectProduct(1002L,664L,"P664","产品乙",List.of(new DccRegistrationCertificateProjectProduct.Binding("CONFIRMED",57L)));
-            when(projectProductService.resolve(any())).thenAnswer(inv->inv.<DccProjectCodeDO>getArgument(0).getId().equals(1001L)?first:second);
-            facts.setProjectProducts(List.of(first,second));
+            facts.setProjectProducts(List.of(first,second));facts.setProjectCodeIds(List.of(1001L,1002L));
             command=new DccRegistrationCertificateUploadCommand(command.projectCodeId(),command.companyId(),"一次性使用无菌导管、产品乙",command.certificateNo(),command.firstObtainedDate(),command.effectiveDate(),command.expiryDate(),command.classification(),command.entrustedProduction(),command.selfProduction(),command.entrustedEnterpriseIds(),command.remark(),command.file(),facts.toJson(),List.of(),List.of(),null,List.of(),handlingTaskId);
         }
         if ("CE".equals(certificateType)) {
@@ -264,7 +241,8 @@ class DccRegistrationCertificateUploadServiceTest {
         assertEquals(9401L, result.requestId());
         assertEquals(9001L, result.certificateId());
         assertEquals(9301L, result.businessFileId());
-        assertEquals("MDM".equals(productSource) ? 2001L : null, draft.getValue().productMasterId());
+        assertNull(draft.getValue().productMasterId());
+        verify(projectProductService, never()).resolve(any());
         assertEquals(Boolean.TRUE, cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts
                 .parse(draft.getValue().factsJson()).getOwnProduct());
         if ("CE".equals(certificateType)) {
@@ -281,7 +259,7 @@ class DccRegistrationCertificateUploadServiceTest {
             assertEquals("REGISTRATION_CERTIFICATE",links.getAllValues().get(1).getFileKind());
             assertEquals(Boolean.TRUE,cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(links.getAllValues().get(1).getDetailJson(),java.util.Map.class).get("additional"));
         }
-        assertEquals("MULTI".equals(productSource)?2:1,cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(draft.getValue().factsJson()).getProjectProducts().size());
+        assertEquals("MULTI".equals(productSource)?2:1,cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(draft.getValue().factsJson()).getProjectCodeIds().size());
         assertEquals(1001L, draft.getValue().projectCodeId());
         assertEquals(Boolean.TRUE, draft.getValue().entrustedProduction());
         assertEquals(Boolean.FALSE, draft.getValue().selfProduction());
@@ -291,19 +269,19 @@ class DccRegistrationCertificateUploadServiceTest {
     }
 
     @Test
-    void missingDomesticApprovalDateDoesNotCreateDraftOrApproval() {
+    void unsupportedDomesticApprovalDateDoesNotCreateDraftOrApproval() {
         mockOwnedCompany();
         mockProjectCode();
         var command = uploadCommand(true, false, List.of(301L, 302L));
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(command.factsJson());
-        facts.setApprovalDate(null);
+        facts.setApprovalDate(LocalDate.of(2025,1,1));
         var unsupported = new DccRegistrationCertificateUploadCommand(command.projectCodeId(), command.companyId(), command.productName(),
                 command.certificateNo(), command.firstObtainedDate(), command.effectiveDate(), command.expiryDate(), command.classification(),
                 command.entrustedProduction(), command.selfProduction(), command.entrustedEnterpriseIds(), command.remark(), command.file(),
                 facts.toJson(), List.of(), List.of(), null, List.of(), null);
         var error = assertThrows(ServiceException.class, () -> uploadService.submitUploadForApproval(
                 TENANT_ID, ACTOR_ID, "unsupported-approval-date", "unsupported-approval-trace", unsupported));
-        assertEquals("请填写批准日期", error.getMessage());
+        assertEquals("国内和CE新建注册证不支持批准日期字段", error.getMessage());
         verify(commandService, never()).createDraft(any(), any(), any(), any(), any());
         verify(requestMapper, never()).insert(any(DccRegistrationCertificateAccessRequestDO.class));
     }
@@ -418,26 +396,16 @@ class DccRegistrationCertificateUploadServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"unbound", "duplicate", "outage"})
-    void submitUploadRejectsInvalidCatalogIdentityBeforeCreatingDraftOrFile(String failure) {
+    @ValueSource(strings = {"DISABLE", "FOREIGN_TENANT", "MISSING"})
+    void submitUploadRejectsInvalidSystemProjectBeforeCreatingDraftOrFile(String failure) {
         mockOwnedCompany();
-        mockProjectCodeWithoutProductBinding();
-        if ("outage".equals(failure)) {
-            var outage = new IllegalStateException("catalog unavailable");
-            when(projectProductService.resolve(any())).thenThrow(outage);
-            assertEquals(outage, assertThrows(IllegalStateException.class, () -> uploadService.submitUploadForApproval(
-                    TENANT_ID, ACTOR_ID, "CATALOG-INVALID", "TRACE-INVALID", uploadCommand(false, true, List.of()))));
-        } else {
-            when(projectProductService.resolve(any())).thenThrow(new ServiceException(
-                    cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_PROJECT_CODE_PRODUCT_MISMATCH));
-            var error = assertThrows(ServiceException.class, () -> uploadService.submitUploadForApproval(
-                    TENANT_ID, ACTOR_ID, "CATALOG-INVALID", "TRACE-INVALID",
-                    uploadCommand(1001L, "一次性使用无菌导管",
-                            false, true, List.of())));
-            assertEquals(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_PROJECT_CODE_PRODUCT_MISMATCH.getCode(), error.getCode());
-        }
-        verify(commandService, never()).createDraft(any(), any(), any(), any(), any());
-        org.mockito.Mockito.verifyNoInteractions(fileService, productApi);
+        var project=DccProjectCodeDO.builder().id(1001L).status("DISABLE".equals(failure)?"DISABLE":"ENABLE").build();
+        project.setTenantId("FOREIGN_TENANT".equals(failure)?999L:TENANT_ID);
+        when(projectCodeService.getProjectCode(ACTOR_ID,1001L)).thenReturn("MISSING".equals(failure)?null:project);
+        assertThrows(ServiceException.class, () -> uploadService.submitUploadForApproval(
+                TENANT_ID,ACTOR_ID,"PROJECT-INVALID","TRACE-INVALID",uploadCommand(false,true,List.of())));
+        verify(commandService,never()).createDraft(any(),any(),any(),any(),any());
+        org.mockito.Mockito.verifyNoInteractions(fileService, productApi, projectProductService);
     }
 
     @Test
@@ -773,7 +741,8 @@ class DccRegistrationCertificateUploadServiceTest {
         facts.setCertificateType("DOMESTIC");facts.setCertificateStatus("VALID");facts.setOwnProduct(ownProduct);
         facts.setCertificateNo("REG-CERT-UPLOAD-1");facts.setClassification("A类");
         facts.setFirstObtainedDate(LocalDate.of(2025,1,1));facts.setEffectiveDate(LocalDate.of(2025,1,2));
-        facts.setApprovalDate(LocalDate.of(2025,1,1));
+
+        facts.setProjectCodeIds(ownProduct ? List.of(1001L) : List.of());
         if(ownProduct) {
             var product=new DccRegistrationCertificateProjectProduct(1001L,663L,"0313170202","一次性使用无菌导管",List.of(new DccRegistrationCertificateProjectProduct.Binding("CONFIRMED",56L)));
             facts.setProjectProduct(product);facts.setProjectProducts(List.of(product));

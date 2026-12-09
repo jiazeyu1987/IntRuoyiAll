@@ -65,6 +65,7 @@ public final class RegistrationCertificateWorkbook {
                         || !headings(sheet, n + 1, 7, "Certificate No", "Issue Date", "Expiry Date", "EMDN Code", "Class")
                         || !headings(sheet, n + 2, 12, "Certificate No", "Initial Issue Date", "Expiry Date", "Extension Letter No", "Issue Date", "Expiry Date"))
                     throw problem(sheet,n,"CE证书表头不匹配");
+                validateProjectHeading(sheet, n, labels.size());
                 n += 2;
                 header = true;
                 continue;
@@ -76,6 +77,7 @@ public final class RegistrationCertificateWorkbook {
                         || !headings(sheet, n, 6, "Product code", "Class", "Regulation number",
                             "Cleared /exempt listing date", "File No.", "Listing status", "Remark"))
                     throw problem(sheet,n,"FDA证书表头不匹配");
+                validateProjectHeading(sheet, n, labels.size());
                 sectionCompany = null;
                 header = true;
                 continue;
@@ -96,6 +98,10 @@ public final class RegistrationCertificateWorkbook {
             var original = new LinkedHashMap<String,String>();
             for (int c=0;c<v.length;c++) if (v[c]!=null) original.put(labels.get(c),v[c]);
             f.setHistoricalValues(original);
+            if (!domestic) {
+                f.setProjectCode(at(sheet, n, labels.size()));
+                if (f.getProjectCode() != null) original.put("项目代码", f.getProjectCode());
+            }
             String holder = domestic ? v[0] : ce ? v[1] : v[0];
             String company = holder == null ? null : holder.lines().findFirst().orElseThrow().strip();
             String product = domestic ? v[2] : ce ? v[4] : v[5];
@@ -172,6 +178,11 @@ public final class RegistrationCertificateWorkbook {
 
     private String at(Sheet sheet,int row,int col) {
         return sheet.getRow(row)==null ? null : value(sheet.getRow(row).getCell(col));
+    }
+
+    private void validateProjectHeading(Sheet sheet, int row, int column) {
+        String label = at(sheet, row, column);
+        if (label != null && !"项目代码".equals(label)) throw problem(sheet, row, "追加列表头须为项目代码");
     }
 
     private boolean headings(Sheet sheet, int row, int column, String... expected) {

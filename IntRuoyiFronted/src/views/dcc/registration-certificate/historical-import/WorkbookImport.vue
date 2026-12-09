@@ -1,21 +1,9 @@
 <template>
-  <el-button
-    v-hasPermi="['dcc:registration-certificate:historical-import:workbook']"
-    @click="open"
-  >
-    批量导入 Excel
-  </el-button>
-  <el-dialog
-    v-model="visible"
-    title="批量导入注册证"
-    width="540px"
-    append-to-body
-    destroy-on-close
-    :close-on-click-modal="false"
-    :close-on-press-escape="!busy"
-    :show-close="!busy"
-  >
+  <el-button v-if="canImport" v-hasPermi="['dcc:registration-certificate:historical-import:workbook']" @click="open">批量导入 Excel</el-button>
+  <el-dialog v-model="visible" title="批量导入注册证" width="540px" append-to-body destroy-on-close
+    :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy">
     <p>选择注册证信息表（.xlsx）。国内注册证、CE 证书和 FDA 证书将作为历史导入记录显示在注册证列表，公司证件跳过。</p>
+    <p>项目代码可留空；填写时须与已启用的系统项目代码一致，无需预先绑定产品。CE、FDA 可在原表最后追加“项目代码”列。</p>
     <input v-if="!result" type="file" accept=".xlsx" :disabled="busy" @change="selectFile" />
     <el-alert v-if="error" :title="error" type="error" :closable="false" class="mt-12px" />
     <template v-if="result">
@@ -30,10 +18,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { importRegistrationWorkbook, type WorkbookImportResult } from '@/api/dcc/registrationCertificate/historicalImport'
+import { checkRole } from '@/utils/permission'
 
 const emit = defineEmits<{ imported: [] }>()
+const canImport = computed(() => checkRole([
+  'dcc_registration_certificate_upload',
+  'dcc_registration_certificate_approver'
+]))
 const visible = ref(false)
 const busy = ref(false)
 const file = ref<File>()
@@ -41,6 +34,7 @@ const result = ref<WorkbookImportResult>()
 const error = ref('')
 
 function open() {
+  if (!canImport.value) return
   file.value = undefined
   result.value = undefined
   error.value = ''
@@ -53,7 +47,7 @@ function selectFile(event: Event) {
 }
 
 async function submit() {
-  if (!file.value || busy.value) return
+  if (!canImport.value || !file.value || busy.value) return
   busy.value = true
   error.value = ''
   try {

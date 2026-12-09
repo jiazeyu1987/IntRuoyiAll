@@ -33,6 +33,21 @@ class DccRegistrationCertificateReminderConfigUpdateReqVOTest {
         }
     }
 
+    @Test
+    void scheduleRequestRequiresOnlyValidRuntimeFields() {
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            var validator = factory.getValidator();
+            assertTrue(validator.validate(new cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.config.vo.DccRegistrationCertificateReminderScheduleUpdateReqVO(
+                    false, "23:59", 1)).isEmpty());
+            for (String time : new String[] {null, "9:00", "24:00", "09:60", " 09:00"}) {
+                assertEquals(1, validator.validate(new cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.config.vo.DccRegistrationCertificateReminderScheduleUpdateReqVO(
+                        true, time, 1)).size());
+            }
+            assertEquals(2, validator.validate(new cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.config.vo.DccRegistrationCertificateReminderScheduleUpdateReqVO(
+                    null, "09:00", 0)).size());
+        }
+    }
+
     private static DccRegistrationCertificateReminderConfigUpdateReqVO request() {
         var request = new DccRegistrationCertificateReminderConfigUpdateReqVO();
         request.setEnabled(true);

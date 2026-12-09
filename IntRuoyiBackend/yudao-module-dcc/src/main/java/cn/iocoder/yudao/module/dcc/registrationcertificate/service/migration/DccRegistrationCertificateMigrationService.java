@@ -136,6 +136,11 @@ public class DccRegistrationCertificateMigrationService {
                         || !"SUCCESS".equals(previous.getResult()) || !hash.equalsIgnoreCase(detail.getSourceHash())
                         || !Objects.equals(row.sourceRow(), detail.getSourceRow()))
                     throw new ServiceException(REGISTRATION_CERTIFICATE_IDEMPOTENCY_CONFLICT);
+                var certificate = certificateMapper.selectById(detail.getOutcomeCertificateId());
+                if (certificate == null || !Objects.equals(certificate.getTenantId(), tenantId)
+                        || !Objects.equals(certificate.getProjectCodeId(), row.projectCodeId()))
+                    throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                            facts.getHistoricalSheet()+" 第"+row.sourceRow()+"行：已导入记录的系统项目关联与本次不一致，请先核对已有记录");
                 continue;
             }
             insertRow(batch, row, sha256(facts.toJson()), key, facts);

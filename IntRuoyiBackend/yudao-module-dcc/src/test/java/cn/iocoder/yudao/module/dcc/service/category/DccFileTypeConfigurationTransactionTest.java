@@ -158,6 +158,52 @@ class DccFileTypeConfigurationTransactionTest extends BaseDbUnitTest {
         assertNoOrphans();
     }
 
+    @Test void unusedTypeDeletesOwnedCategoryBindingMatrixAndNodesButKeepsDirectory() {
+        Long type = service.create(publicRequest());
+        var category = categoryMapper.selectOne(DccFileCategoryDO::getFileTypeTaxonomyId, type);
+        var route = DccCategoryApprovalRouteDO.builder().categoryId(category.getId()).actionType("LEGACY")
+                .versionNo(1).active(true).build();
+        routeMapper.insert(route);
+        nodeMapper.insert(DccCategoryApprovalRouteNodeDO.builder().routeId(route.getId()).stageNo(1)
+                .stageName("审核").candidateSourceType("USER").candidateSourceId(1L)
+                .approveMethod("ANY").sort(0).required(true).build());
+        service.delete(type);
+        assertNull(taxonomyMapper.selectById(type));
+        assertNoOrphans();
+        assertNotNull(directoryMapper.selectById(directoryId));
+    }
+
+    @Test void templateReferenceRollsBackCategoryAndBindingDeletion() {
+        Long type = service.create(publicRequest());
+        var category = categoryMapper.selectOne(DccFileCategoryDO::getFileTypeTaxonomyId, type);
+        var jdbc = new JdbcTemplate(dataSource);
+        jdbc.update("INSERT INTO dcc_project_file_template_item (project_code_id,file_type_taxonomy_id,file_name,sort_order) VALUES (910,?, '模板',0)", type);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> service.delete(type));
+        assertNotNull(taxonomyMapper.selectById(type));
+        assertNotNull(categoryMapper.selectById(category.getId()));
+        assertNotNull(bindingMapper.selectActiveByCategoryId(category.getId()));
+    }
+
+    @Test void categoryBusinessFileBlocksDeletionBeforeConfigurationChanges() {
+        Long type = service.create(publicRequest());
+        var category = categoryMapper.selectOne(DccFileCategoryDO::getFileTypeTaxonomyId, type);
+        new JdbcTemplate(dataSource).update("INSERT INTO dcc_controlled_file_master (category_id,file_name,file_number,status) VALUES (?, '使用中', 'USED-1', 'ACTIVE')", category.getId());
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> service.delete(type));
+        assertNotNull(taxonomyMapper.selectById(type));
+        assertNotNull(categoryMapper.selectById(category.getId()));
+        assertNotNull(bindingMapper.selectActiveByCategoryId(category.getId()));
+    }
+
+    @Test void failedTypeDeletionRollsBackAllOwnedConfiguration() {
+        Long type = service.create(publicRequest());
+        var category = categoryMapper.selectOne(DccFileCategoryDO::getFileTypeTaxonomyId, type);
+        doThrow(new IllegalStateException("injected type delete failure")).when(taxonomyService).deleteTaxonomy(type);
+        assertThrows(IllegalStateException.class, () -> service.delete(type));
+        assertNotNull(taxonomyMapper.selectById(type));
+        assertNotNull(categoryMapper.selectById(category.getId()));
+        assertNotNull(bindingMapper.selectActiveByCategoryId(category.getId()));
+    }
+
     private void assertNoOrphans() {
         assertEquals(2, taxonomyMapper.selectList().size());
         assertTrue(categoryMapper.selectList().isEmpty());

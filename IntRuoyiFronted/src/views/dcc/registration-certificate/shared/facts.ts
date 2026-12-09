@@ -4,6 +4,7 @@ export type CertificateType = 'DOMESTIC' | 'CE' | 'FDA'
 export interface CertificateFacts {
   certificateType: CertificateType
   ownProduct: boolean
+  projectCodeIds?: Array<number | string>
   projectProducts?: DccRegistrationCertificateProjectProduct[]
   projectProduct?: DccRegistrationCertificateProjectProduct
   certificateStatus?: string
@@ -56,7 +57,6 @@ export const validateCreationFacts = (facts: CertificateFacts) => {
     if (facts[field] != null) throw new Error(`新建${facts.certificateType === 'DOMESTIC' ? '国内' : facts.certificateType}注册证不支持${field === 'modelSpecifications' ? '型号规格' : factLabels[field]}字段`)
   }
   validateFacts(facts)
-  if (facts.certificateType === 'DOMESTIC' && facts.ownProduct === false && !facts.projectCode?.trim()) throw new Error('请填写实际项目代码')
 }
 export const factOptions = (field: string, type: CertificateType): Array<{label: string; value: any}> => {
   if (field === 'certificateStatus') return [{value:'VALID',label:'有效'}, ...(type === 'CE' ? [{value:'SUSPENDED',label:'暂停'}] : []), {value:'REVOKED',label:'撤销'}, {value:'EXPIRED',label:'失效'}]

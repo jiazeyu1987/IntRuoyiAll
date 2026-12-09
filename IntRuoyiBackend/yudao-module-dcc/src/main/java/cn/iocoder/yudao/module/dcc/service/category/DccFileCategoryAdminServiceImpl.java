@@ -25,6 +25,14 @@ import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.protection.DccControlledFileUploadPolicyMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper;
 import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryLifecycleStageEnum;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteNodeDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSnapshotDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.protection.DccControlledFileTemporaryFileDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.protection.DccControlledFileTemporaryFileMapper;
+import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeAssignmentFileDO;
+import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeAssignmentFileMapper;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.dao.DuplicateKeyException;
@@ -50,6 +58,11 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.FILE_DIRECTOR
 @Service
 @Validated
 public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminService {
+
+    @Resource private DccCategoryApprovalRouteNodeMapper routeNodeMapper;
+    @Resource private DccControlledFileRouteSnapshotMapper routeSnapshotMapper;
+    @Resource private DccControlledFileTemporaryFileMapper temporaryFileMapper;
+    @Resource private DccProjectCodeAssignmentFileMapper assignmentFileMapper;
 
     private static final String LOCAL_SOURCE = "LOCAL";
 
@@ -157,6 +170,42 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
         validateCategoryDeletable(id);
         if (categoryMapper.deleteById(id) != 1) {
             throw exception(DccFileCategoryAdminErrors.WRITE_INCOMPLETE, "删除类别");
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteUnusedConfiguration(Long id) {
+        storageMappingGuard.requireCategoryUnmapped(id);
+        validateCategoryExists(id);
+        if (categoryMapper.selectCount(DccFileCategoryDO::getParentId, id) > 0) {
+            throw exception(FILE_CATEGORY_DELETE_CHILD_EXISTS);
+        }
+        if (controlledFileMapper.selectCount(DccControlledFileDO::getCategoryId, id) > 0
+                || controlledFileMasterMapper.selectCount(DccControlledFileMasterDO::getCategoryId, id) > 0
+                || temporaryFileMapper.selectCount(DccControlledFileTemporaryFileDO::getCategoryId, id) > 0
+                || assignmentFileMapper.selectCount(DccProjectCodeAssignmentFileDO::getCategoryIdSnapshot, id) > 0) {
+            throw exception(FILE_CATEGORY_DELETE_REFERENCED);
+        }
+        var routes = routeMapper.selectList(DccCategoryApprovalRouteDO::getCategoryId, id);
+        for (var route : routes) {
+            if (routeSnapshotMapper.selectCount(DccControlledFileRouteSnapshotDO::getSourceApprovalMatrixId, route.getId()) > 0) {
+                throw exception(DccCategoryApprovalMatrixAdminErrors.MATRIX_IN_USE);
+            }
+        }
+        // 仅清理此类别拥有的配置；实际目录、审批岗位、文件和历史证据不在删除范围内。
+        for (var route : routes) {
+            routeNodeMapper.delete(DccCategoryApprovalRouteNodeDO::getRouteId, route.getId());
+        }
+        routeMapper.delete(DccCategoryApprovalRouteDO::getCategoryId, id);
+        bindingMapper.delete(DccCategoryDirectoryBindingDO::getCategoryId, id);
+        permissionRuleMapper.delete(DccFileCategoryPermissionRuleDO::getCategoryId, id);
+        viewMatrixRuleMapper.delete(DccCategoryViewMatrixRuleDO::getCategoryId, id);
+        distributionRuleMapper.delete(DccFileCategoryDistributionRuleDO::getCategoryId, id);
+        trainingRuleMapper.delete(DccFileCategoryTrainingRuleDO::getCategoryId, id);
+        uploadPolicyMapper.delete(DccControlledFileUploadPolicyDO::getCategoryId, id);
+        if (categoryMapper.deleteById(id) != 1) {
+            throw exception(DccFileCategoryAdminErrors.WRITE_INCOMPLETE, "删除类别及配套配置");
         }
     }
 

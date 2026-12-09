@@ -21,7 +21,7 @@ function component(file, bindings, exposed) {
   const source = parse(read(file)).descriptor.scriptSetup.content
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
   const body = ast.statements.filter(s => !ts.isImportDeclaration(s)).map(s => s.getText(ast)).join('\n')
-  const errors = [], successes = [], context = { ...vue, onMounted() {}, onActivated() {}, onDeactivated() {}, onBeforeUnmount() {}, watch() {}, useDocumentVisibility: () => vue.ref('visible'), useTimeoutPoll: () => ({ pause() {}, resume() {} }), defineExpose() {}, defineOptions() {}, defineProps: () => ({ canUpdate: true }), useMessage: () => ({ error: x => errors.push(x), success: x => successes.push(x) }), ...bindings }
+  const errors = [], successes = [], context = { ...vue, onMounted() {}, onActivated() {}, onDeactivated() {}, onBeforeUnmount() {}, watch() {}, useDocumentVisibility: () => vue.ref('visible'), useTimeoutPoll: () => ({ pause() {}, resume() {} }), defineExpose() {}, defineEmits: () => () => {}, defineOptions() {}, defineProps: () => ({ canUpdate: true }), useMessage: () => ({ error: x => errors.push(x), success: x => successes.push(x) }), ...bindings }
   const instance = Function(...Object.keys(context), compile(body) + `; return { ${exposed} };`)(...Object.values(context))
   return { instance, errors, successes }
 }
@@ -109,16 +109,16 @@ test('idle editor rejects duplicates, invisible values and out-of-range data, th
   assert.match(denied.errors[0], /无权/)
 })
 
-test('DCC schedule save uses loaded tenant rowVersion and all recipients; conflict stays visible and does not consume draft', async () => {
-  const config = { enabled: true, dailyRunTime: '09:00', timezone: 'Asia/Shanghai', thresholdDaysJson: '[30,8,2,1]', thresholdRecipientUserIds: { T_30: [1], T_8: [2], T_2: [3], T_1: [4] }, rowVersion: 7 }
+test('DCC schedule save uses loaded tenant rowVersion and does not submit recipient fields; conflict stays visible and does not consume draft', async () => {
+  const config = { enabled: true, dailyRunTime: '09:00', timezone: 'Asia/Shanghai', thresholdDaysJson: '[30,8,2,1]', thresholdRecipientUserIds: { T_30: [1], T_8: [2], T_2: [3], T_1: [4], CE_T_18: [5], CE_T_12: [6], CE_T_3: [7], CHANGE_CONFIRMATION: [8] }, rowVersion: 7 }
   const writes = []
   let fail = false
-  const h = component(scheduleFile, { getRegistrationCertificateReminderConfig: async () => config, updateRegistrationCertificateReminderConfig: async value => { writes.push(value); if (fail) throw new Error('版本冲突，请刷新'); return { ...config, ...value, rowVersion: 8 } } }, 'loadConfig, handleSave, form')
+  const h = component(scheduleFile, { getRegistrationCertificateReminderConfig: async () => config, updateRegistrationCertificateReminderSchedule: async value => { writes.push(value); if (fail) throw new Error('版本冲突，请刷新'); return { ...config, ...value, rowVersion: 8 } } }, 'loadConfig, handleSave, form')
   await h.instance.loadConfig()
   h.instance.form.dailyRunTime = '10:00'
   await h.instance.handleSave()
   assert.equal(writes[0].expectedRowVersion, 7)
-  assert.deepEqual(writes[0].thresholdRecipientUserIds, config.thresholdRecipientUserIds)
+  assert.deepEqual(writes[0], { enabled: true, dailyRunTime: '10:00', expectedRowVersion: 7 })
   assert.equal(h.instance.form.rowVersion, 8)
   fail = true
   h.instance.form.dailyRunTime = '11:00'
@@ -126,7 +126,7 @@ test('DCC schedule save uses loaded tenant rowVersion and all recipients; confli
   assert.match(h.errors[0], /版本冲突/)
   assert.equal(h.instance.form.dailyRunTime, '11:00')
   assert.equal(h.instance.form.rowVersion, 8)
-  const denied = component(scheduleFile, { defineProps: () => ({ canUpdate: false }), getRegistrationCertificateReminderConfig: async () => config, updateRegistrationCertificateReminderConfig: async () => assert.fail('unauthorized write') }, 'loadConfig, handleSave')
+  const denied = component(scheduleFile, { defineProps: () => ({ canUpdate: false }), getRegistrationCertificateReminderConfig: async () => config, updateRegistrationCertificateReminderSchedule: async () => assert.fail('unauthorized write') }, 'loadConfig, handleSave')
   await denied.instance.loadConfig()
   await denied.instance.handleSave()
   assert.match(denied.errors[0], /无权/)
@@ -191,7 +191,7 @@ test('recipient dialog blocks unloaded/denied writes and duplicate saves; preser
     getRegistrationCertificateReminderConfig: async () => ({ enabled: true, dailyRunTime: '09:00', rowVersion: 3, thresholdRecipientUserIds: { T_30: [1], T_8: [2], T_2: [3], T_1: [4] } }),
     updateRegistrationCertificateReminderConfig: value => { writes.push(value); return new Promise(resolve => { release = resolve }) }
   }, 'open, submit, formRef, loaded, saving, formData')
-  h.instance.formRef.value = { validate: async () => true }
+  h.instance.formRef.value = { validate: async () => true, clearValidate() {} }
   await h.instance.submit()
   assert.equal(writes.length, 0)
   await h.instance.open()
@@ -206,7 +206,7 @@ test('recipient dialog blocks unloaded/denied writes and duplicate saves; preser
   release({ rowVersion: 4 })
   await Promise.all([one, two])
   assert.equal(h.instance.formData.rowVersion, 4)
-  assert.deepEqual(events, [['success']])
+  assert.deepEqual(events, [['success', { rowVersion: 4 }]])
 })
 
 test('recordbook uses loaded global setting, cancel makes no write and server failure restores displayed value', async () => {

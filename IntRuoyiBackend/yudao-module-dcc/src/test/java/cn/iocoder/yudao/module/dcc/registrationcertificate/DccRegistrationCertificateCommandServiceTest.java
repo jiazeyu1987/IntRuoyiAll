@@ -983,16 +983,15 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void validatorRejectsOtherProductWithSystemProjectCode() {
-        DccRegistrationCertificatePrerequisiteValidator validator = validValidator();
-        DccRegistrationCertificateDraftData draft = new DccRegistrationCertificateDraftData(
-                10L, null, " 手填注册证产品 ", 40L,
-                LocalDate.of(2026, 1, 1), "CERT-MANUAL-PROJECT",
-                null, LocalDate.of(2026, 9, 1), LocalDate.of(2031, 9, 1),
-                "II", null, null, null, null, null, null, null,
-                true, false, List.of(30L), "Manual project product remark");
-        ServiceException error=assertThrows(ServiceException.class,()->validator.validate(1L,99L,draft));
-        assertEquals(REGISTRATION_CERTIFICATE_FORMALIZATION_CONFLICT.getCode(),error.getCode());
+    void validatorAllowsNoProjectForOwnedProduct() {
+        var draft=validDraft();
+        var facts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(draft.factsJson());
+        facts.setProjectProducts(List.of());facts.setProjectProduct(null);facts.setProjectCodeIds(List.of());
+        var unbound=new DccRegistrationCertificateDraftData(draft.ownerCompanyId(),null,draft.productName(),null,
+                draft.firstObtainedDate(),draft.certificateNo(),draft.approvalDate(),draft.effectiveDate(),draft.expiryDate(),draft.classification(),
+                draft.registrantName(),draft.modelSpecification(),draft.structureComposition(),draft.intendedUse(),draft.technicalRequirements(),
+                draft.residenceAddress(),draft.productionAddress(),draft.entrustedProduction(),draft.selfProduction(),draft.entrustedEnterpriseIds(),draft.remark(),facts.toJson());
+        assertEquals(draft.productName(), validValidator().validate(1L,99L,unbound).productName());
         verify(projectCodeService,never()).getProjectCode(any(),any());
     }
 
@@ -1102,7 +1101,7 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void validatorRejectsDisabledCrossTenantAndProductReboundProjectCodes() {
+    void validatorRejectsDisabledCrossTenantProjectsButDoesNotRequireMatchingProduct() {
         DccRegistrationCertificatePrerequisiteValidator validator = validValidator();
         DccRegistrationCertificateDraftData draft = copyDraft(
                 validDraft(), LocalDate.of(2026, 1, 1), LocalDate.of(2026, 2, 1),
@@ -1119,13 +1118,11 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
 
         code.setTenantId(1L);
         code.setProductMasterId(21L);
-        ServiceException rebound = assertThrows(ServiceException.class,
-                () -> validator.validate(1L, 99L, draft));
+        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> validator.validate(1L, 99L, draft));
 
         assertEquals(REGISTRATION_CERTIFICATE_PROJECT_CODE_DISABLED.getCode(), disabled.getCode());
         assertEquals(REGISTRATION_CERTIFICATE_PROJECT_CODE_TENANT_MISMATCH.getCode(), crossTenant.getCode());
-        assertEquals(REGISTRATION_CERTIFICATE_PROJECT_CODE_PRODUCT_MISMATCH.getCode(), rebound.getCode());
-        verify(projectCodeService, times(3)).getProjectCode(99L, 40L);
+        verify(projectCodeService, times(4)).getProjectCode(99L, 40L);
     }
 
     @Test

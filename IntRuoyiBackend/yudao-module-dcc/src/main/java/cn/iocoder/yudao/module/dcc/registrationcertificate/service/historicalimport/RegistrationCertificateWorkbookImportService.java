@@ -20,6 +20,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 public class RegistrationCertificateWorkbookImportService {
     private final JdbcTemplate jdbc;
     private final DccRegistrationCertificateMigrationService migration;
+    private final cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificatePrerequisiteValidator validator;
 
     public record ImportResult(Map<String,Integer> sheetCounts, int inserted, int existing) {}
 
@@ -45,9 +46,19 @@ public class RegistrationCertificateWorkbookImportService {
                 return ids.get(0);
             });
             var f = entry.facts();
+            Long projectId = null;
+            if (f.getProjectCode() != null && !f.getProjectCode().isBlank()) {
+                var ids = jdbc.queryForList("SELECT id FROM dcc_project_code WHERE tenant_id=? AND deleted=0 AND status='ENABLE' AND library_scope='PROJECT' AND project_code=?",
+                        Long.class, tenant, f.getProjectCode().trim());
+                if (ids.size() != 1) throw invalidParamException(entry.sheet()+" 第"+entry.row()+"行：项目代码须唯一匹配已启用的系统项目："+f.getProjectCode());
+                projectId = ids.get(0);
+                var project = validator.validateProjectCode(tenant, actor, projectId, null);
+                f.setProjectCode(project.getProjectCode());
+            }
+            f.setProjectCodeIds(projectId == null ? List.of() : List.of(projectId));
             if (entry.product().length()>255 || tooLong(f.getCertificateNo(),128) || tooLong(f.getClassification(),64)
                     || tooLong(f.getRemark(),1024)) throw invalidParamException(entry.sheet()+" 第"+entry.row()+"行：字段长度超出注册证限制");
-            var command = new RowCommand(entry.row(), owner, null, null, entry.product(),
+            var command = new RowCommand(entry.row(), owner, null, projectId, entry.product(),
                     "DOMESTIC".equals(f.getCertificateType()) ? entry.company() : null, f.getCertificateNo(),
                     f.getFirstObtainedDate(), f.getApprovalDate(), f.getEffectiveDate(), f.getExpiryDate(),
                     f.getClassification(), null, null, null, null, null, null, null, null,

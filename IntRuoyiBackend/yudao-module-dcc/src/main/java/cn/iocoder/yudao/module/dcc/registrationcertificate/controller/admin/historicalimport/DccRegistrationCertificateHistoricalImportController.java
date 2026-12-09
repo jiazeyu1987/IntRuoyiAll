@@ -37,7 +37,7 @@ public class DccRegistrationCertificateHistoricalImportController {
 
     @PostMapping("/workbook")
     @Operation(summary = "批量导入注册证 Excel")
-    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:historical-import:workbook') and @ss.hasRole('dcc_registration_certificate_approver')")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:historical-import:workbook') and @ss.hasAnyRoles('super_admin', 'dcc_registration_certificate_upload', 'dcc_registration_certificate_approver')")
     public CommonResult<RegistrationCertificateWorkbookImportService.ImportResult> importWorkbook(
             @RequestParam("file") MultipartFile file) throws IOException {
         return success(workbookImport.importFile(file,

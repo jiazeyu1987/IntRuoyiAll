@@ -608,7 +608,7 @@ const handleDelete = async (row: DccFileTypeTaxonomyVO) => {
     return
   }
   try {
-    await message.delConfirm(`确认删除文件分类“${row.name}”吗？`)
+    await message.delConfirm(`确认删除文件分类“${row.name}”及其配套类别、审批矩阵等配置吗？已被业务使用的分类不能删除。`)
   } catch {
     return
   }
