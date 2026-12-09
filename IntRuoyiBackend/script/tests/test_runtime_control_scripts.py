@@ -54,7 +54,7 @@ def test_local_restart_script_is_component_scoped_and_fail_fast():
     assert "frontend-runtime-control-$timestamp.err.log" in script
     assert "`$env:VITE_PORT = '$FrontendPort'" in script
     assert "`$env:VITE_BASE_URL = 'http://127.0.0.1:$BackendPort'" in script
-    assert "$RuntimeControlStateDir = Join-Path $RepoRoot 'runtime\\runtime-control'" in script
+    assert "$RuntimeControlStateDir = '.runtime\\runtime-control'" in script
     assert '$RuntimeControlStateDir = Join-Path $RuntimeDir' not in script
     assert '--yudao.runtime-control.repo-root=$RepoRoot' in script
     assert '--yudao.runtime-control.state-dir=$RuntimeControlStateDir' in script
@@ -65,7 +65,7 @@ def test_local_restart_script_is_component_scoped_and_fail_fast():
     assert "Get-NetTCPConnection -LocalPort $Port -State Listen" in script
     assert "Get-CimInstance Win32_Process" in script
     assert "Stop-MatchingProcesses 'frontend' $FrontendDir" in script
-    assert "Stop-MatchingProcesses 'backend' $RuntimeDir" in script
+    assert "Stop-OwnedBackendListener" in script
     assert "Required Docker container is not running: $Name" in script
     assert "20260523_dcc_nas_transfer_task.sql" in script
     assert "dcc_controlled_file_nas_transfer_task" in script
@@ -83,17 +83,13 @@ def test_local_restart_script_is_component_scoped_and_fail_fast():
     assert "`$env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION = '$DccSignatureEvidenceKeyVersion'" in script
 
 
-def test_local_restart_requires_dedicated_approval_matrix_signing_secret():
+def test_local_restart_no_longer_requires_approval_matrix_signing_secret():
     script = read_script("restart-int-ruoyi-local.ps1")
+    assert "DCC_APPROVAL_MATRIX_BASELINE_TOKEN_SIGNING_SECRET" not in script
+    assert "dcc-approval-matrix-signing-secret.dpapi" not in script
+    assert "20261209_dcc_approval_preparation_proof.sql" in script
+    assert "TABLE_COMMENT='DCC_PREPARATION_PROOF_V1_READY'" in script
 
-    assert "$DccApprovalMatrixBaselineSigningSecret = $env:DCC_APPROVAL_MATRIX_BASELINE_TOKEN_SIGNING_SECRET" in script
-    assert "DCC_APPROVAL_MATRIX_BASELINE_TOKEN_SIGNING_SECRET must contain at least 32 UTF-8 bytes" in script
-    assert "RandomNumberGenerator]::Create()" in script
-    assert "ProtectedData]::Protect" in script
-    assert "DataProtectionScope]::CurrentUser" in script
-    backend_block = script[script.index("function Start-Backend"):script.index("function Start-Website")]
-    assert "ProtectedData]::Unprotect" in backend_block
-    assert "--dcc.approval-matrix.baseline-token.signing-secret=" not in backend_block
 
 
 def test_local_restart_applies_profile_page_schema_dependencies_before_backend_start():
@@ -109,7 +105,7 @@ def test_local_restart_applies_profile_page_schema_dependencies_before_backend_s
 
     backend_block = script[script.index("function Start-Backend"):script.index("function Start-Website")]
     assert backend_block.index("Ensure-RequiredLocalMySqlSchema") < backend_block.index(
-        "Stop-MatchingProcesses 'backend' $RuntimeDir"
+        "Stop-OwnedBackendListener"
     )
 
 
@@ -185,7 +181,11 @@ def test_local_restart_backend_routes_mysql_and_redis_through_unshadowed_docker_
     assert "--spring.datasource.dynamic.datasource.slave.username=root" in script
     assert "--spring.datasource.dynamic.datasource.slave.password=123456" in script
     assert "--spring.data.redis.host=$LocalDockerRuntimeHost" in script
-    assert "LOCAL_DOCKER_PORT_SHADOWED" in script
+    route = script[script.index("function Assert-LocalDockerRuntimePortRoute"):script.index("function Start-Frontend")]
+    assert "$client.ConnectAsync($LocalDockerRuntimeHost, $Port)" in route
+    assert "throw 'Local Docker TCP connection timed out'" in route
+    assert "throw 'Local Docker TCP connection failed'" in route
+    assert "finally { $client.Dispose() }" in route
 
 
 def test_local_restart_backend_defaults_to_tokenless_codex_runner_mode():
@@ -240,7 +240,7 @@ def test_local_restart_backend_blocks_showroom_media_bucket_inconsistency_before
     assert "Assert-LocalShowroomFileConfigProtected" in backend_block
     assert "Assert-LocalShowroomMediaBucketConsistency" in backend_block
     assert backend_block.index("Assert-LocalShowroomFileConfigProtected") < backend_block.index("Assert-LocalShowroomMediaBucketConsistency")
-    assert backend_block.index("Assert-LocalShowroomMediaBucketConsistency") < backend_block.index("Stop-MatchingProcesses 'backend' $RuntimeDir")
+    assert backend_block.index("Assert-LocalShowroomMediaBucketConsistency") < backend_block.index("Stop-OwnedBackendListener")
 
 
 def test_remote_scripts_support_json_and_website_component():

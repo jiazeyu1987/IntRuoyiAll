@@ -756,7 +756,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         TenantContextHolder.setTenantId(1L);
         lenient().when(controlledFileMapper.updateById(any(DccControlledFileDO.class))).thenReturn(1);
         cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.setLoginUser(new cn.iocoder.yudao.framework.security.core.LoginUser().setId(99L).setTenantId(1L).setUserType(2),new org.springframework.mock.web.MockHttpServletRequest());
-        nativeFixtureTokens=new DccApprovalMatrixTokenService();var nativeKey=new DccApprovalMatrixTokenProperties();nativeKey.setSigningSecret("workflow-unit-native-supervisor-HMAC");ReflectionTestUtils.setField(nativeFixtureTokens,"properties",nativeKey);
+        nativeFixtureTokens=new DccApprovalMatrixTokenService();DccApprovalProofTestSupport.attach(nativeFixtureTokens);
         var nativeSource=mock(org.springframework.beans.factory.ObjectProvider.class);lenient().when(nativeSource.getIfAvailable()).thenReturn((DccDirectSupervisorSource)context->new DccDirectSupervisorSource.Evidence(context.tenantId(),context.requesterId(),88L,"TASK_UNIT_ORGANIZATION","actor-99","v1"));
         ReflectionTestUtils.setField(approvalRouteAssigneeResolver,"nativeSupervisors",nativeSource);ReflectionTestUtils.setField(approvalRouteAssigneeResolver,"nativeSourceTokens",nativeFixtureTokens);
         lenient().when(adminUserApi.getUser(99L)).thenReturn(new AdminUserRespDTO().setId(99L).setUsername("uploader").setNickname("文件编制人").setTenantId(1L).setStatus(0).setPostIds(java.util.Set.of(10L)));

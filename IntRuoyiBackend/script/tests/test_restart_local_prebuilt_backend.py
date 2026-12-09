@@ -121,7 +121,6 @@ function Start-Process {
         javaArray = $child.Contains('& java @backendArgs')
         matrixSecretArgument = $child.Contains('DCC_APPROVAL_MATRIX_BASELINE_TOKEN_SIGNING_SECRET')
         matrixCliSecret = $child.Contains('--dcc.approval-matrix.baseline-token.signing-secret=')
-        matrixEnvironmentAssignment = $child.Contains('DCC_APPROVAL_MATRIX_BASELINE_TOKEN_SIGNING_SECRET = [Text.Encoding]::UTF8.GetString')
         configFileArgument = $child.Contains('--spring.config.additional-location=')
         port = $child.Contains('--server.port=48081')
         configPresent = $child.Contains("`$env:DCC_ONLYOFFICE_BASE_URL = 'http://fixture-onlyoffice'") -and
@@ -140,15 +139,7 @@ $OnlyOfficeBaseUrl = 'http://fixture-onlyoffice'
 $OnlyOfficePublicFileBaseUrl = 'http://fixture-files'
 $DccSignatureEvidenceHmacSecret = 'fixture-secret'
 $DccSignatureEvidenceKeyVersion = 'fixture-v1'
-$DccApprovalMatrixBaselineSigningSecret = if ($null -ne $inputData.matrixSecret) { [string]$inputData.matrixSecret } else { '' }
-$DccApprovalMatrixBaselineSigningSecretFile = Join-Path $RepoRoot 'matrix.dpapi'
-if ($inputData.existingSecretFile) { Set-Content -LiteralPath $DccApprovalMatrixBaselineSigningSecretFile -Value '!' }
-$env:DCC_APPROVAL_MATRIX_BASELINE_TOKEN_SIGNING_SECRET = $DccApprovalMatrixBaselineSigningSecret
 $DccConfigurationFile = ''
-if ($inputData.matrixFile) {
-    $DccConfigurationFile = Join-Path $RepoRoot 'matrix.properties'
-    [IO.File]::WriteAllText($DccConfigurationFile, 'dcc.approval-matrix.baseline-token.signing-secret=fixture-explicit-file-key-at-least-32-bytes')
-}
 if ($inputData.missingConfig) { Set-Variable -Name $inputData.missingConfig -Value ' ' }
 $PrebuiltBackendJar = [string]$inputData.jar
 $PrebuiltBackendSha256 = [string]$inputData.sha
@@ -159,7 +150,6 @@ try { Start-Backend } catch { $errorMessage = $_.Exception.Message }
     error = $errorMessage
     events = @($script:events)
     launch = $script:launch
-    matrixSecretFileContents = if (Test-Path -LiteralPath $DccApprovalMatrixBaselineSigningSecretFile) { Get-Content -LiteralPath $DccApprovalMatrixBaselineSigningSecretFile -Raw } else { $null }
     mavenArgs = $script:mavenArgs
     parameters = @($ast.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
 } | ConvertTo-Json -Depth 5 -Compress
@@ -248,28 +238,11 @@ def test_normal_build_finishes_and_copies_before_stop(tmp_path):
     assert next((workspace / "runtime").glob("*.jar")).read_bytes() == fixture.read_bytes()
 
 
-@pytest.mark.parametrize('secret', ['short'])
-def test_short_matrix_key_keeps_running_backend(tmp_path, secret):
-    result, _, _ = invoke_launcher(tmp_path, matrixSecret=secret)
-    assert result['error'] and 'DCC_APPROVAL_MATRIX_BASELINE_TOKEN_SIGNING_SECRET' in result['error']
-    assert_not_stopped(result)
-    assert 'schema-stub' not in result['events']
-
-
-def test_generated_matrix_key_is_persisted_encrypted_and_decrypted_in_child(tmp_path):
-    first, _, workspace = invoke_launcher(tmp_path)
-    second, _, _ = invoke_launcher(tmp_path, workspace=workspace)
-    assert first['error'] is None, first['error']
-    assert second['error'] is None, second['error']
-    assert first['launch']['matrixSecretArgument'] and first['launch']['matrixEnvironmentAssignment']
-    assert not first['launch']['matrixCliSecret']
-    assert first['matrixSecretFileContents'] == second['matrixSecretFileContents']
-
-
-def test_missing_matrix_secret_file_fails_without_regeneration_or_fallback(tmp_path):
-    result, _, _ = invoke_launcher(tmp_path, existingSecretFile='not-dpapi-ciphertext')
-    assert result['error']
-    assert_not_stopped(result)
+def test_key_free_launcher_starts_without_matrix_key_material(tmp_path):
+    result, _, _ = invoke_launcher(tmp_path)
+    assert result['error'] is None, result['error']
+    assert not result['launch']['matrixSecretArgument']
+    assert not result['launch']['matrixCliSecret']
 
 
 @pytest.mark.parametrize('missing', ['missingTenantColumns', 'missingMigrationTable', 'missingMigrationReceipt'])

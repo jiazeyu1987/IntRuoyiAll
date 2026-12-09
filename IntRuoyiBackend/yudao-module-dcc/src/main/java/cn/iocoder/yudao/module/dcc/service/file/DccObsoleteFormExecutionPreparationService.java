@@ -16,10 +16,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.util.*;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 
 /** DCC-only server preparation of independent obsolete form JSON; no native File preparation write. */
 @Service
@@ -38,7 +34,6 @@ public class DccObsoleteFormExecutionPreparationService {
     @Resource private ObjectProvider<DccDirectSupervisorSource> supervisors;
     @Resource private AdminUserApi users;
     @Resource private cn.iocoder.yudao.module.system.api.dept.DeptApi departments;
-    @Resource private DccApprovalMatrixTokenProperties signing;
     @Resource private DccObsoleteFormPreparationProof proof;
     @Resource private DccApplicationRoundService rounds;
     @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.attributes.DccProjectAttributesService projectAttributes;
@@ -375,6 +370,5 @@ public class DccObsoleteFormExecutionPreparationService {
     private String sha256(String text){return cn.hutool.crypto.digest.DigestUtil.sha256Hex(text);}
     private String sign(Map<String,Object> payload){return proof.sign(payload);}
     private void verifyToken(Map<String,Object> payload,String token){proof.verify(payload,token);}
-    private byte[] mac(String text){try{var mac=Mac.getInstance("HmacSHA256");mac.init(new SecretKeySpec(signing.requireSigningKey(),"HmacSHA256"));return mac.doFinal(text.getBytes(StandardCharsets.UTF_8));}catch(java.security.GeneralSecurityException failure){throw new IllegalStateException("DCC_OBSOLETE_PREPARATION_SIGNING_UNAVAILABLE",failure);}}
     private IllegalArgumentException invalid(String code){return Set.of("REWORK_RECORDED_PREPARATION_REQUIRED","REWORK_FROZEN_SOURCE_REQUIRED","REWORK_RELATION_SIGNATURE_UNAVAILABLE").contains(code)?new ReworkSourceUnavailableException("DCC_OBSOLETE_"+code):new IllegalArgumentException("DCC_OBSOLETE_"+code);}
 }

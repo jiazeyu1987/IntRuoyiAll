@@ -2,16 +2,13 @@ package cn.iocoder.yudao.module.dcc.service.file;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.*;
 
 /** Technical baseline/confirmation challenge, neither business approval nor electronic signature. */
 @Service
 public class DccApprovalMatrixTokenService {
-    @Resource private DccApprovalMatrixTokenProperties properties;
+    @Resource private DccApprovalPreparationProofStore proofStore;
     // BEGIN APPLICATION_CUSTOM TOKEN CONTRACT
     private java.time.Clock customClock = java.time.Clock.systemUTC();
     public static final long CUSTOM_TOKEN_LIFETIME_SECONDS = 900;
@@ -92,14 +89,13 @@ public class DccApprovalMatrixTokenService {
         return requireCustomToken(purpose,phase,selection,token,true);
     }
     private Map<String,Object> requireCustomToken(String purpose,String phase,DccApplicationCustomMatrixService.CanonicalSelection selection,String token,boolean current){
-        properties.requireSigningKey();
         if(token==null||token.isBlank()||token.length()>131072)throw customInvalid();var parts=token.split("\\.",-1);if(parts.length!=2)throw customInvalid();
         final byte[] encoded;final String raw;
         try{
             encoded=Base64.getUrlDecoder().decode(parts[0]);var signature=Base64.getUrlDecoder().decode(parts[1]);
             if(!Objects.equals(parts[0],Base64.getUrlEncoder().withoutPadding().encodeToString(encoded))
                     ||!Objects.equals(parts[1],Base64.getUrlEncoder().withoutPadding().encodeToString(signature))
-                    ||!signatureMatches(parts[0],signature,!current))throw customInvalid();
+                    ||!proofMatches(parts[0],parts[1]))throw customInvalid();
             raw=StandardCharsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
                     .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT).decode(java.nio.ByteBuffer.wrap(encoded)).toString();
         }catch(IllegalArgumentException|java.nio.charset.CharacterCodingException malformed){throw customInvalid();}
@@ -146,7 +142,7 @@ public class DccApprovalMatrixTokenService {
                 ||!Objects.equals(JsonUtils.toJsonString(actual.payload()),JsonUtils.toJsonString(new TreeMap<>(saved))))throw nativeInvalid();
     }
     public Map<String,Object> verifyRecordedNativeSupervisor(String expectedDigest,String token){
-        var saved=verify(token,true);if(!"NATIVE_SUPERVISOR_SOURCE".equals(saved.get("purpose"))||expectedDigest==null||!Objects.equals(expectedDigest,nativeDigest(saved)))throw nativeInvalid();return saved;
+        var saved=verify(token);if(!"NATIVE_SUPERVISOR_SOURCE".equals(saved.get("purpose"))||expectedDigest==null||!Objects.equals(expectedDigest,nativeDigest(saved)))throw nativeInvalid();return saved;
     }
     public void requireRecordedNativeSupervisor(cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO file,cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccApprovalMatrixBaselineVO baseline,List<DccControlledFileApprovalRouteAssigneeResolver.ResolvedRouteNode> nodes,Map<String,Object> frozen){
         if(file==null||baseline==null||frozen==null||!(frozen.get("sourceDigest") instanceof String digest)||!(frozen.get("sourceToken") instanceof String token)||!(frozen.get("payload") instanceof Map<?,?>))throw nativeInvalid();
@@ -165,16 +161,13 @@ public class DccApprovalMatrixTokenService {
     public String issueConfirmation(Context context,String canonical,Long id,Integer version,String digest){requireExpected(id,version,digest);var payload=payload("CONFIRMATION",context,canonical);payload.put("afterId",String.valueOf(id));payload.put("afterVersion",version);payload.put("afterDigest",digest);return sign(payload);}
     public void requireConfirmation(Context context,String token,String canonical,Long id,Integer version,String digest){requireExpected(id,version,digest);var payload=verify(token);requireContext(payload,"CONFIRMATION",context);if(!(payload.get("afterVersion") instanceof Number actualVersion)||!Objects.equals(canonical,payload.get("baseline"))||!Objects.equals(String.valueOf(id),payload.get("afterId"))||version!=actualVersion.intValue()||!Objects.equals(digest,payload.get("afterDigest")))throw invalid();}
     private Map<String,Object> payload(String purpose,Context context,String canonical){validate(context);if(!Objects.equals(canonical,DccApprovalMatrixCanonicalizer.canonicalize(JsonUtils.parseObject(canonical,Map.class))))throw invalid();var payload=new TreeMap<String,Object>();payload.put("version","DCC_MATRIX_TOKEN_V1");payload.put("purpose",purpose);payload.put("context",contextValue(context));payload.put("baseline",canonical);return payload;}
-    private String sign(Map<String,Object> payload){String encoded=Base64.getUrlEncoder().withoutPadding().encodeToString(JsonUtils.toJsonString(payload).getBytes(StandardCharsets.UTF_8));return encoded+"."+Base64.getUrlEncoder().withoutPadding().encodeToString(mac(encoded));}
-    private Map<String,Object> verify(String token){return verify(token,false);}
-    private Map<String,Object> verify(String token,boolean recorded){properties.requireSigningKey();if(token==null||token.isBlank()||token.length()>131072)throw invalid();String[] parts=token.split("\\.",-1);if(parts.length!=2)throw invalid();try{if(!signatureMatches(parts[0],Base64.getUrlDecoder().decode(parts[1]),recorded))throw invalid();var payload=JsonUtils.parseObject(new String(Base64.getUrlDecoder().decode(parts[0]),StandardCharsets.UTF_8),Map.class);if(payload==null||!"DCC_MATRIX_TOKEN_V1".equals(payload.get("version")))throw invalid();return payload;}catch(IllegalArgumentException malformed){throw invalid();}}
-    private boolean signatureMatches(String input,byte[] signature,boolean recorded){
-        var keys=new ArrayList<byte[]>();keys.add(properties.requireSigningKey());
-        if(recorded)keys.addAll(properties.recordedVerificationKeys());
-        return keys.stream().anyMatch(key->MessageDigest.isEqual(mac(input,key),signature));
+    private String sign(Map<String,Object> payload){String json=JsonUtils.toJsonString(payload);String encoded=Base64.getUrlEncoder().withoutPadding().encodeToString(json.getBytes(StandardCharsets.UTF_8));return encoded+"."+proofStore.issue("MATRIX",json);}
+    private Map<String,Object> verify(String token){if(token==null||token.isBlank()||token.length()>131072)throw invalid();String[] parts=token.split("\\.",-1);if(parts.length!=2)throw invalid();try{if(!proofMatches(parts[0],parts[1]))throw invalid();var payload=JsonUtils.parseObject(new String(Base64.getUrlDecoder().decode(parts[0]),StandardCharsets.UTF_8),Map.class);if(payload==null||!"DCC_MATRIX_TOKEN_V1".equals(payload.get("version")))throw invalid();return payload;}catch(IllegalArgumentException malformed){throw invalid();}}
+    private boolean proofMatches(String encoded,String token){
+        byte[] bytes=Base64.getUrlDecoder().decode(encoded);
+        if(!encoded.equals(Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)))return false;
+        return proofStore.matches("MATRIX",new String(bytes,StandardCharsets.UTF_8),token);
     }
-    private byte[] mac(String input){return mac(input,properties.requireSigningKey());}
-    private byte[] mac(String input,byte[] key){try{var mac=Mac.getInstance("HmacSHA256");mac.init(new SecretKeySpec(key,"HmacSHA256"));return mac.doFinal(input.getBytes(StandardCharsets.UTF_8));}catch(java.security.GeneralSecurityException unavailable){throw new IllegalStateException("matrix confirmation signing dependency unavailable",unavailable);}}
     private void requireContext(Map<String,Object> payload,String purpose,Context context){validate(context);if(!purpose.equals(payload.get("purpose"))||!Objects.equals(contextValue(context),payload.get("context")))throw invalid();}
     private List<Object> contextValue(Context c){return Arrays.asList(String.valueOf(c.tenantId()),String.valueOf(c.actorId()),String.valueOf(c.projectId()),String.valueOf(c.categoryId()),String.valueOf(c.taxonomyId()),c.actionType(),c.fileId()==null?null:String.valueOf(c.fileId()),c.applicationContextKey());}
     private void validate(Context c){if(c==null||c.tenantId()==null||c.tenantId()<=0||c.actorId()==null||c.actorId()<=0||c.projectId()==null||c.projectId()<=0||c.categoryId()==null||c.categoryId()<=0||c.taxonomyId()==null||c.taxonomyId()<=0||c.fileId()!=null&&c.fileId()<=0||!Set.of("NEW","REVISION","OBSOLETE").contains(c.actionType()==null?"":c.actionType())||c.applicationContextKey()==null||c.applicationContextKey().isBlank()||c.applicationContextKey().length()>128)throw invalid();}

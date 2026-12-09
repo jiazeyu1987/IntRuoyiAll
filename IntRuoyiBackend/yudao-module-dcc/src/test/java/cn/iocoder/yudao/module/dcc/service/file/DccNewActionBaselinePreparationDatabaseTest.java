@@ -167,8 +167,7 @@ class DccNewActionBaselinePreparationDatabaseTest extends DccPreparedExecutionIn
                 .active(true).source("LOCAL").approvalSourceMode("PUBLIC_MATRIX").lifecycleStage("DEVELOPMENT").fileTypeTaxonomyId(6L).build();categories.insert(category);
         jdbc.update("UPDATE dcc_file_category SET tenant_id=1 WHERE id=2");
         matrixSources=new DccApprovalMatrixSourceService();wire(matrixSources,"categories",categories,"routes",rawRoutes,"nodes",rawNodes,"datePolicy",dates);
-        var key=new DccApprovalMatrixTokenProperties();key.setSigningSecret("ic21-isolated-technical-baseline-key-at-least-32-bytes");
-        tokens=new DccApprovalMatrixTokenService();wire(tokens,"properties",key);
+        tokens=new DccApprovalMatrixTokenService();DccApprovalProofTestSupport.attach(tokens);
         var savedTypeAvailability=mock(cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyAdminService.class);
         when(savedTypeAvailability.resolveActiveCategoryId(6L)).thenReturn(2L);
         when(savedTypeAvailability.resolveActiveCategoryId(8L)).thenReturn(3L);

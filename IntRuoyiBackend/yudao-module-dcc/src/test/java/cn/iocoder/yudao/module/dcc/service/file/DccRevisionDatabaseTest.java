@@ -34,7 +34,7 @@ import static org.mockito.Mockito.*;
         DccControlledFileAssignmentScopeService.class, DccWorkflowDatePolicy.class,
         DccApplicationExecutionContractService.class,DccLifecycleEffectiveContractResolver.class,DccExecutionDefinitionTransitions.class,
         DccBoundWorkflowContractResolver.class,DccObsoleteFormPreparationProof.class,DccObsoleteFormRuntimeStore.class,DccObsoleteFormRuntimeSnapshotMapper.class,DccObsoleteFormRuntimeObligationMapper.class,
-        DccApprovalMatrixTokenService.class,DccApprovalMatrixTokenProperties.class,
+        DccApprovalMatrixTokenService.class,DccApprovalPreparationProofStore.class,
         DccApplicationRoundService.class,DccWorkingApplicationDraftInitializer.class,
         cn.iocoder.yudao.module.dcc.service.projectcode.attributes.DccProjectApplicationSnapshotService.class,
         cn.iocoder.yudao.module.dcc.service.projectcode.attributes.DccProjectAttributesService.class,DccRevisionDatabaseTest.PreparedBeans.class})

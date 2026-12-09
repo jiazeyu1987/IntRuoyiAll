@@ -99,12 +99,11 @@ class DccObsoleteFormOpenDraftDatabaseTest extends BaseDbUnitTest {
         source=new DccObsoleteFormExecutionPreparationService();supervisorProvider=mock(org.springframework.beans.factory.ObjectProvider.class);
         users=mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class);when(users.getUser(anyLong())).thenAnswer(c->new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO().setId(c.getArgument(0)).setTenantId(1L).setStatus(0).setUsername("actual-directory-account").setNickname("实际目录候选").setPostIds(Set.of(10L)));
         when(users.getUserList(any())).thenAnswer(c->c.<Collection<Long>>getArgument(0).stream().map(users::getUser).toList());
-        var key=new DccApprovalMatrixTokenProperties();key.setSigningSecret("ic29-private-form-draft-HMAC-key-at-least-32-bytes");
-        tokens=new DccApprovalMatrixTokenService();wire(tokens,"properties",key);var proof=new DccObsoleteFormPreparationProof();wire(proof,"signing",key);
+        tokens=new DccApprovalMatrixTokenService();DccApprovalProofTestSupport.attach(tokens);var proof=new DccObsoleteFormPreparationProof();DccApprovalProofTestSupport.attach(proof);
         matrixSources=new DccApprovalMatrixSourceService();var dates=new DccWorkflowDatePolicy();dates.setZoneId("Asia/Shanghai");
         wire(matrixSources,"categories",sql.getMapper(cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper.class),"routes",sql.getMapper(cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteMapper.class),"nodes",sql.getMapper(cn.iocoder.yudao.module.dcc.dal.mysql.route.DccCategoryApprovalRouteNodeMapper.class),"datePolicy",dates);
         wire(source,"files",files,"masters",masters,"projects",projects,"projectAccess",projectAccess,"categoryPermissions",permissions,"rounds",rounds,"projectAttributes",attributes,
-                "sources",matrixSources,"tokens",tokens,"signing",key,"proof",proof,"supervisors",supervisorProvider,"users",users);
+                "sources",matrixSources,"tokens",tokens,"proof",proof,"supervisors",supervisorProvider,"users",users);
         wire(obsolete,"executionPreparation",source);
         var adapter=new DccControlledFileObsoleteFormEffectExecutor(obsolete);wire(adapter,"executionPreparation",source);wire(formCenter,"lifecycleAdapters",List.of(adapter));
     }
