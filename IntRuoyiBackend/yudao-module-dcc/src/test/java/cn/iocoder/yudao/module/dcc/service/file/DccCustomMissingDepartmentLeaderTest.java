@@ -53,10 +53,8 @@ class DccCustomMissingDepartmentLeaderTest {
         provider.addBean("testDirectSupervisor", (DccDirectSupervisorSource) context ->
                 new DccDirectSupervisorSource.Evidence(context.tenantId(), context.requesterId(), 88L,
                         "USER_MANAGEMENT", "DCC241016C15-supervisor", "1"));
-        var properties = new DccApprovalMatrixTokenProperties();
-        properties.setSigningSecret("DCC241016C15-unit-signing-key-not-runtime-32-bytes");
         var tokens = new DccApprovalMatrixTokenService();
-        ReflectionTestUtils.setField(tokens, "properties", properties);
+        DccApprovalProofTestSupport.attach(tokens);
         resolver = new DccControlledFileApprovalRouteAssigneeResolver();
         ReflectionTestUtils.setField(resolver, "adminUserApi", users);
         ReflectionTestUtils.setField(resolver, "deptApi", departments);

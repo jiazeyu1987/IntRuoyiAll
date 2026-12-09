@@ -123,3 +123,5 @@ DELETE FROM dcc_project_file_reference;
 DELETE FROM dcc_controlled_file_source_ownership;
 
 DELETE FROM dcc_registration_certificate_product;
+
+DELETE FROM dcc_approval_preparation_proof;

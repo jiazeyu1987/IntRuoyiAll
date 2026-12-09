@@ -2,6 +2,10 @@
   "schemaVersion": "ApplicationDatabaseContract/v1",
   "contracts": [
     {
+      "id": "dcc-approval-preparation-proof",
+      "file": "dcc-approval-preparation-proof.sql"
+    },
+    {
       "id": "mes-pqc-rule-key",
       "file": "mes-pqc-rule-key.sql"
     },

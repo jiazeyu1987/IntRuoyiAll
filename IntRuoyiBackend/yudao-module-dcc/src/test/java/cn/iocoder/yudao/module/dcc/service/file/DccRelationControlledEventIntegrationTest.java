@@ -62,7 +62,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_PROJECT_A
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 
 @Import({DccControlledFileLifecycleService.class,DccLifecycleEffectiveContractResolver.class,DccWorkflowDatePolicy.class,DccWorkflowFileStateAudit.class,
-        DccBoundWorkflowContractResolver.class,DccObsoleteFormPreparationProof.class,DccApprovalMatrixTokenProperties.class,
+        DccBoundWorkflowContractResolver.class,DccObsoleteFormPreparationProof.class,DccApprovalPreparationProofStore.class,
         DccObsoleteFormRuntimeStore.class,DccObsoleteFormRuntimeSnapshotMapper.class,DccObsoleteFormRuntimeObligationMapper.class,
         DccObsoleteRetentionService.class,DccControlledFileNameClaimService.class,DccApplicationRoundService.class,
         DccDistributionBatchService.class,DccWorkflowDistributionService.class,

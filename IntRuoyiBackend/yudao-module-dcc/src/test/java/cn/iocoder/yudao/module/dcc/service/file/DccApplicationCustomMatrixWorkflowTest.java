@@ -40,7 +40,7 @@ class DccApplicationCustomMatrixWorkflowTest extends DccPreparedExecutionInherit
         categories.insert(DccFileCategoryDO.builder().id(2L).code("G03").name("任意类型").active(true).source("LOCAL").approvalSourceMode("APPLICATION_CUSTOM").lifecycleStage("OUTPUT").fileTypeTaxonomyId(6L).build());
         jdbc.update("UPDATE dcc_file_category SET tenant_id=1 WHERE id=2");
         cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.setLoginUser(new cn.iocoder.yudao.framework.security.core.LoginUser().setId(99L).setTenantId(1L).setUserType(2),new org.springframework.mock.web.MockHttpServletRequest());
-        var properties=new DccApprovalMatrixTokenProperties();properties.setSigningSecret("g03-workflow-actual-explicit-secret-at-least-32-bytes");tokens=new DccApprovalMatrixTokenService();wire(tokens,"properties",properties);
+        tokens=new DccApprovalMatrixTokenService();DccApprovalProofTestSupport.attach(tokens);
         users=mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class);
         when(users.getUser(anyLong())).thenAnswer(c->new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO().setId(c.getArgument(0)).setTenantId(1L).setStatus(0).setDeptId(51L).setPostIds(Set.of(10L)).setUsername("g03-actor").setNickname("明确人员"));
         when(users.getUserList(any())).thenAnswer(c->c.<Collection<Long>>getArgument(0).stream().map(users::getUser).toList());

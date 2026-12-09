@@ -83,6 +83,14 @@ def test_local_restart_script_is_component_scoped_and_fail_fast():
     assert "`$env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION = '$DccSignatureEvidenceKeyVersion'" in script
 
 
+def test_local_restart_no_longer_requires_approval_matrix_signing_secret():
+    script = read_script("restart-int-ruoyi-local.ps1")
+    assert "DCC_APPROVAL_MATRIX_BASELINE_TOKEN_SIGNING_SECRET" not in script
+    assert "dcc-approval-matrix-signing-secret.dpapi" not in script
+    assert "20261209_dcc_approval_preparation_proof.sql" in script
+    assert "TABLE_COMMENT='DCC_PREPARATION_PROOF_V1_READY'" in script
+
+
 def test_local_restart_applies_profile_page_schema_dependencies_before_backend_start():
     script = read_script("restart-int-ruoyi-local.ps1")
 

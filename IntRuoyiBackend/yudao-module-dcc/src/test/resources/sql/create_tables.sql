@@ -3340,3 +3340,9 @@ CREATE TABLE IF NOT EXISTS dcc_registration_certificate_product (
  state VARCHAR(16) NOT NULL, created_by BIGINT NOT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
  PRIMARY KEY(tenant_id,certificate_id,product_catalog_id), UNIQUE(tenant_id,certificate_id,project_code_id)
 );
+
+CREATE TABLE IF NOT EXISTS dcc_approval_preparation_proof (
+  tenant_id BIGINT NOT NULL, proof_type VARCHAR(16) NOT NULL, token_hash CHAR(64) NOT NULL,
+  payload_json CLOB NOT NULL, create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+  PRIMARY KEY(tenant_id,proof_type,token_hash)
+);
