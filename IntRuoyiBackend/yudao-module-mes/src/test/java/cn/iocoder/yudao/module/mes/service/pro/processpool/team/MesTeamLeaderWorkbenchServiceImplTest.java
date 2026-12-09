@@ -41,6 +41,37 @@ class MesTeamLeaderWorkbenchServiceImplTest {
     @Mock
     private MesActiveOrderHandoffService handoffService;
 
+    @Mock
+    private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper eventMapper;
+
+    @Test
+    void deletesOrphanButRejectsLinkedSubmission() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "eventMapper", eventMapper);
+        MesProProcessPoolEventDO event = new MesProProcessPoolEventDO();
+        event.setId(91L);
+        event.setTenantId(1L);
+        event.setEventType(MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT);
+        event.setProcessId(3L);
+        ProcessPoolTimelineDetailRespVO detail = new ProcessPoolTimelineDetailRespVO();
+        detail.setActualEmployeeUserId(8001L);
+        when(timelineService.getTimelineDetail(91L)).thenReturn(detail);
+        when(eventMapper.selectByIdForUpdate(91L)).thenReturn(event);
+        MesProRouteProcessDO process = new MesProRouteProcessDO();
+        process.setProcessId(3L);
+        when(routeStartAuthorizationService.listAuthorizedRouteProcesses(7001L)).thenReturn(java.util.List.of(process));
+        when(eventMapper.deleteOrphanSubmission(91L, 1L, 7001L)).thenReturn(1, 0);
+        service.deleteOrphanSubmission(7001L, 91L);
+        assertThrows(ServiceException.class, () -> service.deleteOrphanSubmission(7001L, 91L));
+        verify(scopeService, org.mockito.Mockito.times(2)).assertCanAccessEmployee(7001L, "PRODUCTION", 8001L);
+    }
+
+    @Test
+    void rejectsMissingSubmissionWithoutDeleting() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "eventMapper", eventMapper);
+        assertThrows(ServiceException.class, () -> service.deleteOrphanSubmission(7001L, 91L));
+        verify(eventMapper, never()).deleteOrphanSubmission(any(), any(), any());
+    }
+
     private MesTeamLeaderWorkbenchServiceImpl service;
 
     @BeforeEach

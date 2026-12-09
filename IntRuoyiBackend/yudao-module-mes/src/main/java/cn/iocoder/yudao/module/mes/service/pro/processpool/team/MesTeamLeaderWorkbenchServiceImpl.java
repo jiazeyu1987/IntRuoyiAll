@@ -28,6 +28,27 @@ public class MesTeamLeaderWorkbenchServiceImpl implements MesTeamLeaderWorkbench
     private final ProcessPoolTimelineService timelineService;
 
     @Resource
+    private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper eventMapper;
+
+    @Override
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
+    public void deleteOrphanSubmission(Long leaderUserId, Long eventId) {
+        validateLeaderContext(leaderUserId, "PRODUCTION");
+        MesProProcessPoolEventDO event = eventMapper.selectByIdForUpdate(eventId);
+        if (event == null || !MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT.equals(event.getEventType())) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("生产报工记录不存在");
+        }
+        if (!listAuthorizedProcessIds(leaderUserId).contains(event.getProcessId())) {
+            throw exception(PRO_PROCESS_POOL_TEAM_TARGET_SCOPE_DENIED, "工序报工");
+        }
+        scopeService.assertCanAccessEmployee(leaderUserId, "PRODUCTION", timelineService.getTimelineDetail(eventId).getActualEmployeeUserId());
+        if (eventMapper.deleteOrphanSubmission(eventId, event.getTenantId(), leaderUserId) != 1) {
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                    "活跃订单中存在对应生产工单，不能删除报工记录");
+        }
+    }
+
+    @Resource
     private MesActiveOrderHandoffService handoffService;
 
     public MesTeamLeaderWorkbenchServiceImpl(MesTeamLeaderScopeService scopeService,

@@ -473,7 +473,9 @@
             SELECT ranked_review.tenant_id,
                    ranked_review.event_id,
                    ranked_review.leader_user_id,
-                   CASE WHEN ranked_review.review_status = 'REJECTED'
+                   CASE WHEN (ranked_review.review_status = 'REJECTED'
+                        OR (ranked_review.review_status = 'APPROVED' AND ranked_review.leader_type = 'PRODUCTION'
+                            AND review_event.event_type = 'PRODUCTION_SUBMIT'))
                         AND review_event.event_type IN ('PQC_INSPECTION', 'PRODUCTION_SUBMIT')
                         AND EXISTS (
                             SELECT 1 FROM mes_pro_process_pool_event_revision correction
@@ -562,7 +564,11 @@
                                         AND JSON_TYPE(JSON_EXTRACT(review_event.raw_payload, '$.activeOrderId')) = 'INTEGER'
                                         AND JSON_UNQUOTE(JSON_EXTRACT(review_event.raw_payload, '$.activeOrderId')) = CAST(correction_task.active_order_id AS CHAR)
                                         AND JSON_VALID(correction_task.responsibility_snapshot_json)
-                                        AND ((JSON_UNQUOTE(JSON_EXTRACT(review_event.raw_payload, '$.signatureIdentityDomain')) = 'SYSTEM_USER'
+                                        AND ((ranked_review.review_status = 'APPROVED'
+                                              AND correction.modified_by_user_id = ranked_review.leader_user_id
+                                              AND correction.revision_signature_user_id = ranked_review.leader_user_id
+                                              AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'APPROVED_PRODUCTION_CORRECTION')
+                                           OR (JSON_UNQUOTE(JSON_EXTRACT(review_event.raw_payload, '$.signatureIdentityDomain')) = 'SYSTEM_USER'
                                               AND correction.modified_by_user_id = review_event.actual_employee_id
                                               AND JSON_UNQUOTE(JSON_EXTRACT(correction_task.responsibility_snapshot_json, '$.correctionOrigin')) = 'OWN_RETURN_CORRECTION')
                                            OR ((<include refid="ProductionLeaderCorrectionIdentity"/>)
