@@ -70,8 +70,7 @@ class DccNativeUploadCompletionDatabaseTest extends DccNativeUploadSupervisorWor
                 .active(true).approvalSourceMode("PUBLIC_MATRIX").source("LOCAL").lifecycleStage("DEVELOPMENT").fileTypeTaxonomyId(6L).build();categories.insert(category);
         jdbc.update("UPDATE dcc_file_category SET tenant_id=1 WHERE id=2");
         matrixSources=new DccApprovalMatrixSourceService();wire(matrixSources,"categories",categories,"routes",rawRoutes,"nodes",rawNodes,"datePolicy",dates);
-        var key=new DccApprovalMatrixTokenProperties();key.setSigningSecret("ic21-isolated-technical-baseline-key-at-least-32-bytes");
-        tokens=new DccApprovalMatrixTokenService();wire(tokens,"properties",key);
+        tokens=new DccApprovalMatrixTokenService();DccApprovalProofTestSupport.attach(tokens);
         baselines=new DccApprovalMatrixBaselineService();wire(baselines,"sources",matrixSources,"tokens",tokens,"files",files);
         if(Arrays.stream(baselines.getClass().getDeclaredFields()).anyMatch(f->f.getName().equals("executionContracts")))wire(baselines,"executionContracts",contracts);
         workflow=new DccControlledFileWorkflowServiceImpl();defaults(workflow);

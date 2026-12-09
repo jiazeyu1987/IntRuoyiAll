@@ -10,26 +10,22 @@ import cn.iocoder.yudao.module.dcc.service.file.DccApplicationCustomMatrixServic
 import cn.iocoder.yudao.module.dcc.service.file.DccApplicationCustomMatrix.ApprovalSourceMode;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Actual TokenService, existing signing properties/mac and current JsonUtils. No mock signer or fake authorization. */
+/** Actual TokenService, server-issued receipts and current JsonUtils. Server receipt storage port is isolated; expiry and identity checks use the real service. */
 class DccApplicationCustomMatrixTokenTest {
-    private static final String KEY="g03-explicit-isolated-test-key-32-bytes-long";
-    @Test void retiredCustomKeyIsRestrictedToFrozenEvidence()throws Exception {
+    @org.junit.jupiter.api.AfterEach void clearTenant(){cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();}
+    @Test void receiptSurvivesServiceRecreationButExpiryStillBlocksNewSubmissions()throws Exception {
         var old=service();clock(old,issued);
         var proof=old.issueCustomSupervisorReserved(reserved(),r(),evidence());
-        var rotated=service();clock(rotated,issued.plusSeconds(1000));
-        var properties=new DccApprovalMatrixTokenProperties();
-        properties.setSigningSecret("rotated-custom-current-key-at-least-32-bytes");
-        properties.setRecordedVerificationSecrets(List.of(KEY));
-        var field=rotated.getClass().getDeclaredField("properties");field.setAccessible(true);field.set(rotated,properties);
-        rotated.requireRecordedCustomSupervisorReserved(reserved(),r(),evidence(),proof.sourceDigest(),proof.sourceToken());
-        assertThrows(IllegalArgumentException.class,()->rotated.requireCustomSupervisorReserved(reserved(),r(),evidence(),proof.sourceDigest(),proof.sourceToken()));
+        var restarted=service();clock(restarted,issued.plusSeconds(1000));
+        org.springframework.test.util.ReflectionTestUtils.setField(restarted,"proofStore",
+                org.springframework.test.util.ReflectionTestUtils.getField(old,"proofStore"));
+        restarted.requireRecordedCustomSupervisorReserved(reserved(),r(),evidence(),proof.sourceDigest(),proof.sourceToken());
+        assertThrows(IllegalArgumentException.class,()->restarted.requireCustomSupervisorReserved(reserved(),r(),evidence(),proof.sourceDigest(),proof.sourceToken()));
     }
     private DccApprovalMatrixTokenService service()throws Exception {
-        var properties=new DccApprovalMatrixTokenProperties();properties.setSigningSecret(KEY);
-        var service=new DccApprovalMatrixTokenService();Field field=service.getClass().getDeclaredField("properties");field.setAccessible(true);field.set(service,properties);return service;
+        var service=new DccApprovalMatrixTokenService();DccApprovalProofTestSupport.attach(service);return service;
     }
     private Path repositoryRoot(){Path root=Path.of("").toAbsolutePath();while(root!=null&&!Files.isRegularFile(root.resolve("AGENTS.md")))root=root.getParent();if(root==null)throw new IllegalStateException("Repository token fixture resources are unavailable");return root;}
-    private Path task(){return repositoryRoot().resolve("doc/tasks/20261014-dcc-gap-other-custom-matrix");}
     private final DccApplicationCustomMatrixService matrices=new DccApplicationCustomMatrixService();
     private final DccApplicationCustomMatrix matrix=new DccApplicationCustomMatrix(88L,89L);
     private final Instant issued=Instant.parse("2026-10-15T00:00:00Z");
@@ -39,7 +35,7 @@ class DccApplicationCustomMatrixTokenTest {
     private CanonicalSelection r(){return matrices.canonicalize(reserved(),matrix,List.of(51L,52L));}
     private DccDirectSupervisorSource.Evidence evidence(){return new DccDirectSupervisorSource.Evidence(1L,99L,100L,"USER_MANAGEMENT","relation-99","v3");}
     private void clock(DccApprovalMatrixTokenService service,Instant value)throws Exception{var f=service.getClass().getDeclaredField("customClock");f.setAccessible(true);f.set(service,Clock.fixed(value,ZoneOffset.UTC));}
-    @Test void oldPublicBaselineConfirmationAndNativeSupervisorRemainExactSignedVectors()throws Exception {
+    @Test void publicBaselineConfirmationAndSupervisorKeepTheirExactPayloads()throws Exception {
         var service=service();var fixture=repositoryRoot().resolve("doc/tasks/20261011-dcc-w02-types-matrix/immutable-public-matrix-v2.fixture.json");
         String canonical=DccApprovalMatrixCanonicalizer.canonicalize(JsonUtils.parseObject(Files.readString(fixture),Map.class));
         var c=new DccApprovalMatrixTokenService.Context(1L,7L,8L,9L,10L,"NEW",null,"public-vector-scope");
@@ -47,17 +43,18 @@ class DccApplicationCustomMatrixTokenTest {
         var evidence=new DccDirectSupervisorSource.Evidence(1L,7L,99L,"USER_MANAGEMENT","RELATION-7","v3");
         var source=service.issueNativeSupervisor(c,"c".repeat(64),"public-exact-definition","d".repeat(64),List.of(51L,52L),evidence);
         var actual=new TreeMap<String,String>();actual.put("baseline",baseline);actual.put("confirmation",confirmed);actual.put("nativeToken",source.sourceToken());actual.put("nativeDigest",source.sourceDigest());
-        Path frozen=task().resolve("a22-public-token-vectors.json");
-        if(Boolean.getBoolean("g03.token.capturePublic")) {
-            assertFalse(Files.exists(frozen),"Never overwrite the original public vector");
-            Files.writeString(frozen,JsonUtils.toJsonString(actual));
+        final Map original;
+        try(var frozen=getClass().getResourceAsStream("/dcc/public-matrix-token-vectors.json")){
+            original=JsonUtils.parseObject(new String(Objects.requireNonNull(frozen).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8),Map.class);
         }
-        assertEquals(JsonUtils.parseObject(Files.readString(frozen),Map.class),actual);
+        assertEquals(original.get("nativeDigest"),source.sourceDigest());
+        for(String key:List.of("baseline","confirmation","nativeToken"))
+            assertEquals(((String)original.get(key)).split("\\.")[0],actual.get(key).split("\\.")[0]);
         assertEquals(canonical,service.verifyBaseline(c,baseline));service.requireConfirmation(c,confirmed,canonical,11L,3,"b".repeat(64));
         service.requireNativeSupervisor(source,source.sourceDigest(),source.sourceToken());
         assertThrows(IllegalArgumentException.class,()->service.verifyBaseline(c,confirmed));
     }
-    @Test void realPreviewAndReservedHmacBindExactCanonicalAndTheirOwnPurposesAndPhases()throws Exception{
+    @Test void realPreviewAndReservedReceiptsBindExactCanonicalAndTheirOwnPurposesAndPhases()throws Exception{
         var service=service();clock(service,issued);String pt=service.issueCustomPreview(preview(),p()),rt=service.issueCustomReserved(reserved(),r());
         service.requireCustomPreview(preview(),p(),pt);service.requireCustomReserved(reserved(),r(),rt);
         assertNotEquals(pt,rt);
@@ -84,14 +81,14 @@ class DccApplicationCustomMatrixTokenTest {
             var selection=matrices.canonicalize(changed,matrix,List.of(51L,52L));assertThrows(IllegalArgumentException.class,()->service.requireCustomReserved(changed,selection,token));
         }
     }
-    @Test void sameContextReadReplayIsValidUntilExpiryAndFutureExpiredOrMissingSecretReject()throws Exception{
+    @Test void sameContextReadReplayIsValidUntilExpiryAndFutureExpiredOrUnknownReceiptReject()throws Exception{
         var service=service();clock(service,issued);String token=service.issueCustomPreview(preview(),p());
         service.requireCustomPreview(preview(),p(),token);service.requireCustomPreview(preview(),p(),token);
         clock(service,issued.plusSeconds(899));service.requireCustomPreview(preview(),p(),token);
         clock(service,issued.plusSeconds(900));assertThrows(IllegalArgumentException.class,()->service.requireCustomPreview(preview(),p(),token));
         clock(service,issued.minusSeconds(1));assertThrows(IllegalArgumentException.class,()->service.requireCustomPreview(preview(),p(),token));
-        var missing=new DccApprovalMatrixTokenService();var props=new DccApprovalMatrixTokenProperties();var f=missing.getClass().getDeclaredField("properties");f.setAccessible(true);f.set(missing,props);
-        assertThrows(IllegalStateException.class,()->missing.issueCustomPreview(preview(),p()));
+        var unknown=service();clock(unknown,issued);
+        assertThrows(IllegalArgumentException.class,()->unknown.requireCustomPreview(preview(),p(),token));
     }
     @Test void replayIdentityKeepsSignedSupervisorFactsButNotProofLifetimeAndDoesNotAuthorizeExpiredSubmission()throws Exception{
         var service=service();clock(service,issued);var original=service.issueCustomSupervisorPreview(preview(),p(),evidence());
@@ -111,7 +108,7 @@ class DccApplicationCustomMatrixTokenTest {
         assertThrows(IllegalArgumentException.class,()->service.customSupervisorIdempotencyIdentity(fresh.sourceDigest(),service.issueCustomPreview(preview(),p())));
         assertThrows(IllegalArgumentException.class,()->service.customSupervisorIdempotencyIdentity(fresh.sourceDigest(),fresh.sourceToken()+"tampered"));
         var raw=new String(Base64.getUrlDecoder().decode(fresh.sourceToken().split("\\.")[0]),java.nio.charset.StandardCharsets.UTF_8);
-        assertThrows(IllegalArgumentException.class,()->service.customSupervisorIdempotencyIdentity(fresh.sourceDigest(),signTestPayload(raw.replace("\"phase\":","\"unknown\":true,\"phase\":"))));
+        assertThrows(IllegalArgumentException.class,()->service.customSupervisorIdempotencyIdentity(fresh.sourceDigest(),signTestPayload(service,raw.replace("\"phase\":","\"unknown\":true,\"phase\":"))));
     }
     @Test void publicMatrixIdempotencyJsonAndHashesStayExactlyEqualIncludingLargeLongIdentity(){
         var workflow=new DccControlledFileWorkflowServiceImpl();
@@ -127,7 +124,7 @@ class DccApplicationCustomMatrixTokenTest {
         direct.setDccProjectCodeId(9007199254740993L);direct.setApprovalMatrixBaselineToken("unchanged-public-baseline");
         assertEquals(JsonUtils.toJsonString(direct),org.springframework.test.util.ReflectionTestUtils.invokeMethod(workflow,"idempotencyPayload",direct));
     }
-    @Test void taggedSupervisorHmacBindsRealSourceAndDoesNotAuthorizeConfigurationPurpose()throws Exception{
+    @Test void taggedSupervisorReceiptBindsRealSourceAndDoesNotAuthorizeConfigurationPurpose()throws Exception{
         var service=service();clock(service,issued);var previewProof=service.issueCustomSupervisorPreview(preview(),p(),evidence());
         var reservedProof=service.issueCustomSupervisorReserved(reserved(),r(),evidence());
         service.requireCustomSupervisorPreview(preview(),p(),evidence(),previewProof.sourceDigest(),previewProof.sourceToken());
@@ -144,7 +141,7 @@ class DccApplicationCustomMatrixTokenTest {
         assertEquals("APPLICATION_CUSTOM",previewProof.payload().get("sourceKind"));
         assertFalse(previewProof.payload().containsKey("routeId"));assertFalse(previewProof.payload().containsKey("matrixDigest"));
     }
-    @Test void tamperingPayloadMacCanonicalHashOrPresentingOnlyShaCannotPassActualVerification()throws Exception{
+    @Test void tamperingPayloadReceiptCanonicalHashOrPresentingOnlyShaCannotPassActualVerification()throws Exception{
         var service=service();clock(service,issued);String token=service.issueCustomReserved(reserved(),r());String[] parts=token.split("\\.");
         String raw=new String(Base64.getUrlDecoder().decode(parts[0]),java.nio.charset.StandardCharsets.UTF_8);
         String corrupted=Base64.getUrlEncoder().withoutPadding().encodeToString(raw.replace("APPLICATION_CUSTOM","PUBLIC_MATRIX").getBytes(java.nio.charset.StandardCharsets.UTF_8))+"."+parts[1];
@@ -153,10 +150,10 @@ class DccApplicationCustomMatrixTokenTest {
         assertThrows(IllegalArgumentException.class,()->service.requireCustomReserved(reserved(),r(),r().digest()));
         assertThrows(IllegalArgumentException.class,()->service.issueCustomReserved(reserved(),new CanonicalSelection(r().canonical(),"b".repeat(64))));
     }
-    private String signTestPayload(String raw)throws Exception{
+    private String signTestPayload(DccApprovalMatrixTokenService service,String raw)throws Exception{
         String encoded=Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        var mac=javax.crypto.Mac.getInstance("HmacSHA256");mac.init(new javax.crypto.spec.SecretKeySpec(KEY.getBytes(java.nio.charset.StandardCharsets.UTF_8),"HmacSHA256"));
-        return encoded+"."+Base64.getUrlEncoder().withoutPadding().encodeToString(mac.doFinal(encoded.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var store=(DccApprovalPreparationProofStore)org.springframework.test.util.ReflectionTestUtils.getField(service,"proofStore");
+        return encoded+"."+store.issue("MATRIX",raw);
     }
     @Test void evenAuthenticatedDuplicateUnknownOrModifiedLifetimeEnvelopesAreRejected()throws Exception{
         var service=service();clock(service,issued);String token=service.issueCustomPreview(preview(),p());
@@ -165,7 +162,7 @@ class DccApplicationCustomMatrixTokenTest {
                 raw.replace("\"phase\":","\"phase\":\"PREVIEW\",\"phase\":"),raw+" {}",
                 raw.replace("2026-10-15T00:15:00Z","2026-10-15T00:30:00Z"),
                 raw.replace("\"phase\":\"PREVIEW\"","\"phase\":\"RESERVED\"")))
-            assertThrows(IllegalArgumentException.class,()->service.requireCustomPreview(preview(),p(),signTestPayload(bad)));
+            assertThrows(IllegalArgumentException.class,()->service.requireCustomPreview(preview(),p(),signTestPayload(service,bad)));
     }
     @Test void supervisorIssuanceRefusesMissingAccountsDepartmentsOrUntrustedEvidenceShape()throws Exception{
         var service=service();clock(service,issued);

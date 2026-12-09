@@ -52,6 +52,17 @@ $ShowroomMediaSampleObjects = @(
 )
 $RequiredLocalMySqlMigrations = @(
     [PSCustomObject]@{
+        Name = 'DCC approval preparation receipts'
+        ProbeSql = @'
+SELECT CASE WHEN EXISTS (
+  SELECT 1 FROM information_schema.TABLES
+  WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='dcc_approval_preparation_proof' AND ENGINE='InnoDB'
+    AND TABLE_COMMENT='DCC_PREPARATION_PROOF_V1_READY'
+) THEN 1 ELSE 0 END;
+'@
+        ScriptPath = Join-Path $RepoRoot 'sql\mysql\20261209_dcc_approval_preparation_proof.sql'
+    },
+    [PSCustomObject]@{
         Name = 'DCC project access optional change reason'
         ProbeSql = @'
 SELECT CASE WHEN EXISTS (

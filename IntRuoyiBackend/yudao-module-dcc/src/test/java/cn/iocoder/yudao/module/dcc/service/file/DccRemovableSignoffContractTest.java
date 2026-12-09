@@ -59,9 +59,7 @@ class DccRemovableSignoffContractTest {
         users = mock(AdminUserApi.class);
         when(users.getUser(anyLong())).thenAnswer(call -> account(call.getArgument(0)));
         when(users.getUserList(anyCollection())).thenAnswer(call -> call.<Collection<Long>>getArgument(0).stream().map(this::account).toList());
-        var properties = new DccApprovalMatrixTokenProperties();
-        properties.setSigningSecret("G04-isolated-native-source-HMAC-key-at-least-32-bytes");
-        ReflectionTestUtils.setField(tokens,"properties",properties);
+        DccApprovalProofTestSupport.attach(tokens);
         var providers = mock(ObjectProvider.class);
         organization = mock(DccDirectSupervisorSource.class);
         when(providers.getIfAvailable()).thenReturn(organization);

@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.mockito.ArgumentMatchers.*;
 
-/** Actual DCC raw configuration/definition/HMAC in private H2 and real engine; organizational
+/** Actual DCC raw configuration/definition/receipts in private H2 and real engine; organizational
  * read, enabled directories and action permission remain explicit external ports, never registered production providers. */
 class DccObsoleteFormExecutionPreparationTest extends DccNewActionBaselinePreparationDatabaseTest {
     @Resource org.mybatis.spring.SqlSessionTemplate sql;
@@ -44,7 +44,6 @@ class DccObsoleteFormExecutionPreparationTest extends DccNewActionBaselinePrepar
         jdbc.update("UPDATE dcc_controlled_file SET status='ACTIVE',controlled_time=CURRENT_TIMESTAMP WHERE id=20");
         jdbc.update("UPDATE dcc_controlled_file_master SET latest_controlled_file_id=20,current_active_controlled_file_id=20 WHERE id=10");
         source=new DccObsoleteFormExecutionPreparationService();
-        var config=mock(DccApprovalMatrixTokenProperties.class);when(config.requireSigningKey()).thenReturn("ic26-source-private-preparation-hmac-at-least-32-bytes".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         var provider=mock(org.springframework.beans.factory.ObjectProvider.class);organization=mock(DccDirectSupervisorSource.class);
         when(provider.getIfAvailable()).thenReturn(organization);
         when(organization.require(any())).thenAnswer(c->{var input=c.<DccDirectSupervisorSource.Context>getArgument(0);return new DccDirectSupervisorSource.Evidence(input.tenantId(),input.requesterId(),99L,"ISOLATED_AUTHORITATIVE_PORT","test-source-identity","source-v1");});
@@ -62,11 +61,11 @@ class DccObsoleteFormExecutionPreparationTest extends DccNewActionBaselinePrepar
         obsoleteId=deploy(Files.readString(root.resolve("doc/tasks/20261011-dcc-w05-approval-signatures/bpmn-v5/obsolete.bpmn20.xml")));
         when(definitions.getActiveProcessDefinition(DccControlledFileProcessDefinitionKeys.OBSOLETE)).thenAnswer(c->engine.getRepositoryService().createProcessDefinitionQuery().processDefinitionId(obsoleteId).singleResult());
         wire(contracts,"definitions",definitions);
-        for(var name:List.of("files","masters","projects","projectAccess","categoryPermissions","sources","tokens","executionContracts","routeResolver","readiness","supervisors","users","signing"))
+        for(var name:List.of("files","masters","projects","projectAccess","categoryPermissions","sources","tokens","executionContracts","routeResolver","readiness","supervisors","users"))
             if(Arrays.stream(source.getClass().getDeclaredFields()).anyMatch(f->f.getName().equals(name)))wire(source,name,switch(name){
                 case "files"->files;case "masters"->masters;case "projects"->projects;case "projectAccess"->access;case "categoryPermissions"->permissions;case "sources"->matrixSources;
-                case "tokens"->tokens;case "executionContracts"->contracts;case "routeResolver"->routeResolver;case "readiness"->readonly;case "supervisors"->provider;case "users"->users;case "signing"->config;default->throw new AssertionError(name);});
-        var proof=new DccObsoleteFormPreparationProof();wire(proof,"signing",config);wire(source,"proof",proof);
+                case "tokens"->tokens;case "executionContracts"->contracts;case "routeResolver"->routeResolver;case "readiness"->readonly;case "supervisors"->provider;case "users"->users;default->throw new AssertionError(name);});
+        var proof=new DccObsoleteFormPreparationProof();DccApprovalProofTestSupport.attach(proof);wire(source,"proof",proof);
         var context=BusinessActionContext.builder().tenantId(1L).dataDomain("DCC").systemCode("DCC").objectType("CONTROLLED_FILE").objectId("20").objectVersion("A/1").actionCode("OBSOLETE").objectState("ACTIVE").build();
         var policy=FormActionPolicy.builder().policyId(10L).tenantId(1L).dataDomain("DCC").systemCode("DCC").objectType("CONTROLLED_FILE").actionCode("OBSOLETE").objectState("ACTIVE")
                 .policyType(FormPolicyType.NONE).approvalMode(FormApprovalMode.BPM_REQUIRED).bpmProcessKey(DccControlledFileProcessDefinitionKeys.OBSOLETE).effectExecutorCode("DCC_OBSOLETE").status(FormActionPolicy.STATUS_PUBLISHED).build();
@@ -121,19 +120,16 @@ class DccObsoleteFormExecutionPreparationTest extends DccNewActionBaselinePrepar
         assertEquals("DCC_OBSOLETE_OBSOLETE_PERMISSION_DENIED",assertThrows(IllegalArgumentException.class,this::prepare).getMessage());
         assertEquals(before,original(20L));assertEquals(0,engine.getRuntimeService().createProcessInstanceQuery().count());
     }
-    @Test void registeredRetiredKeyReadsRecordedObsoleteProofButCannotSubmitItAsNew(){
+    @Test void receiptSurvivesServiceRecreationAndStillBindsRecordedForm(){
         String saved=prepare();draftJson=saved;request.setFormData(JsonUtils.parseObject(saved,Map.class));
         var preparation=(Map<String,Object>)request.getFormData().get("dccExecutionPreparation");
         var proof=(DccObsoleteFormPreparationProof)org.springframework.test.util.ReflectionTestUtils.getField(source,"proof");
-        var signing=(DccApprovalMatrixTokenProperties)org.springframework.test.util.ReflectionTestUtils.getField(proof,"signing");
-        byte[] originalKey=signing.requireSigningKey();
         var form=new cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionInstanceDO();
         form.setId(501L);form.setInstanceCode("ACTUAL-FORM-CODE");form.setApplicantUserId(99L);form.setFormDataJson(saved);
-        when(signing.requireSigningKey()).thenReturn("new-obsolete-preparation-signing-key-at-least-32-bytes".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        assertThrows(IllegalArgumentException.class,()->proof.verifyRecorded(files.selectById(20L),form,preparation,obsoleteId,(String)preparation.get("preparedDefinitionDigest")));
-        when(signing.recordedVerificationKeys()).thenReturn(List.of(originalKey));
-        assertNotNull(proof.verifyRecorded(files.selectById(20L),form,preparation,obsoleteId,(String)preparation.get("preparedDefinitionDigest")));
-        assertThrows(IllegalArgumentException.class,()->tx().execute(s->source.verifyExactSubmission(persisted(),request,99L)));
+        var restarted=new DccObsoleteFormPreparationProof();
+        org.springframework.test.util.ReflectionTestUtils.setField(restarted,"proofStore",org.springframework.test.util.ReflectionTestUtils.getField(proof,"proofStore"));
+        assertNotNull(restarted.verifyRecorded(files.selectById(20L),form,preparation,obsoleteId,(String)preparation.get("preparedDefinitionDigest")));
+        assertNotNull(tx().execute(s->source.verifyExactSubmission(persisted(),request,99L)));
         form.setInstanceCode("BORROWED-FORM-CODE");
         assertThrows(IllegalArgumentException.class,()->proof.verifyRecorded(files.selectById(20L),form,preparation,obsoleteId,(String)preparation.get("preparedDefinitionDigest")));
         form.setInstanceCode("ACTUAL-FORM-CODE");

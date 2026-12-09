@@ -9,7 +9,7 @@ class DccPublicRoundNativeSourceGuardTest extends DccRoundFlowContractTest {
     private Map<String,Object> signedPublicSource(String bpm)throws Exception{
         publicProvenance();var file=files.selectById(20L);var rows=routeSnapshots.selectListByControlledFileId(20L);
         var baseline=DccApprovalMatrixSourceService.readCanonical(rows.get(0).getSourceApprovalMatrixJson());
-        var properties=new DccApprovalMatrixTokenProperties();properties.setSigningSecret("rf11-actual-native-source-key-at-least-32-bytes");var tokens=new DccApprovalMatrixTokenService();wire(tokens,"properties",properties);wire(resolver,"nativeSourceTokens",tokens);
+        var tokens=new DccApprovalMatrixTokenService();DccApprovalProofTestSupport.attach(tokens);wire(resolver,"nativeSourceTokens",tokens);
         var proof=tokens.issueNativeSupervisor(new DccApprovalMatrixTokenService.Context(1L,99L,5L,2L,6L,"NEW",20L,"rf11-current-round"),baseline.getMatrixDigest(),file.getPreparedProcessDefinitionId(),file.getPreparedDefinitionDigest(),List.of(51L),new DccDirectSupervisorSource.Evidence(1L,99L,99L,"FORMAL_ORG","relation99","v1"));
         var frozen=new TreeMap<String,Object>();frozen.put("payload",proof.payload());frozen.put("sourceDigest",proof.sourceDigest());frozen.put("sourceToken",proof.sourceToken());
         var runtime=JsonUtils.parseObject(rows.get(0).getRuntimeApprovalNodesJson(),Map.class);runtime.put("nativeSupervisorSource",frozen);
