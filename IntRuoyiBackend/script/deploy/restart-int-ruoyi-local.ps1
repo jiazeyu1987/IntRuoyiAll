@@ -1640,6 +1640,7 @@ function Assert-BackendLaunchConfiguration {
             Fail "Missing required backend launch configuration: $name"
         }
     }
+
 }
 
 function Start-Backend {

@@ -441,6 +441,9 @@ justauth:
 
 # 本地文控审批与延迟生效统一按北京时间计算；缺失配置仍由服务明确报错。
 dcc:
+  approval-matrix:
+    baseline-token:
+      signing-secret: ${DCC_APPROVAL_MATRIX_BASELINE_TOKEN_SIGNING_SECRET:}
   workflow:
     zone-id: Asia/Shanghai
   application-execution:
