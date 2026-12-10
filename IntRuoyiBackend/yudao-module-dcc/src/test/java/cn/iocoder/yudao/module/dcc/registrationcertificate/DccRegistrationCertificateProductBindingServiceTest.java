@@ -22,8 +22,15 @@ class DccRegistrationCertificateProductBindingServiceTest {
         var ds=new DriverManagerDataSource("jdbc:h2:mem:reg_products_"+UUID.randomUUID()+";MODE=MySQL;DB_CLOSE_DELAY=-1","sa","");
         jdbc=new JdbcTemplate(ds);tx=new TransactionTemplate(new DataSourceTransactionManager(ds));
         jdbc.execute("CREATE TABLE dcc_registration_certificate(tenant_id BIGINT,id BIGINT,status VARCHAR(32),deleted INT)");
+        jdbc.execute("CREATE TABLE dcc_registration_certificate_snapshot(id BIGINT,tenant_id BIGINT,facts_json VARCHAR(4000))");
+        for (String function : List.of("EXTRACT", "CONTAINS", "QUOTE")) {
+            String method = "json" + function.charAt(0) + function.substring(1).toLowerCase();
+            jdbc.execute("CREATE ALIAS JSON_" + function + " FOR 'cn.iocoder.yudao.module.dcc.registrationcertificate.DccRegistrationCertificateQueryServiceTest." + method + "'");
+        }
         jdbc.execute("CREATE TABLE dcc_registration_certificate_product(tenant_id BIGINT,product_catalog_id BIGINT,certificate_id BIGINT,project_code_id BIGINT,product_code VARCHAR(128),product_name VARCHAR(255),state VARCHAR(16),created_by BIGINT,PRIMARY KEY(tenant_id,certificate_id,product_catalog_id),UNIQUE(tenant_id,certificate_id,project_code_id))");
         for(long id:List.of(101L,102L)) jdbc.update("INSERT INTO dcc_registration_certificate VALUES(1,?,'ACTIVE',0)",id);
+        jdbc.execute("ALTER TABLE dcc_registration_certificate ADD project_code_id BIGINT");
+        jdbc.execute("ALTER TABLE dcc_registration_certificate ADD current_snapshot_id BIGINT");
         service=new DccRegistrationCertificateProductBindingService(jdbc);
     }
     private DccRegistrationCertificateProjectProduct product(long id) {
@@ -71,7 +78,7 @@ class DccRegistrationCertificateProductBindingServiceTest {
         assertFalse(service.containsProduct(1L,101L,2L));
     }
     @Test void tenantAndCertificateStateRestrictCurrentCertificateList() {
-        jdbc.update("INSERT INTO dcc_registration_certificate VALUES(2,101,'ACTIVE',0)");
+        jdbc.update("INSERT INTO dcc_registration_certificate(tenant_id,id,status,deleted) VALUES(2,101,'ACTIVE',0)");
         tx.executeWithoutResult(s->service.confirm(1L,101L,List.of(product(1)),9L));
         tx.executeWithoutResult(s->service.confirm(2L,101L,List.of(product(1)),9L));
         tx.executeWithoutResult(s->service.confirm(1L,102L,List.of(product(1)),9L));

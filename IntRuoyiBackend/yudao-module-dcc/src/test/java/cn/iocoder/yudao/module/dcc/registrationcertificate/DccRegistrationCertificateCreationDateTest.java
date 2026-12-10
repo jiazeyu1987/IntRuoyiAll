@@ -13,6 +13,7 @@ class DccRegistrationCertificateCreationDateTest {
         facts.setCertificateStatus("VALID");
         facts.setClassification("II");
         facts.setExpiryDate(LocalDate.of(2027, 1, 20));
+        if ("CE".equals(type)) facts.setApprovalDate(LocalDate.of(2026, 11, 27));
         if ("DOMESTIC".equals(type)) {
             facts.setCertificateNo("DATE-TEST");
             facts.setProjectCode("DATE-PROJECT");
@@ -23,20 +24,23 @@ class DccRegistrationCertificateCreationDateTest {
     }
 
     @Test
-    void domesticAndCeCreationRejectRemovedApprovalDate() {
-        for (String type : new String[]{"DOMESTIC", "CE"}) {
-            var facts = facts(type);
-            assertDoesNotThrow(facts::validateCreation);
-            facts.setApprovalDate(LocalDate.of(2026, 11, 27));
-            assertEquals("国内和CE新建注册证不支持批准日期字段", assertThrows(RuntimeException.class, facts::validateCreation).getMessage());
-        }
+    void domesticRejectsApprovalDateAndCeRequiresItAsEffectiveDate() {
+        var domestic = facts("DOMESTIC");
+        assertDoesNotThrow(domestic::validateCreation);
+        domestic.setApprovalDate(LocalDate.of(2026, 11, 27));
+        assertEquals("国内新建注册证不支持批准日期字段", assertThrows(RuntimeException.class, domestic::validateCreation).getMessage());
+        var ce = facts("CE");
+        assertDoesNotThrow(ce::validateCreation);
+        assertEquals(ce.getApprovalDate(), ce.getEffectiveDate());
+        ce.setApprovalDate(null);
+        assertEquals("CE注册证必须填写批准日期", assertThrows(RuntimeException.class, ce::validateCreation).getMessage());
     }
 
     @Test
-    void otherDomesticCreationRequiresActualProjectCodeButOwnProductUsesSystemProject() {
+    void creationAllowsAbsentProjectCodeForOwnAndOtherProducts() {
         var facts = facts("DOMESTIC");
         facts.setProjectCode("  ");
-        assertEquals("请填写实际项目代码", assertThrows(RuntimeException.class, facts::validateCreation).getMessage());
+        assertDoesNotThrow(facts::validateCreation);
         facts.setOwnProduct(true);
         assertDoesNotThrow(facts::validateCreation);
         assertDoesNotThrow(facts("CE")::validateCreation);
@@ -56,9 +60,8 @@ class DccRegistrationCertificateCreationDateTest {
     }
 
     @Test
-    void ceCreationAcceptsMultipleRevisionsWithIndependentOptionalDetailsAndNoApprovalDate() {
+    void ceCreationAcceptsMultipleRevisionsWithIndependentOptionalDetailsAndApprovalDate() {
         var facts = facts("CE");
-        facts.setApprovalDate(null);
         var numbered = new DccRegistrationCertificateFacts.CeCertificate();
         numbered.setRevision("1");
         numbered.setCertificateNo("CE-1");
@@ -70,7 +73,7 @@ class DccRegistrationCertificateCreationDateTest {
         facts.setCeCertificates(java.util.List.of(numbered, dated, revisionOnly));
         assertDoesNotThrow(facts::validateCreation);
         var saved = DccRegistrationCertificateFacts.parse(facts.toJson());
-        assertNull(saved.getApprovalDate());
+        assertEquals(LocalDate.of(2026, 11, 27), saved.getApprovalDate());
         assertEquals(3, saved.getCeCertificates().size());
         assertNull(saved.getCeCertificates().get(0).getIssueDate());
         assertNull(saved.getCeCertificates().get(1).getCertificateNo());
