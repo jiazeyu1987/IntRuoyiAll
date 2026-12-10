@@ -297,7 +297,7 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
             throw exception(FILE_CATEGORY_LIFECYCLE_STAGE_INVALID, categoryCode);
         }
         String normalizedStageName = taxonomyStageName.trim().toLowerCase();
-        if (normalizedStageName.contains("策划") || normalizedStageName.contains("plan")
+        if (normalizedStageName.contains("设计和开发策划") || normalizedStageName.contains("plan")
                 || Objects.equals(normalizedStageName, "清单")) {
             return DccFileCategoryLifecycleStageEnum.PLAN.getCode();
         }
@@ -318,7 +318,7 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
                 || normalizedStageName.contains("transfer")) {
             return DccFileCategoryLifecycleStageEnum.TRANSFER.getCode();
         }
-        throw exception(FILE_CATEGORY_LIFECYCLE_STAGE_INVALID, taxonomyStageName);
+        return DccFileCategoryLifecycleStageEnum.GENERAL.getCode();
     }
 
     public static String resolveLifecycleStageForCategory(String code, String name) {

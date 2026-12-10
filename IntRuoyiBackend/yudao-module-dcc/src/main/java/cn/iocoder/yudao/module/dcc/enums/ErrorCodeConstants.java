@@ -205,7 +205,7 @@ public interface ErrorCodeConstants {
     ErrorCode DCC_DATA_RELATION_CONFLICT = new ErrorCode(1_080_000_151,
             "DCC data relation already exists");
     ErrorCode FILE_CATEGORY_LIFECYCLE_STAGE_INVALID = new ErrorCode(1_080_000_147,
-            "Controlled file category lifecycle stage is invalid: {}");
+            "文件类别生命周期阶段无效：{}");
     ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "文件类别下仍有下级类别，请先删除下级类别");
     ErrorCode FILE_CATEGORY_DELETE_REFERENCED = new ErrorCode(1_080_000_051, "文件类别已被文件、上传记录或项目文件清单使用，不能删除");
     ErrorCode FILE_CATEGORY_DELETE_RELATION_EXISTS = new ErrorCode(1_080_000_158,
@@ -214,7 +214,8 @@ public interface ErrorCodeConstants {
     ErrorCode CONTROLLED_FILE_SUBMIT_DIRECTORY_NOT_LEAF = new ErrorCode(1_080_000_053, "Submitted controlled file directory must be a leaf directory");
     ErrorCode CATEGORY_APPROVAL_MATRIX_SIGNOFF_EMPTY = new ErrorCode(1_080_000_042, "Category approval matrix requires at least one signoff position");
     ErrorCode CATEGORY_APPROVAL_MATRIX_APPROVAL_COUNT_INVALID = new ErrorCode(1_080_000_043, "Category approval matrix requires exactly two approval positions");
-    ErrorCode CATEGORY_APPROVAL_MATRIX_DOC_CONTROL_POSITION_MISSING = new ErrorCode(1_080_000_044, "Category approval matrix requires the fixed DCC position 文控");
+    ErrorCode CATEGORY_APPROVAL_MATRIX_DOC_CONTROL_POSITION_MISSING = new ErrorCode(1_080_000_044,
+            "当前租户缺少已启用的“文控”审批角色，请在审批角色页面配置并分配人员后重试");
     ErrorCode CATEGORY_APPROVAL_MATRIX_POSITION_INACTIVE_OR_MISSING = new ErrorCode(1_080_000_045, "Category approval matrix references an inactive or missing DCC position");
     ErrorCode CATEGORY_APPROVAL_MATRIX_EFFECTIVE_ACCESS_BLOCKED = new ErrorCode(1_080_000_138,
             "Category approval matrix effective access preview is blocked: {}");

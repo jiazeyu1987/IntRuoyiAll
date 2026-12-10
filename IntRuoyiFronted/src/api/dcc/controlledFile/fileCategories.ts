@@ -14,6 +14,7 @@ export type DccCategoryLifecycleStage =
   | 'VERIFICATION'
   | 'VALIDATION'
   | 'TRANSFER'
+  | 'GENERAL'
 
 export interface ControlledFileCategoryVO {
   id?: number
