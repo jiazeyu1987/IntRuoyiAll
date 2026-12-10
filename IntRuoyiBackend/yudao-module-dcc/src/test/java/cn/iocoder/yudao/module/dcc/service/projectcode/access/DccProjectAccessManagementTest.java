@@ -40,6 +40,9 @@ class DccProjectAccessManagementTest {
 
     @BeforeEach
     void setup() {
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                new org.apache.ibatis.builder.MapperBuilderAssistant(new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
+                DccProjectCodeDO.class);
         TenantContextHolder.setTenantId(1L);
         TenantContextHolder.setIgnore(false);
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
@@ -57,6 +60,9 @@ class DccProjectAccessManagementTest {
         project = DccProjectCodeDO.builder().id(100L).status("ENABLE").build();
         project.setTenantId(1L);
         when(projects.selectById(100L)).thenReturn(project);
+        when(projects.selectByIdForUpdate(100L)).thenReturn(project);
+        when(projects.update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(1);
+        when(rules.insert(any(DccProjectAccessRuleDO.class))).thenReturn(1);
         actor = new AdminUserRespDTO().setId(99L).setTenantId(1L).setStatus(0);
         when(users.getUser(99L)).thenReturn(actor);
     }

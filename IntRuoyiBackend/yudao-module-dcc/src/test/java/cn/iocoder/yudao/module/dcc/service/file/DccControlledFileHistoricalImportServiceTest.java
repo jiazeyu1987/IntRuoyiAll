@@ -18,7 +18,6 @@ import cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.system.api.dept.DeptApi;
-import cn.iocoder.yudao.module.system.service.permission.PermissionService;
 import cn.iocoder.yudao.module.system.service.controlledcontent.ControlledContentLifecycleCoreService;
 import org.junit.jupiter.api.*;
 import org.springframework.mock.web.MockMultipartFile;
@@ -36,8 +35,7 @@ class DccControlledFileHistoricalImportServiceTest {
     private DccControlledFileHistoricalImportService service;
     private DccControlledFileMapper files;
     private DccControlledFileMasterMapper masters;
-    private DccControlledFileEditPermissionSupport edit;
-    private PermissionService permissions;
+    private DccControlledFileImportPermissionSupport edit;
     private FileService storage;
     private DccDocumentPdfConversionService converter;
     private ControlledContentLifecycleCoreService platform;
@@ -50,7 +48,7 @@ class DccControlledFileHistoricalImportServiceTest {
         TenantContextHolder.setTenantId(1L);TransactionSynchronizationManager.initSynchronization();
         service=new DccControlledFileHistoricalImportService();
         files=mock(DccControlledFileMapper.class);masters=mock(DccControlledFileMasterMapper.class);
-        edit=mock(DccControlledFileEditPermissionSupport.class);permissions=mock(PermissionService.class);
+        edit=mock(DccControlledFileImportPermissionSupport.class);
         storage=mock(FileService.class);converter=mock(DccDocumentPdfConversionService.class);
         platform=mock(ControlledContentLifecycleCoreService.class);ownership=mock(DccControlledFileSourceOwnershipService.class);
         tickets=mock(DccUploadTicketService.class);
@@ -58,18 +56,16 @@ class DccControlledFileHistoricalImportServiceTest {
         var dataSource=new org.springframework.jdbc.datasource.DriverManagerDataSource("jdbc:h2:mem:import-unit", "sa", "");
         var taxonomy=mock(DccFileTypeTaxonomyAdminService.class);var placement=mock(DccPublicUploadPlacementService.class);
         var clock=new DccWorkflowDatePolicy(){@Override public LocalDateTime now(){return now;}};
-        wire("files",files,"masters",masters,"editPermission",edit,"permissions",permissions,"fileService",storage,
+        wire("files",files,"masters",masters,"importPermission",edit,"fileService",storage,
                 "converter",converter,"platform",platform,"ownership",ownership,"relationStore",relationStore,"taxonomy",taxonomy,"placement",placement,
                 "clock",clock,"versions",DccControlledFileVersionPolicy.defaultPolicy(),
                 "uploadTickets",tickets,"transactionManager",new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource),
                 "sizePolicy",mock(DccUploadSizePolicyService.class),"names",mock(DccControlledFileNameClaimService.class));
-        when(permissions.hasAnyRoles(88L,"doc_control")).thenReturn(true);
-        when(permissions.hasAnyPermissions(eq(88L),any(String[].class))).thenReturn(true);
         var option=new cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileTypeTaxonomyRespVO();
         option.setId(30L);option.setName("规程");option.setActive(true);option.setApprovalSourceMode("PUBLIC_MATRIX");
         when(taxonomy.getUploadTaxonomyOptions()).thenReturn(List.of(option));
         when(taxonomy.validateCategoryMapping(30L,20L,true)).thenReturn(new DccFileTypeTaxonomyPath(30L,"DHF","设计","规程",null,null));
-        when(placement.create(eq(88L),any(DccControlledFileSubmitReqVO.class),any(Function.class)))
+        when(placement.createControlledImport(eq(88L),any(DccControlledFileSubmitReqVO.class),any(Function.class)))
                 .thenAnswer(c->((Function<DccDerivedUploadStorage,Long>)c.getArgument(2)).apply(new DccDerivedUploadStorage(1L,88L,10L,11L,20L,1L,2L,3L,false)));
         doAnswer(c->{((DccControlledFileMasterDO)c.getArgument(0)).setId(100L);return 1;}).when(masters).insert(any(DccControlledFileMasterDO.class));
         when(masters.updateById(any(DccControlledFileMasterDO.class))).thenReturn(1);
@@ -87,6 +83,17 @@ class DccControlledFileHistoricalImportServiceTest {
     }
     @AfterEach void cleanup() {TransactionSynchronizationManager.clearSynchronization();TenantContextHolder.clear();saved.clear();}
     private void wire(Object...args){for(int i=0;i<args.length;i+=2)ReflectionTestUtils.setField(service,(String)args[i],args[i+1]);}
+    private DccControlledFileImportPermissionSupport importAuthorization(
+            cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper projects,
+            DccLibraryUploadPermissionFixture authorization) {
+        var support=new DccControlledFileImportPermissionSupport();
+        var users=mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class);
+        when(users.getUser(88L)).thenReturn(new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO()
+                .setId(88L).setTenantId(1L).setStatus(0));
+        DccLibraryUploadPermissionFixture.wire(support,"permissions",authorization.permissions,"users",users,
+                "projects",projects,"projectAccess",authorization.access,"categoryAccess",authorization.categories);
+        return support;
+    }
     private DccControlledFileHistoricalImportReqVO request() {
         var r=new DccControlledFileHistoricalImportReqVO();r.setDccProjectCodeId(10L);r.setProjectFolderId(11L);
         r.setCategoryId(20L);r.setFileTypeTaxonomyId(30L);r.setFileNumber("E2E-IMPORT-001");r.setVersionNo("B/2");
@@ -100,7 +107,7 @@ class DccControlledFileHistoricalImportServiceTest {
         assertEquals(88L,f.getImportedBy());assertEquals("CONTROLLED_IMPORT",f.getImportSource());
         assertEquals(500L,f.getPublishedFileId());assertEquals(500L,f.getReadOnlyFileId());assertNull(f.getStampedFileId());
         assertNull(f.getProcessInstanceId());assertNull(f.getEffectiveSignatureId());assertEquals("[]",f.getDistributionDepartmentIdsJson());
-        verify(edit).assertUploadProjectCategory(88L,10L,20L,30L);verifyNoInteractions(converter);
+        verify(edit).assertProjectCategory(88L,10L,20L);verifyNoInteractions(converter);
         verify(platform).projectDccControlledImport(any(),eq(100L),eq(101L),eq(88L),eq(now));
         var order=inOrder(ownership,platform,relationStore);
         order.verify(ownership).claimSubmissionSource(eq(101L),any(),eq(88L),eq("CONTROLLED_IMPORT"));
@@ -155,10 +162,9 @@ class DccControlledFileHistoricalImportServiceTest {
         when(projects.selectList()).thenReturn(List.of(authorization.project));
         var folders=mock(cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectFolderMapper.class);
         var departments=mock(cn.iocoder.yudao.module.system.service.dept.DeptService.class);
-        var realEdit=new DccControlledFileEditPermissionSupport();
-        ReflectionTestUtils.setField(realEdit,"permissions",authorization.categories);
+        var realEdit=importAuthorization(projects,authorization);
         wire("projects",projects,"categories",categoryMapper,"categoryAccess",authorization.categories,
-                "projectAccess",authorization.access,"editPermission",realEdit,"folders",folders,"deptService",departments);
+                "projectAccess",authorization.access,"importPermission",realEdit,"folders",folders,"deptService",departments);
         assertFalse(authorization.categories.hasCategoryPermission(20L,88L,
                 cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum.EDIT));
         var options=service.options(88L,10L);
@@ -168,9 +174,69 @@ class DccControlledFileHistoricalImportServiceTest {
         assertEquals(101L,service.create(88L,request()).id());
         assertEquals(10L,saved.get(101L).getDccProjectCodeId());
         authorization.rule.setAccessLevel("VIEW");
-        assertEquals(CONTROLLED_FILE_ACCESS_DENIED.getCode(),assertThrows(ServiceException.class,()->service.options(88L,10L)).getCode());
-        assertEquals(CONTROLLED_FILE_ACCESS_DENIED.getCode(),assertThrows(ServiceException.class,()->service.create(88L,request())).getCode());
+        assertEquals(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_IMPORT_PROJECT_EDIT_REQUIRED.getCode(),assertThrows(ServiceException.class,()->service.options(88L,10L)).getCode());
+        assertEquals(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_IMPORT_PROJECT_EDIT_REQUIRED.getCode(),assertThrows(ServiceException.class,()->service.create(88L,request())).getCode());
         verify(files,times(1)).insert(any(DccControlledFileDO.class));
+    }
+
+    @Test void projectImporterLoadsAndSavesWithoutFixedRoleOrIndependentEditAndObservesCategoryRevocation() throws Exception {
+        var projects=mock(cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper.class);
+        var auth=new DccLibraryUploadPermissionFixture(projects,10L,88L,"PROJECT","EDIT");
+        when(auth.permissions.hasAnyPermissions(eq(88L),any(String[].class))).thenAnswer(call->
+                Arrays.asList((String[])call.getRawArguments()[1]).contains("dcc:controlled-file:import"));
+        var rules=mock(cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryPermissionRuleMapper.class);
+        var rule=cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermissionRuleDO.builder()
+                .categoryId(20L).actionType("EDIT").subjectType("USER").subjectId(88L).active(true).build();
+        when(rules.selectList()).thenAnswer(call->List.of(rule));
+        ReflectionTestUtils.setField(auth.categories,"permissionRuleMapper",rules);
+        var categoryMapper=mock(cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper.class);
+        when(categoryMapper.selectList()).thenReturn(List.of(cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO.builder()
+                .id(20L).fileTypeTaxonomyId(30L).active(true).build()));
+        when(projects.selectList()).thenReturn(List.of(auth.project));
+        wire("projects",projects,"categories",categoryMapper,"categoryAccess",auth.categories,"projectAccess",auth.access,
+                "importPermission",importAuthorization(projects,auth),
+                "folders",mock(cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectFolderMapper.class),
+                "deptService",mock(cn.iocoder.yudao.module.system.service.dept.DeptService.class));
+        assertEquals(List.of(10L),service.options(88L,null).projects().stream().map(DccControlledFileHistoricalImportService.Project::id).toList());
+        assertEquals(List.of(20L),service.options(88L,10L).fileTypes().stream().map(DccControlledFileHistoricalImportService.FileType::categoryId).toList());
+        assertTrue(auth.categories.editableCategoryIds(88L).isEmpty());
+        assertEquals(101L,service.create(88L,request()).id());
+        rule.setActionType("VIEW");
+        assertEquals("仅有浏览权限，不能上传", service.options(88L,10L).fileTypes().get(0).uploadBlocker());
+        assertEquals(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_IMPORT_CATEGORY_EDIT_REQUIRED.getCode(),
+                assertThrows(ServiceException.class,()->service.create(88L,request())).getCode());
+        verify(files,times(1)).insert(any(DccControlledFileDO.class));
+    }
+
+    @Test void projectViewOnlyTypeRemainsVisibleButImportIsRejectedBeforeWriting() throws Exception {
+        var projects=mock(cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper.class);
+        var project=new cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO();
+        project.setId(10L);project.setTenantId(1L);project.setStatus("ENABLE");
+        when(projects.selectById(10L)).thenReturn(project);
+        when(projects.selectList()).thenReturn(List.of(project));
+        var categoryMapper=mock(cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper.class);
+        when(categoryMapper.selectList()).thenReturn(List.of(
+                cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO.builder().id(20L).fileTypeTaxonomyId(30L).active(true).build(),
+                cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO.builder().id(21L).fileTypeTaxonomyId(31L).active(true).build()));
+        var categoryAccess=mock(DccControlledFileCategoryPermissionSupport.class);
+        when(categoryAccess.hasCategoryPermission(20L,88L,cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum.VIEW)).thenReturn(true);
+        var access=mock(cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService.class);
+        when(access.hasProjectEditorOrOwner(88L,10L)).thenReturn(true);
+        var importer=mock(DccControlledFileImportPermissionSupport.class);
+        when(importer.requireEditableProject(88L,10L)).thenReturn(project);
+        doThrow(new ServiceException(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_IMPORT_CATEGORY_EDIT_REQUIRED))
+                .when(importer).assertProjectCategory(88L,10L,20L);
+        wire("projects",projects,"categories",categoryMapper,"categoryAccess",categoryAccess,"projectAccess",access,
+                "importPermission",importer,"folders",mock(cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectFolderMapper.class),
+                "deptService",mock(cn.iocoder.yudao.module.system.service.dept.DeptService.class));
+        var options=service.options(88L,10L);
+        assertEquals(List.of(20L),options.fileTypes().stream().map(DccControlledFileHistoricalImportService.FileType::categoryId).toList());
+        assertEquals("仅有浏览权限，不能上传",options.fileTypes().get(0).uploadBlocker());
+        assertEquals(1,options.projects().size());
+        assertThrows(ServiceException.class,()->service.create(88L,request()));
+        verifyNoInteractions(files,masters,storage);
+        when(categoryAccess.controlledImportCategoryIds(88L)).thenReturn(Set.of(20L));
+        assertNull(service.options(88L,10L).fileTypes().get(0).uploadBlocker(), "其他授权已授予编辑时，不得因浏览规则禁用");
     }
 
     @Test void duplicateMappingDisablesOnlyItsCandidateAndReadFailuresRemainFailures() {
@@ -196,6 +262,7 @@ class DccControlledFileHistoricalImportServiceTest {
         var realTaxonomy=new cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyAdminServiceImpl();
         DccLibraryUploadPermissionFixture.wire(realTaxonomy,"taxonomyMapper",taxonomyMapper,"categoryMapper",categoryMapper);
         wire("projects",projects,"categories",categoryMapper,"categoryAccess",auth.categories,"projectAccess",auth.access,
+                "importPermission",importAuthorization(projects,auth),
                 "taxonomy",realTaxonomy,"folders",mock(cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectFolderMapper.class),
                 "deptService",mock(cn.iocoder.yudao.module.system.service.dept.DeptService.class));
         var options=service.options(88L,10L);assertEquals(3,options.fileTypes().size());
@@ -235,12 +302,8 @@ class DccControlledFileHistoricalImportServiceTest {
         var duplicate=assertThrows(ServiceException.class,()->service.create(88L,request()));
         assertEquals(CONTROLLED_FILE_FILE_NUMBER_CONFLICT.getCode(),duplicate.getCode());verifyNoInteractions(storage);
     }
-    @Test void rejectsMissingDocumentControlRoleOrTargetEditBeforeStorage() {
-        when(permissions.hasAnyRoles(88L,"doc_control")).thenReturn(false);
-        var missingRole=assertThrows(ServiceException.class,()->service.create(88L,request()));
-        assertEquals(CONTROLLED_FILE_ACCESS_DENIED.getCode(),missingRole.getCode());verifyNoInteractions(edit,storage);
-        when(permissions.hasAnyRoles(88L,"doc_control")).thenReturn(true);
-        doThrow(exception(CONTROLLED_FILE_ACCESS_DENIED)).when(edit).assertUploadProjectCategory(88L,10L,20L,30L);
+    @Test void rejectsTargetScopeBeforeAllocatingStorage() {
+        doThrow(exception(CONTROLLED_FILE_ACCESS_DENIED)).when(edit).assertProjectCategory(88L,10L,20L);
         var targetDenied=assertThrows(ServiceException.class,()->service.create(88L,request()));
         assertEquals(CONTROLLED_FILE_ACCESS_DENIED.getCode(),targetDenied.getCode());verifyNoInteractions(storage);
     }

@@ -65,6 +65,32 @@ test('formal enabled-type paths preserve Longs and allow leaf selection without 
  assert.equal(path.id,'9007199254740993');assert.equal(path.leaf,true);assert.equal(path.names.join(' / '),'设计 / 报告 / 任意报告')
  for(const invalid of [[{...rows[2],parentId:'8'}],[{...rows[0],id:9007199254740992}],rows.concat(rows[2]),[{...rows[0],active:false}]])assert.throws(()=>c.exports.buildUploadFileTypePaths(invalid))
 })
+test('category candidates keep view-only leaves visible and disabled, while upload grants enable only their exact mapped leaf',()=>{
+ const c={exports:{},Error,String,Number,BigInt,Map,Set}
+ vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/views/dcc/controlled-file/upload/file-type-options.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,c)
+ const paths=new Map([['10',{id:'10',names:['质量','阶段','浏览类'],leaf:true,approvalSourceMode:'PUBLIC_MATRIX',uploadBlocker:null}],['20',{id:'20',names:['质量','阶段','编辑类'],leaf:true,approvalSourceMode:'PUBLIC_MATRIX',uploadBlocker:null}]])
+ const rows=c.exports.buildUploadFileTypeCandidates(paths,[{active:true,fileTypeTaxonomyId:'10',canView:true,canUpload:false},{active:true,fileTypeTaxonomyId:'20',canView:true,canUpload:true}],false,true)
+ assert.equal(rows.length,2);assert.equal(rows[0].canUpload,false);assert.match(rows[0].permissionHint,/仅有浏览权限/);assert.equal(rows[1].canUpload,true)
+ assert.equal(c.exports.buildUploadFileTypeCandidates(paths,[{active:true,fileTypeTaxonomyId:'10',canView:false,canUpload:false}],false,true).length,0)
+ assert.equal(c.exports.buildUploadFileTypeCandidates(paths,[{active:true,fileTypeTaxonomyId:'20',canView:true,canUpload:true}],false,false)[0].canUpload,false)
+ const library=c.exports.buildUploadFileTypeCandidates(paths,[],true,true)
+ assert.equal(library.length,2);assert.ok(library.every(row=>row.canUpload))
+ assert.ok(c.exports.buildUploadFileTypeCandidates(paths,[],true,false).every(row=>!row.canUpload))
+})
+test('actual type change refuses a forged view-only selection and restores the prior selection before any upload work',async()=>{
+ const errors=[],s={uploadFileTypeOptions:ref([{id:'10',canUpload:false,permissionHint:'仅有浏览权限，不能上传',uploadBlocker:null,approvalSourceMode:'PUBLIC_MATRIX'}]),formData:{fileTypeTaxonomyId:'10'},acceptedFileTypeTaxonomyId:ref('20'),message:{error:e=>errors.push(e)}}
+ await execute(block('const handleFileTypeTaxonomyChange =','const loadUploadDirectoryTree ='),s,'handleFileTypeTaxonomyChange').handler()
+ assert.deepEqual(errors,['仅有浏览权限，不能上传']);assert.equal(s.formData.fileTypeTaxonomyId,'20')
+})
+test('actual controlled upload also rejects a forged view-only type before file storage or import calls',async()=>{
+ const source=fs.readFileSync('src/views/dcc/controlled-file/controlled-upload/index.vue','utf8')
+ const from=source.indexOf('const submit = async () =>'),to=source.indexOf('const reset =',from)
+ assert.ok(from>0&&to>from)
+ let imports=0
+ const s={submitting:ref(false),error:ref(''),optionsReady:ref(true),projectId:ref('10'),folderId:ref('11'),categoryId:ref('20'),projects:ref([{id:'10'}]),options:ref({folders:[{id:'11'}],fileTypes:[{categoryId:'20',uploadBlocker:'仅有浏览权限，不能上传'}]}),importControlledFile:async()=>{imports++}}
+ await execute(source.slice(from,to),s,'submit').handler()
+ assert.equal(s.error.value,'仅有浏览权限，不能上传');assert.equal(imports,0)
+})
 test('actual type selection resolves the exact formal category and never takes the first unrelated category',async()=>{
  for(const response of ['7','8']){
   const calls=[],state={isExternalReview:ref(false),isNormalNewUpload:ref(true),fileTypeCategoryRequestSequence:0,formData:{fileTypeTaxonomyId:'9007199254740993',categoryId:null},fileTypeCategoryError:ref(''),isFileTypeTaxonomyDepthValid:ref(true),availableCategories:ref([{id:7,fileTypeTaxonomyId:'9007199254740993',active:true}]),resolveFileTypeActiveCategory:async id=>{calls.push(id);return response},uploadFileTypeIdentity:String,applyDccProjectCodeProductNumber:()=>{},loadUploadDirectoryTree:async id=>calls.push('directory:'+id),resolveUploadErrorMessage:e=>e.message}
@@ -85,7 +111,7 @@ test('optional template failure stays auxiliary and preserves independently load
 test('actual single type form renders complete enabled path even without a project template',()=>{
  const {descriptor}=parse(page)
  const find=n=>{if(n.type===1 && n.tag==='el-form-item' && n.props.some(p=>p.type===6&&p.name==='label'&&p.value?.content==='文件类型'))return n;for(const c of n.children||[]){const found=find(c);if(found)return found}}
- const node=find(descriptor.template.ast),values={isExternalReview:false,formData:{dccProjectCodeId:'5',fileTypeTaxonomyId:'9007199254740993'},submitLoading:false,fileTypeOptionsLoading:false,categoryOptionsLoading:false,categoryOptionsError:'',fileTypeOptionsError:'',fileTypeCategoryError:'',uploadFileTypeOptions:[{id:'9007199254740993',names:['设计','报告','任意报告']},{id:'15',names:['通用文件','其他类型','其他'],approvalSourceMode:'APPLICATION_CUSTOM',uploadBlocker:null}],handleFileTypeTaxonomyChange:()=>{}}
+ const node=find(descriptor.template.ast),values={isExternalReview:false,formData:{dccProjectCodeId:'5',fileTypeTaxonomyId:'9007199254740993'},submitLoading:false,fileTypeOptionsLoading:false,categoryOptionsLoading:false,categoryOptionsError:'',fileTypeOptionsError:'',fileTypeCategoryError:'',uploadFileTypeOptions:[{id:'9007199254740993',names:['设计','报告','任意报告'],canUpload:true,permissionHint:null},{id:'15',names:['通用文件','其他类型','其他'],approvalSourceMode:'APPLICATION_CUSTOM',uploadBlocker:null,canUpload:true,permissionHint:null},{id:'16',names:['质量','规程','仅浏览'],approvalSourceMode:'PUBLIC_MATRIX',uploadBlocker:null,canUpload:false,permissionHint:'仅有浏览权限，不能上传'}],handleFileTypeTaxonomyChange:()=>{}}
  const compiled=compileScript(parse('<template>'+node.loc.source+'</template><script setup>const values=__values;'+Object.keys(values).map(k=>'const '+k+'=values.'+k).join('\n')+'</script>').descriptor,{id:'actual-single-type',inlineTemplate:true})
  const env={exports:{},require:()=>vue,__values:values};vm.runInNewContext(ts.transpileModule(compiled.content,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,env)
  const renderer=vue.createRenderer({createElement:type=>({type,children:[],props:{}}),createText:text=>({text}),createComment:()=>({}),insert:(c,p)=>p.children.push(c),remove(){},setText:(n,t)=>{n.text=t},setElementText:(n,t)=>{n.text=t},patchProp:(n,k,_old,v)=>{n.props[k]=v},parentNode:()=>null,nextSibling:()=>null})
@@ -98,6 +124,8 @@ test('actual single type form renders complete enabled path even without a proje
   assert.match(text(root),/通用文件 \/ 其他类型 \/ 其他/)
   const options=[];const visit=n=>{if(n.type==='option')options.push(n);for(const c of n.children||[])visit(c)};visit(root)
   assert.equal(Boolean(options.find(n=>n.props.value==='15').props.disabled),false)
+  assert.equal(options.find(n=>n.props.value==='16').props.disabled,true)
+  assert.match(text(root),/仅有浏览权限，不能上传/)
   const context={exports:{},computed:fn=>({get value(){return fn()}}),selectedFileTypeTaxonomyPath:{value:values.uploadFileTypeOptions[1]}}
   vm.runInNewContext(ts.transpileModule(block('const isCustomApprovalSource =','const handleCustomMatrixChange =')+'\nexports.custom=isCustomApprovalSource',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context)
   assert.equal(context.exports.custom.value,true)

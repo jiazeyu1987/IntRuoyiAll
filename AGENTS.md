@@ -38,9 +38,7 @@
 - Additional worktree slot within the TCP port range (slots 1–100 unchanged; slots 101 and above use v8, up to 4355); reserve it with `reserve-worktree-slot.ps1` before starting services.
 
 # E2E测试环境(禁止删除)
-E2E验证租户 芋道源码
-用户名 admin
-密码 admin123
+后续所有 E2E 测试统一使用“12月测试”租户；不得使用“芋道源码”或其他租户执行测试。登录后先核对当前租户，再创建或修改任务自有数据。
 只能通过前端操作，不能直接调用接口,比如不能使用 fetch/apiGet 等方式
 
 - 测试1租户管理员：账号 `yingtaigroupadmin`，密码 `Int@2026`。

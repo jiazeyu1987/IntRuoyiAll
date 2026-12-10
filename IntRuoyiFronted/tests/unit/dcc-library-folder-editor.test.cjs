@@ -68,6 +68,7 @@ const configComponent = 'src/views/dcc/controlled-file/basic-data/components/Pro
 const applicationComponent = 'src/views/dcc/controlled-file/project-attributes/ProjectApplicationAttributes.vue'
 const mappingComponent = 'src/views/dcc/controlled-file/basic-data/file-type-taxonomy/FileTypeCategoryMappingDialog.vue'
 const projectFolderEditor = 'src/views/dcc/controlled-file/basic-data/components/ProjectFolderEditor.vue'
+const templateSelector = 'src/views/dcc/controlled-file/basic-data/components/ProjectFolderTemplateSelector.vue'
 const apiPath = '@/api/dcc/controlledFile/projectAttributes'
 async function run() {
   const cases = []
@@ -413,6 +414,65 @@ async function run() {
     instance.props.projectIsLeader=false
     await instance.exposed.open('1');instance.bindings.form.name='禁止';instance.bindings.form.changeReason='禁止'
     assert.equal(instance.bindings.canMaintain.value,false);await instance.bindings.save();assert.equal(calls.length,1)
+    instance.stop()
+  })
+  await test('已有项目仅选择启用模板，预览不改模板，无原因不应用，成功通知真实项目', async () => {
+    const source = template(5, '标准目录'), disabled = { ...template(6, '停用目录'), active: false }
+    const writes = [], messages = []
+    const instance = setup(templateSelector, {
+      [apiPath]: { getFolderTemplates: async () => [source, disabled], applyProjectFolderTemplate: async (id, data) => { writes.push([id, plain(data)]); return true } },
+      'element-plus': { ElMessage: { success: text => messages.push(text) } }
+    })
+    await instance.exposed.open('101')
+    assert.deepEqual(plain(instance.bindings.templates.value), [source])
+    instance.bindings.choose(source)
+    assert.equal(instance.bindings.nodes.value[0].name, '标准目录')
+    await instance.bindings.apply()
+    assert.equal(writes.length, 0)
+    instance.bindings.changeReason.value = '给已有项目建立目录'
+    await instance.bindings.apply()
+    assert.deepEqual(writes, [['101', { templateId: 5, changeReason: '给已有项目建立目录' }]])
+    assert.equal(instance.events[0][0], 'applied'); assert.equal(instance.events[0][1], '101')
+    assert.equal(instance.bindings.visible.value, false); assert.equal(messages.length, 1)
+    assert.equal(JSON.parse(source.structureJson).nodes[0].name, '标准目录')
+    instance.stop()
+  })
+  await test('模板加载失败、非法结构和应用冲突就地报错，不模拟成功', async () => {
+    let failRead = true
+    const instance = setup(templateSelector, {
+      [apiPath]: { getFolderTemplates: async () => { if (failRead) throw new Error('模板服务不可用'); return [template(5, '目录')] },
+        applyProjectFolderTemplate: async () => { throw new Error('项目根目录已存在同名文件夹') } },
+      'element-plus': { ElMessage: { success: () => assert.fail('失败不能提示成功') } }
+    })
+    await instance.exposed.open('101'); assert.match(instance.bindings.error.value, /服务不可用/)
+    assert.equal(instance.bindings.selected.value, undefined)
+    failRead = false; await instance.exposed.open('101')
+    instance.bindings.choose({ ...template(5, '错误'), structureJson: '{}' })
+    assert.equal(instance.bindings.selected.value, undefined); assert.match(instance.bindings.error.value, /结构缺失/)
+    instance.bindings.choose(template(5, '目录')); instance.bindings.changeReason.value = '应用目录'
+    await instance.bindings.apply()
+    assert.match(instance.bindings.error.value, /同名/); assert.equal(instance.bindings.visible.value, true)
+    assert.equal(instance.events.length, 0); assert.equal(instance.bindings.writing.value, false)
+    instance.stop()
+  })
+  await test('跨项目模板加载晚返回不串项目，应用中不重复提交或切换模板', async () => {
+    const first = deferred(), write = deferred(), calls = []
+    const instance = setup(templateSelector, {
+      [apiPath]: { getFolderTemplates: async () => calls.length ? [template(6, 'B')] : (calls.push('loadA'), first.promise),
+        applyProjectFolderTemplate: async (id, data) => { calls.push([id, plain(data)]); return write.promise } },
+      'element-plus': { ElMessage: { success: () => undefined } }
+    })
+    const pending = instance.exposed.open('101')
+    await instance.exposed.open('202')
+    first.resolve([template(5, 'A')]); await pending
+    assert.equal(instance.bindings.templates.value[0].id, 6)
+    instance.bindings.choose(template(6, 'B')); instance.bindings.changeReason.value = '建立B目录'
+    const saving = instance.bindings.apply()
+    instance.bindings.choose(template(5, 'A')); await instance.bindings.apply(); await instance.exposed.open('303')
+    assert.equal(instance.bindings.selected.value.id, 6)
+    assert.equal(calls.length, 2)
+    write.resolve(true); await saving
+    assert.equal(instance.events[0][1], '202')
     instance.stop()
   })
   if (cases.length) throw new Error(cases.length + ' component behavior tests failed')

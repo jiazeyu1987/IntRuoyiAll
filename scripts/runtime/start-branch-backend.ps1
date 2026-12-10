@@ -30,6 +30,9 @@ $branch = Get-GitValue -RepoRoot $repoRoot -Arguments @('branch', '--show-curren
 $context = Resolve-BranchRuntimeContext -RepoRoot $repoRoot -Branch $branch -RequestedSlot $Slot
 $profile = $context.Profile
 $ports = $context.Ports
+$signatureEvidenceConfigScript = Join-Path $PSScriptRoot '..\runtime-config\dcc-signature-evidence-config.ps1'
+. $signatureEvidenceConfigScript
+$null = Get-DccSignatureEvidenceRuntimeConfig -RepoRoot $repoRoot -AllowLocalConfig
 $backendRoot = Join-Path $repoRoot 'IntRuoyiBackend'
 if ($DebugPort -eq 0) { $DebugPort = 5005 + ($ports.BackendPort - 48081) }
 if (-not $NoDebug) {

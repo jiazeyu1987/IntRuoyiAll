@@ -99,6 +99,8 @@ public class DccFileCategoryController {
                     ? List.of() : matrixPositionIds.approvalPositionIds());
             respVO.setCanUpload(loginUserId != null && permissionSupport.hasCategoryPermission(
                     item.getId(), loginUserId, DccFileCategoryPermissionActionEnum.UPLOAD));
+            respVO.setCanView(loginUserId != null && permissionSupport.hasCategoryPermission(
+                    item.getId(), loginUserId, DccFileCategoryPermissionActionEnum.VIEW));
             return respVO;
         }));
     }

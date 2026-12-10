@@ -46,6 +46,7 @@ public class DccControlledFileCategoryPermissionSupport {
     private DccProjectAccessService projectAccessService;
 
     public static final String EDIT_PERMISSION = "dcc:controlled-file:edit";
+    public static final String UPLOAD_PERMISSION = "dcc:controlled-file:submit";
 
     /** Resolve authorization configuration once; callers keep file selection inside SQL. */
     public java.util.Set<Long> exactCategoryIds(Long userId, DccFileCategoryPermissionActionEnum action) {
@@ -65,6 +66,30 @@ public class DccControlledFileCategoryPermissionSupport {
                 ? exactCategoryIds(userId, DccFileCategoryPermissionActionEnum.EDIT) : java.util.Set.of();
     }
 
+    public java.util.Set<Long> uploadableCategoryIds(Long userId) {
+        return userId != null && permissionApi.hasAnyPermissions(userId, EDIT_PERMISSION, UPLOAD_PERMISSION)
+                ? exactCategoryIds(userId, DccFileCategoryPermissionActionEnum.EDIT) : java.util.Set.of();
+    }
+
+    public boolean hasUploadProjectCategory(Long userId, Long projectId, Long categoryId) {
+        if (isLibrary(projectId) && userId != null && permissionApi.hasAnyPermissions(userId, EDIT_PERMISSION))
+            return projectAccessService.hasProjectEditorOrOwner(userId, projectId);
+        return projectId != null
+                && hasCategoryPermission(categoryId, userId, DccFileCategoryPermissionActionEnum.UPLOAD)
+                && projectAccessService.hasProjectEditorOrOwner(userId, projectId);
+    }
+
+    public java.util.Set<Long> controlledImportCategoryIds(Long userId) {
+        return userId != null && permissionApi.hasAnyPermissions(userId, "dcc:controlled-file:import")
+                ? exactCategoryIds(userId, DccFileCategoryPermissionActionEnum.EDIT) : java.util.Set.of();
+    }
+
+    private boolean hasControlledImportReadPermission(DccControlledFileDO file, Long userId) {
+        return ("ACTIVE".equals(file.getStatus()) || "CONTROLLED_PENDING_EFFECTIVE".equals(file.getStatus()))
+                && controlledImportCategoryIds(userId).contains(file.getCategoryId())
+                && projectAccessService.hasProjectEditorOrOwner(userId, file.getDccProjectCodeId());
+    }
+
     public boolean hasEditableProjectCategory(Long userId, Long projectId, Long categoryId) {
         if (isLibrary(projectId)) return projectAccessService.hasProjectEditorOrOwner(userId, projectId);
         return projectId != null
@@ -76,6 +101,15 @@ public class DccControlledFileCategoryPermissionSupport {
                                      DccFileCategoryPermissionActionEnum action) {
         if (action == null || userId == null || file == null || Boolean.TRUE.equals(file.getDeleted()) || TenantContextHolder.isIgnore()
                 || !java.util.Objects.equals(file.getTenantId(), TenantContextHolder.getTenantId())) return false;
+        // Upload qualification only manages the applicant's uncontrolled NEW application.
+        if (action == DccFileCategoryPermissionActionEnum.UPLOAD
+                && permissionApi.hasAnyPermissions(userId, UPLOAD_PERMISSION)
+                && !permissionApi.hasAnyPermissions(userId, EDIT_PERMISSION)) {
+            return "NEW".equals(file.getChangeType()) && java.util.Objects.equals(userId, file.getRequesterId())
+                    && file.getControlledTime() == null
+                    && !DccControlledFileVersionPolicy.hasRetainedControlledBodyStatus(file.getStatus())
+                    && hasUploadProjectCategory(userId, file.getDccProjectCodeId(), file.getCategoryId());
+        }
         if (isLibrary(file.getDccProjectCodeId()) && action != DccFileCategoryPermissionActionEnum.REVIEW
                 && action != DccFileCategoryPermissionActionEnum.APPROVE) {
             return action == DccFileCategoryPermissionActionEnum.VIEW
@@ -86,7 +120,10 @@ public class DccControlledFileCategoryPermissionSupport {
             return file.getDccProjectCodeId() != null
                     && projectAccessService.listReadableProjectIds(userId).contains(file.getDccProjectCodeId())
                     && (evaluateExact(file.getCategoryId(), userId, action).allowed()
-                        || hasEditableProjectCategory(userId, file.getDccProjectCodeId(), file.getCategoryId()));
+                        || hasEditableProjectCategory(userId, file.getDccProjectCodeId(), file.getCategoryId())
+                        || hasControlledImportReadPermission(file, userId)
+                        || DccControlledFileVersionPolicy.isCurrentControlledStatus(file.getStatus())
+                            && hasUploadProjectCategory(userId, file.getDccProjectCodeId(), file.getCategoryId()));
         }
         // Frozen approval tasks authorize their actors independently of ordinary file editing.
         if (action == DccFileCategoryPermissionActionEnum.REVIEW || action == DccFileCategoryPermissionActionEnum.APPROVE)
@@ -113,7 +150,10 @@ public class DccControlledFileCategoryPermissionSupport {
             var view = evaluateExact(categoryId, userId, actionType);
             if (view.allowed()) return view;
         }
-        if (userId == null || !permissionApi.hasAnyPermissions(userId, EDIT_PERMISSION))
+        boolean functionAllowed = userId != null && (actionType == DccFileCategoryPermissionActionEnum.UPLOAD
+                ? permissionApi.hasAnyPermissions(userId, EDIT_PERMISSION, UPLOAD_PERMISSION)
+                : permissionApi.hasAnyPermissions(userId, EDIT_PERMISSION));
+        if (!functionAllowed)
             return CategoryPermissionEvaluation.denied();
         return evaluateExact(categoryId, userId, DccFileCategoryPermissionActionEnum.EDIT);
     }

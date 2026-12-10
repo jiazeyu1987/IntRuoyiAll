@@ -22,6 +22,14 @@ if ($RegistrationCertificateDailyAutoRun -and ($EffectiveWorktreeName -ne 'int_m
 }
 $PortContext = Get-IntRuoyiWorktreePortContext -WorktreeName $EffectiveWorktreeName -CurrentBackendRepoRoot $InitialRepoRoot
 $RepoRoot = $PortContext.BackendPath
+$DccSignatureEvidenceHmacSecret = ''
+$DccSignatureEvidenceKeyVersion = ''
+if ($Component -in @('backend', 'full')) {
+    . (Join-Path $InitialRepoRoot 'scripts\runtime-config\dcc-signature-evidence-config.ps1')
+    $DccSignatureEvidenceRuntimeConfig = Get-DccSignatureEvidenceRuntimeConfig -RepoRoot $InitialRepoRoot -AllowLocalConfig
+    $DccSignatureEvidenceHmacSecret = $DccSignatureEvidenceRuntimeConfig.HmacSecret
+    $DccSignatureEvidenceKeyVersion = $DccSignatureEvidenceRuntimeConfig.KeyVersion
+}
 $FrontendDir = $PortContext.FrontendPath
 $BackendDir = Join-Path $RepoRoot 'yudao-server'
 $RuntimeDir = Join-Path $PortContext.WorkspaceRoot "output\runtime\$($PortContext.Name)"
@@ -30,8 +38,6 @@ $FrontendPort = [int]$PortContext.FrontendPort
 $BackendPort = [int]$PortContext.BackendPort
 $OnlyOfficeBaseUrl = 'http://127.0.0.1:8080'
 $OnlyOfficePublicFileBaseUrl = "http://host.docker.internal:$BackendPort"
-$DccSignatureEvidenceHmacSecret = 'CODEX-DCC-E2E-HMAC-SECRET-20260526'
-$DccSignatureEvidenceKeyVersion = 'dcc-hmac-v1'
 $ShowroomWebsiteReadbackOrigin = 'http://127.0.0.1:4173'
 $ShowroomReadbackProbeSiteKey = 'yingtai-showroom'
 $ShowroomReadbackProbeStage = 'TEST'
@@ -1706,8 +1712,8 @@ function Start-Backend {
     $backendScript = @"
 `$env:DCC_ONLYOFFICE_BASE_URL = '$OnlyOfficeBaseUrl'
 `$env:DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL = '$OnlyOfficePublicFileBaseUrl'
-`$env:DCC_SIGNATURE_EVIDENCE_HMAC_SECRET = '$DccSignatureEvidenceHmacSecret'
-`$env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION = '$DccSignatureEvidenceKeyVersion'
+. '$InitialRepoRoot\scripts\runtime-config\dcc-signature-evidence-config.ps1'
+`$null = Get-DccSignatureEvidenceRuntimeConfig -RepoRoot '$InitialRepoRoot' -AllowLocalConfig
 Remove-Item -Path 'Env:\CODEX_TEST_RUNNER_TOKEN' -ErrorAction SilentlyContinue
 `$backendArgs = @(
   "-jar"
@@ -1720,8 +1726,6 @@ $(if ($RegistrationCertificateDailyAutoRun) { '  "--yudao.local-job-control.quar
   "--yudao.gxp-audit.local-development-policy=$($LocalDevelopmentAuditPolicy.IsPresent.ToString().ToLowerInvariant())"
   "--yudao.dcc.preview.onlyoffice.base-url=`$env:DCC_ONLYOFFICE_BASE_URL"
   "--yudao.dcc.preview.onlyoffice.public-file-base-url=`$env:DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL"
-  "--dcc.signature.evidence.hmac-secret=`$env:DCC_SIGNATURE_EVIDENCE_HMAC_SECRET"
-  "--dcc.signature.evidence.key-version=`$env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION"
   "--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://${LocalDockerRuntimeHost}:23306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true"
   "--spring.datasource.dynamic.datasource.master.username=root"
   "--spring.datasource.dynamic.datasource.master.password=123456"

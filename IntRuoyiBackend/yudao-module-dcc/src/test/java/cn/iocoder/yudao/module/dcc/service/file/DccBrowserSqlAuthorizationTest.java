@@ -46,6 +46,41 @@ class DccBrowserSqlAuthorizationTest {
     }
     @AfterEach void clear() { TenantContextHolder.clear(); }
 
+    @Test void importScopeReadsOnlyControlledFilesAndDoesNotGrantWorkingFileAccess() throws Exception {
+        var projectMapper=(DccProjectCodeMapper)ReflectionTestUtils.getField(authorization,"projectMapper");
+        var project=cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO.builder()
+                .id(300L).status("ENABLE").build();
+        project.setTenantId(1L);
+        when(projectMapper.selectList()).thenReturn(List.of(project));
+        when(projects.hasProjectEditorOrOwner(99L,300L)).thenReturn(true);
+        when(categories.controlledImportCategoryIds(99L)).thenReturn(Set.of(10L));
+        var rows=List.of(file(1,1,300,22,88,"ACTIVE","controlled.pdf"),
+                file(2,1,300,22,88,"WORKING","working.pdf"),file(3,1,300,22,88,"REJECTED","rejected.pdf"),
+                file(4,1,301,22,88,"ACTIVE","foreign-project.pdf"),file(5,2,300,22,88,"ACTIVE","foreign-tenant.pdf"),
+                file(6,1,300,22,88,"ACTIVE","other-type.pdf").replace("10 category_id","11 category_id"));
+        assertEquals(List.of(1L),selected(authorization.scope(99L,false,null,true,true,List.of()),rows));
+        when(projects.hasProjectEditorOrOwner(99L,300L)).thenReturn(false);
+        assertTrue(selected(authorization.scope(99L,false,null,true,true,List.of()),rows).isEmpty());
+    }
+
+    @Test void uploadRoleBrowseRequiresBothProjectEditAndExactTypeAndDoesNotExposeOtherDrafts() throws Exception {
+        when(directories.getAuthorizedDirectoryIds(99L,DccAccessTypeEnum.QUERY)).thenReturn(Set.of());
+        when(directories.getAuthorizedDirectoryIds(99L,DccAccessTypeEnum.PREVIEW)).thenReturn(Set.of());
+        var project = new cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO();
+        project.setId(300L); project.setTenantId(1L); project.setLibraryScope("PROJECT");
+        var projectMapper = (DccProjectCodeMapper) ReflectionTestUtils.getField(authorization,"projectMapper");
+        when(projectMapper.selectList()).thenReturn(List.of(project));
+        when(projects.hasProjectEditorOrOwner(99L,300L)).thenReturn(true);
+        when(categories.uploadableCategoryIds(99L)).thenReturn(Set.of(10L));
+        var rows = List.of(file(1,1,300,22,88,"ACTIVE","allowed.pdf"),
+                file(2,1,301,22,88,"ACTIVE","other-project.pdf"),
+                file(3,1,300,22,88,"ACTIVE","other-type.pdf").replace("10 category_id","11 category_id"),
+                file(4,1,300,22,88,"WORKING","other-draft.pdf"));
+        assertEquals(List.of(1L),selected(authorization.scope(99L,false,null,false,true,List.of()),rows));
+        when(projects.hasProjectEditorOrOwner(99L,300L)).thenReturn(false);
+        assertEquals(List.of(),selected(authorization.scope(99L,false,null,false,true,List.of()),rows));
+    }
+
     @Test void directoryGrantAndMatrixAreIndependentAndEachRequestObservesRevocation() throws Exception {
         var rows=List.of(file(1,1,300,20,88,"ACTIVE","one.pdf"),file(2,1,300,21,88,"ACTIVE","two.pdf"),file(3,1,300,22,88,"ACTIVE","three.pdf"),file(4,2,300,20,88,"ACTIVE","foreign.pdf"));
         assertEquals(List.of(1L,2L),selected(authorization.scope(99L,false,null,false,true,List.of()),rows));

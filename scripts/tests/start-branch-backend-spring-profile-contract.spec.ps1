@@ -8,10 +8,12 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile($launcherPath, 
 if ($parseErrors.Count -ne 0) { throw 'Formal launcher PowerShell parse failed' }
 $statements = @($ast.EndBlock.Statements)
 $dotSource = @($statements | Where-Object { $_.Extent.Text -eq '. "$PSScriptRoot\branch-runtime-profile.ps1"' })
+$configDotSource = @($statements | Where-Object { $_.Extent.Text -eq '. $signatureEvidenceConfigScript' })
+$hashFunction = @($statements | Where-Object { $_.Extent.Text.StartsWith('function Get-BackendJarSha256') })
 $javaCall = @($statements | Where-Object { $_.Extent.Text -eq '& java @javaArgs' })
 $exitStatement = @($statements | Where-Object { $_.Extent.Text -eq 'exit $LASTEXITCODE' })
-if ($dotSource.Count -ne 1 -or $javaCall.Count -ne 1 -or $exitStatement.Count -ne 1) { throw 'Unexpected formal launcher external endpoints' }
-$body = @($statements | Where-Object { $_ -notin $dotSource -and $_ -notin $javaCall -and $_ -notin $exitStatement } | ForEach-Object { $_.Extent.Text }) -join "`n"
+if ($dotSource.Count -ne 1 -or $configDotSource.Count -ne 1 -or $hashFunction.Count -ne 1 -or $javaCall.Count -ne 1 -or $exitStatement.Count -ne 1) { throw 'Unexpected formal launcher external endpoints' }
+$body = @($statements | Where-Object { $_ -notin $dotSource -and $_ -notin $configDotSource -and $_ -notin $hashFunction -and $_ -notin $javaCall -and $_ -notin $exitStatement } | ForEach-Object { $_.Extent.Text }) -join "`n"
 $actualLauncher = [scriptblock]::Create($ast.ParamBlock.Extent.Text + "`n" + '$PSScriptRoot = ' + "'" + (Split-Path $launcherPath) + "'`n" + $body + "`n" + '[pscustomobject]@{ JavaArgs = @($javaArgs); ResolvedBranch = $branch }')
 
 # Explicit offline authority hosts: no actual Git, listener, jar, Java or service operation.
@@ -30,7 +32,15 @@ function Resolve-BranchRuntimeContext {
     $script:requestedSlot = $RequestedSlot
     return [pscustomobject]@{ Profile = [pscustomobject]@{ Name = $Branch }; Ports = [pscustomobject]@{ BackendPort = $script:testPort } }
 }
+function Get-DccSignatureEvidenceRuntimeConfig {
+    param([string]$RepoRoot, [switch]$AllowLocalConfig)
+    if ($RepoRoot -ne $taskRepoRoot -or -not $AllowLocalConfig) { throw 'Signature evidence config authority contract changed' }
+    $env:DCC_SIGNATURE_EVIDENCE_HMAC_SECRET = 'fixture-local-hmac-secret'
+    $env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION = 'fixture-local-v1'
+    return [pscustomobject]@{ HmacSecret = $env:DCC_SIGNATURE_EVIDENCE_HMAC_SECRET; KeyVersion = $env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION }
+}
 function Get-NetTCPConnection { param($LocalPort, $State, $ErrorAction) return @() }
+function Get-BackendJarSha256 { param([string]$Path) return 'verified-package-hash' }
 function Test-Path {
     param([string]$Path)
     if ($Path -ne (Join-Path $taskRepoRoot 'IntRuoyiBackend\yudao-server\target\yudao-server-exec.jar')) { throw 'Executable jar source changed' }

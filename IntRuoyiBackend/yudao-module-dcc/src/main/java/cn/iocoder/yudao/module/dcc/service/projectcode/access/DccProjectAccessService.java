@@ -12,6 +12,9 @@ public interface DccProjectAccessService {
 
     List<DccProjectAccessRuleDO> getProjectAccessRules(Long projectCodeId);
 
+    /** 与项目负责人配置在同一事务内更新唯一的正式 OWNER。 */
+    void synchronizeProjectLeaderOwner(Long projectCodeId, Long leaderUserId, String reason);
+
     List<DccProjectAccessRuleDO> replaceProjectAccessRules(Long projectCodeId,
                                                            List<DccProjectAccessRuleSaveReqVO> rules);
 

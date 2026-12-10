@@ -77,6 +77,8 @@ public class DccBrowserSqlAuthorization {
         }
         if (manager && (projectBrowser || assigned == null || !assigned.isEmpty())) return scope;
         var editable = categories.editableCategoryIds(actor);
+        var uploadable = categories.uploadableCategoryIds(actor);
+        var importable = categories.controlledImportCategoryIds(actor);
         var view = categories.exactCategoryIds(actor, DccFileCategoryPermissionActionEnum.VIEW);
         var approve = categories.exactCategoryIds(actor, DccFileCategoryPermissionActionEnum.APPROVE);
         var matrixCategories = matrix.accessibleCategoryIds(actor);
@@ -115,6 +117,9 @@ public class DccBrowserSqlAuthorization {
                         in(v, "f.dcc_project_code_id", libraries);
                         v.or(exact -> in(exact, "f.category_id", view));
                         v.or(edit -> editable(edit, editable, editors, libraries));
+                        v.or(importer -> editable(importer, importable, editors, libraries));
+                        v.or(upload -> in(upload, "f.dcc_project_code_id", editors)
+                                .and(cat -> in(cat, "f.category_id", uploadable)));
                     }));
                     categoryAccess.or(byMatrix -> in(byMatrix, "f.category_id", matrixCategories));
                 }));

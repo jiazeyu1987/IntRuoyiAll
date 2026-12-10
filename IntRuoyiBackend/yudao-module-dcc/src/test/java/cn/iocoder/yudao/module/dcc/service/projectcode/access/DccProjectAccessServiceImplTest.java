@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import org.mockito.ArgumentCaptor;
+import static org.mockito.ArgumentMatchers.isNull;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -52,12 +53,16 @@ class DccProjectAccessServiceImplTest {
 
     @BeforeEach
     void setUpUser() {
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                new org.apache.ibatis.builder.MapperBuilderAssistant(new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
+                DccProjectCodeDO.class);
         TenantContextHolder.setTenantId(1L);
         TenantContextHolder.setIgnore(false);
         AdminUserRespDTO user = new AdminUserRespDTO();
         user.setId(99L);
         user.setTenantId(1L);
         user.setStatus(0);
+        user.setNickname("负责人99");
         user.setDeptId(20L);
         user.setPostIds(Set.of(30L));
         lenient().when(adminUserApi.getUser(99L)).thenReturn(user);
@@ -196,7 +201,9 @@ class DccProjectAccessServiceImplTest {
     @org.junit.jupiter.params.provider.ValueSource(strings = {"USER", "DEPT", "ROLE", "POSITION"})
     void replaceProjectAccessRules_validSubjectIsVerifiedBeforePersisting(String subjectType) {
         authorizeAclManager();
-        service.replaceProjectAccessRules(100L, List.of(saveRule(subjectType, 99L, "OWNER")));
+        service.replaceProjectAccessRules(100L, "USER".equals(subjectType)
+                ? List.of(saveRule("USER", 99L, "OWNER"))
+                : List.of(saveRule("USER", 99L, "OWNER"), saveRule(subjectType, 99L, "EDIT")));
         switch (subjectType) {
             case "USER" -> verify(adminUserApi).validateUserList(List.of(99L));
             case "DEPT" -> verify(deptApi).validateDeptList(List.of(99L));
@@ -204,7 +211,7 @@ class DccProjectAccessServiceImplTest {
             case "POSITION" -> verify(postApi).validPostList(List.of(99L));
             default -> throw new AssertionError(subjectType);
         }
-        verify(accessRuleMapper).insert(any(DccProjectAccessRuleDO.class));
+        verify(accessRuleMapper, times("USER".equals(subjectType) ? 1 : 2)).insert(any(DccProjectAccessRuleDO.class));
     }
 
     @Test
@@ -424,10 +431,41 @@ class DccProjectAccessServiceImplTest {
         verify(accessRuleMapper,never()).selectActiveRules(eq(200L),any());
     }
 
+    @Test
+    void ownerMustBeOnePermanentEnabledTenantUser() {
+        authorizeAclManager();
+        var timed = saveRule("USER", 99L, "OWNER"); timed.setExpireTime(LocalDateTime.now().plusDays(1));
+        var inactive = saveRule("USER", 99L, "OWNER"); inactive.setActive(false);
+        for (var invalid : List.of(List.of(saveRule("DEPT", 99L, "OWNER")),
+                List.of(saveRule("USER", 99L, "OWNER"), saveRule("USER", 100L, "OWNER")),
+                List.of(timed), List.of(inactive))) {
+            assertThrows(ServiceException.class, () -> service.replaceProjectAccessRules(100L, invalid));
+        }
+        when(adminUserApi.getUser(99L)).thenReturn(new AdminUserRespDTO().setId(99L).setStatus(0).setTenantId(2L));
+        assertThrows(ServiceException.class, () -> service.replaceProjectAccessRules(100L, List.of(saveRule("USER", 99L, "OWNER"))));
+        verify(accessRuleMapper, never()).deleteByProjectCodeId(any(Long.class));
+    }
+
+    @Test
+    void configurationReplacesOldOwnerAndPromotesSelectedEditorWhileKeepingOtherGrants() {
+        authorizeAclManager();
+        when(accessRuleMapper.selectListByProjectCodeId(100L)).thenReturn(List.of(
+                rule("USER", 7L, "OWNER"), rule("USER", 99L, "EDIT"), rule("USER", 8L, "VIEW")));
+        service.synchronizeProjectLeaderOwner(100L, 99L, "更换负责人");
+        var saved = ArgumentCaptor.forClass(DccProjectAccessRuleDO.class);
+        verify(accessRuleMapper, times(2)).insert(saved.capture());
+        assertEquals(List.of("VIEW", "OWNER"), saved.getAllValues().stream().map(DccProjectAccessRuleDO::getAccessLevel).toList());
+        assertEquals(List.of(8L, 99L), saved.getAllValues().stream().map(DccProjectAccessRuleDO::getSubjectId).toList());
+        verify(projectCodeMapper).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+    }
+
     private void authorizeAclManager() {
         var project = DccProjectCodeDO.builder().id(100L).status("ENABLE").build();
         project.setTenantId(1L);
         when(projectCodeMapper.selectById(100L)).thenReturn(project);
+        lenient().when(projectCodeMapper.selectByIdForUpdate(100L)).thenReturn(project);
+        lenient().when(projectCodeMapper.update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(1);
+        lenient().when(accessRuleMapper.insert(any(DccProjectAccessRuleDO.class))).thenReturn(1);
         when(permissionApi.hasAnyRoles(eq(99L), any(String[].class)))
                 .thenAnswer(invocation -> java.util.Arrays.asList((String[]) invocation.getRawArguments()[1])
                         .contains("dcc_project_code_admin"));

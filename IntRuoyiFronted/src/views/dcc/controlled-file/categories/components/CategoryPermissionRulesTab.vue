@@ -83,10 +83,10 @@
               type="primary"
               plain
               :disabled="rulesLoading || saving || !rulesLoaded"
-              @click="addRule"
+              @click="openBatchAuthorization"
             >
               <Icon icon="ep:plus" class="mr-5px" />
-              新增规则
+              批量授权
             </el-button>
             <el-button
               type="primary"
@@ -174,11 +174,42 @@
         </el-table>
       </div>
     </el-drawer>
+    <el-dialog v-model="batchVisible" title="批量类别授权" width="640px" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving" append-to-body>
+      <el-form label-width="100px" :disabled="saving">
+        <el-form-item label="权限" required>
+          <el-radio-group v-model="batchAction" @change="resetBatchDepartment">
+            <el-radio-button value="EDIT">编辑</el-radio-button>
+            <el-radio-button value="VIEW">浏览</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="部门" required>
+          <el-select v-model="batchDepartmentId" :disabled="!batchAction" filterable clearable placeholder="先选权限，再选择部门" class="w-full" @change="batchUserIds = []">
+            <el-option v-for="dept in departments" :key="dept.id" :value="dept.id" :label="dept.name" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="授权范围" required>
+          <el-radio-group v-model="batchScope" :disabled="!batchDepartmentId" @change="batchUserIds = []">
+            <el-radio value="DEPT">整个部门</el-radio>
+            <el-radio value="USER">部门内部分人员</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="batchScope === 'USER'" label="人员" required>
+          <UserSelectV2 v-model="batchUserIds" multiple :disabled="!batchDepartmentId" :dept-id="batchDepartmentId" :department-options="departments" :user-options="batchDepartmentUsers" placeholder="勾选需要授权的人员，可多选" />
+        </el-form-item>
+        <el-alert type="info" :closable="false" title="整个部门授权包含下级部门，人员调动后随部门归属生效；部分人员只授权给选中的人。保存时会一并保存当前类别中尚未保存的规则。" />
+      </el-form>
+      <template #footer>
+        <el-button :disabled="saving" @click="batchVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" :disabled="!batchAction || !batchDepartmentId || (batchScope === 'USER' && !batchUserIds.length)" @click="saveBatchAuthorization">保存授权</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script lang="ts" setup>
 import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
+import { departmentIds } from '@/views/system/user/components/userPicker'
+import { buildCategoryPermissionBatch } from './category-permission-batch'
 import { getSimpleDeptList, type DeptVO } from '@/api/system/dept'
 import { getSimplePostList, type PostVO } from '@/api/system/post'
 import { getSimpleRoleList, type RoleVO } from '@/api/system/role'
@@ -245,6 +276,16 @@ const users = ref<UserVO[]>([])
 const departments = ref<DeptVO[]>([])
 const roles = ref<RoleVO[]>([])
 const posts = ref<PostVO[]>([])
+const batchVisible = ref(false)
+const batchAction = ref<ConfigurablePermissionAction>()
+const batchDepartmentId = ref<number>()
+const batchScope = ref<'DEPT' | 'USER'>('DEPT')
+const batchUserIds = ref<Array<number | string>>([])
+const batchDepartmentUsers = computed(() => {
+  if (!batchDepartmentId.value) return []
+  const ids = departmentIds(batchDepartmentId.value, true, departments.value)
+  return users.value.filter(user => ids.includes(user.deptId))
+})
 let nextLocalId = 0
 let rulesSequence = 0
 
@@ -307,6 +348,7 @@ const loadCategories = async () => {
 }
 
 const openRules = async (category: CategoryRow) => {
+  batchVisible.value = false
   const sequence = ++rulesSequence
   selectedCategory.value = category
   drawerVisible.value = true
@@ -346,16 +388,34 @@ const openRules = async (category: CategoryRow) => {
   }
 }
 
-const addRule = () => {
-  editingRules.value.push({
-    localId: ++nextLocalId,
-    actionType: 'VIEW',
-    subjectType: 'USER',
-    subjectId: undefined,
-    scopeType: 'GLOBAL',
-    active: true,
-    remark: ''
-  })
+const resetBatchDepartment = () => {
+  batchDepartmentId.value = undefined
+  batchUserIds.value = []
+}
+
+const openBatchAuthorization = () => {
+  batchAction.value = undefined
+  resetBatchDepartment()
+  batchScope.value = 'DEPT'
+  batchVisible.value = true
+}
+
+const saveBatchAuthorization = async () => {
+  if (saving.value || !rulesLoaded.value || rulesLoading.value) return
+  try {
+    if (!departments.value.some(dept => dept.id === batchDepartmentId.value)) throw new Error('请选择有效授权部门')
+    const rules = buildCategoryPermissionBatch(batchAction.value, batchDepartmentId.value, batchScope.value,
+      batchUserIds.value, batchDepartmentUsers.value)
+    for (const rule of rules) {
+      const existing = editingRules.value.find(item => item.actionType === rule.actionType && item.subjectType === rule.subjectType
+        && String(item.subjectId) === String(rule.subjectId) && item.scopeType === rule.scopeType)
+      if (existing) existing.active = true
+      else editingRules.value.push(toDraft(rule))
+    }
+    await saveRules()
+  } catch (error) {
+    message.error(error instanceof Error ? error.message : '批量授权失败')
+  }
 }
 
 const removeRule = (index: number) => {

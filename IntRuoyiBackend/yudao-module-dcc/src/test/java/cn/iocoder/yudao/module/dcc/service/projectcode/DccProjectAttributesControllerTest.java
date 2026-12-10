@@ -63,6 +63,7 @@ class DccProjectAttributesControllerTest extends BaseDbUnitTest {
         var saved = mapper.selectById(id);
         assertEquals(7L, saved.getProjectLeaderUserId());
         assertEquals("负责人", saved.getProjectLeader());
+        verify(access).synchronizeProjectLeaderOwner(id, 7L, "修改项目默认");
         assertEquals(defaults("FDA"), attributes.defaults(saved));
         assertEquals(defaults("CE"), attributes.readValue(attributes.readSaved(7L, id, "OBSOLETE", 81L, 1).getActualAttributesJson()));
         var command = ArgumentCaptor.forClass(GxpAuditCommand.class);
@@ -78,6 +79,31 @@ class DccProjectAttributesControllerTest extends BaseDbUnitTest {
                 configuration(id, 7L, defaults("FDA"), "修改项目默认")));
         assertEquals(defaults("NMPA"), attributes.defaults(mapper.selectById(id)));
         assertNull(mapper.selectById(id).getProjectLeaderUserId());
+    }
+    @Test void metadataMaintainerCanConfigureInitialLeaderWithoutDocumentEditAccess() {
+        Long id = project();
+        doThrow(new IllegalStateException("无项目文件编辑权限"))
+                .when(access).assertProjectEditorOrOwner(any(), eq(id));
+
+        assertTrue(controller.configure(id, configuration(id, 7L, defaults("FDA"), "补录历史项目负责人")).getData());
+
+        assertEquals(7L, mapper.selectById(id).getProjectLeaderUserId());
+        assertEquals(defaults("FDA"), attributes.defaults(mapper.selectById(id)));
+        verify(access).assertProjectMetadataEditable(any(), eq(id));
+        verify(access, never()).assertProjectEditorOrOwner(any(), eq(id));
+        verify(audit).append(any());
+    }
+    @Test void deniedMetadataMaintenanceCannotChangeLeaderOrDefaults() {
+        Long id = project();
+        var input = configuration(id, 7L, defaults("FDA"), "补录历史项目负责人");
+        doThrow(new IllegalStateException("无项目基础资料维护权限"))
+                .when(access).assertProjectMetadataEditable(any(), eq(id));
+
+        assertThrows(RuntimeException.class, () -> controller.configure(id, input));
+
+        assertNull(mapper.selectById(id).getProjectLeaderUserId());
+        assertEquals(defaults("NMPA"), attributes.defaults(mapper.selectById(id)));
+        verifyNoInteractions(audit);
     }
     @Test void missingReasonInvalidAccountAndUnknownProjectReject() {
         Long id = project();
