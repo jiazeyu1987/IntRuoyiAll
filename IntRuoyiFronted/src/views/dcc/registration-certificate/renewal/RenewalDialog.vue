@@ -124,6 +124,7 @@
         </el-col>
       </el-row>
     </el-form>
+    <SupportingDocumentPanel v-if="certificate && isCeRenewal" :certificate-id="certificate.certificateId" :version-id="certificate.versionId" certificate-type="CE" />
     <el-alert v-if="submitError" :title="submitError" type="error" show-icon :closable="false" />
 
     <template #footer>
@@ -134,11 +135,13 @@
 </template>
 
 <script setup lang="ts">
+import SupportingDocumentPanel from '../supporting-document/SupportingDocumentPanel.vue'
 import {
   submitRegistrationCertificateRenewal,
   type DccRegistrationCertificatePageItemVO
 } from '@/api/dcc/registrationCertificate'
-import { generateUUID } from '@/utils'
+import { createSubmissionKey } from '../shared/submissionKey'
+const submissionKey = createSubmissionKey('DCC-REG-CERT-RENEWAL')
 import { parseFacts } from '../shared/facts'
 import { computed, reactive, ref, watch } from 'vue'
 import type { FormInstance, FormRules, UploadFile, UploadFiles, UploadUserFile } from 'element-plus'
@@ -289,6 +292,7 @@ const rules = reactive<FormRules>({
 })
 
 const resetForm = () => {
+  submissionKey.clear()
   submitError.value = ''
   form.approvalDate = ''
   form.effectiveDate = ''
@@ -367,8 +371,9 @@ const submit = async () => {
     await submitRegistrationCertificateRenewal(
       props.certificate.certificateId,
       payload,
-      `DCC-REG-CERT-RENEWAL-${generateUUID()}`
+      submissionKey.get()
     )
+    submissionKey.clear()
     message.success('延续注册证已提交注册部经理审批')
     dialogVisible.value = false
     emit('saved')

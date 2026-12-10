@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool;
 
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
+
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
@@ -128,14 +131,28 @@ public class MesProcessPoolPqcInspectionCorrectionService {
     private MesCorrectionBaselineGuard baselineGuard;
 
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PQC_CORRECT")
     public Long correct(MesProcessPoolPqcInspectionCorrectionCommand command) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("eventId", command == null ? null : command.getEventId());
+        MesWorkflowDiagnostics.reference("expectedRevisionId", command == null ? null : command.getExpectedRevisionId());
+
         return correctInternal(command, null);
     }
 
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PQC_RETURN_RESUBMIT")
     public MesFrontlineReturnCorrectionService.CorrectionResult correctOwnReturned(MesProcessPoolPqcInspectionCorrectionCommand command,
                                    Long activeOrderId, Long rejectedReviewId, Long expectedRevisionId) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("eventId", command == null ? null : command.getEventId());
+        MesWorkflowDiagnostics.reference("expectedRevisionId", command == null ? null : command.getExpectedRevisionId());
+        MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
+        MesWorkflowDiagnostics.reference("rejectedReviewId", rejectedReviewId);
+        MesWorkflowDiagnostics.reference("expectedRevisionId", expectedRevisionId);
+
         validateCommand(command);
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         var context = ownReturnService.requireOwnReturned(command.getEventId(), activeOrderId,
                 rejectedReviewId, expectedRevisionId, command.getActorUserId(), "PQC");
@@ -146,6 +163,7 @@ public class MesProcessPoolPqcInspectionCorrectionService {
     private Long correctInternal(MesProcessPoolPqcInspectionCorrectionCommand command,
                                  MesFrontlineReturnCorrectionService.ReturnContext ownReturn) {
         validateCommand(command);
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         MesProProcessPoolEventDO source = eventMapper.selectById(command.getEventId());
         if (source == null) {
@@ -311,8 +329,13 @@ public class MesProcessPoolPqcInspectionCorrectionService {
 
     /** Change only the task association; original event, inspection time and signed revision remain traceable. */
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PQC_ROUND_CORRECT")
     public Long correctPatrolRound(Long actor,
             cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcCorrectRoundReqVO req) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("actor", actor);
+
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         var sourceRead = pqcTaskMapper.selectById(req.getSourceTaskId());
         if (sourceRead == null) throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "源巡检任务不存在");
@@ -379,6 +402,7 @@ public class MesProcessPoolPqcInspectionCorrectionService {
         if (previousReview != null) afterPayload.put("supersededReviewId", previousReview.getId());
         String afterJson = JsonUtils.toJsonString(afterPayload);
         String challenge = MesCorrectionBaselineGuard.challenge(event.getId(), event.getRawPayload(), afterJson, reason);
+        MesWorkflowDiagnostics.stage("CREATE_SIGNATURE");
         var signature = signatureService.recordPqcPatrolRoundConfirmation(reason, challenge);
         String signatureHash = verifyCorrectionSignature(command, event, afterJson, signature, MesProBatchRecordExecutionSignatureService.ACTION_PQC_PATROL_ROUND_CORRECTION);
         List<MesProcessPoolEventRevisionFieldChangeBO> changes = new ArrayList<>();

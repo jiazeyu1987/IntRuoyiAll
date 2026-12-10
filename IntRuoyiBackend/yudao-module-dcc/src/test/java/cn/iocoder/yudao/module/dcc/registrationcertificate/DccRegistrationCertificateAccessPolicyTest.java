@@ -149,12 +149,22 @@ class DccRegistrationCertificateAccessPolicyTest extends BaseDbUnitTest {
     }
 
     @Test
-    void downloadGrantMustMatchFileUserAndLiveCertificate() {
+    void approvedDownloadGrantAuthorizesANonManager() {
         FormalFixture fixture = seedFormal("ACTIVE", "CURRENT", "BOUND");
         LocalDateTime grantedAt = LocalDateTime.of(2026, 8, 19, 9, 0);
         seedGrant(fixture, fixture.fileId(), "DOWNLOAD", "ACTIVE", grantedAt, grantedAt.plusHours(24));
 
         accessPolicyService.assertDownloadAllowed(1L, 99L, fixture.fileId(), grantedAt.plusHours(1));
+        org.junit.jupiter.api.Assertions.assertTrue(accessPolicyService.canDownloadFile(1L, 99L, fixture.fileId(), grantedAt));
+    }
+
+    @Test
+    void managerWithPermissionCanDownloadWithoutGrant() {
+        FormalFixture fixture = seedFormal("ACTIVE", "CURRENT", "BOUND");
+        when(permissionApi.hasAnyRoles(99L, APPROVER_ROLE_CODE)).thenReturn(true);
+        when(permissionApi.hasAnyPermissions(99L, "dcc:registration-certificate:access-request:approve")).thenReturn(true);
+        accessPolicyService.assertDownloadAllowed(1L, 99L, fixture.fileId(), LocalDateTime.now());
+        org.junit.jupiter.api.Assertions.assertTrue(accessPolicyService.canDownloadFile(1L, 99L, fixture.fileId(), LocalDateTime.now()));
     }
 
     @Test
@@ -193,13 +203,30 @@ class DccRegistrationCertificateAccessPolicyTest extends BaseDbUnitTest {
         seedGrant(revokedFixture, revokedFixture.fileId(), "DOWNLOAD", "REVOKED", grantedAt, grantedAt.plusHours(24));
         ServiceException revoked = assertThrows(ServiceException.class,
                 () -> accessPolicyService.assertDownloadAllowed(1L, 99L, revokedFixture.fileId(), grantedAt.plusHours(1)));
-        assertEquals(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID.getCode(), revoked.getCode());
+        assertEquals(403, revoked.getCode());
 
         FormalFixture voidedFixture = seedFormal("VOIDED", "CURRENT", "BOUND");
+        when(permissionApi.hasAnyRoles(99L, APPROVER_ROLE_CODE)).thenReturn(true);
+        when(permissionApi.hasAnyPermissions(99L, "dcc:registration-certificate:access-request:approve")).thenReturn(true);
         seedGrant(voidedFixture, voidedFixture.fileId(), "DOWNLOAD", "ACTIVE", grantedAt, grantedAt.plusHours(24));
         ServiceException voided = assertThrows(ServiceException.class,
                 () -> accessPolicyService.assertDownloadAllowed(1L, 99L, voidedFixture.fileId(), grantedAt.plusHours(1)));
         assertEquals(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID.getCode(), voided.getCode());
+    }
+
+    @Test
+    void ceSupportingMaterialsUseTheSameBoundFileGrantRules() {
+        LocalDateTime at = LocalDateTime.of(2026, 12, 10, 9, 0);
+        for (String kind : java.util.List.of("CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION")) {
+            FormalFixture fixture = seedFormal("ACTIVE", "CURRENT", "BOUND");
+            var file = fileMapper.selectById(fixture.fileId());
+            file.setFileKind(kind);
+            fileMapper.updateById(file);
+            assertThrows(ServiceException.class, () -> accessPolicyService.assertDownloadAllowed(1L, 99L, fixture.fileId(), at));
+            seedGrant(fixture, fixture.fileId(), "DOWNLOAD", "ACTIVE", at, at.plusHours(24));
+            accessPolicyService.assertDownloadAllowed(1L, 99L, fixture.fileId(), at.plusHours(1));
+            assertThrows(ServiceException.class, () -> accessPolicyService.assertDownloadAllowed(2L, 99L, fixture.fileId(), at.plusHours(1)));
+        }
     }
 
     private FormalFixture seedFormal(String masterStatus, String versionStatus, String fileStatus) {

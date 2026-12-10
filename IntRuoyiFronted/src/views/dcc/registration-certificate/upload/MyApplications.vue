@@ -1,8 +1,9 @@
 <template>
  <div><el-button @click="load">刷新申请</el-button><el-alert v-if="error" :title="error" type="error" :closable="false"/>
  <el-table :data="requests" v-loading="loading" border class="mt-12px">
-  <el-table-column prop="id" label="申请编号" width="100"/><el-table-column label="产品"><template #default="{row}">{{summary(row).productName}}</template></el-table-column>
-  <el-table-column label="证件类型"><template #default="{row}">{{certificateTypeLabel(row)}}</template></el-table-column>
+  <!-- Element Plus probes column slots with an empty row and $index=-1 before rendering data. -->
+  <el-table-column prop="id" label="申请编号" width="100"/><el-table-column label="产品"><template #default="{row,$index}"><span v-if="$index>=0">{{summary(row).productName}}</span></template></el-table-column>
+  <el-table-column label="证件类型"><template #default="{row,$index}"><span v-if="$index>=0">{{certificateTypeLabel(row)}}</span></template></el-table-column>
   <el-table-column prop="status" label="审批状态"><template #default="{row}">{{formatRegistrationCertificateWorkflowStatus(row.status)}}</template></el-table-column>
   <el-table-column prop="requestedAt" label="提交时间（北京时间）" min-width="185"><template #default="{row}">{{formatApplicationSubmittedAt(row.requestedAt)}}</template></el-table-column><el-table-column prop="rejectReason" label="驳回原因"/>
   <el-table-column label="操作"><template #default="{row}"><el-button link @click="show(row)">申请内容</el-button><el-button v-if="row.status==='REJECTED'" link type="primary" @click="retry(row)">{{summary(row).operation==='RENEWAL_CERTIFICATE'?'重新发起续证':'修改后重提'}}</el-button></template></el-table-column>

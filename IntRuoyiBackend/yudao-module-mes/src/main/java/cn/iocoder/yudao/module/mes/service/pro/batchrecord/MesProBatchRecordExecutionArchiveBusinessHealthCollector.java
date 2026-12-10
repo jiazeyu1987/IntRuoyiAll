@@ -25,6 +25,7 @@ import java.util.Objects;
 import java.util.Set;
 
 @Component
+@lombok.extern.slf4j.Slf4j
 public class MesProBatchRecordExecutionArchiveBusinessHealthCollector implements RuntimeOpsBusinessHealthCollector {
 
     private static final String HEALTH_CODE = "edhr-archive-integrity";
@@ -79,6 +80,9 @@ public class MesProBatchRecordExecutionArchiveBusinessHealthCollector implements
 
             return pass(countEvidence + retentionEvidence(retentionSignals), sampledAt);
         } catch (ArchiveBusinessHealthCollectionException ex) {
+            log.error("[EDHR_FAILURE] operation=archiveBusinessHealthCollect healthCode={} context={} failureType={} origin={}",
+                    HEALTH_CODE, ex.context(), ex.getCause() == null ? ex.getClass().getName() : ex.getCause().getClass().getName(),
+                    ex.getStackTrace().length == 0 ? "unknown" : ex.getStackTrace()[0]);
             return blocked("collector query failed, context=" + ex.context() + ", error=" + failureDetail(ex),
                     sampledAt);
         }

@@ -25,6 +25,7 @@ class DccRegistrationCertificateProductMaintenanceServiceTest extends BaseMockit
     @Mock private DccRegistrationCertificatePrerequisiteValidator validator;
     @Mock private DccRegistrationCertificateProductBindingService bindings;
     @Mock private DccRegistrationCertificateBusinessClock clock;
+    @Mock private cn.iocoder.yudao.module.system.api.permission.PermissionApi permissions;
     private DccRegistrationCertificateDO certificate;
     private DccRegistrationCertificateSnapshotDO original;
     private final DccRegistrationCertificateProjectProduct first=product(100L,10L,"产品甲");
@@ -33,6 +34,8 @@ class DccRegistrationCertificateProductMaintenanceServiceTest extends BaseMockit
         return new DccRegistrationCertificateProjectProduct(project,id,"P"+id,name,List.of(new DccRegistrationCertificateProjectProduct.Binding("CONFIRMED",id)));
     }
     @BeforeEach void fixture(){
+        lenient().when(permissions.hasAnyRoles(99L,"dcc_registration_certificate_approver")).thenReturn(true);
+        lenient().when(permissions.hasAnyPermissions(eq(99L),any(String[].class))).thenReturn(true);
         certificate=DccRegistrationCertificateDO.builder().id(1L).ownerCompanyId(5L).projectCodeId(100L).currentVersionId(11L).currentSnapshotId(111L).status("ACTIVE").rowVersion(3).build();
         certificate.setTenantId(1L);
         original=DccRegistrationCertificateSnapshotDO.builder().id(111L).versionId(11L).revisionNo(2).productName("产品甲").registrantName("原注册人").entrustedEnterprisesJson("[]").build();
@@ -77,5 +80,24 @@ class DccRegistrationCertificateProductMaintenanceServiceTest extends BaseMockit
     @Test void occupiedProductStopsBeforeCreatingSnapshot(){
         resolveSecond();doThrow(new ServiceException(400,"本注册证内项目与产品关联不一致")).when(bindings).confirm(1L,1L,List.of(first,second),99L);
         assertThrows(ServiceException.class,()->service.addProducts(1L,99L,1L,3,List.of(200L)));verify(snapshots,never()).insert(any(DccRegistrationCertificateSnapshotDO.class));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"dcc_registration_certificate_upload","dcc_registration_certificate_visitor","super_admin","tenant_admin"})
+    void otherRolesCannotChangeFormalProductsEvenWithUploadPermission(String role){
+        when(permissions.hasAnyRoles(99L,"dcc_registration_certificate_approver")).thenReturn(false);
+        lenient().when(permissions.hasAnyRoles(99L,role)).thenReturn(true);
+        var denied=assertThrows(ServiceException.class,()->service.addProducts(1L,99L,1L,3,List.of(200L)));
+        assertEquals(403,denied.getCode());
+        verifyNoInteractions(certificates,snapshots,entrusted,audits,validator,bindings);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"dcc:registration-certificate:access-request:approve","dcc:registration-certificate:upload:create","dcc:registration-certificate:query-current"})
+    void managerMissingRequiredPermissionCannotChangeFormalProducts(String permission){
+        when(permissions.hasAnyPermissions(99L,permission)).thenReturn(false);
+        var denied=assertThrows(ServiceException.class,()->service.addProducts(1L,99L,1L,3,List.of(200L)));
+        assertEquals(403,denied.getCode());
+        verifyNoInteractions(certificates,snapshots,entrusted,audits,validator,bindings);
     }
 }

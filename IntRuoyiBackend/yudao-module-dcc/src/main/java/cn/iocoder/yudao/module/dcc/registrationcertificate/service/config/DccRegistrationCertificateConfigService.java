@@ -87,7 +87,9 @@ public class DccRegistrationCertificateConfigService {
         Map<String, List<Long>> thresholdRecipientUserIds = normalizeThresholdRecipientUserIds(
                 command.thresholdRecipientUserIds());
         Set<Long> allRecipientUserIds = new LinkedHashSet<>();
-        REQUIRED_THRESHOLD_LEVELS.forEach(level -> allRecipientUserIds.addAll(thresholdRecipientUserIds.get(level)));
+        thresholdRecipientUserIds.forEach((key, users) -> {
+            if (!CHANGE_CONFIRMATION_RECIPIENTS.equals(key)) allRecipientUserIds.addAll(users);
+        });
         Set<Long> validatedUserIds = new LinkedHashSet<>(allRecipientUserIds);
         validatedUserIds.addAll(thresholdRecipientUserIds.getOrDefault(CHANGE_CONFIRMATION_RECIPIENTS, List.of()));
         adminUserApi.validateUserList(validatedUserIds);
@@ -203,6 +205,66 @@ public class DccRegistrationCertificateConfigService {
         return recipientUserIds;
     }
 
+    public List<Map<String, Object>> listCompanies(Long tenantId) {
+        requireTenant(tenantId);
+        return jdbcTemplate.queryForList("""
+                SELECT id, name FROM mdm_enterprise
+                 WHERE tenant_id=? AND deleted=0 AND type='OWNED_COMPANY' AND status='ENABLE'
+                 ORDER BY name, id
+                """, tenantId);
+    }
+
+    public Map<String, List<Long>> companyRecipients(DccRegistrationCertificateReminderConfig config, Long companyId) {
+        requireCompany(config.tenantId(), companyId);
+        Map<String, List<Long>> stored = parseThresholdRecipientUserIds(config.thresholdRecipientUserIdsJson());
+        Map<String, List<Long>> result = new LinkedHashMap<>();
+        for (String level : REQUIRED_THRESHOLD_LEVELS) {
+            result.put(level, stored.getOrDefault(companyKey(companyId, level), List.of()));
+        }
+        result.put(CHANGE_CONFIRMATION_RECIPIENTS, stored.getOrDefault(CHANGE_CONFIRMATION_RECIPIENTS, List.of()));
+        return result;
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public DccRegistrationCertificateReminderConfig updateForCompany(Long tenantId, Long actorId, Long companyId,
+            DccRegistrationCertificateReminderConfigUpdateCommand command) {
+        requireCompany(tenantId, companyId);
+        Map<String, List<Long>> requested = normalizeThresholdRecipientUserIds(command.thresholdRecipientUserIds());
+        Map<String, List<Long>> merged = new LinkedHashMap<>(parseThresholdRecipientUserIds(
+                getOrCreate(tenantId).thresholdRecipientUserIdsJson()));
+        for (String level : REQUIRED_THRESHOLD_LEVELS) {
+            merged.put(companyKey(companyId, level), requested.get(level));
+        }
+        merged.put(CHANGE_CONFIRMATION_RECIPIENTS, requested.get(CHANGE_CONFIRMATION_RECIPIENTS));
+        return update(tenantId, actorId, new DccRegistrationCertificateReminderConfigUpdateCommand(
+                command.enabled(), command.dailyRunTime(), merged, command.expectedRowVersion()));
+    }
+
+    public List<Long> getCompanyRecipientUserIds(DccRegistrationCertificateReminderConfig config,
+            Long companyId, String thresholdLevel) {
+        if (config == null || companyId == null || companyId <= 0 || !REQUIRED_THRESHOLD_LEVELS.contains(thresholdLevel)) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_THRESHOLD_INVALID);
+        }
+        List<Long> users = parseThresholdRecipientUserIds(config.thresholdRecipientUserIdsJson())
+                .get(companyKey(companyId, thresholdLevel));
+        if (users == null || users.isEmpty()) throw new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_RECIPIENT_REQUIRED);
+        return users;
+    }
+
+    private void requireCompany(Long tenantId, Long companyId) {
+        requireTenant(tenantId);
+        if (companyId == null || companyId <= 0 || !Integer.valueOf(1).equals(jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM mdm_enterprise WHERE id=? AND tenant_id=? AND deleted=0
+                 AND type='OWNED_COMPANY' AND status='ENABLE'
+                """, Integer.class, companyId, tenantId))) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_THRESHOLD_INVALID);
+        }
+    }
+
+    private static String companyKey(Long companyId, String level) {
+        return "COMPANY_" + companyId + "_" + level;
+    }
+
     public static Map<String, List<Long>> parseThresholdRecipientUserIds(String json) {
         try {
             Map<String, List<Long>> parsed = JsonUtils.parseObject(json,
@@ -215,25 +277,36 @@ public class DccRegistrationCertificateConfigService {
 
     private static Map<String, List<Long>> normalizeThresholdRecipientUserIds(
             Map<String, List<Long>> rawRecipients) {
-        if (rawRecipients == null || !rawRecipients.keySet().containsAll(REQUIRED_THRESHOLD_LEVELS)
-                || rawRecipients.keySet().stream().anyMatch(key -> !REQUIRED_THRESHOLD_LEVELS.contains(key)
-                    && !CHANGE_CONFIRMATION_RECIPIENTS.equals(key))) {
+        if (rawRecipients == null || rawRecipients.isEmpty()) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_THRESHOLD_INVALID);
         }
+        Set<String> companyPrefixes = new LinkedHashSet<>();
+        boolean global = rawRecipients.keySet().stream().anyMatch(REQUIRED_THRESHOLD_LEVELS::contains);
+        for (String key : rawRecipients.keySet()) {
+            if (REQUIRED_THRESHOLD_LEVELS.contains(key) || CHANGE_CONFIRMATION_RECIPIENTS.equals(key)) continue;
+            if (key == null || !key.matches("COMPANY_[1-9][0-9]*_(T_30|T_8|T_2|T_1|CE_T_18|CE_T_12|CE_T_3)")) {
+                throw new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_THRESHOLD_INVALID);
+            }
+            companyPrefixes.add(key.substring(0, key.indexOf('_', 8) + 1));
+        }
+        if (!global && companyPrefixes.isEmpty()) throw new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_THRESHOLD_INVALID);
+        if (global && !rawRecipients.keySet().containsAll(REQUIRED_THRESHOLD_LEVELS)) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_THRESHOLD_INVALID);
+        }
+        for (String prefix : companyPrefixes) {
+            if (!REQUIRED_THRESHOLD_LEVELS.stream().allMatch(level -> rawRecipients.containsKey(prefix + level))) {
+                throw new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_THRESHOLD_INVALID);
+            }
+        }
         LinkedHashMap<String, List<Long>> normalized = new LinkedHashMap<>();
-        for (String thresholdLevel : REQUIRED_THRESHOLD_LEVELS) {
-            List<Long> rawUserIds = rawRecipients.get(thresholdLevel);
-            if (rawUserIds == null || rawUserIds.isEmpty() || rawUserIds.size() > 100) {
+        for (var entry : rawRecipients.entrySet()) {
+            if (CHANGE_CONFIRMATION_RECIPIENTS.equals(entry.getKey())) continue;
+            List<Long> rawUserIds = entry.getValue();
+            if (rawUserIds == null || rawUserIds.isEmpty() || rawUserIds.size() > 100
+                    || rawUserIds.stream().anyMatch(id -> id == null || id <= 0)) {
                 throw new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_RECIPIENT_REQUIRED);
             }
-            LinkedHashSet<Long> userIds = new LinkedHashSet<>();
-            for (Long userId : rawUserIds) {
-                if (userId == null || userId <= 0) {
-                    throw new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_RECIPIENT_REQUIRED);
-                }
-                userIds.add(userId);
-            }
-            normalized.put(thresholdLevel, List.copyOf(new ArrayList<>(userIds)));
+            normalized.put(entry.getKey(), List.copyOf(new LinkedHashSet<>(rawUserIds)));
         }
         {
             List<Long> userIds=rawRecipients.get(CHANGE_CONFIRMATION_RECIPIENTS);

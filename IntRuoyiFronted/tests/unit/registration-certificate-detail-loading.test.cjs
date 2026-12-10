@@ -6,7 +6,7 @@ const vue = require('vue')
 const { parse, compileScript, compileTemplate } = require('vue/compiler-sfc')
 const transpile = source => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 const drain = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); await vue.nextTick() }
-function mount(api, initialId) {
+function mount(api, initialId, access={roles:['dcc_registration_certificate_approver'],allowed:true}) {
   const route = vue.reactive({ params: { id: initialId }, query: {} })
   const descriptor = parse(fs.readFileSync('src/views/dcc/registration-certificate/detail/index.vue', 'utf8')).descriptor
   const script = compileScript(descriptor, { id: 'registration-detail-test' })
@@ -16,6 +16,9 @@ function mount(api, initialId) {
   const exports = {}
   new Function('exports', 'require', 'useMessage', 'window', transpile(script.content))(exports, id => {
     if (id === 'vue') return vue
+    if (id === '@/store/modules/user') return {useUserStore:()=>({getRoles:access.roles})}
+    if (id === '@/utils/permission') return {checkPermi:()=>access.allowed}
+    if (id.endsWith('/state')) return {resolveRegistrationCertificateUserMessage:(error,fallback)=>error?.message || fallback}
     if (id === 'vue-router') return { useRoute: () => route }
     if (id === '@/utils/routeQueryId') return routeUtils
     if (id === '@/api/dcc/registrationCertificate') return { getRegistrationCertificateHistory: async () => [], getRegistrationCertificateFileDownloadGrantStatuses: async () => [], ...api }
@@ -74,10 +77,27 @@ test('empty detail response is an explicit query error rather than a silent empt
   } finally { c.app.unmount() }
 })
 
-test('all evidence files share the detail grant state including pending approvals', async () => {
+test('all evidence files share the manager authorization status', async () => {
   const requests = []
   const c = mount({getRegistrationCertificateDetail: async id => ({certificateId:id,versionId:'20'}), getRegistrationCertificateFileDownloadGrantStatuses: async ids => {requests.push(ids);return [{businessFileId:11,canDownload:false,pendingRequestId:603},{businessFileId:12,canDownload:true}]}}, '19')
   try {await drain();await c.state.handleEvidenceFilesLoaded([11,12]);await drain();
-    assert.deepEqual(requests.at(-1),[11,12]);assert.equal(c.state.requestPendingFileIds.has('11'),true);assert.equal(c.state.downloadAuthorizedFileIds.has('12'),true)
+    assert.deepEqual(requests.at(-1),[11,12]);assert.equal(c.state.downloadAuthorizedFileIds.has('11'),false);assert.equal(c.state.downloadAuthorizedFileIds.has('12'),true)
   } finally {c.app.unmount()}
+})
+
+test('ordinary employee reads per-file authorization and exposes only approved files', async () => {
+ const c=mount({getRegistrationCertificateDetail:async id=>({certificateId:id,versionId:'20'}),getRegistrationCertificateFileDownloadGrantStatuses:async()=>[{businessFileId:12,canDownload:true},{businessFileId:13,canDownload:false}]},'19',{roles:['dcc_registration_certificate_visitor'],allowed:true})
+ try {await drain();await c.state.handleEvidenceFilesLoaded([12,13]);await drain();assert.equal(c.state.canDirectDownload(12),true);assert.equal(c.state.canDirectDownload(13),false);assert.equal(c.state.canRequestFileDownload,true)} finally {c.app.unmount()}
+})
+
+test('manager role without permission cannot download',async()=>{
+ let downloads=0
+ const c=mount({getRegistrationCertificateDetail:async id=>({certificateId:id,versionId:'20'}),downloadRegistrationCertificateFile:async()=>downloads++},'19',{roles:['dcc_registration_certificate_approver'],allowed:false})
+ try{await drain();await c.state.downloadAttachment(12);assert.equal(downloads,0);assert.equal(c.state.canDirectDownload(12),false)}finally{c.app.unmount()}
+})
+
+test('consumed or revoked file authorization removes the download action after refresh', async () => {
+ let allowed=true
+ const c=mount({getRegistrationCertificateDetail:async id=>({certificateId:id,versionId:'20'}),getRegistrationCertificateFileDownloadGrantStatuses:async()=>[{businessFileId:12,canDownload:allowed}]},'19',{roles:['dcc_registration_certificate_visitor'],allowed:true})
+ try {await drain();await c.state.handleEvidenceFilesLoaded([12]);await drain();assert.equal(c.state.canDirectDownload(12),true);allowed=false;await c.state.handleEvidenceFilesLoaded([12]);await drain();assert.equal(c.state.canDirectDownload(12),false);assert.equal(c.state.canRequestFileDownload,true)} finally {c.app.unmount()}
 })

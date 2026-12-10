@@ -94,6 +94,13 @@ public class NotifyMessageController {
         return success(BeanUtils.toBean(list, NotifyMessageRespVO.class));
     }
 
+    @GetMapping("/get-unread-ce-effective-list")
+    @Operation(summary = "获取当前用户未读的CE正式生效提醒")
+    public CommonResult<List<NotifyMessageRespVO>> getUnreadCeEffectiveMessages() {
+        return success(BeanUtils.toBean(notifyMessageService.getUnreadCeEffectiveMessages(
+                getLoginUserId(), UserTypeEnum.ADMIN.getValue()), NotifyMessageRespVO.class));
+    }
+
     @GetMapping("/get-unread-count")
     @Operation(summary = "获得当前用户的未读站内信数量")
     @ApiAccessLog(enable = false) // 由于前端会不断轮询该接口，记录日志没有意义

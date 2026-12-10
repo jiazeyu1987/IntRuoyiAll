@@ -4,7 +4,7 @@
       <div v-if="group.title" class="certificate-fda-panel-heading"><strong>{{ group.title }}</strong><span>{{ group.subtitle }}</span></div>
       <div v-for="(row, rowIndex) in group.rows" :key="rowIndex" class="certificate-field-grid" :class="`columns-${row.length}`">
         <div v-for="field in row" :key="field" class="field-wrap" :data-field="field">
-          <label :for="`creation-${field}`"><span v-if="required(field)" class="required-mark">*</span>{{ field === 'projectCode' ? '实际项目代码' : factLabels[field] }}</label>
+          <label :for="`creation-${field}`"><span v-if="required(field)" class="required-mark">*</span>{{ field === 'projectCode' ? '实际项目代码' : model.certificateType === 'CE' && field === 'firstObtainedDate' ? 'Initial Issue Date（首次获证日期，可选）' : factLabels[field] }}</label>
           <div v-if="field === 'customerHeld'" class="certificate-pill-group" role="radiogroup" :aria-label="factLabels[field]">
             <button v-for="value in [true, false]" :key="String(value)" type="button" role="radio" :aria-checked="model[field] === value" :class="{ 'is-selected': model[field] === value }" @click="model[field] = value"><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button>
           </div>
@@ -46,7 +46,7 @@ const groups = computed<Array<{ title?: string; subtitle?: string; rows: string[
     return [{ rows: [['productNameEn', 'certificateHolder'], ['productCode', 'classification', 'customerHeld']] }]
   }
   if (type === 'DOMESTIC') return [{ rows: [['certificateNo', 'certificateStatus'], ['firstObtainedDate', 'effectiveDate', 'expiryDate'], ['registrationLink']] }]
-  if (type === 'CE') return [{ rows: [['notifiedBodyCode', 'expiryDate', 'certificateStatus'], ['registrationLink']] }]
+  if (type === 'CE') return [{ rows: [['notifiedBodyCode', 'approvalDate', 'expiryDate', 'certificateStatus'], ['firstObtainedDate', 'registrationLink']] }]
   return [
     { title: '审批信息', subtitle: 'Premarket Clearance / Approval', rows: [['submissionType', 'kpNumber', 'regulationCode'], ['approvalDate', 'approvalLetterStatus']] },
     { title: '列名与工厂登记', subtitle: 'Device Listing & Establishment Registration', rows: [['listingNumber', 'listingDate', 'factoryRegistrationStatus']] },

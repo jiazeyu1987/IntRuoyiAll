@@ -23,6 +23,14 @@ class DccRegistrationCertificateBusinessEventNotificationConfigServiceTest {
             new DccRegistrationCertificateBusinessEventNotificationConfigService(jdbcTemplate);
 
     @Test
+    void companyExpiryRoutesNeverJoinGlobalLifecycleRecipients() {
+        when(jdbcTemplate.queryForList(anyString(), eq(String.class), eq(1L)))
+                .thenReturn(List.of("{\"T_30\":[1001],\"COMPANY_31_CE_T_18\":[2001],\"CHANGE_CONFIRMATION\":[3001]}"));
+        assertEquals(List.of(1001L), service.resolveRecipientUserIds(1L));
+        assertEquals(List.of(3001L), service.resolveChangeConfirmationRecipientUserIds(1L));
+    }
+
+    @Test
     void resolveRecipientUserIdsReadsThresholdRecipientConfigInsteadOfReminderJobParam() {
         when(jdbcTemplate.queryForList(anyString(), eq(String.class), eq(1L)))
                 .thenReturn(List.of("""

@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.frontline;
 
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
+
 import cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
@@ -316,7 +319,12 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PQC_CREATE_INSPECTION_GROUP")
     public Integer createInspectionGroup(Long loginUserId, Long activeOrderId) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("loginUserId", loginUserId);
+        MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
+
         requirePqcEmployee(loginUserId, loginUserId);
         var order = lockEditableInspectionOrder(loginUserId, activeOrderId, "新增检验组");
         var existing = pqcTaskMapper.selectListByActiveOrderIdForUpdate(activeOrderId);
@@ -378,7 +386,12 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PQC_DELETE_INSPECTION_GROUP")
     public void deleteInspectionGroup(Long loginUserId, Long activeOrderId, Integer inspectionGroupNo) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("loginUserId", loginUserId);
+        MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
+
         requirePqcEmployee(loginUserId, loginUserId);
         lockEditableInspectionOrder(loginUserId, activeOrderId, "删除检验组");
         if (inspectionGroupNo == null || inspectionGroupNo <= 0)
@@ -410,7 +423,12 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PQC_CREATE_PATROL_ROUND")
     public Integer createPatrolRound(Long loginUserId, Long activeOrderId, Integer expectedPreviousRoundNo) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("loginUserId", loginUserId);
+        MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
+
         requirePqcEmployee(loginUserId, loginUserId);
         if (expectedPreviousRoundNo == null || expectedPreviousRoundNo < 0) {
             throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "巡检轮次无效");
@@ -482,7 +500,12 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PQC_CREATE_DAILY_FIRST")
     public void createDailyFirst(Long loginUserId, Long taskId) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("loginUserId", loginUserId);
+        MesWorkflowDiagnostics.reference("taskId", taskId);
+
         var source = pqcTaskMapper.selectById(taskId);
         if (source == null || !"FIRST".equals(source.getInspectionRuleKey())) {
             throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, "请选择首检工序");
@@ -550,6 +573,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
 
     private MesProcessPoolActiveOrderDO lockEditableInspectionOrder(Long loginUserId, Long activeOrderId, String action) {
         requirePqcEmployee(loginUserId, loginUserId);
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         var order = activeOrderMapper.selectByIdForUpdate(activeOrderId);
         if (order == null || !"ACTIVE".equals(order.getActiveStatus()) || !"ACTIVE".equals(order.getBusinessStatus())
@@ -570,7 +594,12 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PQC_CANCEL_PATROL_ROUND")
     public void cancelPatrolRound(Long loginUserId, Long activeOrderId, Integer roundNo) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("loginUserId", loginUserId);
+        MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
+
         lockEditableInspectionOrder(loginUserId, activeOrderId, "撤销巡检轮次");
         if (roundNo == null || roundNo <= 0) {
             throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "请选择有效巡检轮次");
@@ -595,7 +624,12 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PQC_RESTORE_PATROL_ROUND")
     public void restorePatrolRound(Long loginUserId, Long activeOrderId, Integer roundNo) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("loginUserId", loginUserId);
+        MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
+
         var order = lockEditableInspectionOrder(loginUserId, activeOrderId, "恢复巡检轮次");
         if (roundNo == null || roundNo <= 0) {
             throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "请选择有效巡检轮次");
@@ -630,7 +664,12 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PQC_CREATE_FINAL_INSPECTION")
     public void createFinalInspection(Long loginUserId, Long activeOrderId) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("loginUserId", loginUserId);
+        MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
+
         var order = lockEditableInspectionOrder(loginUserId, activeOrderId, "新建末检");
         var existing = pqcTaskMapper.selectListByActiveOrderIdForUpdate(activeOrderId);
         if (existing.stream().anyMatch(task -> Objects.equals(1, task.getInspectionGroupNo()) && "FINAL".equals(task.getInspectionType()))) {
@@ -1634,9 +1673,20 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PQC_SUBMIT_PQC_INSPECTION")
     public MesFrontlinePqcSubmitResult submitPqcInspection(Long loginUserId, MesFrontlinePqcSubmitCommand command) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("loginUserId", loginUserId);
+        MesWorkflowDiagnostics.reference("actualEmployeeId", command == null ? null : command.getActualEmployeeId());
+        MesWorkflowDiagnostics.reference("workOrderId", command == null ? null : command.getWorkOrderId());
+        MesWorkflowDiagnostics.reference("activeOrderId", command == null ? null : command.getActiveOrderId());
+        MesWorkflowDiagnostics.reference("pqcTaskId", command == null ? null : command.getPqcTaskId());
+        MesWorkflowDiagnostics.reference("routeId", command == null ? null : command.getRouteId());
+
         requireValue(loginUserId, "loginUserId");
+        MesWorkflowDiagnostics.stage("VALIDATE_PQC");
         requirePqcSubmitCommand(command);
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         // 与生产分配及下游进度回写保持同序：先锁活跃订单，再锁任务和工单。
         activeOrderMapper.selectByIdForUpdate(command.getActiveOrderId());

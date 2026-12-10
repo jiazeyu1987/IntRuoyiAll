@@ -600,6 +600,33 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
     }
 
     @Test
+    void approvedProductionCorrectionReopensApprovalAndClosesAfterNewDecision() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            productionCorrection(db);
+            try (var st = db.createStatement()) {
+                st.executeUpdate("UPDATE mes_pro_process_pool_submission_review SET review_status='APPROVED' WHERE id=201");
+                st.executeUpdate("UPDATE mes_pro_process_pool_event_revision SET modified_by_user_id=9,revision_signature_user_id=9,revision_signature_snapshot=REPLACE(revision_signature_snapshot,'\"actorId\":7','\"actorId\":9') WHERE id=301");
+                st.executeUpdate("UPDATE system_electronic_signature SET actor_id=9 WHERE id=901");
+                st.executeUpdate("UPDATE mes_active_order_handoff_task SET initiated_by=9,responsibility_snapshot_json='{\"correctionOrigin\":\"APPROVED_PRODUCTION_CORRECTION\"}' WHERE id=501");
+            }
+            assertProductionStatus(db, "PENDING");
+            assertEquals(List.of("101:PENDING"), rows(db, productionRequest("PENDING")));
+            assertEquals(List.of(), productionPageRows(db, productionRequest("APPROVED")));
+            try (var st = db.createStatement()) {
+                st.executeUpdate("UPDATE mes_active_order_handoff_task SET candidate_user_snapshot='8' WHERE id=501");
+            }
+            assertProductionStatus(db, "APPROVED");
+            try (var st = db.createStatement()) {
+                st.executeUpdate("UPDATE mes_active_order_handoff_task SET candidate_user_snapshot='9' WHERE id=501");
+                st.executeUpdate("INSERT INTO mes_pro_process_pool_submission_review(id,tenant_id,event_id,leader_user_id,leader_type,review_status,reviewed_at) VALUES(202,1,101,9,'PRODUCTION','APPROVED','2026-10-02 14:00:00')");
+            }
+            assertProductionStatus(db, "APPROVED");
+            assertEquals(List.of(), rows(db, productionRequest("PENDING")));
+        }
+    }
+
+    @Test
     void leaderOperatedOriginalEmployeeSignedCorrectionReopensAndThenClosesItsReview() throws Exception {
         try (Connection db = database()) {
             productionPageSchema(db);

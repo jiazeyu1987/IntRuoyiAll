@@ -325,9 +325,8 @@ test('column filtering applies to the complete source, pages results and refresh
   const originalRows = vue.ref([{ id: 99, count: 1 }])
   const page = vue.ref(3)
   let data = [
-    { id: 1, count: 0 },
-    { id: 2, count: 0 },
-    { id: 3, count: 1 }
+    ...Array.from({ length: 21 }, (_, index) => ({ id: index + 1, count: 0 })),
+    { id: 22, count: 1 }
   ]
   let calls = 0
   let resets = 0
@@ -345,7 +344,7 @@ test('column filtering applies to the complete source, pages results and refresh
           },
           total: 50,
           page: page.value,
-          limit: 1,
+          limit: 20,
           'onUpdate:page': (value) => {
             page.value = value
           },
@@ -381,15 +380,15 @@ test('column filtering applies to the complete source, pages results and refresh
     assert.equal(page.value, 1)
     assert.deepEqual(
       findAll(ctx.container, (node) => node.type === 'record').map((node) => node.props.id),
-      [1]
+      Array.from({ length: 20 }, (_, index) => index + 1)
     )
     let pager = findAll(ctx.container, (node) => node.type === 'pagination')[0]
-    assert.equal(pager.props.total, 2)
+    assert.equal(pager.props.total, 21)
     pager.props['onUpdate:page'](2)
     await flush()
     assert.deepEqual(
       findAll(ctx.container, (node) => node.type === 'record').map((node) => node.props.id),
-      [2]
+      [21]
     )
     assert.equal(calls, 1)
     data = [{ id: 4, count: 0 }]
@@ -418,11 +417,18 @@ test('column filtering applies to the complete source, pages results and refresh
 function assertFilterDataContract(node, label) {
   const bound = (name) => node.props.some(prop => prop.name === 'bind' && prop.arg?.content === name)
   const event = (name) => node.props.some(prop => prop.name === 'on' && prop.arg?.content === name)
+  const explicitlyDisabled = (name) => node.props.some(prop =>
+    prop.name === 'bind' && prop.arg?.content === name && prop.exp?.content === 'false'
+  )
+  const rowsOnly = bound('rows') && explicitlyDisabled('show-query-form') && explicitlyDisabled('show-column-settings')
   const serverFilter = node.props.some(prop =>
     prop.name === 'server-filter' ||
     (prop.name === 'bind' && prop.arg?.content === 'server-filter' && prop.exp?.content === 'true')
   )
-  assert.ok(bound('columns'), `${label} must provide its own columns`)
+  if (!bound('columns')) {
+    assert.ok(rowsOnly, `${label} must provide its own columns unless it is a presentation-only local rows list`)
+    return 'rows-only'
+  }
   if (serverFilter) {
     // Server filters query all matching records through the paged endpoint.
     assert.ok(bound('server-filter-query'), `${label} must provide server-filter-query`)
@@ -465,6 +471,17 @@ test('filter wiring audit rejects incomplete server and page-owned query paths',
   assert.throws(() => assertFilterDataContract(node(quick.replace(':filter-definitions="fields"', '')), 'quick fixture'), /must provide filter-definitions/)
   assert.equal(assertFilterDataContract(node(':columns="columns" :rows="allRows"'), 'local fixture'), 'local')
   assert.throws(() => assertFilterDataContract(node(':columns="columns"'), 'unwired fixture'), /must provide filter-definitions/)
+  assert.equal(
+    assertFilterDataContract(
+      node(':rows="rows" :show-query-form="false" :show-column-settings="false"'),
+      'presentation-only fixture'
+    ),
+    'rows-only'
+  )
+  assert.throws(
+    () => assertFilterDataContract(node(':rows="rows"'), 'incomplete rows fixture'),
+    /must provide its own columns unless it is a presentation-only local rows list/
+  )
 })
 
 test('every standard list avoids duplicate actions and custom filters wire query/reset', () => {
@@ -488,7 +505,8 @@ test('every standard list avoids duplicate actions and custom filters wire query
     function visit(node) {
       if (node.tag === 'UnifiedListTemplate') {
         const mode = assertFilterDataContract(node, file)
-        assert.ok(!node.props.some(prop => prop.arg?.content === 'show-query-form' && prop.exp?.content === 'false'), `${file} must expose its standard filter`)
+        if (mode !== 'rows-only')
+          assert.ok(!node.props.some(prop => prop.arg?.content === 'show-query-form' && prop.exp?.content === 'false'), `${file} must expose its standard filter`)
         if (mode !== 'server' &&
           node.children.some(
             (child) =>

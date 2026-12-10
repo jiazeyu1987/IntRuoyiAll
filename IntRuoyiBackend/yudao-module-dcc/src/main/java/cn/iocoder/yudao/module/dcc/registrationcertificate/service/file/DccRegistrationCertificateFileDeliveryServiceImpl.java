@@ -6,16 +6,12 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO;
 import cn.iocoder.yudao.module.dcc.enums.DccProjectCodeStatusConstants;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateAccessAuditDO;
-import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateAccessRequestDO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateDO;
-import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateDownloadConsumptionDO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateFileDO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateGrantDO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateSnapshotDO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateVersionDO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateAccessAuditMapper;
-import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateAccessRequestMapper;
-import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateDownloadConsumptionMapper;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateFileMapper;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateMapper;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.DccRegistrationCertificateSnapshotMapper;
@@ -39,13 +35,9 @@ import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_DOWNLOAD_ALREADY_CONSUMED;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_DOWNLOAD_CONSUMPTION_CONFLICT;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_DOWNLOAD_PROJECT_CODE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_FILE_DELIVERY_AUDIT_CONFLICT;
 
@@ -54,34 +46,30 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
 
     private static final String RESULT_SUCCESS = "SUCCESS";
     private static final String RESULT_FAILURE = "FAILURE";
-    private static final String RESULT_FAILED_BEFORE_START = "FAILED_BEFORE_START";
     private static final String EVENT_TYPE_DOWNLOAD = "DOWNLOAD";
     private static final String GRANT_SOURCE_REGISTRATION_MANAGER_ROLE = "REGISTRATION_MANAGER_ROLE";
     private static final DateTimeFormatter APPROVAL_DATE_FORMAT = DateTimeFormatter.BASIC_ISO_DATE;
 
+    private record DeliveryFileName(String value, boolean originalNameFallback) { }
+
     private final DccRegistrationCertificateAccessPolicyService accessPolicyService;
-    private final DccRegistrationCertificateAccessRequestMapper requestMapper;
     private final DccRegistrationCertificateMapper certificateMapper;
     private final DccRegistrationCertificateVersionMapper versionMapper;
     private final DccRegistrationCertificateSnapshotMapper snapshotMapper;
     private final DccRegistrationCertificateFileMapper registrationFileMapper;
-    private final DccRegistrationCertificateDownloadConsumptionMapper consumptionMapper;
     private final DccRegistrationCertificateAccessAuditMapper accessAuditMapper;
     private final DccProjectCodeService projectCodeService;
     private final FileService fileService;
     private final JdbcTemplate jdbcTemplate;
     private final DccRegistrationCertificateBusinessClock businessClock;
     private final TransactionTemplate transactionTemplate;
-    private final ConcurrentMap<String, Object> downloadLocks = new ConcurrentHashMap<>();
 
     public DccRegistrationCertificateFileDeliveryServiceImpl(
             DccRegistrationCertificateAccessPolicyService accessPolicyService,
-            DccRegistrationCertificateAccessRequestMapper requestMapper,
             DccRegistrationCertificateMapper certificateMapper,
             DccRegistrationCertificateVersionMapper versionMapper,
             DccRegistrationCertificateSnapshotMapper snapshotMapper,
             DccRegistrationCertificateFileMapper registrationFileMapper,
-            DccRegistrationCertificateDownloadConsumptionMapper consumptionMapper,
             DccRegistrationCertificateAccessAuditMapper accessAuditMapper,
             DccProjectCodeService projectCodeService,
             FileService fileService,
@@ -89,12 +77,10 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
             PlatformTransactionManager transactionManager,
             JdbcTemplate jdbcTemplate) {
         this.accessPolicyService = require(accessPolicyService, "accessPolicyService");
-        this.requestMapper = require(requestMapper, "requestMapper");
         this.certificateMapper = require(certificateMapper, "certificateMapper");
         this.versionMapper = require(versionMapper, "versionMapper");
         this.snapshotMapper = require(snapshotMapper, "snapshotMapper");
         this.registrationFileMapper = require(registrationFileMapper, "registrationFileMapper");
-        this.consumptionMapper = require(consumptionMapper, "consumptionMapper");
         this.accessAuditMapper = require(accessAuditMapper, "accessAuditMapper");
         this.projectCodeService = require(projectCodeService, "projectCodeService");
         this.fileService = require(fileService, "fileService");
@@ -103,7 +89,6 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
         this.transactionTemplate = new TransactionTemplate(require(transactionManager, "transactionManager"));
     }
 
-    @jakarta.annotation.Resource private cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateProductBindingService productBindings;
 
     @Override
     public DccRegistrationCertificateFileDownloadResult download(Long tenantId, Long userId, Long businessFileId,
@@ -117,54 +102,40 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
         DccRegistrationCertificateFileDO businessFile = null;
         try {
             accessPolicyService.assertDownloadAllowed(tenantId, userId, businessFileId, now);
+            if (!accessPolicyService.canUseManagerDownload(userId)) {
+                grant = accessPolicyService.requireDownloadGrant(tenantId, userId, businessFileId, now);
+            }
             businessFile = requireBusinessFile(tenantId, businessFileId);
             DccRegistrationCertificateVersionDO version = requireVersion(tenantId, businessFile);
             DccRegistrationCertificateDO certificate = requireCertificate(tenantId, version.getCertificateId());
             DccRegistrationCertificateSnapshotDO snapshot = requireFileSnapshot(tenantId, version.getId(), businessFile);
-            grant = accessPolicyService.requireDownloadGrant(tenantId, userId, businessFileId, now);
-            DccRegistrationCertificateAccessRequestDO request = requireRequest(tenantId, grant.getRequestId());
-            if (request.getProjectCodeId()!=null && !productBindings.containsProject(tenantId,certificate.getId(),request.getProjectCodeId()))
-                throw new ServiceException(REGISTRATION_CERTIFICATE_DOWNLOAD_PROJECT_CODE_INVALID);
-            DccProjectCodeDO projectCode = resolveLiveProjectCode(request.getProjectCodeId(), null);
-            String fileName = buildFileName(projectCode, certificate, version, snapshot, businessFile);
-            String lockKey = tenantId + ":" + grant.getId() + ":" + businessFileId;
-            Object lock = downloadLocks.computeIfAbsent(lockKey, ignored -> new Object());
-            synchronized (lock) {
-                try {
-                    if (consumptionMapper.countSuccess(tenantId, grant.getId(), businessFileId) > 0) {
-                        throw new ServiceException(REGISTRATION_CERTIFICATE_DOWNLOAD_ALREADY_CONSUMED);
-                    }
-                    FileDO infraFile = requireInfraFile(businessFile);
-                    byte[] content;
-                    try {
-                        content = fileService.getFileContent(infraFile.getConfigId(), infraFile.getPath());
-                    } catch (Exception ex) {
-                        recordConsumption(tenantId, grant, businessFileId, normalizedAttemptKey,
-                                RESULT_FAILED_BEFORE_START, now, failureMessage(ex));
-                        recordAudit(tenantId, userId, grant, businessFileId, normalizedAttemptKey, RESULT_FAILURE,
-                                checkedAuditContext, failureMessage(ex));
-                        throw propagate(ex);
-                    }
-                    recordSuccessfulDelivery(tenantId, userId, grant, businessFileId, normalizedAttemptKey, now,
-                            checkedAuditContext);
-                    return new DccRegistrationCertificateFileDownloadResult(
-                            fileName,
-                            firstNotBlank(businessFile.getMimeType(), infraFile.getType()),
-                            content,
-                            grant.getId(),
-                            businessFileId);
-                } finally {
-                    downloadLocks.remove(lockKey, lock);
-                }
+            var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts
+                    .parse(snapshot.getFactsJson());
+            // Only domestic filenames contain a project code. CE/FDA delivery uses its own formal facts.
+            DccProjectCodeDO projectCode = "DOMESTIC".equals(facts.getCertificateType())
+                    ? resolveLiveProjectCode(certificate.getProjectCodeId(), certificate.getProductMasterId())
+                    : null;
+            DeliveryFileName fileName = buildFileName(projectCode, certificate, version, snapshot, businessFile);
+            FileDO infraFile = requireInfraFile(businessFile);
+            byte[] content;
+            try {
+                content = fileService.getFileContent(infraFile.getConfigId(), infraFile.getPath());
+            } catch (Exception ex) {
+                throw propagate(ex);
             }
+            if (grant == null) {
+                recordSuccessfulRegistrationManagerDelivery(tenantId, userId, businessFileId,
+                        normalizedAttemptKey, checkedAuditContext, fileName);
+            } else {
+                recordSuccessfulGrantDelivery(tenantId, userId, businessFileId, grant,
+                        normalizedAttemptKey, checkedAuditContext, fileName);
+            }
+            return new DccRegistrationCertificateFileDownloadResult(fileName.value(),
+                    firstNotBlank(businessFile.getMimeType(), infraFile.getType()), content, grant == null ? null : grant.getId(), businessFileId);
         } catch (ServiceException ex) {
             recordFailureAuditIfPossible(tenantId, userId, grant, businessFileId, normalizedAttemptKey,
                     checkedAuditContext, ex.getMessage());
             throw ex;
-        } catch (DuplicateKeyException ex) {
-            recordFailureAuditIfPossible(tenantId, userId, grant, businessFileId, normalizedAttemptKey,
-                    checkedAuditContext, "重复使用注册证下载授权");
-            throw new ServiceException(REGISTRATION_CERTIFICATE_DOWNLOAD_ALREADY_CONSUMED);
         } catch (RuntimeException ex) {
             recordFailureAuditIfPossible(tenantId, userId, grant, businessFileId, normalizedAttemptKey,
                     checkedAuditContext, failureMessage(ex));
@@ -176,9 +147,9 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
         DccRegistrationCertificateFileDO file = registrationFileMapper.selectById(businessFileId);
         if (file == null || !Objects.equals(file.getTenantId(), tenantId)
                 || !"BOUND".equals(file.getStatus())
-                || !("VERSION".equals(file.getOwnerType()) && java.util.Set.of("REGISTRATION_CERTIFICATE", "CERTIFICATE_ATTACHMENT", "FDA_PRODUCT_DESCRIPTION").contains(file.getFileKind())
-                || "CHANGE".equals(file.getOwnerType()) && java.util.Set.of("CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION").contains(file.getFileKind())
-                || "SUPPORTING_DOCUMENT".equals(file.getOwnerType()) && java.util.Set.of("RENEWAL_ACCEPTANCE_RECEIPT", "RENEWAL_SUPPLEMENT_NOTICE").contains(file.getFileKind()))) {
+                || !("VERSION".equals(file.getOwnerType()) && java.util.Set.of("REGISTRATION_CERTIFICATE", "CERTIFICATE_ATTACHMENT", "FDA_PRODUCT_DESCRIPTION", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(file.getFileKind())
+                || "CHANGE".equals(file.getOwnerType()) && java.util.Set.of("CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(file.getFileKind())
+                || "SUPPORTING_DOCUMENT".equals(file.getOwnerType()) && java.util.Set.of("RENEWAL_ACCEPTANCE_RECEIPT", "RENEWAL_SUPPLEMENT_NOTICE", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(file.getFileKind()))) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
         }
         return file;
@@ -241,23 +212,6 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
         return snapshot;
     }
 
-    private DccRegistrationCertificateSnapshotDO requireSnapshot(Long versionId) {
-        List<DccRegistrationCertificateSnapshotDO> snapshots = snapshotMapper.selectListByVersionId(versionId);
-        if (snapshots == null || snapshots.isEmpty()) {
-            throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
-        }
-        return snapshots.get(snapshots.size() - 1);
-    }
-
-    private DccRegistrationCertificateAccessRequestDO requireRequest(Long tenantId, Long requestId) {
-        DccRegistrationCertificateAccessRequestDO request = requestMapper.selectById(requestId);
-        if (request == null || !Objects.equals(request.getTenantId(), tenantId)
-                || !"DOWNLOAD_FILE".equals(request.getRequestType())) {
-            throw new ServiceException(REGISTRATION_CERTIFICATE_DOWNLOAD_PROJECT_CODE_INVALID);
-        }
-        return request;
-    }
-
     private DccProjectCodeDO resolveLiveProjectCode(Long projectCodeId, Long productMasterId) {
         if (projectCodeId == null) {
             return null;
@@ -284,51 +238,49 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
         return infraFile;
     }
 
-    private void recordConsumption(Long tenantId, DccRegistrationCertificateGrantDO grant, Long businessFileId,
-                                   String attemptKey, String result, LocalDateTime startedAt, String failureReason) {
-        DccRegistrationCertificateDownloadConsumptionDO consumption =
-                DccRegistrationCertificateDownloadConsumptionDO.builder()
-                        .grantId(grant.getId())
-                        .businessFileId(businessFileId)
-                        .attemptKey(attemptKey)
-                        .result(result)
-                        .startedAt(startedAt)
-                        .completedAt(businessClock.now())
-                        .failureReason(failureReason)
-                        .detailJson("{}")
-                        .build();
-        consumption.setTenantId(tenantId);
-        try {
-            consumptionMapper.insert(consumption);
-        } catch (DuplicateKeyException ex) {
-            throw new ServiceException(REGISTRATION_CERTIFICATE_DOWNLOAD_CONSUMPTION_CONFLICT);
-        }
-    }
-
-    private void recordSuccessfulDelivery(Long tenantId, Long userId, DccRegistrationCertificateGrantDO grant,
-                                          Long businessFileId, String attemptKey, LocalDateTime startedAt,
-                                          DccRequestAuditContext auditContext) {
+    private void recordSuccessfulGrantDelivery(Long tenantId, Long userId, Long businessFileId,
+            DccRegistrationCertificateGrantDO grant, String attemptKey,
+            DccRequestAuditContext auditContext, DeliveryFileName fileName) {
         transactionTemplate.executeWithoutResult(status -> {
-            recordConsumption(tenantId, grant, businessFileId, attemptKey, RESULT_SUCCESS, startedAt, null);
-            recordAudit(tenantId, userId, grant, businessFileId, attemptKey, RESULT_SUCCESS, auditContext, null);
+            var locked = jdbcTemplate.queryForMap("SELECT status, expires_at FROM dcc_registration_certificate_grant WHERE tenant_id=? AND id=? AND deleted=0 FOR UPDATE",
+                    tenantId, grant.getId());
+            LocalDateTime completedAt = businessClock.now();
+            if (!"ACTIVE".equals(locked.get("status")) || locked.get("expires_at") == null
+                    || !((java.sql.Timestamp) locked.get("expires_at")).toLocalDateTime().isAfter(completedAt)) {
+                throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
+            }
+            accessPolicyService.assertDownloadAllowed(tenantId, userId, businessFileId, completedAt);
+            Long used = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM dcc_registration_certificate_download_consumption WHERE tenant_id=? AND grant_id=? AND business_file_id=? AND result='SUCCESS' AND deleted=0",
+                    Long.class, tenantId, grant.getId(), businessFileId);
+            if (used != null && used > 0) throw new ServiceException(
+                    cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_DOWNLOAD_ALREADY_CONSUMED);
+            try {
+                jdbcTemplate.update("INSERT INTO dcc_registration_certificate_download_consumption (tenant_id, grant_id, business_file_id, attempt_key, result, detail_json, started_at, completed_at) VALUES (?, ?, ?, ?, 'SUCCESS', '{}', ?, ?)",
+                        tenantId, grant.getId(), businessFileId, attemptKey, completedAt, completedAt);
+            } catch (DuplicateKeyException ex) {
+                throw new ServiceException(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_DOWNLOAD_CONSUMPTION_CONFLICT);
+            }
+            recordAudit(tenantId, userId, grant, businessFileId, attemptKey, RESULT_SUCCESS,
+                    auditContext, null, "DOWNLOAD_GRANT", fileName);
         });
     }
 
     private void recordSuccessfulRegistrationManagerDelivery(Long tenantId, Long userId, Long businessFileId,
                                                              String attemptKey,
-                                                             DccRequestAuditContext auditContext) {
+                                                             DccRequestAuditContext auditContext,
+                                                             DeliveryFileName fileName) {
         transactionTemplate.executeWithoutResult(status -> recordAudit(tenantId, userId, null, businessFileId,
-                attemptKey, RESULT_SUCCESS, auditContext, null, GRANT_SOURCE_REGISTRATION_MANAGER_ROLE));
+                attemptKey, RESULT_SUCCESS, auditContext, null, GRANT_SOURCE_REGISTRATION_MANAGER_ROLE, fileName));
     }
 
     private void recordAudit(Long tenantId, Long userId, DccRegistrationCertificateGrantDO grant, Long businessFileId,
                              String attemptKey, String result, DccRequestAuditContext auditContext, String reason) {
-        recordAudit(tenantId, userId, grant, businessFileId, attemptKey, result, auditContext, reason, null);
+        recordAudit(tenantId, userId, grant, businessFileId, attemptKey, result, auditContext, reason, null, null);
     }
 
     private void recordAudit(Long tenantId, Long userId, DccRegistrationCertificateGrantDO grant, Long businessFileId,
                              String attemptKey, String result, DccRequestAuditContext auditContext, String reason,
-                             String grantSource) {
+                             String grantSource, DeliveryFileName fileName) {
         DccRegistrationCertificateAccessAuditDO audit = DccRegistrationCertificateAccessAuditDO.builder()
                 .requestId(grant == null ? null : grant.getRequestId())
                 .grantId(grant == null ? null : grant.getId())
@@ -338,7 +290,7 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
                 .eventKey(attemptKey + ":" + EVENT_TYPE_DOWNLOAD + ":" + result)
                 .result(result)
                 .occurredAt(businessClock.now())
-                .detailJson(buildAuditDetail(auditContext, reason, grantSource))
+                .detailJson(buildAuditDetail(auditContext, reason, grantSource, fileName))
                 .build();
         audit.setTenantId(tenantId);
         try {
@@ -357,19 +309,22 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
         }
     }
 
-    private String buildFileName(DccProjectCodeDO projectCode, DccRegistrationCertificateDO certificate,
+    private DeliveryFileName buildFileName(DccProjectCodeDO projectCode, DccRegistrationCertificateDO certificate,
                                  DccRegistrationCertificateVersionDO version,
                                  DccRegistrationCertificateSnapshotDO snapshot,
                                  DccRegistrationCertificateFileDO businessFile) {
         String extension = extensionOf(businessFile.getOriginalName());
-        if ("SUPPORTING_DOCUMENT".equals(businessFile.getOwnerType())) {
+        if ("SUPPORTING_DOCUMENT".equals(businessFile.getOwnerType())
+                || java.util.Set.of("CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(businessFile.getFileKind())) {
             String type = switch (businessFile.getFileKind()) {
                 case "RENEWAL_ACCEPTANCE_RECEIPT" -> "延续受理单";
                 case "RENEWAL_SUPPLEMENT_NOTICE" -> "立卷发补单";
+                case "CE_RENEWAL_CONTRACT" -> "CE延续合同";
+                case "CE_RENEWAL_QUOTATION" -> "CE延续报价";
                 default -> throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
             };
             String original = businessFile.getOriginalName();
-            return type + "_" + safeSegment(original.substring(0, original.lastIndexOf('.'))) + extension;
+            return new DeliveryFileName(type + "_" + safeSegment(original.substring(0, original.lastIndexOf('.'))) + extension, false);
         }
         var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
         boolean changed = "CHANGE".equals(businessFile.getOwnerType());
@@ -391,28 +346,39 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
         String number = facts.getCertificateNo();
         if (changed) date = jdbcTemplate.query("SELECT approval_date FROM dcc_registration_certificate_change WHERE tenant_id=? AND id=? AND status='APPLIED' AND deleted=0",
                 rs -> rs.next() ? rs.getObject(1, LocalDate.class) : null, businessFile.getTenantId(), businessFile.getOwnerId());
+        if (date == null && ("DOMESTIC".equals(facts.getCertificateType()) || "CE".equals(facts.getCertificateType()))) {
+            // User-authorized fallback: absent approval dates use the original upload name, never an inferred date.
+            return new DeliveryFileName(requireOriginalDownloadName(businessFile.getOriginalName()), true);
+        }
         if ("CE".equals(facts.getCertificateType())) {
             var records = facts.getCeCertificates();
             if (records != null && !records.isEmpty()) {
                 var latest = records.get(records.size()-1); number = latest.getCertificateNo();
 
             }
-            if (date == null) throw invalidParamException("对应CE证件或批件批准日期缺失，无法生成下载文件名");
-            java.util.List<String> parts=new java.util.ArrayList<>();parts.add(safeSegment(snapshot.getProductName()));
-            if(facts.getProductCode()!=null&&!facts.getProductCode().isBlank())parts.add(safeSegment(facts.getProductCode()));
+            java.util.List<String> parts=new java.util.ArrayList<>();parts.add(safeSegment(requireText(snapshot.getProductName(), "CE下载文件名产品名称")));
+            parts.add(safeSegment(requireText(facts.getProductCode(), "CE下载文件名产品代码")));
             if(date!=null)parts.add(date.format(APPROVAL_DATE_FORMAT));
-            if(number!=null&&!number.isBlank())parts.add(safeSegment(number));
+            parts.add(safeSegment(requireText(number, "CE下载文件名CE号")));
             if(changed)parts.add("变更文件");if(expired)parts.add("已失效");
-            return String.join("_",parts)+extension;
+            return new DeliveryFileName(String.join("_",parts)+extension, false);
         }
-        if ("FDA".equals(facts.getCertificateType())) return safeSegment(snapshot.getProductName()) + "_"
-                + safeSegment(businessFile.getOriginalName().substring(0, businessFile.getOriginalName().lastIndexOf('.'))) + extension;
+        if ("FDA".equals(facts.getCertificateType())) return new DeliveryFileName(safeSegment(snapshot.getProductName()) + "_"
+                + safeSegment(businessFile.getOriginalName().substring(0, businessFile.getOriginalName().lastIndexOf('.'))) + extension, false);
         if (date == null) throw invalidParamException("对应国内证件或批件批准日期缺失，无法生成下载文件名");
         String actualProjectCode = projectCode == null ? facts.getProjectCode() : projectCode.getProjectCode();
         String projectPrefix = actualProjectCode == null || actualProjectCode.isBlank() ? "" : safeSegment(actualProjectCode) + "_";
-        return projectPrefix + date.format(APPROVAL_DATE_FORMAT) + "_"
+        return new DeliveryFileName(projectPrefix + date.format(APPROVAL_DATE_FORMAT) + "_"
                 + safeSegment(productName) + (changed ? "变更文件" : "") + "_"
-                + safeSegment(number) + (expired ? "_已失效" : "") + extension;
+                + safeSegment(number) + (expired ? "_已失效" : "") + extension, false);
+    }
+
+    private static String requireOriginalDownloadName(String originalName) {
+        String name = requireText(originalName, "注册证原始文件名");
+        if (name.codePoints().anyMatch(value -> Character.isISOControl(value) || "\\/:*?\"<>|".indexOf(value) >= 0)) {
+            throw invalidParamException("注册证原始文件名包含非法字符，无法下载");
+        }
+        return name;
     }
 
     private static String extensionOf(String originalName) {
@@ -439,7 +405,8 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
         return normalized;
     }
 
-    private static String buildAuditDetail(DccRequestAuditContext auditContext, String reason, String grantSource) {
+    private static String buildAuditDetail(DccRequestAuditContext auditContext, String reason, String grantSource,
+                                          DeliveryFileName fileName) {
         Map<String, String> detail = new LinkedHashMap<>();
         detail.put("requestId", auditContext.requestId());
         detail.put("sourceIp", auditContext.sourceIp());
@@ -449,6 +416,11 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
         }
         if (grantSource != null) {
             detail.put("grantSource", grantSource);
+        }
+        if (fileName != null) {
+            detail.put("fileName", fileName.value());
+            detail.put("fileNameSource", fileName.originalNameFallback()
+                    ? "ORIGINAL_NAME_MISSING_APPROVAL_DATE" : "BUSINESS_FILE_NAME_RULE");
         }
         return JsonUtils.toJsonString(detail);
     }

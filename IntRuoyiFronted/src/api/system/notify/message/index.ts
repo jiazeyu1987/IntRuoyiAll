@@ -55,3 +55,7 @@ export const getUnreadNotifyMessageCount = async (options: NotifyMessageRequestO
 
 // 按编号严格读取当前用户的站内信。
 export const getMyNotifyMessage = (id: string): Promise<NotifyMessageVO> => request.get({ url: '/system/notify-message/my-get', params: { id } })
+
+// 当前用户全部未读CE正式生效消息，独立于铃铛的最新10条列表。
+export const getUnreadCeEffectiveMessages = (): Promise<NotifyMessageVO[]> =>
+  request.get({ url: '/system/notify-message/get-unread-ce-effective-list' })

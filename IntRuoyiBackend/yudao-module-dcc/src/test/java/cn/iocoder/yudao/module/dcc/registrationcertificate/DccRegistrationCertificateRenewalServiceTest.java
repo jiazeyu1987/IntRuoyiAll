@@ -200,7 +200,7 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         assertEquals(current.currentVersionId(),fileMapper.selectById(annex.getId()).getOwnerId());
         assertEquals("CURRENT", result.renewalVersionStatus());
         var renewal = versionMapper.selectById(result.renewalVersionId());
-        assertNull(renewal.getEffectiveDate());
+        assertEquals(command.approvalDate(), renewal.getEffectiveDate());
         assertEquals("CE-002", renewal.getCertificateNo());
         assertEquals("II", renewal.getClassification());
         assertEquals("OLD", versionMapper.selectById(current.currentVersionId()).getStatus());
@@ -209,7 +209,7 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         assertEquals("CE-002", saved.getCeCertificates().get(0).getCertificateNo());
         assertEquals(LocalDate.of(2022, 1, 1), saved.getCeCertificates().get(0).getIssueDate());
         assertEquals(facts.getFirstObtainedDate(), saved.getFirstObtainedDate());
-        assertNull(saved.getEffectiveDate());
+        assertEquals(command.approvalDate(), saved.getEffectiveDate());
         assertEquals(result.renewalVersionId(), uploadOrFail(command).renewalVersionId());
         verify(fileService, org.mockito.Mockito.times(1)).createFileAndReturnId(
                 org.mockito.AdditionalMatchers.aryEq(annexBytes), eq("SIMULATION-ANNEX.pdf"), anyString(), eq("application/pdf"));
@@ -290,7 +290,7 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         var result = service.approveRenewalRequest(1L, 100L, submitted.requestId(), "ce-three-fields-approved");
         assertEquals("CURRENT", result.renewalVersionStatus());
         var renewal = versionMapper.selectById(result.renewalVersionId());
-        assertEquals(LocalDate.of(2023,3,2),renewal.getEffectiveDate());
+        assertEquals(LocalDate.of(2026,8,1),renewal.getEffectiveDate());
         assertEquals("CE-002", renewal.getCertificateNo());
         assertEquals("IIb", renewal.getClassification());
         assertEquals("OLD", versionMapper.selectById(current.currentVersionId()).getStatus());
@@ -299,13 +299,13 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         assertEquals("CE-002", saved.getCeCertificates().get(0).getCertificateNo());
         assertEquals(LocalDate.of(2022, 1, 1), saved.getCeCertificates().get(0).getIssueDate());
         assertEquals(facts.getFirstObtainedDate(), saved.getFirstObtainedDate());
-        assertEquals(LocalDate.of(2023,3,2),saved.getEffectiveDate());
+        assertEquals(LocalDate.of(2026,8,1),saved.getEffectiveDate());
         assertEquals("SUSPENDED", saved.getCertificateStatus());
         assertEquals("IIb", saved.getClassification());
     }
 
     @Test
-    void renewalKeepsChangedSnapshotClassificationAndEffectiveDateInsteadOfOriginalVersion() {
+    void ceRenewalKeepsChangedSnapshotClassificationAndInitialDateButUsesRenewalApprovalAsEffectiveDate() {
         CurrentFixture current=seedCurrentCertificate();
         var snapshot=snapshotMapper.selectById(current.currentSnapshotId());
         var facts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
@@ -318,10 +318,11 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
                 LocalDate.of(2031,9,1),null,"CE-RENEWED",null));
         var renewal=versionMapper.selectById(result.renewalVersionId());
         assertEquals("IIb",renewal.getClassification());
-        assertEquals(LocalDate.of(2023,3,2),renewal.getEffectiveDate());
+        assertEquals(LocalDate.of(2026,8,1),renewal.getEffectiveDate());
         assertEquals("II",versionMapper.selectById(current.currentVersionId()).getClassification());
         var saved=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(snapshotMapper.selectById(result.renewalSnapshotId()).getFactsJson());
-        assertEquals("IIb",saved.getClassification());assertEquals(facts.getEffectiveDate(),saved.getEffectiveDate());
+        assertEquals("IIb",saved.getClassification());assertEquals(LocalDate.of(2026,8,1),saved.getEffectiveDate());
+        assertEquals(facts.getFirstObtainedDate(),saved.getFirstObtainedDate());
     }
 
     @Test
@@ -556,6 +557,28 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         assertEquals(current.stagedFileId(), result.businessFileId());
         assertEquals(result.renewalVersionId(), fileMapper.selectById(current.stagedFileId()).getOwnerId());
         assertEquals("BOUND", fileMapper.selectById(current.stagedFileId()).getStatus());
+    }
+
+    @Test
+    void renewalSubmissionReplayKeepsOriginalRequestAcrossDecisionsAndRejectsAnotherActor() {
+        CurrentFixture current = seedCurrentCertificate();
+        when(fileService.createFileAndReturnId(any(byte[].class), eq("renewal.pdf"), anyString(), eq("application/pdf"))).thenReturn(9001L);
+        var command = new DccRegistrationCertificateRenewalSubmitCommand(
+                1L, 99L, "retry-actor", "trace-retry-actor", current.certificateId(), 1, current.currentVersionId(),
+                LocalDate.of(2026,8,1), LocalDate.of(2026,9,1), LocalDate.of(2031,9,1), false, null, null, renewalApprovalFile());
+        var original = service.submitRenewalForApproval(command);
+        for (String status : List.of("SUBMITTED", "APPROVED", "REJECTED")) {
+            jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status=?, reject_reason=? WHERE id=?", status, "REJECTED".equals(status) ? "retry test rejection" : null, original.requestId());
+            var replay = service.submitRenewalForApproval(command);
+            assertEquals(original.requestId(), replay.requestId());
+            assertEquals(status, replay.requestStatus());
+        }
+        var otherActor = new DccRegistrationCertificateRenewalSubmitCommand(
+                1L, 100L, "retry-actor", "trace-other-actor", current.certificateId(), 1, current.currentVersionId(),
+                LocalDate.of(2026,8,1), LocalDate.of(2026,9,1), LocalDate.of(2031,9,1), false, null, null, renewalApprovalFile());
+        var denied = assertThrows(ServiceException.class, () -> service.submitRenewalForApproval(otherActor));
+        assertEquals(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT.getCode(), denied.getCode());
+        assertEquals(1, count("SELECT COUNT(*) FROM dcc_registration_certificate_access_request WHERE request_key='retry-actor'"));
     }
 
     @Test

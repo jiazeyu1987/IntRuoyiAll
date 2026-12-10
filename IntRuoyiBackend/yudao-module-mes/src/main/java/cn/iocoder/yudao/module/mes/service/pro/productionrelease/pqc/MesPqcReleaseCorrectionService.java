@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc;
 
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
+
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
@@ -246,7 +249,11 @@ public class MesPqcReleaseCorrectionService {
     }
 
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PQC_RELEASE_RESUBMIT")
     public Receipt resubmit(Long actor, Resubmit command) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("actor", actor);
+
         require(command != null && StrUtil.isNotBlank(command.correctionNote()) && command.correctionNote().trim().length() <= 500,
                 "请填写1至500字的实际补正说明");
         String key = MesReleaseFlowIdempotency.requireKey(command.idempotencyKey());

@@ -139,6 +139,19 @@ class DccRegistrationCertificateAccessRequestServiceTest extends BaseDbUnitTest 
         assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_access_request_file"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION"})
+    void ceApprovedMaterialsCanRequestExactBoundVersionFile(String kind) {
+        var fixture = seedFormalCertificate("ACTIVE", "CURRENT", "BOUND", null, null);
+        seedTypeSnapshot(fixture.versionId(), 1L, "CE");
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_file SET file_kind=? WHERE id=?", kind, fixture.fileId());
+        var result = service.submit(1L, 99L, "ce-material-" + kind,
+                download(fixture.certificateId(), null, List.of(fixture.fileId())));
+        assertEquals("SUBMITTED", result.status());
+        assertEquals(List.of(fixture.fileId()), result.businessFileIds());
+        assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_grant"));
+    }
+
     private void seedTypeSnapshot(Long versionId, Long tenantId, String type) {
         jdbcTemplate.update("DELETE FROM dcc_registration_certificate_snapshot WHERE version_id=?", versionId);
         jdbcTemplate.update("""
@@ -282,6 +295,7 @@ class DccRegistrationCertificateAccessRequestServiceTest extends BaseDbUnitTest 
         Long first = service.submit(1L, 99L, "download-replay", command).requestId();
         Long second = service.submit(1L, 99L, "download-replay", command).requestId();
 
+        assertThrows(ServiceException.class, () -> service.submit(1L, 100L, "download-replay", command));
         assertEquals(first, second);
         assertEquals(1, count("SELECT COUNT(*) FROM dcc_registration_certificate_access_request "
                 + "WHERE request_key = 'download-replay'"));

@@ -8,7 +8,6 @@ import org.springframework.expression.spel.support.StandardEvaluationContext;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.Arrays;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -17,31 +16,72 @@ import static org.mockito.Mockito.*;
 
 class DccRegistrationCertificateWorkbookPermissionTest {
     @Test
-    void eitherRegistrationRoleCanImportWithoutIndividualMenuPermissions() throws Exception {
-        assertTrue(authorized(Set.of("dcc_registration_certificate_upload"), false));
-        assertTrue(authorized(Set.of("dcc_registration_certificate_approver"), false));
-        assertTrue(authorized(Set.of("dcc_registration_certificate_upload", "dcc_registration_certificate_approver"), false));
+    void managerMustAlsoHaveDedicatedImportPermission() throws Exception {
+        assertTrue(authorized(Set.of("dcc_registration_certificate_approver"), true));
+        assertFalse(authorized(Set.of("dcc_registration_certificate_approver"), false));
+        assertTrue(authorized(Set.of("dcc_registration_certificate_upload", "dcc_registration_certificate_approver"), true));
     }
 
     @Test
-    void unrelatedRolesAndHistoricalImportPermissionAloneCannotImport() throws Exception {
+    void employeeVisitorAndLegacyUploadRoleCannotImportEvenWithMenuPermission() throws Exception {
         assertFalse(authorized(Set.of(), false));
+        assertFalse(authorized(Set.of(), true));
+        assertFalse(authorized(Set.of("dcc_registration_certificate_employee"), true));
+        assertFalse(authorized(Set.of("dcc_registration_certificate_visitor"), true));
+        assertFalse(authorized(Set.of("dcc_registration_certificate_upload"), true));
         assertFalse(authorized(Set.of("tenant_admin"), false));
         assertFalse(authorized(Set.of("dcc_registration_certificate_historical_import"), true));
     }
 
     @Test
-    void superAdministratorRetainsImportAccess() throws Exception {
-        assertTrue(authorized(Set.of("super_admin"), false));
+    void administratorWithoutRegistrationManagerRoleCannotImport() throws Exception {
+        assertFalse(authorized(Set.of("super_admin"), true));
+        assertFalse(authorized(Set.of("tenant_admin"), true));
+    }
+
+    @Test
+    void everyExportAndFileDownloadEntryRequiresManagerAndPermission() {
+        var exportController = cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.query.DccRegistrationCertificateExportController.class;
+        int checked = 0;
+        for (var method : exportController.getDeclaredMethods()) {
+            var authorization = method.getAnnotation(PreAuthorize.class);
+            if (authorization == null) continue;
+            assertManagerOnly(authorization.value());
+            checked++;
+        }
+        assertEquals(4, checked, "preview, generate, status and file retrieval all need the guard");
+        var fileController = cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.file.DccRegistrationCertificateFilePreviewController.class;
+        var download = java.util.Arrays.stream(fileController.getDeclaredMethods())
+                .filter(method -> method.getName().equals("downloadFile")).findFirst().orElseThrow();
+        assertManagerOnly(download.getAnnotation(PreAuthorize.class).value());
+    }
+
+    private void assertManagerOnly(String expression) {
+        assertTrue(evaluate(expression, Set.of("dcc_registration_certificate_approver"), true));
+        assertFalse(evaluate(expression, Set.of("dcc_registration_certificate_approver"), false));
+        for (String role : Set.of("dcc_registration_certificate_upload", "dcc_registration_certificate_visitor", "super_admin", "tenant_admin")) {
+            assertFalse(evaluate(expression, Set.of(role), true), role);
+        }
+    }
+
+    @Test
+    void formalProductChangesRequireTheManagerRoleAtTheHttpBoundary() throws Exception {
+        var controller=cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.upload.DccRegistrationCertificateProductController.class;
+        var method=controller.getMethod("add",Long.class,
+                cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.upload.DccRegistrationCertificateProductController.AddProducts.class);
+        assertManagerOnly(method.getAnnotation(PreAuthorize.class).value());
     }
 
     private boolean authorized(Set<String> roles, boolean individualPermissions) throws Exception {
-        var security = mock(SecurityFrameworkService.class);
-        when(security.hasAnyRoles(any(String[].class))).thenAnswer(invocation ->
-                Arrays.stream(invocation.getArguments()).anyMatch(roles::contains));
-        when(security.hasPermission(anyString())).thenReturn(individualPermissions);
         var expression = DccRegistrationCertificateHistoricalImportController.class
                 .getMethod("importWorkbook", MultipartFile.class).getAnnotation(PreAuthorize.class).value();
+        return evaluate(expression, roles, individualPermissions);
+    }
+
+    private boolean evaluate(String expression, Set<String> roles, boolean individualPermissions) {
+        var security = mock(SecurityFrameworkService.class);
+        when(security.hasRole(anyString())).thenAnswer(invocation -> roles.contains(invocation.getArgument(0)));
+        when(security.hasPermission(anyString())).thenReturn(individualPermissions);
         var context = new StandardEvaluationContext();
         context.setBeanResolver((evaluationContext, name) -> {
             if (!"ss".equals(name)) throw new IllegalArgumentException(name);

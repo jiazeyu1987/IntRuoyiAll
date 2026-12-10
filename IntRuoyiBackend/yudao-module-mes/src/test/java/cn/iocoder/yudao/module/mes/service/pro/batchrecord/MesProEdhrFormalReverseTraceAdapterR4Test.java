@@ -421,8 +421,11 @@ class MesProEdhrFormalReverseTraceAdapterR4Test {
     void archiveWindowRejectsMissingExactReview() {
         var batches = stubWindow(1);
         when(reviews.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of());
-        assertTrue(assertThrows(IllegalStateException.class, () -> adapter().readCatalogs(batches))
-                .getMessage().contains("SOURCE_MISSING"));
+        var blocked = adapter().readCatalogs(batches).get(9001L);
+        assertEquals("BLOCKED", blocked.status());
+        assertEquals("SOURCE_MISSING", blocked.reasonCode());
+        assertFalse(blocked.reason().isBlank());
+        assertTrue(blocked.items().isEmpty());
         verify(reviews, never()).selectById(anyLong());
     }
 
@@ -441,8 +444,11 @@ class MesProEdhrFormalReverseTraceAdapterR4Test {
                 .setBatchExecutionId(9001L).setTenantId(1L).setLinkType("PRODUCTION_SUBMIT")
                 .setRelationStatus("BOUND").setSnapshotJson("{}").setSnapshotHash("corrupt");
         when(links.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(link));
-        assertTrue(assertThrows(IllegalStateException.class, () -> adapter().readCatalogs(batches))
-                .getMessage().contains("SOURCE_CONFLICT"));
+        var blocked = adapter().readCatalogs(batches).get(9001L);
+        assertEquals("BLOCKED", blocked.status());
+        assertEquals("SOURCE_CONFLICT", blocked.reasonCode());
+        assertFalse(blocked.reason().isBlank());
+        assertTrue(blocked.items().isEmpty());
     }
 
     @Test
@@ -529,9 +535,15 @@ class MesProEdhrFormalReverseTraceAdapterR4Test {
     void multiCategoryWindowStillRequiresExactPqcReview() {
         var batches = stubWindow(128);
         when(reviews.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of());
-        assertTrue(assertThrows(IllegalStateException.class, () -> adapter().readCatalogs(batches,
-                java.util.EnumSet.of(Category.PERSON, Category.EQUIPMENT, Category.MATERIAL)))
-                .getMessage().contains("SOURCE_MISSING"));
+        var catalogs = adapter().readCatalogs(batches,
+                java.util.EnumSet.of(Category.PERSON, Category.EQUIPMENT, Category.MATERIAL));
+        assertEquals(128, catalogs.get(Category.PERSON).size());
+        for (var blocked : catalogs.get(Category.PERSON).values()) {
+            assertEquals("BLOCKED", blocked.status());
+            assertEquals("SOURCE_MISSING", blocked.reasonCode());
+            assertFalse(blocked.reason().isBlank());
+            assertTrue(blocked.items().isEmpty());
+        }
     }
 
     private List<MesProEdhrBatchExecutionDO> stubWindow(int size) {

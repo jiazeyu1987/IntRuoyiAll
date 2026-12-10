@@ -1,5 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import cn.iocoder.yudao.module.bpm.approval.content.ApprovalReviewDiagnostics;
+
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
@@ -727,11 +729,15 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     @Override
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, rollbackFor = Exception.class)
     public MesProEdhrReleaseRespVO approveFromCenter(cn.iocoder.yudao.module.mes.approval.content.EdhrCenterReviewCommand c) {
+        return ApprovalReviewDiagnostics.observe("MARKET_RELEASE_CENTER", c == null ? null : c.getActorId(), c == null ? null : c.getIdempotencyKey(), c == null ? null : c.getPrepareId(), c == null ? null : String.valueOf(c.getWorkTaskId()), diagnostic -> {
         if (c == null || c.getSignatureId() == null || c.getSignatureId() <= 0 || c.getCenterReceiptId() == null || c.getCenterReceiptId() <= 0
                 || c.getSignatureCreationEventId() == null || c.getPrepareId() == null || c.getPrepareId().isBlank()
                 || c.getCanonicalHash() == null || !c.getCanonicalHash().matches("[0-9a-f]{64}")
                 || c.getReason() == null) throw new IllegalStateException("CENTER_TRUSTED_SIGNATURE_REQUIRED");
+        diagnostic.stage("LOCK_RELEASE_GRAPH");
         var graph = readForApproval(c.getWorkTaskId(), c.getActorId(), true);
+        diagnostic.references(graph.batch().getId(), graph.transaction().getId(), c.getSignatureId(), c.getCenterReceiptId());
+        diagnostic.stage("VERIFY_CENTER_SIGNATURE_AND_CONTENT");
         if (!Objects.equals(graph.transaction().getVersion(), c.getExpectedVersion())) throw new IllegalStateException("CENTER_RELEASE_VERSION_CHANGED");
         if (!cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.disabled()) {
         var signatureEvent = approvalCreationEvents.requireVerifiedEvent(graph.tenantId(), c.getSignatureCreationEventId());
@@ -777,7 +783,9 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 .setActiveOrderId(origin.getActiveOrderId()).setActiveOrderExpectedVersion(graph.activeOrderVersion().intValue())
                 .setCompletionBackfillReceiptId(origin.getCompletionBackfillReceiptId().toString());
         else command.setOrigin(MesReleaseOrigin.valueOf(origin.getEntryType())).setIndependentPrerequisiteReceiptId(origin.getSourceCredentialId());
+        diagnostic.stage("FINALIZE_RELEASE");
         return finalizeRelease(command);
+        });
     }
 
     @Override
@@ -864,6 +872,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MesProEdhrReleaseRespVO finalizeRelease(MesReleaseFinalizationCommand command) {
+        return ApprovalReviewDiagnostics.observe("MARKET_RELEASE_FINALIZE", SecurityFrameworkUtils.getLoginUserId(), command == null ? null : command.getIdempotencyKey(), null, command == null ? null : String.valueOf(command.getWorkTaskId()), diagnostic -> {
         if (command == null) {
             throw exception(PRO_EDHR_RELEASE_STATUS_INVALID);
         }
@@ -874,10 +883,15 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         if (authenticatedActorUserId == null) {
             throw exception(UNAUTHORIZED);
         }
+        diagnostic.observeTransaction();
+        diagnostic.references(command.getBatchExecutionId(), command.getReleaseTransactionId(), command.getSignatureId(), null);
+        diagnostic.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
+        diagnostic.stage("TENANT_AUTHORITY_LOCK");
         approvalAuthority.lockTenantApprovalAuthority(cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId());
         command.setActorUserId(authenticatedActorUserId);
         if (command.getAction() == MesReleaseFinalizationAction.APPROVE) {
+            diagnostic.stage("READ_RELEASE_AND_FREEZE_GATE");
             hydrateBatchExecutionIdFromReleaseTransaction(command);
             // This read only identifies an already-completed manager replay. Mutating approval is locked in
             // finalizeApproval after it locks the batch row, preserving the batch -> release lock order shared
@@ -893,9 +907,12 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 }
                 return toResp(replay.getBatchExecution(), replay.getReleaseTransaction());
             }
+            diagnostic.stage("LIFECYCLE_GATE");
             lifecycleGuard.requireReleaseAllowed(command.getBatchExecutionId());
+            diagnostic.stage("MATERIAL_GATE");
             MesProEdhrFourMaterialGateResult currentGate = command.isMaterialGateRequired()
                     ? fourMaterialGateService.requireMaterialsReady(command.getBatchExecutionId()) : null;
+            diagnostic.stage("AUTHORITATIVE_EVIDENCE");
             MesReleaseFinalizationEvidence evidence = command.isMaterialGateRequired()
                     ? authoritativeContextPort.require(command)
                     : authoritativeContextPort.require(command);
@@ -904,15 +921,19 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                     && !Objects.equals(currentGate.manifestHash(), command.getMaterialGateManifestHash())) {
                 throw exception(PRO_EDHR_RELEASE_MATERIAL_MANIFEST_STALE);
             }
+            diagnostic.stage("VALIDATE_FINALIZATION");
             MesReleaseFinalizationValidator.validate(command, evidence, java.time.Clock.systemUTC(),
                     command.isMaterialGateRequired());
+            diagnostic.stage("WRITE_APPROVAL");
             return finalizeApproval(command, evidence);
         }
+        diagnostic.stage("NEGATIVE_RELEASE_ACTION");
         return switch (command.getAction()) {
             case REJECT -> finalizeReject(command);
             case WITHDRAW -> finalizeWithdraw(command);
             case APPROVE -> throw new IllegalStateException("approve action must use approval finalizer");
         };
+        });
     }
 
     private void hydrateBatchExecutionIdFromReleaseTransaction(MesReleaseFinalizationCommand command) {
@@ -983,20 +1004,25 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
     private MesProEdhrReleaseRespVO finalizeApproval(
             MesReleaseFinalizationCommand command,
             MesReleaseFinalizationEvidence evidence) {
+        return ApprovalReviewDiagnostics.observe("MARKET_RELEASE_WRITE", command.getActorUserId(), command.getIdempotencyKey(), null, String.valueOf(command.getWorkTaskId()), diagnostic -> {
+        diagnostic.references(command.getBatchExecutionId(), command.getReleaseTransactionId(), command.getSignatureId(), null);
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         MesProEdhrReleaseTransactionDO observed = requireTransaction(command.getReleaseTransactionId());
         Long batchExecutionId = observed.getBatchExecutionId();
+        diagnostic.stage("BATCH_ROW_LOCK");
         MesProEdhrBatchExecutionDO batch = batchExecutionMapper.selectByTenantIdAndIdForUpdate(
                 tenantId, batchExecutionId);
         if (batch == null || !Objects.equals(batch.getTenantId(), tenantId)
                 || !Objects.equals(batch.getId(), batchExecutionId)) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_NOT_EXISTS);
         }
+        diagnostic.stage("RELEASE_ROW_LOCK");
         MesProEdhrReleaseTransactionDO transaction = requireTransactionForUpdate(command.getReleaseTransactionId());
         if (!Objects.equals(transaction.getBatchExecutionId(), batchExecutionId)
                 || !Objects.equals(transaction.getBatchExecutionId(), command.getBatchExecutionId())) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_NOT_EXISTS);
         }
+        diagnostic.stage("LOCKED_LIFECYCLE_AND_DEVIATION_GATE");
         lifecycleGuard.requireReleaseAllowed(batchExecutionId);
         // Both deviation creation and final market release lock the batch first, then the release transaction.
         deviationService.ensureNoOpenDeviationForMarketRelease(tenantId, batchExecutionId);
@@ -1025,6 +1051,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                     .setSignatureId(command.getSignatureId())
                     .setApprovalOpinion(command.getApprovalOpinion())
                     .setPasswordReauthenticated(command.isPasswordReauthenticated());
+            diagnostic.stage("MANAGER_PREPARE");
             MesProductionReleaseManagerApprovalResult prepared = managerApprovalService.prepareForFinalization(
                     command.getActorUserId(), approve);
             // The authoritative verifier resolves BPM's record ID into the approval command.
@@ -1041,6 +1068,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
             Map<String, Object> auditBefore = marketReleaseBefore(command, transaction);
             String managerPayloadHash = finalizationPayloadHash(command, evidence);
             LocalDateTime occurredAt = now();
+            diagnostic.stage("UPDATE_RELEASE_STATUS");
             if (releaseTransactionMapper.approveProductionRelease(
                     transaction.getId(), command.getExpectedVersion(), command.getActorUserId(),
                     command.getIdempotencyKey(), command.getSignoffEvidenceHash(),
@@ -1052,6 +1080,7 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
             if (released == null || !Objects.equals(released.getReleaseStatus(), STATUS_RELEASED)) {
                 throw exception(PRO_EDHR_RELEASE_STATUS_INVALID);
             }
+            diagnostic.stage("RECORD_RELEASE_DECISION");
             MesProEdhrReleaseDecisionDO decision = recordFinalizationDecision(command, released,
                     evidence, STATUS_RELEASED, managerPayloadHash, command.getSignoffEvidenceHash(), command.getApprovalOpinion(), occurredAt);
             released.setReleaseDecisionId(decision.getId())
@@ -1060,15 +1089,22 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                     .setId(released.getId())
                     .setReleaseDecisionId(decision.getId())
                     .setFinalizationPayloadHash(managerPayloadHash));
+            diagnostic.stage("MANAGER_COMPLETE");
             MesProductionReleaseManagerApprovalResult result = managerApprovalService.completeAfterFinalization(
                     command.getActorUserId(), approve, prepared, released);
+            diagnostic.stage("CLOSE_BATCH");
             closeBatchAfterFinalRelease(batch, released, command, occurredAt);
+            diagnostic.stage("APPEND_RELEASE_DECISION");
             appendReleaseDecision(command, decision);
+            diagnostic.stage("CLOSE_UPSTREAM");
             closeUpstreamAfterRelease(command, released, decision);
+            diagnostic.stage("REFRESH_REPORT_SUMMARY");
             reportManagementSummaryService.refreshByReleaseTransactionId(command.getReleaseTransactionId());
+            diagnostic.stage("APPEND_MARKET_RELEASE_AUDIT");
             appendMarketReleaseGxpAudit(command, released, decision, auditBefore);
             return toResp(result.getBatchExecution(), released);
         }
+        diagnostic.stage("LEGACY_RELEASE_WRITE");
         String finalizationPayloadHash = finalizationPayloadHash(command, evidence);
         MesProEdhrReleaseTransactionEventDO existingEvent =
                 releaseTransactionEventMapper.selectByReleaseTransactionIdAndEventTypeAndIdempotencyKey(
@@ -1110,7 +1146,9 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
                 .setFinalizationPayloadHash(finalizationPayloadHash));
         transaction.setReleaseDecisionId(decision.getId())
                 .setFinalizationPayloadHash(finalizationPayloadHash);
+        diagnostic.stage("LEGACY_CLOSE_BATCH");
         closeBatchAfterFinalRelease(batch, transaction, command, occurredAt);
+        diagnostic.stage("LEGACY_CLOSE_UPSTREAM");
         closeUpstreamAfterRelease(command, transaction, decision);
         if (approvalTask != null && approvalTask.getId() != null) {
             workTaskService.completeReleaseApprovalTask(approvalTask.getId(), transaction.getId(),
@@ -1122,8 +1160,10 @@ public class MesProEdhrReleaseServiceImpl implements MesProEdhrReleaseService {
         recordTerminalOperationAudit(batch, transaction, EVENT_TYPE_APPROVE, STATUS_PENDING_APPROVAL, STATUS_RELEASED,
                 command.getActorUserId(), null, opinion, command.getIdempotencyKey(),
                 command.getSignoffEvidenceHash(), occurredAt);
+        diagnostic.stage("LEGACY_APPEND_MARKET_RELEASE_AUDIT");
         appendMarketReleaseGxpAudit(command, transaction, decision, auditBefore);
         return toResp(batch, transaction);
+        });
     }
 
     private void closeBatchAfterFinalRelease(MesProEdhrBatchExecutionDO batch,

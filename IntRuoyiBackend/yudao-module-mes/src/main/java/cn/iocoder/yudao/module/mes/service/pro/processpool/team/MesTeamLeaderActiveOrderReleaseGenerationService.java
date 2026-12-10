@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
+
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
@@ -112,15 +115,25 @@ public class MesTeamLeaderActiveOrderReleaseGenerationService {
     }
 
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("RELEASE_GENERATE")
     public MesTeamLeaderActiveOrderReleaseApplicationResult generate(
             Long leaderUserId, MesTeamLeaderActiveOrderReleaseApplyCommand command) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("leaderUserId", leaderUserId);
+        MesWorkflowDiagnostics.reference("activeOrderId", command == null ? null : command.getActiveOrderId());
+
         return generate(leaderUserId, command, null);
     }
 
     /** Called only after the original applicant's correction task has been locked and validated. */
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("RELEASE_GENERATE_CORRECTION")
     public MesTeamLeaderActiveOrderReleaseApplicationResult generateCorrection(
             Long leaderUserId, MesTeamLeaderActiveOrderReleaseApplyCommand command, Long rejectedApplicationId) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("leaderUserId", leaderUserId);
+        MesWorkflowDiagnostics.reference("activeOrderId", command == null ? null : command.getActiveOrderId());
+
         if (rejectedApplicationId == null || rejectedApplicationId <= 0) {
             throw new IllegalArgumentException("补正必须关联正式驳回申请");
         }

@@ -9,7 +9,7 @@ public final class MesHandoffApprovalListFilters {
     private MesHandoffApprovalListFilters() { }
     public static void apply(String filters,boolean done,AbstractWrapper<?,?,?> query) {
         var facts=new HashMap<String,String>();
-        facts.put("moduleLabel","'电子批记录审批'");facts.put("sourceLabel","'未配置中文任务来源'");
+        facts.put("moduleLabel","'电子批记录审批'");facts.put("sourceLabel","'活跃订单交接任务'");
         facts.put("applicant",done?"'姓名未记录'":userLabel("mes_active_order_handoff_task.initiated_by","mes_active_order_handoff_task.tenant_id"));
         facts.put("capabilities","'AUDIT EVIDENCE_LEDGER TIMELINE'");
         var all=fields(facts,done);

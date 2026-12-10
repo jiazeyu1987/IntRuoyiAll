@@ -627,7 +627,7 @@
       "source": "IntRuoyiFronted/src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue",
       "kind": "permission",
       "value": "mes:pro-process-pool-team-leader:review",
-      "reason": "生产班长和检验组长报工管理的单条及批量批准复用既有报工复核权限；批量弹框为内部组件，沿用 submission/allocation/confirm 和 submission/review 接口及电子签名，生产批准保留当前订单分配；不新增页面、菜单、权限标识、角色或租户套餐授权。"
+      "reason": "生产组长孤儿报工删除及生产班长和检验组长报工管理的单条及批量批准复用既有报工复核权限；批量弹框为内部组件，沿用 submission/allocation/confirm 和 submission/review 接口及电子签名，生产批准保留当前订单分配；不新增页面、菜单、权限标识、角色或租户套餐授权。"
     },
     {
       "source": "IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/workorder/MesErpCodeSyncController.java",
@@ -5298,6 +5298,13 @@
     {"source":"IntRuoyiFronted/src/views/system/operatelog/sources/mesRecords.ts","kind":"permission","value":"mes:pro-edhr-release:event-query","reason":"统一操作日志来源复用既有 mes:pro-edhr-release:event-query 权限；该权限已由 IntRuoyiBackend/sql/mysql/20260618_mes_edhr_release_transaction_lifecycle.sql 定义。只按原查询权限显示来源，不新增菜单、角色或租户套餐授权，无需新迁移。"},
     {"source":"IntRuoyiFronted/src/views/system/operatelog/sources/mesRecords.ts","kind":"permission","value":"mes:pro-edhr-recordbook-entry:query","reason":"统一操作日志来源复用既有 mes:pro-edhr-recordbook-entry:query 权限；该权限已由 IntRuoyiBackend/sql/mysql/20260618_mes_edhr_recordbook_management.sql 定义。只按原查询权限显示来源，不新增菜单、角色或租户套餐授权，无需新迁移。"},
     {"source":"IntRuoyiFronted/src/views/system/operatelog/sources/dcc.ts","kind":"permission","value":"dcc:controlled-file:audit:query","reason":"统一操作日志来源复用既有 dcc:controlled-file:audit:query 权限；该权限已由 IntRuoyiBackend/sql/mysql/20260529_dcc_audit_menu_permission.sql 定义。只按原查询权限显示来源，不新增菜单、角色或租户套餐授权，无需新迁移。"},
-    {"source":"IntRuoyiFronted/src/views/system/operatelog/sources/infra.ts","kind":"permission","value":"erp:kingdee-sync:query","reason":"统一操作日志来源复用既有 erp:kingdee-sync:query 权限；该权限已由 IntRuoyiBackend/sql/mysql/20260612_erp_kingdee_sync_menu.sql 定义。只按原查询权限显示来源，不新增菜单、角色或租户套餐授权，无需新迁移。"}
+    {"source":"IntRuoyiFronted/src/views/system/operatelog/sources/infra.ts","kind":"permission","value":"erp:kingdee-sync:query","reason":"统一操作日志来源复用既有 erp:kingdee-sync:query 权限；该权限已由 IntRuoyiBackend/sql/mysql/20260612_erp_kingdee_sync_menu.sql 定义。只按原查询权限显示来源，不新增菜单、角色或租户套餐授权，无需新迁移。"},
+    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/service/accesspolicy/DccRegistrationCertificateAccessPolicyService.java","kind":"permission","value":"dcc:registration-certificate:access-request:approve","reason":"注册证下载复用已有经理审批权限，并同时校验注册部经理角色；不新增权限标识或页面，无需新增菜单迁移。"},
+    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/controller/admin/upload/DccRegistrationCertificateProductController.java","kind":"permission","value":"dcc:registration-certificate:access-request:approve","reason":"现行注册证追加产品会立即更新正式快照，组合复用既有上传、查询及经理审批权限，并校验注册部经理角色；收紧原入口，不新增权限标识、角色或菜单，无需新迁移。"},
+    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/service/certificate/DccRegistrationCertificateProductMaintenanceService.java","kind":"permission","value":"dcc:registration-certificate:access-request:approve","reason":"现行注册证追加产品会立即更新正式快照，组合复用既有上传、查询及经理审批权限，并校验注册部经理角色；收紧原入口，不新增权限标识、角色或菜单，无需新迁移。"},
+    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/service/certificate/DccRegistrationCertificateProductMaintenanceService.java","kind":"permission","value":"dcc:registration-certificate:upload:create","reason":"现行注册证追加产品会立即更新正式快照，组合复用既有上传、查询及经理审批权限，并校验注册部经理角色；收紧原入口，不新增权限标识、角色或菜单，无需新迁移。"},
+    {"source":"IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/service/certificate/DccRegistrationCertificateProductMaintenanceService.java","kind":"permission","value":"dcc:registration-certificate:query-current","reason":"现行注册证追加产品会立即更新正式快照，组合复用既有上传、查询及经理审批权限，并校验注册部经理角色；收紧原入口，不新增权限标识、角色或菜单，无需新迁移。"},
+    {"source":"IntRuoyiFronted/src/views/dcc/registration-certificate/components/ProductBindings.vue","kind":"permission","value":"dcc:registration-certificate:access-request:approve","reason":"现行注册证追加产品会立即更新正式快照，组合复用既有上传、查询及经理审批权限，并校验注册部经理角色；收紧原入口，不新增权限标识、角色或菜单，无需新迁移。"},
+    {"source":"IntRuoyiFronted/src/views/dcc/registration-certificate/components/ProductBindings.vue","kind":"permission","value":"dcc:registration-certificate:query-current","reason":"现行注册证追加产品会立即更新正式快照，组合复用既有上传、查询及经理审批权限，并校验注册部经理角色；收紧原入口，不新增权限标识、角色或菜单，无需新迁移。"}
   ]
 }

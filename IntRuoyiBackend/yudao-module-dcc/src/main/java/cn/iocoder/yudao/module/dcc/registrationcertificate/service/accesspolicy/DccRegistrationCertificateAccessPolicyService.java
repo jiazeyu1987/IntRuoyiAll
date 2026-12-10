@@ -22,6 +22,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_REVOKED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID;
 import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.APPROVER_ROLE_CODE;
+import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.FORBIDDEN;
 
 @Service
 public class DccRegistrationCertificateAccessPolicyService {
@@ -116,22 +117,49 @@ public class DccRegistrationCertificateAccessPolicyService {
         }
         List<DccRegistrationCertificateGrantDO> grants = grantMapper.selectByCertificate(
                 tenantId, actorId, certificateId, GRANT_TYPE_VIEW_OLD_CERTIFICATE);
-        DccRegistrationCertificateGrantDO grant = selectValidGrant(grants, at);
+        DccRegistrationCertificateGrantDO grant;
+        try {
+            grant = selectValidGrant(grants, at);
+        } catch (ServiceException ex) {
+            throw new ServiceException(ex.getCode(),
+                    "当前账号没有查看此旧版本的权限。请联系注册部确认申请条件并办理授权。");
+        }
         DccRegistrationCertificateDO certificate = requireLiveCertificate(tenantId, grant.getCertificateId());
         assertCompanyScope(actorId, certificate.getOwnerCompanyId());
     }
 
     public void assertDownloadAllowed(Long tenantId, Long actorId, Long businessFileId, LocalDateTime at) {
-        try {
+        if (!canUseManagerDownload(actorId)) {
             requireDownloadGrant(tenantId, actorId, businessFileId, at);
-        } catch (ServiceException ex) {
-            if (isMissingDownloadGrant(ex)) throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
-            throw ex;
+            return;
         }
+        if (tenantId == null || businessFileId == null || at == null) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
+        }
+        DccRegistrationCertificateFileDO file = fileMapper.selectById(businessFileId);
+        if (file == null || !Objects.equals(file.getTenantId(), tenantId)
+                || !FILE_STATUS_BOUND.equals(file.getStatus()) || !isDownloadableFileKind(file)) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
+        }
+        DccRegistrationCertificateVersionDO version = versionMapper.selectById(resolveVersionId(tenantId, file));
+        if (version == null || !Objects.equals(version.getTenantId(), tenantId)) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
+        }
+        DccRegistrationCertificateDO certificate = requireLiveCertificate(tenantId, version.getCertificateId());
+        assertCompanyScope(actorId, certificate.getOwnerCompanyId());
+    }
+
+    public void assertRegistrationManagerDownloadRole(Long actorId) {
+        if (!canUseManagerDownload(actorId)) throw new ServiceException(FORBIDDEN);
+    }
+
+    public boolean canUseManagerDownload(Long actorId) {
+        return actorId != null && permissionApi.hasAnyRoles(actorId, APPROVER_ROLE_CODE)
+                && permissionApi.hasAnyPermissions(actorId, "dcc:registration-certificate:access-request:approve");
     }
 
     public boolean canDownloadFile(Long tenantId, Long actorId, Long businessFileId, LocalDateTime at) {
-        if (businessFileId == null || at == null) {
+        if (actorId == null || businessFileId == null || at == null) {
             return false;
         }
         DccRegistrationCertificateFileDO file = fileMapper.selectById(businessFileId);
@@ -144,10 +172,13 @@ public class DccRegistrationCertificateAccessPolicyService {
         if (version == null || !Objects.equals(version.getTenantId(), tenantId)) {
             return false;
         }
-        if (isExpired(tenantId, version, at) && !isRegistrationDepartment(tenantId, actorId)) return false;
         try {
-            DccRegistrationCertificateGrantDO grant = requireDownloadGrant(tenantId, actorId, businessFileId, at);
-            return consumptionMapper.countSuccess(tenantId, grant.getId(), businessFileId) == 0;
+            assertDownloadAllowed(tenantId, actorId, businessFileId, at);
+            if (!canUseManagerDownload(actorId)) {
+                var grant = requireDownloadGrant(tenantId, actorId, businessFileId, at);
+                return consumptionMapper.countSuccess(tenantId, grant.getId(), businessFileId) == 0;
+            }
+            return true;
         } catch (ServiceException ex) {
             if (isMissingDownloadGrant(ex)) {
                 return false;
@@ -214,10 +245,10 @@ public class DccRegistrationCertificateAccessPolicyService {
 
     private boolean isDownloadableFileKind(DccRegistrationCertificateFileDO file) {
         return (FILE_OWNER_TYPE_VERSION.equals(file.getOwnerType())
-                && java.util.Set.of(FILE_KIND_REGISTRATION_CERTIFICATE, "CERTIFICATE_ATTACHMENT", "FDA_PRODUCT_DESCRIPTION").contains(file.getFileKind()))
+                && java.util.Set.of(FILE_KIND_REGISTRATION_CERTIFICATE, "CERTIFICATE_ATTACHMENT", "FDA_PRODUCT_DESCRIPTION", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(file.getFileKind()))
                 || ("CHANGE".equals(file.getOwnerType())
-                && java.util.Set.of("CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION").contains(file.getFileKind()))
-                || ("SUPPORTING_DOCUMENT".equals(file.getOwnerType()) && java.util.Set.of("RENEWAL_ACCEPTANCE_RECEIPT", "RENEWAL_SUPPLEMENT_NOTICE").contains(file.getFileKind()));
+                && java.util.Set.of("CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(file.getFileKind()))
+                || ("SUPPORTING_DOCUMENT".equals(file.getOwnerType()) && java.util.Set.of("RENEWAL_ACCEPTANCE_RECEIPT", "RENEWAL_SUPPLEMENT_NOTICE", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(file.getFileKind()));
     }
 
     private boolean isRegistrationDepartment(Long tenantId, Long actorId) {

@@ -1364,6 +1364,8 @@ public interface ErrorCodeConstants {
             "活跃订单版本升级生效失败，请刷新后重试：requestId={}，activeOrderId={}");
     ErrorCode PRO_PROCESS_POOL_ACTIVE_ORDER_RELEASE_APPLICATION_LOCKED = new ErrorCode(1_040_760_397,
             "活跃订单已进入生产放行链路，禁止移除、重建或版本升级：activeOrderId={}，releaseApplicationRefs={}");
+    ErrorCode PRO_PROCESS_POOL_ACTIVE_ORDER_REPORT_REMOVAL_BLOCKED = new ErrorCode(1_040_760_422,
+            "该订单已有报工记录，不能移除（包含待批准、已批准和已驳回的报工）");
     ErrorCode PRO_FRONTLINE_ACTIVE_ORDER_PROCESS_SNAPSHOT_INVALID = new ErrorCode(1_040_760_373,
             "一线生产活跃订单工序快照无效：activeOrderId={}，{}");
     ErrorCode PRO_FRONTLINE_ACTIVE_ORDER_PROCESS_MISMATCH = new ErrorCode(1_040_760_374,

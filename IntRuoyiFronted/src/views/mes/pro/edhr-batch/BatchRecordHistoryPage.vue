@@ -320,13 +320,16 @@ const openActiveOrderDetail = async (batch: HistoryRow) => {
     ElMessage.error('当前历史追溯记录缺少正式来源编号，无法查看详情。')
     return
   }
+  const historyListState = JSON.stringify(queryParams)
+  await router.replace({ query: { ...route.query, historyListState } })
   await router.push({
     path: '/mes/pro/feedback/edhr-batch-execution/active-order-detail',
     query: {
       ...(batch.batchExecutionId
         ? { batchExecutionId: String(batch.batchExecutionId) }
         : { activeOrderId: String(batch.activeOrderId) }),
-      from: '/mes/pro/feedback/edhr-batch-history'
+      from: '/mes/pro/feedback/edhr-batch-history',
+      historyListState
     }
   })
 }
@@ -368,8 +371,34 @@ watch(
 
 onMounted(() => {
   if (!readReverseTraceState(route.query.reverseTraceRestore)?.historyListState) {
-    queryParams.workOrderCode = String(route.query.workOrderCode || '').trim()
-    queryParams.batchCode = String(route.query.batchCode || '').trim()
+    if (typeof route.query.historyListState === 'string') {
+      try {
+        const saved = JSON.parse(route.query.historyListState)
+        if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error('列表返回状态无效。')
+        if (!Number.isInteger(saved.pageNo) || saved.pageNo < 1 ||
+            !Number.isInteger(saved.pageSize) || saved.pageSize < 1) throw new Error('列表分页状态无效。')
+        for (const [key, value] of Object.entries(saved)) {
+          if (key === 'pageNo' || key === 'pageSize') continue
+          if (!(key in queryParams)) throw new Error('列表筛选状态无效。')
+          if (key === 'releaseApprovedTime') {
+            if (!Array.isArray(value) || (value.length !== 0 && value.length !== 2) || !value.every(item => typeof item === 'string')) throw new Error('日期筛选状态无效。')
+          } else if (key === 'orderQuantity') {
+            if (typeof value !== 'string' && typeof value !== 'number') throw new Error('数量筛选状态无效。')
+          } else if (typeof value !== 'string') throw new Error('列表筛选状态无效。')
+        }
+        for (const key of Object.keys(queryParams)) {
+          if (Object.prototype.hasOwnProperty.call(saved, key)) {
+            ;(queryParams as Record<string, unknown>)[key] = saved[key]
+          }
+        }
+      } catch {
+        loadError.value = '列表返回状态无效，请重新进入历史列表。'
+        return
+      }
+    } else {
+      queryParams.workOrderCode = String(route.query.workOrderCode || '').trim()
+      queryParams.batchCode = String(route.query.batchCode || '').trim()
+    }
     restoreHistoryFilterState()
   }
   historyMounted = true

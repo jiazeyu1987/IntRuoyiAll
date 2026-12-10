@@ -58,7 +58,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /** Reads one formal persisted source category; it never creates production facts. */
-final class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTraceSourceAdapter {
+class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTraceSourceAdapter {
     private static final String SOURCE_VIEW = "RECORDED";
     private static final List<String> PARAMETER_SEMANTIC_IDENTITY_KEYS = List.of(
             "routeVersionId", "routeProcessId", "processId", "unit");

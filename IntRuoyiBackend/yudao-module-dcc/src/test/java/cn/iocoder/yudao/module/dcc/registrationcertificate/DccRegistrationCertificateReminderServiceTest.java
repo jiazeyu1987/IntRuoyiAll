@@ -66,13 +66,15 @@ class DccRegistrationCertificateReminderServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void ceThresholdsCannotBeClearedBySupportingMaterials() {
+    void ceSupportingMaterialsClearOnlyLightThreshold() {
         LocalDate due = LocalDate.of(2028, 3, 31);
         assertEquals("NONE", service.evaluateThreshold("CE", due.minusMonths(18).minusDays(1), due, false).thresholdLevel());
         assertEquals("CE_T_18", service.evaluateThreshold("CE", due.minusMonths(18), due, false).thresholdLevel());
         assertEquals("CE_T_12", service.evaluateThreshold("CE", due.minusMonths(12), due, false).thresholdLevel());
-        assertEquals("LIGHT", service.evaluateThreshold("CE", due.minusMonths(12), due, true).colorCode());
+        assertEquals("CLEARED", service.evaluateThreshold("CE", due.minusMonths(12), due, true).colorCode());
+        assertEquals("CLEARED", service.evaluateThreshold("CE", due.minusMonths(12), due, true).thresholdLevel());
         assertEquals("BRIGHT", service.evaluateThreshold("CE", due.minusMonths(3), due, true).colorCode());
+        assertEquals("CE_T_3", service.evaluateThreshold("CE", due.minusMonths(3), due, true).thresholdLevel());
         assertEquals("BRIGHT", service.evaluateThreshold("DOMESTIC", due.minusMonths(2), due, true).colorCode());
     }
 

@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
+
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
@@ -81,9 +84,15 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("ORDER_COMPLETION_FOR_RELEASE")
     public MesTeamLeaderActiveOrderCompletionResult completeForRelease(
             Long leaderUserId, Long activeOrderId, String releaseIdempotencyKey, Boolean confirmNoReplenishmentInfo, Boolean confirmIncompleteProgress) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("leaderUserId", leaderUserId);
+        MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
+
         // Match complete/apply: acquire the audit ledger before order and receipt locks.
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectByIdForUpdate(activeOrderId);
         if (activeOrder == null) {
@@ -137,9 +146,16 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("ORDER_COMPLETION")
     public MesTeamLeaderActiveOrderCompletionResult complete(
             Long leaderUserId, MesTeamLeaderActiveOrderCompletionCommand command) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("leaderUserId", leaderUserId);
+        MesWorkflowDiagnostics.reference("activeOrderId", command == null ? null : command.getActiveOrderId());
+        MesWorkflowDiagnostics.reference("expectedVersion", command == null ? null : command.getExpectedVersion());
+
         validateCommand(command);
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectByIdForUpdate(command.getActiveOrderId());
         if (activeOrder == null) {
@@ -148,6 +164,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
         if (!(java.util.Objects.equals(activeOrder.getLeaderUserId(), leaderUserId) || packagingAccess.canAccess(leaderUserId, activeOrder))) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_NOT_OWNED, activeOrder.getId());
         }
+        MesWorkflowDiagnostics.stage("FREEZE_MATERIAL_SOURCE");
         pickListCompletionSourceService.freezeAll(activeOrder, leaderUserId, command.getIdempotencyKey());
         String requestPayloadHash = sha256(activeOrder.getId() + "|" + command.getExpectedVersion()
                 + "|" + command.getIdempotencyKey()
@@ -180,6 +197,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                     command.getExpectedVersion(), activeOrder.getVersion());
         }
 
+        MesWorkflowDiagnostics.stage("CHECK_DOUBLE_COMPLETION_PROGRESS");
         MesTeamLeaderActiveOrderCompletionProgress progress = progressPort.read(leaderUserId, activeOrder);
         if (progress == null || progress.getProductionProgressPercent() == null
                 || progress.getInspectionProgressPercent() == null
@@ -189,9 +207,11 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
 
         String affectedRowsBefore = JsonUtils.toJsonString(affectedStateCollector.captureCompletion(
                 activeOrder.getId(), activeOrder.getWorkOrderId()));
+        MesWorkflowDiagnostics.stage("AGGREGATE_APPROVED_PQC");
         processInspectionAggregationService.aggregateApprovedPqcSubmissionsForActiveOrder(activeOrder.getId(),
                 Boolean.TRUE.equals(command.getConfirmIncompleteProgress()));
         fixedTestCompletionSourceInitializer.prepare(activeOrder.getWorkOrderId(), leaderUserId);
+        MesWorkflowDiagnostics.stage("PREPARE_FORMAL_RECORDS");
         MesTeamLeaderActiveOrderCompletionBackfillDraft draft = backfillPort.prepare(leaderUserId, activeOrder, command);
         if (draft == null || draft.getSourceSnapshotHash() == null || draft.getSourceSnapshotHash().isBlank()) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_SOURCE_MISSING, activeOrder.getId(), "SOURCE_SNAPSHOT_HASH");
@@ -199,6 +219,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
         validateDraft(activeOrder.getId(), draft);
 
         draft.setMaterializedBy(leaderUserId);
+        MesWorkflowDiagnostics.stage("WRITE_FORMAL_RECORDS");
         backfillPort.write(draft, activeOrder.getId());
         if (draft.getBatchRecordId() == null || draft.getProcessInspectionId() == null
                 || (Boolean.TRUE.equals(draft.getHasActualLoss()) && draft.getLossRecordId() == null)
@@ -250,6 +271,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
         receipt.setReceiptHash(MesTeamLeaderActiveOrderCompletionReceiptHash.compute(receipt));
         int inserted;
         try {
+            MesWorkflowDiagnostics.stage("PERSIST_COMPLETION_RECEIPT");
             inserted = receiptMapper.insert(receipt);
         } catch (org.springframework.dao.DuplicateKeyException conflict) {
             // A different order may concurrently claim the same tenant-scoped key.
@@ -268,6 +290,7 @@ public class MesTeamLeaderActiveOrderCompletionServiceImpl implements MesTeamLea
                 || !receipt.getReceiptHash().equals(MesTeamLeaderActiveOrderCompletionReceiptHash.compute(persisted))) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_PERSISTENCE_FAILED, activeOrder.getId());
         }
+        MesWorkflowDiagnostics.stage("APPEND_COMPLETION_AUDIT");
         GxpAuditAppendResult main = appendCompletionGxpAudit(activeOrder, persisted, affectedRowsBefore, command, progress);
         var proof = creationVerifier.requireCompletionCreation(persisted.getTenantId(), persisted.getId());
         if (!cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditDevelopmentMode.disabled() && (proof == null || !java.util.Objects.equals(main.eventId(), proof.creationEventId())

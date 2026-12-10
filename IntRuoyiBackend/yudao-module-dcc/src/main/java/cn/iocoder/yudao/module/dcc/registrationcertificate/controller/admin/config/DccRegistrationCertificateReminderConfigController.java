@@ -14,6 +14,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -40,13 +41,32 @@ public class DccRegistrationCertificateReminderConfigController {
                 configService.getOrCreate(TenantContextHolder.getRequiredTenantId())));
     }
 
+    @GetMapping("/companies")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:config:query')")
+    public CommonResult<java.util.List<java.util.Map<String, Object>>> listCompanies() {
+        return success(configService.listCompanies(TenantContextHolder.getRequiredTenantId()));
+    }
+
+    @GetMapping("/company")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:config:query')")
+    public CommonResult<DccRegistrationCertificateReminderConfigRespVO> getCompanyConfig(
+            @RequestParam("ownerCompanyId") Long ownerCompanyId) {
+        var config = configService.getOrCreate(TenantContextHolder.getRequiredTenantId());
+        var response = DccRegistrationCertificateReminderConfigRespVO.of(config);
+        response.setThresholdRecipientUserIds(configService.companyRecipients(config, ownerCompanyId));
+        return success(response);
+    }
+
     @PutMapping
     @Operation(summary = "更新国内注册证提醒配置")
     @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:config:update')")
     public CommonResult<DccRegistrationCertificateReminderConfigRespVO> updateConfig(
             @Valid @RequestBody DccRegistrationCertificateReminderConfigUpdateReqVO reqVO) {
-        return success(DccRegistrationCertificateReminderConfigRespVO.of(configService.update(
-                TenantContextHolder.getRequiredTenantId(), getLoginUserId(), reqVO.toCommand())));
+        var config = configService.updateForCompany(TenantContextHolder.getRequiredTenantId(), getLoginUserId(),
+                reqVO.getOwnerCompanyId(), reqVO.toCommand());
+        var response = DccRegistrationCertificateReminderConfigRespVO.of(config);
+        response.setThresholdRecipientUserIds(configService.companyRecipients(config, reqVO.getOwnerCompanyId()));
+        return success(response);
     }
 
     @PutMapping("/schedule")

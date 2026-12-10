@@ -67,11 +67,17 @@ public class DccRegistrationCertificateFacts {
     }
 
     public void validateCreation() {
-        if (!"FDA".equals(certificateType) && approvalDate != null)
-            throw invalidParamException("国内和CE新建注册证不支持批准日期字段");
+        if ("DOMESTIC".equals(certificateType) && approvalDate != null)
+            throw invalidParamException("国内新建注册证不支持批准日期字段");
         if (changeDescription != null) throw invalidParamException("新建注册证不支持变更描述字段");
-        if ("CE".equals(certificateType) && (firstObtainedDate != null || modelSpecifications != null))
-            throw invalidParamException("CE新建注册证不支持首次获证日期和型号规格字段");
+        if ("CE".equals(certificateType) && modelSpecifications != null)
+            throw invalidParamException("CE新建注册证不支持型号规格字段");
+        if ("CE".equals(certificateType)) {
+            if (approvalDate == null) throw invalidParamException("CE注册证必须填写批准日期");
+            if (effectiveDate != null && !effectiveDate.equals(approvalDate))
+                throw invalidParamException("CE生效日期必须等于批准日期");
+            effectiveDate = approvalDate;
+        }
         validate();
     }
 

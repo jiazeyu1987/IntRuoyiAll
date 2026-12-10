@@ -111,10 +111,10 @@ test('real upload rejects FDA missing either required file and accepts its two d
 })
 test('CE revision certificate number and issue date remain independently optional in actual upload payload',async()=>{
  const calls=[],c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({submitRegistrationCertificateUpload:async data=>calls.push(data)}))
- try{c.props.modelValue=true;await drain();c.state.facts.certificateType='CE';await drain();await fillUpload(c.state,{certificateType:'CE',ownProduct:false,certificateStatus:'SUSPENDED',classification:'IIa',expiryDate:'2030-01-01',ceCertificates:[{revision:'1',certificateNo:'CE-1',issueDate:''},{revision:'2',certificateNo:'',issueDate:'2026-10-01'},{revision:'3',certificateNo:'',issueDate:''}]});c.state.files=[raw('ce.pdf')]
+ try{c.props.modelValue=true;await drain();c.state.facts.certificateType='CE';await drain();await fillUpload(c.state,{certificateType:'CE',ownProduct:false,certificateStatus:'SUSPENDED',classification:'IIa',approvalDate:'2026-01-01',expiryDate:'2030-01-01',ceCertificates:[{revision:'1',certificateNo:'CE-1',issueDate:''},{revision:'2',certificateNo:'',issueDate:'2026-10-01'},{revision:'3',certificateNo:'',issueDate:''}]});c.state.files=[raw('ce.pdf')]
   await c.state.submit();assert.equal(c.state.error,'');assert.equal(calls.length,1)
   assert.deepEqual(JSON.parse(calls[0].get('factsJson')).ceCertificates,c.state.facts.ceCertificates)
-  assert.equal(Object.hasOwn(JSON.parse(calls[0].get('factsJson')),'approvalDate'),false)
+  assert.equal(JSON.parse(calls[0].get('factsJson')).approvalDate,'2026-01-01')
  }finally{c.app.unmount()}
 })
 test('rejected upload prefill retains actual facts, company, production choices and selected original files',async()=>{
@@ -128,15 +128,16 @@ test('new upload refuses removed certificate fields before calling the submissio
   const calls=[],c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi({submitRegistrationCertificateUpload:async data=>calls.push(data)}))
   try{
    c.props.modelValue=true;await drain()
-   const facts=type==='DOMESTIC'?domestic():type==='CE'?{certificateType:type,ownProduct:false,classification:'IIa',certificateStatus:'VALID',expiryDate:'2030-01-01'}:{certificateType:type,ownProduct:false,classification:'II',submissionType:'PMA',customerHeld:false,approvalLetterStatus:'VALID',factoryRegistrationStatus:'ACTIVE'}
+   const facts=type==='DOMESTIC'?domestic():type==='CE'?{certificateType:type,ownProduct:false,classification:'IIa',certificateStatus:'VALID',approvalDate:'2026-01-01',expiryDate:'2030-01-01'}:{certificateType:type,ownProduct:false,classification:'II',submissionType:'PMA',customerHeld:false,approvalLetterStatus:'VALID',factoryRegistrationStatus:'ACTIVE'}
    c.state.facts.certificateType=type;await drain();await fillUpload(c.state,facts);c.state.files=[raw('certificate.pdf')];c.state.descriptions=[raw('description.pdf')]
-   for(const field of ['changeDescription',...(type!=='FDA'?['approvalDate']:[]),...(type==='CE'?['firstObtainedDate','modelSpecifications']:[])]){
+   for(const field of ['changeDescription',...(type==='DOMESTIC'?['approvalDate']:[]),...(type==='CE'?['firstObtainedDate','modelSpecifications']:[])]){
     c.state.facts[field]=field==='modelSpecifications'?['A']:field.endsWith('Date')?'2025-01-01':'内容'
     await c.state.submit();assert.match(c.state.error,/新建.*不支持/);assert.equal(calls.length,0);delete c.state.facts[field]
    }
    await c.state.submit();assert.equal(c.state.error,'');assert.equal(calls.length,1)
    const submitted=JSON.parse(calls[0].get('factsJson'));assert.equal(submitted.changeDescription,undefined)
-   if(type!=='FDA')assert.equal(Object.hasOwn(submitted,'approvalDate'),false)
+   if(type==='DOMESTIC')assert.equal(Object.hasOwn(submitted,'approvalDate'),false)
+   if(type==='CE')assert.equal(submitted.approvalDate,'2026-01-01')
    if(type==='CE'){assert.equal(submitted.firstObtainedDate,undefined);assert.equal(submitted.modelSpecifications,undefined);assert.equal(calls[0].get('firstObtainedDate'),null)}
   }finally{c.app.unmount()}
  }
@@ -149,7 +150,7 @@ test('all certificate types submit actual field changes and optional notes witho
  assert.match(template,/<textarea v-model="values\[field.key\]"/)
  assert.match(template,/<label>其他变更说明<\/label><textarea v-model="other"/)
  for(const type of ['DOMESTIC','CE','FDA']){
-  const original=type==='DOMESTIC'?domestic():type==='CE'?{certificateType:type,ownProduct:false,classification:'IIa',certificateStatus:'VALID',expiryDate:'2030-01-01',notifiedBodyCode:'0123'}:{certificateType:type,ownProduct:false,classification:'II',submissionType:'PMA',customerHeld:false,approvalLetterStatus:'VALID',factoryRegistrationStatus:'ACTIVE',changeDescription:'本次变更说明'}
+  const original=type==='DOMESTIC'?domestic():type==='CE'?{certificateType:type,ownProduct:false,classification:'IIa',certificateStatus:'VALID',approvalDate:'2026-01-01',expiryDate:'2030-01-01',notifiedBodyCode:'0123'}:{certificateType:type,ownProduct:false,classification:'II',submissionType:'PMA',customerHeld:false,approvalLetterStatus:'VALID',factoryRegistrationStatus:'ACTIVE',changeDescription:'本次变更说明'}
   const calls=[],c=mount('change/ChangeDialog.vue',{modelValue:false,certificate:{certificateId:100}},{getRegistrationCertificateDetail:async()=>({...current(),factsJson:JSON.stringify(original)}),getRegistrationCertificateEvidence:async()=>({files:[]}),submitRegistrationCertificateChange:async(id,data)=>calls.push(data)})
   try{
    c.props.modelValue=true;await drain();c.state.files=[raw('change.pdf')];c.state.approvalDate='2026-11-01'
@@ -179,8 +180,8 @@ test('rejected change restores submitted facts and values, retains approval file
 
 test('actual new upload type switch retains shared facts, clears domestic fields and FDA selected files',async()=>{
  const c=mount('upload/UploadDialog.vue',{modelValue:false},uploadApi())
- try{c.props.modelValue=true;await drain();await fillUpload(c.state,{...domestic(),certificateHolder:'持有人',registrationLink:'https://example.com/certificate',remark:'共用备注'});c.state.files=[raw('domestic.pdf')];c.state.descriptions=[raw('old-description.pdf')]
-  c.state.facts.certificateType='FDA';await drain();assert.equal(c.state.facts.classification,'II');assert.equal(c.state.facts.certificateHolder,'持有人');assert.equal(c.state.facts.remark,'共用备注');assert.equal(c.state.facts.certificateNo,undefined);assert.equal(c.state.facts.expiryDate,undefined);assert.equal(c.state.files.length,0);assert.equal(c.state.descriptions.length,0)
+ try{c.props.modelValue=true;await drain();await fillUpload(c.state,{...domestic(),certificateHolder:'持有人',registrationLink:'https://example.com/certificate',remark:'共用备注'});c.state.files=[raw('domestic.pdf')];c.state.descriptions=[raw('old-description.pdf')];c.state.attachments=[raw('old-attachment.pdf')];c.state.ceContracts=[raw('old-contract.pdf')];c.state.ceQuotations=[raw('old-quotation.pdf')]
+  c.state.facts.certificateType='FDA';await drain();assert.equal(c.state.facts.classification,'II');assert.equal(c.state.facts.certificateHolder,'持有人');assert.equal(c.state.facts.remark,'共用备注');assert.equal(c.state.facts.certificateNo,undefined);assert.equal(c.state.facts.expiryDate,undefined);assert.equal(c.state.files.length,0);assert.equal(c.state.descriptions.length,0);assert.equal(c.state.attachments.length,0);assert.equal(c.state.ceContracts.length,0);assert.equal(c.state.ceQuotations.length,0)
   c.state.facts.submissionType='PMA';c.state.facts.approvalDate='2026-01-01';c.state.facts.certificateType='CE';await drain();assert.equal(c.state.facts.submissionType,undefined);assert.equal(c.state.facts.approvalDate,undefined);assert.deepEqual(c.state.facts.ceCertificates,[])
  }finally{c.app.unmount()}
 })
@@ -282,7 +283,7 @@ test('binding an existing project submits normally while the task entry submits 
  }
 })
  test('direct CE model addition deletion and Rev number edits submit without selecting change content',async()=>{
- const calls=[],original={certificateType:'CE',ownProduct:false,classification:'IIa',certificateStatus:'VALID',expiryDate:'2030-01-01',modelSpecifications:['A'],ceCertificates:[{revision:'1',certificateNo:'CE-OLD'}]}
+ const calls=[],original={certificateType:'CE',ownProduct:false,classification:'IIa',certificateStatus:'VALID',approvalDate:'2026-01-01',expiryDate:'2030-01-01',modelSpecifications:['A'],ceCertificates:[{revision:'1',certificateNo:'CE-OLD'}]}
  const c=mount('change/ChangeDialog.vue',{modelValue:false,certificate:{certificateId:100}},{getRegistrationCertificateDetail:async()=>({...current(),factsJson:JSON.stringify(original)}),getRegistrationCertificateEvidence:async()=>({files:[]}),submitRegistrationCertificateChange:async(id,data)=>calls.push(data)})
  try{c.props.modelValue=true;await drain();c.state.facts.changeDescription='增加B型号';c.state.facts.modelSpecifications.push('B');c.state.facts.ceCertificates[0].certificateNo='CE-NEW';c.state.files=[raw('change.pdf')];c.state.approvalDate='2026-11-01';await c.state.submit();assert.equal(c.state.error,'');let sent=JSON.parse(calls[0].get('structuredValues[CERTIFICATE_INFORMATION]'));assert.deepEqual(sent.modelSpecifications,['A','B']);assert.equal(sent.classification,'IIa');assert.equal(sent.ceCertificates[0].certificateNo,'CE-NEW');assert.equal(c.state.selected,undefined)
  c.state.facts.changeDescription='删除A型号';c.state.facts.modelSpecifications.splice(0,1);await c.state.submit();sent=JSON.parse(calls[1].get('structuredValues[CERTIFICATE_INFORMATION]'));assert.deepEqual(sent.modelSpecifications,['B'])
@@ -353,7 +354,7 @@ test('FDA approval edits and new description files require a fresh explanation w
 })
 
 test('CE model adjustment requires a new explanation but unrelated edits preserve an empty original model list',()=>{
- const before={certificateType:'CE',ownProduct:false,classification:'IIa',certificateStatus:'VALID',expiryDate:'2030-01-01',changeDescription:'历史说明'}
+ const before={certificateType:'CE',ownProduct:false,classification:'IIa',certificateStatus:'VALID',approvalDate:'2026-01-01',expiryDate:'2030-01-01',changeDescription:'历史说明'}
  assert.doesNotThrow(()=>factsModule.validateChangeFacts({...before,certificateStatus:'SUSPENDED'},before))
  assert.throws(()=>factsModule.validateChangeFacts({...before,modelSpecifications:['A']},before),/本次调整说明/)
  assert.doesNotThrow(()=>factsModule.validateChangeFacts({...before,modelSpecifications:['A'],changeDescription:'本次增加A'},before))
@@ -367,7 +368,7 @@ test('new upload accepts several certificate files and a stated name independent
 
 test('domestic and CE changes require this approval date',async()=>{
  for(const type of ['DOMESTIC','CE']){
- const facts=type==='DOMESTIC'?domestic():{certificateType:'CE',ownProduct:false,classification:'IIa',certificateStatus:'VALID',expiryDate:'2030-01-01',ceCertificates:[]};
+ const facts=type==='DOMESTIC'?domestic():{certificateType:'CE',ownProduct:false,classification:'IIa',certificateStatus:'VALID',approvalDate:'2026-01-01',expiryDate:'2030-01-01',ceCertificates:[]};
  const calls=[],c=mount('change/ChangeDialog.vue',{modelValue:false,certificate:{certificateId:100}},{getRegistrationCertificateDetail:async()=>({...current(),factsJson:JSON.stringify(facts)}),getRegistrationCertificateEvidence:async()=>({files:[]}),submitRegistrationCertificateChange:async(id,data)=>calls.push(data)});
  try{c.props.modelValue=true;await drain();c.state.values.PRODUCT_NAME='新产品';c.state.files=[raw('change.pdf')];await c.state.submit();assert.match(c.state.error,/批准日期/);assert.equal(calls.length,0);c.state.approvalDate='2026-11-26';await c.state.submit();assert.equal(c.state.error,'');assert.equal(calls[0].get('approvalDate'),'2026-11-26')}finally{c.app.unmount()}
  }
@@ -375,7 +376,7 @@ test('domestic and CE changes require this approval date',async()=>{
 
 test('change fields keep certificate facts separate and expose the correct domestic and CE supplements',async()=>{
  for(const type of ['DOMESTIC','CE']){
- const facts=type==='DOMESTIC'?domestic():{certificateType:'CE',ownProduct:false,classification:'IIa',certificateStatus:'VALID',expiryDate:'2030-01-01',modelSpecifications:['CE-A'],ceCertificates:[]};
+ const facts=type==='DOMESTIC'?domestic():{certificateType:'CE',ownProduct:false,classification:'IIa',certificateStatus:'VALID',approvalDate:'2026-01-01',expiryDate:'2030-01-01',modelSpecifications:['CE-A'],ceCertificates:[]};
  const c=mount('change/ChangeDialog.vue',{modelValue:false,certificate:{certificateId:100}},{getRegistrationCertificateDetail:async()=>({...current(),factsJson:JSON.stringify(facts)}),getRegistrationCertificateEvidence:async()=>({files:[]})});
  try{c.props.modelValue=true;await drain();const labels=c.state.fields.map(f=>f.label);assert.equal(labels.includes('注册人名称'),false);assert.equal(labels.includes('持证人名称'),false);if(type==='CE'){assert.equal(labels.includes('产品技术要求'),false);assert.ok(c.state.facts.modelSpecifications.includes('CE-A'));assert.ok(c.state.fields.some(f=>f.label==='持证人地址'))}else assert.ok(labels.includes('产品技术要求'))}finally{c.app.unmount()}
  }
@@ -427,3 +428,28 @@ for (const from of ['DOMESTIC','CE','FDA']) {
   })
  }
 }
+
+test('application columns ignore Element Plus probe rows but validate real request JSON',async()=>{
+ const c=mount('upload/MyApplications.vue',{}, {getMyRegistrationCertificateUploads:async()=>[]})
+ const source=fs.readFileSync('src/views/dcc/registration-certificate/upload/MyApplications.vue','utf8')
+ const originalError=console.error
+ const errors=[]
+ console.error=(...args)=>errors.push(args)
+ try{
+  await drain()
+  const row={detailJson:JSON.stringify({productName:'测试注册人产品',factsJson:JSON.stringify({certificateType:'DOMESTIC'})})}
+  for(const label of ['产品','证件类型']){
+   const content=source.match(new RegExp('<el-table-column label="'+label+'"><template #default="[^\"]+">([\\s\\S]*?)</template>'))[1]
+   const compiled=compileTemplate({id:'probe-'+label,source:'<div>'+content+'</div>'})
+   assert.deepEqual(compiled.errors,[])
+   const out={};new Function('exports','require',transpile(compiled.code))(out,()=>vue)
+   const context={$index:-1,row:{},summary:c.state.summary,certificateTypeLabel:c.state.certificateTypeLabel}
+   assert.doesNotThrow(()=>out.render(context,[]),'column setup probe must not parse a fake request')
+   assert.equal(errors.length,0)
+   const actual=out.render({...context,$index:0,row},[])
+   assert.match(JSON.stringify(actual.children[0].children),/测试注册人产品|国内/)
+   assert.throws(()=>out.render({...context,$index:0,row:{detailJson:'invalid'}},[]),/格式错误，无法读取/,'a malformed real request remains an explicit failure')
+   errors.length=0
+  }
+ }finally{console.error=originalError;c.app.unmount()}
+})

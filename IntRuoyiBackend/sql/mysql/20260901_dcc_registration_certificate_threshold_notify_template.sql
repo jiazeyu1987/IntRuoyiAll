@@ -9,8 +9,8 @@ SELECT '国内注册证到期提醒',
        'DCC_REGISTRATION_CERTIFICATE_THRESHOLD_REMINDER',
        2,
        '国内注册证中心',
-       '注册证{certificateId}已进入{thresholdLevel}提醒窗口，到期日：{dueDate}，业务日期：{businessDate}。请及时处理。',
-       '["certificateId","thresholdLevel","dueDate","businessDate"]',
+       '公司：{companyName}，注册证：{certificateNo}，已进入{thresholdLevel}提醒窗口，到期日：{dueDate}，业务日期：{businessDate}。{action}',
+       '["certificateId","certificateNo","companyName","action","thresholdLevel","dueDate","businessDate"]',
        0,
        '国内注册证每日提醒扫描站内信模板',
        'reg-cert-reminder-template',
@@ -24,3 +24,10 @@ SELECT '国内注册证到期提醒',
         WHERE `code` = 'DCC_REGISTRATION_CERTIFICATE_THRESHOLD_REMINDER'
           AND `deleted` = b'0'
        );
+
+-- Keep already-created templates aligned with the payload contract.
+UPDATE system_notify_template
+SET content = '公司：{companyName}，注册证：{certificateNo}，已进入{thresholdLevel}提醒窗口，到期日：{dueDate}，业务日期：{businessDate}。{action}',
+    params = '["certificateId","certificateNo","companyName","action","thresholdLevel","dueDate","businessDate"]',
+    update_time = NOW()
+WHERE code = 'DCC_REGISTRATION_CERTIFICATE_THRESHOLD_REMINDER' AND deleted = b'0';

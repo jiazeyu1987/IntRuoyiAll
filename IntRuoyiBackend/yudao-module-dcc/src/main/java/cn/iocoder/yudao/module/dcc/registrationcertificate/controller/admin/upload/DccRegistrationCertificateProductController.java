@@ -23,7 +23,8 @@ public class DccRegistrationCertificateProductController {
                               @NotEmpty List<@NotNull @Positive Long> projectCodeIds) { }
 
     @PostMapping("/{id}/products")
-    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:upload:create') && @ss.hasPermission('dcc:registration-certificate:query-current')")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:upload:create') && @ss.hasPermission('dcc:registration-certificate:query-current')"
+            + " && @ss.hasPermission('dcc:registration-certificate:access-request:approve') && @ss.hasRole('dcc_registration_certificate_approver')")
     public CommonResult<Boolean> add(@PathVariable("id") @Positive Long id, @Valid @RequestBody AddProducts request) {
         service.addProducts(TenantContextHolder.getRequiredTenantId(),getLoginUserId(),id,request.expectedRowVersion(),request.projectCodeIds());
         return CommonResult.success(true);

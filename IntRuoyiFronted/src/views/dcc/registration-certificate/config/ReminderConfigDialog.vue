@@ -9,7 +9,7 @@
   >
     <template v-if="embedded" #header
       ><div class="settings-header"
-        ><div><h2>通知接收规则</h2><p>按固定提醒节点设置通知接收人</p></div
+        ><div><h2>通知接收规则</h2><p>按证件所属公司和固定提醒节点设置通知接收人</p></div
         ><small>8 项通知规则</small></div
       ></template
     >
@@ -21,13 +21,32 @@
       :closable="false"
       show-icon
     />
+    <div class="mb-16px">
+      <label for="reminder-owner-company">证件所属公司</label>
+      <el-select
+        id="reminder-owner-company"
+        v-model="ownerCompanyId"
+        filterable
+        placeholder="请选择证件所属公司"
+        :disabled="loading || saving"
+        @change="open"
+      >
+        <el-option
+          v-for="company in companies"
+          :key="company.id"
+          :label="company.name"
+          :value="company.id"
+        />
+      </el-select>
+      <p>到期提醒仅发送给所选公司配置的人员；变更生效确认人员为统一配置。</p>
+    </div>
     <el-form
       ref="formRef"
       v-loading="loading"
       :model="formData"
       :rules="formRules"
       label-width="140px"
-      :disabled="!canUpdate || loading || saving || !loaded"
+      :disabled="!canUpdate || loading || saving || !loaded || !ownerCompanyId"
       data-testid="registration-certificate-notification-settings"
     >
       <div class="rule-groups">
@@ -88,7 +107,7 @@
         v-hasPermi="['dcc:registration-certificate:config:update']"
         type="primary"
         :loading="saving"
-        :disabled="!canUpdate || !loaded || loading"
+        :disabled="!canUpdate || !loaded || loading || !ownerCompanyId"
         @click="submit"
       >
         保存通知配置
@@ -103,6 +122,8 @@ import { Dialog } from '@/components/Dialog'
 import { hasExplicitConfigPermission } from '@/utils/businessConfigAccess'
 import {
   getRegistrationCertificateReminderConfig,
+  getRegistrationCertificateReminderCompanies,
+  getRegistrationCertificateCompanyReminderConfig,
   updateRegistrationCertificateReminderConfig,
   type DccRegistrationCertificateReminderConfigRespVO,
   type RegistrationCertificateThresholdRecipientUserIds
@@ -157,6 +178,8 @@ const saving = ref(false)
 const loaded = ref(false)
 const formRef = ref<FormInstance>()
 const userOptions = ref<UserVO[]>([])
+const companies = ref<Array<{ id: number | string; name: string }>>([])
+const ownerCompanyId = ref<number | string>()
 const formData = reactive({
   enabled: true,
   dailyRunTime: '09:00',
@@ -193,10 +216,14 @@ const open = async () => {
   loaded.value = false
   loading.value = true
   try {
-    const [config, users] = await Promise.all([
-      getRegistrationCertificateReminderConfig(),
-      getSimpleUserList()
+    const [config, users, companyOptions] = await Promise.all([
+      ownerCompanyId.value
+        ? getRegistrationCertificateCompanyReminderConfig(ownerCompanyId.value)
+        : getRegistrationCertificateReminderConfig(),
+      getSimpleUserList(),
+      getRegistrationCertificateReminderCompanies()
     ])
+    companies.value = companyOptions
     // /system/user/simple-list already returns enabled users; UserSimpleRespVO has no status field.
     userOptions.value = users.filter((user) => user.disabled !== true)
     formData.enabled = config.enabled
@@ -209,6 +236,11 @@ const open = async () => {
           ? []
           : config.thresholdRecipientUserIds[key]
       )
+    }
+    if (!ownerCompanyId.value) {
+      for (const { key } of thresholds) {
+        if (key !== 'CHANGE_CONFIRMATION') formData.thresholdRecipientUserIds[key] = []
+      }
     }
     loaded.value = true
     await nextTick()
@@ -223,7 +255,7 @@ const open = async () => {
 }
 
 const submit = async () => {
-  if (loading.value || saving.value || !loaded.value) return
+  if (loading.value || saving.value || !loaded.value || !ownerCompanyId.value) return
   if (!hasExplicitConfigPermission('dcc:registration-certificate:config:update')) {
     message.error('无权修改通知设置。')
     return
@@ -237,6 +269,7 @@ const submit = async () => {
   saving.value = true
   try {
     const updated = await updateRegistrationCertificateReminderConfig({
+      ownerCompanyId: ownerCompanyId.value,
       enabled: formData.enabled,
       dailyRunTime: formData.dailyRunTime,
       expectedRowVersion: formData.rowVersion,

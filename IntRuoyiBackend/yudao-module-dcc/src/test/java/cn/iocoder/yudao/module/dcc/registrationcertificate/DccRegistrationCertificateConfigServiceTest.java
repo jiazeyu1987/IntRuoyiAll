@@ -59,6 +59,25 @@ class DccRegistrationCertificateConfigServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void companyRecipientsAreIsolatedAndMissingCompanyNeverUsesGlobalRecipients() {
+        jdbcTemplate.update("INSERT INTO mdm_enterprise(id,name,type,status,tenant_id) VALUES(31,'Company A','OWNED_COMPANY','ENABLE',1)");
+        jdbcTemplate.update("INSERT INTO mdm_enterprise(id,name,type,status,tenant_id) VALUES(32,'Company B','OWNED_COMPANY','ENABLE',1)");
+        var current = service.getOrCreate(1L);
+        var a = service.updateForCompany(1L, 99L, 31L, new DccRegistrationCertificateReminderConfigUpdateCommand(
+                true, "09:00", recipients(), current.rowVersion()));
+        var bGroups = new java.util.LinkedHashMap<>(recipients());
+        bGroups.put("CE_T_18", List.of(901L));
+        var b = service.updateForCompany(1L, 99L, 32L, new DccRegistrationCertificateReminderConfigUpdateCommand(
+                true, "09:00", bGroups, a.rowVersion()));
+        assertEquals(List.of(101L), service.getCompanyRecipientUserIds(b, 31L, "CE_T_18"));
+        assertEquals(List.of(901L), service.getCompanyRecipientUserIds(b, 32L, "CE_T_18"));
+        assertEquals(List.of(101L), service.companyRecipients(b, 31L).get("CE_T_18"));
+        assertThrows(ServiceException.class, () -> service.getCompanyRecipientUserIds(b, 33L, "CE_T_18"));
+        assertThrows(ServiceException.class, () -> service.companyRecipients(b, 33L));
+        assertThrows(ServiceException.class, () -> service.companyRecipients(b, 0L));
+    }
+
+    @Test
     void ceRecipientsAreIndependentFromDomesticRecipients() {
         var current = service.getOrCreate(1L);
         var groups = new java.util.LinkedHashMap<>(recipients());

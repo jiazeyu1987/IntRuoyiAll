@@ -1085,6 +1085,10 @@ const requireReviewSignaturePayload = (
   }
 }
 
+export const deleteTeamLeaderOrphanSubmission = async (id: number) => {
+  return await request.delete({ url: '/mes/pro/process-pool/team-leader/submission/delete-orphan', params: { id } })
+}
+
 export const getTeamLeaderSubmissionPage = async (params: TeamLeaderSubmissionPageReqVO) => {
   return await request.get<PageResult<ProcessPoolTimelineEventVO[]>>({
     url: '/mes/pro/process-pool/team-leader/submission/page',

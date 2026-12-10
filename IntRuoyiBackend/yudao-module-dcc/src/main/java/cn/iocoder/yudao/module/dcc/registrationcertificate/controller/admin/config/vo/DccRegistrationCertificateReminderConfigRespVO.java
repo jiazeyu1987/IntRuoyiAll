@@ -24,10 +24,16 @@ public class DccRegistrationCertificateReminderConfigRespVO {
             DccRegistrationCertificateReminderConfig config) {
         Map<String, List<Long>> recipients = DccRegistrationCertificateConfigService.parseThresholdRecipientUserIds(
                 config.thresholdRecipientUserIdsJson());
-        // The persisted default empty object means recipients have not been configured yet.
-        if (recipients.isEmpty() && config.thresholdRecipientUserIdsJson() != null
-                && config.thresholdRecipientUserIdsJson().strip().matches("\\{\\s*}")) {
-            recipients = Map.of("T_30", List.of(), "T_8", List.of(), "T_2", List.of(), "T_1", List.of());
+        // Company expiry routing is returned only by the company configuration endpoint.
+        Map<String, List<Long>> globalRecipients = new java.util.LinkedHashMap<>();
+        recipients.forEach((key, users) -> {
+            if (!key.startsWith("COMPANY_")) globalRecipients.put(key, users);
+        });
+        if (globalRecipients.isEmpty() || globalRecipients.keySet().stream()
+                .noneMatch(key -> !"CHANGE_CONFIRMATION".equals(key))) {
+            for (String key : List.of("T_30", "T_8", "T_2", "T_1")) {
+                globalRecipients.put(key, List.of());
+            }
         }
         return DccRegistrationCertificateReminderConfigRespVO.builder()
                 .id(config.id())
@@ -35,7 +41,7 @@ public class DccRegistrationCertificateReminderConfigRespVO {
                 .dailyRunTime(config.dailyRunTime())
                 .timezone(config.timezone())
                 .thresholdDaysJson(config.thresholdDaysJson())
-                .thresholdRecipientUserIds(recipients)
+                .thresholdRecipientUserIds(globalRecipients)
                 .rowVersion(config.rowVersion())
                 .build();
     }

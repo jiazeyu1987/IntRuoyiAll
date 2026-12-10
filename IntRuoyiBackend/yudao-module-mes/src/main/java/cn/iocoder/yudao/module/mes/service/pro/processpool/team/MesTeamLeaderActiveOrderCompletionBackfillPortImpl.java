@@ -35,6 +35,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderD
 import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import lombok.extern.slf4j.Slf4j;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -53,6 +54,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_P
 
 /** Materializes the three formal completion documents in Tx-A without a batch execution id. */
 @Service
+@Slf4j
 public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
         implements MesTeamLeaderActiveOrderCompletionBackfillPort {
     @jakarta.annotation.Resource private MesPackagingLeaderAccess packagingAccess;
@@ -144,6 +146,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                     "缺少PQC过程检验汇总明细", "由PQC岗位核实检验复核和汇总来源"));
         }
         if (!missingSources.isEmpty()) {
+            logCompletionBlockers(activeOrder, missingSources);
             throw new MesReleaseFlowBlockerException("活跃订单缺少正式完工来源", new MesReleaseFlowFailureRespVO()
                     .setStage(MesReleaseFlowStage.SP_1)
                     .setCurrentStatus(activeOrder.getActiveStatus())
@@ -207,6 +210,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                             .setCellKey(source.getCellKey()).setReason(source.getReason())
                             .setSuggestion(source.getSuggestion())).toList();
             var first = lossSources.getBlockers().get(0);
+            logCompletionBlockers(activeOrder, blockers);
             throw new MesReleaseFlowBlockerException(
                     first.getBlockerType() + ": " + first.getReason(),
                     new MesReleaseFlowFailureRespVO()
@@ -509,6 +513,7 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
                     .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new));
             if (declaredAllocationIds == null
                     || !expectedAllocationIds.equals(new java.util.LinkedHashSet<>(declaredAllocationIds))) {
+                logAllocationMismatch(order, snapshot, declaredAllocationIds, expectedAllocationIds);
                 blockers.add(productionSourceBlocker(order, snapshot, "PRODUCTION_COMPLETION_SOURCE_ALLOCATIONS",
                         "生产复核记录中的报工数量分配明细与当前订单不一致"));
                 continue;
@@ -516,11 +521,37 @@ public class MesTeamLeaderActiveOrderCompletionBackfillPortImpl
             ids.add(completion.getId());
         }
         if (!blockers.isEmpty()) {
+            logCompletionBlockers(order, blockers);
             throw new MesReleaseFlowBlockerException(blockers.get(0).getReason(), new MesReleaseFlowFailureRespVO()
                     .setStage(MesReleaseFlowStage.SP_1).setCurrentStatus(order.getActiveStatus()).setBlockers(blockers));
         }
         allocations.stream().map(MesProcessPoolReportAllocationDO::getId).filter(Objects::nonNull).forEach(ids::add);
         return ids.stream().distinct().sorted().toList();
+    }
+
+    private void logCompletionBlockers(MesProcessPoolActiveOrderDO order, List<MesReleaseFlowBlocker> blockers) {
+        log.warn("eDHR completion blocked: workOrderId={}, activeOrderId={}, blockers={}",
+                order.getWorkOrderId(), order.getId(), blockers.stream()
+                        .map(blocker -> "fieldCode=" + blocker.getFieldCode()
+                                + ", routeProcessId=" + blocker.getRouteProcessId()
+                                + ", processId=" + blocker.getProcessId()
+                                + ", reason=" + blocker.getReason())
+                        .collect(java.util.stream.Collectors.joining(" | ")));
+    }
+
+    private void logAllocationMismatch(MesProcessPoolActiveOrderDO order,
+                                        MesProcessPoolActiveOrderProcessSnapshotDO snapshot,
+                                        List<Long> declaredAllocationIds, Set<Long> expectedAllocationIds) {
+        Set<Long> missing = new java.util.LinkedHashSet<>(expectedAllocationIds);
+        Set<Long> obsolete = declaredAllocationIds == null ? new java.util.LinkedHashSet<>()
+                : new java.util.LinkedHashSet<>(declaredAllocationIds);
+        missing.removeAll(obsolete);
+        obsolete.removeAll(expectedAllocationIds);
+        log.warn("eDHR completion allocation mismatch: workOrderId={}, activeOrderId={}, "
+                        + "routeProcessId={}, processId={}, processName={}, declaredAllocationIds={}, expectedAllocationIds={}, "
+                        + "missingFromReview={}, obsoleteInReview={}",
+                order.getWorkOrderId(), order.getId(), snapshot.getRouteProcessId(), snapshot.getProcessId(),
+                snapshot.getProcessNameSnapshot(), declaredAllocationIds, expectedAllocationIds, missing, obsolete);
     }
 
     private MesReleaseFlowBlocker productionSourceBlocker(MesProcessPoolActiveOrderDO order,

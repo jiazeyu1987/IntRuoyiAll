@@ -77,7 +77,8 @@ class DccRegistrationCertificateFileDeliveryControllerTest extends BaseMockitoUn
         assertEquals("/{businessFileId}/download", mapping.value()[0]);
         PreAuthorize preAuthorize = download.getAnnotation(PreAuthorize.class);
         assertNotNull(preAuthorize);
-        assertTrue(preAuthorize.value().contains("dcc:registration-certificate:access-request:create"));
+        assertEquals("@ss.hasAnyPermissions('dcc:registration-certificate:access-request:create', "
+                + "'dcc:registration-certificate:access-request:approve')", preAuthorize.value());
         assertEquals(ResponseEntity.class, download.getReturnType());
 
         Parameter[] parameters = download.getParameters();

@@ -113,7 +113,9 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
             return blockedCatalog(request.getAnchorBatchExecutionId(), request.getCategory(),
                     "当前批次尚未进入上市放行历史，不能进行历史反查");
         }
-        List<MesProEdhrBatchExecutionDO> candidates = loadReleasedCandidates(request.getTargetScope());
+        // Opening the search panel only needs the anchor batch's conditions. Scanning
+        // every released batch here made the panel wait for work needed only by query().
+        List<MesProEdhrBatchExecutionDO> candidates = List.of(anchor);
         var readSession = new MesProEdhrReverseTraceReadSession();
         try {
             validateCommonChains(anchor, candidates, readSession);
@@ -618,19 +620,25 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
                 reader.readCatalogs(orderedSources.subList(start, Math.min(start + 128, orderedSources.size())));
             }
         }
+        String anchorVersion = null;
         for (MesProEdhrBatchExecutionDO batch : orderedSources) {
-            append(source, "batch.id", id(batch.getId()));
-            append(source, "batch.update", time(batch.getUpdateTime()));
-            append(source, "batch.aggregate", batch.getAggregateHash());
+            StringBuilder batchSource = new StringBuilder("P2-CATALOG-V1|");
+            append(batchSource, "batch.id", id(batch.getId()));
+            append(batchSource, "batch.update", time(batch.getUpdateTime()));
+            append(batchSource, "batch.aggregate", batch.getAggregateHash());
             for (MesProEdhrReverseTraceSourceAdapter adapter : readers.values().stream()
                     .sorted(Comparator.comparing(item -> item.category().name())).toList()) {
                 MesProEdhrReverseTraceSourceAdapter.CatalogResult result = readCatalogSafely(adapter, batch);
-                append(source, "source." + adapter.category(), result == null ? null : result.sourceVersion());
-                append(source, "source.status." + adapter.category(), result == null ? null : result.status());
+                append(batchSource, "source." + adapter.category(), result == null ? null : result.sourceVersion());
+                append(batchSource, "source.status." + adapter.category(), result == null ? null : result.status());
             }
+            append(source, "batch.source", batchSource.toString());
+            if (Objects.equals(batch.getId(), anchor.getId())) anchorVersion = hash(batchSource.toString());
         }
         String digest = hash(source.toString());
-        return new CatalogSnapshot("catalog-v1:" + digest, digest, readers);
+        // Conditions are versioned by the anchor alone. The query hash still binds
+        // all candidate sources, so evidence rejects results after any source changes.
+        return new CatalogSnapshot("catalog-v1:" + Objects.requireNonNull(anchorVersion), digest, readers);
     }
 
     private MesProEdhrReverseTraceSourceAdapter.CatalogResult readCatalogSafely(

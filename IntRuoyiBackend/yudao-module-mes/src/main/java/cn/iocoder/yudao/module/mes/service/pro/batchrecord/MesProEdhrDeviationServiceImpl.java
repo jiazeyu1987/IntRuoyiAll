@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
+
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrNonconformanceReviewDO;
@@ -104,7 +107,14 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
     @Override
     @Transactional(rollbackFor = Exception.class)
     @GxpWriteOperation(operationId = "edhr.deviation.create")
+    @MesWorkflowOperation("DEVIATION_CREATE_BY_ORDER")
     public MesProEdhrDeviationRespVO createByWorkOrder(Long actorUserId, MesProEdhrDeviationCreateReqVO reqVO) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("actorUserId", actorUserId);
+        MesWorkflowDiagnostics.reference("workOrderId", reqVO == null ? null : reqVO.getWorkOrderId());
+        MesWorkflowDiagnostics.reference("activeOrderId", reqVO == null ? null : reqVO.getActiveOrderId());
+        MesWorkflowDiagnostics.reference("batchExecutionId", reqVO == null ? null : reqVO.getBatchExecutionId());
+
         if (reqVO.getWorkOrderId() == null || reqVO.getWorkOrderId() <= 0
                 || reqVO.getActiveOrderId() != null || reqVO.getBatchExecutionId() != null) {
             throw exception(PRO_EDHR_DEVIATION_ORDER_SOURCE_INVALID, "请选择生产订单号，执行批次和批记录由系统关联");
@@ -226,7 +236,14 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
     @Override
     @Transactional(rollbackFor = Exception.class)
     @GxpWriteOperation(operationId = "edhr.deviation.create")
+    @MesWorkflowOperation("DEVIATION_CREATE")
     public MesProEdhrDeviationRespVO create(Long actorUserId, MesProEdhrDeviationCreateReqVO reqVO) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("actorUserId", actorUserId);
+        MesWorkflowDiagnostics.reference("workOrderId", reqVO == null ? null : reqVO.getWorkOrderId());
+        MesWorkflowDiagnostics.reference("activeOrderId", reqVO == null ? null : reqVO.getActiveOrderId());
+        MesWorkflowDiagnostics.reference("batchExecutionId", reqVO == null ? null : reqVO.getBatchExecutionId());
+
         return createInternal(actorUserId, reqVO, false);
     }
 
@@ -239,6 +256,7 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw exception(PRO_EDHR_DEVIATION_IDEMPOTENCY_KEY_REQUIRED);
         }
+        MesWorkflowDiagnostics.stage("VALIDATE_DEVIATION_SOURCE");
         validateCreateRequest(reqVO);
         if (!byWorkOrder && reqVO.getActiveOrderId() != null) {
             requireOrderLeader(actorUserId, reqVO.getActiveOrderId());
@@ -252,6 +270,7 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
         }
         String payloadHash = buildCreatePayloadHash(reqVO);
 
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesDeviationAdministratorRespVO receiver;
         try {
@@ -346,11 +365,14 @@ public class MesProEdhrDeviationServiceImpl implements MesProEdhrDeviationServic
                 .setCreateIdempotencyKey(idempotencyKey)
                 .setCreatePayloadHash(payloadHash)
                 .setVersion(1);
+        MesWorkflowDiagnostics.stage("PERSIST_DEVIATION");
         if (deviationMapper.insert(deviation) != 1 || deviation.getId() == null) {
             throw exception(PRO_EDHR_DEVIATION_CREATE_FAILED);
         }
         String canonicalContent = canonicalInitiationContent(deviation);
         String contentHash = DigestUtil.sha256Hex(canonicalContent);
+        MesWorkflowDiagnostics.reference("deviationId", deviation.getId());
+        MesWorkflowDiagnostics.stage("SIGN_DEVIATION_INITIATION");
         Long signatureId = batch == null ? executionSignatureService.recordActiveOrderDeviationInitiationSignature(
                 actorUserId, order.getId(), deviation.getId(), deviationCode, workOrder.getCode(),
                 reqVO.getSignaturePassword(), contentHash) : executionSignatureService.recordDeviationInitiationSignature(

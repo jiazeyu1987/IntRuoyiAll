@@ -27,7 +27,7 @@ function pageHarness(overrides = {}, query = { applicationId: '224', workTaskId:
   const { descriptor } = parse(source)
   const ast = ts.createSourceFile('page.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
   const names = new Set(['loading', 'loadError', 'list', 'total', 'activeView', 'releaseDialogVisible', 'releaseSubmitting', 'releaseError', 'selectedRow', 'releaseResult', 'releaseOutcomeUncertain', 'releaseIdempotencyKeys', 'listRequestSequence', 'queryParams', 'releaseForm', 'resolveErrorMessage', 'getList', 'releaseDialogGeneration', 'openReleaseDialog', 'resetReleaseDialog', 'readPqcReleaseRouteContext', 'openPqcReleaseFromRoute', 'pqcReleaseRouteGeneration', 'detailVisible', 'detailLoading', 'detailError', 'detailRow', 'detailApplicationId', 'detailReadOnly', 'orderDetail', 'detailRequestSequence', 'clearOrderDetail', 'isExactPositiveId', 'isFormalSignedTime', 'requirePqcReleaseAuthority', 'requireCompletedPqcReleaseDetail', 'openCompletedPqcReleaseDetail', 'hasActiveOrderDetail', 'openActiveOrderDetail', 'retryOrderDetail', 'invalidatePqcReleasePage', 'navigatePqcReleaseSelection', 'selectionNavigationGeneration', 'selectionNavigationPending', 'loadActiveOrderDetail'])
-  for (const name of ['handleTabChange', 'handleQuery', 'resetQuery', 'rejectedDecision']) names.add(name)
+  for (const name of ['handleTabChange', 'handleQuery', 'resetQuery', 'handleDetailBack', 'rejectedDecision', 'listReturnState']) names.add(name)
   const statements = ast.statements.filter(statement => ts.isVariableStatement(statement)
     ? statement.declarationList.declarations.some(declaration => names.has(declaration.name.getText(ast)) || ['releaseRequestStates', 'releaseRequestScopeKey'].includes(declaration.name.getText(ast)))
     : ts.isExpressionStatement(statement) && /^(onMounted|watch|onBeforeUnmount|onDeactivated)\(/.test(statement.getText(ast)))
@@ -37,6 +37,7 @@ function pageHarness(overrides = {}, query = { applicationId: '224', workTaskId:
     releaseRequestOwner: { pqcReleaseRequests: { keys: new Map(), states: new Map(), requests: new Map() } },
     router: { replace: async ({ query }) => { route.query = query } },
     route, ...vue, approvalInvalidation: { syncSession: () => ({ key: 'test-tenant-session' }) },
+    toChineseErrorMessage: value => String(value),
     userStore: { permissions: new Set(['mes:pro-production-release:query', 'mes:pro-production-release:pqc-approve']) },
     getPqcProductionRelease: async applicationId => { authorityReads.push(applicationId); return { applicationId, pqcReleaseWorkTaskId: route.query.workTaskId, status: 'PQC_RELEASE_PENDING' } },
     getPqcProductionReleaseOrderDetail: async applicationId => { detailReads.push(applicationId); return formalDetail() },
@@ -47,7 +48,7 @@ function pageHarness(overrides = {}, query = { applicationId: '224', workTaskId:
     onMounted: fn => mounted.push(fn), onBeforeUnmount: fn => unmounted.push(fn), onDeactivated() {}, ...overrides
   }
   const code = ts.transpileModule(statements.map(statement => statement.getText(ast)).join('\n'), { compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2022 } }).outputText
-  const page = Function(...Object.keys(context), `${code}; return { loading, loadError, list, total, selectedRow, releaseDialogVisible, releaseForm, getList, activeView, queryParams, handleTabChange, handleQuery, resetQuery, detailVisible, detailLoading, detailError, detailApplicationId, detailReadOnly, rejectedDecision, orderDetail, openPqcReleaseFromRoute, openReleaseDialog, openActiveOrderDetail, retryOrderDetail };`)(...Object.values(context))
+  const page = Function(...Object.keys(context), `${code}; return { loading, loadError, list, total, selectedRow, releaseDialogVisible, releaseForm, getList, activeView, queryParams, handleTabChange, handleQuery, resetQuery, handleDetailBack, detailVisible, detailLoading, detailError, detailApplicationId, detailReadOnly, rejectedDecision, orderDetail, openPqcReleaseFromRoute, openReleaseDialog, openActiveOrderDetail, retryOrderDetail };`)(...Object.values(context))
   return { page, route, reads, authorityReads, detailReads, writes, mount: async () => { for (const fn of mounted) await fn(); await tick() }, unmount: () => unmounted.forEach(fn => fn()) }
 }
 
@@ -61,6 +62,37 @@ test('PQC exact task route queries both formal IDs before opening original read-
   assert.equal(h.page.selectedRow.value?.pqcReleaseWorkTaskId, '2734')
   assert.equal(h.page.releaseDialogVisible.value, true)
   assert.equal(h.page.releaseForm.signaturePassword, '')
+  assert.equal(h.writes.length, 0)
+})
+
+test('PQC detail back clears selection route IDs and restores the ordinary list route', async () => {
+  const h = pageHarness({}, { applicationId: '224', workTaskId: '2734', releaseMode: 'detail', workOrderCode: 'WO-RETURN' })
+  await h.mount()
+  const initialReadCount = h.reads.length
+  await h.page.handleDetailBack()
+  await tick()
+  assert.deepEqual(h.route.query, { workOrderCode: 'WO-RETURN' })
+  assert.equal(h.page.detailVisible.value, false)
+  assert.equal(h.reads.length, initialReadCount + 1)
+  assert.equal(h.reads.at(-1).workOrderCode, 'WO-RETURN')
+  assert.equal(h.reads.at(-1).applicationId, undefined)
+  assert.equal(h.reads.at(-1).pqcReleaseWorkTaskId, undefined)
+})
+
+test('PQC completed detail return restores the original page, size and filters', async () => {
+  const h = pageHarness({ getPqcProductionRelease: async () => formalDecision() }, {})
+  await h.mount()
+  h.page.activeView.value = 'COMPLETED'
+  Object.assign(h.page.queryParams, { pageNo: 2, pageSize: 50, workOrderCode: 'WO-RETURN', batchCode: 'BATCH-RETURN' })
+  await h.page.openActiveOrderDetail(formalRow())
+  await tick()
+  await h.page.handleDetailBack()
+  await tick()
+  assert.equal(h.reads.at(-1).pageNo, 2)
+  assert.equal(h.reads.at(-1).pageSize, 50)
+  assert.equal(h.reads.at(-1).viewStatus, 'COMPLETED')
+  assert.equal(h.reads.at(-1).workOrderCode, 'WO-RETURN')
+  assert.equal(h.reads.at(-1).batchCode, 'BATCH-RETURN')
   assert.equal(h.writes.length, 0)
 })
 

@@ -7,7 +7,7 @@ const releaseInfo = ref<ReleaseInfo | null>(null)
 const loadError = ref('')
 const dialogVisible = ref(false)
 const activeTab = ref('changes')
-const androidAppVersion = '2026-12-07-12-53-48'
+const androidAppVersion = '2026-12-09-16-01-03'
 const androidApkFilename = `IntRuoyi-${androidAppVersion}-debug.apk`
 const androidApkUrl = `http://172.30.30.57:9000/yudao/downloads/android/${androidApkFilename}`
 
@@ -117,10 +117,10 @@ onMounted(async () => {
 <style lang="scss" scoped>
 .release-info-dock {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 4px;
   box-sizing: border-box;
   width: 100%;
   min-height: 42px;
@@ -134,7 +134,7 @@ onMounted(async () => {
   box-sizing: border-box;
   height: var(--el-component-size);
   max-width: 100%;
-  padding: 0 10px;
+  padding: 0 6px;
   overflow: hidden;
   font-family: inherit;
   font-size: var(--el-font-size-base);

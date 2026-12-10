@@ -179,17 +179,25 @@ public class MesTeamLeaderActiveOrderReleaseLossSourceReaderImpl
                         .orderByDesc(MesProProcessPoolEventRevisionDO::getServerRevisionTime)
                         .orderByDesc(MesProProcessPoolEventRevisionDO::getId).last(lock ? "FOR UPDATE" : ""));
                 var revision = revisions == null || revisions.isEmpty() ? null : revisions.get(0);
-                boolean currentRevision = review != null && Objects.equals(review.getSourceRevisionId(), revision == null ? null : revision.getId())
+                // A correction signed by the original approving leader takes effect without a
+                // second review. Preserve the original approval identity; never relabel its signature.
+                boolean reviewedOrLeaderCorrected = review != null
+                        && (Objects.equals(review.getSourceRevisionId(), revision == null ? null : revision.getId())
+                        || (revision != null && Objects.equals(revision.getRevisionSignatureUserId(), review.getLeaderUserId())));
+                boolean currentRevision = reviewedOrLeaderCorrected
                         && (revision == null || (revision.getRevisionSignatureId() != null && revision.getRevisionSignatureUserId() != null
                         && revision.getServerRevisionTime() != null && StrUtil.isNotBlank(revision.getRevisionSignatureSnapshot())
                         && Objects.equals(JSON.parseObject(revision.getAfterPayload()), payload)));
-                if (!lock && (review == null || !"APPROVED".equals(review.getReviewStatus())
-                        || !Objects.equals(review.getSourceRevisionId(), revision == null ? null : revision.getId()))) continue;
+                if (!lock && (review == null || !"APPROVED".equals(review.getReviewStatus()))) continue;
                 if (!currentRevision || !validFormalJoin(command, snapshot, event, feedback, allocation, review)) {
+                    boolean correctionAwaitingReview = revision != null && review != null
+                            && !Objects.equals(review.getSourceRevisionId(), revision.getId());
                     blockers.add(blocker("LOSS_SOURCE_INVALID", snapshot, "PRODUCTION_FEEDBACK",
                             event.getFeedbackSourceId(), null,
-                            "损耗来源未形成当前活跃订单的生产反馈、签名提交、分配和生产复核唯一闭环",
-                            "请修复正式生产反馈追溯后重新申请"));
+                            correctionAwaitingReview ? "当前有个报工被修改，无法完工"
+                                    : "损耗来源未形成当前活跃订单的生产反馈、签名提交、分配和生产复核唯一闭环",
+                            correctionAwaitingReview ? "请驳回或者批准此项修改"
+                                    : "请修复正式生产反馈追溯后重新申请"));
                     continue;
                 }
                 if (!validSignatures(feedback, event, allocation, review)) {

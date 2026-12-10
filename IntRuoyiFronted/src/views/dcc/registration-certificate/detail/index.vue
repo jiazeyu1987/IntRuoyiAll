@@ -30,7 +30,7 @@
       <HistoricalApprovalDateSupplement :detail="detail" @saved="loadDetail" @preview="openAttachmentPreview" />
       <el-form label-width="140px"><FactsFields :model-value="parseFacts(detail.factsJson)" :visual-state="detail.visualState" :historical-record="detail.status === 'OLD'" readonly/></el-form>
       <ProductBindings v-if="parseFacts(detail.factsJson).ownProduct" :certificate-id="detail.certificateId" :row-version="detail.rowVersion" :products="parseFacts(detail.factsJson).projectProducts ?? []" :editable="detail.status === 'CURRENT' && !detail.hasPendingChange && !detail.hasPendingRenewal" @saved="loadDetail"/>
-      <EvidencePanel :certificate-id="detail.certificateId" :version-id="detail.versionId" :authorized-file-ids="downloadAuthorizedFileIds" :pending-file-ids="requestPendingFileIds" :downloading-file-id="downloadingBusinessFileId" @files-loaded="handleEvidenceFilesLoaded" @preview="openAttachmentPreview" @download="downloadAttachment" @request-download="openDownloadRequest"/>
+      <EvidencePanel :certificate-id="detail.certificateId" :version-id="detail.versionId" :authorized-file-ids="downloadAuthorizedFileIds" :can-download="canDownloadRegistrationFiles" :downloading-file-id="downloadingBusinessFileId" @files-loaded="handleEvidenceFilesLoaded" @preview="openAttachmentPreview" @download="downloadAttachment"/>
       <SupportingDocumentPanel v-if="detail.status === 'CURRENT'" :certificate-id="detail.certificateId" :version-id="detail.versionId" :certificate-type="parseFacts(detail.factsJson).certificateType" :visual-state="detail.visualState" @uploaded="loadDetail" />
       <el-descriptions :column="detailDescriptionColumns" border>
         <el-descriptions-item label="版本号">第 {{ detail.versionNo }} 版</el-descriptions-item>
@@ -82,17 +82,6 @@
               >
                 <Icon icon="lucide:download" />下载
               </el-button>
-              <el-button
-                v-else
-                v-hasPermi="['dcc:registration-certificate:access-request:create']"
-                link
-                data-testid="registration-certificate-detail-attachment-request-download"
-                :loading="isDownloadRequesting(detail.registrationFileId)"
-                :disabled="isDownloadRequestPending(detail.registrationFileId)"
-                @click="openDownloadRequest(detail.registrationFileId)"
-              >
-                <Icon icon="lucide:file-key-2" />{{ isDownloadRequestPending(detail.registrationFileId) ? '申请中' : '申请下载' }}
-              </el-button>
             </span>
           </div>
           <span v-else>未提供</span>
@@ -125,7 +114,7 @@
       </el-card>
 
       <RegistrationCertificateActionPanel
-        v-if="viewMode === 'access-request'"
+        v-if="viewMode === 'access-request' || canRequestFileDownload"
         initial-action="access"
         read-only
         :certificate-id="detail.certificateId"
@@ -133,7 +122,7 @@
         :project-code-id="detail.projectCodeId"
         :business-file-id="detail.registrationFileId"
         :downloadable-files="downloadableFiles"
-        :initial-access-request-type="routeDownloadFileId ? 'DOWNLOAD_FILE' : undefined"
+        :initial-access-request-type="routeDownloadFileId || viewMode !== 'access-request' ? 'DOWNLOAD_FILE' : undefined"
         :initial-download-business-file-id="routeDownloadFileId"
       />
 
@@ -256,16 +245,6 @@
                 >
                   <Icon icon="lucide:download" />下载
                 </el-button>
-                <el-button
-                  v-else
-                  v-hasPermi="['dcc:registration-certificate:access-request:create']"
-                  link
-                  :loading="isDownloadRequesting(item.businessFileId)"
-                  :disabled="isDownloadRequestPending(item.businessFileId)"
-                  @click="openDownloadRequest(item.businessFileId)"
-                >
-                  <Icon icon="lucide:file-key-2" />{{ isDownloadRequestPending(item.businessFileId) ? '申请中' : '申请下载' }}
-                </el-button>
               </span>
             </div>
           </section>
@@ -343,17 +322,6 @@
                 >
                   <Icon icon="lucide:download" />下载
                 </el-button>
-                <el-button
-                  v-else
-                  v-hasPermi="['dcc:registration-certificate:access-request:create']"
-                  link
-                  data-testid="registration-certificate-change-attachment-request-download"
-                  :loading="isDownloadRequesting(item.businessFileId)"
-                  :disabled="isDownloadRequestPending(item.businessFileId)"
-                  @click="openDownloadRequest(item.businessFileId)"
-                >
-                  <Icon icon="lucide:file-key-2" />{{ isDownloadRequestPending(item.businessFileId) ? '申请中' : '申请下载' }}
-                </el-button>
               </span>
             </div>
           </section>
@@ -397,7 +365,6 @@ import {
   getRegistrationCertificateAccessRequestStatus,
   getRegistrationCertificateDetail,
   getRegistrationCertificateHistory,
-  submitRegistrationCertificateAccessRequest,
   type DccRegistrationCertificateDetailVO,
   type DccRegistrationCertificateHistoryItemVO
 } from '@/api/dcc/registrationCertificate'
@@ -407,6 +374,8 @@ import {
 } from '@/api/common/filePreview'
 import { downloadByData } from '@/utils/filt'
 import { generateUUID } from '@/utils'
+import { checkPermi } from '@/utils/permission'
+import { useUserStore } from '@/store/modules/user'
 import { normalizeRouteQueryValue, parsePositiveRouteQueryId } from '@/utils/routeQueryId'
 import ProtectedPdfViewer from '@/views/dcc/controlled-file/view/index.vue'
 import RegistrationCertificateActionPanel from '../workflow/ActionPanel.vue'
@@ -431,6 +400,14 @@ const route = useRoute()
 // Keep-alive instances must only load for the route that owns this instance.
 const detailPagePath = route.path
 const message = useMessage()
+const userStore = useUserStore()
+const canDownloadRegistrationFiles = computed(() =>
+  checkPermi(['dcc:registration-certificate:access-request:create', 'dcc:registration-certificate:access-request:approve'])
+)
+const canRequestFileDownload = computed(() =>
+  checkPermi(['dcc:registration-certificate:access-request:create']) &&
+  !userStore.getRoles.includes('dcc_registration_certificate_approver')
+)
 const REGISTRATION_CERTIFICATE_ACCESS_BUSINESS_KEY_PREFIX = 'DCC_REG_CERT_ACCESS:'
 const approvalRequestId=computed(()=>parsePositiveRouteQueryId(route.query.requestId))
 const approvalProcessInstanceId=computed(()=>normalizeRouteQueryValue(route.query.processInstanceId))
@@ -463,9 +440,7 @@ const previewDialogVisible = ref(false)
 const selectedPreviewSource = ref<OnlineFilePreviewSource | null>(null)
 const selectedPreviewTitle = ref('')
 const downloadingBusinessFileId = ref('')
-const requestingDownloadFileId = ref('')
 const downloadAuthorizedFileIds = ref<Set<string>>(new Set())
-const requestPendingFileIds = ref<Set<string>>(new Set())
 const evidenceFileIds = ref<Array<number | string>>([])
 const handleEvidenceFilesLoaded = async (ids: Array<number | string>) => {
   evidenceFileIds.value = ids
@@ -476,11 +451,7 @@ const handleEvidenceFilesLoaded = async (ids: Array<number | string>) => {
   }
 }
 const canDirectDownload = (businessFileId: number | string) =>
-  downloadAuthorizedFileIds.value.has(String(businessFileId))
-const isDownloadRequestPending = (businessFileId: number | string) =>
-  requestPendingFileIds.value.has(String(businessFileId))
-const isDownloadRequesting = (businessFileId: number | string) =>
-  requestingDownloadFileId.value === String(businessFileId)
+  canDownloadRegistrationFiles.value && downloadAuthorizedFileIds.value.has(String(businessFileId))
 const attachmentActionError = ref('')
 const viewportWidth = ref(typeof window === 'undefined' ? 1024 : window.innerWidth)
 const detailDescriptionColumns = computed(() => viewportWidth.value <= 720 ? 1 : 2)
@@ -593,22 +564,16 @@ const isExpiredRegistrationCertificateDownload = (businessFileId: number | strin
   isOldRegistrationCertificateDetail.value
   && expiredRegistrationCertificateFileIds.value.has(String(businessFileId))
 
-const resolveAttachmentDownloadError = (error: unknown) => {
-  const message = String((error as { message?: string })?.message || '').trim()
-  const messages: Record<string, string> = {
-    '注册证访问授权范围不合法':
-      '当前附件尚未获得下载授权，请先申请下载。',
-    '注册证访问授权已过期': '附件下载授权已过期，请重新申请。',
-    '注册证访问授权已撤销': '附件下载授权已撤销，请重新申请。',
-    '注册证下载授权已使用': '本次下载授权已使用，请重新申请。'
-  }
-  return messages[message] || resolveRegistrationCertificateUserMessage(
-    error,
-    '注册证附件下载失败，请确认下载授权后重试。'
-  )
-}
+const resolveAttachmentDownloadError = (error: unknown) => resolveRegistrationCertificateUserMessage(
+  error,
+  '注册证附件下载失败，请检查文件授权和文件状态后重试。'
+)
 
 const downloadAttachment = async (businessFileId: number | string) => {
+  if (!canDownloadRegistrationFiles.value) {
+    attachmentActionError.value = '当前账号没有注册证文件下载权限。'
+    return
+  }
   if (downloadingBusinessFileId.value) return
   attachmentActionError.value = ''
   downloadingBusinessFileId.value = String(businessFileId)
@@ -636,39 +601,6 @@ const downloadAttachment = async (businessFileId: number | string) => {
     attachmentActionError.value = resolveAttachmentDownloadError(error)
   } finally {
     downloadingBusinessFileId.value = ''
-  }
-}
-
-const openDownloadRequest = async (businessFileId: number | string) => {
-  attachmentActionError.value = ''
-  if (!detail.value?.certificateId) {
-    attachmentActionError.value = '缺少注册证主档 ID，无法提交下载申请。'
-    return
-  }
-  if (isDownloadRequestPending(businessFileId)) {
-    return
-  }
-  requestingDownloadFileId.value = String(businessFileId)
-  try {
-    await submitRegistrationCertificateAccessRequest(
-      {
-        certificateId: detail.value.certificateId,
-        requestType: 'DOWNLOAD_FILE',
-        purpose: '页面提交的注册证文件下载申请',
-        projectCodeId: detail.value.projectCodeId || undefined,
-        businessFileIds: [businessFileId]
-      },
-      `DCC-REG-CERT-ACCESS-SUBMIT-${generateUUID()}`
-    )
-    requestPendingFileIds.value = new Set([...requestPendingFileIds.value, String(businessFileId)])
-    message.success('已申请下载')
-  } catch (error) {
-    attachmentActionError.value = resolveRegistrationCertificateUserMessage(
-      error,
-      '注册证附件下载申请提交失败，请稍后重试。'
-    )
-  } finally {
-    requestingDownloadFileId.value = ''
   }
 }
 
@@ -725,9 +657,8 @@ const downloadableFiles = computed<DownloadableFileOption[]>(() => {
 
 const loadDownloadGrantStatuses = async (version: number) => {
   downloadAuthorizedFileIds.value = new Set()
-  requestPendingFileIds.value = new Set()
   const businessFileIds = [...new Set([...downloadableFiles.value.map((file) => file.businessFileId), ...evidenceFileIds.value])]
-  if (businessFileIds.length === 0) {
+  if (!canDownloadRegistrationFiles.value || businessFileIds.length === 0) {
     return
   }
   const statuses = await getRegistrationCertificateFileDownloadGrantStatuses(businessFileIds)
@@ -735,11 +666,6 @@ const loadDownloadGrantStatuses = async (version: number) => {
   downloadAuthorizedFileIds.value = new Set(
     statuses
       .filter((status) => status.canDownload)
-      .map((status) => String(status.businessFileId))
-  )
-  requestPendingFileIds.value = new Set(
-    statuses
-      .filter((status) => status.pendingRequestId)
       .map((status) => String(status.businessFileId))
   )
 }
@@ -773,7 +699,6 @@ const loadDetail = async () => {
   previewDialogVisible.value = false
   selectedPreviewSource.value = null
   downloadAuthorizedFileIds.value = new Set()
-  requestPendingFileIds.value = new Set()
   routeIdentityError.value = ''
   accessRequestCertificateId.value = ''
   if (route.path !== detailPagePath) return

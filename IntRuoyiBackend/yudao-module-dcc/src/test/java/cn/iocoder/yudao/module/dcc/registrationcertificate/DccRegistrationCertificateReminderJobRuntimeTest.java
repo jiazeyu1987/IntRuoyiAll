@@ -94,6 +94,22 @@ class DccRegistrationCertificateReminderJobRuntimeTest extends BaseDbUnitTest {
     @BeforeEach
     void resetMocks() {
         reset(tenantFrameworkService, companyScopeApi, notifyMessageSendApi, activationService);
+        when(companyScopeApi.getEnabledCompanyIdsForUser(any())).thenAnswer(invocation ->
+                new java.util.HashSet<>(jdbcTemplate.queryForList(
+                        "SELECT DISTINCT owner_company_id FROM dcc_registration_certificate", Long.class)));
+    }
+
+    @Test
+    void configuredRecipientOutsideCertificateCompanyGetsNoDelivery() {
+        insertActiveCertificate(1L, 3001L, 3301L, null, 530L, LocalDate.of(2026, 8, 26));
+        insertReminderConfig(1L, 7001L);
+        when(tenantFrameworkService.getTenantIds()).thenReturn(List.of(1L));
+        when(companyScopeApi.getEnabledCompanyIdsForUser(7001L)).thenReturn(java.util.Set.of(999L));
+        assertThrows(ServiceException.class, () -> job.execute(PARAM));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM dcc_registration_certificate_reminder_delivery WHERE recipient_user_id = 7001",
+                Integer.class));
+        org.mockito.Mockito.verifyNoInteractions(notifyMessageSendApi);
     }
 
     @Test
@@ -425,6 +441,11 @@ class DccRegistrationCertificateReminderJobRuntimeTest extends BaseDbUnitTest {
                    current_version_id, pending_version_id, current_snapshot_id, status, row_version)
                 VALUES (?, ?, ?, 601, DATE '2023-01-01', ?, ?, ?, 'ACTIVE', 1)
                 """, certificateId, tenantId, ownerCompanyId, versionId, pendingVersionId, versionId + 3000);
+        jdbcTemplate.update("""
+                INSERT INTO mdm_enterprise(id, name, type, status, tenant_id)
+                SELECT ?, '测试公司', 'OWNED_COMPANY', 'ENABLED', ?
+                WHERE NOT EXISTS (SELECT 1 FROM mdm_enterprise WHERE id = ?)
+                """, ownerCompanyId, tenantId, ownerCompanyId);
         insertVersion(tenantId, certificateId, versionId, "CURRENT", expiryDate, LocalDate.of(2023, 1, 2));
     }
 

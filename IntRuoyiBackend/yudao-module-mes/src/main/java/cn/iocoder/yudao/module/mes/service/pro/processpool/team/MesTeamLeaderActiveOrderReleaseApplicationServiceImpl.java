@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
+
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowIdempotency;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptMapper;
@@ -63,11 +66,18 @@ public class MesTeamLeaderActiveOrderReleaseApplicationServiceImpl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("RELEASE_APPLY_GENERATED")
     public MesTeamLeaderActiveOrderReleaseApplicationResult applyGenerated(
             Long leaderUserId, MesTeamLeaderActiveOrderReleaseApplyCommand command) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("leaderUserId", leaderUserId);
+        MesWorkflowDiagnostics.reference("activeOrderId", command == null ? null : command.getActiveOrderId());
+
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         String key = MesReleaseFlowIdempotency.requireKey(command == null ? null : command.getIdempotencyKey());
         command.setIdempotencyKey(key);
+        MesWorkflowDiagnostics.stage("CHECK_IDEMPOTENT_REPLAY");
         var existing = generationService.replayExisting(leaderUserId, command);
         if (existing != null && existing.getBatchExecutionId() != null) return existing;
         Long batchExecutionId = requirePersistedP2BatchExecutionId(leaderUserId, command);
@@ -75,6 +85,7 @@ public class MesTeamLeaderActiveOrderReleaseApplicationServiceImpl
             return bindExistingWithAudit(leaderUserId, command.getActiveOrderId(), existing, batchExecutionId, "applyGenerated");
         }
         Map<String, Object> affectedBefore = affectedStates.capture(batchExecutionId, null, null, null, true);
+        MesWorkflowDiagnostics.stage("GENERATE_RELEASE_APPLICATION");
         var generated = generationService.generate(leaderUserId, command);
         MesTeamLeaderActiveOrderReleaseApplicationResult bound = bindBatchExecution(generated, batchExecutionId);
         appendReleaseApplyGxpAudit(command.getActiveOrderId(), bound, null, "applyGenerated", affectedBefore);
@@ -129,8 +140,15 @@ public class MesTeamLeaderActiveOrderReleaseApplicationServiceImpl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("RELEASE_APPLY_CORRECTION")
     public MesTeamLeaderActiveOrderReleaseApplicationResult applyCorrection(Long leaderUserId,
             MesTeamLeaderActiveOrderReleaseApplyCommand command, Long rejectedApplicationId, Long batchExecutionId) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("leaderUserId", leaderUserId);
+        MesWorkflowDiagnostics.reference("activeOrderId", command == null ? null : command.getActiveOrderId());
+        MesWorkflowDiagnostics.reference("batchExecutionId", batchExecutionId);
+
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         Long formalBatchId = requirePersistedP2BatchExecutionId(leaderUserId, command);
         if (!Objects.equals(formalBatchId, batchExecutionId)) {
@@ -168,8 +186,14 @@ public class MesTeamLeaderActiveOrderReleaseApplicationServiceImpl
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("RELEASE_APPLY")
     public MesTeamLeaderActiveOrderReleaseApplicationResult apply(
             Long leaderUserId, MesTeamLeaderActiveOrderReleaseApplyCommand command) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("leaderUserId", leaderUserId);
+        MesWorkflowDiagnostics.reference("activeOrderId", command == null ? null : command.getActiveOrderId());
+
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         String releaseIdempotencyKey = MesReleaseFlowIdempotency.requireKey(
                 command == null ? null : command.getIdempotencyKey());
@@ -189,6 +213,7 @@ public class MesTeamLeaderActiveOrderReleaseApplicationServiceImpl
                 affectedStates.completionBatchId(completion.getCompletionReceiptId()), null, null, null, true);
         Long batchExecutionId = completionBatchExecutionService.openOrCreate(
                 leaderUserId, command.getActiveOrderId(), completion.getCompletionReceiptId(), releaseIdempotencyKey);
+        MesWorkflowDiagnostics.stage("GENERATE_RELEASE_APPLICATION");
         MesTeamLeaderActiveOrderReleaseApplicationResult generated = generationService.generate(leaderUserId, command);
         MesTeamLeaderActiveOrderReleaseApplicationResult bound = bindBatchExecution(generated, batchExecutionId);
         appendReleaseApplyGxpAudit(command.getActiveOrderId(), bound, null, "apply", affectedBefore);

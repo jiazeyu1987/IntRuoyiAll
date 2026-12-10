@@ -121,6 +121,12 @@ public class NotifyMessageServiceImpl implements NotifyMessageService {
     }
 
     @Override
+    public List<NotifyMessageDO> getUnreadCeEffectiveMessages(Long userId, Integer userType) {
+        return readProjections(notifyMessageMapper.selectUnreadCeEffectiveMessages(
+                TenantContextHolder.getRequiredTenantId(), userId, userType));
+    }
+
+    @Override
     public Long getUnreadNotifyMessageCount(Long userId, Integer userType) {
         return notifyMessageMapper.selectUnreadCountByUserIdAndUserType(userId, userType);
     }

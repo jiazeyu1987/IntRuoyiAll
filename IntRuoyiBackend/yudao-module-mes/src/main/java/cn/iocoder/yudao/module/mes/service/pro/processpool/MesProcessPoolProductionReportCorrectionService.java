@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool;
 
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
+
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
@@ -126,14 +129,28 @@ public class MesProcessPoolProductionReportCorrectionService {
     @Resource private cn.iocoder.yudao.module.signature.service.ElectronicSignatureVerifiedFactService verifiedSignatureFacts;
 
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PRODUCTION_CORRECT")
     public Long correct(MesProcessPoolProductionReportCorrectionCommand command) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("eventId", command == null ? null : command.getEventId());
+        MesWorkflowDiagnostics.reference("expectedRevisionId", command == null ? null : command.getExpectedRevisionId());
+
         return correctInternal(command, null);
     }
 
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PRODUCTION_RETURN_RESUBMIT")
     public MesFrontlineReturnCorrectionService.CorrectionResult correctOwnReturned(MesProcessPoolProductionReportCorrectionCommand command,
                                    Long activeOrderId, Long rejectedReviewId, Long expectedRevisionId) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("eventId", command == null ? null : command.getEventId());
+        MesWorkflowDiagnostics.reference("expectedRevisionId", command == null ? null : command.getExpectedRevisionId());
+        MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
+        MesWorkflowDiagnostics.reference("rejectedReviewId", rejectedReviewId);
+        MesWorkflowDiagnostics.reference("expectedRevisionId", expectedRevisionId);
+
         validateCommand(command);
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         var context = ownReturnService.requireOwnReturned(command.getEventId(), activeOrderId,
                 rejectedReviewId, expectedRevisionId, command.getActorUserId(), "PRODUCTION");
@@ -144,6 +161,7 @@ public class MesProcessPoolProductionReportCorrectionService {
     private Long correctInternal(MesProcessPoolProductionReportCorrectionCommand command,
                                  MesFrontlineReturnCorrectionService.ReturnContext ownReturn) {
         validateCommand(command);
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         MesProProcessPoolEventDO event = eventMapper.selectByIdForUpdate(command.getEventId());
         if (event == null) {

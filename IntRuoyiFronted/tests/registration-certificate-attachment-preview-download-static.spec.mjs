@@ -61,7 +61,6 @@ assert.match(
 for (const anchor of [
   'registration-certificate-detail-attachment-preview',
   'registration-certificate-detail-attachment-download',
-  'registration-certificate-detail-attachment-request-download',
   'registration-certificate-renewal-attachment-preview',
   'registration-certificate-renewal-attachment-download'
 ]) {
@@ -70,7 +69,7 @@ for (const anchor of [
 for (const label of ['在线查看', '下载']) {
   assert.match(detail, new RegExp(`>\\s*${label}\\s*<`), `detail must expose ${label}`)
 }
-assert.match(detail, /申请中[\s\S]*申请下载/, 'detail must expose request-download and pending labels')
+assert.doesNotMatch(detail, /申请下载/, 'detail must not offer downloads to nonmanagers through a request')
 assert.match(detail, /ProtectedPdfViewer/, 'detail must reuse the protected controlled-file viewer')
 assert.match(
   detail,
@@ -112,31 +111,8 @@ assert.equal(
   3,
   'registration, renewal, and change attachment areas must each expose one direct-download branch'
 )
-assert.equal(
-  (detail.match(/v-else\r?\n\s+v-hasPermi="\['dcc:registration-certificate:access-request:create'\]"/g) || []).length,
-  3,
-  'registration, renewal, and change attachment areas must each expose one request-download branch'
-)
-assert.doesNotMatch(
-  detail,
-  /const canDirectDownload = computed\(\(\) => checkRole\(\['dcc_registration_certificate_approver'\]\)\)/,
-  'detail must not rely only on a fixed role to decide whether an approved applicant can download'
-)
-assert.match(
-  detail,
-  /submitRegistrationCertificateAccessRequest\(\s*\{[\s\S]*requestType:\s*'DOWNLOAD_FILE'[\s\S]*businessFileIds:\s*\[businessFileId\]/,
-  'detail must submit a formal download request for files without a grant'
-)
-assert.doesNotMatch(
-  detail,
-  /const openDownloadRequest = async[\s\S]{0,800}mode:\s*'access-request'/,
-  'detail attachment request must not switch into access-request workflow mode'
-)
-assert.match(
-  detail,
-  /注册证访问授权范围不合法[\s\S]*当前附件尚未获得下载授权，请先申请下载/,
-  'missing download grant must render a business-readable Chinese message'
-)
+assert.doesNotMatch(detail, /openDownloadRequest|submitRegistrationCertificateAccessRequest/, 'attachments no longer offer download requests')
+assert.match(detail, /当前账号没有注册证文件下载权限/, 'unauthorized downloads must explain the manager requirement')
 assert.match(
   detail,
   /<Dialog[\s\S]*<ProtectedPdfViewer[\s\S]*:preview-source="selectedPreviewSource"/,
@@ -172,11 +148,7 @@ assert.match(
   /@GetMapping\("\/download-grants"\)[\s\S]*listDownloadGrants[\s\S]*accessPolicyService\.canDownloadFile/,
   'backend must expose a read-only current-user download authorization status endpoint'
 )
-assert.match(
-  accessPolicy,
-  /public boolean canDownloadFile[\s\S]*isExpired\(tenantId, version, at\) && !isRegistrationDepartment\(tenantId, actorId\)\) return false[\s\S]*requireDownloadGrant\(tenantId, actorId, businessFileId, at\)[\s\S]*consumptionMapper\.countSuccess\(tenantId, grant\.getId\(\), businessFileId\) == 0/,
-  'backend authorization status must enforce expired-file department restrictions, a valid grant, and no previous successful consumption'
-)
+assert.match(accessPolicy, /public boolean canUseManagerDownload[\s\S]*permissionApi\.hasAnyRoles\(actorId, APPROVER_ROLE_CODE\)[\s\S]*permissionApi\.hasAnyPermissions\(actorId, "dcc:registration-certificate:access-request:approve"\)/, 'download policy requires the actual manager role and permission')
 assert.match(
   actionPanel,
   /initial-access-request-type|initialAccessRequestType/,
@@ -202,7 +174,7 @@ assert.match(
 )
 assert.match(
   fileDelivery,
-  /public DccRegistrationCertificateFileDownloadResult download\([\s\S]*accessPolicyService\.assertDownloadAllowed\(tenantId, userId, businessFileId, now\)[\s\S]*accessPolicyService\.requireDownloadGrant\(tenantId, userId, businessFileId, now\)[\s\S]*buildFileName\(/,
-  'actual file delivery must enforce download authorization and a grant before returning file content'
+  /public DccRegistrationCertificateFileDownloadResult download\([\s\S]*accessPolicyService\.assertDownloadAllowed\(tenantId, userId, businessFileId, now\)[\s\S]*buildFileName\(/,
+  'actual file delivery must enforce manager download authorization before returning file content'
 )
 console.log('registration certificate attachment preview/download static contract passed')

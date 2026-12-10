@@ -17,15 +17,18 @@ class DccRegistrationCertificateFactsTest {
  }
  @Test void creationRejectsRemovedFieldsWithoutChangingChangeValidation() {
   var ce=base("CE");ce.setExpiryDate(LocalDate.of(2030,1,1));
-  assertDoesNotThrow(ce::validateCreation);
-  ce.setFirstObtainedDate(LocalDate.of(2025,1,1));assertThrows(ServiceException.class,ce::validateCreation);assertDoesNotThrow(ce::validate);ce.setFirstObtainedDate(null);
+  assertEquals("CE注册证必须填写批准日期",assertThrows(ServiceException.class,ce::validateCreation).getMessage());
+  ce.setApprovalDate(LocalDate.of(2027,1,1));
+  assertDoesNotThrow(ce::validateCreation);assertNull(ce.getFirstObtainedDate());assertEquals(ce.getApprovalDate(),ce.getEffectiveDate());
+  ce.setFirstObtainedDate(LocalDate.of(2025,1,1));assertDoesNotThrow(ce::validateCreation);assertEquals(LocalDate.of(2025,1,1),ce.getFirstObtainedDate());assertEquals(ce.getApprovalDate(),ce.getEffectiveDate());
+  ce.setFirstObtainedDate(ce.getApprovalDate().plusDays(1));assertThrows(ServiceException.class,ce::validateCreation);ce.setFirstObtainedDate(null);
   ce.setModelSpecifications(List.of("A"));assertThrows(ServiceException.class,ce::validateCreation);assertDoesNotThrow(ce::validate);ce.setModelSpecifications(null);
-  ce.setApprovalDate(LocalDate.of(2025,1,1));assertEquals("国内和CE新建注册证不支持批准日期字段",assertThrows(ServiceException.class,ce::validateCreation).getMessage());ce.setApprovalDate(null);
+  ce.setEffectiveDate(LocalDate.of(2028,1,1));assertEquals("CE生效日期必须等于批准日期",assertThrows(ServiceException.class,ce::validateCreation).getMessage());ce.setEffectiveDate(ce.getApprovalDate());
   ce.setChangeDescription("变更内容");assertThrows(ServiceException.class,ce::validateCreation);
   var domestic=base("DOMESTIC");domestic.setCertificateNo("CN-1");domestic.setFirstObtainedDate(LocalDate.of(2025,1,1));domestic.setEffectiveDate(LocalDate.of(2025,1,2));domestic.setExpiryDate(LocalDate.of(2030,1,1));
   domestic.setProjectCode("CUSTOMER-CN");assertDoesNotThrow(domestic::validateCreation);
   domestic.setApprovalDate(null);assertDoesNotThrow(domestic::validateCreation);assertDoesNotThrow(domestic::validate);
-  domestic.setApprovalDate(LocalDate.of(2025,1,1));assertEquals("国内和CE新建注册证不支持批准日期字段",assertThrows(ServiceException.class,domestic::validateCreation).getMessage());domestic.setApprovalDate(null);domestic.setChangeDescription("变更内容");assertThrows(ServiceException.class,domestic::validateCreation);assertDoesNotThrow(domestic::validate);
+  domestic.setApprovalDate(LocalDate.of(2025,1,1));assertEquals("国内新建注册证不支持批准日期字段",assertThrows(ServiceException.class,domestic::validateCreation).getMessage());domestic.setApprovalDate(null);domestic.setChangeDescription("变更内容");assertThrows(ServiceException.class,domestic::validateCreation);assertDoesNotThrow(domestic::validate);
   var fda=base("FDA");fda.setSubmissionType("PMA");fda.setCustomerHeld(false);fda.setApprovalLetterStatus("VALID");fda.setFactoryRegistrationStatus("ACTIVE");fda.setApprovalDate(LocalDate.of(2025,1,1));
   assertDoesNotThrow(fda::validateCreation);fda.setChangeDescription("变更内容");assertThrows(ServiceException.class,fda::validateCreation);assertDoesNotThrow(fda::validate);
  }

@@ -58,6 +58,12 @@ class MesProEdhrReverseTraceR2Test {
                     : new PageResult<>(List.of(anchor), 1L);
         });
         when(visibility.canViewBatch(any(), any())).thenReturn(true);
+        when(batches.selectScanWindow(any(), org.mockito.ArgumentMatchers.nullable(Long.class)))
+                .thenAnswer(invocation -> {
+                    Long beforeId = invocation.getArgument(1);
+                    return List.of(anchor, emptyCandidate).stream()
+                            .filter(batch -> beforeId == null || batch.getId() < beforeId).toList();
+                });
         for (var batch : List.of(anchor, emptyCandidate)) {
             var receipt = receipt(batch);
             receipts.put(batch.getId(), receipt);
@@ -376,11 +382,16 @@ class MesProEdhrReverseTraceR2Test {
                 || defect.equals("missingRouteId") || defect.equals("missingRouteVersion")
                 || defect.startsWith("snapshotMissing")
                 ? "SOURCE_MISSING" : "SOURCE_CONFLICT";
+        if (batchId == 9002L) {
+            assertTrue(catalog.getCategories().stream().allMatch(c -> "BLOCKED".equals(c.getStatus())));
+            assertTrue(catalog.getCategories().stream().allMatch(c -> reason.equals(c.getReasonCode())));
+            assertNull(catalog.getTotal());
+            assertTrue(catalog.getItems().isEmpty());
+        } else {
+            assertEquals(validCatalog.getCatalogVersion(), catalog.getCatalogVersion());
+            assertEquals(validCatalog.getTotal(), catalog.getTotal());
+        }
         assertAll(
-                () -> assertTrue(catalog.getCategories().stream().allMatch(c -> "BLOCKED".equals(c.getStatus()))),
-                () -> assertTrue(catalog.getCategories().stream().allMatch(c -> reason.equals(c.getReasonCode()))),
-                () -> assertNull(catalog.getTotal()),
-                () -> assertTrue(catalog.getItems().isEmpty()),
                 () -> assertEquals("BLOCKED", result.getQueryStatus()),
                 () -> assertEquals("BLOCKED", result.getCoverageStatus()),
                 () -> assertEquals(reason, result.getReasonCode()),

@@ -83,6 +83,8 @@ public interface NotifyMessageService {
      * @param size     数量
      * @return 站内信列表
      */
+    List<NotifyMessageDO> getUnreadCeEffectiveMessages(Long userId, Integer userType);
+
     List<NotifyMessageDO> getUnreadNotifyMessageList(Long userId, Integer userType, Integer size);
 
     /**

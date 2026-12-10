@@ -224,6 +224,7 @@ class DccRegistrationCertificateUploadServiceTest {
         if ("CE".equals(certificateType)) {
             var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(command.factsJson());
             facts.setCertificateType("CE");facts.setCertificateNo(null);facts.setFirstObtainedDate(null);facts.setEffectiveDate(null);
+            facts.setApprovalDate(LocalDate.of(2025, 1, 1));
             var rev = new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.CeCertificate();
             rev.setRevision("R04");rev.setCertificateNo("SIMULATION-CE-R04");facts.setCeCertificates(List.of(rev));
             command = new DccRegistrationCertificateUploadCommand(command.projectCodeId(),command.companyId(),command.productName(),
@@ -250,6 +251,7 @@ class DccRegistrationCertificateUploadServiceTest {
             assertEquals("SIMULATION-CE-R04", cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts
                     .parse(draft.getValue().factsJson()).getCertificateNo());
             assertNull(draft.getValue().firstObtainedDate());
+            assertEquals(LocalDate.of(2025, 1, 1), draft.getValue().effectiveDate());
         }
         assertEquals(501L, draft.getValue().ownerCompanyId());
         assertEquals("STATED".equals(productSource)?"证载产品名称":"MULTI".equals(productSource)?"一次性使用无菌导管、产品乙":"一次性使用无菌导管", draft.getValue().productName());
@@ -281,7 +283,7 @@ class DccRegistrationCertificateUploadServiceTest {
                 facts.toJson(), List.of(), List.of(), null, List.of(), null);
         var error = assertThrows(ServiceException.class, () -> uploadService.submitUploadForApproval(
                 TENANT_ID, ACTOR_ID, "unsupported-approval-date", "unsupported-approval-trace", unsupported));
-        assertEquals("国内和CE新建注册证不支持批准日期字段", error.getMessage());
+        assertEquals("国内新建注册证不支持批准日期字段", error.getMessage());
         verify(commandService, never()).createDraft(any(), any(), any(), any(), any());
         verify(requestMapper, never()).insert(any(DccRegistrationCertificateAccessRequestDO.class));
     }
@@ -335,6 +337,18 @@ class DccRegistrationCertificateUploadServiceTest {
         assertEquals("一次性使用无菌导管", detail.get("productName"));
         assertEquals("上海七木医疗器械有限公司", detail.get("ownerCompanyName"));
         verify(projectCodeService, never()).getProjectCode(any(), any());
+        when(requestMapper.selectByTenantAndRequestKey(TENANT_ID, "UPLOAD-KEY-NO-PROJECT")).thenReturn(request.getValue());
+        when(requestFileMapper.selectByRequestId(TENANT_ID, 9402L)).thenReturn(List.of(
+                DccRegistrationCertificateAccessRequestFileDO.builder().fileKind("REGISTRATION_CERTIFICATE").businessFileId(9302L).build()));
+        for (String status : List.of("SUBMITTED", "APPROVED", "REJECTED")) {
+            request.getValue().setStatus(status);
+            assertEquals(result, uploadService.submitUploadForApproval(TENANT_ID, ACTOR_ID,
+                    "UPLOAD-KEY-NO-PROJECT", "TRACE-RETRY", uploadCommand(null, "一次性使用无菌导管", false, true, List.of())));
+        }
+        request.getValue().setRequesterUserId(999L);
+        ServiceException denied = assertThrows(ServiceException.class, () -> uploadService.submitUploadForApproval(
+                TENANT_ID, ACTOR_ID, "UPLOAD-KEY-NO-PROJECT", "TRACE-OTHER-ACTOR", uploadCommand(null, "一次性使用无菌导管", false, true, List.of())));
+        assertEquals(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT.getCode(), denied.getCode());
     }
 
     @Test
@@ -420,7 +434,7 @@ class DccRegistrationCertificateUploadServiceTest {
     }
 
     @Test
-    void listEntrustedEnterprisesReturnsTenantScopedCandidates() {
+    void listEntrustedEnterprisesIncludesOwnedAndEntrustedCandidates() {
         MdmEnterpriseRespDTO candidate = MdmEnterpriseRespDTO.builder()
                 .id(301L)
                 .tenantId(TENANT_ID)
@@ -430,14 +444,45 @@ class DccRegistrationCertificateUploadServiceTest {
                 .status("ENABLE")
                 .revision(1)
                 .build();
-        when(enterpriseApi.listEnabledEnterprises(Set.of(MdmEnterpriseTypeEnum.ENTRUSTED_PARTY.getType()),
-                "上海受托", 20)).thenReturn(List.of(candidate));
+        MdmEnterpriseRespDTO ownedCandidate = MdmEnterpriseRespDTO.builder()
+                .id(302L)
+                .tenantId(TENANT_ID)
+                .enterpriseCode("OWNED-302")
+                .name("上海受托自有子公司")
+                .type(MdmEnterpriseTypeEnum.OWNED_COMPANY.getType())
+                .status("ENABLE")
+                .revision(1)
+                .build();
+        when(enterpriseApi.listEnabledEnterprises(Set.of(MdmEnterpriseTypeEnum.OWNED_COMPANY.getType(),
+                        MdmEnterpriseTypeEnum.ENTRUSTED_PARTY.getType()),
+                "上海受托", 20)).thenReturn(List.of(candidate, ownedCandidate));
 
         List<MdmEnterpriseRespDTO> result = uploadService.listEntrustedEnterprises(TENANT_ID, " 上海受托 ");
 
-        assertEquals(1, result.size());
+        assertEquals(2, result.size());
         assertEquals(301L, result.get(0).getId());
         assertEquals("受托企业：上海受托制造有限公司", result.get(0).getName());
+        assertEquals(302L, result.get(1).getId());
+        assertEquals(MdmEnterpriseTypeEnum.OWNED_COMPANY.getType(), result.get(1).getType());
+    }
+
+    @Test
+    void listEntrustedEnterprisesRejectsCandidatesFromAnotherTenant() {
+        MdmEnterpriseRespDTO candidate = MdmEnterpriseRespDTO.builder()
+                .id(302L)
+                .tenantId(TENANT_ID + 1)
+                .name("其他租户自有公司")
+                .type(MdmEnterpriseTypeEnum.OWNED_COMPANY.getType())
+                .status("ENABLE")
+                .build();
+        when(enterpriseApi.listEnabledEnterprises(Set.of(MdmEnterpriseTypeEnum.OWNED_COMPANY.getType(),
+                        MdmEnterpriseTypeEnum.ENTRUSTED_PARTY.getType()), "其他", 20))
+                .thenReturn(List.of(candidate));
+
+        ServiceException exception = assertThrows(ServiceException.class,
+                () -> uploadService.listEntrustedEnterprises(TENANT_ID, "其他"));
+
+        assertEquals(REGISTRATION_CERTIFICATE_PRODUCTION_RELATION_INVALID.getCode(), exception.getCode());
     }
 
     @Test

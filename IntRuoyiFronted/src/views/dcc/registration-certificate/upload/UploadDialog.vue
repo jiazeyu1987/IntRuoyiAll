@@ -41,9 +41,11 @@
         </section>
         <section class="certificate-section">
           <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>上传材料</h2></div></div>
-          <div class="upload-material-grid" :class="{ 'is-fda': facts.certificateType === 'FDA' }">
+          <div :key="facts.certificateType" class="upload-material-grid" :class="{ 'is-fda': facts.certificateType === 'FDA' }">
             <UploadMaterialSlot v-model="files" prototype @update:model-value="error=''" :title="facts.certificateType === 'FDA' ? '批准信函' : '注册证文件'" required hint="选择文件" :error-message="primaryMaterialError"/>
             <UploadMaterialSlot v-if="facts.certificateType === 'FDA'" v-model="descriptions" prototype @update:model-value="error=''" title="产品描述文件" required hint="选择规格型号等产品描述材料" notice="必须上传批准后的产品描述文件，链接不能替代文件。" :error-message="descriptionMaterialError"/>
+            <UploadMaterialSlot v-if="facts.certificateType==='CE'" v-model="ceContracts" prototype title="CE支持合同" hint="批准后生效"/>
+            <UploadMaterialSlot v-if="facts.certificateType==='CE'" v-model="ceQuotations" prototype title="CE支持报价" hint="批准后生效"/>
             <UploadMaterialSlot v-model="attachments" prototype title="证件附件" hint="选择多个附件"/>
           </div>
           <div v-if="retainedFiles.length" class="field-wrap certificate-retained-files"><label>原申请文件</label><div v-for="file in retainedFiles" :key="file.id"><el-checkbox v-model="file.retained">{{file.originalName}}（{{file.fileKind}}）</el-checkbox></div><small>勾选保留原文件；替换注册证时上传新文件即可。</small></div>
@@ -67,7 +69,8 @@ import { computed, nextTick, ref, watch } from 'vue'
 import type { UploadUserFile } from 'element-plus'
 import { getMyRegistrationCertificateUpload, getUploadEntrustedEnterprises, getUploadOwnerCompanies, getUploadProjectCodes, submitRegistrationCertificateUpload,
  type DccRegistrationCertificateUploadCompanyRespVO, type DccRegistrationCertificateUploadEntrustedEnterpriseRespVO, type DccRegistrationCertificateUploadProjectCodeRespVO } from '@/api/dcc/registrationCertificate'
-import { generateUUID } from '@/utils'
+import { createSubmissionKey } from '../shared/submissionKey'
+const submissionKey = createSubmissionKey('DCC-REG-CERT-UPLOAD')
 import CreationFactsFields from './CreationFactsFields.vue'
 import UploadMaterialSlot from '../shared/UploadMaterialSlot.vue'
 import { emptyFacts, validateCreationFacts, requiredFactFieldsFor, requiresKpNumber } from '../shared/facts'
@@ -87,6 +90,7 @@ const entrustedProduction=ref<boolean>(),selfProduction=ref<boolean>(),entrusted
 const companies=ref<DccRegistrationCertificateUploadCompanyRespVO[]>([]),projects=ref<DccRegistrationCertificateUploadProjectCodeRespVO[]>([]),enterprises=ref<DccRegistrationCertificateUploadEntrustedEnterpriseRespVO[]>([])
 const companyLoading=ref(false), projectLoading=ref(false),saving=ref(false),error=ref('')
 const hydrating=ref(false), prefillError=ref('')
+const ceContracts=ref<UploadUserFile[]>([]),ceQuotations=ref<UploadUserFile[]>([])
 const files=ref<UploadUserFile[]>([]),attachments=ref<UploadUserFile[]>([]),descriptions=ref<UploadUserFile[]>([])
 const materialValidationAttempted=ref(false)
 const primaryMaterialError=computed(()=>materialValidationAttempted.value&&!files.value.length&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='REGISTRATION_CERTIFICATE')?(facts.value.certificateType==='FDA'?'请上传 FDA 批准信函':'请上传正式注册证文件'):'')
@@ -124,7 +128,7 @@ const searchProjectCodes=async(keyword='')=>{
 }
 const searchEnterprises=async(keyword='')=>{enterprises.value=await getUploadEntrustedEnterprises({keyword})}
 const onProductionChange=async()=>{if(!entrustedProduction.value) entrustedEnterpriseIds.value=[];else await searchEnterprises()}
-const resetForm=()=>{++projectSearchVersion;projects.value=[];projectLoading.value=false;materialValidationAttempted.value=false;retainedFiles.value=[];facts.value=emptyFacts();productName.value='';companyId.value=undefined;projectCodeIds.value=[];entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];attachments.value=[];descriptions.value=[];error.value=''}
+const resetForm=()=>{submissionKey.clear();++projectSearchVersion;projects.value=[];projectLoading.value=false;materialValidationAttempted.value=false;retainedFiles.value=[];facts.value=emptyFacts();productName.value='';companyId.value=undefined;projectCodeIds.value=[];entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];attachments.value=[];descriptions.value=[];ceContracts.value=[];ceQuotations.value=[];error.value=''}
 const appendFiles=(payload:FormData,key:string,list:UploadUserFile[])=>{for(const file of list){if(!file.raw)throw new Error('上传文件内容丢失，请重新选择');payload.append(key,file.raw)}}
 const submit=async()=>{
  if(saving.value)return
@@ -147,8 +151,9 @@ const submit=async()=>{
   for(const field of ['certificateNo','firstObtainedDate','effectiveDate','expiryDate','remark'])if(facts.value[field])payload.append(field,facts.value[field])
   payload.append('entrustedProduction',String(facts.value.certificateType==='FDA'?false:entrustedProduction.value));payload.append('selfProduction',String(facts.value.certificateType==='FDA'?false:selfProduction.value))
   if(facts.value.certificateType!=='FDA')entrustedEnterpriseIds.value.forEach(id=>payload.append('entrustedEnterpriseIds',String(id)))
+  if(facts.value.certificateType==='CE'){appendFiles(payload,'ceContracts',ceContracts.value);appendFiles(payload,'ceQuotations',ceQuotations.value)}
   appendFiles(payload,'file',files.value.slice(0,1));appendFiles(payload,'additionalPrimaryFiles',files.value.slice(1));appendFiles(payload,'attachments',attachments.value);if(facts.value.certificateType==='FDA')appendFiles(payload,'productDescriptionFiles',descriptions.value)
-  saving.value=true;await submitRegistrationCertificateUpload(payload,`DCC-REG-CERT-UPLOAD-${generateUUID()}`);message.success('已提交审批');submitted=true;dialogVisible.value=false
+  saving.value=true;await submitRegistrationCertificateUpload(payload,submissionKey.get());submissionKey.clear();message.success('已提交审批');submitted=true;dialogVisible.value=false
  }catch(e){error.value=e instanceof Error?e.message:String(e);message.error(error.value)}finally{saving.value=false}
 }
 watch(()=>facts.value.certificateType,(type,previous)=>{
@@ -157,14 +162,14 @@ watch(()=>facts.value.certificateType,(type,previous)=>{
  const old=facts.value
  facts.value={certificateType:type,ownProduct:old.ownProduct,classification:old.classification,certificateHolder:old.certificateHolder,registrationLink:old.registrationLink,remark:old.remark,...(type==='FDA'?{}:{certificateStatus:'VALID'}),...(type==='CE'?{ceCertificates:[]}:{})}
  projectCodeIds.value=[];productName.value=''
- entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];descriptions.value=[]
+ entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];attachments.value=[];descriptions.value=[];ceContracts.value=[];ceQuotations.value=[]
 })
 
 watch(()=>props.modelValue,async visible=>{if(!visible)return;resetForm();prefillError.value='';hydrating.value=true;try{await searchOwnerCompanies();if(props.taskProject){facts.value.ownProduct=true;projectCodeIds.value=[String(props.taskProject.id)];projects.value=[props.taskProject]}else await searchProjectCodes();if(props.requestId){
  const result=await getMyRegistrationCertificateUpload(props.requestId);let frozen;try{frozen=JSON.parse(result.request.detailJson)}catch(cause){console.error('注册证重提内容解析失败',{errorType:cause instanceof Error?cause.name:typeof cause});throw new Error('原申请内容格式有误，无法重提，请联系管理员核对。')}const draft=frozen.draft
  if(!draft||!frozen.factsJson)throw new Error('该申请未保留完整提交内容，不能自动回填，请联系注册部核对')
  try{facts.value=JSON.parse(frozen.factsJson)}catch(cause){console.error('注册证重提事实解析失败',{errorType:cause instanceof Error?cause.name:typeof cause});throw new Error('原申请注册证信息格式有误，无法重提，请联系管理员核对。')};
- if(facts.value.certificateType!=='FDA')delete facts.value.approvalDate
+ if(facts.value.certificateType==='DOMESTIC')delete facts.value.approvalDate
  productName.value=draft.productName;companyId.value=draft.ownerCompanyId;projectCodeIds.value=[...new Set([...(facts.value.projectCodeIds??[]),...(facts.value.projectProducts??[]).map(p=>p.projectCodeId)].map(String))]
  if(projectCodeIds.value.length){
   const selected=await getUploadProjectCodes({ids:projectCodeIds.value,sourceRequestId:props.requestId})

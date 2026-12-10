@@ -7,8 +7,8 @@ const { ref } = require('vue')
 const { parse, compileScript } = require('vue/compiler-sfc')
 const source = fs.readFileSync('src/views/dcc/registration-certificate/supporting-document/SupportingDocumentPanel.vue', 'utf8')
 const script = compileScript(parse(source).descriptor, { id: 'supporting-upload' }).content
-function setup(upload) {
-  const state = { loading: ref(false), file: ref(new File(['evidence'], 'receipt.pdf')), input: ref({ value: 'receipt.pdf' }), documentType: ref('RENEWAL_ACCEPTANCE_RECEIPT') }
+function setup(upload, allowed = true) {
+  const state = { canUploadMaterials: ref(allowed), loading: ref(false), file: ref(new File(['evidence'], 'receipt.pdf')), input: ref({ value: 'receipt.pdf' }), documentType: ref('RENEWAL_ACCEPTANCE_RECEIPT') }
   const events = [], errors = []
   const submit = new Function(...Object.keys(state), 'props', 'uploadSupportingDocument', 'createSecureUuid', 'message', 'emit', 'FormData',
     ts.transpileModule(script.slice(script.indexOf('const submit ='), script.indexOf('const __returned__')), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText + '\nreturn submit')(
@@ -45,14 +45,24 @@ test('empty files and repeated clicks cannot send another upload', async () => {
   state.file.value = new File(['evidence'], 'receipt.pdf')
   await state.submit()
 })
-test('only domestic certificates show supporting materials and their light warning', () => {
+test('domestic and CE certificates show supporting materials', () => {
   const condition = source.match(/<el-alert v-if="([^"]+)"/)[1]
   const shown = new Function('visualState', `return ${condition}`)
   assert.equal(shown('T_8'), true)
   for (const state of ['T_2', 'CE_T_12', 'CE_T_3', 'CLEARED', 'NONE']) assert.equal(shown(state), false)
   const cardCondition = source.match(/<el-card v-if="([^"]+)"/)[1]
-  const cardShown = new Function('certificateType', `return ${cardCondition}`)
-  assert.equal(cardShown('DOMESTIC'), true)
-  for (const type of ['CE', 'FDA']) assert.equal(cardShown(type), false)
-  assert.doesNotMatch(source, /CE_RENEWAL_|合同|报价单/)
+  const cardShown = new Function('certificateType', 'canUploadMaterials', `return ${cardCondition}`)
+  assert.equal(cardShown('DOMESTIC', true), true)
+  assert.equal(cardShown('DOMESTIC', false), false)
+  assert.equal(cardShown('CE', true), true)
+  assert.equal(cardShown('FDA', true), false)
+  assert.match(source, /CE_RENEWAL_CONTRACT/)
+  assert.match(source, /CE_RENEWAL_QUOTATION/)
+})
+
+test('a viewer cannot submit a supporting upload even with a previously selected file', async () => {
+  const state = setup(async () => assert.fail('viewer must not upload'), false)
+  await state.submit()
+  assert.deepEqual(state.events, [])
+  assert.equal(state.loading.value, false)
 })

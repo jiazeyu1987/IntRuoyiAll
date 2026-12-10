@@ -40,6 +40,28 @@ class DccRegistrationCertificateAccessRequestControllerTest {
             "dcc:registration-certificate:access-request:approve";
 
     @Test
+    void ordinaryEmployeeCanSubmitDownloadRequestForApproval() {
+        var requests = mock(DccRegistrationCertificateAccessRequestService.class);
+        var approvals = mock(DccRegistrationCertificateApprovalService.class);
+        var controller = new DccRegistrationCertificateAccessRequestController(requests, approvals);
+        var req = new cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.accessrequest.vo.DccRegistrationCertificateAccessRequestSubmitReqVO();
+        req.setRequestType("DOWNLOAD_FILE");
+        req.setCertificateId(33L);
+        req.setBusinessFileIds(List.of(44L));
+        when(requests.submit(org.mockito.ArgumentMatchers.eq(11L), org.mockito.ArgumentMatchers.eq(22L),
+                org.mockito.ArgumentMatchers.eq("employee-download"), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new cn.iocoder.yudao.module.dcc.registrationcertificate.service.accessrequest.DccRegistrationCertificateAccessRequestResult(55L, 33L, 66L, "REQUESTED", List.of(44L)));
+        TenantContextHolder.setTenantId(11L);
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(22L);
+            assertEquals(55L, controller.submit("employee-download", req).getData());
+            verify(approvals).startNativeApproval(org.mockito.ArgumentMatchers.eq(11L), org.mockito.ArgumentMatchers.eq(22L), org.mockito.ArgumentMatchers.any());
+        } finally {
+            TenantContextHolder.clear();
+        }
+    }
+
+    @Test
     void accessRequestController_exposesFrozenStatusWithdrawAndGrantRevokeRoutes() {
         Class<?> controller = controllerType();
         RequestMapping root = controller.getAnnotation(RequestMapping.class);

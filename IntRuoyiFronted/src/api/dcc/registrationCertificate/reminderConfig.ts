@@ -22,6 +22,7 @@ export interface RegistrationCertificateThresholdRecipientUserIds {
 }
 
 export interface DccRegistrationCertificateReminderConfigUpdateReqVO {
+  ownerCompanyId: number | string
   enabled: boolean
   dailyRunTime: string
   thresholdRecipientUserIds: RegistrationCertificateThresholdRecipientUserIds
@@ -33,6 +34,21 @@ const REMINDER_CONFIG_URL = '/dcc/registration-certificates/reminder-config'
 export const getRegistrationCertificateReminderConfig = async () => {
   return await request.get<DccRegistrationCertificateReminderConfigRespVO>({
     url: REMINDER_CONFIG_URL
+  })
+}
+
+export const getRegistrationCertificateReminderCompanies = async () => {
+  return await request.get<Array<{ id: number | string; name: string }>>({
+    url: `${REMINDER_CONFIG_URL}/companies`
+  })
+}
+
+export const getRegistrationCertificateCompanyReminderConfig = async (
+  ownerCompanyId: number | string
+) => {
+  return await request.get<DccRegistrationCertificateReminderConfigRespVO>({
+    url: `${REMINDER_CONFIG_URL}/company`,
+    params: { ownerCompanyId }
   })
 }
 

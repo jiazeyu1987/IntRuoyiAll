@@ -22,7 +22,28 @@ public record DccRegistrationCertificateUploadCommand(
         String factsJson,
         List<MultipartFile> attachments,
         List<MultipartFile> productDescriptionFiles,
+        Long sourceRequestId, List<Long> retainedFileIds, Long handlingTaskId, List<MultipartFile> additionalPrimaryFiles, List<MultipartFile> ceContracts, List<MultipartFile> ceQuotations) {
+
+    public DccRegistrationCertificateUploadCommand(
+        Long projectCodeId,
+        Long companyId,
+        String productName,
+        String certificateNo,
+        LocalDate firstObtainedDate,
+        LocalDate effectiveDate,
+        LocalDate expiryDate,
+        String classification,
+        Boolean entrustedProduction,
+        Boolean selfProduction,
+        List<Long> entrustedEnterpriseIds,
+        String remark,
+        MultipartFile file,
+        String factsJson,
+        List<MultipartFile> attachments,
+        List<MultipartFile> productDescriptionFiles,
         Long sourceRequestId, List<Long> retainedFileIds, Long handlingTaskId, List<MultipartFile> additionalPrimaryFiles) {
+        this(projectCodeId, companyId, productName, certificateNo, firstObtainedDate, effectiveDate, expiryDate, classification, entrustedProduction, selfProduction, entrustedEnterpriseIds, remark, file, factsJson, attachments, productDescriptionFiles, sourceRequestId, retainedFileIds, handlingTaskId, additionalPrimaryFiles, List.of(), List.of());
+    }
 
     public DccRegistrationCertificateUploadCommand(
         Long projectCodeId,

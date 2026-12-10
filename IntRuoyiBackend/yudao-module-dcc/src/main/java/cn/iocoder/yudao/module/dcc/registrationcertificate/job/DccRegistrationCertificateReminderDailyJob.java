@@ -40,6 +40,9 @@ public class DccRegistrationCertificateReminderDailyJob implements JobHandler {
 
 
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mdm.api.companyscope.MdmCompanyScopeApi companyScopeApi;
+
     private static final String DELIVERY_CREATOR = "registration-certificate-reminder-job";
     private static final int MANUAL_BUSINESS_RUN_HOUR = 9;
 
@@ -286,10 +289,13 @@ public class DccRegistrationCertificateReminderDailyJob implements JobHandler {
                 rs.getString("threshold_level")), tenantId, runId);
         int created = 0;
         for (OccurrenceRow occurrence : occurrences) {
-            List<DccRegistrationCertificateRecipient> recipients = configService.getRecipientUserIds(
-                    config, occurrence.thresholdLevel()).stream()
+            List<DccRegistrationCertificateRecipient> recipients = configService.getCompanyRecipientUserIds(
+                    config, occurrence.ownerCompanyId(), occurrence.thresholdLevel()).stream()
                     .map(userId -> new DccRegistrationCertificateRecipient(userId, occurrence.ownerCompanyId()))
                     .toList();
+            if (recipients.isEmpty()) {
+                throw new ServiceException(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_REMINDER_RECIPIENT_REQUIRED);
+            }
             for (DccRegistrationCertificateRecipient recipient : recipients) {
                 if (insertDeliveryIfAbsent(tenantId, occurrence.id(), recipient)) {
                     created++;

@@ -1,7 +1,7 @@
 <template>
   <ContentWrap>
     <ActiveOrderDetailLayout v-if="detailVisible" data-pqc-production-release-order-detail>
-      <el-button data-pqc-production-release-detail-back @click="detailVisible = false">
+      <el-button data-pqc-production-release-detail-back @click="handleDetailBack">
         返回
       </el-button>
       <el-descriptions v-if="rejectedDecision" title="生产放行驳回回执" :column="1" border data-pqc-production-release-rejection-receipt>
@@ -43,6 +43,7 @@
         @pagination="getList()"
         server-filter
         :server-filter-query="() => getList()"
+        :server-filter-reset="() => { queryParams.workOrderCode = ''; queryParams.batchCode = '' }"
         :columns="listFilterColumns0"
         :show-column-settings="false"
         :column-filter-definitions="[...listColumnFilterDefinitions0, ...allColumnDisplayFilters0]"
@@ -399,6 +400,7 @@ const getList = async (
 
 type PqcReleaseRouteContext = { applicationId: string; pqcReleaseWorkTaskId: string }
 let pqcReleaseRouteGeneration = 0
+let listReturnState: { session: string; query: typeof queryParams; view: typeof activeView.value } | undefined
 
 const readPqcReleaseRouteContext = (): PqcReleaseRouteContext | undefined => {
   const mode = route.query.releaseMode
@@ -549,6 +551,13 @@ const openPqcReleaseFromRoute = async () => {
   queryParams.pageNo = 1
   try {
     const context = readPqcReleaseRouteContext()
+    if (!context && listReturnState) {
+      if (listReturnState.session === approvalInvalidation.syncSession().key) {
+        Object.assign(queryParams, listReturnState.query)
+        activeView.value = listReturnState.view
+      }
+      listReturnState = undefined
+    }
     if (context) {
       if (!userStore.permissions.has('mes:pro-production-release:query') && !userStore.permissions.has('*:*:*')) {
         throw new Error('当前账号没有生产放行查询权限。')
@@ -608,6 +617,25 @@ watch(
   { flush: 'sync' }
 )
 
+const handleDetailBack = async () => {
+  const query = { ...route.query }
+  const hasSelection = ['applicationId', 'workTaskId', 'releaseMode'].some(key => key in query)
+  delete query.applicationId
+  delete query.workTaskId
+  delete query.releaseMode
+  if (hasSelection) {
+    try {
+      // The route watcher invalidates outstanding detail requests and reloads the list.
+      const failure = await router.replace({ query })
+      if (failure) message.error('返回列表未完成，请重试。')
+    } catch (error) {
+      message.error(resolveErrorMessage(error, '返回列表失败。'))
+    }
+    return
+  }
+  clearOrderDetail()
+  await openPqcReleaseFromRoute()
+}
 const handleTabChange = () => {
   queryParams.pageNo = 1
   getList()
@@ -698,6 +726,9 @@ const navigatePqcReleaseSelection = (row: MesPqcProductionReleasePageItemRespVO,
     String(route.query.workTaskId) === String(row.pqcReleaseWorkTaskId) &&
     (route.query.releaseMode === 'detail' ? 'detail' : 'approval') === mode
   if (sameSelection && !selectionNavigationPending) return false
+  if (!route.query.applicationId && !route.query.workTaskId && !selectionNavigationPending) {
+    listReturnState = { session: approvalInvalidation.syncSession().key, query: { ...queryParams }, view: activeView.value }
+  }
   const generation = ++selectionNavigationGeneration
   const origin = JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath])
   const current = () => generation === selectionNavigationGeneration && origin === JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath])

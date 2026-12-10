@@ -50,12 +50,14 @@ class MesProEdhrReverseTraceR5Test {
     private List<MesProEdhrReverseTraceSourceAdapter> adapters;
     private MesProEdhrReverseTraceServiceImpl service;
     private String anchorVersion;
+    private String targetVersion;
 
     @BeforeEach
     void setUp() {
         TenantContextHolder.setTenantId(1L);
         candidates = List.of(target);
         anchorVersion = "anchor-source-v1";
+        targetVersion = "fixture-v1-100";
         stubChain(anchor);
         stubChain(target);
         when(batches.selectPage(any(EdhrBatchExecutionPageReqVO.class))).thenAnswer(invocation -> {
@@ -66,6 +68,13 @@ class MesProEdhrReverseTraceR5Test {
                     : new PageResult<>(List.of(anchor), 1L);
         });
         when(visibility.canViewBatch(any(), any())).thenReturn(true);
+        when(batches.selectScanWindow(any(), org.mockito.ArgumentMatchers.nullable(Long.class)))
+                .thenAnswer(invocation -> {
+                    Long beforeId = invocation.getArgument(1);
+                    return candidates.stream().filter(batch -> beforeId == null || batch.getId() < beforeId)
+                            .sorted(java.util.Comparator.comparing(MesProEdhrBatchExecutionDO::getId).reversed())
+                            .limit(128).toList();
+                });
         adapters = Arrays.stream(Category.values()).map(category -> {
             MesProEdhrReverseTraceSourceAdapter adapter = spy(new MesProEdhrReverseTraceTestFixtureAdapter(category));
             doAnswer(invocation -> {
@@ -73,7 +82,8 @@ class MesProEdhrReverseTraceR5Test {
                 var batch = invocation.getArgument(0, MesProEdhrBatchExecutionDO.class);
                 return new MesProEdhrReverseTraceSourceAdapter.CatalogResult(
                         batch.getId().equals(anchor.getId()) && category == Category.FIELD
-                                ? anchorVersion : original.sourceVersion(),
+                                ? anchorVersion : batch.getId().equals(target.getId()) && category == Category.FIELD
+                                ? targetVersion : original.sourceVersion(),
                         original.sourceIdentity(), original.status(), original.reasonCode(), original.reason(), original.items());
             }).when(adapter).readCatalog(any());
             return adapter;
@@ -85,6 +95,41 @@ class MesProEdhrReverseTraceR5Test {
     @AfterEach
     void clearTenant() {
         TenantContextHolder.clear();
+    }
+
+    @Test
+    void openingSearchCatalogReadsOnlyAnchorEvenWhenHistoricalCandidateScanIsUnavailable() {
+        when(batches.selectPage(any(EdhrBatchExecutionPageReqVO.class))).thenAnswer(invocation -> {
+            EdhrBatchExecutionPageReqVO request = invocation.getArgument(0);
+            assertEquals(List.of(anchor.getId()), request.getBatchExecutionIds(),
+                    "Opening conditions must not count or scan historical candidates");
+            return new PageResult<>(List.of(anchor), 1L);
+        });
+        var catalog = service.getSearchCatalog(new CatalogRequest().setAnchorBatchExecutionId("200"));
+        assertEquals(6, catalog.getCategories().size());
+        assertEquals(6L, catalog.getTotal());
+        assertNotNull(catalog.getCatalogVersion());
+        verify(batches, never()).selectScanWindow(any(), any());
+        verify(visibility).requireVisibleBatch(anchor, null);
+        for (var adapter : adapters) verify(adapter, never()).readCatalog(target);
+        verify(origins, never()).selectListByBatchExecutionId(target.getId());
+    }
+
+    @Test
+    void candidateMutationKeepsAnchorConditionsButInvalidatesPreviouslyMatchedEvidence() {
+        var catalog = service.getSearchCatalog(new CatalogRequest().setAnchorBatchExecutionId("200"));
+        var query = queryRequest(catalog.getCatalogVersion());
+        var result = service.query(query);
+        assertEquals("MATCHED", result.getQueryStatus());
+        var evidence = evidenceRequest(query, result.getQueryHash());
+        assertEquals("MATCHED", service.evidence(evidence).getEvidenceStatus());
+        targetVersion = "target-source-v2";
+        assertEquals(catalog.getCatalogVersion(), service.getSearchCatalog(
+                new CatalogRequest().setAnchorBatchExecutionId("200")).getCatalogVersion());
+        var stale = service.evidence(evidence);
+        assertEquals("BLOCKED", stale.getEvidenceStatus());
+        assertEquals("RESULT_STALE", stale.getReasonCode());
+        assertTrue(stale.getItems().isEmpty());
     }
 
     @ParameterizedTest
@@ -224,7 +269,7 @@ class MesProEdhrReverseTraceR5Test {
         when(batches.selectPage(any(EdhrBatchExecutionPageReqVO.class))).thenAnswer(invocation -> {
             EdhrBatchExecutionPageReqVO request = invocation.getArgument(0);
             if (request.getBatchExecutionIds() != null) return new PageResult<>(List.of(anchor), 1L);
-            assertEquals(100, request.getPageSize());
+            assertEquals(1, request.getPageSize(), "Candidate count uses a single row before keyset scanning");
             int from = Math.min((request.getPageNo() - 1) * request.getPageSize(), candidates.size());
             int to = Math.min(from + request.getPageSize(), candidates.size());
             return new PageResult<>(candidates.subList(from, to), (long) candidates.size());

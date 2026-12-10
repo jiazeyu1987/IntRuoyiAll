@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
+
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
@@ -94,9 +97,16 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("SUBMISSION_REVIEW")
     public Long reviewSubmission(MesTeamLeaderSubmissionReviewReqBO reqBO) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("leaderUserId", reqBO == null ? null : reqBO.getLeaderUserId());
+        MesWorkflowDiagnostics.reference("eventId", reqBO == null ? null : reqBO.getEventId());
+
         validateReq(reqBO);
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
+        MesWorkflowDiagnostics.stage("SIGNER_IDENTITY_LOCK");
         adminUserApi.lockSignatureIdentity(reqBO.getLeaderUserId());
         if (MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PRODUCTION.equals(reqBO.getLeaderType())
                 && MesProcessPoolSubmissionReviewDO.STATUS_REJECTED.equals(reqBO.getReviewStatus())) {

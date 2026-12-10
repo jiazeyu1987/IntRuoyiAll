@@ -20,13 +20,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { importRegistrationWorkbook, type WorkbookImportResult } from '@/api/dcc/registrationCertificate/historicalImport'
-import { checkRole } from '@/utils/permission'
+import { checkPermi } from '@/utils/permission'
+import { useUserStore } from '@/store/modules/user'
 
 const emit = defineEmits<{ imported: [] }>()
-const canImport = computed(() => checkRole([
-  'dcc_registration_certificate_upload',
-  'dcc_registration_certificate_approver'
-]))
+const userStore = useUserStore()
+const canImport = computed(() => userStore.getRoles.includes('dcc_registration_certificate_approver') &&
+  checkPermi(['dcc:registration-certificate:historical-import:workbook']))
 const visible = ref(false)
 const busy = ref(false)
 const file = ref<File>()

@@ -52,6 +52,8 @@ public class DccRegistrationCertificateBusinessEventNotificationConfigService {
                 DccRegistrationCertificateConfigService.parseThresholdRecipientUserIds(recipientJsons.get(0));
         Set<Long> recipientUserIds = new LinkedHashSet<>();
         configuredRecipients.forEach((key, recipients) -> {
+            // Company expiry routing is separate from global lifecycle notifications.
+            if (key.startsWith("COMPANY_")) return;
             if (selectedKey != null && !selectedKey.equals(key)
                     || selectedKey == null && DccRegistrationCertificateConfigService.CHANGE_CONFIRMATION_RECIPIENTS.equals(key)) return;
             if (recipients != null) {

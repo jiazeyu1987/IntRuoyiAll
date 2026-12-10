@@ -188,10 +188,10 @@ assert.match(
   /assertActiveOrderReleaseApplicationReceipt\(result, request\.activeOrderId, !recovered\)/,
   'the UI must consume a formal backend receipt rather than fabricate success state.'
 )
-assert.match(
+assert.doesNotMatch(
   releaseFlow,
-  /以活跃工单明细保存生产、检验、用料和签名记录[\s\S]*完成订单，提交生产放行申请，并生成 1 个 PQC 待办/,
-  'the confirmation copy must disclose the formal completion and backfill step before the PQC application.'
+  /完工后系统将|以活跃工单明细保存生产、检验、用料和签名记录|无需逐工序绑定批记录模板/,
+  'the completion confirmation must not display the removed explanation block.'
 )
 
 console.log('PASS: team leader active-order release application static contract')

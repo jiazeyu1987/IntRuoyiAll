@@ -2982,7 +2982,6 @@ const getWorkOrderAdmissionList = async () => {
     requestSerial,
     pageNo: workOrderAdmissionQueryParams.pageNo,
     pageSize: workOrderAdmissionQueryParams.pageSize,
-    quickFilterField: workOrderAdmissionQueryParams.quickFilter?.fieldKey,
     filterCount
   })
   workOrderAdmissionLoading.value = true

@@ -36,7 +36,7 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(base, 'registrat
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
 }).outputText, { exports: factsModule.exports, Error })
 const { validateFacts } = factsModule.exports
-const ceFacts = () => ({ certificateType: 'CE', certificateStatus: 'VALID', ownProduct: false, classification: 'II', expiryDate: '2030-01-01', ceCertificates: [] })
+const ceFacts = () => ({ certificateType: 'CE', certificateStatus: 'VALID', ownProduct: false, classification: 'II', approvalDate:'2026-01-01',expiryDate: '2030-01-01', ceCertificates: [] })
 for (const [field, max, label] of [['certificateNo', 128, '注册证号'], ['classification', 64, '产品分类'], ['remark', 1024, '备注']]) {
   test(`${label} returns an actionable registration certificate message`, () => {
     const facts = { ...ceFacts(), [field]: '字'.repeat(max) }

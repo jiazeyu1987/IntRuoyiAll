@@ -4,10 +4,13 @@ import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.*;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.mysql.*;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateProjectProduct;
+import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
+import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.FORBIDDEN;
+import static cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.APPROVER_ROLE_CODE;
 
 @Service
 public class DccRegistrationCertificateProductMaintenanceService {
@@ -18,9 +21,17 @@ public class DccRegistrationCertificateProductMaintenanceService {
     @jakarta.annotation.Resource private DccRegistrationCertificatePrerequisiteValidator validator;
     @jakarta.annotation.Resource private DccRegistrationCertificateProductBindingService bindings;
     @jakarta.annotation.Resource private DccRegistrationCertificateBusinessClock clock;
+    @jakarta.annotation.Resource private PermissionApi permissions;
 
     @Transactional(rollbackFor=Exception.class)
     public void addProducts(Long tenantId, Long actorId, Long certificateId, Integer expectedRowVersion, List<Long> projectIds) {
+        // This updates the formal snapshot immediately, rather than submitting an upload for approval.
+        if (actorId == null || !permissions.hasAnyRoles(actorId, APPROVER_ROLE_CODE)
+                || !permissions.hasAnyPermissions(actorId, "dcc:registration-certificate:access-request:approve")
+                || !permissions.hasAnyPermissions(actorId, "dcc:registration-certificate:upload:create")
+                || !permissions.hasAnyPermissions(actorId, "dcc:registration-certificate:query-current")) {
+            throw new cn.iocoder.yudao.framework.common.exception.ServiceException(FORBIDDEN);
+        }
         var certificate=certificates.selectByIdForUpdate(certificateId);
         if(certificate==null || !Objects.equals(tenantId,certificate.getTenantId())) throw invalidParamException("注册证不存在");
         validator.validateCompanyScope(actorId,certificate.getOwnerCompanyId());

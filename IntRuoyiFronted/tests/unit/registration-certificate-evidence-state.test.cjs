@@ -30,16 +30,17 @@ function mount(path,props,api={}){
  },()=>({success:value=>messages.push(['success',value]),error:value=>messages.push(['error',value])}))
  exports.default.render=()=>vue.h('section')
  const renderer=vue.createRenderer({createElement:()=>({children:[]}),createComment:()=>({children:[]}),createText:()=>({children:[]}),insert:(c,p)=>p.children.push(c),remove(){},setText(){},setElementText(){},patchProp(){},parentNode:()=>null,nextSibling:()=>null})
+ if(path==='history/EvidencePanel.vue')props={authorizedFileIds:new Set(),canDownload:false,...props}
  const reactive=vue.reactive(props),app=renderer.createApp({render:()=>vue.h(exports.default,reactive)}),host=app.mount({children:[]})
  return {props:reactive,state:host.$.subTree.component.setupState,app,messages}
 }
 
-test('evidence shares parent download and pending states and publishes all file ids',async()=>{
- const calls=[],loaded=[];const authorized=new Set(['1']),pending=new Set(['2']);
- const c=mount('history/EvidencePanel.vue',{certificateId:100,versionId:9,authorizedFileIds:authorized,pendingFileIds:pending,onFilesLoaded:ids=>loaded.push(ids)},{getRegistrationCertificateEvidence:async(...args)=>{calls.push(args);return {files:[{id:1},{id:2}],snapshots:[],applications:[]}}})
+test('evidence shares parent manager download permission and publishes all file ids',async()=>{
+ const calls=[],loaded=[];const authorized=new Set(['1']);
+ const c=mount('history/EvidencePanel.vue',{certificateId:100,versionId:9,authorizedFileIds:authorized,canDownload:true,onFilesLoaded:ids=>loaded.push(ids)},{getRegistrationCertificateEvidence:async(...args)=>{calls.push(args);return {files:[{id:1},{id:2}],snapshots:[],applications:[]}}})
  try{await drain();assert.deepEqual(calls,[[100,9]]);assert.deepEqual(loaded,[[1,2]]);
- assert.equal(c.props.authorizedFileIds.has('1'),true);assert.equal(c.props.pendingFileIds.has('2'),true);
- c.props.pendingFileIds=new Set();await drain();assert.equal(c.props.pendingFileIds.has('2'),false)
+ assert.equal(c.props.authorizedFileIds.has('1'),true);assert.equal(c.props.canDownload,true);
+ c.props.canDownload=false;await drain();assert.equal(c.props.canDownload,false)
  }finally{c.app.unmount()}
 })
 
@@ -50,7 +51,7 @@ test('denied old version clears preceding content and reports actual denial',asy
 })
 test('historical submission displays frozen facts, readable supplemental and preserves exact review/file record',async()=>{
  const c=mount('history/EvidencePanel.vue',{certificateId:100,versionId:9},{getRegistrationCertificateEvidence:async()=>({files:[],snapshots:[],applications:[]})})
- try{await drain();const facts={certificateType:'CE',ownProduct:false,classification:'IIa',expiryDate:'2030-01-01'}
+ try{await drain();const facts={certificateType:'CE',ownProduct:false,classification:'IIa',approvalDate:'2026-01-01',expiryDate:'2030-01-01'}
  const row={id:10,status:'REJECTED',reviewerName:'注册负责人',detailJson:JSON.stringify({draft:{factsJson:JSON.stringify(facts),modelSpecification:'当次型号'},approvalDate:'2026-10-30'}),approvalDetailJson:JSON.stringify({reviewerUserId:22,reviewComment:'补充型号'}),files:[{id:3,status:'REJECTED',originalName:'原批件.pdf'}]}
  c.state.inspect(row);assert.deepEqual(c.state.submissionFacts,facts);assert.equal(c.state.submissionDraft.modelSpecification,'当次型号');assert.equal(c.state.approval.reviewComment,'补充型号');assert.equal(c.state.selected.files[0].status,'REJECTED');assert.equal(c.state.showSubmission,true)
  assert.equal(c.state.resolveProcessNodeDisplayName(undefined,'Registration certificate access approval'),'注册证访问审批');assert.equal(c.state.resolveProcessNodeDisplayName('REG_CERT_ACCESS_APPROVAL','raw English'),'注册证访问审批')

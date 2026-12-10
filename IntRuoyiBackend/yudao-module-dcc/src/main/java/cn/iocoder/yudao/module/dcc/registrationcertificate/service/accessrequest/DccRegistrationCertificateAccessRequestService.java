@@ -105,7 +105,7 @@ public class DccRegistrationCertificateAccessRequestService {
         DccRegistrationCertificateAccessRequestDO existing =
                 requestMapper.selectByTenantAndRequestKey(tenantId, normalizedKey);
         if (existing != null) {
-            return replay(existing, payloadHash);
+            return replay(existing, payloadHash, actorId);
         }
         if (TYPE_DOWNLOAD_FILE.equals(normalized.requestType())) {
             validateProjectCodeIfPresent(tenantId, normalized.projectCodeId(), null);
@@ -134,7 +134,7 @@ public class DccRegistrationCertificateAccessRequestService {
             DccRegistrationCertificateAccessRequestDO duplicate =
                     requestMapper.selectByTenantAndRequestKey(tenantId, normalizedKey);
             if (duplicate != null) {
-                return replay(duplicate, payloadHash);
+                return replay(duplicate, payloadHash, actorId);
             }
             throw ex;
         }
@@ -157,7 +157,10 @@ public class DccRegistrationCertificateAccessRequestService {
     }
 
     private DccRegistrationCertificateAccessRequestResult replay(
-            DccRegistrationCertificateAccessRequestDO existing, String payloadHash) {
+            DccRegistrationCertificateAccessRequestDO existing, String payloadHash, Long actorId) {
+        if (!Objects.equals(existing.getRequesterUserId(), actorId)) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT);
+        }
         Map<?, ?> detail = JsonUtils.parseObject(existing.getDetailJson(), Map.class);
         if (detail == null || !Objects.equals(payloadHash, detail.get("payloadHash"))) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT);
@@ -359,7 +362,7 @@ public class DccRegistrationCertificateAccessRequestService {
             } else if (isChangeApprovalFile(file)) {
                 validateChangeApprovalFile(tenantId, certificate, file);
             } else if ("SUPPORTING_DOCUMENT".equals(file.getOwnerType())
-                    && java.util.Set.of("RENEWAL_ACCEPTANCE_RECEIPT", "RENEWAL_SUPPLEMENT_NOTICE").contains(file.getFileKind())) {
+                    && java.util.Set.of("RENEWAL_ACCEPTANCE_RECEIPT", "RENEWAL_SUPPLEMENT_NOTICE", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(file.getFileKind())) {
                 Integer matches = jdbcTemplate.queryForObject("""
                         SELECT COUNT(*) FROM dcc_registration_certificate_supporting_document sd
                         JOIN dcc_registration_certificate_version v ON v.id=sd.version_id AND v.tenant_id=sd.tenant_id AND v.certificate_id=sd.certificate_id AND v.deleted=0
@@ -376,12 +379,12 @@ public class DccRegistrationCertificateAccessRequestService {
 
     private boolean isVersionRegistrationFile(DccRegistrationCertificateFileDO file) {
         return FILE_OWNER_TYPE_VERSION.equals(file.getOwnerType())
-                && java.util.Set.of(FILE_KIND_REGISTRATION_CERTIFICATE,"CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION").contains(file.getFileKind());
+                && java.util.Set.of(FILE_KIND_REGISTRATION_CERTIFICATE,"CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(file.getFileKind());
     }
 
     private boolean isChangeApprovalFile(DccRegistrationCertificateFileDO file) {
         return FILE_OWNER_TYPE_CHANGE.equals(file.getOwnerType())
-                && java.util.Set.of(FILE_KIND_CHANGE_APPROVAL,"CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION").contains(file.getFileKind());
+                && java.util.Set.of(FILE_KIND_CHANGE_APPROVAL,"CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(file.getFileKind());
     }
 
     private void validateVersionFile(
