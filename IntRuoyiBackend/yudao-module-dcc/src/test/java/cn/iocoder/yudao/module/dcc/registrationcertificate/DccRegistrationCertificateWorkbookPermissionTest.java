@@ -40,7 +40,7 @@ class DccRegistrationCertificateWorkbookPermissionTest {
     }
 
     @Test
-    void everyExportAndFileDownloadEntryRequiresManagerAndPermission() {
+    void exportsRequireManagerWhileFileDownloadAdmitsPermissionedApplicants() {
         var exportController = cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.query.DccRegistrationCertificateExportController.class;
         int checked = 0;
         for (var method : exportController.getDeclaredMethods()) {
@@ -53,7 +53,14 @@ class DccRegistrationCertificateWorkbookPermissionTest {
         var fileController = cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.file.DccRegistrationCertificateFilePreviewController.class;
         var download = java.util.Arrays.stream(fileController.getDeclaredMethods())
                 .filter(method -> method.getName().equals("downloadFile")).findFirst().orElseThrow();
-        assertManagerOnly(download.getAnnotation(PreAuthorize.class).value());
+        String expression = download.getAnnotation(PreAuthorize.class).value();
+        assertTrue(expression.contains("dcc:registration-certificate:access-request:create"));
+        assertTrue(expression.contains("dcc:registration-certificate:access-request:approve"));
+        // The HTTP entry admits applicants; delivery still checks the exact file grant.
+        for (String role : Set.of("dcc_registration_certificate_approver", "dcc_registration_certificate_upload", "dcc_registration_certificate_visitor", "super_admin", "tenant_admin")) {
+            assertTrue(evaluate(expression, Set.of(role), true));
+            assertFalse(evaluate(expression, Set.of(role), false));
+        }
     }
 
     private void assertManagerOnly(String expression) {
@@ -82,6 +89,7 @@ class DccRegistrationCertificateWorkbookPermissionTest {
         var security = mock(SecurityFrameworkService.class);
         when(security.hasRole(anyString())).thenAnswer(invocation -> roles.contains(invocation.getArgument(0)));
         when(security.hasPermission(anyString())).thenReturn(individualPermissions);
+        when(security.hasAnyPermissions(any(String[].class))).thenReturn(individualPermissions);
         var context = new StandardEvaluationContext();
         context.setBeanResolver((evaluationContext, name) -> {
             if (!"ss".equals(name)) throw new IllegalArgumentException(name);

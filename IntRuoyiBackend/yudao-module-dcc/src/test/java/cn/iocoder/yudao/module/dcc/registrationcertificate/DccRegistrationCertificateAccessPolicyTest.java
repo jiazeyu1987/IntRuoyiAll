@@ -203,7 +203,7 @@ class DccRegistrationCertificateAccessPolicyTest extends BaseDbUnitTest {
         seedGrant(revokedFixture, revokedFixture.fileId(), "DOWNLOAD", "REVOKED", grantedAt, grantedAt.plusHours(24));
         ServiceException revoked = assertThrows(ServiceException.class,
                 () -> accessPolicyService.assertDownloadAllowed(1L, 99L, revokedFixture.fileId(), grantedAt.plusHours(1)));
-        assertEquals(403, revoked.getCode());
+        assertEquals(REGISTRATION_CERTIFICATE_ACCESS_GRANT_REVOKED.getCode(), revoked.getCode());
 
         FormalFixture voidedFixture = seedFormal("VOIDED", "CURRENT", "BOUND");
         when(permissionApi.hasAnyRoles(99L, APPROVER_ROLE_CODE)).thenReturn(true);

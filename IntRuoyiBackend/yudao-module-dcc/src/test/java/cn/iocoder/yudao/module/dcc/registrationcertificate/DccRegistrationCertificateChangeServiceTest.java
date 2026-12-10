@@ -439,7 +439,7 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         when(fileService.createFileAndReturnId(any(byte[].class), anyString(), anyString(), anyString())).thenReturn(9002L);
         var submitted = command("outcome-replay", 3, Map.of("PRODUCT_NAME", "Product B"), null, null, null, null);
         Long requestId = service.submitChangeForApproval(submitted);
-        for (String status : List.of("PENDING_APPROVAL", "APPROVED", "REJECTED")) {
+        for (String status : List.of("PENDING_APPROVAL", "APPLIED", "REJECTED", "VOIDED")) {
             jdbcTemplate.update("UPDATE dcc_registration_certificate_change SET status=? WHERE approval_request_id=?", status, requestId);
             assertEquals(requestId, service.submitChangeForApproval(submitted));
         }

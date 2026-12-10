@@ -36,8 +36,6 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Arrays;
-import java.util.stream.Collectors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_REMINDER_JOB_NOT_CONFIGURED;
@@ -100,12 +98,15 @@ class DccRegistrationCertificateReminderJobRuntimeTest extends BaseDbUnitTest {
     }
 
     @Test
-    void configuredRecipientOutsideCertificateCompanyGetsNoDelivery() {
+    void recipientsConfiguredForAnotherCompanyGetNoDelivery() {
         insertActiveCertificate(1L, 3001L, 3301L, null, 530L, LocalDate.of(2026, 8, 26));
         insertReminderConfig(1L, 7001L);
         when(tenantFrameworkService.getTenantIds()).thenReturn(List.of(1L));
-        when(companyScopeApi.getEnabledCompanyIdsForUser(7001L)).thenReturn(java.util.Set.of(999L));
-        assertThrows(ServiceException.class, () -> job.execute(PARAM));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_reminder_config SET threshold_recipient_user_ids_json=? WHERE tenant_id=1",
+                "{\"COMPANY_999_T_8\":[7001]}");
+        IllegalStateException failure = assertThrows(IllegalStateException.class, () -> job.execute(PARAM));
+        assertTrue(failure.getMessage().contains("tenantId=1"));
+        assertEquals("FAILED", dailyStatus(1L));
         assertEquals(0, jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM dcc_registration_certificate_reminder_delivery WHERE recipient_user_id = 7001",
                 Integer.class));
@@ -128,7 +129,7 @@ class DccRegistrationCertificateReminderJobRuntimeTest extends BaseDbUnitTest {
             DccRegistrationCertificateActivationCommand command = invocation.getArgument(0);
             if (command.certificateId() != 1001L) throw new ServiceException(400, "缺少原申请审批履历");
             activateTenantOneCandidate(command);
-            return new DccRegistrationCertificateActivationResult(1001L, 1101L, 1102L, 5102L, true);
+            return new DccRegistrationCertificateActivationResult(1001L, 1101L, 1102L, 4102L, true);
         });
         for (int attempt = 0; attempt < 2; attempt++) {
             ServiceException failure = assertThrows(ServiceException.class,
@@ -279,7 +280,7 @@ class DccRegistrationCertificateReminderJobRuntimeTest extends BaseDbUnitTest {
             assertEquals(1001L, command.certificateId());
             activateTenantOneCandidate(command);
             activatedBeforeNotify.set(true);
-            return new DccRegistrationCertificateActivationResult(1001L, 1101L, 1102L, 5102L, true);
+            return new DccRegistrationCertificateActivationResult(1001L, 1101L, 1102L, 4102L, true);
         });
         when(notifyMessageSendApi.sendSingleMessageIdempotentlyToAdmin(any())).thenAnswer(invocation -> {
             assertTrue(activatedBeforeNotify.get(), "candidate activation must happen before threshold delivery");
@@ -355,7 +356,7 @@ class DccRegistrationCertificateReminderJobRuntimeTest extends BaseDbUnitTest {
             assertEquals("registration-certificate-reminder-activation:1001:1102:2026-09-01",
                     command.idempotencyKey());
             activateTenantOneCandidate(command);
-            return new DccRegistrationCertificateActivationResult(1001L, 1101L, 1102L, 5102L, true);
+            return new DccRegistrationCertificateActivationResult(1001L, 1101L, 1102L, 4102L, true);
         });
 
         String summary = assertDoesNotThrow(() -> job.executeTenantAtBusinessDate(1L, simulatedDate, PARAM));
@@ -382,7 +383,7 @@ class DccRegistrationCertificateReminderJobRuntimeTest extends BaseDbUnitTest {
         when(activationService.activateDueCandidate(any())).thenAnswer(invocation -> {
             DccRegistrationCertificateActivationCommand command = invocation.getArgument(0);
             activateTenantOneCandidate(command);
-            return new DccRegistrationCertificateActivationResult(1001L, 1101L, 1102L, 5102L, true);
+            return new DccRegistrationCertificateActivationResult(1001L, 1101L, 1102L, 4102L, true);
         });
 
         String summary = assertDoesNotThrow(() -> job.executeTenantAtBusinessDate(1L, simulatedDate, PARAM));
@@ -395,11 +396,12 @@ class DccRegistrationCertificateReminderJobRuntimeTest extends BaseDbUnitTest {
     }
 
     private void insertTenantOneDueCandidate() {
+        jdbcTemplate.update("INSERT INTO mdm_enterprise(id,name,type,status,tenant_id) SELECT 501,'测试公司','OWNED_COMPANY','ENABLE',1 WHERE NOT EXISTS (SELECT 1 FROM mdm_enterprise WHERE id=501)");
         jdbcTemplate.update("""
                 INSERT INTO dcc_registration_certificate
                   (id, tenant_id, owner_company_id, product_master_id, first_obtained_date,
                    current_version_id, pending_version_id, current_snapshot_id, status, row_version)
-                VALUES (1001, 1, 501, 601, DATE '2023-01-01', 1101, 1102, 5101, 'ACTIVE', 3)
+                VALUES (1001, 1, 501, 601, DATE '2023-01-01', 1101, 1102, 4101, 'ACTIVE', 3)
                 """);
         insertVersion(1L, 1001L, 1101L, "CURRENT", LocalDate.of(2026, 12, 31),
                 LocalDate.of(2023, 1, 2));
@@ -443,7 +445,7 @@ class DccRegistrationCertificateReminderJobRuntimeTest extends BaseDbUnitTest {
                 """, certificateId, tenantId, ownerCompanyId, versionId, pendingVersionId, versionId + 3000);
         jdbcTemplate.update("""
                 INSERT INTO mdm_enterprise(id, name, type, status, tenant_id)
-                SELECT ?, '测试公司', 'OWNED_COMPANY', 'ENABLED', ?
+                SELECT ?, '测试公司', 'OWNED_COMPANY', 'ENABLE', ?
                 WHERE NOT EXISTS (SELECT 1 FROM mdm_enterprise WHERE id = ?)
                 """, ownerCompanyId, tenantId, ownerCompanyId);
         insertVersion(tenantId, certificateId, versionId, "CURRENT", expiryDate, LocalDate.of(2023, 1, 2));
@@ -498,7 +500,7 @@ class DccRegistrationCertificateReminderJobRuntimeTest extends BaseDbUnitTest {
                   (tenant_id, enabled, daily_run_time, timezone, threshold_days_json,
                    threshold_recipient_user_ids_json, row_version)
                 VALUES (?, TRUE, '09:00', 'Asia/Shanghai', '[30,8,2,1]', ?, 1)
-                """, tenantId, recipientJson(recipientUserIds));
+                """, tenantId, recipientJson(tenantId, recipientUserIds));
     }
 
     private void insertReminderConfigWithoutRecipients(Long tenantId) {
@@ -515,13 +517,19 @@ class DccRegistrationCertificateReminderJobRuntimeTest extends BaseDbUnitTest {
                 UPDATE dcc_registration_certificate_reminder_config
                    SET threshold_recipient_user_ids_json = ?
                  WHERE tenant_id = ?
-                """, recipientJson(recipientUserId), tenantId);
+                """, recipientJson(tenantId, recipientUserId), tenantId);
     }
 
-    private static String recipientJson(Long... recipientUserIds) {
-        String ids = Arrays.stream(recipientUserIds).map(String::valueOf).collect(Collectors.joining(","));
-        return "{\"T_30\":[%s],\"T_8\":[%s],\"T_2\":[%s],\"T_1\":[%s]}"
-                .formatted(ids, ids, ids, ids);
+    private String recipientJson(Long tenantId, Long... recipientUserIds) {
+        var recipients = new java.util.LinkedHashMap<String, List<Long>>();
+        for (Long companyId : jdbcTemplate.queryForList(
+                "SELECT DISTINCT owner_company_id FROM dcc_registration_certificate WHERE tenant_id=?",
+                Long.class, tenantId)) {
+            for (String level : List.of("T_30", "T_8", "T_2", "T_1", "CE_T_18", "CE_T_12", "CE_T_3")) {
+                recipients.put("COMPANY_" + companyId + "_" + level, List.of(recipientUserIds));
+            }
+        }
+        return cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(recipients);
     }
 
     private int countDailyRuns() {

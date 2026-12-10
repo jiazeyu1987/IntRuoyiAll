@@ -92,13 +92,14 @@ test('change certificate sections omit original domestic and CE approval dates b
 })
 
 
-test('other domestic creation exposes and requires its own project code without requiring a system project', async () => {
+test('domestic creation does not require a legacy project code or system project', async () => {
   const model = { certificateType: 'DOMESTIC', ownProduct: false, classification: 'I', certificateStatus: 'VALID', certificateNo: 'CN-OTHER', firstObtainedDate: '2026-11-28', effectiveDate: '2026-11-28', expiryDate: '2028-11-28' }
-  for (const projectCode of [undefined, '', '  ']) assert.throws(() => facts.validateCreationFacts({ ...model, projectCode }), /请填写实际项目代码/)
+  for (const projectCode of [undefined, '', '  ']) assert.doesNotThrow(() => facts.validateCreationFacts({ ...model, projectCode }))
   assert.doesNotThrow(() => facts.validateCreationFacts({ ...model, projectCode: 'CUSTOMER-CN' }))
   assert.doesNotThrow(() => facts.validateCreationFacts({ ...model, ownProduct: true }))
-  assert.ok((await render('DOMESTIC', true, { creationSection: 'attributes' })).includes('实际项目代码'))
+  assert.ok(!(await render('DOMESTIC', true, { creationSection: 'attributes' })).includes('实际项目代码'))
   assert.ok(!(await render('CE', true, { creationSection: 'attributes' })).includes('实际项目代码'))
+  assert.ok((await render('DOMESTIC', true, { creationSection: 'attributes', change: true })).includes('实际项目代码'), 'historical change forms retain the legacy fact')
 })
 
 test('new certificate date fields follow the domestic CE and FDA split', async () => {

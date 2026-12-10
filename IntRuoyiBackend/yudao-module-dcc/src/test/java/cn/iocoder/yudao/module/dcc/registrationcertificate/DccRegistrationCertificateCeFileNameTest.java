@@ -39,7 +39,7 @@ class DccRegistrationCertificateCeFileNameTest {
         var snapshot = new DccRegistrationCertificateSnapshotDO();
         snapshot.setProductName("ProductA"); snapshot.setFactsJson(facts.toJson());
         var file = new DccRegistrationCertificateFileDO();
-        file.setOwnerType("VERSION"); file.setOriginalName("original.pdf");
+        file.setOwnerType("VERSION"); file.setFileKind("REGISTRATION_CERTIFICATE"); file.setOriginalName("original.pdf");
         var method = service.getClass().getDeclaredMethod("buildFileName", DccProjectCodeDO.class,
                 DccRegistrationCertificateDO.class, DccRegistrationCertificateVersionDO.class,
                 DccRegistrationCertificateSnapshotDO.class, DccRegistrationCertificateFileDO.class);
