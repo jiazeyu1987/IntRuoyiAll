@@ -1,11 +1,5 @@
 <template>
   <Dialog v-model="visible" title="维护设备工序产能" width="620px">
-    <el-alert
-      title="此产能由使用该设备与工序的工作站共享。模拟数据请在维护说明中注明“模拟测试”。"
-      type="warning"
-      :closable="false"
-      class="mb-16px"
-    />
     <el-form ref="formRef" :model="formData" :rules="rules" label-width="130px" v-loading="loading">
       <el-form-item label="工序" prop="processId">
         <el-select v-model="formData.processId" filterable :disabled="fixedProcess" class="!w-1/1">

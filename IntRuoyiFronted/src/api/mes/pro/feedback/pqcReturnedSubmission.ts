@@ -39,6 +39,7 @@ export const submitReturnedPqcInspection = async (returned: OwnReturnDetail, pay
     expectedRevisionId: returned.row.expectedRevisionId,
     correction: {
       eventId: returned.row.eventId,
+      inspectionTotal: payload.inspectionTotal,
       actualInspectionQuantity: payload.actualInspectionQuantity,
       scrapQuantity: payload.scrapQuantity,
       itemResults: payload.itemResults,

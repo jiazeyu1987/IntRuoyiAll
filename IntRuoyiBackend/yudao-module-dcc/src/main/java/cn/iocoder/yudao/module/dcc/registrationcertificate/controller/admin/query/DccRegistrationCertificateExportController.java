@@ -20,13 +20,13 @@ public class DccRegistrationCertificateExportController {
     public record Generate(String snapshotId, String requestId) {}
 
     @PostMapping("/snapshot")
-    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:query-current')")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:export') and @ss.hasRole('dcc_registration_certificate_approver')")
     public CommonResult<DccRegistrationCertificateExportService.Preview> preview(@RequestBody DccRegistrationCertificateExportService.Scope scope) {
         return success(exports.preview(TenantContextHolder.getRequiredTenantId(), getLoginUserId(), scope));
     }
 
     @PostMapping("/generate")
-    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:query-current')")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:export') and @ss.hasRole('dcc_registration_certificate_approver')")
     public void generate(@RequestBody Generate request, HttpServletResponse response) throws IOException {
         Long tenant = TenantContextHolder.getRequiredTenantId(), actor = getLoginUserId();
         exports.generate(tenant, actor, request.snapshotId(), request.requestId());
@@ -34,13 +34,13 @@ public class DccRegistrationCertificateExportController {
     }
 
     @GetMapping("/{requestId}/status")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:export') and @ss.hasRole('dcc_registration_certificate_approver')")
     public CommonResult<DccRegistrationCertificateExportService.Status> status(@PathVariable String requestId) {
         return success(exports.status(TenantContextHolder.getRequiredTenantId(), getLoginUserId(), requestId));
     }
 
     @GetMapping("/{requestId}/file")
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:export') and @ss.hasRole('dcc_registration_certificate_approver')")
     public void download(@PathVariable String requestId, HttpServletResponse response) throws IOException {
         write(TenantContextHolder.getRequiredTenantId(), getLoginUserId(), requestId, response);
     }

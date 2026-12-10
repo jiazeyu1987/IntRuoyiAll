@@ -54,12 +54,6 @@ assert.match(
   '页头上下文必须复用 requiredPlaceholderRows'
 )
 
-assert.match(
-  printTemplatePage,
-  /后端保存时校验 Word 包和必填占位符/,
-  '页头上下文必须保留后端校验提示'
-)
-
 assert.doesNotMatch(
   pageHeader,
   /<el-alert[\s\S]*模板必须包含/,

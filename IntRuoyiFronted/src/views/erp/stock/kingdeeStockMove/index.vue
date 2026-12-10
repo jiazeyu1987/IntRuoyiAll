@@ -35,7 +35,7 @@
           class="stock-move-table stock-move-table--locked"
           v-loading="loading || stockMoveColumnLoading"
           :data="resolveRows(list)"
-          height="calc(100vh - 304px)"
+          height="calc(100vh - var(--top-tool-height) - var(--tags-view-height) - 219px)"
           border
           stripe
           show-overflow-tooltip

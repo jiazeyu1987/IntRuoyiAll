@@ -78,6 +78,16 @@ class MesProEdhrReverseTraceServiceTest {
         TenantContextHolder.setTenantId(tenantId());
         service = new MesProEdhrReverseTraceServiceImpl(batchExecutionMapper, originMapper, activeOrderMapper,
                 completionReceiptMapper, releaseApplicationMapper, releaseTransactionMapper, visibilityService, List.of());
+        org.mockito.Mockito.lenient().when(batchExecutionMapper.selectScanWindow(any(EdhrBatchExecutionPageReqVO.class), org.mockito.ArgumentMatchers.nullable(Long.class)))
+                .thenAnswer(invocation -> {
+                    EdhrBatchExecutionPageReqVO request = invocation.getArgument(0);
+                    Long beforeId = invocation.getArgument(1);
+                    PageResult<MesProEdhrBatchExecutionDO> page = batchExecutionMapper.selectPage(request);
+                    if (page == null || page.getList() == null) return List.of();
+                    return page.getList().stream().filter(batch -> beforeId == null || batch.getId() < beforeId)
+                            .sorted(java.util.Comparator.comparing(MesProEdhrBatchExecutionDO::getId).reversed())
+                            .limit(128).toList();
+                });
     }
 
     @AfterEach
@@ -107,7 +117,7 @@ class MesProEdhrReverseTraceServiceTest {
 
         ArgumentCaptor<EdhrBatchExecutionPageReqVO> requestCaptor =
                 ArgumentCaptor.forClass(EdhrBatchExecutionPageReqVO.class);
-        org.mockito.Mockito.verify(batchExecutionMapper, org.mockito.Mockito.times(2))
+        org.mockito.Mockito.verify(batchExecutionMapper, org.mockito.Mockito.times(3))
                 .selectPage(requestCaptor.capture());
         List<EdhrBatchExecutionPageReqVO> requests = requestCaptor.getAllValues();
         assertEquals(List.of(900000000000000001L), requests.get(0).getBatchExecutionIds());
@@ -1103,3 +1113,5 @@ class MesProEdhrReverseTraceServiceTest {
                 .thenReturn(new MesProEdhrReleaseTransactionDO().setReleaseStatus("RELEASED"));
     }
 }
+
+

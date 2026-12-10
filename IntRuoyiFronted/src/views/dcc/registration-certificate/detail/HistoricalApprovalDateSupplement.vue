@@ -2,7 +2,6 @@
   <div v-if="eligible">
     <el-button v-hasPermi="['dcc:registration-certificate:change:submit']" @click="open">补录旧版批准日期</el-button>
     <el-dialog v-model="visible" title="补录旧版批准日期" width="540px" :close-on-click-modal="false">
-      <el-alert type="info" :closable="false" title="原批准日期缺失。请根据本版原始证件填写，提交后等待审批；审批通过后旧版仍保持停用。" />
       <p>{{ detail.certificateNo }} · 第 {{ detail.versionNo }} 版（旧版）</p>
       <el-form label-width="100px">
         <el-form-item label="批准日期" required><el-date-picker v-model="date" value-format="YYYY-MM-DD" /></el-form-item>

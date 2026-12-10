@@ -20,10 +20,12 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExec
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditSignatureResult;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionSignatureService;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService;
+import cn.iocoder.yudao.module.mes.service.pro.frontline.MesPqcSamplingRecalculation;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPqcProcessInspectionAggregationService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPqcProcessInspectionAggregationServiceImpl;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationReleaseStateService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderScopeService;
+import cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -55,6 +57,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -64,6 +67,32 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class MesProcessPoolPqcInspectionCorrectionServiceTest {
+
+    @Test
+    void changedTotalRebuildsPlanRejectsInsufficientSamplesAndPreservesExtraMeasurements() {
+        Fixture f = new Fixture("NUMERIC", decimal("1"), decimal("5"), 1);
+        var insufficient = f.command("2.5").setInspectionTotal(8L);
+        var error = assertThrows(ServiceException.class, () -> f.service.correct(insufficient));
+        assertEquals(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED.getCode(), error.getCode());
+        assertTrue(error.getMessage().contains("itemResults.sampleValues"));
+        verifyNoInteractions(f.signatureService, f.revisionService);
+
+        Fixture retry = new Fixture("NUMERIC", decimal("1"), decimal("5"), 1);
+        var sufficient = retry.command(List.of("2.5", "2.6", "2.7"), 0).setInspectionTotal(8L);
+        assertEquals(701L, retry.service.correct(sufficient));
+        var revision = ArgumentCaptor.forClass(MesProcessPoolEventRevisionUpdateReqBO.class);
+        verify(retry.revisionService).updatePqcInspectionRecord(revision.capture());
+        var payload = JsonUtils.parseTree(revision.getValue().getAfterPayload());
+        assertEquals(8L, payload.path("inspectionTotal").longValue());
+        assertEquals(2, payload.path("inspectionItemPlan").path("QA-001").intValue());
+        assertEquals(8L, payload.path("inspectionSamplingPlan").path("QA-001").path("totalQuantity").longValue());
+        assertEquals(3, payload.path("actualInspectionQuantity").intValue());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<MesPqcInspectionPieceDetailDO>> details = ArgumentCaptor.forClass(List.class);
+        verify(retry.pieceDetailMapper).insertBatch(details.capture());
+        assertEquals(3, details.getValue().size());
+        assertEquals("2.7", details.getValue().get(2).getMeasuredValue());
+    }
 
     @Test
     void formalLeaderCorrectionOfRejectedPqcSchedulesExactRoundOnlyAfterSignedRevisionAndAudit() {
@@ -454,7 +483,8 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
     void ordinaryPqcCorrectionStillRequiresRealValueChanges() {
         Fixture f = new Fixture("BOOLEAN", null, null, null);
         f.pieceDetailMapper.selectListByTaskId(Fixture.TASK_ID).get(0).setMeasuredValue("合格").setItemResult("合格");
-        var error = assertThrows(ServiceException.class, () -> f.service.correct(f.command("合格")));
+        var command = f.command("合格").setInspectionTotal(null);
+        var error = assertThrows(ServiceException.class, () -> f.service.correct(command));
         assertEquals(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_REVISION_DIFF_REQUIRED.getCode(), error.getCode());
         verifyNoInteractions(f.signatureService, f.revisionService, f.handoffService);
     }
@@ -947,6 +977,9 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
         var context = new org.springframework.context.annotation.AnnotationConfigApplicationContext();
         context.registerBean("permissionApi", cn.iocoder.yudao.module.system.api.permission.PermissionApi.class, () -> mock(cn.iocoder.yudao.module.system.api.permission.PermissionApi.class));
         context.registerBean("baselineGuard", MesCorrectionBaselineGuard.class, () -> mock(MesCorrectionBaselineGuard.class));
+        context.registerBean("samplingRecalculation",
+                cn.iocoder.yudao.module.mes.service.pro.frontline.MesPqcSamplingRecalculation.class,
+                () -> fixture.samplingRecalculation);
         context.registerBean("gxpAuditService",
                 cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService.class, () -> audit);
         // The completed reader already has its explicit creation-audit port above.
@@ -1740,6 +1773,7 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
                 mock(MesProEdhrNonconformanceReviewService.class);
         private final MesPqcProcessInspectionAggregationService aggregationService =
                 mock(MesPqcProcessInspectionAggregationService.class);
+        private final MesPqcSamplingRecalculation samplingRecalculation = mock(MesPqcSamplingRecalculation.class);
         private final MesProcessPoolActiveOrderMapper activeOrderMapper = mock(MesProcessPoolActiveOrderMapper.class);
         private final MesProcessPoolSubmissionReviewMapper reviewMapper = mock(MesProcessPoolSubmissionReviewMapper.class);
         private final cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService handoffService =
@@ -1780,6 +1814,11 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
             service = new MesProcessPoolPqcInspectionCorrectionService(eventMapper, pqcRecordMapper,
                     taskMapper, pieceDetailMapper, revisionService, signatureService, scopeService,
                     releaseStateService, aggregationService, nonconformanceReviewService);
+            when(samplingRecalculation.calculate(any(), anyLong())).thenAnswer(invocation -> {
+                long total = invocation.getArgument(1);
+                return Map.of("QA-001", MesQcSamplingPlan.calculate(BigDecimal.valueOf(total), "II"));
+            });
+            ReflectionTestUtils.setField(service, "samplingRecalculation", samplingRecalculation);
             ReflectionTestUtils.setField(service, "baselineGuard", mock(MesCorrectionBaselineGuard.class));
             ReflectionTestUtils.setField(service, "activeOrderMapper", activeOrderMapper);
             ReflectionTestUtils.setField(service, "reviewMapper", reviewMapper);
@@ -1833,6 +1872,7 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
                     .setEventId(EVENT_ID)
                     .setActorUserId(ACTOR_ID)
                     .setActualInspectionQuantity(requestedValues.size())
+                    .setInspectionTotal((long) requestedValues.size())
                     .setScrapQuantity(scrapQuantity)
                     .setItemResults(List.of(new MesProcessPoolPqcInspectionCorrectionCommand.ItemResultCommand()
                             .setItemCode("QA-001")
@@ -1847,7 +1887,7 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
                     .feedbackSourceType("MES_PQC_INSPECTION_TASK").feedbackSourceId(TASK_ID)
                     .recordbookSourceType("MES_PQC_INSPECTION_TASK").recordbookSourceId(TASK_ID)
                     .workOrderId(1001L).routeId(2001L).routeProcessId(null).processId(null).qaProcessId(6001L)
-                    .actualEmployeeId(101L).rawPayload("{\"inspectionResult\":\"SUCCESS\"," +
+                    .actualEmployeeId(101L).rawPayload("{\"inspectionResult\":\"SUCCESS\",\"inspectionTotal\":1," +
                             "\"scrapQuantity\":0,\"nonconformanceDescription\":\"纠正前\"}")
                     .build();
             event.setTenantId(1L);

@@ -128,9 +128,6 @@
           <el-button type="primary" :disabled="hasStorageError" @click="openOrderModal">
             <Icon icon="ep:plus" class="mr-5px" /> 新增订单
           </el-button>
-          <span class="puhui-hint">
-            {{ isDurationMode ? '计划个数仅展示，不参与按天数排产计算。' : '产线工作量为订单总量，不是日工作量。' }}
-          </span>
         </div>
         <el-table :data="orderRows" :stripe="true" :show-overflow-tooltip="true" border>
           <el-table-column label="订单号" prop="order_no" min-width="130" fixed="left" />
@@ -189,14 +186,6 @@
       </el-tab-pane>
 
       <el-tab-pane label="产能调整" name="capacity">
-        <el-alert
-          v-if="isDurationMode"
-          type="info"
-          show-icon
-          :closable="false"
-          title="当前为按天数模式，日产能设置不会参与排程计算。"
-          class="mb-12px"
-        />
         <div class="puhui-tab-toolbar">
           <el-select v-model="capacityForm.lineId" class="!w-220px" placeholder="产线" :disabled="hasStorageError">
             <el-option v-for="line in scenario.lines" :key="line.id" :label="line.name" :value="line.id" />

@@ -13,6 +13,7 @@ public class MesProcessPoolPqcInspectionCorrectionCommand {
     private Long expectedRevisionId;
     private String expectedPayloadHash;
     private Long actorUserId;
+    private Long inspectionTotal;
     private Integer actualInspectionQuantity;
     private Integer scrapQuantity;
     private List<ItemResultCommand> itemResults;

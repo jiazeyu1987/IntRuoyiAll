@@ -160,6 +160,7 @@ class MesTeamLeaderReviewSignatureRoundTest {
         event = event(1001L, 5101L, "{\"outputQuantity\":10}");
         displayedMembers.clear();
         displayedMembers.put(event.getId(), event);
+        when(events.selectById(1001L)).thenReturn(event);
         when(events.selectByIdForUpdate(1001L)).thenReturn(event);
         TenantContextHolder.setTenantId(1L);
         var login = new LoginUser();
@@ -220,7 +221,7 @@ class MesTeamLeaderReviewSignatureRoundTest {
         event.setRawPayload("{\"pqcSubmissionGroupId\":\"g\",\"outputQuantity\":10}");
         var sibling = event(1002L, 5102L, event.getRawPayload());
         displayedMembers.put(sibling.getId(), sibling);
-        when(events.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(event, sibling));
+        when(events.selectPqcReviewGroupForUpdate(any(), any())).thenReturn(List.of(event, sibling));
         service.reviewSubmission(request("REJECTED"));
         var originals = jdbc.queryForList("SELECT * FROM system_electronic_signature ORDER BY id");
         var oldReviews = jdbc.queryForList("SELECT * FROM mes_pro_process_pool_submission_review ORDER BY id");

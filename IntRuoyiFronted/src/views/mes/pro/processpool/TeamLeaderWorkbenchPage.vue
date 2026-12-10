@@ -1,6 +1,5 @@
 <template>
   <ContentWrap v-if="handoffReadOnly">
-    <el-alert title="当前为原轮次只读查看，业务办理请返回正常工作台。" type="info" :closable="false" show-icon />
     <el-button class="mt-12px" @click="router.push({ path: route.path })">返回正常工作台</el-button>
   </ContentWrap>
   <ContentWrap v-if="!showPqcModuleTabs && !showProductionModuleTabs">
@@ -139,6 +138,13 @@
               <Icon icon="ep:upload" class="mr-5px" />导入人员名单
             </el-button>
             <TeamRosterImportDialog ref="teamRosterImportRef" @success="refreshProductionPersonnel" />
+            <el-button
+              :loading="productionPersonnelLoading"
+              @click="refreshProductionPersonnel"
+            >
+              <Icon v-if="!productionPersonnelLoading" icon="ep:refresh" class="mr-5px" />
+              刷新
+            </el-button>
           </template>
           <template #table="{ resolveRows }">
             <el-table
@@ -357,12 +363,6 @@
                     placeholder="可选；重名时请加后缀"
                   />
                 </el-form-item>
-                <el-alert
-                  title="正式工默认使用六位 PIN 码，初始值 888888；本人可在个人中心修改 PIN 或切换密码签名。"
-                  type="info"
-                  :closable="false"
-                  show-icon
-                />
                 <el-form-item class="team-leader-workbench__form-actions">
                   <el-button
                     type="primary"
@@ -398,12 +398,6 @@
                     placeholder="用于密码签名方式，沿用现有密码规则"
                   />
                 </el-form-item>
-                <el-alert
-                  title="临时工无登录账号；默认使用六位 PIN 码，初始值 888888。员工可在一线页面的签名设置中修改 PIN、密码或切换方式。"
-                  type="info"
-                  :closable="false"
-                  show-icon
-                />
                 <el-form-item class="team-leader-workbench__form-actions">
                   <el-button
                     type="primary"
@@ -465,6 +459,10 @@
         >
           <Icon icon="ep:plus" class="mr-5px" />
           新增
+        </el-button>
+        <el-button :loading="pqcPersonnelLoading" @click="refreshPqcPersonnel">
+          <Icon v-if="!pqcPersonnelLoading" icon="ep:refresh" class="mr-5px" />
+          刷新
         </el-button>
       </template>
       <template #table="{ resolveRows }">
@@ -640,9 +638,6 @@
     >
       <div>
         <div class="team-leader-workbench__section-title">报工确认工作台</div>
-        <div class="team-leader-workbench__hint">
-          查看员工结构化报工，确认后按 FIFO 或手动分配到活跃订单。
-        </div>
       </div>
     </div>
     <UnifiedListTemplate
@@ -682,12 +677,14 @@
           data-team-leader-batch-approve
           @click="batchApprovalVisible = true"
         >批量批准</el-button>
-        <template v-if="showProductionReportModule">
-        <el-button :loading="loading" @click="getSubmissionList">
+        <el-button
+          v-if="showProductionReportModule || showProductionReportHistoryModule || activeLeaderTab === 'PQC'"
+          :loading="loading"
+          @click="getSubmissionList"
+        >
           <Icon v-if="!loading" icon="ep:refresh" class="mr-5px" />
           刷新
         </el-button>
-        </template>
       </template>
       <template #table="{ resolveRows }">
         <el-table
@@ -1755,6 +1752,14 @@
         >
           一键清理生产数据
         </el-button>
+        <el-button
+          :loading="activeOrderLoading"
+          data-team-leader-refresh-active-orders
+          @click="handleRefreshActiveOrders"
+        >
+          <Icon icon="ep:refresh" class="mr-5px" />
+          刷新
+        </el-button>
       </template>
       <template #table="{ resolveRows }">
         <el-table
@@ -1812,12 +1817,12 @@
           <el-table-column label="放行申请" prop="releaseApplicationStatus" min-width="150">
             <template #default="{ row }">
               <el-tag
-                :type="formatActiveOrderReleaseStatusTag(row.releaseApplicationStatus)"
+                :type="formatActiveOrderReleaseStatusTag(row.releaseApplicationStatus, row.pendingNonconformanceReviews)"
                 effect="plain"
                 :title="row.releaseSourceSnapshotHash || undefined"
                 data-team-leader-active-order-release-status
               >
-                {{ formatActiveOrderReleaseStatus(row.releaseApplicationStatus) }}
+                {{ formatActiveOrderReleaseStatus(row.releaseApplicationStatus, row.pendingNonconformanceReviews) }}
               </el-tag>
               <el-button v-if="!handoffReadOnly && row.releaseCorrectionReceivable && row.releaseApplicationId" link type="primary"
                 v-hasPermi="['mes:pro-process-pool-team-leader:maintain']" :disabled="row.readBlocked || receivingPqcCorrection"
@@ -2308,9 +2313,6 @@
     <div v-if="!showPqcModuleTabs" class="team-leader-workbench__section-head">
       <div>
         <div class="team-leader-workbench__section-title">日结待处理看板</div>
-        <div class="team-leader-workbench__hint">
-          汇总当前筛选范围内真实报工、复核和活跃订单状态，日结前未关闭项必须先处理。
-        </div>
       </div>
       <el-tag :type="dailyCloseStatusType" effect="dark" data-role-matrix-daily-close-status>
         {{ dailyCloseStatusText }}
@@ -2622,12 +2624,6 @@
             />
           </el-select>
         </el-form-item>
-        <el-alert
-          title="选择后将打开对应维护弹窗；保存时继续使用正式设备映射和设备参数接口。"
-          type="info"
-          :closable="false"
-          show-icon
-        />
       </el-form>
       <template #footer>
         <el-button @click="processConfigCreateDialogVisible = false">取消</el-button>
@@ -2698,12 +2694,6 @@
 
       <el-card v-if="!showProductionModuleTabs" shadow="never" data-team-leader-process-relation-config>
         <template #header>工序异常关系</template>
-        <el-alert
-          title="设备映射与设备参数标准已合并到“工序配置”统一表维护。"
-          type="info"
-          :closable="false"
-          show-icon
-        />
         <el-form :model="defectReasonForm" label-width="108px">
           <el-form-item label="工序ID">
             <el-input-number v-model="defectReasonForm.processId" :min="1" :controls="false" />
@@ -4927,6 +4917,7 @@ const showProductionModuleTabs = computed(
 const showProductionResponsibleRoutes = computed(
   () =>
     showProductionModuleTabs.value &&
+    activeProductionModuleTab.value !== 'report' &&
     (responsibleRouteLoading.value ||
       responsibleRouteRows.value.length > 0 ||
       activeProductionModuleTab.value === 'personnel' ||
@@ -5909,7 +5900,11 @@ const assertStage1SimulationDouble100 = (result: Stage1ActiveOrderCompleteSimula
   }
 }
 
-const formatActiveOrderReleaseStatus = (status?: string) => {
+const formatActiveOrderReleaseStatus = (
+  status?: string,
+  pendingReviews?: TeamLeaderActiveOrderRespVO['pendingNonconformanceReviews']
+) => {
+  if (pendingReviews?.length) return '不合格评审'
   if (!status) return '未申请'
   if (status === 'NONCONFORMANCE_VOID') return 'QA已作废'
   if (status === 'NONCONFORMANCE_REWORK') return '已结束并转入返工'
@@ -5923,7 +5918,11 @@ const formatActiveOrderReleaseStatus = (status?: string) => {
   return `未知放行状态：${status}`
 }
 
-const formatActiveOrderReleaseStatusTag = (status?: string) => {
+const formatActiveOrderReleaseStatusTag = (
+  status?: string,
+  pendingReviews?: TeamLeaderActiveOrderRespVO['pendingNonconformanceReviews']
+) => {
+  if (pendingReviews?.length) return 'danger'
   if (!status) return 'info'
   if (status === 'NONCONFORMANCE_VOID') return 'danger'
   if (status === 'NONCONFORMANCE_REWORK') return 'warning'
@@ -6359,6 +6358,14 @@ const loadActiveOrders = async () => {
     throw error
   } finally {
     if (isCurrent()) activeOrderLoading.value = false
+  }
+}
+
+const handleRefreshActiveOrders = async () => {
+  try {
+    await loadActiveOrders()
+  } catch (error) {
+    ElMessage.error(resolveErrorMessage(error, '活跃订单刷新失败'))
   }
 }
 
@@ -8837,6 +8844,9 @@ watch(() => route.query.workbenchTab, (tab) => {
 })
 
 watch(activePqcModuleTab, async (tab) => {
+  if (tab === 'personnel' && activeLeaderTab.value === 'PQC') {
+    await refreshPqcPersonnel()
+  }
   if ((tab === 'management' || tab === 'history') && activeLeaderTab.value === 'PQC') {
     queryParams.leaderType = 'PQC'
     queryParams.pageNo = 1
@@ -8892,7 +8902,9 @@ const handleLeaderTypeChange = async (value: string | number) => {
       loadLegacyProductionWorkbenchData()
     }
   } else {
-    refreshPqcPersonnel()
+    if (!showPqcModuleTabs.value || activePqcModuleTab.value === 'personnel') {
+      refreshPqcPersonnel()
+    }
   }
   await resetSubmissionMultiFilter()
 }
@@ -10921,7 +10933,9 @@ onMounted(() => {
       getSubmissionList()
     }
   } else {
-    refreshPqcPersonnel()
+    if (!showPqcModuleTabs.value || activePqcModuleTab.value === 'personnel') {
+      refreshPqcPersonnel()
+    }
     if (
       !showPqcModuleTabs.value ||
       activePqcModuleTab.value === 'management' ||
@@ -11130,7 +11144,7 @@ const listColumnFilterDefinitions5 = computed<ListColumnFilterDefinition[]>(() =
     key: 'releaseApplicationStatus',
     label: '放行申请',
     type: 'text',
-    getValue: (row) => [formatActiveOrderReleaseStatus(row.releaseApplicationStatus)].join(' ')
+    getValue: (row) => [formatActiveOrderReleaseStatus(row.releaseApplicationStatus, row.pendingNonconformanceReviews)].join(' ')
   }
 ])
 

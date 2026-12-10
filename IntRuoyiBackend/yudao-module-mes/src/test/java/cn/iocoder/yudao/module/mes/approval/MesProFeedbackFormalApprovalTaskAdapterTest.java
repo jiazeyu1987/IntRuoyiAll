@@ -35,8 +35,7 @@ class MesProFeedbackFormalApprovalTaskAdapterTest {
 
     @Test void approvedSourceDisappearsFromTodoWithoutChangingRawStatus() {
         MesProFeedbackDO source = feedback(5660L).setApproveUserId(341L);
-        stubCandidates(List.of(source));
-        when(projection.read(List.of(source))).thenReturn(Map.of(5660L, approved()));
+        stubCandidates(List.of()); // Production SQL excludes the formal source before returning candidate IDs.
         var result = adapter.page(query(341L, ApprovalTaskViewType.TODO, 1, 10));
         assertEquals(0L, result.getTotal()); assertTrue(result.getList().isEmpty());
         assertEquals(MesProFeedbackStatusEnum.APPROVING.getStatus(), source.getStatus());
@@ -45,18 +44,17 @@ class MesProFeedbackFormalApprovalTaskAdapterTest {
 
     @Test void designatedApproverDoesNotSeeOtherReviewersDoneAndTimelineIsDenied() {
         MesProFeedbackDO source = feedback(5660L);
-        stubCandidates(List.of(source));
-        when(projection.read(List.of(source))).thenReturn(Map.of(5660L, approved()));
+        stubCandidates(List.of()); // Formal submissions are excluded by the SQL membership predicate.
         assertEquals(0L, adapter.page(query(340L, ApprovalTaskViewType.DONE, 1, 10)).getTotal());
         when(feedbackMapper.selectById(5660L)).thenReturn(source);
+        when(projection.read(List.of(source))).thenReturn(Map.of(5660L, approved()));
         assertThrows(IllegalStateException.class, () -> adapter.listTimeline(timeline(340L)));
     }
 
     @Test void mixedRowsFilterBeforePaginationAndKeepConsistentTotals() {
         MesProFeedbackDO source = feedback(5660L).setApproveUserId(341L);
         MesProFeedbackDO legacy = feedback(5661L).setApproveUserId(341L);
-        stubCandidates(List.of(source, legacy));
-        when(projection.read(List.of(source, legacy))).thenReturn(Map.of(5660L, approved()));
+        stubCandidates(List.of(legacy)); // SQL candidate fixture contains only legacy approvals.
         var first = adapter.page(query(341L, ApprovalTaskViewType.TODO, 1, 1));
         var second = adapter.page(query(341L, ApprovalTaskViewType.TODO, 2, 1));
         assertEquals(1L, first.getTotal()); assertEquals("5661", first.getList().get(0).getSourceTaskId());
@@ -64,11 +62,8 @@ class MesProFeedbackFormalApprovalTaskAdapterTest {
     }
 
     @Test void countOnlyRetainsFormalDecisionAndReviewerEligibility() {
-        MesProFeedbackDO approvedSource = feedback(5660L).setApproveUserId(341L);
-        MesProFeedbackDO pending = feedback(5661L).setApproveUserId(341L);
-        when(feedbackMapper.selectUnifiedApprovalList(eq(341L), isNull(), anyList(), isNull()))
-                .thenReturn(List.of(approvedSource, pending));
-        when(projection.read(List.of(pending, approvedSource))).thenReturn(Map.of(5660L, approved()));
+        when(approvalQueries.query(any())).thenAnswer(call -> new cn.iocoder.yudao.framework.mybatis.core.query.QueryWrapperX<Long>());
+        when(approvalQueries.count(any())).thenReturn(1L); // Formal source was excluded by SQL; pending legacy remains.
         var result = adapter.window(query(341L, ApprovalTaskViewType.TODO, 1, 10), new ApprovalQueryWindow(0, 0));
         assertEquals(1L, result.getTotal());
         assertTrue(result.getList().isEmpty());
@@ -107,8 +102,7 @@ class MesProFeedbackFormalApprovalTaskAdapterTest {
                 new MesFeedbackFormalReviewProjection.Fact(event(282240L, 5660L), review(282240L, "REJECTED")))) {
             for (var view : List.of(ApprovalTaskViewType.TODO, ApprovalTaskViewType.DONE, ApprovalTaskViewType.MY_INITIATED)) {
                 for (boolean global : List.of(false, true)) {
-                    stubCandidates(List.of(source));
-                    when(projection.read(List.of(source))).thenReturn(Map.of(5660L, fact));
+                    stubCandidates(List.of()); // Formal source never reaches Java projection in any view.
                     var context = query(341L, view, 1, 10).setGlobalView(global);
                     var page = adapter.page(context);
                     assertEquals(0L, page.getTotal(), view + " global=" + global);
@@ -121,39 +115,50 @@ class MesProFeedbackFormalApprovalTaskAdapterTest {
         verifyNoInteractions(feedbackService);
     }
 
-    @Test void proofEligibilityScansFixedWindowsAndCountsExactlyWithoutColumnFilters() {
+    @Test void doneCountUsesSqlMembershipAndDoesNotScanFormalProofForCandidateWindows() {
         var rows = java.util.stream.LongStream.range(1000, 1403)
+                .filter(id -> (id - 1000) % 3 != 0) // Formal-source rows are excluded in SQL.
                 .mapToObj(id -> feedback(id).setApproveUserId(341L).setStatus(MesProFeedbackStatusEnum.UNCHECK.getStatus())).toList();
         var byId = rows.stream().collect(java.util.stream.Collectors.toMap(MesProFeedbackDO::getId, row -> row));
         var offsets = new java.util.ArrayList<Integer>();
         when(approvalQueries.query(any())).thenAnswer(call -> new cn.iocoder.yudao.framework.mybatis.core.query.QueryWrapperX<Long>());
-        when(approvalQueries.count(any())).thenReturn(403L);
+        when(approvalQueries.count(any())).thenReturn((long) rows.size());
         when(approvalQueries.window(any())).thenAnswer(call -> {
             var wrapper = (com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<?>) call.getArgument(0);
             var matcher = java.util.regex.Pattern.compile("LIMIT ([0-9]+),200$").matcher(wrapper.getSqlSegment());
             assertTrue(matcher.find(), wrapper.getSqlSegment());
             int offset = Integer.parseInt(matcher.group(1)); offsets.add(offset);
-            return rows.subList(offset, Math.min(offset + 200, rows.size())).stream().map(MesProFeedbackDO::getId).toList();
+            return offset >= rows.size() ? List.of() : rows.subList(offset, Math.min(offset + 200, rows.size()))
+                    .stream().map(MesProFeedbackDO::getId).toList();
         });
         when(feedbackMapper.selectById(anyLong())).thenAnswer(call -> byId.get(call.getArgument(0)));
-        when(projection.read(anyList())).thenAnswer(call -> {
-            List<MesProFeedbackDO> batch = call.getArgument(0);
-            assertTrue(batch.size() <= 200);
-            var facts = new java.util.HashMap<Long, MesFeedbackFormalReviewProjection.Fact>();
-            for (var row : batch) {
-                long eventId = row.getId() + 10000;
-                if ((row.getId() - 1000) % 3 == 0) facts.put(row.getId(),
-                        new MesFeedbackFormalReviewProjection.Fact(event(eventId, row.getId()), review(eventId, "APPROVED")));
-            }
-            return facts;
-        });
         var result = adapter.page(query(341L, ApprovalTaskViewType.DONE, 2, 10));
         assertEquals(268L, result.getTotal());
         assertEquals(java.util.stream.LongStream.range(1000, 1403).filter(id -> (id - 1000) % 3 != 0).skip(10).limit(10).mapToObj(String::valueOf).toList(),
                 result.getList().stream().map(cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskSummary::getSourceTaskId).toList());
-        assertEquals(List.of(0, 200, 400), offsets);
-        verify(projection, times(3)).read(anyList());
+        assertEquals(List.of(0), offsets);
+        verify(approvalQueries, times(1)).count(any());
+        verify(projection, never()).read(anyList());
         verify(projection, never()).reviewedFeedbackIds(any());
+    }
+
+    @Test void doneSqlKeepsOnlyApprovedOrActuallyRejectedLegacyRowsForTheEligibleActor() {
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(7L);
+        try {
+            var mapper = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesFeedbackApprovalQueryMapper.class,
+                    org.mockito.Mockito.CALLS_REAL_METHODS);
+            var query = mapper.query(query(341L, ApprovalTaskViewType.DONE, 1, 10));
+            String sql = query.getSqlSegment();
+            assertTrue(sql.contains("NOT EXISTS"), sql);
+            assertTrue(sql.contains("f.remark REGEXP '[^[:space:]]'"), sql);
+            assertTrue(sql.contains("f.update_time > f.create_time"), sql);
+            assertTrue(sql.contains("f.approve_user_id"), sql);
+            assertTrue(query.getParamNameValuePairs().values().containsAll(List.of(7L, 341L,
+                    MesProFeedbackStatusEnum.PREPARE.getStatus(), MesProFeedbackStatusEnum.UNCHECK.getStatus(),
+                    MesProFeedbackStatusEnum.FINISHED.getStatus())));
+        } finally {
+            cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();
+        }
     }
 
     private static MesFeedbackFormalReviewProjection.Fact approved() {
@@ -167,9 +172,11 @@ class MesProFeedbackFormalApprovalTaskAdapterTest {
                 "MES_PRO_FEEDBACK", "5660", "5660", null);
     }
     private void stubCandidates(List<MesProFeedbackDO> rows) {
-        when(approvalQueries.query(any())).thenAnswer(call->new cn.iocoder.yudao.framework.mybatis.core.query.QueryWrapperX<Long>());
+        when(approvalQueries.query(any())).thenAnswer(call -> new cn.iocoder.yudao.framework.mybatis.core.query.QueryWrapperX<Long>());
         when(approvalQueries.count(any())).thenReturn((long)rows.size());
-        when(approvalQueries.window(any())).thenReturn(rows.stream().map(MesProFeedbackDO::getId).toList());
+        if (!rows.isEmpty()) {
+            when(approvalQueries.window(any())).thenReturn(rows.stream().map(MesProFeedbackDO::getId).toList());
+        }
         for(var row:rows) when(feedbackMapper.selectById(row.getId())).thenReturn(row);
     }
 

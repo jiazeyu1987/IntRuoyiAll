@@ -160,8 +160,6 @@ async function main() {
     await editor.waitFor({ state: 'visible', timeout: config.pageTimeoutMs })
     const ruleButton = editor.getByRole('button', { name: '规则识别' })
     assert.equal(await ruleButton.count(), 1, 'rule_detect_button_missing')
-    const text = await editor.innerText()
-    assert.match(text, /代码规则识别可在任意版本执行/, 'rule_draft_generation_boundary_missing')
     const ruleResponse = await autoDraftResponsePromise
     const rulePayload = await ruleResponse.json().catch(() => null)
     assert.ok(ruleResponse.ok(), `rule_detect_http_failed:${ruleResponse.status()}:${JSON.stringify(rulePayload)}`)
@@ -248,8 +246,7 @@ async function main() {
         disabledSelects: Array.from(sidebar.querySelectorAll('.el-form-item .el-select')).map((node) => ({
           text: node.textContent?.replace(/\s+/g, ' ').trim(),
           disabled: node.classList.contains('is-disabled')
-        })),
-        readonlyWarning: sidebar.textContent?.includes('代码规则识别可在任意版本执行') || false
+        }))
       }))
       throw new Error(`selected_rule_controls_not_editable:${JSON.stringify(diagnostic)}`)
     }

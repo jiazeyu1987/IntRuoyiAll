@@ -13,12 +13,6 @@
       </div>
     </div>
 
-    <el-alert
-      :closable="false"
-      show-icon
-      title="该工作台依赖真实产品契约和 productId。缺少 productId 时将保持空白，不会伪造成功状态。"
-      type="info"
-    />
 
     <ProductDetailDialog
       v-model="detailVisible"

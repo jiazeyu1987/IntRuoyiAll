@@ -91,7 +91,6 @@ def test_local_restart_no_longer_requires_approval_matrix_signing_secret():
     assert "TABLE_COMMENT='DCC_PREPARATION_PROOF_V1_READY'" in script
 
 
-
 def test_local_restart_applies_profile_page_schema_dependencies_before_backend_start():
     script = read_script("restart-int-ruoyi-local.ps1")
 

@@ -696,9 +696,6 @@
         </el-table-column>
       </el-table>
 
-      <div class="edhr-batch-page__field-hint">
-        预检只读取前置条件，不会修改角色、签名、BPM、路线或模板数据。
-      </div>
 
       <template #footer>
         <el-button @click="readinessDialogVisible = false">关 闭</el-button>
@@ -823,9 +820,6 @@
       <div class="edhr-batch-page__trace-action-head">
         <div class="edhr-batch-page__trace-title">
           {{ selectedTraceBatch?.batchExecutionCode || selectedTraceBatch?.batchCode || '当前批次' }}
-        </div>
-        <div class="edhr-batch-page__field-hint">
-          追溯入口聚合流程、操作和归档证据，避免列表行展示过多次级按钮。
         </div>
       </div>
       <div class="edhr-batch-page__trace-actions">

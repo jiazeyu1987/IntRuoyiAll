@@ -38,4 +38,16 @@ class MesProNightlyReplanJobTest {
         assertNotNull(component);
         assertEquals("mesProNightlyReplanJob", component.value());
     }
+    @Test
+    void execute_shouldPropagateTenantFailureToScheduler() throws Exception {
+        var annotation = MesProNightlyReplanJob.class.getMethod("execute", String.class)
+                .getAnnotation(cn.iocoder.yudao.framework.tenant.core.job.TenantJob.class);
+        org.junit.jupiter.api.Assertions.assertTrue(annotation.failOnError());
+        MesProNightlyReplanService service = mock(MesProNightlyReplanService.class);
+        RuntimeException failure = new IllegalStateException("replan failed");
+        when(service.executeNightlyReplan(any(LocalDateTime.class))).thenThrow(failure);
+        org.junit.jupiter.api.Assertions.assertSame(failure,
+                org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                        () -> new MesProNightlyReplanJob(service).execute("")));
+    }
 }

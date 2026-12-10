@@ -57,9 +57,6 @@
     width="min(1200px, 96vw)"
     :close-on-click-modal="false"
   >
-    <el-alert type="info" :closable="false" show-icon class="mb-4">
-      仅允许从芋道源码导出、在瑛泰集团导入。请使用已存在且启用的目标账号；导入保留账号原有角色，不复制密码、签名、班组关系或历史任务候选。
-    </el-alert>
     <div class="transfer-upload">
       <input
         ref="fileInput"

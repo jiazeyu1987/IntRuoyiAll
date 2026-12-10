@@ -407,7 +407,6 @@
       <div class="edhr-dhr-template__drawer-head">
         <div>
           <div class="edhr-dhr-template__strong">{{ currentTemplateLabel }}</div>
-          <div class="edhr-dhr-template__muted">影响范围记录来自后端停用/作废操作</div>
         </div>
         <el-button :loading="impactLoading" @click="loadImpactList">刷新</el-button>
       </div>

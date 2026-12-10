@@ -1,6 +1,5 @@
 <template>
   <ContentWrap>
-    <el-alert v-if="source.description" :title="source.description" type="info" :closable="false" class="mb-12px" />
     <el-form inline @submit.prevent="search">
       <el-form-item v-for="field in source.fields" :key="field.key" :label="field.label" :required="field.required">
         <el-select v-if="field.options" v-model="query[field.key]" class="!w-240px" clearable>

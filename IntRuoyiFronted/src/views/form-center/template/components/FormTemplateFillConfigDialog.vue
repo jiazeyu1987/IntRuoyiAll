@@ -12,13 +12,6 @@
     >
       <main class="batch-record-cell-rules-editor__main-panel">
         <el-alert
-          v-if="readonlyMode"
-          title="代码规则识别可在任意版本执行；识别后会自动生成或复用草稿版本，应用并保存仍需草稿。"
-          type="warning"
-          :closable="false"
-          show-icon
-        />
-        <el-alert
           v-if="errorMessage"
           :title="errorMessage"
           type="error"
@@ -60,7 +53,6 @@
           <div class="batch-record-cell-rules-editor__panel-head">
             <div>
               <strong>原表单</strong>
-              <p>点击任意单元格只会选中规则目标，不会触发日期框、签名框或复选框。</p>
             </div>
             <el-tag class="scheme-d-tag" type="info" effect="plain">只读</el-tag>
           </div>

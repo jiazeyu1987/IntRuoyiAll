@@ -15,7 +15,6 @@
     </template>
     <div v-loading="loading" class="registration-certificate-upload-body">
       <form v-if="detail" novalidate @submit.prevent="submit">
-        <el-alert title="提交后正式内容保持原样，审核通过后更新并保留全部历史。" type="info" :closable="false" class="mb-16px"/>
         <section class="certificate-section">
           <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2></div><span class="certificate-ownership-badge">{{ facts.ownProduct ? '关联系统产品模式' : '手动录入产品模式' }}</span></div>
           <div class="certificate-field-grid columns-3">

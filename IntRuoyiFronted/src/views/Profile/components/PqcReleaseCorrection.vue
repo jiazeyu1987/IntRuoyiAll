@@ -35,13 +35,6 @@
         show-icon
       />
       <template v-if="task && task.taskStatus !== 'DONE'">
-        <el-alert
-          class="mt-16px"
-          type="info"
-          :closable="false"
-          title="请在原决定后按补正原因完善正式资料，填写补正说明后重新提交PQC审查。"
-          show-icon
-        />
         <el-tabs class="mt-16px">
           <el-tab-pane v-for="category in categories" :key="category.key" :label="category.label">
             <el-upload

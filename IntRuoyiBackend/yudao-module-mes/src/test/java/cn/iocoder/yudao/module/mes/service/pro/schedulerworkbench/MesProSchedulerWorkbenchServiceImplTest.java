@@ -168,7 +168,7 @@ class MesProSchedulerWorkbenchServiceImplTest {
         assertEquals(2L, summary.getResourceUnconfiguredCount());
         assertEquals(7L, summary.getBlockingIssueCount());
         assertEquals(4L, summary.getMaterialShortageCount());
-        assertEquals("每晚 02:00 自动重排；已报工、已完成、手工锁定任务保持不动。", summary.getNightlyReplanText());
+        assertEquals("每晚 02:30 自动重排；已报工、已完成、手工锁定任务保持不动。", summary.getNightlyReplanText());
         assertEquals("全局队列仍有资源未配置 2 项、维修设备 1 台、今日物料短缺 4 项；本次排产是否阻断以预览/发布前检查结果为准。",
                 summary.getTodayActionSuggestion());
         assertTrue(summary.getTodayActionSuggestion().contains("预览/发布前检查结果"),
@@ -332,7 +332,7 @@ class MesProSchedulerWorkbenchServiceImplTest {
         MesProSchedulerWorkbenchPolicySettingsRespVO settings = service.getPolicySettings();
 
         assertEquals("02:00", settings.getErpWorkOrderSyncTime());
-        assertEquals("02:00", settings.getNightlyReplanTime());
+        assertEquals("02:30", settings.getNightlyReplanTime());
         assertEquals("PROMISE_DATE", settings.getPriorityRule());
         assertEquals(true, settings.getProtectReportedTasks());
         assertEquals(true, settings.getProtectCompletedTasks());
@@ -547,6 +547,8 @@ class MesProSchedulerWorkbenchServiceImplTest {
 
         assertEquals("02:00", settings.getErpWorkOrderSyncTime());
         assertEquals("03:00", settings.getNightlyReplanTime());
+        assertEquals("每晚 03:00 自动重排；已报工、已完成、手工锁定任务保持不动。",
+                service.getSummary(LocalDate.of(2026, 12, 9)).getNightlyReplanText());
         assertEquals(true, settings.getDefaultScheduleUseEnabled());
         assertEquals("MANUAL_OVERRIDE", settings.getDefaultScheduleCapacityMode());
         assertEquals(new BigDecimal("30"), settings.getDefaultFiniteHourlyCapacity());

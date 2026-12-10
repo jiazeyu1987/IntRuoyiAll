@@ -3,7 +3,6 @@
     完整性校验
   </el-button>
   <el-dialog v-model="visible" title="校验全部可见历史批次" width="780px" :close-on-click-modal="false" @closed="cancel">
-    <el-alert title="检查全部可见历史批次的人员、设备、物料证据，不受当前搜索条件影响。取消后当前分块处理完即停止，不再发起下一块。" type="info" :closable="false" />
     <p role="status">{{ statusLabel }} · 已检查 {{ checked }} 个批次 · 异常 {{ errors.length }} 个批次</p>
     <el-alert v-if="failure" :title="failure" type="error" :closable="false" />
     <el-table :data="errors" max-height="360" border>

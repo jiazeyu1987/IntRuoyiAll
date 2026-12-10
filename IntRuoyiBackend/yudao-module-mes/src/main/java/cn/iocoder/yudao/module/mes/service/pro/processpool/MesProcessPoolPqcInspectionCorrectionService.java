@@ -81,6 +81,8 @@ public class MesProcessPoolPqcInspectionCorrectionService {
     private final MesProEdhrNonconformanceReviewService nonconformanceReviewService;
 
     @Resource
+    private cn.iocoder.yudao.module.mes.service.pro.frontline.MesPqcSamplingRecalculation samplingRecalculation;
+    @Resource
     private cn.iocoder.yudao.module.system.api.permission.PermissionApi permissionApi;
     @Resource
     private MesProcessPoolSubmissionReviewMapper reviewMapper;
@@ -196,6 +198,19 @@ public class MesProcessPoolPqcInspectionCorrectionService {
         }
         List<MesPqcInspectionPieceDetailDO> existingDetails = pieceDetailMapper.selectListByTaskIdForUpdate(task.getId());
         validateExistingDetails(task, existingDetails);
+        MesPqcInspectionTaskDO originalTask = org.springframework.beans.BeanUtils.instantiateClass(MesPqcInspectionTaskDO.class);
+        org.springframework.beans.BeanUtils.copyProperties(task, originalTask);
+        if (ownReturn != null && command.getInspectionTotal() == null) {
+            throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "inspectionTotal");
+        }
+        if (command.getInspectionTotal() != null) {
+            var sampling = samplingRecalculation.calculate(task, command.getInspectionTotal());
+            var plan = new java.util.LinkedHashMap<>(MesPqcInspectionItemPlan.require(task));
+            sampling.forEach((code, evidence) -> plan.put(code, evidence.inspectionQuantity()));
+            task.setInspectionItemPlanJson(MesPqcInspectionItemPlan.encode(plan));
+            task.setInspectionSamplingPlanJson(JsonUtils.toJsonString(sampling));
+            task.setPlannedInspectionQuantity(plan.values().stream().mapToInt(Integer::intValue).max().orElseThrow());
+        }
         Map<String, MesPqcItemEquipmentOption> changedEquipment = ownReturn == null ? Map.of()
                 : resolveOwnReturnedEquipmentChanges(command, task, existingDetails);
         List<MesPqcInspectionPieceDetailDO> updatedDetails = buildUpdatedDetails(command, task, existingDetails);
@@ -255,7 +270,7 @@ public class MesProcessPoolPqcInspectionCorrectionService {
             throw exception(PRO_PROCESS_POOL_REVISION_DIFF_REQUIRED);
         }
 
-        GxpAuditStateEnvelope before = correctionAuditState(event, task, record, existingDetails, previousReview);
+        GxpAuditStateEnvelope before = correctionAuditState(event, originalTask, record, existingDetails, previousReview);
         String afterPayloadJson = JsonUtils.toJsonString(afterPayload);
         String signedChallenge = MesCorrectionBaselineGuard.challenge(event.getId(), event.getRawPayload(), afterPayloadJson, command.getChangeReason());
         MesProBatchRecordExecutionFieldAuditSignatureResult signature =
@@ -769,7 +784,8 @@ public class MesProcessPoolPqcInspectionCorrectionService {
         for (Map.Entry<String, List<MesPqcInspectionPieceDetailDO>> entry : existingByItem.entrySet()) {
             MesProcessPoolPqcInspectionCorrectionCommand.ItemResultCommand requested = requestedByItem.get(entry.getKey());
             List<String> values = requested.getSampleValues();
-            if (values == null || values.size() < MesPqcInspectionItemPlan.require(task).get(entry.getKey())) {
+            int plannedQuantity = MesPqcInspectionItemPlan.require(task).get(entry.getKey());
+            if (values == null || values.size() < plannedQuantity) {
                 throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "itemResults.sampleValues");
             }
             MesPqcInspectionPieceDetailDO template = entry.getValue().get(0);
@@ -830,6 +846,7 @@ public class MesProcessPoolPqcInspectionCorrectionService {
         ObjectNode payload = requireObject(event.getRawPayload(), "rawPayload").deepCopy();
         payload.put("activeOrderId", task.getActiveOrderId());
         payload.put("pqcTaskId", task.getId());
+        if (command.getInspectionTotal() != null) payload.put("inspectionTotal", command.getInspectionTotal());
         payload.put("actualInspectionQuantity", command.getActualInspectionQuantity());
         payload.set("inspectionItemPlan", JsonUtils.getObjectMapper().valueToTree(MesPqcInspectionItemPlan.require(task)));
         payload.set("inspectionSamplingPlan", JsonUtils.getObjectMapper().valueToTree(MesPqcInspectionItemPlan.requireSampling(task)));
@@ -870,6 +887,9 @@ public class MesProcessPoolPqcInspectionCorrectionService {
                 putNullable(value, "judgement", detail.getJudgement());
                 return value;
             });
+            if (MesProProcessPoolPqcRecordDO.INSPECTION_RESULT_FAILURE.equals(detail.getJudgement())) {
+                item.put("judgement", MesProProcessPoolPqcRecordDO.INSPECTION_RESULT_FAILURE);
+            }
             ((ArrayNode) item.get("sampleValues")).add(detail.getMeasuredValue());
         }
         ArrayNode array = JsonUtils.getObjectMapper().createArrayNode();
@@ -886,6 +906,8 @@ public class MesProcessPoolPqcInspectionCorrectionService {
             String afterInspectionResult) {
         List<MesProcessPoolEventRevisionFieldChangeBO> changes = new ArrayList<>();
         ObjectNode beforePayload = requireObject(event.getRawPayload(), "rawPayload");
+        if (command.getInspectionTotal() != null) addChange(changes, "PQC.INSPECTION_TOTAL", "PQC检验总数",
+                text(beforePayload.get("inspectionTotal")), String.valueOf(command.getInspectionTotal()));
         addChange(changes, "PQC.ACTUAL_INSPECTION_QUANTITY", "PQC检验数量",
                 String.valueOf(task.getActualInspectionQuantity()),
                 String.valueOf(command.getActualInspectionQuantity()));
@@ -967,6 +989,9 @@ public class MesProcessPoolPqcInspectionCorrectionService {
                                        String inspectionResult) {
         int taskUpdated = pqcTaskMapper.updateById(new MesPqcInspectionTaskDO()
                 .setId(task.getId())
+                .setInspectionItemPlanJson(task.getInspectionItemPlanJson())
+                .setInspectionSamplingPlanJson(task.getInspectionSamplingPlanJson())
+                .setPlannedInspectionQuantity(task.getPlannedInspectionQuantity())
                 .setActualInspectionQuantity(command.getActualInspectionQuantity()));
         if (taskUpdated <= 0) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "pqcInspectionTask.update");

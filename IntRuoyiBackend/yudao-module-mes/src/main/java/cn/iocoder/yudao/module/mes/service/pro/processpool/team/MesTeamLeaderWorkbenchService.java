@@ -10,5 +10,7 @@ public interface MesTeamLeaderWorkbenchService {
     PageResult<ProcessPoolTimelineEventRespVO> getSubmissionPage(Long leaderUserId, String leaderType,
                                                                  MesTeamLeaderSubmissionPageReqVO reqVO);
 
+    void deleteOrphanSubmission(Long leaderUserId, Long eventId);
+
     ProcessPoolTimelineDetailRespVO getSubmissionDetail(Long leaderUserId, String leaderType, Long eventId);
 }

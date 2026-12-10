@@ -31,7 +31,7 @@
           </div>
           <div class="calendar-status-strip">
             <span class="status-chip">
-              <label title="服务端当前排产状态：通常为截至查询结束日期的活跃任务数；无日期结果时可能返回全局当前任务数，与月内去重统计范围不同。">当前排产任务（服务端状态）</label>
+              <label>当前排产任务</label>
               <strong>{{ monthLoading || rulesLoading ? '加载中' : !monthLoaded || rulesError ? '无法确认' : monthData.currentScheduleStatus?.totalTaskCount ?? 0 }}</strong>
             </span>
             <span class="status-chip">
@@ -3062,6 +3062,7 @@ function buildCalendarRecoveryState(
 
 .calendar-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -3080,11 +3081,13 @@ function buildCalendarRecoveryState(
 }
 
 .toolbar-block-left {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  max-width: 100%;
 }
 
 .toolbar-block-right {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  max-width: 100%;
   flex-wrap: wrap;
   justify-content: flex-end;
 }
@@ -3205,7 +3208,7 @@ function buildCalendarRecoveryState(
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  min-width: 280px;
+  min-width: 0;
   padding: 0;
 }
 

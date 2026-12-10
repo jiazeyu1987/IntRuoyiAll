@@ -111,6 +111,31 @@ class MesProcessPoolProductionReportCorrectionServiceTest {
         assertEquals(event().getRawPayload(), original.getRawPayload());
     }
 
+    @Test
+    void correctingApprovedProductionReportCreatesReviewForNewSignedRevision() {
+        var original = event();
+        when(eventMapper.selectByIdForUpdate(176L)).thenReturn(original);
+        when(fragmentMapper.selectListByEventIdForUpdate(176L)).thenReturn(List.of(fragment()));
+        var reviews = (cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolSubmissionReviewMapper)
+                ReflectionTestUtils.getField(service, "submissionReviews");
+        when(reviews.selectLatestByEventIdForUpdate(176L)).thenReturn(
+                cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO.builder()
+                        .id(91L).eventId(176L).leaderUserId(3001L).leaderType("PRODUCTION").reviewStatus("APPROVED").build());
+        when(signatureService.recordFieldChangeSignature(any())).thenReturn(newSignature());
+        when(revisionService.updateProductionReportRecord(any())).thenReturn(701L);
+        when(fragmentMapper.updateById(any(MesProProcessPoolQuantityFragmentDO.class))).thenReturn(1);
+
+        assertEquals(701L, service.correct(command()));
+
+        var captured = ArgumentCaptor.forClass(MesProcessPoolEventRevisionUpdateReqBO.class);
+        verify(revisionService).updateProductionReportRecord(captured.capture());
+        assertEquals(91L, JsonUtils.parseTree(captured.getValue().getAfterPayload()).path("supersededReviewId").longValue());
+        var handoff = (cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService)
+                ReflectionTestUtils.getField(service, "handoffService");
+        verify(handoff).completeApprovedProductionCorrection(176L, 91L, 701L, 3001L);
+        verify(signatureService).recordFieldChangeSignature(any());
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
     void leaderCorrectsOriginalReturnedRecordWithOriginalEmployeeSignatureAndSeparateOperator(boolean reconfirmOnly) {

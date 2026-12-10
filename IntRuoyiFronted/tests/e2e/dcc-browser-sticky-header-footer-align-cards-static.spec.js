@@ -15,7 +15,7 @@ assert.match(
 
 assert.match(
   source,
-  /\.browser-page-layout\s*\{[\s\S]*?display:\s*flex;[\s\S]*?height:\s*calc\(100vh - 120px\);[\s\S]*?align-items:\s*stretch;/,
+  /\.browser-page-layout\s*\{[\s\S]*?display:\s*flex;[\s\S]*?height:\s*calc\(100vh - var\(--top-tool-height\) - var\(--tags-view-height\) - 35px\);[\s\S]*?align-items:\s*stretch;/,
   '文件查阅左右卡片外层必须使用同一视口高度的 flex 拉伸布局。'
 )
 

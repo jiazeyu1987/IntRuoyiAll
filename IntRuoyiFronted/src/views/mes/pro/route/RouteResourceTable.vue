@@ -38,9 +38,6 @@
           </el-button>
         </el-form-item>
       </el-form>
-      <div v-if="props.routeId" class="resource-toolbar__hint">
-        当前仅显示该工艺路线由工作站派生的设备与人工资源信息；维护请进入工作站详情。
-      </div>
     </div>
 
     <div class="resource-table-shell">

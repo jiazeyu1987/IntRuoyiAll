@@ -4,12 +4,11 @@
     :body-style="isTrackingReadonlyMode ? { padding: '10px' } : { padding: '0' }"
   >
     <div class="edhr-page-shell">
-      <div v-if="isTrackingReadonlyMode" class="edhr-page-shell__toolbar">
+      <div v-if="isTrackingReadonlyMode" class="edhr-page-shell__toolbar edhr-tablet-toolbar-head">
         <div>
           <div class="edhr-page-shell__title">{{ executionPageTitle }}</div>
-          <div class="edhr-page-shell__subtitle">{{ executionPageSubtitle }}</div>
         </div>
-        <div class="edhr-page-shell__actions">
+        <div class="edhr-page-shell__actions edhr-tablet-actions">
           <el-button @click="handleBackToList">
             <Icon icon="ep:arrow-left" class="mr-5px" />
             返回
@@ -104,9 +103,6 @@
                   <div class="edhr-page-shell__section-head">
                     <div>
                       <div class="edhr-page-shell__section-title">单表归档</div>
-                      <div class="edhr-page-shell__section-subtitle">
-                        当前执行记录的归档状态、生成和下载
-                      </div>
                     </div>
                   </div>
                   <el-alert
@@ -176,9 +172,6 @@
                 <div class="edhr-page-shell__section-head">
                   <div>
                     <div class="edhr-page-shell__section-title">电子批记录表单</div>
-                    <div class="edhr-page-shell__section-subtitle">
-                      按原始模板布局展示填写值和签名证据
-                    </div>
                   </div>
                 </div>
                 <el-alert
@@ -200,9 +193,6 @@
                 <div class="edhr-page-shell__section-head">
                   <div>
                     <div class="edhr-page-shell__section-title">追踪时间线</div>
-                    <div class="edhr-page-shell__section-subtitle">
-                      从真实电子签名与流程事件生成，只读用于审计核对
-                    </div>
                   </div>
                 </div>
                 <el-alert
@@ -1197,8 +1187,7 @@
                       :limit="1"
                       :is-show-tip="false"
                     />
-                    <div class="edhr-page-shell__attachment-hint">
-                      eDHR 受控附件：上传结果需进入附件绑定、签名与审计链保存，不作为普通字段值提交。
+                    <div v-if="field.attachmentRule" class="edhr-page-shell__attachment-hint">
                       <span v-if="field.attachmentRule" class="edhr-page-shell__attachment-rule">
                         {{ formatAttachmentRule(field.attachmentRule) }}
                       </span>
@@ -1214,8 +1203,7 @@
                       :http-request="createEdhrAttachmentUploadRequest(field)"
                       :show-btn-text="false"
                     />
-                    <div class="edhr-page-shell__attachment-hint">
-                      eDHR 受控附件：图片上传结果需进入附件绑定、签名与审计链保存。
+                    <div v-if="field.attachmentRule" class="edhr-page-shell__attachment-hint">
                       <span v-if="field.attachmentRule" class="edhr-page-shell__attachment-rule">
                         {{ formatAttachmentRule(field.attachmentRule) }}
                       </span>
@@ -1231,8 +1219,7 @@
                       :http-request="createEdhrAttachmentUploadRequest(field)"
                       :limit="parsePositiveNumber(field.constraints.maxCount) || 9"
                     />
-                    <div class="edhr-page-shell__attachment-hint">
-                      eDHR 受控附件：多图片上传结果需进入附件绑定、签名与审计链保存。
+                    <div v-if="field.attachmentRule" class="edhr-page-shell__attachment-hint">
                       <span v-if="field.attachmentRule" class="edhr-page-shell__attachment-rule">
                         {{ formatAttachmentRule(field.attachmentRule) }}
                       </span>
@@ -1262,11 +1249,8 @@
             <div class="edhr-page-shell__section-head">
               <div>
                 <div class="edhr-page-shell__section-title">待保存变更</div>
-                <div class="edhr-page-shell__section-subtitle">
-                  保存前核对字段变更、原因和审计基准
-                </div>
               </div>
-              <div v-if="hasPendingFieldAuditChanges" class="edhr-page-shell__section-actions">
+              <div v-if="hasPendingFieldAuditChanges" class="edhr-page-shell__section-actions edhr-tablet-actions">
                 <el-button
                   v-hasPermi="['mes:pro-batch-record-execution:field-audit-update', 'mes:pro-batch-record-execution:update', 'mes:pro-batch-record-execution:golden-finger']"
                   type="primary"
@@ -1497,12 +1481,6 @@
             placeholder="请输入复核备注"
           />
         </el-form-item>
-        <el-alert
-          title="正式电子签名时间由系统自动生成，不支持人工选择或回填。"
-          type="info"
-          :closable="false"
-          show-icon
-        />
       </el-form>
       <template #footer>
         <el-button @click="closeFormReviewSignDialog">取 消</el-button>
@@ -4436,12 +4414,6 @@ const executionPageTitle = computed(() => {
   return `${reportName}填写`
 })
 
-const executionPageSubtitle = computed(() =>
-  isTrackingReadonlyMode.value
-    ? '展示执行参数、原始表单和追踪时间线'
-    : '填写当前工序表单，保存字段变更后提交执行'
-)
-
 const currentBatchExecutionId = computed(() => readRouteQueryString(route.query.batchExecutionId))
 
 const buildCellValueKey = (rowIndex: number, columnIndex: number) => `${rowIndex}:${columnIndex}`
@@ -5900,7 +5872,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .edhr-page-shell__content.is-fill-workspace {
   gap: 0;
-  min-height: calc(100vh - 142px);
+  min-height: calc(100vh - var(--top-tool-height) - var(--tags-view-height) - 57px);
 }
 
 .edhr-fill-workspace {
@@ -5908,7 +5880,7 @@ onBeforeUnmount(() => {
   grid-template-columns: 136px minmax(0, 1fr);
   width: 100%;
   min-width: 1024px;
-  height: calc(100vh - 142px);
+  height: calc(100vh - var(--top-tool-height) - var(--tags-view-height) - 57px);
   min-height: 620px;
   overflow: hidden;
   border: 1px solid #dbe3ef;
@@ -7400,3 +7372,5 @@ onBeforeUnmount(() => {
   }
 }
 </style>
+
+<style scoped src="./shared/tablet-toolbar.css"></style>

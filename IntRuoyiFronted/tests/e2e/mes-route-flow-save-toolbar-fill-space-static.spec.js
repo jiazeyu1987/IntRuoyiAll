@@ -46,7 +46,7 @@ assert.ok(
 
 assert.match(
   graph,
-  /\.route-flow-graph-designer\s*\{[\s\S]*?height:\s*calc\(100vh - 210px\);[\s\S]*?max-height:\s*none;[\s\S]*?\}/,
+  /\.route-flow-graph-designer\s*\{[\s\S]*?height:\s*calc\(100vh - var\(--top-tool-height\) - var\(--tags-view-height\) - 125px\);[\s\S]*?max-height:\s*none;[\s\S]*?\}/,
   '流转关系图根容器必须取消 640px 高度上限并占满底部空白。'
 )
 

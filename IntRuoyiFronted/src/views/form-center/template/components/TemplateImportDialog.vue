@@ -31,9 +31,6 @@
             </div>
           </template>
         </el-autocomplete>
-        <div class="form-template-import-dialog__hint">
-          版本号由系统自动生成；导入时会自动进行代码规则识别。选择已有模板将生成升版版本，并按审批流自动发布或等待审批后发布。
-        </div>
       </el-form-item>
       <el-form-item label="备注" prop="remark">
         <el-input
@@ -263,13 +260,6 @@ const submitForm = async () => {
     .el-textarea__inner {
       resize: vertical;
     }
-  }
-
-  .form-template-import-dialog__hint {
-    margin-top: 6px;
-    color: #7b8496;
-    font-size: 12px;
-    line-height: 18px;
   }
 
   .form-template-import-dialog__upload {

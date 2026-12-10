@@ -39,11 +39,12 @@ test('stale rejection rounds and missing original tasks fail without opening ano
 test('normal submit carries changed values, current signature and original rejected version to resubmission', async () => {
   const h = harness([], detail)
   const itemResults = [{itemCode: 'A', sampleValues: ['4', '5', '6']}]
-  const receipt = await h.submitReturnedPqcInspection(detail, {actualInspectionQuantity: 3, scrapQuantity: 1, itemResults, signaturePassword: 'test-pin'}, {isRequestContextCurrent: () => true})
+  const receipt = await h.submitReturnedPqcInspection(detail, {inspectionTotal: 120, actualInspectionQuantity: 3, scrapQuantity: 1, itemResults, signaturePassword: 'test-pin'}, {isRequestContextCurrent: () => true})
   assert.equal(receipt.eventId, row.eventId)
   assert.equal(h.calls[0].payload.expectedRevisionId, 2)
   assert.equal(h.calls[0].payload.rejectedReviewId, 31)
   assert.deepEqual(h.calls[0].payload.correction.itemResults, itemResults)
+  assert.equal(h.calls[0].payload.correction.inspectionTotal, 120)
   assert.equal(h.calls[0].payload.correction.actualInspectionQuantity, 3)
   assert.equal(h.calls[0].payload.correction.signaturePassword, 'test-pin')
   assert.equal(h.calls[0].payload.correction.eventId, 101)

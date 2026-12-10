@@ -40,7 +40,7 @@ const screenRule = findRule(
 )
 assert.match(screenRule, /width:\s*1920px;/, 'PQC stage uses the reference canvas width.')
 assert.match(screenRule, /max-width:\s*none;/, 'PQC fullscreen screen should not be capped by a fixed max-width.')
-assert.match(screenRule, /height:\s*1080px;/, 'PQC stage uses the reference canvas height.')
+assert.match(screenRule, /height:\s*var\(--frontline-pqc-canvas-height,\s*1080px\);/, 'PQC stage can fill the released header space and defaults to the reference canvas height.')
 assert.match(screenRule, /min-height:\s*0;/, 'PQC fullscreen screen should not force unused vertical blank space.')
 assert.doesNotMatch(
   screenRule,

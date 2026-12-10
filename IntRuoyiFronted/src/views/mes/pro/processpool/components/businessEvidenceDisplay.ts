@@ -540,7 +540,7 @@ const enums: Record<string, Record<string, string>> = {
     PRODUCT_RELEASE: '产品放行',
     OTHER_SYSTEM: '其他系统'
   },
-  handlingConclusion: { CLOSED_LOOP: '闭环完成', RETURNED_TO_INVESTIGATION: '已退回调查' },
+  handlingConclusion: { CLOSED_LOOP: '整改闭环处理', RETURNED_TO_INVESTIGATION: '已退回调查' },
   correctiveStatus: { DRAFT: '待整改', SUBMITTED: '待验证', RETURNED: '已退回整改', VERIFIED: '验证通过' },
   verificationResult: { PASS: '通过', FAIL: '不通过' },
   eventType: {

@@ -21,7 +21,6 @@ const indexPage = fs.readFileSync(indexPath, 'utf8')
 const api = fs.readFileSync(apiPath, 'utf8')
 assert.ok(fs.existsSync(realE2ePath), 'real Playwright E2E entry must exist')
 
-assert.match(dialog, /代码规则识别可在任意版本执行/)
 assert.match(dialog, /handleAutoDetect/)
 assert.match(dialog, /pendingAiCandidates/)
 assert.match(dialog, /应用识别结果/)

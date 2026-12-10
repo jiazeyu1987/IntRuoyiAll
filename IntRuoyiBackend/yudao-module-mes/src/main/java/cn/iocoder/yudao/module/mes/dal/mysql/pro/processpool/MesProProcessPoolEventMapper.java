@@ -14,6 +14,33 @@ import java.util.List;
 @Mapper
 public interface MesProProcessPoolEventMapper extends BaseMapperX<MesProProcessPoolEventDO> {
 
+    @org.apache.ibatis.annotations.Update("""
+            UPDATE mes_pro_process_pool_event e SET deleted = 1, updater = #{userId}, update_time = NOW()
+            WHERE e.id = #{id} AND e.tenant_id = #{tenantId} AND e.deleted = 0
+              AND e.event_type = 'PRODUCTION_SUBMIT'
+              AND NOT EXISTS (
+                SELECT 1 FROM mes_pro_process_pool_active_order o
+                WHERE o.tenant_id = e.tenant_id AND o.deleted = 0 AND o.active_status = 'ACTIVE'
+                  AND (o.work_order_id = e.work_order_id
+                    OR CAST(o.id AS CHAR) = JSON_UNQUOTE(JSON_EXTRACT(e.raw_payload, '$.activeOrderId'))
+                    OR EXISTS (SELECT 1 FROM mes_pro_process_pool_report_allocation a
+                      WHERE a.tenant_id = e.tenant_id AND a.event_id = e.id
+                        AND a.active_order_id = o.id AND a.deleted = 0)))
+            """)
+    int deleteOrphanSubmission(@Param("id") Long id, @Param("tenantId") Long tenantId,
+                               @Param("userId") Long userId);
+
+    /** The dedicated index is required: never scan unrelated event rows under FOR UPDATE. */
+    @org.apache.ibatis.annotations.Select("""
+            SELECT * FROM mes_pro_process_pool_event FORCE INDEX (idx_pqc_review_group)
+            WHERE tenant_id = #{tenantId} AND event_type = 'PQC_INSPECTION' AND deleted = 0
+              AND pqc_submission_group_hash = SHA2(#{groupId}, 256)
+              AND JSON_UNQUOTE(JSON_EXTRACT(raw_payload, '$.pqcSubmissionGroupId')) = #{groupId}
+            ORDER BY id FOR UPDATE
+            """)
+    List<MesProProcessPoolEventDO> selectPqcReviewGroupForUpdate(@Param("tenantId") Long tenantId,
+                                                              @Param("groupId") String groupId);
+
     default List<MesProProcessPoolEventDO> selectFormalProductionByFeedbackIds(Long tenantId,
                                                                             Collection<Long> feedbackIds) {
         if (feedbackIds.isEmpty()) return Collections.emptyList();

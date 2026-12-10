@@ -26,7 +26,7 @@ function deferred() {
   return { promise, resolve, reject }
 }
 function harness(options = {}) {
-  const calls = [], alerts = []
+  const calls = [], alerts = [], confirmations = []
   const settings = { manualReplanStartOffsetDays: 1, manualReplanRuntimeCapacityBasis: 'PLANNED',
     manualReplanPreserveManualTasks: true, manualReplanReason: '', ...options.settings }
   const state = { selectedScheduleOrders: ref([{ id: 1, workOrderId: 11, code: 'A' }]),
@@ -51,11 +51,39 @@ function harness(options = {}) {
     getScheduleOrderList: async silent => { calls.push(['list', silent]); if (options.refreshError) throw new Error('list unavailable'); return true },
     loadLatestSuccessfulScheduleApplyTime: async silent => { calls.push(['latest', silent]); if (options.latestError) throw new Error('latest unavailable') },
     emitter: { emit: (...args) => calls.push(['emit', ...args]) }, MES_PRO_TASK_GANTT_REFRESH_EVENT: 'gantt',
-    ElMessageBox: { alert: async (...args) => alerts.push(args) }, h: (_tag, _props, text) => text }
+    ElMessageBox: { confirm: async (...args) => { confirmations.push(args); if (options.confirm) return options.confirm(); return 'confirm' }, alert: async (...args) => alerts.push(args) }, h: (_tag, _props, text) => text }
   const handlers = new Function(...Object.keys(bindings), js)(...Object.values(bindings))
-  return { ...state, ...handlers, calls, alerts, settings }
+  return { ...state, ...handlers, calls, alerts, confirmations, settings }
 }
 const cases = {
+  async cancellation() {
+    for (const action of ['cancel', 'close']) {
+      const h = harness({ confirm: async () => { throw action } })
+      await h.applyReplan()
+      assert.equal(h.confirmations.length, 1)
+      assert.equal(h.confirmations[0][0], '是否确认重排？')
+      assert.equal(h.calls.length, 0, '取消不得发出预检、预览或应用请求')
+      assert.equal(h.pendingReplanApply.value, null)
+      assert.equal(h.replanError.value, '')
+      assert.equal(h.replanApplyLoading.value, false)
+    }
+  },
+  async confirmationFailure() {
+    const h = harness({ confirm: async () => { throw new Error('dialog unavailable') } })
+    await h.applyReplan()
+    assert.match(h.replanError.value, /dialog unavailable/)
+    assert.equal(h.calls.some(c => c[0] === 'apply'), false)
+  },
+  async warningDetails() {
+    const h = harness({ result: { applied: true, summary: { blockingIssueCount: 0 },
+      issues: [{ severity: 'WARNING', workOrderCode: 'WO-1', materialCode: 'MAT-1', message: '缺少 3 件' },
+               { severity: 'WARNING', message: '<script>仅作为文本</script>' }] } })
+    await h.applyReplan()
+    assert.equal(h.alerts[0][2].type, 'warning')
+    assert.match(h.alerts[0][0], /告警 2 条/)
+    assert.match(h.alerts[0][0], /WO-1 \/ MAT-1：缺少 3 件/)
+    assert.match(h.alerts[0][0], /<script>仅作为文本<\/script>/)
+  },
   async success() {
     const h = harness(); await h.applyReplan()
     assert.deepEqual(h.calls.map(c => c[0]), ['settings', 'preflight', 'preview', 'apply', 'emit', 'list', 'latest'])
@@ -147,6 +175,7 @@ const cases = {
     await h.applyReplan(); const applied = h.calls.filter(c => c[0] === 'apply')
     assert.deepEqual(applied[0][1], applied[1][1]); assert.equal(h.calls.filter(c => c[0] === 'settings').length, 1)
     assert.equal(h.calls.filter(c => c[0] === 'preview').length, 1); assert.equal(h.pendingReplanApply.value, null)
+    assert.equal(h.confirmations.length, 1, '原请求重试不重复创建新的确认与预览')
     assert.deepEqual(h.lastReplanParticipatingScheduleOrderIds.value, [1]); assert.equal(h.alerts.length, 1)
   },
   async calendarRetry() {
@@ -169,6 +198,7 @@ const cases = {
     const first = h.applyReplan(); assert.equal(h.replanApplyLoading.value, true)
     h.selectedScheduleOrders.value = [{ id: 2, workOrderId: 12 }]
     await h.applyReplan(); assert.equal(h.calls.length, 1)
+    assert.equal(h.confirmations.length, 1)
     gate.resolve(h.settings); await first
     const request = h.calls.find(c => c[0] === 'apply')[1]; assert.deepEqual(request.scheduleOrderIds, [1])
     assert.deepEqual(h.lastReplanParticipatingScheduleOrderIds.value, [1])

@@ -266,7 +266,6 @@ assertIncludes(importDialog, 'importTemplateDoc')
 assertIncludes(importDialog, 'el-autocomplete')
 assertIncludes(importDialog, 'loadTemplateOptions')
 assertIncludes(importDialog, 'selectedTemplateId')
-assertIncludes(importDialog, '版本号由系统自动生成')
 if (/payload\.append\(\s*['"]versionNo['"]/.test(importDialog)) {
   throw new Error('导入弹窗不得向后端提交手工版本号，版本号必须由后端自动生成')
 }

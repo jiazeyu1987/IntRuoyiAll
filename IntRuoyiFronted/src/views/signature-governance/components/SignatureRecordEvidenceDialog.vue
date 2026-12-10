@@ -3,7 +3,6 @@
     <el-alert v-if="state.error" :title="state.error" type="error" :closable="false" show-icon />
     <el-skeleton v-else-if="state.loading" :rows="8" animated />
     <template v-else-if="state.selected">
-      <el-alert title="此处展示原始签名的本地核验诊断；业务完整追溯及外部可信时间须分别核验。" type="info" :closable="false" />
       <el-descriptions :column="2" border class="evidence-fields">
         <el-descriptions-item label="全局编号">{{ state.selected.globalId }}</el-descriptions-item>
         <el-descriptions-item label="签名编号">{{ state.selected.evidence.id }}</el-descriptions-item>

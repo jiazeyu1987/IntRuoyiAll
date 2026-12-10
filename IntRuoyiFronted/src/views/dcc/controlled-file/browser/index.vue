@@ -718,9 +718,6 @@
           :precision="0"
           controls-position="right"
         />
-        <div class="batch-recognition-dialog__hint">
-          同一个批量任务内按该数量并发识别，后台通过共享 claim 防止多个 Codex 抢同一个文件。
-        </div>
       </div>
 
       <div class="batch-recognition-dialog__section">
@@ -4027,7 +4024,7 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
 
 .browser-page-layout {
   display: flex;
-  height: calc(100vh - 120px);
+  height: calc(100vh - var(--top-tool-height) - var(--tags-view-height) - 35px);
   min-height: 520px;
   align-items: stretch;
   overflow: hidden;

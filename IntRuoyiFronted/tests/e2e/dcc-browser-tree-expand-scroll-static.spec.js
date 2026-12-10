@@ -69,7 +69,7 @@ assert.match(
 )
 assert.match(
   browserPage,
-  /\.browser-page-layout \{[\s\S]*height: calc\(100vh - 120px\);[\s\S]*min-height: 520px;[\s\S]*overflow: hidden;[\s\S]*\}/,
+  /\.browser-page-layout \{[\s\S]*height: calc\(100vh - var\(--top-tool-height\) - var\(--tags-view-height\) - 35px\);[\s\S]*min-height: 520px;[\s\S]*overflow: hidden;[\s\S]*\}/,
   'browser page layout must isolate overflow instead of letting the left tree expand the document'
 )
 assert.match(

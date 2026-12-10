@@ -2,7 +2,7 @@
   <doc-alert title="Redis 缓存" url="https://doc.iocoder.cn/redis-cache/" />
   <doc-alert title="本地缓存" url="https://doc.iocoder.cn/local-cache/" />
 
-  <el-scrollbar height="calc(100vh - 88px - 40px - 50px)">
+  <el-scrollbar height="calc(100vh - var(--top-tool-height) - var(--tags-view-height) - 93px)">
     <el-row>
       <!-- 基本信息 -->
       <el-col :span="24" class="card-box" shadow="hover">

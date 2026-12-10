@@ -3,9 +3,6 @@
     <div class="showroom-assignment-workbench__toolbar">
       <div>
         <h3 class="showroom-assignment-workbench__title">补充指派工作台</h3>
-        <p class="showroom-assignment-workbench__subtitle">
-          展示真实指派待办、站内信追踪和自动提交结果，不提供站外降级。
-        </p>
       </div>
       <div class="showroom-assignment-workbench__actions">
         <el-select v-model="filters.targetType" :disabled="routeAssignmentId !== undefined" clearable placeholder="目标类型">
@@ -142,13 +139,6 @@
           </template>
 
           <template v-else>
-            <el-alert
-              :closable="false"
-              class="mt-16px"
-              show-icon
-              type="info"
-              title="整产品指派请到产品管理页完成填写并提交审批"
-            />
           </template>
         </template>
       </div>

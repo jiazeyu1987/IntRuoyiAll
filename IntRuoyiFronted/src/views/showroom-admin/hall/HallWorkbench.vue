@@ -13,12 +13,6 @@
       </div>
     </div>
 
-    <el-alert
-      :closable="false"
-      show-icon
-      title="该工作台依赖真实 hall 和 products 契约。缺少真实数据时不会伪造映射成功。"
-      type="info"
-    />
 
     <HallEditorDialog v-model="editorVisible" :hall="hall" @saved="handleSaved" />
     <HallProductMappingDialog v-model="mappingVisible" :hall="hall" :products="products" @saved="handleSaved" />

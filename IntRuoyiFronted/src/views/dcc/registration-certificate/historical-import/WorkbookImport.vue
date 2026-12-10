@@ -1,5 +1,5 @@
 <template>
-  <el-button v-if="canImport" @click="open">批量导入 Excel</el-button>
+  <el-button v-if="canImport" v-hasPermi="['dcc:registration-certificate:historical-import:workbook']" @click="open">批量导入 Excel</el-button>
   <el-dialog v-model="visible" title="批量导入注册证" width="540px" append-to-body destroy-on-close
     :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy">
     <p>选择注册证信息表（.xlsx）。国内注册证、CE 证书和 FDA 证书将作为历史导入记录显示在注册证列表，公司证件跳过。</p>

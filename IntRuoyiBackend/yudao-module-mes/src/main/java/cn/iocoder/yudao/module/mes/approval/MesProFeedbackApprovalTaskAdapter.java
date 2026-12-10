@@ -116,19 +116,13 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
                     : cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesFeedbackApprovalQueryMapper.CREATED;
             query.last("ORDER BY ("+time+") IS NULL ASC,"+time+" DESC,CAST(f.id AS BINARY) ASC LIMIT "+offset+","+limit);
             var rows=approvalQueries.window(query).stream().map(this::requireFeedback).toList();
-            var formal=formalReviewProjection.read(rows);var summaries=new ArrayList<ApprovalTaskSummary>();
-            for(var row:rows){
-                // Production review remains in report management, outside every approval-center view.
-                if (formal.containsKey(row.getId())) continue;
-                boolean done = isApprovalDone(row);
-                if(context.getViewType()==ApprovalTaskViewType.TODO&&done || context.getViewType()==ApprovalTaskViewType.DONE&&!done)continue;
-                summaries.add(toSummary(row));
-            }
+            var summaries=new ArrayList<ApprovalTaskSummary>();
+            for(var row:rows) summaries.add(toSummary(row));
             if(split.hasDynamicFilters())cn.iocoder.yudao.module.bpm.approval.service.ApprovalListFilterValues.enrichUsers(summaries,filterUsers);
             return new PageResult<>(summaries,total);
         };
-        // Formal corrections can remove candidates even without a column filter, so exact count always uses proof.
-        return cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskFilteredWindow.read(List.of(candidates),context,window,true,split::matches);
+        return cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskFilteredWindow.read(List.of(candidates),context,window,
+                split.hasDynamicFilters(),split::matches);
     }
 
     @Override
@@ -403,10 +397,6 @@ public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
             return feedback.getUpdateTime();
         }
         return null;
-    }
-
-    private static boolean isApprovalDone(MesProFeedbackDO feedback) {
-        return APPROVED_DONE_STATUSES.contains(feedback.getStatus()) || isRejectedFeedback(feedback);
     }
 
     private static boolean isRejectedFeedback(MesProFeedbackDO feedback) {

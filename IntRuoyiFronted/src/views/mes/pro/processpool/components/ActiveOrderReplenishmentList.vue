@@ -3,11 +3,6 @@
     补料单
   </el-button>
   <el-dialog v-model="visible" title="订单补料单" width="1000px" :close-on-click-modal="false">
-    <el-alert
-      title="以下为当前生产订单的补料记录。"
-      type="info"
-      :closable="false"
-    />
     <el-alert v-if="error" :title="error" type="error" :closable="false" class="my-12px" />
     <el-table v-else v-loading="loading" :data="lines" empty-text="暂无补料单">
       <el-table-column prop="billNo" label="补料单号" min-width="145" />

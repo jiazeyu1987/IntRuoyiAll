@@ -790,22 +790,14 @@
               <strong>当前工艺路线负责人配置</strong>
             </div>
             <el-alert
-              v-if="isRouteGroupTemplate"
-              title="目录模板不参与生产授权，请在具体工艺流程中配置生产组长。"
-              :closable="false"
-              show-icon
-              type="info"
-              data-flow-panel="route-start-production-leader-template"
-            />
-            <el-alert
-              v-else-if="!isProductionFlow"
+              v-if="!isRouteGroupTemplate && !isProductionFlow"
               title="工艺路线节点类型缺失或无效，无法配置生产组长。"
               :closable="false"
               show-icon
               type="error"
             />
             <div
-              v-else
+              v-else-if="!isRouteGroupTemplate"
               v-loading="routeStartProductionLeadersLoading"
               class="route-flow-graph-designer__selected-detail-editor"
               :data-flow-field-editor="selectedBoundaryDetailFieldKey"
@@ -2077,9 +2069,6 @@
               />
             </el-select>
           </el-form-item>
-          <div class="route-flow-capacity-workstation-repair__hint">
-            选择工序后，当前工序会绑定和该工序一样的工作站；不会直接弹出工作站编号列表。
-          </div>
         </template>
         <template v-else>
           <el-form-item label="所在车间" prop="workshopId">
@@ -10626,7 +10615,7 @@ defineExpose({
   display: flex;
   flex-direction: column;
   gap: 10px;
-  height: calc(100vh - 210px);
+  height: calc(100vh - var(--top-tool-height) - var(--tags-view-height) - 125px);
   min-height: 480px;
   max-height: none;
   overflow: hidden;
@@ -10683,13 +10672,6 @@ defineExpose({
 .route-flow-graph-designer__summary strong {
   color: #172033;
   font-size: 14px;
-}
-
-.route-flow-capacity-workstation-repair__hint {
-  margin: -4px 0 14px 112px;
-  color: #6b7280;
-  font-size: 12px;
-  line-height: 1.5;
 }
 
 .route-flow-capacity-workstation-repair__readonly {

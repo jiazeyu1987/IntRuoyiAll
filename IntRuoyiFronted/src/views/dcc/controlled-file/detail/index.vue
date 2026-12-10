@@ -36,8 +36,6 @@
           <span>版本：{{ ['WORKING', 'DRAFT'].includes(fileDetail.status) ? '草稿' : getDccVersionDisplayText(fileDetail.versionNo) }}</span>
           <el-tag :type="getDetailStatusTagType(fileDetail.status)">{{ getDetailStatusLabel(fileDetail.status) }}</el-tag>
         </div>
-        <el-alert v-if="applicationViewMode" type="info" :closable="false"
-          title="这里显示本次申请的文件与审批记录；待审文件须完成审批及生效后方可正式使用。" />
         <el-alert v-if="applicationViewMode && fileDetail.status === 'WITHDRAWN'" type="warning" :closable="false"
           :title="`本次申请已撤回：${fileDetail.rejectReason || '请查看本次流程记录'}。重新提交将从直接主管审核开始，重新指派并完整会签。`" />
         <el-button v-if="applicationViewMode && detailReadSelectionState.selection?.applicationType === 'OBSOLETE' && !activeObsoleteAction && canSubmitObsoleteAction"
@@ -613,7 +611,6 @@
         :title="`${fileDetail.effectiveDate || '生效日期未记录'} 生效，生效前不得执行；旧版保持当前执行版。`" />
     </ContentWrap>
     <ContentWrap v-if="showDetailManagementActions && pendingRevisions.length" aria-label="正在办理的正式变更">
-      <el-alert title="已有正式变更正在办理。原受控版本继续按其生效状态使用，请查看下方申请及审批进度，勿重复发起。" type="info" :closable="false" />
       <el-descriptions v-for="application in pendingRevisions" :key="String(application.id)" title="本次变更申请" :column="2" border class="mt-12px">
         <el-descriptions-item label="实际变更类型">{{ revisionChangeLabel(application.revisionChangeType) }}</el-descriptions-item>
         <el-descriptions-item label="当前阶段">{{ getDetailStatusLabel(application.status) }}</el-descriptions-item>
@@ -705,7 +702,7 @@
             <Icon icon="ep:connection" class="mr-5px" />
             关联文档入口
           </el-button>
-          
+
         </div>
       </div>
       <div class="detail-project-code-linkage-grid">
@@ -748,12 +745,10 @@
         <div class="controlled-browser-linkage-card">
           <div class="controlled-browser-linkage-card__label">发布文件</div>
           <div class="controlled-browser-linkage-card__value">{{ publishedFileBusinessText }}</div>
-          <div class="controlled-browser-linkage-card__meta">状态来源：后端发布件可用性</div>
         </div>
         <div class="controlled-browser-linkage-card">
           <div class="controlled-browser-linkage-card__label">盖章文件</div>
           <div class="controlled-browser-linkage-card__value">{{ stampedFileBusinessText }}</div>
-          <div class="controlled-browser-linkage-card__meta">状态来源：后端盖章件可用性</div>
         </div>
         <div class="controlled-browser-linkage-card">
           <div class="controlled-browser-linkage-card__label">当前执行受控版本来源</div>
@@ -802,7 +797,7 @@
     <ContentWrap v-if="!isBrowserTraceabilityPage" v-loading="approvalLoading" class="dcc-detail-surface mt-16px">
       <el-alert v-if="approvalProgressError" :title="approvalProgressError" type="error" :closable="false" />
       <el-alert v-else-if="approvalProgressNotice" :title="approvalProgressNotice" type="info" :closable="false" />
-      <el-alert v-else-if="approvalLoading && !approvalProgressScope" title="正在核验本轮审批流程身份；尚未读取的阶段不作推断。" type="info" :closable="false" />
+      <el-alert v-else-if="approvalLoading && !approvalProgressScope" title="正在核验审批流程" type="info" :closable="false" />
       <div class="mb-12px flex items-center justify-between gap-12px">
         <div class="text-15px font-600">审批阶段进度</div>
         <div class="text-13px text-[var(--el-text-color-secondary)]">
@@ -1526,15 +1521,6 @@
         </template>
         <template #table="{ resolveRows, sortColumnAttrs, handleSortChange: handleTemplateSortChange }">
           <el-alert
-            class="mb-12px"
-            data-testid="dcc-controlled-print-policy-hint"
-            type="info"
-            title="当前策略：直接受控打印"
-            description="当前文件类别无需打印审批，提交后直接生成受控打印件，并以 DIRECT_PRINTED 状态写入打印记录。"
-            show-icon
-            :closable="false"
-          />
-          <el-alert
             v-if="controlledPrintRecordsError"
             type="error"
             :title="controlledPrintRecordsError"
@@ -2234,7 +2220,6 @@
         </el-form-item>
 
         <template v-if="shouldCollectFourthNodeFiles">
-          <el-alert title="最终批准前需确认盖章 PDF 和正式存入路径；培训与分发证据由前序节点冻结。" type="info" :closable="false" />
           <el-form-item label="盖章 PDF" :error="actionDialog.fieldErrors.stampedPdfUploadTicket">
             <div class="w-full">
               <el-upload
@@ -2791,15 +2776,6 @@
     width="560px"
     destroy-on-close
   >
-    <el-alert
-      class="mb-12px"
-      data-testid="dcc-controlled-print-policy-dialog"
-      type="info"
-      title="当前文件类别无需打印审批"
-      description="提交后将直接生成受控打印件，审批/打印状态记录为 DIRECT_PRINTED。"
-      show-icon
-      :closable="false"
-    />
     <el-alert
       v-if="controlledPrintDialog.inlineError"
       type="error"

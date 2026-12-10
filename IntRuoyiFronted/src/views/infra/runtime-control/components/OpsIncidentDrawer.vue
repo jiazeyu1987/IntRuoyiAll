@@ -8,11 +8,6 @@
         </el-button>
         <el-tag>共 {{ props.page?.total || 0 }} 条</el-tag>
       </div>
-      <el-alert
-        title="事故闭环只记录告警、操作记录、发布包、备份点、责任人与处理结果，不执行发布、备份、回滚或恢复命令。"
-        type="warning"
-        :closable="false"
-      />
 
       <el-table
         :data="rows"

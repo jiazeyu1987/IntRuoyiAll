@@ -59,7 +59,7 @@ import static org.mockito.Mockito.*;
  * Real parent services, aggregation/backfill writes, mappers and audit writer share a disposable H2 transaction.
  * Only formal-source discovery, progress, pick-list freeze, transfer trace and identity/signature are boundary doubles.
  */
-class MesCompletionAggregationAuditTransactionTest {
+public class MesCompletionAggregationAuditTransactionTest {
     private static final String ORDER = "mes_pro_process_pool_active_order";
     private static final String COMPLETION = "mes_pro_process_pool_order_process_completion";
     private static final String TASK = "mes_pqc_inspection_task";
@@ -82,6 +82,28 @@ class MesCompletionAggregationAuditTransactionTest {
     private MesProcessPoolActiveOrderCompletionReceiptMapper completionReceiptMapper;
     private MesTeamLeaderActiveOrderCompletionProgressPort progress;
 
+    public static String sha2ForH2(String value, int bits) throws java.security.NoSuchAlgorithmException {
+        if (bits != 256) throw new IllegalArgumentException("Fixture supports SHA-256 only");
+        return value == null ? null : java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(
+                        value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
+    /** Only the MySQL index hint is removed; filtering, ordering and FOR UPDATE remain intact. */
+    @org.apache.ibatis.plugin.Intercepts(@org.apache.ibatis.plugin.Signature(
+            type = org.apache.ibatis.executor.statement.StatementHandler.class, method = "prepare",
+            args = {Connection.class, Integer.class}))
+    public static class PqcGroupIndexHintForH2 implements org.apache.ibatis.plugin.Interceptor {
+        @Override
+        public Object intercept(org.apache.ibatis.plugin.Invocation invocation) throws Throwable {
+            var statement = (org.apache.ibatis.executor.statement.StatementHandler) invocation.getTarget();
+            var bound = statement.getBoundSql();
+            ReflectionTestUtils.setField(bound, "sql", bound.getSql().replaceAll(
+                    "(?i)FORCE\\s+INDEX\\s*\\(idx_pqc_review_group\\)", ""));
+            return invocation.proceed();
+        }
+    }
+
     @BeforeEach
     void fixture() throws Exception {
         previousBeanFactory = ReflectionTestUtils.getField(SpringUtil.class, "beanFactory");
@@ -100,7 +122,14 @@ class MesCompletionAggregationAuditTransactionTest {
                 MesProcessPoolSubmissionReviewDO.class, MesProProcessPoolEventRevisionDO.class,
                 GxpAuditEventDO.class, GxpAuditEventRelationDO.class, GxpAuditLedgerSequenceDO.class,
                 GxpAuditPolicyActivationDO.class, GxpAuditPolicyOperationDO.class)) createTable(row);
+        // H2 exercises rollback/business SQL only; it does not prove InnoDB lock ranges.
+        jdbc.execute("CREATE ALIAS SHA2 FOR '" + getClass().getName() + ".sha2ForH2'");
+        jdbc.execute("ALTER TABLE mes_pro_process_pool_event ADD pqc_submission_group_hash VARCHAR(64) "
+                + "GENERATED ALWAYS AS (SHA2(JSON_UNQUOTE(JSON_EXTRACT(raw_payload, '$.pqcSubmissionGroupId')), 256))");
+        jdbc.execute("CREATE INDEX idx_pqc_review_group ON mes_pro_process_pool_event "
+                + "(tenant_id, event_type, deleted, pqc_submission_group_hash, id)");
         var config = new MybatisConfiguration();
+        config.addInterceptor(new PqcGroupIndexHintForH2());
         config.setMapUnderscoreToCamelCase(true);
         config.addInterceptor(new MesActiveOrderMaintenanceAuditTransactionTest.MysqlBitLiteralForH2());
         var tenantPlugin = new MybatisPlusInterceptor();

@@ -1,12 +1,6 @@
 <template>
   <Dialog v-model="dialogVisible" title="上传大小策略" width="1080px">
     <div v-loading="loading">
-      <el-alert
-        class="mb-16px"
-        type="info"
-        :closable="false"
-        title="建议基线：正文及附件每文件 100MB。全局策略适用于当前租户；类别或用途专属策略优先，超过限制会拒绝上传。策略须保存并启用后才生效。"
-      />
       <div class="mb-16px flex items-center justify-between gap-12px">
         <el-button
           type="primary"

@@ -88,6 +88,18 @@ class MesProEdhrFormalReverseTraceAdapterTest {
     }
 
     @Test
+    void bulkCatalogIsReusedByTheSameRequestReader() {
+        var reader = adapter(Category.MATERIAL).newReadSession(new MesProEdhrReverseTraceReadSession());
+        var catalogs = reader.readCatalogs(List.of(batch));
+        org.mockito.Mockito.clearInvocations(originMapper, traceLinkMapper, completionReceiptMapper,
+                eventMapper, pqcRecordMapper, reviewMapper, releaseApplicationMapper, releaseTransactionMapper);
+        assertEquals(catalogs.get(batch.getId()), reader.readCatalog(batch));
+        assertEquals(catalogs.get(batch.getId()), reader.readCatalog(batch));
+        org.mockito.Mockito.verifyNoInteractions(originMapper, traceLinkMapper, completionReceiptMapper,
+                eventMapper, pqcRecordMapper, reviewMapper, releaseApplicationMapper, releaseTransactionMapper);
+    }
+
+    @Test
     void emptyCatalogAndEvaluationUseTheSameSourceVersion() {
         when(executionMapper.selectPage(any(MesProBatchRecordExecutionPageReqVO.class)))
                 .thenReturn(new PageResult<>(List.of(), 0L));

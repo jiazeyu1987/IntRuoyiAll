@@ -14,7 +14,7 @@ const submitJs = ts.transpile(submitSource, { target: ts.ScriptTarget.ES2022 })
 async function submit(overrides = {}, failure) {
   const calls = []
   const state = {
-    priorityForm: { id: 900, priorityNo: 99, promiseDate: '', plannedStartTime: '', remark: '', reason: '调整优先级', ...overrides },
+    priorityForm: { id: 900, priorityNo: 99, promiseDate: '', plannedStartTime: '', remark: '', ...overrides },
     prioritySaving: { value: false },
     priorityDialogVisible: { value: true },
     message: {
@@ -38,7 +38,7 @@ async function main() {
   const emptyDates = await submit()
   await emptyDates.run()
   assert.deepEqual(emptyDates.calls, [
-    ['update', { id: 900, priorityNo: 99, remark: '', reason: '调整优先级' }],
+    ['update', { id: 900, priorityNo: 99, remark: '' }],
     ['success', '排产工单已调整'], ['refresh']
   ], '空日期工单应能保存优先级，不提交空字符串日期，也不补造日期')
   assert.equal(emptyDates.state.prioritySaving.value, false)
@@ -49,7 +49,7 @@ async function main() {
   assert.equal(withDates.calls[0][1].promiseDate, '2026-11-26')
   assert.equal(withDates.calls[0][1].plannedStartTime, '2026-11-25 08:00:00')
 
-  for (const overrides of [{ priorityNo: 0 }, { priorityNo: 1.5 }, { reason: ' ' }, { id: undefined }]) {
+  for (const overrides of [{ priorityNo: 0 }, { priorityNo: 1.5 }, { id: undefined }]) {
     const invalid = await submit(overrides)
     await invalid.run()
     assert.equal(invalid.calls.length, 1)
@@ -73,7 +73,7 @@ async function main() {
   )
   for (const route of ['/lock', '/unlock']) {
     const routeSource = controller.slice(controller.indexOf(`@PutMapping("${route}")`))
-    assert(routeSource.startsWith(`@PutMapping("${route}")\n    @Operation`))
+    assert(routeSource.replace(/\r\n/g, '\n').startsWith(`@PutMapping("${route}")\n    @Operation`))
     assert.match(routeSource.slice(0, 220), /@PreAuthorize\("@ss\.hasPermission\('mes:pro-schedule-order:update'\)"\)/)
   }
   console.log('PASS: priority-only submission, validation, failed-save handling and calendar lock permission')

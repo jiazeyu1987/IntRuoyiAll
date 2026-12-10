@@ -6,9 +6,6 @@
       <div class="showroom-narration-workbench__toolbar">
         <div>
           <h3 class="showroom-narration-workbench__title">讲解工作台</h3>
-          <p class="showroom-narration-workbench__subtitle">
-            展柜讲解音频统一走共享阿里云 NLS；在这里设置默认音色、AppKey 和 AccessToken 后，后续展柜生成都使用这套默认值。
-          </p>
         </div>
         <div class="showroom-narration-workbench__actions">
           <el-button :loading="loading" @click="loadDefaults">刷新状态</el-button>

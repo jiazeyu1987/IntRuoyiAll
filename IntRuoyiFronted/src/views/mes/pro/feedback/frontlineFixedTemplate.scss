@@ -100,6 +100,7 @@
 .frontline-production-stage .frontline-operator-screen {
   position: absolute;
   inset: 0;
+  height: var(--frontline-production-canvas-height, 1080px);
   transform: scale(var(--frontline-production-scale, 1));
   transform-origin: top left;
   font-family: inherit;
@@ -150,9 +151,10 @@
   background: #dfe8e2;
 }
 
-// 浏览器会强制全屏元素跟随视口高度；只让外层滚动，内部画布保持键盘弹出前的布局。
-.frontline-operator-panel.is-production-fullscreen.is-production-keyboard-open,
-.frontline-operator-panel.is-pqc-fullscreen.is-pqc-keyboard-open {
+// 全屏期间始终保留同一个布局容器，聚焦和失焦不再改变布局树。
+.frontline-operator-panel.is-production-fullscreen,
+.frontline-operator-panel.is-pqc-fullscreen,
+.frontline-operator-panel:fullscreen {
   display: block;
   overflow: auto;
 
@@ -160,6 +162,7 @@
     display: grid;
     place-items: center;
     width: 100%;
+    height: 100%;
   }
 }
 
@@ -168,7 +171,7 @@
   inset: 0;
   width: 1920px;
   max-width: none;
-  height: 1080px;
+  height: var(--frontline-pqc-canvas-height, 1080px);
   min-height: 0;
   margin: 0;
   grid-template-rows: clamp(130px, 7.8125vw, 150px) minmax(0, 1fr);

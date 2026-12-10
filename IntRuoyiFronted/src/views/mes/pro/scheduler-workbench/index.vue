@@ -1,7 +1,6 @@
 <template>
   <div class="scheduler-workbench" v-loading="loading">
     <el-alert v-if="summaryError" title="工作台汇总加载失败" :description="summaryError" type="error" :closable="false" show-icon />
-    <el-alert title="当前排产口径" description="当前排产卡片使用同一次成功排产范围：报工偏差仅含已排产、生产中订单；工序及路线在制含待排产、已排产、生产中订单，排除冻结和手工完成，且须有启用未完成工序；瓶颈仅取该范围前10项。今日任务、今日反馈及全局治理风险另按各自日期或全局范围统计。" type="info" :closable="false" />
     <el-button v-if="summaryError || processWipErrorMessage" @click="reloadWorkbench">重新加载工作台</el-button>
     <Dialog
       v-model="schedulerSettingsDialogVisible"
@@ -1380,7 +1379,7 @@ const policySettingsForm = reactive<SchedulerWorkbenchPolicySettingsVO>({
   manualReplanPreserveManualTasks: true,
   manualReplanReason: '',
   erpWorkOrderSyncTime: '02:00',
-  nightlyReplanTime: '02:00',
+  nightlyReplanTime: '02:30',
   priorityRule: 'PROMISE_DATE',
   protectReportedTasks: true,
   protectCompletedTasks: true,
@@ -1511,6 +1510,10 @@ const syncProcessWipShiftCapacityDrafts = (rows: MesProScheduleOrderProcessWipVO
 }
 
 const getProcessWipRowKey = (row: MesProScheduleOrderProcessWipVO) => {
+  // Element Plus renders scoped table slots once with an empty row while it
+  // registers the column. That placeholder is not a business row and must
+  // not be reported as a malformed persisted WIP record.
+  if (!row || Object.keys(row).length === 0) return '__process_wip_column_preview__'
   if (row.routeVersionId == null || row.routeProcessId == null) {
     console.error(`工序在制数据缺少路线工序标识，processId=${row.processId ?? '未知'}`)
     throw new Error('工序在制数据未关联有效的路线工序，无法显示，请刷新后核对。')
@@ -2331,8 +2334,10 @@ const wipListColumnFilters: ListColumnFilterDefinition[] = [
 
 .scheduler-workbench__offset-field {
   display: flex;
+  flex-direction: column;
   width: 100%;
-  align-items: center;
+  min-width: 0;
+  align-items: flex-start;
   gap: 8px;
 }
 
@@ -2342,9 +2347,11 @@ const wipListColumnFilters: ListColumnFilterDefinition[] = [
 }
 
 .scheduler-workbench__offset-field span {
+  max-width: 100%;
   color: var(--el-text-color-secondary);
   font-size: 12px;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .scheduler-workbench__settings-footer {

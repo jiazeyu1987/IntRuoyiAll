@@ -183,6 +183,7 @@ class MesP0TeamLeaderReviewSignatureServiceTest {
         set(reqBO, "setLeaderType", String.class, MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PQC);
         reqBO.setExpectedReviews(List.of(firstDisplayedPqcContext()));
         set(reqBO, "setReviewSignatureUserId", Long.class, 3999L);
+        when(eventMapper.selectById(EVENT_ID)).thenReturn(pqcReviewEvent());
         when(eventMapper.selectByIdForUpdate(EVENT_ID)).thenReturn(pqcReviewEvent());
         when(reviewMapper.insert(any(MesProcessPoolSubmissionReviewDO.class))).thenAnswer(invocation -> {
             invocation.getArgument(0, MesProcessPoolSubmissionReviewDO.class).setId(7001L);
@@ -216,7 +217,8 @@ class MesP0TeamLeaderReviewSignatureServiceTest {
                 () -> submissionReviewService.reviewSubmission(reqBO));
 
         assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_REVISION_EVENT_NOT_EXISTS.getCode(), ex.getCode());
-        verify(eventMapper).selectByIdForUpdate(EVENT_ID);
+        verify(eventMapper).selectById(EVENT_ID);
+        verify(eventMapper, never()).selectByIdForUpdate(EVENT_ID);
         verify(reviewMapper, never()).insert(any(MesProcessPoolSubmissionReviewDO.class));
     }
 
@@ -229,7 +231,8 @@ class MesP0TeamLeaderReviewSignatureServiceTest {
                 () -> submissionReviewService.reviewSubmission(reqBO));
 
         assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_REVISION_EVENT_NOT_EXISTS.getCode(), ex.getCode());
-        verify(eventMapper).selectByIdForUpdate(EVENT_ID);
+        verify(eventMapper).selectById(EVENT_ID);
+        verify(eventMapper, never()).selectByIdForUpdate(EVENT_ID);
         verify(reviewMapper, never()).insert(any(MesProcessPoolSubmissionReviewDO.class));
     }
 
@@ -238,6 +241,7 @@ class MesP0TeamLeaderReviewSignatureServiceTest {
         MesTeamLeaderSubmissionReviewReqBO reqBO = signedReviewReq();
         set(reqBO, "setLeaderType", String.class, MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PQC);
         reqBO.setExpectedReviews(List.of(firstDisplayedPqcContext()));
+        when(eventMapper.selectById(EVENT_ID)).thenReturn(pqcReviewEvent());
         when(eventMapper.selectByIdForUpdate(EVENT_ID)).thenReturn(pqcReviewEvent());
         when(reviewMapper.insert(any(MesProcessPoolSubmissionReviewDO.class))).thenAnswer(invocation -> {
             invocation.getArgument(0, MesProcessPoolSubmissionReviewDO.class).setId(7001L);

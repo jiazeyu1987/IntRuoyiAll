@@ -1,12 +1,6 @@
 <template>
   <div data-testid="dcc-category-permission-rules-tab">
     <el-alert
-      class="mb-12px"
-      type="info"
-      :closable="false"
-      title="编辑涵盖文件全部操作，须同时具备角色分配的全局编辑资格、目标项目编辑和文件类型编辑授权。浏览仅用于查看文件内容。已有细分操作规则保留原义，不自动转换为编辑。"
-    />
-    <el-alert
       v-if="errorMessage"
       class="mb-12px"
       type="error"
@@ -67,12 +61,6 @@
       data-testid="dcc-category-permission-rules-drawer"
     >
       <div v-loading="rulesLoading" class="flex flex-col gap-12px">
-        <el-alert
-          v-if="matrixRules.length"
-          type="info"
-          :closable="false"
-          :title="`审核矩阵管理 ${matrixRules.length} 条审核/批准规则；这些规则在此只读展示，不由本页替换。`"
-        />
         <el-table v-if="legacyRules.length" :data="legacyRules" border aria-label="原有细分操作规则（只读保留）">
           <el-table-column label="原有操作（只读保留）" min-width="180">
             <template #default="{ row }">{{ permissionLabel(row.actionType) }}</template>

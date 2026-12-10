@@ -53,6 +53,44 @@ class MesProFeedbackApprovalTaskAdapterTest {
     }
 
     @Test
+    void todoCountDoesNotLoadFeedbackOrFormalEvidence() {
+        when(approvalQueries.query(any())).thenReturn(new cn.iocoder.yudao.framework.mybatis.core.query.QueryWrapperX<>());
+        when(approvalQueries.count(any())).thenReturn(1234L);
+        var context = ApprovalTaskQueryContext.of(100L, ApprovalTaskViewType.TODO,
+                ApprovalModuleCode.MES_FEEDBACK, null, 1, 10);
+        var result = adapter.window(context,
+                new cn.iocoder.yudao.module.bpm.approval.service.ApprovalQueryWindow(0, 0));
+        assertEquals(1234L, result.getTotal());
+        assertTrue(result.getList().isEmpty());
+        org.mockito.Mockito.verify(approvalQueries, org.mockito.Mockito.never()).window(any());
+        org.mockito.Mockito.verifyNoInteractions(feedbackMapper, formalReviewProjection);
+    }
+
+    @Test
+    void sqlMembershipExcludesFormalSourcesAndKeepsTenantAndActor() {
+        cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(42L);
+        try {
+            var mapper = org.mockito.Mockito.mock(
+                    cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesFeedbackApprovalQueryMapper.class,
+                    org.mockito.Mockito.CALLS_REAL_METHODS);
+            var context = ApprovalTaskQueryContext.of(100L, ApprovalTaskViewType.TODO,
+                    ApprovalModuleCode.MES_FEEDBACK, null, 1, 10);
+            var query = mapper.query(context);
+            String sql = query.getSqlSegment();
+            assertTrue(sql.contains("NOT EXISTS"));
+            assertTrue(sql.contains("e.tenant_id=f.tenant_id"));
+            assertTrue(sql.contains("e.deleted=0"));
+            assertTrue(sql.contains("e.event_type='PRODUCTION_SUBMIT'"));
+            assertTrue(sql.contains("e.feedback_source_type='MES_PRO_FEEDBACK'"));
+            assertTrue(sql.contains("f.approve_user_id"));
+            assertTrue(query.getParamNameValuePairs().containsValue(42L));
+            assertTrue(query.getParamNameValuePairs().containsValue(100L));
+        } finally {
+            cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();
+        }
+    }
+
+    @Test
     void metadataDeclaresMesFeedbackRolloutContract() {
         assertEquals(ApprovalModuleCode.MES_FEEDBACK, adapter.getModuleCode());
         assertEquals("MES 报工审批", adapter.getModuleName());

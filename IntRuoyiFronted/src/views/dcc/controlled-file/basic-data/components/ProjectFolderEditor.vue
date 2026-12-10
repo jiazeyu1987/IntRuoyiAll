@@ -11,7 +11,6 @@
       </el-form-item>
       <el-form-item label="排序" required><el-input-number v-model="form.sortOrder" :disabled="deleteMode" :min="0" :precision="0" /></el-form-item>
       <el-form-item label="修改原因" required><el-input v-model="form.changeReason" maxlength="500" /></el-form-item>
-      <el-alert :title="deleteMode ? '存在子目录、文件位置或引用时不能删除。删除保留历史身份，原文件和存储位置保持不变。' : libraryScope ? '维护当前文件库的目录层级；文件存储位置保持独立。' : '仅修改本项目的目录结构，模板和文件的存储位置保持独立。'" type="info" :closable="false" />
     </el-form>
     <template #footer>
       <el-button v-if="canMaintain" :type="deleteMode ? 'danger' : 'primary'" :disabled="!ready || loading" :loading="saving" @click="deleteMode ? remove() : save()">{{ deleteMode ? '删除' : '保存' }}</el-button>

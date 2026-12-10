@@ -362,7 +362,8 @@ const router = useRouter()
 type WorkstationQuickFilterFieldKey = 'code' | 'name' | 'status'
 
 const WORKSTATION_ROUTE_PATH = '/mes/md/workstation'
-const workstationMainTableHeight = 'max(360px, calc(100vh - 300px))'
+const workstationMainTableHeight =
+  'max(360px, calc(100vh - var(--top-tool-height) - var(--tags-view-height) - 215px))'
 const workstationDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'code', label: '工作站编码', width: 150, hideable: false },
   { key: 'name', label: '工作站名称', width: 170 },

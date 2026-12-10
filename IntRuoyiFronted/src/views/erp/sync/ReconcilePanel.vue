@@ -1,5 +1,4 @@
 <template>
-  <el-alert title="ERP 物料按编码对账：核对名称、规格及重复记录。含本地建档物料；金蝶未找到不代表应删除。只可补本地缺失的编码。" type="info" :closable="false" />
   <el-input v-model="codes" type="textarea" placeholder="留空核对全部物料；也可每行输入一个编码，最多 100 个" :disabled="busy" @input="report = undefined" />
   <el-button v-hasPermi="['erp:data-config:operate']" :loading="busy" @click="check">开始对账</el-button>
   <el-button v-if="report" :disabled="busy || !selected.length || selected.length > 100" @click="fill(selected)">补所选缺失项（最多 100 个）</el-button>

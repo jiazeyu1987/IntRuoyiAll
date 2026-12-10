@@ -76,9 +76,6 @@
                               '文控受控文件审批'
                             }}
                           </div>
-                          <div class="bpm-dcc-approval-summary__subtitle">
-                            审核页默认只展示审批判断所需信息；项目代码联动、受控浏览落位和排障详情请在文控处理页查看。
-                          </div>
                         </div>
                         <el-tag type="success" effect="plain">精简审核视图</el-tag>
                       </div>
@@ -572,12 +569,6 @@ $process-header-height: 194px;
   font-size: 20px;
   font-weight: 700;
   line-height: 1.35;
-}
-
-.bpm-dcc-approval-summary__subtitle {
-  color: var(--el-text-color-secondary);
-  font-size: 13px;
-  margin-top: 8px;
 }
 
 .bpm-dcc-approval-preview {

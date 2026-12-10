@@ -94,6 +94,7 @@ class MesTeamLeaderSubmissionReviewServiceTest {
         ReflectionTestUtils.setField(service, "pqcTaskMapper", pqcTaskMapper);
         lenient().when(pqcTaskMapper.selectById(5101L)).thenReturn(MesPqcInspectionTaskDO.builder()
                 .id(5101L).activeOrderId(8101L).build());
+        lenient().when(eventMapper.selectById(anyLong())).thenReturn(event());
     }
 
     @Test
@@ -556,8 +557,9 @@ class MesTeamLeaderSubmissionReviewServiceTest {
         MesProProcessPoolEventDO first = groupedEvent(1001L, 5101L);
         MesProProcessPoolEventDO second = groupedEvent(1002L, 5102L);
         if (crossOrder) second.setWorkOrderId(4002L);
+        lenient().when(eventMapper.selectById(1001L)).thenReturn(first);
         when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(first);
-        lenient().when(eventMapper.selectList(any(cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX.class)))
+        lenient().when(eventMapper.selectPqcReviewGroupForUpdate(any(), any()))
                 .thenReturn(List.of(first, second));
         lenient().when(pqcTaskMapper.selectById(5102L)).thenReturn(MesPqcInspectionTaskDO.builder().id(5102L).activeOrderId(8101L).build());
         lenient().when(reviewMapper.insert(any(MesProcessPoolSubmissionReviewDO.class))).thenAnswer(invocation -> {
@@ -565,6 +567,44 @@ class MesTeamLeaderSubmissionReviewServiceTest {
             review.setId(review.getEventId() + 6000L);
             return 1;
         });
+    }
+
+    @Test
+    void shouldLockTheWholeGroupWhenRequestingTheLaterMemberAndReturnItsReviewId() {
+        prepareSubmissionGroup(false);
+        MesTeamLeaderSubmissionReviewReqBO request = displayed(reviewReq());
+        request.setEventId(1002L);
+        when(eventMapper.selectById(1002L)).thenReturn(groupedEvent(1002L, 5102L));
+        org.mockito.Mockito.clearInvocations(eventMapper);
+
+        assertEquals(7002L, service.reviewSubmission(request));
+
+        var ordered = org.mockito.Mockito.inOrder(eventMapper);
+        ordered.verify(eventMapper).selectById(1002L);
+        ordered.verify(eventMapper).selectPqcReviewGroupForUpdate(1L, "group-01");
+        verify(eventMapper, never()).selectByIdForUpdate(anyLong());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"empty", "missing", "sourceChanged"})
+    void shouldRejectInvalidGroupAfterLockingWithoutAnyReviewWrite(String change) {
+        prepareSubmissionGroup(false);
+        var request = displayed(reviewReq());
+        List<MesProProcessPoolEventDO> lockedMembers = switch (change) {
+            case "empty" -> List.of();
+            case "missing" -> List.of(groupedEvent(1002L, 5102L));
+            case "sourceChanged" -> List.of(groupedEvent(1001L, 5103L), groupedEvent(1002L, 5102L));
+            default -> throw new IllegalArgumentException(change);
+        };
+        when(eventMapper.selectPqcReviewGroupForUpdate(1L, "group-01")).thenReturn(lockedMembers);
+        org.mockito.Mockito.clearInvocations(eventMapper);
+
+        var failure = assertThrows(ServiceException.class, () -> service.reviewSubmission(request));
+
+        assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED.getCode(), failure.getCode());
+        verify(eventMapper, never()).selectByIdForUpdate(anyLong());
+        verify(reviewMapper, never()).insert(any(MesProcessPoolSubmissionReviewDO.class));
+        org.mockito.Mockito.verifyNoInteractions(signatureService, processInspectionAggregationService, handoffService);
     }
 
     private static MesProProcessPoolEventDO groupedEvent(long id, long taskId) {
@@ -658,7 +698,7 @@ class MesTeamLeaderSubmissionReviewServiceTest {
         if(event==null||!"PQC_INSPECTION".equals(event.getEventType()))return request;
         java.util.List<MesProProcessPoolEventDO> members=List.of(event);
         if(JsonUtils.parseTree(event.getRawPayload()).has("pqcSubmissionGroupId"))
-            members=eventMapper.selectList(new cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX<MesProProcessPoolEventDO>());
+            members=eventMapper.selectPqcReviewGroupForUpdate(event.getTenantId(), JsonUtils.parseTree(event.getRawPayload()).path("pqcSubmissionGroupId").asText());
         return request.setExpectedReviews(members.stream().map(member->{
             var review=reviewMapper.selectLatestByEventIdForUpdate(member.getId());
             var versions=revisionMapper.selectListByEventIdForUpdate(member.getId());

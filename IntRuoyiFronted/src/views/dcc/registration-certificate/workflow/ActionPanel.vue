@@ -48,7 +48,6 @@
       </el-tab-pane>
       <el-tab-pane v-if="!props.readOnly && props.certificateStatus !== 'DRAFT'" label="延续" name="renewal">
         <div data-testid="registration-certificate-renewal-action" class="registration-certificate-workflow__panel">
-          <el-alert type="info" :closable="false" title="延续注册证请从注册证列表对应行点击“延续”，填写三项日期并上传延续注册证文件后进入注册部经理审批。" />
           <el-button type="warning" plain :loading="submitting" @click="handleVoidRenewal">作废延续候选</el-button>
         </div>
       </el-tab-pane>

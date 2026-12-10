@@ -309,46 +309,6 @@
           label="生产表单"
           name="productionSubmissions"
         >
-          <section class="mb-12px" data-formal-production-loss-summary>
-            <h4>正式生产损耗</h4>
-            <p>{{ formalLossDisplay.message }}</p>
-            <p>正式损耗数量：{{ formalLossDisplay.quantity }}</p>
-            <p>补料仅作为关联证据，不计入正式损耗；正式损耗不等同于不可回收报废。</p>
-            <p v-for="(blocker, index) in formalLossDisplay.blockers" :key="index">{{ blocker.reason }}<span v-if="blocker.suggestion">；{{ blocker.suggestion }}</span></p>
-            <el-table :data="formalLossDisplay.sources" border empty-text="暂无可核验的正式损耗来源">
-              <el-table-column prop="routeProcessId" label="工艺工序标识" />
-              <el-table-column prop="eventId" label="生产事件" />
-              <el-table-column prop="feedbackId" label="报工记录" />
-              <el-table-column prop="reviewId" label="批准记录" />
-              <el-table-column prop="lossQuantity" label="正式损耗数量" />
-              <el-table-column label="损耗原因明细" min-width="220">
-                <template #default="{ row }">
-                  <div v-for="(reason, index) in row.lossDetails" :key="index">{{ reason.reasonName }}（{{ reason.reasonCode }}）：{{ reason.quantity }}</div>
-                </template>
-              </el-table-column>
-            </el-table>
-          </section>
-          <el-collapse class="mb-12px" data-active-order-loss-details>
-            <el-collapse-item title="工序损耗明细与汇总" name="lossReasons">
-              <h4>按工序、损耗原因汇总提交记录</h4>
-              <p>以下为生产提交记录，包含待批准或退回记录，不作为正式损耗合计。正式损耗以当前生效且已批准的生产记录为准，补料数量单独记录。</p>
-              <el-table :data="lossReasonSummary" border empty-text="暂无损耗记录">
-                <el-table-column prop="processName" label="工序" min-width="150" />
-                <el-table-column prop="reasonCode" label="损耗原因编码" width="170" />
-                <el-table-column prop="reasonName" label="损耗原因描述" min-width="180" />
-                <el-table-column prop="quantity" label="损耗数量" width="120" />
-              </el-table>
-              <h4>各次报工明细</h4>
-              <el-table :data="lossReasonDetails" border empty-text="暂无损耗记录">
-                <el-table-column prop="processName" label="工序" min-width="150" />
-                <el-table-column prop="reasonCode" label="损耗原因编码" width="170" />
-                <el-table-column prop="reasonName" label="损耗原因描述" min-width="180" />
-                <el-table-column prop="quantity" label="损耗数量" width="120" />
-                <el-table-column prop="submitterName" label="填写人" width="120" />
-                <el-table-column prop="submittedAt" label="报工时间" width="190" />
-              </el-table>
-            </el-collapse-item>
-          </el-collapse>
           <el-tabs
             v-model="productionActiveTab"
             data-team-leader-active-order-detail-production-process-tabs
@@ -3004,42 +2964,6 @@ const productionMaterialListDocuments = computed<ProductionMaterialListDocument[
       rows
     }
   })
-})
-
-const buildFormalLossDisplay = (summary?: TeamLeaderActiveOrderDetailRespVO['formalLossSummary']) => {
-  const blockers = summary?.blockers ?? []
-  if (!summary || !['VERIFIED', 'PENDING', 'FROZEN', 'HISTORICAL_FROZEN'].includes(summary.status)) {
-    return { message: '正式损耗未能核验，请查看核验原因。', quantity: '未能核验', sources: [], blockers }
-  }
-  const message = summary.status === 'HISTORICAL_FROZEN'
-    ? '历史冻结回执：按原签署口径展示，不使用新算法重算。'
-    : summary.status === 'FROZEN'
-      ? '已完工：展示完工时冻结的正式损耗回执。'
-      : summary.status === 'PENDING'
-        ? '当前已批准损耗如下，尚待形成或确认其余正式来源。'
-        : '当前生效且已正式批准的生产损耗。'
-  return { message, quantity: summary.lossQuantity === null || summary.lossQuantity === undefined ? '未记录' : String(summary.lossQuantity), sources: summary.sources, blockers }
-}
-const formalLossDisplay = computed(() => buildFormalLossDisplay(props.detail?.formalLossSummary))
-
-const lossReasonDetails = computed(() => (props.detail?.processes || []).flatMap(process =>
-  process.submissions.flatMap(submission => (submission.lossDetails || []).map(reason => ({
-    ...reason, processName: process.processName, routeProcessId: process.routeProcessId,
-    eventId: submission.eventId, submitterName: submission.submitterName,
-    submittedAt: formatDateTime(submission.submittedAt)
-  })))
-))
-const lossReasonSummary = computed(() => {
-  const groups = new Map<string, { processName: string; reasonCode: string; reasonName: string; quantity: number }>()
-  for (const row of lossReasonDetails.value) {
-    const key = `${row.routeProcessId}:${row.reasonId}`
-    const quantity = Number(row.quantity)
-    if (!Number.isFinite(quantity) || quantity < 0) throw new Error('报工损耗数量无效')
-    const existing = groups.get(key)
-    if (existing) existing.quantity = Number((existing.quantity + quantity).toFixed(6))
-    else groups.set(key, { processName: row.processName, reasonCode: row.reasonCode, reasonName: row.reasonName, quantity })
-  }
-  return [...groups.values()]
 })
 
 const visibleProductionProcesses = computed(() => {

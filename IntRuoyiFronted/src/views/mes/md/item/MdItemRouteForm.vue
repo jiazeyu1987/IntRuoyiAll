@@ -1,13 +1,6 @@
 <template>
   <div v-loading="loading" class="md-item-route-form">
     <el-alert
-      class="mb-12px"
-      type="info"
-      :closable="false"
-      title="工艺路线关联产品只维护产品编号"
-      description="这里维护产品当前选用的工艺路线，工艺路线内关联产品时只需要录入产品编号。"
-    />
-    <el-alert
       v-if="isCurrentRouteLocked && !isDetail"
       class="mb-12px"
       type="warning"

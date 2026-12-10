@@ -1,11 +1,5 @@
 <template>
   <div class="grid gap-16px">
-    <el-alert
-      title="当前测试页由系统内部 TTS 服务直接生成音频，不再依赖外部 RagInt 代理。"
-      type="info"
-      :closable="false"
-      show-icon
-    />
 
     <el-form ref="formRef" :model="formData" label-position="top">
       <el-form-item label="TTS 提供方">

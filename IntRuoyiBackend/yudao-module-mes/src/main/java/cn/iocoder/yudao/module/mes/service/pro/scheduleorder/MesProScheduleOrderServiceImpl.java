@@ -393,7 +393,6 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateScheduleOrder(MesProScheduleOrderUpdateReqVO reqVO) {
-        validateOperationReason(reqVO.getReason());
         if (reqVO.getPriorityNo() == null || reqVO.getPriorityNo() < 1) {
             throw exception(PRO_SCHEDULE_ORDER_PRIORITY_INVALID);
         }
@@ -919,6 +918,7 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     @Transactional(readOnly = true)
     public MesProScheduleOrderAdmissionDiffPageRespVO getAdmissionDiff(
             MesProScheduleOrderAdmissionDiffPageReqVO pageReqVO) {
+        long requestStartedAt = System.nanoTime();
         var base = MesProAdmissionListQuery.baseFilter(pageReqVO);
         // Validate the entire column-filter contract before expensive real-time configuration checks.
         var filter = MesProAdmissionListQuery.filter(pageReqVO);
@@ -930,13 +930,20 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         long offset = PageParam.PAGE_SIZE_NONE.equals(pageSize) ? 0L : (long) (pageNo - 1) * pageSize;
         boolean fullSummary = hasComputedAdmissionFilter(pageReqVO) || StrUtil.isNotBlank(pageReqVO.getListFilters())
                 || (pageReqVO.getQuickFilter() != null && "admissionStatus".equals(StrUtil.trim(pageReqVO.getQuickFilter().getFieldKey())));
+        log.info("[MES-ADMISSION-QUERY] stage=start tenantId={} pageNo={} pageSize={} computedFilter={} listFilterPresent={} quickFilterField={}",
+                tenantId, pageNo, pageSize, fullSummary, StrUtil.isNotBlank(pageReqVO.getListFilters()),
+                pageReqVO.getQuickFilter() == null ? null : StrUtil.trim(pageReqVO.getQuickFilter().getFieldKey()));
         if (filter.isEmptyOfNormal()) {
+            long basicQueryStartedAt = System.nanoTime();
             long total = admissionListMapper.countBasic(tenantId, base, pageReqVO);
+            long countElapsedMs = (System.nanoTime() - basicQueryStartedAt) / 1_000_000;
             // A column-filter summary covers all matches. Page rows suffice only when they cover that set.
             if (!fullSummary || total == 0 || PageParam.PAGE_SIZE_NONE.equals(pageSize) || (offset == 0 && total <= pageSize)) {
                 List<Long> pageIds = offset >= total ? List.of()
                         : admissionListMapper.selectBasicPageIds(tenantId, base, pageReqVO, offset);
                 var rows = buildAdmissionPageRows(pageIds, routeCheckCache, sharedRouteChecks);
+                log.info("[MES-ADMISSION-QUERY] stage=complete path=basic countElapsedMs={} total={} pageRows={} totalElapsedMs={}",
+                        countElapsedMs, total, rows.size(), (System.nanoTime() - requestStartedAt) / 1_000_000);
                 var result = new MesProScheduleOrderAdmissionDiffPageRespVO();
                 result.setTotal(total);
                 result.setList(rows);
@@ -947,17 +954,28 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         List<MesProAdmissionListQuery.Outcome> routeOutcomes = new ArrayList<>();
         // Route/resource eligibility depends on product, not work-order quantity or identity.
         // Fetch only that distinct dimension; work-order entities are fetched only after SQL count/page.
-        for (Long productId : admissionListMapper.selectRouteCheckProductIds(tenantId, base)) {
+        long routeCheckStartedAt = System.nanoTime();
+        List<Long> routeProductIds = admissionListMapper.selectRouteCheckProductIds(tenantId, base);
+        long routeIdsElapsedMs = (System.nanoTime() - routeCheckStartedAt) / 1_000_000;
+        for (Long productId : routeProductIds) {
             AdmissionRouteCheck check = checkWorkOrderRoute(MesProWorkOrderDO.builder().productId(productId).build(), sharedRouteChecks);
             routeCheckCache.put(productId, check);
             routeOutcomes.add(admissionRouteOutcome(productId, check));
         }
+        long routeElapsedMs = (System.nanoTime() - routeCheckStartedAt) / 1_000_000;
+        long summaryStartedAt = System.nanoTime();
         Map<String, Object> aggregate = admissionListMapper.selectSummary(
                 tenantId, base, filter, MesProAdmissionListQuery.BASE_OUTCOMES, routeOutcomes);
+        long summaryElapsedMs = (System.nanoTime() - summaryStartedAt) / 1_000_000;
         long total = ((Number) aggregate.get("total")).longValue();
+        long pageStartedAt = System.nanoTime();
         List<Long> pageIds = total == 0 ? List.of() : admissionListMapper.selectPageIds(
                 tenantId, base, filter, MesProAdmissionListQuery.BASE_OUTCOMES, routeOutcomes, pageReqVO, offset);
         var rows = buildAdmissionPageRows(pageIds, routeCheckCache, sharedRouteChecks);
+        log.info("[MES-ADMISSION-QUERY] stage=complete path=computed routeProductCount={} routeIdsElapsedMs={} routeCheckElapsedMs={} summaryElapsedMs={} pageAndRowsElapsedMs={} total={} pageRows={} totalElapsedMs={}",
+                routeProductIds.size(), routeIdsElapsedMs, routeElapsedMs, summaryElapsedMs,
+                (System.nanoTime() - pageStartedAt) / 1_000_000, total, rows.size(),
+                (System.nanoTime() - requestStartedAt) / 1_000_000);
         MesProScheduleOrderAdmissionDiffPageRespVO result = new MesProScheduleOrderAdmissionDiffPageRespVO();
         result.setList(rows);
         result.setTotal(total);

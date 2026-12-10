@@ -10,7 +10,6 @@
       <div>同编码资源内容不一致时整包导入失败，不覆盖目标租户已有数据。</div>
     </div>
 
-    <el-alert class="mb-16px" type="info" :closable="false" title="请使用最新全量导出文件；同一项目只能导入一条流程，目标租户已有同编码流程时禁止重复导入。" />
     <el-upload
       ref="uploadRef"
       v-model:file-list="fileList"

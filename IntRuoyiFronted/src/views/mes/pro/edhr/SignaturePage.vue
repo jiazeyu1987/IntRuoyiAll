@@ -44,9 +44,6 @@
               <div class="edhr-signature-evidence">
                 <div class="edhr-signature-evidence__header">
                   <div class="edhr-signature-evidence__title">签名审计证据</div>
-                  <div class="edhr-signature-evidence__subtitle">
-                    保留签名当时的身份、岗位角色、权限依据、记录版本和审计哈希。
-                  </div>
                 </div>
                 <div class="edhr-signature-evidence__grid">
                   <div class="edhr-signature-evidence__item">

@@ -3,7 +3,6 @@
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="mb-12px" />
     <el-skeleton v-if="loading" :rows="4" animated />
     <el-form v-else ref="formRef" :model="form" :rules="rules" :disabled="submitting || !batchesLoaded" label-width="110px">
-      <el-alert v-if="batchesLoaded && !batches.length" title="偏差将关联当前生产订单；正式批记录在完工后生成。" type="info" :closable="false" class="mb-12px" />
       <el-form-item label="生产订单"><el-input :model-value="orderCode" disabled /></el-form-item>
       <el-form-item v-if="batches.length" label="批记录" prop="batchExecutionId">
         <el-select v-model="form.batchExecutionId" placeholder="请选择本订单正式批记录" style="width:100%" :disabled="batches.length === 1">

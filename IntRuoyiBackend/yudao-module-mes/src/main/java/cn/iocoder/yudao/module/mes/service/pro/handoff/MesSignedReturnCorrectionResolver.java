@@ -22,7 +22,8 @@ public class MesSignedReturnCorrectionResolver {
     @Resource private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesCorrectionSignatureEvidenceReader correctionEvidence;
     @Resource private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionTaskMapper pqcTasks;
     public MesProProcessPoolEventRevisionDO find(MesProProcessPoolEventDO event,MesProcessPoolSubmissionReviewDO previous) {
-        if(previous==null||!"REJECTED".equals(previous.getReviewStatus()))return null;
+        if(previous==null || !("REJECTED".equals(previous.getReviewStatus())
+                || ("APPROVED".equals(previous.getReviewStatus()) && "PRODUCTION_SUBMIT".equals(event.getEventType()))))return null;
         var rows=revisions.selectListByEventId(event.getId());if(rows.isEmpty())return null;
         var revision=rows.get(0); var payload=JsonUtils.parseTree(revision.getAfterPayload());
         if(!payload.path("supersededReviewId").isIntegralNumber()
@@ -59,13 +60,33 @@ public class MesSignedReturnCorrectionResolver {
                 &&"TODO".equals(task.getStatus())&&Objects.equals(task.getTaskType(),"PRODUCTION_SUBMIT".equals(event.getEventType())?"PRODUCTION_REVIEW":"PQC_REVIEW"),
                 "补正再审任务与实际签名处理人、来源或轮次不一致");
         String origin=JsonUtils.parseTree(task.getResponsibilitySnapshotJson()).path("correctionOrigin").asText();
-        if("OWN_RETURN_CORRECTION".equals(origin))verifyRevision(event,previous,revision,actor);
+        if("APPROVED_PRODUCTION_CORRECTION".equals(origin))verifyApprovedProductionRevision(event,previous,revision,actor);
+        else if("OWN_RETURN_CORRECTION".equals(origin))verifyRevision(event,previous,revision,actor);
         else if("LEADER_PQC_CORRECTION".equals(origin))verifyLeaderPqcRevision(event,previous,revision,actor);
         else if("LEADER_PROFILE_CORRECTION".equals(origin))verifyProfileLeaderRevision(event,previous,revision,actor);
         else if("LEADER_PRODUCTION_CORRECTION".equals(origin))verifyProductionLeaderRevision(event,previous,revision,actor);
         else throw failure("补正再审缺少正式本人或组长补正来源");
         return revision;
     }
+    public void verifyApprovedProductionRevision(MesProProcessPoolEventDO event, MesProcessPoolSubmissionReviewDO previous,
+            MesProProcessPoolEventRevisionDO revision, Long actor) {
+        require(previous != null && "APPROVED".equals(previous.getReviewStatus())
+                && "PRODUCTION".equals(previous.getLeaderType()) && "PRODUCTION_SUBMIT".equals(event.getEventType())
+                && Objects.equals(previous.getEventId(), event.getId()) && Objects.equals(previous.getTenantId(), tenant())
+                && Objects.equals(previous.getLeaderUserId(), actor)
+                && revision != null && Objects.equals(revision.getTenantId(), tenant())
+                && Objects.equals(revision.getEventId(), event.getId()) && "EFFECTIVE".equals(revision.getRevisionStatus())
+                && Objects.equals(revision.getModifiedByUserId(), actor) && Objects.equals(revision.getRevisionSignatureUserId(), actor)
+                && revision.getServerRevisionTime() != null && previous.getReviewedAt() != null
+                && !revision.getServerRevisionTime().isBefore(previous.getReviewedAt()), "已通过生产更正必须绑定原组长签名和原审核轮次");
+        var payload = JsonUtils.parseTree(revision.getAfterPayload());
+        require(payload.path("supersededReviewId").isIntegralNumber()
+                && Objects.equals(previous.getId(), payload.path("supersededReviewId").longValue())
+                && Objects.equals(MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(event.getRawPayload()),
+                    MesProBatchRecordExecutionFieldAuditHasher.hashCellValues(revision.getAfterPayload())), "生产更正正文或原通过轮次不一致");
+        correctionEvidence.require(event, revision);
+    }
+
     public void verifyRevision(MesProProcessPoolEventDO event,MesProcessPoolSubmissionReviewDO previous,
             MesProProcessPoolEventRevisionDO revision,Long actor) {
         require(previous!=null&&"REJECTED".equals(previous.getReviewStatus())

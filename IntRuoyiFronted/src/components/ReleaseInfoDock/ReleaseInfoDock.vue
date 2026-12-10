@@ -15,8 +15,9 @@ const currentReleaseTag = computed(() => releaseInfo.value?.releaseTag?.trim() |
 const statusText = computed(() =>
   isDevelopment
     ? '本地开发'
-    : currentReleaseTag.value.slice(0, 10) ||
-      (loadError.value ? '版本信息读取失败' : '正在读取版本')
+    : currentReleaseTag.value
+      ? `版本 ${currentReleaseTag.value.slice(0, 10)}`
+      : (loadError.value ? '版本信息读取失败' : '正在读取版本')
 )
 const message = useMessage()
 const copyVersion = async (value: string) => {

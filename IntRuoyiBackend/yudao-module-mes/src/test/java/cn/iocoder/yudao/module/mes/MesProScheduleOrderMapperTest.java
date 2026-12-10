@@ -89,4 +89,39 @@ class MesProScheduleOrderMapperTest extends cn.iocoder.yudao.framework.test.core
         assertEquals(java.util.Set.of(ids.get(0), ids.get(2)), result.getList().stream()
                 .map(cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO::getId)
                 .collect(java.util.stream.Collectors.toSet()));
-    }}
+    }
+    @jakarta.annotation.Resource
+    private javax.sql.DataSource dataSource;
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+    @Test
+    void replanCandidatesExcludeFrozenWorkOrdersAndReturnThemAfterUnfreeze() {
+        jdbcTemplate = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+        var ids = new java.util.ArrayList<Long>();
+        for (int i = 0; i < 2; i++) {
+            long workOrderId = 910000L + i;
+            var row = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO();
+            row.setCode("FREEZE-CANDIDATE-" + i);
+            row.setWorkOrderId(workOrderId);
+            row.setStatus(cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderStatusEnum.PREPARE.getStatus());
+            row.setRemovedFromSchedule(false);
+            row.setFrozen(false);
+            row.setAutoSchedulable(true);
+            scheduleOrderMapper.insert(row);
+            Long tenantId = jdbcTemplate.queryForObject(
+                    "SELECT tenant_id FROM mes_pro_schedule_order WHERE id = ?", Long.class, row.getId());
+            jdbcTemplate.update("INSERT INTO mes_pro_work_order (id, temporary_frozen, tenant_id) VALUES (?, ?, ?)",
+                    workOrderId, i == 1, tenantId);
+            ids.add(row.getId());
+        }
+        var nightlyCandidateIds = scheduleOrderMapper.selectListForNightlyReplan().stream()
+                .map(cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO::getId).toList();
+        assertEquals(java.util.List.of(ids.get(0)), nightlyCandidateIds);
+        var explicitlyRequestedIds = scheduleOrderMapper.selectAutoSchedulableByIds(ids).stream()
+                .map(cn.iocoder.yudao.module.mes.dal.dataobject.pro.scheduleorder.MesProScheduleOrderDO::getId).toList();
+        assertEquals(java.util.List.of(ids.get(0)), explicitlyRequestedIds);
+        jdbcTemplate.update("UPDATE mes_pro_work_order SET temporary_frozen = false WHERE id = ?", 910001L);
+        assertEquals(2, scheduleOrderMapper.selectListForNightlyReplan().size());
+        assertEquals(2, scheduleOrderMapper.selectAutoSchedulableByIds(ids).size());
+    }
+}

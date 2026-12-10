@@ -10,7 +10,7 @@
           <el-tag type="info" effect="plain">只读报表</el-tag>
         </div>
 
-        <el-form :inline="true" :model="catalogQueryParams" class="edhr-report__form" @submit.prevent>
+        <el-form :inline="true" :model="catalogQueryParams" class="edhr-report__form edhr-tablet-query-row" @submit.prevent>
           <el-form-item label="报表名称">
             <el-input
               v-model="catalogQueryParams.reportName"
@@ -604,3 +604,5 @@ onMounted(() => {
   }
 }
 </style>
+
+<style scoped src="../edhr/shared/tablet-toolbar.css"></style>

@@ -34,21 +34,6 @@
         </div>
       </div>
 
-      <div class="welcome-content">
-        <div class="content-block">
-          <h2>开始使用</h2>
-          <p>建议先确认当前用户权限、所属部门和业务入口是否正确，再进入具体模块处理数据。</p>
-        </div>
-
-        <div class="content-block">
-          <h2>使用提示</h2>
-          <ul>
-            <li>MES、ERP、DCC 等模块请按实际业务流程逐项操作。</li>
-            <li>遇到报错时请保留页面提示和操作路径，便于快速排查。</li>
-            <li>需要新增权限或菜单时，请联系系统管理员处理。</li>
-          </ul>
-        </div>
-      </div>
     </section>
   </div>
 </template>
@@ -153,12 +138,6 @@ const openShowroomAdmin = () => {
   line-height: 1.5;
 }
 
-.welcome-content {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-
 .showroom-entry {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -201,8 +180,7 @@ const openShowroomAdmin = () => {
   font-weight: 600;
 }
 
-.content-block p,
-.content-block li {
+.content-block p {
   color: #4b5563;
   font-size: 14px;
   line-height: 1.75;
@@ -212,18 +190,8 @@ const openShowroomAdmin = () => {
   margin: 0;
 }
 
-.content-block ul {
-  margin: 0;
-  padding-left: 20px;
-}
-
-.content-block li + li {
-  margin-top: 8px;
-}
-
 @media (max-width: 900px) {
-  .welcome-meta,
-  .welcome-content {
+  .welcome-meta {
     grid-template-columns: 1fr;
   }
 

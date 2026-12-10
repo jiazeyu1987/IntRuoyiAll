@@ -16,7 +16,7 @@ public class MesProNightlyReplanJob implements JobHandler {
     private final MesProNightlyReplanService nightlyReplanService;
 
     @Override
-    @TenantJob
+    @TenantJob(failOnError = true)
     public String execute(String param) {
         MesProNightlyReplanResult result = nightlyReplanService.executeNightlyReplan(LocalDateTime.now());
         return result.toJobMessage();

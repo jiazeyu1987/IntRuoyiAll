@@ -40,7 +40,7 @@ assert.doesNotMatch(
 
 assert.match(
   source,
-  /\.feedback-fixed-list\s*\{[\s\S]*height:\s*calc\(100vh - 180px\);[\s\S]*min-height:\s*520px;[\s\S]*overflow:\s*hidden;[\s\S]*\}/,
+  /\.feedback-fixed-list\s*\{[\s\S]*height:\s*calc\(100vh - var\(--top-tool-height\) - var\(--tags-view-height\) - 95px\);[\s\S]*min-height:\s*520px;[\s\S]*overflow:\s*hidden;[\s\S]*\}/,
   'Fixed feedback list must own a viewport-based bounded height.'
 )
 assert.match(

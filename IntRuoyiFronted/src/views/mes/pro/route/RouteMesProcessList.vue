@@ -12,13 +12,6 @@
         placeholder="搜索工序 / 设备 / 批记录"
       />
     </div>
-    <el-alert
-      class="route-mes-process-list__hint"
-      type="info"
-      :closable="false"
-      show-icon
-      title="该列表复用当前路线工序和工作站设备配置；维护工序请进入工序设置，维护设备请进入工作站详情。"
-    />
     <el-table
       v-loading="loading || submitting"
       :data="filteredRows"

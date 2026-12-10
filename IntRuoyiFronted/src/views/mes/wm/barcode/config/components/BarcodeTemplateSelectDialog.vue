@@ -1,13 +1,6 @@
 <template>
   <Dialog title="选择打印模板" v-model="dialogVisible" width="80%">
     <ContentWrap class="!mb-0">
-      <el-alert
-        title="可在下方浏览积木报表列表，再输入或粘贴目标模板的 reportId、/jmreport/index/ 路径或完整 URL。"
-        type="info"
-        :closable="false"
-        show-icon
-        class="!mb-12px"
-      />
       <el-form label-width="100px">
         <el-form-item label="模板路径">
           <el-input

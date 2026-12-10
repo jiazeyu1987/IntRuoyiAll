@@ -14,9 +14,8 @@
     <el-button v-if="retryEligible" type="primary" :loading="retryBusy" :disabled="retryBusy || automaticResultLoading" @click="retryDistribution">重试自动下发</el-button>
     <p v-if="retryError" role="alert">{{ retryError }}</p>
     <p v-if="retryOutcome?.status === 'FAILED'" role="alert">重试后仍未完成下发：{{ toChineseErrorMessage(retryOutcome.errorMessage || retryOutcome.errorCode || '失败原因尚未记录') }}</p>
-    <p v-if="!effective">文件受控且生效之后，系统按本次保存的下发部门全员自动通知；当前不创建签收任务。</p>
-    <p v-else-if="!facts.distributedTime">文件已受控并生效，自动下发尚未建立完成，请核对下发结果。</p>
-    <p v-else>本次下发义务已建立。发送、打开和电子签名收到分别记录。</p>
+    <p v-if="effective && !facts.distributedTime">文件已受控并生效，自动下发尚未建立完成，请核对下发结果。</p>
+    <p v-else-if="effective">本次下发义务已建立。</p>
     <p>通知查阅限定本次下发版本；下载、打印和文件维护仍按各自权限办理。</p>
     <el-alert v-if="receiptError" :title="receiptError" type="error" :closable="false" show-icon />
     <el-alert v-else-if="receiptProjection.error" :title="receiptProjection.error" type="error" :closable="false" show-icon />

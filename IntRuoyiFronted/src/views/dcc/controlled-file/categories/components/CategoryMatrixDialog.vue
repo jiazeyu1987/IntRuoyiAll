@@ -1,12 +1,6 @@
 <template>
   <Dialog v-model="dialogVisible" :title="dialogTitle" width="1080px">
     <div v-loading="loading" class="review-matrix-dialog">
-      <el-alert
-        class="mb-16px"
-        title="审阅矩阵只维护会签与批准规则；上传/升版由路线接入培训、分发和文控审核，作废不包含培训或分发。点击自动解析人员后将按标签初步匹配部门并刷新预览。"
-        type="info"
-        :closable="false"
-      />
 
       <div class="review-matrix-dialog__header">
         <div>
@@ -194,9 +188,6 @@
 
       <div class="preview-title-row">
         <span class="preview-title">有效权限预览</span>
-        <span class="preview-caption">
-          保存前按统一真源解析最终可查阅用户、待审查看边界和下载规则风险，管理端展示与运行时口径保持一致。
-        </span>
       </div>
       <el-alert
         v-if="previewError"

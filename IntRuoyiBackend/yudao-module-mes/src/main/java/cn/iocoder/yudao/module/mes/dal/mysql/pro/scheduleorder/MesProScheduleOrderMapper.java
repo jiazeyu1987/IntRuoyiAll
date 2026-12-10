@@ -229,6 +229,9 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
                         MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus())
                 .eq(MesProScheduleOrderDO::getRemovedFromSchedule, Boolean.FALSE)
                 .eq(MesProScheduleOrderDO::getFrozen, Boolean.FALSE)
+                .notExists("SELECT 1 FROM mes_pro_work_order wo WHERE wo.id = mes_pro_schedule_order.work_order_id"
+                        + " AND wo.tenant_id = mes_pro_schedule_order.tenant_id"
+                        + " AND wo.deleted = false AND wo.temporary_frozen = true")
                 .orderByAsc(MesProScheduleOrderDO::getPromiseDate)
                 .orderByAsc(MesProScheduleOrderDO::getPriorityNo)
                 .orderByAsc(MesProScheduleOrderDO::getId));
@@ -269,6 +272,9 @@ public interface MesProScheduleOrderMapper extends BaseMapperX<MesProScheduleOrd
                 .eq(MesProScheduleOrderDO::getRemovedFromSchedule, Boolean.FALSE)
                 .eq(MesProScheduleOrderDO::getAutoSchedulable, Boolean.TRUE)
                 .eq(MesProScheduleOrderDO::getFrozen, Boolean.FALSE)
+                .notExists("SELECT 1 FROM mes_pro_work_order wo WHERE wo.id = mes_pro_schedule_order.work_order_id"
+                        + " AND wo.tenant_id = mes_pro_schedule_order.tenant_id"
+                        + " AND wo.deleted = false AND wo.temporary_frozen = true")
                 .orderByAsc(MesProScheduleOrderDO::getPromiseDate)
                 .orderByAsc(MesProScheduleOrderDO::getPriorityNo)
                 .orderByAsc(MesProScheduleOrderDO::getId));

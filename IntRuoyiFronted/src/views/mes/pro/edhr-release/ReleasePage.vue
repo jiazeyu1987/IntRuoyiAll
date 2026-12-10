@@ -3,30 +3,32 @@
     <div class="edhr-release-page">
       <el-form :inline="true" :model="queryParams" class="edhr-release-page__toolbar">
         <div class="edhr-release-page__title">电子批记录放行追溯</div>
-        <el-form-item label="批次执行">
-          <el-input v-model="queryParams.batchExecutionCode" clearable class="!w-180px" />
-        </el-form-item>
-        <el-form-item label="工单号">
-          <el-input v-model="queryParams.workOrderCode" clearable class="!w-180px" />
-        </el-form-item>
-        <el-form-item label="批次号">
-          <el-input v-model="queryParams.batchCode" clearable class="!w-180px" />
-        </el-form-item>
-        <el-form-item label="放行状态">
-          <el-select v-model="queryParams.releaseStatus" clearable class="!w-170px">
-            <el-option label="待预检" value="PRECHECK_REQUIRED" />
-            <el-option label="预检失败" value="PRECHECK_FAILED" />
-            <el-option label="预检通过" value="PRECHECK_PASSED" />
-            <el-option label="待审批" value="PENDING_APPROVAL" />
-            <el-option label="已放行" value="RELEASED" />
-            <el-option label="已驳回" value="REJECTED" />
-            <el-option label="已撤回" value="WITHDRAWN" />
-          </el-select>
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="handleQuery">查询</el-button>
-          <el-button @click="resetQuery">重置</el-button>
-        </el-form-item>
+        <div class="edhr-tablet-query-row">
+          <el-form-item label="批次执行">
+            <el-input v-model="queryParams.batchExecutionCode" clearable class="!w-180px" />
+          </el-form-item>
+          <el-form-item label="工单号">
+            <el-input v-model="queryParams.workOrderCode" clearable class="!w-180px" />
+          </el-form-item>
+          <el-form-item label="批次号">
+            <el-input v-model="queryParams.batchCode" clearable class="!w-180px" />
+          </el-form-item>
+          <el-form-item label="放行状态">
+            <el-select v-model="queryParams.releaseStatus" clearable class="!w-170px">
+              <el-option label="待预检" value="PRECHECK_REQUIRED" />
+              <el-option label="预检失败" value="PRECHECK_FAILED" />
+              <el-option label="预检通过" value="PRECHECK_PASSED" />
+              <el-option label="待审批" value="PENDING_APPROVAL" />
+              <el-option label="已放行" value="RELEASED" />
+              <el-option label="已驳回" value="REJECTED" />
+              <el-option label="已撤回" value="WITHDRAWN" />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" @click="handleQuery">查询</el-button>
+            <el-button @click="resetQuery">重置</el-button>
+          </el-form-item>
+        </div>
       </el-form>
 
       <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon />
@@ -518,3 +520,5 @@ onMounted(() => {
   padding-top: 4px;
 }
 </style>
+
+<style scoped src="../edhr/shared/tablet-toolbar.css"></style>

@@ -1301,7 +1301,9 @@
     "20261203_mes_schedule_order_optional_promise_date.sql",
     "20261204_mes_pqc_inspection_groups.sql",
     "20261205_mes_pqc_aggregate_active_order_lock_index.sql",
-    "20261205_system_esign_full_idempotency_index.sql"
+    "20261205_system_esign_full_idempotency_index.sql",
+    "20261209_dcc_registration_certificate_manager_batch_import_export.sql",
+    "20261209_mes_pqc_review_group_lock_index.sql"
   ],
   "migrationScopes": [
     {

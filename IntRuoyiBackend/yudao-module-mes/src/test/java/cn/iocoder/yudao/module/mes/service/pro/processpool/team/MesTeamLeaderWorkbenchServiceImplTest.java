@@ -26,6 +26,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 
 @ExtendWith(MockitoExtension.class)
 class MesTeamLeaderWorkbenchServiceImplTest {
@@ -39,6 +41,37 @@ class MesTeamLeaderWorkbenchServiceImplTest {
     @Mock
     private MesActiveOrderHandoffService handoffService;
 
+    @Mock
+    private cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper eventMapper;
+
+    @Test
+    void deletesOrphanButRejectsLinkedSubmission() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "eventMapper", eventMapper);
+        MesProProcessPoolEventDO event = new MesProProcessPoolEventDO();
+        event.setId(91L);
+        event.setTenantId(1L);
+        event.setEventType(MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT);
+        event.setProcessId(3L);
+        ProcessPoolTimelineDetailRespVO detail = new ProcessPoolTimelineDetailRespVO();
+        detail.setActualEmployeeUserId(8001L);
+        when(timelineService.getTimelineDetail(91L)).thenReturn(detail);
+        when(eventMapper.selectByIdForUpdate(91L)).thenReturn(event);
+        MesProRouteProcessDO process = new MesProRouteProcessDO();
+        process.setProcessId(3L);
+        when(routeStartAuthorizationService.listAuthorizedRouteProcesses(7001L)).thenReturn(java.util.List.of(process));
+        when(eventMapper.deleteOrphanSubmission(91L, 1L, 7001L)).thenReturn(1, 0);
+        service.deleteOrphanSubmission(7001L, 91L);
+        assertThrows(ServiceException.class, () -> service.deleteOrphanSubmission(7001L, 91L));
+        verify(scopeService, org.mockito.Mockito.times(2)).assertCanAccessEmployee(7001L, "PRODUCTION", 8001L);
+    }
+
+    @Test
+    void rejectsMissingSubmissionWithoutDeleting() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "eventMapper", eventMapper);
+        assertThrows(ServiceException.class, () -> service.deleteOrphanSubmission(7001L, 91L));
+        verify(eventMapper, never()).deleteOrphanSubmission(any(), any(), any());
+    }
+
     private MesTeamLeaderWorkbenchServiceImpl service;
 
     @BeforeEach
@@ -50,11 +83,13 @@ class MesTeamLeaderWorkbenchServiceImplTest {
 
     @Test
     void shouldRestrictPqcLeaderManagementPageToPqcInspectionEvents() {
-        when(handoffService.listOwnPqcReviewEventIds(7001L)).thenReturn(Set.of(9001L, 9002L));
+        when(handoffService.listOwnPqcReviewEventIds(7001L, null, 8101L, "WO-8101")).thenReturn(Set.of(9001L, 9002L));
         when(timelineService.getTimelinePage(org.mockito.ArgumentMatchers.any()))
                 .thenReturn(new PageResult<ProcessPoolTimelineEventRespVO>(java.util.List.of(), 0L));
         MesTeamLeaderSubmissionPageReqVO reqVO = new MesTeamLeaderSubmissionPageReqVO()
                 .setLeaderType(MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PQC);
+        reqVO.setWorkOrderId(8101L);
+        reqVO.setWorkOrderCode("WO-8101");
 
         service.getSubmissionPage(7001L, MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PQC, reqVO);
 
@@ -62,6 +97,7 @@ class MesTeamLeaderWorkbenchServiceImplTest {
                 ArgumentCaptor.forClass(MesTeamLeaderSubmissionPageReqVO.class);
         verify(timelineService).getTimelinePage(captor.capture());
         assertEquals(Set.of(9001L, 9002L), captor.getValue().getEventIds());
+        verify(handoffService).listOwnPqcReviewEventIds(7001L, null, 8101L, "WO-8101");
         assertNull(captor.getValue().getEmployeeUserIds());
         assertEquals(MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION, captor.getValue().getEventType());
         org.mockito.Mockito.verifyNoInteractions(scopeService);
@@ -175,7 +211,7 @@ class MesTeamLeaderWorkbenchServiceImplTest {
         ProcessPoolTimelineDetailRespVO detail = new ProcessPoolTimelineDetailRespVO();
         detail.setId(282242L).setActualEmployeeUserId(8001L);
         when(timelineService.getTimelineDetail(282242L)).thenReturn(detail);
-        when(handoffService.listOwnPqcReviewEventIds(7001L)).thenReturn(Set.of(282242L));
+        when(handoffService.listOwnPqcReviewEventIds(eq(7001L), any(), any())).thenReturn(Set.of(282242L));
 
         assertSame(detail, service.getSubmissionDetail(7001L,
                 MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PQC, 282242L));
@@ -186,7 +222,7 @@ class MesTeamLeaderWorkbenchServiceImplTest {
 
     @Test
     void shouldOverrideClientEventScopeAndRetainOnlyOptionalEmployeeFilter() {
-        when(handoffService.listOwnPqcReviewEventIds(7001L)).thenReturn(Set.of(282242L));
+        when(handoffService.listOwnPqcReviewEventIds(eq(7001L), any(), any(), any())).thenReturn(Set.of(282242L));
         when(timelineService.getTimelinePage(org.mockito.ArgumentMatchers.any())).thenReturn(PageResult.empty());
         var req = new MesTeamLeaderSubmissionPageReqVO().setLeaderType("PQC");
         req.setEventIds(Set.of(999L)); req.setEmployeeUserIds(Set.of(888L)); req.setEmployeeUserId(8001L);
@@ -198,7 +234,7 @@ class MesTeamLeaderWorkbenchServiceImplTest {
 
     @Test
     void shouldNotQueryTimelineOrDetailWithoutFrozenPqcResponsibility() {
-        when(handoffService.listOwnPqcReviewEventIds(7001L)).thenReturn(Set.of());
+        when(handoffService.listOwnPqcReviewEventIds(eq(7001L), any(), any(), any())).thenReturn(Set.of());
         assertEquals(0L, service.getSubmissionPage(7001L, "PQC", new MesTeamLeaderSubmissionPageReqVO()).getTotal());
         assertThrows(ServiceException.class, () -> service.getSubmissionDetail(7001L, "PQC", 282242L));
         org.mockito.Mockito.verifyNoInteractions(timelineService, scopeService);

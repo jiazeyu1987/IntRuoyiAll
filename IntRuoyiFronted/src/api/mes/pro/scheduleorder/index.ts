@@ -337,7 +337,7 @@ export interface MesProScheduleOrderUpdateReqVO {
   plannedStartTime?: string
   priorityNo: number
   remark?: string
-  reason: string
+  reason?: string
 }
 
 export interface MesProScheduleOrderBatchReqVO {

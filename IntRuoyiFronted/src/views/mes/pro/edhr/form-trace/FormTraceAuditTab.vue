@@ -58,18 +58,12 @@
                 <div class="edhr-form-trace-audit__evidence-sections">
                   <div class="edhr-form-trace-audit__evidence-section">
                     <div class="edhr-form-trace-audit__section-title">普通工序填写签名证据</div>
-                    <div class="edhr-form-trace-audit__muted">
-                      当前工序以填写提交签名作为流转证据，普通工序不要求审核/批准。
-                    </div>
                     <el-tag effect="plain" type="success">
                       {{ row.lastEvidenceCategoryName || resolveEvidenceCategoryName(row.lastEventType) }}
                     </el-tag>
                   </div>
                   <div class="edhr-form-trace-audit__evidence-section">
                     <div class="edhr-form-trace-audit__section-title">放行阶段审核/批准证据</div>
-                    <div class="edhr-form-trace-audit__muted">
-                      质量审核和批准在放行阶段追溯；历史工序审核/批准证据（只读）仅作为既有记录展示。
-                    </div>
                     <el-tag effect="plain" type="warning">放行阶段审核/批准证据</el-tag>
                   </div>
                 </div>

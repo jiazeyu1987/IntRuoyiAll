@@ -2,7 +2,6 @@ package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
-import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
@@ -105,11 +104,11 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
                     reqBO.getEventId(), reqBO.getLeaderUserId(), reqBO.getReviewRemark(),
                     reqBO.getSignaturePassword(), reqBO.getExpectedReview());
         }
-        MesProProcessPoolEventDO event = eventMapper.selectByIdForUpdate(reqBO.getEventId());
-        if (event == null) {
-            throw exception(PRO_PROCESS_POOL_REVISION_EVENT_NOT_EXISTS, reqBO.getEventId());
-        }
-        List<MesProProcessPoolEventDO> members = resolveReviewMembers(event);
+        List<MesProProcessPoolEventDO> members = lockReviewMembers(reqBO.getEventId());
+        MesProProcessPoolEventDO event = members.stream()
+                .filter(member -> Objects.equals(reqBO.getEventId(), member.getId()))
+                .findFirst()
+                .orElseThrow(() -> exception(PRO_PROCESS_POOL_REVISION_EVENT_NOT_EXISTS, reqBO.getEventId()));
         if (MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION.equals(event.getEventType())) {
             validateDisplayedContexts(reqBO, members);
         }
@@ -169,27 +168,46 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
                 JsonUtils.parseTree(JsonUtils.toJsonString(request.getExpectedReviews())));
     }
 
-    private List<MesProProcessPoolEventDO> resolveReviewMembers(MesProProcessPoolEventDO event) {
-        String groupId = submissionGroupId(event);
-        if (groupId == null) {
-            return List.of(event);
+    private List<MesProProcessPoolEventDO> lockReviewMembers(Long eventId) {
+        // Discover the group without locking the requested member ahead of its siblings.
+        MesProProcessPoolEventDO observedEvent = eventMapper.selectById(eventId);
+        if (observedEvent == null) {
+            throw exception(PRO_PROCESS_POOL_REVISION_EVENT_NOT_EXISTS, eventId);
         }
-        if (event.getTenantId() == null || event.getWorkOrderId() == null
-                || event.getRouteId() == null || event.getQaProcessId() == null) {
+        String groupId = submissionGroupId(observedEvent);
+        if (groupId == null) {
+            MesProProcessPoolEventDO lockedEvent = eventMapper.selectByIdForUpdate(eventId);
+            if (lockedEvent == null) {
+                throw exception(PRO_PROCESS_POOL_REVISION_EVENT_NOT_EXISTS, eventId);
+            }
+            if (submissionGroupId(lockedEvent) != null) {
+                throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "pqcReview.submissionGroup.changed");
+            }
+            return List.of(lockedEvent);
+        }
+        if (observedEvent.getTenantId() == null || observedEvent.getWorkOrderId() == null
+                || observedEvent.getRouteId() == null || observedEvent.getQaProcessId() == null) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "pqcReview.submissionGroup.context");
         }
-        List<MesProProcessPoolEventDO> members = eventMapper.selectList(
-                new LambdaQueryWrapperX<MesProProcessPoolEventDO>()
-                        .eq(MesProProcessPoolEventDO::getTenantId, event.getTenantId())
-                        .eq(MesProProcessPoolEventDO::getEventType, MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION)
-                        .apply("JSON_UNQUOTE(JSON_EXTRACT(raw_payload, '$.pqcSubmissionGroupId')) = {0}", groupId)
-                        .orderByAsc(MesProProcessPoolEventDO::getId).last("FOR UPDATE"));
-        if (members.isEmpty() || members.stream().noneMatch(member -> Objects.equals(event.getId(), member.getId()))) {
+        List<MesProProcessPoolEventDO> members = eventMapper.selectPqcReviewGroupForUpdate(
+                observedEvent.getTenantId(), groupId);
+        MesProProcessPoolEventDO event = members.stream()
+                .filter(member -> Objects.equals(eventId, member.getId()))
+                .findFirst()
+                .orElse(null);
+        if (event == null || !Objects.equals(groupId, submissionGroupId(event))
+                || !Objects.equals(observedEvent.getTenantId(), event.getTenantId())
+                || !Objects.equals(observedEvent.getWorkOrderId(), event.getWorkOrderId())
+                || !Objects.equals(observedEvent.getRouteId(), event.getRouteId())
+                || !Objects.equals(observedEvent.getQaProcessId(), event.getQaProcessId())
+                || !Objects.equals(observedEvent.getActualEmployeeId(), event.getActualEmployeeId())
+                || !Objects.equals(observedEvent.getFeedbackSourceType(), event.getFeedbackSourceType())
+                || !Objects.equals(observedEvent.getFeedbackSourceId(), event.getFeedbackSourceId())) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "pqcReview.submissionGroup.members");
         }
         Long activeOrderId = resolvePqcInspectionTask(event).getActiveOrderId();
         for (MesProProcessPoolEventDO member : members) {
-            if (!Objects.equals(event.getTenantId(), member.getTenantId())
+            if (!Objects.equals(observedEvent.getTenantId(), member.getTenantId())
                     || !Objects.equals(groupId, submissionGroupId(member))
                     || !Objects.equals(event.getWorkOrderId(), member.getWorkOrderId())
                     || !Objects.equals(event.getRouteId(), member.getRouteId())

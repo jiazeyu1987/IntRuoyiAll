@@ -6,7 +6,7 @@ const ts = require('typescript')
 
 const panel = fs.readFileSync(path.join(__dirname, 'FrontlineFixedTemplatePanel.vue'), 'utf8')
 const source = panel.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
-const start = source.indexOf('const isProductionKeyboardInput =')
+const start = source.indexOf('const lockProductionViewportForKeyboard =')
 const end = source.indexOf('const scheduleProductionViewportScaleUpdate =', start)
 assert.ok(start >= 0 && end > start)
 const code = ts.transpileModule(source.slice(start, end) +
@@ -62,7 +62,7 @@ test(`${mode}: keyboard opening, closing and repeated focus keep the original ca
   assert.equal(p.measured, 0)
 })
 
-test(`${mode}: blur waits for both keyboard viewport animations before restoring measurement`, () => {
+test(`${mode}: blur and staggered keyboard closing keep the fullscreen canvas locked`, () => {
   const p = page({ mode })
   p.lockProductionViewportForKeyboard({ target: p.input })
   p.document.activeElement = null
@@ -75,12 +75,29 @@ test(`${mode}: blur waits for both keyboard viewport animations before restoring
   assert.ok(p.locked.value)
   p.window.visualViewport.height = 800
   p.updateProductionViewportScale()
-  assert.equal(p.locked.value, undefined)
-  assert.equal(p.measured, 0, 'must wait for Vue to remove the fixed panel height')
-  p.callbacks.shift()()
-  assert.equal(p.scheduled, 1)
+  // Window restoration can precede the fullscreen element's actual layout.
+  p.panelHeight = 430
   p.updateProductionViewportScale()
-  assert.equal(p.measured, 1)
+  p.panelHeight = 800
+  p.updateProductionViewportScale()
+  assert.equal(p.locked.value.panelHeight, 800)
+  assert.equal(p.measured, 0)
+  assert.equal(p.callbacks.length, 0)
+  assert.equal(p.scale.value, 0.7)
+})
+
+test(`${mode}: blur before the keyboard's first resize must not discard the original height`, () => {
+  const p = page({ mode })
+  p.lockProductionViewportForKeyboard({ target: p.input })
+  p.document.activeElement = null
+  p.updateProductionViewportScale()
+  p.window.innerHeight = 430
+  p.window.visualViewport.height = 430
+  p.panelHeight = 430
+  p.updateProductionViewportScale()
+  p.lockProductionViewportForKeyboard({ target: p.input })
+  assert.equal(p.locked.value.panelHeight, 800)
+  assert.equal(p.measured, 0)
 })
 
 test(`${mode}: orientation changes and exiting fullscreen release the fixed viewport`, () => {
@@ -94,8 +111,8 @@ test(`${mode}: orientation changes and exiting fullscreen release the fixed view
   }
 })
 
-test(`${mode}: desktop, non-fullscreen and readonly fields keep the existing layout behavior`, () => {
-  for (const options of [{ touch: false }, { fullscreen: false }, { readonly: true }]) {
+test(`${mode}: desktop and non-fullscreen keep the existing layout behavior`, () => {
+  for (const options of [{ touch: false }, { fullscreen: false }]) {
     const p = page({ ...options, mode })
     p.input.readOnly = Boolean(options.readonly)
     p.lockProductionViewportForKeyboard({ target: p.input })
@@ -105,7 +122,22 @@ test(`${mode}: desktop, non-fullscreen and readonly fields keep the existing lay
   }
 })
 
-test(`${mode}: window resize events preserve the keyboard lock without a visual viewport API`, () => {
+test(`${mode}: fullscreen measures and locks before the first input focus`, () => {
+  const p = page({ mode })
+  p.document.activeElement = null
+  p.updateProductionViewportScale()
+  assert.equal(p.measured, 1)
+  assert.equal(p.scale.value, 0.5)
+  assert.equal(p.locked.value.panelHeight, 800)
+  p.window.innerHeight = 430
+  p.panelHeight = 430
+  p.updateProductionViewportScale()
+  assert.equal(p.measured, 1)
+  assert.equal(p.scale.value, 0.5)
+  assert.equal(p.locked.value.panelHeight, 800)
+})
+
+test(`${mode}: fullscreen canvas stays stable without a visual viewport API`, () => {
   const p = page({ visualViewport: false, mode })
   p.lockProductionViewportForKeyboard({ target: p.input })
   p.window.innerHeight = 430
@@ -114,14 +146,15 @@ test(`${mode}: window resize events preserve the keyboard lock without a visual 
   assert.ok(p.locked.value)
   p.window.innerHeight = 800
   p.updateProductionViewportScale()
-  assert.equal(p.locked.value, undefined)
+  assert.equal(p.locked.value.panelHeight, 800)
+  assert.equal(p.measured, 0)
 })
 }
 
 test('panel height and focus/resize listeners are connected and cleaned up', () => {
   assert.match(panel, /:style="productionKeyboardPanelStyle"/)
-  assert.match(panel, /@focusin="lockProductionViewportForKeyboard"/)
-  assert.match(panel, /@focusout="scheduleProductionViewportScaleUpdate"/)
+  assert.doesNotMatch(panel, /@focusin="lockProductionViewportForKeyboard"/)
+  assert.doesNotMatch(panel, /@focusout="scheduleProductionViewportScaleUpdate"/)
   assert.match(source, /height: `\$\{productionKeyboardViewport.value.panelHeight\}px`/)
   assert.ok(source.includes("window.visualViewport?.addEventListener('resize', scheduleProductionViewportScaleUpdate)"))
   assert.ok(source.includes("window.visualViewport?.removeEventListener('resize', scheduleProductionViewportScaleUpdate)"))

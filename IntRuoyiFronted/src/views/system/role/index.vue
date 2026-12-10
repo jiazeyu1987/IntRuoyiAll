@@ -300,9 +300,6 @@
     <el-alert v-if="exportError" title="配置包导出失败" type="error" :closable="false" show-icon class="mb-4">
       <div role="alert" style="white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow-y: auto; user-select: text">{{ exportError }}</div>
     </el-alert>
-    <el-alert type="info" :closable="false" show-icon>
-      导出当前租户全部角色分类、角色菜单与数据权限、审批策略及依赖流程，不受当前文件夹筛选影响。不包含账号与人员角色分配；目标租户导入后须分配审批人员。
-    </el-alert>
     <template #footer>
       <el-button @click="exportDialogVisible = false">取消</el-button>
       <el-button type="primary" :loading="exportLoading" @click="handleExport">导出完整配置包</el-button>

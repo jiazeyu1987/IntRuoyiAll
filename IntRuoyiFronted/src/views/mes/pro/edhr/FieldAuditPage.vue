@@ -4,28 +4,30 @@
       <el-tabs v-model="activeView" class="edhr-field-audit__view-tabs">
         <el-tab-pane label="当前责任汇总" name="responsibility">
           <el-form :inline="true" :model="responsibilityQueryParams" class="edhr-field-audit__toolbar">
-            <el-form-item label="执行ID">
-              <el-input v-model.number="responsibilityQueryParams.executionId" clearable class="!w-120px" />
-            </el-form-item>
-            <el-form-item label="字段">
-              <el-input
-                v-model="responsibilityQueryParams.fieldKeyword"
-                clearable
-                placeholder="字段名称 / 标识"
-                class="!w-200px"
-              />
-            </el-form-item>
-            <el-form-item label="证据状态">
-              <el-select v-model="responsibilityQueryParams.evidenceStatus" clearable class="!w-150px">
-                <el-option label="证据完整" value="COMPLETE" />
-                <el-option label="证据缺失" value="EVIDENCE_MISSING" />
-                <el-option label="证据阻断" value="BLOCKED" />
-              </el-select>
-            </el-form-item>
-            <el-form-item>
-              <el-button type="primary" @click="handleResponsibilityQuery">查询</el-button>
-              <el-button @click="resetResponsibilityQuery">重置</el-button>
-            </el-form-item>
+            <div class="edhr-tablet-query-row">
+              <el-form-item label="执行ID">
+                <el-input v-model.number="responsibilityQueryParams.executionId" clearable class="!w-120px" />
+              </el-form-item>
+              <el-form-item label="字段">
+                <el-input
+                  v-model="responsibilityQueryParams.fieldKeyword"
+                  clearable
+                  placeholder="字段名称 / 标识"
+                  class="!w-200px"
+                />
+              </el-form-item>
+              <el-form-item label="证据状态">
+                <el-select v-model="responsibilityQueryParams.evidenceStatus" clearable class="!w-150px">
+                  <el-option label="证据完整" value="COMPLETE" />
+                  <el-option label="证据缺失" value="EVIDENCE_MISSING" />
+                  <el-option label="证据阻断" value="BLOCKED" />
+                </el-select>
+              </el-form-item>
+              <el-form-item>
+                <el-button type="primary" @click="handleResponsibilityQuery">查询</el-button>
+                <el-button @click="resetResponsibilityQuery">重置</el-button>
+              </el-form-item>
+            </div>
             <el-form-item class="edhr-field-audit__advanced">
               <el-collapse v-model="responsibilityAdvancedFilterNames">
                 <el-collapse-item title="责任筛选" name="responsibility-summary">
@@ -41,9 +43,6 @@
                     <el-form-item label="操作人ID">
                       <el-input v-model.number="responsibilityQueryParams.actorId" clearable class="!w-140px" />
                     </el-form-item>
-                    <div class="edhr-field-audit__hint">
-                      责任视图仅展示实际证据，不通过创建人、更新人、候选人或管理员推断实际填写人。
-                    </div>
                   </div>
                 </el-collapse-item>
               </el-collapse>
@@ -244,41 +243,43 @@
 
         <el-tab-pane label="变更流水" name="audit">
           <el-form :inline="true" :model="queryParams" class="edhr-field-audit__toolbar">
-            <el-form-item label="执行ID">
-              <el-input v-model.number="queryParams.executionId" clearable class="!w-120px" />
-            </el-form-item>
-            <el-form-item label="原因">
-              <el-select v-model="queryParams.reasonCategory" clearable class="!w-180px">
-                <el-option
-                  v-for="option in EDHR_FIELD_CHANGE_REASON_OPTIONS"
-                  :key="option.value"
-                  :label="option.label"
-                  :value="option.value"
+            <div class="edhr-tablet-query-row">
+              <el-form-item label="执行ID">
+                <el-input v-model.number="queryParams.executionId" clearable class="!w-120px" />
+              </el-form-item>
+              <el-form-item label="原因">
+                <el-select v-model="queryParams.reasonCategory" clearable class="!w-180px">
+                  <el-option
+                    v-for="option in EDHR_FIELD_CHANGE_REASON_OPTIONS"
+                    :key="option.value"
+                    :label="option.label"
+                    :value="option.value"
+                  />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="修改时间">
+                <el-date-picker
+                  v-model="changedTimeRange"
+                  type="datetimerange"
+                  value-format="YYYY-MM-DD HH:mm:ss"
+                  start-placeholder="开始时间"
+                  end-placeholder="结束时间"
+                  class="!w-360px"
                 />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="修改时间">
-              <el-date-picker
-                v-model="changedTimeRange"
-                type="datetimerange"
-                value-format="YYYY-MM-DD HH:mm:ss"
-                start-placeholder="开始时间"
-                end-placeholder="结束时间"
-                class="!w-360px"
-              />
-            </el-form-item>
-            <el-form-item>
-              <el-button type="primary" @click="handleQuery">查询</el-button>
-              <el-button @click="resetQuery">重置</el-button>
-              <el-button
-                v-hasPermi="['mes:pro-batch-record-execution:field-audit-verify']"
-                :loading="verifyLoading"
-                :disabled="!listLoaded"
-                @click="handleVerify"
-              >
-                校验当前筛选结果
-              </el-button>
-            </el-form-item>
+              </el-form-item>
+              <el-form-item>
+                <el-button type="primary" @click="handleQuery">查询</el-button>
+                <el-button @click="resetQuery">重置</el-button>
+                <el-button
+                  v-hasPermi="['mes:pro-batch-record-execution:field-audit-verify']"
+                  :loading="verifyLoading"
+                  :disabled="!listLoaded"
+                  @click="handleVerify"
+                >
+                  校验当前筛选结果
+                </el-button>
+              </el-form-item>
+            </div>
             <el-form-item class="edhr-field-audit__advanced">
               <el-collapse v-model="fieldAuditAdvancedFilterNames">
                 <el-collapse-item title="高级筛选" name="advanced">
@@ -1157,3 +1158,5 @@ onMounted(() => {
   }
 }
 </style>
+
+<style scoped src="./shared/tablet-toolbar.css"></style>

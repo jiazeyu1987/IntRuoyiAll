@@ -50,11 +50,9 @@ assert(
 
 for (const token of [
   '{{ executionPageTitle }}',
-  '{{ executionPageSubtitle }}',
   '<Icon icon="ep:arrow-left" class="mr-5px" />',
   '返回',
-  "return `${reportName}填写`",
-  "'填写当前工序表单，保存字段变更后提交执行'"
+  "return `${reportName}填写`"
 ]) {
   assert(executionPage.includes(token), `执行表单页必须保持填写页语义：${token}`)
 }

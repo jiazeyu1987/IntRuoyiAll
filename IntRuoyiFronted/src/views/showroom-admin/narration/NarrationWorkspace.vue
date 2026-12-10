@@ -3,9 +3,6 @@
     <div class="showroom-narration-workspace__toolbar">
       <div>
         <h3 class="showroom-narration-workspace__title">讲解工作台</h3>
-        <p class="showroom-narration-workspace__subtitle">
-          同步维护讲解稿、讲解音频和预览资产状态，所有展示都读取真实 live 数据。
-        </p>
       </div>
       <div class="showroom-narration-workspace__actions">
         <el-select v-model="form.targetType" placeholder="目标类型">
@@ -124,7 +121,6 @@
           show-icon
           title="讲解音频尚未生成"
           type="warning"
-          description="当前区域不会伪造音频成功，必须等真实 audioFileId 生成后才可播放。"
         />
 
         <div class="showroom-narration-workspace__section-title mt-16px">预览资产</div>
@@ -142,15 +138,6 @@
           <el-empty v-else description="当前目标没有可读取的 live previewImageUrl" />
         </div>
 
-        <el-alert
-          v-if="canSubmit"
-          class="mt-16px"
-          :closable="false"
-          show-icon
-          title="人工确认"
-          type="info"
-          description="讲解稿、讲解音频和预览资产生成后必须人工确认，再提交审批；未提交前前台仍只读取当前 live 资产。"
-        />
 
         <el-form class="mt-16px" label-width="110px">
           <el-form-item v-if="canSubmit" label="人工确认">

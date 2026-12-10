@@ -18,7 +18,6 @@
         <el-button v-if="source" v-hasPermi="['mes:pro-craft:create']" class="ml-8px" @click="$emit('newTarget',source)">新增目标工艺</el-button>
       </el-form-item>
       <el-form-item label="变更原因"><el-input v-model="reason" maxlength="512" type="textarea" @input="confirmed=false" /></el-form-item>
-      <el-alert type="info" :closable="false" title="目标采用所选工艺的参数。生效后，未列为目标的来源工艺将归档。新增目标会先保存到工艺库。" />
       <CraftRegroupDetails v-if="impact" class="mt-12px" :impact="impact">
         <template v-if="!merge" #assignment="{row}">
           <el-select v-model="assignments[row.key]" placeholder="选择目标工艺" @change="confirmed=false">
