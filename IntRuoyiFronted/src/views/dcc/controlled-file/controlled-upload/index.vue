@@ -164,6 +164,7 @@ const removeAttachment = (value: UploadUserFile) => {
 }
 
 const loadProject = async () => {
+  reset()
   const requestSequence = ++sequence
   options.value = undefined
   folderOptions.value = []
@@ -232,6 +233,7 @@ const openResult = () => {
 }
 
 const loadScope = async () => {
+  reset()
   sequence++
   const scope = libraryScope.value
   projects.value = []; projectId.value = ''; options.value = undefined; folderOptions.value = []

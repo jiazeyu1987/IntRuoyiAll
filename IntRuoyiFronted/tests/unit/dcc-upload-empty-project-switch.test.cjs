@@ -105,3 +105,37 @@ test('confirming a populated project clear continues cleanup and resets project 
   assert.equal(state.formData.projectFolderId, null)
   assert.equal(state.context.acceptedProjectCodeId.value, null)
 })
+
+test('confirmed upload scope switches run the real file and attachment reset chain', async () => {
+  const state = setup()
+  const c = state.context
+  for (const name of ['uploadPreviewLoading', 'uploadSessionBinding', 'previewUpload', 'previewFileBlob',
+    'uploadPreviewError', 'uploadDirectoryTree', 'acceptedFileTypeTaxonomyId']) c[name] = ref()
+  for (const name of ['attachmentUploadAttempts', 'attachmentUploads', 'projectFileTemplateItems']) c[name] = ref([])
+  c.projectFileTemplateLoading = ref(false); c.projectFileTemplateError = ref('')
+  c.sourceUploadRequestSeq = 0; c.uploadDirectoryRequestSeq = 0
+  c.fileTypeCategoryRequestSequence = 0; c.projectTemplateRequestSequence = 0
+  c.submitFieldErrors = {}; c.clearSubmitFieldErrors = () => {}
+  c.nextAttachmentUploadGeneration = () => {}; c.syncAttachmentUploadLoading = () => {}
+  c.resetUploadNameContext = () => {}
+  c.loadProjectCodeOptions = async () => { c.projectCodeOptions.value = [{ id: c.libraryScope.value === 'QMS' ? '71' : '72' }] }
+  const code = block('const resetUploadDirectoryContext =', 'const syncAutoCategoryFromSelectedFileTypeTaxonomy =')
+    + block('const resetProjectFileTemplateSelection =', 'const loadUploadFileTypes =')
+    + block('const handleLibraryScopeChange =', 'const handleProjectCodeOptionsVisibleChange =')
+    + '\nexports.switchScope = handleLibraryScopeChange'
+  vm.runInNewContext(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, c)
+  for (const scope of ['QMS', 'GENERAL', 'PROJECT']) {
+    c.libraryScope.value = scope; c.isLibraryUpload.value = scope !== 'PROJECT'
+    c.fileList.value = [{ uid: 1 }]; c.attachmentFileList.value = [{ uid: 2 }]
+    c.previewUpload.value = { uploadTicket: 'old-ticket' }; c.previewFileBlob.value = { size: 10 }
+    c.attachmentUploads.value = [{ uid: 2 }]; c.attachmentUploadAttempts.value = [{ uid: 2 }]
+    await c.exports.switchScope()
+    assert.equal(c.fileList.value.length, 0)
+    assert.equal(c.attachmentFileList.value.length, 0)
+    assert.equal(c.previewUpload.value, undefined)
+    assert.equal(c.previewFileBlob.value, null)
+    assert.equal(c.attachmentUploads.value.length, 0)
+    assert.equal(c.attachmentUploadAttempts.value.length, 0)
+    assert.equal(c.acceptedLibraryScope, scope)
+  }
+})
