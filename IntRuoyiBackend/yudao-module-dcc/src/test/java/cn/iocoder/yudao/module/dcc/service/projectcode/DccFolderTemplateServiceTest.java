@@ -190,6 +190,22 @@ class DccFolderTemplateServiceTest extends BaseDbUnitTest {
         verifyNoInteractions(audit);
     }
 
+    @Test void renamedOrDeletedTemplateCopyReportsSourceConflictAndLeavesProjectUnchanged() {
+        Long id = service.save(7L, new DccFolderTemplateService.Save(null, "重复来源", null, true, structure("文件"), "创建模板"));
+        Long projectId = project("SOURCE-CONFLICT");
+        var copied = service.applyToProject(7L, projectId, id, "首次应用");
+        copied.get(0).setName("项目已改名"); folders.updateById(copied.get(0));
+        for (boolean deleted : List.of(false, true)) {
+            if (deleted) copied.forEach(row -> folders.deleteById(row.getId()));
+            clearInvocations(audit);
+            var failure = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                    () -> service.applyToProject(7L, projectId, id, "再次应用"));
+            assertEquals(cn.iocoder.yudao.module.dcc.service.projectcode.attributes.DccProjectAttributeErrors.FOLDER_SOURCE_CONFLICT.getCode(), failure.getCode());
+            assertEquals(deleted ? 0 : 2, folders.listByProject(projectId).size());
+            verifyNoInteractions(audit);
+        }
+    }
+
     @Test void applyingTemplateRollsBackAllFoldersAndUsageOnAuditFailure() {
         Long id = service.save(7L, new DccFolderTemplateService.Save(null, "模板", null, true, structure("文件"), "创建模板"));
         Long projectId = project("APPLY-ROLLBACK");

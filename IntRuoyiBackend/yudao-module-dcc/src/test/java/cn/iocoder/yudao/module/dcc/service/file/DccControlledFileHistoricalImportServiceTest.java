@@ -188,6 +188,8 @@ class DccControlledFileHistoricalImportServiceTest {
         var rule=cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryPermissionRuleDO.builder()
                 .categoryId(20L).actionType("EDIT").subjectType("USER").subjectId(88L).active(true).build();
         when(rules.selectList()).thenAnswer(call->List.of(rule));
+        when(rules.selectList(any(com.baomidou.mybatisplus.core.toolkit.support.SFunction.class), eq(20L)))
+                .thenAnswer(call->List.of(rule));
         ReflectionTestUtils.setField(auth.categories,"permissionRuleMapper",rules);
         var categoryMapper=mock(cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper.class);
         when(categoryMapper.selectList()).thenReturn(List.of(cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO.builder()

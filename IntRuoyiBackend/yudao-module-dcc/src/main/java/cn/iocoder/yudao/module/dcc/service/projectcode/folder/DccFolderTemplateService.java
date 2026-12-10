@@ -115,7 +115,15 @@ public class DccFolderTemplateService {
                 throw exception(FOLDER_NAME_CONFLICT, node.name().trim());
             }
         }
-        var created = copyFolders(projectId, templateId, nodes);
+        List<DccProjectFolderDO> created;
+        try {
+            created = copyFolders(projectId, templateId, nodes);
+        } catch (org.springframework.dao.DuplicateKeyException cause) {
+            // 来源唯一键包含历史删除目录；保留原身份，重复应用必须明确失败。
+            var failure = fail(FOLDER_SOURCE_CONFLICT);
+            failure.initCause(cause);
+            throw failure;
+        }
         for (var folder : created) {
             String version = UUID.randomUUID().toString();
             audit.append(GxpAuditCommand.builder().operationId("dcc.project-folder.create")
