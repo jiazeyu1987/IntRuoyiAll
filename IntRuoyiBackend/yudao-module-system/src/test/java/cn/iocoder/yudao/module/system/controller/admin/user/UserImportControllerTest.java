@@ -37,11 +37,11 @@ class UserImportControllerTest {
         try (var dict = mockStatic(cn.iocoder.yudao.framework.dict.core.DictFrameworkUtils.class)) {
             dict.when(() -> cn.iocoder.yudao.framework.dict.core.DictFrameworkUtils.parseDictDataValue("common_status", "关闭"))
                     .thenReturn("1");
-            controller.importExcel(new MockMultipartFile("file", output.toByteArray()), false);
+            controller.importExcel(new MockMultipartFile("file", output.toByteArray()), false, "Import@2026");
             verify(service).importUserList(argThat(rows -> rows.size() == 1
                     && "xujianhai".equals(rows.get(0).getUsername())
                     && "操作员".equals(rows.get(0).getNickname())
-                    && Integer.valueOf(1).equals(rows.get(0).getStatus())), eq(false));
+                    && Integer.valueOf(1).equals(rows.get(0).getStatus())), eq(false), eq("Import@2026"));
         }
     }
 
@@ -91,13 +91,13 @@ class UserImportControllerTest {
                 dict.when(() -> cn.iocoder.yudao.framework.dict.core.DictFrameworkUtils.parseDictDataValue("common_status", "开启"))
                         .thenReturn("0");
                 controller.importExcel(new MockMultipartFile("file", "users.xlsx",
-                        "application/octet-stream", output.toByteArray()), true);
+                        "application/octet-stream", output.toByteArray()), true, null);
                 verify(service).importUserList(argThat(rows -> rows.size() == 1
                         && rows.get(0).getDeptId().equals(7L)
                         && rows.get(0).getSex().equals(1)
                         && rows.get(0).getStatus().equals(0)
                         && rows.get(0).getNickname().equals("操作员")
-                        && rows.get(0).getUsername().equals("operator_01")), eq(true));
+                        && rows.get(0).getUsername().equals("operator_01")), eq(true), isNull());
             }
         }
     }
@@ -174,7 +174,7 @@ class UserImportControllerTest {
         MockMultipartFile file = new MockMultipartFile("file", "users.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes);
         ServiceException error = assertThrows(ServiceException.class,
-                () -> controller.importExcel(file, true));
+                () -> controller.importExcel(file, true, null));
         assertTrue(error.getMessage().contains(message));
         verifyNoInteractions(service);
     }

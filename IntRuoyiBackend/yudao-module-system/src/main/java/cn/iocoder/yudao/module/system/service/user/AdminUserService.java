@@ -272,6 +272,9 @@ public interface AdminUserService {
      */
     UserImportRespVO importUserList(List<UserImportExcelVO> importUsers, boolean isUpdateSupport);
 
+    /** Import with an explicit initial password for new accounts; existing passwords are preserved. */
+    UserImportRespVO importUserList(List<UserImportExcelVO> importUsers, boolean isUpdateSupport, String initialPassword);
+
     /**
      * 钉钉组织导入用户
      *

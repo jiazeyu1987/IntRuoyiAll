@@ -44,12 +44,12 @@ class UserExportControllerTest {
         var preview = controller.previewImport(file).getData();
         assertTrue(preview.getOrganizations().contains(
                 "部门负责人：瑛泰医疗 / 质量体系中心 → xujianhai（该账号成功导入后恢复）"));
-        controller.importExcel(file, true);
+        controller.importExcel(file, true, null);
         verify(service).importUserList(argThat(rows -> rows.size() == 1
                 && rows.get(0).getDeptId() == null && rows.get(0).getDeptPath() == null
                 && cn.iocoder.yudao.module.system.service.user.UserDepartmentPath
                         .parseLeaderPaths(rows.get(0).getLeaderDeptPaths()).equals(List.of(
-                                "瑛泰医疗 / 质量体系中心", "瑛泰医疗 / 质量体系中心 / QA"))), eq(true));
+                                "瑛泰医疗 / 质量体系中心", "瑛泰医疗 / 质量体系中心 / QA"))), eq(true), isNull());
     }
 
     @Test
@@ -111,7 +111,7 @@ class UserExportControllerTest {
             assertEquals(List.of("部门路径：瑛泰医疗 / 生产部（按层级匹配或创建）"), preview.getOrganizations());
             assertEquals(1081, preview.getRowCount());
             assertEquals("yingtaigroupadmin / 姓名0", preview.getPersonnel().get(0));
-            controller.importExcel(file, false);
+            controller.importExcel(file, false, null);
             verify(service).importUserList(argThat(rows -> rows.size() == 1081
                     && java.util.stream.IntStream.range(0, rows.size()).allMatch(index -> {
                         var row = rows.get(index);
@@ -123,7 +123,7 @@ class UserExportControllerTest {
                                 && user.getStatus().equals(row.getStatus())
                                 && row.getDeptId() == null
                                 && "瑛泰医疗 / 生产部".equals(row.getDeptPath());
-                    })), eq(false));
+                    })), eq(false), isNull());
         }
     }
 
