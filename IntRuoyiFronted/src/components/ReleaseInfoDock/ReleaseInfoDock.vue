@@ -7,7 +7,7 @@ const releaseInfo = ref<ReleaseInfo | null>(null)
 const loadError = ref('')
 const dialogVisible = ref(false)
 const activeTab = ref('changes')
-const androidAppVersion = '2026-12-09-16-01-03'
+const androidAppVersion = '2026-12-10-17-44-36'
 const androidApkFilename = `IntRuoyi-${androidAppVersion}-debug.apk`
 const androidApkUrl = `http://172.30.30.57:9000/yudao/downloads/android/${androidApkFilename}`
 
