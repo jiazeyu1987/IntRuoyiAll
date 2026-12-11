@@ -3753,14 +3753,9 @@ const openPreview = (file: ControlledFileBrowserVersion) => {
         bpmRound: file.processInstanceId
       } : {}) })
   }
-  const previewWindow = window.open(
-    buildControlledFileViewerPath(normalizedId, 'browser', buildBrowserReturnPath(), serializeDccBodyReadContext(normalizedId, context)),
-    '_blank'
+  return router.push(
+    buildControlledFileViewerPath(normalizedId, 'browser', buildBrowserReturnPath(), serializeDccBodyReadContext(normalizedId, context))
   )
-  if (!previewWindow) {
-    message.error('预览窗口打开失败，请检查浏览器弹窗拦截设置。')
-    return
-  }
 }
 
 const handleObsolete = (file: ControlledFileBrowserVersion) => {

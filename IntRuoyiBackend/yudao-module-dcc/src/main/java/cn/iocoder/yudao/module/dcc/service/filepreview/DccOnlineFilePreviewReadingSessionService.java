@@ -21,6 +21,7 @@ import java.time.*;
 import java.util.Objects;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception0;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.*;
 
 /** Server-confirmed viewer intervals, separate from metadata issuance and training qualification. */
@@ -129,6 +130,11 @@ public class DccOnlineFilePreviewReadingSessionService {
         requireSession(session, event, req, context);
         if (session.getEndedAt() != null) {
             if (stop) return response(session);
+            if ("REPLACED".equals(session.getEndedReason())) {
+                throw exception0(
+                        CONTROLLED_FILE_VIEWER_TOKEN_CONTEXT_MISMATCH.getCode(),
+                        "已在其他页面打开该文件，当前页面的阅读计时已停止；如需继续计时，请重新打开正文");
+            }
             throw exception(CONTROLLED_FILE_VIEWER_TOKEN_CONTEXT_MISMATCH);
         }
         var now = now();
