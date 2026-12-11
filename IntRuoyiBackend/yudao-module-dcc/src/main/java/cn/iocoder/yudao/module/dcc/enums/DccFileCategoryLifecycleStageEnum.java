@@ -14,7 +14,8 @@ public enum DccFileCategoryLifecycleStageEnum {
     OUTPUT("OUTPUT", "03 output 输出"),
     VERIFICATION("VERIFICATION", "04 verification 验证"),
     VALIDATION("VALIDATION", "05 validation 确认"),
-    TRANSFER("TRANSFER", "06 transfer 转移");
+    TRANSFER("TRANSFER", "06 transfer 转移"),
+    GENERAL("GENERAL", "通用文件（无研发阶段）");
 
     public static final Set<String> CODES = Arrays.stream(values())
             .map(DccFileCategoryLifecycleStageEnum::getCode)

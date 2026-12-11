@@ -1079,16 +1079,30 @@ public class AdminUserServiceImpl implements AdminUserService {
     @Override
     @Transactional(rollbackFor = Exception.class) // 添加事务，异常则回滚所有导入
     public UserImportRespVO importUserList(List<UserImportExcelVO> importUsers, boolean isUpdateSupport) {
+        return importUserList(importUsers, isUpdateSupport, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public UserImportRespVO importUserList(List<UserImportExcelVO> importUsers, boolean isUpdateSupport, String initialPassword) {
         // 1.1 参数校验
         if (CollUtil.isEmpty(importUsers)) {
             throw exception(USER_IMPORT_LIST_IS_EMPTY);
         }
-        // 1.2 初始化密码不能为空
-        String initPassword = configApi.getConfigValueByKey(USER_INIT_PASSWORD_KEY);
-        if (StrUtil.isEmpty(initPassword)) {
-            throw exception(USER_IMPORT_INIT_PASSWORD);
+        // Only new accounts need the tenant's initial password. Existing-account imports
+        // must remain usable even when that tenant has no initial-password configuration.
+        boolean hasNewUsers = importUsers.stream().anyMatch(row ->
+                userMapper.selectByCanonicalUsernameIncludingDeleted(TenantContextHolder.getRequiredTenantId(),
+                        canonicalizeUsername(row.getUsername())) == null);
+        String initPassword = hasNewUsers
+                ? (StrUtil.isEmpty(initialPassword) ? configApi.getConfigValueByKey(USER_INIT_PASSWORD_KEY) : initialPassword)
+                : null;
+        if (hasNewUsers) {
+            if (StrUtil.isEmpty(initPassword)) {
+                throw exception(USER_IMPORT_INIT_PASSWORD);
+            }
+            validatePasswordStrength(initPassword);
         }
-        validatePasswordStrength(initPassword);
 
         // 同一部门只能有一名负责人；在写入账号和组织之前拒绝文件内相互冲突的声明。
         Map<String, String> requestedLeaders = new LinkedHashMap<>();
@@ -1142,16 +1156,18 @@ public class AdminUserServiceImpl implements AdminUserService {
         AtomicInteger index = new AtomicInteger(1);
         importUsers.forEach(importUser -> {
             int currentIndex = index.getAndIncrement();
+            AdminUserDO existUser = userMapper.selectByCanonicalUsernameIncludingDeleted(
+                    TenantContextHolder.getTenantId(), canonicalizeUsername(importUser.getUsername()));
             // 2.1.1 校验字段是否符合要求
             try {
-                ValidationUtils.validate(BeanUtils.toBean(importUser, UserSaveReqVO.class).setPassword(initPassword));
+                ValidationUtils.validate(BeanUtils.toBean(importUser, UserSaveReqVO.class)
+                        .setId(existUser == null ? null : existUser.getId())
+                        .setPassword(existUser == null ? initPassword : null));
             } catch (ConstraintViolationException ex) {
                 String key = StrUtil.blankToDefault(importUser.getUsername(), "第 " + currentIndex + " 行");
                 respVO.getFailureUsernames().put(key, ex.getMessage());
                 return;
             }
-            AdminUserDO existUser = userMapper.selectByCanonicalUsernameIncludingDeleted(
-                    TenantContextHolder.getTenantId(), canonicalizeUsername(importUser.getUsername()));
             // 2.1.2 校验，判断是否有不符合的原因
             try {
                 validateGenericAccountUsername(importUser.getUsername());

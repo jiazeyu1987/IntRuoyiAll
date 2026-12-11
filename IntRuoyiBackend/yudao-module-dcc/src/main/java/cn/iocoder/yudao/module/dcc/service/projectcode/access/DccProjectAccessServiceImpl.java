@@ -110,13 +110,54 @@ public class DccProjectAccessServiceImpl implements DccProjectAccessService {
         if (!isProjectAdministrator(userId) && !isProjectCodeAdministrator(userId)) {
             throw exception(DCC_PROJECT_ACCESS_DENIED);
         }
+        var project = projectCodeMapper.selectByIdForUpdate(projectCodeId);
+        if (project == null) throw exception(PROJECT_CODE_NOT_EXISTS);
         List<DccProjectAccessRuleDO> normalizedRules = normalizeRules(projectCodeId, rules);
-        if (normalizedRules.stream().noneMatch(this::isCurrentlyActiveOwner)) {
+        var owners = normalizedRules.stream().filter(rule -> "OWNER".equals(rule.getAccessLevel())).toList();
+        if (owners.size() != 1 || !"USER".equals(owners.get(0).getSubjectType())
+                || !Boolean.TRUE.equals(owners.get(0).getActive())
+                || owners.get(0).getValidFrom() != null || owners.get(0).getExpireTime() != null) {
+            throw new cn.iocoder.yudao.framework.common.exception.ServiceException(DCC_PROJECT_ACCESS_RULE_INVALID.getCode(),
+                    "每个项目必须且只能配置一个用户账号作为负责人，负责人须启用且不设置生效或过期时间");
+        }
+        var leader = adminUserApi.getUser(owners.get(0).getSubjectId());
+        if (!DccAccessUserIdentity.isEnabledTenantUser(owners.get(0).getSubjectId(), leader)) {
             throw exception(DCC_PROJECT_ACCESS_RULE_INVALID);
         }
+        if (projectCodeMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<DccProjectCodeDO>()
+                .eq(DccProjectCodeDO::getId, projectCodeId)
+                .set(DccProjectCodeDO::getProjectLeaderUserId, leader.getId())
+                .set(DccProjectCodeDO::getProjectLeader, leader.getNickname())) != 1) {
+            throw new IllegalStateException("项目负责人保存失败");
+        }
         accessRuleMapper.deleteByProjectCodeId(projectCodeId);
-        normalizedRules.forEach(accessRuleMapper::insert);
+        normalizedRules.forEach(rule -> {
+            if (accessRuleMapper.insert(rule) != 1) throw new IllegalStateException("项目权限保存失败");
+        });
         return normalizedRules;
+    }
+
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY, rollbackFor = Exception.class)
+    public void synchronizeProjectLeaderOwner(Long projectCodeId, Long leaderUserId, String reason) {
+        var existing = accessRuleMapper.selectListByProjectCodeId(projectCodeId);
+        var owners = existing.stream().filter(rule -> "OWNER".equals(rule.getAccessLevel())).toList();
+        if (owners.size() == 1 && "USER".equals(owners.get(0).getSubjectType())
+                && java.util.Objects.equals(leaderUserId, owners.get(0).getSubjectId())
+                && Boolean.TRUE.equals(owners.get(0).getActive())
+                && owners.get(0).getValidFrom() == null && owners.get(0).getExpireTime() == null) return;
+        var rules = new ArrayList<DccProjectAccessRuleSaveReqVO>();
+        for (var rule : existing) {
+            // 新负责人原有的用户授权由 OWNER 覆盖，其他人员的编辑/浏览授权保留。
+            if ("OWNER".equals(rule.getAccessLevel()) || ("USER".equals(rule.getSubjectType())
+                    && java.util.Objects.equals(leaderUserId, rule.getSubjectId()))) continue;
+            rules.add(cn.iocoder.yudao.framework.common.util.object.BeanUtils.toBean(rule, DccProjectAccessRuleSaveReqVO.class));
+        }
+        var owner = new DccProjectAccessRuleSaveReqVO();
+        owner.setSubjectType("USER"); owner.setSubjectId(leaderUserId); owner.setAccessLevel("OWNER");
+        owner.setActive(true); owner.setChangeReason(reason);
+        rules.add(owner);
+        replaceProjectAccessRules(projectCodeId, rules);
     }
 
     @Override
@@ -391,14 +432,6 @@ public class DccProjectAccessServiceImpl implements DccProjectAccessService {
         }
         String normalized = value.trim().toUpperCase();
         return allowedValues.contains(normalized) ? normalized : null;
-    }
-
-    private boolean isCurrentlyActiveOwner(DccProjectAccessRuleDO rule) {
-        LocalDateTime now = LocalDateTime.now();
-        return Boolean.TRUE.equals(rule.getActive())
-                && "OWNER".equals(rule.getAccessLevel())
-                && (rule.getValidFrom() == null || !rule.getValidFrom().isAfter(now))
-                && (rule.getExpireTime() == null || rule.getExpireTime().isAfter(now));
     }
 
 }

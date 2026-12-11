@@ -82,8 +82,7 @@ public class DccProjectAttributesController {
     @PreAuthorize("@ss.hasPermission('dcc:project-code:update')")
     @Transactional(rollbackFor = Exception.class)
     public CommonResult<Boolean> configure(@PathVariable Long projectId, @RequestBody Configuration input) {
-        accessService.assertProjectViewerOrAbove(getLoginUserId(), projectId);
-        accessService.assertProjectEditorOrOwner(getLoginUserId(), projectId);
+        accessService.assertProjectMetadataEditable(getLoginUserId(), projectId);
         if (input == null || input.defaultAttributes() == null || input.defaultAttributes().libraryScope() != null) throw fail(INVALID);
         auditService.validateReason(input.changeReason());
         var user = leaderService.requireEnabledAccount(input.projectLeaderUserId());
@@ -100,6 +99,7 @@ public class DccProjectAttributesController {
                 .set(DccProjectCodeDO::getDefaultAttributesJson, json));
         if (written != 1) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(
                 WRITE_INCOMPLETE, "项目默认属性与负责人");
+        accessService.synchronizeProjectLeaderOwner(projectId, input.projectLeaderUserId(), input.changeReason());
         String after = cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(projectMapper.selectById(projectId));
         auditService.append("dcc.project-attributes.configure", projectId, java.util.UUID.randomUUID().toString(), input.changeReason(), before, after);
         return success(true);

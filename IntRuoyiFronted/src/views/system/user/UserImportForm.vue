@@ -7,6 +7,7 @@
       :auto-upload="false"
       :disabled="formLoading"
       :headers="uploadHeaders"
+      :data="{ password: initialPassword }"
       :limit="1"
       :on-error="submitFormError"
       :on-exceed="handleExceed"
@@ -34,6 +35,19 @@
         </div>
       </template>
     </el-upload>
+    <el-form label-position="top" class="mt-4">
+      <el-form-item label="新账号初始密码">
+        <el-input
+          v-model="initialPassword"
+          type="password"
+          show-password
+          autocomplete="new-password"
+          :disabled="formLoading"
+          placeholder="导入新账号时填写"
+        />
+        <div class="el-upload__tip">至少 8 位，包含大小写字母、数字和英文特殊字符（如 !、@）。已有账号保留原密码。</div>
+      </el-form-item>
+    </el-form>
     <template #footer>
       <el-button :disabled="formLoading" type="primary" @click="submitForm">确 定</el-button>
       <el-button @click="dialogVisible = false">取 消</el-button>
@@ -47,6 +61,7 @@ import { confirmUserImport } from './userImportConfirmation'
 import * as UserApi from '@/api/system/user'
 import { getAccessToken, getTenantId, getVisitTenantId } from '@/utils/auth'
 import download from '@/utils/download'
+import { isSystemPasswordStrong, SYSTEM_PASSWORD_MESSAGE } from './systemPasswordPolicy'
 
 defineOptions({ name: 'SystemUserImportForm' })
 
@@ -60,12 +75,14 @@ const importUrl =
 const uploadHeaders = ref() // 上传 Header 头
 const fileList = ref<UploadUserFile[]>([]) // 文件列表
 const updateSupport = ref(0) // 是否更新已经存在的用户数据
+const initialPassword = ref('')
 
 /** 打开弹窗 */
 const open = () => {
   if (formLoading.value) return
   dialogVisible.value = true
   updateSupport.value = 0
+  initialPassword.value = ''
   fileList.value = []
   resetForm()
 }
@@ -82,6 +99,10 @@ const submitForm = async () => {
     return
   }
   const overwrite = updateSupport.value
+  if (initialPassword.value && !isSystemPasswordStrong(initialPassword.value)) {
+    message.error(SYSTEM_PASSWORD_MESSAGE)
+    return
+  }
   const file = fileList.value[0]
   if (!file.raw) {
     message.error('文件内容不可用，请重新选择文件')

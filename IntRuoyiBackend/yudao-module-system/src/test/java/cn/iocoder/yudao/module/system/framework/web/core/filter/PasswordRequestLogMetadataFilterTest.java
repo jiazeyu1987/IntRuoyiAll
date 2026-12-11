@@ -12,6 +12,12 @@ import cn.iocoder.yudao.framework.web.core.filter.CacheRequestBodyWrapper;
 import cn.iocoder.yudao.module.system.controller.admin.user.UserController;
 import cn.iocoder.yudao.module.system.controller.admin.user.UserProfileController;
 import cn.iocoder.yudao.module.system.framework.web.config.SystemWebConfiguration;
+import cn.iocoder.yudao.module.system.service.user.AdminUserService;
+import cn.iocoder.yudao.module.system.controller.admin.user.vo.user.UserImportRespVO;
+import cn.iocoder.yudao.framework.apilog.core.interceptor.ApiAccessLogInterceptor;
+import cn.iocoder.yudao.framework.common.util.spring.SpringUtils;
+import cn.iocoder.yudao.framework.web.core.handler.GlobalExceptionHandler;
+import cn.idev.excel.FastExcelFactory;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -22,9 +28,15 @@ import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import org.springframework.web.method.HandlerMethod;
 
 import java.nio.charset.StandardCharsets;
+import java.io.ByteArrayOutputStream;
+import java.util.Map;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -48,6 +60,7 @@ class PasswordRequestLogMetadataFilterTest {
 
     @Test
     void passwordAndSignatureSettingsPaths_receiveActualBeanAndMethodBeforeTheChain() throws Exception {
+        assertMapped("POST", "/admin-api/system/user/import", "", new WebProperties(), users, "importExcel");
         assertMapped("PUT", "/admin-api/system/user/profile/signature-settings", "", new WebProperties(), profiles,
                 "updateSignatureSettings");
         assertMapped("PUT", "/admin-api/system/user/update-password", "", new WebProperties(), users,
@@ -60,6 +73,8 @@ class PasswordRequestLogMetadataFilterTest {
     void customPrefixAndContextPath_followTheConfiguredMvcPath() throws Exception {
         WebProperties properties = new WebProperties();
         properties.getAdminApi().setPrefix("/internal-api");
+        assertMapped("POST", "/application/internal-api/system/user/import", "/application", properties,
+                users, "importExcel");
         assertMapped("PUT", "/application/internal-api/system/user/update-password", "/application", properties,
                 users, "updateUserPassword");
         assertMapped("PUT", "/application/internal-api/system/user/profile/update-password", "/application",
@@ -77,6 +92,7 @@ class PasswordRequestLogMetadataFilterTest {
     @Test
     void wrongHttpMethods_areStillPrivateWithoutExecutingAnEndpoint() throws Exception {
         for (String method : List.of("GET", "POST", "DELETE", "OPTIONS", "PATCH")) {
+            assertMapped(method, "/admin-api/system/user/import", "", new WebProperties(), users, "importExcel");
             assertMapped(method, "/admin-api/system/user/update-password", "", new WebProperties(), users,
                     "updateUserPassword");
             assertMapped(method, "/admin-api/system/user/profile/update-password", "", new WebProperties(), profiles,
@@ -130,7 +146,8 @@ class PasswordRequestLogMetadataFilterTest {
     @Test
     void beforeMvcRejection_actualAccessFilterOmitsNormalAndMalformedPasswordParameters() throws Exception {
         for (String path : List.of("/admin-api/system/user/update-password",
-                "/admin-api/system/user/profile/update-password", "/admin-api/system/user/profile/signature-settings")) {
+                "/admin-api/system/user/profile/update-password", "/admin-api/system/user/profile/signature-settings",
+                "/admin-api/system/user/import")) {
             for (String body : List.of("{\"oldPassword\":\"old-fixture-secret\",\"newPassword\":\"new-fixture-secret\","
                     + "\"password\":\"reset-fixture-secret\"}", "{\"newPassword\":\"new-fixture-secret\"")) {
                 ApiAccessLogCommonApi logApi = mock(ApiAccessLogCommonApi.class);
@@ -159,6 +176,60 @@ class PasswordRequestLogMetadataFilterTest {
                 assertNotNull(logged.getValue().getOperateName());
                 assertNotNull(logged.getValue().getDuration());
             }
+        }
+    }
+
+    @Test
+    void multipartImport_passesRealLoggingFiltersAndInterceptorWithoutRecordingPassword() throws Exception {
+        var service = mock(AdminUserService.class);
+        ReflectionTestUtils.setField(users, "userService", service);
+        var result = UserImportRespVO.builder().createUsernames(List.of("importuser01"))
+                .updateUsernames(List.of()).failureUsernames(Map.of()).build();
+        when(service.importUserList(anyList(), eq(false), eq("Import@2026"))).thenReturn(result);
+        var logApi = mock(ApiAccessLogCommonApi.class);
+        var mvc = MockMvcBuilders.standaloneSetup(users)
+                .setCustomHandlerMapping(() -> {
+                    var mapping = new RequestMappingHandlerMapping();
+                    mapping.setPathPrefixes(Map.of("/admin-api", type -> type == UserController.class));
+                    return mapping;
+                })
+                .setControllerAdvice(new GlobalExceptionHandler("privacy-test",
+                        mock(cn.iocoder.yudao.framework.common.biz.infra.logger.ApiErrorLogCommonApi.class)))
+                .addFilters(filter(new WebProperties()), new ApiAccessLogFilter(new WebProperties(), "privacy-test", logApi))
+                .addInterceptors(new ApiAccessLogInterceptor()).build();
+        var output = new ByteArrayOutputStream();
+        FastExcelFactory.write(output).sheet("用户").doWrite(List.of(
+                List.of("登录名称", "用户名称"), List.of("importuser01", "导入用户")));
+        try (var spring = mockStatic(SpringUtils.class)) {
+            spring.when(SpringUtils::isProd).thenReturn(false);
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                            .multipart("/admin-api/system/user/import")
+                            .file(new MockMultipartFile("file", "users.xlsx",
+                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", output.toByteArray()))
+                            .param("password", "Import@2026").param("updateSupport", "false"))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.code").value(0))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                            .jsonPath("$.data.createUsernames[0]").value("importuser01"));
+            // A business rejection must also reach the error handler and completion log safely.
+            when(service.importUserList(anyList(), eq(false), eq("Import@2026")))
+                    .thenThrow(new cn.iocoder.yudao.framework.common.exception.ServiceException(
+                            cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.USER_PASSWORD_STRENGTH_INVALID));
+            mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                            .multipart("/admin-api/system/user/import")
+                            .file(new MockMultipartFile("file", "users.xlsx", "application/octet-stream", output.toByteArray()))
+                            .param("password", "Import@2026").param("updateSupport", "false"))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.code")
+                            .value(cn.iocoder.yudao.module.system.enums.ErrorCodeConstants.USER_PASSWORD_STRENGTH_INVALID.getCode()));
+        }
+        verify(service, times(2)).importUserList(argThat(rows -> rows.size() == 1
+                && "importuser01".equals(rows.get(0).getUsername())), eq(false), eq("Import@2026"));
+        var logged = ArgumentCaptor.forClass(ApiAccessLogCreateReqDTO.class);
+        verify(logApi, times(2)).createApiAccessLogAsync(logged.capture());
+        for (var entry : logged.getAllValues()) {
+            assertNull(entry.getRequestParams());
+            assertEquals("/admin-api/system/user/import", entry.getRequestUrl());
         }
     }
 
@@ -213,7 +284,8 @@ class PasswordRequestLogMetadataFilterTest {
             assertNotNull(privacy);
             assertFalse(privacy.requestEnable());
             String canonical = context + properties.getAdminApi().getPrefix()
-                    + (methodName.equals("updateUserPassword") ? "/system/user/update-password"
+                    + (methodName.equals("importExcel") ? "/system/user/import"
+                    : methodName.equals("updateUserPassword") ? "/system/user/update-password"
                     : methodName.equals("updateSignatureSettings") ? "/system/user/profile/signature-settings"
                     : "/system/user/profile/update-password");
             assertEquals(canonical, request.getAttribute(ATTRIBUTE_PROTECTED_REQUEST_URI));

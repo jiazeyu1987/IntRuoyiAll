@@ -192,8 +192,9 @@
                       v-for="option in uploadFileTypeOptions"
                       :key="option.id"
                       :value="option.id"
-                      :label="option.names.join(' / ')"
-                      :disabled="Boolean(option.uploadBlocker) || option.approvalSourceMode === null"
+                      :label="option.names.join(' / ') + (option.permissionHint ? `（${option.permissionHint}）` : '')"
+                      :title="option.permissionHint || option.uploadBlocker || undefined"
+                      :disabled="!option.canUpload || Boolean(option.uploadBlocker) || option.approvalSourceMode === null"
                     />
                   </el-select>
                   <el-alert v-if="fileTypeOptionsError" :title="fileTypeOptionsError" type="error" :closable="false" />
@@ -834,7 +835,7 @@ import type { FileCandidate, SelectorQuery } from '../relations/selector-state'
 import { mapReferenceDirectoryNodes, referenceIdentity } from '../relations/project-reference-contract'
 import { loadDccSelectorPage } from '@/api/dcc/controlledFile/applicationRead'
 import { getControlledImportLibrary } from '@/api/dcc/controlledFile/controlledImports'
-import { getProjectUploadOptions, type DccDiscoveredProject, type DccUploadProjectOption } from '@/api/dcc/controlledFile/projectDiscovery'
+import { getProjectUploadOptions, type DccUploadProjectOption } from '@/api/dcc/controlledFile/projectDiscovery'
 import { getProjectFolders, type ProjectFolder } from '@/api/dcc/controlledFile/projectAttributes'
 import { getSimpleDeptList } from '@/api/system/dept'
 import { getSimpleUserList } from '@/api/system/user'
@@ -859,7 +860,7 @@ import {
   type DccProjectFileTemplateItemRespVO
 } from '@/api/dcc/controlledFile/projectCodes'
 import { getFileTypeTaxonomyUploadOptions, resolveFileTypeActiveCategory, type DccFileTypeTaxonomyUploadOption } from '@/api/dcc/controlledFile/fileTypeTaxonomies'
-import { buildUploadFileTypePaths, uploadFileTypeIdentity } from './file-type-options'
+import { buildUploadFileTypePaths, buildUploadFileTypeCandidates, uploadFileTypeIdentity } from './file-type-options'
 import {
   cleanupControlledFileUploadTicket,
   createControlledFileUploadSessionId,
@@ -933,7 +934,7 @@ const projectAttributesPanel = ref<{
 const projectAttributesPanelKey = ref(0)
 const projectAttributesRestoreSnapshot = ref<AttributeSnapshot>()
 const acceptedProjectCodeId = ref<number | string | null>(null)
-const acceptedProjectCodeOption = ref<DccDiscoveredProject>()
+const acceptedProjectCodeOption = ref<DccUploadProjectOption>()
 const projectAttributesLoading = ref(false)
 let projectAttributesSelectionSequence = 0
 const uploadRef = ref()
@@ -1170,7 +1171,10 @@ const createInitialUploadDraft = (): UploadFormDraft => ({
 const formData = reactive<UploadFormDraft>(createInitialUploadDraft())
 
 const fileTypeTaxonomyPathMap = computed(() => buildUploadFileTypePaths(fileTypeTaxonomies.value))
-const uploadFileTypeOptions = computed(() => [...fileTypeTaxonomyPathMap.value.values()].filter(option => option.leaf))
+const uploadFileTypeOptions = computed(() => buildUploadFileTypeCandidates(
+  fileTypeTaxonomyPathMap.value, categories.value, isLibraryUpload.value,
+  selectedProjectCode.value?.uploadSelectable === true
+))
 const projectTemplateFileOptions = computed<UploadNameSuggestionItem[]>(() => projectFileTemplateItems.value
   .filter(item => String(item.fileTypeTaxonomyId) === String(formData.fileTypeTaxonomyId))
   .map(item => ({ value: item.fileName, fileTypeTaxonomyId: item.fileTypeTaxonomyId, taxonomyPath: item.taxonomyPath })))
@@ -1179,7 +1183,7 @@ const selectedFileTypeTaxonomyPath = computed(() => {
   if (!formData.fileTypeTaxonomyId) {
     return undefined
   }
-  return fileTypeTaxonomyPathMap.value.get(String(formData.fileTypeTaxonomyId))
+  return uploadFileTypeOptions.value.find(option => option.id === String(formData.fileTypeTaxonomyId))
 })
 
 const selectedFileTypeTaxonomyLeafName = computed(() => {
@@ -1287,9 +1291,13 @@ const formRules = reactive<FormRules>({
           callback(new Error('请选择启用的文件类型'))
           return
         }
-        const path = fileTypeTaxonomyPathMap.value.get(String(value))
+        const path = uploadFileTypeOptions.value.find(option => option.id === String(value))
         if (!path || !path.leaf || path.names.length < 3) {
           callback(new Error('请选择至少三级文件分类'))
+          return
+        }
+        if (!path.canUpload || path.uploadBlocker || path.approvalSourceMode === null) {
+          callback(new Error(path.permissionHint || path.uploadBlocker || '当前文件类型不可上传'))
           return
         }
         callback()
@@ -1980,9 +1988,9 @@ const previewUploadRelation = async (row: FileCandidate) => {
 }
 
 const handleFileTypeTaxonomyChange = async () => {
-  const chosen=formData.fileTypeTaxonomyId==null?undefined:fileTypeTaxonomyPathMap.value.get(String(formData.fileTypeTaxonomyId))
-  if(chosen && (chosen.uploadBlocker || chosen.approvalSourceMode===null)) {
-    message.error(chosen.uploadBlocker || '所选文件类型未配置正式审批来源');formData.fileTypeTaxonomyId=acceptedFileTypeTaxonomyId.value;return
+  const chosen=uploadFileTypeOptions.value.find(option => option.id === String(formData.fileTypeTaxonomyId))
+  if(formData.fileTypeTaxonomyId != null && (!chosen || !chosen.canUpload || chosen.uploadBlocker || chosen.approvalSourceMode===null)) {
+    message.error(chosen?.permissionHint || chosen?.uploadBlocker || '所选文件类型没有上传权限或未配置正式审批来源');formData.fileTypeTaxonomyId=acceptedFileTypeTaxonomyId.value;return
   }
   const sequence = ++fileTypeChangeRequestSequence
   const requestedType = formData.fileTypeTaxonomyId
@@ -2768,6 +2776,7 @@ const freezeUploadApplicationDraft = (savingDraft = false): UploadFormDraft => {
   if (!isExternalReview.value && !savingDraft) Object.assign(draft, buildUploadEffectiveChoice(draft.effectiveMode, draft.effectiveDate, resolveTodayDate()))
   if (!isExternalReview.value) {
     const selectedType = selectedFileTypeTaxonomyPath.value
+    if (!selectedType?.canUpload) throw new Error(selectedType?.permissionHint || '所选文件类型没有上传权限，请重新选择')
     if (selectedType?.uploadBlocker) throw new Error(selectedType.uploadBlocker)
     if (projectFoldersLoading.value || projectFoldersError.value || !selectedProjectFolder.value
       || String(selectedProjectFolder.value.projectCodeId) !== String(draft.dccProjectCodeId)) {

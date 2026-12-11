@@ -125,8 +125,7 @@ function Start-Process {
         port = $child.Contains('--server.port=48081')
         configPresent = $child.Contains("`$env:DCC_ONLYOFFICE_BASE_URL = 'http://fixture-onlyoffice'") -and
             $child.Contains("`$env:DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL = 'http://fixture-files'") -and
-            $child.Contains("`$env:DCC_SIGNATURE_EVIDENCE_HMAC_SECRET = 'fixture-secret'") -and
-            $child.Contains("`$env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION = 'fixture-v1'")
+            $child.Contains('Get-DccSignatureEvidenceRuntimeConfig')
     }
 }
 $RepoRoot = $inputData.workspace

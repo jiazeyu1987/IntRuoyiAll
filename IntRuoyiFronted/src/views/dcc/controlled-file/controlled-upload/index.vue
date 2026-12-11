@@ -1,6 +1,7 @@
 <template>
   <ContentWrap class="controlled-upload-page">
     <ControlledFileWorkbenchEntry class="mb-12px" />
+    <el-alert class="mb-16px" type="info" :closable="false" title="仅用于登记已经受控的文件；保存成功后直接建立受控有效版本，不发起新文件审批。项目文件需要项目编辑及对应文件类别编辑授权，QMS／通用文件按文件库编辑授权上传。" />
     <el-alert v-if="error" class="mb-16px" type="error" :closable="false" :title="error" />
     <el-result v-if="result" icon="success" title="已受控文件上传成功">
       <template #sub-title>
@@ -75,8 +76,8 @@
           <section class="upload-card">
             <h2 class="upload-card-title">文件登记信息</h2>
             <el-form-item label="文件类型" required>
-              <el-select v-model="categoryId" filterable clearable class="!w-full" :disabled="!optionsReady" placeholder="选择有编辑授权的文件类型">
-                <el-option v-for="item in options?.fileTypes || []" :key="item.categoryId" :value="String(item.categoryId)" :label="item.label" :disabled="Boolean(item.uploadBlocker)" />
+              <el-select v-model="categoryId" filterable clearable class="!w-full" :disabled="!optionsReady" placeholder="选择文件类型（仅浏览的类型不可选）">
+                <el-option v-for="item in options?.fileTypes || []" :key="item.categoryId" :value="String(item.categoryId)" :label="item.label" :title="item.uploadBlocker || undefined" :disabled="Boolean(item.uploadBlocker)" />
               </el-select>
             </el-form-item>
             <el-form-item label="文件编号" required><el-input v-model="fileNumber" maxlength="128" show-word-limit /></el-form-item>
@@ -131,7 +132,7 @@ const submitting = ref(false)
 const result = ref<ControlledImportResult>()
 const idempotencyKey = ref(generateUUID())
 let sequence = 0
-const optionsReady = computed(() => !!projectId.value && !!options.value && !loading.value)
+const optionsReady = computed(() => !!projectId.value && !!options.value?.fileTypes.length && !!options.value?.folders.length && !loading.value)
 const folderOptions = ref<Array<{ id: number | string; path: string }>>([])
 const buildFolderOptions = (folders: ControlledImportOptions['folders']) => {
   const nodes = new Map(folders.map(item => [String(item.id), item]))
@@ -164,6 +165,7 @@ const removeAttachment = (value: UploadUserFile) => {
 }
 
 const loadProject = async () => {
+  reset()
   const requestSequence = ++sequence
   options.value = undefined
   folderOptions.value = []
@@ -177,6 +179,8 @@ const loadProject = async () => {
     if (requestSequence !== sequence) return
     folderOptions.value = buildFolderOptions(value.folders)
     options.value = value
+    if (!value.fileTypes.length) error.value = '当前范围没有可上传的文件类型，请核对文件类别配置及编辑授权'
+    else if (!value.folders.length) error.value = '目标项目或文件库没有可用目录，请联系管理员配置'
   } catch (cause) {
     if (requestSequence === sequence) error.value = cause instanceof Error ? cause.message : String(cause)
   } finally { if (requestSequence === sequence) loading.value = false }
@@ -232,6 +236,7 @@ const openResult = () => {
 }
 
 const loadScope = async () => {
+  reset()
   sequence++
   const scope = libraryScope.value
   projects.value = []; projectId.value = ''; options.value = undefined; folderOptions.value = []
@@ -241,6 +246,7 @@ const loadScope = async () => {
       const value = await getControlledImportOptions()
       if (libraryScope.value !== scope) return
       projects.value = value.projects
+      if (!value.projects.length) error.value = '没有可上传的项目，请联系管理员授予目标项目的编辑权限；仅有浏览权限不能上传'
     } else {
       const library = await getControlledImportLibrary(scope)
       if (libraryScope.value !== scope) return

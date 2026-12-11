@@ -344,15 +344,18 @@ public class UserController {
     }
 
     @PostMapping("/import")
+    @ApiAccessLog(requestEnable = false, sanitizeKeys = {"password"})
     @Operation(summary = "导入用户")
     @Parameters({
             @Parameter(name = "file", description = "Excel 文件", required = true),
-            @Parameter(name = "updateSupport", description = "是否支持更新，默认为 false", example = "true")
+            @Parameter(name = "updateSupport", description = "是否支持更新，默认为 false", example = "true"),
+            @Parameter(name = "password", description = "本次新建账号的初始密码，留空使用租户初始密码配置；已有账号密码不变")
     })
     @PreAuthorize("@ss.hasPermission('system:user:import')")
     public CommonResult<UserImportRespVO> importExcel(@RequestParam("file") MultipartFile file,
-                                                      @RequestParam(value = "updateSupport", required = false, defaultValue = "false") Boolean updateSupport) throws Exception {
-        return success(userService.importUserList(readUserImport(file), updateSupport));
+                                                      @RequestParam(value = "updateSupport", required = false, defaultValue = "false") Boolean updateSupport,
+                                                      @RequestParam(value = "password", required = false) String initialPassword) throws Exception {
+        return success(userService.importUserList(readUserImport(file), updateSupport, initialPassword));
     }
 
     private List<UserImportExcelVO> readUserImport(MultipartFile file) throws IOException {

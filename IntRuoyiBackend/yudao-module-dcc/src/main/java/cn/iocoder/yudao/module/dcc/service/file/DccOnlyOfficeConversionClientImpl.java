@@ -7,6 +7,7 @@ import cn.hutool.http.HttpStatus;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import lombok.Data;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.Mac;
@@ -19,6 +20,7 @@ import java.util.Map;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PDF_CONVERSION_FAILED;
 
 @Service
+@Slf4j
 public class DccOnlyOfficeConversionClientImpl implements DccOnlyOfficeConversionClient {
 
     private static final int CONVERSION_TIMEOUT_MILLIS = 300_000;
@@ -46,28 +48,29 @@ public class DccOnlyOfficeConversionClientImpl implements DccOnlyOfficeConversio
                 .body(JsonUtils.toJsonString(requestBody))
                 .execute()) {
             if (response.getStatus() < HttpStatus.HTTP_OK || response.getStatus() >= HttpStatus.HTTP_MULT_CHOICE) {
-                throw conversionFailed("OnlyOffice converter HTTP status " + response.getStatus());
+                throw conversionFailed("正文转 PDF 失败：OnlyOffice 转换服务返回 HTTP " + response.getStatus() + "，请联系管理员检查转换服务");
             }
             DccOnlyOfficeConversionResponse conversionResponse =
                     JsonUtils.parseObject(response.body(), DccOnlyOfficeConversionResponse.class);
             if (conversionResponse == null) {
-                throw conversionFailed("OnlyOffice converter returned an empty response");
+                throw conversionFailed("正文转 PDF 失败：OnlyOffice 转换服务返回空响应，请联系管理员检查转换日志");
             }
             if (conversionResponse.getError() != null) {
-                throw conversionFailed("OnlyOffice converter error " + conversionResponse.getError());
+                throw conversionFailed("正文转 PDF 失败：OnlyOffice 转换服务报告错误（错误码：" + conversionResponse.getError() + "），请联系管理员检查转换日志和原文件");
             }
             if (!Boolean.TRUE.equals(conversionResponse.getEndConvert())) {
-                throw conversionFailed("OnlyOffice converter did not finish synchronously");
+                throw conversionFailed("正文转 PDF 失败：OnlyOffice 未在本次请求中完成转换，请联系管理员检查转换日志");
             }
             if (!"pdf".equalsIgnoreCase(StrUtil.trimToEmpty(conversionResponse.getFileType()))
                     || StrUtil.isBlank(conversionResponse.getFileUrl())) {
-                throw conversionFailed("OnlyOffice converter returned a non-PDF result");
+                throw conversionFailed("正文转 PDF 失败：OnlyOffice 返回结果缺少 PDF 类型或下载地址，请联系管理员检查转换日志");
             }
             return downloadConvertedPdf(conversionResponse.getFileUrl());
         } catch (ServiceException ex) {
             throw ex;
         } catch (RuntimeException ex) {
-            throw conversionFailed(StrUtil.blankToDefault(ex.getMessage(), ex.getClass().getSimpleName()));
+            log.error("OnlyOffice conversion request failed, key={}", command.key(), ex);
+            throw conversionFailed(connectionFailure("请求 OnlyOffice 转换服务", ex));
         }
     }
 
@@ -88,14 +91,33 @@ public class DccOnlyOfficeConversionClientImpl implements DccOnlyOfficeConversio
                 .timeout(CONVERSION_TIMEOUT_MILLIS)
                 .execute()) {
             if (response.getStatus() < HttpStatus.HTTP_OK || response.getStatus() >= HttpStatus.HTTP_MULT_CHOICE) {
-                throw conversionFailed("OnlyOffice converted file HTTP status " + response.getStatus());
+                throw conversionFailed("正文转 PDF 失败：下载 OnlyOffice 转换结果时返回 HTTP " + response.getStatus() + "，请联系管理员检查转换结果下载地址");
             }
             byte[] body = response.bodyBytes();
             if (body == null || body.length == 0) {
-                throw conversionFailed("OnlyOffice converted file is empty");
+                throw conversionFailed("正文转 PDF 失败：下载的 OnlyOffice 转换结果为空，请联系管理员检查转换日志");
             }
             return body;
+        } catch (ServiceException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            log.error("OnlyOffice converted PDF download failed", ex);
+            throw conversionFailed(connectionFailure("下载 OnlyOffice 转换结果", ex));
         }
+    }
+
+    static String connectionFailure(String stage, Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.net.NoRouteToHostException)
+                return "正文转 PDF 失败：" + stage + "时网络不可达，请联系管理员检查转换服务地址、网络路由和防火墙";
+            if (cause instanceof java.net.ConnectException)
+                return "正文转 PDF 失败：" + stage + "时连接失败，请联系管理员确认服务已启动且地址和端口正确";
+            if (cause instanceof java.net.SocketTimeoutException)
+                return "正文转 PDF 失败：" + stage + "超时，请联系管理员检查转换服务运行情况";
+            if (cause instanceof java.net.UnknownHostException)
+                return "正文转 PDF 失败：" + stage + "时无法解析主机名，请联系管理员检查转换服务地址和 DNS";
+        }
+        return "正文转 PDF 失败：" + stage + "异常，请联系管理员查看后端转换日志";
     }
 
     private String createJwt(Map<String, Object> payload, String jwtSecret) {

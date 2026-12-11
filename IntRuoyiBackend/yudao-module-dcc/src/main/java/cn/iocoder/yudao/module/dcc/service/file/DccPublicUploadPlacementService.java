@@ -129,9 +129,20 @@ public class DccPublicUploadPlacementService {
     @Transactional(propagation = Propagation.MANDATORY, rollbackFor = Exception.class)
     public Long create(Long actorId, DccControlledFileSubmitReqVO request,
                        java.util.function.Function<DccDerivedUploadStorage,Long> createFile) {
+        return create(actorId, request, createFile, false);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY, rollbackFor = Exception.class)
+    public Long createControlledImport(Long actorId, DccControlledFileSubmitReqVO request,
+                                      java.util.function.Function<DccDerivedUploadStorage,Long> createFile) {
+        return create(actorId, request, createFile, true);
+    }
+
+    private Long create(Long actorId, DccControlledFileSubmitReqVO request,
+                        java.util.function.Function<DccDerivedUploadStorage,Long> createFile, boolean controlledImport) {
         if (request == null || createFile == null || actorId == null || actorId <= 0) throw fail(FOLDER_INVALID);
         // External review keeps its own existing endpoint and does not fabricate a controlled-file placement.
-        if ("EXTERNAL_REVIEW".equals(request.getProcessType())) return createFile.apply(null);
+        if (!controlledImport && "EXTERNAL_REVIEW".equals(request.getProcessType())) return createFile.apply(null);
         if (request.getDirectoryId()!=null || request.isDirectoryIdProvided()
                 || !"NEW".equals(request.getChangeType())
                 || !(request.getProcessType()==null || request.getProcessType().isBlank() || "CONTROLLED_FILE".equals(request.getProcessType()))) throw fail(FOLDER_INVALID);
@@ -152,7 +163,9 @@ public class DccPublicUploadPlacementService {
                 .eq(DccProjectFolderDO::getId, folderId).eq(DccProjectFolderDO::getTenantId, tenant)
                 .eq(DccProjectFolderDO::getProjectCodeId, projectId).last("FOR UPDATE"));
         if (folder == null || !Boolean.TRUE.equals(folder.getActive())) throw fail(FOLDER_INVALID);
-        var context=storage.resolve(actorId,project,folder,request.getCategoryId(),request.getFileTypeTaxonomyId());
+        var context=controlledImport
+                ? storage.resolveControlledImport(actorId,project,folder,request.getCategoryId(),request.getFileTypeTaxonomyId())
+                : storage.resolve(actorId,project,folder,request.getCategoryId(),request.getFileTypeTaxonomyId());
         Long fileId = createFile.apply(context);
         var file = fileId == null ? null : files.selectById(fileId);
         if (file == null || !Objects.equals(file.getTenantId(), tenant)

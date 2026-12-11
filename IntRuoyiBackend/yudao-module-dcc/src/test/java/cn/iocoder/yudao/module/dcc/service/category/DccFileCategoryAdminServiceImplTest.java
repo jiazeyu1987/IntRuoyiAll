@@ -165,6 +165,16 @@ class DccFileCategoryAdminServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void createCategory_withNonLifecycleTaxonomyStage_usesGeneralStage() {
+        DccFileCategorySaveReqVO reqVO = validCodeRequest("QMS-GENERAL");
+        mockTaxonomyPath(8801L, "QMS文件策划");
+
+        Long categoryId = categoryAdminService.createCategory(reqVO);
+
+        assertEquals("GENERAL", categoryMapper.selectById(categoryId).getLifecycleStage());
+    }
+
+    @Test
     void createCategory_withoutClientSource_persistsLocalSource() {
         DccFileCategorySaveReqVO reqVO = new DccFileCategorySaveReqVO();
         reqVO.setApprovalSourceMode("PUBLIC_MATRIX");

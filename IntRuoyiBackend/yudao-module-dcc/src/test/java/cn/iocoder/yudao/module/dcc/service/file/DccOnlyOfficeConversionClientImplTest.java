@@ -17,6 +17,62 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DccOnlyOfficeConversionClientImplTest {
 
     @ParameterizedTest
+    @ValueSource(strings = {"http", "converter", "download", "invalid-json"})
+    void failedConversionReturnsAnActionableReasonInsteadOfSuccess(String failure) throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+        server.createContext("/converter", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            String result = switch (failure) {
+                case "converter" -> "{\"error\":-4}";
+                case "invalid-json" -> "invalid-json";
+                default -> "{\"endConvert\":true,\"fileType\":\"pdf\",\"fileUrl\":\"" + baseUrl + "/result\"}";
+            };
+            byte[] body = result.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(failure.equals("http") ? 503 : 200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.createContext("/result", exchange -> { exchange.sendResponseHeaders(403, -1); exchange.close(); });
+        server.start();
+        try {
+            var exception = org.junit.jupiter.api.Assertions.assertThrows(
+                    cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                    () -> new DccOnlyOfficeConversionClientImpl().convertToPdf(new DccOnlyOfficeConversionCommand(
+                            baseUrl + "/converter", "secret", "docx", "unit-test", "test.docx", baseUrl + "/source")));
+            assertEquals(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PDF_CONVERSION_FAILED.getCode(), exception.getCode());
+            String expected = switch (failure) {
+                case "http" -> "HTTP 503";
+                case "converter" -> "错误码：-4";
+                case "download" -> "HTTP 403";
+                default -> "查看后端转换日志";
+            };
+            assertTrue(exception.getMessage().contains(expected), exception.getMessage());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    void connectionErrorsExplainActualCauseAndStageWithoutLeakingToken() {
+        for (var failure : java.util.List.of(
+                new java.net.NoRouteToHostException("No route to host"),
+                new java.net.ConnectException("Connection refused"),
+                new java.net.SocketTimeoutException("Read timed out"),
+                new java.net.UnknownHostException("private-host"))) {
+            String message = DccOnlyOfficeConversionClientImpl.connectionFailure(
+                    "下载 OnlyOffice 转换结果", new RuntimeException("http://private-host?token=secret", failure));
+            assertTrue(message.contains("下载 OnlyOffice 转换结果"));
+            assertTrue(message.contains("请联系管理员"));
+            org.junit.jupiter.api.Assertions.assertFalse(message.contains("secret"));
+            if (failure instanceof java.net.NoRouteToHostException) assertTrue(message.contains("网络不可达"));
+            if (failure instanceof java.net.ConnectException) assertTrue(message.contains("连接失败"));
+            if (failure instanceof java.net.SocketTimeoutException) assertTrue(message.contains("超时"));
+            if (failure instanceof java.net.UnknownHostException) assertTrue(message.contains("无法解析主机名"));
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"xls", "xlsx", "doc", "docx"})
     void convertToPdf_sendsConversionFieldsAlongsideToken(String fileType) throws Exception {
         AtomicReference<String> converterBody = new AtomicReference<>();

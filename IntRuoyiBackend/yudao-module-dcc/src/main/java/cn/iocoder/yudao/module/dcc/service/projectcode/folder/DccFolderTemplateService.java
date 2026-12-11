@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.*;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.*;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
+import cn.iocoder.yudao.module.system.service.gxpaudit.*;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
@@ -21,6 +22,7 @@ public class DccFolderTemplateService {
     @Resource private PermissionApi permissionApi;
     @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService projectAccess;
     @Resource private DccFolderTemplateHistoryMapper historyMapper;
+    @Resource private GxpAuditService audit;
     @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.attributes.DccProjectConfigurationAuditService auditService;
 
     public record Save(Long id, String name, String description, Boolean active, DccFolderTemplateStructure structure, String changeReason) {}
@@ -93,6 +95,48 @@ public class DccFolderTemplateService {
                 || project.isLibrary() || !"ENABLE".equals(project.getStatus()) || templateId == null) throw fail(FOLDER_INVALID);
         var nodes = parse(snapshotJson).parentFirst();
         if (!folderMapper.listByProjectForUpdate(projectId).isEmpty()) throw fail(FOLDER_INVALID);
+        return copyFolders(projectId, templateId, nodes);
+    }
+
+    /** 给已有项目追加独立目录；项目锁与人工维护一致，任一步失败整次回滚。 */
+    @Transactional(rollbackFor = Exception.class)
+    public List<DccProjectFolderDO> applyToProject(Long userId, Long projectId, Long templateId, String reason) {
+        assertEditor(userId);
+        projectAccess.assertProjectEditorOrOwner(userId, projectId);
+        auditService.validateReason(reason);
+        var project = projectId == null ? null : projectMapper.selectByIdForUpdate(projectId);
+        if (project == null || !Objects.equals(project.getTenantId(), TenantContextHolder.getRequiredTenantId())
+                || project.isLibrary() || !"ENABLE".equals(project.getStatus()) || templateId == null) throw fail(FOLDER_INVALID);
+        var existing = folderMapper.listByProjectForUpdate(projectId);
+        var nodes = parse(captureForRequest(templateId)).parentFirst();
+        for (var node : nodes) {
+            if (node.parentKey() == null && existing.stream().anyMatch(folder -> Long.valueOf(0).equals(folder.getParentId())
+                    && node.name().trim().equals(folder.getName().trim()))) {
+                throw exception(FOLDER_NAME_CONFLICT, node.name().trim());
+            }
+        }
+        List<DccProjectFolderDO> created;
+        try {
+            created = copyFolders(projectId, templateId, nodes);
+        } catch (org.springframework.dao.DuplicateKeyException cause) {
+            // 来源唯一键包含历史删除目录；保留原身份，重复应用必须明确失败。
+            var failure = fail(FOLDER_SOURCE_CONFLICT);
+            failure.initCause(cause);
+            throw failure;
+        }
+        for (var folder : created) {
+            String version = UUID.randomUUID().toString();
+            audit.append(GxpAuditCommand.builder().operationId("dcc.project-folder.create")
+                    .subjectId("DCC_PROJECT_FOLDER:" + folder.getId()).subjectVersion(version).reason(reason.trim())
+                    .source("DccFolderTemplateService.applyToProject").idempotencyKey("DCC:B:FOLDER:" + version)
+                    .beforeState(GxpAuditStateEnvelope.builder().state("ABSENT").canonicalJson("{}").objectVersion(version).build())
+                    .afterState(GxpAuditStateEnvelope.builder().state("PRESENT").canonicalJson(JsonUtils.toJsonString(folder))
+                            .objectVersion(version).build()).build());
+        }
+        return created;
+    }
+
+    private List<DccProjectFolderDO> copyFolders(Long projectId, Long templateId, List<DccFolderTemplateStructure.Node> nodes) {
         Map<String, Long> generatedIds = new HashMap<>();
         List<DccProjectFolderDO> result = new ArrayList<>();
         for (var node : nodes) {

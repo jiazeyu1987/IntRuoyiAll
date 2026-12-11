@@ -295,6 +295,9 @@ yudao:
   info:
     version: 1.0.0
     base-package: cn.iocoder.yudao
+  dcc:
+    conversion:
+      text-font: ${DCC_CONVERSION_TEXT_FONT:classpath:fonts/LXGWWenKai-Regular.ttf}
   web:
     admin-ui:
       url: http://dashboard.yudao.iocoder.cn # Admin 管理后台 UI 的地址

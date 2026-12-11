@@ -772,6 +772,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         lenient().when(categoryPermissionSupport.hasCategoryPermission(any(), any(), any())).thenReturn(true);
         // The orchestration uploader owns only this fixture's project/type; no arbitrary file is editable.
         when(categoryPermissionSupport.hasEditableProjectCategory(99L, 3000L, 10L)).thenReturn(true);
+        when(categoryPermissionSupport.hasUploadProjectCategory(99L, 3000L, 10L)).thenReturn(true);
         when(projectAccessService.hasProjectEditorOrOwner(99L, 3000L)).thenReturn(true);
         when(categoryPermissionSupport.hasFilePermission(org.mockito.ArgumentMatchers.argThat(file ->
                 file != null && file.getId() != null
@@ -4707,7 +4708,7 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
 
     @Test void uploadSubmitExplainsMissingFileTypePermission() {
         prepareManagerSubmission();
-        when(categoryPermissionSupport.hasEditableProjectCategory(99L, 3000L, 10L)).thenReturn(false);
+        when(categoryPermissionSupport.hasUploadProjectCategory(99L, 3000L, 10L)).thenReturn(false);
         ServiceException error = assertThrows(ServiceException.class,
                 () -> workflowService.submitControlledFile(99L, buildSubmitReqVO("A/1")));
         assertEquals(DCC_PROJECT_ACCESS_DENIED.getCode(), error.getCode());
@@ -4718,13 +4719,26 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
 
     @Test void uploadSubmitKeepsProjectPermissionDenial() {
         prepareManagerSubmission();
-        when(categoryPermissionSupport.hasEditableProjectCategory(99L, 3000L, 10L)).thenReturn(false);
+        when(categoryPermissionSupport.hasUploadProjectCategory(99L, 3000L, 10L)).thenReturn(false);
         doThrow(exception(DCC_PROJECT_ACCESS_DENIED)).when(projectAccessService)
                 .assertProjectEditorOrOwner(99L, 3000L);
         ServiceException error = assertThrows(ServiceException.class,
                 () -> workflowService.submitControlledFile(99L, buildSubmitReqVO("A/1")));
         assertEquals(DCC_PROJECT_ACCESS_DENIED.getMsg(), error.getMessage());
         verify(controlledFileMapper, never()).insert(any(DccControlledFileDO.class));
+    }
+
+    @Test void newUploadUsesUploadQualificationWithoutIndependentEditing() {
+        prepareManagerSubmission();
+        when(categoryPermissionSupport.hasEditableProjectCategory(99L, 3000L, 10L)).thenReturn(false);
+        var preview = new cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileUploadPreviewReqVO();
+        preview.setCategoryId(10L); preview.setDccProjectCodeId(3000L); preview.setFileTypeTaxonomyId(8803L);
+        preview.setFileName("SOP-001"); preview.setUploadContext("NEW_UPLOAD");
+        workflowService.validateSourceUploadContext(99L, preview);
+        assertEquals(900L, workflowService.submitControlledFile(99L, buildSubmitReqVO("A/1")));
+        verify(controlledFileMapper).insert(argThat((DccControlledFileDO file) -> "NEW".equals(file.getChangeType())
+                && file.getControlledTime() == null && !"ACTIVE".equals(file.getStatus())));
+        verify(categoryPermissionSupport, never()).hasEditableProjectCategory(99L, 3000L, 10L);
     }
 
     @Test void normalNewUploadPreviewAndSubmitDoNotRequireProjectTemplateNames() {

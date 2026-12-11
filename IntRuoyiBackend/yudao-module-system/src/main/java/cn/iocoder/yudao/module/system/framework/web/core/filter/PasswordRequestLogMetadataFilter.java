@@ -15,11 +15,11 @@ import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.http.server.RequestPath;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.util.Assert;
-import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.util.pattern.PathPattern;
 import org.springframework.web.util.pattern.PathPatternParser;
 
@@ -38,17 +38,19 @@ public final class PasswordRequestLogMetadataFilter extends OncePerRequestFilter
     public PasswordRequestLogMetadataFilter(WebProperties properties, ObjectProvider<UserController> users,
                                            ObjectProvider<UserProfileController> profiles) {
         endpoints = List.of(
-                endpoint(properties, UserController.class, "updateUserPassword", UserUpdatePasswordReqVO.class, users),
-                endpoint(properties, UserProfileController.class, "updateUserProfilePassword",
-                        UserProfileUpdatePasswordReqVO.class, profiles),
-                endpoint(properties, UserProfileController.class, "updateSignatureSettings",
-                        cn.iocoder.yudao.module.system.controller.admin.user.vo.profile.UserSignatureSettingsReqVO.class, profiles));
+                endpoint(properties, UserController.class, "updateUserPassword", users, UserUpdatePasswordReqVO.class),
+                endpoint(properties, UserProfileController.class, "updateUserProfilePassword", profiles,
+                        UserProfileUpdatePasswordReqVO.class),
+                endpoint(properties, UserProfileController.class, "updateSignatureSettings", profiles,
+                        cn.iocoder.yudao.module.system.controller.admin.user.vo.profile.UserSignatureSettingsReqVO.class),
+                endpoint(properties, UserController.class, "importExcel", users,
+                        MultipartFile.class, Boolean.class, String.class));
         Assert.state(!endpoints.get(0).pattern().getPatternString().equals(endpoints.get(1).pattern().getPatternString()),
                 "Password log metadata mappings must be distinct");
     }
 
     private static ProtectedEndpoint endpoint(WebProperties properties, Class<?> controllerClass, String methodName,
-                                              Class<?> requestClass, ObjectProvider<?> controller) {
+                                              ObjectProvider<?> controller, Class<?>... requestClasses) {
         WebProperties.Api api = properties.getAdminApi();
         Assert.notNull(api, "Admin API configuration is required for password log privacy");
         Assert.hasText(api.getPrefix(), "Admin API prefix is required for password log privacy");
@@ -58,12 +60,12 @@ public final class PasswordRequestLogMetadataFilter extends OncePerRequestFilter
                 "Password controller must receive the configured admin API prefix");
         Method method;
         try {
-            method = controllerClass.getMethod(methodName, requestClass);
+            method = controllerClass.getMethod(methodName, requestClasses);
         } catch (NoSuchMethodException ex) {
             throw new IllegalStateException("Password log privacy endpoint method is missing", ex);
         }
         RequestMapping root = AnnotatedElementUtils.findMergedAnnotation(controllerClass, RequestMapping.class);
-        PutMapping action = AnnotatedElementUtils.findMergedAnnotation(method, PutMapping.class);
+        RequestMapping action = AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping.class);
         ApiAccessLog privacy = AnnotatedElementUtils.findMergedAnnotation(method, ApiAccessLog.class);
         Assert.state(root != null && action != null, "Password endpoint mappings are required");
         Assert.state(privacy != null && privacy.enable() && !privacy.requestEnable(),

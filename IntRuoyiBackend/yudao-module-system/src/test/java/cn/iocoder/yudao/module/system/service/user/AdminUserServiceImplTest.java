@@ -160,6 +160,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
 
     @Test
     public void testImportLeader_existingAccountRequiresUpdateAndRetainsPassword() {
+        when(configApi.getConfigValueByKey(USER_INIT_PASSWORD_KEY)).thenReturn("Short@1");
         mockImportedDepartmentWrites();
         var existing = randomAdminUserDO(user -> {
             user.setUsername("xujianhai"); user.setCanonicalUsername("xujianhai"); user.setTenantId(1L);
@@ -231,7 +232,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         var controller = new cn.iocoder.yudao.module.system.controller.admin.user.UserController();
         ReflectionTestUtils.setField(controller, "userService", userService);
         var result = controller.importExcel(new org.springframework.mock.web.MockMultipartFile(
-                "file", output.toByteArray()), false).getData();
+                "file", output.toByteArray()), false, null).getData();
         assertEquals(List.of("xujianhai", "operator02"), result.getCreateUsernames());
         assertTrue(result.getFailureUsernames().isEmpty());
         var departments = deptMapper.selectList();
@@ -262,7 +263,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
                 List.of("departmentuser01", "操作员", "生产部")));
         var file = new org.springframework.mock.web.MockMultipartFile("file", output.toByteArray());
 
-        var created = controller.importExcel(file, false).getData();
+        var created = controller.importExcel(file, false, null).getData();
         assertEquals(List.of("departmentuser01"), created.getCreateUsernames());
         AdminUserDO stored = userMapper.selectByUsername("departmentuser01");
         assertEquals(80L, stored.getDeptId());
@@ -272,11 +273,11 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         userMapper.updateById(stored);
 
         targetDept.setId(81L);
-        var rejected = controller.importExcel(file, false).getData();
+        var rejected = controller.importExcel(file, false, null).getData();
         assertEquals(USER_USERNAME_EXISTS.getMsg(), rejected.getFailureUsernames().get("departmentuser01"));
         assertEquals(80L, userMapper.selectById(stored.getId()).getDeptId());
 
-        var updated = controller.importExcel(file, true).getData();
+        var updated = controller.importExcel(file, true, null).getData();
         assertEquals(List.of("departmentuser01"), updated.getUpdateUsernames());
         assertEquals(81L, userMapper.selectById(stored.getId()).getDeptId());
         verify(deptService, atLeastOnce()).validateDeptList(argThat(ids -> ids.contains(81L)));
@@ -295,7 +296,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         when(passwordEncoder.encode(TEST_INIT_PASSWORD)).thenReturn("encoded-password");
         var controller = new cn.iocoder.yudao.module.system.controller.admin.user.UserController();
         ReflectionTestUtils.setField(controller, "userService", userService);
-        var result = controller.importExcel(exportedDepartmentFile(), false).getData();
+        var result = controller.importExcel(exportedDepartmentFile(), false, null).getData();
         assertEquals(List.of("departmentuser01", "departmentuser02"), result.getCreateUsernames());
         assertTrue(result.getFailureUsernames().isEmpty());
         var departments = deptMapper.selectList();
@@ -320,7 +321,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         when(passwordEncoder.encode(TEST_INIT_PASSWORD)).thenThrow(new IllegalStateException("encode failed"));
         var controller = new cn.iocoder.yudao.module.system.controller.admin.user.UserController();
         ReflectionTestUtils.setField(controller, "userService", userService);
-        assertThrows(IllegalStateException.class, () -> controller.importExcel(exportedDepartmentFile(), false));
+        assertThrows(IllegalStateException.class, () -> controller.importExcel(exportedDepartmentFile(), false, null));
         assertTrue(deptMapper.selectList().isEmpty());
         assertTrue(userMapper.selectList().isEmpty());
     }
@@ -333,7 +334,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         var controller = new cn.iocoder.yudao.module.system.controller.admin.user.UserController();
         ReflectionTestUtils.setField(controller, "userService", userService);
         var error = assertThrows(ServiceException.class,
-                () -> controller.importExcel(flatDepartmentFile(), false));
+                () -> controller.importExcel(flatDepartmentFile(), false, null));
         assertTrue(error.getMessage().contains("存在重名"));
         verify(deptService, never()).createDept(any());
         assertTrue(userMapper.selectList().isEmpty());
@@ -359,7 +360,7 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
     public void testImportExportedUsers_missingPathRejectsBeforeCreatingFlatDepartments() {
         var controller = new cn.iocoder.yudao.module.system.controller.admin.user.UserController();
         ReflectionTestUtils.setField(controller, "userService", userService);
-        var error = assertThrows(ServiceException.class, () -> controller.importExcel(flatDepartmentFile(), false));
+        var error = assertThrows(ServiceException.class, () -> controller.importExcel(flatDepartmentFile(), false, null));
         assertTrue(error.getMessage().contains("缺少部门路径"));
         verify(deptService, never()).createDept(any());
         assertTrue(userMapper.selectList().isEmpty());
@@ -1640,6 +1641,31 @@ public class AdminUserServiceImplTest extends BaseDbUnitTest {
         assertEquals(0, respVO.getUpdateUsernames().size());
         assertEquals(0, respVO.getFailureUsernames().size());
         verify(signatureAuthorization).authorizeProvisionedUser(user.getId(), "用户导入自动授予电子签名授权");
+    }
+
+    @Test
+    public void testImportUserList_explicitInitialPasswordOverridesWeakTenantConfiguration() {
+        when(configApi.getConfigValueByKey(USER_INIT_PASSWORD_KEY)).thenReturn("Short@1");
+        when(passwordEncoder.encode("Import@2026")).thenReturn("encoded-import-password");
+        var row = UserImportExcelVO.builder().username("newuser01").nickname("导入用户").status(0).build();
+        var result = userService.importUserList(List.of(row), false, "Import@2026");
+        assertEquals(List.of("newuser01"), result.getCreateUsernames());
+        var user = userMapper.selectByUsername("newuser01");
+        assertEquals("encoded-import-password", user.getPassword());
+        assertEquals("RESET_REQUIRED", user.getPasswordCredentialStatus());
+    }
+
+    @Test
+    public void testImportUserList_rejectsWeakOrMissingInitialPasswordBeforeWriting() {
+        var row = UserImportExcelVO.builder().username("newuser01").nickname("导入用户").status(0).build();
+        for (String password : List.of("Short@1", "Example2026！")) {
+            assertServiceException(() -> userService.importUserList(List.of(row), false, password),
+                    USER_PASSWORD_STRENGTH_INVALID);
+        }
+        when(configApi.getConfigValueByKey(USER_INIT_PASSWORD_KEY)).thenReturn(null);
+        assertServiceException(() -> userService.importUserList(List.of(row), false), USER_IMPORT_INIT_PASSWORD);
+        assertTrue(userMapper.selectList().isEmpty());
+        verify(deptService, never()).createDept(any());
     }
 
     /**

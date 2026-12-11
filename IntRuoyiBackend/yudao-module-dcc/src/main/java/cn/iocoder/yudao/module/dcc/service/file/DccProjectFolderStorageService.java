@@ -18,14 +18,23 @@ public class DccProjectFolderStorageService {
  @Resource private DccFileDirectoryMapper directories;
  @Resource private DccFileTypeTaxonomyAdminService taxonomy;
  @Resource private DccControlledFileEditPermissionSupport editPermission;
+ @Resource private DccControlledFileImportPermissionSupport importPermission;
  @Transactional(propagation=Propagation.MANDATORY,rollbackFor=Exception.class)
  public DccDerivedUploadStorage resolve(Long actor,DccProjectCodeDO project,DccProjectFolderDO folder,Long category,Long type) {
+  return resolve(actor,project,folder,category,type,false);
+ }
+ @Transactional(propagation=Propagation.MANDATORY,rollbackFor=Exception.class)
+ public DccDerivedUploadStorage resolveControlledImport(Long actor,DccProjectCodeDO project,DccProjectFolderDO folder,Long category,Long type) {
+  return resolve(actor,project,folder,category,type,true);
+ }
+ private DccDerivedUploadStorage resolve(Long actor,DccProjectCodeDO project,DccProjectFolderDO folder,Long category,Long type,boolean controlledImport) {
   Long tenant=TenantContextHolder.getRequiredTenantId();
   if(TenantContextHolder.isIgnore() || actor==null || actor<=0 || project==null || folder==null
     || !Objects.equals(project.getTenantId(),tenant) || !Objects.equals(folder.getTenantId(),tenant)
     || !Objects.equals(folder.getProjectCodeId(),project.getId()) || !Boolean.TRUE.equals(folder.getActive())
     || !"ENABLE".equals(project.getStatus()) || !Objects.equals(category,taxonomy.resolveActiveCategoryId(type))) throw fail(FOLDER_INVALID);
-  editPermission.assertUploadProjectCategory(actor,project.getId(),category,type);
+  if(controlledImport) importPermission.assertProjectCategory(actor,project.getId(),category);
+  else editPermission.assertUploadProjectCategory(actor,project.getId(),category,type);
   var currentCategory=mappings.lockCurrentCategory(tenant,category);
   if(currentCategory==null || !Boolean.TRUE.equals(currentCategory.getActive())
      || !Objects.equals(type,currentCategory.getFileTypeTaxonomyId())) throw fail(FOLDER_INVALID);

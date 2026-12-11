@@ -96,6 +96,33 @@ class DccOnlyOfficeDocumentPdfConversionServiceTest extends BaseMockitoUnitTest 
     }
 
     @Test
+    void txtWithBundledFontPreservesChineseThroughSharedConversionService() throws Exception {
+        TenantContextHolder.setTenantId(31L);
+        ReflectionTestUtils.setField(conversionService, "onlyOfficePreviewProperties", new DccOnlyOfficePreviewProperties());
+        var properties = new DccImageTextPdfProperties();
+        properties.setTextFont(new org.springframework.core.io.ClassPathResource("fonts/LXGWWenKai-Regular.ttf"));
+        ReflectionTestUtils.setField(conversionService, "imageTextPdfProperties", properties);
+        FileDO source = FileDO.builder().id(101L).configId(1L).path("dcc/original/chinese.txt")
+                .name("中文正文.txt").type("text/plain").build();
+        String text = "中文正文转换验证\n完整末行 TXT-END";
+        when(businessFileAccessService.assertAllowed(any(BusinessFileAccessRequest.class)))
+                .thenReturn(java.util.Optional.of(DCC_REFERENCE));
+        when(fileService.getFileContent(1L, source.getPath())).thenReturn(text.getBytes(StandardCharsets.UTF_8));
+
+        DccConvertedPdf result = conversionService.convertToPdf(source);
+
+        assertEquals("中文正文.pdf", result.fileName());
+        try (var pdf = PDDocument.load(result.content())) {
+            assertEquals(text.replaceAll("\\s", ""),
+                    new org.apache.pdfbox.text.PDFTextStripper().getText(pdf).replaceAll("\\s", ""));
+            var resources = pdf.getPage(0).getResources();
+            assertTrue(resources.getFont(resources.getFontNames().iterator().next()).isEmbedded());
+        }
+        verify(businessFileAccessService).assertAllowed(any(BusinessFileAccessRequest.class));
+        org.mockito.Mockito.verifyNoInteractions(onlyOfficeConversionClient, onlyOfficePreviewTokenService);
+    }
+
+    @Test
     void r06TxtMissingFontReportsExplicitTextFontRatherThanOfficeConfiguration() throws Exception {
         TenantContextHolder.setTenantId(31L);
         ReflectionTestUtils.setField(conversionService, "onlyOfficePreviewProperties", new DccOnlyOfficePreviewProperties());
