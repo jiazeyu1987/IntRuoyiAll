@@ -479,7 +479,7 @@ class DccRelationControlledEventIntegrationTest extends BaseDbUnitTest {
             wire(assignment,"relationStageService",stage);
             wire(assignment,"rounds",relationRounds);
             var dueAt=LocalDate.now().plusDays(5).atTime(12,0);var input=new DccSignoffAssignmentReqVO();
-            input.setTaskId(task.getId());input.setAssigneeUserId(9L);input.setPassword("isolated-kernel-port");input.setReason("本轮明确整改安排");
+            input.setTaskId(task.getId());input.setAssigneeUserIds(java.util.List.of(9L));input.setPassword("isolated-kernel-port");input.setReason("本轮明确整改安排");
             input.setRelationArrangements(selected?List.of(new Arrangement(20L,8L,dueAt)):List.of());
             input.setSupplementalRelatedControlledFileIds(List.of());
             if(auditFailure || stagePolicyFailure){

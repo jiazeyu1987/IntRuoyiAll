@@ -771,7 +771,7 @@ const APPROVAL_STATUS_LABELS: Record<string, string> = {
   WRITING: '写入中',
   COMPLETED: '已完成',
   WRITE_FAILED: '写入失败',
-  PENDING_SUPERVISOR_REVIEW: '待直属主管审核',
+  PENDING_SUPERVISOR_REVIEW: '待所属部门主管审核',
   PENDING_MATRIX_REVIEW: '待会签',
   PENDING_MATRIX_APPROVAL: '待批准',
   PENDING_DOC_CONTROL_REVIEW: '待文控审核',

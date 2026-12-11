@@ -103,7 +103,7 @@ const ref = value => ({ value })
 const pageFreeze = (formData, overrides = {}) => {
   const calls = []
   const state = {
-    formData, libraryScope: ref('PROJECT'), isLibraryUpload: ref(false), isExternalReview: ref(false), isCustomApprovalSource: ref(false), selectedFileTypeTaxonomyPath: ref({approvalSourceMode:'PUBLIC_MATRIX'}), buildUploadEffectiveChoice: helpers.buildUploadEffectiveChoice,
+    formData, libraryScope: ref('PROJECT'), isLibraryUpload: ref(false), isExternalReview: ref(false), isCustomApprovalSource: ref(false), selectedFileTypeTaxonomyPath: ref({approvalSourceMode:'PUBLIC_MATRIX',canUpload:true}), buildUploadEffectiveChoice: helpers.buildUploadEffectiveChoice,
     resolveTodayDate: () => '2026-10-14', projectFoldersLoading: ref(false), projectFoldersError: ref(''),
     selectedProjectFolder: ref({ id: '9007199254740993', projectCodeId: '5', active: true }),
     projectAttributesLoading: ref(false), projectAttributesPanel: ref({ getSnapshot: () => ({

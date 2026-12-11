@@ -16,7 +16,7 @@ function model(mode = 'approve') {
     canShowSignoffAssignment: { value: false },
     actionDialog: { mode }, approvalTodoTask: { value: { taskDefinitionKey: 'SUPERVISOR_REVIEW' } },
     userStore: { getUser: { nickname: '审核人', username: 'reviewer' } },
-    displayStageProgressList: { value: [{ stageCode: 'SUPERVISOR_REVIEW', stageName: '直属主管审核' }, { stageCode: 'MATRIX_REVIEW_ASSIGN', stageName: '部门负责人签名指派' }] },
+    displayStageProgressList: { value: [{ stageCode: 'SUPERVISOR_REVIEW', stageName: '所属部门主管审核' }, { stageCode: 'MATRIX_REVIEW_ASSIGN', stageName: '部门负责人签名指派' }] },
     exports: {}
   }
   vm.runInNewContext(ts.transpileModule(code + '\nexports.api = { actionDialogTitle, actionDialogSubmitFlowText, currentSignerLabel }', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, env)
@@ -24,8 +24,8 @@ function model(mode = 'approve') {
 }
 test('supervisor approve and reject identify the action in the title and explain rejection consequences', () => {
   const approve = model(), reject = model('reject')
-  assert.equal(approve.actionDialogTitle.value, '直属主管审核通过')
-  assert.equal(reject.actionDialogTitle.value, '直属主管审核驳回')
+  assert.equal(approve.actionDialogTitle.value, '所属部门主管审核通过')
+  assert.equal(reject.actionDialogTitle.value, '所属部门主管审核驳回')
   assert.equal(reject.actionDialogSubmitFlowText.value, '驳回后由申请人修改并重新提交。')
 })
 test('next step follows actual verified round stages without printing entire process or inventing a node', () => {

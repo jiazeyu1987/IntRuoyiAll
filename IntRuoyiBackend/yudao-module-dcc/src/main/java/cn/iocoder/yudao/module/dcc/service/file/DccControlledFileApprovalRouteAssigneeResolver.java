@@ -73,11 +73,11 @@ public class DccControlledFileApprovalRouteAssigneeResolver {
         var provider=nativeSupervisors.getIfAvailable();if(provider==null)throw new NativeSupervisorNotReadyException();
         var evidence=provider.require(new DccDirectSupervisorSource.Context(tenant,requester,file,project,type));
         if(evidence==null||!Objects.equals(evidence.tenantId(),tenant)||!Objects.equals(evidence.requesterId(),requester))throw new IllegalArgumentException("CUSTOM_SUPERVISOR_SOURCE_IDENTITY_INVALID");
-        requireNativeAccount(adminUserApi.getUser(evidence.supervisorUserId()),evidence.supervisorUserId(),tenant,"编制人直接主管");return evidence;
+        requireNativeAccount(adminUserApi.getUser(evidence.supervisorUserId()),evidence.supervisorUserId(),tenant,"编制人所属部门主管");return evidence;
     }
     private ResolvedRoute customRoute(DccApplicationCustomMatrixService.SavedSelection saved,DccDirectSupervisorSource.Evidence evidence,CustomRouteSource source){
         var result=new ArrayList<ResolvedRouteNode>();
-        result.add(new ResolvedRouteNode(0,"SUPERVISOR_REVIEW","直接主管独立审核与签名",0,"USER",evidence.supervisorUserId(),List.of(evidence.supervisorUserId()),"ANY",null,false,List.of(evidence.supervisorUserId())));
+        result.add(new ResolvedRouteNode(0,"SUPERVISOR_REVIEW","所属部门主管独立审核与签名",0,"USER",evidence.supervisorUserId(),List.of(evidence.supervisorUserId()),"ANY",null,false,List.of(evidence.supervisorUserId())));
         for(var node:customMatrices.compile(DccApplicationCustomMatrix.ApprovalSourceMode.APPLICATION_CUSTOM,saved.applicationCustomMatrix(),saved.selectedSignoffDepartmentIds())){
             var users="DEPT".equals(node.candidateSourceType())?resolveDepartmentLeaders(node.candidateSourceIds(),false):node.candidateSourceIds();
             if("USER".equals(node.candidateSourceType()))validateResolvedUserIds(users,false);
@@ -106,8 +106,8 @@ public class DccControlledFileApprovalRouteAssigneeResolver {
         var provider=nativeSupervisors.getIfAvailable();if(provider==null)throw new NativeSupervisorNotReadyException();
         var evidence=provider.require(new DccDirectSupervisorSource.Context(tenant,actor,fileId,projectId,"NEW".equals(action)?"UPLOAD":"REVISION"));
         if(evidence==null||!Objects.equals(evidence.tenantId(),tenant)||!Objects.equals(evidence.requesterId(),actor)||evidence.supervisorUserId()==null||evidence.supervisorUserId()<=0||!exactSourceText(evidence.sourceSystem())||!exactSourceText(evidence.sourceIdentity())||!exactSourceText(evidence.sourceVersion()))throw new IllegalArgumentException("NATIVE_SUPERVISOR_SOURCE_IDENTITY_INVALID");
-        requireNativeAccount(adminUserApi.getUser(evidence.supervisorUserId()),evidence.supervisorUserId(),tenant,"编制人直接主管");
-        var nodes=new ArrayList<ResolvedRouteNode>();nodes.add(new ResolvedRouteNode(0,"SUPERVISOR_REVIEW","直接主管独立审核与签名",0,"USER",evidence.supervisorUserId(),List.of(evidence.supervisorUserId()),"ANY",null,false,List.of(evidence.supervisorUserId())));derived.nodes().stream().filter(node->!"SUPERVISOR_REVIEW".equals(node.stageCode())).forEach(nodes::add);
+        requireNativeAccount(adminUserApi.getUser(evidence.supervisorUserId()),evidence.supervisorUserId(),tenant,"编制人所属部门主管");
+        var nodes=new ArrayList<ResolvedRouteNode>();nodes.add(new ResolvedRouteNode(0,"SUPERVISOR_REVIEW","所属部门主管独立审核与签名",0,"USER",evidence.supervisorUserId(),List.of(evidence.supervisorUserId()),"ANY",null,false,List.of(evidence.supervisorUserId())));derived.nodes().stream().filter(node->!"SUPERVISOR_REVIEW".equals(node.stageCode())).forEach(nodes::add);
         if(!nodes.stream().map(ResolvedRouteNode::stageCode).toList().equals(List.of("SUPERVISOR_REVIEW","MATRIX_REVIEW","MATRIX_APPROVAL","DOC_CONTROL_REVIEW")))throw new IllegalArgumentException("NATIVE_SUPERVISOR_STAGE_CONTRACT_INVALID");
         var signoff=derived.nodes().stream().filter(node->"MATRIX_REVIEW".equals(node.stageCode())).toList();
         if(signoff.size()!=1 || !"DEPT".equals(signoff.get(0).candidateSourceType()))throw new IllegalArgumentException("NATIVE_SUPERVISOR_DEPARTMENT_OBLIGATIONS_INVALID");

@@ -68,8 +68,8 @@ const getPendingStageSummary = (
   switch (status) {
     case 'PENDING_SUPERVISOR_REVIEW':
       return {
-        nextStep: '等待直属主管审核',
-        responsibilityHint: '责任：直属主管'
+        nextStep: '等待所属部门主管审核',
+        responsibilityHint: '责任：所属部门主管'
       }
     case 'PENDING_DOC_CONTROL_REVIEW':
     case 'PENDING_MATRIX_REVIEW':

@@ -25,13 +25,14 @@ public class DccApplicationExecutionContractService {
                 && file.getPreparedProcessDefinitionId() == null && file.getPreparedDefinitionDigest() == null;
     }
     @Resource private BpmProcessDefinitionService definitions;
+    @Resource private DccBuiltinWorkflowService builtinWorkflows;
+    @Resource private DccExecutionDefinitionTransitions transitions;
     @Resource(name="dccControlledFileMapper") private DccControlledFileMapper files;
     @Resource private DccApplicationRoundService rounds;
     @Resource private DccLifecycleEffectiveContractResolver effectiveContractResolver;
     @Resource private cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectApplicationAttributesMapper sourceAttributes;
     @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService projectAccess;
     @Resource private DccControlledFileCategoryPermissionSupport categoryPermissions;
-    @Resource private DccExecutionDefinitionTransitions transitions;
     @Resource private cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMasterMapper masters;
     @Resource private cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSourceOwnershipMapper sourceOwnership;
     @Resource private cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceService processes;
@@ -504,7 +505,13 @@ public class DccApplicationExecutionContractService {
         }
         var visited=new HashSet<String>();visited.add(targetFileId+":"+targetType);
         Prepared origin=resolveSource(actor,target,source,sourceAttributeRound,sourceType,visited,readOnly);
-        Prepared prepared=changedType || freshApplication && !PUBLIC_V2.equals(origin.executionContract()) ? resolveTransition(origin,keyOf(target)):origin;
+        Prepared prepared=origin;
+        if(freshApplication) {
+            // Existing applications retain their signed definition; every newly created revision uses the built-in route.
+            prepared=readOnly && target.getPreparedWorkflowContract()!=null
+                    ? requirePrepared(target,target.getPreparedWorkflowContract(),target.getPreparedProcessDefinitionId(),
+                            target.getPreparedDefinitionDigest(),keyOf(target)) : preparePublicPreview(keyOf(target));
+        }
         if(!Objects.equals(prepared.processKey(),keyOf(target)))throw sourceInvalid();
         return prepared;
     }
@@ -572,18 +579,6 @@ public class DccApplicationExecutionContractService {
         return "REVISION".equals(target.getChangeType())&&source.getControlledTime()!=null
                 &&target.getSelectedIterationControlledFileId()==null;
     }
-    private Prepared resolveTransition(Prepared origin,String targetKey){
-        var registry=transitions.getDefinitionTransitions();
-        if(registry==null)throw new IllegalStateException("EXECUTION_CONTRACT_TRANSITION_REGISTRY_INVALID");
-        var matches=registry.stream().filter(row->row!=null&&Objects.equals(row.sourceProcessDefinitionId(),origin.processDefinitionId())
-                &&Objects.equals(row.sourceDefinitionDigest(),origin.definitionDigest())).toList();
-        if(matches.size()!=1)throw new IllegalStateException("EXECUTION_CONTRACT_EXACT_ACTION_TRANSITION_REQUIRED");
-        var mapping=matches.get(0);
-        if(mapping.targetDefinitionDigest()==null||!mapping.targetDefinitionDigest().matches("[a-f0-9]{64}"))throw sourceInvalid();
-        var registered=DccWorkflowDefinitionCatalog.find(targetKey,mapping.targetDefinitionDigest());
-        if(registered==null)throw new IllegalStateException("EXECUTION_CONTRACT_REGISTERED_TARGET_GRAPH_REQUIRED");
-        return verify(registered.executionContract(),mapping.targetProcessDefinitionId(),targetKey,mapping.targetDefinitionDigest());
-    }
     private Prepared persistPreparedTarget(DccControlledFileDO target,Prepared prepared){
         if(target.getPreparedWorkflowContract()!=null||target.getPreparedProcessDefinitionId()!=null||target.getPreparedDefinitionDigest()!=null){requireSame(target,prepared);return prepared;}
         if(files.update(null,new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<DccControlledFileDO>()
@@ -606,7 +601,8 @@ public class DccApplicationExecutionContractService {
     private String keyOf(DccControlledFileDO file){return "UPLOAD".equals(typeOf(file))?DccControlledFileProcessDefinitionKeys.UPLOAD:DccControlledFileProcessDefinitionKeys.REVISION;}
     private IllegalArgumentException sourceInvalid(){return new IllegalArgumentException("EXECUTION_CONTRACT_SOURCE_IDENTITY_INVALID");}
     public Prepared preparePublicPreview(String key){
-        var selected=definitions.getActiveProcessDefinition(key);
+        var selected=DccControlledFileProcessDefinitionKeys.OBSOLETE.equals(key)
+                ? definitions.getActiveProcessDefinition(key) : builtinWorkflows.require(key);
         if(selected==null)throw new IllegalStateException("EXECUTION_CONTRACT_NEW_DEFINITION_NOT_DEPLOYED");
         return verify(DccControlledFileProcessDefinitionKeys.OBSOLETE.equals(key)?PUBLIC:PUBLIC_V2,selected.getId(),key,null);
     }

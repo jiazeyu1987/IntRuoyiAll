@@ -25,7 +25,7 @@ function actualTraceRole(signed, file = selected) {
 }
 test('formal detail trace uses exact frozen signature meaning when live task scope is intentionally absent', () => {
   for (const [meaningCode, actionType, duty] of [
-    ['SUPERVISOR_REVIEW_APPROVE', 'APPROVE', '直属主管'], ['MATRIX_REVIEW_ASSIGN', 'ASSIGN', '部门负责人指派'],
+    ['SUPERVISOR_REVIEW_APPROVE', 'APPROVE', '所属部门主管'], ['MATRIX_REVIEW_ASSIGN', 'ASSIGN', '部门负责人指派'],
     ['MATRIX_REVIEW_APPROVE', 'APPROVE', '会签人'], ['MATRIX_APPROVAL_APPROVE', 'APPROVE', '批准人'],
     ['DOC_CONTROL_REVIEW_APPROVE', 'APPROVE', '文控审核人']
   ]) assert.equal(actualTraceRole({ ...signature, meaningCode, actionType }), duty)
@@ -35,38 +35,62 @@ test('missing, contradictory or other-round/version frozen facts never invent hi
     { taskId: undefined }, { actionType: 'APPROVE' }, { meaningCode: 'UNKNOWN_ASSIGN' }])
     assert.equal(actualTraceRole({ ...signature, ...patch }), '签名职责未记录')
 })
-const header = { sourceFileId: selected.id, processInstanceId: selected.processInstanceId, taskId: 'assignment-task',
-  signatureId: '984', actorId: '910512', stageCode: 'MATRIX_REVIEW', actionType: 'ASSIGN', departmentId: '910379' }
-const node = { controlledFileId: selected.id, bpmRound: selected.processInstanceId, taskId: header.taskId,
-  signatureId: header.signatureId, actorId: header.actorId, stageCode: header.stageCode, actionType: 'ASSIGN',
-  assignmentTarget: { userId: '910513', obligationDepartmentName: '原义务部门快照' }, actorDeptNameSnapshot: '签名人当时另一部门' }
-function obligation(nodes, value = header) {
-  const c = { exports: {}, String, Number, props: { nodeRecords: nodes }, factIdentity: value => String(value) }
-  vm.runInNewContext(transpile(declaration('DetailRelationStageEvidence.vue', 'obligationDepartmentName') + '\nexports.name=obligationDepartmentName'), c)
-  return c.exports.name(value)
+function loadRecords(name) {
+  const c = { exports: {}, require: id => loadRecords(id.replace('./', '')) }
+  vm.runInNewContext(transpile(read(name + '.ts')), c)
+  return c.exports
 }
-test('obligation label uses uniquely bound frozen assignment node and never the signer department', () => {
-  assert.equal(obligation([node]), '原义务部门快照')
-  assert.equal(obligation([], { ...header, departmentName: 'header已冻结原名' }), 'header已冻结原名')
+const records = loadRecords('approval-records')
+const node = { recordId: 'signature:984', controlledFileId: selected.id, bpmRound: selected.processInstanceId,
+  taskId: 'assignment-task', signatureId: '984', actorId: '910512', stageCode: 'MATRIX_REVIEW', actionType: 'ASSIGN',
+  confirmedFields: [], assignmentTarget: { userId: '910513', obligationDepartmentName: '原义务部门快照' },
+  actorDeptNameSnapshot: '签名人当时另一部门' }
+const evidence = nodes => ({ controlledFileId: selected.id, bpmRound: selected.processInstanceId, nodeRecords: nodes,
+  signatures: [{ id: '984', taskId: node.taskId, processInstanceId: selected.processInstanceId }] })
+const findNode = (node, predicate) => predicate(node) ? node : (node.children || []).map(child => findNode(child, predicate)).find(Boolean)
+async function renderFragment(template, values) {
+  const declarations = Object.keys(values).map(name => `const ${name}=__values.${name}`).join(';')
+  const compiled = compileScript(parse('<template>' + template + '</template><script setup>' + declarations + '</script>').descriptor,
+    { id: 'frozen-record', inlineTemplate: true })
+  const c = { exports: {}, require: () => vue, __values: values }
+  vm.runInNewContext(transpile(compiled.content), c)
+  return require('vue/server-renderer').renderToString(vue.createSSRApp(c.exports.default))
+}
+const departmentColumn = findNode(parse(read('DetailApprovalRecords.vue')).descriptor.template.ast,
+  node => node.type === 1 && node.tag === 'el-table-column' && node.props.some(prop => prop.type === 6 && prop.name === 'label' && prop.value?.content === '所属部门'))
+const departmentTemplate = departmentColumn.children.find(child => child.type === 1 && child.tag === 'template').children.map(child => child.loc.source).join('')
+test('approval records show frozen obligation separately from the signer department, including multiple assignees', async () => {
+  const row = records.buildApprovalRecords(evidence([node]))[0]
+  const text = await renderFragment(departmentTemplate, { row })
+  assert.match(text, /签名人当时另一部门/); assert.match(text, /会签义务部门：原义务部门快照/)
+  const multiple = { ...node, assignmentTarget: null,
+    confirmedFields: [{ field: 'signoffAssignee', value: '甲、乙' }, { field: 'obligationDepartment', value: '原义务部门快照' }] }
+  const multipleText = await renderFragment(departmentTemplate, { row: records.buildApprovalRecords(evidence([multiple]))[0] })
+  assert.match(multipleText, /会签义务部门：原义务部门快照/)
+  const missing = await renderFragment(departmentTemplate, { row: { ...row, assignmentTarget: { userId: '910513' } } })
+  assert.match(missing, /会签义务部门：部门未记录/)
+  assert.doesNotMatch(missing, /会签义务部门：签名人当时另一部门/)
 })
-test('missing or mismatched obligation snapshot remains unrecorded rather than consulting current people', () => {
-  assert.equal(obligation([]), '未记录')
-  for (const patch of [{ controlledFileId: 'other' }, { bpmRound: 'other' }, { taskId: 'other' }, { signatureId: '985' },
-    { actorId: 'other' }, { stageCode: 'MATRIX_APPROVAL' }, { actionType: 'APPROVE' }, { assignmentTarget: null }])
-    assert.equal(obligation([{ ...node, ...patch }]), '未记录')
-  assert.equal(obligation([node, node]), '未记录')
+test('approval records reject other-file, other-round, unbound or duplicate nodes before displaying frozen facts', () => {
+  for (const patch of [{ controlledFileId: '2054545668044084261' }, { bpmRound: 'other' },
+    { taskId: 'other' }, { signatureId: '985' }]) {
+    assert.throws(() => records.buildApprovalRecords(evidence([{ ...node, ...patch }])))
+  }
+  assert.throws(() => records.buildApprovalRecords(evidence([node, node])))
 })
 test('readonly version records expose the selected checkout reason and hide any leftover reason on an unchecked version', () => {
   const descriptor = parse(read('ControlledFileBrowseRecords.vue')).descriptor
   const find = node => {
-    if (node.type === 1 && node.tag === 'el-descriptions-item' && node.props.some(prop => prop.type === 6 && prop.name === 'label' && prop.value?.content === '检出原因')) return node
+    if (node.type === 1 && node.props.some(prop => prop.type === 6 && prop.name === 'data-testid' && prop.value?.content === 'dcc-selected-checkout-reason')) return node
     return (node.children || []).map(find).find(Boolean)
   }
   const node = find(descriptor.template.ast)
   assert.ok(node, 'Readonly exact-version records must visibly expose 检出原因 for UI isolation acceptance')
+  const valueTemplate = node.children.find(child => child.type === 1 && child.tag === 'dd').loc.source
   for (const [file, expected] of [[{ checkedOutBy: '910510', checkedOutReason: '仅A2本次原因' }, '仅A2本次原因'],
-    [{ checkedOutBy: null, checkedOutReason: '不能借用A2原因' }, '未检出']]) {
-    const compiled = compileScript(parse('<template>' + node.loc.source + '</template><script setup>const file=__file</script>').descriptor, { id: 'checkout-reason', inlineTemplate: true })
+    [{ checkedOutBy: null, checkedOutReason: '不能借用A2原因' }, '未检出'],
+    [{ checkedOutBy: '910510', checkedOutReason: null }, '未记录']]) {
+    const compiled = compileScript(parse('<template>' + valueTemplate + '</template><script setup>const file=__file</script>').descriptor, { id: 'checkout-reason', inlineTemplate: true })
     const c = { exports: {}, require: () => vue, __file: file }
     vm.runInNewContext(transpile(compiled.content), c)
     const renderer = vue.createRenderer({ createElement: type => ({ type, children: [] }), createText: text => ({ text }), createComment: () => ({}),

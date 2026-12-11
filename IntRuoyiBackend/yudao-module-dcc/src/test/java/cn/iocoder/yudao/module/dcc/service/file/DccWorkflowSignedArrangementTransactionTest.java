@@ -234,7 +234,7 @@ class DccWorkflowSignedArrangementTransactionTest extends BaseDbUnitTest {
     private cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTrainingRecordReqVO trainingRequest(){var req=new cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileTrainingRecordReqVO();
         req.setSessionId("dcc-training:42:"+processId.length()+":"+processId+":session");req.setTrainingRecordUploadTicket("TRAINING-TXN");return req;}
     private org.flowable.task.api.Task actualTask(){return engine.getTaskService().createTaskQuery().taskId(taskId).singleResult();}
-    private DccSignoffAssignmentReqVO request(){var req=new DccSignoffAssignmentReqVO();req.setTaskId(taskId);req.setAssigneeUserId(100L);
+    private DccSignoffAssignmentReqVO request(){var req=new DccSignoffAssignmentReqVO();req.setTaskId(taskId);req.setAssigneeUserIds(java.util.List.of(100L));
         req.setPassword("test-kernel-credential");req.setReason("正式指派测试");req.setRelationArrangements(List.of(new Arrangement(20L,200L,LocalDateTime.of(2026,11,1,12,0))));return req;}
     private void assign(){tx().executeWithoutResult(s->assignment.assign(99L,42L,request()));}
     private TransactionTemplate tx(){return new TransactionTemplate(manager);}

@@ -296,8 +296,10 @@ const saveAssignment = async (request: SignoffAssignment) => {
     current.processInstanceId !== props.processInstanceId
   )
     throw new Error('指派上下文已变化，请重新读取')
-  if (!current.assigneeOptions.some(user => String(user.id) === String(request.assigneeUserId)))
-    throw new Error('请从当前本部门正式候选目录选择会签人')
+  if (!Array.isArray(request.assigneeUserIds) || !request.assigneeUserIds.length
+    || new Set(request.assigneeUserIds.map(String)).size !== request.assigneeUserIds.length
+    || request.assigneeUserIds.some(id => !current.assigneeOptions.some(user => String(user.id) === String(id))))
+    throw new Error('请从当前正式候选目录选择一名或多名会签人，可包含本人')
   const payload = { ...request }
   if (removedRelatedMasterIds.value.length) payload.removedRelatedMasterIds = [...removedRelatedMasterIds.value]
   if (supplementalFiles.value.length)

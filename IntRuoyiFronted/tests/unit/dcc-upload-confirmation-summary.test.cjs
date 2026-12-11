@@ -16,7 +16,7 @@ const actual = { targetMarkets: ['CE', 'OTHER'], otherMarket: '英国', licenseH
 const draft = { processType: 'CONTROLLED_FILE', projectAttributes: actual, fileName: '模板显示名', fileNumber: 'SOP-001', versionNo: 'A/1', effectiveMode: 'PRESET_DATE', effectiveDate: '2099-10-01', selectedDistributionDepartmentIds: ['8'], needTraining: true }
 const facts = { projectName: '甲项目', folderName: '逻辑文件夹', fileTypeName: '作业指导书', relatedFiles: [{ fileName: '关联文件.pdf', versionNo: 'B/1', pendingEffect: true }], signoffDepartments: [{ id: '8', name: '质量部门' }], distributionDepartments: [{ id: '8', name: '质量部门' }], approvers: [{ id: long, name: '批准甲', deptName: '法规部' }], approvalRule: '全部批准' }
 const compiler={id:'71',name:'真实编制甲',deptId:'8',deptName:'质量部门'}
-const supervisor={id:'72',name:'正式直属主管乙',deptId:'10',deptName:'研发部门'}
+const supervisor={id:'72',name:'正式所属部门主管乙',deptId:'10',deptName:'研发部门'}
 Object.assign(facts,{compiler,supervisor})
 
 test('confirmation summary contains original full name, every actual attribute and formal selected facts', () => {
@@ -83,7 +83,7 @@ test('upload keeps explicit external-review dates, controlled version facts and 
 test('IC31 confirmation shows detached compiler and direct supervisor with their actual official departments',()=>{
   const rows=helpers.buildUploadConfirmationSummary(draft,{fileName:'SOP.PDF'},facts)
   assert.equal(rows.find(row=>row.label==='编制人')?.value,'真实编制甲（质量部门）')
-  assert.equal(rows.find(row=>row.label==='直属主管')?.value,'正式直属主管乙（研发部门）')
+  assert.equal(rows.find(row=>row.label==='所属部门主管')?.value,'正式所属部门主管乙（研发部门）')
   const original=rows.map(row=>row.value).join('\n')
   assert.throws(()=>helpers.buildUploadConfirmationSummary(draft,{fileName:'SOP.PDF'},{...facts,compiler:undefined}),/编制/)
   assert.throws(()=>helpers.buildUploadConfirmationSummary(draft,{fileName:'SOP.PDF'},{...facts,supervisor:undefined}),/主管/)
@@ -96,7 +96,7 @@ test('IC31 native confirmation rejects absent, unsafe identities or missing offi
 })
 test('IC31 compiler and supervisor resolve exact identities from enabled directory rather than cached login nickname or approvers',()=>{
   const accounts=people.approvalUserOptions([{id:'71',nickname:'真实编制甲',deptId:'8',deptName:'质量部门'},
-    {id:long,nickname:'正式直属主管乙',deptId:'10',deptName:'研发部门'}])
+    {id:long,nickname:'正式所属部门主管乙',deptId:'10',deptName:'研发部门'}])
   const route={ready:true,nodes:[{stageCode:'SUPERVISOR_REVIEW',resolvedUserIds:[long]}],blockers:[]}
   const resolved=people.resolvedUploadApplicationPeople(route,{id:71,deptId:8,nickname:'缓存错误名字'},accounts)
   assert.deepEqual(JSON.parse(JSON.stringify(resolved)),{compiler,supervisor:{...supervisor,id:long}})
@@ -117,6 +117,6 @@ test('IC31 people resolver refuses missing, duplicate, lossy supervisor and comp
 })
 test('IC31 external review confirmation preserves its original flow without native compiler or supervisor',()=>{
   const rows=helpers.buildUploadConfirmationSummary({...draft,processType:'EXTERNAL_REVIEW'}, {fileName:'EXTERNAL.PDF'}, {...facts,compiler:undefined,supervisor:undefined})
-  assert.equal(rows.some(row=>row.label==='编制人'||row.label==='直属主管'),false)
+  assert.equal(rows.some(row=>row.label==='编制人'||row.label==='所属部门主管'),false)
   assert.ok(rows.some(row=>row.label==='批准人'))
 })

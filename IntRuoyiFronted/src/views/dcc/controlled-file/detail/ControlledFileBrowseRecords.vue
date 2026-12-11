@@ -34,6 +34,7 @@
           <div><dt>文件分类</dt><dd>{{ categoryName }}</dd></div>
           <div><dt>产品名称</dt><dd>{{ file.productName || '未记录' }}</dd></div>
           <div><dt>目录</dt><dd>{{ metadata?.selected.projectFolderName || file.projectFolderName || directoryName || '未记录' }}</dd></div>
+          <div data-testid="dcc-selected-checkout-reason"><dt>检出原因</dt><dd>{{ file.checkedOutBy ? file.checkedOutReason || '未记录' : '未检出' }}</dd></div>
           <div v-if="metadata"><dt>被引用项目</dt><dd>
             <span v-if="metadata.referenceProjectCount === 0">0 个</span>
             <el-button v-else link type="primary" @click="usageVisible = true">{{ metadata.referenceProjectCount }} 个 · 查看引用项目和所用版本</el-button>

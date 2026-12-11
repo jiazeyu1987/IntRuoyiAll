@@ -29,7 +29,7 @@ export interface PendingWorkflowDistributionFile {
 
 export interface SignoffAssignment {
   taskId: string
-  assigneeUserId: WorkflowId
+  assigneeUserIds: WorkflowId[]
   password: string
   reason: string
   removedRelatedMasterIds?: WorkflowId[]
@@ -55,7 +55,10 @@ export const submitSignoffAssignment = async (
   request: SignoffAssignment,
   save: (request: SignoffAssignment) => Promise<boolean>
 ): Promise<{ success: boolean; error?: string }> => {
-  if (!request.taskId.trim() || !isWorkflowId(request.assigneeUserId)) return { success: false, error: '请选择本部门会签人，可以选择本人' }
+  if (!request.taskId.trim() || !Array.isArray(request.assigneeUserIds) || !request.assigneeUserIds.length
+    || request.assigneeUserIds.some(id => !isWorkflowId(id))
+    || new Set(request.assigneeUserIds.map(String)).size !== request.assigneeUserIds.length)
+    return { success: false, error: '请选择一名或多名会签人，可以包含本人，不可重复选择' }
   if (!request.password.trim()) return { success: false, error: '请输入当前账号密码完成指派签名' }
   const arrangements = request.relationArrangements || []
   const masters = new Set<string>()
@@ -66,7 +69,7 @@ export const submitSignoffAssignment = async (
     masters.add(String(row.relatedMasterId))
   }
   try {
-    const saved = await save({ ...request, reason: request.reason.trim(), relationArrangements: arrangements.map(row => ({ ...row })) })
+    const saved = await save({ ...request, assigneeUserIds: [...request.assigneeUserIds], reason: request.reason.trim(), relationArrangements: arrangements.map(row => ({ ...row })) })
     if (saved !== true) return { success: false, error: '指派未返回成功保存结果，请核对正式指派事实' }
     return { success: true }
   } catch (error) {

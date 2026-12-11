@@ -45,7 +45,7 @@ test('actual assignment cannot load or sign a cross-department user through the 
   const panel = assignment()
   try {
     if (panel.state.changeCandidateScope) await panel.state.changeCandidateScope('ALL')
-    panel.state.selected = '200'
+    panel.state.selected = ['200']
     await panel.state.submit()
     assert.equal(panel.externalLoads.length, 0, '会签不能加载全员目录')
     assert.equal(panel.writes.length, 0, '跨部门账号不能进入签名保存')
@@ -110,16 +110,16 @@ test('department member and self can each sign but a selection removed from curr
   for (const id of ['99', '100']) {
     const panel = assignment()
     try {
-      panel.state.selected = id
+      panel.state.selected = [id]
       await panel.state.submit()
       assert.equal(panel.writes.length, 1)
-      assert.equal(panel.writes[0].assigneeUserId, id)
+      assert.deepEqual(Array.from(panel.writes[0].assigneeUserIds), [id])
       assert.equal(panel.writes[0].taskId, 'task-a')
     } finally { panel.app.unmount() }
   }
   const panel = assignment()
   try {
-    panel.state.selected = '100'
+    panel.state.selected = ['100']
     panel.props.users = [{ id: '99', name: '本人' }]
     await vue.nextTick()
     await panel.state.submit()
@@ -160,16 +160,16 @@ test(`actual ${processDefinitionKey} detail save refuses an injected user outsid
     await drain()
     assert.equal(panel.state.ready, true)
     if (panel.state.canRemediate) panel.state.arrangementsRef = { validate: () => [] }
-    await assert.rejects(panel.state.saveAssignment({ taskId: 'another-task', assigneeUserId: '99', password: 'unit-only', reason: '指派' }), /上下文/)
+    await assert.rejects(panel.state.saveAssignment({ taskId: 'another-task', assigneeUserIds: ['99'], password: 'unit-only', reason: '指派' }), /上下文/)
     assert.equal(writes.length, 0)
-    await assert.rejects(panel.state.saveAssignment({ taskId: 'task-a', assigneeUserId: '200', password: 'unit-only', reason: '指派' }), /本部门|候选/)
+    await assert.rejects(panel.state.saveAssignment({ taskId: 'task-a', assigneeUserIds: ['200'], password: 'unit-only', reason: '指派' }), /本部门|候选/)
     assert.equal(writes.length, 0)
     assert.equal(peopleReads.length, processDefinitionKey === 'dcc-controlled-file-obsolete' ? 0 : 1)
     assert.deepEqual(Array.from(panel.state.assignmentUsers, user => user.id), ['99'])
-    await panel.state.saveAssignment({ taskId: 'task-a', assigneeUserId: '99', password: 'unit-only', reason: '指派本人' })
+    await panel.state.saveAssignment({ taskId: 'task-a', assigneeUserIds: ['99'], password: 'unit-only', reason: '指派本人' })
     assert.equal(writes.length, 1)
     assert.equal(writes[0][0], '10')
-    assert.equal(writes[0][1].assigneeUserId, '99')
+    assert.deepEqual(Array.from(writes[0][1].assigneeUserIds), ['99'])
   } finally { panel.app.unmount() }
 })
 
@@ -192,9 +192,9 @@ test('self shortcut follows exact current candidate membership and selected valu
   try {
     panel.props.currentUserId = '99'; await vue.nextTick()
     assert.equal(panel.state.selfCandidate.id, '99')
-    panel.state.selected = panel.state.selfCandidate.id
+    panel.state.selected = [panel.state.selfCandidate.id]
     assert.equal(panel.state.isSelfAssigned, true)
-    panel.state.selected = ''
+    panel.state.selected = []
     assert.equal(panel.state.isSelfAssigned, false)
     panel.props.users = [{ id: '100', name: '本部门成员' }]; await vue.nextTick()
     assert.equal(panel.state.selfCandidate, undefined)
@@ -224,4 +224,18 @@ test('assignment card contains flow notes and persistent clear control while act
   assert.match(template, /class="signature-area"[\s\S]*下一节点：实际会签人会签。指派本人时同样进入该环节。[\s\S]*本次关联文件的增减及整改安排随指派签名提交。/)
   assert.match(template, /class="assignee-clear"[\s\S]*aria-label="清空会签人"/)
   assert.ok(template.indexOf("确认指派并签名") < template.indexOf('slot name="actions"'))
+})
+
+
+test('multiple signers can include self without replacing other selected people', async () => {
+  const panel = assignment()
+  try {
+    panel.props.currentUserId = '99'; await vue.nextTick()
+    panel.state.selected = ['100']
+    panel.state.includeSelf(); panel.state.includeSelf()
+    assert.deepEqual(Array.from(panel.state.selected), ['100', '99'])
+    await panel.state.submit()
+    assert.equal(panel.writes.length, 1)
+    assert.deepEqual(Array.from(panel.writes[0].assigneeUserIds), ['100', '99'])
+  } finally { panel.app.unmount() }
 })

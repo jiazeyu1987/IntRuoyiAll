@@ -91,12 +91,12 @@ test('actual obsolete signed assignment does not read remediation or send an emp
       assert.deepEqual(h.reads, ['history'], 'Only fixed relation names are read; remediation remains inapplicable')
       assert.equal(h.panel.state.ready, true)
       signing = mount('src/views/dcc/controlled-file/workflow/SignoffAssignmentPanel.vue', { fileId: h.context.controlledFileId, processInstanceId: 'bpm-round', taskId: 'task-id', departmentName: '质量部', users: h.context.assigneeOptions, assigned: false, arrangementsReady: h.panel.state.ready, save: h.panel.state.saveAssignment }, { './workflow-actions': actions })
-      signing.state.selected = '7'; signing.state.password = 'unit-only'; signing.state.reason = '真实指派意见'
+      signing.state.selected = ['7']; signing.state.password = 'unit-only'; signing.state.reason = '真实指派意见'
       await signing.state.submit()
       assert.equal(h.writes.length, 1)
       assert.equal(h.writes[0].url, '/dcc/controlled-file/workflow-lifecycle/9007199254740993/assign-signoff')
       assert.equal(Object.hasOwn(h.writes[0].data, 'relationArrangements'), false)
-      assert.equal(h.writes[0].data.assigneeUserId, '7')
+      assert.deepEqual(Array.from(h.writes[0].data.assigneeUserIds), ['7'])
     } finally { signing?.app.unmount(); h.panel.app.unmount() }
   }
 })
@@ -107,7 +107,7 @@ test(`actual ${key} reads and signs validated remediation for original relations
     await drain()
     assert.deepEqual(h.reads, ['history', 'people', 'arrangements'])
     h.panel.state.arrangementsRef = { validate: () => [{ relatedMasterId: '8', assigneeUserId: '7', dueAt: '2026-12-01 12:00:00' }] }
-    await h.panel.state.saveAssignment({ taskId: 'task-id', assigneeUserId: '7', password: 'unit-only', reason: '升版指派' })
+    await h.panel.state.saveAssignment({ taskId: 'task-id', assigneeUserIds: ['7'], password: 'unit-only', reason: '升版指派' })
     assert.equal(h.writes[0].data.relationArrangements[0].relatedMasterId, '8')
   } finally { h.panel.app.unmount() }
 })
@@ -117,7 +117,7 @@ test(`actual ${key} remediation read failure blocks assignment`, async () => {
     await drain()
     assert.equal(h.panel.state.ready, false)
     assert.equal(h.panel.state.error, '整改安排真实读取拒绝')
-    await assert.rejects(h.panel.state.saveAssignment({ taskId: 'task-id', assigneeUserId: '7', password: 'unit-only', reason: '意见' }), /上下文/)
+    await assert.rejects(h.panel.state.saveAssignment({ taskId: 'task-id', assigneeUserIds: ['7'], password: 'unit-only', reason: '意见' }), /上下文/)
     assert.equal(h.writes.length, 0)
   } finally { h.panel.app.unmount() }
 })
@@ -177,7 +177,7 @@ test('removing an original association signs its identity, prunes its remediatio
     h.panel.state.removeRelation('8')
     await vue.nextTick()
     assert.equal(h.panel.state.displayRelations.length, 0)
-    await h.panel.state.saveAssignment({ taskId: 'task-id', assigneeUserId: '7', password: 'unit-only', reason: '移除原有关联' })
+    await h.panel.state.saveAssignment({ taskId: 'task-id', assigneeUserIds: ['7'], password: 'unit-only', reason: '移除原有关联' })
     assert.equal(h.writes[0].data.removedRelatedMasterIds[0], '8')
     assert.equal(h.writes[0].data.relationArrangements.length, 0)
     h.panel.props.taskId = 'other-task'

@@ -95,12 +95,12 @@ export const buildUploadConfirmationSummary = (
   const rows: UploadConfirmationRow[] = []
   if (draft.processType === 'CONTROLLED_FILE') {
     const compiler = requireUploadApplicationAccount(facts.compiler, '编制人')
-    const supervisor = requireUploadApplicationAccount(facts.supervisor, '直属主管')
+    const supervisor = requireUploadApplicationAccount(facts.supervisor, '所属部门主管')
     rows.push({ label: '项目', value: confirmedText(facts.projectName, '项目') },
       { label: '存储文件夹', value: confirmedText(facts.folderName, '项目文件夹') },
       { label: '文件类型', value: confirmedText(facts.fileTypeName, '文件类型') },
       { label: '编制人', value: `${compiler.name}（${compiler.deptName}）` },
-      { label: '直属主管', value: `${supervisor.name}（${supervisor.deptName}）` })
+      { label: '所属部门主管', value: `${supervisor.name}（${supervisor.deptName}）` })
   } else {
     rows.push({ label: '文件类别', value: confirmedText(facts.fileTypeName, '文件类别') })
   }
@@ -155,7 +155,7 @@ export const buildUploadConfirmationSummary = (
     if (!control || uploadIdentity(control.id) !== config.documentControlUserId) throw new Error('提交确认缺少本次正式文控审核人')
     rows.push({ label: '审批来源', value: '本次自定义审批配置，仅用于本申请，不修改公共矩阵' },
       { label: '文控审核人', value: `${confirmedText(control.name, '文控审核人名称')}${control.deptName ? `（${control.deptName}）` : ''} · 账号ID ${control.id}` },
-      { label: '本次自定义矩阵', value: '直属主管独立审核；各选定部门负责人签名指派后逐部门完成会签，全部通过；由本次所选批准人批准，最后由本次所选文控审核人审核。' })
+      { label: '本次自定义矩阵', value: '所属部门主管独立审核；各选定部门负责人签名指派后逐部门完成会签，全部通过；由本次所选批准人批准，最后由本次所选文控审核人审核。' })
   }
   if (facts.approvalGroups) for (const group of facts.approvalGroups)
     rows.push({ label: `原批准组 ${group.sourceNodeId}`, value: confirmedText(group.summary, '原批准组规则') })

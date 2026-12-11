@@ -77,7 +77,7 @@ class DccWorkflowRelationStageIntegrationTest extends DccRelationStageSnapshotSe
         return result;
     }
     DccSignoffAssignmentReqVO command() {
-        var command=new DccSignoffAssignmentReqVO();command.setTaskId("t1");command.setAssigneeUserId(8L);command.setPassword("isolated-password");
+        var command=new DccSignoffAssignmentReqVO();command.setTaskId("t1");command.setAssigneeUserIds(java.util.List.of(8L));command.setPassword("isolated-password");
         command.setReason("补充关联并指派");command.setSupplementalRelatedControlledFileIds(List.of(300L));
         command.setRelationArrangements(List.of(new Arrangement(30L,8L,signedAt.plusDays(2))));return command;
     }

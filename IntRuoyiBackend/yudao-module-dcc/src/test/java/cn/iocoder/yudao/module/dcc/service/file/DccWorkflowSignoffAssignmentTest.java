@@ -37,6 +37,7 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
     @Mock private cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionInstanceMapper formInstances;
     @Mock private AdminUserApi adminUserApi;
     @Mock private DccControlledFileRouteReadinessService readinessService;
+    @Mock private DccSignoffTaskExpander taskExpander;
     @Mock private DccSignatureVerificationService signatureService;
     @Mock private cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationRemediationService remediationService;
     @Mock private DccBoundWorkflowContractResolver obsoleteBoundContracts;
@@ -157,10 +158,10 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         verify(taskService).setAssignee("task-51","100");
         verify(bpmTaskService,never()).approveTask(any(),any());
     }
-    @Test void frozenLeaderOfAnotherDepartmentCannotAssignThemself() {
+    @Test void frozenLeaderCanAssignThemselfEvenWhenTheirAccountBelongsToAnotherDepartment() {
         row.setDepartmentId(52L);
-        assertAssignmentDenied(99L);
-        verifyNoAssignmentWrites();
+        assertDoesNotThrow(()->service.assign(99L,10L,request(99L)));
+        verify(taskService).setAssignee("task-51","99");
     }
     @Test void repeatedAssignmentReturnsSavedFactAndDifferentPayloadIsRejected() {
         service.assign(99L,10L,request(99L));
@@ -253,7 +254,7 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         assertThrows(IllegalStateException.class,()->service.assign(99L,10L,request(99L)));
         verifyNoInteractions(taskService);
     }
-    @Test void publicAssignmentReadUsesExactObligationAndExcludesItsCrossDepartmentLeader() {
+    @Test void publicAssignmentReadUsesExactObligationAndIncludesItsCrossDepartmentLeader() {
         row.setDepartmentId(52L);row.setDepartmentName("正式部门52");row.setObligationId("10:MATRIX_REVIEW:52");
         when(adminUserApi.getUserListByDeptIds(java.util.List.of(52L))).thenReturn(java.util.List.of(
             new AdminUserRespDTO().setId(102L).setTenantId(1L).setStatus(0).setDeptId(52L).setNickname("部门成员").setPostIds(java.util.Set.of(10L)),
@@ -262,7 +263,7 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         assertEquals(Long.valueOf(52L),(Object)org.springframework.test.util.ReflectionTestUtils.invokeMethod(context,"departmentId"));
         assertEquals("10:MATRIX_REVIEW:52",org.springframework.test.util.ReflectionTestUtils.invokeMethod(context,"obligationId"));
         assertEquals(true,org.springframework.test.util.ReflectionTestUtils.invokeMethod(context,"canAssign"));
-        assertEquals(java.util.List.of(102L),service.assignmentContext(99L,10L,"task-51").assigneeOptions().stream()
+        assertEquals(java.util.List.of(102L,99L),service.assignmentContext(99L,10L,"task-51").assigneeOptions().stream()
                 .map(DccSignoffAssignmentContext.AssigneeOption::id).toList());
         verifyNoInteractions(signatureService,taskService,remediationService);
     }
@@ -360,7 +361,7 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         verifyNoAssignmentWrites();
     }
 
-    @Test void departmentDirectoryCannotInjectForeignDepartmentMembersAndSelfMustBelongToTheDepartment() {
+    @Test void departmentDirectoryCannotInjectForeignDepartmentMembersButIncludesTheFrozenLeader() {
         when(adminUserApi.getUserListByDeptIds(java.util.List.of(51L))).thenReturn(java.util.List.of(
                 new AdminUserRespDTO().setId(100L).setTenantId(1L).setStatus(0).setDeptId(52L).setNickname("其他部门").setPostIds(java.util.Set.of(10L)),
                 new AdminUserRespDTO().setId(101L).setTenantId(1L).setStatus(0).setDeptId(51L).setNickname("无岗位").setPostIds(java.util.Set.of()),
@@ -369,7 +370,8 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
                 .map(DccSignoffAssignmentContext.AssigneeOption::id).toList());
         when(adminUserApi.getUser(99L)).thenReturn(new AdminUserRespDTO().setId(99L).setTenantId(1L).setStatus(0)
                 .setDeptId(52L).setNickname("跨部门负责人").setPostIds(java.util.Set.of(10L)));
-        assertTrue(service.assignmentContext(99L,10L,"task-51").assigneeOptions().isEmpty());
+        assertEquals(java.util.List.of(99L),service.assignmentContext(99L,10L,"task-51").assigneeOptions().stream()
+                .map(DccSignoffAssignmentContext.AssigneeOption::id).toList());
         verifyNoAssignmentWrites();
     }
 
@@ -507,8 +509,37 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         assertThrows(RuntimeException.class,()->service.requireReviewActor(99L,10L,task,"REJECT"));
     }
 
+    @Test void multiplePeopleIncludingSelfReceiveSeparateTasksAndCannotSignForEachOther() {
+        when(adminUserApi.getUser(100L)).thenReturn(new AdminUserRespDTO().setId(100L).setTenantId(1L)
+                .setStatus(0).setDeptId(51L).setNickname("会签人乙").setPostIds(java.util.Set.of(10L)));
+        when(taskExpander.expand(eq(task),anyString(),anyList())).thenReturn(java.util.List.of(
+                new DccSignoffMembers.Member(100L,"会签人乙","task-100","execution-100")));
+        var command=request(99L);command.setAssigneeUserIds(java.util.List.of(100L,99L));
+        service.assign(99L,10L,command);
+        var captured=ArgumentCaptor.forClass(DccControlledFileTaskAssigneeSnapshotDO.class);
+        verify(snapshotMapper).updateById(captured.capture());
+        var saved=captured.getValue();
+        row.setAssignmentSignatureId(saved.getAssignmentSignatureId());row.setAssignedTime(saved.getAssignedTime());
+        row.setAssigneeUserId(saved.getAssigneeUserId());row.setBpmTaskId(saved.getBpmTaskId());
+        row.setNodeInstanceId(saved.getNodeInstanceId());row.setSignoffMembersJson(saved.getSignoffMembersJson());
+        assertEquals(java.util.List.of(99L,100L),DccSignoffMembers.read(row).stream().map(DccSignoffMembers.Member::userId).toList());
+        when(task.getAssignee()).thenReturn("99");
+        assertDoesNotThrow(()->service.requireReviewActor(99L,10L,task,"APPROVE"));
+        assertThrows(RuntimeException.class,()->service.requireReviewActor(100L,10L,task,"APPROVE"));
+        verify(readinessService).requireReadyParticipants("MATRIX_REVIEW",java.util.List.of(99L,100L));
+        verify(bpmTaskService,never()).approveTask(any(),any());
+    }
+
+    @Test void emptyDuplicateOrInvalidPeopleCannotProduceAnySigningFact() {
+        for(var ids:java.util.List.of(java.util.List.<Long>of(),java.util.List.of(99L,99L),java.util.List.of(-1L))) {
+            var command=request(99L);command.setAssigneeUserIds(ids);
+            assertThrows(RuntimeException.class,()->service.assign(99L,10L,command));
+        }
+        verifyNoInteractions(signatureService,taskExpander,taskService);
+    }
+
     private DccSignoffAssignmentReqVO request(long assignee) {
-        var req=new DccSignoffAssignmentReqVO(); req.setTaskId("task-51");req.setAssigneeUserId(assignee);
+        var req=new DccSignoffAssignmentReqVO(); req.setTaskId("task-51");req.setAssigneeUserIds(java.util.List.of(assignee));
         req.setPassword("password");req.setReason("指派本人");return req;
     }
 

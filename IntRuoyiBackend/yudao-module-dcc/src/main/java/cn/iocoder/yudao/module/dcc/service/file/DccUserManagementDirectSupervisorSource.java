@@ -5,15 +5,15 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
-import cn.iocoder.yudao.module.system.api.user.dto.AdminUserDirectSupervisorRespDTO;
-import cn.iocoder.yudao.module.system.service.user.AdminUserDirectSupervisorErrors;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
+
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
 
 import java.util.Objects;
 import java.util.Set;
 
-/** Formal user-management relation shared by native upload, revision and obsolete preparation. */
+/** The initiating group's configured leader is always the first reviewer, including self-review. */
 @Service
 public class DccUserManagementDirectSupervisorSource implements DccDirectSupervisorSource {
     /** A truthful domain outcome that public callers may expose separately from technical directory failures. */
@@ -38,6 +38,9 @@ public class DccUserManagementDirectSupervisorSource implements DccDirectSupervi
     @Resource
     private AdminUserApi adminUserApi;
 
+    @Resource
+    private DeptApi deptApi;
+
     @Override
     public Evidence require(Context context) {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
@@ -46,39 +49,24 @@ public class DccUserManagementDirectSupervisorSource implements DccDirectSupervi
                 || context.requesterId() == null || context.requesterId() <= 0
                 || !Set.of("UPLOAD", "REVISION", "OBSOLETE").contains(
                         context.applicationType() == null ? "" : context.applicationType())) {
-            throw new IllegalArgumentException("DIRECT_SUPERVISOR_CONTEXT_INVALID：直属主管来源租户或申请人身份无效");
+            throw new IllegalArgumentException("DIRECT_SUPERVISOR_CONTEXT_INVALID：所属部门主管来源租户或申请人身份无效");
         }
-        requireEnabledAccount(adminUserApi.getUser(context.requesterId()), context.requesterId(), tenantId,
-                "DIRECT_SUPERVISOR_REQUESTER_INVALID");
-        AdminUserDirectSupervisorRespDTO relation;
-        try {
-            relation = adminUserApi.getDirectSupervisorRelation(context.requesterId());
-        } catch (ServiceException failure) {
-            if (!Objects.equals(failure.getCode(), AdminUserDirectSupervisorErrors.INVALID.getCode())
-                    && !Objects.equals(failure.getCode(), AdminUserDirectSupervisorErrors.VERSION_INVALID.getCode())) {
-                throw failure;
-            }
-            var unavailable = new RelationUnavailableException("DIRECT_SUPERVISOR_RELATION_INVALID", failure.getMessage());
-            unavailable.initCause(failure);
-            throw unavailable;
-        }
-        if (relation == null || !Objects.equals(relation.getTenantId(), tenantId)
-                || !Objects.equals(relation.getUserId(), context.requesterId())
-                || relation.getRelationVersion() == null || relation.getRelationVersion() < 0) {
-            throw new RelationUnavailableException("DIRECT_SUPERVISOR_RELATION_INVALID", "用户管理直属主管关系身份或版本无效");
-        }
-        Long supervisorId = relation.getSupervisorUserId();
-        if (supervisorId == null) {
-            throw new RelationUnavailableException("DIRECT_SUPERVISOR_NOT_CONFIGURED", "请先在用户管理设置直属主管");
-        }
-        if (supervisorId <= 0 || Objects.equals(supervisorId, context.requesterId())) {
-            throw new RelationUnavailableException("DIRECT_SUPERVISOR_RELATION_INVALID", "直属主管不能是本人或无效账号");
-        }
-        requireEnabledAccount(adminUserApi.getUser(supervisorId), supervisorId, tenantId,
-                "DIRECT_SUPERVISOR_ACCOUNT_INVALID");
-        return new Evidence(tenantId, context.requesterId(), supervisorId, "SYSTEM_USER_MANAGEMENT",
-                "SYSTEM_USER_MANAGEMENT:DIRECT_SUPERVISOR:" + tenantId + ":" + context.requesterId(),
-                relation.getRelationVersion().toString());
+        var requester=adminUserApi.getUser(context.requesterId());
+        requireEnabledAccount(requester, context.requesterId(), tenantId, "DEPARTMENT_SUPERVISOR_REQUESTER_INVALID");
+        if(requester.getDeptId()==null || requester.getDeptId()<=0)
+            throw new RelationUnavailableException("DEPARTMENT_SUPERVISOR_DEPARTMENT_MISSING", "发起人未配置所属部门");
+        var department=deptApi.getDept(requester.getDeptId());
+        if(department==null || !Objects.equals(department.getId(),requester.getDeptId())
+                || !CommonStatusEnum.ENABLE.getStatus().equals(department.getStatus()))
+            throw new RelationUnavailableException("DEPARTMENT_SUPERVISOR_DEPARTMENT_INVALID", "发起人所属部门不存在或已停用");
+        Long supervisorId=department.getLeaderUserId();
+        if(supervisorId==null || supervisorId<=0)
+            throw new RelationUnavailableException("DEPARTMENT_SUPERVISOR_NOT_CONFIGURED", "请在所属部门的编辑页面配置部门主管");
+        requireEnabledAccount(adminUserApi.getUser(supervisorId),supervisorId,tenantId,"DEPARTMENT_SUPERVISOR_ACCOUNT_INVALID");
+        String facts=cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(java.util.Arrays.asList(
+                tenantId,context.requesterId(),requester.getDeptId(),department.getStatus(),supervisorId));
+        return new Evidence(tenantId,context.requesterId(),supervisorId,"SYSTEM_DEPARTMENT_LEADER",
+                "SYSTEM_DEPARTMENT_LEADER:"+tenantId+":"+requester.getDeptId(),cn.hutool.crypto.digest.DigestUtil.sha256Hex(facts));
     }
 
     private void requireEnabledAccount(AdminUserRespDTO account, Long userId, Long tenantId, String errorCode) {

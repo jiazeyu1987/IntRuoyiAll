@@ -41,6 +41,7 @@ public class DccWorkflowSignoffAssignmentService {
     @Resource private cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationRemediationService remediationService;
     @Resource private DccObsoleteFormRuntimeStore obsoleteRuntimeStore;
     @Resource private DccBoundWorkflowContractResolver obsoleteBoundContracts;
+    @Resource private DccSignoffTaskExpander taskExpander;
 
     public DccSignoffAssignmentContext assignmentContext(Long actorId,Long fileId,String taskId) {
         Long tenant=TenantContextHolder.getRequiredTenantId();
@@ -55,9 +56,9 @@ public class DccWorkflowSignoffAssignmentService {
         var row=obligation(fileId,task);
         boolean assigned=row.getAssignmentSignatureId()!=null;
         if(!Objects.equals(actorId,row.getLeaderUserId())
-                && !(assigned && Objects.equals(actorId,row.getAssigneeUserId()))) denied();
+                && !(assigned && DccSignoffMembers.containsUser(row,actorId))) denied();
         if(row.getDepartmentId()==null || row.getObligationId()==null || row.getObligationId().isBlank()) denied();
-        if(assigned && (row.getAssignedTime()==null || !Objects.equals(row.getBpmTaskId(),taskId))) denied();
+        if(assigned && (row.getAssignedTime()==null || !DccSignoffMembers.matchesTask(row,taskId,task.getExecutionId()))) denied();
         boolean canAssign=!assigned && Objects.equals(actorId,row.getLeaderUserId());
         var options=new java.util.LinkedHashMap<Long,DccSignoffAssignmentContext.AssigneeOption>();
         if(canAssign) {
@@ -71,7 +72,7 @@ public class DccWorkflowSignoffAssignmentService {
                 if(user==null || user.getId()==null) throw new IllegalStateException("会签候选账号事实不完整");
                 if(!Objects.equals(tenant,user.getTenantId())) throw new IllegalStateException("会签候选目录包含其他租户账号");
                 if(!Integer.valueOf(0).equals(user.getStatus()) || user.getPostIds()==null || user.getPostIds().isEmpty()) continue;
-                if(!Objects.equals(user.getDeptId(),row.getDepartmentId())) continue;
+                if(!Objects.equals(user.getDeptId(),row.getDepartmentId()) && !Objects.equals(user.getId(),row.getLeaderUserId())) continue;
                 options.put(user.getId(),new DccSignoffAssignmentContext.AssigneeOption(user.getId(),candidateName(user),user.getUsername()));
             }
         }
@@ -87,8 +88,9 @@ public class DccWorkflowSignoffAssignmentService {
 
     @Transactional(rollbackFor = Exception.class)
     public void assign(Long actorId, Long fileId, DccSignoffAssignmentReqVO request) {
-        if (request == null || request.getTaskId() == null || request.getAssigneeUserId() == null
+        if (request == null || request.getTaskId() == null
                 || request.getPassword() == null || request.getPassword().isBlank()) denied();
+        var selectedUsers=selectedUsers(request);
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         var identity = fileMapper.selectById(fileId);
         if (identity == null || !Objects.equals(tenantId, identity.getTenantId())) denied();
@@ -139,23 +141,28 @@ public class DccWorkflowSignoffAssignmentService {
         if(!nativeProcess && !supplemental.isEmpty())
             throw new IllegalStateException("非空补充关系的正式冻结与签名事务端口尚未接入，不能保存假指派结果");
         bpmTaskService.validateTask(actorId,task.getId());
-        var candidate = adminUserApi.getUser(request.getAssigneeUserId());
-        if (candidate == null || !Objects.equals(request.getAssigneeUserId(),candidate.getId())
-                || !Objects.equals(tenantId,candidate.getTenantId())
-                || !Integer.valueOf(0).equals(candidate.getStatus())
-                || row.getDepartmentId()==null || !Objects.equals(row.getDepartmentId(),candidate.getDeptId())) denied();
-        if(candidate.getPostIds()==null || candidate.getPostIds().isEmpty())
-            throw exception(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_APPROVER_POST_REQUIRED);
-        String assigneeName=candidateName(candidate);
-        if (nativeProcess) readinessService.requireReadyParticipants("MATRIX_REVIEW", java.util.List.of(candidate.getId()));
-        else readinessService.requireReadyObsoleteParticipants("MATRIX_REVIEW", java.util.List.of(candidate.getId()));
+        var candidates=new java.util.ArrayList<AdminUserRespDTO>();
+        for(Long selectedUser:selectedUsers) {
+            var candidate = adminUserApi.getUser(selectedUser);
+            if (candidate == null || !Objects.equals(selectedUser,candidate.getId())
+                    || !Objects.equals(tenantId,candidate.getTenantId())
+                    || !Integer.valueOf(0).equals(candidate.getStatus())
+                    || row.getDepartmentId()==null || !Objects.equals(row.getDepartmentId(),candidate.getDeptId())
+                        && !Objects.equals(row.getLeaderUserId(),candidate.getId())) denied();
+            if(candidate.getPostIds()==null || candidate.getPostIds().isEmpty())
+                throw exception(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_APPROVER_POST_REQUIRED);
+            candidateName(candidate);
+            candidates.add(candidate);
+        }
+        if (nativeProcess) readinessService.requireReadyParticipants("MATRIX_REVIEW", selectedUsers);
+        else readinessService.requireReadyObsoleteParticipants("MATRIX_REVIEW", selectedUsers);
         var prepared=prepareRelationStage(actorId,fileId,file.getProcessInstanceId(),task.getProcessInstanceId(),task.getId(),
                 row.getObligationId(),task.getExecutionId(),row.getDepartmentId(),supplemental,arrangements,removed,request.getReason());
         String payloadHash=assignmentCommandHash(tenantId,actorId,fileId,request,arrangements,supplemental,row,
                 prepared==null?null:prepared.payloadHash());
         String signedReason=assignmentOpinion(request)+"；会签指派事实：部门="+row.getDepartmentId()
-                +"，会签人="+candidate.getId()+"，指派载荷="+payloadHash
-                +"，会签人实际部门="+candidate.getDeptId();
+                +"，会签人="+selectedUsers.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","))+"，指派载荷="+payloadHash
+                +"，会签人实际部门="+candidates.stream().map(user->String.valueOf(user.getDeptId())).collect(java.util.stream.Collectors.joining(","));
         if(prepared!=null) signedReason+="；"+prepared.signedReasonMarker();
         var signature = signatureService.verifyPasswordAndCreateWorkflowSignature(actorId,fileId,task.getId(),
                 task.getProcessInstanceId(),"MATRIX_REVIEW","ASSIGN",request.getPassword(),signedReason);
@@ -165,9 +172,16 @@ public class DccWorkflowSignoffAssignmentService {
         if(prepared!=null) relationStageService.freeze(prepared,
                 new cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationStageContracts.SignatureIdentity(
                         signature.getSignatureId(),signature.getSignedAt(),signature.getEvidenceHash()));
+        var first=candidates.get(0);
+        var members=new java.util.ArrayList<DccSignoffMembers.Member>();
+        members.add(new DccSignoffMembers.Member(first.getId(),candidateName(first),task.getId(),task.getExecutionId()));
+        if(candidates.size()>1) members.addAll(taskExpander.expand(task,row.getObligationId(),candidates.subList(1,candidates.size())));
+        if(members.size()!=candidates.size() || !members.stream().map(DccSignoffMembers.Member::userId).toList().equals(selectedUsers))
+            throw new IllegalStateException("会签任务未完整生成");
         if (snapshotMapper.updateById(DccControlledFileTaskAssigneeSnapshotDO.builder().id(row.getId())
-                .processInstanceId(task.getProcessInstanceId()).assigneeUserId(candidate.getId())
-                .assigneeName(assigneeName).bpmTaskId(task.getId()).nodeInstanceId(task.getExecutionId())
+                .processInstanceId(task.getProcessInstanceId()).assigneeUserId(first.getId())
+                .assigneeName(candidateName(first)).bpmTaskId(task.getId()).nodeInstanceId(task.getExecutionId())
+                .signoffMembersJson(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(members))
                 .assignmentSignatureId(signature.getSignatureId()).assignmentPayloadHash(payloadHash)
                 .assignedTime(signature.getSignedAt()).build()) != 1)
             throw new IllegalStateException("会签指派证据保存失败");
@@ -175,7 +189,7 @@ public class DccWorkflowSignoffAssignmentService {
             remediationService.saveArrangements(actorId,fileId,task.getProcessInstanceId(),arrangements,
                     assignmentOpinion(request).isEmpty() ? signedReason : assignmentOpinion(request));
         }
-        taskService.setAssignee(task.getId(),String.valueOf(candidate.getId()));
+        taskService.setAssignee(task.getId(),String.valueOf(first.getId()));
         taskService.setVariableLocal(task.getId(),"dccAssignmentSignatureId",signature.getSignatureId());
     }
 
@@ -228,8 +242,7 @@ public class DccWorkflowSignoffAssignmentService {
     public void requireAssigned(Long userId, Long fileId, Task task) {
         var row = obligation(fileId,task);
         if (row.getAssignmentSignatureId() == null || row.getAssignedTime() == null
-                || !Objects.equals(row.getAssigneeUserId(),userId) || !Objects.equals(row.getBpmTaskId(),task.getId())) denied();
-        if(isObsoleteProcessForFile(task,fileId)&&!Objects.equals(row.getNodeInstanceId(),task.getExecutionId()))denied();
+                || !DccSignoffMembers.matches(row,userId,task.getId(),task.getExecutionId())) denied();
     }
 
     public void requireReviewActor(Long userId, Long fileId, Task task, String action) {
@@ -375,9 +388,9 @@ public class DccWorkflowSignoffAssignmentService {
     private String assignmentCommandHash(Long tenantId,Long actorId,Long fileId,DccSignoffAssignmentReqVO request,
             java.util.List<cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationContracts.Arrangement> arrangements,
             java.util.List<Long> supplemental,DccControlledFileTaskAssigneeSnapshotDO obligation,String relationPayloadHash) {
-        var command = new java.util.ArrayList<Object>(java.util.Arrays.asList("IC07_ASSIGN_REQUEST_V1",tenantId,actorId,fileId,request.getTaskId(),
+        var command = new java.util.ArrayList<Object>(java.util.Arrays.asList("DCC_MULTI_ASSIGN_REQUEST_V2",tenantId,actorId,fileId,request.getTaskId(),
                         obligation.getObligationId(),obligation.getDepartmentId(),obligation.getLeaderUserId(),
-                        request.getAssigneeUserId(),assignmentOpinion(request),arrangements,supplemental,relationPayloadHash));
+                        selectedUsers(request),assignmentOpinion(request),arrangements,supplemental,relationPayloadHash));
         if(request.getRemovedRelatedMasterIds()!=null && !request.getRemovedRelatedMasterIds().isEmpty())
             command.add(request.getRemovedRelatedMasterIds().stream().sorted().toList());
         return cn.hutool.crypto.digest.DigestUtil.sha256Hex(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(command));
@@ -385,6 +398,13 @@ public class DccWorkflowSignoffAssignmentService {
 
     private String assignmentOpinion(DccSignoffAssignmentReqVO request) {
         return request.getReason() == null ? "" : request.getReason().trim();
+    }
+
+    private java.util.List<Long> selectedUsers(DccSignoffAssignmentReqVO request) {
+        var users=request.getAssigneeUserIds();
+        if(users==null || users.isEmpty() || users.stream().anyMatch(id->id==null || id<=0)
+                || users.stream().distinct().count()!=users.size()) denied();
+        return users.stream().sorted().toList();
     }
 
     private cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationStageContracts.Prepared prepareRelationStage(

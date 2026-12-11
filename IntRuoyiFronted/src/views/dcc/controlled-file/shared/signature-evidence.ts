@@ -15,8 +15,8 @@ export const DCC_SIGNATURE_TASK_ACTION_OPTIONS = [
 ] as const
 
 export const DCC_SIGNATURE_MEANING_OPTIONS = [
-  { label: '直属主管审核通过', value: 'SUPERVISOR_REVIEW_APPROVE' },
-  { label: '直属主管审核驳回', value: 'SUPERVISOR_REVIEW_REJECT' },
+  { label: '所属部门主管审核通过', value: 'SUPERVISOR_REVIEW_APPROVE' },
+  { label: '所属部门主管审核驳回', value: 'SUPERVISOR_REVIEW_REJECT' },
   { label: '会签指派', value: 'MATRIX_REVIEW_ASSIGN' },
   { label: '文控审核通过', value: 'DOC_CONTROL_REVIEW_APPROVE' },
   { label: '文控审核驳回', value: 'DOC_CONTROL_REVIEW_REJECT' },

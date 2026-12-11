@@ -1305,7 +1305,8 @@
     "20261209_dcc_registration_certificate_manager_batch_import_export.sql",
     "20261210_dcc_registration_certificate_ce_supporting_materials_restore.sql",
     "20261210_dcc_registration_certificate_threshold_notify_payload.sql",
-    "20261209_mes_pqc_review_group_lock_index.sql"
+    "20261209_mes_pqc_review_group_lock_index.sql",
+    "20261211_dcc_multiple_signoff_members.sql"
   ],
   "migrationScopes": [
     {

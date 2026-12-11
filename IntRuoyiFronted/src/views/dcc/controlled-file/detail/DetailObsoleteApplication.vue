@@ -6,7 +6,7 @@
       <p>{{ file.sourceOriginalFileName || file.fileName || file.title }} · 文件编号 {{ file.fileNumber }} · 版本 {{ file.versionNo }}</p>
       <DetailObsoleteImpact :file-id="String(file.id)" :project-name="file.projectName || file.projectCode || ''"
         :active="modelValue" />
-      <p>直属主管审核 → 部门负责人签名指派 → 实际会签人会签 → 批准，批准后作废并结束。</p>
+      <p>所属部门主管审核 → 部门负责人签名指派 → 实际会签人会签 → 批准，批准后作废并结束。</p>
       <p v-if="session.draft">草稿 {{ session.draft.instanceCode }} · 本次属性第 {{ session.draft.attributeRound }} 轮</p>
       <template v-if="session.sourceSelectionRequired">
         <p>存在多份已终止的作废申请，请明确选择本次重办来源。</p>
@@ -314,7 +314,7 @@ const submit = async () => {
     const attributeSummary = actual.libraryScope
       ? `${actual.libraryScope} 文件库：项目属性不适用`
       : `目标市场：${actual.targetMarkets.join('、')}${actual.otherMarket ? `（其他市场说明：${actual.otherMarket}）` : ''}；是否为注册人：${choice(actual.licenseHolder)}；是否为生产方：${choice(actual.actualManufacturer)}；文件转移：${choice(actual.documentTransfer)}${actual.transferTo ? `，转移至：${actual.transferTo}` : ''}`
-    await ElMessageBox.confirm(`确认提交作废申请：${props.file.fileNumber} / ${props.file.versionNo}；原因：${reason.value}；会签部门：${selectedDepartments.value.map(id => departments.value.find(row => String(row.id) === id)?.name || id).join('、')}；${attributeSummary}。请核对以上关联文件、引用及受影响项目，确认后提交。直属主管、会签及批准完成后作废。`,
+    await ElMessageBox.confirm(`确认提交作废申请：${props.file.fileNumber} / ${props.file.versionNo}；原因：${reason.value}；会签部门：${selectedDepartments.value.map(id => departments.value.find(row => String(row.id) === id)?.name || id).join('、')}；${attributeSummary}。请核对以上关联文件、引用及受影响项目，确认后提交。所属部门主管、会签及批准完成后作废。`,
       '确认提交作废申请', { type: 'warning' })
     if (key !== scopeKey() || original !== fingerprint()) throw new Error('申请内容已改变，请重新保存并确认')
     if (await perform('SUBMIT')) { emit('submitted'); emit('update:modelValue', false) }

@@ -64,7 +64,7 @@ class DccNativeUploadSupervisorWorkflowTest extends DccNewActionBaselinePreparat
     }
     void nativeLogin(Long actor){cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.setLoginUser(new cn.iocoder.yudao.framework.security.core.LoginUser().setId(actor).setTenantId(1L).setUserType(2),new org.springframework.mock.web.MockHttpServletRequest());}
     @Test void realPreviewSubmissionSupervisorAndLaterNativeStagesEachRequireIndependentHmac()throws Exception{
-        actualNativeSubmissionPorts();signedNativePorts();var p=nativePreview();p.setControlledFileId(20L);var preview=tx().execute(s->workflow.previewRoute(99L,p));tx().executeWithoutResult(s->workflow.submitWorkingIteration(99L,20L,nativeSubmitRequest(preview)));String bpm=files.selectById(20L).getProcessInstanceId();var supervisor=engine.getTaskService().createTaskQuery().processInstanceId(bpm).singleResult();nativeLogin(88L);var command=new DccControlledFileApproveTaskReqVO();command.setTaskId(supervisor.getId());command.setPassword("isolated-native-password");command.setReason("正式主管本轮独立签名通过");tx().executeWithoutResult(s->workflow.approveTask(88L,20L,command));assertEquals("PENDING_MATRIX_REVIEW",files.selectById(20L).getStatus());var review=engine.getTaskService().createTaskQuery().processInstanceId(bpm).includeTaskLocalVariables().singleResult();nativeLogin(99L);command.setTaskId(review.getId());command.setReason("实际会签本轮签名");assertThrows(RuntimeException.class,()->tx().execute(s->workflow.approveTask(99L,20L,command)));var assign=new DccSignoffAssignmentReqVO();assign.setTaskId(review.getId());assign.setAssigneeUserId(99L);assign.setPassword("isolated-native-password");assign.setReason("负责人本轮独立指派本人");tx().executeWithoutResult(s->signoff.assign(99L,20L,assign));tx().executeWithoutResult(s->workflow.approveTask(99L,20L,command));var approval=engine.getTaskService().createTaskQuery().processInstanceId(bpm).singleResult();command.setTaskId(approval.getId());command.setFileOwnerUserId(99L);command.setReason("批准独立签名并选择负责人");tx().executeWithoutResult(s->workflow.approveTask(99L,20L,command));assertEquals("PENDING_DOC_CONTROL_REVIEW",files.selectById(20L).getStatus());var signatures=sqlMapper(cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper.class).selectListByControlledFileId(20L);assertEquals(4,signatures.size());assertEquals(Set.of("SUPERVISOR_REVIEW_APPROVE","MATRIX_REVIEW_ASSIGN","MATRIX_REVIEW_APPROVE","MATRIX_APPROVAL_APPROVE"),signatures.stream().map(DccControlledFileSignatureDO::getMeaningCode).collect(java.util.stream.Collectors.toSet()));signatures.forEach(signature->assertEquals("VALID",nativeVerifier.verifySignatureEvidence(signature.getId()).getVerificationStatus()));assertEquals(88L,signatures.stream().filter(signature->"SUPERVISOR_REVIEW_APPROVE".equals(signature.getMeaningCode())).findFirst().orElseThrow().getActorId());assertEquals(99L,files.selectById(20L).getFileOwnerUserId());assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM dcc_relation_stage_snapshot WHERE process_instance_id=?",Integer.class,bpm));beforeDocumentApproval.run();var doc=engine.getTaskService().createTaskQuery().processInstanceId(bpm).singleResult();command.setTaskId(doc.getId());command.setFileOwnerUserId(null);command.setReason("Document control independent signature");tx().executeWithoutResult(s->workflow.approveTask(99L,20L,command));var completed=sqlMapper(cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper.class).selectListByControlledFileId(20L);assertEquals(5,completed.size());completed.forEach(signature->assertEquals("VALID",nativeVerifier.verifySignatureEvidence(signature.getId()).getVerificationStatus()));assertEquals(0,engine.getRuntimeService().createProcessInstanceQuery().count());var contract=contracts.resolveBoundExecution(files.selectById(20L));DccFrozenApprovalSignatures.requireComplete(files.selectById(20L),routeSnapshots.selectListByControlledFileId(20L),completed,sqlMapper(cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTaskAssigneeSnapshotMapper.class).selectListByControlledFileId(20L),contract);
+        actualNativeSubmissionPorts();signedNativePorts();var p=nativePreview();p.setControlledFileId(20L);var preview=tx().execute(s->workflow.previewRoute(99L,p));tx().executeWithoutResult(s->workflow.submitWorkingIteration(99L,20L,nativeSubmitRequest(preview)));String bpm=files.selectById(20L).getProcessInstanceId();var supervisor=engine.getTaskService().createTaskQuery().processInstanceId(bpm).singleResult();nativeLogin(88L);var command=new DccControlledFileApproveTaskReqVO();command.setTaskId(supervisor.getId());command.setPassword("isolated-native-password");command.setReason("正式主管本轮独立签名通过");tx().executeWithoutResult(s->workflow.approveTask(88L,20L,command));assertEquals("PENDING_MATRIX_REVIEW",files.selectById(20L).getStatus());var review=engine.getTaskService().createTaskQuery().processInstanceId(bpm).includeTaskLocalVariables().singleResult();nativeLogin(99L);command.setTaskId(review.getId());command.setReason("实际会签本轮签名");assertThrows(RuntimeException.class,()->tx().execute(s->workflow.approveTask(99L,20L,command)));var assign=new DccSignoffAssignmentReqVO();assign.setTaskId(review.getId());assign.setAssigneeUserIds(java.util.List.of(99L));assign.setPassword("isolated-native-password");assign.setReason("负责人本轮独立指派本人");tx().executeWithoutResult(s->signoff.assign(99L,20L,assign));tx().executeWithoutResult(s->workflow.approveTask(99L,20L,command));var approval=engine.getTaskService().createTaskQuery().processInstanceId(bpm).singleResult();command.setTaskId(approval.getId());command.setFileOwnerUserId(99L);command.setReason("批准独立签名并选择负责人");tx().executeWithoutResult(s->workflow.approveTask(99L,20L,command));assertEquals("PENDING_DOC_CONTROL_REVIEW",files.selectById(20L).getStatus());var signatures=sqlMapper(cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper.class).selectListByControlledFileId(20L);assertEquals(4,signatures.size());assertEquals(Set.of("SUPERVISOR_REVIEW_APPROVE","MATRIX_REVIEW_ASSIGN","MATRIX_REVIEW_APPROVE","MATRIX_APPROVAL_APPROVE"),signatures.stream().map(DccControlledFileSignatureDO::getMeaningCode).collect(java.util.stream.Collectors.toSet()));signatures.forEach(signature->assertEquals("VALID",nativeVerifier.verifySignatureEvidence(signature.getId()).getVerificationStatus()));assertEquals(88L,signatures.stream().filter(signature->"SUPERVISOR_REVIEW_APPROVE".equals(signature.getMeaningCode())).findFirst().orElseThrow().getActorId());assertEquals(99L,files.selectById(20L).getFileOwnerUserId());assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM dcc_relation_stage_snapshot WHERE process_instance_id=?",Integer.class,bpm));beforeDocumentApproval.run();var doc=engine.getTaskService().createTaskQuery().processInstanceId(bpm).singleResult();command.setTaskId(doc.getId());command.setFileOwnerUserId(null);command.setReason("Document control independent signature");tx().executeWithoutResult(s->workflow.approveTask(99L,20L,command));var completed=sqlMapper(cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper.class).selectListByControlledFileId(20L);assertEquals(5,completed.size());completed.forEach(signature->assertEquals("VALID",nativeVerifier.verifySignatureEvidence(signature.getId()).getVerificationStatus()));assertEquals(0,engine.getRuntimeService().createProcessInstanceQuery().count());var contract=contracts.resolveBoundExecution(files.selectById(20L));DccFrozenApprovalSignatures.requireComplete(files.selectById(20L),routeSnapshots.selectListByControlledFileId(20L),completed,sqlMapper(cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTaskAssigneeSnapshotMapper.class).selectListByControlledFileId(20L),contract);
     }
     DccControlledFileSubmitIterationReqVO nativeSubmitRequest(DccControlledFileRouteReadinessRespVO preview){var request=new DccControlledFileSubmitIterationReqVO();request.setIdempotencyKey("IC31-INITIAL-SUBMIT");request.setRevisionChangeType("INITIAL");request.setNeedTraining(false);request.setEffectiveMode("PRESET_DATE");request.setEffectiveDate(java.time.LocalDate.of(2099,12,20));request.setSelectedSignoffDepartmentIds(List.of(51L));request.setSelectedDistributionDepartmentIds(List.of());request.setProjectAttributes(actual);request.setExecutionContract(DccApplicationExecutionContractService.PUBLIC);request.setExpectedProcessDefinitionId(publicId);request.setExpectedDefinitionDigest(files.selectById(20L).getPreparedDefinitionDigest());request.setApplicationContextKey("ordinary-native-20");request.setExpectedApprovalRouteId(preview.getRouteId());request.setExpectedApprovalRouteVersionNo(preview.getRouteVersionNo());request.setExpectedApprovalMatrixDigest(preview.getMatrixDigest());request.setApprovalMatrixBaselineToken(preview.getApprovalMatrixBaselineToken());request.setExpectedSupervisorSourceDigest(preview.getSupervisorSourceDigest());request.setSupervisorSourceToken(preview.getSupervisorSourceToken());return request;}
     @Test void ordinaryWorkingSubmissionFreezesRealSupervisorProofStartsExactBpmAndReplayIgnoresTodaySource()throws Exception{
@@ -117,5 +117,83 @@ class DccNativeUploadSupervisorWorkflowTest extends DccNewActionBaselinePreparat
     }
     @Test void rejectedNativeSourcePreviewRetainsOldMatrixAndCreatesNewSupervisorExpectation()throws Exception{
         actualNativeSubmissionPorts();var p=nativePreview();p.setControlledFileId(20L);var preview=tx().execute(s->workflow.previewRoute(99L,p));tx().executeWithoutResult(s->workflow.submitWorkingIteration(99L,20L,nativeSubmitRequest(preview)));var old=files.selectById(20L);engine.getRuntimeService().deleteProcessInstance(old.getProcessInstanceId(),"task-owned formal rejected source");jdbc.update("UPDATE dcc_controlled_file SET status='REJECTED' WHERE id=20");var snapshotsBefore=routeSnapshots.selectListByControlledFileId(20L);var target=new DccControlledFileDO();org.springframework.beans.BeanUtils.copyProperties(files.selectById(20L),target);target.setId(21L);target.setVersionNo("A/2");target.setStatus("WORKING");target.setProcessInstanceId(null);target.setReworkPredecessorControlledFileId(20L);target.setSubmitIdempotencyKey(null);target.setSubmitPayloadHash(null);target.setSubmittedTime(null);files.insert(target);tx().executeWithoutResult(s->{int number=rounds.reserveDraft(5L,"UPLOAD",21L);attributes.beginDraft(99L,5L,"UPLOAD",21L,number);});currentMatrix(2);jdbc.update("UPDATE dcc_category_approval_route_node SET candidate_source_type='USER',candidate_source_ids='99',subject_type='USER' WHERE route_id=32 AND stage_type='DOC_CONTROL'");doReturn(new DccDirectSupervisorSource.Evidence(1L,99L,89L,"ISOLATED_FORMAL_ORGANIZATION","native-actor-99","v2")).when(organization).require(any());p.setControlledFileId(21L);p.setApplicationContextKey("native-new-round-21");var result=tx().execute(s->workflow.previewRoute(99L,p));assertTrue(result.getReady());assertEquals(31L,result.getMatrixBefore().getRouteId());assertEquals(31L,result.getMatrixAfter().getRouteId());assertFalse(result.getMatrixChangeRequired());assertEquals(List.of(89L),result.getNodes().get(0).getResolvedUserIds());assertNotEquals(preview.getSupervisorSourceDigest(),result.getSupervisorSourceDigest());assertEquals(snapshotsBefore,routeSnapshots.selectListByControlledFileId(20L));
+    }
+
+    private org.flowable.task.api.Task prepareMultipleSignoff() throws Exception {
+        actualNativeSubmissionPorts(); signedNativePorts();
+        var users=(cn.iocoder.yudao.module.system.api.user.AdminUserApi)ReflectionTestUtils.getField(workflow,"adminUserApi");
+        when(users.getUser(anyLong())).thenAnswer(c->new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO()
+                .setId(c.getArgument(0)).setTenantId(1L).setDeptId(51L).setStatus(0).setPostIds(Set.of(10L))
+                .setUsername("signer-"+c.getArgument(0)).setNickname("Signer "+c.getArgument(0)));
+        var expander=new DccSignoffTaskExpander();
+        wire(expander,"runtimeService",engine.getRuntimeService(),"taskService",engine.getTaskService());
+        wire(signoff,"taskExpander",expander);
+        wire(signoff,"remediationService",mock(cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationRemediationService.class));
+        var p=nativePreview();p.setControlledFileId(20L);
+        var preview=tx().execute(s->workflow.previewRoute(99L,p));
+        var submission=nativeSubmitRequest(preview);
+        var rows=mock(cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileAttachmentMapper.class);
+        when(rows.selectListByControlledFileId(anyLong())).thenReturn(List.of());
+        var attachments=new DccControlledFileAttachmentServiceImpl();
+        wire(attachments,"attachmentMapper",rows,"controlledFileMapper",files,"users",users,
+                "permissionSupport",permissions,"projectAccessService",access,
+                "assignmentScopeService",ReflectionTestUtils.getField(workflow,"assignmentScopeService"));
+        wire(workflow,"attachmentService",attachments);
+        var manifest=tx().execute(s0->attachments.readOrdinaryAttachmentManifest(99L,20L));
+        submission.setExpectedOrdinaryAttachmentIds(manifest.attachmentIds());
+        submission.setExpectedOrdinaryAttachmentManifestHash(manifest.payloadHash());
+        tx().executeWithoutResult(s->workflow.submitWorkingIteration(99L,20L,submission));
+        var supervisor=engine.getTaskService().createTaskQuery().processInstanceId(files.selectById(20L).getProcessInstanceId()).singleResult();
+        approveMultipleSignoffTask(88L,supervisor.getId(),null);
+        return engine.getTaskService().createTaskQuery().processInstanceId(files.selectById(20L).getProcessInstanceId()).includeTaskLocalVariables().singleResult();
+    }
+    private void approveMultipleSignoffTask(long actor,String taskId,Long owner) {
+        nativeLogin(actor);var request=new DccControlledFileApproveTaskReqVO();request.setTaskId(taskId);
+        request.setPassword("isolated-native-password");request.setReason("Independent signed decision");request.setFileOwnerUserId(owner);
+        tx().executeWithoutResult(s->workflow.approveTask(actor,20L,request));
+    }
+    private DccSignoffAssignmentReqVO multipleSignoffRequest(String taskId) {
+        var request=new DccSignoffAssignmentReqVO();request.setTaskId(taskId);request.setAssigneeUserIds(List.of(101L,99L,100L));
+        request.setPassword("isolated-native-password");request.setReason("Self and two colleagues");return request;
+    }
+    @Test void multipleSelectedPeopleSignIndependentlyBeforeApprovalAndDocumentControl() throws Exception {
+        var original=prepareMultipleSignoff();nativeLogin(99L);
+        tx().executeWithoutResult(s->signoff.assign(99L,20L,multipleSignoffRequest(original.getId())));
+        var snapshots=sqlMapper(cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileTaskAssigneeSnapshotMapper.class);
+        var members=DccSignoffMembers.read(snapshots.selectListByControlledFileId(20L).stream()
+                .filter(row->"MATRIX_REVIEW".equals(row.getStageCode())).findFirst().orElseThrow());
+        assertEquals(List.of(99L,100L,101L),members.stream().map(DccSignoffMembers.Member::userId).toList());
+        assertThrows(RuntimeException.class,()->approveMultipleSignoffTask(100L,original.getId(),null));
+        approveMultipleSignoffTask(100L,members.get(1).taskId(),null);
+        approveMultipleSignoffTask(99L,members.get(0).taskId(),null);
+        assertEquals("PENDING_MATRIX_REVIEW",files.selectById(20L).getStatus());
+        assertEquals(0,engine.getTaskService().createTaskQuery().taskDefinitionKey("MATRIX_APPROVAL").count());
+        approveMultipleSignoffTask(101L,members.get(2).taskId(),null);
+        var approval=engine.getTaskService().createTaskQuery().singleResult();assertEquals("MATRIX_APPROVAL",approval.getTaskDefinitionKey());
+        approveMultipleSignoffTask(99L,approval.getId(),null);
+        var doc=engine.getTaskService().createTaskQuery().singleResult();assertEquals("DOC_CONTROL_REVIEW",doc.getTaskDefinitionKey());
+        approveMultipleSignoffTask(99L,doc.getId(),null);
+        var signed=sqlMapper(cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSignatureMapper.class).selectListByControlledFileId(20L);
+        assertEquals(7,signed.size());
+        signed.forEach(row->assertEquals("VALID",nativeVerifier.verifySignatureEvidence(row.getId()).getVerificationStatus()));
+        DccFrozenApprovalSignatures.requireComplete(files.selectById(20L),routeSnapshots.selectListByControlledFileId(20L),
+                signed,snapshots.selectListByControlledFileId(20L),contracts.resolveBoundExecution(files.selectById(20L)));
+        assertEquals(0,engine.getRuntimeService().createProcessInstanceQuery().count());
+    }
+    @Test void failedMultipleTaskExpansionRollsBackTasksSignaturesAndDepartmentAssignment() throws Exception {
+        var original=prepareMultipleSignoff();nativeLogin(99L);
+        var actual=(DccSignoffTaskExpander)ReflectionTestUtils.getField(signoff,"taskExpander");
+        var failing=spy(actual);
+        doAnswer(c->{c.callRealMethod();throw new IllegalStateException("Late expansion failure");})
+                .when(failing).expand(any(),anyString(),anyList());
+        wire(signoff,"taskExpander",failing);
+        assertThrows(IllegalStateException.class,()->tx().executeWithoutResult(s->signoff.assign(99L,20L,multipleSignoffRequest(original.getId()))));
+        assertEquals(1,engine.getTaskService().createTaskQuery().taskDefinitionKey("MATRIX_REVIEW").count());
+        assertEquals("99",engine.getTaskService().createTaskQuery().taskId(original.getId()).singleResult().getAssignee());
+        assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_signature WHERE controlled_file_id=20",Integer.class));
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM dcc_controlled_file_task_assignee_snapshot WHERE controlled_file_id=20 AND assignment_signature_id IS NOT NULL",Integer.class));
+        wire(signoff,"taskExpander",actual);
+        tx().executeWithoutResult(s->signoff.assign(99L,20L,multipleSignoffRequest(original.getId())));
+        assertEquals(3,engine.getTaskService().createTaskQuery().taskDefinitionKey("MATRIX_REVIEW").count());
     }
 }

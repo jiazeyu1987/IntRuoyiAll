@@ -84,7 +84,7 @@ class DccWorkflowObsoleteRoundSignatureTest {
         when(runtime.getVariables("obsolete-round-2")).thenReturn(Map.of("systemCode", "DCC", "objectType",
                 "CONTROLLED_FILE", "actionCode", "OBSOLETE", "objectId", "10"));
         var directory = mock(AdminUserApi.class);
-        when(directory.getUser(99L)).thenReturn(new AdminUserRespDTO().setId(99L).setTenantId(1L).setDeptId(51L).setStatus(0).setPostIds(Set.of(1L)));
+        when(directory.getUser(99L)).thenReturn(new AdminUserRespDTO().setId(99L).setNickname("Leader").setTenantId(1L).setDeptId(51L).setStatus(0).setPostIds(Set.of(1L)));
         wire(assignment, "fileMapper", files, "masterMapper", masters, "snapshotMapper", assignments,
                 "bpmTaskService", bpm, "runtimeService", runtime, "taskService", mock(TaskService.class),
                 "adminUserApi", directory, "readinessService", mock(DccControlledFileRouteReadinessService.class),
@@ -125,6 +125,7 @@ class DccWorkflowObsoleteRoundSignatureTest {
         var images = mock(DccElectronicSignatureImageService.class);
         when(images.requireActiveSnapshot(99L)).thenReturn(DccElectronicSignatureImageSnapshot.builder().imageId(1L).versionNo(1)
                 .fileId(101L).sha256("image-hash").contentType("image/png").fileSize(10L).imageStatus("ACTIVE").verifiedStatus("VALID").build());
+        when(images.requireSigningSnapshot(99L)).thenAnswer(c -> images.requireActiveSnapshot(99L));
         var unified = mock(ElectronicSignatureService.class);
         when(unified.sign(any(ElectronicSignatureCommand.class))).thenReturn(new ElectronicSignatureResult(1L, "VALID",
                 LocalDateTime.now(), "test-clock", "test-version", "content-hash", "unified-hash", "SHA-256", "test-key"));
@@ -147,7 +148,7 @@ class DccWorkflowObsoleteRoundSignatureTest {
         wire(bindings,"bindingMapper",copyBindings,"signatureMapper",signatures,"fileService",storage);
         wire(assignment,"signatureBindingService",bindings);
         var request = new DccSignoffAssignmentReqVO(); request.setTaskId("obsolete-task-51");
-        request.setAssigneeUserId(99L); request.setPassword("test-credential"); request.setReason("指派本人");
+        request.setAssigneeUserIds(java.util.List.of(99L)); request.setPassword("test-credential"); request.setReason("指派本人");
         TenantContextHolder.setTenantId(1L);
         try {
             assignment.assign(99L, 10L, request);

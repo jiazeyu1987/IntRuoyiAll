@@ -2,7 +2,7 @@
   <div ref="spacer" :style="{ height: `${height}px` }" aria-hidden="true"></div>
   <div ref="bar" class="supervisor-review-actions" :style="{ left: `${left}px`, width: `${width}px` }" data-testid="dcc-supervisor-review-actions" role="region" :aria-label="`${taskName || '审核'}操作`">
     <div class="supervisor-review-actions__task">
-      <strong>当前任务：{{ taskName || '直属主管审核' }}</strong>
+      <strong>当前任务：{{ taskName || '所属部门主管审核' }}</strong>
       <div v-if="blockedReason || loading || error || blockerText" role="status" aria-live="polite">{{ blockedReason || (loading ? '正在校验审核条件' : error || blockerText) }}</div>
       <el-button v-if="!blockedReason && !loading && (error || !readiness?.ready)" link type="primary" :disabled="submitting" @click="loadReadiness">处理后重新校验</el-button>
     </div>

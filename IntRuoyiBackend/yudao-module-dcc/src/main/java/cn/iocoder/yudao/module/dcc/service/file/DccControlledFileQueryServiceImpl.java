@@ -6142,7 +6142,9 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         respVO.setDepartmentName(StrUtil.blankToDefault(snapshot.getDepartmentName(),
                 "部门#" + snapshot.getDepartmentId()));
         respVO.setAssigneeUserId(snapshot.getAssigneeUserId());
-        respVO.setAssigneeName(snapshot.getAssigneeName());
+        respVO.setAssigneeName(snapshot.getAssignmentSignatureId()==null ? snapshot.getAssigneeName()
+                : DccSignoffMembers.read(snapshot).stream().map(DccSignoffMembers.Member::name)
+                    .collect(java.util.stream.Collectors.joining("、")));
         respVO.setLeaderConfigDigest(snapshot.getLeaderConfigDigest());
         respVO.setObligationId(snapshot.getObligationId());
         respVO.setBpmTaskId(snapshot.getBpmTaskId());

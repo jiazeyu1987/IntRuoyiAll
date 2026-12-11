@@ -43,8 +43,10 @@ public final class DccApplicationNodeRecordProjection {
                         || a.getAssigneeUserId()==null)
                     throw new IllegalStateException("前序指派快照与签名、实际任务或轮次不一致");
                 // The explicit signature/task/round binding identifies the assignment; its time is a separate recorded fact.
-                target=new DccApplicationNodeRecord.AssignmentTarget(a.getAssigneeUserId(),a.getAssigneeName(),a.getDepartmentName());
-                fields.add(new DccApplicationNodeRecord.ConfirmedField("signoffAssignee","指派会签人",a.getAssigneeName()));
+                var members=DccSignoffMembers.read(a);
+                if(members.size()==1) target=new DccApplicationNodeRecord.AssignmentTarget(a.getAssigneeUserId(),a.getAssigneeName(),a.getDepartmentName());
+                fields.add(new DccApplicationNodeRecord.ConfirmedField("signoffAssignee","指派会签人",
+                        members.stream().map(DccSignoffMembers.Member::name).collect(java.util.stream.Collectors.joining("、"))));
                 fields.add(new DccApplicationNodeRecord.ConfirmedField("obligationDepartment","会签义务部门",a.getDepartmentName()));
             }
             if(Objects.equals(file.getFileOwnerSignatureId(),signed.getId()) && round.equals(file.getFileOwnerProcessInstanceId())) {

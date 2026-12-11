@@ -3956,6 +3956,14 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         if (StrUtil.isBlank(obligationId)) {
             return;
         }
+        if(stageCode == DccControlledFileStageCodeEnum.MATRIX_REVIEW) {
+            var assigned=signoffAssignmentService.obligation(controlledFileId,task);
+            if(assigned.getSignoffMembersJson()!=null) {
+                if(!DccSignoffMembers.matchesTask(assigned,task.getId(),task.getExecutionId()))
+                    throw exception(CONTROLLED_FILE_ROUTE_RUNTIME_MISMATCH);
+                return;
+            }
+        }
         int updatedRows = taskAssigneeSnapshotMapper.bindBpmTaskByObligationId(controlledFileId,
                 stageCode.getCode(), obligationId, task.getId(), task.getExecutionId());
         if (updatedRows != 1) {
