@@ -96,7 +96,11 @@ class EdhrVoidWorkbenchProjectionTest {
         when(functions.stream()).thenReturn(java.util.stream.Stream.empty());
         var config=mock(org.flowable.spring.SpringProcessEngineConfiguration.class);
         new cn.iocoder.yudao.module.bpm.framework.flowable.config.BpmFlowableConfiguration()
-            .bpmProcessEngineConfigurationConfigurer(listeners,functions,mock(cn.iocoder.yudao.module.bpm.framework.flowable.core.behavior.BpmActivityBehaviorFactory.class)).configure(config);
+            .bpmProcessEngineConfigurationConfigurer(listeners,functions,
+                mock(cn.iocoder.yudao.module.bpm.framework.flowable.core.behavior.BpmActivityBehaviorFactory.class),
+                new org.springframework.mock.env.MockEnvironment(),
+                new org.springframework.beans.factory.support.StaticListableBeanFactory().getBeanProvider(
+                    cn.iocoder.yudao.module.bpm.framework.flowable.config.ReleaseFlowableWriter.class)).configure(config);
         verify(config).setEventListeners(List.of(listener));
         assertTrue(ProjectionEdhrVoidEngineListener.class.isAnnotationPresent(org.springframework.stereotype.Component.class));
     }

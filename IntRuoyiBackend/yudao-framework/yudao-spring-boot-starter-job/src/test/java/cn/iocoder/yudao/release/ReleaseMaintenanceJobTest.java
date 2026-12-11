@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.release;
 import cn.iocoder.yudao.framework.quartz.config.YudaoQuartzAutoConfiguration;
+import cn.iocoder.yudao.framework.quartz.config.ReleaseScheduledProcessor;
 import cn.iocoder.yudao.framework.quartz.core.scheduler.SchedulerManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -21,7 +22,8 @@ class ReleaseMaintenanceJobTest {
     @Test void maintenanceCreatesManagerButRegistersNoScheduledTasksAndDoesNotStartQuartz() {
         runner.withPropertyValues("intruoyi.release.maintenance=true").run(context -> {
             assertThat(context).hasSingleBean(SchedulerManager.class);
-            assertThat(context).doesNotHaveBean(ScheduledAnnotationBeanPostProcessor.class);
+            assertThat(context).hasSingleBean(ReleaseScheduledProcessor.class);
+            assertThat(context.getBean(ReleaseScheduledProcessor.class).getScheduledTasks()).isEmpty();
             assertThat(context.getBean(Scheduler.class).isStarted()).isFalse();
         });
     }
@@ -51,10 +53,40 @@ class ReleaseMaintenanceJobTest {
                 assertThat(context).hasSingleBean(org.jeecg.modules.jmreport.automate.conf.a.class);
                 assertThat(context).hasSingleBean(IndependentlyEnabledScheduling.class);
                 assertThat(context).hasSingleBean(ScheduledProbe.class);
-                assertThat(context).doesNotHaveBean(ScheduledAnnotationBeanPostProcessor.class);
+                assertThat(context).hasSingleBean(ReleaseScheduledProcessor.class);
+                assertThat(context.getBean(ReleaseScheduledProcessor.class).getScheduledTasks()).isEmpty();
                 assertThat(context.getBean(Scheduler.class).isStarted()).isFalse();
                 assertThat(context.getBean(Scheduler.class).isInStandbyMode()).isTrue();
             });
+    }
+
+    @Test void activationRegistersExistingMethodsOnceWithoutCreatingAnotherContext() {
+        runner.withPropertyValues("intruoyi.release.maintenance=true").run(context -> {
+            ReleaseScheduledProcessor processor = context.getBean(ReleaseScheduledProcessor.class);
+            Object original = context.getBean(ScheduledProbe.class);
+            assertThat(processor.getScheduledTasks()).isEmpty();
+            processor.start();
+            processor.start();
+            assertThat(processor.getScheduledTasks()).hasSize(1);
+            assertThat(context.getBean(ScheduledProbe.class)).isSameAs(original);
+            processor.stop();
+            assertThat(processor.isRunning()).isFalse();
+            org.assertj.core.api.Assertions.assertThatThrownBy(processor::start).hasMessageContaining("new process");
+        });
+    }
+
+    static class ExecutingProbe {
+        final java.util.concurrent.CountDownLatch ticked = new java.util.concurrent.CountDownLatch(1);
+        @Scheduled(fixedDelay = 20) public void tick() { ticked.countDown(); }
+    }
+
+    @Test void scheduledMethodDoesNotExecuteUntilActivation() {
+        runner.withBean(ExecutingProbe.class).withPropertyValues("intruoyi.release.maintenance=true").run(context -> {
+            ExecutingProbe probe = context.getBean(ExecutingProbe.class);
+            assertThat(probe.ticked.await(150, java.util.concurrent.TimeUnit.MILLISECONDS)).isFalse();
+            context.getBean(ReleaseScheduledProcessor.class).start();
+            assertThat(probe.ticked.await(3, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        });
     }
 
     @ParameterizedTest
