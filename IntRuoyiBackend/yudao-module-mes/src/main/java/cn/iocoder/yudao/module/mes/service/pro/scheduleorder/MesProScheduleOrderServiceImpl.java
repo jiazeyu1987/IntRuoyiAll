@@ -1977,6 +1977,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         if (Boolean.TRUE.equals(reqVO.getNightShiftEnabled())) {
             routeScheduleConfigService.validateNightShiftResources(
                     reqVO.getRouteProcessId(), routeConfig.getCapacityMode());
+            // 实际路线工序窗口读取在制快照的班次小时，不能只验证工作站当前配置。
+            targetProcesses.forEach(process -> normalizePositiveShiftHours(process.getShiftHours()));
         }
         updateRouteProcessWipConfig(reqVO, routeConfig, calendarRuleId);
         LocalDateTime plannedStartTime = reqVO.getPlannedStartDate() == null
@@ -1984,7 +1986,9 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
         for (MesProScheduleOrderProcessDO process : targetProcesses) {
             BigDecimal preservedHourlyCapacityOverride = requestedHourlyCapacityOverride != null
                     ? requestedHourlyCapacityOverride
-                    : resolveExistingWorkbenchHourlyCapacityOverride(process);
+                    // 仅切换夜班/开排日期时，无限产能继续使用公式，不能把快照每班产能推成手工覆盖。
+                    : (MesProScheduleCapacityModeEnum.INFINITE_FORMULA.getMode().equals(routeConfig.getCapacityMode())
+                    ? null : resolveExistingWorkbenchHourlyCapacityOverride(process));
             BigDecimal preservedShiftHours = normalizeQuantity(process.getShiftHours());
             applyCurrentRouteScheduleConfig(process, routeConfig);
             MesProScheduleOrderProcessDO updateObj = new MesProScheduleOrderProcessDO();

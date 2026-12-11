@@ -1,0 +1,42 @@
+.table-touch-column-resize-header {
+  position: relative;
+}
+
+.table-touch-column-resize {
+  display: none;
+}
+
+@media (any-pointer: coarse) {
+  .table-touch-column-resize {
+    display: block;
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 20px;
+    z-index: 2;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .table-touch-column-resize::after {
+    content: '';
+    position: absolute;
+    right: 1px;
+    top: calc(50% - 8px);
+    height: 16px;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--el-border-color-darker);
+  }
+}
+
+.table-touch-column-resize-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  z-index: 4;
+  pointer-events: none;
+  background: var(--el-color-primary);
+}

@@ -111,12 +111,16 @@ public class PermissionCommandProtocol {
     }
 
     public void finish(Command command, Map<String, Object> before, Map<String, Object> after) {
+        long started = System.nanoTime();
         Map<String, Object> beforeState = new TreeMap<>(before), afterState = new TreeMap<>(after);
         if (command.tenantAdministration()) {
             beforeState.put("targetTenantId", command.tenantId().toString());
             afterState.put("targetTenantId", command.tenantId().toString());
         }
         TenantUtils.execute(command.receipt().getTenantId(), () -> finishInternal(command, beforeState, afterState));
+        if ("system.permission.role-menu.assign".equals(command.receipt().getOperationId()))
+            RoleMenuTiming.mark("audit-and-receipt", started, command.tenantId(),
+                    Long.valueOf(command.receipt().getSubjectId().substring(command.receipt().getSubjectId().indexOf(':') + 1)), command.key());
     }
 
     private void finishInternal(Command command, Map<String, Object> before, Map<String, Object> after) {
@@ -180,9 +184,14 @@ public class PermissionCommandProtocol {
             log.setUserIp(ServletUtils.getClientIP(request));
             log.setUserAgent(ServletUtils.getUserAgent(request));
         }
+        long insertStarted = System.nanoTime();
         require(operateLogs.insert(log) == 1 && log.getId() != null, "operate-log-insert-failed");
+        if ("system.permission.role-menu.assign".equals(operation))
+            insertStarted = RoleMenuTiming.mark("audit-insert", insertStarted, command.tenantId(), subjectId, command.key());
         receipt.setOperateLogId(log.getId());
         require(receipts.insert(receipt) == 1, "receipt-insert-failed");
+        if ("system.permission.role-menu.assign".equals(operation))
+            RoleMenuTiming.mark("receipt-insert", insertStarted, command.tenantId(), subjectId, command.key());
     }
 
     private static void validateReplay(PermissionCommandReceiptDO saved, PermissionCommandReceiptDO expected) {

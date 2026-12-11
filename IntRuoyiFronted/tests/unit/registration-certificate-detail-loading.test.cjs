@@ -5,6 +5,8 @@ const ts = require('typescript')
 const vue = require('vue')
 const { parse, compileScript, compileTemplate } = require('vue/compiler-sfc')
 const transpile = source => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+const factsModule = {}; new Function('exports', transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/facts.ts', 'utf8')))(factsModule)
+const stateModule = {}; new Function('exports', transpile(fs.readFileSync('src/views/dcc/registration-certificate/shared/state.ts', 'utf8')))(stateModule)
 const drain = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); await vue.nextTick() }
 function mount(api, initialId, access={roles:['dcc_registration_certificate_approver'],allowed:true}) {
   const route = vue.reactive({ params: { id: initialId }, query: {} })
@@ -18,12 +20,12 @@ function mount(api, initialId, access={roles:['dcc_registration_certificate_appr
     if (id === 'vue') return vue
     if (id === '@/store/modules/user') return {useUserStore:()=>({getRoles:access.roles})}
     if (id === '@/utils/permission') return {checkPermi:()=>access.allowed}
-    if (id.endsWith('/state')) return {resolveRegistrationCertificateUserMessage:(error,fallback)=>error?.message || fallback}
+    if (id.endsWith('/state')) return {...stateModule,resolveRegistrationCertificateUserMessage:(error,fallback)=>error?.message || fallback}
     if (id === 'vue-router') return { useRoute: () => route }
     if (id === '@/utils/routeQueryId') return routeUtils
     if (id === '@/api/dcc/registrationCertificate') return { getRegistrationCertificateHistory: async () => [], getRegistrationCertificateFileDownloadGrantStatuses: async () => [], ...api }
     if (id.endsWith('.vue')) return { default: {} }
-    if (id.endsWith('/facts')) return { parseFacts: JSON.parse }
+    if (id.endsWith('/facts')) return factsModule
     return {}
   }, () => ({ error() {}, success() {} }), { innerWidth: 1280, addEventListener() {}, removeEventListener() {} })
   exports.default.render = () => vue.h('section')
@@ -32,7 +34,7 @@ function mount(api, initialId, access={roles:['dcc_registration_certificate_appr
   return { route, state: host.$.setupState, instance: host.$, app }
 }
 test('detail loads when navigation supplies the certificate after mount and when cached page is activated', async () => {
-  const calls = [], c = mount({ getRegistrationCertificateDetail: async (id, version) => { calls.push([id, version]); return { certificateId: id, versionId: version || '24' } } })
+  const calls = [], c = mount({ getRegistrationCertificateDetail: async (id, version) => { calls.push([id, version]); return { factsJson:JSON.stringify({certificateType:'DOMESTIC',ownProduct:true}),certificateId: id, versionId: version || '24' } } })
   try {
     await drain(); assert.equal(calls.length, 0)
     c.route.params.id = '23'; await drain()
@@ -48,13 +50,13 @@ test('switching certificate clears content and ignores a late response from the 
   try {
     await drain(); c.route.params.id = '23'; await drain()
     assert.equal(c.state.detail, undefined); assert.equal(c.state.loading, true)
-    pending[1].resolve({ certificateId: '23', versionId: '24' }); await drain()
-    pending[0].resolve({ certificateId: '19', versionId: '20' }); await drain()
+    pending[1].resolve({ factsJson:JSON.stringify({certificateType:'DOMESTIC',ownProduct:true}),certificateId: '23', versionId: '24' }); await drain()
+    pending[0].resolve({ factsJson:JSON.stringify({certificateType:'DOMESTIC',ownProduct:true}),certificateId: '19', versionId: '20' }); await drain()
     assert.equal(c.state.detail.certificateId, '23'); assert.equal(c.state.loading, false)
   } finally { c.app.unmount() }
 })
 test('query denial displays its actual error and clears the preceding certificate', async () => {
-  const c = mount({ getRegistrationCertificateDetail: async id => { if (id === '23') throw Error('无权查看注册证'); return { certificateId: id, versionId: '20' } } }, '19')
+  const c = mount({ getRegistrationCertificateDetail: async id => { if (id === '23') throw Error('无权查看注册证'); return { factsJson:JSON.stringify({certificateType:'DOMESTIC',ownProduct:true}),certificateId: id, versionId: '20' } } }, '19')
   try {
     await drain(); assert.equal(c.state.detail.certificateId, '19')
     c.route.params.id = '23'; await drain()
@@ -62,7 +64,7 @@ test('query denial displays its actual error and clears the preceding certificat
   } finally { c.app.unmount() }
 })
 test('returning from approval context on the same detail route loads the formal certificate', async () => {
-  const calls = [], c = mount({ getRegistrationCertificateDetail: async id => { calls.push(id); return { certificateId: id, versionId: '24' } } }, '23')
+  const calls = [], c = mount({ getRegistrationCertificateDetail: async id => { calls.push(id); return { factsJson:JSON.stringify({certificateType:'DOMESTIC',ownProduct:true}),certificateId: id, versionId: '24' } } }, '23')
   try {
     await drain(); c.route.query.requestId = '41'; c.route.query.processInstanceId = 'approval-process'; await drain()
     assert.equal(c.state.detail, undefined)
@@ -79,25 +81,73 @@ test('empty detail response is an explicit query error rather than a silent empt
 
 test('all evidence files share the manager authorization status', async () => {
   const requests = []
-  const c = mount({getRegistrationCertificateDetail: async id => ({certificateId:id,versionId:'20'}), getRegistrationCertificateFileDownloadGrantStatuses: async ids => {requests.push(ids);return [{businessFileId:11,canDownload:false,pendingRequestId:603},{businessFileId:12,canDownload:true}]}}, '19')
+  const c = mount({getRegistrationCertificateDetail: async id => ({factsJson:JSON.stringify({certificateType:'DOMESTIC',ownProduct:true}),certificateId:id,versionId:'20'}), getRegistrationCertificateFileDownloadGrantStatuses: async ids => {requests.push(ids);return [{businessFileId:11,canDownload:false,pendingRequestId:603},{businessFileId:12,canDownload:true}]}}, '19')
   try {await drain();await c.state.handleEvidenceFilesLoaded([11,12]);await drain();
     assert.deepEqual(requests.at(-1),[11,12]);assert.equal(c.state.downloadAuthorizedFileIds.has('11'),false);assert.equal(c.state.downloadAuthorizedFileIds.has('12'),true)
   } finally {c.app.unmount()}
 })
 
 test('ordinary employee reads per-file authorization and exposes only approved files', async () => {
- const c=mount({getRegistrationCertificateDetail:async id=>({certificateId:id,versionId:'20'}),getRegistrationCertificateFileDownloadGrantStatuses:async()=>[{businessFileId:12,canDownload:true},{businessFileId:13,canDownload:false}]},'19',{roles:['dcc_registration_certificate_visitor'],allowed:true})
+ const c=mount({getRegistrationCertificateDetail:async id=>({factsJson:JSON.stringify({certificateType:'DOMESTIC',ownProduct:true}),certificateId:id,versionId:'20'}),getRegistrationCertificateFileDownloadGrantStatuses:async()=>[{businessFileId:12,canDownload:true},{businessFileId:13,canDownload:false}]},'19',{roles:['dcc_registration_certificate_visitor'],allowed:true})
  try {await drain();await c.state.handleEvidenceFilesLoaded([12,13]);await drain();assert.equal(c.state.canDirectDownload(12),true);assert.equal(c.state.canDirectDownload(13),false);assert.equal(c.state.canRequestFileDownload,true)} finally {c.app.unmount()}
 })
 
 test('manager role without permission cannot download',async()=>{
  let downloads=0
- const c=mount({getRegistrationCertificateDetail:async id=>({certificateId:id,versionId:'20'}),downloadRegistrationCertificateFile:async()=>downloads++},'19',{roles:['dcc_registration_certificate_approver'],allowed:false})
+ const c=mount({getRegistrationCertificateDetail:async id=>({factsJson:JSON.stringify({certificateType:'DOMESTIC',ownProduct:true}),certificateId:id,versionId:'20'}),downloadRegistrationCertificateFile:async()=>downloads++},'19',{roles:['dcc_registration_certificate_approver'],allowed:false})
  try{await drain();await c.state.downloadAttachment(12);assert.equal(downloads,0);assert.equal(c.state.canDirectDownload(12),false)}finally{c.app.unmount()}
 })
 
 test('consumed or revoked file authorization removes the download action after refresh', async () => {
  let allowed=true
- const c=mount({getRegistrationCertificateDetail:async id=>({certificateId:id,versionId:'20'}),getRegistrationCertificateFileDownloadGrantStatuses:async()=>[{businessFileId:12,canDownload:allowed}]},'19',{roles:['dcc_registration_certificate_visitor'],allowed:true})
+ const c=mount({getRegistrationCertificateDetail:async id=>({factsJson:JSON.stringify({certificateType:'DOMESTIC',ownProduct:true}),certificateId:id,versionId:'20'}),getRegistrationCertificateFileDownloadGrantStatuses:async()=>[{businessFileId:12,canDownload:allowed}]},'19',{roles:['dcc_registration_certificate_visitor'],allowed:true})
  try {await drain();await c.state.handleEvidenceFilesLoaded([12]);await drain();assert.equal(c.state.canDirectDownload(12),true);allowed=false;await c.state.handleEvidenceFilesLoaded([12]);await drain();assert.equal(c.state.canDirectDownload(12),false);assert.equal(c.state.canRequestFileDownload,true)} finally {c.app.unmount()}
+})
+
+test('detail tabs default to basic, keep the selected tab after refresh, and open download links in files', async () => {
+ const c=mount({getRegistrationCertificateDetail:async id=>({factsJson:JSON.stringify({certificateType:'DOMESTIC',ownProduct:true}),certificateId:id,versionId:'20',uploadOperatorName:'上传人'}),getRegistrationCertificateHistory:async()=>[{eventType:'RENEWAL_UPLOADED',targetVersionId:21}]},'19')
+ try {
+  await drain();assert.equal(c.state.activeTab,'basic');assert.equal(c.state.activeBasicTab,'certificate')
+  c.state.activeTab='renewals';c.state.activeBasicTab='filing';await c.state.loadDetail();await drain();assert.equal(c.state.activeTab,'renewals');assert.equal(c.state.activeBasicTab,'filing')
+  c.route.params.id='23';await drain();assert.equal(c.state.activeTab,'basic');assert.equal(c.state.activeBasicTab,'certificate')
+  c.route.query.downloadFileId='12';await drain();assert.equal(c.state.activeTab,'files')
+  delete c.route.query.downloadFileId;c.route.query.mode='access-request';await drain();assert.equal(c.state.activeTab,'files')
+ } finally {c.app.unmount()}
+})
+
+test('attachment tab deduplicates formal files and clears them when changing certificates', async () => {
+ const c=mount({getRegistrationCertificateDetail:async id=>({factsJson:JSON.stringify({certificateType:'DOMESTIC',ownProduct:true}),certificateId:id,versionId:'20',registrationFileId:10})},'19')
+ try {
+  await drain()
+  c.state.evidenceAttachments=[{id:10,originalName:'主证.pdf',fileKind:'REGISTRATION_CERTIFICATE',materialLabel:'注册证'},
+   {id:11,originalName:'附件.pdf',fileKind:'CERTIFICATE_ATTACHMENT',materialLabel:'附件'}]
+  c.state.history=[{businessFileId:11,originalFileName:'附件.pdf',fileKind:'REGISTRATION_CERTIFICATE',fileStatus:'BOUND'},
+   {businessFileId:12,originalFileName:'批件.pdf',fileKind:'CHANGE_APPROVAL',fileStatus:'BOUND',changeStatus:'APPLIED'},
+   {businessFileId:13,originalFileName:'未批准.pdf',fileKind:'CHANGE_APPROVAL',fileStatus:'BOUND',changeStatus:'PENDING_APPROVAL'},
+   {businessFileId:14,originalFileName:'作废.pdf',fileKind:'REGISTRATION_CERTIFICATE',fileStatus:'VOIDED'}]
+  assert.deepEqual(c.state.otherAttachments.map(file=>file.id),[11,12]);assert.equal(c.state.attachmentCount,3)
+  assert.equal(c.state.downloadableFiles.filter(file=>String(file.businessFileId)==='11').length,1)
+  c.state.evidenceError='读取失败';c.state.approvalCount=3
+  c.route.params.id='23';await drain()
+  assert.deepEqual(c.state.evidenceAttachments,[]);assert.equal(c.state.evidenceError,'');assert.equal(c.state.approvalCount,0)
+ } finally {c.app.unmount()}
+})
+
+test('empty sections disappear after loading, while false values, real records and errors stay visible', async () => {
+ const c=mount({getRegistrationCertificateDetail:async id=>({certificateId:id,versionId:'20',status:'OLD',entrustedEnterprisesJson:'[]',factsJson:JSON.stringify({certificateType:'DOMESTIC',ownProduct:false,remark:' ',changeDescription:'',otherContentDescription:null})})},'19')
+ try {
+  await drain();assert.deepEqual(c.state.visibleBasicTabs,['certificate'])
+  assert.ok(c.state.visibleMainTabs.includes('approvals'),'loader must mount before its result is known')
+  c.state.handleEvidenceHistoryLoaded(0);c.state.confirmationState={loading:false,count:0,error:''};await drain()
+  assert.deepEqual(c.state.visibleMainTabs,['basic'])
+  c.state.detail.selfProduction=false;c.state.detail.remark='实际备注';await drain()
+  assert.deepEqual(c.state.visibleBasicTabs,['certificate','production','notes'])
+  c.state.activeBasicTab='notes';c.state.detail.remark=' ';await drain();assert.equal(c.state.activeBasicTab,'certificate')
+  c.state.confirmationState={loading:false,count:1,error:''};await drain();assert.ok(c.state.visibleMainTabs.includes('changes'))
+  c.state.activeTab='changes';c.state.confirmationState={loading:false,count:0,error:''};await drain();assert.equal(c.state.activeTab,'basic')
+  c.state.handleEvidenceError('没有读取权限');c.state.confirmationState={loading:false,count:0,error:'通知加载失败'};await drain()
+  assert.ok(c.state.visibleMainTabs.includes('approvals'));assert.ok(c.state.visibleMainTabs.includes('files'));assert.ok(c.state.visibleMainTabs.includes('changes'))
+  assert.equal(factsModule.hasFactValue(false),true);assert.equal(factsModule.hasFactValue(0),true)
+  assert.equal(factsModule.hasFactValue([' ',null,{}]),false)
+ } finally {c.app.unmount()}
 })

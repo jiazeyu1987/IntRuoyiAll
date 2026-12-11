@@ -56,6 +56,15 @@ test('switching messages cannot display a stale confirmation response',async()=>
   assert.equal(c.state.records[0].notifyMessageId,'1002');assert.equal(c.state.records[0].confirmedAt,undefined)
  }finally{c.app.unmount()}
 })
+
+test('empty notification results and load errors publish distinct visibility states',async()=>{
+ const states=[]
+ const c=mount({certificateId:'100',onStateChanged:value=>states.push(value)},{listChangeConfirmations:async()=>[]})
+ try {await drain();assert.deepEqual(states[0],{loading:true,count:0,error:''});assert.deepEqual(states.at(-1),{loading:false,count:0,error:''})} finally {c.app.unmount()}
+ const errors=[]
+ const failed=mount({certificateId:'100',onStateChanged:value=>errors.push(value)},{listChangeConfirmations:async()=>{throw Error('通知读取失败')}})
+ try {await drain();assert.deepEqual(errors.at(-1),{loading:false,count:0,error:'通知读取失败'})} finally {failed.app.unmount()}
+})
 test('real template compiles and settings provide an explicit separate change confirmation recipient list',()=>{
  const result=compileTemplate({id:'change-confirmations',source:parse(source).descriptor.template.content,compilerOptions:{bindingMetadata:script.bindings}})
  assert.deepEqual(result.errors,[])

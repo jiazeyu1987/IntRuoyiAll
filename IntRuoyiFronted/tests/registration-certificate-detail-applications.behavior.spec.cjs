@@ -79,7 +79,8 @@ const loader = ast.statements.find(statement => ts.isVariableStatement(statement
 const loadVersion = ast.statements.find(statement => ts.isVariableStatement(statement) &&
   statement.declarationList.declarations.some(declaration => declaration.name.getText(ast) === 'detailLoadVersion'))
 const watcher = ast.statements.find(statement => ts.isExpressionStatement(statement) &&
-  ts.isCallExpression(statement.expression) && statement.expression.expression.getText(ast) === 'watch')
+  ts.isCallExpression(statement.expression) && statement.expression.expression.getText(ast) === 'watch' &&
+  statement.expression.arguments[1]?.getText(ast) === 'loadDetail')
 assert.ok(loader && loadVersion && watcher)
 const tick = async () => { await vue.nextTick(); await new Promise(resolve => setImmediate(resolve)) }
 
@@ -88,7 +89,7 @@ test('cached approval material loads formal detail on query removal, isolates ot
   const props = vue.reactive({})
   const refs = Object.fromEntries(['routeIdentityError', 'accessRequestCertificateId', 'detail', 'history',
     'downloadAuthorizedFileIds', 'requestPendingFileIds', 'loading', 'evidenceFileIds', 'loadError',
-    'previewDialogVisible', 'selectedPreviewSource'].map(key => [key, vue.ref()]))
+    'previewDialogVisible', 'selectedPreviewSource', 'evidenceAttachments', 'evidenceError', 'approvalCount', 'snapshotCount', 'evidenceLoaded', 'confirmationState'].map(key => [key, vue.ref()]))
   const calls = []
   let pending
   let failure

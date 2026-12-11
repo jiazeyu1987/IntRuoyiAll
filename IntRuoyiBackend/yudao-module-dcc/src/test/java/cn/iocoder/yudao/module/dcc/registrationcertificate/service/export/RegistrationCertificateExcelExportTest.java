@@ -41,6 +41,22 @@ class RegistrationCertificateExcelExportTest {
     DccRegistrationCertificateExportService.Preview preview() {
         return service.preview(1L, 2L, new DccRegistrationCertificateExportService.Scope("current", "FILTERED", null, List.of()));
     }
+    @Test void mixedHistoricalFdaDateKeepsUninterpretedDateAndCurrentListing() throws Exception {
+        var row = DccRegistrationCertificatePageItem.builder().versionId(12L).ownerCompanyId(31L)
+                .productName("止血带").factsJson("""
+                {"certificateType":"FDA","historicalSheet":"FDA证书","kpNumber":"K253070",
+                 "listingDate":"2026-02-25","historicalValues":{
+                 "批准或列名日期":"2025/11/20\\n2026-02-25 列名时间"}}
+                """).build();
+        var writer = new RegistrationCertificateExportWorkbook();
+        var bytes = new ByteArrayOutputStream();
+        writer.write(List.of(writer.map(row)), bytes, 100, () -> {});
+        try (var book = new XSSFWorkbook(new ByteArrayInputStream(bytes.toByteArray()))) {
+            assertEquals("2025/11/20\n2026-02-25 列名", book.getSheetAt(2).getRow(2).getCell(9).getStringCellValue());
+        }
+        row.setFactsJson(row.getFactsJson().replace("\"listingDate\":\"2026-02-25\"", "\"listingDate\":\"2027-03-01\""));
+        assertEquals("2025/11/20\n2027-03-01 列名", writer.map(row).values()[9]);
+    }
     @Test void threeSheetsTextDatesAndAuditOnce() throws Exception {
         var p = preview(); service.generate(1L, 2L, p.snapshotId(), p.requestId());
         service.generate(1L, 2L, p.snapshotId(), p.requestId());

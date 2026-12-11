@@ -108,8 +108,8 @@ assert.match(
 )
 assert.equal(
   (detail.match(/v-if="canDirectDownload\(/g) || []).length,
-  3,
-  'registration, renewal, and change attachment areas must each expose one direct-download branch'
+  4,
+  'registration, other attachments, renewal, and change areas must each expose one authorized download branch'
 )
 assert.doesNotMatch(detail, /openDownloadRequest|submitRegistrationCertificateAccessRequest/, 'attachments no longer offer download requests')
 assert.match(detail, /当前账号没有注册证文件下载权限/, 'unauthorized downloads must explain the manager requirement')

@@ -72,6 +72,7 @@ class MesFrontlineRuntimeConfigServiceTest {
     @Mock
     private cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteDeviceIdentitySnapshotService deviceIdentitySnapshots;
     private MesFrontlineRuntimeConfigServiceImpl service;
+    @Mock private cn.iocoder.yudao.module.mes.service.pro.lossreason.MesProLossReasonBindingService directLossReasons;
 
     @BeforeEach
     void setUp() {
@@ -79,6 +80,7 @@ class MesFrontlineRuntimeConfigServiceTest {
                 processDeviceMapper, deviceMapper, parameterRuleMapper, processSnapshotMapper,
                 defectReasonMapper, sessionSnapshotService, activeOrderProcessService, processMaterialService);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "deviceIdentitySnapshots", deviceIdentitySnapshots);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "directLossReasons", directLossReasons);
         lenient().when(deviceIdentitySnapshots.require(any(), anyCollection())).thenReturn(java.util.Map.of(7001L,
             new cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteDeviceIdentitySnapshotService.Identity(7001L, "D-001", "冻结设备")));
         org.mockito.Mockito.lenient().when(sessionSnapshotService.issue(any()))
@@ -454,6 +456,9 @@ class MesFrontlineRuntimeConfigServiceTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"ENABLED", "REPAIRING", "DISABLED"})
     void getRuntimeConfig_usesFrozenActiveOrderDeviceAndLossReasonSnapshotsWithoutCurrentProcessConfig(String status) {
+        when(directLossReasons.available(ROUTE_ID, ROUTE_PROCESS_ID, PROCESS_ID)).thenReturn(List.of(
+                new MesFrontlineDefectReasonOption(9901L, "LOSS", "SHYY-001", "即时新增原因"),
+                new MesFrontlineDefectReasonOption(8301L, "LOSS", "LOSS-FROZEN", "冻结损耗")));
         when(activeOrderProcessService.requireProcess(LOGIN_USER_ID, 8101L, ROUTE_ID, ROUTE_PROCESS_ID, PROCESS_ID))
                 .thenReturn(new MesFrontlineActiveOrderProcess(8101L, ROUTE_ID, 627L, "R-101", "Route 101",
                         ROUTE_PROCESS_ID, PROCESS_ID, "P-201", "精洗", 10,
@@ -507,10 +512,14 @@ class MesFrontlineRuntimeConfigServiceTest {
             assertEquals("DEFAULT", config.devices().get(0).deviceGroupKey());
             assertEquals(1, config.devices().get(0).parameters().size());
         }
-        assertEquals(2, config.defectReasons().size());
-        assertEquals(MesFrontlineDefectReasonOption.OTHER_LOSS, config.defectReasons().get(1));
+        assertEquals(3, config.defectReasons().size());
+        assertEquals(MesFrontlineDefectReasonOption.OTHER_LOSS, config.defectReasons().get(2));
         assertEquals(8301L, config.defectReasons().get(0).reasonId());
         assertEquals("冻结损耗", config.defectReasons().get(0).reasonName());
+        assertEquals("即时新增原因", config.defectReasons().get(1).reasonName());
+        var issued = ArgumentCaptor.forClass(MesFrontlineSessionSnapshotContent.class);
+        verify(sessionSnapshotService).issue(issued.capture());
+        assertEquals(config.defectReasons(), issued.getValue().defectReasons());
         verify(processDeviceMapper, never()).selectList(any());
         verify(parameterRuleMapper, never()).selectList(any());
         verify(defectReasonMapper, never()).selectList(any());

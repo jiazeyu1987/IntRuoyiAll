@@ -1,7 +1,8 @@
 <template>
-  <el-button link type="primary" data-market-release-receipt-open @click="openReceipt">核验签署结果</el-button>
+  <el-button link type="primary" title="只读核验本人在该笔上市放行中的原签署回执、签名与批准结果，不重新签署或改变放行状态。" aria-label="核验签署结果：只读核验本人原上市放行回执" data-market-release-receipt-open @click="openReceipt">核验签署结果</el-button>
   <Dialog v-model="visible" title="上市签署回执" width="560px" :fullscreen="false">
     <div v-loading="loading" data-market-release-receipt>
+      <p>仅查询并核对本人原上市放行回执、签名和批准结果，不新增签署或放行决定；查询会留下服务诊断日志。</p>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
       <el-alert v-else-if="!receipt && !loading" title="尚未查到本人的正式回执，结果仍待确认。请稍后重新核验，勿重复签署。" type="warning" :closable="false" show-icon />
       <el-descriptions v-if="receipt" :column="1" border>

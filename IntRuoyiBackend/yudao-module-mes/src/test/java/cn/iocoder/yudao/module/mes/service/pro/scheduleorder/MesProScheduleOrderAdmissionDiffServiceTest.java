@@ -2,7 +2,8 @@ package cn.iocoder.yudao.module.mes.service.pro.scheduleorder;
 
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.framework.common.pojo.PageParam;
-import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.scheduleorder.MesProAdmissionListMapper;
 import cn.iocoder.yudao.framework.common.pojo.QuickFilter;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.scheduleorder.vo.MesProScheduleOrderAdmissionDiffPageReqVO;
@@ -71,6 +72,8 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
     private MesProScheduleOrderServiceImpl scheduleOrderService;
 
     @Mock
+    private MesProAdmissionListMapper admissionListMapper;
+    @Mock
     private MesProScheduleOrderMapper scheduleOrderMapper;
     @Mock
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
@@ -113,6 +116,7 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
 
     @org.junit.jupiter.api.BeforeEach
     void setUpProcessIdentity() {
+        TenantContextHolder.setTenantId(1L);
         org.mockito.Mockito.lenient().when(routeProcessService.getProcessIdentityMap(
                         org.mockito.ArgumentMatchers.anyCollection()))
                 .thenAnswer(invocation -> identityMap(invocation.getArgument(0)));
@@ -144,16 +148,11 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
                         .useType(MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())
                         .enabled(Boolean.TRUE)
                         .build());
-        org.mockito.Mockito.lenient().when(syncRecordMapper.selectByWorkOrderId(
-                        org.mockito.ArgumentMatchers.anyLong()))
-                .thenAnswer(invocation -> {
-                    Long workOrderId = invocation.getArgument(0);
-                    return MesKingdeeProductionOrderSyncRecordDO.builder()
-                            .workOrderId(workOrderId)
-                            .sourceFid("FID-" + workOrderId)
-                            .sourceBillNo("ERP-MO-" + workOrderId)
-                            .build();
-                });
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearTenant() {
+        TenantContextHolder.clear();
     }
 
     private Map<Long, Long> identityMap(java.util.Collection<Long> processIds) {
@@ -173,8 +172,7 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
         MesProWorkOrderDO frozen = buildWorkOrder(103L, "MO-FROZEN", 13L, Boolean.TRUE,
                 MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
 
-        when(workOrderMapper.selectPage(org.mockito.ArgumentMatchers.any()))
-                .thenReturn(new PageResult<>(List.of(ready, admitted, missingRoute, frozen), 4L));
+        mockBasicRows(List.of(ready, admitted, missingRoute, frozen));
         when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(100L, 101L, 102L, 103L)))
                 .thenReturn(List.of(MesProScheduleOrderDO.builder()
                         .id(901L)
@@ -244,9 +242,8 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
         MesProWorkOrderDO frozen = buildWorkOrder(103L, "MO-FROZEN", 13L, Boolean.TRUE,
                 MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
 
-        when(workOrderMapper.selectPage(org.mockito.ArgumentMatchers.any()))
-                .thenReturn(new PageResult<>(List.of(missingRoute, frozen), 2L));
-        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(102L, 103L)))
+        mockComputedRows(List.of(missingRoute), List.of(), 0, 0, 1);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(102L)))
                 .thenReturn(List.of());
 
         MesProScheduleOrderAdmissionDiffPageReqVO reqVO = new MesProScheduleOrderAdmissionDiffPageReqVO();
@@ -260,20 +257,17 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
         assertEquals(1, result.getSummary().getBlockedCount());
         assertEquals("MO-MISSING-ROUTE", result.getList().get(0).getWorkOrderCode());
         assertEquals("BLOCKED_MISSING_ROUTE", result.getList().get(0).getReasonCode());
+        verify(admissionListMapper).selectSummary(eq(1L), org.mockito.ArgumentMatchers.any(),
+                argThat(filter -> filter.getSqlSegment().contains("q.reason_code")
+                        && filter.getParamNameValuePairs().containsValue("BLOCKED_MISSING_ROUTE")),
+                org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyList());
     }
 
     @Test
     void getAdmissionDiff_shouldApplyQuickFilterProductNameToWorkOrderQuery() {
         MesProWorkOrderDO pump = buildWorkOrder(107L, "MO-PUMP", 17L, Boolean.FALSE,
                 MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
-        when(itemMapper.selectListByNameLike("压力泵")).thenReturn(List.of(MesMdItemDO.builder()
-                .id(17L)
-                .name("压力泵")
-                .build()));
-        when(workOrderMapper.selectPageByProductIds(
-                argThat(req -> req != null && req.getProductId() == null),
-                org.mockito.ArgumentMatchers.eq(List.of(17L))))
-                .thenReturn(new PageResult<>(List.of(pump), 1L));
+        mockBasicRows(List.of(pump));
         when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(107L))).thenReturn(List.of());
         mockReadyRoute(17L, 217L, 317L, 417L, 517L);
 
@@ -286,6 +280,9 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
 
         assertEquals(1L, result.getTotal());
         assertEquals("MO-PUMP", result.getList().get(0).getWorkOrderCode());
+        verify(admissionListMapper).countBasic(eq(1L), argThat(base ->
+                base.getSqlSegment().contains("q.product_name LIKE")
+                        && base.getParamNameValuePairs().containsValue("%压力泵%")), eq(reqVO));
         assertEquals("READY_TO_ADMIT", result.getList().get(0).getAdmissionStatus());
     }
 
@@ -295,15 +292,10 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
                 MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
         MesProWorkOrderDO admitted = buildWorkOrder(109L, "MO-ADMITTED-FILTER", 19L, Boolean.FALSE,
                 MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
-        when(workOrderMapper.selectPage(org.mockito.ArgumentMatchers.any()))
-                .thenReturn(new PageResult<>(List.of(ready, admitted), 2L));
-        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(108L, 109L))).thenReturn(List.of(
-                MesProScheduleOrderDO.builder()
-                        .id(909L)
-                        .workOrderId(109L)
-                        .status(MesProScheduleOrderStatusEnum.PREPARE.getStatus())
-                        .build()));
-        mockReadyRoute(18L, 218L, 318L, 418L, 518L);
+        mockComputedRows(List.of(admitted), List.of(), 0, 1, 0);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(109L))).thenReturn(List.of(
+                MesProScheduleOrderDO.builder().id(909L).workOrderId(109L)
+                        .status(MesProScheduleOrderStatusEnum.PREPARE.getStatus()).build()));
 
         MesProScheduleOrderAdmissionDiffPageReqVO reqVO = new MesProScheduleOrderAdmissionDiffPageReqVO();
         reqVO.setPageNo(1);
@@ -316,31 +308,18 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
         assertEquals(1L, result.getTotal());
         assertEquals("MO-ADMITTED-FILTER", result.getList().get(0).getWorkOrderCode());
         assertEquals("ALREADY_ADMITTED", result.getList().get(0).getAdmissionStatus());
+        verify(admissionListMapper).selectSummary(eq(1L), org.mockito.ArgumentMatchers.any(),
+                argThat(filter -> filter.getSqlSegment().contains("q.admission_status")
+                        && filter.getParamNameValuePairs().containsValue("ALREADY_ADMITTED")
+                        && !filter.getParamNameValuePairs().containsValue("READY_TO_ADMIT")),
+                org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyList());
     }
 
     @Test
     void getAdmissionDiff_shouldApplyFormalSyncTabProductSpecificationAndQuantityFilters() {
         MesProWorkOrderDO pump = buildWorkOrder(111L, "MO-PUMP-FORMAL", 21L, Boolean.FALSE,
                 MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
-        when(itemMapper.selectListByCodeLike("YXN.037")).thenReturn(List.of(MesMdItemDO.builder()
-                .id(21L)
-                .code("YXN.037.011.1002")
-                .build()));
-        when(itemMapper.selectListByNameLike("球囊")).thenReturn(List.of(MesMdItemDO.builder()
-                .id(21L)
-                .name("球囊扩张管")
-                .build()));
-        when(itemMapper.selectListBySpecificationLike("S012010-4")).thenReturn(List.of(
-                MesMdItemDO.builder().id(21L).specification("S012010-4").build(),
-                MesMdItemDO.builder().id(22L).specification("S012010-4").build()));
-        when(workOrderMapper.selectPageByProductIds(
-                argThat(req -> req != null
-                        && req.getQuantity() != null
-                        && req.getQuantity().length == 2
-                        && new BigDecimal("1").compareTo(req.getQuantity()[0]) == 0
-                        && new BigDecimal("200").compareTo(req.getQuantity()[1]) == 0),
-                eq(List.of(21L))))
-                .thenReturn(new PageResult<>(List.of(pump), 1L));
+        mockBasicRows(List.of(pump));
         when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(111L))).thenReturn(List.of());
         mockReadyRoute(21L, 221L, 321L, 421L, 521L);
 
@@ -356,6 +335,12 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
 
         assertEquals(1L, result.getTotal());
         assertEquals("MO-PUMP-FORMAL", result.getList().get(0).getWorkOrderCode());
+        verify(admissionListMapper).countBasic(eq(1L), argThat(base ->
+                base.getSqlSegment().contains("q.product_code LIKE")
+                        && base.getSqlSegment().contains("q.product_name LIKE")
+                        && base.getSqlSegment().contains("q.product_specification LIKE")
+                        && base.getSqlSegment().contains("q.quantity >=")
+                        && base.getSqlSegment().contains("q.quantity <=")), eq(reqVO));
         assertEquals("READY_TO_ADMIT", result.getList().get(0).getAdmissionStatus());
     }
 
@@ -365,9 +350,8 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
                 MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
         MesProWorkOrderDO missingRoute = buildWorkOrder(113L, "MO-MISSING-OWNER", 32L, Boolean.FALSE,
                 MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
-        when(workOrderMapper.selectPage(org.mockito.ArgumentMatchers.any()))
-                .thenReturn(new PageResult<>(List.of(ready, missingRoute), 2L));
-        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(112L, 113L))).thenReturn(List.of());
+        mockComputedRows(List.of(missingRoute), List.of(31L), 0, 0, 1);
+        when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(113L))).thenReturn(List.of());
         mockReadyRoute(31L, 231L, 331L, 431L, 531L);
 
         MesProScheduleOrderAdmissionDiffPageReqVO reqVO = new MesProScheduleOrderAdmissionDiffPageReqVO();
@@ -389,8 +373,7 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
         MesProWorkOrderDO workOrder = buildWorkOrder(104L, "MO-DEFAULT-SCHEDULE", 14L, Boolean.FALSE,
                 MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
 
-        when(workOrderMapper.selectPage(org.mockito.ArgumentMatchers.any()))
-                .thenReturn(new PageResult<>(List.of(workOrder), 1L));
+        mockBasicRows(List.of(workOrder));
         when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(104L))).thenReturn(List.of());
         when(routeProductMapper.selectListByItemId(14L)).thenReturn(List.of(MesProRouteProductDO.builder()
                 .routeId(204L)
@@ -451,8 +434,7 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
         MesProWorkOrderDO workOrder = buildWorkOrder(106L, "MO-DUPLICATE-ROUTE", 16L, Boolean.FALSE,
                 MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
 
-        when(workOrderMapper.selectPage(org.mockito.ArgumentMatchers.any()))
-                .thenReturn(new PageResult<>(List.of(workOrder), 1L));
+        mockBasicRows(List.of(workOrder));
         when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(106L))).thenReturn(List.of());
         when(routeProductMapper.selectListByItemId(16L)).thenReturn(List.of(
                 MesProRouteProductDO.builder().id(701L).routeId(207L).itemId(16L).build(),
@@ -480,8 +462,7 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
         MesProWorkOrderDO workOrder = buildWorkOrder(105L, "MO-MISSING-WORKER-QUANTITY", 15L, Boolean.FALSE,
                 MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
 
-        when(workOrderMapper.selectPage(org.mockito.ArgumentMatchers.any()))
-                .thenReturn(new PageResult<>(List.of(workOrder), 1L));
+        mockBasicRows(List.of(workOrder));
         when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(105L))).thenReturn(List.of());
         when(routeProductMapper.selectListByItemId(15L)).thenReturn(List.of(MesProRouteProductDO.builder()
                 .routeId(205L)
@@ -548,8 +529,7 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
         MesProWorkOrderDO workOrder = buildWorkOrder(110L, "MO-PROCESS-WORKSTATION", 20L, Boolean.FALSE,
                 MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
 
-        when(workOrderMapper.selectPage(org.mockito.ArgumentMatchers.any()))
-                .thenReturn(new PageResult<>(List.of(workOrder), 1L));
+        mockBasicRows(List.of(workOrder));
         when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(110L))).thenReturn(List.of());
         when(routeProductMapper.selectListByItemId(20L)).thenReturn(List.of(MesProRouteProductDO.builder()
                 .routeId(220L)
@@ -613,9 +593,7 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
     void getAdmissionDiff_shouldNotLoadAllWorkOrdersForReadyFilterPage() {
         MesProWorkOrderDO ready = buildWorkOrder(100L, "MO-READY", 10L, Boolean.FALSE,
                 MesProWorkOrderStatusEnum.CONFIRMED.getStatus());
-        when(workOrderMapper.selectPage(org.mockito.ArgumentMatchers.any()))
-                .thenReturn(new PageResult<>(List.of(ready), 1L))
-                .thenReturn(new PageResult<>(List.of(), 1L));
+        mockComputedRows(List.of(ready), List.of(10L), 1, 0, 0);
         when(scheduleOrderMapper.selectListByWorkOrderIds(List.of(100L))).thenReturn(List.of());
         mockReadyRoute(10L, 201L, 301L, 401L, 501L);
 
@@ -719,6 +697,31 @@ class MesProScheduleOrderAdmissionDiffServiceTest {
         } finally {
             cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();
         }
+    }
+
+    /** The current service asks SQL for IDs/counts and only hydrates that page. */
+    private void mockBasicRows(List<MesProWorkOrderDO> rows) {
+        List<Long> ids = rows.stream().map(MesProWorkOrderDO::getId).toList();
+        when(admissionListMapper.countBasic(eq(1L), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn((long) rows.size());
+        when(admissionListMapper.selectBasicPageIds(eq(1L), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), eq(0L))).thenReturn(ids);
+        when(workOrderMapper.selectListByIds(ids)).thenReturn(rows);
+    }
+
+    private void mockComputedRows(List<MesProWorkOrderDO> rows, List<Long> candidateProducts,
+                                  int ready, int admitted, int blocked) {
+        when(admissionListMapper.selectRouteCheckProductIds(eq(1L), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(candidateProducts);
+        when(admissionListMapper.selectSummary(eq(1L), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn(Map.of("total", (long) rows.size(), "readyCount", ready,
+                        "alreadyAdmittedCount", admitted, "blockedCount", blocked, "warnCount", 0));
+        List<Long> ids = rows.stream().map(MesProWorkOrderDO::getId).toList();
+        when(admissionListMapper.selectPageIds(eq(1L), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyList(),
+                org.mockito.ArgumentMatchers.any(), eq(0L))).thenReturn(ids);
+        when(workOrderMapper.selectListByIds(ids)).thenReturn(rows);
     }
 
     private void mockReadyRoute(Long productId, Long routeId, Long routeVersionId, Long routeProcessId, Long processId) {

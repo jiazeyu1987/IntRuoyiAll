@@ -23,6 +23,19 @@
       <el-button type="primary" :disabled="disabled || !selectedId || saving || loading" @click="add"
         >添加</el-button
       >
+      <el-input
+        v-model="newReasonName"
+        maxlength="128"
+        placeholder="输入新损耗原因描述"
+        aria-label="新损耗原因描述"
+        :disabled="disabled || saving"
+        @keyup.enter="createAndBind"
+      />
+      <el-button
+        :disabled="disabled || saving || !newReasonName.trim()"
+        :loading="creating"
+        @click="createAndBind"
+      >新增并关联</el-button>
       <el-button :disabled="saving || loading" @click="load">刷新原因库</el-button>
     </div>
     <el-table
@@ -38,7 +51,7 @@
   </section>
 </template>
 <script setup lang="ts">
-import { listLossReasons, type LossReason } from '@/api/mes/pro/lossreason'
+import { createLossReason, listLossReasons, type LossReason } from '@/api/mes/pro/lossreason'
 import * as RouteApi from '@/api/mes/pro/route'
 const props = defineProps<{
   routeProcessId: number | string
@@ -56,6 +69,8 @@ const catalog = ref<LossReason[]>([])
 const selectedId = ref<string>()
 const loading = ref(false)
 const saving = ref(false)
+const creating = ref(false)
+const newReasonName = ref('')
 const error = ref('')
 const config = computed(() =>
   props.snapshot.productionProcessConfigs.find(
@@ -114,6 +129,26 @@ const add = async () => {
     error.value = e?.message || e?.msg || String(e)
   } finally {
     saving.value = false
+  }
+}
+const createAndBind = async () => {
+  const reasonName = newReasonName.value.trim()
+  if (props.readOnly || props.disabled || saving.value || creating.value || !reasonName) return
+  creating.value = true
+  error.value = ''
+  try {
+    const created = await createLossReason(reasonName)
+    catalog.value = [...catalog.value, created]
+    selectedId.value = String(created.id)
+    newReasonName.value = ''
+    await add()
+    if (error.value) {
+      error.value = `原因已创建到原因库，但关联当前工序失败：${error.value}`
+    }
+  } catch (e: any) {
+    error.value = e?.message || e?.msg || String(e)
+  } finally {
+    creating.value = false
   }
 }
 onMounted(() => {

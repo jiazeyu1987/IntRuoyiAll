@@ -1,5 +1,6 @@
 <template>
   <div
+    ref="listRoot"
     class="unified-list-template"
     :class="{ 'unified-list-template--single-line-toolbar': singleLineToolbar }"
     :data-table-key="tableKey"
@@ -80,7 +81,7 @@
         <ListFilterActions
           v-if="
             shouldRenderStandardConditionFilter &&
-            (resolvedStandardFilterState.conditions.length > 0 || $slots['extra-filters'])
+            (showFilterActions || resolvedStandardFilterState.conditions.length > 0 || $slots['extra-filters'])
           "
           :loading="queryLoading || columnFilter.loading.value"
           :query-button-attrs="queryButtonAttrs"
@@ -147,6 +148,7 @@ import { dialogInjectionKey } from 'element-plus'
 import TableMultiFilter from '@/components/TableMultiFilter/index.vue'
 import ListFilterActions from '@/components/ListFilterActions/index.vue'
 import UserTableColumnSettings from '@/components/UserTableColumnSettings/index.vue'
+import { useTableTouchColumnResize } from '@/hooks/web/useTableTouchColumnResize'
 import type {
   ListMultiFilterCondition,
   ListMultiFilterDefinition,
@@ -165,6 +167,9 @@ import {
 } from '@/hooks/web/useListColumnFilter'
 
 defineOptions({ name: 'UnifiedListTemplate' })
+
+const listRoot = ref<HTMLElement>()
+useTableTouchColumnResize(listRoot)
 
 type QuickFilterState = {
   fieldKey?: string
@@ -231,6 +236,7 @@ const props = withDefaults(
     multiFilterState?: ListMultiFilterState
     queryLoading?: boolean
     queryButtonAttrs?: Record<string, unknown>
+    showFilterActions?: boolean
     resetFilters?: () => void | Promise<void | boolean>
     showMultiFilterOperators?: boolean
     columns?: UserTableColumnState[]

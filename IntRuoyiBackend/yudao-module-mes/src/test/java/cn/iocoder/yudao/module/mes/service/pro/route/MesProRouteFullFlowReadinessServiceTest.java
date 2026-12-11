@@ -34,6 +34,7 @@ class MesProRouteFullFlowReadinessServiceTest {
 
     @BeforeEach void setup() {
         TenantContextHolder.setTenantId(9L);
+        when(mode.isEnabledFor(101L)).thenReturn(true);
         version = new MesProRouteVersionDO();
         version.setId(20L); version.setRouteId(10L); version.setActive(true);
         version.setLifecycleStatus("ACTIVE"); version.setVersionNo("V3");
@@ -48,7 +49,7 @@ class MesProRouteFullFlowReadinessServiceTest {
         JSONObject root = JSON.parseObject("""
             {"routeId":10,"routeCode":"R","routeName":"路线","configSnapshots":{
               "products":[],"scheduleConfigs":[],"scheduleUseConfigs":[],
-              "flowGraph":{"nodes":[{"routeProcessId":1,"processId":2}]},
+              "flowGraph":{"nodes":[{"routeProcessId":1,"processId":2,"sopFileUrl":""}]},
               "productionProcessConfigSchemaVersion":1,
               "productionProcessConfigs":[{"routeProcessId":1,"processId":2,"overagePercent":0,
                 "lossReasons":[],"deviceSelectionGroups":[],"parameterRules":[]}],
@@ -65,6 +66,24 @@ class MesProRouteFullFlowReadinessServiceTest {
         when(configs.getBatchRecordAttachmentOwners(10L,20L)).thenReturn(java.util.stream.IntStream.range(0,4).mapToObj(i ->
                 new MesProRouteBatchRecordAttachmentOwnerRespVO().setAttachmentCode("A"+i).setAttachmentName("附件"+i)
                         .setCandidateSourceType("USERS").setCandidateSourceIds(List.of(101L))).toList());
+    }
+
+    @Test void disabledModeIsAVisibleFindingWithoutInvokingMutationGuard() {
+        validConfiguration();
+        when(mode.isEnabledFor(101L)).thenReturn(false);
+        var result = service.check(10L, 20L, 101L);
+        assertEquals("BLOCKED", result.overallStatus());
+        assertTrue(result.items().stream().anyMatch(i -> "重置".equals(i.stage()) && "BLOCKED".equals(i.status())));
+        assertTrue(result.items().stream().anyMatch(i -> "PASS".equals(i.status())));
+        verify(mode, never()).requireEnabled(anyLong());
+    }
+
+    @Test void modeConfigurationInfrastructureFailurePropagates() {
+        var failure = new DataAccessResourceFailureException("configuration database unavailable");
+        when(mode.isEnabledFor(101L)).thenThrow(failure);
+        assertSame(failure, assertThrows(DataAccessResourceFailureException.class,
+                () -> service.check(10L, 20L, 101L)));
+        verifyNoInteractions(versions, snapshots, production, release);
     }
 
     @Test void passingConfigurationRequiresNoProductionOrderAndExcludesExecutionChecks() {

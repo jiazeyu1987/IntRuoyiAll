@@ -15,6 +15,11 @@ import org.junit.jupiter.api.Test;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.sql.DriverManager;
+import java.util.Set;
+import java.util.HashSet;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProWorkOrderStatusEnum;
+import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MesProAdmissionListQueryTest {
@@ -68,6 +73,47 @@ class MesProAdmissionListQueryTest {
         assertTrue(sql.contains("COALESCE(a.simulated,0)=0"));
         assertTrue(sql.contains("q.product_specification LIKE ?"));
         assertFalse(sql.contains("MO-1"));
+        assertFalse(sql.contains("EXISTS("));
+        assertFalse(sql.contains("ORDER BY so.id DESC LIMIT 1"));
+        assertTrue(sql.contains("MAX(so.id) AS blocking_schedule_order_id"));
+        assertTrue(sql.indexOf("q.product_specification LIKE ?") < sql.indexOf("LEFT JOIN (SELECT tenant_id,item_id"));
+    }
+
+    @Test
+    void setBasedEvidencePreservesRemovedReentryFeedbackActiveAndTenantBoundaries() throws Exception {
+        try (var connection = DriverManager.getConnection("jdbc:h2:mem:admission-set-evidence;MODE=MySQL;DB_CLOSE_DELAY=0")) {
+            var statement = connection.createStatement();
+            statement.execute("CREATE TABLE mes_pro_work_order(id BIGINT,tenant_id BIGINT,deleted INT,product_id BIGINT,status INT,temporary_frozen INT)");
+            statement.execute("CREATE TABLE mes_md_item(id BIGINT,tenant_id BIGINT,deleted INT,code VARCHAR,name VARCHAR,specification VARCHAR)");
+            statement.execute("CREATE TABLE mes_pro_route_product(tenant_id BIGINT,item_id BIGINT,deleted INT)");
+            statement.execute("CREATE TABLE mes_pro_schedule_order(id BIGINT,tenant_id BIGINT,deleted INT,work_order_id BIGINT,removed_from_schedule INT,reentry_blocked INT)");
+            statement.execute("CREATE TABLE mes_pro_feedback(tenant_id BIGINT,deleted INT,schedule_order_id BIGINT,status INT)");
+            statement.execute("CREATE TABLE mes_pro_process_pool_active_order(tenant_id BIGINT,deleted INT,work_order_id BIGINT,active_status VARCHAR,simulated INT)");
+            for (int id = 1; id <= 10; id++) {
+                statement.execute("INSERT INTO mes_pro_work_order VALUES(" + id + ",1,0," + id + "," + MesProWorkOrderStatusEnum.CONFIRMED.getStatus() + ",0)");
+                statement.execute("INSERT INTO mes_pro_route_product VALUES(1," + id + ",0)");
+            }
+            // Removed alone permits reentry; all four real blocking evidence types retain it in the pool.
+            statement.execute("INSERT INTO mes_pro_schedule_order VALUES(1,1,0,1,1,0),(2,1,0,2,1,0),(3,1,0,3,1,0),(4,1,0,4,1,0),(5,1,0,5,1,1),(6,1,1,6,0,0),(7,1,0,7,1,0),(9,1,0,9,NULL,0),(10,1,0,10,1,0)");
+            int feedbackStatus = MesProFeedbackStatusEnum.FINISHED.getStatus();
+            statement.execute("INSERT INTO mes_pro_feedback VALUES(1,0,2," + feedbackStatus + "),(1,0,2," + feedbackStatus + "),(2,0,7," + feedbackStatus + "),(1,1,10," + feedbackStatus + ")");
+            statement.execute("INSERT INTO mes_pro_process_pool_active_order VALUES(1,0,3,'ACTIVE',1),(1,0,4,'ACTIVE',0),(1,0,4,'REMOVED',NULL),(1,0,8,'ACTIVE',0),(2,0,7,'ACTIVE',0),(1,1,10,'ACTIVE',0)");
+            var request = new MesProScheduleOrderAdmissionDiffPageReqVO();
+            var parameters = Map.<String, Object>of("tenantId", 1L, "base", MesProAdmissionListQuery.baseFilter(request));
+            var configuration = new Configuration();
+            var bound = new XMLLanguageDriver().createSqlSource(configuration, MesProAdmissionListQuery.products(), Map.class).getBoundSql(parameters);
+            try (var prepared = connection.prepareStatement(bound.getSql())) {
+                for (int index = 0; index < bound.getParameterMappings().size(); index++) {
+                    prepared.setObject(index + 1, configuration.newMetaObject(parameters).getValue(bound.getParameterMappings().get(index).getProperty()));
+                }
+                Set<Long> products = new HashSet<>();
+                try (var rows = prepared.executeQuery()) {
+                    while (rows.next()) products.add(rows.getLong(1));
+                }
+                // An orphan active order still does not block without a schedule order, matching the original subquery.
+                assertEquals(Set.of(1L, 3L, 6L, 7L, 8L, 10L), products);
+            }
+        }
     }
 
     @Test

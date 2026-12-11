@@ -26,6 +26,22 @@ import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 @Validated
 public class MesProLossReasonController {
     @Resource private MesProLossReasonService service;
+    @Resource private cn.iocoder.yudao.module.mes.service.pro.lossreason.MesProLossReasonBindingService binding;
+    @Data public static class BindRequest {
+        @jakarta.validation.constraints.NotNull private Long routeProcessId;
+        private Long reasonId;
+        @Size(max = 128) private String reasonName;
+    }
+    @GetMapping("/responsible-processes")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:maintain')")
+    public CommonResult<?> processes() { return success(binding.processes()); }
+    @PostMapping("/bind-process")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:maintain')")
+    public CommonResult<Long> bind(@Valid @RequestBody BindRequest request) {
+        if (request.getReasonId() == null && (request.getReasonName() == null || request.getReasonName().isBlank()))
+            throw MesProLossReasonService.invalid("请输入损耗原因描述");
+        return success(binding.bind(request.getRouteProcessId(), request.getReasonId(), request.getReasonName()));
+    }
     @Data public static class CreateRequest {
         @NotBlank @Size(max = 128) private String reasonName;
     }
@@ -43,7 +59,7 @@ public class MesProLossReasonController {
         return success(service.list(keyword));
     }
     @PostMapping("/create")
-    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:maintain')")
+    @PreAuthorize("@ss.hasAnyPermissions('mes:pro-process-pool-team-leader:maintain','mes:pro-route:version-update')")
     public CommonResult<MesProLossReasonService.Reason> create(@Valid @RequestBody CreateRequest request) {
         return success(service.create(List.of(request.getReasonName())).get(0));
     }

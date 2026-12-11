@@ -273,6 +273,9 @@
                 </div>
               </template>
             </el-table-column>
+            <template #empty>
+              <el-empty :description="loadError ? '加载失败，请查看错误提示' : '当前筛选条件和可见范围内暂无待处理批记录；已上市放行及追溯记录请在历史追溯中查看。'" />
+            </template>
           </el-table>
         </template>
       </UnifiedListTemplate>

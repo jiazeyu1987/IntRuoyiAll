@@ -18,6 +18,14 @@ public class MesFixedTestOrderModeGuard {
     private final ConfigApi configApi;
 
     public void requireEnabled(Long operatorId) {
+        if (!isEnabledFor(operatorId)) {
+            throw exception(PRO_PROCESS_POOL_SIMULATION_COPY_CLEANUP_BLOCKED,
+                    "系统未开启测试模式；system.ui.test-mode-enabled 必须明确配置为 true");
+        }
+    }
+
+    /** Read-only readiness inspection: disabled mode is a finding, not an operation failure. */
+    public boolean isEnabledFor(Long operatorId) {
         Long tenantId = TenantContextHolder.getTenantId();
         var loginUser = SecurityFrameworkUtils.getLoginUser();
         if (operatorId == null || operatorId <= 0 || tenantId == null || tenantId <= 0
@@ -26,9 +34,6 @@ public class MesFixedTestOrderModeGuard {
                 || !Objects.equals(tenantId, loginUser.getTenantId())) {
             throw exception(PRO_PROCESS_POOL_SIMULATION_COPY_CLEANUP_BLOCKED, "重置测试订单需要登录用户及当前租户身份");
         }
-        if (!"true".equals(configApi.getConfigValueByKey(TEST_MODE_KEY))) {
-            throw exception(PRO_PROCESS_POOL_SIMULATION_COPY_CLEANUP_BLOCKED,
-                    "系统未开启测试模式；system.ui.test-mode-enabled 必须明确配置为 true");
-        }
+        return "true".equals(configApi.getConfigValueByKey(TEST_MODE_KEY));
     }
 }

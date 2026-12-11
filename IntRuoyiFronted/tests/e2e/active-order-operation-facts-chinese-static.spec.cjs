@@ -17,7 +17,7 @@ assert.match(
 )
 assert.match(
   panel,
-  /<td>\{\{ formatActiveOrderOperationResultStatus\(fact\.resultStatus\) \}\}<\/td>/,
+  /<td>\{\{ isApprovedReleaseFact\(fact\) \? '批准放行' : formatActiveOrderOperationResultStatus\(fact\.resultStatus\) \}\}<\/td>/,
   '操作事实表的结果列必须通过中文格式化函数展示。'
 )
 assert.match(
@@ -28,7 +28,7 @@ assert.match(
 assert.match(panel, /SUCCESS:\s*'成功'/, 'SUCCESS 必须映射为中文结果。')
 assert.match(
   panel,
-  /ACTIVE_ORDER_OPERATION_LABEL_UNMAPPED/,
+  /throw new Error\(\s*`订单操作类型缺少中文名称：/,
   '未映射操作必须显式报错，不得显示未知操作兜底文案。'
 )
 assert.doesNotMatch(panel, /return '未知操作'/, '操作事实不得显示“未知操作”。')

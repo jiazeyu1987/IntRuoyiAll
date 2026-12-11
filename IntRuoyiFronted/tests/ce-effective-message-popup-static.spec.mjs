@@ -11,7 +11,7 @@ assert.match(filter, /certificateTypeName === 'CE证书'/)
 assert.match(filter, /\['NEW_CERTIFICATE_FORMALIZED', 'RENEWAL_CANDIDATE_ACTIVATED', 'CHANGE_APPROVAL_RECORDED'\]\.includes/)
 assert.doesNotMatch(filter, /RENEWAL_CANDIDATE_UPLOADED|SUPPORTING_FILE_CONFIRMED/)
 assert.match(filter, /!notifiedIds.has\(item.id\)/)
-assert.match(source, /if \(polling \|\| !userStore.getIsSetUser\) return/)
+assert.match(source, /if \(polling \|\| acknowledging.value \|\| !userStore.getIsSetUser\) return/)
 assert.match(source, /clearInterval\(pollTimer\)/)
 console.log('CE effective popup static checks PASS')
 

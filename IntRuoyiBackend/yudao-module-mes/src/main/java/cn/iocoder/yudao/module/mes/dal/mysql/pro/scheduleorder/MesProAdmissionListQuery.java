@@ -137,7 +137,7 @@ public final class MesProAdmissionListQuery {
 
     public static String products() {
         return "<script>SELECT DISTINCT q.product_id FROM (" + baseProjection() + ") q WHERE q.base_reason_code IS NULL"
-                + baseWhere() + "</script>";
+                + "</script>";
     }
 
     public static String summary() {
@@ -151,7 +151,7 @@ public final class MesProAdmissionListQuery {
 
     private static String query(String select, boolean page) {
         String result = "<script>SELECT " + select + " FROM (" + outcomeProjection() + ") q WHERE 1=1"
-                + baseWhere() + " <if test=\"ew != null and !ew.emptyOfNormal\"> AND (${ew.sqlSegment}) </if>";
+                + " <if test=\"ew != null and !ew.emptyOfNormal\"> AND (${ew.sqlSegment}) </if>";
         if (page) result += PAGE_ORDER;
         return result + "</script>";
     }
@@ -161,18 +161,28 @@ public final class MesProAdmissionListQuery {
     }
 
     private static String baseProjection() {
-        String feedbackStatuses = MesProFeedbackStatusEnum.APPROVING.getStatus() + "," + MesProFeedbackStatusEnum.UNCHECK.getStatus() + "," + MesProFeedbackStatusEnum.FINISHED.getStatus();
         return "SELECT x.*,CASE WHEN x.temporary_frozen=1 THEN 'BLOCKED_WORK_ORDER_FROZEN'"
                 + " WHEN x.status IS NULL OR x.status&lt;&gt;" + MesProWorkOrderStatusEnum.CONFIRMED.getStatus() + " THEN 'BLOCKED_WORK_ORDER_STATUS'"
                 + " WHEN x.blocking_schedule_order_id IS NOT NULL THEN 'ALREADY_ADMITTED'"
                 + " WHEN x.route_binding_count=0 THEN 'BLOCKED_MISSING_ROUTE' WHEN x.route_binding_count>1 THEN 'BLOCKED_ROUTE_PRODUCT_AMBIGUOUS' ELSE NULL END AS base_reason_code"
-                + " FROM (SELECT w.*,i.code AS product_code,i.name AS product_name,i.specification AS product_specification,COALESCE(rp.route_binding_count,0) AS route_binding_count,"
-                + "(SELECT so.id FROM mes_pro_schedule_order so WHERE so.work_order_id=w.id AND so.tenant_id=w.tenant_id AND so.deleted=0"
-                + " AND (COALESCE(so.removed_from_schedule,0)=0 OR so.reentry_blocked=1"
-                + " OR EXISTS(SELECT 1 FROM mes_pro_feedback f WHERE f.schedule_order_id=so.id AND f.tenant_id=w.tenant_id AND f.deleted=0 AND f.status IN (" + feedbackStatuses + "))"
-                + " OR EXISTS(SELECT 1 FROM mes_pro_process_pool_active_order a WHERE a.work_order_id=w.id AND a.tenant_id=w.tenant_id AND a.deleted=0 AND a.active_status IN ('ACTIVE','REMOVED') AND COALESCE(a.simulated,0)=0)) ORDER BY so.id DESC LIMIT 1) AS blocking_schedule_order_id"
+                + " FROM (SELECT w.*,COALESCE(rp.route_binding_count,0) AS route_binding_count,bs.blocking_schedule_order_id"
+                + " FROM (SELECT q.* FROM (SELECT w.*,i.code AS product_code,i.name AS product_name,i.specification AS product_specification"
                 + " FROM mes_pro_work_order w LEFT JOIN mes_md_item i ON i.id=w.product_id AND i.tenant_id=w.tenant_id AND i.deleted=0"
-                + " LEFT JOIN (SELECT tenant_id,item_id,COUNT(*) AS route_binding_count FROM mes_pro_route_product WHERE tenant_id=#{tenantId} AND deleted=0 GROUP BY tenant_id,item_id) rp ON rp.item_id=w.product_id AND rp.tenant_id=w.tenant_id WHERE w.tenant_id=#{tenantId} AND w.deleted=0) x";
+                + " WHERE w.tenant_id=#{tenantId} AND w.deleted=0) q WHERE 1=1" + baseWhere() + ") w"
+                + " LEFT JOIN (SELECT tenant_id,item_id,COUNT(*) AS route_binding_count FROM mes_pro_route_product WHERE tenant_id=#{tenantId} AND deleted=0 GROUP BY tenant_id,item_id) rp ON rp.item_id=w.product_id AND rp.tenant_id=w.tenant_id"
+                + " LEFT JOIN (" + blockingScheduleOrders() + ") bs ON bs.work_order_id=w.id AND bs.tenant_id=w.tenant_id) x";
+    }
+
+    /** Aggregate each evidence set once, rather than running dependent subqueries for every work order. */
+    private static String blockingScheduleOrders() {
+        String feedbackStatuses = MesProFeedbackStatusEnum.APPROVING.getStatus() + "," + MesProFeedbackStatusEnum.UNCHECK.getStatus() + "," + MesProFeedbackStatusEnum.FINISHED.getStatus();
+        return "SELECT so.tenant_id,so.work_order_id,MAX(so.id) AS blocking_schedule_order_id FROM mes_pro_schedule_order so"
+                + " LEFT JOIN (SELECT DISTINCT tenant_id,schedule_order_id FROM mes_pro_feedback WHERE tenant_id=#{tenantId} AND deleted=0 AND status IN (" + feedbackStatuses + ")) f"
+                + " ON f.schedule_order_id=so.id AND f.tenant_id=so.tenant_id"
+                + " LEFT JOIN (SELECT DISTINCT a.tenant_id,a.work_order_id FROM mes_pro_process_pool_active_order a WHERE a.tenant_id=#{tenantId} AND a.deleted=0"
+                + " AND a.active_status IN ('ACTIVE','REMOVED') AND COALESCE(a.simulated,0)=0) a ON a.work_order_id=so.work_order_id AND a.tenant_id=so.tenant_id"
+                + " WHERE so.tenant_id=#{tenantId} AND so.deleted=0 AND (COALESCE(so.removed_from_schedule,0)=0 OR so.reentry_blocked=1"
+                + " OR f.schedule_order_id IS NOT NULL OR a.work_order_id IS NOT NULL) GROUP BY so.tenant_id,so.work_order_id";
     }
 
     private static String outcomeProjection() {

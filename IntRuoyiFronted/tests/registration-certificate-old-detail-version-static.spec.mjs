@@ -91,12 +91,12 @@ assert.match(
 )
 assert.match(
   detail,
-  /v-if="detail\.status === 'OLD'" title="已被替换的旧版本，已停止使用；原有效期至仅为证载日期，以下证载状态为历史记录"/,
+  /v-if="detail\.status === 'OLD'"\s+title="已被替换的旧版本，已停止使用；原有效期至仅为证载日期，以下证载状态为历史记录"/,
   'old detail must distinguish replacement from the original certificate expiry date'
 )
 assert.match(
   detail,
-  /:label="detail\.status === 'OLD' \? '原有效期至' : '有效期至'">\{\{\s*formatRegistrationCertificateDate\(detail\.expiryDate\)\s*\}\}/,
+  /:label="detail\.status === 'OLD' \? '原有效期至' : '有效期至'"\s*>\s*\{\{\s*formatRegistrationCertificateDate\(detail\.expiryDate\)\s*\}\}/,
   'detail date fields must not render Java LocalDate arrays with comma-separated displayText'
 )
 

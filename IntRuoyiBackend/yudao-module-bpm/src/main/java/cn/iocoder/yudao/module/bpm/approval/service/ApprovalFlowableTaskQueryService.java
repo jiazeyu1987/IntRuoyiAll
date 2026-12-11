@@ -38,19 +38,18 @@ public class ApprovalFlowableTaskQueryService {
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public PageResult<Task> todo(ApprovalTaskQueryContext context,String projection) {
         var nativeProjection=nativeTaskFields(context,false);
-        return todo(context,projection,nativeProjection.fields(),nativeProjection.joins());
+        return todo(context,projection,nativeProjection.fields(),nativeProjection);
     }
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public PageResult<Task> todo(ApprovalTaskQueryContext context, String projection,
             Map<String, cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.Field> fields) {
-        return todo(context,projection,fields,"");
+        return todo(context,projection,fields,null);
     }
     private PageResult<Task> todo(ApprovalTaskQueryContext context,String projection,
-            Map<String, cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.Field> fields,String joins) {
+            Map<String, cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.Field> fields,NativeApprovalListFilterSql.Projection nativeProjection) {
         Map<String,Object> p=parameters(context,projection,false); verify(p);
-        if (context.getListFilters()!=null && !context.getListFilters().isBlank()) p.put("nativeExtraSql",joins);
-        p.put("ew", listFilters(context, fields));
+        applyFilters(p, context, fields, nativeProjection, "t.PROC_INST_ID_", !Boolean.TRUE.equals(p.get("done")));
         long count=mapper.count(p);
         if (ApprovalQueryWindow.from(context).limit() == 0 || count == 0) {
             return new PageResult<>(List.of(), count);
@@ -65,20 +64,23 @@ public class ApprovalFlowableTaskQueryService {
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public PageResult<HistoricTaskInstance> done(ApprovalTaskQueryContext context,String projection) {
         var nativeProjection=nativeTaskFields(context,true);
-        return done(context,projection,nativeProjection.fields(),nativeProjection.joins());
+        return done(context,projection,nativeProjection.fields(),nativeProjection);
     }
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public PageResult<HistoricTaskInstance> done(ApprovalTaskQueryContext context, String projection,
             Map<String, cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.Field> fields) {
-        return done(context,projection,fields,"");
+        return done(context,projection,fields,null);
     }
     private PageResult<HistoricTaskInstance> done(ApprovalTaskQueryContext context,String projection,
-            Map<String, cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.Field> fields,String joins) {
+            Map<String, cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.Field> fields,NativeApprovalListFilterSql.Projection nativeProjection) {
         Map<String,Object> p=parameters(context,projection,true); verify(p);
-        if (context.getListFilters()!=null && !context.getListFilters().isBlank()) p.put("nativeExtraSql",joins);
-        p.put("ew", listFilters(context, fields));
-        long count=mapper.count(p); List<String> ids=mapper.window(p);
+        applyFilters(p, context, fields, nativeProjection, "t.PROC_INST_ID_", !Boolean.TRUE.equals(p.get("done")));
+        long count=mapper.count(p);
+        if (ApprovalQueryWindow.from(context).limit() == 0 || count == 0) {
+            return new PageResult<>(List.of(), count);
+        }
+        List<String> ids=mapper.window(p);
         if(ids.isEmpty()) return new PageResult<>(List.of(),count);
         var rows=history.createHistoricTaskInstanceQuery().taskIds(new HashSet<>(ids))
                 .taskTenantId((String)p.get("tenantText")).finished().includeTaskLocalVariables().list();
@@ -101,6 +103,20 @@ public class ApprovalFlowableTaskQueryService {
         return cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.wrapper(request, fields);
     }
 
+    private static void applyFilters(Map<String, Object> parameters, ApprovalTaskQueryContext context,
+            Map<String, cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.Field> fields,
+            NativeApprovalListFilterSql.Projection projection, String process, boolean runtime) {
+        var filters = listFilters(context, fields);
+        parameters.put("ew", filters);
+        // Values stay bound parameters: only server-owned SQL expressions determine JOIN dependencies.
+        String predicate = filters.getSqlSegment();
+        String extra = projection == null ? "" : projection.joinsFor(predicate);
+        parameters.put("nativeExtraSql", extra);
+        if ("BPM".equals(parameters.get("projection"))) {
+            parameters.put("nativeVariablesSql", NativeApprovalListFilterSql.variablesJoin(process, runtime, predicate + extra));
+        }
+    }
+
     private void verify(Map<String,Object> p) {
         if(mapper.countBrokenProvenance(p)!=0) throw new IllegalStateException("APPROVAL_OWNERSHIP_PROVENANCE_INCOMPLETE");
         Objects.requireNonNull(mapper.ownerships(p),"APPROVAL_OWNERSHIP_ROWS_REQUIRED")
@@ -118,12 +134,13 @@ public class ApprovalFlowableTaskQueryService {
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public PageResult<org.flowable.engine.history.HistoricProcessInstance> initiated(ApprovalTaskQueryContext context) {
         var p=parameters(context,"BPM",true);
-        if (context.getListFilters()!=null && !context.getListFilters().isBlank())
-            p.put("nativeVariablesSql",NativeApprovalListFilterSql.variablesJoin("p.PROC_INST_ID_",false));
         var nativeProjection=NativeApprovalListFilterSql.initiatedFields(context,summaryEnrichers);
-        if (context.getListFilters()!=null && !context.getListFilters().isBlank()) p.put("nativeExtraSql",nativeProjection.joins());
-        p.put("ew",listFilters(context,nativeProjection.fields()));
-        long count=mapper.countInitiated(p); var ids=mapper.windowInitiated(p);
+        applyFilters(p, context, nativeProjection.fields(), nativeProjection, "p.PROC_INST_ID_", false);
+        long count=mapper.countInitiated(p);
+        if (ApprovalQueryWindow.from(context).limit() == 0 || count == 0) {
+            return new PageResult<>(List.of(), count);
+        }
+        var ids=mapper.windowInitiated(p);
         var rows=ids.stream().map(id->Objects.requireNonNull(history.createHistoricProcessInstanceQuery()
                 .processInstanceId(id).processInstanceTenantId((String)p.get("tenantText")).includeProcessVariables().singleResult(),
                 "APPROVAL_PROCESS_WINDOW_CHANGED")).toList();
@@ -151,8 +168,6 @@ public class ApprovalFlowableTaskQueryService {
         var p=new HashMap<String,Object>(); p.put("tenant",tenant); p.put("tenantText",tenant.toString());
         p.put("userId",user); p.put("userText",user.toString()); p.put("global",context.isGlobalView());
         p.put("done",done); p.put("projection",projection); p.put("startNode",START_USER_NODE_ID);
-        if ("BPM".equals(projection) && context.getListFilters()!=null && !context.getListFilters().isBlank())
-            p.put("nativeVariablesSql",NativeApprovalListFilterSql.variablesJoin("t.PROC_INST_ID_",!done));
         p.put("offset",w.offset());p.put("limit",w.limit());p.put("keyword",literalKeyword(context.getKeyword()));
         Collection<String> groups=null;
         if(!done && !context.isGlobalView()) {

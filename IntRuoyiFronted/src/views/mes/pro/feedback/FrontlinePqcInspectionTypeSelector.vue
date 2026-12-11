@@ -16,10 +16,11 @@
           :data-pqc-inspection-rule-tab="tab.ruleKey"
           :class="{ active: selectedRuleKey === tab.ruleKey }"
           :aria-pressed="selectedRuleKey === tab.ruleKey"
+          :title="`${tab.type === 'PATROL' ? `巡检第 ${displayedPatrolRound} 轮` : tab.label}：当前检验组已提交工序数／适用工序总数；本轮应检数量按件计算，两者含义不同。`"
           :disabled="disabled"
           @click="selectType(tab.ruleKey)"
         >
-          <strong>{{ tab.label }}<small class="pqc-inspection-selector__count">({{ tab.submittedCount }}/{{ tab.totalCount }})</small></strong>
+          <strong>{{ tab.label }}<small class="pqc-inspection-selector__count">({{ tab.submittedCount }}/{{ tab.totalCount }} 工序)</small></strong>
           <span v-if="tab.type === 'PATROL'">
             {{
               `第 ${displayedPatrolRound} 轮`

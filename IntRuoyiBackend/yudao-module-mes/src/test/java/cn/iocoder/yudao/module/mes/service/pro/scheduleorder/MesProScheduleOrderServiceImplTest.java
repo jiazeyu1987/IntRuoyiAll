@@ -112,6 +112,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PRIORITY_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PROCESS_WIP_CALENDAR_RULE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PROCESS_WIP_NOT_EXISTS;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_RESOURCE_CAPACITY_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_PROMISE_DATE_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_SCHEDULE_CONFIG_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_SCHEDULE_ORDER_ROUTE_FLOW_CONFIG_REQUIRED;
@@ -2357,8 +2358,9 @@ class MesProScheduleOrderServiceImplTest {
                 (MesProRouteScheduleConfigDO config) -> 750706L == config.getId()));
     }
 
-    @Test
-    void saveProcessWipSettings_shouldBackfillCalendarRuleFromRouteScheduleConfigWhenEnablingNightShift() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"MANUAL_OVERRIDE", "INFINITE_FORMULA"})
+    void saveProcessWipSettings_shouldBackfillCalendarRuleFromRouteScheduleConfigWhenEnablingNightShift(String mode) {
         MesProScheduleOrderDO scheduleOrder = MesProScheduleOrderDO.builder()
                 .id(900711L)
                 .code("SCH-711")
@@ -2374,6 +2376,7 @@ class MesProScheduleOrderServiceImplTest {
                 .routeProcessId(710711L)
                 .processId(700711L)
                 .routeScheduleConfigId(600711L)
+                .capacityMode(mode)
                 .enabled(Boolean.TRUE)
                 .progressPercent(new BigDecimal("20"))
                 .calendarRuleId(null)
@@ -2385,6 +2388,10 @@ class MesProScheduleOrderServiceImplTest {
                 .id(600711L)
                 .routeVersionId(600711L)
                 .routeProcessId(710711L)
+                .capacityMode(mode)
+                .hourlyCapacity("MANUAL_OVERRIDE".equals(mode) ? new BigDecimal("120") : null)
+                .infiniteDurationQuantityFactor("INFINITE_FORMULA".equals(mode) ? BigDecimal.ONE : null)
+                .infiniteDurationBaseMinutes("INFINITE_FORMULA".equals(mode) ? BigDecimal.TEN : null)
                 .calendarRuleId(300711L)
                 .build();
         MesProScheduleOrderProcessWipSettingsReqVO reqVO = new MesProScheduleOrderProcessWipSettingsReqVO();
@@ -2407,6 +2414,9 @@ class MesProScheduleOrderServiceImplTest {
         MesProScheduleOrderProcessDO updateObj = processCaptor.getValue();
         assertEquals(800711L, updateObj.getId());
         assertEquals(Boolean.TRUE, updateObj.getNightShiftEnabled());
+        assertEquals(mode, updateObj.getCapacityMode());
+        assertEquals(routeScheduleConfig.getInfiniteDurationQuantityFactor(), updateObj.getInfiniteDurationQuantityFactor());
+        assertEquals(routeScheduleConfig.getInfiniteDurationBaseMinutes(), updateObj.getInfiniteDurationBaseMinutes());
         assertEquals(300711L, updateObj.getCalendarRuleId());
         assertEquals(LocalDateTime.of(2026, 7, 18, 0, 0), updateObj.getPlannedStartTime());
         verify(scheduleOrderOperationLogMapper).insert(any(MesProScheduleOrderOperationLogDO.class));
@@ -2661,6 +2671,38 @@ class MesProScheduleOrderServiceImplTest {
         }
 
         assertEquals(PRO_SCHEDULE_ORDER_PROCESS_WIP_CALENDAR_RULE_REQUIRED.getCode(), exception.getCode());
+        verify(scheduleOrderProcessMapper, never()).updateById(any(MesProScheduleOrderProcessDO.class));
+        verify(scheduleOrderOperationLogMapper, never()).insert(any(MesProScheduleOrderOperationLogDO.class));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullSource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"0", "-1"})
+    void saveProcessWipSettings_shouldRejectNightShiftBeforeWritingWhenSnapshotShiftHoursAreInvalid(String hours) {
+        var order = MesProScheduleOrderDO.builder().id(900903L).routeId(500903L).routeVersionId(600903L)
+                .status(MesProScheduleOrderStatusEnum.IN_PROGRESS.getStatus()).manualFinished(false).build();
+        var process = MesProScheduleOrderProcessDO.builder().id(800903L).scheduleOrderId(900903L)
+                .routeVersionId(600903L).routeProcessId(710903L).processId(700903L).enabled(true)
+                .progressPercent(new BigDecimal("20")).nightShiftEnabled(false)
+                .shiftHours(hours == null ? null : new BigDecimal(hours))
+                .shiftCapacityTotal(new BigDecimal("1200")).build();
+        var config = routeConfig(750903L, 600903L, 710903L, false);
+        config.setCalendarRuleId(300903L);
+        var request = new MesProScheduleOrderProcessWipSettingsReqVO();
+        request.setRouteVersionId(600903L);
+        request.setRouteProcessId(710903L);
+        request.setNightShiftEnabled(true);
+        request.setReason("工作台设置夜班");
+        stubProcessWipScheduleOrders(order);
+        when(scheduleOrderProcessMapper.selectListByScheduleOrderIds(Set.of(900903L))).thenReturn(List.of(process));
+        when(routeScheduleConfigMapper.selectByRouteVersionIdAndRouteProcessId(600903L, 710903L)).thenReturn(config);
+
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> scheduleOrderService.saveProcessWipSettings(request));
+
+        assertEquals(PRO_SCHEDULE_ORDER_RESOURCE_CAPACITY_REQUIRED.getCode(), error.getCode());
+        verify(routeScheduleConfigService).validateNightShiftResources(710903L, config.getCapacityMode());
+        verify(routeScheduleConfigMapper, never()).updateById(any(MesProRouteScheduleConfigDO.class));
         verify(scheduleOrderProcessMapper, never()).updateById(any(MesProScheduleOrderProcessDO.class));
         verify(scheduleOrderOperationLogMapper, never()).insert(any(MesProScheduleOrderOperationLogDO.class));
     }

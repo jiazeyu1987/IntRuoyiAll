@@ -335,6 +335,9 @@ public class MesEdhrApprovalCenterQueryContractTest {
         doReturn(1L).when(handoffs).selectCount(any(Wrapper.class));
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 () -> handoffs.selectApprovalCenterPrefix(1L, 12L, false, false, "missing", 400L, null));
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> handoffs.selectApprovalCenterPrefix(1L, 12L, false, true, null, 400L,
+                        "[{\"key\":\"source\",\"operator\":\"contains\",\"value\":\"NO-MATCH\"}]"));
         verify(handoffs, never()).selectList(any(Wrapper.class));
     }
 
@@ -419,7 +422,8 @@ public class MesEdhrApprovalCenterQueryContractTest {
                 }
                 for (String keyword : Arrays.asList(null, "PQC_%\\Literal")) {
                     handoffCounts.clear(); handoffLists.clear();
-                    handoffs.selectApprovalCenterPrefix(7L, 12L, global, done, keyword, 400L, null);
+                    handoffs.selectApprovalCenterPrefix(7L, 12L, global, done, keyword, 400L,
+                            "[{\"key\":\"source\",\"operator\":\"contains\",\"value\":\"E2E1211-DJM-NOMATCH-DONE\"}]");
                     assertEquals(2, handoffCounts.size()); assertEquals(1, handoffLists.size());
                     String invalidSql = assertParsedBoundSql(configuration, tenant, pagination, MesActiveOrderHandoffTaskMapper.class,
                             "selectCount", handoffCounts.get(0), false, done);
@@ -427,6 +431,11 @@ public class MesEdhrApprovalCenterQueryContractTest {
                             "selectCount", handoffCounts.get(1), false, done);
                     String listSql = assertParsedBoundSql(configuration, tenant, pagination, MesActiveOrderHandoffTaskMapper.class,
                             "selectList", handoffLists.get(0), true, done);
+                    for (String sql : List.of(countSql, listSql)) {
+                        assertTrue(sql.contains("'电子批记录审批 活跃订单交接任务' LIKE ? ESCAPE '!'"));
+                        assertFalse(sql.contains("LOWER(TRIM(COALESCE(CAST((CONCAT("));
+                    }
+                    assertTrue(handoffCounts.get(1).getParamNameValuePairs().containsValue("%e2e1211-djm-nomatch-done%"));
                     assertEquals(((Select) JsqlParserGlobal.parse(countSql)).getPlainSelect().getWhere().toString(),
                             ((Select) JsqlParserGlobal.parse(listSql)).getPlainSelect().getWhere().toString(),
                             "tenant-processed handoff count/list must retain identical eligibility");
