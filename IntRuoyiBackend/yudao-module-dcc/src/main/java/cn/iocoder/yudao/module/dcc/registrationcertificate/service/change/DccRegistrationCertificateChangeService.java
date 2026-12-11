@@ -123,7 +123,7 @@ public class DccRegistrationCertificateChangeService {
         String hash = sha256(JsonUtils.toJsonString(java.util.Arrays.asList(tenantId, actorId, certificateId,
                 targetVersionId, revision, date, reason.trim(), evidenceFileId)).getBytes(StandardCharsets.UTF_8));
         ExistingEvent existing = findExistingEvent(tenantId, key);
-        if (existing != null) return replayChangeSubmission(existing, hash);
+        if (existing != null) return replayChangeSubmission(existing, hash, actorId);
         CertificateState state = requireHistoricalState(tenantId, certificateId, targetVersionId, revision);
         String corrected = supplementFacts(state.snapshot().factsJson(), date, businessClock.businessDate());
         var evidence = requireHistoricalEvidence(tenantId, targetVersionId, evidenceFileId);
@@ -279,7 +279,7 @@ public class DccRegistrationCertificateChangeService {
         String payloadHash = payloadHash("CHANGE_SUBMIT", command, uploadFile);
         ExistingEvent existing = findExistingEvent(command.tenantId(), command.idempotencyKey());
         if (existing != null) {
-            return replayChangeSubmission(existing, payloadHash);
+            return replayChangeSubmission(existing, payloadHash, command.actorId());
         }
         ChangeSelection selection = validateSelection(command);
         CertificateState state = requireCurrentState(command.tenantId(), command.certificateId(),
@@ -1151,17 +1151,19 @@ public class DccRegistrationCertificateChangeService {
                 event.sourceSnapshotId(), event.targetSnapshotId(), "APPLIED");
     }
 
-    private Long replayChangeSubmission(ExistingEvent event, String payloadHash) {
+    private Long replayChangeSubmission(ExistingEvent event, String payloadHash, Long actorId) {
         ChangeEventDetail detail = JsonUtils.parseObject(event.detailJson(), ChangeEventDetail.class);
         if (!EVENT_CHANGE_SUBMITTED.equals(event.eventType()) || detail == null
                 || !Objects.equals(payloadHash, detail.payloadHash())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_IDEMPOTENCY_CONFLICT);
         }
         Long requestId = jdbcTemplate.queryForObject("""
-                SELECT approval_request_id
-                  FROM dcc_registration_certificate_change
-                 WHERE tenant_id = ? AND event_id = ? AND status = ?
-                """, Long.class, event.tenantId(), event.eventId(), STATUS_PENDING_APPROVAL);
+                SELECT c.approval_request_id
+                  FROM dcc_registration_certificate_change c
+                  JOIN dcc_registration_certificate_access_request r
+                    ON r.tenant_id = c.tenant_id AND r.id = c.approval_request_id
+                 WHERE c.tenant_id = ? AND c.event_id = ? AND r.requester_user_id = ?
+                """, Long.class, event.tenantId(), event.eventId(), actorId);
         if (requestId == null || requestId <= 0) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_CHANGE_HISTORY_CONFLICT);
         }

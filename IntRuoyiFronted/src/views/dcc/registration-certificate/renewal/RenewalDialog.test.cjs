@@ -14,6 +14,7 @@ function load(type, valid = true) {
     computed: getter => typeof getter === 'function' ? { get value() { return getter() } } : { get value() { return getter.get() }, set value(v) { getter.set(v) } },
     watch: (_source, callback) => callback(),
     parseFacts: JSON.parse, FormData, Date, generateUUID: () => 'uuid',
+    createSubmissionKey: () => { let key; return { get: () => key ??= 'uuid', clear: () => { key = undefined } } },
     formatRegistrationCertificateDate: String, resolveRegistrationCertificateUserMessage: error => error.message,
     submitRegistrationCertificateRenewal: async (...args) => calls.push(args)
   }

@@ -146,12 +146,56 @@ class MesTeamLeaderActiveOrderReleaseLossSourceReaderTest {
         assertTrue(reader.read(command()).getProcessSources().isEmpty());
     }
 
-    @Test void unapprovedCorrectionIsExcludedFromReadOnly() {
+    @Test void unsignedCorrectionIsReportedByReadOnly() {
         when(revisionMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenReturn(List.of(
                 cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO.builder().id(77L).build()));
         var result = reader.readOnly(command());
         assertTrue(result.getProcessSources().isEmpty());
-        assertTrue(result.getBlockers().stream().noneMatch(b -> "LOSS_SOURCE_INVALID".equals(b.getBlockerType())));
+        assertTrue(result.getBlockers().stream().anyMatch(b -> "LOSS_SOURCE_INVALID".equals(b.getBlockerType())));
+    }
+
+    @Test void originalApprovingLeaderSignedZeroLossCorrectionNeedsNoSecondReview() {
+        String corrected = payload(ACTIVE_ORDER_ID, "0", "[]");
+        when(eventMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(event(corrected)));
+        when(feedbackMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(feedback().setUnqualifiedQuantity(BigDecimal.ZERO)));
+        when(revisionMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(leaderCorrection(corrected)));
+        for (var result : List.of(reader.read(command()), reader.readOnly(command()))) {
+            assertTrue(result.getBlockers().isEmpty(), () -> result.getBlockers().toString());
+            assertEquals(1, result.getProcessSources().size());
+            assertEquals(BigDecimal.ZERO, result.getProcessSources().get(0).getFormalLossQuantity());
+            assertEquals(7201L, result.getProcessSources().get(0).getReview().getId());
+            assertEquals(null, result.getProcessSources().get(0).getReview().getSourceRevisionId());
+        }
+    }
+
+    @Test void correctionByAnotherSignerStillRequiresReviewOfThatRevision() {
+        when(revisionMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(leaderCorrection(lossPayload(ACTIVE_ORDER_ID)).setRevisionSignatureUserId(9999L)));
+        assertTrue(reader.read(command()).getProcessSources().isEmpty());
+    }
+
+    @Test void leaderCorrectionCannotHideMismatchedCurrentPayload() {
+        when(revisionMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(leaderCorrection(payload(ACTIVE_ORDER_ID, "0", "[]"))));
+        assertTrue(reader.read(command()).getProcessSources().isEmpty());
+        assertTrue(reader.readOnly(command()).getProcessSources().isEmpty());
+    }
+
+    @Test void leaderCorrectionCannotHideMissingCorrectionSignature() {
+        when(revisionMapper.selectList(org.mockito.ArgumentMatchers.any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(leaderCorrection(lossPayload(ACTIVE_ORDER_ID)).setRevisionSignatureId(null)));
+        assertTrue(reader.read(command()).getProcessSources().isEmpty());
+    }
+
+    private static cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO leaderCorrection(String after) {
+        return cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO.builder()
+                .id(12L).eventId(1001L).revisionStatus("EFFECTIVE")
+                .afterPayload(after).revisionSignatureId(4693L).revisionSignatureUserId(3001L)
+                .revisionSignatureSnapshot("{\"signedAt\":\"2026-08-01T10:00:00\"}")
+                .serverRevisionTime(LocalDateTime.of(2026, 8, 1, 10, 0)).build();
     }
 
     @Test void malformedOtherCycleAndOldSnapshotDoNotBlockCurrentSource() {

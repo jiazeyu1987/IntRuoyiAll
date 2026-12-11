@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
+
 import cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_ACTIVE_ORDER_COMPLETION_EVIDENCE_LOCKED;
 
@@ -974,11 +977,17 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("ACTIVE_ORDER_ADD")
     public MesTeamLeaderActiveOrderAddResult addActiveOrder(MesTeamLeaderActiveOrderAddReqBO reqBO) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("leaderUserId", reqBO == null ? null : reqBO.getLeaderUserId());
+        MesWorkflowDiagnostics.reference("workOrderId", reqBO == null ? null : reqBO.getWorkOrderId());
+
         if (reqBO == null || reqBO.getLeaderUserId() == null || reqBO.getWorkOrderId() == null
                 || reqBO.getIdempotencyKey() == null || reqBO.getIdempotencyKey().isBlank()) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "activeOrder");
         }
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         if (Boolean.TRUE.equals(reqBO.getSimulated())) {
             validateSimulationRunId(reqBO.getSimulationRunId());
@@ -1036,7 +1045,9 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 .build();
         List<PlannedPqcTask> pqcTaskPlan = preparePqcTaskPlan(activeOrder, qaSource);
         try {
+            MesWorkflowDiagnostics.stage("PERSIST_ACTIVE_ORDER");
             activeOrderMapper.insert(activeOrder);
+            MesWorkflowDiagnostics.reference("activeOrderId", activeOrder.getId());
         } catch (DuplicateKeyException ex) {
             MesProcessPoolActiveOrderDO concurrentlyAdded = selectExistingActiveOrder(reqBO.getWorkOrderId(), routeId,
                     routeVersionId);
@@ -1079,6 +1090,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         if (tenantId == null || tenantId <= 0 || leaderUserId == null) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "resetFixedSimulationActiveOrder");
         }
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         fixedTestOrderInitializer.createWorkOrderIfMissing(leaderUserId);
         fixedTestOrderPickListInitializer.prepareForReset(FIXED_TEST_WORK_ORDER_CODE, leaderUserId);
@@ -1604,10 +1616,16 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("ACTIVE_ORDER_REBUILD")
     public MesTeamLeaderActiveOrderRebuildResult rebuildActiveOrder(MesTeamLeaderActiveOrderRebuildReqBO reqBO) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("leaderUserId", reqBO == null ? null : reqBO.getLeaderUserId());
+        MesWorkflowDiagnostics.reference("activeOrderId", reqBO == null ? null : reqBO.getActiveOrderId());
+
         if (reqBO == null || reqBO.getLeaderUserId() == null || reqBO.getActiveOrderId() == null) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "rebuildActiveOrder");
         }
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         MesProcessPoolActiveOrderDO activeOrder = requireActiveOrderForRebuild(reqBO.getLeaderUserId(),
                 reqBO.getActiveOrderId());
@@ -2131,16 +2149,26 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("ACTIVE_ORDER_REMOVE")
     public void removeActiveOrder(MesTeamLeaderActiveOrderRemoveReqBO reqBO) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("leaderUserId", reqBO == null ? null : reqBO.getLeaderUserId());
+        MesWorkflowDiagnostics.reference("activeOrderId", reqBO == null ? null : reqBO.getActiveOrderId());
+
         if (reqBO == null || reqBO.getLeaderUserId() == null || reqBO.getActiveOrderId() == null) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "removeActiveOrder");
         }
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectByIdForUpdate(reqBO.getActiveOrderId());
         if (activeOrder == null || !Objects.equals(activeOrder.getLeaderUserId(), reqBO.getLeaderUserId())) {
             throw exception(PRO_PROCESS_POOL_ACTIVE_ORDER_NOT_EXISTS, reqBO.getActiveOrderId());
         }
         nonconformanceReviewService.ensureWorkOrderNotFrozen(activeOrder.getWorkOrderId(), "活跃订单移除");
+        if (processPoolEventMapper.existsProductionReportByActiveOrder(currentTenantId(), activeOrder.getId())) {
+            throw exception(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants
+                    .PRO_PROCESS_POOL_ACTIVE_ORDER_REPORT_REMOVAL_BLOCKED);
+        }
         requireNoCompletionEvidence(activeOrder.getId());
         requireNoReleaseApplication(activeOrder.getId());
         String beforeSnapshot = activeOrderMaintenanceSnapshot(activeOrder);
@@ -2209,6 +2237,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 || expectedScope.getOrderVersions().size() != expectedScope.getOrderIds().size()) {
             throw exception(PRO_PROCESS_POOL_DATA_CLEANUP_CONFIRM_REQUIRED);
         }
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         MesTeamLeaderDataCleanupPreview current = previewDataCleanup(leaderUserId);
         if (!Objects.equals(current.getOrderIds(), expectedScope.getOrderIds())
@@ -2683,11 +2712,17 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("ACTIVE_ORDER_MOVE")
     public void moveActiveOrder(MesTeamLeaderActiveOrderMoveReqBO reqBO) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("leaderUserId", reqBO == null ? null : reqBO.getLeaderUserId());
+        MesWorkflowDiagnostics.reference("activeOrderId", reqBO == null ? null : reqBO.getActiveOrderId());
+
         if (reqBO == null || reqBO.getLeaderUserId() == null || reqBO.getActiveOrderId() == null
                 || (!"UP".equals(reqBO.getDirection()) && !"DOWN".equals(reqBO.getDirection()))) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "moveActiveOrder");
         }
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         List<MesProcessPoolActiveOrderDO> activeOrders =
                 activeOrderMapper.selectActiveListByLeaderForUpdate(reqBO.getLeaderUserId());
@@ -2762,12 +2797,19 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("ACTIVE_ORDER_CLOSE")
     public void closeForRelease(Long activeOrderId, Integer expectedVersion,
                                 Long releaseDecisionId, Long actorUserId,
                                 String parentSignatureRecordId) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("actorUserId", actorUserId);
+        MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
+        MesWorkflowDiagnostics.reference("expectedVersion", expectedVersion);
+
         if (activeOrderId == null || expectedVersion == null || releaseDecisionId == null || actorUserId == null) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "closeActiveOrderForRelease");
         }
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         MesProcessPoolActiveOrderDO activeOrder = activeOrderMapper.selectByIdForUpdate(activeOrderId);
         if (activeOrder == null || !STATUS_ACTIVE.equals(activeOrder.getActiveStatus())) {
@@ -4069,6 +4111,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots = enabledProcesses.stream()
                 .map(process -> toProcessSnapshot(activeOrder, process, erpFixedQuantity))
                 .toList();
+        MesWorkflowDiagnostics.stage("FREEZE_PROCESS_SNAPSHOTS");
         if (!Boolean.TRUE.equals(processSnapshotMapper.insertBatch(snapshots))) {
             throw new IllegalStateException("Failed to insert active order process snapshots");
         }

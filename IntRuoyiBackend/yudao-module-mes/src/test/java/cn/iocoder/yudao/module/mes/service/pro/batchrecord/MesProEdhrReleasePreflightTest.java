@@ -45,6 +45,7 @@ class MesProEdhrReleasePreflightTest {
         ReflectionTestUtils.setField(service, "managerApprovalService", manager);
         ReflectionTestUtils.setField(service, "lifecycleGuard", lifecycle);
         ReflectionTestUtils.setField(service, "nonconformanceReviewService", freeze);
+        ReflectionTestUtils.setField(service, "marketReleaseAccess", mock(MesMarketReleaseAccess.class));
         task = new MesProEdhrWorkTaskDO().setId(177L).setBusinessScopeId(9200L).setBatchExecutionId(901L).setWorkOrderId(301L)
                 .setTaskType(MesProEdhrWorkTaskService.TASK_TYPE_RELEASE_APPROVE).setBusinessScopeType("RELEASE_TRANSACTION")
                 .setStatus(MesProEdhrWorkTaskStatus.TODO).setAssigneeUserId(100L);
@@ -56,6 +57,37 @@ class MesProEdhrReleasePreflightTest {
         when(batches.selectById(901L)).thenReturn(batch);
     }
     @AfterEach void cleanup() { security.close(); TenantContextHolder.clear(); }
+
+    @Test void finalizationLogsLedgerLockFailureWithOriginalRequestAndPreservesException() {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(
+                cn.iocoder.yudao.module.bpm.approval.content.ApprovalReviewDiagnostics.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            var ledger = mock(cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService.class);
+            var original = new IllegalStateException("private-lock-message");
+            doThrow(original).when(ledger).acquireLedgerLock();
+            ReflectionTestUtils.setField(service, "gxpAuditService", ledger);
+            String key = java.util.UUID.randomUUID().toString();
+            var command = new cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFinalizationCommand()
+                    .setAction(cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFinalizationAction.APPROVE)
+                    .setIdempotencyKey(key).setWorkTaskId(177L).setBatchExecutionId(901L).setReleaseTransactionId(9200L);
+            assertSame(original, assertThrows(IllegalStateException.class, () -> service.finalizeRelease(command)));
+            String logs = appender.list.stream().map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                    .reduce("", (a, b) -> a + "\n" + b);
+            assertTrue(logs.contains("operation=MARKET_RELEASE_FINALIZE"));
+            assertTrue(logs.contains("key=" + key));
+            assertTrue(logs.contains("taskId=177"));
+            assertTrue(logs.contains("batchId=901 releaseId=9200"));
+            assertTrue(logs.contains("event=FAILED stage=AUDIT_LEDGER_LOCK"));
+            assertFalse(logs.contains("private-lock-message"));
+            verifyNoInteractions(transactions, batches);
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+    }
 
     @Test void validGraphUsesReadOnlyGuardsAndManagedQualification() {
         when(manager.isManagedReleaseTransaction(9200L)).thenReturn(true);

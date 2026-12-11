@@ -193,7 +193,13 @@ const goBack = async () => {
     await router.push({ path: reverseTraceHistoryPath, query: { reverseTraceExpired: '1' } })
     return
   }
-  await router.push({ path: resolveReturnPath() })
+  const path = resolveReturnPath()
+  await router.push({
+    path,
+    query: path === reverseTraceHistoryPath && typeof route.query.historyListState === 'string'
+      ? { historyListState: route.query.historyListState }
+      : {}
+  })
 }
 
 watch(

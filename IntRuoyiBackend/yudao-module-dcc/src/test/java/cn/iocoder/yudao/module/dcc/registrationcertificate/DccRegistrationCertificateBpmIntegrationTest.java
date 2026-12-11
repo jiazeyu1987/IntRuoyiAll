@@ -236,7 +236,7 @@ class DccRegistrationCertificateBpmIntegrationTest {
                 ArgumentCaptor.forClass(BpmProcessInstanceCreateReqDTO.class);
         verify(bpmProcessInstanceApi).createProcessInstance(eq(ACTOR_ID), captor.capture());
         BpmProcessInstanceCreateReqDTO bpmRequest = captor.getValue();
-        assertEquals("注册证下载审批 国械注准20263000001", bpmRequest.getName());
+        assertEquals("注册证下载审批 示例医疗器械有限公司 一次性使用无菌导管", bpmRequest.getName());
         assertEquals("国械注准20263000001", bpmRequest.getVariables().get("certificateNo"));
         assertEquals("DOWNLOAD_FILE", bpmRequest.getVariables().get("requestType"));
         assertEquals("request-1001", bpmRequest.getVariables().get("requestKey"));
@@ -549,6 +549,8 @@ class DccRegistrationCertificateBpmIntegrationTest {
         request.setDetailJson("""
                 {
                   "requestType": "DOWNLOAD_FILE",
+                  "ownerCompanyName": "示例医疗器械有限公司",
+                  "certificateName": "一次性使用无菌导管",
                   "certificateNo": "国械注准20263000001",
                   "businessFileIds": [990819182]
                 }

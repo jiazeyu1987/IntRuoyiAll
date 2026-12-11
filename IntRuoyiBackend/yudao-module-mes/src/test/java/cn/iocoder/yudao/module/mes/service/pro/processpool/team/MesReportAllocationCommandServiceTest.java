@@ -113,6 +113,8 @@ class MesReportAllocationCommandServiceTest {
                 .thenReturn(new cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProBatchRecordExecutionFieldAuditSignatureResult()
                         .setSignatureId(9902L).setActorId(3001L).setPasswordVerified(true).setSignedAt(LocalDateTime.now()));
         MesProductionDisplayedContextFixture.attach(service);
+        // Use the same revision source for displayed context and correction assertions.
+        ReflectionTestUtils.setField(service, "revisionMapper", revisionMapper);
         org.mockito.Mockito.lenient().when(signatureService.recordTeamLeaderReviewSignature(any(), any(), any(),
                 org.mockito.ArgumentMatchers.eq("PROCESS_POOL_EVENT"), org.mockito.ArgumentMatchers.eq(1001L),
                 org.mockito.ArgumentMatchers.eq("生产报工组长复核")))
@@ -716,6 +718,87 @@ class MesReportAllocationCommandServiceTest {
         assertEquals(3001L, reviewCaptor.getValue().getReviewSignatureUserId());
         verify(allocationMapper).attachReviewToCurrentRowsByEventId(
                 org.mockito.ArgumentMatchers.eq(1001L), org.mockito.ArgumentMatchers.eq(7301L),
+                org.mockito.ArgumentMatchers.eq(3001L), any());
+        verify(completionService).reconcileAffectedAllocations(event, List.of(currentWithReview));
+        verify(reportManagementSummaryService).refreshProductionEvent(event);
+        verify(allocationMapper, never()).insertBatch(anyCollection());
+        verify(allocationMapper, never()).supersedeCurrentRows(anyCollection(), any());
+        verify(quantityFragmentService, never()).rebuildForVersion(any(), any(), anyCollection());
+        assertEquals("confirm-initial-unchanged", state.getLastIdempotencyKey());
+    }
+
+    @Test
+    void unchangedCorrectedAllocationMustReplaceOldApproval() {
+        MesProProcessPoolEventDO event = event().setReportOutputQuantity(new BigDecimal("6000"));
+        event.setRawPayload(event.getRawPayload().replace(":300", ":6000").replace("\"lossQuantity\":0", "\"lossQuantity\":1"));
+        MesProcessPoolReportAllocationDO currentWithoutReview =
+                allocation(7101L, 8101L, 9001L, 5101L, "6000").setReviewId(7001L);
+        MesProcessPoolReportAllocationDO currentWithReview =
+                allocation(7101L, 8101L, 9001L, 5101L, "6000").setReviewId(7301L);
+        MesProcessPoolReportAllocationStateDO state = MesProcessPoolReportAllocationStateDO.builder()
+                .id(7201L).eventId(1001L).currentVersion(1).build();
+        MesProcessPoolActiveOrderDO activeOrder = activeOrder(8101L, 9001L);
+        MesProWorkOrderDO workOrder = workOrder(9001L, "A");
+        MesProcessPoolSubmissionReviewDO[] insertedReview = new MesProcessPoolSubmissionReviewDO[1];
+        when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event);
+        when(poolQuantityService.requirePoolQuantity(event)).thenReturn(new BigDecimal("6000"));
+        when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
+        when(allocationMapper.selectListByEventIdForUpdate(1001L))
+                .thenReturn(List.of(currentWithoutReview), List.of(currentWithReview));
+        org.mockito.Mockito.lenient().when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(activeOrder));
+        for (MesProcessPoolActiveOrderDO fixtureOrder : List.of(activeOrder)) {
+            org.mockito.Mockito.lenient().when(activeOrderMapper.selectByIdForUpdate(fixtureOrder.getId())).thenReturn(fixtureOrder);
+        }
+        when(releaseStateService.findReleasedActiveOrderIdsForUpdate(anyCollection())).thenReturn(Set.of());
+        when(workOrderMapper.selectListByIdsForUpdate(List.of(9001L))).thenReturn(List.of(workOrder));
+
+        var oldApproval = MesProcessPoolSubmissionReviewDO.builder().id(7001L).eventId(1001L)
+                .leaderUserId(3001L).leaderType("PRODUCTION").reviewStatus("APPROVED").reviewRound(0)
+                .reviewSignatureId(9001L).reviewSignatureUserId(3001L).reviewedAt(LocalDateTime.now())
+                .reviewSignatureSnapshotJson("{}").build();
+        var revision = cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventRevisionDO.builder()
+                .id(802L).eventId(1001L).revisionSignatureId(9802L).afterPayload("{\"supersededReviewId\":7001}").build();
+        when(reviewMapper.selectLatestByEventIdForUpdate(1001L)).thenReturn(oldApproval);
+        when(reviewMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of(oldApproval));
+        when(revisionMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of(revision));
+        var resolver = (cn.iocoder.yudao.module.mes.service.pro.handoff.MesSignedReturnCorrectionResolver)
+                ReflectionTestUtils.getField(service, "returnCorrectionResolver");
+        when(resolver.find(event, oldApproval)).thenReturn(revision);
+        when(signatureService.recordTeamLeaderReviewSignature(any(), any(), any(),
+                any(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesTeamLeaderReviewSignatureContext.class))).thenReturn(9901L);
+        when(reviewMapper.insert(any(MesProcessPoolSubmissionReviewDO.class))).thenAnswer(invocation -> {
+            MesProcessPoolSubmissionReviewDO review = invocation.getArgument(0);
+            review.setId(7301L);
+            insertedReview[0] = review;
+            return 1;
+        });
+        when(allocationMapper.replaceReviewForCurrentRows(
+                org.mockito.ArgumentMatchers.eq(List.of(7101L)), org.mockito.ArgumentMatchers.eq(7001L), org.mockito.ArgumentMatchers.eq(7301L),
+                org.mockito.ArgumentMatchers.eq(3001L), any())).thenReturn(1);
+        when(stateMapper.updateById(state)).thenReturn(1);
+        when(releaseStateService.findReleasedActiveOrderIds(List.of(8101L))).thenReturn(Set.of());
+        when(workOrderMapper.selectListByIds(List.of(9001L))).thenReturn(List.of(workOrder));
+
+        MesReportAllocationSnapshot snapshot = MesProductionDisplayedContextFixture.save(service, MesReportAllocationSaveCommand.builder()
+                .eventId(1001L).leaderUserId(3001L).leaderType("PRODUCTION").expectedVersion(1)
+                .idempotencyKey("confirm-initial-unchanged").allocationMode(MesProcessPoolReportAllocationDO.MODE_MANUAL)
+                .reason("确认初始分配无误").signaturePassword("review-pass")
+                .allocations(List.of(MesReportAllocationSaveLine.builder().activeOrderId(8101L)
+                        .allocatedQuantity(new BigDecimal("6000")).build())).build());
+
+        assertEquals(1, snapshot.getVersion());
+        assertAmount("6000", snapshot.getTotalAllocatedQuantity());
+        ArgumentCaptor<MesProcessPoolSubmissionReviewDO> reviewCaptor =
+                ArgumentCaptor.forClass(MesProcessPoolSubmissionReviewDO.class);
+        verify(reviewMapper).insert(reviewCaptor.capture());
+        assertEquals(7301L, insertedReview[0].getId());
+        assertEquals(802L, insertedReview[0].getSourceRevisionId());
+        assertEquals(7001L, insertedReview[0].getSupersededReviewId());
+        assertEquals(MesProcessPoolSubmissionReviewDO.STATUS_APPROVED, reviewCaptor.getValue().getReviewStatus());
+        assertEquals(9901L, reviewCaptor.getValue().getReviewSignatureId());
+        assertEquals(3001L, reviewCaptor.getValue().getReviewSignatureUserId());
+        verify(allocationMapper).replaceReviewForCurrentRows(
+                org.mockito.ArgumentMatchers.eq(List.of(7101L)), org.mockito.ArgumentMatchers.eq(7001L), org.mockito.ArgumentMatchers.eq(7301L),
                 org.mockito.ArgumentMatchers.eq(3001L), any());
         verify(completionService).reconcileAffectedAllocations(event, List.of(currentWithReview));
         verify(reportManagementSummaryService).refreshProductionEvent(event);

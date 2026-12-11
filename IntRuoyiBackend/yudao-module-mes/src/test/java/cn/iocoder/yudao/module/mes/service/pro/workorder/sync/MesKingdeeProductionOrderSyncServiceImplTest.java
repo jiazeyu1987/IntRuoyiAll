@@ -1199,16 +1199,16 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
     }
 
     @Test
-    void syncWorkOrders_keepsVerifyingFinishedHistoricalOrderWhenKingdeeBillMissing() {
+    void syncWorkOrders_warnsAndContinuesWhenFinishedHistoricalOrderMissingFromKingdee() {
         assertHistoricalOrderStillRequiresErpStatus(MesProWorkOrderDO.builder()
                 .id(501L).status(MesProWorkOrderStatusEnum.FINISHED.getStatus()).build(),
-                "ERP status query did not return production order: WO-HISTORY");
+                null);
     }
 
     @Test
-    void syncWorkOrders_keepsVerifyingHistoricalOrderWithUnknownLocalStatus() {
+    void syncWorkOrders_warnsAndContinuesWhenHistoricalOrderStatusUnknownLocally() {
         assertHistoricalOrderStillRequiresErpStatus(MesProWorkOrderDO.builder().id(501L).build(),
-                "ERP status query did not return production order: WO-HISTORY");
+                null);
     }
 
     @Test
@@ -1224,14 +1224,22 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         when(productionOrderClient.fetchProductionOrdersByBillDateRange(any(), any(), any())).thenReturn(List.of());
         when(syncRecordMapper.selectList()).thenReturn(List.of(record));
         when(workOrderMapper.selectById(501L)).thenReturn(workOrder);
-        when(workOrderMapper.selectByIdForUpdate(501L)).thenReturn(workOrder);
-        when(productionOrderClient.fetchProductionOrdersByBillNos(kingdeeProperties, List.of("WO-HISTORY")))
-                .thenReturn(List.of());
+        if (workOrder != null) {
+            when(productionOrderClient.fetchProductionOrdersByBillNos(kingdeeProperties, List.of("WO-HISTORY")))
+                    .thenReturn(List.of());
+        }
 
-        ServiceException error = assertThrows(ServiceException.class, () -> syncService.syncWorkOrders());
-
-        assertTrue(error.getMessage().contains(expectedMessage));
-        verify(productionOrderClient).fetchProductionOrdersByBillNos(kingdeeProperties, List.of("WO-HISTORY"));
+        if (expectedMessage == null) {
+            assertNotNull(syncService.syncWorkOrders());
+        } else {
+            ServiceException error = assertThrows(ServiceException.class, () -> syncService.syncWorkOrders());
+            assertTrue(error.getMessage().contains(expectedMessage));
+        }
+        if (workOrder == null) {
+            verify(productionOrderClient, never()).fetchProductionOrdersByBillNos(any(), any());
+        } else {
+            verify(productionOrderClient).fetchProductionOrdersByBillNos(kingdeeProperties, List.of("WO-HISTORY"));
+        }
         verify(workOrderService, never()).cancelWorkOrderFromErp(any());
         verify(workOrderService, never()).finishWorkOrder(any());
         verify(workOrderMapper, never()).updateById(any(MesProWorkOrderDO.class));
@@ -1257,9 +1265,7 @@ class MesKingdeeProductionOrderSyncServiceImplTest {
         org.mockito.Mockito.lenient().when(workOrderMapper.selectByIdForUpdate(existingWorkOrder.getId())).thenReturn(existingWorkOrder);
         org.mockito.Mockito.lenient().when(workOrderMapper.selectById(501L)).thenReturn(existingWorkOrder);
 
-        ServiceException error = assertThrows(ServiceException.class, () -> syncService.syncWorkOrders());
-
-        assertTrue(error.getMessage().contains("ERP status query did not return production order: WO-VOID"));
+        assertNotNull(syncService.syncWorkOrders());
         verify(productionOrderClient).fetchProductionOrdersByBillNos(kingdeeProperties, List.of("WO-VOID"));
         verify(workOrderService, org.mockito.Mockito.never()).cancelWorkOrderFromErp(any());
         verify(workOrderMapper, org.mockito.Mockito.never()).updateById(any(MesProWorkOrderDO.class));

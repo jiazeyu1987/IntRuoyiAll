@@ -50,8 +50,8 @@ assert.match(
 )
 assert.match(
   list,
-  /v-if="row\.status === 'CURRENT' && canRenewRegistrationCertificate"[\s\S]{0,220}>\s*延续\s*<\/el-button>/,
-  'renewal button must keep CURRENT status gating and allow manager role visibility'
+  /v-if="row\.status === 'CURRENT' && parseFacts\(row\.factsJson\)\.certificateType !== 'FDA' && canRenewRegistrationCertificate"[\s\S]{0,220}>\s*延续\s*<\/el-button>/,
+  'renewal button must keep CURRENT and non-FDA gating and allow manager role visibility'
 )
 assert.match(
   list,
@@ -66,5 +66,9 @@ for (const forbidden of [
 ]) {
   assert.doesNotMatch(list, forbidden, 'manager-visible actions must not be hidden by permission-only directives')
 }
+
+assert.match(list,
+  /const canRunRegistrationCertificateBusinessTimeSimulation = computed\(\(\) =>\s*checkPermi\(\['dcc:registration-certificate:config:update'\]\)\s*\)/,
+  'business date simulation requires configuration permission; manager role alone is insufficient')
 
 console.log('PASS: registration certificate manager action visibility static contract')

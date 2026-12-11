@@ -185,6 +185,21 @@ public interface MesProcessPoolReportAllocationMapper extends BaseMapperX<MesPro
                 .set(MesProcessPoolReportAllocationDO::getConfirmedAt, confirmedAt));
     }
 
+    default int replaceReviewForCurrentRows(List<Long> ids, Long previousReviewId, Long reviewId,
+                                            Long leaderUserId, LocalDateTime confirmedAt) {
+        if (ids == null || ids.isEmpty() || previousReviewId == null || reviewId == null
+                || leaderUserId == null || confirmedAt == null) {
+            throw new IllegalArgumentException("更正复核关联缺少当前分配或签名上下文");
+        }
+        return update(null, new LambdaUpdateWrapper<MesProcessPoolReportAllocationDO>()
+                .in(MesProcessPoolReportAllocationDO::getId, ids)
+                .eq(MesProcessPoolReportAllocationDO::getLifecycleStatus, MesProcessPoolReportAllocationDO.LIFECYCLE_CURRENT)
+                .eq(MesProcessPoolReportAllocationDO::getReviewId, previousReviewId)
+                .set(MesProcessPoolReportAllocationDO::getReviewId, reviewId)
+                .set(MesProcessPoolReportAllocationDO::getLeaderUserId, leaderUserId)
+                .set(MesProcessPoolReportAllocationDO::getConfirmedAt, confirmedAt));
+    }
+
     default int deleteAllByActiveOrderId(Long activeOrderId) {
         return activeOrderId == null ? 0 : physicalDeleteAllByActiveOrderId(activeOrderId);
     }

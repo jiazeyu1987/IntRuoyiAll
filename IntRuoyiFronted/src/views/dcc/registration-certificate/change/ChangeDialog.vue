@@ -14,6 +14,7 @@
       </div>
     </template>
     <div v-loading="loading" class="registration-certificate-upload-body">
+      <SupportingDocumentPanel v-if="detail && facts.certificateType === 'CE'" :certificate-id="detail.certificateId" :version-id="detail.versionId" certificate-type="CE" />
       <form v-if="detail" novalidate @submit.prevent="submit">
         <section class="certificate-section">
           <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2></div><span class="certificate-ownership-badge">{{ facts.ownProduct ? '关联系统产品模式' : '手动录入产品模式' }}</span></div>
@@ -62,7 +63,7 @@
     <el-button plain @click="facts.modelSpecifications ??= []; facts.modelSpecifications.push('')">添加型号规格</el-button>
    </div>
    <div class="certificate-field-grid columns-2">
-     <div v-for="field in fields.filter(f=>!['PRODUCT_NAME','CE_MODELS','CE_NOTIFIED_BODY'].includes(f.key))" :key="field.key" class="field-wrap"><label>{{ field.label }}</label><textarea v-model="values[field.key]" class="form-control" rows="2" maxlength="4096" :placeholder="`变更后的${field.label}`"></textarea></div>
+     <div v-for="field in changeFields.filter(f=>!['PRODUCT_NAME','CE_MODELS','CE_NOTIFIED_BODY'].includes(f.key))" :key="field.key" class="field-wrap"><label>{{ field.label }}</label><textarea v-model="values[field.key]" class="form-control" rows="2" maxlength="4096" :placeholder="`变更后的${field.label}`"></textarea></div>
      <div class="field-wrap"><label>变更描述</label><textarea v-model="facts.changeDescription" class="form-control" rows="3" maxlength="4096"></textarea></div>
      <div class="field-wrap"><label>其他变更说明</label><textarea v-model="other" class="form-control" rows="3" maxlength="4096" placeholder="选填，填写其他变更内容"></textarea></div>
    </div>
@@ -77,6 +78,7 @@
   </el-dialog>
 </template>
 <script setup lang="ts">
+import SupportingDocumentPanel from '../supporting-document/SupportingDocumentPanel.vue'
 const parseChangeData = (text: string, label: string) => {
  try { return JSON.parse(text) } catch (cause) {
   console.error('注册证变更数据解析失败', { label, errorType: cause instanceof Error ? cause.name : typeof cause })
@@ -86,7 +88,8 @@ const parseChangeData = (text: string, label: string) => {
 import { computed, reactive, ref, watch } from 'vue'
 import type { UploadUserFile } from 'element-plus'
 import { getUploadEntrustedEnterprises, getRegistrationCertificateDetail, getRegistrationCertificateEvidence, getMyRegistrationCertificateUpload, submitRegistrationCertificateChange, type DccRegistrationCertificateDetailVO, type DccRegistrationCertificatePageItemVO } from '@/api/dcc/registrationCertificate'
-import { generateUUID } from '@/utils'
+import { createSubmissionKey } from '../shared/submissionKey'
+const submissionKey = createSubmissionKey('DCC-REG-CERT-CHANGE')
 import CreationFactsFields from '../upload/CreationFactsFields.vue'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import UploadMaterialSlot from '../shared/UploadMaterialSlot.vue'
@@ -101,6 +104,8 @@ const visible=computed({get:()=>props.modelValue,set:(v:boolean)=>emit('update:m
 const detail=ref<DccRegistrationCertificateDetailVO>(),facts=ref(emptyFacts()),loading=ref(false),saving=ref(false),error=ref('')
 const domesticFields=[{key:'PRODUCT_NAME',prop:'productName',label:'产品中文名称'},{key:'MODEL_SPECIFICATION',prop:'modelSpecification',label:'型号规格'},{key:'STRUCTURE_COMPOSITION',prop:'structureComposition',label:'结构组成'},{key:'INTENDED_USE',prop:'intendedUse',label:'适用范围'},{key:'TECHNICAL_REQUIREMENTS',prop:'technicalRequirements',label:'产品技术要求'},{key:'RESIDENCE_ADDRESS',prop:'residenceAddress',label:'住所'},{key:'PRODUCTION_ADDRESS',prop:'productionAddress',label:'生产地址'}]
 const fields=computed(()=>facts.value.certificateType==='FDA'?[domesticFields[0]]:facts.value.certificateType==='CE'?[domesticFields[0],{key:'INTENDED_USE',prop:'intendedUse',label:'预期用途'},domesticFields[2],{key:'RESIDENCE_ADDRESS',prop:'residenceAddress',label:'持证人地址'},domesticFields[6],{key:'CE_NOTIFIED_BODY',prop:'notifiedBodyCode',label:'公告机构代码'}]:[domesticFields[0],domesticFields[1],domesticFields[2],domesticFields[3],domesticFields[4],{key:'RESIDENCE_ADDRESS',prop:'residenceAddress',label:'住所'},{key:'PRODUCTION_ADDRESS',prop:'productionAddress',label:'生产地址'}])
+const registrantField={key:'REGISTRANT_NAME',prop:'registrantName',label:'注册人名称'}
+const changeFields=computed(()=>facts.value.certificateType==='FDA'?fields.value:[...fields.value,registrantField])
 const lockedFields=computed(()=>['certificateType','ownProduct','projectProduct','projectCode'])
 const values=reactive<Record<string,string>>({}),entrusted=ref<boolean>(),self=ref<boolean>(),enterpriseNames=ref(''),approvalDate=ref(''),other=ref(''),files=ref<UploadUserFile[]>([]),attachments=ref<UploadUserFile[]>([]),descriptions=ref<UploadUserFile[]>([])
 const retainedFiles=ref<Array<{id:number|string;fileKind:string;originalName:string;retained:boolean}>>([])
@@ -115,7 +120,7 @@ const enterpriseRows=()=>facts.value.certificateType==='CE'?enterpriseNames.valu
 let initialFacts='',initialRelation=''
 let generation=0
 const relation=()=>JSON.stringify([entrusted.value,self.value,enterpriseIds.value,enterpriseNames.value])
-watch(()=>props.modelValue,async show=>{const current=++generation;if(!show)return;detail.value=undefined;materialValidationAttempted.value=false;error.value='';loading.value=true;previewOpen.value=false;previewSource.value=undefined;currentFiles.value=[];files.value=[];attachments.value=[];descriptions.value=[];retainedFiles.value=[];approvalDate.value='';other.value='';try{
+watch(()=>props.modelValue,async show=>{const current=++generation;if(!show)return;submissionKey.clear();detail.value=undefined;materialValidationAttempted.value=false;error.value='';loading.value=true;previewOpen.value=false;previewSource.value=undefined;currentFiles.value=[];files.value=[];attachments.value=[];descriptions.value=[];retainedFiles.value=[];approvalDate.value='';other.value='';try{
  const source=props.requestId?await getMyRegistrationCertificateUpload(props.requestId):undefined
  if(current!==generation)return
  let frozen:any
@@ -125,13 +130,13 @@ watch(()=>props.modelValue,async show=>{const current=++generation;if(!show)retu
  const data=await getRegistrationCertificateDetail(certificateId)
  if(current!==generation)return
  facts.value=parseFacts(data.factsJson);initialFacts=JSON.stringify(facts.value);other.value=facts.value.otherContentDescription??''
- for(const field of fields.value)values[field.key]=String((data as any)[field.prop]??'')
+ for(const field of changeFields.value)values[field.key]=String((data as any)[field.prop]??'')
  entrusted.value=data.entrustedProduction;self.value=data.selfProduction
  const enterprises=parseChangeData(data.entrustedEnterprisesJson||'[]', '注册证受托企业信息');if(!Array.isArray(enterprises))throw new Error('受托企业数据格式无效')
  enterpriseIds.value=enterprises.map(item=>item.enterpriseId);enterpriseOptionsFromSnapshot(enterprises);enterpriseNames.value=enterprises.map(item=>item.enterpriseName).join('\n');if(facts.value.certificateType==='DOMESTIC')await searchEnterprises();initialRelation=relation()
  if(frozen){
   facts.value=parseFacts(frozen.factsJson)
-  for(const field of fields.value)values[field.key]=String(frozen.draft[field.prop]??'')
+  for(const field of changeFields.value)values[field.key]=String(frozen.draft[field.prop]??'')
   entrusted.value=frozen.draft.entrustedProduction;self.value=frozen.draft.selfProduction
   const names=parseChangeData(frozen.draft.entrustedEnterprisesJson, '原申请受托企业信息');if(!Array.isArray(names))throw new Error('原申请受托企业数据无效');enterpriseIds.value=names.map(item=>item.enterpriseId);enterpriseOptionsFromSnapshot(names);enterpriseNames.value=names.map(item=>item.enterpriseName).join('\n')
   approvalDate.value=frozen.approvalDate||'';other.value=frozen.otherDescription||''
@@ -149,7 +154,7 @@ const validateChangeTextValues = (changes: Record<string, string>) => {
 }
 const submit=async()=>{materialValidationAttempted.value=true;error.value='';try{
  if(!detail.value)throw new Error('当前正式信息未加载');validateChangeFacts(facts.value,JSON.parse(initialFacts),descriptions.value.length>0||retainedFiles.value.some(f=>f.retained&&f.fileKind==='FDA_PRODUCT_DESCRIPTION'));validateChangeTextValues(values)
- for(const field of fields.value)if(!field.key.startsWith('CE_')&&values[field.key]!==String((detail.value as any)[field.prop]??'')&&!values[field.key]?.trim())throw new Error(`请填写${field.label}变更值`)
+ for(const field of changeFields.value)if(!field.key.startsWith('CE_')&&values[field.key]!==String((detail.value as any)[field.prop]??'')&&!values[field.key]?.trim())throw new Error(`请填写${field.label}变更值`)
  if(!files.value[0]?.raw&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='CHANGE_APPROVAL'))throw new Error('请上传变更批件文件')
  if(facts.value.certificateType==='CE'&&facts.value.notifiedBodyCode!==JSON.parse(initialFacts).notifiedBodyCode&&!facts.value.notifiedBodyCode?.trim())throw new Error('请填写公告机构代码')
  if(facts.value.certificateType==='CE'&&JSON.stringify(facts.value.modelSpecifications)!==JSON.stringify(JSON.parse(initialFacts).modelSpecifications)&&Array.isArray(facts.value.modelSpecifications)){const models=facts.value.modelSpecifications;if(!Array.isArray(models)||!models.length||models.some(m=>!m.trim())||new Set(models.map(m=>m.trim())).size!==models.length)throw new Error('型号必须非空且不能重复');facts.value.modelSpecifications=models.map(m=>m.trim())}
@@ -159,7 +164,7 @@ const submit=async()=>{materialValidationAttempted.value=true;error.value='';try
  if(otherChanged)submittedFacts.otherContentDescription=other.value.trim()
 
  if(initialFacts!==JSON.stringify(submittedFacts))changes.CERTIFICATE_INFORMATION=JSON.stringify(submittedFacts)
- for(const field of fields.value)if(!field.key.startsWith('CE_')&&values[field.key]!==String((detail.value as any)[field.prop]??'')){if(!values[field.key].trim())throw new Error(`${field.label}变更值不能为空`);changes[field.key]=values[field.key].trim()}
+ for(const field of changeFields.value)if(!field.key.startsWith('CE_')&&values[field.key]!==String((detail.value as any)[field.prop]??'')){if(!values[field.key].trim())throw new Error(`${field.label}变更值不能为空`);changes[field.key]=values[field.key].trim()}
  if(facts.value.certificateType!=='FDA'&&relation()!==initialRelation){if(entrusted.value===undefined||self.value===undefined||(!entrusted.value&&!self.value))throw new Error('生产选项不可同时为否');const names=enterpriseRows();if(entrusted.value&&!names.length)throw new Error('请填写受托企业');changes.PRODUCTION_RELATION='生产关系';data.append('entrustedProduction',String(entrusted.value));data.append('selfProduction',String(self.value));data.append('entrustedEnterprisesJson',JSON.stringify(entrusted.value?names:[]))}
  const hasSupportingFiles=attachments.value.length||descriptions.value.length||retainedFiles.value.some(f=>f.retained&&['CERTIFICATE_ATTACHMENT','FDA_PRODUCT_DESCRIPTION'].includes(f.fileKind))
  if(!Object.keys(changes).length&&!otherChanged&&!hasSupportingFiles)throw new Error('请至少修改一项内容')
@@ -176,7 +181,7 @@ const submit=async()=>{materialValidationAttempted.value=true;error.value='';try
  if(files.value[0]?.raw)data.append('file',files.value[0].raw);for(const file of files.value.slice(1)){if(!file.raw)throw new Error('文件内容丢失，请重新选择');data.append('additionalPrimaryFiles',file.raw)}
  if(props.requestId){data.append('sourceRequestId',String(props.requestId));retainedFiles.value.filter(f=>f.retained).forEach(f=>data.append('retainedFileIds',String(f.id)))}
  for(const [key,list]of [['attachments',attachments.value],['productDescriptionFiles',descriptions.value]] as const)for(const file of list){if(!file.raw)throw new Error('文件内容丢失，请重新选择');data.append(key,file.raw)}
- saving.value=true;await submitRegistrationCertificateChange(detail.value.certificateId,data,`DCC-REG-CERT-CHANGE-${generateUUID()}`);useMessage().success('变更已提交审核');visible.value=false;emit('saved')
+ saving.value=true;await submitRegistrationCertificateChange(detail.value.certificateId,data,submissionKey.get());submissionKey.clear();useMessage().success('变更已提交审核');visible.value=false;emit('saved')
 }catch(e){error.value=e instanceof Error?e.message:String(e)}finally{saving.value=false}}
 </script>
 <style src="../upload/creationForm.css"></style>

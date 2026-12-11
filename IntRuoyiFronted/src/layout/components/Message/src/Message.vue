@@ -21,6 +21,12 @@ const router = useRouter()
 const { push } = router
 const userStore = useUserStoreWithOut()
 const activeName = ref('notice')
+const popupVisible = ref(false)
+const effectiveMessages = ref<NotifyMessageApi.NotifyMessageVO[]>([])
+const notifiedIds = new Set<number>()
+let polling = false
+let pollTimer: ReturnType<typeof setInterval> | undefined
+
 const unreadCount = ref(0) // 未读消息数量
 const list = ref<NotifyMessageApi.NotifyMessageVO[]>([]) // 消息列表
 
@@ -102,11 +108,31 @@ const getList = async () => {
   unreadCount.value = list.value.length
 }
 
-// 获得未读消息数
-const getUnreadCount = async () => {
-  NotifyMessageApi.getUnreadNotifyMessageCount().then((data) => {
-    unreadCount.value = data
-  })
+// 生效提醒严格使用后端事件类型，不通过标题或候选上传推断。
+const pollMessages = async () => {
+  if (polling || !userStore.getIsSetUser) return
+  polling = true
+  try {
+    const [count, messages] = await Promise.all([
+      NotifyMessageApi.getUnreadNotifyMessageCount(),
+      NotifyMessageApi.getUnreadCeEffectiveMessages()
+    ])
+    unreadCount.value = count
+    const arrived = messages.filter((item: NotifyMessageApi.NotifyMessageVO) =>
+      item.templateCode === 'DCC_REGISTRATION_CERTIFICATE_BUSINESS_EVENT' &&
+      item.templateParams?.certificateTypeName === 'CE证书' &&
+      ['NEW_CERTIFICATE_FORMALIZED', 'RENEWAL_CANDIDATE_ACTIVATED', 'CHANGE_APPROVAL_RECORDED'].includes(String(item.templateParams?.eventType)) &&
+      !notifiedIds.has(item.id)
+    )
+    if (arrived.length) {
+      arrived.forEach((item: NotifyMessageApi.NotifyMessageVO) => notifiedIds.add(item.id))
+      const pendingIds = new Set(effectiveMessages.value.map((item) => item.id))
+      effectiveMessages.value.push(...arrived.filter((item: NotifyMessageApi.NotifyMessageVO) => !pendingIds.has(item.id)))
+      popupVisible.value = true
+    }
+  } finally {
+    polling = false
+  }
 }
 
 // 跳转我的站内信
@@ -121,23 +147,25 @@ const goMyList = () => {
 
 // ========== 初始化 =========
 onMounted(() => {
-  // 首次加载小红点
-  getUnreadCount()
-  // 轮询刷新小红点
-  setInterval(
-    () => {
-      if (userStore.getIsSetUser) {
-        getUnreadCount()
-      } else {
-        unreadCount.value = 0
-      }
-    },
-    1000 * 60 * 2
-  )
+  void pollMessages()
+  pollTimer = setInterval(() => { void pollMessages() }, 1000 * 60 * 2)
+})
+onBeforeUnmount(() => {
+  if (pollTimer) clearInterval(pollTimer)
 })
 </script>
 <template>
   <div class="message">
+    <ElDialog v-model="popupVisible" title="证书生效提醒" width="520px" append-to-body @closed="effectiveMessages = []">
+      <div v-for="item in effectiveMessages" :key="item.id" class="message-card message-card--clickable effective-message-card"
+        role="button" tabindex="0" @click="handleMessageCardClick(item); popupVisible = false"
+        @keydown.enter="handleMessageCardClick(item); popupVisible = false">
+        <div class="message-card__content">
+          <div class="message-card__headline">{{ getMessageDisplay(item).headline }}</div>
+          <div class="message-card__body">{{ getMessageDisplay(item).body }}</div>
+        </div>
+      </div>
+    </ElDialog>
     <ElPopover :width="420" placement="bottom" trigger="click">
       <template #reference>
         <ElBadge :is-dot="unreadCount > 0" class="item">
@@ -304,5 +332,22 @@ onMounted(() => {
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+</style>
+
+<style lang="scss" scoped>
+.effective-message-card {
+  .message-card__headline {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .message-card__body {
+    display: block;
+    overflow: visible;
+    white-space: pre-wrap;
+    -webkit-line-clamp: unset;
+  }
 }
 </style>

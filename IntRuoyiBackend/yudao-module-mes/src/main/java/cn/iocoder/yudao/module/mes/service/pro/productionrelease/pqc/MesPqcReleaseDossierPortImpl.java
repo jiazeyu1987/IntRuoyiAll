@@ -52,6 +52,7 @@ import java.util.List;
 import java.util.Objects;
 
 @Component
+@lombok.extern.slf4j.Slf4j
 public class MesPqcReleaseDossierPortImpl implements MesPqcReleaseDossierPort {
 
     private final MesProcessPoolActiveOrderMapper activeOrderMapper;
@@ -121,6 +122,12 @@ public class MesPqcReleaseDossierPortImpl implements MesPqcReleaseDossierPort {
                 throw exception;
             }
             MesReleaseFlowBlocker blocker = blockers.get(0);
+            log.warn("[EDHR_FAILURE] operation=pqcDossierReadiness tenantId={} actorUserId={} applicationId={} activeOrderId={} blockerType={} objectType={} objectId={} processId={} fieldCode={} reason={}",
+                    TenantContextHolder.getTenantId(), actorUserId,
+                    application == null ? null : application.getId(),
+                    application == null ? null : application.getActiveOrderId(),
+                    blocker.getBlockerType(), blocker.getObjectType(), blocker.getObjectId(),
+                    blocker.getProcessId(), blocker.getFieldCode(), blocker.getReason());
             return MesPqcReleaseDossierReadiness.blocked(blocker.getReason(), blocker.getSuggestion());
         }
     }

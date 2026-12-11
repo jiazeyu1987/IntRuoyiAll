@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
+
 import cn.hutool.core.util.IdUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
@@ -50,7 +53,12 @@ public class OrderPickRegistrationService {
                 && !orders.pickSourceReferenced(o.getTenantId(),o.getId());
     }
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("ORDER_PICK_REGISTER")
     public View save(Long actor, Long id, Command command) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("actor", actor);
+        MesWorkflowDiagnostics.reference("activeOrderId", id);
+
         var order = owned(orders.selectByIdForUpdate(id),actor);
         if (!editable(order)) throw invalid("工单不可编辑或领料来源已被引用，不能覆盖原记录");
         var previous = OrderPickSelection.read(order.getPickSelectionJson());

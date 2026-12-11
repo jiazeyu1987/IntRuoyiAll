@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalStartCommand;
 import cn.iocoder.yudao.framework.common.enums.CommonStatusEnum;
 import cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApi;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateAccessRequestDO;
@@ -413,6 +414,27 @@ class DccRegistrationCertificateApprovalRuntimeTest {
         assertEquals("WITHDRAWN", request.getStatus());
         assertEquals("WITHDRAWN", binding.getStatus());
         verify(bpmProcessInstanceApi, never()).cancelProcessInstance(any(), any(), any());
+    }
+
+    @Test
+    void originalRequesterReplaysMatchingTerminalApprovalWithoutCreatingAnotherProcess() {
+        for (String status : List.of("BPM_BOUND", "APPROVED", "REJECTED")) {
+            var request = request(status);
+            request.setBpmProcessInstanceId("proc-1");
+            var binding = binding("BPM_BOUND".equals(status) ? "RUNNING" : status);
+            when(requestMapper.selectById(1001L)).thenReturn(request);
+            when(bindingMapper.selectByRequestId(TENANT_ID, 1001L)).thenReturn(binding);
+            var replay = service.startNativeApproval(TENANT_ID, ACTOR_ID,
+                    new DccRegistrationCertificateApprovalStartCommand(1001L));
+            assertEquals(status, replay.status());
+            assertThrows(ServiceException.class, () -> service.startNativeApproval(TENANT_ID, ACTOR_ID + 1,
+                    new DccRegistrationCertificateApprovalStartCommand(1001L)));
+            binding.setStatus("WITHDRAWN");
+            assertThrows(ServiceException.class, () -> service.startNativeApproval(TENANT_ID, ACTOR_ID,
+                    new DccRegistrationCertificateApprovalStartCommand(1001L)));
+        }
+        verify(bpmProcessInstanceApi, never()).createProcessInstance(any(), any());
+        verify(bindingMapper, never()).insert(any(DccRegistrationCertificateBpmBindingDO.class));
     }
 
     private static DccRegistrationCertificateAccessRequestDO request(String status) {

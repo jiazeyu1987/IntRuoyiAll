@@ -32,6 +32,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_CHANGE_PRODUCTION_RELATION_REQUIRED;
@@ -430,6 +431,19 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
         assertEquals("VOIDED", text("SELECT status FROM dcc_registration_certificate_version WHERE id = 2001"));
         assertEquals("VOIDED", text("SELECT status FROM dcc_registration_certificate_file WHERE id = 4001"));
         assertEquals(1, count("SELECT COUNT(*) FROM dcc_registration_certificate_lifecycle_event WHERE event_type = 'CERTIFICATE_VOIDED' AND certificate_id = 1001"));
+    }
+
+    @Test
+    void submissionReplaysOriginalRequestAfterEveryApprovalOutcome() {
+        seedCurrentCertificate();
+        when(fileService.createFileAndReturnId(any(byte[].class), anyString(), anyString(), anyString())).thenReturn(9002L);
+        var submitted = command("outcome-replay", 3, Map.of("PRODUCT_NAME", "Product B"), null, null, null, null);
+        Long requestId = service.submitChangeForApproval(submitted);
+        for (String status : List.of("PENDING_APPROVAL", "APPLIED", "REJECTED", "VOIDED")) {
+            jdbcTemplate.update("UPDATE dcc_registration_certificate_change SET status=? WHERE approval_request_id=?", status, requestId);
+            assertEquals(requestId, service.submitChangeForApproval(submitted));
+        }
+        assertEquals(1, count("SELECT COUNT(*) FROM dcc_registration_certificate_access_request WHERE id=?", requestId));
     }
 
     @Test

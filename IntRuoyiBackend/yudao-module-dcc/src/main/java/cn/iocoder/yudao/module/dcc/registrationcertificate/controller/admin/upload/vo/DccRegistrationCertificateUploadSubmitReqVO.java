@@ -37,7 +37,7 @@ public class DccRegistrationCertificateUploadSubmitReqVO {
     @Size(max = 128, message = "注册证号长度不能超过128个字符")
     private String certificateNo;
 
-    @Schema(description = "首次获证日期", requiredMode = Schema.RequiredMode.REQUIRED)
+    @Schema(description = "首次获证日期：国内必填，CE可选")
     @DateTimeFormat(iso = DATE)
     private LocalDate firstObtainedDate;
 
@@ -73,6 +73,8 @@ public class DccRegistrationCertificateUploadSubmitReqVO {
     @NotBlank(message = "请选择注册证类型并填写完整证件信息")
     @Size(max = 65535)
     private String factsJson;
+    private List<MultipartFile> ceContracts;
+    private List<MultipartFile> ceQuotations;
     private List<MultipartFile> attachments;
     private List<MultipartFile> productDescriptionFiles;
     @Positive private Long sourceRequestId;
@@ -99,6 +101,6 @@ public class DccRegistrationCertificateUploadSubmitReqVO {
         return new DccRegistrationCertificateUploadCommand(
                 projectCodeId, companyId, productName, certificateNo, firstObtainedDate,
                 effectiveDate, expiryDate, classification, entrustedProduction, selfProduction,
-                entrustedEnterpriseIds, remark, file, factsJson, attachments, productDescriptionFiles, sourceRequestId, retainedFileIds, handlingTaskId, additionalPrimaryFiles);
+                entrustedEnterpriseIds, remark, file, factsJson, attachments, productDescriptionFiles, sourceRequestId, retainedFileIds, handlingTaskId, additionalPrimaryFiles, ceContracts, ceQuotations);
     }
 }

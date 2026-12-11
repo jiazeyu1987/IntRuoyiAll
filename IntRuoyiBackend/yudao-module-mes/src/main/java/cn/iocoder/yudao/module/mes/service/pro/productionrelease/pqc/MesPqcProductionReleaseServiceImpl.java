@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc;
 
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
+
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
@@ -144,8 +147,14 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
 
     @Override
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    @MesWorkflowOperation("PQC_RELEASE_APPROVE")
     public MesPqcProductionReleaseDecisionResult approve(
             Long actorUserId, MesPqcProductionReleaseApproveCommand command) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("actorUserId", actorUserId);
+        MesWorkflowDiagnostics.reference("applicationId", command == null ? null : command.getApplicationId());
+        MesWorkflowDiagnostics.reference("expectedVersion", command == null ? null : command.getExpectedVersion());
+
         requireApproveCommand(actorUserId, command);
         var tenant = cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId();
         var outcome = signatureAuthentication.authenticate(new cn.iocoder.yudao.module.system.api.signature.dto.SignatureAuthenticationRequest(
@@ -162,6 +171,8 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
         var decisionFailure = new java.util.concurrent.atomic.AtomicReference<MesReleaseFlowBlockerException>();
         try {
             return new org.springframework.transaction.support.TransactionTemplate(transactionManager).execute(status -> {
+                MesWorkflowDiagnostics.transaction();
+                MesWorkflowDiagnostics.stage("PQC_RELEASE_TRANSACTION");
                 try {
                     return approveAuthenticated(actorUserId, command, outcome.signer());
                 } catch (MesProductionReleaseRoleResolutionException exception) {
@@ -213,14 +224,18 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
 
     private MesPqcProductionReleaseDecisionResult approveAuthenticated(Long actorUserId,
             MesPqcProductionReleaseApproveCommand command, cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner signer) {
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
+        MesWorkflowDiagnostics.stage("TENANT_AUTHORITY_LOCK");
         approvalAuthority.lockTenantApprovalAuthority(cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId());
+        MesWorkflowDiagnostics.stage("SIGNER_REVALIDATE");
         signatureAuthentication.lockAndRevalidate(signer, clock.instant());
         String idempotencyKey = MesReleaseFlowIdempotency.requireKey(command.getIdempotencyKey());
         String opinion = trimAndValidateOptionalText(command.getApprovalOpinion(), "approvalOpinion");
         String payloadHash = decisionPayloadHash("APPROVE", command.getApplicationId(),
                 command.getPqcReleaseWorkTaskId(), command.getExpectedVersion(), actorUserId,
                 opinion);
+        MesWorkflowDiagnostics.stage("LOCK_APPLICATION_SOURCE");
         LockedDecisionSource source = lockDecisionSource(command.getApplicationId());
         MesProcessPoolActiveOrderReleaseApplicationDO application = source.application();
         MesPqcProductionReleaseDecisionResult replay = replayOrRejectProcessedApplication(
@@ -231,12 +246,15 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
         MesProEdhrWorkTaskDO workTask = requireProcessableTask(
                 application, command.getPqcReleaseWorkTaskId(), command.getExpectedVersion(), actorUserId);
         nonconformanceReviewService.ensureWorkOrderNotFrozen(application.getWorkOrderId(), "PQC放行");
+        MesWorkflowDiagnostics.stage("CHECK_NCR_DISPOSITION");
         ensureNoClosedNonconformanceOutcome(application);
+        MesWorkflowDiagnostics.stage("LIFECYCLE_GATE");
         lifecycleGuard.requireReleaseAllowed(requireExistingBatchExecutionId(application));
 
         Long batchExecutionId = requireExistingBatchExecutionId(application);
         Map<String, Object> affectedBefore = affectedStates.capture(
                 batchExecutionId, application.getId(), application.getReleaseTransactionId(), null, false);
+        MesWorkflowDiagnostics.stage("CREATE_SIGNATURE");
         Long signatureId = authenticatedSignatures.record(signer, batchExecutionId, application.getId(), opinion, payloadHash);
         LocalDateTime decidedAt = LocalDateTime.ofInstant(clock.instant(), ZoneId.systemDefault());
         String activeOrderFactsSnapshotHash = MesProductionReleaseFormalFactSnapshots.activeOrderFactsSnapshotHash(
@@ -289,10 +307,18 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PQC_RELEASE_REJECT")
     public MesPqcProductionReleaseDecisionResult reject(
             Long actorUserId, MesPqcProductionReleaseRejectCommand command) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("actorUserId", actorUserId);
+        MesWorkflowDiagnostics.reference("applicationId", command == null ? null : command.getApplicationId());
+        MesWorkflowDiagnostics.reference("expectedVersion", command == null ? null : command.getExpectedVersion());
+
         requireRejectCommand(actorUserId, command);
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
+        MesWorkflowDiagnostics.stage("TENANT_AUTHORITY_LOCK");
         approvalAuthority.lockTenantApprovalAuthority(cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId());
         String idempotencyKey = MesReleaseFlowIdempotency.requireKey(command.getIdempotencyKey());
         String reason = StrUtil.trim(command.getRejectReason());
@@ -303,6 +329,7 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
         }
         String payloadHash = decisionPayloadHash("REJECT", command.getApplicationId(),
                 command.getPqcReleaseWorkTaskId(), command.getExpectedVersion(), actorUserId, reason);
+        MesWorkflowDiagnostics.stage("LOCK_APPLICATION_SOURCE");
         MesProcessPoolActiveOrderReleaseApplicationDO application = lockDecisionSource(command.getApplicationId()).application();
         MesPqcProductionReleaseDecisionResult replay = replayOrRejectProcessedApplication(
                 application, actorUserId, "REJECT", idempotencyKey, payloadHash);
@@ -703,14 +730,21 @@ public class MesPqcProductionReleaseServiceImpl implements MesPqcProductionRelea
 
     /** Administrative personnel handover; the caller owns document validation and its audit transaction. */
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PQC_RELEASE_HANDOVER")
     public void lifecycleHandover(Long taskId, Long previous, Long recipient, String reason) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("taskId", taskId);
+
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         var observed = workTaskMapper.selectById(taskId);
         if (observed == null || !BUSINESS_SCOPE_RELEASE_APPLICATION.equals(observed.getBusinessScopeType()))
             throw new IllegalStateException("PQC_RELEASE_TASK_REQUIRED");
+        MesWorkflowDiagnostics.stage("LOCK_APPLICATION_SOURCE");
         var source = lockDecisionSource(observed.getBusinessScopeId());
         var application = source.application();
         var task = workTaskMapper.selectByIdAndTenantForUpdate(taskId, TenantContextHolder.getRequiredTenantId());
+        MesWorkflowDiagnostics.stage("AUTHORIZE_RELEASE_TASK");
         requireProcessableTask(application, taskId, application.getVersion(), previous);
         if (task == null || Objects.equals(previous,recipient)
                 || !"ROLE".equals(task.getResponsibilitySourceType())

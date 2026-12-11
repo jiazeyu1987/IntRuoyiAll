@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
+
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
@@ -193,6 +196,7 @@ public class MesReportAllocationCommandService {
                 || outputQuantity.compareTo(BigDecimal.ZERO) <= 0) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "frontlineInitialAllocation");
         }
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         MesProProcessPoolEventDO event = requireEvent(eventId, true);
         assertSubmissionNotRejected(event.getId());
@@ -318,10 +322,18 @@ public class MesReportAllocationCommandService {
     }
 
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PRODUCTION_REVIEW_ALLOCATE")
     public MesReportAllocationSnapshot save(MesReportAllocationSaveCommand command) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("leaderUserId", command == null ? null : command.getLeaderUserId());
+        MesWorkflowDiagnostics.reference("eventId", command == null ? null : command.getEventId());
+        MesWorkflowDiagnostics.reference("expectedVersion", command == null ? null : command.getExpectedVersion());
+
         validateCommand(command);
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         // Serialize the signer before taking review gap locks, including when GxP audit is disabled.
+        MesWorkflowDiagnostics.stage("SIGNER_IDENTITY_LOCK");
         adminUserApi.lockSignatureIdentity(command.getLeaderUserId());
         MesProProcessPoolEventDO event = requireEvent(command.getEventId(), true);
         scopeService.assertCanAccessEmployee(command.getLeaderUserId(), command.getLeaderType(), event.getActualEmployeeId());
@@ -488,6 +500,18 @@ public class MesReportAllocationCommandService {
                                 event.getId(), command.getExpectedVersion(), state.getCurrentVersion());
                     }
                 }
+                if (review.getSourceRevisionId() != null && review.getSupersededReviewId() != null) {
+                    List<Long> supersededAllocationIds = current.stream()
+                            .filter(row -> Objects.equals(row.getReviewId(), review.getSupersededReviewId()))
+                            .map(MesProcessPoolReportAllocationDO::getId).toList();
+                    if (!supersededAllocationIds.isEmpty()
+                            && allocationMapper.replaceReviewForCurrentRows(supersededAllocationIds,
+                            review.getSupersededReviewId(), reviewId, command.getLeaderUserId(), review.getReviewedAt())
+                            != supersededAllocationIds.size()) {
+                        throw exception(PRO_PROCESS_POOL_REPORT_ALLOCATION_VERSION_CONFLICT,
+                                event.getId(), command.getExpectedVersion(), state.getCurrentVersion());
+                    }
+                }
                 current = allocationMapper.selectListByEventIdForUpdate(event.getId());
                 state.setLastIdempotencyKey(command.getIdempotencyKey())
                         .setLastRequestHash(requestHash)
@@ -603,10 +627,19 @@ public class MesReportAllocationCommandService {
      * 订单工序完成量回算恢复派生状态，不直接覆盖任何进度百分比。</p>
      */
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PRODUCTION_REVIEW_REJECT")
     public Long rejectProductionSubmission(Long eventId, Long leaderUserId,
                                            String rejectReason, String signaturePassword, MesSubmissionReviewExpectedContext expectedReview) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("leaderUserId", leaderUserId);
+        MesWorkflowDiagnostics.reference("eventId", eventId);
+        MesWorkflowDiagnostics.reference("eventId", expectedReview == null ? null : expectedReview.getEventId());
+        MesWorkflowDiagnostics.reference("reviewId", expectedReview == null ? null : expectedReview.getReviewId());
+
         validateRejectCommand(eventId, leaderUserId, rejectReason, signaturePassword);
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
+        MesWorkflowDiagnostics.stage("SIGNER_IDENTITY_LOCK");
         adminUserApi.lockSignatureIdentity(leaderUserId);
         MesProProcessPoolEventDO event = requireEvent(eventId, true);
         if (!MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT.equals(event.getEventType())) {

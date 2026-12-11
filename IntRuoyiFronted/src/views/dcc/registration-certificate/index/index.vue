@@ -83,6 +83,7 @@
                   data-user-table-column-explicit
                   :data-user-table-key="CURRENT_TABLE_KEY"
                   :data="resolveRows(list)"
+                  :row-class-name="({ row }) => row.reminderColor === 'BRIGHT' ? 'certificate-reminder-bright' : row.reminderColor === 'LIGHT' ? 'certificate-reminder-light' : ''"
                   height="100%"
                   border
                   :stripe="true"
@@ -618,8 +619,7 @@ const canChangeRegistrationCertificate = computed(() =>
   checkRole([REGISTRATION_CERTIFICATE_MANAGER_ROLE])
 )
 const canRunRegistrationCertificateBusinessTimeSimulation = computed(() =>
-  checkPermi(['dcc:registration-certificate:config:update']) ||
-  checkRole([REGISTRATION_CERTIFICATE_MANAGER_ROLE])
+  checkPermi(['dcc:registration-certificate:config:update'])
 )
 const businessTimeSimulationDate = ref('2000-01-01')
 const businessTimeSimulationRunning = ref(false)
@@ -1116,6 +1116,7 @@ const openChange = (row: DccRegistrationCertificatePageItemVO) => {
   showChangeDialog.value = true
 }
 
+const oldAccessSubmissionKeys = new Map<string, string>()
 const requestingOldAccessId = ref('')
 const requestOldAccess = async (certificateId: number | string) => {
   if (requestingOldAccessId.value) return
@@ -1128,10 +1129,13 @@ const requestOldAccess = async (certificateId: number | string) => {
       })
       purpose = result.value.trim()
     } catch (error) {
-      if (error === 'cancel' || error === 'close') return
+      if (error === 'cancel' || error === 'close') { oldAccessSubmissionKeys.delete(String(certificateId)); return }
       throw error
     }
-    await submitRegistrationCertificateAccessRequest({ certificateId, requestType: 'VIEW_OLD_CERTIFICATE', purpose }, `DCC-REG-CERT-ACCESS-SUBMIT-${createSecureUuid()}`)
+    const key = oldAccessSubmissionKeys.get(String(certificateId)) ?? `DCC-REG-CERT-ACCESS-SUBMIT-${createSecureUuid()}`
+    oldAccessSubmissionKeys.set(String(certificateId), key)
+    await submitRegistrationCertificateAccessRequest({ certificateId, requestType: 'VIEW_OLD_CERTIFICATE', purpose }, key)
+    oldAccessSubmissionKeys.delete(String(certificateId))
     message.success('申请已提交，审批通过后可查看')
   } finally {
     requestingOldAccessId.value = ''
@@ -1284,6 +1288,26 @@ const listColumnFilterDefinitions1 = computed<ListColumnFilterDefinition[]>(() =
 </script>
 
 <style scoped>
+.registration-certificate-current-table :deep(.certificate-reminder-light) {
+  --el-table-tr-bg-color: var(--el-color-warning-light-9);
+  --el-table-row-hover-bg-color: var(--el-color-warning-light-8);
+}
+
+.registration-certificate-current-table :deep(.certificate-reminder-bright) {
+  --el-table-tr-bg-color: var(--el-color-danger-light-7);
+  --el-table-row-hover-bg-color: var(--el-color-danger-light-5);
+}
+
+/* Keep reminder backgrounds visible on striped rows and fixed selection cells. */
+.registration-certificate-current-table :deep(.el-table__body tr.certificate-reminder-light > td.el-table__cell),
+.registration-certificate-current-table :deep(.el-table__body tr.certificate-reminder-bright > td.el-table__cell) {
+  background-color: var(--el-table-tr-bg-color);
+}
+
+.registration-certificate-current-table :deep(.el-table__body tr.certificate-reminder-bright > td.el-table__cell) {
+  color: var(--el-color-danger);
+}
+
 .registration-certificate-page {
   --el-color-primary: #008f86;
   --el-color-primary-light-3: #4db1aa;

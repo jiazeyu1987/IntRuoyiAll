@@ -86,6 +86,10 @@ public class DccRegistrationCertificateThresholdNotificationService {
         reqDTO.setBusinessKey(row.deliveryKey());
         reqDTO.setTemplateParams(Map.of(
                 "certificateId", row.certificateId(),
+                "certificateNo", row.certificateNo(),
+                "companyName", row.companyName(),
+                "action", "CE".equals(row.certificateType())
+                        ? "请确认是否启动换证审核（Re-certification）准备。" : "请及时办理延续注册。",
                 "thresholdLevel", row.thresholdLevel(),
                 "dueDate", row.dueDate().toString(),
                 "businessDate", row.businessDate().toString()));
@@ -99,11 +103,15 @@ public class DccRegistrationCertificateThresholdNotificationService {
         List<DeliveryRow> rows = jdbcTemplate.query("""
                 SELECT d.id AS delivery_id, d.tenant_id, d.occurrence_id, d.recipient_user_id,
                        d.recipient_company_id, d.delivery_key, d.status, d.notify_message_id,
-                       o.certificate_id, o.threshold_level, o.business_date, o.due_date
+                       o.certificate_id, o.threshold_level, o.business_date, o.due_date,
+                       s.facts_json, e.name AS company_name
                   FROM dcc_registration_certificate_reminder_delivery d
                   JOIN dcc_registration_certificate_reminder_occurrence o
                     ON o.id = d.occurrence_id
                    AND o.tenant_id = d.tenant_id
+                  JOIN dcc_registration_certificate c ON c.id = o.certificate_id AND c.tenant_id = o.tenant_id AND c.deleted = 0
+                  JOIN dcc_registration_certificate_snapshot s ON s.id = c.current_snapshot_id AND s.tenant_id = c.tenant_id
+                  JOIN mdm_enterprise e ON e.id = o.owner_company_id AND e.tenant_id = o.tenant_id AND e.deleted = 0
                  WHERE d.id = ?
                    AND d.tenant_id = ?
                 """, (rs, rowNum) -> new DeliveryRow(
@@ -118,7 +126,8 @@ public class DccRegistrationCertificateThresholdNotificationService {
                 rs.getLong("certificate_id"),
                 rs.getString("threshold_level"),
                 rs.getObject("business_date", LocalDate.class),
-                rs.getObject("due_date", LocalDate.class)), deliveryId, tenantId);
+                rs.getObject("due_date", LocalDate.class), certificateNo(rs.getString("facts_json")),
+                rs.getString("company_name"), facts(rs.getString("facts_json")).path("certificateType").asText()), deliveryId, tenantId);
         if (rows.size() != 1) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_DELIVERY_STATUS_INVALID);
         }
@@ -127,10 +136,29 @@ public class DccRegistrationCertificateThresholdNotificationService {
                 || row.recipientUserId() == null || row.recipientUserId() <= 0
                 || row.certificateId() == null || row.certificateId() <= 0
                 || row.thresholdLevel() == null || row.thresholdLevel().trim().isEmpty()
+                || row.certificateNo() == null || row.certificateNo().isBlank()
+                || row.companyName() == null || row.companyName().isBlank()
                 || row.businessDate() == null || row.dueDate() == null) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_DELIVERY_STATUS_INVALID);
         }
         return row;
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode facts(String json) {
+        return cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(json,
+                com.fasterxml.jackson.databind.JsonNode.class);
+    }
+
+    private static String certificateNo(String json) {
+        com.fasterxml.jackson.databind.JsonNode value = facts(json);
+        if ("CE".equals(value.path("certificateType").asText())) {
+            com.fasterxml.jackson.databind.JsonNode certificates = value.path("ceCertificates");
+            if (!certificates.isArray() || certificates.isEmpty()) {
+                throw new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_DELIVERY_STATUS_INVALID);
+            }
+            return certificates.get(certificates.size() - 1).path("certificateNo").asText();
+        }
+        return value.path("certificateNo").asText();
     }
 
     private void markFailed(DeliveryRow row, ErrorCode errorCode, String reason) {
@@ -149,6 +177,7 @@ public class DccRegistrationCertificateThresholdNotificationService {
 
     private record DeliveryRow(Long deliveryId, Long tenantId, Long occurrenceId, Long recipientUserId,
                                Long recipientCompanyId, String deliveryKey, String status, Long notifyMessageId,
-                               Long certificateId, String thresholdLevel, LocalDate businessDate, LocalDate dueDate) {
+                               Long certificateId, String thresholdLevel, LocalDate businessDate, LocalDate dueDate,
+                               String certificateNo, String companyName, String certificateType) {
     }
 }

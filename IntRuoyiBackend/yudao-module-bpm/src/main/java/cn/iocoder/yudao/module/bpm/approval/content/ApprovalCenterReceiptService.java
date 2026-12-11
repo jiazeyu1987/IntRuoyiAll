@@ -23,9 +23,15 @@ public class ApprovalCenterReceiptService {
     }
     public ApprovalDecisionReceipt findDecisionReceipt(Long actor, String key, String moduleCode,
             String sourceTaskType, String sourceTaskId, String prepareId) {
-        var row = verify(actor, mapper.selectExactForActor(TenantContextHolder.getRequiredTenantId(), key, actor));
+        return ApprovalReviewDiagnostics.observe("RECEIPT_QUERY", actor, key, prepareId, sourceTaskId, diagnostic -> {
+        diagnostic.stage("READ_RECEIPT");
+        var stored = mapper.selectExactForActor(TenantContextHolder.getRequiredTenantId(), key, actor);
+        diagnostic.stage("VERIFY_RECEIPT");
+        var row = verify(actor, stored);
         // Absence is an unconfirmed result, never a failed decision or permission to repeat the write.
-        if (row == null) return null;
+        if (row == null) { diagnostic.outcome("NOT_FOUND_UNCONFIRMED"); return null; }
+        diagnostic.references(null, null, row.getCenterSignatureId(), row.getId());
+        diagnostic.stage("RECEIPT_TASK_IDENTITY");
         var identity = ApprovalContentJson.parse(row.getIdentityJson());
         if (!Objects.equals(moduleCode, identity.path("ownerCode").asText())
                 || !Objects.equals(sourceTaskType, identity.path("sourceTaskType").asText())
@@ -33,7 +39,9 @@ public class ApprovalCenterReceiptService {
                 || (prepareId != null && !Objects.equals(prepareId, row.getPrepareId()))) {
             throw new cn.iocoder.yudao.framework.common.exception.ServiceException(400, "签署回执与本次任务或预览不一致。");
         }
+        diagnostic.outcome("VERIFIED_RECEIPT_FOUND");
         return response(row);
+        });
     }
     private BpmApprovalReviewReceiptDO verify(Long actor,BpmApprovalReviewReceiptDO row) {
         if (row == null) return null;

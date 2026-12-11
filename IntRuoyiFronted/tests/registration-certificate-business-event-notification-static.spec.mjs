@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const root = process.cwd()
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (relativePath) => readFileSync(join(root, relativePath), 'utf8')
 const exists = (relativePath) => existsSync(join(root, relativePath))
 
@@ -39,12 +40,20 @@ for (const method of [
 }
 
 const config = read(configPath)
-assert.match(config, /registrationCertificateReminderDailyJob/,
-  'notification recipient config must share the registration certificate reminder job recipient scope')
-assert.match(config, /roleIds/, 'notification recipient config must require document-control role ids')
-assert.match(config, /permission/, 'notification recipient config must require recipient permission')
-assert.match(config, /REGISTRATION_CERTIFICATE_REMINDER_JOB_NOT_CONFIGURED/,
-  'missing notification recipient config must fail fast')
+assert.match(config, /FROM dcc_registration_certificate_reminder_config/,
+  'business event recipients must come from the persisted reminder recipient configuration')
+assert.match(config, /resolveRecipientUserIds\(Long tenantId\)[\s\S]*?resolveConfiguredRecipients\(tenantId, null\)/,
+  'ordinary notifications must use the ordinary recipient query path')
+assert.match(config, /resolveChangeConfirmationRecipientUserIds\(Long tenantId\)[\s\S]*?resolveConfiguredRecipients\(tenantId,[\s\S]*?CHANGE_CONFIRMATION_RECIPIENTS/,
+  'change confirmation must select its dedicated configured recipients')
+assert.match(config, /selectedKey != null && !selectedKey\.equals\(key\)/,
+  'dedicated recipient queries must exclude other configured groups')
+assert.match(config, /selectedKey == null && DccRegistrationCertificateConfigService\.CHANGE_CONFIRMATION_RECIPIENTS\.equals\(key\)/,
+  'ordinary recipient queries must exclude the change-confirmation-only group')
+assert.match(config, /REGISTRATION_CERTIFICATE_REMINDER_CONFIG_REVISION_CONFLICT/,
+  'missing or ambiguous persisted configuration must fail fast')
+assert.match(config, /recipients\.isEmpty\(\)[\s\S]*?REGISTRATION_CERTIFICATE_REMINDER_RECIPIENT_REQUIRED/,
+  'missing dedicated change confirmation recipients must fail fast')
 
 const upload = read(uploadPath)
 assert.match(upload, /notifyNewCertificateFormalized/,

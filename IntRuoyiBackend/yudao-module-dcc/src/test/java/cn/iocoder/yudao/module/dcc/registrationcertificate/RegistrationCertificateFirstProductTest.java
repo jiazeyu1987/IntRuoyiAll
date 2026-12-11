@@ -25,6 +25,10 @@ class RegistrationCertificateFirstProductTest {
         var validator=mock(DccRegistrationCertificatePrerequisiteValidator.class);
         var bindings=mock(DccRegistrationCertificateProductBindingService.class);
         var service=new DccRegistrationCertificateProductMaintenanceService();
+        var permissions=mock(cn.iocoder.yudao.module.system.api.permission.PermissionApi.class);
+        when(permissions.hasAnyRoles(41L,"dcc_registration_certificate_approver")).thenReturn(true);
+        when(permissions.hasAnyPermissions(org.mockito.ArgumentMatchers.eq(41L),org.mockito.ArgumentMatchers.any(String[].class))).thenReturn(true);
+        ReflectionTestUtils.setField(service,"permissions",permissions);
         ReflectionTestUtils.setField(service,"certificates",certificates);
         ReflectionTestUtils.setField(service,"snapshots",snapshots);
         ReflectionTestUtils.setField(service,"entrusted",entrusted);

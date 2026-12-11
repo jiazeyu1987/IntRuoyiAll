@@ -123,6 +123,9 @@ public class DccRegistrationCertificateApprovalService {
         }
         DccRegistrationCertificateAccessRequestDO request = requestMapper.selectById(command.requestId());
         requireRequestTenant(request, tenantId);
+        if (!Objects.equals(actorId, request.getRequesterUserId())) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT);
+        }
         DccRegistrationCertificateBpmBindingDO existing = bindingMapper.selectByRequestId(tenantId, request.getId());
         if (existing != null) {
             requireReplayableBinding(request, existing);
@@ -475,7 +478,11 @@ public class DccRegistrationCertificateApprovalService {
 
     private static void requireReplayableBinding(DccRegistrationCertificateAccessRequestDO request,
                                                  DccRegistrationCertificateBpmBindingDO binding) {
-        if (!STATUS_BPM_BOUND.equals(request.getStatus())
+        boolean matchingStatus = (STATUS_BPM_BOUND.equals(request.getStatus()) && BINDING_RUNNING.equals(binding.getStatus()))
+                || (STATUS_APPROVED.equals(request.getStatus()) && BINDING_APPROVED.equals(binding.getStatus()))
+                || (STATUS_REJECTED.equals(request.getStatus()) && BINDING_REJECTED.equals(binding.getStatus()));
+        if (!matchingStatus
+                || !Objects.equals(request.getBpmProcessInstanceId(), binding.getBpmProcessInstanceId())
                 || !Objects.equals(BUSINESS_KEY_PREFIX + request.getId(), binding.getBusinessKey())
                 || isBlank(binding.getBpmProcessInstanceId())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT);

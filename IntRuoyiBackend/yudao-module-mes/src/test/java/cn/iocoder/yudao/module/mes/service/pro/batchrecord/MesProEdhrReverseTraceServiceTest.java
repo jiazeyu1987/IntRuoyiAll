@@ -117,12 +117,11 @@ class MesProEdhrReverseTraceServiceTest {
 
         ArgumentCaptor<EdhrBatchExecutionPageReqVO> requestCaptor =
                 ArgumentCaptor.forClass(EdhrBatchExecutionPageReqVO.class);
-        org.mockito.Mockito.verify(batchExecutionMapper, org.mockito.Mockito.times(3))
+        org.mockito.Mockito.verify(batchExecutionMapper, org.mockito.Mockito.times(1))
                 .selectPage(requestCaptor.capture());
         List<EdhrBatchExecutionPageReqVO> requests = requestCaptor.getAllValues();
         assertEquals(List.of(900000000000000001L), requests.get(0).getBatchExecutionIds());
         assertEquals(Boolean.TRUE, requests.get(0).getReleasedOnly());
-        assertEquals(Boolean.TRUE, requests.get(1).getReleasedOnly());
         assertEquals(tenantId(), batch.getTenantId());
         verify(visibilityService).requireVisibleBatch(batch, null);
     }
@@ -703,8 +702,11 @@ class MesProEdhrReverseTraceServiceTest {
                 new MesProEdhrReverseTraceModels.CatalogRequest().setAnchorBatchExecutionId(String.valueOf(newer.getId())));
         assertTrue(catalog.getItems().stream().anyMatch(item -> "fixture-field".equals(item.getEvidenceKey())
                 && "B".equals(item.getQualifiers().get("sampleId"))));
+        org.mockito.Mockito.clearInvocations(batchExecutionMapper);
         var complete = fixtureService.getSearchCatalog(new MesProEdhrReverseTraceModels.CatalogRequest()
                 .setAnchorBatchExecutionId(String.valueOf(newer.getId())).setPageSize(1));
+        verify(batchExecutionMapper, org.mockito.Mockito.never())
+                .selectScanWindow(any(EdhrBatchExecutionPageReqVO.class), org.mockito.ArgumentMatchers.nullable(Long.class));
         assertEquals(6, complete.getCategories().size());
         assertEquals(7, complete.getItems().size());
         assertEquals(7L, complete.getTotal());
@@ -713,7 +715,7 @@ class MesProEdhrReverseTraceServiceTest {
                 new MesProEdhrReverseTraceModels.CatalogRequest().setAnchorBatchExecutionId(String.valueOf(newer.getId())).setCategory(FIELD)));
 
         MesProEdhrReverseTraceModels.QueryResponse result = fixtureService.query(queryRequest()
-                .setCatalogVersion(catalog.getCatalogVersion())
+                .setCatalogVersion(complete.getCatalogVersion())
                 .setConditions(List.of(new MesProEdhrReverseTraceModels.Condition()
                         .setConditionId("C1").setEvidenceKey("fixture-field")
                         .setSourceView("RECORDED").setOperator("EQ").setValue("fixture")

@@ -48,6 +48,7 @@ class DccRegistrationCertificateThresholdNotificationServiceTest extends BaseDbU
     @BeforeEach
     void resetMocks() {
         reset(notifyMessageSendApi);
+        jdbcTemplate.update("DELETE FROM mdm_enterprise WHERE id=501");
     }
 
     @Test
@@ -72,6 +73,9 @@ class DccRegistrationCertificateThresholdNotificationServiceTest extends BaseDbU
         assertEquals("DELIVERY-KEY-1", captor.getValue().getBusinessKey());
         assertEquals(Map.of(
                 "certificateId", 1001L,
+                "certificateNo", "CE-LATEST",
+                "companyName", "测试公司",
+                "action", "请确认是否启动换证审核（Re-certification）准备。",
                 "thresholdLevel", "T_8",
                 "dueDate", "2026-03-31",
                 "businessDate", "2026-03-23"), captor.getValue().getTemplateParams());
@@ -128,6 +132,22 @@ class DccRegistrationCertificateThresholdNotificationServiceTest extends BaseDbU
 
     private void insertPendingDelivery(Long tenantId, Long certificateId, Long occurrenceId,
                                        Long deliveryId, String deliveryKey) {
+        jdbcTemplate.update("""
+                INSERT INTO mdm_enterprise (id, name, type, status, tenant_id)
+                VALUES (501, '测试公司', 'OWNED_COMPANY', 'ENABLED', ?)
+                """, tenantId);
+        jdbcTemplate.update("""
+                INSERT INTO dcc_registration_certificate
+                (id, owner_company_id, current_snapshot_id, status, tenant_id)
+                VALUES (?, 501, ?, 'ACTIVE', ?)
+                """, certificateId, certificateId + 10000, tenantId);
+        jdbcTemplate.update("""
+                INSERT INTO dcc_registration_certificate_snapshot
+                (id, version_id, revision_no, facts_json, product_name, entrusted_enterprises_json,
+                 effective_at, tenant_id)
+                VALUES (?, 8001, 1, ?, '测试产品', '[]', CURRENT_TIMESTAMP, ?)
+                """, certificateId + 10000,
+                "{\"certificateType\":\"CE\",\"ceCertificates\":[{\"certificateNo\":\"CE-OLD\"},{\"certificateNo\":\"CE-LATEST\"}]}", tenantId);
         jdbcTemplate.update("""
                 INSERT INTO dcc_registration_certificate_reminder_occurrence
                   (id, tenant_id, run_id, owner_company_id, certificate_id, version_id,

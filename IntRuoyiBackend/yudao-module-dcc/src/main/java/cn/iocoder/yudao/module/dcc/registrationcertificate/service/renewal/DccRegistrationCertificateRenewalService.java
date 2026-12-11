@@ -158,7 +158,7 @@ public class DccRegistrationCertificateRenewalService {
         DccRegistrationCertificateAccessRequestDO existing =
                 requestMapper.selectByTenantAndRequestKey(command.tenantId(), command.idempotencyKey());
         if (existing != null) {
-            return replaySubmit(existing, payloadHash);
+            return replaySubmit(existing, payloadHash, command.actorId());
         }
 
         DccRegistrationCertificateRenewalCommand candidateCommand = candidateCommand(command, null);
@@ -222,7 +222,7 @@ public class DccRegistrationCertificateRenewalService {
             DccRegistrationCertificateAccessRequestDO duplicate =
                     requestMapper.selectByTenantAndRequestKey(command.tenantId(), command.idempotencyKey());
             if (duplicate != null) {
-                return replaySubmit(duplicate, payloadHash);
+                return replaySubmit(duplicate, payloadHash, command.actorId());
             }
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT);
         }
@@ -305,7 +305,7 @@ public class DccRegistrationCertificateRenewalService {
                 .versionType(VERSION_TYPE_RENEWAL)
                 .certificateNo(renewalCertificateNo)
                 .approvalDate(command.approvalDate())
-                .effectiveDate(ceRenewal ? currentFacts.getEffectiveDate() : command.effectiveDate())
+                .effectiveDate(ceRenewal ? command.approvalDate() : command.effectiveDate())
                 .expiryDate(command.expiryDate())
                 .classification(renewalClassification)
                 .categoryChanged(categoryChanged)
@@ -614,7 +614,7 @@ public class DccRegistrationCertificateRenewalService {
     private static String renewalFacts(String source,String number,String classification,LocalDate approval,LocalDate effective,LocalDate expiry) {
         var facts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(source);
         facts.setCertificateNo(number);facts.setClassification(classification);facts.setApprovalDate(approval);
-        if (!"CE".equals(facts.getCertificateType())) facts.setEffectiveDate(effective);
+        facts.setEffectiveDate("CE".equals(facts.getCertificateType()) ? approval : effective);
         if ("CE".equals(facts.getCertificateType()) && facts.getCeCertificates() != null && !facts.getCeCertificates().isEmpty())
             facts.getCeCertificates().get(facts.getCeCertificates().size()-1).setCertificateNo(number);
         facts.setExpiryDate(expiry);
@@ -787,8 +787,9 @@ public class DccRegistrationCertificateRenewalService {
     }
 
     private DccRegistrationCertificateRenewalSubmitResult replaySubmit(
-            DccRegistrationCertificateAccessRequestDO request, String payloadHash) {
-        if (!REQUEST_TYPE_UPLOAD_CERTIFICATE.equals(request.getRequestType())) {
+            DccRegistrationCertificateAccessRequestDO request, String payloadHash, Long actorId) {
+        if (!Objects.equals(actorId, request.getRequesterUserId())
+                || !REQUEST_TYPE_UPLOAD_CERTIFICATE.equals(request.getRequestType())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_REQUEST_CONFLICT);
         }
         RenewalRequestDetail detail = parseRenewalRequestDetail(request);

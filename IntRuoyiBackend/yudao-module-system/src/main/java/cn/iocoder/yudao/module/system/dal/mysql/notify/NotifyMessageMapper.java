@@ -80,6 +80,20 @@ public interface NotifyMessageMapper extends BaseMapperX<NotifyMessageDO> {
                 .orderByDesc("id").limitN(size));
     }
 
+    /** Dedicated CE effective-event query: ordinary messages cannot displace these reminders. */
+    default List<NotifyMessageDO> selectUnreadCeEffectiveMessages(Long tenantId, Long userId, Integer userType) {
+        return selectList(new QueryWrapperX<NotifyMessageDO>()
+                .eq("tenant_id", tenantId)
+                .eq("user_id", userId)
+                .eq("user_type", userType)
+                .eq("read_status", false)
+                .eq("template_code", "DCC_REGISTRATION_CERTIFICATE_BUSINESS_EVENT")
+                .apply("JSON_UNQUOTE(JSON_EXTRACT(template_params, '$.certificateTypeName')) = {0}", "CE证书")
+                .apply("JSON_UNQUOTE(JSON_EXTRACT(template_params, '$.eventType')) IN ({0}, {1}, {2})",
+                        "NEW_CERTIFICATE_FORMALIZED", "RENEWAL_CANDIDATE_ACTIVATED", "CHANGE_APPROVAL_RECORDED")
+                .orderByDesc("id"));
+    }
+
     default Long selectUnreadCountByUserIdAndUserType(Long userId, Integer userType) {
         return selectCount(new LambdaQueryWrapperX<NotifyMessageDO>()
                 .eq(NotifyMessageDO::getReadStatus, false)

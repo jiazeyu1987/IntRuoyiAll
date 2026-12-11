@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
+
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrDeviationCorrectiveReqVO;
@@ -112,10 +115,18 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("DEVIATION_SAVE")
     public MesProEdhrDeviationHandlingRespVO save(Long actorUserId, Long deviationId,
                                                    MesProEdhrDeviationHandlingSaveReqVO reqVO) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("actorUserId", actorUserId);
+        MesWorkflowDiagnostics.reference("deviationId", deviationId);
+        MesWorkflowDiagnostics.reference("expectedContentVersion", reqVO == null ? null : reqVO.getExpectedContentVersion());
+
         requireActor(actorUserId);
+        MesWorkflowDiagnostics.stage("AUTHORIZE");
         requirePermission("mes:pro-edhr-deviation:handle");
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         MesProEdhrDeviationDO deviation = deviationMapper.selectByTenantAndIdForUpdate(tenantId, deviationId);
@@ -150,7 +161,9 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
             if (handlingMapper.insert(next) != 1 || next.getId() == null) {
                 throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, new Object[]{}, deviationId);
             }
+            MesWorkflowDiagnostics.stage("SYNC_CORRECTIVE_TASK");
             syncCorrectiveTask(deviation, next);
+            MesWorkflowDiagnostics.stage("DISPATCH_REVIEW_TASKS");
             dispatchReviewTasks(deviation, next);
             return toResp(deviation, next);
         }
@@ -176,8 +189,10 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
         if (handlingMapper.updateContent(tenantId, deviationId, expectedVersion, next) != 1) {
             throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_VERSION_CONFLICT, new Object[]{}, deviationId);
         }
+        MesWorkflowDiagnostics.stage("SYNC_CORRECTIVE_TASK");
         syncCorrectiveTask(deviation, next);
         reviewTaskService.cancelAll(deviationId, "偏差处理内容已修订，原版本签署任务失效");
+        MesWorkflowDiagnostics.stage("DISPATCH_REVIEW_TASKS");
         dispatchReviewTasks(deviation, next);
         if (Boolean.TRUE.equals(next.getInvestigationSubmitted())) {
             workTaskService.completeDeviationTask(deviationId,
@@ -210,12 +225,22 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("DEVIATION_SUBMIT_INVESTIGATION")
     public MesProEdhrDeviationHandlingRespVO submitInvestigation(Long actor,
             cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesProEdhrDeviationHandlingSubmitReqVO req) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("actor", actor);
+        MesWorkflowDiagnostics.reference("deviationId", req == null ? null : req.getDeviationId());
+        MesWorkflowDiagnostics.reference("expectedContentVersion", req == null ? null : req.getExpectedContentVersion());
+
         requireActor(actor);
+        MesWorkflowDiagnostics.stage("AUTHORIZE");
         requirePermission("mes:pro-edhr-deviation:handle");
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
+        MesWorkflowDiagnostics.stage("LOCK_DEVIATION");
         var deviation = lockedOpenDeviation(req.getDeviationId());
+        MesWorkflowDiagnostics.stage("LOCK_HANDLING_REVISION");
         var current = lockedHandling(req.getDeviationId(), req.getExpectedContentVersion(), req.getExpectedContentHash());
         if (!accessService.canEditInvestigation(actor, deviation, current)
                 || Boolean.TRUE.equals(current.getInvestigationSubmitted())) {
@@ -230,15 +255,27 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
         }
         var next = copy(current).setInvestigationSubmitted(true)
                 .setCorrectiveStatus(current.getCorrectiveOwnerId() == null ? "SUBMITTED" : "DRAFT");
+        MesWorkflowDiagnostics.stage("PERSIST_HANDLING_REVISION");
+        MesWorkflowDiagnostics.state("beforeCorrectiveStatus", current.getCorrectiveStatus());
+        MesWorkflowDiagnostics.state("afterCorrectiveStatus", next.getCorrectiveStatus());
         return persistRevision(actor, deviation, current, next, "正式提交调查记录");
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("DEVIATION_SUBMIT_CORRECTIVE")
     public MesProEdhrDeviationHandlingRespVO submitCorrective(Long actor, MesProEdhrDeviationCorrectiveReqVO req) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("actor", actor);
+        MesWorkflowDiagnostics.reference("deviationId", req == null ? null : req.getDeviationId());
+        MesWorkflowDiagnostics.reference("expectedContentVersion", req == null ? null : req.getExpectedContentVersion());
+
         requireActor(actor);
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
+        MesWorkflowDiagnostics.stage("LOCK_DEVIATION");
         var deviation = lockedOpenDeviation(req.getDeviationId());
+        MesWorkflowDiagnostics.stage("LOCK_HANDLING_REVISION");
         var current = lockedHandling(req.getDeviationId(), req.getExpectedContentVersion(), req.getExpectedContentHash());
         if (!Boolean.TRUE.equals(current.getInvestigationSubmitted())
                 || !Objects.equals(actor, current.getCorrectiveOwnerId())
@@ -268,16 +305,29 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
                 .setCompletedAt(req.getCompletedAt())
                 .setCorrectiveEvidenceUrlsJson(JSON.toJSONString(req.getEvidenceUrls() == null ? List.of() : req.getEvidenceUrls()))
                 .setVerificationResult(null).setVerificationContent(null);
+        MesWorkflowDiagnostics.stage("PERSIST_HANDLING_REVISION");
+        MesWorkflowDiagnostics.state("beforeCorrectiveStatus", current.getCorrectiveStatus());
+        MesWorkflowDiagnostics.state("afterCorrectiveStatus", next.getCorrectiveStatus());
         return persistRevision(actor, deviation, current, next, "提交整改：" + req.getResult().trim());
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("DEVIATION_VERIFY_CORRECTIVE")
     public MesProEdhrDeviationHandlingRespVO verifyCorrective(Long actor, MesProEdhrDeviationCorrectiveVerifyReqVO req) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("actor", actor);
+        MesWorkflowDiagnostics.reference("deviationId", req == null ? null : req.getDeviationId());
+        MesWorkflowDiagnostics.reference("expectedContentVersion", req == null ? null : req.getExpectedContentVersion());
+
         requireActor(actor);
+        MesWorkflowDiagnostics.stage("AUTHORIZE");
         requirePermission("mes:pro-edhr-deviation:verify");
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
+        MesWorkflowDiagnostics.stage("LOCK_DEVIATION");
         var deviation = lockedOpenDeviation(req.getDeviationId());
+        MesWorkflowDiagnostics.stage("LOCK_HANDLING_REVISION");
         var current = lockedHandling(req.getDeviationId(), req.getExpectedContentVersion(), req.getExpectedContentHash());
         if (!Boolean.TRUE.equals(current.getInvestigationSubmitted()) || !"SUBMITTED".equals(current.getCorrectiveStatus())
                 || !Objects.equals(actor, reviewerAssignments(current).get(NODE_VERIFIER))
@@ -293,22 +343,35 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
             workTaskService.assignDeviationTask(deviation, MesProEdhrWorkTaskService.TASK_TYPE_DEVIATION_RECEIVE,
                     deviation.getReceiverId(), "调查验证不通过：" + req.getComment().trim());
         }
+        MesWorkflowDiagnostics.stage("PERSIST_HANDLING_REVISION");
+        MesWorkflowDiagnostics.state("beforeCorrectiveStatus", current.getCorrectiveStatus());
+        MesWorkflowDiagnostics.state("afterCorrectiveStatus", next.getCorrectiveStatus());
         return persistRevision(actor, deviation, current, next,
                 (req.getPassed() ? (current.getCorrectiveOwnerId() == null ? "调查验证通过：" : "整改验证通过：") : (current.getCorrectiveOwnerId() == null ? "退回调查：" : "退回整改：")) + req.getComment().trim());
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("DEVIATION_RETURN")
     public MesProEdhrDeviationHandlingRespVO returnToInvestigation(Long actor,
             cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesDeviationReviewReturnReqVO req) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("actor", actor);
+        MesWorkflowDiagnostics.reference("deviationId", req == null ? null : req.getDeviationId());
+        MesWorkflowDiagnostics.reference("expectedContentVersion", req == null ? null : req.getExpectedContentVersion());
+
         requireActor(actor);
         String node = req.getNode();
         if (node == null || (!ALL_NODES.contains(node) && !"CLOSE".equals(node)) || !hasText(req.getReason())) {
             throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, "有效审核节点及退回原因必填");
         }
+        MesWorkflowDiagnostics.stage("AUTHORIZE");
         requirePermission(MesProEdhrDeviationReviewTaskService.permission(node));
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
+        MesWorkflowDiagnostics.stage("LOCK_DEVIATION");
         var deviation = lockedOpenDeviation(req.getDeviationId());
+        MesWorkflowDiagnostics.stage("LOCK_HANDLING_REVISION");
         var current = lockedHandling(req.getDeviationId(), req.getExpectedContentVersion(), req.getExpectedContentHash());
         String assignedNode = "CLOSE".equals(node) ? NODE_QA : node;
         if (!readyForReview(current) || !requiredNodes(deviation).contains(assignedNode)
@@ -328,15 +391,25 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("DEVIATION_WITHDRAW")
     public MesProEdhrDeviationHandlingRespVO withdrawInvestigation(Long actor,
             cn.iocoder.yudao.module.mes.controller.admin.pro.batchrecord.vo.MesDeviationInvestigationWithdrawReqVO req) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("actor", actor);
+        MesWorkflowDiagnostics.reference("deviationId", req == null ? null : req.getDeviationId());
+        MesWorkflowDiagnostics.reference("expectedContentVersion", req == null ? null : req.getExpectedContentVersion());
+
         requireActor(actor);
+        MesWorkflowDiagnostics.stage("AUTHORIZE");
         requirePermission("mes:pro-edhr-deviation:handle");
         if (!hasText(req.getReason())) {
             throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, "撤回原因必填");
         }
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
+        MesWorkflowDiagnostics.stage("LOCK_DEVIATION");
         var deviation = lockedOpenDeviation(req.getDeviationId());
+        MesWorkflowDiagnostics.stage("LOCK_HANDLING_REVISION");
         var current = lockedHandling(req.getDeviationId(), req.getExpectedContentVersion(), req.getExpectedContentHash());
         if (!Objects.equals(actor, deviation.getReceiverId()) || !Boolean.TRUE.equals(current.getInvestigationSubmitted())) {
             throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, "撤回本人已提交的调查");
@@ -351,6 +424,7 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
     }
 
     private MesProEdhrDeviationDO lockedOpenDeviation(Long id) {
+        MesWorkflowDiagnostics.reference("deviationId", id);
         var deviation = deviationMapper.selectByTenantAndIdForUpdate(TenantContextHolder.getRequiredTenantId(), id);
         if (deviation == null) throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, new Object[]{}, id);
         if (!MesProEdhrDeviationServiceImpl.STATUS_OPEN.equals(deviation.getStatus())) {
@@ -360,6 +434,8 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
     }
 
     private MesProEdhrDeviationHandlingDO lockedHandling(Long id, Integer version, String hash) {
+        MesWorkflowDiagnostics.reference("deviationId", id);
+        MesWorkflowDiagnostics.reference("expectedContentVersion", version);
         var current = handlingMapper.selectByTenantAndDeviationIdForUpdate(TenantContextHolder.getRequiredTenantId(), id);
         if (current == null) throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, new Object[]{}, id);
         if (version == null || hash == null || !Objects.equals(version, current.getContentVersion())
@@ -393,14 +469,22 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("DEVIATION_SIGN")
     public Long sign(Long actorUserId, Long deviationId, String node, String password, String comment,
               Integer expectedContentVersion, String expectedContentHash) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("actorUserId", actorUserId);
+        MesWorkflowDiagnostics.reference("deviationId", deviationId);
+        MesWorkflowDiagnostics.reference("expectedContentVersion", expectedContentVersion);
+
         requireActor(actorUserId);
+        MesWorkflowDiagnostics.stage("AUTHORIZE");
         requirePermission(permissionByNode(node));
         if (!ALL_NODES.contains(node)) {
             throw exception(PRO_EDHR_DEVIATION_HANDLING_NODE_INVALID, node);
         }
         Long tenantId = TenantContextHolder.getRequiredTenantId();
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         MesProEdhrDeviationDO deviation = deviationMapper.selectByTenantAndIdForUpdate(tenantId, deviationId);
         if (deviation == null) {
@@ -445,11 +529,20 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("DEVIATION_CLOSE")
     public void closeNormally(Long actorUserId, Long deviationId, Integer expectedContentVersion, String expectedContentHash) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("actorUserId", actorUserId);
+        MesWorkflowDiagnostics.reference("deviationId", deviationId);
+        MesWorkflowDiagnostics.reference("expectedContentVersion", expectedContentVersion);
+
         requireActor(actorUserId);
+        MesWorkflowDiagnostics.stage("AUTHORIZE");
         requireAnyPermission("mes:pro-edhr-deviation:qa-close", "mes:pro-edhr-deviation:quality-approve");
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         Long tenantId = TenantContextHolder.getRequiredTenantId();
+        MesWorkflowDiagnostics.stage("LOCK_DEVIATION");
         MesProEdhrDeviationDO deviation = deviationMapper.selectByTenantAndIdForUpdate(tenantId, deviationId);
         if (deviation == null) {
             throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_NOT_EXISTS, new Object[]{}, deviationId);
@@ -473,6 +566,8 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
         if (!Objects.equals(reviewerAssignments(handling).get(NODE_QA), actorUserId)) {
             throw exception(PRO_EDHR_DEVIATION_HANDLING_PERMISSION_DENIED, "正式关闭偏差");
         }
+        MesWorkflowDiagnostics.state("beforeStatus", deviation.getStatus());
+        MesWorkflowDiagnostics.stage("VERIFY_CURRENT_SIGNATURES");
         List<String> requiredNodes = MesProEdhrDeviationServiceImpl.LEVEL_CRITICAL.equals(deviation.getLevel())
                 ? List.of(NODE_PREPARER, NODE_VERIFIER, NODE_DEPARTMENT_OWNER, NODE_QA,
                 NODE_QUALITY_OWNER, NODE_MANAGEMENT_REP) : COMMON_NODES;
@@ -489,16 +584,20 @@ public class MesProEdhrDeviationHandlingServiceImpl implements MesProEdhrDeviati
         LocalDateTime closedAt = LocalDateTime.now(MesProEdhrDeviationNumberGenerator.BUSINESS_ZONE);
         signatures.put("INITIATOR", deviation.getInitiatorSignatureId());
         String closeSignatures = JSON.toJSONString(new TreeMap<>(signatures));
+        MesWorkflowDiagnostics.stage("PERSIST_DEVIATION_CLOSE");
         if (deviationMapper.closeNormally(tenantId, deviationId, "NORMAL_COMPLETED", closedAt,
                 actorUserId, expectedContentVersion, expectedContentHash, closeSignatures) != 1) {
             throw readableBusinessFailure(PRO_EDHR_DEVIATION_HANDLING_CLOSE_FAILED, new Object[]{}, deviationId);
         }
+        MesWorkflowDiagnostics.state("writtenStatus", "CLOSED");
+        MesWorkflowDiagnostics.stage("COMPLETE_DEVIATION_TASKS");
         workTaskService.completeDeviationTask(deviationId, MesProEdhrWorkTaskService.TASK_TYPE_DEVIATION_RECEIVE,
                 "偏差已正式关闭");
         workTaskService.completeDeviationTask(deviationId, MesProEdhrWorkTaskService.TASK_TYPE_DEVIATION_CORRECT,
                 "偏差已正式关闭");
         reviewTaskService.complete(closeTask);
         reviewTaskService.cancelAll(deviationId, "偏差已正式关闭");
+        MesWorkflowDiagnostics.stage("APPEND_OPERATION_AUDIT");
         operationAuditService.recordInCallerTransaction(new MesProEdhrOperationAuditCommand()
                 .setRequestId("EDHR_DEVIATION_CLOSE:" + deviationId + ":" + expectedContentVersion)
                 .setObjectType("EDHR_DEVIATION").setObjectId(deviationId.toString())

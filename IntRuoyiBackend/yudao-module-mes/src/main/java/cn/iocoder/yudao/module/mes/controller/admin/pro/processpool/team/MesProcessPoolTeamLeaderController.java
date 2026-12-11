@@ -259,6 +259,14 @@ public class MesProcessPoolTeamLeaderController {
         return success(workbenchService.getSubmissionDetail(SecurityFrameworkUtils.getLoginUserId(), leaderType, id));
     }
 
+    @org.springframework.web.bind.annotation.DeleteMapping("/submission/delete-orphan")
+    @Operation(summary = "删除没有对应活跃订单的生产报工记录")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:review')")
+    public CommonResult<Boolean> deleteOrphanSubmission(@RequestParam("id") Long id) {
+        workbenchService.deleteOrphanSubmission(SecurityFrameworkUtils.getLoginUserId(), id);
+        return success(true);
+    }
+
     @PostMapping("/submission/review")
     @Operation(summary = "复核班组负责员工提交")
     @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:review')")

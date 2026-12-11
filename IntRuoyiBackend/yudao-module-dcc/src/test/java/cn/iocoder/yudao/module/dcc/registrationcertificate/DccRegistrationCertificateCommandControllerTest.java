@@ -121,8 +121,12 @@ class DccRegistrationCertificateCommandControllerTest {
         assertRoute(changeController, "voidCertificate", PostMapping.class, "/void",
                 "dcc:registration-certificate:void", 1);
 
-        assertFalse(java.nio.file.Files.exists(java.nio.file.Path.of("src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/controller/admin/supportingdocument/DccRegistrationCertificateSupportingDocumentController.java")),
-                "Independent supporting document upload endpoint must not exist");
+        Class<?> supportingController = assertControllerPresent(
+                "cn.iocoder.yudao.module.dcc.registrationcertificate.controller.admin.supportingdocument"
+                        + ".DccRegistrationCertificateSupportingDocumentController");
+        assertRoot(supportingController, "/dcc/registration-certificates/{certificateId}/supporting-documents");
+        assertRoute(supportingController, "upload", PostMapping.class, "",
+                "dcc:registration-certificate:renewal:upload", 1);
     }
 
     private static Class<?> assertControllerPresent(String className) throws Exception {

@@ -44,6 +44,8 @@ function harness() {
     resetReviewAllocation() { c.allocationSnapshot.value = undefined },
     getCurrentTeamLeaderReportAllocation: async () => snapshot,
     applyAllocationSnapshot: value => { c.allocationSnapshot.value = value },
+    addAllocationLine: () => { c.orderConfirmationOpened = true },
+    buildAllocationSubmitLines: () => { if (!c.confirmedLines?.length) throw new Error('请选择订单'); return c.confirmedLines },
     resolveCurrentLeaderType: () => 'PRODUCTION',
     getOrCreateAllocationSaveIdempotencyKey: () => 'approval-request',
     confirmTeamLeaderReportAllocation: async request => { sent.push(request) },
@@ -126,8 +128,8 @@ test('approved, rejected, released, historical, PQC and read-only rows have no a
   }
 })
 
-test('missing allocation, changed version and failed reads cannot open a signing dialog', async () => {
-  for (const change of [h => { h.snapshot.lines = [] }, h => { h.snapshot.version = 2 },
+test('changed version and failed reads cannot open a signing dialog', async () => {
+  for (const change of [h => { h.snapshot.version = 2 },
     h => { h.snapshot.eventId = 43 },
     h => { h.c.getCurrentTeamLeaderReportAllocation = async () => { throw new Error('读取失败') } }]) {
     const h = harness()
@@ -160,4 +162,31 @@ test('workbench template compiles with the approval entry and signature componen
   assert.deepEqual(result.errors, [])
   assert.match(result.code, /openProductionApproval/)
   assert.match(result.code, /SignatureCredentialInput/)
+})
+
+ test('corrected report can be approved again with its current revision and unchanged quantities', async () => {
+  const h = harness()
+  Object.assign(h.event.expectedReviews[0], { revisionId: 12, reviewId: 2213, reviewRound: 0 })
+  await h.c.openProductionApproval(h.event)
+  h.c.reviewForm.reviewSignaturePassword = '123456'
+  await h.c.submitReview()
+  assert.equal(h.sent.length, 1)
+  assert.equal(h.sent[0].expectedReview.revisionId, 12)
+  assert.equal(h.sent[0].expectedReview.reviewId, 2213)
+  assert.equal(h.sent[0].allocations[0].allocatedQuantity, '12')
+})
+
+test('quantity reduction with cleared allocations is confirmed inside approval without a separate allocation action', async () => {
+  const h = harness()
+  h.snapshot.lines = []
+  await h.c.openProductionApproval(h.event)
+  assert.equal(h.c.reviewVisible.value, true)
+  assert.equal(h.c.orderConfirmationOpened, true)
+  h.c.reviewForm.reviewSignaturePassword = '123456'
+  await h.c.submitReview()
+  assert.equal(h.sent.length, 0)
+  h.c.confirmedLines = [{ activeOrderId: 81, allocatedQuantity: 8 }]
+  await h.c.submitReview()
+  assert.equal(h.sent.length, 1)
+  assert.deepEqual(JSON.parse(JSON.stringify(h.sent[0].allocations)), h.c.confirmedLines)
 })

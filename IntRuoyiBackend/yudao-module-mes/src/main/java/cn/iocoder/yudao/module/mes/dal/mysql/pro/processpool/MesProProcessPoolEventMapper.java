@@ -30,6 +30,22 @@ public interface MesProProcessPoolEventMapper extends BaseMapperX<MesProProcessP
     int deleteOrphanSubmission(@Param("id") Long id, @Param("tenantId") Long tenantId,
                                @Param("userId") Long userId);
 
+    /** Includes unreviewed submissions and historical allocations; review status cannot erase reporting evidence. */
+    @org.apache.ibatis.annotations.Select("""
+            SELECT EXISTS (
+                SELECT 1 FROM mes_pro_process_pool_event e
+                WHERE e.tenant_id = #{tenantId} AND e.deleted = 0 AND e.event_type = 'PRODUCTION_SUBMIT'
+                  AND (JSON_UNQUOTE(JSON_EXTRACT(e.raw_payload, '$.activeOrderId')) = CAST(#{activeOrderId} AS CHAR(32))
+                    OR EXISTS (
+                        SELECT 1 FROM mes_pro_process_pool_report_allocation a
+                        WHERE a.event_id = e.id AND a.tenant_id = e.tenant_id AND a.deleted = 0
+                          AND a.active_order_id = #{activeOrderId}
+                    ))
+            )
+            """)
+    boolean existsProductionReportByActiveOrder(@Param("tenantId") Long tenantId,
+                                                @Param("activeOrderId") Long activeOrderId);
+
     /** The dedicated index is required: never scan unrelated event rows under FOR UPDATE. */
     @org.apache.ibatis.annotations.Select("""
             SELECT * FROM mes_pro_process_pool_event FORCE INDEX (idx_pqc_review_group)

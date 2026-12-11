@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.feedback.frontline;
 
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
+
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
@@ -110,8 +113,15 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
     }
 
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PRODUCTION_SUBMIT")
     public MesProFrontlineFeedbackSubmitRespVO submitAuthenticated(MesProFrontlineFeedbackSubmitReqVO reqVO,cn.iocoder.yudao.module.system.api.signature.dto.AuthenticatedSigner signer) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("actualEmployeeId", reqVO == null ? null : reqVO.getActualEmployeeId());
+        MesWorkflowDiagnostics.reference("signatureEmployeeId", reqVO == null ? null : reqVO.getSignatureEmployeeId());
+
+        MesWorkflowDiagnostics.stage("VALIDATE_SUBMISSION");
         validateSubmitContext(reqVO);
+        MesWorkflowDiagnostics.reference("activeOrderId", reqVO.getProcessPoolContext().getActiveOrderId());
         String originalRequestHash = MesProductionSubmitRequestIdentity.hash(reqVO);
         Long loginUserId = SecurityFrameworkUtils.getLoginUserId();
         if (loginUserId == null) {
@@ -121,6 +131,7 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
         if (!Objects.equals(deviceAccountUserId, loginUserId)) {
             throw exception(PRO_FRONTLINE_FEEDBACK_DEVICE_ACCOUNT_MISMATCH, deviceAccountUserId);
         }
+        MesWorkflowDiagnostics.stage("AUDIT_LEDGER_LOCK");
         gxpAuditService.acquireLedgerLock();
         var committedReplay = findVerifiedReplay(reqVO);
         if (committedReplay != null) return committedReplay;
@@ -208,6 +219,7 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
             applyFormalFeedbackAggregate(splitPayload, materialSubmission);
         }
 
+        MesWorkflowDiagnostics.stage("PERSIST_PRODUCTION_FEEDBACK");
         Long feedbackId = feedbackService.createFrontlineFeedback(splitPayload.getFeedbackPayload());
         feedbackService.submitFeedback(feedbackId);
         if (materialSubmission != null) {
@@ -231,7 +243,9 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
                     "upperQuantity", quantityCapacity.upper(),
                     "message", quantityWarningMessage));
         }
+        MesWorkflowDiagnostics.stage("PERSIST_PRODUCTION_EVENT");
         Long processPoolEventId = processPoolSubmitEventService.createSubmitEvent(eventPayload);
+        MesWorkflowDiagnostics.reference("eventId", processPoolEventId);
         MesProFrontlineProcessPoolContextReqVO context = reqVO.getProcessPoolContext();
         BigDecimal allocationQuantity = materialSubmission == null
                 ? reqVO.getFeedbackPayload().getOutputQuantity() : materialSubmission.progressQuantity();

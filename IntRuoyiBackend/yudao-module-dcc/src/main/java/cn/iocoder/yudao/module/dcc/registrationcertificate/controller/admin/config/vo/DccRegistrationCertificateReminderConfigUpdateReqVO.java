@@ -14,6 +14,9 @@ import java.util.Map;
 public class DccRegistrationCertificateReminderConfigUpdateReqVO {
 
     @NotNull
+    @Positive
+    private Long ownerCompanyId;
+    @NotNull
     private Boolean enabled;
     @NotBlank
     @Size(min = 5, max = 5)

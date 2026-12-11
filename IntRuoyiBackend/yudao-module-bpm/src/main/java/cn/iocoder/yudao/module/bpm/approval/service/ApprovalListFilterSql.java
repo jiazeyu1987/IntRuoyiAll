@@ -30,7 +30,7 @@ public final class ApprovalListFilterSql {
                 value(facts,"sourceRemark"),value(facts,"terminationReason"));
         if (facts.containsKey("extraSummary")) summary = join(summary,value(facts,"extraSummary"));
         return Map.of(
-                "source",text(join(value(facts,"moduleLabel"),value(facts,"sourceLabel"))),
+                "source",text("CONCAT("+value(facts,"moduleLabel")+",' ',"+value(facts,"sourceLabel")+")"),
                 "capabilities",textCollection(value(facts,"capabilities"),
                         "SELECT 1 FROM (SELECT 'AUDIT' capability UNION ALL SELECT 'EVIDENCE_LEDGER' UNION ALL SELECT 'NOTIFICATION' UNION ALL SELECT 'REMINDER' UNION ALL SELECT 'SIGNATURE_AUTHORIZATION' UNION ALL SELECT 'TIMELINE') afc WHERE FIND_IN_SET(afc.capability,REPLACE("+value(facts,"capabilities")+",' ',','))>0","afc.capability"),
                 "businessSummary",text(summary),"applicant",text(applicant),

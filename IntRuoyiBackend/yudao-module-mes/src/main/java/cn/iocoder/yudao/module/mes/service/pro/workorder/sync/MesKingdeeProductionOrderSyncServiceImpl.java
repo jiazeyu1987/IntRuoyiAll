@@ -39,6 +39,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderCompletionReceiptMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import jakarta.annotation.Resource;
 import org.apache.ibatis.exceptions.TooManyResultsException;
 import org.springframework.stereotype.Service;
@@ -61,6 +62,7 @@ import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PRODU
 @Service
 @Validated
 @RequiredArgsConstructor
+@Slf4j
 public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProductionOrderSyncService {
 
     private static final String DEFAULT_ITEM_TYPE_CODE = "KINGDEE_PRODUCT";
@@ -738,8 +740,12 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
                 continue;
             }
             MesProWorkOrderDO workOrder = workOrderMapper.selectById(workOrderId);
+            if (workOrder == null) {
+                throw ServiceExceptionUtil.exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
+                        "production order sync record points to missing work order: " + syncRecord.getId());
+            }
             // 已取消工单不再接受完工或作废状态变更；已完工工单仍需核验后续作废。
-            // 工单缺失或状态未确认不能视为终结，继续执行严格核验并报告错误。
+            // 未知状态不能视为终结，继续执行严格核验。
             if (workOrder != null
                     && Objects.equals(workOrder.getStatus(), MesProWorkOrderStatusEnum.CANCELED.getStatus())) {
                 continue;
@@ -763,6 +769,11 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
         Set<Long> changedWorkOrderIds = new LinkedHashSet<>();
         for (String billNo : billNosToVerify) {
             ErpKingdeeProductionOrder statusOrder = statusOrderByBillNo.get(billNo);
+            if (statusOrder == null) {
+                log.warn("ERP status query did not return historical production order; skipping status reconciliation: billNo={}",
+                        billNo);
+                continue;
+            }
             for (MesKingdeeProductionOrderSyncRecordDO syncRecord : recordsByBillNo.get(billNo)) {
                 if (!changedWorkOrderIds.add(syncRecord.getWorkOrderId())) {
                     continue;
@@ -788,8 +799,9 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
                     "production order sync record points to missing work order: " + syncRecord.getId());
         }
         if (statusOrder == null) {
-            throw ServiceExceptionUtil.exception(KINGDEE_PRODUCTION_ORDER_RESPONSE_INVALID,
-                    "ERP status query did not return production order: " + syncRecord.getSourceBillNo());
+            log.warn("ERP status query did not return historical production order; skipping status reconciliation: billNo={}",
+                    syncRecord.getSourceBillNo());
+            return;
         }
         if (isKingdeeVoided(statusOrder)) {
             cancelSyncedWorkOrder(workOrder, statusOrder.getDocumentStatus(), result);

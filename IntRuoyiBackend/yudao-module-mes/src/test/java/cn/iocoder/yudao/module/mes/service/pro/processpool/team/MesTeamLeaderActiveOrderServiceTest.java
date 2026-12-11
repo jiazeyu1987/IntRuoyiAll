@@ -144,7 +144,7 @@ import static org.mockito.Mockito.doThrow;
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_NONCONFORMANCE_REVIEW_FROZEN_ACTION_LOCKED;
 
 @ExtendWith(MockitoExtension.class)
-class MesTeamLeaderActiveOrderServiceTest {
+public class MesTeamLeaderActiveOrderServiceTest {
 
     @Mock
     private MesProcessPoolActiveOrderMapper activeOrderMapper;
@@ -436,7 +436,7 @@ class MesTeamLeaderActiveOrderServiceTest {
     }
 
     @Test
-    void shouldReturnUnreleasedAllocationsBeforeRemovingActiveOrder() {
+    void shouldAllowRemovingActiveOrderWithoutProductionReports() {
         MesProcessPoolActiveOrderDO activeOrder = existingActiveOrder(8101L, "ACTIVE", 7);
         when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(activeOrder);
         when(releaseApplicationMapper.selectListByActiveOrderIdsForUpdate(List.of(8101L))).thenReturn(List.of());
@@ -444,6 +444,8 @@ class MesTeamLeaderActiveOrderServiceTest {
 
         service.removeActiveOrder(MesTeamLeaderActiveOrderRemoveReqBO.builder()
                 .leaderUserId(3001L).activeOrderId(8101L).build());
+
+        verify(processPoolEventMapper).existsProductionReportByActiveOrder(1L, 8101L);
 
         InOrder order = inOrder(reportAllocationOrderChangeService, activeOrderMapper);
         order.verify(reportAllocationOrderChangeService)
@@ -462,6 +464,78 @@ class MesTeamLeaderActiveOrderServiceTest {
         assertTrue(audit.getValue().getAfterState().getCanonicalJson().contains("\"activeStatus\":\"REMOVED\""));
         assertTrue(audit.getValue().getAfterState().getCanonicalJson().contains("\"workOrderId\":9001"));
         inOrder(gxpAuditService, activeOrderMapper).verify(gxpAuditService).acquireLedgerLock();
+    }
+
+    @Test
+    void removeActiveOrderShouldRejectExistingReportsBeforeChangingAllocationsOrRetiringCycle() {
+        when(activeOrderMapper.selectByIdForUpdate(8101L))
+                .thenReturn(existingActiveOrder(8101L, "ACTIVE", 7));
+        when(processPoolEventMapper.existsProductionReportByActiveOrder(1L, 8101L)).thenReturn(true);
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.removeActiveOrder(
+                MesTeamLeaderActiveOrderRemoveReqBO.builder()
+                        .leaderUserId(3001L).activeOrderId(8101L).build()));
+
+        assertEquals(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants
+                .PRO_PROCESS_POOL_ACTIVE_ORDER_REPORT_REMOVAL_BLOCKED.getCode(), ex.getCode());
+        assertTrue(ex.getMessage().contains("已有报工记录，不能移除"));
+        verify(reportAllocationOrderChangeService, never()).invalidateActiveOrder(any(), any(), any());
+        verify(activeOrderMapper, never()).removeActiveOrder(any(), any(), any());
+        verify(handoffService, never()).retireCycle(any(), any(), any());
+        verify(auditMapper, never()).insert(any(MesProcessPoolTeamMaintenanceAuditDO.class));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "sourcePending,true", "sourceApproved,true", "sourceRejected,true",
+            "allocated,true", "historicalAllocation,true", "otherCycle,false",
+            "otherTenant,false", "deletedEvent,false", "deletedAllocation,false", "pqc,false"
+    })
+    void reportRemovalQueryRecognizesReportingEvidenceAndKeepsTenantAndCycleScope(String scenario,
+                                                                                  boolean expected) throws Exception {
+        var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                "jdbc:h2:mem:report_remove_" + java.util.UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+        jdbc.execute("CREATE ALIAS JSON_EXTRACT FOR '" + ReportRemovalJsonFunctions.class.getName() + ".extract'");
+        jdbc.execute("CREATE ALIAS JSON_UNQUOTE FOR '" + ReportRemovalJsonFunctions.class.getName() + ".unquote'");
+        jdbc.execute("CREATE TABLE mes_pro_process_pool_event (id BIGINT, tenant_id BIGINT, deleted INT,"
+                + " event_type VARCHAR(32), raw_payload VARCHAR(256))");
+        jdbc.execute("CREATE TABLE mes_pro_process_pool_report_allocation (event_id BIGINT, tenant_id BIGINT,"
+                + " deleted INT, active_order_id BIGINT, allocation_version INT)");
+        jdbc.execute("CREATE TABLE mes_pro_process_pool_submission_review (event_id BIGINT, review_status VARCHAR(32))");
+        boolean allocated = scenario.contains("Allocation") || scenario.equals("allocated");
+        long sourceCycle = allocated || scenario.equals("otherCycle") ? 8102L : 8101L;
+        jdbc.update("INSERT INTO mes_pro_process_pool_event VALUES (1001, ?, ?, ?, ?)",
+                scenario.equals("otherTenant") ? 2L : 1L, scenario.equals("deletedEvent") ? 1 : 0,
+                scenario.equals("pqc") ? "PQC_INSPECTION" : "PRODUCTION_SUBMIT",
+                "{\"activeOrderId\":" + sourceCycle + "}");
+        if (scenario.equals("sourceApproved") || scenario.equals("sourceRejected")) {
+            jdbc.update("INSERT INTO mes_pro_process_pool_submission_review VALUES (1001, ?)",
+                    scenario.equals("sourceApproved") ? "APPROVED" : "REJECTED");
+        }
+        if (allocated) {
+            jdbc.update("INSERT INTO mes_pro_process_pool_report_allocation VALUES (1001, 1, ?, 8101, 1)",
+                    scenario.equals("deletedAllocation") ? 1 : 0);
+            if (scenario.equals("historicalAllocation")) {
+                jdbc.update("INSERT INTO mes_pro_process_pool_report_allocation VALUES (1001, 1, 0, 8102, 2)");
+            }
+        }
+        String sql = String.join(" ", MesProProcessPoolEventMapper.class
+                .getMethod("existsProductionReportByActiveOrder", Long.class, Long.class)
+                .getAnnotation(org.apache.ibatis.annotations.Select.class).value())
+                .replace("#{tenantId}", ":tenantId").replace("#{activeOrderId}", ":activeOrderId");
+        var query = new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(jdbc);
+        assertEquals(expected, query.queryForObject(sql, java.util.Map.of("tenantId", 1L, "activeOrderId", 8101L), Boolean.class));
+    }
+
+    public static class ReportRemovalJsonFunctions {
+        public static String extract(String json, String path) {
+            return com.alibaba.fastjson.JSON.toJSONString(com.alibaba.fastjson.JSONPath.eval(
+                    com.alibaba.fastjson.JSON.parse(json), path));
+        }
+        public static String unquote(String value) {
+            return value == null ? null : String.valueOf(com.alibaba.fastjson.JSON.parse(value));
+        }
     }
 
     @org.junit.jupiter.params.ParameterizedTest

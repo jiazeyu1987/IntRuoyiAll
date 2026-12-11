@@ -50,6 +50,7 @@ class DccRegistrationCertificateReminderConfigUpdateReqVOTest {
 
     private static DccRegistrationCertificateReminderConfigUpdateReqVO request() {
         var request = new DccRegistrationCertificateReminderConfigUpdateReqVO();
+        request.setOwnerCompanyId(10L);
         request.setEnabled(true);
         request.setDailyRunTime("09:00");
         request.setExpectedRowVersion(1);

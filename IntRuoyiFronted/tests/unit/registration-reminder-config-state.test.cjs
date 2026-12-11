@@ -25,7 +25,12 @@ function mount(path, api, props = { canUpdate: true }) {
     if (id === 'vue') return vue
     if (id === 'element-plus') return { ElCard: {} }
     if (id === '@/components/Dialog') return { Dialog: {} }
-    if (id === '@/api/dcc/registrationCertificate/reminderConfig' || id === '@/api/dcc/registrationCertificate/handlingTasks') return api
+    if (id === '@/api/dcc/registrationCertificate/reminderConfig') return {
+      getRegistrationCertificateReminderCompanies: async () => [{ id: 31, name: 'Company A' }, { id: 32, name: 'Company B' }],
+      getRegistrationCertificateCompanyReminderConfig: api.getRegistrationCertificateReminderConfig,
+      ...api
+    }
+    if (id === '@/api/dcc/registrationCertificate/handlingTasks') return api
     if (id === '@/utils/businessConfigAccess') return { hasExplicitConfigPermission: () => true }
     if (id === '@/api/system/user') return { getSimpleUserList: async () => [] }
     if (id.endsWith('.vue')) return { default: {} }
@@ -63,6 +68,7 @@ test('actual settings dialog allows explicitly choosing recipients after default
     updateRegistrationCertificateReminderConfig: async data => { writes.push(data); return { rowVersion: 2 } }
   })
   try {
+    c.state.ownerCompanyId = 31
     await c.state.open()
     assert.equal(c.state.loaded, true)
     assert.equal(c.state.recipientsUnconfigured, true)
@@ -70,9 +76,10 @@ test('actual settings dialog allows explicitly choosing recipients after default
       assert.deepEqual(c.state.formData.thresholdRecipientUserIds[key], [])
       c.state.formData.thresholdRecipientUserIds[key] = [101]
     }
-    c.state.formRef = { validate: async () => true }
+    c.state.formRef = { validate: async () => true, clearValidate() {} }
     await c.state.submit()
     assert.equal(writes.length, 1)
+    assert.equal(writes[0].ownerCompanyId, 31)
     assert.equal(writes[0].expectedRowVersion, 1)
     assert.deepEqual(writes[0].thresholdRecipientUserIds,
       { T_30: [101], T_8: [101], T_2: [101], T_1: [101], CE_T_18: [101], CE_T_12: [101], CE_T_3: [101], CHANGE_CONFIRMATION: [101] })
@@ -93,6 +100,7 @@ test('both actual configuration UIs reject partial and nonarray recipient shapes
     } finally { schedule.app.unmount() }
     const dialog = mount('ReminderConfigDialog.vue', api)
     try {
+      dialog.state.ownerCompanyId = 31
       await assert.rejects(dialog.state.open(), /收件人必须为数组/)
       assert.equal(dialog.state.loaded, false)
       assert.equal(dialog.state.dialogVisible, false)
@@ -130,6 +138,7 @@ test('separate saves synchronize persisted values and version without overwritin
   const recipients = mount('ReminderConfigDialog.vue', api)
   try {
     await drain()
+    recipients.state.ownerCompanyId = 31
     await recipients.state.open()
     schedule.state.form.dailyRunTime = '10:30'
     recipients.state.formData.thresholdRecipientUserIds.T_30 = [101]
@@ -188,8 +197,10 @@ test('refreshing recipients clears previous form validation', async () => {
   let cleared = 0
   try {
     c.state.formRef = { clearValidate: () => { cleared++ } }
+    c.state.ownerCompanyId = 31
     await c.state.open()
     assert.equal(cleared, 1)
+    c.state.ownerCompanyId = 31
     await c.state.open()
     assert.equal(cleared, 2)
   } finally { c.app.unmount() }
@@ -213,5 +224,37 @@ test('runtime settings save independently with unconfigured recipients and send 
     assert.deepEqual(writes, [{ enabled: false, dailyRunTime: '10:30', expectedRowVersion: 1 }])
     assert.equal(c.state.form.rowVersion, 2)
     assert.deepEqual(c.state.form.thresholdRecipientUserIds, defaults().thresholdRecipientUserIds)
+  } finally { c.app.unmount() }
+})
+
+
+test('company selection loads only that company recipients and cannot save before selection', async () => {
+  const writes = [], selected = []
+  const api = {
+    getRegistrationCertificateReminderConfig: async () => defaults(),
+    getRegistrationCertificateCompanyReminderConfig: async id => {
+      selected.push(id)
+      const config = defaults()
+      config.thresholdRecipientUserIds.CE_T_18 = [id === 31 ? 101 : 202]
+      return config
+    },
+    updateRegistrationCertificateReminderConfig: async data => { writes.push(data); return { rowVersion: 2 } }
+  }
+  const c = mount('ReminderConfigDialog.vue', api)
+  try {
+    await c.state.open()
+    c.state.formRef = { validate: async () => true, clearValidate() {} }
+    await c.state.submit()
+    assert.equal(writes.length, 0)
+    c.state.ownerCompanyId = 31
+    await c.state.open()
+    assert.deepEqual(c.state.formData.thresholdRecipientUserIds.CE_T_18, [101])
+    c.state.ownerCompanyId = 32
+    await c.state.open()
+    assert.deepEqual(c.state.formData.thresholdRecipientUserIds.CE_T_18, [202])
+    assert.deepEqual(selected, [31, 32])
+    await c.state.submit()
+    assert.equal(writes[0].ownerCompanyId, 32)
+    assert.deepEqual(writes[0].thresholdRecipientUserIds.CE_T_18, [202])
   } finally { c.app.unmount() }
 })

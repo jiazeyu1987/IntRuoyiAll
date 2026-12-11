@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowDiagnostics;
+import cn.iocoder.yudao.module.mes.service.pro.diagnostics.MesWorkflowOperation;
+
 import cn.hutool.core.util.IdUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
@@ -52,7 +55,12 @@ public class OrderMaterialRegistrationService {
         return new View(history.isEmpty() ? null : history.get(0), editable(order), catalog.frozenInputs(order), history);
     }
     @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("ORDER_MATERIAL_REGISTER")
     public View save(Long actor, Long id, Command command) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("actor", actor);
+        MesWorkflowDiagnostics.reference("activeOrderId", id);
+
         var order = owned(actor, orders.selectByIdForUpdate(id));
         if (!editable(order)) throw invalid("工单已结束或领料已登记、已使用，不能修改生产用料清单");
         var previous = read(revisions.latest(order.getTenantId(), id));

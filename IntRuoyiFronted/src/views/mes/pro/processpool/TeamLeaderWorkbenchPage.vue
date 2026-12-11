@@ -21,29 +21,6 @@
       <el-tab-pane label="生产班长" name="PRODUCTION" />
       <el-tab-pane label="PQC 组长" name="PQC" />
     </el-tabs>
-    <div
-      v-if="isProductionLeader"
-      class="team-leader-workbench__responsible-routes"
-      data-production-leader-responsible-routes
-      aria-label="生产组长负责的工艺路线"
-    >
-      <span class="team-leader-workbench__responsible-routes-label">负责工艺路线</span>
-      <template v-if="productionResponsibleRouteNames.length">
-        <el-tag
-          v-for="routeName in productionResponsibleRouteNames"
-          :key="routeName"
-          class="team-leader-workbench__responsible-route-tag"
-          type="success"
-          effect="plain"
-          :title="routeName"
-        >
-          {{ routeName }}
-        </el-tag>
-      </template>
-      <span v-else class="team-leader-workbench__responsible-routes-empty">
-        {{ responsibleRouteLoading ? '工艺路线加载中' : '暂无负责工艺路线' }}
-      </span>
-    </div>
   </ContentWrap>
 
   <ContentWrap v-if="loadError">
@@ -74,29 +51,6 @@
         data-production-leader-module-tab-active-order
       />
     </el-tabs>
-    <div
-      v-if="showProductionModuleTabs && !handoffReadOnly"
-      class="team-leader-workbench__responsible-routes"
-      data-production-leader-responsible-routes
-      aria-label="生产组长负责的工艺路线"
-    >
-      <span class="team-leader-workbench__responsible-routes-label">负责工艺路线</span>
-      <template v-if="productionResponsibleRouteNames.length">
-        <el-tag
-          v-for="routeName in productionResponsibleRouteNames"
-          :key="routeName"
-          class="team-leader-workbench__responsible-route-tag"
-          type="success"
-          effect="plain"
-          :title="routeName"
-        >
-          {{ routeName }}
-        </el-tag>
-      </template>
-      <span v-else class="team-leader-workbench__responsible-routes-empty">
-        {{ responsibleRouteLoading ? '工艺路线加载中' : '暂无负责工艺路线' }}
-      </span>
-    </div>
     <el-tabs
       v-model="productionPersonnelActiveTab"
       :class="[
@@ -598,29 +552,6 @@
         data-production-leader-module-tab-active-order
       />
     </el-tabs>
-    <div
-      v-if="showProductionResponsibleRoutes"
-      class="team-leader-workbench__responsible-routes"
-      data-production-leader-responsible-routes
-      aria-label="生产组长负责的工艺路线"
-    >
-      <span class="team-leader-workbench__responsible-routes-label">负责工艺路线</span>
-      <template v-if="productionResponsibleRouteNames.length">
-        <el-tag
-          v-for="routeName in productionResponsibleRouteNames"
-          :key="routeName"
-          class="team-leader-workbench__responsible-route-tag"
-          type="success"
-          effect="plain"
-          :title="routeName"
-        >
-          {{ routeName }}
-        </el-tag>
-      </template>
-      <span v-else class="team-leader-workbench__responsible-routes-empty">
-        {{ responsibleRouteLoading ? '工艺路线加载中' : '暂无负责工艺路线' }}
-      </span>
-    </div>
     <el-tabs
       v-if="showPqcModuleTabs && !handoffReadOnly"
       v-model="activePqcModuleTab"
@@ -1437,6 +1368,16 @@
                   修改
                 </el-button>
                 <el-button
+                  v-if="isProductionLeader && activeProductionModuleTab === 'report'"
+                  v-hasPermi="['mes:pro-process-pool-team-leader:review']"
+                  link
+                  type="danger"
+                  :disabled="deletingSubmissionId !== undefined"
+                  :loading="deletingSubmissionId === row.id"
+                  :data-team-leader-delete-event-id="String(row.id)"
+                  @click="deleteOrphanSubmission(row)"
+                >删除</el-button>
+                <el-button
                   v-if="canOpenPqcSubmissionNonconformanceReview(row)"
                   v-hasPermi="['mes:pro-edhr-nonconformance-review:create']"
                   link
@@ -1447,17 +1388,7 @@
                   不合格审查
                 </el-button>
                 <el-button
-                  v-if="canApproveProductionSubmission(row) && !hasApprovableProductionAllocation(row)"
-                  v-hasPermi="['mes:pro-process-pool-team-leader:review']"
-                  link
-                  type="primary"
-                  :data-production-report-allocate-event-id="String(row.id)"
-                  @click="openAllocation(row)"
-                >
-                  分配
-                </el-button>
-                <el-button
-                  v-if="canApproveProductionSubmission(row) && hasApprovableProductionAllocation(row)"
+                  v-if="canApproveProductionSubmission(row)"
                   v-hasPermi="['mes:pro-process-pool-team-leader:review']"
                   link
                   type="success"
@@ -1528,7 +1459,7 @@
           >
             {{ resolveSubmissionLossQuantity(detail) }}
           </el-descriptions-item>
-          
+
           <el-descriptions-item v-if="detail.pqcResult || detail.pqcSummary" label="本条记录的检验结论">
             <el-tag :type="resolvePqcTagType(detail.pqcResult)" effect="plain">
               {{ formatPqcJudgement(detail.pqcSummary || detail.pqcResult) }}
@@ -1626,29 +1557,6 @@
         data-production-leader-module-tab-active-order
       />
     </el-tabs>
-    <div
-      v-if="showProductionResponsibleRoutes"
-      class="team-leader-workbench__responsible-routes"
-      data-production-leader-responsible-routes
-      aria-label="生产组长负责的工艺路线"
-    >
-      <span class="team-leader-workbench__responsible-routes-label">负责工艺路线</span>
-      <template v-if="productionResponsibleRouteNames.length">
-        <el-tag
-          v-for="routeName in productionResponsibleRouteNames"
-          :key="routeName"
-          class="team-leader-workbench__responsible-route-tag"
-          type="success"
-          effect="plain"
-          :title="routeName"
-        >
-          {{ routeName }}
-        </el-tag>
-      </template>
-      <span v-else class="team-leader-workbench__responsible-routes-empty">
-        {{ responsibleRouteLoading ? '工艺路线加载中' : '暂无负责工艺路线' }}
-      </span>
-    </div>
 
     <el-alert
       v-if="activeOrderTestResetReceipt"
@@ -2276,29 +2184,6 @@
         data-production-leader-module-tab-active-order
       />
     </el-tabs>
-    <div
-      v-if="showProductionModuleTabs && !handoffReadOnly"
-      class="team-leader-workbench__responsible-routes"
-      data-production-leader-responsible-routes
-      aria-label="生产组长负责的工艺路线"
-    >
-      <span class="team-leader-workbench__responsible-routes-label">负责工艺路线</span>
-      <template v-if="productionResponsibleRouteNames.length">
-        <el-tag
-          v-for="routeName in productionResponsibleRouteNames"
-          :key="routeName"
-          class="team-leader-workbench__responsible-route-tag"
-          type="success"
-          effect="plain"
-          :title="routeName"
-        >
-          {{ routeName }}
-        </el-tag>
-      </template>
-      <span v-else class="team-leader-workbench__responsible-routes-empty">
-        {{ responsibleRouteLoading ? '工艺路线加载中' : '暂无负责工艺路线' }}
-      </span>
-    </div>
     <el-tabs
       v-if="showPqcModuleTabs && !handoffReadOnly"
       v-model="activePqcModuleTab"
@@ -2378,29 +2263,6 @@
         data-production-leader-module-tab-active-order
       />
     </el-tabs>
-    <div
-      v-if="showProductionModuleTabs && !handoffReadOnly"
-      class="team-leader-workbench__responsible-routes"
-      data-production-leader-responsible-routes
-      aria-label="生产组长负责的工艺路线"
-    >
-      <span class="team-leader-workbench__responsible-routes-label">负责工艺路线</span>
-      <template v-if="productionResponsibleRouteNames.length">
-        <el-tag
-          v-for="routeName in productionResponsibleRouteNames"
-          :key="routeName"
-          class="team-leader-workbench__responsible-route-tag"
-          type="success"
-          effect="plain"
-          :title="routeName"
-        >
-          {{ routeName }}
-        </el-tag>
-      </template>
-      <span v-else class="team-leader-workbench__responsible-routes-empty">
-        {{ responsibleRouteLoading ? '工艺路线加载中' : '暂无负责工艺路线' }}
-      </span>
-    </div>
     <div
       class="team-leader-workbench__section-head team-leader-workbench__process-config-filter-head"
     >
@@ -2868,7 +2730,7 @@
         </div>
       </template>
     </div>
-    
+
     <template #footer>
       <el-button
         v-if="detail && isProductionLeader && canRejectProductionSubmission(detail)"
@@ -3597,7 +3459,7 @@
       </el-form-item>
     </el-form>
     <div
-      v-if="isProductionLeader && reviewDialogMode === 'ALLOCATION' && reviewForm.reviewStatus === 'APPROVED' && !allocationConfirming"
+      v-if="isProductionLeader && (reviewDialogMode === 'ALLOCATION' || (reviewDialogMode === 'APPROVAL' && allocationSnapshot && !allocationSnapshot.lines.length)) && reviewForm.reviewStatus === 'APPROVED' && !allocationConfirming"
       class="team-leader-workbench__allocation"
     >
       <div class="team-leader-workbench__allocation-source" data-team-leader-allocation-source>
@@ -4204,6 +4066,7 @@ import {
   createTeamDevice,
   createTeamLeaderLossReason,
   deleteTeamLeaderLossReason,
+  deleteTeamLeaderOrphanSubmission,
   getPqcPersonnelList,
   getTeamDeviceList,
   getTeamLeaderProcessConfigList,
@@ -4659,7 +4522,6 @@ const processConfigDisplayRows = ref<TeamLeaderProcessConfigRowRespVO[]>([])
 const responsibleRouteRows = ref<TeamLeaderResponsibleRouteRespVO[]>([])
 const teamDeviceOptions = ref<TeamDeviceRespVO[]>([])
 const processConfigLoading = ref(false)
-const responsibleRouteLoading = ref(false)
 const processConfigSubmitting = ref(false)
 const processConfigCreateDialogVisible = ref(false)
 const processConfigDeviceDialogVisible = ref(false)
@@ -4913,15 +4775,6 @@ const showPqcDetailAsTab = computed(
 )
 const showProductionModuleTabs = computed(
   () => props.showProductionModuleTabs && activeLeaderTab.value === 'PRODUCTION'
-)
-const showProductionResponsibleRoutes = computed(
-  () =>
-    showProductionModuleTabs.value &&
-    activeProductionModuleTab.value !== 'report' &&
-    (responsibleRouteLoading.value ||
-      responsibleRouteRows.value.length > 0 ||
-      activeProductionModuleTab.value === 'personnel' ||
-      activeProductionModuleTab.value === 'activeOrder')
 )
 const pageTitle = computed(() => props.title)
 const pageSubtitle = computed(() => props.subtitle)
@@ -6466,35 +6319,6 @@ const loadTeamDeviceOptions = async () => {
   teamDeviceOptions.value = await getTeamDeviceList(true)
 }
 
-const loadResponsibleRoutes = async () => {
-  if (!isProductionLeader.value) {
-    responsibleRouteRows.value = []
-    return
-  }
-  responsibleRouteLoading.value = true
-  try {
-    responsibleRouteRows.value = await getTeamLeaderResponsibleRouteList()
-  } catch (error) {
-    responsibleRouteRows.value = []
-    throw error
-  } finally {
-    responsibleRouteLoading.value = false
-  }
-}
-
-const productionResponsibleRouteNames = computed(() => {
-  const seen = new Set<string>()
-  const routeNames: string[] = []
-  responsibleRouteRows.value.forEach((row) => {
-    const routeName = String(row.routeName || '').trim()
-    if (!routeName || seen.has(routeName)) {
-      return
-    }
-    seen.add(routeName)
-    routeNames.push(routeName)
-  })
-  return routeNames
-})
 
 const processConfigCreateSelectedRow = computed(() =>
   processConfigRows.value.find(
@@ -8718,6 +8542,24 @@ const buildSubmissionParams = (): TeamLeaderSubmissionPageReqVO => {
   }
 }
 
+const deletingSubmissionId = ref<number>()
+const deleteOrphanSubmission = async (row: ProcessPoolTimelineEventVO) => {
+  try {
+    await ElMessageBox.confirm('确认删除这条报工记录？仅用于清理孤儿数据；活跃订单中存在对应生产工单时不能删除。', '删除报工记录', { type: 'warning' })
+  } catch (action) {
+    if (action === 'cancel' || action === 'close') return
+    throw action
+  }
+  deletingSubmissionId.value = row.id
+  try {
+    await deleteTeamLeaderOrphanSubmission(row.id)
+    ElMessage.success('报工记录已删除')
+    await getSubmissionList()
+  } finally {
+    deletingSubmissionId.value = undefined
+  }
+}
+
 let submissionReadGeneration = 0
 async function getSubmissionList() {
   selectedApprovalRows.value = []
@@ -8866,14 +8708,8 @@ watch(activeProductionModuleTab, async (tab) => {
   }
   if (tab === 'personnel' && activeLeaderTab.value === 'PRODUCTION') {
     await refreshProductionPersonnel()
-    await loadResponsibleRoutes().catch((error) => {
-      ElMessage.error(resolveErrorMessage(error, '负责工艺路线加载失败'))
-    })
   }
   if (tab === 'activeOrder' && activeLeaderTab.value === 'PRODUCTION') {
-    await loadResponsibleRoutes().catch((error) => {
-      ElMessage.error(resolveErrorMessage(error, '负责工艺路线加载失败'))
-    })
     await loadActiveOrders().catch((error) => {
       ElMessage.error(resolveErrorMessage(error, '活跃订单加载失败'))
     })
@@ -8882,9 +8718,6 @@ watch(activeProductionModuleTab, async (tab) => {
 
 const loadLegacyProductionWorkbenchData = () => {
   refreshProductionPersonnel()
-  loadResponsibleRoutes().catch((error) => {
-    ElMessage.error(resolveErrorMessage(error, '负责工艺路线加载失败'))
-  })
   loadTeamDeviceOptions().catch((error) => {
     ElMessage.error(resolveErrorMessage(error, '班组设备列表加载失败'))
   })
@@ -9036,10 +8869,15 @@ const openProductionApproval = async (event: ProcessPoolTimelineEventVO) => {
     if (snapshot.eventId !== event.id || snapshot.version !== expectedReview.allocationVersion) {
       throw new Error('报工分配已变化，请刷新列表后重新批准')
     }
-    if (!snapshot.lines.length || !snapshot.lines.some(line => line.editable && Number(line.allocatedQuantity) > 0)) {
-      throw new Error('没有可批准的订单分配，请先通过分配按钮确认订单和数量')
+    if (snapshot.lines.length && !snapshot.lines.some(line => line.editable && Number(line.allocatedQuantity) > 0)) {
+      throw new Error('当前报工没有可批准的订单，请核对订单是否已放行')
     }
     applyAllocationSnapshot(snapshot)
+    if (!snapshot.lines.length) {
+      await loadActiveOrders()
+      if (!isCurrent()) return
+      addAllocationLine()
+    }
     reviewVisible.value = true
   } catch (error) {
     if (isCurrent()) ElMessage.error(resolveErrorMessage(error, '批准信息加载失败'))
@@ -9127,10 +8965,10 @@ const submitReview = async () => {
     }
     if (mode === 'APPROVAL') {
       const snapshot = allocationSnapshot.value!
-      const allocations = snapshot.lines.map(line => ({
+      const allocations = snapshot.lines.length ? snapshot.lines.map(line => ({
         activeOrderId: line.activeOrderId,
         allocatedQuantity: line.allocatedQuantity
-      }))
+      })) : buildAllocationSubmitLines()
       const request = {
         eventId,
         leaderType,
@@ -9599,7 +9437,7 @@ const submitCorrection = async () => {
   if (!correctionVisible.value || correctionSubmitting.value) return
   let isCurrent = correctionGuard.capture()
   const eventId = requirePositiveNumber(correctionEvent.value?.id, '工序池提交事件编号不能为空')
-  const approvalEvent = correctionEvent.value?.submissionReviewStatus === 'REJECTED'
+  const approvalEvent = ['APPROVED', 'REJECTED'].includes(correctionEvent.value?.submissionReviewStatus || '')
     ? approvalInvalidation.captureHandoffSourceSuccess('PROCESS_POOL_EVENT', eventId) : undefined
   const valid = await correctionFormRef.value?.validate?.().catch(() => false)
   if (!isCurrent() || valid === false || correctionSubmitting.value) return
@@ -9618,8 +9456,8 @@ const submitCorrection = async () => {
     if (approvalEvent && !approvalInvalidation.isCurrent(approvalEvent.session.key)) return
     ElMessage.success(
       isPqcCorrection ? 'PQC表单修改已提交，修改日志已记录'
-        : correctionQuantityReduced.value ? '数量已修改，原订单分配已清空，请重新分配'
-        : '修改已提交，修改日志已记录'
+        : correctionQuantityReduced.value ? '数量已修改，请点击批准，确认订单和数量后重新审核'
+        : '修改已提交，请重新批准或驳回此项修改'
     )
     correctionVisible.value = false
     isCurrent = correctionGuard.capture()
@@ -10138,12 +9976,6 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
             h('div', '确认按当前实际完成数量完工吗？')
           ])
         ])] : []),
-        h('h3', { class: 'active-order-completion__heading' }, '完工后系统将'),
-        h('ul', { class: 'active-order-completion__effects' }, [
-          h('li', '以活跃工单明细保存生产、检验、用料和签名记录'),
-          h('li', '完成订单，提交生产放行申请，并生成 1 个 PQC 待办')
-        ]),
-        h('p', { class: 'active-order-completion__note' }, 'ⓘ 无需逐工序绑定批记录模板。')
       ]),
       confirmIncompleteProgress ? '确认完工' : '提交生产放行申请',
       { type: 'warning', customClass: 'active-order-completion-confirm', confirmButtonText: confirmIncompleteProgress ? '确认完工' : '申请放行', cancelButtonText: '取消' }
@@ -11256,19 +11088,6 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
   padding-right: min(560px, 42vw);
 }
 
-.team-leader-workbench__responsible-routes {
-  position: absolute;
-  top: 12px;
-  right: 18px;
-  display: flex;
-  max-width: min(560px, 42vw);
-  min-height: 40px;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  overflow: hidden;
-  white-space: nowrap;
-}
 
 .team-leader-workbench__responsible-routes-label {
   flex: 0 0 auto;
@@ -11301,16 +11120,8 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
     padding-right: 0;
   }
 
-  .team-leader-workbench__responsible-routes {
-    position: static;
-    max-width: 100%;
-    justify-content: flex-start;
-    margin: -4px 0 12px;
-    flex-wrap: wrap;
-    white-space: normal;
-  }
-}
 
+}
 .team-leader-workbench__query {
   margin-bottom: -15px;
 }
