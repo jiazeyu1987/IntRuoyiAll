@@ -71,7 +71,7 @@ public class DccWorkflowSignoffAssignmentService {
             for(var user:candidates) {
                 if(user==null || user.getId()==null) throw new IllegalStateException("会签候选账号事实不完整");
                 if(!Objects.equals(tenant,user.getTenantId())) throw new IllegalStateException("会签候选目录包含其他租户账号");
-                if(!Integer.valueOf(0).equals(user.getStatus()) || user.getPostIds()==null || user.getPostIds().isEmpty()) continue;
+                if(!Integer.valueOf(0).equals(user.getStatus())) continue;
                 if(!Objects.equals(user.getDeptId(),row.getDepartmentId()) && !Objects.equals(user.getId(),row.getLeaderUserId())) continue;
                 options.put(user.getId(),new DccSignoffAssignmentContext.AssigneeOption(user.getId(),candidateName(user),user.getUsername()));
             }
@@ -149,8 +149,6 @@ public class DccWorkflowSignoffAssignmentService {
                     || !Integer.valueOf(0).equals(candidate.getStatus())
                     || row.getDepartmentId()==null || !Objects.equals(row.getDepartmentId(),candidate.getDeptId())
                         && !Objects.equals(row.getLeaderUserId(),candidate.getId())) denied();
-            if(candidate.getPostIds()==null || candidate.getPostIds().isEmpty())
-                throw exception(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_APPROVER_POST_REQUIRED);
             candidateName(candidate);
             candidates.add(candidate);
         }

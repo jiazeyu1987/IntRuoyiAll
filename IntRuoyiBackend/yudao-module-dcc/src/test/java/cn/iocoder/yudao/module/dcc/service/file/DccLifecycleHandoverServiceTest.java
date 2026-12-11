@@ -25,7 +25,7 @@ class DccLifecycleHandoverServiceTest {
     .candidateSourceType("USER").candidateSourceId(3L).candidateSourceIds(duplicate?"3,7":"3,9").resolvedUserIds(duplicate?"3,7":"3,9").build()));
   when(routes.updateById(any(cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileRouteSnapshotDO.class))).thenReturn(1);
   var users=mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class);
-  when(users.getUser(7L)).thenReturn(new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO().setId(7L).setTenantId(1L).setStatus(0).setPostIds(java.util.Set.of(1L)).setNickname("recipient"));
+  when(users.getUser(7L)).thenReturn(new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO().setId(7L).setTenantId(1L).setStatus(0).setPostIds(java.util.Set.of()).setNickname("recipient"));
   var runtime=mock(org.flowable.engine.RuntimeService.class);
   when(runtime.getVariable(eq("process"),anyString())).thenReturn(java.util.Map.of("MATRIX_REVIEW",java.util.List.of(3L,9L)));
   var signatures=mock(DccSignatureVerificationService.class);
@@ -45,7 +45,7 @@ class DccLifecycleHandoverServiceTest {
   req.setId("task"); req.setPreviousAssigneeUserId(3L); req.setAssigneeUserId(7L); req.setLifecycleDocumentType("RESIGNATION");
   req.setLifecycleDocumentNo("TEST-HANDOVER"); req.setReason("test"); req.setPassword("test-credential"); return req;
  }
- @Test void userHandoverSignsAndSynchronizesWithoutApprovingOrDepartmentObligation() {
+ @Test void userWithoutSystemPostsCanReceiveSignedHandoverWithoutApprovingOrChangingDepartmentObligation() {
   try {
    var service=fixture(false); service.handover(88L,request());
    var signatures=(DccSignatureVerificationService)org.springframework.test.util.ReflectionTestUtils.getField(service,"signatures");

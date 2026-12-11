@@ -201,12 +201,13 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         verifyNoInteractions(signatureService,taskService);
         verify(snapshotMapper,never()).updateById(any(DccControlledFileTaskAssigneeSnapshotDO.class));
     }
-    @Test void selectedAssigneeWithoutConfiguredPostIsRejectedBeforeTheLeadersSignature() {
+    @Test void selectedAssigneeWithoutConfiguredPostStillRequiresReadinessAndTheLeadersSignature() {
         when(adminUserApi.getUser(100L)).thenReturn(new AdminUserRespDTO().setId(100L).setTenantId(1L).setStatus(0)
-                .setDeptId(51L).setPostIds(java.util.Set.of()));
-        assertThrows(RuntimeException.class,()->service.assign(99L,10L,request(100L)));
-        verifyNoInteractions(signatureService,taskService);
-        verify(snapshotMapper,never()).updateById(any(DccControlledFileTaskAssigneeSnapshotDO.class));
+                .setDeptId(51L).setNickname("无岗位会签人").setPostIds(java.util.Set.of()));
+        service.assign(99L,10L,request(100L));
+        verify(readinessService).requireReadyParticipants("MATRIX_REVIEW",java.util.List.of(100L));
+        verify(signatureService).verifyPasswordAndCreateWorkflowSignature(eq(99L),eq(10L),eq("task-51"),eq("round-1"),eq("MATRIX_REVIEW"),eq("ASSIGN"),any(),any());
+        verify(taskService).setAssignee("task-51","100");
     }
     @Test void directoryResponseForAnotherAccountCannotReplaceTheSelectedAssignee() {
         when(adminUserApi.getUser(100L)).thenReturn(new AdminUserRespDTO().setId(101L).setStatus(0)
@@ -366,11 +367,11 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
                 new AdminUserRespDTO().setId(100L).setTenantId(1L).setStatus(0).setDeptId(52L).setNickname("其他部门").setPostIds(java.util.Set.of(10L)),
                 new AdminUserRespDTO().setId(101L).setTenantId(1L).setStatus(0).setDeptId(51L).setNickname("无岗位").setPostIds(java.util.Set.of()),
                 new AdminUserRespDTO().setId(102L).setTenantId(1L).setStatus(1).setDeptId(51L).setNickname("停用").setPostIds(java.util.Set.of(10L))));
-        assertEquals(java.util.List.of(99L),service.assignmentContext(99L,10L,"task-51").assigneeOptions().stream()
+        assertEquals(java.util.List.of(101L,99L),service.assignmentContext(99L,10L,"task-51").assigneeOptions().stream()
                 .map(DccSignoffAssignmentContext.AssigneeOption::id).toList());
         when(adminUserApi.getUser(99L)).thenReturn(new AdminUserRespDTO().setId(99L).setTenantId(1L).setStatus(0)
                 .setDeptId(52L).setNickname("跨部门负责人").setPostIds(java.util.Set.of(10L)));
-        assertEquals(java.util.List.of(99L),service.assignmentContext(99L,10L,"task-51").assigneeOptions().stream()
+        assertEquals(java.util.List.of(101L,99L),service.assignmentContext(99L,10L,"task-51").assigneeOptions().stream()
                 .map(DccSignoffAssignmentContext.AssigneeOption::id).toList());
         verifyNoAssignmentWrites();
     }

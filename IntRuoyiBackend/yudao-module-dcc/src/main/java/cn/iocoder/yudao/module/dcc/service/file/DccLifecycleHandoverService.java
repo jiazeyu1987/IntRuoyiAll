@@ -74,7 +74,6 @@ public class DccLifecycleHandoverService {
   var recipient=users.getUser(request.getAssigneeUserId());
   if(recipient==null||!Objects.equals(recipient.getTenantId(),TenantContextHolder.getRequiredTenantId())||!Integer.valueOf(0).equals(recipient.getStatus())||Objects.equals(request.getPreviousAssigneeUserId(),request.getAssigneeUserId())) throw new IllegalStateException("接收人必须是本租户可用的其他人员");
   if(Objects.equals(file.getRequesterId(),recipient.getId())) throw new IllegalStateException("申请人不能接收自己的审批任务");
-  if(recipient.getPostIds()==null || recipient.getPostIds().isEmpty()) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ROUTE_NOT_READY,"接收人未配置系统岗位");
   readiness.requireReadyParticipants(task.getTaskDefinitionKey(),List.of(recipient.getId()));
   final String stage=task.getTaskDefinitionKey();
   var route=routes.selectListByControlledFileId(file.getId()).stream().filter(r->stage.equals(r.getStageCode())).findFirst().orElseThrow(()->new IllegalStateException("阶段快照缺失"));
