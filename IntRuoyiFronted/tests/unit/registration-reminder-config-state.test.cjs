@@ -23,6 +23,20 @@ function mount(path, api, props = { canUpdate: true }) {
   } }).outputText
   new Function('exports', 'require', ...Object.keys(globals), js)(exports, id => {
     if (id === 'vue') return vue
+    if (id === '@/utils/errorMessage') {
+      const loadTs = (file, requireModule) => {
+        const exports = {}
+        const js = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
+          compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+        }).outputText
+        new Function('exports', 'require', js)(exports, requireModule)
+        return exports
+      }
+      return loadTs('src/utils/errorMessage.ts', dependency => {
+        assert.equal(dependency, '../config/axios/errorCode')
+        return loadTs('src/config/axios/errorCode.ts', dependency => { throw Error('unexpected import ' + dependency) })
+      })
+    }
     if (id === 'element-plus') return { ElCard: {} }
     if (id === '@/components/Dialog') return { Dialog: {} }
     if (id === '@/api/dcc/registrationCertificate/reminderConfig') return {

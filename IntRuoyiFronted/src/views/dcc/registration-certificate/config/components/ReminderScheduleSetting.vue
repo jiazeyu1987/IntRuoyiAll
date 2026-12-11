@@ -66,6 +66,7 @@
 </template>
 
 <script setup lang="ts">
+import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import {
   getRegistrationCertificateReminderConfig,
@@ -125,14 +126,14 @@ const domesticThresholdMonths = [30, 8, 2, 1]
 const ceThresholdMonths = [18, 12, 3]
 
 const resolveErrorMessage = (error: unknown, defaultMessage: string) => {
-  if (error instanceof Error && error.message.trim()) return error.message
+  if (error instanceof Error && error.message.trim()) return toChineseErrorMessage(error.message)
   const responseData =
     typeof error === 'object' && error !== null && 'response' in error
       ? (error as { response?: { data?: { msg?: unknown; message?: unknown } } }).response?.data
       : undefined
   const responseMessage = responseData?.msg || responseData?.message
   return typeof responseMessage === 'string' && responseMessage.trim()
-    ? responseMessage
+    ? toChineseErrorMessage(responseMessage)
     : defaultMessage
 }
 
