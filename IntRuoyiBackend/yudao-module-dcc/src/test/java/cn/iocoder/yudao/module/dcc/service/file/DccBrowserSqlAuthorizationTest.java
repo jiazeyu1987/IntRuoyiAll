@@ -46,6 +46,23 @@ class DccBrowserSqlAuthorizationTest {
     }
     @AfterEach void clear() { TenantContextHolder.clear(); }
 
+    @Test void leaderSeesAllCurrentProjectCategoriesButNotOtherProjectsOrApprovalDrafts() throws Exception {
+        var projectMapper = (DccProjectCodeMapper) ReflectionTestUtils.getField(authorization, "projectMapper");
+        var project = new cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO();
+        project.setId(300L);
+        when(projectMapper.selectList()).thenReturn(List.of(project));
+        when(categories.isProjectLeader(99L, 300L)).thenReturn(true);
+        var rows = List.of(file(1,1,300,22,88,"ACTIVE","one.pdf"),
+                file(2,1,300,22,88,"ACTIVE","two.pdf").replace("10 category_id", "11 category_id"),
+                file(3,1,301,22,88,"ACTIVE","other.pdf"),
+                file(4,2,300,22,88,"ACTIVE","foreign.pdf"),
+                file(5,1,300,22,88,"WORKING","draft.pdf"),
+                file(6,1,300,22,88,"CONTROLLED_PENDING_EFFECTIVE","future.pdf"));
+        assertEquals(List.of(1L,2L,6L), selected(authorization.scope(99L,false,null,true,true,List.of()),rows));
+        when(categories.isProjectLeader(99L, 300L)).thenReturn(false);
+        assertTrue(selected(authorization.scope(99L,false,null,true,true,List.of()),rows).isEmpty());
+    }
+
     @Test void importScopeReadsOnlyControlledFilesAndDoesNotGrantWorkingFileAccess() throws Exception {
         var projectMapper=(DccProjectCodeMapper)ReflectionTestUtils.getField(authorization,"projectMapper");
         var project=cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO.builder()

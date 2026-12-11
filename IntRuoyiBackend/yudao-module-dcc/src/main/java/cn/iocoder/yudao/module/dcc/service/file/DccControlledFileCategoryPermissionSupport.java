@@ -48,6 +48,16 @@ public class DccControlledFileCategoryPermissionSupport {
     public static final String EDIT_PERMISSION = "dcc:controlled-file:edit";
     public static final String UPLOAD_PERMISSION = "dcc:controlled-file:submit";
 
+    public boolean isProjectLeader(Long userId, Long projectId) {
+        if (userId == null || projectId == null || TenantContextHolder.isIgnore()) return false;
+        var project = projectMapper.selectById(projectId);
+        return project != null && !Boolean.TRUE.equals(project.getDeleted()) && !project.isLibrary()
+                && "ENABLE".equals(project.getStatus())
+                && java.util.Objects.equals(project.getTenantId(), TenantContextHolder.getRequiredTenantId())
+                && java.util.Objects.equals(project.getProjectLeaderUserId(), userId)
+                && projectAccessService.hasProjectOwner(userId, projectId);
+    }
+
     /** Resolve authorization configuration once; callers keep file selection inside SQL. */
     public java.util.Set<Long> exactCategoryIds(Long userId, DccFileCategoryPermissionActionEnum action) {
         if (TenantContextHolder.isIgnore() || userId == null || action == null) return java.util.Set.of();
@@ -101,6 +111,9 @@ public class DccControlledFileCategoryPermissionSupport {
                                      DccFileCategoryPermissionActionEnum action) {
         if (action == null || userId == null || file == null || Boolean.TRUE.equals(file.getDeleted()) || TenantContextHolder.isIgnore()
                 || !java.util.Objects.equals(file.getTenantId(), TenantContextHolder.getTenantId())) return false;
+        // The formal leader can read/download this project's files, without acquiring category editing.
+        if ((action == DccFileCategoryPermissionActionEnum.VIEW || action == DccFileCategoryPermissionActionEnum.DOWNLOAD)
+                && isProjectLeader(userId, file.getDccProjectCodeId())) return true;
         // Upload qualification only manages the applicant's uncontrolled NEW application.
         if (action == DccFileCategoryPermissionActionEnum.UPLOAD
                 && permissionApi.hasAnyPermissions(userId, UPLOAD_PERMISSION)

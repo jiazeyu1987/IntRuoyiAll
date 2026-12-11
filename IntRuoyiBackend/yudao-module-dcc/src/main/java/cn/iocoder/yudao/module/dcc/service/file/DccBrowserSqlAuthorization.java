@@ -83,9 +83,11 @@ public class DccBrowserSqlAuthorization {
         var approve = categories.exactCategoryIds(actor, DccFileCategoryPermissionActionEnum.APPROVE);
         var matrixCategories = matrix.accessibleCategoryIds(actor);
         var editors = new LinkedHashSet<Long>(); var libraries = new LinkedHashSet<Long>();
+        var ledProjects = new LinkedHashSet<Long>();
         for (var project : projectMapper.selectList()) {
             if (project.isLibrary()) libraries.add(project.getId());
             if (projects.hasProjectEditorOrOwner(actor, project.getId())) editors.add(project.getId());
+            if (categories.isProjectLeader(actor, project.getId())) ledProjects.add(project.getId());
         }
         var directoryIds = new LinkedHashSet<Long>();
         if (projectBrowser || assigned == null || !assigned.isEmpty()) {
@@ -115,6 +117,7 @@ public class DccBrowserSqlAuthorization {
                 access.and(category -> category.isNotNull("f.category_id").and(categoryAccess -> {
                     categoryAccess.and(byProject -> in(byProject, "f.dcc_project_code_id", readable).and(v -> {
                         in(v, "f.dcc_project_code_id", libraries);
+                        v.or(leader -> in(leader, "f.dcc_project_code_id", ledProjects));
                         v.or(exact -> in(exact, "f.category_id", view));
                         v.or(edit -> editable(edit, editable, editors, libraries));
                         v.or(importer -> editable(importer, importable, editors, libraries));

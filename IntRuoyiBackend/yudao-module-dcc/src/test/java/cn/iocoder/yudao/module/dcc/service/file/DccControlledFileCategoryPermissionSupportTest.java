@@ -45,6 +45,53 @@ class DccControlledFileCategoryPermissionSupportTest extends BaseMockitoUnitTest
     @InjectMocks
     private DccControlledFileCategoryPermissionSupport permissionSupport;
 
+    private cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO ledProjectFile() {
+        var project = new cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO();
+        project.setId(8L); project.setTenantId(1L); project.setStatus("ENABLE");
+        project.setProjectLeaderUserId(99L);
+        when(projectMapper.selectById(8L)).thenReturn(project);
+        when(projectAccessService.hasProjectOwner(99L, 8L)).thenReturn(true);
+        var file = cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO.builder()
+                .id(10L).dccProjectCodeId(8L).categoryId(100L).status("ACTIVE").build();
+        file.setTenantId(1L);
+        return file;
+    }
+
+    @Test void formalLeaderReadsAndDownloadsEveryCategoryWithoutCategoryEditing() {
+        var file = ledProjectFile();
+        for (Long category : List.of(100L, 200L)) {
+            file.setCategoryId(category);
+            assertTrue(permissionSupport.hasFilePermission(file, 99L, DccFileCategoryPermissionActionEnum.VIEW));
+            assertTrue(permissionSupport.hasFilePermission(file, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD));
+        }
+        for (var action : List.of(DccFileCategoryPermissionActionEnum.EDIT, DccFileCategoryPermissionActionEnum.UPLOAD,
+                DccFileCategoryPermissionActionEnum.REVIEW, DccFileCategoryPermissionActionEnum.APPROVE,
+                DccFileCategoryPermissionActionEnum.OBSOLETE, DccFileCategoryPermissionActionEnum.DISTRIBUTE)) {
+            assertFalse(permissionSupport.hasFilePermission(file, 99L, action), action.name());
+        }
+    }
+
+    @Test void leaderIdentityRequiresCurrentFormalOwnerOfThisExactProject() {
+        var file = ledProjectFile();
+        when(projectAccessService.hasProjectOwner(99L, 8L)).thenReturn(false);
+        assertFalse(permissionSupport.hasFilePermission(file, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD));
+        assertFalse(permissionSupport.hasFilePermission(file, 100L, DccFileCategoryPermissionActionEnum.DOWNLOAD));
+        file.setDccProjectCodeId(9L);
+        assertFalse(permissionSupport.hasFilePermission(file, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD));
+    }
+
+    @Test void leaderCannotDownloadForeignOrDeletedFilesOrDisabledProjects() {
+        var file = ledProjectFile();
+        assertTrue(permissionSupport.hasFilePermission(file, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD));
+        file.setTenantId(2L);
+        assertFalse(permissionSupport.hasFilePermission(file, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD));
+        file.setTenantId(1L); file.setDeleted(true);
+        assertFalse(permissionSupport.hasFilePermission(file, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD));
+        file.setDeleted(false);
+        projectMapper.selectById(8L).setStatus("DISABLE");
+        assertFalse(permissionSupport.hasFilePermission(file, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD));
+    }
+
     private cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO libraryFile() {
         var library=new cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO();
         library.setId(7L);library.setTenantId(1L);library.setLibraryScope("QMS");
