@@ -30,9 +30,9 @@ const provideViteEnv = (context) => {
   return (source) => ts.visitNode(source, visit)
 }
 
-function session({ visitTenant = true, authenticatedCache = true, refreshPayload, refreshError, holdRefresh = false,
+function session({ visitTenant = true, authenticatedCache = true, refreshPayload, refreshError, holdRefresh = false, sharedValues,
   randomSource = { getRandomValues: values => require('node:crypto').webcrypto.getRandomValues(values) } } = {}) {
-  const values = new Map()
+  const values = sharedValues || new Map()
   const mutations = []
   const businessCalls = []
   const refreshCalls = []
@@ -368,3 +368,39 @@ test('confirmed expired refresh token still clears the session', async () => {
   assert.equal(h.auth.getAccessToken(), undefined)
   assert.equal(h.auth.getRefreshToken(), undefined)
 })
+
+test('independent tabs can store the same backend renewal result without invalidating each other', async () => {
+  const sharedValues = new Map()
+  const pair = { accessToken: newTokens.accessToken, refreshToken: oldTokens.refreshToken }
+  const options = { sharedValues, holdRefresh: true, refreshPayload: { code: 0, data: pair } }
+  const first = session(options)
+  const second = session(options)
+  const results = Promise.all([first.request(), second.request()])
+  await Promise.all([first.refreshStarted.promise, second.refreshStarted.promise])
+  first.refreshGate.resolve()
+  await flush()
+  second.refreshGate.resolve()
+  assert.equal((await results).length, 2)
+  assert.equal(first.auth.getAccessToken(), pair.accessToken)
+  assert.equal(second.auth.getAccessToken(), pair.accessToken)
+  assert.equal(first.businessCalls.length, 2)
+  assert.equal(second.businessCalls.length, 2)
+  assert.deepEqual(first.mutations.filter(entry => first.protectedKeys.includes(entry.key)), [])
+  assertPreservedIdentity(second)
+})
+
+for (const refreshPayload of [undefined, { code: 401, msg: '刷新令牌已过期' }]) {
+  test(`late renewal ${refreshPayload ? 'failure' : 'success'} cannot overwrite or clear another login`, async () => {
+    const h = session({ holdRefresh: true, refreshPayload })
+    const request = assert.rejects(h.request(), error => error.code === 'REQUEST_CONTEXT_EXPIRED')
+    await h.refreshStarted.promise
+    const anotherLogin = { accessToken: 'another-access', refreshToken: 'another-refresh' }
+    h.auth.setToken(anotherLogin)
+    h.refreshGate.resolve()
+    await request
+    assert.equal(h.auth.getAccessToken(), anotherLogin.accessToken)
+    assert.equal(h.auth.getRefreshToken(), anotherLogin.refreshToken)
+    assert.equal(h.businessCalls.length, 1)
+    assert.equal(h.location.href, 'https://session-fixture.invalid/dcc/controlled-file/view?id=186')
+  })
+}

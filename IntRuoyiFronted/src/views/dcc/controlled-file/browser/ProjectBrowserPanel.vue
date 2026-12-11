@@ -503,17 +503,14 @@ const traceReference = async (row: ReferenceRow, isCurrent: () => boolean) => {
 }
 const preview = async (row: FileCandidate, bodyReadContext?: string) => {
   if (!row.canPreview) throw new Error('没有该文件正文查看权限')
-  const opened = window.open(
+  await router.push(
     buildControlledFileViewerPath(
       row.controlledFileId,
       'project-browser',
       route.fullPath,
       bodyReadContext
-    ),
-    '_blank'
+    )
   )
-  if (!opened) throw new Error('预览窗口未能打开，请允许此站点打开新窗口')
-  opened.opener = null
 }
 const openOperation = async (rows: FileCandidate[]) => {
   if (rows.length !== 1) throw new Error('请选择一个文件')
