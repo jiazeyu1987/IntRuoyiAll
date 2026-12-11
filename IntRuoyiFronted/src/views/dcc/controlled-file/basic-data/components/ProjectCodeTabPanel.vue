@@ -1213,7 +1213,7 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
     data-testid="dcc-project-code-access-rules-dialog"
   >
     <div v-loading="projectAccessRulesLoading">
-      <el-alert v-if="projectAccessRulesLoadError" type="error" :closable="false" title="权限或人员加载失败，无法保存。请重新加载。" />
+      <el-alert v-if="projectAccessRulesLoadError" type="error" :closable="false" title="权限、人员或部门加载失败，无法保存。请重新加载。" />
       <el-button v-if="projectAccessRulesLoadError" @click="openProjectAccessRules(projectAccessRuleProject || undefined)">重新加载</el-button>
       <el-alert
         class="mb-12px"
@@ -1231,11 +1231,9 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
         </span>
         <div class="flex gap-8px">
           <el-button v-if="!projectAccessRuleFormRows.some(row => row.accessLevel === 'OWNER')" :disabled="!projectAccessRulesLoaded || projectAccessRulesLoading" @click="addProjectAccessRuleRow('OWNER')">添加负责人</el-button>
-          <el-button class="scheme-d-btn scheme-d-btn--neutral" plain :disabled="!projectAccessRulesLoaded || projectAccessRulesLoading" @click="addProjectAccessRuleRow('EDIT')">
-            添加编辑
-          </el-button>
-          <el-button class="scheme-d-btn scheme-d-btn--neutral" plain :disabled="!projectAccessRulesLoaded || projectAccessRulesLoading" @click="addProjectAccessRuleRow('VIEW')">
-            添加浏览
+          <el-button class="scheme-d-btn scheme-d-btn--neutral" plain :disabled="!projectAccessRulesLoaded || projectAccessRulesLoading || projectAccessRulesSaving" @click="openProjectBatchAuthorization">
+            <Icon icon="ep:plus" class="mr-5px" />
+            批量授权
           </el-button>
         </div>
       </div>
@@ -1271,6 +1269,9 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
               :clearable="false"
               :user-options="projectAccessRuleUsers"
             />
+            <el-select v-else-if="row.subjectType === 'DEPT'" v-model="row.subjectId" filterable class="!w-full" placeholder="请选择部门">
+              <el-option v-for="dept in projectAccessDepartments" :key="dept.id" :value="dept.id" :label="dept.name" />
+            </el-select>
             <el-input-number
               v-else
               v-model="row.subjectId"
@@ -1360,6 +1361,35 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
       </div>
     </template>
   </Dialog>
+  <el-dialog v-model="projectBatchVisible" title="批量项目授权" width="640px" :close-on-click-modal="false" :close-on-press-escape="!projectAccessRulesSaving" :show-close="!projectAccessRulesSaving" append-to-body>
+    <el-form label-width="100px" :disabled="projectAccessRulesSaving">
+      <el-form-item label="权限" required>
+        <el-radio-group v-model="projectBatchAction" @change="resetProjectBatchDepartment">
+          <el-radio-button value="EDIT">编辑</el-radio-button>
+          <el-radio-button value="VIEW">浏览</el-radio-button>
+        </el-radio-group>
+      </el-form-item>
+      <el-form-item label="部门" required>
+        <el-select v-model="projectBatchDepartmentId" :disabled="!projectBatchAction" filterable clearable placeholder="先选权限，再选择部门" class="w-full" @change="projectBatchUserIds = []">
+          <el-option v-for="dept in projectAccessDepartments" :key="dept.id" :value="dept.id" :label="dept.name" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="授权范围" required>
+        <el-radio-group v-model="projectBatchScope" :disabled="!projectBatchDepartmentId" @change="projectBatchUserIds = []">
+          <el-radio value="DEPT">整个部门</el-radio>
+          <el-radio value="USER">部门内部分人员</el-radio>
+        </el-radio-group>
+      </el-form-item>
+      <el-form-item v-if="projectBatchScope === 'USER'" label="人员" required>
+        <UserSelectV2 v-model="projectBatchUserIds" multiple :disabled="!projectBatchDepartmentId" :dept-id="projectBatchDepartmentId" :department-options="projectAccessDepartments" :user-options="projectBatchDepartmentUsers" placeholder="勾选需要授权的人员，可多选" />
+      </el-form-item>
+      <el-alert type="info" :closable="false" title="整个部门授权包含下级部门，人员调动后随部门归属生效；部分人员只授权给选中的人。重复对象保留较高权限及原有时间设置，负责人不变。保存时会一并保存当前项目中尚未保存的规则。" />
+    </el-form>
+    <template #footer>
+      <el-button :disabled="projectAccessRulesSaving" @click="projectBatchVisible = false">取消</el-button>
+      <el-button type="primary" :loading="projectAccessRulesSaving" :disabled="!projectAccessRulesLoaded || projectAccessRulesLoading || !projectBatchAction || !projectBatchDepartmentId || (projectBatchScope === 'USER' && !projectBatchUserIds.length)" @click="saveProjectBatchAuthorization">保存授权</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <script lang="ts" setup>
@@ -1369,6 +1399,8 @@ import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
 
 import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
+import { departmentIds } from '@/views/system/user/components/userPicker'
+import { getSimpleDeptList, type DeptVO } from '@/api/system/dept'
 import { onActivated } from 'vue'
 import { dateFormatter2 } from '@/utils/formatTime'
 import { canOpenBusinessLink, canResolveBusinessLink } from '@/utils/businessLinkAccess'
@@ -1496,7 +1528,7 @@ type AssociatedStageGroup = {
   types: AssociatedTypeGroup[]
 }
 
-type AssignmentUserOption = Pick<UserVO, 'id' | 'nickname' | 'username'> &
+type AssignmentUserOption = Pick<UserVO, 'id' | 'nickname' | 'username' | 'deptId'> &
   Partial<Pick<UserVO, 'status' | 'disabled'>>
 
 type ProjectAccessRuleFormRow = Omit<DccProjectAccessRuleSaveReqVO, 'subjectId'> & {
@@ -1550,6 +1582,7 @@ const submitProjectAccessRules = async () => {
     await projectAttributesSaved(projectCodeId)
     message.success('项目编辑/浏览授权已保存')
     projectAccessRulesVisible.value = false
+    return true
   } finally {
     projectAccessRulesSaving.value = false
   }
@@ -1760,6 +1793,7 @@ watch(projectAccessRulesVisible, (visible) => {
   if (!visible) {
     projectAccessRulesRequestVersion++
     projectAccessRulesLoaded.value = false
+    projectBatchVisible.value = false
   }
 }, { flush: 'sync' })
 const projectAccessRulesSaving = ref(false)
@@ -1768,6 +1802,17 @@ const projectAccessRuleProject = ref<DccProjectCodeRespVO | null>(null)
 const projectAccessRules = ref<DccProjectAccessRuleRespVO[]>([])
 const projectAccessRuleFormRows = ref<ProjectAccessRuleFormRow[]>([])
 const projectAccessRuleUsers = ref<AssignmentUserOption[]>([])
+const projectAccessDepartments = ref<DeptVO[]>([])
+const projectBatchVisible = ref(false)
+const projectBatchAction = ref<'EDIT' | 'VIEW'>()
+const projectBatchDepartmentId = ref<number>()
+const projectBatchScope = ref<'DEPT' | 'USER'>('DEPT')
+const projectBatchUserIds = ref<Array<number | string>>([])
+const projectBatchDepartmentUsers = computed(() => {
+  if (!projectBatchDepartmentId.value) return []
+  const ids = departmentIds(projectBatchDepartmentId.value, true, projectAccessDepartments.value)
+  return projectAccessRuleUsers.value.filter(user => ids.includes(user.deptId))
+})
 const selectedAssociatedFileIds = ref<Array<number | string>>([])
 const selectedAssociatedStageKey = ref('')
 const selectedAssociatedTypeKey = ref('')
@@ -1816,8 +1861,7 @@ const buildProjectAccessRuleFormRow = (
 })
 
 const createProjectAccessRuleSeedRows = (): ProjectAccessRuleFormRow[] => [
-  buildProjectAccessRuleFormRow({ subjectType: 'USER', accessLevel: 'OWNER', active: true }),
-  buildProjectAccessRuleFormRow({ subjectType: 'USER', accessLevel: 'EDIT', active: true })
+  buildProjectAccessRuleFormRow({ subjectType: 'USER', accessLevel: 'OWNER', active: true })
 ]
 
 const openProjectAccessRules = async (projectCode?: DccProjectCodeRespVO) => {
@@ -1835,18 +1879,22 @@ const openProjectAccessRules = async (projectCode?: DccProjectCodeRespVO) => {
   projectAccessRules.value = []
   projectAccessRuleFormRows.value = []
   projectAccessRuleUsers.value = []
+  projectAccessDepartments.value = []
+  projectBatchVisible.value = false
   projectAccessRulesLoading.value = true
   projectAccessRuleUsersLoading.value = true
   try {
-    const [rules, users] = await Promise.all([
+    const [rules, users, departments] = await Promise.all([
       getProjectCodeAccessRules(targetProject.id),
-      getSimpleUserList()
+      getSimpleUserList(),
+      getSimpleDeptList()
     ])
     if (requestVersion !== projectAccessRulesRequestVersion || !projectAccessRulesVisible.value) return
     projectAccessRuleUsers.value = users.filter(
       (user: AssignmentUserOption) => user.disabled !== true && (typeof user.status === 'undefined' || user.status === 0)
     )
     projectAccessRules.value = rules
+    projectAccessDepartments.value = departments
     projectAccessRuleFormRows.value = rules.length > 0
       ? rules.map((rule) => buildProjectAccessRuleFormRow(rule))
       : createProjectAccessRuleSeedRows()
@@ -1854,7 +1902,7 @@ const openProjectAccessRules = async (projectCode?: DccProjectCodeRespVO) => {
   } catch {
     if (requestVersion !== projectAccessRulesRequestVersion || !projectAccessRulesVisible.value) return
     projectAccessRulesLoadError.value = true
-    message.error('项目权限或人员加载失败，请重试')
+    message.error('项目权限、人员或部门加载失败，请重试')
   } finally {
     if (requestVersion === projectAccessRulesRequestVersion) {
       projectAccessRulesLoading.value = false
@@ -1870,6 +1918,49 @@ const addProjectAccessRuleRow = (accessLevel: 'OWNER' | 'EDIT' | 'VIEW' = 'EDIT'
     VIEW: { subjectType: 'USER', accessLevel: 'VIEW', active: true }
   }
   projectAccessRuleFormRows.value.push(buildProjectAccessRuleFormRow(ruleByAccessLevel[accessLevel]))
+}
+
+const resetProjectBatchDepartment = () => {
+  projectBatchDepartmentId.value = undefined
+  projectBatchUserIds.value = []
+}
+
+const openProjectBatchAuthorization = () => {
+  projectBatchAction.value = undefined
+  resetProjectBatchDepartment()
+  projectBatchScope.value = 'DEPT'
+  projectBatchVisible.value = true
+}
+
+const saveProjectBatchAuthorization = async () => {
+  if (projectAccessRulesSaving.value || !projectAccessRulesLoaded.value || projectAccessRulesLoading.value || !projectBatchVisible.value) return
+  try {
+    const action = projectBatchAction.value
+    if (action !== 'EDIT' && action !== 'VIEW') throw new Error('请先选择编辑或浏览权限')
+    const departmentId = projectBatchDepartmentId.value
+    if (!projectAccessDepartments.value.some(dept => dept.id === departmentId)) throw new Error('请选择有效授权部门')
+    const scope = projectBatchScope.value
+    if (scope !== 'DEPT' && scope !== 'USER') throw new Error('请选择授权范围')
+    const subjectIds = scope === 'DEPT' ? [departmentId!] : [...new Set(projectBatchUserIds.value.map(String))].map(id => {
+      const user = projectBatchDepartmentUsers.value.find(user => String(user.id) === id)
+      if (!user) throw new Error('已选人员不在当前部门范围内，请重新选择')
+      return user.id
+    })
+    if (!subjectIds.length) throw new Error('请选择部门内需要授权的人员')
+    for (const subjectId of subjectIds) {
+      const matches = projectAccessRuleFormRows.value.filter(row => row.subjectType === scope && String(row.subjectId) === String(subjectId))
+      const existing = matches.find(row => row.accessLevel === 'OWNER') || matches.find(row => row.active) || matches[0]
+      if (existing) {
+        if (existing.accessLevel !== 'OWNER' && (!existing.active || action === 'EDIT')) existing.accessLevel = action
+        existing.active = true
+      } else {
+        projectAccessRuleFormRows.value.push(buildProjectAccessRuleFormRow({ subjectType: scope, subjectId, accessLevel: action, active: true }))
+      }
+    }
+    if (await submitProjectAccessRules()) projectBatchVisible.value = false
+  } catch (error) {
+    message.error(toChineseErrorMessage(error instanceof Error ? error.message : '批量项目授权失败'))
+  }
 }
 
 const removeProjectAccessRuleRow = (rowKey: string) => {
