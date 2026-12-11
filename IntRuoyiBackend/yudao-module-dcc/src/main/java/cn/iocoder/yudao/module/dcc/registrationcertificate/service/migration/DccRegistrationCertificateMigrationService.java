@@ -122,6 +122,7 @@ public class DccRegistrationCertificateMigrationService {
                 rows.stream().map(WorkbookRow::command).toList());
         validateBatch(batch);
         int inserted = 0;
+        int restored = 0;
         for (WorkbookRow entry : rows) {
             RowCommand row = entry.command();
             var facts = entry.facts();
@@ -141,12 +142,69 @@ public class DccRegistrationCertificateMigrationService {
                         || !Objects.equals(certificate.getProjectCodeId(), row.projectCodeId()))
                     throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
                             facts.getHistoricalSheet()+" 第"+row.sourceRow()+"行：已导入记录的系统项目关联与本次不一致，请先核对已有记录");
+                restored += restoreWorkbookSource(batch, certificate, detail, facts, key);
                 continue;
             }
             insertRow(batch, row, sha256(facts.toJson()), key, facts);
             inserted++;
         }
-        return new Result(inserted, rows.size() - inserted, rows.size());
+        return new Result(inserted, rows.size() - inserted, rows.size(), restored);
+    }
+
+    private int restoreWorkbookSource(BatchCommand batch, DccRegistrationCertificateDO certificate,
+                                      HistoricalImportAuditDetail imported, DccRegistrationCertificateFacts source,
+                                      String importKey) {
+        Long snapshotId = certificate.getCurrentSnapshotId();
+        if (snapshotId == null) throw invalidWorkbookRestore(source);
+        var snapshot = snapshotMapper.selectById(snapshotId);
+        if (snapshot == null || !Objects.equals(snapshot.getTenantId(), batch.tenantId())
+                || !Objects.equals(snapshot.getVersionId(), imported.getOutcomeVersionId()))
+            throw invalidWorkbookRestore(source);
+        var existing = JsonUtils.parseObject(snapshot.getFactsJson(), DccRegistrationCertificateFacts.class);
+        if (existing == null || !Objects.equals(existing.getHistoricalSheet(), source.getHistoricalSheet())
+                || !Objects.equals(existing.getHistoricalRow(), source.getHistoricalRow()))
+            throw invalidWorkbookRestore(source);
+        if (Objects.equals(existing.getHistoricalValues(), source.getHistoricalValues())) return 0;
+        // Only repair the untouched initial import. Never replace a later business change.
+        if (!Objects.equals(snapshot.getId(), imported.getOutcomeSnapshotId())
+                || !Objects.equals(certificate.getCurrentVersionId(), imported.getOutcomeVersionId())
+                || certificate.getPendingVersionId() != null)
+            throw invalidWorkbookRestore(source);
+        existing.setHistoricalValues(source.getHistoricalValues());
+        var corrected = new DccRegistrationCertificateSnapshotDO();
+        org.springframework.beans.BeanUtils.copyProperties(snapshot, corrected);
+        corrected.setId(null);
+        corrected.setRevisionNo(snapshot.getRevisionNo() + 1);
+        corrected.setFactsJson(existing.toJson());
+        corrected.setCreateTime(null);
+        corrected.setUpdateTime(null);
+        corrected.setCreator(String.valueOf(batch.actorId()));
+        corrected.setUpdater(String.valueOf(batch.actorId()));
+        requireSingle("新增原始文本补齐快照", snapshotMapper.insert(corrected));
+        requireSingle("关联原始文本补齐快照", certificateMapper.update(null,
+                new LambdaUpdateWrapper<DccRegistrationCertificateDO>()
+                        .eq(DccRegistrationCertificateDO::getId, certificate.getId())
+                        .eq(DccRegistrationCertificateDO::getTenantId, batch.tenantId())
+                        .eq(DccRegistrationCertificateDO::getRowVersion, certificate.getRowVersion())
+                        .eq(DccRegistrationCertificateDO::getCurrentSnapshotId, snapshot.getId())
+                        .set(DccRegistrationCertificateDO::getCurrentSnapshotId, corrected.getId())
+                        .set(DccRegistrationCertificateDO::getRowVersion, certificate.getRowVersion() + 1)));
+        requireSingle("记录原始文本补齐审计", auditMapper.insert(DccRegistrationCertificateAuditDO.builder()
+                .tenantId(batch.tenantId()).ownerCompanyId(certificate.getOwnerCompanyId())
+                .certificateId(certificate.getId()).versionId(snapshot.getVersionId()).snapshotId(corrected.getId())
+                .eventKey(importKey + ":SOURCE_TEXT_V2").eventType("HISTORICAL_SOURCE_RESTORED")
+                .actorId(batch.actorId()).result("SUCCESS").requestTraceId(batch.requestTraceId())
+                .detailJson(JsonUtils.toJsonString(Map.of("sourceHash", batch.sourceHash(),
+                        "previousSnapshotId", snapshot.getId(), "correctedSnapshotId", corrected.getId(),
+                        "historicalSheet", source.getHistoricalSheet(), "historicalRow", source.getHistoricalRow())))
+                .occurredAt(businessClock.now()).creator(String.valueOf(batch.actorId())).build()));
+        return 1;
+    }
+
+    private RuntimeException invalidWorkbookRestore(DccRegistrationCertificateFacts source) {
+        return cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                source.getHistoricalSheet() + " 第" + source.getHistoricalRow()
+                        + "行：已有记录已变更或不处于初次导入的当前版本，不能自动补齐原文，请核对历史版本");
     }
 
     public record WorkbookRow(RowCommand command, DccRegistrationCertificateFacts facts) {}
@@ -473,6 +531,10 @@ public class DccRegistrationCertificateMigrationService {
     public record Result(
             int committedCount,
             int replayedCount,
-            int restrictedCount) {
+            int restrictedCount,
+            int restoredCount) {
+        public Result(int committedCount, int replayedCount, int restrictedCount) {
+            this(committedCount, replayedCount, restrictedCount, 0);
+        }
     }
 }

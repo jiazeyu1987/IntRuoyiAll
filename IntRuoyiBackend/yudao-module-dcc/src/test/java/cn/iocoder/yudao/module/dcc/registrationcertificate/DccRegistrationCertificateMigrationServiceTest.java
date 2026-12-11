@@ -347,6 +347,48 @@ class DccRegistrationCertificateMigrationServiceTest extends BaseDbUnitTest {
                 "trace-t09-b", List.of(rows));
     }
 
+    @Test
+    void workbookReplayRestoresOnlySourceTextOnceAndKeepsOldSnapshot() {
+        ensureJdbcTemplate();
+        var facts = new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();
+        facts.setCertificateType("DOMESTIC");
+        facts.setHistoricalSheet("国内注册证");
+        facts.setHistoricalRow(2);
+        facts.setHistoricalValues(java.util.Map.of("产品名称", "原产品"));
+        var command = row(2,10L,20L,30L,List.of("HISTORICAL_WORKBOOK"));
+        var rows = List.of(new DccRegistrationCertificateMigrationService.WorkbookRow(command,facts));
+        var batch = batch(command);
+        assertEquals(1, service.commitWorkbookRows(1L,99L,batch.sourceHash(),"original",rows).committedCount());
+        Long originalSnapshot = jdbcTemplate.queryForObject("SELECT current_snapshot_id FROM dcc_registration_certificate",Long.class);
+        facts.setHistoricalValues(java.util.Map.of("产品名称", "原产品", "备注", "/", "首次获证日期", "2020.1.2"));
+        var repaired = service.commitWorkbookRows(1L,99L,batch.sourceHash(),"restore",rows);
+        assertEquals(0,repaired.committedCount());
+        assertEquals(1,repaired.restoredCount());
+        assertEquals(1,count("dcc_registration_certificate"));
+        assertEquals(2,count("dcc_registration_certificate_snapshot"));
+        String oldJson=jdbcTemplate.queryForObject("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=?",String.class,originalSnapshot);
+        org.junit.jupiter.api.Assertions.assertFalse(oldJson.contains("备注"));
+        assertEquals(1,countWhere("dcc_registration_certificate_audit","event_type='HISTORICAL_SOURCE_RESTORED'"));
+        assertEquals(0,service.commitWorkbookRows(1L,99L,batch.sourceHash(),"replay",rows).restoredCount());
+        assertEquals(2,count("dcc_registration_certificate_snapshot"));
+    }
+
+    @Test
+    void workbookReplayRefusesToOverwriteChangedSnapshot() {
+        ensureJdbcTemplate();
+        var facts = new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();
+        facts.setCertificateType("DOMESTIC"); facts.setHistoricalSheet("国内注册证"); facts.setHistoricalRow(2);
+        facts.setHistoricalValues(java.util.Map.of("产品名称","原产品"));
+        var command = row(2,10L,20L,30L,List.of("HISTORICAL_WORKBOOK"));
+        var rows = List.of(new DccRegistrationCertificateMigrationService.WorkbookRow(command,facts));
+        service.commitWorkbookRows(1L,99L,batch(command).sourceHash(),"original",rows);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate SET pending_version_id=99999");
+        facts.setHistoricalValues(java.util.Map.of("产品名称","原产品","备注","/"));
+        assertThrows(ServiceException.class, () -> service.commitWorkbookRows(1L,99L,batch(command).sourceHash(),"restore",rows));
+        assertEquals(1,count("dcc_registration_certificate_snapshot"));
+        assertEquals(0,countWhere("dcc_registration_certificate_audit","event_type='HISTORICAL_SOURCE_RESTORED'"));
+    }
+
     private RowCommand row(int sourceRow, Long ownerCompanyId, Long productMasterId, Long projectCodeId,
                            List<String> restrictedReasons) {
         return new RowCommand(sourceRow, ownerCompanyId, productMasterId, projectCodeId,

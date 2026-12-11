@@ -37,7 +37,24 @@ export interface WorkbookImportResult {
   sheetCounts: Record<string, number>
   inserted: number
   existing: number
+  restored: number
+  companyInserted: number
+  companyExisting: number
 }
+
+export interface WorkbookCompanyDocument {
+  id: number
+  sourceFilename: string
+  sourceHash: string
+  sourceRow: number
+  values: Record<string, string>
+}
+
+export const getWorkbookCompanyDocuments = (pageNo: number, pageSize: number) =>
+  request.get<{ list: WorkbookCompanyDocument[]; total: number }>({
+    url: '/dcc/registration-certificates/historical-import/workbook/company-documents',
+    params: { pageNo, pageSize }
+  })
 
 export const importRegistrationWorkbook = async (file: File) => {
   const data = new FormData()

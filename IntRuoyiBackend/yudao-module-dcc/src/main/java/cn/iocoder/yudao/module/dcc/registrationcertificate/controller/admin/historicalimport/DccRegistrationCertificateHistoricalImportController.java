@@ -51,4 +51,12 @@ public class DccRegistrationCertificateHistoricalImportController {
             @Valid DccRegistrationCertificateHistoricalImportPageReqVO reqVO) {
         return success(historicalImportService.getHistoricalImportPage(reqVO));
     }
+
+    @GetMapping("/workbook/company-documents")
+    @Operation(summary = "查看已导入的公司证件原文")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:historical-import:workbook') and @ss.hasRole('dcc_registration_certificate_approver')")
+    public CommonResult<PageResult<RegistrationCertificateWorkbookImportService.CompanyDocumentView>> companyDocuments(
+            @RequestParam(defaultValue = "1") int pageNo, @RequestParam(defaultValue = "20") int pageSize) {
+        return success(workbookImport.companyDocuments(pageNo, pageSize));
+    }
 }

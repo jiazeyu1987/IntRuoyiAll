@@ -2,7 +2,7 @@
   <el-collapse v-if="readonly && model.historicalSheet">
     <el-collapse-item :title="'历史导入 · ' + model.historicalSheet + ' 第 ' + model.historicalRow + ' 行'">
       <el-descriptions :column="2" border>
-        <el-descriptions-item v-for="(value, label) in model.historicalValues" :key="label" :label="String(label)">{{ value }}</el-descriptions-item>
+        <el-descriptions-item v-for="(value, label) in model.historicalValues" :key="label" :label="String(label)"><span style="white-space: pre-wrap">{{ value }}</span></el-descriptions-item>
       </el-descriptions>
     </el-collapse-item>
   </el-collapse>
