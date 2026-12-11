@@ -215,6 +215,18 @@ public class DccProjectCodeServiceImpl implements DccProjectCodeService {
         return selectProjectCodeDisplayPage(reqVO, scopedProjectCodeIds, false, userId);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public PageResult<DccProjectCodeDO> getProjectMetadataPage(Long userId, DccProjectCodePageReqVO reqVO) {
+        return selectProjectCodeDisplayPage(reqVO, projectAccess.listProjectMetadataIds(userId), true, userId);
+    }
+
+    @Override
+    public DccProjectCodeDO getProjectMetadata(Long userId, Long id) {
+        projectAccess.assertProjectMetadataReadable(userId, id);
+        return getProjectCode(id);
+    }
+
     /** Public discovery uses formal project rules before all filters/sorting/pagination; legacy business scope is separate. */
     @Override
     @Transactional(readOnly = true)

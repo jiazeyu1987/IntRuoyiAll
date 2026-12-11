@@ -298,6 +298,7 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
                 link
                 class="scheme-d-row-action scheme-d-row-action--primary"
                 type="primary"
+                v-if="!isProjectLeaderRole"
                 @click="openForm('update', row)"
                 v-hasPermi="['dcc:project-code:update']"
               >
@@ -308,9 +309,8 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
                 class="scheme-d-row-action scheme-d-row-action--primary"
                 type="primary"
                 data-testid="dcc-project-code-access-rules-open"
-                v-if="canManageProjectAccessRules"
+                v-if="canManageProjectAccessRules(row)"
                 @click="openProjectAccessRules(row)"
-                v-hasPermi="['dcc:project-code:update']"
               >
                 权限
               </el-button>
@@ -318,6 +318,7 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
                 link
                 class="scheme-d-row-action scheme-d-row-action--danger"
                 type="danger"
+                v-if="!isProjectLeaderRole"
                 @click="handleDelete(row)"
                 v-hasPermi="['dcc:project-code:delete']"
               >
@@ -344,7 +345,7 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
                 link
                 class="scheme-d-row-action scheme-d-row-action--primary"
                 type="primary"
-                v-if="canOpenLinkedPage('/mdm/registration-certificate', 'dcc:registration-certificate:query-current')"
+                v-if="canMaintainProjectMetadata(row) && canOpenLinkedPage('/mdm/registration-certificate', 'dcc:registration-certificate:query-current')"
                 @click="openLinkedRegistrationCertificateManagement(row)"
               >
                 注册证
@@ -754,22 +755,22 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
       <el-form label-width="140px" class="mt-12px">
         <ProjectAttributesFields v-if="!projectDefaultAttributeResult.error" :model-value="projectDefaultAttributeResult.attributes || emptyAttributes()" readonly :historical-missing="!selectedProjectCode?.defaultAttributesJson" />
       </el-form>
-      <el-button v-if="selectedProjectCode?.id" v-hasPermi="['dcc:project-code:update']" type="primary" plain @click="projectAttributeDialogRef?.open(selectedProjectCode.id)">修改项目默认属性与负责人账号</el-button>
-      <el-button v-hasPermi="['dcc:project-code:update']" plain :disabled="!selectedProjectCode?.id" @click="selectedProjectCode?.id && folderTemplateSelectorRef?.open(selectedProjectCode.id)">选择文件夹模板</el-button>
-      <ProjectFolderTreePanel v-if="selectedProjectCode?.id" ref="projectFolderPanelRef" :key="String(selectedProjectCode.id)" :project-id="selectedProjectCode.id" />
+      <el-button v-if="selectedProjectCode?.id && canMaintainProjectMetadata(selectedProjectCode)" v-hasPermi="['dcc:project-code:update']" type="primary" plain @click="projectAttributeDialogRef?.open(selectedProjectCode.id)">修改项目默认属性与负责人账号</el-button>
+      <el-button v-if="canManageProjectAccessRules(selectedProjectCode)" plain :disabled="!selectedProjectCode?.id" @click="selectedProjectCode?.id && folderTemplateSelectorRef?.open(selectedProjectCode.id)">选择文件夹模板</el-button>
+      <template v-if="selectedProjectCode?.canReadProjectFiles">
+      <ProjectFolderTreePanel v-if="selectedProjectCode?.id" ref="projectFolderPanelRef" :key="String(selectedProjectCode.id)" :project-id="selectedProjectCode.id" :can-edit="canManageProjectAccessRules(selectedProjectCode)" />
       <div class="dcc-project-code-associated-heading">
         <span>项目文件模板</span>
         <div class="dcc-project-code-associated-heading-actions">
           <el-button
             class="scheme-d-btn scheme-d-btn--primary"
             data-testid="dcc-project-code-access-rules-open"
-            v-if="canManageProjectAccessRules"
+            v-if="canManageProjectAccessRules(selectedProjectCode)"
             size="small"
             type="primary"
             plain
             :disabled="!selectedProjectCode?.id || projectAccessRulesLoading"
             @click="openProjectAccessRules()"
-            v-hasPermi="['dcc:project-code:update']"
           >
             <Icon icon="ep:user-filled" class="mr-5px" />
             项目编辑/浏览授权
@@ -1010,6 +1011,8 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
           <el-table-column label="发布时间" prop="publishedTime" width="180" />
         </el-table>
       </div>
+      </template>
+      <el-alert v-else type="info" :closable="false" title="仅可查看该项目基础资料；项目文件仍须单独授权。" />
     </div>
   </el-drawer>
 
@@ -1371,6 +1374,7 @@ import { dateFormatter2 } from '@/utils/formatTime'
 import { canOpenBusinessLink, canResolveBusinessLink } from '@/utils/businessLinkAccess'
 import { buildControlledFileViewerPath } from '../../view/presentation'
 import { checkPermi, checkRole } from '@/utils/permission'
+import { useUserStore } from '@/store/modules/user'
 import download from '@/utils/download'
 import type { FormRules } from 'element-plus'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
@@ -1665,7 +1669,14 @@ const route = useRoute()
 const router = useRouter()
 const canOpenLinkedPage = (path: string, permission: string) => canOpenProjectLinkedPage(router, path, permission)
 const canQueryAssociatedFiles = computed(() => checkPermi(['dcc:project-code:query']) && checkPermi(['dcc:controlled-file:query']))
-const canManageProjectAccessRules = computed(() => checkRole(['super_admin', 'tenant_admin', 'dcc_project_code_admin']))
+const userStore = useUserStore()
+const isProjectAdministrator = computed(() => checkRole(['super_admin', 'tenant_admin', 'dcc_project_code_admin']))
+const isProjectLeaderRole = computed(() => checkRole(['dcc_project_leader']) && !isProjectAdministrator.value)
+const canMaintainProjectMetadata = (row?: DccProjectCodeRespVO | null) => !!row &&
+  (!isProjectLeaderRole.value || String(row.projectLeaderUserId) === String(userStore.getUser.id))
+const canManageProjectAccessRules = (row?: DccProjectCodeRespVO | null) => !!row &&
+  ((isProjectAdministrator.value && checkPermi(['dcc:project-code:update'])) ||
+    (isProjectLeaderRole.value && canMaintainProjectMetadata(row)))
 const associatedFilesError = ref('')
 const openProjectRequestEntry = (mode: 'create' | 'records') => router.push({
   path: '/mdm/product-catalog', query: { requestOpen: mode, from: 'project-code' }
@@ -1812,7 +1823,7 @@ const createProjectAccessRuleSeedRows = (): ProjectAccessRuleFormRow[] => [
 const openProjectAccessRules = async (projectCode?: DccProjectCodeRespVO) => {
   if (projectAccessRulesSaving.value) return
   const targetProject = projectCode || selectedProjectCode.value
-  if (!targetProject?.id) {
+  if (!targetProject?.id || !canManageProjectAccessRules(targetProject)) {
     message.error('请选择项目代码')
     return
   }
@@ -3574,7 +3585,7 @@ const syncDetailFromRoute = async () => {
       detailLoading.value = false
     }
   }
-  if (requestToken === detailRequestSequence) {
+  if (requestToken === detailRequestSequence && selectedProjectCode.value?.canReadProjectFiles) {
     await Promise.all([
       loadAssociatedFilesForDetail(id, requestToken),
       loadProjectFileTemplateForDetail(id, requestToken)

@@ -15,7 +15,7 @@ public class DccProjectFolderMaintenanceController {
     @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.folder.DccFolderTemplateService templateService;
     public record ApplyTemplate(Long templateId, String changeReason) {}
     @PostMapping("/{projectId}/folders/apply-template")
-    @PreAuthorize("@ss.hasPermission('dcc:project-code:update')")
+    @PreAuthorize("@ss.hasPermission('dcc:project-code:update') or @ss.hasRole('dcc_project_leader')")
     public CommonResult<Boolean> applyTemplate(@PathVariable Long projectId, @RequestBody ApplyTemplate input) {
         templateService.applyToProject(getLoginUserId(), projectId, input == null ? null : input.templateId(),
                 input == null ? null : input.changeReason());

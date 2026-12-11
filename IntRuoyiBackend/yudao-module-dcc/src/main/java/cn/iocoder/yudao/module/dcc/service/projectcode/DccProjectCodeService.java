@@ -24,6 +24,10 @@ public interface DccProjectCodeService {
 
     PageResult<DccProjectCodeDO> getProjectCodePage(Long userId, DccProjectCodePageReqVO reqVO);
 
+    PageResult<DccProjectCodeDO> getProjectMetadataPage(Long userId, DccProjectCodePageReqVO reqVO);
+
+    DccProjectCodeDO getProjectMetadata(Long userId, Long id);
+
     PageResult<DccProjectCodeDO> getReadableProjectCodePage(Long userId, DccProjectCodePageReqVO reqVO);
 
     DccProjectCodeDO getReadableProjectCode(Long userId, Long id);

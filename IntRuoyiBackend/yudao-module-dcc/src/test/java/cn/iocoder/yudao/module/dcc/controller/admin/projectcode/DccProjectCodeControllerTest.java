@@ -137,13 +137,13 @@ class DccProjectCodeControllerTest extends BaseMockitoUnitTest {
         CommonResult<PageResult<DccProjectCodeRespVO>> result;
         try (MockedStatic<SecurityFrameworkUtils> securityFrameworkUtilsMock = mockStatic(SecurityFrameworkUtils.class)) {
             securityFrameworkUtilsMock.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(99L);
-            when(projectCodeService.getReadableProjectCodePage(99L, reqVO)).thenReturn(new PageResult<>(List.of(row), 1L));
+            when(projectCodeService.getProjectMetadataPage(99L, reqVO)).thenReturn(new PageResult<>(List.of(row), 1L));
             result = controller.getProjectCodePage(reqVO);
         }
 
         assertTrue(Boolean.TRUE.equals(result.isSuccess()));
         assertEquals(7L, result.getData().getList().get(0).getAssociatedFileCount());
-        verify(projectCodeService).getReadableProjectCodePage(99L, reqVO);
+        verify(projectCodeService).getProjectMetadataPage(99L, reqVO);
     }
 
     @Test
@@ -200,7 +200,39 @@ class DccProjectCodeControllerTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void replaceProjectAccessRules_mapsFormalAccessEndpointRequiresUpdatePermissionAndDelegates() throws Exception {
+    void replaceProjectAccessRules_acceptsScopedLeaderWithoutGlobalUpdatePermission() throws Exception {
+        var method = DccProjectCodeController.class.getDeclaredMethod("replaceProjectAccessRules",
+                Long.class, DccProjectAccessRuleBatchSaveReqVO.class);
+        var security = org.mockito.Mockito.mock(cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService.class);
+        var context = new org.springframework.expression.spel.support.StandardEvaluationContext();
+        context.setBeanResolver((evaluationContext, beanName) -> security);
+        var expression = new org.springframework.expression.spel.standard.SpelExpressionParser()
+                .parseExpression(method.getAnnotation(PreAuthorize.class).value());
+        when(security.hasRole("dcc_project_leader")).thenReturn(true);
+        assertTrue(Boolean.TRUE.equals(expression.getValue(context, Boolean.class)));
+        when(security.hasRole("dcc_project_leader")).thenReturn(false);
+        org.junit.jupiter.api.Assertions.assertFalse(Boolean.TRUE.equals(expression.getValue(context, Boolean.class)));
+    }
+
+    @Test
+    void applyFolderTemplate_acceptsLeaderRoleWithoutGrantingTemplateEditing() throws Exception {
+        var method = DccProjectFolderMaintenanceController.class.getDeclaredMethod("applyTemplate",
+                Long.class, DccProjectFolderMaintenanceController.ApplyTemplate.class);
+        var security = org.mockito.Mockito.mock(cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService.class);
+        var context = new org.springframework.expression.spel.support.StandardEvaluationContext();
+        context.setBeanResolver((evaluationContext, beanName) -> security);
+        var parser = new org.springframework.expression.spel.standard.SpelExpressionParser();
+        when(security.hasRole("dcc_project_leader")).thenReturn(true);
+        assertTrue(Boolean.TRUE.equals(parser.parseExpression(method.getAnnotation(PreAuthorize.class).value()).getValue(context, Boolean.class)));
+        var save = DccFolderTemplateController.class.getDeclaredMethod("save",
+                cn.iocoder.yudao.module.dcc.service.projectcode.folder.DccFolderTemplateService.Save.class);
+        org.junit.jupiter.api.Assertions.assertFalse(Boolean.TRUE.equals(parser.parseExpression(save.getAnnotation(PreAuthorize.class).value()).getValue(context, Boolean.class)));
+        when(security.hasRole("dcc_project_leader")).thenReturn(false);
+        org.junit.jupiter.api.Assertions.assertFalse(Boolean.TRUE.equals(parser.parseExpression(method.getAnnotation(PreAuthorize.class).value()).getValue(context, Boolean.class)));
+    }
+
+    @Test
+    void replaceProjectAccessRules_mapsFormalAccessEndpointRequiresUpdateOrLeaderAndDelegates() throws Exception {
         Method method = DccProjectCodeController.class.getDeclaredMethod("replaceProjectAccessRules",
                 Long.class, DccProjectAccessRuleBatchSaveReqVO.class);
         PutMapping mapping = method.getAnnotation(PutMapping.class);

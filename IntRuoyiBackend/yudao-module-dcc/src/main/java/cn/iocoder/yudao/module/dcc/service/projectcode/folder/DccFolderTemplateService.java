@@ -101,7 +101,10 @@ public class DccFolderTemplateService {
     /** 给已有项目追加独立目录；项目锁与人工维护一致，任一步失败整次回滚。 */
     @Transactional(rollbackFor = Exception.class)
     public List<DccProjectFolderDO> applyToProject(Long userId, Long projectId, Long templateId, String reason) {
-        assertEditor(userId);
+        // 负责人只可应用本人项目的模板；模板库编辑仍要求全局配置权限。
+        if (userId == null || (!permissionApi.hasAnyPermissions(userId, "dcc:project-code:update")
+                && !(permissionApi.hasAnyRoles(userId, "dcc_project_leader")
+                && projectAccess.hasProjectLeader(userId, projectId)))) throw fail(TEMPLATE_FORBIDDEN);
         projectAccess.assertProjectEditorOrOwner(userId, projectId);
         auditService.validateReason(reason);
         var project = projectId == null ? null : projectMapper.selectByIdForUpdate(projectId);

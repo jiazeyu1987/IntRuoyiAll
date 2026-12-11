@@ -27,6 +27,7 @@ export interface DccProjectCodePageReqVO extends PageParam {
 }
 
 export interface DccProjectCodeRespVO {
+  canReadProjectFiles?: boolean
   id: number
   productMasterId?: number | null
   docControlNo?: string | null
