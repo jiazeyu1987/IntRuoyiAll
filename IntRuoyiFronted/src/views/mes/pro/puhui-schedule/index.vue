@@ -809,10 +809,10 @@ async function submitInsertOrder() {
     return
   }
   const insertDate = String(insertForm.date || '').trim() || scenario.value.horizonStart
-  if (!(await confirmAction(`确认将订单 ${order.orderNo} 从 ${insertDate} 开始插入排产，并顺延其余任务吗？`))) {
+  if (!(await confirmAction(`确认将订单 ${order.orderNo} 的释放日期调整为 ${insertDate} 并重新计算排产顺序吗？已完成的记录和结束状态保留，后续任务以重新计算结果为准。`))) {
     return
   }
-  if (applyScenario(buildInsertOrderMutation({ orderId: order.id, insertDate }), '订单已插入，并已顺延后续任务。')) {
+  if (applyScenario(buildInsertOrderMutation({ orderId: order.id, insertDate }), '订单释放日期和排序已更新；已完成记录保留，请查看重新计算的排产结果。')) {
     closeInsertModal()
   }
 }

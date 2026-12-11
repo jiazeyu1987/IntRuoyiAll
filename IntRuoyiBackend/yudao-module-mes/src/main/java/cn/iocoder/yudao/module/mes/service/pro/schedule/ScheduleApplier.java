@@ -56,13 +56,13 @@ public class ScheduleApplier {
         List<Long> deleteTaskIds = command.getDeleteTaskIds();
         taskDependencyMapper.deleteByTaskIds(existingScopeTaskIds);
         if (!deleteTaskIds.isEmpty()) {
-            scheduleIssueMapper.deleteByTaskIds(deleteTaskIds);
+            scheduleIssueMapper.deleteGeneratedByTaskIds(deleteTaskIds);
             taskScheduleExtMapper.deleteByTaskIds(deleteTaskIds);
             for (Long taskId : deleteTaskIds) {
                 taskMapper.deleteById(taskId);
             }
         }
-        scheduleIssueMapper.deleteByWorkOrderIds(command.getWorkOrderIds());
+        scheduleIssueMapper.deleteGeneratedByWorkOrderIds(command.getWorkOrderIds());
         return new ApplyResult(deleteTaskIds);
     }
 
@@ -81,8 +81,12 @@ public class ScheduleApplier {
             return 0;
         }
         List<MesProScheduleIssueDO> issueRecords = issues.stream()
+                .filter(issue -> !Objects.requireNonNull(issue, "issue must not be null").persisted)
                 .map(issue -> Objects.requireNonNull(issue, "issue must not be null").toDO(null))
                 .toList();
+        if (issueRecords.isEmpty()) {
+            return 0;
+        }
         scheduleIssueMapper.insertBatch(issueRecords);
         return issueRecords.size();
     }

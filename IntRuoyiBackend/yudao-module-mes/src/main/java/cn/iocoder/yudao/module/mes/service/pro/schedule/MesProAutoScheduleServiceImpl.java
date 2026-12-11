@@ -152,6 +152,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
     private static final String ISSUE_TYPE_LATEST_START = "LATEST_START";
     private static final String ISSUE_TYPE_PREFLIGHT = "PREFLIGHT";
     private static final String ISSUE_TYPE_MANUAL_NIGHT_SHIFT_CANCEL = "MANUAL_NIGHT_SHIFT_CANCEL";
+    private static final String SOURCE_TYPE_CALENDAR = "CALENDAR";
     private static final String ISSUE_SEVERITY_BLOCKING = "BLOCKING";
     private static final String ISSUE_SEVERITY_WARNING = "WARNING";
     private static final String PROTECTION_REASON_FINISHED = "FINISHED";
@@ -1869,6 +1870,7 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         computation.workOrderMap = computation.workOrders.stream()
                 .collect(Collectors.toMap(MesProWorkOrderDO::getId, workOrder -> workOrder));
 
+        appendOpenCalendarBlockingIssues(computation);
         appendTerminalWorkOrderIssues(computation);
         collectRouteContexts(computation);
         collectMasterData(computation);
@@ -1885,6 +1887,28 @@ public class MesProAutoScheduleServiceImpl implements MesProAutoScheduleService 
         computation.previewTasks = buildPreviewTasks(computation);
         computation.previewLinks = buildPreviewLinks(computation);
         return computation;
+    }
+
+    private void appendOpenCalendarBlockingIssues(ScheduleComputation computation) {
+        List<Long> workOrderIds = computation.workOrders.stream()
+                .map(MesProWorkOrderDO::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        scheduleIssueMapper.selectListByWorkOrderIds(workOrderIds).stream()
+                .filter(issue -> SOURCE_TYPE_CALENDAR.equals(issue.getSourceType()))
+                .filter(issue -> ISSUE_SEVERITY_BLOCKING.equals(issue.getSeverity()))
+                .filter(issue -> !Boolean.TRUE.equals(issue.getResolved()))
+                .filter(issue -> !ISSUE_STATUS_RESOLVED.equals(issue.getStatus()))
+                .forEach(issue -> {
+                    ScheduleIssueDraft draft = ScheduleIssueDraft.blocking(
+                            issue.getIssueType(), issue.getWorkOrderId(), issue.getProcessId(),
+                            issue.getWorkstationId(), issue.getMaterialId(), issue.getMessage());
+                    draft.id = issue.getId();
+                    draft.persisted = true;
+                    draft.calendarDate = issue.getCalendarDate();
+                    draft.shiftId = issue.getShiftId();
+                    computation.issues.add(draft);
+                });
     }
 
     private void collectRouteContexts(ScheduleComputation computation) {

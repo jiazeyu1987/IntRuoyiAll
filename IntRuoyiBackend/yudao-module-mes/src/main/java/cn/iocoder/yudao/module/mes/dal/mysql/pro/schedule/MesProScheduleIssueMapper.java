@@ -30,6 +30,26 @@ public interface MesProScheduleIssueMapper extends BaseMapperX<MesProScheduleIss
                 .in(MesProScheduleIssueDO::getWorkOrderId, workOrderIds));
     }
 
+    default void deleteGeneratedByWorkOrderIds(Collection<Long> workOrderIds) {
+        if (workOrderIds == null || workOrderIds.isEmpty()) {
+            return;
+        }
+        delete(new LambdaQueryWrapperX<MesProScheduleIssueDO>()
+                .in(MesProScheduleIssueDO::getWorkOrderId, workOrderIds)
+                .and(query -> query.isNull(MesProScheduleIssueDO::getSourceType)
+                        .or().ne(MesProScheduleIssueDO::getSourceType, "CALENDAR")));
+    }
+
+    default void deleteGeneratedByTaskIds(Collection<Long> taskIds) {
+        if (taskIds == null || taskIds.isEmpty()) {
+            return;
+        }
+        delete(new LambdaQueryWrapperX<MesProScheduleIssueDO>()
+                .in(MesProScheduleIssueDO::getTaskId, taskIds)
+                .and(query -> query.isNull(MesProScheduleIssueDO::getSourceType)
+                        .or().ne(MesProScheduleIssueDO::getSourceType, "CALENDAR")));
+    }
+
     default void deleteByTaskIds(Collection<Long> taskIds) {
         if (taskIds == null || taskIds.isEmpty()) {
             return;

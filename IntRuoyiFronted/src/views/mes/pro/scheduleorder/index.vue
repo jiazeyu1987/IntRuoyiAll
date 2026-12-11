@@ -533,6 +533,8 @@
               :show-column-settings="false"
               :show-column-reset="false"
               :total="workOrderAdmissionTotal"
+              :query-loading="workOrderAdmissionLoading"
+              :pagination-layout="workOrderAdmissionLoading ? 'prev, pager, next' : 'total, sizes, prev, pager, next, jumper'"
               v-model:page="workOrderAdmissionQueryParams.pageNo"
               v-model:limit="workOrderAdmissionQueryParams.pageSize"
               @update:multi-filter-state="workOrderAdmissionMultiFilter.updateState"
@@ -1520,14 +1522,9 @@
 
     <Dialog v-model="dailyCompareDialogVisible" title="报工计划对比" width="920px">
       <div class="schedule-order-pool__compare-toolbar">
-        <el-date-picker
-          v-model="dailyCompareRange"
-          value-format="YYYY-MM-DD"
-          type="daterange"
-          start-placeholder="开始日期"
-          end-placeholder="结束日期"
-          class="!w-280px"
-        />
+        <el-input v-model="dailyCompareStartDate" type="date" aria-label="开始日期" class="!w-160px" />
+        <span>至</span>
+        <el-input v-model="dailyCompareEndDate" type="date" aria-label="结束日期" class="!w-160px" />
         <el-button type="primary" @click="loadDailyCompare">
           <Icon icon="ep:search" class="mr-5px" /> 查询
         </el-button>
@@ -2146,7 +2143,8 @@ const processRouteQuickFilterDefinitions: TableQuickFilterDefinition[] = [
 const dailyCompareDialogVisible = ref(false)
 const dailyCompareLoading = ref(false)
 const dailyCompareList = ref<MesProScheduleOrderDailyCompareVO[]>([])
-const dailyCompareRange = ref<string[] | undefined>()
+const dailyCompareStartDate = ref('')
+const dailyCompareEndDate = ref('')
 const currentScheduleOrder = ref<MesProScheduleOrderVO>()
 const priorityDialogVisible = ref(false)
 const prioritySaving = ref(false)
@@ -3668,18 +3666,24 @@ const applyReplan = async () => {
 const openDailyCompareDialog = async (row: MesProScheduleOrderVO) => {
   currentScheduleOrder.value = row
   dailyCompareDialogVisible.value = true
-  dailyCompareRange.value = undefined
+  dailyCompareStartDate.value = ''
+  dailyCompareEndDate.value = ''
   await loadDailyCompare()
 }
 
 const loadDailyCompare = async () => {
   if (!currentScheduleOrder.value) return
+  if (dailyCompareStartDate.value && dailyCompareEndDate.value
+      && dailyCompareStartDate.value > dailyCompareEndDate.value) {
+    message.error('开始日期不能晚于结束日期')
+    return
+  }
   dailyCompareLoading.value = true
   try {
     dailyCompareList.value = await MesProScheduleOrderApi.getDailyCompare({
       scheduleOrderId: currentScheduleOrder.value.id,
-      startDate: dailyCompareRange.value?.[0],
-      endDate: dailyCompareRange.value?.[1]
+      startDate: dailyCompareStartDate.value || undefined,
+      endDate: dailyCompareEndDate.value || undefined
     })
   } finally {
     dailyCompareLoading.value = false

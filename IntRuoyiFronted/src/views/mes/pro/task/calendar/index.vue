@@ -247,18 +247,18 @@
                   class="mb-12px"
                 />
                 <div class="action-row">
-                  <el-button type="primary" :loading="rulesSaving" :disabled="!rulesLoaded || rulesLoading" @click="saveRules">
+                  <el-button type="primary" :loading="rulesSaving" :disabled="!rulesLoaded || rulesLoading || !canEditCalendarDate(selectedDate)" @click="saveRules">
                     保存班次规则
                   </el-button>
-                  <el-button :loading="capacityGenerateLoading" :disabled="!rulesLoaded || rulesLoading" @click="handleGenerateCapacityPlans">
+                  <el-button :loading="capacityGenerateLoading" :disabled="!rulesLoaded || rulesLoading || !canEditCalendarDate(selectedDate)" @click="handleGenerateCapacityPlans">
                     生成产能
                   </el-button>
-                  <el-button type="warning" plain @click="openIssueCreateDialog">异常登记</el-button>
+                  <el-button type="warning" plain :disabled="!canEditCalendarDate(selectedDate)" @click="openIssueCreateDialog">异常登记</el-button>
                   <el-button
                     type="danger"
                     plain
                     :disabled="selectedDayOpenIssueCount === 0"
-                    @click="openIssueResolveDialog"
+                    @click="openIssueResolveDialog()"
                   >
                     关闭异常
                   </el-button>
@@ -429,10 +429,11 @@
   <Dialog title="异常登记" v-model="issueCreateDialogVisible" width="640px">
     <el-form :model="issueCreateForm" label-width="96px">
       <el-form-item label="异常类型">
-        <el-input
-          v-model="issueCreateForm.issueType"
-          placeholder="如 CAPACITY / MATERIAL / MANUAL_EXCEPTION"
-        />
+        <el-select v-model="issueCreateForm.issueType" filterable allow-create default-first-option>
+          <el-option label="人工登记异常" value="MANUAL_EXCEPTION" />
+          <el-option label="产能异常" value="CAPACITY" />
+          <el-option label="物料异常" value="MATERIAL" />
+        </el-select>
       </el-form-item>
       <el-form-item label="严重级别">
         <el-select v-model="issueCreateForm.severity">
@@ -440,8 +441,10 @@
           <el-option label="预警" value="WARNING" />
         </el-select>
       </el-form-item>
-      <el-form-item label="工单ID">
-        <el-input-number v-model="issueCreateForm.workOrderId" :min="1" controls-position="right" />
+      <el-form-item label="工单">
+        <el-select v-model="issueCreateForm.workOrderId" clearable filterable placeholder="选择所选日期的工单">
+          <el-option v-for="order in selectedDayWorkOrderRows" :key="order.workOrderId" :label="order.workOrderCode" :value="order.workOrderId" />
+        </el-select>
       </el-form-item>
       <el-form-item label="说明">
         <el-input
@@ -680,12 +683,14 @@
       :stripe="true"
       :show-overflow-tooltip="true"
     >
-      <el-table-column label="类型" prop="issueType" width="130" />
-      <el-table-column label="严重级别" prop="severity" width="110" />
-      <el-table-column label="工单" prop="workOrderCode" width="150" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
+      <el-table-column label="异常编号" prop="issueId" width="110" />
+      <el-table-column label="类型" width="130"><template #default="{ row }">{{ issueTypeLabel(row.issueType) }}</template></el-table-column>
+      <el-table-column label="严重级别" width="110"><template #default="{ row }">{{ issueSeverityLabel(row.severity) }}</template></el-table-column>
+      <el-table-column label="工单" prop="workOrderCode" width="150"><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
       <el-table-column label="任务" prop="taskId" width="110" />
-      <el-table-column label="来源" prop="sourceType" width="120" />
+      <el-table-column label="来源" width="120"><template #default="{ row }">{{ issueSourceLabel(row.sourceType) }}</template></el-table-column>
       <el-table-column label="说明" prop="message" min-width="240" />
+      <el-table-column label="操作" width="100" fixed="right"><template #default="{ row }"><el-button v-if="row.issueId && row.status !== 'RESOLVED'" link type="primary" @click="openIssueResolveDialog(row)">关闭异常</el-button><span v-else>--</span></template></el-table-column>
     </el-table>
     <div v-else class="day-summary-task-group-layout">
       <div class="day-summary-workorder-list">
@@ -2314,11 +2319,23 @@ function openIssueCreateDialog() {
   issueCreateDialogVisible.value = true
 }
 
-function openIssueResolveDialog() {
-  const firstIssue = selectedDayScheduleIssues.value[0]
-  issueResolveForm.id = firstIssue?.id
+function openIssueResolveDialog(issue?: ProScheduleCalendarIssueItemVO) {
+  const firstIssue = issue || selectedDayScheduleIssues.value[0]
+  issueResolveForm.id = firstIssue?.issueId
   issueResolveForm.resolutionReason = ''
   issueResolveDialogVisible.value = true
+}
+
+function issueTypeLabel(value?: string) {
+  return ({ MANUAL_EXCEPTION: '人工登记异常', CAPACITY: '产能异常', MATERIAL: '物料异常' } as Record<string, string>)[value || ''] || value || '--'
+}
+
+function issueSeverityLabel(value?: string) {
+  return ({ BLOCKING: '阻塞', WARNING: '预警' } as Record<string, string>)[value || ''] || value || '--'
+}
+
+function issueSourceLabel(value?: string) {
+  return ({ CALENDAR: '日历登记', NIGHT_SHIFT_CANCEL: '夜班取消' } as Record<string, string>)[value || ''] || value || '--'
 }
 
 async function submitIssueCreate() {
@@ -2526,7 +2543,7 @@ function openDaySummaryDetail(type: DaySummaryCardType) {
 }
 
 const materialDialogTitle = computed(() => {
-  return `${selectedDate.value} 物料需求`
+  return `截至 ${selectedDate.value} 的累计物料需求`
 })
 
 function openMaterialDialog(tab: MaterialDialogTab = 'total') {

@@ -67,6 +67,16 @@ class ScheduleApplierTest {
     private MesProEdhrBatchExecutionService edhrBatchExecutionService;
 
     @Test
+    void insertIssues_shouldNotDuplicateExistingCalendarBlocker() {
+        ScheduleIssueDraft existing = ScheduleIssueDraft.blocking("MANUAL_EXCEPTION", 100L,
+                null, null, null, "人工阻塞");
+        existing.id = 99L;
+        existing.persisted = true;
+        assertEquals(0, scheduleApplier.insertIssues(List.of(existing.copyWithSeverity("BLOCKING"))));
+        org.mockito.Mockito.verifyNoInteractions(scheduleIssueMapper);
+    }
+
+    @Test
     void applier_shouldExposePersistenceBoundaryWithoutPlanningDependencies() {
         assertNotNull(ScheduleApplier.ApplyCommand.class);
         assertNotNull(ScheduleApplier.ApplyResult.class);
@@ -98,10 +108,10 @@ class ScheduleApplierTest {
         assertEquals(List.of(11L), result.getDeletedTaskIds());
         InOrder inOrder = inOrder(taskDependencyMapper, scheduleIssueMapper, taskScheduleExtMapper, taskMapper);
         inOrder.verify(taskDependencyMapper).deleteByTaskIds(List.of(10L, 11L));
-        inOrder.verify(scheduleIssueMapper).deleteByTaskIds(List.of(11L));
+        inOrder.verify(scheduleIssueMapper).deleteGeneratedByTaskIds(List.of(11L));
         inOrder.verify(taskScheduleExtMapper).deleteByTaskIds(List.of(11L));
         inOrder.verify(taskMapper).deleteById(11L);
-        verify(scheduleIssueMapper).deleteByWorkOrderIds(List.of(100L));
+        verify(scheduleIssueMapper).deleteGeneratedByWorkOrderIds(List.of(100L));
     }
 
     @Test
@@ -113,10 +123,10 @@ class ScheduleApplierTest {
 
         assertEquals(List.of(), result.getDeletedTaskIds());
         verify(taskDependencyMapper).deleteByTaskIds(List.of(10L));
-        verify(scheduleIssueMapper, never()).deleteByTaskIds(List.of());
+        verify(scheduleIssueMapper, never()).deleteGeneratedByTaskIds(List.of());
         verify(taskScheduleExtMapper, never()).deleteByTaskIds(List.of());
         verify(taskMapper, never()).deleteById(10L);
-        verify(scheduleIssueMapper).deleteByWorkOrderIds(List.of(100L));
+        verify(scheduleIssueMapper).deleteGeneratedByWorkOrderIds(List.of(100L));
     }
 
     @Test

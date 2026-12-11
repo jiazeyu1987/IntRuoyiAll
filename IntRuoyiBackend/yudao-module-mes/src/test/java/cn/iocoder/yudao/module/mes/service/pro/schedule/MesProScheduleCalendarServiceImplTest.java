@@ -542,6 +542,18 @@ class MesProScheduleCalendarServiceImplTest {
     }
 
     @Test
+    void getDayDetail_shouldKeepCalendarIssueVisibleWithoutTasks() {
+        stubRuleAndSimulation();
+        when(scheduleIssueMapper.selectListByCalendarDateRange(any(), any())).thenReturn(List.of(
+                MesProScheduleIssueDO.builder().id(991L).issueType("MANUAL_EXCEPTION")
+                        .severity("BLOCKING").sourceType("CALENDAR").status("OPEN").resolved(false)
+                        .calendarDate(LocalDateTime.of(2026, 5, 13, 0, 0)).message("无任务人工异常").build()));
+        var response = service.getDayDetail("2026-05-13");
+        assertEquals(1, response.getScheduleIssueSummary().getOpenIssueCount());
+        assertEquals(991L, response.getScheduleIssueSummary().getItems().get(0).getIssueId());
+    }
+
+    @Test
     void getMonth_shouldAggregateDaySummary() {
         stubRuleAndSimulation();
         MesProTaskDO task = MesProTaskDO.builder()

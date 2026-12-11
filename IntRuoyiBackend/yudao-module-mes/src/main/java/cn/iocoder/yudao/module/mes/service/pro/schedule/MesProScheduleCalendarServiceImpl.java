@@ -938,6 +938,23 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
     }
 
     private CalendarContext buildContext(LocalDate startDate, LocalDate endDate) {
+        CalendarContext context = buildTaskContext(startDate, endDate);
+        // 人工登记独立于任务；无任务或重排移走任务后也必须可查看、关闭。
+        for (MesProScheduleIssueDO issue : scheduleIssueMapper.selectListByCalendarDateRange(
+                startDate.atStartOfDay(), endDate.plusDays(1).atStartOfDay())) {
+            if (!"CALENDAR".equals(issue.getSourceType()) || issue.getCalendarDate() == null) {
+                continue;
+            }
+            String date = issue.getCalendarDate().toLocalDate().toString();
+            List<MesProScheduleIssueDO> daily = context.issuesByDate.computeIfAbsent(date, ignored -> new ArrayList<>());
+            if (daily.stream().noneMatch(existing -> Objects.equals(existing.getId(), issue.getId()))) {
+                daily.add(issue);
+            }
+        }
+        return context;
+    }
+
+    private CalendarContext buildTaskContext(LocalDate startDate, LocalDate endDate) {
         MesProScheduleCalendarRuleDO rule = getOrCreateRule();
         MesProScheduleCalendarSimulationDO simulation = getOrCreateSimulation();
         Map<String, String> ruleMap = parseDateShiftModeByDate(rule.getDateShiftModeByDateJson());
@@ -1973,7 +1990,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
             this.holidayDateSet = holidayDateSet;
             this.taskRows = taskRows;
             this.tasksByDate = tasksByDate;
-            this.issuesByDate = issuesByDate;
+            this.issuesByDate = new LinkedHashMap<>();
+            issuesByDate.forEach((date, issues) -> this.issuesByDate.put(date, new ArrayList<>(issues)));
             this.workOrderMap = workOrderMap;
             this.lineMap = lineMap;
             this.workshopMap = workshopMap;

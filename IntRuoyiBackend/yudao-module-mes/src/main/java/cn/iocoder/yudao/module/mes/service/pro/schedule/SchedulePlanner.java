@@ -1081,6 +1081,7 @@ public class SchedulePlanner {
         private static long sequence = -1L;
 
         Long id;
+        boolean persisted;
         String issueType;
         String severity;
         Long workOrderId;
@@ -1138,6 +1139,7 @@ public class SchedulePlanner {
         ScheduleIssueDraft copyWithSeverity(String severity) {
             ScheduleIssueDraft draft = new ScheduleIssueDraft();
             draft.id = this.id;
+            draft.persisted = this.persisted;
             draft.issueType = this.issueType;
             draft.severity = severity;
             draft.workOrderId = this.workOrderId;

@@ -1844,6 +1844,19 @@ class MesProAutoScheduleServiceImplTest {
     }
 
     @Test
+    void preview_shouldBlockWorkOrderWithUnresolvedCalendarIssue() {
+        when(scheduleIssueMapper.selectListByWorkOrderIds(any())).thenReturn(List.of(
+                MesProScheduleIssueDO.builder().id(991L).workOrderId(1L)
+                        .issueType("MANUAL_EXCEPTION").severity("BLOCKING")
+                        .sourceType("CALENDAR").status("OPEN").resolved(false)
+                        .message("任务自有人工阻塞").build()));
+        var preview = autoScheduleService.preview(buildReq());
+        assertTrue(preview.getIssues().stream().anyMatch(issue ->
+                "任务自有人工阻塞".equals(issue.getMessage()) && "BLOCKING".equals(issue.getSeverity())));
+        assertEquals(0, preview.getSummary().getGeneratedTaskCount());
+    }
+
+    @Test
     void preview_shouldExposeShortageAsWarningAndKeepGeneratedTasks() {
         MesWmMaterialStockDO shortageStock = MesWmMaterialStockDO.builder()
                 .id(81L)
@@ -5798,7 +5811,7 @@ class MesProAutoScheduleServiceImplTest {
                 .map(MesProTaskScheduleExtDO::getScheduleOrderId)
                 .collect(Collectors.toSet()));
 
-        verify(scheduleIssueMapper).deleteByWorkOrderIds(any());
+        verify(scheduleIssueMapper).deleteGeneratedByWorkOrderIds(any());
         verify(scheduleIssueMapper).insertBatch(any());
     }
 
