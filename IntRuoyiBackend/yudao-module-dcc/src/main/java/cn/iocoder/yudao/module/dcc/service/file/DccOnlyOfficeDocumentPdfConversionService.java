@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.infra.service.file.access.BusinessFileAccessRefer
 import cn.iocoder.yudao.module.infra.service.file.access.BusinessFileAccessRequest;
 import cn.iocoder.yudao.module.infra.service.file.access.BusinessFileAccessService;
 import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -25,6 +26,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FI
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_PDF_CONVERSION_FAILED;
 
 @Service
+@Slf4j
 public class DccOnlyOfficeDocumentPdfConversionService implements DccDocumentPdfConversionService {
 
     @Resource
@@ -52,7 +54,8 @@ public class DccOnlyOfficeDocumentPdfConversionService implements DccDocumentPdf
                 return DccImageTextPdfConverter.convert(sourceFile.getName(), sourceFile.getType(),
                         fileService.getFileContent(sourceFile.getConfigId(), sourceFile.getPath()), imageTextPdfProperties.getTextFont());
             } catch (Exception failure) {
-                throw conversionFailed(failure.getMessage());
+                log.error("PNG/TXT PDF conversion failed, sourceFileId={}", sourceFile.getId(), failure);
+                throw conversionFailed("正文转 PDF 失败：" + StrUtil.blankToDefault(failure.getMessage(), "读取或转换正文时发生异常，请联系管理员查看转换日志"));
             }
         }
         requireConfigured();

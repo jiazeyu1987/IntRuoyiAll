@@ -20,6 +20,23 @@ function load(file, imports = {}, globals = {}) {
 const codes = load('src/config/axios/errorCode.ts')
 const messages = load('src/utils/errorMessage.ts', { '../config/axios/errorCode': codes })
 
+test('PDF conversion errors identify font and server routing problems', () => {
+  for (const [raw, expected] of [
+    ['yudao.dcc.conversion.text-font is missing or unreadable', /中文字体未配置或无法读取/],
+    ['正文转 PDF 失败：yudao.dcc.conversion.text-font is missing or unreadable', /中文字体未配置或无法读取/],
+    ['yudao.dcc.conversion.text-font cannot be loaded as an embeddable TrueType font', /字体无法加载/],
+    ['yudao.dcc.conversion.text-font has no glyph for U+4E00', /字体不支持字符 U\+4E00/],
+    ['NoRouteToHostException: No route to host', /网络不可达/]
+  ]) {
+    assert.match(messages.toChineseErrorMessage(raw, 500), expected)
+    const error = Object.assign(new Error(raw), { response: { status: 500, data: { msg: raw } } })
+    messages.localizeRequestError(error)
+    assert.match(error.message, expected)
+    assert.equal(error.originalMessage, raw)
+    assert.equal(error.originalResponseData.msg, raw)
+  }
+})
+
 test('network, timeout, HTTP titles and numeric codes all have Chinese explanations', () => {
   for (const text of ['Network Error', 'Failed to fetch', 'Load failed', 'timeout of 30000ms exceeded',
     'ETIMEDOUT', 'Internal Server Error', 'Bad Gateway', 'Service Unavailable', '123456',
@@ -82,6 +99,33 @@ function serviceHarness() {
   }, { useI18n: () => ({ t: key => key }), console: { log() {}, error() {} } })
   return { responseHandlers, notices }
 }
+
+test('conversion business failures reject with specific toast and inline text while retaining diagnostics', async () => {
+  for (const [raw, expected] of [
+    ['正文转 PDF 失败：yudao.dcc.conversion.text-font has no glyph for U+1F9EA', /字体不支持字符 U\+1F9EA/],
+    ['正文转 PDF 失败：java.net.NoRouteToHostException: No route to host', /网络不可达/],
+    ['yudao.dcc.conversion.text-font is missing or unreadable', /中文字体未配置或无法读取/],
+    ['yudao.dcc.conversion.text-font cannot be loaded as an embeddable TrueType font', /字体无法加载/]
+  ]) {
+    for (const ignoreErrorMessage of [false, true]) {
+      const h = serviceHarness()
+      const data = { code: 1080000179, msg: raw, data: null }
+      const before = JSON.stringify(data)
+      let displayed
+      await assert.rejects(h.responseHandlers[0]({ data, config: { ignoreErrorMessage }, headers: {} }), error => {
+        assert.match(error.message, expected)
+        assert.doesNotMatch(error.message, /错误信息无法直接识别/)
+        assert.equal(error.originalMessage, raw)
+        assert.equal(error.code, 1080000179)
+        assert.equal(messages.toChineseErrorMessage(error.message), error.message)
+        displayed = error.message
+        return true
+      })
+      assert.equal(JSON.stringify(data), before)
+      assert.deepEqual(h.notices, ignoreErrorMessage ? [] : [{ title: displayed }])
+    }
+  }
+})
 
 test('HTTP/network failure passes the same Chinese error to both toast and inline callers', async () => {
   for (const ignoreErrorMessage of [false, true]) {

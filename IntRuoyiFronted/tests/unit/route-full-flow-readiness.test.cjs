@@ -28,6 +28,15 @@ test('read-only detection carries the exact viewed version and rejects unsaved c
   assert.match(request, /params: \{ routeId, routeVersionId \}/)
 })
 
+test('test order detection uses the shared mode switch and closes access when disabled', () => {
+  assert.match(source, /const testModeEnabled = useTestMode\(\)/)
+  assert.match(source, /v-if="testModeEnabled"\s+data-flow-action="check-full-flow-readiness"/)
+  assert.match(source, /v-if="testModeEnabled"\s+v-model="fullFlowReadinessVisible"/)
+  assert.match(source, /测试订单条件检测（重置至上市放行）/)
+  const handler = source.slice(source.indexOf('const handleCheckFullFlowReadiness = async'), source.indexOf('const hasWorkspaceDraftChanges ='))
+  assert.match(handler, /if \(!testModeEnabled\.value\)[\s\S]*throw new Error[\s\S]*checkRouteFullFlowReadiness/)
+})
+
 test('report shows the selected configuration outcome and compiles as Vue', () => {
   assert.match(source, /当前检测范围内的配置项全部通过/)
   assert.doesNotMatch(source, /待验证项完成前不能认定整条链路通过/)

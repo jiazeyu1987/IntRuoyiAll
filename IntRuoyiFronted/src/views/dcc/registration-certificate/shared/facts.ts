@@ -12,6 +12,13 @@ export interface CertificateFacts {
   ceCertificates?: Array<{ revision: string; certificateNo?: string; issueDate?: string }>
   [field: string]: any
 }
+export const hasFactValue = (value: unknown): boolean => {
+  if (value == null) return false
+  if (typeof value === 'string') return value.trim().length > 0
+  if (Array.isArray(value)) return value.some(hasFactValue)
+  if (typeof value === 'object') return Object.values(value).some(hasFactValue)
+  return true
+}
 export const emptyFacts = (): CertificateFacts => ({ certificateType: 'DOMESTIC', ownProduct: true, certificateStatus: 'VALID', classification: '', ceCertificates: [] })
 export const parseFacts = (json?: string): CertificateFacts => {
   if (!json) throw new Error('注册证完整信息缺失，请联系管理员补全后重新打开。')

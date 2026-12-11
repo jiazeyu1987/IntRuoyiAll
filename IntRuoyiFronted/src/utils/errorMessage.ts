@@ -7,6 +7,16 @@ const timeoutMessage = '请求超时，未收到处理结果，请刷新核对�
 /** 只转换错误的展示文案，调用方仍须拒绝请求并保留原始错误和状态码。 */
 export const toChineseErrorMessage = (message: string | number, code?: number | string): string => {
   const text = String(message).trim()
+  // 转换服务的已知错误必须给出原因，不能被通用提示遮住。
+  if (text.includes('yudao.dcc.conversion.text-font is missing or unreadable'))
+    return 'TXT 正文转 PDF 失败：中文字体未配置或无法读取，请联系管理员检查 yudao.dcc.conversion.text-font 配置及字体文件权限'
+  if (text.includes('yudao.dcc.conversion.text-font cannot be loaded as an embeddable TrueType font'))
+    return 'TXT 正文转 PDF 失败：配置的字体无法加载，请联系管理员配置可嵌入的 TrueType 中文字体'
+  const missingGlyph = text.match(/yudao\.dcc\.conversion\.text-font has no glyph for (U\+[0-9A-F]+)/i)
+  if (missingGlyph)
+    return `TXT 正文转 PDF 失败：字体不支持字符 ${missingGlyph[1]}，请联系管理员检查中文字体`
+  if (/NoRouteToHostException(?::\s*No route to host)?/i.test(text))
+    return '服务器访问目标服务或文件地址时网络不可达，请联系管理员检查服务地址、网络路由和防火墙'
   // 已有中文前缀时也转换常见英文异常，同时保留业务条件、编号和周围文字。
   if (/[\u3400-\u9fff]/.test(text)) {
     return String(message).replace(

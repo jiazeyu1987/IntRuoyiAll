@@ -7,6 +7,26 @@ export interface UploadFileTypePath {
   approvalSourceMode: DccFileTypeTaxonomyUploadOption['approvalSourceMode']
   uploadBlocker: string | null
 }
+
+export interface UploadFileTypeCandidate extends UploadFileTypePath {
+  permissionHint: string | null
+  canUpload: boolean
+}
+
+/** Category grants are additive; library grants are owned by the selected library. */
+export const buildUploadFileTypeCandidates = (
+  paths: Map<string, UploadFileTypePath>,
+  categories: Array<{ active: boolean; fileTypeTaxonomyId?: number | string | null; canView?: boolean; canUpload?: boolean }>,
+  library: boolean,
+  projectCanUpload: boolean
+): UploadFileTypeCandidate[] => [...paths.values()].filter(path => path.leaf).flatMap(path => {
+  const bound = categories.filter(category => category.active && String(category.fileTypeTaxonomyId) === path.id)
+  if (!library && !bound.some(category => category.canView === true || category.canUpload === true)) return []
+  const categoryCanUpload = library || bound.some(category => category.canUpload === true)
+  const permissionHint = !categoryCanUpload ? '仅有浏览权限，不能上传'
+    : !projectCanUpload ? '当前项目或文件库没有上传权限' : null
+  return [{ ...path, canUpload: categoryCanUpload && projectCanUpload, permissionHint }]
+})
 export const uploadFileTypeIdentity = (value: unknown): string => {
   if (typeof value === 'number' && !Number.isSafeInteger(value)) throw new Error('文件类型身份发生精度损失')
   if (typeof value !== 'number' && typeof value !== 'string') throw new Error('文件类型身份缺失')

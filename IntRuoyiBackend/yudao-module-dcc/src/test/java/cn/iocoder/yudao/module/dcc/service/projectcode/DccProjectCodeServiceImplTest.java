@@ -1550,6 +1550,7 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
             case VERIFICATION -> "设计和开发验证";
             case VALIDATION -> "设计确认";
             case TRANSFER -> "设计和开发转换阶段";
+            case GENERAL -> "通用文件";
         };
     }
 

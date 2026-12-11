@@ -60,6 +60,21 @@ class MesFixedTestOrderModeGuardTest {
         assertThrows(IllegalStateException.class, () -> guard.requireEnabled(3001L));
     }
 
+    @ParameterizedTest @NullAndEmptySource
+    @ValueSource(strings = {"false", "TRUE", "1", " true", "invalid"})
+    void readinessReportsDisabledWithoutThrowingWhileResetStillRejects(String value) {
+        when(config.getConfigValueByKey(MesFixedTestOrderModeGuard.TEST_MODE_KEY)).thenReturn(value);
+        assertFalse(guard.isEnabledFor(3001L));
+        assertThrows(ServiceException.class, () -> guard.requireEnabled(3001L));
+    }
+
+    @Test void readinessDoesNotSuppressConfigurationFailure() {
+        var failure = new org.springframework.dao.DataAccessResourceFailureException("config unavailable");
+        when(config.getConfigValueByKey(MesFixedTestOrderModeGuard.TEST_MODE_KEY)).thenThrow(failure);
+        assertSame(failure, assertThrows(org.springframework.dao.DataAccessResourceFailureException.class,
+                () -> guard.isEnabledFor(3001L)));
+    }
+
     @Test void closingTestModeTakesEffectOnTheNextResetAttempt() {
         when(config.getConfigValueByKey(MesFixedTestOrderModeGuard.TEST_MODE_KEY))
                 .thenReturn("true", "false");

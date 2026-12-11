@@ -546,8 +546,9 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
       <el-form-item label="委托生产" prop="commissionedProduction">
         <el-input v-model="formData.commissionedProduction" placeholder="请输入委托生产" />
       </el-form-item>
-      <el-form-item label="项目组负责人" prop="projectLeader">
-        <el-input v-model="formData.projectLeader" placeholder="请输入项目组负责人" />
+      <el-form-item label="项目负责人" prop="projectLeader">
+        <el-input :model-value="formData.projectLeader" readonly placeholder="尚未配置负责人账号" />
+        <el-button v-if="formData.id" link type="primary" @click="projectAttributeDialogRef?.open(formData.id)">修改负责人账号</el-button>
       </el-form-item>
       <el-form-item label="项目工程师" prop="projectEngineer">
         <el-input v-model="formData.projectEngineer" placeholder="请输入项目工程师" />
@@ -754,8 +755,8 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
         <ProjectAttributesFields v-if="!projectDefaultAttributeResult.error" :model-value="projectDefaultAttributeResult.attributes || emptyAttributes()" readonly :historical-missing="!selectedProjectCode?.defaultAttributesJson" />
       </el-form>
       <el-button v-if="selectedProjectCode?.id" v-hasPermi="['dcc:project-code:update']" type="primary" plain @click="projectAttributeDialogRef?.open(selectedProjectCode.id)">修改项目默认属性与负责人账号</el-button>
-      <el-button v-hasPermi="['dcc:project-code:update']" plain @click="folderTemplateLibraryRef?.open()">文件夹模板库</el-button>
-      <ProjectFolderTreePanel v-if="selectedProjectCode?.id" :key="String(selectedProjectCode.id)" :project-id="selectedProjectCode.id" />
+      <el-button v-hasPermi="['dcc:project-code:update']" plain :disabled="!selectedProjectCode?.id" @click="selectedProjectCode?.id && folderTemplateSelectorRef?.open(selectedProjectCode.id)">选择文件夹模板</el-button>
+      <ProjectFolderTreePanel v-if="selectedProjectCode?.id" ref="projectFolderPanelRef" :key="String(selectedProjectCode.id)" :project-id="selectedProjectCode.id" />
       <div class="dcc-project-code-associated-heading">
         <span>项目文件模板</span>
         <div class="dcc-project-code-associated-heading-actions">
@@ -1013,7 +1014,7 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
   </el-drawer>
 
   <ProjectAttributeConfigurationDialog ref="projectAttributeDialogRef" @saved="projectAttributesSaved" />
-  <FolderTemplateLibraryEditor ref="folderTemplateLibraryRef" />
+  <ProjectFolderTemplateSelector ref="folderTemplateSelectorRef" @applied="projectFolderPanelRef?.reload($event)" />
   <ProjectFileTemplateEditor
     ref="projectFileTemplateEditorRef"
     @saved="handleProjectFileTemplateSaved"
@@ -1216,7 +1217,7 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
         type="warning"
         :closable="false"
         show-icon
-        title="普通用户分配编辑或浏览。同一授权主体只能保留一条启用规则，OWNER 已包含编辑和浏览，EDIT 已包含浏览。编辑还须具有独立的全局编辑资格及文件类型编辑授权；浏览仅用于查看内容。正式负责人 OWNER 为项目归属配置，已有记录保留。"
+        title="每个项目只有一个负责人 OWNER，必须选择启用的用户账号，不设置生效或过期时间；与编辑中的负责人同步。OWNER 已包含编辑和浏览，EDIT 已包含浏览。同一授权主体只能保留一条启用规则。编辑还须具有独立的全局编辑资格及文件类型编辑授权。"
       />
       <div class="mb-12px flex items-center justify-between">
         <span>
@@ -1226,6 +1227,7 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
           </template>
         </span>
         <div class="flex gap-8px">
+          <el-button v-if="!projectAccessRuleFormRows.some(row => row.accessLevel === 'OWNER')" :disabled="!projectAccessRulesLoaded || projectAccessRulesLoading" @click="addProjectAccessRuleRow('OWNER')">添加负责人</el-button>
           <el-button class="scheme-d-btn scheme-d-btn--neutral" plain :disabled="!projectAccessRulesLoaded || projectAccessRulesLoading" @click="addProjectAccessRuleRow('EDIT')">
             添加编辑
           </el-button>
@@ -1248,7 +1250,7 @@ data-testid="dcc-project-request-records-open" v-hasPermi="['dcc:project-code:qu
               @change="handleProjectAccessSubjectTypeChange(row)"
             >
               <el-option
-                v-for="option in projectAccessSubjectTypeOptions"
+                v-for="option in projectAccessSubjectTypeOptions.filter(option => row.accessLevel !== 'OWNER' || option.value === 'USER')"
                 :key="option.value"
                 :label="option.label"
                 :value="option.value"
@@ -1427,7 +1429,7 @@ import {
 } from '@/api/dcc/controlledFile/projectCodes'
 import ProjectFileTemplateEditor from './ProjectFileTemplateEditor.vue'
 import ProjectAttributeConfigurationDialog from './ProjectAttributeConfigurationDialog.vue'
-import FolderTemplateLibraryEditor from './FolderTemplateLibraryEditor.vue'
+import ProjectFolderTemplateSelector from './ProjectFolderTemplateSelector.vue'
 import CatalogWorkbookActions from './CatalogWorkbookActions.vue'
 import ProjectFolderTreePanel from './ProjectFolderTreePanel.vue'
 import ProjectAttributesFields from '../../project-attributes/ProjectAttributesFields.vue'
@@ -1541,6 +1543,7 @@ const submitProjectAccessRules = async () => {
     if (requestVersion !== projectAccessRulesRequestVersion || !projectAccessRulesVisible.value) return
     projectAccessRules.value = savedRules
     projectAccessRuleFormRows.value = savedRules.map((rule) => buildProjectAccessRuleFormRow(rule))
+    await projectAttributesSaved(projectCodeId)
     message.success('项目编辑/浏览授权已保存')
     projectAccessRulesVisible.value = false
   } finally {
@@ -1703,7 +1706,8 @@ const qaRegulationStatusByDccProjectCodeId = ref<
 const qaRegulationStatusPermissionDenied = ref(false)
 const selectedProjectCode = ref<DccProjectCodeRespVO | null>(null)
 const projectAttributeDialogRef = ref<InstanceType<typeof ProjectAttributeConfigurationDialog>>()
-const folderTemplateLibraryRef = ref<InstanceType<typeof FolderTemplateLibraryEditor>>()
+const folderTemplateSelectorRef = ref<InstanceType<typeof ProjectFolderTemplateSelector>>()
+const projectFolderPanelRef = ref<InstanceType<typeof ProjectFolderTreePanel>>()
 const projectDefaultAttributeResult = computed<{ attributes?: ProjectAttributes; error?: string }>(() => {
   const json = selectedProjectCode.value?.defaultAttributesJson
   if (!json) return {}
@@ -1713,6 +1717,9 @@ const projectDefaultAttributeResult = computed<{ attributes?: ProjectAttributes;
 const projectAttributesSaved = async (id: number | string) => {
   const refreshed = await getProjectCode(id)
   if (String(selectedProjectCode.value?.id) === String(id)) selectedProjectCode.value = refreshed
+  if (String(projectAccessRuleProject.value?.id) === String(id)) projectAccessRuleProject.value = refreshed
+  if (formVisible.value && String(formData.value.id) === String(id)) formData.value.projectLeader = refreshed.projectLeader || ''
+  await getList()
 }
 const projectFileTemplateEditorRef = ref<InstanceType<typeof ProjectFileTemplateEditor>>()
 const projectFileTemplateItems = ref<DccProjectFileTemplateItemRespVO[]>([])
@@ -1892,8 +1899,9 @@ const normalizeProjectAccessRulePayload = (): DccProjectAccessRuleSaveReqVO[] | 
       changeReason
     })
   }
-  if (!rules.some((rule) => rule.active && rule.accessLevel === 'OWNER')) {
-    message.error('应先分配这个项目的正式负责人')
+  const owners = rules.filter(rule => rule.accessLevel === 'OWNER')
+  if (owners.length !== 1 || owners[0].subjectType !== 'USER' || !owners[0].active || owners[0].validFrom || owners[0].expireTime) {
+    message.error('每个项目必须且只能配置一个用户账号作为负责人，负责人须启用且不设置生效或过期时间')
     return null
   }
   return rules

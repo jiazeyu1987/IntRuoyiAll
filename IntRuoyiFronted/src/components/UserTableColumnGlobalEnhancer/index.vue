@@ -87,6 +87,7 @@ type EnhancedTable = {
   loaded: boolean
   style: Record<string, string>
   dragWidthSnapshot?: Map<string, number>
+  dragLayoutWidthSnapshot?: Map<string, number>
   observer?: MutationObserver
   sizeObserver?: ResizeObserver
 }
@@ -223,6 +224,22 @@ const readColumnWidthSnapshot = (tableEl: HTMLElement) => {
     if (width) {
       snapshot.set(column.key, width)
     }
+  })
+  return snapshot
+}
+
+const readColumnLayoutWidthSnapshot = (tableEl: HTMLElement) => {
+  const snapshot = new Map<string, number>()
+  const headers = Array.from(tableEl.querySelectorAll<HTMLElement>('.el-table__header-wrapper th'))
+    .filter((cell) => cell.closest('.el-table') === tableEl)
+    .filter((cell) => !cell.classList.contains('gutter') && !cell.classList.contains('is-hidden'))
+  headers.forEach((header, index) => {
+    const columnId = Array.from(header.classList).find((name) => name.includes('column_'))
+    if (!columnId) return
+    const col = tableEl.querySelector(`colgroup col[name="${columnId}"]`)
+    const width = normalizeWidth(col?.getAttribute('width'))
+    const label = normalizeText(header.querySelector('.cell')?.textContent || header.textContent)
+    if (width) snapshot.set(resolveColumnKey(header, label, index), width)
   })
   return snapshot
 }
@@ -385,6 +402,7 @@ const handleManagedHeaderPointerDown = (event: MouseEvent | PointerEvent) => {
   const table = tableMap.get(tableKey)
   if (!table || isExplicitlyConfigured(table.tableEl)) return
   table.dragWidthSnapshot = readColumnWidthSnapshot(table.tableEl)
+  table.dragLayoutWidthSnapshot = readColumnLayoutWidthSnapshot(table.tableEl)
   resizeTableKey = table.tableKey
 }
 
@@ -394,16 +412,30 @@ const finalizeManagedColumnResize = async () => {
   if (!tableKey) return
   const table = tableMap.get(tableKey)
   const previousSnapshot = table?.dragWidthSnapshot
+  const previousLayoutSnapshot = table?.dragLayoutWidthSnapshot
   if (!table || !previousSnapshot) return
   table.dragWidthSnapshot = undefined
+  table.dragLayoutWidthSnapshot = undefined
 
+  // Element Plus schedules native resize layout in an animation frame on release.
+  await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()))
+  await nextTick()
+  if (!table.tableEl.isConnected) return
   const currentColumns = readColumns(table.tableEl)
   if (currentColumns.length === 0) return
+  const currentLayoutSnapshot = readColumnLayoutWidthSnapshot(table.tableEl)
   const currentMap = new Map(currentColumns.map((column) => [column.key, column]))
   let changed = false
   table.columns = table.columns.map((column) => {
     const current = currentMap.get(column.key)
-    const nextWidth = normalizeWidth(current?.width)
+    let nextWidth = normalizeWidth(current?.width)
+    // Saved inline widths can still constrain the cells after another native resize.
+    // Use a changed colgroup width to retain the user's new size, including shrinking.
+    const layoutWidth = currentLayoutSnapshot.get(column.key)
+    const previousLayoutWidth = previousLayoutSnapshot?.get(column.key)
+    if (layoutWidth && previousLayoutWidth && layoutWidth !== previousLayoutWidth) {
+      nextWidth = layoutWidth
+    }
     const previousWidth = previousSnapshot.get(column.key)
     if (nextWidth && previousWidth && Math.abs(nextWidth - previousWidth) > 1) {
       changed = true

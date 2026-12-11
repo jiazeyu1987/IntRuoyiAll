@@ -45,6 +45,8 @@ function setup() {
   state.createProjectAccessRuleSeedRows = () => [{ seed: true }]
   state.normalizeProjectAccessRulePayload = () => []
   let saves = 0
+  const refreshedProjects = []
+  state.projectAttributesSaved = async (id) => { refreshedProjects.push(id) }
   state.replaceProjectCodeAccessRules = async () => {
     saves++
     return []
@@ -58,7 +60,7 @@ function setup() {
     ...Object.keys(state),
     `let projectAccessRulesRequestVersion=0; ${code}; ${closeWatch}; return {open:openProjectAccessRules,submit:submitProjectAccessRules,close(){projectAccessRulesVisible.value=false}}`
   )(...Object.values(state))
-  return { ...run, state, api, saves: () => saves }
+  return { ...run, state, api, refreshedProjects, saves: () => saves }
 }
 for (const failed of ['rules', 'users'])
   test(`${failed} failure blocks save, retry recovers including empty results`, async () => {
@@ -72,6 +74,7 @@ for (const failed of ['rules', 'users'])
     assert.deepEqual(h.state.projectAccessRuleFormRows.value, [])
     await h.submit()
     assert.equal(h.saves(), 0)
+    assert.deepEqual(h.refreshedProjects, [])
     h.api[failed] = async () => []
     await h.open()
     assert.equal(h.state.projectAccessRulesLoaded.value, true)
@@ -79,6 +82,7 @@ for (const failed of ['rules', 'users'])
     assert.deepEqual(h.state.projectAccessRules.value, [])
     await h.submit()
     assert.equal(h.saves(), 1)
+    assert.deepEqual(h.refreshedProjects, [1])
   })
 test('loading and unopened state cannot submit', async () => {
   const h = setup()

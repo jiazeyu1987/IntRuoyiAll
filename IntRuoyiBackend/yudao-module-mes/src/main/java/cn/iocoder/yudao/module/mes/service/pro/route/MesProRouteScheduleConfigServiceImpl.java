@@ -529,8 +529,19 @@ public class MesProRouteScheduleConfigServiceImpl implements MesProRouteSchedule
             throw nightShiftResourceException(routeProcess, workstation, null, null,
                     "绑定的工作站未启用");
         }
-        MesMdProductionLineDO productionLine = workstation.getProductionLineId() == null
-                ? null : productionLineService.getProductionLine(workstation.getProductionLineId());
+        // 与 SchedulePlanner 的资源分派一致：无产线绑定的正式工作站使用路线工序日历窗口。
+        // 这条链路以工作站班次小时和工序产能排产，不读取旧产线排班/产能计划。
+        if (workstation.getProductionLineId() == null) {
+            if (!positive(workstation.getShiftHours())) {
+                throw nightShiftResourceException(routeProcess, workstation, null, null,
+                        "工作站班次小时未配置");
+            }
+            if (MesProScheduleCapacityModeEnum.RESOURCE_CALCULATED.getMode().equals(capacityMode)) {
+                assertResourceCalculatedCapacity(routeProcess, workstation, null, null);
+            }
+            return;
+        }
+        MesMdProductionLineDO productionLine = productionLineService.getProductionLine(workstation.getProductionLineId());
         if (productionLine == null) {
             throw nightShiftResourceException(routeProcess, workstation, null, null,
                     "工作站未绑定有效产线");

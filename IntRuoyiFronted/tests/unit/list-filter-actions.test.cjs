@@ -32,6 +32,8 @@ function load(relativePath) {
       exports,
       require(id) {
         if (id === 'vue') return vue
+        if (id === '@/hooks/web/useTableTouchColumnResize')
+          return { useTableTouchColumnResize() {} }
         if (id === 'element-plus')
           return { ElMessage: { error: assert.fail, warning: assert.fail } }
         if (id.includes('MultiFilterField')) return { default: stub('filter-field') }

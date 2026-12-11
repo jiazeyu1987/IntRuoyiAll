@@ -5,16 +5,16 @@ import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeConstants.BAD_REQUEST;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ACCESS_DENIED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_IMPORT_CATEGORY_EDIT_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_FILE_NUMBER_CONFLICT;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileHistoricalImportReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileSubmitReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.*;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.*;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.*;
-import cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum;
 import cn.iocoder.yudao.module.dcc.service.category.DccFileTypeTaxonomyAdminService;
 import cn.iocoder.yudao.module.dcc.service.upload.DccUploadSizePolicyService;
 import cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketCreateCommand;
@@ -25,7 +25,6 @@ import cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessSe
 import cn.iocoder.yudao.module.infra.service.file.FileService;
 import cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper;
 import cn.iocoder.yudao.module.system.service.dept.DeptService;
-import cn.iocoder.yudao.module.system.service.permission.PermissionService;
 import cn.iocoder.yudao.module.system.service.controlledcontent.*;
 import cn.iocoder.yudao.module.system.enums.controlledcontent.ControlledContentType;
 import jakarta.annotation.Resource;
@@ -50,8 +49,7 @@ public class DccControlledFileHistoricalImportService {
     @Resource private DccFileTypeTaxonomyAdminService taxonomy;
     @Resource private DccProjectAccessService projectAccess;
     @Resource private DccControlledFileCategoryPermissionSupport categoryAccess;
-    @Resource private DccControlledFileEditPermissionSupport editPermission;
-    @Resource private PermissionService permissions;
+    @Resource private DccControlledFileImportPermissionSupport importPermission;
     @Resource private DccControlledFileAttachmentMapper attachments;
     @Resource private cn.iocoder.yudao.module.system.api.user.AdminUserApi users;
     @Resource private DeptService deptService;
@@ -78,21 +76,22 @@ public class DccControlledFileHistoricalImportService {
                          LocalDateTime effectiveTime,String importSource,Long importedBy,LocalDateTime importedTime) {}
 
     public Options options(Long actor,Long projectId) {
-        requireImporter(actor);
-        var selected=projectId==null?null:projects.selectById(projectId);
-        if(projectId!=null && (selected==null || !"ENABLE".equals(selected.getStatus())
-                || !Objects.equals(selected.getTenantId(),TenantContextHolder.getRequiredTenantId())
-                || !projectAccess.hasProjectEditorOrOwner(actor,projectId))) throw exception(CONTROLLED_FILE_ACCESS_DENIED);
+        importPermission.requireImporter(actor);
+        var selected=projectId==null?null:importPermission.requireEditableProject(actor,projectId);
         boolean library=selected!=null && selected.isLibrary();
         var activeCategories=categories.selectList().stream()
                 .filter(c->Boolean.TRUE.equals(c.getActive()) && c.getFileTypeTaxonomyId()!=null).toList();
-        var projectCategories=activeCategories.stream()
-                .filter(c->categoryAccess.hasCategoryPermission(c.getId(),actor,DccFileCategoryPermissionActionEnum.EDIT)).toList();
+        var importableCategoryIds=categoryAccess.controlledImportCategoryIds(actor);
+        var projectCategories=activeCategories.stream().filter(c->importableCategoryIds.contains(c.getId())
+                || categoryAccess.hasCategoryPermission(c.getId(),actor,DccFileCategoryPermissionActionEnum.VIEW)).toList();
+        if(selected!=null && !library && projectCategories.isEmpty()) throw exception(CONTROLLED_IMPORT_CATEGORY_EDIT_REQUIRED);
         var uploadTypes=taxonomy.getUploadTaxonomyOptions().stream().collect(java.util.stream.Collectors.toMap(
                 cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileTypeTaxonomyRespVO::getId,java.util.function.Function.identity()));
         var types=(library?activeCategories:projectCategories).stream().map(c->{
             var option=uploadTypes.get(c.getFileTypeTaxonomyId());
-            String blocker=option==null?"文件类型未启用或不存在，请核对正式类型映射":option.getUploadBlocker();
+            String blocker=!library && !importableCategoryIds.contains(c.getId())
+                    ? "仅有浏览权限，不能上传"
+                    : option==null?"文件类型未启用或不存在，请核对正式类型映射":option.getUploadBlocker();
             if(blocker!=null) return new FileType(c.getId(),c.getFileTypeTaxonomyId(),
                     (option==null?"类型 "+c.getFileTypeTaxonomyId():option.getName())+"（"+blocker+"）",blocker);
             var path=taxonomy.validateCategoryMapping(c.getFileTypeTaxonomyId(),c.getId(),true);
@@ -101,27 +100,18 @@ public class DccControlledFileHistoricalImportService {
         }).toList();
         var allowed=projects.selectList().stream().filter(p->!p.isLibrary() && "ENABLE".equals(p.getStatus())
                         && Objects.equals(p.getTenantId(),TenantContextHolder.getRequiredTenantId()))
-                .filter(p->projectAccess.hasProjectEditorOrOwner(actor,p.getId()) && !projectCategories.isEmpty())
+                .filter(p->projectAccess.hasProjectEditorOrOwner(actor,p.getId()))
                 .map(p->new Project(p.getId(),p.getProjectCode(),p.getProjectName())).toList();
         if(projectId==null) return new Options(allowed,List.of(),List.of(),List.of());
-        if(!library && allowed.stream().noneMatch(p->p.id().equals(projectId))) throw exception(CONTROLLED_FILE_ACCESS_DENIED);
         return new Options(allowed,folders.listByProject(projectId).stream().filter(f->Boolean.TRUE.equals(f.getActive()))
                 .map(f->new Folder(f.getId(),f.getParentId(),f.getName())).toList(),types,
                 deptService.getSimpleDeptList().stream().map(d->new Department(d.getId(),d.getName())).toList());
     }
 
-    private void requireImporter(Long actor) {
-        if(actor==null || actor<=0 || !permissions.hasAnyRoles(actor,"doc_control")
-                || !permissions.hasAnyPermissions(actor,"dcc:controlled-file:import")
-                || !permissions.hasAnyPermissions(actor,"dcc:controlled-file:edit"))
-            throw exception(CONTROLLED_FILE_ACCESS_DENIED);
-    }
-
     // Conversion callbacks read the separately committed temporary source before the formal import commits.
     @Transactional(rollbackFor=Exception.class,isolation=Isolation.READ_COMMITTED)
     public Result create(Long actor,DccControlledFileHistoricalImportReqVO req) throws java.io.IOException {
-        requireImporter(actor);
-        editPermission.assertUploadProjectCategory(actor,req.getDccProjectCodeId(),req.getCategoryId(),req.getFileTypeTaxonomyId());
+        importPermission.assertProjectCategory(actor,req.getDccProjectCodeId(),req.getCategoryId());
         var path=taxonomy.validateCategoryMapping(req.getFileTypeTaxonomyId(),req.getCategoryId(),true);
         // Imported/effective timestamps are DATETIME(0); persist one event instant without MySQL rounding it forward.
         var now=clock.now().withNano(0);
@@ -153,7 +143,7 @@ public class DccControlledFileHistoricalImportService {
         placementReq.setDccProjectCodeId(req.getDccProjectCodeId());placementReq.setProjectFolderId(req.getProjectFolderId());
         placementReq.setCategoryId(req.getCategoryId());placementReq.setFileTypeTaxonomyId(path.id());
         placementReq.setChangeType("NEW");placementReq.setProcessType("CONTROLLED_FILE");
-        Long id=placement.create(actor,placementReq,storage->{
+        Long id=placement.createControlledImport(actor,placementReq,storage->{
             var prior=files.selectByCreationIdempotencyForUpdate(TenantContextHolder.getRequiredTenantId(),actor,key);
             if(prior!=null) {
                 if(!SOURCE.equals(prior.getImportSource()) || !hash.equals(prior.getCreationPayloadHash()))

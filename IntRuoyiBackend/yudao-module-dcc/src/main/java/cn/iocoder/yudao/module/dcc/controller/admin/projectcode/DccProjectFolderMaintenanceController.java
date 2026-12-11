@@ -12,6 +12,15 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 @RequestMapping("/dcc/project-codes")
 public class DccProjectFolderMaintenanceController {
     @Resource private DccProjectFolderMaintenanceService service;
+    @Resource private cn.iocoder.yudao.module.dcc.service.projectcode.folder.DccFolderTemplateService templateService;
+    public record ApplyTemplate(Long templateId, String changeReason) {}
+    @PostMapping("/{projectId}/folders/apply-template")
+    @PreAuthorize("@ss.hasPermission('dcc:project-code:update')")
+    public CommonResult<Boolean> applyTemplate(@PathVariable Long projectId, @RequestBody ApplyTemplate input) {
+        templateService.applyToProject(getLoginUserId(), projectId, input == null ? null : input.templateId(),
+                input == null ? null : input.changeReason());
+        return success(true);
+    }
     @PutMapping("/{projectId}/folders")
     @PreAuthorize("isAuthenticated()")
     public CommonResult<DccProjectFolderDO> save(@PathVariable Long projectId,@RequestBody DccProjectFolderMaintenanceService.Save input) {

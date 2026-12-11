@@ -14,6 +14,31 @@ import static cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.
 
 class ListFilterQueryUtilsTest {
 
+    @Test
+    void preNormalizedTextPreservesBoundComparisonsAndValidation() {
+        var fields = Map.of("source", normalizedText("'电子批记录审批 活跃订单交接任务'"));
+        for (String value : new String[]{"null", "\"\"", "\" A%_!' OR 1=1 -- \""}) {
+            var request = request("[{\"key\":\"source\",\"operator\":\"contains\",\"value\":" + value + "}]");
+            var folded = wrapper(request, fields);
+            var original = wrapper(request, Map.of("source", text("CONCAT('电子批记录审批',' ','活跃订单交接任务')")));
+            assertTrue(folded.getSqlSegment().contains("'电子批记录审批 活跃订单交接任务' LIKE"));
+            assertTrue(folded.getSqlSegment().contains("ESCAPE '!'"));
+            assertFalse(folded.getSqlSegment().contains("LOWER("));
+            original.getSqlSegment();
+            assertEquals(original.getParamNameValuePairs(), folded.getParamNameValuePairs());
+        }
+        for (String operator : new String[]{"eq", "in"}) {
+            var result = wrapper(request("[{\"key\":\"source\",\"operator\":\"" + operator
+                    + "\",\"value\":\"  电子批记录审批 活跃订单交接任务  \"}]"), fields);
+            assertTrue(result.getSqlSegment().contains("'电子批记录审批 活跃订单交接任务' ="));
+            assertTrue(result.getParamNameValuePairs().containsValue("电子批记录审批 活跃订单交接任务"));
+        }
+        for (String operator : new String[]{"notContains", "empty", "between"}) {
+            assertThrows(ServiceException.class, () -> wrapper(request("[{\"key\":\"source\",\"operator\":\""
+                    + operator + "\",\"value\":\"x\"}]"), fields));
+        }
+    }
+
     private static final Map<String, Field> FIELDS = Map.of(
             "name", text("t.name"), "amount", number("t.amount"),
             "created", dateTime("t.create_time"), "enabled", bool("t.enabled"));

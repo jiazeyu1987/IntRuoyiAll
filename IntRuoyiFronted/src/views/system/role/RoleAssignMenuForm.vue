@@ -1,5 +1,8 @@
 <template>
   <Dialog v-model="dialogVisible" title="权限角色菜单权限">
+    <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon>
+      <el-button :loading="formLoading" @click="loadMenus">重新加载</el-button>
+    </el-alert>
     <el-form ref="formRef" v-loading="formLoading" :model="formData" label-width="80px">
       <el-form-item label="权限角色名称">
         <el-tag>{{ formData.name }}</el-tag>
@@ -18,7 +21,7 @@
           placeholder="请输入本次菜单权限变更原因"
         />
       </el-form-item>
-      <el-form-item label="菜单权限">
+      <el-form-item v-if="formLoaded" label="菜单权限">
         <el-checkbox v-model="checkStrictly" @change="preserveSelectedMenus">
           父子独立选择（可仅授权目录）
         </el-checkbox>
@@ -37,7 +40,7 @@
       </el-form-item>
     </el-form>
     <template #footer>
-      <el-button :disabled="formLoading" type="primary" @click="submitForm">确 定</el-button>
+      <el-button :disabled="formLoading || !formLoaded" type="primary" @click="submitForm">确 定</el-button>
       <el-button @click="dialogVisible = false">取 消</el-button>
     </template>
   </Dialog>
@@ -70,6 +73,8 @@ const createDefaultFormData = (): RoleAssignMenuFormData => ({
 
 const dialogVisible = ref(false) // 弹窗的是否展示
 const formLoading = ref(false) // 表单的加载中：1）修改时的数据加载；2）提交的按钮禁用
+const formLoaded = ref(false)
+const loadError = ref('')
 const formData = reactive<RoleAssignMenuFormData>(createDefaultFormData())
 const formRef = ref() // 表单 Ref
 const menuOptions = ref<any[]>([]) // 菜单树形结构
@@ -87,18 +92,34 @@ const preserveSelectedMenus = async () => {
 const open = async (row: RoleApi.RoleVO) => {
   dialogVisible.value = true
   resetForm()
-  // 加载 Menu 列表。注意，必须放在前面，不然下面 setChecked 没数据节点
-  menuOptions.value = handleTree(await MenuApi.getSimpleMenusList())
-  // 设置数据
   formData.id = row.id
   formData.name = row.name
+  await loadMenus()
+}
+
+const loadMenus = async () => {
+  formLoaded.value = false
+  loadError.value = ''
+  menuOptions.value = []
   formLoading.value = true
   try {
-    formData.menuIds = await PermissionApi.getRoleMenuList(row.id)
+    // 两次读取都成功后才允许提交，避免断网时把空白树当成真实空授权。
+    const menus = await MenuApi.getSimpleMenusList()
+    const menuIds = await PermissionApi.getRoleMenuList(formData.id!)
+    menuOptions.value = handleTree(menus)
+    formData.menuIds = menuIds
+    formLoaded.value = true
+    await nextTick()
     // 设置选中
     formData.menuIds.forEach((menuId: number) => {
       treeRef.value.setChecked(menuId, true, false)
     })
+  } catch (error) {
+    formLoaded.value = false
+    menuOptions.value = []
+    formData.menuIds = []
+    loadError.value = '菜单权限加载失败，请检查网络或服务后重新加载。加载成功前不能保存。'
+    console.error('菜单权限加载失败', error)
   } finally {
     formLoading.value = false
   }
@@ -108,6 +129,7 @@ defineExpose({ open }) // 提供 open 方法，用于打开弹窗
 /** 提交表单 */
 const emit = defineEmits(['success']) // 定义 success 事件，用于操作成功后的回调
 const submitForm = async () => {
+  if (formLoading.value || !formLoaded.value) return
   // 校验表单
   if (!formRef) return
   const valid = await formRef.value.validate()
@@ -140,6 +162,9 @@ const submitForm = async () => {
 /** 重置表单 */
 const resetForm = () => {
   // 重置表单
+  formLoaded.value = false
+  loadError.value = ''
+  menuOptions.value = []
   checkStrictly.value = true
   Object.assign(formData, createDefaultFormData())
   treeRef.value?.setCheckedNodes([])

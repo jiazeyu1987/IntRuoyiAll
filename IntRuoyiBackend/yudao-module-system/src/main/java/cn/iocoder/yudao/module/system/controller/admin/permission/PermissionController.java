@@ -27,6 +27,7 @@ import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
  */
 @Tag(name = "管理后台 - 权限")
 @RestController
+@lombok.extern.slf4j.Slf4j
 @RequestMapping("/system/permission")
 public class PermissionController {
 
@@ -47,13 +48,24 @@ public class PermissionController {
     @Operation(summary = "赋予角色菜单")
     @PreAuthorize("@ss.hasPermission('system:permission:assign-role-menu')")
     public CommonResult<Boolean> assignRoleMenu(@Validated @RequestBody PermissionAssignRoleMenuReqVO reqVO) {
-        // 开启多租户的情况下，需要过滤掉未开通的菜单
-        tenantService.handleTenantMenu(menuIds -> reqVO.getMenuIds().removeIf(menuId -> !CollUtil.contains(menuIds, menuId)));
-
-        // 执行菜单的分配
-        permissionService.assignRoleMenu(reqVO.getRoleId(), reqVO.getMenuIds(),
-                reqVO.getReason(), reqVO.getIdempotencyKey());
-        return success(true);
+        long started = System.nanoTime();
+        boolean completed = false;
+        try {
+            // 开启多租户的情况下，需要过滤掉未开通的菜单
+            tenantService.handleTenantMenu(menuIds -> reqVO.getMenuIds().removeIf(menuId -> !CollUtil.contains(menuIds, menuId)));
+            log.info("permission.role-menu phase=tenant-menu-filter tenantId={} roleId={} elapsedMs={}",
+                    cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getTenantId(), reqVO.getRoleId(),
+                    java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+            permissionService.assignRoleMenu(reqVO.getRoleId(), reqVO.getMenuIds(),
+                    reqVO.getReason(), reqVO.getIdempotencyKey());
+            completed = true;
+            return success(true);
+        } finally {
+            // Includes the service proxy's transaction completion and both cache evictions.
+            log.info("permission.role-menu phase=request-total tenantId={} roleId={} success={} elapsedMs={}",
+                    cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getTenantId(), reqVO.getRoleId(), completed,
+                    java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+        }
     }
 
     @PostMapping("/assign-role-data-scope")

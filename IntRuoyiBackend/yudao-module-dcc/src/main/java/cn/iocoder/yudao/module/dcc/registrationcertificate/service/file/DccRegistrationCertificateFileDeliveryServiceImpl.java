@@ -52,6 +52,8 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
 
     private record DeliveryFileName(String value, boolean originalNameFallback) { }
 
+    private record LockedDownloadGrant(String status, LocalDateTime expiresAt) { }
+
     private final DccRegistrationCertificateAccessPolicyService accessPolicyService;
     private final DccRegistrationCertificateMapper certificateMapper;
     private final DccRegistrationCertificateVersionMapper versionMapper;
@@ -242,11 +244,12 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
             DccRegistrationCertificateGrantDO grant, String attemptKey,
             DccRequestAuditContext auditContext, DeliveryFileName fileName) {
         transactionTemplate.executeWithoutResult(status -> {
-            var locked = jdbcTemplate.queryForMap("SELECT status, expires_at FROM dcc_registration_certificate_grant WHERE tenant_id=? AND id=? AND deleted=0 FOR UPDATE",
-                    tenantId, grant.getId());
+            var locked = jdbcTemplate.queryForObject("SELECT status, expires_at FROM dcc_registration_certificate_grant WHERE tenant_id=? AND id=? AND deleted=0 FOR UPDATE",
+                    (rs, rowNum) -> new LockedDownloadGrant(rs.getString("status"),
+                            rs.getObject("expires_at", LocalDateTime.class)), tenantId, grant.getId());
             LocalDateTime completedAt = businessClock.now();
-            if (!"ACTIVE".equals(locked.get("status")) || locked.get("expires_at") == null
-                    || !((java.sql.Timestamp) locked.get("expires_at")).toLocalDateTime().isAfter(completedAt)) {
+            if (locked == null || !"ACTIVE".equals(locked.status()) || locked.expiresAt() == null
+                    || !locked.expiresAt().isAfter(completedAt)) {
                 throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
             }
             accessPolicyService.assertDownloadAllowed(tenantId, userId, businessFileId, completedAt);

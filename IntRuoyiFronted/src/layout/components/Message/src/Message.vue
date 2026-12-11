@@ -4,6 +4,8 @@ import * as NotifyMessageApi from '@/api/system/notify/message'
 import { describeNotifyMessage } from '@/utils/businessMessagePresentation'
 import { useUserStoreWithOut } from '@/store/modules/user'
 import { propTypes } from '@/utils/propTypes'
+import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
+import type { UserTableColumnState } from '@/hooks/web/useUserTableColumns'
 import {
   getRegistrationNavigationError,
   getNotifyMessageTarget,
@@ -22,7 +24,15 @@ const { push } = router
 const userStore = useUserStoreWithOut()
 const activeName = ref('notice')
 const popupVisible = ref(false)
+const acknowledging = ref(false)
 const effectiveMessages = ref<NotifyMessageApi.NotifyMessageVO[]>([])
+const effectivePage = ref(1)
+const effectivePageSize = ref(10)
+const effectiveColumns: UserTableColumnState[] = [
+  { key: 'createTime', label: '生效时间', visible: true, width: 180 },
+  { key: 'headline', label: '提醒内容', visible: true, minWidth: 300 },
+  { key: 'body', label: '证书信息', visible: true, minWidth: 300 }
+]
 const notifiedIds = new Set<number>()
 let polling = false
 let pollTimer: ReturnType<typeof setInterval> | undefined
@@ -108,15 +118,31 @@ const getList = async () => {
   unreadCount.value = list.value.length
 }
 
+const acknowledgeEffectiveMessages = async () => {
+  if (acknowledging.value || !effectiveMessages.value.length) return
+  const ids = effectiveMessages.value.map((item) => item.id)
+  acknowledging.value = true
+  try {
+    await NotifyMessageApi.updateNotifyMessageRead(ids)
+    const acknowledgedIds = new Set(ids)
+    list.value = list.value.filter((item) => !acknowledgedIds.has(item.id))
+    unreadCount.value = Math.max(0, unreadCount.value - ids.length)
+    popupVisible.value = false
+  } finally {
+    acknowledging.value = false
+  }
+}
+
 // 生效提醒严格使用后端事件类型，不通过标题或候选上传推断。
 const pollMessages = async () => {
-  if (polling || !userStore.getIsSetUser) return
+  if (polling || acknowledging.value || !userStore.getIsSetUser) return
   polling = true
   try {
     const [count, messages] = await Promise.all([
       NotifyMessageApi.getUnreadNotifyMessageCount(),
       NotifyMessageApi.getUnreadCeEffectiveMessages()
     ])
+    if (acknowledging.value) return
     unreadCount.value = count
     const arrived = messages.filter((item: NotifyMessageApi.NotifyMessageVO) =>
       item.templateCode === 'DCC_REGISTRATION_CERTIFICATE_BUSINESS_EVENT' &&
@@ -156,15 +182,49 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <div class="message">
-    <ElDialog v-model="popupVisible" title="证书生效提醒" width="520px" append-to-body @closed="effectiveMessages = []">
-      <div v-for="item in effectiveMessages" :key="item.id" class="message-card message-card--clickable effective-message-card"
-        role="button" tabindex="0" @click="handleMessageCardClick(item); popupVisible = false"
-        @keydown.enter="handleMessageCardClick(item); popupVisible = false">
-        <div class="message-card__content">
-          <div class="message-card__headline">{{ getMessageDisplay(item).headline }}</div>
-          <div class="message-card__body">{{ getMessageDisplay(item).body }}</div>
-        </div>
-      </div>
+    <ElDialog
+      v-model="popupVisible"
+      title="证书生效提醒"
+      width="900px"
+      append-to-body
+      :show-close="!acknowledging"
+      :close-on-click-modal="!acknowledging"
+      :close-on-press-escape="!acknowledging"
+      @close="effectivePage = 1"
+      @closed="effectiveMessages = []"
+    >
+      <UnifiedListTemplate
+        table-key="dcc.registration-certificate-effective-reminder"
+        :columns="effectiveColumns"
+        :rows="effectiveMessages.map(item => ({ ...item, ...getMessageDisplay(item) }))"
+        :total="effectiveMessages.length"
+        v-model:page="effectivePage"
+        v-model:limit="effectivePageSize"
+        :show-column-settings="false"
+        pagination-layout="total, sizes, prev, pager, next"
+      >
+        <template #table="{ resolveRows }">
+          <el-table :data="resolveRows(effectiveMessages.map(item => ({ ...item, ...getMessageDisplay(item) })))" border stripe>
+            <el-table-column label="生效时间" prop="createTime" width="180">
+              <template #default="scope">{{ formatDate(scope.row.createTime) }}</template>
+            </el-table-column>
+            <el-table-column label="提醒内容" prop="headline" min-width="300" />
+            <el-table-column label="证书信息" prop="body" min-width="300">
+              <template #default="scope"><span class="effective-message-info">{{ scope.row.body }}</span></template>
+            </el-table-column>
+            <el-table-column label="操作" width="90" fixed="right">
+              <template #default="scope">
+                <el-button link type="primary" :disabled="acknowledging" @click="handleMessageCardClick(scope.row); popupVisible = false">查看</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </template>
+      </UnifiedListTemplate>
+      <template #footer>
+        <el-button type="primary" :loading="acknowledging" :disabled="!effectiveMessages.length" @click="acknowledgeEffectiveMessages">
+          我已知晓
+        </el-button>
+      </template>
     </ElDialog>
     <ElPopover :width="420" placement="bottom" trigger="click">
       <template #reference>
@@ -349,5 +409,9 @@ onBeforeUnmount(() => {
     white-space: pre-wrap;
     -webkit-line-clamp: unset;
   }
+}
+.effective-message-info {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 </style>

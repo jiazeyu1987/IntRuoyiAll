@@ -121,9 +121,10 @@ class DccProjectAttributeConfigurationConflictTest extends BaseDbUnitTest {
         assertThrows(ServiceException.class, () -> save(id,7L,incomplete,baseline));
         assertEquals(baseline,token(id)); verifyNoInteractions(audit);
     }
-    @Test void formalProjectAccessIsRequiredForBothReadAndSave() {
+    @Test void readAndSaveEnforceTheirProjectAccessChecks() {
         Long id = project(); String baseline = token(id);
         doThrow(new IllegalArgumentException("无项目访问资格")).when(access).assertProjectViewerOrAbove(any(),eq(id));
+        doThrow(new IllegalArgumentException("无项目基础资料维护资格")).when(access).assertProjectMetadataEditable(any(),eq(id));
         assertThrows(IllegalArgumentException.class, () -> read(id));
         assertThrows(IllegalArgumentException.class, () -> save(id,8L,value("FDA"),baseline));
         assertEquals(value("NMPA"),attributes.defaults(projects.selectById(id))); verifyNoInteractions(audit);

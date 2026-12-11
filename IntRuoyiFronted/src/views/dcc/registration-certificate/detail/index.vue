@@ -1,7 +1,17 @@
 <template>
   <ContentWrap class="registration-detail-page" data-testid="registration-certificate-detail-page">
-    <RequestDetailPanel v-if="approvalRequestId && approvalProcessInstanceId" :request-id="Number(approvalRequestId)" :process-instance-id="approvalProcessInstanceId"/>
-    <el-alert v-else-if="invalidRoute" type="error" show-icon :closable="false" title="注册证编号无效，无法加载详情" />
+    <RequestDetailPanel
+      v-if="approvalRequestId && approvalProcessInstanceId"
+      :request-id="Number(approvalRequestId)"
+      :process-instance-id="approvalProcessInstanceId"
+    />
+    <el-alert
+      v-else-if="invalidRoute"
+      type="error"
+      show-icon
+      :closable="false"
+      title="注册证编号无效，无法加载详情"
+    />
     <el-alert
       v-else-if="routeIdentityError"
       type="error"
@@ -18,114 +28,38 @@
           <h2>{{ detail.certificateNo }}</h2>
           <p>{{ detail.ownerCompanyName }} / {{ detail.productName }}</p>
         </div>
-        <el-tag :type="getRegistrationCertificateStatusTagType(detail.status, detail.visualState, detail.expiryDate)" effect="dark">
-          {{ formatRegistrationCertificateStatus(detail.status, detail.visualState, detail.expiryDate) }}
+        <el-tag
+          :type="
+            getRegistrationCertificateStatusTagType(
+              detail.status,
+              detail.visualState,
+              detail.expiryDate
+            )
+          "
+          effect="dark"
+        >
+          {{
+            formatRegistrationCertificateStatus(
+              detail.status,
+              detail.visualState,
+              detail.expiryDate
+            )
+          }}
         </el-tag>
-        <el-tag :type="getRegistrationCertificateReminderTagType(detail.reminderColor, detail.expiryDate)">
+        <el-tag
+          :type="getRegistrationCertificateReminderTagType(detail.reminderColor, detail.expiryDate)"
+        >
           提醒：{{ formatRegistrationCertificateReminder(detail.visualState, detail.expiryDate) }}
         </el-tag>
       </div>
 
-      <el-alert v-if="detail.status === 'OLD'" title="已被替换的旧版本，已停止使用；原有效期至仅为证载日期，以下证载状态为历史记录" type="info" :closable="false" class="mb-16px" />
-      <HistoricalApprovalDateSupplement :detail="detail" @saved="loadDetail" @preview="openAttachmentPreview" />
-      <el-form label-width="140px"><FactsFields :model-value="parseFacts(detail.factsJson)" :visual-state="detail.visualState" :historical-record="detail.status === 'OLD'" readonly/></el-form>
-      <ProductBindings v-if="parseFacts(detail.factsJson).ownProduct" :certificate-id="detail.certificateId" :row-version="detail.rowVersion" :products="parseFacts(detail.factsJson).projectProducts ?? []" :editable="detail.status === 'CURRENT' && !detail.hasPendingChange && !detail.hasPendingRenewal" @saved="loadDetail"/>
-      <EvidencePanel :certificate-id="detail.certificateId" :version-id="detail.versionId" :authorized-file-ids="downloadAuthorizedFileIds" :can-download="canDownloadRegistrationFiles" :downloading-file-id="downloadingBusinessFileId" @files-loaded="handleEvidenceFilesLoaded" @preview="openAttachmentPreview" @download="downloadAttachment"/>
-      <SupportingDocumentPanel v-if="detail.status === 'CURRENT'" :certificate-id="detail.certificateId" :version-id="detail.versionId" :certificate-type="parseFacts(detail.factsJson).certificateType" :visual-state="detail.visualState" @uploaded="loadDetail" />
-      <el-descriptions :column="detailDescriptionColumns" border>
-        <el-descriptions-item label="版本号">第 {{ detail.versionNo }} 版</el-descriptions-item>
-        <el-descriptions-item label="分类">{{ displayText(detail.classification) }}</el-descriptions-item>
-        <el-descriptions-item v-if="parseFacts(detail.factsJson).certificateType === 'DOMESTIC'" label="首次获证日">{{ formatRegistrationCertificateDate(detail.firstObtainedDate) }}</el-descriptions-item>
-        <el-descriptions-item v-if="parseFacts(detail.factsJson).certificateType === 'FDA'" label="批准日">{{ formatRegistrationCertificateDate(detail.approvalDate) }}</el-descriptions-item>
-        <el-descriptions-item v-if="parseFacts(detail.factsJson).certificateType === 'DOMESTIC'" label="生效日">{{ formatRegistrationCertificateDate(detail.effectiveDate) }}</el-descriptions-item>
-        <el-descriptions-item v-if="parseFacts(detail.factsJson).certificateType !== 'FDA'" :label="detail.status === 'OLD' ? '原有效期至' : '有效期至'">{{ formatRegistrationCertificateDate(detail.expiryDate) }}</el-descriptions-item>
-        <el-descriptions-item label="项目代码">{{ displayText(detail.projectCode) }}</el-descriptions-item>
-        <el-descriptions-item label="上传人">
-          {{ displayOperationName(detail.uploadOperatorName) }}
-        </el-descriptions-item>
-        <el-descriptions-item label="上传时间（北京时间）">
-          {{ formatRegistrationCertificateDateTime(detail.uploadedAt, '缺少正式记录') }}
-        </el-descriptions-item>
-        <el-descriptions-item label="上传审批人">
-          {{ displayOperationName(detail.uploadApproverName) }}
-        </el-descriptions-item>
-        <el-descriptions-item label="首次正式建档时间（北京时间）">
-          {{ formatRegistrationCertificateDateTime(detail.uploadApprovedAt, '缺少正式记录') }}
-        </el-descriptions-item>
-        <el-descriptions-item label="注册证文件">
-          <div
-            v-if="detail.registrationFileId && detail.registrationFileName"
-            class="detail-attachment"
-            data-testid="registration-certificate-detail-attachment"
-          >
-            <span class="detail-attachment__identity">
-              <Icon icon="lucide:paperclip" :size="16" />
-              <span class="detail-attachment__name">{{ detail.registrationFileName }}</span>
-            </span>
-            <span class="detail-attachment__actions">
-              <el-button
-                link
-                type="primary"
-                data-testid="registration-certificate-detail-attachment-preview"
-                @click="openAttachmentPreview(detail.registrationFileId, detail.registrationFileName)"
-              >
-                <Icon icon="lucide:eye" />在线查看
-              </el-button>
-              <el-button
-                v-if="canDirectDownload(detail.registrationFileId)"
-                link
-                type="primary"
-                data-testid="registration-certificate-detail-attachment-download"
-                :disabled="!!downloadingBusinessFileId"
-                :loading="isAttachmentDownloading(detail.registrationFileId)"
-                @click="downloadAttachment(detail.registrationFileId)"
-              >
-                <Icon icon="lucide:download" />下载
-              </el-button>
-            </span>
-          </div>
-          <span v-else>未提供</span>
-        </el-descriptions-item>
-        <el-descriptions-item label="注册人">{{ displayText(detail.registrantName) }}</el-descriptions-item>
-        <el-descriptions-item label="生产方式">
-          <span v-if="detail.selfProduction == null && detail.entrustedProduction == null">未注明</span>
-          <span v-else>自产：{{ detail.selfProduction ? '是' : '否' }} / 委托：{{ detail.entrustedProduction ? '是' : '否' }}</span>
-        </el-descriptions-item>
-        <el-descriptions-item label="型号规格">{{ displayText(detail.modelSpecification) }}</el-descriptions-item>
-        <el-descriptions-item label="结构组成">{{ displayText(detail.structureComposition) }}</el-descriptions-item>
-        <el-descriptions-item label="适用范围">{{ displayText(detail.intendedUse) }}</el-descriptions-item>
-        <el-descriptions-item label="技术要求">{{ displayText(detail.technicalRequirements) }}</el-descriptions-item>
-        <el-descriptions-item label="住所">{{ displayText(detail.residenceAddress) }}</el-descriptions-item>
-        <el-descriptions-item label="生产地址">{{ displayText(detail.productionAddress) }}</el-descriptions-item>
-      </el-descriptions>
-
-      <el-card class="detail-card" shadow="never">
-        <template #header>备注</template>
-        <div class="detail-remark">
-          {{ displayText(detail.remark) }}
-        </div>
-      </el-card>
-
-      <el-card class="detail-card" shadow="never">
-        <template #header>受托生产企业</template>
-        <div class="detail-enterprise-names">
-          {{ formatEntrustedEnterpriseNames(detail.entrustedEnterprisesJson) }}
-        </div>
-      </el-card>
-
-      <RegistrationCertificateActionPanel
-        v-if="viewMode === 'access-request' || canRequestFileDownload"
-        initial-action="access"
-        read-only
-        :certificate-id="detail.certificateId"
-        :version-id="detail.versionId"
-        :project-code-id="detail.projectCodeId"
-        :business-file-id="detail.registrationFileId"
-        :downloadable-files="downloadableFiles"
-        :initial-access-request-type="routeDownloadFileId || viewMode !== 'access-request' ? 'DOWNLOAD_FILE' : undefined"
-        :initial-download-business-file-id="routeDownloadFileId"
+      <el-alert
+        v-if="detail.status === 'OLD'"
+        title="已被替换的旧版本，已停止使用；原有效期至仅为证载日期，以下证载状态为历史记录"
+        type="info"
+        :closable="false"
+        class="mb-16px"
       />
-
       <el-alert
         v-if="attachmentActionError"
         type="error"
@@ -133,201 +67,562 @@
         :closable="false"
         :title="attachmentActionError"
       />
-
-      <el-card
-        class="detail-card"
-        data-testid="registration-certificate-renewal-history"
-        shadow="never"
+      <el-tabs
+        v-model="activeTab"
+        class="detail-tabs"
+        data-testid="registration-certificate-detail-tabs"
       >
-        <template #header>
-          <div class="detail-card__header">
-            <span>延续记录</span>
-            <el-tag type="info">{{ renewalHistory.length }} 次</el-tag>
-          </div>
-        </template>
-        <el-empty v-if="renewalHistory.length === 0" description="暂无延续记录" />
-        <div v-else class="renewal-history">
-          <section
-            v-for="item in renewalHistory"
-            :key="String(item.targetVersionId)"
-            class="renewal-history__item"
+        <el-tab-pane label="基本资料" name="basic">
+          <el-tabs
+            v-model="activeBasicTab"
+            type="card"
+            class="basic-detail-tabs"
+            data-testid="registration-certificate-basic-tabs"
           >
-            <div class="renewal-history__heading">
-              <div class="renewal-history__version">
-                <strong v-if="item.versionNo">第 {{ item.versionNo }} 版</strong>
-                <strong v-else class="renewal-history__missing">版本信息缺失</strong>
-                <span>记录时间 {{ formatRegistrationCertificateDateTime(item.occurredAt) }}</span>
-              </div>
-              <el-tag :type="getCategoryChangedTagType(item.categoryChanged)">
-                {{ formatCategoryChangedStatus(item.categoryChanged) }}
-              </el-tag>
-            </div>
-
-            <div class="renewal-history__section-label">操作记录</div>
-            <dl class="renewal-history__audit">
-              <div>
-                <dt>延续操作人</dt>
-                <dd>{{ displayOperationName(item.renewalOperatorName) }}</dd>
-              </div>
-              <div>
-                <dt>延续操作时间</dt>
-                <dd>{{ formatRegistrationCertificateDateTime(item.renewalOperatedAt, '缺少正式记录') }}</dd>
-              </div>
-              <div>
-                <dt>延续审批人</dt>
-                <dd>{{ displayOperationName(item.renewalApproverName) }}</dd>
-              </div>
-              <div>
-                <dt>延续正式建档时间（北京时间）</dt>
-                <dd>{{ formatRegistrationCertificateDateTime(item.renewalApprovedAt, '缺少正式记录') }}</dd>
-              </div>
-            </dl>
-
-            <div class="renewal-history__section-label">延续参数</div>
-            <dl class="renewal-history__parameters">
-              <div>
-                <dt>批准日期</dt>
-                <dd>{{ formatRegistrationCertificateDate(item.approvalDate) }}</dd>
-              </div>
-              <div>
-                <dt>生效日期</dt>
-                <dd>{{ formatRegistrationCertificateDate(item.effectiveDate) }}</dd>
-              </div>
-              <div>
-                <dt>有效期至</dt>
-                <dd>{{ formatRegistrationCertificateDate(item.expiryDate) }}</dd>
-              </div>
-              <div>
-                <dt>类别是否变更</dt>
-                <dd>{{ formatBooleanChoice(item.categoryChanged) }}</dd>
-              </div>
-              <template v-if="item.categoryChanged">
-                <div>
-                  <dt>变更后注册证号</dt>
-                  <dd>{{ displayText(item.certificateNo) }}</dd>
+            <el-tab-pane label="证件信息" name="certificate">
+              <el-card shadow="never" class="detail-card">
+                <template #header>证件信息</template>
+                <HistoricalApprovalDateSupplement
+                  :detail="detail"
+                  @saved="loadDetail"
+                  @preview="openAttachmentPreview"
+                />
+                <el-descriptions :column="detailDescriptionColumns" border class="mb-16px">
+                  <el-descriptions-item v-if="hasFactValue(detail.versionNo)" label="版本号"
+                    >第 {{ detail.versionNo }} 版</el-descriptions-item
+                  >
+                  <el-descriptions-item v-if="hasFactValue(detail.classification)" label="分类">{{
+                    displayText(detail.classification)
+                  }}</el-descriptions-item>
+                  <el-descriptions-item
+                    v-if="parseFacts(detail.factsJson).certificateType === 'DOMESTIC' && hasFactValue(detail.firstObtainedDate)"
+                    label="首次获证日"
+                    >{{
+                      formatRegistrationCertificateDate(detail.firstObtainedDate)
+                    }}</el-descriptions-item
+                  >
+                  <el-descriptions-item
+                    v-if="parseFacts(detail.factsJson).certificateType === 'FDA' && hasFactValue(detail.approvalDate)"
+                    label="批准日"
+                    >{{
+                      formatRegistrationCertificateDate(detail.approvalDate)
+                    }}</el-descriptions-item
+                  >
+                  <el-descriptions-item
+                    v-if="parseFacts(detail.factsJson).certificateType === 'DOMESTIC' && hasFactValue(detail.effectiveDate)"
+                    label="生效日"
+                    >{{
+                      formatRegistrationCertificateDate(detail.effectiveDate)
+                    }}</el-descriptions-item
+                  >
+                  <el-descriptions-item
+                    v-if="parseFacts(detail.factsJson).certificateType !== 'FDA' && hasFactValue(detail.expiryDate)"
+                    :label="detail.status === 'OLD' ? '原有效期至' : '有效期至'"
+                    >{{ formatRegistrationCertificateDate(detail.expiryDate) }}</el-descriptions-item
+                  >
+                  <el-descriptions-item v-if="hasFactValue(detail.projectCode)" label="项目代码">{{
+                    displayText(detail.projectCode)
+                  }}</el-descriptions-item>
+                </el-descriptions>
+                <el-form label-width="140px"
+                  ><FactsFields
+                    :model-value="parseFacts(detail.factsJson)"
+                    :visual-state="detail.visualState"
+                    :historical-record="detail.status === 'OLD'"
+                    :hidden-fields="summaryFactFields"
+                    hide-empty
+                    hide-notes
+                    readonly
+                /></el-form>
+              <ProductBindings v-if="certificateFacts?.ownProduct && !hasFactValue(certificateFacts?.projectProducts)"
+                :certificate-id="detail.certificateId"
+                :row-version="detail.rowVersion"
+                :products="parseFacts(detail.factsJson).projectProducts ?? []"
+                :editable="
+                  detail.status === 'CURRENT' && !detail.hasPendingChange && !detail.hasPendingRenewal
+                "
+                @saved="loadDetail"
+              />
+              </el-card>
+            </el-tab-pane>
+            <el-tab-pane v-if="visibleBasicTabs.includes('production')" label="产品与生产信息" name="production">
+              <el-card shadow="never" class="detail-card">
+                <template #header>产品与生产信息</template>
+                <el-descriptions :column="detailDescriptionColumns" border>
+                  <el-descriptions-item v-if="hasFactValue(detail.registrantName)" label="注册人">{{
+                    displayText(detail.registrantName)
+                  }}</el-descriptions-item>
+                  <el-descriptions-item v-if="hasFactValue(detail.selfProduction) || hasFactValue(detail.entrustedProduction)" label="生产方式">
+                    <span v-if="hasFactValue(detail.selfProduction)">自产：{{ detail.selfProduction ? '是' : '否' }}</span>
+                    <span v-if="hasFactValue(detail.entrustedProduction)" class="ml-12px">委托：{{ detail.entrustedProduction ? '是' : '否' }}</span>
+                  </el-descriptions-item>
+                  <el-descriptions-item v-if="hasFactValue(detail.modelSpecification)" label="型号规格">{{
+                    displayText(detail.modelSpecification)
+                  }}</el-descriptions-item>
+                  <el-descriptions-item v-if="hasFactValue(detail.structureComposition)" label="结构组成">{{
+                    displayText(detail.structureComposition)
+                  }}</el-descriptions-item>
+                  <el-descriptions-item v-if="hasFactValue(detail.intendedUse)" label="适用范围">{{
+                    displayText(detail.intendedUse)
+                  }}</el-descriptions-item>
+                  <el-descriptions-item v-if="hasFactValue(detail.technicalRequirements)" label="技术要求">{{
+                    displayText(detail.technicalRequirements)
+                  }}</el-descriptions-item>
+                  <el-descriptions-item v-if="hasFactValue(detail.residenceAddress)" label="住所">{{
+                    displayText(detail.residenceAddress)
+                  }}</el-descriptions-item>
+                  <el-descriptions-item v-if="hasFactValue(detail.productionAddress)" label="生产地址">{{
+                    displayText(detail.productionAddress)
+                  }}</el-descriptions-item>
+                </el-descriptions>
+              </el-card>
+            </el-tab-pane>
+            <el-tab-pane v-if="visibleBasicTabs.includes('products')" label="关联产品" name="products">
+              <ProductBindings
+                :certificate-id="detail.certificateId"
+                :row-version="detail.rowVersion"
+                :products="parseFacts(detail.factsJson).projectProducts ?? []"
+                :editable="
+                  detail.status === 'CURRENT' && !detail.hasPendingChange && !detail.hasPendingRenewal
+                "
+                @saved="loadDetail"
+              />
+            </el-tab-pane>
+            <el-tab-pane v-if="visibleBasicTabs.includes('enterprises')" label="受托生产企业" name="enterprises">
+              <el-card class="detail-card" shadow="never">
+                <template #header>受托生产企业</template>
+                <div class="detail-enterprise-names">
+                  {{ formatEntrustedEnterpriseNames(detail.entrustedEnterprisesJson) }}
                 </div>
-                <div>
-                  <dt>变更后类别</dt>
-                  <dd>{{ displayText(item.classification) }}</dd>
+              </el-card>
+            </el-tab-pane>
+            <el-tab-pane v-if="visibleBasicTabs.includes('notes')" label="补充说明" name="notes">
+              <el-card shadow="never" class="detail-card">
+                <template #header>补充说明</template>
+                <el-descriptions :column="1" border>
+                  <el-descriptions-item v-if="hasFactValue(detail.remark)" label="备注"
+                    ><div class="detail-remark">{{
+                      displayText(detail.remark)
+                    }}</div></el-descriptions-item
+                  >
+                  <el-descriptions-item v-if="hasFactValue(certificateFacts?.changeDescription)" label="变更描述"
+                    ><div class="detail-remark">{{
+                      displayText(parseFacts(detail.factsJson).changeDescription)
+                    }}</div></el-descriptions-item
+                  >
+                  <el-descriptions-item v-if="hasFactValue(certificateFacts?.otherContentDescription)" label="其他内容说明"
+                    ><div class="detail-remark">{{
+                      displayText(parseFacts(detail.factsJson).otherContentDescription)
+                    }}</div></el-descriptions-item
+                  >
+                </el-descriptions>
+              </el-card>
+            </el-tab-pane>
+            <el-tab-pane v-if="visibleBasicTabs.includes('filing')" label="建档信息" name="filing">
+              <el-card shadow="never" class="detail-card">
+                <template #header>建档信息</template>
+                <el-descriptions :column="detailDescriptionColumns" border>
+                  <el-descriptions-item v-if="hasFactValue(detail.uploadOperatorName)" label="上传人">
+                    {{ displayOperationName(detail.uploadOperatorName) }}
+                  </el-descriptions-item>
+                  <el-descriptions-item v-if="hasFactValue(detail.uploadedAt)" label="上传时间（北京时间）">
+                    {{ formatRegistrationCertificateDateTime(detail.uploadedAt, '缺少正式记录') }}
+                  </el-descriptions-item>
+                  <el-descriptions-item v-if="hasFactValue(detail.uploadApproverName)" label="上传审批人">
+                    {{ displayOperationName(detail.uploadApproverName) }}
+                  </el-descriptions-item>
+                  <el-descriptions-item v-if="hasFactValue(detail.uploadApprovedAt)" label="首次正式建档时间（北京时间）">
+                    {{
+                      formatRegistrationCertificateDateTime(detail.uploadApprovedAt, '缺少正式记录')
+                    }}
+                  </el-descriptions-item>
+                </el-descriptions>
+              </el-card>
+            </el-tab-pane>
+          </el-tabs>
+        </el-tab-pane>
+        <el-tab-pane v-if="visibleMainTabs.includes('files')" :label="`证件与附件（${attachmentCount}）`" name="files">
+          <div class="detail-tab-content">
+            <el-card v-if="attachmentCount || evidenceError" shadow="never" class="detail-card">
+              <template #header>证件与附件</template>
+              <el-descriptions v-if="detail.registrationFileId && detail.registrationFileName" :column="1" border>
+                <el-descriptions-item label="注册证文件">
+                  <div
+                    v-if="detail.registrationFileId && detail.registrationFileName"
+                    class="detail-attachment"
+                    data-testid="registration-certificate-detail-attachment"
+                  >
+                    <span class="detail-attachment__identity">
+                      <Icon icon="lucide:paperclip" :size="16" />
+                      <span class="detail-attachment__name">{{ detail.registrationFileName }}</span>
+                    </span>
+                    <span class="detail-attachment__actions">
+                      <el-button
+                        link
+                        type="primary"
+                        data-testid="registration-certificate-detail-attachment-preview"
+                        @click="
+                          openAttachmentPreview(
+                            detail.registrationFileId,
+                            detail.registrationFileName
+                          )
+                        "
+                      >
+                        <Icon icon="lucide:eye" />在线查看
+                      </el-button>
+                      <el-button
+                        v-if="canDirectDownload(detail.registrationFileId)"
+                        link
+                        type="primary"
+                        data-testid="registration-certificate-detail-attachment-download"
+                        :disabled="!!downloadingBusinessFileId"
+                        :loading="isAttachmentDownloading(detail.registrationFileId)"
+                        @click="downloadAttachment(detail.registrationFileId)"
+                      >
+                        <Icon icon="lucide:download" />下载
+                      </el-button>
+                    </span>
+                  </div>
+                  <span v-else>未提供</span>
+                </el-descriptions-item>
+              </el-descriptions>
+              <el-alert
+                v-if="evidenceError"
+                :title="evidenceError"
+                type="error"
+                :closable="false"
+                class="mt-12px"
+              />
+              <el-table v-if="otherAttachments.length" :data="otherAttachments" border class="mt-12px" empty-text="暂无其他附件">
+                <el-table-column prop="originalName" label="文件" min-width="220" />
+                <el-table-column prop="materialLabel" label="材料类型" min-width="150" />
+                <el-table-column label="操作" width="180">
+                  <template #default="{ row }">
+                    <el-button
+                      link
+                      type="primary"
+                      @click="openAttachmentPreview(row.id, row.originalName)"
+                      >在线查看</el-button
+                    >
+                    <el-button
+                      v-if="canDirectDownload(row.id)"
+                      link
+                      type="primary"
+                      :disabled="!!downloadingBusinessFileId"
+                      :loading="isAttachmentDownloading(row.id)"
+                      @click="downloadAttachment(row.id)"
+                      >下载</el-button
+                    >
+                  </template>
+                </el-table-column>
+              </el-table>
+            </el-card>
+            <SupportingDocumentPanel
+              v-if="detail.status === 'CURRENT'"
+              :certificate-id="detail.certificateId"
+              :version-id="detail.versionId"
+              :certificate-type="parseFacts(detail.factsJson).certificateType"
+              :visual-state="detail.visualState"
+              @uploaded="loadDetail"
+            />
+            <RegistrationCertificateActionPanel
+              v-if="viewMode === 'access-request' || canRequestFileDownload"
+              initial-action="access"
+              read-only
+              :certificate-id="detail.certificateId"
+              :version-id="detail.versionId"
+              :project-code-id="detail.projectCodeId"
+              :business-file-id="detail.registrationFileId"
+              :downloadable-files="downloadableFiles"
+              :initial-access-request-type="
+                routeDownloadFileId || viewMode !== 'access-request' ? 'DOWNLOAD_FILE' : undefined
+              "
+              :initial-download-business-file-id="routeDownloadFileId"
+            />
+          </div>
+        </el-tab-pane>
+        <el-tab-pane v-if="visibleMainTabs.includes('approvals')" :label="`审批记录（${approvalCount}）`" name="approvals">
+          <EvidencePanel
+            :certificate-id="detail.certificateId"
+            :version-id="detail.versionId"
+            :authorized-file-ids="downloadAuthorizedFileIds"
+            :can-download="canDownloadRegistrationFiles"
+            :downloading-file-id="downloadingBusinessFileId"
+            @files-loaded="handleEvidenceFilesLoaded"
+            @files-changed="evidenceAttachments = $event"
+            @load-error="handleEvidenceError"
+            @history-loaded="handleEvidenceHistoryLoaded"
+            @applications-loaded="approvalCount = $event"
+            @preview="openAttachmentPreview"
+            @download="downloadAttachment"
+          />
+        </el-tab-pane>
+        <el-tab-pane v-if="visibleMainTabs.includes('renewals')" :label="`延续记录（${renewalHistory.length}）`" name="renewals">
+          <el-card
+            class="detail-card"
+            data-testid="registration-certificate-renewal-history"
+            shadow="never"
+          >
+            <template #header>
+              <div class="detail-card__header">
+                <span>延续记录</span>
+                <el-tag type="info">{{ renewalHistory.length }} 次</el-tag>
+              </div>
+            </template>
+
+            <el-collapse class="renewal-history">
+              <el-collapse-item
+                v-for="item in renewalHistory"
+                :key="String(item.targetVersionId)"
+                :name="String(item.targetVersionId)"
+                class="renewal-history__item"
+              >
+                <template #title
+                  ><div class="renewal-history__heading">
+                    <div class="renewal-history__version">
+                      <strong v-if="item.versionNo">第 {{ item.versionNo }} 版</strong>
+                      <strong v-else class="renewal-history__missing">版本信息缺失</strong>
+                      <span
+                        >记录时间 {{ formatRegistrationCertificateDateTime(item.occurredAt) }}</span
+                      >
+                    </div>
+                    <el-tag :type="getCategoryChangedTagType(item.categoryChanged)">
+                      {{ formatCategoryChangedStatus(item.categoryChanged) }}
+                    </el-tag>
+                  </div></template
+                >
+
+                <div class="renewal-history__section-label">操作记录</div>
+                <dl class="renewal-history__audit">
+                  <div>
+                    <dt>延续操作人</dt>
+                    <dd>{{ displayOperationName(item.renewalOperatorName) }}</dd>
+                  </div>
+                  <div>
+                    <dt>延续操作时间</dt>
+                    <dd>{{
+                      formatRegistrationCertificateDateTime(item.renewalOperatedAt, '缺少正式记录')
+                    }}</dd>
+                  </div>
+                  <div>
+                    <dt>延续审批人</dt>
+                    <dd>{{ displayOperationName(item.renewalApproverName) }}</dd>
+                  </div>
+                  <div>
+                    <dt>延续正式建档时间（北京时间）</dt>
+                    <dd>{{
+                      formatRegistrationCertificateDateTime(item.renewalApprovedAt, '缺少正式记录')
+                    }}</dd>
+                  </div>
+                </dl>
+
+                <div class="renewal-history__section-label">延续参数</div>
+                <dl class="renewal-history__parameters">
+                  <div>
+                    <dt>批准日期</dt>
+                    <dd>{{ formatRegistrationCertificateDate(item.approvalDate) }}</dd>
+                  </div>
+                  <div>
+                    <dt>生效日期</dt>
+                    <dd>{{ formatRegistrationCertificateDate(item.effectiveDate) }}</dd>
+                  </div>
+                  <div>
+                    <dt>有效期至</dt>
+                    <dd>{{ formatRegistrationCertificateDate(item.expiryDate) }}</dd>
+                  </div>
+                  <div>
+                    <dt>类别是否变更</dt>
+                    <dd>{{ formatBooleanChoice(item.categoryChanged) }}</dd>
+                  </div>
+                  <template v-if="item.categoryChanged">
+                    <div>
+                      <dt>变更后注册证号</dt>
+                      <dd>{{ displayText(item.certificateNo) }}</dd>
+                    </div>
+                    <div>
+                      <dt>变更后类别</dt>
+                      <dd>{{ displayText(item.classification) }}</dd>
+                    </div>
+                  </template>
+                </dl>
+
+                <div class="renewal-history__file">
+                  <Icon icon="lucide:file-text" />
+                  <span class="renewal-history__file-label">延续注册证文件</span>
+                  <span v-if="item.originalFileName" class="renewal-history__file-name">
+                    {{ item.originalFileName }}
+                  </span>
+                  <el-tag v-if="item.fileStatus === 'BOUND'" type="success">已归档</el-tag>
+                  <el-tag v-else-if="item.fileStatus === 'VOIDED'" type="info">已作废</el-tag>
+                  <el-tag v-else type="danger">缺少正式文件</el-tag>
+                  <span
+                    v-if="
+                      item.fileStatus === 'BOUND' && item.businessFileId && item.originalFileName
+                    "
+                    class="renewal-history__file-actions"
+                  >
+                    <el-button
+                      link
+                      type="primary"
+                      data-testid="registration-certificate-renewal-attachment-preview"
+                      @click="openAttachmentPreview(item.businessFileId, item.originalFileName)"
+                    >
+                      <Icon icon="lucide:eye" />在线查看
+                    </el-button>
+                    <el-button
+                      v-if="canDirectDownload(item.businessFileId)"
+                      link
+                      type="primary"
+                      data-testid="registration-certificate-renewal-attachment-download"
+                      :disabled="!!downloadingBusinessFileId"
+                      :loading="isAttachmentDownloading(item.businessFileId)"
+                      @click="downloadAttachment(item.businessFileId)"
+                    >
+                      <Icon icon="lucide:download" />下载
+                    </el-button>
+                  </span>
+                </div>
+              </el-collapse-item>
+            </el-collapse>
+          </el-card>
+        </el-tab-pane>
+        <el-tab-pane v-if="visibleMainTabs.includes('changes')" :label="`变更记录（${changeHistory.length}）`" name="changes">
+          <div class="detail-tab-content">
+            <el-card
+              class="detail-card"
+              v-if="changeHistory.length" data-testid="registration-certificate-change-history"
+              shadow="never"
+            >
+              <template #header>
+                <div class="detail-card__header">
+                  <span>变更履历</span>
+                  <el-tag type="info">{{ changeHistory.length }} 条</el-tag>
                 </div>
               </template>
-            </dl>
 
-            <div class="renewal-history__file">
-              <Icon icon="lucide:file-text" />
-              <span class="renewal-history__file-label">延续注册证文件</span>
-              <span v-if="item.originalFileName" class="renewal-history__file-name">
-                {{ item.originalFileName }}
-              </span>
-              <el-tag v-if="item.fileStatus === 'BOUND'" type="success">已归档</el-tag>
-              <el-tag v-else-if="item.fileStatus === 'VOIDED'" type="info">已作废</el-tag>
-              <el-tag v-else type="danger">缺少正式文件</el-tag>
-              <span
-                v-if="item.fileStatus === 'BOUND' && item.businessFileId && item.originalFileName"
-                class="renewal-history__file-actions"
-              >
-                <el-button
-                  link
-                  type="primary"
-                  data-testid="registration-certificate-renewal-attachment-preview"
-                  @click="openAttachmentPreview(item.businessFileId, item.originalFileName)"
+              <el-collapse class="change-history">
+                <el-collapse-item
+                  v-for="item in changeHistory"
+                  :key="item.key"
+                  :name="item.key"
+                  class="change-history__item"
                 >
-                  <Icon icon="lucide:eye" />在线查看
-                </el-button>
-                <el-button
-                  v-if="canDirectDownload(item.businessFileId)"
-                  link
-                  type="primary"
-                  data-testid="registration-certificate-renewal-attachment-download"
-                  :disabled="!!downloadingBusinessFileId"
-                  :loading="isAttachmentDownloading(item.businessFileId)"
-                  @click="downloadAttachment(item.businessFileId)"
-                >
-                  <Icon icon="lucide:download" />下载
-                </el-button>
-              </span>
-            </div>
-          </section>
-        </div>
-      </el-card>
-
-      <ChangeConfirmationsPanel :certificate-id="detail.certificateId" />
-      <el-card class="detail-card" data-testid="registration-certificate-change-history" shadow="never">
-        <template #header>
-          <div class="detail-card__header">
-            <span>变更履历</span>
-            <el-tag type="info">{{ changeHistory.length }} 条</el-tag>
+                  <template #title
+                    ><div class="change-history__heading">
+                      <div>
+                        <strong>{{ formatChangeStatus(item.changeStatus, item.eventType) }}</strong>
+                        <span class="change-history__muted">
+                          提交时间（北京时间）：{{
+                            formatRegistrationCertificateDateTime(
+                              item.submittedAt || item.occurredAt
+                            )
+                          }}
+                        </span>
+                      </div>
+                      <el-tag :type="getChangeStatusTagType(item.changeStatus, item.eventType)">
+                        {{ formatChangeStatus(item.changeStatus, item.eventType) }}
+                      </el-tag>
+                    </div></template
+                  >
+                  <dl class="change-history__facts">
+                    <div
+                      ><dt>批件批准日期</dt
+                      ><dd>{{ formatRegistrationCertificateDate(item.approvalDate) }}</dd></div
+                    >
+                    <div
+                      ><dt>填写人</dt><dd>{{ displayOperationName(item.submittedByName) }}</dd></div
+                    >
+                    <div
+                      ><dt>填写时间（北京时间）</dt
+                      ><dd>{{
+                        formatRegistrationCertificateDateTime(item.submittedAt || item.occurredAt)
+                      }}</dd></div
+                    >
+                    <div
+                      ><dt>审批人</dt><dd>{{ displayOperationName(item.reviewedByName) }}</dd></div
+                    >
+                    <div
+                      ><dt>业务审批处理时间（北京时间）</dt
+                      ><dd>{{ formatRegistrationCertificateDateTime(item.reviewedAt) }}</dd></div
+                    >
+                    <div
+                      ><dt>审批结果</dt
+                      ><dd>{{ formatChangeStatus(item.changeStatus, item.eventType) }}</dd></div
+                    >
+                  </dl>
+                  <div class="change-history__section-label">变更内容</div>
+                  <div class="change-history__items">
+                    <div
+                      v-for="changeItem in item.items"
+                      :key="changeItem.itemType"
+                      class="change-history__value"
+                    >
+                      <strong>{{
+                        formatRegistrationCertificateChangeType(changeItem.itemType)
+                      }}</strong>
+                      <div class="change-history__snapshot">
+                        <strong>变更前</strong>
+                        <div>{{
+                          formatRegistrationCertificateChangeValue(
+                            changeItem.itemType,
+                            changeItem.beforeValueJson
+                          )
+                        }}</div>
+                      </div>
+                      <div class="change-history__snapshot">
+                        <strong>变更后</strong>
+                        <div>{{
+                          formatRegistrationCertificateChangeValue(
+                            changeItem.itemType,
+                            changeItem.afterValueJson
+                          )
+                        }}</div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="change-history__file">
+                    <Icon icon="lucide:file-text" />
+                    <span>变更批件文件</span>
+                    <span class="change-history__file-name">{{
+                      displayText(item.originalFileName)
+                    }}</span>
+                    <span
+                      v-if="
+                        item.fileStatus === 'BOUND' &&
+                        item.changeStatus === 'APPLIED' &&
+                        item.businessFileId &&
+                        item.originalFileName
+                      "
+                      class="change-history__file-actions"
+                    >
+                      <el-button
+                        link
+                        type="primary"
+                        data-testid="registration-certificate-change-attachment-preview"
+                        @click="openAttachmentPreview(item.businessFileId, item.originalFileName)"
+                      >
+                        <Icon icon="lucide:eye" />在线查看
+                      </el-button>
+                      <el-button
+                        v-if="canDirectDownload(item.businessFileId)"
+                        link
+                        type="primary"
+                        data-testid="registration-certificate-change-attachment-download"
+                        :disabled="!!downloadingBusinessFileId"
+                        :loading="isAttachmentDownloading(item.businessFileId)"
+                        @click="downloadAttachment(item.businessFileId)"
+                      >
+                        <Icon icon="lucide:download" />下载
+                      </el-button>
+                    </span>
+                  </div>
+                </el-collapse-item>
+              </el-collapse>
+            </el-card>
+            <ChangeConfirmationsPanel :certificate-id="detail.certificateId" @state-changed="confirmationState = $event" />
           </div>
-        </template>
-        <el-empty v-if="changeHistory.length === 0" description="暂无变更履历" />
-        <div v-else class="change-history">
-          <section v-for="item in changeHistory" :key="item.key" class="change-history__item">
-            <div class="change-history__heading">
-              <div>
-                <strong>{{ formatChangeStatus(item.changeStatus, item.eventType) }}</strong>
-                <span class="change-history__muted">
-                  提交时间（北京时间）：{{ formatRegistrationCertificateDateTime(item.submittedAt || item.occurredAt) }}
-                </span>
-              </div>
-              <el-tag :type="getChangeStatusTagType(item.changeStatus, item.eventType)">
-                {{ formatChangeStatus(item.changeStatus, item.eventType) }}
-              </el-tag>
-            </div>
-            <dl class="change-history__facts">
-              <div><dt>批件批准日期</dt><dd>{{ formatRegistrationCertificateDate(item.approvalDate) }}</dd></div>
-              <div><dt>填写人</dt><dd>{{ displayOperationName(item.submittedByName) }}</dd></div>
-              <div><dt>填写时间（北京时间）</dt><dd>{{ formatRegistrationCertificateDateTime(item.submittedAt || item.occurredAt) }}</dd></div>
-              <div><dt>审批人</dt><dd>{{ displayOperationName(item.reviewedByName) }}</dd></div>
-              <div><dt>业务审批处理时间（北京时间）</dt><dd>{{ formatRegistrationCertificateDateTime(item.reviewedAt) }}</dd></div>
-              <div><dt>审批结果</dt><dd>{{ formatChangeStatus(item.changeStatus, item.eventType) }}</dd></div>
-            </dl>
-            <div class="change-history__section-label">变更内容</div>
-            <div class="change-history__items">
-              <div v-for="changeItem in item.items" :key="changeItem.itemType" class="change-history__value">
-                <strong>{{ formatRegistrationCertificateChangeType(changeItem.itemType) }}</strong>
-                <div class="change-history__snapshot">
-                  <strong>变更前</strong>
-                  <div>{{ formatRegistrationCertificateChangeValue(changeItem.itemType, changeItem.beforeValueJson) }}</div>
-                </div>
-                <div class="change-history__snapshot">
-                  <strong>变更后</strong>
-                  <div>{{ formatRegistrationCertificateChangeValue(changeItem.itemType, changeItem.afterValueJson) }}</div>
-                </div>
-              </div>
-            </div>
-            <div class="change-history__file">
-              <Icon icon="lucide:file-text" />
-              <span>变更批件文件</span>
-              <span class="change-history__file-name">{{ displayText(item.originalFileName) }}</span>
-              <span
-                v-if="item.fileStatus === 'BOUND' && item.changeStatus === 'APPLIED' && item.businessFileId && item.originalFileName"
-                class="change-history__file-actions"
-              >
-                <el-button
-                  link
-                  type="primary"
-                  data-testid="registration-certificate-change-attachment-preview"
-                  @click="openAttachmentPreview(item.businessFileId, item.originalFileName)"
-                >
-                  <Icon icon="lucide:eye" />在线查看
-                </el-button>
-                <el-button
-                  v-if="canDirectDownload(item.businessFileId)"
-                  link
-                  type="primary"
-                  data-testid="registration-certificate-change-attachment-download"
-                  :disabled="!!downloadingBusinessFileId"
-                  :loading="isAttachmentDownloading(item.businessFileId)"
-                  @click="downloadAttachment(item.businessFileId)"
-                >
-                  <Icon icon="lucide:download" />下载
-                </el-button>
-              </span>
-            </div>
-          </section>
-        </div>
-      </el-card>
-
+        </el-tab-pane>
+      </el-tabs>
     </div>
 
     <Dialog
@@ -352,7 +647,7 @@ import ProductBindings from '../components/ProductBindings.vue'
 import FactsFields from '../shared/FactsFields.vue'
 import EvidencePanel from '../history/EvidencePanel.vue'
 import SupportingDocumentPanel from '../supporting-document/SupportingDocumentPanel.vue'
-import { parseFacts } from '../shared/facts'
+import { parseFacts, hasFactValue } from '../shared/facts'
 import { formatRegistrationCertificateChangeType, formatRegistrationCertificateChangeValue } from '../shared/changeDisplay'
 import ChangeConfirmationsPanel from '../components/ChangeConfirmationsPanel.vue'
 import RequestDetailPanel from '../approval/RequestDetailPanel.vue'
@@ -442,6 +737,95 @@ const selectedPreviewTitle = ref('')
 const downloadingBusinessFileId = ref('')
 const downloadAuthorizedFileIds = ref<Set<string>>(new Set())
 const evidenceFileIds = ref<Array<number | string>>([])
+const summaryFactFields = computed(() => {
+  if (!detail.value) return []
+  const type = parseFacts(detail.value.factsJson).certificateType
+  return [
+    'classification',
+    'expiryDate',
+    ...(type === 'DOMESTIC'
+      ? ['firstObtainedDate', 'effectiveDate']
+      : type === 'FDA'
+        ? ['approvalDate']
+        : [])
+  ]
+})
+type EvidenceAttachment = {
+  id: number | string
+  originalName: string
+  fileKind: string
+  materialLabel: string
+}
+const activeTab = ref('basic')
+const activeBasicTab = ref('certificate')
+const approvalCount = ref(0)
+const evidenceAttachments = ref<EvidenceAttachment[]>([])
+const evidenceError = ref('')
+const evidenceLoaded = ref(false)
+const snapshotCount = ref(0)
+const confirmationState = ref({ loading: true, count: 0, error: '' })
+const certificateFacts = computed(() => detail.value ? parseFacts(detail.value.factsJson) : undefined)
+const visibleBasicTabs = computed(() => {
+  if (!detail.value || !certificateFacts.value) return ['certificate']
+  const data = detail.value
+  const facts = certificateFacts.value
+  const tabs = ['certificate']
+  if (['registrantName','selfProduction','entrustedProduction','modelSpecification','structureComposition','intendedUse','technicalRequirements','residenceAddress','productionAddress'].some(key => hasFactValue(data[key]))) tabs.push('production')
+  if (facts.ownProduct && hasFactValue(facts.projectProducts)) tabs.push('products')
+  if (hasFactValue(formatEntrustedEnterpriseNames(data.entrustedEnterprisesJson, ''))) tabs.push('enterprises')
+  if ([data.remark, facts.changeDescription, facts.otherContentDescription].some(hasFactValue)) tabs.push('notes')
+  if ([data.uploadOperatorName, data.uploadedAt, data.uploadApproverName, data.uploadApprovedAt].some(hasFactValue)) tabs.push('filing')
+  return tabs
+})
+const handleEvidenceError = (error: string) => {
+  evidenceError.value = error
+  if (error) evidenceLoaded.value = true
+}
+const handleEvidenceHistoryLoaded = (count: number) => {
+  snapshotCount.value = count
+  evidenceLoaded.value = true
+}
+
+const otherAttachments = computed(() => {
+  const files = [...evidenceAttachments.value]
+  history.value.forEach((item) => {
+    if (!item.businessFileId || !item.originalFileName || item.fileStatus !== 'BOUND') return
+    if (
+      item.fileKind !== 'REGISTRATION_CERTIFICATE' &&
+      !(item.fileKind === 'CHANGE_APPROVAL' && item.changeStatus === 'APPLIED')
+    )
+      return
+    files.push({
+      id: item.businessFileId,
+      originalName: item.originalFileName,
+      fileKind: item.fileKind,
+      materialLabel:
+        item.fileKind === 'CHANGE_APPROVAL'
+          ? '变更批件'
+          : `延续注册证文件${item.versionNo ? '（第 ' + item.versionNo + ' 版）' : ''}`
+    })
+  })
+  const seen = new Set<string>(
+    detail.value?.registrationFileId ? [String(detail.value.registrationFileId)] : []
+  )
+  return files.filter((file) => {
+    if (seen.has(String(file.id))) return false
+    seen.add(String(file.id))
+    return true
+  })
+})
+const attachmentCount = computed(
+  () => otherAttachments.value.length + (detail.value?.registrationFileId ? 1 : 0)
+)
+watch(
+  [routeCertificateId, accessRequestId, detailVersionId, viewMode, routeDownloadFileId],
+  () => {
+    activeBasicTab.value = 'certificate'
+    activeTab.value =
+      viewMode.value === 'access-request' || routeDownloadFileId.value ? 'files' : 'basic'
+  },
+  { immediate: true }
+)
 const handleEvidenceFilesLoaded = async (ids: Array<number | string>) => {
   evidenceFileIds.value = ids
   try {
@@ -483,6 +867,21 @@ const changeHistory = computed(() => {
     })
   return Array.from(grouped.values()).reverse()
 })
+
+const visibleMainTabs = computed(() => {
+  const tabs = ['basic']
+  const canUpload = detail.value?.status === 'CURRENT' && certificateFacts.value && ['DOMESTIC', 'CE'].includes(certificateFacts.value.certificateType) && checkPermi(['dcc:registration-certificate:renewal:upload'])
+  if (attachmentCount.value || !evidenceLoaded.value || evidenceError.value || canUpload || viewMode.value === 'access-request') tabs.push('files')
+  if (!evidenceLoaded.value || evidenceError.value || approvalCount.value || snapshotCount.value) tabs.push('approvals')
+  if (renewalHistory.value.length) tabs.push('renewals')
+  if (changeHistory.value.length || confirmationState.value.loading || confirmationState.value.error || confirmationState.value.count) tabs.push('changes')
+  return tabs
+})
+watch([visibleMainTabs, visibleBasicTabs, loading], ([mainTabs, basicTabs]) => {
+  if (!detail.value || loading.value) return
+  if (!mainTabs.includes(activeTab.value)) activeTab.value = 'basic'
+  if (!basicTabs.includes(activeBasicTab.value)) activeBasicTab.value = 'certificate'
+}, { flush: 'post' })
 
 const formatBooleanChoice = (value?: boolean) => {
   if (value === true) return '是'
@@ -644,6 +1043,9 @@ const downloadableFiles = computed<DownloadableFileOption[]>(() => {
       })
     }
   })
+  evidenceAttachments.value.forEach(file => {
+    files.push({ businessFileId: file.id, fileKind: file.fileKind, label: file.materialLabel + '：' + file.originalName })
+  })
   const seen = new Set<string>()
   return files.filter((file) => {
     const key = String(file.businessFileId)
@@ -694,6 +1096,12 @@ const loadDetail = async () => {
   detail.value = undefined
   history.value = []
   evidenceFileIds.value = []
+  evidenceAttachments.value = []
+  evidenceError.value = ''
+  approvalCount.value = 0
+  snapshotCount.value = 0
+  evidenceLoaded.value = false
+  confirmationState.value = { loading: true, count: 0, error: '' }
   loadError.value = ''
   loading.value = false
   previewDialogVisible.value = false
@@ -747,6 +1155,44 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.detail-tabs {
+  min-width: 0;
+}
+.detail-tab-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.detail-tabs :deep(.el-tabs__item) {
+  min-height: 44px;
+  padding: 0 16px;
+}
+.basic-detail-tabs :deep(.el-tabs__item) {
+  height: 38px;
+  min-height: 38px;
+  font-size: 13px;
+}
+.detail-tabs :deep(.el-collapse-item__title) {
+  height: auto;
+  min-height: 52px;
+  padding: 10px 0;
+  line-height: 22px;
+}
+.detail-tabs :deep(.el-collapse-item__header) {
+  height: auto;
+  min-height: 52px;
+}
+.detail-tabs :deep(.el-collapse-item__content) {
+  padding-bottom: 12px;
+}
+.renewal-history__heading,
+.change-history__heading {
+  width: 100%;
+  padding-right: 12px;
+  text-align: left;
+}
+
+
 .registration-detail-page {
   --el-color-primary: #008f86;
   --el-color-primary-light-3: #4db1aa;

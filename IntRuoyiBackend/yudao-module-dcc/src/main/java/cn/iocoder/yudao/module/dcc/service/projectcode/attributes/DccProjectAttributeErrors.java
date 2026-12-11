@@ -22,5 +22,7 @@ public final class DccProjectAttributeErrors {
     public static final ErrorCode WRITE_INCOMPLETE = new ErrorCode(1_080_090_014, "项目配置写入不完整：{}，请重试");
     public static final ErrorCode CONFIGURATION_CHANGED = new ErrorCode(1_080_090_020, "项目默认属性或负责人配置已变化，请重新打开并核对后保存");
     public static final ErrorCode CHANGE_REASON_INVALID = new ErrorCode(1_080_090_021, "请填写500字以内的配置修改或删除原因");
+    public static final ErrorCode FOLDER_NAME_CONFLICT = new ErrorCode(1_080_090_022, "项目根目录已存在同名文件夹：{}，本次模板未应用，请先调整项目文件夹名称");
+    public static final ErrorCode FOLDER_SOURCE_CONFLICT = new ErrorCode(1_080_090_023, "当前项目已存在该模板的目录来源（含已删除目录），本次未应用；请编辑现有文件夹或选择其他模板");
     public static ServiceException fail(ErrorCode code) { return exception(code); }
 }

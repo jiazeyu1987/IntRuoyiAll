@@ -79,8 +79,9 @@ def test_local_restart_script_is_component_scoped_and_fail_fast():
     assert "Invoke-WebRequest -UseBasicParsing -Uri $WebsiteCurrentUrl" in script
     assert "did not become ready within" in script
     assert "`$env:WEBSITE_RUNTIME_MODE = 'preview'" in script
-    assert "`$env:DCC_SIGNATURE_EVIDENCE_HMAC_SECRET = '$DccSignatureEvidenceHmacSecret'" in script
-    assert "`$env:DCC_SIGNATURE_EVIDENCE_KEY_VERSION = '$DccSignatureEvidenceKeyVersion'" in script
+    assert "Get-DccSignatureEvidenceRuntimeConfig -RepoRoot '$InitialRepoRoot' -AllowLocalConfig" in script
+    assert "DCC_SIGNATURE_EVIDENCE_HMAC_SECRET = '$DccSignatureEvidenceHmacSecret'" not in script
+    assert "DCC_SIGNATURE_EVIDENCE_KEY_VERSION = '$DccSignatureEvidenceKeyVersion'" not in script
 
 
 def test_local_restart_no_longer_requires_approval_matrix_signing_secret():
@@ -135,7 +136,7 @@ def test_local_restart_backend_uses_java_argument_array_instead_of_powershell_li
     assert "--spring.datasource.dynamic.datasource.master.url=jdbc:mysql://${LocalDockerRuntimeHost}:23306/ruoyi-vue-pro?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&nullCatalogMeansCurrent=true" in script
 
 
-def test_local_restart_backend_passes_required_dcc_configuration_as_explicit_java_arguments():
+def test_local_restart_backend_loads_signature_evidence_config_from_shared_runtime_source():
     script = read_script("restart-int-ruoyi-local.ps1")
     backend_block = script[script.index("function Start-Backend"):script.index("function Start-Website")]
     args_start = backend_block.index("`$backendArgs = @(")
@@ -144,8 +145,6 @@ def test_local_restart_backend_passes_required_dcc_configuration_as_explicit_jav
     configuration = (
         ("yudao.dcc.preview.onlyoffice.base-url", "DCC_ONLYOFFICE_BASE_URL", "OnlyOfficeBaseUrl"),
         ("yudao.dcc.preview.onlyoffice.public-file-base-url", "DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL", "OnlyOfficePublicFileBaseUrl"),
-        ("dcc.signature.evidence.hmac-secret", "DCC_SIGNATURE_EVIDENCE_HMAC_SECRET", "DccSignatureEvidenceHmacSecret"),
-        ("dcc.signature.evidence.key-version", "DCC_SIGNATURE_EVIDENCE_KEY_VERSION", "DccSignatureEvidenceKeyVersion"),
     )
     for property_name, environment_name, source_name in configuration:
         # Preserve the child environment reference through the outer here-string.
@@ -154,6 +153,11 @@ def test_local_restart_backend_passes_required_dcc_configuration_as_explicit_jav
         assert backend_args.count(expected_argument) == 1, f"Missing explicit child Java argument: {property_name}"
         assignment = f"`$env:{environment_name} = '${source_name}'"
         assert assignment in backend_block[:args_start], f"Missing existing child configuration mapping: {environment_name}"
+
+    assert "Get-DccSignatureEvidenceRuntimeConfig -RepoRoot '$InitialRepoRoot' -AllowLocalConfig" in backend_block
+    assert "--dcc.signature.evidence.hmac-secret" not in backend_args
+    assert "--dcc.signature.evidence.key-version" not in backend_args
+    assert "Get-DccSignatureEvidenceRuntimeConfig -RepoRoot $InitialRepoRoot -AllowLocalConfig" in script
 
 
 def test_local_restart_backend_does_not_pass_dcc_download_encryption_to_java():

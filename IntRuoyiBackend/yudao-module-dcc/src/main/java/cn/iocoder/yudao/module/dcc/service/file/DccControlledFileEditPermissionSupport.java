@@ -21,9 +21,9 @@ public class DccControlledFileEditPermissionSupport {
     }
 
     public void assertUploadProjectCategory(Long actorId, Long projectCodeId, Long categoryId, Long typeId) {
-        if (permissions.hasEditableProjectCategory(actorId, projectCodeId, categoryId)) return;
+        if (permissions.hasUploadProjectCategory(actorId, projectCodeId, categoryId)) return;
         if (!permissions.isLibrary(projectCodeId)
-                && !permissions.hasCategoryPermission(categoryId, actorId, DccFileCategoryPermissionActionEnum.EDIT)) {
+                && !permissions.hasCategoryPermission(categoryId, actorId, DccFileCategoryPermissionActionEnum.UPLOAD)) {
             var path = taxonomy.validateCategoryMapping(typeId, categoryId, true);
             String name = java.util.stream.Stream.of(path.level1(), path.level2(), path.level3(), path.level4(), path.level5())
                     .filter(value -> value != null && !value.isBlank()).reduce((previous, current) -> current).orElseThrow();

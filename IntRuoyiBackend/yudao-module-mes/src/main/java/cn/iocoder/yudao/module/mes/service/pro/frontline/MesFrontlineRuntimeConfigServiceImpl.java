@@ -43,6 +43,8 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FRONTLINE
 @Service
 public class MesFrontlineRuntimeConfigServiceImpl implements MesFrontlineRuntimeConfigService {
     @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mes.service.pro.lossreason.MesProLossReasonBindingService directLossReasons;
+    @jakarta.annotation.Resource
     private MesProRouteDeviceIdentitySnapshotService deviceIdentitySnapshots;
 
     private static final String DEVICE_STATUS_ENABLED = "ENABLED";
@@ -116,6 +118,11 @@ public class MesFrontlineRuntimeConfigServiceImpl implements MesFrontlineRuntime
                 parameterSnapshot);
         List<MesFrontlineDefectReasonOption> defectReasons = new ArrayList<>(activeOrderId == null
                 ? toDefectReasonOptions(process, leaderUserIds) : parameterSnapshot.lossReasons());
+        // Live loss-only additions are included in this session's immutable submit evidence.
+        var existingReasonIds = defectReasons.stream().map(MesFrontlineDefectReasonOption::reasonId)
+                .collect(Collectors.toSet());
+        directLossReasons.available(process.routeId(), process.routeProcessId(), process.processId()).stream()
+                .filter(reason -> existingReasonIds.add(reason.reasonId())).forEach(defectReasons::add);
         defectReasons.add(MesFrontlineDefectReasonOption.OTHER_LOSS);
         List<MesFrontlineProcessMaterial> frozenMaterials = activeOrderId == null ? List.of()
                 : processMaterialService.listFrozenMaterials(activeOrderId, process.routeId(),

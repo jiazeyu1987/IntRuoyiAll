@@ -135,6 +135,9 @@
       >
         <section class="frontline-pqc-piece-dialog">
           <h3>{{ activePqcInspectionItem.label }}（{{ activePqcItemQuantity }}件）</h3>
+          <p v-if="!pqcSelectedTaskReadonly && activePqcInspectionItem.type === 'choice'" role="note">
+            未填写的项目默认显示合格，请逐件核对。点击“完成填写（待提交）”仅保留本次填写，正式提交后才形成检验记录。
+          </p>
           <FrontlinePqcNumericEntry
             v-if="activePqcInspectionItem.type === 'number' && !pqcSelectedTaskReadonly"
             v-model="pqcPieceDraftValues"
@@ -230,9 +233,10 @@
                 批量 {{ activePqcFactsItem.samplingEvidence.totalQuantity }}；
                 检验水平 {{ activePqcFactsItem.samplingEvidence.inspectionLevel }}；
                 字码 {{ activePqcFactsItem.samplingEvidence.sampleCode ?? '不适用（1件全检）' }}；
-                本轮应检 {{ activePqcFactsItem.samplingEvidence.inspectionQuantity }} 件
+                <strong>本轮应检 {{ activePqcFactsItem.samplingEvidence.inspectionQuantity }} 件</strong>
                 {{ activePqcFactsItem.samplingEvidence.fullInspection ? '（全检）' : '' }}
               </p>
+              <p v-if="activePqcFactsItem.samplingEvidence">规程抽样方案为原始说明；本轮应检数来自当前任务的抽样计算，请按本轮应检数核对。首检、巡检标签中的进度分母不是抽样件数。</p>
             </article>
             <article class="frontline-pqc-fact-dialog__detail is-equipment" data-pqc-method-equipment-text>
               <span>检验器具及设备</span>
@@ -640,7 +644,7 @@
         <section class="frontline-pqc-signature-dialog">
           <h3>电子签名</h3>
           <p>确认后将生成本次PQC正式提交签名。</p>
-          <p data-pqc-signature-method>当前签名方式：{{ pqcSignatureCredentialType === 'PIN' ? '六位 PIN 码' : '登录密码' }}。可在个人中心的电子签名设置中修改。</p>
+          <p data-pqc-signature-method>当前签名方式：{{ pqcSignatureCredentialType === 'PIN' ? '六位 PIN 码' : '登录密码' }}。</p>
           <label for="frontlinePqcSignaturePassword">签名凭据</label>
           <SignatureCredentialInput
             id="frontlinePqcSignaturePassword"
@@ -777,12 +781,6 @@
             <div class="top-value">{{ selectedEmployeeLabel }}</div>
           </button>
           <div class="frontline-return-actions frontline-production-top-actions">
-            <EmployeeSignaturePasswordDialog
-              v-if="deviceState.selectedEmployee && !deviceState.selectedEmployee.systemUserId"
-              :scope="employeeSignaturePasswordScope"
-              :employee-name="selectedEmployeeLabel"
-              :disabled="isProductionSelectionSwitchLocked"
-            />
             <button
               class="frontline-home-button home-btn frontline-production-fullscreen-toggle"
               type="button"
@@ -1735,7 +1733,6 @@ import { cloneDeep } from 'lodash-es'
 const approvalInvalidation = useApprovalCenterInvalidationStore()
 import FrontlineReturnCorrectionPanel from './FrontlineReturnCorrectionPanel.vue'
 import { submitReturnedPqcInspection } from '@/api/mes/pro/feedback/pqcReturnedSubmission'
-import EmployeeSignaturePasswordDialog from './EmployeeSignaturePasswordDialog.vue'
 import { getSignatureSettings, type SignatureCredentialType } from '@/api/system/user/profile'
 import { getPqcProcessFillStatus, getPqcProcessProgress } from './frontlinePqcProgress'
 import { getProductionQuantityStatus, type ProductionQuantityStatus } from './frontlineProductionProgress'

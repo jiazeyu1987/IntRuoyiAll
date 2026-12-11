@@ -1,7 +1,7 @@
 <template>
-  <el-card shadow="never" class="mb-16px">
+  <el-card v-if="products.length || (editable && canMaintainProducts)" shadow="never" class="mb-16px">
     <template #header><div class="binding-header"><span>关联产品</span><el-button v-if="editable && canMaintainProducts" type="primary" plain @click="open">追加产品</el-button></div></template>
-    <el-table :data="products" empty-text="未关联系统产品">
+    <el-table v-if="products.length" :data="products" empty-text="未关联系统产品">
       <el-table-column prop="productCode" label="DCC产品编码"/>
       <el-table-column prop="productName" label="产品名称"/>
     </el-table>

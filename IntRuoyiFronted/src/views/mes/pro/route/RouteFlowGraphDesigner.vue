@@ -313,6 +313,7 @@
             </template>
             <template v-else>
               <el-button
+                v-if="testModeEnabled"
                 data-flow-action="check-full-flow-readiness"
                 type="primary"
                 plain
@@ -321,7 +322,7 @@
                 @click="handleCheckFullFlowReadiness"
               >
                 <Icon icon="ep:circle-check" class="mr-5px" />
-                检测
+                测试订单条件检测
               </el-button>
             </template>
           </div>
@@ -2114,8 +2115,9 @@
       </template>
     </el-dialog>
     <el-dialog
+      v-if="testModeEnabled"
       v-model="fullFlowReadinessVisible"
-      title="重置至上市放行条件检测"
+      title="测试订单条件检测（重置至上市放行）"
       width="min(1100px, 94vw)"
       :z-index="2300"
       append-to-body
@@ -2234,6 +2236,7 @@ import { MesAutoCodeRuleCode } from '@/views/mes/utils/constants'
 import { useCache } from '@/hooks/web/useCache'
 import { useUserTableColumns } from '@/hooks/web/useUserTableColumns'
 import { useUserStoreWithOut } from '@/store/modules/user'
+import { useTestMode } from '@/store/modules/testMode'
 import {
   getUserTableColumnConfig,
   saveUserTableColumnConfig,
@@ -8116,6 +8119,7 @@ const persistRouteProcessDraftChanges = async () => {
 }
 
 const fullFlowReadinessVisible = ref(false)
+const testModeEnabled = useTestMode()
 const fullFlowReadinessLoading = ref(false)
 const fullFlowReadinessError = ref('')
 const fullFlowReadinessResult = ref<RouteFullFlowReadinessVO>()
@@ -8130,6 +8134,9 @@ const handleCheckFullFlowReadiness = async () => {
   fullFlowReadinessError.value = ''
   fullFlowReadinessLoading.value = true
   try {
+    if (!testModeEnabled.value) {
+      throw new Error('测试模式未开启，不能进行测试订单条件检测。')
+    }
     if (hasWorkspaceDraftChanges()) {
       throw new Error('当前有未保存的修改，请先保存后重新检测。')
     }

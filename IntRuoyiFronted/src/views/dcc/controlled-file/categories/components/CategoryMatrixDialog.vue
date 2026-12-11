@@ -1,6 +1,14 @@
 <template>
   <Dialog v-model="dialogVisible" :title="dialogTitle" width="1080px">
     <div v-loading="loading" class="review-matrix-dialog">
+      <el-alert
+        class="mb-16px"
+        :title="draftMode
+          ? '请至少配置 1 条启用的审核规则（正式部门）和 1 条启用的批准规则。当前为矩阵草稿，保存文件分类时才会由后端校验并解析实际人员；自动解析人员仅按标签初步匹配部门。'
+          : '审阅矩阵只维护会签与批准规则；上传/升版由路线接入培训、分发和文控审核，作废不包含培训或分发。点击自动解析人员后将按标签初步匹配部门并刷新预览。'"
+        type="info"
+        :closable="false"
+      />
 
       <div class="review-matrix-dialog__header">
         <div>
@@ -220,7 +228,7 @@
       <el-table
         :data="previewData?.stages || []"
         :loading="previewLoading"
-        empty-text="当前尚未生成可用预览"
+        :empty-text="draftMode ? '矩阵草稿尚未校验，保存文件分类时由后端校验并解析实际人员' : '当前尚未生成可用预览'"
         data-testid="dcc-matrix-effective-preview"
       >
         <el-table-column label="阶段" width="90" prop="stageNo" align="center" />
@@ -289,7 +297,7 @@
         </div>
         <el-empty
           v-else-if="!previewUnresolvedRules.length"
-          description="尚未生成有效权限预览"
+          :description="draftMode ? '尚未解析实际人员，请保存文件分类完成后端校验' : '尚未生成有效权限预览'"
           :image-size="52"
         />
       </div>

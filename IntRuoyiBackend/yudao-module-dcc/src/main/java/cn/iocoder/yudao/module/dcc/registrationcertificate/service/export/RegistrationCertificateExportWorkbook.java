@@ -76,6 +76,24 @@ public class RegistrationCertificateExportWorkbook {
     }
 
     private Object fdaDate(DccRegistrationCertificateFacts f, Map<String,String> original) {
+        String source = original.get("批准或列名日期");
+        if (source != null && (f.getApprovalDate() != null || f.getListingDate() != null)) {
+            // Unlabelled non-exempt dates are deliberately not interpreted by the importer.
+            // Keep that source information alongside the current, explicitly labelled facts.
+            var unmapped = source.lines().filter(line -> {
+                var match = java.util.regex.Pattern.compile("^(\\d{4}[./-]\\d{1,2}[./-]\\d{1,2})\\s*(.*)$").matcher(line.strip());
+                if (!match.matches()) return !line.isBlank();
+                String annotation = match.group(2);
+                return !(annotation.contains("列名") || annotation.contains("获批") || annotation.contains("批准")
+                        || (annotation.isEmpty() && "EXEMPT".equals(f.getSubmissionType())));
+            }).toList();
+            if (!unmapped.isEmpty()) {
+                var lines = new ArrayList<>(unmapped);
+                if (f.getApprovalDate() != null) lines.add(f.getApprovalDate() + " 获批");
+                if (f.getListingDate() != null) lines.add(f.getListingDate() + " 列名");
+                return String.join("\n", lines);
+            }
+        }
         if (f.getApprovalDate() != null && f.getListingDate() != null)
             return f.getApprovalDate() + " 获批\n" + f.getListingDate() + " 列名";
         if (f.getApprovalDate() != null) return f.getApprovalDate();

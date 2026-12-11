@@ -46,6 +46,7 @@
     </div>
 
     <div class="signature-my-pane__reason" data-testid="dcc-my-signature-image-reason">
+      <p>请先填写变更原因，再上传或切换图片状态；已有图片停用后可启用，启用后可停用。</p>
       <label class="signature-my-pane__reason-label" for="signature-image-reason">
         变更原因 <span aria-hidden="true">*</span>
       </label>

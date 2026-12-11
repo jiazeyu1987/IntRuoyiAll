@@ -74,6 +74,43 @@ class DccAttachmentDownloadTest {
         try{return (DccDownloadFileBinary)service.getClass().getMethod("readAttachmentDownloadFile",Long.class,Long.class,Long.class,Boolean.class,String.class,DccRequestAuditContext.class)
                 .invoke(service,99L,20L,700L,confirmed,"attachment-request",audit);}catch(InvocationTargetException e){throw e.getCause();}
     }
+    private DccControlledFileCategoryPermissionSupport useFormalLeaderPermissions() {
+        var permissions = new DccControlledFileCategoryPermissionSupport();
+        for (var field : permissions.getClass().getDeclaredFields())
+            if (field.getAnnotation(Resource.class) != null)
+                ReflectionTestUtils.setField(permissions, field.getName(), mock(field.getType()));
+        var projects = (cn.iocoder.yudao.module.dcc.dal.mysql.projectcode.DccProjectCodeMapper)
+                ReflectionTestUtils.getField(permissions, "projectMapper");
+        var project = new cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO();
+        project.setId(4L); project.setTenantId(1L); project.setStatus("ENABLE"); project.setProjectLeaderUserId(99L);
+        when(projects.selectById(4L)).thenReturn(project);
+        DccProjectAccessService access = port("projectAccessService");
+        when(access.hasProjectOwner(99L, 4L)).thenReturn(true);
+        ReflectionTestUtils.setField(permissions, "projectAccessService", access);
+        ReflectionTestUtils.setField(service, "permissionSupport", permissions);
+        ReflectionTestUtils.setField((Object) port("detailAuthorizationGuard"), "permissionSupport", permissions);
+        DccControlledFileViewMatrixAccessService matrix = port("viewMatrixAccessService");
+        when(matrix.canAccessCurrentViewMatrix(99L, file)).thenReturn(false);
+        return permissions;
+    }
+
+    @Test void formalLeaderDownloadsAttachmentWithoutAnyCategoryEditOrViewGrant() throws Throwable {
+        var permissions = useFormalLeaderPermissions();
+        assertFalse(permissions.hasFilePermission(file,99L,DccFileCategoryPermissionActionEnum.EDIT));
+        assertEquals("notes.json", download(true).fileName());
+        verify(storage).getFileContent(1L,"task/notes.json");
+    }
+
+    @Test void formalLeaderDownloadsBodyAndRevocationStopsFurtherDownloads() throws Exception {
+        useFormalLeaderPermissions();
+        file.setPublishedFileId(111L);
+        assertEquals("notes.json", service.readDownloadFile(99L,20L,true,"leader-body",audit).fileName());
+        DccProjectAccessService access = port("projectAccessService");
+        when(access.hasProjectOwner(99L,4L)).thenReturn(false);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.readDownloadFile(99L,20L,true,"leader-revoked",audit));
+        verify(storage, times(1)).getFileContent(1L,"task/notes.json");
+    }
     @Test void downloadsActualAttachmentWithNameHashAndAuditRatherThanTheMainPublishedBody() throws Throwable {
         var result=download(true);assertEquals("notes.json",result.fileName());assertEquals("application/json",result.contentType());
         assertEquals("{\"ok\":true}",new String(result.bytes(),java.nio.charset.StandardCharsets.UTF_8));assertEquals("attachment-request",result.downloadRequestId());assertEquals(64,result.plainSha256().length());

@@ -36,10 +36,11 @@ function mount(path,props,api={}){
 }
 
 test('evidence shares parent manager download permission and publishes all file ids',async()=>{
- const calls=[],loaded=[];const authorized=new Set(['1']);
- const c=mount('history/EvidencePanel.vue',{certificateId:100,versionId:9,authorizedFileIds:authorized,canDownload:true,onFilesLoaded:ids=>loaded.push(ids)},{getRegistrationCertificateEvidence:async(...args)=>{calls.push(args);return {files:[{id:1},{id:2}],snapshots:[],applications:[]}}})
+ const calls=[],loaded=[],files=[],counts=[];const authorized=new Set(['1']);
+ const c=mount('history/EvidencePanel.vue',{certificateId:100,versionId:9,authorizedFileIds:authorized,canDownload:true,onFilesLoaded:ids=>loaded.push(ids),onFilesChanged:value=>files.push(value),onApplicationsLoaded:value=>counts.push(value)},{getRegistrationCertificateEvidence:async(...args)=>{calls.push(args);return {files:[{id:1,originalName:'附件.pdf',fileKind:'CERTIFICATE_ATTACHMENT'},{id:2,originalName:'批准信.pdf',fileKind:'REGISTRATION_CERTIFICATE'}],snapshots:[],applications:[{id:5}]}}})
  try{await drain();assert.deepEqual(calls,[[100,9]]);assert.deepEqual(loaded,[[1,2]]);
  assert.equal(c.props.authorizedFileIds.has('1'),true);assert.equal(c.props.canDownload,true);
+ assert.deepEqual(files[0],[]);assert.equal(files.at(-1)[0].materialLabel,'附件');assert.equal(files.at(-1)[1].originalName,'批准信.pdf');assert.equal(counts.at(-1),1);
  c.props.canDownload=false;await drain();assert.equal(c.props.canDownload,false)
  }finally{c.app.unmount()}
 })
@@ -79,4 +80,13 @@ test('all displayed category facts have sort options and changing category clear
   for(const field of ['tradeName','notifiedBodyCode','ceRevision','ceCertificateNo','ceIssueDate','entrustedProduction','selfProduction','intendedUse'])assert.equal(c.state.sorts.includes(field),true,field)
   assert.equal(c.state.sorts.includes('listingDate'),false)
  }finally{c.app.unmount()}
+})
+
+test('readonly detail facts hide empty fields while preserving false, zero and editable form fields', async()=>{
+ const c=mount('shared/FactsFields.vue',{modelValue:{certificateType:'FDA',ownProduct:false,classification:'II',customerHeld:false,productCode:0,registrationLink:' ',remark:null},readonly:true,hideEmpty:true})
+ try {
+  assert.ok(c.state.visibleFields.includes('customerHeld'));assert.ok(c.state.visibleFields.includes('productCode'))
+  assert.ok(!c.state.visibleFields.includes('registrationLink'));assert.ok(!c.state.visibleFields.includes('remark'))
+  c.props.readonly=false;await drain();assert.ok(c.state.visibleFields.includes('registrationLink'))
+ } finally {c.app.unmount()}
 })

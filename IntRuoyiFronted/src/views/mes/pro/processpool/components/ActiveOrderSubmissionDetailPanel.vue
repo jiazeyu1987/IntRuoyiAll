@@ -437,8 +437,8 @@
                         <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index"><MaterialCodeLink :code="material.materialCode" empty-text="未记录" /></div></template><span v-else>未记录</span></td>
                         <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialName || '未记录' }}</div></template><span v-else>未记录</span></td>
                         <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialSpecification || '未记录' }}</div></template><span v-else>未记录</span></td>
-                        <td>{{ formatTraceQuantity(row.outputQuantity) }}<small class="block">首次值请查补正历史</small></td>
-                        <td>{{ formatTraceQuantity(row.lossQuantity) }}<small class="block">首次值请查补正历史</small></td>
+                        <td>{{ formatTraceQuantity(row.outputQuantity) }}</td>
+                        <td>{{ formatTraceQuantity(row.lossQuantity) }}</td>
                         <td>{{ formatTraceQuantity(row.totalQuantity) }}</td>
                         <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'workplace') }}</td>
                         <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'material') }}</td>
@@ -557,6 +557,7 @@
                 </table>
                 <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录" />
                 <div class="team-leader-workbench__production-record-totals">
+                  <p>统计口径：按本工序上方提交记录逐笔汇总；已批准合计仅统计“已批准”记录，提交合计包含未批准记录。订单数量是计划数量，差额请对照各笔生产数量、损耗及批准状态核对，不能仅凭差额认定超产或重复提交。</p>
                   <span>已批准生产数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).approvedOutputQuantity) }}</span>
                   <span>已批准提交损耗合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).approvedLossQuantity) }}</span>
                   <span>
@@ -1581,7 +1582,7 @@
                   >
                     <td>{{ formatActiveOrderOperationType(fact) }}</td>
                     <td>{{ fact.actorName }}</td>
-                    <td>{{ formatActiveOrderOperationResultStatus(fact.resultStatus) }}</td>
+                    <td>{{ isApprovedReleaseFact(fact) ? '批准放行' : formatActiveOrderOperationResultStatus(fact.resultStatus) }}</td>
                     <td>{{ formatDateTime(fact.occurredAt) }}</td>
                   </tr>
                   <tr v-if="fact.handoverReason" data-market-release-handover-history>
@@ -1599,7 +1600,7 @@
                               不合格原因
                             </span>
                             <span class="team-leader-workbench__operation-fact-evidence-value">
-                              {{ fact.nonconformanceReason || '--' }}
+                              {{ fact.nonconformanceReason || (isApprovedReleaseFact(fact) ? '不适用（批准放行）' : '--') }}
                             </span>
                           </div>
                           <div
@@ -1610,7 +1611,7 @@
                               评审意见
                             </span>
                             <span class="team-leader-workbench__operation-fact-evidence-value">
-                              {{ fact.reviewOpinion || '--' }}
+                              {{ fact.reviewOpinion || (isApprovedReleaseFact(fact) ? '不适用（批准放行）' : '--') }}
                             </span>
                           </div>
                           <div
@@ -1621,7 +1622,7 @@
                               处置结果
                             </span>
                             <span class="team-leader-workbench__operation-fact-evidence-value">
-                              {{ resolveNonconformanceDispositionLabel(fact.disposition) }}
+                              {{ !fact.disposition && isApprovedReleaseFact(fact) ? '不适用（批准放行）' : resolveNonconformanceDispositionLabel(fact.disposition) }}
                             </span>
                           </div>
                           <div class="team-leader-workbench__operation-fact-evidence-item">
@@ -1797,8 +1798,8 @@
                   <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index"><MaterialCodeLink :code="material.materialCode" empty-text="未记录" /></div></template><span v-else>未记录</span></td>
                   <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialName || '未记录' }}</div></template><span v-else>未记录</span></td>
                   <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialSpecification || '未记录' }}</div></template><span v-else>未记录</span></td>
-                  <td>{{ formatTraceQuantity(row.outputQuantity) }}<small class="block">首次值请查补正历史</small></td>
-                  <td>{{ formatTraceQuantity(row.lossQuantity) }}<small class="block">首次值请查补正历史</small></td>
+                  <td>{{ formatTraceQuantity(row.outputQuantity) }}</td>
+                  <td>{{ formatTraceQuantity(row.lossQuantity) }}</td>
                   <td>{{ formatTraceQuantity(row.totalQuantity) }}</td>
                   <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'workplace') }}</td>
                   <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'material') }}</td>
@@ -1917,6 +1918,7 @@
           </table>
           <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录" />
           <div class="team-leader-workbench__production-record-totals">
+            <p>统计口径：按本工序上方提交记录逐笔汇总；已批准合计仅统计“已批准”记录，提交合计包含未批准记录。订单数量是计划数量，差额请对照各笔生产数量、损耗及批准状态核对，不能仅凭差额认定超产或重复提交。</p>
             <span>已批准生产数量合计：{{ formatTraceQuantity(productionRecordTotals.approvedOutputQuantity) }}</span>
             <span>已批准提交损耗合计：{{ formatTraceQuantity(productionRecordTotals.approvedLossQuantity) }}</span>
             <span>提交生产数量合计：{{ formatTraceQuantity(productionRecordTotals.outputQuantity) }}</span>
@@ -2723,6 +2725,10 @@ const hasNonconformanceEvidence = (fact: TeamLeaderActiveOrderOperationFactRespV
       fact.signatureId
   )
 }
+
+const isApprovedReleaseFact = (fact: TeamLeaderActiveOrderOperationFactRespVO) =>
+  fact.resultStatus === 'SUCCESS' &&
+  ['PQC_PRODUCTION_RELEASE_APPROVED', 'BATCH_RECORD_RELEASE_APPROVED'].includes(fact.operationType)
 
 const resolveNonconformanceDispositionLabel = nonconformanceDispositionLabel
 

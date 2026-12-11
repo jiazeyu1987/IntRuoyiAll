@@ -470,7 +470,7 @@
       :close-on-click-modal="!pqcPersonnelSubmitting"
     >
       <el-form :model="pqcPersonnelForm" label-width="110px">
-        <el-form-item label="PQC检验员">
+        <el-form-item label="PQC检验员" required>
           <el-select
             v-model="pqcPersonnelForm.systemUserId"
             filterable
@@ -517,6 +517,7 @@
         <el-button
           type="primary"
           :loading="pqcPersonnelSubmitting"
+          :disabled="!pqcPersonnelForm.systemUserId"
           @click="submitLinkPqcFormalEmployee"
         >
           确认关联
@@ -1579,9 +1580,8 @@
       :filter-definitions="activeOrderFilterDefinitions"
       :quick-filter-state="activeOrderQuickFilterState"
       :operator-options="activeOrderOperatorOptions"
-      :columns="activeOrderColumns"
+      :columns="activeOrderColumnControl.columns.value"
       :show-quick-filter="false"
-      :show-column-settings="false"
       single-line-toolbar
       :total="activeOrderTotal"
       v-model:page="activeOrderQuery.pageNo"
@@ -1590,15 +1590,6 @@
       :column-filter-definitions="listColumnFilterDefinitions5"
     >
       <template #actions v-if="!handoffReadOnly">
-        <el-input
-          v-model="activeOrderWorkOrderKeyword"
-          class="team-leader-workbench__active-order-filter"
-          clearable
-          placeholder="筛选生产订单号或批次号"
-          data-team-leader-active-order-work-order-filter
-          @input="handleActiveOrderWorkOrderKeywordChange"
-          @clear="handleActiveOrderWorkOrderKeywordChange"
-        />
         <el-button class="app-test-button"
           v-if="testModeEnabled"
           v-hasPermi="['mes:pro-process-pool-team-leader:maintain']"
@@ -1646,7 +1637,7 @@
           @click="openActiveOrderDialog"
         >
           <Icon icon="ep:plus" class="mr-5px" />
-          新增活跃订单
+          新增
         </el-button>
         <el-button class="app-test-button"
           v-if="testModeEnabled && (isProductionLeader)"
@@ -1685,7 +1676,7 @@
               <ActiveOrderProcessProgress :order="row" />
             </template>
           </el-table-column>
-          <el-table-column label="生产订单号" prop="workOrderCode" min-width="200">
+          <el-table-column v-if="activeOrderColumnControl.isColumnVisible('workOrderCode')" label="生产订单号" prop="workOrderCode" min-width="200">
             <template #default="{ row }">
               <div class="team-leader-workbench__active-order-code-cell">
                 <span
@@ -1698,31 +1689,31 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="批次号" prop="batchCode" min-width="180">
+          <el-table-column v-if="activeOrderColumnControl.isColumnVisible('batchCode')" label="批次号" prop="batchCode" min-width="180">
             <template #default="{ row }"><ProductionBatchCodeLink :code="row.batchCode" /></template>
           </el-table-column>
-          <el-table-column label="产品名称" prop="productName" min-width="200" />
-          <el-table-column label="路线名称" prop="routeName" min-width="200" />
-          <el-table-column label="ERP生产数量" min-width="130">
+          <el-table-column v-if="activeOrderColumnControl.isColumnVisible('productName')" label="产品名称" prop="productName" min-width="200" />
+          <el-table-column v-if="activeOrderColumnControl.isColumnVisible('routeName')" label="路线名称" prop="routeName" min-width="200" />
+          <el-table-column v-if="activeOrderColumnControl.isColumnVisible('erpFixedQuantitySnapshot')" label="ERP生产数量" min-width="130">
             <template #default="{ row }">
               {{ formatActiveOrderErpQuantity(row.erpFixedQuantitySnapshot) }}
             </template>
           </el-table-column>
-          <el-table-column label="生产进度" prop="productionProgressPercent" min-width="200">
+          <el-table-column v-if="activeOrderColumnControl.isColumnVisible('productionProgressPercent')" label="生产进度" prop="productionProgressPercent" min-width="200">
             <template #default="{ row }">
               <span data-team-leader-active-order-production-progress>
                 {{ row.readBlocked ? '未知' : formatActiveOrderProgressPercent(row.productionProgressPercent) }}
               </span>
             </template>
           </el-table-column>
-          <el-table-column label="检验进度" prop="inspectionProgressPercent" min-width="120">
+          <el-table-column v-if="activeOrderColumnControl.isColumnVisible('inspectionProgressPercent')" label="检验进度" prop="inspectionProgressPercent" min-width="120">
             <template #default="{ row }">
               <span data-team-leader-active-order-inspection-progress>
                 {{ row.readBlocked ? '未知' : formatActiveOrderProgressPercent(row.inspectionProgressPercent) }}
               </span>
             </template>
           </el-table-column>
-          <el-table-column label="放行申请" prop="releaseApplicationStatus" min-width="150">
+          <el-table-column v-if="activeOrderColumnControl.isColumnVisible('releaseApplicationStatus')" label="放行申请" prop="releaseApplicationStatus" min-width="150">
             <template #default="{ row }">
               <el-tag
                 :type="formatActiveOrderReleaseStatusTag(row.releaseApplicationStatus, row.pendingNonconformanceReviews)"
@@ -1737,7 +1728,7 @@
                 data-pqc-correction-receive @click="receivePqcCorrection(row.releaseApplicationId)">接收补正任务</el-button>
             </template>
           </el-table-column>
-          <el-table-column label="不合格评审责任人" prop="pendingNonconformanceReviews" min-width="240">
+          <el-table-column v-if="activeOrderColumnControl.isColumnVisible('pendingNonconformanceReviews')" label="不合格评审责任人" prop="pendingNonconformanceReviews" min-width="240">
             <template #default="{ row }">
               <span v-if="row.readBlocked">未知</span>
               <template v-else-if="row.pendingNonconformanceReviews?.length">
@@ -1748,7 +1739,7 @@
               <span v-else>—</span>
             </template>
           </el-table-column>
-          <el-table-column label="加入时间" min-width="170">
+          <el-table-column v-if="activeOrderColumnControl.isColumnVisible('joinedAt')" label="加入时间" min-width="170">
             <template #default="{ row }">{{ formatDateTime(row.joinedAt) }}</template>
           </el-table-column>
           <el-table-column label="操作" width="200" fixed="right">
@@ -4627,8 +4618,7 @@ const activeOrderQuery = reactive({
 const activeOrderFilterDefinitions: any[] = []
 const activeOrderQuickFilterState = reactive({})
 const activeOrderOperatorOptions: any[] = []
-const activeOrderWorkOrderKeyword = ref('')
-const activeOrderColumns: any[] = [
+const activeOrderColumnDefaults: UserTableColumnDefinition[] = [
   { key: 'workOrderCode', label: '生产订单号', visible: true },
   { key: 'batchCode', label: '批次号', visible: true },
   { key: 'productName', label: '产品名称', visible: true },
@@ -4640,6 +4630,7 @@ const activeOrderColumns: any[] = [
   { key: 'pendingNonconformanceReviews', label: '不合格评审责任人', visible: true },
   { key: 'joinedAt', label: '加入时间', visible: true }
 ]
+const activeOrderColumnControl = useUserTableColumns('mes.processPool.teamLeader.activeOrders', activeOrderColumnDefaults)
 const pqcPersonnelQuery = reactive({
   pageNo: 1,
   pageSize: 10
@@ -4917,18 +4908,10 @@ const restoreAllProductionPersonnel = () => {
   foldedProductionPersonnelIds.value.clear()
   productionPersonnelQuery.pageNo = 1
 }
-const normalizedActiveOrderWorkOrderKeyword = computed(() =>
-  activeOrderWorkOrderKeyword.value.trim().toLowerCase()
-)
 const handoffActiveOrderAnchor = ref<string>()
 const filteredActiveOrderRows = computed(() => {
   const anchored = handoffActiveOrderAnchor.value ? activeOrderOptions.value.filter(order => String(order.id) === handoffActiveOrderAnchor.value) : activeOrderOptions.value
-  const keyword = normalizedActiveOrderWorkOrderKeyword.value
-  if (!keyword) return anchored
-  return anchored.filter((order) =>
-    String(order.workOrderCode || '').toLowerCase().includes(keyword) ||
-    String(order.batchCode || '').toLowerCase().includes(keyword)
-  )
+  return anchored
 })
 const activeOrderTotal = computed(() => filteredActiveOrderRows.value.length)
 const allocatableActiveOrderOptions = computed(() =>
@@ -9973,7 +9956,7 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
           h('span', { class: 'active-order-completion__warning-icon', 'aria-hidden': 'true' }, '!'),
           h('div', [
             h('strong', '当前尚未达到双 100%'),
-            h('div', '确认按当前实际完成数量完工吗？')
+            h('div', '允许按当前实际完成数量（包括零产出）确认完工。提交后进入生产放行审核，确认完工不等于批准放行。确认继续吗？')
           ])
         ])] : []),
       ]),
@@ -10385,7 +10368,6 @@ const handleResetFixedSimulationActiveOrder = async () => {
       throw new Error('重置回执缺少正式工单号或活跃订单身份，请刷新核对后再操作')
     }
     writeCompleted = true
-    activeOrderWorkOrderKeyword.value = result.workOrderCode
     activeOrderQuery.pageNo = 1
     await loadActiveOrders()
     if (!activeOrderOptions.value.some((order) =>
@@ -10428,10 +10410,6 @@ const handleResetFixedSimulationActiveOrder = async () => {
   } finally {
     activeOrderTestResetSubmitting.value = false
   }
-}
-
-const handleActiveOrderWorkOrderKeywordChange = () => {
-  activeOrderQuery.pageNo = 1
 }
 
 const handleTeamLeaderDataCleanup = async () => {
@@ -11152,10 +11130,6 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
 
 .team-leader-workbench__personnel-actions--dialog {
   margin-bottom: 0;
-}
-
-.team-leader-workbench__active-order-filter {
-  width: 260px;
 }
 
 .team-leader-workbench__personnel-name.is-disabled {

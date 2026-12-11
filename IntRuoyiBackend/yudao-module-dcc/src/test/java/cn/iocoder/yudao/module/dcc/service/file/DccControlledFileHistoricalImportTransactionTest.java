@@ -87,13 +87,10 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
         preview=new DccControlledFileUploadServiceImpl();
         wire(preview,"onlyOfficePreviewProperties",properties,"onlyOfficePreviewTokenService",tokens,
                 "businessFileAccessService",access,"fileMapper",fileMapper,"fileService",storage);
-        var permissions=mock(PermissionService.class);
-        when(permissions.hasAnyRoles(eq(88L),any(String[].class))).thenReturn(true);
-        when(permissions.hasAnyPermissions(eq(88L),any(String[].class))).thenReturn(true);
         var taxonomy=mock(DccFileTypeTaxonomyAdminService.class);
         when(taxonomy.validateCategoryMapping(30L,20L,true)).thenReturn(new DccFileTypeTaxonomyPath(30L,"DHF","设计","规程",null,null));
         var placement=mock(DccPublicUploadPlacementService.class);
-        when(placement.create(eq(88L),any(),any(Function.class))).thenAnswer(c->
+        when(placement.createControlledImport(eq(88L),any(),any(Function.class))).thenAnswer(c->
                 ((Function<DccDerivedUploadStorage,Long>)c.getArgument(2)).apply(new DccDerivedUploadStorage(1L,88L,10L,11L,20L,1L,2L,3L,false)));
         var ownership=mock(DccControlledFileSourceOwnershipService.class);
         when(ownership.rollbackCleanup(any())).thenReturn(()->{});
@@ -109,8 +106,8 @@ class DccControlledFileHistoricalImportTransactionTest extends BaseDbUnitTest {
         platform=mock(ControlledContentLifecycleCoreService.class);
         var clock=new DccWorkflowDatePolicy();clock.setZoneId("Asia/Shanghai");
         var target=new DccControlledFileHistoricalImportService();
-        wire(target,"files",files,"masters",masters,"permissions",permissions,"taxonomy",taxonomy,
-                "editPermission",mock(DccControlledFileEditPermissionSupport.class),"placement",placement,
+        wire(target,"files",files,"masters",masters,"taxonomy",taxonomy,
+                "importPermission",mock(DccControlledFileImportPermissionSupport.class),"placement",placement,
                 "names",mock(DccControlledFileNameClaimService.class),"ownership",ownership,"platform",platform,"relationStore",relationStore,
                 "clock",clock,"versions",DccControlledFileVersionPolicy.defaultPolicy(),
                 "sizePolicy",mock(DccUploadSizePolicyService.class),

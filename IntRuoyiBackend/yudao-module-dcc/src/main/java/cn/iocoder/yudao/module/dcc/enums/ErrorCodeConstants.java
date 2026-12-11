@@ -6,6 +6,14 @@ import cn.iocoder.yudao.framework.common.exception.ErrorCode;
  * DCC error codes.
  */
 public interface ErrorCodeConstants {
+    ErrorCode CONTROLLED_IMPORT_PERMISSION_REQUIRED = new ErrorCode(1_080_000_376,
+            "未获得已受控文件上传权限，请联系管理员授权");
+    ErrorCode CONTROLLED_IMPORT_PROJECT_EDIT_REQUIRED = new ErrorCode(1_080_000_377,
+            "没有目标项目或文件库的编辑授权，不能上传已受控文件");
+    ErrorCode CONTROLLED_IMPORT_CATEGORY_EDIT_REQUIRED = new ErrorCode(1_080_000_378,
+            "没有目标文件类别的上传资格，请联系管理员为该类别授予编辑权限");
+    ErrorCode CONTROLLED_IMPORT_PROJECT_UNAVAILABLE = new ErrorCode(1_080_000_379,
+            "目标项目或文件库不存在、已停用或不属于当前租户");
     ErrorCode CONTROLLED_FILE_HANDOVER_DEPARTMENT_REQUIRED = new ErrorCode(1_080_000_375,
             "接收人必须属于会签责任部门");
     ErrorCode CONTROLLED_FILE_CONTENT_READ_FAILED = new ErrorCode(1_080_000_374,
@@ -205,19 +213,20 @@ public interface ErrorCodeConstants {
     ErrorCode DCC_DATA_RELATION_CONFLICT = new ErrorCode(1_080_000_151,
             "DCC data relation already exists");
     ErrorCode FILE_CATEGORY_LIFECYCLE_STAGE_INVALID = new ErrorCode(1_080_000_147,
-            "Controlled file category lifecycle stage is invalid: {}");
+            "文件类别的生命周期阶段无效（分类或阶段：{}），请检查文件类型的分类配置");
     ErrorCode FILE_CATEGORY_DELETE_CHILD_EXISTS = new ErrorCode(1_080_000_050, "文件类别下仍有下级类别，请先删除下级类别");
     ErrorCode FILE_CATEGORY_DELETE_REFERENCED = new ErrorCode(1_080_000_051, "文件类别已被文件、上传记录或项目文件清单使用，不能删除");
     ErrorCode FILE_CATEGORY_DELETE_RELATION_EXISTS = new ErrorCode(1_080_000_158,
             "文件类别存在审阅矩阵、查看矩阵、目录授权、分发、培训或上传策略等关联关系，请先清理关联关系后再删除");
     ErrorCode CONTROLLED_FILE_SUBMIT_DIRECTORY_INVALID = new ErrorCode(1_080_000_052, "Submitted controlled file directory is invalid");
     ErrorCode CONTROLLED_FILE_SUBMIT_DIRECTORY_NOT_LEAF = new ErrorCode(1_080_000_053, "Submitted controlled file directory must be a leaf directory");
-    ErrorCode CATEGORY_APPROVAL_MATRIX_SIGNOFF_EMPTY = new ErrorCode(1_080_000_042, "Category approval matrix requires at least one signoff position");
-    ErrorCode CATEGORY_APPROVAL_MATRIX_APPROVAL_COUNT_INVALID = new ErrorCode(1_080_000_043, "Category approval matrix requires exactly two approval positions");
-    ErrorCode CATEGORY_APPROVAL_MATRIX_DOC_CONTROL_POSITION_MISSING = new ErrorCode(1_080_000_044, "Category approval matrix requires the fixed DCC position 文控");
+    ErrorCode CATEGORY_APPROVAL_MATRIX_SIGNOFF_EMPTY = new ErrorCode(1_080_000_042, "审批矩阵至少需要 1 条启用的审核规则，请选择正式部门");
+    ErrorCode CATEGORY_APPROVAL_MATRIX_APPROVAL_COUNT_INVALID = new ErrorCode(1_080_000_043, "审批矩阵至少需要 1 条启用的批准规则，请添加或启用批准规则");
+    ErrorCode CATEGORY_APPROVAL_MATRIX_DOC_CONTROL_POSITION_MISSING = new ErrorCode(1_080_000_044,
+            "当前租户缺少名称为“文控”的已启用审批角色，无法生成文控审核和文控批准节点；请在审批角色页面配置并分配人员后重试");
     ErrorCode CATEGORY_APPROVAL_MATRIX_POSITION_INACTIVE_OR_MISSING = new ErrorCode(1_080_000_045, "Category approval matrix references an inactive or missing DCC position");
     ErrorCode CATEGORY_APPROVAL_MATRIX_EFFECTIVE_ACCESS_BLOCKED = new ErrorCode(1_080_000_138,
-            "Category approval matrix effective access preview is blocked: {}");
+            "审批矩阵人员或权限校验未通过：{}");
     ErrorCode CATEGORY_PERMISSION_RULE_MANUAL_REVIEW_APPROVE_FORBIDDEN = new ErrorCode(1_080_000_137,
             "Review and approve permission rules must be maintained in DCC review matrix");
     ErrorCode CONTROLLED_FILE_SIGNATURE_NOT_AUTHORIZED = new ErrorCode(1_080_000_046, "Current user is not authorized for DCC electronic signature");

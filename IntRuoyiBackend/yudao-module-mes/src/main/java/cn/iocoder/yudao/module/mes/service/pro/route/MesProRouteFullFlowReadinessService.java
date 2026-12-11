@@ -40,10 +40,11 @@ public class MesProRouteFullFlowReadinessService {
     public Result check(Long routeId, Long routeVersionId, Long actor) {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         List<Item> items = new ArrayList<>();
-        inspect(items, "重置", "测试模式与操作身份", "在系统配置中开启测试模式后重新检测", () -> {
-            testMode.requireEnabled(actor);
-            return "测试模式已开启，当前账号可以使用重置功能";
-        });
+        // Keep configuration/identity failures outside inspect: infrastructure failures must propagate.
+        boolean testModeEnabled = testMode.isEnabledFor(actor);
+        items.add(new Item("重置", "测试模式与操作身份", testModeEnabled ? "PASS" : "BLOCKED",
+                testModeEnabled ? "测试模式已开启，当前账号可以使用重置功能" : "系统未开启测试模式，不能重置测试订单",
+                testModeEnabled ? "" : "正式环境请保持测试模式关闭；测试订单检测请在已授权的测试环境进行"));
         var version = routeVersionId == null ? versions.selectActiveByRouteId(routeId) : versions.selectById(routeVersionId);
         JSONObject configs = null;
         if (version == null || !Objects.equals(routeId, version.getRouteId())

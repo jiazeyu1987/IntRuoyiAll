@@ -34,7 +34,7 @@
         <div class="mt-1 text-12px text-gray-500">审批来源由此类别明确配置；本次自定义沿用既定主管、会签、批准及文控流程。</div>
       </el-form-item>
       <el-form-item v-if="formData.approvalSourceMode === 'PUBLIC_MATRIX'" label="审批矩阵">
-        <el-button @click="matrixDraftRef?.openDraft(formData.name, matrixDraft)">配置审批矩阵</el-button>
+        <el-button @click="openApprovalMatrix">配置审批矩阵</el-button>
         <el-tag v-if="matrixDraft" type="success">已配置 {{ matrixDraft.rules.length }} 条规则</el-tag>
         <p>新增类别须配置矩阵后一起保存；编辑时可保留已有生效矩阵。</p>
       </el-form-item>
@@ -117,6 +117,7 @@ import CategoryMatrixDialog from './CategoryMatrixDialog.vue'
 import type { ControlledFileCategoryApprovalMatrixSaveReqVO } from '@/api/dcc/controlledFile/fileCategories'
 const matrixDraftRef = ref<InstanceType<typeof CategoryMatrixDialog>>()
 const matrixDraft = ref<ControlledFileCategoryApprovalMatrixSaveReqVO>()
+const editingCategory = ref<ControlledFileCategoryVO>()
 
 import type { FormRules } from 'element-plus'
 import { defaultProps, handleTree } from '@/utils/tree'
@@ -247,6 +248,7 @@ const open = (
   categoryOptions.value = payload.categories.filter((item) => item.id !== payload.row?.id)
   directoryOptions.value = payload.directories
   resetForm()
+  editingCategory.value = payload.row
   void loadFileTypeTaxonomies()
   if (payload.row) {
     formData.value = {
@@ -274,6 +276,7 @@ defineExpose({ open })
 
 const resetForm = () => {
   matrixDraft.value = undefined
+  editingCategory.value = undefined
   formError.value = ''
   formData.value = {
     parentId: undefined,
@@ -291,6 +294,14 @@ const resetForm = () => {
     trainingRequired: true
   }
   formRef.value?.resetFields()
+}
+
+const openApprovalMatrix = () => {
+  if (formType.value === 'update' && editingCategory.value) {
+    void matrixDraftRef.value?.open(editingCategory.value)
+    return
+  }
+  void matrixDraftRef.value?.openDraft(formData.value.name, matrixDraft.value)
 }
 
 const submitForm = async () => {

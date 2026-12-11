@@ -156,4 +156,81 @@ class DccFolderTemplateServiceTest extends BaseDbUnitTest {
         }
         assertTrue(templates.selectList().isEmpty());
     }
+
+    @Test void existingProjectCanAppendTemplateWithoutChangingExistingFoldersOrTemplateStructure() {
+        Long id = service.save(7L, new DccFolderTemplateService.Save(null, "追加模板", null, true, structure("文件"), "创建模板"));
+        String original = templates.selectById(id).getStructureJson();
+        Long projectId = project("EXISTING");
+        var manual = new DccProjectFolderDO();
+        manual.setTenantId(1L); manual.setProjectCodeId(projectId); manual.setParentId(0L);
+        manual.setName("手工目录"); manual.setSortOrder(0); manual.setActive(true); folders.insert(manual);
+        var copied = service.applyToProject(7L, projectId, id, "已有项目应用模板");
+        assertEquals(3, folders.listByProject(projectId).size());
+        assertEquals("手工目录", folders.selectById(manual.getId()).getName());
+        assertNull(folders.selectById(manual.getId()).getSourceTemplateId());
+        assertEquals(copied.get(0).getId(), copied.get(1).getParentId());
+        assertTrue(copied.stream().allMatch(row -> id.equals(row.getSourceTemplateId())));
+        copied.get(1).setName("项目单独改名"); folders.updateById(copied.get(1));
+        assertEquals(original, templates.selectById(id).getStructureJson());
+        assertTrue(templates.selectById(id).getEverUsed());
+        verify(projectAccess).assertProjectEditorOrOwner(7L, projectId);
+    }
+
+    @Test void duplicateRootRejectsWholeApplicationAndLeavesUsageMarkerUnchanged() {
+        Long first = service.save(7L, new DccFolderTemplateService.Save(null, "原模板", null, true, structure("原文件"), "创建模板"));
+        Long next = service.save(7L, new DccFolderTemplateService.Save(null, "冲突模板", null, true, structure("新文件"), "创建模板"));
+        Long projectId = project("CONFLICT");
+        service.generate(projectId, first, service.captureForRequest(first));
+        clearInvocations(audit);
+        var failure = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                () -> service.applyToProject(7L, projectId, next, "应用冲突模板"));
+        assertEquals(cn.iocoder.yudao.module.dcc.service.projectcode.attributes.DccProjectAttributeErrors.FOLDER_NAME_CONFLICT.getCode(), failure.getCode());
+        assertEquals(2, folders.listByProject(projectId).size());
+        assertFalse(templates.selectById(next).getEverUsed());
+        verifyNoInteractions(audit);
+    }
+
+    @Test void renamedOrDeletedTemplateCopyReportsSourceConflictAndLeavesProjectUnchanged() {
+        Long id = service.save(7L, new DccFolderTemplateService.Save(null, "重复来源", null, true, structure("文件"), "创建模板"));
+        Long projectId = project("SOURCE-CONFLICT");
+        var copied = service.applyToProject(7L, projectId, id, "首次应用");
+        copied.get(0).setName("项目已改名"); folders.updateById(copied.get(0));
+        for (boolean deleted : List.of(false, true)) {
+            if (deleted) copied.forEach(row -> folders.deleteById(row.getId()));
+            clearInvocations(audit);
+            var failure = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+                    () -> service.applyToProject(7L, projectId, id, "再次应用"));
+            assertEquals(cn.iocoder.yudao.module.dcc.service.projectcode.attributes.DccProjectAttributeErrors.FOLDER_SOURCE_CONFLICT.getCode(), failure.getCode());
+            assertEquals(deleted ? 0 : 2, folders.listByProject(projectId).size());
+            verifyNoInteractions(audit);
+        }
+    }
+
+    @Test void applyingTemplateRollsBackAllFoldersAndUsageOnAuditFailure() {
+        Long id = service.save(7L, new DccFolderTemplateService.Save(null, "模板", null, true, structure("文件"), "创建模板"));
+        Long projectId = project("APPLY-ROLLBACK");
+        doThrow(new IllegalStateException("审计失败")).when(audit).append(any());
+        assertThrows(RuntimeException.class, () -> service.applyToProject(7L, projectId, id, "应用模板"));
+        assertTrue(folders.listByProject(projectId).isEmpty());
+        assertFalse(templates.selectById(id).getEverUsed());
+    }
+
+    @Test void applyingTemplateRequiresPermissionProjectAccessEnabledTenantProjectAndActiveTemplate() {
+        Long id = service.save(7L, new DccFolderTemplateService.Save(null, "模板", null, false, structure("文件"), "创建停用模板"));
+        Long projectId = project("APPLY-GUARDS");
+        assertThrows(RuntimeException.class, () -> service.applyToProject(8L, projectId, id, "无权限"));
+        assertThrows(RuntimeException.class, () -> service.applyToProject(7L, projectId, id, "停用模板"));
+        service.save(7L, new DccFolderTemplateService.Save(id, "模板", null, true, structure("文件"), "启用模板"));
+        doThrow(new IllegalStateException("无项目权限")).when(projectAccess).assertProjectEditorOrOwner(7L, projectId);
+        assertThrows(RuntimeException.class, () -> service.applyToProject(7L, projectId, id, "无项目权限"));
+        reset(projectAccess);
+        assertThrows(RuntimeException.class, () -> service.applyToProject(7L, projectId, id, " "));
+        var project = projects.selectById(projectId);
+        project.setStatus("DISABLE"); projects.updateById(project);
+        assertThrows(RuntimeException.class, () -> service.applyToProject(7L, projectId, id, "停用项目"));
+        project.setStatus("ENABLE"); project.setTenantId(2L); projects.updateById(project);
+        assertThrows(RuntimeException.class, () -> service.applyToProject(7L, projectId, id, "跨租户项目"));
+        assertTrue(folders.listByProject(projectId).isEmpty());
+        assertFalse(templates.selectById(id).getEverUsed());
+    }
 }

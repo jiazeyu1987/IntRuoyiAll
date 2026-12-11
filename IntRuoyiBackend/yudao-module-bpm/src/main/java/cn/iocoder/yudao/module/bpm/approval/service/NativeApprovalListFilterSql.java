@@ -67,10 +67,32 @@ public final class NativeApprovalListFilterSql {
                 "c.process_instance_id", facts.get("nodeName"), "TRUE", projections)));
         return projection(facts,projections);
     }
-    record Projection(Map<String,Field> fields, String joins) { }
+    record Projection(Map<String,Field> fields, Map<String,String> projections) {
+        String joins() { return renderJoins(projections.keySet()); }
+        String joinsFor(String predicate) {
+            var required = new LinkedHashSet<String>();
+            String dependencies = predicate;
+            boolean changed;
+            do {
+                changed = false;
+                for (var entry : projections.entrySet()) {
+                    if (!required.contains(entry.getKey()) && dependencies.contains(entry.getKey() + ".")) {
+                        required.add(entry.getKey());
+                        dependencies += " " + entry.getValue();
+                        changed = true;
+                    }
+                }
+            } while (changed);
+            return renderJoins(required);
+        }
+        private String renderJoins(Set<String> aliases) {
+            return projections.entrySet().stream().filter(entry -> aliases.contains(entry.getKey()))
+                    .map(entry -> " LEFT JOIN LATERAL (SELECT " + entry.getValue() + " value) " + entry.getKey() + " ON TRUE ")
+                    .collect(java.util.stream.Collectors.joining());
+        }
+    }
     private static Projection projection(Map<String,String> facts, Map<String,String> projections) {
-        String joins=projections.entrySet().stream().map(entry->" LEFT JOIN LATERAL (SELECT "+entry.getValue()+" value) "+entry.getKey()+" ON TRUE ").collect(java.util.stream.Collectors.joining());
-        return new Projection(fields(facts,false),joins);
+        return new Projection(fields(facts,false),new LinkedHashMap<>(projections));
     }
     private static String taskNodeExpression() {
         String process="t.PROC_INST_ID_",tenant="t.TENANT_ID_";
@@ -171,15 +193,23 @@ public final class NativeApprovalListFilterSql {
     }
     /** Exactly one root-variable projection per process, shared by count and window predicates. */
     static String variablesJoin(String process, boolean runtime) {
+        return variablesJoin(process, runtime, "nv. n_title. n_tags. n_current_node.");
+    }
+    static String variablesJoin(String process, boolean runtime, String dependencies) {
         if (!Set.of("t.PROC_INST_ID_","p.PROC_INST_ID_").contains(process)) throw new IllegalArgumentException("APPROVAL_FILTER_PROCESS_ALIAS_INVALID");
+        boolean title = dependencies.contains("n_title.");
+        boolean tags = dependencies.contains("n_tags.");
+        boolean node = process.startsWith("t.") && dependencies.contains("n_current_node.");
+        boolean variables = dependencies.contains("nv.") || title || tags || node;
+        if (!variables && !node) return "";
         String tenant=process.startsWith("t.")?"t.TENANT_ID_":"p.TENANT_ID_";
         String columns=VARIABLE_KEYS.stream().map(key->",MAX(CASE nvr.NAME_ WHEN "+literal(key)+" THEN nvr.variable_value END) "+key).collect(java.util.stream.Collectors.joining());
         String source=runtime?"ACT_RU_VARIABLE":"ACT_HI_VARINST";
         String order=runtime?"v.ID_ DESC":"v.LAST_UPDATED_TIME_ DESC,v.ID_ DESC";
-        return " LEFT JOIN LATERAL (SELECT JSON_OBJECTAGG(nvr.NAME_,nvr.variable_value) process_variables"+columns+" FROM (SELECT v.NAME_,NULLIF(TRIM(COALESCE(v.TEXT_,CAST(v.LONG_ AS CHAR),CAST(v.DOUBLE_ AS CHAR))),'') variable_value,ROW_NUMBER() OVER (PARTITION BY v.NAME_ ORDER BY "+order+") variable_rank FROM "+source+" v WHERE v.EXECUTION_ID_="+process+" AND v.TASK_ID_ IS NULL AND EXISTS(SELECT 1 FROM ACT_HI_PROCINST nvp WHERE nvp.PROC_INST_ID_=v.PROC_INST_ID_ AND nvp.TENANT_ID_="+tenant+")) nvr WHERE nvr.variable_rank=1) nv ON TRUE "
-                +" LEFT JOIN LATERAL (SELECT "+templateTitleExpression(process,tenant,process.startsWith("t.")?(runtime?"t.NAME_":"p.NAME_"):"p.NAME_")+" resolved_title) n_title ON TRUE "
-                +" LEFT JOIN LATERAL (SELECT "+tagsExpression(process,tenant)+" display_tags) n_tags ON TRUE "
-                +(process.startsWith("t.")?" LEFT JOIN LATERAL (SELECT "+taskNodeExpression()+" value) n_current_node ON TRUE ":"");
+        return (variables ? " LEFT JOIN LATERAL (SELECT JSON_OBJECTAGG(nvr.NAME_,nvr.variable_value) process_variables"+columns+" FROM (SELECT v.NAME_,NULLIF(TRIM(COALESCE(v.TEXT_,CAST(v.LONG_ AS CHAR),CAST(v.DOUBLE_ AS CHAR))),'') variable_value,ROW_NUMBER() OVER (PARTITION BY v.NAME_ ORDER BY "+order+") variable_rank FROM "+source+" v WHERE v.EXECUTION_ID_="+process+" AND v.TASK_ID_ IS NULL AND EXISTS(SELECT 1 FROM ACT_HI_PROCINST nvp WHERE nvp.PROC_INST_ID_=v.PROC_INST_ID_ AND nvp.TENANT_ID_="+tenant+")) nvr WHERE nvr.variable_rank=1) nv ON TRUE " : "")
+                +(title ? " LEFT JOIN LATERAL (SELECT "+templateTitleExpression(process,tenant,process.startsWith("t.")?(runtime?"t.NAME_":"p.NAME_"):"p.NAME_")+" resolved_title) n_title ON TRUE " : "")
+                +(tags ? " LEFT JOIN LATERAL (SELECT "+tagsExpression(process,tenant)+" display_tags) n_tags ON TRUE " : "")
+                +(node?" LEFT JOIN LATERAL (SELECT "+taskNodeExpression()+" value) n_current_node ON TRUE ":"");
     }
     private static String taskVariable(String key) { return "(SELECT COALESCE(v.TEXT_,CAST(v.LONG_ AS CHAR),CAST(v.DOUBLE_ AS CHAR)) FROM ACT_HI_VARINST v WHERE v.TASK_ID_=t.ID_ AND v.PROC_INST_ID_=t.PROC_INST_ID_ AND EXISTS(SELECT 1 FROM ACT_HI_PROCINST nvtenant WHERE nvtenant.PROC_INST_ID_=v.PROC_INST_ID_ AND nvtenant.TENANT_ID_=t.TENANT_ID_) AND v.NAME_="+literal(key)+" ORDER BY v.LAST_UPDATED_TIME_ DESC,v.ID_ DESC LIMIT 1)"; }
     private static String tag(String label,String value) { return "JSON_OBJECT('label',"+literal(label)+",'value',"+value+")"; }

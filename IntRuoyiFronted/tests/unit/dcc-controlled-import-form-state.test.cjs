@@ -21,7 +21,7 @@ function mount(api = {}) {
     if (id === '@/api/dcc/controlledFile/bodyReadContext') return body
     if (id === '@/utils') return { generateUUID: () => `uuid-${++uuid}` }
     if (id === '@/utils/formatTime') return { formatDateTimeValue: x => x }
-    if (id === '@/api/dcc/controlledFile/controlledImports') return { getControlledImportOptions: async () => options(), importControlledFile: async data => { calls.push(data); return { id: '61', importSource: 'CONTROLLED_IMPORT' } }, ...api }
+    if (id === '@/api/dcc/controlledFile/controlledImports') return { getControlledImportOptions: async () => options(), getControlledImportLibrary: async scope => ({ id: scope === 'QMS' ? '71' : '72', projectName: scope, projectCode: scope }), importControlledFile: async data => { calls.push(data); return { id: '61', importSource: 'CONTROLLED_IMPORT' } }, ...api }
     if (id.endsWith('.vue')) return { default: {} }
     throw Error('Unexpected import: ' + id)
   })
@@ -65,9 +65,10 @@ test('failed POST retains one idempotency key; successful next form gets a new k
   const keys = []; let failed = true
   const c = mount({ importControlledFile: async data => { keys.push(data.get('idempotencyKey')); if (failed) { failed = false; throw Error('上传未完成') } return { id: '61' } } })
   try {
-    await fill(c); await c.state.submit(); assert.match(c.state.error, /上传未完成/)
-    await c.state.submit(); assert.deepEqual(keys, ['uuid-1', 'uuid-1'])
-    c.state.reset(); assert.equal(c.state.idempotencyKey, 'uuid-2'); assert.equal(c.state.file, undefined)
+    await fill(c); const key = c.state.idempotencyKey
+    await c.state.submit(); assert.match(c.state.error, /上传未完成/)
+    await c.state.submit(); assert.deepEqual(keys, [key, key])
+    c.state.reset(); assert.notEqual(c.state.idempotencyKey, key); assert.equal(c.state.file, undefined)
   } finally { c.app.unmount() }
 })
 
@@ -97,6 +98,70 @@ test('project switch clears mapping and ignores a previous project late response
     assert.equal(c.state.folderId, ''); assert.equal(c.state.categoryId, '')
   } finally { c.app.unmount() }
 })
+test('scope and project switches clear local files, preview source and registration data before loading', async () => {
+  const c = mount()
+  const s = c.state
+  const select = () => {
+    s.selectFile({ uid: 1, name: 'main.pdf', raw: new File(['main'], 'main.pdf') })
+    s.selectAttachment({}, [{ uid: 2, name: 'attachment.txt', raw: new File(['attachment'], 'attachment.txt') }])
+    s.fileNumber = 'OLD-001'; s.versionNo = 'A/2'
+  }
+  const cleared = key => {
+    assert.equal(s.file, undefined, 'preview must receive no file')
+    assert.equal(s.files.length, 0)
+    assert.equal(s.attachmentFiles.length, 0)
+    assert.equal(s.fileNumber, '')
+    assert.equal(s.versionNo, '')
+    assert.notEqual(s.idempotencyKey, key)
+    assert.equal(s.folderId, '')
+    assert.equal(s.categoryId, '')
+  }
+  try {
+    await fill(c)
+    for (const scope of ['QMS', 'GENERAL', 'PROJECT']) {
+      select(); const key = s.idempotencyKey
+      s.libraryScope = scope
+      const pending = s.loadScope()
+      cleared(key)
+      await pending
+      cleared(key)
+      assert.equal(s.optionsReady, scope !== 'PROJECT')
+    }
+    for (const project of ['12', '']) {
+      select(); const key = s.idempotencyKey
+      s.projectId = project
+      const pending = s.loadProject()
+      cleared(key)
+      await pending
+      cleared(key)
+    }
+    s.projectId = '12'; await s.loadProject()
+    s.folderId = '22'; s.categoryId = '31'; s.fileNumber = 'NEW-001'; s.versionNo = 'A/1'
+    await s.submit()
+    assert.match(s.error, /请选择非空受控文件/)
+    assert.equal(c.calls.length, 0, 'the previous scope file cannot be submitted')
+    s.selectFile({ uid: 3, name: 'new.pdf', raw: new File(['new'], 'new.pdf') })
+    await s.submit()
+    assert.equal(c.calls.length, 1)
+    assert.equal(c.calls[0].get('file').name, 'new.pdf')
+    assert.equal(c.calls[0].getAll('attachments').length, 0)
+  } finally { c.app.unmount() }
+})
+
+test('scope option load failure keeps the new scope empty and reports the error', async () => {
+  const c = mount({ getControlledImportLibrary: async () => { throw Error('无文件库编辑权限') } })
+  try {
+    await fill(c)
+    c.state.selectAttachment({}, [{ uid: 2, raw: new File(['a'], 'a.txt') }])
+    c.state.libraryScope = 'QMS'
+    await c.state.loadScope()
+    assert.equal(c.state.file, undefined)
+    assert.equal(c.state.attachmentFiles.length, 0)
+    assert.equal(c.state.optionsReady, false)
+    assert.equal(c.state.error, '无文件库编辑权限')
+  } finally { c.app.unmount() }
+})
+
 test('invalid project folder shape leaves form blocked and shows the real error', async () => {
   const c = mount({ getControlledImportOptions: async () => ({ ...options(), folders: [{ id: '21', parentId: '99', name: '孤立目录' }] }) })
   try {

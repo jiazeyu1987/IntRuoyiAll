@@ -41,7 +41,11 @@ public final class ListFilterQueryUtils {
 
     public enum Type { TEXT, NUMBER, DATE, DATE_TIME, BOOLEAN }
 
-    public record Field(String expression, Type type, String elementsQuery, String elementExpression) {
+    public record Field(String expression, Type type, String elementsQuery, String elementExpression,
+                        boolean normalizedText) {
+        public Field(String expression, Type type, String elementsQuery, String elementExpression) {
+            this(expression, type, elementsQuery, elementExpression, false);
+        }
         public Field {
             if (expression == null || expression.isBlank() || type == null) {
                 throw new IllegalArgumentException("List filter field requires a SQL expression and type");
@@ -49,10 +53,17 @@ public final class ListFilterQueryUtils {
             if ((elementsQuery == null) != (elementExpression == null)) {
                 throw new IllegalArgumentException("Collection filter requires both query and element expression");
             }
+            if (normalizedText && (type != Type.TEXT || elementsQuery != null)) {
+                throw new IllegalArgumentException("Normalized text requires a scalar text field");
+            }
         }
     }
 
     public static Field text(String expression) { return field(expression, Type.TEXT); }
+    /** Server-owned SQL already producing non-null, trimmed lowercase text; comparisons still run in SQL. */
+    public static Field normalizedText(String expression) {
+        return new Field(expression, Type.TEXT, null, null, true);
+    }
     public static Field number(String expression) { return field(expression, Type.NUMBER); }
     public static Field date(String expression) { return field(expression, Type.DATE); }
     public static Field dateTime(String expression) { return field(expression, Type.DATE_TIME); }
@@ -127,7 +138,7 @@ public final class ListFilterQueryUtils {
     private static Predicate predicate(Field field, JsonNode filter) {
         String operator = filter.get("operator").asText();
         JsonNode value = filter.get("value");
-        String actual = normalized(field.expression, field.type);
+        String actual = field.normalizedText ? field.expression : normalized(field.expression, field.type);
         List<Object> values = new ArrayList<>();
         String sql;
         switch (operator) {

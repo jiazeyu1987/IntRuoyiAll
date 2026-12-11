@@ -32,6 +32,8 @@
       </el-tabs>
 
       <UnifiedListTemplate
+        class="pqc-release-page__list"
+        show-filter-actions
         @query="handleQuery"
         @reset="resetQuery"
         :query-button-attrs="{ 'data-pqc-production-release-query': '' }"
@@ -48,22 +50,6 @@
         :show-column-settings="false"
         :column-filter-definitions="[...listColumnFilterDefinitions0, ...allColumnDisplayFilters0]"
       >
-        <template #filters>
-          <el-form :inline="true" :model="queryParams" class="pqc-release-page__filters">
-            <el-form-item label="工单号">
-              <el-input
-                v-model="queryParams.workOrderCode"
-                clearable
-                class="!w-200px"
-                data-pqc-production-release-work-order-filter
-              />
-            </el-form-item>
-            <el-form-item label="批次号">
-              <el-input v-model="queryParams.batchCode" clearable class="!w-200px" />
-            </el-form-item>
-          </el-form>
-        </template>
-
         <template #table="{ resolveRows }">
           <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon />
 
@@ -1138,9 +1124,36 @@ const allColumnDisplayFilters0: ListColumnFilterDefinition[] = [
   gap: 16px;
 }
 
-.pqc-release-page__tabs,
-.pqc-release-page__filters {
+.pqc-release-page__tabs {
   margin-bottom: 0;
+}
+
+.pqc-release-page__list :deep(.unified-list-template__filter-panel) {
+  flex-direction: row;
+  align-items: center;
+  overflow-x: auto;
+}
+
+.pqc-release-page__list :deep(.unified-list-template__multi-filter) {
+  flex: 1 0 280px;
+  min-width: 0;
+}
+
+.pqc-release-page__list :deep(.table-multi-filter) {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+.pqc-release-page__list :deep(.table-multi-filter__tabs-row) {
+  flex: 1 0 240px;
+  min-width: 0;
+}
+
+.pqc-release-page__list :deep(.table-multi-filter__condition-row),
+.pqc-release-page__list :deep(.list-filter-actions) {
+  flex-shrink: 0;
+  flex-wrap: nowrap;
 }
 
 .pqc-release-page__primary {

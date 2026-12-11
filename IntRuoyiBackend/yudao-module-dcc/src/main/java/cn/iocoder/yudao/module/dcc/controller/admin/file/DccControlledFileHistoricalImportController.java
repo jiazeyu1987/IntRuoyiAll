@@ -16,14 +16,14 @@ public class DccControlledFileHistoricalImportController {
     @Resource private DccControlledFileHistoricalImportService imports;
 
     @GetMapping("/options")
-    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:import')")
+    @PreAuthorize("isAuthenticated()")
     public CommonResult<DccControlledFileHistoricalImportService.Options> options(
             @RequestParam(required=false) Long dccProjectCodeId) {
         return success(imports.options(getLoginUserId(),dccProjectCodeId));
     }
 
     @PostMapping(consumes="multipart/form-data")
-    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:import')")
+    @PreAuthorize("isAuthenticated()")
     public CommonResult<DccControlledFileHistoricalImportService.Result> create(
             @Valid @ModelAttribute DccControlledFileHistoricalImportReqVO request) throws java.io.IOException {
         return success(imports.create(getLoginUserId(),request));

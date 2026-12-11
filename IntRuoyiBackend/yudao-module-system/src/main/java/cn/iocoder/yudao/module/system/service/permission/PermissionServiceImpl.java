@@ -351,40 +351,48 @@ public class PermissionServiceImpl implements PermissionService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     @Caching(evict = {
-            @CacheEvict(value = RedisKeyConstants.MENU_ROLE_ID_LIST,
+            @CacheEvict(cacheResolver = "roleMenuTimingCacheResolver", value = RedisKeyConstants.MENU_ROLE_ID_LIST,
             allEntries = true),
-            @CacheEvict(value = RedisKeyConstants.PERMISSION_MENU_ID_LIST,
+            @CacheEvict(cacheResolver = "roleMenuTimingCacheResolver", value = RedisKeyConstants.PERMISSION_MENU_ID_LIST,
             allEntries = true) // allEntries 清空所有缓存，主要一次更新涉及到的 menuIds 较多，反倒批量会更快
     })
     public void assignRoleMenu(Long roleId, Set<Long> menuIds, String reason, String idempotencyKey) {
+        long started = System.nanoTime();
         requirePermissionCommandEvidence(reason, idempotencyKey);
         Map<String, Object> requested = permissionSetState("roleId", roleId, "menuIds", menuIds);
         var command = permissionCommandProtocol.begin("system.permission.role-menu.assign", roleId,
                 reason, idempotencyKey, requested);
+        RoleMenuTiming.mark("command-begin", started, command.tenantId(), roleId, command.key());
+        RoleMenuTiming.trackCommit(command.tenantId(), roleId, command.key());
         applyRoleMenu(command, roleId, menuIds);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     @Caching(evict = {
-            @CacheEvict(value = RedisKeyConstants.MENU_ROLE_ID_LIST, allEntries = true),
-            @CacheEvict(value = RedisKeyConstants.PERMISSION_MENU_ID_LIST, allEntries = true)
+            @CacheEvict(cacheResolver = "roleMenuTimingCacheResolver", value = RedisKeyConstants.MENU_ROLE_ID_LIST, allEntries = true),
+            @CacheEvict(cacheResolver = "roleMenuTimingCacheResolver", value = RedisKeyConstants.PERMISSION_MENU_ID_LIST, allEntries = true)
     })
     public void assignTenantRoleMenu(Long tenantId, Long roleId, Set<Long> menuIds, String managementPermission,
                                      String reason, String idempotencyKey) {
+        long started = System.nanoTime();
         requireTenantAdministration(tenantId, managementPermission);
         var command = permissionCommandProtocol.beginTenantAdministration("system.permission.role-menu.assign", roleId,
                 reason, idempotencyKey, permissionSetState("roleId", roleId, "menuIds", menuIds), tenantId, managementPermission);
+        RoleMenuTiming.mark("command-begin", started, command.tenantId(), roleId, command.key());
+        RoleMenuTiming.trackCommit(command.tenantId(), roleId, command.key());
         applyRoleMenu(command, roleId, menuIds);
     }
 
     private void applyRoleMenu(PermissionCommandProtocol.Command command, Long roleId, Set<Long> menuIds) {
         if (command.replayed()) return;
+        long started = System.nanoTime();
         var authority = approvalAuthority.lockTenantApprovalAuthority(command.tenantId());
         requirePermissionRole(command.tenantId(), roleId);
         // 获得角色拥有菜单编号
         Set<Long> dbMenuIds = convertSet(roleMenuMapper.selectPermissionRowsForUpdate(command.tenantId(), roleId), RoleMenuDO::getMenuId);
         Set<Long> beforeMenuIds = sortedLongSet(dbMenuIds);
+        started = RoleMenuTiming.mark("authority-and-menu-locks", started, command.tenantId(), roleId, command.key());
         // 计算新增和删除的菜单编号
         Set<Long> menuIdList = CollUtil.emptyIfNull(menuIds);
         Collection<Long> createMenuIds = CollUtil.subtract(menuIdList, dbMenuIds);
@@ -399,11 +407,16 @@ public class PermissionServiceImpl implements PermissionService {
                 return entity;
             }));
         }
+        started = RoleMenuTiming.mark("insert-menus", started, command.tenantId(), roleId, command.key());
         if (CollUtil.isNotEmpty(deleteMenuIds)) {
             roleMenuMapper.deleteListByRoleIdAndMenuIds(roleId, deleteMenuIds);
         }
+        started = RoleMenuTiming.mark("delete-menus", started, command.tenantId(), roleId, command.key());
         var persisted = convertSet(roleMenuMapper.selectPermissionRowsForUpdate(command.tenantId(), roleId), RoleMenuDO::getMenuId);
         approvalAuthority.incrementLockedAuthorityRevision(command.tenantId(), authority.revision());
+        RoleMenuTiming.mark("reread-and-revision", started, command.tenantId(), roleId, command.key());
+        log.info("permission.role-menu changes tenantId={} roleId={} requestId={} addedCount={} removedCount={}",
+                command.tenantId(), roleId, command.key(), createMenuIds.size(), deleteMenuIds.size());
         permissionCommandProtocol.finish(command,
                 permissionSetState("roleId", roleId, "menuIds", beforeMenuIds),
                 permissionSetState("roleId", roleId, "menuIds", persisted));

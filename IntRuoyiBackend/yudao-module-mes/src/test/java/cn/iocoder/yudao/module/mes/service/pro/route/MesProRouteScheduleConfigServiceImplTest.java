@@ -31,6 +31,81 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class MesProRouteScheduleConfigServiceImplTest {
+    @Test
+    void nightShift_routeProcessModelAcceptsEnabledWorkstationWithoutLegacyProductionLine() {
+        var workstation = stubNightShiftWorkstation(null);
+        workstation.setSingleStandardHourlyCapacity(BigDecimal.TEN);
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any())).thenReturn(List.of());
+
+        scheduleConfigService.validateNightShiftResources(701L, "RESOURCE_CALCULATED");
+
+        org.mockito.Mockito.verifyNoInteractions(productionLineService);
+    }
+
+    @Test
+    void nightShift_explicitInvalidProductionLineStillFails() {
+        stubNightShiftWorkstation(901L);
+        var error = org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                () -> scheduleConfigService.validateNightShiftResources(701L, "MANUAL_OVERRIDE"));
+        assertTrue(error.getMessage().contains("工作站未绑定有效产线"));
+        org.mockito.Mockito.verify(productionLineService).getProductionLine(901L);
+    }
+
+    @Test
+    void nightShift_routeProcessStillRejectsMissingHourlyCapacity() {
+        stubNightShiftWorkstation(null);
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any())).thenReturn(List.of());
+        var error = org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                () -> scheduleConfigService.validateNightShiftResources(701L, "RESOURCE_CALCULATED"));
+        assertTrue(error.getMessage().contains("人工小时产能未配置"));
+    }
+
+    @Test
+    void nightShift_routeProcessStillRejectsMissingBoundMachine() {
+        stubNightShiftWorkstation(null);
+        when(workstationMachineService.getWorkstationMachineListByWorkstationIds(any())).thenReturn(List.of(
+                cn.iocoder.yudao.module.mes.dal.dataobject.md.workstation.MesMdWorkstationMachineDO.builder()
+                        .machineryId(901L).quantity(1).build()));
+        when(machineryService.getMachineryMap(any())).thenReturn(Map.of());
+        when(machineryProcessService.getMachineryProcessListByMachineryIdsAndProcessIds(any(), any()))
+                .thenReturn(List.of());
+        assertTrue(org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                () -> scheduleConfigService.validateNightShiftResources(701L, "RESOURCE_CALCULATED"))
+                .getMessage().contains("不存在"));
+    }
+
+    @Test
+    void nightShift_routeProcessStillRejectsMissingShiftHoursAndDisabledWorkstation() {
+        var workstation = stubNightShiftWorkstation(null);
+        workstation.setShiftHours(BigDecimal.ZERO);
+        assertTrue(org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                () -> scheduleConfigService.validateNightShiftResources(701L, "MANUAL_OVERRIDE"))
+                .getMessage().contains("工作站班次小时未配置"));
+        workstation.setShiftHours(BigDecimal.TEN);
+        workstation.setStatus(1);
+        assertTrue(org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+                () -> scheduleConfigService.validateNightShiftResources(701L, "INFINITE_FORMULA"))
+                .getMessage().contains("绑定的工作站未启用"));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"MANUAL_OVERRIDE", "INFINITE_FORMULA"})
+    void nightShift_routeProcessExplicitCapacityDoesNotRequireCalculatedResources(String mode) {
+        stubNightShiftWorkstation(null);
+        scheduleConfigService.validateNightShiftResources(701L, mode);
+        org.mockito.Mockito.verifyNoInteractions(productionLineService, workstationMachineService,
+                workstationWorkerService, machineryService, machineryProcessService);
+    }
+
+    private MesMdWorkstationDO stubNightShiftWorkstation(Long productionLineId) {
+        when(routeProcessService.resolveCurrentRouteProcess(701L, null, null)).thenReturn(
+                MesProRouteProcessDO.builder().id(701L).processId(99L).workstationId(801L).build());
+        var workstation = MesMdWorkstationDO.builder().id(801L).status(0)
+                .productionLineId(productionLineId).shiftHours(new BigDecimal("10.5")).build();
+        when(workstationService.getWorkstation(801L)).thenReturn(workstation);
+        return workstation;
+    }
+
     @Mock
     private MesProRouteCandidateConfigService routeCandidateConfigService;
 

@@ -15,6 +15,10 @@ public final class MesHandoffApprovalListFilters {
         var all=fields(facts,done);
         var whitelist=new HashMap<String,ListFilterQueryUtils.Field>();
         for(String key:cn.iocoder.yudao.module.bpm.approval.service.ApprovalListFilterValues.STATIC_KEYS)whitelist.put(key,all.get(key));
+        // These two labels are fixed for every handoff. Folding their normalized display avoids
+        // pathological JSqlParser lookahead with the surrounding binary eligibility predicates.
+        // Keep LIKE/eq/in in SQL so MySQL collation and literal wildcard escaping stay unchanged.
+        whitelist.put("source",ListFilterQueryUtils.normalizedText("'电子批记录审批 活跃订单交接任务'"));
         var params=new PageParam();params.setListFilters(filters);ListFilterQueryUtils.apply(params,query,whitelist);
     }
 }

@@ -139,7 +139,7 @@ test('patrol creation and selection use arbitrary server rounds without time slo
   const openPatrol = () => page.locator('[data-pqc-patrol-options]').click()
   try {
     await page.goto(pathToFileURL(html).href)
-    assert.deepEqual(await page.locator('[data-pqc-inspection-type-tab] strong').allTextContents(), ['首检(3/8)', '巡检(1/8)', '末检(0/8)'])
+    assert.deepEqual(await page.locator('[data-pqc-inspection-type-tab] strong').allTextContents(), ['首检(3/8 工序)', '巡检(1/8 工序)', '末检(0/8 工序)'])
     const firstButton = page.locator('[data-pqc-inspection-type-tab="FIRST"]')
     const firstAppearance = () => firstButton.evaluate(button => {
       const css = getComputedStyle(button), title = getComputedStyle(button.querySelector('strong'))
@@ -150,7 +150,7 @@ test('patrol creation and selection use arbitrary server rounds without time slo
     await page.waitForFunction(() => document.querySelector('.pqc-inspection-selector__type').classList.contains('is-complete'))
     assert.deepEqual(await firstAppearance(), ['rgb(225, 242, 233)', 'rgb(21, 100, 71)', '24px', '700'])
     await page.evaluate(() => { window.selectorState.tabs[0].submittedCount = 4 })
-    assert.equal(await page.locator('[data-pqc-inspection-type-tab="FIRST"] strong').innerText(), '首检(4/8)')
+    assert.equal(await page.locator('[data-pqc-inspection-type-tab="FIRST"] strong').innerText(), '首检(4/8 工序)')
     assert.deepEqual(await firstAppearance(), ['rgb(255, 243, 191)', 'rgb(128, 91, 16)', '24px', '700'])
     assert.doesNotMatch(await page.locator('#app').innerText(), /上午|下午/)
     await page.locator('[data-pqc-inspection-type-tab="PATROL"]').click()

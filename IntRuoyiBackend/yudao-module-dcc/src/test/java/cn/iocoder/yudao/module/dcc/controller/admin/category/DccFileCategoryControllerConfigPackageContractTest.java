@@ -104,14 +104,19 @@ class DccFileCategoryControllerConfigPackageContractTest extends BaseMockitoUnit
                 .thenReturn(Map.of());
         when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.UPLOAD))
                 .thenReturn(true);
+        when(permissionSupport.hasCategoryPermission(10L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
+                .thenReturn(true);
         when(permissionSupport.hasCategoryPermission(11L, 99L, DccFileCategoryPermissionActionEnum.UPLOAD))
                 .thenReturn(false);
+        when(permissionSupport.hasCategoryPermission(11L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
+                .thenReturn(true);
 
         List<DccFileCategoryRespVO> result = controller.getCategoryList().getCheckedData();
 
         assertEquals(2, result.size());
         assertTrue(result.get(0).getCanUpload());
         assertEquals(false, result.get(1).getCanUpload());
+        assertTrue(result.get(1).getCanView(), "浏览候选可见，但不授予上传权限");
     }
 
     @Test
@@ -133,6 +138,8 @@ class DccFileCategoryControllerConfigPackageContractTest extends BaseMockitoUnit
                 .thenReturn(Map.of(26L, new DccCategoryApprovalMatrixAdminService.MatrixPositionIds(
                         List.of(201L, 202L, 203L), List.of(301L, 302L))));
         when(permissionSupport.hasCategoryPermission(26L, 99L, DccFileCategoryPermissionActionEnum.UPLOAD))
+                .thenReturn(true);
+        when(permissionSupport.hasCategoryPermission(26L, 99L, DccFileCategoryPermissionActionEnum.VIEW))
                 .thenReturn(true);
 
         List<DccFileCategoryRespVO> result = controller.getCategoryList().getCheckedData();

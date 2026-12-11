@@ -1051,7 +1051,7 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
         if (!project.isLibrary() && !categoryPermissionSupport.hasCategoryPermission(category.getId(), userId,
                 DccFileCategoryPermissionActionEnum.UPLOAD)) throw new ServiceException(DCC_PROJECT_ACCESS_DENIED.getCode(),
                 "当前用户没有所选文件类型的上传权限，请联系文控管理员配置该文件类型的编辑授权");
-        if (!categoryPermissionSupport.hasEditableProjectCategory(userId, project.getId(), category.getId()))
+        if (!categoryPermissionSupport.hasUploadProjectCategory(userId, project.getId(), category.getId()))
             throw exception(DCC_PROJECT_ACCESS_DENIED);
         if (!Objects.equals(request.getCategoryId(),fileTypeTaxonomyAdminService.resolveActiveCategoryId(request.getFileTypeTaxonomyId()))) {
             throw exception(PROJECT_FILE_TEMPLATE_SELECTION_INVALID);
@@ -2986,7 +2986,12 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
                 .equals(StrUtil.trim(reqVO.getChangeType()))
                 && reqVO.getRevisionSourceControlledFileId() != null;
         DccFileCategoryDO category = validateCategory(reqVO.getCategoryId());
-        if (!categoryPermissionSupport.hasEditableProjectCategory(userId, projectCode.getId(), category.getId())) {
+        boolean newUpload = DccControlledFileProcessTypeEnum.CONTROLLED_FILE.getCode().equals(processType)
+                && DccControlledFileChangeTypeEnum.NEW.getCode().equals(StrUtil.trim(reqVO.getChangeType()));
+        boolean projectCategoryAllowed = newUpload
+                ? categoryPermissionSupport.hasUploadProjectCategory(userId, projectCode.getId(), category.getId())
+                : categoryPermissionSupport.hasEditableProjectCategory(userId, projectCode.getId(), category.getId());
+        if (!projectCategoryAllowed) {
             if (controlledUploadSubmit) {
                 projectAccessService.assertProjectEditorOrOwner(userId, projectCode.getId());
                 throw new ServiceException(DCC_PROJECT_ACCESS_DENIED.getCode(),
