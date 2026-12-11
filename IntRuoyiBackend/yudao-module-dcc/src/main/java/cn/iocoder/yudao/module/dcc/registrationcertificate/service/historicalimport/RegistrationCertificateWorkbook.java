@@ -96,11 +96,14 @@ public final class RegistrationCertificateWorkbook {
             f.setHistoricalSheet(name);
             f.setHistoricalRow(n+1);
             var original = new LinkedHashMap<String,String>();
-            for (int c=0;c<v.length;c++) if (v[c]!=null) original.put(labels.get(c),v[c]);
+            // Keep the displayed source text separate from values normalized for business rules.
+            // In particular, '/' means an absent business date, but is not an empty source cell.
+            for (int c=0;c<v.length;c++) original.put(labels.get(c), originalAt(sheet,n,c));
             f.setHistoricalValues(original);
             if (!domestic) {
                 f.setProjectCode(at(sheet, n, labels.size()));
-                if (f.getProjectCode() != null) original.put("项目代码", f.getProjectCode());
+                if (sheet.getRow(n).getLastCellNum() > labels.size())
+                    original.put("项目代码", originalAt(sheet,n,labels.size()));
             }
             String holder = domestic ? v[0] : ce ? v[1] : v[0];
             String company = holder == null ? null : holder.lines().findFirst().orElseThrow().strip();
@@ -178,6 +181,54 @@ public final class RegistrationCertificateWorkbook {
 
     private String at(Sheet sheet,int row,int col) {
         return sheet.getRow(row)==null ? null : value(sheet.getRow(row).getCell(col));
+    }
+
+    private String originalAt(Sheet sheet, int row, int col) {
+        for (var region : sheet.getMergedRegions()) {
+            if (region.isInRange(row, col)) {
+                row = region.getFirstRow();
+                col = region.getFirstColumn();
+                break;
+            }
+        }
+        var sourceRow = sheet.getRow(row);
+        var cell = sourceRow == null ? null : sourceRow.getCell(col);
+        if (cell == null) return "";
+        if (cell.getCellType() == CellType.FORMULA || cell.getCellType() == CellType.ERROR)
+            throw problem(sheet,row,"请先将公式或错误单元格转成有效值：" + cell.getAddress());
+        return formatter.formatCellValue(cell);
+    }
+
+    public record CompanyDocument(int row, Map<String, String> values) {}
+
+    /** Company licences are source records, not product registration certificates. */
+    public List<CompanyDocument> readCompanyDocuments(InputStream input) throws IOException {
+        try (var book = new XSSFWorkbook(input)) {
+            var sheet = book.getSheet("公司证件");
+            if (sheet == null) return List.of();
+            if (sheet.getLastRowNum() > 10000 || sheet.getNumMergedRegions() > 2000)
+                throw invalidParamException("公司证件超出导入行数或合并区域限制");
+            var labels = List.of("序号", "公司", "证件名称", "证件编号", "首次批准日期", "生效日期", "有效期至", "地址");
+            if (!headings(sheet, 0, 0, labels.toArray(String[]::new)))
+                throw problem(sheet,0,"公司证件表头不匹配");
+            var result = new ArrayList<CompanyDocument>();
+            for (int r = 1; r <= sheet.getLastRowNum(); r++) {
+                var row = sheet.getRow(r);
+                if (row == null) continue;
+                var values = new LinkedHashMap<String,String>();
+                boolean populated = false;
+                for (int c = 0; c < Math.max(labels.size(), row.getLastCellNum()); c++) {
+                    String text = originalAt(sheet,r,c);
+                    values.put(c < labels.size() ? labels.get(c) : "附注" + (c-labels.size()+1), text);
+                    populated |= !text.isEmpty();
+                }
+                if (!populated) continue;
+                if (values.get("公司").isBlank() || values.get("证件名称").isBlank())
+                    throw problem(sheet,r,"缺少公司或证件名称");
+                result.add(new CompanyDocument(r+1, values));
+            }
+            return result;
+        }
     }
 
     private void validateProjectHeading(Sheet sheet, int row, int column) {

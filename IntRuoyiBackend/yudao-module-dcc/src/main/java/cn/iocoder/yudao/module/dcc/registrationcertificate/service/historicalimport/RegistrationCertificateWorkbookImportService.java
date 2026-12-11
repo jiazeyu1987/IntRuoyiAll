@@ -22,15 +22,19 @@ public class RegistrationCertificateWorkbookImportService {
     private final DccRegistrationCertificateMigrationService migration;
     private final cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificatePrerequisiteValidator validator;
 
-    public record ImportResult(Map<String,Integer> sheetCounts, int inserted, int existing) {}
+    public record ImportResult(Map<String,Integer> sheetCounts, int inserted, int existing,
+                               int restored, int companyInserted, int companyExisting) {}
 
+    @org.springframework.transaction.annotation.Transactional(rollbackFor = Exception.class)
     public ImportResult importFile(MultipartFile file, Long actor) throws IOException {
         if (file.isEmpty() || file.getSize() > 10 * 1024 * 1024)
             throw invalidParamException("请选择不超过 10 MB 的注册证 Excel 文件");
         byte[] bytes = file.getBytes();
         List<RegistrationCertificateWorkbook.Entry> entries;
+        List<RegistrationCertificateWorkbook.CompanyDocument> companyDocuments;
         try {
             entries = new RegistrationCertificateWorkbook().read(new ByteArrayInputStream(bytes));
+            companyDocuments = new RegistrationCertificateWorkbook().readCompanyDocuments(new ByteArrayInputStream(bytes));
         } catch (IOException | org.apache.poi.UnsupportedFileFormatException | org.apache.poi.ooxml.POIXMLException ex) {
             throw invalidParamException("无法读取工作簿，请上传有效的 .xlsx 文件：" + ex.getMessage());
         }
@@ -68,7 +72,41 @@ public class RegistrationCertificateWorkbookImportService {
         }
         String hash = HexFormat.of().withUpperCase().formatHex(org.apache.commons.codec.digest.DigestUtils.sha256(bytes));
         var result = migration.commitWorkbookRows(tenant, actor, hash, UUID.randomUUID().toString(), rows);
-        return new ImportResult(counts,result.committedCount(),result.replayedCount());
+        int companyInserted = 0;
+        String filename = file.getOriginalFilename();
+        if (filename == null || filename.length() > 255) throw invalidParamException("文件名为空或超过255字符");
+        for (var document : companyDocuments) {
+            var existing = jdbc.queryForList("SELECT values_json FROM dcc_registration_workbook_company_document WHERE tenant_id=? AND source_hash=? AND source_row=?",
+                    String.class, tenant, hash, document.row());
+            String json = cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(document.values());
+            if (!existing.isEmpty()) {
+                if (!cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree(existing.get(0))
+                        .equals(cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree(json)))
+                    throw invalidParamException("公司证件 第" + document.row() + "行：已有原始记录与文件不一致，导入已取消");
+                continue;
+            }
+            jdbc.update("INSERT INTO dcc_registration_workbook_company_document (tenant_id,source_hash,source_filename,source_row,values_json,imported_by) VALUES (?,?,?,?,?,?)",
+                    tenant,hash,filename,document.row(),json,actor);
+            companyInserted++;
+        }
+        counts.put("公司证件", companyDocuments.size());
+        return new ImportResult(counts,result.committedCount(),result.replayedCount(),result.restoredCount(),
+                companyInserted,companyDocuments.size()-companyInserted);
+    }
+
+    public record CompanyDocumentView(long id, String sourceFilename, String sourceHash, int sourceRow,
+                                      com.fasterxml.jackson.databind.JsonNode values) {}
+
+    public cn.iocoder.yudao.framework.common.pojo.PageResult<CompanyDocumentView> companyDocuments(int pageNo, int pageSize) {
+        if (pageNo < 1 || pageNo > 100000 || pageSize < 1 || pageSize > 100)
+            throw invalidParamException("分页参数无效");
+        long tenant = TenantContextHolder.getRequiredTenantId();
+        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM dcc_registration_workbook_company_document WHERE tenant_id=?", Long.class, tenant);
+        var list = jdbc.query("SELECT id,source_filename,source_hash,source_row,values_json FROM dcc_registration_workbook_company_document WHERE tenant_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
+                (rs,n) -> new CompanyDocumentView(rs.getLong("id"),rs.getString("source_filename"),rs.getString("source_hash"),
+                        rs.getInt("source_row"), cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseTree(rs.getString("values_json"))),
+                tenant,pageSize,(pageNo-1)*pageSize);
+        return new cn.iocoder.yudao.framework.common.pojo.PageResult<>(list,total);
     }
 
     private static boolean tooLong(String value,int max) {
