@@ -38,6 +38,7 @@ class DccWorkflowSignedArrangementTransactionTest extends BaseDbUnitTest {
     @Resource DccControlledFileMasterMapper masters;
     @Resource DccControlledFileTaskAssigneeSnapshotMapper obligations;
     @Resource DccControlledFileSignatureMapper signatures;
+    @Resource DccControlledFileAttachmentMapper attachments;
     @Resource cn.iocoder.yudao.module.dcc.dal.mysql.protection.DccControlledFileTemporaryFileMapper trainingTickets;
     JdbcTemplate jdbc;ProcessEngine engine;DccWorkflowSignoffAssignmentService assignment;
     GxpAuditService audit;String processId,taskId;DccControlledFileTaskAssigneeSnapshotDO obligation;
@@ -49,6 +50,8 @@ class DccWorkflowSignedArrangementTransactionTest extends BaseDbUnitTest {
         for(String sql:Files.readString(Path.of("../sql/mysql/20260930_dcc_d_relations.sql")).replaceAll("(?m)^--.*$","").split(";"))
             if(!sql.isBlank())jdbc.execute(sql);
         for(String table:TABLES)jdbc.update("DELETE FROM "+table);
+        jdbc.execute("CREATE TABLE IF NOT EXISTS dcc_controlled_file_attachment(id BIGINT AUTO_INCREMENT PRIMARY KEY,controlled_file_id BIGINT,storage_file_id BIGINT,original_file_name VARCHAR(255),content_type VARCHAR(128),file_size BIGINT,file_sha256 VARCHAR(64),sort_no INT,attachment_purpose VARCHAR(32),application_process_instance_id VARCHAR(128),uploaded_by BIGINT,uploaded_username_snapshot VARCHAR(64),uploaded_nickname_snapshot VARCHAR(128),uploaded_at TIMESTAMP,tenant_id BIGINT,create_time TIMESTAMP,update_time TIMESTAMP,creator VARCHAR(64),updater VARCHAR(64),deleted BIT DEFAULT 0)");
+        jdbc.update("DELETE FROM dcc_controlled_file_attachment WHERE controlled_file_id=42 AND tenant_id=1");
         jdbc.update("DELETE FROM dcc_controlled_file_related_file");
         jdbc.update("DELETE FROM dcc_controlled_file_task_assignee_snapshot WHERE controlled_file_id=42 AND tenant_id=1");
         var config=new SpringProcessEngineConfiguration();config.setDataSource(dataSource);config.setTransactionManager(manager);
@@ -85,7 +88,7 @@ class DccWorkflowSignedArrangementTransactionTest extends BaseDbUnitTest {
                 .obligationId("42:MATRIX_REVIEW:51").build();obligations.insert(obligation);
         var bpm=new BpmTaskServiceImpl();wire(bpm,"taskService",engine.getTaskService());
         var users=mock(AdminUserApi.class);when(users.getUser(anyLong())).thenAnswer(call->new AdminUserRespDTO().setId(call.getArgument(0))
-                .setStatus(0).setDeptId(51L).setNickname("事务测试账号").setPostIds(Set.of(10L)));
+                .setTenantId(1L).setStatus(0).setDeptId(51L).setNickname("事务测试账号").setPostIds(Set.of(10L)));
         var resolver=new DccLatestControlledFileResolverImpl();wire(resolver,"fileMapper",files,"masterMapper",masters);
         var access=new DccRelationAccessPolicyImpl();wire(access,"query",mock(DccControlledFileQueryService.class),
                 "obligations",obligations,"tasks",engine.getTaskService(),"users",users,"masters",masters,"projects",mock(DccProjectAccessService.class));
@@ -99,11 +102,22 @@ class DccWorkflowSignedArrangementTransactionTest extends BaseDbUnitTest {
                     .signatureMode("PASSWORD").passwordVerified(true).signedAt(LocalDateTime.now().withNano(0)).comment(call.getArgument(7))
                     .evidencePayloadVersion("v4-workflow").evidenceStatus("VALID").build();
             assertEquals(1,signatures.insert(signed));
-            return DccUnifiedSignatureResult.builder().signatureId(signed.getId()).evidenceStatus("VALID").build();
+            return DccUnifiedSignatureResult.builder().signatureId(signed.getId()).signedAt(signed.getSignedAt()).evidenceStatus("VALID").build();
         });
         var definitions=new cn.iocoder.yudao.module.bpm.service.definition.BpmProcessDefinitionServiceImpl();
         wire(definitions,"repositoryService",engine.getRepositoryService());
         assignment=new DccWorkflowSignoffAssignmentService();
+        // This transaction suite exercises real remediation, signatures and Flowable; stage preparation is a separate port.
+        var stage=mock(cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationStageSnapshotService.class);
+        when(stage.prepare(any(),any(),any(),any(),any(),anyString(),isNull(),anyString())).thenAnswer(call->{
+            var identity=call.<cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationStageContracts.ValidatedTaskIdentity>getArgument(2);
+            String digest=cn.hutool.crypto.digest.DigestUtil.sha256Hex(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(
+                    java.util.Arrays.<Object>asList(identity,call.getArgument(3),call.getArgument(4),call.getArgument(7))));
+            return new cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationStageContracts.Prepared(call.getArgument(0),call.getArgument(1),
+                    identity,call.getArgument(5),"a".repeat(64),digest,digest,call.getArgument(7),List.of(),call.getArgument(4));
+        });
+        var rounds=mock(DccApplicationRoundService.class);when(rounds.require(eq("REVISION"),eq(42L),eq(processId))).thenReturn(1);
+        wire(assignment,"rounds",rounds,"relationStageService",stage,"signatureMapper",signatures);
         wire(assignment,"definitions",definitions);
         wire(assignment,"fileMapper",files,"masterMapper",masters,"snapshotMapper",obligations,"bpmTaskService",bpm,
                 "taskService",engine.getTaskService(),"runtimeService",engine.getRuntimeService(),"adminUserApi",users,
@@ -179,53 +193,70 @@ class DccWorkflowSignedArrangementTransactionTest extends BaseDbUnitTest {
             engine.getRuntimeService().deleteProcessInstance(request.getId(),request.getReason());return null;})
                 .when(bpm).cancelProcessInstanceByStartUser(eq(99L),any());
         wire(workflow,"controlledFileMapper",files,"controlledFileMasterMapper",masters,"bpmProcessInstanceService",bpm,"platformAdapter",platform);
+        var categories=mock(DccControlledFileCategoryPermissionSupport.class);
+        when(categories.hasFilePermission(any(),eq(99L),eq(cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum.UPLOAD))).thenReturn(true);
+        wire(workflow,"categoryPermissionSupport",categories);
         return workflow;
     }
     private void withdraw(DccControlledFileWorkflowServiceImpl workflow) {
         var request=new cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileWithdrawReqVO();request.setReason("正式撤回测试");
+        request.setProcessInstanceId(processId);
         tx().executeWithoutResult(s->workflow.withdrawControlledFile(99L,42L,request));
     }
-    @Test void actualTrainingTicketBindingAndReceiveTaskAdvanceCommitTogether() {
+    @Test void actualTrainingTicketBindingAndReceiveTaskAdvanceCommitTogether() throws Exception {
         var workflow=trainingWorkflow();var request=trainingRequest();
         tx().executeWithoutResult(s->workflow.uploadTrainingRecord(99L,42L,request));
-        assertEquals("BOUND",ticketState());assertEquals(42L,jdbc.queryForObject("SELECT bound_controlled_file_id FROM dcc_controlled_file_temporary_file WHERE upload_ticket='TRAINING-TXN'",Long.class));
+        assertEquals(1,attachments.selectCount(null));assertEquals("BOUND",ticketState());assertEquals(42L,jdbc.queryForObject("SELECT bound_controlled_file_id FROM dcc_controlled_file_temporary_file WHERE upload_ticket='TRAINING-TXN'",Long.class));
         assertEquals(810L,files.selectById(42L).getTrainingRecordFileId());assertEquals("PENDING_DOC_CONTROL_REVIEW",files.selectById(42L).getStatus());
         assertEquals(0,engine.getRuntimeService().createExecutionQuery().processInstanceId(processId).activityId("TRAINING").count());
         assertEquals("DOC_CONTROL_REVIEW",engine.getTaskService().createTaskQuery().processInstanceId(processId).singleResult().getTaskDefinitionKey());
     }
-    @Test void failedOuterTrainingTransactionRestoresTheAvailableTicketAndWaitingExecution() {
+    @Test void failedOuterTrainingTransactionRestoresTheAvailableTicketAndWaitingExecution() throws Exception {
         var workflow=trainingWorkflow();var request=trainingRequest();
         assertThrows(IllegalStateException.class,()->tx().executeWithoutResult(s->{workflow.uploadTrainingRecord(99L,42L,request);throw new IllegalStateException("training commit failed");}));
-        assertEquals("AVAILABLE",ticketState());assertNull(files.selectById(42L).getTrainingRecordFileId());
+        assertEquals(0,attachments.selectCount(null));assertEquals("AVAILABLE",ticketState());assertNull(files.selectById(42L).getTrainingRecordFileId());
         assertEquals("PENDING_APPLICANT_TRAINING_RECORD",files.selectById(42L).getStatus());
         assertEquals(1,engine.getRuntimeService().createExecutionQuery().processInstanceId(processId).activityId("TRAINING").count());
         assertNull(engine.getTaskService().createTaskQuery().processInstanceId(processId).singleResult());
     }
-    @Test void anAvailableTicketFromAnotherTrainingRoundNeverBindsToTheCurrentWaitingVersion() {
+    @Test void anAvailableTicketFromAnotherTrainingRoundNeverBindsToTheCurrentWaitingVersion() throws Exception {
         var workflow=trainingWorkflow();var request=trainingRequest();
         jdbc.update("UPDATE dcc_controlled_file_temporary_file SET session_id='dcc-training:42:3:old:session' WHERE upload_ticket='TRAINING-TXN'");
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,()->tx().executeWithoutResult(s->workflow.uploadTrainingRecord(99L,42L,request)));
-        assertEquals("AVAILABLE",ticketState());assertNull(files.selectById(42L).getTrainingRecordFileId());
+        assertEquals(0,attachments.selectCount(null));assertEquals("AVAILABLE",ticketState());assertNull(files.selectById(42L).getTrainingRecordFileId());
         assertEquals(1,engine.getRuntimeService().createExecutionQuery().processInstanceId(processId).activityId("TRAINING").count());
     }
-    private DccControlledFileWorkflowServiceImpl trainingWorkflow() {
+    private DccControlledFileWorkflowServiceImpl trainingWorkflow() throws Exception {
         engine.getTaskService().complete(taskId);
         jdbc.update("UPDATE dcc_controlled_file SET status='PENDING_APPLICANT_TRAINING_RECORD',need_training=1 WHERE id=42");
         var session=trainingRequest().getSessionId();
+        byte[] trainingContent=new byte[128];
+        String trainingHash=cn.hutool.crypto.digest.DigestUtil.sha256Hex(trainingContent);
         jdbc.update("""
                 INSERT INTO dcc_controlled_file_temporary_file(upload_ticket,session_id,purpose,category_id,uploader_id,original_file_name,
                   content_type,file_size,file_sha256,storage_file_id,status,expire_time,cleanup_status,tenant_id,deleted)
-                VALUES('TRAINING-TXN',?,'TRAINING_RECORD',10,99,'offline.pdf','application/pdf',128,'test-only-body-hash',810,'AVAILABLE',?,'ACTIVE',1,0)
-                """,session,LocalDateTime.now().plusDays(1));
+                VALUES('TRAINING-TXN',?,'TRAINING_RECORD',10,99,'offline.pdf','application/pdf',128,?,810,'AVAILABLE',?,'ACTIVE',1,0)
+                """,session,trainingHash,LocalDateTime.now().plusDays(1));
         var fileStorage=mock(cn.iocoder.yudao.module.infra.dal.mysql.file.FileMapper.class);
-        when(fileStorage.selectById(810L)).thenReturn(cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO.builder().id(810L).name("offline.pdf").type("application/pdf").build());
+        when(fileStorage.selectById(810L)).thenReturn(cn.iocoder.yudao.module.infra.dal.dataobject.file.FileDO.builder().id(810L).configId(1L).path("offline.pdf").size(128L).name("offline.pdf").type("application/pdf").build());
         var ticketService=new cn.iocoder.yudao.module.dcc.service.upload.DccUploadTicketServiceImpl();
-        wire(ticketService,"temporaryFileMapper",trainingTickets,"fileMapper",fileStorage);
+        var storage=mock(cn.iocoder.yudao.module.infra.service.file.FileService.class);
+        when(storage.getFileContent(1L,"offline.pdf")).thenReturn(trainingContent);
+        wire(ticketService,"temporaryFileMapper",trainingTickets,"fileMapper",fileStorage,"fileService",storage);
         var processService=new cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceServiceImpl();wire(processService,"runtimeService",engine.getRuntimeService());
         var taskService=new BpmTaskServiceImpl();wire(taskService,"runtimeService",engine.getRuntimeService());
         var permission=mock(cn.iocoder.yudao.module.system.api.permission.PermissionApi.class);when(permission.hasAnyRoles(99L,"doc_control")).thenReturn(true);
         var categories=mock(DccControlledFileCategoryPermissionSupport.class);when(categories.hasCategoryPermission(any(),eq(99L),any())).thenReturn(true);
+        var training=mock(DccOfflineTrainingRecordService.class);
+        when(training.requireUpload(eq(99L),any())).thenAnswer(call->new DccOfflineTrainingRecordService.Waiting(
+                call.getArgument(1),processId,engine.getRuntimeService().createExecutionQuery().processInstanceId(processId).activityId("TRAINING").singleResult().getId()));
+        when(training.requireConfiguredRecipients(any())).thenReturn(List.of(99L));
+        var users=mock(AdminUserApi.class);
+        when(users.getUser(99L)).thenReturn(new AdminUserRespDTO().setId(99L).setTenantId(1L).setStatus(0).setUsername("training-applicant").setNickname("培训申请人"));
+        var attachmentService=new DccControlledFileAttachmentServiceImpl();
+        wire(attachmentService,"attachmentMapper",attachments,"controlledFileMapper",files,"fileMapper",fileStorage,"users",users,"offlineTraining",training);
         var workflow=new DccControlledFileWorkflowServiceImpl();
+        wire(workflow,"offlineTraining",training,"attachmentService",attachmentService);
         wire(workflow,"controlledFileMapper",files,"controlledFileMasterMapper",masters,"versionPolicy",DccControlledFileVersionPolicy.defaultPolicy(),
                 "bpmProcessInstanceService",processService,"bpmTaskService",taskService,"uploadTicketService",ticketService,"permissionApi",permission,"categoryPermissionSupport",categories);
         return workflow;

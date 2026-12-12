@@ -62,7 +62,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.DCC_PROJECT_A
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 
 @Import({DccControlledFileLifecycleService.class,DccLifecycleEffectiveContractResolver.class,DccWorkflowDatePolicy.class,DccWorkflowFileStateAudit.class,
-        DccBoundWorkflowContractResolver.class,DccObsoleteFormPreparationProof.class,DccApprovalPreparationProofStore.class,
+        DccBoundWorkflowContractResolver.class,DccDelayedEffectiveConfirmationEvidence.class,DccApprovalMatrixTokenService.class,DccObsoleteFormPreparationProof.class,DccApprovalPreparationProofStore.class,
         DccObsoleteFormRuntimeStore.class,DccObsoleteFormRuntimeSnapshotMapper.class,DccObsoleteFormRuntimeObligationMapper.class,
         DccObsoleteRetentionService.class,DccControlledFileNameClaimService.class,DccApplicationRoundService.class,
         DccDistributionBatchService.class,DccWorkflowDistributionService.class,
@@ -97,6 +97,8 @@ class DccRelationControlledEventIntegrationTest extends BaseDbUnitTest {
     @Resource DccApplicationRoundService relationRounds;
     @Resource DccDistributionBatchMapper batchRows;
     @MockitoBean DccControlledFileQueryService query;
+    @MockitoBean DccControlledFileHistoricalImportService historicalImport;
+    @MockitoBean DccControlledFileApprovalRouteAssigneeResolver customRouteResolver;
     @MockitoBean TaskService tasks;
     // Current unbound-read authorization dependencies; these bound participant fixtures do not call them.
     @MockitoBean cn.iocoder.yudao.module.bpm.service.task.BpmTaskService readBpmTasks;
@@ -117,6 +119,7 @@ class DccRelationControlledEventIntegrationTest extends BaseDbUnitTest {
     @MockitoBean DccControlledFileCategoryPermissionSupport distributionPermissions;
     @MockitoBean DccControlledFileFinalizationService distributionFinalization;
     @MockitoBean DccControlledFileMessageDeliveryService distributionDelivery;
+    @MockitoBean DccDistributionRosterSource distributionRoster;
     @BeforeEach void seed() throws Exception {
         try(var connection=jdbc.getDataSource().getConnection()){assertTrue(connection.getMetaData().getURL().startsWith("jdbc:h2:mem:"));}
         createActualPlatformTables();
@@ -125,6 +128,11 @@ class DccRelationControlledEventIntegrationTest extends BaseDbUnitTest {
         DccRelationStageH2Schema.createRoundTable(jdbc);
         for(String sql:new ClassPathResource("sql/dcc_d_platform_message_fixture.sql").getContentAsString(StandardCharsets.UTF_8).split(";"))if(!sql.isBlank())jdbc.execute(sql);
         cleanupOwnTables();queue.tasks.clear();dates.setZoneId("Asia/Singapore");dates.setReminderLeadDays(3);
+        jdbc.execute("CREATE TABLE IF NOT EXISTS system_users(id BIGINT PRIMARY KEY,tenant_id BIGINT,username VARCHAR(64),nickname VARCHAR(64),status INT,deleted INT DEFAULT 0)");
+        jdbc.update("MERGE INTO system_users(id,tenant_id,username,nickname,status,deleted) KEY(id) VALUES(7,1,'dcc-d-control','文控',0,0)");
+        jdbc.update("INSERT INTO gxp_audit_ledger_sequence(tenant_id,next_ledger_sequence) VALUES(1,1)");
+        jdbc.update("INSERT INTO gxp_audit_policy_activation(tenant_id,policy_version,policy_hash,request_id,actor_id,approval_reference,activated_at_utc,effective_after_sequence,canonical_activation_json,activation_hash) VALUES(1,'DCC-D-ISOLATED',?,'DccRelationControlledEventIntegrationTest',7,'ISOLATED_TEST',CURRENT_TIMESTAMP,0,'{}',?)","0".repeat(64),"1".repeat(64));
+        when(distributionRoster.resolve(any())).thenReturn(new DccDistributionRosterSource.NotReady("EMPTY_SCOPE_UNDECIDED","isolated fixture: formal scope not decided"));
         prepareExactLegacyProcesses();
         when(signatureManagement.verifySignatureEvidence(anyLong())).thenThrow(new AssertionError("PRESET_DATE fixture must not invoke signed-mode verifier"));
         doThrow(new AssertionError("undecided roster must not send distribution jobs")).when(distributionDelivery).dispatchMessageJob(any(),anyMap());
@@ -176,10 +184,10 @@ class DccRelationControlledEventIntegrationTest extends BaseDbUnitTest {
         jdbc.update("INSERT INTO dcc_controlled_file(id,master_id,category_id,directory_id,source_file_id,original_file_id,file_name,title,file_number,version_no,status,submitter_id,requester_id,tenant_id,published_file_id,stamped_file_id,effective_mode,effective_date,distribution_department_ids_json,process_instance_id,dcc_project_code_id) VALUES(?,?,1,1,100,100,'测试.pdf','测试',?,?,?,7,7,1,100,100,?,?, '[]',?,1)",id,master,master==10?"SOURCE":"TARGET",version,status,null,date,round);
     }
     void policy(String id){jdbc.update("INSERT INTO gxp_audit_policy_operation(tenant_id,policy_version,operation_id,source_type,source_locator,domain,subject_type,action_type,reason_policy,signature_policy,state_policy,retention_class,test_ids,owner,applicability,active) VALUES(1,'DCC-D-ISOLATED',?,'SERVICE_METHOD','DCC.TEST','DCC','DCC_RELATION','CREATE','REQUIRED','NOT_REQUIRED','ABSENT_TO_PRESENT','GXP_CONTROLLED_DOCUMENT','INT-D-01','dcc-d','GXP',TRUE)",id);}
-    void batchPolicy(String operation){jdbc.update("INSERT INTO gxp_audit_policy_operation(tenant_id,policy_version,operation_id,source_type,source_locator,domain,subject_type,action_type,reason_policy,signature_policy,state_policy,retention_class,test_ids,owner,applicability,active) VALUES(1,'W04-TRUE-BATCH-FIXTURE',?,'SERVICE_METHOD','W04_BATCH_ACTUAL','DCC','DCC_DISTRIBUTION_BATCH','UPDATE','REQUIRED','NOT_REQUIRED','PRESENT_TO_PRESENT','GXP_CONTROLLED_DOCUMENT','BATCH14','W04','GXP',TRUE)",operation);}
+    void batchPolicy(String operation){jdbc.update("INSERT INTO gxp_audit_policy_operation(tenant_id,policy_version,operation_id,source_type,source_locator,domain,subject_type,action_type,reason_policy,signature_policy,state_policy,retention_class,test_ids,owner,applicability,active) VALUES(1,'DCC-D-ISOLATED',?,'SERVICE_METHOD','W04_BATCH_ACTUAL','DCC','DCC_DISTRIBUTION_BATCH','UPDATE','REQUIRED','NOT_REQUIRED','PRESENT_TO_PRESENT','GXP_CONTROLLED_DOCUMENT','BATCH14','W04','GXP',TRUE)",operation);}
     void cleanupOwnTables(){for(String table:List.of("dcc_distribution_dispatch_attempt","dcc_distribution_batch","dcc_relation_stage_member","dcc_relation_stage_snapshot","controlled_content_transition_audit","controlled_content_version_ref","dcc_relation_change_command","dcc_relation_notification_outbox","dcc_relation_remediation_task","dcc_relation_controlled_event","dcc_relation_arrangement","dcc_current_file_relation","dcc_current_file_relation_set","system_tenant_notify_message"))jdbc.update("DELETE FROM "+table);jdbc.update("DELETE FROM dcc_application_round_link WHERE tenant_id=1 AND application_id IN (1,2)");jdbc.update("DELETE FROM dcc_controlled_file_related_file WHERE controlled_file_id=2");jdbc.update("DELETE FROM dcc_controlled_file_task_assignee_snapshot WHERE controlled_file_id=2");}
     @AfterEach void after(){
-        cleanupOwnTables();queue.tasks.clear();SecurityContextHolder.clearContext();
+        cleanupOwnTables();jdbc.update("DELETE FROM system_users WHERE tenant_id=1 AND id=7");queue.tasks.clear();SecurityContextHolder.clearContext();
         if(contractEngine!=null){contractEngine.getRepositoryService().createDeploymentQuery().list().forEach(row->contractEngine.getRepositoryService().deleteDeployment(row.getId(),true));contractEngine.close();}
     }
     void prepareExactLegacyProcesses() throws Exception {
@@ -345,7 +353,7 @@ class DccRelationControlledEventIntegrationTest extends BaseDbUnitTest {
         var prepared=new TransactionTemplate(manager).execute(s->service.prepare(7L,2L,identity,List.of(),List.of(),"audit-ref-cmd",null,"签名关联测试"));
         var failure=assertThrows(ServiceException.class,()->new TransactionTemplate(manager).execute(s->{
             var record=DccControlledFileSignatureDO.builder().controlledFileId(2L).revisionId(2L).versionNo("B/1").processInstanceId(nativeRound)
-                    .taskId("audit-ref-task").actorId(7L).actionType("ASSIGN").signatureMode("PASSWORD").signedAt(dates.now())
+                    .taskId("audit-ref-task").actorId(7L).actionType("ASSIGN").signatureMode("PASSWORD").signedAt(dates.now().withNano(0))
                     .evidenceHash("actual-projection-reference-test").evidenceStatus("VALID").comment("签名关联测试；"+prepared.signedReasonMarker()).build();
             assertEquals(1,signatures.insert(record));
             service.freeze(prepared,new DccRelationStageContracts.SignatureIdentity(record.getId(),record.getSignedAt(),record.getEvidenceHash()));
@@ -389,7 +397,7 @@ class DccRelationControlledEventIntegrationTest extends BaseDbUnitTest {
         assertEquals(0,count("system_tenant_notify_message"));assertTrue(queue.tasks.isEmpty());assertEquals(1,count("dcc_relation_arrangement"));
     }
     @Test void lateHistoricalEventCannotRegressCurrentRelationsUsingACachedLatestPointer() throws Exception {
-        var oldTime=dates.now().minusDays(5);
+        var oldTime=dates.now().minusDays(5).withNano(0);
         jdbc.update("UPDATE dcc_controlled_file SET controlled_time=? WHERE id=1",oldTime);
         jdbc.update("INSERT INTO dcc_workflow_lifecycle_event(tenant_id,event_key,event_type,master_id,controlled_file_id,previous_active_file_id,version_no,approval_process_instance_id,occurred_at,delivery_status) VALUES(1,?,'CONTROLLED',10,1,NULL,'A/1',?,?,'PENDING')","DCC:1:1:"+baselineRound+":CONTROLLED",baselineRound,oldTime);
         var oldEvent=new DccControlledFileLifecycleEvent("DCC:1:1:"+baselineRound+":CONTROLLED","CONTROLLED",1L,10L,1L,null,"A/1",baselineRound,oldTime);
@@ -458,7 +466,7 @@ class DccRelationControlledEventIntegrationTest extends BaseDbUnitTest {
             when(signing.verifyPasswordAndCreateWorkflowSignature(any(),any(),any(),any(),any(),eq("ASSIGN"),any(),any())).thenAnswer(call->{
                 var record=DccControlledFileSignatureDO.builder().controlledFileId(2L).revisionId(2L).versionNo("B/1")
                         .processInstanceId(call.getArgument(3)).taskId(task.getId()).actorId(7L).actionType("ASSIGN").meaningCode("MATRIX_REVIEW_ASSIGN")
-                        .signatureMode("PASSWORD").passwordVerified(true).signedAt(dates.now()).comment(call.getArgument(7)).evidencePayloadVersion("v4-workflow").evidenceStatus("VALID").build();
+                        .signatureMode("PASSWORD").passwordVerified(true).signedAt(dates.now().withNano(0)).comment(call.getArgument(7)).evidencePayloadVersion("v4-workflow").evidenceStatus("VALID").build();
                 assertEquals(1,signatures.insert(record));
                 record.setEvidenceHash("isolated-actual-signed-arrangement-"+record.getId());
                 assertEquals(1,signatures.updateById(record));

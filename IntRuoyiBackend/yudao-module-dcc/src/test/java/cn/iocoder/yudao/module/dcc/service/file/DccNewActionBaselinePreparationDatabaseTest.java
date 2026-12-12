@@ -32,6 +32,7 @@ class DccNewActionBaselinePreparationDatabaseTest extends DccPreparedExecutionIn
     DccApprovalMatrixTokenService tokens;
     DccWorkflowDatePolicy dates;
     String revisionId;
+    DccBuiltinWorkflowService importedBuiltin;
     @Resource cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileSourceOwnershipMapper importOwnership;
     void importedRevisionBody() throws Exception {
         wire(contracts,"sourceOwnership",importOwnership);
@@ -43,8 +44,10 @@ class DccNewActionBaselinePreparationDatabaseTest extends DccPreparedExecutionIn
                 .ownershipType("CONTROLLED_IMPORT").claimedBy(99L).claimedTime(java.time.LocalDateTime.now()).build());
         Path root=Path.of("").toAbsolutePath();while(root!=null&&!Files.isRegularFile(root.resolve("AGENTS.md")))root=root.getParent();
         revisionId=deploy(Files.readString(root.resolve("IntRuoyiBackend/config/dcc-workflow-v6/revision.bpmn20.xml")));
-        when(definitions.getActiveProcessDefinition(DccControlledFileProcessDefinitionKeys.REVISION)).thenReturn(
+        importedBuiltin=mock(DccBuiltinWorkflowService.class);
+        when(importedBuiltin.require(DccControlledFileProcessDefinitionKeys.REVISION)).thenReturn(
                 engine.getRepositoryService().createProcessDefinitionQuery().processDefinitionId(revisionId).singleResult());
+        wire(contracts,"builtinWorkflows",importedBuiltin);
         add(21L,20L);
         jdbc.update("UPDATE dcc_controlled_file SET change_type='REVISION',revision_base_active_controlled_file_id=20,version_no='A/1-1' WHERE id=21");
         tx().executeWithoutResult(s->initializer.initialize(99L,20L,21L,null));
@@ -65,7 +68,8 @@ class DccNewActionBaselinePreparationDatabaseTest extends DccPreparedExecutionIn
             assertTrue(contracts.readInheritedDraftFacts(99L,22L,21L,1).newActionBaselineRequired());
         });
         assertEquals(before,original(20L));assertNull(files.selectById(20L).getProcessInstanceId());
-        verify(definitions,times(1)).getActiveProcessDefinition(DccControlledFileProcessDefinitionKeys.REVISION);
+        verify(importedBuiltin,times(1)).require(DccControlledFileProcessDefinitionKeys.REVISION);
+        verify(definitions,never()).getActiveProcessDefinition(anyString());
     }
     @ParameterizedTest @ValueSource(strings={"UNMARKED","INCOMPLETE","NOT_ACTIVE","NOT_CURRENT","WRONG_OWNER","WRONG_ARTIFACT","INVENTED_ROUND","MISSING_DEFINITION"})
     void controlledImportCannotBypassInvalidSourceOrMissingDefinition(String violation) throws Exception {
@@ -77,7 +81,7 @@ class DccNewActionBaselinePreparationDatabaseTest extends DccPreparedExecutionIn
             case "NOT_CURRENT" -> jdbc.update("UPDATE dcc_controlled_file_master SET current_active_controlled_file_id=NULL WHERE id=10");
             case "WRONG_OWNER" -> jdbc.update("UPDATE dcc_controlled_file_source_ownership SET claimed_by=88 WHERE controlled_file_id=20");
             case "WRONG_ARTIFACT" -> jdbc.update("UPDATE dcc_controlled_file_source_ownership SET source_file_id=101 WHERE controlled_file_id=20");
-            case "MISSING_DEFINITION" -> when(definitions.getActiveProcessDefinition(anyString())).thenReturn(null);
+            case "MISSING_DEFINITION" -> when(importedBuiltin.require(anyString())).thenReturn(null);
             case "INVENTED_ROUND" -> { }
         }
         assertThrows(RuntimeException.class,()->tx().execute(s->contracts.inheritPrepared(99L,21L,20L,"INVENTED_ROUND".equals(violation)?1:null)));
@@ -219,7 +223,10 @@ class DccNewActionBaselinePreparationDatabaseTest extends DccPreparedExecutionIn
                 DccLifecycleEffectiveContractResolver.definitionDigest(engine.getRepositoryService().getBpmnModel(uploadId)),revisionId,
                 DccLifecycleEffectiveContractResolver.definitionDigest(engine.getRepositoryService().getBpmnModel(revisionId)))));
         add(21L,20L);jdbc.update("UPDATE dcc_controlled_file SET change_type='REVISION',revision_base_active_controlled_file_id=20,version_no='A/1-1' WHERE id=21");
-        tx().executeWithoutResult(s->{initializer.initialize(99L,20L,21L,null);contracts.inheritPrepared(99L,21L,20L,1);});
+        // Matrix-baseline scenarios reopen an already prepared V1 revision; new revisions use the separately tested V2 route.
+        jdbc.update("UPDATE dcc_controlled_file SET prepared_workflow_contract=?,prepared_process_definition_id=?,prepared_definition_digest=? WHERE id=21",
+                DccApplicationExecutionContractService.PUBLIC,revisionId,DccLifecycleEffectiveContractResolver.definitionDigest(engine.getRepositoryService().getBpmnModel(revisionId)));
+        tx().executeWithoutResult(s->{initializer.initialize(99L,20L,21L,null);contracts.verifyInheritedPrepared(99L,21L,20L,1);});
     }
     void nextUnpreparedRevisionBody() {
         add(22L,21L);
@@ -343,7 +350,7 @@ class DccNewActionBaselinePreparationDatabaseTest extends DccPreparedExecutionIn
         tx().executeWithoutResult(s->workflow.saveWorkingApplication(99L,21L,approved));assertEquals(31L,DccApprovalMatrixSourceService.readCanonical(files.selectById(21L).getDraftApprovalMatrixJson()).getRouteId());
     }
     @ParameterizedTest @ValueSource(strings={"NULL_FLAG","FALSE_FLAG","WRONG_ACTOR_TOKEN","WRONG_FILE_TOKEN","WRONG_CONTEXT","WRONG_DEFINITION","SOURCE_CHANGED","ATTRIBUTE_SOURCE","SAME_TYPE_MISSING",
-            "MISSING_TOKEN","MISSING_EXPECTED_MATRIX","MISSING_EXPECTED_DIGEST","WRONG_TENANT","BAD_REGISTRY","LEGACY_CLAIM","CREATION_TOKEN"})
+            "MISSING_TOKEN","MISSING_EXPECTED_MATRIX","MISSING_EXPECTED_DIGEST","WRONG_TENANT","BAD_PREPARED_DIGEST","LEGACY_CLAIM","CREATION_TOKEN"})
     void ordinaryOrWrongScopeCannotInitializeMissingBaseline(String violation)throws Exception{
         publicRevisionBody();var result=preview(21L,true);var req=saveRequest(21L,result,true);
         switch(violation){
@@ -356,7 +363,7 @@ class DccNewActionBaselinePreparationDatabaseTest extends DccPreparedExecutionIn
             case "SAME_TYPE_MISSING"->jdbc.update("UPDATE dcc_controlled_file SET change_type='REVISION' WHERE id=20");
             case "MISSING_TOKEN"->req.setApprovalMatrixBaselineToken(null);case "MISSING_EXPECTED_MATRIX"->req.setExpectedApprovalRouteId(null);
             case "MISSING_EXPECTED_DIGEST"->req.setExpectedDefinitionDigest(null);case "WRONG_TENANT"->jdbc.update("UPDATE dcc_controlled_file SET tenant_id=2 WHERE id=20");
-            case "BAD_REGISTRY"->transitions.setDefinitionTransitions(List.of());case "LEGACY_CLAIM"->req.setExecutionContract(DccApplicationExecutionContractService.LEGACY);
+            case "BAD_PREPARED_DIGEST"->jdbc.update("UPDATE dcc_controlled_file SET prepared_definition_digest=? WHERE id=21","b".repeat(64));case "LEGACY_CLAIM"->req.setExecutionContract(DccApplicationExecutionContractService.LEGACY);
             case "CREATION_TOKEN"->req.setApprovalMatrixBaselineToken(tokens.issueBaseline(new DccApprovalMatrixTokenService.Context(1L,99L,5L,2L,6L,"REVISION",null,"exact-body-21"),matrixSources.read(2L).canonical()));
         }
         var before=original(21L);var sourceBefore=original(20L);var attrsBefore=jdbc.queryForList("SELECT * FROM dcc_project_application_attributes");

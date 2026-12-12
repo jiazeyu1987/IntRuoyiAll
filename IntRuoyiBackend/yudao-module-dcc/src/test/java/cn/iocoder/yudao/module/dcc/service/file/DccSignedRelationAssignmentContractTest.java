@@ -31,25 +31,37 @@ class DccSignedRelationAssignmentContractTest extends BaseMockitoUnitTest {
     @Mock TaskService taskService;@Mock RuntimeService runtimeService;@Mock AdminUserApi adminUserApi;
     @Mock DccControlledFileRouteReadinessService readinessService;@Mock DccSignatureVerificationService signatureService;
     @Mock DccControlledFileSignatureBindingService signatureBindingService;
+    @Mock DccControlledFileSignatureMapper signatureMapper;
+    @Mock DccApplicationRoundService rounds;
+    @Mock cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationStageSnapshotService stage;
     @Mock cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationRemediationService remediationService;
     DccControlledFileTaskAssigneeSnapshotDO row;
     @BeforeEach void prepare(){
         TenantContextHolder.setTenantId(1L);
-        var file=DccControlledFileDO.builder().id(10L).masterId(20L).tenantId(1L).processInstanceId("round-1").status("PENDING_MATRIX_REVIEW").build();
+        when(rounds.require(anyString(),eq(10L),anyString())).thenReturn(1);
+        when(stage.prepare(any(),any(),any(),any(),any(),anyString(),isNull(),anyString())).thenAnswer(call->{
+            var identity=call.<cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationStageContracts.ValidatedTaskIdentity>getArgument(2);
+            String digest=cn.hutool.crypto.digest.DigestUtil.sha256Hex(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(
+                    java.util.Arrays.<Object>asList(identity,call.getArgument(3),call.getArgument(4),call.getArgument(7))));
+            return new cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationStageContracts.Prepared(call.getArgument(0),call.getArgument(1),
+                    identity,call.getArgument(5),"a".repeat(64),digest,digest,call.getArgument(7),List.of(),call.getArgument(4));
+        });
+        var file=DccControlledFileDO.builder().id(10L).masterId(20L).tenantId(1L).processInstanceId("round-1").processDefinitionKey(DccControlledFileProcessDefinitionKeys.REVISION).status("PENDING_MATRIX_REVIEW").build();
         when(fileMapper.selectById(10L)).thenReturn(file);when(fileMapper.selectByIdAndTenantForUpdate(1L,10L)).thenReturn(file);
         when(masterMapper.selectByIdForUpdate(20L)).thenReturn(DccControlledFileMasterDO.builder().id(20L).tenantId(1L).build());
         var definition=mock(org.flowable.engine.repository.ProcessDefinition.class);
         when(definition.getId()).thenReturn("dcc-controlled-file-revision:4:test");when(definition.getKey()).thenReturn(DccControlledFileProcessDefinitionKeys.REVISION);when(definition.getTenantId()).thenReturn("1");
         when(definitions.getProcessDefinition("dcc-controlled-file-revision:4:test")).thenReturn(definition);
         var task=mock(Task.class);when(task.getProcessDefinitionId()).thenReturn("dcc-controlled-file-revision:4:test");when(task.getId()).thenReturn("task-51");when(task.getTaskDefinitionKey()).thenReturn("MATRIX_REVIEW");when(task.getProcessInstanceId()).thenReturn("round-1");when(task.getTenantId()).thenReturn("1");
+        when(task.getExecutionId()).thenReturn("execution-51");
         when(task.getTaskLocalVariables()).thenReturn(Map.of(BpmnVariableConstants.TASK_VARIABLE_DCC_OBLIGATION_ID,"obligation-51"));
         when(bpmTaskService.getTask("task-51")).thenReturn(task);when(bpmTaskService.validateTask(7L,"task-51")).thenReturn(task);
-        row=DccControlledFileTaskAssigneeSnapshotDO.builder().id(1L).controlledFileId(10L).stageCode("MATRIX_REVIEW").departmentId(51L).leaderUserId(7L).assigneeUserId(7L).build();
+        row=DccControlledFileTaskAssigneeSnapshotDO.builder().id(1L).controlledFileId(10L).stageCode("MATRIX_REVIEW").departmentId(51L).leaderUserId(7L).assigneeUserId(7L).obligationId("obligation-51").nodeInstanceId("execution-51").processInstanceId("round-1").build();
         when(snapshotMapper.selectOne(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class))).thenAnswer(i->row);
         when(snapshotMapper.updateById(any(DccControlledFileTaskAssigneeSnapshotDO.class))).thenReturn(1);
-        when(adminUserApi.getUser(7L)).thenReturn(new AdminUserRespDTO().setId(7L).setStatus(0).setDeptId(51L).setNickname("部门负责人").setPostIds(Set.of(10L)));
+        when(adminUserApi.getUser(7L)).thenReturn(new AdminUserRespDTO().setId(7L).setTenantId(1L).setStatus(0).setDeptId(51L).setNickname("部门负责人").setPostIds(Set.of(10L)));
         when(signatureService.verifyPasswordAndCreateWorkflowSignature(any(),any(),any(),any(),any(),eq("ASSIGN"),any(),any()))
-                .thenReturn(DccUnifiedSignatureResult.builder().signatureId(7L).evidenceStatus("VALID").build());
+                .thenReturn(DccUnifiedSignatureResult.builder().signatureId(7L).signedAt(LocalDateTime.of(2026,10,5,10,0)).evidenceStatus("VALID").build());
     }
     @AfterEach void clear(){TenantContextHolder.clear();}
     DccSignoffAssignmentReqVO request(long responsible){
@@ -59,7 +71,7 @@ class DccSignedRelationAssignmentContractTest extends BaseMockitoUnitTest {
     @Test void changedRemediationAssigneeCannotReplayAnAlreadySignedAssignment(){
         service.assign(7L,10L,request(8L));var capture=ArgumentCaptor.forClass(DccControlledFileTaskAssigneeSnapshotDO.class);
         verify(snapshotMapper).updateById(capture.capture());var saved=capture.getValue();
-        row.setAssignmentSignatureId(saved.getAssignmentSignatureId());row.setAssignmentPayloadHash(saved.getAssignmentPayloadHash());row.setBpmTaskId("task-51");row.setAssignedTime(LocalDateTime.now());
+        row.setAssignmentSignatureId(saved.getAssignmentSignatureId());row.setAssignmentPayloadHash(saved.getAssignmentPayloadHash());row.setBpmTaskId("task-51");row.setAssignedTime(saved.getAssignedTime());
         var failure=assertThrows(ServiceException.class,()->service.assign(7L,10L,request(9L)),"changed selected remediation actor must not reuse the old signature");
         assertEquals(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED.getCode(),failure.getCode());
         verify(remediationService,times(1)).saveArrangements(eq(7L),eq(10L),eq("round-1"),eq(request(8L).getRelationArrangements()),eq("会签指派"));
@@ -68,7 +80,7 @@ class DccSignedRelationAssignmentContractTest extends BaseMockitoUnitTest {
     void persistSignedPayloadInFixture(){
         var capture=ArgumentCaptor.forClass(DccControlledFileTaskAssigneeSnapshotDO.class);verify(snapshotMapper).updateById(capture.capture());
         var saved=capture.getValue();row.setAssignmentSignatureId(saved.getAssignmentSignatureId());
-        row.setAssignmentPayloadHash(saved.getAssignmentPayloadHash());row.setBpmTaskId("task-51");row.setAssignedTime(LocalDateTime.now());
+        row.setAssignmentPayloadHash(saved.getAssignmentPayloadHash());row.setBpmTaskId("task-51");row.setAssignedTime(saved.getAssignedTime());
     }
     @Test void changedDeadlineIsRejectedByTheSignedPayloadBeforeAnySecondArrangementWrite(){
         service.assign(7L,10L,request(8L));persistSignedPayloadInFixture();var changed=request(8L);
@@ -78,6 +90,10 @@ class DccSignedRelationAssignmentContractTest extends BaseMockitoUnitTest {
         verify(remediationService,times(1)).saveArrangements(any(),any(),any(),any(),any());verify(taskService,times(1)).setAssignee(any(),any());
     }
     @Test void equivalentArrangementOrderReplaysOneSignatureAndOneSaveBeforeTaskTransfer(){
+        when(signatureMapper.selectActionSignature(10L,"task-51",7L,"ASSIGN")).thenReturn(DccControlledFileSignatureDO.builder()
+                .id(7L).controlledFileId(10L).taskId("task-51").actorId(7L).processInstanceId("round-1")
+                .signedAt(LocalDateTime.of(2026,10,5,10,0)).evidenceStatus("VALID").build());
+
         var first=request(8L);var earlier=new Arrangement(29L,9L,LocalDateTime.of(2026,10,5,11,0));
         first.setRelationArrangements(List.of(first.getRelationArrangements().get(0),earlier));service.assign(7L,10L,first);persistSignedPayloadInFixture();
         var order=inOrder(signatureService,snapshotMapper,remediationService,taskService);

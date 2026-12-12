@@ -84,6 +84,9 @@ class DccPreparedExecutionInheritanceDatabaseTest extends BaseDbUnitTest {
         var boundContracts=new DccBoundWorkflowContractResolver();wire(boundContracts,"definitions",definitions,"processes",processes,"rounds",rounds,"attributes",attributeRows);
         var effective=new DccLifecycleEffectiveContractResolver();wire(effective,"boundContracts",boundContracts);
         contracts=new DccApplicationExecutionContractService();wire(contracts,"definitions",definitions,"files",files);
+        var builtin=mock(DccBuiltinWorkflowService.class);
+        when(builtin.require(anyString())).thenThrow(new IllegalStateException("test builtin definition not configured"));
+        wire(contracts,"builtinWorkflows",builtin);
         // Reflection keeps the behavioral RED compilable before the new official method and dependencies exist.
         for(String field:List.of("rounds","effectiveContractResolver","sourceAttributes","projectAccess","categoryPermissions","transitions","masters","processes","routeSnapshots","routeResolver","typeChanges","typeChangePlacements","typeChangeMappings"))
             if(Arrays.stream(contracts.getClass().getDeclaredFields()).anyMatch(f->f.getName().equals(field)))
@@ -110,7 +113,7 @@ class DccPreparedExecutionInheritanceDatabaseTest extends BaseDbUnitTest {
         doReturn(new cn.iocoder.yudao.module.bpm.controller.admin.task.vo.instance.BpmApprovalDetailRespVO().setActivityNodes(new ArrayList<>())).when(service).getApprovalDetail(eq(99L),any());
         var api=new cn.iocoder.yudao.module.bpm.api.task.BpmProcessInstanceApiImpl();wire(api,"processInstanceService",service);
         var workflow=new DccControlledFileWorkflowServiceImpl();wire(workflow,"executionContracts",contracts,"bpmProcessInstanceApi",api,
-                "approvalRouteAssigneeResolver",new DccControlledFileApprovalRouteAssigneeResolver());
+                "approvalRouteAssigneeResolver",new DccControlledFileApprovalRouteAssigneeResolver(),"workflowDatePolicy",new DccWorkflowDatePolicy());
         var route=new DccControlledFileApprovalRouteAssigneeResolver.ResolvedRoute(cn.iocoder.yudao.module.dcc.dal.dataobject.route.DccCategoryApprovalRouteDO.builder().id(30L).versionNo(1).build(),List.of(
                 new DccControlledFileApprovalRouteAssigneeResolver.ResolvedRouteNode(1,"MATRIX_REVIEW","会签",1,"DEPT",51L,List.of(51L),"ALL",100,true,List.of(99L)),
                 new DccControlledFileApprovalRouteAssigneeResolver.ResolvedRouteNode(2,"MATRIX_APPROVAL","批准",2,"USER",99L,List.of(99L),"ANY",null,false,List.of(99L)),
@@ -221,33 +224,46 @@ class DccPreparedExecutionInheritanceDatabaseTest extends BaseDbUnitTest {
         assertEquals(prepared,verifyExisting(21L,20L,1));
         verify(definitions,never()).getActiveProcessDefinition(anyString());
     }
-    @Test void controlledUploadRequiresAnExplicitExactRevisionTransitionAndKeepsOldHistory()throws Exception{
-        String revision=controlledRootAndRevisionTarget();var before=original(20L);
-        assertThrows(RuntimeException.class,()->tx().execute(s->ReflectionTestUtils.invokeMethod(contracts,"inheritPrepared",99L,21L,20L,1)));
+    String selectBuiltinRevision()throws Exception{
+        String revision=deploy(new org.springframework.core.io.ClassPathResource("dcc/workflow/revision.bpmn20.xml").getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        var builtin=mock(DccBuiltinWorkflowService.class);
+        when(builtin.require(DccControlledFileProcessDefinitionKeys.REVISION)).thenReturn(
+                engine.getRepositoryService().createProcessDefinitionQuery().processDefinitionId(revision).singleResult());
+        wire(contracts,"builtinWorkflows",builtin);
+        return revision;
+    }
+    @Test void controlledUploadRequiresTheBuiltinRevisionAndKeepsOldHistory()throws Exception{
+        controlledRootAndRevisionTarget();var before=original(20L);
+        assertThrows(IllegalStateException.class,()->tx().execute(s->contracts.inheritPrepared(99L,21L,20L,1)));
         assertNull(files.selectById(21L).getPreparedProcessDefinitionId());
-        transitions.setDefinitionTransitions(List.of(new DccExecutionDefinitionTransitions.Transition(exactId,
-                DccLifecycleEffectiveContractResolver.definitionDigest(engine.getRepositoryService().getBpmnModel(exactId)),revision,
-                DccLifecycleEffectiveContractResolver.definitionDigest(engine.getRepositoryService().getBpmnModel(revision)))));
-        var prepared=tx().execute(s->ReflectionTestUtils.<DccApplicationExecutionContractService.Prepared>invokeMethod(contracts,"inheritPrepared",99L,21L,20L,1));
+        String revision=selectBuiltinRevision();
+        assertTrue(transitions.getDefinitionTransitions().isEmpty());
+        var prepared=tx().execute(s->contracts.inheritPrepared(99L,21L,20L,1));
+        assertEquals(DccApplicationExecutionContractService.PUBLIC_V2,prepared.executionContract());
         assertEquals(revision,prepared.processDefinitionId());assertEquals(DccControlledFileProcessDefinitionKeys.REVISION,prepared.processKey());
         assertNotEquals(exactId,prepared.processDefinitionId());assertEquals(before,original(20L));
         tx().executeWithoutResult(s->initializer.initialize(99L,20L,21L,null));
         assertNull(attributeRows.find("REVISION",21L,1).getSourceApplicationId(),"controlled baseline starts a new attribute application as before");
+        jdbc.update("UPDATE dcc_controlled_file SET effective_mode='AFTER_STANDARDIZATION_SIGNATURE' WHERE id=21");
         startThroughActualWorkflowAndOfficialBpm(21L,revision);
         verify(definitions,never()).getActiveProcessDefinition(anyString());
     }
-    @ParameterizedTest @ValueSource(strings={"DIGEST","WRONG_KEY","DUPLICATE","MISSING_ID","UNKNOWN_GRAPH"})
-    void invalidTransitionNeverPreparesOrStartsTheNewRevision(String failure)throws Exception{
-        String revision=controlledRootAndRevisionTarget();String sourceDigest=DccLifecycleEffectiveContractResolver.definitionDigest(engine.getRepositoryService().getBpmnModel(exactId));
-        if(failure.equals("UNKNOWN_GRAPH")){
-            String xml=new String(new org.flowable.bpmn.converter.BpmnXMLConverter().convertToXML(engine.getRepositoryService().getBpmnModel(revision)),java.nio.charset.StandardCharsets.UTF_8);
-            revision=deploy(xml.replace("name=\"培训等待\"","name=\"未登记新图\""));
+    @ParameterizedTest @ValueSource(strings={"MISSING_DEFINITION","WRONG_KEY","WRONG_TENANT","MISSING_MODEL","UNKNOWN_GRAPH"})
+    void invalidBuiltinDefinitionNeverPreparesOrStartsTheNewRevision(String failure)throws Exception{
+        controlledRootAndRevisionTarget();String revision=selectBuiltinRevision();
+        var definition=engine.getRepositoryService().createProcessDefinitionQuery().processDefinitionId(revision).singleResult();
+        switch(failure){
+            case "MISSING_DEFINITION"->when(definitions.getProcessDefinition(revision)).thenReturn(null);
+            case "WRONG_KEY","WRONG_TENANT"->{var invalid=mock(org.flowable.engine.repository.ProcessDefinition.class);
+                when(invalid.getId()).thenReturn(revision);when(invalid.getDeploymentId()).thenReturn(definition.getDeploymentId());
+                when(invalid.getKey()).thenReturn(failure.equals("WRONG_KEY")?DccControlledFileProcessDefinitionKeys.UPLOAD:definition.getKey());
+                when(invalid.getTenantId()).thenReturn(failure.equals("WRONG_TENANT")?"2":"1");
+                when(definitions.getProcessDefinition(revision)).thenReturn(invalid);}
+            case "MISSING_MODEL"->when(definitions.getProcessDefinitionBpmnModel(revision)).thenReturn(null);
+            case "UNKNOWN_GRAPH"->{var model=engine.getRepositoryService().getBpmnModel(revision);model.getMainProcess().setName("unregistered revision graph");
+                when(definitions.getProcessDefinitionBpmnModel(revision)).thenReturn(model);}
         }
-        String targetId=failure.equals("WRONG_KEY")?exactId:failure.equals("MISSING_ID")?"missing":revision;
-        String targetDigest=failure.equals("DIGEST")?"b".repeat(64):DccLifecycleEffectiveContractResolver.definitionDigest(engine.getRepositoryService().getBpmnModel(revision));
-        var mapping=new DccExecutionDefinitionTransitions.Transition(exactId,sourceDigest,targetId,targetDigest);
-        transitions.setDefinitionTransitions(failure.equals("DUPLICATE")?List.of(mapping,mapping):List.of(mapping));
-        assertThrows(RuntimeException.class,()->tx().execute(s->contracts.inheritPrepared(99L,21L,20L,1)));
+        assertThrows(IllegalStateException.class,()->tx().execute(s->contracts.inheritPrepared(99L,21L,20L,1)));
         assertNull(files.selectById(21L).getPreparedWorkflowContract());assertEquals(0,engine.getRuntimeService().createProcessInstanceQuery().count());
     }
     String rejectedPublicSource()throws Exception{
@@ -319,19 +335,17 @@ class DccPreparedExecutionInheritanceDatabaseTest extends BaseDbUnitTest {
         }
         var before=original(21L);assertThrows(RuntimeException.class,()->verifyExisting(21L,20L,conflict.equals("ROUND")?99:1));assertEquals(before,original(21L));
     }
-    @Test void missingCrossKeyRegistrationRejectsReplayWithoutRewritingExistingRevision()throws Exception{
-        String revision=controlledRootAndRevisionTarget();var mapping=new DccExecutionDefinitionTransitions.Transition(exactId,
-                DccLifecycleEffectiveContractResolver.definitionDigest(engine.getRepositoryService().getBpmnModel(exactId)),revision,
-                DccLifecycleEffectiveContractResolver.definitionDigest(engine.getRepositoryService().getBpmnModel(revision)));
-        transitions.setDefinitionTransitions(List.of(mapping));tx().execute(s->contracts.inheritPrepared(99L,21L,20L,1));var before=original(21L);
-        assertEquals(revision,verifyExisting(21L,20L,1).processDefinitionId());transitions.setDefinitionTransitions(List.of());
-        assertThrows(RuntimeException.class,()->verifyExisting(21L,20L,1));assertEquals(before,original(21L));
+    @Test void preparedRevisionReplaysItsExactDefinitionWithoutReadingCurrentBuiltin()throws Exception{
+        controlledRootAndRevisionTarget();String revision=selectBuiltinRevision();
+        tx().execute(s->contracts.inheritPrepared(99L,21L,20L,1));var before=original(21L);
+        var unavailable=mock(DccBuiltinWorkflowService.class);
+        when(unavailable.require(anyString())).thenThrow(new IllegalStateException("current builtin unavailable"));
+        wire(contracts,"builtinWorkflows",unavailable);
+        assertEquals(revision,verifyExisting(21L,20L,1).processDefinitionId());assertEquals(before,original(21L));
+        verifyNoInteractions(unavailable);
     }
     @Test void completedCrossKeyCreationReplaysItsStoredEvidenceAfterMasterMovesToTheTarget()throws Exception{
-        String revision=controlledRootAndRevisionTarget();
-        transitions.setDefinitionTransitions(List.of(new DccExecutionDefinitionTransitions.Transition(exactId,
-                DccLifecycleEffectiveContractResolver.definitionDigest(engine.getRepositoryService().getBpmnModel(exactId)),revision,
-                DccLifecycleEffectiveContractResolver.definitionDigest(engine.getRepositoryService().getBpmnModel(revision)))));
+        controlledRootAndRevisionTarget();String revision=selectBuiltinRevision();
         var prepared=tx().execute(s->contracts.inheritPrepared(99L,21L,20L,1));
         jdbc.update("UPDATE dcc_controlled_file SET status='ACTIVE',controlled_time=CURRENT_TIMESTAMP WHERE id=21");
         jdbc.update("UPDATE dcc_controlled_file SET status='OBSOLETE',superseded_by_file_id=21 WHERE id=20");
