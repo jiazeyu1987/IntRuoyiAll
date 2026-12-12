@@ -106,6 +106,7 @@
               <el-dropdown-item :disabled="!canOpenBpmDetail" @click="handleDetailMoreCommand('bpm-detail')">BPM 详情</el-dropdown-item>
               <el-dropdown-item :disabled="!canEditMetadata" @click="handleDetailMoreCommand('edit-metadata')">修改基础信息</el-dropdown-item>
               <el-dropdown-item :disabled="!approvalHistoryExportAllowed" @click="handleDetailMoreCommand('export-process-word')">流程导出 Word</el-dropdown-item>
+              <el-dropdown-item v-if="showDetailManagementActions && canSubmitObsoleteAction" @click="openObsoleteDialog">作废申请</el-dropdown-item>
               <el-dropdown-item v-if="showDetailManagementActions && detailActionState.canRetryFinalization && canRetryStampPermission" :disabled="detailDangerActionLoading" @click="handleDetailDangerCommand('retry-stamp')">重试生效</el-dropdown-item>
               <el-dropdown-item v-if="showDetailManagementActions && canDeleteWithdrawnFlow" :disabled="detailDangerActionLoading" @click="handleDetailDangerCommand('delete-withdrawn-flow')">删除流程</el-dropdown-item>
               <el-dropdown-item v-if="showDetailManagementActions && canResubmitWithdrawnFlow" :disabled="detailDangerActionLoading" @click="handleDetailDangerCommand('resubmit-withdrawn-flow')">重新提交</el-dropdown-item>

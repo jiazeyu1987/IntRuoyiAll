@@ -1219,8 +1219,7 @@ export interface ControlledFileObsoleteReqVO {
 }
 
 export interface ControlledFileObsoleteApplicationVO extends Omit<FormInstanceVO, 'id'> {
-  applicationEntryMode: 'NEW' | 'DRAFT' | 'REWORK_SOURCE'
-  defaultSignoffDepartmentIds?: string[]
+  applicationEntryMode: 'DRAFT' | 'REWORK_SOURCE'
   id: string
   controlledFileId: string
   dccProjectCodeId: string
@@ -1253,6 +1252,14 @@ export interface ControlledFileObsoleteApplicationVO extends Omit<FormInstanceVO
   reworkSourceRelationDigest?: string | null
 }
 
+export interface ControlledFileObsoleteNewApplicationVO {
+  applicationEntryMode: 'NEW'
+  controlledFileId: string
+  dccProjectCodeId: string
+  versionNo: string
+  defaultSignoffDepartmentIds: string[]
+}
+
 export interface ControlledFileObsoleteReworkSourceExpectation {
   reworkSourceFormInstanceId: number | string
   reworkSourceFormInstanceCode: string
@@ -1276,7 +1283,7 @@ export interface ControlledFileObsoleteSourceSelectionVO {
   preparationReady: false
   unavailableReason: string
 }
-export type ControlledFileObsoleteApplicationReadVO = ControlledFileObsoleteApplicationVO | ControlledFileObsoleteSourceSelectionVO
+export type ControlledFileObsoleteApplicationReadVO = ControlledFileObsoleteNewApplicationVO | ControlledFileObsoleteApplicationVO | ControlledFileObsoleteSourceSelectionVO
 
 const obsoleteIdentity = (value: unknown): string => {
   if ((typeof value !== 'string' && typeof value !== 'number') || (typeof value === 'number' && !Number.isSafeInteger(value))
@@ -1312,6 +1319,22 @@ export const validateObsoleteApplication = (fileId: number | string, value: Cont
     || value.id !== value.reworkSourceFormInstanceId || value.instanceCode !== value.reworkSourceFormInstanceCode
     || value.bpmProcessInstanceId !== value.reworkSourceBpmProcessInstanceId || value.attributeRound !== value.reworkSourceAttributeRound
     || value.status !== value.reworkSourceStatus)) throw new Error('作废重提来源不是精确已终止旧申请')
+  return value
+}
+
+const validateObsoleteNewApplication = (fileId: number | string, value: ControlledFileObsoleteNewApplicationVO): ControlledFileObsoleteNewApplicationVO => {
+  if (!value || value.applicationEntryMode !== 'NEW'
+    || obsoleteIdentity(value.controlledFileId) !== obsoleteIdentity(fileId)
+    || !obsoleteText(value.versionNo) || !Array.isArray(value.defaultSignoffDepartmentIds)
+    || value.defaultSignoffDepartmentIds.length === 0) throw new Error('作废新申请缺少精确文件版本或默认会签部门')
+  obsoleteIdentity(value.dccProjectCodeId)
+  const departments = new Set<string>()
+  for (const departmentId of value.defaultSignoffDepartmentIds) {
+    if (typeof departmentId !== 'string') throw new Error('作废新申请默认会签部门身份无效')
+    const id = obsoleteIdentity(departmentId)
+    if (departments.has(id)) throw new Error('作废新申请默认会签部门重复')
+    departments.add(id)
+  }
   return value
 }
 
@@ -1407,6 +1430,10 @@ export const getControlledFileObsoleteApplicationDraft = async (
   if (result.applicationEntryMode === 'SOURCE_SELECTION_REQUIRED') {
     if (expectedSource) throw new Error('作废已选择来源不能返回未经选择的候选集合')
     return validateObsoleteSourceSelection(fileId, result)
+  }
+  if (result.applicationEntryMode === 'NEW') {
+    if (expectedSource) throw new Error('作废重提来源不能返回新申请入口')
+    return validateObsoleteNewApplication(fileId, result)
   }
   const validated = validateObsoleteApplication(fileId, result)
   if (expectedSource && (validated.applicationEntryMode !== 'REWORK_SOURCE'
