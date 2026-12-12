@@ -1310,7 +1310,7 @@
     "20261210_mes_loss_reason_direct_binding.sql",
     "20261211_dcc_multiple_signoff_members.sql",
     "20261211_dcc_workbook_company_documents.sql",
-    "20261212_dcc_tenant163_obsolete_policy.sql"
+    "20261211_dcc_registration_certificate_attribute_modification.sql"
   ],
   "migrationScopes": [
     {
@@ -1535,6 +1535,10 @@
     {
       "file": "20261116_dcc_merge_duplicate_roles.sql",
       "reason": "Local fixed-role repair for IDs 990819799/990819811, dependent on local test-tenant permission sync. Excluded from server release under the user-confirmed no-local-repairs scope; never apply local role identities to server tenants."
+    },
+    {
+      "file": "20261212_dcc_tenant163_obsolete_policy.sql",
+      "reason": "Local test-tenant fixture only: requires exact active tenant 163 named 12月测试. Read-only release inspection on 2026-12-12 found no such tenant on test or production (test has no tenant 163; production tenant 163 is deleted 测试A). Preserve the SQL unchanged for its local target; never reassign this policy to a different server tenant."
     }
   ],
   "migrationDependencies": [
