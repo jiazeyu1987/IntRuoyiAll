@@ -262,6 +262,15 @@ public class OAuth2TokenServiceImpl implements OAuth2TokenService {
             boolean expired = DateUtils.isExpired(current.getExpiresTime());
             if (user != null && !expired) {
                 validateActiveAdmin(user);
+                // 多个标签页共用刷新凭证，后到的续期复用已签发的有效凭证。
+                for (OAuth2AccessTokenDO access : accessTokens) {
+                    if (!DateUtils.isExpired(access.getExpiresTime())
+                            && Objects.equals(access.getClientId(), clientId)) {
+                        access.setUserInfo(adminUserInfo(user));
+                        oauth2AccessTokenRedisDAO.set(access);
+                        return new AdminSessionToken(access, passwordChangeRequired(user));
+                    }
+                }
             }
             for (OAuth2AccessTokenDO access : accessTokens) {
                 if (oauth2AccessTokenMapper.deleteById(access.getId()) != 1) {

@@ -587,6 +587,7 @@ public class OAuth2PasswordSessionTransactionTest extends BaseDbUnitTest {
     void refreshRedisFailureRollsBackOfficialRowsAndKeepsOriginalError() {
         seedUserAndRelations();
         seedSession(TENANT, USER, UserTypeEnum.ADMIN.getValue(), "refresh-failure", "client-a");
+        expireSessionAccess("refresh-failure");
         DatabaseSnapshot before = snapshot();
         failAtDelete = 1;
         TenantContextHolder.setTenantId(OTHER_TENANT);
@@ -596,6 +597,57 @@ public class OAuth2PasswordSessionTransactionTest extends BaseDbUnitTest {
         assertEquals(before, snapshot());
         assertEquals(OTHER_TENANT, TenantContextHolder.getTenantId());
         assertTrue(TenantContextHolder.isIgnore());
+    }
+
+    @Test
+    void twoTabsRefreshingExpiredAccessReceiveTheSameUsableToken() throws Exception {
+        seedUserAndRelations();
+        seedSession(TENANT, USER, UserTypeEnum.ADMIN.getValue(), "two-tabs", "client-a");
+        seedSession(TENANT, USER, UserTypeEnum.ADMIN.getValue(), "other-login", "client-a");
+        expireSessionAccess("two-tabs");
+        CountDownLatch ready = new CountDownLatch(2);
+        ExecutorService workers = sequenceWorkers();
+        try {
+            java.util.concurrent.Callable<AdminSessionToken> refresh = () -> inTenantResult(() -> {
+                ready.countDown();
+                awaitLatch(ready);
+                return tokenService.refreshAdminAccessToken("two-tabs-refresh", "client-a");
+            });
+            Future<AdminSessionToken> first = workers.submit(refresh);
+            Future<AdminSessionToken> second = workers.submit(refresh);
+            AdminSessionToken a = first.get(15, TimeUnit.SECONDS);
+            AdminSessionToken b = second.get(15, TimeUnit.SECONDS);
+            assertEquals(a.getAccessToken().getAccessToken(), b.getAccessToken().getAccessToken());
+            assertNotEquals("two-tabs", a.getAccessToken().getAccessToken());
+            assertEquals(1, accessMapper.selectListByRefreshToken("two-tabs-refresh").size());
+            assertNotNull(tokenService.checkAccessToken(a.getAccessToken().getAccessToken()));
+            assertTrue(cachedTokens.contains(a.getAccessToken().getAccessToken()));
+            assertFalse(deletedCacheTokens.contains(a.getAccessToken().getAccessToken()));
+            assertNotNull(tokenService.checkAccessToken("other-login"));
+            assertTrue(a.isPasswordChangeRequired());
+            assertTrue(b.isPasswordChangeRequired());
+        } finally {
+            stopWorkers(workers);
+        }
+    }
+
+    @Test
+    void refreshReusesValidAccessButStillRejectsWrongClient() {
+        seedUserAndRelations();
+        seedSession(TENANT, USER, UserTypeEnum.ADMIN.getValue(), "valid-refresh", "client-a");
+        DatabaseSnapshot before = snapshot();
+        assertThrows(ServiceException.class,
+                () -> tokenService.refreshAdminAccessToken("valid-refresh-refresh", "client-b"));
+        assertEquals(before, snapshot());
+        AdminSessionToken reused = tokenService.refreshAdminAccessToken("valid-refresh-refresh", "client-a");
+        assertEquals("valid-refresh", reused.getAccessToken().getAccessToken());
+        assertTrue(deletedCacheTokens.isEmpty());
+    }
+
+    private void expireSessionAccess(String token) {
+        OAuth2AccessTokenDO access = accessMapper.selectByAccessToken(token);
+        access.setExpiresTime(LocalDateTime.now().minusSeconds(1));
+        accessMapper.updateById(access);
     }
 
     private void assertMintThenReset(boolean refresh) throws Exception {

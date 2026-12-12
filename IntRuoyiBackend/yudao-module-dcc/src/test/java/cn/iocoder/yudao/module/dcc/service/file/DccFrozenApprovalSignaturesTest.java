@@ -96,6 +96,19 @@ class DccFrozenApprovalSignaturesTest {
         var assigned=nativeAssignments();assigned.forEach(row->row.setProcessInstanceId(null));
         assertThrows(ServiceException.class,()->DccFrozenApprovalSignatures.requireComplete(nativeFile,nativeRoster(),signed,assigned));
     }
+    @Test void eachSelectedPersonMustSignTheirOwnTaskBeforeFinalization() {
+        var assigned=nativeAssignments();var row=assigned.get(0);row.setNodeInstanceId("execution-1");
+        row.setSignoffMembersJson(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(List.of(
+                new DccSignoffMembers.Member(1L,"甲","review-task","execution-1"),
+                new DccSignoffMembers.Member(4L,"乙","review-task-4","execution-4"))));
+        var signed=new ArrayList<>(nativeSignatures());
+        assertThrows(ServiceException.class,()->DccFrozenApprovalSignatures.requireComplete(nativeFile(),nativeRoster(),signed,assigned));
+        signed.add(nativeSignature(105L,4L,"review-task-4","MATRIX_REVIEW"));
+        assertDoesNotThrow(()->DccFrozenApprovalSignatures.requireComplete(nativeFile(),nativeRoster(),signed,assigned));
+        signed.get(signed.size()-1).setTaskId("review-task");
+        assertThrows(ServiceException.class,()->DccFrozenApprovalSignatures.requireComplete(nativeFile(),nativeRoster(),signed,assigned));
+    }
+
     private DccControlledFileDO nativeFile(){return DccControlledFileDO.builder().id(10L).versionNo("A/1")
             .processDefinitionKey(DccControlledFileProcessDefinitionKeys.UPLOAD).processInstanceId("current-round").build();}
     private List<DccControlledFileRouteSnapshotDO> nativeRoster(){return List.of(

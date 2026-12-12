@@ -54,7 +54,7 @@ class DccControlledFileRouteReadinessServiceTest extends BaseMockitoUnitTest {
         when(routeAssigneeResolver.resolveRouteForReadiness(10L,99L,null)).thenReturn(resolvedRoute(List.of(
             new DccControlledFileApprovalRouteAssigneeResolver.ResolvedRouteNode(1,"MATRIX_REVIEW","会签",1,
                 "DEPT",11L,List.of(11L),"ALL",100,true,List.of(103L)))));
-        when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(user(101L,"测试会签人",Set.of(1L))));
+        when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(user(101L,"测试会签人",Set.of())));
         when(permissionApi.hasAnyPermissions(101L,"dcc:controlled-file:review")).thenReturn(true);
         when(signatureAuthorizationService.getAuthorizationMap(List.of(101L))).thenReturn(Map.of(101L,true));
         when(signatureImageService.requireActiveSnapshot(101L)).thenReturn(validImage());
@@ -64,7 +64,7 @@ class DccControlledFileRouteReadinessServiceTest extends BaseMockitoUnitTest {
         assertEquals(List.of(101L),route.nodes().get(0).resolvedUserIds());
         org.mockito.Mockito.verify(adminUserApi).validateUserList(List.of(101L));
         for(var invalid:List.of(user(101L,"停用",Set.of(1L)).setStatus(1),
-                user(101L,"异租户",Set.of(1L)).setTenantId(2L),user(101L,"无岗位",Set.of()))) {
+                user(101L,"异租户",Set.of(1L)).setTenantId(2L))) {
             when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(invalid));
             assertThrows(ServiceException.class,()->service.evaluateExternal(10L,99L,List.of(101L)).requireReady());
         }
@@ -77,7 +77,7 @@ class DccControlledFileRouteReadinessServiceTest extends BaseMockitoUnitTest {
         org.mockito.Mockito.verifyNoInteractions(routeAssigneeResolver);
     }
     @Test
-    void evaluate_aggregatesPostPermissionAuthorizationAndImageBlockers() {
+    void evaluate_allowsAccountsWithoutPostsAndAggregatesPermissionAuthorizationAndImageBlockers() {
         when(routeAssigneeResolver.resolveRouteForReadiness(10L, 99L, null)).thenReturn(resolvedRoute(List.of(
                 new DccControlledFileApprovalRouteAssigneeResolver.ResolvedRouteNode(
                         1, "DOC_CONTROL_REVIEW", "文控审核", 1, "USER", 101L,
@@ -105,12 +105,11 @@ class DccControlledFileRouteReadinessServiceTest extends BaseMockitoUnitTest {
 
         assertThrows(ServiceException.class, evaluation::requireReady);
         assertEquals(List.of(
-                        "APPROVER_POST_MISSING",
                         "APPROVER_STAGE_PERMISSION_MISSING",
                         "APPROVER_SIGNATURE_NOT_AUTHORIZED",
                         "APPROVER_SIGNATURE_IMAGE_INVALID"),
                 evaluation.response().getBlockers().stream().map(blocker -> blocker.getReasonCode()).toList());
-        assertEquals(List.of(101L, 102L, 103L, 104L),
+        assertEquals(List.of(102L, 103L, 104L),
                 evaluation.response().getBlockers().stream().map(blocker -> blocker.getUserId()).toList());
     }
 
@@ -196,15 +195,16 @@ class DccControlledFileRouteReadinessServiceTest extends BaseMockitoUnitTest {
         assertThrows(ServiceException.class, () -> service.requireReadyResolvedRoute(resolvedRoute(nodes)));
     }
 
-    @Test void obsoleteParticipantsStillRequireEnabledTenantAccountPostAndSignature() {
+    @Test void obsoleteParticipantsStillRequireEnabledTenantAccountAndSignatureWithoutPosts() {
         when(signatureAuthorizationService.getAuthorizationMap(List.of(101L))).thenReturn(Map.of(101L, true));
         when(signatureImageService.requireActiveSnapshot(101L)).thenReturn(validImage());
         for (var account : List.of(user(101L, "停用", Set.of(10L)).setStatus(1),
-                user(101L, "异租户", Set.of(10L)).setTenantId(2L), user(101L, "无岗位", Set.of()))) {
+                user(101L, "异租户", Set.of(10L)).setTenantId(2L))) {
             when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(account));
             assertThrows(ServiceException.class, () -> service.requireReadyObsoleteParticipants("MATRIX_APPROVAL", List.of(101L)));
         }
-        when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(user(101L, "审批人", Set.of(10L))));
+        when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(user(101L, "审批人", Set.of())));
+        service.requireReadyObsoleteParticipants("MATRIX_APPROVAL", List.of(101L));
         when(signatureAuthorizationService.getAuthorizationMap(List.of(101L))).thenReturn(Map.of(101L, false));
         assertThrows(ServiceException.class, () -> service.requireReadyObsoleteParticipants("MATRIX_APPROVAL", List.of(101L)));
         when(signatureAuthorizationService.getAuthorizationMap(List.of(101L))).thenReturn(Map.of(101L, true));

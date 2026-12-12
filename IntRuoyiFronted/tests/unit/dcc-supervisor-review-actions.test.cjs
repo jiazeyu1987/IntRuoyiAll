@@ -103,7 +103,7 @@ test('supervisor has a current task section and keeps its actions in the fixed b
   const overview = page.template.content.indexOf('dcc-approval-upload-view')
   const body = page.template.content.indexOf('dcc-approval-upload-file-preview')
   const application = page.template.content.indexOf('<DetailApplicationHistory', body)
-  const relations = page.template.content.indexOf('<DetailRelationsPanel')
+  const relations = page.template.content.indexOf('<DetailRelationsPanel', application)
   assert.ok(overview < body && body < application && application < relations)
 })
 
@@ -115,7 +115,7 @@ test('verified countersigner has the approval label while assignment verificatio
   const env = { computed: vue.computed, approvalTodoTask: vue.ref({ id: 't1' }),
     isSignoffTask: vue.ref(true), currentApprovalApplicationType: vue.ref('REVISION'),
     signoffAssignmentState: vue.ref({ fileId: '101', taskId: 't1', assigned: true }),
-    fileDetail: vue.ref({ id: '101' }), resolveDccStageDisplayName: () => '直属主管审核' }
+    fileDetail: vue.ref({ id: '101' }), resolveDccStageDisplayName: () => '所属部门主管审核' }
   vm.runInNewContext(ts.transpileModule(statement.getText(ast) + '\nglobalThis.name = currentApprovalTaskName',
     { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, env)
   assert.equal(env.name.value, '实际会签人会签')
@@ -124,7 +124,7 @@ test('verified countersigner has the approval label while assignment verificatio
   env.signoffAssignmentState.value.taskId = 'stale-task'
   assert.match(env.name.value, /正在核验指派状态/)
   env.isSignoffTask.value = false
-  assert.equal(env.name.value, '直属主管审核')
+  assert.equal(env.name.value, '所属部门主管审核')
   assert.match(page.template.content, /已完成 \{\{ actualSignoffStage\?\.completionText/)
   assert.match(page.template.content, /<SupervisorReviewActions v-if="isActualSignoffReviewPage"[^>]*approve-text="审核通过"/)
 })

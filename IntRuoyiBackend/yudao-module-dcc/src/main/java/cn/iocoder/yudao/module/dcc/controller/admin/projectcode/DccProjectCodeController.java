@@ -100,16 +100,20 @@ public class DccProjectCodeController {
     @PreAuthorize("@ss.hasAnyPermissions('dcc:project-code:query','dcc:controlled-file:query')")
     public CommonResult<PageResult<DccProjectCodeRespVO>> getProjectCodePage(
             @Valid DccProjectCodePageReqVO pageReqVO) {
-        return success(BeanUtils.toBean(projectCodeService.getReadableProjectCodePage(getLoginUserId(), pageReqVO),
-                DccProjectCodeRespVO.class));
+        var page = BeanUtils.toBean(projectCodeService.getProjectMetadataPage(getLoginUserId(), pageReqVO),
+                DccProjectCodeRespVO.class);
+        var readable = new java.util.HashSet<>(projectAccessService.listReadableProjectIds(getLoginUserId()));
+        page.getList().forEach(row -> row.setCanReadProjectFiles(readable.contains(row.getId())));
+        return success(page);
     }
 
     @GetMapping("/{id:\\d+}")
     @Operation(summary = "获得 DCC 项目代码详情")
     @PreAuthorize("@ss.hasAnyPermissions('dcc:project-code:query','dcc:controlled-file:query')")
     public CommonResult<DccProjectCodeRespVO> getProjectCode(@PathVariable("id") Long id) {
-        return success(BeanUtils.toBean(projectCodeService.getReadableProjectCode(getLoginUserId(), id),
-                DccProjectCodeRespVO.class));
+        var row = BeanUtils.toBean(projectCodeService.getProjectMetadata(getLoginUserId(), id), DccProjectCodeRespVO.class);
+        row.setCanReadProjectFiles(projectAccessService.listReadableProjectIds(getLoginUserId()).contains(id));
+        return success(row);
     }
 
     @GetMapping("/{id:\\d+}/access-rules")
@@ -122,7 +126,7 @@ public class DccProjectCodeController {
 
     @PutMapping("/{id:\\d+}/access-rules")
     @Operation(summary = "保存 DCC 项目正式权限规则")
-    @PreAuthorize("@ss.hasPermission('dcc:project-code:update')")
+    @PreAuthorize("@ss.hasPermission('dcc:project-code:update') or @ss.hasRole('dcc_project_leader')")
     public CommonResult<List<DccProjectAccessRuleRespVO>> replaceProjectAccessRules(
             @PathVariable("id") Long id,
             @Valid @RequestBody DccProjectAccessRuleBatchSaveReqVO reqVO) {

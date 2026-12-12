@@ -27,7 +27,7 @@ test('matrix titles identify approval and rejection, without changing other shar
   assert.equal(m.actionDialogTitle.value, '会签批准驳回')
   assert.match(m.actionDialogSubmitFlowText.value, /本轮审批结束.*保留正文、意见和签名记录.*重新提交.*新一轮审批/)
   m.approvalTodoTask.value.taskDefinitionKey = 'SUPERVISOR_REVIEW'
-  assert.equal(m.actionDialogTitle.value, '直属主管审核驳回')
+  assert.equal(m.actionDialogTitle.value, '所属部门主管审核驳回')
   assert.equal(m.actionDialogSubmitFlowText.value, '驳回后由申请人修改并重新提交。')
 })
 

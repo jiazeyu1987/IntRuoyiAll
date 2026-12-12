@@ -4,8 +4,8 @@ const names=['EMPTY_APPROVAL_DISPLAY','APPROVAL_STATUS_LABELS','APPROVAL_NODE_LA
 const code=ast.statements.filter(s=>s.declarationList?.declarations.some(d=>names.includes(d.name?.text))).map(s=>s.getText(ast)).join('\n')+'\nthis.node=resolveNodeSubLabel;this.context=resolveBusinessContextValueLabel'
 const h={};vm.runInNewContext(ts.transpileModule(code,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,h)
 test('native supervisor task without a reviewer label displays its real Chinese status in node and context',()=>{
- assert.equal(h.node({moduleCode:'DCC',sourceTaskType:'DCC_CONTROLLED_FILE_TASK',businessStatus:'PENDING_SUPERVISOR_REVIEW'}),'待直属主管审核')
- assert.equal(h.context('PENDING_SUPERVISOR_REVIEW','未配置中文值'),'待直属主管审核')
+ assert.equal(h.node({moduleCode:'DCC',sourceTaskType:'DCC_CONTROLLED_FILE_TASK',businessStatus:'PENDING_SUPERVISOR_REVIEW'}),'待所属部门主管审核')
+ assert.equal(h.context('PENDING_SUPERVISOR_REVIEW','未配置中文值'),'待所属部门主管审核')
 })
 
 test('native project request states display consistent Chinese labels in approval nodes, context and application records',()=>{

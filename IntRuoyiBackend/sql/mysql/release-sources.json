@@ -1307,7 +1307,9 @@
     "20261210_dcc_registration_certificate_threshold_notify_payload.sql",
     "20261209_mes_pqc_review_group_lock_index.sql",
     "20261210_dcc_project_single_leader_sync.sql",
-    "20261210_mes_loss_reason_direct_binding.sql"
+    "20261210_mes_loss_reason_direct_binding.sql",
+    "20261211_dcc_multiple_signoff_members.sql",
+    "20261211_dcc_workbook_company_documents.sql"
   ],
   "migrationScopes": [
     {

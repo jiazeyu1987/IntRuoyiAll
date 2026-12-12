@@ -34,7 +34,6 @@ import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING;
-import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_APPROVER_POST_REQUIRED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_SIGNATURE_REASON_REQUIRED;
 
@@ -300,10 +299,8 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
                 || StrUtil.isBlank(user.getNickname())) {
             throw exception(CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED);
         }
+        // 岗位仅保留签名时的真实配置，不作为组织关系和矩阵审批资格的前提。
         String postNames = resolvePostNames(user);
-        if (StrUtil.isBlank(postNames)) {
-            throw exception(CONTROLLED_FILE_APPROVER_POST_REQUIRED);
-        }
         String roleNames = resolveRoleNames(user.getId());
         if (StrUtil.isBlank(roleNames)) {
             throw exception(CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED);

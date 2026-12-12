@@ -549,6 +549,22 @@ class DccProjectCodeServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
+    void metadataOverviewIsSeparateFromFileReadableScopeAndPaginatesInSql() {
+        var own = insertProjectCode("1", "负责人项目", "OWN");
+        var other = insertProjectCode("2", "其他项目", "OTHER");
+        when(projectAccess.listProjectMetadataIds(99L)).thenReturn(List.of(own.getId(), other.getId()));
+        when(projectAccess.listReadableProjectIds(99L)).thenReturn(List.of(own.getId()));
+        var request = configurationFilterReqVO();
+        request.setPageSize(1);
+        var overview = projectCodeService.getProjectMetadataPage(99L, request);
+        assertEquals(2L, overview.getTotal());
+        assertEquals(1, overview.getList().size());
+        request.setPageSize(20);
+        assertEquals(List.of(own.getId()), projectCodeService.getReadableProjectCodePage(99L, request)
+                .getList().stream().map(DccProjectCodeDO::getId).toList());
+    }
+
+    @Test
     void controlledFilePageShouldMergeRegistrationCertificateSourceRows() {
         DccProjectCodeDO projectCode = insertProjectCode("1", "项目A", "CODE-A");
         DccControlledFileDO controlledFile = insertControlledFile(projectCode.getId(), "DCC-7001",

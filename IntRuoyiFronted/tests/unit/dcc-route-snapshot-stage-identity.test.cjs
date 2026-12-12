@@ -9,7 +9,7 @@ const expression = source.match(/const getPreviewApprovalProgress = \(snapshot: 
 assert.ok(expression, 'read the actual function shared by both route tables')
 const resolve = new Function('stageProgressList', 'snapshot', 'return ' + expression[1])
 const stages = [
-  { stageCode: 'SUPERVISOR_REVIEW', stageOrder: 1, stageName: '直属主管审核', completionText: '1/1', isCompleted: true, isCurrent: false },
+  { stageCode: 'SUPERVISOR_REVIEW', stageOrder: 1, stageName: '所属部门主管审核', completionText: '1/1', isCompleted: true, isCurrent: false },
   { stageCode: 'MATRIX_REVIEW', stageOrder: 2, stageName: '会签', completionText: '1/2', isCompleted: false, isCurrent: true },
   { stageCode: 'MATRIX_APPROVAL', stageOrder: 3, stageName: '批准', completionText: '0/0', isCompleted: false, isCurrent: false },
   { stageCode: 'DOC_CONTROL_REVIEW', stageOrder: 4, stageName: '文控标准化审核', completionText: '0/0', isCompleted: false, isCurrent: false }

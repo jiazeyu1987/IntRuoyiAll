@@ -595,7 +595,7 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
 }
 
 .distribution-rules :deep(.unified-list-template__multi-filter) {
-  flex: 1 1 680px;
+  flex: 0 1 auto;
   min-width: 0;
 }
 
@@ -655,7 +655,6 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
 }
 
 @media (max-width: 700px) {
-  .distribution-rules :deep(.unified-list-template__multi-filter),
   .distribution-rules :deep(.unified-list-template__toolbar-actions) {
     flex-basis: 100%;
     margin-left: 0;

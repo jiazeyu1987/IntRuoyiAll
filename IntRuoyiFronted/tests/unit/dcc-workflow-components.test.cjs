@@ -40,7 +40,7 @@ function mountAssignment(save) {
   const app = renderer.createApp({ render: () => vue.h(panel, { ...props, onSaved: () => { saved++ } }) })
   const root = app.mount({ children: [] })
   const state = root.$.subTree.component.setupState
-  state.selected = '99'; state.password = 'test-credential'; state.reason = '指派本人'
+  state.selected = ['99']; state.password = 'test-credential'; state.reason = '指派本人'
   return { props, state, app, saved: () => saved }
 }
 function deferred() {
@@ -128,7 +128,7 @@ test('assignment component refuses incomplete file and workflow round context', 
   const panel = mountAssignment(async () => { saves++ })
   try {
     panel.props.processInstanceId = ''; await vue.nextTick()
-    panel.state.selected = '99'; panel.state.password = 'test-credential'; panel.state.reason = '指派'
+    panel.state.selected = ['99']; panel.state.password = 'test-credential'; panel.state.reason = '指派'
     await panel.state.submit()
     assert.equal(saves, 0)
     assert.match(panel.state.error, /任务上下文缺失/)
@@ -145,11 +145,11 @@ test('assignment locates the invalid field and never writes before required inpu
     querySelector: () => ({ focus: () => focused.push(selector) })
   }) }
   try {
-    panel.state.selected = ''
+    panel.state.selected = []
     await panel.state.submit(); await vue.nextTick()
-    assert.match(panel.state.fieldErrors.selected, /本部门/)
+    assert.match(panel.state.fieldErrors.selected, /候选/)
     assert.match(locations.at(-1), /selected/)
-    panel.state.selected = '99'; panel.state.password = ''
+    panel.state.selected = ['99']; panel.state.password = ''
     await panel.state.submit(); await vue.nextTick()
     assert.match(panel.state.fieldErrors.password, /当前登录密码/)
     assert.match(locations.at(-1), /password/)
@@ -171,7 +171,7 @@ test('pending assignment rejects duplicate and reject-dialog submissions, and fa
     pending.reject('签名密码错误，请重新输入')
     await submitted
     assert.equal(panel.state.busy, false)
-    assert.equal(panel.state.selected, '99')
+    assert.deepEqual(Array.from(panel.state.selected), ['99'])
     assert.equal(panel.state.reason, '指派本人')
     assert.equal(panel.state.password, 'test-credential')
     assert.equal(panel.state.fieldErrors.password, '签名密码错误，请重新输入')

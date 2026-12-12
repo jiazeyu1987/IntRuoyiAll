@@ -68,12 +68,12 @@ export const getNativeApprovalProcessText = (scope?: ApprovalProgressScope): str
   const reason = getNativeApprovalFlowUnavailableReason(scope)
   if (reason) return reason
   const flow = scope!.flowContract!
-  if (scope!.applicationType === 'OBSOLETE') return '直属主管审核 → 部门负责人签名指派 → 实际会签人会签 → 批准，批准后作废并结束流程。'
+  if (scope!.applicationType === 'OBSOLETE') return '所属部门主管审核 → 部门负责人签名指派 → 实际会签人会签 → 批准，批准后作废并结束流程。'
   if (flow.flowRule === 'LEGACY_V4_TRAINING_BEFORE_DOCUMENT_CONTROL')
     return '部门负责人签名指派 → 实际会签人会签 → 批准 → 培训（如需） → 文控审核 → 受控 → 文控下发（本轮原流程）。'
   if (flow.flowRule === 'PUBLIC_V6_DELAYED_EFFECTIVE_CONFIRM')
-    return '直属主管审核 → 部门负责人签名指派 → 实际会签人会签 → 批准 → 文控审核 → 培训（如需） → 延迟方式由原编制人确认生效时间并签名 → 受控 → 生效后自动下发。'
-  return '直属主管审核 → 部门负责人签名指派 → 实际会签人会签 → 批准 → 文控标准化审核 → 培训（如需） → 受控 → 生效后自动下发。'
+    return '所属部门主管审核 → 部门负责人签名指派 → 实际会签人会签 → 批准 → 文控审核 → 培训（如需） → 延迟方式由原编制人确认生效时间并签名 → 受控 → 生效后自动下发。'
+  return '所属部门主管审核 → 部门负责人签名指派 → 实际会签人会签 → 批准 → 文控标准化审核 → 培训（如需） → 受控 → 生效后自动下发。'
 }
 
 export const buildNativeApprovalProgress = (scope: ApprovalProgressScope, facts: {
@@ -103,7 +103,7 @@ export const buildNativeApprovalProgress = (scope: ApprovalProgressScope, facts:
   const stages: Array<[string, string]> = [
     ['MATRIX_REVIEW_ASSIGN', '部门负责人签名指派'], ['MATRIX_REVIEW', '实际会签人会签'], ['MATRIX_APPROVAL', '批准']
   ]
-  if (publicFlow) stages.unshift(['SUPERVISOR_REVIEW', '直属主管审核'])
+  if (publicFlow) stages.unshift(['SUPERVISOR_REVIEW', '所属部门主管审核'])
   if (scope.applicationType !== 'OBSOLETE') {
     if (publicFlow) stages.push(['DOC_CONTROL_REVIEW', '文控标准化审核'])
     if (flow.needTraining) stages.push(['APPLICANT_TRAINING_RECORD', '培训（本次上传人上传线下记录）'])
@@ -167,7 +167,7 @@ export const resolveSignatureDuty = (signature: { taskId?: string; actionType?: 
     return ['APPROVE', 'REJECT'].includes(signature.actionType || '') ? '会签人' : '签名职责未记录'
   }
   if (!['APPROVE', 'REJECT'].includes(signature.actionType || '')) return '签名职责未记录'
-  return ({ SUPERVISOR_REVIEW: '直属主管', MATRIX_APPROVAL: '批准人', DOC_CONTROL_REVIEW: '文控审核人', DOC_CONTROL_APPROVAL: '文控批准人', APPLICANT_TRAINING_RECORD: '本次上传人培训记录', DELAYED_EFFECTIVE_CONFIRM: '原编制人延迟生效确认' } as Record<string, string>)[key || ''] || '签名职责未记录'
+  return ({ SUPERVISOR_REVIEW: '所属部门主管', MATRIX_APPROVAL: '批准人', DOC_CONTROL_REVIEW: '文控审核人', DOC_CONTROL_APPROVAL: '文控批准人', APPLICANT_TRAINING_RECORD: '本次上传人培训记录', DELAYED_EFFECTIVE_CONFIRM: '原编制人延迟生效确认' } as Record<string, string>)[key || ''] || '签名职责未记录'
 }
 
 export const resolveRecordedSignatureDuty = (
@@ -182,6 +182,6 @@ export const resolveRecordedSignatureDuty = (
   if (!['APPROVE', 'REJECT'].includes(action || '')) return '签名职责未记录'
   const stage = ['SUPERVISOR_REVIEW', 'MATRIX_REVIEW', 'MATRIX_APPROVAL', 'DOC_CONTROL_REVIEW', 'DOC_CONTROL_APPROVAL', 'DELAYED_EFFECTIVE_CONFIRM']
     .find(key => signature.meaningCode === `${key}_${action}`)
-  return ({ SUPERVISOR_REVIEW: '直属主管', MATRIX_REVIEW: '会签人', MATRIX_APPROVAL: '批准人',
+  return ({ SUPERVISOR_REVIEW: '所属部门主管', MATRIX_REVIEW: '会签人', MATRIX_APPROVAL: '批准人',
     DOC_CONTROL_REVIEW: '文控审核人', DOC_CONTROL_APPROVAL: '文控批准人', DELAYED_EFFECTIVE_CONFIRM: '原编制人延迟生效确认' } as Record<string, string>)[stage || ''] || '签名职责未记录'
 }

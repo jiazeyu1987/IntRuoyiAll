@@ -58,14 +58,19 @@ public class DccWorkflowObsoleteEvidenceGuard {
             var assignment=signatures.stream().filter(Objects::nonNull).filter(sig->Objects.equals(sig.getId(),row.getAssignmentSignatureId()))
                     .filter(sig->validIdentity(sig,file,round,row.getBpmTaskId(),row.getLeaderUserId(),"ASSIGN","MATRIX_REVIEW_ASSIGN"))
                     .findFirst().orElseThrow(()->exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING));
-            var approval=signatures.stream().filter(Objects::nonNull)
-                    .filter(sig->validIdentity(sig,file,round,row.getBpmTaskId(),row.getAssigneeUserId(),"APPROVE","MATRIX_REVIEW_APPROVE"))
-                    .findFirst().orElseThrow(()->exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING));
-            requireFinishedTask(approval,round,"MATRIX_REVIEW");
-            if(runtime!=null){var member=runtime.obligations().stream().filter(r->row.getObligationId().equals(r.obligationId())).toList();
-                if(member.size()!=1||!Objects.equals(row.getDepartmentId(),member.get(0).departmentId())||!Objects.equals(row.getAssignedTime(),assignment.getSignedAt()))missing();
-                var actualTask=bpmTaskService.getHistoricTask(approval.getTaskId());if(!Objects.equals(actualTask.getExecutionId(),row.getNodeInstanceId()))missing();requireRuntimeTask(approval,runtime,member.get(0));}
-            verify(assignment);verify(approval);
+            var signers=DccSignoffMembers.read(row);
+            if(signers.isEmpty()) missing();
+            for(var signer:signers) {
+                var approval=signatures.stream().filter(Objects::nonNull)
+                        .filter(sig->validIdentity(sig,file,round,signer.taskId(),signer.userId(),"APPROVE","MATRIX_REVIEW_APPROVE"))
+                        .findFirst().orElseThrow(()->exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING));
+                requireFinishedTask(approval,round,"MATRIX_REVIEW");
+                if(runtime!=null){var member=runtime.obligations().stream().filter(r->row.getObligationId().equals(r.obligationId())).toList();
+                    if(member.size()!=1||!Objects.equals(row.getDepartmentId(),member.get(0).departmentId())||!Objects.equals(row.getAssignedTime(),assignment.getSignedAt()))missing();
+                    var actualTask=bpmTaskService.getHistoricTask(approval.getTaskId());if(!Objects.equals(actualTask.getExecutionId(),signer.executionId()))missing();requireRuntimeTask(approval,runtime,member.get(0));}
+                verify(approval);
+            }
+            verify(assignment);
         }
         var approval=signatures.stream().filter(Objects::nonNull)
                 .filter(sig->finalApprover.equals(sig.getActorId())

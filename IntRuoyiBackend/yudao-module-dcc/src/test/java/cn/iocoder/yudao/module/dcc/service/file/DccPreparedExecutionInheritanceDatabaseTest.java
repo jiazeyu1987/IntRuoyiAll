@@ -205,6 +205,22 @@ class DccPreparedExecutionInheritanceDatabaseTest extends BaseDbUnitTest {
         var matcher=java.util.regex.Pattern.compile("SET @dcc_revision_bpmn = '([\\s\\S]*?)';").matcher(Files.readString(root.resolve("IntRuoyiBackend/sql/mysql/20260930_dcc_a_workflow_bpmn_v4.sql")));
         assertTrue(matcher.find());return deploy(matcher.group(1));
     }
+    @Test void newRevisionUsesFixedRouteWithoutAdministratorTransitionAndPreservesHistory()throws Exception{
+        controlledRootAndRevisionTarget();
+        var before=original(20L);
+        String revision=deploy(new org.springframework.core.io.ClassPathResource("dcc/workflow/revision.bpmn20.xml").getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        var builtin=mock(DccBuiltinWorkflowService.class);
+        when(builtin.require(DccControlledFileProcessDefinitionKeys.REVISION)).thenReturn(
+                engine.getRepositoryService().createProcessDefinitionQuery().processDefinitionId(revision).singleResult());
+        wire(contracts,"builtinWorkflows",builtin);
+        assertTrue(transitions.getDefinitionTransitions().isEmpty());
+        var prepared=tx().execute(s->contracts.inheritPrepared(99L,21L,20L,1));
+        assertEquals(DccApplicationExecutionContractService.PUBLIC_V2,prepared.executionContract());
+        assertEquals(revision,prepared.processDefinitionId());
+        assertEquals(before,original(20L));
+        assertEquals(prepared,verifyExisting(21L,20L,1));
+        verify(definitions,never()).getActiveProcessDefinition(anyString());
+    }
     @Test void controlledUploadRequiresAnExplicitExactRevisionTransitionAndKeepsOldHistory()throws Exception{
         String revision=controlledRootAndRevisionTarget();var before=original(20L);
         assertThrows(RuntimeException.class,()->tx().execute(s->ReflectionTestUtils.invokeMethod(contracts,"inheritPrepared",99L,21L,20L,1)));

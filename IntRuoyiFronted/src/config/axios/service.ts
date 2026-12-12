@@ -240,10 +240,18 @@ service.interceptors.response.use(
           return handleAuthorized(config)
         }
         isRefreshToken = true
+        const refreshCredential = getRefreshToken()
+        const refreshTenant = getTenantId()
+        const assertRefreshContextCurrent = () => {
+          assertRequestContextCurrent(config)
+          if (getRefreshToken() !== refreshCredential || getTenantId() !== refreshTenant) {
+            throw createApiError('登录信息已变化，请在当前页面重新操作', 'REQUEST_CONTEXT_EXPIRED', null)
+          }
+        }
         // 2. 进行刷新访问令牌
         try {
           const refreshTokenRes = await refreshToken()
-          assertRequestContextCurrent(config)
+          assertRefreshContextCurrent()
           const refreshTokenPayload = refreshTokenRes.data
           const refreshCode = refreshTokenPayload?.code ?? result_code
           if (refreshCode !== 0 && refreshCode !== 200) {
@@ -271,7 +279,7 @@ service.interceptors.response.use(
           const queued = requestList
           requestList = []
           queued.forEach((request) => request.reject(e))
-          assertRequestContextCurrent(config)
+          assertRefreshContextCurrent()
           if (isServiceUnavailable(e)) {
             if (!ignoreErrorMessage) ElMessage.error('服务暂时不可用，登录信息已保留，请稍后重试。')
             return Promise.reject(e)

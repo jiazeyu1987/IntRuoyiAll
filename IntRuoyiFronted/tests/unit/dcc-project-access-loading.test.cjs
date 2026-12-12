@@ -33,10 +33,11 @@ function setup() {
     'projectAccessRulesVisible',
     'projectAccessRulesLoading',
     'projectAccessRuleUsersLoading',
-    'projectAccessRulesSaving'
+    'projectAccessRulesSaving',
+    'projectBatchVisible'
   ])
     state[name] = ref(false)
-  for (const name of ['projectAccessRules', 'projectAccessRuleFormRows', 'projectAccessRuleUsers'])
+  for (const name of ['projectAccessRules', 'projectAccessRuleFormRows', 'projectAccessRuleUsers', 'projectAccessDepartments'])
     state[name] = { value: [] }
   state.projectAccessRuleProject = { value: null }
   state.selectedProjectCode = { value: { id: 1 } }
@@ -44,6 +45,7 @@ function setup() {
   state.buildProjectAccessRuleFormRow = (x) => ({ ...x })
   state.createProjectAccessRuleSeedRows = () => [{ seed: true }]
   state.normalizeProjectAccessRulePayload = () => []
+  state.canManageProjectAccessRules = () => true
   let saves = 0
   const refreshedProjects = []
   state.projectAttributesSaved = async (id) => { refreshedProjects.push(id) }
@@ -51,9 +53,10 @@ function setup() {
     saves++
     return []
   }
-  const api = { rules: async () => [], users: async () => [] }
+  const api = { rules: async () => [], users: async () => [], departments: async () => [] }
   state.getProjectCodeAccessRules = (id) => api.rules(id)
   state.getSimpleUserList = () => api.users()
+  state.getSimpleDeptList = () => api.departments()
   state.watch = watch
   const closeWatch = section('watch(projectAccessRulesVisible,', 'const projectAccessRulesSaving')
   const run = new Function(
@@ -62,7 +65,7 @@ function setup() {
   )(...Object.values(state))
   return { ...run, state, api, refreshedProjects, saves: () => saves }
 }
-for (const failed of ['rules', 'users'])
+for (const failed of ['rules', 'users', 'departments'])
   test(`${failed} failure blocks save, retry recovers including empty results`, async () => {
     const h = setup()
     h.api[failed] = async () => {

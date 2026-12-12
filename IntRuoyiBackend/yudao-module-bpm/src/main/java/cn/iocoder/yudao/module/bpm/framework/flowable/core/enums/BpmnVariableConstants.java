@@ -126,6 +126,7 @@ public class BpmnVariableConstants {
      * 任务变量 - DCC 部门义务编号。
      */
     public static final String TASK_VARIABLE_DCC_OBLIGATION_ID = "DCC_OBLIGATION_ID";
+    public static final String EXECUTION_VARIABLE_DCC_SIGNOFF_OBLIGATION_ID = "DCC_SIGNOFF_OBLIGATION_ID";
     /**
      * 任务变量 - DCC 部门义务在多实例候选列表中的位置。
      */

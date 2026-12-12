@@ -1035,7 +1035,7 @@ const confirmation = async (intent: string, body: string, details: string,
     ] },
     { title: '审批、培训与生效', items: [
       { label: '生效方式', value: effective.effectiveMode === 'AFTER_STANDARDIZATION_SIGNATURE' ? '文控审核后立即生效；生效时间来自本轮文控真实电子签名时间' : effective.effectiveMode === 'DELAYED' ? '延迟生效；文控审核及必要培训完成后，由原编制人选择生效时间并电子签名确认' : `按预设日期生效（历史申请）；预设生效日期：${effective.effectiveDate}` },
-      { label: '主管签署', value: '直属主管来自用户管理中的已配置关系，本轮按正式来源冻结并由主管本人独立签名' },
+      { label: '主管签署', value: '所属部门主管来自发起人所属部门的“部门主管”配置，本轮按正式来源冻结并由主管本人独立签名' },
       { label: '会签部门', value: signoff.map(id => departments.value.find(row => String(row.id) === id)!.name) },
       { label: '下发部门', value: distribution.length ? distribution.map(id => departments.value.find(row => String(row.id) === id)!.name) : '未选择下发部门' },
       { label: '下发时机', value: '受控且已生效后向所选下发部门全部人员下发' },

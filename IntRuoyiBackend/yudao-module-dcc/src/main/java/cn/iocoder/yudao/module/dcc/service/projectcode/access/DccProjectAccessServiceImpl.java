@@ -106,8 +106,9 @@ public class DccProjectAccessServiceImpl implements DccProjectAccessService {
             throw new cn.iocoder.yudao.framework.common.exception.ServiceException(400, "QMS和通用文件夹请通过系统管理的权限角色授权");
         Long userId = cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId();
         assertProjectViewerOrAbove(userId, projectCodeId);
-        // 全局编辑资格及正式 OWNER/EDIT 均不包含项目授权管理资格。
-        if (!isProjectAdministrator(userId) && !isProjectCodeAdministrator(userId)) {
+        // Only administrators or the formal leader of this project may manage its grants.
+        if (!isProjectAdministrator(userId) && !isProjectCodeAdministrator(userId)
+                && !(hasMetadataOverview(userId) && hasProjectLeader(userId, projectCodeId))) {
             throw exception(DCC_PROJECT_ACCESS_DENIED);
         }
         var project = projectCodeMapper.selectByIdForUpdate(projectCodeId);
@@ -160,6 +161,38 @@ public class DccProjectAccessServiceImpl implements DccProjectAccessService {
         replaceProjectAccessRules(projectCodeId, rules);
     }
 
+    private boolean hasMetadataOverview(Long userId) {
+        return userId != null && !cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.isIgnore()
+                && DccAccessUserIdentity.isEnabledTenantUser(userId, adminUserApi.getUser(userId))
+                && permissionApi.hasAnyRoles(userId, "dcc_project_leader");
+    }
+
+    @Override
+    public List<Long> listProjectMetadataIds(Long userId) {
+        if (!hasMetadataOverview(userId)) return listReadableProjectIds(userId);
+        Long tenant = cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId();
+        return projectCodeMapper.selectList().stream()
+                .filter(project -> java.util.Objects.equals(project.getTenantId(), tenant)
+                        && !Boolean.TRUE.equals(project.getDeleted()) && !project.isLibrary()
+                        && "ENABLE".equals(project.getStatus()))
+                .map(DccProjectCodeDO::getId).toList();
+    }
+
+    @Override
+    public void assertProjectMetadataReadable(Long userId, Long projectCodeId) {
+        if (!listProjectMetadataIds(userId).contains(projectCodeId)) throw exception(DCC_PROJECT_ACCESS_DENIED);
+    }
+
+    @Override
+    public boolean hasProjectLeader(Long userId, Long projectCodeId) {
+        var project = projectCodeId == null ? null : projectCodeMapper.selectById(projectCodeId);
+        return project != null && !Boolean.TRUE.equals(project.getDeleted()) && !project.isLibrary()
+                && "ENABLE".equals(project.getStatus())
+                && java.util.Objects.equals(project.getTenantId(), cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getTenantId())
+                && java.util.Objects.equals(project.getProjectLeaderUserId(), userId)
+                && hasProjectOwner(userId, projectCodeId);
+    }
+
     @Override
     public boolean hasProjectOwner(Long userId, Long projectCodeId) {
         return hasProjectAccess(userId, projectCodeId, Set.of("OWNER"));
@@ -184,7 +217,9 @@ public class DccProjectAccessServiceImpl implements DccProjectAccessService {
     public void assertProjectMetadataEditable(Long userId, Long projectCodeId) {
         // 先验证账号、租户、项目状态及可见范围，再按基础资料维护角色授权。
         assertProjectViewerOrAbove(userId, projectCodeId);
-        if (!isProjectCodeAdministrator(userId)) {
+        if (!isProjectAdministrator(userId) && !isProjectCodeAdministrator(userId)) {
+            if (hasMetadataOverview(userId) && !hasProjectLeader(userId, projectCodeId))
+                throw exception(DCC_PROJECT_ACCESS_DENIED);
             assertProjectEditorOrOwner(userId, projectCodeId);
         }
     }

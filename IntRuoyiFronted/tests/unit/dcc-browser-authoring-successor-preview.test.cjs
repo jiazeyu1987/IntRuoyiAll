@@ -19,7 +19,8 @@ function open(query,file={id:CHILD,status:'WORKING',versionNo:'A/1-1'}){
  const calls=[],context={...body,...navigation,exports:{},browserMode:{value:'working'},route:{query},message:{error:value=>{throw Error(value)}},
   buildBrowserReturnPath:()=>'/dcc/controlled-file/browser',
   buildControlledFileViewerPath:(id,from,returnTo,wire)=>{calls.push({id,from,returnTo,context:JSON.parse(Buffer.from(wire,'base64url').toString('utf8'))});return '/actual-preview'},
-  window:{open:()=>({})}}
+  router:{push:target=>assert.equal(target,'/actual-preview')},
+  window:{open:()=>{throw Error('浏览不得新开标签页')}}}
  vm.runInNewContext(ts.transpileModule(statement.getText(ast)+'\nexports.open=openPreview',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context)
  context.exports.open(file);assert.equal(calls.length,1);return calls[0].context
 }

@@ -589,7 +589,9 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
             var obligations=taskAssigneeSnapshotMapper.selectListByControlledFileId(file.getId()).stream().filter(row->
                     Objects.equals(row.getTenantId(),file.getTenantId()) && Objects.equals(row.getControlledFileId(),file.getId())
                         && stage.equals(row.getStageCode()) && Objects.equals(row.getObligationId(),obligation)
-                        && Objects.equals(row.getBpmTaskId(),task.getId()) && Objects.equals(row.getNodeInstanceId(),task.getExecutionId())
+                        && (row.getAssignmentSignatureId()==null
+                            ? Objects.equals(row.getBpmTaskId(),task.getId()) && Objects.equals(row.getNodeInstanceId(),task.getExecutionId())
+                            : DccSignoffMembers.matchesTask(row,task.getId(),task.getExecutionId()))
                         && !Boolean.TRUE.equals(row.getDeleted())
                         && (row.getProcessInstanceId()==null || Objects.equals(row.getProcessInstanceId(),file.getProcessInstanceId()))).toList();
             if(obligations.size()!=1) throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
@@ -603,7 +605,7 @@ public class DccControlledFileFinalizationServiceImpl implements DccControlledFi
                     && Objects.equals(row.getLeaderUserId(),signature.getActorId());
             boolean assigneeReject=row.getAssignmentSignatureId()!=null && row.getAssignedTime()!=null
                     && Objects.equals(row.getProcessInstanceId(),file.getProcessInstanceId())
-                    && Objects.equals(row.getAssigneeUserId(),signature.getActorId());
+                    && DccSignoffMembers.matches(row,signature.getActorId(),task.getId(),task.getExecutionId());
             if(!leaderReject && !assigneeReject) throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
         } else if(candidates.get(0).getResolvedUserIds()==null || java.util.Arrays.stream(candidates.get(0).getResolvedUserIds().split(",",-1))
                 .noneMatch(id->id.equals(String.valueOf(signature.getActorId())))) throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);

@@ -83,18 +83,23 @@ final class DccFrozenApprovalSignatures {
                                 && "MATRIX_REVIEW_ASSIGN".equals(signature.getMeaningCode())
                                 && Boolean.TRUE.equals(signature.getPasswordVerified())
                                 && signature.getSignedAt()!=null && StrUtil.isNotBlank(signature.getEvidenceHash())
-                                && "ASSIGN".equals(signature.getActionType()) && "VALID".equals(signature.getEvidenceStatus()))
-                        || signatures.stream().noneMatch(signature -> Objects.equals(row.getBpmTaskId(),signature.getTaskId())
-                                && Objects.equals(row.getAssigneeUserId(),signature.getActorId())
-                                && isValidStageSignature(file,"MATRIX_REVIEW",signature)))
+                                && "ASSIGN".equals(signature.getActionType()) && "VALID".equals(signature.getEvidenceStatus())))
                     throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
-                actors.add(row.getAssigneeUserId());
+                var members=DccSignoffMembers.read(row);
+                if(members.isEmpty()) throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
+                for(var member:members) {
+                    if(signatures.stream().noneMatch(signature -> Objects.equals(member.taskId(),signature.getTaskId())
+                            && Objects.equals(member.userId(),signature.getActorId())
+                            && isValidStageSignature(file,"MATRIX_REVIEW",signature)))
+                        throw exception(CONTROLLED_FILE_SIGNATURE_EVIDENCE_MISSING);
+                    actors.add(member.userId());
+                }
             }
             var copy = DccControlledFileRouteSnapshotDO.builder().controlledFileId(stage.getControlledFileId())
-                    .stageCode(stage.getStageCode()).candidateSourceType("DEPT")
+                    .stageCode(stage.getStageCode()).candidateSourceType("USER")
                     .candidateSourceIds(stage.getCandidateSourceIds()).approveMethod(stage.getApproveMethod())
                     .requireAllApprovals(stage.getRequireAllApprovals())
-                    .resolvedUserIds(actors.stream().map(String::valueOf).collect(Collectors.joining(","))).build();
+                    .resolvedUserIds(actors.stream().distinct().map(String::valueOf).collect(Collectors.joining(","))).build();
             actualRoster.add(copy);
         }
         requireComplete(file,actualRoster,signatures);

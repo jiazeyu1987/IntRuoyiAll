@@ -50,7 +50,7 @@ const getListBlock = extractBetween(
 )
 assert.match(
   getListBlock,
-  /browserListErrorMessage\.value = ''[\s\S]*await getControlledFileBrowserPage/,
+  /browserListErrorMessage\.value = ''[\s\S]*const data = await \(browserMode\.value === 'working'\s*\? getControlledFileWorkingBrowserPage\(requestParams\)\s*:\s*getControlledFileBrowserPage\(requestParams\)\)/,
   'getList must clear the previous list error only when starting a new formal load.'
 )
 assert.match(
@@ -133,17 +133,17 @@ assert.match(
 const openPreviewBlock = extractBetween(
   browserPage,
   'const openPreview =',
-  'const openDetail ='
+  'const handleObsolete ='
 )
 assert.match(
   openPreviewBlock,
-  /const previewWindow = window\.open/,
-  'preview must keep the opened window handle so popup-blocker failures can be detected.'
+  /return router\.push\(/,
+  'preview must open inside the current application.'
 )
-assert.match(
+assert.doesNotMatch(
   openPreviewBlock,
-  /if \(!previewWindow\) \{[\s\S]*message\.error\('预览窗口打开失败，请检查浏览器弹窗拦截设置。'\)[\s\S]*return[\s\S]*\}/,
-  'preview must show an explicit popup-blocker failure instead of silently doing nothing.'
+  /window\.open|_blank/,
+  'preview must not create a second application tab sharing the same login.'
 )
 assert.doesNotMatch(
   openPreviewBlock,

@@ -15,6 +15,26 @@ const declaration = name => {
   return statement.getText(ast)
 }
 
+test('project and library preview navigates in the current app and preserves exact context and return path', async () => {
+  const pushes = []
+  const context = {
+    exports: {},
+    route: { fullPath: '/dcc/controlled-file/browser?projectId=910&folderId=920' },
+    router: { push: async path => { pushes.push(path) } },
+    window: { open: () => { throw new Error('preview must not open another tab') } },
+    buildControlledFileViewerPath: (...args) => args
+  }
+  vm.runInNewContext(ts.transpileModule(`${declaration('preview')}\nexports.preview = preview`, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText, context)
+  await context.exports.preview({ controlledFileId: '9007199254740993', canPreview: true }, 'exact-history-context')
+  assert.deepEqual(Array.from(pushes[0]), ['9007199254740993', 'project-browser', context.route.fullPath, 'exact-history-context'])
+  await assert.rejects(context.exports.preview({ controlledFileId: '9007199254740993', canPreview: false }), /没有该文件正文查看权限/)
+  assert.equal(pushes.length, 1)
+  context.router.push = async () => { throw new Error('navigation failed') }
+  await assert.rejects(context.exports.preview({ controlledFileId: '9007199254740993', canPreview: true }), /navigation failed/)
+})
+
 test('historical row preview passes its exact VERSION_HISTORY identity to the viewer path', async () => {
   let previewArgs
   const context = {

@@ -74,7 +74,6 @@ public class DccLifecycleHandoverService {
   var recipient=users.getUser(request.getAssigneeUserId());
   if(recipient==null||!Objects.equals(recipient.getTenantId(),TenantContextHolder.getRequiredTenantId())||!Integer.valueOf(0).equals(recipient.getStatus())||Objects.equals(request.getPreviousAssigneeUserId(),request.getAssigneeUserId())) throw new IllegalStateException("接收人必须是本租户可用的其他人员");
   if(Objects.equals(file.getRequesterId(),recipient.getId())) throw new IllegalStateException("申请人不能接收自己的审批任务");
-  if(recipient.getPostIds()==null || recipient.getPostIds().isEmpty()) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_ROUTE_NOT_READY,"接收人未配置系统岗位");
   readiness.requireReadyParticipants(task.getTaskDefinitionKey(),List.of(recipient.getId()));
   final String stage=task.getTaskDefinitionKey();
   var route=routes.selectListByControlledFileId(file.getId()).stream().filter(r->stage.equals(r.getStageCode())).findFirst().orElseThrow(()->new IllegalStateException("阶段快照缺失"));
@@ -86,7 +85,11 @@ public class DccLifecycleHandoverService {
   if("MATRIX_REVIEW".equals(stage) && "DEPT".equals(route.getCandidateSourceType())) {
    obligation=signoffs.obligation(file.getId(),task);
    if(!Objects.equals(obligation.getDepartmentId(),recipient.getDeptId())) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_HANDOVER_DEPARTMENT_REQUIRED);
-   if(!Objects.equals(obligation.getAssigneeUserId(),request.getPreviousAssigneeUserId())) throw new IllegalStateException("会签责任人与待办不一致");
+   if(obligation.getAssignmentSignatureId()==null ? !Objects.equals(obligation.getAssigneeUserId(),request.getPreviousAssigneeUserId())
+        : !DccSignoffMembers.matches(obligation,request.getPreviousAssigneeUserId(),task.getId(),task.getExecutionId()))
+    throw new IllegalStateException("会签责任人与待办不一致");
+   if(obligation.getSignoffMembersJson()!=null && DccSignoffMembers.containsUser(obligation,recipient.getId()))
+    throw new IllegalStateException("接收人已承担该部门的另一会签任务");
   }
   if(signatureRows.selectListByControlledFileId(file.getId()).stream().anyMatch(s->Objects.equals(s.getTaskId(),request.getId()) && Set.of("APPROVE","REJECT","RETURN").contains(s.getActionType()))) throw new IllegalStateException("已签署的审批任务不能交接");
   int obligationIndex=-1;
@@ -105,7 +108,17 @@ public class DccLifecycleHandoverService {
   }
   if(routes.updateById(update)!=1) throw new IllegalStateException("阶段快照更新失败");
   if(obligation!=null) {
-   var change=DccControlledFileTaskAssigneeSnapshotDO.builder().id(obligation.getId()).assigneeUserId(recipient.getId()).assigneeName(recipient.getNickname()).build();
+   String recipientName=recipient.getNickname()==null || recipient.getNickname().isBlank() ? recipient.getUsername() : recipient.getNickname();
+   if(recipientName==null || recipientName.isBlank()) throw new IllegalStateException("接收人姓名和账号名称均缺失");
+   var change=DccControlledFileTaskAssigneeSnapshotDO.builder().id(obligation.getId()).build();
+   if(obligation.getSignoffMembersJson()==null || Objects.equals(obligation.getBpmTaskId(),task.getId()))
+    change.setAssigneeUserId(recipient.getId()).setAssigneeName(recipientName);
+   if(obligation.getSignoffMembersJson()!=null) {
+    var changedMembers=new ArrayList<DccSignoffMembers.Member>();
+    for(var member:DccSignoffMembers.read(obligation)) changedMembers.add(Objects.equals(member.taskId(),task.getId())
+      ? new DccSignoffMembers.Member(recipient.getId(),recipientName,member.taskId(),member.executionId()) : member);
+    change.setSignoffMembersJson(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(changedMembers));
+   }
    if(obligation.getAssignmentSignatureId()==null) change.setLeaderUserId(recipient.getId());
    if(assignees.updateById(change)!=1) throw new IllegalStateException("会签责任更新失败");
   }

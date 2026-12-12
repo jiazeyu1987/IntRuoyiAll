@@ -193,6 +193,52 @@ class DccProjectAccessManagementTest {
         assertDeniedWrite();
     }
 
+    @Test
+    void leaderOverviewExposesTenantMetadataButNotOtherProjectsFilesOrGrants() {
+        grantRole("dcc_project_leader");
+        var other = DccProjectCodeDO.builder().id(101L).status("ENABLE").build();
+        other.setTenantId(1L);
+        var foreign = DccProjectCodeDO.builder().id(102L).status("ENABLE").build();
+        foreign.setTenantId(2L);
+        var disabled = DccProjectCodeDO.builder().id(103L).status("DISABLE").build();
+        disabled.setTenantId(1L);
+        when(projects.selectList()).thenReturn(List.of(project, other, foreign, disabled));
+        assertEquals(List.of(100L, 101L), service.listProjectMetadataIds(99L));
+        assertDoesNotThrow(() -> service.assertProjectMetadataReadable(99L, 101L));
+        assertThrows(ServiceException.class, () -> service.assertProjectMetadataReadable(99L, 102L));
+        assertFalse(service.hasProjectEditorOrOwner(99L, 101L));
+        assertFalse(service.hasProjectOwner(99L, 101L));
+        assertThrows(ServiceException.class, () -> service.assertProjectViewerOrAbove(99L, 101L));
+        assertDeniedWrite();
+        actor.setStatus(1);
+        assertThrows(ServiceException.class, () -> service.listProjectMetadataIds(99L));
+    }
+
+    @Test
+    void leaderRoleCanManageOnlyItsCurrentFormalOwnedProject() {
+        grantRole("dcc_project_leader");
+        grantFormalAccess("OWNER");
+        project.setProjectLeaderUserId(99L);
+        assertTrue(service.hasProjectLeader(99L, 100L));
+        assertDoesNotThrow(() -> service.assertProjectMetadataEditable(99L, 100L));
+        assertEquals(1, service.replaceProjectAccessRules(100L, List.of(ownerGrant())).size());
+        clearInvocations(rules, users);
+        project.setProjectLeaderUserId(98L);
+        assertFalse(service.hasProjectLeader(99L, 100L));
+        assertThrows(ServiceException.class, () -> service.assertProjectMetadataEditable(99L, 100L));
+        assertDeniedWrite();
+    }
+
+    @Test
+    void staleLeaderFieldWithoutFormalOwnerCannotManageProject() {
+        grantRole("dcc_project_leader");
+        grantFormalAccess("EDIT");
+        project.setProjectLeaderUserId(99L);
+        assertFalse(service.hasProjectLeader(99L, 100L));
+        assertThrows(ServiceException.class, () -> service.assertProjectMetadataEditable(99L, 100L));
+        assertDeniedWrite();
+    }
+
     private void grantRole(String role) {
         when(permissions.hasAnyRoles(eq(99L), any(String[].class))).thenAnswer(invocation ->
                 Arrays.asList((String[]) invocation.getRawArguments()[1]).contains(role));

@@ -807,6 +807,7 @@ CREATE TABLE IF NOT EXISTS `dcc_controlled_file_task_assignee_snapshot` (
   `process_instance_id` VARCHAR(128) NULL,
   `assignment_signature_id` BIGINT NULL,
   `assignment_payload_hash` CHAR(64) NULL,
+  `signoff_members_json` CLOB NULL,
   `assigned_time` DATETIME NULL,
   `bpm_task_id` VARCHAR(128) NULL,
   `obligation_id` VARCHAR(128) NOT NULL,

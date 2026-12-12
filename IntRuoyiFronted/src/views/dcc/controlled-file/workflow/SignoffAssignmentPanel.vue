@@ -11,12 +11,12 @@
         <div class="w-full">
           <div class="assignee-picker">
             <div class="assignee-select">
-            <el-select v-model="selected" filterable placeholder="搜索并选择本部门会签人" :disabled="busy || assigned" aria-label="会签人">
+            <el-select v-model="selected" multiple filterable placeholder="选择一名或多名会签人，可包含本人" :disabled="busy || assigned" aria-label="会签人">
               <el-option v-for="user in users" :key="user.id" :value="user.id" :label="`${userLabel(user)}${String(user.id) === String(currentUserId) ? '（本人）' : ''}`" />
             </el-select>
-            <el-button v-if="selected && !busy && !assigned" class="assignee-clear" text aria-label="清空会签人" @mousedown.prevent @click.stop="selected = ''">×</el-button>
+            <el-button v-if="selected.length && !busy && !assigned" class="assignee-clear" text aria-label="清空会签人" @mousedown.prevent @click.stop="selected = []">×</el-button>
             </div>
-            <el-button v-if="selfCandidate" :type="isSelfAssigned ? 'success' : 'primary'" plain :disabled="busy || assigned" @click="selected = selfCandidate.id">{{ isSelfAssigned ? '已指派本人' : '指派本人' }}</el-button>
+            <el-button v-if="selfCandidate" :type="isSelfAssigned ? 'success' : 'primary'" plain :disabled="busy || assigned || isSelfAssigned" @click="includeSelf">{{ isSelfAssigned ? '已包含本人' : '加入本人' }}</el-button>
           </div>
         </div>
       </el-form-item>
@@ -31,6 +31,7 @@
           <SignatureCredentialInput v-model="password" name="dcc-signoff-signature-password" allow-pin-visibility assignment-presentation :disabled="busy || assigned" />
           <div class="signature-flow-note">
             <p>下一节点：实际会签人会签。指派本人时同样进入该环节。</p>
+            <p>每位被指派人员分别完成会签，全部通过后进入后续审批。</p>
             <p>本次关联文件的增减及整改安排随指派签名提交。</p>
           </div>
         </div>
@@ -39,12 +40,12 @@
     <p v-if="error" data-assignment-field="context" role="alert" tabindex="-1">{{ error }}</p>
     <Teleport to="body">
       <div class="signoff-assignment-actions" aria-label="当前任务操作" :aria-busy="busy">
-        <span class="assignment-summary" aria-live="polite">指派给：<strong>{{ selectedUser ? `${userLabel(selectedUser)}${isSelfAssigned ? '（本人）' : ''}` : '未选择' }}</strong> · 补充文件 {{ supplementalCount }} 份 · 需整改 {{ arrangementCount }} 项</span>
+        <span class="assignment-summary" aria-live="polite">指派给：<strong>{{ selectedLabels || '未选择' }}</strong> · 已选 {{ selected.length }} 人 · 补充文件 {{ supplementalCount }} 份 · 需整改 {{ arrangementCount }} 项</span>
         <el-button type="primary" :loading="busy" :disabled="assigned || blocked" @click="submit">{{ busy ? '处理中' : '确认指派并签名' }}</el-button>
         <slot name="actions" :disabled="busy || assigned || blocked"></slot>
       </div>
     </Teleport>
-    <p v-if="assigned">指派已保存，等待该部门实际会签人独立签名。</p>
+    <p v-if="assigned">指派已保存，等待各位实际会签人分别签名。</p>
   </section>
 </template>
 <script setup lang="ts">
@@ -76,10 +77,16 @@ const userLabel = (user: (typeof props.users)[number]) => {
     ? `${name}（${user.username}）` : name
 }
 const emit = defineEmits<{ saved: [context: { fileId: WorkflowId; processInstanceId: string; taskId: string }] }>()
-const selected = ref<WorkflowId>('')
-const selectedUser = computed(() => props.users.find(user => String(user.id) === String(selected.value)))
+const selected = ref<WorkflowId[]>([])
+const selectedLabels = computed(() => selected.value.map(id => {
+  const user = props.users.find(candidate => String(candidate.id) === String(id))
+  return user ? `${userLabel(user)}${String(id) === String(props.currentUserId) ? '（本人）' : ''}` : '候选人已失效'
+}).join('、'))
 const selfCandidate = computed(() => props.users.find(user => String(user.id) === String(props.currentUserId)))
-const isSelfAssigned = computed(() => Boolean(selfCandidate.value && String(selected.value) === String(selfCandidate.value.id)))
+const isSelfAssigned = computed(() => Boolean(selfCandidate.value && selected.value.some(id => String(id) === String(selfCandidate.value!.id))))
+const includeSelf = () => {
+  if (selfCandidate.value && !isSelfAssigned.value) selected.value = [...selected.value, selfCandidate.value.id]
+}
 const password = ref('')
 const reason = ref('')
 // 签名输入仅在本人聚焦后开放，阻止浏览器把登录账密回填到指派表单。
@@ -106,7 +113,7 @@ let requestSequence = 0
 let mounted = true
 watch(() => [String(props.fileId), props.processInstanceId, props.taskId], () => {
   requestSequence++
-  selected.value = ''
+  selected.value = []
   password.value = ''
   reason.value = ''
   reasonFocused.value = false
@@ -124,8 +131,8 @@ const submit = async () => {
   if (busy.value || props.assigned || props.blocked) return
   error.value = ''
   fieldErrors.value = {}
-  if (!props.users.some(user => String(user.id) === String(selected.value))) {
-    showError('请从当前本部门正式候选目录选择会签人', 'selected')
+  if (!selected.value.length || selected.value.some(id => !props.users.some(user => String(user.id) === String(id)))) {
+    showError('请从当前正式候选目录选择一名或多名会签人，可包含本人', 'selected')
     return
   }
   if (props.arrangementsReady === false) { showError('补充关联或整改安排尚未加载、确认完成，请核对后再签名', 'arrangements'); return }
@@ -138,7 +145,7 @@ const submit = async () => {
   const context = { fileId: props.fileId, processInstanceId: props.processInstanceId, taskId: props.taskId }
   busy.value = true
   try {
-    const result = await submitSignoffAssignment({ taskId: props.taskId, assigneeUserId: selected.value,
+    const result = await submitSignoffAssignment({ taskId: props.taskId, assigneeUserIds: [...selected.value],
       password: password.value, reason: reason.value, relationArrangements: props.relationArrangements }, props.save)
     if (!mounted || sequence !== requestSequence || String(context.fileId) !== String(props.fileId)
       || context.processInstanceId !== props.processInstanceId || context.taskId !== props.taskId) return

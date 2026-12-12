@@ -99,7 +99,7 @@ export const DCC_CONTROLLED_FILE_STATUS_DEFINITIONS: readonly DccControlledFileS
   [
     { value: 'DRAFT', label: '草稿', tagType: 'info', order: 1 },
     { value: 'WORKING', label: '工作版本', tagType: 'info', order: 1.5 },
-    { value: 'PENDING_SUPERVISOR_REVIEW', label: '待直属主管审核', tagType: 'primary', order: 1.75 },
+    { value: 'PENDING_SUPERVISOR_REVIEW', label: '待所属部门主管审核', tagType: 'primary', order: 1.75 },
     { value: 'PENDING_DOC_CONTROL_REVIEW', label: '待文控审核', tagType: 'primary', order: 2 },
     { value: 'PENDING_MATRIX_REVIEW', label: '待会签审核', tagType: 'primary', order: 3 },
     { value: 'PENDING_MATRIX_APPROVAL', label: '待会签批准', tagType: 'primary', order: 4 },
@@ -173,7 +173,7 @@ export const DCC_CONTROLLED_FILE_STAGE_OPTIONS: ReadonlyArray<DccOption<DccContr
 const runtimeStageDefinitions: readonly DccControlledFileRuntimeStageDefinition[] = [
   {
     key: 'SUPERVISOR_REVIEW',
-    label: '直属主管审核',
+    label: '所属部门主管审核',
     order: 0,
     pendingStatus: 'PENDING_SUPERVISOR_REVIEW',
     requiredPermission: 'REVIEW'

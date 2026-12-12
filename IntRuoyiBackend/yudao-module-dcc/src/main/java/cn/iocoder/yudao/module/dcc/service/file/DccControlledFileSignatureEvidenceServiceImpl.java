@@ -131,7 +131,6 @@ public class DccControlledFileSignatureEvidenceServiceImpl implements DccControl
                 || req.getSignerUserId() == null
                 || StrUtil.isBlank(req.getSignerUsername())
                 || StrUtil.isBlank(req.getSignerNickname())
-                || StrUtil.isBlank(req.getSignerPostNames())
                 || StrUtil.isBlank(req.getSignerRoleNames())
                 || StrUtil.isBlank(req.getSignaturePurpose())
                 || StrUtil.isBlank(req.getAuthorizationBasis())

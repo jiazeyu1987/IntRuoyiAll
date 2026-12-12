@@ -41,5 +41,6 @@ public class DccControlledFileTaskAssigneeSnapshotDO extends BaseDO {
     private Long assignmentSignatureId;
     private String assignmentPayloadHash;
     private java.time.LocalDateTime assignedTime;
+    private String signoffMembersJson;
 
 }

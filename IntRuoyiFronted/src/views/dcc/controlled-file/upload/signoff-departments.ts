@@ -108,19 +108,19 @@ export const requireUploadApplicationAccount = (value: UploadApprovalAccount | u
 export const resolvedUploadApplicationPeople = (response: unknown, actor: { id?: unknown; deptId?: unknown },
   accounts: UploadApprovalAccount[]): { compiler: UploadApplicationAccount; supervisor: UploadApplicationAccount } => {
   const route = response as { ready?: boolean; nodes?: Array<{ stageCode?: string; resolvedUserIds?: unknown }> }
-  if (route?.ready !== true || !Array.isArray(route.nodes)) throw new Error('编制人及直属主管正式审批预检尚未就绪')
+  if (route?.ready !== true || !Array.isArray(route.nodes)) throw new Error('编制人及所属部门主管正式审批预检尚未就绪')
   const nodes = route.nodes.filter(node => node.stageCode === 'SUPERVISOR_REVIEW')
   if (nodes.length !== 1 || !Array.isArray(nodes[0].resolvedUserIds) || nodes[0].resolvedUserIds.length !== 1)
-    throw new Error('审批预检未带出唯一直属主管节点和真实账号')
+    throw new Error('审批预检未带出唯一所属部门主管节点和真实账号')
   const compilerId = accountIdentity(actor?.id, '编制人'), compilerDeptId = accountIdentity(actor?.deptId, '编制人部门')
-  const supervisorId = accountIdentity(nodes[0].resolvedUserIds[0], '直属主管')
+  const supervisorId = accountIdentity(nodes[0].resolvedUserIds[0], '所属部门主管')
   if (!Array.isArray(accounts)) throw new Error('启用账号目录响应缺失')
   const resolve = (id: string, label: string): UploadApplicationAccount => {
     const matching = accounts.filter(account => account.id === id)
     if (matching.length !== 1) throw new Error(`${label}不在唯一正式启用账号目录中，请重新读取并核对`)
     return requireUploadApplicationAccount(matching[0], label)
   }
-  const compiler = resolve(compilerId, '编制人'), supervisor = resolve(supervisorId, '直属主管')
+  const compiler = resolve(compilerId, '编制人'), supervisor = resolve(supervisorId, '所属部门主管')
   if (compiler.deptId !== compilerDeptId) throw new Error('当前登录编制人与正式启用目录部门不一致，请重新读取账号')
   return { compiler, supervisor }
 }

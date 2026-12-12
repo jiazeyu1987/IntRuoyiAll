@@ -18,7 +18,7 @@ export interface ControlledApprovalRow {
 const lifecycleStages = new Set(['EFFECTIVE', 'CONTROLLED', 'ACTIVATED', 'PUBLISHED', 'DISTRIBUTION', 'DISTRIBUTION_CONFIRM', 'TRAINING'])
 const otherSignatureActions = new Set(['DISTRIBUTION_ACK', 'DISTRIBUTION_SIGN', 'ARCHIVE_SEAL'])
 const stageNames: Record<string, string> = {
-  SUPERVISOR_REVIEW: '直属主管审核', MATRIX_REVIEW: '实际会签人会签', MATRIX_APPROVAL: '批准',
+  SUPERVISOR_REVIEW: '所属部门主管审核', MATRIX_REVIEW: '实际会签人会签', MATRIX_APPROVAL: '批准',
   DOC_CONTROL_REVIEW: '文控审核', DOC_CONTROL_APPROVAL: '文控批准', DOC_CONTROL_STANDARDIZATION: '文控标准化审核',
   DELAYED_EFFECTIVE_CONFIRM: '延迟生效确认'
 }

@@ -2449,7 +2449,7 @@ const refreshRouteReadiness = async () => {
           throw new Error('登录账号或租户已变化，请重新校验审批路线')
         if (JSON.stringify(readiness.nodes.filter(node => node.stageCode === 'SUPERVISOR_REVIEW'))
           !== JSON.stringify(initialResponse.nodes.filter(node => node.stageCode === 'SUPERVISOR_REVIEW')))
-          throw new Error('直属主管正式预检来源已变化，请重新校验审批路线')
+          throw new Error('所属部门主管正式预检来源已变化，请重新校验审批路线')
         if (requestKey !== signoffRequestKey(formData.categoryId, formData.selectedSignoffDepartmentIds, formData.processType))
           throw new Error('会签部门或文件类别已变化，请重新校验')
         if (JSON.stringify([initialResponse.matrixBefore, initialResponse.matrixAfter, initialResponse.preparedProcessDefinitionId,
@@ -2881,7 +2881,7 @@ const confirmUploadApplication = (rows: UploadConfirmationRow[], submit: () => P
         section('审批与下发', [...fields(['会签部门', '批准人', '下发部门']), approvalDetails])
       ]),
       h('div', { class: 'upload-confirm-supplement' }, materials.length ? materials : [h('div', '无补充材料')]),
-      details('其他提交信息', fields(['编制人', '直属主管', '目标市场', '注册／生产身份', '文件转移']))
+      details('其他提交信息', fields(['编制人', '所属部门主管', '目标市场', '注册／生产身份', '文件转移']))
     ])
   }), '确认提交', {
     confirmButtonText: '确认提交', cancelButtonText: '返回修改',
@@ -3058,7 +3058,7 @@ const submitForm = async () => {
         if (!isExternalReview.value) buildUploadEffectiveChoice(draft.effectiveMode, draft.effectiveDate, resolveTodayDate())
         if (!isExternalReview.value && JSON.stringify(draft.approvalMatrixSelection)
           !== JSON.stringify(ensureUploadApprovalMatrix().selection('SUBMIT')))
-          throw new Error('直属主管来源或审批准备已变化，请返回修改并重新核对后提交')
+          throw new Error('所属部门主管来源或审批准备已变化，请返回修改并重新核对后提交')
         validateUploadTickets(preview, drawingPdf, attachments)
         await uploadSubmitterService.submit(draft, preview, drawingPdf, attachments)
         uploadSubmitted.value = true

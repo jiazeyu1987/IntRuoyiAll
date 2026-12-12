@@ -38,7 +38,7 @@ public class DccRelationAccessPolicyImpl implements DccRelationAccessPolicy {
                 .noneMatch(row->Objects.equals(row.getTenantId(),TenantContextHolder.getRequiredTenantId())
                         && Objects.equals(row.getProcessInstanceId(),round)
                         && "MATRIX_REVIEW".equals(row.getStageCode())
-                        && (Objects.equals(row.getLeaderUserId(),actor) || Objects.equals(row.getAssigneeUserId(),actor))))
+                        && (Objects.equals(row.getLeaderUserId(),actor) || cn.iocoder.yudao.module.dcc.service.file.DccSignoffMembers.containsUser(row,actor))))
             throw new DccRelationFailure("DCC_RELATION_ARRANGEMENT_FORBIDDEN");
     }
     public void assertCanArrange(Long actor,Long fileId,String round) {
@@ -56,7 +56,7 @@ public class DccRelationAccessPolicyImpl implements DccRelationAccessPolicy {
         // Already-bound participant facts also authorize historical reads after the task has ended.
         if(rows.stream().anyMatch(row->Objects.equals(row.getTenantId(),tenant)
                 && Objects.equals(row.getProcessInstanceId(),round) && "MATRIX_REVIEW".equals(row.getStageCode())
-                && (Objects.equals(row.getLeaderUserId(),actor) || Objects.equals(row.getAssigneeUserId(),actor)))) return;
+                && (Objects.equals(row.getLeaderUserId(),actor) || cn.iocoder.yudao.module.dcc.service.file.DccSignoffMembers.containsUser(row,actor)))) return;
         var file=files.selectById(fileId);
         if(file==null || !Objects.equals(file.getId(),fileId) || !Objects.equals(file.getTenantId(),tenant)
                 || !Objects.equals(file.getProcessInstanceId(),round) || !"PENDING_MATRIX_REVIEW".equals(file.getStatus()))

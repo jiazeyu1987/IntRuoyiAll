@@ -248,7 +248,38 @@ class DccProjectBrowserScopeIntegrationTest extends BaseDbUnitTest {
                 ReflectionTestUtils.invokeMethod(query,"toNameOnlyResponseWithHistory",99L,files.selectById(20L),false,List.of(),new HashMap<Long,Boolean>());
         assertTrue(detail.getVersionHistory().stream().anyMatch(row->row.getId().equals(26L)));
     }
+    @Test void globalExcludesOtherLibrariesButExplicitLibraryIdsRemainQueryable() {
+        jdbc.update("UPDATE dcc_project_code SET library_scope='QMS' WHERE id=6");
+        jdbc.update("INSERT INTO dcc_project_code(id,tenant_id,project_name,project_code,status,library_scope) VALUES(7,1,'通用库','G7','ENABLE','GENERAL')");
+        master(14,7,26L,26L);file(26,14,7,5,"A/1","ACTIVE");
+        var request=new cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO();
+        request.setBrowserScope("GLOBAL");request.setLatestVersionOnly(false);
+        var permission=new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Object>();permission.setParamAlias("permission");permission.apply("1=1");
+        var expected=Set.of(20L,21L,24L,9007199254740993L);
+        assertEquals(expected,new HashSet<>(browser.selectCandidates(1L,request).stream().map(DccControlledFileSelectorRecord::getId).toList()));
+        assertEquals(4,browser.countScoped(1L,request,permission,null));
+        var paged=new HashSet<Long>();
+        for(int offset=0;offset<4;offset+=2)
+            paged.addAll(browser.selectScopedPage(1L,request,permission,null,2,offset).stream().map(DccControlledFileSelectorRecord::getId).toList());
+        assertEquals(expected,paged);
+        assertTrue(browser.selectScopedPage(1L,request,permission,null,2,4).isEmpty());
+        request.setLatestVersionOnly(true);
+        assertEquals(2,browser.countScoped(1L,request,permission,null));
+        assertEquals(Set.of(20L,9007199254740993L),new HashSet<>(browser.selectScopedPage(1L,request,permission,null,20,0).stream().map(DccControlledFileSelectorRecord::getId).toList()));
+        request.setKeyword("Template25");
+        assertEquals(0,browser.countScoped(1L,request,permission,null));
+        assertTrue(browser.selectScopedPage(1L,request,permission,null,20,0).isEmpty());
+        request.setKeyword(null);request.setLatestVersionOnly(false);
+        for(long libraryId:List.of(6L,7L)) {
+            request.setDccProjectCodeId(libraryId);
+            var expectedIds=libraryId==6L?Set.of(22L,25L):Set.of(26L);
+            assertEquals(expectedIds,new HashSet<>(browser.selectCandidates(1L,request).stream().map(DccControlledFileSelectorRecord::getId).toList()));
+            assertEquals(expectedIds.size(),browser.countScoped(1L,request,permission,null));
+            assertEquals(expectedIds,new HashSet<>(browser.selectScopedPage(1L,request,permission,null,20,0).stream().map(DccControlledFileSelectorRecord::getId).toList()));
+        }
+    }
     @Test void fixedReferenceUnionFiltersBeforeCountAndKeepsExactSourceIdentity() {
+        jdbc.update("UPDATE dcc_project_code SET library_scope='QMS' WHERE id=6");
         jdbc.update("INSERT INTO dcc_project_file_reference(id,tenant_id,project_id,folder_id,master_id,selected_controlled_file_id,created_by) VALUES(101,1,5,500,13,25,99),(102,1,5,501,12,25,99),(103,2,5,500,13,25,99)");
         jdbc.update("INSERT INTO dcc_project_file_placement(id,tenant_id,project_code_id,project_folder_id,controlled_file_id,storage_directory_id) VALUES(3,1,5,500,20,5)");
         var request=new cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFilePageReqVO();

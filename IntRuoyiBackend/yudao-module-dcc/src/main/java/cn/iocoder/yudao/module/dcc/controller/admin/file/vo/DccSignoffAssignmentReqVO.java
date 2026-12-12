@@ -7,7 +7,8 @@ import lombok.Data;
 @Data
 public class DccSignoffAssignmentReqVO {
     @NotBlank private String taskId;
-    @NotNull private Long assigneeUserId;
+    @jakarta.validation.constraints.NotEmpty
+    private java.util.List<@NotNull @jakarta.validation.constraints.Positive Long> assigneeUserIds;
     @NotBlank private String password;
     private String reason;
     /** Original associations removed by this signed assignment; earlier evidence remains immutable. */

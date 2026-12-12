@@ -18,6 +18,13 @@ public interface DccProjectAccessService {
     List<DccProjectAccessRuleDO> replaceProjectAccessRules(Long projectCodeId,
                                                            List<DccProjectAccessRuleSaveReqVO> rules);
 
+    /** Project metadata visibility does not authorize project files. */
+    List<Long> listProjectMetadataIds(Long userId);
+
+    void assertProjectMetadataReadable(Long userId, Long projectCodeId);
+
+    boolean hasProjectLeader(Long userId, Long projectCodeId);
+
     boolean hasProjectOwner(Long userId, Long projectCodeId);
 
     boolean hasProjectEditorOrOwner(Long userId, Long projectCodeId);

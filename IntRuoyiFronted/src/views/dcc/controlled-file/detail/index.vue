@@ -37,7 +37,7 @@
           <el-tag :type="getDetailStatusTagType(fileDetail.status)">{{ getDetailStatusLabel(fileDetail.status) }}</el-tag>
         </div>
         <el-alert v-if="applicationViewMode && fileDetail.status === 'WITHDRAWN'" type="warning" :closable="false"
-          :title="`本次申请已撤回：${fileDetail.rejectReason || '请查看本次流程记录'}。重新提交将从直接主管审核开始，重新指派并完整会签。`" />
+          :title="`本次申请已撤回：${fileDetail.rejectReason || '请查看本次流程记录'}。重新提交将从所属部门主管审核开始，重新指派并完整会签。`" />
         <el-button v-if="applicationViewMode && detailReadSelectionState.selection?.applicationType === 'OBSOLETE' && !activeObsoleteAction && canSubmitObsoleteAction"
           type="primary" @click="openObsoleteDialog">核对并重新发起本文件作废申请</el-button>
         <DetailObsoleteApplication v-if="applicationViewMode" v-model="obsoleteDialog.visible" :file="fileDetail"
@@ -4807,7 +4807,7 @@ const actionDialogTitle = computed(() => {
     return actionDialog.mode === 'reject' ? '会签驳回' : '会签通过'
   }
   if (approvalTodoTask.value?.taskDefinitionKey === 'SUPERVISOR_REVIEW') {
-    return actionDialog.mode === 'reject' ? '直属主管审核驳回' : '直属主管审核通过'
+    return actionDialog.mode === 'reject' ? '所属部门主管审核驳回' : '所属部门主管审核通过'
   }
   return actionDialog.mode === 'reject' ? '驳回并签名' : '批准并签名'
 })

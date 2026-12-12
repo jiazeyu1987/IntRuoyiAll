@@ -117,12 +117,12 @@ const sameCustom = (first: unknown, second: unknown): boolean => JSON.stringify(
 interface SupervisorSource { digest: string; token: string }
 const supervisorSourcePair = (value: unknown, token: unknown, required: boolean): SupervisorSource | undefined => {
   if (value == null && token == null) {
-    if (required) throw new Error('直属主管正式来源未准备，请重新读取正式预检')
+    if (required) throw new Error('所属部门主管正式来源未准备，请重新读取正式预检')
     return undefined
   }
   if (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value) || typeof token !== 'string'
     || !token || token !== token.trim() || /[\s\x00-\x1f\x7f]/.test(token))
-    throw new Error('直属主管来源摘要或票据缺失、半组或无效，请重新读取正式预检')
+    throw new Error('所属部门主管来源摘要或票据缺失、半组或无效，请重新读取正式预检')
   return { digest: value, token }
 }
 export const requireApprovalMatrixSelection = (selection: ApprovalMatrixConfirmationSelection | undefined,
@@ -417,8 +417,8 @@ export class UploadApprovalMatrixState {
     if (!this.before || !this.after || !this.baselineToken) throw new Error('请先读取正式审批矩阵配置')
     if (!this.prepared) throw new Error(this.preparationError || '本次正式流程定义尚未准备')
     const native = this.scope.actionType === 'NEW' || this.scope.actionType === 'REVISION'
-    if (phase === 'SUBMIT' && native && !this.runtimeReady) throw new Error(this.runtimeError || '直属主管正式来源或本次运行资格尚未就绪')
-    if (phase === 'SUBMIT' && this.supervisorNeedsConfirmation) throw new Error('直属主管正式来源已变化，请重新核对并确认')
+    if (phase === 'SUBMIT' && native && !this.runtimeReady) throw new Error(this.runtimeError || '所属部门主管正式来源或本次运行资格尚未就绪')
+    if (phase === 'SUBMIT' && this.supervisorNeedsConfirmation) throw new Error('所属部门主管正式来源已变化，请重新核对并确认')
     if (this.definitionNeedsConfirmation) throw new Error('本次正式流程准备已变化，请重新核对并确认')
     if (this.changed && this.confirmationIdentity !== this.targetIdentity()) throw new Error('审批矩阵已变化，请核对确认前和当前配置并明确确认')
     const supervisor = this.supervisorNeedsConfirmation && phase === 'SAVE' ? undefined : this.supervisorSource
@@ -433,7 +433,7 @@ export class UploadApprovalMatrixState {
   }
   summary(): MatrixSummaryRow[] {
     const rows: MatrixSummaryRow[] = []
-    if (this.supervisorNeedsConfirmation) rows.push({ label: '直属主管来源', value: '正式来源已变化，请重新核对本次直属主管及其部门后确认。' })
+    if (this.supervisorNeedsConfirmation) rows.push({ label: '所属部门主管来源', value: '正式来源已变化，请重新核对本次所属部门主管及其部门后确认。' })
     const subjectTypes: Record<string, string> = { USER: '账号', DEPT: '部门', ROLE: '角色', POST: '岗位', POSITION: '岗位', DCC_POSITION: '文控岗位' }
     const stageTypes: Record<string, string> = { SIGNOFF: '会签', APPROVAL: '批准', DOC_CONTROL: '文控' }
     const flag = (value: boolean | null) => value === null ? '未记录' : value ? '是' : '否'

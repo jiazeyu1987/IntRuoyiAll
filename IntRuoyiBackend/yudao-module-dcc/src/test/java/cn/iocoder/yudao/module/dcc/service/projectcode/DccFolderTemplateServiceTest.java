@@ -176,6 +176,32 @@ class DccFolderTemplateServiceTest extends BaseDbUnitTest {
         verify(projectAccess).assertProjectEditorOrOwner(7L, projectId);
     }
 
+    @Test void projectLeaderCanApplyOwnTemplateWithoutBeingAllowedToEditTheTemplateLibrary() {
+        Long id = service.save(7L, new DccFolderTemplateService.Save(null, "负责人使用模板", null, true, structure("文件"), "创建模板"));
+        String original = templates.selectById(id).getStructureJson();
+        Long projectId = project("LEADER-APPLY");
+        when(permissions.hasAnyRoles(8L, "dcc_project_leader")).thenReturn(true);
+        when(projectAccess.hasProjectLeader(8L, projectId)).thenReturn(true);
+        assertEquals(2, service.applyToProject(8L, projectId, id, "本人项目应用模板").size());
+        assertEquals(original, templates.selectById(id).getStructureJson());
+        assertThrows(RuntimeException.class, () -> service.save(8L,
+                new DccFolderTemplateService.Save(id, "不能修改模板", null, true, structure("修改"), "禁止修改模板库")));
+        assertThrows(RuntimeException.class, () -> service.delete(8L, id, "禁止删除模板"));
+        assertEquals(original, templates.selectById(id).getStructureJson());
+    }
+
+    @Test void templateApplicationRejectsOtherProjectsAndUsersWithoutLeaderRole() {
+        Long id = service.save(7L, new DccFolderTemplateService.Save(null, "模板", null, true, structure("文件"), "创建模板"));
+        Long projectId = project("OTHER-PROJECT");
+        when(permissions.hasAnyRoles(8L, "dcc_project_leader")).thenReturn(true);
+        assertThrows(RuntimeException.class, () -> service.applyToProject(8L, projectId, id, "不是本人项目"));
+        when(projectAccess.hasProjectLeader(8L, projectId)).thenReturn(true);
+        when(permissions.hasAnyRoles(8L, "dcc_project_leader")).thenReturn(false);
+        assertThrows(RuntimeException.class, () -> service.applyToProject(8L, projectId, id, "没有负责人角色"));
+        assertTrue(folders.listByProject(projectId).isEmpty());
+        assertFalse(templates.selectById(id).getEverUsed());
+    }
+
     @Test void duplicateRootRejectsWholeApplicationAndLeavesUsageMarkerUnchanged() {
         Long first = service.save(7L, new DccFolderTemplateService.Save(null, "原模板", null, true, structure("原文件"), "创建模板"));
         Long next = service.save(7L, new DccFolderTemplateService.Save(null, "冲突模板", null, true, structure("新文件"), "创建模板"));

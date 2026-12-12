@@ -140,7 +140,7 @@ function fixture(processDefinitionKey = 'dcc-controlled-file-upload', saveError,
   const input = async (placeholder, value) => { one(node => ['select', 'input'].includes(node.type) && node.props.placeholder === placeholder).props.onInput(value); await drain() }
   const open = () => click(/补充.*关联|后补.*关联/)
   const sign = async () => {
-    await input('搜索并选择本部门会签人', ASSIGNEE)
+    await input('选择一名或多名会签人，可包含本人', [ASSIGNEE])
     await input('请输入指派意见', 'DCC241016C22 本人签名指派')
     await input('请输入所选签名方式的六位 PIN 码或密码', 'unit-only')
     await click('确认指派并签名')
@@ -159,14 +159,14 @@ test('assignment reuses detail display names without changing candidate identiti
     assert.match(text(h.host), /张伟/)
     assert.doesNotMatch(text(h.host), /910379|DCC241016C22Dept|DCC241016C22C/)
     await h.sign()
-    assert.equal(h.writes[0].data.assigneeUserId, ASSIGNEE)
+    assert.deepEqual(Array.from(h.writes[0].data.assigneeUserIds), [ASSIGNEE])
   } finally { h.app.unmount() }
 })
 function assertSigned(h, extras, revision = false) {
   assert.equal(h.writes.length, 1, 'The real assignment click must reach the existing lifecycle request once')
   const request = h.writes[0], payload = request.data
   assert.equal(request.url, `/dcc/controlled-file/workflow-lifecycle/${MAIN}/assign-signoff`)
-  assert.equal(payload.taskId, TASK); assert.equal(payload.assigneeUserId, ASSIGNEE)
+  assert.equal(payload.taskId, TASK); assert.deepEqual(Array.from(payload.assigneeUserIds), [ASSIGNEE])
   assert.equal(payload.password, 'unit-only'); assert.equal(payload.reason, 'DCC241016C22 本人签名指派')
   assert.deepEqual(payload.supplementalRelatedControlledFileIds || [], extras)
   assert.deepEqual(h.history, [rel1], 'Original Rel1 fixed selection must remain unchanged')
@@ -228,7 +228,7 @@ test('R22-01 the real parent wires the existing relations selector to its exact 
     assert.equal(h.selectors.at(-1).source.projectId, PROJECT)
     h.choose({ ...rel2, controlledFileId: '2054545668044084250', masterId: '104', projectId: '312' })
     await h.click('unit:选择候选')
-    assert.match(h.selectorErrors.at(-1), /PROJECT_MISMATCH/)
+    assert.match(h.selectorErrors.at(-1), /当前项目/)
     assert.equal(h.writes.length, 0)
     await h.click('unit:取消候选'); await h.sign(); assertSigned(h, [])
   } finally { h.app.unmount() }
@@ -243,7 +243,7 @@ test('failed signed assignment keeps confirmed supplemental files and form input
     assert.match(text(h.host), /指派保存失败：请核对当前办理资格/)
     assert.match(text(h.host), /DCC241016C22Rel2-A.pdf/)
     const inputs = find(h.host, node => ['input', 'select'].includes(node.type))
-    assert.equal(inputs.find(node => node.props.placeholder === '搜索并选择本部门会签人').props.value, ASSIGNEE)
+    assert.deepEqual(Array.from(inputs.find(node => node.props.placeholder === '选择一名或多名会签人，可包含本人').props.value), [ASSIGNEE])
     assert.equal(inputs.find(node => node.props.placeholder === '请输入指派意见').props.value, 'DCC241016C22 本人签名指派')
     assert.equal(h.context.assigned, false)
   } finally { h.app.unmount() }
@@ -256,7 +256,7 @@ test('real assignment footer disables reject and duplicate signing while pending
   const h = fixture('dcc-controlled-file-upload', undefined, saveWait)
   try {
     await drain(); await h.selectRel2()
-    await h.input('搜索并选择本部门会签人', ASSIGNEE)
+    await h.input('选择一名或多名会签人，可包含本人', [ASSIGNEE])
     await h.input('请输入指派意见', '本次指派意见')
     await h.input('请输入所选签名方式的六位 PIN 码或密码', 'unit-only')
     const confirm = () => h.one(n => n.type === 'button' && text(n) === '确认指派并签名')

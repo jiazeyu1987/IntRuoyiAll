@@ -53,7 +53,7 @@ class DccSignedRelationAssignmentContractTest extends BaseMockitoUnitTest {
     }
     @AfterEach void clear(){TenantContextHolder.clear();}
     DccSignoffAssignmentReqVO request(long responsible){
-        var input=new DccSignoffAssignmentReqVO();input.setTaskId("task-51");input.setAssigneeUserId(7L);input.setPassword("isolated-test-password");input.setReason("会签指派");
+        var input=new DccSignoffAssignmentReqVO();input.setTaskId("task-51");input.setAssigneeUserIds(java.util.List.of(7L));input.setPassword("isolated-test-password");input.setReason("会签指派");
         input.setRelationArrangements(List.of(new Arrangement(30L,responsible,LocalDateTime.of(2026,10,5,12,0))));return input;
     }
     @Test void changedRemediationAssigneeCannotReplayAnAlreadySignedAssignment(){

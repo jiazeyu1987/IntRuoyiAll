@@ -56,6 +56,14 @@ public class BpmUserTaskActivityBehavior extends UserTaskActivityBehavior {
 
     @SuppressWarnings("unchecked")
     void recordDccTaskObligationLocalVariables(TaskEntity task, DelegateExecution execution) {
+        String assignedObligation = execution.getVariableLocal(
+                BpmnVariableConstants.EXECUTION_VARIABLE_DCC_SIGNOFF_OBLIGATION_ID, String.class);
+        if (assignedObligation != null) {
+            if (!"MATRIX_REVIEW".equals(execution.getCurrentActivityId()) || assignedObligation.isBlank())
+                throw new IllegalStateException("DCC actual signoff obligation is invalid");
+            task.setVariableLocal(BpmnVariableConstants.TASK_VARIABLE_DCC_OBLIGATION_ID, assignedObligation);
+            return;
+        }
         Map<String, List<String>> obligationIdsByActivity = execution.getVariable(
                 BpmnVariableConstants.PROCESS_INSTANCE_VARIABLE_DCC_TASK_OBLIGATION_IDS, Map.class);
         if (CollUtil.isEmpty(obligationIdsByActivity)) {

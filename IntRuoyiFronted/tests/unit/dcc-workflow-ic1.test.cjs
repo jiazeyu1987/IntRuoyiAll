@@ -23,20 +23,20 @@ test('invalid or overlength training identities cannot form an upload ticket ses
 })
 test('self assignment preserves ID and awaits saved fact', async () => {
   let calls = 0
-  const result = await submitSignoffAssignment({ taskId:'t-1', assigneeUserId:'9007199254740993',password:'pwd',reason:' assign ' },async req => {
-    calls++; assert.equal(req.assigneeUserId,'9007199254740993'); assert.equal(req.reason,'assign'); return true
+  const result = await submitSignoffAssignment({ taskId:'t-1', assigneeUserIds: ['9007199254740993'],password:'pwd',reason:' assign ' },async req => {
+    calls++; assert.deepEqual(Array.from(req.assigneeUserIds), ['9007199254740993']); assert.equal(req.reason,'assign'); return true
   })
   assert.equal(result.success,true); assert.equal(calls,1)
 })
 test('signature failure is visible and never reports assignment success', async () => {
-  const result=await submitSignoffAssignment({ taskId:'t-1',assigneeUserId:99,password:'wrong',reason:'assign' },async () => { throw new Error('签名密码错误') })
+  const result=await submitSignoffAssignment({ taskId:'t-1',assigneeUserIds: [99],password:'wrong',reason:'assign' },async () => { throw new Error('签名密码错误') })
   assert.equal(result.success,false); assert.equal(result.error,'签名密码错误')
 })
 test('missing password blocks assignment but a blank opinion is optional', async () => {
   let calls=0
-  const missing=await submitSignoffAssignment({taskId:'t',assigneeUserId:99,password:'',reason:'a'},async()=>{calls++;return true})
+  const missing=await submitSignoffAssignment({taskId:'t',assigneeUserIds: [99],password:'',reason:'a'},async()=>{calls++;return true})
   assert.equal(missing.success,false); assert.equal(calls,0)
-  const assigned=await submitSignoffAssignment({taskId:'t',assigneeUserId:99,password:'p',reason:'  '},async req=>{calls++;assert.equal(req.reason,'');return true})
+  const assigned=await submitSignoffAssignment({taskId:'t',assigneeUserIds: [99],password:'p',reason:'  '},async req=>{calls++;assert.equal(req.reason,'');return true})
   assert.equal(assigned.success,true); assert.equal(calls,1)
 })
 test('future controlled distribution and activation are independent', () => {
@@ -53,7 +53,7 @@ test('rejected application explains new-round signoff', () => {
 test('unsafe numeric and malformed signing identities never reach the save command', async () => {
   let saves = 0
   for (const id of [9007199254740993, '0', '-1', ' 99', 'not-an-account']) {
-    const result = await submitSignoffAssignment({taskId: 'task-1', assigneeUserId: id,
+    const result = await submitSignoffAssignment({taskId: 'task-1', assigneeUserIds: [id],
       password: 'test-credential', reason: '指派'}, async () => { saves++ })
     assert.equal(result.success, false)
   }

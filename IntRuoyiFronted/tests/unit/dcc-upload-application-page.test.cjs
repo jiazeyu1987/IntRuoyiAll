@@ -52,7 +52,7 @@ const setup = overrides => {
     signoffDepartments: ref([{ id: '7', name: '质量' }]), signoffDepartmentsLoading: ref(false), signoffDepartmentsError: ref(''),
     routeReadinessSelectionKey: ref(signoffModel.exports.signoffRequestKey(2, ['7'], 'CONTROLLED_FILE')),
     routeReadinessRequestSeq: 0, signoffSelectionCategoryKey: signoffModel.exports.signoffCategoryKey(2,'CONTROLLED_FILE'),
-    selectedFileTypeTaxonomyPath: ref({ approvalSourceMode: 'PUBLIC_MATRIX' }), isCustomApprovalSource: ref(false),
+    selectedFileTypeTaxonomyPath: ref({ approvalSourceMode: 'PUBLIC_MATRIX', canUpload: true }), isCustomApprovalSource: ref(false),
     isLibraryUpload: ref(false), libraryScope: ref('PROJECT'), acceptedLibraryScope: 'PROJECT',
     isExternalReview: ref(false), isNormalNewUpload: ref(true), projectAttributesPanel: ref({ getSnapshot: () => snapshot(5), selectProject: async () => true }),
     projectAttributesPanelKey: ref(0), acceptedProjectCodeId: ref(5), projectAttributesLoading: ref(false), projectAttributesSelectionSequence: 0,
@@ -108,13 +108,12 @@ const evaluate = (state, source, exported) => {
 }
 const submit = state => evaluate(state,
   body('const ensureUploadApprovalMatrix =', 'const refreshRouteReadiness =') + body('const refreshRejectedUploadMatrix =', 'const handleFileExceed:') + body('const freezeUploadApplicationDraft =', 'const submitForm =') + body('const submitForm =', '\nwatch('), 'submitForm').exports.handler()
-const saveDraft = state => evaluate(state, body('const ensureUploadApprovalMatrix =', 'const refreshRouteReadiness =') + body('const refreshRejectedUploadMatrix =', 'const handleFileExceed:') + body('const freezeUploadApplicationDraft =', 'const submitForm ='), 'saveUploadDraft').exports.handler()
 const setupCustom = (ready=true) => {
   const fixture=require('./dcc-upload-a32-fixture.cjs'),{state,calls}=setup(),config=structuredClone(fixture.config)
   const matrix=new matrixModule.UploadApprovalMatrixState(fixture.scope);matrix.setApplicationCustomMatrix(config)
   const route=fixture.response(fixture.scope,config,['7'],ready);matrix.accept(matrix.begin(['7']),route)
   state.approvalMatrixState.value=matrix;state.approvalMatrixScopeKey=JSON.stringify(['1','5','2','4','NEW','APPLICATION_CUSTOM',state.uploadApplicationActorKey(state.userStore.getUser,'1')])
-  state.isCustomApprovalSource.value=true;state.selectedFileTypeTaxonomyPath.value={approvalSourceMode:'APPLICATION_CUSTOM'}
+  state.isCustomApprovalSource.value=true;state.selectedFileTypeTaxonomyPath.value={approvalSourceMode:'APPLICATION_CUSTOM',canUpload:true}
   Object.assign(state.formData,{applicationCustomMatrix:config,effectiveMode:'DELAYED',effectiveDate:null})
   state.routeReadiness.value=route;state.approvalUsers.value.push({id:'66',name:'文控丁',deptId:'11',deptName:'文控部'})
   state.resolveUploadErrorMessage=submitterModel.exports.resolveUploadErrorMessage
@@ -122,15 +121,16 @@ const setupCustom = (ready=true) => {
   return {state,calls,matrix,fixture}
 }
 
-test('A32 actual CUSTOM draft save bypasses public after, keeps partial configuration and creates no approval',async()=>{
-  const {state,calls,matrix,fixture}=setupCustom(false),saved=[]
+test('A32 incomplete CUSTOM configuration cannot submit and preserves the editable input',async()=>{
+  const {state,calls,matrix,fixture}=setupCustom(false)
   state.formData.applicationCustomMatrix={approverUserId:null,documentControlUserId:'66'}
   matrix.setApplicationCustomMatrix(state.formData.applicationCustomMatrix)
   matrix.accept(matrix.begin(['7']),fixture.response(fixture.scope,state.formData.applicationCustomMatrix,['7'],false))
-  state.uploadSubmitterService.saveDraft=async(...args)=>{saved.push(submitterModel.exports.buildWorkingDraftPayload(...args));return '9223372036854775701'}
-  await saveDraft(state)
-  assert.equal(saved.length,1,calls.errors.join(' '));assert.equal(calls.submitted.length,0)
-  assert.equal(saved[0].applicationCustomMatrix.approverUserId,null);assert.equal(saved[0].applicationCustomMatrixPhase,'PREVIEW');assert.equal(saved[0].expectedApprovalRouteId,undefined)
+  await submit(state)
+  assert.equal(calls.confirmed,0);assert.equal(calls.submitted.length,0);assert.equal(calls.success.length,0)
+  assert.equal(state.formData.applicationCustomMatrix.approverUserId,null)
+  assert.equal(state.formData.applicationCustomMatrix.documentControlUserId,'66')
+  assert.ok(calls.errors.length)
 })
 test('A32 actual CUSTOM submit confirmation includes document control and cancellation preserves all input with zero writes',async()=>{
   const {state,calls}=setupCustom();let summary=''
@@ -167,15 +167,15 @@ test('A32 confirmed CUSTOM submit sends both accounts and every attachment witho
  const text=node=>typeof node==='string'?node:Array.isArray(node?.children)?node.children.map(text).join(' '):String(node?.children||'')
  assert.match(text(calls.confirmations[0]),/附件一.pdf/);assert.match(text(calls.confirmations[0]),/附件二.docx/)
 })
-test('A32 draft SAVE rejects changed custom input while a real preflight is pending',async()=>{
- const {state,calls}=setupCustom(false),saved=[]
- state.refreshRouteReadiness=async()=>{state.formData.applicationCustomMatrix.documentControlUserId='67';return false}
- state.uploadSubmitterService.saveDraft=async(...args)=>{saved.push(args);return '99'}
- await saveDraft(state);assert.equal(saved.length,0);assert.match(calls.errors.join(' '),/变化|不一致|预检/)
+test('A32 submit rejects changed custom input while a real preflight is pending',async()=>{
+ const {state,calls}=setupCustom()
+ state.refreshRouteReadiness=async()=>{state.formData.applicationCustomMatrix.documentControlUserId='67';return true}
+ await submit(state);assert.equal(calls.submitted.length,0);assert.equal(calls.confirmed,0);assert.match(calls.errors.join(' '),/变化|不一致|预检/)
 })
 test('A32 only custom account edits make a type dirty, cancellation keeps the original mode and no reset',async()=>{
  const {state,calls}=setupCustom();let cleaned=0
- Object.assign(state,{fileTypeChangeRequestSequence:0,acceptedFileTypeTaxonomyId:ref('4'),fileTypeTaxonomyPathMap:ref(new Map([['6',{approvalSourceMode:'PUBLIC_MATRIX'}]])),
+ Object.assign(state,{fileTypeChangeRequestSequence:0,acceptedFileTypeTaxonomyId:ref('4'),fileTypeTaxonomyPathMap:ref(new Map([['6',{approvalSourceMode:'PUBLIC_MATRIX',canUpload:true}]])),
+  uploadFileTypeOptions:ref([{id:'6',approvalSourceMode:'PUBLIC_MATRIX',canUpload:true}]),
   fileTypeCategoryRequestSequence:0,cleanupCurrentUploadSession:async()=>{cleaned++;return true},resetUploadNameContext:()=>{},
   resetCategorySelectionForFileTypeTaxonomyChange:()=>{throw new Error('cancel must not reset')},syncAutoCategoryFromSelectedFileTypeTaxonomy:async()=>{}})
  state.formData.fileTypeTaxonomyId='6';state.message.confirm=async()=>{calls.confirmed++;throw 'cancel'}
@@ -184,7 +184,8 @@ test('A32 only custom account edits make a type dirty, cancellation keeps the or
 })
 test('A32 confirmed type and source switch clears custom and old relation choices before loading new formal category',async()=>{
  const {state,calls}=setupCustom()
- Object.assign(state,{fileTypeChangeRequestSequence:0,acceptedFileTypeTaxonomyId:ref('4'),fileTypeTaxonomyPathMap:ref(new Map([['6',{approvalSourceMode:'PUBLIC_MATRIX'}]])),
+ Object.assign(state,{fileTypeChangeRequestSequence:0,acceptedFileTypeTaxonomyId:ref('4'),fileTypeTaxonomyPathMap:ref(new Map([['6',{approvalSourceMode:'PUBLIC_MATRIX',canUpload:true}]])),
+  uploadFileTypeOptions:ref([{id:'6',approvalSourceMode:'PUBLIC_MATRIX',canUpload:true}]),
   fileTypeCategoryRequestSequence:0,cleanupCurrentUploadSession:async()=>true,resetUploadNameContext:()=>{},resetUploadDirectoryContext:()=>{},
   resetSelectedPreview:()=>{},resetDrawingPdfUpload:()=>{},resetAttachmentUploads:()=>{},syncAutoCategoryFromSelectedFileTypeTaxonomy:async()=>{}})
  state.formData.fileTypeTaxonomyId='6'
@@ -441,23 +442,16 @@ test('public approval preflight does not describe a missing account-directory pr
   assert.equal(context.exports.handler.value, '真实账号目录读取失败')
 })
 
-test('explicit durable draft save uses only working creation and navigates to the exact formal resource', async () => {
-  const { state, calls } = setup()
-  const saved = [], routes = []
-  state.formData.effectiveMode = null; state.formData.effectiveDate = null
-  state.formData.fileTypeTaxonomyId = '4'
-  state.referenceIdentity = value => String(value)
-  state.resolveUploadErrorMessage = submitterModel.exports.resolveUploadErrorMessage
-  state.buildSubmittedApplicationRoute = (id, query) => ({ path: '/dcc/controlled-file/detail/' + id, query })
-  state.router.resolve = () => ({ path: '/dcc/controlled-file/browser' })
-  state.router.push = async route => routes.push(route)
-  state.uploadSubmitterService.saveDraft = async (...args) => { saved.push(args); return 11 }
-  await saveDraft(state)
-  assert.equal(saved.length, 1, calls.errors.join(' ')); assert.equal(calls.submitted.length, 0); assert.equal(calls.confirmed, 0)
-  assert.equal(saved[0][0].effectiveMode, null); assert.equal(saved[0][0].effectiveDate, null)
-  assert.deepEqual(Array.from(saved[0][0].selectedDistributionDepartmentIds), ['7'])
-  assert.equal(routes[0].path, '/dcc/controlled-file/detail/11'); assert.equal(state.uploadSubmitted.value, true)
-  await saveDraft(state); assert.equal(saved.length, 1)
+test('upload permissions and formal configuration blockers stop confirmation and all writes', async () => {
+  for (const patch of [{canUpload:false,permissionHint:'没有文件类型上传权限'},
+    {uploadBlocker:'该文件类型审批矩阵未配置'}]) {
+    const {state,calls}=setup()
+    Object.assign(state.selectedFileTypeTaxonomyPath.value,patch)
+    await submit(state)
+    assert.equal(calls.confirmed,0);assert.equal(calls.submitted.length,0);assert.equal(calls.navigated,0)
+    assert.match(calls.errors.join(' '),/没有文件类型上传权限|审批矩阵未配置/)
+  }
+  assert.doesNotMatch(page,/saveUploadDraft|保存草稿/)
 })
 
 test('IC13 cancelling real before/after matrix review sends zero submission and preserves business input', async () => {
@@ -484,20 +478,15 @@ test('IC13 upload confirmation submits the exact server after token and the same
   assert.equal(selected.expectedDefinitionDigest, 'a'.repeat(64))
 })
 
-test('IC16 new upload without actual prepared definition keeps the backend blocker and never submits or saves', async () => {
-  for (const action of ['submit', 'save']) {
+test('IC16 new upload without actual prepared definition keeps the backend blocker and never submits', async () => {
     const { state, calls } = setup()
-    let saves = 0
-    state.uploadSubmitterService.saveDraft = async () => { saves++; return 11 }
     state.resolveUploadErrorMessage = submitterModel.exports.resolveUploadErrorMessage
     const response = matrixHelpers.matrixReadiness({ ready: false, nodes: [], blockers: [{ reasonCode: 'EXECUTION_CONTRACT_NEW_DEFINITION_NOT_READY', message: 'EXECUTION_CONTRACT_NEW_DEFINITION_NOT_DEPLOYED' }] })
     response.preparedProcessDefinitionId = null; response.preparedDefinitionDigest = null
     state.approvalMatrixState.value.accept(state.approvalMatrixState.value.begin(), response)
-    if (action === 'submit') await submit(state)
-    else await saveDraft(state)
-    assert.equal(calls.submitted.length, 0); assert.equal(saves, 0); assert.equal(calls.success.length, 0)
+    await submit(state)
+    assert.equal(calls.submitted.length, 0); assert.equal(calls.success.length, 0)
     assert.match(calls.errors.join(' '), /EXECUTION_CONTRACT_NEW_DEFINITION_NOT_READY.*NOT_DEPLOYED/)
-  }
 })
 
 test('IC13 a backend stale rejection refreshes latest comparison without reporting upload success', async () => {
@@ -571,7 +560,7 @@ test('IC31 actual upload confirmation passes the real compiler and source superv
   assert.equal(calls.submitted.length,1,calls.errors.join(' '))
   const read=node=>typeof node==='string'?node:Array.isArray(node?.children)?node.children.map(read).join(' '):String(node?.children||'')
   const text=read(calls.confirmations[0])
-  assert.match(text,/编制人.*真实编制甲（质量）/);assert.match(text,/直属主管.*正式主管乙（研发）/)
+  assert.match(text,/编制人.*真实编制甲（质量）/);assert.match(text,/所属部门主管.*正式主管乙（研发）/)
   assert.doesNotMatch(text,/缓存名字不得作为确认事实/)
   assert.equal(calls.submitted[0][0].supervisorUserId,undefined);assert.equal(calls.submitted[0][0].compilerUserId,undefined)
 })
@@ -628,7 +617,7 @@ test('IC31 actual external-review confirmation does not require native people or
   state.approvalUsers.value=state.approvalUsers.value.filter(row=>row.id==='9223372036854775709')
   await submit(state);assert.equal(calls.submitted.length,1,calls.errors.join(' '))
   const read=node=>typeof node==='string'?node:Array.isArray(node?.children)?node.children.map(read).join(' '):String(node?.children||'')
-  assert.doesNotMatch(read(calls.confirmations[0]),/编制人|直属主管/)
+  assert.doesNotMatch(read(calls.confirmations[0]),/编制人|所属部门主管/)
 })
 
 test('IC31 actor or supervisor changes during the original matrix confirmation prevent the later business confirmation and submission',async()=>{
@@ -644,17 +633,14 @@ test('IC31 actor or supervisor changes during the original matrix confirmation p
     assert.equal(calls.confirmed,1);assert.equal(calls.submitted.length,0);assert.match(calls.errors.join(' '),/变化/)
   }
 })
-test('IC31 actual plain draft SAVE remains available with genuine supervisor not-ready matrix facts and no source pair',async()=>{
-  const {state,calls}=setup();const saved=[]
-  state.resolveUploadErrorMessage=submitterModel.exports.resolveUploadErrorMessage
-  state.buildSubmittedApplicationRoute=id=>({path:'/dcc/controlled-file/detail/'+id});state.router.resolve=()=>({path:'/dcc/controlled-file/browser'})
-  state.uploadSubmitterService.saveDraft=async(...args)=>{saved.push(args);return 11}
-  const unready=matrixHelpers.matrixReadiness({ready:false,nodes:[],blockers:[{reasonCode:'DIRECT_SUPERVISOR_SOURCE_NOT_CONFIGURED',message:'主管来源真实未配置'}]})
+test('IC31 missing department supervisor blocks submission without discarding the application',async()=>{
+  const {state,calls}=setup()
+  const unready=matrixHelpers.matrixReadiness({ready:false,nodes:[],blockers:[{reasonCode:'DEPARTMENT_SUPERVISOR_NOT_CONFIGURED',message:'所属部门主管未配置'}]})
   state.approvalMatrixState.value.accept(state.approvalMatrixState.value.begin(),unready);state.routeReadiness.value=unready
-  await saveDraft(state)
-  assert.equal(saved.length,1,calls.errors.join(' '));assert.equal(calls.submitted.length,0)
-  assert.equal(saved[0][0].approvalMatrixSelection.expectedSupervisorSourceDigest,undefined)
-  assert.equal(saved[0][0].approvalMatrixSelection.supervisorSourceToken,undefined)
+  const before=JSON.stringify(state.formData)
+  await submit(state)
+  assert.equal(calls.submitted.length,0);assert.equal(calls.confirmed,0);assert.equal(calls.success.length,0)
+  assert.match(calls.errors.join(' '),/所属部门主管未配置/);assert.equal(JSON.stringify(state.formData),before)
 })
 test('IC31 actual formal payload carries its frozen supervisor pair and never exposes technical source values in business confirmation',async()=>{
   const {state,calls}=setup();await submit(state)

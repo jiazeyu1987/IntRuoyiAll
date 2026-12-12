@@ -194,6 +194,15 @@ class DccOnlineFilePreviewReadingSessionServiceTest extends BaseMockitoUnitTest 
         evidence(); current(row().endedAt(NOW).build());
         assertThrows(ServiceException.class, () -> service.heartbeat(USER, FILE, heart(), AUDIT)); noUpdate();
     }
+    @Test void replacedSessionExplainsReadingHandoffWithoutWriting() {
+        evidence(); current(row().endedAt(NOW).endedReason("REPLACED").build());
+        ServiceException error = assertThrows(ServiceException.class,
+                () -> service.heartbeat(USER, FILE, heart(), AUDIT));
+        assertTrue(error.getMessage().contains("当前页面的阅读计时已停止"));
+        noUpdate();
+        assertNotNull(service.stop(USER, FILE, stop(), AUDIT));
+        noUpdate();
+    }
     @Test void stopIsIdempotentAndDoesNotAddTailOnReplay() {
         evidence(); current(row().lastHeartbeatAt(NOW.minusSeconds(5)).build()); update();
         var stopped = service.stop(USER, FILE, stop(), AUDIT);

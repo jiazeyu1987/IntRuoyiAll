@@ -8,8 +8,8 @@ import static cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.
 public final class DccSignatureListFilterFields {
     private DccSignatureListFilterFields() { }
     private static final Map<String,String> MEANINGS = Map.ofEntries(
-            Map.entry("SUPERVISOR_REVIEW_APPROVE","直属主管审核通过"),
-            Map.entry("SUPERVISOR_REVIEW_REJECT","直属主管审核驳回"),
+            Map.entry("SUPERVISOR_REVIEW_APPROVE","所属部门主管审核通过"),
+            Map.entry("SUPERVISOR_REVIEW_REJECT","所属部门主管审核驳回"),
             Map.entry("MATRIX_REVIEW_ASSIGN","会签指派"),
             Map.entry("DOC_CONTROL_REVIEW_APPROVE","文控审核通过"),
             Map.entry("DOC_CONTROL_REVIEW_REJECT","文控审核驳回"),

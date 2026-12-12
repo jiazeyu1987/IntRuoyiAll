@@ -3,6 +3,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 const ts = require('typescript'), vue = require('vue')
 const { webcrypto } = require('node:crypto')
 const loadSecureUuid = require('../helpers/load-secure-uuid.cjs')
+const chineseErrors = require('../helpers/load-chinese-errors.cjs')()
 const { parse, compileTemplate } = require('vue/compiler-sfc')
 const root = path.resolve(__dirname, '../..')
 const compile = text => ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText
@@ -51,6 +52,7 @@ function load({kind='TEXT', source, local=false, bodyGate, metadataGate, pdfGate
     const c={exports:{},Error,Promise,Object,Number,BigInt,Date,Intl,TextEncoder,TextDecoder,atob,btoa,require:id=>{
       if(id==='@/config/axios')return{default:request}
       if(id==='./bodyReadContext')return module('src/api/dcc/controlledFile/bodyReadContext.ts')
+      if(id==='@/utils/errorMessage')return chineseErrors
       throw new Error('Unexpected module '+id)
     }}
     vm.runInNewContext(compile(fs.readFileSync(path.join(root,file),'utf8')),c);return modules[file]=c.exports
@@ -64,6 +66,7 @@ function load({kind='TEXT', source, local=false, bodyGate, metadataGate, pdfGate
     onMounted:fn=>{hooks.mount=fn},onBeforeUnmount:fn=>{hooks.unmount=fn},
     nextTick:async()=>{if(api)for(const page of api.pageEntries.value)api.bindCanvasRef(page.pageNumber,new Canvas())},
     require:id=>{
+      if(id==='@/utils/errorMessage')return chineseErrors
       if(id==='@/utils/uuid')return loadSecureUuid(httpCrypto)
       if(id==='@/utils/auth')return{getAccessToken:()=>identity.token,getTenantId:()=>identity.baseTenantId,getVisitTenantId:()=>identity.visitTenantId}
       if(id==='@/hooks/web/useCache')return{CACHE_KEY:{USER:'user'},useCache:()=>({wsCache:{get:()=>({user:{id:identity.actorId}})}})}
@@ -187,15 +190,25 @@ test('late summary from old version cannot replace current statistics',async()=>
   gate.resolve(sum(99));await flush();assert.equal(r.api.readingSummary.value.accumulatedSeconds,22);await r.unmount()
 })
 test('expired token is visible, stops heartbeat and does not auto retry on focus; explicit reload gets fresh lifecycle',async()=>{
-  const r=load({heartbeatError:'viewer token expired'});await r.load();await r.tick()
-  assert.match(r.api.readingError.value,/viewer token expired/);assert.equal(r.timers.size,0)
+  const r=load({heartbeatError:'预览凭证已过期'});await r.load();await r.tick()
+  assert.match(r.api.readingError.value,/预览凭证已过期/);assert.equal(r.timers.size,0)
   const starts=r.startCalls().length;await r.blur();await r.focus();assert.equal(r.startCalls().length,starts)
   assert.match(r.descriptor.template.content,/@click="loadPreview"/);await r.load();assert.equal(r.startCalls().length,starts+1);await r.unmount()
 })
 test('summary failure is explicit and does not fabricate zero duration or lose accepted session cleanup',async()=>{
-  const r=load({summaryError:'reading schema unavailable'});await r.load()
-  assert.match(r.api.readingError.value,/reading schema unavailable/);assert.equal(r.api.readingSummary.value,null)
+  const r=load({summaryError:'阅读统计表结构不可用'});await r.load()
+  assert.match(r.api.readingError.value,/阅读统计表结构不可用/);assert.equal(r.api.readingSummary.value,null)
   await r.unmount();assert.equal(r.stops().length,1);assert.equal(r.timers.size,0)
+})
+for (const [label, message, expected] of [
+  ['network failure', 'Network Error', '网络连接异常，未收到服务响应，请检查网络或联系管理员'],
+  ['reading handoff', '已在其他页面打开该文件，当前页面的阅读计时已停止；如需继续计时，请重新打开正文',
+    '已在其他页面打开该文件，当前页面的阅读计时已停止；如需继续计时，请重新打开正文']
+]) test(`${label} uses the actual error display helper and stops timing without signing out`,async()=>{
+  const r=load({heartbeatError:message});await r.load();await r.tick()
+  assert.equal(r.api.readingError.value,expected);assert.equal(r.timers.size,0)
+  await r.blur();await r.focus();assert.equal(r.startCalls().length,1)
+  assert.equal(r.identity.token,'authenticated');await r.unmount()
 })
 test('unmount during pending start closes the returned original session without reviving UI or timers',async()=>{
   const gate=deferred(),r=load({startGate:gate});await r.load();await r.unmount()
@@ -203,24 +216,24 @@ test('unmount during pending start closes the returned original session without 
   assert.equal(r.api.readingSummary.value,null)
 })
 test('pause/stop failure during pagehide remains visible on the current viewer owner',async()=>{
-  const r=load({stopError:'viewer token expired while closing'})
+  const r=load({stopError:'结束阅读时预览凭证已过期'})
   await r.load();assert.equal(r.startCalls().length,1)
   await r.blur()
-  assert.match(r.api.readingError.value,/expired while closing/)
+  assert.match(r.api.readingError.value,/结束阅读时预览凭证已过期/)
   assert.equal(r.timers.size,0)
   await r.focus()
   assert.equal(r.startCalls().length,1,'failed stop must not silently resume the old capability')
   await r.unmount()
 })
 test('dispose stop failure while switching source stays visible as unconfirmed cleanup instead of false success',async()=>{
-  const r=load({stopError:'old capability stop denied'})
+  const r=load({stopError:'旧阅读会话结束请求被拒绝'})
   await r.load();r.props.controlledFileId='911';await r.load();await flush()
-  assert.match(r.api.readingCloseError?.value || '',/old capability stop denied/)
+  assert.match(r.api.readingCloseError?.value || '',/旧阅读会话结束请求被拒绝/)
   assert.match(r.descriptor.template.content,/readingCloseError/)
   assert.equal(r.api.readingSummary.value.accumulatedSeconds,22,'new source summary remains its own server facts')
   assert.equal(r.stops()[0][1].url,'/dcc/controlled-files/910/reading-session/stop')
   const rendered=await renderStats(r)
-  assert.ok(rendered.titles.some(title=>title.includes('上一正文阅读会话结束未确认：old capability stop denied')))
+  assert.ok(rendered.titles.some(title=>title.includes('上一正文阅读会话结束未确认：旧阅读会话结束请求被拒绝')))
   rendered.unmount()
   await r.unmount()
 })
@@ -246,8 +259,8 @@ test('browser pagehide pauses even before visibility changes, and pageshow resum
   await r.unmount();assert.equal(r.listeners.size,0)
 })
 test('missing client-session identity dependency stays a reported failure and focus cannot retry it',async()=>{
-  const r=load({uuidError:'secure random UUID unavailable'});await r.load()
-  assert.match(r.api.readingError.value,/secure random UUID unavailable/);assert.equal(r.startCalls().length,0)
+  const r=load({uuidError:'安全随机数服务不可用'});await r.load()
+  assert.match(r.api.readingError.value,/安全随机数服务不可用/);assert.equal(r.startCalls().length,0)
   await r.blur();await assert.doesNotReject(()=>r.focus());assert.equal(r.startCalls().length,0)
   await r.unmount()
 })
@@ -271,9 +284,9 @@ test('missing HTTP random source prevents reading-session writes and reports the
   await r.unmount()
 })
 test('server expiry at the fifteen-minute boundary stops timing without silently renewing metadata',async()=>{
-  const clock={ageSeconds:0},r=load({heartbeatError:()=>clock.ageSeconds>=900?'viewer token expired at 900 seconds':undefined})
+  const clock={ageSeconds:0},r=load({heartbeatError:()=>clock.ageSeconds>=900?'预览凭证在900秒后过期':undefined})
   await r.load();clock.ageSeconds=899;await r.tick();assert.equal(r.api.readingError.value,'')
-  clock.ageSeconds=900;await r.tick();assert.match(r.api.readingError.value,/expired at 900 seconds/);assert.equal(r.timers.size,0)
+  clock.ageSeconds=900;await r.tick();assert.match(r.api.readingError.value,/预览凭证在900秒后过期/);assert.equal(r.timers.size,0)
   assert.equal(r.calls.filter(c=>c[0]==='metadata').length,1)
   await r.blur();await r.focus();assert.equal(r.startCalls().length,1)
   await r.unmount()

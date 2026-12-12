@@ -1,6 +1,5 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
-import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
@@ -35,7 +34,6 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.ROUTE_PREVIEW
 @Service
 public class DccControlledFileRouteReadinessService {
 
-    static final String BLOCKER_POST = "APPROVER_POST_MISSING";
     static final String BLOCKER_ACCOUNT = "APPROVER_ACCOUNT_INVALID";
     static final String BLOCKER_PERMISSION = "APPROVER_STAGE_PERMISSION_MISSING";
     static final String BLOCKER_AUTHORIZATION = "APPROVER_SIGNATURE_NOT_AUTHORIZED";
@@ -120,9 +118,6 @@ public class DccControlledFileRouteReadinessService {
                 if (user == null || !Objects.equals(user.getTenantId(),TenantContextHolder.getRequiredTenantId())
                         || !Integer.valueOf(0).equals(user.getStatus())) {
                     blockers.add(blocker(BLOCKER_ACCOUNT, "审批人不存在、已停用或不属于本租户", node, userId, userName));
-                }
-                if (user == null || CollUtil.isEmpty(user.getPostIds())) {
-                    blockers.add(blocker(BLOCKER_POST, "审批人未配置系统岗位", node, userId, userName));
                 }
                 if (requireStagePermission && !permissionApi.hasAnyPermissions(userId, requiredPermission)) {
                     blockers.add(blocker(BLOCKER_PERMISSION, "审批人缺少当前阶段文控权限", node, userId, userName));
