@@ -952,6 +952,24 @@ class MesProRouteServiceImplTest {
     }
 
     @Test
+    void copyRoute_mapsHistoricalProductionConfigAndParameterRuleIds() {
+        MesProRouteVersionDO source = prepareMaterialCopy("[{\"routeProcessId\":101,\"inputMaterialIds\":[],\"outputMaterialIds\":[]},{\"routeProcessId\":102,\"inputMaterialIds\":[],\"outputMaterialIds\":[]},{\"routeProcessId\":103,\"inputMaterialIds\":[],\"outputMaterialIds\":[]}]");
+        JSONObject sourceSnapshot = JSON.parseObject(source.getRouteSnapshotJson());
+        sourceSnapshot.getJSONObject("configSnapshots").put("productionProcessConfigs", JSON.parseArray(
+                "[{\"routeProcessId\":91,\"parameterRules\":[{\"routeProcessId\":91}]}]"));
+        source.setRouteSnapshotJson(MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(sourceSnapshot));
+        when(routeProcessService.resolveCurrentRouteProcess(91L, 10L, null))
+                .thenReturn(MesProRouteProcessDO.builder().id(101L).routeId(10L).build());
+        routeService.copyRoute(10L, "COPY", "副本", 30L);
+        var updates = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(routeVersionMapper).updateById(updates.capture());
+        JSONObject config = JSON.parseObject(updates.getValue().getRouteSnapshotJson())
+                .getJSONObject("configSnapshots").getJSONArray("productionProcessConfigs").getJSONObject(0);
+        assertEquals(201L, config.getLong("routeProcessId"));
+        assertEquals(201L, config.getJSONArray("parameterRules").getJSONObject(0).getLong("routeProcessId"));
+    }
+
+    @Test
     void copyRoute_preservesMaterialDirectionsEmptyArraysAndHistoricalProcessIdentity() {
         MesProRouteVersionDO source = prepareMaterialCopy("""
                 [{"routeProcessId":91,"inputMaterialIds":[7702,7701],"outputMaterialIds":[],
@@ -1094,6 +1112,19 @@ class MesProRouteServiceImplTest {
     }
 
     @Test
+    void copyRoute_preservesScheduleOnlyRouteWithoutBatchMaterials() {
+        prepareMaterialCopy("[]");
+        when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
+                20L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(List.of());
+
+        assertEquals(20L, routeService.copyRoute(10L, "COPY", "副本", 30L));
+        ArgumentCaptor<MesProRouteVersionDO> update = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
+        verify(routeVersionMapper).updateById(update.capture());
+        assertTrue(JSON.parseObject(update.getValue().getRouteSnapshotJson())
+                .getJSONObject("configSnapshots").getJSONArray("batchUseConfigs").isEmpty());
+    }
+
+    @Test
     void copyRoute_rejectsLostTargetBatchConfigBeforeRegisteringActiveVersion() {
         prepareMaterialCopy("""
                 [{"routeProcessId":101,"inputMaterialIds":[],"outputMaterialIds":[]},
@@ -1103,7 +1134,7 @@ class MesProRouteServiceImplTest {
         when(routeFlowProcessConfigMapper.selectListByRouteIdAndUseType(
                 20L, MesProRouteFlowConfigTypeEnum.BATCH.getType())).thenReturn(List.of());
         AssertUtils.assertServiceException(() -> routeService.copyRoute(10L, "COPY", "副本", 30L),
-                ErrorCodeConstants.PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, 50L);
+                ErrorCodeConstants.PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, 40L);
         verify(routeVersionMapper, never()).updateById(any(MesProRouteVersionDO.class));
         verify(platformAdapter, never()).recordActiveRegistered(any(), any(), any());
     }

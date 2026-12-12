@@ -225,6 +225,10 @@ public class DccRegistrationCertificateApprovalService {
         recordReview(binding, approverId, decidedAt, command.rejectReason());
         requireUpdated(requestMapper.updateById(request));
         requireUpdated(bindingMapper.updateById(binding));
+        if (isAttributeRequest(request)) {
+            attributeService.approve(tenantId, approverId, request.getId());
+            return result(request, binding, List.of());
+        }
         if (isRenewalUploadRequest(request)) {
             renewalService.approveRenewalRequest(tenantId, approverId, request.getId(), command.approvalKey().trim());
             return result(request, binding, List.of());
@@ -277,7 +281,7 @@ public class DccRegistrationCertificateApprovalService {
                     command.rejectReason().trim());
         } else if (isChangeUploadRequest(request)) {
             changeService.rejectChangeRequest(tenantId, approverId, request.getId(), decidedAt);
-        } else if (REQUEST_TYPE_UPLOAD_CERTIFICATE.equals(request.getRequestType())) {
+        } else if (REQUEST_TYPE_UPLOAD_CERTIFICATE.equals(request.getRequestType()) && !isAttributeRequest(request)) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_REQUEST_STATUS_INVALID);
         }
         return result(request, binding, List.of());
@@ -619,6 +623,14 @@ public class DccRegistrationCertificateApprovalService {
         return OPERATION_RENEWAL_CERTIFICATE.equals(resolveRequestOperation(request));
     }
 
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateAttributeService attributeService;
+
+    private static boolean isAttributeRequest(DccRegistrationCertificateAccessRequestDO request) {
+        return REQUEST_TYPE_UPLOAD_CERTIFICATE.equals(request.getRequestType())
+                && "MODIFY_CERTIFICATE_ATTRIBUTES".equals(resolveRequestOperation(request));
+    }
+
     private static boolean isInitialUploadRequest(DccRegistrationCertificateAccessRequestDO request) {
         if (!REQUEST_TYPE_UPLOAD_CERTIFICATE.equals(request.getRequestType())) {
             return false;
@@ -648,6 +660,7 @@ public class DccRegistrationCertificateApprovalService {
             case OPERATION_UPLOAD_CERTIFICATE -> "注册证上传审批";
             case OPERATION_RENEWAL_CERTIFICATE -> "注册证延续审批";
             case OPERATION_CHANGE_CERTIFICATE -> "注册证变更审批";
+            case "MODIFY_CERTIFICATE_ATTRIBUTES" -> "注册证属性修改审批";
             default -> throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT);
         };
         Object certificateNo = variables.get("certificateNo");
@@ -688,7 +701,8 @@ public class DccRegistrationCertificateApprovalService {
         String operation = requireSummaryText(detail, "operation");
         if (!OPERATION_UPLOAD_CERTIFICATE.equals(operation)
                 && !OPERATION_RENEWAL_CERTIFICATE.equals(operation)
-                && !OPERATION_CHANGE_CERTIFICATE.equals(operation)) {
+                && !OPERATION_CHANGE_CERTIFICATE.equals(operation)
+                && !"MODIFY_CERTIFICATE_ATTRIBUTES".equals(operation)) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT);
         }
         variables.put("requestOperation", operation);

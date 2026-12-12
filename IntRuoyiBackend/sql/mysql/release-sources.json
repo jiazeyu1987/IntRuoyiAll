@@ -1309,7 +1309,8 @@
     "20261210_dcc_project_single_leader_sync.sql",
     "20261210_mes_loss_reason_direct_binding.sql",
     "20261211_dcc_multiple_signoff_members.sql",
-    "20261211_dcc_workbook_company_documents.sql"
+    "20261211_dcc_workbook_company_documents.sql",
+    "20261212_dcc_tenant163_obsolete_policy.sql"
   ],
   "migrationScopes": [
     {

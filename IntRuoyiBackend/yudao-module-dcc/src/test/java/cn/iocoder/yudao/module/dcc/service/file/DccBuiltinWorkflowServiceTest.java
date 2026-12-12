@@ -49,9 +49,9 @@ class DccBuiltinWorkflowServiceTest {
         var contracts=new DccApplicationExecutionContractService();
         ReflectionTestUtils.setField(contracts,"definitions",definitions);
         ReflectionTestUtils.setField(contracts,"builtinWorkflows",builtin);
-        for(var key:List.of(DccControlledFileProcessDefinitionKeys.UPLOAD,DccControlledFileProcessDefinitionKeys.REVISION)) {
+        for(var key:List.of(DccControlledFileProcessDefinitionKeys.UPLOAD,DccControlledFileProcessDefinitionKeys.REVISION,DccControlledFileProcessDefinitionKeys.OBSOLETE)) {
             var prepared=transaction.execute(s->contracts.preparePublicPreview(key));
-            assertEquals(DccApplicationExecutionContractService.PUBLIC_V2,prepared.executionContract());
+            assertEquals(DccControlledFileProcessDefinitionKeys.OBSOLETE.equals(key)?DccApplicationExecutionContractService.PUBLIC:DccApplicationExecutionContractService.PUBLIC_V2,prepared.executionContract());
             var first=definitions.getProcessDefinition(prepared.processDefinitionId());
             assertEquals(first.getId(),transaction.execute(s->builtin.require(key)).getId());
             assertEquals("163",first.getTenantId());assertFalse(metadata.get(first.getId()).getVisible());
@@ -60,26 +60,33 @@ class DccBuiltinWorkflowServiceTest {
             assertNotNull(graph.getMainProcess().getFlowElement("SUPERVISOR_REVIEW"));
             assertNotNull(graph.getMainProcess().getFlowElement("MATRIX_REVIEW"));
             assertNotNull(graph.getMainProcess().getFlowElement("MATRIX_APPROVAL"));
-            assertNotNull(graph.getMainProcess().getFlowElement("DOC_CONTROL_REVIEW"));
-            assertNotNull(graph.getMainProcess().getFlowElement("TRAINING"));
+            if(DccControlledFileProcessDefinitionKeys.OBSOLETE.equals(key)) {
+                assertNull(graph.getMainProcess().getFlowElement("DOC_CONTROL_REVIEW"));
+                assertNull(graph.getMainProcess().getFlowElement("TRAINING"));
+            } else {
+                assertNotNull(graph.getMainProcess().getFlowElement("DOC_CONTROL_REVIEW"));
+                assertNotNull(graph.getMainProcess().getFlowElement("TRAINING"));
+            }
         }
         assertEquals(0,engine.getRepositoryService().createModelQuery().count());
-        assertEquals(2,engine.getRepositoryService().createProcessDefinitionQuery().count());
+        assertEquals(3,engine.getRepositoryService().createProcessDefinitionQuery().count());
     }
     @Test void administratorPublishedLatestModelCannotReplaceTheFixedBusinessRoute() {
-        String key=DccControlledFileProcessDefinitionKeys.UPLOAD;
+        String uploadId=transaction.execute(s->builtin.require(DccControlledFileProcessDefinitionKeys.UPLOAD)).getId();
+        for(String key:List.of(DccControlledFileProcessDefinitionKeys.UPLOAD,DccControlledFileProcessDefinitionKeys.OBSOLETE)) {
         var fixed=transaction.execute(s->builtin.require(key));
-        engine.getRepositoryService().createDeployment().tenantId("163").addString("manual.bpmn20.xml","""
+        engine.getRepositoryService().createDeployment().tenantId("163").addString("manual.bpmn20.xml",("""
             <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" targetNamespace="manual">
-              <process id="dcc-controlled-file-upload" isExecutable="true"><startEvent id="start"/>
+              <process id="%s" isExecutable="true"><startEvent id="start"/>
                 <sequenceFlow id="flow" sourceRef="start" targetRef="end"/><endEvent id="end"/>
               </process>
             </definitions>
-            """).deploy();
+            """).formatted(key)).deploy();
         assertNotEquals(fixed.getId(),definitions.getActiveProcessDefinition(key).getId());
         assertEquals(fixed.getId(),transaction.execute(s->builtin.require(key)).getId());
-        TenantContextHolder.setTenantId(164L);var other=transaction.execute(s->builtin.require(key));
-        assertEquals("164",other.getTenantId());assertNotEquals(fixed.getId(),other.getId());
+        }
+        TenantContextHolder.setTenantId(164L);var other=transaction.execute(s->builtin.require(DccControlledFileProcessDefinitionKeys.UPLOAD));
+        assertEquals("164",other.getTenantId());assertNotEquals(uploadId,other.getId());
     }
     @Test void suspendedOrAlteredInternalDefinitionFailsExplicitly() {
         var fixed=transaction.execute(s->builtin.require(DccControlledFileProcessDefinitionKeys.UPLOAD));

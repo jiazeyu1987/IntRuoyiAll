@@ -44,6 +44,8 @@ public class DccControlledFileObsoleteApplicationRespVO extends FormInstanceResp
     private String reworkSourceRelationDigest;
     @com.fasterxml.jackson.databind.annotation.JsonSerialize(contentUsing=com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
     private java.util.List<Long> selectedSignoffDepartmentIds;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(contentUsing=com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
+    private java.util.List<Long> defaultSignoffDepartmentIds;
     @Override
     @JsonFormat(shape=JsonFormat.Shape.STRING)
     public Long getId(){return super.getId();}

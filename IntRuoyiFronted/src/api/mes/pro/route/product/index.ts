@@ -42,6 +42,9 @@ export interface ProRouteProductByItemSaveReqVO {
 
 // MES 工艺路线产品 API
 export const ProRouteProductApi = {
+  unbindRouteProduct: (routeId: number, itemId: number) =>
+    request.delete({ url: '/mes/pro/route-product/unbind', params: { routeId, itemId } }),
+
   getOtherRouteItemIds: (routeId: number): Promise<number[]> =>
     request.get({ url: '/mes/pro/route-product/other-route-item-ids', params: { routeId } }),
 

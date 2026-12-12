@@ -601,8 +601,7 @@ public class DccApplicationExecutionContractService {
     private String keyOf(DccControlledFileDO file){return "UPLOAD".equals(typeOf(file))?DccControlledFileProcessDefinitionKeys.UPLOAD:DccControlledFileProcessDefinitionKeys.REVISION;}
     private IllegalArgumentException sourceInvalid(){return new IllegalArgumentException("EXECUTION_CONTRACT_SOURCE_IDENTITY_INVALID");}
     public Prepared preparePublicPreview(String key){
-        var selected=DccControlledFileProcessDefinitionKeys.OBSOLETE.equals(key)
-                ? definitions.getActiveProcessDefinition(key) : builtinWorkflows.require(key);
+        var selected=builtinWorkflows.require(key);
         if(selected==null)throw new IllegalStateException("EXECUTION_CONTRACT_NEW_DEFINITION_NOT_DEPLOYED");
         return verify(DccControlledFileProcessDefinitionKeys.OBSOLETE.equals(key)?PUBLIC:PUBLIC_V2,selected.getId(),key,null);
     }

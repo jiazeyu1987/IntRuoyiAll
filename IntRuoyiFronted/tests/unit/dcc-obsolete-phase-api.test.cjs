@@ -24,6 +24,7 @@ function load(response, failure) {
       get: async args => { calls.push(args); if (failure) throw failure; return response },
       post: async args => { calls.push(args); if (failure) throw failure; return response } } }
     if (name === 'axios') return { default: {}, AxiosError: class extends Error {} }
+    if (name === '@/utils/errorMessage') return { toChineseErrorMessage: error => error?.message || String(error) }
     if (name === 'element-plus') return { ElMessageBox: {} }
     if (name === '@/config/axios/config') return { config: {} }
     if (name === '@/utils/auth') return { getTenantId: () => '1', getVisitTenantId: () => undefined }
@@ -44,6 +45,25 @@ test('read-only draft lookup uses the existing DCC file scope and does not creat
   assert.equal(state.calls[0].url, '/dcc/controlled-files/20/obsolete-application-draft')
   assert.equal(state.calls[0].data, undefined)
   assert.equal(await load(null).api.getControlledFileObsoleteApplicationDraft('20'), null)
+})
+test('NEW draft read passes exact file, project and version identity plus unique valid default departments', async () => {
+  const fresh = { applicationEntryMode: 'NEW', controlledFileId: '20', dccProjectCodeId: '5',
+    versionNo: 'A/1', defaultSignoffDepartmentIds: ['51', '52'] }
+  const state = load(fresh)
+  const result = await state.api.getControlledFileObsoleteApplicationDraft('20')
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), fresh)
+  assert.equal(state.calls[0].url, '/dcc/controlled-files/20/obsolete-application-draft')
+  assert.equal(state.calls[0].params, undefined)
+})
+test('NEW draft read rejects mismatched identity and missing, invalid or duplicate matrix defaults', async () => {
+  const fresh = { applicationEntryMode: 'NEW', controlledFileId: '20', dccProjectCodeId: '5',
+    versionNo: 'A/1', defaultSignoffDepartmentIds: ['51', '52'] }
+  for (const change of [{ controlledFileId: '21' }, { dccProjectCodeId: '0' }, { dccProjectCodeId: '' },
+    { versionNo: '' }, { defaultSignoffDepartmentIds: [] }, { defaultSignoffDepartmentIds: ['51', '51'] },
+    { defaultSignoffDepartmentIds: ['51', '0'] }, { defaultSignoffDepartmentIds: ['51', '9223372036854775808'] },
+    { defaultSignoffDepartmentIds: ['51', 52] }])
+    await assert.rejects(load({ ...fresh, ...change }).api.getControlledFileObsoleteApplicationDraft('20'), /作废/)
+  await assert.rejects(load(fresh).api.getControlledFileObsoleteApplicationDraft('20', sourceExpectation), /作废/)
 })
 test('OPEN preserves exact server draft facts and supplied explicit phase with local error handling', async () => {
   const state = load(saved)

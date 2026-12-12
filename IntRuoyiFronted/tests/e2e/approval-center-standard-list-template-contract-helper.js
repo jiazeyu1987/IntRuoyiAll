@@ -30,10 +30,12 @@ const assertApprovalCenterStandardListContract = ({
   expectsReviewAction = false
 }) => {
   const routeBlockMatch = routerModule.match(
-    new RegExp(`path:\\s*'${escapeRegExp(routePath)}'[\\s\\S]*?permission:\\s*\\['bpm:task:query'\\]`)
+    new RegExp(`path:\\s*'${escapeRegExp(routePath)}'[\\s\\S]*?\\n      }`)
   )
   assert.ok(routeBlockMatch, `approval center route ${routePath} must exist`)
   const routeBlock = routeBlockMatch[0]
+  assert.doesNotMatch(routeBlock, /permission:\s*\['bpm:task:query'\]/,
+    'personal inbox routes rely on authenticated task ownership, without a global query grant')
 
   assert.match(routeBlock, new RegExp(`name:\\s*'${escapeRegExp(routeName)}'`), `${routeName} route name must be preserved`)
   assert.match(routeBlock, new RegExp(`title:\\s*'${escapeRegExp(routeTitle)}'`), `${routeName} route title must be preserved`)

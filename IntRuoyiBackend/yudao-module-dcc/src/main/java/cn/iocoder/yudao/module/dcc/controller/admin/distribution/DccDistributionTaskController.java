@@ -55,7 +55,7 @@ public class DccDistributionTaskController {
 
     @GetMapping("/my-page")
     @Operation(summary = "获取当前登录人的分发签收待办分页")
-    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    @PreAuthorize("isAuthenticated()")
     public CommonResult<PageResult<DccDistributionTaskRespVO>> getMyPage(
             @Valid DccDistributionTaskPageReqVO reqVO) {
         return success(distributionTaskService.getMyDistributionTaskPage(getLoginUserId(), reqVO));

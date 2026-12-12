@@ -152,7 +152,7 @@ public class DccWorkflowSignoffAssignmentService {
             candidateName(candidate);
             candidates.add(candidate);
         }
-        if (nativeProcess) readinessService.requireReadyParticipants("MATRIX_REVIEW", selectedUsers);
+        if (nativeProcess) readinessService.requireReadyTaskParticipants("MATRIX_REVIEW", selectedUsers);
         else readinessService.requireReadyObsoleteParticipants("MATRIX_REVIEW", selectedUsers);
         var prepared=prepareRelationStage(actorId,fileId,file.getProcessInstanceId(),task.getProcessInstanceId(),task.getId(),
                 row.getObligationId(),task.getExecutionId(),row.getDepartmentId(),supplemental,arrangements,removed,request.getReason());

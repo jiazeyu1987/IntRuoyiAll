@@ -28,6 +28,7 @@ class DccWorkflowTaskIdentityTest extends BaseMockitoUnitTest {
     @Mock private DccControlledFileTaskAssigneeSnapshotMapper taskAssigneeSnapshotMapper;
     @Mock private BpmTaskService bpmTaskService;
     @Mock private PermissionApi permissionApi;
+    @Mock private DccControlledFileRouteReadinessService routeReadinessService;
     @Mock private DccSignatureVerificationService signatureVerificationService;
     @InjectMocks private DccControlledFileWorkflowServiceImpl service;
     private DccControlledFileDO locked;

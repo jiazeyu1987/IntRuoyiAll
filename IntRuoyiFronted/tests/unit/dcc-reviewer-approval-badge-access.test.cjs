@@ -8,7 +8,7 @@ function host(allowed){
   if(id==='vue')return require('vue')
   if(id==='./approvalCenterInvalidation')return{useApprovalCenterInvalidationStore:()=>({syncSession:()=>({key:'test-session'}),contextKey:'test-session',todoRevision:0})}
   if(id==='./approvalCenterInvalidationState')return loaders
-  if(id==='@/api/approval-center')return{getApprovalTaskPage:async()=>{throw Error('The real authorized endpoint failed')}}
+  if(id==='@/api/approval-center')return{getApprovalTodoCount:async()=>{throw Error('The real authorized endpoint failed')}}
   if(id==='@/utils/permission')return{checkPermi:ps=>allowed&&ps.includes('bpm:task:query')}
   if(id==='../index')return{store:{}}
   throw Error('Unexpected real store dependency '+id)
@@ -16,7 +16,7 @@ function host(allowed){
  vm.runInNewContext(code,context);return context.exports
 }
 const tree=[{meta:{},children:[{meta:{approvalTodoBadge:true}}]}]
-test('Reviewer-only shell badge does not authorize the protected task query',()=>assert.equal(host(false).hasApprovalTodoBadgeRoute(tree),false))
+test('Formal personal inbox badge is discoverable without a global task-query grant',()=>assert.equal(host(false).hasApprovalTodoBadgeRoute(tree),true))
 test('Actual task-query permission retains approval badge discovery',()=>assert.equal(host(true).hasApprovalTodoBadgeRoute(tree),true))
 test('Query permission alone does not create a nonexistent badge route',()=>assert.equal(host(true).hasApprovalTodoBadgeRoute([{meta:{}}]),false))
 test('Real authorized request failure remains rejected and does not mark counts loaded',async()=>{

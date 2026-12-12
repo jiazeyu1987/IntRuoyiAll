@@ -154,7 +154,7 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         assertNull(capture.getValue().getDepartmentId());
         assertNull(capture.getValue().getObligationId());
         assertEquals(51L,row.getDepartmentId());
-        verify(readinessService).requireReadyParticipants("MATRIX_REVIEW",java.util.List.of(100L));
+        verify(readinessService).requireReadyTaskParticipants("MATRIX_REVIEW",java.util.List.of(100L));
         verify(taskService).setAssignee("task-51","100");
         verify(bpmTaskService,never()).approveTask(any(),any());
     }
@@ -205,7 +205,7 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         when(adminUserApi.getUser(100L)).thenReturn(new AdminUserRespDTO().setId(100L).setTenantId(1L).setStatus(0)
                 .setDeptId(51L).setNickname("无岗位会签人").setPostIds(java.util.Set.of()));
         service.assign(99L,10L,request(100L));
-        verify(readinessService).requireReadyParticipants("MATRIX_REVIEW",java.util.List.of(100L));
+        verify(readinessService).requireReadyTaskParticipants("MATRIX_REVIEW",java.util.List.of(100L));
         verify(signatureService).verifyPasswordAndCreateWorkflowSignature(eq(99L),eq(10L),eq("task-51"),eq("round-1"),eq("MATRIX_REVIEW"),eq("ASSIGN"),any(),any());
         verify(taskService).setAssignee("task-51","100");
     }
@@ -399,7 +399,7 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         when(adminUserApi.getUser(100L)).thenReturn(new AdminUserRespDTO().setId(100L).setTenantId(1L)
                 .setStatus(0).setDeptId(51L).setNickname("本部门会签人").setPostIds(java.util.Set.of(10L)));
         doThrow(new IllegalStateException("目标会签人未获真实签名授权"))
-                .when(readinessService).requireReadyParticipants("MATRIX_REVIEW",java.util.List.of(100L));
+                .when(readinessService).requireReadyTaskParticipants("MATRIX_REVIEW",java.util.List.of(100L));
         assertThrows(IllegalStateException.class,()->service.assign(99L,10L,request(100L)));
         verifyNoInteractions(signatureService,taskService);
         verify(snapshotMapper,never()).updateById(any(DccControlledFileTaskAssigneeSnapshotDO.class));
@@ -527,7 +527,7 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         when(task.getAssignee()).thenReturn("99");
         assertDoesNotThrow(()->service.requireReviewActor(99L,10L,task,"APPROVE"));
         assertThrows(RuntimeException.class,()->service.requireReviewActor(100L,10L,task,"APPROVE"));
-        verify(readinessService).requireReadyParticipants("MATRIX_REVIEW",java.util.List.of(99L,100L));
+        verify(readinessService).requireReadyTaskParticipants("MATRIX_REVIEW",java.util.List.of(99L,100L));
         verify(bpmTaskService,never()).approveTask(any(),any());
     }
 

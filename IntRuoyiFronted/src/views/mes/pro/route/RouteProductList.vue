@@ -45,9 +45,10 @@
               link
               type="danger"
               size="small"
-              :disabled="productionConfigActionDisabled"
+              :disabled="!isEditable || loading || submitting"
+              v-hasPermi="['mes:pro-route:update']"
               :aria-label="'删除关联产品 ' + product.itemCode"
-              :title="productionConfigActionDisabled ? CANDIDATE_EDIT_REQUIRED_MESSAGE : '删除关联产品'"
+              title="解绑立即生效，无需审批"
               @click="handleDelete(product)"
             >
               删除
@@ -525,12 +526,8 @@ const submitCopyForm = async () => {
 /** 删除按钮操作 */
 const handleDelete = async (row: ProRouteProductVO) => {
   try {
-    await message.delConfirm(`确认删除关联产品“${row.itemCode}”？`, '删除关联产品')
-    await ProRouteProductApi.deleteCandidateRouteProduct(
-      props.routeId,
-      row.itemId,
-      requireCandidateRouteVersionId('产品删除')
-    )
+    await message.delConfirm(`确认解绑产品“${row.itemCode}”？确认后立即生效，无需审批。`, '删除关联产品')
+    await ProRouteProductApi.unbindRouteProduct(props.routeId, row.itemId)
     message.success(t('common.delSuccess'))
     await getList()
   } catch (error) {

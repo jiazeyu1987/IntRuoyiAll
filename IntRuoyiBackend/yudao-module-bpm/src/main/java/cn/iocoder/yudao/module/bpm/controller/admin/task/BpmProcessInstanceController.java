@@ -184,7 +184,7 @@ public class BpmProcessInstanceController {
     @GetMapping("/get-approval-detail")
     @Operation(summary = "获得审批详情")
     @Parameter(name = "id", description = "流程实例的编号", required = true)
-    @PreAuthorize("@ss.hasAnyPermissions('bpm:process-instance:query', 'bpm:task:query')")
+    @PreAuthorize("@ss.hasAnyPermissions('bpm:process-instance:query', 'bpm:task:query') or @bpmDccTaskReadAccess.canRead(authentication.principal.id, #reqVO.processInstanceId, #reqVO.taskId)")
     @SuppressWarnings("unchecked")
     public CommonResult<BpmApprovalDetailRespVO> getApprovalDetail(@Valid BpmApprovalDetailReqVO reqVO) {
         assertCanReadApprovalDetail(getLoginUserId(), reqVO);
@@ -194,7 +194,10 @@ public class BpmProcessInstanceController {
         return success(processInstanceService.getApprovalDetail(getLoginUserId(), reqVO));
     }
 
+    @Resource private cn.iocoder.yudao.module.bpm.service.task.BpmDccTaskReadAccess dccTaskReadAccess;
+
     private void assertCanReadApprovalDetail(Long loginUserId, BpmApprovalDetailReqVO reqVO) {
+        if (dccTaskReadAccess.canRead(loginUserId, reqVO.getProcessInstanceId(), reqVO.getTaskId())) return;
         boolean processQuery = permissionApi.hasAnyPermissions(loginUserId, "bpm:process-instance:query");
         if (StrUtil.isBlank(reqVO.getProcessInstanceId())) {
             if (!processQuery) {

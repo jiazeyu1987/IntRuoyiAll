@@ -98,12 +98,6 @@ class DccOfflineTrainingEntryDatabaseTest extends DccWorkflowAttributesIntegrati
                 + "approved_time=CURRENT_TIMESTAMP,process_instance_id=?,process_definition_key='dcc-controlled-file-upload',file_owner_user_id=88,file_owner_signature_id=860,"
                 + "file_owner_approval_task_id='owner-approval',file_owner_process_instance_id=?,file_owner_selected_time=CURRENT_TIMESTAMP WHERE id=20", processId,processId);
         tasks = mock(BpmTaskService.class);
-        when(tasks.getTaskTodoPage(eq(99L), any())).thenAnswer(call -> {
-            var request = call.getArgument(1, cn.iocoder.yudao.module.bpm.controller.admin.task.vo.task.BpmTaskPageReqVO.class);
-            var actual = engine.getTaskService().createTaskQuery().taskAssignee("99")
-                    .processDefinitionKey(request.getProcessDefinitionKey()).list();
-            return new PageResult<>(actual, (long) actual.size());
-        });
         processes = mock(BpmProcessInstanceService.class);
         when(processes.getProcessInstance(anyString())).thenAnswer(call -> engine.getRuntimeService()
                 .createProcessInstanceQuery().processInstanceId(call.getArgument(0)).includeProcessVariables().singleResult());
@@ -125,8 +119,15 @@ class DccOfflineTrainingEntryDatabaseTest extends DccWorkflowAttributesIntegrati
         when(permissions.hasAnyPermissions(99L,"dcc:controlled-file:query")).thenReturn(true);
         when(permissions.hasAnyPermissions(88L,"dcc:controlled-file:query")).thenReturn(true);
         when(category.hasCategoryPermission(eq(2L),eq(99L),any())).thenReturn(true);
+        when(category.hasWorkflowTrainingPermission(2L,99L)).thenAnswer(invocation ->
+                category.hasCategoryPermission(2L,99L,cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum.TRAINING_RECORD));
         when(scope.isWithinAssignedFileScope(99L,20L)).thenReturn(true);
+        when(scope.resolveActiveAssignedControlledFileIds(99L)).thenReturn(Set.of(20L));
+        when(category.exactCategoryIds(99L,cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum.TRAINING_RECORD)).thenReturn(Set.of(2L));
+        var projectAccess = mock(cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService.class);
+        when(projectAccess.editorScope(99L)).thenReturn(new cn.iocoder.yudao.module.dcc.service.projectcode.access.DccProjectAccessService.EditorScope(false,Set.of(),false,false));
         wire(training,"files",files,"masters",masters,"projects",projects,
+                "projectAccess",projectAccess,
                 "projectAssignments",mock(DccProjectCodeAssignmentMapper.class),"fileScope",scope,"categories",category,
                 "versions",DccControlledFileVersionPolicy.defaultPolicy(),"users",users,"permissions",permissions,
                 "processes",processes,"definitions",definitions,"runtime",engine.getRuntimeService(),"messages",messageApi);
@@ -164,9 +165,20 @@ class DccOfflineTrainingEntryDatabaseTest extends DccWorkflowAttributesIntegrati
         assertEquals(0, engine.getTaskService().createTaskQuery().processInstanceId(processId).count());
         assertEquals(1, engine.getRuntimeService().createExecutionQuery()
                 .processInstanceId(processId).activityId("TRAINING").count());
+        var projectTasks=mock(DccProjectProductTaskDelegate.class);
+        // This fixture contains a file training wait, not a project/product creation application.
+        when(projectTasks.page(any())).thenReturn(new PageResult<>(List.of(),0L));
         var adapter = new DccApprovalTaskAdapter(tasks, processes, workflow, files,
                 mock(DccFileCategoryMapper.class), mock(DccControlledFileRouteSnapshotMapper.class),
-                mock(DccProjectProductTaskDelegate.class), new DccOfflineTrainingTaskDelegate(training));
+                projectTasks, new DccOfflineTrainingTaskDelegate(training));
+        var centerQuery=mock(cn.iocoder.yudao.module.bpm.approval.service.ApprovalFlowableTaskQueryService.class);
+        when(centerQuery.todo(any(),eq("DCC_TASK"),anyMap())).thenAnswer(call -> {
+            ApprovalTaskQueryContext context=call.getArgument(0);
+            var actual=engine.getTaskService().createTaskQuery().taskTenantId("1")
+                    .taskAssignee(context.getLoginUserId().toString()).list();
+            return new PageResult<>(actual,(long)actual.size());
+        });
+        wire(adapter,"centerQuery",centerQuery);
         var page = adapter.page(ApprovalTaskQueryContext.of(99L, ApprovalTaskViewType.TODO,
                 ApprovalModuleCode.DCC, null, 1, 20, false));
         assertEquals(1L, page.getTotal(), "The original uploader must discover offline training upload without a doc-control role");
@@ -179,7 +191,7 @@ class DccOfflineTrainingEntryDatabaseTest extends DccWorkflowAttributesIntegrati
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings={"DISABLED","FOREIGN_TENANT","CATEGORY","FILE_SCOPE","PROJECT_SCOPE","NO_QUERY"})
+    @org.junit.jupiter.params.provider.ValueSource(strings={"DISABLED","FOREIGN_TENANT","CATEGORY","FILE_SCOPE","PROJECT_SCOPE"})
     void everyUploadEntryUsesTheSameEnabledApplicantCategoryAndHardScopes(String missing) {
         switch (missing) {
             case "DISABLED" -> when(users.getUser(99L)).thenReturn(new AdminUserRespDTO().setId(99L).setTenantId(1L).setStatus(1));
@@ -192,7 +204,6 @@ class DccOfflineTrainingEntryDatabaseTest extends DccWorkflowAttributesIntegrati
                 when(assignments.selectActiveProjectCodeIdsByAssigneeUserId(eq(1L),eq(99L),any())).thenReturn(List.of(777L));
                 wire(training,"projectAssignments",assignments);
             }
-            case "NO_QUERY" -> when(permissions.hasAnyPermissions(99L,"dcc:controlled-file:query")).thenReturn(false);
             default -> fail("Unknown explicit scenario");
         }
         assertTrue(training.listForActor(99L).isEmpty());
@@ -207,14 +218,15 @@ class DccOfflineTrainingEntryDatabaseTest extends DccWorkflowAttributesIntegrati
         var file=files.selectById(20L);
         var guard=new DccControlledFileDetailAuthorizationGuard();
         org.springframework.test.util.ReflectionTestUtils.setField(guard, "projectReferenceReadAccess", org.mockito.Mockito.mock(DccProjectReferenceReadAccess.class));
-        wire(guard,"assignmentScopeService",scope,"offlineTraining",training,"bpmTaskService",tasks);
+        wire(guard,"assignmentScopeService",scope,"offlineTraining",training,"bpmTaskService",tasks,
+                "permissionSupport",category,"adminUserApi",users);
         assertTrue(guard.isAllowed(99L,file,false,null));
         var query=new DccControlledFileQueryServiceImpl();
         var directories=mock(cn.iocoder.yudao.module.dcc.service.directory.DccDirectoryAccessPermissionService.class);
         when(directories.getAuthorizedDirectoryIds(eq(99L),any())).thenReturn(Set.of());
         wire(query,"assignmentScopeService",scope,"directoryAccessPermissionService",directories,
                 "permissionSupport",category,"versionPolicy",DccControlledFileVersionPolicy.defaultPolicy(),
-                "controlledFileMapper",files,"offlineTraining",training);
+                "controlledFileMapper",files,"offlineTraining",training,"detailAuthorizationGuard",guard);
         Boolean binary=ReflectionTestUtils.invokeMethod(query,"canReadBinary",99L,file,
                 cn.iocoder.yudao.module.dcc.enums.DccAccessTypeEnum.PREVIEW,false);
         assertEquals(false,binary);
@@ -265,6 +277,11 @@ class DccOfflineTrainingEntryDatabaseTest extends DccWorkflowAttributesIntegrati
 
     @Test
     void officialStationMessageReplayIsExactAndDoesNotAlterSignedPeople() {
+        when(permissions.hasAnyPermissions(99L,"dcc:controlled-file:query")).thenReturn(false);
+        when(permissions.hasAnyPermissions(88L,"dcc:controlled-file:query")).thenReturn(false);
+        assertTrue(training.canUpload(99L,files.selectById(20L)));
+        assertTrue(training.canOrganizeTraining(88L,files.selectById(20L)));
+        assertTrue(training.canReadTrainingBody(88L,files.selectById(20L)));
         new TransactionTemplate(manager).executeWithoutResult(s->training.notifyWaiting(files.selectById(20L)));
         var message=jdbc.queryForMap("SELECT user_id,template_params,business_key FROM system_tenant_notify_message WHERE tenant_id=1 AND user_id=99");
         assertEquals(99L,((Number)message.get("user_id")).longValue());
@@ -276,6 +293,28 @@ class DccOfflineTrainingEntryDatabaseTest extends DccWorkflowAttributesIntegrati
         assertEquals(99L,files.selectById(20L).getRequesterId());
         assertEquals(88L,files.selectById(20L).getFileOwnerUserId());
         assertEquals(860L,files.selectById(20L).getFileOwnerSignatureId());
+        verify(permissions,never()).hasAnyPermissions(anyLong(),eq("dcc:controlled-file:query"));
+    }
+
+    @Test
+    void trainingDutyStillRequiresAnEnabledSameTenantConfirmedOwnerInTheLiveRound() {
+        var file=files.selectById(20L);
+        assertTrue(training.canOrganizeTraining(88L,file));
+        assertFalse(training.canOrganizeTraining(99L,file));
+        file.setFileOwnerProcessInstanceId("another-round");
+        assertFalse(training.canOrganizeTraining(88L,file));
+        file.setFileOwnerProcessInstanceId(processId);
+        file.setFileOwnerSignatureId(null);
+        assertFalse(training.canOrganizeTraining(88L,file));
+        file.setFileOwnerSignatureId(860L);
+        when(users.getUser(88L)).thenReturn(new AdminUserRespDTO().setId(88L).setTenantId(1L).setStatus(1));
+        assertFalse(training.canOrganizeTraining(88L,file));
+        when(users.getUser(88L)).thenReturn(new AdminUserRespDTO().setId(88L).setTenantId(2L).setStatus(0));
+        assertFalse(training.canOrganizeTraining(88L,file));
+        when(users.getUser(88L)).thenReturn(new AdminUserRespDTO().setId(88L).setTenantId(1L).setStatus(0));
+        engine.getRuntimeService().trigger(engine.getRuntimeService().createExecutionQuery()
+                .processInstanceId(processId).activityId("TRAINING").singleResult().getId());
+        assertThrows(IllegalStateException.class,()->training.canOrganizeTraining(88L,file));
     }
     @Test void trainingRecipientReadinessIsReadOnlyAndUsesTheSameCategoryAndFileScopeRules() {
         var file=files.selectById(20L);
@@ -291,10 +330,11 @@ class DccOfflineTrainingEntryDatabaseTest extends DccWorkflowAttributesIntegrati
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings={"NO_ROLE","NO_APPROVE"})
+    @org.junit.jupiter.params.provider.ValueSource(strings={"NO_ROLE","NO_APPROVE","NO_QUERY"})
     void originalUploaderDoesNotRequireDocControlRoleOrApprovePermission(String unrelated) {
         when(permissions.getUserRoleIdListByUserId(99L)).thenReturn(Set.of());
         when(permissions.hasAnyPermissions(99L,"dcc:controlled-file:approve")).thenReturn(false);
+        when(permissions.hasAnyPermissions(99L,"dcc:controlled-file:query")).thenReturn(false);
         assertTrue(training.canUpload(99L,files.selectById(20L)));
         assertEquals(1,training.listForActor(99L).size());
         assertEquals(processId,training.requireUpload(99L,files.selectById(20L)).processInstanceId());

@@ -308,8 +308,7 @@ const remainingRouter: AppRouteRecordRaw[] = [
           approvalTodoBadge: true,
           tagsViewKey: '/approval-center',
           tagsViewTitle: '审批中心',
-          activeMenu: '/approval-center/todo',
-          permission: ['bpm:task:query']
+          activeMenu: '/approval-center/todo'
         }
       },
       {
@@ -323,8 +322,7 @@ const remainingRouter: AppRouteRecordRaw[] = [
           title: '已办',
           tagsViewKey: '/approval-center',
           tagsViewTitle: '审批中心',
-          activeMenu: '/approval-center/done',
-          permission: ['bpm:task:query']
+          activeMenu: '/approval-center/done'
         }
       },
       {
@@ -338,8 +336,7 @@ const remainingRouter: AppRouteRecordRaw[] = [
           title: '我发起的',
           tagsViewKey: '/approval-center',
           tagsViewTitle: '审批中心',
-          activeMenu: '/approval-center/my-initiated',
-          permission: ['bpm:task:query']
+          activeMenu: '/approval-center/my-initiated'
         }
       },
       {
@@ -353,8 +350,7 @@ const remainingRouter: AppRouteRecordRaw[] = [
           title: '抄送我的',
           tagsViewKey: '/approval-center',
           tagsViewTitle: '审批中心',
-          activeMenu: '/approval-center/cc',
-          permission: ['bpm:task:query']
+          activeMenu: '/approval-center/cc'
         }
       },
       {

@@ -204,6 +204,79 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void verifyPasswordAndCreateSignature_withoutPermanentRoles() {
+        TenantContextHolder.setTenantId(1L);
+        when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L, "审核员"));
+        stubActorSnapshot(true);
+        org.mockito.Mockito.reset(roleService);
+        when(permissionService.getUserRoleIdListByUserId(99L)).thenReturn(Set.of());
+        when(signatureEvidenceService.createEvidence(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
+                .thenReturn(signatureEvidence());
+        LocalDateTime unifiedSignedAt = LocalDateTime.of(2026, 9, 8, 10, 30, 0);
+        when(electronicSignatureService.sign(any(ElectronicSignatureCommand.class)))
+                .thenReturn(unifiedSignatureResult(7001L, unifiedSignedAt));
+
+        DccUnifiedSignatureResult result = signatureVerificationService.verifyPasswordAndCreateSignature(99L, 900L, "task-1",
+                "MATRIX_REVIEW", "APPROVE", "secret", "looks good");
+
+        ArgumentCaptor<DccControlledFileSignatureEvidenceCreateReq> evidenceCaptor =
+                ArgumentCaptor.forClass(DccControlledFileSignatureEvidenceCreateReq.class);
+        verify(signatureEvidenceService).createEvidence(evidenceCaptor.capture());
+        assertEquals(1L, evidenceCaptor.getValue().getTenantId());
+        assertEquals(900L, evidenceCaptor.getValue().getControlledFileId());
+        assertEquals("task-1", evidenceCaptor.getValue().getTaskId());
+        assertEquals("APPROVED", evidenceCaptor.getValue().getTaskActionResult());
+        assertEquals("MATRIX_REVIEW_APPROVE", evidenceCaptor.getValue().getMeaningCode());
+        assertEquals(99L, evidenceCaptor.getValue().getSignerUserId());
+        assertEquals("auditor", evidenceCaptor.getValue().getSignerUsername());
+        assertEquals("审核员", evidenceCaptor.getValue().getSignerNickname());
+        assertEquals(20L, evidenceCaptor.getValue().getSignerDeptId());
+        assertEquals("质量部", evidenceCaptor.getValue().getSignerDeptName());
+        assertEquals("QA岗位", evidenceCaptor.getValue().getSignerPostNames());
+        org.junit.jupiter.api.Assertions.assertNull(evidenceCaptor.getValue().getSignerRoleNames());
+        assertEquals("MATRIX_REVIEW_APPROVE", evidenceCaptor.getValue().getSignaturePurpose());
+        assertEquals("DCC电子签名授权启用；系统角色/岗位快照已记录", evidenceCaptor.getValue().getAuthorizationBasis());
+        assertEquals("PASSWORD", evidenceCaptor.getValue().getAuthenticationMethod());
+        assertEquals("looks good", evidenceCaptor.getValue().getReasonText());
+        assertEquals(501L, evidenceCaptor.getValue().getSignatureImageId());
+        assertEquals(3, evidenceCaptor.getValue().getSignatureImageVersionNo());
+        assertEquals(1501L, evidenceCaptor.getValue().getSignatureImageFileId());
+        assertEquals("image-sha256", evidenceCaptor.getValue().getSignatureImageSha256());
+
+        ArgumentCaptor<ElectronicSignatureCommand> commandCaptor = ArgumentCaptor.forClass(ElectronicSignatureCommand.class);
+        verify(electronicSignatureService).sign(commandCaptor.capture());
+        assertEquals("DCC", commandCaptor.getValue().moduleCode());
+        assertEquals("APPROVE", commandCaptor.getValue().actionCode());
+        assertEquals("DCC_CONTROLLED_FILE", commandCaptor.getValue().subjectType());
+        assertEquals("secret", commandCaptor.getValue().credential());
+        assertEquals("looks good", commandCaptor.getValue().reason());
+        assertTrue(commandCaptor.getValue().idempotencyKey().startsWith("DCC|99|900|task-1|MATRIX_REVIEW|APPROVE|MATRIX_REVIEW_APPROVE|901|A.1|"));
+        assertEquals(8801L, result.getSignatureId());
+        assertEquals(900L, result.getControlledFileId());
+        assertEquals(901L, result.getRevisionId());
+        assertEquals("A.1", result.getVersionNo());
+        assertEquals("MATRIX_REVIEW_APPROVE", result.getMeaningCode());
+        assertEquals("NOT_APPLICABLE", result.getControlledCopyHashStatus());
+        assertEquals("VALID", result.getEvidenceStatus());
+        assertEquals("6f2c91ab03d4aabb", result.getEvidenceHash());
+        verify(signatureImageService).markReferenced(501L);
+        ArgumentCaptor<DccControlledFileSignatureDO> signatureCaptor =
+                ArgumentCaptor.forClass(DccControlledFileSignatureDO.class);
+        verify(signatureMapper).insert(signatureCaptor.capture());
+        assertEquals(signatureCaptor.getValue().getSignedAt(), result.getSignedAt());
+        assertEquals(900L, signatureCaptor.getValue().getControlledFileId());
+        assertEquals(901L, signatureCaptor.getValue().getRevisionId());
+        assertEquals("task-1", signatureCaptor.getValue().getTaskId());
+        assertEquals(99L, signatureCaptor.getValue().getActorId());
+        assertEquals("APPROVE", signatureCaptor.getValue().getActionType());
+        assertEquals("MATRIX_REVIEW_APPROVE", signatureCaptor.getValue().getMeaningCode());
+        assertEquals("VALID", signatureCaptor.getValue().getEvidenceStatus());
+        assertEquals("6f2c91ab03d4aabb", signatureCaptor.getValue().getEvidenceHash());
+        assertEquals("HMAC_SHA256", signatureCaptor.getValue().getEvidenceHashAlgorithm());
+        assertEquals("dcc-signature-2026-05", signatureCaptor.getValue().getEvidenceKeyVersion());
+    }
+
+    @Test
     void distributionAckAcceptsOptionalCommentWithoutInventedOpinion() {
         TenantContextHolder.setTenantId(1L);
         when(adminUserService.getUser(99L)).thenReturn(snapshotUser(20L,"审核员"));
@@ -412,23 +485,21 @@ class DccControlledFileSignatureServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
-    void verifyPasswordAndCreateSignature_postRemovedBeforeSigningUsesDedicatedErrorAndHasNoEvidenceSideEffect() {
-        when(adminUserService.getUser(99L)).thenReturn(AdminUserDO.builder()
-                .id(99L)
-                .username("auditor")
-                .nickname("审核员")
-                .postIds(Set.of())
-                .password("encoded-password")
-                .build());
-
-        assertServiceException(() -> signatureVerificationService.verifyPasswordAndCreateSignature(
-                        99L, 900L, "task-1", "MATRIX_REVIEW", "APPROVE", "secret", "looks good"),
-                CONTROLLED_FILE_APPROVER_POST_REQUIRED);
-
-        verify(signatureImageService, never()).requireSigningSnapshot(99L);
-        verify(signatureEvidenceService, never()).createEvidence(
-                org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class));
-        verify(signatureMapper, never()).insert(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureDO.class));
+    void verifyPasswordAndCreateSignature_withoutPostsRecordsActualAbsence() {
+        TenantContextHolder.setTenantId(1L);
+        var user = snapshotUser(20L, "auditor");
+        user.setPostIds(Set.of());
+        when(adminUserService.getUser(99L)).thenReturn(user);
+        stubActorSnapshot(true);
+        org.mockito.Mockito.reset(postService);
+        when(signatureEvidenceService.createEvidence(org.mockito.ArgumentMatchers.any(DccControlledFileSignatureEvidenceCreateReq.class)))
+                .thenReturn(signatureEvidence());
+        when(electronicSignatureService.sign(any(ElectronicSignatureCommand.class)))
+                .thenReturn(unifiedSignatureResult(7001L, LocalDateTime.of(2026,9,8,10,30)));
+        signatureVerificationService.verifyPasswordAndCreateSignature(99L,900L,"task-1","MATRIX_REVIEW","APPROVE","secret","looks good");
+        var captor = ArgumentCaptor.forClass(DccControlledFileSignatureEvidenceCreateReq.class);
+        verify(signatureEvidenceService).createEvidence(captor.capture());
+        org.junit.jupiter.api.Assertions.assertNull(captor.getValue().getSignerPostNames());
     }
 
     @Test

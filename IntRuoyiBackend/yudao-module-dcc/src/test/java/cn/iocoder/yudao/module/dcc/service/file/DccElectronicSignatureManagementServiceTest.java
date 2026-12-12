@@ -666,6 +666,39 @@ class DccElectronicSignatureManagementServiceTest extends BaseMockitoUnitTest {
     }
 
     @Test
+    void verifySignatureEvidence_allowsAbsentRolesAndStillChecksHash() throws Exception {
+        when(signatureEvidenceProperties.getHmacSecret()).thenReturn("secret");
+        DccControlledFileDO file = signedFile();
+        String canonicalPayload = canonicalPayload(file).replace("\"signerRoleNames\":\"质量审核员\"", "\"signerRoleNames\":\"\"");
+        DccControlledFileSignatureDO signature = completeSignature(hmacSha256Hex("secret", canonicalPayload));
+        signature.setActorRoleNamesSnapshot(null);
+        when(signatureMapper.selectById(1001L)).thenReturn(signature);
+        when(controlledFileMapper.selectById(900L)).thenReturn(file);
+
+        TenantContextHolder.setTenantId(1L);
+        DccSignatureVerifyRespVO result;
+        try {
+            result = service.verifySignatureEvidence(1001L);
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        assertEquals(1001L, result.getSignatureId());
+        assertEquals(signature.getEvidenceHash(), result.getStoredEvidenceHash());
+        assertEquals(signature.getEvidenceHash(), result.getRecomputedEvidenceHash());
+        assertEquals(signature.getEvidenceHash().substring(0, 12), result.getEvidenceHashShort());
+        assertEquals("VALID", result.getVerificationStatus());
+        signature.setActorRoleNamesSnapshot("injected-role");
+        TenantContextHolder.setTenantId(1L);
+        try {
+            assertEquals("INVALID", service.verifySignatureEvidence(1001L).getVerificationStatus());
+        } finally {
+            TenantContextHolder.clear();
+        }
+        verify(signatureMapper, never()).updateById(any(DccControlledFileSignatureDO.class));
+    }
+
+    @Test
     void verifySignatureEvidence_detectsSourceFileContentMismatch() throws Exception {
         when(signatureEvidenceProperties.getHmacSecret()).thenReturn("secret");
         DccControlledFileDO file = signedFile();

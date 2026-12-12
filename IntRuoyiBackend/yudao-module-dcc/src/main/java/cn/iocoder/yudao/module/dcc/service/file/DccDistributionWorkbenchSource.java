@@ -1,6 +1,5 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 import cn.iocoder.yudao.module.system.api.workbench.*;
-import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccWorkbenchTodoMapper;
 import cn.iocoder.yudao.module.dcc.workbench.DccDistributionWorkbenchRow;
 import jakarta.annotation.Resource;
@@ -9,11 +8,10 @@ import java.util.Map;
 @Component
 public class DccDistributionWorkbenchSource implements SourceAdapter {
  @Resource private DccWorkbenchTodoMapper mapper;
- @Resource private PermissionApi permissionApi;
  @Override public SourceDescriptor descriptor() { return new SourceDescriptor("DCC_DISTRIBUTION","dcc",1,0,"文控分发","文控","dcc.distribution.policy","dcc.distribution.open",1); }
  @Override public RowOrderContract rowOrderContract() { return RowOrderContract.UTF8_BINARY_DESC; }
  @Override public SourceIdentityContract identityContract() { return SourceIdentityContract.SQL_BINARY_UNIQUE_TASK_KEY; }
- @Override public boolean isAuthorized(long userId,long tenantId) { return permissionApi.hasAnyPermissions(userId, "dcc:controlled-file:query"); }
+ @Override public boolean isAuthorized(long userId,long tenantId) { return userId > 0 && tenantId >= 0; }
  @Override public long count(QueryContext query) {
   query.validate();
 

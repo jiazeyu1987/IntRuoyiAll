@@ -52,6 +52,7 @@ export class ObsoleteApplicationSession {
   sourceSelectionRequired = false
   sourceRefreshRequired = false
   idempotencyKey = ''
+  defaultSignoffDepartmentIds: string[] = []
   busy = false
   error = ''
   private sequence = 0
@@ -66,7 +67,7 @@ export class ObsoleteApplicationSession {
   clear() {
     this.sequence++; this.draft = undefined; this.source = undefined; this.candidates = []
     this.sourceSelectionRequired = false; this.sourceRefreshRequired = false; this.loaded = false
-    this.idempotencyKey = ''; this.busy = false; this.error = ''
+    this.idempotencyKey = ''; this.defaultSignoffDepartmentIds = []; this.busy = false; this.error = ''
   }
   invalidateInputs() { this.sequence++; this.busy = false; this.error = '' }
   private current(sequence: number, scope: ObsoleteApplicationScope) {
@@ -104,6 +105,12 @@ export class ObsoleteApplicationSession {
       const key = this.createKey()
       if (!exactText(key)) throw new Error('新作废申请请求键缺失')
       this.idempotencyKey = key
+    } else if (response.applicationEntryMode === 'NEW') {
+      if (!Array.isArray(response.defaultSignoffDepartmentIds) || response.defaultSignoffDepartmentIds.length === 0)
+        throw new Error('作废审批矩阵未返回默认会签部门')
+      this.defaultSignoffDepartmentIds = [...response.defaultSignoffDepartmentIds]
+      this.idempotencyKey = this.createKey()
+      if (!exactText(this.idempotencyKey)) throw new Error('新作废申请请求键缺失')
     } else if (response.applicationEntryMode === 'SOURCE_SELECTION_REQUIRED') {
       if (!Array.isArray(response.reworkSourceCandidates) || response.reworkSourceCandidates.length < 2
         || response.preparationReady !== false || !exactText(response.unavailableReason)) throw new Error('作废重办候选来源事实不完整')

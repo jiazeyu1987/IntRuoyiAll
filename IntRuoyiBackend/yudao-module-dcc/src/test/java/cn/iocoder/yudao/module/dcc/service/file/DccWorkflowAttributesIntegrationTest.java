@@ -58,6 +58,7 @@ class DccWorkflowAttributesIntegrationTest extends BaseDbUnitTest {
         when(permissions.hasCategoryPermission(any(),any(),any())).thenReturn(true);
         when(permissions.hasFilePermission(any(),any(),any())).thenReturn(true);
         when(permissions.hasEditableProjectCategory(any(),any(),any())).thenReturn(true);
+        when(permissions.hasUploadProjectCategory(eq(99L),eq(5L),eq(2L))).thenReturn(true);
         wire(workflow,"controlledFileMasterMapper",masters,"projectAccessService",access,"categoryPermissionSupport",permissions,"projectCodeMapper",projects);
         var initializer=new DccWorkingApplicationDraftInitializer();
         wire(initializer,"projectMapper",projects,"masterMapper",masters,"fileMapper",files,"rounds",rounds,"snapshots",bridge,"attributesMapper",snapshots,"projectAccess",access,"categoryPermission",permissions);

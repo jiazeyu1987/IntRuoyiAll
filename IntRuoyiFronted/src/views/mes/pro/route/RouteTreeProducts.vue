@@ -2,7 +2,7 @@
   <div v-loading="loading" class="tree-products">
     <div class="tree-products__header">
       <h3>产品编码</h3>
-      <span>{{ draft ? `草稿 ${draft.versionNo} · 发布后生效` : '点击编码查看产品详情' }}</span>
+      <span>{{ draft ? `草稿 ${draft.versionNo} · 添加发布后生效，解绑立即生效` : '点击编码查看产品详情' }}</span>
       <el-button v-if="canEdit" type="primary" plain :disabled="publishing || busy || loading || !!error || locked"
         @click="selectorVisible = true"><Icon icon="ep:plus" />添加</el-button>
       <el-input v-model="filter" clearable placeholder="搜索产品编码" aria-label="搜索产品编码">
@@ -14,7 +14,7 @@
       <div v-if="filteredProducts.length" class="tree-products__grid">
         <div v-for="product in filteredProducts" :key="product.itemId" class="tree-products__item">
           <ProductCodeLink :code="product.itemCode" />
-          <el-button v-if="canEdit" link type="danger" :disabled="publishing || busy || loading || locked"
+          <el-button v-if="hasPermission(['mes:pro-route:update'])" link type="danger" :disabled="publishing || busy || loading || locked"
             :aria-label="`解绑产品 ${product.itemCode}`" @click="removeProduct(product)">解绑</el-button>
         </div>
       </div>
@@ -119,12 +119,11 @@ const removeProduct = async (product: ProRouteProductVO) => {
   setBusy(true)
   let saved = false
   try {
-    await message.delConfirm(`确认将产品“${product.itemCode}”从草稿中解绑？发布后生效。`, '解绑产品')
-    const candidate = await prepareDraft()
-    await ProRouteProductApi.deleteCandidateRouteProduct(requireRouteId(), product.itemId, candidate.id)
+    await message.delConfirm(`确认将产品“${product.itemCode}”解绑？确认后立即生效，无需审批。`, '解绑产品')
+    await ProRouteProductApi.unbindRouteProduct(requireRouteId(), product.itemId)
     saved = true
     await loadProducts()
-    message.success('已从草稿解绑，请点击上方“发布”生效')
+    message.success('已解绑，立即生效')
   } catch (failure) {
     if (!isRouteConfirmCancel(failure)) message.error(resolveRouteOperationErrorMessage(failure, '解绑失败，请重试'))
   } finally { setBusy(false); if (saved && !disposed) emit('changed') }

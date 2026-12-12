@@ -138,7 +138,12 @@ public class DccControlledFileObsoleteServiceImpl implements DccControlledFileOb
             var terminated=obsoleteForms.selectList(new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionInstanceDO>()
                     .eq("tenant_id",file.getTenantId()).eq("applicant_user_id",actor).eq("system_code","DCC").eq("object_type","CONTROLLED_FILE").eq("object_id",fileId.toString()).eq("object_version",file.getVersionNo())
                     .eq("action_code","OBSOLETE").in("status",List.of("REJECTED","ABANDONED")).isNotNull("bpm_process_instance_id").eq("deleted",false));
-            if(terminated.isEmpty())return null;
+            if(terminated.isEmpty()){
+                var fresh=new cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObsoleteApplicationRespVO();
+                fresh.setControlledFileId(fileId);fresh.setDccProjectCodeId(file.getDccProjectCodeId());fresh.setVersionNo(file.getVersionNo());
+                fresh.setApplicationEntryMode("NEW");fresh.setDefaultSignoffDepartmentIds(executionPreparation.defaultSignoffDepartmentIds(file,actor));
+                return fresh;
+            }
             if(terminated.size()==1){var form=terminated.get(0);int number=applicationRoundService.require("OBSOLETE",fileId,form.getBpmProcessInstanceId());return reworkSourceResponse(executionPreparation.readReworkSource(actor,fileId,form.getId(),form.getInstanceCode(),form.getBpmProcessInstanceId(),number));}
             var candidates=new java.util.ArrayList<cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileObsoleteReworkSourceVO>();
             for(var form:terminated){int number=applicationRoundService.require("OBSOLETE",fileId,form.getBpmProcessInstanceId());

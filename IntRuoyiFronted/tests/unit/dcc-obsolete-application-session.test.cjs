@@ -31,6 +31,26 @@ test('initial read never writes or creates a BPM and real saved response supplie
   assert.equal(state.session.draft.defaultSource, attrs)
   assert.equal(state.session.idempotencyKey, 'real-key')
 })
+test('NEW application adopts the matrix default signoff departments', async () => {
+  const state = host(async () => ({ controlledFileId: '20', dccProjectCodeId: '5', versionNo: 'A/1',
+    applicationEntryMode: 'NEW', defaultSignoffDepartmentIds: ['51', '52'] }))
+  assert.equal(await state.session.load(), true)
+  assert.deepEqual(JSON.parse(JSON.stringify(state.session.defaultSignoffDepartmentIds)), ['51', '52'])
+  assert.equal(state.session.idempotencyKey, 'generated-key')
+  assert.equal(state.calls.length, 0)
+})
+test('existing draft keeps its saved signoff departments instead of applying defaults', async () => {
+  const state = host(async () => ({ ...draft, defaultSignoffDepartmentIds: ['52', '53'] }))
+  assert.equal(await state.session.load(), true)
+  assert.deepEqual(JSON.parse(JSON.stringify(state.session.draft.selectedSignoffDepartmentIds)), ['51'])
+  assert.equal(state.session.defaultSignoffDepartmentIds.length, 0)
+})
+test('NEW application reports a precise error when matrix defaults are missing', async () => {
+  const state = host(async () => ({ controlledFileId: '20', dccProjectCodeId: '5', versionNo: 'A/1',
+    applicationEntryMode: 'NEW', defaultSignoffDepartmentIds: [] }))
+  assert.equal(await state.session.load(), false)
+  assert.equal(state.session.error, '作废审批矩阵未返回默认会签部门')
+})
 test('OPEN then SAVE use the same real numeric form without guessing or changing request key', async () => {
   const state = host()
   await state.session.load()

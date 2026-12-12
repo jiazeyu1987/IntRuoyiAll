@@ -682,6 +682,13 @@ public class DccRegistrationCertificateChangeService {
         if (!Objects.equals(state.rowVersion(), expectedRowVersion)) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_REVISION_CONFLICT);
         }
+        Integer pendingAttributes = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM dcc_registration_certificate_access_request
+                WHERE tenant_id=? AND certificate_id=? AND deleted=0 AND status IN ('SUBMITTED','BPM_BOUND')
+                  AND JSON_UNQUOTE(JSON_EXTRACT(detail_json,'$.operation'))='MODIFY_CERTIFICATE_ATTRIBUTES'
+                """, Integer.class, tenantId, certificateId);
+        if (pendingAttributes != null && pendingAttributes > 0)
+            throw new ServiceException(400, "注册证属性修改正在审批，不能同时变更或作废");
         return state;
     }
 
