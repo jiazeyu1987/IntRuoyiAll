@@ -3644,12 +3644,16 @@ const filteredPqcProcessOptions = computed(() => {
 
 const normalizeActiveOrderKeyword = (value?: string) => (value || '').trim().toLocaleUpperCase()
 
+const fillableActiveOrderOptions = computed(() =>
+  deviceState.activeOrderOptions.filter((order) => !order.readBlocked)
+)
+
 const filteredActiveOrderOptions = computed(() => {
   const keyword = normalizeActiveOrderKeyword(activeOrderKeyword.value)
   if (!keyword) {
-    return deviceState.activeOrderOptions
+    return fillableActiveOrderOptions.value
   }
-  return deviceState.activeOrderOptions.filter((order) =>
+  return fillableActiveOrderOptions.value.filter((order) =>
     normalizeActiveOrderKeyword(order.workOrderCode).includes(keyword) ||
     normalizeActiveOrderKeyword(order.batchCode).includes(keyword)
   )
@@ -3662,7 +3666,7 @@ const activeOrderPickerEmptyText = computed(() => {
   if (deviceState.lastError) {
     return deviceState.lastError
   }
-  if (deviceState.activeOrderOptions.length === 0) {
+  if (fillableActiveOrderOptions.value.length === 0) {
     return isPqcMode.value ? FRONTLINE_PQC_NO_PENDING_ORDER_TEXT : '当前暂无活跃订单'
   }
   return isPqcMode.value ? '未找到匹配的待检工单' : '未找到匹配的活跃订单'

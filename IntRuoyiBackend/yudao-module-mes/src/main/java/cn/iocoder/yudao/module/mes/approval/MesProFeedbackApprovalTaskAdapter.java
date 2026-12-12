@@ -15,7 +15,6 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.feedback.MesProFeedbackDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.feedback.MesProFeedbackMapper;
 import cn.iocoder.yudao.module.mes.enums.pro.MesProFeedbackStatusEnum;
 import cn.iocoder.yudao.module.mes.service.pro.feedback.MesProFeedbackService;
-import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -25,7 +24,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-@Component
+// Ordinary feedback is handled in report management, outside the approval center.
+// Retained as a historical projection; do not register as an ApprovalTaskProvider bean.
 public class MesProFeedbackApprovalTaskAdapter implements ApprovalTaskProvider {
 
     private static final String SOURCE_TASK_TYPE = "MES_PRO_FEEDBACK";

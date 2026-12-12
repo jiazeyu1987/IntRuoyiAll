@@ -36,6 +36,14 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class MesProFeedbackApprovalTaskAdapterTest {
 
+    @Test
+    void ordinaryFeedbackIsNotRegisteredInApprovalCenter() {
+        // Match Spring's component registration rather than merely checking the class annotation.
+        var components = new org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider(true);
+        assertFalse(components.findCandidateComponents("cn.iocoder.yudao.module.mes.approval").stream()
+                .anyMatch(bean -> MesProFeedbackApprovalTaskAdapter.class.getName().equals(bean.getBeanClassName())));
+    }
+
     @Mock
     private MesProFeedbackMapper feedbackMapper;
     @Mock

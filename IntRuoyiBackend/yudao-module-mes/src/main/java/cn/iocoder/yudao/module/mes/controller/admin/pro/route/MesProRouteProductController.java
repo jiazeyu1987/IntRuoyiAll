@@ -93,6 +93,15 @@ public class MesProRouteProductController {
         return success(routeProductService.saveQaRegulationRouteProductByItem(reqVO.getItemId(), reqVO.getRouteId()));
     }
 
+    @DeleteMapping("/unbind")
+    @Operation(summary = "立即解绑工艺路线产品并记录日志")
+    @PreAuthorize("@ss.hasPermission('mes:pro-route:update')")
+    public CommonResult<Boolean> unbindRouteProduct(@RequestParam("routeId") Long routeId,
+                                                    @RequestParam("itemId") Long itemId) {
+        routeProductService.unbindRouteProduct(routeId, itemId);
+        return success(true);
+    }
+
     @DeleteMapping("/delete")
     @Operation(summary = "删除工艺路线产品")
     @Parameters({
