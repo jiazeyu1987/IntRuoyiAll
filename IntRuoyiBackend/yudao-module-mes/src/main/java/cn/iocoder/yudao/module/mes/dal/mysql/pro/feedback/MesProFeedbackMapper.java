@@ -24,6 +24,8 @@ import java.time.LocalDate;
 public interface MesProFeedbackMapper extends BaseMapperX<MesProFeedbackDO> {
 
     java.util.Map<String, ListFilterQueryUtils.Field> LIST_FILTER_FIELDS = java.util.Map.ofEntries(
+            java.util.Map.entry("workOrderCode", ListFilterQueryUtils.text("(SELECT w.code FROM mes_pro_work_order w WHERE w.id=mes_pro_feedback.work_order_id AND w.tenant_id=mes_pro_feedback.tenant_id AND w.deleted=0)")),
+            java.util.Map.entry("batchCode", ListFilterQueryUtils.text("(SELECT w.batch_code FROM mes_pro_work_order w WHERE w.id=mes_pro_feedback.work_order_id AND w.tenant_id=mes_pro_feedback.tenant_id AND w.deleted=0)")),
             java.util.Map.entry("id", ListFilterQueryUtils.number("id")),
             java.util.Map.entry("code", ListFilterQueryUtils.text("code")),
             java.util.Map.entry("type", ListFilterQueryUtils.number("type")),

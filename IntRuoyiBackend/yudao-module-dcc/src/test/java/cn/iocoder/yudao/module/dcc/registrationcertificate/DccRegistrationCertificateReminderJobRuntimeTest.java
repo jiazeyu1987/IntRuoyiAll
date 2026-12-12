@@ -114,6 +114,38 @@ class DccRegistrationCertificateReminderJobRuntimeTest extends BaseDbUnitTest {
     }
 
     @Test
+    void missingCompanyRecipientsDoNotBlockConfiguredCompanyAndRetryDoesNotDuplicate() {
+        insertActiveCertificate(1L, 3001L, 3301L, null, 530L, BUSINESS_DATE.plusMonths(8));
+        insertActiveCertificate(1L, 3002L, 3302L, null, 531L, BUSINESS_DATE.plusMonths(8));
+        insertReminderConfig(1L, 7001L);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_reminder_config SET threshold_recipient_user_ids_json=? WHERE tenant_id=1",
+                "{\"COMPANY_531_T_8\":[7001]}");
+        when(notifyMessageSendApi.sendSingleMessageIdempotentlyToAdmin(any())).thenReturn(99001L);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            ServiceException failure = assertThrows(ServiceException.class,
+                    () -> job.executeTenantAtBusinessDate(1L, BUSINESS_DATE, PARAM));
+            assertTrue(failure.getMessage().contains("companyId=530"), failure::getMessage);
+            assertTrue(failure.getMessage().contains("thresholdLevel=T_8"), failure::getMessage);
+            assertEquals("FAILED", dailyStatus(1L));
+            assertEquals(1, sentDeliveryCount(1L));
+            assertEquals("PENDING_DELIVERY", jdbcTemplate.queryForObject(
+                    "SELECT status FROM dcc_registration_certificate_reminder_occurrence WHERE certificate_id=3001 AND threshold_level='T_8'", String.class));
+            assertEquals("DELIVERED", jdbcTemplate.queryForObject(
+                    "SELECT status FROM dcc_registration_certificate_reminder_occurrence WHERE certificate_id=3002 AND threshold_level='T_8'", String.class));
+            String detail = jdbcTemplate.queryForObject(
+                    "SELECT detail_json FROM dcc_registration_certificate_daily_run WHERE tenant_id=1", String.class);
+            assertTrue(detail.contains("recipientFailures"));
+            assertTrue(detail.contains("530"));
+        }
+        verify(notifyMessageSendApi, times(1)).sendSingleMessageIdempotentlyToAdmin(any());
+        updateReminderConfigRecipients(1L, 7001L);
+        job.executeTenantAtBusinessDate(1L, BUSINESS_DATE, PARAM);
+        assertEquals("SUCCESS", dailyStatus(1L));
+        assertEquals(2, sentDeliveryCount(1L));
+        verify(notifyMessageSendApi, times(2)).sendSingleMessageIdempotentlyToAdmin(any());
+    }
+
+    @Test
     void brokenCandidatesAreReportedWhileHealthyActivationAndNotificationsContinueWithoutDuplicates() {
         insertTenantOneDueCandidate();
         for (long id = 2001; id <= 2004; id++) {

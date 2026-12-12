@@ -754,6 +754,7 @@ const APPROVAL_BUSINESS_TITLE_LABELS: Record<string, string> = {
 }
 
 const APPROVAL_STATUS_LABELS: Record<string, string> = {
+  closed: '已关闭',
   MY_INITIATED: '我发起的',
   TODO: '待办',
   DONE: '已办',
@@ -793,6 +794,8 @@ const APPROVAL_STATUS_LABELS: Record<string, string> = {
 
 const APPROVAL_NODE_LABELS: Record<string, string> = {
   ...APPROVAL_STATUS_LABELS,
+  QA_REVIEW: 'QA不合格评审',
+  QA_DECISION_HANDOFF: 'QA处置结果交接',
   APPROVE_USER_SELECT: '选择审批人',
   START: '开始',
   START_EVENT: '开始',

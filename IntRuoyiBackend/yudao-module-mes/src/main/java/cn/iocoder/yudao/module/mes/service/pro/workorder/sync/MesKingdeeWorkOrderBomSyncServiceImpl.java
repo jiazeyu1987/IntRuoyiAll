@@ -34,7 +34,6 @@ import java.util.Set;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_ERP_BOM_SYNC_DOWNSTREAM_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_ERP_BOM_SYNC_ITEM_MISSING;
-import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_ERP_BOM_SYNC_MULTI_VERSION;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_ERP_BOM_SYNC_NOT_FOUND;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_ERP_BOM_SYNC_PRODUCT_CODE_MISSING;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_ERP_BOM_SYNC_RECURSIVE_ITEM;
@@ -77,11 +76,26 @@ public class MesKingdeeWorkOrderBomSyncServiceImpl implements MesKingdeeWorkOrde
         }
 
         Map<String, List<ErpKingdeeBomLine>> versionMap = groupByVersion(bomLines);
-        if (versionMap.size() > 1) {
-            throw ServiceExceptionUtil.exception(PRO_WORK_ORDER_ERP_BOM_SYNC_MULTI_VERSION,
-                    productItem.getCode(), String.join(", ", versionMap.keySet()));
+        // Both fields are ERP BOM FNumber: production order FBomId.FNumber and BOM FNumber.
+        // Match the persisted order assignment exactly; never substitute another approved version.
+        String assignedVersion = StrUtil.trimToNull(workOrder.getBomVersion());
+        Map.Entry<String, List<ErpKingdeeBomLine>> versionEntry;
+        if (assignedVersion != null) {
+            List<ErpKingdeeBomLine> assignedLines = versionMap.get(assignedVersion);
+            if (assignedLines == null) {
+                throw ServiceExceptionUtil.invalidParamException("订单指定BOM编码 " + assignedVersion
+                        + " 未匹配该产品的已审核BOM。可用编码：" + String.join(", ", versionMap.keySet())
+                        + "。请由ERP负责人核对生产订单BOM关联及审核状态，再同步订单后重试；未修改本地BOM。");
+            }
+            versionEntry = Map.entry(assignedVersion, assignedLines);
+        } else {
+            if (versionMap.size() > 1) {
+                throw ServiceExceptionUtil.invalidParamException("订单未记录BOM编码，产品 " + productItem.getCode()
+                        + " 存在多个已审核BOM：" + String.join(", ", versionMap.keySet())
+                        + "。请由ERP负责人确认生产订单的BOM关联，再同步订单后重试；未修改本地BOM。");
+            }
+            versionEntry = versionMap.entrySet().iterator().next();
         }
-        Map.Entry<String, List<ErpKingdeeBomLine>> versionEntry = versionMap.entrySet().iterator().next();
 
         List<MesProWorkOrderBomDO> newBomRows = buildWorkOrderBomRows(workOrder, versionEntry.getValue());
         workOrderBomMapper.deleteByWorkOrderId(workOrderId);

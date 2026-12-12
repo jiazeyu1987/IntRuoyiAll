@@ -23,8 +23,8 @@ AND ${ownerSql}<choose><when test="_parameter.containsKey('lockedBatchStatus')">
 FROM mes_active_order_handoff_task h
   LEFT JOIN mes_pqc_inspection_task pt ON h.task_type IN ('PQC_HANDOFF','PQC_REVIEW','PQC_RETURN') AND pt.id=JSON_UNQUOTE(JSON_EXTRACT(h.responsibility_snapshot_json, '$.pqcTaskId')) AND pt.tenant_id=h.tenant_id AND pt.deleted=0
 LEFT JOIN mes_qa_inspection_regulation_process qp ON qp.id=pt.qa_process_id AND qp.regulation_version_id=pt.regulation_version_id AND qp.tenant_id=h.tenant_id AND qp.deleted=0
-<!-- Personal duties include submission reviews and initial active-order work. -->
-WHERE h.tenant_id=#{q.tenantId} AND h.deleted=0 AND h.task_type IN ('PRODUCTION_HANDOFF','PRODUCTION_REVIEW','PRODUCTION_RETURN','PQC_HANDOFF','PQC_RETURN','QA_DECISION_HANDOFF','QA_REVIEW') AND h.status='TODO' AND h.notification_only=0
+<!-- Production leader reviews, returned corrections and re-reviews stay in the production leader page. -->
+WHERE h.tenant_id=#{q.tenantId} AND h.deleted=0 AND h.task_type IN ('PRODUCTION_HANDOFF','PRODUCTION_RETURN','PQC_HANDOFF','PQC_RETURN','QA_DECISION_HANDOFF','QA_REVIEW') AND h.status='TODO' AND h.notification_only=0
   AND (h.task_type != 'PQC_HANDOFF' OR pt.task_status='PENDING')
 AND EXISTS(SELECT 1 FROM mes_pro_process_pool_active_order ao WHERE ao.id=h.active_order_id AND ao.tenant_id=h.tenant_id AND ao.deleted=0 AND ao.active_status='ACTIVE')</sql>
 <sql id="handoffEdhr"><include refid="handoffFacts"><property name="audienceColumn" value=" "/></include> AND FIND_IN_SET(#{q.userId},h.candidate_user_snapshot)>0</sql>

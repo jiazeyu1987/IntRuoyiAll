@@ -45,7 +45,9 @@ export const edhrReadDisplay = (facts: EdhrReadFacts) => {
     opinion: recorded(facts.approvalRemark),
     sourceRemark: facts.sourceRemark,
     terminationReason: facts.terminationReason,
-    actorName: '姓名未记录',
+    actorName: 'assigneeUserId' in facts && facts.decisionActorUserId != null && facts.assigneeUserId === facts.decisionActorUserId
+      ? facts.assigneeUserName?.trim() || '姓名未记录'
+      : '姓名未记录',
     actorIdentity:
       facts.decisionActorUserId == null ? '未记录' : `系统用户 ID：${facts.decisionActorUserId}`,
     completionActorIdentity:

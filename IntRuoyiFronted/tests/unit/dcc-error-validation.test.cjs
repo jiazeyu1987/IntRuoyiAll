@@ -37,6 +37,13 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(base, 'registrat
 }).outputText, { exports: factsModule.exports, Error })
 const { validateFacts } = factsModule.exports
 const ceFacts = () => ({ certificateType: 'CE', certificateStatus: 'VALID', ownProduct: false, classification: 'II', approvalDate:'2026-01-01',expiryDate: '2030-01-01', ceCertificates: [] })
+test('change requires an explicit ownership selection and accepts either boolean', () => {
+  const before = { ...ceFacts(), ownProduct: null }
+  assert.throws(() => factsModule.exports.validateChangeFacts(before, before), /请选择|选择产品归属/)
+  for (const ownProduct of [false, true]) {
+    assert.doesNotThrow(() => factsModule.exports.validateChangeFacts({ ...before, ownProduct }, before))
+  }
+})
 for (const [field, max, label] of [['certificateNo', 128, '注册证号'], ['classification', 64, '产品分类'], ['remark', 1024, '备注']]) {
   test(`${label} returns an actionable registration certificate message`, () => {
     const facts = { ...ceFacts(), [field]: '字'.repeat(max) }

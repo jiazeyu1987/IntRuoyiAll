@@ -670,6 +670,7 @@ export const submitRegistrationCertificateRenewal = async (
   return await request.upload<number | string>({
     url: `/dcc/registration-certificates/${certificateId}/renewals`,
     data,
+    ignoreErrorMessage: true,
     headers: { 'Idempotency-Key': idempotencyKey }
   })
 }

@@ -341,7 +341,7 @@
             />
           </div>
         </el-tab-pane>
-        <el-tab-pane v-if="visibleMainTabs.includes('approvals')" :label="`审批记录（${approvalCount}）`" name="approvals">
+        <el-tab-pane v-if="visibleMainTabs.includes('approvals')" :label="`审批申请（${approvalCount}） / 字段快照（${snapshotCount}）`" name="approvals">
           <EvidencePanel
             :certificate-id="detail.certificateId"
             :version-id="detail.versionId"

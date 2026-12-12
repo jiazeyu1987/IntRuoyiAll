@@ -155,6 +155,9 @@ public class MesProFeedbackRespVO {
     @Schema(description = "生产批号", example = "LOT20260321")
     private String lotNumber;
 
+    @Schema(description = "正式关联工单的批次号")
+    private String batchCode;
+
     @Schema(description = "排产数量", example = "5000.00")
     @ExcelProperty("排产数量")
     private BigDecimal scheduledQuantity;

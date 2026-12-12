@@ -69,6 +69,8 @@
             @header-dragend="handleFeedbackHeaderDragend"
             @sort-change="handleTemplateSortChange"
           >
+            <el-table-column v-if="isFeedbackColumnVisible('workOrderCode')" label="生产工单" prop="workOrderCode" min-width="170" v-bind="sortColumnAttrs('workOrderCode')" />
+            <el-table-column v-if="isFeedbackColumnVisible('batchCode')" label="工单批次" prop="batchCode" min-width="140" v-bind="sortColumnAttrs('batchCode')" />
             <el-table-column
               v-if="isFeedbackColumnVisible('excelProductCode')"
               label="产品代码"
@@ -171,6 +173,11 @@
             >
               <template #default="scope">
                 {{ formatDateTimeValue(resolveFeedbackDisplayTime(scope.row), '-') }}
+              </template>
+            </el-table-column>
+            <el-table-column label="追溯" fixed="right" width="100">
+              <template #default="{ row }">
+                <el-button v-hasPermi="['mes:pro-feedback:query']" link type="primary" @click="traceDetailRef?.open(row.id)">只读详情</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -464,10 +471,13 @@
     ref="importAttributionDialogRef"
     @success="handleAttributionSuccess"
   />
+  <FeedbackTraceDetail ref="traceDetailRef" />
 </template>
 
 <script setup lang="ts">
 import { toChineseErrorMessage } from '@/utils/errorMessage'
+import FeedbackTraceDetail from './FeedbackTraceDetail.vue'
+const traceDetailRef = ref<InstanceType<typeof FeedbackTraceDetail>>()
 
 import ProcessCodeLink from '@/components/ProcessCodeLink.vue'
 import MaterialCodeLink from '@/components/MaterialCodeLink.vue'
@@ -564,6 +574,8 @@ const emitDirectWorkReportScheduleOrderRefresh = (result: ThirdPartyFeedbackImpo
 }
 
 const feedbackDefaultColumns: UserTableColumnDefinition[] = [
+  { key: 'workOrderCode', label: '生产工单', width: 170 },
+  { key: 'batchCode', label: '工单批次', width: 140 },
   { key: 'excelProductCode', label: '产品代码', width: 170 },
   { key: 'excelProductName', label: '产品名称', width: 260 },
   { key: 'excelProcessCode', label: '工序编码', width: 110 },
@@ -1253,6 +1265,8 @@ onMounted(async () => {
 
 
 const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() => [
+  { key: 'workOrderCode', label: '生产工单', type: 'text', getValue: (row) => row.workOrderCode },
+  { key: 'batchCode', label: '工单批次', type: 'text', getValue: (row) => row.batchCode },
   {
     key: 'excelProductCode',
     label: '产品代码',

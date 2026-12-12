@@ -42,6 +42,12 @@ public class MesActiveOrderHandoffController {
     }
     @GetMapping("/navigation-context") @PreAuthorize(OWN)
     public CommonResult<MesActiveOrderHandoffService.NavigationContext> navigation(@RequestParam Long taskId) {return success(handoff.navigationContext(taskId,SecurityFrameworkUtils.getLoginUserId()));}
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mes.service.pro.handoff.MesCompletedHandoffReadService completedRead;
+    @GetMapping("/completed-detail") @PreAuthorize(OWN)
+    public CommonResult<cn.iocoder.yudao.module.mes.service.pro.handoff.MesCompletedHandoffReadService.Detail> completedDetail(@RequestParam Long taskId) {
+        return success(completedRead.read(taskId, SecurityFrameworkUtils.getLoginUserId()));
+    }
     @GetMapping("/receipts") @PreAuthorize(OWN)
     public CommonResult<List<MesActiveOrderHandoffDeliveryDO>> receipts(@RequestParam Long taskId) {return success(delivery.ownReceipts(taskId,SecurityFrameworkUtils.getLoginUserId()));}
     public record Retry(@NotNull Long id,@NotNull @Min(0) Integer rowVersion,@NotBlank @Size(max=1000) String reason) { }

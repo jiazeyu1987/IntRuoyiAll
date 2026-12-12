@@ -103,6 +103,7 @@ export const validateFacts = (facts: CertificateFacts) => {
 }
 
 export const validateChangeFacts = (facts: CertificateFacts, before: CertificateFacts, newProductDescriptions = false) => {
+  if (typeof facts.ownProduct !== 'boolean') throw new Error('请在产品与归属中选择产品归属')
   validateFacts(facts)
   const modelsChanged = facts.certificateType === 'CE' && JSON.stringify(facts.modelSpecifications) !== JSON.stringify(before.modelSpecifications)
   const approvalChanged = facts.certificateType === 'FDA' && (newProductDescriptions || ['submissionType', 'kpNumber', 'regulationCode', 'productCode', 'approvalDate', 'listingNumber', 'listingDate'].some(key => facts[key] !== before[key]))

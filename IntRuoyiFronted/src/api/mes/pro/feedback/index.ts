@@ -71,6 +71,7 @@ export interface ProFeedbackVO {
   laborScrapQuantity: number // 工废数量
   materialScrapQuantity: number // 料废数量
   otherScrapQuantity: number // 其他废品数量
+  lossReasonNameSnapshot?: string
   feedbackUserId: number // 报工用户编号
   feedbackUserNickname: string // 报工人昵称
   approveUserId: number // 审核用户编号
@@ -430,6 +431,9 @@ export interface FrontlinePqcInspectionItemVO {
 }
 
 export interface FrontlineActiveOrderVO {
+  reworkReviewId?: number
+  reworkReviewCode?: string
+  reworkSourceActiveOrderId?: number
   productionProgressPercent?: number | null
   inspectionProgressPercent?: number | null
   readBlocked?: boolean

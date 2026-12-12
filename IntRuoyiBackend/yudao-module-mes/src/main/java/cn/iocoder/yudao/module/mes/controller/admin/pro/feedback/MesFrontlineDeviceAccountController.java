@@ -110,6 +110,8 @@ public class MesFrontlineDeviceAccountController {
     private MesFrontlineActiveOrderProcessService activeOrderProcessService;
     @Resource
     private MesFrontlineOrderProjectCodeService orderProjectCodeService;
+    @Resource
+    private cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineReworkContextService reworkContextService;
 
     @GetMapping("/processes")
     @Operation(summary = "获得设备账号可切换工序")
@@ -210,6 +212,7 @@ public class MesFrontlineDeviceAccountController {
         var projectCodes = orderProjectCodeService.resolve(orders.stream()
                 .map(MesFrontlineActiveOrderRespVO::getActiveOrderId).toList());
         orders.forEach(order -> order.setDccProjectCode(projectCodes.get(order.getActiveOrderId())));
+        reworkContextService.enrich(orders);
         return orders;
     }
 

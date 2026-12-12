@@ -1,4 +1,5 @@
 import request from '@/config/axios'
+import type { ProcessPoolTimelineDetailVO } from '@/api/mes/pro/processPool'
 
 const base = '/mes/pro/active-order-handoff'
 export interface HandoffTask {
@@ -22,3 +23,5 @@ export const myHandoffs = (historyOnly = false): Promise<OwnHandoffTask[]> => re
 export const handoffReceipts = (taskId: number | string): Promise<HandoffReceipt[]> => request.get({ url: `${base}/receipts`, params: { taskId } })
 export const retryHandoff = (data: { id: number | string; rowVersion: number; reason: string }) => request.post({ url: `${base}/retry`, data })
 export const handoffNavigationContext = (taskId: number | string): Promise<{ task: HandoffTask; current: boolean; processable: boolean; profileLeaderCorrection: boolean }> => request.get({ url: `${base}/navigation-context`, params: { taskId } })
+export interface CompletedHandoffDetail { task: HandoffTask; submission: ProcessPoolTimelineDetailVO }
+export const completedHandoffDetail = (taskId: string): Promise<CompletedHandoffDetail> => request.get({ url: `${base}/completed-detail`, params: { taskId } })

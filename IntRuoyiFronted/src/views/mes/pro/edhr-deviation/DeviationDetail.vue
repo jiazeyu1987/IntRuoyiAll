@@ -16,9 +16,11 @@
         </div>
         <div>
           <dt>状态</dt>
-          <dd>{{ detail.status === "OPEN" ? "未处理" : "已处理" }}</dd>
+          <dd>{{ awaitingQaClose ? '待QA常规关闭' : detail.status === "OPEN" ? "未处理" : "已处理" }}</dd>
         </div>
       </dl>
+      <el-alert v-if="awaitingQaClose" type="info" :closable="false" class="mb-12px"
+        :title="`当前版本签署已齐全，等待QA责任人${resolveUserName(handling!.reviewerAssignments!.QA)}常规关闭。调查人无需执行关闭。`" />
       <el-alert v-if="detail.status === 'OPEN' && detail.receiverId == null" title="此历史偏差缺少调查接收人，须由有效偏差管理员明确补录后办理。" type="warning" :closable="false" class="mb-12px">
         <DeviationResponsibilityRecovery v-if="canAssignReceiver" mode="assign" :deviation-id="props.id" :deviation-version="detail.version" :disabled="loading || handlingSaving" @changed="load" />
       </el-alert>
@@ -347,7 +349,12 @@
               <el-form-item label="整改责任人"><UserSelectV2 v-model="handlingForm.correctiveOwnerId" placeholder="请选择纠正措施责任人" @change="value => handlingForm.correctiveOwnerName = value?.nickname || ''" /></el-form-item>
               <el-form-item label="整改期限"><el-date-picker v-model="handlingForm.correctiveDueAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ss" /></el-form-item>
               <el-form-item label="CAPA"><el-switch v-model="handlingForm.capaRequired" /><el-input v-if="handlingForm.capaRequired" v-model="handlingForm.capaCode" class="ml-8px" placeholder="CAPA编号" /></el-form-item>
-              <el-form-item label="处理结论"><el-select v-model="handlingForm.handlingConclusion"><el-option label="整改闭环处理" value="CLOSED_LOOP" /></el-select></el-form-item>
+              <el-form-item label="处理结论" :error="handlingForm.handlingConclusion === 'RETURNED_TO_INVESTIGATION' ? 'QA已退回调查，请重新选择处理结论，保存草稿后再提交调查。' : ''">
+                <el-select v-model="handlingForm.handlingConclusion">
+                  <el-option v-if="handlingForm.handlingConclusion === 'RETURNED_TO_INVESTIGATION'" label="已退回调查（请重新选择）" value="RETURNED_TO_INVESTIGATION" disabled />
+                  <el-option label="整改闭环处理" value="CLOSED_LOOP" />
+                </el-select>
+              </el-form-item>
               <el-form-item v-for="node in signNodeOptions" :key="node" :label="`${nodeLabels[node]}责任人`">
                 <DeviationReviewerSelect v-model="handlingForm.reviewerAssignments[node]" :node="node" :placeholder="`请选择${nodeLabels[node]}责任人`" />
               </el-form-item>
@@ -540,6 +547,10 @@ const mySignNodes = computed(() => signNodeOptions.value.filter(node =>
   && String(handling.value?.reviewerAssignments?.[node] ?? '') === String(signatureUser.value.id ?? '')
   && !handling.value?.effectiveSignatureIds?.[node]
   && checkPermi([`mes:pro-edhr-deviation:${nodePermissions[node]}`])))
+const awaitingQaClose = computed(() => detail.value?.status === 'OPEN'
+  && handling.value?.reviewReady === true
+  && Boolean(handling.value?.reviewerAssignments?.QA)
+  && signNodeOptions.value.every(node => Boolean(handling.value?.effectiveSignatureIds?.[node])))
 const canCloseHandling = computed(() => String(handling.value?.reviewerAssignments?.QA ?? '') === String(signatureUser.value.id ?? '')
   && handling.value?.reviewReady === true
   && checkPermi(['mes:pro-edhr-deviation:qa-close'])
@@ -899,6 +910,7 @@ const saveHandling = async () => {
 }
 const submitInvestigation = async () => {
   if (props.readonly || !canEditHandling.value || !handling.value?.id || handlingSaving.value) return
+  if (handlingForm.handlingConclusion === 'RETURNED_TO_INVESTIGATION') { ElMessage.error('请重新选择处理结论，保存草稿后再提交调查'); return }
   if (formSnapshot() !== savedFormSnapshot) { ElMessage.error('请先保存草稿，再正式提交调查'); return }
   if (signNodeOptions.value.some(node => !handlingForm.reviewerAssignments[node])) { ElMessage.error('提交前请补全全部签署责任人'); return }
   const id = props.id

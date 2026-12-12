@@ -531,6 +531,53 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void missingImportedOwnershipCanBeExplicitlyCompletedAsOtherAfterApproval() {
+        assertMissingOwnershipCompletion(false);
+    }
+
+    @Test
+    void missingImportedOwnershipCanBeExplicitlyCompletedAsOwnAfterApproval() {
+        assertMissingOwnershipCompletion(true);
+    }
+
+    private void assertMissingOwnershipCompletion(boolean ownProduct) {
+        seedCurrentCertificate();
+        Map<String, Object> facts = new LinkedHashMap<>(JsonUtils.parseObject(
+                text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001"), Map.class));
+        facts.put("ownProduct", null);
+        String original = JsonUtils.toJsonString(facts);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=3001", original);
+        facts.put("ownProduct", ownProduct);
+        Long request = service.submitChangeForApproval(command("complete-ownership", 3,
+                Map.of("CERTIFICATE_INFORMATION", JsonUtils.toJsonString(facts), "PRODUCT_NAME", "Product B"),
+                null, null, null, null));
+        assertEquals(3001L, longValue("SELECT current_snapshot_id FROM dcc_registration_certificate WHERE id=1001"));
+        assertEquals(original, text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001"));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET status='APPROVED' WHERE id=?", request);
+        service.approveChangeRequest(1L, 55L, request, "ownership-approved");
+        Long snapshot = longValue("SELECT current_snapshot_id FROM dcc_registration_certificate WHERE id=1001");
+        Map<?, ?> approved = JsonUtils.parseObject(text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=" + snapshot), Map.class);
+        assertEquals(ownProduct, approved.get("ownProduct"));
+        assertEquals("Product B", text("SELECT product_name FROM dcc_registration_certificate_snapshot WHERE id=" + snapshot));
+        assertEquals(original, text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001"));
+    }
+
+    @Test
+    void completedOwnershipAndExistingAssociationsCannotBeChanged() {
+        seedCurrentCertificate();
+        String original = text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001");
+        Map<String, Object> facts = new LinkedHashMap<>(JsonUtils.parseObject(original, Map.class));
+        facts.put("ownProduct", !Boolean.TRUE.equals(facts.get("ownProduct")));
+        assertThrows(ServiceException.class, () -> service.submitChangeForApproval(command("change-ownership", 3,
+                Map.of("CERTIFICATE_INFORMATION", JsonUtils.toJsonString(facts)), null, null, null, null)));
+        facts.put("ownProduct", null);
+        assertThrows(ServiceException.class, () -> service.submitChangeForApproval(command("clear-ownership", 3,
+                Map.of("CERTIFICATE_INFORMATION", JsonUtils.toJsonString(facts)), null, null, null, null)));
+        assertEquals(original, text("SELECT facts_json FROM dcc_registration_certificate_snapshot WHERE id=3001"));
+        assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_access_request"));
+    }
+
+    @Test
     void domesticProductionChangeRejectsUnidentifiedAndForeignEnterprise() {
         seedCurrentCertificate();
         assertCode(REGISTRATION_CERTIFICATE_CHANGE_PRODUCTION_RELATION_REQUIRED.getCode(), () -> service.applyChange(command(

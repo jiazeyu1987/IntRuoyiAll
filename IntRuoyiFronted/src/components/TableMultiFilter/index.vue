@@ -25,7 +25,7 @@
           :label="getTabLabel(condition, index)"
         />
       </el-tabs>
-      <div v-else class="table-multi-filter__tabs-empty">暂无筛选条件</div>
+      <div v-else class="table-multi-filter__tabs-empty">未添加自定义条件</div>
 
       <el-button
         class="table-multi-filter__tab-action"

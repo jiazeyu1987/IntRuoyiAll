@@ -72,6 +72,17 @@ test('候选刷新失败必须说明订单已同步，不能误报同步失败',
   assert.equal(state.activeOrderForm.workOrderId, undefined)
 })
 
+test('同步成功但产品不在负责范围时说明路线与组长检查入口，不自动选择', async () => {
+  const { state, alerts } = setup({ search: async () => [] })
+  await state.run()
+  assert.match(alerts[0][0], /已同步到本地生产订单列表.*不在当前账号负责的产品范围/)
+  assert.match(alerts[0][0], /路线绑定.*路线是否已生效.*生产组长配置/)
+  assert.equal(alerts[0][1], 'ERP订单同步结果')
+  assert.equal(alerts[0][2].type, 'warning')
+  assert.equal(state.activeOrderCandidateError.value, alerts[0][0])
+  assert.equal(state.activeOrderForm.workOrderId, undefined)
+})
+
 test('同步处理中禁止重复提交', async () => {
   let complete
   let calls = 0

@@ -376,6 +376,10 @@ const handleSyncErpBom = async () => {
   if (!formData.value.id) {
     return
   }
+  const assignedVersion = String(formData.value.bomVersion || '').trim()
+  await message.confirm(assignedVersion
+    ? `本订单指定BOM编码：${assignedVersion}。将按该编码精确匹配ERP已审核BOM并更新本地用料。编码不匹配时会停止同步，请由ERP负责人核对订单BOM关联及审核状态。确认同步？`
+    : '本订单未记录BOM编码。仅当该产品只有一个已审核BOM时可以同步；多个版本时将停止，请由ERP负责人先确认订单BOM关联。确认查询并同步？')
   erpBomSyncLoading.value = true
   try {
     const result = await ProWorkOrderApi.syncErpBom(formData.value.id)

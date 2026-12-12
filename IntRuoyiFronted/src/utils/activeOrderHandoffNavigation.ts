@@ -60,12 +60,13 @@ export const navigateToActiveOrderHandoff = async (router: Router, target: Activ
     await router.push({ path: target.path, query: { ...target.query, handoffReadOnly: '1' } })
     return
   }
-  if (isClosedHandoffCompletion(context) && target.path !== '/user/profile') {
+  if (isClosedHandoffCompletion(context) && target.path !== '/user/profile'
+    && !['PRODUCTION_HANDOFF', 'PQC_HANDOFF'].includes(context.task.taskType)) {
     await router.push({ path: '/user/profile', query: { ...target.query,
       tab: 'notifyMessage', handoffReadOnly: '1', handoffResult: 'completed' } })
     return
   }
-  if (context.task.status === 'CANCELED' || (!context.current && !(context.task.taskType === 'QA_DECISION_HANDOFF' && context.task.reason.startsWith('void：') && context.task.status === 'DONE')))
+  if (context.task.status === 'CANCELED' || (!context.current && !isClosedHandoffCompletion(context) && !(context.task.taskType === 'QA_DECISION_HANDOFF' && context.task.reason.startsWith('void：') && context.task.status === 'DONE')))
     throw new Error('旧周期交接已失效，禁止办理新周期')
   if (target.path === '/user/profile' && (context.task.status !== 'DONE' || !context.task.reason.startsWith('void：'))) throw new Error('作废交接结果未正式完成')
   await router.push({ path: target.path, query: { ...target.query, ...(context.processable ? {} : { handoffReadOnly: '1' }) } })

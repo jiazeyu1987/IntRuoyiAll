@@ -327,7 +327,9 @@ const handleConfirm = async () => {
 const handleFinish = async (result: number) => {
   const label = result === MesDvRepairResultEnum.PASS ? '通过' : '不通过'
   try {
-    await message.confirm(`确认验收${label}该维修工单？`)
+    await message.confirm(result === MesDvRepairResultEnum.PASS
+      ? '确认验收通过该维修工单？'
+      : '确认验收不通过？维修结果将记录为“报废”，维修工单进入“已确认”终态，不会退回维修。此操作不将设备资产设为报废。')
     formLoading.value = true
     await DvRepairApi.finishRepair(formData.value.id!, result)
     message.success(`验收${label}`)

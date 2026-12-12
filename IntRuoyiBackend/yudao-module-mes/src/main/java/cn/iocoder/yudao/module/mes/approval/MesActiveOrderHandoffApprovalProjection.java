@@ -20,6 +20,8 @@ public class MesActiveOrderHandoffApprovalProjection {
     @Resource private MesActiveOrderHandoffService handoff;
     @Resource private MesEdhrApprovalOutcomeReader outcomeReader;
     @Resource private cn.iocoder.yudao.module.system.api.permission.PermissionApi permissions;
+    @Resource private cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper workOrders;
+    @Resource private cn.iocoder.yudao.module.system.api.user.AdminUserApi users;
     private static final Set<ApprovalTaskCapability> CAPABILITIES=Set.of(ApprovalTaskCapability.TIMELINE,ApprovalTaskCapability.AUDIT,ApprovalTaskCapability.EVIDENCE_LEDGER);
     public cn.iocoder.yudao.framework.common.pojo.PageResult<ApprovalTaskSummary> prefix(
             ApprovalTaskQueryContext context, long limit) {
@@ -63,12 +65,18 @@ public class MesActiveOrderHandoffApprovalProjection {
                 "mes:pro-edhr-nonconformance-review:query", "mes:pro-edhr-work-task:query");
         if (!ownResultAllowed) query.put("navigationContractMissing", "查看交接结果缺少本人交接查询权限");
         var outcome = outcomeReader.readAuthorizedHandoff(task);
+        var workOrder = workOrders.selectById(task.getWorkOrderId());
+        require(workOrder != null && Objects.equals(workOrder.getTenantId(), tenant()), "交接关联工单不存在或不属于当前租户");
+        var initiator = task.getInitiatedBy() == null ? null : users.getUser(task.getInitiatedBy());
+        var completedBy = outcome.taskCompletedByUserId() == null ? null : users.getUser(outcome.taskCompletedByUserId());
         return MesEdhrApprovalOutcomeProjection.apply(ApprovalTaskSummary.builder().id("EDHR:"+SOURCE_TASK_TYPE+":"+task.getId())
                 .moduleCode(ApprovalModuleCode.EDHR).sourceTaskType(SOURCE_TASK_TYPE).sourceTaskId(task.getId().toString())
-                .businessKey(task.getId().toString()).businessTitle(label(task.getTaskType())+" / 活跃订单 "+task.getActiveOrderId())
-                .businessCode(task.getActiveOrderId().toString())
+                .businessKey(task.getId().toString()).businessTitle(label(task.getTaskType())+" / 工单 "+workOrder.getCode()+" / 批次 "+(workOrder.getBatchCode()==null?"未记录":workOrder.getBatchCode()))
+                .businessCode(workOrder.getCode())
                 .currentNodeCode(task.getTaskType()).currentNodeName(label(task.getTaskType())).initiatorUserId(task.getInitiatedBy())
                 .assigneeUserId(outcome.taskCompletedByUserId()).taskCreatedAt(task.getCreateTime()).taskCompletedAt(task.getCompletedAt())
+                .initiatorUserName(initiator == null ? null : initiator.getNickname())
+                .assigneeUserName(completedBy == null ? null : completedBy.getNickname())
                 .detailRoute(path).detailQuery(query).decisionDetailRoute(path).decisionDetailQuery(query)
                 .requiresSignature(!"QA_DECISION_HANDOFF".equals(task.getTaskType()))
                 .availableActions("TODO".equals(task.getStatus()) && !"QA_DECISION_HANDOFF".equals(task.getTaskType())

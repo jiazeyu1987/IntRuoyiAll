@@ -378,8 +378,10 @@ const submit = async () => {
     dialogVisible.value = false
     emit('saved')
   } catch (error) {
-    submitError.value = resolveRegistrationCertificateUserMessage(error, '提交延续申请失败')
-    message.error(submitError.value)
+    const messageText = resolveRegistrationCertificateUserMessage(error, '提交延续申请失败')
+    submitError.value = messageText.includes('流程定义不存在')
+      ? '未找到注册证延续审批流程。请联系流程配置负责人核对延续流程及业务绑定后重试。'
+      : messageText
   } finally {
     saving.value = false
   }

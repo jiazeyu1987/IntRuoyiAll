@@ -326,7 +326,7 @@ public class MesProFeedbackController {
                     findAndThen(processCheckMap, vo.getProcessId(), vo::setCheckFlag));
             // 工单
             findAndThen(workOrderMap, vo.getWorkOrderId(), wo ->
-                    vo.setWorkOrderCode(wo.getCode()).setWorkOrderName(wo.getName()));
+                    vo.setWorkOrderCode(wo.getCode()).setWorkOrderName(wo.getName()).setBatchCode(wo.getBatchCode()));
             // 任务
             findAndThen(taskMap, vo.getTaskId(), task ->
                     vo.setTaskCode(task.getCode()));

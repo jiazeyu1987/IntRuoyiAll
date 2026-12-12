@@ -1,4 +1,11 @@
 <template>
+  <el-alert v-if="deviceState.selectedActiveOrder?.reworkReviewId" type="info" :closable="false" data-frontline-rework-context>
+    当前为NCR {{ deviceState.selectedActiveOrder.reworkReviewCode }} 处置后的返工周期。
+    {{ isPqcMode ? '请按当前检验任务完成复检并正式提交。' : '请按当前生产工序完成返工并正式提交。' }}
+    NCR关闭仅代表处置完成，不代表返工或复检完成；原周期记录保留。
+    <el-button v-hasPermi="['mes:pro-edhr-nonconformance-review:query']" link type="primary"
+      @click="router.push({ path: '/mes/pro/feedback/edhr-nonconformance-review', query: { reviewId: String(deviceState.selectedActiveOrder.reworkReviewId) } })">查看关联NCR</el-button>
+  </el-alert>
   <el-alert v-if="quantityDraftId && !isPqcMode" type="warning" :closable="false" :title="quantityDraftMessage" data-production-quantity-blocked />
   <section
     ref="frontlinePanelRef"
@@ -256,14 +263,14 @@
         >
           <div class="frontline-pqc-inspection-list">
             <nav
-              v-if="pqcInspectionItems.length"
+              v-if="pqcTaskInspectionItems.length"
               class="pqc-item-tabs"
-              :style="{ '--pqc-item-columns': Math.min(pqcInspectionItems.length, 3) }"
+              :style="{ '--pqc-item-columns': Math.min(pqcTaskInspectionItems.length, 3) }"
               data-pqc-inspection-tabs
               aria-label="PQC检验项目切换"
             >
               <button
-                v-for="item in pqcInspectionItems"
+                v-for="item in pqcTaskInspectionItems"
                 :key="item.key"
                 type="button"
                 class="pqc-item-tab"
@@ -387,7 +394,13 @@
               </div>
             </article>
 
-            <article v-else-if="activePqcTabItem && pqcSelectedTaskReadonly" class="frontline-pqc-content-item" data-pqc-submitted-inspection>
+            <p v-if="activePqcTabItem && !pqcSelectedTaskReadonly && activePqcTabItem.type === 'choice'" class="pqc-pending-result-summary" role="status" data-pqc-pending-result-summary>
+              待提交：已填 {{ getPqcCurrentChoiceValues(activePqcTabItem.key).filter(value => value === '合格' || value === '不合格').length }} / {{ getPqcItemQuantity(activePqcTabItem.key) }} 件；
+              合格 {{ getPqcCurrentChoiceValues(activePqcTabItem.key).filter(value => value === '合格').length }} 件，
+              不合格 {{ getPqcCurrentChoiceValues(activePqcTabItem.key).filter(value => value === '不合格').length }} 件。
+              未逐件修改的结果默认合格，请核对后提交。
+            </p>
+            <article v-if="activePqcTabItem && pqcSelectedTaskReadonly" class="frontline-pqc-content-item" data-pqc-submitted-inspection>
               <template v-if="pqcSubmittedItem">
                 <div class="pqc-utility-strip" :aria-label="`${activePqcTabItem.label}质检信息`">
                   <div class="pqc-select-card is-selected" data-pqc-equipment-card>
@@ -426,7 +439,7 @@
               </template>
               <p v-else role="status">已提交，待复核。</p>
             </article>
-            <div v-else class="frontline-pqc-empty-state" data-pqc-empty-inspection>
+            <div v-if="!activePqcTabItem" class="frontline-pqc-empty-state" data-pqc-empty-inspection>
               {{ pqcInspectionEmptyText }}
             </div>
 
@@ -1008,8 +1021,8 @@
                       :disabled="payloadLoading"
                       :aria-label="`${confirmation.label}是否确认`"
                     />
-                    <span aria-hidden="true">✓</span>
-                    <em>已选</em>
+                    <span aria-hidden="true">{{ productionClearanceConfirmationDraft[confirmation.key] ? '✓' : '—' }}</span>
+                    <em>{{ productionClearanceConfirmationDraft[confirmation.key] ? '已选' : '未选' }}</em>
                   </label>
                 </div>
               </div>
@@ -1386,6 +1399,11 @@
         <p data-production-submit-confirmation-message>
           {{ productionFormalSubmitConfirmationText }}
         </p>
+        <ul data-production-submit-clearance-summary aria-label="本次清场物料清洁确认状态">
+          <li v-for="confirmation in FRONTLINE_PRODUCTION_CLEARANCE_CONFIRMATIONS" :key="confirmation.key">
+            {{ confirmation.label }}：{{ productionClearanceConfirmationDraft[confirmation.key] ? '已确认' : '未确认' }}
+          </li>
+        </ul>
         <label
           class="frontline-production-submit-confirmation-signature"
           for="frontlineProductionSignaturePassword"
@@ -1424,6 +1442,7 @@
       </section>
     </div>
 
+    <Teleport to="body">
     <div
       v-if="productionSubmitSuccessOpen && !isPqcMode"
       class="frontline-production-submit-success-modal"
@@ -1454,6 +1473,8 @@
         </button>
       </section>
     </div>
+
+    </Teleport>
 
     <div
       v-if="activeProductionClearanceConfirmation && !isPqcMode"
@@ -4717,8 +4738,12 @@ const getPqcSelectedEquipmentLabel = (item: PqcInspectionItem) => {
   return hasPqcEquipmentOptions(item) ? '可选检验设备' : ''
 }
 
-const formatPqcInspectionItemTabLabel = (item: PqcInspectionItem) =>
-  item.itemName || '未配置检验项目名称'
+const formatPqcInspectionItemTabLabel = (item: PqcInspectionItem) => {
+  const name = item.itemName || '未配置检验项目名称'
+  const sameNameItems = pqcInspectionItems.value.filter((candidate) => candidate.itemName === item.itemName)
+  if (sameNameItems.length < 2) return name
+  return `${name}（${sameNameItems.findIndex((candidate) => candidate.key === item.key) + 1}） · ${item.standardText}`
+}
 
 const normalizePqcInspectionMethodLabel = (inspectionMethod: string) => {
   const trimmedMethod = inspectionMethod.trim()
@@ -8204,6 +8229,7 @@ onUnmounted(() => {
 </style>
 
 <style scoped>
+.pqc-pending-result-summary { align-self: start; margin: 12px 0 0; padding: 16px 20px; border: 1px solid #b8c9be; border-radius: 10px; color: #20352b; font-size: 28px; line-height: 1.6; }
 .frontline-pqc-review-summary { display: flex; flex-direction: column; gap: 6px; padding: 12px; margin-bottom: 12px; border: 1px solid #b8c9be; border-radius: 10px; color: #20352b; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
 .frontline-pqc-review-summary button { align-self: start; padding: 5px 12px; border: 1px solid #7b9585; border-radius: 6px; background: #fff; color: inherit; font: inherit; cursor: pointer; }
 .pqc-review-history-dialog { box-sizing: border-box; width: min(960px, calc(100% - 40px)); max-height: calc(100% - 40px); overflow: auto; border: 1px solid #a9bcb1; border-radius: 16px; padding: 24px; color: #20352b; }

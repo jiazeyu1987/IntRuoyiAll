@@ -137,6 +137,39 @@ class MesKingdeeWorkOrderBomSyncServiceImplTest {
     }
 
     @Test
+    void syncErpBom_usesAssignedVersionInsteadOfFirstApprovedVersion() {
+        var order = buildWorkOrder(MesProWorkOrderStatusEnum.PREPARE.getStatus(), new BigDecimal("10"));
+        order.setBomVersion("V2");
+        when(workOrderService.validateWorkOrderExistsForUpdate(100L)).thenReturn(order);
+        when(kingdeeConfigService.getEffectiveProperties()).thenReturn(kingdeeProperties);
+        when(itemMapper.selectById(20L)).thenReturn(new MesMdItemDO().setId(20L).setCode("MAT-001"));
+        when(bomClient.fetchApprovedBomByParentMaterialNumber(kingdeeProperties, "MAT-001")).thenReturn(List.of(
+                buildBomLine("V1", "WRONG", "Other", "", "PCS", "9", "1"),
+                buildBomLine("V2", "SUB-002", "Assigned", "", "PCS", "2", "1")));
+        when(itemMapper.selectByCode("SUB-002")).thenReturn(new MesMdItemDO().setId(201L).setCode("SUB-002"));
+        when(productBomService.getProductBomListByItemId(201L)).thenReturn(List.of());
+        assertEquals("V2", syncService.syncErpBom(100L).getErpBomVersion());
+        verify(itemMapper, never()).selectByCode("WRONG");
+        ArgumentCaptor<List<MesProWorkOrderBomDO>> rows = ArgumentCaptor.forClass(List.class);
+        verify(workOrderBomMapper).insertBatch(rows.capture());
+        assertEquals(new BigDecimal("20"), rows.getValue().get(0).getQuantity());
+    }
+
+    @Test
+    void syncErpBom_rejectsAssignedVersionMismatchEvenWithOneApprovedVersion() {
+        var order = buildWorkOrder(MesProWorkOrderStatusEnum.PREPARE.getStatus(), BigDecimal.TEN);
+        order.setBomVersion("MISSING");
+        when(workOrderService.validateWorkOrderExistsForUpdate(100L)).thenReturn(order);
+        when(kingdeeConfigService.getEffectiveProperties()).thenReturn(kingdeeProperties);
+        when(itemMapper.selectById(20L)).thenReturn(new MesMdItemDO().setId(20L).setCode("MAT-001"));
+        when(bomClient.fetchApprovedBomByParentMaterialNumber(kingdeeProperties, "MAT-001")).thenReturn(List.of(
+                buildBomLine("V1", "SUB-001", "Child", "", "PCS", "1", "1")));
+        assertThrows(RuntimeException.class, () -> syncService.syncErpBom(100L));
+        verify(workOrderBomMapper, never()).deleteByWorkOrderId(any());
+        verify(workOrderBomMapper, never()).insertBatch(any());
+    }
+
+    @Test
     void syncErpBom_blocksWhenDownstreamRecordsExist() {
         MesProWorkOrderDO workOrder = buildWorkOrder(MesProWorkOrderStatusEnum.CONFIRMED.getStatus(), new BigDecimal("10"));
         when(workOrderService.validateWorkOrderExistsForUpdate(100L)).thenReturn(workOrder);

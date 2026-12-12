@@ -64,6 +64,10 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider, Appr
     private cn.iocoder.yudao.module.system.api.permission.PermissionApi permissions;
     @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.system.api.user.AdminUserApi filterUsers;
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrDeviationMapper deviations;
+    @jakarta.annotation.Resource
+    private cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesDeviationTaskPermissionService deviationPermissions;
 
     public MesProEdhrApprovalTaskAdapter(MesProEdhrWorkTaskService workTaskService,
                                          MesProEdhrReleaseService releaseService,
@@ -291,16 +295,39 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider, Appr
             decisionDetailQuery.put("navigationContractMissing", "正式目标页权限合同未配置");
         }
         boolean navigationAllowed = !requiredPermissions.isEmpty() && missing.isEmpty();
+        String businessTitle = resolveTitle(task);
+        String businessCode = task.getTaskCode();
+        String nodeName = task.getProcessName();
+        if ("EDHR_DEVIATION".equals(task.getBusinessScopeType())) {
+            Long tenant = cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.getRequiredTenantId();
+            var deviation = deviations.selectByTenantAndId(tenant, task.getBusinessScopeId());
+            if (deviation == null || !Objects.equals(deviation.getWorkOrderId(), task.getWorkOrderId())
+                    || !Objects.equals(deviation.getBatchExecutionId(), task.getBatchExecutionId())) {
+                throw new IllegalStateException("偏差任务与原业务对象不一致");
+            }
+            nodeName = cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesDeviationTaskDescription
+                    .title(task.getTaskType(), task.getSignatureCellKey(), false).replace("QA", "质量保证");
+            businessCode = deviation.getDeviationCode();
+            businessTitle = java.util.stream.Stream.of(businessCode, task.getWorkOrderCode(), task.getBatchCode(), nodeName)
+                    .filter(MesProEdhrApprovalTaskAdapter::hasText).collect(java.util.stream.Collectors.joining(" / "));
+            String blocked = Objects.equals(loginUserId, task.getAssigneeUserId())
+                    ? deviationPermissions.blockedReason(tenant, loginUserId, task.getTaskType(), task.getSignatureCellKey())
+                    : "仅原指定责任人可打开本人偏差任务入口";
+            if (blocked != null) {
+                decisionDetailQuery.put("navigationContractMissing", blocked);
+                navigationAllowed = false;
+            }
+        }
         return MesEdhrApprovalOutcomeProjection.apply(ApprovalTaskSummary.builder()
                 .id("EDHR:" + SOURCE_TASK_TYPE + ":" + task.getId())
                 .moduleCode(ApprovalModuleCode.EDHR)
                 .sourceTaskType(SOURCE_TASK_TYPE)
                 .sourceTaskId(String.valueOf(task.getId()))
                 .businessKey(String.valueOf(task.getId()))
-                .businessTitle(resolveTitle(task))
-                .businessCode(task.getTaskCode())
+                .businessTitle(businessTitle)
+                .businessCode(businessCode)
                 .currentNodeCode(hasText(task.getSignatureCellKey()) ? task.getSignatureCellKey() : task.getTaskType())
-                .currentNodeName(task.getProcessName())
+                .currentNodeName(nodeName)
                 .initiatorUserId(task.getSourceUserId())
                 .initiatorUserName(task.getSourceUserName())
                 .assigneeUserId(task.getAssigneeUserId())
@@ -320,6 +347,10 @@ public class MesProEdhrApprovalTaskAdapter implements ApprovalTaskProvider, Appr
 
     // Contracts follow the actual mandatory page loads, not candidate membership or action tokens.
     private static List<String> requiredNavigationPermissions(String route, MesProEdhrWorkTaskRespVO task) {
+        if ("/mes/pro/feedback/edhr-deviation/detail".equals(route)
+                && "EDHR_DEVIATION".equals(task.getBusinessScopeType())) {
+            return List.of("mes:pro-edhr-work-task:query");
+        }
         if ("/mes/pro/feedback/edhr-change".equals(route)) {
             return List.of("mes:pro-edhr-change:query", "mes:pro-edhr-change:approve");
         }

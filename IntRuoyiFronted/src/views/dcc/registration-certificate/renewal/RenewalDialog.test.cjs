@@ -65,7 +65,16 @@ test('server failure stays visible, releases loading and never reports success',
   context.submitRegistrationCertificateRenewal = async () => { throw new Error('注册证访问授权范围不合法') }
   await assert.doesNotReject(e.submit())
   assert.equal(e.submitError.value, '注册证访问授权范围不合法')
-  assert.deepEqual(messages, [['error', '注册证访问授权范围不合法']])
+  assert.deepEqual(messages, [], 'server failure is shown inline without a duplicate toast')
+  assert.equal(e.saving.value, false)
+})
+
+test('missing renewal workflow points to the configuration owner inline', async () => {
+  const { e, context, messages } = load('DOMESTIC')
+  context.submitRegistrationCertificateRenewal = async () => { throw new Error('流程定义不存在') }
+  await e.submit()
+  assert.equal(e.submitError.value, '未找到注册证延续审批流程。请联系流程配置负责人核对延续流程及业务绑定后重试。')
+  assert.deepEqual(messages, [], 'configuration guidance remains inline without a duplicate toast')
   assert.equal(e.saving.value, false)
 })
 

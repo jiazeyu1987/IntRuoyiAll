@@ -429,6 +429,10 @@
           class="registration-certificate-test-tab"
           data-testid="registration-certificate-test-tab"
         >
+          <el-alert type="warning" :closable="false" show-icon title="此操作会实际处理当前租户所有符合条件的注册证，影响共享数据。">
+            按所选业务日期检查到期办理任务、启用到期的新版本，并按通知配置生成和发送提醒。
+            运行结果显示在下方；请在当前证、老证及办理任务中核对业务变化。
+          </el-alert>
           <div class="registration-certificate-business-time-controls">
             <el-date-picker
               v-model="businessTimeSimulationDate"
@@ -621,7 +625,7 @@ const canChangeRegistrationCertificate = computed(() =>
 const canRunRegistrationCertificateBusinessTimeSimulation = computed(() =>
   checkPermi(['dcc:registration-certificate:config:update'])
 )
-const businessTimeSimulationDate = ref('2000-01-01')
+const businessTimeSimulationDate = ref('')
 const businessTimeSimulationRunning = ref(false)
 const businessTimeSimulationResult = ref('')
 
@@ -1171,14 +1175,27 @@ const runBusinessTimeSimulation = async () => {
     ElMessage.warning('请选择模拟日期')
     return
   }
+  try {
+    await ElMessageBox.confirm(
+      `将按 ${businessTimeSimulationDate.value} 处理当前租户所有符合条件的注册证，可能创建办理任务、启用新版本并发送通知。此操作会改变共享数据，是否继续？`,
+      '确认触发每日任务',
+      { type: 'warning', confirmButtonText: '确认执行', cancelButtonText: '取消' }
+    )
+  } catch (action) {
+    if (action === 'cancel' || action === 'close') return
+    throw action
+  }
   businessTimeSimulationRunning.value = true
   businessTimeSimulationResult.value = ''
   try {
     const result = await simulateRegistrationCertificateBusinessTimeDailyRun({
       businessDate: businessTimeSimulationDate.value
     })
-    businessTimeSimulationResult.value = `已按 ${result.businessDate} 09:00 触发注册证每日任务`
+    businessTimeSimulationResult.value = `业务日期：${result.businessDate}；执行结果：${result.jobResult}`
     ElMessage.success('注册证业务时间模拟完成')
+  } catch (error) {
+    businessTimeSimulationResult.value = `执行失败：${error instanceof Error ? error.message : String(error)}`
+    throw error
   } finally {
     businessTimeSimulationRunning.value = false
   }

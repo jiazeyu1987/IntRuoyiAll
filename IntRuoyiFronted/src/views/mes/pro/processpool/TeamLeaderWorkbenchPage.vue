@@ -9640,7 +9640,12 @@ const syncActiveOrderFromErp = async () => {
     activeOrderCandidateKeyword.value = result.code
     activeOrderCandidateOptions.value = await searchTeamLeaderActiveOrderCandidates(result.code)
     activeOrderSyncedCandidates.value = activeOrderCandidateOptions.value
-    resultMessage = `订单 ${result.code} 已同步到本地生产订单列表。请确认工艺路线正确，再从上方下拉框选择并加入活跃订单。`
+    if (activeOrderCandidateOptions.value.length === 0) {
+      resultMessage = `订单 ${result.code} 已同步到本地生产订单列表，但不在当前账号负责的产品范围内。请联系工艺路线维护人检查该产品的路线绑定、路线是否已生效，以及路线中的生产组长配置；完成后重新搜索订单号。`
+      activeOrderCandidateError.value = resultMessage
+    } else {
+      resultMessage = `订单 ${result.code} 已同步到本地生产订单列表。请确认工艺路线正确，再从上方下拉框选择并加入活跃订单。`
+    }
   } catch (error) {
     const reason = resolveErrorMessage(error, '请求失败，请检查服务状态后重试')
     resultMessage = synced

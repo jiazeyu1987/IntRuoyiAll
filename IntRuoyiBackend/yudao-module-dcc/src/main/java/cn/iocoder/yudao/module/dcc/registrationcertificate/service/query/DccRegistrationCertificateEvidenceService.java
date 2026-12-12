@@ -19,8 +19,11 @@ public class DccRegistrationCertificateEvidenceService {
                    technical_requirements AS technicalRequirements,residence_address AS residenceAddress,
                    production_address AS productionAddress,entrusted_production AS entrustedProduction,
                    self_production AS selfProduction,entrusted_enterprises_json AS entrustedEnterprisesJson,
-                   effective_at AS effectiveAt,create_time AS recordedAt
-              FROM dcc_registration_certificate_snapshot WHERE tenant_id=? AND version_id=? AND deleted=0
+                   effective_at AS effectiveAt,create_time AS recordedAt,
+                   EXISTS(SELECT 1 FROM dcc_registration_certificate_audit a
+                     WHERE a.tenant_id=s.tenant_id AND a.snapshot_id=s.id
+                       AND a.event_type='HISTORICAL_IMPORT' AND a.result='SUCCESS') AS historicalImport
+              FROM dcc_registration_certificate_snapshot s WHERE tenant_id=? AND version_id=? AND deleted=0
              ORDER BY revision_no DESC,id DESC
             """,tenantId,versionId);
         var files=jdbc.queryForList("""

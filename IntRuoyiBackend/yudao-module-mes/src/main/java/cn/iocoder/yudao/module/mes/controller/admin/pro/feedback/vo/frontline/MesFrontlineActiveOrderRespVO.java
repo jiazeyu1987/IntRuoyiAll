@@ -10,6 +10,9 @@ import java.time.LocalDateTime;
 @Schema(description = "管理后台 - MES PQC 当前活跃订单 Response VO")
 @Data
 public class MesFrontlineActiveOrderRespVO {
+    private Long reworkReviewId;
+    private String reworkReviewCode;
+    private Long reworkSourceActiveOrderId;
 
     /** 当前记录数据不可用于业务操作；保留身份和诊断供处理。 */
     private Boolean readBlocked;

@@ -32,6 +32,7 @@ import java.util.Objects;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_DAILY_RUN_FAILED;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_REMINDER_DELIVERY_CONFLICT;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_REMINDER_JOB_NOT_CONFIGURED;
+import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_REMINDER_RECIPIENT_REQUIRED;
 
 @Component("registrationCertificateReminderDailyJob")
 public class DccRegistrationCertificateReminderDailyJob implements JobHandler {
@@ -164,15 +165,20 @@ public class DccRegistrationCertificateReminderDailyJob implements JobHandler {
             }
             return TenantOutcome.skipped(tenantId);
         }
+        List<RecipientFailure> recipientFailures = new ArrayList<>();
         try {
             if (!Boolean.TRUE.equals(config.enabled())) {
                 throw activationFailure(activation, false);
             }
             DccRegistrationCertificateReminderRunResult occurrences =
                     reminderService.generateOccurrences(tenantId, run.id(), businessDate);
-            int createdDeliveries = createDeliveries(tenantId, run.id(), config);
+            int createdDeliveries = createDeliveries(tenantId, run.id(), config, recipientFailures);
             int sentDeliveries = sendPendingDeliveries(tenantId, run.id());
             int deliveredOccurrences = markDeliveredOccurrences(tenantId, run.id());
+            if (!recipientFailures.isEmpty()) {
+                throw new ServiceException(REGISTRATION_CERTIFICATE_REMINDER_RECIPIENT_REQUIRED.getCode(),
+                        "部分公司提醒接收人未配置，已配置公司的提醒已处理：" + recipientFailures);
+            }
             ensureNoPendingOccurrences(tenantId, run.id());
             if (!activation.failures().isEmpty()) {
                 throw activationFailure(activation, true);
@@ -188,6 +194,7 @@ public class DccRegistrationCertificateReminderDailyJob implements JobHandler {
         } catch (RuntimeException exception) {
             dailyRunService.markFailed(tenantId, run.id(), safeReason(exception), JsonUtils.toJsonString(Map.of(
                     "error", safeReason(exception),
+                    "recipientFailures", recipientFailures,
                     "activationFailures", activation.failures(), "activated", activated)));
             throw exception;
         }
@@ -273,9 +280,11 @@ public class DccRegistrationCertificateReminderDailyJob implements JobHandler {
 
     private record ActivationFailure(Long certificateId, Long pendingVersionId, String reason) { }
     private record ActivationOutcome(int activated, List<ActivationFailure> failures) { }
+    private record RecipientFailure(Long occurrenceId, Long companyId, String thresholdLevel, String reason) { }
 
     private int createDeliveries(Long tenantId, Long runId,
-                                 DccRegistrationCertificateReminderConfig config) {
+                                 DccRegistrationCertificateReminderConfig config,
+                                 List<RecipientFailure> failures) {
         List<OccurrenceRow> occurrences = jdbcTemplate.query("""
                 SELECT id, owner_company_id, threshold_level
                   FROM dcc_registration_certificate_reminder_occurrence
@@ -289,8 +298,19 @@ public class DccRegistrationCertificateReminderDailyJob implements JobHandler {
                 rs.getString("threshold_level")), tenantId, runId);
         int created = 0;
         for (OccurrenceRow occurrence : occurrences) {
-            List<DccRegistrationCertificateRecipient> recipients = configService.getCompanyRecipientUserIds(
-                    config, occurrence.ownerCompanyId(), occurrence.thresholdLevel()).stream()
+            List<Long> userIds;
+            try {
+                userIds = configService.getCompanyRecipientUserIds(
+                        config, occurrence.ownerCompanyId(), occurrence.thresholdLevel());
+            } catch (ServiceException exception) {
+                if (!Objects.equals(exception.getCode(), REGISTRATION_CERTIFICATE_REMINDER_RECIPIENT_REQUIRED.getCode())) {
+                    throw exception;
+                }
+                failures.add(new RecipientFailure(occurrence.id(), occurrence.ownerCompanyId(),
+                        occurrence.thresholdLevel(), safeReason(exception)));
+                continue;
+            }
+            List<DccRegistrationCertificateRecipient> recipients = userIds.stream()
                     .map(userId -> new DccRegistrationCertificateRecipient(userId, occurrence.ownerCompanyId()))
                     .toList();
             if (recipients.isEmpty()) {

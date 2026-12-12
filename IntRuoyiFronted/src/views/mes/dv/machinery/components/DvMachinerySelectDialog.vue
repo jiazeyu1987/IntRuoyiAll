@@ -2,7 +2,7 @@
   MES 设备弹窗选择器（支持单选/多选）
 -->
 <template>
-  <Dialog title="设备选择" v-model="dialogVisible" width="80%">
+  <Dialog title="设备选择" v-model="dialogVisible" width="80%" scroll max-height="calc(100vh - 240px)" top="5vh">
     <el-row :gutter="20">
       <!-- 左侧分类树 -->
       <el-col :span="4" :xs="24">

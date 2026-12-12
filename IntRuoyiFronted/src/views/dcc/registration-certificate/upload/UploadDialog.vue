@@ -143,7 +143,7 @@ const submit=async()=>{
   if(!companyId.value||!productName.value.trim())throw new Error('请填写数据所属公司和产品中文名称')
   if(facts.value.certificateType!=='FDA'&&(entrustedProduction.value===undefined||selfProduction.value===undefined||(!entrustedProduction.value&&!selfProduction.value)))throw new Error('请选择生产方式，两项不能同时为否')
   if(entrustedProduction.value&&!entrustedEnterpriseIds.value.length)throw new Error('委托生产为是时必须填写受托企业')
-  if(!files.value.length&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='REGISTRATION_CERTIFICATE'))throw new Error('请上传注册证或FDA批准信函')
+  if(primaryMaterialError.value)throw new Error(primaryMaterialError.value)
   if(facts.value.certificateType==='FDA'&&!descriptions.value.length&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='FDA_PRODUCT_DESCRIPTION'))throw new Error('FDA必须上传批准后的产品描述材料')
   const payload=new FormData();if(props.handlingTaskId)payload.append('handlingTaskId',String(props.handlingTaskId));if(props.requestId){payload.append('sourceRequestId',String(props.requestId));retainedFiles.value.filter(f=>f.retained).forEach(f=>payload.append('retainedFileIds',String(f.id)))}payload.append('companyId',String(companyId.value));payload.append('productName',productName.value.trim());if(projectCodeIds.value.length)payload.append('projectCodeId',String(projectCodeIds.value[0]))
   facts.value.projectCodeIds=[...projectCodeIds.value];delete facts.value.projectProduct;delete facts.value.projectProducts;delete facts.value.projectCode
@@ -159,6 +159,7 @@ const submit=async()=>{
 watch(()=>facts.value.certificateType,(type,previous)=>{
  if(!previous||type===previous||props.requestId||hydrating.value)return
  materialValidationAttempted.value=false
+ error.value=''
  const old=facts.value
  facts.value={certificateType:type,ownProduct:old.ownProduct,classification:old.classification,certificateHolder:old.certificateHolder,registrationLink:old.registrationLink,remark:old.remark,...(type==='FDA'?{}:{certificateStatus:'VALID'}),...(type==='CE'?{ceCertificates:[]}:{})}
  projectCodeIds.value=[];productName.value=''

@@ -23,6 +23,7 @@ class MesHandoffApprovalCenterPrefixTest {
     private MesActiveOrderHandoffTaskMapper tasks;
     private MesActiveOrderHandoffApprovalProjection projection;
     private cn.iocoder.yudao.module.system.api.permission.PermissionApi permissions;
+    private cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper workOrders;
 
     @BeforeEach
     void setup() {
@@ -33,6 +34,16 @@ class MesHandoffApprovalCenterPrefixTest {
         permissions = mock(cn.iocoder.yudao.module.system.api.permission.PermissionApi.class);
         when(permissions.hasAnyPermissions(anyLong(), any(String[].class))).thenReturn(true);
         ReflectionTestUtils.setField(projection, "permissions", permissions);
+        workOrders = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper.class);
+        var order = new cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO()
+                .setId(8L).setCode("881MO105850").setBatchCode("20270105");
+        order.setTenantId(1L);
+        when(workOrders.selectById(8L)).thenReturn(order);
+        ReflectionTestUtils.setField(projection, "workOrders", workOrders);
+        var users = mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class);
+        when(users.getUser(12L)).thenReturn(new cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO()
+                .setId(12L).setTenantId(1L).setNickname("朱月浪"));
+        ReflectionTestUtils.setField(projection, "users", users);
         ReflectionTestUtils.setField(projection, "outcomeReader", new MesEdhrApprovalOutcomeReader(
                 mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper.class),
                 mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrReleaseTransactionMapper.class),
@@ -108,6 +119,9 @@ class MesHandoffApprovalCenterPrefixTest {
         var summary = projection.prefix(ApprovalTaskQueryContext.of(12L,ApprovalTaskViewType.DONE,ApprovalModuleCode.EDHR,null,1,20,true),20L)
                 .getList().get(0);
         assertEquals(12L,summary.getAssigneeUserId());
+        assertEquals("朱月浪",summary.getAssigneeUserName());
+        assertEquals("881MO105850",summary.getBusinessCode());
+        assertTrue(summary.getBusinessTitle().contains("工单 881MO105850 / 批次 20270105"));
         assertEquals(task.getCompletedAt(),summary.getTaskCompletedAt());
         assertEquals("COMPLETED", summary.getTaskOutcome());
         assertEquals("UNKNOWN", summary.getDecisionState());

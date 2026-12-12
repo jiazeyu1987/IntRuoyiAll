@@ -17,9 +17,9 @@
       <SupportingDocumentPanel v-if="detail && facts.certificateType === 'CE'" :certificate-id="detail.certificateId" :version-id="detail.versionId" certificate-type="CE" />
       <form v-if="detail" novalidate @submit.prevent="submit">
         <section class="certificate-section">
-          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2></div><span class="certificate-ownership-badge">{{ facts.ownProduct ? '关联系统产品模式' : '手动录入产品模式' }}</span></div>
+          <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>产品与归属</h2></div><span class="certificate-ownership-badge">{{ facts.ownProduct == null ? '待补全产品归属' : facts.ownProduct ? '瑛泰产品' : '其他产品' }}</span></div>
           <div class="certificate-field-grid columns-3">
-            <div class="field-wrap"><label>产品归属</label><select class="form-control" disabled :value="facts.ownProduct"><option :value="true">瑛泰产品（关联系统产品）</option><option :value="false">其他（不关联系统产品）</option></select></div>
+            <div class="field-wrap"><label for="change-ownership">产品归属</label><select id="change-ownership" class="form-control" v-model="facts.ownProduct" :disabled="!ownershipMissing || saving"><option v-if="ownershipMissing" :value="null" disabled>请选择产品归属</option><option :value="true">瑛泰产品</option><option :value="false">其他</option></select><small v-if="ownershipMissing">原记录缺少产品归属，请按证件实际情况补选；审批通过后生效。</small></div>
             <div class="field-wrap"><label>数据所属公司</label><input class="form-control" :value="detail.ownerCompanyName" readonly/></div>
             <div v-if="facts.ownProduct" class="field-wrap"><label>系统项目代码</label><input class="form-control" :value="detail.projectCode" readonly/></div>
           </div>
@@ -118,6 +118,7 @@ const searchEnterprises=async(keyword='')=>{const results=await getUploadEntrust
 const enterpriseOptionsFromSnapshot=(rows:Array<{enterpriseId:number|string;enterpriseName:string}>)=>{enterprises.value=rows.filter(item=>item.enterpriseId!=null).map(item=>({id:item.enterpriseId,name:item.enterpriseName}))}
 const enterpriseRows=()=>facts.value.certificateType==='CE'?enterpriseNames.value.split(/\r?\n/).map(name=>name.trim()).filter(Boolean).map(enterpriseName=>({enterpriseName})):enterpriseIds.value.map(id=>{const item=enterprises.value.find(e=>String(e.id)===String(id));if(!item)throw new Error('受托企业不在有效企业清单中，请重新选择');return {enterpriseId:Number(id),enterpriseName:item.name}})
 let initialFacts='',initialRelation=''
+const ownershipMissing=computed(()=>detail.value != null && JSON.parse(initialFacts).ownProduct == null)
 let generation=0
 const relation=()=>JSON.stringify([entrusted.value,self.value,enterpriseIds.value,enterpriseNames.value])
 watch(()=>props.modelValue,async show=>{const current=++generation;if(!show)return;submissionKey.clear();detail.value=undefined;materialValidationAttempted.value=false;error.value='';loading.value=true;previewOpen.value=false;previewSource.value=undefined;currentFiles.value=[];files.value=[];attachments.value=[];descriptions.value=[];retainedFiles.value=[];approvalDate.value='';other.value='';try{
