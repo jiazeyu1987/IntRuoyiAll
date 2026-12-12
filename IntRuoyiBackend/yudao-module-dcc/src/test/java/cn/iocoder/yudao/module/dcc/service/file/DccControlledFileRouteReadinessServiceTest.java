@@ -214,6 +214,20 @@ class DccControlledFileRouteReadinessServiceTest extends BaseMockitoUnitTest {
         org.mockito.Mockito.verifyNoInteractions(permissionApi);
     }
 
+    @Test void nativeTaskParticipantsNeedValidAccountsAndSignaturesButNoMenuRole() {
+        when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(user(101L,"无角色审批人",Set.of())));
+        when(signatureAuthorizationService.getAuthorizationMap(List.of(101L))).thenReturn(Map.of(101L,true));
+        when(signatureImageService.requireActiveSnapshot(101L)).thenReturn(validImage());
+        service.requireReadyTaskParticipants("MATRIX_APPROVAL",List.of(101L));
+        for(var invalid:List.of(user(101L,"停用",Set.of()).setStatus(1),user(101L,"其他租户",Set.of()).setTenantId(2L))) {
+            when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of(invalid));
+            assertThrows(ServiceException.class,()->service.requireReadyTaskParticipants("MATRIX_APPROVAL",List.of(101L)));
+        }
+        when(adminUserApi.getUserList(List.of(101L))).thenReturn(List.of());
+        assertThrows(ServiceException.class,()->service.requireReadyTaskParticipants("MATRIX_APPROVAL",List.of(101L)));
+        org.mockito.Mockito.verifyNoInteractions(permissionApi);
+    }
+
     private AdminUserRespDTO user(Long id, String nickname, Set<Long> postIds) {
         return new AdminUserRespDTO().setId(id).setTenantId(1L).setStatus(0).setNickname(nickname).setPostIds(postIds);
     }

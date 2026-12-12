@@ -302,9 +302,6 @@ public class DccSignatureVerificationServiceImpl implements DccSignatureVerifica
         // 岗位仅保留签名时的真实配置，不作为组织关系和矩阵审批资格的前提。
         String postNames = resolvePostNames(user);
         String roleNames = resolveRoleNames(user.getId());
-        if (StrUtil.isBlank(roleNames)) {
-            throw exception(CONTROLLED_FILE_SIGNATURE_PERSIST_FAILED);
-        }
         return new SignatureActorSnapshot(
                 user.getUsername(),
                 user.getNickname(),

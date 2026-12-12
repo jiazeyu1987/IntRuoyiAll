@@ -1,6 +1,5 @@
 import { defineStore } from 'pinia'
 import { getApprovalTodoCount } from '@/api/approval-center'
-import { checkPermi } from '@/utils/permission'
 import { store } from '../index'
 import { effectScope, watch } from 'vue'
 import { useApprovalCenterInvalidationStore } from './approvalCenterInvalidation'
@@ -12,7 +11,6 @@ let badgeLoader: ReturnType<typeof createApprovalBadgeLoader> | undefined
 let badgeScopeInitialized = false
 
 export const hasApprovalTodoBadgeRoute = (routes: AppRouteRecordRaw[] = []): boolean =>
-  checkPermi(['bpm:task:query']) &&
   routes.some((route) => Boolean(route.meta?.approvalTodoBadge) || hasApprovalTodoBadgeRoute(route.children || []))
 
 const normalizeTodoTotal = (total: unknown) => {

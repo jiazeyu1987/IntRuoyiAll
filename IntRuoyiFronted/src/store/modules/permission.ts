@@ -173,6 +173,9 @@ const APPROVAL_CENTER_ROUTE_NAME = 'ApprovalCenter'
 const APPROVAL_CENTER_WORKFLOW_MANAGEMENT_ROUTE_NAME = 'ApprovalCenterWorkflowManagement'
 const APPROVAL_CENTER_BPM_MODEL_ROUTE_NAME = 'ApprovalCenterBpmModel'
 const APPROVAL_CENTER_CC_ROUTE_NAME = 'ApprovalCenterCc'
+const PERSONAL_APPROVAL_ROUTE_NAMES = new Set([
+  'ApprovalCenterTodo', 'ApprovalCenterDone', 'ApprovalCenterMyInitiated', 'ApprovalCenterCc'
+])
 const APPROVAL_CENTER_OA_EXAMPLE_ROUTE_NAME = 'ApprovalCenterOaExample'
 const APPROVAL_CENTER_WORKFLOW_MANAGEMENT_ROUTE_PATH = 'manager'
 const APPROVAL_CENTER_BPM_MODEL_ROUTE_PATH = 'model'
@@ -564,7 +567,7 @@ const mergeAuthorizedApprovalCenterChildren = (
 ): AppRouteRecordRaw[] => {
   return staticChildren.reduce<AppRouteRecordRaw[]>((authorizedChildren, staticChild) => {
     const dynamicChild = findMatchingDynamicRoute(staticChild, dynamicChildren)
-    if (!dynamicChild && !staticChild.meta?.hidden) {
+    if (!dynamicChild && !staticChild.meta?.hidden && !PERSONAL_APPROVAL_ROUTE_NAMES.has(getRouteName(staticChild))) {
       return authorizedChildren
     }
 
@@ -720,6 +723,7 @@ const mergeStaticRoutesWithDynamicRoutes = (
 ) => {
   const mergedStaticRoutes = cloneDeep(staticRoutes)
   const staticRouteNamesToRemove: string[] = []
+  const mergedRoutesToReplace: AppRouteRecordRaw[] = []
   // A published module menu owns its config leaf. Do not leave a second static
   // shell with the same named leaf, or merge a dynamic leaf into its own parent.
   const configNames = new Set(['MesEdhrGlobalConfig', 'ErpTableAutoSyncConfig', 'DccRegistrationCertificateConfig', 'InfraBasicConfig'])
@@ -733,10 +737,14 @@ const mergeStaticRoutesWithDynamicRoutes = (
   collectConfigNames(dynamicRoutes)
   for (let index = mergedStaticRoutes.length - 1; index >= 0; index--) {
     const route = mergedStaticRoutes[index]
-    // 未授权审批中心时，同时移除预设导航和已注册路由，不能保留完整管理菜单。
+    // 本人任务随登录开放；无管理菜单授权时替换完整静态外壳，只保留本人列表。
     if (isApprovalCenterShellRoute(route) && !dynamicRoutes.some(isApprovalCenterShellRoute)) {
-      staticRouteNamesToRemove.push(getRouteName(route))
-      mergedStaticRoutes.splice(index, 1)
+      const personalRoute = {
+        ...route,
+        children: (route.children || []).filter(child => PERSONAL_APPROVAL_ROUTE_NAMES.has(getRouteName(child)))
+      }
+      mergedStaticRoutes[index] = personalRoute
+      mergedRoutesToReplace.push(personalRoute)
       continue
     }
     if (route.children?.some(child => publishedConfigNames.has(String(child.name))) &&
@@ -748,7 +756,6 @@ const mergeStaticRoutesWithDynamicRoutes = (
   const controlledStaticRoutes = cloneDeep(permissionControlledRoutes)
   const authorizedStaticRoutes: AppRouteRecordRaw[] = []
   const dynamicRoutesToAdd: AppRouteRecordRaw[] = []
-  const mergedRoutesToReplace: AppRouteRecordRaw[] = []
 
   for (const dynamicRoute of dynamicRoutes) {
     const normalizedDynamicPath = normalizeTopLevelRoutePath(String(dynamicRoute.path || ''))

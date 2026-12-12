@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS "system_tenant_notify_message" (
     "user_type" varchar NOT NULL,
     "business_key" varchar(255) DEFAULT NULL,
     "template_id" bigint NOT NULL,
+    "source_template_id" bigint,
     "template_code" varchar NOT NULL,
     "template_nickname" varchar NOT NULL,
     "template_content" varchar NOT NULL,

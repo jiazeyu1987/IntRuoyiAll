@@ -216,8 +216,7 @@ public class DccOfflineTrainingRecordService {
         Long tenant = TenantContextHolder.getRequiredTenantId();
         AdminUserRespDTO account = users.getUser(actor);
         return account != null && Objects.equals(account.getId(), actor) && Objects.equals(account.getTenantId(), tenant)
-                && Objects.equals(account.getStatus(), 0)
-                && permissions.hasAnyPermissions(actor, "dcc:controlled-file:query");
+                && Objects.equals(account.getStatus(), 0);
     }
 
     private boolean isEligibleActor(Long actor, DccControlledFileDO file) {

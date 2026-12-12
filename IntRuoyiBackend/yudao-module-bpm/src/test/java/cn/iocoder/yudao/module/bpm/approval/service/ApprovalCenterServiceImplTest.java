@@ -270,6 +270,7 @@ class ApprovalCenterServiceImplTest {
     @Test
     void getTaskPageMarksGlobalViewWhenLoginUserHasApprovalAdminRole() {
         when(permissionApi.hasAnyRoles(100L, RoleCodeEnum.APPROVAL_ADMIN.getCode())).thenReturn(true);
+        when(permissionApi.hasAnyPermissions(100L, "bpm:task:query")).thenReturn(true);
         ApprovalTaskProvider provider = provider(ApprovalModuleCode.BPM, Set.of(ApprovalTaskViewType.TODO),
                 List.of(summary("global-row", LocalDateTime.parse("2026-06-23T11:00:00"))), loginUserId -> true);
         ApprovalCenterService service = new ApprovalCenterServiceImpl(
@@ -308,6 +309,28 @@ class ApprovalCenterServiceImplTest {
         assertFalse(capturedContext.get().isGlobalView());
         verify(permissionApi).hasAnyRoles(100L, RoleCodeEnum.APPROVAL_ADMIN.getCode());
         verify(permissionApi, never()).hasAnyRolesOrSuperAdmin(100L, RoleCodeEnum.APPROVAL_ADMIN.getCode());
+    }
+
+    @ParameterizedTest
+    @MethodSource("personalInboxGrants")
+    void personalInboxUsesTheLoginActorWithoutPromotingIncompleteAdminGrants(boolean admin, boolean queryGrant) {
+        when(permissionApi.hasAnyRoles(100L, RoleCodeEnum.APPROVAL_ADMIN.getCode())).thenReturn(admin);
+        if (admin) when(permissionApi.hasAnyPermissions(100L,"bpm:task:query")).thenReturn(queryGrant);
+        var provider=pagedProvider(ApprovalModuleCode.DCC,
+                rows(ApprovalModuleCode.DCC,"own-task",1,LocalDateTime.now()),context->{
+                    assertEquals(100L,context.getLoginUserId());
+                    assertFalse(context.isGlobalView(),"Personal entry must not grant cross-user visibility");
+                });
+        var service=new ApprovalCenterServiceImpl(new ApprovalTaskProviderRegistry(List.of(provider)),
+                permissionApi,adminUserApi,signatureRecordService);
+        assertEquals(1L,service.getTaskPage(100L,new ApprovalTaskQuery().setViewType(ApprovalTaskViewType.TODO)
+                .setModuleCode(ApprovalModuleCode.DCC).setPageNo(1).setPageSize(10)).getTotal());
+        assertEquals(1L,service.getTodoCount(100L));
+        verifyNoInteractions(signatureRecordService);
+    }
+
+    static Stream<Arguments> personalInboxGrants() {
+        return Stream.of(Arguments.of(false,false),Arguments.of(false,true),Arguments.of(true,false));
     }
 
     @ParameterizedTest
@@ -387,6 +410,7 @@ class ApprovalCenterServiceImplTest {
     @Test
     void reviewTaskPersistsSignatureRecordBeforeDispatchingToVisibleProviderWithGlobalFlag() {
         when(permissionApi.hasAnyRoles(100L, RoleCodeEnum.APPROVAL_ADMIN.getCode())).thenReturn(true);
+        when(permissionApi.hasAnyPermissions(100L, "bpm:task:query")).thenReturn(true);
         AtomicReference<ApprovalTaskReviewContext> captured = new AtomicReference<>();
         List<String> events = new ArrayList<>();
         doAnswer(invocation -> {
@@ -818,6 +842,7 @@ class ApprovalCenterServiceImplTest {
     @Test
     void todoCountPreservesAdminScopeAndExactTotalsBeyondWindow() {
         when(permissionApi.hasAnyRoles(100L, RoleCodeEnum.APPROVAL_ADMIN.getCode())).thenReturn(true);
+        when(permissionApi.hasAnyPermissions(100L, "bpm:task:query")).thenReturn(true);
         var first = pagedProvider(ApprovalModuleCode.EDHR,
                 rows(ApprovalModuleCode.EDHR, "todo", 317, LocalDateTime.now()), context -> assertTrue(context.isGlobalView()));
         var second = inconsistentTotalProvider(ApprovalModuleCode.DCC, 81L);

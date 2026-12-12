@@ -3768,7 +3768,7 @@ const isDocControlReviewPage = computed(() => isApprovalUploadHandlingPage.value
   && !isExternalReviewProcess.value && approvalTodoTask.value?.taskDefinitionKey === 'DOC_CONTROL_REVIEW')
 const docControlReviewBlockedReason = computed(() => {
   if (approvalLoading.value) return '正在读取当前文控审核任务，请稍候。'
-  if (!checkPermi(['dcc:controlled-file:review'])) return '当前账号缺少文控审核权限。'
+  if (isExternalReviewProcess.value && !checkPermi(['dcc:controlled-file:review'])) return '当前账号缺少文控审核权限。'
   if (!isWorkingBrowserDetailCurrent.value) return '文件或账号上下文已变化，请刷新页面后审核。'
   if (approvalProgressError.value || applicationRoundSelection.value.blockedReason)
     return approvalProgressError.value || applicationRoundSelection.value.blockedReason
@@ -3783,7 +3783,7 @@ const docControlReviewBlockedReason = computed(() => {
 const matrixApprovalStage = computed(() => displayStageProgressList.value.find(stage => stage.stageCode === 'MATRIX_APPROVAL'))
 const matrixApprovalBlockedReason = computed(() => {
   if (approvalLoading.value) return '正在读取当前批准任务，请稍候。'
-  if (!checkPermi(['dcc:controlled-file:approve'])) return '当前账号缺少批准权限。'
+  if (isExternalReviewProcess.value && !checkPermi(['dcc:controlled-file:approve'])) return '当前账号缺少批准权限。'
   if (!isWorkingBrowserDetailCurrent.value) return '文件或账号上下文已变化，请刷新页面后批准。'
   if (approvalProgressError.value || applicationRoundSelection.value.blockedReason)
     return approvalProgressError.value || applicationRoundSelection.value.blockedReason
@@ -3797,7 +3797,7 @@ const matrixApprovalBlockedReason = computed(() => {
 })
 const signoffReviewBlockedReason = computed(() => {
   if (approvalLoading.value) return '正在读取当前会签任务，请稍候。'
-  if (!checkPermi(['dcc:controlled-file:review'])) return '当前账号缺少会签权限。'
+  if (isExternalReviewProcess.value && !checkPermi(['dcc:controlled-file:review'])) return '当前账号缺少会签权限。'
   if (!isWorkingBrowserDetailCurrent.value) return '文件或账号上下文已变化，请刷新页面后会签。'
   if (approvalProgressError.value || applicationRoundSelection.value.blockedReason)
     return approvalProgressError.value || applicationRoundSelection.value.blockedReason
@@ -3805,7 +3805,7 @@ const signoffReviewBlockedReason = computed(() => {
 })
 const supervisorReviewBlockedReason = computed(() => {
   if (approvalLoading.value) return '正在读取当前审核任务，请稍候。'
-  if (!checkPermi(['dcc:controlled-file:review'])) return '当前账号缺少审核权限，请联系管理员配置主管审核权限。'
+  if (isExternalReviewProcess.value && !checkPermi(['dcc:controlled-file:review'])) return '当前账号缺少审核权限，请联系管理员配置主管审核权限。'
   if (!isWorkingBrowserDetailCurrent.value) return '文件或账号上下文已变化，请刷新页面后审核。'
   if (approvalProgressError.value || applicationRoundSelection.value.blockedReason)
     return `${approvalProgressError.value || applicationRoundSelection.value.blockedReason}；请刷新核对本次申请。`
@@ -3875,7 +3875,7 @@ const currentApprovalApplicationType = computed(() => {
 })
 const canShowSignoffAssignment = computed(() => {
   if (viewerMode.value || isBrowserTraceabilityPage.value || !fileDetail.value || !isSignoffTask.value
-    || !checkPermi(['dcc:controlled-file:review']) || !currentApprovalApplicationType.value) return false
+    || (isExternalReviewProcess.value && !checkPermi(['dcc:controlled-file:review'])) || !currentApprovalApplicationType.value) return false
   const task = approvalTodoTask.value
   const assignee = task?.assigneeUser?.id ?? task?.assigneeUserId ?? task?.assignee
   if (!task?.id || task.taskDefinitionKey !== 'MATRIX_REVIEW' || task.processInstanceId !== approvalProcessInstanceId.value
@@ -5433,7 +5433,7 @@ const loadApprovalDetail = async (sequence = detailLoadSequence, requestedId = c
     syncStageProgress()
     return
   }
-  const canLoadApprovalDetail = checkPermi(['bpm:process-instance:query'])
+  const canLoadApprovalDetail = Boolean(taskId) || checkPermi(['bpm:process-instance:query'])
   approvalLoading.value = true
   try {
     if (trainingProgressRead) {

@@ -1219,7 +1219,8 @@ export interface ControlledFileObsoleteReqVO {
 }
 
 export interface ControlledFileObsoleteApplicationVO extends Omit<FormInstanceVO, 'id'> {
-  applicationEntryMode: 'DRAFT' | 'REWORK_SOURCE'
+  applicationEntryMode: 'NEW' | 'DRAFT' | 'REWORK_SOURCE'
+  defaultSignoffDepartmentIds?: string[]
   id: string
   controlledFileId: string
   dccProjectCodeId: string

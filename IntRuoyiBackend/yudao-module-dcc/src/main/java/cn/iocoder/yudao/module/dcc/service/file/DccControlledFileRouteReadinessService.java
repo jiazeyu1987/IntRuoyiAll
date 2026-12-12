@@ -94,7 +94,9 @@ public class DccControlledFileRouteReadinessService {
 
     private RouteReadinessEvaluation evaluateResolvedRoute(
             DccControlledFileApprovalRouteAssigneeResolver.ResolvedRoute resolvedRoute) {
-        return evaluateResolvedRoute(resolvedRoute, true);
+        // Formal matrix participants receive authority from the frozen route and their exact task.
+        return evaluateResolvedRoute(resolvedRoute, resolvedRoute.sourceApprovalMatrix() == null
+                && resolvedRoute.applicationCustomSource() == null);
     }
 
     private RouteReadinessEvaluation evaluateResolvedRoute(
@@ -173,8 +175,17 @@ public class DccControlledFileRouteReadinessService {
     }
 
     public void requireReadyObsoleteParticipants(String stageCode, List<Long> userIds) {
-        if (!List.of("SUPERVISOR_REVIEW", "MATRIX_REVIEW", "MATRIX_APPROVAL").contains(stageCode)
-                || userIds == null || userIds.isEmpty() || userIds.stream().anyMatch(id -> id == null || id <= 0)) {
+        if (!List.of("SUPERVISOR_REVIEW", "MATRIX_REVIEW", "MATRIX_APPROVAL").contains(stageCode)) {
+            throw exception(CONTROLLED_FILE_ROUTE_NOT_CONFIGURED);
+        }
+        requireReadyTaskParticipants(stageCode, userIds);
+    }
+
+    /** Call only after the caller validates the frozen route or exact task/department assignment. */
+    public void requireReadyTaskParticipants(String stageCode, List<Long> userIds) {
+        requiredPermission(stageCode); // Validate the stage without requiring a global menu permission.
+        if (userIds == null || userIds.isEmpty() || userIds.stream().anyMatch(id -> id == null || id <= 0)
+                || new LinkedHashSet<>(userIds).size() != userIds.size()) {
             throw exception(CONTROLLED_FILE_ROUTE_NOT_CONFIGURED);
         }
         var node = new DccControlledFileApprovalRouteAssigneeResolver.ResolvedRouteNode(

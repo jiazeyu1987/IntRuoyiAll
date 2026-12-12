@@ -27,6 +27,7 @@ public class DccBuiltinWorkflowService {
         String resource=switch(key) {
             case DccControlledFileProcessDefinitionKeys.UPLOAD -> "upload";
             case DccControlledFileProcessDefinitionKeys.REVISION -> "revision";
+            case DccControlledFileProcessDefinitionKeys.OBSOLETE -> "obsolete";
             default -> throw new IllegalArgumentException("不支持的固定文控流程："+key);
         };
         Long tenant=TenantContextHolder.getRequiredTenantId();
@@ -43,7 +44,7 @@ public class DccBuiltinWorkflowService {
         catch(IOException failure) { throw new IllegalStateException("系统内置文控流程资源缺失",failure); }
         var model=(org.flowable.engine.impl.persistence.entity.ModelEntity)repositoryService.newModel();
         model.setId("DCC_SYSTEM_FIXED:"+key);
-        model.setKey(key);model.setName("upload".equals(resource)?"DCC受控文件上传审批":"DCC受控文件升版审批");model.setCategory(CATEGORY);
+        model.setKey(key);model.setName(switch(resource){case "upload"->"DCC受控文件上传审批";case "revision"->"DCC受控文件升版审批";default->"DCC受控文件作废审批";});model.setCategory(CATEGORY);
         var metadata=new BpmModelMetaInfoVO();metadata.setType(10);metadata.setFormType(20);metadata.setVisible(false);
         metadata.setFormCustomCreatePath("/dcc/controlled-file/upload");metadata.setFormCustomViewPath("/dcc/controlled-file/detail");
         metadata.setAllowCancelRunningProcess(true);metadata.setAllowWithdrawTask(false);metadata.setSort(0L);
@@ -55,10 +56,15 @@ public class DccBuiltinWorkflowService {
         if(definition==null || definition.isSuspended() || !Objects.equals(key,definition.getKey())
                 || !Objects.equals(TenantContextHolder.getRequiredTenantId().toString(),definition.getTenantId()))
             throw new IllegalStateException("系统固定文控流程身份或状态无效");
-        var graph=DccWorkflowDefinitionCatalog.require(DccApplicationExecutionContractService.PUBLIC_V2,key,
+        var expectedContract=DccControlledFileProcessDefinitionKeys.OBSOLETE.equals(key)
+                ? DccApplicationExecutionContractService.PUBLIC : DccApplicationExecutionContractService.PUBLIC_V2;
+        var graph=DccWorkflowDefinitionCatalog.require(expectedContract,key,
                 DccLifecycleEffectiveContractResolver.definitionDigest(definitions.getProcessDefinitionBpmnModel(definition.getId())));
         var metadata=definitions.getProcessDefinitionInfo(definition.getId());
-        if(graph.flowRule()!=DccWorkflowDefinitionCatalog.FlowRule.PUBLIC_V6_DELAYED_EFFECTIVE_CONFIRM
+        var expectedRule=DccControlledFileProcessDefinitionKeys.OBSOLETE.equals(key)
+                ? DccWorkflowDefinitionCatalog.FlowRule.PUBLIC_V5_OBSOLETE_APPROVAL_END
+                : DccWorkflowDefinitionCatalog.FlowRule.PUBLIC_V6_DELAYED_EFFECTIVE_CONFIRM;
+        if(graph.flowRule()!=expectedRule
                 || metadata==null || metadata.getAutoApprovalType()!=null || !Boolean.FALSE.equals(metadata.getVisible()))
             throw new IllegalStateException("系统固定文控流程配置无效");
         return definition;

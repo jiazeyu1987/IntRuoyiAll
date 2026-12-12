@@ -65,6 +65,34 @@ class DccLifecycleHandoverServiceTest {
    verify(files,never()).updateById(any(DccControlledFileDO.class));
   } finally {cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();}
  }
+ @Test void nativeSupervisorAndApprovalHandoverUsesTaskQualificationWhileLegacyKeepsMenuQualification() {
+  try {
+   for(var key:java.util.List.of(DccControlledFileProcessDefinitionKeys.UPLOAD,DccControlledFileProcessDefinitionKeys.REVISION))
+    for(var stage:java.util.List.of("SUPERVISOR_REVIEW","MATRIX_APPROVAL")) {
+     var service=fixture(false);
+     var files=(cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMapper)org.springframework.test.util.ReflectionTestUtils.getField(service,"files");
+     var file=files.selectByIdAndTenantForUpdate(1L,10L);file.setProcessDefinitionKey(key);file.setStatus("PENDING_"+stage);
+     var tasks=(org.flowable.engine.TaskService)org.springframework.test.util.ReflectionTestUtils.getField(service,"taskService");
+     var task=tasks.createTaskQuery().singleResult();when(task.getTaskDefinitionKey()).thenReturn(stage);
+     var routes=(cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper)org.springframework.test.util.ReflectionTestUtils.getField(service,"routes");
+     var route=routes.selectListByControlledFileId(10L).get(0);route.setStageCode(stage);
+     var readiness=(DccControlledFileRouteReadinessService)org.springframework.test.util.ReflectionTestUtils.getField(service,"readiness");
+     doThrow(new IllegalStateException("recipient has no menu role")).when(readiness).requireReadyParticipants(anyString(),anyList());
+     service.handover(88L,request());
+     verify(readiness).requireReadyTaskParticipants(stage,java.util.List.of(7L));
+     verify(readiness,never()).requireReadyParticipants(anyString(),anyList());
+     verify(tasks).setAssignee("task","7");verify(tasks,never()).complete(anyString());
+     var wrong=request();wrong.setPreviousAssigneeUserId(4L);
+     assertThrows(IllegalStateException.class,()->service.handover(88L,wrong));
+    }
+   var legacy=fixture(false);
+   var readiness=(DccControlledFileRouteReadinessService)org.springframework.test.util.ReflectionTestUtils.getField(legacy,"readiness");
+   doThrow(new IllegalStateException("recipient has no menu role")).when(readiness).requireReadyParticipants(anyString(),anyList());
+   assertThrows(IllegalStateException.class,()->legacy.handover(88L,request()));
+   verify(readiness).requireReadyParticipants("MATRIX_REVIEW",java.util.List.of(7L));
+   verify(readiness,never()).requireReadyTaskParticipants(anyString(),anyList());
+  } finally {cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();}
+ }
  @Test void duplicateUserRecipientIsRejectedBeforeAdministratorSigns() {
   try {
    var service=fixture(true);

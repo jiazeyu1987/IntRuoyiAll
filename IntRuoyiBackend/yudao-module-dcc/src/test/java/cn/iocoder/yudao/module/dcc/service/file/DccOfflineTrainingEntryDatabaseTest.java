@@ -125,6 +125,8 @@ class DccOfflineTrainingEntryDatabaseTest extends DccWorkflowAttributesIntegrati
         when(permissions.hasAnyPermissions(99L,"dcc:controlled-file:query")).thenReturn(true);
         when(permissions.hasAnyPermissions(88L,"dcc:controlled-file:query")).thenReturn(true);
         when(category.hasCategoryPermission(eq(2L),eq(99L),any())).thenReturn(true);
+        when(category.hasWorkflowTrainingPermission(2L,99L)).thenAnswer(invocation ->
+                category.hasCategoryPermission(2L,99L,cn.iocoder.yudao.module.dcc.enums.DccFileCategoryPermissionActionEnum.TRAINING_RECORD));
         when(scope.isWithinAssignedFileScope(99L,20L)).thenReturn(true);
         wire(training,"files",files,"masters",masters,"projects",projects,
                 "projectAssignments",mock(DccProjectCodeAssignmentMapper.class),"fileScope",scope,"categories",category,
@@ -265,6 +267,11 @@ class DccOfflineTrainingEntryDatabaseTest extends DccWorkflowAttributesIntegrati
 
     @Test
     void officialStationMessageReplayIsExactAndDoesNotAlterSignedPeople() {
+        when(permissions.hasAnyPermissions(99L,"dcc:controlled-file:query")).thenReturn(false);
+        when(permissions.hasAnyPermissions(88L,"dcc:controlled-file:query")).thenReturn(false);
+        assertTrue(training.canUpload(99L,files.selectById(20L)));
+        assertTrue(training.canOrganizeTraining(88L,files.selectById(20L)));
+        assertTrue(training.canReadTrainingBody(88L,files.selectById(20L)));
         new TransactionTemplate(manager).executeWithoutResult(s->training.notifyWaiting(files.selectById(20L)));
         var message=jdbc.queryForMap("SELECT user_id,template_params,business_key FROM system_tenant_notify_message WHERE tenant_id=1 AND user_id=99");
         assertEquals(99L,((Number)message.get("user_id")).longValue());
@@ -276,6 +283,28 @@ class DccOfflineTrainingEntryDatabaseTest extends DccWorkflowAttributesIntegrati
         assertEquals(99L,files.selectById(20L).getRequesterId());
         assertEquals(88L,files.selectById(20L).getFileOwnerUserId());
         assertEquals(860L,files.selectById(20L).getFileOwnerSignatureId());
+        verify(permissions,never()).hasAnyPermissions(anyLong(),eq("dcc:controlled-file:query"));
+    }
+
+    @Test
+    void trainingDutyStillRequiresAnEnabledSameTenantConfirmedOwnerInTheLiveRound() {
+        var file=files.selectById(20L);
+        assertTrue(training.canOrganizeTraining(88L,file));
+        assertFalse(training.canOrganizeTraining(99L,file));
+        file.setFileOwnerProcessInstanceId("another-round");
+        assertFalse(training.canOrganizeTraining(88L,file));
+        file.setFileOwnerProcessInstanceId(processId);
+        file.setFileOwnerSignatureId(null);
+        assertFalse(training.canOrganizeTraining(88L,file));
+        file.setFileOwnerSignatureId(860L);
+        when(users.getUser(88L)).thenReturn(new AdminUserRespDTO().setId(88L).setTenantId(1L).setStatus(1));
+        assertFalse(training.canOrganizeTraining(88L,file));
+        when(users.getUser(88L)).thenReturn(new AdminUserRespDTO().setId(88L).setTenantId(2L).setStatus(0));
+        assertFalse(training.canOrganizeTraining(88L,file));
+        when(users.getUser(88L)).thenReturn(new AdminUserRespDTO().setId(88L).setTenantId(1L).setStatus(0));
+        engine.getRuntimeService().trigger(engine.getRuntimeService().createExecutionQuery()
+                .processInstanceId(processId).activityId("TRAINING").singleResult().getId());
+        assertThrows(IllegalStateException.class,()->training.canOrganizeTraining(88L,file));
     }
     @Test void trainingRecipientReadinessIsReadOnlyAndUsesTheSameCategoryAndFileScopeRules() {
         var file=files.selectById(20L);

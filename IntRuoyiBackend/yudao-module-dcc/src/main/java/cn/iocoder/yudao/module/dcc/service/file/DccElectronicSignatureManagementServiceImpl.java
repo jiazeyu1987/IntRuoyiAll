@@ -1131,7 +1131,6 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
                 signature.getVersionNo(), signature.getSourceFileHash(),
                 signature.getControlledCopyHashStatus(), signature.getTaskId(), signature.getActionType(),
                 signature.getMeaningCode(), signature.getActorUsernameSnapshot(), signature.getActorNicknameSnapshot(),
-                signature.getActorRoleNamesSnapshot(),
                 signature.getSignaturePurpose(), signature.getAuthorizationBasis(), signature.getAuthenticationMethod())) {
             return false;
         }

@@ -28,12 +28,12 @@ public class DccWorkflowLifecycleController {
         this.categoryPermissions=categoryPermissions;this.permissions=permissions;
     }
     @GetMapping("/{id}/signoff-assignment-context")
-    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:review')")
+    @PreAuthorize("isAuthenticated()")
     public CommonResult<DccSignoffAssignmentContext> assignmentContext(@PathVariable Long id,@RequestParam String taskId) {
         return success(signoffAssignments.assignmentContext(getLoginUserId(),id,taskId));
     }
     @PostMapping("/{id}/assign-signoff")
-    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:review')")
+    @PreAuthorize("isAuthenticated()")
     public CommonResult<Boolean> assign(@PathVariable Long id,@Valid @RequestBody DccSignoffAssignmentReqVO request) {
         workflow.assignSignoff(getLoginUserId(),id,request);return success(true);
     }

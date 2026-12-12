@@ -14,17 +14,17 @@ const detailPage = readSource('src/views/dcc/controlled-file/detail/index.vue')
 
 assert.match(
   detailPage,
-  /const canLoadApprovalDetail = Boolean\(taskId\) && checkPermi\(\['bpm:process-instance:query'\]\)/,
-  'DCC detail must gate generic BPM approval detail reads behind bpm:process-instance:query'
+  /const canLoadApprovalDetail = Boolean\(taskId\) \|\| checkPermi\(\['bpm:process-instance:query'\]\)/,
+  'DCC detail must allow precise task reads or retain process-query permission for general reads'
 )
 assert.match(
   detailPage,
   /canLoadApprovalDetail\s*\?\s*ProcessInstanceApi\.getApprovalDetail\(\{ processInstanceId, taskId \}\)\s*:\s*Promise\.resolve\(null\)/,
-  'DCC detail must skip the generic approval detail call when the current approver only has task-level permission'
+  'DCC detail must request approval detail only through the task-or-process permission decision'
 )
 assert.match(
   detailPage,
-  /approvalTodoTask\.value = detail\?\.todoTask \|\| findCurrentUserTodoTask\(normalizedTaskList\)/,
+  /approvalTodoTask\.value = findCurrentUserTodoTask\(normalizedTaskList\)/,
   'DCC detail must still resolve the current approver task from the task list'
 )
 assert.match(
@@ -42,5 +42,17 @@ assert.doesNotMatch(
   /catch\s*\([^)]*\)\s*=>\s*(null|undefined|Promise\.resolve)/,
   'DCC detail must not swallow approval-detail errors; it should avoid unauthorized reads by permission gate'
 )
+
+const backend = path.resolve(repoRoot, '..', 'IntRuoyiBackend/yudao-module-bpm/src/main/java/cn/iocoder/yudao/module/bpm/controller/admin/task')
+const taskController = fs.readFileSync(path.join(backend, 'BpmTaskController.java'), 'utf8')
+const processController = fs.readFileSync(path.join(backend, 'BpmProcessInstanceController.java'), 'utf8')
+assert.match(taskController, /@bpmDccTaskReadAccess\.canRead\(authentication\.principal\.id, #processInstanceId, null\)/,
+  'task-list read must use the precise DCC current-task grant')
+assert.match(processController, /@bpmDccTaskReadAccess\.canRead\(authentication\.principal\.id, #reqVO\.processInstanceId, #reqVO\.taskId\)/,
+  'approval-detail read must validate both process and precise task through the DCC grant')
+assert.match(detailPage, /validateApplicationApprovalRead\(processInstanceId, taskId, taskList\)/,
+  'task reads must retain round and task identity validation')
+assert.match(detailPage, /approvalProgressError\.value = resolveReadSideErrorMessage\(cause,/,
+  'approval read failures must remain visible')
 
 console.log('PASS: DCC detail own task approval static contract')

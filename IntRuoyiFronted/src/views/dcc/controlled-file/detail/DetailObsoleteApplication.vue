@@ -207,6 +207,11 @@ watch(() => [props.modelValue, String(props.file.id), props.file.versionNo, Stri
     if (!loaded) throw new Error(session.error || '作废草稿读取失败')
     departments.value = rows
     adoptSaved()
+    if (!session.draft && !session.source && !session.sourceSelectionRequired) {
+      selectedDepartments.value = [...session.defaultSignoffDepartmentIds]
+      if (selectedDepartments.value.some(id => !departments.value.some(department => String(department.id) === id)))
+        throw new Error('审批矩阵默认会签部门不在当前启用部门目录中')
+    }
   } catch (cause) { if (token === generation) error.value = cause instanceof Error ? cause.message : String(cause) }
   finally { if (token === generation) loading.value = false }
 }, { immediate: true, flush: 'sync' })

@@ -863,7 +863,7 @@ public class DccControlledFileController {
 
     @PostMapping("/{id:\\d+}/task-action-readiness")
     @Operation(summary = "Check whether one DCC workflow task action is ready")
-    @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:edit','dcc:controlled-file:submit','dcc:controlled-file:review','dcc:controlled-file:approve')")
+    @PreAuthorize("isAuthenticated()")
     public CommonResult<DccControlledFileTaskReadinessRespVO> getTaskActionReadiness(
             @PathVariable("id") Long id,
             @Valid @RequestBody DccControlledFileTaskReadinessReqVO reqVO) {
@@ -872,7 +872,7 @@ public class DccControlledFileController {
 
     @PostMapping("/{id:\\d+}/approve-task")
     @Operation(summary = "Approve one DCC workflow task with password signature")
-    @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:edit','dcc:controlled-file:submit','dcc:controlled-file:review','dcc:controlled-file:approve')")
+    @PreAuthorize("isAuthenticated()")
     public CommonResult<DccSignatureActionRespVO> approveTask(@PathVariable("id") Long id,
                                                               @Valid @RequestBody DccControlledFileApproveTaskReqVO reqVO) {
         return success(workflowService.approveTask(getLoginUserId(), id, reqVO));
@@ -880,7 +880,7 @@ public class DccControlledFileController {
 
     @PostMapping("/{id:\\d+}/reject-task")
     @Operation(summary = "Reject one DCC workflow task with password signature")
-    @PreAuthorize("@ss.hasAnyPermissions('dcc:controlled-file:review','dcc:controlled-file:approve')")
+    @PreAuthorize("isAuthenticated()")
     public CommonResult<DccSignatureActionRespVO> rejectTask(@PathVariable("id") Long id,
                                                              @Valid @RequestBody DccControlledFileRejectTaskReqVO reqVO) {
         return success(workflowService.rejectTask(getLoginUserId(), id, reqVO));

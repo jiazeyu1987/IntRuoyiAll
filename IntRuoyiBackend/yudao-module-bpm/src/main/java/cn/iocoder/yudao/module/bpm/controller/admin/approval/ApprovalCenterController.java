@@ -42,28 +42,28 @@ public class ApprovalCenterController {
 
     @GetMapping("/modules")
     @Operation(summary = "获取统一审批中心已接入模块")
-    @PreAuthorize("@ss.hasPermission('bpm:task:query')")
+    @PreAuthorize("isAuthenticated()")
     public CommonResult<List<ApprovalProviderDescriptor>> getModules() {
         return success(approvalCenterService.listProviders(getLoginUserId()));
     }
 
     @GetMapping("/tasks/page")
     @Operation(summary = "获取统一审批中心任务分页")
-    @PreAuthorize("@ss.hasPermission('bpm:task:query')")
+    @PreAuthorize("isAuthenticated()")
     public CommonResult<PageResult<ApprovalTaskSummary>> getTaskPage(@Valid ApprovalTaskPageReqVO reqVO) {
         return success(approvalCenterService.getTaskPage(getLoginUserId(), reqVO.toQuery()));
     }
 
     @GetMapping("/tasks/todo-count")
     @Operation(summary = "获取统一审批中心待办数量")
-    @PreAuthorize("@ss.hasPermission('bpm:task:query')")
+    @PreAuthorize("isAuthenticated()")
     public CommonResult<Long> getTodoCount() {
         return success(approvalCenterService.getTodoCount(getLoginUserId()));
     }
 
     @GetMapping("/tasks/timeline")
     @Operation(summary = "获取统一审批中心任务轨迹")
-    @PreAuthorize("@ss.hasPermission('bpm:task:query')")
+    @PreAuthorize("isAuthenticated()")
     public CommonResult<List<ApprovalTaskTimelineEntry>> getTaskTimeline(@Valid ApprovalTaskTimelineReqVO reqVO) {
         return success(approvalCenterService.listTaskTimeline(getLoginUserId(), reqVO.toQuery()));
     }
@@ -79,7 +79,7 @@ public class ApprovalCenterController {
     }
 
     @PostMapping("/tasks/review-preview")
-    @PreAuthorize("@ss.hasPermission('bpm:task:query')")
+    @PreAuthorize("isAuthenticated()")
     public CommonResult<cn.iocoder.yudao.module.bpm.approval.content.ApprovalReviewPreviewService.ApprovalReviewPreview> reviewPreview(
             @Valid @RequestBody ApprovalTaskReviewPreviewReqVO request) {
         return success(reviewPreviewService.preview(getLoginUserId(), request.getModuleCode(),
@@ -88,7 +88,7 @@ public class ApprovalCenterController {
 
     @GetMapping("/tasks/review-receipt")
     @Operation(summary = "只读核验本人原签署请求的正式回执")
-    @PreAuthorize("@ss.hasPermission('bpm:task:query')")
+    @PreAuthorize("isAuthenticated()")
     public CommonResult<cn.iocoder.yudao.module.bpm.approval.content.ApprovalDecisionReceipt> getReviewReceipt(
             @Valid ApprovalReceiptQueryReqVO request) {
         return success(receiptService.findDecisionReceipt(getLoginUserId(), request.getIdempotencyKey(),

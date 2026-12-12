@@ -54,14 +54,16 @@ test('普通用户没有策略授权时不新增策略入口，流程模型保�
 })
 
 for (const otherRoutes of [[], [{ path: '/erp', name: 'Erp', children: [] }]]) {
-  test(`没有审批中心授权时移除预设菜单及路由（其他授权菜单数：${otherRoutes.length}）`, () => {
+  test(`没有审批中心管理授权时仍保留本人入口（其他授权菜单数：${otherRoutes.length}）`, () => {
     const profile = { path: '/user', name: 'User', children: [{ path: 'profile', name: 'Profile' }] }
     const before = structuredClone(staticRoute)
     const result = mergeRoutes([profile, staticRoute], otherRoutes)
-    assert.deepEqual(result.staticRouteNamesToRemove, ['ApprovalCenter'])
-    assert.deepEqual(result.mergedStaticRoutes, [profile])
+    assert.deepEqual(result.staticRouteNamesToRemove, [])
+    assert.equal(result.mergedStaticRoutes[0].name, 'User')
+    assert.deepEqual(result.mergedStaticRoutes[1].children.map(route => route.name), ['ApprovalCenterCc'])
     assert.deepEqual(result.dynamicRoutesToAdd, otherRoutes)
-    assert.equal(result.mergedRoutesToReplace.length, 0)
+    assert.equal(result.mergedRoutesToReplace.length, 1)
+    assert.deepEqual(result.mergedRoutesToReplace[0], result.mergedStaticRoutes[1])
     assert.deepEqual(staticRoute, before)
   })
 }
@@ -76,12 +78,25 @@ test('仅普通审批入口授权时不保留流程管理及其管理页面', ()
   assert.equal(center.children.some((route) => route.name === 'ApprovalCenterWorkflowManagement'), false)
 })
 
-test('完整菜单合并保留明确授予的流程管理权限，撤权后不残留静态菜单', () => {
+test('完整菜单合并保留明确授予的流程管理权限，撤权后仅保留本人入口', () => {
   const granted = mergeRoutes([staticRoute], [dynamic([model, policy])])
   const manager = granted.mergedRoutesToReplace[0].children.find((route) => route.name === 'ApprovalCenterWorkflowManagement')
   assert.equal(manager.meta.hidden, false)
   assert.deepEqual(manager.children.filter((route) => !route.meta?.hidden).map((route) => route.path), ['model', 'business-approval-policy'])
   const revoked = mergeRoutes([staticRoute], [])
-  assert.deepEqual(revoked.staticRouteNamesToRemove, ['ApprovalCenter'])
-  assert.deepEqual(revoked.mergedStaticRoutes, [])
+  assert.deepEqual(revoked.staticRouteNamesToRemove, [])
+  assert.deepEqual(revoked.mergedRoutesToReplace[0].children.map(route => route.name), ['ApprovalCenterCc'])
+})
+
+test('无角色员工和仅获部分菜单的员工均可发现四个本人列表，管理页不随之开放', () => {
+  const personal = ['ApprovalCenterTodo', 'ApprovalCenterDone', 'ApprovalCenterMyInitiated', 'ApprovalCenterCc']
+    .map((name, index) => ({ name, path: ['todo', 'done', 'my-initiated', 'cc'][index] }))
+  const route = { ...staticRoute, redirect: '/approval-center/todo', children: [...personal, ...staticRoute.children.slice(1)] }
+  for (const menus of [[], [{ path: '/approval-center', children: [personal[3]] }]]) {
+    const result = mergeRoutes([route], menus)
+    const center = result.mergedRoutesToReplace[0]
+    assert.deepEqual(center.children.filter(child => !child.meta?.hidden).map(child => child.name), personal.map(child => child.name))
+    assert.equal(center.redirect, '/approval-center/todo')
+    assert.equal(center.children.some(child => child.name === 'ApprovalCenterWorkflowManagement'), false)
+  }
 })

@@ -1,7 +1,6 @@
 package cn.iocoder.yudao.module.dcc.workbench;
 
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalFlowableTaskQueryService;
-import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import cn.iocoder.yudao.module.system.api.workbench.*;
 import org.springframework.stereotype.Component;
 import java.util.*;
@@ -9,17 +8,16 @@ import java.util.*;
 /** Read-only projection of the existing Flowable task; approval remains owned by BPM. */
 @Component
 public class DccApprovalWorkbenchSource implements SourceAdapter {
-    public static final List<String> REQUIRED_PERMISSIONS=List.of("bpm:task:query");
     private final DccApprovalWorkbenchMapper mapper;
     private final ApprovalFlowableTaskQueryService queries;
-    private final PermissionApi permissions;
-    public DccApprovalWorkbenchSource(DccApprovalWorkbenchMapper mapper,ApprovalFlowableTaskQueryService queries,PermissionApi permissions) {
-        this.mapper=mapper;this.queries=queries;this.permissions=permissions;
+    public DccApprovalWorkbenchSource(DccApprovalWorkbenchMapper mapper,ApprovalFlowableTaskQueryService queries) {
+        this.mapper=mapper;this.queries=queries;
     }
     @Override public SourceDescriptor descriptor() {return new SourceDescriptor("DCC_APPROVAL","dcc",1,7,"文控审批","文控","dcc.approval.policy","dcc.approval.open",1);}
     @Override public RowOrderContract rowOrderContract(){return RowOrderContract.UTF8_BINARY_DESC;}
     @Override public SourceIdentityContract identityContract(){return SourceIdentityContract.SQL_BINARY_UNIQUE_TASK_KEY;}
-    @Override public boolean isAuthorized(long user,long tenant){return REQUIRED_PERMISSIONS.stream().allMatch(permission->permissions.hasAnyPermissions(user,permission));}
+    // The authenticated actor's exact current tasks determine visibility, without a global query role.
+    @Override public boolean isAuthorized(long user,long tenant){return user>0 && tenant>=0;}
     Map<String,Object> parameters(QueryContext q) {
         q.validate();
         var p=queries.dccWorkbenchParameters(q.getTenantId(),q.getUserId());

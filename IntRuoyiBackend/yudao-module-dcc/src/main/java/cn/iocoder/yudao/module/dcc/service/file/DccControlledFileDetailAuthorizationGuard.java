@@ -76,7 +76,8 @@ class DccControlledFileDetailAuthorizationGuard {
         if ((context.intent() == DccControlledFileBodyReadContext.Intent.VERSION_HISTORY
                 || context.intent() == DccControlledFileBodyReadContext.Intent.DAILY && "ACTIVE".equals(file.getStatus()))
                 && canReadProjectReference(userId, file)) return;
-        if (context.intent() != DccControlledFileBodyReadContext.Intent.APPROVAL_HISTORY
+        if (context.intent() != DccControlledFileBodyReadContext.Intent.APPROVAL_TASK
+                && context.intent() != DccControlledFileBodyReadContext.Intent.APPROVAL_HISTORY
                 && context.intent() != DccControlledFileBodyReadContext.Intent.TRAINING_APPLICATION
                 && !permissionSupport.isLibrary(file.getDccProjectCodeId())
                 && !assignmentScopeService.isWithinAssignedFileScope(userId, file.getId())) bodyDenied();
@@ -118,7 +119,6 @@ class DccControlledFileDetailAuthorizationGuard {
                 requireApplicationHistoryRead(userId, file, context);
             }
             case TRAINING_APPLICATION -> {
-                requireReadableProject(userId, file);
                 requireExactBodyRound(file, context);
                 if (!Objects.equals(file.getProcessInstanceId(), context.bpmRound())
                         || !DccOfflineTrainingRecordService.isNativeWaitingFile(file)
@@ -134,9 +134,9 @@ class DccControlledFileDetailAuthorizationGuard {
                 || !hasAuthenticatedActor(userId, file)
                 || context.intent() != DccControlledFileBodyReadContext.Intent.APPROVAL_HISTORY) bodyDenied();
         context.requireFile(file.getId(), file.getVersionNo());
-        requireReadableProject(userId, file);
         var round = requireExactBodyRound(file, context);
         if (context.taskId() == null) {
+            requireReadableProject(userId, file);
             if (!Objects.equals(round.startUserId(), userId.toString())) bodyDenied();
         } else {
             var task = bpmTaskService.getHistoricTask(context.taskId());
@@ -148,7 +148,7 @@ class DccControlledFileDetailAuthorizationGuard {
         }
         // Exact application ownership survives workflow completion; archived body access stays separate.
         boolean applicationStarter = context.taskId() == null && Objects.equals(file.getRequesterId(), userId);
-        if (!applicationStarter && !permissionSupport.isLibrary(file.getDccProjectCodeId())
+        if (context.taskId() == null && !applicationStarter && !permissionSupport.isLibrary(file.getDccProjectCodeId())
                 && !assignmentScopeService.isWithinAssignedFileScope(userId, file.getId())) bodyDenied();
     }
 

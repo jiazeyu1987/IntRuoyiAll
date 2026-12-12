@@ -355,7 +355,6 @@ class DccControlledFileDetailAuthorizationGuardTest extends BaseMockitoUnitTest 
         switch(badFact) {
             case "boundRound" -> file.setProcessInstanceId("formal-round");
             case "controlled" -> file.setControlledTime(java.time.LocalDateTime.now());
-            case "outsideScope" -> when(assignmentScopeService.isWithinAssignedFileScope(99L,910L)).thenReturn(false);
             case "wrongMaster" -> file.setFileNumber("OTHER");
             case "missingSource" -> file.setSourceSha256(null);
         }
@@ -364,9 +363,11 @@ class DccControlledFileDetailAuthorizationGuardTest extends BaseMockitoUnitTest 
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings={"foreignTenant","otherRound","otherDefinition","otherUser","suspended","outsideScope"})
+    @org.junit.jupiter.params.provider.ValueSource(strings={"foreignTenant","otherRound","otherDefinition","otherUser","suspended"})
     void g07_approvalUsesExactServerTaskAndRejectsChangedFacts(String badFact) {
         g07Actor(); var file=g07File("PENDING_MATRIX_REVIEW"); g07Round(file,true);
+        org.mockito.Mockito.lenient().when(assignmentScopeService.isWithinAssignedFileScope(99L,910L)).thenReturn(false);
+        org.mockito.Mockito.lenient().when(projectAccessService.listReadableProjectIds(99L)).thenReturn(java.util.List.of());
         var task=org.mockito.Mockito.mock(org.flowable.task.api.Task.class);
         when(bpmTaskService.getTask("task-exact")).thenReturn(task);
         org.mockito.Mockito.lenient().when(task.getId()).thenReturn("task-exact");
@@ -382,7 +383,6 @@ class DccControlledFileDetailAuthorizationGuardTest extends BaseMockitoUnitTest 
             case "otherDefinition" -> when(task.getProcessDefinitionId()).thenReturn("other-definition");
             case "otherUser" -> when(task.getAssignee()).thenReturn("88");
             case "suspended" -> when(task.isSuspended()).thenReturn(true);
-            case "outsideScope" -> when(assignmentScopeService.isWithinAssignedFileScope(99L,910L)).thenReturn(false);
         }
         org.junit.jupiter.api.Assertions.assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 () -> guard.requireBodyRead(99L,file,context));
@@ -400,7 +400,7 @@ class DccControlledFileDetailAuthorizationGuardTest extends BaseMockitoUnitTest 
     @org.junit.jupiter.params.provider.ValueSource(strings={"differentRequester","differentStarter","projectRevoked"})
     void currentStarterGrantCannotReplaceOtherApplicationOrProjectAuthority(String reason) {
         g07Actor(); var file=g07File("PENDING_SUPERVISOR_REVIEW");
-        if (!reason.equals("projectRevoked")) g07Round(file,true);
+        g07Round(file,true);
         org.mockito.Mockito.lenient().when(assignmentScopeService.isWithinAssignedFileScope(99L,910L)).thenReturn(false);
         switch(reason) {
             case "differentRequester" -> file.setRequesterId(88L);
@@ -428,6 +428,8 @@ class DccControlledFileDetailAuthorizationGuardTest extends BaseMockitoUnitTest 
 
     @Test void g07_historyRetainsSelectedRoundAndRequiresItsRealParticipant() {
         g07Actor(); var file=g07File("ACTIVE"); g07Round(file,false);
+        org.mockito.Mockito.lenient().when(assignmentScopeService.isWithinAssignedFileScope(99L,910L)).thenReturn(false);
+        org.mockito.Mockito.lenient().when(projectAccessService.listReadableProjectIds(99L)).thenReturn(java.util.List.of());
         file.setProcessInstanceId("new-round");
         var task=org.mockito.Mockito.mock(org.flowable.task.api.history.HistoricTaskInstance.class);
         when(bpmTaskService.getHistoricTask("historic-task")).thenReturn(task);
@@ -439,11 +441,12 @@ class DccControlledFileDetailAuthorizationGuardTest extends BaseMockitoUnitTest 
         when(task.getAssignee()).thenReturn("88");
         org.junit.jupiter.api.Assertions.assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 () -> guard.requireBodyRead(99L,file,context));
-        org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> guard.requireBodyRead(99L,file,
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class, () -> guard.requireBodyRead(99L,file,
                 g07Context(DccControlledFileBodyReadContext.Intent.APPROVAL_HISTORY,"round-exact",null)));
     }
 
     @Test void g07_trainingHasItsOwnBoundRoundGrantAndCannotBeUsedForDailyRead() {
+        org.mockito.Mockito.lenient().when(projectAccessService.listReadableProjectIds(99L)).thenReturn(java.util.List.of());
         g07Actor();var file=g07File("PENDING_APPLICANT_TRAINING_RECORD");
         when(assignmentScopeService.isWithinAssignedFileScope(99L,910L)).thenReturn(false);
         file.setProcessDefinitionKey(DccControlledFileProcessDefinitionKeys.REVISION);g07Round(file,true);

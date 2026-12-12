@@ -105,7 +105,7 @@ class ApprovalCenterControllerTest {
         verifyNoInteractions(reviewFacade, approvalCenterService);
         var method = ApprovalCenterController.class.getDeclaredMethod("getReviewReceipt", ApprovalReceiptQueryReqVO.class);
         assertArrayEquals(new String[]{"/tasks/review-receipt"}, method.getAnnotation(GetMapping.class).value());
-        assertEquals("@ss.hasPermission('bpm:task:query')", method.getAnnotation(PreAuthorize.class).value());
+        assertEquals("isAuthenticated()", method.getAnnotation(PreAuthorize.class).value());
     }
 
     @Test
@@ -126,7 +126,7 @@ class ApprovalCenterControllerTest {
     }
 
     @Test
-    void todoCountUsesLoggedInActorAndExistingQueryPermission() throws Exception {
+    void todoCountUsesLoggedInActorWithoutRequiringAGlobalQueryGrant() throws Exception {
         when(approvalCenterService.getTodoCount(100L)).thenReturn(319L);
         try (MockedStatic<WebFrameworkUtils> web = mockStatic(WebFrameworkUtils.class)) {
             web.when(WebFrameworkUtils::getLoginUserId).thenReturn(100L);
@@ -134,7 +134,7 @@ class ApprovalCenterControllerTest {
         }
         var method = ApprovalCenterController.class.getDeclaredMethod("getTodoCount");
         assertArrayEquals(new String[]{"/tasks/todo-count"}, method.getAnnotation(GetMapping.class).value());
-        assertEquals("@ss.hasPermission('bpm:task:query')", method.getAnnotation(PreAuthorize.class).value());
+        assertEquals("isAuthenticated()", method.getAnnotation(PreAuthorize.class).value());
     }
 
     @Test
@@ -144,12 +144,12 @@ class ApprovalCenterControllerTest {
 
         Method modules = ApprovalCenterController.class.getDeclaredMethod("getModules");
         assertArrayEquals(new String[]{"/modules"}, modules.getAnnotation(GetMapping.class).value());
-        assertEquals("@ss.hasPermission('bpm:task:query')",
+        assertEquals("isAuthenticated()",
                 modules.getAnnotation(PreAuthorize.class).value());
 
         Method tasks = ApprovalCenterController.class.getDeclaredMethod("getTaskPage", ApprovalTaskPageReqVO.class);
         assertArrayEquals(new String[]{"/tasks/page"}, tasks.getAnnotation(GetMapping.class).value());
-        assertEquals("@ss.hasPermission('bpm:task:query')",
+        assertEquals("isAuthenticated()",
                 tasks.getAnnotation(PreAuthorize.class).value());
 
         Method review = ApprovalCenterController.class.getDeclaredMethod("reviewTask", ApprovalTaskReviewReqVO.class);

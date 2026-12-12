@@ -3940,9 +3940,10 @@ public class DccControlledFileWorkflowServiceImpl implements DccControlledFileWo
             }
             throw exception(CONTROLLED_FILE_TASK_ACTION_NOT_ALLOWED);
         }
-        validateStagePermission(userId, stageCode);
+        if (!nativeWorkflow) validateStagePermission(userId, stageCode);
         bindTaskAssigneeSnapshotIfPresent(controlledFileId, stageCode, task);
         if (departmentSignoff) signoffAssignmentService.requireReviewActor(userId,controlledFileId,task,actionType);
+        if (nativeWorkflow) routeReadinessService.requireReadyTaskParticipants(stageCode.getCode(), List.of(userId));
         return new ValidatedTaskActionContext(file, stageCode, task.getTaskDefinitionKey(), stageSnapshot, taskId);
     }
 
