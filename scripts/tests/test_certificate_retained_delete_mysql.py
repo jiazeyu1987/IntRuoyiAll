@@ -102,14 +102,16 @@ try:
   before_snapshots=after['dcc_registration_certificate_snapshot']
   assert FixtureDB().query((sqlroot/'target-preflight'/(mid+'.preflight.sql')).read_text('utf8'))=='TARGET_PREFLIGHT_PASS:'+mid
   FixtureDB().query((sqlroot/(mid+'.sql')).read_text('utf8'))
-  contract=(sqlroot/'database-contracts/dcc-certificate-retained-delete.sql').read_text('utf8')
-  assert FixtureDB().query(contract)=='DATABASE_CONTRACT_PASS:dcc-certificate-retained-delete'
   upgraded=capture(baseline)
   # Migration may shape live certificates; exactly approved deleted certificates remain byte-equivalent.
   version_ids={x['id'] for x in worker.rows(baseline['dcc_registration_certificate_version']) if x['tenant_id']==batch['tenantId'] and x['certificate_id'] in batch['ids']}
   selected=lambda raw:sorted(worker.canonical(x) for x in worker.rows(raw) if x['tenant_id']==batch['tenantId'] and x['version_id'] in version_ids)
   assert selected(before_snapshots)==selected(upgraded['dcc_registration_certificate_snapshot'])
   FixtureDB().query((sqlroot/(mid+'.sql')).read_text('utf8'))
+  # The current release contract follows the latest forward trigger migration.
+  FixtureDB().query((sqlroot/'20261211_dcc_registration_certificate_attribute_modification.sql').read_text('utf8'))
+  contract=(sqlroot/'database-contracts/dcc-certificate-retained-delete.sql').read_text('utf8')
+  assert FixtureDB().query(contract)=='DATABASE_CONTRACT_PASS:dcc-certificate-retained-delete'
   checks.append(environment+': corrected forward migration and repeat succeed after disposal; deleted-certificate snapshots remain identical; undelete, later mutation and physical deletion blocked')
   # Changed database/row/evidence must fail the independent verifier.
   for case_label,mutation in [('identity',lambda j:j.update(identity='wrong')),
