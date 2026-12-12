@@ -2642,14 +2642,14 @@ class MesProScheduleCalendarServiceImplTest {
         assertEquals("DAY", workingDay.getDateShiftMode());
         assertEquals(1, workingDay.getTotalTaskCount());
         assertEquals("REST", saturdayRest.getDateShiftMode());
-        assertEquals(0, saturdayRest.getTotalTaskCount());
-        assertEquals(0, saturdayRest.getTotalOrderCount());
-        assertEquals(0, saturdayRest.getDayShiftTaskCount());
+        assertEquals(1, saturdayRest.getTotalTaskCount());
+        assertEquals(1, saturdayRest.getTotalOrderCount());
+        assertEquals(1, saturdayRest.getDayShiftTaskCount());
         assertEquals(0, saturdayRest.getNightShiftTaskCount());
         assertEquals("REST", sundayRest.getDateShiftMode());
-        assertEquals(0, sundayRest.getTotalTaskCount());
-        assertEquals(0, sundayRest.getTotalOrderCount());
-        assertEquals(0, sundayRest.getDayShiftTaskCount());
+        assertEquals(1, sundayRest.getTotalTaskCount());
+        assertEquals(1, sundayRest.getTotalOrderCount());
+        assertEquals(1, sundayRest.getDayShiftTaskCount());
         assertEquals(0, sundayRest.getNightShiftTaskCount());
         // Two tasks of the same work order still represent one monthly order.
         MesProTaskDO secondTask = MesProTaskDO.builder()

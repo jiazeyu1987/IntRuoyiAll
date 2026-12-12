@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.mes.service.pro.scheduleorder;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesLocalTestRunSourceGuard;
 import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -226,6 +227,8 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
     private MesProWorkOrderMapper workOrderMapper;
     @Resource
     private MesKingdeeProductionOrderSyncRecordMapper syncRecordMapper;
+    @Resource
+    private MesLocalTestRunSourceGuard localTestRunSourceGuard;
     @Resource
     private MesMdItemMapper itemMapper;
     @Resource
@@ -1417,6 +1420,15 @@ public class MesProScheduleOrderServiceImpl implements MesProScheduleOrderServic
 
     private void appendErpSyncWarning(MesProScheduleOrderDO scheduleOrder,
                                       List<MesProScheduleOrderPreflightIssueRespVO> issues) {
+        MesProWorkOrderDO workOrder = scheduleOrder.getWorkOrderId() == null
+                ? null : workOrderMapper.selectById(scheduleOrder.getWorkOrderId());
+        if (workOrder != null && localTestRunSourceGuard.isLocalInput(workOrder)) {
+            // Local inputs use persisted provenance, never fabricated ERP sync evidence.
+            // Preflight and apply both retain tenant, test-mode and manifest/material checks.
+            if (localTestRunSourceGuard.validate(workOrder, true)) {
+                return;
+            }
+        }
         MesKingdeeProductionOrderSyncRecordDO syncRecord = scheduleOrder.getWorkOrderId() == null
                 ? null : syncRecordMapper.selectByWorkOrderId(scheduleOrder.getWorkOrderId());
         if (hasFormalErpSyncIdentity(syncRecord, scheduleOrder.getWorkOrderId())) {

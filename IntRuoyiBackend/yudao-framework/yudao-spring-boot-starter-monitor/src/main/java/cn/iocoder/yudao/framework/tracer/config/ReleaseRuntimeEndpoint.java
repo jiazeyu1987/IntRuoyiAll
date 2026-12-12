@@ -8,6 +8,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.Lifecycle;
 import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
 import org.springframework.util.ClassUtils;
+import cn.iocoder.yudao.framework.common.release.ReleaseWriter;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -21,9 +22,11 @@ import java.util.Map;
 @Endpoint(id = "release")
 public class ReleaseRuntimeEndpoint {
     private final ConfigurableApplicationContext context;
+    private final ReleaseActivationController controller;
 
-    public ReleaseRuntimeEndpoint(ConfigurableApplicationContext context) {
+    public ReleaseRuntimeEndpoint(ConfigurableApplicationContext context, ReleaseActivationController controller) {
         this.context = context;
+        this.controller = controller;
     }
 
     @ReadOperation
@@ -31,7 +34,8 @@ public class ReleaseRuntimeEndpoint {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("status", "unavailable");
         result.put("releaseTag", null);
-        result.put("maintenance", context.getEnvironment().getProperty("intruoyi.release.maintenance", Boolean.class, false));
+        result.put("maintenance", controller.maintenance());
+        result.putAll(controller.evidence());
         result.put("schedulingDisabled", false);
         result.put("consumersDisabled", false);
         try {
@@ -47,7 +51,7 @@ public class ReleaseRuntimeEndpoint {
                 schedulers.add(Map.of("bean", entry.getKey(), "started", started, "standby", standby));
             }
             result.put("quartz", schedulers);
-            result.put("schedulingDisabled", processors.isEmpty() && tasks == 0
+            result.put("schedulingDisabled", processors.values().stream().allMatch(p -> p instanceof ReleaseWriter w && !w.isRunning()) && tasks == 0
                     && schedulers.stream().noneMatch(s -> Boolean.TRUE.equals(s.get("started"))));
             List<Map<String, Object>> consumers = new ArrayList<>();
             for (String type : List.of(
@@ -68,6 +72,17 @@ public class ReleaseRuntimeEndpoint {
             }
             result.put("consumerContainers", consumers);
             result.put("consumersDisabled", consumers.stream().noneMatch(c -> Boolean.TRUE.equals(c.get("running"))));
+            List<Map<String, Object>> flowable = new ArrayList<>();
+            for (Map.Entry<String, ?> entry : beans("org.flowable.spring.SpringProcessEngineConfiguration").entrySet()) {
+                for (String method : List.of("getAsyncExecutor", "getAsyncHistoryExecutor")) {
+                    Object executor = entry.getValue().getClass().getMethod(method).invoke(entry.getValue());
+                    if (executor == null) continue;
+                    boolean active = (Boolean) executor.getClass().getMethod("isActive").invoke(executor);
+                    flowable.add(Map.of("bean", entry.getKey(), "executor", method, "active", active));
+                }
+            }
+            result.put("flowableExecutors", flowable);
+            result.put("flowableDisabled", flowable.stream().noneMatch(e -> Boolean.TRUE.equals(e.get("active"))));
             Path infoPath = Path.of(context.getEnvironment().getProperty("intruoyi.release.info-path", "/yudao-server/release-info.json"));
             JsonNode info = new ObjectMapper().readTree(Files.readString(infoPath));
             JsonNode tag = info == null ? null : info.get("releaseTag");

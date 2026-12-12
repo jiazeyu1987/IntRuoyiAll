@@ -30,6 +30,7 @@
     class="direct-import-result-dialog"
   >
     <div v-if="directImportResult" class="direct-import-result">
+      <p>导入 {{ directImportResult.submittedCount + directImportResult.skippedRows }} 行 / 成功提交 {{ directImportResult.submittedCount }} 行 / 跳过 {{ directImportResult.skippedRows }} 行</p>
       <div v-if="groupedDirectWorkOrders.length" class="direct-import-result__body">
         <div class="direct-import-result__work-orders">
           <button
@@ -152,6 +153,14 @@
         </div>
       </div>
       <el-empty v-else description="本次导入未更新排产进度" />
+      <template v-if="directImportResult?.directWorkReportSkipWarnings?.length">
+        <p>已跳过 {{ directImportResult.skippedRows }} 行，原因如下：</p>
+        <el-table :data="directImportResult.directWorkReportSkipWarnings" border>
+          <el-table-column prop="sheetName" label="工作表" min-width="150" />
+          <el-table-column prop="rowNo" label="行号" width="80" />
+          <el-table-column prop="reason" label="跳过原因" min-width="300" />
+        </el-table>
+      </template>
     </div>
     <template #footer>
       <el-button type="primary" @click="directImportResultVisible = false">确 定</el-button>

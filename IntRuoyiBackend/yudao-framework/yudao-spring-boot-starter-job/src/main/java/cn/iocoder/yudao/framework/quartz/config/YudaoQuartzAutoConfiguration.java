@@ -5,6 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.quartz.Scheduler;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
+import org.springframework.beans.factory.support.RootBeanDefinition;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -38,6 +39,8 @@ public class YudaoQuartzAutoConfiguration {
             if (beanFactory.containsBeanDefinition(processorName)) {
                 ((BeanDefinitionRegistry) beanFactory).removeBeanDefinition(processorName);
             }
+            ((BeanDefinitionRegistry) beanFactory).registerBeanDefinition(processorName,
+                    new RootBeanDefinition(ReleaseScheduledProcessor.class));
         };
     }
 

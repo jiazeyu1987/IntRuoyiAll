@@ -218,6 +218,13 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
         String sourceFileSha256 = sha256Hex(fileBytes);
         DirectWorkReportExcelParseResult parseResult = parser.parseLiPingDirectWorkReport(new ByteArrayInputStream(fileBytes));
         List<DirectWorkReportExcelRow> rows = parseResult.rows();
+        // Use the persisted source identity, as for the ordinary template. Check before
+        // attribution and remaining-quantity checks so a retry cannot submit it again.
+        for (DirectWorkReportExcelRow row : rows) {
+            if (importRecordMapper.selectBySourceFingerprint(sourceFileSha256, row.sheetName(), row.rowNo()) != null) {
+                throw exception(PRO_FEEDBACK_IMPORT_ROW_DUPLICATE, row.sheetName(), row.rowNo());
+            }
+        }
         if (rows.isEmpty()) {
             ThirdPartyFeedbackImportResult result = new ThirdPartyFeedbackImportResult();
             result.setSheetCount(parseResult.sheetCount());
@@ -228,10 +235,10 @@ public class ThirdPartyFeedbackImportServiceImpl implements ThirdPartyFeedbackIm
             result.setFeedbackCodes(List.of());
             result.setImportRecordIds(List.of());
             result.setDirectWorkReportDetails(List.of());
-            result.setDirectWorkReportSkipWarnings(List.of());
+            result.setDirectWorkReportSkipWarnings(parseResult.skipWarnings());
             return result;
         }
-        List<ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning> directWorkReportSkipWarnings = new ArrayList<>();
+        List<ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning> directWorkReportSkipWarnings = new ArrayList<>(parseResult.skipWarnings());
         int skippedRows = parseResult.skippedRows();
         UniqueWorkOrderLoadResult workOrderLoadResult = loadUniqueWorkOrders(rows);
         Map<String, MesProWorkOrderDO> workOrderMap = workOrderLoadResult.uniqueWorkOrders();

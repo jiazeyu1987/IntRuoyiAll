@@ -212,6 +212,8 @@ class MesProScheduleOrderServiceImplTest {
     @Mock
     private MesProWorkOrderMapper workOrderMapper;
     @Mock
+    private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesLocalTestRunSourceGuard localTestRunSourceGuard;
+    @Mock
     private MesMdItemMapper itemMapper;
     @Mock
     private MesProRouteProductMapper routeProductMapper;

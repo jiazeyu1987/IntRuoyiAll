@@ -12,10 +12,12 @@ import org.flowable.spring.SpringProcessEngineConfiguration;
 import org.flowable.spring.boot.EngineConfigurationConfigurer;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.task.AsyncTaskExecutor;
+import org.springframework.core.env.Environment;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.util.List;
@@ -27,6 +29,10 @@ import java.util.List;
  */
 @Configuration(proxyBeanMethods = false)
 public class BpmFlowableConfiguration {
+
+    @Bean
+    @ConditionalOnProperty(name = "intruoyi.release.maintenance", havingValue = "true")
+    public ReleaseFlowableWriter releaseFlowableWriter() { return new ReleaseFlowableWriter(); }
 
     /**
      * 参考 {@link org.flowable.spring.boot.FlowableJobConfiguration} 类，创建对应的 AsyncListenableTaskExecutor Bean
@@ -58,8 +64,12 @@ public class BpmFlowableConfiguration {
     public EngineConfigurationConfigurer<SpringProcessEngineConfiguration> bpmProcessEngineConfigurationConfigurer(
             ObjectProvider<FlowableEventListener> listeners,
             ObjectProvider<FlowableFunctionDelegate> customFlowableFunctionDelegates,
-            BpmActivityBehaviorFactory bpmActivityBehaviorFactory) {
+            BpmActivityBehaviorFactory bpmActivityBehaviorFactory, Environment environment,
+            ObjectProvider<ReleaseFlowableWriter> releaseWriter) {
         return configuration -> {
+            if (environment.getProperty("intruoyi.release.maintenance", Boolean.class, false)) {
+                releaseWriter.getObject().prepare(configuration);
+            }
             // 注册监听器，例如说 BpmActivityEventListener
             configuration.setEventListeners(ListUtil.toList(listeners.iterator()));
             // 设置 ActivityBehaviorFactory 实现类，用于流程任务的审核人的自定义

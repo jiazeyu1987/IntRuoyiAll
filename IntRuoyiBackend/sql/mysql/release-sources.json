@@ -1305,7 +1305,9 @@
     "20261209_dcc_registration_certificate_manager_batch_import_export.sql",
     "20261210_dcc_registration_certificate_ce_supporting_materials_restore.sql",
     "20261210_dcc_registration_certificate_threshold_notify_payload.sql",
-    "20261209_mes_pqc_review_group_lock_index.sql"
+    "20261209_mes_pqc_review_group_lock_index.sql",
+    "20261210_dcc_project_single_leader_sync.sql",
+    "20261210_mes_loss_reason_direct_binding.sql"
   ],
   "migrationScopes": [
     {
@@ -1510,6 +1512,10 @@
     }
   ],
   "excludedSources": [
+    {
+      "file": "20261210_dcc_browse_upload_role_scope.sql",
+      "reason": "User explicitly approved exclusion on 2026-12-11: preserve existing test/production role permissions. The migration targets exact tenant 163 role identity, absent on both servers; the same code belongs to different tenants and names. Keep this scoped source unchanged and never map it onto server roles automatically."
+    },
     {
       "file": "20261123_local_shared_file_schema_contract.sql",
       "sha256": "c84d53c73c20bbf77fa862242fc306ae8f372a8b3124ae4cf6a5ef9020639405",

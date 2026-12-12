@@ -16,6 +16,7 @@ import java.util.List;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_HEADERS_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_REQUIRED_CELL_EMPTY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ThirdPartyFeedbackExcelParserTest {
@@ -231,6 +232,11 @@ class ThirdPartyFeedbackExcelParserTest {
         DirectWorkReportExcelRow row = result.rows().get(0);
         assertEquals(3, row.rowNo());
         assertEquals("881MO093616-1-16", row.taskCode());
+        assertEquals(1, result.skipWarnings().size());
+        assertEquals("李萍报工单", result.skipWarnings().get(0).getSheetName());
+        assertEquals(2, result.skipWarnings().get(0).getRowNo());
+        assertEquals("SOURCE_ORDER_MISSING", result.skipWarnings().get(0).getReasonCode());
+        assertTrue(result.skipWarnings().get(0).getReason().contains("任务单"));
         assertEquals("MO000093759", row.workOrderCode());
     }
 

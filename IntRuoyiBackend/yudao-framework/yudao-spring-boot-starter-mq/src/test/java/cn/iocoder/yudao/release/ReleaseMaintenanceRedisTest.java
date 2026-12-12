@@ -8,13 +8,13 @@ import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.data.redis.stream.StreamMessageListenerContainer;
 import static org.assertj.core.api.Assertions.assertThat;
 class ReleaseMaintenanceRedisTest {
-    @Test void maintenanceDoesNotInstantiateConsumerConfigurationOrContainers() {
+    @Test void maintenanceKeepsConfigurationAvailableForActivationButCreatesNoUnconfiguredConsumers() {
         new ApplicationContextRunner().withConfiguration(AutoConfigurations.of(YudaoRedisMQConsumerAutoConfiguration.class))
             .withPropertyValues("intruoyi.release.maintenance=true").run(context -> {
-                assertThat(context).doesNotHaveBean(YudaoRedisMQConsumerAutoConfiguration.class);
+                assertThat(context).hasSingleBean(YudaoRedisMQConsumerAutoConfiguration.class);
                 assertThat(context).doesNotHaveBean(RedisMessageListenerContainer.class);
                 assertThat(context).doesNotHaveBean(StreamMessageListenerContainer.class);
-                assertThat(context).doesNotHaveBean(ScheduledAnnotationBeanPostProcessor.class);
+                // Scheduling itself is deferred by the job starter's release processor.
             });
     }
 }

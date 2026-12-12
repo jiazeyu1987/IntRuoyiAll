@@ -58,7 +58,8 @@ public interface MesProFeedbackImportRecordMapper extends BaseMapperX<MesProFeed
         return selectOne(new LambdaQueryWrapperX<MesProFeedbackImportRecordDO>()
                 .eq(MesProFeedbackImportRecordDO::getSourceFileSha256, sourceFileSha256)
                 .eq(MesProFeedbackImportRecordDO::getSheetName, sheetName)
-                .eq(MesProFeedbackImportRecordDO::getRowNo, rowNo));
+                .eq(MesProFeedbackImportRecordDO::getRowNo, rowNo)
+                .last("LIMIT 1"));
     }
 
     default PageResult<MesProFeedbackImportRecordDO> selectPage(MesProFeedbackImportRecordPageReqVO reqVO) {
