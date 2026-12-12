@@ -30,7 +30,7 @@ public class DccDistributionReceiptController {
 
     @PostMapping("/{id}/distributions/{distributionId}/recipients/{recipientId}/acknowledge")
     @Operation(summary = "Acknowledge one electronic distribution recipient row with password signature")
-    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    @PreAuthorize("isAuthenticated()")
     public CommonResult<Boolean> acknowledgeElectronicDistribution(@PathVariable("id") Long id,
                                                                    @PathVariable("distributionId") Long distributionId,
                                                                    @PathVariable("recipientId") Long recipientId,

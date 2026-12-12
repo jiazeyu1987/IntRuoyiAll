@@ -64,6 +64,27 @@ class DccDistributionWorkbenchEligibilityTest {
         return jdbc.queryForList(bound.getSql(), values).size();
     }
 
+    @Test void recipientEntryDoesNotRequirePermanentMenuRole() throws Exception {
+        var source = new DccDistributionWorkbenchSource();
+        assertTrue(source.isAuthorized(99L,1L));
+        assertFalse(source.isAuthorized(0L,1L));
+        assertTrue(source.isAuthorized(99L,0L));
+        assertFalse(source.isAuthorized(99L,-1L));
+        var page = cn.iocoder.yudao.module.dcc.controller.admin.distribution.DccDistributionTaskController.class
+                .getMethod("getMyPage",cn.iocoder.yudao.module.dcc.controller.admin.distribution.vo.DccDistributionTaskPageReqVO.class);
+        assertEquals("isAuthenticated()",page.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
+    }
+
+    @Test void onlyOwnReceiptEndpointDropsMenuGate() throws Exception {
+        var controller = cn.iocoder.yudao.module.dcc.controller.admin.file.DccDistributionReceiptController.class;
+        var ack = controller.getMethod("acknowledgeElectronicDistribution",Long.class,Long.class,Long.class,
+                cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileDistributionRecipientAckReqVO.class);
+        assertEquals("isAuthenticated()",ack.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
+        var sign = controller.getMethod("createDistributionRecipientSign",Long.class,Long.class,Long.class,
+                cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileDistributionRecipientSignReqVO.class);
+        assertTrue(sign.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value().contains("dcc:controlled-file:query"));
+    }
+
     @Test void effectiveFileStillNeedsItsOwnReceiptAndDisappearsAfterAcknowledgement() {
         assertEquals(1, eligibleRows());
         jdbc.update("UPDATE dcc_controlled_file_distribution_recipient SET acknowledged_at=CURRENT_TIMESTAMP");
@@ -101,7 +122,10 @@ class DccDistributionWorkbenchEligibilityTest {
         "UPDATE dcc_controlled_file_message_job SET business_id=12",
         "UPDATE dcc_controlled_file_message_job SET recipient_user_id=98",
         "UPDATE dcc_controlled_file_message_job SET tenant_id=2",
-        "UPDATE dcc_controlled_file_message_job SET deleted=1"
+        "UPDATE dcc_controlled_file_message_job SET deleted=1",
+        "UPDATE dcc_controlled_file_distribution_recipient SET tenant_id=2",
+        "UPDATE dcc_controlled_file_distribution SET tenant_id=2",
+        "UPDATE dcc_controlled_file SET tenant_id=2"
     })
     void unopenableDistributionMustNotAppearAsTodo(String mutation) {
         jdbc.update(mutation);
