@@ -1802,8 +1802,7 @@
                 <template #dropdown>
                   <el-dropdown-menu>
                     <el-dropdown-item
-                      v-if="activeLeaderTab === 'PRODUCTION'"
-                      v-hasPermi="['mes:pro-process-pool-team-leader:deviation-create']"
+                      v-if="activeLeaderTab === 'PRODUCTION' && checkPermi(['mes:pro-process-pool-team-leader:deviation-create'])"
                       :disabled="!isOwnedActiveOrder(row) || maintenanceSubmitting || activeOrderTestResetSubmitting || activeOrderSimulationSubmittingId !== undefined || activeOrderRebuildSubmittingId !== undefined"
                       :title="ownerOnlyActionReason(row)"
                       data-team-leader-active-order-deviation
@@ -1883,8 +1882,7 @@
                       P2生成
                     </el-dropdown-item>
                     <el-dropdown-item class="app-test-button"
-          v-if="testModeEnabled"
-                      v-hasPermi="['mes:pro-process-pool-team-leader:release-apply']"
+                      v-if="testModeEnabled && checkPermi(['mes:pro-process-pool-team-leader:release-apply'])"
                       :disabled="maintenanceSubmitting || activeOrderTestResetSubmitting || activeOrderSimulationSubmittingId !== undefined || releaseApplicationSubmittingId !== undefined || !canApplyActiveOrderRelease(row)"
                       title="将P2生成的记录推送给PQC生产放行"
                       data-team-leader-push-pqc-stage3

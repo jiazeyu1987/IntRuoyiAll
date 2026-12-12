@@ -26,9 +26,12 @@ async function permissionHarness(initialUserInfo = false) {
     getIsSetUser: initialUserInfo,
     async setUserInfoAction() { bootstrapCalls++; this.getIsSetUser = true }
   }
-  const permissionStore = { generateRoutes: async () => {}, getAddRouters: [] }
+  const permissionStore = { generateRoutes: async () => {}, getAddRouters: [], staticRouteNamesToRemove: [] }
   const dependencies = {
     './router': { __esModule: true, default: router },
+    '@/utils/serviceAvailability': { isServiceUnavailable: () => false, showServiceUnavailable() {} },
+    '@/utils/operationLogNavigation': { operationLogDestination: () => undefined },
+    '@/utils/operationLogAccess': { isOperationLogPath: () => false, canAccessOperationLogs: () => false },
     '@/config/axios/service': { isRelogin: { show: false } },
     '@/utils/auth': { getAccessToken: () => authenticated ? 'fixture-token' : undefined },
     '@/hooks/web/useTitle': { useTitle() {} },
@@ -133,7 +136,11 @@ function harness(options = {}) {
       if (pageFailure) throw sensitiveError()
       return { data: { list: [], total: 0 } }
     }
+    if (url === '/system/user/department-tree') return { data: [] }
     if (url === '/system/auth/logout') throw new Error('Password flow must not call HTTP logout')
+    if (url === '/system/auth/login' && options.passwordChallenge) {
+      throw Object.assign(new Error('Password change required'), { code: options.passwordChallenge })
+    }
     if (url.includes('/system/auth/')) return { data: { passwordChangeRequired: options.changeRequired !== false } }
     if (url.includes('get-by-website')) return { data: null }
     if (url.includes('get-id-by-name')) return { data: 1 }
@@ -191,6 +198,8 @@ function harness(options = {}) {
     '@/views/system/user/UserForm.vue', '@/views/system/user/UserImportForm.vue',
     '@/views/system/user/UserDingTalkImportForm.vue', '@/views/system/user/UserAssignRoleForm.vue',
     '@/views/system/user/UserLifecycleDeactivateForm.vue', '@/views/system/dept/components/DeptTreeSelect.vue',
+    '@/views/system/user/SupervisorHandoverDialog.vue', '@/views/system/user/UserDirectSupervisorDialog.vue',
+    '@/components/TeamRosterImportDialog.vue', '@/views/system/dept/DeptForm.vue',
     '@/views/Login/components/LoginFormTitle.vue', '@/layout/components/LocaleDropdown'
   ]) dependencies[name] = { __esModule: true, default: child, InputPassword: child, LocaleDropdown: child }
 
@@ -555,11 +564,17 @@ for (const [component, handler] of [
   ['components/LoginForm.vue', 'handleLogin'], ['components/MobileForm.vue', 'signIn'],
   ['components/RegisterForm.vue', 'handleRegister'], ['SocialLogin.vue', 'handleLogin'], ['SocialLogin.vue', 'tryLogin']
 ]) for (const required of [true, false]) test(`${component}.${handler} required=${required} takes priority over SSO/redirect`, async () => {
-  const h = harness({ changeRequired: required }); const vm = h.mount('src/views/Login/' + component)
+  const preLoginChange = component === 'components/LoginForm.vue' && required
+  const h = harness({ changeRequired: required, passwordChallenge: preLoginChange ? 1002000011 : undefined }); const vm = h.mount('src/views/Login/' + component)
   try {
     await h.ready(); h.navigations.length = 0
     await vm[handler]({ captchaVerification: '' })
-    if (required) {
+    if (preLoginChange) {
+      assert.equal(vm.passwordChangeRequired, true)
+      assert.equal(h.navigations.length, 0)
+      assert.ok(!h.io.includes('setToken'), 'expired passwords must not create a session')
+      assert.equal(h.windowFixture.location.href, h.initialHref)
+    } else if (required) {
       assert.deepEqual(h.navigations.at(-1), { path: '/user/profile', query: { tab: 'resetPwd' } })
       assert.equal(h.windowFixture.location.href, h.initialHref)
     } else if (component === 'components/MobileForm.vue' || handler === 'tryLogin') {

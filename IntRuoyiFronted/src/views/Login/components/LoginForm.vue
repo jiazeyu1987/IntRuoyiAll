@@ -110,7 +110,7 @@
     </el-row>
   </el-form>
   <el-form
-    v-if="getShow && passwordChangeRequired"
+    v-else-if="getShow && passwordChangeRequired"
     ref="formPasswordChange"
     :model="changePasswordForm"
     :rules="passwordChangeRules"

@@ -493,7 +493,7 @@
           <el-alert v-if="detailBodyPreviewState.error" :title="detailBodyPreviewState.error" type="error" :closable="false" show-icon />
           <div ref="reviewBodyContentRef"></div>
           <ReviewDocumentPreview
-            ref="approvalBodyViewerRef" hide-reading-details :controlled-file-id="controlledFileId"
+            ref="approvalBodyViewerRef" :controlled-file-id="controlledFileId"
             :source="detailBodyPreviewState.source" :file="fileDetail"
             :context="detailBodyPreviewState.context" :context-error="detailBodyPreviewState.error"
           />
