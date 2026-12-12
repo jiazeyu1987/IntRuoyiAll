@@ -30,6 +30,11 @@ import cn.iocoder.yudao.module.mes.enums.pro.MesProScheduleOrderRouteStatusEnum;
 import cn.iocoder.yudao.module.mes.service.pro.route.MesProRouteServiceImpl;
 import cn.iocoder.yudao.module.mes.service.pro.schedule.component.ScheduleDefaultCompatibilityPolicy;
 import org.junit.jupiter.api.Test;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesLocalTestRunSourceGuard;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -53,6 +58,8 @@ class MesProScheduleOrderPreflightServiceTest {
 
     @Mock
     private MesProScheduleOrderMapper scheduleOrderMapper;
+    @Mock
+    private MesLocalTestRunSourceGuard localTestRunSourceGuard;
     @Mock
     private MesProScheduleOrderProcessMapper scheduleOrderProcessMapper;
     @Mock
@@ -329,4 +336,44 @@ class MesProScheduleOrderPreflightServiceTest {
                         && "mes:pro-route:schedule-config:update".equals(issue.getAction().getRequiredPermission())));
     }
 
+
+    @Test
+    void preflightAcceptsVerifiedLocalProvenanceWithoutErpEvidence() {
+        MesProWorkOrderDO order = localSourceFixture();
+        when(localTestRunSourceGuard.validate(order, true)).thenReturn(true);
+        var result = scheduleOrderService.preflight(localSourceRequest());
+        assertTrue(result.getIssues().stream().noneMatch(issue ->
+                "WARN_ERP_SYNC_RECORD_MISSING".equals(issue.getReasonCode())));
+        verify(localTestRunSourceGuard).validate(order, true);
+        verify(syncRecordMapper, never()).selectByWorkOrderId(100L);
+    }
+
+    @Test
+    void preflightRejectsInvalidLocalProvenanceInsteadOfIgnoringGuardFailure() {
+        MesProWorkOrderDO order = localSourceFixture();
+        when(localTestRunSourceGuard.validate(order, true))
+                .thenThrow(new IllegalStateException("LOCAL_TEST_RUN: MANIFEST_MISMATCH"));
+        assertThrows(IllegalStateException.class,
+                () -> scheduleOrderService.preflight(localSourceRequest()));
+        verify(syncRecordMapper, never()).selectByWorkOrderId(100L);
+    }
+
+    private MesProWorkOrderDO localSourceFixture() {
+        var order = MesProWorkOrderDO.builder().id(100L).orderSourceCode("LOCAL_TEST_RUN:1").build();
+        var scheduled = MesProScheduleOrderDO.builder().id(10L).code("SCH-LOCAL")
+                .workOrderId(100L).productId(200L)
+                .routeStatus(MesProScheduleOrderRouteStatusEnum.MISSING.getStatus())
+                .autoSchedulable(false).build();
+        when(scheduleOrderMapper.selectListByIds(List.of(10L))).thenReturn(List.of(scheduled));
+        when(workOrderMapper.selectById(100L)).thenReturn(order);
+        when(localTestRunSourceGuard.isLocalInput(order)).thenReturn(true);
+        return order;
+    }
+
+    private MesProScheduleOrderPreflightReqVO localSourceRequest() {
+        var req = new MesProScheduleOrderPreflightReqVO();
+        req.setScopeType("SELECTED");
+        req.setScheduleOrderIds(List.of(10L));
+        return req;
+    }
 }

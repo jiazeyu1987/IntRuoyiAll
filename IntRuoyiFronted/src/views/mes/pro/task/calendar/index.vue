@@ -105,6 +105,10 @@
                 role="button"
                 tabindex="0"
               >
+                <div v-if="cell.info?.dateShiftMode === 'REST' && (cell.info?.totalTaskCount ?? 0) > 0"
+                     class="calendar-day-badge is-warning">
+                  休息日仍有正式任务，请核对排程冲突
+                </div>
                 <div class="calendar-cell-head">
                   <div class="calendar-day-meta">
                     <span class="calendar-day-number">{{ cell.dayNumber }}</span>

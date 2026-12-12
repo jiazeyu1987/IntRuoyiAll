@@ -1787,10 +1787,8 @@ public class MesProScheduleCalendarServiceImpl implements MesProScheduleCalendar
                 occupancyEnd = rangeEnd;
             }
             while (!cursor.isAfter(occupancyEnd)) {
-                if (!MesProScheduleCalendarRuleSupport.DATE_SHIFT_REST.equals(
-                        resolveDateShiftMode(cursor, rule, ruleMap, holidayDateSet))) {
-                    tasksByDate.computeIfAbsent(cursor.toString(), key -> new ArrayList<>()).add(row);
-                }
+                // Persisted task occupancy remains a fact when calendar rules change.
+                tasksByDate.computeIfAbsent(cursor.toString(), key -> new ArrayList<>()).add(row);
                 cursor = cursor.plusDays(1);
             }
         }

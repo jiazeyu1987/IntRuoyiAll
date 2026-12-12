@@ -67,6 +67,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.lenient;
@@ -433,9 +435,10 @@ class ThirdPartyFeedbackImportServiceImplTest {
         assertEquals(List.of(), result.getImportRecordIds());
         assertEquals(List.of(), result.getDirectWorkReportDetails());
         assertEquals(2, result.getSkippedRows());
-        assertEquals(1, result.getDirectWorkReportSkipWarnings().size());
+        assertEquals(2, result.getDirectWorkReportSkipWarnings().size());
+        assertEquals("SOURCE_ORDER_MISSING", result.getDirectWorkReportSkipWarnings().get(0).getReasonCode());
         ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning warning =
-                result.getDirectWorkReportSkipWarnings().get(0);
+                result.getDirectWorkReportSkipWarnings().get(1);
         assertEquals("FEEDBACK_USER_NOT_FOUND", warning.getReasonCode());
         assertEquals("A2020002", warning.getFeedbackUserCode());
         assertEquals("881MO093613", warning.getWorkOrderCode());
@@ -635,7 +638,7 @@ class ThirdPartyFeedbackImportServiceImplTest {
     }
 
     @Test
-    void importDirectWorkReportWorkbook_whenSameSourceRowImportedTwice_shouldAccumulateFormalFeedbackOnly() throws Exception {
+    void importDirectWorkReportWorkbook_whenSameSourceRowImportedTwice_shouldRejectWithoutAdditionalWrites() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "李萍.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buildLiPingWorkbook());
         MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder()
@@ -725,22 +728,20 @@ class ThirdPartyFeedbackImportServiceImplTest {
                 .thenAnswer(invocation -> List.copyOf(formalFeedbacks));
 
         ThirdPartyFeedbackImportResult first = service.importDirectWorkReportWorkbook(file);
-        ThirdPartyFeedbackImportResult second = service.importDirectWorkReportWorkbook(file);
-
+        when(importRecordMapper.selectBySourceFingerprint(anyString(), anyString(), anyInt()))
+                .thenReturn(MesProFeedbackImportRecordDO.builder().id(700L).build());
+        ServiceException duplicate = assertThrows(ServiceException.class,
+                () -> service.importDirectWorkReportWorkbook(file));
+        assertEquals(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FEEDBACK_IMPORT_ROW_DUPLICATE.getCode(), duplicate.getCode());
         assertEquals(1, first.getImportedCount());
-        assertEquals(1, second.getImportedCount());
         assertEquals(1, first.getSubmittedCount());
-        assertEquals(1, second.getSubmittedCount());
-        assertEquals(List.of("FB-001"), first.getFeedbackCodes());
-        assertEquals(List.of("FB-002"), second.getFeedbackCodes());
-        assertEquals(new BigDecimal("213.000000"),
-                first.getDirectWorkReportDetails().get(0).getAfterReportedQuantity());
-        assertEquals(new BigDecimal("426.000000"),
-                second.getDirectWorkReportDetails().get(0).getAfterReportedQuantity());
-        verify(importRecordMapper, never()).selectAppliedDirectProgressListByScheduleOrderId(10L);
-        verify(feedbackService, times(2)).createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class));
+        assertEquals(new BigDecimal("0.000000"), first.getDirectWorkReportDetails().get(0).getBeforeReportedQuantity());
+        assertEquals(new BigDecimal("213.000000"), first.getDirectWorkReportDetails().get(0).getAfterReportedQuantity());
+        assertEquals(1, formalFeedbacks.size());
+        verify(importRecordMapper, times(1)).insert(any(MesProFeedbackImportRecordDO.class));
+        verify(feedbackService, times(1)).createFeedbackWithScheduleSnapshot(any(MesProFeedbackSaveReqVO.class));
         verify(feedbackService).submitFeedback(900L, true);
-        verify(feedbackService).submitFeedback(901L, true);
+        verify(feedbackService, never()).submitFeedback(901L, true);
     }
 
     @Test
@@ -788,9 +789,10 @@ class ThirdPartyFeedbackImportServiceImplTest {
         assertEquals(List.of(), result.getImportRecordIds());
         assertEquals(List.of(), result.getDirectWorkReportDetails());
         assertEquals(2, result.getSkippedRows());
-        assertEquals(1, result.getDirectWorkReportSkipWarnings().size());
+        assertEquals(2, result.getDirectWorkReportSkipWarnings().size());
+        assertEquals("SOURCE_ORDER_MISSING", result.getDirectWorkReportSkipWarnings().get(0).getReasonCode());
         ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning warning =
-                result.getDirectWorkReportSkipWarnings().get(0);
+                result.getDirectWorkReportSkipWarnings().get(1);
         assertEquals("REMAINING_NOT_ENOUGH", warning.getReasonCode());
         assertTrue(warning.getReason().contains("超过当前工序剩余数量"));
         assertEquals(new BigDecimal("200"), warning.getFeedbackQuantity());

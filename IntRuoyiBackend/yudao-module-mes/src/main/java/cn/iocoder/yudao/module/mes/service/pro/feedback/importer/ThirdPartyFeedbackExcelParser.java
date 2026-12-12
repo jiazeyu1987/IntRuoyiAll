@@ -120,6 +120,7 @@ public class ThirdPartyFeedbackExcelParser {
         try (Workbook workbook = WorkbookFactory.create(inputStream)) {
             DataFormatter formatter = new DataFormatter();
             List<DirectWorkReportExcelRow> rows = new ArrayList<>();
+            List<ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning> skipWarnings = new ArrayList<>();
             int skippedRows = 0;
             int nonEmptySheetCount = 0;
             for (int sheetIndex = 0; sheetIndex < workbook.getNumberOfSheets(); sheetIndex++) {
@@ -131,12 +132,13 @@ public class ThirdPartyFeedbackExcelParser {
                 validateLiPingDirectWorkReportHeaders(sheet, formatter);
                 LiPingSheetRows sheetRows = parseLiPingDirectWorkReportRows(sheet, formatter);
                 rows.addAll(sheetRows.rows());
+                skipWarnings.addAll(sheetRows.skipWarnings());
                 skippedRows += sheetRows.skippedRows();
             }
             if (nonEmptySheetCount == 0 || (rows.isEmpty() && skippedRows == 0)) {
                 throw exception(PRO_FEEDBACK_IMPORT_WORKBOOK_EMPTY);
             }
-            return new DirectWorkReportExcelParseResult(nonEmptySheetCount, skippedRows, rows);
+            return new DirectWorkReportExcelParseResult(nonEmptySheetCount, skippedRows, rows, skipWarnings);
         } catch (cn.iocoder.yudao.framework.common.exception.ServiceException ex) {
             throw ex;
         } catch (Exception ex) {
@@ -238,6 +240,7 @@ public class ThirdPartyFeedbackExcelParser {
 
     private LiPingSheetRows parseLiPingDirectWorkReportRows(Sheet sheet, DataFormatter formatter) {
         List<DirectWorkReportExcelRow> result = new ArrayList<>();
+        List<ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning> skipWarnings = new ArrayList<>();
         int skippedRows = 0;
         String lastProductionTaskCode = "";
         String lastProductionWorkOrderCode = "";
@@ -259,6 +262,16 @@ public class ThirdPartyFeedbackExcelParser {
             }
             if (taskCode.isBlank() || workOrderCode.isBlank()) {
                 skippedRows++;
+                ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning warning =
+                        new ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning();
+                warning.setSheetName(sheet.getSheetName());
+                warning.setRowNo(rowNo);
+                warning.setWorkOrderCode(workOrderCode);
+                warning.setReasonCode("SOURCE_ORDER_MISSING");
+                String missingFields = taskCode.isBlank()
+                        ? (workOrderCode.isBlank() ? "任务单、生产订单" : "任务单") : "生产订单";
+                warning.setReason("字段[" + missingFields + "]为空且无可承接的前行值，本行已跳过，未生成报工。");
+                skipWarnings.add(warning);
                 continue;
             }
             String itemCode = normalize(formatter.formatCellValue(row.getCell(2)));
@@ -290,7 +303,7 @@ public class ThirdPartyFeedbackExcelParser {
             lastProductionItemCode = itemCode;
             lastProductionItemName = itemName;
         }
-        return new LiPingSheetRows(skippedRows, result);
+        return new LiPingSheetRows(skippedRows, result, skipWarnings);
     }
 
     private boolean isBlankRow(Row row, DataFormatter formatter) {
@@ -357,6 +370,7 @@ public class ThirdPartyFeedbackExcelParser {
         return normalized;
     }
 
-    private record LiPingSheetRows(int skippedRows, List<DirectWorkReportExcelRow> rows) {
+    private record LiPingSheetRows(int skippedRows, List<DirectWorkReportExcelRow> rows,
+                                  List<ThirdPartyFeedbackImportResult.DirectWorkReportSkipWarning> skipWarnings) {
     }
 }
