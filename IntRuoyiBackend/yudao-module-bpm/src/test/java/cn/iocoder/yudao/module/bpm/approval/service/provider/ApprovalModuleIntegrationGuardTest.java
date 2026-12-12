@@ -114,12 +114,15 @@ class ApprovalModuleIntegrationGuardTest {
                                 ApprovalTaskViewType.MY_INITIATED),
                         Set.of(ApprovalTaskCapability.TIMELINE, ApprovalTaskCapability.NOTIFICATION,
                                 ApprovalTaskCapability.AUDIT, ApprovalTaskCapability.SIGNATURE_AUTHORIZATION,
-                                ApprovalTaskCapability.EVIDENCE_LEDGER))));
+                                ApprovalTaskCapability.EVIDENCE_LEDGER)),
+                provider(ApprovalModuleCode.MES_FEEDBACK,
+                        Set.of(ApprovalTaskViewType.TODO, ApprovalTaskViewType.DONE,
+                                ApprovalTaskViewType.MY_INITIATED),
+                        Set.of(ApprovalTaskCapability.TIMELINE, ApprovalTaskCapability.AUDIT))));
         ApprovalModuleIntegrationGuard guard = new ApprovalModuleIntegrationGuard(registry,
                 new ApprovalModuleIntegrationDeclarations());
 
         assertDoesNotThrow(guard::validate);
-        assertThrows(IllegalArgumentException.class, () -> registry.requireProvider(ApprovalModuleCode.MES_FEEDBACK));
     }
 
     private static ApprovalModuleIntegrationDeclaration declaration(ApprovalModuleCode moduleCode,

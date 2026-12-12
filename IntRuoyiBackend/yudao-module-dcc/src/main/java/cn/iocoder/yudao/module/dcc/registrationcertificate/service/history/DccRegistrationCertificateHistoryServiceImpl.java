@@ -8,7 +8,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
-import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -167,23 +166,6 @@ public class DccRegistrationCertificateHistoryServiceImpl implements DccRegistra
                 rs.getObject("reviewed_by", Long.class),
                 rs.getObject("reviewed_at", java.time.LocalDateTime.class),
                 null, null), tenantId, certificateId);
-        var attributeItems = jdbcTemplate.query("""
-                SELECT actor_id,version_id,detail_json,occurred_at
-                FROM dcc_registration_certificate_audit
-                WHERE tenant_id=? AND certificate_id=? AND event_type='MODIFY_CERTIFICATE_ATTRIBUTES' AND result='SUCCESS'
-                ORDER BY occurred_at,id
-                """, (rs,index)-> {
-            var detail=cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(rs.getString("detail_json"),Map.class);
-            return new DccRegistrationCertificateHistoryItem("MODIFY_CERTIFICATE_ATTRIBUTES","MODIFY_CERTIFICATE_ATTRIBUTES",
-                    cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(detail.get("before")),
-                    cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(detail.get("after")),
-                    rs.getObject("actor_id",Long.class),null,null,rs.getObject("version_id",Long.class),
-                    null,null,null,null,null,null,null,null,null,rs.getObject("occurred_at",LocalDateTime.class),null,null,null,null);
-        },tenantId,certificateId);
-        if(!attributeItems.isEmpty()) {
-            items=new java.util.ArrayList<>(items);items.addAll(attributeItems);
-            items.sort(java.util.Comparator.comparing(DccRegistrationCertificateHistoryItem::occurredAt));
-        }
         Map<Long, String> changeUserNames = resolveChangeUserNames(items);
         Map<Long, DccRegistrationCertificateOperationAudit> renewalAudits =
                 operationAuditService.getRenewalAudits(tenantId, certificateId);

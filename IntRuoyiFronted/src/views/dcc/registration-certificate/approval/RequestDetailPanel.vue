@@ -23,7 +23,6 @@
         <el-descriptions-item label="本次变更批件批准日">{{ detail.submission?.approvalDate || '未记录' }}</el-descriptions-item>
         <el-descriptions-item label="原主证批准日">{{ detail.originalApprovalDate || '未记录' }}</el-descriptions-item>
       </el-descriptions>
-      <AttributeComparison v-if="detail.submission?.operation === 'MODIFY_CERTIFICATE_ATTRIBUTES'" :before="detail.submission.before" :after="detail.submission.after" />
       <el-form v-if="facts" class="mt-16px" label-width="140px"><FactsFields :model-value="facts" readonly /></el-form>
       <el-descriptions v-if="draft" :column="2" border>
         <el-descriptions-item v-for="(label, key) in draftLabels" :key="key" :label="label">{{ display(draft[key], key) }}</el-descriptions-item>
@@ -45,7 +44,6 @@
   </el-dialog>
 </template>
 <script setup lang="ts">
-import AttributeComparison from '../modify/AttributeComparison.vue'
 import request from '@/config/axios'
 import FactsFields from '../shared/FactsFields.vue'
 import { parseFacts, factLabels, factOptions, type CertificateType } from '../shared/facts'

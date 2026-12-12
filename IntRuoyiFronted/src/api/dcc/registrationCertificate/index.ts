@@ -681,23 +681,3 @@ export const getRegistrationCertificateEvidence = (id:number|string,versionId?:n
 
 export const addRegistrationCertificateProducts = (id:number|string, data:{expectedRowVersion:number;projectCodeIds:Array<number|string>}) =>
   request.post<boolean>({url:`/dcc/registration-certificates/${id}/products`,data})
-
-export interface RegistrationCertificateAttributeInput {
-  expectedRowVersion: number
-  ownerCompanyId: number | string
-  ownProduct: boolean
-  projectCodeIds: Array<number | string>
-  projectCode?: string
-  reason: string
-  sourceRequestId?: number | string
-}
-const attributeBase = '/dcc/registration-certificates/attribute-modifications'
-export const submitCertificateAttributes = (id: number | string, data: RegistrationCertificateAttributeInput, key: string) =>
-  request.post({ url: `${attributeBase}/${id}`, data, headers: { 'Idempotency-Key': key } })
-export const getAttributeCompanies = (keyword = '') => request.get({ url: `${attributeBase}/companies`, params: { keyword } })
-export const getAttributeProjects = (params: { keyword?: string; ids?: string }) => request.get({ url: `${attributeBase}/projects`, params })
-export const getAttributeProjectProduct = (projectCodeId: number | string): Promise<DccRegistrationCertificateProjectProduct> =>
-  request.get({ url: `${attributeBase}/project-product`, params: { projectCodeId } })
-
-export const withdrawCertificateAttributes = (id: number | string, reason: string) =>
-  request.post({url: `${attributeBase}/requests/${id}/withdraw`, data: {reason}})

@@ -44,15 +44,6 @@ public class MesVersionOperateLogService {
                         + "；目标版本：" + after.getVersionNo(), details);
     }
 
-    public void unbindRouteProduct(Long routeId, Long itemId, Object beforeSnapshots) {
-        JSONObject details = new JSONObject(true);
-        details.put("routeId", routeId);
-        details.put("itemId", itemId);
-        details.put("beforeSnapshots", beforeSnapshots);
-        write("工艺流程", "解绑产品", routeId, SecurityFrameworkUtils.getLoginUserId(),
-                "工艺流程【" + routeId + "】解绑产品【" + itemId + "】，立即生效", details);
-    }
-
     public void qa(String operation, MesQaInspectionRegulationDO regulation,
                    MesQaInspectionRegulationVersionDO before, MesQaInspectionRegulationVersionDO after) {
         JSONObject details = new JSONObject(true);

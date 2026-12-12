@@ -259,12 +259,10 @@
                   label="操作"
                   align="center"
                   fixed="right"
-                  :width="getCurrentColumnWidthString('actions', 210)"
+                  :width="getCurrentColumnWidthString('actions', 150)"
                 >
                   <template #default="{ row }">
                     <div class="registration-certificate-row-actions registration-certificate-row-actions--compact">
-                      <el-button v-if="row.status === 'CURRENT' && canChangeRegistrationCertificate" link type="primary"
-                        :disabled="row.hasPendingChange || row.hasPendingRenewal" @click="selectedModifyId=row.certificateId;showModifyDialog=true">修改</el-button>
                       <el-button link type="primary" @click="openDetail(row.certificateId, row.versionId)">
                         详情
                       </el-button>
@@ -464,7 +462,7 @@
         </div>
       </el-tab-pane>
 
-      <el-tab-pane v-if="canUploadRegistrationCertificate || canChangeRegistrationCertificate" name="applications" label="我的上传申请"><MyApplications v-if="activeTab==='applications'"/></el-tab-pane>
+      <el-tab-pane v-if="canUploadRegistrationCertificate" name="applications" label="我的上传申请"><MyApplications v-if="activeTab==='applications'"/></el-tab-pane>
     </el-tabs>
   </ContentWrap>
 
@@ -483,7 +481,6 @@
     :certificate="selectedChangeCertificate"
     @saved="handleChangeSaved"
   />
-  <ModifyDialog v-model="showModifyDialog" :certificate-id="selectedModifyId" @saved="loadPage" />
   <RegistrationCertificateReminderConfigDialog ref="reminderConfigDialogRef" />
 </template>
 
@@ -494,7 +491,6 @@ import { useLatestListRequest } from '@/hooks/web/useServerListFilter'
 import { parseFacts } from '../shared/facts'
 import CategoryFilters from '../shared/CategoryFilters.vue'
 import { formatListCertificateType } from '../shared/listDisplay'
-import ModifyDialog from '../modify/ModifyDialog.vue'
 import MyApplications from '../upload/MyApplications.vue'
 const configRouter = useRouter()
 import { computed, onActivated, onMounted, reactive, ref, watch } from 'vue'
@@ -592,12 +588,10 @@ const oldTotal = ref(0)
 const showUploadDialog = ref(false)
 const showRenewalDialog = ref(false)
 const selectedRenewalCertificate = ref<DccRegistrationCertificatePageItemVO>()
-const showModifyDialog = ref(false)
-const selectedModifyId = ref<number|string>()
 const showChangeDialog = ref(false)
 const selectedChangeCertificate = ref<DccRegistrationCertificatePageItemVO>()
 const reminderConfigDialogRef = ref<InstanceType<typeof RegistrationCertificateReminderConfigDialog>>()
-const CURRENT_TABLE_KEY = 'dcc.registrationCertificate.current.attributeModificationV2'
+const CURRENT_TABLE_KEY = 'dcc.registrationCertificate.current.actionsDoubleWidthV1'
 const OLD_TABLE_KEY = 'dcc.registrationCertificate.old.unifiedViewActionV1'
 
 type RegistrationCertificatePageQuery = DccRegistrationCertificatePageReqVO &
@@ -678,7 +672,7 @@ const currentColumnDefinitions: UserTableColumnDefinition[] = [
   { key: 'effectiveDate', label: '生效日', width: 120, sortable: 'custom' },
   { key: 'hasRegistrationFile', label: '注册证文件', width: 120, sortable: 'custom' },
   { key: 'remark', label: '备注', minWidth: 220, sortable: 'custom' },
-  { key: 'actions', label: '操作', width: 210, hideable: false, business: false, sortable: false }
+  { key: 'actions', label: '操作', width: 150, hideable: false, business: false, sortable: false }
 ]
 
 const oldColumnDefinitions: UserTableColumnDefinition[] = [
@@ -1419,11 +1413,6 @@ const listColumnFilterDefinitions1 = computed<ListColumnFilterDefinition[]>(() =
   width: 100%;
 }
 
-/* 隐藏表头列宽拖动手柄的竖条，保留触摸拖动区域。 */
-.registration-certificate-current-table :deep(.table-touch-column-resize::after) {
-  display: none;
-}
-
 .registration-certificate-current-table :deep(.el-table__body-wrapper) {
   overflow-y: auto;
 }
@@ -1472,7 +1461,7 @@ const listColumnFilterDefinitions1 = computed<ListColumnFilterDefinition[]>(() =
 }
 
 .registration-certificate-row-actions--compact {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
 }
 

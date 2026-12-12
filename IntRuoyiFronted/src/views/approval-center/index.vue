@@ -718,7 +718,8 @@ const supportedModuleCodes: ApprovalModuleCode[] = [
   'BPM',
   'DCC',
   'EDHR',
-  'SHOWROOM'
+  'SHOWROOM',
+  'MES_FEEDBACK'
 ]
 const EMPTY_APPROVAL_DISPLAY = '--'
 

@@ -520,8 +520,6 @@ public class DccRegistrationCertificateRenewalService {
         if (!STATUS_ACTIVE.equals(certificate.getStatus()) || certificate.getCurrentVersionId() == null) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_STATUS_INVALID);
         }
-        if (certificateMapper.countPendingAttributeModifications(command.tenantId(), certificate.getId()) > 0)
-            throw new ServiceException(400, "注册证属性修改正在审批，不能同时办理延续");
         if (certificate.getPendingVersionId() != null) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_RENEWAL_PENDING_CONFLICT);
         }

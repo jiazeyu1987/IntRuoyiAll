@@ -112,13 +112,13 @@ public class DccRegistrationCertificateUploadController {
     }
 
     @GetMapping("/my-requests")
-    @PreAuthorize("@ss.hasAnyPermissions('dcc:registration-certificate:upload:create', 'dcc:registration-certificate:change:submit')")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:upload:create')")
     public CommonResult<List<java.util.Map<String,Object>>> myRequests() {
         return success(uploadService.listMyRequests(TenantContextHolder.getRequiredTenantId(), getLoginUserId()));
     }
 
     @GetMapping("/my-request")
-    @PreAuthorize("@ss.hasAnyPermissions('dcc:registration-certificate:upload:create', 'dcc:registration-certificate:change:submit')")
+    @PreAuthorize("@ss.hasPermission('dcc:registration-certificate:upload:create')")
     public CommonResult<java.util.Map<String,Object>> myRequest(@RequestParam("id") Long id) {
         return success(uploadService.getMyRequest(TenantContextHolder.getRequiredTenantId(), getLoginUserId(), id));
     }

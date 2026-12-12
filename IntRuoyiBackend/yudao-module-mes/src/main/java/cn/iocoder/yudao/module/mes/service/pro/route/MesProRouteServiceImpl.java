@@ -452,7 +452,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         }
         inheritCopiedProductionProcessConfigs(inheritedRouteLevelConfigSnapshots, sourceVersion,
                 copiedRouteProcessIds);
-        inheritCopiedMaterialConfigs(inheritedRouteLevelConfigSnapshots, sourceVersion, copiedRouteProcessIds, targetRoute.getId());
+        inheritCopiedMaterialConfigs(inheritedRouteLevelConfigSnapshots, sourceVersion, copiedRouteProcessIds);
         inheritCopiedProductionLeaders(inheritedRouteLevelConfigSnapshots, sourceVersion, targetRoute);
         if (sourceVersion != null) {
             copyScheduleConfigs(sourceRouteId, sourceVersion.getId(), targetVersion.getId(), copiedRouteProcessIds);
@@ -1407,8 +1407,10 @@ public class MesProRouteServiceImpl implements MesProRouteService {
                 throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, sourceVersion.getId());
             }
             Long sourceRouteProcessId = sourceConfig.getLong("routeProcessId");
-            Long targetRouteProcessId = resolveCopiedRouteProcessId(
-                    sourceVersion.getRouteId(), sourceRouteProcessId, copiedRouteProcessIds);
+            Long targetRouteProcessId = copiedRouteProcessIds.get(sourceRouteProcessId);
+            if (targetRouteProcessId == null) {
+                throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, sourceVersion.getId());
+            }
             JSONObject copiedConfig = JSON.parseObject(sourceConfig.toJSONString());
             copiedConfig.put("routeProcessId", targetRouteProcessId);
             JSONArray parameterRules = copiedConfig.getJSONArray("parameterRules");
@@ -1463,7 +1465,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
 
     private void inheritCopiedMaterialConfigs(JSONObject inheritedConfigSnapshots,
                                                MesProRouteVersionDO sourceVersion,
-                                               Map<Long, Long> copiedRouteProcessIds, Long targetRouteId) {
+                                               Map<Long, Long> copiedRouteProcessIds) {
         if (sourceVersion == null) {
             return;
         }
@@ -1493,12 +1495,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             materials.put("outputMaterialIds", JSON.parseArray(outputs.toJSONString()));
             copiedMaterials.add(materials);
         }
-        // Material coverage follows actual batch configuration, not every scheduling process.
-        Set<Long> batchProcessIds = routeFlowProcessConfigMapper
-                .selectListByRouteIdAndUseType(targetRouteId, MesProRouteFlowConfigTypeEnum.BATCH.getType())
-                .stream().map(MesProRouteFlowProcessConfigDO::getRouteProcessId)
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        if (!mappedProcessIds.equals(batchProcessIds)) {
+        if (!mappedProcessIds.equals(new LinkedHashSet<>(copiedRouteProcessIds.values()))) {
             throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, sourceVersion.getId());
         }
         inheritedConfigSnapshots.put(BATCH_USE_CONFIGS_KEY, copiedMaterials);

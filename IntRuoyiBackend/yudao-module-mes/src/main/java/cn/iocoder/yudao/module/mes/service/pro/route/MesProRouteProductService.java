@@ -14,8 +14,6 @@ import java.util.List;
  */
 public interface MesProRouteProductService {
 
-    void unbindRouteProduct(Long routeId, Long itemId);
-
     java.util.Set<Long> getOtherRouteItemIds(Long routeId);
 
     /**

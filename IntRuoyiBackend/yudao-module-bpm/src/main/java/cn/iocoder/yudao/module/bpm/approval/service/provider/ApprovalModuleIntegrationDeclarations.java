@@ -46,7 +46,13 @@ public class ApprovalModuleIntegrationDeclarations {
                         Set.of(ApprovalTaskCapability.TIMELINE, ApprovalTaskCapability.NOTIFICATION,
                                 ApprovalTaskCapability.AUDIT, ApprovalTaskCapability.SIGNATURE_AUTHORIZATION,
                                 ApprovalTaskCapability.EVIDENCE_LEDGER),
-                        "/showroom/approval")
+                        "/showroom/approval"),
+                ApprovalModuleIntegrationDeclaration.required(ApprovalModuleCode.MES_FEEDBACK, "MES 报工审批",
+                        "mes-feedback-approval",
+                        Set.of(ApprovalTaskViewType.TODO, ApprovalTaskViewType.DONE,
+                                ApprovalTaskViewType.MY_INITIATED),
+                        Set.of(ApprovalTaskCapability.TIMELINE, ApprovalTaskCapability.AUDIT),
+                        "/mes/pro/feedback")
         ));
     }
 

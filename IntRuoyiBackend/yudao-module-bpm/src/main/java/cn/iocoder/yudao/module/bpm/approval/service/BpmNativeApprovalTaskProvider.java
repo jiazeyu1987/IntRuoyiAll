@@ -892,8 +892,7 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider, Appr
         }
         if (REGISTRATION_CERTIFICATE_UPLOAD_OPERATION.equals(operation)
                 || REGISTRATION_CERTIFICATE_RENEWAL_OPERATION.equals(operation)
-                || REGISTRATION_CERTIFICATE_CHANGE_OPERATION.equals(operation)
-                || "MODIFY_CERTIFICATE_ATTRIBUTES".equals(operation)) {
+                || REGISTRATION_CERTIFICATE_CHANGE_OPERATION.equals(operation)) {
             return true;
         }
         throw new IllegalArgumentException(
@@ -907,8 +906,7 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider, Appr
         }
         if (!REGISTRATION_CERTIFICATE_UPLOAD_OPERATION.equals(operation)
                 && !REGISTRATION_CERTIFICATE_RENEWAL_OPERATION.equals(operation)
-                && !REGISTRATION_CERTIFICATE_CHANGE_OPERATION.equals(operation)
-                && !"MODIFY_CERTIFICATE_ATTRIBUTES".equals(operation)) {
+                && !REGISTRATION_CERTIFICATE_CHANGE_OPERATION.equals(operation)) {
             throw new IllegalArgumentException(
                     "APPROVAL_BUSINESS_SUMMARY_VARIABLE_INVALID: registration certificate operation");
         }
@@ -988,7 +986,6 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider, Appr
                 if (REGISTRATION_CERTIFICATE_CHANGE_OPERATION.equals(operation)) {
                     yield "注册证变更审批";
                 }
-                if ("MODIFY_CERTIFICATE_ATTRIBUTES".equals(operation)) yield "注册证属性修改审批";
                 yield "注册证上传审批";
             }
             case "VIEW_OLD_CERTIFICATE" -> "旧注册证查看审批";

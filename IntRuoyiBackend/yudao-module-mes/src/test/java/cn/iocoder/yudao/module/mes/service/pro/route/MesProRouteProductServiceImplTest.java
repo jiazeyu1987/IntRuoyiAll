@@ -36,47 +36,6 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class MesProRouteProductServiceImplTest {
-    @Mock
-    private cn.iocoder.yudao.module.mes.service.pro.craft.MesProCraftService craftService;
-    @Mock
-    private cn.iocoder.yudao.module.mes.service.audit.MesVersionOperateLogService versionOperateLogService;
-
-    @Test
-    void unbindImmediatelyRemovesFormalAndDraftBindingsAndLogsWithoutApproval() {
-        when(routeMapper.selectByIdForUpdate(1L)).thenReturn(MesProRouteDO.builder().id(1L).build());
-        var formal = MesProRouteProductDO.builder().id(8L).routeId(1L).itemId(99L).build();
-        when(routeProductMapper.selectByItemId(99L)).thenReturn(formal);
-        String snapshot = "{\"configSnapshots\":{\"products\":{\"99\":{\"itemId\":99},\"100\":{\"itemId\":100}},\"productBoms\":{}}}";
-        var active = MesProRouteVersionDO.builder().id(10L).routeId(1L).active(true)
-                .lifecycleStatus("ACTIVE").routeSnapshotJson(snapshot).build();
-        var draft = MesProRouteVersionDO.builder().id(11L).routeId(1L).active(false)
-                .lifecycleStatus("DRAFT").routeSnapshotJson(snapshot).build();
-        when(routeVersionMapper.selectListByRouteIdForUpdate(1L)).thenReturn(List.of(active, draft));
-        routeProductService.unbindRouteProduct(1L, 99L);
-        verify(routeProductMapper).deleteById(8L);
-        verify(routeProductBomService).deleteRouteProductBomByRouteIdAndProductId(1L, 99L);
-        var updates = ArgumentCaptor.forClass(MesProRouteVersionDO.class);
-        verify(routeVersionMapper, org.mockito.Mockito.times(2)).updateById(updates.capture());
-        for (var update : updates.getAllValues()) {
-            var products = com.alibaba.fastjson.JSON.parseObject(update.getRouteSnapshotJson()).getJSONObject("configSnapshots").getJSONObject("products");
-            org.junit.jupiter.api.Assertions.assertFalse(products.containsKey("99"));
-            org.junit.jupiter.api.Assertions.assertTrue(products.containsKey("100"));
-            org.junit.jupiter.api.Assertions.assertNotNull(update.getRouteSnapshotSha256());
-        }
-        verify(versionOperateLogService).unbindRouteProduct(eq(1L), eq(99L), any());
-        org.mockito.Mockito.verifyNoInteractions(routeCandidateConfigService);
-    }
-
-    @Test
-    void unbindDoesNotRewriteContentAlreadyUnderApproval() {
-        when(routeMapper.selectByIdForUpdate(1L)).thenReturn(MesProRouteDO.builder().id(1L).build());
-        when(routeVersionMapper.selectListByRouteIdForUpdate(1L)).thenReturn(List.of(
-                MesProRouteVersionDO.builder().id(10L).lifecycleStatus("PENDING_APPROVAL").build()));
-        AssertUtils.assertServiceException(() -> routeProductService.unbindRouteProduct(1L, 99L),
-                ErrorCodeConstants.PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE, 10L, "PENDING_APPROVAL");
-        org.mockito.Mockito.verifyNoInteractions(routeProductMapper, versionOperateLogService);
-    }
-
     @Test
     void candidateCreateRejectsUnavailableItemBeforeSnapshotWrite() {
         var version = MesProRouteVersionDO.builder().id(10L).routeId(1L).active(false).lifecycleStatus("DRAFT").build();

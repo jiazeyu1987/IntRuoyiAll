@@ -1,5 +1,4 @@
 const labels: Record<string, string> = {
-  MODIFY_CERTIFICATE_ATTRIBUTES: '注册证属性修改已批准',
   RENEWAL_UPLOADED: '延续注册资料上传',
   CHANGE_SUBMITTED: '变更申请提交',
   CHANGE_APPLIED: '变更已应用',

@@ -437,38 +437,6 @@ class DccRegistrationCertificateApprovalRuntimeTest {
         verify(bindingMapper, never()).insert(any(DccRegistrationCertificateBpmBindingDO.class));
     }
 
-    @Test
-    void attributeApprovalAppliesExactlyOnceAndDoesNotCreateFileGrant() {
-        var attributes=org.mockito.Mockito.mock(cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateAttributeService.class);
-        org.springframework.test.util.ReflectionTestUtils.setField(service,"attributeService",attributes);
-        var request=request("BPM_BOUND");request.setRequestType(REQUEST_TYPE_UPLOAD_CERTIFICATE);
-        request.setDetailJson("{\"operation\":\"MODIFY_CERTIFICATE_ATTRIBUTES\"}");
-        var binding=binding("RUNNING");
-        when(bindingMapper.selectByProcessInstanceId(TENANT_ID,"proc-1")).thenReturn(binding);
-        when(requestMapper.selectById(1001L)).thenReturn(request);
-        var command=new DccRegistrationCertificateApprovalCallbackCommand("proc-1","attribute-approval",null,null);
-        assertEquals("APPROVED",service.approve(TENANT_ID,200L,command).status());
-        assertEquals("APPROVED",service.approve(TENANT_ID,200L,command).status());
-        verify(attributes).approve(TENANT_ID,200L,1001L);
-        org.mockito.Mockito.verifyNoInteractions(grantService,uploadService,changeService,renewalService);
-    }
-
-    @Test
-    void attributeRejectionAndWithdrawalLeaveFormalDataUntouched() {
-        var attributes=org.mockito.Mockito.mock(cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate.DccRegistrationCertificateAttributeService.class);
-        org.springframework.test.util.ReflectionTestUtils.setField(service,"attributeService",attributes);
-        var request=request("BPM_BOUND");request.setRequestType(REQUEST_TYPE_UPLOAD_CERTIFICATE);
-        request.setDetailJson("{\"operation\":\"MODIFY_CERTIFICATE_ATTRIBUTES\"}");
-        var binding=binding("RUNNING");
-        when(bindingMapper.selectByProcessInstanceId(TENANT_ID,"proc-1")).thenReturn(binding);
-        when(requestMapper.selectById(1001L)).thenReturn(request);
-        assertEquals("REJECTED",service.reject(TENANT_ID,200L,new DccRegistrationCertificateApprovalCallbackCommand("proc-1","attribute-reject","项目不符",null)).status());
-        request.setStatus("BPM_BOUND");binding.setStatus("RUNNING");
-        when(bindingMapper.selectByRequestId(TENANT_ID,1001L)).thenReturn(binding);
-        assertEquals("WITHDRAWN",service.withdraw(TENANT_ID,ACTOR_ID,1001L,"重新选择").status());
-        org.mockito.Mockito.verifyNoInteractions(attributes,productBindings,uploadService,changeService,renewalService);
-    }
-
     private static DccRegistrationCertificateAccessRequestDO request(String status) {
         DccRegistrationCertificateAccessRequestDO request = DccRegistrationCertificateAccessRequestDO.builder()
                 .id(1001L).ownerCompanyId(10L).certificateId(2001L).requesterUserId(ACTOR_ID)

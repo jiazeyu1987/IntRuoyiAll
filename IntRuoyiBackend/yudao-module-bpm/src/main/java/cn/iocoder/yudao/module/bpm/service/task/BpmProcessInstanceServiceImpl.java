@@ -457,8 +457,7 @@ public class BpmProcessInstanceServiceImpl implements BpmProcessInstanceService 
         }
         if (REGISTRATION_CERTIFICATE_UPLOAD_OPERATION.equals(operation)
                 || REGISTRATION_CERTIFICATE_RENEWAL_OPERATION.equals(operation)
-                || REGISTRATION_CERTIFICATE_CHANGE_OPERATION.equals(operation)
-                || "MODIFY_CERTIFICATE_ATTRIBUTES".equals(operation)) {
+                || REGISTRATION_CERTIFICATE_CHANGE_OPERATION.equals(operation)) {
             return true;
         }
         throw new IllegalArgumentException(

@@ -361,54 +361,6 @@ public class MesProRouteProductServiceImpl implements MesProRouteProductService 
                 buildRouteProductBomsSnapshotWithoutProduct(candidateVersion, routeId, itemId));
     }
 
-    @Resource
-    private cn.iocoder.yudao.module.mes.service.pro.craft.MesProCraftService craftService;
-    @Resource
-    private cn.iocoder.yudao.module.mes.service.audit.MesVersionOperateLogService versionOperateLogService;
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void unbindRouteProduct(Long routeId, Long itemId) {
-        craftService.lockCatalog();
-        if (routeMapper.selectByIdForUpdate(routeId) == null) {
-            throw exception(PRO_ROUTE_NOT_EXISTS);
-        }
-        itemMapper.selectByIdForUpdate(itemId);
-        List<MesProRouteVersionDO> versions = routeVersionMapper.selectListByRouteIdForUpdate(routeId);
-        // 已送审的内容不能在审批期间改写；解绑本身不创建审批。
-        for (MesProRouteVersionDO version : versions) {
-            if (Set.of("PENDING_APPROVAL", "READY_TO_PUBLISH").contains(version.getLifecycleStatus())) {
-                throw exception(PRO_ROUTE_VERSION_CANDIDATE_NOT_PUBLISHABLE,
-                        version.getId(), version.getLifecycleStatus());
-            }
-        }
-        MesProRouteProductDO formal = routeProductMapper.selectByItemId(itemId);
-        boolean found = formal != null && Objects.equals(formal.getRouteId(), routeId);
-        List<Object> before = new ArrayList<>();
-        if (found) before.add(buildProductSnapshot(formal));
-        for (MesProRouteVersionDO version : versions) {
-            if (!Boolean.TRUE.equals(version.getActive()) && !"DRAFT".equals(version.getLifecycleStatus())) continue;
-            Map<String, Object> products = resolveRouteProductsSnapshot(version, routeId);
-            if (products.remove(String.valueOf(itemId)) == null) continue;
-            found = true;
-            before.add(Map.of("versionId", version.getId(), "snapshot", version.getRouteSnapshotJson()));
-            JSONObject snapshot = JSON.parseObject(version.getRouteSnapshotJson());
-            JSONObject configs = snapshot.getJSONObject("configSnapshots");
-            if (configs == null) throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, version.getId());
-            configs.put(PRODUCTS_CONFIG_KEY, products);
-            configs.put("productBoms", buildRouteProductBomsSnapshotWithoutProduct(version, routeId, itemId));
-            MesProRouteVersionDO update = new MesProRouteVersionDO();
-            update.setId(version.getId());
-            MesProRouteVersionSnapshotIdentityWriter.apply(update,
-                    MesProRouteVersionSnapshotIdentityWriter.toSnapshotJson(snapshot));
-            routeVersionMapper.updateById(update);
-        }
-        if (!found) throw exception(PRO_ROUTE_PRODUCT_NOT_EXISTS);
-        routeProductBomService.deleteRouteProductBomByRouteIdAndProductId(routeId, itemId);
-        if (formal != null && Objects.equals(formal.getRouteId(), routeId)) routeProductMapper.deleteById(formal.getId());
-        versionOperateLogService.unbindRouteProduct(routeId, itemId, before);
-    }
-
     private void validateRouteProductExists(Long id) {
         if (routeProductMapper.selectById(id) == null) {
             throw exception(PRO_ROUTE_PRODUCT_NOT_EXISTS);

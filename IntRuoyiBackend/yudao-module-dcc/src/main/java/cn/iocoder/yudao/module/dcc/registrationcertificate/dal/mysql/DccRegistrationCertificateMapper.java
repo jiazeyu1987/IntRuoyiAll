@@ -35,14 +35,6 @@ public interface DccRegistrationCertificateMapper extends BaseMapperX<DccRegistr
             """)
     int countPendingUploads(@Param("tenantId") Long tenantId, @Param("id") Long id);
 
-    @Select("""
-            SELECT COUNT(*) FROM dcc_registration_certificate_access_request
-             WHERE tenant_id = #{tenantId} AND certificate_id = #{id} AND deleted = 0
-               AND status IN ('SUBMITTED', 'BPM_BOUND')
-               AND JSON_UNQUOTE(JSON_EXTRACT(detail_json, '$.operation')) = 'MODIFY_CERTIFICATE_ATTRIBUTES'
-            """)
-    int countPendingAttributeModifications(@Param("tenantId") Long tenantId, @Param("id") Long id);
-
     default DccRegistrationCertificateDO selectByIdForUpdate(Long id) {
         return selectOne(new LambdaQueryWrapperX<DccRegistrationCertificateDO>()
                 .eq(DccRegistrationCertificateDO::getId, id)

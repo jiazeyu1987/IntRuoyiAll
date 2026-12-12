@@ -6,30 +6,26 @@
   <el-table-column label="证件类型"><template #default="{row,$index}"><span v-if="$index>=0">{{certificateTypeLabel(row)}}</span></template></el-table-column>
   <el-table-column prop="status" label="审批状态"><template #default="{row}">{{formatRegistrationCertificateWorkflowStatus(row.status)}}</template></el-table-column>
   <el-table-column prop="requestedAt" label="提交时间（北京时间）" min-width="185"><template #default="{row}">{{formatApplicationSubmittedAt(row.requestedAt)}}</template></el-table-column><el-table-column prop="rejectReason" label="驳回原因"/>
-  <el-table-column label="操作"><template #default="{row}"><el-button link @click="show(row)">申请内容</el-button><el-button v-if="summary(row).operation==='MODIFY_CERTIFICATE_ATTRIBUTES' && ['SUBMITTED','BPM_BOUND'].includes(row.status)" link type="warning" @click="withdraw(row)">撤回</el-button><el-button v-if="row.status==='REJECTED'" link type="primary" @click="retry(row)">{{summary(row).operation==='RENEWAL_CERTIFICATE'?'重新发起续证':'修改后重提'}}</el-button></template></el-table-column>
+  <el-table-column label="操作"><template #default="{row}"><el-button link @click="show(row)">申请内容</el-button><el-button v-if="row.status==='REJECTED'" link type="primary" @click="retry(row)">{{summary(row).operation==='RENEWAL_CERTIFICATE'?'重新发起续证':'修改后重提'}}</el-button></template></el-table-column>
  </el-table>
- <el-dialog v-model="showDetail" title="本次申请留档" width="900px"><el-descriptions v-if="selectedModification" :column="1" border><el-descriptions-item label="修改原因">{{ selectedModification.input.reason }}</el-descriptions-item></el-descriptions><AttributeComparison v-if="selectedModification" :before="selectedModification.before" :after="selectedModification.after"/><el-form label-width="140px"><FactsFields v-if="selectedFacts" v-model="selectedFacts" readonly/></el-form><el-table :data="selectedFiles"><el-table-column prop="originalName" label="提交文件"/><el-table-column prop="status" label="本次审批结果"><template #default="{row}">{{formatApplicationFileReview(row.status)}}</template></el-table-column></el-table></el-dialog>
- <ModifyDialog v-model="modifying" :request-id="sourceId" @saved="load"/>
+ <el-dialog v-model="showDetail" title="本次申请留档" width="900px"><el-form label-width="140px"><FactsFields v-if="selectedFacts" v-model="selectedFacts" readonly/></el-form><el-table :data="selectedFiles"><el-table-column prop="originalName" label="提交文件"/><el-table-column prop="status" label="本次审批结果"><template #default="{row}">{{formatApplicationFileReview(row.status)}}</template></el-table-column></el-table></el-dialog>
  <UploadDialog v-model="editing" :request-id="sourceId" @saved="load"/>
  <RenewalDialog v-model="renewing" :certificate="renewalCertificate" @saved="load"/>
  <ChangeDialog v-model="changing" :request-id="sourceId" @saved="load"/>
  </div>
 </template>
 <script setup lang="ts">
-import ModifyDialog from '../modify/ModifyDialog.vue'
-import AttributeComparison from '../modify/AttributeComparison.vue'
 import {onMounted,ref}from 'vue'
 import {checkPermi} from '@/utils/permission'
 import RenewalDialog from '../renewal/RenewalDialog.vue'
 import type {DccRegistrationCertificateDetailVO} from '@/api/dcc/registrationCertificate'
-import {withdrawCertificateAttributes,getMyRegistrationCertificateUploads,getMyRegistrationCertificateUpload,getRegistrationCertificateDetail}from '@/api/dcc/registrationCertificate'
+import {getMyRegistrationCertificateUploads,getMyRegistrationCertificateUpload,getRegistrationCertificateDetail}from '@/api/dcc/registrationCertificate'
 import FactsFields from '../shared/FactsFields.vue'
 import UploadDialog from './UploadDialog.vue'
 import ChangeDialog from '../change/ChangeDialog.vue'
 import type{CertificateFacts}from '../shared/facts'
 import {formatRegistrationCertificateWorkflowStatus} from '../shared/state'
 import {formatApplicationCertificateType,formatApplicationFileReview,formatApplicationSubmittedAt} from '../shared/applicationDisplay'
-const modifying=ref(false),selectedModification=ref<any>()
 const renewing=ref(false),renewalCertificate=ref<DccRegistrationCertificateDetailVO>()
 const requests=ref<any[]>([]),loading=ref(false),error=ref(''),editing=ref(false),changing=ref(false),sourceId=ref<number|string>(),showDetail=ref(false),selectedFacts=ref<CertificateFacts>(),selectedFiles=ref<any[]>([])
 const parseApplicationContent=(text:string,label:string)=>{
@@ -41,8 +37,7 @@ const parseApplicationContent=(text:string,label:string)=>{
 const summary=(row:any)=>parseApplicationContent(row.detailJson,'内容')
 const certificateTypeLabel=(row:any)=>{const detail=summary(row);return detail.factsJson?formatApplicationCertificateType(parseApplicationContent(detail.factsJson,'完整字段').certificateType):'历史申请（完整字段迁移前）'}
 const load=async()=>{loading.value=true;error.value='';try{requests.value=await getMyRegistrationCertificateUploads()}catch(e){error.value=e instanceof Error?e.message:String(e)}finally{loading.value=false}}
-const retry=async(row:any)=>{error.value='';try{const frozen=summary(row);sourceId.value=row.id;if(frozen.operation==='MODIFY_CERTIFICATE_ATTRIBUTES')modifying.value=true;else if(frozen.operation==='CHANGE_CERTIFICATE')changing.value=true;else if(frozen.operation==='UPLOAD_CERTIFICATE'&&frozen.draft)editing.value=true;else if(frozen.operation==='RENEWAL_CERTIFICATE'){if(!row.certificateId)throw new Error('续证申请缺少关联注册证，请联系注册部核对');const current=await getRegistrationCertificateDetail(row.certificateId);if(current.status!=='CURRENT')throw new Error('该注册证已不是当前有效证件，不能重新发起续证');if(!checkPermi(['dcc:registration-certificate:renewal:upload']))throw new Error('没有发起续证的权限');if(current.hasPendingRenewal)throw new Error('该注册证已有待审批或待生效的延续，请勿重复提交');renewalCertificate.value=current;renewing.value=true}else throw new Error('该历史申请未保存可重提内容，请联系注册部核对')}catch(e){error.value=e instanceof Error?e.message:String(e)}}
-const show=async(row:any)=>{try{const data=await getMyRegistrationCertificateUpload(row.id);const frozen=parseApplicationContent(data.request.detailJson,'内容');if(!frozen.factsJson)throw new Error('该历史申请未保存完整字段，请查看原审批归档');selectedModification.value=frozen.operation==='MODIFY_CERTIFICATE_ATTRIBUTES'?frozen:undefined;selectedFacts.value=parseApplicationContent(frozen.factsJson,'完整字段');selectedFiles.value=data.files;showDetail.value=true}catch(e){error.value=e instanceof Error?e.message:String(e)}}
-const withdraw=async(row:any)=>{try{const result=await useMessage().prompt('请填写撤回原因','撤回修改申请');if(!result.value?.trim())throw new Error('请填写撤回原因');await withdrawCertificateAttributes(row.id,result.value.trim());await load()}catch(e){if(e!=='cancel'&&e!=='close')error.value=e instanceof Error?e.message:String(e)}}
+const retry=async(row:any)=>{error.value='';try{const frozen=summary(row);sourceId.value=row.id;if(frozen.operation==='CHANGE_CERTIFICATE')changing.value=true;else if(frozen.operation==='UPLOAD_CERTIFICATE'&&frozen.draft)editing.value=true;else if(frozen.operation==='RENEWAL_CERTIFICATE'){if(!row.certificateId)throw new Error('续证申请缺少关联注册证，请联系注册部核对');const current=await getRegistrationCertificateDetail(row.certificateId);if(current.status!=='CURRENT')throw new Error('该注册证已不是当前有效证件，不能重新发起续证');if(!checkPermi(['dcc:registration-certificate:renewal:upload']))throw new Error('没有发起续证的权限');if(current.hasPendingRenewal)throw new Error('该注册证已有待审批或待生效的延续，请勿重复提交');renewalCertificate.value=current;renewing.value=true}else throw new Error('该历史申请未保存可重提内容，请联系注册部核对')}catch(e){error.value=e instanceof Error?e.message:String(e)}}
+const show=async(row:any)=>{try{const data=await getMyRegistrationCertificateUpload(row.id);const frozen=parseApplicationContent(data.request.detailJson,'内容');if(!frozen.factsJson)throw new Error('该历史申请未保存完整字段，请查看原审批归档');selectedFacts.value=parseApplicationContent(frozen.factsJson,'完整字段');selectedFiles.value=data.files;showDetail.value=true}catch(e){error.value=e instanceof Error?e.message:String(e)}}
 onMounted(load)
 </script>

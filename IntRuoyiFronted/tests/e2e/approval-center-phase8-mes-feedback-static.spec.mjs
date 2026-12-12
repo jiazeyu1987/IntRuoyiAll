@@ -9,13 +9,8 @@ const feedbackPage = readFileSync(resolve(root, 'src/views/mes/pro/feedback/inde
 
 assert.match(api, /ApprovalModuleCode[\s\S]*'MES_FEEDBACK'/,
   'approval center API type must include MES_FEEDBACK module code')
-const supportedModules = page.match(/const supportedModuleCodes[^=]*=\s*\[([^\]]*)\]/)?.[1]
-assert.ok(supportedModules, 'approval center must declare supported route modules')
-assert.doesNotMatch(supportedModules, /MES_FEEDBACK/,
-  'ordinary feedback must not be accepted as an approval center route module')
-const workbench = readFileSync(resolve(root, 'src/workbench-sources/mes/registration.ts'), 'utf8')
-assert.doesNotMatch(workbench, /sourceId:\s*['"](?:MES_FEEDBACK|MES_PRO_FEEDBACK)['"]/,
-  'ordinary feedback must not be registered as a workbench source')
+assert.match(page, /supportedModuleCodes[\s\S]*'MES_FEEDBACK'/,
+  'approval center route query validation must accept MES_FEEDBACK')
 assert.match(page, /row\.detailRoute/,
   'approval center must keep module formal detail route handoff')
 assert.match(feedbackPage, /route\.query\.feedbackId/,
@@ -23,4 +18,4 @@ assert.match(feedbackPage, /route\.query\.feedbackId/,
 assert.doesNotMatch(page, /ProFeedbackApi\.approveFeedback|approveFeedback\(/,
   'approval center must not execute MES feedback approval actions')
 
-console.log('ordinary feedback approval-center and workbench exclusion contract passed')
+console.log('approval-center phase8 MES feedback static contract passed')

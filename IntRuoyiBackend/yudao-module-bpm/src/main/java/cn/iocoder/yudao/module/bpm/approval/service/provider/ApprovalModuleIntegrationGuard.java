@@ -51,8 +51,6 @@ public class ApprovalModuleIntegrationGuard implements SmartInitializingSingleto
         }
 
         EnumSet<ApprovalModuleCode> missingDeclarations = EnumSet.allOf(ApprovalModuleCode.class);
-        // Kept in the enum for historical signature/audit records, no longer an integrated module.
-        missingDeclarations.remove(ApprovalModuleCode.MES_FEEDBACK);
         missingDeclarations.removeAll(declarationMap.keySet());
         if (!missingDeclarations.isEmpty()) {
             throw new IllegalStateException("APPROVAL_MODULE_DECLARATION_MISSING: " + missingDeclarations);

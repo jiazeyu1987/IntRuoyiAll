@@ -52,23 +52,6 @@ class DccRegistrationCertificateHistoryServiceTest extends BaseDbUnitTest {
     }
 
     @Test
-    void attributeApprovalAppearsWithFrozenBeforeAndAfterValues() {
-        jdbcTemplate.update("""
-                INSERT INTO dcc_registration_certificate_audit
-                  (tenant_id,owner_company_id,certificate_id,version_id,event_key,event_type,actor_id,
-                   result,result_code,request_trace_id,detail_json,occurred_at,creator)
-                VALUES (1,11,1001,2001,'ATTRIBUTE_APPROVED:9','MODIFY_CERTIFICATE_ATTRIBUTES',99,
-                        'SUCCESS','0','ATTRIBUTE:9',?,?,'99')
-                """, "{\"before\":{\"ownerCompanyName\":\"原公司\"},\"after\":{\"ownerCompanyName\":\"新公司\"}}", LocalDateTime.of(2026,12,11,10,0));
-        var rows=service.listHistory(1L,1001L);
-        assertEquals(1,rows.size());
-        assertEquals("MODIFY_CERTIFICATE_ATTRIBUTES",rows.get(0).eventType());
-        org.junit.jupiter.api.Assertions.assertTrue(rows.get(0).beforeValueJson().contains("原公司"));
-        org.junit.jupiter.api.Assertions.assertTrue(rows.get(0).afterValueJson().contains("新公司"));
-        assertEquals(List.of(),service.listHistory(2L,1001L));
-    }
-
-    @Test
     void listHistoryReturnsOrderedLifecycleAndChangeItems() {
         jdbcTemplate.update("""
                 INSERT INTO dcc_registration_certificate_lifecycle_event
