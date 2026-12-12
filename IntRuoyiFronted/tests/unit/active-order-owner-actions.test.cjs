@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const ts = require('typescript')
 const { parse } = require('vue/compiler-sfc')
-const source = fs.readFileSync(path.resolve(__dirname, '../../src/views/mes/pro/processPool/TeamLeaderWorkbenchPage.vue'), 'utf8')
+const source = fs.readFileSync(path.resolve(__dirname, '../../src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue'), 'utf8')
 const descriptor = parse(source).descriptor
 const script = ts.createSourceFile('page.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
 const declaration = script.statements.find(s => ts.isVariableStatement(s) && s.declarationList.declarations.some(d => d.name.getText(script) === 'isOwnedActiveOrder'))

@@ -8,6 +8,6 @@
     "src/api/mes/pro/feedback/pqcProjection.ts",
     "src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue",
     "src/api/mes/qc/template/index.ts",
-    "src/views/mes/pro/processPool/QaRegulationPage.vue"
+    "src/views/mes/pro/processpool/QaRegulationPage.vue"
   ]
 }

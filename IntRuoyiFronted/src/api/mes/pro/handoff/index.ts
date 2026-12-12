@@ -1,5 +1,5 @@
 import request from '@/config/axios'
-import type { ProcessPoolTimelineDetailVO } from '@/api/mes/pro/processPool'
+import type { ProcessPoolTimelineDetailVO } from '@/api/mes/pro/processpool'
 
 const base = '/mes/pro/active-order-handoff'
 export interface HandoffTask {

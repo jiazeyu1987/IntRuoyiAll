@@ -9,8 +9,8 @@
         <el-descriptions-item label="产品">{{ detail.submission.productName }}</el-descriptions-item>
         <el-descriptions-item label="原周期">{{ detail.task.activeOrderId }}</el-descriptions-item>
         <el-descriptions-item label="原交接轮次">{{ detail.task.roundId }}</el-descriptions-item>
-        <el-descriptions-item label="交接完成时间">{{ formatDate(detail.task.completedAt) }}</el-descriptions-item>
-        <el-descriptions-item label="提交时间">{{ formatDate(detail.submission.submittedAt) }}</el-descriptions-item>
+        <el-descriptions-item label="交接完成时间">{{ formatDateTimeValue(detail.task.completedAt) }}</el-descriptions-item>
+        <el-descriptions-item label="提交时间">{{ formatDateTimeValue(detail.submission.submittedAt) }}</el-descriptions-item>
         <el-descriptions-item label="填写人">{{ detail.submission.actualEmployeeUserName }}</el-descriptions-item>
         <el-descriptions-item label="签名人">{{ detail.submission.signatureEmployeeUserName }}</el-descriptions-item>
         <el-descriptions-item label="提交记录">{{ detail.submission.id }}</el-descriptions-item>
@@ -27,7 +27,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { formatDate } from '@/utils/formatTime'
+import { formatDateTimeValue } from '@/utils/formatTime'
 import ReadableData from '@/components/BusinessData/ReadableData.vue'
 import { completedHandoffDetail, type CompletedHandoffDetail } from '@/api/mes/pro/handoff'
 import { resolveActiveOrderHandoffTarget } from '@/utils/activeOrderHandoffNavigation'
