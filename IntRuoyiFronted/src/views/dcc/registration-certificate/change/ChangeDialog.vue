@@ -112,7 +112,7 @@ const retainedFiles=ref<Array<{id:number|string;fileKind:string;originalName:str
 const currentFiles=ref<Array<{id:number|string;fileKind:string;originalName:string}>>([])
 const materialValidationAttempted=ref(false)
 const primaryMaterialError=computed(()=>materialValidationAttempted.value&&!files.value.length&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='CHANGE_APPROVAL')?'请上传变更批件文件':'')
-const fileLabels:Record<string,string>={REGISTRATION_CERTIFICATE:'注册证',CERTIFICATE_ATTACHMENT:'附件',FDA_PRODUCT_DESCRIPTION:'FDA产品描述',CHANGE_APPROVAL:'变更批件'}
+const fileLabels:Record<string,string>={REGISTRATION_CERTIFICATE:'注册证',CERTIFICATE_ATTACHMENT:'附件',FDA_PRODUCT_DESCRIPTION:'FDA产品描述',CE_RENEWAL_CONTRACT:'CE延续合同',CE_RENEWAL_QUOTATION:'CE延续报价',CHANGE_APPROVAL:'变更批件'}
 const enterpriseIds=ref<Array<number|string>>([]),enterprises=ref<Array<{id:number|string;name:string}>>([])
 const searchEnterprises=async(keyword='')=>{const results=await getUploadEntrustedEnterprises({keyword});const selectedOptions=enterprises.value.filter(item=>enterpriseIds.value.some(id=>String(id)===String(item.id)));enterprises.value=[...new Map([...selectedOptions,...results].map(item=>[String(item.id),item])).values()]}
 const enterpriseOptionsFromSnapshot=(rows:Array<{enterpriseId:number|string;enterpriseName:string}>)=>{enterprises.value=rows.filter(item=>item.enterpriseId!=null).map(item=>({id:item.enterpriseId,name:item.enterpriseName}))}

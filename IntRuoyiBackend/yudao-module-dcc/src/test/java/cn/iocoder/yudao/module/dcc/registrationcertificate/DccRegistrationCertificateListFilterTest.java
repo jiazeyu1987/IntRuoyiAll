@@ -54,6 +54,26 @@ class DccRegistrationCertificateListFilterTest {
         assertTrue(query.getListFilterWrapper().getSqlSegment().contains("已被替换，原有效期至"));
     }
 
+    @ParameterizedTest
+    @CsvSource({"firstObtainedStart,gte,firstObtainedDate", "firstObtainedEnd,lte,firstObtainedDate",
+            "approvalStart,gte,approvalDate", "approvalEnd,lte,approvalDate",
+            "effectiveStart,gte,effectiveDate", "effectiveEnd,lte,effectiveDate",
+            "expiryStart,gte,expiryDate", "expiryEnd,lte,expiryDate"})
+    void singleDateBoundFiltersAreConfigured(String key, String operator, String fact) {
+        for (boolean oldIndex : new boolean[]{false, true}) {
+            var query = DccRegistrationCertificatePageQuery.builder()
+                    .listFilters("[{\"key\":\"" + key + "\",\"operator\":\"" + operator
+                            + "\",\"value\":\"2026-12-02\"}]").build();
+            query.setListFilterWrapper(DccRegistrationCertificateQueryMapper.SqlProvider.listFilterWrapper(query, oldIndex));
+            String sql = query.getListFilterWrapper().getSqlSegment();
+            assertTrue(sql.contains("$." + fact));
+            assertTrue(sql.contains(operator.equals("gte") ? ">=" : "<="));
+            assertTrue(sql.contains("CAST(CASE WHEN"));
+            assertSql(oldIndex ? DccRegistrationCertificateQueryMapper.SqlProvider.selectOldIndexPage()
+                    : DccRegistrationCertificateQueryMapper.SqlProvider.selectPage(), query, true);
+        }
+    }
+
     private static void assertSql(String script, DccRegistrationCertificatePageQuery query, boolean paged) {
         Map<String, Object> parameters = new HashMap<>();
         parameters.put("tenantId", 1L);

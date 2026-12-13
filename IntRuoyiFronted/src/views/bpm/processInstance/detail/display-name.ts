@@ -6,6 +6,15 @@ const PROCESS_NODE_LABELS = new Map<string, string>([
   ['REG_CERT_ACCESS_APPROVAL', '注册证访问审批']
 ])
 
+const REGISTRATION_OPERATION_LABELS: Record<string, string> = {
+  UPLOAD_CERTIFICATE: '注册证上传审批',
+  RENEWAL_CERTIFICATE: '注册证延续审批',
+  CHANGE_CERTIFICATE: '注册证变更审批',
+  MODIFY_CERTIFICATE_ATTRIBUTES: '注册证属性修改审批',
+  VIEW_OLD_CERTIFICATE: '旧注册证查看审批',
+  DOWNLOAD_FILE: '注册证下载审批'
+}
+
 const PROCESS_DETAIL_TEXT_REPLACEMENTS: ReadonlyArray<readonly [RegExp, string]> = [
   [/Registration certificate access request (\d+)/gi, '注册证访问申请 $1'],
   [/Registration certificate access approval/gi, '注册证访问审批'],
@@ -31,9 +40,14 @@ export const resolveProcessInstanceDisplayName = (value: DisplayValue) =>
 
 export const resolveProcessNodeDisplayName = (
   activityId: DisplayValue,
-  rawActivityName: DisplayValue
+  rawActivityName: DisplayValue,
+  requestOperation?: DisplayValue
 ) => {
   const normalizedActivityId = toDisplayText(activityId)
+  if (normalizedActivityId === 'REG_CERT_ACCESS_APPROVAL') {
+    const operationLabel = REGISTRATION_OPERATION_LABELS[toDisplayText(requestOperation)]
+    if (operationLabel) return operationLabel
+  }
   const configuredLabel = PROCESS_NODE_LABELS.get(normalizedActivityId)
   if (configuredLabel) {
     return configuredLabel

@@ -152,10 +152,10 @@ public interface DccRegistrationCertificateQueryMapper {
         private static String currentOrderBy() {
             String stableOrder = ", c.owner_company_id ASC, CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) END AS DATE) ASC, c.id ASC, v.version_no ASC";
             return "<choose>" + factsSorts(stableOrder)
-                    + sortWhen(SORT_FIELD_CERTIFICATE_NO, SORT_ORDER_ASC, "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') ELSE '$.certificateNo' END)), 'null')",
-                    textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') ELSE '$.certificateNo' END)), 'null')"), stableOrder)
-                    + sortWhen(SORT_FIELD_CERTIFICATE_NO, SORT_ORDER_DESC, "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') ELSE '$.certificateNo' END)), 'null')",
-                    textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') ELSE '$.certificateNo' END)), 'null')"), stableOrder)
+                    + sortWhen(SORT_FIELD_CERTIFICATE_NO, SORT_ORDER_ASC, "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA' THEN '$.kpNumber' ELSE '$.certificateNo' END)), 'null')",
+                    textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA' THEN '$.kpNumber' ELSE '$.certificateNo' END)), 'null')"), stableOrder)
+                    + sortWhen(SORT_FIELD_CERTIFICATE_NO, SORT_ORDER_DESC, "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA' THEN '$.kpNumber' ELSE '$.certificateNo' END)), 'null')",
+                    textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA' THEN '$.kpNumber' ELSE '$.certificateNo' END)), 'null')"), stableOrder)
                     + sortWhen(SORT_FIELD_OWNER_COMPANY_NAME, SORT_ORDER_ASC, OWNER_COMPANY_NAME_SORT_EXPRESSION,
                     textBlankLast(OWNER_COMPANY_NAME_SORT_EXPRESSION), stableOrder)
                     + sortWhen(SORT_FIELD_OWNER_COMPANY_NAME, SORT_ORDER_DESC, OWNER_COMPANY_NAME_SORT_EXPRESSION,
@@ -217,10 +217,10 @@ public interface DccRegistrationCertificateQueryMapper {
         private static String oldIndexOrderBy() {
             String stableOrder = ", CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.expiryDate')) END AS DATE) DESC, c.id ASC, v.version_no DESC";
             return "<choose>" + factsSorts(stableOrder)
-                    + sortWhen(SORT_FIELD_CERTIFICATE_NO, SORT_ORDER_ASC, "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') ELSE '$.certificateNo' END)), 'null')",
-                    textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') ELSE '$.certificateNo' END)), 'null')"), stableOrder)
-                    + sortWhen(SORT_FIELD_CERTIFICATE_NO, SORT_ORDER_DESC, "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') ELSE '$.certificateNo' END)), 'null')",
-                    textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') ELSE '$.certificateNo' END)), 'null')"), stableOrder)
+                    + sortWhen(SORT_FIELD_CERTIFICATE_NO, SORT_ORDER_ASC, "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA' THEN '$.kpNumber' ELSE '$.certificateNo' END)), 'null')",
+                    textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA' THEN '$.kpNumber' ELSE '$.certificateNo' END)), 'null')"), stableOrder)
+                    + sortWhen(SORT_FIELD_CERTIFICATE_NO, SORT_ORDER_DESC, "NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA' THEN '$.kpNumber' ELSE '$.certificateNo' END)), 'null')",
+                    textBlankLast("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA' THEN '$.kpNumber' ELSE '$.certificateNo' END)), 'null')"), stableOrder)
                     + sortWhen(SORT_FIELD_OWNER_COMPANY_NAME, SORT_ORDER_ASC, OWNER_COMPANY_NAME_SORT_EXPRESSION,
                     textBlankLast(OWNER_COMPANY_NAME_SORT_EXPRESSION), stableOrder)
                     + sortWhen(SORT_FIELD_OWNER_COMPANY_NAME, SORT_ORDER_DESC, OWNER_COMPANY_NAME_SORT_EXPRESSION,
@@ -306,7 +306,7 @@ public interface DccRegistrationCertificateQueryMapper {
 
         private static String reminderStateExpression() {
             String domestic = "CASE"
-                    + " WHEN #{query.businessDate} > CAST(" + fact("expiryDate") + " AS DATE) THEN 'EXPIRED'"
+                    + " WHEN #{query.businessDate} > " + dateFact("expiryDate") + " THEN 'EXPIRED'"
                     + " WHEN " + reminderDateCrossed(1) + " THEN 'T_1'"
                     + " WHEN " + reminderDateCrossed(2) + " THEN 'T_2'"
                     + " WHEN " + reminderDateCrossed(8) + " AND " + REMINDER_CLEARED_EXISTS_EXPRESSION
@@ -315,7 +315,7 @@ public interface DccRegistrationCertificateQueryMapper {
                     + " WHEN " + reminderDateCrossed(30) + " THEN 'T_30'"
                     + " ELSE 'NONE' END";
             String ce = "CASE"
-                    + " WHEN #{query.businessDate} > CAST(" + fact("expiryDate") + " AS DATE) THEN 'EXPIRED'"
+                    + " WHEN #{query.businessDate} > " + dateFact("expiryDate") + " THEN 'EXPIRED'"
                     + " WHEN " + reminderDateCrossed(3) + " THEN 'CE_T_3'"
                     + " WHEN " + reminderDateCrossed(12) + " THEN 'CE_T_12'"
                     + " WHEN " + reminderDateCrossed(18) + " THEN 'CE_T_18'"
@@ -364,10 +364,15 @@ public interface DccRegistrationCertificateQueryMapper {
             String status = "CASE v.status WHEN 'DRAFT' THEN '草稿' WHEN 'PENDING_EFFECTIVE' THEN '待生效' WHEN 'CURRENT' THEN CASE WHEN (" + REMINDER_STATE_EXPRESSION + ") = 'EXPIRED' THEN '已过期' ELSE '当前版本' END WHEN 'OLD' THEN '旧证' WHEN 'VOIDED' THEN '已作废' ELSE '未识别状态' END";
             if (oldIndex) status = "CONCAT('已被替换，原有效期至 ', COALESCE(" + fact("expiryDate") + ", '—'))";
             fields.put("status", ListFilterQueryUtils.text(status));
-            for (String key : java.util.List.of("certificateNo", "classification", "remark"))
+            fields.put("certificateNo", ListFilterQueryUtils.text("NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA' THEN '$.kpNumber' ELSE '$.certificateNo' END)), 'null')"));
+            for (String key : java.util.List.of("classification", "remark"))
                 fields.put(key, ListFilterQueryUtils.text(fact(key)));
-            for (String key : java.util.List.of("approvalDate", "effectiveDate", "expiryDate"))
-                fields.put(key, ListFilterQueryUtils.date("CAST(" + fact(key) + " AS DATE)"));
+            for (String key : java.util.List.of("firstObtainedDate", "approvalDate", "effectiveDate", "expiryDate"))
+                fields.put(key, ListFilterQueryUtils.date(dateFact(key)));
+            for (String prefix : java.util.List.of("firstObtained", "approval", "effective", "expiry")) {
+                fields.put(prefix + "Start", ListFilterQueryUtils.date(dateFact(prefix + "Date")));
+                fields.put(prefix + "End", ListFilterQueryUtils.date(dateFact(prefix + "Date")));
+            }
             if (!oldIndex) {
                 fields.put("projectCode", ListFilterQueryUtils.text("CASE WHEN (JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.ownProduct')) = 'false' AND (JSON_EXTRACT(s.facts_json, '$.projectCodeIds') IS NULL OR JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.projectCodeIds')) = 0)) THEN " + fact("projectCode") + " ELSE (SELECT GROUP_CONCAT(pcx.project_code ORDER BY pcx.project_code SEPARATOR '、') FROM dcc_project_code pcx WHERE pcx.tenant_id=c.tenant_id AND pcx.deleted=0 AND (JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), CAST(pcx.id AS CHAR))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), JSON_QUOTE(CAST(pcx.id AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), CAST(pcx.id AS CHAR))=1)) END"));
                 fields.put("hasProjectCode", ListFilterQueryUtils.text("CASE WHEN (" + PROJECT_CODE_EXISTS_SORT_EXPRESSION + ") = 1 THEN '已提供' ELSE '缺失' END"));
@@ -379,6 +384,11 @@ public interface DccRegistrationCertificateQueryMapper {
             var wrapper = ListFilterQueryUtils.wrapper(request, fields);
             wrapper.setParamAlias("query.listFilterWrapper");
             return wrapper;
+        }
+
+        private static String dateFact(String key) {
+            String value = "JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$." + key + "'))";
+            return "CAST(CASE WHEN " + value + " = 'null' THEN NULL ELSE " + value + " END AS DATE)";
         }
 
         private static String fact(String key) {
@@ -405,6 +415,7 @@ public interface DccRegistrationCertificateQueryMapper {
                                   WHERE r.tenant_id = c.tenant_id
                                     AND r.certificate_id = c.id
                                     AND r.request_type = 'UPLOAD_CERTIFICATE'
+                                    AND JSON_UNQUOTE(JSON_EXTRACT(r.detail_json, '$.operation')) = 'RENEWAL_CERTIFICATE'
                                     AND r.status IN ('SUBMITTED', 'BPM_BOUND')
                                     AND r.deleted = 0
                                )
@@ -417,7 +428,7 @@ public interface DccRegistrationCertificateQueryMapper {
                                      AND hi.version_id=v.id AND hi.event_type='HISTORICAL_IMPORT'
                                      AND hi.result='SUCCESS') AS historical_import,
                            s.product_name,
-                           NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') ELSE '$.certificateNo' END)), 'null') AS certificate_no,
+                           NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA' THEN '$.kpNumber' ELSE '$.certificateNo' END)), 'null') AS certificate_no,
                            v.version_no,
                            v.status,
                            CAST(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.approvalDate')) = 'null' THEN NULL ELSE JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.approvalDate')) END AS DATE) AS approval_date,
@@ -485,7 +496,7 @@ public interface DccRegistrationCertificateQueryMapper {
                         SELECT tenant_id, certificate_id
                           FROM dcc_registration_certificate_access_request
                          WHERE status IN ('SUBMITTED', 'BPM_BOUND') AND deleted = 0
-                           AND JSON_UNQUOTE(JSON_EXTRACT(detail_json, '$.operation')) = 'MODIFY_CERTIFICATE_ATTRIBUTES'
+                           AND JSON_UNQUOTE(JSON_EXTRACT(detail_json, '$.operation')) IN ('MODIFY_CERTIFICATE_ATTRIBUTES', 'CHANGE_CERTIFICATE')
                       ) pending_change
                         ON pending_change.tenant_id = c.tenant_id
                        AND pending_change.certificate_id = c.id
@@ -585,7 +596,7 @@ public interface DccRegistrationCertificateQueryMapper {
                         = #{query.reminderState}
                       </if>
                       <if test="query.certificateNo != null and query.certificateNo != ''">
-                        AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') ELSE '$.certificateNo' END)), 'null') LIKE CONCAT('%', #{query.certificateNo}, '%')
+                        AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA' THEN '$.kpNumber' ELSE '$.certificateNo' END)), 'null') LIKE CONCAT('%', #{query.certificateNo}, '%')
                       </if>
                       <if test="query.ownerCompanyName != null and query.ownerCompanyName != ''">
                         AND EXISTS (SELECT 1 FROM mdm_enterprise e WHERE e.tenant_id = c.tenant_id AND e.id = c.owner_company_id AND e.deleted = 0 AND e.type = 'OWNED_COMPANY' AND e.name LIKE CONCAT('%', #{query.ownerCompanyName}, '%'))
@@ -678,7 +689,7 @@ public interface DccRegistrationCertificateQueryMapper {
                         AND EXISTS (SELECT 1 WHERE (JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), JSON_QUOTE(CAST(#{query.projectCodeId} AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectProducts[*].projectCodeId'), CAST(#{query.projectCodeId} AS CHAR))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), JSON_QUOTE(CAST(#{query.projectCodeId} AS CHAR)))=1 OR JSON_CONTAINS(JSON_EXTRACT(s.facts_json, '$.projectCodeIds'), CAST(#{query.projectCodeId} AS CHAR))=1))
                       </if>
                       <if test="query.certificateNo != null and query.certificateNo != ''">
-                        AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') ELSE '$.certificateNo' END)), 'null') LIKE CONCAT('%', #{query.certificateNo}, '%')
+                        AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'CE' AND JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) > 0 THEN CONCAT('$.ceCertificates[', JSON_LENGTH(JSON_EXTRACT(s.facts_json, '$.ceCertificates')) - 1, '].certificateNo') WHEN JSON_UNQUOTE(JSON_EXTRACT(s.facts_json, '$.certificateType')) = 'FDA' THEN '$.kpNumber' ELSE '$.certificateNo' END)), 'null') LIKE CONCAT('%', #{query.certificateNo}, '%')
                       </if>
                       <if test="query.ownerCompanyName != null and query.ownerCompanyName != ''">
                         AND EXISTS (SELECT 1 FROM mdm_enterprise e WHERE e.tenant_id = c.tenant_id AND e.id = c.owner_company_id AND e.deleted = 0 AND e.type = 'OWNED_COMPANY' AND e.name LIKE CONCAT('%', #{query.ownerCompanyName}, '%'))

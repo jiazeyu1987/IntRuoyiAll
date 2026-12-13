@@ -37,7 +37,7 @@
                 : undefined
             "
           >
-            {{ resolveProcessNodeDisplayName(activity.id, activity.name) }}
+            {{ resolveProcessNodeDisplayName(activity.id, activity.name, requestOperation) }}
             <span v-if="activity.status === TaskStatusEnum.SKIP">【跳过】</span>
           </div>
           <!-- 信息：时间 -->
@@ -220,6 +220,7 @@ import childProcessSvg from '@/assets/svgs/bpm/child-process.svg'
 defineOptions({ name: 'BpmProcessInstanceTimeline' })
 const props = withDefaults(
   defineProps<{
+    requestOperation?: string
     activityNodes: ProcessInstanceApi.ApprovalNodeInfo[] // 审批节点信息
     showStatusIcon?: boolean // 是否显示头像右下角状态图标
     enableApproveUserSelect?: boolean // 是否开启审批人自选功能

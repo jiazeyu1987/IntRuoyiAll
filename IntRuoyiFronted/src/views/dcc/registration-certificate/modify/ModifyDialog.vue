@@ -28,6 +28,7 @@
 import { computed, ref, watch } from 'vue'
 import { getRegistrationCertificateDetail, getMyRegistrationCertificateUpload, getAttributeCompanies, getAttributeProjects, getAttributeProjectProduct, submitCertificateAttributes, type DccRegistrationCertificateDetailVO, type DccRegistrationCertificateProjectProduct } from '@/api/dcc/registrationCertificate'
 import { parseFacts } from '../shared/facts'
+import { createSubmissionKey } from '../shared/submissionKey'
 import AttributeComparison from './AttributeComparison.vue'
 const props=defineProps<{modelValue:boolean;certificateId?:number|string;requestId?:number|string}>()
 const emit=defineEmits<{ 'update:modelValue':[boolean];saved:[] }>()
@@ -35,7 +36,7 @@ const visible=computed({get:()=>props.modelValue,set:(value)=>emit('update:model
 const loading=ref(false),saving=ref(false),resolving=ref(false),error=ref(''),productError=ref('')
 const detail=ref<DccRegistrationCertificateDetailVO>(),companyId=ref(''),ownProduct=ref(true),projectIds=ref<string[]>([]),projectCode=ref(''),reason=ref('')
 const companies=ref<any[]>([]),projects=ref<any[]>([]),products=ref<DccRegistrationCertificateProjectProduct[]>([]),before=ref<any>()
-const key=ref('')
+const submissionKey=createSubmissionKey('DCC-REG-CERT-MODIFY')
 const after=computed(()=>({ownerCompanyName:companies.value.find(c=>String(c.id)===companyId.value)?.name,ownProduct:ownProduct.value,projectCodeIds:ownProduct.value?projectIds.value:[],projectCode:ownProduct.value?undefined:projectCode.value,products:ownProduct.value?products.value:[],projectLabels:projects.value.filter(p=>projectIds.value.includes(String(p.id))).map(p=>p.projectCode).join('、')}))
 const searchCompanies=async(keyword='')=>{try{const rows=await getAttributeCompanies(keyword);companies.value=[...new Map([...companies.value.filter(c=>String(c.id)===companyId.value),...rows].map(c=>[String(c.id),c])).values()]}catch(e){error.value=String(e)}}
 const searchProjects=async(keyword='')=>{try{const rows=await getAttributeProjects({keyword});projects.value=[...new Map([...projects.value.filter(p=>projectIds.value.includes(String(p.id))),...rows].map(p=>[String(p.id),p])).values()]}catch(e){error.value=String(e)}}
@@ -46,7 +47,7 @@ watch([projectIds,ownProduct],async()=>{
  catch(e){if(run===productGeneration)productError.value=e instanceof Error?e.message:String(e)}finally{if(run===productGeneration)resolving.value=false}
 })
 watch(()=>props.modelValue,async(show)=>{
- const run=++generation;if(!show)return;loading.value=true;error.value='';detail.value=undefined;key.value=crypto.randomUUID();reason.value=''
+ const run=++generation;if(!show)return;loading.value=true;error.value='';detail.value=undefined;submissionKey.clear();reason.value=''
  try{
   const source=props.requestId?await getMyRegistrationCertificateUpload(props.requestId):undefined
   const frozen=source?JSON.parse(source.request.detailJson):undefined
@@ -71,7 +72,8 @@ const submit=async()=>{
  try{
   if(!companyId.value||!reason.value.trim()||(ownProduct.value?!projectIds.value.length:!projectCode.value.trim()))throw new Error('请填写公司、项目代码和修改原因')
   saving.value=true
-  await submitCertificateAttributes(detail.value.certificateId,{expectedRowVersion:detail.value.rowVersion,ownerCompanyId:companyId.value,ownProduct:ownProduct.value,projectCodeIds:ownProduct.value?projectIds.value:[],projectCode:ownProduct.value?undefined:projectCode.value.trim(),reason:reason.value.trim(),sourceRequestId:props.requestId},key.value)
+  await submitCertificateAttributes(detail.value.certificateId,{expectedRowVersion:detail.value.rowVersion,ownerCompanyId:companyId.value,ownProduct:ownProduct.value,projectCodeIds:ownProduct.value?projectIds.value:[],projectCode:ownProduct.value?undefined:projectCode.value.trim(),reason:reason.value.trim(),sourceRequestId:props.requestId},submissionKey.get())
+  submissionKey.clear()
   useMessage().success('已提交注册部经理审批');visible.value=false;emit('saved')
  }catch(e){error.value=e instanceof Error?e.message:String(e)}finally{saving.value=false}
 }

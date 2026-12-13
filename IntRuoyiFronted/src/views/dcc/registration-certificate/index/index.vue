@@ -811,28 +811,28 @@ const currentQuickFilterDefinitions = computed<TableQuickFilterDefinition[]>(() 
     ]
   },
   {
-    key: 'firstObtainedStart', label: '首次获证起始', type: 'date', queryParamKey: 'firstObtainedStart'
+    key: 'firstObtainedStart', label: '首次获证起始', type: 'date', queryParamKey: 'firstObtainedStart', operators: ['gte']
   },
   {
-    key: 'firstObtainedEnd', label: '首次获证截止', type: 'date', queryParamKey: 'firstObtainedEnd'
+    key: 'firstObtainedEnd', label: '首次获证截止', type: 'date', queryParamKey: 'firstObtainedEnd', operators: ['lte']
   },
   {
-    key: 'approvalStart', label: '批准日期起始', type: 'date', queryParamKey: 'approvalStart'
+    key: 'approvalStart', label: '批准日期起始', type: 'date', queryParamKey: 'approvalStart', operators: ['gte']
   },
   {
-    key: 'approvalEnd', label: '批准日期截止', type: 'date', queryParamKey: 'approvalEnd'
+    key: 'approvalEnd', label: '批准日期截止', type: 'date', queryParamKey: 'approvalEnd', operators: ['lte']
   },
   {
-    key: 'effectiveStart', label: '生效日期起始', type: 'date', queryParamKey: 'effectiveStart'
+    key: 'effectiveStart', label: '生效日期起始', type: 'date', queryParamKey: 'effectiveStart', operators: ['gte']
   },
   {
-    key: 'effectiveEnd', label: '生效日期截止', type: 'date', queryParamKey: 'effectiveEnd'
+    key: 'effectiveEnd', label: '生效日期截止', type: 'date', queryParamKey: 'effectiveEnd', operators: ['lte']
   },
   {
-    key: 'expiryStart', label: '有效期起始', type: 'date', queryParamKey: 'expiryStart'
+    key: 'expiryStart', label: '有效期起始', type: 'date', queryParamKey: 'expiryStart', operators: ['gte']
   },
   {
-    key: 'expiryEnd', label: '有效期截止', type: 'date', queryParamKey: 'expiryEnd'
+    key: 'expiryEnd', label: '有效期截止', type: 'date', queryParamKey: 'expiryEnd', operators: ['lte']
   }
 ])
 
@@ -901,28 +901,28 @@ const oldQuickFilterDefinitions = computed<TableQuickFilterDefinition[]>(() => [
     placeholder: '输入实际项目代码'
   },
   {
-    key: 'firstObtainedStart', label: '首次获证起始', type: 'date', queryParamKey: 'firstObtainedStart'
+    key: 'firstObtainedStart', label: '首次获证起始', type: 'date', queryParamKey: 'firstObtainedStart', operators: ['gte']
   },
   {
-    key: 'firstObtainedEnd', label: '首次获证截止', type: 'date', queryParamKey: 'firstObtainedEnd'
+    key: 'firstObtainedEnd', label: '首次获证截止', type: 'date', queryParamKey: 'firstObtainedEnd', operators: ['lte']
   },
   {
-    key: 'approvalStart', label: '批准日期起始', type: 'date', queryParamKey: 'approvalStart'
+    key: 'approvalStart', label: '批准日期起始', type: 'date', queryParamKey: 'approvalStart', operators: ['gte']
   },
   {
-    key: 'approvalEnd', label: '批准日期截止', type: 'date', queryParamKey: 'approvalEnd'
+    key: 'approvalEnd', label: '批准日期截止', type: 'date', queryParamKey: 'approvalEnd', operators: ['lte']
   },
   {
-    key: 'effectiveStart', label: '生效日期起始', type: 'date', queryParamKey: 'effectiveStart'
+    key: 'effectiveStart', label: '生效日期起始', type: 'date', queryParamKey: 'effectiveStart', operators: ['gte']
   },
   {
-    key: 'effectiveEnd', label: '生效日期截止', type: 'date', queryParamKey: 'effectiveEnd'
+    key: 'effectiveEnd', label: '生效日期截止', type: 'date', queryParamKey: 'effectiveEnd', operators: ['lte']
   },
   {
-    key: 'expiryStart', label: '有效期起始', type: 'date', queryParamKey: 'expiryStart'
+    key: 'expiryStart', label: '有效期起始', type: 'date', queryParamKey: 'expiryStart', operators: ['gte']
   },
   {
-    key: 'expiryEnd', label: '有效期截止', type: 'date', queryParamKey: 'expiryEnd'
+    key: 'expiryEnd', label: '有效期截止', type: 'date', queryParamKey: 'expiryEnd', operators: ['lte']
   }
 ])
 

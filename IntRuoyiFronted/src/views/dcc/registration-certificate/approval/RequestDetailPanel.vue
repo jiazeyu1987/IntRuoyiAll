@@ -66,7 +66,7 @@ const facts = computed(() => {
 })
 const statusLabels: Record<string,string> = {SUBMITTED:'已提交',BPM_BOUND:'审批中',APPROVED:'已批准',REJECTED:'已驳回',WITHDRAWN:'已撤回'}
 const draftLabels: Record<string,string> = {productName:'产品中文名称',registrantName:'注册人',modelSpecification:'型号规格',structureComposition:'结构组成',intendedUse:'适用范围',technicalRequirements:'技术要求',residenceAddress:'住所',productionAddress:'生产地址',selfProduction:'自产',entrustedProduction:'委托生产',entrustedEnterprisesJson:'受托企业'}
-const fileLabels: Record<string,string> = {REGISTRATION_CERTIFICATE:'注册证',CHANGE_APPROVAL:'变更批件',CERTIFICATE_ATTACHMENT:'附件',FDA_PRODUCT_DESCRIPTION:'FDA产品描述',RENEWAL_ACCEPTANCE_RECEIPT:'续证受理回执',RENEWAL_SUPPLEMENT_NOTICE:'续证补充通知'}
+const fileLabels: Record<string,string> = {REGISTRATION_CERTIFICATE:'注册证',CHANGE_APPROVAL:'变更批件',CERTIFICATE_ATTACHMENT:'附件',FDA_PRODUCT_DESCRIPTION:'FDA产品描述',CE_RENEWAL_CONTRACT:'CE延续合同',CE_RENEWAL_QUOTATION:'CE延续报价',RENEWAL_ACCEPTANCE_RECEIPT:'续证受理回执',RENEWAL_SUPPLEMENT_NOTICE:'续证补充通知'}
 const nestedLabels: Record<string,string> = {draft:'本次完整信息',factsJson:'注册证信息',ceCertificates:'证书Rev.记录',revision:'Rev.',issueDate:'签发日期'}
 const display = (value: any, key = '', type: CertificateType = facts.value?.certificateType || 'DOMESTIC'): string => {
   if (key === 'entrustedEnterprisesJson') {
