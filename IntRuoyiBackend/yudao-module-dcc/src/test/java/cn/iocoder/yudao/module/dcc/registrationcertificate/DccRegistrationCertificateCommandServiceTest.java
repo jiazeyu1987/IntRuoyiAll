@@ -157,6 +157,9 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
     private JdbcTemplate jdbcTemplate;
 
     @MockitoBean
+    private cn.iocoder.yudao.module.system.service.logger.OperateLogService operateLogService;
+
+    @MockitoBean
     private MdmCompanyScopeApi dbCompanyScopeApi;
     @MockitoBean
     private MdmEnterpriseApi dbEnterpriseApi;
@@ -1191,6 +1194,27 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
         assertEquals("CERTIFICATE_DELETE_SUCCEEDED", dbAuditMapper.selectByTenantIdAndEventKey(1L, "formal-delete").getEventType());
         assertEquals(1, JsonUtils.parseObject(dbAuditMapper.selectByTenantIdAndEventKey(1L, "formal-delete")
                 .getDetailJson(), com.fasterxml.jackson.databind.JsonNode.class).get("expectedRowVersion").asInt());
+        var log = ArgumentCaptor.forClass(cn.iocoder.yudao.framework.common.biz.system.logger.dto.OperateLogCreateReqDTO.class);
+        verify(operateLogService, times(1)).createOperateLog(log.capture());
+        assertEquals(99L, log.getValue().getUserId());
+        assertEquals(fixture.certificateId(), log.getValue().getBizId());
+        assertEquals("删除注册证", log.getValue().getSubType());
+        assertTrue(log.getValue().getAction().contains("CERT-001"));
+        assertTrue(log.getValue().getAction().contains("Product A"));
+    }
+
+    @Test
+    void deletionLogFailureRollsBackCertificateAndSuccessAudit() {
+        TenantContextHolder.setTenantId(1L);
+        DraftFixture fixture = seedDraft(LocalDate.of(2026, 8, 1));
+        jdbcTemplate.update("UPDATE dcc_registration_certificate SET status='ACTIVE', current_version_id=?, current_snapshot_id=? WHERE id=?",
+                fixture.versionId(), fixture.snapshotId(), fixture.certificateId());
+        doThrow(new IllegalStateException("日志写入失败")).when(operateLogService).createOperateLog(any());
+        assertThrows(IllegalStateException.class, () -> dbCommandService.deleteCertificate(
+                1L, 99L, "delete-log-failure", "trace-delete", fixture.certificateId(), 1));
+        assertNotNull(dbCertificateMapper.selectById(fixture.certificateId()));
+        assertEquals(1, dbCertificateMapper.selectById(fixture.certificateId()).getRowVersion());
+        assertEquals(0, count("SELECT COUNT(*) FROM dcc_registration_certificate_audit WHERE event_type='CERTIFICATE_DELETE_SUCCEEDED' AND certificate_id=?", fixture.certificateId()));
     }
 
     @Test

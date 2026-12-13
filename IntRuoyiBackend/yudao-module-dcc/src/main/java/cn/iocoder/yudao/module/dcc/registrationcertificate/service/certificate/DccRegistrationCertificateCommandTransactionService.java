@@ -1,6 +1,11 @@
 package cn.iocoder.yudao.module.dcc.registrationcertificate.service.certificate;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.biz.system.logger.dto.OperateLogCreateReqDTO;
+import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.common.util.servlet.ServletUtils;
+import cn.iocoder.yudao.module.system.service.logger.OperateLogService;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateDO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateSnapshotEntrustedDO;
 import cn.iocoder.yudao.module.dcc.registrationcertificate.dal.dataobject.DccRegistrationCertificateSnapshotDO;
@@ -25,6 +30,8 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_
 public class DccRegistrationCertificateCommandTransactionService {
     @jakarta.annotation.Resource
     private DccRegistrationCertificateProductBindingService productBindings;
+    @jakarta.annotation.Resource
+    private OperateLogService operateLogService;
 
     private final DccRegistrationCertificateMapper certificateMapper;
     private final DccRegistrationCertificateVersionMapper versionMapper;
@@ -175,7 +182,42 @@ public class DccRegistrationCertificateCommandTransactionService {
                 certificate.getCurrentSnapshotId(), null, expectedRowVersion);
         requireSingle(certificateMapper.deletePreservingEvidence(
                 metadata.tenantId(), certificateId, expectedRowVersion, metadata.actorId()));
+        recordDeletionLog(metadata, certificate);
         return certificateId;
+    }
+
+    private void recordDeletionLog(DccRegistrationCertificateCommandMetadata metadata,
+                                   DccRegistrationCertificateDO certificate) {
+        DccRegistrationCertificateVersionDO version = versionMapper.selectById(certificate.getCurrentVersionId());
+        DccRegistrationCertificateSnapshotDO snapshot = snapshotMapper.selectById(certificate.getCurrentSnapshotId());
+        if (version == null || snapshot == null
+                || !java.util.Objects.equals(version.getCertificateId(), certificate.getId())
+                || !java.util.Objects.equals(snapshot.getVersionId(), version.getId())) {
+            throw new IllegalStateException("注册证删除日志缺少正式版本或快照");
+        }
+        String number = version.getCertificateNo();
+        OperateLogCreateReqDTO log = new OperateLogCreateReqDTO();
+        log.setUserId(metadata.actorId());
+        log.setUserType(UserTypeEnum.ADMIN.getValue());
+        log.setType("注册证");
+        log.setSubType("删除注册证");
+        log.setBizId(certificate.getId());
+        log.setAction("删除注册证【ID：" + certificate.getId() + "；编号："
+                + (number == null || number.isBlank() ? "未填写" : number)
+                + "；产品：" + snapshot.getProductName() + "】；历史版本、附件和审计证据已保留");
+        log.setExtra(JsonUtils.toJsonString(java.util.Map.of(
+                "certificateId", certificate.getId(), "versionId", version.getId(),
+                "snapshotId", snapshot.getId(), "eventKey", metadata.idempotencyKey())));
+        log.setTraceId(metadata.requestTraceId());
+        var request = ServletUtils.getRequest();
+        if (request != null) {
+            log.setRequestMethod(request.getMethod());
+            log.setRequestUrl(request.getRequestURI());
+            log.setUserIp(ServletUtils.getClientIP(request));
+            log.setUserAgent(ServletUtils.getUserAgent(request));
+        }
+        // Synchronous write in the deletion transaction: a log failure rolls back deletion.
+        operateLogService.createOperateLog(log);
     }
 
     @Transactional(rollbackFor = Exception.class)

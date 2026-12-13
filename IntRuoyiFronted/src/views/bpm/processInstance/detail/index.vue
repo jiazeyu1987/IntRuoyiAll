@@ -132,7 +132,7 @@
               </el-col>
               <el-col :span="7">
                 <!-- 审批记录时间线 -->
-                <ProcessInstanceTimeline :activity-nodes="activityNodes" />
+                <ProcessInstanceTimeline :activity-nodes="activityNodes" :request-operation="registrationRequestOperation" />
               </el-col>
             </el-row>
           </el-scrollbar>
@@ -203,6 +203,13 @@ const isRegistrationCertificateUploadProcess = computed(
   () =>
     processDefinition.value?.key === 'dcc-registration-certificate-access' &&
     processInstance.value?.formVariables?.requestOperation === 'UPLOAD_CERTIFICATE'
+)
+const registrationRequestOperation = computed(() =>
+  processDefinition.value?.key === 'dcc-registration-certificate-access'
+    ? (processInstance.value?.formVariables?.requestType === 'UPLOAD_CERTIFICATE'
+      ? processInstance.value?.formVariables?.requestOperation
+      : processInstance.value?.formVariables?.requestType)
+    : undefined
 )
 const registrationRequestId = computed(() => {
   if (processDefinition.value?.key !== 'dcc-registration-certificate-access') return undefined
@@ -281,7 +288,7 @@ const currentApprovalNodes = computed(() =>
 const currentApprovalStepLabel = computed(() => {
   const currentNode = currentApprovalNodes.value[0]
   if (currentNode) {
-    return resolveProcessNodeDisplayName(currentNode.id, currentNode.name)
+    return resolveProcessNodeDisplayName(currentNode.id, currentNode.name, registrationRequestOperation.value)
   }
   if (processInstance.value?.status === TaskStatusEnum.APPROVE) {
     return '流程已完成'

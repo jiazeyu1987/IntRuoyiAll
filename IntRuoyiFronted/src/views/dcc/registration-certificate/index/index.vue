@@ -64,11 +64,11 @@
                 <Icon icon="ep:upload" class="mr-5px" />上传注册证
               </el-button>
               <el-button
-                v-hasPermi="['dcc:registration-certificate:delete']"
+                v-if="canDeleteRegistrationCertificate"
                 type="danger"
                 :disabled="selectedCurrentPage.length === 0 || loading"
                 :loading="deletingCertificate"
-                @click="handleDeleteCertificate"
+                @click="handleDeleteCertificate()"
               >
                 <Icon icon="ep:delete" class="mr-5px" />删除
               </el-button>
@@ -259,7 +259,7 @@
                   label="操作"
                   align="center"
                   fixed="right"
-                  :width="getCurrentColumnWidthString('actions', 210)"
+                  :width="getCurrentColumnWidthString('actions', 270)"
                 >
                   <template #default="{ row }">
                     <div class="registration-certificate-row-actions registration-certificate-row-actions--compact">
@@ -284,6 +284,13 @@
                       >
                         变更
                       </el-button>
+                      <el-button
+                        v-if="canDeleteRegistrationCertificate"
+                        link
+                        type="danger"
+                        :disabled="deletingCertificate || row.hasPendingChange || row.hasPendingRenewal"
+                        @click="handleDeleteCertificate(row)"
+                      >删除</el-button>
                     </div>
                   </template>
                 </el-table-column>
@@ -550,6 +557,10 @@ const route = useRoute()
 const userStore = useUserStore()
 const REGISTRATION_CERTIFICATE_ROUTE_PATH = '/mdm/registration-certificate'
 const REGISTRATION_CERTIFICATE_MANAGER_ROLE = 'dcc_registration_certificate_approver'
+const canDeleteRegistrationCertificate = computed(() =>
+  userStore.getRoles.includes(REGISTRATION_CERTIFICATE_MANAGER_ROLE) &&
+  checkPermi(['dcc:registration-certificate:delete'])
+)
 const canBatchImportRegistrationWorkbook = computed(() =>
   userStore.getRoles.includes(REGISTRATION_CERTIFICATE_MANAGER_ROLE) &&
   checkPermi(['dcc:registration-certificate:historical-import:workbook'])
@@ -678,7 +689,7 @@ const currentColumnDefinitions: UserTableColumnDefinition[] = [
   { key: 'effectiveDate', label: '生效日', width: 120, sortable: 'custom' },
   { key: 'hasRegistrationFile', label: '注册证文件', width: 120, sortable: 'custom' },
   { key: 'remark', label: '备注', minWidth: 220, sortable: 'custom' },
-  { key: 'actions', label: '操作', width: 210, hideable: false, business: false, sortable: false }
+  { key: 'actions', label: '操作', width: 270, hideable: false, business: false, sortable: false }
 ]
 
 const oldColumnDefinitions: UserTableColumnDefinition[] = [
@@ -811,28 +822,28 @@ const currentQuickFilterDefinitions = computed<TableQuickFilterDefinition[]>(() 
     ]
   },
   {
-    key: 'firstObtainedStart', label: '首次获证起始', type: 'date', queryParamKey: 'firstObtainedStart'
+    key: 'firstObtainedStart', label: '首次获证起始', type: 'date', queryParamKey: 'firstObtainedStart', operators: ['gte']
   },
   {
-    key: 'firstObtainedEnd', label: '首次获证截止', type: 'date', queryParamKey: 'firstObtainedEnd'
+    key: 'firstObtainedEnd', label: '首次获证截止', type: 'date', queryParamKey: 'firstObtainedEnd', operators: ['lte']
   },
   {
-    key: 'approvalStart', label: '批准日期起始', type: 'date', queryParamKey: 'approvalStart'
+    key: 'approvalStart', label: '批准日期起始', type: 'date', queryParamKey: 'approvalStart', operators: ['gte']
   },
   {
-    key: 'approvalEnd', label: '批准日期截止', type: 'date', queryParamKey: 'approvalEnd'
+    key: 'approvalEnd', label: '批准日期截止', type: 'date', queryParamKey: 'approvalEnd', operators: ['lte']
   },
   {
-    key: 'effectiveStart', label: '生效日期起始', type: 'date', queryParamKey: 'effectiveStart'
+    key: 'effectiveStart', label: '生效日期起始', type: 'date', queryParamKey: 'effectiveStart', operators: ['gte']
   },
   {
-    key: 'effectiveEnd', label: '生效日期截止', type: 'date', queryParamKey: 'effectiveEnd'
+    key: 'effectiveEnd', label: '生效日期截止', type: 'date', queryParamKey: 'effectiveEnd', operators: ['lte']
   },
   {
-    key: 'expiryStart', label: '有效期起始', type: 'date', queryParamKey: 'expiryStart'
+    key: 'expiryStart', label: '有效期起始', type: 'date', queryParamKey: 'expiryStart', operators: ['gte']
   },
   {
-    key: 'expiryEnd', label: '有效期截止', type: 'date', queryParamKey: 'expiryEnd'
+    key: 'expiryEnd', label: '有效期截止', type: 'date', queryParamKey: 'expiryEnd', operators: ['lte']
   }
 ])
 
@@ -901,28 +912,28 @@ const oldQuickFilterDefinitions = computed<TableQuickFilterDefinition[]>(() => [
     placeholder: '输入实际项目代码'
   },
   {
-    key: 'firstObtainedStart', label: '首次获证起始', type: 'date', queryParamKey: 'firstObtainedStart'
+    key: 'firstObtainedStart', label: '首次获证起始', type: 'date', queryParamKey: 'firstObtainedStart', operators: ['gte']
   },
   {
-    key: 'firstObtainedEnd', label: '首次获证截止', type: 'date', queryParamKey: 'firstObtainedEnd'
+    key: 'firstObtainedEnd', label: '首次获证截止', type: 'date', queryParamKey: 'firstObtainedEnd', operators: ['lte']
   },
   {
-    key: 'approvalStart', label: '批准日期起始', type: 'date', queryParamKey: 'approvalStart'
+    key: 'approvalStart', label: '批准日期起始', type: 'date', queryParamKey: 'approvalStart', operators: ['gte']
   },
   {
-    key: 'approvalEnd', label: '批准日期截止', type: 'date', queryParamKey: 'approvalEnd'
+    key: 'approvalEnd', label: '批准日期截止', type: 'date', queryParamKey: 'approvalEnd', operators: ['lte']
   },
   {
-    key: 'effectiveStart', label: '生效日期起始', type: 'date', queryParamKey: 'effectiveStart'
+    key: 'effectiveStart', label: '生效日期起始', type: 'date', queryParamKey: 'effectiveStart', operators: ['gte']
   },
   {
-    key: 'effectiveEnd', label: '生效日期截止', type: 'date', queryParamKey: 'effectiveEnd'
+    key: 'effectiveEnd', label: '生效日期截止', type: 'date', queryParamKey: 'effectiveEnd', operators: ['lte']
   },
   {
-    key: 'expiryStart', label: '有效期起始', type: 'date', queryParamKey: 'expiryStart'
+    key: 'expiryStart', label: '有效期起始', type: 'date', queryParamKey: 'expiryStart', operators: ['gte']
   },
   {
-    key: 'expiryEnd', label: '有效期截止', type: 'date', queryParamKey: 'expiryEnd'
+    key: 'expiryEnd', label: '有效期截止', type: 'date', queryParamKey: 'expiryEnd', operators: ['lte']
   }
 ])
 
@@ -980,13 +991,16 @@ const runCurrentQuery = async (query: DccRegistrationCertificatePageReqVO) => {
   }
 }
 
-const handleDeleteCertificate = async () => {
-  const rows = [...selectedCurrentPage.value]
+const handleDeleteCertificate = async (row?: (typeof list.value)[number]) => {
+  if (!canDeleteRegistrationCertificate.value) return
+  const rows = row ? [row] : [...selectedCurrentPage.value]
   if (rows.length === 0 || deletingCertificate.value) return
   deletingCertificate.value = true
   try {
     try {
-      const target = rows.length === 1 ? `注册证“${rows[0].certificateNo}”` : `选中的 ${rows.length} 条注册证`
+      const target = rows.length === 1
+        ? `注册证（ID：${rows[0].certificateId}，产品：${rows[0].productName}，编号：${rows[0].certificateNo == null || rows[0].certificateNo === '' ? '未填写' : rows[0].certificateNo}）`
+        : `选中的 ${rows.length} 条注册证`
       await message.delConfirm(`确认删除${target}吗？删除后从列表移除，历史版本、附件和审计证据仍保留。多选时逐条处理，失败项仍保留在列表中。`)
     } catch (error) {
       if (error === 'cancel' || error === 'close') return
@@ -1472,7 +1486,9 @@ const listColumnFilterDefinitions1 = computed<ListColumnFilterDefinition[]>(() =
 }
 
 .registration-certificate-row-actions--compact {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 4px;
 }
 

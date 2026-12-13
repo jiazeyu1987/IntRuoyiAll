@@ -12,6 +12,7 @@ import java.util.Objects;
 /** Shared only by readers in one request, never by the singleton services. */
 public final class MesProEdhrReverseTraceReadSession {
     private Long tenantId;
+    final Map<Long, MesProEdhrReverseTraceModels.ChainContext> chainContexts = new HashMap<>();
     private final Map<Long, MesProcessPoolActiveOrderCompletionReceiptDO> validatedReceipts = new HashMap<>();
 
     void validateReceipt(MesProEdhrBatchExecutionDO batch, MesProEdhrBatchExecutionOriginDO origin,

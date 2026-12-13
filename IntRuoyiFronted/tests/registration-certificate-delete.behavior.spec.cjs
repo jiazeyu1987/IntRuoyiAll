@@ -20,6 +20,8 @@ const setup = (options = {}) => {
   const events = []
   const rows = options.rows ?? [row]
   const context = {
+    canDeleteRegistrationCertificate: { value: options.allowed !== false },
+    selectedCurrentPage: { value: rows }, currentTableRef: { value: null },
     deletingCertificate: { value: false }, selectedCertificates: { value: rows },
     list: { value: options.list ?? rows }, queryParams: { pageNo: 2 },
     message: {
@@ -42,8 +44,8 @@ test('registration certificate script and template compile', () => {
   const script = compileScript(descriptor, { id: 'registration' })
   assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename, id: 'registration',
     compilerOptions: { bindingMetadata: script.bindings } }).errors, [])
-  assert.match(descriptor.template.content, /:disabled="selectedCertificates.length === 0 \|\| loading"/)
-  assert.match(descriptor.template.content, /@click="handleDeleteCertificate"/)
+  assert.match(descriptor.template.content, /:disabled="selectedCurrentPage.length === 0 \|\| loading"/)
+  assert.match(descriptor.template.content, /@click="handleDeleteCertificate\(\)"/)
 })
 test('delete preserves string ids, sends revision and command key, then refreshes both lists', async () => {
   const state = setup()
@@ -132,4 +134,22 @@ test('missing secure random source prevents delete and resets pending state', as
   assert.deepEqual(state.selectedCertificates.value, [row])
   assert.equal(state.queryParams.pageNo, 2)
   assert.equal(state.deletingCertificate.value, false)
+})
+
+test('row delete targets only the clicked certificate', async () => {
+  const state = setup()
+  const clicked = { certificateId: '42', certificateNo: '指定证件', rowVersion: 3 }
+  await state.handleDeleteCertificate(clicked)
+  assert.deepEqual(state.events.filter(e => e[0] === 'delete').map(e => e.slice(1, 3)), [['42', 3]])
+})
+test('confirmation identifies certificates without a certificate number', async () => {
+  const state = setup({ confirmError: 'cancel' })
+  await state.handleDeleteCertificate({ certificateId: '42', certificateNo: null, productName: 'FDA测试产品', rowVersion: 3 })
+  assert.match(state.events[0][1], /ID：42，产品：FDA测试产品，编号：未填写/)
+  assert.doesNotMatch(state.events[0][1], /null|undefined/)
+})
+test('users without manager deletion access cannot delete', async () => {
+  const state = setup({ allowed: false })
+  await state.handleDeleteCertificate(row)
+  assert.deepEqual(state.events, [])
 })

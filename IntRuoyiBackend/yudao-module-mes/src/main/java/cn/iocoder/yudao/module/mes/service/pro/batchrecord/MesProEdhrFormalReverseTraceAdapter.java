@@ -171,6 +171,19 @@ class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTraceSourc
     @Override
     public Map<Category, Map<Long, CatalogResult>> readCatalogs(
             List<MesProEdhrBatchExecutionDO> batches, Set<Category> categories) {
+        return readCatalogs(batches, categories, Map.of());
+    }
+
+    /** Populate every request-owned reader from a single database window. */
+    static void warmCatalogs(List<MesProEdhrBatchExecutionDO> batches,
+                             Map<Category, MesProEdhrFormalReverseTraceAdapter> readers) {
+        if (readers.isEmpty()) return;
+        readers.values().iterator().next().readCatalogs(batches, readers.keySet(), readers);
+    }
+
+    private Map<Category, Map<Long, CatalogResult>> readCatalogs(
+            List<MesProEdhrBatchExecutionDO> batches, Set<Category> categories,
+            Map<Category, MesProEdhrFormalReverseTraceAdapter> readers) {
         Objects.requireNonNull(categories, "正式来源分类缺失");
         if (categories.isEmpty()) return Map.of();
         if (batches == null || batches.size() > 128) throw new IllegalArgumentException("正式来源窗口必须不超过128批次");
@@ -184,7 +197,7 @@ class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTraceSourc
         Long tenantId = batches.get(0).getTenantId();
         if (tenantId == null) throw sourceMissing("批次租户身份缺失");
         Window data = new Window();
-        var requestSession = new MesProEdhrReverseTraceReadSession();
+        var requestSession = this.requestSession == null ? new MesProEdhrReverseTraceReadSession() : this.requestSession;
         for (var batch : batches) {
             if (batch == null || batch.getId() == null || !Objects.equals(tenantId, batch.getTenantId())) {
                 throw sourceConflict("正式来源窗口批次或租户身份冲突");
@@ -286,13 +299,20 @@ class MesProEdhrFormalReverseTraceAdapter implements MesProEdhrReverseTraceSourc
             results.put(requestedCategory, catalogs);
             // Retain only this request reader's category. Evaluation and evidence reads reuse
             // exactly the facts used to construct its directory, never a singleton cache.
-            if (session != null && requestedCategory == category) {
-                session.catalogs.putAll(catalogs);
-                session.facts.putAll(categoryReader.session.facts);
-                session.sourceVersions.putAll(categoryReader.session.sourceVersions);
-                session.snapshots.putAll(categoryReader.session.snapshots);
-                session.origins.putAll(categoryReader.session.origins);
-                session.receipts.putAll(categoryReader.session.receipts);
+            var target = readers.get(requestedCategory);
+            ReadSession retained = target != null ? target.session
+                    : requestedCategory == category ? session : null;
+            if (retained != null) {
+                if (retained.tenantId != null && !Objects.equals(retained.tenantId, tenantId)) {
+                    throw sourceConflict("正式来源读取会话租户不一致");
+                }
+                retained.tenantId = tenantId;
+                retained.catalogs.putAll(catalogs);
+                retained.facts.putAll(categoryReader.session.facts);
+                retained.sourceVersions.putAll(categoryReader.session.sourceVersions);
+                retained.snapshots.putAll(categoryReader.session.snapshots);
+                retained.origins.putAll(categoryReader.session.origins);
+                retained.receipts.putAll(categoryReader.session.receipts);
             }
         }
         return results;

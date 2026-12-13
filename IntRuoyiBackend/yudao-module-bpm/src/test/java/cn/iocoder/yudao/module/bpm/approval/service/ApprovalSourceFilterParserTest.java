@@ -16,6 +16,28 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ApprovalSourceFilterParserTest {
     @Test
+    void keywordAcceptsReportedSearchTermsInSqlAndLiveApprovalSources() throws Exception {
+        var fields = ApprovalListFilterSql.fields(Map.of("title", "a.title", "identifier", "a.code"), false);
+        var context = ApprovalTaskQueryContext.of(100L, ApprovalTaskViewType.TODO,
+                ApprovalModuleCode.EDHR, null, 1, 10);
+        for (String keyword : List.of("偏差", "不合格", "NCR")) {
+            var request = new PageParam();
+            request.setListFilters("[{\"key\":\"keyword\",\"operator\":\"contains\",\"value\":\"" + keyword + "\"}]");
+            var wrapper = ListFilterQueryUtils.wrapper(request, fields);
+            assertNotNull(CCJSqlParserUtil.parse("SELECT a.id FROM approvals a WHERE "
+                    + wrapper.getSqlSegment().replaceAll("#\\{[^}]+}", "?")));
+            var split = cn.iocoder.yudao.framework.mybatis.core.util.ListFilterValueUtils.split(
+                    request.getListFilters(), ApprovalListFilterValues.STATIC_KEYS,
+                    ApprovalListFilterValues.dynamicFields(context));
+            var match = new ApprovalTaskSummary();
+            match.setBusinessTitle("审批：" + keyword);
+            assertTrue(split.matches(match));
+            match.setBusinessTitle("普通申请");
+            assertFalse(split.matches(match));
+        }
+    }
+
+    @Test
     void sourceContainsUsesParseableCountAndPagePredicates() throws Exception {
         var fields = ApprovalListFilterSql.fields(Map.of("moduleLabel", "'DCC'",
                 "sourceLabel", "'文件审批'"), false);

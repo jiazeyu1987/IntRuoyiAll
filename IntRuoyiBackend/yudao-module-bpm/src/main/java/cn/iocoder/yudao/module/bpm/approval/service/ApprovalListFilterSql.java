@@ -33,7 +33,7 @@ public final class ApprovalListFilterSql {
                 "source",text("CONCAT("+value(facts,"moduleLabel")+",' ',"+value(facts,"sourceLabel")+")"),
                 "capabilities",textCollection(value(facts,"capabilities"),
                         "SELECT 1 FROM (SELECT 'AUDIT' capability UNION ALL SELECT 'EVIDENCE_LEDGER' UNION ALL SELECT 'NOTIFICATION' UNION ALL SELECT 'REMINDER' UNION ALL SELECT 'SIGNATURE_AUTHORIZATION' UNION ALL SELECT 'TIMELINE') afc WHERE FIND_IN_SET(afc.capability,REPLACE("+value(facts,"capabilities")+",' ',','))>0","afc.capability"),
-                "businessSummary",text(summary),"applicant",text(applicant),
+                "keyword",text(summary),"businessSummary",text(summary),"applicant",text(applicant),
                 "node",text(join(value(facts,"nodeName"),nodeSub)),"reviewer",text(reviewer),
                 "approvalResult",text(join(decisionLabel,recorded(value(facts,"decisionSourceStatus")),
                         "CASE " + value(facts,"result") + " WHEN 'APPROVE' THEN '通过' WHEN 'REJECT' THEN '驳回' ELSE '' END")),

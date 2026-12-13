@@ -55,6 +55,7 @@ class DccRegistrationCertificateUnboundPersistenceTest extends BaseDbUnitTest {
     @MockitoBean private MdmEnterpriseApi enterprises;
     @MockitoBean private MdmProductApi products;
     @MockitoBean private ControlledContentRegistrationProjectionService projection;
+    @MockitoBean private cn.iocoder.yudao.module.system.service.logger.OperateLogService operateLogService;
 
     @BeforeEach void setUp() {
         TenantContextHolder.setTenantId(1L);

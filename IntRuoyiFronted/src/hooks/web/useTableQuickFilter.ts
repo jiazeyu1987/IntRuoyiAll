@@ -9,7 +9,7 @@ import {
 } from '@/hooks/web/useTableMultiFilter'
 
 export type TableQuickFilterFieldType = 'text' | 'select' | 'date' | 'dateRange' | 'autocomplete'
-export type TableQuickFilterOperator = 'contains' | 'eq' | 'between'
+export type TableQuickFilterOperator = 'contains' | 'eq' | 'between' | 'gte' | 'lte'
 
 export interface TableQuickFilterOption {
   label: string
@@ -126,7 +126,7 @@ export const useTableQuickFilter = <T extends TableQuickFilterQueryParams>(
   const definitions = computed(() => toValue(filterDefinitions))
   const state = reactive<TableQuickFilterState>({
     fieldKey: definitions.value[0]?.key,
-    operator: definitions.value[0] ? DEFAULT_OPERATOR[definitions.value[0].type] : undefined,
+    operator: definitions.value[0] ? (definitions.value[0].operators?.[0] || DEFAULT_OPERATOR[definitions.value[0].type]) : undefined,
     value: undefined,
     appliedConditions: []
   })
@@ -189,7 +189,7 @@ export const useTableQuickFilter = <T extends TableQuickFilterQueryParams>(
   const resetValueForField = () => {
     const definition = selectedDefinition.value
     state.value = definition?.type === 'dateRange' ? [] : undefined
-    state.operator = definition ? DEFAULT_OPERATOR[definition.type] : undefined
+    state.operator = definition ? (definition.operators?.[0] || DEFAULT_OPERATOR[definition.type]) : undefined
   }
 
   watch(

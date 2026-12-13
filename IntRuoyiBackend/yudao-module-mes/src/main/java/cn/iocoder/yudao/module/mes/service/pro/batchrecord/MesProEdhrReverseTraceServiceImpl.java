@@ -611,14 +611,15 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         }
         List<MesProEdhrBatchExecutionDO> orderedSources = versionSources.values().stream()
                 .sorted(Comparator.comparing(MesProEdhrBatchExecutionDO::getId)).toList();
-        for (MesProEdhrReverseTraceSourceAdapter reader : readers.values()) {
-            if (!(reader instanceof MesProEdhrFormalReverseTraceAdapter) || reader.category() == Category.FIELD) continue;
-            for (int start = 0; start < orderedSources.size(); start += 128) {
-                // The formal adapter retains the returned facts in this request's reader.
-                // Window failures propagate with their source and batch context; never retry
-                // individual rows against a different read set.
-                reader.readCatalogs(orderedSources.subList(start, Math.min(start + 128, orderedSources.size())));
+        Map<Category, MesProEdhrFormalReverseTraceAdapter> formalReaders = new EnumMap<>(Category.class);
+        readers.forEach((category, reader) -> {
+            if (reader instanceof MesProEdhrFormalReverseTraceAdapter formal && category != Category.FIELD) {
+                formalReaders.put(category, formal);
             }
+        });
+        for (int start = 0; start < orderedSources.size(); start += 128) {
+            MesProEdhrFormalReverseTraceAdapter.warmCatalogs(
+                    orderedSources.subList(start, Math.min(start + 128, orderedSources.size())), formalReaders);
         }
         String anchorVersion = null;
         for (MesProEdhrBatchExecutionDO batch : orderedSources) {
@@ -853,6 +854,19 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         if (batch == null || batch.getId() == null) {
             return null;
         }
+        ChainContext cached = readSession.chainContexts.get(batch.getId());
+        if (cached == null) {
+            cached = loadChainContext(batch, readSession);
+            if (cached == null) return null;
+            readSession.chainContexts.put(batch.getId(), cached);
+        }
+        ChainContext result = new ChainContext();
+        org.springframework.beans.BeanUtils.copyProperties(cached, result);
+        return result.setAnchorBatchExecutionId(id(anchorId));
+    }
+
+    private ChainContext loadChainContext(MesProEdhrBatchExecutionDO batch,
+                                          MesProEdhrReverseTraceReadSession readSession) {
         List<MesProEdhrBatchExecutionOriginDO> origins = originMapper.selectListByBatchExecutionId(batch.getId());
         if (origins == null || origins.isEmpty()) {
             return null;
@@ -904,7 +918,7 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         if (qaVersionRefs.isEmpty()) {
             return null;
         }
-        return new ChainContext().setAnchorBatchExecutionId(id(anchorId)).setTargetBatchExecutionId(id(batch.getId()))
+        return new ChainContext().setAnchorBatchExecutionId(id(batch.getId())).setTargetBatchExecutionId(id(batch.getId()))
                 .setBatchExecutionCode(batch.getBatchExecutionCode()).setActiveOrderId(id(activeOrderId))
                 .setWorkOrderId(id(batch.getWorkOrderId())).setRouteVersionId(id(batch.getRouteVersionId()))
                 .setQaVersionRefs(qaVersionRefs).setCompletionReceiptId(id(receiptId))

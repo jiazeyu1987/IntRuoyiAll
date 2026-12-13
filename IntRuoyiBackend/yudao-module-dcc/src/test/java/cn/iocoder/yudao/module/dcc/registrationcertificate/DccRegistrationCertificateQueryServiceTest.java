@@ -1011,6 +1011,37 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
     }
 
     @Test
+    void pendingChangeApprovalIsNotReportedAsPendingRenewal() {
+        var fixture = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "CERT-CHANGE", true, 20L);
+        seedBpmBoundRenewalApproval(fixture);
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_access_request SET detail_json=? WHERE id=8002",
+                "{\"operation\":\"CHANGE_CERTIFICATE\"}");
+        when(enterpriseApi.getEnabledEnterprises(eq(List.of(10L)), any())).thenReturn(List.of(owner(10L, "Owner A")));
+        var row = queryService.getPage(1L, 99L, DccRegistrationCertificatePageQuery.builder().build(),
+                context("CHANGE-FLAGS")).getList().get(0);
+        assertFalse(row.getHasPendingRenewal());
+        assertTrue(row.getHasPendingChange());
+    }
+
+    @Test
+    void fdaKpNumberIsTheListIdentityAndSearchValue() {
+        var fixture = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "FDA-EMPTY", true, 20L);
+        var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
+                snapshotMapper.selectById(fixture.snapshotId()).getFactsJson());
+        facts.setCertificateType("FDA");
+        facts.setCertificateNo(null);
+        facts.setKpNumber("K261213");
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?", facts.toJson(), fixture.snapshotId());
+        when(enterpriseApi.getEnabledEnterprises(eq(List.of(10L)), any())).thenReturn(List.of(owner(10L, "Owner A")));
+        var query = DccRegistrationCertificatePageQuery.builder().certificateNo("K261213").build();
+        var page = queryService.getPage(1L, 99L, query, context("FDA-IDENTITY"));
+        assertEquals(1, page.getTotal());
+        assertEquals("K261213", page.getList().get(0).getCertificateNo());
+        jdbcTemplate.update("UPDATE dcc_registration_certificate_version SET status='OLD' WHERE id=?", fixture.versionId());
+        assertEquals("K261213", queryService.getOldIndexPage(1L, 99L, query, context("FDA-OLD")).getList().get(0).getCertificateNo());
+    }
+
+    @Test
     void detailReturnsInitialUploadOperatorAndApproverFromFormalWorkflowFacts() {
         FormalFixture visible = seedFormal(1L, 10L, "ACTIVE", "CURRENT", "CERT-UPLOAD-AUDIT", true, 20L);
         LocalDateTime uploadedAt = LocalDateTime.of(2026, 8, 16, 15, 30);
@@ -1652,7 +1683,7 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
                      request_type, request_key, bpm_process_instance_id, purpose, status, requested_at,
                      detail_json, creator, deleted)
                 VALUES (8002, 1, 10, ?, 99, 'UPLOAD_CERTIFICATE', 'renewal-bpm-bound-8002', 'BPM-8002',
-                        '上传延续注册证，待注册部经理审批', 'BPM_BOUND', ?, '{}', 'junit', 0)
+                        '上传延续注册证，待注册部经理审批', 'BPM_BOUND', ?, '{"operation":"RENEWAL_CERTIFICATE"}', 'junit', 0)
                 """, fixture.certificateId(), LocalDateTime.of(2026, 9, 3, 9, 0)));
     }
 

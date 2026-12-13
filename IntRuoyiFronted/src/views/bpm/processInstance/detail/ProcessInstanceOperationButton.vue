@@ -444,7 +444,7 @@
               <el-option
                 v-for="item in returnList"
                 :key="item.taskDefinitionKey"
-                :label="resolveProcessNodeDisplayName(item.taskDefinitionKey, item.name)"
+                :label="resolveProcessNodeDisplayName(item.taskDefinitionKey, item.name, processDefinition?.key === 'dcc-registration-certificate-access' ? (processInstance?.formVariables?.requestType === 'UPLOAD_CERTIFICATE' ? processInstance?.formVariables?.requestOperation : processInstance?.formVariables?.requestType) : undefined)"
                 :value="item.taskDefinitionKey"
               />
             </el-select>
@@ -475,6 +475,7 @@
       :width="420"
       trigger="click"
       v-if="
+        checkPermi(['bpm:process-instance:cancel']) &&
         userId === processInstance?.startUser?.id &&
         !isEndProcessStatus(processInstance?.status) &&
         !isDccControlledFileProcess
@@ -534,6 +535,7 @@
 <script lang="ts" setup>
 import UserSelectV2 from '@/views/system/user/components/UserSelectV2.vue'
 import { useUserStoreWithOut } from '@/store/modules/user'
+import { checkPermi } from '@/utils/permission'
 import { setConfAndFields2 } from '@/utils/formCreate'
 import * as TaskApi from '@/api/bpm/task'
 import * as ProcessInstanceApi from '@/api/bpm/processInstance'

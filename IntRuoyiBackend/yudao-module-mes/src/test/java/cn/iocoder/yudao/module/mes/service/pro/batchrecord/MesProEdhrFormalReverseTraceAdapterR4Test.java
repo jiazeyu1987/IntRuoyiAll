@@ -497,6 +497,24 @@ class MesProEdhrFormalReverseTraceAdapterR4Test {
                 .getMessage().contains("SOURCE_CONFLICT"), "a later call must revalidate the receipt");
     }
 
+    @Test
+    void warmedReadersReuseOneWindowWithoutReloadingTheirCatalogs() {
+        var batches = stubWindow(128);
+        var shared = new MesProEdhrReverseTraceReadSession();
+        var readers = new java.util.EnumMap<Category, MesProEdhrFormalReverseTraceAdapter>(Category.class);
+        for (var category : java.util.EnumSet.of(Category.PERSON, Category.EQUIPMENT, Category.MATERIAL)) {
+            var source = new MesProEdhrFormalReverseTraceAdapter(category, null, origins, links, null, null, null,
+                    events, records, reviews, applications, releases, receipts);
+            readers.put(category, (MesProEdhrFormalReverseTraceAdapter) source.newReadSession(shared));
+        }
+        MesProEdhrFormalReverseTraceAdapter.warmCatalogs(batches, readers);
+        verify(origins).selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+        verify(receipts).selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+        clearInvocations(origins, receipts, links, events, records, reviews, applications, releases);
+        readers.values().forEach(reader -> batches.forEach(batch -> assertNotNull(reader.readCatalog(batch))));
+        verifyNoInteractions(origins, receipts, links, events, records, reviews, applications, releases);
+    }
+
     private static long snapshotReads(MesProcessPoolActiveOrderCompletionReceiptDO receipt) {
         return mockingDetails(receipt).getInvocations().stream()
                 .filter(invocation -> invocation.getMethod().getName().equals("getFormalSourceSnapshotJson")).count();

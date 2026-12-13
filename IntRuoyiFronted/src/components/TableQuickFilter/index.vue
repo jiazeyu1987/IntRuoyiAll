@@ -138,7 +138,9 @@ const emit = defineEmits<{
 const OPERATOR_LABELS: Record<TableQuickFilterOperator, string> = {
   contains: '包含',
   eq: '等于',
-  between: '介于'
+  between: '介于',
+  gte: '大于等于',
+  lte: '小于等于'
 }
 
 const getOperatorLabel = (operator: TableQuickFilterOperator) => OPERATOR_LABELS[operator] || operator

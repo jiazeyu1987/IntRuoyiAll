@@ -15,7 +15,7 @@ public final class ApprovalListFilterValues {
     public static final Set<String> STATIC_KEYS=Set.of("source","capabilities","applicant");
     public static Map<String,ListFilterValueUtils.Field<ApprovalTaskSummary>> dynamicFields(ApprovalTaskQueryContext context) {
         boolean read=context.getViewType()!=ApprovalTaskViewType.TODO;
-        return Map.of("businessSummary",text(row->businessSummary(row)),"node",text(row->join(node(row),read&&row.getModuleCode()==ApprovalModuleCode.EDHR?"正式决定人见审核人列":nodeSub(row))),
+        return Map.of("keyword",text(row->businessSummary(row)),"businessSummary",text(row->businessSummary(row)),"node",text(row->join(node(row),read&&row.getModuleCode()==ApprovalModuleCode.EDHR?"正式决定人见审核人列":nodeSub(row))),
                 "reviewer",text(row->read&&row.getModuleCode()==ApprovalModuleCode.EDHR?"姓名未记录；"+identity(row.getDecisionActorUserId()):reviewer(row)),
                 "approvalResult",text(row->join(decision(row),recorded(row.getDecisionSourceStatus()),result(row))),
                 "approvalRemark",text(row->join(recorded(row.getApprovalRemark()),row.getSourceRemark(),row.getTerminationReason(),

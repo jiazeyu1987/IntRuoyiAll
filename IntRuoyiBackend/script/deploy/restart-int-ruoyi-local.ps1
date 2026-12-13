@@ -25,8 +25,8 @@ $RepoRoot = $PortContext.BackendPath
 $DccSignatureEvidenceHmacSecret = ''
 $DccSignatureEvidenceKeyVersion = ''
 if ($Component -in @('backend', 'full')) {
-    . (Join-Path $InitialRepoRoot 'scripts\runtime-config\dcc-signature-evidence-config.ps1')
-    $DccSignatureEvidenceRuntimeConfig = Get-DccSignatureEvidenceRuntimeConfig -RepoRoot $InitialRepoRoot -AllowLocalConfig
+    . (Join-Path $PortContext.WorkspaceRoot 'scripts\runtime-config\dcc-signature-evidence-config.ps1')
+    $DccSignatureEvidenceRuntimeConfig = Get-DccSignatureEvidenceRuntimeConfig -RepoRoot $PortContext.WorkspaceRoot -AllowLocalConfig
     $DccSignatureEvidenceHmacSecret = $DccSignatureEvidenceRuntimeConfig.HmacSecret
     $DccSignatureEvidenceKeyVersion = $DccSignatureEvidenceRuntimeConfig.KeyVersion
 }
@@ -1712,8 +1712,8 @@ function Start-Backend {
     $backendScript = @"
 `$env:DCC_ONLYOFFICE_BASE_URL = '$OnlyOfficeBaseUrl'
 `$env:DCC_ONLYOFFICE_PUBLIC_FILE_BASE_URL = '$OnlyOfficePublicFileBaseUrl'
-. '$InitialRepoRoot\scripts\runtime-config\dcc-signature-evidence-config.ps1'
-`$null = Get-DccSignatureEvidenceRuntimeConfig -RepoRoot '$InitialRepoRoot' -AllowLocalConfig
+. '$($PortContext.WorkspaceRoot)\scripts\runtime-config\dcc-signature-evidence-config.ps1'
+`$null = Get-DccSignatureEvidenceRuntimeConfig -RepoRoot '$($PortContext.WorkspaceRoot)' -AllowLocalConfig
 Remove-Item -Path 'Env:\CODEX_TEST_RUNNER_TOKEN' -ErrorAction SilentlyContinue
 `$backendArgs = @(
   "-jar"
