@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.*;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.*;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import org.flowable.engine.TaskService;
 import org.flowable.task.api.Task;
 import org.junit.jupiter.api.*;
@@ -36,6 +37,7 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
     @Mock private DccApplicationRoundService rounds;
     @Mock private cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionInstanceMapper formInstances;
     @Mock private AdminUserApi adminUserApi;
+    @Mock private DeptApi deptApi;
     @Mock private DccControlledFileRouteReadinessService readinessService;
     @Mock private DccSignoffTaskExpander taskExpander;
     @Mock private DccSignatureVerificationService signatureService;
@@ -267,6 +269,22 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         assertEquals(java.util.List.of(102L,99L),service.assignmentContext(99L,10L,"task-51").assigneeOptions().stream()
                 .map(DccSignoffAssignmentContext.AssigneeOption::id).toList());
         verifyNoInteractions(signatureService,taskService,remediationService);
+    }
+
+    @Test void assignmentCandidatesAreEnabledLeadersOfChildDepartments() {
+        when(deptApi.getChildDeptList(51L)).thenReturn(java.util.List.of(
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(52L).setLeaderUserId(102L).setStatus(0),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(53L).setLeaderUserId(103L).setStatus(0),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(54L).setLeaderUserId(104L).setStatus(1)));
+        when(adminUserApi.getUser(102L)).thenReturn(new AdminUserRespDTO().setId(102L).setTenantId(1L).setStatus(0)
+                .setDeptId(52L).setNickname("小组负责人甲").setPostIds(java.util.Set.of(10L)));
+        when(adminUserApi.getUser(103L)).thenReturn(new AdminUserRespDTO().setId(103L).setTenantId(1L).setStatus(0)
+                .setDeptId(53L).setNickname("小组负责人乙").setPostIds(java.util.Set.of(10L)));
+        when(adminUserApi.getUser(104L)).thenReturn(new AdminUserRespDTO().setId(104L).setTenantId(1L).setStatus(0)
+                .setDeptId(54L).setNickname("停用小组负责人").setPostIds(java.util.Set.of(10L)));
+
+        assertEquals(java.util.List.of(102L, 103L), service.assignmentContext(99L, 10L, "task-51").assigneeOptions().stream()
+                .map(DccSignoffAssignmentContext.AssigneeOption::id).toList());
     }
     @Test void assignmentCandidatesUseAccountWhenNameMissingAndExposeAccountForDisambiguation() {
         when(adminUserApi.getUserListByDeptIds(java.util.List.of(51L))).thenReturn(java.util.List.of(

@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileTaskAssi
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.*;
 import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import cn.iocoder.yudao.module.system.api.dept.DeptApi;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import jakarta.annotation.Resource;
 import org.flowable.engine.RuntimeService;
@@ -31,6 +32,7 @@ public class DccWorkflowSignoffAssignmentService {
     @Resource private TaskService taskService;
     @Resource private RuntimeService runtimeService;
     @Resource private AdminUserApi adminUserApi;
+    @Resource private DeptApi deptApi;
     @Resource private DccControlledFileRouteReadinessService readinessService;
     @Resource private DccSignatureVerificationService signatureService;
     @Resource private DccControlledFileSignatureBindingService signatureBindingService;
@@ -63,16 +65,13 @@ public class DccWorkflowSignoffAssignmentService {
         var options=new java.util.LinkedHashMap<Long,DccSignoffAssignmentContext.AssigneeOption>();
         if(canAssign) {
             bpmTaskService.validateTask(actorId,taskId);
-            var users=Objects.requireNonNull(adminUserApi.getUserListByDeptIds(java.util.List.of(row.getDepartmentId())),"department user directory");
-            var candidates=new java.util.ArrayList<>(users);
-            var leader=adminUserApi.getUser(actorId);
-            if(leader==null || !Objects.equals(actorId,leader.getId()) || !Objects.equals(tenant,leader.getTenantId())) denied();
-            candidates.add(leader);
-            for(var user:candidates) {
+            for(var dept:signoffDepartments(row.getDepartmentId())) {
+                if(dept.getLeaderUserId()==null) continue;
+                var user=adminUserApi.getUser(dept.getLeaderUserId());
                 if(user==null || user.getId()==null) throw new IllegalStateException("会签候选账号事实不完整");
                 if(!Objects.equals(tenant,user.getTenantId())) throw new IllegalStateException("会签候选目录包含其他租户账号");
-                if(!Integer.valueOf(0).equals(user.getStatus())) continue;
-                if(!Objects.equals(user.getDeptId(),row.getDepartmentId()) && !Objects.equals(user.getId(),row.getLeaderUserId())) continue;
+                if(!Integer.valueOf(0).equals(user.getStatus()) || user.getPostIds()==null || user.getPostIds().isEmpty()) continue;
+                if(!Objects.equals(user.getDeptId(),dept.getId())) continue;
                 options.put(user.getId(),new DccSignoffAssignmentContext.AssigneeOption(user.getId(),candidateName(user),user.getUsername()));
             }
         }
@@ -84,6 +83,19 @@ public class DccWorkflowSignoffAssignmentService {
         String name=user.getNickname()==null || user.getNickname().isBlank()?user.getUsername():user.getNickname();
         if(name==null || name.isBlank()) throw new IllegalStateException("会签候选账号姓名和账号名称均缺失");
         return name;
+    }
+
+    private java.util.List<cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO> signoffDepartments(Long departmentId) {
+        if(departmentId==null) denied();
+        var departments=Objects.requireNonNull(deptApi.getChildDeptList(departmentId),"department hierarchy");
+        return departments.stream()
+                .filter(dept->dept!=null && dept.getId()!=null && Integer.valueOf(0).equals(dept.getStatus()))
+                .toList();
+    }
+
+    private boolean isSignoffLeader(Long departmentId,Long userId,Long userDepartmentId) {
+        return signoffDepartments(departmentId).stream().anyMatch(dept->Objects.equals(userId,dept.getLeaderUserId())
+                && Objects.equals(userDepartmentId,dept.getId()));
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -147,8 +159,7 @@ public class DccWorkflowSignoffAssignmentService {
             if (candidate == null || !Objects.equals(selectedUser,candidate.getId())
                     || !Objects.equals(tenantId,candidate.getTenantId())
                     || !Integer.valueOf(0).equals(candidate.getStatus())
-                    || row.getDepartmentId()==null || !Objects.equals(row.getDepartmentId(),candidate.getDeptId())
-                        && !Objects.equals(row.getLeaderUserId(),candidate.getId())) denied();
+                    || row.getDepartmentId()==null || !isSignoffLeader(row.getDepartmentId(),candidate.getId(),candidate.getDeptId())) denied();
             candidateName(candidate);
             candidates.add(candidate);
         }
