@@ -74,12 +74,22 @@ class DccRegistrationCertificateAttributeServiceTest extends BaseMockitoUnitTest
     }
     @Test void systemSelectionReplacesOldProjects() {
         var project=DccProjectCodeDO.builder().id(200L).productMasterId(30L).build();
-        when(validator.validateProjectCode(1L,99L,200L,null)).thenReturn(project);when(validator.resolveProjectProduct(project)).thenReturn(product);
+        when(validator.validateProjectCode(1L,99L,200L,null)).thenReturn(project);when(validator.resolveProjectProductIfBound(project)).thenReturn(product);
         when(jdbc.queryForObject(anyString(),eq(Long.class),any(Object[].class))).thenReturn(0L);
         var input=new DccRegistrationCertificateAttributeService.Input(3,5L,true,List.of(200L),null,"更正项目",null);
         service.submit(1L,99L,1L,"key",input);approved();writes();service.approve(1L,88L,9L);
         verify(bindings).confirm(1L,1L,List.of(product),88L);
         verify(jdbc).update(startsWith("UPDATE dcc_registration_certificate SET"),eq(5L),eq(200L),eq(30L),eq(112L),eq("88"),eq(1L),eq(1L),eq(3));
+    }
+    @Test void systemSelectionWithoutProductBindingCanBeApproved() {
+        var project=DccProjectCodeDO.builder().id(200L).build();
+        when(validator.validateProjectCode(1L,99L,200L,null)).thenReturn(project);
+        when(validator.resolveProjectProductIfBound(project)).thenReturn(null);
+        when(jdbc.queryForObject(anyString(),eq(Long.class),any(Object[].class))).thenReturn(0L);
+        var input=new DccRegistrationCertificateAttributeService.Input(3,5L,true,List.of(200L),null,"更正项目",null);
+        service.submit(1L,99L,1L,"key",input);approved();writes();service.approve(1L,88L,9L);
+        verify(bindings).confirm(1L,1L,List.of(),88L);
+        verify(jdbc).update(startsWith("UPDATE dcc_registration_certificate SET"),eq(5L),eq(200L),isNull(),eq(112L),eq("88"),eq(1L),eq(1L),eq(3));
     }
     @Test void staleApprovalDoesNotOverwriteAnotherUpdate() {
         service.submit(1L,99L,1L,"key",external());approved();certificate.setRowVersion(4);
@@ -103,7 +113,7 @@ class DccRegistrationCertificateAttributeServiceTest extends BaseMockitoUnitTest
     @Test void pendingRenewalBlocksSubmit() {certificate.setPendingVersionId(12L);assertThrows(ServiceException.class,()->service.submit(1L,99L,1L,"key",external()));}
     @Test void missingExternalProjectFails() {var input=new DccRegistrationCertificateAttributeService.Input(3,6L,false,List.of()," ","更正",null);assertThrows(ServiceException.class,()->service.submit(1L,99L,1L,"key",input));}
     @Test void occupiedProjectFails() {
-        var project=DccProjectCodeDO.builder().id(200L).build();when(validator.validateProjectCode(1L,99L,200L,null)).thenReturn(project);when(validator.resolveProjectProduct(project)).thenReturn(product);
+        var project=DccProjectCodeDO.builder().id(200L).build();when(validator.validateProjectCode(1L,99L,200L,null)).thenReturn(project);when(validator.resolveProjectProductIfBound(project)).thenReturn(product);
         when(jdbc.queryForObject(anyString(),eq(Long.class),any(Object[].class))).thenReturn(1L);
         var input=new DccRegistrationCertificateAttributeService.Input(3,5L,true,List.of(200L),null,"更正",null);
         assertThrows(ServiceException.class,()->service.submit(1L,99L,1L,"key",input));verifyNoInteractions(bindings);

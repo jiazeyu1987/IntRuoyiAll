@@ -19,9 +19,8 @@
         <AttributeComparison :before="before" :after="after" />
       </el-form>
       <el-alert v-if="error" :title="error" type="error" :closable="false" class="mt-16px" />
-      <el-alert v-if="productError" :title="productError" type="error" :closable="false" class="mt-16px" />
     </div>
-    <template #footer><el-button :disabled="saving" @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" :disabled="loading || resolving || !detail || !!productError" @click="submit">提交经理审批</el-button></template>
+    <template #footer><el-button :disabled="saving" @click="visible=false">取消</el-button><el-button type="primary" :loading="saving" :disabled="loading || resolving || !detail" @click="submit">提交经理审批</el-button></template>
   </el-dialog>
 </template>
 <script setup lang="ts">
@@ -33,7 +32,7 @@ import AttributeComparison from './AttributeComparison.vue'
 const props=defineProps<{modelValue:boolean;certificateId?:number|string;requestId?:number|string}>()
 const emit=defineEmits<{ 'update:modelValue':[boolean];saved:[] }>()
 const visible=computed({get:()=>props.modelValue,set:(value)=>emit('update:modelValue',value)})
-const loading=ref(false),saving=ref(false),resolving=ref(false),error=ref(''),productError=ref('')
+const loading=ref(false),saving=ref(false),resolving=ref(false),error=ref('')
 const detail=ref<DccRegistrationCertificateDetailVO>(),companyId=ref(''),ownProduct=ref(true),projectIds=ref<string[]>([]),projectCode=ref(''),reason=ref('')
 const companies=ref<any[]>([]),projects=ref<any[]>([]),products=ref<DccRegistrationCertificateProjectProduct[]>([]),before=ref<any>()
 const submissionKey=createSubmissionKey('DCC-REG-CERT-MODIFY')
@@ -42,9 +41,9 @@ const searchCompanies=async(keyword='')=>{try{const rows=await getAttributeCompa
 const searchProjects=async(keyword='')=>{try{const rows=await getAttributeProjects({keyword});projects.value=[...new Map([...projects.value.filter(p=>projectIds.value.includes(String(p.id))),...rows].map(p=>[String(p.id),p])).values()]}catch(e){error.value=String(e)}}
 let generation=0,productGeneration=0
 watch([projectIds,ownProduct],async()=>{
- const run=++productGeneration;productError.value='';products.value=[];resolving.value=true
- try{if(!ownProduct.value)return;const rows=await Promise.all(projectIds.value.map(getAttributeProjectProduct));if(run!==productGeneration)return;if(new Set(rows.map(p=>String(p.productCatalogId))).size!==rows.length)throw new Error('多个项目指向同一产品，请仅保留一个项目');products.value=rows}
- catch(e){if(run===productGeneration)productError.value=e instanceof Error?e.message:String(e)}finally{if(run===productGeneration)resolving.value=false}
+ const run=++productGeneration;products.value=[];resolving.value=true
+ try{if(!ownProduct.value)return;const rows=await Promise.all(projectIds.value.map(getAttributeProjectProduct));if(run!==productGeneration)return;const bound=rows.filter((p):p is DccRegistrationCertificateProjectProduct=>p!==null);if(new Set(bound.map(p=>String(p.productCatalogId))).size!==bound.length)throw new Error('多个项目指向同一产品，请仅保留一个项目');products.value=bound}
+ catch(e){if(run===productGeneration)error.value=e instanceof Error?e.message:String(e)}finally{if(run===productGeneration)resolving.value=false}
 })
 watch(()=>props.modelValue,async(show)=>{
  const run=++generation;if(!show)return;loading.value=true;error.value='';detail.value=undefined;submissionKey.clear();reason.value=''

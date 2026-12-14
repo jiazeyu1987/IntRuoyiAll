@@ -8,8 +8,8 @@
           @click="restartTab = tab.value">{{ tab.label }}</button>
       </nav>
       <el-alert class="restart-upload__rejection" type="error" :closable="false" show-icon
-        :title="restartSourceLoading ? '正在读取驳回意见' : restartSourceError || `驳回意见：${restartSource?.rejectReason || '原申请未记录驳回意见，请核对原审批记录'}`"
-        description="原申请、驳回意见和签名记录保留；请核对修改后重新提交，新一轮审批将重新开始。" />
+        :title="restartSourceLoading ? '正在读取原申请' : restartSourceError || `${restartSource?.status === 'WITHDRAWN' ? '撤回原因' : '驳回意见'}：${restartSource?.rejectReason || '原流程未记录原因，请核对原审批记录'}`"
+        description="原申请和流程记录保留；请核对本次内容后重新提交，新一轮审批将重新开始。" />
       <el-button v-if="restartSourceError" link type="primary" @click="loadRestartSource">重新读取原申请</el-button>
     </template>
     <template v-if="!opened">
@@ -324,15 +324,16 @@ const loadRestartSource = async () => {
   const token = ++restartSourceGeneration, file = props.file
   restartSource.value = undefined; restartSourceLoading.value = true; restartSourceError.value = ''
   try {
-    if (file.status !== 'WORKING' || file.changeType !== 'NEW' || !file.rejectedUploadApplicationId
-      || String(file.predecessorControlledFileId) !== String(file.rejectedUploadApplicationId))
-      throw new Error('本工作稿与原驳回上传申请身份不一致，请重新进入申请')
-    const source = await getControlledFile(file.rejectedUploadApplicationId)
+    const sourceId = file.rejectedUploadApplicationId ?? file.predecessorControlledFileId
+    if (file.status !== 'WORKING' || file.changeType !== 'NEW' || !sourceId
+      || String(file.predecessorControlledFileId) !== String(sourceId))
+      throw new Error('本工作稿与原撤回或驳回申请身份不一致，请重新进入申请')
+    const source = await getControlledFile(sourceId)
     if (token !== restartSourceGeneration || props.file !== file) return
-    if (String(source.id) !== String(file.rejectedUploadApplicationId) || String(source.masterId) !== String(file.masterId)
+    if (String(source.id) !== String(sourceId) || String(source.masterId) !== String(file.masterId)
       || String(source.dccProjectCodeId) !== String(file.dccProjectCodeId) || String(source.requesterId) !== String(file.requesterId)
-      || source.status !== 'REJECTED' || source.changeType !== 'NEW')
-      throw new Error('原驳回申请与本工作稿不一致，请重新读取正式申请')
+      || !['REJECTED', 'WITHDRAWN'].includes(source.status || '') || source.changeType !== 'NEW')
+      throw new Error('原撤回或驳回申请与本工作稿不一致，请重新读取正式申请')
     restartSource.value = source
   } catch (cause) {
     if (token === restartSourceGeneration) restartSourceError.value = cause instanceof Error ? cause.message : String(cause)

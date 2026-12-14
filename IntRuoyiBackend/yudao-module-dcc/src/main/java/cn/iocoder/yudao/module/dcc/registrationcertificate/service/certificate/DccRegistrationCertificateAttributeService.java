@@ -142,11 +142,12 @@ public class DccRegistrationCertificateAttributeService {
                 throw invalidParamException("瑛泰产品必须选择1至100个不重复的系统项目，不填写实际项目代码");
             Set<Long> productIds=new HashSet<>();
             for(Long project:ids) {
-                var product=validator.resolveProjectProduct(validator.validateProjectCode(tenant,actor,project,null));
-                if(!productIds.add(product.productCatalogId())) throw invalidParamException("多个项目指向同一产品，请仅保留一个项目");
+                var projectCode=validator.validateProjectCode(tenant,actor,project,null);
+                var product=validator.resolveProjectProductIfBound(projectCode);
+                if(product!=null && !productIds.add(product.productCatalogId())) throw invalidParamException("多个项目指向同一产品，请仅保留一个项目");
                 if(jdbc.queryForObject("SELECT COUNT(*) FROM dcc_registration_certificate_product WHERE tenant_id=? AND project_code_id=? AND certificate_id<>?",Long.class,tenant,project,id)>0)
                     throw invalidParamException("所选项目已被其他注册证占用");
-                products.add(product);
+                if(product!=null) products.add(product);
             }
         } else {
             if(!ids.isEmpty() || code==null) throw invalidParamException("其他产品必须填写实际项目代码，不能关联系统项目");
