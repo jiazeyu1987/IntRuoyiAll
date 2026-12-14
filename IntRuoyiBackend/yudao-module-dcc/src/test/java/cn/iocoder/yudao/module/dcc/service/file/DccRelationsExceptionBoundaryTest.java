@@ -36,6 +36,13 @@ class DccRelationsExceptionBoundaryTest {
         mvc.perform(get("/dcc/file-relations/100/current")).andExpect(jsonPath("$.code").value(DccRelationErrorCodes.BUSINESS_FAILURE))
                 .andExpect(jsonPath("$.msg").value(org.hamcrest.Matchers.containsString("DCC_RELATION_CURRENT_SET_NOT_INITIALIZED")));
     }
+    @Test void obsoleteHistoryRequestCarriesExactRoundAndTaskToItsService() throws Exception {
+        when(relations.listObsoleteTaskHistoricalRelatedFiles(7L,100L,"form-round","task-current")).thenReturn(List.of());
+        mvc.perform(get("/dcc/file-relations/100/history").param("processInstanceId","form-round").param("taskId","task-current"))
+                .andExpect(jsonPath("$.code").value(0));
+        verify(relations).listObsoleteTaskHistoricalRelatedFiles(7L,100L,"form-round","task-current");
+        verify(relations,never()).listHistoricalRelatedFiles(anyLong(),anyLong());
+    }
     @Test void referenceInputFailureIsVisibleWithGlobalAdviceRegisteredFirst() throws Exception {
         when(references.create(7L,2L,21L,100L,"引用原因")).thenThrow(new DccRelationInputFailure("DCC_REFERENCE_SELECTION_REQUIRED"));
         mvc.perform(post("/dcc/project-file-references").contentType("application/json")

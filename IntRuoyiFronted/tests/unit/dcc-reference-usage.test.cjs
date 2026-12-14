@@ -98,6 +98,14 @@ test('actual usage API preserves Long source identity and server project versus 
     ['A/1', 'A/1']
   )
 })
+test('obsolete historical relation API carries the exact form round and task identity', async () => {
+  const { api, calls } = modules()
+  await api.listHistoricalRelations('100', { processInstanceId: 'form-round', taskId: 'task-current' })
+  assert.deepEqual(calls[0], {
+    url: '/dcc/file-relations/100/history',
+    params: { processInstanceId: 'form-round', taskId: 'task-current' }
+  })
+})
 test('exact page two and a retained obsolete selected version remain real fixed references', () => {
   const { model } = modules(),
     value = response()

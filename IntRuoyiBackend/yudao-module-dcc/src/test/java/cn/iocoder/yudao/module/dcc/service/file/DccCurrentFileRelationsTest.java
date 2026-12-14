@@ -73,6 +73,34 @@ class DccCurrentFileRelationsTest {
         verify(stages).readNativeVersionEvidence(7L,100L);verifyNoInteractions(related);
         verify(files,never()).resolveLatest(any());verify(access,never()).assertContentReadable(any(),any());
     }
+    @Test void obsoleteTaskHistoryUsesTheExactFormRoundAndCanReturnAnAuthorizedEmptyList(){
+        dependencies();
+        when(files.resolveSelected(100L)).thenReturn(file(100,10,1,false));
+        when(fileMapper.selectById(100L)).thenReturn(DccControlledFileDO.builder().id(100L).tenantId(1L).versionNo("A/1").build());
+        var stages=mock(DccRelationStageSnapshotService.class);
+        ReflectionTestUtils.setField(service,"relationStageSnapshotService",stages);
+        var evidence=new DccRelationRoundEvidence(1L,100L,10L,1L,"OBSOLETE",2,"form-round",false,
+                "no signed relation node yet",List.of(),List.of(),List.of(),"digest");
+        var context=new DccControlledFileBodyReadContext(DccControlledFileBodyReadContext.Intent.APPROVAL_TASK,
+                "100","A/1","OBSOLETE","form-round","task-current");
+        when(stages.readRoundEvidence(7L,100L,"OBSOLETE","form-round",context)).thenReturn(evidence);
+
+        var rows=service.listObsoleteTaskHistoricalRelatedFiles(7L,100L,"form-round","task-current");
+
+        assertTrue(rows.isEmpty());
+        verify(stages).readRoundEvidence(7L,100L,"OBSOLETE","form-round",context);
+        verify(access,never()).assertNameVisible(any(),any());
+        verify(stages,never()).readNativeVersionEvidence(any(),any());
+    }
+    @Test void obsoleteTaskHistoryRejectsMissingTaskIdentityBeforeReadingEvidence(){
+        dependencies();
+        when(files.resolveSelected(100L)).thenReturn(file(100,10,1,false));
+        when(fileMapper.selectById(100L)).thenReturn(DccControlledFileDO.builder().id(100L).tenantId(1L).versionNo("A/1").build());
+        var stages=mock(DccRelationStageSnapshotService.class);
+        ReflectionTestUtils.setField(service,"relationStageSnapshotService",stages);
+        assertThrows(DccRelationFailure.class,()->service.listObsoleteTaskHistoricalRelatedFiles(7L,100L,"form-round",null));
+        verifyNoInteractions(stages);
+    }
     @Test void selectedSourceDoesNotSwitchToNewlyControlledPendingSource(){
         dependencies();when(files.resolveSelected(100L)).thenReturn(file(100,10,1,false));
         when(files.resolveSelected(101L)).thenReturn(file(101,10,1,true));

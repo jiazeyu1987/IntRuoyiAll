@@ -143,7 +143,7 @@ test('candidate labels distinguish duplicate names with accounts and retain acco
 
 for (const processDefinitionKey of ['dcc-controlled-file-upload', 'dcc-controlled-file-revision', 'dcc-controlled-file-obsolete']) {
 test(`actual ${processDefinitionKey} detail save refuses an injected user outside the exact department context`, async () => {
-  const writes = [], peopleReads = []
+  const writes = [], peopleReads = [], historyReads = []
   const context = { controlledFileId: '10', processInstanceId: 'round-a', taskId: 'task-a',
     obligationId: 'a', departmentId: '51', departmentName: 'A部门', assigned: false, canAssign: true,
     processDefinitionKey, assigneeOptions: [{ id: '99', name: '本人' }] }
@@ -152,13 +152,15 @@ test(`actual ${processDefinitionKey} detail save refuses an injected user outsid
       '@/api/dcc/controlledFile/applicationRead': { getSignoffAssignmentContext: async () => context },
       '@/api/dcc/controlledFile/workflowLifecycle': { assignWorkflowSignoff: async (...args) => { writes.push(args); return true } },
       '@/api/dcc/controlledFile/workflow': { getControlledFile: () => { throw Error('empty relations must not read file details') } },
-      '@/api/dcc/controlledFile/relations': { listHistoricalRelations: async () => [], listRelationArrangements: async () => [] },
+      '@/api/dcc/controlledFile/relations': { listHistoricalRelations: async (...args) => { historyReads.push(args); return [] }, listRelationArrangements: async () => [] },
       '@/api/system/user': { getSimpleUserList: async () => { peopleReads.push(true); return [{ id: '200', nickname: '跨部门整改负责人' }] } },
       '../workflow/workflow-actions': actions
     })
   try {
     await drain()
     assert.equal(panel.state.ready, true)
+    assert.deepEqual(JSON.parse(JSON.stringify(historyReads)), processDefinitionKey === 'dcc-controlled-file-obsolete'
+      ? [['10', { processInstanceId: 'round-a', taskId: 'task-a' }]] : [['10']])
     if (panel.state.canRemediate) panel.state.arrangementsRef = { validate: () => [] }
     await assert.rejects(panel.state.saveAssignment({ taskId: 'another-task', assigneeUserIds: ['99'], password: 'unit-only', reason: '指派' }), /上下文/)
     assert.equal(writes.length, 0)

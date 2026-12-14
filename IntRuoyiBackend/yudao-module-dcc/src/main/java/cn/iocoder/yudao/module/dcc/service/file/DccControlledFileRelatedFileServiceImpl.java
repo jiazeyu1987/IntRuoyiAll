@@ -90,6 +90,34 @@ public class DccControlledFileRelatedFileServiceImpl implements DccControlledFil
         rows.forEach(row->relationAccessPolicy.assertNameVisible(actorId,row.getRelatedControlledFileId()));
         return rows.stream().map(this::toSnapshotRespVO).toList();
     }
+
+    @Override
+    public List<DccControlledFileRelatedFileRespVO> listObsoleteTaskHistoricalRelatedFiles(Long actorId, Long sourceFileId,
+                                                                                            String processInstanceId, String taskId) {
+        var selected=requireSelected(sourceFileId);
+        var source=controlledFileMapper.selectById(sourceFileId);
+        if(source==null || Boolean.TRUE.equals(source.getDeleted())
+                || !Objects.equals(source.getTenantId(),TenantContextHolder.getRequiredTenantId())
+                || !Objects.equals(source.getVersionNo(),selected.versionNo()))
+            throw exception(CONTROLLED_FILE_RELATED_FILE_INVALID);
+        if(processInstanceId==null || processInstanceId.isBlank() || taskId==null || taskId.isBlank())
+            throw new cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationFailure("DCC_RELATION_STAGE_CONTEXT_INVALID");
+        DccControlledFileBodyReadContext context;
+        try {
+            context=new DccControlledFileBodyReadContext(DccControlledFileBodyReadContext.Intent.APPROVAL_TASK,
+                    sourceFileId.toString(),source.getVersionNo(),"OBSOLETE",processInstanceId,taskId);
+        } catch (IllegalArgumentException invalid) {
+            throw new cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationFailure("DCC_RELATION_STAGE_CONTEXT_INVALID");
+        }
+        var evidence=relationStageSnapshotService.readRoundEvidence(actorId,sourceFileId,"OBSOLETE",processInstanceId,context);
+        return evidence.completeSelections().stream().map(row->{
+            var result=new DccControlledFileRelatedFileRespVO();
+            result.setControlledFileId(row.selectedControlledFileId());result.setMasterId(row.relatedMasterId());
+            result.setProjectCodeId(row.projectId());result.setFileNumber(row.fileNumber());
+            result.setFileName(row.fileName());result.setVersionNo(row.versionNo());result.setOrigin(row.origin());
+            return result;
+        }).toList();
+    }
     @Override
     @Transactional(rollbackFor=Exception.class)
     public RelationChange replaceCurrentRelations(Long actorId, Long sourceFileId, List<Long> ids, List<Long> expected,Long expectedVersion,String idempotencyKey,String reason) {
