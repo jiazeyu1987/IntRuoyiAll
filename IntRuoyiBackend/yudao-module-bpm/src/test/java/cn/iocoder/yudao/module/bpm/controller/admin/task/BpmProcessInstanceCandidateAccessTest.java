@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.bpm.approval.service.ApprovalFlowableTaskQueryService;
 import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
 import cn.iocoder.yudao.module.bpm.service.task.BpmProcessInstanceService;
+import cn.iocoder.yudao.module.bpm.service.task.BpmDccTaskReadAccess;
 import cn.iocoder.yudao.module.bpm.controller.admin.task.vo.instance.BpmApprovalDetailReqVO;
 import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import org.flowable.engine.history.HistoricProcessInstance;
@@ -21,6 +22,7 @@ class BpmProcessInstanceCandidateAccessTest {
     private final PermissionApi permissions = mock(PermissionApi.class);
     private final BpmTaskService tasks = mock(BpmTaskService.class);
     private final BpmProcessInstanceService processes = mock(BpmProcessInstanceService.class);
+    private final BpmDccTaskReadAccess dccTaskReadAccess = mock(BpmDccTaskReadAccess.class);
     private final HistoricProcessInstance process = mock(HistoricProcessInstance.class);
 
     @BeforeEach void setup() {
@@ -29,6 +31,7 @@ class BpmProcessInstanceCandidateAccessTest {
         ReflectionTestUtils.setField(controller, "permissionApi", permissions);
         ReflectionTestUtils.setField(controller, "taskService", tasks);
         ReflectionTestUtils.setField(controller, "processInstanceService", processes);
+        ReflectionTestUtils.setField(controller, "dccTaskReadAccess", dccTaskReadAccess);
         when(process.getId()).thenReturn("process-1");
         when(process.getTenantId()).thenReturn("1");
         when(process.getStartUserId()).thenReturn("99");
@@ -67,8 +70,14 @@ class BpmProcessInstanceCandidateAccessTest {
         when(process.getProcessDefinitionKey()).thenReturn("dcc-registration-certificate-access");
         when(permissions.hasAnyPermissions(2L, "bpm:task:query")).thenReturn(true);
     }
-    @Test void approvalCenterApplicantCanReadOwnRegistrationWithoutGenericQuery() {
+    @Test void processInitiatorCanReadOwnRegistrationWithoutGenericQuery() {
         ownRegistrationProcess();
+        assertDoesNotThrow(this::readApproval);
+        verifyNoInteractions(authority);
+    }
+    @Test void processInitiatorCanReadOwnDccUploadWithoutGenericQuery() {
+        ownRegistrationProcess();
+        when(process.getProcessDefinitionKey()).thenReturn("dcc-controlled-file-upload");
         assertDoesNotThrow(this::readApproval);
         verifyNoInteractions(authority);
     }
@@ -77,22 +86,21 @@ class BpmProcessInstanceCandidateAccessTest {
         when(process.getTenantId()).thenReturn("2");
         assertThrows(RuntimeException.class, this::readApproval);
     }
-    @Test void applicantCannotUseOwnRegistrationReadForAnotherStarter() {
+    @Test void nonParticipantCannotReadAnotherUsersProcess() {
         ownRegistrationProcess();
         when(process.getStartUserId()).thenReturn("99");
-        when(authority.hasCurrentProcessTaskAuthority("process-1", 2L)).thenReturn(true);
+        when(authority.hasCurrentProcessTaskAuthority("process-1", 2L)).thenReturn(false);
         assertThrows(RuntimeException.class, this::readApproval);
-        verifyNoInteractions(authority);
     }
-    @Test void applicantCannotUseOwnRegistrationReadForOtherBusinessFlow() {
+    @Test void ownInitiatorReadIsNotLimitedToRegistrationFlows() {
         ownRegistrationProcess();
         when(process.getProcessDefinitionKey()).thenReturn("another-business");
-        assertThrows(RuntimeException.class, this::readApproval);
+        assertDoesNotThrow(this::readApproval);
     }
-    @Test void applicantWithoutApprovalCenterPermissionCannotRead() {
+    @Test void processInitiatorDoesNotNeedApprovalCenterQueryPermission() {
         ownRegistrationProcess();
         when(permissions.hasAnyPermissions(2L, "bpm:task:query")).thenReturn(false);
-        assertThrows(RuntimeException.class, this::readApproval);
+        assertDoesNotThrow(this::readApproval);
     }
     @Test void applicantCannotPredictUnstartedProcessWithoutGenericQuery() {
         assertThrows(RuntimeException.class, () -> ReflectionTestUtils.invokeMethod(controller,
