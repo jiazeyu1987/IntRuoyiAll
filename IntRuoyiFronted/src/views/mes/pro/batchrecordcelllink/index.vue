@@ -22,7 +22,7 @@
             class="batch-record-cell-link__select batch-record-cell-link__source-select"
             @change="handleSourceSelectionChange"
           >
-            <el-option label="生产工单" :value="PRODUCTION_WORK_ORDER_SOURCE_REPORT_ID" />
+            <el-option label="生产订单" :value="PRODUCTION_WORK_ORDER_SOURCE_REPORT_ID" />
             <el-option
               label="报工数据"
               :value="PROCESS_POOL_REPORT_SOURCE_REPORT_ID"
@@ -395,7 +395,7 @@ const SOURCE_TYPE_PQC_AGGREGATE_DETAIL = 'PQC_AGGREGATE_DETAIL'
 const LINK_MODE_CELL_LINK = 'CELL_LINK'
 const LINK_MODE_REPEAT_ROW_GROUP = 'REPEAT_ROW_GROUP'
 const PRODUCTION_WORK_ORDER_SOURCE_REPORT_ID = 'PRODUCTION_WORK_ORDER'
-const PRODUCTION_WORK_ORDER_SOURCE_REPORT_NAME = '生产工单'
+const PRODUCTION_WORK_ORDER_SOURCE_REPORT_NAME = '生产订单'
 const PROCESS_POOL_REPORT_SOURCE_REPORT_ID = 'PROCESS_POOL_REPORT'
 const PROCESS_POOL_REPORT_SOURCE_REPORT_NAME = '报工数据'
 const PRODUCTION_PICK_LIST_SOURCE_REPORT_ID = 'PRODUCTION_PICK_LIST'

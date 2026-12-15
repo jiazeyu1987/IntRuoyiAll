@@ -38,7 +38,7 @@ public final class MesPqcInspectionItemPlan {
             var rule = entry.getValue();
             if (rule == null) throw new IllegalStateException("PQC matrix sampling evidence is empty");
             var expected = MesQcSamplingPlan.calculate(
-                    java.math.BigDecimal.valueOf(rule.totalQuantity()), rule.inspectionLevel());
+                    java.math.BigDecimal.valueOf(rule.totalQuantity()), rule.inspectionLevel(), rule.aql());
             if (!expected.equals(rule) || !Integer.valueOf(rule.inspectionQuantity()).equals(quantities.get(entry.getKey())))
                 throw new IllegalStateException("PQC matrix sampling evidence is inconsistent");
         }
@@ -46,17 +46,28 @@ public final class MesPqcInspectionItemPlan {
     }
 
     public static Map<String, Integer> require(MesPqcInspectionTaskDO task) {
+        return require(task, requireSampling(task));
+    }
+
+    /** Validates a recalculated sampling matrix when the task's frozen AQL is absent or invalid. */
+    public static Map<String, Integer> require(MesPqcInspectionTaskDO task,
+                                               Map<String, MesQcSamplingPlan.Evidence> samplingEvidence) {
+        Map<String, Integer> parsed = requireItems(task);
+        validateSampling(task, parsed, samplingEvidence);
+        if (!Integer.valueOf(parsed.values().stream().mapToInt(Integer::intValue).max().orElseThrow())
+                .equals(task.getPlannedInspectionQuantity())) {
+            throw new IllegalStateException("PQC task sampling quantity does not match its frozen item plan");
+        }
+        return parsed;
+    }
+
+    public static Map<String, Integer> requireItems(MesPqcInspectionTaskDO task) {
         if (task == null || task.getInspectionItemPlanJson() == null) {
             throw new IllegalStateException("PQC task has no frozen QA item sampling plan");
         }
         Map<String, Integer> parsed = JsonUtils.parseObject(task.getInspectionItemPlanJson(),
                 new TypeReference<LinkedHashMap<String, Integer>>() { });
         validate(parsed);
-        requireSampling(task);
-        if (!Integer.valueOf(parsed.values().stream().mapToInt(Integer::intValue).max().orElseThrow())
-                .equals(task.getPlannedInspectionQuantity())) {
-            throw new IllegalStateException("PQC task sampling quantity does not match its frozen item plan");
-        }
         return Map.copyOf(parsed);
     }
 
@@ -68,7 +79,11 @@ public final class MesPqcInspectionItemPlan {
     /** Actual sampling may be stricter; the frozen QA plan remains the minimum for each item. */
     public static boolean matchesActualQuantities(MesPqcInspectionTaskDO task,
                                                   Map<String, Integer> actual, Integer taskQuantity) {
-        Map<String, Integer> plan = require(task);
+        return matchesActualQuantities(task, actual, taskQuantity, require(task));
+    }
+
+    public static boolean matchesActualQuantities(MesPqcInspectionTaskDO task, Map<String, Integer> actual,
+                                                  Integer taskQuantity, Map<String, Integer> plan) {
         return actual != null && plan.keySet().equals(actual.keySet())
                 && plan.entrySet().stream().allMatch(entry -> actual.get(entry.getKey()) != null
                 && actual.get(entry.getKey()) >= entry.getValue())
@@ -78,11 +93,33 @@ public final class MesPqcInspectionItemPlan {
 
     public static boolean completeSamples(MesPqcInspectionTaskDO task, String itemCode,
                                           java.util.List<Integer> sampleNumbers) {
-        Integer minimum = require(task).get(itemCode);
+        return completeSamples(require(task).get(itemCode), sampleNumbers);
+    }
+
+    public static boolean completeSamples(Integer minimum, java.util.List<Integer> sampleNumbers) {
         return minimum != null && sampleNumbers != null && sampleNumbers.size() >= minimum
                 && sampleNumbers.stream().allMatch(java.util.Objects::nonNull)
                 && sampleNumbers.stream().sorted().toList().equals(java.util.stream.IntStream
                 .rangeClosed(1, sampleNumbers.size()).boxed().toList());
+    }
+
+    private static void validateSampling(MesPqcInspectionTaskDO task, Map<String, Integer> quantities,
+                                         Map<String, MesQcSamplingPlan.Evidence> evidence) {
+        if (evidence == null || ("PATROL".equals(task.getInspectionType()) &&
+                (evidence.isEmpty() || !evidence.keySet().equals(quantities.keySet())))) {
+            throw new IllegalStateException("PQC sampling evidence does not match item plan");
+        }
+        if (!quantities.keySet().containsAll(evidence.keySet())) {
+            throw new IllegalStateException("PQC sampling evidence does not match item plan");
+        }
+        for (var entry : evidence.entrySet()) {
+            var rule = entry.getValue();
+            if (rule == null) throw new IllegalStateException("PQC matrix sampling evidence is empty");
+            var expected = MesQcSamplingPlan.calculate(
+                    java.math.BigDecimal.valueOf(rule.totalQuantity()), rule.inspectionLevel(), rule.aql());
+            if (!expected.equals(rule) || !Integer.valueOf(rule.inspectionQuantity()).equals(quantities.get(entry.getKey())))
+                throw new IllegalStateException("PQC matrix sampling evidence is inconsistent");
+        }
     }
 
     private static void validate(Map<String, Integer> plan) {

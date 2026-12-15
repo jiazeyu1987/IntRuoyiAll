@@ -121,7 +121,7 @@ const loadSourceWorkOrder = async (sourceWorkOrderCode: string) => {
   const rows = (data?.list ?? []).filter((row: ProWorkOrderVO) => row.code === sourceWorkOrderCode)
   if (rows.length !== 1) {
     throw new Error(
-      `第一阶段来源生产工单 ${sourceWorkOrderCode} 未找到或不唯一，无法显示真实生产工单资料`
+      `第一阶段来源生产订单 ${sourceWorkOrderCode} 未找到或不唯一，无法显示真实生产订单资料`
     )
   }
   return rows[0]

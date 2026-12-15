@@ -20,7 +20,7 @@
           class="!w-240px"
         />
       </el-form-item>
-      <el-form-item label="生产工单" prop="workOrderId">
+      <el-form-item label="生产订单" prop="workOrderId">
         <ProWorkOrderSelect
           v-model="queryParams.workOrderId"
           placeholder="请选择工单"
@@ -74,7 +74,7 @@
           <span v-else>{{ scope.row.code }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="生产工单编号" align="center" prop="workOrderCode" width="140" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
+      <el-table-column label="生产订单编号" align="center" prop="workOrderCode" width="140" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
       <el-table-column label="工单名称" align="center" prop="workOrderName" min-width="150" />
       <el-table-column label="批次号" align="center" prop="batchCode" width="120" />
       <el-table-column label="产品物料编码" align="center" prop="itemCode" width="120"><template #default="{ row }"><MaterialCodeLink :code="row.itemCode" /></template></el-table-column>

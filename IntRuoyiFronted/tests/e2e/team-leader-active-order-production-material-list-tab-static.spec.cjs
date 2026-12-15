@@ -11,11 +11,11 @@ const detailPanel = read(
 )
 const teamLeaderApi = read('src/api/mes/pro/processpool/teamLeader.ts')
 const productionMaterialListStart = detailPanel.indexOf('label="生产用料清单"')
-const workOrderTabStart = detailPanel.indexOf('label="生产工单"', productionMaterialListStart)
+const workOrderTabStart = detailPanel.indexOf('label="生产订单"', productionMaterialListStart)
 assert.ok(productionMaterialListStart >= 0, '详情面板必须新增“生产用料清单”主 tab。')
 assert.ok(
   workOrderTabStart > productionMaterialListStart,
-  '生产用料清单 tab 必须位于生产工单 tab 之前。'
+  '生产用料清单 tab 必须位于生产订单 tab 之前。'
 )
 const productionMaterialListTab = detailPanel.slice(productionMaterialListStart, workOrderTabStart)
 

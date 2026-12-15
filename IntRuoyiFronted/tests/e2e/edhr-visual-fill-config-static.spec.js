@@ -224,7 +224,7 @@ includes(realFlowE2E, ".locator('.el-overlay:visible')", '真实 E2E 保存必�
 includes(realFlowE2E, "filter({ has: page.locator('.batch-record-cell-rules-editor') })", '真实 E2E 保存必须定位包含规则编辑器的弹窗 overlay。')
 includes(realFlowE2E, "const saveButton = visualFillOverlay.getByRole('button', { name: '保存填写配置' })", '真实 E2E 必须通过规则弹窗内保存按钮触发真实保存动作。')
 includes(realFlowE2E, 'ensureTaskOwnedWorkOrderForVisualFill', '真实 E2E 必须通过任务自有 ERP 工单生成员工待办。')
-includes(realFlowE2E, '/erp/kingdee-sync/production-order/create', '真实 E2E 必须用正式 ERP 生产工单创建入口准备任务自有工单。')
+includes(realFlowE2E, '/erp/kingdee-sync/production-order/create', '真实 E2E 必须用正式 ERP 生产订单创建入口准备任务自有工单。')
 includes(realFlowE2E, '/mes/pro/work-order/sync-kingdee', '真实 E2E 必须触发正式金蝶工单同步，不得调用 MES 手工工单创建。')
 includes(realFlowE2E, '/mes/pro/edhr-batch-execution/open-or-create', '真实 E2E 必须创建或打开匹配路线的 eDHR 批次执行。')
 includes(realFlowE2E, 'assertTargetReportRouteBinding', '真实 E2E 创建批次前必须确认当前激活路线已绑定目标批记录报表。')

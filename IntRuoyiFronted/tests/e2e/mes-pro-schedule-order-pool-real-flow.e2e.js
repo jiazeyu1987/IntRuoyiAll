@@ -170,7 +170,7 @@ async function openScheduleOrderPool(page) {
   await pool.waitFor({ state: 'visible', timeout: 30000 })
   const poolText = await pool.innerText()
   assert.ok(poolText.includes('排产工单'), '页面必须显示排产工单区域。')
-  assert.equal(poolText.includes('来源生产工单'), false, '排产工单页签不得显示来源生产工单卡片。')
+  assert.equal(poolText.includes('来源生产订单'), false, '排产工单页签不得显示来源生产订单卡片。')
   assert.equal(poolText.includes('差异提示'), false, '排产工单页签不得显示差异提示卡片。')
   assert.equal(poolText.includes('ERP工单编码'), false, '排产工单页签不得显示 ERP工单编码 文案。')
 

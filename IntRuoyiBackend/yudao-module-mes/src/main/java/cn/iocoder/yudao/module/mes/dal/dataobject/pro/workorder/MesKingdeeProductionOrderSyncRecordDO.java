@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.*;
 
+import java.time.LocalDateTime;
+
 @TableName("mes_kingdee_production_order_sync_record")
 @KeySequence("mes_kingdee_production_order_sync_record_seq")
 @Data
@@ -26,5 +28,7 @@ public class MesKingdeeProductionOrderSyncRecordDO extends BaseDO {
     private String sourceMaterialNumber;
 
     private Long workOrderId;
+
+    private LocalDateTime sourceCreateTime;
 
 }

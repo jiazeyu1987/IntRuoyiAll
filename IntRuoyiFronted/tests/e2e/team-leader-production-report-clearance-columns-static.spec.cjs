@@ -40,7 +40,7 @@ assert.ok(
     workplaceColumnIndex < materialColumnIndex &&
     materialColumnIndex < cleaningColumnIndex &&
     cleaningColumnIndex < workOrderColumnIndex,
-  'report table columns must be ordered as 工序、清场、物料、清洁、生产工单.'
+  'report table columns must be ordered as 工序、清场、物料、清洁、生产订单.'
 )
 
 for (const [prop, label, key] of [

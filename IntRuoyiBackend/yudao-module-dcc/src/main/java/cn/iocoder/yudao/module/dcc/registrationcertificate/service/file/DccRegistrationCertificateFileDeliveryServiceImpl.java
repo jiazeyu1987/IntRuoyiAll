@@ -41,6 +41,7 @@ import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_DOWNLOAD_PROJECT_CODE_INVALID;
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_FILE_DELIVERY_AUDIT_CONFLICT;
 
+@lombok.extern.slf4j.Slf4j
 @Service
 public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccRegistrationCertificateFileDeliveryService {
 
@@ -119,6 +120,10 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
                     : null;
             DeliveryFileName fileName = buildFileName(projectCode, certificate, version, snapshot, businessFile);
             FileDO infraFile = requireInfraFile(businessFile);
+            log.debug("[dcc-cert-delivery-mapping] tenantId={} userId={} requestId={} grantId={} certificateId={} versionId={} snapshotId={} businessFileId={} infraFileId={} ownerType={} ownerId={} fileKind={} status={}",
+                    tenantId, userId, grant == null ? null : grant.getRequestId(), grant == null ? null : grant.getId(),
+                    certificate.getId(), version.getId(), snapshot.getId(), businessFileId, infraFile.getId(),
+                    businessFile.getOwnerType(), businessFile.getOwnerId(), businessFile.getFileKind(), businessFile.getStatus());
             byte[] content;
             try {
                 content = fileService.getFileContent(infraFile.getConfigId(), infraFile.getPath());
@@ -132,13 +137,19 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
                 recordSuccessfulGrantDelivery(tenantId, userId, businessFileId, grant,
                         normalizedAttemptKey, checkedAuditContext, fileName);
             }
+            log.debug("[dcc-cert-delivery-complete] tenantId={} userId={} businessFileId={} grantId={} managerBranch={}",
+                    tenantId, userId, businessFileId, grant == null ? null : grant.getId(), grant == null);
             return new DccRegistrationCertificateFileDownloadResult(fileName.value(),
                     firstNotBlank(businessFile.getMimeType(), infraFile.getType()), content, grant == null ? null : grant.getId(), businessFileId);
         } catch (ServiceException ex) {
+            log.warn("[dcc-cert-delivery-denied] tenantId={} userId={} businessFileId={} grantId={} reasonCode={}",
+                    tenantId, userId, businessFileId, grant == null ? null : grant.getId(), ex.getCode());
             recordFailureAuditIfPossible(tenantId, userId, grant, businessFileId, normalizedAttemptKey,
                     checkedAuditContext, ex.getMessage());
             throw ex;
         } catch (RuntimeException ex) {
+            log.warn("[dcc-cert-delivery-failed] tenantId={} userId={} businessFileId={} reasonCode=DELIVERY_RUNTIME_FAILURE exceptionType={}",
+                    tenantId, userId, businessFileId, ex.getClass().getSimpleName());
             recordFailureAuditIfPossible(tenantId, userId, grant, businessFileId, normalizedAttemptKey,
                     checkedAuditContext, failureMessage(ex));
             throw ex;

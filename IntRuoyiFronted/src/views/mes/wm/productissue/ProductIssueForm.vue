@@ -44,7 +44,7 @@
           </el-form-item>
         </el-col>
         <el-col :span="8">
-          <el-form-item label="生产工单" prop="workOrderId">
+          <el-form-item label="生产订单" prop="workOrderId">
             <ProWorkOrderSelect
               v-model="formData.workOrderId"
               :status="MesProWorkOrderStatusEnum.CONFIRMED"
@@ -145,7 +145,7 @@ const formData = ref({
 const formRules = reactive({
   code: [{ required: true, message: '领料单编号不能为空', trigger: 'blur' }],
   name: [{ required: true, message: '领料单名称不能为空', trigger: 'blur' }],
-  workOrderId: [{ required: true, message: '生产工单不能为空', trigger: 'change' }],
+  workOrderId: [{ required: true, message: '生产订单不能为空', trigger: 'change' }],
   requiredTime: [{ required: true, message: '需求时间不能为空', trigger: 'change' }]
 })
 const formRef = ref() // 表单 Ref

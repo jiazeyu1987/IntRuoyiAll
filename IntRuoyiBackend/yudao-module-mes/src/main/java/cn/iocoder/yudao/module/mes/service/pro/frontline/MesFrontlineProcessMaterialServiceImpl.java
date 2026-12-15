@@ -72,7 +72,8 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
     private List<MesFrontlineProcessMaterial> listFrozenMaterials(
             ActiveOrderSnapshotResolver.ActiveOrderSnapshot activeOrder, Long routeId,
             Long routeProcessId, Long processId) {
-        requireIdentity(activeOrder, routeId, routeProcessId, processId);
+        MesProcessPoolActiveOrderProcessSnapshotDO frozenProcess = requireIdentity(
+                activeOrder, routeId, routeProcessId, processId);
         MesProWorkOrderDO workOrder = requireWorkOrder(activeOrder);
         MesProRouteVersionDO routeVersion = requireRouteVersion(activeOrder);
         FrozenMaterialIds materialIds = parseFrozenMaterialIds(activeOrder, routeVersion, routeProcessId);
@@ -84,6 +85,43 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
                 MesFrontlineProcessMaterial.ROLE_INPUT));
         result.addAll(toMaterials(materialIds.outputIds(), items, workOrder.getId(),
                 MesFrontlineProcessMaterial.ROLE_OUTPUT));
+        JSONObject config;
+        try {
+            config = JSON.parseObject(frozenProcess.getProductionConfigSnapshotJson());
+        } catch (RuntimeException ex) {
+            throw invalid("冻结工序生产物料配置无效");
+        }
+        if (config == null
+                || !new LinkedHashSet<>(parseFrozenConfigMaterialIds(config.get("inputMaterialIds"), "输入"))
+                .equals(new LinkedHashSet<>(materialIds.inputIds()))
+                || !new LinkedHashSet<>(parseFrozenConfigMaterialIds(config.get("outputMaterialIds"), "输出"))
+                .equals(new LinkedHashSet<>(materialIds.outputIds()))) {
+            throw invalid("冻结工序生产物料与工艺路线物料不一致");
+        }
+        JSONObject factors = config == null ? null : config.getJSONObject("outputMaterialQuantityFactors");
+        Set<String> expected = materialIds.outputIds().stream().map(String::valueOf)
+                .collect(java.util.stream.Collectors.toSet());
+        if ((!expected.isEmpty() && factors == null)
+                || (factors != null && !expected.equals(factors.keySet()))) {
+            throw invalid("输出物料系数与冻结物料不一致");
+        }
+        java.math.BigDecimal orderQuantity = frozenProcess.getErpFixedQuantitySnapshot();
+        if (!expected.isEmpty() && (orderQuantity == null || orderQuantity.signum() <= 0)) {
+            throw invalid("冻结生产订单数量缺失");
+        }
+        final JSONObject frozenFactors = factors;
+        final java.math.BigDecimal frozenOrderQuantity = orderQuantity;
+        result = result.stream().map(material -> {
+            if (!MesFrontlineProcessMaterial.ROLE_OUTPUT.equals(material.materialRole())) return material;
+            java.math.BigDecimal factor = frozenFactors == null ? null
+                    : frozenFactors.getBigDecimal(String.valueOf(material.materialId()));
+            if (factor == null || factor.signum() <= 0) throw invalid("输出物料系数缺失或不大于 0");
+            return new MesFrontlineProcessMaterial(material.materialId(), material.materialCode(), material.materialName(),
+                    material.materialSpecification(), material.materialRole(), material.bomQuantity(), material.batchCodes(),
+                    material.requestedQuantity(), material.actualQuantity(), material.baseActualQuantity(),
+                    material.sourcePickListIds(), material.sourcePickListNos(), material.sourcePickListItemIds(),
+                    material.sourceSnapshotHash(), factor, frozenOrderQuantity.multiply(factor));
+        }).toList();
         var selection = OrderPickSelection.read(activeOrder.pickSelectionJson());
         if (OrderPickSelection.manual(selection)) {
             String hash = selection.source().hash();
@@ -92,8 +130,9 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
         return List.copyOf(result);
     }
 
-    private void requireIdentity(ActiveOrderSnapshotResolver.ActiveOrderSnapshot activeOrder, Long routeId,
-                                 Long routeProcessId, Long processId) {
+    private MesProcessPoolActiveOrderProcessSnapshotDO requireIdentity(
+            ActiveOrderSnapshotResolver.ActiveOrderSnapshot activeOrder, Long routeId,
+            Long routeProcessId, Long processId) {
         if (!Objects.equals(activeOrder.routeId(), routeId)) {
             throw invalid("活跃订单与当前路线不一致");
         }
@@ -108,6 +147,7 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
                 || !Objects.equals(processSnapshot.getProcessId(), processId)) {
             throw invalid("当前工序不属于活跃订单冻结版本");
         }
+        return processSnapshot;
     }
 
     private MesProWorkOrderDO requireWorkOrder(ActiveOrderSnapshotResolver.ActiveOrderSnapshot activeOrder) {
@@ -154,11 +194,10 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
             }
             matched = row;
         }
-        if (matched == null) {
-            return new FrozenMaterialIds(List.of(), List.of());
-        }
-        List<Long> inputIds = parseRoleMaterialIds(matched.get(INPUT_MATERIAL_IDS_KEY), "输入");
-        List<Long> outputIds = parseRoleMaterialIds(matched.get(OUTPUT_MATERIAL_IDS_KEY), "输出");
+        List<Long> inputIds = matched == null
+                ? List.of() : parseRoleMaterialIds(matched.get(INPUT_MATERIAL_IDS_KEY), "输入");
+        List<Long> outputIds = matched == null
+                ? List.of() : parseRoleMaterialIds(matched.get(OUTPUT_MATERIAL_IDS_KEY), "输出");
         Set<Long> overlap = new LinkedHashSet<>(inputIds);
         overlap.retainAll(outputIds);
         if (!overlap.isEmpty()) {
@@ -182,6 +221,23 @@ public class MesFrontlineProcessMaterialServiceImpl implements MesFrontlineProce
             Long materialId = number.longValue();
             if (!normalized.add(materialId)) {
                 throw invalid("冻结工序" + roleName + "物料重复：" + materialId);
+            }
+        }
+        return List.copyOf(normalized);
+    }
+
+    private List<Long> parseFrozenConfigMaterialIds(Object rawMaterialIds, String roleName) {
+        if (rawMaterialIds == null) {
+            throw invalid("冻结生产配置缺少" + roleName + "物料列表");
+        }
+        if (!(rawMaterialIds instanceof JSONArray materialIds)) {
+            throw invalid("冻结生产配置" + roleName + "物料结构无效");
+        }
+        Set<Long> normalized = new LinkedHashSet<>();
+        for (Object rawMaterialId : materialIds) {
+            if (!(rawMaterialId instanceof Number number) || number.longValue() <= 0
+                    || !normalized.add(number.longValue())) {
+                throw invalid("冻结生产配置" + roleName + "物料身份缺失或重复");
             }
         }
         return List.copyOf(normalized);

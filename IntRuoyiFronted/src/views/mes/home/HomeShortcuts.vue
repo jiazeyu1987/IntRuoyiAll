@@ -40,7 +40,7 @@ const shortcuts = [
     routeName: 'MesProSchedulerWorkbench',
     bgColor: '#0f766e'
   },
-  { name: '生产工单', icon: 'ep:document', routeName: 'MesProWorkOrder', bgColor: '#409EFF' },
+  { name: '生产订单', icon: 'ep:document', routeName: 'MesProWorkOrder', bgColor: '#409EFF' },
   {
     name: '排产工单',
     icon: 'ep:operation',

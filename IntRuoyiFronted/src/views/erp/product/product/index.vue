@@ -137,7 +137,7 @@
             column-key="createTime"
             label="创建时间"
             align="center"
-            prop="createTime"
+            prop="sourceCreateTime"
             :formatter="dateFormatter"
             :width="getColumnWidthString('createTime', 180)"
           />

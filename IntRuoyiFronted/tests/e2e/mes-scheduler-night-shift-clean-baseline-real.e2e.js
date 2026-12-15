@@ -454,7 +454,7 @@ async function triggerProductionOrderSync(page) {
   await settle(page)
   const row = page
     .locator('.el-table__row')
-    .filter({ hasText: '生产工单' })
+    .filter({ hasText: '生产订单' })
     .filter({ hasText: 'kingdeeProductionOrderSyncJob' })
     .first()
   await row.waitFor({ state: 'visible', timeout: 30000 })
@@ -468,8 +468,8 @@ async function triggerProductionOrderSync(page) {
   const response = await responsePromise
   const body = await parseResponseBody(response)
   writeJson('production-order-sync-response.json', { status: response.status(), body })
-  assert.ok(response.ok(), `生产工单同步触发 HTTP ${response.status()}`)
-  assert.equal(body.code, 0, `生产工单同步触发失败: ${body.msg || body.code}`)
+  assert.ok(response.ok(), `生产订单同步触发 HTTP ${response.status()}`)
+  assert.equal(body.code, 0, `生产订单同步触发失败: ${body.msg || body.code}`)
 }
 
 async function waitForMesWorkOrder(page) {
@@ -490,11 +490,11 @@ async function waitForMesWorkOrder(page) {
     await page.waitForTimeout(5000)
   }
   writeJson('mes-work-order-sync-timeout.json', { attempts })
-  throw new Error(`ERP 工单 ${config.workOrderCode} 未在限定时间内同步为 MES 生产工单`)
+  throw new Error(`ERP 工单 ${config.workOrderCode} 未在限定时间内同步为 MES 生产订单`)
 }
 
 async function loadResumableMesWorkOrder(page) {
-  assert.ok(config.resumeWorkOrderCode, '恢复模式必须显式提供任务生产工单编码')
+  assert.ok(config.resumeWorkOrderCode, '恢复模式必须显式提供任务生产订单编码')
   const data = await apiGet(page, '/mes/pro/work-order/page', {
     pageNo: 1,
     pageSize: 20,
@@ -503,7 +503,7 @@ async function loadResumableMesWorkOrder(page) {
   const workOrders = (data.list || []).filter(
     (row) => row.code === config.resumeWorkOrderCode
   )
-  assert.equal(workOrders.length, 1, '恢复模式必须唯一命中已同步 MES 生产工单')
+  assert.equal(workOrders.length, 1, '恢复模式必须唯一命中已同步 MES 生产订单')
   assert.equal(Number(workOrders[0].quantityScheduled || 0), 0, '恢复任务工单不得已经加入排产池')
   writeJson('resumed-mes-work-order.json', { workOrder: workOrders[0] })
   return workOrders[0]
@@ -531,9 +531,9 @@ async function admitWorkOrder(page, workOrder) {
   const candidates = (searchBody.data?.list || []).filter(
     (row) => row.workOrderCode === config.workOrderCode
   )
-  assert.equal(candidates.length, 1, '任务生产工单必须唯一出现在待同步差异列表')
-  assert.equal(candidates[0].admissionStatus, 'READY_TO_ADMIT', '任务生产工单必须处于待入池状态')
-  assert.equal(Boolean(candidates[0].selectable), true, '任务生产工单必须可选入池')
+  assert.equal(candidates.length, 1, '任务生产订单必须唯一出现在待同步差异列表')
+  assert.equal(candidates[0].admissionStatus, 'READY_TO_ADMIT', '任务生产订单必须处于待入池状态')
+  assert.equal(Boolean(candidates[0].selectable), true, '任务生产订单必须可选入池')
 
   const admissionTable = page
     .locator('[data-user-table-key="mes.pro.scheduleOrder.admissionDiff"]')
@@ -567,7 +567,7 @@ async function admitWorkOrder(page, workOrder) {
   const scheduleOrders = (pageData.list || []).filter(
     (item) => Number(item.workOrderId) === Number(workOrder.id)
   )
-  assert.equal(scheduleOrders.length, 1, '任务生产工单必须生成唯一排产工单')
+  assert.equal(scheduleOrders.length, 1, '任务生产订单必须生成唯一排产工单')
   return scheduleOrders[0]
 }
 

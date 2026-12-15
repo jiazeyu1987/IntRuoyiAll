@@ -34,7 +34,7 @@
       <el-descriptions-item label="生产批号">
         {{ detailData.lotNumber }}
       </el-descriptions-item>
-      <el-descriptions-item label="生产工单">
+      <el-descriptions-item label="生产订单">
         <WorkOrderCodeLink :code="detailData.workOrderCode" :work-order-id="detailData.workOrderId" />
       </el-descriptions-item>
       <el-descriptions-item label="工作站编码">

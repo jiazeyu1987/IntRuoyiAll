@@ -46,6 +46,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.Collections;
 import java.math.BigDecimal;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -262,7 +263,8 @@ class MesProRouteFlowConfigServiceImplTest {
                                 "enabled": true,
                                 "productionQuantityFactor": 1,
                                 "inputMaterialIds": [8801],
-                                "outputMaterialIds": [8802, 8803]
+                                "outputMaterialIds": [8802, 8803],
+                                "outputMaterialQuantityFactors": {"8802": 2, "8803": 3}
                               }
                             ]
                           }
@@ -286,9 +288,53 @@ class MesProRouteFlowConfigServiceImplTest {
         assertEquals("生效工序", result.get(0).getProcessName());
         assertEquals(List.of(8801L), result.get(0).getInputMaterialIds());
         assertEquals(List.of(8802L, 8803L), result.get(0).getOutputMaterialIds());
+        assertEquals(new BigDecimal("2"), result.get(0).getOutputMaterialQuantityFactors().get(8802L));
+        assertEquals(new BigDecimal("3"), result.get(0).getOutputMaterialQuantityFactors().get(8803L));
         verify(routeFlowProcessBatchRecordMapper, never()).selectListByRouteIdAndUseType(
                 10L, MesProRouteFlowConfigTypeEnum.BATCH.getType());
         verify(routeCandidateConfigService, never()).saveConfigSnapshot(any(), any(), any());
+    }
+
+    @Test
+    void getRouteFlowProcessConfigList_shouldExposeMissingDraftOutputFactorsSoTheyCanBeRepaired() {
+        MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
+        MesProRouteVersionDO draftVersion = MesProRouteVersionDO.builder()
+                .id(101L)
+                .routeId(10L)
+                .active(Boolean.FALSE)
+                .lifecycleStatus(MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT)
+                .routeSnapshotJson("""
+                        {
+                          "routeId": 10,
+                          "configSnapshots": {
+                            "flowGraph": {
+                              "nodes": [
+                                {"routeProcessId": 100, "processId": 1000, "sort": 1, "keyFlag": true, "checkFlag": false}
+                              ]
+                            },
+                            "batchUseConfigs": [
+                              {
+                                "routeProcessId": 100,
+                                "enabled": true,
+                                "productionQuantityFactor": 1,
+                                "inputMaterialIds": [],
+                                "outputMaterialIds": [8802, 8803]
+                              }
+                            ]
+                          }
+                        }
+                        """)
+                .build();
+        when(routeMapper.selectById(10L)).thenReturn(route);
+        when(routeVersionMapper.selectById(101L)).thenReturn(draftVersion);
+        doReturn(List.of(MesProProcessDO.builder().id(1000L).code("P1000").name("可修复工序").build()))
+                .when(processMapper).selectBatchIds(anyCollection());
+
+        List<MesProRouteFlowProcessConfigRespVO> result = service.getRouteFlowProcessConfigList(
+                10L, MesProRouteFlowConfigTypeEnum.BATCH.getType(), 101L);
+
+        assertEquals(List.of(8802L, 8803L), result.get(0).getOutputMaterialIds());
+        assertEquals(Collections.emptyMap(), result.get(0).getOutputMaterialQuantityFactors());
     }
 
     @Test
@@ -315,6 +361,7 @@ class MesProRouteFlowConfigServiceImplTest {
                                 "productionQuantityFactor": 1,
                                 "inputMaterialIds": [7001, 7002],
                                 "outputMaterialIds": [8001],
+                                "outputMaterialQuantityFactors": {"8001": 1},
                                 "formBindings": [
                                   {
                                     "formBindingKey": "FB-ACTIVE-SNAPSHOT",

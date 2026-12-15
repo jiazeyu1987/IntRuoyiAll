@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { readReleaseInfo, type ReleaseInfo } from './releaseInfo'
 
+const props = defineProps<{ collapsed: boolean }>()
 const isDevelopment = import.meta.env.DEV
 const releaseInfo = ref<ReleaseInfo | null>(null)
 const loadError = ref('')
@@ -58,6 +59,7 @@ onMounted(async () => {
 <template>
   <div class="release-info-dock" data-testid="release-info-dock">
     <button
+      v-if="!props.collapsed"
       class="release-info-dock__version"
       :class="{ 'is-error': !isDevelopment && !currentReleaseTag }"
       type="button"
@@ -65,7 +67,15 @@ onMounted(async () => {
     >
       {{ statusText }}
     </button>
-    <button class="release-info-dock__refresh" type="button" @click="refreshPage"> 刷新 </button>
+    <button
+      class="release-info-dock__refresh"
+      type="button"
+      aria-label="刷新页面"
+      title="刷新页面"
+      @click="refreshPage"
+    >
+      <Icon icon="ep:refresh" :size="16" />
+    </button>
   </div>
 
   <ElDialog v-model="dialogVisible" title="版本变更说明" width="560px" append-to-body>
@@ -155,7 +165,12 @@ onMounted(async () => {
 }
 
 .release-info-dock__refresh {
-  flex: 0 0 auto;
+  display: inline-flex;
+  flex: 0 0 32px;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  padding: 0;
 }
 
 .release-info-dock__version.is-error {

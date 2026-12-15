@@ -16,61 +16,29 @@ const blockBetween = (startToken, endToken) => {
   return panel.slice(start, end)
 }
 
-const mapItemBlock = blockBetween(
+const mappedItem = blockBetween(
   'const mapPqcInspectionItem = (item: FrontlinePqcInspectionItemVO): PqcInspectionItem => ({',
   'const normalizePqcTaskOptionItemKey = (option?: PqcTaskOptionSnapshot) =>'
 )
-assert.match(
-  mapItemBlock,
-  /:\s*'合格'/,
-  'Choice-based PQC inspection items must default to 合格.'
-)
-assert.match(
-  mapItemBlock,
-  /defaultValue:\s*isPqcNumericResultType\(item\.resultType\)\s*\?\s*''\s*:\s*'合格'/,
-  'Numeric PQC measurements must remain empty until the operator enters real values.'
-)
+assert.doesNotMatch(mappedItem, /defaultValue/, 'Inspection results must not be prefilled as passed.')
 
-assert.match(
-  panel,
-  /const ensurePqcDefaultPieceValuesForTask = \(\s*itemKey: PqcInspectionItemKey,\s*taskOption: PqcTaskOptionSnapshot\s*\) =>/,
-  'PQC must have a shared helper that materializes default piece values for any inspection-method task.'
+const valuesBlock = blockBetween(
+  'const ensurePqcPieceValuesForTask = (',
+  'const resizePqcPieceValuesForCurrentTask = ('
 )
-
-const defaultValuesBlock = blockBetween(
-  'const ensurePqcDefaultPieceValuesForTask = (',
-  'const getPqcStoredPieceValuesForTask = ('
-)
-assert.match(
-  defaultValuesBlock,
-  /getPqcInspectionQuantityForTask\(taskOption\)[\s\S]*while \([\s\S]*values\.length < quantity\)[\s\S]*values\.push\(item\.defaultValue\)/,
-  'Default piece values must be expanded to the task planned inspection quantity.'
-)
-assert.match(
-  defaultValuesBlock,
-  /if \(item\.type === 'choice'\)[\s\S]*values\[index\] = item\.defaultValue/,
-  'Blank choice values must be normalized back to the default 合格 value.'
-)
+assert.match(valuesBlock, /Array\.from\(\{ length: quantity \}[\s\S]*existingValues\[index\]/)
+assert.doesNotMatch(valuesBlock, /values\.push\(|values\[index\]\s*=\s*item\./)
 
 const exactValuesBlock = blockBetween(
   'const getPqcExactPieceValuesForTask = (',
   'const getPqcExactPieceValuesForSubmit = ('
 )
-assert.match(
-  exactValuesBlock,
-  /ensurePqcDefaultPieceValuesForTask\(itemKey, taskOption\)/,
-  'Submit-time exact sample validation must materialize defaults before comparing sample count.'
-)
-assert.doesNotMatch(
-  exactValuesBlock,
-  /const values = pqcPieceValues\[stateKey\] \|\| \[\]/,
-  'Submit-time exact sample validation must not read an uninitialized task as an empty sample array.'
-)
+assert.match(exactValuesBlock, /const missingIndex = normalizedValues\.findIndex\(value => !value\)/)
+assert.match(exactValuesBlock, /isPqcNumericValue\(value, item\.standardPrecision\)/)
 
-assert.doesNotMatch(
-  panel,
-  /getPqcRelaxedPieceValuesForTask|getPqcRelaxedPieceValuesForSubmit/,
-  'PQC formal submit must not keep relaxed sample helpers that can hide empty planned samples.'
-)
+assert.match(panel, /data-pqc-bulk-pass[\s\S]*>统一合格<\/el-button>/)
+assert.match(panel, /data-pqc-bulk-fail[\s\S]*>统一不合格<\/el-button>/)
+assert.match(panel, /const getPqcItemJudgement = \([\s\S]*item: PqcInspectionItem,[\s\S]*taskOption: PqcTaskOptionSnapshot \| undefined = activePqcTaskOption\.value[\s\S]*\) =>/)
+assert.match(panel, /values\.length !== quantity \|\| values\.some\(value => !value\)/)
 
 console.log('frontline-pqc-default-sample-values-static: PASS')

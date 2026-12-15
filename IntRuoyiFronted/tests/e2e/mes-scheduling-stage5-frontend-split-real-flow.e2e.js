@@ -139,7 +139,7 @@ async function verifyScheduleOrderPage(page) {
     state: 'visible',
     timeout: 60000
   })
-  for (const text of ['排产工单', '生产工单号', '产品编号', '手动重排']) {
+  for (const text of ['排产工单', '生产订单号', '产品编号', '手动重排']) {
     await page.getByText(text, { exact: false }).first().waitFor({ state: 'visible', timeout: 30000 })
   }
 

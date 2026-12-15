@@ -1749,8 +1749,9 @@ public class MesQaInspectionRegulationServiceImpl implements MesQaInspectionRegu
         if (applicableTypes.stream().anyMatch(MesQaInspectionRegulationServiceImpl::isPatrolInspectionType)) {
             try {
                 MesQcSamplingPlan.requireLevel(item.getInspectionLevel());
+                cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcAqlAdjustmentTable.requireAql(item.getAql());
             } catch (IllegalArgumentException ex) {
-                throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, item.getItemCode() + ".inspectionLevel");
+                throw exception(QA_INSPECTION_REGULATION_ITEM_INVALID, item.getItemCode() + ".inspectionLevel/aql: " + ex.getMessage());
             }
         }
         if (item.getAql() != null && item.getAql().signum() <= 0) {

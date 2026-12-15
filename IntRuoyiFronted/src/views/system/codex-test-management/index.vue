@@ -429,7 +429,7 @@
         <el-input
           v-model="caseForm.testDataText"
           :rows="3"
-          placeholder="用户手写数据，例如：来源生产工单号=881MO093613,881MO093615"
+          placeholder="用户手写数据，例如：来源生产订单号=881MO093613,881MO093615"
           type="textarea"
         />
       </el-form-item>

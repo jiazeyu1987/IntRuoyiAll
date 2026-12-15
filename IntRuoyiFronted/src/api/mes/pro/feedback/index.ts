@@ -48,7 +48,7 @@ export interface ProFeedbackVO {
   processCode: string // 工序编码
   processName: string // 工序名称
   checkFlag: boolean // 是否需要检验
-  workOrderId: number // 生产工单编号
+  workOrderId: number // 生产订单编号
   workOrderCode: string // 工单编码
   workOrderName: string // 工单名称
   batchCode?: string // 批次号
@@ -347,6 +347,8 @@ export interface FrontlinePqcTaskOptionVO {
   inspectionTotal?: number
   quantitySourceEventId?: number
   submittedDate?: string
+  submittedByName?: string
+  submittedAt?: string | number
   submittedInspection?: {
     actualInspectionQuantity: number
     scrapQuantity: number
@@ -398,7 +400,9 @@ export interface FrontlinePqcDeviceParameterVO {
 
 export interface FrontlinePqcInspectionItemVO {
   samplingEvidence?: { standard: string; totalQuantity: number; inspectionLevel: string;
-    sampleCode?: string; nominalSampleSize?: number; inspectionQuantity: number; fullInspection: boolean }
+    aql: number; sampleCode?: string; nominalSampleSize?: number; adjustedSampleCode?: string;
+    adjustedSampleSize?: number; aqlArrow: 'UP' | 'DOWN' | 'NONE';
+    inspectionQuantity: number; fullInspection: boolean }
   plannedInspectionQuantity?: number
   itemSort: number
   itemCode: string
@@ -608,6 +612,8 @@ export interface FrontlineRuntimeMaterialVO {
   bomQuantity?: number | null
   batchCodes: string[]
   materialRole: 'INPUT' | 'OUTPUT'
+  quantityFactor?: number | null
+  plannedQuantity?: number | null
   requestedQuantity?: number | null
   actualQuantity?: number | null
   baseActualQuantity?: number | null
@@ -1359,26 +1365,22 @@ export const ProFeedbackApi = {
       ignoreErrorMessage: true
     })
   },
-  createFrontlinePqcInspectionGroup: (activeOrderId: number) =>
-    request.post<number>({ url: '/mes/pro/feedback/frontline/device-account/pqc/inspection-group', params: { activeOrderId }, ignoreErrorMessage: true }),
-  deleteFrontlinePqcInspectionGroup: (data: { activeOrderId: number; inspectionGroupNo: number }) =>
-    request.post<boolean>({ url: '/mes/pro/feedback/frontline/device-account/pqc/inspection-group/delete', data, ignoreErrorMessage: true }),
-  createDailyFirstInspection: (taskId: number) =>
-    request.post<boolean>({ url: '/mes/pro/feedback/frontline/device-account/pqc/daily-first', params: { taskId }, ignoreErrorMessage: true }),
+  createFrontlinePqcDailySelection: (data: { activeOrderId: number; businessDate: string; qaProcessIds: number[] }) =>
+    request.post<number>({ url: '/mes/pro/feedback/frontline/device-account/pqc/daily-selection', data, ignoreErrorMessage: true }),
   previewInspectionSampling: (taskId: number, total: number) =>
     request.get<Record<string, NonNullable<FrontlinePqcInspectionItemVO['samplingEvidence']>>>({
       url: '/mes/pro/feedback/frontline/device-account/pqc/sampling-preview', params: { taskId, total }, ignoreErrorMessage: true
     }),
-  createFrontlinePqcPatrolRound: async (data: { activeOrderId: number; expectedPreviousRoundNo: number }) => {
+  createFrontlinePqcPatrolRound: async (data: { activeOrderId: number; businessDate: string; expectedPreviousRoundNo: number }) => {
     return await request.post<number>({
       url: '/mes/pro/feedback/frontline/device-account/pqc/patrol-round',
       data,
       ignoreErrorMessage: true
     })
   },
-  cancelFrontlinePqcPatrolRound: async (data: { activeOrderId: number; roundNo: number }) =>
+  cancelFrontlinePqcPatrolRound: async (data: { activeOrderId: number; businessDate: string; roundNo: number }) =>
     request.post<boolean>({ url: '/mes/pro/feedback/frontline/device-account/pqc/patrol-round/cancel', data, ignoreErrorMessage: true }),
-  restoreFrontlinePqcPatrolRound: async (data: { activeOrderId: number; roundNo: number }) =>
+  restoreFrontlinePqcPatrolRound: async (data: { activeOrderId: number; businessDate: string; roundNo: number }) =>
     request.post<boolean>({ url: '/mes/pro/feedback/frontline/device-account/pqc/patrol-round/restore', data, ignoreErrorMessage: true }),
   createFrontlinePqcFinalInspection: async (activeOrderId: number) =>
     request.post<boolean>({ url: '/mes/pro/feedback/frontline/device-account/pqc/final-inspection', params: { activeOrderId }, ignoreErrorMessage: true }),

@@ -37,7 +37,7 @@ for (const requiredToken of [
   )
 }
 
-for (const forbiddenToken of ['生产工单：', '批记录号：']) {
+for (const forbiddenToken of ['生产订单：', '批记录号：']) {
   assert.ok(!processHeaderBlock.includes(forbiddenToken), `工序列表顶部上下文不得显示标签文案：${forbiddenToken}`)
 }
 

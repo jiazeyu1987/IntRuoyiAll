@@ -79,7 +79,8 @@ public interface MesKingdeeProductionMaterialListMapper extends BaseMapperX<MesK
                     MesKingdeeProductionMaterialListDO::getProductionOrderLineNo,
                     MesKingdeeProductionMaterialListDO::getChildMaterialCode,
                     MesKingdeeProductionMaterialListDO::getDrawingNumber,
-                    MesKingdeeProductionMaterialListDO::getDemandTime);
+                    MesKingdeeProductionMaterialListDO::getDemandTime,
+                    MesKingdeeProductionMaterialListDO::getSourceCreateTime);
             query.and(group -> batch.forEach(key -> group.or(line -> line
                     .eq(MesKingdeeProductionMaterialListDO::getSourceBillNo, key.getSourceBillNo())
                     .eq(MesKingdeeProductionMaterialListDO::getProductionOrderNo, key.getProductionOrderNo())

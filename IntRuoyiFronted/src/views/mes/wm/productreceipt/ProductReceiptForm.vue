@@ -46,7 +46,7 @@
       </el-row>
       <el-row>
         <el-col :span="8">
-          <el-form-item label="生产工单" prop="workOrderId">
+          <el-form-item label="生产订单" prop="workOrderId">
             <ProWorkOrderSelect
               v-model="formData.workOrderId"
               :status="MesProWorkOrderStatusEnum.CONFIRMED"

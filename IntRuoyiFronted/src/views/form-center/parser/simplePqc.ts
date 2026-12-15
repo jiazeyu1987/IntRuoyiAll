@@ -4,6 +4,8 @@ import type {
   QaInspectionRegulationPublishedVersionVO,
   QaInspectionRegulationSaveReqVO
 } from '@/api/mes/qc/template'
+import { AQL_VALUES } from '@/utils/qcSampling'
+export { AQL_VALUES, adjustSampleSizeByAql } from '@/utils/qcSampling'
 
 export type Draft = Omit<QaInspectionRegulationSaveReqVO, 'processes'> & {
   processes: Array<{
@@ -16,11 +18,11 @@ export type Draft = Omit<QaInspectionRegulationSaveReqVO, 'processes'> & {
 
 type PatrolSampling = Pick<
   QaInspectionRegulationItemVO,
-  'applicableInspectionTypes' | 'inspectionLevel' | 'samplingPlanText'
+  'applicableInspectionTypes' | 'inspectionLevel' | 'samplingPlanText' | 'aql'
 >
 
 export const MATRIX_SAMPLING_RULE =
-  '巡检按批量与检验水平查询GB/T 2828.1正常一次名义样本量；达到批量时全检。AQL单独记录。'
+  '巡检先按批量和检验水平取名义样本量，再按项目AQL执行GB/T 2828.1表2-A箭头调整；达到批量时全检。'
 
 export const EQUIPMENT_UNBOUND_NOTICE = '保留原文器具要求，发布后执行前需补齐绑定'
 
@@ -45,6 +47,8 @@ export function inspectionLevelIssue(item: PatrolSampling): string | undefined {
     !['I', 'II', 'III', 'S1', 'S2', 'S3', 'S4'].includes(item.inspectionLevel ?? '')
   )
     return '请选择有效的巡检检验水平'
+  if (item.applicableInspectionTypes.includes('PATROL') && !AQL_VALUES.some((value) => value === item.aql))
+    return '请选择GB/T 2828.1表2-A支持的AQL值'
 }
 
 export function formatInspectionLevel(item: PatrolSampling): string {

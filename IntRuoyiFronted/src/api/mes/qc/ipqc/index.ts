@@ -10,7 +10,7 @@ export interface QcIpqcVO {
   sourceDocType: number // 来源单据类型
   sourceDocId: number // 来源单据 ID
   sourceLineId: number // 来源单据行 ID
-  workOrderId: number // 生产工单 ID
+  workOrderId: number // 生产订单 ID
   workOrderCode: string // 工单编号（关联查询）
   workOrderName: string // 工单名称（关联查询）
   taskId: number // 生产任务 ID

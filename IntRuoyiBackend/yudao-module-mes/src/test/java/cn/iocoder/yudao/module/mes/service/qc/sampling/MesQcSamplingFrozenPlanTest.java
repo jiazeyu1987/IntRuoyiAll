@@ -12,8 +12,8 @@ class MesQcSamplingFrozenPlanTest {
                 .setPlannedInspectionQuantity(50)
                 .setInspectionItemPlanJson(MesPqcInspectionItemPlan.encode(Map.of("I", 50, "S3", 13)))
                 .setInspectionSamplingPlanJson(JsonUtils.toJsonString(Map.of(
-                        "I", MesQcSamplingPlan.calculate(new BigDecimal("3000"), "I"),
-                        "S3", MesQcSamplingPlan.calculate(new BigDecimal("3000"), "S3"))));
+                        "I", MesQcSamplingPlan.calculate(new BigDecimal("3000"), "I", new BigDecimal("0.25")),
+                        "S3", MesQcSamplingPlan.calculate(new BigDecimal("3000"), "S3", new BigDecimal("1.0")))));
         String frozen = task.getInspectionSamplingPlanJson();
         assertTrue(MesPqcInspectionItemPlan.matchesActualQuantities(task, Map.of("I", 60, "S3", 20), 60));
         assertTrue(MesPqcInspectionItemPlan.matchesActualQuantities(task, Map.of("I", 50, "S3", 13), 50));
@@ -42,8 +42,8 @@ class MesQcSamplingFrozenPlanTest {
         assertEquals(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PQC_SAMPLING_EVIDENCE_REQUIRED.getCode(), missing.getCode());
         assertTrue(missing.getMessage().contains("缺少冻结抽样证据"));
         task.setInspectionSamplingPlanJson(JsonUtils.toJsonString(Map.of(
-                "I", MesQcSamplingPlan.calculate(new BigDecimal("3000"), "I"),
-                "S3", MesQcSamplingPlan.calculate(new BigDecimal("3000"), "S3"))));
+                "I", MesQcSamplingPlan.calculate(new BigDecimal("3000"), "I", new BigDecimal("0.25")),
+                "S3", MesQcSamplingPlan.calculate(new BigDecimal("3000"), "S3", new BigDecimal("1.0")))));
         assertEquals(Map.of("I", 50, "S3", 13), MesPqcInspectionItemPlan.require(task));
         task.setInspectionItemPlanJson(MesPqcInspectionItemPlan.encode(Map.of("I", 12, "S3", 12)));
         assertThrows(IllegalStateException.class, () -> MesPqcInspectionItemPlan.require(task));

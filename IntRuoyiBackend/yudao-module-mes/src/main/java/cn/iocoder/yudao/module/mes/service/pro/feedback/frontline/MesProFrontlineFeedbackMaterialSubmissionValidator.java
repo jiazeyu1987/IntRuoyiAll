@@ -7,12 +7,12 @@ import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineProcessMate
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -34,12 +34,12 @@ public class MesProFrontlineFeedbackMaterialSubmissionValidator {
             List<MesProFrontlineFeedbackMaterialReqVO> requestedMaterials) {
         Map<Long, MesFrontlineProcessMaterial> frozenById = indexFrozenMaterials(frozenMaterials);
         Map<Long, MesProFrontlineFeedbackMaterialReqVO> requestedById = indexRequestedMaterials(requestedMaterials);
-        if (requestedById.isEmpty() || !frozenById.keySet().containsAll(requestedById.keySet())) {
-            throw invalid("提交物料必须是冻结工序物料的非空子集：expected=" + frozenById.keySet()
+        if (!frozenById.keySet().equals(requestedById.keySet())) {
+            throw invalid("必须填写全部冻结输出物料的完成数量，未产出请填 0：expected=" + frozenById.keySet()
                     + ", actual=" + requestedById.keySet());
         }
         List<MesProFrontlineFeedbackMaterialSubmission.Material> validated = new ArrayList<>();
-        BigDecimal progressQuantity = null;
+        BigDecimal productionQuantity = BigDecimal.ZERO;
         BigDecimal totalLossQuantity = BigDecimal.ZERO;
         for (MesProFrontlineFeedbackMaterialReqVO requested : requestedById.values()) {
             MesFrontlineProcessMaterial frozen = frozenById.get(requested.getMaterialId());
@@ -47,7 +47,11 @@ public class MesProFrontlineFeedbackMaterialSubmissionValidator {
             List<MesProFrontlineFeedbackPayloadReqVO.LossDetailReqVO> normalizedLossDetails =
                     normalizeLossDetails(frozenLossReasons, requested.getLossDetails(), requested.getLossQuantity());
             BigDecimal outputQuantity = requested.getOutputQuantity();
-            progressQuantity = progressQuantity == null ? outputQuantity : progressQuantity.min(outputQuantity);
+            BigDecimal factor = frozen.quantityFactor();
+            if (factor == null || factor.signum() <= 0) {
+                throw invalid("输出物料系数缺失或不大于 0：" + frozen.materialId());
+            }
+            productionQuantity = productionQuantity.max(outputQuantity.divide(factor, 0, RoundingMode.DOWN));
             totalLossQuantity = totalLossQuantity.add(requested.getLossQuantity());
             validated.add(new MesProFrontlineFeedbackMaterialSubmission.Material(
                     frozen.materialId(), frozen.materialCode(), frozen.materialName(),
@@ -57,8 +61,7 @@ public class MesProFrontlineFeedbackMaterialSubmissionValidator {
                     requested.getDeviceParameterReadings() == null
                             ? List.of() : List.copyOf(requested.getDeviceParameterReadings())));
         }
-        return new MesProFrontlineFeedbackMaterialSubmission(
-                Objects.requireNonNull(progressQuantity), totalLossQuantity, List.copyOf(validated));
+        return new MesProFrontlineFeedbackMaterialSubmission(productionQuantity, totalLossQuantity, List.copyOf(validated));
     }
 
     public MesFrontlineLossReasonSnapshot validateProcessPayload(
@@ -71,6 +74,9 @@ public class MesProFrontlineFeedbackMaterialSubmissionValidator {
         BigDecimal lossQuantity = payload.getLossQuantity();
         if (outputQuantity == null || outputQuantity.compareTo(BigDecimal.ZERO) <= 0) {
             throw invalid("输出数量必须大于 0");
+        }
+        if (outputQuantity.stripTrailingZeros().scale() > 0) {
+            throw invalid("输出数量必须为整数件");
         }
         if (lossQuantity == null || lossQuantity.compareTo(BigDecimal.ZERO) < 0) {
             throw invalid("损耗数量不能为空或小于 0");
@@ -114,8 +120,9 @@ public class MesProFrontlineFeedbackMaterialSubmissionValidator {
     }
 
     private void validateQuantities(Long materialId, BigDecimal outputQuantity, BigDecimal lossQuantity) {
-        if (outputQuantity == null || outputQuantity.compareTo(BigDecimal.ZERO) <= 0) {
-            throw invalid("物料完成数量必须大于 0：" + materialId);
+        if (outputQuantity == null || outputQuantity.signum() < 0
+                || outputQuantity.stripTrailingZeros().scale() > 0) {
+            throw invalid("物料完成数量必须为非负整数，允许填 0：" + materialId);
         }
         if (lossQuantity == null || lossQuantity.compareTo(BigDecimal.ZERO) < 0) {
             throw invalid("物料损耗数量不能为空或小于 0：" + materialId);

@@ -44,14 +44,14 @@ const handleValidateBlock = panel.slice(handleValidateStart, handleValidateEnd)
 const formalReadyIndex = handleValidateBlock.indexOf('assertPqcFormalSubmissionReady()')
 const quantityReadyIndex = handleValidateBlock.indexOf('assertPqcSignatureAndQuantityReady()')
 const allMethodReadyIndex = handleValidateBlock.indexOf('assertPqcCurrentProcessAllMethodSubmissionReady()')
-const displayFieldsReadyIndex = handleValidateBlock.indexOf('assertPqcInspectionDisplayFieldsReady()')
+const displayFieldsReadyIndex = handleValidateBlock.indexOf('assertPqcCurrentProcessInspectionDisplayFieldsReady()')
 const signatureDialogIndex = handleValidateBlock.indexOf('pqcSignatureDialogVisible.value = true')
 const confirmStart = panel.indexOf('const handleConfirmPqcSubmit = async () => {')
 const confirmEnd = panel.indexOf('const assertFormalPayloadContext', confirmStart)
 const confirmBlock = panel.slice(confirmStart, confirmEnd)
 const pqcSubmitIndex = confirmBlock.indexOf('ProFeedbackApi.submitFrontlinePqcInspection')
 const resetIndex = confirmBlock.indexOf('resetPqcSubmissionDrafts(submitPayloads.map((payload) => payload.pqcTaskId))')
-const successIndex = confirmBlock.indexOf('message.success(')
+const receiptSyncIndex = confirmBlock.indexOf('syncPqcSubmissionReceipts(orderId, submitReceipts)')
 const recoverIndex = confirmBlock.indexOf('recoverPqcSubmitReceiptAfterUncertainError')
 assert(
   formalReadyIndex >= 0 &&
@@ -61,9 +61,9 @@ assert(
     signatureDialogIndex > displayFieldsReadyIndex &&
     pqcSubmitIndex >= 0 &&
     resetIndex > pqcSubmitIndex &&
-    successIndex > resetIndex &&
+    receiptSyncIndex > resetIndex &&
     recoverIndex > pqcSubmitIndex,
-  'PQC 检验员提交必须先完成本地正式校验，再电子签名、调用正式接口；明确成功后复位本次草稿，提交异常后先尝试只读恢复确认。'
+  'PQC 检验员提交必须先完成本地正式校验，再电子签名、调用正式接口；收到成功回执后复位草稿并同步回执，提交异常后先尝试只读恢复确认。'
 )
 
 const submitCallPattern =
@@ -89,7 +89,7 @@ assert(
 )
 
 const resolvePqcResultStart = panel.indexOf('const resolvePqcResult = () => {')
-const resolvePqcResultEnd = panel.indexOf('const normalizePqcDefectDescription', resolvePqcResultStart)
+const resolvePqcResultEnd = panel.indexOf('const applyActiveOrderToContext', resolvePqcResultStart)
 assert(
   resolvePqcResultStart >= 0 && resolvePqcResultEnd > resolvePqcResultStart,
   'PQC 检测结果必须有独立解析逻辑。'
@@ -114,9 +114,10 @@ assert(
 const recoverBlock = panel.slice(recoverStart, recoverEnd)
 assert(
   recoverBlock.includes('ProFeedbackApi.getFrontlinePqcSubmitReceipt') &&
-    recoverBlock.includes('resetPqcSubmissionDraft(recoveredReceipt.pqcTaskId)') &&
-    recoverBlock.includes('pqcSubmitResultUncertain.value = true'),
-  'PQC 提交异常后必须按 pqcTaskId 查询正式回执；已提交则按成功提交复位并进入下一次提交，确认失败才进入不确定锁定态。'
+    recoverBlock.includes('pqcUncertainMethods.add(methodKey)') &&
+    recoverBlock.includes('pqcSubmitResultUncertain.value = true') &&
+    recoverBlock.includes('无法确认其对应本次提交内容'),
+  'PQC 提交异常后必须按 pqcTaskId 只读查询回执；历史回执不能证明属于本次提交时，必须锁定并明确提示人工核对。'
 )
 assert(
   /const isPqcSubmitBlocked = computed\(\(\) =>[\s\S]*payloadLoading\.value[\s\S]*pqcSubmitResultUncertain\.value/.test(panel),

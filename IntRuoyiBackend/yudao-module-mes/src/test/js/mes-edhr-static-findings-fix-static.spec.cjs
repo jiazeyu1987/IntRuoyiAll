@@ -92,14 +92,14 @@ assert(requireReview.includes('StrUtil.isBlank(command.getSignaturePassword())')
 assert(requireReview.includes('setReviewSignatureSnapshotJson') && allocation.includes('buildApprovedReviewSignatureSnapshot'),
   'EDHR-STATIC-003: allocation approval must persist structured signature snapshot')
 const teamLeaderApi = read(path.join(repo, 'IntRuoyiFronted/src/api/mes/pro/processpool'), 'teamLeader.ts')
-const confirmAllocationApi = sliceBetween(
+const productionApprovalApi = sliceBetween(
   teamLeaderApi,
-  'export const confirmTeamLeaderReportAllocation = async (',
+  'export const approveTeamLeaderProductionReport = async (',
   'export const getCurrentTeamLeaderReportAllocation'
 )
 assert(teamLeaderApi.includes('signaturePassword: string')
-  && confirmAllocationApi.includes('requireReviewSignaturePayload(data)'),
-  'EDHR-STATIC-003: allocation confirm API must require the electronic signature payload before POST')
+  && productionApprovalApi.includes('requireReviewSignaturePayload(data)'),
+  'EDHR-STATIC-003: production approval API must require the electronic signature payload before POST')
 const teamLeaderWorkbench = read(front, 'processpool/TeamLeaderWorkbenchPage.vue')
 const reviewDialogTemplate = sliceBetween(
   teamLeaderWorkbench,

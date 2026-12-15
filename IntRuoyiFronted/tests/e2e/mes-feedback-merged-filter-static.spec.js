@@ -25,7 +25,7 @@ for (const field of ['id', 'code', 'type', 'workOrderId', 'itemId', 'feedbackUse
   )
 }
 
-for (const label of ['报工编号', '报工单号', '报工类型', '生产工单', '产品物料', '报工人', '记录人', '状态', '报工时间']) {
+for (const label of ['报工编号', '报工单号', '报工类型', '生产订单', '产品物料', '报工人', '记录人', '状态', '报工时间']) {
   assert(source.includes(label), `筛选类型下拉必须保留字段文案：${label}`)
 }
 
@@ -34,7 +34,7 @@ assert(feedbackFilterSource.includes('label="筛选值"'), '筛选栏必须显�
 assert(feedbackFilterSource.includes('v-if="selectedFeedbackFilterField?.component === \'text\'"'), '文本字段必须渲染文本输入。')
 assert(feedbackFilterSource.includes('v-else-if="selectedFeedbackFilterField?.component === \'feedbackType\'"'), '报工类型必须渲染字典下拉。')
 assert(feedbackFilterSource.includes('v-else-if="selectedFeedbackFilterField?.component === \'status\'"'), '状态必须渲染字典下拉。')
-assert(feedbackFilterSource.includes('v-else-if="selectedFeedbackFilterField?.component === \'workOrder\'"'), '生产工单必须复用 ProWorkOrderSelect。')
+assert(feedbackFilterSource.includes('v-else-if="selectedFeedbackFilterField?.component === \'workOrder\'"'), '生产订单必须复用 ProWorkOrderSelect。')
 assert(feedbackFilterSource.includes('v-else-if="selectedFeedbackFilterField?.component === \'item\'"'), '产品物料必须复用 MdItemSelect。')
 assert(feedbackFilterSource.includes('v-else-if="activeFeedbackFilter === \'feedbackUserId\'"'), '报工人必须复用 UserSelectV2。')
 assert(feedbackFilterSource.includes('v-else-if="activeFeedbackFilter === \'creator\'"'), '记录人必须复用 UserSelectV2。')

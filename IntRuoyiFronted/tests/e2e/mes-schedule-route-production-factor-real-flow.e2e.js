@@ -239,7 +239,7 @@ async function findReadyAdmissionWorkOrder(page) {
       admissionStatus: 'READY_TO_ADMIT'
     })
     const target = (data.list || []).find((row) => row.workOrderCode === config.workOrderCode)
-    assert.ok(target, `测试租户缺少 READY_TO_ADMIT 真实生产工单 ${config.workOrderCode}`)
+    assert.ok(target, `测试租户缺少 READY_TO_ADMIT 真实生产订单 ${config.workOrderCode}`)
     assert.equal(target.admissionStatus, 'READY_TO_ADMIT', `工单不是待入池状态: ${JSON.stringify(target)}`)
     assert.equal(Boolean(target.selectable), true, `工单不可勾选入池: ${JSON.stringify(target)}`)
     return target
@@ -377,7 +377,7 @@ async function triggerProductionOrderSyncViaUi(page) {
   })
   const row = page
     .locator('.el-table__row')
-    .filter({ hasText: '生产工单' })
+    .filter({ hasText: '生产订单' })
     .filter({ hasText: 'kingdeeProductionOrderSyncJob' })
     .first()
   await row.waitFor({ state: 'visible', timeout: 30000 })
@@ -390,8 +390,8 @@ async function triggerProductionOrderSyncViaUi(page) {
   await row.getByRole('button', { name: /增量同步|执行一次/ }).click()
   const triggerResponse = await triggerResponsePromise
   const payload = await triggerResponse.json()
-  assert.equal(triggerResponse.status(), 200, '生产工单同步任务触发 HTTP 状态必须为 200')
-  assert.equal(payload.code, 0, `生产工单同步任务触发失败: ${payload.msg || JSON.stringify(payload)}`)
+  assert.equal(triggerResponse.status(), 200, '生产订单同步任务触发 HTTP 状态必须为 200')
+  assert.equal(payload.code, 0, `生产订单同步任务触发失败: ${payload.msg || JSON.stringify(payload)}`)
   writeJsonArtifact('production-order-sync-trigger.json', payload.data || payload)
 }
 
@@ -419,7 +419,7 @@ async function waitForMesWorkOrder(page, workOrderCode) {
     await page.waitForTimeout(config.erpSyncPollMs)
   }
   writeJsonArtifact('mes-work-order-sync-timeout.json', { workOrderCode, attempts })
-  throw new Error(`ERP 工单 ${workOrderCode} 未在 ${config.erpSyncWaitMs}ms 内同步生成 MES 生产工单。`)
+  throw new Error(`ERP 工单 ${workOrderCode} 未在 ${config.erpSyncWaitMs}ms 内同步生成 MES 生产订单。`)
 }
 
 async function ensureReadyAdmissionWorkOrder(page) {
@@ -432,7 +432,7 @@ async function ensureReadyAdmissionWorkOrder(page) {
     }
   }
   if (!config.createWhenMissing) {
-    throw new Error('测试租户缺少可写入的 READY_TO_ADMIT 真实生产工单，且已禁用自动创建前置数据。')
+    throw new Error('测试租户缺少可写入的 READY_TO_ADMIT 真实生产订单，且已禁用自动创建前置数据。')
   }
   const routeContext = await findRouteWithScheduleProduct(page)
   const created = await createErpProductionOrderViaUi(page, routeContext.product)
@@ -660,7 +660,7 @@ async function assertCreatedProcessQuantities(page, workOrder, targetProcess, fa
   assert.equal(
     normalizeNumber(scheduleOrder.quantity).toFixed(6),
     normalizeNumber(workOrder.quantity).toFixed(6),
-    '排产工单主数量必须等于生产工单数量'
+    '排产工单主数量必须等于生产订单数量'
   )
 
   const processes = await apiGet(page, '/mes/pro/schedule-order/process-list', {

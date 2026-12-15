@@ -40,21 +40,10 @@ public class MesProductionQuantityCapacityService {
         var eventIds = rows.stream().map(row -> row.getEventId()).distinct().toList();
         var sourceEvents = eventIds.isEmpty() ? List.<cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO>of()
                 : events.selectProductionSubmitsByIdsForUpdate(eventIds);
-        BigDecimal previous = BigDecimal.ZERO;
-        BigDecimal projected = BigDecimal.ZERO;
-        var totals = MesOutputMaterialProgressCalculator.cumulativeOutputQuantities(order, snapshot, sourceEvents, rows);
-        if (totals.isEmpty()) {
-            previous = rows.stream().map(row -> row.getAllocatedQuantity()).reduce(BigDecimal.ZERO, BigDecimal::add);
-            projected = previous.add(request.getFeedbackPayload().getOutputQuantity());
-        } else {
-            for (var total : totals.entrySet()) {
-                BigDecimal requested = request.getMaterialDetails().stream()
-                        .filter(detail -> Objects.equals(detail.getMaterialId(), total.getKey()))
-                        .map(detail -> detail.getOutputQuantity()).reduce(BigDecimal.ZERO, BigDecimal::add);
-                previous = previous.max(total.getValue());
-                projected = projected.max(total.getValue().add(requested));
-            }
-        }
-        return new Capacity(order, previous, request.getFeedbackPayload().getOutputQuantity(), projected, range.upper());
+        BigDecimal previous = MesOutputMaterialProgressCalculator.calculateMaximumProcessQuantity(
+                order, snapshot, sourceEvents, rows);
+        BigDecimal requested = request.getFeedbackPayload().getOutputQuantity();
+        BigDecimal projected = previous.add(requested);
+        return new Capacity(order, previous, requested, projected, range.upper());
     }
 }

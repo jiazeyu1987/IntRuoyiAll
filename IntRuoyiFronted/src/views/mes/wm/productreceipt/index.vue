@@ -27,7 +27,7 @@
           class="!w-240px"
         />
       </el-form-item>
-      <el-form-item label="生产工单" prop="workOrderId">
+      <el-form-item label="生产订单" prop="workOrderId">
         <ProWorkOrderSelect v-model="queryParams.workOrderId" class="!w-240px" />
       </el-form-item>
       <el-form-item label="产品物料" prop="itemId">
@@ -68,7 +68,7 @@
         </template>
       </el-table-column>
       <el-table-column label="入库单名称" align="center" prop="name" min-width="150" />
-      <el-table-column label="生产工单" align="center" prop="workOrderCode" min-width="140" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
+      <el-table-column label="生产订单" align="center" prop="workOrderCode" min-width="140" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
       <el-table-column label="产品物料编码" align="center" prop="itemCode" min-width="120"><template #default="{ row }"><MaterialCodeLink :code="row.itemCode" /></template></el-table-column>
       <el-table-column label="产品物料名称" align="center" prop="itemName" min-width="150" />
       <el-table-column label="规格型号" align="center" prop="specification" min-width="120" />

@@ -21,6 +21,7 @@ const row = id => ({ id, actualEmployeeUserName: '检验员', workOrderCode: `WO
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
 function harness(options = {}) {
   const calls = [], successes = [], errors = [], events = [], published = [], stops = [], lifecycle = []
+  let uuidSequence = 0
   const props = vue.reactive({ modelValue: false, rows: options.rows || [row('9007199254741001'), row('9007199254741002')], leaderType: options.leaderType || 'PQC' })
   const route = vue.reactive({ fullPath: '/mes/process-pool/team-leader' })
   const session = vue.reactive({ key: 'tenant1:user1' })
@@ -34,12 +35,8 @@ function harness(options = {}) {
       captureHandoffSourceSuccess: (type, id) => ({ type, id, session: session.key }),
       publishEdhrSuccess: receipt => published.push(receipt) }),
     createFormalActionGuard: guardModule.exports.createFormalActionGuard,
-    createSecureUuid: () => `uuid-${calls.length}`,
-    getCurrentTeamLeaderReportAllocation: async (id, leaderType) => {
-      calls.push(['read', id, leaderType])
-      return options.read ? options.read(id) : { eventId: id, version: 3, lines: [{ activeOrderId: '9007199254741101', allocatedQuantity: '4', editable: true }] }
-    },
-    confirmTeamLeaderReportAllocation: async payload => { calls.push(['confirm', payload]); return options.confirm?.(payload) },
+    createSecureUuid: () => `uuid-${uuidSequence++}`,
+    approveTeamLeaderProductionReport: async payload => { calls.push(['approve', payload]); return options.approve?.(payload) },
     reviewTeamLeaderSubmission: async (payload, requestOptions) => { calls.push(['review', payload, requestOptions]); return options.review?.(payload) }
   }
   const code = ts.transpileModule(setup + '\nreturn { submit, pendingRows, signaturePassword, submitting, allClearanceConfirmed }', {
@@ -120,33 +117,32 @@ test('ordinary refusal remains visible and never publishes a successful approval
   h.dispose()
 })
 
-test('production batch validates all allocation versions before sending signed confirmations', async () => {
+test('production batch validates all displayed contexts before approving the submitted orders', async () => {
   const h = harness({ leaderType: 'PRODUCTION' })
   await h.submit()
-  assert.deepEqual(h.calls.map(call => call[0]), ['read', 'read', 'confirm', 'confirm'])
-  const payload = h.calls[2][1]
+  assert.deepEqual(h.calls.map(call => call[0]), ['approve', 'approve'])
+  const payload = h.calls[0][1]
   assert.equal(payload.eventId, '9007199254741001')
   assert.equal(payload.expectedVersion, 3)
   assert.equal(payload.expectedReview.reviewId, 'review-9007199254741001')
+  assert.equal(payload.leaderType, 'PRODUCTION')
   assert.equal(payload.signaturePassword, 'signed-credential')
-  assert.deepEqual(payload.allocations, [{ activeOrderId: '9007199254741101', allocatedQuantity: '4' }])
-  assert.notEqual(payload.idempotencyKey, h.calls[3][1].idempotencyKey)
+  assert.equal(Object.hasOwn(payload, 'allocations'), false)
+  assert.notEqual(payload.idempotencyKey, h.calls[1][1].idempotencyKey)
   assert.equal(h.successes.length, 1)
   h.dispose()
 })
 
-test('stale or empty production allocation blocks the whole selection before any confirmation', async () => {
-  for (const invalid of [{ version: 4 }, { lines: [] }, { lines: [{ editable: false, allocatedQuantity: 5 }] }]) {
-    const h = harness({ leaderType: 'PRODUCTION', rows: [row(1), row(2)], read: async id => ({
-      eventId: id, version: 3, lines: [{ activeOrderId: 8, editable: true, allocatedQuantity: 5 }], ...(id === 2 ? invalid : {})
-    }) })
+test('a missing displayed production version blocks the whole selection before any approval', async () => {
+  const rows = [row(1), row(2)]
+  rows[1].expectedReviews[0].allocationVersion = undefined
+  const h = harness({ leaderType: 'PRODUCTION', rows })
     await h.submit()
-    assert.deepEqual(h.calls.map(call => call[0]), ['read', 'read'])
-    assert.equal(h.successes.length, 0)
-    assert.equal(h.published.length, 0)
-    assert.equal(h.errors.length, 1)
-    h.dispose()
-  }
+  assert.deepEqual(h.calls, [])
+  assert.equal(h.successes.length, 0)
+  assert.equal(h.published.length, 0)
+  assert.equal(h.errors.length, 1)
+  h.dispose()
 })
 
 test('missing signature, unconfirmed clearance and an empty selection cannot approve', async () => {

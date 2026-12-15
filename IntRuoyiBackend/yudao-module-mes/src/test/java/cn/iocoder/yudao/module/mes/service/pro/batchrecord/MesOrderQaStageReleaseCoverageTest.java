@@ -65,7 +65,7 @@ class MesOrderQaStageReleaseCoverageTest {
                     .roundNo(key.equals("FIRST") ? 1 : (rows.size() % 3)).businessDate(LocalDate.of(2026,10,15)).plannedInspectionQuantity(2)
                     .inspectionItemPlanJson("{\"A\":2}")
                     .inspectionSamplingPlanJson(key.equals("FIRST") ? null : cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(Map.of("A",
-                        cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(java.math.BigDecimal.valueOf(2), "II"))))
+                        cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(java.math.BigDecimal.valueOf(2), "II", new java.math.BigDecimal("0.4")))))
                     .taskStatus("CONFIRMED").build());
         }
         return rows;

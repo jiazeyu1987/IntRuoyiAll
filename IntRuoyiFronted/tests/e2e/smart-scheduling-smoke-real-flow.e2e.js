@@ -987,7 +987,7 @@ async function triggerSyncJob(page, rowText, handlerName, artifactName) {
 async function triggerProductionOrderSync(page) {
   return triggerSyncJob(
     page,
-    '生产工单',
+    '生产订单',
     config.productionOrderSyncHandlerName,
     'production-order-sync-trigger.json'
   )

@@ -157,8 +157,8 @@ async function switchToWorkOrderSource(page) {
   await sourceSelect.waitFor({ state: 'visible', timeout: config.timeout })
   await sourceSelect.click()
   const dropdownItems = page.locator('.el-select-dropdown__item:visible')
-  await dropdownItems.filter({ hasText: /^生产工单$/ }).first().waitFor({ state: 'visible', timeout: 30000 })
-  await dropdownItems.filter({ hasText: /^生产工单$/ }).first().click()
+  await dropdownItems.filter({ hasText: /^生产订单$/ }).first().waitFor({ state: 'visible', timeout: 30000 })
+  await dropdownItems.filter({ hasText: /^生产订单$/ }).first().click()
   await page.locator('.batch-record-cell-link__work-order-field-panel').first().waitFor({
     state: 'visible',
     timeout: config.timeout
@@ -167,7 +167,7 @@ async function switchToWorkOrderSource(page) {
 }
 
 async function assertWorkOrderFieldSource(page, context) {
-  const expectedNames = ['生产工单编号', '生产数量']
+  const expectedNames = ['生产订单编号', '生产数量']
   for (const name of expectedNames) {
     assert.ok(
       context.sourceFields.some((field) => field.fieldName === name),
@@ -205,7 +205,7 @@ async function assertWorkOrderFieldSource(page, context) {
   })
 
   assert.ok(probe.panelTitle.includes('源字段'), `source panel must switch to field mode: ${JSON.stringify(probe)}`)
-  assert.ok(probe.panelTitle.includes('生产工单'), `source panel title must show production work order: ${JSON.stringify(probe)}`)
+  assert.ok(probe.panelTitle.includes('生产订单'), `source panel title must show production work order: ${JSON.stringify(probe)}`)
   for (const name of expectedNames) {
     assert.ok(probe.cells.includes(name), `source field matrix missing ${name}: ${JSON.stringify(probe)}`)
   }

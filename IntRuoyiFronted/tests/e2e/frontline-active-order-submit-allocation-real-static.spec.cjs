@@ -95,20 +95,17 @@ assert.match(
   '生产组长真实路径必须使用正式菜单路由，不得进入不存在的 team-leader 兼容路径。'
 )
 assert.match(source, /processPoolContext\.activeOrderId/, '真实 E2E 必须断言提交载荷精确携带 O1 activeOrderId。')
-assert.match(source, /assertInitialAllocation/, '真实 E2E 必须在组长改配前验证 O1 全量初始分配。')
-assert.match(
-  source,
-  /assert\.equal\(snapshot\.lines\[0\]\.allocationMode,\s*['"]FRONTLINE_SELECTED['"]/,
-  '初始分配模式必须从版本 1 的正式分配行断言，不得要求接口不存在的顶层兼容字段。'
-)
-assert.match(source, /data-team-leader-report-overage/, '真实 E2E 必须验证组长列表红色待调整标识。')
-assert.match(source, /reallocateToSecondOrder/, '真实 E2E 必须通过组长页面把部分数量改配到 O2。')
-assert.match(source, /postSavePageResponse/, '组长改配后必须等待并核验正式报工管理列表刷新响应。')
+assert.match(source, /approveSubmittedOrder/, '真实 E2E 必须由组长通过页面批准员工提交的订单。')
+assert.match(source, /data-team-leader-submitted-order-context/, '批准窗口必须显示员工提交时选择的订单。')
+assert.match(source, /submission\/approve/, '真实 E2E 必须经过固定订单批准入口。')
+assert.match(source, /assertSubmittedOrderSnapshot/, '批准后必须只读核验整笔报工仍归属提交订单。')
+assert.match(source, /snapshot\.lines\.length,\s*1/, '一条报工只允许关联一个订单。')
+assert.match(source, /sameLongId\(line\.activeOrderId, config\.o1ActiveOrderId\)/, '报工活跃订单必须保持员工提交时的 O1。')
+assert.match(source, /sameLongId\(line\.workOrderId, config\.o1WorkOrderId\)/, '报工工单必须保持员工提交时的 O1 工单。')
+assert.doesNotMatch(source, /submission\/allocation\/confirm|reallocateToSecondOrder|data-team-leader-allocation-table|新增分配行|确认分配/,
+  '真实 E2E 不得保留跨订单改配步骤。')
 assert.match(source, /function observeWait[\s\S]*then\([\s\S]*error/, '多个 Playwright 等待必须在创建时立即观测 reject，禁止未处理 promise 跳过 finally cleanup。')
-assert.match(source, /postSavePageResponseWait\s*=\s*observeWait/, '改配后列表刷新等待必须使用可安全延后 await 的观测器。')
-assert.match(source, /assertAdjustedResponse/, '组长改配后必须从正式列表响应核验 O1、O2 数量和待调整状态。')
-assert.match(source, /data-team-leader-report-overage[^\n]*waitFor\(\{\s*state:\s*['"]hidden['"]/, '组长改配后必须等待红色待调整标识真正消失。')
-assert.match(source, /submission\/allocation\/audit/, '真实 E2E 必须只读核验初始分配与改配审计。')
+assert.match(source, /submission\/allocation\/audit/, '真实 E2E 必须只读核验员工选择订单的追溯记录。')
 assert.match(source, /assertNoTargetErrors/, '真实 E2E 必须检查页面错误、控制台错误和目标接口失败。')
 assert.match(source, /page\.on\(['"]requestfailed['"]/, '真实 E2E 必须记录网络失败请求的 URL 和失败原因。')
 assert.match(source, /requestFailures/, '真实 E2E 证据必须保留网络失败请求，不能只记录无来源的控制台文本。')
@@ -161,7 +158,7 @@ assert.match(source, /function positiveLong/, 'Java Long 类 ID 必须使用十�
 assert.match(source, /BigInt\(/, 'Java Long 类 ID 必须通过 BigInt 规范化。')
 assert.match(source, /function sameLongId/, 'Java Long 类 ID 比较必须使用字符串或 BigInt-safe helper。')
 assert.match(source, /parseJsonPreservingLongIds/, '请求和响应 JSON 必须保留 Long ID 原始十进制值。')
-assert.match(source, /parseJsonPreservingLongIds\(request\.postData\(\)/, '提交与改配请求断言必须用 Long-safe JSON 解析。')
+assert.match(source, /parseJsonPreservingLongIds\(request\.postData\(\)/, '提交与批准请求断言必须用 Long-safe JSON 解析。')
 assert.match(source, /readPlaywrightJson\(response/, 'Playwright 响应断言必须用 Long-safe JSON 解析。')
 assert.doesNotMatch(source, /Number\([^\n)]*(?:Id|ID)[^\n)]*\)/, '禁止把 Java Long 类 ID 转成 Number。')
 

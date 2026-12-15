@@ -147,13 +147,13 @@ class MesReportAllocationFlowCycleRegressionTest {
     }
 
     @Test
-    void separateOutputMaterialReportsCanBothBeConfirmedWithoutFalseOverage() {
+    void separateReportsAccumulateTheirIndependentProductionQuantities() {
         MesProProcessPoolEventDO previous = event(11L, 501L, "100");
         stubOtherAllocation(previous, "100");
         MesReportAllocationSnapshot result = MesProductionDisplayedContextFixture.save(service, command("100"));
-        assertAmount("0", result.getLines().get(0).getOverageQuantity());
-        assertFalse(result.getLines().get(0).getNeedsAdjustment());
-        assertAmount("100", MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(order,
+        assertAmount("100", result.getLines().get(0).getOverageQuantity());
+        assertTrue(result.getLines().get(0).getNeedsAdjustment());
+        assertAmount("200", MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(order,
                 snapshot, List.of(previous, submitted), List.of(allocation(11L, order, "100"), allocation(10L, order, "100"))));
     }
 
@@ -183,31 +183,31 @@ class MesReportAllocationFlowCycleRegressionTest {
     }
 
     @Test
-    void currentSnapshotUsesSameMaterialBasedOverageAsConfirmation() {
+    void currentSnapshotUsesSameProductionQuantityOverageAsConfirmation() {
         MesProProcessPoolEventDO previous = event(11L, 501L, "100");
         stubOtherAllocation(previous, "100");
         when(allocations.selectListByEventId(10L)).thenReturn(List.of(allocation(10L, order, "100")));
         MesReportAllocationSnapshot result = service.getCurrent(10L, 30L, "PRODUCTION");
-        assertAmount("0", result.getLines().get(0).getOverageQuantity());
+        assertAmount("100", result.getLines().get(0).getOverageQuantity());
     }
 
     @Test
-    void unequalCombinedMaterialsMustNotHideActualOverage() {
-        submitted.setRawPayload("{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":150},{\"materialId\":502,\"outputQuantity\":100}]}");
+    void materialActualsDoNotChangeProductionQuantityOverage() {
+        submitted.setRawPayload("{\"outputQuantity\":100,\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":150},{\"materialId\":502,\"outputQuantity\":100}]}");
         var result = MesProductionDisplayedContextFixture.save(service, command("100"));
-        assertAmount("50", result.getLines().get(0).getOverageQuantity());
-        assertTrue(result.getLines().get(0).getNeedsAdjustment());
+        assertAmount("0", result.getLines().get(0).getOverageQuantity());
+        assertFalse(result.getLines().get(0).getNeedsAdjustment());
         verify(allocations).insertBatch(anyCollection());
     }
 
     @Test
-    void partialAllocationUsesProportionOfUnequalMaterials() {
-        submitted.setRawPayload("{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":150},{\"materialId\":502,\"outputQuantity\":100}]}");
+    void partialAllocationUsesIndependentProductionQuantity() {
+        submitted.setRawPayload("{\"outputQuantity\":100,\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":150},{\"materialId\":502,\"outputQuantity\":100}]}");
         stubOtherAllocation(event(11L, 501L, "30"), "30");
         var result = MesProductionDisplayedContextFixture.save(service, command("50"));
-        assertAmount("5", result.getLines().get(0).getOverageQuantity());
-        assertTrue(result.getLines().get(0).getNeedsAdjustment());
-        // 甲 30 + 150 * (50 / 100) = 105; 不能错误地算成 80。
+        assertAmount("0", result.getLines().get(0).getOverageQuantity());
+        assertFalse(result.getLines().get(0).getNeedsAdjustment());
+        // Production progress is 30 + 50 = 80, independent from output-material actuals.
     }
 
     @Test
@@ -219,8 +219,8 @@ class MesReportAllocationFlowCycleRegressionTest {
     }
 
     @Test
-    void progressRetainsUnequalMaterialAmountsAcrossLaterSubmissions() {
-        submitted.setRawPayload("{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":150},{\"materialId\":502,\"outputQuantity\":100}]}");
+    void progressUsesIndependentProductionQuantityAcrossMaterialReports() {
+        submitted.setRawPayload("{\"outputQuantity\":100,\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":150},{\"materialId\":502,\"outputQuantity\":100}]}");
         assertAmount("150", MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(order,
                 snapshot, List.of(submitted, event(11L, 502L, "50")),
                 List.of(allocation(10L, order, "100"), allocation(11L, order, "50"))));
@@ -228,7 +228,7 @@ class MesReportAllocationFlowCycleRegressionTest {
 
     @Test
     void crossOrderPartialAllocationsConserveUnequalOutputMaterials() {
-        submitted.setRawPayload("{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":150},{\"materialId\":502,\"outputQuantity\":100}]}");
+        submitted.setRawPayload("{\"outputQuantity\":100,\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":150},{\"materialId\":502,\"outputQuantity\":100}]}");
         MesProcessPoolActiveOrderDO second = order(82L, 92L);
         List<MesProcessPoolReportAllocationDO> split = List.of(
                 allocation(10L, order, "40"), allocation(10L, second, "60"),

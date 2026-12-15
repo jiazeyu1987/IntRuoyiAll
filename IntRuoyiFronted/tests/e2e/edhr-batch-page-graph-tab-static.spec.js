@@ -93,13 +93,13 @@ for (const nodeName of [
   '工序开始',
   '批记录表单',
   '表单槽位',
-  '生产工单',
-  '一线生产',
-  '一线PQC',
+  '生产订单',
+  '生产作业',
+  '检验填报',
   '工序池',
   '生产组长',
-  'PQC组长',
-  'FIFO分配',
+  '检验组长',
+  '报工订单固定',
   'EDHR审核副本',
   '正式批记录',
   '归档'
@@ -134,12 +134,12 @@ for (const route of [
 
 assert.match(
   page,
-  /id:\s*'production-lead-review'[\s\S]*title:\s*'生产组长'[\s\S]*route:\s*'\/mes\/pro\/process-pool\/production-leader'[\s\S]*isDisabled:\s*false/,
+  /id:\s*'production-lead-review'[\s\S]*title:\s*'生产班长'[\s\S]*route:\s*'\/mes\/pro\/process-pool\/production-leader'[\s\S]*isDisabled:\s*false/,
   'page graph must show 生产组长 as a standalone menu route.'
 )
 assert.match(
   page,
-  /id:\s*'pqc-lead-review'[\s\S]*title:\s*'PQC组长'[\s\S]*route:\s*'\/mes\/pro\/process-pool\/pqc-leader'[\s\S]*isDisabled:\s*false/,
+  /id:\s*'pqc-lead-review'[\s\S]*title:\s*'检验组长'[\s\S]*route:\s*'\/mes\/pro\/process-pool\/pqc-leader'[\s\S]*isDisabled:\s*false/,
   'page graph must show PQC组长 as a standalone menu route.'
 )
 assert.doesNotMatch(page, /id:\s*'team-lead-review'|edhr-batch-(?:team-leader|production-leader|pqc-leader)/)

@@ -124,7 +124,7 @@ for (const token of [
   'edhr-fill-workspace__field-audit-reason',
   '待保存变更',
   '执行编号',
-  '生产工单',
+  '生产订单',
   '生产批号',
   '<dt>工序</dt>',
   '工作站',

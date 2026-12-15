@@ -29,6 +29,21 @@ assert.match(
 )
 assert.match(
   component,
+  /<th>报工总数量<\/th>[\s\S]*?<td data-active-order-summary-process-reported-quantity>[\s\S]*?pair\.left\?\.submittedQuantityText[\s\S]*?<\/td>/,
+  '总表左侧工序必须显示该工序报工总数量。'
+)
+assert.match(
+  component,
+  /<th>报工总数量<\/th>[\s\S]*?<td data-active-order-summary-process-reported-quantity>[\s\S]*?pair\.right\?\.submittedQuantityText[\s\S]*?<\/td>/,
+  '总表右侧工序必须显示该工序报工总数量。'
+)
+assert.match(
+  component,
+  /submittedQuantityText:\s*formatTraceQuantity\(process\.submittedQuantity\)/,
+  '总表报工总数量必须使用详情接口中按当前活跃订单分配汇总的工序报工量。'
+)
+assert.match(
+  component,
   /const summaryProductionCycleText = computed\(\(\) => \{[\s\S]*?submittedAt[\s\S]*?sort\(\(left, right\) => left\.timestamp - right\.timestamp\)[\s\S]*?`[^`]*~[^`]*`/,
   'summaryProductionCycleText 必须基于生产提交 submittedAt 的最早/最晚日期计算。'
 )

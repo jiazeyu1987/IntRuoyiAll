@@ -46,7 +46,7 @@
                product_item.code AS productCode,
                product_item.name AS productName,
                work_order.material_specification AS productSpecification,
-               work_order.create_time AS workOrderCreateTime,
+               source_sync.source_create_time AS erpCreateTime,
                route.name AS routeName,
                process_snapshot.route_process_id AS routeProcessId,
                process_snapshot.process_id AS processId,
@@ -202,6 +202,10 @@
           ON work_order.id = process_snapshot.work_order_id
          AND work_order.tenant_id = process_snapshot.tenant_id
          AND work_order.deleted = 0
+        LEFT JOIN mes_kingdee_production_order_sync_record source_sync
+          ON source_sync.work_order_id = work_order.id
+         AND source_sync.tenant_id = work_order.tenant_id
+         AND source_sync.deleted = 0
         LEFT JOIN mes_md_item product_item
           ON product_item.id = work_order.product_id
          AND product_item.deleted = 0

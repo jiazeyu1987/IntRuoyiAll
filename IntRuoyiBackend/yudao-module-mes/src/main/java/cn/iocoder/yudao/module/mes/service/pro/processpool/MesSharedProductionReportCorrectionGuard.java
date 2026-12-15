@@ -11,6 +11,9 @@ import jakarta.annotation.Resource;
 import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.util.*;
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_REPORT_ALLOCATION_ACTIVE_ORDER_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_REPORT_ALLOCATION_RELEASED_LOCKED;
 
 /** Shared report bytes are evidence for the source and every positive CURRENT consumer. */
 @Component
@@ -47,8 +50,13 @@ public class MesSharedProductionReportCorrectionGuard {
         for(Long id:ids) {
             var order=orders.selectByIdForUpdate(id);
             require(order!=null&&Objects.equals(tenant,order.getTenantId())&&Objects.equals(id,order.getId()),"共享报工活跃订单身份不一致");
-            require("ACTIVE".equals(order.getActiveStatus())&&"ACTIVE".equals(order.getBusinessStatus())
-                    &&receipts.selectByActiveOrderIdForUpdate(id)==null,"共享报工已被完工或关闭订单消费，不能修改正文");
+            if (!"ACTIVE".equals(order.getActiveStatus())) {
+                throw exception(PRO_PROCESS_POOL_REPORT_ALLOCATION_ACTIVE_ORDER_REQUIRED, id);
+            }
+            if (!"ACTIVE".equals(order.getBusinessStatus())
+                    || receipts.selectByActiveOrderIdForUpdate(id) != null) {
+                throw exception(PRO_PROCESS_POOL_REPORT_ALLOCATION_RELEASED_LOCKED, id);
+            }
             freezes.ensureWorkOrderNotFrozen(order.getWorkOrderId(),"共享报工正文更正");locked.put(id,order);
         }
         var source=locked.get(sourceId.asLong());

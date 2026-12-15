@@ -48,7 +48,7 @@ assert.doesNotMatch(
 )
 assert.match(
   pqcColumnsBlock,
-  /key:\s*'workOrder'[\s\S]*label:\s*'生产工单'/,
+  /key:\s*'workOrder'[\s\S]*label:\s*'生产订单'/,
   'PQC column settings must explicitly keep production work order as a structured list column.'
 )
 assert.doesNotMatch(

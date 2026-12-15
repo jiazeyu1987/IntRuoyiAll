@@ -116,8 +116,11 @@ test('shared PQC or legacy component never handles this production navigation qu
   }
 })
 
-test('navigation watches initial and changed query; manual actions use existing formal handlers', () => {
+test('navigation watches initial and changed query; report approval keeps the submitted order', () => {
   assert.match(source, /watch\(\s*\(\) => route\.query\.eventId,[\s\S]*?navigateToProductionEvent\(value\)[\s\S]*?immediate: true/)
-  assert.match(source, /v-if="detail && isProductionLeader && canAllocateSubmission\(detail\)"[\s\S]*?@click="openAllocation\(detail\)"/)
+  assert.match(source, /v-if="canApproveProductionSubmission\(row\)"[\s\S]*?@click="openProductionApproval\(row\)"/)
+  const approvalFlow = source.slice(source.indexOf('const openProductionApproval'), source.indexOf('const resetCorrectionFormForEvent'))
+  assert.match(approvalFlow, /approveTeamLeaderProductionReport/)
+  assert.doesNotMatch(approvalFlow, /openAllocation|canAllocateSubmission|allocationMode|allocations|getCurrentTeamLeaderReportAllocation|分配/)
   assert.match(source, /v-if="detail && isProductionLeader && canRejectProductionSubmission\(detail\)"[\s\S]*?@click="openProductionReject\(detail\)"/)
 })

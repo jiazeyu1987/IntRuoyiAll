@@ -18,32 +18,22 @@ const blockBetween = (source, startToken, endToken) => {
   return source.slice(start, end)
 }
 
-const sectionAround = (source, markerToken, endToken) => {
-  const marker = source.indexOf(markerToken)
-  assert.ok(marker >= 0, `missing marker token: ${markerToken}`)
-  const start = source.lastIndexOf('<section', marker)
-  assert.ok(start >= 0, `missing section before marker token: ${markerToken}`)
-  const end = source.indexOf(endToken, marker)
-  assert.ok(end > marker, `missing end token after ${markerToken}: ${endToken}`)
-  return source.slice(start, end)
-}
-
-const fillPanelBlock = blockBetween(
+const dailyProcessBlock = blockBetween(
   panelSource,
-  '<section class="frontline-work-panel frontline-pqc-fill-panel">',
+  'data-pqc-daily-process-table',
   'data-pqc-inspection-rule-selector'
 )
 
 assert.doesNotMatch(
-  fillPanelBlock,
+  dailyProcessBlock,
   /pqcInspectionTypeTabs|data-pqc-inspection-rule-tab/,
-  'The quantity form panel must no longer contain the inspection rule selector.'
+  'The daily production-process table must remain separate from inspection rule selection.'
 )
 
-const ruleSelectorBlock = sectionAround(
+const ruleSelectorBlock = blockBetween(
   panelSource,
   'data-pqc-inspection-rule-selector',
-  '<footer class="frontline-pqc-submit-bar">'
+  'data-frontline-pqc-inspection-content'
 )
 const selectorSource = fs.readFileSync(
   path.join(frontendRoot, 'src/views/mes/pro/feedback/FrontlinePqcInspectionTypeSelector.vue'),
@@ -53,7 +43,7 @@ const selectorSource = fs.readFileSync(
 assert.match(
   ruleSelectorBlock,
   /data-pqc-inspection-rule-selector/,
-  'The inspection rule selector must live in its own bottom panel.'
+  'The inspection rule selector must live in its own standard page panel.'
 )
 assert.match(
   ruleSelectorBlock,
@@ -88,17 +78,17 @@ assert.match(
 )
 assert.match(
   panelSource,
-  /const hasExecutablePqcTaskForRule = \([\s\S]*process: FrontlinePqcProcessVO[\s\S]*ruleKey: FrontlinePqcInspectionRuleKey[\s\S]*getPqcTaskOptionsByRule\(process, ruleKey\)\.length > 0/,
+  /const hasBrowsablePqcTaskForRule = \([\s\S]*process: FrontlinePqcProcessVO[\s\S]*ruleKey: FrontlinePqcInspectionRuleKey[\s\S]*getPqcTaskOptionsByRule\(process, ruleKey\)\.length > 0/,
   'Process eligibility must be tested by formal inspectionRuleKey.'
 )
 assert.match(
   panelSource,
-  /const findFirstPqcProcessForInspectionRule = \([\s\S]*hasExecutablePqcTaskForRule\(process, ruleKey\)/,
+  /const findFirstPqcProcessForInspectionRule = \([\s\S]*hasBrowsablePqcTaskForRule\(process, ruleKey\)/,
   'Selecting a rule must be able to jump to the first process supporting that rule.'
 )
 assert.match(
   panelSource,
-  /const filteredPqcProcessOptions = computed\(\(\) => \{[\s\S]*selectedPqcInspectionRuleKey\.value[\s\S]*hasExecutablePqcTaskForRule\(process, ruleKey\)/,
+  /const filteredPqcProcessOptions = computed\(\(\) => \{[\s\S]*selectedPqcInspectionRuleKey\.value[\s\S]*hasBrowsablePqcTaskForRule\(process, ruleKey\)/,
   'PQC process picker and navigation must use the selected inspection rule as filter context.'
 )
 assert.match(

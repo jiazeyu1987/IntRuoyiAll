@@ -440,7 +440,7 @@ async function createDedicatedBatch(page, evidence) {
 
   const workOrderSelect = dialog
     .locator('.el-form-item')
-    .filter({ hasText: '生产工单' })
+    .filter({ hasText: '生产订单' })
     .locator('.el-select')
     .first()
   await workOrderSelect.waitFor({ state: 'visible', timeout: 30000 })

@@ -423,8 +423,14 @@ public class DccRegistrationCertificateApprovalService {
                 || !Objects.equals(binding.getBusinessKey(), BUSINESS_KEY_PREFIX + requestId)
                 || !Objects.equals(binding.getBpmProcessInstanceId(), processInstanceId)
                 || !Objects.equals(request.getBpmProcessInstanceId(), processInstanceId)) {
+            log.warn("[dcc-cert-approval-binding-denied] tenantId={} userId={} requestId={} reasonCode=BINDING_REFERENCE_MISMATCH bindingPresent={} bindingTenantMatch={} bindingRequestMatch={} businessKeyMatch={} bindingProcessMatch={} requestProcessMatch={}",
+                    tenantId, actorId, requestId, binding != null, binding != null && Objects.equals(binding.getTenantId(), tenantId),
+                    binding != null && Objects.equals(binding.getRequestId(), requestId), binding != null && Objects.equals(binding.getBusinessKey(), BUSINESS_KEY_PREFIX + requestId),
+                    binding != null && Objects.equals(binding.getBpmProcessInstanceId(), processInstanceId), Objects.equals(request.getBpmProcessInstanceId(), processInstanceId));
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT);
         }
+        log.debug("[dcc-cert-approval-detail] tenantId={} userId={} requestId={} certificateId={} requestType={} requestStatus={} bindingStatus={} requesterBranch={}",
+                tenantId, actorId, requestId, request.getCertificateId(), request.getRequestType(), request.getStatus(), binding.getStatus(), Objects.equals(actorId, request.getRequesterUserId()));
         if (Objects.equals(actorId, request.getRequesterUserId())) return request;
         Object frozen = readBindingDetail(binding).get("candidateUserIds");
         boolean candidate = frozen instanceof Collection<?> values
@@ -439,6 +445,8 @@ public class DccRegistrationCertificateApprovalService {
                 || !permissionApi.hasAnyPermissionsInRoles(List.of(role.getId()), permission)
                 || members == null || !members.contains(actorId)
                 || permissionApi.hasAnyRoles(actorId, SUPER_ADMIN_ROLE_CODE)) {
+            log.warn("[dcc-cert-approval-identity-denied] tenantId={} userId={} requestId={} reasonCode=APPROVER_IDENTITY_REJECTED candidate={} rolePresent={} roleEnabled={} member={}",
+                    tenantId, actorId, requestId, candidate, role != null, role != null && CommonStatusEnum.isEnable(role.getStatus()), members != null && members.contains(actorId));
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT);
         }
         return request;

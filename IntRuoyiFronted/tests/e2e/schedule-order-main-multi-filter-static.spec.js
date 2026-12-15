@@ -61,7 +61,7 @@ const multiDefinitionBlock = pageSource.slice(multiDefinitionStart, multiDefinit
 
 for (const [key, label, queryParamKey] of [
   ['code', '排产工单号', 'code'],
-  ['erpWorkOrderCode', '来源生产工单号', 'erpWorkOrderCode'],
+  ['erpWorkOrderCode', '来源生产订单号', 'erpWorkOrderCode'],
   ['completionFilter', '完成状态', 'completionFilter'],
   ['promiseDate', '承诺交期', 'promiseDate']
 ]) {

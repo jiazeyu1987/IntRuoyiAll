@@ -246,8 +246,8 @@ function validateConfig(config) {
   if (CREATE_BATCH) {
     if (!CREATE_WORK_ORDER_CODE.trim()) {
       blockers.push(ADMIN_SINGLE_ACTOR
-        ? '创建模式缺少 EDHR_FULL_E2E_WORK_ORDER_CODE，必须指向芋道源码/admin 授权范围内真实生产工单。'
-        : '创建模式缺少 EDHR_FULL_E2E_WORK_ORDER_CODE，必须指向测试租户真实生产工单。')
+        ? '创建模式缺少 EDHR_FULL_E2E_WORK_ORDER_CODE，必须指向芋道源码/admin 授权范围内真实生产订单。'
+        : '创建模式缺少 EDHR_FULL_E2E_WORK_ORDER_CODE，必须指向测试租户真实生产订单。')
     }
     if (process.env.EDHR_FULL_E2E_ROUTE_ID && (!Number.isFinite(EXPLICIT_CREATE_ROUTE_ID) || EXPLICIT_CREATE_ROUTE_ID <= 0)) {
       blockers.push(ADMIN_SINGLE_ACTOR

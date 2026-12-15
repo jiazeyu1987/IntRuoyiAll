@@ -24,7 +24,8 @@ class OrderPickMaterialCatalogTest {
     final MesProWorkOrderMapper works = mock(MesProWorkOrderMapper.class);
     final MesKingdeeProductionMaterialListMapper lists = mock(MesKingdeeProductionMaterialListMapper.class);
     final ErpKingdeeProductionPickListItemMapper picks = mock(ErpKingdeeProductionPickListItemMapper.class);
-    final OrderPickMaterialCatalog catalog = new OrderPickMaterialCatalog(processes,items,units,works,lists,picks);
+    final cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderTransferTraceMapper pickListHistory = mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderTransferTraceMapper.class);
+    final OrderPickMaterialCatalog catalog = new OrderPickMaterialCatalog(processes,items,units,works,lists,picks,pickListHistory);
     final MesProcessPoolActiveOrderDO order = MesProcessPoolActiveOrderDO.builder().id(7L).workOrderId(9L).routeId(10L).routeVersionId(20L).build();
     MesProcessPoolActiveOrderProcessSnapshotDO process(long id,String inputs,String outputs) {
         String json = "{\"routeProcessId\":"+id+",\"processId\":"+(id+100)+",\"inputMaterialIds\":"+inputs+",\"outputMaterialIds\":"+outputs+"}";
@@ -34,6 +35,7 @@ class OrderPickMaterialCatalogTest {
                 .productionConfigSnapshotJson(json).productionConfigSnapshotSha256(DigestUtil.sha256Hex(json)).build();
     }
     @BeforeEach void setup() {
+        when(pickListHistory.selectPickListHistoryByRoute(10L,20L)).thenReturn(List.of());
         org.springframework.test.util.ReflectionTestUtils.setField(catalog, "registrations",
             mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.OrderMaterialRegistrationMapper.class));
         when(works.selectById(9L)).thenReturn(MesProWorkOrderDO.builder().id(9L).code("MO-9").build());
@@ -89,6 +91,16 @@ class OrderPickMaterialCatalogTest {
         assertEquals(2,result.get(1).processes().size());
         verify(lists).selectListByProductionOrderNo("MO-9");
         verify(picks).selectListByProductionOrderNo("MO-9");
+    }
+    @Test void historicalPickListMaterialIsAddedBeforeOtherCatalogSourcesForSameRouteVersion() {
+        when(items.selectByCode("M13")).thenReturn(MesMdItemDO.builder().id(13L).code("M13").name("历史物料").unitMeasureId(30L).build());
+        var trace = MesProcessPoolActiveOrderTransferTraceDO.builder().routeId(10L).routeVersionId(20L)
+                .sourceSnapshotJson("{\"pickListItem\":{\"materialNumber\":\"M13\",\"unitName\":\"盒\"}}")
+                .build();
+        when(pickListHistory.selectPickListHistoryByRoute(10L,20L)).thenReturn(List.of(trace));
+        var result = catalog.list(order);
+        assertEquals("M13",result.get(0).code());
+        assertEquals("盒",result.get(0).unit());
     }
     @Test void mismatchedOrderAndUnitCannotSilentlyEnterTheCatalog() {
         when(lists.selectListByProductionOrderNo("MO-9")).thenReturn(List.of(

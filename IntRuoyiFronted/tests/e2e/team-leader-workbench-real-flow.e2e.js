@@ -212,8 +212,7 @@ function writeEvidence(result) {
     '',
     '## BDD',
     '',
-    '- BDD: 生产组长配置驱动员工填报并完成订单工序 -> Given 测试租户有组长、员工、订单、工序、设备和正式批记录绑定 When 组长配置、员工填报、组长确认分配 Then 订单工序完成且批记录回填。',
-    '- BDD: FIFO 自动分配且可手动调整 -> Given 员工提交完成数量且活跃订单有剩余 When 组长点击 FIFO 自动分配并必要时手动调整 Then 分配只能保存到活跃订单且总数等于提交数量。',
+    '- BDD: 员工提交订单后组长直接批准 -> Given 员工在活跃订单上完成报工 When 组长查看提交订单并批准 Then 全部报工数量仍归属于员工提交时选择的订单。',
     ''
   ]
 
@@ -494,25 +493,28 @@ async function confirmTeamLeaderReport(page, config, steps) {
   await fillFirst(page, ['input[placeholder="工单编码"]'], config.workOrderCode)
   await page.getByRole('button', { name: '搜索' }).click()
   await page.waitForLoadState('networkidle')
-  await page.getByRole('button', { name: '复核' }).first().click()
-  await page.locator('[data-team-leader-fifo-allocation]').waitFor({ state: 'visible' })
-  await page.locator('[data-team-leader-fifo-allocation]').click()
-  await page.locator('[data-team-leader-allocation-table] tbody tr').first().waitFor({
-    state: 'visible',
-    timeout: 15000
-  })
-  steps.push('生产组长通过 UI 生成 FIFO 自动分配行')
+  await page.locator('[data-production-report-approve-event-id]').first().click()
+  const dialog = page.locator('[data-team-leader-review-dialog]')
+  await dialog.waitFor({ state: 'visible' })
+  assert.ok((await dialog.locator('[data-team-leader-submitted-order-context]').innerText()).includes(config.workOrderCode),
+    '批准窗口必须显示员工提交时选择的生产订单。')
+  const pinInputs = dialog.locator('[data-team-leader-review-signature] input')
+  assert.equal(await pinInputs.count(), 6, '生产组长签名必须使用六位 PIN。')
+  for (let index = 0; index < 6; index += 1) {
+    await pinInputs.nth(index).fill('8')
+  }
+  steps.push('生产组长通过 UI 核对并批准员工所选生产订单')
   const responsePromise = page.waitForResponse((response) =>
-    response.url().includes('/mes/pro/process-pool/team-leader/submission/allocation/confirm')
+    response.url().includes('/mes/pro/process-pool/team-leader/submission/approve')
       && response.request().method() === 'POST'
   , { timeout: 20000 })
-  await page.getByRole('button', { name: '提交复核' }).click()
+  await dialog.getByRole('button', { name: '签名并批准' }).click()
   const response = await responsePromise
-  assert.strictEqual(response.ok(), true, `确认报工分配接口 HTTP 失败：${response.status()}`)
+  assert.strictEqual(response.ok(), true, `生产报工批准接口 HTTP 失败：${response.status()}`)
   const body = await response.json()
-  assert.strictEqual(body.code, 0, `确认报工分配接口业务失败：${body.msg || body.message || 'unknown'}`)
+  assert.strictEqual(body.code, 0, `生产报工批准接口业务失败：${body.msg || body.message || 'unknown'}`)
   await page.waitForLoadState('networkidle')
-  steps.push('生产组长通过 UI 确认报工并分配到活跃订单')
+  steps.push('生产组长批准完成，订单沿用员工提交时的选择')
 }
 
 async function readOnlyVerify(page, config, steps) {
@@ -526,8 +528,12 @@ async function readOnlyVerify(page, config, steps) {
   )
   assertTraceNumber(allocationBody.data, 'totalAllocatedQuantity', config.outputQuantity, '分配记录总数')
   assert.ok(Array.isArray(allocationBody.data.lines) && allocationBody.data.lines.length > 0,
-    '分配记录只读核验必须返回至少一条订单分配行。')
-  steps.push('分配记录只读 API 核验通过，且分配总数等于员工报工数量')
+    '报工订单记录只读核验必须返回至少一条订单归属记录。')
+  assert.ok(allocationBody.data.lines.every((line) => Number(line.workOrderId) === Number(config.workOrderId)),
+    '报工批准后每条订单归属记录都必须保持员工提交时选择的生产订单。')
+  assert.equal(new Set(allocationBody.data.lines.map((line) => String(line.activeOrderId))).size, 1,
+    '一条报工记录只能归属一个活跃订单。')
+  steps.push('只读核验确认报工总量完整归属员工提交时选择的生产订单')
 
   const orderProcessBody = await fetchTrace(
     config,

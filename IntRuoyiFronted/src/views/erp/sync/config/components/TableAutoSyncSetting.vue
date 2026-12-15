@@ -533,7 +533,7 @@ const syncTypes: ProfileErpSyncType[] = [
   },
   {
     syncType: 'PRODUCTION_ORDER',
-    erpTableName: '生产工单',
+    erpTableName: '生产订单',
     localTabName: '生产订单',
     handlerName: 'kingdeeProductionOrderSyncJob'
   },

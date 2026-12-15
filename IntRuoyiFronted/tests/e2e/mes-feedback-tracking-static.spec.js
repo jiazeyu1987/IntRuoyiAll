@@ -141,19 +141,19 @@ assert(
     && importFormSource.includes('groupedDirectWorkOrders')
     && importFormSource.includes('selectedWorkOrderCode')
     && importFormSource.includes('selectedWorkOrderDetails'),
-  '李萍报工单导入结果必须使用左侧生产工单分组、右侧工序明细的双栏结构。'
+  '李萍报工单导入结果必须使用左侧生产订单分组、右侧工序明细的双栏结构。'
 )
 assert(
   /v-for="group in groupedDirectWorkOrders"[\s\S]*?group\.workOrderCode[\s\S]*?selectDirectWorkOrder/.test(
     importFormSource
   ),
-  '导入结果左侧必须按生产工单渲染可点击卡片。'
+  '导入结果左侧必须按生产订单渲染可点击卡片。'
 )
 assert(
   /:data="selectedWorkOrderDetails"[\s\S]*?label="工序 \/ 产线"[\s\S]*?label="产品"[\s\S]*?label="本次完成 \/ 已报工变化"[\s\S]*?label="进度增加 \/ 报工单号"/.test(
     importFormSource
   ),
-  '导入结果右侧必须用紧凑组合列展示当前生产工单的工序、产线、产品、完成数量、已报工变化、进度和报工单号。'
+  '导入结果右侧必须用紧凑组合列展示当前生产订单的工序、产线、产品、完成数量、已报工变化、进度和报工单号。'
 )
 assert(
   importFormSource.includes('width="min(96vw, 1280px)"')

@@ -8,11 +8,7 @@ const source = fs.readFileSync(
   'utf8'
 )
 
-assert.match(
-  source,
-  /data-testid="dcc-my-signature-image-reason"[\s\S]*?v-model="signatureImageReason"[\s\S]*?请输入本次签名图片变更原因/,
-  'personal signature image page must expose a visible reason field'
-)
+assert.doesNotMatch(source, /签名图片变更原因|dcc-my-signature-image-reason|signatureImageReason/)
 
 const extractHandler = (name, nextName) => {
   const start = source.indexOf(`const ${name} = async`)
@@ -26,16 +22,21 @@ const uploadHandler = extractHandler(
   'handleSignatureImageFileChange',
   'handleEnableSignatureImage'
 )
-assert.match(uploadHandler, /getRequiredSignatureImageReason\(\)/)
-assert.match(uploadHandler, /uploadDccElectronicSignatureImage\(rawFile, reason\)/)
-assert.match(uploadHandler, /enableDccElectronicSignatureImage\(uploaded\.id, reason\)/)
+assert.doesNotMatch(uploadHandler, /getRequiredSignatureImageReason|reason/)
+assert.match(uploadHandler, /uploadDccElectronicSignatureImage\(rawFile\)/)
+assert.match(uploadHandler, /enableDccElectronicSignatureImage\(uploaded\.id\)/)
 
 const enableHandler = extractHandler('handleEnableSignatureImage', 'handleDisableSignatureImage')
-assert.match(enableHandler, /getRequiredSignatureImageReason\(\)/)
-assert.match(enableHandler, /mySignatureImage\.value\.id,[\s\S]*?reason/)
+assert.doesNotMatch(enableHandler, /getRequiredSignatureImageReason|reason/)
+assert.match(enableHandler, /enableDccElectronicSignatureImage\(mySignatureImage\.value\.id\)/)
 
-assert.match(source, /const getRequiredSignatureImageReason = \(\) =>/)
-assert.match(source, /请填写签名图片变更原因/)
+const disableStart = source.indexOf('const handleDisableSignatureImage = async')
+const disableEnd = source.indexOf('onMounted(() =>', disableStart)
+assert.notEqual(disableStart, -1, 'disable handler must exist')
+assert.notEqual(disableEnd, -1, 'disable handler boundary must exist')
+const disableHandler = source.slice(disableStart, disableEnd)
+assert.doesNotMatch(disableHandler, /getRequiredSignatureImageReason|reason/)
+assert.match(disableHandler, /disableDccElectronicSignatureImage\(\)/)
 assert.doesNotMatch(source, /用户上传签名图片|用户启用签名图片/)
 
-console.log('PASS: signature image changes require and reuse the visible reason')
+console.log('PASS: signature image changes do not require a written reason')

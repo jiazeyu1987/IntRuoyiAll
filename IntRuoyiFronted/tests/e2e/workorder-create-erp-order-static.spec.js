@@ -24,7 +24,7 @@ assert(
     listSource.includes('v-if="isAdminUser"') &&
     listSource.includes("mes:pro-work-order:create-erp") &&
     listSource.includes('erpCreateLoadingId') &&
-    listSource.includes('确认根据生产工单'),
+    listSource.includes('确认根据生产订单'),
   'Production work order list must render an admin-only test-clone ERP action with row-level loading and explicit confirmation.'
 )
 

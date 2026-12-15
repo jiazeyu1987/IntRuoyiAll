@@ -4,26 +4,25 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.Me
 
 import java.util.List;
 import java.util.Optional;
+import java.time.LocalDate;
 
 public interface MesFrontlinePqcContextService {
-    Integer createInspectionGroup(Long loginUserId, Long activeOrderId);
-
-    void deleteInspectionGroup(Long loginUserId, Long activeOrderId, Integer inspectionGroupNo);
-
     List<MesFrontlineActiveOrderCandidate> listActiveOrders();
 
-    void cancelPatrolRound(Long loginUserId, Long activeOrderId, Integer roundNo);
+    void cancelPatrolRound(Long loginUserId, Long activeOrderId, LocalDate businessDate, Integer roundNo);
 
-    void restorePatrolRound(Long loginUserId, Long activeOrderId, Integer roundNo);
-
-    void createDailyFirst(Long loginUserId, Long taskId);
+    void restorePatrolRound(Long loginUserId, Long activeOrderId, LocalDate businessDate, Integer roundNo);
 
     java.util.Map<String, cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence>
         previewInspectionSampling(Long taskId, long total);
 
     void createFinalInspection(Long loginUserId, Long activeOrderId);
 
-    Integer createPatrolRound(Long loginUserId, Long activeOrderId, Integer expectedPreviousRoundNo);
+    Integer createPatrolRound(Long loginUserId, Long activeOrderId, LocalDate businessDate,
+                              Integer expectedPreviousRoundNo);
+
+    int createDailyInspectionTasks(Long loginUserId, Long activeOrderId, LocalDate businessDate,
+                                   List<Long> qaProcessIds);
 
     List<MesFrontlinePqcProcessRespVO> listProcessesByActiveOrder(Long activeOrderId);
 

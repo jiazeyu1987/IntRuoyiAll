@@ -263,6 +263,7 @@ public class MesProcessPoolProductionReportCorrectionService {
         }
 
         sharedReportGuard.assertEditable(event);
+        Long sourceActiveOrderId = requireLong(afterPayload.get("activeOrderId"), "rawPayload.activeOrderId");
 
         // Freeze current persisted facts before signature/revision and in-place summary mutation.
         CorrectionAuditState before = correctionAuditState(event, outputFragment, null);
@@ -286,8 +287,9 @@ public class MesProcessPoolProductionReportCorrectionService {
         }
         String signatureContentHash = verifyCorrectionSignature(command, event, challengeHash, signature, employeeRejectedReviewId != null);
 
-        if (command.getOutputQuantity().compareTo(beforeOutput) < 0) {
-            correctionAllocations.clearForQuantityReduction(event, command.getActorUserId(), command.getChangeReason());
+        boolean outputReduced = command.getOutputQuantity().compareTo(beforeOutput) < 0;
+        if (correctionAllocations.clearBeforeReapprovalIfRequired(event, sourceActiveOrderId,
+                outputReduced, command.getActorUserId(), command.getChangeReason())) {
             outputFragment = requireOutputFragment(event.getId());
         }
 
@@ -756,7 +758,7 @@ public class MesProcessPoolProductionReportCorrectionService {
 
         BigDecimal outputQuantity = requireDecimal(afterPayload.get("outputQuantity"), "rawPayload.outputQuantity");
         BigDecimal lossQuantity = requireDecimal(afterPayload.get("lossQuantity"), "rawPayload.lossQuantity");
-        if (outputQuantity.compareTo(BigDecimal.ZERO) <= 0 || lossQuantity.compareTo(BigDecimal.ZERO) < 0) {
+        if (outputQuantity.compareTo(BigDecimal.ZERO) < 0 || lossQuantity.compareTo(BigDecimal.ZERO) < 0) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "formalFeedback.quantity");
         }
         BigDecimal feedbackQuantity = outputQuantity.add(lossQuantity);

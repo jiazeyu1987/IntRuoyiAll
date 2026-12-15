@@ -604,19 +604,31 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
         try (Connection db = database()) {
             productionPageSchema(db);
             productionCorrection(db);
+            String reducedPayload = "{\"activeOrderId\":414,\"signatureIdentityDomain\":\"SYSTEM_USER\",\"cleaningCount\":3,\"outputQuantity\":80,\"supersededReviewId\":201}";
             try (var st = db.createStatement()) {
                 st.executeUpdate("UPDATE mes_pro_process_pool_submission_review SET review_status='APPROVED' WHERE id=201");
                 st.executeUpdate("UPDATE mes_pro_process_pool_event_revision SET modified_by_user_id=9,revision_signature_user_id=9,revision_signature_snapshot=REPLACE(revision_signature_snapshot,'\"actorId\":7','\"actorId\":9') WHERE id=301");
                 st.executeUpdate("UPDATE system_electronic_signature SET actor_id=9 WHERE id=901");
                 st.executeUpdate("UPDATE mes_active_order_handoff_task SET initiated_by=9,responsibility_snapshot_json='{\"correctionOrigin\":\"APPROVED_PRODUCTION_CORRECTION\"}' WHERE id=501");
             }
+            try (var st = db.prepareStatement("UPDATE mes_pro_process_pool_event SET raw_payload=?,report_output_quantity=80,report_allocated_quantity=100,report_management_status='PENDING_RELEASE' WHERE id=101")) {
+                st.setString(1, reducedPayload); st.executeUpdate();
+            }
+            try (var st = db.prepareStatement("UPDATE mes_pro_process_pool_event_revision SET after_payload=? WHERE id=301")) {
+                st.setString(1, reducedPayload); st.executeUpdate();
+            }
             assertProductionStatus(db, "PENDING");
             assertEquals(List.of("101:PENDING"), rows(db, productionRequest("PENDING")));
             assertEquals(List.of(), productionPageRows(db, productionRequest("APPROVED")));
+            var workbenchRequest = productionRequest("PENDING");
+            ((ProcessPoolTimelinePageReqVO) workbenchRequest.get("reqVO")).setAllocationView("WORKBENCH");
+            assertEquals(List.of("101:PENDING"), rows(db, workbenchRequest),
+                    "a signed quantity reduction remains in the workbench while its TODO review task is eligible, even if the old allocation is now over the corrected quantity");
             try (var st = db.createStatement()) {
                 st.executeUpdate("UPDATE mes_active_order_handoff_task SET candidate_user_snapshot='8' WHERE id=501");
             }
             assertProductionStatus(db, "APPROVED");
+            assertEquals(List.of(), rows(db, workbenchRequest));
             try (var st = db.createStatement()) {
                 st.executeUpdate("UPDATE mes_active_order_handoff_task SET candidate_user_snapshot='9' WHERE id=501");
                 st.executeUpdate("INSERT INTO mes_pro_process_pool_submission_review(id,tenant_id,event_id,leader_user_id,leader_type,review_status,reviewed_at) VALUES(202,1,101,9,'PRODUCTION','APPROVED','2026-10-02 14:00:00')");

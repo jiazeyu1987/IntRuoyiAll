@@ -1,4 +1,4 @@
-<!-- MES 生产工单表单 -->
+<!-- MES 生产订单表单 -->
 <template>
   <Dialog :title="dialogTitle" v-model="dialogVisible" width="960px">
     <el-form
@@ -193,14 +193,14 @@
           </el-col>
           <el-col :span="8">
             <el-form-item label="计划开工时间">
-              <el-input v-model="formData.plannedStartTime" disabled />
+              <el-input :model-value="formatDateTimeValue(formData.plannedStartTime, '')" disabled />
             </el-form-item>
           </el-col>
         </el-row>
         <el-row>
           <el-col :span="8">
             <el-form-item label="计划完工时间">
-              <el-input v-model="formData.plannedEndTime" disabled />
+              <el-input :model-value="formatDateTimeValue(formData.plannedEndTime, '')" disabled />
             </el-form-item>
           </el-col>
         </el-row>
@@ -266,6 +266,7 @@
 import type { FormRules } from 'element-plus'
 import { getIntDictOptions, DICT_TYPE } from '@/utils/dict'
 import { ProWorkOrderApi, ProWorkOrderVO } from '@/api/mes/pro/workorder'
+import { formatDateTimeValue } from '@/utils/formatTime'
 import ProductCodeLink from '@/components/ProductCodeLink.vue'
 import MdItemSelect from '@/views/mes/md/item/components/MdItemSelect.vue'
 import MdClientSelect from '@/views/mes/md/client/components/MdClientSelect.vue'

@@ -29,7 +29,7 @@ assert.ok(sourceTypeAssignment, '默认来源必须同步成正式来源类型')
 assert.match(
   sourceTypeAssignment,
   /PRODUCTION_WORK_ORDER_SOURCE_REPORT_ID[\s\S]*SOURCE_TYPE_PRODUCTION_WORK_ORDER/,
-  '当表单模板入口默认来源是生产工单时，初始化必须同步为生产工单来源类型'
+  '当表单模板入口默认来源是生产订单时，初始化必须同步为生产订单来源类型'
 )
 assert.match(
   sourceTypeAssignment,

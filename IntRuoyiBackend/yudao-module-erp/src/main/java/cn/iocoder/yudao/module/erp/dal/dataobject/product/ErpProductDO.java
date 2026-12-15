@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 /**
  * ERP 产品 DO
@@ -82,5 +83,8 @@ public class ErpProductDO extends BaseDO {
      * 最低价格，单位：元
      */
     private BigDecimal minPrice;
+
+    /** ERP 中的物料创建时间。 */
+    private LocalDateTime sourceCreateTime;
 
 }

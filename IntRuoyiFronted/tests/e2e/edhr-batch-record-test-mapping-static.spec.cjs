@@ -10,8 +10,8 @@ const page = fs.readFileSync(
 
 assert.match(
   page,
-  /<el-tab-pane\s+label="订单分配"\s+name="orderAllocation"[\s\S]*<el-tab-pane\s+label="批记录映射"\s+name="batchRecordMapping"/,
-  '批记录映射必须作为订单分配后的第五个内部 Tab。'
+  /<el-tab-pane\s+label="报工订单"\s+name="orderAllocation"[\s\S]*<el-tab-pane\s+label="批记录映射"\s+name="batchRecordMapping"/,
+  '批记录映射必须作为报工订单后的第五个内部 Tab。'
 )
 assert.match(
   page,

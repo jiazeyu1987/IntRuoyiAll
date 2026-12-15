@@ -93,7 +93,7 @@
           </el-form-item>
         </el-col>
         <el-col :span="8">
-          <el-form-item label="生产工单">
+          <el-form-item label="生产订单">
             <WorkOrderCodeLink :code="formData.workOrderCode" :work-order-id="formData.workOrderId" />
           </el-form-item>
         </el-col>

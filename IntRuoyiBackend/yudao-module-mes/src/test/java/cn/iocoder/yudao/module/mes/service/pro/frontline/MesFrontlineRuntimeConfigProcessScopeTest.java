@@ -70,8 +70,7 @@ class MesFrontlineRuntimeConfigProcessScopeTest {
         var material = new MesProFrontlineFeedbackMaterialReqVO().setMaterialId(501L)
                 .setOutputQuantity(BigDecimal.TEN).setLossQuantity(new BigDecimal("2"))
                 .setLossDetails(payload(BigDecimal.ONE).getLossDetails());
-        var error = assertThrows(ServiceException.class, () -> validator.validate(
-                List.of(frozenMaterial()), List.of(), List.of(material)));
+        var error = assertThrows(ServiceException.class, () -> validator.validate(List.of(frozenMaterial()), List.of(), List.of(material)));
         assertTrue(error.getMessage().contains("损耗数量必须等于各损耗原因数量之和"));
         verifyNoInteractions(reasons);
     }
@@ -87,7 +86,7 @@ class MesFrontlineRuntimeConfigProcessScopeTest {
                 .setOutputQuantity(BigDecimal.TEN).setLossQuantity(BigDecimal.ONE).setLossDetails(payload.getLossDetails());
         var result = validator.validate(List.of(frozenMaterial()), reasons, List.of(material));
         assertEquals(BigDecimal.ONE, result.totalLossQuantity());
-        assertEquals(BigDecimal.TEN, result.progressQuantity());
+        assertEquals(BigDecimal.TEN, result.productionQuantity());
         assertEquals("冻结损耗原因", result.materials().get(0).lossDetails().get(0).getReasonName());
         verifyNoInteractions(mapper);
     }

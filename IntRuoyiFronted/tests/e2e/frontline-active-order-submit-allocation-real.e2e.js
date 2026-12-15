@@ -845,9 +845,9 @@ function writeEvidence(result) {
     '',
     '## BDD',
     '',
-    '- Given 一线员工选择任务自有活跃订单 O1，O1 正式计划数量小于提交数量。',
-    '- When 一线员工通过真实页面正式提交，生产组长打开报工管理并把超量部分改配至 O2。',
-    '- Then 初始分配必须是 O1 全量且红色待调整，改配后必须是 O1/O2 两行、红色消失并留下版本审计。',
+    '- Given 一线员工在 O1 上填写报工，系统里还有其他可用订单 O2。',
+    '- When 员工从真实页面提交，生产组长核对报工订单并签名批准。',
+    '- Then 报工记录和全部报工数量始终归属 O1，批准操作不能把数量改到 O2。',
     '',
     '## Steps',
     ''
@@ -1027,7 +1027,7 @@ function attachDiagnostics(page, diagnostics) {
   page.on('request', (request) => {
     const targetBusinessWrite = request.method() === 'POST'
       && (request.url().includes('/mes/pro/feedback/frontline/submit')
-        || request.url().includes('/mes/pro/process-pool/team-leader/submission/allocation/confirm'))
+        || request.url().includes('/mes/pro/process-pool/team-leader/submission/approve'))
     if (targetBusinessWrite) {
       diagnostics.writeRequests.push({ method: request.method(), pathname: new URL(request.url()).pathname })
     }
@@ -1147,36 +1147,6 @@ async function submitFrontlineReport(page, config, steps) {
   return eventId
 }
 
-function assertSnapshotLine(snapshot, activeOrderId, expectedQuantity, expectedOverage, expectedNeedsAdjustment) {
-  const line = snapshot.lines.find((item) => sameLongId(item.activeOrderId, activeOrderId))
-  assert.ok(line, `正式分配快照缺少 activeOrderId=${activeOrderId}`)
-  assert.equal(Number(line.allocatedQuantity), expectedQuantity, '正式分配数量不符合预期')
-  assert.equal(Number(line.overageQuantity), expectedOverage, '正式订单超量数量不符合预期')
-  assert.equal(line.needsAdjustment, expectedNeedsAdjustment, '正式订单待调整状态不符合预期')
-  return line
-}
-
-async function assertInitialAllocation(row, snapshot, config, steps) {
-  const expectedOverage = config.submitQuantity - config.o1PlannedQuantity
-  assert.equal(Number(snapshot.version), 1, '初始分配版本必须为 1')
-  assert.equal(Number(snapshot.poolQuantity), config.submitQuantity, '初始分配池总量必须等于提交数量')
-  assert.equal(snapshot.lines.length, 1, '初始分配只能包含一线选中的 O1')
-  assert.equal(snapshot.lines[0].allocationMode, 'FRONTLINE_SELECTED', '初始分配模式必须为 FRONTLINE_SELECTED')
-  assertSnapshotLine(snapshot, config.o1ActiveOrderId, config.submitQuantity, expectedOverage, true)
-
-  const allocationTag = row.locator('[data-team-leader-report-allocations] .el-tag')
-    .filter({ hasText: config.o1WorkOrderCode }).first()
-  await allocationTag.waitFor({ state: 'visible', timeout: 15000 })
-  const text = await allocationTag.innerText()
-  assert.match(text, new RegExp(`${config.submitQuantity}`), '组长列表必须显示 O1 全量初始分配')
-  assert.match(await allocationTag.getAttribute('class'), /el-tag--warning/, 'O1 初始分配标签必须表示未放行 warning')
-  const allocationOverage = row.page().locator('[data-team-leader-allocation-overage]')
-  await allocationOverage.waitFor({ state: 'visible', timeout: 15000 })
-  assert.match(await allocationOverage.innerText(), new RegExp(`待调整\\s*${expectedOverage}`))
-  assert.match(await allocationOverage.getAttribute('class'), /el-tag--danger/, '分配弹窗必须用红色标识正式超量待调整')
-  steps.push(`组长分配弹窗确认 O1=${config.submitQuantity}，红色待调整 ${expectedOverage}`)
-}
-
 async function assertActiveOrderQuantityConflict(page, config, steps) {
   const activeOrderTab = page.getByRole('tab', { name: '活跃订单池', exact: true }).first()
   await activeOrderTab.waitFor({ state: 'visible', timeout: 15000 })
@@ -1230,120 +1200,45 @@ async function assertActiveOrderQuantityConflict(page, config, steps) {
   steps.push('活跃订单池确认整行、冲突工序、全部提交明细均已标红，完工按钮已被数量冲突禁用')
 }
 
-async function assertActiveOrderQuantityConflictResolved(page, config, steps) {
-  const activeOrderTab = page.getByRole('tab', { name: '活跃订单池', exact: true }).first()
-  await activeOrderTab.click()
-  const list = page.locator('[data-team-leader-active-order-list]')
-  await list.waitFor({ state: 'visible', timeout: 30000 })
-  await page.waitForFunction((workOrderCode) => {
-    const rows = [...document.querySelectorAll('[data-team-leader-active-order-list] tbody tr')]
-    const row = rows.find((candidate) => candidate.textContent?.includes(workOrderCode))
-    return Boolean(
-      row
-        && !row.querySelector('[data-team-leader-active-order-quantity-conflict]')
-        && !row.className.includes('team-leader-workbench__active-order-row--quantity-conflict')
-    )
-  }, config.o1WorkOrderCode, { timeout: 30000 })
-
-  const row = list.locator('tbody tr').filter({ hasText: config.o1WorkOrderCode }).first()
-  const detailPagePromise = page.waitForURL((url) => url.pathname.includes('/submission-detail'), {
-    timeout: 30000
-  })
-  await row.locator('[data-team-leader-active-order-detail]').click()
-  await detailPagePromise
-  const detail = page.locator('[data-team-leader-active-order-detail-page]')
-  await detail.waitFor({ state: 'visible', timeout: 30000 })
-  const process = detail.locator('section').filter({ hasText: 'FAS E2E工序' }).first()
-  await process.waitFor({ state: 'visible', timeout: 30000 })
-  assert.doesNotMatch(
-    await process.getAttribute('class') || '',
-    /is-quantity-conflict/,
-    '组长改配到目标数量后工序冲突标识必须消失'
-  )
-  await page.goBack()
-  await list.waitFor({ state: 'visible', timeout: 30000 })
-  steps.push('组长改配后活跃订单池已刷新，O1 数量冲突标识和工序冲突样式均已消失')
-}
-
-async function openInitialAllocation(page, eventId) {
-  const button = page.locator(`[data-production-report-allocation-event-id="${eventId}"]`)
+async function approveSubmittedOrder(page, eventId, config, steps) {
+  const button = page.locator(`[data-production-report-approve-event-id="${eventId}"]`)
   await button.waitFor({ state: 'visible', timeout: 30000 })
-  const currentPromise = page.waitForResponse((response) =>
-    response.url().includes('/submission/allocation/current')
-      && response.url().includes(`eventId=${eventId}`)
-      && response.request().method() === 'GET'
-  , { timeout: 30000 })
   await button.click()
-  const response = await currentPromise
-  assert.equal(response.ok(), true, `当前分配快照 HTTP 失败：${response.status()}`)
-  const body = await readPlaywrightJson(response, '当前分配快照响应')
-  assert.equal(body.code, 0, `当前分配快照业务失败：${body.msg || body.message || 'unknown'}`)
-  return {
-    row: button.locator('xpath=ancestor::tr[1]'),
-    dialog: page.locator('.team-leader-workbench__review-dialog:visible'),
-    snapshot: body.data
+  const dialog = page.locator('[data-team-leader-review-dialog]')
+  await dialog.waitFor({ state: 'visible', timeout: 30000 })
+  const orderContext = dialog.locator('[data-team-leader-submitted-order-context]')
+  await orderContext.waitFor({ state: 'visible', timeout: 15000 })
+  assert.match(await orderContext.innerText(), new RegExp(config.o1WorkOrderCode),
+    '批准窗口必须显示员工提交时选择的生产订单。')
+  assert.match(await orderContext.innerText(), new RegExp(String(config.submitQuantity)),
+    '批准窗口必须显示员工提交的报工数量。')
+  const clearance = dialog.locator('[data-team-leader-clearance-confirmed]')
+  if (!await clearance.isChecked()) await clearance.click()
+  const pin = config.signaturePassword
+  assert.match(pin, /^\d{6}$/, '签名凭据必须是六位 PIN。')
+  const pinInputs = dialog.locator('[data-team-leader-review-signature] input')
+  assert.equal(await pinInputs.count(), 6, '生产组长签名必须使用六位 PIN。')
+  for (let index = 0; index < pin.length; index += 1) {
+    await pinInputs.nth(index).fill(pin[index])
   }
-}
-
-async function selectAllocationOrder(page, row, workOrderCode) {
-  await row.locator('.el-select__wrapper').click()
-  const option = page.locator('.el-select-dropdown__item:visible').filter({ hasText: workOrderCode }).last()
-  await option.waitFor({ state: 'visible', timeout: 15000 })
-  await option.click()
-}
-
-async function fillAllocationQuantity(row, quantity) {
-  const input = row.locator('.el-input-number input')
-  await input.fill(String(quantity))
-  await input.press('Tab')
-}
-
-async function reallocateToSecondOrder(page, dialog, eventId, config, steps) {
-  const o2Quantity = config.submitQuantity - config.o1PlannedQuantity
-  let rows = dialog.locator('[data-team-leader-allocation-table] tbody tr')
-  await rows.first().waitFor({ state: 'visible', timeout: 15000 })
-  assert.match(await rows.first().innerText(), new RegExp(config.o1WorkOrderCode))
-  await fillAllocationQuantity(rows.first(), config.o1PlannedQuantity)
-  await dialog.getByRole('button', { name: '新增分配行', exact: true }).click()
-  rows = dialog.locator('[data-team-leader-allocation-table] tbody tr')
-  await rows.nth(1).waitFor({ state: 'visible', timeout: 15000 })
-  await selectAllocationOrder(page, rows.nth(1), config.o2WorkOrderCode)
-  await fillAllocationQuantity(rows.nth(1), o2Quantity)
 
   const requestWait = observeWait(page.waitForRequest((request) =>
-    request.url().includes('/submission/allocation/confirm') && request.method() === 'POST'
+    request.url().includes('/submission/approve') && request.method() === 'POST'
   , { timeout: 30000 }))
   const responseWait = observeWait(page.waitForResponse((response) =>
-    response.url().includes('/submission/allocation/confirm') && response.request().method() === 'POST'
+    response.url().includes('/submission/approve') && response.request().method() === 'POST'
   , { timeout: 30000 }))
-  const postSavePageResponseWait = observeWait(page.waitForResponse((response) =>
-    response.url().includes('/submission/page') && response.request().method() === 'GET'
-  , { timeout: 30000 }))
-  await dialog.getByRole('button', { name: '确认分配', exact: true }).click()
-  const [request, response] = await Promise.all([requestWait(), responseWait()])
-  const payload = parseJsonPreservingLongIds(request.postData() || '{}', '组长改配请求')
-  assert.equal(exactLongId(payload.eventId, '组长改配 eventId'), eventId)
-  assert.equal(payload.allocationMode, 'MANUAL')
-  assert.equal(Number(payload.expectedVersion), 1)
-  const byOrder = new Map(payload.allocations.map((line) => [
-    exactLongId(line.activeOrderId, '组长改配 activeOrderId'),
-    Number(line.allocatedQuantity)
-  ]))
-  assert.equal(byOrder.get(config.o1ActiveOrderId), config.o1PlannedQuantity)
-  assert.equal(byOrder.get(config.o2ActiveOrderId), o2Quantity)
-  assert.equal(response.ok(), true, `组长改配 HTTP 失败：${response.status()}`)
-  const body = await readPlaywrightJson(response, '组长改配响应')
-  assert.equal(body.code, 0, `组长改配业务失败：${body.msg || body.message || 'unknown'}`)
-  assert.equal(Number(body.data.version), 2, '组长第一次改配后版本必须为 2')
-  assertSnapshotLine(body.data, config.o1ActiveOrderId, config.o1PlannedQuantity, 0, false)
-  assertSnapshotLine(body.data, config.o2ActiveOrderId, o2Quantity, 0, false)
-  const postSavePageResponse = await postSavePageResponseWait()
-  assert.equal(postSavePageResponse.ok(), true, `改配后报工管理列表 HTTP 失败：${postSavePageResponse.status()}`)
-  const postSavePageBody = await readPlaywrightJson(postSavePageResponse, '改配后报工管理列表响应')
-  assert.equal(postSavePageBody.code, 0, `改配后报工管理列表业务失败：${postSavePageBody.msg || postSavePageBody.message || 'unknown'}`)
+  await dialog.getByRole('button', { name: '签名并批准', exact: true }).click()
+  const [request, response] = await Promise.all([requestWait(), responseWait])
+  const payload = parseJsonPreservingLongIds(request.postData() || '{}', '生产报工批准请求')
+  assert.equal(exactLongId(payload.eventId, '生产报工批准 eventId'), eventId)
+  assert.equal(payload.leaderType, 'PRODUCTION')
+  assert.equal(Object.hasOwn(payload, 'allocations'), false, '批准请求不能携带可修改的订单或数量明细。')
+  assert.equal(response.ok(), true, `生产报工批准 HTTP 失败：${response.status()}`)
+  const body = await readPlaywrightJson(response, '生产报工批准响应')
+  assert.equal(body.code, 0, `生产报工批准业务失败：${body.msg || body.message || 'unknown'}`)
   await dialog.waitFor({ state: 'hidden', timeout: 30000 })
-  steps.push(`组长通过页面改配为 O1=${config.o1PlannedQuantity}、O2=${o2Quantity}`)
-  return { snapshot: body.data, listData: postSavePageBody.data }
+  steps.push('生产组长通过页面核对并批准员工选定的生产订单')
 }
 
 async function getAccessToken(page) {
@@ -1381,61 +1276,41 @@ async function assertAuditTrail(page, eventId, config, steps) {
   const audits = await fetchBusinessData(
     `${config.backendUrl}/admin-api/mes/pro/process-pool/team-leader/submission/allocation/audit?${params}`,
     token,
-    '分配审计只读核验',
+    '报工订单追溯只读核验',
     90000
   )
-  assert.ok(Array.isArray(audits), '分配审计必须返回数组')
+  assert.ok(Array.isArray(audits), '报工订单追溯必须返回数组')
   const initial = audits.find((item) =>
     Number(item.allocationVersion) === 1
       && item.changeSource === 'INITIAL_BASELINE'
       && sameLongId(item.activeOrderId, config.o1ActiveOrderId)
   )
-  assert.ok(initial, '分配审计必须保留 O1 初始分配基线')
+  assert.ok(initial, '订单追溯必须保留员工选择的 O1 订单基线')
   assert.equal(Number(initial.beforeQuantity), 0)
   assert.equal(Number(initial.afterQuantity), config.submitQuantity)
-  const manualO1 = audits.find((item) =>
-    Number(item.allocationVersion) === 2
-      && item.changeSource === 'MANUAL'
-      && sameLongId(item.activeOrderId, config.o1ActiveOrderId)
-  )
-  const manualO2 = audits.find((item) =>
-    Number(item.allocationVersion) === 2
-      && item.changeSource === 'MANUAL'
-      && sameLongId(item.activeOrderId, config.o2ActiveOrderId)
-  )
-  assert.ok(manualO1 && manualO2, '分配审计必须保留版本 2 的 O1/O2 手工改配记录')
-  assert.equal(Number(manualO1.beforeQuantity), config.submitQuantity)
-  assert.equal(Number(manualO1.afterQuantity), config.o1PlannedQuantity)
-  assert.equal(Number(manualO2.beforeQuantity), 0)
-  assert.equal(Number(manualO2.afterQuantity), config.submitQuantity - config.o1PlannedQuantity)
-  steps.push('只读核验确认版本 1 初始基线与版本 2 手工改配审计完整')
+  assert.equal(audits.some((item) => sameLongId(item.activeOrderId, config.o2ActiveOrderId)), false,
+    '整条报工追溯都不能出现员工未选择的 O2。')
+  steps.push('只读核验确认报工从提交开始始终归属 O1，没有转到其他订单')
   return audits
 }
 
-function assertAdjustedResponse(listData, eventId, config) {
-  assert.ok(Array.isArray(listData?.list), '改配后报工管理列表必须返回分页明细')
-  const event = listData.list.find((item) => sameLongId(item.id, eventId))
-  assert.ok(event, `改配后报工管理列表缺少事件 ${eventId}`)
-  assert.equal(event.reportAllocations.length, 2, '改配后正式列表必须仅包含当前 O1/O2 两条分配')
-  assertSnapshotLine({ lines: event.reportAllocations }, config.o1ActiveOrderId, config.o1PlannedQuantity, 0, false)
-  assertSnapshotLine({ lines: event.reportAllocations }, config.o2ActiveOrderId, config.submitQuantity - config.o1PlannedQuantity, 0, false)
+async function assertSubmittedOrderSnapshot(page, eventId, config, steps) {
+  const token = await getAccessToken(page)
+  const params = new URLSearchParams({ eventId: String(eventId), leaderType: 'PRODUCTION' })
+  const snapshot = await fetchBusinessData(
+    `${config.backendUrl}/admin-api/mes/pro/process-pool/team-leader/submission/allocation/current?${params}`,
+    token,
+    '报工订单只读核验',
+    90000
+  )
+  assert.equal(snapshot.lines.length, 1, '一条报工只能关联一个生产订单。')
+  const line = snapshot.lines[0]
+  assert.ok(sameLongId(line.activeOrderId, config.o1ActiveOrderId), '报工必须继续归属员工选择的 O1。')
+  assert.ok(sameLongId(line.workOrderId, config.o1WorkOrderId), '报工工单必须继续保持员工选择的 O1 工单。')
+  assert.equal(Number(line.allocatedQuantity), config.submitQuantity, '报工数量必须全部留在 O1。')
+  steps.push('只读核验确认整笔报工数量都留在员工选择的 O1')
+  return snapshot
 }
-
-async function assertAdjustedList(page, eventId, config, listData, steps) {
-  assertAdjustedResponse(listData, eventId, config)
-  const button = page.locator(`[data-production-report-allocation-event-id="${eventId}"]`)
-  await button.waitFor({ state: 'visible', timeout: 30000 })
-  const row = button.locator('xpath=ancestor::tr[1]')
-  const allocations = row.locator('[data-team-leader-report-allocations]')
-  await allocations.filter({ hasText: config.o2WorkOrderCode }).waitFor({ state: 'visible', timeout: 30000 })
-  const text = await allocations.innerText()
-  assert.match(text, new RegExp(`${config.o1WorkOrderCode}[^\n]*${config.o1PlannedQuantity}`))
-  assert.match(text, new RegExp(`${config.o2WorkOrderCode}[^\n]*${config.submitQuantity - config.o1PlannedQuantity}`))
-  await row.locator('[data-team-leader-report-overage]').waitFor({ state: 'hidden', timeout: 30000 })
-  assert.equal(await row.locator('[data-team-leader-report-overage]').count(), 0, '改配完成后列表红色待调整标识必须消失')
-  steps.push('组长列表刷新后显示 O1/O2 当前分配，红色待调整标识已消失')
-}
-
 function classifyConsoleErrors(consoleErrors, requestFailures, responseErrors = []) {
   const externalFailureMessages = requestFailures.flatMap((failure) => {
     try {
@@ -1553,29 +1428,21 @@ async function runScenario(config) {
     await reportTab.click()
     await assertActiveOrderQuantityConflict(leaderPage, config, steps)
     await reportTab.click()
-    const opened = await openInitialAllocation(leaderPage, eventId)
-    await assertInitialAllocation(opened.row, opened.snapshot, config, steps)
+    await approveSubmittedOrder(leaderPage, eventId, config, steps)
     ensureArtifactDir()
-    await leaderPage.screenshot({ path: path.join(ARTIFACT_DIR, 'initial-overage-red.png'), fullPage: true })
-    const adjusted = await reallocateToSecondOrder(
-      leaderPage,
-      opened.dialog,
-      eventId,
-      config,
-      steps
-    )
-    await assertAdjustedList(leaderPage, eventId, config, adjusted.listData, steps)
-    await assertActiveOrderQuantityConflictResolved(leaderPage, config, steps)
+    await leaderPage.screenshot({ path: path.join(ARTIFACT_DIR, 'submitted-order-approved.png'), fullPage: true })
+    await assertActiveOrderQuantityConflict(leaderPage, config, steps)
+    const submittedOrderSnapshot = await assertSubmittedOrderSnapshot(leaderPage, eventId, config, steps)
     const audits = await assertAuditTrail(leaderPage, eventId, config, steps)
     assertNoTargetErrors(diagnostics)
-    await leaderPage.screenshot({ path: path.join(ARTIFACT_DIR, 'after-manual-reallocation.png'), fullPage: true })
+    await leaderPage.screenshot({ path: path.join(ARTIFACT_DIR, 'submitted-order-remains-fixed.png'), fullPage: true })
     await leaderContext.close()
     return {
       eventId,
       steps,
       diagnostics,
       writeRequestCount: diagnostics.writeRequests.length,
-      adjustedSnapshot: adjusted.snapshot,
+      submittedOrderSnapshot,
       auditCount: audits.length
     }
   } catch (error) {
@@ -1710,7 +1577,7 @@ async function main() {
   if (!executionError && !cleanupError) {
     writeEvidence({
       status: 'PASS',
-      reason: '真实页面完成一线 O1 超量提交、组长红色识别及改配 O2，外部编排已清理并核验任务数据零残留',
+      reason: '真实页面完成一线选择 O1、生产组长核对并批准；只读追溯确认报工仍归属 O1，外部编排已清理并核验任务数据零残留',
       config,
       runtimeEvidence,
       fixtureVerification,

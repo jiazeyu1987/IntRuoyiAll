@@ -1421,10 +1421,10 @@
                         </div>
                       </div>
                     <div
-                      v-else-if="selectedProcessDetailField.key === 'batchRecordFormNames'"
+                      v-else-if="selectedProcessDetailField.key === 'batchRecordFormNames' || isRouteProcessMaterialDetailField(selectedProcessDetailField.key)"
                       class="route-flow-graph-designer__record-binding-list"
-                      data-batch-record-report-editor="true"
                     >
+                      <div v-if="selectedProcessDetailField.key === 'batchRecordFormNames'" data-batch-record-report-editor="true">
                       <el-select
                         :model-value="selectedLegacyBatchRecords.map((report) => report.batchRecordReportId)"
                         collapse-tags
@@ -1460,6 +1460,7 @@
                       <span class="route-flow-graph-designer__selected-detail-note">
                         保存路线草稿后，仅更新当前工序的正式批记录表单绑定。
                       </span>
+                      </div>
                       <div
                         class="route-flow-graph-designer__frontline-report-material-editor"
                         data-flow-panel="route-process-material-editor"
@@ -1528,16 +1529,14 @@
                           <span class="route-flow-graph-designer__frontline-report-material-selected-label">
                             已选物料
                           </span>
-                          <div class="route-flow-graph-designer__frontline-report-material-selected-tags">
-                            <el-tag
-                              v-for="item in getSelectedRouteProcessMaterialOptions('output')"
-                              :key="`output-${item.id}`"
-                              closable
-                              disable-transitions
-                              @close="removeRouteProcessMaterial('output', item.id)"
-                            >
-                              {{ formatRouteProcessMaterialSelectedLabel(item) }}
-                            </el-tag>
+                          <div class="route-flow-graph-designer__frontline-report-material-output-factors">
+                            <div v-for="item in getSelectedRouteProcessMaterialOptions('output')" :key="`output-${item.id}`" class="route-flow-graph-designer__frontline-report-material-factor-row">
+                              <el-tag closable disable-transitions @close="removeRouteProcessMaterial('output', item.id)">{{ formatRouteProcessMaterialSelectedLabel(item) }}</el-tag>
+                              <div class="route-flow-graph-designer__frontline-report-material-factor-control">
+                                <span class="route-flow-graph-designer__frontline-report-material-factor-label">输出系数</span>
+                                <el-input-number :model-value="selectedProcessAttributes.outputMaterialQuantityFactors?.[String(item.id)]" :min="0.000001" :precision="6" :step="0.1" :disabled="recordBindingEditorDisabled" :aria-label="`${item.name}输出系数`" @change="handleOutputMaterialFactorChange(item.id, $event)" />
+                              </div>
+                            </div>
                           </div>
                         </div>
                         <el-autocomplete
@@ -2538,6 +2537,7 @@ type SelectedProcessAttributes = {
   productionQuantityFactor?: number
   inputMaterialIds?: Array<number | string>
   outputMaterialIds?: Array<number | string>
+  outputMaterialQuantityFactors?: Record<string, number>
   hourlyCapacity?: number
   shiftHours?: number
   infiniteDurationQuantityFactor?: number
@@ -2606,6 +2606,8 @@ const PROCESS_DETAIL_HIDDEN_FIELD_KEYS = new Set<RouteProcessSettingColumnKey>([
 ])
 const PROCESS_DETAIL_EDITABLE_FIELD_KEYS = new Set<ProcessDetailFieldKey>([
   'productionQuantityFactor',
+  'inputMaterialIds',
+  'outputMaterialIds',
   'productionProcessConfig',
   'lossReasons',
   'predecessor',
@@ -4282,7 +4284,24 @@ const handleRouteProcessMaterialIdsChange = (
     selectedProcessAttributes.outputMaterialIds = materialIds
     selectedProcessAttributeDrafts[routeProcessId].outputMaterialIds = materialIds
     draft.outputMaterialIds = materialIds
+    const factors = { ...(draft.outputMaterialQuantityFactors || {}) }
+    Object.keys(factors).forEach((id) => { if (!materialIds.some((value) => String(value) === id)) delete factors[id] })
+    draft.outputMaterialQuantityFactors = factors
+    selectedProcessAttributes.outputMaterialQuantityFactors = factors
+    selectedProcessAttributeDrafts[routeProcessId].outputMaterialQuantityFactors = factors
   }
+  markGraphDraftChanged()
+}
+
+const handleOutputMaterialFactorChange = (materialId: number | string, value: number | undefined) => {
+  if (recordBindingEditorDisabled.value) return
+  if (value === undefined || !Number.isFinite(value) || value <= 0) throw new Error('输出物料系数必须大于 0')
+  const { routeProcessId, draft } = ensureSelectedProcessAttributeDraft()
+  const factors = { ...(draft.outputMaterialQuantityFactors || {}) }
+  factors[String(materialId)] = value
+  draft.outputMaterialQuantityFactors = factors
+  selectedProcessAttributes.outputMaterialQuantityFactors = factors
+  selectedProcessAttributeDrafts[routeProcessId].outputMaterialQuantityFactors = factors
   markGraphDraftChanged()
 }
 
@@ -6226,6 +6245,7 @@ const buildSelectedProcessAttributesDraftSnapshot = (draft: SelectedProcessAttri
   productionQuantityFactor: normalizeProductionQuantityFactor(draft.productionQuantityFactor),
   inputMaterialIds: normalizeRouteProcessMaterialIds(draft.inputMaterialIds),
   outputMaterialIds: normalizeRouteProcessMaterialIds(draft.outputMaterialIds),
+  outputMaterialQuantityFactors: { ...(draft.outputMaterialQuantityFactors || {}) },
   hourlyCapacity: normalizeHourlyCapacity(draft.hourlyCapacity) ?? null,
   shiftHours: numericValue(draft.shiftHours) ?? null,
   infiniteDurationQuantityFactor: numericValue(draft.infiniteDurationQuantityFactor) ?? null,
@@ -6277,6 +6297,7 @@ const serializeSelectedProcessScheduleDraft = (draft: SelectedProcessAttributesD
     legacyBatchRecords: _legacyBatchRecords,
     inputMaterialIds: _inputMaterialIds,
     outputMaterialIds: _outputMaterialIds,
+    outputMaterialQuantityFactors: _outputMaterialQuantityFactors,
     ...scheduleSnapshot
   } = buildSelectedProcessAttributesDraftSnapshot(draft)
   return JSON.stringify(scheduleSnapshot)
@@ -6287,6 +6308,7 @@ const serializeSelectedProcessRecordBindingDraft = (draft: SelectedProcessAttrib
   return JSON.stringify({
     inputMaterialIds: snapshot.inputMaterialIds,
     outputMaterialIds: snapshot.outputMaterialIds,
+    outputMaterialQuantityFactors: snapshot.outputMaterialQuantityFactors,
     legacyBatchRecords: snapshot.legacyBatchRecords,
     recordBindings: snapshot.recordBindings
   })
@@ -6309,6 +6331,9 @@ const hasSelectedProcessScheduleDraftChanged = (draft: SelectedProcessAttributes
   const {
     recordBindings: _recordBindings,
     legacyBatchRecords: _legacyBatchRecords,
+    inputMaterialIds: _inputMaterialIds,
+    outputMaterialIds: _outputMaterialIds,
+    outputMaterialQuantityFactors: _outputMaterialQuantityFactors,
     ...baselineScheduleSnapshot
   } = baselineSnapshot
   return JSON.stringify(baselineScheduleSnapshot) !== serializeSelectedProcessScheduleDraft(draft)
@@ -6324,6 +6349,7 @@ const hasSelectedProcessRecordBindingDraftChanged = (draft: SelectedProcessAttri
   const baselineRecordBindingSnapshot = {
     inputMaterialIds: baselineSnapshot.inputMaterialIds || [],
     outputMaterialIds: baselineSnapshot.outputMaterialIds || [],
+    outputMaterialQuantityFactors: baselineSnapshot.outputMaterialQuantityFactors || {},
     legacyBatchRecords: baselineSnapshot.legacyBatchRecords || [],
     recordBindings: baselineSnapshot.recordBindings || []
   }
@@ -6339,6 +6365,7 @@ const cloneSelectedProcessAttributesDraft = (
   ...draft,
   inputMaterialIds: normalizeRouteProcessMaterialIds(draft.inputMaterialIds),
   outputMaterialIds: normalizeRouteProcessMaterialIds(draft.outputMaterialIds),
+  outputMaterialQuantityFactors: { ...(draft.outputMaterialQuantityFactors || {}) },
   recordBindings: cloneRecordBindings(draft.recordBindings),
   legacyBatchRecords: cloneLegacyBatchRecords(draft.legacyBatchRecords)
 })
@@ -6354,6 +6381,7 @@ const applySelectedProcessAttributesDraft = (draft: SelectedProcessAttributesDra
   )
   selectedProcessAttributes.inputMaterialIds = normalizeRouteProcessMaterialIds(draft.inputMaterialIds)
   selectedProcessAttributes.outputMaterialIds = normalizeRouteProcessMaterialIds(draft.outputMaterialIds)
+  selectedProcessAttributes.outputMaterialQuantityFactors = { ...(draft.outputMaterialQuantityFactors || {}) }
   selectedProcessAttributes.hourlyCapacity = normalizeHourlyCapacity(draft.hourlyCapacity)
   selectedProcessAttributes.shiftHours = numericValue(draft.shiftHours)
   selectedProcessAttributes.infiniteDurationQuantityFactor = numericValue(
@@ -6385,6 +6413,7 @@ const buildSelectedProcessAttributesDraft = (
   productionQuantityFactor: normalizeProductionQuantityFactor(scheduleRow?.productionQuantityFactor),
   inputMaterialIds: normalizeRouteProcessMaterialIds(batchRow?.inputMaterialIds),
   outputMaterialIds: normalizeRouteProcessMaterialIds(batchRow?.outputMaterialIds),
+  outputMaterialQuantityFactors: { ...(batchRow?.outputMaterialQuantityFactors || {}) },
   hourlyCapacity: normalizeHourlyCapacity(routeScheduleConfig?.hourlyCapacity),
   shiftHours: numericValue(routeScheduleConfig?.shiftHours ?? routeProcess?.shiftHours),
   infiniteDurationQuantityFactor: numericValue(routeScheduleConfig?.infiniteDurationQuantityFactor),
@@ -6612,6 +6641,13 @@ const buildSelectedProcessRecordBindingConfigSaveRow = (
     enabled: true,
     inputMaterialIds: normalizeRouteProcessMaterialIds(draft.inputMaterialIds),
     outputMaterialIds: normalizeRouteProcessMaterialIds(draft.outputMaterialIds),
+    outputMaterialQuantityFactors: normalizeRouteProcessMaterialIds(draft.outputMaterialIds).length
+      ? Object.fromEntries(normalizeRouteProcessMaterialIds(draft.outputMaterialIds).map((id) => {
+          const factor = draft.outputMaterialQuantityFactors?.[String(id)]
+          if (!positiveNumber(factor)) throw new Error(`输出物料 ${id} 的数量系数必须大于 0`)
+          return [String(id), factor]
+        }))
+      : {},
     batchRecordReports: buildLegacyBatchRecordSaveRows(draft.legacyBatchRecords),
     formBindings: buildFormBindingSaveRows(draft.recordBindings),
     remark: draft.remark || null
@@ -7173,6 +7209,7 @@ const saveSelectedProcessAttributeDrafts = async () => {
           enabled: true,
           inputMaterialIds: processConfig.inputMaterialIds,
           outputMaterialIds: processConfig.outputMaterialIds,
+          outputMaterialQuantityFactors: processConfig.outputMaterialQuantityFactors,
           batchRecordReports: processConfig.batchRecordReports,
           formBindings: processConfig.formBindings,
           remark: processConfig.remark
@@ -11586,6 +11623,55 @@ defineExpose({
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.route-flow-graph-designer__frontline-report-material-output-factors {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.route-flow-graph-designer__frontline-report-material-factor-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.route-flow-graph-designer__frontline-report-material-factor-row :deep(.el-tag) {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.route-flow-graph-designer__frontline-report-material-factor-row :deep(.el-tag__content) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.route-flow-graph-designer__frontline-report-material-factor-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.route-flow-graph-designer__frontline-report-material-factor-label {
+  color: #263247;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.route-flow-graph-designer__frontline-report-material-factor-row :deep(.el-input-number) {
+  width: 112px;
+  flex: 0 0 112px;
 }
 
 .route-flow-graph-designer__frontline-report-material-option {

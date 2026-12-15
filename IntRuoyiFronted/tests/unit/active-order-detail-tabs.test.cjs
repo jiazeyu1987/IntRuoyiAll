@@ -14,7 +14,7 @@ test('detail tabs follow the requested business order and optional tabs depend o
   const blocks = template.slice(start, end).split(/(?=^        <el-tab-pane\b)/m).filter(Boolean)
   const openings = blocks.map(block => block.slice(0, block.indexOf('>\n') + 1))
   assert.deepEqual(openings.map(opening => /\slabel="([^"]+)"/.exec(opening)?.[1] || '文件分类'), [
-    '总表', '生产表单', '过程检表单', '领料单', '补料单', '生产用料清单', '生产工单',
+    '总表', '生产表单', '过程检表单', '领料单', '补料单', '生产用料清单', '生产订单',
     '文件分类', '偏差', '返工', '生产过程损耗报告单', '补正历史', '操作记录'
   ])
   for (const [label, condition] of [

@@ -145,6 +145,7 @@ CREATE TABLE IF NOT EXISTS `erp_product` (
   `purchase_price` decimal(24,6) DEFAULT NULL,
   `sale_price` decimal(24,6) DEFAULT NULL,
   `min_price` decimal(24,6) DEFAULT NULL,
+  `source_create_time` datetime DEFAULT NULL COMMENT 'ERP 来源创建时间',
   `creator` varchar(64) DEFAULT '',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updater` varchar(64) DEFAULT '',

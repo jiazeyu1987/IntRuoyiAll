@@ -4332,7 +4332,7 @@ async function searchPqcLeaderSubmissionsOnPage(page, filters) {
   await multiFilter.waitFor({ state: 'visible', timeout: 30000 })
   await resetPqcLeaderSubmissionFilters(multiFilter)
   await setPqcLeaderSubmissionFilter(page, multiFilter, 'submitDate', '提交日期', filters.submitDate)
-  await setPqcLeaderSubmissionFilter(page, multiFilter, 'workOrderCode', '生产工单', filters.workOrderCode)
+  await setPqcLeaderSubmissionFilter(page, multiFilter, 'workOrderCode', '生产订单', filters.workOrderCode)
   await setPqcLeaderSubmissionFilter(page, multiFilter, 'employeeUserId', 'PQC检验员', filters.employeeUserId)
   await setPqcLeaderSubmissionFilter(page, multiFilter, 'processId', '工序', filters.processId)
   await setPqcLeaderSubmissionFilter(page, multiFilter, 'productKeyword', '产品', filters.productKeyword)

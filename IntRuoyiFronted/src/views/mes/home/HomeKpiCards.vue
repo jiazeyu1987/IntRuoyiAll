@@ -1,7 +1,7 @@
 <!--
   HomeKpiCards - 首页核心 KPI 汇总卡片
   以 4 列卡片形式展示关键生产指标：
-  1. 生产工单 —— 进行中数量 / 待排产 / 已完成
+  1. 生产订单 —— 进行中数量 / 待排产 / 已完成
   2. 今日产量 —— 今日产出件数，对比昨日
   3. 质量合格率 —— 合格品 / 不良品计算百分比
   4. 设备状态 —— 运行中 / 停机 / 维护中
@@ -22,7 +22,7 @@
             <Icon icon="ep:document" :size="28" />
           </div>
           <div>
-            <div class="text-14px color-[var(--el-text-color-secondary)] mb-4px">生产工单</div>
+            <div class="text-14px color-[var(--el-text-color-secondary)] mb-4px">生产订单</div>
             <div class="flex items-baseline gap-4px">
               <CountTo
                 :end-val="summary.workOrderActiveCount"

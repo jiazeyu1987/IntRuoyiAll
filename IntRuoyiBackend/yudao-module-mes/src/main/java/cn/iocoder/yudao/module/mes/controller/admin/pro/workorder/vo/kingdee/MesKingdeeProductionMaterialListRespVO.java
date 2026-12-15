@@ -85,6 +85,9 @@ public class MesKingdeeProductionMaterialListRespVO {
     @Schema(description = "ERP 来源修改时间")
     private LocalDateTime sourceModifyTime;
 
+    @Schema(description = "ERP 来源创建时间")
+    private LocalDateTime sourceCreateTime;
+
     @Schema(description = "最后同步时间")
     private LocalDateTime lastSyncTime;
 

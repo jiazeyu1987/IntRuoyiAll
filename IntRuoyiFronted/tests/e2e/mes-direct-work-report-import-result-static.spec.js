@@ -47,7 +47,7 @@ assert(
     && importFormSource.includes('direct-import-result__work-orders')
     && importFormSource.includes('direct-import-result__detail-panel')
     && importFormSource.includes('本次导入未更新排产进度'),
-  '直接报工进度导入结果弹框必须保留按生产工单分组的双栏明细，并在工单卡片保留未更新计数和原因定位。'
+  '直接报工进度导入结果弹框必须保留按生产订单分组的双栏明细，并在工单卡片保留未更新计数和原因定位。'
 )
 
 assert(
@@ -84,7 +84,7 @@ assert(
     && importFormSource.includes('group.warnings.push(warning)')
     && importFormSource.includes('group.totalFeedbackQuantity += sumNumeric(warning.feedbackQuantity)')
     && importFormSource.includes('group.processCount = group.details.length + group.warnings.length'),
-  '直接报工结果左侧生产工单卡片必须只覆盖 Excel 与有效排产工单/工序交集；非交集 warning 不能作为受影响订单展示。'
+  '直接报工结果左侧生产订单卡片必须只覆盖 Excel 与有效排产工单/工序交集；非交集 warning 不能作为受影响订单展示。'
 )
 
 assert(
@@ -114,9 +114,9 @@ assert(
     && realFlowSource.includes('visibleSkipWarnings')
     && realFlowSource.includes("resultDialog.locator('.direct-import-result__work-order-card').allTextContents()")
     && realFlowSource.includes('visibleWorkOrderCodes')
-    && realFlowSource.includes('左侧生产工单卡片数量必须等于可展示交集生产工单集合')
-    && realFlowSource.includes('左侧生产工单列表必须包含可展示交集生产工单'),
-  '直接报工真实 E2E 必须断言左侧生产工单卡片覆盖创建明细和可展示未创建提示的交集工单，防止非交集 warning 被展示。'
+    && realFlowSource.includes('左侧生产订单卡片数量必须等于可展示交集生产订单集合')
+    && realFlowSource.includes('左侧生产订单列表必须包含可展示交集生产订单'),
+  '直接报工真实 E2E 必须断言左侧生产订单卡片覆盖创建明细和可展示未创建提示的交集工单，防止非交集 warning 被展示。'
 )
 
 assert(
@@ -147,7 +147,7 @@ assert(
 assert(
   importFormSource.includes('.direct-import-result__body {\n  display: grid;\n  grid-template-columns: 230px minmax(0, 1fr);\n  gap: 12px;\n  height: 460px;')
     && importFormSource.includes('.direct-import-result__work-orders {\n  height: 100%;\n  min-height: 0;'),
-  '左侧生产工单列表必须占满结果 body 高度，不能在列表下方留下独立空白区域。'
+  '左侧生产订单列表必须占满结果 body 高度，不能在列表下方留下独立空白区域。'
 )
 
 assert(

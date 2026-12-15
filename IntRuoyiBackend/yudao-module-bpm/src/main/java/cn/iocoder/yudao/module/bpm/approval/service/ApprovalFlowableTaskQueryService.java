@@ -50,11 +50,11 @@ public class ApprovalFlowableTaskQueryService {
             Map<String, cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.Field> fields,NativeApprovalListFilterSql.Projection nativeProjection) {
         Map<String,Object> p=parameters(context,projection,false); verify(p);
         applyFilters(p, context, fields, nativeProjection, "t.PROC_INST_ID_", !Boolean.TRUE.equals(p.get("done")));
-        long count=mapper.count(p);
+        long count=ApprovalQueryDiagnostics.measure("count", String.valueOf(context.getModuleCode()), context, () -> mapper.count(p));
         if (ApprovalQueryWindow.from(context).limit() == 0 || count == 0) {
             return new PageResult<>(List.of(), count);
         }
-        List<String> ids=mapper.window(p);
+        List<String> ids=ApprovalQueryDiagnostics.measure("window", String.valueOf(context.getModuleCode()), context, () -> mapper.window(p));
         if(ids.isEmpty()) return new PageResult<>(List.of(),count);
         var rows=tasks.createTaskQuery().taskIds(new HashSet<>(ids)).taskTenantId((String)p.get("tenantText"))
                 .active().includeProcessVariables().includeTaskLocalVariables().list();
@@ -76,11 +76,11 @@ public class ApprovalFlowableTaskQueryService {
             Map<String, cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.Field> fields,NativeApprovalListFilterSql.Projection nativeProjection) {
         Map<String,Object> p=parameters(context,projection,true); verify(p);
         applyFilters(p, context, fields, nativeProjection, "t.PROC_INST_ID_", !Boolean.TRUE.equals(p.get("done")));
-        long count=mapper.count(p);
+        long count=ApprovalQueryDiagnostics.measure("count", String.valueOf(context.getModuleCode()), context, () -> mapper.count(p));
         if (ApprovalQueryWindow.from(context).limit() == 0 || count == 0) {
             return new PageResult<>(List.of(), count);
         }
-        List<String> ids=mapper.window(p);
+        List<String> ids=ApprovalQueryDiagnostics.measure("window", String.valueOf(context.getModuleCode()), context, () -> mapper.window(p));
         if(ids.isEmpty()) return new PageResult<>(List.of(),count);
         var rows=history.createHistoricTaskInstanceQuery().taskIds(new HashSet<>(ids))
                 .taskTenantId((String)p.get("tenantText")).finished().includeTaskLocalVariables().list();
@@ -136,11 +136,11 @@ public class ApprovalFlowableTaskQueryService {
         var p=parameters(context,"BPM",true);
         var nativeProjection=NativeApprovalListFilterSql.initiatedFields(context,summaryEnrichers);
         applyFilters(p, context, nativeProjection.fields(), nativeProjection, "p.PROC_INST_ID_", false);
-        long count=mapper.countInitiated(p);
+        long count=ApprovalQueryDiagnostics.measure("countInitiated", String.valueOf(context.getModuleCode()), context, () -> mapper.countInitiated(p));
         if (ApprovalQueryWindow.from(context).limit() == 0 || count == 0) {
             return new PageResult<>(List.of(), count);
         }
-        var ids=mapper.windowInitiated(p);
+        var ids=ApprovalQueryDiagnostics.measure("windowInitiated", String.valueOf(context.getModuleCode()), context, () -> mapper.windowInitiated(p));
         var rows=ids.stream().map(id->Objects.requireNonNull(history.createHistoricProcessInstanceQuery()
                 .processInstanceId(id).processInstanceTenantId((String)p.get("tenantText")).includeProcessVariables().singleResult(),
                 "APPROVAL_PROCESS_WINDOW_CHANGED")).toList();
@@ -154,7 +154,7 @@ public class ApprovalFlowableTaskQueryService {
         var nativeProjection=NativeApprovalListFilterSql.copiedFields(context,summaryEnrichers);
         if (context.getListFilters()!=null && !context.getListFilters().isBlank()) p.put("nativeExtraSql",nativeProjection.joins());
         p.put("ew",listFilters(context,nativeProjection.fields()));
-        return new PageResult<>(mapper.windowCopied(p),mapper.countCopied(p));
+        return new PageResult<>(ApprovalQueryDiagnostics.measure("windowCopied", String.valueOf(context.getModuleCode()), context, () -> mapper.windowCopied(p)),ApprovalQueryDiagnostics.measure("countCopied", String.valueOf(context.getModuleCode()), context, () -> mapper.countCopied(p)));
     }
 
     private Map<String,Object> parameters(ApprovalTaskQueryContext context,String projection,boolean done) {

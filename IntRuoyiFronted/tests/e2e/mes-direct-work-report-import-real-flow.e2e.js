@@ -248,7 +248,7 @@ async function importDirectWorkReport(page) {
     assert.equal(
       cardTexts.length,
       visibleWorkOrderCodes.length,
-      `左侧生产工单卡片数量必须等于可展示交集生产工单集合: ${JSON.stringify({
+      `左侧生产订单卡片数量必须等于可展示交集生产订单集合: ${JSON.stringify({
         updatedWorkOrderCodes,
         skippedWorkOrderCodes,
         visibleWorkOrderCodes,
@@ -261,14 +261,14 @@ async function importDirectWorkReport(page) {
     for (const workOrderCode of visibleWorkOrderCodes) {
       assert.ok(
         cardTexts.some((text) => text.includes(workOrderCode)),
-        `左侧生产工单列表必须包含可展示交集生产工单 ${workOrderCode}: ${JSON.stringify(cardTexts)}`
+        `左侧生产订单列表必须包含可展示交集生产订单 ${workOrderCode}: ${JSON.stringify(cardTexts)}`
       )
     }
   } else {
     assert.equal(
       cardTexts.length,
       0,
-      `没有可定位生产工单时，左侧生产工单列表必须为空: ${JSON.stringify({
+      `没有可定位生产订单时，左侧生产订单列表必须为空: ${JSON.stringify({
         cardTexts
       })}`
     )

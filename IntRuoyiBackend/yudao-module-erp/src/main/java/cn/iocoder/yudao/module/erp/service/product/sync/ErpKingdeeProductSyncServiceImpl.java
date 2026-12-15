@@ -184,6 +184,7 @@ public class ErpKingdeeProductSyncServiceImpl implements ErpKingdeeProductSyncSe
         product.setUnitId(unitId);
         product.setStatus(status);
         product.setStandard(StrUtil.emptyToNull(material.getSpecification()));
+        product.setSourceCreateTime(material.getSourceCreateTime());
         return product;
     }
 
@@ -197,7 +198,8 @@ public class ErpKingdeeProductSyncServiceImpl implements ErpKingdeeProductSyncSe
                 && Objects.equals(existingProduct.getCategoryId(), categoryId)
                 && Objects.equals(existingProduct.getUnitId(), unitId)
                 && Objects.equals(existingProduct.getStatus(), status)
-                && Objects.equals(existingProduct.getStandard(), specification)) {
+                && Objects.equals(existingProduct.getStandard(), specification)
+                && Objects.equals(existingProduct.getSourceCreateTime(), material.getSourceCreateTime())) {
             return null;
         }
         ErpProductDO update = new ErpProductDO();
@@ -207,6 +209,7 @@ public class ErpKingdeeProductSyncServiceImpl implements ErpKingdeeProductSyncSe
         update.setUnitId(unitId);
         update.setStatus(status);
         update.setStandard(specification);
+        update.setSourceCreateTime(material.getSourceCreateTime());
         return update;
     }
 

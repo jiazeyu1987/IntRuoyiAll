@@ -23,7 +23,7 @@ public class MesTeamLeaderActiveOrderDetail {
     private String productCode;
     private String productName;
     private String productSpecification;
-    private LocalDateTime workOrderCreateTime;
+    private LocalDateTime erpCreateTime;
     private String routeName;
     private List<InputMaterialDetail> inputMaterialUsages = List.of();
     private List<ProcessDetail> processes = List.of();
@@ -275,6 +275,7 @@ public class MesTeamLeaderActiveOrderDetail {
         private Long actorUserId;
         private String actorName;
         private Long signatureId;
+        private LocalDateTime signedAt;
         private String nonconformanceReason;
         private String reviewMaterialUrl;
         private Long reviewMaterialFileId;

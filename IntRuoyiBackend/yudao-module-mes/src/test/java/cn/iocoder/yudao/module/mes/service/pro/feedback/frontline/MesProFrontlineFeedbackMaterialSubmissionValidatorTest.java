@@ -35,7 +35,7 @@ class MesProFrontlineFeedbackMaterialSubmissionValidatorTest {
     }
 
     @Test
-    void validate_returnsDirectMinimumProgressAndPreservesEveryMaterialQuantity() {
+    void validate_preservesIndependentProductionAndEveryMaterialQuantity() {
         List<MesFrontlineProcessMaterial> frozenMaterials = frozenMaterials();
         List<MesFrontlineDefectReasonOption> reasons = List.of(
                 new MesFrontlineDefectReasonOption(8301L, "LOSS", "LOSS-001", "正常损耗"));
@@ -49,7 +49,7 @@ class MesProFrontlineFeedbackMaterialSubmissionValidatorTest {
         MesProFrontlineFeedbackMaterialSubmission result = validator.validate(
                 frozenMaterials, reasons, List.of(spring, material(502L, "3", "0")));
 
-        assertEquals(new BigDecimal("3"), result.progressQuantity());
+        assertEquals(new BigDecimal("3"), result.productionQuantity());
         assertEquals(BigDecimal.ONE, result.totalLossQuantity());
         assertEquals(List.of(501L, 502L), result.materials().stream()
                 .map(MesProFrontlineFeedbackMaterialSubmission.Material::materialId).toList());
@@ -60,29 +60,29 @@ class MesProFrontlineFeedbackMaterialSubmissionValidatorTest {
     }
 
     @Test
-    void validate_acceptsNonEmptyFrozenOutputMaterialSubset() {
-        MesProFrontlineFeedbackMaterialSubmission result = validator.validate(
-                frozenMaterials(), List.of(), List.of(material(501L, "5", "0")));
+    void validate_rejectsMissingFrozenOutputMaterial() {
+        ServiceException error = assertThrows(ServiceException.class, () -> validator.validate(
+                frozenMaterials(), List.of(), List.of(material(501L, "5", "0"))));
 
-        assertEquals(List.of(501L), result.materials().stream()
-                .map(MesProFrontlineFeedbackMaterialSubmission.Material::materialId).toList());
-        assertEquals(new BigDecimal("5"), result.progressQuantity());
+        assertTrue(error.getMessage().contains("必须填写全部冻结输出物料"));
     }
 
     @Test
     void validate_rejectsUnknownFrozenMaterial() {
         ServiceException error = assertThrows(ServiceException.class, () -> validator.validate(
-                frozenMaterials(), List.of(), List.of(material(9999L, "5", "0"))));
+                frozenMaterials(), List.of(), List.of(material(9999L, "5", "0"), material(502L, "0", "0"))));
 
-        assertTrue(error.getMessage().contains("提交物料必须是冻结工序物料的非空子集"));
+        assertTrue(error.getMessage().contains("必须填写全部冻结输出物料"));
     }
 
     @Test
-    void validate_rejectsExplicitZeroOutputMaterial() {
-        ServiceException error = assertThrows(ServiceException.class, () -> validator.validate(
-                frozenMaterials(), List.of(), List.of(material(502L, "0", "0"))));
+    void validate_allowsExplicitZeroAndComputesZeroProgress() {
+        MesProFrontlineFeedbackMaterialSubmission result = validator.validate(
+                frozenMaterials(), List.of(), List.of(material(501L, "0", "0"), material(502L, "0", "0")));
 
-        assertTrue(error.getMessage().contains("完成数量必须大于 0"));
+        assertEquals(BigDecimal.ZERO, result.productionQuantity());
+        assertEquals(List.of(BigDecimal.ZERO, BigDecimal.ZERO), result.materials().stream()
+                .map(MesProFrontlineFeedbackMaterialSubmission.Material::outputQuantity).toList());
     }
 
     @Test
@@ -109,8 +109,9 @@ class MesProFrontlineFeedbackMaterialSubmissionValidatorTest {
         when(lossReasonValidator.requireSnapshotLossReasons(any(), any(), eq(new BigDecimal("12"))))
                 .thenReturn(List.of(new MesFrontlineLossReasonSnapshot(8301L, "LOSS-001", "正常损耗")));
         var requested = material(501L, "10", "12").setLossDetails(List.of(detail));
-        var result = validator.validate(frozenMaterials(), List.of(), List.of(requested));
-        assertEquals(new BigDecimal("10"), result.progressQuantity());
+        var result = validator.validate(frozenMaterials(), List.of(),
+                List.of(requested, material(502L, "0", "0")));
+        assertEquals(new BigDecimal("5"), result.productionQuantity());
         assertEquals(new BigDecimal("12"), result.totalLossQuantity());
         var payload = new MesProFrontlineFeedbackPayloadReqVO().setOutputQuantity(new BigDecimal("10"))
                 .setLossQuantity(new BigDecimal("12")).setLossDetails(List.of(detail));
@@ -123,12 +124,12 @@ class MesProFrontlineFeedbackMaterialSubmissionValidatorTest {
                 .setLossQuantity(BigDecimal.ONE.negate()).setLossDetails(List.of());
         assertThrows(ServiceException.class, () -> validator.validateProcessPayload(negative, List.of()));
         assertThrows(ServiceException.class, () -> validator.validate(frozenMaterials(), List.of(),
-                List.of(material(501L, "10", "-1"))));
+                List.of(material(501L, "10", "-1"), material(502L, "0", "0"))));
         var mismatch = new MesProFrontlineFeedbackPayloadReqVO().setOutputQuantity(BigDecimal.TEN)
                 .setLossQuantity(new BigDecimal("12")).setLossDetails(List.of());
         assertThrows(ServiceException.class, () -> validator.validateProcessPayload(mismatch, List.of()));
         assertThrows(ServiceException.class, () -> validator.validate(frozenMaterials(), List.of(),
-                List.of(material(501L, "10", "12"))));
+                List.of(material(501L, "10", "12"), material(502L, "0", "0"))));
     }
 
     @Test
@@ -168,8 +169,14 @@ class MesProFrontlineFeedbackMaterialSubmissionValidatorTest {
 
     private static List<MesFrontlineProcessMaterial> frozenMaterials() {
         return List.of(
-                new MesFrontlineProcessMaterial(501L, "A001", "弹簧", null, BigDecimal.ONE),
-                new MesFrontlineProcessMaterial(502L, "A002", "杠杆", null, BigDecimal.ONE));
+                outputMaterial(501L, "A001", "弹簧", new BigDecimal("2")),
+                outputMaterial(502L, "A002", "杠杆", BigDecimal.ONE));
+    }
+
+    private static MesFrontlineProcessMaterial outputMaterial(Long id, String code, String name, BigDecimal factor) {
+        return new MesFrontlineProcessMaterial(id, code, name, null, MesFrontlineProcessMaterial.ROLE_OUTPUT,
+                BigDecimal.ONE, List.of(), null, null, null, List.of(), List.of(), List.of(), null,
+                factor, BigDecimal.valueOf(1000).multiply(factor));
     }
 
     private static MesProFrontlineFeedbackMaterialReqVO material(

@@ -194,7 +194,7 @@ async function verifyTeamLeaderPage(page) {
   })
   const workbench = page.locator('[data-team-leader-report-workbench]').first()
   await workbench.waitFor({ state: 'visible', timeout: 90000 })
-  await workbench.getByText('生产工单', { exact: true }).first().waitFor({
+  await workbench.getByText('生产订单', { exact: true }).first().waitFor({
     state: 'visible',
     timeout: 30000
   })

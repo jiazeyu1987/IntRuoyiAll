@@ -749,7 +749,7 @@ export interface TeamLeaderActiveOrderDetailRespVO {
   drawingNumber?: string
   productCode?: string
   productName?: string
-  workOrderCreateTime?: string | number
+  erpCreateTime?: string | number
   routeName: string
   inputMaterialUsages?: TeamLeaderActiveOrderInputMaterialDetailRespVO[]
   processes: TeamLeaderActiveOrderProcessDetailRespVO[]
@@ -787,6 +787,7 @@ export interface TeamLeaderActiveOrderOperationFactRespVO {
   actorUserId: number
   actorName: string
   signatureId?: number
+  signedAt?: string | number
   nonconformanceReason?: string
   reviewMaterialUrl?: string
   reviewMaterialFileId?: number
@@ -1028,12 +1029,7 @@ export interface TeamLeaderReportAllocationLine {
   editable?: boolean
 }
 
-export interface TeamLeaderReportAllocationPreviewReqVO {
-  eventId: number
-  leaderType: TeamLeaderType
-}
-
-export interface TeamLeaderReportAllocationPreviewRespVO {
+export interface TeamLeaderReportAllocationSnapshotRespVO {
   eventId?: number
   version?: number
   poolQuantity: number | string
@@ -1043,8 +1039,6 @@ export interface TeamLeaderReportAllocationPreviewRespVO {
   unallocatedQuantity: number | string
   lines: TeamLeaderReportAllocationLine[]
 }
-
-export type TeamLeaderReportAllocationSnapshotRespVO = TeamLeaderReportAllocationPreviewRespVO
 
 export interface TeamLeaderReportAllocationAuditRespVO {
   id: number
@@ -1061,20 +1055,25 @@ export interface TeamLeaderReportAllocationAuditRespVO {
   actorUserId: number
   adjustmentReason: string
   allocationMode: 'FIFO' | 'MANUAL' | 'SYSTEM'
-  changeSource: 'INITIAL_BASELINE' | 'FIFO' | 'MANUAL' | 'ORDER_CHANGE'
+  changeSource:
+    | 'INITIAL_BASELINE'
+    | 'FIFO'
+    | 'MANUAL'
+    | 'ORDER_CHANGE'
+    | 'SUBMISSION_REJECTED'
+    | 'QUANTITY_CORRECTION'
+    | 'REPORT_CORRECTION'
   occurredAt: string
 }
 
-export interface TeamLeaderReportAllocationConfirmReqVO {
+export interface TeamLeaderProductionReportApproveReqVO {
   expectedReview: import('@/api/mes/pro/processpool').SubmissionReviewExpectedContext
   eventId: number
   leaderType: TeamLeaderType
-  allocationMode: 'FIFO' | 'MANUAL'
-  expectedVersion?: number
+  expectedVersion: number
   idempotencyKey?: string
   reviewRemark?: string
   signaturePassword: string
-  allocations: TeamLeaderReportAllocationLine[]
 }
 
 const requireReviewSignaturePayload = (
@@ -1647,21 +1646,12 @@ export const saveTeamProcessDefectReason = async (data: TeamProcessDefectReasonS
   })
 }
 
-export const previewTeamLeaderReportFifoAllocation = async (
-  data: TeamLeaderReportAllocationPreviewReqVO
-) => {
-  return await request.post<TeamLeaderReportAllocationPreviewRespVO>({
-    url: '/mes/pro/process-pool/team-leader/submission/allocation/preview-fifo',
-    data
-  })
-}
-
-export const confirmTeamLeaderReportAllocation = async (
-  data: TeamLeaderReportAllocationConfirmReqVO
+export const approveTeamLeaderProductionReport = async (
+  data: TeamLeaderProductionReportApproveReqVO
 ) => {
   requireReviewSignaturePayload(data)
-  return await request.post<TeamLeaderReportAllocationSnapshotRespVO>({
-    url: '/mes/pro/process-pool/team-leader/submission/allocation/confirm',
+  return await request.post<boolean>({
+    url: '/mes/pro/process-pool/team-leader/submission/approve',
     data
   })
 }

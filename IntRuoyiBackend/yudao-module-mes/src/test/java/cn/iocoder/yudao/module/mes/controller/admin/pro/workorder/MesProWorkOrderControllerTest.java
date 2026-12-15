@@ -21,8 +21,10 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkO
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderTemporaryFreezeReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.workorder.vo.MesProWorkOrderUpdateTemporaryFrozenReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionOrderSyncRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionOrderSyncRecordMapper;
 import cn.iocoder.yudao.module.mes.service.md.client.MesMdClientService;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureService;
@@ -49,6 +51,7 @@ import java.util.Collections;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_WORK_ORDER_MANUAL_OPERATION_FORBIDDEN;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -63,6 +66,7 @@ class MesProWorkOrderControllerTest {
     @Mock private MesMdVendorService vendorService;
     @Mock private MesMdUnitMeasureService unitMeasureService;
     @Mock private MesKingdeeProductionMaterialListMapper productionMaterialListMapper;
+    @Mock private MesKingdeeProductionOrderSyncRecordMapper productionOrderSyncRecordMapper;
     @InjectMocks private MesProWorkOrderController controller;
 
     @Test void manualWriteEndpoints_rejectAndDoNotCallService() {
@@ -172,6 +176,46 @@ class MesProWorkOrderControllerTest {
         assertEquals("1", row.getScheduleStatus());
         assertEquals(LocalDateTime.of(2026, 3, 25, 0, 0), row.getPlannedStartTime());
         assertEquals(LocalDateTime.of(2026, 3, 26, 0, 0), row.getPlannedEndTime());
+    }
+
+    @Test void getWorkOrderPage_usesErpCreateTimeOnlyForErpLinkedOrders() {
+        LocalDateTime mesCreateTime = LocalDateTime.of(2026, 3, 25, 9, 0);
+        LocalDateTime erpCreateTime = LocalDateTime.of(2025, 8, 16, 10, 30);
+        MesProWorkOrderDO erpWorkOrder = MesProWorkOrderDO.builder().id(1001L).build();
+        erpWorkOrder.setCreateTime(mesCreateTime);
+        MesProWorkOrderDO mesWorkOrder = MesProWorkOrderDO.builder().id(1002L).build();
+        mesWorkOrder.setCreateTime(mesCreateTime);
+        when(workOrderService.getWorkOrderPage(any(MesProWorkOrderPageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(erpWorkOrder, mesWorkOrder), 2L));
+        when(productionOrderSyncRecordMapper.selectByWorkOrderIds(anyCollection()))
+                .thenReturn(List.of(MesKingdeeProductionOrderSyncRecordDO.builder()
+                        .workOrderId(1001L)
+                        .sourceCreateTime(erpCreateTime)
+                        .build()));
+
+        CommonResult<PageResult<MesProWorkOrderRespVO>> response =
+                controller.getWorkOrderPage(new MesProWorkOrderPageReqVO());
+
+        assertEquals(erpCreateTime, response.getData().getList().get(0).getCreateTime());
+        assertEquals(mesCreateTime, response.getData().getList().get(1).getCreateTime());
+    }
+
+    @Test void getWorkOrderPage_doesNotUseMesCreateTimeWhenErpTimestampIsMissing() {
+        LocalDateTime mesCreateTime = LocalDateTime.of(2026, 3, 25, 9, 0);
+        MesProWorkOrderDO workOrder = MesProWorkOrderDO.builder().id(1001L).build();
+        workOrder.setCreateTime(mesCreateTime);
+        when(workOrderService.getWorkOrderPage(any(MesProWorkOrderPageReqVO.class)))
+                .thenReturn(new PageResult<>(List.of(workOrder), 1L));
+        when(productionOrderSyncRecordMapper.selectByWorkOrderIds(anyCollection()))
+                .thenReturn(List.of(MesKingdeeProductionOrderSyncRecordDO.builder()
+                        .workOrderId(1001L)
+                        .sourceCreateTime(null)
+                        .build()));
+
+        CommonResult<PageResult<MesProWorkOrderRespVO>> response =
+                controller.getWorkOrderPage(new MesProWorkOrderPageReqVO());
+
+        assertNull(response.getData().getList().get(0).getCreateTime());
     }
 
     private void assertManualWriteForbidden(Runnable runnable) {

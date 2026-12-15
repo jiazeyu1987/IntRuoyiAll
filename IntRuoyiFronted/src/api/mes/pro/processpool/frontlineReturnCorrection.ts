@@ -11,6 +11,11 @@ export interface OwnReturnRow {
   returnTaskId: string
   eventId: number
   activeOrderId: number
+  workOrderId: number
+  routeId: number
+  routeProcessId: number
+  processId: number
+  actualEmployeeId: number
   rejectedReviewId: number
   expectedRevisionId: number
   workOrderCode: string

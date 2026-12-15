@@ -116,7 +116,7 @@
                 <div class="edhr-ncr__muted">{{ resolveSourceTypeLabel(row.sourceType) }}</div>
               </template>
             </el-table-column>
-            <el-table-column v-if="isColumnVisible('workOrderCode')" label="生产工单" prop="workOrderCode" :width="getColumnWidth('workOrderCode')" :min-width="210">
+            <el-table-column v-if="isColumnVisible('workOrderCode')" label="生产订单" prop="workOrderCode" :width="getColumnWidth('workOrderCode')" :min-width="210">
               <template #default="{ row }">
                 <div><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></div>
                 <div class="edhr-ncr__muted"><ProductionBatchCodeLink :code="row.batchCode" /></div>
@@ -190,7 +190,7 @@
         </el-form-item>
         <section v-if="selectedActiveOrder" class="edhr-ncr-create-dialog__order" aria-label="订单信息">
           <dl>
-            <div><dt>生产工单</dt><dd><WorkOrderCodeLink :code="selectedActiveOrder.workOrderCode" :work-order-id="selectedActiveOrder.workOrderId" /></dd></div>
+            <div><dt>生产订单</dt><dd><WorkOrderCodeLink :code="selectedActiveOrder.workOrderCode" :work-order-id="selectedActiveOrder.workOrderId" /></dd></div>
             <div><dt>批号</dt><dd><ProductionBatchCodeLink :code="selectedActiveOrder.batchCode" /></dd></div>
           </dl>
         </section>
@@ -373,7 +373,7 @@ const {
   saveConfig: saveColumnConfig
 } = useUserTableColumns(REVIEW_TABLE_KEY, [
   { key: 'reviewCode', label: '评审单', minWidth: 220 },
-  { key: 'workOrderCode', label: '生产工单', minWidth: 210 },
+  { key: 'workOrderCode', label: '生产订单', minWidth: 210 },
   { key: 'nonconformanceReason', label: '不合格原因', minWidth: 220 },
   { key: 'reviewStatus', label: '状态', minWidth: 110 },
   { key: 'disposition', label: '处置结论', minWidth: 120 },
@@ -382,7 +382,7 @@ const {
 ])
 const reviewFilterDefinitions: TableQuickFilterDefinition[] = [
   { key: 'reviewCode', label: '评审单号', type: 'text', queryParamKey: 'reviewCode', operators: ['contains'] },
-  { key: 'workOrderCode', label: '生产工单', type: 'text', queryParamKey: 'workOrderCode', operators: ['contains'] },
+  { key: 'workOrderCode', label: '生产订单', type: 'text', queryParamKey: 'workOrderCode', operators: ['contains'] },
   { key: 'batchCode', label: '批次号', type: 'text', queryParamKey: 'batchCode', operators: ['contains'] }
 ]
 const reviewQuickFilter = useTableQuickFilter(
@@ -1103,7 +1103,7 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
   },
   {
     key: 'workOrderCode',
-    label: '生产工单',
+    label: '生产订单',
     type: 'text',
     getValue: (row) => [row.workOrderCode || '--', row.batchCode || '--'].join(' ')
   },

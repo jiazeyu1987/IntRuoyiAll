@@ -52,7 +52,7 @@ assert(apiSource.includes('/mes/pro/schedule-order/operation-log'), 'API must ex
 assert(apiSource.includes('updateScheduleOrder'), 'API must expose updateScheduleOrder for schedule order pool.')
 
 assert(pageSource.includes('排产工单'), 'Page must show the schedule order area.')
-assert(!pageSource.includes('ContentWrap title="来源生产工单"'), 'Schedule order tab must not render the source production work order card.')
+assert(!pageSource.includes('ContentWrap title="来源生产订单"'), 'Schedule order tab must not render the source production work order card.')
 assert(!pageSource.includes('ContentWrap title="差异提示"'), 'Schedule order tab must not render the difference hint card.')
 assert(!pageSource.includes('activeDiffOrders'), 'Page must not keep a hidden difference hint data path.')
 assert(!pageSource.includes('ERP工单编码'), 'Visible copy must use 工单编码 instead of ERP工单编码.')
@@ -76,7 +76,7 @@ assert(pageSource.includes(':show-quick-filter-label="false"'), 'Schedule order 
 assert(pageSource.includes("{ key: 'code', label: '排产编码'"), 'Quick filter must still cover 排产编码.')
 assert(pageSource.includes("key: 'completionFilter'"), 'Quick filter must cover 完成状态.')
 assert(pageSource.includes("queryParamKey: 'completionFilter'"), '完成状态 must keep the backend completionFilter query contract.')
-assert(pageSource.includes("{ key: 'erpWorkOrderCode', label: '生产工单号'"), 'Quick filter must still cover 生产工单号.')
+assert(pageSource.includes("{ key: 'erpWorkOrderCode', label: '生产订单号'"), 'Quick filter must still cover 生产订单号.')
 assert(pageSource.includes("{ key: 'promiseDate', label: '承诺交期'"), 'Quick filter must still cover 承诺交期.')
 assert(!queryFilterSource.includes('label="完成状态"'), 'Schedule order query form must fold 完成状态 into quick filter.')
 assert(!pageSource.includes('schedule-order-pool__toolbar-group--query'), 'Schedule order page must not render duplicate search/reset query buttons.')

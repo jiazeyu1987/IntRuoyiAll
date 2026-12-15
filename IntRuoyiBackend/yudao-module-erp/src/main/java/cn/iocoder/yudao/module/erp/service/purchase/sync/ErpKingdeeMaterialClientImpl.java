@@ -52,7 +52,8 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
             "FCategoryID.FName",
             "FBaseUnitId.FName",
             "FForbidStatus",
-            "FDocumentStatus");
+            "FDocumentStatus",
+            "FCreateDate");
     private static final String INCREMENTAL_FIELD_KEYS = FIELD_KEYS + ",FModifyDate";
     private static final int PAGE_LIMIT = 1000;
     // Only Shanghai INT's usage-organization material records are synchronized.
@@ -141,7 +142,7 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
                 break;
             }
             for (JsonNode row : rows) {
-                sourceId = ErpKingdeeSourceIdCursor.advance(row, 9, sourceId);
+                sourceId = ErpKingdeeSourceIdCursor.advance(row, 10, sourceId);
                 if (!seenSourceIds.add(sourceId)) throw new IllegalStateException("Kingdee source ID repeated");
                 collectMaterial(row, true, materials, rejectedCodes);
             }
@@ -204,7 +205,7 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
             if (!rows.isArray()) throw new IllegalStateException("对账物料响应不是数组");
             if (rows.isEmpty()) return materials;
             for (var row : rows) {
-                sourceId = ErpKingdeeSourceIdCursor.advance(row, 9, sourceId);
+                sourceId = ErpKingdeeSourceIdCursor.advance(row, 10, sourceId);
                 if (!seen.add(sourceId)) throw new IllegalStateException("对账物料来源ID重复");
                 var material = buildIncrementalMaterial(row);
                 if (!keys.contains(material.getMaterialNumber())) throw new IllegalStateException("对账返回了未请求的物料编码");
@@ -226,7 +227,7 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
     private void collectMaterial(JsonNode row, boolean incremental, List<ErpKingdeeMaterial> materials,
                                  java.util.Set<String> rejectedCodes) {
         // Structural damage, unknown identity and invalid cursors cannot be skipped safely.
-        if (!row.isArray() || row.size() < (incremental ? 9 : 8)) {
+        if (!row.isArray() || row.size() < (incremental ? 10 : 9)) {
             throw new IllegalStateException("BD_MATERIAL row field count mismatch");
         }
         JsonNode codeNode = row.get(0);
@@ -234,7 +235,7 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
             throw new IllegalStateException("BD_MATERIAL FNumber has no reliable identity");
         }
         String code = codeNode.asText();
-        if (incremental) parseDateTime(requiredText(row, 8, "FModifyDate"), "FModifyDate");
+        if (incremental) parseDateTime(requiredText(row, 9, "FModifyDate"), "FModifyDate");
         try {
             ErpKingdeeMaterial material = incremental ? buildIncrementalMaterial(row) : buildMaterial(row);
             if (!rejectedCodes.contains(code)) materials.add(material);
@@ -353,7 +354,7 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
     }
 
     private ErpKingdeeMaterial buildMaterial(JsonNode row) {
-        if (!row.isArray() || row.size() < 8) {
+        if (!row.isArray() || row.size() < 9) {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID, "BD_MATERIAL row field count mismatch");
         }
         ErpKingdeeMaterial material = new ErpKingdeeMaterial();
@@ -371,17 +372,22 @@ public class ErpKingdeeMaterialClientImpl implements ErpKingdeeMaterialClient {
         material.setUnitName(requiredText(row, 5, "FBaseUnitId.FName"));
         material.setForbidStatus(requiredText(row, 6, "FForbidStatus"));
         material.setDocumentStatus(requiredText(row, 7, "FDocumentStatus"));
+        material.setSourceCreateTime(parseOptionalDateTime(optionalText(row, 8), "FCreateDate"));
         return material;
     }
 
     private ErpKingdeeMaterial buildIncrementalMaterial(JsonNode row) {
-        if (!row.isArray() || row.size() < 9) {
+        if (!row.isArray() || row.size() < 10) {
             throw exception(KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID,
                     "BD_MATERIAL incremental row field count mismatch");
         }
         ErpKingdeeMaterial material = buildMaterial(row);
-        material.setSourceModifyTime(parseDateTime(requiredText(row, 8, "FModifyDate"), "FModifyDate"));
+        material.setSourceModifyTime(parseDateTime(requiredText(row, 9, "FModifyDate"), "FModifyDate"));
         return material;
+    }
+
+    private LocalDateTime parseOptionalDateTime(String value, String fieldName) {
+        return StrUtil.isBlank(value) ? null : parseDateTime(value, fieldName);
     }
 
     private HttpHeaders buildFormHeaders(String cookieHeader) {

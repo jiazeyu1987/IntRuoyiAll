@@ -23,6 +23,10 @@ const detailVo = read(
 const controller = read(
   'IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/processpool/team/MesProcessPoolTeamLeaderController.java'
 )
+const frontendApi = read('IntRuoyiFronted/src/api/mes/pro/processpool/teamLeader.ts')
+const frontendPanel = read(
+  'IntRuoyiFronted/src/views/mes/pro/processpool/components/ActiveOrderSubmissionDetailPanel.vue'
+)
 
 assert.match(
   mapperXml,
@@ -78,5 +82,24 @@ assert.match(
   /\.setProductSpecification\(detail\.getProductSpecification\(\)\)/,
   'Controller 必须把生产工单型号规格映射到响应 VO。'
 )
+assert.match(
+  mapperXml,
+  /source_sync\.source_create_time\s+AS\s+erpCreateTime/,
+  '创建时间必须读取 ERP 同步记录中的 ERP 创建时间。'
+)
+assert.match(
+  detailService,
+  /\.setErpCreateTime\(first\.getErpCreateTime\(\)\)/,
+  '详情服务必须传递 ERP 创建时间。'
+)
+assert.match(
+  controller,
+  /\.setErpCreateTime\(detail\.getErpCreateTime\(\)\)/,
+  'Controller 必须把 ERP 创建时间映射到响应。'
+)
+assert.match(detailVo, /private LocalDateTime erpCreateTime;/, '响应 VO 必须包含 ERP 创建时间。')
+assert.match(frontendApi, /erpCreateTime\?: string \| number/, '前端接口类型必须使用 ERP 创建时间字段。')
+assert.match(frontendPanel, /formatDateTime\(detail\?\.erpCreateTime\)/, '页面必须显示 ERP 创建时间。')
+assert.doesNotMatch(frontendPanel, /detail\?\.workOrderCreateTime/, '页面不能再用 MES 创建时间。')
 
 console.log('PASS: mes active order work-order field read-chain static contract')

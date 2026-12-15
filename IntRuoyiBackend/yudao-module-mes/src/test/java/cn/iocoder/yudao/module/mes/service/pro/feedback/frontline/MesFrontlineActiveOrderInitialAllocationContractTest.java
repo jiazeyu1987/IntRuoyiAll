@@ -62,7 +62,7 @@ class MesFrontlineActiveOrderInitialAllocationContractTest {
         assertTrue(quantityDeclaration > eventCreation && quantityDeclaration < initialAllocation,
                 "formal process/material quantity must be resolved before initial allocation");
         String quantitySource = source.substring(quantityDeclaration, initialAllocation);
-        assertTrue(quantitySource.contains("getOutputQuantity()") && quantitySource.contains("materialSubmission.progressQuantity()")
+        assertTrue(quantitySource.contains("getOutputQuantity()") && quantitySource.contains("materialSubmission.productionQuantity()")
                         && allocationCall.contains("allocationQuantity"),
                 "initial allocation must use complete process output or formal material progress without a capacity cap");
     }

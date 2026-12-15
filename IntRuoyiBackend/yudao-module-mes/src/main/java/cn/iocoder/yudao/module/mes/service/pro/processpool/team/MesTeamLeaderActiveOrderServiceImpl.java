@@ -959,7 +959,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                                                      List<MesQaInspectionRegulationItemDO> items) {
         try {
             for (var item : items) {
-                MesQcSamplingPlan.calculate(plannedQuantity, item.getInspectionLevel());
+                MesQcSamplingPlan.calculate(plannedQuantity, item.getInspectionLevel(), item.getAql());
             }
             return items.isEmpty() ? "缺少巡检规则" : null;
         } catch (IllegalArgumentException ex) {
@@ -1043,7 +1043,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 .simulationRunId(Boolean.TRUE.equals(reqBO.getSimulated()) ? reqBO.getSimulationRunId() : null)
                 .version(0)
                 .build();
-        List<PlannedPqcTask> pqcTaskPlan = preparePqcTaskPlan(activeOrder, qaSource);
+        preparePqcTaskPlan(activeOrder, qaSource);
         try {
             MesWorkflowDiagnostics.stage("PERSIST_ACTIVE_ORDER");
             activeOrderMapper.insert(activeOrder);
@@ -1063,7 +1063,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             throw ex;
         }
         insertProcessSnapshots(activeOrder, erpFixedQuantity, routeSource.routeProcesses());
-        insertPqcInspectionTasks(activeOrder, qaSource, pqcTaskPlan, routeSource.routeProcesses());
+        freezePqcQaSourceSnapshot(activeOrder, qaSource);
         TeamMaintenanceAuditSupport.insertAudit(auditMapper, reqBO.getLeaderUserId(), "ADD_ACTIVE_ORDER",
                 "ACTIVE_ORDER", activeOrder.getId(), null,
                 activeOrder.toString());
@@ -1638,9 +1638,9 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         ActiveOrderRebuildSnapshotSource snapshotSource = refreshActiveOrderSnapshot(activeOrder);
         insertProcessSnapshots(activeOrder, snapshotSource.erpFixedQuantity(),
                 snapshotSource.routeSource().routeProcesses());
-        List<PlannedPqcTask> pqcTaskPlan = preparePqcTaskPlan(activeOrder, snapshotSource.qaSource());
-        int rebuiltPqcTaskCount = insertPqcInspectionTasks(activeOrder, snapshotSource.qaSource(), pqcTaskPlan,
-                snapshotSource.routeSource().routeProcesses());
+        preparePqcTaskPlan(activeOrder, snapshotSource.qaSource());
+        freezePqcQaSourceSnapshot(activeOrder, snapshotSource.qaSource());
+        int rebuiltPqcTaskCount = 0;
         MesTeamLeaderActiveOrderRebuildResult result = MesTeamLeaderActiveOrderRebuildResult.builder()
                 .activeOrderId(activeOrder.getId())
                 .historicalRuntimeDataDeleted(preview.isHasHistoricalRuntimeData())
@@ -3097,9 +3097,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         refreshActiveOrderSnapshot(activeOrder, snapshotSource);
         insertProcessSnapshots(activeOrder, snapshotSource.erpFixedQuantity(),
                 snapshotSource.routeSource().routeProcesses());
-        List<PlannedPqcTask> pqcTaskPlan = preparePqcTaskPlan(activeOrder, snapshotSource.qaSource());
-        insertPqcInspectionTasks(activeOrder, snapshotSource.qaSource(), pqcTaskPlan,
-                snapshotSource.routeSource().routeProcesses());
+        preparePqcTaskPlan(activeOrder, snapshotSource.qaSource());
+        freezePqcQaSourceSnapshot(activeOrder, snapshotSource.qaSource());
         return snapshotSource;
     }
 
@@ -4402,7 +4401,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                         if (Objects.equals(INSPECTION_TYPE_PATROL, rule.inspectionType())) {
                             try {
                                 samplingEvidence.put(itemCode, MesQcSamplingPlan.calculate(
-                                        activeOrder.getErpFixedQuantitySnapshot(), item.getInspectionLevel()));
+                                        activeOrder.getErpFixedQuantitySnapshot(), item.getInspectionLevel(), item.getAql()));
                             } catch (IllegalArgumentException ex) {
                                 throw exception(PRO_PQC_INSPECTION_TASK_GENERATION_BLOCKED,
                                         "QA规程版本=" + source.version().getId() + "，工序=" + qaProcess.getProcessName()
@@ -4416,12 +4415,15 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                                     "同一QA工序存在重复检验项目编码：" + itemCode);
                         }
                     }
-                    Integer plannedQuantity = itemQuantities.values().stream()
-                            .mapToInt(Integer::intValue).max().orElseThrow();
-                    addPlannedPqcTask(activeOrder, plans,
-                            new PlannedPqcTask(source.regulation(), source.version(), qaProcess, "", rule,
-                                    plannedQuantity, MesPqcInspectionItemPlan.encode(itemQuantities),
-                                    JsonUtils.toJsonString(samplingEvidence)));
+                    for (Map.Entry<String, Integer> itemPlan : itemQuantities.entrySet()) {
+                        String itemCode = itemPlan.getKey();
+                        Map<String, MesQcSamplingPlan.Evidence> itemSampling = samplingEvidence.containsKey(itemCode)
+                                ? Map.of(itemCode, samplingEvidence.get(itemCode)) : Map.of();
+                        addPlannedPqcTask(activeOrder, plans,
+                                new PlannedPqcTask(source.regulation(), source.version(), qaProcess, itemCode, rule,
+                                        itemPlan.getValue(), MesPqcInspectionItemPlan.encode(Map.of(itemCode, itemPlan.getValue())),
+                                        JsonUtils.toJsonString(itemSampling)));
+                    }
                 }
             }
         }
@@ -4452,10 +4454,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         }
     }
 
-    private int insertPqcInspectionTasks(MesProcessPoolActiveOrderDO activeOrder,
-                                          ActiveOrderQaSource qaSource,
-                                          List<PlannedPqcTask> plans,
-                                          List<MesProScheduleOrderProcessDO> routeProcesses) {
+    private void freezePqcQaSourceSnapshot(MesProcessPoolActiveOrderDO activeOrder,
+                                           ActiveOrderQaSource qaSource) {
         String sourceVersionIds = JSON.toJSONString(qaSource.sources().stream()
                 .map(source -> source.version().getId()).toList());
         activeOrder.setPqcQaSourceVersionIdsJson(sourceVersionIds);
@@ -4463,82 +4463,6 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 .set(MesProcessPoolActiveOrderDO::getPqcQaSourceVersionIdsJson, sourceVersionIds)
                 .eq(MesProcessPoolActiveOrderDO::getId, activeOrder.getId()));
         if (frozen != 1) throw new IllegalStateException("活跃订单PQC规程来源冻结失败");
-        LocalDate businessDate = resolvePqcBusinessDate(activeOrder);
-        int insertedCount = 0;
-        for (PlannedPqcTask plan : plans) {
-            // Every order starts with FIRST and the first PATROL round; FINAL remains explicit.
-            if (!Objects.equals(INSPECTION_TYPE_FIRST, plan.rule().inspectionType())
-                    && !Objects.equals(INSPECTION_TYPE_PATROL, plan.rule().inspectionType())) continue;
-            MesPqcInspectionTaskDO task = buildPqcTask(activeOrder, plan.qaProcess(), plan.regulation(),
-                    plan.version(), plan.qaItemCode(), plan.rule().inspectionType(), plan.rule().ruleKey(),
-                    businessDate, plan.rule().shiftCode(), plan.plannedQuantity());
-            task.setInspectionItemPlanJson(plan.inspectionItemPlanJson());
-            task.setInspectionSamplingPlanJson(plan.inspectionSamplingPlanJson());
-            insertPqcInspectionTask(task);
-            insertedCount++;
-        }
-        return insertedCount;
-    }
-
-    private LocalDate resolvePqcBusinessDate(MesProcessPoolActiveOrderDO activeOrder) {
-        if (activeOrder.getJoinedAt() == null) {
-            throw exception(PRO_PQC_INSPECTION_TASK_GENERATION_BLOCKED,
-                    "活跃订单缺少实际加入时间，activeOrderId=" + activeOrder.getId());
-        }
-        return activeOrder.getJoinedAt().toLocalDate();
-    }
-
-    private MesPqcInspectionTaskDO buildPqcTask(MesProcessPoolActiveOrderDO activeOrder,
-                                                MesQaInspectionRegulationProcessDO qaProcess,
-                                                MesQaInspectionRegulationDO regulation,
-                                                MesQaInspectionRegulationVersionDO version,
-                                                String qaItemCode,
-                                                String inspectionType,
-                                                String inspectionRuleKey,
-                                                LocalDate businessDate,
-                                                String shiftCode,
-                                                Integer plannedInspectionQuantity) {
-        return MesPqcInspectionTaskDO.builder()
-                .activeOrderId(activeOrder.getId())
-                .workOrderId(activeOrder.getWorkOrderId())
-                .routeId(activeOrder.getRouteId())
-                .routeVersionId(activeOrder.getRouteVersionId())
-                .dccProjectCodeId(regulation.getDccProjectCodeId())
-                .qaRegulationId(regulation.getId())
-                .qaProcessId(qaProcess.getId())
-                .qaItemCode(qaItemCode)
-                .regulationVersionId(version.getId())
-                .qaRegulationVersionNo(version.getVersionNo())
-                .inspectionType(inspectionType)
-                .inspectionRuleKey(inspectionRuleKey)
-                .businessDate(businessDate)
-                .shiftCode(shiftCode)
-                .roundNo(DEFAULT_ROUND_NO)
-                .plannedInspectionQuantity(plannedInspectionQuantity)
-                .actualInspectionQuantity(0)
-                .taskStatus(PQC_STATUS_PENDING)
-                .simulated(activeOrder.getSimulated())
-                .simulationStage(activeOrder.getSimulationStage())
-                .simulationRunId(activeOrder.getSimulationRunId())
-                .build();
-    }
-
-    private void insertPqcInspectionTask(MesPqcInspectionTaskDO task) {
-        MesPqcInspectionTaskDO existing = pqcInspectionTaskMapper.selectByQaIdentity(task.getActiveOrderId(),
-                task.getRouteProcessId(), task.getProcessId(),
-                task.getRegulationVersionId(), task.getQaProcessId(), task.getQaItemCode(), task.getInspectionRuleKey(),
-                task.getInspectionType(), task.getBusinessDate(), task.getShiftCode(), task.getRoundNo());
-        if (existing != null) {
-            throw exception(PRO_PQC_INSPECTION_TASK_IDENTITY_CONFLICT, identityText(task));
-        }
-        try {
-            int inserted = pqcInspectionTaskMapper.insert(task);
-            if (inserted != 1) {
-                throw new IllegalStateException("Failed to insert PQC inspection task: " + identityText(task));
-            }
-        } catch (DuplicateKeyException ex) {
-            throw exception(PRO_PQC_INSPECTION_TASK_IDENTITY_CONFLICT, identityText(task));
-        }
     }
 
     private Integer resolveInspectionQuantity(MesProcessPoolActiveOrderDO activeOrder,
@@ -4612,7 +4536,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         if (items.size() != 1) throw exception(PRO_PQC_INSPECTION_TASK_GENERATION_BLOCKED,
                 "巡检必须按项目独立计算，activeOrderId=" + activeOrderId);
         try {
-            return MesQcSamplingPlan.calculate(plannedQuantity, items.get(0).getInspectionLevel()).inspectionQuantity();
+            return MesQcSamplingPlan.calculate(plannedQuantity, items.get(0).getInspectionLevel(),
+                    items.get(0).getAql()).inspectionQuantity();
         } catch (IllegalArgumentException ex) {
             throw exception(PRO_PQC_INSPECTION_TASK_GENERATION_BLOCKED, ex.getMessage());
         }
@@ -4803,6 +4728,22 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         snapshot.put("overagePercent", routeProductionConfig.getBigDecimal("overagePercent"));
         snapshot.put("inputMaterialIds", JSON.parseArray(inputMaterialIdsJson));
         snapshot.put("outputMaterialIds", JSON.parseArray(outputMaterialIdsJson));
+        JSONObject outputFactors = routeMaterials.getJSONObject("outputMaterialQuantityFactors");
+        java.util.Set<String> outputKeys = JSON.parseArray(outputMaterialIdsJson, Long.class).stream()
+                .map(String::valueOf).collect(java.util.stream.Collectors.toSet());
+        if (outputFactors == null && outputKeys.isEmpty()) {
+            outputFactors = new JSONObject(true);
+        }
+        if (outputFactors == null || !outputFactors.keySet().equals(outputKeys)) {
+            throw new IllegalStateException("冻结输出物料系数缺失、非正数或与输出物料不一致");
+        }
+        for (String outputKey : outputKeys) {
+            BigDecimal factor = outputFactors.getBigDecimal(outputKey);
+            if (factor == null || factor.signum() <= 0) {
+                throw new IllegalStateException("冻结输出物料系数缺失、非正数或与输出物料不一致");
+            }
+        }
+        snapshot.put("outputMaterialQuantityFactors", outputFactors);
         snapshot.put("lossReasons", JSON.parseArray(lossReasonsJson));
         snapshot.put("deviceSelectionGroups", JSON.parseArray(deviceJson));
         snapshot.put("parameterRules", JSON.parseArray(parameterJson));

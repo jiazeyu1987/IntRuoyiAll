@@ -7,7 +7,7 @@ const TENANT = process.env.ERP_KINGDEE_SYNC_E2E_TENANT || '测试租户'
 const USERNAME = process.env.ERP_KINGDEE_SYNC_E2E_USERNAME || 'aoteman'
 const PASSWORD = process.env.ERP_KINGDEE_SYNC_E2E_PASSWORD || 'admin123'
 const HANDLER_SYNC_TYPE = process.env.ERP_KINGDEE_SYNC_E2E_SYNC_TYPE || 'PRODUCTION_ORDER'
-const ROW_LABEL = process.env.ERP_KINGDEE_SYNC_E2E_ROW_LABEL || '生产工单'
+const ROW_LABEL = process.env.ERP_KINGDEE_SYNC_E2E_ROW_LABEL || '生产订单'
 
 async function settle(page) {
   await page.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => undefined)

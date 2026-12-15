@@ -11,11 +11,11 @@ public interface DccElectronicSignatureImageService {
     /** Initialize only users with no image history; preserve uploaded and disabled versions. */
     DccElectronicSignatureImageRespVO initializeMyDefaultSignatureImage(Long userId);
 
-    DccElectronicSignatureImageRespVO uploadMySignatureImage(Long userId, MultipartFile file, Long operatorId, String reason);
+    DccElectronicSignatureImageRespVO uploadMySignatureImage(Long userId, MultipartFile file, Long operatorId);
 
-    DccElectronicSignatureImageRespVO enableMySignatureImage(Long userId, Long imageId, Long operatorId, String reason);
+    DccElectronicSignatureImageRespVO enableMySignatureImage(Long userId, Long imageId, Long operatorId);
 
-    DccElectronicSignatureImageRespVO disableMySignatureImage(Long userId, Long operatorId, String reason);
+    DccElectronicSignatureImageRespVO disableMySignatureImage(Long userId, Long operatorId);
 
     /** Read only: never initialize a new image for historical evidence queries. */
     DccElectronicSignatureImageSnapshot requireActiveSnapshot(Long userId);

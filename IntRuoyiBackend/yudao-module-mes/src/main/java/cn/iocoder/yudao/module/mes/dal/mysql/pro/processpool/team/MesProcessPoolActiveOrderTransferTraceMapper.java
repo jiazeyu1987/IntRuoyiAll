@@ -24,6 +24,18 @@ public interface MesProcessPoolActiveOrderTransferTraceMapper
                 .orderByAsc(MesProcessPoolActiveOrderTransferTraceDO::getId));
     }
 
+    default List<MesProcessPoolActiveOrderTransferTraceDO> selectPickListHistoryByRoute(Long routeId, Long routeVersionId) {
+        return selectList(new LambdaQueryWrapperX<MesProcessPoolActiveOrderTransferTraceDO>()
+                .eq(MesProcessPoolActiveOrderTransferTraceDO::getRouteId, routeId)
+                .eq(MesProcessPoolActiveOrderTransferTraceDO::getRouteVersionId, routeVersionId)
+                .eq(MesProcessPoolActiveOrderTransferTraceDO::getSourceType,
+                        MesProcessPoolActiveOrderTransferTraceDO.SOURCE_TYPE_BATCH_TRACE)
+                .in(MesProcessPoolActiveOrderTransferTraceDO::getSourceObjectType,
+                        "ERP_PRODUCTION_PICK_LIST_ITEM", "MES_MANUAL_PICK_ITEM")
+                .orderByDesc(MesProcessPoolActiveOrderTransferTraceDO::getSourceOccurredAt)
+                .orderByDesc(MesProcessPoolActiveOrderTransferTraceDO::getId));
+    }
+
     default List<MesProcessPoolActiveOrderTransferTraceDO> selectListByActiveOrderIdAndSourceTypes(
             Long activeOrderId, Collection<String> sourceTypes) {
         return selectList(new LambdaQueryWrapperX<MesProcessPoolActiveOrderTransferTraceDO>()

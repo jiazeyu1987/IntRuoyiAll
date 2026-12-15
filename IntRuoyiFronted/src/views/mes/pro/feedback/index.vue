@@ -69,7 +69,7 @@
             @header-dragend="handleFeedbackHeaderDragend"
             @sort-change="handleTemplateSortChange"
           >
-            <el-table-column v-if="isFeedbackColumnVisible('workOrderCode')" label="生产工单" prop="workOrderCode" min-width="170" v-bind="sortColumnAttrs('workOrderCode')" />
+            <el-table-column v-if="isFeedbackColumnVisible('workOrderCode')" label="生产订单" prop="workOrderCode" min-width="170" v-bind="sortColumnAttrs('workOrderCode')" />
             <el-table-column v-if="isFeedbackColumnVisible('batchCode')" label="工单批次" prop="batchCode" min-width="140" v-bind="sortColumnAttrs('batchCode')" />
             <el-table-column
               v-if="isFeedbackColumnVisible('excelProductCode')"
@@ -574,7 +574,7 @@ const emitDirectWorkReportScheduleOrderRefresh = (result: ThirdPartyFeedbackImpo
 }
 
 const feedbackDefaultColumns: UserTableColumnDefinition[] = [
-  { key: 'workOrderCode', label: '生产工单', width: 170 },
+  { key: 'workOrderCode', label: '生产订单', width: 170 },
   { key: 'batchCode', label: '工单批次', width: 140 },
   { key: 'excelProductCode', label: '产品代码', width: 170 },
   { key: 'excelProductName', label: '产品名称', width: 260 },
@@ -1265,7 +1265,7 @@ onMounted(async () => {
 
 
 const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() => [
-  { key: 'workOrderCode', label: '生产工单', type: 'text', getValue: (row) => row.workOrderCode },
+  { key: 'workOrderCode', label: '生产订单', type: 'text', getValue: (row) => row.workOrderCode },
   { key: 'batchCode', label: '工单批次', type: 'text', getValue: (row) => row.batchCode },
   {
     key: 'excelProductCode',

@@ -68,7 +68,9 @@ public class MesFrontlineReturnCorrectionService {
 
     public record ReturnContext(MesProProcessPoolEventDO event, MesProcessPoolSubmissionReviewDO review,
                                 Long activeOrderId, Long expectedRevisionId, String returnTaskId) { }
-    public record ReturnRow(String returnTaskId, Long eventId, Long activeOrderId, Long rejectedReviewId, Long expectedRevisionId,
+    public record ReturnRow(String returnTaskId, Long eventId, Long activeOrderId, Long workOrderId,
+                            Long routeId, Long routeProcessId, Long processId, Long actualEmployeeId,
+                            Long rejectedReviewId, Long expectedRevisionId,
                             String workOrderCode, String formName, String rejectionReason, LocalDateTime rejectedAt) { }
     public record ProductionFields(BigDecimal outputQuantity,
             List<MesProcessPoolProductionReportCorrectionCommand.MaterialDetailCommand> materialDetails,
@@ -223,7 +225,9 @@ public class MesFrontlineReturnCorrectionService {
             name=process.getProcessName();
         }
         require(name!=null&&!name.isBlank(),"ownReturn.formName");
-        return new ReturnRow(c.returnTaskId(),c.event().getId(),c.activeOrderId(),c.review().getId(),c.expectedRevisionId(),
+        return new ReturnRow(c.returnTaskId(),c.event().getId(),c.activeOrderId(),c.event().getWorkOrderId(),
+                c.event().getRouteId(),c.event().getRouteProcessId(),c.event().getProcessId(),c.event().getActualEmployeeId(),
+                c.review().getId(),c.expectedRevisionId(),
                 order.getCode(),name,c.review().getReviewRemark(),c.review().getReviewedAt());
     }
 

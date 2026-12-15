@@ -21,7 +21,7 @@
         <UserSelectV2 v-if="formType === 'create'" v-model="formData.userId" />
         <el-input v-else :model-value="formData.userNickname" disabled />
       </el-form-item>
-      <el-form-item label="生产工单" prop="workOrderId">
+      <el-form-item label="生产订单" prop="workOrderId">
         <ProWorkOrderSelect
           v-if="formType === 'create'"
           v-model="formData.workOrderId"

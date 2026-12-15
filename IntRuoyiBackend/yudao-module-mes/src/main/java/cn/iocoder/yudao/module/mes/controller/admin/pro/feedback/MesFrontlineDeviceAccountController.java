@@ -235,11 +235,13 @@ public class MesFrontlineDeviceAccountController {
                 .toList());
     }
 
-    @PostMapping("/pqc/daily-first")
+    @PostMapping("/pqc/daily-selection")
+    @Operation(summary = "按检验日期和实际生产工序创建首检与巡检")
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
-    public CommonResult<Boolean> createDailyFirst(@RequestParam("taskId") Long taskId) {
-        pqcContextService.createDailyFirst(getLoginUserId(), taskId);
-        return success(true);
+    public CommonResult<Integer> createDailyInspectionTasks(@Valid @RequestBody
+            cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcDailySelectionReqVO req) {
+        return success(pqcContextService.createDailyInspectionTasks(getLoginUserId(), req.getActiveOrderId(),
+                req.getBusinessDate(), req.getQaProcessIds()));
     }
 
     @GetMapping("/pqc/sampling-preview")
@@ -249,29 +251,13 @@ public class MesFrontlineDeviceAccountController {
         return success(pqcContextService.previewInspectionSampling(taskId, total));
     }
 
-    @PostMapping("/pqc/inspection-group")
-    @Operation(summary = "新建一组独立首检、巡检及适用末检")
-    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
-    public CommonResult<Integer> createInspectionGroup(@RequestParam("activeOrderId") @NotNull Long activeOrderId) {
-        return success(pqcContextService.createInspectionGroup(getLoginUserId(), activeOrderId));
-    }
-
-    @PostMapping("/pqc/inspection-group/delete")
-    @Operation(summary = "删除整组均无提交记录的检验组")
-    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
-    public CommonResult<Boolean> deleteInspectionGroup(@Valid @RequestBody
-            cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcDeleteGroupReqVO req) {
-        pqcContextService.deleteInspectionGroup(getLoginUserId(), req.getActiveOrderId(), req.getInspectionGroupNo());
-        return success(true);
-    }
-
     @PostMapping("/pqc/patrol-round")
     @Operation(summary = "新建一次巡检，按订单连续编号")
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
     public CommonResult<Integer> createPatrolRound(
             @Valid @RequestBody cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcCreatePatrolReqVO reqVO) {
         return success(pqcContextService.createPatrolRound(getLoginUserId(), reqVO.getActiveOrderId(),
-                reqVO.getExpectedPreviousRoundNo()));
+                reqVO.getBusinessDate(), reqVO.getExpectedPreviousRoundNo()));
     }
 
     @jakarta.annotation.Resource
@@ -282,7 +268,7 @@ public class MesFrontlineDeviceAccountController {
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
     public CommonResult<Boolean> cancelPatrolRound(@Valid @RequestBody
             cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcCancelPatrolReqVO req) {
-        pqcContextService.cancelPatrolRound(getLoginUserId(), req.getActiveOrderId(), req.getRoundNo());
+        pqcContextService.cancelPatrolRound(getLoginUserId(), req.getActiveOrderId(), req.getBusinessDate(), req.getRoundNo());
         return success(true);
     }
 
@@ -291,7 +277,7 @@ public class MesFrontlineDeviceAccountController {
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
     public CommonResult<Boolean> restorePatrolRound(@Valid @RequestBody
             cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcRestorePatrolReqVO req) {
-        pqcContextService.restorePatrolRound(getLoginUserId(), req.getActiveOrderId(), req.getRoundNo());
+        pqcContextService.restorePatrolRound(getLoginUserId(), req.getActiveOrderId(), req.getBusinessDate(), req.getRoundNo());
         return success(true);
     }
 
@@ -402,8 +388,7 @@ public class MesFrontlineDeviceAccountController {
                 .setProductName(activeOrder.getProductName())
                 .setBatchCode(activeOrder.getBatchCode())
                 .setProductionProgressPercent(activeOrder.getProductionProgressPercent())
-                .setQuantity(activeOrder.getErpFixedQuantitySnapshot() == null
-                        ? activeOrder.getQuantity() : activeOrder.getErpFixedQuantitySnapshot())
+                .setQuantity(activeOrder.getErpFixedQuantitySnapshot())
                 .setRouteId(activeOrder.getRouteId())
                 .setRouteVersionId(activeOrder.getRouteVersionId())
                 .setRouteVersionNo(activeOrder.getRouteVersionNo())
@@ -629,6 +614,8 @@ public class MesFrontlineDeviceAccountController {
             item.setBomQuantity(material.bomQuantity());
             item.setBatchCodes(material.batchCodes());
             item.setMaterialRole(material.materialRole());
+            item.setQuantityFactor(material.quantityFactor());
+            item.setPlannedQuantity(material.plannedQuantity());
             item.setRequestedQuantity(material.requestedQuantity());
             item.setActualQuantity(material.actualQuantity());
             item.setBaseActualQuantity(material.baseActualQuantity());

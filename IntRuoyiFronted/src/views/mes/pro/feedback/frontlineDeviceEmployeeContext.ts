@@ -26,7 +26,7 @@ export class FrontlinePqcStaleActiveOrderSelectionError extends Error {
 
 export class FrontlineProductionStaleActiveOrderSelectionError extends Error {
   constructor() {
-    super('生产工单选择已被更新请求替代')
+    super('生产订单选择已被更新请求替代')
     this.name = 'FrontlineProductionStaleActiveOrderSelectionError'
   }
 }
@@ -389,7 +389,7 @@ export const selectFrontlineProductionActiveOrder = async (
 
   const orderLabel = activeOrder.workOrderCode || String(activeOrder.workOrderId)
   if (!activeOrder.routeId) {
-    const error = new Error('生产工单 ' + orderLabel + ' 缺少正式工艺路线。')
+    const error = new Error('生产订单 ' + orderLabel + ' 缺少正式工艺路线。')
     state.lastError = error.message
     throw error
   }
@@ -405,10 +405,10 @@ export const selectFrontlineProductionActiveOrder = async (
     retainFrontlineRuntimeCacheForProcesses(state, processes)
     const routeProcesses = processes
     if (routeProcesses.some((process) => process.activeOrderId !== activeOrder.activeOrderId)) {
-      throw new Error('生产工单 ' + orderLabel + ' 的冻结工序身份与所选活跃订单不一致。')
+      throw new Error('生产订单 ' + orderLabel + ' 的冻结工序身份与所选活跃订单不一致。')
     }
     if (routeProcesses.length === 0) {
-      throw new Error('生产工单 ' + orderLabel + ' 的正式工艺路线没有可用工序。')
+      throw new Error('生产订单 ' + orderLabel + ' 的正式工艺路线没有可用工序。')
     }
     state.processOptions = routeProcesses
     return routeProcesses

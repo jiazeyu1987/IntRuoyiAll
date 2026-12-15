@@ -101,7 +101,7 @@ assert.match(
 )
 assert.match(frontlinePanel, /configuredDefectReasons\s*=\s*computed[\s\S]*runtimeConfig\?\.defectReasons/, 'production defect reasons must come from team leader runtime configuration.')
 assert.match(productionTemplate, /v-for="defect in configuredDefectReasons"/, 'production UI must render configured process defect reasons dynamically.')
-for (const forbidden of ['生产工单', '工单', '生产订单', '上工序输入数量']) {
+for (const forbidden of ['生产订单', '工单', '生产订单', '上工序输入数量']) {
   assert.doesNotMatch(productionTemplate, new RegExp(forbidden), `production UI must not expose ${forbidden}.`)
 }
 assert.doesNotMatch(productionTemplate, />输出数量</, 'production UI must not expose the old output quantity wording.')

@@ -180,7 +180,7 @@ export default defineComponent({
         <div class="min-h-0 flex-1">{renderMenuWrap()}</div>
         {unref(menuMode) === 'vertical' ? (
           <div class="release-info-menu-footer">
-            <ReleaseInfoDock />
+            <ReleaseInfoDock collapsed={unref(collapse)} />
           </div>
         ) : undefined}
       </div>

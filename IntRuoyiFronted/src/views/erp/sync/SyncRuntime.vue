@@ -17,7 +17,7 @@
       <el-row :gutter="16">
         <el-col :span="12">
           <el-form-item label="ERP工单号" prop="billNo">
-            <el-input v-model="productionOrderForm.billNo" placeholder="请输入ERP生产工单号" />
+            <el-input v-model="productionOrderForm.billNo" placeholder="请输入ERP生产订单号" />
           </el-form-item>
         </el-col>
         <el-col :span="12">
@@ -91,7 +91,7 @@
 
   <ContentWrap v-if="lastProductionOrderClosure" class="erp-production-order-closure">
     <el-alert
-      title="ERP已保存并提交；MES 工单生成需要等待生产工单同步任务完成。"
+      title="ERP已保存并提交；MES 工单生成需要等待生产订单同步任务完成。"
       type="success"
       :closable="false"
       show-icon
@@ -112,14 +112,14 @@
         {{
           lastProductionOrderClosure.syncSubmitted
             ? '同步任务已提交，等待生成确认'
-            : '待触发生产工单同步'
+            : '待触发生产订单同步'
         }}
       </el-descriptions-item>
       <el-descriptions-item label="同步处理器">
         {{ lastProductionOrderClosure.syncHandlerName || 'kingdeeProductionOrderSyncJob' }}
       </el-descriptions-item>
       <el-descriptions-item label="下一步责任">
-        A2 在 MES 生产工单与排产工单池确认入池
+        A2 在 MES 生产订单与排产工单池确认入池
       </el-descriptions-item>
     </el-descriptions>
   </ContentWrap>
@@ -530,7 +530,7 @@ const syncTypes = [
   { type: 'STOCK_MOVE', label: '金蝶调拨单', handlerName: 'kingdeeStockMoveSyncJob' },
   { type: 'PURCHASE_ORDER', label: '采购订单', handlerName: 'kingdeePurchaseOrderSyncJob' },
   { type: 'SALE_ORDER', label: '销售订单', handlerName: 'kingdeeSaleOrderSyncJob' },
-  { type: 'PRODUCTION_ORDER', label: '生产工单', handlerName: 'kingdeeProductionOrderSyncJob' },
+  { type: 'PRODUCTION_ORDER', label: '生产订单', handlerName: 'kingdeeProductionOrderSyncJob' },
   {
     type: 'PRODUCTION_PICK_LIST',
     label: '生产领料单列表',
@@ -586,7 +586,7 @@ const productionOrderForm = reactive<ErpKingdeeProductionOrderCreateReqVO>({
   batchNumber: ''
 })
 const productionOrderRules = reactive<FormRules>({
-  billNo: [{ required: true, message: '请输入ERP生产工单号', trigger: 'blur' }],
+  billNo: [{ required: true, message: '请输入ERP生产订单号', trigger: 'blur' }],
   materialNumber: [{ required: true, message: '请输入物料编码', trigger: 'blur' }],
   unitNumber: [{ required: true, message: '请输入单位编码', trigger: 'blur' }],
   quantity: [{ required: true, message: '请输入生产数量', trigger: 'blur' }],

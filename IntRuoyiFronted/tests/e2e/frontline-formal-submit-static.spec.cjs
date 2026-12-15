@@ -71,14 +71,18 @@ assert.match(
 )
 assert.match(
   panel,
-  /请填写完成数量/,
-  'production submit must give a precise validation message when output quantity is missing.'
+  /请填写全部输出物料的完成数量，未产出请填 0/,
+  'production submit must require every configured output material explicitly.'
 )
 assert.match(
   panel,
-  /const resolveProductionProgressQuantity[\s\S]*materialDetails\.length > 0[\s\S]*Math\.min\(\.\.\.materialDetails\.map\(\(material\) => material\.outputQuantity\)\)[\s\S]*productionDraft\.outputQuantity/,
-  'the frontend summary must use minimum material output when configured and process output when material configuration is empty.'
+  /BigInt\(detail\.outputQuantity\) \* factorDenominator \/ factorNumerator/,
+  'the frontend process quantity must be derived from output quantities and their coefficients.'
 )
+assert.match(panel, /configuredProductionMaterials\.length === 0[\s\S]*本次报工生产数量/,
+  'manual process quantity must only be shown when the process has no output materials.')
+assert.match(panel, /每个输出物料都要填写，未产出请填 0/,
+  'the form must explain that every output material accepts explicit zero.')
 assert.match(
   panel,
   /materialDetails,\s*\n\s*feedbackPayload:/,
@@ -90,7 +94,7 @@ assert.match(
   'production submit must reject missing numeric device parameter readings before sending a request.'
 )
 const productionReadiness = panel.match(
-  /const assertProductionSubmissionReady\s*=\s*\(\)\s*=>\s*\{[\s\S]*?(?=\nconst buildProductionFormalSubmitConfirmation)/
+  /const assertProductionSubmissionReady\s*=\s*\(\)\s*:\s*ProFrontlineFeedbackMaterialReqVO\[\]\s*=>\s*\{[\s\S]*?(?=\nconst resolveProductionProgressQuantity)/
 )?.[0]
 assert.ok(productionReadiness, 'production submission readiness validator must exist.')
 assert.doesNotMatch(
@@ -100,9 +104,25 @@ assert.doesNotMatch(
 )
 assert.match(
   productionReadiness,
-  /const device = activeProductionDevice\.value[\s\S]*if \(!device\) \{\s*return\s*\}/,
-  'device parameter validation must be skipped only when the current process has no formal device.'
+  /const missingParameters = findMissingProductionDeviceParameters\(materialDetails\)[\s\S]*if \(missingParameters\.length\)/,
+  'readiness must validate device parameters for the submitted material facts.'
 )
+const deviceParameterValidation = panel.match(
+  /const findMissingProductionDeviceParameters\s*=\s*\([\s\S]*?(?=\nconst buildProductionDeviceParameterReadingsFromDraft)/
+)?.[0]
+assert.ok(deviceParameterValidation, 'production device parameter validator must exist.')
+assert.match(deviceParameterValidation,
+  /const validationScopes = materialDetails\.length\s*\? materialDetails[\s\S]*selectedDevices: buildProductionSelectedDevicesPayload\(\)/,
+  'device validation must cover material devices and process devices when no materials are configured.')
+assert.match(deviceParameterValidation,
+  /\(scope\.selectedDevices \|\| \[\]\)\.flatMap/,
+  'device-free scopes must produce no required device parameters.')
+assert.match(deviceParameterValidation,
+  /findProductionDeviceCardById\(selectedDevice\.deviceId\)[\s\S]*if \(!device\) \{[\s\S]*设备未在当前工序快照中/,
+  'a submitted device missing from the frozen process snapshot must fail validation.')
+assert.match(deviceParameterValidation,
+  /getProductionSubmittableParameters\(device\)[\s\S]*!isTextStandardParameter\(parameter\)[\s\S]*!hasProductionRequiredParameterReading\(readings, device\.deviceId, parameter\)/,
+  'each submitted device must include its required numeric parameter readings.')
 const formalContextAssertion = panel.match(
   /const assertFrontlineFormalSubmitContext\s*=\s*\([\s\S]*?(?=\nconst buildFrontlineFormalSubmitPayload)/
 )?.[0]
@@ -144,12 +164,12 @@ assert.doesNotMatch(
 )
 assert.match(
   panel,
-  /正式提交后不可修改/,
-  'formal confirmation content must state that a successful formal submission cannot be edited.'
+  /data-production-submit-confirmation-message[\s\S]*?productionFormalSubmitConfirmationText/,
+  'formal confirmation must display the explicit production and material summary.'
 )
 assert.match(
   panel,
-  /await\s+ProFeedbackApi\.frontlineSubmit\(formalPayload\)[\s\S]*resetProductionSubmissionDraft\(\)/,
+  /await\s+ProFeedbackApi\.frontlineSubmit\(formalPayload,\s*\{[\s\S]*?isRequestContextCurrent:\s*isCurrent[\s\S]*?submissionStatus !== \'SUBMITTED\'[\s\S]*resetProductionSubmissionDraft\(\)/,
   'submit action must start a clean independent draft only after the formal endpoint succeeds.'
 )
 assert.match(
@@ -168,13 +188,13 @@ assert.match(
   'process-pool context must use the current login user as the device account user.'
 )
 const submitButtonBlock = panel.match(
-  /<button\s+class="frontline-production-submit-button submit-btn"[\s\S]*?<\/button>/
+  /<button\s+v-else\s+class="frontline-production-submit-button submit-btn"[\s\S]*?data-production-submit-open-confirmation[\s\S]*?<\/button>/
 )?.[0]
 assert.ok(submitButtonBlock, 'the production submit button must be implemented.')
 assert.match(
   panel,
-  /const productionSubmitSuccessText\s*=\s*computed\(\(\)\s*=>\s*`\$\{selectedEmployeeLabel\.value\}提交成功`\)/,
-  'the production success prompt must identify the actual selected employee.'
+  /const openProductionSubmitSuccessDialog = \(\) => \{[\s\S]*productionSubmitSuccessText\.value = `\$\{selectedEmployeeLabel\.value\}[\s\S]*selectedProcessLabel\.value[\s\S]*resolveProductionProgressQuantity\(materialDetails\)[\s\S]*productionSubmitSuccessOpen\.value = true/,
+  'the success prompt must capture the submitted employee, process, and independent production quantity before opening.'
 )
 assert.doesNotMatch(
   submitButtonBlock,
@@ -197,8 +217,13 @@ assert.strictEqual(
 )
 assert.match(
   productionSubmitHandler,
+  /productionSubmitReceipts\.complete\(key, \{ finish \}\)[\s\S]*openProductionSubmitSuccessDialog\(\)[\s\S]*refreshProductionSelectedProcessSubmittedQuantity\(isCurrent\)[\s\S]*finish\(\)/,
+  'successful receipt must preserve a cleanup callback, show success, and clean the draft after the quantity read succeeds.'
+)
+assert.match(
+  productionSubmitHandler,
   /resetProductionSubmissionDraft\(\)[\s\S]*openProductionSubmitSuccessDialog\(\)/,
-  'the fullscreen-root success dialog must open only after the next independent draft is ready.'
+  'the success receipt must register draft cleanup before the fullscreen-root success dialog opens.'
 )
 assert.doesNotMatch(
   productionSubmitHandler,

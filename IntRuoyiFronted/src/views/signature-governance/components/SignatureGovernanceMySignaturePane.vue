@@ -16,12 +16,12 @@
         <el-upload
           :auto-upload="false"
           :show-file-list="false"
-          :disabled="!signatureImageReason.trim()"
+          :disabled="signatureImageState.uploading"
           accept="image/png,image/jpeg"
           :on-change="handleSignatureImageFileChange"
         >
           <el-button
-            :disabled="!signatureImageReason.trim()"
+            :disabled="signatureImageState.uploading"
             :loading="signatureImageState.uploading"
             type="primary"
           >
@@ -29,36 +29,20 @@
           </el-button>
         </el-upload>
         <el-button
-          :disabled="!mySignatureImage || mySignatureImage.active || !signatureImageReason.trim()"
+          :disabled="!mySignatureImage || mySignatureImage.active"
           :loading="signatureImageState.enabling"
           @click="handleEnableSignatureImage"
         >
           启用图片
         </el-button>
         <el-button
-          :disabled="!mySignatureImage?.active || !signatureImageReason.trim()"
+          :disabled="!mySignatureImage?.active"
           :loading="signatureImageState.disabling"
           @click="handleDisableSignatureImage"
         >
           停用图片
         </el-button>
       </div>
-    </div>
-
-    <div class="signature-my-pane__reason" data-testid="dcc-my-signature-image-reason">
-      <p>请先填写变更原因，再上传或切换图片状态；已有图片停用后可启用，启用后可停用。</p>
-      <label class="signature-my-pane__reason-label" for="signature-image-reason">
-        变更原因 <span aria-hidden="true">*</span>
-      </label>
-      <el-input
-        id="signature-image-reason"
-        v-model="signatureImageReason"
-        type="textarea"
-        :rows="2"
-        maxlength="500"
-        show-word-limit
-        placeholder="请输入本次签名图片变更原因"
-      />
     </div>
 
     <div v-loading="signatureImageState.loading" class="signature-my-pane__body">
@@ -129,7 +113,6 @@ defineOptions({ name: 'SignatureGovernanceMySignaturePane' })
 const message = useMessage()
 
 const mySignatureImage = ref<DccElectronicSignatureImageVO | null>(null)
-const signatureImageReason = ref('')
 const inlineError = ref('')
 const signatureImageState = reactive({
   loading: false,
@@ -227,15 +210,6 @@ const setInlineError = (error: unknown, defaultMessage: string) => {
   message.error(inlineError.value)
 }
 
-const getRequiredSignatureImageReason = () => {
-  const reason = signatureImageReason.value.trim()
-  if (!reason) {
-    message.error('请填写签名图片变更原因')
-    return ''
-  }
-  return reason
-}
-
 const loadMySignatureImage = async () => {
   signatureImageState.loading = true
   inlineError.value = ''
@@ -260,14 +234,11 @@ const handleSignatureImageFileChange = async (uploadFile: UploadFile) => {
     message.error('签名图片仅支持 PNG/JPEG')
     return
   }
-  const reason = getRequiredSignatureImageReason()
-  if (!reason) return
-
   signatureImageState.uploading = true
   inlineError.value = ''
   try {
-    const uploaded = await uploadDccElectronicSignatureImage(rawFile, reason)
-    mySignatureImage.value = await enableDccElectronicSignatureImage(uploaded.id, reason)
+    const uploaded = await uploadDccElectronicSignatureImage(rawFile)
+    mySignatureImage.value = await enableDccElectronicSignatureImage(uploaded.id)
     message.success('签名图片已上传并启用')
   } catch (error) {
     setInlineError(error, '签名图片上传失败，请查看错误提示后重试。')
@@ -281,16 +252,10 @@ const handleEnableSignatureImage = async () => {
     message.error('当前签名图片信息不完整，无法启用，请刷新页面后重试；仍无法启用时请联系管理员')
     return
   }
-  const reason = getRequiredSignatureImageReason()
-  if (!reason) return
-
   signatureImageState.enabling = true
   inlineError.value = ''
   try {
-    mySignatureImage.value = await enableDccElectronicSignatureImage(
-      mySignatureImage.value.id,
-      reason
-    )
+    mySignatureImage.value = await enableDccElectronicSignatureImage(mySignatureImage.value.id)
     message.success('签名图片已启用')
   } catch (error) {
     setInlineError(error, '启用签名图片失败，请查看错误提示后重试。')
@@ -300,13 +265,10 @@ const handleEnableSignatureImage = async () => {
 }
 
 const handleDisableSignatureImage = async () => {
-  const reason = getRequiredSignatureImageReason()
-  if (!reason) return
-
   signatureImageState.disabling = true
   inlineError.value = ''
   try {
-    mySignatureImage.value = await disableDccElectronicSignatureImage(reason)
+    mySignatureImage.value = await disableDccElectronicSignatureImage()
     message.success('签名图片已停用')
   } catch (error) {
     setInlineError(error, '停用签名图片失败，请查看错误提示后重试。')
@@ -353,23 +315,6 @@ onMounted(() => {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-}
-
-.signature-my-pane__reason {
-  display: grid;
-  grid-template-columns: minmax(112px, 160px) minmax(0, 1fr);
-  gap: 12px;
-  align-items: start;
-}
-
-.signature-my-pane__reason-label {
-  padding-top: 8px;
-  color: #4b5563;
-  font-size: 13px;
-}
-
-.signature-my-pane__reason-label span {
-  color: #c2410c;
 }
 
 .signature-my-pane__body {
@@ -464,13 +409,5 @@ onMounted(() => {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .signature-my-pane__reason {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-  }
-
-  .signature-my-pane__reason-label {
-    padding-top: 0;
-  }
 }
 </style>

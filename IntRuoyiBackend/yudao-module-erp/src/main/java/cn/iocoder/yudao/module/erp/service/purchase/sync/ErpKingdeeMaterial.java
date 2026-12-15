@@ -17,6 +17,7 @@ public class ErpKingdeeMaterial {
     private String unitName;
     private String forbidStatus;
     private String documentStatus;
+    private LocalDateTime sourceCreateTime;
     private LocalDateTime sourceModifyTime;
 
 }

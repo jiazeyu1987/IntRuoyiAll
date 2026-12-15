@@ -43,8 +43,7 @@ for (const endpoint of [
   '/mes/pro/process-pool/team-leader/process-config/device-binding/save',
   '/mes/pro/process-pool/team-leader/process-config/device-parameter-rule/save',
   '/mes/pro/process-pool/team-leader/process-defect-reason/save',
-  '/mes/pro/process-pool/team-leader/submission/allocation/preview-fifo',
-  '/mes/pro/process-pool/team-leader/submission/allocation/confirm'
+  '/mes/pro/process-pool/team-leader/submission/approve'
 ]) {
   assert(api.includes(endpoint), `缺少班组长专用接口: ${endpoint}`)
 }
@@ -67,8 +66,7 @@ for (const apiName of [
   'saveTeamProcessConfigDeviceBinding',
   'saveTeamProcessConfigDeviceParameterRule',
   'saveTeamProcessDefectReason',
-  'previewTeamLeaderReportFifoAllocation',
-  'confirmTeamLeaderReportAllocation'
+  'approveTeamLeaderProductionReport'
 ]) {
   assert(page.includes(apiName), `工作台页面必须调用 ${apiName}`)
 }
@@ -84,8 +82,7 @@ for (const marker of [
   'data-team-leader-report-active-order-abnormal',
   'data-team-leader-abnormal-report-dialog',
   'data-team-leader-structured-detail',
-  'data-team-leader-fifo-allocation',
-  'data-team-leader-allocation-table'
+  'data-team-leader-submitted-order-context'
 ]) {
   assert(page.includes(marker), `班组长工作台缺少当前 PRD 稳定选择器: ${marker}`)
 }
@@ -100,10 +97,10 @@ assert(page.includes('设备档案与状态'), '班组配置中心必须维护�
 assert(page.includes('工序异常关系'), '班组配置中心必须维护工序异常关系。')
 assert(page.includes('工序配置'), '生产组长必须通过工序配置统一表维护损耗、设备映射和参数标准。')
 assert(page.includes('报修') && page.includes('REPAIRING'), '设备状态必须支持报修，不得误写为保修。')
-assert(page.includes('allocationMode') && page.includes('FIFO') && page.includes('MANUAL'), '报工确认必须支持 FIFO 自动分配和手动分配。')
-assert(page.includes('buildAllocationSubmitLines'), '确认报工必须提交活跃订单分配明细。')
-assert(page.includes('getTeamLeaderActiveOrderList'), '异常上报和手动分配必须从活跃订单读取。')
-assert(!page.includes('label="生产工单ID"'), '异常上报不能要求手工填写生产工单 ID，必须来自活跃订单。')
+assert(page.includes('approveTeamLeaderProductionReport'), '批准报工必须沿用员工提交时选择的生产订单。')
+assert(!page.includes('buildAllocationSubmitLines'), '批准报工不得要求组长重新填写订单和数量明细。')
+assert(page.includes('getTeamLeaderActiveOrderList'), '活跃订单池仍须读取班组负责的订单。')
+assert(!page.includes('label="生产订单ID"'), '异常上报不能要求手工填写生产订单 ID，必须来自活跃订单。')
 assert(!page.includes('label="来源提交ID"'), '异常上报不能要求手工填写来源提交 ID。')
 assert(!page.includes('showProductionExceptionModule'), '不得保留独立异常页签模块。')
 assert(page.includes('data-team-leader-report-active-order-abnormal'), '活跃订单行必须提供报异常入口。')

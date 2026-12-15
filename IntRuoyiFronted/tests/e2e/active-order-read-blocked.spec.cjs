@@ -9,9 +9,11 @@ test('workbench renders explicit read diagnosis instead of silently hiding malfo
   assert.equal(page.includes('data-active-order-read-error'), true)
   assert.equal(page.includes('row.readBlocked'), true)
 })
-test('allocation picker excludes blocked records and explains them in the list', () => {
-  const start = page.indexOf('const allocatableActiveOrderOptions')
-  assert.equal(page.slice(start, start + 260).includes('readBlocked'), true)
+test('production report approval keeps the frontline-selected order', () => {
+  assert.equal(page.includes('allocatableActiveOrderOptions'), false)
+  assert.equal(page.includes('data-team-leader-allocation-table'), false)
+  assert.equal(page.includes('data-team-leader-submitted-order-context'), true)
+  assert.equal(page.includes('approveTeamLeaderProductionReport'), true)
 })
 test('frontline order picker shows diagnosis and prevents selection of invalid snapshot', () => {
   assert.equal(frontline.includes('activeOrder.readBlocked'), true)

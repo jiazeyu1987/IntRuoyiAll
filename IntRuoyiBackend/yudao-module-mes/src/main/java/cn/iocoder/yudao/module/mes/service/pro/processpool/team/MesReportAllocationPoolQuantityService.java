@@ -19,7 +19,7 @@ public class MesReportAllocationPoolQuantityService {
     public BigDecimal requirePoolQuantity(MesProProcessPoolEventDO event) {
         requireProductionEvent(event);
         BigDecimal output = event.getReportOutputQuantity();
-        if (output == null || output.compareTo(BigDecimal.ZERO) <= 0) {
+        if (output == null || output.compareTo(BigDecimal.ZERO) < 0) {
             throw exception(PRO_PROCESS_POOL_REPORT_ALLOCATION_QUANTITY_REQUIRED, event.getId());
         }
         return output;
@@ -32,7 +32,7 @@ public class MesReportAllocationPoolQuantityService {
         }
         try {
             JsonNode node = JsonUtils.getObjectMapper().readTree(event.getRawPayload()).get("outputQuantity");
-            if (node == null || !node.isNumber() || node.decimalValue().compareTo(BigDecimal.ZERO) <= 0) {
+            if (node == null || !node.isNumber() || node.decimalValue().compareTo(BigDecimal.ZERO) < 0) {
                 throw exception(PRO_PROCESS_POOL_REPORT_ALLOCATION_QUANTITY_REQUIRED, event.getId());
             }
             return node.decimalValue();

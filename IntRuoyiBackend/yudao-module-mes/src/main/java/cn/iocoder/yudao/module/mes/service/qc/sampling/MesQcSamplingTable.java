@@ -3,10 +3,7 @@ package cn.iocoder.yudao.module.mes.service.qc.sampling;
 import java.util.List;
 import java.util.Map;
 
-/**
- * GB/T 2828.1-2012，正文第14页表1、第15页表2-A的字码与名义样本量。
- * 这里只查询正常一次名义样本量，不执行 AQL 箭头规则或接收/拒收判定。
- */
+/** GB/T 2828.1-2012 Table 1 sample code and nominal sample size. */
 public final class MesQcSamplingTable {
 
     public static final String STANDARD = "GB/T 2828.1-2012 / ISO 2859-1:1999";
@@ -63,6 +60,12 @@ public final class MesQcSamplingTable {
             }
         }
         throw new IllegalStateException("抽样对照表未覆盖该批量");
+    }
+
+    static int sampleSize(String sampleCode) {
+        int index = CODES.indexOf(sampleCode);
+        if (index < 0) throw new IllegalArgumentException("样本量字码无效：" + sampleCode);
+        return SIZES[index];
     }
 
     private static Row row(long min, Long max, String codes) {

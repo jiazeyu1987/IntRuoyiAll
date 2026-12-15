@@ -20,8 +20,8 @@ class MesQcSamplingProjectionTest {
     void frontlineReceivesEachItemsFrozenQuantityAndSamplingEvidenceForDynamicRounds() {
         for (int round : List.of(1, 2, 7)) {
             String key = "PATROL";
-            var evidence = Map.of("VISUAL", MesQcSamplingPlan.calculate(new BigDecimal("3000"), "I"),
-                    "STRENGTH", MesQcSamplingPlan.calculate(new BigDecimal("3000"), "S3"));
+            var evidence = Map.of("VISUAL", MesQcSamplingPlan.calculate(new BigDecimal("3000"), "I", new BigDecimal("0.25")),
+                    "STRENGTH", MesQcSamplingPlan.calculate(new BigDecimal("3000"), "S3", new BigDecimal("1.0")));
             var task = MesPqcInspectionTaskDO.builder().id(1L).inspectionType("PATROL")
                     .qaItemCode("").inspectionRuleKey(key).businessDate(LocalDate.of(2026, 11, 5))
                     .roundNo(round).plannedInspectionQuantity(50)

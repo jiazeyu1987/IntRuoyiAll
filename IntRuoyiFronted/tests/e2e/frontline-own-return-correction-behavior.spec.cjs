@@ -37,22 +37,27 @@ function harness(mode = 'production', permissions = ['mes:pro-feedback:query']) 
     getOwnReturnDetail: async (request, type) => { reads.push(['detail', request, type]); return detail },
     resubmitOwnProduction: request => save(request), resubmitOwnPqc: request => save(request) }
   const code = ts.transpileModule(body, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText
-  const panel = Function(...Object.keys(context), `${code};return {open,openTask,choose,resubmit,clearSensitive,visible,rows,draft,reason,password,errorText,result,busy};`)(...Object.values(context))
+  const panel = Function(...Object.keys(context), `${code};return {open,openTask,choose,navigateToTask,resubmit,clearSensitive,visible,rows,draft,reason,password,errorText,result,busy};`)(...Object.values(context))
   return { panel, reads, writes, emits, setDetail: value => { detail = value }, setSave: fn => { save = fn } }
 }
-test('actual dialog template compiles and neither frontline screen offers the return button', () => {
+test('actual dialog template compiles and production screen offers the return correction entry', () => {
   const compiled = compileTemplate({ source: descriptor.template.content, filename, id: 'own-return' })
   assert.deepEqual(compiled.errors, [])
   const parent = parse(fs.readFileSync(path.resolve(__dirname, '../../src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'), 'utf8')).descriptor
   const walk = node => [node, ...(node.children || []).flatMap(walk)]
   const buttons = walk(parent.template.ast).filter(n => n.type === 1 && n.props.some(p => p.type === 6 && p.name === 'data-frontline-own-return-entry'))
-  assert.equal(buttons.length, 0)
-  assert.match(parent.template.content, /复核状态：{{ pqcReviewLabel }}/)
-  assert.match(parent.template.content, /退回待修改 {{ pqcReviewCounts.returned }}/)
+  assert.equal(buttons.length, 1)
+  assert.match(buttons[0].props.map(p => p.exp?.content || '').join(' '), /openOwnReturnCorrection/)
+  assert.match(buttons[0].props.map(p => p.exp?.content || '').join(' '), /ownProductionReturns\.length > 0/)
+  assert.match(parent.template.content, /@navigate="navigateToOwnProductionReturn"/)
+  assert.match(parent.scriptSetup.content, /requireExactProcessIdentity/)
+  assert.match(parent.scriptSetup.content, /panel\.openTask\(/)
+  assert.match(parent.scriptSetup.content, /actualEmployeeId/)
   assert.match(parent.template.content, /FrontlineReturnCorrectionPanel v-if="!isPqcMode"/)
-  for (const marker of ['data-pqc-fullscreen-toggle', 'data-production-fullscreen-toggle']) {
-    assert.ok(walk(parent.template.ast).some(n => n.type === 1 && n.tag === 'button' && n.props.some(p => p.type === 6 && p.name === marker)))
-  }
+  const correctionPanel = parse(fs.readFileSync(filename, 'utf8')).descriptor
+  assert.match(correctionPanel.template.content, /进入对应工序/)
+  assert.match(correctionPanel.scriptSetup.content, /emit\('navigate', row\)/)
+  assert.ok(walk(parent.template.ast).some(n => n.type === 1 && n.props.some(p => p.type === 6 && p.name === 'data-production-fullscreen-toggle')))
 })
 test('production home action retains readable 18px text after the actual stage scaling', () => {
   const parent = parse(fs.readFileSync(path.resolve(__dirname, '../../src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'), 'utf8')).descriptor
@@ -61,8 +66,8 @@ test('production home action retains readable 18px text after the actual stage s
     .find(d => d.name.getText(ast) === 'productionStageStyle')
   assert.ok(declaration)
   const scale = vue.ref(1)
-  const actualStyle = Function('computed', 'productionViewportScale', 'PRODUCTION_CANVAS_WIDTH', 'PRODUCTION_CANVAS_HEIGHT',
-    `return ${declaration.initializer.getText(ast)}`)(vue.computed, scale, 1920, 1080)
+  const actualStyle = Function('computed', 'productionViewportScale', 'PRODUCTION_CANVAS_WIDTH', 'PRODUCTION_CANVAS_HEIGHT', 'productionCanvasHeight',
+    `return ${declaration.initializer.getText(ast)}`)(vue.computed, scale, 1920, 1080, vue.ref(1080))
   assert.match(fs.readFileSync(path.resolve(__dirname, '../../src/views/mes/pro/feedback/frontlineFixedTemplate.scss'), 'utf8'), /\.frontline-production-stage \.frontline-return-actions > button\s*\{\s*font-size:\s*var\(--frontline-production-return-action-font-size\)/)
   for (const value of [1, 0.5, 0.7]) {
     scale.value = value
@@ -73,6 +78,11 @@ test('unauthorized handler cannot load return tasks or submit a correction', asy
   const h = harness('production', []); await h.panel.open(); await h.panel.resubmit()
   assert.deepEqual(h.reads, []); assert.deepEqual(h.writes, []); assert.equal(h.panel.visible.value, false)
   assert.match(h.panel.errorText.value, /权限/)
+})
+test('own return row closes the list and asks the parent to enter its original process', async () => {
+  const h = harness(); await h.panel.open(); h.panel.navigateToTask(row)
+  assert.equal(h.panel.visible.value, false)
+  assert.deepEqual(h.emits, [['navigate', row]])
 })
 test('own production changes an actual parameter, retaining quantity, original event and exact rejected round', async () => {
   const h = harness(); await h.panel.open(); await h.panel.choose(row)

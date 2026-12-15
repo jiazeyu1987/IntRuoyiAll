@@ -26,4 +26,9 @@ public class MesProRouteVersionCreateReqVO {
     @Schema(description = "迁移时对缺失允许超量比例的显式统一补值，范围 0 到 100")
     private BigDecimal missingOveragePercent;
 
+    @Schema(description = "显式设置本次候选版本中所有批记录产出物的系数")
+    @jakarta.validation.constraints.DecimalMin(value = "0", inclusive = false,
+            message = "批记录产出物系数必须大于 0")
+    private BigDecimal batchOutputMaterialQuantityFactor;
+
 }

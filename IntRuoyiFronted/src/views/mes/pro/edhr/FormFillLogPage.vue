@@ -90,7 +90,7 @@
           </el-table-column>
           <el-table-column
             v-if="isColumnVisible('workOrderCode')"
-            label="生产工单号"
+            label="生产订单号"
             prop="workOrderCode"
             :min-width="getColumnMinWidthString('workOrderCode', 160)"
             v-bind="sortColumnAttrs('workOrderCode')"
@@ -213,7 +213,7 @@
               <el-input
                 v-model="productionReportRevisionQuery.workOrderCode"
                 clearable
-                placeholder="生产工单号"
+                placeholder="生产订单号"
                 @keyup.enter="getProductionReportRevisionList"
               />
               <el-input
@@ -247,7 +247,7 @@
               row-key="revisionId"
               :show-overflow-tooltip="true"
             >
-              <el-table-column label="生产工单号" prop="workOrderCode" min-width="160">
+              <el-table-column label="生产订单号" prop="workOrderCode" min-width="160">
                 <template #default="{ row }">
                   <WorkOrderCodeLink :code="row.workOrderCode" v-if="row.workOrderCode" /><span v-else>{{ row.workOrderName || '--' }}</span>
                 </template>
@@ -299,7 +299,7 @@
       <el-descriptions-item label="表单名称">{{ detail.formName || detail.batchRecordReportId || '--' }}</el-descriptions-item>
       <el-descriptions-item label="执行编号"><ExecutionCodeLink :code="detail.executionCode" :execution-id="detail.executionId" /></el-descriptions-item>
       <el-descriptions-item label="批号"><ProductionBatchCodeLink :code="detail.batchCode" /></el-descriptions-item>
-      <el-descriptions-item label="生产工单号"><WorkOrderCodeLink :code="detail.workOrderCode" /></el-descriptions-item>
+      <el-descriptions-item label="生产订单号"><WorkOrderCodeLink :code="detail.workOrderCode" /></el-descriptions-item>
       <el-descriptions-item label="填写人">{{ detail.actorName || detail.actorId || '--' }}</el-descriptions-item>
       <el-descriptions-item label="填写时间">{{ formatFormLogDateTime(detail.changedAt) }}</el-descriptions-item>
     </el-descriptions>
@@ -370,7 +370,7 @@
       border
       class="mb-12px"
     >
-      <el-descriptions-item label="生产工单号">
+      <el-descriptions-item label="生产订单号">
         <WorkOrderCodeLink :code="productionReportRevisionDetail.workOrderCode" v-if="productionReportRevisionDetail.workOrderCode" /><span v-else>{{ productionReportRevisionDetail.workOrderName || '--' }}</span>
       </el-descriptions-item>
       <el-descriptions-item label="工序">
@@ -440,7 +440,7 @@ const activeLogSource = ref<'FORM_FILL' | 'PRODUCTION_REPORT_REVISION'>('FORM_FI
 const defaultColumns: UserTableColumnDefinition[] = [
   { key: 'formName', label: '表单名称', minWidth: 180 },
   { key: 'batchCode', label: '批号', minWidth: 150 },
-  { key: 'workOrderCode', label: '生产工单号', minWidth: 160 },
+  { key: 'workOrderCode', label: '生产订单号', minWidth: 160 },
   { key: 'executionCode', label: '执行编号', minWidth: 160 },
   { key: 'actorName', label: '填写人', minWidth: 120 },
   { key: 'changedAt', label: '填写时间', width: 210 },
@@ -515,10 +515,10 @@ const formFillLogQuickFilterDefinitions: TableQuickFilterDefinition[] = [
   { key: 'batchCode', label: '批号', type: 'text', queryParamKey: 'batchCode', placeholder: '批号' },
   {
     key: 'workOrderCode',
-    label: '生产工单号',
+    label: '生产订单号',
     type: 'text',
     queryParamKey: 'workOrderCode',
-    placeholder: '生产工单号'
+    placeholder: '生产订单号'
   },
   {
     key: 'executionCode',
@@ -775,7 +775,7 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
   },
   {
     key: 'workOrderCode',
-    label: '生产工单号',
+    label: '生产订单号',
     type: 'text',
     getValue: (row) =>
       [row.workOrderCode, row.workOrderCode || '--', resolveEvidenceLabel(row.contextStatus)].join(
@@ -794,7 +794,7 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
 const listFilterColumns1 = [
   {
     key: 'workOrderCode',
-    label: '生产工单号',
+    label: '生产订单号',
     visible: true
   },
   {
@@ -842,7 +842,7 @@ const listFilterColumns1 = [
 const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
   {
     key: 'workOrderCode',
-    label: '生产工单号',
+    label: '生产订单号',
     type: 'text',
     getValue: (row) => [row.workOrderCode || row.workOrderName || '--'].join(' ')
   },

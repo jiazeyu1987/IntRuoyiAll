@@ -295,7 +295,7 @@ function resolveDatabaseFixture() {
   assert.ok(Number.isFinite(Number(batchExecutionId)), '数据库夹具必须包含真实批次执行 ID')
   assert.ok(Number.isFinite(Number(taskId)), '数据库夹具必须包含真实任务 ID')
   assert.equal(sourceFieldCode, CELL_LINK_SOURCE_FIELD_CODE, '数据库夹具必须命中生产批号单元格链接规则')
-  assert.ok(sourceBatchCode, '数据库夹具生产工单批号不得为空')
+  assert.ok(sourceBatchCode, '数据库夹具生产订单批号不得为空')
 
   return {
     tenantId,
@@ -534,7 +534,7 @@ function writeEvidence(result) {
     '',
     '- BDD: 数据库夹具发现 -> Given 本机数据库存在授权租户账号与非作废 eDHR 批次任务 When 执行真实 E2E Then 脚本从数据库读取批次和任务；若初始执行 ID 为空，则由真实打开动作创建。',
     '- BDD: 打开工序任务 -> Given 批次详情存在可打开任务 When 用户点击打开填写 Then 前端调用真实 `/mes/pro/edhr-batch-execution/task/open` 并进入既有 eDHR 执行页。',
-    '- BDD: 单元格链接自动落库 -> Given 批记录存在生产工单 batchCode 链接规则 When 用户打开执行记录 Then `task/open` 返回 `cellLinkAutoPersist`，详情接口包含已保存单元格值，页面输入框显示相同值。',
+    '- BDD: 单元格链接自动落库 -> Given 批记录存在生产订单 batchCode 链接规则 When 用户打开执行记录 Then `task/open` 返回 `cellLinkAutoPersist`，详情接口包含已保存单元格值，页面输入框显示相同值。',
     '',
     '## Result',
     ''
@@ -816,7 +816,7 @@ async function runRealFlow(config) {
     assert.equal(
       normalizeComparableValue(persistedCellValue.value),
       normalizeComparableValue(config.sourceBatchCode),
-      '执行详情保存值必须等于生产工单批号'
+      '执行详情保存值必须等于生产订单批号'
     )
     await page.locator('body').waitFor({ state: 'visible', timeout: 60000 })
     assert.ok(EXECUTION_ROUTES.has(new URL(page.url()).pathname), `打开工序任务后必须进入 eDHR 执行页：${page.url()}`)

@@ -2084,6 +2084,26 @@ watch(
 
 const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() => [
   {
+    key: 'keyword',
+    label: '关键词',
+    type: 'text',
+    getValue: (row) =>
+      [
+        resolveBusinessTitleLabel(row),
+        resolveBusinessIdentifierLabel(row),
+        edhrReadDisplay(row).taskLabel,
+        edhrReadDisplay(row).sourceStatus,
+        edhrReadDisplay(row).businessStatus,
+        edhrReadDisplay(row).decisionLabel,
+        edhrReadDisplay(row).decisionSourceStatus,
+        edhrReadDisplay(row).opinion,
+        row.sourceRemark,
+        row.terminationReason,
+        ...resolveVisibleDccKeyFields(row).flatMap((field) => [field.label, field.value]),
+        ...resolveVisibleBusinessContextTags(row).map(resolveBusinessContextTagLabel)
+      ].join(' ')
+  },
+  {
     key: 'capabilities',
     label: '能力',
     type: 'text',

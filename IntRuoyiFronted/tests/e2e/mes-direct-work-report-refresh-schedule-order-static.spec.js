@@ -62,7 +62,7 @@ assert(
     && scheduleOrderPageSource.includes('row.erpWorkOrderCode')
     && scheduleOrderPageSource.includes('const handleScheduleOrderRefresh = async')
     && scheduleOrderPageSource.includes('callback: handleScheduleOrderRefresh'),
-  '排产工单页必须监听刷新 payload，并只对当前列表中的受影响排产工单/来源生产工单重新拉取真实进度。'
+  '排产工单页必须监听刷新 payload，并只对当前列表中的受影响排产工单/来源生产订单重新拉取真实进度。'
 )
 
 console.log('PASS: MES direct work report refresh affected schedule orders static contract')

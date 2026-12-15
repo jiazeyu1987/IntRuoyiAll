@@ -598,7 +598,7 @@ async function createBatch(page) {
   await dialogLocator.first().waitFor({ state: 'visible', timeout: 30000 })
   const dialog = await firstVisible(dialogLocator, 'batch create dialog')
 
-  const workOrderItem = dialog.locator('.el-form-item').filter({ hasText: '生产工单' })
+  const workOrderItem = dialog.locator('.el-form-item').filter({ hasText: '生产订单' })
   const workOrderInput = await firstVisible(workOrderItem.locator('input'), 'work order select input')
   await workOrderInput.click()
   await workOrderInput.fill(WORK_ORDER_CODE)
@@ -751,9 +751,9 @@ async function openPqcReviewEntry(page, batch) {
   const conditionRow = filter.locator('.table-multi-filter__condition-row').first()
   await conditionRow.waitFor({ state: 'visible', timeout: 30000 })
   const fieldControl = conditionRow.locator('.table-multi-filter__field-select')
-  if (!/生产工单/.test((await fieldControl.innerText()).trim())) {
+  if (!/生产订单/.test((await fieldControl.innerText()).trim())) {
     await fieldControl.click()
-    const option = page.locator('.el-select-dropdown__item:visible').filter({ hasText: '生产工单' })
+    const option = page.locator('.el-select-dropdown__item:visible').filter({ hasText: '生产订单' })
     await option.first().waitFor({ state: 'visible', timeout: 30000 })
     await clickVisible(option, 'PQC work order filter option')
   }

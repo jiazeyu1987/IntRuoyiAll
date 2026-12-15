@@ -227,7 +227,7 @@ class MesProFrontlineFeedbackSubmitServiceTest {
         assertEquals(31L, ((Number) after.get("processId")).longValue());
         assertEquals(9001L, ((Number) after.get("actualEmployeeId")).longValue());
         assertEquals(9001L, ((Number) after.get("signatureEmployeeId")).longValue());
-        assertEquals(0, new BigDecimal("100.500")
+        assertEquals(0, new BigDecimal("100")
                 .compareTo(new BigDecimal(String.valueOf(after.get("outputQuantity")))));
         assertEquals(0, new BigDecimal("2.500")
                 .compareTo(new BigDecimal(String.valueOf(after.get("lossQuantity")))));
@@ -282,14 +282,14 @@ class MesProFrontlineFeedbackSubmitServiceTest {
             return true;
         }));
         verify(submitAuthorizationService).authorizeActiveOrder(9001L, 81L, 41L, 21L, 71L, 31L);
-        verify(processPoolSubmitEventService).createInitialAllocation(801L, 81L, new BigDecimal("100.500"));
+        verify(processPoolSubmitEventService).createInitialAllocation(801L, 81L, new BigDecimal("100"));
         inOrder.verify(lossReasonValidator).requireSnapshotLossReasons(
                 any(),
                 eq(MesProFrontlineFeedbackSubmitTestData.buildSubmitReq().getFeedbackPayload().getLossDetails()),
                 eq(new BigDecimal("2.500")));
         inOrder.verify(feedbackService).createFrontlineFeedback(argThat(payload -> {
-            assertEquals(new BigDecimal("103.000"), payload.getFeedbackQuantity());
-            assertEquals(new BigDecimal("100.500"), payload.getQualifiedQuantity());
+            assertEquals(new BigDecimal("102.500"), payload.getFeedbackQuantity());
+            assertEquals(new BigDecimal("100"), payload.getQualifiedQuantity());
             assertEquals(new BigDecimal("2.500"), payload.getUnqualifiedQuantity());
             assertEquals(8301L, payload.getLossReasonId());
             assertEquals("LOSS-001", payload.getLossReasonCodeSnapshot());
@@ -329,8 +329,10 @@ class MesProFrontlineFeedbackSubmitServiceTest {
         var input = new MesFrontlineProcessMaterial(503L,"A003","原料",null,"INPUT",null,List.of(),null,null,null,List.of(),List.of(),List.of(),null);
         MesProFrontlineFeedbackSubmitSnapshotTestSupport.stubAuthorization(submitAuthorizationService,List.of(
                 selection.withEvidence(input,selection.source().hash()),
-                new MesFrontlineProcessMaterial(501L,"A001","弹簧",null,BigDecimal.ONE),
-                new MesFrontlineProcessMaterial(502L,"A002","杠杆",null,BigDecimal.ONE)));
+                new MesFrontlineProcessMaterial(501L,"A001","弹簧",null,"OUTPUT",BigDecimal.ONE,List.of(),
+                        null,null,null,List.of(),List.of(),List.of(),null,BigDecimal.ONE,new BigDecimal("1000")),
+                new MesFrontlineProcessMaterial(502L,"A002","杠杆",null,"OUTPUT",BigDecimal.ONE,List.of(),
+                        null,null,null,List.of(),List.of(),List.of(),null,BigDecimal.ONE,new BigDecimal("1000"))));
         when(activeOrderSnapshotResolver.lockPickSelection(81L)).thenReturn(selection);
         when(processPoolSubmitEventService.findExistingSubmitEvent(any())).thenReturn(Optional.empty());
         when(feedbackService.createFrontlineFeedback(any())).thenReturn(501L);
@@ -411,11 +413,11 @@ class MesProFrontlineFeedbackSubmitServiceTest {
         }
 
         verify(feedbackService).createFrontlineFeedback(argThat(payload ->
-                new BigDecimal("103.000").compareTo(payload.getFeedbackQuantity()) == 0
-                        && new BigDecimal("100.500").compareTo(payload.getQualifiedQuantity()) == 0
+                new BigDecimal("102.500").compareTo(payload.getFeedbackQuantity()) == 0
+                        && new BigDecimal("100").compareTo(payload.getQualifiedQuantity()) == 0
                         && new BigDecimal("2.500").compareTo(payload.getUnqualifiedQuantity()) == 0));
         verify(processPoolSubmitEventService).createInitialAllocation(
-                801L, 81L, new BigDecimal("100.500"));
+                801L, 81L, new BigDecimal("100"));
         verifyNoInteractions(feedbackMaterialService);
     }
 
@@ -440,6 +442,7 @@ class MesProFrontlineFeedbackSubmitServiceTest {
         verify(feedbackService).createFrontlineFeedback(argThat(payload ->
                 new BigDecimal("202.500").compareTo(payload.getFeedbackQuantity()) == 0
                         && new BigDecimal("200").compareTo(payload.getQualifiedQuantity()) == 0
+                        && new BigDecimal("2.500").compareTo(payload.getUnqualifiedQuantity()) == 0
                         && Long.valueOf(41L).equals(payload.getWorkOrderId())));
         verify(processPoolSubmitEventService).createSubmitEvent(argThat(payload ->
                 new BigDecimal("200").compareTo(payload.getOutputQuantity()) == 0
@@ -448,7 +451,7 @@ class MesProFrontlineFeedbackSubmitServiceTest {
     }
 
     @Test
-    void shouldUseMinimumMaterialCompletionForProgressAndPersistEveryMaterial() {
+    void shouldDeriveProductionQuantityFromOutputMaterialsAndPersistEveryMaterial() {
         when(processPoolSubmitEventService.findExistingSubmitEvent(any())).thenReturn(Optional.empty());
         when(feedbackService.createFrontlineFeedback(any())).thenReturn(501L);
         when(processPoolSubmitEventService.createSubmitEvent(any())).thenReturn(801L);
@@ -467,7 +470,9 @@ class MesProFrontlineFeedbackSubmitServiceTest {
         }
 
         verify(feedbackService).createFrontlineFeedback(argThat(payload ->
-                new BigDecimal("3").compareTo(payload.getFeedbackQuantity()) == 0));
+                new BigDecimal("5").compareTo(payload.getFeedbackQuantity()) == 0
+                        && new BigDecimal("5").compareTo(payload.getQualifiedQuantity()) == 0
+                        && BigDecimal.ZERO.compareTo(payload.getUnqualifiedQuantity()) == 0));
         verify(feedbackMaterialService).createMaterials(argThat(command -> {
             assertEquals(501L, command.feedbackId());
             assertEquals(627L, command.routeVersionId());
@@ -476,18 +481,35 @@ class MesProFrontlineFeedbackSubmitServiceTest {
             return true;
         }));
         verify(processPoolSubmitEventService).createSubmitEvent(argThat(payload ->
-                new BigDecimal("3").compareTo(payload.getOutputQuantity()) == 0
+                new BigDecimal("5").compareTo(payload.getOutputQuantity()) == 0
+                        && new BigDecimal("5").compareTo((BigDecimal) payload.getRawPayload().get("outputQuantity")) == 0
+                        && new BigDecimal("5").compareTo((BigDecimal) payload.getRawPayload().get("progressQuantity")) == 0
                         && ((List<?>) payload.getRawPayload().get("materialDetails")).stream()
                                 .map(item -> ((MesProFrontlineFeedbackMaterialReqVO) item).getMaterialName())
                                 .toList().equals(List.of("弹簧", "杠杆"))));
-        verify(processPoolSubmitEventService).createInitialAllocation(801L, 81L, new BigDecimal("3"));
+        verify(processPoolSubmitEventService).createInitialAllocation(801L, 81L, new BigDecimal("5"));
         verify(parameterAuditService, times(2)).resolveAndApplyMaterial(
                 eq(request), any(), any(), any(), any());
         verify(parameterAuditService, never()).resolveAndApply(request);
     }
 
     @Test
-    void shouldAllowPartialOutputMaterialSubmission() {
+    void shouldRejectMissingConfiguredOutputMaterial() {
+        MesProFrontlineFeedbackSubmitReqVO request = MesProFrontlineFeedbackSubmitTestData.buildSubmitReq();
+        request.setMaterialDetails(List.of(request.getMaterialDetails().get(0)));
+
+        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(9001L);
+            assertThrows(ServiceException.class, () ->
+                    MesProFrontlineFeedbackSubmitSnapshotTestSupport.submit(submitService, request));
+        }
+
+        verifyNoInteractions(feedbackService, feedbackMaterialService, signatureService);
+        org.mockito.Mockito.verify(processPoolSubmitEventService, org.mockito.Mockito.never()).createSubmitEvent(any());
+    }
+
+    @Test
+    void shouldSaveExplicitZeroForEveryOutputMaterialWithoutProgressAllocation() {
         when(processPoolSubmitEventService.findExistingSubmitEvent(any())).thenReturn(Optional.empty());
         when(feedbackService.createFrontlineFeedback(any())).thenReturn(501L);
         when(processPoolSubmitEventService.createSubmitEvent(any())).thenReturn(801L);
@@ -495,39 +517,21 @@ class MesProFrontlineFeedbackSubmitServiceTest {
                 .thenReturn(4001L);
         stubValidLossReason();
         MesProFrontlineFeedbackSubmitReqVO request = MesProFrontlineFeedbackSubmitTestData.buildSubmitReq();
-        request.setMaterialDetails(List.of(request.getMaterialDetails().get(0)));
+        request.getMaterialDetails().forEach(material -> material.setOutputQuantity(BigDecimal.ZERO));
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(9001L);
-            assertEquals(801L, MesProFrontlineFeedbackSubmitSnapshotTestSupport.submit(submitService, request).getProcessPoolEventId());
+            assertEquals(801L, MesProFrontlineFeedbackSubmitSnapshotTestSupport.submit(submitService, request)
+                    .getProcessPoolEventId());
         }
 
         verify(feedbackService).createFrontlineFeedback(argThat(payload ->
-                new BigDecimal("103.000").compareTo(payload.getFeedbackQuantity()) == 0));
-        verify(feedbackMaterialService).createMaterials(argThat(command -> {
-            assertEquals(List.of(501L), command.entries().stream()
-                    .map(MesProFeedbackMaterialCreateCommand.Entry::materialId).toList());
-            return true;
-        }));
-        verify(processPoolSubmitEventService).createInitialAllocation(801L, 81L, new BigDecimal("100.500"));
-    }
-
-    @Test
-    void shouldRejectExplicitZeroMaterialFactsBeforeFormalWrite() {
-        MesProFrontlineFeedbackSubmitReqVO request = MesProFrontlineFeedbackSubmitTestData.buildSubmitReq();
-        request.getMaterialDetails().forEach(material -> material
-                .setOutputQuantity(BigDecimal.ZERO)
-                .setLossQuantity(BigDecimal.ZERO)
-                .setLossDetails(List.of()));
-
-        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
-            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(9001L);
-            ServiceException error = assertThrows(ServiceException.class, () -> MesProFrontlineFeedbackSubmitSnapshotTestSupport.submit(submitService, request));
-            assertTrue(error.getMessage().contains("完成数量必须大于 0"));
-        }
-
-        verifyNoInteractions(feedbackService, feedbackMaterialService,  signatureService);
-        org.mockito.Mockito.verify(processPoolSubmitEventService, org.mockito.Mockito.never()).createSubmitEvent(any());
+                BigDecimal.ZERO.compareTo(payload.getQualifiedQuantity()) == 0
+                        && new BigDecimal("2.500").compareTo(payload.getUnqualifiedQuantity()) == 0));
+        verify(feedbackMaterialService).createMaterials(argThat(command -> command.entries().size() == 2
+                && command.entries().stream().allMatch(entry -> BigDecimal.ZERO.compareTo(entry.outputQuantity()) == 0)));
+        verify(processPoolSubmitEventService).createSubmitEvent(argThat(payload ->
+                BigDecimal.ZERO.compareTo(payload.getOutputQuantity()) == 0));
         org.mockito.Mockito.verify(processPoolSubmitEventService, org.mockito.Mockito.never()).createInitialAllocation(any(), any(), any());
     }
 

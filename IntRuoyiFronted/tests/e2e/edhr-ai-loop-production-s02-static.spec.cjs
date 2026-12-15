@@ -25,16 +25,16 @@ for (const selector of [
 
 for (const selector of [
   'data-team-leader-submission-work-order-code',
-  'data-team-leader-review-event-id',
+  'data-production-report-approve-event-id',
   'data-team-leader-review-dialog',
-  'data-team-leader-review-status',
-  'data-team-leader-review-signature-password',
-  'data-team-leader-fifo-allocation',
-  'data-team-leader-allocation-summary',
+  'data-team-leader-submitted-order-context',
+  'data-team-leader-clearance-confirmed',
+  'data-team-leader-review-signature',
   'data-team-leader-review-submit'
 ]) {
   assert.match(teamLeaderPage, new RegExp(selector), `team leader review page missing ${selector}`)
 }
+assert.doesNotMatch(teamLeaderPage, /data-team-leader-allocation-table|data-team-leader-allocation-summary|data-team-leader-fifo-allocation/)
 
 assert.match(runner, /for \(const step of baseline.productionProcesses\)/)
 assert.match(runner, /async function submitOneProductionReport\(/)
@@ -47,10 +47,11 @@ assert.match(runner, /data-frontline-production-process-option/)
 assert.match(runner, /data-production-output-quantity/)
 assert.match(runner, /data-production-submit-signature-password/)
 assert.match(runner, /\/mes\/pro\/feedback\/frontline\/submit/)
-assert.match(runner, /data-team-leader-review-event-id/)
-assert.match(runner, /data-team-leader-fifo-allocation/)
-assert.match(runner, /\/mes\/pro\/process-pool\/team-leader\/submission\/allocation\/confirm/)
-assert.doesNotMatch(runner, /data-team-leader-review-signature-password\] input/, 'team leader signature locator must target the rendered input directly')
+assert.match(runner, /data-production-report-approve-event-id/)
+assert.match(runner, /data-team-leader-submitted-order-context/)
+assert.match(runner, /\/submission\/approve/)
+assert.match(runner, /assert\.doesNotMatch\(payload, \/"allocations"/)
+assert.doesNotMatch(runner, /data-team-leader-fifo-allocation|submission\/allocation\/confirm/)
 assert.match(runner, /async function executeProductionAndPqcInterleaved\(page, manifestOrder, activeOrder\)/, 'runner must interleave S02 production with S03 PQC instead of batching all production first')
 assert.match(runner, /const processExecution = await runWithStage\('S02',[\s\S]*executeProductionAndPqcInterleaved\(page, mainOrder, activeOrders\[0\]\)/, 'runner must use the interleaved S02/S03 execution plan')
 assert.doesNotMatch(runner, /const production = await submitProductionReports\(page, ordersForMode\(manifest\)\[0\], activeOrders\[0\]\)[\s\S]*const pqc = await submitPqcInspections\(page, ordersForMode\(manifest\)\[0\], production\)/, 'runner must not complete all production before all PQC')
@@ -59,4 +60,4 @@ assert.doesNotMatch(runner, /fetch\(/)
 
 console.log('PASS: eDHR AI loop S02 production submission and review static contract')
 
-assert.match(runner, /data-production-report-allocation-event-id/)
+assert.match(runner, /data-production-report-approve-event-id/)

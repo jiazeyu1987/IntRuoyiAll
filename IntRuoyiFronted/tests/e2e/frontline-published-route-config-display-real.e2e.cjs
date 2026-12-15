@@ -204,7 +204,7 @@ async function selectTargetOrder(page, screen, activeOrders) {
   if (!TARGET.workOrderCode) return activeOrders[0]
   const targetOrder = activeOrders.find((order) => order.workOrderCode === TARGET.workOrderCode)
   if (!targetOrder) {
-    throw new E2EBlockedError(`当前活跃订单列表找不到目标生产工单：${TARGET.workOrderCode}`)
+    throw new E2EBlockedError(`当前活跃订单列表找不到目标生产订单：${TARGET.workOrderCode}`)
   }
   const picker = await openPicker(screen, '[data-frontline-production-active-order-card]')
   const input = picker.locator('input[aria-label="输入订单号筛选活跃订单"]').first()

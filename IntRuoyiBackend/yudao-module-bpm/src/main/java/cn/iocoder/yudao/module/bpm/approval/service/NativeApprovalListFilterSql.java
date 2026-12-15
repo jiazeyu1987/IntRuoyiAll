@@ -20,6 +20,7 @@ public final class NativeApprovalListFilterSql {
         facts.put("applicant",userLabel("CAST(COALESCE(NULLIF(p.START_USER_ID_,''),"+variable(process,tenant,"PROCESS_START_USER_ID")+") AS UNSIGNED)","CAST(t.TENANT_ID_ AS UNSIGNED)"));
         facts.put("created",done?"t.START_TIME_":"t.CREATE_TIME_");
         facts.put("capabilities","'AUDIT NOTIFICATION'");
+        facts.put("requiresSignature","TRUE");
         if(done) {
             String status=taskVariable("TASK_STATUS"),reason=taskVariable("TASK_REASON");
             facts.put("completed","t.END_TIME_");
@@ -47,7 +48,7 @@ public final class NativeApprovalListFilterSql {
         var facts=processFacts("p.PROC_INST_ID_","p.TENANT_ID_","p.NAME_","'MY_INITIATED'");
         facts.put("sourceLabel","'流程实例'"); facts.put("nodeName","'我发起的'");facts.put("nodeStatus","'我发起的'");
         facts.put("applicant",userLabel("CAST(COALESCE(NULLIF(p.START_USER_ID_,''),"+variable("p.PROC_INST_ID_","p.TENANT_ID_","PROCESS_START_USER_ID")+") AS UNSIGNED)","CAST(p.TENANT_ID_ AS UNSIGNED)"));
-        facts.put("created","p.START_TIME_");facts.put("initiated","p.START_TIME_");facts.put("completed","p.END_TIME_");facts.put("capabilities","'AUDIT NOTIFICATION'");
+        facts.put("created","p.START_TIME_");facts.put("initiated","p.START_TIME_");facts.put("completed","p.END_TIME_");facts.put("capabilities","'AUDIT NOTIFICATION'");facts.put("requiresSignature","FALSE");
         var projections=new LinkedHashMap<String,String>();
         enrichers.forEach(e -> e.enrichFilterFacts(facts, new ApprovalTaskSummaryEnricher.FilterContext(
                 "BPM_PROCESS_INSTANCE", "p.PROC_INST_ID_", "p.TENANT_ID_",
@@ -59,7 +60,7 @@ public final class NativeApprovalListFilterSql {
         facts.put("title",titleTranslations("c.process_instance_name"));
         facts.put("identifier",identifier("NULL","c.process_instance_id","CAST(c.id AS CHAR)"));
         facts.put("businessStatus","'CC'");facts.put("nodeStatus","'抄送我的'");facts.put("nodeName",mappedNode("c.activity_name","c.activity_id"));
-        facts.put("applicant",userLabel("c.start_user_id","c.tenant_id"));facts.put("reviewer","'--'");facts.put("created","c.create_time");facts.put("capabilities","'AUDIT NOTIFICATION'");
+        facts.put("applicant",userLabel("c.start_user_id","c.tenant_id"));facts.put("reviewer","'--'");facts.put("created","c.create_time");facts.put("capabilities","'AUDIT NOTIFICATION'");facts.put("requiresSignature","FALSE");
         var projections=new LinkedHashMap<String,String>();
         enrichers.forEach(e -> e.enrichFilterFacts(facts, new ApprovalTaskSummaryEnricher.FilterContext(
                 "BPM_PROCESS_COPY", "c.process_instance_id", "CAST(c.tenant_id AS CHAR)",

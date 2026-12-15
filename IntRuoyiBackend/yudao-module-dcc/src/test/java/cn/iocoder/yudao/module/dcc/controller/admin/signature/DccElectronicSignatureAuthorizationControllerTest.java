@@ -80,11 +80,11 @@ class DccElectronicSignatureAuthorizationControllerTest {
         List<Method> personalEndpoints = List.of(
                 DccElectronicSignatureAuthorizationController.class.getMethod("getMySignatureImage"),
                 DccElectronicSignatureAuthorizationController.class.getMethod("uploadMySignatureImage",
-                        MultipartFile.class, String.class),
+                        MultipartFile.class),
                 DccElectronicSignatureAuthorizationController.class.getMethod("enableMySignatureImage",
-                        Long.class, String.class),
+                        Long.class),
                 DccElectronicSignatureAuthorizationController.class.getMethod("disableMySignatureImage",
-                        String.class)
+                        new Class<?>[0])
         );
 
         for (Method endpoint : personalEndpoints) {

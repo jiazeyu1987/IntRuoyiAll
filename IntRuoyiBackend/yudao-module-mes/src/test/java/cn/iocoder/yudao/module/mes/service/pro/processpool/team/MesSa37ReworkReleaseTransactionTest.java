@@ -314,7 +314,7 @@ class MesSa37ReworkReleaseTransactionTest {
                 .routeVersionId(41L).qaProcessId(51L).regulationVersionId(42L).taskStatus("CONFIRMED")
                 .inspectionItemPlanJson("{\"ITEM-1\":1}")
                 .inspectionSamplingPlanJson(JsonUtils.toJsonString(java.util.Map.of("ITEM-1",
-                        cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(BigDecimal.ONE,"II"))))
+                        cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(BigDecimal.ONE,"II", new BigDecimal("0.4")))))
                 .plannedInspectionQuantity(1).actualInspectionQuantity(1).businessDate(LocalDate.of(2026,10,5)).submittedEventId(451L).build());
         var work=MesProWorkOrderDO.builder().id(30L).code("B-30").productId(1001L).quantity(BigDecimal.TEN).batchCode("BATCH-30").build();
         work.setTenantId(1L);workOrders.insert(work);

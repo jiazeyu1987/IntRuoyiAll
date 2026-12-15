@@ -15,6 +15,7 @@ public class MesReportAllocationSaveCommand {
     private Integer expectedVersion;
     private String idempotencyKey;
     private String allocationMode;
+    private Boolean directOrderApproval;
     private String reason;
     private String signaturePassword;
     private List<MesReportAllocationSaveLine> allocations;

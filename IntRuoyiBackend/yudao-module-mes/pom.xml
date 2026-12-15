@@ -297,6 +297,9 @@
                         <testInclude>**/MesTeamLeaderActiveOrderReleaseLossReportWriterTest.java</testInclude>
                         <testInclude>**/MesTeamLeaderActiveOrderReleaseBatchRecordWriter*Test.java</testInclude>
                         <testInclude>**/MesProFrontlineFeedbackSubmit*.java</testInclude>
+                        <testInclude>**/MesProFrontlineFeedbackMaterialSubmissionValidatorTest.java</testInclude>
+                        <testInclude>**/MesOutputMaterialProgressCalculatorTest.java</testInclude>
+                        <testInclude>**/MesFrontlineProcessMaterialServiceTest.java</testInclude>
                         <testInclude>**/MesFrontlineActiveOrderProcessServiceTest.java</testInclude>
                         <testInclude>**/MesTeamLeaderActiveOrderCompletionProgressPortImplTest.java</testInclude>
                         <testInclude>**/MesTeamLeaderActiveOrderCompletionServiceTest.java</testInclude>
@@ -324,6 +327,9 @@
                         <include>**/MesTeamLeaderActiveOrderReleaseLossReportWriterTest.java</include>
                         <include>**/MesTeamLeaderActiveOrderReleaseBatchRecordWriter*Test.java</include>
                         <include>**/MesProFrontlineFeedbackSubmit*Test.java</include>
+                        <include>**/MesProFrontlineFeedbackMaterialSubmissionValidatorTest.java</include>
+                        <include>**/MesOutputMaterialProgressCalculatorTest.java</include>
+                        <include>**/MesFrontlineProcessMaterialServiceTest.java</include>
                         <include>**/MesFrontlineActiveOrderProcessServiceTest.java</include>
                         <include>**/MesTeamLeaderActiveOrderCompletionProgressPortImplTest.java</include>
                         <include>**/MesTeamLeaderActiveOrderCompletionServiceTest.java</include>

@@ -12,16 +12,17 @@ const reviewReqVo = readUtf8(
   workspaceRoot,
   'IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/processpool/team/vo/MesTeamLeaderSubmissionReviewReqVO.java'
 )
-const allocationReqVo = readUtf8(
+const approveReqVo = readUtf8(
   workspaceRoot,
-  'IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/processpool/team/vo/MesTeamLeaderReportAllocationConfirmReqVO.java'
+  'IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/processpool/team/vo/MesTeamLeaderProductionReportApproveReqVO.java'
 )
 const controller = readUtf8(
   workspaceRoot,
   'IntRuoyiBackend/yudao-module-mes/src/main/java/cn/iocoder/yudao/module/mes/controller/admin/pro/processpool/team/MesProcessPoolTeamLeaderController.java'
 )
 
-const reviewDialogStart = page.indexOf('<el-dialog v-model="reviewVisible"')
+const reviewDialogMarker = page.indexOf('data-team-leader-review-dialog')
+const reviewDialogStart = page.lastIndexOf('<el-dialog', reviewDialogMarker)
 assert.ok(reviewDialogStart >= 0, '组长复核弹框必须存在')
 const correctionDialogStart = page.indexOf('data-production-report-correction-dialog', reviewDialogStart)
 assert.ok(correctionDialogStart > reviewDialogStart, '必须能定位组长复核弹框结束边界')
@@ -29,8 +30,8 @@ const reviewDialog = page.slice(reviewDialogStart, correctionDialogStart)
 
 assert.match(
   reviewDialog,
-  /label="电子签名"[\s\S]*data-team-leader-review-signature[\s\S]*v-model="reviewForm\.reviewSignaturePassword"[\s\S]*type="password"[\s\S]*show-password/,
-  '复核弹框必须展示密码型电子签名输入，并绑定 reviewForm.reviewSignaturePassword'
+  /label="电子签名"[\s\S]*data-team-leader-review-signature[\s\S]*SignatureCredentialInput[\s\S]*v-model="reviewForm\.reviewSignaturePassword"/,
+  '复核和批准弹框必须展示签名凭据输入，并绑定 reviewForm.reviewSignaturePassword'
 )
 assert.doesNotMatch(
   reviewDialog,
@@ -42,7 +43,7 @@ assert.match(page, /reviewSignaturePassword:\s*''/, 'reviewForm 必须声明复�
 assert.match(
   page,
   /reviewForm\.reviewSignaturePassword = ''/,
-  '打开复核或分配弹框时必须清空旧电子签名密码'
+  '打开复核或批准弹框时必须清空旧电子签名密码'
 )
 assert.match(
   page,
@@ -72,11 +73,8 @@ assert.doesNotMatch(
   /@NotNull[\s\S]*private Long reviewSignatureId|@NotNull[\s\S]*private Long reviewSignatureEmployeeUserId/,
   '后端复核 VO 不得继续要求客户端传复核签名 ID 或签名用户 ID'
 )
-assert.match(
-  allocationReqVo,
-  /private String signaturePassword;/,
-  '生产组长复核+分配入口需要可选签名密码，纯分配入口仍可不传'
-)
+assert.match(approveReqVo, /@NotBlank\(message = "电子签名密码不能为空"\)[\s\S]*private String signaturePassword;/)
+assert.match(api, /approveTeamLeaderProductionReport[\s\S]*requireReviewSignaturePayload/)
 assert.match(
   controller,
   /\.signaturePassword\(reqVO\.getSignaturePassword\(\)\)/,

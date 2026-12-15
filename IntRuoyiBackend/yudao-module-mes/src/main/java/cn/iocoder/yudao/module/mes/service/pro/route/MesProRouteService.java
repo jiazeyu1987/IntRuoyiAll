@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.route.vo.MesProRouteCrea
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteDO;
 import jakarta.validation.Valid;
 
+import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -64,6 +65,10 @@ public interface MesProRouteService {
      * @return 完整路线快照 JSON
      */
     String buildCurrentRouteSnapshotJson(Long routeId, Long routeVersionId);
+
+    /** 使用调用方明确给出的系数构建候选版本批记录产出物快照。 */
+    String buildCurrentRouteSnapshotJson(Long routeId, Long routeVersionId,
+                                         BigDecimal batchOutputMaterialQuantityFactor);
 
     /**
      * 为指定路线工序补齐默认智能排产用途和默认排产策略。

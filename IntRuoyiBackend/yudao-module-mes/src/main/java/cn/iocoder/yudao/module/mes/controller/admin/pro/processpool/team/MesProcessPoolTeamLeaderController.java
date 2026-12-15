@@ -56,11 +56,8 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesT
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderAllocationTraceRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderBatchRecordTraceRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderOrderProcessTraceRespVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderReportAllocationConfirmReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderProductionReportApproveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderReportAllocationAuditRespVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderReportAllocationLineReqVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderReportAllocationPreviewReqVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderReportAllocationPreviewRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderReportAllocationSnapshotRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderSubmissionPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderSubmissionReviewReqVO;
@@ -75,6 +72,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPo
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelineEventRespVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderTransferTraceDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolReportAllocationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolTeamEmployeeProfileDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolTeamMaintenanceAuditDO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesDefectReasonCatalogService;
@@ -129,15 +127,10 @@ import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderAct
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowBlockerException;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowExceptionAdvice;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFlowFailureRespVO;
-import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderReportAllocationLineReqBO;
-import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderReportAllocationPreview;
-import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderReportAllocationPreviewLine;
-import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderReportAllocationPreviewReqBO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderReportConfirmationReqBO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderReportConfirmationService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationCommandService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationSaveCommand;
-import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationSaveLine;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationSnapshot;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationSnapshotLine;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolReportAllocationAdjustmentAuditDO;
@@ -723,16 +716,6 @@ public class MesProcessPoolTeamLeaderController {
                 .toList());
     }
 
-    @PostMapping("/submission/allocation/preview-fifo")
-    @Operation(summary = "预览班组长报工 FIFO 分配")
-    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:review')")
-    public CommonResult<MesTeamLeaderReportAllocationPreviewRespVO> previewReportFifoAllocation(
-            @Valid @RequestBody MesTeamLeaderReportAllocationPreviewReqVO reqVO) {
-        MesReportAllocationSnapshot preview = reportAllocationService.previewFifo(reqVO.getEventId(),
-                SecurityFrameworkUtils.getLoginUserId(), reqVO.getLeaderType());
-        return success(toReportAllocationPreviewRespVO(preview));
-    }
-
     @GetMapping("/submission/allocation/current")
     @Operation(summary = "查询报工共享分配池当前快照")
     @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:query')")
@@ -751,22 +734,21 @@ public class MesProcessPoolTeamLeaderController {
                 .stream().map(MesProcessPoolTeamLeaderController::toReportAllocationAuditRespVO).toList());
     }
 
-    @PostMapping("/submission/allocation/confirm")
-    @Operation(summary = "确认班组长报工并保存活跃订单分配")
+    @PostMapping("/submission/approve")
+    @Operation(summary = "批准生产报工并保持提交时的生产订单")
     @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:review')")
-    public CommonResult<MesTeamLeaderReportAllocationSnapshotRespVO> confirmReportAllocation(
-            @Valid @RequestBody MesTeamLeaderReportAllocationConfirmReqVO reqVO) {
-        return success(toReportAllocationSnapshotRespVO(reportAllocationService.save(
+    public CommonResult<Boolean> approveProductionReport(
+            @Valid @RequestBody MesTeamLeaderProductionReportApproveReqVO reqVO) {
+        reportAllocationService.save(
                 MesReportAllocationSaveCommand.builder().eventId(reqVO.getEventId())
                         .leaderUserId(SecurityFrameworkUtils.getLoginUserId()).leaderType(reqVO.getLeaderType())
                         .expectedVersion(reqVO.getExpectedVersion()).idempotencyKey(reqVO.getIdempotencyKey())
                         .expectedReview(reqVO.getExpectedReview())
-                        .allocationMode(reqVO.getAllocationMode()).reason(reqVO.getReviewRemark())
+                        .allocationMode(MesProcessPoolReportAllocationDO.MODE_FRONTLINE_SELECTED)
+                        .directOrderApproval(true).reason(reqVO.getReviewRemark())
                         .signaturePassword(reqVO.getSignaturePassword())
-                        .allocations(reqVO.getAllocations().stream().map(line -> MesReportAllocationSaveLine.builder()
-                                .activeOrderId(line.getActiveOrderId())
-                                .allocatedQuantity(line.getAllocatedQuantity()).build()).toList())
-                        .build())));
+                        .build());
+        return success(true);
     }
 
     @PostMapping("/employee-profile/create")
@@ -1179,7 +1161,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setProductCode(detail.getProductCode())
                 .setProductName(detail.getProductName())
                 .setProductSpecification(detail.getProductSpecification())
-                .setWorkOrderCreateTime(detail.getWorkOrderCreateTime())
+                .setErpCreateTime(detail.getErpCreateTime())
                 .setRouteName(detail.getRouteName())
                 .setInputMaterialUsages(detail.getInputMaterialUsages().stream()
                         .map(MesProcessPoolTeamLeaderController::toActiveOrderInputMaterialDetailRespVO)
@@ -1471,6 +1453,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setActorUserId(fact.getActorUserId())
                 .setActorName(fact.getActorName())
                 .setSignatureId(fact.getSignatureId())
+                .setSignedAt(fact.getSignedAt())
                 .setNonconformanceReason(fact.getNonconformanceReason())
                 .setReviewMaterialUrl(fact.getReviewMaterialUrl())
                 .setReviewMaterialFileId(fact.getReviewMaterialFileId())
@@ -1637,41 +1620,6 @@ public class MesProcessPoolTeamLeaderController {
                 .setSourceOccurredAt(trace.getSourceOccurredAt())
                 .setIdempotencyKey(trace.getIdempotencyKey())
                 .setSourceSnapshotJson(trace.getSourceSnapshotJson());
-    }
-
-    private static MesTeamLeaderReportAllocationLineReqBO toReportAllocationLineReqBO(
-            MesTeamLeaderReportAllocationLineReqVO line) {
-        return MesTeamLeaderReportAllocationLineReqBO.builder()
-                .activeOrderId(line.getActiveOrderId())
-                .allocatedQuantity(line.getAllocatedQuantity())
-                .build();
-    }
-
-    private static MesTeamLeaderReportAllocationPreviewRespVO toReportAllocationPreviewRespVO(
-            MesReportAllocationSnapshot preview) {
-        return new MesTeamLeaderReportAllocationPreviewRespVO()
-                .setPoolQuantity(preview.getPoolQuantity())
-                .setTotalAllocatedQuantity(preview.getTotalAllocatedQuantity())
-                .setUnallocatedQuantity(preview.getUnallocatedQuantity())
-                .setLines(preview.getLines().stream()
-                        .map(MesProcessPoolTeamLeaderController::toReportAllocationPreviewLineRespVO)
-                        .toList());
-    }
-
-    private static MesTeamLeaderReportAllocationPreviewRespVO.Line toReportAllocationPreviewLineRespVO(
-            MesReportAllocationSnapshotLine line) {
-        return new MesTeamLeaderReportAllocationPreviewRespVO.Line()
-                .setActiveOrderId(line.getActiveOrderId())
-                .setWorkOrderId(line.getWorkOrderId())
-                .setWorkOrderCode(line.getWorkOrderCode())
-                .setRouteProcessId(line.getRouteProcessId())
-                .setProcessId(line.getProcessId())
-                .setAllocatedQuantity(line.getAllocatedQuantity())
-                .setOverageQuantity(line.getOverageQuantity())
-                .setNeedsAdjustment(line.getNeedsAdjustment())
-                .setAllocationMode(line.getAllocationMode())
-                .setReleased(line.getReleased())
-                .setEditable(line.getEditable());
     }
 
     private static MesTeamLeaderReportAllocationSnapshotRespVO toReportAllocationSnapshotRespVO(

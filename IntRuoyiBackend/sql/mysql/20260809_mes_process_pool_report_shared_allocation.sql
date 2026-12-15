@@ -161,7 +161,7 @@ BEGIN
         `actor_user_id` bigint NOT NULL COMMENT '操作者用户ID',
         `adjustment_reason` varchar(500) NOT NULL COMMENT '调整原因',
         `allocation_mode` varchar(32) NOT NULL COMMENT '分配模式：FIFO/MANUAL/SYSTEM',
-        `change_source` varchar(32) NOT NULL COMMENT '变更来源：INITIAL_BASELINE/FIFO/MANUAL/ORDER_CHANGE',
+        `change_source` varchar(32) NOT NULL COMMENT '变更来源：INITIAL_BASELINE/FIFO/MANUAL/ORDER_CHANGE/QUANTITY_CORRECTION/REPORT_CORRECTION',
         `occurred_at` datetime NOT NULL COMMENT '发生时间',
         `creator` varchar(64) DEFAULT '' COMMENT '创建者',
         `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',

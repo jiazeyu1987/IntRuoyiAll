@@ -223,7 +223,7 @@ public class MesProcessPoolEventServiceImpl implements MesProcessPoolEventServic
                 throw missingContext("quantityFragments");
             }
             requireNotBlank(fragment.getSourceQuantityType(), "quantityFragments.sourceQuantityType");
-            if (fragment.getTotalQuantity() == null || fragment.getTotalQuantity().compareTo(BigDecimal.ZERO) <= 0) {
+            if (fragment.getTotalQuantity() == null || fragment.getTotalQuantity().compareTo(BigDecimal.ZERO) < 0) {
                 throw missingContext("quantityFragments.totalQuantity");
             }
         }

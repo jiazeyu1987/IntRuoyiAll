@@ -96,6 +96,11 @@ public interface BpmTaskConvert {
         return CollectionUtils.convertList(taskList, task -> {
             // 特殊：已取消的任务，不返回
             BpmTaskRespVO taskVO = BeanUtils.toBean(task, BpmTaskRespVO.class);
+            org.slf4j.LoggerFactory.getLogger(BpmTaskConvert.class).debug(
+                    "approval.node-source source=detail-history taskId={} processId={} nodeCode={} branch=historic-task-name nameLength={}",
+                    task.getId(), task.getProcessInstanceId(), task.getTaskDefinitionKey(),
+                    taskVO.getName() == null ? 0 : taskVO.getName().length());
+
             Integer taskStatus = FlowableUtils.getTaskStatus(task);
             if (BpmTaskStatusEnum.isCancelStatus(taskStatus)) {
                 return null;

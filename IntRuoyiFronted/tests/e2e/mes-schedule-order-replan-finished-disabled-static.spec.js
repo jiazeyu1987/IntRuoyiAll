@@ -30,11 +30,11 @@ assert.ok(
     replanableSource.includes('status !== SCHEDULE_ORDER_STATUS_CANCELED') &&
     replanableSource.includes('sourceWorkOrderStatus !== MesProWorkOrderStatusEnum.FINISHED') &&
     replanableSource.includes('sourceWorkOrderStatus !== MesProWorkOrderStatusEnum.CANCELED'),
-  '完成和取消排产工单、完成和取消来源生产工单都必须不可重排。'
+  '完成和取消排产工单、完成和取消来源生产订单都必须不可重排。'
 )
 assert.ok(
   apiSource.includes('sourceWorkOrderStatus?: number'),
-  '排产工单主列表 API 类型必须承载来源生产工单状态。'
+  '排产工单主列表 API 类型必须承载来源生产订单状态。'
 )
 assert.ok(
   source.includes('return isScheduleOrderReplanable(row)'),

@@ -163,7 +163,7 @@
                 </el-table-column>
                 <el-table-column
                   v-if="isScheduleOrderColumnVisible('erpWorkOrderCode')"
-                  label="来源生产工单号"
+                  label="来源生产订单号"
                   prop="erpWorkOrderCode"
                   :width="getScheduleOrderColumnWidthString('erpWorkOrderCode', 180)"
                   v-bind="sortColumnAttrs('erpWorkOrderCode')"
@@ -930,7 +930,7 @@
         <el-form-item label="排产工单号">
           <span>{{ priorityTarget?.code || '-' }}</span>
         </el-form-item>
-        <el-form-item label="来源生产工单号">
+        <el-form-item label="来源生产订单号">
           <WorkOrderCodeLink :code="priorityTarget?.erpWorkOrderCode" empty-text="-" />
         </el-form-item>
         <el-form-item label="当前优先级">
@@ -986,7 +986,7 @@
         <el-form-item label="排产工单号">
           <span>{{ promiseDateTarget?.code || '-' }}</span>
         </el-form-item>
-        <el-form-item label="来源生产工单号">
+        <el-form-item label="来源生产订单号">
           <WorkOrderCodeLink :code="promiseDateTarget?.erpWorkOrderCode" empty-text="-" />
         </el-form-item>
         <el-form-item label="当前交期">
@@ -1112,7 +1112,7 @@
         <el-form-item label="排产工单号">
           <span>{{ manualFinishTarget?.code || '-' }}</span>
         </el-form-item>
-        <el-form-item label="来源生产工单号">
+        <el-form-item label="来源生产订单号">
           <WorkOrderCodeLink :code="manualFinishTarget?.erpWorkOrderCode" empty-text="-" />
         </el-form-item>
         <el-form-item
@@ -1643,7 +1643,7 @@
           show-icon
         />
         <p>
-          确认后将删除可清理的系统生产工单、BOM 和 ERP 同步关联。已进入排产或生产流程的工单保留。
+          确认后将删除可清理的系统生产订单、BOM 和 ERP 同步关联。已进入排产或生产流程的工单保留。
         </p>
         <p v-if="erpWorkOrderCleanupPreview.unverifiableCount > 0">
           另有 {{ erpWorkOrderCleanupPreview.unverifiableCount }} 个工单缺少完整 ERP
@@ -1824,7 +1824,7 @@ const { emitter } = useEmitt()
 const scheduleOrderTableHeight = '100%'
 const scheduleOrderDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'code', label: '排产工单号', width: 180 },
-  { key: 'erpWorkOrderCode', label: '来源生产工单号', width: 180 },
+  { key: 'erpWorkOrderCode', label: '来源生产订单号', width: 180 },
   { key: 'productCode', label: '产品编号', minWidth: 120 },
   { key: 'productName', label: '产品名称', minWidth: 150 },
   { key: 'productSpecification', label: '规格型号', minWidth: 130 },
@@ -1954,7 +1954,7 @@ const scheduleOrderExportVisible = ref(false)
 const scheduleOrderExporting = ref(false)
 const scheduleOrderExportColumnOptions = [
   { key: 'code', label: '排产工单号' },
-  { key: 'erpWorkOrderCode', label: '来源生产工单号' },
+  { key: 'erpWorkOrderCode', label: '来源生产订单号' },
   { key: 'productCode', label: '产品编号' },
   { key: 'productName', label: '产品名称' },
   { key: 'productSpecification', label: '规格型号' },
@@ -2025,9 +2025,9 @@ const scheduleOrderQuickFilterDefinitions: TableQuickFilterDefinition[] = [
   },
   {
     key: 'erpWorkOrderCode',
-    label: '来源生产工单号',
+    label: '来源生产订单号',
     type: 'text',
-    placeholder: '请输入来源生产工单号'
+    placeholder: '请输入来源生产订单号'
   },
   { key: 'productCode', label: '物料编码', type: 'text', placeholder: '请输入物料编码' },
   { key: 'productName', label: '物料名称', type: 'text', placeholder: '请输入物料名称' },
@@ -2057,10 +2057,10 @@ const scheduleOrderMultiFilterDefinitions: ListMultiFilterDefinition[] = [
   },
   {
     key: 'erpWorkOrderCode',
-    label: '来源生产工单号',
+    label: '来源生产订单号',
     type: 'text',
     queryParamKey: 'erpWorkOrderCode',
-    placeholder: '请输入来源生产工单号'
+    placeholder: '请输入来源生产订单号'
   },
   {
     key: 'productCode',
@@ -2284,7 +2284,7 @@ const workOrderAdmissionMultiFilterDefinitions: ListMultiFilterDefinition[] = [
     options: [
       { label: '可入池', value: 'READY_TO_ADMIT' },
       { label: '已入池', value: 'ALREADY_ADMITTED' },
-      { label: '生产工单冻结', value: 'BLOCKED_WORK_ORDER_FROZEN' },
+      { label: '生产订单冻结', value: 'BLOCKED_WORK_ORDER_FROZEN' },
       { label: '工单状态异常', value: 'BLOCKED_WORK_ORDER_STATUS' },
       { label: '缺路线', value: 'BLOCKED_MISSING_ROUTE' },
       { label: '路线多重绑定', value: 'BLOCKED_ROUTE_PRODUCT_AMBIGUOUS' },
@@ -3059,8 +3059,8 @@ const getScheduleOrderReplanBlockReason = (row: MesProScheduleOrderVO) => {
   if (row.removedFromSchedule) return '排产工单已删除'
   if (row.frozen) return '已冻结'
   const sourceWorkOrderStatus = Number(row.sourceWorkOrderStatus)
-  if (sourceWorkOrderStatus === MesProWorkOrderStatusEnum.FINISHED) return '生产工单已完成'
-  if (sourceWorkOrderStatus === MesProWorkOrderStatusEnum.CANCELED) return '生产工单已取消'
+  if (sourceWorkOrderStatus === MesProWorkOrderStatusEnum.FINISHED) return '生产订单已完成'
+  if (sourceWorkOrderStatus === MesProWorkOrderStatusEnum.CANCELED) return '生产订单已取消'
   if (Number(row.status) === SCHEDULE_ORDER_STATUS_FINISHED) return '已完成'
   if (Number(row.status) === SCHEDULE_ORDER_STATUS_CANCELED) return '已取消'
   return '不满足重排条件'
@@ -3343,7 +3343,7 @@ const deleteSelectedWorkOrders = async () => {
 const submitWorkOrderAdmission = async () => {
   const rows = selectedWorkOrders.value.filter(isAdmissionRowSelectable)
   if (rows.length === 0) {
-    message.warning('请先选择需要加入排产工单池的生产工单')
+    message.warning('请先选择需要加入排产工单池的生产订单')
     return
   }
   workOrderAdmissionSaving.value = true
@@ -3351,7 +3351,7 @@ const submitWorkOrderAdmission = async () => {
     await MesProScheduleOrderApi.createFromWorkOrders({
       workOrderIds: rows.map((workOrder) => workOrder.workOrderId)
     })
-    message.success(`已将 ${rows.length} 个生产工单加入排产工单池`)
+    message.success(`已将 ${rows.length} 个生产订单加入排产工单池`)
     selectedWorkOrders.value = []
     await getWorkOrderAdmissionList()
     await getScheduleOrderList()
@@ -4115,7 +4115,7 @@ const mainListColumnFilters: ListColumnFilterDefinition[] = [
   },
   {
     key: 'erpWorkOrderCode',
-    label: '来源生产工单号',
+    label: '来源生产订单号',
     type: 'text',
     getValue: (row) =>
       [getScheduleOrderSourceCodeText(row), row.latestBlockingIssueMessage || '存在阻断问题'].join(

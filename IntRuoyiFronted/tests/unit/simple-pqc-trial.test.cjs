@@ -6,7 +6,14 @@ const vm = require('node:vm')
 const appRequire = createRequire(require.resolve('vue/package.json'))
 const compiler = appRequire('@vue/compiler-sfc')
 const ts = require('typescript')
-const samplingCtx = { exports: {} }
+const qcSamplingCtx = { exports: {} }
+vm.runInNewContext(
+  ts.transpileModule(fs.readFileSync('src/utils/qcSampling.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS }
+  }).outputText,
+  qcSamplingCtx
+)
+const samplingCtx = { exports: {}, require: () => qcSamplingCtx.exports }
 vm.runInNewContext(
   ts.transpileModule(fs.readFileSync('src/views/form-center/parser/simplePqc.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS }
@@ -102,8 +109,8 @@ test('PQC trial isolates results by item/type and leaves the publication draft u
   state.samplingRows.value = [{ minQuantity: 91, maxQuantity: 150, samples: { I: { sampleCode: 'E', nominalSampleSize: 13 } } }]
   state.selectRule('PATROL_AM')
   await nextTick()
-  assert.equal(state.quantity.value, 13)
-  assert.match(state.resultSummary.value, /未填写 13 件/)
+  assert.equal(state.quantity.value, 32)
+  assert.match(state.resultSummary.value, /未填写 32 件/)
   state.bulk('不合格')
   state.selectRule('FIRST')
   await nextTick()
@@ -171,9 +178,9 @@ test('missing inspection level still blocks trial quantity and submission', asyn
   assert.equal(JSON.stringify(draft), original)
 })
 
-test('matrix trial uses the returned level independently of AQL and freezes patrol quantity', async () => {
+test('matrix trial applies each item AQL adjustment and freezes patrol quantity', async () => {
   for (const aql of [0.25, 0.4, 2.5]) {
-    for (const [level, expected] of [['I', 50], ['S3', 13]]) {
+    for (const [level, expected] of [['I', aql === 0.4 ? 32 : 50], ['S3', aql === 0.25 ? 50 : aql === 0.4 ? 32 : 20]]) {
       const draft = reactive({ finalInspectionApplicable: false,
         inspectionTypeRules: [{ key: 'PATROL_AM', inspectionType: 'PATROL', label: '上午巡检' }],
         processes: [{ processCode: 'P1', items: [{ itemCode: 'I1', itemName: '外观', resultType: 'BOOLEAN',

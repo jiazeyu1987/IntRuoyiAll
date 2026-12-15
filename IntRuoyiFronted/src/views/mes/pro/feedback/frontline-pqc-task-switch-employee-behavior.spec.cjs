@@ -29,7 +29,7 @@ function harness({ missingEmployee = false, currentTask = 1, available = true,
   const employeePending = new Promise((resolve) => { finishEmployee = resolve })
   const processPending = new Promise((resolve) => { finishProcess = resolve })
   const dependencies = {
-    pqcSelectedTaskReadonly: ref(false),
+    pqcSelectedTaskReadonly: ref(false), confirmPqcPieceContextSwitch: () => true,
     getBrowsablePqcTaskOptions: () => available ? [previousOption, option] : [],
     hasReturnNotification: ref(false), isInitialHandoffBlocked: ref(false),
     selectedPqcProductionProcess: ref({ routeProcessId: 1, processId: 2 }),
@@ -137,6 +137,8 @@ test('the ordinary scoped task initializer assigns the formal ID before employee
   const dependencies = {
     activePqcTaskOptionId: ref(undefined), selectedPqcInspectionRuleKey: ref('PATROL'), selectedPqcPatrolRound: ref(undefined),
     selectedPqcInspectionKey: ref('I005'), pqcDraft: {}, pqcSignatureDialogVisible: ref(true),
+    pqcExpandedNumericItemKey: ref('I005'), selectedPqcBusinessDate: ref('2026-12-15'),
+    allSwitchablePqcProcessOptions: ref([]), selectedPqcDailyProcessIds: ref(new Set()),
     pqcSignaturePassword: ref('previous'), pqcSubmitResultUncertain: ref(false),
     getPqcTaskDraft: () => ({}), isFrontlinePqcProcess: () => true,
     resolveSelectedPqcInspectionItemKey: () => 'I005',

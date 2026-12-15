@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.processpool;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.monitor.TracerUtils;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelineDetailRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.vo.ProcessPoolTimelineEventRespVO;
@@ -12,6 +13,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolTi
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineEventReadDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.ProcessPoolTimelineReportAllocationReadDO;
 import com.fasterxml.jackson.core.type.TypeReference;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
@@ -31,6 +33,7 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_P
 
 @Service
 @Validated
+@Slf4j
 public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineService {
 
     private static final String PAGE_REQUEST_REQUIRED_MESSAGE = "工序池时间轴查询参数不能为空";
@@ -60,26 +63,90 @@ public class ProcessPoolTimelineServiceImpl implements ProcessPoolTimelineServic
 
     @Override
     public PageResult<ProcessPoolTimelineEventRespVO> getTimelinePage(ProcessPoolTimelinePageReqVO reqVO) {
+        String traceId = TracerUtils.getTraceId();
+        long totalStartedAt = System.nanoTime();
+        boolean pqc = reqVO != null && MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION.equals(reqVO.getEventType());
+        log.info("pqc_submission_list stage=REQUEST_BEGIN traceId={} pqc={} pageNo={} pageSize={}", traceId, pqc,
+                reqVO == null ? null : reqVO.getPageNo(), reqVO == null ? null : reqVO.getPageSize());
         prepareSubmitDateWindow(reqVO);
         var filters = cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.wrapper(reqVO,
                 cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesSubmissionListFilters.FIELDS);
-        Long total = timelineReadMapper.selectTimelineCount(reqVO, filters);
+        Long total;
+        long stageStartedAt = System.nanoTime();
+        log.info("pqc_submission_list stage=COUNT_BEGIN traceId={} pqc={}", traceId, pqc);
+        try {
+            total = timelineReadMapper.selectTimelineCount(reqVO, filters);
+            log.info("pqc_submission_list stage=COUNT_END traceId={} pqc={} elapsedMs={} total={}", traceId, pqc,
+                    elapsedMs(stageStartedAt), total);
+        } catch (RuntimeException exception) {
+            log.error("pqc_submission_list stage=COUNT_FAILURE traceId={} pqc={} elapsedMs={} exceptionType={}", traceId,
+                    pqc, elapsedMs(stageStartedAt), exception.getClass().getName());
+            throw exception;
+        }
         if (total == null || total == 0L) {
+            log.info("pqc_submission_list stage=REQUEST_END traceId={} pqc={} elapsedMs={} rowCount=0 total={}", traceId,
+                    pqc, elapsedMs(totalStartedAt), total);
             return new PageResult<>(Collections.emptyList(), 0L);
         }
-        List<ProcessPoolTimelineEventRespVO> list = timelineReadMapper.selectTimelinePage(reqVO, filters).stream()
-                .map(this::toEventRespVO)
-                .toList();
-        list = enrichPqcSubmissionGroupRows(reqVO, list);
-        fillFeedbackMaterialDetails(list);
+        stageStartedAt = System.nanoTime();
+        log.info("pqc_submission_list stage=PAGE_BEGIN traceId={} pqc={} pageNo={} pageSize={}", traceId, pqc,
+                reqVO.getPageNo(), reqVO.getPageSize());
+        List<ProcessPoolTimelineEventRespVO> list;
+        try {
+            list = timelineReadMapper.selectTimelinePage(reqVO, filters).stream().map(this::toEventRespVO).toList();
+            log.info("pqc_submission_list stage=PAGE_END traceId={} pqc={} elapsedMs={} rowCount={}", traceId, pqc,
+                    elapsedMs(stageStartedAt), list.size());
+        } catch (RuntimeException exception) {
+            log.error("pqc_submission_list stage=PAGE_FAILURE traceId={} pqc={} elapsedMs={} exceptionType={}", traceId,
+                    pqc, elapsedMs(stageStartedAt), exception.getClass().getName());
+            throw exception;
+        }
+        stageStartedAt = System.nanoTime();
+        log.info("pqc_submission_list stage=ENRICH_BEGIN traceId={} pqc={} rowCount={}", traceId, pqc, list.size());
+        try {
+            list = enrichPqcSubmissionGroupRows(reqVO, list);
+        } catch (RuntimeException exception) {
+            log.error("pqc_submission_list stage=ENRICH_FAILURE traceId={} pqc={} elapsedMs={} exceptionType={}", traceId,
+                    pqc, elapsedMs(stageStartedAt), exception.getClass().getName());
+            throw exception;
+        }
+        log.info("pqc_submission_list stage=ENRICH_END traceId={} pqc={} elapsedMs={} rowCount={}", traceId, pqc,
+                elapsedMs(stageStartedAt), list.size());
+        stageStartedAt = System.nanoTime();
+        log.info("pqc_submission_list stage=MATERIAL_BEGIN traceId={} pqc={} rowCount={}", traceId, pqc, list.size());
+        try {
+            fillFeedbackMaterialDetails(list);
+        } catch (RuntimeException exception) {
+            log.error("pqc_submission_list stage=MATERIAL_FAILURE traceId={} pqc={} elapsedMs={} exceptionType={}", traceId,
+                    pqc, elapsedMs(stageStartedAt), exception.getClass().getName());
+            throw exception;
+        }
+        log.info("pqc_submission_list stage=MATERIAL_END traceId={} pqc={} elapsedMs={} rowCount={}", traceId, pqc,
+                elapsedMs(stageStartedAt), list.size());
         if (MesProProcessPoolEventDO.EVENT_TYPE_PQC_INSPECTION.equals(reqVO.getEventType())) {
             // Inspection events never allocate production reports; keep the list contract without a table read.
             list.forEach(row -> row.setReportAllocations(List.of()));
         } else {
             fillReportAllocations(list);
         }
-        fillProductionOrderQuantities(list);
+        stageStartedAt = System.nanoTime();
+        log.info("pqc_submission_list stage=QUANTITY_BEGIN traceId={} pqc={} rowCount={}", traceId, pqc, list.size());
+        try {
+            fillProductionOrderQuantities(list);
+        } catch (RuntimeException exception) {
+            log.error("pqc_submission_list stage=QUANTITY_FAILURE traceId={} pqc={} elapsedMs={} exceptionType={}", traceId,
+                    pqc, elapsedMs(stageStartedAt), exception.getClass().getName());
+            throw exception;
+        }
+        log.info("pqc_submission_list stage=QUANTITY_END traceId={} pqc={} elapsedMs={} rowCount={}", traceId, pqc,
+                elapsedMs(stageStartedAt), list.size());
+        log.info("pqc_submission_list stage=REQUEST_END traceId={} pqc={} elapsedMs={} rowCount={} total={}", traceId,
+                pqc, elapsedMs(totalStartedAt), list.size(), total);
         return new PageResult<>(list, total);
+    }
+
+    private static long elapsedMs(long startedAt) {
+        return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
     }
 
     @Override

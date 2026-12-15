@@ -31,8 +31,12 @@ class MesFrontlineLossReasonSnapshotValidatorTest {
         var material = new cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesProFrontlineFeedbackMaterialReqVO()
                 .setMaterialId(501L).setOutputQuantity(BigDecimal.TEN).setLossQuantity(BigDecimal.ONE)
                 .setLossDetails(List.of(detail));
-        var result = validator.validate(List.of(new cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineProcessMaterial(
-                501L, "OUTPUT-501", "输出物料", null, BigDecimal.ONE)), reasons, List.of(material));
+        var frozenOutput = new cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineProcessMaterial(
+                501L, "OUTPUT-501", "输出物料", null,
+                cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineProcessMaterial.ROLE_OUTPUT,
+                BigDecimal.ONE, List.of(), null, null, null, List.of(), List.of(), List.of(), null,
+                BigDecimal.ONE, BigDecimal.TEN);
+        var result = validator.validate(List.of(frozenOutput), reasons, List.of(material));
         assertEquals(-1L, result.materials().get(0).lossDetails().get(0).getReasonId());
         assertEquals("其他损耗", result.materials().get(0).lossDetails().get(0).getReasonName());
         assertEquals(BigDecimal.ONE, result.totalLossQuantity());

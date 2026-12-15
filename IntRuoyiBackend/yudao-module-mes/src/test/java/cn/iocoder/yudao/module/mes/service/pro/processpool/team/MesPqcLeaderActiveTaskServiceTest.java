@@ -154,7 +154,7 @@ class MesPqcLeaderActiveTaskServiceTest {
                 .qaItemCode("").inspectionItemPlanJson("{\"A\":1}")
                 .inspectionSamplingPlanJson("PATROL".equals(inspectionType)
                         ? cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(java.util.Map.of("A",
-                            cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(java.math.BigDecimal.ONE, "II"))) : null)
+                            cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(java.math.BigDecimal.ONE, "II", new java.math.BigDecimal("0.4")))) : null)
                 .inspectionRuleKey(ruleKey).inspectionType(inspectionType)
                 .businessDate(LocalDate.of(2026, 8, 17)).shiftCode(ruleKey).roundNo(1)
                 .plannedInspectionQuantity(1).actualInspectionQuantity(

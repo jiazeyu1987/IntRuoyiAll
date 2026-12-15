@@ -14,10 +14,10 @@ const schedulerWorkbenchSql = readText(
 )
 const scheduleOrderSql = readText(path.join(backendRoot, 'sql/mysql/20260610_mes_schedule_order_p1.sql'))
 
-assert(!workOrderPage.includes('????'), '生产工单页面源码不能包含问号乱码。')
+assert(!workOrderPage.includes('????'), '生产订单页面源码不能包含问号乱码。')
 assert(
   workOrderPage.includes('金蝶工单同步完成，新增'),
-  '生产工单金蝶同步成功提示必须是可读中文。'
+  '生产订单金蝶同步成功提示必须是可读中文。'
 )
 
 assert(

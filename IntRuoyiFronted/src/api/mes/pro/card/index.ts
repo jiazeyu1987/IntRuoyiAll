@@ -4,7 +4,7 @@ import request from '@/config/axios'
 export interface ProCardVO {
   id: number // 编号
   code: string // 流转卡编码
-  workOrderId: number // 生产工单编号
+  workOrderId: number // 生产订单编号
   workOrderCode: string // 工单编码
   workOrderName: string // 工单名称
   batchCode: string // 批次号

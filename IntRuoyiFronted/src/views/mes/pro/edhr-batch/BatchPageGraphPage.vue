@@ -7,7 +7,7 @@
           <p class="edhr-page-graph-page__eyebrow">页面关系图</p>
           <h2>批记录页面关系图</h2>
           <p class="edhr-page-graph-page__description">
-            每个节点代表一个页面或业务入口，箭头表达工序开始、批记录表单、表单槽位、报工、工序池、FIFO、审核副本与正式批记录之间的职责边界；这里不是工艺路线流转关系图，不写回 MES 工艺路线配置。
+            每个节点代表一个页面或业务入口，箭头表达工序开始、批记录表单、表单槽位、报工订单、工序池、审核副本与正式批记录之间的职责边界；这里不是工艺路线流转关系图，不写回 MES 工艺路线配置。
           </p>
         </div>
       </header>
@@ -163,7 +163,7 @@ const router = useRouter()
 const flowLanes: FlowLane[] = [
   { key: 'setup', title: '配置 / 工单', x: 156 },
   { key: 'frontline', title: '一线填写', x: 398 },
-  { key: 'pool', title: '资源池 / FIFO', x: 628 },
+  { key: 'pool', title: '报工订单 / 复核', x: 628 },
   { key: 'review', title: '复核 / 审核副本', x: 858 },
   { key: 'record', title: '正式批记录 / 归档', x: 1088 }
 ]
@@ -205,8 +205,8 @@ const graphNodes: PageNode[] = [
   {
     id: 'work-order',
     order: '04',
-    title: '生产工单',
-    description: '生产工单按计划开始时间进入 FIFO 满足顺序。',
+    title: '生产订单',
+    description: '员工在报工时选择生产订单，提交后订单身份随报工固定。',
     kind: '业务入口',
     isDisabled: true,
     x: 70,
@@ -241,7 +241,7 @@ const graphNodes: PageNode[] = [
     id: 'process-pool',
     order: '07',
     title: '工序池',
-    description: '接收原始报工和记录本事件，作为订单取数资源池。',
+    description: '接收带有员工所选订单身份的原始报工和记录本事件。',
     kind: '数据池',
     isDisabled: true,
     x: 542,
@@ -249,11 +249,11 @@ const graphNodes: PageNode[] = [
     tone: 'pool'
   },
   {
-    id: 'fifo-allocation',
+    id: 'submitted-order-binding',
     order: '08',
-    title: 'FIFO分配',
-    description: '按生产工单计划开始时间排序，先排的工单先满足。',
-    kind: '分配逻辑',
+    title: '报工订单固定',
+    description: '批准、补正和下游记录沿用员工提交时选择的订单，不拆分或转移。',
+    kind: '订单身份',
     isDisabled: true,
     x: 542,
     y: 585,
@@ -263,7 +263,7 @@ const graphNodes: PageNode[] = [
     id: 'production-lead-review',
     order: '09',
     title: '生产班长',
-    description: '独立主导航页签，查看生产一线原始数据、员工切换、FIFO 分配和异常记录。',
+    description: '独立主导航页签，查看员工提交的订单与报工，并处理复核和异常记录。',
     kind: '生产复核页',
     route: '/mes/pro/process-pool/production-leader',
     isDisabled: false,
@@ -336,19 +336,20 @@ const pageEdges: PageEdge[] = [
   { from: 'route-start', to: 'production-fill', label: '仅决定开始节点动作和附件责任' },
   { from: 'batch-record-form-config', to: 'formal-record', label: '按工序设置逐工序正式绑定' },
   { from: 'form-slot-binding', to: 'production-fill', label: '仅提供补充表单槽位' },
-  { from: 'work-order', to: 'fifo-allocation', label: '提供工单计划开始时间' },
+  { from: 'work-order', to: 'production-fill', label: '员工选择本次报工订单' },
   { from: 'production-fill', to: 'process-pool', label: '提交报工和批记录原始事件' },
   { from: 'pqc-fill', to: 'process-pool', label: '提交质检原始事件' },
   {
     from: 'process-pool',
-    to: 'fifo-allocation',
-    label: '资源池按先进先出满足工单',
+    to: 'submitted-order-binding',
+    label: '保留员工提交时的订单身份',
     sourceHandle: 'source-bottom',
     targetHandle: 'target-top'
   },
   { from: 'process-pool', to: 'production-lead-review', label: '生产异常与修改日志进入生产组长复核' },
   { from: 'process-pool', to: 'pqc-lead-review', label: 'PQC 提交进入专门复核' },
-  { from: 'fifo-allocation', to: 'review-copy', label: '审核副本按限制范围修正超限值' },
+  { from: 'submitted-order-binding', to: 'production-lead-review', label: '组长按提交订单审核' },
+  { from: 'production-lead-review', to: 'review-copy', label: '审核副本按限制范围修正超限值' },
   { from: 'review-copy', to: 'formal-record', label: '形成可审核的正式批记录视图' },
   { from: 'formal-record', to: 'archive', label: '审核完成后进入归档与表单追溯' }
 ]

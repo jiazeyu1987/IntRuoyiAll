@@ -2,21 +2,21 @@ import type { FrontlinePqcInspectionRuleKey, FrontlinePqcProcessVO } from '@/api
 
 export type PqcProcessFillStatus = 'empty' | 'partial' | 'complete'
 
-// The picker summarizes first inspection and every active patrol round in this group.
+// The picker summarizes first inspection and every active patrol round on this date.
 // Defaults populated by opening a form are not evidence of user input.
 export function getPqcProcessFillStatus(
   process: FrontlinePqcProcessVO,
-  groupNo: number | undefined,
+  businessDate: string,
   touchedTaskIds: ReadonlySet<number>
 ): PqcProcessFillStatus {
   const tasks = process.pqcTaskOptions.filter((task) =>
-    task.inspectionGroupNo === groupNo && task.taskStatus !== 'CANCELLED' &&
+    task.businessDate === businessDate && task.taskStatus !== 'CANCELLED' &&
     (task.inspectionRuleKey === 'FIRST' || task.inspectionRuleKey === 'PATROL'))
   const isSubmitted = (task: (typeof tasks)[number]) =>
     task.taskStatus === 'SUBMITTED' || task.taskStatus === 'CONFIRMED'
   const applicableRules = (['FIRST', 'PATROL'] as const).filter((key) =>
     tasks.some((task) => task.inspectionRuleKey === key) ||
-    (process.inspectionTypeRules.some((rule) => rule.key === key && rule.required) &&
+    (process.inspectionTypeRules.some((rule) => rule.key === key) &&
       process.inspectionItems.some((item) => item.applicableInspectionTypes.includes(key))))
   if (applicableRules.length > 0 && applicableRules.every((key) => {
     const ruleTasks = tasks.filter((task) => task.inspectionRuleKey === key)

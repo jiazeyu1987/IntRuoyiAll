@@ -11,7 +11,8 @@ const ast = ts.createSourceFile('panel.ts', descriptor.scriptSetup.content, ts.S
 const names = ['normalizePqcQuantity', 'setPqcQuantity', 'updatePqcQuantity', 'adjustPqcQuantity',
   'getPqcInspectionQuantityForTask', 'getPqcInspectionQuantityForItem',
   'getPqcItemQuantity', 'pqcSelectedItemQuantity', 'pqcSelectedItemMinimum',
-  'getPqcPlannedQuantityForItem', 'resizePqcPieceValuesForCurrentTask', 'assertPqcSignatureAndQuantityReady']
+  'getPqcPlannedQuantityForItem', 'resizePqcPieceValuesForCurrentTask', 'assertPqcSignatureAndQuantityReady',
+  'ensurePqcPieceValuesForTask', 'getPqcStoredPieceValuesForTask', 'getPqcStoredPieceValues']
 const statements = ast.statements.filter(s => ts.isVariableStatement(s) &&
   s.declarationList.declarations.every(d => names.includes(d.name.getText(ast))))
 assert.equal(statements.length, names.length)
@@ -25,7 +26,7 @@ function harness() {
   const stored = reactive({})
   const errors = []
   const dependencies = {
-    computed,
+    computed, window: { confirm: () => true },
     pqcSelectedTaskReadonly: ref(false), pqcSubmittedItem: ref(undefined),
     pqcOrderTotalQuantity: ref(10), resolveErrorMessage: error => error.message,
     pqcDraft, activePqcTaskOption: ref(task), activePqcTabKey: ref('A'),
@@ -114,21 +115,17 @@ test('loss cannot exceed inspection via buttons, direct input or submission; equ
   assert.equal(h.pqcDraft.scrapQuantity, 0)
 })
 
-test('real template compiles and inspection controls are editable with loss maximum bound', () => {
+test('real template compiles and the inspection page keeps only the route table after the order header', () => {
   const script = compileScript(descriptor, { id: 'pqc-quantity-regression' })
   const compiled = compileTemplate({ source: descriptor.template.content,
     filename: 'FrontlineFixedTemplatePanel.vue', id: 'pqc-quantity-regression',
     compilerOptions: { bindingMetadata: script.bindings } })
   assert.deepEqual(compiled.errors, [])
-  const block = panel.slice(panel.indexOf('<label for="frontlinePqcInspectionQuantity">'),
-    panel.indexOf('<div\n            class="frontline-inline-error-slot"'))
-  assert.doesNotMatch(block, /\sdisabled\s|\sreadonly\s/)
-  assert.match(block, /:max="pqcInspectionQuantity"/)
-  assert.doesNotMatch(block, /:max="pqcOrderTotalQuantity"/)
-  assert.match(block, /:value="pqcSelectedItemQuantity \|\| ''"/)
-  assert.match(block, /:min="pqcSelectedItemMinimum"/)
-  assert.match(block, /@click="adjustPqcQuantity\('inspectionQuantity', 1\)"/)
-  assert.match(block, /@click="adjustPqcQuantity\('inspectionQuantity', -1\)"/)
+  const template = descriptor.template.content
+  assert.match(template, /data-pqc-page-toolbar[\s\S]*data-pqc-order-summary-card/)
+  assert.match(template, /data-pqc-inspection-item-table/)
+  assert.doesNotMatch(template, /data-pqc-setup-collapse|工序与检验类型设置|frontline-pqc-quantity-toolbar/)
+  assert.doesNotMatch(template, /frontlinePqcInspectionTotal|frontlinePqcInspectionQuantity|frontlinePqcScrapQuantity/)
 })
 
 test('actual quantities can exceed the work order and remain valid for submission', () => {
@@ -142,23 +139,28 @@ test('actual quantities can exceed the work order and remain valid for submissio
   assert.doesNotThrow(() => h.assertPqcSignatureAndQuantityReady())
 })
 
-test('daily counts follow the selected process and the actual submission date', () => {
+test('daily table scope contains only selected processes and tasks on the selected date, while retaining final tasks', () => {
   const declaration = ast.statements.find(s => ts.isVariableStatement(s) &&
-    s.declarationList.declarations[0].name.getText(ast) === 'pqcDaily')
-  const run = ts.transpileModule(declaration.getText(ast) + '\nreturn pqcDaily', {
+    s.declarationList.declarations[0].name.getText(ast) === 'selectedPqcDailyProcesses')
+  const run = ts.transpileModule(declaration.getText(ast) + '\nreturn selectedPqcDailyProcesses', {
     compilerOptions: { target: ts.ScriptTarget.ES2022 }
   }).outputText
-  const clock = ref('2026-12-03')
-  const first = { inspectionType: 'FIRST', submittedDate: '2026-12-03', submittedEventId: 101, taskStatus: 'SUBMITTED' }
-  const state = reactive({ selectedProcess: { inspectionTypeRules: [{ key: 'PATROL', required: true }],
-    pqcTaskOptions: [first, ...['2026-12-02','2026-12-03','2026-12-03'].map(submittedDate =>
-      ({ inspectionType: 'PATROL', submittedDate, taskStatus: 'SUBMITTED' }))] } })
-  const daily = new Function('computed', 'deviceState', 'isFrontlinePqcProcess', 'inspectionClock', 'inspectionDateFormat',
-    run)(computed, state, Boolean, clock, { format: value => value })
-  assert.equal(daily.value.firstDone, true)
-  assert.equal(daily.value.patrolCount, 2)
-  clock.value = '2026-12-04'
-  assert.equal(daily.value.firstDone, false)
-  assert.equal(daily.value.patrolCount, 0)
-  assert.equal(daily.value.firstSource.submittedEventId, 101)
+  const date = ref('2026-12-03')
+  const selectedIds = ref(new Set([2]))
+  const tasks = [
+    { pqcTaskId: 1, inspectionRuleKey: 'FIRST', businessDate: '2026-12-02' },
+    { pqcTaskId: 2, inspectionRuleKey: 'FIRST', businessDate: '2026-12-03' },
+    { pqcTaskId: 3, inspectionRuleKey: 'PATROL', businessDate: '2026-12-03' },
+    { pqcTaskId: 4, inspectionRuleKey: 'FINAL', businessDate: '2026-12-01' }
+  ]
+  const processes = ref([1, 2, 3].map(qaProcessId => ({ qaProcessId, pqcTaskOptions: tasks })))
+  const daily = new Function('computed', 'allSwitchablePqcProcessOptions', 'selectedPqcDailyProcessIds', 'selectedPqcBusinessDate',
+    run)(computed, processes, selectedIds, date)
+  assert.deepEqual(daily.value.map(process => process.qaProcessId), [2])
+  assert.deepEqual(daily.value[0].pqcTaskOptions.map(task => task.pqcTaskId), [2, 3, 4])
+  date.value = '2026-12-02'
+  selectedIds.value = new Set([1, 3])
+  assert.deepEqual(daily.value.map(process => process.qaProcessId), [1, 3])
+  assert.deepEqual(daily.value[0].pqcTaskOptions.map(task => task.pqcTaskId), [1, 4])
+  assert.equal(processes.value[0].pqcTaskOptions.length, 4, 'date filtering must not remove saved tasks')
 })

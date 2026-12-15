@@ -53,7 +53,7 @@
       <!-- 工单 / 任务 / 工作站 -->
       <el-row :gutter="20">
         <el-col :span="8">
-          <el-form-item label="生产工单" prop="workOrderId">
+          <el-form-item label="生产订单" prop="workOrderId">
             <ProWorkOrderSelect
               v-model="formData.workOrderId"
               :status="MesProWorkOrderStatusEnum.CONFIRMED"
@@ -400,7 +400,7 @@ const formData = ref<Record<string, any>>({
 const formRules = reactive({
   code: [{ required: true, message: '报工单号不能为空', trigger: 'blur' }],
   type: [{ required: true, message: '报工类型不能为空', trigger: 'change' }],
-  workOrderId: [{ required: true, message: '生产工单不能为空', trigger: 'change' }],
+  workOrderId: [{ required: true, message: '生产订单不能为空', trigger: 'change' }],
   taskId: [{ required: true, message: '生产任务不能为空', trigger: 'change' }],
   workstationId: [{ required: true, message: '工作站不能为空', trigger: 'change' }],
   feedbackQuantity: [{ required: true, message: '报工数量不能为空', trigger: 'blur' }],
@@ -452,13 +452,13 @@ const buildFeedbackSuccessMessage = (feedback: Record<string, any>) => {
     .join(' / ')
 
   if (!workOrderLabel) {
-    throw new Error('报工成功提示生成失败：缺少生产工单。')
+    throw new Error('报工成功提示生成失败：缺少生产订单。')
   }
   if (!processLabel) {
     throw new Error('报工成功提示生成失败：缺少工序。')
   }
 
-  return `报工成功：生产工单 ${workOrderLabel}，工序 ${processLabel}，完成数量 ${formatFeedbackQuantity(feedback.feedbackQuantity)} 个`
+  return `报工成功：生产订单 ${workOrderLabel}，工序 ${processLabel}，完成数量 ${formatFeedbackQuantity(feedback.feedbackQuantity)} 个`
 }
 
 /** 生成报工单编号 */
@@ -557,7 +557,7 @@ const ensureWorkOrderContextFromWorkOrder = async () => {
     }
   }
   if (!formData.value.workOrderId) {
-    throw new Error('查看批次执行失败：缺少生产工单，无法定位 eDHR 批次记录。')
+    throw new Error('查看批次执行失败：缺少生产订单，无法定位 eDHR 批次记录。')
   }
   const workOrder = await ProWorkOrderApi.getWorkOrder(formData.value.workOrderId)
   const workOrderCode = typeof workOrder?.code === 'string' ? workOrder.code.trim() : ''
@@ -566,10 +566,10 @@ const ensureWorkOrderContextFromWorkOrder = async () => {
   formData.value.workOrderName = workOrder?.name || formData.value.workOrderName
   formData.value.batchCode = batchCode || formData.value.batchCode
   if (!workOrderCode) {
-    throw new Error('查看批次执行失败：生产工单缺少工单编码，无法定位 eDHR 批次记录。')
+    throw new Error('查看批次执行失败：生产订单缺少工单编码，无法定位 eDHR 批次记录。')
   }
   if (!formData.value.batchCode?.trim()) {
-    throw new Error('查看批次执行失败：生产工单缺少批次号，无法定位 eDHR 批次记录。')
+    throw new Error('查看批次执行失败：生产订单缺少批次号，无法定位 eDHR 批次记录。')
   }
   return {
     workOrderCode,

@@ -87,8 +87,7 @@ function targetRequestLabel(method, pathname) {
   if (route.includes('/active-order/release/apply')) return 'ACTIVE_ORDER_RELEASE_APPLY'
   if (route.includes('/frontline/submit')) return 'FRONTLINE_PRODUCTION_SUBMIT'
   if (route.includes('/device-account/pqc/submit')) return 'FRONTLINE_PQC_SUBMIT'
-  if (route.includes('/submission/allocation/preview-fifo')) return 'PRODUCTION_REVIEW_FIFO_PREVIEW'
-  if (route.includes('/submission/allocation/confirm')) return 'PRODUCTION_REVIEW_CONFIRM'
+  if (route.includes('/submission/approve')) return 'PRODUCTION_REVIEW_APPROVE'
   if (route.includes('/submission/review')) return 'PQC_REVIEW_CONFIRM'
   if (route.includes('/edhr-work-task') && method === 'GET') return 'WORK_TASK_PAGE'
   if (route.includes('/pqc-production-release/page')) return 'PQC_RELEASE_PAGE'
@@ -546,30 +545,41 @@ async function openProductionReportWorkbench(page) {
 
 async function reviewProductionReport(page, manifestOrder, submission) {
   await openProductionReportWorkbench(page)
+  const eventId = requirePositiveIdString(submission.processPoolEventId, '生产提交事件')
   const row = page.locator('.el-table__row:visible').filter({
     has: page.locator(`[data-team-leader-submission-work-order-code]:text-is("${manifestOrder.workOrderCode}")`)
-  }).filter({ has: page.locator(`[data-production-report-allocation-event-id="${requirePositiveIdString(submission.processPoolEventId, '生产提交事件')}"]`) })
+  }).filter({ has: page.locator(`[data-production-report-approve-event-id="${eventId}"]`) })
   await row.waitFor({ state: 'visible', timeout: 30000 })
-  const reviewButton = row.locator('[data-production-report-allocation-event-id]').first()
-  const eventId = await reviewButton.getAttribute('data-production-report-allocation-event-id')
-  await reviewButton.click()
+  await row.locator(`[data-production-report-approve-event-id="${eventId}"]`).click()
   const dialog = page.locator('[data-team-leader-review-dialog]')
   await dialog.waitFor({ state: 'visible', timeout: 30000 })
-  await dialog.locator('[data-team-leader-review-signature-password]').fill(signaturePassword)
-  const previewResponse = page.waitForResponse((r) => r.url().includes('/mes/pro/process-pool/team-leader/submission/allocation/preview-fifo') && r.request().method() === 'POST')
-  await dialog.locator('[data-team-leader-fifo-allocation]').click()
-  const preview = await previewResponse
-  assert.equal(preview.ok(), true, `生产报工FIFO分配预览失败：HTTP ${preview.status()}`)
-  const previewBody = await preview.json()
-  assert.equal(Number(previewBody.code), 0, `生产报工FIFO分配预览业务失败：${previewBody.msg || 'unknown'}`)
-  await dialog.locator('[data-team-leader-allocation-summary]').filter({ hasText: '未分配：0' }).waitFor({ state: 'visible', timeout: 30000 })
-  const reviewResponse = page.waitForResponse((r) => r.url().includes('/mes/pro/process-pool/team-leader/submission/allocation/confirm') && r.request().method() === 'POST')
+  const orderContext = dialog.locator('[data-team-leader-submitted-order-context]')
+  await orderContext.waitFor({ state: 'visible', timeout: 15000 })
+  const orderContextText = await orderContext.innerText()
+  assert.ok(orderContextText.includes(manifestOrder.workOrderCode), '批准窗口必须显示员工提交时选择的订单。')
+  assert.ok(orderContextText.includes(String(submission.quantity)), '批准窗口必须显示本次报工数量。')
+  const clearance = dialog.locator('[data-team-leader-clearance-confirmed]')
+  if (!await clearance.isChecked()) await clearance.click()
+  assert.match(signaturePassword, /^\d{6}$/, '签名凭据必须是六位 PIN。')
+  const pinInputs = dialog.locator('[data-team-leader-review-signature] input')
+  assert.equal(await pinInputs.count(), 6, '生产组长签名必须使用六位 PIN。')
+  for (let index = 0; index < signaturePassword.length; index += 1) {
+    await pinInputs.nth(index).fill(signaturePassword[index])
+  }
+  const approvalRequest = page.waitForRequest((request) =>
+    request.url().includes('/submission/approve') && request.method() === 'POST')
+  const approvalResponse = page.waitForResponse((response) =>
+    response.url().includes('/submission/approve') && response.request().method() === 'POST')
   await dialog.locator('[data-team-leader-review-submit]').click()
-  const response = await reviewResponse
-  assert.equal(response.ok(), true, `生产报工复核失败：HTTP ${response.status()}`)
+  const [request, response] = await Promise.all([approvalRequest, approvalResponse])
+  const payload = request.postData() || '{}'
+  assert.match(payload, new RegExp(`"eventId"\\s*:\\s*${eventId}(?:[,}])`), '批准请求必须对应当前报工事件。')
+  assert.match(payload, /"leaderType"\s*:\s*"PRODUCTION"/)
+  assert.doesNotMatch(payload, /"allocations"\s*:/, '批准请求不能携带可修改的订单分配。')
+  assert.equal(response.ok(), true, `生产报工批准失败：HTTP ${response.status()}`)
   const body = await response.json()
-  assert.equal(Number(body.code), 0, `生产报工复核业务失败：${body.msg || 'unknown'}`)
-  return { eventId: requirePositiveIdString(eventId, '生产报工复核eventId'), reviewStatus: 'APPROVED', allocationMode: 'FIFO' }
+  assert.equal(Number(body.code), 0, `生产报工批准业务失败：${body.msg || 'unknown'}`)
+  return { eventId, reviewStatus: 'APPROVED', workOrderCode: manifestOrder.workOrderCode, quantity: submission.quantity }
 }
 
 async function selectFrontlinePqcOrder(page, manifestOrder) {
@@ -1056,7 +1066,7 @@ async function executeProductionAndPqcInterleaved(page, manifestOrder, activeOrd
     }
   }
   for (const step of baseline.productionProcesses) {
-    await runWithStage('S02', '生产填写及FIFO复核', { workOrderCode: manifestOrder.workOrderCode, ...step }, async () => {
+    await runWithStage('S02', '生产填写及订单内批准', { workOrderCode: manifestOrder.workOrderCode, ...step }, async () => {
       const submission = await submitOneProductionReport(page, manifestOrder, step)
       production.submissions.push(submission)
       production.reviews.push(await reviewProductionReport(page, manifestOrder, submission))
@@ -2098,7 +2108,7 @@ async function main() {
       errorType: null, action: 'S01-S08 eDHR主流程完成',
       expected: { businessStages: ['S01', 'S02', 'S03', 'S04', 'S05', 'S06', 'S07', 'S08'], fullModeOrderSlots: ['O01'], s01Action: 'RESET_FIXED_TEST_ORDER', resetWorkOrderCode: manifest.resetWorkOrderCode, finishedQuantity: mainOrder.quantity, ...executionBaseline.expected, releaseApplicationStatus: 'PQC_RELEASE_PENDING', pqcReleaseStatus: 'REPORT_UPLOAD_PENDING', reportUploadTaskCount: 4, reportUploadCompletedCount: 4, finalReleasePending: true, finalReleaseStatus: 'RELEASED', archiveStatus: 'SEALED', historyStatus: 40, expectedFormalLoss: 0 },
       actual: { preparedByFixedReset: true, resetOrderSlots: activeOrders.map((order) => order.slot), resetOrderCount: activeOrders.length, activeOrders, processExecution, production: processExecution.production, pqc: processExecution.pqc, completion, pqcRelease, reportUpload, finalRelease, archiveTrace },
-      message: 'S01已通过重置指定测试订单生成本轮活跃测试订单；S02/S03已按冻结的全部工序及检验任务交错完成一线生产、生产组长FIFO复核、一线PQC及PQC组长复核；S04已完成领料晚到回填与无补料确认；S05已完成PQC生产放行；S06已完成四份资料上传；S07已完成管理者代表最终放行；S08已完成最终归档并在历史追溯页验证归档版本、时间线和放行资料目录。',
+      message: 'S01已通过重置指定测试订单生成本轮活跃测试订单；S02/S03已按冻结的全部工序及检验任务交错完成一线生产、生产组长按提交订单批准、一线PQC及PQC组长复核；S04已完成领料晚到回填与无补料确认；S05已完成PQC生产放行；S06已完成四份资料上传；S07已完成管理者代表最终放行；S08已完成最终归档并在历史追溯页验证归档版本、时间线和放行资料目录。',
       pageUrl: page.url(), screenshot: null, trace: 'trace.zip', targetRequests, targetRequestEvidenceFlushed: true, candidateCodePaths: [],
       stages: stageResults(null, 'PASS'), startedAt: JSON.parse(fs.readFileSync(path.join(runDir, 'result.json'), 'utf8')).startedAt,
       finishedAt: new Date().toISOString() }

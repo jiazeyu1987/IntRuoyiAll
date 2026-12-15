@@ -513,15 +513,15 @@ async function resolveProductNamesByApi(page) {
     page,
     '/admin-api/mes/pro/work-order/product-name-options',
     { keyword: PRODUCT_NAME_KEYWORD },
-    '生产工单产品名称候选查询'
+    '生产订单产品名称候选查询'
   )
-  assert.ok(Array.isArray(options), `生产工单产品名称候选必须返回数组：${JSON.stringify(options)}`)
+  assert.ok(Array.isArray(options), `生产订单产品名称候选必须返回数组：${JSON.stringify(options)}`)
   const matched = options
     .map((item) => String(item || '').trim())
     .filter((item) => item && item.includes(PRODUCT_NAME_KEYWORD))
   assert.ok(
     matched.length > 0,
-    `生产工单中必须存在包含“${PRODUCT_NAME_KEYWORD}”的产品名称候选：${JSON.stringify(options)}`
+    `生产订单中必须存在包含“${PRODUCT_NAME_KEYWORD}”的产品名称候选：${JSON.stringify(options)}`
   )
   return [matched.find((item) => item === PRODUCT_NAME_KEYWORD) || matched[0]]
 }
