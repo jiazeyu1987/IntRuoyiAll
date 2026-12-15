@@ -1,6 +1,7 @@
 package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
 import cn.iocoder.yudao.module.bpm.framework.flowable.core.enums.BpmnVariableConstants;
 import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccSignoffAssignmentReqVO;
@@ -65,13 +66,12 @@ public class DccWorkflowSignoffAssignmentService {
         var options=new java.util.LinkedHashMap<Long,DccSignoffAssignmentContext.AssigneeOption>();
         if(canAssign) {
             bpmTaskService.validateTask(actorId,taskId);
-            for(var dept:signoffDepartments(row.getDepartmentId())) {
-                if(dept.getLeaderUserId()==null) continue;
+            for(var dept:signoffDepartments(row.getDepartmentId(),row.getLeaderUserId())) {
+                if(dept.getLeaderUserId()==null || Objects.equals(row.getLeaderUserId(),dept.getLeaderUserId())) continue;
                 var user=adminUserApi.getUser(dept.getLeaderUserId());
                 if(user==null || user.getId()==null) throw new IllegalStateException("会签候选账号事实不完整");
                 if(!Objects.equals(tenant,user.getTenantId())) throw new IllegalStateException("会签候选目录包含其他租户账号");
                 if(!Integer.valueOf(0).equals(user.getStatus())) continue;
-                if(!Objects.equals(user.getDeptId(),dept.getId())) continue;
                 options.put(user.getId(),new DccSignoffAssignmentContext.AssigneeOption(user.getId(),candidateName(user),user.getUsername()));
             }
             var leader=adminUserApi.getUser(row.getLeaderUserId());
@@ -89,17 +89,35 @@ public class DccWorkflowSignoffAssignmentService {
         return name;
     }
 
-    private java.util.List<cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO> signoffDepartments(Long departmentId) {
+    private java.util.List<cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO> signoffDepartments(Long departmentId,Long leaderUserId) {
         if(departmentId==null) denied();
-        var departments=Objects.requireNonNull(deptApi.getChildDeptList(departmentId),"department hierarchy");
-        return departments.stream()
+        var departments=Objects.requireNonNull(DataPermissionUtils.executeIgnore(() -> deptApi.getChildDeptList(departmentId)),"department hierarchy");
+        var activeDepartments=departments.stream()
                 .filter(dept->dept!=null && dept.getId()!=null && Integer.valueOf(0).equals(dept.getStatus()))
                 .toList();
+        var parentIds=activeDepartments.stream().map(cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO::getParentId)
+                .collect(java.util.stream.Collectors.toSet());
+        var managedUnitIds=activeDepartments.stream()
+                .filter(dept->Objects.equals(departmentId,dept.getParentId())
+                        && Objects.equals(leaderUserId,dept.getLeaderUserId()) && parentIds.contains(dept.getId()))
+                .map(cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO::getId)
+                .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new));
+        if(managedUnitIds.isEmpty()) {
+            return activeDepartments;
+        }
+        var branchIds=new java.util.LinkedHashSet<>(managedUnitIds);
+        boolean expanded;
+        do {
+            expanded=false;
+            for(var dept:activeDepartments) {
+                if(branchIds.contains(dept.getParentId()) && branchIds.add(dept.getId())) expanded=true;
+            }
+        } while(expanded);
+        return activeDepartments.stream().filter(dept->branchIds.contains(dept.getId())).toList();
     }
 
-    private boolean isSignoffLeader(Long departmentId,Long userId,Long userDepartmentId) {
-        return signoffDepartments(departmentId).stream().anyMatch(dept->Objects.equals(userId,dept.getLeaderUserId())
-                && Objects.equals(userDepartmentId,dept.getId()));
+    private boolean isSignoffLeader(Long departmentId,Long leaderUserId,Long userId) {
+        return signoffDepartments(departmentId,leaderUserId).stream().anyMatch(dept->Objects.equals(userId,dept.getLeaderUserId()));
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -164,7 +182,7 @@ public class DccWorkflowSignoffAssignmentService {
                     || !Objects.equals(tenantId,candidate.getTenantId())
                     || !Integer.valueOf(0).equals(candidate.getStatus())
                     || row.getDepartmentId()==null || !Objects.equals(candidate.getId(),row.getLeaderUserId())
-                        && !isSignoffLeader(row.getDepartmentId(),candidate.getId(),candidate.getDeptId())) denied();
+                        && !isSignoffLeader(row.getDepartmentId(),row.getLeaderUserId(),candidate.getId())) denied();
             candidateName(candidate);
             candidates.add(candidate);
         }

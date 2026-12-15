@@ -84,8 +84,8 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         when(deptApi.getChildDeptList(anyLong())).thenAnswer(call -> {
             long parent=call.getArgument(0);
             return java.util.List.of(
-                    new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(parent+1).setLeaderUserId(99L).setStatus(0),
-                    new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(parent+2).setLeaderUserId(100L).setStatus(0));
+                    new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(parent+1).setParentId(parent).setLeaderUserId(99L).setStatus(0),
+                    new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(parent+2).setParentId(parent+1).setLeaderUserId(100L).setStatus(0));
         });
         when(signatureService.verifyPasswordAndCreateWorkflowSignature(any(),any(),any(),any(),any(),eq("ASSIGN"),any(),any()))
                 .thenReturn(DccUnifiedSignatureResult.builder().signatureId(7L).evidenceStatus("VALID")
@@ -267,7 +267,7 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
     @Test void publicAssignmentReadUsesExactObligationAndIncludesItsCrossDepartmentLeader() {
         row.setDepartmentId(52L);row.setDepartmentName("正式部门52");row.setObligationId("10:MATRIX_REVIEW:52");
         when(deptApi.getChildDeptList(52L)).thenReturn(java.util.List.of(
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(53L).setLeaderUserId(102L).setStatus(0)));
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(53L).setParentId(52L).setLeaderUserId(102L).setStatus(0)));
         when(adminUserApi.getUser(102L)).thenReturn(new AdminUserRespDTO().setId(102L).setTenantId(1L).setStatus(0)
                 .setDeptId(53L).setNickname("小组负责人").setPostIds(java.util.Set.of(10L)));
         Object context=org.springframework.test.util.ReflectionTestUtils.invokeMethod(service,"assignmentContext",99L,10L,"task-51");
@@ -281,9 +281,9 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
 
     @Test void assignmentCandidatesAreEnabledLeadersOfChildDepartments() {
         when(deptApi.getChildDeptList(51L)).thenReturn(java.util.List.of(
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(52L).setLeaderUserId(102L).setStatus(0),
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(53L).setLeaderUserId(103L).setStatus(0),
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(54L).setLeaderUserId(104L).setStatus(1)));
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(52L).setParentId(51L).setLeaderUserId(102L).setStatus(0),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(53L).setParentId(51L).setLeaderUserId(103L).setStatus(0),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(54L).setParentId(51L).setLeaderUserId(104L).setStatus(1)));
         when(adminUserApi.getUser(102L)).thenReturn(new AdminUserRespDTO().setId(102L).setTenantId(1L).setStatus(0)
                 .setDeptId(52L).setNickname("小组负责人甲").setPostIds(java.util.Set.of(10L)));
         when(adminUserApi.getUser(103L)).thenReturn(new AdminUserRespDTO().setId(103L).setTenantId(1L).setStatus(0)
@@ -296,8 +296,8 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
     }
     @Test void assignmentCandidatesUseAccountWhenNameMissingAndExposeAccountForDisambiguation() {
         when(deptApi.getChildDeptList(51L)).thenReturn(java.util.List.of(
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(52L).setLeaderUserId(102L).setStatus(0),
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(53L).setLeaderUserId(103L).setStatus(0)));
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(52L).setParentId(51L).setLeaderUserId(102L).setStatus(0),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(53L).setParentId(51L).setLeaderUserId(103L).setStatus(0)));
         when(adminUserApi.getUser(102L)).thenReturn(new AdminUserRespDTO().setId(102L).setTenantId(1L).setStatus(0).setDeptId(52L)
                 .setNickname(" ").setUsername("reviewer102").setPostIds(java.util.Set.of(10L)));
         when(adminUserApi.getUser(103L)).thenReturn(new AdminUserRespDTO().setId(103L).setTenantId(1L).setStatus(0).setDeptId(53L)
@@ -370,6 +370,8 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
     @org.junit.jupiter.params.provider.ValueSource(strings={"dcc-controlled-file-upload","dcc-controlled-file-revision","dcc-controlled-file-obsolete"})
     void enabledCrossDepartmentAssigneeIsRejectedBeforeSigningInEveryAssignmentFlow(String key) {
         currentDefinition(key);
+        when(deptApi.getChildDeptList(51L)).thenReturn(java.util.List.of(
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(52L).setParentId(51L).setLeaderUserId(101L).setStatus(0)));
         when(adminUserApi.getUser(100L)).thenReturn(new AdminUserRespDTO().setId(100L).setTenantId(1L)
                 .setStatus(0).setDeptId(52L).setNickname("跨部门会签人").setPostIds(java.util.Set.of(10L)));
         assertAssignmentDenied(100L);
@@ -378,14 +380,14 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         verify(bpmTaskService,never()).approveTask(any(),any());
     }
 
-    @Test void memberMovedAfterCandidateLoadingIsRejectedUsingTheCurrentDirectory() {
+    @Test void childDepartmentLeaderChangeAfterCandidateLoadingIsRejected() {
         var candidate=new AdminUserRespDTO().setId(100L).setTenantId(1L).setStatus(0).setDeptId(52L)
                 .setNickname("部门会签人").setPostIds(java.util.Set.of(10L));
-        when(deptApi.getChildDeptList(51L)).thenReturn(java.util.List.of(
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(52L).setLeaderUserId(100L).setStatus(0)));
+        var team=new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(52L).setParentId(51L).setLeaderUserId(100L).setStatus(0);
+        when(deptApi.getChildDeptList(51L)).thenReturn(java.util.List.of(team));
         when(adminUserApi.getUser(100L)).thenReturn(candidate);
         assertTrue(service.assignmentContext(99L,10L,"task-51").assigneeOptions().stream().anyMatch(user->user.id().equals(100L)));
-        candidate.setDeptId(53L);
+        team.setLeaderUserId(101L);
         assertAssignmentDenied(100L);
         verify(adminUserApi,times(2)).getUser(100L);
         verifyNoAssignmentWrites();
@@ -393,20 +395,79 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
 
     @Test void assignmentCandidatesRequireEnabledChildDepartmentLeadersAndIncludeSelfWithoutPostAssignments() {
         when(deptApi.getChildDeptList(51L)).thenReturn(java.util.List.of(
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(52L).setLeaderUserId(100L).setStatus(0),
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(53L).setLeaderUserId(101L).setStatus(0),
-                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(54L).setLeaderUserId(102L).setStatus(0)));
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(52L).setParentId(51L).setLeaderUserId(99L).setStatus(0),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(53L).setParentId(52L).setLeaderUserId(100L).setStatus(0),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(54L).setParentId(52L).setLeaderUserId(101L).setStatus(0),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(55L).setParentId(52L).setLeaderUserId(102L).setStatus(0)));
         when(adminUserApi.getUser(100L)).thenReturn(new AdminUserRespDTO().setId(100L).setTenantId(1L).setStatus(0)
-                .setDeptId(52L).setNickname("小组负责人无岗位").setPostIds(java.util.Set.of()));
+                .setDeptId(51L).setNickname("小组负责人无岗位").setPostIds(java.util.Set.of()));
         when(adminUserApi.getUser(101L)).thenReturn(new AdminUserRespDTO().setId(101L).setTenantId(1L).setStatus(0)
-                .setDeptId(53L).setNickname("小组负责人").setPostIds(java.util.Set.of(10L)));
+                .setDeptId(54L).setNickname("小组负责人").setPostIds(java.util.Set.of(10L)));
         when(adminUserApi.getUser(102L)).thenReturn(new AdminUserRespDTO().setId(102L).setTenantId(1L).setStatus(1)
-                .setDeptId(54L).setNickname("停用负责人").setPostIds(java.util.Set.of(10L)));
+                .setDeptId(55L).setNickname("停用负责人").setPostIds(java.util.Set.of(10L)));
         assertEquals(java.util.List.of(100L,101L,99L),service.assignmentContext(99L,10L,"task-51").assigneeOptions().stream()
                 .map(DccSignoffAssignmentContext.AssigneeOption::id).toList());
         when(adminUserApi.getUser(99L)).thenReturn(new AdminUserRespDTO().setId(99L).setTenantId(1L).setStatus(0)
                 .setDeptId(52L).setNickname("跨部门负责人").setPostIds(java.util.Set.of(10L)));
         assertEquals(java.util.List.of(100L,101L,99L),service.assignmentContext(99L,10L,"task-51").assigneeOptions().stream()
+                .map(DccSignoffAssignmentContext.AssigneeOption::id).toList());
+        verifyNoAssignmentWrites();
+    }
+
+    @Test void assignmentCandidateDepartmentTreeIgnoresActorDepartmentDataScope() {
+        when(deptApi.getChildDeptList(51L)).thenAnswer(call -> {
+            var permission = cn.iocoder.yudao.framework.datapermission.core.aop.DataPermissionContextHolder.get();
+            assertNotNull(permission);
+            assertFalse(permission.enable());
+            return java.util.List.of(new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO()
+                    .setId(52L).setParentId(51L).setLeaderUserId(100L).setStatus(0));
+        });
+        when(adminUserApi.getUser(100L)).thenReturn(new AdminUserRespDTO().setId(100L).setTenantId(1L).setStatus(0)
+                .setDeptId(52L).setNickname("小组负责人").setPostIds(java.util.Set.of()));
+
+        var context = service.assignmentContext(99L,10L,"task-51");
+
+        assertEquals(java.util.List.of(100L,99L),context.assigneeOptions().stream()
+                .map(DccSignoffAssignmentContext.AssigneeOption::id).toList());
+        assertTrue(cn.iocoder.yudao.framework.datapermission.core.aop.DataPermissionContextHolder.getAll().isEmpty());
+    }
+
+    @Test void teamLeadersUseTheManagedUnitBranchAndConfiguredLeaderIdentity() {
+        when(deptApi.getChildDeptList(51L)).thenReturn(java.util.List.of(
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(52L).setParentId(51L).setLeaderUserId(99L).setStatus(0),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(53L).setParentId(52L).setLeaderUserId(100L).setStatus(0),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(54L).setParentId(52L).setStatus(0),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(55L).setParentId(54L).setLeaderUserId(101L).setStatus(0),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(56L).setParentId(51L).setStatus(0),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(57L).setParentId(56L).setLeaderUserId(102L).setStatus(0)));
+        when(adminUserApi.getUser(100L)).thenReturn(new AdminUserRespDTO().setId(100L).setTenantId(1L).setStatus(0)
+                .setDeptId(51L).setNickname("组负责人在部门账号").setPostIds(java.util.Set.of()));
+        when(adminUserApi.getUser(101L)).thenReturn(new AdminUserRespDTO().setId(101L).setTenantId(1L).setStatus(0)
+                .setDeptId(55L).setNickname("嵌套小组负责人").setPostIds(java.util.Set.of()));
+        when(adminUserApi.getUser(102L)).thenReturn(new AdminUserRespDTO().setId(102L).setTenantId(1L).setStatus(0)
+                .setDeptId(57L).setNickname("其他分支负责人").setPostIds(java.util.Set.of()));
+
+        var context=service.assignmentContext(99L,10L,"task-51");
+
+        assertEquals(java.util.List.of(100L,101L,99L),context.assigneeOptions().stream()
+                .map(DccSignoffAssignmentContext.AssigneeOption::id).toList());
+        assertAssignmentDenied(102L);
+        verifyNoAssignmentWrites();
+    }
+
+    @Test void departmentWithoutManagedUnitAnchorUsesLeadersAcrossItsActualNestedTree() {
+        when(deptApi.getChildDeptList(51L)).thenReturn(java.util.List.of(
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(52L).setParentId(51L).setStatus(0),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(53L).setParentId(52L).setLeaderUserId(100L).setStatus(0),
+                new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(54L).setParentId(51L).setLeaderUserId(101L).setStatus(0)));
+        when(adminUserApi.getUser(100L)).thenReturn(new AdminUserRespDTO().setId(100L).setTenantId(1L).setStatus(0)
+                .setDeptId(51L).setNickname("嵌套组负责人").setPostIds(java.util.Set.of()));
+        when(adminUserApi.getUser(101L)).thenReturn(new AdminUserRespDTO().setId(101L).setTenantId(1L).setStatus(0)
+                .setDeptId(54L).setNickname("直接组负责人").setPostIds(java.util.Set.of()));
+
+        var context=service.assignmentContext(99L,10L,"task-51");
+
+        assertEquals(java.util.List.of(100L,101L,99L),context.assigneeOptions().stream()
                 .map(DccSignoffAssignmentContext.AssigneeOption::id).toList());
         verifyNoAssignmentWrites();
     }
