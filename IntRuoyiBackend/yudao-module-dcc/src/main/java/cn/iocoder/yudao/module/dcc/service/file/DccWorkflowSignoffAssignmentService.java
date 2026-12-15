@@ -74,6 +74,10 @@ public class DccWorkflowSignoffAssignmentService {
                 if(!Objects.equals(user.getDeptId(),dept.getId())) continue;
                 options.put(user.getId(),new DccSignoffAssignmentContext.AssigneeOption(user.getId(),candidateName(user),user.getUsername()));
             }
+            var leader=adminUserApi.getUser(row.getLeaderUserId());
+            if(leader==null || !Objects.equals(leader.getId(),row.getLeaderUserId()) || !Objects.equals(tenant,leader.getTenantId())) denied();
+            if(Integer.valueOf(0).equals(leader.getStatus()) && leader.getPostIds()!=null && !leader.getPostIds().isEmpty())
+                options.put(leader.getId(),new DccSignoffAssignmentContext.AssigneeOption(leader.getId(),candidateName(leader),leader.getUsername()));
         }
         return new DccSignoffAssignmentContext(fileId,task.getProcessInstanceId(),taskId,row.getObligationId(),processDefinitionKey,
                 row.getDepartmentId(),row.getDepartmentName(),row.getAssigneeUserId(),assigned,canAssign,java.util.List.copyOf(options.values()));
@@ -159,7 +163,8 @@ public class DccWorkflowSignoffAssignmentService {
             if (candidate == null || !Objects.equals(selectedUser,candidate.getId())
                     || !Objects.equals(tenantId,candidate.getTenantId())
                     || !Integer.valueOf(0).equals(candidate.getStatus())
-                    || row.getDepartmentId()==null || !isSignoffLeader(row.getDepartmentId(),candidate.getId(),candidate.getDeptId())) denied();
+                    || row.getDepartmentId()==null || !Objects.equals(candidate.getId(),row.getLeaderUserId())
+                        && !isSignoffLeader(row.getDepartmentId(),candidate.getId(),candidate.getDeptId())) denied();
             candidateName(candidate);
             candidates.add(candidate);
         }
