@@ -70,13 +70,13 @@ public class DccWorkflowSignoffAssignmentService {
                 var user=adminUserApi.getUser(dept.getLeaderUserId());
                 if(user==null || user.getId()==null) throw new IllegalStateException("会签候选账号事实不完整");
                 if(!Objects.equals(tenant,user.getTenantId())) throw new IllegalStateException("会签候选目录包含其他租户账号");
-                if(!Integer.valueOf(0).equals(user.getStatus()) || user.getPostIds()==null || user.getPostIds().isEmpty()) continue;
+                if(!Integer.valueOf(0).equals(user.getStatus())) continue;
                 if(!Objects.equals(user.getDeptId(),dept.getId())) continue;
                 options.put(user.getId(),new DccSignoffAssignmentContext.AssigneeOption(user.getId(),candidateName(user),user.getUsername()));
             }
             var leader=adminUserApi.getUser(row.getLeaderUserId());
             if(leader==null || !Objects.equals(leader.getId(),row.getLeaderUserId()) || !Objects.equals(tenant,leader.getTenantId())) denied();
-            if(Integer.valueOf(0).equals(leader.getStatus()) && leader.getPostIds()!=null && !leader.getPostIds().isEmpty())
+            if(Integer.valueOf(0).equals(leader.getStatus()))
                 options.put(leader.getId(),new DccSignoffAssignmentContext.AssigneeOption(leader.getId(),candidateName(leader),leader.getUsername()));
         }
         return new DccSignoffAssignmentContext(fileId,task.getProcessInstanceId(),taskId,row.getObligationId(),processDefinitionKey,

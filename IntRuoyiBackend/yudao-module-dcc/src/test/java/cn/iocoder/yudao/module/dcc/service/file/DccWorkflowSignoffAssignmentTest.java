@@ -391,7 +391,7 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
         verifyNoAssignmentWrites();
     }
 
-    @Test void assignmentCandidatesRequireEnabledChildDepartmentLeadersWithPostsAndIncludeSelf() {
+    @Test void assignmentCandidatesRequireEnabledChildDepartmentLeadersAndIncludeSelfWithoutPostAssignments() {
         when(deptApi.getChildDeptList(51L)).thenReturn(java.util.List.of(
                 new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(52L).setLeaderUserId(100L).setStatus(0),
                 new cn.iocoder.yudao.module.system.api.dept.dto.DeptRespDTO().setId(53L).setLeaderUserId(101L).setStatus(0),
@@ -402,11 +402,11 @@ class DccWorkflowSignoffAssignmentTest extends BaseMockitoUnitTest {
                 .setDeptId(53L).setNickname("小组负责人").setPostIds(java.util.Set.of(10L)));
         when(adminUserApi.getUser(102L)).thenReturn(new AdminUserRespDTO().setId(102L).setTenantId(1L).setStatus(1)
                 .setDeptId(54L).setNickname("停用负责人").setPostIds(java.util.Set.of(10L)));
-        assertEquals(java.util.List.of(101L,99L),service.assignmentContext(99L,10L,"task-51").assigneeOptions().stream()
+        assertEquals(java.util.List.of(100L,101L,99L),service.assignmentContext(99L,10L,"task-51").assigneeOptions().stream()
                 .map(DccSignoffAssignmentContext.AssigneeOption::id).toList());
         when(adminUserApi.getUser(99L)).thenReturn(new AdminUserRespDTO().setId(99L).setTenantId(1L).setStatus(0)
                 .setDeptId(52L).setNickname("跨部门负责人").setPostIds(java.util.Set.of(10L)));
-        assertEquals(java.util.List.of(101L,99L),service.assignmentContext(99L,10L,"task-51").assigneeOptions().stream()
+        assertEquals(java.util.List.of(100L,101L,99L),service.assignmentContext(99L,10L,"task-51").assigneeOptions().stream()
                 .map(DccSignoffAssignmentContext.AssigneeOption::id).toList());
         verifyNoAssignmentWrites();
     }
