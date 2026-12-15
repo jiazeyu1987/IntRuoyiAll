@@ -188,6 +188,10 @@ public class DccRegistrationCertificateUploadService {
         return prerequisiteValidator.resolveProjectProduct(requireProjectCode(tenantId, actorId, projectCodeId, true));
     }
 
+    public DccRegistrationCertificateProjectProduct getProjectProductIfBound(Long tenantId, Long actorId, Long projectCodeId) {
+        return prerequisiteValidator.resolveProjectProductIfBound(requireProjectCode(tenantId, actorId, projectCodeId, true));
+    }
+
     public List<java.util.Map<String,Object>> selectedProjectCandidates(
             Long tenantId, Long actorId, List<Long> ids) {
         if (ids.isEmpty() || ids.size() > 100 || ids.stream().anyMatch(java.util.Objects::isNull)) {

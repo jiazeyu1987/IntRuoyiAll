@@ -30,6 +30,9 @@ public interface DccControlledFileRelatedFileService {
 
     List<DccControlledFileRelatedFileRespVO> listHistoricalRelatedFiles(Long actorId, Long sourceFileId);
 
+    List<DccControlledFileRelatedFileRespVO> listObsoleteTaskHistoricalRelatedFiles(Long actorId, Long sourceFileId,
+                                                                                     String processInstanceId, String taskId);
+
     RelationChange replaceCurrentRelations(Long actorId, Long sourceFileId, List<Long> selectedFileIds,
                                  List<Long> expectedMasterIds, Long expectedVersion,String idempotencyKey,String reason);
 

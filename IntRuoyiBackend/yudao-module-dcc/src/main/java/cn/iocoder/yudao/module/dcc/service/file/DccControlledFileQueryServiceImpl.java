@@ -3701,8 +3701,9 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                 && !detailAuthorizationGuard.canReadRetainedVersion(userId, file, null))
             return DccDownloadPolicyDecision.deny("REFERENCE_READ_ONLY");
         if (!canReadVersionAttachments(userId, file, directoryManager)) return DccDownloadPolicyDecision.deny("ATTACHMENT_VIEW_DENIED");
-        if (!permissionSupport.hasFilePermission(file, userId, DccFileCategoryPermissionActionEnum.DOWNLOAD))
-            return DccDownloadPolicyDecision.deny("CATEGORY_DOWNLOAD_DENIED");
+        boolean projectLeader = permissionSupport.isProjectLeader(userId, file.getDccProjectCodeId());
+        if (!projectLeader && !permissionApi.hasAnyPermissions(userId, "dcc:controlled-file:download"))
+            return DccDownloadPolicyDecision.deny("ATTACHMENT_DOWNLOAD_ROLE_DENIED");
         return DccDownloadPolicyDecision.allow();
     }
 

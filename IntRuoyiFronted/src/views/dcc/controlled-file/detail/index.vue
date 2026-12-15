@@ -5846,9 +5846,10 @@ const canPrepareFileApplication = computed(() => !rejectedUploadRestartOnly.valu
   && ['WORKING', 'ACTIVE', 'CONTROLLED_PENDING_EFFECTIVE'].includes(fileDetail.value.status))
 const isRejectedUploadApplicationPage = computed(() => {
   const file = fileDetail.value
+  const restartSourceId = file?.rejectedUploadApplicationId ?? file?.predecessorControlledFileId
   return route.query.management === '1' && route.query.restartApplication === '1'
-    && file?.status === 'WORKING' && file.changeType === 'NEW' && Boolean(file.rejectedUploadApplicationId)
-    && String(file.predecessorControlledFileId) === String(file.rejectedUploadApplicationId)
+    && file?.status === 'WORKING' && file.changeType === 'NEW' && Boolean(restartSourceId)
+    && String(file.predecessorControlledFileId) === String(restartSourceId)
     && isWorkingBrowserDetailCurrent.value && isCurrentFileRequester.value && !pendingRevisions.value.length
     && showDetailManagementActions.value && !isExternalReviewProcess.value && canPrepareFileApplication.value
     && checkPermi(['dcc:controlled-file:submit', 'dcc:controlled-file:edit'])
@@ -5859,9 +5860,10 @@ const restartUploadEntryBlocker = computed(() => {
   const file = fileDetail.value
   if (accessExplanationError.value) return accessExplanationError.value
   if (!file || !isWorkingBrowserDetailCurrent.value) return '正在核对本次申请文件，请稍候。'
-  if (!file.rejectedUploadApplicationId) return '当前文件未返回原驳回申请身份，无法打开重新申请表单。请从受控浏览的“重新发起本次申请”入口进入。'
-  if (file.status !== 'WORKING' || String(file.predecessorControlledFileId) !== String(file.rejectedUploadApplicationId))
-    return '当前打开的是原申请或原送审正文，不是驳回后生成的重新申请工作稿。'
+  const restartSourceId = file.rejectedUploadApplicationId ?? file.predecessorControlledFileId
+  if (!restartSourceId) return '当前工作稿未返回原申请身份，无法打开重新申请表单。请从原申请的“重新发起本次任务”入口进入。'
+  if (file.status !== 'WORKING' || String(file.predecessorControlledFileId) !== String(restartSourceId))
+    return '当前打开的不是由已撤回或已驳回申请生成的重新申请工作稿。'
   if (!isCurrentFileRequester.value) return '仅原申请人可填写并重新提交本次申请。'
   if (file.canEditFile !== true || !checkPermi(['dcc:controlled-file:submit', 'dcc:controlled-file:edit']))
     return '当前账号缺少本文件编辑或提交权限，不能重新申请。'
@@ -5869,7 +5871,7 @@ const restartUploadEntryBlocker = computed(() => {
   if (pendingRevisions.value.length) return '已有变更申请正在办理，请先核对正在办理的申请。'
   return '当前文件不满足重新申请条件，请返回原申请核对状态。'
 })
-const canOpenRejectedUploadRestart = computed(() => Boolean(fileDetail.value?.rejectedUploadApplicationId)
+const canOpenRejectedUploadRestart = computed(() => Boolean(fileDetail.value?.rejectedUploadApplicationId ?? fileDetail.value?.predecessorControlledFileId)
   && rejectedUploadRestartOnly.value && isWorkingBrowserDetailCurrent.value && isCurrentFileRequester.value
   && fileDetail.value?.canEditFile === true && !fileChangesLocked.value && !pendingRevisions.value.length
   && showDetailManagementActions.value && !isExternalReviewProcess.value

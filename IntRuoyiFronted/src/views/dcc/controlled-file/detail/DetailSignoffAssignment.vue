@@ -197,7 +197,9 @@ watch(
       if (result.assigned) return
       if (!result.assigned && !result.canAssign) throw new Error('当前任务不允许本账号指派')
       if (!canRemediate.value) {
-        const history = await listHistoricalRelations(result.controlledFileId)
+        const history = await listHistoricalRelations(result.controlledFileId,
+          result.processDefinitionKey === 'dcc-controlled-file-obsolete'
+            ? { processInstanceId: result.processInstanceId, taskId: result.taskId } : undefined)
         if (token !== generation) return
         relations.value = relationList(history)
         ready.value = true

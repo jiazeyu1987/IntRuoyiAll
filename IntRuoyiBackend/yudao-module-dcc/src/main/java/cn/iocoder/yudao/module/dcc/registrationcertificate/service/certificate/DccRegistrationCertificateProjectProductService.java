@@ -18,13 +18,24 @@ public class DccRegistrationCertificateProjectProductService {
     }
 
     public DccRegistrationCertificateProjectProduct resolve(DccProjectCodeDO project) {
+        return resolve(project, false);
+    }
+
+    public DccRegistrationCertificateProjectProduct resolveIfBound(DccProjectCodeDO project) {
+        return resolve(project, true);
+    }
+
+    private DccRegistrationCertificateProjectProduct resolve(DccProjectCodeDO project, boolean allowUnbound) {
         Long tenantId = TenantContextHolder.getRequiredTenantId();
         if (TenantContextHolder.isIgnore() || project == null || project.getId() == null || project.isLibrary()
                 || !Objects.equals(tenantId, project.getTenantId()) || !"ENABLE".equals(project.getStatus())) {
             throw invalidParamException("项目不存在、已停用或不属于当前租户");
         }
         var rows = mapper.selectBindings(tenantId, project.getId());
-        if (rows.isEmpty()) throw invalidParamException("项目尚未绑定有效的DCC产品，请先维护产品关联");
+        if (rows.isEmpty()) {
+            if (allowUnbound) return null;
+            throw invalidParamException("项目尚未绑定有效的DCC产品，请先维护产品关联");
+        }
         var first = rows.get(0);
         var sources = new HashSet<String>();
         for (var row : rows) {

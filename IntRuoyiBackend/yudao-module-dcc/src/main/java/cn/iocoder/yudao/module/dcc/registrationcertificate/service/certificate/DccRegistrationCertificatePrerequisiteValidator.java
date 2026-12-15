@@ -151,6 +151,10 @@ public class DccRegistrationCertificatePrerequisiteValidator {
         return projectProductService.resolve(project);
     }
 
+    public DccRegistrationCertificateProjectProduct resolveProjectProductIfBound(DccProjectCodeDO project) {
+        return projectProductService.resolveIfBound(project);
+    }
+
     public DccProjectCodeDO validateProjectCode(Long tenantId, Long actorId, Long projectCodeId, Long productMasterId) {
         if (projectCodeId == null) {
             return null;

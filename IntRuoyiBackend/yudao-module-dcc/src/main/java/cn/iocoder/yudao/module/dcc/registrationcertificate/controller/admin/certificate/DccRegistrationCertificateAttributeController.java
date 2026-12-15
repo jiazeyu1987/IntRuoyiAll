@@ -58,6 +58,6 @@ public class DccRegistrationCertificateAttributeController {
     }
     @GetMapping("/project-product")
     public CommonResult<?> product(@RequestParam Long projectCodeId) {
-        return success(uploads.getProjectProduct(TenantContextHolder.getRequiredTenantId(),getLoginUserId(),projectCodeId));
+        return success(uploads.getProjectProductIfBound(TenantContextHolder.getRequiredTenantId(),getLoginUserId(),projectCodeId));
     }
 }

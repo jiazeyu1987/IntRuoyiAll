@@ -94,8 +94,9 @@ export const cancelProjectReference = (
   })
 export const listCurrentRelations = (sourceFileId: string) =>
   request.get({ url: `/dcc/file-relations/${sourceFileId}/current` })
-export const listHistoricalRelations = (sourceFileId: string) =>
-  request.get({ url: `/dcc/file-relations/${sourceFileId}/history` })
+export const listHistoricalRelations = (sourceFileId: string, obsoleteTask?: { processInstanceId: string; taskId: string }) =>
+  request.get({ url: `/dcc/file-relations/${sourceFileId}/history`,
+    ...(obsoleteTask ? { params: { processInstanceId: obsoleteTask.processInstanceId, taskId: obsoleteTask.taskId } } : {}) })
 export const replaceCurrentRelations = (
   sourceFileId: string,
   selectedFileIds: string[],

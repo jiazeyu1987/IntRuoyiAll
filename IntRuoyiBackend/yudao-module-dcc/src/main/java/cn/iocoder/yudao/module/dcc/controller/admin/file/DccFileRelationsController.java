@@ -23,8 +23,13 @@ public class DccFileRelationsController extends DccRelationsExceptionHandler {
     @GetMapping("/{sourceFileId}/current") public CommonResult<CurrentRelations> current(@PathVariable Long sourceFileId){
         return success(service.getCurrentRelationView(SecurityFrameworkUtils.getLoginUserId(),sourceFileId));
     }
-    @GetMapping("/{sourceFileId}/history") public CommonResult<List<DccControlledFileRelatedFileRespVO>> history(@PathVariable Long sourceFileId){
-        return success(service.listHistoricalRelatedFiles(SecurityFrameworkUtils.getLoginUserId(),sourceFileId));
+    @GetMapping("/{sourceFileId}/history") public CommonResult<List<DccControlledFileRelatedFileRespVO>> history(
+            @PathVariable Long sourceFileId, @RequestParam(required=false) String processInstanceId,
+            @RequestParam(required=false) String taskId){
+        Long actor=SecurityFrameworkUtils.getLoginUserId();
+        if(processInstanceId!=null || taskId!=null)
+            return success(service.listObsoleteTaskHistoricalRelatedFiles(actor,sourceFileId,processInstanceId,taskId));
+        return success(service.listHistoricalRelatedFiles(actor,sourceFileId));
     }
     @PutMapping("/{sourceFileId}") public CommonResult<RelationChange> replace(@PathVariable Long sourceFileId,@Valid @RequestBody ReplaceRequest request){
         return success(service.replaceCurrentRelations(SecurityFrameworkUtils.getLoginUserId(),sourceFileId,request.selectedFileIds(),request.expectedMasterIds(),request.expectedVersion(),request.idempotencyKey(),request.reason()));

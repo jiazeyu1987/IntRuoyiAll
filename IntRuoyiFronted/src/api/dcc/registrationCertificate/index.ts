@@ -696,7 +696,7 @@ export const submitCertificateAttributes = (id: number | string, data: Registrat
   request.post({ url: `${attributeBase}/${id}`, data, headers: { 'Idempotency-Key': key } })
 export const getAttributeCompanies = (keyword = '') => request.get({ url: `${attributeBase}/companies`, params: { keyword } })
 export const getAttributeProjects = (params: { keyword?: string; ids?: string }) => request.get({ url: `${attributeBase}/projects`, params })
-export const getAttributeProjectProduct = (projectCodeId: number | string): Promise<DccRegistrationCertificateProjectProduct> =>
+export const getAttributeProjectProduct = (projectCodeId: number | string): Promise<DccRegistrationCertificateProjectProduct | null> =>
   request.get({ url: `${attributeBase}/project-product`, params: { projectCodeId } })
 
 export const withdrawCertificateAttributes = (id: number | string, reason: string) =>

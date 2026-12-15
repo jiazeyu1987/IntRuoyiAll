@@ -184,7 +184,7 @@ public class BpmProcessInstanceController {
     @GetMapping("/get-approval-detail")
     @Operation(summary = "获得审批详情")
     @Parameter(name = "id", description = "流程实例的编号", required = true)
-    @PreAuthorize("@ss.hasAnyPermissions('bpm:process-instance:query', 'bpm:task:query') or @bpmDccTaskReadAccess.canRead(authentication.principal.id, #reqVO.processInstanceId, #reqVO.taskId)")
+    @PreAuthorize("isAuthenticated()")
     @SuppressWarnings("unchecked")
     public CommonResult<BpmApprovalDetailRespVO> getApprovalDetail(@Valid BpmApprovalDetailReqVO reqVO) {
         assertCanReadApprovalDetail(getLoginUserId(), reqVO);
@@ -209,12 +209,8 @@ public class BpmProcessInstanceController {
         if (process == null) {
             throw exception(PROCESS_INSTANCE_NOT_EXISTS);
         }
-        // Approval-center applicants may read their own registration flow without acquiring generic BPM create/query rights.
-        if (!processQuery && (!permissionApi.hasAnyPermissions(loginUserId, "bpm:task:query")
-                || !StrUtil.equals(process.getProcessDefinitionKey(), "dcc-registration-certificate-access")
-                || !StrUtil.equals(process.getStartUserId(), String.valueOf(loginUserId)))) {
-            throw exception(PROCESS_INSTANCE_ACCESS_DENIED);
-        }
+        // The shared process-instance check limits reads to the same-tenant initiator,
+        // actual task participants/current candidates, or BPM administrators.
         assertCanReadProcessInstance(loginUserId, process);
     }
 
