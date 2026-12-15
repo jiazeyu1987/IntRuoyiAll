@@ -115,6 +115,23 @@ class DccControlledFileCategoryPermissionSupportTest extends BaseMockitoUnitTest
         org.mockito.Mockito.verifyNoInteractions(permissionRuleMapper);
     }
 
+    @Test void editQualificationDoesNotGrantDailyBodyDownloadWithoutExplicitDownloadRule() {
+        var file = cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO.builder()
+                .id(10L).dccProjectCodeId(9L).categoryId(100L).status("ACTIVE").build();
+        file.setTenantId(1L);
+        when(projectAccessService.hasProjectEditorOrOwner(99L, 9L)).thenReturn(true);
+        when(permissionApi.hasAnyPermissions(99L, DccControlledFileCategoryPermissionSupport.EDIT_PERMISSION))
+                .thenReturn(true);
+        when(adminUserApi.getUser(99L)).thenReturn(new AdminUserRespDTO()
+                .setId(99L).setTenantId(1L).setStatus(0).setDeptId(11L).setPostIds(Set.of()));
+        doReturn(List.of(rule("EDIT", "USER", 99L))).when(permissionRuleMapper).selectList(
+                org.mockito.ArgumentMatchers.<SFunction<DccFileCategoryPermissionRuleDO, ?>>any(), eq(100L));
+
+        assertTrue(permissionSupport.hasFilePermission(file, 99L, DccFileCategoryPermissionActionEnum.EDIT));
+        assertFalse(permissionSupport.hasFilePermission(file, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD));
+        assertFalse(permissionSupport.hasCategoryPermission(100L, 99L, DccFileCategoryPermissionActionEnum.DOWNLOAD));
+    }
+
     @Test
     void hasCategoryPermission_matchesDepartmentDescendantRule() {
         when(adminUserApi.getUser(99L)).thenReturn(new AdminUserRespDTO()

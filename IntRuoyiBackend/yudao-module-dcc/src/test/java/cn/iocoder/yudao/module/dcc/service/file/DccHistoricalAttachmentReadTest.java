@@ -104,6 +104,7 @@ class DccHistoricalAttachmentReadTest {
         var projects=port(query,"projectAccessService",DccProjectAccessService.class);
         var user=new AdminUserRespDTO().setId(READER).setTenantId(1L).setStatus(0).setUsername("C23Reader").setNickname("C23Reader");
         when(api.getUser(READER)).thenReturn(user);
+        when(permissionApi.hasAnyPermissions(READER,"dcc:controlled-file:download")).thenReturn(true);
         when(projects.listReadableProjectIds(READER)).thenAnswer(i->projectAllowed?List.of(PROJECT):List.of());
         when(directory.getAuthorizedDirectoryIds(eq(READER),any())).thenAnswer(i->switch(i.<DccAccessTypeEnum>getArgument(1)) {
             case QUERY -> Set.of(DIRECTORY); // Name-only query is deliberately not a VIEW grant.

@@ -45,6 +45,9 @@ class DccAttachmentDownloadTest {
         DccProjectAccessService project=port("projectAccessService");when(project.listReadableProjectIds(99L)).thenReturn(List.of(4L));
         DccControlledFileCategoryPermissionSupport permissions=port("permissionSupport");when(permissions.hasCategoryPermission(2L,99L,DccFileCategoryPermissionActionEnum.DOWNLOAD)).thenReturn(true);
         when(permissions.hasFilePermission(file,99L,DccFileCategoryPermissionActionEnum.DOWNLOAD)).thenReturn(true);
+        when(permissions.hasFilePermission(file,99L,DccFileCategoryPermissionActionEnum.VIEW)).thenReturn(true);
+        var rolePermissions=(cn.iocoder.yudao.module.system.api.permission.PermissionApi)port("permissionApi");
+        when(rolePermissions.hasAnyPermissions(99L,"dcc:controlled-file:download")).thenReturn(true);
         DccDirectoryAccessPermissionService directory=port("directoryAccessPermissionService");when(directory.getAuthorizedDirectoryIds(99L,DccAccessTypeEnum.DOWNLOAD)).thenReturn(Set.of(3L));
         when(directory.getAuthorizedDirectoryIds(99L,DccAccessTypeEnum.PREVIEW)).thenReturn(Set.of(3L));
         var users=(cn.iocoder.yudao.module.system.api.user.AdminUserApi)port("adminUserApi");
@@ -117,9 +120,18 @@ class DccAttachmentDownloadTest {
         verify(files,never()).selectById(44L);verify(storage).getFileContent(1L,"task/notes.json");
     }
     @Test void revokedPermissionAndUnconfirmedWarningNeverReadAttachmentBytes() {
-        DccControlledFileCategoryPermissionSupport permissions=port("permissionSupport");when(permissions.hasCategoryPermission(2L,99L,DccFileCategoryPermissionActionEnum.DOWNLOAD)).thenReturn(false);
-        when(permissions.hasFilePermission(file,99L,DccFileCategoryPermissionActionEnum.DOWNLOAD)).thenReturn(false);
+        DccProjectAccessService projects=port("projectAccessService");when(projects.listReadableProjectIds(99L)).thenReturn(List.of());
+        DccDirectoryAccessPermissionService directory=port("directoryAccessPermissionService");
+        when(directory.getAuthorizedDirectoryIds(99L,DccAccessTypeEnum.PREVIEW)).thenReturn(Set.of());
+        DccControlledFileViewMatrixAccessService matrix=port("viewMatrixAccessService");when(matrix.canAccessCurrentViewMatrix(99L,file)).thenReturn(false);
         assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,()->download(true));assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,()->download(false));verifyNoInteractions(storage);
+    }
+
+    @Test void attachmentDownloadRequiresItsRolePermissionEvenWhenFileIsReadable() {
+        var rolePermissions=(cn.iocoder.yudao.module.system.api.permission.PermissionApi)port("permissionApi");
+        when(rolePermissions.hasAnyPermissions(99L,"dcc:controlled-file:download")).thenReturn(false);
+        assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,()->download(true));
+        verifyNoInteractions(storage);
     }
     @Test void foreignTenantOrForeignAttachmentIsRejectedBeforeStorageRead() {
         file.setTenantId(2L);assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,()->download(true));file.setTenantId(1L);

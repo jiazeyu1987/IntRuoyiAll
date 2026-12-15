@@ -3532,6 +3532,12 @@
       "reason": "失败申请从现有我的站内信及受控文件详情重新发起，复用既有 dcc:controlled-file:submit 权限；服务另核对原申请人、租户、项目编辑和类别权限及精确终止流程，不新增菜单、页面路由或角色/租户套餐授权。"
     },
     {
+      "source": "IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/service/file/DccControlledFileQueryServiceImpl.java",
+      "kind": "permission",
+      "value": "dcc:controlled-file:download",
+      "reason": "附件下载服务复用现有 DCC 下载角色权限，并同时执行文件可读范围校验；项目负责人按本人项目范围例外。该权限已存在，不新增菜单、路由、角色或租户套餐授权。"
+    },
+    {
       "source": "IntRuoyiBackend/yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/registrationcertificate/controller/admin/config/DccRegistrationCertificateChangeConfirmationController.java",
       "kind": "permission",
       "value": "dcc:registration-certificate:query-current",

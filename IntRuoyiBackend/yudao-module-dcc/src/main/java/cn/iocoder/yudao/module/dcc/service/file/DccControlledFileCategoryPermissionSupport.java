@@ -141,6 +141,10 @@ public class DccControlledFileCategoryPermissionSupport {
         // Frozen approval tasks authorize their actors independently of ordinary file editing.
         if (action == DccFileCategoryPermissionActionEnum.REVIEW || action == DccFileCategoryPermissionActionEnum.APPROVE)
             return evaluateExact(file.getCategoryId(), userId, action).allowed();
+        // Body downloads are a separate daily permission. EDIT must not silently grant them;
+        // checkout downloads are authorized by the active checkout context in the download service.
+        if (action == DccFileCategoryPermissionActionEnum.DOWNLOAD)
+            return evaluateExact(file.getCategoryId(), userId, action).allowed();
         return hasEditableProjectCategory(userId, file.getDccProjectCodeId(), file.getCategoryId());
     }
 
@@ -158,6 +162,8 @@ public class DccControlledFileCategoryPermissionSupport {
                                                                    DccFileCategoryPermissionActionEnum actionType) {
         if (actionType == null) return CategoryPermissionEvaluation.denied();
         if (actionType == DccFileCategoryPermissionActionEnum.REVIEW || actionType == DccFileCategoryPermissionActionEnum.APPROVE)
+            return evaluateExact(categoryId, userId, actionType);
+        if (actionType == DccFileCategoryPermissionActionEnum.DOWNLOAD)
             return evaluateExact(categoryId, userId, actionType);
         if (actionType == DccFileCategoryPermissionActionEnum.VIEW) {
             var view = evaluateExact(categoryId, userId, actionType);
