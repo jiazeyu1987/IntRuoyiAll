@@ -29,7 +29,7 @@
       <el-form-item label="审批来源" prop="approvalSourceMode">
         <el-select v-model="formData.approvalSourceMode" data-testid="dcc-category-approval-source" class="!w-100%" :disabled="formLoading">
           <el-option label="公共审批矩阵" value="PUBLIC_MATRIX" />
-          <el-option :disabled="selectedTaxonomyName !== '其他'" label="其他（本次申请配置）" value="APPLICATION_CUSTOM" />
+          <el-option label="其他（本次申请配置）" value="APPLICATION_CUSTOM" />
         </el-select>
         <div class="mt-1 text-12px text-gray-500">
           {{ formData.approvalSourceMode === 'APPLICATION_CUSTOM'

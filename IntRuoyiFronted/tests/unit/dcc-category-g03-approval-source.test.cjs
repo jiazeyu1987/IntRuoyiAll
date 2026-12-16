@@ -124,7 +124,7 @@ async function form() {
   app.component('el-form', { setup: (_p, { slots, expose }) => { expose({ validate: async () => true, resetFields: () => {} }); return () => vue.h('form', {}, slots.default?.()) } })
   app.component('el-form-item', { props: ['label'], setup: (p, { slots }) => () => vue.h('field', { label: p.label }, slots.default?.()) })
   app.component('el-select', { props: ['modelValue', 'disabled'], emits: ['update:modelValue'], setup: (p, { slots, attrs, emit }) => () => vue.h('selector', { ...attrs, value: p.modelValue, onChoose: value => emit('update:modelValue', value) }, slots.default?.()) })
-  app.component('el-option', { props: ['label', 'value'], setup: p => () => vue.h('option', { value: p.value }, p.label) })
+  app.component('el-option', { props: ['label', 'value', 'disabled'], setup: p => () => vue.h('option', { value: p.value, disabled: p.disabled }, p.label) })
   app.component('el-alert', { props: ['title'], setup: p => () => vue.h('alert', {}, p.title) })
   for (const tag of ['el-tag', 'el-tree-select', 'el-input', 'el-cascader', 'el-radio-group', 'el-radio', 'el-switch', 'el-input-number', 'el-button']) app.component(tag, { setup: (_p, { slots, attrs }) => () => vue.h(tag, attrs, slots.default?.()) })
   app.directive('loading', {})
@@ -160,6 +160,19 @@ test('category form rejects switching an ordinary taxonomy to application custom
   const h = await form()
   try {
     await h.open(category('PUBLIC_MATRIX'))
+    h.field().props.onChoose('APPLICATION_CUSTOM'); await vue.nextTick(); await h.save()
+    assert.equal(h.writes.length, 0)
+    assert.match(content(h.host), /只有.*其他.*文件类型/)
+  } finally { h.app.unmount() }
+})
+
+test('other application-configured approval source stays selectable before default file classification is chosen', async () => {
+  const h = await form()
+  try {
+    await h.open()
+    const option = walk(h.host, n => n.type === 'option' && n.props.value === 'APPLICATION_CUSTOM')[0]
+    assert.ok(option)
+    assert.notEqual(option.props.disabled, true)
     h.field().props.onChoose('APPLICATION_CUSTOM'); await vue.nextTick(); await h.save()
     assert.equal(h.writes.length, 0)
     assert.match(content(h.host), /只有.*其他.*文件类型/)
