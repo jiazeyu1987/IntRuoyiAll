@@ -16,6 +16,10 @@ public interface MesFrontlinePqcContextService {
     java.util.Map<String, cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence>
         previewInspectionSampling(Long taskId, long total);
 
+    java.util.Map<String, Integer> savePatrolInspectionItemQuantityDraft(Long loginUserId, Long activeOrderId,
+                                                                          Long pqcTaskId, String itemCode,
+                                                                          Integer quantity);
+
     void createFinalInspection(Long loginUserId, Long activeOrderId);
 
     Integer createPatrolRound(Long loginUserId, Long activeOrderId, LocalDate businessDate,

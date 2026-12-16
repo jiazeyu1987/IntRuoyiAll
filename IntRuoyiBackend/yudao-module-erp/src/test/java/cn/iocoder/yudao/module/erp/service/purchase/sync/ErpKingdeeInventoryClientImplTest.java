@@ -198,6 +198,107 @@ class ErpKingdeeInventoryClientImplTest {
         server.verify();
     }
 
+    @Test
+    void fetchInventoryGroup_retriesDeadlockOnSameQueryAndThenSucceeds() {
+        var rest = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(rest).build();
+        var waits = new java.util.ArrayList<Integer>();
+        var client = new ErpKingdeeInventoryClientImpl(rest) {
+            @Override void waitBeforeRetry(int attempt) { waits.add(attempt); }
+        };
+        var properties = buildProperties("https://k3.example.com");
+        String authUrl = "https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc";
+        String queryUrl = "https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc";
+        server.expect(requestTo(authUrl))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "kdservice-sessionid=abc; Path=/"));
+        String deadlock = """
+                {"ErrorCode":500,"IsSuccess":false,"Errors":[{"Message":"事务(进程 ID 243)与另一个进程被死锁在 锁 资源上，并且已被选作死锁牺牲品。请重新运行该事务。"}]}
+                """;
+        for (int i = 0; i < 2; i++) {
+            server.expect(requestTo(queryUrl))
+                    .andExpect(content().string(containsString("FMATERIALID.FNumber+%3D+%27MAT-001%27")))
+                    .andExpect(content().string(containsString("%22StartRow%22%3A0")))
+                    .andRespond(withSuccess(i == 0 ? deadlock : "[[\"MAT-001\",\"物料\",null,2,\"CK001\",\"仓库\",\"LOT1\",\"个\",\"892\",\"组织\"]]",
+                            MediaType.APPLICATION_JSON));
+        }
+        server.expect(requestTo(queryUrl))
+                .andExpect(content().string(containsString("%22StartRow%22%3A1")))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+
+        var rows = client.fetchInventoryGroup(properties, "MAT-001", "892", "CK001");
+
+        assertEquals(1, rows.size());
+        assertEquals(List.of(1), waits);
+        server.verify();
+    }
+
+    @Test
+    void fetchInventoryGroup_stopsAfterThreeDeadlockResponses() {
+        var rest = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(rest).build();
+        var waits = new java.util.ArrayList<Integer>();
+        var client = new ErpKingdeeInventoryClientImpl(rest) {
+            @Override void waitBeforeRetry(int attempt) { waits.add(attempt); }
+        };
+        var properties = buildProperties("https://k3.example.com");
+        String authUrl = "https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc";
+        String queryUrl = "https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc";
+        server.expect(requestTo(authUrl))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "kdservice-sessionid=abc; Path=/"));
+        String deadlock = """
+                {"ErrorCode":500,"IsSuccess":false,"Errors":[{"Message":"deadlock victim; retry transaction"}]}
+                """;
+        for (int i = 0; i < 3; i++) {
+            server.expect(requestTo(queryUrl))
+                    .andExpect(content().string(containsString("FMATERIALID.FNumber+%3D+%27MAT-001%27")))
+                    .andExpect(content().string(containsString("%22StartRow%22%3A0")))
+                    .andRespond(withSuccess(deadlock, MediaType.APPLICATION_JSON));
+        }
+
+        assertThrows(RuntimeException.class, () -> client.fetchInventoryGroup(properties, "MAT-001", "892", "CK001"));
+
+        assertEquals(List.of(1, 2), waits);
+        server.verify();
+    }
+
+    @Test
+    void incrementalRetryKeepsCursorAndNeverTreatsInventoryDataAsAnError() {
+        var rest = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(rest).build();
+        var waits = new java.util.ArrayList<Integer>();
+        var client = new ErpKingdeeInventoryClientImpl(rest) {
+            @Override void waitBeforeRetry(int attempt) { waits.add(attempt); }
+        };
+        var properties = buildProperties("https://k3.example.com");
+        String authUrl = "https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.AuthService.ValidateUser.common.kdsvc";
+        String queryUrl = "https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc";
+        server.expect(requestTo(authUrl))
+                .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.APPLICATION_JSON)
+                        .header(HttpHeaders.SET_COOKIE, "kdservice-sessionid=abc; Path=/"));
+        server.expect(requestTo(queryUrl)).andRespond(withSuccess("""
+                [["MAT-001","deadlock victim",null,2,"CK001","仓库","LOT1","个","892","组织","2026-01-01 09:00:00","source-1"]]
+                """, MediaType.APPLICATION_JSON));
+        String deadlock = """
+                [[{"Result":{"ResponseStatus":{"IsSuccess":false,"Errors":[{"Message":"deadlock victim"}]}}}]]
+                """;
+        for (String response : List.of(deadlock, "[]")) {
+            server.expect(requestTo(queryUrl))
+                    .andExpect(content().string(containsString("source-1")))
+                    .andExpect(content().string(containsString("2026-01-01+08%3A30%3A00")))
+                    .andExpect(content().string(containsString("2026-01-02+08%3A30%3A00")))
+                    .andRespond(withSuccess(response, MediaType.APPLICATION_JSON));
+        }
+
+        var rows = client.fetchInventoryRowsModifiedBetween(properties,
+                LocalDateTime.of(2026, 1, 1, 8, 30), LocalDateTime.of(2026, 1, 2, 8, 30));
+
+        assertEquals(1, rows.size());
+        assertEquals(List.of(1), waits);
+        server.verify();
+    }
+
     private static ErpKingdeeProperties buildProperties(String baseUrl) {
         ErpKingdeeProperties properties = new ErpKingdeeProperties();
         properties.setBaseUrl(baseUrl);

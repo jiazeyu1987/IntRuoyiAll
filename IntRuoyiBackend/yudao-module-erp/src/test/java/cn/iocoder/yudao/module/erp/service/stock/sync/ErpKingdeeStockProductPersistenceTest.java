@@ -23,7 +23,7 @@ class ErpKingdeeStockProductPersistenceTest {
         beans.getBeanFactory().registerSingleton("dataSource", ds); beans.refresh();
         new cn.hutool.extra.spring.SpringUtil().setApplicationContext(beans);
         var jdbc = new JdbcTemplate(ds);
-        jdbc.execute("CREATE TABLE erp_product(id bigint PRIMARY KEY, name varchar(100),bar_code varchar(100),category_id bigint,unit_id bigint,status int,standard varchar(100),remark varchar(100),expiry_day int,weight decimal,purchase_price decimal,sale_price decimal,min_price decimal,creator varchar(64),updater varchar(64),create_time timestamp,update_time timestamp,deleted int DEFAULT 0,tenant_id bigint DEFAULT 0)");
+        jdbc.execute("CREATE TABLE erp_product(id bigint PRIMARY KEY, name varchar(100),bar_code varchar(100),category_id bigint,unit_id bigint,status int,standard varchar(100),remark varchar(100),expiry_day int,weight decimal,purchase_price decimal,sale_price decimal,min_price decimal,source_create_time timestamp,creator varchar(64),updater varchar(64),create_time timestamp,update_time timestamp,deleted int DEFAULT 0,tenant_id bigint DEFAULT 0)");
         var config = new MybatisConfiguration(); config.addMapper(ErpProductMapper.class); config.addMapper(cn.iocoder.yudao.module.erp.dal.mysql.stock.ErpStockMapper.class);
         var bean = new MybatisSqlSessionFactoryBean(); bean.setDataSource(ds); bean.setConfiguration(config);
         var session = new SqlSessionTemplate(bean.getObject());

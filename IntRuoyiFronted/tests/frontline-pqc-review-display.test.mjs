@@ -9,7 +9,7 @@ const ts = require('typescript')
 const module = { exports: {} }
 const source = readFileSync(new URL('../src/views/mes/pro/feedback/frontlinePqcReviewDisplay.ts', import.meta.url), 'utf8')
 new Function('exports', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(module.exports)
-const { getPqcReviewLabel, getPqcReviewCounts, formatPqcReviewStatus } = module.exports
+const { getPqcRowApproval, getPqcReviewLabel, getPqcReviewCounts, formatPqcReviewStatus } = module.exports
 
 test('submission and review approval have distinct display states', () => {
   assert.equal(getPqcReviewLabel({ taskStatus: 'PENDING' }), '待检验提交')
@@ -70,4 +70,34 @@ test('successful resubmission receipt changes current review to pending while pr
   assert.equal(result.pqcTaskOptions[0].returnedSubmission, undefined)
   assert.equal(result.pqcTaskOptions[0].reviewHistory, history)
   assert.equal(task.currentReviewStatus, 'REJECTED')
+})
+
+test('approver column uses the signed identity of the latest review of this submission', () => {
+  const rejected = { eventId: 17, reviewStatus: 'REJECTED', reviewSignatureName: '原组长', reviewSignedAt: 101 }
+  const approved = { eventId: 17, reviewStatus: 'APPROVED', reviewerName: '当前昵称', reviewedAt: 203,
+    reviewSignatureName: '签名时姓名', reviewSignedAt: 202 }
+  const task = { taskStatus: 'CONFIRMED', submittedEventId: 17, currentReviewStatus: 'APPROVED',
+    reviewHistory: [rejected, approved] }
+  const display = getPqcRowApproval(task)
+  assert.equal(display.label, '通过')
+  assert.equal(display.signature.reviewSignatureName, '签名时姓名')
+  assert.equal(display.signature.reviewSignedAt, 202)
+  assert.equal(getPqcRowApproval({ ...task, submittedEventId: 18 }).error, '复核记录不一致')
+  assert.equal(getPqcRowApproval({ ...task, reviewHistory: [{ ...approved, reviewSignedAt: undefined }] }).error,
+    '组长电子签名信息缺失')
+})
+
+test('editable returned items keep the rejection signature, but a new review is pending after resubmission', () => {
+  const rejected = { eventId: 17, reviewStatus: 'REJECTED', reviewSignatureName: '检验组长', reviewSignedAt: 101 }
+  const task = { taskStatus: 'SUBMITTED', submittedEventId: 17, currentReviewStatus: 'REJECTED', reviewHistory: [rejected] }
+  for (const review of [task, { ...task, taskStatus: 'PENDING', returnedSubmission: { row: { eventId: 17 } } }]) {
+    assert.equal(getPqcRowApproval(review).label, '驳回')
+    assert.equal(getPqcRowApproval(review).signature, rejected)
+  }
+  const pending = getPqcRowApproval({ ...task, currentReviewStatus: 'PENDING' })
+  assert.equal(pending.label, '待复核')
+  assert.equal(pending.previous, '上次驳回：')
+  assert.equal(getPqcRowApproval({ taskStatus: 'SUBMITTED', currentReviewStatus: 'PENDING' }).signature, undefined)
+  assert.equal(getPqcRowApproval({ taskStatus: 'PENDING' }), undefined)
+  assert.equal(getPqcRowApproval({ ...task, taskStatus: 'CANCELLED' }), undefined)
 })

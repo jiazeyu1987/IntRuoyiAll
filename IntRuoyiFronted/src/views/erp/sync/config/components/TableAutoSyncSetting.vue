@@ -80,6 +80,12 @@
       :disabled="loading || saving || connectionSaving"
       style="border: 0; padding: 0; min-width: 0"
     >
+      <el-alert
+        v-if="activeSyncRun"
+        type="info"
+        :closable="false"
+        :title="`${resolveSyncTypeName(activeSyncRun.syncType)}正在${activeSyncRun.status === 40 ? '停止' : '同步'}，结束后可发起下一项同步。`"
+      />
       <div class="profile-erp-table-sync__list">
         <ErpLocalList
           table-key="erp.sync.configuration"
@@ -212,10 +218,7 @@
                     type="warning"
                     link
                     :loading="syncingType === row.syncType && syncingMode === 'FULL'"
-                    :disabled="
-                      !canRunSync ||
-                      Boolean(syncingType)
-                    "
+                    :disabled="syncStartDisabled"
                     @click="handleRunSync(row, 'FULL')"
                   >
                     全量同步
@@ -224,7 +227,7 @@
                     type="primary"
                     link
                     :loading="syncingType === row.syncType && syncingMode === 'INCREMENTAL'"
-                    :disabled="!canRunSync || Boolean(syncingType)"
+                    :disabled="syncStartDisabled"
                     @click="handleRunSync(row, 'INCREMENTAL')"
                   >
                     增量同步
@@ -677,6 +680,13 @@ const latestRunBySyncType = computed<Record<string, ErpKingdeeSyncRunVO | undefi
     return acc
   }, {})
 )
+// The source lock covers all sync types in this tenant, not just the selected row.
+const activeSyncRun = computed(() =>
+  latestRuns.value.find((run) => run.status === RUNNING_SYNC_STATUS || run.status === 40)
+)
+const syncStartDisabled = computed(() =>
+  !canRunSync.value || !latestRunsLoaded.value || Boolean(syncingType.value) || Boolean(activeSyncRun.value)
+)
 const syncTableRows = computed<ProfileErpSyncTableRow[]>(() =>
   syncTypes.map((item) => ({
     ...item,
@@ -956,7 +966,7 @@ const waitForSubmittedRun = async (
 }
 
 const handleRunSync = async (row: ProfileErpSyncTableRow, mode: 'FULL' | 'INCREMENTAL') => {
-  if (!requireCapability(canRunSync.value)) return
+  if (!requireCapability(canRunSync.value) || syncStartDisabled.value) return
   syncingType.value = row.syncType
   syncingMode.value = mode
   const modeName = mode === 'FULL' ? '全量' : '增量'

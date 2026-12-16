@@ -45,6 +45,7 @@ public class MesActiveOrderActionLog {
             case "PQC_GROUP_CREATE" -> "新增检验组";
             case "PQC_GROUP_DELETE" -> "删除未提交检验组";
             case "PQC_DAILY_PROCESS_CREATE" -> "按日期选择生产工序并创建检验任务";
+            case "PQC_PATROL_ITEM_QUANTITY_DRAFT_SAVE" -> "\u4fee\u6539\u5de1\u68c0\u9879\u76ee\u68c0\u9a8c\u6570\u91cf";
             case "PQC_PATROL_CREATE" -> "新建巡检轮次";
             case "PQC_PATROL_CANCEL" -> "撤销巡检轮次";
             case "PQC_PATROL_RESTORE" -> "恢复巡检轮次";

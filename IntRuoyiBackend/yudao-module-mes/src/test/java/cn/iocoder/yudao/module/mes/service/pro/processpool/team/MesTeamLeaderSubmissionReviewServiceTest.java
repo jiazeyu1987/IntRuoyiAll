@@ -421,9 +421,10 @@ class MesTeamLeaderSubmissionReviewServiceTest {
                 .build();
     }
 
-    @Test
-    void shouldReviewEveryMemberOfPqcSubmissionGroup() {
-        prepareSubmissionGroup(false);
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(longs = {6001L, 6002L})
+    void shouldReviewEveryMemberOfPqcSubmissionGroup(long secondQaProcessId) {
+        prepareSubmissionGroup(false).setQaProcessId(secondQaProcessId);
         assertEquals(7001L, service.reviewSubmission(displayed(reviewReq())));
         verify(processInspectionAggregationService).aggregateApprovedPqcSubmission(1001L, 7001L);
         verify(processInspectionAggregationService).aggregateApprovedPqcSubmission(1002L, 7002L);
@@ -553,7 +554,7 @@ class MesTeamLeaderSubmissionReviewServiceTest {
         }
     }
 
-    private void prepareSubmissionGroup(boolean crossOrder) {
+    private MesProProcessPoolEventDO prepareSubmissionGroup(boolean crossOrder) {
         MesProProcessPoolEventDO first = groupedEvent(1001L, 5101L);
         MesProProcessPoolEventDO second = groupedEvent(1002L, 5102L);
         if (crossOrder) second.setWorkOrderId(4002L);
@@ -567,6 +568,7 @@ class MesTeamLeaderSubmissionReviewServiceTest {
             review.setId(review.getEventId() + 6000L);
             return 1;
         });
+        return second;
     }
 
     @Test
@@ -586,7 +588,7 @@ class MesTeamLeaderSubmissionReviewServiceTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"empty", "missing", "sourceChanged"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"empty", "missing", "sourceChanged", "missingQaProcess", "anchorQaProcessChanged"})
     void shouldRejectInvalidGroupAfterLockingWithoutAnyReviewWrite(String change) {
         prepareSubmissionGroup(false);
         var request = displayed(reviewReq());
@@ -594,6 +596,8 @@ class MesTeamLeaderSubmissionReviewServiceTest {
             case "empty" -> List.of();
             case "missing" -> List.of(groupedEvent(1002L, 5102L));
             case "sourceChanged" -> List.of(groupedEvent(1001L, 5103L), groupedEvent(1002L, 5102L));
+            case "missingQaProcess" -> List.of(groupedEvent(1001L, 5101L), groupedEvent(1002L, 5102L).setQaProcessId(null));
+            case "anchorQaProcessChanged" -> List.of(groupedEvent(1001L, 5101L).setQaProcessId(6002L), groupedEvent(1002L, 5102L));
             default -> throw new IllegalArgumentException(change);
         };
         when(eventMapper.selectPqcReviewGroupForUpdate(1L, "group-01")).thenReturn(lockedMembers);

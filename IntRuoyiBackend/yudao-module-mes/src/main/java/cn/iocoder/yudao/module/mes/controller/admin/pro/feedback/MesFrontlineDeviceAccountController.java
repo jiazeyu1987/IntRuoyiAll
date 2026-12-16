@@ -8,6 +8,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.Me
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcSubmitRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcSwitchEmployeeReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcProcessRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcPatrolItemQuantityDraftSaveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcSwitchEmployeeRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlineRuntimeConfigRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlineRouteProcessRespVO;
@@ -54,6 +55,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
@@ -249,6 +251,15 @@ public class MesFrontlineDeviceAccountController {
     public CommonResult<java.util.Map<String, cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence>>
             previewSampling(@RequestParam("taskId") Long taskId, @RequestParam("total") long total) {
         return success(pqcContextService.previewInspectionSampling(taskId, total));
+    }
+
+    @PostMapping("/pqc/patrol-item-quantity/draft")
+    @Operation(summary = "Save a patrol item quantity draft")
+    @PreAuthorize("isAuthenticated() and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
+    public CommonResult<Map<String, Integer>> savePatrolItemQuantityDraft(@Valid @RequestBody
+            MesFrontlinePqcPatrolItemQuantityDraftSaveReqVO reqVO) {
+        return success(pqcContextService.savePatrolInspectionItemQuantityDraft(getLoginUserId(),
+                reqVO.getActiveOrderId(), reqVO.getPqcTaskId(), reqVO.getItemCode(), reqVO.getQuantity()));
     }
 
     @PostMapping("/pqc/patrol-round")

@@ -351,6 +351,45 @@ class MesReportAllocationCommandServiceTest {
     }
 
     @Test
+    void directProductionApprovalRetainsMatchingExistingAllocation() {
+        MesProProcessPoolEventDO event = event();
+        MesProcessPoolReportAllocationStateDO state = MesProcessPoolReportAllocationStateDO.builder()
+                .id(7201L).eventId(1001L).currentVersion(1).build();
+        MesProcessPoolActiveOrderDO submittedOrder = activeOrder(8101L, 9001L);
+        MesProcessPoolReportAllocationDO existing = allocation(7101L, 8101L, 9001L, 5001L, "300");
+        MesProWorkOrderDO workOrder = workOrder(9001L, "A");
+        when(eventMapper.selectByIdForUpdate(1001L)).thenReturn(event);
+        when(poolQuantityService.requirePoolQuantity(event)).thenReturn(new BigDecimal("300"));
+        when(stateMapper.selectByEventIdForUpdate(1001L)).thenReturn(state);
+        when(allocationMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of(existing));
+        when(activeOrderMapper.selectActiveListByLeaderForUpdate(3001L)).thenReturn(List.of(submittedOrder));
+        when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(submittedOrder);
+        when(releaseStateService.findReleaseApplicationLockedActiveOrderIdsForUpdate(anyCollection()))
+                .thenReturn(Set.of());
+        when(releaseStateService.findReleasedActiveOrderIdsForUpdate(anyCollection())).thenReturn(Set.of());
+        when(releaseStateService.findReleasedActiveOrderIds(List.of(8101L))).thenReturn(Set.of());
+        when(workOrderMapper.selectListByIdsForUpdate(List.of(9001L))).thenReturn(List.of(workOrder));
+        when(workOrderMapper.selectListByIds(List.of(9001L))).thenReturn(List.of(workOrder));
+        when(targetService.requireUniqueTargetForProcess(submittedOrder, 6001L))
+                .thenReturn(new MesTeamLeaderOrderProcessTarget(5001L, 6001L, new BigDecimal("300"),
+                        BigDecimal.ONE, new BigDecimal("300")));
+        when(reviewMapper.selectLatestByEventIdForUpdate(1001L)).thenReturn(signedApprovedReview());
+        when(reviewMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of(signedApprovedReview()));
+        when(revisionMapper.selectListByEventIdForUpdate(1001L)).thenReturn(List.of());
+
+        MesReportAllocationSaveCommand command = saveCommand(1, List.of());
+        command.setAllocationMode(MesProcessPoolReportAllocationDO.MODE_FRONTLINE_SELECTED);
+        command.setDirectOrderApproval(true);
+        command.setExpectedReview(MesProductionDisplayedContextFixture.displayed(service, 1001L));
+
+        MesReportAllocationSnapshot snapshot = service.save(command);
+
+        assertEquals(List.of(8101L), snapshot.getLines().stream()
+                .map(MesReportAllocationSnapshotLine::getActiveOrderId).toList());
+        assertAmount("300", snapshot.getTotalAllocatedQuantity());
+        verify(allocationMapper, never()).insertBatch(anyCollection());
+    }
+    @Test
     void directApprovalUsesSignedCorrectionReasonWhenCorrectedQuantityNeedsReallocation() {
         MesProProcessPoolEventDO event = event().setReportOutputQuantity(new BigDecimal("2"));
         MesProcessPoolReportAllocationStateDO state = MesProcessPoolReportAllocationStateDO.builder()

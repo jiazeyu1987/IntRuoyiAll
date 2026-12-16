@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.mes.service.pro.batchrecord;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.erp.dal.dataobject.production.kingdee.ErpKingdeeProductionPickListDO;
 import cn.iocoder.yudao.module.erp.dal.dataobject.production.kingdee.ErpKingdeeProductionPickListItemDO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesFormalProductionPickListSourceResolver;
@@ -325,8 +326,56 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
     }
 
     @Override
+    public MesPqcQaRuleData loadPqcQaRuleData(Collection<MesProcessPoolActiveOrderDO> activeOrders) {
+        Set<Long> versionIds = new LinkedHashSet<>();
+        for (MesProcessPoolActiveOrderDO activeOrder : activeOrders) {
+            try {
+                versionIds.addAll(cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcQaSources
+                        .requireVersionIds(activeOrder));
+            } catch (ServiceException ex) {
+                if (Objects.equals(ex.getCode(),
+                        cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PQC_QA_SOURCE_SNAPSHOT_REQUIRED.getCode())
+                        || Objects.equals(ex.getCode(),
+                        cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PQC_QA_SOURCE_SNAPSHOT_INVALID.getCode())) {
+                    continue;
+                }
+                throw ex;
+            }
+        }
+        if (versionIds.isEmpty()) {
+            return new MesPqcQaRuleData(Map.of(), Map.of(), Map.of());
+        }
+
+        Map<Long, MesQaInspectionRegulationVersionDO> versionsById = regulationVersionMapper
+                .selectBatchIds(versionIds).stream()
+                .collect(Collectors.toMap(MesQaInspectionRegulationVersionDO::getId, version -> version));
+        Map<Long, List<cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationProcessDO>>
+                processesByVersionId = qaProcessMapper.selectListByVersionIds(versionIds).stream()
+                .collect(Collectors.groupingBy(
+                        cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationProcessDO
+                                ::getRegulationVersionId,
+                        LinkedHashMap::new, Collectors.toList()));
+        Map<Long, List<cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationItemDO>>
+                itemsByVersionId = qaItemMapper.selectListByVersionIds(versionIds).stream()
+                .collect(Collectors.groupingBy(
+                        cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationItemDO
+                                ::getRegulationVersionId,
+                        LinkedHashMap::new, Collectors.toList()));
+        return new MesPqcQaRuleData(versionsById, processesByVersionId, itemsByVersionId);
+    }
+
+    @Override
     public List<String> missingExpectedPqcTaskIdentities(MesProcessPoolActiveOrderDO activeOrder,
                                                           List<MesPqcInspectionTaskDO> tasks) {
+        List<String> identityIssues = invalidOrDuplicatePqcTaskIdentities(activeOrder, tasks);
+        if (!identityIssues.isEmpty()) return identityIssues;
+        return missingExpectedPqcTaskIdentities(activeOrder, tasks, loadPqcQaRuleData(List.of(activeOrder)));
+    }
+
+    @Override
+    public List<String> missingExpectedPqcTaskIdentities(MesProcessPoolActiveOrderDO activeOrder,
+                                                          List<MesPqcInspectionTaskDO> tasks,
+                                                          MesPqcQaRuleData ruleData) {
         List<String> missing = new ArrayList<>(invalidOrDuplicatePqcTaskIdentities(activeOrder, tasks));
         if (!missing.isEmpty()) return missing;
         if (tasks.stream().anyMatch(task -> task.getInspectionGroupNo() > 1)) {
@@ -335,15 +384,16 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                     .collect(Collectors.groupingBy(MesPqcInspectionTaskDO::getInspectionGroupNo,
                             LinkedHashMap::new, Collectors.toList()));
             tasksByGroup.forEach((groupNo, groupTasks) ->
-                    missingExpectedPqcTaskIdentitiesForGroup(activeOrder, groupTasks).forEach(reason ->
+                    missingExpectedPqcTaskIdentitiesForGroup(activeOrder, groupTasks, ruleData).forEach(reason ->
                             missing.add("inspectionGroupNo=" + groupNo + " " + reason)));
             return missing;
         }
-        return missingExpectedPqcTaskIdentitiesByProductionDate(activeOrder, tasks);
+        return missingExpectedPqcTaskIdentitiesByProductionDate(activeOrder, tasks, ruleData);
     }
 
     private List<String> missingExpectedPqcTaskIdentitiesByProductionDate(MesProcessPoolActiveOrderDO activeOrder,
-                                                                           List<MesPqcInspectionTaskDO> tasks) {
+                                                                           List<MesPqcInspectionTaskDO> tasks,
+                                                                           MesPqcQaRuleData ruleData) {
         List<String> missing = new ArrayList<>();
         if (activeOrder.getQaRegulationVersionId() == null) {
             return List.of("活跃订单缺少冻结QA规程版本");
@@ -354,7 +404,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                 new LinkedHashMap<>();
         Map<String, Set<String>> expectedItemsByStage = new LinkedHashMap<>();
         for (Long versionId : versions) {
-            var version = regulationVersionMapper.selectById(versionId);
+            var version = ruleData.versionsById().get(versionId);
             List<cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionRulePlan.Stage> stages;
             try {
                 stages = cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionRulePlan.require(version);
@@ -362,8 +412,8 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                 missing.add("regulationVersionId=" + versionId + " " + ex.getMessage());
                 continue;
             }
-            var processes = qaProcessMapper.selectListByVersionIds(List.of(versionId));
-            var items = qaItemMapper.selectListByVersionId(versionId);
+            var processes = ruleData.processesByVersionId().getOrDefault(versionId, List.of());
+            var items = ruleData.itemsByVersionId().getOrDefault(versionId, List.of());
             if (CollUtil.isEmpty(processes) || CollUtil.isEmpty(items)) {
                 missing.add("regulationVersionId=" + versionId + " 冻结QA工序或检验项目缺失");
                 continue;
@@ -496,7 +546,8 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
     }
 
     private List<String> missingExpectedPqcTaskIdentitiesForGroup(MesProcessPoolActiveOrderDO activeOrder,
-                                                                List<MesPqcInspectionTaskDO> tasks) {
+                                                                List<MesPqcInspectionTaskDO> tasks,
+                                                                MesPqcQaRuleData ruleData) {
         List<String> missing = new ArrayList<>();
         if (activeOrder.getQaRegulationVersionId() == null) {
             return List.of("活跃订单缺少冻结QA规程版本");
@@ -505,7 +556,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                 cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcQaSources.requireVersionIds(activeOrder));
         Set<String> expected = new LinkedHashSet<>();
         for (Long versionId : versions) {
-            var version = regulationVersionMapper.selectById(versionId);
+            var version = ruleData.versionsById().get(versionId);
             List<cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionRulePlan.Stage> stages;
             try {
                 stages = cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionRulePlan.require(version);
@@ -513,8 +564,8 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                 missing.add("regulationVersionId=" + versionId + " " + ex.getMessage());
                 continue;
             }
-            var processes = qaProcessMapper.selectListByVersionIds(List.of(versionId));
-            var items = qaItemMapper.selectListByVersionId(versionId);
+            var processes = ruleData.processesByVersionId().getOrDefault(versionId, List.of());
+            var items = ruleData.itemsByVersionId().getOrDefault(versionId, List.of());
             if (CollUtil.isEmpty(processes) || CollUtil.isEmpty(items)) {
                 missing.add("regulationVersionId=" + versionId + " 冻结QA工序或检验项目缺失");
                 continue;

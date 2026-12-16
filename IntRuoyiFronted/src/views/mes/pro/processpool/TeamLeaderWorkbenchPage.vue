@@ -1662,14 +1662,14 @@
           <el-table-column v-if="activeOrderColumnControl.isColumnVisible('productionProgressPercent')" label="生产进度" prop="productionProgressPercent" min-width="200">
             <template #default="{ row }">
               <span data-team-leader-active-order-production-progress>
-                {{ row.readBlocked ? '未知' : formatActiveOrderProgressPercent(row.productionProgressPercent) }}
+                {{ formatAvailableActiveOrderProgressPercent(row.productionProgressPercent) }}
               </span>
             </template>
           </el-table-column>
           <el-table-column v-if="activeOrderColumnControl.isColumnVisible('inspectionProgressPercent')" label="检验进度" prop="inspectionProgressPercent" min-width="120">
             <template #default="{ row }">
               <span data-team-leader-active-order-inspection-progress>
-                {{ row.readBlocked ? '未知' : formatActiveOrderProgressPercent(row.inspectionProgressPercent) }}
+                {{ formatAvailableActiveOrderProgressPercent(row.inspectionProgressPercent) }}
               </span>
             </template>
           </el-table-column>
@@ -5515,7 +5515,7 @@ const formatActiveOrderOption = (order: TeamLeaderActiveOrderRespVO) => {
   return `编码 ${formatActiveOrderCode(order)} / 产品 ${formatActiveOrderProduct(order)} / 数量 ${formatActiveOrderQuantity(order)}`
 }
 
-const formatActiveOrderProgressPercent = (value: number | string | undefined) => {
+const formatActiveOrderProgressPercent = (value: number | string | null | undefined) => {
   if (value === undefined || value === null || String(value).trim() === '') {
     return '未返回进度'
   }
@@ -5525,10 +5525,15 @@ const formatActiveOrderProgressPercent = (value: number | string | undefined) =>
   return `${displayed.toFixed(1).replace(/\.0$/, '')}%`
 }
 
-const isActiveOrderProgressComplete = (value: number | string | undefined) => {
+const isActiveOrderProgressComplete = (value: number | string | null | undefined) => {
   const parsed = Number(value)
   return Number.isFinite(parsed) && parsed >= 100
 }
+
+const formatAvailableActiveOrderProgressPercent = (value: number | string | null | undefined) =>
+  value === undefined || value === null
+    ? '未知'
+    : formatActiveOrderProgressPercent(value)
 
 const assertStage1SimulationDouble100 = (result: Stage1ActiveOrderCompleteSimulationRespVO) => {
   const productionComplete =
@@ -10477,7 +10482,7 @@ const listColumnFilterDefinitions5 = computed<ListColumnFilterDefinition[]>(() =
     type: 'text',
     getValue: (row) =>
       [
-        row.readBlocked ? '未知' : formatActiveOrderProgressPercent(row.productionProgressPercent)
+        formatAvailableActiveOrderProgressPercent(row.productionProgressPercent)
       ].join(' ')
   },
   {
@@ -10486,7 +10491,7 @@ const listColumnFilterDefinitions5 = computed<ListColumnFilterDefinition[]>(() =
     type: 'text',
     getValue: (row) =>
       [
-        row.readBlocked ? '未知' : formatActiveOrderProgressPercent(row.inspectionProgressPercent)
+        formatAvailableActiveOrderProgressPercent(row.inspectionProgressPercent)
       ].join(' ')
   },
   {

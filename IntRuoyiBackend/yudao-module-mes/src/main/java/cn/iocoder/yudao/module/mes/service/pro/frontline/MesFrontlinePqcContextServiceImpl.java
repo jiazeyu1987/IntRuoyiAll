@@ -114,6 +114,9 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_FRONTLINE
 @Service
 @Validated
 public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContextService {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(
+            MesFrontlinePqcContextServiceImpl.class);
+
     @jakarta.annotation.Resource
     private cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesActiveOrderActionLog actionLog;
     @jakarta.annotation.Resource
@@ -250,6 +253,17 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             }
         }
         if (activeOrderContexts.isEmpty()) return List.of();
+        Set<Long> candidateActiveOrderIds = activeOrderContexts.stream()
+                .map(context -> context.activeOrder().getId())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<Long, List<MesPqcInspectionTaskDO>> tasksByActiveOrderId = pqcTaskMapper
+                .selectListByActiveOrderIds(candidateActiveOrderIds).stream()
+                .collect(Collectors.groupingBy(MesPqcInspectionTaskDO::getActiveOrderId));
+        var concessionReviewLookup = concessionProgressResolver.loadReviewLookup(
+                activeOrderContexts.stream().map(LatestActiveOrderContext::activeOrder).toList(),
+                tasksByActiveOrderId);
+        var pqcQaRuleData = pqcCoverageService.loadPqcQaRuleData(activeOrderContexts.stream()
+                .map(LatestActiveOrderContext::activeOrder).toList());
         Set<Long> workOrderIds = activeOrderContexts.stream()
                 .map(context -> context.activeOrder().getWorkOrderId())
                 .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -283,7 +297,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             BigDecimal inspectionProgressPercent = null;
             try {
                 MesPqcQaSources.requireVersionIds(activeOrder);
-                var tasks = pqcTaskMapper.selectListByActiveOrderId(activeOrder.getId());
+                var tasks = new ArrayList<>(tasksByActiveOrderId.getOrDefault(activeOrder.getId(), List.of()));
                 applyCurrentStandardSamplingFallback(activeOrder, workOrder, tasks);
                 for (MesPqcInspectionTaskDO task : tasks) {
                     try {
@@ -300,9 +314,11 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                 }
                 var effectiveTasks = tasks.stream()
                         .filter(task -> !PQC_TASK_STATUS_CANCELLED.equals(task.getTaskStatus())).toList();
-                int missing = pqcCoverageService.missingExpectedPqcTaskIdentities(activeOrder, effectiveTasks).size();
+                int missing = pqcCoverageService.missingExpectedPqcTaskIdentities(
+                        activeOrder, effectiveTasks, pqcQaRuleData).size();
                 inspectionProgressPercent = calculateInspectionProgressPercent(effectiveTasks, missing,
-                        concessionProgressResolver.completedTaskIds(activeOrder, effectiveTasks));
+                        concessionProgressResolver.completedTaskIds(activeOrder, effectiveTasks,
+                                concessionReviewLookup));
             } catch (ServiceException ex) {
                 if (!Objects.equals(ex.getCode(), PRO_PQC_QA_SOURCE_SNAPSHOT_REQUIRED.getCode())
                         && !Objects.equals(ex.getCode(), PRO_PQC_QA_SOURCE_SNAPSHOT_INVALID.getCode())
@@ -681,6 +697,63 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, "请选择待填或本人已退回检验任务");
         }
         return samplingForTotal(task, total);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    @MesWorkflowOperation("PQC_SAVE_PATROL_ITEM_QUANTITY_DRAFT")
+    public Map<String, Integer> savePatrolInspectionItemQuantityDraft(Long loginUserId, Long activeOrderId,
+                                                                       Long pqcTaskId, String itemCode,
+                                                                       Integer quantity) {
+        MesWorkflowDiagnostics.transaction();
+        MesWorkflowDiagnostics.reference("loginUserId", loginUserId);
+        MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
+        MesWorkflowDiagnostics.reference("pqcTaskId", pqcTaskId);
+        MesWorkflowDiagnostics.stage("VALIDATE_PQC");
+        requireValue(loginUserId, "loginUserId");
+        requirePositive(pqcTaskId, "pqcTaskId");
+        if (itemCode == null || itemCode.isBlank() || quantity == null || quantity <= 0) {
+            throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "巡检项目和数量必须有效");
+        }
+
+        MesProcessPoolActiveOrderDO activeOrder = lockEditableInspectionOrder(loginUserId, activeOrderId,
+                "修改巡检数量草稿");
+        MesPqcInspectionTaskDO task = pqcTaskMapper.selectByIdForUpdate(pqcTaskId);
+        if (task == null || !Objects.equals(task.getActiveOrderId(), activeOrderId)
+                || !Objects.equals(task.getWorkOrderId(), activeOrder.getWorkOrderId())
+                || !Objects.equals(task.getRouteId(), activeOrder.getRouteId())
+                || !Objects.equals(task.getRouteVersionId(), activeOrder.getRouteVersionId())
+                || !"PATROL".equals(task.getInspectionType())) {
+            throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
+        }
+        if (!PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus())) {
+            throw exception(PRO_FRONTLINE_PQC_TASK_STATUS_INVALID, task.getId(), task.getTaskStatus());
+        }
+
+        Map<String, Integer> frozenPlan = MesPqcInspectionItemPlan.require(task);
+        Integer minimum = frozenPlan.get(itemCode);
+        if (minimum == null) {
+            throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
+        }
+        if (quantity < minimum) {
+            throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID,
+                    "巡检数量不能小于规程要求的抽样数量");
+        }
+        Map<String, Integer> currentDraft = MesPqcInspectionItemPlan.requireDraftQuantities(task, frozenPlan);
+        Map<String, Integer> nextDraft = new LinkedHashMap<>(currentDraft);
+        if (quantity.equals(minimum)) nextDraft.remove(itemCode);
+        else nextDraft.put(itemCode, quantity);
+        if (currentDraft.equals(nextDraft)) return Map.copyOf(currentDraft);
+
+        String draftJson = nextDraft.isEmpty() ? null : JsonUtils.toJsonString(nextDraft);
+        if (pqcTaskMapper.updateDraftPatrolItemQuantities(task.getId(), activeOrderId, draftJson) != 1) {
+            throw exception(PRO_FRONTLINE_PQC_TASK_STATUS_INVALID, task.getId(), task.getTaskStatus());
+        }
+        int previousQuantity = currentDraft.getOrDefault(itemCode, minimum);
+        actionLog.record(loginUserId, activeOrderId, "PQC_PATROL_ITEM_QUANTITY_DRAFT_SAVE",
+                Map.of("pqcTaskId", pqcTaskId, "itemCode", itemCode,
+                        "previousQuantity", previousQuantity, "quantity", quantity));
+        return Map.copyOf(nextDraft);
     }
 
     @jakarta.annotation.Resource
@@ -1223,6 +1296,10 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         RuleIdentity ruleIdentity = PQC_RULE_IDENTITIES.get(task.getInspectionRuleKey());
         if (ruleIdentity == null || inspectionTypeRule == null
                 || !Objects.equals(task.getInspectionRuleKey(), inspectionTypeRule.getKey())) {
+            log.warn("PQC task rule identity mismatch while rebuilding context: task={}, "
+                            + "inspectionRuleKey={}, inspectionType={}, shiftCode={}, resolvedRuleKey={}",
+                    pqcTaskDiagnosticText(task), task.getInspectionRuleKey(), task.getInspectionType(),
+                    task.getShiftCode(), inspectionTypeRule == null ? null : inspectionTypeRule.getKey());
             throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
         }
         MesFrontlinePqcProcessRespVO.PqcTaskOption option = new MesFrontlinePqcProcessRespVO.PqcTaskOption();
@@ -1252,8 +1329,16 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                         item.getApplicableInspectionTypes()))
                 .toList();
         Map<String, Integer> itemPlan = MesPqcInspectionItemPlan.require(task);
-        if (!itemPlan.keySet().equals(taskInspectionItems.stream()
-                .map(MesFrontlinePqcProcessRespVO.PqcInspectionItem::getItemCode).collect(Collectors.toSet()))) {
+        option.setDraftInspectionItemQuantities(
+                MesPqcInspectionItemPlan.requireDraftQuantities(task, itemPlan));
+        Set<String> resolvedItemCodes = taskInspectionItems.stream()
+                .map(MesFrontlinePqcProcessRespVO.PqcInspectionItem::getItemCode)
+                .collect(Collectors.toSet());
+        if (!itemPlan.keySet().equals(resolvedItemCodes)) {
+            log.warn("PQC task inspection item scope mismatch while rebuilding context: task={}, "
+                            + "frozenPlanItemCodes={}, resolvedQaItemCodes={}, qaItemCode={}, inspectionType={}",
+                    pqcTaskDiagnosticText(task), itemPlan.keySet(), resolvedItemCodes, task.getQaItemCode(),
+                    task.getInspectionType());
             throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
         }
         List<MesFrontlinePqcProcessRespVO.PqcInspectionItem> copies = copyInspectionItemsWithDeviceParameters(
@@ -1817,22 +1902,46 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                 && ownReturnService.listOwnReturned(loginUserId, "PQC").stream()
                 .anyMatch(row -> Objects.equals(row.eventId(), task.getSubmittedEventId())
                         && Objects.equals(row.activeOrderId(), activeOrderId));
-        if (task == null || (!PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus()) && !ownReturned)
-                || !Objects.equals(activeOrderId, task.getActiveOrderId())
-                || !Objects.equals(regulationVersionId, task.getRegulationVersionId())
-                || !Objects.equals(qaProcessId, task.getQaProcessId())) {
+        List<String> mismatchFields = new ArrayList<>();
+        if (task == null) {
+            mismatchFields.add("taskMissing");
+        } else {
+            if (!PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus()) && !ownReturned) mismatchFields.add("taskStatus");
+            if (!Objects.equals(activeOrderId, task.getActiveOrderId())) mismatchFields.add("activeOrderId");
+            if (!Objects.equals(regulationVersionId, task.getRegulationVersionId())) mismatchFields.add("regulationVersionId");
+            if (!Objects.equals(qaProcessId, task.getQaProcessId())) mismatchFields.add("qaProcessId");
+        }
+        if (!mismatchFields.isEmpty()) {
+            log.warn("PQC employee switch identity rejected: loginUserId={}, actualEmployeeId={}, "
+                            + "request(activeOrderId={}, regulationVersionId={}, qaProcessId={}, pqcTaskId={}), "
+                            + "storedTask={}, mismatchFields={}",
+                    loginUserId, actualEmployeeId, activeOrderId, regulationVersionId, qaProcessId, pqcTaskId,
+                    pqcTaskDiagnosticText(task), mismatchFields);
             throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
         }
-        MesFrontlinePqcProcessRespVO process = listProcessesByActiveOrder(activeOrderId).stream()
+        List<MesFrontlinePqcProcessRespVO> processes = listProcessesByActiveOrder(activeOrderId);
+        List<Long> rebuiltTaskIds = processes.stream()
+                .filter(candidate -> Objects.equals(regulationVersionId, candidate.getRegulationVersionId())
+                        && Objects.equals(qaProcessId, candidate.getQaProcessId()))
+                .flatMap(candidate -> candidate.getPqcTaskOptions().stream())
+                .map(MesFrontlinePqcProcessRespVO.PqcTaskOption::getPqcTaskId)
+                .toList();
+        MesFrontlinePqcProcessRespVO process = processes.stream()
                 .filter(candidate -> Objects.equals(regulationVersionId, candidate.getRegulationVersionId())
                         && Objects.equals(qaProcessId, candidate.getQaProcessId())
                         && candidate.getPqcTaskOptions().stream().anyMatch(option ->
                         Objects.equals(pqcTaskId, option.getPqcTaskId())
                                 && (PQC_TASK_STATUS_PENDING.equals(option.getTaskStatus())
                                     || (ownReturned && PQC_TASK_STATUS_SUBMITTED.equals(option.getTaskStatus())))))
-                .findFirst()
-                .orElseThrow(() -> exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH,
-                        pqcTaskIdentityText(task)));
+                .findFirst().orElse(null);
+        if (process == null) {
+            log.warn("PQC employee switch task missing from rebuilt context: loginUserId={}, actualEmployeeId={}, "
+                            + "request(activeOrderId={}, regulationVersionId={}, qaProcessId={}, pqcTaskId={}), "
+                            + "storedTask={}, rebuiltTaskIdsForProcess={}",
+                    loginUserId, actualEmployeeId, activeOrderId, regulationVersionId, qaProcessId, pqcTaskId,
+                    pqcTaskDiagnosticText(task), rebuiltTaskIds);
+            throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
+        }
         MesFrontlinePqcTemplateDescriptor template = new MesFrontlinePqcTemplateDescriptor(
                 FrontlineTemplateCodes.PQC_SIMPLIFIED, FrontlineTemplateTypes.PQC,
                 process.getQaProcessId(), actualEmployeeId);
@@ -1865,6 +1974,17 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         MesWorkflowDiagnostics.reference("activeOrderId", command == null ? null : command.getActiveOrderId());
         MesWorkflowDiagnostics.reference("pqcTaskId", command == null ? null : command.getPqcTaskId());
         MesWorkflowDiagnostics.reference("routeId", command == null ? null : command.getRouteId());
+        log.info("PQC submit request identity received: loginUserId={}, pqcTaskId={}, activeOrderId={}, "
+                        + "regulationVersionId={}, workOrderId={}, routeId={}, qaProcessId={}, inspectionType={}, "
+                        + "businessDate={}, shiftCode={}, roundNo={}, actualEmployeeId={}, itemCodes={}",
+                loginUserId, command == null ? null : command.getPqcTaskId(),
+                command == null ? null : command.getActiveOrderId(),
+                command == null ? null : command.getRegulationVersionId(),
+                command == null ? null : command.getWorkOrderId(), command == null ? null : command.getRouteId(),
+                command == null ? null : command.getQaProcessId(), command == null ? null : command.getInspectionType(),
+                command == null ? null : command.getBusinessDate(), command == null ? null : command.getShiftCode(),
+                command == null ? null : command.getRoundNo(), command == null ? null : command.getActualEmployeeId(),
+                pqcSubmitItemCodes(command));
 
         requireValue(loginUserId, "loginUserId");
         MesWorkflowDiagnostics.stage("VALIDATE_PQC");
@@ -2259,20 +2379,32 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                                                    Long loginUserId) {
         boolean taskStatusAllowed = PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus())
                 || PQC_TASK_STATUS_SUBMITTED.equals(task.getTaskStatus());
-        if (!taskStatusAllowed
-                || task.getQaProcessId() == null || task.getRegulationVersionId() == null
-                || !taskItemScopeMatches(task)
-                || !Objects.equals(command.getActiveOrderId(), task.getActiveOrderId())
-                || !Objects.equals(command.getWorkOrderId(), task.getWorkOrderId())
-                || !Objects.equals(command.getRouteId(), task.getRouteId())
-                || !Objects.equals(command.getRegulationVersionId(), task.getRegulationVersionId())
-                || !Objects.equals(command.getQaProcessId(), task.getQaProcessId())
-                || !Objects.equals(command.getInspectionType(), task.getInspectionType())
-                || !Objects.equals(command.getBusinessDate(), task.getBusinessDate())
-                || !Objects.equals(command.getShiftCode(), task.getShiftCode())
-                || !Objects.equals(command.getRoundNo(), task.getRoundNo())
-                || !PQC_RULE_IDENTITIES.containsKey(task.getInspectionRuleKey())
-                || !ruleIdentityMatches(task)) {
+        boolean itemScopeValid = taskItemScopeMatches(task);
+        List<String> mismatchFields = new ArrayList<>();
+        if (!taskStatusAllowed) mismatchFields.add("taskStatus");
+        if (task.getQaProcessId() == null) mismatchFields.add("storedQaProcessIdMissing");
+        if (task.getRegulationVersionId() == null) mismatchFields.add("storedRegulationVersionIdMissing");
+        if (!itemScopeValid) mismatchFields.add("qaItemCodeVsFrozenItemPlan");
+        if (!Objects.equals(command.getActiveOrderId(), task.getActiveOrderId())) mismatchFields.add("activeOrderId");
+        if (!Objects.equals(command.getWorkOrderId(), task.getWorkOrderId())) mismatchFields.add("workOrderId");
+        if (!Objects.equals(command.getRouteId(), task.getRouteId())) mismatchFields.add("routeId");
+        if (!Objects.equals(command.getRegulationVersionId(), task.getRegulationVersionId())) mismatchFields.add("regulationVersionId");
+        if (!Objects.equals(command.getQaProcessId(), task.getQaProcessId())) mismatchFields.add("qaProcessId");
+        if (!Objects.equals(command.getInspectionType(), task.getInspectionType())) mismatchFields.add("inspectionType");
+        if (!Objects.equals(command.getBusinessDate(), task.getBusinessDate())) mismatchFields.add("businessDate");
+        if (!Objects.equals(command.getShiftCode(), task.getShiftCode())) mismatchFields.add("shiftCode");
+        if (!Objects.equals(command.getRoundNo(), task.getRoundNo())) mismatchFields.add("roundNo");
+        if (!PQC_RULE_IDENTITIES.containsKey(task.getInspectionRuleKey())) mismatchFields.add("inspectionRuleKey");
+        if (!ruleIdentityMatches(task)) mismatchFields.add("inspectionRuleDefinition");
+        if (!mismatchFields.isEmpty()) {
+            log.warn("PQC task identity rejected during submit: loginUserId={}, actualEmployeeId={}, "
+                            + "normalizedRequest(activeOrderId={}, workOrderId={}, routeId={}, regulationVersionId={}, "
+                            + "qaProcessId={}, inspectionType={}, businessDate={}, shiftCode={}, roundNo={}), "
+                            + "storedTask={}, mismatchFields={}",
+                    loginUserId, command.getActualEmployeeId(), command.getActiveOrderId(), command.getWorkOrderId(),
+                    command.getRouteId(), command.getRegulationVersionId(), command.getQaProcessId(),
+                    command.getInspectionType(), command.getBusinessDate(), command.getShiftCode(), command.getRoundNo(),
+                    pqcTaskDiagnosticText(task), mismatchFields);
             throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
         }
         requirePqcEmployee(loginUserId, command.getActualEmployeeId());
@@ -2291,6 +2423,13 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                 || !Objects.equals(task.getWorkOrderId(), activeOrder.getWorkOrderId())
                 || !Objects.equals(task.getRouteId(), activeOrder.getRouteId())
                 || !Objects.equals(task.getRouteVersionId(), activeOrder.getRouteVersionId())) {
+            log.warn("PQC submission active-order identity mismatch: task={}, activeOrder(found={}, id={}, status={}, "
+                            + "workOrderId={}, routeId={}, routeVersionId={})",
+                    pqcTaskDiagnosticText(task), activeOrder != null, activeOrder == null ? null : activeOrder.getId(),
+                    activeOrder == null ? null : activeOrder.getActiveStatus(),
+                    activeOrder == null ? null : activeOrder.getWorkOrderId(),
+                    activeOrder == null ? null : activeOrder.getRouteId(),
+                    activeOrder == null ? null : activeOrder.getRouteVersionId());
             throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
         }
         if (PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus())) {
@@ -2324,24 +2463,53 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         MesQaInspectionRegulationVersionDO version = versionMapper.selectById(task.getRegulationVersionId());
         MesQaInspectionRegulationDO regulation = version == null ? null : regulationMapper.selectById(
                 version.getRegulationId());
-        if (qaProcess == null || version == null || regulation == null
-                || !Objects.equals(version.getId(), qaProcess.getRegulationVersionId())
-                || !Objects.equals(regulation.getId(), version.getRegulationId())
-                || !regulationProjectIdentityValid(regulation)
-                || !(Objects.equals("PUBLISHED", version.getLifecycleStatus())
-                || Objects.equals("RETIRED", version.getLifecycleStatus()))) {
+        boolean qaProcessVersionMatches = qaProcess != null && version != null
+                && Objects.equals(version.getId(), qaProcess.getRegulationVersionId());
+        boolean regulationVersionMatches = regulation != null && version != null
+                && Objects.equals(regulation.getId(), version.getRegulationId());
+        boolean projectIdentityValid = regulation != null && regulationProjectIdentityValid(regulation);
+        boolean versionLifecycleAllowed = version != null
+                && (Objects.equals("PUBLISHED", version.getLifecycleStatus())
+                || Objects.equals("RETIRED", version.getLifecycleStatus()));
+        if (qaProcess == null || version == null || regulation == null || !qaProcessVersionMatches
+                || !regulationVersionMatches || !projectIdentityValid || !versionLifecycleAllowed) {
+            log.warn("PQC submission QA identity mismatch: task={}, qaProcess(found={}, regulationVersionId={}), "
+                            + "version(found={}, id={}, regulationId={}, lifecycleStatus={}), "
+                            + "regulation(found={}, id={}, ownerModule={}, dccProjectCodeId={}), "
+                            + "checks(qaProcessVersionMatches={}, regulationVersionMatches={}, "
+                            + "projectIdentityValid={}, versionLifecycleAllowed={})",
+                    pqcTaskDiagnosticText(task), qaProcess != null,
+                    qaProcess == null ? null : qaProcess.getRegulationVersionId(), version != null,
+                    version == null ? null : version.getId(), version == null ? null : version.getRegulationId(),
+                    version == null ? null : version.getLifecycleStatus(), regulation != null,
+                    regulation == null ? null : regulation.getId(),
+                    regulation == null ? null : regulation.getOwnerModule(),
+                    regulation == null ? null : regulation.getDccProjectCodeId(), qaProcessVersionMatches,
+                    regulationVersionMatches, projectIdentityValid, versionLifecycleAllowed);
             throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
         }
         boolean commonSource = MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA_COMMON
                 .equals(regulation.getOwnerModule());
-        if (!MesPqcQaSources.requireVersionIds(activeOrder).contains(version.getId())
-                || (!commonSource && (!Objects.equals(activeOrder.getDccProjectCodeId(),
-                regulation.getDccProjectCodeId()) || !Objects.equals(activeOrder.getQaRegulationId(), regulation.getId())))) {
+        List<Long> orderLockedVersionIds = MesPqcQaSources.requireVersionIds(activeOrder);
+        boolean versionLockedByOrder = orderLockedVersionIds.contains(version.getId());
+        boolean regulationMatchesOrder = commonSource || (Objects.equals(activeOrder.getDccProjectCodeId(),
+                regulation.getDccProjectCodeId()) && Objects.equals(activeOrder.getQaRegulationId(), regulation.getId()));
+        if (!versionLockedByOrder || !regulationMatchesOrder) {
+            log.warn("PQC submission QA source is not locked to active order: task={}, activeOrder(id={}, "
+                            + "dccProjectCodeId={}, qaRegulationId={}), taskRegulationVersionId={}, "
+                            + "orderLockedVersionIds={}, commonSource={}, versionLockedByOrder={}, regulationMatchesOrder={}",
+                    pqcTaskDiagnosticText(task), activeOrder.getId(), activeOrder.getDccProjectCodeId(),
+                    activeOrder.getQaRegulationId(), version.getId(), orderLockedVersionIds, commonSource,
+                    versionLockedByOrder, regulationMatchesOrder);
             throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
         }
         boolean hasTaskItems = regulationItemMapper.selectListByVersionId(version.getId()).stream()
                 .anyMatch(item -> regulationItemBelongsToTask(task, item));
         if (!hasTaskItems) {
+            log.warn("PQC submission task has no matching QA item: task={}, versionId={}, qaProcessId={}, "
+                            + "qaItemCode={}, inspectionItemPlanJson={}", pqcTaskDiagnosticText(task),
+                    task.getRegulationVersionId(), task.getQaProcessId(), task.getQaItemCode(),
+                    task.getInspectionItemPlanJson());
             throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
         }
         command.setProductionSubmitEventId(null);
@@ -2392,6 +2560,8 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         // 提交必须重新核验任务锁定版本及当前配置，不能依赖客户端曾打开过上下文。
         MesQaInspectionRegulationVersionDO lockedVersion = versionMapper.selectById(task.getRegulationVersionId());
         if (lockedVersion == null) {
+            log.warn("PQC submission locked QA version is missing: task={}, regulationVersionId={}",
+                    pqcTaskDiagnosticText(task), task.getRegulationVersionId());
             throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
         }
         if (StrUtil.isBlank(lockedVersion.getSnapshotJson())) {
@@ -2420,6 +2590,8 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         }
         MesQaInspectionRegulationDO lockedRegulation = regulationMapper.selectById(lockedVersion.getRegulationId());
         if (lockedRegulation == null) {
+            log.warn("PQC submission locked QA regulation is missing: task={}, lockedVersionId={}, regulationId={}",
+                    pqcTaskDiagnosticText(task), lockedVersion.getId(), lockedVersion.getRegulationId());
             throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
         }
         boolean commonSource = MesQaInspectionRegulationDO.OWNER_MODULE_MES_QA_COMMON.equals(
@@ -2448,7 +2620,12 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         final Map<String, List<MesPqcItemEquipmentOption>> resolvedEquipmentByItem = equipmentByItem;
         expectedCodes.forEach(code -> requireEquipmentReady(lockedItems.get(code).getItemName(),
                 lockedItems.get(code).getEquipmentUnboundReason(), resolvedEquipmentByItem.getOrDefault(code, List.of())));
-        if (!MesPqcInspectionItemPlan.require(task).keySet().equals(expectedCodes)) {
+        Set<String> frozenItemCodes = MesPqcInspectionItemPlan.require(task).keySet();
+        if (!frozenItemCodes.equals(expectedCodes)) {
+            log.warn("PQC submission item plan differs from locked QA items: task={}, frozenPlanItemCodes={}, "
+                            + "publishedItemCodes={}, lockedSnapshotItemCodesForProcess={}",
+                    pqcTaskDiagnosticText(task), frozenItemCodes, expectedCodes,
+                    lockedItems.keySet());
             throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
         }
         return publishedItems.stream()
@@ -2650,6 +2827,27 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                 + "，regulationVersionId=" + task.getRegulationVersionId()
                 + "，qaProcessId=" + task.getQaProcessId()
                 + "，qaItemCode=" + task.getQaItemCode();
+    }
+
+    private static String pqcTaskDiagnosticText(MesPqcInspectionTaskDO task) {
+        if (task == null) return "task=null";
+        return pqcTaskIdentityText(task)
+                + ", workOrderId=" + task.getWorkOrderId()
+                + ", routeId=" + task.getRouteId()
+                + ", routeVersionId=" + task.getRouteVersionId()
+                + ", taskStatus=" + task.getTaskStatus()
+                + ", inspectionType=" + task.getInspectionType()
+                + ", inspectionRuleKey=" + task.getInspectionRuleKey()
+                + ", businessDate=" + task.getBusinessDate()
+                + ", shiftCode=" + task.getShiftCode()
+                + ", roundNo=" + task.getRoundNo()
+                + ", inspectionItemPlanJson=" + task.getInspectionItemPlanJson();
+    }
+
+    private static List<String> pqcSubmitItemCodes(MesFrontlinePqcSubmitCommand command) {
+        if (command == null || command.getItemResults() == null) return List.of();
+        return command.getItemResults().stream().filter(Objects::nonNull)
+                .map(MesFrontlinePqcSubmitCommand.ItemResult::getItemCode).toList();
     }
 
     private static MesFrontlinePqcInspectionItem toInspectionItem(MesQaInspectionRegulationItemDO item,
