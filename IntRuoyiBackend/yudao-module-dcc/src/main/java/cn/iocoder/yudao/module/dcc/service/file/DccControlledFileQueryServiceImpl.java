@@ -2554,7 +2554,14 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             response.setControlledFileId(file.getId());
             response.setDistributionId(context.distributionId());
             response.setRecipientId(context.recipientId());
-            response.setReceiptAcknowledged(distributionRecipientMapper.selectById(context.recipientId()).getAcknowledgedAt() != null);
+            var recipient = distributionRecipientMapper.selectById(context.recipientId());
+            response.setReceiptAcknowledged(recipient.getAcknowledgedAt() != null);
+            response.setDistributionRecipientRole(recipient.getRecipientRole());
+            response.setDistributionBodyOpened(recipient.getReadAt() != null);
+            var recipients = distributionRecipientMapper.selectListByDistributionId(context.distributionId());
+            if (recipients == null || recipients.stream().anyMatch(Objects::isNull))
+                throw new IllegalStateException("本次下发签收名单读取失败");
+            response.setDistributionSignersAssigned(recipients.stream().anyMatch(row -> "SIGNER".equals(row.getRecipientRole())));
             response.setVersionNo(file.getVersionNo());
             response.setApprovalProcessInstanceId(file.getProcessInstanceId());
             return response;

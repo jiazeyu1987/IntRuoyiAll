@@ -324,6 +324,9 @@ export interface ControlledFileUploadPreviewContext {
 
 export interface ControlledFilePreviewMetadataVO {
   receiptAcknowledged?: boolean
+  distributionRecipientRole?: 'DEPARTMENT_LEADER' | 'SIGNER'
+  distributionSignersAssigned?: boolean
+  distributionBodyOpened?: boolean
   previewRegisteredAt: string | null
   controlledFileId?: string
   distributionId?: string
@@ -1964,6 +1967,15 @@ export const parseControlledFilePreviewMetadata = (
     }
     receiptAcknowledged = value
   }
+  const distributionRecipientRole: ControlledFilePreviewMetadataVO['distributionRecipientRole'] = payload.distributionRecipientRole as ControlledFilePreviewMetadataVO['distributionRecipientRole']
+  if (distributionRecipientRole != null && distributionRecipientRole !== 'DEPARTMENT_LEADER' && distributionRecipientRole !== 'SIGNER')
+    throw new DccControlledFileContractError('下发接收人身份信息有误，请刷新后核对。')
+  const distributionSignersAssigned: boolean | undefined = payload.distributionSignersAssigned as boolean | undefined
+  if (distributionSignersAssigned != null && typeof distributionSignersAssigned !== 'boolean')
+    throw new DccControlledFileContractError('下发签收人状态信息有误，请刷新后核对。')
+  const distributionBodyOpened: boolean | undefined = payload.distributionBodyOpened as boolean | undefined
+  if (distributionBodyOpened != null && typeof distributionBodyOpened !== 'boolean')
+    throw new DccControlledFileContractError('下发正文阅读状态信息有误，请刷新后核对。')
   const previewRegisteredAt=readOptionalString(payload,'previewRegisteredAt')
   if(!previewRegisteredAt || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/.test(previewRegisteredAt)
       || !Number.isFinite(Date.parse(previewRegisteredAt)))throw new DccControlledFileContractError('预览登记时间缺失或无效，请刷新后重试。')
@@ -1980,6 +1992,9 @@ export const parseControlledFilePreviewMetadata = (
     distributionId: readOptionalString(payload, 'distributionId'),
     recipientId: readOptionalString(payload, 'recipientId'),
     receiptAcknowledged,
+    distributionRecipientRole,
+    distributionSignersAssigned,
+    distributionBodyOpened,
     versionNo: readOptionalString(payload, 'versionNo'),
     approvalProcessInstanceId: readOptionalString(payload, 'approvalProcessInstanceId'),
     previewKind: assertRequiredPreviewKind(payload, 'previewKind', 'DCC preview metadata'),
