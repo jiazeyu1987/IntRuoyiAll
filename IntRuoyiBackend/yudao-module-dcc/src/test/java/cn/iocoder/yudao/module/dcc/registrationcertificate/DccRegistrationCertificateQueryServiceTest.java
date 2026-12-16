@@ -1388,7 +1388,7 @@ public class DccRegistrationCertificateQueryServiceTest extends BaseDbUnitTest {
     private void seedFdaFacts(FormalFixture fixture,String holder,LocalDate listed,boolean customerHeld) {
         var facts=new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();
         facts.setCertificateType("FDA");facts.setOwnProduct(true);facts.setClassification("II");facts.setCertificateHolder(holder);
-        facts.setSubmissionType("TRADITIONAL_510K");facts.setCustomerHeld(customerHeld);facts.setKpNumber("K001");
+        facts.setTradeName("产品");facts.setSubmissionType("TRADITIONAL_510K");facts.setCustomerHeld(customerHeld);if(customerHeld)facts.setCustomerName("客户A");facts.setKpNumber("K001");facts.setRegulationCode("21 CFR 880.XXXX");facts.setListingNumber("L001");
         facts.setApprovalLetterStatus("VALID");facts.setFactoryRegistrationStatus("ACTIVE");facts.setListingDate(listed);facts.setApprovalDate(LocalDate.of(2026,1,1));
         facts.validate();jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=?",facts.toJson(),fixture.snapshotId());
     }

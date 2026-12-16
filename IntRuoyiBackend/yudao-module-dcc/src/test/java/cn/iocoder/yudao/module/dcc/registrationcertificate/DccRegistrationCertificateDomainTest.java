@@ -36,7 +36,11 @@ class DccRegistrationCertificateDomainTest {
                 Set.of("VERSION", "CHANGE", "SUPPORTING_DOCUMENT"));
         assertEnum("DccRegistrationCertificateFileKind",
                 Set.of("REGISTRATION_CERTIFICATE", "CHANGE_APPROVAL", "RENEWAL_ACCEPTANCE_RECEIPT",
-                        "RENEWAL_SUPPLEMENT_NOTICE", "CERTIFICATE_ATTACHMENT", "FDA_PRODUCT_DESCRIPTION"));
+                        "RENEWAL_SUPPLEMENT_NOTICE", "CERTIFICATE_ATTACHMENT", "FDA_PRODUCT_DESCRIPTION",
+                        "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING",
+                        "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_PRODUCT_PROOF_LETTER", "CE_DOC", "CE_IFU",
+                        "CE_OTHER_FILE", "CHANGE_MODEL_SPECIFICATION", "CHANGE_TECHNICAL_REQUIREMENTS",
+                        "CHANGE_OTHER_FILE"));
         Class<?> fileKind = requiredClass(ENUMS + "DccRegistrationCertificateFileKind");
         for (String unsupported : List.of("CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION")) {
             assertThrows(IllegalArgumentException.class,
