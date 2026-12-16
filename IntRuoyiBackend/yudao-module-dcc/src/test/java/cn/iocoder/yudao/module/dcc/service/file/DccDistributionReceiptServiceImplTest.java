@@ -57,7 +57,7 @@ class DccDistributionReceiptServiceImplTest extends BaseMockitoUnitTest {
     }
     @Test void recipientCannotCreateAdditionalAudience() {
         var add=new DccControlledFileDistributionRecipientSignReqVO();
-        add.setUserIds(java.util.List.of(120L));add.setPassword("test-value");add.setComment("转发");
+        add.setUserIds(java.util.List.of(120L));add.setComment("转发");
         assertThrows(RuntimeException.class,()->service.createDistributionRecipientSign(99L,42L,51L,71L,add));
         verifyNoInteractions(signatureVerificationService);
         verify(distributionRecipientMapper,never()).insert(any(DccControlledFileDistributionRecipientDO.class));
