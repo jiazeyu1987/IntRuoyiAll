@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.dcc.service.file;
 
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.datapermission.core.util.DataPermissionUtils;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileDistributionRecipientAckReqVO;
 import cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileDistributionRecipientSignReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileDO;
@@ -55,14 +56,16 @@ public class DccDistributionReceiptServiceImpl implements DccDistributionReceipt
                 || !Objects.equals(leader.getDistributionId(), distributionId) || !Objects.equals(leader.getUserId(), userId)
                 || !"DEPARTMENT_LEADER".equals(leader.getRecipientRole()) || leader.getReadAt() == null)
             throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
-        var dept = deptApi.getDept(scope.getDepartmentId());
+        // This exact receipt task authorizes its department directory; menu data scope does not.
+        // Tenant filtering remains enabled, and the current department leader is checked below.
+        var dept = DataPermissionUtils.executeIgnore(() -> deptApi.getDept(scope.getDepartmentId()));
         if (dept == null || !Objects.equals(dept.getLeaderUserId(), userId))
             throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
         var job = leader.getMessageJobId() == null ? null : messageJobMapper.selectById(leader.getMessageJobId());
         if (job == null || !"SENT".equals(job.getStatus()) || job.getSentAt() == null
                 || !Objects.equals(job.getBusinessId(), distributionId) || !Objects.equals(job.getRecipientUserId(), userId))
             throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
-        var users = adminUserApi.getUserListByDeptIds(java.util.List.of(scope.getDepartmentId()));
+        var users = DataPermissionUtils.executeIgnore(() -> adminUserApi.getUserListByDeptIds(java.util.List.of(scope.getDepartmentId())));
         if (users == null || users.stream().anyMatch(Objects::isNull)) throw new IllegalStateException("部门签收人目录缺失或包含空记录");
         return users.stream().filter(user -> Objects.equals(user.getDeptId(), scope.getDepartmentId())
                 && Objects.equals(user.getTenantId(), tenant) && Integer.valueOf(0).equals(user.getStatus()))
@@ -192,14 +195,14 @@ public class DccDistributionReceiptServiceImpl implements DccDistributionReceipt
                 || !Objects.equals(leader.getUserId(), userId) || !"DEPARTMENT_LEADER".equals(leader.getRecipientRole())
                 || leader.getReadAt() == null)
             throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
-        var dept = deptApi.getDept(scope.getDepartmentId());
+        var dept = DataPermissionUtils.executeIgnore(() -> deptApi.getDept(scope.getDepartmentId()));
         if (dept == null || !Objects.equals(dept.getLeaderUserId(), userId))
             throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
         var leaderJob = leader.getMessageJobId() == null ? null : messageJobMapper.selectByIdAndTenantForUpdate(tenant, leader.getMessageJobId());
         if (leaderJob == null || !"SENT".equals(leaderJob.getStatus()) || leaderJob.getSentAt() == null
                 || !Objects.equals(leaderJob.getBusinessId(), distributionId) || !Objects.equals(leaderJob.getRecipientUserId(), userId))
             throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
-        var users = adminUserApi.getUserList(request.getUserIds());
+        var users = DataPermissionUtils.executeIgnore(() -> adminUserApi.getUserList(request.getUserIds()));
         if (users == null || users.size() != request.getUserIds().size() || users.stream().anyMatch(user -> user == null
                 || !Objects.equals(user.getTenantId(), tenant) || !Objects.equals(user.getDeptId(), scope.getDepartmentId())
                 || !Integer.valueOf(0).equals(user.getStatus()) || !request.getUserIds().contains(user.getId())))

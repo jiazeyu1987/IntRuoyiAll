@@ -83,7 +83,7 @@ class DccDistributionWorkbenchEligibilityTest {
         var sign = controller.getMethod("createDistributionRecipientSign",Long.class,Long.class,Long.class,
                 cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileDistributionRecipientSignReqVO.class);
         assertEquals("isAuthenticated()",sign.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
-        var assignable = controller.getMethod("getAssignableRecipients",Long.class,Long.class,Long.class,Long.class);
+        var assignable = controller.getMethod("getAssignableRecipients",Long.class,Long.class,Long.class);
         assertEquals("isAuthenticated()",assignable.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
     }
 

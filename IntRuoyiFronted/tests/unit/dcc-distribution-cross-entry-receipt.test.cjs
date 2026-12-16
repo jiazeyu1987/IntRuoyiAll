@@ -19,7 +19,7 @@ function panel(initial) {
       return {}
     } }
   const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
-  vm.runInNewContext(ts.transpileModule(script + '\nexport { load, saveReceipt, openAssignment, submitAssignment, receiptAcknowledged, authorized, error, identityRole, signersAssigned, openedRecorded, assignmentVisible, selectedUserIds, assignableUsers }', {
+  vm.runInNewContext(ts.transpileModule(script + '\nexport { load, saveReceipt, openAssignment, submitAssignment, confirmPdfOpened, receiptAcknowledged, authorized, error, identityRole, signersAssigned, openedRecorded, assignmentVisible, selectedUserIds, assignableUsers }', {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText, sandbox)
   return { ...sandbox.exports, task, hooks, setMetadata: value => { metadata = value }, posts: () => posts, assigned: () => assigned }
@@ -84,6 +84,17 @@ test('leader cannot assign before the exact body has been opened', async () => {
   const p = panel(metadata(false, 'DEPARTMENT_LEADER', false, false)); await p.load()
   await p.openAssignment()
   assert.equal(p.assignmentVisible.value, false); assert.equal(p.assigned(), 0)
+})
+test('first PDF opening refreshes its server reading fact and enables leader assignment', async () => {
+  const p = panel(metadata(false, 'DEPARTMENT_LEADER', false, false)); await p.load()
+  const event = { source: { type: 'DCC_CONTROLLED_FILE', controlledFileId: '1', distribution: p.task }, metadata: { previewKind: 'PDF' } }
+  p.setMetadata(metadata(false, 'DEPARTMENT_LEADER', false, true))
+  await p.confirmPdfOpened({ ...event, source: { ...event.source, distribution: { ...p.task, recipientId: 'wrong' } } })
+  assert.equal(p.openedRecorded.value, false)
+  await p.confirmPdfOpened(event)
+  assert.equal(p.openedRecorded.value, true)
+  await p.openAssignment()
+  assert.equal(p.assignmentVisible.value, true)
 })
 test('missing receipt state fails visibly without enabling signing', async () => {
   const p = panel({ fileName: '文件.docx' }); await p.load()
