@@ -75,14 +75,16 @@ class DccDistributionWorkbenchEligibilityTest {
         assertEquals("isAuthenticated()",page.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
     }
 
-    @Test void onlyOwnReceiptEndpointDropsMenuGate() throws Exception {
+    @Test void distributionReceiptOperationsUseBusinessIdentityChecksInsteadOfMenuGate() throws Exception {
         var controller = cn.iocoder.yudao.module.dcc.controller.admin.file.DccDistributionReceiptController.class;
         var ack = controller.getMethod("acknowledgeElectronicDistribution",Long.class,Long.class,Long.class,
                 cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileDistributionRecipientAckReqVO.class);
         assertEquals("isAuthenticated()",ack.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
         var sign = controller.getMethod("createDistributionRecipientSign",Long.class,Long.class,Long.class,
                 cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccControlledFileDistributionRecipientSignReqVO.class);
-        assertTrue(sign.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value().contains("dcc:controlled-file:query"));
+        assertEquals("isAuthenticated()",sign.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
+        var assignable = controller.getMethod("getAssignableRecipients",Long.class,Long.class,Long.class,Long.class);
+        assertEquals("isAuthenticated()",assignable.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
     }
 
     @Test void effectiveFileStillNeedsItsOwnReceiptAndDisappearsAfterAcknowledgement() {
