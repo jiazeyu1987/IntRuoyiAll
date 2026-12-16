@@ -340,7 +340,7 @@
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="检验数量" width="140" align="center">
+            <el-table-column label="检验数量" width="110" align="center">
               <template #default="{ row }">
                 <div
                   class="frontline-pqc-quantity-cell"
@@ -365,6 +365,27 @@
                     @change="updatePqcRouteRowInspectionQuantity(row, $event)"
                   />
                 </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="损耗数量" width="110" align="center">
+              <template #default="{ row }">
+                <input
+                  v-if="row.taskOption?.taskStatus === 'PENDING'"
+                  class="frontline-pqc-table-input frontline-pqc-quantity-input"
+                  type="number"
+                  required
+                  min="0"
+                  :max="getPqcInspectionQuantityForTask(row.taskOption)"
+                  step="1"
+                  :value="getPqcTaskDraft(row.taskOption).scrapQuantity"
+                  :disabled="isPqcProcessNavigationBlocked || pqcBatchSignatureValidating"
+                  :aria-label="row.item.label + PQC_INSPECTION_RULE_LABELS[row.ruleKey] + '损耗数量'"
+                  data-pqc-row-scrap-quantity
+                  @input="updatePqcRouteRowScrapQuantity(row, $event)"
+                />
+                <template v-else-if="isPqcInspectionRowSigned(row)">
+                  {{ row.taskOption.submittedInspection?.scrapQuantity }}
+                </template>
               </template>
             </el-table-column>
             <el-table-column label="检验结果" min-width="234">
@@ -4441,6 +4462,16 @@ const getPqcInspectionRowQuantity = (row: PqcRouteInspectionRow) => {
   return row.item.plannedInspectionQuantity || ''
 }
 
+const updatePqcRouteRowScrapQuantity = (row: PqcRouteInspectionRow, event: Event) => {
+  const option = row.taskOption
+  if (option?.taskStatus !== 'PENDING' || isPqcProcessNavigationBlocked.value || pqcBatchSignatureValidating.value) return
+  const input = event.target as HTMLInputElement
+  const quantity = input.value === '' ? undefined : input.valueAsNumber
+  getPqcTaskDraft(option).scrapQuantity = quantity
+  if (option.pqcTaskId === activePqcTaskOptionId.value) pqcDraft.scrapQuantity = quantity
+  markPqcTaskTouched(option)
+}
+
 const getPqcPatrolQuantitySavingKey = (row: PqcRouteInspectionRow) =>
   row.taskOption ? String(row.taskOption.pqcTaskId) + ':' + row.item.key : ''
 const isPqcPatrolQuantitySaving = (row: PqcRouteInspectionRow) =>
@@ -5324,7 +5355,7 @@ const createPqcTaskDraftState = (taskOption: PqcTaskOptionSnapshot): PqcTaskDraf
     (taskOption.inspectionType === 'PATROL'
       ? Math.max(taskOption.plannedInspectionQuantity, ...Object.values(taskOption.draftInspectionItemQuantities || {}))
       : taskOption.plannedInspectionQuantity),
-  scrapQuantity: taskOption.returnedSubmission?.pqc?.scrapQuantity,
+  scrapQuantity: taskOption.returnedSubmission ? taskOption.returnedSubmission.pqc?.scrapQuantity : 0,
   itemQuantities: taskOption.returnedSubmission?.pqc
     ? Object.fromEntries(taskOption.returnedSubmission.pqc.items.map(item => [item.itemCode, item.sampleValues.length]))
     : taskOption.inspectionType === 'PATROL' ? { ...taskOption.draftInspectionItemQuantities } : undefined
@@ -6927,8 +6958,7 @@ const syncPqcSubmittedTasksInProcessOptions = (
   deviceState.processOptions = deviceState.processOptions.map((candidate) =>
     isFrontlinePqcProcess(candidate) &&
     candidate.activeOrderId === process.activeOrderId &&
-    candidate.regulationVersionId === process.regulationVersionId &&
-    candidate.qaProcessId === process.qaProcessId
+    candidate.pqcTaskOptions.some(task => submittedTaskIds.has(task.pqcTaskId))
       ? updatePqcSubmittedTasksInProcess(candidate, submittedTaskIds, receipts, submittedByName)
       : candidate
   )
@@ -7943,6 +7973,16 @@ const handleProductionFormalSubmit = async () => {
   }
 }
 
+const requirePqcScrapQuantity = (quantity: number | undefined, inspectionQuantity: number) => {
+  if (quantity === undefined || !Number.isSafeInteger(quantity) || quantity < 0) {
+    throw new Error('损耗数量须为大于或等于零的整数。')
+  }
+  if (quantity > inspectionQuantity) {
+    throw new Error('损耗数量不能大于检验数量。')
+  }
+  return quantity
+}
+
 const assertPqcSignatureAndQuantityReady = (
   requirePassword = false,
   taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
@@ -7952,9 +7992,7 @@ const assertPqcSignatureAndQuantityReady = (
   if (inspectionQuantity <= 0) {
     throw new Error('PQC检验数量必须大于0。')
   }
-  if (normalizePqcQuantity(scrapQuantity) > inspectionQuantity) {
-    throw new Error('损耗数量不能大于检验数量。')
-  }
+  requirePqcScrapQuantity(scrapQuantity, inspectionQuantity)
   if (requirePassword && !pqcSignaturePassword.value.trim()) {
     throw new Error('请输入所选员工的电子签名凭据。')
   }
@@ -8177,7 +8215,16 @@ const syncPqcSubmissionReceipts = (
   const update = (process: FrontlineDeviceRouteProcessVO | FrontlinePqcProcessVO) => {
     if (!isFrontlinePqcProcess(process) || process.activeOrderId !== orderId) return
     for (const task of process.pqcTaskOptions) {
-      if (task.taskStatus === 'PENDING') task.quantitySourceEventId = latestEventId
+      if (task.taskStatus === 'PENDING' && task.quantitySourceEventId !== latestEventId) {
+        // 本页签名会更新整单的数量来源，未签名行的损耗和检验数量仍属于原任务。
+        const oldKey = getPqcTaskDraftKey(task)
+        task.quantitySourceEventId = latestEventId
+        const newKey = getPqcTaskDraftKey(task)
+        if (oldKey && newKey && pqcTaskDrafts[oldKey]) {
+          pqcTaskDrafts[newKey] = pqcTaskDrafts[oldKey]
+          delete pqcTaskDrafts[oldKey]
+        }
+      }
       const eventId = events.get(task.pqcTaskId)
       if (eventId !== undefined) {
         task.submittedEventId = eventId
@@ -9146,10 +9193,8 @@ const buildPqcInspectionSubmitPayloadForTask = (
     throw new Error('缺少PQC任务上下文，无法提交。')
   }
   assertPqcSubmissionSampleQuantitiesForTask(taskOption)
-  const taskDraft = getPqcTaskDraft(taskOption)
-  if (normalizePqcQuantity(taskDraft.scrapQuantity) > getPqcInspectionQuantityForTask(taskOption)) {
-    throw new Error('损耗数量不能大于检验数量。')
-  }
+  const actualInspectionQuantity = getPqcInspectionQuantityForTask(taskOption)
+  const scrapQuantity = requirePqcScrapQuantity(getPqcTaskDraft(taskOption).scrapQuantity, actualInspectionQuantity)
   const inspectionResult = resolvePqcResultForTask(taskOption)
   const itemResults = buildPqcItemResultsPayload(taskOption)
   const pqcItemDetails = buildPqcItemDetailsPayload(taskOption)
@@ -9170,16 +9215,16 @@ const buildPqcInspectionSubmitPayloadForTask = (
     roundNo: taskOption.roundNo,
     inspectionTotal: taskOption.inspectionTotal,
     quantitySourceEventId: taskOption.quantitySourceEventId,
-    actualInspectionQuantity: getPqcInspectionQuantityForTask(taskOption),
-    scrapQuantity: normalizePqcQuantity(taskDraft.scrapQuantity),
+    actualInspectionQuantity,
+    scrapQuantity,
     signaturePassword: pqcSignaturePassword.value,
     itemResults,
     rawPayload: {
       pqcDraft: {
         inspectionType: taskOption.inspectionType,
         patrolRound: taskOption.roundNo,
-        inspectionQuantity: getPqcInspectionQuantityForTask(taskOption),
-        scrapQuantity: normalizePqcQuantity(taskDraft.scrapQuantity)
+        inspectionQuantity: actualInspectionQuantity,
+        scrapQuantity
       },
       pqcPieceValues: buildPqcPieceValuesPayloadForTask(taskOption),
       pqcItemDetails,
@@ -10121,10 +10166,14 @@ onUnmounted(() => {
 }
 
 .frontline-pqc-quantity-input {
-  width: 50%;
+  width: min(100%, 66px);
   margin: 0 auto;
   text-align: center;
   appearance: textfield;
+
+  &:invalid {
+    border-color: var(--el-color-danger);
+  }
 
   &::-webkit-inner-spin-button,
   &::-webkit-outer-spin-button {
