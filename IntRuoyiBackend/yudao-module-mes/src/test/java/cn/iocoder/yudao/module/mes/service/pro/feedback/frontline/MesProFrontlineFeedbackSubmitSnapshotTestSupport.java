@@ -89,10 +89,8 @@ final class MesProFrontlineFeedbackSubmitSnapshotTestSupport {
 
     static void stubAuthorization(MesFrontlineSubmitAuthorizationService authorizationService) {
         stubAuthorization(authorizationService, List.of(
-                new MesFrontlineProcessMaterial(501L, "A001", "弹簧", null,
-                        java.math.BigDecimal.ONE),
-                new MesFrontlineProcessMaterial(502L, "A002", "杠杆", null,
-                        java.math.BigDecimal.ONE)));
+                outputMaterial(501L, "A001", "弹簧"),
+                outputMaterial(502L, "A002", "杠杆")));
     }
 
     static void stubAuthorization(MesFrontlineSubmitAuthorizationService authorizationService,
@@ -124,11 +122,15 @@ final class MesProFrontlineFeedbackSubmitSnapshotTestSupport {
         materials.add(new MesFrontlineProcessMaterial(503L, "A003", "输入原料", null,
                 MesFrontlineProcessMaterial.ROLE_INPUT, null, List.of(),
                 null, null, null, List.of(), List.of(), List.of(), null));
-        materials.add(new MesFrontlineProcessMaterial(501L, "A001", "弹簧", null,
-                java.math.BigDecimal.ONE));
-        materials.add(new MesFrontlineProcessMaterial(502L, "A002", "杠杆", null,
-                java.math.BigDecimal.ONE));
+        materials.add(outputMaterial(501L, "A001", "弹簧"));
+        materials.add(outputMaterial(502L, "A002", "杠杆"));
         stubAuthorization(authorizationService, List.copyOf(materials));
+    }
+
+    private static MesFrontlineProcessMaterial outputMaterial(Long id, String code, String name) {
+        return new MesFrontlineProcessMaterial(id, code, name, null, MesFrontlineProcessMaterial.ROLE_OUTPUT,
+                java.math.BigDecimal.ONE, List.of(), null, null, null, List.of(), List.of(), List.of(), null,
+                java.math.BigDecimal.ONE, new java.math.BigDecimal("1000"));
     }
 
 }

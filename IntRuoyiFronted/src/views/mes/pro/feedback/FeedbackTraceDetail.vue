@@ -5,7 +5,7 @@
       <el-descriptions v-if="record" :column="2" border>
         <el-descriptions-item label="报工单号">{{ record.code }}</el-descriptions-item>
         <el-descriptions-item label="报工编号">{{ record.id }}</el-descriptions-item>
-        <el-descriptions-item label="生产工单">{{ record.workOrderCode || '未关联工单' }}</el-descriptions-item>
+        <el-descriptions-item label="生产订单">{{ record.workOrderCode || '未关联工单' }}</el-descriptions-item>
         <el-descriptions-item label="工单批次">{{ record.batchCode || '未记录' }}</el-descriptions-item>
         <el-descriptions-item label="工序">{{ record.processName }}</el-descriptions-item>
         <el-descriptions-item label="报工人">{{ record.feedbackUserNickname }}</el-descriptions-item>

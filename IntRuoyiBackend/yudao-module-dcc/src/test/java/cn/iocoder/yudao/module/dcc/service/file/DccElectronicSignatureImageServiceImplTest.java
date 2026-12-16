@@ -86,7 +86,7 @@ class DccElectronicSignatureImageServiceImplTest extends BaseMockitoUnitTest {
         MockMultipartFile file = new MockMultipartFile("file", "corrupt.png", "image/png", corruptPng);
 
         ServiceException exception = assertThrows(ServiceException.class,
-                () -> service.uploadMySignatureImage(100L, file, 100L, "上传电子签名图片"));
+                () -> service.uploadMySignatureImage(100L, file, 100L));
 
         assertEquals(CONTROLLED_FILE_SIGNATURE_IMAGE_INVALID.getCode(), exception.getCode());
         assertEquals("签名图片内容无效，请上传可正常打开的 PNG/JPEG 图片", exception.getMessage());

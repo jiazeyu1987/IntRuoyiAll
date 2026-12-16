@@ -21,7 +21,7 @@ public class MesTeamLeaderActiveOrderDetailReadDO {
     private String productCode;
     private String productName;
     private String productSpecification;
-    private LocalDateTime workOrderCreateTime;
+    private LocalDateTime erpCreateTime;
     private String routeName;
     private Long routeProcessId;
     private Long processId;

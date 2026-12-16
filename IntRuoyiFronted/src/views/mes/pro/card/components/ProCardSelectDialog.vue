@@ -21,7 +21,7 @@
             class="!w-220px"
           />
         </el-form-item>
-        <el-form-item label="生产工单" prop="workOrderId">
+        <el-form-item label="生产订单" prop="workOrderId">
           <ProWorkOrderSelect
             v-model="queryParams.workOrderId"
             placeholder="请选择工单"
@@ -88,7 +88,7 @@
           </template>
         </el-table-column>
         <el-table-column label="流转卡编号" align="center" prop="code" width="160" />
-        <el-table-column label="生产工单编号" align="center" prop="workOrderCode" width="160" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
+        <el-table-column label="生产订单编号" align="center" prop="workOrderCode" width="160" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
         <el-table-column label="产品物料编码" align="center" prop="itemCode" width="140"><template #default="{ row }"><MaterialCodeLink :code="row.itemCode" /></template></el-table-column>
         <el-table-column label="批次号" align="center" prop="batchCode" width="120" />
         <el-table-column label="产品物料名称" align="left" prop="itemName" min-width="150" />
@@ -182,7 +182,7 @@ const queryParams = reactive({
   pageNo: 1, // 页码
   pageSize: 10, // 每页条数
   code: undefined as string | undefined, // 流转卡编号
-  workOrderId: undefined as number | undefined, // 生产工单编号
+  workOrderId: undefined as number | undefined, // 生产订单编号
   itemId: undefined as number | undefined, // 产品物料编号
   batchCode: undefined as string | undefined // 批次号
 })

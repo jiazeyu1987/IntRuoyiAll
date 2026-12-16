@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS `mes_kingdee_production_material_list` (
   `product_id` bigint DEFAULT NULL COMMENT '本地产品物料ID',
   `child_material_id` bigint DEFAULT NULL COMMENT '本地子项物料ID',
   `source_modify_time` datetime DEFAULT NULL COMMENT 'ERP来源修改时间',
+  `source_create_time` datetime DEFAULT NULL COMMENT 'ERP来源创建时间',
   `last_sync_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '最后同步时间',
   `raw_payload` longtext DEFAULT NULL COMMENT 'ERP原始载荷快照',
   `creator` varchar(64) DEFAULT '' COMMENT '创建者',

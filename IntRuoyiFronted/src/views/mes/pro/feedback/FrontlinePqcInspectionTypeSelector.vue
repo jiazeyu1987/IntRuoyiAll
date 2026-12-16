@@ -6,7 +6,7 @@
         :key="tab.ruleKey"
         class="pqc-inspection-selector__type"
         :class="{
-          'is-patrol': tab.type === 'PATROL' && (!grouped || patrolRounds.length > 1),
+          'is-patrol': tab.type === 'PATROL',
           'is-complete': tab.totalCount > 0 && tab.submittedCount === tab.totalCount
         }"
       >
@@ -16,7 +16,7 @@
           :data-pqc-inspection-rule-tab="tab.ruleKey"
           :class="{ active: selectedRuleKey === tab.ruleKey }"
           :aria-pressed="selectedRuleKey === tab.ruleKey"
-          :title="`${tab.type === 'PATROL' ? `巡检第 ${displayedPatrolRound} 轮` : tab.label}：当前检验组已提交工序数／适用工序总数；本轮应检数量按件计算，两者含义不同。`"
+          :title="`${tab.type === 'PATROL' ? `巡检第 ${displayedPatrolRound} 轮` : tab.label}：当天已提交工序数／适用工序总数；本轮应检数量按件计算，两者含义不同。`"
           :disabled="disabled"
           @click="selectType(tab.ruleKey)"
         >
@@ -28,14 +28,14 @@
           </span>
         </button>
         <button
-          v-if="tab.type === 'PATROL' && (!grouped || patrolRounds.length > 1)"
+          v-if="tab.type === 'PATROL'"
           type="button"
           class="pqc-inspection-selector__add"
           data-pqc-patrol-options
           aria-label="切换或新建巡检轮次"
           :disabled="disabled"
           @click="!disabled && !busy && patrolDialog?.showModal()"
-        >{{ grouped ? '轮次' : '+' }}</button>
+        >轮次</button>
       </div>
     </div>
     <dialog
@@ -50,7 +50,7 @@
         >
       </header>
       <p v-if="!patrolRounds.length" class="pqc-inspection-selector__current"
-        >当前订单尚无巡检任务，点击巡检按钮自动开始第 1 轮。</p
+        >{{ businessDate }} 尚无巡检轮次。选择实际生产工序后，系统会创建首轮巡检。</p
       >
       <div class="pqc-inspection-selector__rules">
         <article
@@ -68,7 +68,7 @@ type="button" class="pqc-inspection-selector__round-select" :data-pqc-patrol-rou
             </span>
             <time class="pqc-inspection-selector__created-time">{{ formatDateTimeValue(round.createTime, '新建时间缺失') }}</time>
           </button>
-          <div v-if="!grouped" class="pqc-inspection-selector__round-actions">
+          <div class="pqc-inspection-selector__round-actions">
             <button
 v-if="round.cancelled" type="button" :disabled="disabled"
               :aria-label="`恢复第 ${round.roundNo} 轮`" @click="roundAction('restore-round', round.roundNo)">恢复</button>
@@ -81,12 +81,12 @@ v-else-if="round.pendingCount < round.totalCount" type="button" :disabled="disab
           </div>
         </article>
       </div>
-      <footer v-if="!grouped">
+      <footer>
         <button
 v-if="currentTask?.inspectionType === 'PATROL'" type="button" :disabled="disabled"
           @click="patrolDialog?.close(); emit('move-draft')">移动</button>
         <button type="button" data-pqc-create-patrol :disabled="disabled" @click="createPatrol"
-          >新建</button
+          >新建巡检轮次</button
         >
       </footer>
     </dialog>
@@ -113,12 +113,12 @@ const props = defineProps<{
   tabs: InspectionRuleTab[]
   selectedRuleKey?: FrontlinePqcInspectionRuleKey
   currentTask?: Pick<FrontlinePqcTaskOptionVO, 'inspectionType' | 'roundNo' | 'businessDate'>
+  businessDate: string
   patrolRounds: { roundNo: number; pendingCount: number; totalCount: number; createTime?: number; cancelled?: boolean; cancelReason?: string }[]
   finalCreated?: boolean
   selectedPatrolRound?: number
   disabled: boolean
   busy?: boolean
-  grouped?: boolean
 }>()
 const emit = defineEmits<{
   (event: 'select-rule', ruleKey: FrontlinePqcInspectionRuleKey): void

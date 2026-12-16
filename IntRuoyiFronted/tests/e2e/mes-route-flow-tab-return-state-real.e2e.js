@@ -125,7 +125,7 @@ function tagsViewItem(page, text) {
 }
 
 async function navigateAwayInsideApp(page) {
-  const candidates = ['生产工单', '工序设置', '工序流转']
+  const candidates = ['生产订单', '工序设置', '工序流转']
   for (const label of candidates) {
     const menuItem = page.locator('.el-menu').getByText(label, { exact: true }).first()
     if (!(await menuItem.count())) continue

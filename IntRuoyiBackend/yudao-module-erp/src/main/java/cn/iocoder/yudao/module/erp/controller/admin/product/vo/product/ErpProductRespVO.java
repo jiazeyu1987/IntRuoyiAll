@@ -69,8 +69,11 @@ public class ErpProductRespVO {
     @ExcelProperty("最低价格，单位：元")
     private BigDecimal minPrice;
 
-    @Schema(description = "创建时间", requiredMode = Schema.RequiredMode.REQUIRED)
-    @ExcelProperty("创建时间")
+    @Schema(description = "本系统创建时间", requiredMode = Schema.RequiredMode.REQUIRED)
     private LocalDateTime createTime;
+
+    @Schema(description = "ERP 来源创建时间")
+    @ExcelProperty("创建时间")
+    private LocalDateTime sourceCreateTime;
 
 }

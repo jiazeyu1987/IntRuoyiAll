@@ -7,7 +7,7 @@ const pageSource = fs.readFileSync(pagePath, 'utf8')
 
 assert(
   pageSource.includes("@/api/dcc/controlledFile/projectCodes"),
-  '导入 Word 项目候选必须来自 DCC 项目代码接口，而不是生产工单产品名称候选。'
+  '导入 Word 项目候选必须来自 DCC 项目代码接口，而不是生产订单产品名称候选。'
 )
 
 assert(
@@ -22,7 +22,7 @@ assert(
 
 assert(
   !pageSource.includes('ProWorkOrderApi.getWorkOrderProductNameOptions'),
-  '导入 Word 不得继续使用生产工单产品名称 remote combobox 候选。'
+  '导入 Word 不得继续使用生产订单产品名称 remote combobox 候选。'
 )
 
 assert(

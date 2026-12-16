@@ -25,7 +25,7 @@ import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 public class MesQcSamplingController {
 
     @GetMapping("/table")
-    @Operation(summary = "获取GB/T 2828.1正常一次名义样本量对照表")
+    @Operation(summary = "获取GB/T 2828.1表1的正常一次名义样本量对照表")
     @PreAuthorize("@ss.hasAnyPermissions('mes:qc-template:query','form:parser:query')")
     public CommonResult<List<MesQcSamplingTable.Row>> table() {
         return success(MesQcSamplingTable.rows());
@@ -33,7 +33,7 @@ public class MesQcSamplingController {
 
     @GetMapping("/lookup")
     @Operation(summary = "按总数量和检验水平查询字码及正常一次名义样本量",
-            description = "批量从2开始；检验水平S1/S2/S3/S4/I/II/III；不执行AQL箭头规则，不返回Ac/Re。")
+            description = "查询批量和检验水平对应的原始字码及名义样本量；PQC实际应检数还会按发布规程中的AQL执行表2-A箭头调整。")
     @PreAuthorize("@ss.hasAnyPermissions('mes:qc-template:query','form:parser:query')")
     public CommonResult<MesQcSamplingTable.LookupResult> lookup(
             @Parameter(description = "总数量，不小于2的整数", required = true, example = "3000")

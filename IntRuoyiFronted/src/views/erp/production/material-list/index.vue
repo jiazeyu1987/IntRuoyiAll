@@ -78,7 +78,7 @@
           <el-table-column
             v-if="isColumnVisible('productionOrderSummary')"
             column-key="productionOrderSummary"
-            label="生产工单"
+            label="生产订单"
             align="center"
             prop="productionOrderSummary"
             :min-width="getColumnWidthString('productionOrderSummary', 220)"
@@ -564,7 +564,7 @@ const defaultColumns: UserTableColumnDefinition[] = [
   },
   {
     key: 'productionOrderSummary',
-    label: '生产工单',
+    label: '生产订单',
     sortable: false,
     minWidth: 220
   },
@@ -605,7 +605,7 @@ onMounted(() => {
 const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() => [
   {
     key: 'productionOrderSummary',
-    label: '生产工单',
+    label: '生产订单',
     type: 'text',
     getValue: (row) =>
       [

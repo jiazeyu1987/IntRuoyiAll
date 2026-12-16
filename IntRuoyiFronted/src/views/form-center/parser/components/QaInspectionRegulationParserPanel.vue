@@ -261,7 +261,7 @@ import { toChineseErrorMessage } from '@/utils/errorMessage'
 import ParserFieldsEditor from './ParserFieldsEditor.vue'
 
 import download from '@/utils/download'
-import { formatInspectionLevel, inspectionLevelIssue } from '../simplePqc'
+import { AQL_VALUES, formatInspectionLevel, inspectionLevelIssue } from '../simplePqc'
 import {
   QcTemplateApi,
   type QaInspectionRegulationParseVO,
@@ -553,6 +553,9 @@ const validateQaItem = (value: unknown, processIndex: number, itemIndex: number)
     !['I', 'II', 'III', 'S1', 'S2', 'S3', 'S4'].includes(String(value.inspectionLevel))
   ) {
     throw new Error(`QA 检验规程${path}的检验水平无效，请选择有效的检验水平`)
+  }
+  if (value.applicableInspectionTypes.includes('PATROL') && !AQL_VALUES.some((aql) => aql === value.aql)) {
+    throw new Error(`QA 检验规程${path}的AQL无效，请选择GB/T 2828.1表2-A支持的值`)
   }
   validateQaOptionalNumber(value.aql, `${path}的接收质量限`)
 }

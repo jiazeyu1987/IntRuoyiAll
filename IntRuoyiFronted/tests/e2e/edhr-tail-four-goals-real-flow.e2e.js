@@ -30,8 +30,8 @@ const REQUIRED_ENV = [
   ['EDHR_TAIL_FOUR_E2E_ROUTE_QUERY', '可唯一定位目标工艺路线的编码或名称'],
   ['EDHR_TAIL_FOUR_E2E_INTERNAL_REPORT_ID', '可绑定为内部记录表的真实批记录报表 ID'],
   ['EDHR_TAIL_FOUR_E2E_PERMISSION_SCOPE_ID', '真实对象权限范围 ID'],
-  ['EDHR_TAIL_FOUR_E2E_WORK_ORDER_ID', '真实生产工单 ID'],
-  ['EDHR_TAIL_FOUR_E2E_WORK_ORDER_QUERY', '真实生产工单查询关键字，必须能在页面远程下拉中唯一定位目标工单'],
+  ['EDHR_TAIL_FOUR_E2E_WORK_ORDER_ID', '真实生产订单 ID'],
+  ['EDHR_TAIL_FOUR_E2E_WORK_ORDER_QUERY', '真实生产订单查询关键字，必须能在页面远程下拉中唯一定位目标工单'],
   ['EDHR_TAIL_FOUR_E2E_BATCH_CODE', '本次 E2E 使用的真实批次号'],
   ['EDHR_TAIL_FOUR_E2E_FIELD_LABEL', '内部记录表中一个可编辑数值字段的页面标签'],
   ['EDHR_TAIL_FOUR_E2E_OUT_OF_RANGE_VALUE', '用于验证内部追溯校验不因上下限阻断的数值'],
@@ -256,11 +256,11 @@ async function selectElementOptionIfNeeded(page, selectLocator, optionText, fail
 }
 
 async function selectRemoteWorkOrder(page, dialog, config) {
-  const workOrderItem = dialog.locator('.el-form-item').filter({ hasText: '生产工单' }).first()
+  const workOrderItem = dialog.locator('.el-form-item').filter({ hasText: '生产订单' }).first()
   await workOrderItem.waitFor({ state: 'visible', timeout: 30000 })
   const input = await firstVisible(
     workOrderItem.locator('input'),
-    '打开/创建弹窗缺少生产工单远程下拉输入框。'
+    '打开/创建弹窗缺少生产订单远程下拉输入框。'
   )
   await input.click()
   const searchResponsePromise = page.waitForResponse(
@@ -270,7 +270,7 @@ async function selectRemoteWorkOrder(page, dialog, config) {
   )
   await input.fill('')
   await input.fill(config.workOrderQuery)
-  await parseJsonResponse(await searchResponsePromise, '生产工单远程查询')
+  await parseJsonResponse(await searchResponsePromise, '生产订单远程查询')
   const dropdown = page.locator('.el-select-dropdown:visible').last()
   await dropdown.waitFor({ state: 'visible', timeout: 30000 })
   const option = dropdown

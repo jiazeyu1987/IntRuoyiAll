@@ -43,7 +43,7 @@ for (const legacyName of [
   '金蝶调拨单只读列表',
   'ERP采购订单',
   'ERP销售订单',
-  'MES生产工单',
+  'MES生产订单',
   'ERP生产领料单列表',
   'ERP生产用料清单',
   'ERP产品BOM'

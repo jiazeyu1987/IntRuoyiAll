@@ -73,7 +73,8 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
             "FPrdOrgId.FName",
             "FISBACKFLUSH",
             "FMaterialId.FMnemonicCode",
-            "FScheduleStatus");
+            "FScheduleStatus",
+            "FCreateDate");
 
     private static final String INCREMENTAL_FIELD_KEYS = FIELD_KEYS + ",FModifyDate";
     private static final int INDEX_FID = 0;
@@ -100,7 +101,8 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
     private static final int INDEX_BACKFLUSH = 21;
     private static final int INDEX_MNEMONIC_CODE = 22;
     private static final int INDEX_SCHEDULE_STATUS = 23;
-    private static final int FIELD_COUNT = 24;
+    private static final int INDEX_SOURCE_CREATE_TIME = 24;
+    private static final int FIELD_COUNT = 25;
     private static final int INDEX_SOURCE_MODIFY_TIME = FIELD_COUNT;
     private static final int PAGE_LIMIT = 1000;
     private static final int BILL_NO_QUERY_BATCH_SIZE = 50;
@@ -788,6 +790,8 @@ public class ErpKingdeeProductionOrderClientImpl implements ErpKingdeeProduction
         order.setBillNo(requiredText(row, INDEX_BILL_NO, "FBillNo"));
         order.setDocumentStatus(requiredText(row, INDEX_DOCUMENT_STATUS, "FDocumentStatus"));
         order.setBillDate(parseDateTime(requiredText(row, INDEX_BILL_DATE, "FDate"), "FDate"));
+        order.setSourceCreateTime(parseDateTime(
+                requiredText(row, INDEX_SOURCE_CREATE_TIME, "FCreateDate"), "FCreateDate"));
         order.setMaterialNumber(requiredText(row, INDEX_MATERIAL_NUMBER, "FMaterialId.FNumber"));
         order.setMaterialName(requiredText(row, INDEX_MATERIAL_NAME, "FMaterialId.FName"));
         order.setMaterialSpecification(optionalText(row, INDEX_MATERIAL_SPECIFICATION));

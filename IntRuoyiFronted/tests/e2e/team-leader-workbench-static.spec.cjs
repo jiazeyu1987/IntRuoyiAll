@@ -109,23 +109,16 @@ requirePageMarker(
   'abnormal work-order ids must use the error color'
 )
 requirePageMarker(
-  'allocatableActiveOrderOptions',
-  'manual allocation must exclude abnormal active orders'
-)
-requirePageMarker(
   'data-team-leader-structured-detail',
   'submission detail must show structured report content'
 )
-// FIFO controls were retired when allocation moved to explicit order/quantity input.
 assert.doesNotMatch(
   page,
-  /data-team-leader-fifo-allocation|previewTeamLeaderReportFifoAllocation/,
-  'report workbench must use the current manual allocation flow without retired FIFO controls'
+  /data-team-leader-allocation-table|allocatableActiveOrderOptions|buildAllocationSubmitLines/,
+  'production report approval must not expose order allocation controls'
 )
-requirePageMarker(
-  'data-team-leader-allocation-table',
-  'report workbench must keep manual allocation table'
-)
+requirePageMarker('data-team-leader-submitted-order-context', 'approval must show the order selected by the employee')
+requirePageMarker('approveTeamLeaderProductionReport', 'approval must use the fixed-order production approval API')
 
 assert.doesNotMatch(
   page,
@@ -139,7 +132,7 @@ assert.doesNotMatch(
 )
 assert.doesNotMatch(
   page,
-  /label="生产工单ID"/,
+  /label="生产订单ID"/,
   'abnormal report must not be a primary hand-entered work order id form'
 )
 assert.doesNotMatch(
@@ -375,13 +368,13 @@ assert.match(
 )
 assert.match(
   realE2e,
-  /\/mes\/pro\/process-pool\/team-leader\/submission\/allocation\/confirm/,
-  'real P6 E2E must wait for the formal team-leader allocation confirm response before treating review as complete.'
+  /\/mes\/pro\/process-pool\/team-leader\/submission\/approve/,
+  'real P6 E2E must wait for the formal production approval response before treating review as complete.'
 )
 assert.match(
   realE2e,
-  /确认报工分配接口业务失败/,
-  'real P6 E2E must assert the allocation confirm CommonResult business code instead of relying on a transient toast.'
+  /生产报工批准接口业务失败/,
+  'real P6 E2E must assert the approval CommonResult business code instead of relying on a transient toast.'
 )
 assert.match(
   realE2e,
@@ -407,7 +400,12 @@ assert.doesNotMatch(
 assert.match(
   realE2e,
   /assertTraceNumber\(\s*allocationBody\.data,\s*'totalAllocatedQuantity',\s*config\.outputQuantity/,
-  'real P6 E2E must assert allocation trace totalAllocatedQuantity equals the submitted output quantity.'
+  'real P6 E2E must verify that the submitted order retains the full reported quantity.'
+)
+assert.match(
+  realE2e,
+  /allocationBody\.data\.lines\.every\(\s*\(?\s*line\s*\)?\s*=>\s*Number\(line\.workOrderId\)\s*===\s*Number\(config\.workOrderId\)/,
+  'real P6 E2E must verify every stored report row belongs to the employee-selected production order.'
 )
 assert.match(
   realE2e,

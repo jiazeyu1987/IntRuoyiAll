@@ -650,7 +650,7 @@ class MesTeamLeaderActiveOrderReleaseProcessInspectionWriterTest {
                         .setShiftCode(type).setRoundNo("PATROL_PM".equals(stage) ? 2 : 1);
                 if ("PATROL".equals(type)) {
                     source.getTask().setInspectionSamplingPlanJson(JsonUtils.toJsonString(java.util.Map.of("PRESSURE",
-                            cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(BigDecimal.ONE, "I"))));
+                            cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(BigDecimal.ONE, "I", new BigDecimal("0.4")))));
                 }
                 source.getRegulationItems().get(0).setQaProcessId(8000L + process).setInspectionType(type);
                 source.getAggregateDetails().get(0).setId(9000L + index).setPqcTaskId(6000L + index)

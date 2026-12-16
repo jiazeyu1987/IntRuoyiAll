@@ -28,7 +28,7 @@ for (const token of [
   'batch-record-cell-link__form-stage',
   'batch-record-cell-link__source-select',
   'batch-record-cell-link__work-order-field-panel',
-  '<el-option label="生产工单" :value="PRODUCTION_WORK_ORDER_SOURCE_REPORT_ID" />',
+  '<el-option label="生产订单" :value="PRODUCTION_WORK_ORDER_SOURCE_REPORT_ID" />',
   'const isProductionWorkOrderSelected = computed(() => sourceReportId.value === PRODUCTION_WORK_ORDER_SOURCE_REPORT_ID)',
   'sourceType.value = isProductionWorkOrderSelected.value',
   'handleSourceSelectionChange',
@@ -141,7 +141,7 @@ for (const token of [
   'hydrateDraftState(detail, prefillResponse?.prefills || [], prefillResponse?.conflicts || [])',
   'normalizeCellLinkPrefillDraftValue',
   'cellLinkPrefillNotice',
-  '生产工单字段',
+  '生产订单字段',
   '跨表单带入'
 ]) {
   assert.ok(!executionPage.includes(token), `execution page must not keep draft prefill token ${token}`)

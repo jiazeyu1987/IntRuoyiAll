@@ -440,8 +440,8 @@ async function createBatchExecutionViaUi(page) {
   await clickButtonByText(page, '打开/创建', '打开或创建 eDHR 批次执行')
   const dialog = page.locator('.el-dialog:visible').filter({ hasText: '打开或创建 eDHR 批次执行' }).first()
   await dialog.waitFor({ state: 'visible', timeout: 90000 })
-  const workOrderItem = dialog.locator('.el-form-item').filter({ hasText: '生产工单' }).first()
-  const workOrderInput = await visibleLocator(workOrderItem.locator('input'), '生产工单')
+  const workOrderItem = dialog.locator('.el-form-item').filter({ hasText: '生产订单' }).first()
+  const workOrderInput = await visibleLocator(workOrderItem.locator('input'), '生产订单')
   await workOrderInput.click()
   await workOrderInput.fill(TARGET_WORK_ORDER_CODE)
   const workOrderOption = page.locator('.el-select-dropdown:visible .el-select-dropdown__item')
@@ -457,7 +457,7 @@ async function createBatchExecutionViaUi(page) {
   )
   await workOrderOption.click()
   await routeOptionsResponsePromise.catch(() => {
-    throw new Error('选择生产工单后未加载工艺路线选项。')
+    throw new Error('选择生产订单后未加载工艺路线选项。')
   })
 
   const routeItem = dialog.locator('.el-form-item').filter({ hasText: '工艺路线' }).first()

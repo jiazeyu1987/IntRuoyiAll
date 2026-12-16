@@ -208,11 +208,14 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
     void simulatedProductionShouldPersistExplicitZeroLossForFormalQuantitySource(boolean hasOutputMaterial) {
         MesProcessPoolActiveOrderDO order = activeOrder();
         MesProcessPoolActiveOrderProcessSnapshotDO snapshot = processSnapshot(5001L, 6001L);
+        snapshot.setProductionConfigSnapshotJson("{\"routeProcessId\":5001,\"processId\":6001,"
+                + "\"inputMaterialIds\":[],\"outputMaterialIds\":" + (hasOutputMaterial ? "[1002]" : "[]")
+                + ",\"outputMaterialQuantityFactors\":" + (hasOutputMaterial ? "{\"1002\":1}" : "{}") + "}");
         MesProRouteVersionDO version = MesProRouteVersionDO.builder()
                 .id(448L).routeId(922119L)
                 .routeSnapshotJson("{\"routeId\":922119,\"configSnapshots\":{\"batchUseConfigs\":["
                         + "{\"routeProcessId\":5001,\"inputMaterialIds\":[],\"outputMaterialIds\":"
-                        + (hasOutputMaterial ? "[1002]" : "[]") + "}]}}")
+                        + (hasOutputMaterial ? "[1002]" : "[]") + ",\"outputMaterialQuantityFactors\":" + (hasOutputMaterial ? "{\"1002\":1}" : "{}") + "}]}}")
                 .build();
         when(processDeviceMapper.selectList(any())).thenReturn(List.of());
         when(routeProcessMapper.selectByIdIgnoreDeleted(5001L)).thenReturn(routeProcess(5001L, 6001L, 801L));
@@ -253,6 +256,8 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
         List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots = List.of(
                 processSnapshot(5001L, 6001L),
                 processSnapshot(5002L, 6002L));
+        snapshots.get(0).setProductionConfigSnapshotJson("{\"routeProcessId\":5001,\"processId\":6001,\"inputMaterialIds\":[1001],\"outputMaterialIds\":[1002],\"outputMaterialQuantityFactors\":{\"1002\":1}}");
+        snapshots.get(1).setProductionConfigSnapshotJson("{\"routeProcessId\":5002,\"processId\":6002,\"inputMaterialIds\":[1002],\"outputMaterialIds\":[1003],\"outputMaterialQuantityFactors\":{\"1003\":1}}");
         MesPqcInspectionTaskDO pendingPqcTask = pqcTask(MesPqcInspectionTaskDO.TASK_STATUS_PENDING);
         MesPqcInspectionTaskDO secondProcessPqcTask = pqcTask(MesPqcInspectionTaskDO.TASK_STATUS_PENDING)
                 .setId(8302L)
@@ -279,8 +284,8 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
                 .routeSnapshotJson("{\"routeId\":922119,\"configSnapshots\":{"
                         + "\"flowGraph\":{\"nodes\":[{\"routeProcessId\":5001,\"processId\":6001},"
                         + "{\"routeProcessId\":5002,\"processId\":6002}]},\"batchUseConfigs\":["
-                        + "{\"routeProcessId\":5001,\"inputMaterialIds\":[1001],\"outputMaterialIds\":[1002]},"
-                        + "{\"routeProcessId\":5002,\"inputMaterialIds\":[1002],\"outputMaterialIds\":[1003]}]}}")
+                        + "{\"routeProcessId\":5001,\"inputMaterialIds\":[1001],\"outputMaterialIds\":[1002],\"outputMaterialQuantityFactors\":{\"1002\":1}},"
+                        + "{\"routeProcessId\":5002,\"inputMaterialIds\":[1002],\"outputMaterialIds\":[1003],\"outputMaterialQuantityFactors\":{\"1003\":1}}]}}")
                 .build());
         when(itemMapper.selectById(1001L)).thenReturn(material(1001L, "INPUT-001", "输入物料"));
         when(itemMapper.selectById(1002L)).thenReturn(material(1002L, "OUTPUT-001", "中间产物"));
@@ -486,6 +491,7 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
     void stage1SimulationShouldPersistFormalSignatureRecordsForAllSubmitAndReviewActions() {
         MesProcessPoolActiveOrderDO activeOrder = activeOrder();
         List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots = List.of(processSnapshot(5001L, 6001L));
+        snapshots.get(0).setProductionConfigSnapshotJson("{\"routeProcessId\":5001,\"processId\":6001,\"inputMaterialIds\":[],\"outputMaterialIds\":[1002],\"outputMaterialQuantityFactors\":{\"1002\":1}}");
         MesPqcInspectionTaskDO pendingPqcTask = pqcTask(MesPqcInspectionTaskDO.TASK_STATUS_PENDING);
         List<MesProcessPoolReportAllocationDO> completedAllocations =
                 List.of(allocation(7001L, 5001L, 6001L));
@@ -498,7 +504,7 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
                 .routeSnapshotJson("{\"routeId\":922119,\"configSnapshots\":{"
                         + "\"flowGraph\":{\"nodes\":[{\"routeProcessId\":5001,\"processId\":6001}]},"
                         + "\"batchUseConfigs\":[{\"routeProcessId\":5001,\"inputMaterialIds\":[],"
-                        + "\"outputMaterialIds\":[1002]}]}}")
+                        + "\"outputMaterialIds\":[1002],\"outputMaterialQuantityFactors\":{\"1002\":1}}]}}")
                 .build());
         when(itemMapper.selectById(1002L)).thenReturn(material(1002L, "OUTPUT-001", "输出物料"));
         when(processDeviceMapper.selectList(any())).thenReturn(List.of(processDevice(11L, 701L)));
@@ -666,14 +672,14 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
                 .routeSnapshotJson("{\"routeId\":922119,\"configSnapshots\":{"
                         + "\"flowGraph\":{\"nodes\":[{\"routeProcessId\":5001,\"processId\":6001}]},"
                         + "\"batchUseConfigs\":[{\"routeProcessId\":5001,\"inputMaterialIds\":[1001],"
-                        + "\"outputMaterialIds\":[]}]}}")
+                        + "\"outputMaterialIds\":[],\"outputMaterialQuantityFactors\":{}}]}}")
                 .build();
         when(itemMapper.selectById(1001L)).thenReturn(material(1001L, "/", "占位物料"));
 
         @SuppressWarnings("unchecked")
         Map<String, Object> payload = org.springframework.test.util.ReflectionTestUtils.invokeMethod(service,
-                "buildSimulationMaterialPayload", activeOrder, routeVersion,
-                processSnapshot(5001L, 6001L), BigDecimal.ONE, null, List.of(), false);
+                "buildSimulationMaterialPayload", activeOrder,
+                processSnapshot(5001L, 6001L).setProductionConfigSnapshotJson("{\"routeProcessId\":5001,\"processId\":6001,\"inputMaterialIds\":[1001],\"outputMaterialIds\":[],\"outputMaterialQuantityFactors\":{}}"), BigDecimal.ONE, null, List.of(), false);
 
         assertTrue(String.valueOf(payload.get("inputMaterialDetails")).contains("placeholderMaterial=true"));
         verify(materialBatchQueryService, never()).listBatchCodes(any(), any());
@@ -725,6 +731,8 @@ class MesTeamLeaderActiveOrderSimulationServiceTest {
                 .processId(processId)
                 .erpFixedQuantitySnapshot(new BigDecimal("200.000000"))
                 .plannedQuantitySnapshot(new BigDecimal("200.000000"))
+                .productionConfigSnapshotJson("{\"routeProcessId\":" + routeProcessId + ",\"processId\":" + processId
+                        + ",\"inputMaterialIds\":[],\"outputMaterialIds\":[],\"outputMaterialQuantityFactors\":{}}")
                 .build();
     }
 

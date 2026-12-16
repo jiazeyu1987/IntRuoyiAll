@@ -244,6 +244,7 @@ import static org.mockito.Mockito.mock;
 })
 class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
     @org.springframework.boot.test.mock.mockito.MockBean private cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService handoffService;
+    @org.springframework.boot.test.mock.mockito.MockBean private cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesReleaseAttachmentUploadService attachmentUploads;
 
 
     @Resource
@@ -2384,6 +2385,22 @@ class MesProEdhrBatchExecutionServiceTest extends BaseDbUnitTest {
         assertEquals(PRO_EDHR_BATCH_EXECUTION_ROUTE_MISMATCH.getCode(), exception.getCode());
         assertTrue(exception.getMessage().contains("其它项目路线")
                 || exception.getMessage().contains(otherRoute.getCode()));
+    }
+
+    @Test
+    void openOrCreate_allowsDifferentRouteIdWhenRouteCodeMatchesProductRoute() {
+        Fixture fixture = insertRouteFixture(true, true);
+        MesProRouteDO productRoute = routeMapper.selectById(fixture.routeId());
+        MesProRouteDO sameCodeRoute = insertExecutableRoute("相同编号路线", "RSC");
+        sameCodeRoute.setCode(productRoute.getCode());
+        routeMapper.updateById(sameCodeRoute);
+
+        Object target = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(batchExecutionService);
+        Long resolvedRouteId = ReflectionTestUtils.invokeMethod(target, "resolveRouteId",
+                sameCodeRoute.getId(), workOrderMapper.selectById(fixture.workOrderId()), null,
+                "BATCH-SAME-ROUTE-CODE");
+
+        assertEquals(sameCodeRoute.getId(), resolvedRouteId);
     }
 
     @Test

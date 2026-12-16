@@ -43,12 +43,13 @@ class ErpKingdeeProductionOrderClientImplTest {
         java.util.List<com.fasterxml.jackson.databind.JsonNode> rows = new java.util.ArrayList<>();
         for (String id : java.util.List.of("1", "2", "2", "3")) {
             var row = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.arrayNode();
-            for (int i = 0; i < 24; i++) row.add("");
+            for (int i = 0; i < 25; i++) row.add("");
             row.set(0, com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.textNode(id));
             row.set(1, com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.textNode("B" + id));
             for (int index : new int[] {2, 4, 5, 7, 11}) row.set(index,
                     com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.textNode("1"));
             row.set(3, com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.textNode("2026-01-01 00:00:00"));
+            row.set(24, com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.textNode("2026-01-01 00:00:00"));
             row.set(21, com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.booleanNode(false));
             rows.add(row);
         }
@@ -93,6 +94,7 @@ class ErpKingdeeProductionOrderClientImplTest {
                 .andExpect(content().string(containsString("FISBACKFLUSH")))
                 .andExpect(content().string(containsString("FMaterialId.FMnemonicCode")))
                 .andExpect(content().string(containsString("FScheduleStatus")))
+                .andExpect(content().string(containsString("FCreateDate")))
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString("F_PAEZ_Remark1"))))
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString("FBizStatus"))))
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString("F_PAEZ_PaiChanStatus"))))
@@ -103,7 +105,7 @@ class ErpKingdeeProductionOrderClientImplTest {
                 .andExpect(content().string(containsString("FDate+%3C%3D+%272026-06-10%27")))
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString("FStatus+%3C%3E+%275%27"))))
                 .andRespond(withSuccess("""
-                        [[310119,"881MO091049","A","2026-03-25T00:00:00","A001.01.053.001","ABS","TR558A",1.0,"2026-03-25T00:00:00","2026-03-25T00:00:00"," ","1","kg","千克","BATCH-001","组装车间","BOM-2026-01","255ACSXXXX","REF-2026-001","100","生产组织",true,"SHAQ002-1","1"]]
+                        [[310119,"881MO091049","A","2026-03-25T00:00:00","A001.01.053.001","ABS","TR558A",1.0,"2026-03-25T00:00:00","2026-03-25T00:00:00"," ","1","kg","千克","BATCH-001","组装车间","BOM-2026-01","255ACSXXXX","REF-2026-001","100","生产组织",true,"SHAQ002-1","1","2026-03-24T09:15:00"]]
                         """, MediaType.APPLICATION_JSON));
 
         List<ErpKingdeeProductionOrder> orders = client.fetchProductionOrdersByBillDateRange(
@@ -112,6 +114,7 @@ class ErpKingdeeProductionOrderClientImplTest {
         assertEquals(1, orders.size());
         assertEquals("310119", orders.get(0).getFid());
         assertEquals("881MO091049", orders.get(0).getBillNo());
+        assertEquals(LocalDateTime.of(2026, 3, 24, 9, 15), orders.get(0).getSourceCreateTime());
         assertEquals("A001.01.053.001", orders.get(0).getMaterialNumber());
         assertEquals("kg", orders.get(0).getUnitCode());
         assertEquals("千克", orders.get(0).getUnitName());
@@ -142,7 +145,7 @@ class ErpKingdeeProductionOrderClientImplTest {
                 .andExpect(content().string(containsString("FDate+%3E%3D+%272025-06-10%27")))
                 .andExpect(content().string(containsString("FDate+%3C%3D+%272026-06-10%27")))
                 .andRespond(withSuccess("""
-                        [[310121,"123123123","C","2026-03-19T00:00:00","A001.01.053.001","ABS","TR558A-MNP-1",12.0,"","","","2","Pcs","Pcs","","","","","","","",false,null,null]]
+                        [[310121,"123123123","C","2026-03-19T00:00:00","A001.01.053.001","ABS","TR558A-MNP-1",12.0,"","","","2","Pcs","Pcs","","","","","","","",false,null,null,"2026-03-18T10:20:00"]]
                         """, MediaType.APPLICATION_JSON));
 
         List<ErpKingdeeProductionOrder> orders = client.fetchProductionOrdersByBillDateRange(
@@ -173,7 +176,7 @@ class ErpKingdeeProductionOrderClientImplTest {
                 .andExpect(content().string(containsString("FDate+%3C%3D+%272026-06-10%27")))
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString("FStatus+%3C%3E+%275%27"))))
                 .andRespond(withSuccess("""
-                        [[310121,"881MO101245","C","2026-08-20T00:00:00","A011.002.1085","1.5-2.7F管胚","0.80*1.18*1000mm",100.0,"","","","5","支","支","","中试车间1","BOM-2026-08","","","","",null,"",""]]
+                        [[310121,"881MO101245","C","2026-08-20T00:00:00","A011.002.1085","1.5-2.7F管胚","0.80*1.18*1000mm",100.0,"","","","5","支","支","","中试车间1","BOM-2026-08","","","","",null,"","","2026-08-19T11:00:00"]]
                         """, MediaType.APPLICATION_JSON));
 
         List<ErpKingdeeProductionOrder> orders = client.fetchProductionOrdersByBillDateRange(
@@ -205,7 +208,7 @@ class ErpKingdeeProductionOrderClientImplTest {
                 .andExpect(content().string(containsString("FBillNo+%3C%3E+%27%27")))
                 .andExpect(content().string(containsString("FMaterialId.FNumber+%3C%3E+%27%27")))
                 .andRespond(withSuccess("""
-                        [[310121,"123123123","C","2026-03-19T00:00:00","A001.01.053.001","ABS","TR558A-MNP-1",12.0,"","","","2","Pcs","Pcs","","","","DRAWING-001","REF-001","100","生产组织",false,"MNEMONIC-001","2","2026-06-12T08:30:00"]]
+                        [[310121,"123123123","C","2026-03-19T00:00:00","A001.01.053.001","ABS","TR558A-MNP-1",12.0,"","","","2","Pcs","Pcs","","","","DRAWING-001","REF-001","100","生产组织",false,"MNEMONIC-001","2","2026-03-18T09:30:00","2026-06-12T08:30:00"]]
                         """, MediaType.APPLICATION_JSON));
 
         List<ErpKingdeeProductionOrder> orders = client.fetchProductionOrdersModifiedBetween(properties,
@@ -240,7 +243,7 @@ class ErpKingdeeProductionOrderClientImplTest {
                 .andExpect(content().string(containsString("FPrdOrgId.FNumber")))
                 .andExpect(content().string(containsString("FDocumentStatus+%3C%3E+%27Z%27")))
                 .andRespond(withSuccess("""
-                        [[310119,"WO-001","A","2026-06-12T08:00:00","MAT-001","ABS","TR558A",12,"2026-06-12T08:00:00","2026-06-12T08:00:00","SO-001","1","kg","千克","BATCH-WO-001","","","","","100","生产组织",true,"WO-MEMO","1"]]
+                        [[310119,"WO-001","A","2026-06-12T08:00:00","MAT-001","ABS","TR558A",12,"2026-06-12T08:00:00","2026-06-12T08:00:00","SO-001","1","kg","千克","BATCH-WO-001","","","","","100","生产组织",true,"WO-MEMO","1","2026-06-11T13:00:00"]]
                         """, MediaType.APPLICATION_JSON));
 
         ErpKingdeeProductionOrder order = client.getProductionOrderByBillNo(properties, "WO-001");
@@ -275,7 +278,7 @@ class ErpKingdeeProductionOrderClientImplTest {
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString("FDocumentStatus+%3C%3E+%27Z%27"))))
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString("FStatus+%3C%3E+%275%27"))))
                 .andRespond(withSuccess("""
-                        [[310122,"WO-VOID","Z","2026-06-12T08:00:00","MAT-001","ABS","TR558A",12,"2026-06-12T08:00:00","2026-06-12T08:00:00","SO-001","1","kg","千克","BATCH-VOID","","","","","","",null,"",""]]
+                        [[310122,"WO-VOID","Z","2026-06-12T08:00:00","MAT-001","ABS","TR558A",12,"2026-06-12T08:00:00","2026-06-12T08:00:00","SO-001","1","kg","千克","BATCH-VOID","","","","","","",null,"","","2026-06-11T13:00:00"]]
                         """, MediaType.APPLICATION_JSON));
 
         List<ErpKingdeeProductionOrder> orders =
@@ -305,7 +308,7 @@ class ErpKingdeeProductionOrderClientImplTest {
 
         RuntimeException error = assertThrows(RuntimeException.class,
                 () -> client.getProductionOrderByBillNo(properties, "WO-MIN"));
-        assertThat(error.getMessage()).contains("expected=24", "actual=12");
+        assertThat(error.getMessage()).contains("expected=25", "actual=12");
         server.verify();
     }
 
@@ -317,7 +320,7 @@ class ErpKingdeeProductionOrderClientImplTest {
         expectLogin(server);
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
                 .andRespond(withSuccess("""
-                        [[310119,"WO-INVALID","C","2026-06-12T00:00:00","MAT-001","物料","规格",12,"","","","4","kg","千克","","","","","","100","生产组织","yes","助记码","1"]]
+                        [[310119,"WO-INVALID","C","2026-06-12T00:00:00","MAT-001","物料","规格",12,"","","","4","kg","千克","","","","","","100","生产组织","yes","助记码","1","2026-06-11T13:00:00"]]
                         """, MediaType.APPLICATION_JSON));
 
         RuntimeException error = assertThrows(RuntimeException.class,
@@ -335,7 +338,7 @@ class ErpKingdeeProductionOrderClientImplTest {
         expectLogin(server);
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
                 .andRespond(withSuccess("""
-                        [[310119,"WO-INVALID","C","2026-06-12T00:00:00","MAT-001","物料","规格",12,"","","","4","kg","千克","","","","","","100","生产组织",true,"助记码","1",null]]
+                        [[310119,"WO-INVALID","C","2026-06-12T00:00:00","MAT-001","物料","规格",12,"","","","4","kg","千克","","","","","","100","生产组织",true,"助记码","1","2026-06-11T13:00:00",null]]
                         """, MediaType.APPLICATION_JSON));
 
         RuntimeException error = assertThrows(RuntimeException.class,
@@ -793,7 +796,7 @@ class ErpKingdeeProductionOrderClientImplTest {
                 .andRespond(withSuccess(header, MediaType.APPLICATION_JSON));
         server.expect(requestTo(url)).andExpect(content().string(containsString("FTreeEntity_FEntryID")))
                 .andRespond(withSuccess("""
-                       [[310121,"123123123","C","2026-03-19T00:00:00","A001.01.053.001","ABS","TR558A-MNP-1",12.0,"","","","2","Pcs","Pcs","","","","DRAWING-001","REF-001","100","生产组织",false,"MNEMONIC-001","2","2026-06-12T08:30:00",101]]
+                       [[310121,"123123123","C","2026-03-19T00:00:00","A001.01.053.001","ABS","TR558A-MNP-1",12.0,"","","","2","Pcs","Pcs","","","","DRAWING-001","REF-001","100","生产组织",false,"MNEMONIC-001","2","2026-03-18T09:30:00","2026-06-12T08:30:00",101]]
                        """, MediaType.APPLICATION_JSON));
         server.expect(requestTo(url)).andRespond(withSuccess(header, MediaType.APPLICATION_JSON));
         server.expect(requestTo(url)).andExpect(content().string(containsString("FID+%3E+310121")))

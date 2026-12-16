@@ -20,7 +20,7 @@ class MesOutputMaterialProgressCalculatorTest {
     void partialAllocationCapsWholeEventMaterialDetails() {
         BigDecimal progress = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
                 activeOrder(10L, 30L),
-                snapshot(10L, 30L, "{\"outputMaterialIds\":[501]}"),
+                snapshot(10L, 30L, "{\"outputMaterialIds\":[501],\"outputMaterialQuantityFactors\":{\"501\":1}}"),
                 List.of(productionSubmit(401L, 30L,
                         "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":100}]}")),
                 List.of(allocation(201L, 10L, 30L, 401L, "40")));
@@ -32,7 +32,7 @@ class MesOutputMaterialProgressCalculatorTest {
     void currentOrderProgressIgnoresOtherOrderAllocationQuantityForSameEvent() {
         BigDecimal progress = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
                 activeOrder(10L, 30L),
-                snapshot(10L, 30L, "{\"outputMaterialIds\":[501]}"),
+                snapshot(10L, 30L, "{\"outputMaterialIds\":[501],\"outputMaterialQuantityFactors\":{\"501\":1}}"),
                 List.of(productionSubmit(401L, 30L,
                         "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":100}]}")),
                 List.of(
@@ -46,7 +46,7 @@ class MesOutputMaterialProgressCalculatorTest {
     void crossWorkOrderAllocationUsesSourceEventAndTargetAllocation() {
         BigDecimal progress = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
                 activeOrder(11L, 31L),
-                snapshot(11L, 31L, "{\"outputMaterialIds\":[501]}"),
+                snapshot(11L, 31L, "{\"outputMaterialIds\":[501],\"outputMaterialQuantityFactors\":{\"501\":1}}"),
                 List.of(productionSubmit(401L, 30L,
                         "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":100}]}")),
                 List.of(allocation(202L, 11L, 31L, 401L, "60")));
@@ -55,10 +55,10 @@ class MesOutputMaterialProgressCalculatorTest {
     }
 
     @Test
-    void multiOutputMaterialsAreCappedByAllocationQuantityBeforeMinimumProgress() {
+    void productionProgressUsesEachMaterialQuantityAndMaximumAcrossOutputs() {
         BigDecimal progress = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
                 activeOrder(10L, 30L),
-                snapshot(10L, 30L, "{\"outputMaterialIds\":[501,502]}"),
+                snapshot(10L, 30L, "{\"outputMaterialIds\":[501,502],\"outputMaterialQuantityFactors\":{\"501\":1,\"502\":1}}"),
                 List.of(productionSubmit(401L, 30L,
                         "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":100},"
                                 + "{\"materialId\":502,\"outputQuantity\":80}]}")),
@@ -68,39 +68,39 @@ class MesOutputMaterialProgressCalculatorTest {
     }
 
     @Test
-    void multiOutputSplitAllocationsUseEachMaterialAllocationBeforeMinimumProgress() {
+    void multiOutputSplitAllocationsUseEachMaterialAllocationBeforeMaximumProgress() {
         BigDecimal progress = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
                 activeOrder(10L, 30L),
-                snapshot(10L, 30L, "{\"outputMaterialIds\":[501,502]}"),
+                snapshot(10L, 30L, "{\"outputMaterialIds\":[501,502],\"outputMaterialQuantityFactors\":{\"501\":1,\"502\":1}}"),
                 List.of(
-                        productionSubmit(401L, 30L,
-                                "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":100}]}"),
-                        productionSubmit(402L, 30L,
-                                "{\"materialDetails\":[{\"materialId\":502,\"outputQuantity\":100}]}")),
+                        productionSubmit(401L, 30L, "100",
+                                "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":100},{\"materialId\":502,\"outputQuantity\":0}]}"),
+                        productionSubmit(402L, 30L, "100",
+                                "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":0},{\"materialId\":502,\"outputQuantity\":100}]}")),
                 List.of(
                         allocation(201L, 10L, 30L, 401L, "80"),
                         allocation(202L, 10L, 30L, 402L, "40")));
 
-        assertEquals(BigDecimal.valueOf(40).setScale(6), progress);
+        assertEquals(BigDecimal.valueOf(80).setScale(6), progress);
     }
 
     @Test
     void splitAndCombinedOutputSubmissionsReturnSameConservativeProgress() {
         BigDecimal splitProgress = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
                 activeOrder(10L, 30L),
-                snapshot(10L, 30L, "{\"outputMaterialIds\":[501,502]}"),
+                snapshot(10L, 30L, "{\"outputMaterialIds\":[501,502],\"outputMaterialQuantityFactors\":{\"501\":1,\"502\":1}}"),
                 List.of(
-                        productionSubmit(401L, 30L,
-                                "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":50}]}"),
-                        productionSubmit(402L, 30L,
-                                "{\"materialDetails\":[{\"materialId\":502,\"outputQuantity\":50}]}")),
+                        productionSubmit(401L, 30L, "50",
+                                "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":50},{\"materialId\":502,\"outputQuantity\":0}]}"),
+                        productionSubmit(402L, 30L, "50",
+                                "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":0},{\"materialId\":502,\"outputQuantity\":50}]}")),
                 List.of(
                         allocation(201L, 10L, 30L, 401L, "50"),
                         allocation(202L, 10L, 30L, 402L, "50")));
         BigDecimal combinedProgress = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
                 activeOrder(10L, 30L),
-                snapshot(10L, 30L, "{\"outputMaterialIds\":[501,502]}"),
-                List.of(productionSubmit(403L, 30L,
+                snapshot(10L, 30L, "{\"outputMaterialIds\":[501,502],\"outputMaterialQuantityFactors\":{\"501\":1,\"502\":1}}"),
+                List.of(productionSubmit(403L, 30L, "50",
                         "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":50},"
                                 + "{\"materialId\":502,\"outputQuantity\":50}]}")),
                 List.of(allocation(203L, 10L, 30L, 403L, "50")));
@@ -134,6 +134,28 @@ class MesOutputMaterialProgressCalculatorTest {
                 ex.getMessage());
     }
 
+    @Test
+    void productionProgressUsesMaximumOutputQuantityDividedByItsFactor() {
+        var order = activeOrder(10L, 30L);
+        var snapshot = snapshotWithoutFixtureFactors(10L, 30L,
+                "{\"outputMaterialIds\":[501,502,503],"
+                        + "\"outputMaterialQuantityFactors\":{\"501\":2,\"502\":1,\"503\":3}}");
+        var events = List.of(productionSubmit(401L, 30L, "500",
+                "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":1000},"
+                        + "{\"materialId\":502,\"outputQuantity\":400},"
+                        + "{\"materialId\":503,\"outputQuantity\":1200}]}"));
+        var allocations = List.of(allocation(201L, 10L, 30L, 401L, "500"));
+        BigDecimal progress = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
+                order, snapshot, events, allocations);
+
+        assertEquals(BigDecimal.valueOf(500).setScale(6), progress);
+        var materialTotals = MesOutputMaterialProgressCalculator.cumulativeOutputQuantities(
+                order, snapshot, events, allocations);
+        assertEquals(0, materialTotals.get(501L).compareTo(new BigDecimal("1000")));
+        assertEquals(0, materialTotals.get(502L).compareTo(new BigDecimal("400")));
+        assertEquals(0, materialTotals.get(503L).compareTo(new BigDecimal("1200")));
+    }
+
     private MesProcessPoolActiveOrderDO activeOrder(Long activeOrderId, Long workOrderId) {
         return MesProcessPoolActiveOrderDO.builder()
                 .id(activeOrderId)
@@ -144,6 +166,12 @@ class MesOutputMaterialProgressCalculatorTest {
 
     private MesProcessPoolActiveOrderProcessSnapshotDO snapshot(Long activeOrderId, Long workOrderId,
                                                                 String productionConfigSnapshotJson) {
+        return snapshotWithoutFixtureFactors(activeOrderId, workOrderId, productionConfigSnapshotJson);
+    }
+
+    private MesProcessPoolActiveOrderProcessSnapshotDO snapshotWithoutFixtureFactors(Long activeOrderId,
+                                                                                     Long workOrderId,
+                                                                                     String productionConfigSnapshotJson) {
         return MesProcessPoolActiveOrderProcessSnapshotDO.builder()
                 .activeOrderId(activeOrderId)
                 .workOrderId(workOrderId)
@@ -156,6 +184,13 @@ class MesOutputMaterialProgressCalculatorTest {
     }
 
     private MesProProcessPoolEventDO productionSubmit(Long eventId, Long workOrderId, String rawPayload) {
+        return productionSubmit(eventId, workOrderId, "100", rawPayload);
+    }
+
+    private MesProProcessPoolEventDO productionSubmit(Long eventId, Long workOrderId,
+                                                      String productionQuantity, String rawPayload) {
+        com.alibaba.fastjson.JSONObject payload = com.alibaba.fastjson.JSON.parseObject(rawPayload);
+        payload.put("outputQuantity", new BigDecimal(productionQuantity));
         return MesProProcessPoolEventDO.builder()
                 .id(eventId)
                 .eventType(MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT)
@@ -163,11 +198,8 @@ class MesOutputMaterialProgressCalculatorTest {
                 .routeId(40L)
                 .routeProcessId(101L)
                 .processId(1L)
-                .reportOutputQuantity(com.alibaba.fastjson.JSON.parseObject(rawPayload).containsKey("materialDetails")
-                        ? com.alibaba.fastjson.JSON.parseObject(rawPayload).getJSONArray("materialDetails").stream()
-                        .map(detail -> ((com.alibaba.fastjson.JSONObject) detail).getBigDecimal("outputQuantity"))
-                        .min(BigDecimal::compareTo).orElseThrow() : new BigDecimal("100"))
-                .rawPayload(rawPayload)
+                .reportOutputQuantity(new BigDecimal(productionQuantity))
+                .rawPayload(payload.toJSONString())
                 .build();
     }
 

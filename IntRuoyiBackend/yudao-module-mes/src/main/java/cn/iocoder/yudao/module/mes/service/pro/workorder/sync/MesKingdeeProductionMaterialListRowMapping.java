@@ -13,7 +13,8 @@ final class MesKingdeeProductionMaterialListRowMapping {
     static boolean shouldBackfillErpColumns(MesKingdeeProductionMaterialListDO existing,
                                              ErpKingdeeProductionMaterialList row) {
         return (StrUtil.isBlank(existing.getDrawingNumber()) && StrUtil.isNotBlank(row.getDrawingNumber()))
-                || (existing.getDemandTime() == null && row.getDemandTime() != null);
+                || (existing.getDemandTime() == null && row.getDemandTime() != null)
+                || (existing.getSourceCreateTime() == null && row.getSourceCreateTime() != null);
     }
 
     static MesKingdeeProductionMaterialListDO map(ErpKingdeeProductionMaterialList row,
@@ -39,6 +40,7 @@ final class MesKingdeeProductionMaterialListRowMapping {
                 .issueMethod(row.getIssueMethod())
                 .demandTime(row.getDemandTime())
                 .sourceModifyTime(row.getSourceModifyTime())
+                .sourceCreateTime(row.getSourceCreateTime())
                 .lastSyncTime(LocalDateTime.now())
                 .rawPayload(row.getRawPayload())
                 .build();

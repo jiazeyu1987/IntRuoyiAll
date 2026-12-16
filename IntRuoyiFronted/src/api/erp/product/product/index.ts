@@ -16,6 +16,7 @@ export interface ProductVO {
   purchasePrice: number
   salePrice: number
   minPrice: number
+  sourceCreateTime?: string
 }
 
 export interface KingdeeProductSyncRespVO {

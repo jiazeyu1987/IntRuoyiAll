@@ -706,14 +706,16 @@ public class MesKingdeeProductionOrderSyncServiceImpl implements MesKingdeeProdu
                     .setSourceFid(productionOrder.getFid())
                     .setSourceBillNo(productionOrder.getBillNo())
                     .setSourceMaterialNumber(productionOrder.getMaterialNumber())
-                    .setWorkOrderId(workOrderId));
+                    .setWorkOrderId(workOrderId)
+                    .setSourceCreateTime(productionOrder.getSourceCreateTime()));
             return;
         }
         syncRecordMapper.updateById(new MesKingdeeProductionOrderSyncRecordDO()
                 .setId(syncRecord.getId())
                 .setSourceBillNo(productionOrder.getBillNo())
                 .setSourceMaterialNumber(productionOrder.getMaterialNumber())
-                .setWorkOrderId(workOrderId));
+                .setWorkOrderId(workOrderId)
+                .setSourceCreateTime(productionOrder.getSourceCreateTime()));
     }
 
     private void syncInactiveWorkOrders(ErpKingdeeProperties kingdeeProperties,

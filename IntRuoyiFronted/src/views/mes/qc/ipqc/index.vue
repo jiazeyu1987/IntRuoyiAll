@@ -35,10 +35,10 @@
           />
         </el-select>
       </el-form-item>
-      <el-form-item label="生产工单" prop="workOrderId">
+      <el-form-item label="生产订单" prop="workOrderId">
         <ProWorkOrderSelect
           v-model="queryParams.workOrderId"
-          placeholder="请选择生产工单"
+          placeholder="请选择生产订单"
           clearable
           class="!w-240px"
         />
@@ -107,7 +107,7 @@
           <dict-tag :type="DICT_TYPE.MES_IPQC_TYPE" :value="scope.row.type" />
         </template>
       </el-table-column>
-      <el-table-column label="生产工单编号" align="center" prop="workOrderCode" width="140" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
+      <el-table-column label="生产订单编号" align="center" prop="workOrderCode" width="140" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
       <el-table-column label="产品物料编码" align="center" prop="itemCode" width="130"><template #default="{ row }"><MaterialCodeLink :code="row.itemCode" /></template></el-table-column>
       <el-table-column label="产品物料名称" align="center" prop="itemName" min-width="150" />
       <el-table-column label="规格型号" align="center" prop="itemSpecification" width="130" />

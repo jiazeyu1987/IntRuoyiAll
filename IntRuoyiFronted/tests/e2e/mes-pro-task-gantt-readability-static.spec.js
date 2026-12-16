@@ -133,7 +133,7 @@ assert.match(component, /READABLE_SHIFT_COLUMN_WIDTH/, 'edit shift scale must ke
 assert.match(component, /show_unscheduled/, 'gantt must explicitly show unscheduled rows without fake dates')
 assert.match(component, /gantt-short-task/, 'short tasks must receive a compact class')
 assert.match(component, /gantt_task_link/, 'dependency links must be visually de-emphasized')
-assert.match(component, /label:\s*'生产工单编码 \/ 工序'/, 'left grid must only expose work order code and process')
+assert.match(component, /label:\s*'生产订单编码 \/ 工序'/, 'left grid must only expose work order code and process')
 assert.match(component, /gantt\.config\.grid_width\s*=\s*420/, 'single identity column should keep the left grid readable')
 assert.match(component, /getGanttWorkOrderProcessLabel/, 'component must use the centralized work order/process label')
 assert.doesNotMatch(component, /name:\s*'workstation'/, 'left grid must not show workstation column')

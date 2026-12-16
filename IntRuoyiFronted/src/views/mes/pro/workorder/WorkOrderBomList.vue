@@ -1,4 +1,4 @@
-<!-- MES 生产工单 BOM 列表子组件 -->
+<!-- MES 生产订单 BOM 列表子组件 -->
 <template>
   <div class="overflow-hidden">
     <!-- 操作按钮 -->

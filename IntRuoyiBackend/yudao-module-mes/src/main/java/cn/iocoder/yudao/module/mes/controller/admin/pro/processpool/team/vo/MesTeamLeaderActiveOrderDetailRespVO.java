@@ -33,7 +33,7 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
     private String productCode;
     private String productName;
     private String productSpecification;
-    private LocalDateTime workOrderCreateTime;
+    private LocalDateTime erpCreateTime;
     private String routeName;
     private List<InputMaterialDetail> inputMaterialUsages;
     private List<ProcessDetail> processes;
@@ -293,6 +293,7 @@ public class MesTeamLeaderActiveOrderDetailRespVO {
         private Long actorUserId;
         private String actorName;
         private Long signatureId;
+        private LocalDateTime signedAt;
         private String nonconformanceReason;
         private String reviewMaterialUrl;
         private Long reviewMaterialFileId;

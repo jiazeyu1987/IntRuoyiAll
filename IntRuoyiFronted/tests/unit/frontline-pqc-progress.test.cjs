@@ -11,10 +11,12 @@ const code = ts.transpileModule(
 ).outputText
 new Function('module', 'exports', code)(loaded, loaded.exports)
 const { getPqcProcessProgress, getPqcProcessFillStatus } = loaded.exports
+const today = '2026-12-14'
 const task = (inspectionRuleKey, taskStatus, roundNo = 1) => ({
   inspectionRuleKey,
   taskStatus,
-  roundNo
+  roundNo,
+  businessDate: today
 })
 const process = (...pqcTaskOptions) => ({
   pqcTaskOptions,
@@ -86,7 +88,7 @@ test('picker starts empty; manual input or a partial submission is yellow; both 
   const patrol = { ...task('PATROL', 'PENDING'), inspectionGroupNo: 1, pqcTaskId: 12 }
   const row = process(first, patrol)
   const touched = new Set()
-  const status = () => getPqcProcessFillStatus(row, 1, touched)
+  const status = () => getPqcProcessFillStatus(row, today, touched)
   assert.equal(status(), 'empty')
   touched.add(11)
   assert.equal(status(), 'partial')
@@ -100,33 +102,32 @@ test('picker starts empty; manual input or a partial submission is yellow; both 
   assert.equal(status(), 'complete')
 })
 
-test('picker isolates groups and includes all active patrol rounds, ignoring cancelled ones', () => {
+test('daily status includes only selected-date work and every active patrol round', () => {
   const row = process(
-    { ...task('FIRST', 'SUBMITTED'), inspectionGroupNo: 1, pqcTaskId: 11 },
-    { ...task('PATROL', 'SUBMITTED'), inspectionGroupNo: 1, pqcTaskId: 12 },
-    { ...task('FIRST', 'PENDING'), inspectionGroupNo: 2, pqcTaskId: 21 },
-    { ...task('PATROL', 'PENDING'), inspectionGroupNo: 2, pqcTaskId: 22 }
+    { ...task('FIRST', 'SUBMITTED'), pqcTaskId: 11 },
+    { ...task('PATROL', 'SUBMITTED'), pqcTaskId: 12 },
+    { ...task('FIRST', 'PENDING'), businessDate: '2026-12-13', pqcTaskId: 21 },
+    { ...task('PATROL', 'PENDING'), businessDate: '2026-12-13', pqcTaskId: 22 }
   )
   const touched = new Set([11])
-  assert.equal(getPqcProcessFillStatus(row, 1, touched), 'complete')
-  assert.equal(getPqcProcessFillStatus(row, 2, touched), 'empty')
-  assert.equal(getPqcProcessFillStatus(row, undefined, touched), 'empty')
-  const nextRound = { ...task('PATROL', 'PENDING', 2), inspectionGroupNo: 1, pqcTaskId: 13 }
+  assert.equal(getPqcProcessFillStatus(row, today, touched), 'complete')
+  assert.equal(getPqcProcessFillStatus(row, '2026-12-13', touched), 'empty')
+  const nextRound = { ...task('PATROL', 'PENDING', 2), pqcTaskId: 13 }
   row.pqcTaskOptions.push(nextRound)
-  assert.equal(getPqcProcessFillStatus(row, 1, touched), 'partial')
+  assert.equal(getPqcProcessFillStatus(row, today, touched), 'partial')
   nextRound.taskStatus = 'CANCELLED'
-  assert.equal(getPqcProcessFillStatus(row, 1, touched), 'complete')
+  assert.equal(getPqcProcessFillStatus(row, today, touched), 'complete')
 })
 
 test('required uncreated patrol prevents green and returned records retain partial progress', () => {
   const first = { ...task('FIRST', 'CONFIRMED'), inspectionGroupNo: 1, pqcTaskId: 11 }
   const row = process(first)
-  assert.equal(getPqcProcessFillStatus(row, 1, new Set()), 'partial')
+  assert.equal(getPqcProcessFillStatus(row, today, new Set()), 'partial')
   first.taskStatus = 'PENDING'
   first.returnedSubmission = { pqc: { items: [] } }
-  assert.equal(getPqcProcessFillStatus(row, 1, new Set()), 'partial')
+  assert.equal(getPqcProcessFillStatus(row, today, new Set()), 'partial')
   delete first.returnedSubmission
-  assert.equal(getPqcProcessFillStatus(row, 1, new Set()), 'empty')
-  row.pqcTaskOptions.push({ ...task('PATROL', 'CANCELLED'), inspectionGroupNo: 1, pqcTaskId: 12 })
-  assert.equal(getPqcProcessFillStatus(row, 1, new Set([12])), 'empty')
+  assert.equal(getPqcProcessFillStatus(row, today, new Set()), 'empty')
+  row.pqcTaskOptions.push({ ...task('PATROL', 'CANCELLED'), pqcTaskId: 12 })
+  assert.equal(getPqcProcessFillStatus(row, today, new Set([12])), 'empty')
 })

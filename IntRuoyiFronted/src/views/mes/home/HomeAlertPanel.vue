@@ -62,7 +62,7 @@ const alertItems = computed(() => [
   },
   {
     label: '待排产工单',
-    desc: '草稿状态的生产工单',
+    desc: '草稿状态的生产订单',
     icon: 'ep:document-checked',
     routeName: 'MesProWorkOrder',
     count: props.summary.workOrderPrepareCount,

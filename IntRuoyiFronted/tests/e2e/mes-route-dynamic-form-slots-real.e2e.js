@@ -340,7 +340,7 @@ async function discoverWorkOrderAndRouteByUi(page) {
     }
   }
   throw new Error(
-    `BLOCKER: 测试租户可选生产工单没有已启用且流转图有效的批记录路线。scannedWorkOrders=${maxAttempts}; skipped=${JSON.stringify(skippedRoutes.slice(0, 50))}`
+    `BLOCKER: 测试租户可选生产订单没有已启用且流转图有效的批记录路线。scannedWorkOrders=${maxAttempts}; skipped=${JSON.stringify(skippedRoutes.slice(0, 50))}`
   )
 }
 

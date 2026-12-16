@@ -137,28 +137,33 @@ assert.doesNotMatch(
 
 const methodDialog = blockBetween(
   panelSource,
-  'data-pqc-method-dialog',
-  '<main class="frontline-operator-main is-pqc"'
+  'data-pqc-facts-dialog',
+  '<main class="frontline-operator-main is-pqc'
 )
 assert.match(
   methodDialog,
-  /id="pqc-method-dialog-title">\{\{\s*activePqcMethodItem\.samplingPlanText\s*\}\}<\/h3>/,
-  'The red-box title area must display the exact QA sampling plan.'
+  /id="pqc-facts-dialog-title">\{\{\s*activePqcFactsItem\.label\s*\}\}<\/h3>/,
+  'The method and standard dialog must identify the selected QA inspection item.'
 )
 assert.match(
   methodDialog,
-  /data-pqc-method-detail-text[\s\S]*formatPqcMethodSummary\(activePqcMethodItem\)/,
-  'The method detail must continue to display the exact QA inspection method.'
+  /data-pqc-sampling-plan-text[\s\S]*activePqcFactsItem\.samplingPlanText/,
+  'The dialog must display the exact QA sampling plan.'
 )
 assert.match(
   methodDialog,
-  /data-pqc-method-equipment-text[\s\S]*<span>检验器具及设备<\/span>[\s\S]*activePqcMethodItem\.inspectionTool/,
-  'The yellow-box area must display the exact QA inspection-tool text.'
+  /data-pqc-method-detail-text[\s\S]*formatPqcMethodSummary\(activePqcFactsItem\)/,
+  'The dialog must display the exact QA inspection method.'
+)
+assert.match(
+  methodDialog,
+  /data-pqc-method-equipment-text[\s\S]*<span>检验器具及设备<\/span>[\s\S]*activePqcFactsItem\.inspectionTool/,
+  'The dialog must display the exact QA inspection-tool text.'
 )
 assert.doesNotMatch(
   methodDialog,
   /data-pqc-method-meta-grid|<dt>检验项目<\/dt>|<dt>结果类型<\/dt>|<dt>单位<\/dt>|<dt>来源<\/dt>/,
-  'The old four-card metadata grid must be removed from the method dialog.'
+  'The dialog must keep the QA method and standard fields in the compact detail view.'
 )
 
 console.log('PASS: frontline PQC method dialog reads sampling plan and equipment text from QA items')

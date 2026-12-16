@@ -61,9 +61,8 @@ for (const key of [
   'shiftCapacity',
   'formSlots',
   'batchRecordFormNames',
-  'lossReportFormNames',
-  'processInspectionFormNames',
-  'parameterRecordFormNames',
+  'inputMaterialIds',
+  'outputMaterialIds',
   'resourceStatus',
   'predecessor',
   'successors',
@@ -111,11 +110,18 @@ assertIncludes(flowGraph, 'handleSelectProcessDetailField', '红框必须支持�
 assertIncludes(flowGraph, 'saveUserTableColumnConfig', '红框必须保存用户关注列')
 assertIncludes(flowGraph, 'getUserTableColumnConfig', '红框必须加载用户关注列')
 assertIncludes(flowGraph, 'buildProcessDetailFieldConfigColumns', '红框必须把关注列保存为用户列配置')
-assertIncludes(flowGraph, 'routeProcessSettingsDefaultColumns.map', '红框可选字段必须来自工序设置列定义')
+assert.ok(
+  /\.\.\.routeProcessSettingsDefaultColumns[\s\S]*\.map\(\(column\) => column\.key as RouteProcessSettingColumnKey\)/.test(flowGraph),
+  '红框可选字段必须从工序设置列定义派生'
+)
 assertIncludes(flowGraph, 'isRouteProcessSettingsDetailColumnKey', '红框字段必须过滤工序设置允许渲染列')
 assertIncludes(flowGraph, 'ROUTE_PROCESS_SETTINGS_COLUMN_CONFIG_CHANGED_EVENT', '流转图必须监听工序设置列配置变化')
 assertIncludes(flowGraph, 'loadRouteProcessSettingColumnConfig', '流转图必须能刷新共享列配置')
-assertIncludes(flowGraph, 'ProRouteProcessApi.getRouteProcessListByRoute(props.routeId)', '流转图必须加载工序设置行数据供红框渲染')
+assertIncludes(
+  flowGraph,
+  'ProRouteProcessApi.getRouteProcessListByRoute(props.routeId, readRouteVersionId)',
+  '流转图必须按当前读取版本加载工序设置行数据供红框渲染'
+)
 assertIncludes(flowGraph, ':data-flow-detail-field="field.key"', '红框字段行必须保留稳定选择器')
 assertIncludes(flowGraph, 'data-flow-action="select-process-detail-field"', '红框已添加字段必须作为按钮选择右侧明细')
 assertIncludes(flowGraph, 'data-flow-panel="selected-field-detail"', '红框右侧必须提供字段明细面板')

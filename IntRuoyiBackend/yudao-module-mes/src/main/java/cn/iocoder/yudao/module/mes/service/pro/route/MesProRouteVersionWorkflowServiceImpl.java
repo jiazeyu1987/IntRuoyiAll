@@ -110,6 +110,10 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
         MesProRouteVersionDO openCandidate = routeVersionMapper.selectOpenCandidateByRouteId(reqVO.getRouteId());
         if (openCandidate != null) {
             if (MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(openCandidate.getLifecycleStatus())) {
+                if (reqVO.getBatchOutputMaterialQuantityFactor() != null) {
+                    throw exception(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_CANDIDATE_STATE_BLOCKED,
+                            reqVO.getRouteId(), openCandidate.getId(), openCandidate.getLifecycleStatus());
+                }
                 if (!Objects.equals(openCandidate.getSourceRouteVersionId(), active.getId())) {
                     throw exception(PRO_ROUTE_VERSION_CONFLICT,
                             reqVO.getRouteId(), openCandidate.getSourceRouteVersionId(), active.getId());
@@ -123,7 +127,10 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
             throw exception(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_CANDIDATE_STATE_BLOCKED,
                     reqVO.getRouteId(), openCandidate.getId(), openCandidate.getLifecycleStatus());
         }
-        String routeSnapshotJson = routeService.buildCurrentRouteSnapshotJson(reqVO.getRouteId(), active.getId());
+        String routeSnapshotJson = reqVO.getBatchOutputMaterialQuantityFactor() == null
+                ? routeService.buildCurrentRouteSnapshotJson(reqVO.getRouteId(), active.getId())
+                : routeService.buildCurrentRouteSnapshotJson(reqVO.getRouteId(), active.getId(),
+                        reqVO.getBatchOutputMaterialQuantityFactor());
         if (Boolean.TRUE.equals(reqVO.getMigrateLegacyProductionConfig())) {
             routeSnapshotJson = migrateLegacyProductionConfigs(
                     active, routeSnapshotJson, reqVO.getMissingOveragePercent());

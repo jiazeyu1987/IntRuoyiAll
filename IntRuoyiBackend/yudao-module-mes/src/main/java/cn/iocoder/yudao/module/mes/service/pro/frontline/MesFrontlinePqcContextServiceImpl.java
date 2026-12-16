@@ -284,8 +284,19 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             try {
                 MesPqcQaSources.requireVersionIds(activeOrder);
                 var tasks = pqcTaskMapper.selectListByActiveOrderId(activeOrder.getId());
+                applyCurrentStandardSamplingFallback(activeOrder, workOrder, tasks);
                 for (MesPqcInspectionTaskDO task : tasks) {
-                    MesPqcInspectionItemPlan.requireSampling(task);
+                    try {
+                        if ("PATROL".equals(task.getInspectionType())) {
+                            samplingRecalculation.calculate(task, defaultInspectionTotal(workOrder.getQuantity()));
+                        } else {
+                            MesPqcInspectionItemPlan.requireSampling(task);
+                        }
+                    } catch (IllegalArgumentException | IllegalStateException ex) {
+                        var blocked = exception(PRO_PQC_SAMPLING_EVIDENCE_REQUIRED, activeOrder.getId(), task.getId());
+                        blocked.initCause(ex);
+                        throw blocked;
+                    }
                 }
                 var effectiveTasks = tasks.stream()
                         .filter(task -> !PQC_TASK_STATUS_CANCELLED.equals(task.getTaskStatus())).toList();
@@ -319,112 +330,251 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    @MesWorkflowOperation("PQC_CREATE_INSPECTION_GROUP")
-    public Integer createInspectionGroup(Long loginUserId, Long activeOrderId) {
+    @MesWorkflowOperation("PQC_CREATE_DAILY_PROCESS_INSPECTIONS")
+    public int createDailyInspectionTasks(Long loginUserId, Long activeOrderId, LocalDate businessDate,
+                                          List<Long> qaProcessIds) {
         MesWorkflowDiagnostics.transaction();
         MesWorkflowDiagnostics.reference("loginUserId", loginUserId);
         MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
-
         requirePqcEmployee(loginUserId, loginUserId);
-        var order = lockEditableInspectionOrder(loginUserId, activeOrderId, "新增检验组");
-        var existing = pqcTaskMapper.selectListByActiveOrderIdForUpdate(activeOrderId);
-        int groupNo = Math.addExact(pqcTaskMapper.selectLastInspectionGroupNo(activeOrderId), 1);
-        long total = defaultInspectionTotal(requireWorkOrder(order.getWorkOrderId()).getQuantity());
-        int count = 0;
-        for (var process : buildProcesses(order, existing)) {
-            for (var rule : process.getInspectionTypeRules()) {
-                if (!Boolean.TRUE.equals(rule.getRequired())) continue;
-                String type = rule.getKey();
-                if (!List.of("FIRST", "PATROL", "FINAL").contains(type))
-                    throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "检验类型规则无效");
-                Map<String, Integer> plan = new LinkedHashMap<>();
-                Map<String, MesQcSamplingPlan.Evidence> sampling = new LinkedHashMap<>();
-                for (var item : process.getInspectionItems()) {
-                    if (!item.getApplicableInspectionTypes().contains(type)) continue;
-                    Integer quantity;
-                    if ("PATROL".equals(type)) {
-                        try {
-                            var evidence = MesQcSamplingPlan.calculate(BigDecimal.valueOf(total), item.getInspectionLevel());
-                            quantity = evidence.inspectionQuantity();
-                            sampling.put(item.getItemCode(), evidence);
-                        } catch (IllegalArgumentException ex) {
-                            throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID,
-                                    "巡检项目 " + item.getItemCode() + "：" + ex.getMessage());
-                        }
-                    } else {
-                        quantity = "FIRST".equals(type) ? item.getFirstInspectionQuantity() : item.getFinalInspectionQuantity();
-                    }
-                    if (quantity == null || quantity <= 0 || plan.putIfAbsent(item.getItemCode(), quantity) != null)
-                        throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "检验项目缺少有效的正式抽样数量或编码重复");
+        var order = lockEditableInspectionOrder(loginUserId, activeOrderId, "按日期选择生产工序");
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
+        if (businessDate == null || businessDate.isAfter(today)) {
+            throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "检验日期不能晚于今天");
+        }
+        if (qaProcessIds == null || qaProcessIds.isEmpty()
+                || qaProcessIds.stream().anyMatch(Objects::isNull)
+                || qaProcessIds.stream().distinct().count() != qaProcessIds.size()) {
+            throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "请选择有效且不重复的当天生产工序");
+        }
+
+        List<MesPqcInspectionTaskDO> existing = new ArrayList<>(
+                pqcTaskMapper.selectListByActiveOrderIdForUpdate(activeOrderId));
+        var processes = buildProcesses(order, existing);
+        Map<Long, List<MesFrontlinePqcProcessRespVO>> processesById = processes.stream()
+                .collect(Collectors.groupingBy(MesFrontlinePqcProcessRespVO::getQaProcessId));
+        int createdCount = 0;
+        int configuredTaskCount = 0;
+        for (Long qaProcessId : qaProcessIds) {
+            List<MesFrontlinePqcProcessRespVO> matches = processesById.getOrDefault(qaProcessId, List.of());
+            if (matches.size() != 1) {
+                throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID,
+                        matches.isEmpty() ? "所选生产工序不属于当前订单，请刷新后重选" : "当前订单存在重复 QA 工序编号，请联系管理员核对发布版本");
+            }
+            MesFrontlinePqcProcessRespVO process = matches.get(0);
+            Map<String, List<MesFrontlinePqcProcessRespVO.PqcInspectionItem>> applicableItemsByType =
+                    new LinkedHashMap<>();
+            for (String type : List.of("FIRST", "PATROL")) {
+                boolean hasRule = process.getInspectionTypeRules().stream()
+                        .anyMatch(rule -> type.equals(rule.getKey()));
+                if (!hasRule) continue;
+                List<MesFrontlinePqcProcessRespVO.PqcInspectionItem> applicableItems = process.getInspectionItems().stream()
+                        .filter(item -> item.getApplicableInspectionTypes().contains(type)).toList();
+                if (!applicableItems.isEmpty()) applicableItemsByType.put(type, applicableItems);
+            }
+            configuredTaskCount += applicableItemsByType.values().stream().mapToInt(List::size).sum();
+            for (Map.Entry<String, List<MesFrontlinePqcProcessRespVO.PqcInspectionItem>> configuredType
+                    : applicableItemsByType.entrySet()) {
+                String type = configuredType.getKey();
+                createdCount += splitPendingGroupedPqcTask(existing, process, type, businessDate, 1,
+                        configuredType.getValue(), loginUserId);
+                List<Integer> legacyRounds = existing.stream().filter(task ->
+                                Objects.equals(task.getRegulationVersionId(), process.getRegulationVersionId())
+                                        && Objects.equals(task.getQaProcessId(), process.getQaProcessId())
+                                        && StrUtil.isBlank(task.getQaItemCode())
+                                        && Objects.equals(type, task.getInspectionType())
+                                        && Objects.equals(type, task.getInspectionRuleKey())
+                                        && Objects.equals(businessDate, task.getBusinessDate())
+                                        && task.getRoundNo() != null && task.getRoundNo() > 1
+                                        && PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus()))
+                        .map(MesPqcInspectionTaskDO::getRoundNo).distinct().toList();
+                for (Integer legacyRound : legacyRounds) {
+                    createdCount += splitPendingGroupedPqcTask(existing, process, type, businessDate,
+                            legacyRound, configuredType.getValue(), loginUserId);
                 }
-                if (plan.isEmpty()) continue;
-                var version = versionMapper.selectById(process.getRegulationVersionId());
-                if (version == null) throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "QA发布版本不存在");
-                var task = MesPqcInspectionTaskDO.builder()
-                        .activeOrderId(activeOrderId).inspectionGroupNo(groupNo).workOrderId(order.getWorkOrderId())
-                        .routeId(order.getRouteId()).routeVersionId(order.getRouteVersionId())
-                        .dccProjectCodeId(process.getDccProjectCodeId()).qaRegulationId(process.getRegulationId())
-                        .regulationVersionId(process.getRegulationVersionId()).qaProcessId(process.getQaProcessId())
-                        .qaRegulationVersionNo(version.getVersionNo()).qaItemCode("")
-                        .inspectionRuleKey(type).inspectionType(type).shiftCode(type).roundNo(1)
-                        .businessDate(LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")))
-                        .plannedInspectionQuantity(plan.values().stream().mapToInt(Integer::intValue).max().orElseThrow())
-                        .inspectionItemPlanJson(MesPqcInspectionItemPlan.encode(plan))
-                        .inspectionSamplingPlanJson(sampling.isEmpty() ? null : JsonUtils.toJsonString(sampling))
-                        .actualInspectionQuantity(0).taskStatus(PQC_TASK_STATUS_PENDING)
-                        .simulated(order.getSimulated()).simulationStage(order.getSimulationStage())
-                        .simulationRunId(order.getSimulationRunId()).build();
-                if (pqcTaskMapper.insert(task) != 1) throw new IllegalStateException("检验组任务创建失败");
-                handoffService.pqcReady(task.getId(), loginUserId);
-                count++;
+                for (var item : configuredType.getValue()) {
+                    List<MesPqcInspectionTaskDO> matchingTasks = existing.stream().filter(task ->
+                            Objects.equals(task.getRegulationVersionId(), process.getRegulationVersionId())
+                                    && Objects.equals(task.getQaProcessId(), process.getQaProcessId())
+                                    && (Objects.equals(item.getItemCode(), task.getQaItemCode())
+                                            || (StrUtil.isBlank(task.getQaItemCode())
+                                            && !PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus())))
+                                    && type.equals(task.getInspectionRuleKey())
+                                    && Objects.equals(type, task.getInspectionType())
+                                    && Objects.equals(type, task.getShiftCode())
+                                    && Objects.equals(1, task.getRoundNo())
+                                    && Objects.equals(businessDate, task.getBusinessDate())).toList();
+                    if (matchingTasks.size() > 1) {
+                        throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH,
+                                process.getQaProcessName() + "当天存在重复的" + ("FIRST".equals(type) ? "首检" : "第一轮巡检")
+                                        + "检验项目" + item.getItemCode());
+                    }
+                    if (!matchingTasks.isEmpty()) continue;
+                    MesPqcInspectionTaskDO task = buildDailyProcessInspectionTask(order, process, type,
+                            List.of(item), businessDate);
+                    if (pqcTaskMapper.insert(task) != 1) throw new IllegalStateException("按检验项目创建任务失败");
+                    handoffService.pqcReady(task.getId(), loginUserId);
+                    existing.add(task);
+                    createdCount++;
+                }
+            }
+            for (String type : applicableItemsByType.keySet()) {
+                for (var item : applicableItemsByType.get(type)) {
+                    boolean covered = existing.stream().anyMatch(task ->
+                            Objects.equals(task.getRegulationVersionId(), process.getRegulationVersionId())
+                                    && Objects.equals(task.getQaProcessId(), process.getQaProcessId())
+                                    && (Objects.equals(item.getItemCode(), task.getQaItemCode())
+                                            || (StrUtil.isBlank(task.getQaItemCode())
+                                            && !PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus())))
+                                    && type.equals(task.getInspectionRuleKey())
+                                    && type.equals(task.getInspectionType())
+                                    && type.equals(task.getShiftCode())
+                                    && Objects.equals(1, task.getRoundNo())
+                                    && Objects.equals(businessDate, task.getBusinessDate()));
+                    if (!covered) {
+                        throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID,
+                                process.getQaProcessName() + "当天缺少" + ("FIRST".equals(type) ? "首检" : "第一轮巡检")
+                                        + "项目" + item.getItemCode() + "任务");
+                    }
+                }
             }
         }
-        if (count == 0) throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "当前订单没有适用的检验项目");
-        actionLog.record(loginUserId, activeOrderId, "PQC_GROUP_CREATE", Map.of("inspectionGroupNo", groupNo, "taskCount", count));
-        return groupNo;
+        if (configuredTaskCount == 0) {
+            throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "所选工序没有配置首检或巡检项目");
+        }
+        actionLog.record(loginUserId, activeOrderId, "PQC_DAILY_PROCESS_CREATE",
+                Map.of("businessDate", businessDate.toString(), "qaProcessIds", qaProcessIds, "taskCount", createdCount));
+        return createdCount;
     }
 
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    @MesWorkflowOperation("PQC_DELETE_INSPECTION_GROUP")
-    public void deleteInspectionGroup(Long loginUserId, Long activeOrderId, Integer inspectionGroupNo) {
-        MesWorkflowDiagnostics.transaction();
-        MesWorkflowDiagnostics.reference("loginUserId", loginUserId);
-        MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
+    private MesPqcInspectionTaskDO buildDailyProcessInspectionTask(MesProcessPoolActiveOrderDO order,
+            MesFrontlinePqcProcessRespVO process, String type,
+            List<MesFrontlinePqcProcessRespVO.PqcInspectionItem> applicableItems, LocalDate businessDate) {
+        var rule = process.getInspectionTypeRules().stream().filter(item -> type.equals(item.getKey()))
+                .findFirst().orElseThrow(() ->
+                exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID,
+                        process.getQaProcessName() + "未配置" + ("FIRST".equals(type) ? "首检" : "巡检") + "规则"));
+        long total = defaultInspectionTotal(requireWorkOrder(order.getWorkOrderId()).getQuantity());
+        Map<String, Integer> plan = new LinkedHashMap<>();
+        Map<String, MesQcSamplingPlan.Evidence> sampling = new LinkedHashMap<>();
+        for (var item : applicableItems) {
 
-        requirePqcEmployee(loginUserId, loginUserId);
-        lockEditableInspectionOrder(loginUserId, activeOrderId, "删除检验组");
-        if (inspectionGroupNo == null || inspectionGroupNo <= 0)
-            throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "检验组编号无效");
-        var tasks = pqcTaskMapper.selectListByActiveOrderIdForUpdate(activeOrderId).stream()
-                .filter(task -> inspectionGroupNo.equals(task.getInspectionGroupNo())).toList();
-        if (tasks.isEmpty()) throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "检验组不存在，请刷新订单");
-        // Lock order and tasks in the same order as submission; returned/cancelled evidence also prohibits deletion.
-        for (var task : tasks) {
-            if (!List.of("PENDING", "CANCELLED").contains(task.getTaskStatus())
-                    || task.getSubmittedEventId() != null || StrUtil.isNotBlank(task.getSubmittedContentHash())
-                    || CollUtil.isNotEmpty(processPoolEventMapper.selectListPqcByTaskId("MES_PQC_INSPECTION_TASK", task.getId()))
-                    || CollUtil.isNotEmpty(pqcPieceDetailMapper.selectListByTaskIdForUpdate(task.getId())))
-                throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "该检验组已有提交记录，不能删除");
-        }
-        for (var task : tasks) {
-            if ("PENDING".equals(task.getTaskStatus())) {
-                if (pqcTaskMapper.updateById(new MesPqcInspectionTaskDO().setId(task.getId())
-                        .setTaskStatus("CANCELLED").setCancelReason("删除无提交记录的检验组")
-                        .setCancelledBy(loginUserId).setCancelledAt(LocalDateTime.now())) != 1)
-                    throw new IllegalStateException("检验组撤销失败");
-                handoffService.cancelPqcHandoff(task.getId(), loginUserId);
+            Integer quantity;
+            if ("PATROL".equals(type)) {
+                try {
+                    var evidence = MesQcSamplingPlan.calculate(BigDecimal.valueOf(total), item.getInspectionLevel(), item.getAql());
+                    quantity = evidence.inspectionQuantity();
+                    sampling.put(item.getItemCode(), evidence);
+                } catch (IllegalArgumentException ex) {
+                    throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID,
+                            "巡检项目 " + item.getItemCode() + "：" + ex.getMessage());
+                }
+            } else {
+                quantity = item.getFirstInspectionQuantity();
             }
-            if (pqcTaskMapper.deleteById(task.getId()) != 1) throw new IllegalStateException("检验组删除失败");
+            if (quantity == null || quantity <= 0 || plan.putIfAbsent(item.getItemCode(), quantity) != null) {
+                throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID,
+                        process.getQaProcessName() + "缺少有效的" + ("FIRST".equals(type) ? "首检" : "巡检") + "项目抽样数量");
+            }
         }
-        actionLog.record(loginUserId, activeOrderId, "PQC_GROUP_DELETE",
-                Map.of("inspectionGroupNo", inspectionGroupNo, "taskIds", tasks.stream().map(MesPqcInspectionTaskDO::getId).toList()));
+        if (plan.isEmpty()) {
+            throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID,
+                    process.getQaProcessName() + "没有适用于" + ("FIRST".equals(type) ? "首检" : "巡检") + "的检验项目");
+        }
+        var version = versionMapper.selectById(process.getRegulationVersionId());
+        if (version == null) throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "QA发布版本不存在");
+        return MesPqcInspectionTaskDO.builder().activeOrderId(order.getId()).inspectionGroupNo(1)
+                .workOrderId(order.getWorkOrderId()).routeId(order.getRouteId()).routeVersionId(order.getRouteVersionId())
+                .dccProjectCodeId(process.getDccProjectCodeId()).qaRegulationId(process.getRegulationId())
+                .regulationVersionId(process.getRegulationVersionId()).qaProcessId(process.getQaProcessId())
+                .qaRegulationVersionNo(version.getVersionNo()).qaItemCode(applicableItems.get(0).getItemCode())
+                .inspectionRuleKey(type).inspectionType(type).shiftCode(type).roundNo(1).businessDate(businessDate)
+                .plannedInspectionQuantity(plan.values().stream().mapToInt(Integer::intValue).max().orElseThrow())
+                .inspectionItemPlanJson(MesPqcInspectionItemPlan.encode(plan))
+                .inspectionSamplingPlanJson(sampling.isEmpty() ? null : JsonUtils.toJsonString(sampling))
+                .actualInspectionQuantity(0).taskStatus(PQC_TASK_STATUS_PENDING).simulated(order.getSimulated())
+                .simulationStage(order.getSimulationStage()).simulationRunId(order.getSimulationRunId()).build();
+    }
+
+    private int splitPendingGroupedPqcTask(List<MesPqcInspectionTaskDO> existing,
+                                           MesFrontlinePqcProcessRespVO process,
+                                           String type, LocalDate businessDate, Integer roundNo,
+                                           List<MesFrontlinePqcProcessRespVO.PqcInspectionItem> items,
+                                           Long loginUserId) {
+        List<MesPqcInspectionTaskDO> legacyTasks = existing.stream().filter(task ->
+                Objects.equals(task.getRegulationVersionId(), process.getRegulationVersionId())
+                        && Objects.equals(task.getQaProcessId(), process.getQaProcessId())
+                        && StrUtil.isBlank(task.getQaItemCode())
+                        && Objects.equals(type, task.getInspectionType())
+                        && Objects.equals(type, task.getInspectionRuleKey())
+                        && (businessDate == null || Objects.equals(businessDate, task.getBusinessDate()))
+                        && (roundNo == null || Objects.equals(roundNo, task.getRoundNo()))
+                        && PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus())).toList();
+        if (legacyTasks.size() > 1) {
+            throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH,
+                    process.getQaProcessName() + "存在多个待拆分的" + type + "工序任务");
+        }
+        if (legacyTasks.isEmpty()) return 0;
+        MesPqcInspectionTaskDO grouped = legacyTasks.get(0);
+        Map<String, Integer> frozenPlan = MesPqcInspectionItemPlan.require(grouped);
+        Set<String> expectedCodes = items.stream().map(MesFrontlinePqcProcessRespVO.PqcInspectionItem::getItemCode)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (!frozenPlan.keySet().equals(expectedCodes) || items.isEmpty()) {
+            throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH,
+                    process.getQaProcessName() + "的" + type + "工序任务项目与已发布QA规程不一致");
+        }
+        Map<String, MesQcSamplingPlan.Evidence> frozenSampling = MesPqcInspectionItemPlan.requireSampling(grouped);
+        int inserted = 0;
+        for (int index = 0; index < items.size(); index++) {
+            var item = items.get(index);
+            String itemCode = item.getItemCode();
+            Integer quantity = frozenPlan.get(itemCode);
+            Map<String, Integer> itemPlan = Map.of(itemCode, quantity);
+            Map<String, MesQcSamplingPlan.Evidence> itemSampling = frozenSampling.containsKey(itemCode)
+                    ? Map.of(itemCode, frozenSampling.get(itemCode)) : Map.of();
+            String samplingJson = JsonUtils.toJsonString(itemSampling);
+            if (index == 0) {
+                MesPqcInspectionTaskDO update = new MesPqcInspectionTaskDO().setId(grouped.getId())
+                        .setQaItemCode(itemCode).setPlannedInspectionQuantity(quantity)
+                        .setInspectionItemPlanJson(MesPqcInspectionItemPlan.encode(itemPlan))
+                        .setInspectionSamplingPlanJson(samplingJson);
+                if (pqcTaskMapper.updateById(update) != 1) {
+                    throw new IllegalStateException("拆分PQC检验项目时更新原任务失败");
+                }
+                grouped.setQaItemCode(itemCode).setPlannedInspectionQuantity(quantity)
+                        .setInspectionItemPlanJson(MesPqcInspectionItemPlan.encode(itemPlan))
+                        .setInspectionSamplingPlanJson(samplingJson);
+                continue;
+            }
+            MesPqcInspectionTaskDO child = MesPqcInspectionTaskDO.builder()
+                    .activeOrderId(grouped.getActiveOrderId()).inspectionGroupNo(grouped.getInspectionGroupNo())
+                    .workOrderId(grouped.getWorkOrderId()).routeId(grouped.getRouteId())
+                    .routeVersionId(grouped.getRouteVersionId()).routeProcessId(grouped.getRouteProcessId())
+                    .processId(grouped.getProcessId()).dccProjectCodeId(grouped.getDccProjectCodeId())
+                    .dccProjectCode(grouped.getDccProjectCode()).dccProjectName(grouped.getDccProjectName())
+                    .qaRegulationId(grouped.getQaRegulationId()).qaProcessId(grouped.getQaProcessId())
+                    .qaItemCode(itemCode).regulationVersionId(grouped.getRegulationVersionId())
+                    .qaRegulationVersionNo(grouped.getQaRegulationVersionNo())
+                    .inspectionType(grouped.getInspectionType()).inspectionRuleKey(grouped.getInspectionRuleKey())
+                    .businessDate(grouped.getBusinessDate()).shiftCode(grouped.getShiftCode())
+                    .roundNo(grouped.getRoundNo()).plannedInspectionQuantity(quantity)
+                    .inspectionItemPlanJson(MesPqcInspectionItemPlan.encode(itemPlan))
+                    .inspectionSamplingPlanJson(samplingJson).actualInspectionQuantity(0)
+                    .taskStatus(PQC_TASK_STATUS_PENDING).simulated(grouped.getSimulated())
+                    .simulationStage(grouped.getSimulationStage()).simulationRunId(grouped.getSimulationRunId()).build();
+            if (pqcTaskMapper.insert(child) != 1) throw new IllegalStateException("拆分PQC检验项目时创建子任务失败");
+            handoffService.pqcReady(child.getId(), loginUserId);
+            existing.add(child);
+            inserted++;
+        }
+        return inserted;
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     @MesWorkflowOperation("PQC_CREATE_PATROL_ROUND")
-    public Integer createPatrolRound(Long loginUserId, Long activeOrderId, Integer expectedPreviousRoundNo) {
+    public Integer createPatrolRound(Long loginUserId, Long activeOrderId, LocalDate businessDate,
+                                     Integer expectedPreviousRoundNo) {
         MesWorkflowDiagnostics.transaction();
         MesWorkflowDiagnostics.reference("loginUserId", loginUserId);
         MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
@@ -434,115 +584,90 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "巡检轮次无效");
         }
         MesProcessPoolActiveOrderDO lockedOrder = lockEditableInspectionOrder(loginUserId, activeOrderId, "新建巡检");
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
+        if (businessDate == null || businessDate.isAfter(today)) {
+            throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "检验日期不能晚于今天");
+        }
         List<MesPqcInspectionTaskDO> existing = pqcTaskMapper.selectListByActiveOrderIdForUpdate(activeOrderId);
-        existing = existing.stream().filter(task -> Objects.equals(1, task.getInspectionGroupNo())).toList();
-        if (existing.stream().filter(task -> "PATROL".equals(task.getInspectionType()))
+        existing = existing.stream().filter(task -> Objects.equals(businessDate, task.getBusinessDate())).toList();
+        List<MesPqcInspectionTaskDO> dayTasks = existing;
+        if (dayTasks.stream().filter(task -> "PATROL".equals(task.getInspectionType()))
                 .anyMatch(task -> task.getRoundNo() == null || task.getRoundNo() <= 0)) {
             throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, "巡检任务轮次无效");
         }
-        int previousRound = existing.stream().filter(task -> "PATROL".equals(task.getInspectionType()))
+        int previousRound = dayTasks.stream().filter(task -> "PATROL".equals(task.getInspectionType()))
                 .mapToInt(task -> task.getRoundNo()).max().orElse(0);
         if (previousRound != expectedPreviousRoundNo) {
             throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "巡检轮次已变化，请刷新后新建");
         }
         int round = Math.addExact(previousRound, 1);
         long inspectionTotal = defaultInspectionTotal(requireWorkOrder(lockedOrder.getWorkOrderId()).getQuantity());
-        List<MesFrontlinePqcProcessRespVO> processes = buildProcesses(lockedOrder, existing);
+        Set<String> selectedProcessKeys = dayTasks.stream().filter(task -> "FIRST".equals(task.getInspectionRuleKey()))
+                .map(task -> task.getRegulationVersionId() + ":" + task.getQaProcessId()).collect(Collectors.toSet());
+        if (selectedProcessKeys.isEmpty()) {
+            throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "所选日期还没有已确认工序的首检和巡检记录");
+        }
+        for (String processKey : selectedProcessKeys) {
+            boolean hasFirst = dayTasks.stream().anyMatch(task -> processKey.equals(
+                    task.getRegulationVersionId() + ":" + task.getQaProcessId())
+                    && "FIRST".equals(task.getInspectionRuleKey()) && Objects.equals(1, task.getRoundNo()));
+            boolean hasFirstPatrol = dayTasks.stream().anyMatch(task -> processKey.equals(
+                    task.getRegulationVersionId() + ":" + task.getQaProcessId())
+                    && "PATROL".equals(task.getInspectionRuleKey()) && Objects.equals(1, task.getRoundNo()));
+            if (!hasFirst || !hasFirstPatrol) {
+                throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "所选日期的首检或第一轮巡检记录不完整，请刷新后核对");
+            }
+        }
+        List<MesFrontlinePqcProcessRespVO> processes = buildProcesses(lockedOrder, dayTasks).stream()
+                .filter(process -> selectedProcessKeys.contains(process.getRegulationVersionId() + ":" + process.getQaProcessId()))
+                .toList();
         int count = 0;
         for (MesFrontlinePqcProcessRespVO process : processes) {
             boolean enabled = process.getInspectionTypeRules().stream().anyMatch(rule ->
-                    "PATROL".equals(rule.getKey()) && Boolean.TRUE.equals(rule.getRequired()));
+                    "PATROL".equals(rule.getKey()));
             if (!enabled) continue;
-            Map<String, Integer> quantities = new LinkedHashMap<>();
-            Map<String, MesQcSamplingPlan.Evidence> samplingEvidence = new LinkedHashMap<>();
+            MesQaInspectionRegulationVersionDO version = versionMapper.selectById(process.getRegulationVersionId());
+            if (version == null) throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "QA发布版本不存在");
             for (MesFrontlinePqcProcessRespVO.PqcInspectionItem item : process.getInspectionItems()) {
                 if (!item.getApplicableInspectionTypes().contains("PATROL")) continue;
                 MesQcSamplingPlan.Evidence evidence;
                 try {
                     evidence = MesQcSamplingPlan.calculate(BigDecimal.valueOf(inspectionTotal),
-                            item.getInspectionLevel());
+                            item.getInspectionLevel(), item.getAql());
                 } catch (IllegalArgumentException ex) {
                     throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID,
                             "巡检项目 " + item.getItemCode() + "：" + ex.getMessage());
                 }
                 int quantity = evidence.inspectionQuantity();
-                if (quantity <= 0 || quantities.putIfAbsent(item.getItemCode(), quantity) != null) {
-                    throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, "巡检项目数量或编码无效");
+                if (quantity <= 0) {
+                    throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, "巡检项目数量无效：" + item.getItemCode());
                 }
-                samplingEvidence.put(item.getItemCode(), evidence);
+                Map<String, Integer> itemPlan = Map.of(item.getItemCode(), quantity);
+                Map<String, MesQcSamplingPlan.Evidence> samplingEvidence = Map.of(item.getItemCode(), evidence);
+                MesPqcInspectionTaskDO task = MesPqcInspectionTaskDO.builder()
+                        .activeOrderId(activeOrderId).workOrderId(lockedOrder.getWorkOrderId())
+                        .routeId(lockedOrder.getRouteId()).routeVersionId(lockedOrder.getRouteVersionId())
+                        .dccProjectCodeId(process.getDccProjectCodeId()).qaRegulationId(process.getRegulationId())
+                        .regulationVersionId(process.getRegulationVersionId()).qaProcessId(process.getQaProcessId())
+                        .qaItemCode(item.getItemCode()).inspectionRuleKey("PATROL").inspectionType("PATROL").shiftCode("PATROL")
+                        .businessDate(businessDate).roundNo(round).plannedInspectionQuantity(quantity)
+                        .inspectionSamplingPlanJson(JsonUtils.toJsonString(samplingEvidence))
+                        .inspectionItemPlanJson(MesPqcInspectionItemPlan.encode(itemPlan)).actualInspectionQuantity(0)
+                        .taskStatus(PQC_TASK_STATUS_PENDING).simulated(lockedOrder.getSimulated())
+                        .simulationStage(lockedOrder.getSimulationStage()).simulationRunId(lockedOrder.getSimulationRunId())
+                        .build();
+                task.setQaRegulationVersionNo(version.getVersionNo());
+                if (pqcTaskMapper.insert(task) != 1) throw new IllegalStateException("巡检任务创建失败");
+                handoffService.pqcReady(task.getId(), loginUserId);
+                count++;
             }
-            if (quantities.isEmpty()) continue;
-            MesPqcInspectionTaskDO task = MesPqcInspectionTaskDO.builder()
-                    .activeOrderId(activeOrderId).workOrderId(lockedOrder.getWorkOrderId())
-                    .routeId(lockedOrder.getRouteId()).routeVersionId(lockedOrder.getRouteVersionId())
-                    .dccProjectCodeId(process.getDccProjectCodeId()).qaRegulationId(process.getRegulationId())
-                    .regulationVersionId(process.getRegulationVersionId()).qaProcessId(process.getQaProcessId())
-                    .qaItemCode("").inspectionRuleKey("PATROL").inspectionType("PATROL").shiftCode("PATROL")
-                    .businessDate(LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"))).roundNo(round)
-                    .plannedInspectionQuantity(quantities.values().stream().mapToInt(Integer::intValue).max().orElseThrow())
-                    .inspectionSamplingPlanJson(JsonUtils.toJsonString(samplingEvidence))
-                    .inspectionItemPlanJson(MesPqcInspectionItemPlan.encode(quantities)).actualInspectionQuantity(0)
-                    .taskStatus(PQC_TASK_STATUS_PENDING).simulated(lockedOrder.getSimulated())
-                    .simulationStage(lockedOrder.getSimulationStage()).simulationRunId(lockedOrder.getSimulationRunId())
-                    .build();
-            MesQaInspectionRegulationVersionDO version = versionMapper.selectById(process.getRegulationVersionId());
-            task.setQaRegulationVersionNo(version.getVersionNo());
-            if (pqcTaskMapper.insert(task) != 1) throw new IllegalStateException("巡检任务创建失败");
-            handoffService.pqcReady(task.getId(),loginUserId);
-            count++;
         }
         if (count == 0) {
             throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "当前订单没有启用巡检的检验工序");
         }
-        actionLog.record(loginUserId, activeOrderId, "PQC_PATROL_CREATE", Map.of("roundNo", round, "taskCount", count));
+        actionLog.record(loginUserId, activeOrderId, "PQC_PATROL_CREATE",
+                Map.of("businessDate", businessDate.toString(), "roundNo", round, "taskCount", count));
         return round;
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    @MesWorkflowOperation("PQC_CREATE_DAILY_FIRST")
-    public void createDailyFirst(Long loginUserId, Long taskId) {
-        MesWorkflowDiagnostics.transaction();
-        MesWorkflowDiagnostics.reference("loginUserId", loginUserId);
-        MesWorkflowDiagnostics.reference("taskId", taskId);
-
-        var source = pqcTaskMapper.selectById(taskId);
-        if (source == null || !"FIRST".equals(source.getInspectionRuleKey())) {
-            throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, "请选择首检工序");
-        }
-        var order = lockEditableInspectionOrder(loginUserId, source.getActiveOrderId(), "继续首检");
-        var today = LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
-        var history = pqcTaskMapper.selectListByActiveOrderIdForUpdate(order.getId()).stream()
-                .filter(task -> "FIRST".equals(task.getInspectionRuleKey())
-                        && Objects.equals(source.getInspectionGroupNo(), task.getInspectionGroupNo())
-                        && Objects.equals(source.getRegulationVersionId(), task.getRegulationVersionId())
-                        && Objects.equals(source.getQaProcessId(), task.getQaProcessId())).toList();
-        for (var task : history) {
-            if (PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus())) {
-                throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "已有待填首检，请刷新工序后继续填写");
-            }
-        }
-        var latest = history.stream().max(Comparator.comparing(MesPqcInspectionTaskDO::getId)).orElseThrow();
-        if (!Objects.equals(source.getId(), latest.getId())
-                || !("SUBMITTED".equals(latest.getTaskStatus()) || "CONFIRMED".equals(latest.getTaskStatus()))) {
-            throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "请从最近一次已提交的首检继续填写");
-        }
-        int nextRound = history.stream().filter(task -> today.equals(task.getBusinessDate()))
-                .mapToInt(MesPqcInspectionTaskDO::getRoundNo).max().orElse(0) + 1;
-        var task = MesPqcInspectionTaskDO.builder().activeOrderId(order.getId()).inspectionGroupNo(source.getInspectionGroupNo()).workOrderId(order.getWorkOrderId())
-                .routeId(source.getRouteId()).routeVersionId(source.getRouteVersionId())
-                .routeProcessId(source.getRouteProcessId()).processId(source.getProcessId())
-                .dccProjectCodeId(source.getDccProjectCodeId()).dccProjectCode(source.getDccProjectCode())
-                .dccProjectName(source.getDccProjectName()).qaRegulationId(source.getQaRegulationId())
-                .qaRegulationVersionNo(source.getQaRegulationVersionNo()).regulationVersionId(source.getRegulationVersionId())
-                .qaProcessId(source.getQaProcessId()).qaItemCode("").inspectionRuleKey("FIRST").inspectionType("FIRST")
-                .businessDate(today).shiftCode("FIRST").roundNo(nextRound).plannedInspectionQuantity(source.getPlannedInspectionQuantity())
-                .inspectionItemPlanJson(MesPqcInspectionItemPlan.encode(MesPqcInspectionItemPlan.require(source)))
-                .actualInspectionQuantity(0).taskStatus(PQC_TASK_STATUS_PENDING).simulated(order.getSimulated())
-                .simulationStage(order.getSimulationStage()).simulationRunId(order.getSimulationRunId()).build();
-        if (pqcTaskMapper.insert(task) != 1) throw new IllegalStateException("首检创建失败");
-        handoffService.pqcReady(task.getId(), loginUserId);
-        actionLog.record(loginUserId, order.getId(), "PQC_FIRST_CREATE", Map.of("taskId", task.getId()));
     }
 
     @Override
@@ -563,6 +688,28 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
 
     private Map<String, MesQcSamplingPlan.Evidence> samplingForTotal(MesPqcInspectionTaskDO task, long total) {
         return samplingRecalculation.calculate(task, total);
+    }
+
+    private void applyCurrentStandardSamplingFallback(MesProcessPoolActiveOrderDO activeOrder,
+                                                       MesProWorkOrderDO workOrder,
+                                                       List<MesPqcInspectionTaskDO> tasks) {
+        long total = defaultInspectionTotal(workOrder.getQuantity());
+        List<Long> lockedVersionIds = MesPqcQaSources.requireVersionIds(activeOrder);
+        for (MesPqcInspectionTaskDO task : tasks) {
+            if (!samplingRecalculation.requiresCurrentStandardFallback(task)) continue;
+            if (!lockedVersionIds.contains(task.getRegulationVersionId())) {
+                throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
+            }
+            Map<String, MesQcSamplingPlan.Evidence> evidence = samplingRecalculation.calculate(task, total);
+            Map<String, Integer> itemPlan = new LinkedHashMap<>(MesPqcInspectionItemPlan.requireItems(task));
+            if (!itemPlan.keySet().equals(evidence.keySet())) {
+                throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
+            }
+            evidence.forEach((itemCode, sampling) -> itemPlan.put(itemCode, sampling.inspectionQuantity()));
+            task.setInspectionItemPlanJson(MesPqcInspectionItemPlan.encode(itemPlan));
+            task.setInspectionSamplingPlanJson(JsonUtils.toJsonString(evidence));
+            task.setPlannedInspectionQuantity(itemPlan.values().stream().mapToInt(Integer::intValue).max().orElseThrow());
+        }
     }
 
     static long defaultInspectionTotal(BigDecimal orderQuantity) {
@@ -595,17 +742,18 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
     @Override
     @Transactional(rollbackFor = Exception.class)
     @MesWorkflowOperation("PQC_CANCEL_PATROL_ROUND")
-    public void cancelPatrolRound(Long loginUserId, Long activeOrderId, Integer roundNo) {
+    public void cancelPatrolRound(Long loginUserId, Long activeOrderId, LocalDate businessDate, Integer roundNo) {
         MesWorkflowDiagnostics.transaction();
         MesWorkflowDiagnostics.reference("loginUserId", loginUserId);
         MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
 
         lockEditableInspectionOrder(loginUserId, activeOrderId, "撤销巡检轮次");
-        if (roundNo == null || roundNo <= 0) {
+        if (businessDate == null || businessDate.isAfter(LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")))
+                || roundNo == null || roundNo <= 0) {
             throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "请选择有效巡检轮次");
         }
         var tasks = pqcTaskMapper.selectListByActiveOrderIdForUpdate(activeOrderId).stream()
-                .filter(task -> Objects.equals(1, task.getInspectionGroupNo())
+                .filter(task -> Objects.equals(businessDate, task.getBusinessDate())
                         && "PATROL".equals(task.getInspectionType()) && roundNo.equals(task.getRoundNo())).toList();
         if (tasks.isEmpty() || tasks.stream().anyMatch(task -> !"PENDING".equals(task.getTaskStatus())
                 || task.getSubmittedEventId() != null || StrUtil.isNotBlank(task.getSubmittedContentHash())
@@ -619,23 +767,26 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                     .setCancelledAt(cancelledAt)) != 1) throw new IllegalStateException("巡检撤销失败");
             handoffService.cancelPqcHandoff(task.getId(),loginUserId);
         }
-        actionLog.record(loginUserId, activeOrderId, "PQC_PATROL_CANCEL", Map.of("roundNo", roundNo, "taskCount", tasks.size()));
+        actionLog.record(loginUserId, activeOrderId, "PQC_PATROL_CANCEL",
+                Map.of("businessDate", businessDate.toString(), "roundNo", roundNo, "taskCount", tasks.size()));
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     @MesWorkflowOperation("PQC_RESTORE_PATROL_ROUND")
-    public void restorePatrolRound(Long loginUserId, Long activeOrderId, Integer roundNo) {
+    public void restorePatrolRound(Long loginUserId, Long activeOrderId, LocalDate businessDate, Integer roundNo) {
         MesWorkflowDiagnostics.transaction();
         MesWorkflowDiagnostics.reference("loginUserId", loginUserId);
         MesWorkflowDiagnostics.reference("activeOrderId", activeOrderId);
 
         var order = lockEditableInspectionOrder(loginUserId, activeOrderId, "恢复巡检轮次");
-        if (roundNo == null || roundNo <= 0) {
+        if (businessDate == null || businessDate.isAfter(LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")))
+                || roundNo == null || roundNo <= 0) {
             throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "请选择有效巡检轮次");
         }
         var existing = pqcTaskMapper.selectListByActiveOrderIdForUpdate(activeOrderId);
-        var tasks = existing.stream().filter(task -> Objects.equals(1, task.getInspectionGroupNo()) && "PATROL".equals(task.getInspectionType())
+        var tasks = existing.stream().filter(task -> Objects.equals(businessDate, task.getBusinessDate())
+                && "PATROL".equals(task.getInspectionType())
                 && roundNo.equals(task.getRoundNo())).toList();
         if (tasks.isEmpty() || tasks.stream().anyMatch(task -> !PQC_TASK_STATUS_CANCELLED.equals(task.getTaskStatus())
                 || task.getSubmittedEventId() != null || StrUtil.isNotBlank(task.getSubmittedContentHash())
@@ -659,7 +810,8 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             }
             handoffService.restorePqcHandoff(task.getId(),loginUserId);
         }
-        actionLog.record(loginUserId, activeOrderId, "PQC_PATROL_RESTORE", Map.of("roundNo", roundNo, "taskCount", tasks.size()));
+        actionLog.record(loginUserId, activeOrderId, "PQC_PATROL_RESTORE",
+                Map.of("businessDate", businessDate.toString(), "roundNo", roundNo, "taskCount", tasks.size()));
     }
 
     @Override
@@ -672,41 +824,51 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
 
         var order = lockEditableInspectionOrder(loginUserId, activeOrderId, "新建末检");
         var existing = pqcTaskMapper.selectListByActiveOrderIdForUpdate(activeOrderId);
-        if (existing.stream().anyMatch(task -> Objects.equals(1, task.getInspectionGroupNo()) && "FINAL".equals(task.getInspectionType()))) {
-            throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "本次末检已创建，请刷新后选择末检工序");
-        }
         int count = 0;
+        int applicableCount = 0;
         for (var process : buildProcesses(order, existing)) {
             if (!Boolean.TRUE.equals(process.getFinalInspectionApplicable())) continue;
+            applicableCount++;
+            List<MesFrontlinePqcProcessRespVO.PqcInspectionItem> finalItems = process.getInspectionItems().stream()
+                    .filter(item -> item.getApplicableInspectionTypes().contains("FINAL")).toList();
+            count += splitPendingGroupedPqcTask(existing, process, "FINAL", null, 1, finalItems, loginUserId);
             var rule = process.getInspectionTypeRules().stream().filter(r -> "FINAL".equals(r.getKey())
                     && Boolean.TRUE.equals(r.getRequired())).findFirst().orElseThrow(() ->
                     exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "末检工序缺少正式末检规则"));
-            Map<String, Integer> plan = new LinkedHashMap<>();
-            for (var item : process.getInspectionItems()) {
-                if (item.getApplicableInspectionTypes().contains("FINAL")) {
-                    if (item.getFinalInspectionQuantity() == null || item.getFinalInspectionQuantity() <= 0)
-                        throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "末检工序缺少正式抽样数量");
-                    plan.put(item.getItemCode(), item.getFinalInspectionQuantity());
-                }
-            }
-            if (plan.isEmpty()) throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "末检工序缺少检验项目");
             var version = versionMapper.selectById(process.getRegulationVersionId());
-            var task = MesPqcInspectionTaskDO.builder().activeOrderId(activeOrderId).workOrderId(order.getWorkOrderId())
-                    .routeId(order.getRouteId()).routeVersionId(order.getRouteVersionId())
-                    .dccProjectCodeId(process.getDccProjectCodeId()).qaRegulationId(process.getRegulationId())
-                    .regulationVersionId(process.getRegulationVersionId()).qaProcessId(process.getQaProcessId())
-                    .qaRegulationVersionNo(version.getVersionNo()).qaItemCode("").inspectionRuleKey("FINAL")
-                    .inspectionType("FINAL").shiftCode("FINAL").businessDate(LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")))
-                    .roundNo(1).plannedInspectionQuantity(plan.values().stream().mapToInt(Integer::intValue).max().orElseThrow())
-                    .inspectionItemPlanJson(MesPqcInspectionItemPlan.encode(plan)).actualInspectionQuantity(0)
-                    .taskStatus("PENDING").simulated(order.getSimulated()).simulationStage(order.getSimulationStage())
-                    .simulationRunId(order.getSimulationRunId()).build();
-            if (pqcTaskMapper.insert(task) != 1) throw new IllegalStateException("末检创建失败");
-            handoffService.pqcReady(task.getId(),loginUserId);
-            count++;
+            if (version == null) throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "QA发布版本不存在");
+            for (var item : process.getInspectionItems()) {
+                if (!item.getApplicableInspectionTypes().contains("FINAL")) continue;
+                boolean alreadyPresent = existing.stream().anyMatch(task ->
+                        Objects.equals(task.getRegulationVersionId(), process.getRegulationVersionId())
+                                && Objects.equals(task.getQaProcessId(), process.getQaProcessId())
+                                && (Objects.equals(item.getItemCode(), task.getQaItemCode())
+                                        || (StrUtil.isBlank(task.getQaItemCode())
+                                        && !PQC_TASK_STATUS_PENDING.equals(task.getTaskStatus())))
+                                && "FINAL".equals(task.getInspectionRuleKey())
+                                && "FINAL".equals(task.getInspectionType()));
+                if (alreadyPresent) continue;
+                if (item.getFinalInspectionQuantity() == null || item.getFinalInspectionQuantity() <= 0)
+                    throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "末检工序缺少正式抽样数量");
+                Map<String, Integer> itemPlan = Map.of(item.getItemCode(), item.getFinalInspectionQuantity());
+                var task = MesPqcInspectionTaskDO.builder().activeOrderId(activeOrderId).workOrderId(order.getWorkOrderId())
+                        .routeId(order.getRouteId()).routeVersionId(order.getRouteVersionId())
+                        .dccProjectCodeId(process.getDccProjectCodeId()).qaRegulationId(process.getRegulationId())
+                        .regulationVersionId(process.getRegulationVersionId()).qaProcessId(process.getQaProcessId())
+                        .qaRegulationVersionNo(version.getVersionNo()).qaItemCode(item.getItemCode()).inspectionRuleKey("FINAL")
+                        .inspectionType("FINAL").shiftCode("FINAL").businessDate(LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")))
+                        .roundNo(1).plannedInspectionQuantity(item.getFinalInspectionQuantity())
+                        .inspectionItemPlanJson(MesPqcInspectionItemPlan.encode(itemPlan)).actualInspectionQuantity(0)
+                        .taskStatus("PENDING").simulated(order.getSimulated()).simulationStage(order.getSimulationStage())
+                        .simulationRunId(order.getSimulationRunId()).build();
+                if (pqcTaskMapper.insert(task) != 1) throw new IllegalStateException("末检创建失败");
+                handoffService.pqcReady(task.getId(), loginUserId);
+                existing.add(task);
+                count++;
+            }
         }
-        if (count == 0) throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "当前订单没有开启末检的检验工序");
-        actionLog.record(loginUserId, activeOrderId, "PQC_FINAL_CREATE", Map.of("taskCount", count));
+        if (applicableCount == 0) throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "当前订单没有开启末检的检验工序");
+        if (count > 0) actionLog.record(loginUserId, activeOrderId, "PQC_FINAL_CREATE", Map.of("taskCount", count));
     }
 
     @Override
@@ -724,16 +886,19 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                 option.setInspectionTotal(total);
                 option.setQuantitySourceEventId(latest == null ? null : latest.getSubmittedEventId());
                 var task = byId.get(option.getPqcTaskId());
+                // FIRST already has the fixed item quantities from the locked QA version.
+                if ("FIRST".equals(task.getInspectionType())) continue;
                 Map<String, MesQcSamplingPlan.Evidence> evidence;
                 if ("PATROL".equals(task.getInspectionType())) {
                     evidence = samplingForTotal(task, total);
                 } else {
                     // The published projection carries the item's shared sampling level. Fixed-only items retain
                     // their approved quantity; items with a sampling level use the lot size on initial load too.
-                    Map<String, String> levels = new LinkedHashMap<>();
+                    Map<String, MesQcSamplingPlan.Rule> rules = new LinkedHashMap<>();
                     option.getInspectionItems().stream().filter(item -> item.getInspectionLevel() != null)
-                            .forEach(item -> levels.put(item.getItemCode(), item.getInspectionLevel()));
-                    evidence = MesPqcSamplingRecalculation.samplingForLevels(task, total, levels);
+                            .forEach(item -> rules.put(item.getItemCode(),
+                                    new MesQcSamplingPlan.Rule(item.getInspectionLevel(), item.getAql())));
+                    evidence = MesPqcSamplingRecalculation.samplingForRules(task, total, rules);
                 }
                 if (!evidence.isEmpty()) {
                     option.getInspectionItems().forEach(item -> {
@@ -771,6 +936,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         Map<PqcSourceProcessIdentity, List<MesPqcInspectionTaskDO>> tasksByQaProcess = groupLockedTasksByQaProcess(
                 activeOrderTasks, qaProcessIdsByVersionId);
         requireTasksBackedByLockedQa(activeOrder, qaProcessIdsByVersionId, tasksByQaProcess);
+        applyCurrentStandardSamplingFallback(activeOrder, workOrder, activeOrderTasks);
         List<MesFrontlineProductionSubmitCandidate> productionSubmitCandidates = List.of();
         List<MesFrontlinePqcProcessRespVO> processes = new ArrayList<>();
         for (MesQaInspectionRegulationPublishedVersionRespVO qaSource : qaSources) {
@@ -1015,6 +1181,23 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                         option.setInspectionTotal(payload.getLong("inspectionTotal"));
                         option.setQuantitySourceEventId(payload.getLong("quantitySourceEventId"));
                         option.setSubmittedDate(event.getServerSubmitTime().toLocalDate());
+                        option.setSubmittedAt(event.getServerSubmitTime());
+                        Map<String, Object> signatureSnapshot = JsonUtils.parseObject(
+                                event.getSignatureSnapshot(), Map.class);
+                        if (signatureSnapshot == null
+                                || !Objects.equals(String.valueOf(task.getId()),
+                                        String.valueOf(signatureSnapshot.get("pqcTaskId")))
+                                || !Objects.equals(String.valueOf(event.getActualEmployeeId()),
+                                        String.valueOf(signatureSnapshot.get("actorId")))
+                                || !MesProBatchRecordExecutionSignatureService.ACTION_PQC_SUBMIT
+                                        .equals(signatureSnapshot.get("actionType"))) {
+                            throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID,
+                                    "pqcTask.signatureSnapshot taskId=" + task.getId());
+                        }
+                        String performedBy = MesFrontlineAuditIdentity.persistedPqc(
+                                signatureSnapshot.get("performedBy"), event.getActualEmployeeId());
+                        Map<String, Object> persistedIdentity = JsonUtils.parseObject(performedBy, Map.class);
+                        option.setSubmittedByName(String.valueOf(persistedIdentity.get("displayName")));
                         option.setSubmittedInspection(buildSubmittedInspection(task, event,
                                 pqcPieceDetailMapper.selectListByTaskId(task.getId())));
                         var reviewProjection = pqcReviewHistoryReader.read(activeOrder, task, event);
@@ -2119,9 +2302,14 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             if (command.getInspectionTotal() == null) {
                 throw exception(PRO_FRONTLINE_SUBMIT_CONTEXT_REQUIRED, "inspectionTotal");
             }
-            var evidence = samplingForTotal(task, command.getInspectionTotal());
+            if (command.getInspectionTotal() <= 0) {
+                throw exception(PRO_FRONTLINE_PQC_RESULT_CONTRACT_INVALID, "检验总数必须是正整数");
+            }
+            Map<String, MesQcSamplingPlan.Evidence> evidence = "FIRST".equals(task.getInspectionType())
+                    ? Map.of()
+                    : samplingForTotal(task, command.getInspectionTotal());
             if (!evidence.isEmpty()) {
-                Map<String, Integer> plan = new LinkedHashMap<>(MesPqcInspectionItemPlan.require(task));
+                Map<String, Integer> plan = new LinkedHashMap<>(MesPqcInspectionItemPlan.requireItems(task));
                 evidence.forEach((key, value) -> plan.put(key, value.inspectionQuantity()));
                 task.setInspectionItemPlanJson(MesPqcInspectionItemPlan.encode(plan));
                 task.setInspectionSamplingPlanJson(JsonUtils.toJsonString(evidence));
@@ -2430,14 +2618,20 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
     }
 
     private static boolean taskItemScopeMatches(MesPqcInspectionTaskDO task) {
-        return task != null && StrUtil.isBlank(task.getQaItemCode());
+        if (task == null) return false;
+        if (StrUtil.isBlank(task.getQaItemCode())) return true;
+        Map<String, Integer> itemPlan = MesPqcInspectionItemPlan.require(task);
+        return itemPlan.size() == 1 && itemPlan.containsKey(task.getQaItemCode().trim());
     }
 
     private static boolean inspectionItemBelongsToTask(MesPqcInspectionTaskDO task,
                                                        String itemCode,
                                                        List<String> applicableInspectionTypes) {
-        return task != null && StrUtil.isNotBlank(itemCode) && applicableInspectionTypes != null
-                && applicableInspectionTypes.contains(task.getInspectionType());
+        if (task == null || StrUtil.isBlank(itemCode) || applicableInspectionTypes == null
+                || !applicableInspectionTypes.contains(task.getInspectionType())) {
+            return false;
+        }
+        return StrUtil.isBlank(task.getQaItemCode()) || Objects.equals(task.getQaItemCode().trim(), itemCode.trim());
     }
 
     private static boolean regulationItemBelongsToTask(MesPqcInspectionTaskDO task,
@@ -2463,11 +2657,11 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         if (item == null) {
             throw exception(PRO_FRONTLINE_SUBMIT_CONTEXT_REQUIRED, "inspectionItem");
         }
-        if (StrUtil.isBlank(item.getInspectionTool())) {
-            throw exception(PRO_FRONTLINE_SUBMIT_CONTEXT_REQUIRED, "inspectionItem.inspectionTool");
-        }
         if (StrUtil.isBlank(item.getSamplingPlanText())) {
             throw exception(PRO_FRONTLINE_SUBMIT_CONTEXT_REQUIRED, "inspectionItem.samplingPlanText");
+        }
+        if (StrUtil.isBlank(item.getInspectionTool()) && CollUtil.isNotEmpty(equipmentOptions)) {
+            throw exception(PRO_FRONTLINE_SUBMIT_CONTEXT_REQUIRED, "inspectionItem.inspectionTool");
         }
         return buildInspectionItem(item, equipmentOptions);
     }
@@ -2476,8 +2670,10 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
             MesQaInspectionRegulationItemDO item,
             List<MesPqcItemEquipmentOption> equipmentOptions) {
         boolean equipmentRequired = CollUtil.isNotEmpty(equipmentOptions);
+        String inspectionTool = StrUtil.isNotBlank(item.getInspectionTool())
+                ? item.getInspectionTool() : "目测";
         return new MesFrontlinePqcInspectionItem(item.getItemCode(), item.getItemName(),
-                item.getInspectionMethod(), item.getStandardText(), item.getInspectionTool(),
+                item.getInspectionMethod(), item.getStandardText(), inspectionTool,
                 item.getSamplingPlanText(), item.getStandardLowerLimit(),
                 item.getStandardUpperLimit(), item.getStandardUnit(), item.getStandardPrecision(),
                 equipmentRequired, item.getResultType(), equipmentOptions.stream()

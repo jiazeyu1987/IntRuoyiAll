@@ -19,7 +19,7 @@ const tabs = [
   { ruleKey: 'FINAL', type: 'FINAL', label: '末检', submittedCount: 0, totalCount: 8 }
 ]
 
-test('PQC fill page groups quantities above progress and inspection switching in the sidebar', () => {
+test('PQC fill page shows date and process inspection selection beside the form', () => {
   const filename = path.join(sourceDir, 'FrontlineFixedTemplatePanel.vue')
   const parsed = compiler.parse(fs.readFileSync(filename, 'utf8'), { filename })
   assert.deepEqual(parsed.errors, [])
@@ -32,32 +32,32 @@ test('PQC fill page groups quantities above progress and inspection switching in
   })
   assert.deepEqual(template.errors, [])
   const content = parsed.descriptor.template.content
-  assert.match(content, /frontline-pqc-sidebar[\s\S]*frontline-pqc-fill-panel[\s\S]*数量填写[\s\S]*frontline-pqc-rule-panel[\s\S]*data-pqc-inspection-progress[\s\S]*data-pqc-current-selection[\s\S]*<FrontlinePqcInspectionTypeSelector/)
+  assert.match(content, /frontline-pqc-sidebar[\s\S]*frontline-pqc-fill-panel[\s\S]*数量填写[\s\S]*frontline-pqc-rule-panel[\s\S]*data-pqc-inspection-progress[\s\S]*data-pqc-daily-record[\s\S]*data-pqc-current-selection[\s\S]*<FrontlinePqcInspectionTypeSelector/)
   assert.doesNotMatch(content, /<FrontlinePqcCompletionSummary/)
   assert.doesNotMatch(content.slice(0, content.indexOf('</header>')), /FrontlinePqcCompletionSummary/)
   assert.match(parsed.descriptor.template.content, /data-pqc-inspection-quantity/)
   assert.match(parsed.descriptor.template.content, /data-pqc-scrap-quantity/)
   assert.match(parsed.descriptor.template.content, /data-pqc-submit-open-signature/)
   const pageEntry = fs.readFileSync('src/views/mes/pro/edhr-batch/BatchPqcFillPage.vue', 'utf8')
-  assert.match(pageEntry, /<FrontlineFixedTemplatePanel mode="pqc"\s*\/>/)
+  assert.match(pageEntry, /<FrontlineFixedTemplatePanel v-else mode="pqc"\s*\/>/)
   assert.doesNotMatch(pageEntry, /Workspace|InspectionPage|isAssignedTask/)
 })
 
-test('selection summary follows the selected group, inspection round and process', () => {
+test('selection summary follows the business date, inspection round and process', () => {
   const source = compiler.parse(fs.readFileSync(path.join(sourceDir, 'FrontlineFixedTemplatePanel.vue'), 'utf8')).descriptor.scriptSetup.content
   const ts = require('typescript')
   const ast = ts.createSourceFile('panel.ts', source, ts.ScriptTarget.Latest, true)
   const declaration = ast.statements.flatMap(statement => statement.declarationList?.declarations || [])
     .find(declaration => declaration.name.getText(ast) === 'pqcCurrentSelectionLabel')
-  const group = { value: 2 }, rule = { value: 'FIRST' }, round = { value: undefined }, process = { value: '3. 包装工序' }
-  const summary = new Function('computed', 'selectedPqcGroupNo', 'selectedPqcInspectionRuleKey', 'selectedPqcPatrolRound', 'selectedProcessLabel', 'PQC_INSPECTION_RULE_LABELS',
-    `return ${declaration.initializer.getText(ast)}`)(fn => ({ get value() { return fn() } }), group, rule, round, process,
+  const date = { value: '2026-12-14' }, rule = { value: 'FIRST' }, round = { value: undefined }, process = { value: '3. 包装工序' }
+  const summary = new Function('computed', 'selectedPqcBusinessDate', 'selectedPqcInspectionRuleKey', 'selectedPqcPatrolRound', 'selectedProcessLabel', 'PQC_INSPECTION_RULE_LABELS',
+    `return ${declaration.initializer.getText(ast)}`)(fn => ({ get value() { return fn() } }), date, rule, round, process,
     { FIRST: '首检', PATROL: '巡检', FINAL: '末检' })
-  assert.equal(summary.value, '第2组 · 首检 · 3. 包装工序')
+  assert.equal(summary.value, '2026-12-14 · 首检 · 3. 包装工序')
   rule.value = 'PATROL'; round.value = 3
-  assert.equal(summary.value, '第2组 · 巡检第3轮 · 3. 包装工序')
-  group.value = 4; rule.value = 'FINAL'; process.value = '5. 装箱工序'
-  assert.equal(summary.value, '第4组 · 末检 · 5. 装箱工序')
+  assert.equal(summary.value, '2026-12-14 · 巡检第3轮 · 3. 包装工序')
+  date.value = '2026-12-13'; rule.value = 'FINAL'; process.value = '5. 装箱工序'
+  assert.equal(summary.value, '整单 · 末检 · 5. 装箱工序')
 })
 
 async function preview() {
@@ -67,7 +67,7 @@ async function preview() {
     stdin: {
       contents: `import {createApp,h,reactive} from 'vue';
         import Selector from ${JSON.stringify(selectorPath.replaceAll('\\', '/'))};
-        const state=reactive({tabs:${JSON.stringify(tabs)},finalCreated:true,selectedRuleKey:'FIRST',selectedPatrolRound:undefined,patrolRounds:[],disabled:false});
+        const state=reactive({tabs:${JSON.stringify(tabs)},businessDate:'2026-12-14',finalCreated:true,selectedRuleKey:'FIRST',selectedPatrolRound:undefined,patrolRounds:[],disabled:false});
         window.selectorState=state;window.selections=[];window.created=0;window.roundActions=[];
         createApp({setup:()=>()=>h(Selector,{...state,
           onSelectRule:key=>{window.selections.push(key);state.selectedRuleKey=key},

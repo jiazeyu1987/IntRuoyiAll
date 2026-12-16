@@ -389,19 +389,18 @@ public class DccElectronicSignatureManagementServiceImpl implements DccElectroni
 
     @Override
     public DccElectronicSignatureImageRespVO uploadMySignatureImage(Long userId, MultipartFile file,
-                                                                    Long operatorId, String reason) {
-        return signatureImageService.uploadMySignatureImage(userId, file, operatorId, reason);
+                                                                    Long operatorId) {
+        return signatureImageService.uploadMySignatureImage(userId, file, operatorId);
     }
 
     @Override
-    public DccElectronicSignatureImageRespVO enableMySignatureImage(Long userId, Long imageId, Long operatorId,
-                                                                    String reason) {
-        return signatureImageService.enableMySignatureImage(userId, imageId, operatorId, reason);
+    public DccElectronicSignatureImageRespVO enableMySignatureImage(Long userId, Long imageId, Long operatorId) {
+        return signatureImageService.enableMySignatureImage(userId, imageId, operatorId);
     }
 
     @Override
-    public DccElectronicSignatureImageRespVO disableMySignatureImage(Long userId, Long operatorId, String reason) {
-        return signatureImageService.disableMySignatureImage(userId, operatorId, reason);
+    public DccElectronicSignatureImageRespVO disableMySignatureImage(Long userId, Long operatorId) {
+        return signatureImageService.disableMySignatureImage(userId, operatorId);
     }
 
     @Override

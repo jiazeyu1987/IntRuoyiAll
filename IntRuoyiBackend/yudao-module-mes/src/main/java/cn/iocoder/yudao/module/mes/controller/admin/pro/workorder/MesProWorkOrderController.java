@@ -28,8 +28,10 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.unitmeasure.MesMdUnitMeasureDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.md.vendor.MesMdVendorDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionOrderSyncRecordDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionOrderSyncRecordMapper;
 import cn.iocoder.yudao.module.mes.service.md.client.MesMdClientService;
 import cn.iocoder.yudao.module.mes.service.md.item.MesMdItemService;
 import cn.iocoder.yudao.module.mes.service.md.unitmeasure.MesMdUnitMeasureService;
@@ -75,6 +77,7 @@ public class MesProWorkOrderController {
     @Resource private MesKingdeeProductionOrderCreateService kingdeeProductionOrderCreateService;
     @Resource private MesKingdeeWorkOrderBomSyncService kingdeeWorkOrderBomSyncService;
     @Resource private MesKingdeeProductionMaterialListMapper productionMaterialListMapper;
+    @Resource private MesKingdeeProductionOrderSyncRecordMapper productionOrderSyncRecordMapper;
 
     @PostMapping("/create") @Operation(summary = "Create work order") @PreAuthorize("@ss.hasPermission('mes:pro-work-order:create')")
     public CommonResult<Long> createWorkOrder(@Valid @RequestBody MesProWorkOrderSaveReqVO createReqVO) { throw manualOperationForbidden(); }
@@ -169,7 +172,57 @@ public class MesProWorkOrderController {
     private ErpKingdeeSyncWatermarkRespVO findProductionOrderWatermark() { return kingdeeSyncAdminService.getWatermarks().stream().filter(item -> Objects.equals(item.getSyncType(), ErpKingdeeSyncTypeEnum.PRODUCTION_ORDER.getType())).findFirst().orElse(null); }
     private String resolveLatestStatus(ErpKingdeeSyncRunRespVO latestRun) { if (latestRun.getStatus() == null) return "UNKNOWN"; if (Objects.equals(latestRun.getStatus(), 30)) return "FAILED"; if (Objects.equals(latestRun.getStatus(), 10)) return "RUNNING"; int changedCount = defaultZero(latestRun.getCreatedCount()) + defaultZero(latestRun.getUpdatedCount()); return changedCount == 0 ? "SUCCESS_NO_NEW_RECORDS" : "SUCCESS"; }
     private int defaultZero(Integer value) { return value == null ? 0 : value; }
-    private List<MesProWorkOrderRespVO> buildWorkOrderRespVOList(List<MesProWorkOrderDO> list) { if (CollUtil.isEmpty(list)) return Collections.emptyList(); Map<Long, MesProWorkOrderDO> workOrderMap = list.stream().collect(java.util.stream.Collectors.toMap(MesProWorkOrderDO::getId, workOrder -> workOrder, (left, right) -> left, LinkedHashMap::new)); Map<Long, MesMdItemDO> itemMap = itemService.getItemMap(convertSet(list, MesProWorkOrderDO::getProductId)); Map<Long, MesMdClientDO> clientMap = clientService.getClientMap(convertSet(list, MesProWorkOrderDO::getClientId)); Map<Long, MesMdVendorDO> vendorMap = vendorService.getVendorMap(convertSet(list, MesProWorkOrderDO::getVendorId)); Map<Long, MesMdUnitMeasureDO> unitMeasureMap = unitMeasureService.getUnitMeasureMap(convertSet(itemMap.values(), MesMdItemDO::getUnitMeasureId)); Map<Long, MesProWorkOrderDO> parentMap = workOrderService.getWorkOrderMap(convertSet(list, MesProWorkOrderDO::getParentId)); Map<Long, List<MesKingdeeProductionMaterialListDO>> materialListMap = buildMaterialListMapByWorkOrderId(list); return BeanUtils.toBean(list, MesProWorkOrderRespVO.class, vo -> { MesProWorkOrderDO workOrder = workOrderMap.get(vo.getId()); if (workOrder != null) { vo.setProductSpecification(workOrder.getMaterialSpecification()); } MapUtils.findAndThen(itemMap, vo.getProductId(), item -> { vo.setProductName(item.getName()).setProductCode(item.getCode()); MapUtils.findAndThen(unitMeasureMap, item.getUnitMeasureId(), unitMeasure -> vo.setUnitMeasureName(unitMeasure.getName())); }); MapUtils.findAndThen(clientMap, vo.getClientId(), client -> vo.setClientName(client.getName()).setClientCode(client.getCode())); MapUtils.findAndThen(vendorMap, vo.getVendorId(), vendor -> vo.setVendorName(vendor.getName()).setVendorCode(vendor.getCode())); MapUtils.findAndThen(parentMap, vo.getParentId(), parent -> vo.setParentCode(parent.getCode())); List<MesKingdeeProductionMaterialListDO> materialRows = materialListMap.get(vo.getId()); if (CollUtil.isNotEmpty(materialRows)) { LinkedHashSet<String> billNos = new LinkedHashSet<>(convertList(materialRows, MesKingdeeProductionMaterialListDO::getSourceBillNo)); billNos.remove(null); billNos.remove(""); vo.setProductionMaterialListCount((long) billNos.size()); vo.setProductionMaterialListSummary(billNos.isEmpty() ? null : String.join("、", billNos)); } else { vo.setProductionMaterialListCount(0L); vo.setProductionMaterialListSummary(null); } }); }
+    private List<MesProWorkOrderRespVO> buildWorkOrderRespVOList(List<MesProWorkOrderDO> list) {
+        if (CollUtil.isEmpty(list)) {
+            return Collections.emptyList();
+        }
+        Map<Long, MesProWorkOrderDO> workOrderMap = list.stream().collect(java.util.stream.Collectors.toMap(
+                MesProWorkOrderDO::getId, workOrder -> workOrder, (left, right) -> left, LinkedHashMap::new));
+        Map<Long, MesKingdeeProductionOrderSyncRecordDO> erpSyncRecordByWorkOrderId = productionOrderSyncRecordMapper
+                .selectByWorkOrderIds(convertSet(list, MesProWorkOrderDO::getId)).stream()
+                .collect(java.util.stream.Collectors.toMap(MesKingdeeProductionOrderSyncRecordDO::getWorkOrderId,
+                        record -> record));
+        Map<Long, MesMdItemDO> itemMap = itemService.getItemMap(convertSet(list, MesProWorkOrderDO::getProductId));
+        Map<Long, MesMdClientDO> clientMap = clientService.getClientMap(convertSet(list, MesProWorkOrderDO::getClientId));
+        Map<Long, MesMdVendorDO> vendorMap = vendorService.getVendorMap(convertSet(list, MesProWorkOrderDO::getVendorId));
+        Map<Long, MesMdUnitMeasureDO> unitMeasureMap = unitMeasureService
+                .getUnitMeasureMap(convertSet(itemMap.values(), MesMdItemDO::getUnitMeasureId));
+        Map<Long, MesProWorkOrderDO> parentMap = workOrderService
+                .getWorkOrderMap(convertSet(list, MesProWorkOrderDO::getParentId));
+        Map<Long, List<MesKingdeeProductionMaterialListDO>> materialListMap = buildMaterialListMapByWorkOrderId(list);
+        return BeanUtils.toBean(list, MesProWorkOrderRespVO.class, vo -> {
+            MesProWorkOrderDO workOrder = workOrderMap.get(vo.getId());
+            if (workOrder != null) {
+                vo.setProductSpecification(workOrder.getMaterialSpecification());
+            }
+            if (erpSyncRecordByWorkOrderId.containsKey(vo.getId())) {
+                // An ERP-linked order must show the ERP timestamp, including null for historical rows not yet resynced.
+                vo.setCreateTime(erpSyncRecordByWorkOrderId.get(vo.getId()).getSourceCreateTime());
+            }
+            MapUtils.findAndThen(itemMap, vo.getProductId(), item -> {
+                vo.setProductName(item.getName()).setProductCode(item.getCode());
+                MapUtils.findAndThen(unitMeasureMap, item.getUnitMeasureId(),
+                        unitMeasure -> vo.setUnitMeasureName(unitMeasure.getName()));
+            });
+            MapUtils.findAndThen(clientMap, vo.getClientId(), client -> vo.setClientName(client.getName())
+                    .setClientCode(client.getCode()));
+            MapUtils.findAndThen(vendorMap, vo.getVendorId(), vendor -> vo.setVendorName(vendor.getName())
+                    .setVendorCode(vendor.getCode()));
+            MapUtils.findAndThen(parentMap, vo.getParentId(), parent -> vo.setParentCode(parent.getCode()));
+            List<MesKingdeeProductionMaterialListDO> materialRows = materialListMap.get(vo.getId());
+            if (CollUtil.isNotEmpty(materialRows)) {
+                LinkedHashSet<String> billNos = new LinkedHashSet<>(
+                        convertList(materialRows, MesKingdeeProductionMaterialListDO::getSourceBillNo));
+                billNos.remove(null);
+                billNos.remove("");
+                vo.setProductionMaterialListCount((long) billNos.size());
+                vo.setProductionMaterialListSummary(billNos.isEmpty() ? null : String.join("、", billNos));
+            } else {
+                vo.setProductionMaterialListCount(0L);
+                vo.setProductionMaterialListSummary(null);
+            }
+        });
+    }
     private Map<Long, List<MesKingdeeProductionMaterialListDO>> buildMaterialListMapByWorkOrderId(List<MesProWorkOrderDO> list) { List<Long> workOrderIds = convertList(list, MesProWorkOrderDO::getId); if (CollUtil.isEmpty(workOrderIds)) { return Collections.emptyMap(); } return productionMaterialListMapper.selectListByWorkOrderIds(workOrderIds).stream().filter(item -> item.getWorkOrderId() != null).collect(java.util.stream.Collectors.groupingBy(MesKingdeeProductionMaterialListDO::getWorkOrderId, LinkedHashMap::new, java.util.stream.Collectors.toList())); }
     private RuntimeException manualOperationForbidden() { return exception(PRO_WORK_ORDER_MANUAL_OPERATION_FORBIDDEN); }
 }

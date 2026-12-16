@@ -41,7 +41,7 @@ for (const label of ['PQC', '提交内容']) {
 }
 assert.match(
   tableBlock,
-  /label="生产工单"[\s\S]*data-pqc-leader-work-order/,
+  /label="生产订单"[\s\S]*data-pqc-leader-work-order/,
   'PQC structured list must keep production work order as an explicit submitted-data column.'
 )
 for (const removedKey of ['workOrderCode', 'pqcResult', 'submissionContent']) {

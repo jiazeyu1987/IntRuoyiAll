@@ -87,23 +87,23 @@ assert.doesNotMatch(
 )
 assert.match(
   page,
-  /<el-tabs[\s\S]*v-model="activeInnerTab"[\s\S]*<el-tab-pane\s+label="生产组长"\s+name="productionLeader"/,
+  /<el-tabs[\s\S]*v-model="activeInnerTab"[\s\S]*<el-tab-pane\s+label="生产班长"\s+name="productionLeader"/,
   '页面必须提供生产组长内部 tab。'
 )
 assert.match(
   page,
-  /<el-tabs[\s\S]*v-model="activeInnerTab"[\s\S]*<el-tab-pane\s+label="一线PQC"\s+name="frontlinePqc"[\s\S]*<el-tab-pane\s+label="一线生产"\s+name="frontlineProduction"/,
+  /<el-tabs[\s\S]*v-model="activeInnerTab"[\s\S]*<el-tab-pane\s+label="检验填报"\s+name="frontlinePqc"[\s\S]*<el-tab-pane\s+label="生产作业"\s+name="frontlineProduction"/,
   '页面必须保留一线PQC内部 tab，并在其后新增一线生产内部 tab。'
 )
 assert.match(
   page,
-  /<el-tab-pane\s+label="一线生产"\s+name="frontlineProduction"[\s\S]*<el-tab-pane\s+label="订单分配"\s+name="orderAllocation"/,
-  '页面必须在一线生产后提供订单分配内部 tab。'
+  /<el-tab-pane\s+label="生产作业"\s+name="frontlineProduction"[\s\S]*<el-tab-pane\s+label="报工订单"\s+name="orderAllocation"/,
+  '页面必须在一线生产后提供报工订单内部 tab。'
 )
 assert.match(
   page,
-  /<el-tab-pane\s+label="订单分配"\s+name="orderAllocation"[\s\S]*<el-tab-pane\s+label="批记录映射"\s+name="batchRecordMapping"/,
-  '页面必须在订单分配后提供批记录映射内部 tab。'
+  /<el-tab-pane\s+label="报工订单"\s+name="orderAllocation"[\s\S]*<el-tab-pane\s+label="批记录映射"\s+name="batchRecordMapping"/,
+  '页面必须在报工订单后提供批记录映射内部 tab。'
 )
 assert.match(
   page,
@@ -349,7 +349,7 @@ const duties = [
   '工艺路线生产组长配置',
   '批记录解析与工序配置',
   '生产人员管理',
-  '报工分配与生产进度',
+  '按原订单复核报工与生产进度',
   '活跃订单与检验进度'
 ]
 for (const duty of duties) {
@@ -368,7 +368,7 @@ const frontlinePqcTasks = [
   '检验项名称与方法展示',
   '首检检验数量读取',
   '巡检抽样数量计算',
-  '电子密码提交',
+  '电子签名提交',
   '提交进入PQC组长管理列表'
 ]
 for (const task of frontlinePqcTasks) {
@@ -386,7 +386,7 @@ for (const requiredText of [
   '检验项名称而不是编号',
   '检验方法',
   '生产10000、抽样率0.4时检验数量为40',
-  '电子密码',
+  'PIN 码或密码',
   'PQC管理列表'
 ]) {
   assert.ok(page.includes(requiredText), `一线PQC职责描述必须包含：${requiredText}`)
@@ -400,7 +400,7 @@ const frontlineProductionTasks = [
   '设备可选性',
   '设备参数可选性',
   '设备参数限制规则',
-  '电子密码与待分配报工'
+  '电子签名与订单内报工'
 ]
 for (const task of frontlineProductionTasks) {
   assert.ok(page.includes(task), `一线生产任务列表必须包含：${task}`)
@@ -417,8 +417,8 @@ for (const requiredText of [
   '不良、设备和设备参数',
   '无设备工序',
   '无参数',
-  '所选员工的电子密码',
-  '报工管理页签等待分配'
+  '所选员工所设方式的 PIN 码或密码',
+  '提交内容带上员工选择的生产订单，供组长核对和批准'
 ]) {
   assert.ok(page.includes(requiredText), `一线生产职责描述必须包含：${requiredText}`)
 }

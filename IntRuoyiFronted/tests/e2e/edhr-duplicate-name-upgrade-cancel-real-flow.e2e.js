@@ -167,9 +167,9 @@ async function resolveProductName(page) {
     page,
     '/admin-api/mes/pro/work-order/product-name-options',
     { keyword: PRODUCT_NAME_KEYWORD },
-    '生产工单产品名称候选查询'
+    '生产订单产品名称候选查询'
   )
-  assert.ok(Array.isArray(options), `生产工单产品名称候选必须返回数组：${JSON.stringify(options)}`)
+  assert.ok(Array.isArray(options), `生产订单产品名称候选必须返回数组：${JSON.stringify(options)}`)
   const matched = options.map((item) => String(item || '').trim()).filter((item) => item.includes(PRODUCT_NAME_KEYWORD))
   assert.ok(matched.length > 0, `必须存在真实产品名称候选：${PRODUCT_NAME_KEYWORD} / ${JSON.stringify(options)}`)
   return matched.find((item) => item === PRODUCT_NAME_KEYWORD) || matched[0]

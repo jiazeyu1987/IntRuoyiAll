@@ -90,16 +90,32 @@ test('production report row action moves revision history out of the workbench',
   assert.doesNotMatch(pageSource, />\s*修改记录\s*</)
 })
 
-test('production report row action exposes allocation against formal active orders', () => {
-  assert.match(pageSource, /data-production-report-allocation-event-id/)
-  assert.match(pageSource, />\s*分配\s*</)
-  assert.match(pageSource, /@click="openAllocation\(row\)"/)
-  assert.match(pageSource, /const canAllocateSubmission = \(row: ProcessPoolTimelineEventVO\)/)
-  assert.match(pageSource, /const openAllocation = async \(event: ProcessPoolTimelineEventVO\)/)
-  assert.match(pageSource, /reviewDialogMode\.value\s*=\s*'ALLOCATION'/)
-  assert.match(pageSource, /reviewForm\.reviewStatus\s*=\s*'APPROVED'/)
-  assert.match(pageSource, /confirmTeamLeaderReportAllocation\(/)
-  assert.match(teamLeaderApiSource, /\/submission\/allocation\/confirm/)
+test('production report approval keeps its submitted order through the approval flow', () => {
+  assert.doesNotMatch(pageSource, /data-production-report-allocation-event-id/)
+  assert.doesNotMatch(pageSource, />\s*分配\s*</)
+  assert.match(pageSource, /const openProductionApproval = \(event: ProcessPoolTimelineEventVO\)/)
+  assert.match(pageSource, /data-production-report-approve-event-id="String\(row\.id\)"[\s\S]*@click="openProductionApproval\(row\)"/)
+  assert.match(pageSource, /reviewDialogMode\.value\s*=\s*'APPROVAL'/)
+  assert.match(pageSource, /data-team-leader-submitted-order-context[\s\S]*reviewEvent\?\.workOrderCode/)
+  assert.match(pageSource, /approveTeamLeaderProductionReport\(/)
+  assert.doesNotMatch(pageSource, /hasOverallocatedProductionAllocation|buildAllocationSubmitLines|allocationSnapshot/)
+  assert.match(teamLeaderApiSource, /\/submission\/approve/)
+  assert.doesNotMatch(teamLeaderApiSource, /\/submission\/allocation\/confirm|confirmTeamLeaderReportAllocation/)
+})
+
+test('disabled batch checkboxes stand out and corrected reports can be approved on their original order', () => {
+  assert.match(pageSource, /class="team-leader-workbench__submission-table"[\s\S]*:selectable="canBatchApproveSubmission"/)
+  assert.match(
+    pageSource,
+    /\.team-leader-workbench__submission-table :deep\(\.el-table__body \.el-checkbox\.is-disabled:not\(\.is-checked\) \.el-checkbox__inner\)\s*\{[\s\S]*border:\s*2px solid #[0-9a-f]{6};[\s\S]*background-color:\s*#[0-9a-f]{6};/
+  )
+
+  const approveEligibilityStart = pageSource.indexOf('const canApproveProductionSubmission =')
+  const approveEligibilityEnd = pageSource.indexOf('const batchApprovalVisible', approveEligibilityStart)
+  assert.ok(approveEligibilityStart >= 0 && approveEligibilityEnd > approveEligibilityStart)
+  assert.doesNotMatch(pageSource.slice(approveEligibilityStart, approveEligibilityEnd), /isProductionAllocationWithinOutput|hasApprovableProductionAllocation/)
+  assert.match(pageSource, /const canBatchApproveSubmission = \(row: ProcessPoolTimelineEventVO\) =>[\s\S]*canApproveProductionSubmission\(row\)/)
+  assert.doesNotMatch(pageSource, /confirmTeamLeaderReportAllocation|getCurrentTeamLeaderReportAllocation/)
 })
 
 test('production report revision log readable contract remains service-side only', () => {

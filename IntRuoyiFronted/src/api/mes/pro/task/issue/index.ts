@@ -4,7 +4,7 @@ import request from '@/config/axios'
 export interface ProTaskIssueVO {
   id: number // 编号
   taskId: number // 生产任务编号
-  workOrderId: number // 生产工单编号
+  workOrderId: number // 生产订单编号
   workstationId: number // 工作站编号
   sourceDocType: string // 来源单据类型
   sourceDocId: number // 来源单据编号

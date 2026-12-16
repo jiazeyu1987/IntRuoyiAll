@@ -323,7 +323,7 @@ async function verifyProductionPage(page, fixture) {
   await screen.getByText('员工', { exact: true }).waitFor({ state: 'visible', timeout: 30000 })
   await screen.getByText('主页', { exact: true }).waitFor({ state: 'visible', timeout: 30000 })
   await assertNotVisibleText(screen, '生产订单')
-  await assertNotVisibleText(screen, '生产工单')
+  await assertNotVisibleText(screen, '生产订单')
   await assertNotVisibleText(screen, '工单')
 
   await clickTopCard(screen, '工序')

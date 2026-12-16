@@ -62,10 +62,9 @@ import { ElMessage } from 'element-plus'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import type { ProcessPoolTimelineEventVO } from '@/api/mes/pro/processpool'
 import {
-  confirmTeamLeaderReportAllocation,
-  getCurrentTeamLeaderReportAllocation,
+  approveTeamLeaderProductionReport,
   reviewTeamLeaderSubmission,
-  type TeamLeaderReportAllocationConfirmReqVO,
+  type TeamLeaderProductionReportApproveReqVO,
   type TeamLeaderType
 } from '@/api/mes/pro/processpool/teamLeader'
 import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCenterInvalidation'
@@ -127,7 +126,7 @@ const submit = async () => {
   try {
     // Validate the complete selection before approving its first record. Keep the
     // displayed review context so concurrent changes are rejected by the server.
-    const allocations = new Map<number, TeamLeaderReportAllocationConfirmReqVO>()
+    const approvals = new Map<number, TeamLeaderProductionReportApproveReqVO>()
     for (const row of rows) {
       const contexts = row.expectedReviews
       if (!contexts?.length || contexts.some(context => !context.payloadHash ||
@@ -139,29 +138,20 @@ const submit = async () => {
         if (contexts.length !== 1 || context.eventId !== row.id || !context.reviewStatus || context.allocationVersion == null) {
           throw new Error('生产报工复核上下文无效，请刷新后重新勾选')
         }
-        const snapshot = await getCurrentTeamLeaderReportAllocation(row.id, leaderType)
-        if (!isCurrent()) return
-        if (snapshot.eventId !== row.id || snapshot.version !== context.allocationVersion) {
-          throw new Error('报工分配已变化，请刷新后重新勾选')
-        }
-        if (!snapshot.lines.some(line => line.editable && Number(line.allocatedQuantity) > 0)) {
-          throw new Error(`${row.actualEmployeeUserName}的报工没有可批准的订单分配，请先确认分配`)
-        }
-        allocations.set(row.id, {
-          eventId: row.id, leaderType, allocationMode: 'MANUAL', expectedReview: context,
-          expectedVersion: snapshot.version, idempotencyKey: createSecureUuid(),
-          signaturePassword: credential,
-          allocations: snapshot.lines.map(line => ({ activeOrderId: line.activeOrderId, allocatedQuantity: line.allocatedQuantity }))
+        approvals.set(row.id, {
+          eventId: row.id, leaderType, expectedReview: context,
+          expectedVersion: context.allocationVersion, idempotencyKey: createSecureUuid(),
+          signaturePassword: credential
         })
       }
     }
-    // Existing signed commands preserve permissions, per-record signature evidence,
-    // allocation checks and PQC aggregation. Stop immediately on a failed command.
+    // Validate every displayed review context before the first signed approval.
+    // Stop immediately if a row changes or one signed command fails.
     for (const row of rows) {
       if (!isCurrent()) return
       const success = invalidation.captureHandoffSourceSuccess('PROCESS_POOL_EVENT', row.id)
       if (leaderType === 'PRODUCTION') {
-        await confirmTeamLeaderReportAllocation(allocations.get(row.id)!)
+        await approveTeamLeaderProductionReport(approvals.get(row.id)!)
       } else {
         await reviewTeamLeaderSubmission({
           eventId: row.id, leaderType, reviewStatus: 'APPROVED',

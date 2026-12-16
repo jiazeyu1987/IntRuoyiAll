@@ -384,7 +384,7 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider, Appr
                 .businessContextTags(contextTags)
                 .businessStatus("TODO")
                 .currentNodeCode(task.getTaskDefinitionKey())
-                .currentNodeName(resolveCurrentNodeName(task.getName(), task.getTaskDefinitionKey(), variables))
+                .currentNodeName(diagnoseNodeName(task.getId(), task.getProcessInstanceId(), task.getName(), task.getTaskDefinitionKey(), variables))
                 .initiatorUserId(resolveProcessInstanceStartUserId(processInstance.getStartUserId(),
                         processInstance.getProcessVariables()))
                 .assigneeUserId(parseLong(task.getAssignee()))
@@ -449,7 +449,7 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider, Appr
                 .businessContextTags(resolveBusinessContextTags(variables))
                 .businessStatus("DONE")
                 .currentNodeCode(task.getTaskDefinitionKey())
-                .currentNodeName(resolveCurrentNodeName(task.getName(), task.getTaskDefinitionKey(), variables))
+                .currentNodeName(diagnoseNodeName(task.getId(), task.getProcessInstanceId(), task.getName(), task.getTaskDefinitionKey(), variables))
                 .initiatorUserId(resolveProcessInstanceStartUserId(instance.getStartUserId(),
                         instance.getProcessVariables()))
                 .assigneeUserId(parseLong(task.getAssignee()))
@@ -839,6 +839,33 @@ public class BpmNativeApprovalTaskProvider implements ApprovalTaskProvider, Appr
             }
         }
         return tags.isEmpty() ? null : tags;
+    }
+
+    private static String diagnoseNodeName(String taskId, String processId, String taskName,
+            String nodeCode, Map<String, Object> variables) {
+        String selected = resolveCurrentNodeName(taskName, nodeCode, variables);
+        String businessType = variables == null ? null : asText(variables.get("businessType"));
+        String branch;
+        if ("MES_ROUTE_BATCH_CHANGE_PUBLISH".equals(businessType)
+                || Objects.equals(BATCH_RECORD_VERSION_APPROVAL_BUSINESS_TYPE, businessType)
+                || Objects.equals(MES_ROUTE_VERSION_PUBLISH_BUSINESS_TYPE, businessType)
+                || Objects.equals(MES_ACTIVE_ORDER_VERSION_UPGRADE_RESTART_BUSINESS_TYPE, businessType)
+                || Objects.equals(EDHR_BATCH_EXECUTION_VOID_BUSINESS_TYPE, businessType)) {
+            branch = "business-type-mapping";
+        } else if (isEdhrExecutionApproval(variables)) {
+            branch = "edhr-mapping";
+        } else if (isRegistrationCertificateAccessApproval(variables)) {
+            branch = "registration-access-mapping";
+        } else if ("approveNode".equals(nodeCode)) {
+            branch = "approve-node-mapping";
+        } else {
+            branch = "task-name";
+        }
+        org.slf4j.LoggerFactory.getLogger(BpmNativeApprovalTaskProvider.class).debug(
+                "approval.node-source source=list taskId={} processId={} nodeCode={} branch={} nameLength={} taskNameLength={}",
+                taskId, processId, nodeCode, branch,
+                selected == null ? 0 : selected.length(), taskName == null ? 0 : taskName.length());
+        return selected;
     }
 
     private static String resolveCurrentNodeName(String taskName, String taskDefinitionKey,

@@ -62,11 +62,11 @@
       <el-divider>生产关联</el-divider>
       <el-row :gutter="16">
         <el-col :span="8">
-          <el-form-item label="生产工单" prop="workOrderId">
+          <el-form-item label="生产订单" prop="workOrderId">
             <ProWorkOrderSelect
               v-model="formData.workOrderId"
               :status="MesProWorkOrderStatusEnum.CONFIRMED"
-              placeholder="请选择生产工单"
+              placeholder="请选择生产订单"
               class="!w-1/1"
               :disabled="isFromPendingTask"
               @change="handleWorkOrderChange"
@@ -373,7 +373,7 @@ const formRules = reactive({
   code: [{ required: true, message: '检验单编号不能为空', trigger: 'blur' }],
   name: [{ required: true, message: '检验单名称不能为空', trigger: 'blur' }],
   type: [{ required: true, message: '检验类型不能为空', trigger: 'change' }],
-  workOrderId: [{ required: true, message: '生产工单不能为空', trigger: 'change' }],
+  workOrderId: [{ required: true, message: '生产订单不能为空', trigger: 'change' }],
   workstationId: [{ required: true, message: '工位不能为空', trigger: 'change' }],
   checkQuantity: [{ required: true, message: '检测数量不能为空', trigger: 'blur' }],
   qualifiedQuantity: [{ required: true, message: '合格品数量不能为空', trigger: 'blur' }],
@@ -400,7 +400,7 @@ const handleScrapChanged = () => {
     (formData.value.otherScrapQuantity || 0)
 }
 
-/** 生产工单变更：清空关联的任务等信息 */
+/** 生产订单变更：清空关联的任务等信息 */
 const handleWorkOrderChange = () => {
   formData.value.taskId = undefined
 }

@@ -36,7 +36,7 @@ class ErpKingdeeProductionMaterialListClientImplTest {
         RestTemplate template = new RestTemplate();
         MockRestServiceServer server = MockRestServiceServer.bindTo(template).build();
         expectLogin(server, "session=test");
-        String row = "[[1001,\"B001\",\"P001\",\"MO001\",1,\"C\",\"M001\",\"material\",\"\",\"\",1,1,\"unit\",\"\",1,\"\",\"\",\"\"]]";
+        String row = "[[1001,\"B001\",\"P001\",\"MO001\",1,\"C\",\"M001\",\"material\",\"\",\"\",1,1,\"unit\",\"\",1,\"\",\"\",\"\",\"2026-06-12 08:00:00\"]]";
         expectPage(server, 0, "session=test", row);
         expectPage(server, 1, "session=test", row);
         var properties = buildProperties();
@@ -54,7 +54,7 @@ class ErpKingdeeProductionMaterialListClientImplTest {
         MockRestServiceServer server = MockRestServiceServer.bindTo(template).build();
         expectLogin(server, "session=test");
         expectPage(server, 0, "session=test",
-                "[[1001,\"B001\",\"P001\",\"MO001\",1,\"C\",\"M001\",\"material\",\"\",\"\",1,1,\"unit\",\"\",1,\"\",\"\",\"invalid-time\"]]");
+                "[[1001,\"B001\",\"P001\",\"MO001\",1,\"C\",\"M001\",\"material\",\"\",\"\",1,1,\"unit\",\"\",1,\"\",\"\",\"invalid-time\",\"2026-06-12 08:00:00\"]]");
         var client = new ErpKingdeeProductionMaterialListClientImpl(template);
         var executor = org.mockito.Mockito.mock(cn.iocoder.yudao.module.erp.service.sync.runtime.ErpKingdeeSyncItemExecutor.class);
         org.springframework.test.util.ReflectionTestUtils.setField(client, "itemExecutor", executor);
@@ -71,7 +71,7 @@ class ErpKingdeeProductionMaterialListClientImplTest {
         server.expect(requestTo(containsString("ValidateUser")))
                 .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.TEXT_PLAIN)
                         .header(HttpHeaders.SET_COOKIE, "session=test; Path=/"));
-        String good = "[1001,\"B001\",\"P001\",\"MO001\",1,\"C\",\"M001\",\"material\",\"\",\"\",1,1,\"unit\",\"\",1,\"\",\"\",\"\"]";
+        String good = "[1001,\"B001\",\"P001\",\"MO001\",1,\"C\",\"M001\",\"material\",\"\",\"\",1,1,\"unit\",\"\",1,\"\",\"\",\"\",\"2026-06-12 08:00:00\"]";
         String bad = good.replace(",1,\"unit\",\"\",1,", ",1,\"unit\",\"\",\"invalid\",");
         server.expect(requestTo(containsString("ExecuteBillQuery")))
                 .andRespond(withSuccess("[" + good + "]", MediaType.TEXT_PLAIN));
@@ -162,7 +162,7 @@ class ErpKingdeeProductionMaterialListClientImplTest {
         server.expect(requestTo(containsString("ExecuteBillQuery")))
                 .andExpect(content().string(containsString("%22StartRow%22%3A0")))
                 .andExpect(content().string(containsString("FBillNo+ASC%2CFMoBillNo+ASC%2CFMoEntrySeq+ASC%2CFMaterialID2.FNumber+ASC%2CFMOEntryID+ASC")))
-                .andRespond(withSuccess("[[1001,\"B001\",\"P001\",\"MO001\",1,\"C\",\"M001\",\"物料\",\"\",\"\",1,1,\"支\",\"\",1,\"\",\"\",\"\"]]", MediaType.TEXT_PLAIN));
+                .andRespond(withSuccess("[[1001,\"B001\",\"P001\",\"MO001\",1,\"C\",\"M001\",\"物料\",\"\",\"\",1,1,\"支\",\"\",1,\"\",\"\",\"\",\"2026-06-12 08:00:00\"]]", MediaType.TEXT_PLAIN));
         server.expect(requestTo(containsString("ExecuteBillQuery")))
                 .andExpect(request -> assertEquals(0, committed.get()))
                 .andExpect(content().string(containsString("%22StartRow%22%3A1")))
@@ -207,7 +207,7 @@ class ErpKingdeeProductionMaterialListClientImplTest {
         MockRestServiceServer server = MockRestServiceServer.bindTo(template).build();
         ErpKingdeeProperties properties = buildProperties();
         properties.getProductionOrder().setQueryLimit(1);
-        String row = "[[1001,\"B001\",\"P001\",\"MO001\",1,\"C\",\"M001\",\"物料\",\"\",\"\",1,1,\"支\",\"\",1,\"\",\"\",\"\"]]";
+        String row = "[[1001,\"B001\",\"P001\",\"MO001\",1,\"C\",\"M001\",\"物料\",\"\",\"\",1,1,\"支\",\"\",1,\"\",\"\",\"\",\"2026-06-12 08:00:00\"]]";
         expectLogin(server, "session=old");
         expectPage(server, 0, "session=old", row);
         expectPage(server, 1, "session=old", SESSION_LOST);
@@ -296,7 +296,7 @@ class ErpKingdeeProductionMaterialListClientImplTest {
                 .andRespond(withSuccess("{\"LoginResultType\":1}", MediaType.TEXT_PLAIN)
                         .header(HttpHeaders.SET_COOKIE, "session=test"));
         server.expect(requestTo(containsString("ExecuteBillQuery")))
-                .andRespond(withSuccess("[[1001,\"B001\",\"P001\",\"MO001\",1,\"C\",\"M001\",\"物料\",\"\",\"\",1,1,\"支\",\"\",1,\"\",\"\",\"\"]]", MediaType.TEXT_PLAIN));
+                .andRespond(withSuccess("[[1001,\"B001\",\"P001\",\"MO001\",1,\"C\",\"M001\",\"物料\",\"\",\"\",1,1,\"支\",\"\",1,\"\",\"\",\"\",\"2026-06-12 08:00:00\"]]", MediaType.TEXT_PLAIN));
         ErpKingdeeProperties properties = buildProperties();
         properties.getProductionOrder().setQueryLimit(500);
         IllegalStateException databaseFailure = new IllegalStateException("database failed");
@@ -393,6 +393,7 @@ class ErpKingdeeProductionMaterialListClientImplTest {
                 .andExpect(header(HttpHeaders.COOKIE, containsString("kdservice-sessionid=abc")))
                 .andExpect(content().string(containsString("PRD_PPBOM")))
                 .andExpect(content().string(containsString("FMOEntryID")))
+                .andExpect(content().string(containsString("FCreateDate")))
                 .andExpect(content().string(containsString("FBillNo")))
                 .andExpect(content().string(containsString("FMoBillNo")))
                 .andExpect(content().string(containsString("FDocumentStatus")))
@@ -407,7 +408,7 @@ class ErpKingdeeProductionMaterialListClientImplTest {
                 .andExpect(content().string(containsString("FModifyDate+%3E%3D+%272026-06-12+08%3A00%3A00%27")))
                 .andExpect(content().string(containsString("FModifyDate+%3C+%272026-06-12+09%3A00%3A00%27")))
                 .andRespond(withSuccess("""
-                        [[1001,"PPBOM0030888","AW.106.03.08.10","CODXMO20260",1,"C","A001.02.014.300","造影导管软端","4F","标准件",3,1000,"支","ZYDG-001",1,"直接领料","2026-06-13","2026-06-12T08:30:00"]]
+                        [[1001,"PPBOM0030888","AW.106.03.08.10","CODXMO20260",1,"C","A001.02.014.300","造影导管软端","4F","标准件",3,1000,"支","ZYDG-001",1,"直接领料","2026-06-13","2026-06-12T08:30:00","2026-05-28 14:20:00"]]
                         """, MediaType.APPLICATION_JSON));
 
         List<ErpKingdeeProductionMaterialList> rows = client.fetchProductionMaterialListsModifiedBetween(properties,
@@ -427,6 +428,7 @@ class ErpKingdeeProductionMaterialListClientImplTest {
         assertEquals(new BigDecimal("1"), row.getRequiredQuantity());
         assertEquals(LocalDateTime.of(2026, 6, 13, 0, 0), row.getDemandTime());
         assertEquals(LocalDateTime.of(2026, 6, 12, 8, 30), row.getSourceModifyTime());
+        assertEquals(LocalDateTime.of(2026, 5, 28, 14, 20), row.getSourceCreateTime());
         server.verify();
     }
 
@@ -449,7 +451,7 @@ class ErpKingdeeProductionMaterialListClientImplTest {
                 .andExpect(content().string(containsString("%22StartRow%22%3A0")))
                 .andExpect(content().string(containsString("%22Limit%22%3A1")))
                 .andRespond(withSuccess("""
-                        [[1001,"PPBOM0030818","YXN.037.011.1002","881MO090863",1,"C","A001.02.014.300","造影导管软端","4F","标准件",3,1000,"支","ZYDG-001",1,"直接领料","2024-02-13","2024-02-12 08:30:00"]]
+                        [[1001,"PPBOM0030818","YXN.037.011.1002","881MO090863",1,"C","A001.02.014.300","造影导管软端","4F","标准件",3,1000,"支","ZYDG-001",1,"直接领料","2024-02-13","2024-02-12 08:30:00","2023-12-20 09:15:00"]]
                         """, MediaType.APPLICATION_JSON));
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
                 .andExpect(method(org.springframework.http.HttpMethod.POST))
@@ -549,7 +551,7 @@ class ErpKingdeeProductionMaterialListClientImplTest {
 
     private static String resumeRow(int id, String child) {
         return "[" + id + ",\"B001\",\"P001\",\"MO001\",1,\"C\",\"" + child
-                + "\",\"material\",\"\",\"\",1,1,\"unit\",\"\",1,\"\",\"\",\"2026-11-28 08:00:00\"," + id + "]";
+                + "\",\"material\",\"\",\"\",1,1,\"unit\",\"\",1,\"\",\"\",\"2026-11-28 08:00:00\",\"2026-11-27 07:00:00\"," + id + "]";
     }
 
     private static ErpKingdeeProperties buildProperties() {

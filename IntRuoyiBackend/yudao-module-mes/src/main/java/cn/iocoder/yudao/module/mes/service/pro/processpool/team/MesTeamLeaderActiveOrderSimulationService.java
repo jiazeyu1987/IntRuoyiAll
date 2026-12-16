@@ -370,7 +370,7 @@ public class MesTeamLeaderActiveOrderSimulationService {
         Long workstationId = requireFormalWorkstation(activeOrder, snapshot);
         List<Map<String, Object>> deviceParameterReadings =
                 resolveSimulationDeviceParameterReadings(snapshot, leaderUserId, defaultDevice);
-        Map<String, Object> payload = buildSimulationMaterialPayload(activeOrder, routeVersion, snapshot, quantity,
+        Map<String, Object> payload = buildSimulationMaterialPayload(activeOrder, snapshot, quantity,
                 defaultDevice, deviceParameterReadings, "STAGE1".equals(simulationStage));
         payload.put("simulated", true);
         payload.put("activeOrderId", activeOrder.getId());
@@ -386,7 +386,7 @@ public class MesTeamLeaderActiveOrderSimulationService {
         }
         Long feedbackId = createZeroLossProductionFeedback(activeOrder, snapshot, quantity, leaderUserId, now,
                 simulationStage, simulationRunId);
-        createSimulationOutputMaterialFacts(activeOrder, routeVersion, snapshot, feedbackId, quantity, defaultDevice,
+        createSimulationOutputMaterialFacts(activeOrder, snapshot, feedbackId, quantity, defaultDevice,
                 deviceParameterReadings);
         Long signatureId = recordStage1SimulationSignature(leaderUserId,
                 MesProBatchRecordExecutionSignatureService.ACTION_PRODUCTION_SUBMIT, activeOrder.getId(),
@@ -427,16 +427,17 @@ public class MesTeamLeaderActiveOrderSimulationService {
     }
 
     private Map<String, Object> buildSimulationMaterialPayload(MesProcessPoolActiveOrderDO activeOrder,
-                                                                MesProRouteVersionDO routeVersion,
                                                                 MesProcessPoolActiveOrderProcessSnapshotDO snapshot,
                                                                 BigDecimal outputQuantity,
                                                                 SimulationDevice defaultDevice,
                                                                 List<Map<String, Object>> deviceParameterReadings,
                                                                 boolean progressOnly) {
-        JSONObject routeSnapshot = parseRouteSnapshot(activeOrder, routeVersion);
-        JSONObject processConfig = requireSingleProcessConfig(routeSnapshot, snapshot.getRouteProcessId());
+        JSONObject processConfig = requireFrozenProductionConfig(activeOrder, snapshot);
         List<Long> inputMaterialIds = parseMaterialIds(processConfig, "inputMaterialIds");
         List<Long> outputMaterialIds = parseMaterialIds(processConfig, "outputMaterialIds");
+        Map<Long, BigDecimal> outputFactors = requireOutputMaterialFactors(activeOrder, processConfig,
+                outputMaterialIds);
+        BigDecimal orderQuantity = requireOrderQuantity(activeOrder, snapshot);
         Map<Long, MesMdItemDO> materialsById = requireMaterialMasters(inputMaterialIds, outputMaterialIds);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("deviceParameterReadings", deviceParameterReadings);
@@ -445,7 +446,8 @@ public class MesTeamLeaderActiveOrderSimulationService {
                 .map(materialId -> inputMaterialDetail(materialsById.get(materialId), activeOrder.getWorkOrderId(), progressOnly))
                 .toList());
         payload.put("materialDetails", outputMaterialIds.stream()
-                .map(materialId -> outputMaterialDetail(materialsById.get(materialId), outputQuantity,
+                .map(materialId -> outputMaterialDetail(materialsById.get(materialId),
+                        orderQuantity.multiply(outputFactors.get(materialId)),
                         defaultDevice, deviceParameterReadings))
                 .toList());
         return payload;
@@ -463,25 +465,79 @@ public class MesTeamLeaderActiveOrderSimulationService {
     }
 
     private void createSimulationOutputMaterialFacts(MesProcessPoolActiveOrderDO activeOrder,
-                                                     MesProRouteVersionDO routeVersion,
                                                      MesProcessPoolActiveOrderProcessSnapshotDO snapshot,
                                                      Long feedbackId, BigDecimal outputQuantity,
                                                      SimulationDevice defaultDevice,
                                                      List<Map<String, Object>> deviceParameterReadings) {
-        JSONObject processConfig = requireSingleProcessConfig(parseRouteSnapshot(activeOrder, routeVersion),
-                snapshot.getRouteProcessId());
+        JSONObject processConfig = requireFrozenProductionConfig(activeOrder, snapshot);
         List<Long> outputMaterialIds = parseMaterialIds(processConfig, "outputMaterialIds");
         if (outputMaterialIds.isEmpty()) {
             return;
         }
+        Map<Long, BigDecimal> outputFactors = requireOutputMaterialFactors(activeOrder, processConfig,
+                outputMaterialIds);
+        BigDecimal orderQuantity = requireOrderQuantity(activeOrder, snapshot);
         Map<Long, MesMdItemDO> materials = requireMaterialMasters(List.of(), outputMaterialIds);
         List<MesProFeedbackMaterialCreateCommand.Entry> entries = outputMaterialIds.stream()
-                .map(materialId -> toSimulationMaterialEntry(materials.get(materialId), outputQuantity, defaultDevice,
+                .map(materialId -> toSimulationMaterialEntry(materials.get(materialId),
+                        orderQuantity.multiply(outputFactors.get(materialId)), defaultDevice,
                         deviceParameterReadings))
                 .toList();
         feedbackMaterialService.createMaterials(new MesProFeedbackMaterialCreateCommand(feedbackId,
                 activeOrder.getId(), activeOrder.getWorkOrderId(), activeOrder.getRouteId(),
                 activeOrder.getRouteVersionId(), snapshot.getRouteProcessId(), snapshot.getProcessId(), entries));
+    }
+
+    private JSONObject requireFrozenProductionConfig(MesProcessPoolActiveOrderDO activeOrder,
+                                                      MesProcessPoolActiveOrderProcessSnapshotDO snapshot) {
+        try {
+            JSONObject config = JSON.parseObject(snapshot.getProductionConfigSnapshotJson());
+            if (config == null || !Objects.equals(config.getLong("routeProcessId"), snapshot.getRouteProcessId())
+                    || !Objects.equals(config.getLong("processId"), snapshot.getProcessId())) {
+                throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "productionConfigSnapshot");
+            }
+            return config;
+        } catch (RuntimeException ex) {
+            throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED,
+                    "activeOrderId=" + activeOrder.getId() + ", productionConfigSnapshot");
+        }
+    }
+
+    private Map<Long, BigDecimal> requireOutputMaterialFactors(MesProcessPoolActiveOrderDO activeOrder,
+                                                               JSONObject config,
+                                                               List<Long> outputMaterialIds) {
+        JSONObject rawFactors = config.getJSONObject("outputMaterialQuantityFactors");
+        if (rawFactors == null && outputMaterialIds.isEmpty()) return Map.of();
+        if (rawFactors == null) {
+            throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED,
+                    "activeOrderId=" + activeOrder.getId() + ", outputMaterialQuantityFactors");
+        }
+        Set<String> expected = outputMaterialIds.stream().map(String::valueOf)
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        if (!rawFactors.keySet().equals(expected)) {
+            throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED,
+                    "activeOrderId=" + activeOrder.getId() + ", outputMaterialQuantityFactorScope");
+        }
+        Map<Long, BigDecimal> factors = new LinkedHashMap<>();
+        for (Long materialId : outputMaterialIds) {
+            BigDecimal factor = rawFactors.getBigDecimal(String.valueOf(materialId));
+            if (factor == null || factor.signum() <= 0) {
+                throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED,
+                        "activeOrderId=" + activeOrder.getId() + ", outputMaterialQuantityFactor");
+            }
+            factors.put(materialId, factor);
+        }
+        return factors;
+    }
+
+    private BigDecimal requireOrderQuantity(MesProcessPoolActiveOrderDO activeOrder,
+                                            MesProcessPoolActiveOrderProcessSnapshotDO snapshot) {
+        BigDecimal quantity = snapshot.getErpFixedQuantitySnapshot();
+        if (quantity == null || quantity.signum() <= 0) {
+            throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED,
+                    "activeOrderId=" + activeOrder.getId() + ", erpFixedQuantitySnapshot");
+        }
+        return quantity;
     }
 
     private MesProFeedbackMaterialCreateCommand.Entry toSimulationMaterialEntry(MesMdItemDO material,

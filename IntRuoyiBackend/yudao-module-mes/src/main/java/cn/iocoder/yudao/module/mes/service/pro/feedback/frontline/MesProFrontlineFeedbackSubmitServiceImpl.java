@@ -248,7 +248,7 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
         MesWorkflowDiagnostics.reference("eventId", processPoolEventId);
         MesProFrontlineProcessPoolContextReqVO context = reqVO.getProcessPoolContext();
         BigDecimal allocationQuantity = materialSubmission == null
-                ? reqVO.getFeedbackPayload().getOutputQuantity() : materialSubmission.progressQuantity();
+                ? reqVO.getFeedbackPayload().getOutputQuantity() : materialSubmission.productionQuantity();
         if (allocationQuantity.compareTo(BigDecimal.ZERO) > 0) {
             processPoolSubmitEventService.createInitialAllocation(processPoolEventId,
                     context.getActiveOrderId(), allocationQuantity);
@@ -502,7 +502,7 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
         List<MesProFrontlineFeedbackPayloadReqVO.LossDetailReqVO> lossDetails = submission.materials().stream()
                 .flatMap(material -> material.lossDetails().stream())
                 .toList();
-        feedback.setOutputQuantity(submission.progressQuantity())
+        feedback.setOutputQuantity(submission.productionQuantity())
                 .setLossQuantity(submission.totalLossQuantity())
                 .setLossDetails(lossDetails)
                 .setSelectedDevices(submission.materials().stream()
@@ -522,7 +522,8 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
         feedback.setLossReasonId(firstLoss == null ? null : firstLoss.reasonId());
         Map<String, Object> rawPayload = new java.util.LinkedHashMap<>(reqVO.getRawPayload());
         rawPayload.put("materialDetails", reqVO.getMaterialDetails());
-        rawPayload.put("progressQuantity", submission.progressQuantity());
+        rawPayload.put("outputQuantity", submission.productionQuantity());
+        rawPayload.put("progressQuantity", submission.productionQuantity());
         reqVO.setRawPayload(rawPayload);
     }
 
@@ -792,11 +793,11 @@ public class MesProFrontlineFeedbackSubmitServiceImpl {
     private void applyFormalFeedbackAggregate(
             MesProFrontlineFeedbackSplitPayload splitPayload,
             MesProFrontlineFeedbackMaterialSubmission submission) {
-        BigDecimal progressQuantity = submission.progressQuantity();
+        BigDecimal productionQuantity = submission.productionQuantity();
         BigDecimal lossQuantity = submission.totalLossQuantity();
         splitPayload.getFeedbackPayload()
-                .setFeedbackQuantity(progressQuantity.add(lossQuantity))
-                .setQualifiedQuantity(progressQuantity)
+                .setFeedbackQuantity(productionQuantity.add(lossQuantity))
+                .setQualifiedQuantity(productionQuantity)
                 .setUnqualifiedQuantity(lossQuantity);
     }
 

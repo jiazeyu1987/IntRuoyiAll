@@ -31,6 +31,7 @@ import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrReverseTrac
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrReverseTraceModels.QueryResponse;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrReverseTraceModels.TargetScope;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,6 +57,7 @@ import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTraceService {
 
     private static final String RELEASED_HISTORY = "RELEASED_HISTORY";
@@ -178,18 +180,42 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
     @Override
     @Transactional(readOnly = true)
     public QueryResponse query(QueryRequest request) {
+        long queryStarted = System.nanoTime();
+        String traceId = cn.iocoder.yudao.framework.common.util.monitor.TracerUtils.getTraceId();
+        TargetScope scope = request == null ? null : request.getTargetScope();
+        log.info("edhr_reverse_trace_query traceId={} event=STAGE_BEGIN stage=validate_request scopeKind={} hasTimeFrom={} hasTimeTo={} conditionCount={} matchMode={} pageNo={} pageSize={}",
+                traceId, scope == null ? null : scope.getKind(),
+                scope != null && scope.getReleaseApprovedFrom() != null,
+                scope != null && scope.getReleaseApprovedTo() != null,
+                request == null || request.getConditions() == null ? 0 : request.getConditions().size(),
+                request == null ? null : request.getMatchMode(), request == null ? null : request.getPageNo(),
+                request == null ? null : request.getPageSize());
         validateQueryRequest(request);
         Long anchorId = parsePositiveId(request.getAnchorBatchExecutionId(), "anchorBatchExecutionId");
+        log.info("edhr_reverse_trace_query traceId={} event=STAGE_BEGIN stage=load_anchor", traceId);
+        long stageStarted = System.nanoTime();
         MesProEdhrBatchExecutionDO anchor = loadReleasedBatch(anchorId);
+        long anchorMillis = elapsedMillis(stageStarted);
+        log.info("edhr_reverse_trace_query traceId={} event=STAGE_BEGIN stage=scan_candidates", traceId);
+        stageStarted = System.nanoTime();
         List<MesProEdhrBatchExecutionDO> candidates = loadReleasedCandidates(request.getTargetScope());
+        long candidatesMillis = elapsedMillis(stageStarted);
         var readSession = new MesProEdhrReverseTraceReadSession();
+        log.info("edhr_reverse_trace_query traceId={} event=STAGE_BEGIN stage=validate_common_chains candidateCount={}", traceId, candidates.size());
+        stageStarted = System.nanoTime();
         try {
             validateCommonChains(anchor, candidates, readSession);
         } catch (IllegalStateException exception) {
             if (!isSourceFailure(exception)) throw exception;
+            log.warn("edhr_reverse_trace_query traceId={} stage=validate_common_chains result=BLOCKED candidateCount={} elapsedMs={}",
+                    traceId, candidates.size(), elapsedMillis(stageStarted));
             return blockedQuery(new QueryResponse(), sourceFailureCode(exception), sourceFailureReason(exception));
         }
+        long chainsMillis = elapsedMillis(stageStarted);
+        log.info("edhr_reverse_trace_query traceId={} event=STAGE_BEGIN stage=calculate_catalog candidateCount={}", traceId, candidates.size());
+        stageStarted = System.nanoTime();
         CatalogSnapshot snapshot = calculateCatalogSnapshot(anchor, candidates, readSession);
+        long catalogMillis = elapsedMillis(stageStarted);
         String currentCatalogVersion = snapshot.version();
         String queryHash = canonicalQueryHash(request, currentCatalogVersion, snapshot.sourceDigest());
         QueryResponse base = new QueryResponse()
@@ -203,6 +229,8 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
                         .setNotApplicableBatchCount(0))
                 .setList(new ArrayList<>());
         if (!Objects.equals(currentCatalogVersion, request.getCatalogVersion())) {
+            logQuery(traceId, request, candidates.size(), 0, anchorMillis, candidatesMillis, chainsMillis,
+                    catalogMillis, 0, "CATALOG_STALE", queryStarted);
             return blockedQuery(base, CATALOG_STALE, "目录版本已过期或锚点资料已变化");
         }
         if (anchor == null) {
@@ -214,13 +242,22 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
         if (!hasCompleteAdapterCoverage()) {
             return blockedQuery(base, SOURCE_MISSING, "六类正式来源适配器未完整接入");
         }
+        log.info("edhr_reverse_trace_query traceId={} event=STAGE_BEGIN stage=resolve_adapters", traceId);
+        stageStarted = System.nanoTime();
         AdapterResolution resolution = resolveAdapters(anchor, request.getConditions(), snapshot.adapters());
+        long adapterResolutionMillis = elapsedMillis(stageStarted);
         if (!resolution.complete()) {
+            log.info("edhr_reverse_trace_query traceId={} stage=resolve_adapters result=BLOCKED stageMs={}", traceId, adapterResolutionMillis);
             return blockedQuery(base, resolution.reasonCode(), resolution.reason());
         }
+        log.info("edhr_reverse_trace_query traceId={} event=STAGE_BEGIN stage=evaluate_candidates candidateCount={}", traceId, candidates.size());
+        stageStarted = System.nanoTime();
         Evaluation evaluation = evaluateCandidates(candidates, request.getConditions(), resolution.byCategory(), readSession, request.getMatchMode());
+        long evaluationMillis = elapsedMillis(stageStarted);
         base.getCoverage().setEvaluatedBatchCount(candidates.size());
         if (evaluation.blockedReason() != null) {
+            logQuery(traceId, request, candidates.size(), 0, anchorMillis, candidatesMillis, chainsMillis,
+                    catalogMillis, evaluationMillis, "BLOCKED", queryStarted);
             return blockedQuery(base, evaluation.blockedReason(), evaluation.reason());
         }
         List<MesProEdhrBatchExecutionDO> matched = evaluation.matched();
@@ -230,12 +267,33 @@ public class MesProEdhrReverseTraceServiceImpl implements MesProEdhrReverseTrace
                 .map(batch -> toQueryItem(batch, anchorId, request.getConditions()))
                 .toList();
         if (matched.isEmpty()) {
+            logQuery(traceId, request, candidates.size(), 0, anchorMillis, candidatesMillis, chainsMillis,
+                    catalogMillis, evaluationMillis, NO_MATCH, queryStarted);
             return base.setQueryStatus(NO_MATCH).setCoverageStatus(COMPLETE).setTotal(0L).setOrderCount(0L).setBatchCount(0L);
         }
+        logQuery(traceId, request, candidates.size(), matched.size(), anchorMillis, candidatesMillis, chainsMillis,
+                catalogMillis, evaluationMillis, MATCHED, queryStarted);
         return base.setQueryStatus(MATCHED).setCoverageStatus(COMPLETE).setList(new ArrayList<>(items))
                 .setTotal((long) matched.size())
                 .setOrderCount(matched.stream().map(MesProEdhrBatchExecutionDO::getWorkOrderId).distinct().count())
                 .setBatchCount(matched.stream().map(batch -> java.util.Arrays.asList(batch.getWorkOrderId(), batch.getBatchCode())).distinct().count());
+    }
+
+    private static long elapsedMillis(long started) {
+        return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+    }
+
+    private static void logQuery(String traceId, QueryRequest request, int candidateCount, int matchedCount,
+                                 long anchorMs, long candidatesMs, long chainsMs, long catalogMs,
+                                 long evaluationMs, String result, long queryStarted) {
+        TargetScope scope = request.getTargetScope();
+        log.info("edhr_reverse_trace_query traceId={} result={} scopeKind={} hasTimeFrom={} hasTimeTo={} conditionCount={} matchMode={} pageNo={} pageSize={} candidateCount={} matchedCount={} anchorMs={} candidatesMs={} chainsMs={} catalogMs={} evaluationMs={} totalMs={}",
+                traceId, result, scope == null ? null : scope.getKind(),
+                scope != null && scope.getReleaseApprovedFrom() != null,
+                scope != null && scope.getReleaseApprovedTo() != null,
+                request.getConditions() == null ? 0 : request.getConditions().size(), request.getMatchMode(),
+                request.getPageNo(), request.getPageSize(), candidateCount, matchedCount, anchorMs, candidatesMs,
+                chainsMs, catalogMs, evaluationMs, elapsedMillis(queryStarted));
     }
 
     @Override

@@ -221,7 +221,10 @@ public class MesProcessPoolPqcInspectionCorrectionService {
         if (ownReturn != null && command.getInspectionTotal() == null) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "inspectionTotal");
         }
-        if (command.getInspectionTotal() != null) {
+        if (command.getInspectionTotal() != null && command.getInspectionTotal() <= 0) {
+            throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "inspectionTotal");
+        }
+        if (command.getInspectionTotal() != null && !"FIRST".equals(task.getInspectionType())) {
             var sampling = samplingRecalculation.calculate(task, command.getInspectionTotal());
             var plan = new java.util.LinkedHashMap<>(MesPqcInspectionItemPlan.require(task));
             sampling.forEach((code, evidence) -> plan.put(code, evidence.inspectionQuantity()));

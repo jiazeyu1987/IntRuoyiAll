@@ -31,15 +31,18 @@ public final class ApprovalListFilterSql {
         if (facts.containsKey("extraSummary")) summary = join(summary,value(facts,"extraSummary"));
         return Map.of(
                 "source",text("CONCAT("+value(facts,"moduleLabel")+",' ',"+value(facts,"sourceLabel")+")"),
-                "capabilities",textCollection(value(facts,"capabilities"),
-                        "SELECT 1 FROM (SELECT 'AUDIT' capability UNION ALL SELECT 'EVIDENCE_LEDGER' UNION ALL SELECT 'NOTIFICATION' UNION ALL SELECT 'REMINDER' UNION ALL SELECT 'SIGNATURE_AUTHORIZATION' UNION ALL SELECT 'TIMELINE') afc WHERE FIND_IN_SET(afc.capability,REPLACE("+value(facts,"capabilities")+",' ',','))>0","afc.capability"),
+                "capabilities",textCollection(capabilityDisplay(value(facts,"capabilities"),value(facts,"requiresSignature")),
+                        "SELECT displayed_capability FROM (SELECT CASE afc.capability WHEN 'AUDIT' THEN '审计' WHEN 'EVIDENCE_LEDGER' THEN '证据账本' WHEN 'NOTIFICATION' THEN '通知' WHEN 'REMINDER' THEN '催办' WHEN 'SIGNATURE_AUTHORIZATION' THEN '签名授权' WHEN 'TIMELINE' THEN '轨迹' END displayed_capability FROM (SELECT 'AUDIT' capability UNION ALL SELECT 'EVIDENCE_LEDGER' UNION ALL SELECT 'NOTIFICATION' UNION ALL SELECT 'REMINDER' UNION ALL SELECT 'SIGNATURE_AUTHORIZATION' UNION ALL SELECT 'TIMELINE') afc WHERE FIND_IN_SET(afc.capability,REPLACE("+value(facts,"capabilities")+",' ',','))>0 UNION ALL SELECT '签名' displayed_capability WHERE "+value(facts,"requiresSignature")+"=TRUE UNION ALL SELECT afc.capability FROM (SELECT 'AUDIT' capability UNION ALL SELECT 'EVIDENCE_LEDGER' UNION ALL SELECT 'NOTIFICATION' UNION ALL SELECT 'REMINDER' UNION ALL SELECT 'SIGNATURE_AUTHORIZATION' UNION ALL SELECT 'TIMELINE') afc WHERE FIND_IN_SET(afc.capability,REPLACE("+value(facts,"capabilities")+",' ',','))>0) afcv","afcv.displayed_capability"),
                 "keyword",text(summary),"businessSummary",text(summary),"applicant",text(applicant),
                 "node",text(join(value(facts,"nodeName"),nodeSub)),"reviewer",text(reviewer),
-                "approvalResult",text(join(decisionLabel,recorded(value(facts,"decisionSourceStatus")),
-                        "CASE " + value(facts,"result") + " WHEN 'APPROVE' THEN '通过' WHEN 'REJECT' THEN '驳回' ELSE '' END")),
-                "approvalRemark",text(join(recorded(value(facts,"remark")),value(facts,"sourceRemark"),
-                        value(facts,"terminationReason"),recorded(value(facts,"evidenceType")),recorded(value(facts,"evidenceId")),
-                        "COALESCE(NULLIF("+value(facts,"remark")+",''),'--')")),
+                "approvalResult",textCollection(join(decisionLabel,recorded(value(facts,"decisionSourceStatus")),
+                        "CASE " + value(facts,"result") + " WHEN 'APPROVE' THEN '通过' WHEN 'REJECT' THEN '驳回' ELSE '' END"),
+                        "SELECT approval_result FROM (SELECT CASE " + value(facts,"result")
+                                + " WHEN 'APPROVE' THEN '通过' WHEN 'REJECT' THEN '驳回' ELSE NULL END approval_result UNION ALL SELECT "
+                                + value(facts,"result") + " UNION ALL SELECT CASE " + value(facts,"result")
+                                + " WHEN 'APPROVE' THEN 'APPROVE' WHEN 'REJECT' THEN 'REJECT' ELSE NULL END) afr WHERE approval_result IS NOT NULL",
+                        "afr.approval_result"),
+                "approvalRemark",text("COALESCE(NULLIF("+value(facts,"remark")+",''),'--')"),
                 "time",text(join(time(value(facts,"created"),"未记录"),time(value(facts,"completed"),"未记录"),
                         identity(value(facts,"completedBy")),time(value(facts,"decisionAt"),"未记录"),
                         time("COALESCE("+value(facts,"created")+","+value(facts,"initiated")+")","--"),
@@ -64,5 +67,8 @@ public final class ApprovalListFilterSql {
                 .collect(java.util.stream.Collectors.joining(", ' ',"))+")";
     }
     private static String value(Map<String,String> facts,String key) { return facts.getOrDefault(key,"NULL"); }
+    private static String capabilityDisplay(String capabilities,String requiresSignature) {
+        return "CONCAT(COALESCE((SELECT GROUP_CONCAT(afc.displayed_capability SEPARATOR ' ') FROM (SELECT CASE ac.capability WHEN 'AUDIT' THEN '审计' WHEN 'EVIDENCE_LEDGER' THEN '证据账本' WHEN 'NOTIFICATION' THEN '通知' WHEN 'REMINDER' THEN '催办' WHEN 'SIGNATURE_AUTHORIZATION' THEN '签名授权' WHEN 'TIMELINE' THEN '轨迹' END displayed_capability FROM (SELECT 'AUDIT' capability UNION ALL SELECT 'EVIDENCE_LEDGER' UNION ALL SELECT 'NOTIFICATION' UNION ALL SELECT 'REMINDER' UNION ALL SELECT 'SIGNATURE_AUTHORIZATION' UNION ALL SELECT 'TIMELINE') ac WHERE FIND_IN_SET(ac.capability,REPLACE("+capabilities+",' ',','))>0) afc),''),' ',COALESCE("+capabilities+",''),CASE WHEN "+requiresSignature+"=TRUE THEN ' 签名' ELSE '' END)";
+    }
     private static String time(String sql,String empty) { return "COALESCE(DATE_FORMAT(("+sql+"),'%Y-%m-%d %H:%i:%s'),'"+empty+"')"; }
 }

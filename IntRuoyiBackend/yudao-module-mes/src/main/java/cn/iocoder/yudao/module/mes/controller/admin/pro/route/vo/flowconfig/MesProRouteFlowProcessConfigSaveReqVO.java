@@ -7,6 +7,7 @@ import lombok.Data;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 @Schema(description = "管理后台 - MES 工艺路线工序流程配置保存 Request VO")
 @Data
@@ -31,6 +32,9 @@ public class MesProRouteFlowProcessConfigSaveReqVO {
 
     @Schema(description = "当前工序输出物料ID列表，一线报工需要填写完成数量、损耗数量和批号")
     private List<Long> outputMaterialIds;
+
+    @Schema(description = "输出物料数量系数，键为物料ID，值为订单生产数量的倍数")
+    private Map<Long, BigDecimal> outputMaterialQuantityFactors;
 
     @Schema(description = "用途内批记录报表列表")
     @Valid

@@ -26,6 +26,11 @@ test('page only sends cancellation or validation observation and never actor tim
   assert.ok(!JSON.stringify(f.posts).includes('private-token'))
   assert.equal(f.posts[0].skipAuthRefreshReplay,true)
 })
+test('blocked observations retain the visible reason and redact long numeric identifiers',async()=>{
+  const f=setup();f.log.blocked('当前工序上下文 123456789 已失效')
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(f.posts[0].data.control,'当前工序上下文 某编号 已失效')
+})
 test('logging failure is surfaced and unauthenticated events are not sent as another person',async()=>{
   const f=setup(true);await f.log.record('CANCELED','取消')
   assert.match(f.log.saveError.value,/取消\/拦截交互日志保存未确认/)

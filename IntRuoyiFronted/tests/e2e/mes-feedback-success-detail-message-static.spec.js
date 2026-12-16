@@ -26,7 +26,7 @@ for (const token of [
 
 assert(
   /message\.success\(buildFeedbackSuccessMessage\(formData\.value\)\)/.test(source),
-  '提交报工成功后必须显示包含生产工单、工序和完成数量的业务摘要。'
+  '提交报工成功后必须显示包含生产订单、工序和完成数量的业务摘要。'
 )
 
 assert(

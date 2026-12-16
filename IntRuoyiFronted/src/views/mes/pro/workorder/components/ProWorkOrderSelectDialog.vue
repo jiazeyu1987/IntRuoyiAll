@@ -1,5 +1,5 @@
 <!--
-  MES 生产工单弹窗选择器（支持单选/多选）
+  MES 生产订单弹窗选择器（支持单选/多选）
 
   Props:
     multiple — true 多选（checkbox），false 单选（radio）；默认 true
@@ -9,7 +9,7 @@
     open(selectedIds?: number[]) — 打开弹窗，可传入已选 ID 用于预选高亮
 -->
 <template>
-  <Dialog title="生产工单选择" v-model="dialogVisible" width="80%">
+  <Dialog title="生产订单选择" v-model="dialogVisible" width="80%">
     <!-- 搜索 -->
     <ContentWrap>
       <el-alert

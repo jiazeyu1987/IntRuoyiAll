@@ -16,19 +16,19 @@ const quickFilterSource = fs.readFileSync(quickFilterPath, 'utf8')
 assert.doesNotMatch(
   workOrderSource,
   /:show-quick-filter-label="false"/,
-  '生产工单列表不能隐藏快速过滤标题。'
+  '生产订单列表不能隐藏快速过滤标题。'
 )
 
 assert.match(
   workOrderSource,
   /<UserTableColumnSettings[\s\S]*button-label="列筛选"[\s\S]*:columns="workOrderColumns"[\s\S]*:saving="workOrderColumnSaving"[\s\S]*:show-reset="false"[\s\S]*@change="saveWorkOrderColumnConfig"/,
-  '生产工单列表的列设置入口必须显示为列筛选，并继续绑定原列配置保存逻辑。'
+  '生产订单列表的列设置入口必须显示为列筛选，并继续绑定原列配置保存逻辑。'
 )
 
 assert.match(
   workOrderSource,
   /<UnifiedListTemplate[\s\S]*@quick-filter-query="workOrderQuickFilter\.applyQuickFilter"/,
-  '生产工单列表必须保留快速过滤查询事件。'
+  '生产订单列表必须保留快速过滤查询事件。'
 )
 
 assert.match(
@@ -44,7 +44,7 @@ assert.match(
 )
 
 assert.match(quickFilterSource, />\s*查询\s*</, '快速过滤组件必须渲染查询文案。')
-assert.match(workOrderSource, />\s*重置\s*</, '生产工单列表工具区必须渲染重置文案。')
+assert.match(workOrderSource, />\s*重置\s*</, '生产订单列表工具区必须渲染重置文案。')
 
 assert.match(
   columnSettingsSource,

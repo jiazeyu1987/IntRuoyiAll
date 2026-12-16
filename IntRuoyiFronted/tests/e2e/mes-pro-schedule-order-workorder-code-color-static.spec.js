@@ -27,17 +27,17 @@ const scheduleClassSource = source.slice(scheduleClassIndex, source.indexOf('con
 
 assert.ok(
   scheduleClassSource.includes('row.status === SCHEDULE_ORDER_STATUS_FINISHED'),
-  '主排产工单列表必须按排产工单状态 3 判断已完成，不能误用生产工单 FINISHED=2'
+  '主排产工单列表必须按排产工单状态 3 判断已完成，不能误用生产订单 FINISHED=2'
 )
 assert.ok(
   !scheduleClassSource.includes('MesProWorkOrderStatusEnum.FINISHED'),
-  '主排产工单列表的排产状态不得使用生产工单状态枚举，否则生产中 status=2 会误显示为绿色'
+  '主排产工单列表的排产状态不得使用生产订单状态枚举，否则生产中 status=2 会误显示为绿色'
 )
-assert.ok(finishedIndex >= 0, '入池弹窗工单编码颜色必须显式判断生产工单已完成状态')
+assert.ok(finishedIndex >= 0, '入池弹窗工单编码颜色必须显式判断生产订单已完成状态')
 assert.ok(admittedIndex >= 0, '入池弹窗工单编码颜色必须显式判断是否已参与排产')
 assert.ok(
   finishedIndex < admittedIndex,
-  '生产工单已完成必须优先于已参与排产显示绿色'
+  '生产订单已完成必须优先于已参与排产显示绿色'
 )
 
 console.log('PASS: MES schedule order work order code color contract')

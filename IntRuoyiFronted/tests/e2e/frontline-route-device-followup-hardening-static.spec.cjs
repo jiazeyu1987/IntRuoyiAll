@@ -35,17 +35,17 @@ assert.match(
   /assertPqcItemEquipmentSelection\(item, taskOption\)/,
   '构造每个任务提交载荷时必须读取该任务自己的设备选择。'
 )
-const pieceDefaultsBlock = extractBlock(
+const pieceValuesBlock = extractBlock(
   panel,
-  'const ensurePqcDefaultPieceValuesForTask = (',
+  'const ensurePqcPieceValuesForTask = (',
   '\n}\n\nconst resizePqcPieceValuesForCurrentTask ='
 )
 assert.match(
-  pieceDefaultsBlock,
-  /const ensurePqcDefaultPieceValuesForTask = \([\s\S]*taskOption\.inspectionItems\.map\(mapPqcInspectionItem\)[\s\S]*\.find\(\(candidate\) => candidate\.key === itemKey\)/,
-  '逐件默认值必须读取目标 PQC 任务自己的冻结检验项。'
+  pieceValuesBlock,
+  /const ensurePqcPieceValuesForTask = \([\s\S]*taskOption\.inspectionItems\.map\(mapPqcInspectionItem\)[\s\S]*\.find\(\(candidate\) => candidate\.key === itemKey\)/,
+  '逐件结果数组必须读取目标 PQC 任务自己的冻结检验项。'
 )
-assert.doesNotMatch(pieceDefaultsBlock, /pqcInspectionItemMap\.value/)
+assert.doesNotMatch(pieceValuesBlock, /pqcInspectionItemMap\.value/)
 
 const resultBlock = extractBlock(
   panel,
@@ -60,8 +60,8 @@ assert.match(
 assert.doesNotMatch(resultBlock, /pqcInspectionItemMap\.value/)
 assert.match(
   panel,
-  /const openPqcMethodDialog = \(itemKey[\s\S]*pqcTaskInspectionItemMap\.value\[itemKey\]/,
-  '检验方法弹框必须显示当前任务冻结的检验项。'
+  /const openPqcFactsDialog = \(itemKey[\s\S]*pqcTaskInspectionItemMap\.value\[itemKey\]/,
+  '检验规程详情必须显示当前任务冻结的检验项。'
 )
 
 assert.match(

@@ -86,15 +86,15 @@ assertMatch(
   '生产系数变更必须更新选中工序属性草稿并标记工作区变更。'
 )
 assertMatch(
-  /const handlePredecessorChange = \(values: number\[\]\) => \{[\s\S]*replaceRouteProcessIncomingEdges\([\s\S]*markGraphDraftChanged\(\)/,
+  /const handlePredecessorChange = \(values: MesRouteId\[\]\) => \{[\s\S]*replaceRouteProcessIncomingEdges\([\s\S]*markGraphDraftChanged\(\)/,
   '前置工序变更必须替换目标工序入边并标记工作区变更。'
 )
 assertMatch(
-  /const handleSuccessorsChange = \(values: number\[\]\) => \{[\s\S]*replaceRouteProcessOutgoingEdges\([\s\S]*markGraphDraftChanged\(\)/,
+  /const handleSuccessorsChange = \(values: MesRouteId\[\]\) => \{[\s\S]*replaceRouteProcessOutgoingEdges\([\s\S]*markGraphDraftChanged\(\)/,
   '后续工序变更必须替换目标工序出边并标记工作区变更。'
 )
 assertMatch(
-  /const routeProcessCheckFlagBaselines = reactive<Record<number, boolean>>\(\{\}\)/,
+  /const routeProcessCheckFlagBaselines = reactive<Record<string, boolean>>\(\{\}\)/,
   '质检确认必须有独立 baseline，不能只改界面状态。'
 )
 assertMatch(

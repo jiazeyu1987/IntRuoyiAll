@@ -29,7 +29,8 @@ assert.match(rebuild, /requireNoReleaseApplication\(preview\)/,
 assert.match(rebuild, /cleanupActiveOrderRuntimeHistory/, 'rebuild must clean runtime history before rebuilding')
 assert.match(rebuild, /refreshActiveOrderSnapshot/, 'rebuild must refresh active-order main snapshot from current data')
 assert.match(rebuild, /insertProcessSnapshots/, 'rebuild must recreate production process snapshots')
-assert.match(rebuild, /insertPqcInspectionTasks/, 'rebuild must recreate PQC tasks from current QA source')
+assert.match(rebuild, /freezePqcQaSourceSnapshot/, 'rebuild must freeze current QA sources for later inspector selection')
+assert.doesNotMatch(rebuild, /pqcInspectionTaskMapper\.insert/, 'rebuild must wait for daily process selection before creating PQC tasks')
 assert.doesNotMatch(rebuild, /activeOrderMapper\.delete|deleteById\(activeOrder\.getId\(\)\)/, 'rebuild must not physically delete the active order row')
 
 const cleanup = service.slice(

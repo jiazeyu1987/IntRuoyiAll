@@ -50,7 +50,7 @@ function harness(inspectionType, preview) {
     showFrontlineError: message => errors.push(message),
     resolveErrorMessage: error => error.message
   }
-  const code = between('const getPqcPlannedQuantityForItem =', 'const activePqcItemQuantity =')
+  const code = between('const getPqcPlannedQuantityForItem =', 'const getPqcItemQuantity = (')
     + between('const adjustPqcInspectionTotal =', 'const setPqcQuantity =')
     + between('const assertPqcFormalSubmissionReady =', 'const handleValidate =')
     + '\nglobalThis.change = changePqcInspectionTotal; globalThis.adjust = adjustPqcInspectionTotal; globalThis.quantity = getPqcInspectionQuantityForItem; globalThis.assertReady = assertPqcFormalSubmissionReady;'
@@ -64,11 +64,43 @@ const evidence = (appearance, pressure) => ({
   appearance: { inspectionQuantity: appearance }, pressure: { inspectionQuantity: pressure }
 })
 
-for (const type of ['FIRST', 'PATROL', 'FINAL']) {
+test('FIRST: changing production total keeps each fixed first-inspection quantity', async () => {
+  const h = harness('FIRST', () => { throw Error('首检不应请求巡检抽样矩阵') })
+  h.option.inspectionItems[1].plannedInspectionQuantity = 5
+  h.option.plannedInspectionQuantity = 13
+  h.option.inspectionItems[0].inspectionLevel = 'I'
+  h.option.inspectionItems[1].inspectionLevel = 'S3'
+  await h.runtime.change({ target: { valueAsNumber: 130, value: '130' } })
+  assert.deepEqual(h.calls, [])
+  assert.equal(h.option.inspectionTotal, 130)
+  assert.equal(h.displayed.value, 13)
+  assert.equal(h.runtime.quantity(h.option, 'pressure'), 5)
+  assert.equal(h.option.plannedInspectionQuantity, 13)
+  assert.equal(h.runtime.pqcDraft.inspectionQuantity, 13)
+  assert.equal(h.option.inspectionItems[0].samplingEvidence, undefined)
+  assert.deepEqual(h.resized, [])
+  assert.deepEqual(h.errors, [])
+})
+
+test('FIRST: changing the lot does not truncate additional inspection results', async () => {
+  const h = harness('FIRST', () => { throw Error('首检不应请求巡检抽样矩阵') })
+  h.option.inspectionItems[1].plannedInspectionQuantity = 5
+  h.getPqcTaskDraft(h.option).itemQuantities = { appearance: 15, pressure: 6 }
+  h.runtime.pqcDraft.inspectionQuantity = 15
+  await h.runtime.change(10030)
+  assert.equal(h.option.inspectionTotal, 10030)
+  assert.equal(h.option.plannedInspectionQuantity, 13)
+  assert.equal(h.displayed.value, 15)
+  assert.equal(h.runtime.quantity(h.option, 'pressure'), 6)
+  assert.equal(h.getPqcTaskDraft(h.option).inspectionQuantity, 15)
+  assert.deepEqual(h.resized, [])
+  assert.deepEqual(h.calls, [])
+})
+
+for (const type of ['PATROL', 'FINAL']) {
   test(`${type}: total changes update displayed item quantities and task maximum from sampling results`, async () => {
     const h = harness(type, () => evidence(8, 5))
     assert.equal(h.displayed.value, 13)
-    // A previously edited draft for the target total must not override the new standard.
     h.getPqcTaskDraft({ inspectionTotal: 130, plannedInspectionQuantity: 13 }).itemQuantities = { appearance: 20 }
     await h.runtime.change({ target: { valueAsNumber: 130, value: '130' } })
     assert.deepEqual(h.calls, [[17, 130]])
@@ -83,25 +115,16 @@ for (const type of ['FIRST', 'PATROL', 'FINAL']) {
   })
 }
 
-test('plus/minus also recalculate; a total change can remain in the same sampling range', async () => {
-  const h = harness('FIRST', total => total >= 231 ? evidence(20, 8) : evidence(13, 5))
-  await h.runtime.adjust(1)
-  assert.equal(h.displayed.value, 20)
-  await h.runtime.adjust(-1)
-  assert.equal(h.displayed.value, 13)
-  await h.runtime.adjust(-1)
-  assert.equal(h.option.inspectionTotal, 229)
-  assert.equal(h.displayed.value, 13)
-})
-
-test('fixed-only FIRST items retain their approved quantity while sampled items recalculate', async () => {
-  const h = harness('FIRST', () => ({ appearance: { inspectionQuantity: 125 } }))
-  h.option.inspectionItems[1].inspectionLevel = null
+test('plus/minus change the total without changing fixed FIRST quantities', async () => {
+  const h = harness('FIRST', () => { throw Error('首检不应请求巡检抽样矩阵') })
   h.option.inspectionItems[1].plannedInspectionQuantity = 5
-  await h.runtime.change(10030)
-  assert.equal(h.displayed.value, 125)
-  assert.equal(h.runtime.quantity(h.option, 'pressure'), 5)
-  assert.deepEqual(h.errors, [])
+  h.option.plannedInspectionQuantity = 13
+  await h.runtime.adjust(1)
+  assert.equal(h.option.inspectionTotal, 231)
+  assert.equal(h.displayed.value, 13)
+  await h.runtime.adjust(-1)
+  assert.equal(h.option.inspectionTotal, 230)
+  assert.equal(h.displayed.value, 13)
 })
 
 for (const [name, preview] of [
@@ -110,7 +133,7 @@ for (const [name, preview] of [
   ['service failure', () => { throw Error('sampling unavailable') }]
 ]) {
   test(`${name}: preserves previous total and quantities and surfaces the failure`, async () => {
-    const h = harness('FIRST', preview)
+    const h = harness('PATROL', preview)
     await h.runtime.change(130)
     assert.equal(h.option.inspectionTotal, 230)
     assert.equal(h.displayed.value, 13)
@@ -124,7 +147,7 @@ for (const [name, preview] of [
 
 test('late sampling response does not update a departed task', async () => {
   let finish
-  const h = harness('FIRST', () => new Promise(resolve => { finish = resolve }))
+  const h = harness('PATROL', () => new Promise(resolve => { finish = resolve }))
   const pending = h.runtime.change(130)
   h.leave()
   finish(evidence(8, 5))
@@ -136,7 +159,7 @@ test('late sampling response does not update a departed task', async () => {
 
 test('pending sampling prevents duplicate increments without changing the round operation state', async () => {
   let finish
-  const h = harness('FIRST', () => new Promise(resolve => { finish = resolve }))
+  const h = harness('PATROL', () => new Promise(resolve => { finish = resolve }))
   const pending = h.runtime.adjust(1)
   assert.equal(h.runtime.pqcSamplingPreviewPending.value, true)
   assert.equal(h.runtime.pqcPatrolRoundCreating.value, false)

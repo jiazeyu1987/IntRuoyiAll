@@ -118,7 +118,7 @@ public class MesProcessPoolSubmitEventServiceImpl implements MesProcessPoolSubmi
                                      String sourceQuantityType,
                                      BigDecimal quantity,
                                      MesProcessPoolSubmitEventCreateReqBO reqBO) {
-        if (quantity == null || quantity.compareTo(BigDecimal.ZERO) <= 0) {
+        if (quantity == null || quantity.compareTo(BigDecimal.ZERO) < 0) {
             return;
         }
         Map<String, Object> fragmentPayload = new LinkedHashMap<>();

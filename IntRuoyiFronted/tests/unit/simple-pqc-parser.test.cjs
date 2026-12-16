@@ -3,7 +3,14 @@ const fs = require('node:fs')
 const vm = require('node:vm')
 const ts = require('typescript')
 const { test } = require('node:test')
-const ctx = { exports: {} }
+const qcSamplingCtx = { exports: {} }
+vm.runInNewContext(
+  ts.transpileModule(fs.readFileSync('src/utils/qcSampling.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS }
+  }).outputText,
+  qcSamplingCtx
+)
+const ctx = { exports: {}, require: () => qcSamplingCtx.exports }
 vm.runInNewContext(
   ts.transpileModule(fs.readFileSync('src/views/form-center/parser/simplePqc.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS }
@@ -126,7 +133,7 @@ test('publication issues locate duplicate item names without guessing the target
   assert.equal(d.finalInspectionApplicable, false)
 })
 
-test('inspection level is required independently of AQL', () => {
+test('inspection level and supported AQL are both required for patrol sampling', () => {
   const d = makeDraft(parsed, 255)
   d.finalInspectionNotApplicableReason = '规程未要求'
   const item = d.processes[0].items[0]
@@ -145,6 +152,9 @@ test('inspection level is required independently of AQL', () => {
     }
   }
   item.inspectionLevel = 'S3'
+  item.aql = undefined
+  assert.equal(inspectionLevelIssue(item), '请选择GB/T 2828.1表2-A支持的AQL值')
+  assert.equal(validateDraft(d).some((i) => i.message.includes('表2-A支持的AQL值')), true)
   item.aql = 0.4
   assert.equal(formatInspectionLevel(item), 'S-3')
   assert.equal(validateDraft(d).length, 0)
@@ -193,6 +203,13 @@ test('parsed level and AQL are preserved independently by draft mapping', () => 
     assert.equal(formatInspectionLevel(item), 'I')
     assert.equal(inspectionLevelIssue(item), undefined)
   }
+})
+
+test('AQL 0.4 adjusts sample code F to G and 32 pieces', () => {
+  const adjusted = ctx.exports.adjustSampleSizeByAql('F', 0.4)
+  assert.equal(adjusted.sampleCode, 'G')
+  assert.equal(adjusted.sampleSize, 32)
+  assert.equal(adjusted.arrow, 'DOWN')
 })
 
 test('duplicate names pair by unique code and expose ambiguous matches and order changes', () => {

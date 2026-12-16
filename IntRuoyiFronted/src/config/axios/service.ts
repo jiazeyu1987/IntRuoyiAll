@@ -100,10 +100,38 @@ const service: AxiosInstance = axios.create({
   }
 })
 
+const diagnosticRequestStartedAt = new WeakMap<InternalAxiosRequestConfig, number>()
+
+const diagnosticRequestPath = (requestConfig?: InternalAxiosRequestConfig) => {
+  const requestUrl = requestConfig?.url || ''
+  try {
+    return new URL(requestUrl, requestConfig?.baseURL || window.location.origin).pathname
+  } catch {
+    return requestUrl.split('?')[0]
+  }
+}
+
+const logTransportFailure = (error: AxiosError) => {
+  const requestConfig = error.config
+  const status = error.response?.status
+  if (!requestConfig || (error.response && (status == null || status < 500))) return
+  const traceId = error.response?.headers?.['trace-id']
+  console.error('[eDHR-DIAG] api_transport_failure', {
+    timestamp: new Date().toISOString(),
+    method: requestConfig.method?.toUpperCase(),
+    path: diagnosticRequestPath(requestConfig),
+    status: status ?? null,
+    code: error.code ?? null,
+    elapsedMs: Math.max(0, Date.now() - (diagnosticRequestStartedAt.get(requestConfig) ?? Date.now())),
+    traceId: typeof traceId === 'string' ? traceId : null
+  })
+}
+
 // request拦截器
 service.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     assertRequestContextCurrent(config as RequestCustomConfig)
+    diagnosticRequestStartedAt.set(config, Date.now())
     const headers = config.headers as RequestCustomHeaders
     // 是否需要设置 token；命中白名单的接口（如 /login）不带 token
     let isToken = headers?.isToken !== false
@@ -337,6 +365,7 @@ service.interceptors.response.use(
   },
   (error: AxiosError) => {
     assertRequestContextCurrent(error.config as RequestCustomConfig | undefined)
+    logTransportFailure(error)
     if ((error.config as RequestCustomConfig | undefined)?.skipAuthRefreshReplay) {
       console.error('工作台请求响应失败', 'WORKBENCH_REQUEST_FAILED')
     } else {

@@ -360,7 +360,7 @@ import { computed, reactive, ref, watch, onMounted } from 'vue'
 import { getSamplingTable, type SamplingRow, type InspectionLevel } from '@/api/mes/qc/sampling'
 import { useUserStore } from '@/store/modules/user'
 import type { Draft } from '../simplePqc'
-import { MATRIX_SAMPLING_RULE, EQUIPMENT_UNBOUND_NOTICE, inspectionLevelIssue } from '../simplePqc'
+import { MATRIX_SAMPLING_RULE, EQUIPMENT_UNBOUND_NOTICE, adjustSampleSizeByAql, inspectionLevelIssue } from '../simplePqc'
 const samplingRows = ref<SamplingRow[]>([])
 const samplingLoadError = ref('')
 onMounted(async () => {
@@ -430,7 +430,9 @@ function quantityFor(currentItem: (typeof items.value)[number] | undefined) {
         (r.maxQuantity == null || batchQuantity.value <= r.maxQuantity)
     )
     const sample = row?.samples[currentItem.inspectionLevel as InspectionLevel]
-    return sample ? Math.min(batchQuantity.value, sample.nominalSampleSize) : undefined
+    if (!sample) return undefined
+    const adjusted = adjustSampleSizeByAql(sample.sampleCode, currentItem.aql!)
+    return Math.min(batchQuantity.value, adjusted.sampleSize)
   }
   const override = quantityOverrides[`${process.value?.processCode}/${selectedRuleKey.value}`]
   if (override != null) return override > 0 ? override : undefined

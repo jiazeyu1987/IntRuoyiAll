@@ -50,10 +50,10 @@
             class="!w-220px"
           />
         </el-form-item>
-        <el-form-item label="生产工单">
+        <el-form-item label="生产订单">
           <ProWorkOrderSelect
             v-model="queryParams.workOrderId"
-            placeholder="请选择生产工单"
+            placeholder="请选择生产订单"
             class="!w-220px"
           />
         </el-form-item>

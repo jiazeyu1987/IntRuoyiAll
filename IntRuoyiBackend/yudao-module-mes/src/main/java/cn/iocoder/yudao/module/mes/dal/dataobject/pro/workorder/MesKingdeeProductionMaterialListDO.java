@@ -139,6 +139,8 @@ public class MesKingdeeProductionMaterialListDO extends BaseDO {
      * ERP 来源修改时间
      */
     private LocalDateTime sourceModifyTime;
+    /** ERP 来源单据创建时间 */
+    private LocalDateTime sourceCreateTime;
     /**
      * 最后同步时间
      */

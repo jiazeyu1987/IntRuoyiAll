@@ -55,7 +55,7 @@ assert(
 )
 
 for (const token of [
-  '生产工单',
+  '生产订单',
   'handleOpenWorkOrder',
   'handleOpenGroupWorkOrder',
   'productionOrderSummary',

@@ -5,7 +5,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.Me
 import java.math.BigDecimal;
 import java.util.List;
 
-public record MesProFrontlineFeedbackMaterialSubmission(BigDecimal progressQuantity,
+public record MesProFrontlineFeedbackMaterialSubmission(BigDecimal productionQuantity,
                                                         BigDecimal totalLossQuantity,
                                                         List<Material> materials) {
 

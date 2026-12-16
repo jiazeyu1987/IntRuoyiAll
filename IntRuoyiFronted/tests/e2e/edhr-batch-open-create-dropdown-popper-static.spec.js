@@ -15,7 +15,7 @@ const readFormItemBlock = (label) => {
   return source.slice(start, end)
 }
 
-for (const label of ['生产工单', '工艺路线']) {
+for (const label of ['生产订单', '工艺路线']) {
   const block = readFormItemBlock(label)
   assert(
     block.includes('popper-class="edhr-batch-page__work-order-select-popper"'),

@@ -7,7 +7,7 @@
       :title="isPackagingLeader ? '包装组长' : '生产班长'"
       :subtitle="isPackagingLeader
         ? '查看本租户全部活跃工单，审核自己员工的报工，并办理整单完工'
-        : '查看生产一线原始数据、员工切换、FIFO 分配和异常记录'"
+        : '查看员工提交的订单与报工，处理复核、异常和修改记录'"
     />
   </div>
 </template>

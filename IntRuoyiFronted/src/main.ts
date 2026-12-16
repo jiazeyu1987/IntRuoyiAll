@@ -47,7 +47,9 @@ import { setupWangEditorPlugin } from '@/views/bpm/model/form/PrintTemplate'
 
 import print from 'vue3-print-nb' // 打印插件
 import { setupBrowserAutocomplete } from '@/plugins/browserAutocomplete'
+import { setupRuntimeChunkDiagnostics } from '@/utils/runtimeChunkDiagnostics'
 
+setupRuntimeChunkDiagnostics()
 const stopBrowserAutocomplete = setupBrowserAutocomplete()
 if (import.meta.hot) {
   import.meta.hot.dispose(stopBrowserAutocomplete)

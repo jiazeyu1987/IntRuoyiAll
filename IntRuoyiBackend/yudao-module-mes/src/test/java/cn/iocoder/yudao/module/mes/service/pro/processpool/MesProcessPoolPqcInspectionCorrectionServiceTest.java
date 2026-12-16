@@ -69,6 +69,20 @@ import static org.mockito.Mockito.when;
 class MesProcessPoolPqcInspectionCorrectionServiceTest {
 
     @Test
+    void changedFirstInspectionTotalPreservesFixedPlanInCorrection() {
+        Fixture f = new Fixture("NUMERIC", decimal("1"), decimal("5"), 1);
+        f.taskMapper.selectById(Fixture.TASK_ID).setInspectionType("FIRST");
+        assertEquals(701L, f.service.correct(f.command("2.5").setInspectionTotal(10030L)));
+        verifyNoInteractions(f.samplingRecalculation);
+        var revision = ArgumentCaptor.forClass(MesProcessPoolEventRevisionUpdateReqBO.class);
+        verify(f.revisionService).updatePqcInspectionRecord(revision.capture());
+        var payload = JsonUtils.parseTree(revision.getValue().getAfterPayload());
+        assertEquals(10030L, payload.path("inspectionTotal").longValue());
+        assertEquals(1, payload.path("inspectionItemPlan").path("QA-001").intValue());
+        assertEquals("{}", payload.path("inspectionSamplingPlan").toString());
+    }
+
+    @Test
     void changedTotalRebuildsPlanRejectsInsufficientSamplesAndPreservesExtraMeasurements() {
         Fixture f = new Fixture("NUMERIC", decimal("1"), decimal("5"), 1);
         var insufficient = f.command("2.5").setInspectionTotal(8L);
@@ -399,7 +413,8 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
         process.setPqcTaskOptions(List.of(option));
         org.mockito.Mockito.doReturn(List.of(process)).when(service).listProcessesByActiveOrder(1L);
         when(own.listOwnReturned(101L, "PQC")).thenReturn(List.of(new MesFrontlineReturnCorrectionService.ReturnRow(
-                "123", 1011L, 1L, 9L, 0L, "WO-1", "检验", "数值不正确", LocalDateTime.now())));
+                "123", 1011L, 1L, 9L, 4L, null, null, 101L, 9L, 0L,
+                "WO-1", "检验", "数值不正确", LocalDateTime.now())));
 
         assertEquals(101L, service.switchPqcActualEmployee(101L, 1L, 2L, 3L, 11L, 101L).actualEmployeeId());
         when(own.listOwnReturned(101L, "PQC")).thenReturn(List.of());
@@ -1733,7 +1748,7 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
             .qaProcessId(6001L).regulationVersionId(100L).inspectionType("PATROL").roundNo(4).taskStatus("PENDING")
             .businessDate(java.time.LocalDate.of(2026,11,4)).inspectionItemPlanJson("{\"QA-001\":1}").plannedInspectionQuantity(1).build();
         var sampling = JsonUtils.toJsonString(Map.of("QA-001",
-                cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(BigDecimal.ONE, "I")));
+                cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(BigDecimal.ONE, "I", new BigDecimal("0.4"))));
         source.setInspectionSamplingPlanJson(sampling);
         target.setInspectionSamplingPlanJson(sampling);
         target.setTenantId(1L);
@@ -1816,7 +1831,7 @@ class MesProcessPoolPqcInspectionCorrectionServiceTest {
                     releaseStateService, aggregationService, nonconformanceReviewService);
             when(samplingRecalculation.calculate(any(), anyLong())).thenAnswer(invocation -> {
                 long total = invocation.getArgument(1);
-                return Map.of("QA-001", MesQcSamplingPlan.calculate(BigDecimal.valueOf(total), "II"));
+                return Map.of("QA-001", MesQcSamplingPlan.calculate(BigDecimal.valueOf(total), "II", new BigDecimal("0.4")));
             });
             ReflectionTestUtils.setField(service, "samplingRecalculation", samplingRecalculation);
             ReflectionTestUtils.setField(service, "baselineGuard", mock(MesCorrectionBaselineGuard.class));

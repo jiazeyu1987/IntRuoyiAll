@@ -29,10 +29,10 @@
             class="!w-220px"
           />
         </el-form-item>
-        <el-form-item label="生产工单">
+        <el-form-item label="生产订单">
           <ProWorkOrderSelect
             v-model="queryParams.workOrderId"
-            placeholder="请选择生产工单"
+            placeholder="请选择生产订单"
             class="!w-220px"
           />
         </el-form-item>
@@ -227,7 +227,7 @@ const queryParams = reactive({
   code: undefined as string | undefined, // 任务编号
   name: undefined as string | undefined, // 任务名称
   processId: undefined as number | undefined, // 所属工序
-  workOrderId: undefined as number | undefined, // 生产工单
+  workOrderId: undefined as number | undefined, // 生产订单
   workstationId: undefined as number | undefined, // 工作站
   statuses: undefined as number[] | undefined // 任务状态列表（IN 查询）
 })

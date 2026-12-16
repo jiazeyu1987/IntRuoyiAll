@@ -19,7 +19,7 @@
     }"
   >
     <div class="frontline-production-viewport" :style="productionKeyboardPanelStyle">
-    <FrontlineReturnCorrectionPanel v-if="!isPqcMode" ref="returnCorrectionPanel" :mode="props.mode" />
+    <FrontlineReturnCorrectionPanel v-if="!isPqcMode" ref="returnCorrectionPanel" :mode="props.mode" :context="returnCorrectionHeaderContext" @corrected="refreshOwnProductionReturns" @navigate="navigateToOwnProductionReturn" />
     <p v-if="hasReturnNotification" role="status" data-own-return-only-entry>
       当前通知仅用于原退回任务更正，请在本人退回更正面板核对原记录。
     </p>
@@ -27,7 +27,6 @@
       v-if="isPqcMode && !hasReturnNotification"
       class="frontline-pqc-stage"
       data-frontline-pqc-stage
-      :style="pqcStageStyle"
       :inert="pqcSamplingPreviewPending || undefined"
       :aria-busy="isPqcInteractionPending"
     >
@@ -40,161 +39,20 @@
         :inert="isPqcWorkspaceLocked || undefined"
         :aria-busy="isPqcInteractionPending"
       >
-      <header class="frontline-operator-top is-pqc">
-        <button
-          class="frontline-top-card frontline-top-card--order-summary"
-          type="button"
-          data-pqc-order-summary-card
-          :disabled="isPqcNavigationUnavailable"
-          @click="openPicker('order')"
-        >
-          <div class="frontline-production-order-summary" :aria-label="productionActiveOrderSummaryLabel">
-            <div class="frontline-production-order-summary__value">
-              <div class="frontline-production-order-summary__code" :title="productionActiveOrderSummaryLabel">
-                <span data-pqc-order-code>{{ productionOrderLabel }}</span><template v-if="selectedActiveOrder"> / <span data-pqc-batch-code>{{ activeOrderBatchCodeLabel }}</span></template>
-              </div>
-              <div v-if="selectedActiveOrder" class="frontline-production-order-summary__product" data-pqc-product-name>{{ productionProductNameLabel }}</div>
-            </div>
-            <div
-              v-if="selectedActiveOrder"
-              class="frontline-production-order-quantity"
-              data-pqc-product-quantity
-            >
-              {{ selectedProductionOrderQuantityLabel }} 件
-            </div>
-          </div>
-        </button>
-        <div
-          class="frontline-top-card frontline-production-process-nav-card frontline-pqc-process-nav-card"
-          data-pqc-process-nav-card
-        >
-          <button
-            class="frontline-production-process-nav-button"
-            type="button"
-            data-pqc-process-previous
-            aria-label="前一个检验工序"
-            :disabled="isPqcProcessPreviousDisabled"
-            @click.stop="handleNavigatePqcProcess(-1)"
-          >
-            <span class="frontline-production-process-nav-icon is-previous" aria-hidden="true"></span>
-          </button>
-          <button
-            class="frontline-production-process-current"
-            type="button"
-            data-pqc-process-current
-            :class="{ 'is-submitted': pqcSelectedStageSubmitted }"
-            :disabled="isPqcNavigationUnavailable"
-            @click="openPicker('process')"
-          >
-            <div class="top-value">{{ selectedProcessLabel }}</div>
-          </button>
-          <button
-            class="frontline-production-process-nav-button"
-            type="button"
-            data-pqc-process-next
-            aria-label="后一个检验工序"
-            :disabled="isPqcProcessNextDisabled"
-            @click.stop="handleNavigatePqcProcess(1)"
-          >
-            <span class="frontline-production-process-nav-icon is-next" aria-hidden="true"></span>
-          </button>
-        </div>
-        <button
-          class="frontline-top-card frontline-production-employee-card is-login-employee"
-          type="button"
-          data-pqc-login-employee-card
-          disabled
-          aria-disabled="true"
-        >
-          <div class="top-value">{{ selectedEmployeeLabel }}</div>
-        </button>
-        <div class="frontline-return-actions">
-        <button
-          class="frontline-home-button frontline-pqc-fullscreen-toggle"
-          type="button"
-          data-pqc-fullscreen-toggle
-          :aria-label="pqcFullscreenActionText"
-          :aria-pressed="isPqcFullscreen"
-          @click="handlePqcFullscreenToggle"
-        >
-          {{ pqcFullscreenActionText }}
-        </button>
-        <button
-          class="frontline-home-button frontline-pqc-facts-button"
-          type="button"
-          data-pqc-facts-button
-          :disabled="!activePqcTabItem || isPqcNavigationUnavailable"
-          @click="activePqcTabItem && openPqcFactsDialog(activePqcTabItem.key)"
-        >
-          方法和标准
-        </button>
-        </div>
+      <header class="frontline-pqc-page-toolbar" data-pqc-page-toolbar>
+        <el-form inline class="frontline-pqc-context-form">
+          <el-form-item label="生产订单">
+            <el-button type="primary" plain data-pqc-order-summary-card :disabled="isPqcNavigationUnavailable"
+              @click="openPicker('order')">
+              <span data-pqc-order-code>{{ productionOrderLabel }}</span>
+              <template v-if="selectedActiveOrder"> / <span data-pqc-batch-code>{{ activeOrderBatchCodeLabel }}</span></template>
+            </el-button>
+          </el-form-item>
+          <el-form-item label="生产数量">
+            <span data-pqc-production-order-quantity>{{ selectedProductionOrderQuantityLabel || '—' }}</span>
+          </el-form-item>
+        </el-form>
       </header>
-
-      <div
-        v-if="activePqcInspectionItem"
-        class="frontline-pqc-piece-modal"
-        data-pqc-piece-modal
-        role="dialog"
-        aria-modal="true"
-        :aria-label="`${activePqcInspectionItem.label}逐件检验`"
-        @click.self="closePqcPieceInspection(false)"
-      >
-        <section class="frontline-pqc-piece-dialog">
-          <h3>{{ activePqcInspectionItem.label }}（{{ activePqcItemQuantity }}件）</h3>
-          <p v-if="!pqcSelectedTaskReadonly && activePqcInspectionItem.type === 'choice'" role="note">
-            未填写的项目默认显示合格，请逐件核对。点击“完成填写（待提交）”仅保留本次填写，正式提交后才形成检验记录。
-          </p>
-          <FrontlinePqcNumericEntry
-            v-if="activePqcInspectionItem.type === 'number' && !pqcSelectedTaskReadonly"
-            v-model="pqcPieceDraftValues"
-            :quantity="activePqcItemQuantity"
-            :unit="activePqcInspectionItem.unit"
-            :standard-text="activePqcInspectionItem.standardText"
-            :lower-limit="activePqcInspectionItem.standardLowerLimit"
-            :upper-limit="activePqcInspectionItem.standardUpperLimit"
-            :precision="activePqcInspectionItem.standardPrecision"
-          />
-          <div v-else class="frontline-pqc-piece-list" data-pqc-piece-list>
-            <article
-              v-for="pieceIndex in activePqcItemQuantity"
-              :key="pieceIndex"
-              class="frontline-pqc-piece-row"
-            >
-              <strong>{{ pieceIndex }}</strong>
-              <div v-if="activePqcInspectionItem.type === 'number'" class="frontline-pqc-piece-choice">
-                {{ pqcPieceDraftValues[pieceIndex - 1] }} {{ activePqcInspectionItem.unit }}
-              </div>
-              <div v-else class="frontline-pqc-piece-choice">
-                <el-switch
-                  class="frontline-pqc-piece-switch"
-                  data-pqc-piece-choice-switch
-                  inline-prompt
-                  active-text="合格"
-                  inactive-text="不合格"
-                  :disabled="pqcSelectedTaskReadonly"
-                  :model-value="pqcPieceDraftValues[pieceIndex - 1] === '合格'"
-                  :aria-label="`第 ${pieceIndex} 件${activePqcInspectionItem.label}${pqcPieceDraftValues[pieceIndex - 1] || '合格'}`"
-                  @update:model-value="updatePqcPieceChoice(pieceIndex - 1, $event)"
-                />
-              </div>
-            </article>
-          </div>
-          <footer class="frontline-pqc-piece-actions">
-            <button type="button" data-pqc-piece-return @click="closePqcPieceInspection(false)">返回</button>
-            <button
-              v-if="!pqcSelectedTaskReadonly"
-              type="button"
-              class="primary"
-              data-pqc-piece-confirm
-              :disabled="activePqcInspectionItem.type === 'number' && pqcPieceDraftValues.some(value => value.trim() && !isPqcNumericValue(value, activePqcInspectionItem?.standardPrecision))"
-              @click="closePqcPieceInspection(true)"
-            >
-              完成填写（待提交）
-            </button>
-          </footer>
-        </section>
-      </div>
 
       <div
         v-if="activePqcFactsItem"
@@ -240,6 +98,10 @@
                 批量 {{ activePqcFactsItem.samplingEvidence.totalQuantity }}；
                 检验水平 {{ activePqcFactsItem.samplingEvidence.inspectionLevel }}；
                 字码 {{ activePqcFactsItem.samplingEvidence.sampleCode ?? '不适用（1件全检）' }}；
+                <template v-if="activePqcFactsItem.samplingEvidence.sampleCode">
+                  AQL {{ activePqcFactsItem.samplingEvidence.aql }}，名义 {{ activePqcFactsItem.samplingEvidence.nominalSampleSize }} 件
+                  → 调整 {{ activePqcFactsItem.samplingEvidence.adjustedSampleCode }}/{{ activePqcFactsItem.samplingEvidence.adjustedSampleSize }} 件；
+                </template>
                 <strong>本轮应检 {{ activePqcFactsItem.samplingEvidence.inspectionQuantity }} 件</strong>
                 {{ activePqcFactsItem.samplingEvidence.fullInspection ? '（全检）' : '' }}
               </p>
@@ -256,393 +118,301 @@
         </section>
       </div>
 
-      <main class="frontline-operator-main is-pqc">
+      <main class="frontline-operator-main is-pqc frontline-pqc-admin-layout">
+
         <section
-          class="frontline-work-panel frontline-pqc-content-panel"
+          class="frontline-work-panel frontline-pqc-entry-panel"
           data-frontline-pqc-inspection-content
+          data-pqc-inspection-tabs
         >
-          <div class="frontline-pqc-inspection-list">
-            <nav
-              v-if="pqcTaskInspectionItems.length"
-              class="pqc-item-tabs"
-              :style="{ '--pqc-item-columns': Math.min(pqcTaskInspectionItems.length, 3) }"
-              data-pqc-inspection-tabs
-              aria-label="PQC检验项目切换"
-            >
-              <button
-                v-for="item in pqcTaskInspectionItems"
-                :key="item.key"
-                type="button"
-                class="pqc-item-tab"
-                data-pqc-inspection-tab
-                :data-pqc-inspection-item-code="item.key"
-                :class="{ active: activePqcTabKey === item.key }"
-                :aria-pressed="activePqcTabKey === item.key"
-                @click="selectPqcInspectionTab(item.key)"
-              >
-                <strong>{{ formatPqcInspectionItemTabLabel(item) }}</strong>
-              </button>
-            </nav>
-            <article
-              v-if="activePqcTabItem && !pqcSelectedTaskReadonly"
-              class="frontline-pqc-content-item"
-              data-pqc-active-inspection-panel
-              :data-pqc-inspection-entry="activePqcTabItem.key"
-              :aria-label="`${formatPqcInspectionTitle(activePqcTabItem)}检验详情`"
-            >
-              <div class="pqc-utility-strip" :aria-label="`${activePqcTabItem.label}质检信息`">
-                <div
-                  class="pqc-select-card"
-                  data-pqc-equipment-card
-                  :class="{
-                    'is-selected': hasCompletedPqcEquipmentSelection(activePqcTabItem),
-                    'is-empty': !hasCompletedPqcEquipmentSelection(activePqcTabItem),
-                    'is-custom': isPqcCustomEquipmentSelection(activePqcTabItem.key)
-                  }"
-                >
-                  <span>
-                    <input
-                      v-if="hasPqcEquipmentOptions(activePqcTabItem) && isPqcCustomEquipmentSelection(activePqcTabItem.key)"
-                      class="pqc-select-custom-input"
-                      :value="getPqcCustomEquipmentText(activePqcTabItem.key)"
-                      maxlength="64"
-                      data-pqc-custom-equipment-input
-                      :disabled="Boolean(activePqcTaskOption?.returnedSubmission)"
-                      aria-label="手动输入检验设备"
-                      placeholder="请输入检验设备"
-                      @input="updatePqcCustomEquipmentText(activePqcTabItem.key, $event)"
-                    />
-                    <span v-else>{{ hasPqcEquipmentOptions(activePqcTabItem) ? getPqcSelectedEquipmentLabel(activePqcTabItem) : '无设备' }}</span>
-                  </span>
-                  <button
-                    v-if="hasPqcEquipmentOptions(activePqcTabItem) && isPqcCustomEquipmentSelection(activePqcTabItem.key)"
-                    type="button"
-                    class="pqc-select-custom-return"
-                    data-pqc-custom-equipment-return
-                    :disabled="pqcSelectedTaskReadonly || pqcSubmitResultUncertain"
-                    aria-label="返回检验设备选项"
-                    @click="returnToPqcEquipmentOptions(activePqcTabItem.key)"
-                  >
-                    选项
-                  </button>
-                  <em v-else-if="hasPqcEquipmentOptions(activePqcTabItem)" aria-hidden="true">&gt;</em>
-                  <select
-                    v-if="hasPqcEquipmentOptions(activePqcTabItem) && !isPqcCustomEquipmentSelection(activePqcTabItem.key)"
-                    class="pqc-select-native"
-                    :value="getPqcItemSelection(activePqcTabItem.key).selectedEquipmentId ?? ''"
-                    data-pqc-equipment-select
-                    :disabled="pqcSelectedTaskReadonly || pqcSubmitResultUncertain"
-                    aria-label="选择检验设备"
-                    @change="updatePqcItemSelectedEquipment(activePqcTabItem.key, $event)"
-                  >
-                    <option value="">选择检验设备</option>
-                    <option
-                      v-for="option in getUniquePqcEquipmentOptions(activePqcTabItem)"
-                      :key="option.equipmentId"
-                      :value="option.equipmentId"
-                    >
-                      {{ formatPqcEquipmentLabel(option) }}
-                    </option>
-                    <option v-if="!activePqcTaskOption?.returnedSubmission" :value="FRONTLINE_OTHER_OPTION_VALUE">{{ FRONTLINE_OTHER_OPTION_LABEL }}</option>
-                  </select>
-                  <div
-                    v-if="getPqcSelectedEquipmentParameters(activePqcTabItem).length"
-                    class="pqc-equipment-parameter-summary"
-                    data-pqc-equipment-parameter-summary
-                  >
-                    <strong>设备参数</strong>
-                    <span>{{ formatPqcSelectedEquipmentParameters(activePqcTabItem) }}</span>
-                  </div>
-                </div>
+          <el-alert
+            v-if="activePqcTaskOption?.returnedSubmission"
+            title="检验记录已退回"
+            type="warning"
+            show-icon
+            :closable="false"
+            data-pqc-return-warning
+          >
+            退回原因：{{ activePqcTaskOption.returnedSubmission.row.rejectionReason }}；请修改后重新提交。
+          </el-alert>
+          <el-alert
+            v-if="frontlineErrorMessage"
+            :title="frontlineErrorMessage"
+            type="error"
+            show-icon
+            closable
+            data-frontline-error-slot
+            @close="clearFrontlineError"
+          />
+          <el-alert
+            v-if="pqcPostSubmitSyncError"
+            :title="pqcPostSubmitSyncError"
+            type="warning"
+            show-icon
+            :closable="false"
+            data-pqc-background-sync-error
+          />
 
-              </div>
-
-              <div
-                class="frontline-pqc-choice-actions"
-                :class="{ 'is-number': activePqcTabItem.type === 'number' }"
-              >
-                <button
-                  v-if="activePqcTabItem.type === 'choice'"
-                  type="button"
-                  class="pass"
-                  data-pqc-bulk-pass
-                  :class="{ active: isPqcBulkChoiceActive(activePqcTabItem.key, '合格') }"
-                  @click="applyPqcBulkChoice(activePqcTabItem.key, '合格')"
-                >
-                  全部合格
-                </button>
-                <button
-                  v-if="activePqcTabItem.type === 'choice'"
-                  type="button"
-                  class="fail"
-                  data-pqc-bulk-fail
-                  :class="{ active: isPqcBulkChoiceActive(activePqcTabItem.key, '不合格') }"
-                  @click="applyPqcBulkChoice(activePqcTabItem.key, '不合格')"
-                >
-                  全部不良
-                </button>
-                <button
-                  type="button"
-                  class="manual"
-                  data-pqc-piece-open-button
-                  :class="{ active: isPqcManualChoiceActive(activePqcTabItem.key) }"
-                  @click="openPqcPieceInspection(activePqcTabItem.key)"
-                >
-                  <span>{{ activePqcTabItem.type === 'number' ? '快速填写' : '逐件选择' }}</span>
-                  <strong aria-hidden="true">&gt;</strong>
-                </button>
-              </div>
-            </article>
-
-            <p v-if="activePqcTabItem && !pqcSelectedTaskReadonly && activePqcTabItem.type === 'choice'" class="pqc-pending-result-summary" role="status" data-pqc-pending-result-summary>
-              待提交：已填 {{ getPqcCurrentChoiceValues(activePqcTabItem.key).filter(value => value === '合格' || value === '不合格').length }} / {{ getPqcItemQuantity(activePqcTabItem.key) }} 件；
-              合格 {{ getPqcCurrentChoiceValues(activePqcTabItem.key).filter(value => value === '合格').length }} 件，
-              不合格 {{ getPqcCurrentChoiceValues(activePqcTabItem.key).filter(value => value === '不合格').length }} 件。
-              未逐件修改的结果默认合格，请核对后提交。
-            </p>
-            <article v-if="activePqcTabItem && pqcSelectedTaskReadonly" class="frontline-pqc-content-item" data-pqc-submitted-inspection>
-              <template v-if="pqcSubmittedItem">
-                <div class="pqc-utility-strip" :aria-label="`${activePqcTabItem.label}质检信息`">
-                  <div class="pqc-select-card is-selected" data-pqc-equipment-card>
-                    <span><span>{{ pqcSubmittedItem.selectedEquipmentNumber || '无设备' }}</span></span>
-                  </div>
-                </div>
-                <div class="frontline-pqc-choice-actions" :class="{ 'is-number': activePqcTabItem.type === 'number' }">
-                  <button
-                    v-if="activePqcTabItem.type === 'choice'"
-                    type="button"
-                    class="pass"
-                    data-pqc-bulk-pass
-                    :class="{ active: isPqcSubmittedChoiceActive('合格') }"
-                    disabled
-                  >全部合格</button>
-                  <button
-                    v-if="activePqcTabItem.type === 'choice'"
-                    type="button"
-                    class="fail"
-                    data-pqc-bulk-fail
-                    :class="{ active: isPqcSubmittedChoiceActive('不合格') }"
-                    disabled
-                  >全部不良</button>
-                  <button
-                    type="button"
-                    class="manual"
-                    data-pqc-piece-open-button
-                    :class="{ active: !isPqcSubmittedChoiceActive('合格') && !isPqcSubmittedChoiceActive('不合格') }"
-                    @click="openPqcPieceInspection(activePqcTabItem.key)"
-                  >
-                    <span>{{ activePqcTabItem.type === 'number' ? '快速填写' : '逐件选择' }}</span>
-                    <em>已填 {{ pqcSubmittedItem.sampleValues.filter(value => value.trim()).length }}/{{ pqcSubmittedItem.sampleValues.length }}</em>
-                    <strong aria-hidden="true">&gt;</strong>
-                  </button>
+          <el-table
+            v-if="pqcRouteInspectionRows.length"
+            :data="pqcRouteInspectionRows"
+            border
+            stripe
+            row-key="rowKey"
+            :span-method="pqcInspectionCellSpanMethod"
+            data-pqc-inspection-item-table
+            aria-label="工艺路线全部工序检验项目"
+          >
+            <el-table-column type="index" label="序号" width="68" align="center" />
+            <el-table-column label="工序" min-width="190">
+              <template #default="{ row }">
+                <div class="frontline-pqc-process-item-cell">
+                  <strong>{{ row.process.qaProcessSort }}. {{ row.process.qaProcessName }}</strong>
                 </div>
               </template>
-              <p v-else role="status">已提交，待复核。</p>
-            </article>
-            <div v-if="!activePqcTabItem" class="frontline-pqc-empty-state" data-pqc-empty-inspection>
-              {{ pqcInspectionEmptyText }}
-            </div>
+            </el-table-column>
+            <el-table-column label="检验项目" min-width="180">
+              <template #default="{ row }">
+                <strong>{{ row.item.itemName || row.item.label }}</strong>
+              </template>
+            </el-table-column>
+            <el-table-column label="检验方法 / 标准" min-width="230">
+              <template #default="{ row }">
+                <el-tooltip :content="formatPqcMethodSummary(row.item) + '；' + (row.item.standardText || '未配置接收标准说明')" placement="top">
+                  <div class="frontline-pqc-method-cell" data-pqc-method-single-line>
+                    <span>{{ formatPqcMethodSummary(row.item) }}；{{ row.item.standardText || '未配置接收标准说明' }}</span>
+                  </div>
+                </el-tooltip>
+              </template>
+            </el-table-column>
+            <el-table-column label="首检 / 巡检 / 末检" width="140" align="center">
+              <template #default="{ row }">
+                <div class="frontline-pqc-process-item-cell">
+                  <el-button
+                    v-if="row.taskOption"
+                    link
+                    type="primary"
+                    data-pqc-row-activate
+                    :data-pqc-row-task="row.taskOption.pqcTaskId"
+                    :disabled="isPqcNavigationUnavailable || pqcSubmitResultUncertain"
+                    @click="activatePqcInspectionRow(row)"
+                  >{{ PQC_INSPECTION_RULE_LABELS[row.ruleKey] }}</el-button>
+                  <span v-else>{{ PQC_INSPECTION_RULE_LABELS[row.ruleKey] }}</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="检验数量" width="150" align="center">
+              <template #default="{ row }">
+                <div class="frontline-pqc-quantity-cell">
+                  <template v-if="row.ruleKey === 'FIRST' || !row.taskOption || row.taskOption.taskStatus === 'SUBMITTED' || row.taskOption.taskStatus === 'CONFIRMED'">
+                    {{ getPqcInspectionRowQuantity(row) }}
+                  </template>
+                  <input
+                    v-else
+                    class="frontline-pqc-table-input frontline-pqc-quantity-input"
+                    type="number"
+                    min="1"
+                    step="1"
+                    :value="getPqcInspectionRowQuantity(row)"
+                    :disabled="!isPqcActiveInspectionRow(row) || pqcSelectedTaskReadonly || pqcSubmitResultUncertain"
+                    :aria-label="PQC_INSPECTION_RULE_LABELS[row.ruleKey] + '检验数量'"
+                    data-pqc-row-inspection-quantity
+                    @change="updatePqcRouteRowInspectionQuantity(row, $event)"
+                  />
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="检验结果" min-width="300">
+              <template #default="{ row }">
+                <div class="frontline-pqc-result-cell" :data-pqc-inspection-entry="row.rowKey">
+                  <span
+                    v-if="row.taskOption && (row.item.type === 'choice' || !isPqcActiveInspectionRow(row) || pqcSelectedTaskReadonly || isPqcNumericEntryConfirmed(row.item.key, row.taskOption))"
+                    data-pqc-item-result-summary
+                  >{{ getPqcInspectionRowResultSummary(row) }}</span>
+                  <template v-if="isPqcInspectionRowEditable(row)">
+                    <el-button
+                      v-if="getPqcUniformChoiceResult(row.item, row.taskOption) && !isPqcChoiceResultEditing(row)"
+                      link
+                      type="primary"
+                      data-pqc-choice-edit
+                      :disabled="pqcSubmitResultUncertain"
+                      @click="beginPqcChoiceResultEdit(row)"
+                    >修改</el-button>
+                    <div v-else class="frontline-pqc-row-actions">
+                      <el-button
+                        size="small"
+                        type="success"
+                        plain
+                        data-pqc-bulk-pass
+                        :disabled="isPqcNavigationUnavailable || pqcSubmitResultUncertain"
+                        :class="{ active: isPqcBulkChoiceActive(row.item.key, '合格', row.taskOption) }"
+                        @click="selectPqcInspectionRowResult(row, '合格')"
+                      >合格</el-button>
+                      <el-button
+                        size="small"
+                        type="danger"
+                        plain
+                        data-pqc-bulk-fail
+                        :disabled="isPqcNavigationUnavailable || pqcSubmitResultUncertain"
+                        :class="{ active: isPqcBulkChoiceActive(row.item.key, '不合格', row.taskOption) }"
+                        @click="selectPqcInspectionRowResult(row, '不合格')"
+                      >不合格</el-button>
+                      <el-button
+                        v-if="isPqcChoiceResultEditing(row)"
+                        size="small"
+                        plain
+                        data-pqc-choice-cancel
+                        @click="cancelPqcChoiceResultEdit(row)"
+                      >取消</el-button>
+                    </div>
+                  </template>
+                  <template v-else-if="isPqcActiveInspectionRow(row) && row.item.type === 'number'">
+                    <template v-if="!pqcSelectedTaskReadonly && isPqcNumericEntryEditing(row)">
+                      <div class="frontline-pqc-inline-numeric-entry">
+                        <FrontlinePqcNumericEntry
+                          :model-value="getPqcNumericDraftValues(row.item.key, row.taskOption)"
+                          :quantity="getPqcItemQuantity(row.item.key, row.taskOption)"
+                          :unit="row.item.unit"
+                          :standard-text="row.item.standardText"
+                          :lower-limit="row.item.standardLowerLimit"
+                          :upper-limit="row.item.standardUpperLimit"
+                          :precision="row.item.standardPrecision"
+                          initial-mode="table"
+                          :autofocus="false"
+                          @update:model-value="updatePqcNumericDraftValues(row.item.key, $event, row.taskOption)"
+                        />
+                        <div class="frontline-pqc-row-actions frontline-pqc-numeric-actions">
+                          <el-button
+                            size="small"
+                            type="primary"
+                            data-pqc-numeric-confirm
+                            :disabled="!canConfirmPqcNumericEntry(row.item.key, row.taskOption)"
+                            @click="confirmPqcNumericEntry(row.item.key, row.taskOption)"
+                          >确认</el-button>
+                          <el-button size="small" plain data-pqc-numeric-cancel @click="cancelPqcNumericEntry(row.item.key, row.taskOption)">取消</el-button>
+                        </div>
+                      </div>
+                    </template>
+                    <el-button
+                      v-else-if="!pqcSelectedTaskReadonly && isPqcNumericEntryConfirmed(row.item.key, row.taskOption)"
+                      link
+                      type="primary"
+                      data-pqc-numeric-edit
+                      @click="beginPqcNumericEntry(row.item.key, row.taskOption)"
+                    >修改</el-button>
+                    <el-button
+                      v-else-if="!pqcSelectedTaskReadonly"
+                      link
+                      type="primary"
+                      data-pqc-numeric-open
+                      @click="beginPqcNumericEntry(row.item.key, row.taskOption)"
+                    >数据</el-button>
+                    <div v-if="row.taskOption?.taskStatus === 'SUBMITTED' || row.taskOption?.taskStatus === 'CONFIRMED'" class="frontline-pqc-submitted-values" data-pqc-submitted-measurements>
+                      {{ getPqcDisplayedPieceValues(row.item, row.taskOption).join('、') || '无已同步测量值' }} {{ row.item.unit }}
+                    </div>
+                  </template>
+                </div>
 
-
-
-          </div>
-        </section>
-
-        <div class="frontline-pqc-sidebar">
-        <section class="frontline-work-panel frontline-pqc-fill-panel">
-          <div v-show="false" class="frontline-pqc-review-summary" data-pqc-review-summary role="status">
-            <strong>复核状态：{{ pqcReviewLabel }}</strong>
-            <span>本订单待复核 {{ pqcReviewCounts.pending }} · 复核通过 {{ pqcReviewCounts.confirmed }} · 退回待修改 {{ pqcReviewCounts.returned }}</span>
-            <span v-if="pqcReviewCounts.unavailable" role="alert">{{ pqcReviewCounts.unavailable }} 项复核状态缺失，请刷新订单。</span>
-            <span>检验提交进度与复核通过分别统计；检验结果见当前卡片正式记录。</span>
-            <span v-if="activePqcTaskOption">检验任务编号：{{ activePqcTaskOption.pqcTaskId }}</span>
-            <span v-if="activePqcTaskOption?.submittedEventId">正式事件编号：{{ activePqcTaskOption.submittedEventId }}</span>
-            <button v-if="activePqcTaskOption" type="button" data-pqc-review-history-open @click="pqcReviewHistoryDialog?.showModal()">复核历史与追溯</button>
-          </div>
-          <h3 class="frontline-pqc-section-title">数量填写</h3>
-          <div class="frontline-pqc-form-area">
-            <div class="frontline-pqc-number-field frontline-pqc-total-field">
-              <label for="frontlinePqcInspectionTotal">检验总数</label>
-              <button
-                type="button"
-                aria-label="检验总数减少"
-                :disabled="!activePqcTaskOption || pqcSelectedTaskReadonly || isPqcNavigationUnavailable || activePqcTaskOption.inspectionTotal == null || activePqcTaskOption.inspectionTotal <= 1"
-                @click="adjustPqcInspectionTotal(-1)"
-              >
-                -
-              </button>
-              <input
-                id="frontlinePqcInspectionTotal"
-                type="number"
-                min="1"
-                step="1"
-                inputmode="numeric"
-                :value="activePqcTaskOption?.inspectionTotal"
-                :disabled="!activePqcTaskOption || pqcSelectedTaskReadonly || isPqcNavigationUnavailable"
-                @change="changePqcInspectionTotal"
-              />
-              <button
-                type="button"
-                aria-label="检验总数增加"
-                :disabled="!activePqcTaskOption || pqcSelectedTaskReadonly || isPqcNavigationUnavailable || activePqcTaskOption.inspectionTotal == null"
-                @click="adjustPqcInspectionTotal(1)"
-              >
-                +
-              </button>
-              <span>件</span>
-            </div>
-            <div class="frontline-pqc-number-field">
-              <label for="frontlinePqcInspectionQuantity">实检</label>
-              <button
-                type="button"
-                aria-label="检验减少"
-                :disabled="pqcSelectedTaskReadonly || pqcSelectedItemQuantity <= pqcSelectedItemMinimum"
-                @click="adjustPqcQuantity('inspectionQuantity', -1)"
-              >
-                -
-              </button>
-              <input
-                id="frontlinePqcInspectionQuantity"
-                :value="pqcSelectedItemQuantity || ''"
-                type="number"
-                :min="pqcSelectedItemMinimum"
-                inputmode="numeric"
-                data-pqc-inspection-quantity
-                :readonly="pqcSelectedTaskReadonly"
-                aria-label="检验数量"
-                @change="updatePqcQuantity('inspectionQuantity', $event)"
-              />
-              <button
-                type="button"
-                aria-label="检验增加"
-                :disabled="pqcSelectedTaskReadonly || !activePqcTabKey"
-                @click="adjustPqcQuantity('inspectionQuantity', 1)"
-              >
-                +
-              </button>
-              <span>件</span>
-            </div>
-            <div class="frontline-pqc-number-field">
-              <label for="frontlinePqcScrapQuantity">损耗</label>
-              <button
-                type="button"
-                aria-label="损耗减少"
-                :disabled="pqcSelectedTaskReadonly"
-                @click="adjustPqcQuantity('scrapQuantity', -1)"
-              >
-                -
-              </button>
-              <input
-                id="frontlinePqcScrapQuantity"
-                :value="pqcDisplayedScrapQuantity ?? ''"
-                type="number"
-                min="0"
-                inputmode="numeric"
-                data-pqc-scrap-quantity
-                :readonly="pqcSelectedTaskReadonly"
-                :max="pqcInspectionQuantity"
-                @input="updatePqcQuantity('scrapQuantity', $event)"
-              />
-              <button
-                type="button"
-                aria-label="损耗增加"
-                :disabled="pqcSelectedTaskReadonly || normalizePqcQuantity(pqcDisplayedScrapQuantity) >= pqcInspectionQuantity"
-                @click="adjustPqcQuantity('scrapQuantity', 1)"
-              >
-                +
-              </button>
-              <span>件</span>
-            </div>
-          </div>
-          <div
-            v-if="activePqcTaskOption?.returnedSubmission"
-            class="frontline-pqc-return-warning"
-            data-pqc-return-warning
-            role="alert"
-          >
-            <Icon icon="ep:warning-filled" :size="28" aria-hidden="true" />
-            <p>退回原因：{{ activePqcTaskOption.returnedSubmission.row.rejectionReason }}；请修改后重新提交。</p>
-          </div>
-          <div
-            class="frontline-inline-error-slot"
-            data-frontline-error-slot
-            :class="{ 'is-visible': Boolean(frontlineErrorMessage) }"
-            role="alert"
-            aria-live="assertive"
-            aria-atomic="true"
-          >
-            <template v-if="frontlineErrorMessage">
-              <Icon icon="ep:warning-filled" :size="28" aria-hidden="true" />
-              <span data-frontline-error-message>{{ frontlineErrorMessage }}</span>
-              <button
-                type="button"
-                data-frontline-error-dismiss
-                aria-label="关闭错误提示"
-                @click="clearFrontlineError"
-              >
-                <Icon icon="ep:close" :size="24" aria-hidden="true" />
-              </button>
-            </template>
-          </div>
-          <p v-if="pqcPostSubmitSyncError" role="status" data-pqc-background-sync-error>{{ pqcPostSubmitSyncError }}</p>
-        </section>
-        <section
-          class="frontline-work-panel frontline-pqc-rule-panel"
-          data-pqc-inspection-rule-selector
-          :data-pqc-process-filter-rule="selectedPqcInspectionRuleKey || ''"
-          aria-label="检验进度与类型切换"
-        >
-          <div class="frontline-pqc-progress-area" data-pqc-inspection-progress>
-            <FrontlinePqcGroupTabs
-              :groups="pqcInspectionGroups" :selected-group-no="selectedPqcGroupNo"
-              :disabled="isPqcNavigationUnavailable || !deviceState.selectedActiveOrder"
-              @select="selectPqcInspectionGroup" @create="createPqcInspectionGroup" @delete="deletePqcInspectionGroup"
-            />
-            <p v-if="selectedPqcGroupNo" class="frontline-pqc-current-selection" data-pqc-current-selection role="status">
-              {{ pqcCurrentSelectionLabel }}
-            </p>
-          </div>
-          <FrontlinePqcInspectionTypeSelector
-            :tabs="pqcInspectionTypeTabs"
-            grouped
-            :selected-rule-key="selectedPqcInspectionRuleKey"
-            :current-task="activePqcTaskOption"
-            :patrol-rounds="pqcPatrolRounds"
-            :final-created="pqcFinalCreated"
-            :selected-patrol-round="selectedPqcPatrolRound"
-            :disabled="isPqcNavigationUnavailable || !selectedPqcGroupNo"
-            :busy="isPqcInteractionPending"
-            @select-rule="selectPqcInspectionRule"
-            @select-round="selectPqcPatrolRound"
-            @create-patrol="createPqcPatrolRound"
-            @create-final="createPqcFinalInspection"
-            @cancel-round="openPqcCancelRound"
-            @restore-round="openPqcRestoreRound"
-            @correct-round="openPqcSubmittedRoundCorrection"
-            @move-draft="openPqcDraftRoundMove"
+              </template>
+            </el-table-column>
+            <el-table-column label="检验设备" min-width="210">
+              <template #default="{ row }">
+                <div
+                  v-if="hasPqcEquipmentOptions(row.item) || getPqcSubmittedEquipmentNumber(row.item, row.taskOption)"
+                  class="frontline-pqc-equipment-cell"
+                >
+                  <span v-if="isPqcEquipmentSelectionReadonly(row)" data-pqc-equipment-label>
+                    {{ getPqcRowEquipmentLabel(row) }}
+                  </span>
+                  <template v-else-if="isPqcCustomEquipmentSelection(row.item.key, row.taskOption)">
+                    <input
+                      class="frontline-pqc-table-input"
+                      :value="getPqcCustomEquipmentText(row.item.key, row.taskOption)"
+                      maxlength="64"
+                      data-pqc-custom-equipment-input
+                      :disabled="isPqcEquipmentSelectionReadonly(row) || pqcSubmitResultUncertain"
+                      aria-label="手动输入检验设备"
+                      placeholder="请输入检验设备"
+                      @input="updatePqcCustomEquipmentText(row.item.key, $event, row.taskOption)"
+                    />
+                    <el-button
+                      link
+                      type="primary"
+                      data-pqc-custom-equipment-return
+                      :disabled="isPqcEquipmentSelectionReadonly(row) || pqcSubmitResultUncertain"
+                      @click="returnToPqcEquipmentOptions(row.item.key, row.taskOption)"
+                    >选择设备</el-button>
+                  </template>
+                  <select
+                    v-else
+                    class="frontline-pqc-table-select"
+                    :value="getPqcItemSelection(row.item.key, row.taskOption).selectedEquipmentId ?? ''"
+                    data-pqc-equipment-select
+                    :disabled="isPqcEquipmentSelectionReadonly(row) || pqcSubmitResultUncertain"
+                    aria-label="选择检验设备"
+                    @change="updatePqcItemSelectedEquipment(row.item.key, $event, row.taskOption)"
+                  >
+                    <option value="">选择设备</option>
+                    <option
+                      v-for="option in getUniquePqcEquipmentOptions(row.item)"
+                      :key="option.equipmentId"
+                      :value="option.equipmentId"
+                    >{{ formatPqcEquipmentLabel(option) }}</option>
+                    <option v-if="!row.taskOption?.returnedSubmission" :value="FRONTLINE_OTHER_OPTION_VALUE">{{ FRONTLINE_OTHER_OPTION_LABEL }}</option>
+                  </select>
+                  <small v-if="isPqcActiveInspectionRow(row) && getPqcSelectedEquipmentParameters(row.item, row.taskOption).length" data-pqc-equipment-parameter-summary>
+                    设备参数：{{ formatPqcSelectedEquipmentParameters(row.item, row.taskOption) }}
+                  </small>
+                </div>
+                <span v-else data-pqc-no-equipment>目测</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="判定" width="110" align="center">
+              <template #default="{ row }">
+                <el-tag :type="getPqcInspectionRowJudgement(row) === '合格' ? 'success' : getPqcInspectionRowJudgement(row) === '不合格' ? 'danger' : 'info'" data-pqc-item-judgement>
+                  {{ getPqcInspectionRowJudgement(row) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="检验员 / 日期" min-width="170">
+              <template #default="{ row }">
+                <template v-if="row.taskOption?.taskStatus === 'SUBMITTED' || row.taskOption?.taskStatus === 'CONFIRMED'">
+                  <span data-pqc-row-signed>{{ row.taskOption.submittedByName }}</span>
+                  <small class="frontline-pqc-table-subtext">{{ formatDateTimeValue(row.taskOption.submittedAt) }}</small>
+                </template>
+                <el-button
+                  v-else-if="row.taskOption"
+                  link
+                  type="primary"
+                  data-pqc-row-signature
+                  :disabled="isPqcNavigationUnavailable || pqcSubmitResultUncertain || payloadLoading"
+                  @click="signPqcInspectionRow(row)"
+                >签名</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-empty
+            v-else
+            description="当前工艺路线没有适用于所选检验类型的检验项目"
           />
+
+          <div class="frontline-pqc-submit-bar">
+            <el-button
+              :disabled="pqcSelectedTaskReadonly || pqcSubmitResultUncertain"
+              data-pqc-reset
+              @click="handleResetPqc"
+            >重填</el-button>
+            <el-button
+              type="primary"
+              :disabled="isPqcSubmitBlocked"
+              :loading="isPqcInteractionPending && !pqcSelectedTaskReadonly && !pqcSubmitResultUncertain && !isInitialHandoffBlocked && !hasReturnNotification"
+              data-pqc-submit-open-signature
+              @click="handleValidate()"
+            >
+              {{ pqcSelectedTaskReadonly ? pqcReviewLabel : activePqcTaskOption?.returnedSubmission ? '修改后重新提交' : '确认并签字提交' }}
+            </el-button>
+          </div>
         </section>
-        </div>
-        <footer class="frontline-pqc-submit-bar">
-          <button
-            class="frontline-pqc-reset-button"
-            type="button"
-            :disabled="pqcSelectedTaskReadonly || pqcSubmitResultUncertain"
-            @click="handleResetPqc"
-          >
-            重填
-          </button>
-          <button
-            class="frontline-pqc-submit-button"
-            type="button"
-            :disabled="isPqcSubmitBlocked"
-            :class="{ 'is-waiting': isPqcInteractionPending && !pqcSelectedTaskReadonly && !pqcSubmitResultUncertain && !isInitialHandoffBlocked && !hasReturnNotification }"
-            data-pqc-submit-open-signature
-            @click="handleValidate"
-          >
-            {{ pqcSelectedTaskReadonly ? pqcReviewLabel : payloadLoading ? '提交中' : activePqcTaskOption?.returnedSubmission ? '修改后重新提交' : '提交' }}
-          </button>
-        </footer>
       </main>
       </div>
 
@@ -718,26 +488,26 @@
             @click="openPicker('order')"
           >
             <div class="frontline-production-order-summary" :aria-label="productionActiveOrderSummaryLabel">
-              <div
-                class="frontline-production-order-summary__value"
-                data-frontline-production-order-code
-                data-frontline-production-active-order-summary
-              >
+              <span class="frontline-production-order-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" focusable="false">
+                  <path d="M8 4.5h8a2 2 0 0 1 2 2V21H6V6.5a2 2 0 0 1 2-2Z" />
+                  <path d="M9 3h6v3H9zM9 10h6M9 14h6M9 18h4" />
+                </svg>
+              </span>
+              <div class="frontline-production-order-summary__value" data-frontline-production-order-code data-frontline-production-active-order-summary>
                 <div class="frontline-production-order-summary__code" :title="productionActiveOrderSummaryLabel">
                   <span>{{ productionOrderLabel }}</span><template v-if="selectedActiveOrder"> / <span data-frontline-production-batch-code>{{ activeOrderBatchCodeLabel }}</span></template>
                 </div>
                 <div v-if="selectedActiveOrder" class="frontline-production-order-summary__product">
-                  {{ productionProductNameLabel }}
+                  <span>{{ productionProductNameLabel }}</span>
+                  <span class="frontline-production-order-summary__separator" aria-hidden="true">|</span>
+                  <span>订单数量</span>
+                  <span class="frontline-production-order-quantity" data-frontline-production-order-quantity>{{ selectedProductionOrderQuantityLabel }} 件</span>
                 </div>
               </div>
-              <span
-                class="frontline-production-order-quantity"
-                data-frontline-production-order-quantity
-              >
-                {{ selectedProductionOrderQuantityLabel }} 件
-              </span>
             </div>
           </button>
+          <span class="frontline-production-header-divider" aria-hidden="true"></span>
           <div
             class="frontline-top-card top-box frontline-production-selection-card frontline-production-process-nav-card"
             data-frontline-production-selection-card
@@ -761,7 +531,7 @@
               :disabled="isProductionProcessNavigationBlocked"
               @click="openPicker('process')"
             >
-              <div class="top-value">{{ selectedProcessLabel }}</div>
+              <div class="top-value">{{ productionHeaderProcessLabel }}</div>
               <div
                 v-if="selectedProductionProcessSubmittedQuantityLabel"
                 class="frontline-production-process-submitted"
@@ -783,26 +553,40 @@
               <span class="frontline-production-process-nav-icon is-next" aria-hidden="true"></span>
             </button>
           </div>
+          <span class="frontline-production-header-divider" aria-hidden="true"></span>
           <button
             class="frontline-top-card top-box frontline-production-selection-card frontline-production-employee-card"
             type="button"
             data-frontline-production-selection-card
             data-frontline-production-employee-card
-            :disabled="isProductionSelectionSwitchLocked"
+            :disabled="isProductionEmployeeSwitchLocked"
             @click="openPicker('employee')"
           >
-            <div class="top-value">{{ selectedEmployeeLabel }}</div>
+            <svg class="frontline-production-employee-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4.5 21v-2a7.5 7.5 0 0 1 15 0v2" />
+            </svg>
+            <span class="top-value">{{ selectedEmployeeLabel }}</span>
           </button>
+          <span class="frontline-production-header-divider" aria-hidden="true"></span>
           <div class="frontline-return-actions frontline-production-top-actions">
             <button
-              class="frontline-home-button home-btn frontline-production-fullscreen-toggle"
+              v-if="leaderReturnsDismissed && leaderReturnsForSelectedEmployee.length"
               type="button"
-              data-production-fullscreen-toggle
-              :aria-label="productionFullscreenActionText"
-              :aria-pressed="isProductionFullscreen"
-              @click="handleProductionFullscreenToggle"
+              class="frontline-home-button frontline-production-return-correction-button"
+              :disabled="isProductionEmployeeSwitchLocked || returnReadPending"
+              @click="resetLeaderReturns"
+            >驳回待整改</button>
+            <button
+              v-if="ownProductionReturns.length > 0"
+              class="frontline-home-button frontline-production-return-correction-button"
+              type="button"
+              data-frontline-own-return-entry
+              aria-label="查看被驳回的报工并修改"
+              :disabled="ownProductionReturnsLoading || ownProductionReturnNavigationLoading"
+              @click="openOwnReturnCorrection"
             >
-              {{ productionFullscreenActionText }}
+              驳回待修改
             </button>
             <button
               class="frontline-home-button frontline-production-sop-button"
@@ -815,7 +599,23 @@
               :title="productionSopLoadError ? 'SOP读取失败，点击查看原因' : (productionSopFileUrl ? '查看当前工序SOP' : '当前工序没有上传SOP文件')"
               @click="openProductionSop"
             >
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M3 5.5A2.5 2.5 0 0 1 5.5 3H11v16H5.5A2.5 2.5 0 0 0 3 21.5zM21 5.5A2.5 2.5 0 0 0 18.5 3H13v16h5.5a2.5 2.5 0 0 1 2.5 2.5z" />
+              </svg>
               SOP
+            </button>
+            <button
+              class="frontline-home-button home-btn frontline-production-fullscreen-toggle"
+              type="button"
+              data-production-fullscreen-toggle
+              :aria-label="productionFullscreenActionText"
+              :aria-pressed="isProductionFullscreen"
+              @click="handleProductionFullscreenToggle"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5" />
+              </svg>
+              {{ productionFullscreenActionText }}
             </button>
           </div>
         </header>
@@ -861,13 +661,89 @@
           </div>
         </section>
 
-        <main class="frontline-operator-main frontline-production-main main">
+        <section v-if="returnReadPending || returnReadError" class="production-return-notice" role="status">
+          <span>{{ returnReadPending ? '正在核对驳回记录…' : returnReadError }}</span>
+          <button v-if="returnReadError" type="button" @click="loadLeaderReturns">重新加载</button>
+        </section>
+        <section v-else-if="choosingLeaderReturn" class="production-return-notice" aria-label="选择驳回报工">
+          <h2>报工已驳回，请选择要更正的记录</h2>
+          <button v-for="record in leaderReturnsForSelectedEmployee" :key="String(record.task.id)" type="button" @click="selectedLeaderReturnId = String(record.task.id)">
+            {{ record.event.actualEmployeeUserName || '原报工员工' }} · {{ formatDateTimeValue(record.event.submittedAt) }} · {{ record.event.outputQuantity }} 件 · {{ record.event.submissionReviewRemark }}
+          </button>
+          <button type="button" @click="dismissSelectedLeaderReturn">返回普通填报</button>
+        </section>
+        <FrontlineRejectedProduction
+          v-else-if="selectedLeaderReturn && leaderReturnScope"
+          :key="String(selectedLeaderReturn.task.id)"
+          :record="selectedLeaderReturn"
+          :scope="selectedLeaderReturn.scope"
+          :reasons="configuredDefectReasons"
+          :product="productionProductNameLabel"
+          :quantity="selectedProductionOrderQuantityLabel"
+          @corrected="handleLeaderReturnCorrected"
+          @ordinary="dismissSelectedLeaderReturn"
+          @lock="returnDialogLocked = $event"
+        />
+        <main v-else class="frontline-operator-main frontline-production-main frontline-production-layout main">
           <section
             class="frontline-work-panel panel quantity-panel frontline-production-quantity-panel"
-            aria-label="数量与不良"
+            aria-label="产品报工"
           >
-            <div class="frontline-production-number-field field">
-              <label class="field-label" for="frontlineProductionOutputQuantity">合格产出数量</label>
+            <header class="frontline-production-panel-heading">
+              <h2>
+                <Icon class="frontline-production-product-icon" icon="ep:box" :size="34" aria-hidden="true" />
+                <span>产品报工</span>
+              </h2>
+              <div
+                class="frontline-production-panel-total"
+                :aria-label="configuredProductionMaterials.length > 0 ? '按输出物料折算的工序进度' : '本次报工数量'"
+              >
+                <span>{{ configuredProductionMaterials.length > 0 ? '折算工序进度' : '本次报工' }}</span>
+                <strong>{{ displayedProductionProgressQuantity ?? '—' }}</strong>
+                <span>件</span>
+              </div>
+            </header>
+            <div v-if="configuredProductionMaterials.length === 0" class="frontline-production-product-table-heading" aria-hidden="true">
+              <span>序号</span>
+              <span>产品名称</span>
+              <span>本次报工（件）</span>
+            </div>
+            <div v-if="configuredProductionMaterials.length === 0" class="frontline-production-product-row">
+              <span class="frontline-production-product-index">01</span>
+              <div class="frontline-production-product-name">
+                <strong>{{ productionProductNameLabel }}</strong>
+                <small>订单数量：<span data-production-order-quantity>{{ deviceState.selectedActiveOrder?.quantity }}</span> 件</small>
+              </div>
+              <div class="frontline-production-product-stepper">
+                <button
+                  type="button"
+                  aria-label="本次报工生产数量减少"
+                  :disabled="payloadLoading || submittedProductionQuantity === undefined || submittedProductionQuantity <= 0"
+                  @click="adjustSubmittedProductionQuantity(-1)"
+                >−</button>
+                <input
+                  id="frontlineSubmittedProductionQuantity"
+                  v-model.number="submittedProductionQuantity"
+                  class="value-box"
+                  type="number"
+                  min="0"
+                  step="1"
+                  autocomplete="off"
+                  inputmode="numeric"
+                  data-submitted-production-quantity
+                  :disabled="payloadLoading"
+                />
+                <button
+                  type="button"
+                  aria-label="本次报工生产数量增加"
+                  :disabled="payloadLoading"
+                  @click="adjustSubmittedProductionQuantity(1)"
+                >+</button>
+                <span>件</span>
+              </div>
+            </div>
+            <div v-if="configuredProductionMaterials.length > 0" class="frontline-production-number-field field">
+              <label class="field-label" for="frontlineProductionOutputQuantity">{{ configuredProductionMaterials.find(material => material.key === selectedProductionMaterialKey)?.materialName }}产出数量</label>
               <button
                 class="num-btn"
                 type="button"
@@ -902,34 +778,71 @@
               </button>
               <span class="unit">件</span>
             </div>
-
-            <div class="frontline-production-number-field field total is-total">
-              <label class="field-label" for="frontlineProductionScrapQuantity" title="本次提交数量经正式批准且当前生效后计入正式生产损耗；补料数量单独记录。">本次提交损耗</label>
-              <input
-                class="value-box"
-                id="frontlineProductionScrapQuantity"
-                data-production-scrap-quantity
-                :value="productionScrapQuantity"
-                inputmode="numeric"
-                readonly
-              />
-              <span class="unit">件</span>
-            </div>
-
+                <section
+                  v-if="configuredProductionMaterials.length > 0"
+                  class="frontline-production-material-tabs"
+                  data-frontline-production-material-tabs
+                  role="group"
+                  aria-label="物料切换"
+                >
+                  <button
+                    v-for="material in configuredProductionMaterials"
+                    :key="material.key"
+                    class="frontline-production-material-tab"
+                    :class="{
+                      'is-selected': material.key === selectedProductionMaterialKey,
+                      'is-complete': isProductionMaterialCompletionEntered(material.key)
+                    }"
+                    type="button"
+                    role="tab"
+                    data-frontline-production-material-tab
+                    :aria-selected="material.key === selectedProductionMaterialKey"
+                    :aria-label="formatProductionMaterialTabLabel(material)"
+                    :disabled="payloadLoading"
+                    @click="switchProductionMaterial(material.key)"
+                  >
+                    <strong data-production-output-submitted-quantity>{{ formatProductionMaterialTabLabel(material) }}</strong>
+                    <span>本次数量：{{ productionMaterialOutputQuantity(material.key) ?? '未填' }}；目标数量：{{ material.plannedQuantity }}；系数：{{ material.quantityFactor }}</span>
+                  </button>
+                </section>
+            <p v-if="configuredProductionMaterials.length > 0" class="frontline-production-material-hint">
+              每个输出物料都要填写，未产出请填 0。工序数量按各物料产出数量除以系数，取最大值后向下取整。
+            </p>
+          </section>
+          <section
+            class="frontline-work-panel panel frontline-production-loss-panel"
+            aria-label="损耗登记"
+          >
+            <header class="frontline-production-panel-heading">
+              <h2>
+                <Icon class="frontline-production-loss-icon" icon="ep:warning-filled" :size="34" aria-hidden="true" />
+                <span>损耗登记</span>
+              </h2>
+              <div class="frontline-production-loss-total">
+                <label for="frontlineProductionScrapQuantity">合计</label>
+                <input
+                  class="value-box"
+                  id="frontlineProductionScrapQuantity"
+                  data-production-scrap-quantity
+                  :value="productionScrapQuantity"
+                  inputmode="numeric"
+                  aria-label="本次提交损耗"
+                  title="本次提交数量经正式批准且当前生效后计入正式生产损耗；补料数量单独记录。"
+                  readonly
+                />
+                <span>件</span>
+              </div>
+            </header>
             <div class="frontline-production-operation-area">
               <div class="frontline-production-operation-fields">
                 <section class="frontline-production-defect-section defect-section" aria-label="损耗原因明细">
-                  <el-select v-model="selectedProductionLossReasonKey"
-                    class="frontline-production-device-param-select frontline-production-loss-reason-select"
-                    :append-to="frontlinePanelRef"
-                    placeholder="请选择损耗原因" aria-label="选择生产损耗原因"
-                    :disabled="payloadLoading" @change="selectProductionLossReason">
-                    <el-option v-for="reason in configuredDefectReasons" :key="reason.key"
-                      :value="reason.key" :label="reason.label" />
-                  </el-select>
+                  <div class="frontline-production-defect-table-heading" aria-hidden="true">
+                    <span>损耗原因</span>
+                    <span>损耗数量（件）</span>
+                  </div>
                   <div class="frontline-production-defect-grid defect-grid">
                     <div
-                      v-for="defect in visibleProductionLossReasons"
+                      v-for="defect in configuredDefectReasons"
                       :key="defect.key"
                       class="frontline-production-defect-card defect-card"
                       :class="{ active: getProductionDefectQuantity(defect.key) > 0 }"
@@ -966,187 +879,79 @@
                     </div>
                   </div>
                 </section>
-                <section
-                  v-if="configuredProductionMaterials.length > 0"
-                  class="frontline-production-material-tabs"
-                  data-frontline-production-material-tabs
-                  role="group"
-                  aria-label="物料切换"
-                >
-                  <button
-                    v-for="material in configuredProductionMaterials"
-                    :key="material.key"
-                    class="frontline-production-material-tab"
-                    :class="{
-                      'is-selected': material.key === selectedProductionMaterialKey,
-                      'is-complete': isProductionMaterialCompletionEntered(material.key)
-                    }"
-                    type="button"
-                    role="tab"
-                    data-frontline-production-material-tab
-                    :aria-selected="material.key === selectedProductionMaterialKey"
-                    :aria-label="formatProductionMaterialTabLabel(material)"
-                    :disabled="payloadLoading"
-                    @click="switchProductionMaterial(material.key)"
-                  >
-                    <strong data-production-output-submitted-quantity>{{ formatProductionMaterialTabLabel(material) }}</strong>
-                  </button>
-                </section>
               </div>
+            </div>
+          </section>
+          <section
+            class="frontline-work-panel panel device-panel frontline-production-device-panel"
+            aria-label="设备选择与工艺参数"
+          >
+            <section class="frontline-production-device-picker" aria-label="设备选择">
+              <header class="frontline-production-device-heading">
+                <div class="frontline-production-device-title">
+                  <Icon class="frontline-production-device-icon" icon="ep:monitor" :size="30" aria-hidden="true" />
+                  <h2>设备选择</h2>
+                </div>
+                <p>已选 <strong>{{ selectedProductionDeviceKeys.length }}</strong> 台</p>
+              </header>
               <div
-                class="frontline-production-clearance-confirmations"
-                data-production-clearance-confirmations
-                aria-label="清场确认"
+                v-if="visibleDeviceCards.length > 0"
+                class="frontline-production-device-tabs device-tabs"
+                :style="{ '--frontline-device-tab-count': visibleDeviceCards.length }"
+                role="tablist"
+                aria-label="设备切换"
               >
                 <div
-                  v-for="confirmation in FRONTLINE_PRODUCTION_CLEARANCE_CONFIRMATIONS"
-                  :key="confirmation.key"
-                  class="frontline-production-clearance-confirmation"
+                  v-for="device in visibleDeviceCards"
+                  :key="device.key"
+                  class="frontline-production-device-card device-tab-card"
+                  :class="{ active: selectedProductionDeviceKeys.includes(device.key) }"
                 >
-                  <button
-                    type="button"
-                    class="frontline-production-clearance-label"
-                    data-production-clearance-detail-trigger
-                    :aria-label="`${confirmation.label}完整说明`"
-                    @click="openProductionClearanceConfirmationDetail(confirmation.key)"
-                  >
-                    <span>{{ confirmation.label }}</span>
-                    <small>详情</small>
-                  </button>
-                  <label class="frontline-production-clearance-checkbox">
-                    <input
-                      v-model="productionClearanceConfirmationDraft[confirmation.key]"
-                      type="checkbox"
-                      data-production-clearance-checkbox
+                  <div class="frontline-production-device-header">
+                    <button
+                      class="device-tab"
+                      type="button"
+                      :aria-label="`${device.label}设备参数`"
+                      :aria-pressed="selectedProductionDeviceKey === device.key"
                       :disabled="payloadLoading"
-                      :aria-label="`${confirmation.label}是否确认`"
+                      @click="selectedProductionDeviceKeys.includes(device.key)
+                        ? showProductionDeviceParameters(device)
+                        : toggleProductionDeviceSelection(device)"
+                    >
+                      <span class="device-tab-code">{{ device.label }}</span>
+                    </button>
+                    <button
+                      class="device-tab-selection"
+                      type="button"
+                      role="checkbox"
+                      :aria-label="`${device.label}设备选取`"
+                      :aria-checked="selectedProductionDeviceKeys.includes(device.key)"
+                      :disabled="payloadLoading"
+                      @click="toggleProductionDeviceSelection(device)"
+                    ></button>
+                  </div>
+                  <label class="frontline-production-device-metering-validity">
+                    <input
+                      type="checkbox"
+                      :checked="isProductionDeviceMeteringValid(device.key)"
+                      :disabled="payloadLoading"
+                      :aria-label="device.label + '在计量效期内'"
+                      data-frontline-device-metering-validity
+                      @change="updateProductionDeviceMeteringValidity(device.key, $event)"
                     />
-                    <span aria-hidden="true">{{ productionClearanceConfirmationDraft[confirmation.key] ? '✓' : '—' }}</span>
-                    <em>{{ productionClearanceConfirmationDraft[confirmation.key] ? '已选' : '未选' }}</em>
+                    <span aria-hidden="true">✓</span>
+                    <em>在计量效期内</em>
                   </label>
                 </div>
               </div>
               <div
-                class="frontline-inline-error-slot"
-                data-frontline-error-slot
-                :class="{ 'is-visible': Boolean(frontlineErrorMessage) }"
-                role="alert"
-                aria-live="assertive"
-                aria-atomic="true"
+                v-else
+                class="frontline-production-device-empty device-empty"
+                data-frontline-production-no-device-empty
               >
-                <template v-if="frontlineErrorMessage">
-                  <Icon icon="ep:warning-filled" :size="28" aria-hidden="true" />
-                  <span data-frontline-error-message>{{ frontlineErrorMessage }}</span>
-                  <button
-                    type="button"
-                    data-frontline-error-dismiss
-                    aria-label="关闭错误提示"
-                    @click="clearFrontlineError"
-                  >
-                    <Icon icon="ep:close" :size="24" aria-hidden="true" />
-                  </button>
-                </template>
+                无设备
               </div>
-              <footer class="frontline-production-submit-bar bottom">
-                <button
-                  class="frontline-production-reset-button minor-btn"
-                  type="button"
-                  :disabled="payloadLoading || productionSubmitSuccessOpen || productionSubmitReadPending || productionSubmitWritePending"
-                  @click="handleResetProduction"
-                >
-                  重填
-                </button>
-                <button
-                  v-if="productionSubmitReadPending && !payloadLoading"
-                  class="frontline-production-submit-button submit-btn"
-                  type="button"
-                  @click="retryProductionSubmitRead"
-                >
-                  <span>刷新结果</span>
-                </button>
-                <button
-                  v-else
-                  class="frontline-production-submit-button submit-btn"
-                  type="button"
-                  data-production-submit-open-confirmation
-                  :disabled="isSubmitBlocked"
-                  @click="handleValidate"
-                >
-                  <span>
-                    {{
-                      payloadLoading
-                        ? '提交中'
-                        : submitConfirmationOpen
-                          ? '等待确认'
-                          : '正式提交'
-                    }}
-                  </span>
-                </button>
-              </footer>
-            </div>
-          </section>
-
-          <section
-            class="frontline-work-panel panel device-panel frontline-production-device-panel"
-            aria-label="设备"
-          >
-            <div
-              v-if="visibleDeviceCards.length > 0"
-              class="frontline-production-device-tabs device-tabs"
-              :style="{ '--frontline-device-tab-count': visibleDeviceCards.length }"
-              role="tablist"
-              aria-label="设备切换"
-            >
-              <div
-                v-for="device in visibleDeviceCards"
-                :key="device.key"
-                class="frontline-production-device-card device-tab-card"
-                :class="{ active: selectedProductionDeviceKeys.includes(device.key) }"
-              >
-                <div class="frontline-production-device-header">
-                  <button
-                    class="device-tab"
-                    type="button"
-                    :aria-label="`${device.label}设备参数`"
-                    :aria-pressed="selectedProductionDeviceKey === device.key"
-                    :disabled="payloadLoading"
-                    @click="selectedProductionDeviceKeys.includes(device.key)
-                      ? showProductionDeviceParameters(device)
-                      : toggleProductionDeviceSelection(device)"
-                  >
-                    <span class="device-tab-code">{{ device.label }}</span>
-                  </button>
-                  <button
-                    class="device-tab-selection"
-                    type="button"
-                    role="checkbox"
-                    :aria-label="`${device.label}设备选取`"
-                    :aria-checked="selectedProductionDeviceKeys.includes(device.key)"
-                    :disabled="payloadLoading"
-                    @click="toggleProductionDeviceSelection(device)"
-                  ></button>
-                </div>
-                <label class="frontline-production-device-metering-validity">
-                  <input
-                    type="checkbox"
-                    :checked="isProductionDeviceMeteringValid(device.key)"
-                    :disabled="payloadLoading"
-                    :aria-label="device.label + '在计量效期内'"
-                    data-frontline-device-metering-validity
-                    @change="updateProductionDeviceMeteringValidity(device.key, $event)"
-                  />
-                  <span aria-hidden="true">✓</span>
-                  <em>在计量效期内</em>
-                </label>
-              </div>
-            </div>
-            <div
-              v-else
-              class="frontline-production-device-empty device-empty"
-              data-frontline-production-no-device-empty
-            >
-              无设备
-            </div>
+            </section>
             <div
               v-if="activeProductionDevice && visibleDeviceCards.length > 0"
               class="frontline-production-device-current device-current"
@@ -1173,6 +978,10 @@
                 </section>
               </article>
               <template v-else>
+                <div class="frontline-production-parameter-heading">
+                  <Icon class="frontline-production-parameter-icon" icon="ep:operation" :size="30" aria-hidden="true" />
+                  <span>工艺参数</span>
+                </div>
                 <div
                   v-for="parameter in getProductionDeviceDetailParameters(activeProductionDevice)"
                   :key="parameter.parameterCode"
@@ -1325,6 +1134,116 @@
                 </div>
               </template>
             </div>
+          </section>
+          <section class="frontline-work-panel frontline-production-submit-panel" aria-label="提交前确认">
+            <h2>提交前确认</h2>
+              <div
+                class="frontline-production-clearance-confirmations"
+                data-production-clearance-confirmations
+                aria-label="清场确认"
+              >
+                <div
+                  v-for="confirmation in FRONTLINE_PRODUCTION_CLEARANCE_CONFIRMATIONS"
+                  :key="confirmation.key"
+                  class="frontline-production-clearance-confirmation"
+                >
+                  <button
+                    type="button"
+                    class="frontline-production-clearance-label"
+                    data-production-clearance-detail-trigger
+                    :aria-label="`${confirmation.label}完整说明`"
+                    @click="openProductionClearanceConfirmationDetail(confirmation.key)"
+                  >
+                    <span>{{ confirmation.label }}</span>
+                    <small>详情</small>
+                  </button>
+                  <label class="frontline-production-clearance-checkbox">
+                    <input
+                      v-model="productionClearanceConfirmationDraft[confirmation.key]"
+                      type="checkbox"
+                      data-production-clearance-checkbox
+                      :disabled="payloadLoading"
+                      :aria-label="`${confirmation.label}是否确认`"
+                    />
+                    <span aria-hidden="true">{{ productionClearanceConfirmationDraft[confirmation.key] ? '✓' : '—' }}</span>
+                    <em>{{ productionClearanceConfirmationDraft[confirmation.key] ? '已选' : '未选' }}</em>
+                  </label>
+                </div>
+              </div>
+              <div
+                class="frontline-inline-error-slot"
+                data-frontline-error-slot
+                :class="{ 'is-visible': Boolean(frontlineErrorMessage) }"
+                role="alert"
+                aria-live="assertive"
+                aria-atomic="true"
+              >
+                <template v-if="frontlineErrorMessage">
+                  <Icon icon="ep:warning-filled" :size="28" aria-hidden="true" />
+                  <span data-frontline-error-message>{{ frontlineErrorMessage }}</span>
+                  <button
+                    type="button"
+                    data-frontline-error-dismiss
+                    aria-label="关闭错误提示"
+                    @click="clearFrontlineError"
+                  >
+                    <Icon icon="ep:close" :size="24" aria-hidden="true" />
+                  </button>
+                </template>
+              </div>
+              <footer class="frontline-production-submit-bar bottom">
+                <button
+                  class="frontline-production-reset-button minor-btn"
+                  type="button"
+                  :disabled="payloadLoading || productionSubmitSuccessOpen || productionSubmitReadPending || productionSubmitWritePending"
+                  @click="handleResetProduction"
+                >
+                  <span class="frontline-production-action-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" focusable="false">
+                      <path d="M20 11a8 8 0 0 0-14-5L4 8" />
+                      <path d="M4 4v4h4M4 13a8 8 0 0 0 14 5l2-2" />
+                    </svg>
+                  </span>
+                  <span>重填</span>
+                </button>
+                <button
+                  v-if="productionSubmitReadPending && !payloadLoading"
+                  class="frontline-production-submit-button submit-btn"
+                  type="button"
+                  @click="retryProductionSubmitRead"
+                >
+                  <span class="frontline-production-action-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" focusable="false">
+                      <path d="M20 11a8 8 0 0 0-14-5L4 8" />
+                      <path d="M4 4v4h4M4 13a8 8 0 0 0 14 5l2-2" />
+                    </svg>
+                  </span>
+                  <span>刷新结果</span>
+                </button>
+                <button
+                  v-else
+                  class="frontline-production-submit-button submit-btn"
+                  type="button"
+                  data-production-submit-open-confirmation
+                  :disabled="isSubmitBlocked"
+                  @click="handleValidate()"
+                >
+                  <span class="frontline-production-action-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" focusable="false">
+                      <path d="m5 12 4.5 4.5L19 7" />
+                    </svg>
+                  </span>
+                  <span>
+                    {{
+                      payloadLoading
+                        ? '提交中'
+                        : submitConfirmationOpen
+                          ? '等待确认'
+                          : '正式提交'
+                    }}
+                  </span>
+                </button>
+              </footer>
           </section>
         </main>
       </div>
@@ -1753,19 +1672,28 @@ import { createFormalActionGuard, createFormalWriteReceiptState } from '@/store/
 import { cloneDeep } from 'lodash-es'
 const approvalInvalidation = useApprovalCenterInvalidationStore()
 import FrontlineReturnCorrectionPanel from './FrontlineReturnCorrectionPanel.vue'
+import { listOwnReturns, type OwnReturnRow } from '@/api/mes/pro/processpool/frontlineReturnCorrection'
 import { submitReturnedPqcInspection } from '@/api/mes/pro/feedback/pqcReturnedSubmission'
 import { getSignatureSettings, type SignatureCredentialType } from '@/api/system/user/profile'
 import { getPqcProcessFillStatus, getPqcProcessProgress } from './frontlinePqcProgress'
 import { getProductionQuantityStatus, type ProductionQuantityStatus } from './frontlineProductionProgress'
 import type { PqcProcessFillStatus } from './frontlinePqcProgress'
 import { getPqcReviewLabel, getPqcReviewCounts, formatPqcReviewStatus, formatPqcReviewTime } from './frontlinePqcReviewDisplay'
-import FrontlinePqcGroupTabs from './FrontlinePqcGroupTabs.vue'
-import { getPqcInspectionGroups, getPqcGroupProcesses, getPqcGroupFillState } from './frontlinePqcGroups'
 import FrontlinePqcInspectionTypeSelector from './FrontlinePqcInspectionTypeSelector.vue'
 import FrontlinePqcNumericEntry from './FrontlinePqcNumericEntry.vue'
 import { isPqcNumericValue } from './pqcNumericEntry'
-import { toDateTimeValue } from '@/utils/formatTime'
+import { formatDateTimeValue, toDateTimeValue } from '@/utils/formatTime'
+import { shallowRef } from 'vue'
+import { checkPermi } from '@/utils/permission'
+import { getTeamLeaderSubmissionDetail } from '@/api/mes/pro/processpool/teamLeader'
+import FrontlineRejectedProduction from './FrontlineRejectedProduction.vue'
+import { createReturnDraft, isProductionReturnTask, matchProductionReturn, type ProductionReturn, type ProductionReturnScope } from './productionRejectedReport'
 const returnCorrectionPanel = ref<InstanceType<typeof FrontlineReturnCorrectionPanel>>()
+const loginUserProductionReturns = ref<OwnReturnRow[]>([])
+const ownProductionReturnsLoading = ref(false)
+const ownProductionReturnNavigationLoading = ref(false)
+let ownProductionReturnsRequestId = 0
+let ownProductionReturnNavigationRequestId = 0
 import axios, { isAxiosError } from 'axios'
 import { localizeRequestError, toChineseErrorMessage } from '@/utils/errorMessage'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
@@ -1808,7 +1736,7 @@ import {
 } from '@/api/mes/pro/feedback'
 import { useUserStore } from '@/store/modules/user'
 import { useAppStore } from '@/store/modules/app'
-import { handoffNavigationContext, type HandoffTask } from '@/api/mes/pro/handoff'
+import { handoffNavigationContext, myHandoffs, type HandoffTask } from '@/api/mes/pro/handoff'
 import { resolveActiveOrderHandoffTarget } from '@/utils/activeOrderHandoffNavigation'
 import {
   buildFrontlineTemplatePayload,
@@ -1845,6 +1773,17 @@ import {
 
 type PickerType = 'order' | 'process' | 'employee'
 type InspectionType = 'FIRST' | 'PATROL' | 'FINAL'
+function getShanghaiPqcBusinessDate(date = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(date)
+  const part = (type: string) => parts.find(item => item.type === type)?.value
+  const year = part('year')
+  const month = part('month')
+  const day = part('day')
+  if (!year || !month || !day) throw new Error('无法读取北京时间的检验日期')
+  return `${year}-${month}-${day}`
+}
 type PqcInspectionItemKey = string
 type PqcChoiceResult = '合格' | '不合格'
 type PqcQuantityField = 'inspectionQuantity' | 'scrapQuantity'
@@ -1994,6 +1933,9 @@ interface PqcInspectionItem {
   standardText: string
   inspectionTool: string | null
   samplingPlanText: string | null
+  plannedInspectionQuantity?: number
+  firstInspectionQuantity?: number
+  finalInspectionQuantity?: number
   samplingEvidence?: FrontlinePqcInspectionItemVO['samplingEvidence']
   resultType: FrontlinePqcResultType
   standardLowerLimit?: number | string
@@ -2005,7 +1947,6 @@ interface PqcInspectionItem {
   lastSelectedEquipmentId?: number
   lastSelectedEquipmentNumber?: string
   unit: string
-  defaultValue: string
   step: number
 }
 
@@ -2013,6 +1954,15 @@ interface PqcItemSelection {
   equipmentSelectionExplicit?: boolean
   selectedEquipmentId?: number
   selectedEquipmentNumber?: string
+}
+
+interface PqcRouteInspectionRow {
+  rowKey: string
+  ruleKey: FrontlinePqcInspectionRuleKey
+  process: FrontlinePqcProcessVO
+  item: PqcInspectionItem
+  taskOption?: PqcTaskOptionSnapshot
+  isApplicable: boolean
 }
 
 interface PqcResolvedEquipmentSelection {
@@ -2087,6 +2037,145 @@ watch(
   },
   { immediate: true, flush: 'post' }
 )
+const openOwnReturnCorrection = async () => {
+  const panel = returnCorrectionPanel.value
+  if (!panel) {
+    showFrontlineError('本人退回更正面板尚未就绪，请刷新页面后重试。')
+    return
+  }
+  const refreshed = await refreshOwnProductionReturns()
+  if (!refreshed || ownProductionReturnsLoading.value || ownProductionReturns.value.length === 0) return
+  if (ownProductionReturns.value.length === 1) {
+    await navigateToOwnProductionReturn(ownProductionReturns.value[0])
+    return
+  }
+  await panel.open()
+}
+const refreshOwnProductionReturns = async (): Promise<boolean> => {
+  const requestId = ++ownProductionReturnsRequestId
+  const userId = currentLoginUserId.value
+  if (isPqcMode.value || hasReturnNotification.value || hasInitialHandoffQuery.value || !userId) {
+    loginUserProductionReturns.value = []
+    ownProductionReturnsLoading.value = false
+    return false
+  }
+  ownProductionReturnsLoading.value = true
+  const isCurrent = () => requestId === ownProductionReturnsRequestId &&
+    currentLoginUserId.value === userId &&
+    route.path === frontlinePagePath &&
+    !isPqcMode.value
+  try {
+    const rows = await listOwnReturns('PRODUCTION', {
+      ignoreErrorMessage: true,
+      isRequestContextCurrent: isCurrent
+    })
+    if (!isCurrent()) return false
+    loginUserProductionReturns.value = rows
+    return true
+  } catch (error) {
+    if (isCurrent()) showFrontlineError(error)
+    return false
+  } finally {
+    if (isCurrent()) ownProductionReturnsLoading.value = false
+  }
+}
+const ownReturnQuery = (row: OwnReturnRow) => ({
+  returnTaskId: row.returnTaskId,
+  activeOrderId: String(row.activeOrderId),
+  eventId: String(row.eventId),
+  rejectedReviewId: String(row.rejectedReviewId),
+  handoffTaskId: row.returnTaskId,
+  roundId: String(row.rejectedReviewId),
+  handoffType: 'PRODUCTION_RETURN'
+})
+const navigateToOwnProductionReturn = async (row: OwnReturnRow) => {
+  if (ownProductionReturnNavigationLoading.value) return
+  const requestId = ++ownProductionReturnNavigationRequestId
+  ownProductionReturnNavigationLoading.value = true
+  const userId = currentLoginUserId.value
+  const isCurrent = () => requestId === ownProductionReturnNavigationRequestId &&
+    currentLoginUserId.value === userId &&
+    route.path === frontlinePagePath &&
+    !isPqcMode.value &&
+    !hasReturnNotification.value &&
+    !hasInitialHandoffQuery.value
+  const positiveId = (value: number | undefined, label: string) => {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+      throw new Error(`被驳回报工缺少有效的${label}，无法进入对应工序。`)
+    }
+    return value
+  }
+  try {
+    if (!userId) throw new Error('当前登录员工信息无效，无法打开本人退回报工。')
+    const currentRows = await listOwnReturns('PRODUCTION', {
+      ignoreErrorMessage: true,
+      isRequestContextCurrent: isCurrent
+    })
+    if (!isCurrent()) return
+    const sameTask = currentRows.filter((item) =>
+      item.returnTaskId === row.returnTaskId &&
+      item.eventId === row.eventId &&
+      item.activeOrderId === row.activeOrderId &&
+      item.rejectedReviewId === row.rejectedReviewId
+    )
+    if (sameTask.length !== 1) {
+      throw new Error('这条退回待办已变化或已处理，请刷新后重试。')
+    }
+    const currentRow = sameTask[0]
+    const formalIdentityFields: Array<keyof OwnReturnRow> = [
+      'expectedRevisionId', 'workOrderId', 'routeId', 'routeProcessId', 'processId', 'actualEmployeeId'
+    ]
+    if (formalIdentityFields.some((field) => currentRow[field] !== row[field])) {
+      throw new Error('这条退回待办的订单、工序或修订已变化，请刷新后重试。')
+    }
+    const activeOrderId = positiveId(currentRow.activeOrderId, '活跃订单编号')
+    const workOrderId = positiveId(currentRow.workOrderId, '生产订单编号')
+    const routeId = positiveId(currentRow.routeId, '工艺路线编号')
+    const routeProcessId = positiveId(currentRow.routeProcessId, '工序路线编号')
+    const processId = positiveId(currentRow.processId, '工序编号')
+    const actualEmployeeId = positiveId(currentRow.actualEmployeeId, '报工员工编号')
+    const activeOrders = await loadFrontlineProductionActiveOrders(deviceState, isCurrent)
+    if (!isCurrent()) return
+    const matches = activeOrders.filter((item) =>
+      item.activeOrderId === activeOrderId && item.workOrderId === workOrderId
+    )
+    if (matches.length !== 1) {
+      throw new Error('原报工订单当前不可用或数据不唯一，无法跳转到对应工序。')
+    }
+    if (matches[0].readBlocked) {
+      throw new Error(matches[0].readBlockReason || '原报工订单数据异常，暂时无法进入对应工序。')
+    }
+    await handleSelectActiveOrder(matches[0], {
+      routeId,
+      routeProcessId,
+      processId,
+      actualEmployeeId
+    }, true)
+    if (!isCurrent()) return
+    const selectedProcess = deviceState.selectedProcess
+    const selectedEmployee = deviceState.selectedEmployee
+    if (
+      deviceState.selectedActiveOrder?.activeOrderId !== activeOrderId ||
+      deviceState.selectedActiveOrder.workOrderId !== workOrderId ||
+      !isFrontlineProductionProcess(selectedProcess) ||
+      selectedProcess.routeId !== routeId ||
+      selectedProcess.routeProcessId !== routeProcessId ||
+      selectedProcess.processId !== processId ||
+      selectedEmployee?.systemUserId !== actualEmployeeId
+    ) {
+      throw new Error('无法准确还原原报工的订单、工序或员工，请刷新后重试。')
+    }
+    const panel = returnCorrectionPanel.value
+    if (!panel) throw new Error('本人退回更正表单尚未就绪，请刷新页面后重试。')
+    await panel.openTask(ownReturnQuery(currentRow))
+  } catch (error) {
+    if (isCurrent()) showFrontlineError(error)
+  } finally {
+    if (requestId === ownProductionReturnNavigationRequestId) {
+      ownProductionReturnNavigationLoading.value = false
+    }
+  }
+}
 const userStore = useUserStore()
 const appStore = useAppStore()
 const hasReturnNotification = computed(() => !isPqcMode.value && route.query.returnTaskId !== undefined)
@@ -2166,7 +2255,7 @@ const resolveErrorMessage = (error: unknown, failureLabel = '提交失败') => {
 }
 const showFrontlineError = (error: unknown) => {
   frontlineErrorMessage.value = resolveErrorMessage(error)
-  workflowLog.blocked()
+  workflowLog.blocked(frontlineErrorMessage.value)
 }
 const clearFrontlineError = () => {
   frontlineErrorMessage.value = ''
@@ -2188,11 +2277,8 @@ const employeeTemplateCode = ref<FrontlineTemplateCode>()
 const frontlinePanelRef = ref<HTMLElement>()
 const isPqcFullscreen = ref(false)
 const isProductionFullscreen = ref(false)
-const pqcFullscreenActionText = computed(() =>
-  isPqcFullscreen.value ? '主页' : '最大化'
-)
 const productionFullscreenActionText = computed(() =>
-  isProductionFullscreen.value ? '主页' : '最大化'
+  isProductionFullscreen.value ? '退出全屏' : '全屏'
 )
 
 const expectedTemplateCode = computed<FrontlineTemplateCode>(() =>
@@ -2209,6 +2295,7 @@ const draft = reactive<FrontlineTemplateDraft>({
   fieldValues: createFrontlineDefaultValues(context.templateCode)
 })
 
+const submittedProductionQuantity = ref<number | undefined>()
 const productionDraft = reactive({
   outputQuantity: undefined as number | undefined
 })
@@ -2236,12 +2323,14 @@ const pqcDraft = reactive({
 })
 
 const pqcTaskDrafts = reactive<Record<PqcTaskDraftKey, PqcTaskDraftState>>({})
-const activePqcInspectionKey = ref<PqcInspectionItemKey>()
 const activePqcFactsKey = ref<PqcInspectionItemKey>()
 const selectedPqcInspectionKey = ref<PqcInspectionItemKey>()
 const selectedPqcInspectionRuleKey = ref<FrontlinePqcInspectionRuleKey>()
 const selectedPqcPatrolRound = ref<number>()
-const selectedPqcGroupNo = ref<number>()
+const todayPqcBusinessDate = computed(() => getShanghaiPqcBusinessDate())
+const selectedPqcBusinessDate = ref(getShanghaiPqcBusinessDate())
+const selectedPqcDailyProcessIds = ref<Set<number>>(new Set())
+const pqcSetupExpandedPanels = ref<string[]>([])
 const pqcPatrolRoundCreating = ref(false)
 // Lock interactions during sampling without toggling every button's disabled appearance.
 const pqcSamplingPreviewPending = ref(false)
@@ -2250,12 +2339,18 @@ const pqcRoundOperationDialog = ref<HTMLDialogElement>()
 const pqcReviewHistoryDialog = ref<HTMLDialogElement>()
 const pqcRoundOperation = reactive({ mode: 'DRAFT' as 'DRAFT' | 'SUBMITTED' | 'CANCEL' | 'RESTORE',
   roundNo: 0, sourceTaskId: undefined as number | undefined, targetTaskId: undefined as number | undefined,
-  error: '' })
-const markPqcTaskTouched = () => { if (activePqcTaskOptionId.value) pqcTouchedTaskIds.add(activePqcTaskOptionId.value) }
+  businessDate: '', error: '' })
+const markPqcTaskTouched = (taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value) => {
+  if (taskOption?.pqcTaskId) pqcTouchedTaskIds.add(taskOption.pqcTaskId)
+}
 
 const activePqcTaskOptionId = ref<number>()
-const pqcPieceDraftValues = ref<string[]>([])
+const pqcRowSignatureTaskId = ref<number>()
 const pqcPieceValues = reactive<Record<string, string[]>>({})
+const pqcNumericDraftValues = reactive<Record<string, string[]>>({})
+const pqcNumericEntryConfirmed = reactive<Record<string, boolean>>({})
+const pqcChoiceEditingStateKeys = reactive<Record<string, boolean>>({})
+const pqcExpandedNumericItemKey = ref<PqcInspectionItemKey>()
 const pqcItemSelections = reactive<Record<string, PqcItemSelection>>({})
 const pqcSignatureDialogVisible = ref(false)
 const pqcSignaturePassword = ref('')
@@ -2265,11 +2360,20 @@ const pqcSubmitResultUncertain = ref(false)
 const isProductionSubmitErrorAcknowledgementPending = computed(() =>
   !isPqcMode.value && Boolean(frontlineErrorMessage.value)
 )
-const isProductionSelectionSwitchLocked = computed(() =>
+const returnDialogLocked = ref(false)
+const isProductionEmployeeSwitchLocked = computed(() =>
+  returnDialogLocked.value ||
+  ownProductionReturnNavigationLoading.value ||
   payloadLoading.value ||
   submitConfirmationOpen.value ||
   productionSubmitSuccessOpen.value ||
   isProductionSubmitErrorAcknowledgementPending.value
+)
+const showingProductionReturn = computed(() =>
+  Boolean(selectedLeaderReturn.value || choosingLeaderReturn.value || returnReadPending.value || returnReadError.value)
+)
+const isProductionSelectionSwitchLocked = computed(() =>
+  isProductionEmployeeSwitchLocked.value || showingProductionReturn.value
 )
 const PRODUCTION_CANVAS_WIDTH = 1920
 const PRODUCTION_CANVAS_HEIGHT = 1080
@@ -2284,12 +2388,6 @@ const productionKeyboardPanelStyle = computed(() =>
     : undefined
 )
 const productionCanvasHeight = ref(PRODUCTION_CANVAS_HEIGHT)
-const pqcStageStyle = computed(() => ({
-  '--frontline-pqc-scale': String(productionViewportScale.value),
-  '--frontline-pqc-canvas-height': `${productionCanvasHeight.value}px`,
-  width: `${PRODUCTION_CANVAS_WIDTH * productionViewportScale.value}px`,
-  height: `${productionCanvasHeight.value * productionViewportScale.value}px`
-}))
 let productionViewportScaleFrame: number | undefined
 let productionViewportResizeObserver: ResizeObserver | undefined
 let processSelectionRequestId = 0
@@ -2434,7 +2532,7 @@ const productionOutputSubmittedQuantity = (material: ProductionMaterialOption) =
   if (!process || !isFrontlineProductionProcess(process)) throw new Error('缺少正式生产工序')
   const quantity = process.outputSubmittedQuantities?.[String(material.materialId)]
   if (quantity === undefined) throw new Error('累计提交量缺失，请刷新订单')
-  const targetQuantity = process.targetQuantity
+  const targetQuantity = material.plannedQuantity
   if (targetQuantity === undefined || !Number.isFinite(targetQuantity) || targetQuantity <= 0) {
     throw new Error('工序所需总数无效，请刷新订单')
   }
@@ -2450,13 +2548,28 @@ const selectedProductionProcessSubmittedQuantityLabel = computed(() => {
 })
 
 const selectedProcessLabel = computed(() => formatProcessLabel(deviceState.selectedProcess))
+const productionHeaderProcessLabel = computed(() => {
+  const process = deviceState.selectedProcess
+  if (!process) {
+    return '未选择'
+  }
+  const isPqcProcess = isFrontlinePqcProcess(process)
+  const sort = isPqcProcess ? process.qaProcessSort : process.sort
+  const name = isPqcProcess
+    ? process.qaProcessName || process.qaProcessCode || String(process.qaProcessId)
+    : process.processName || process.processCode || String(process.processId)
+  return sort === undefined || sort === null || String(sort) === ''
+    ? name
+    : `${String(sort).padStart(2, '0')} ${name}`
+})
 
 const pqcCurrentSelectionLabel = computed(() => {
   const ruleKey = selectedPqcInspectionRuleKey.value
   const inspectionLabel = ruleKey === 'PATROL' && selectedPqcPatrolRound.value !== undefined
     ? `巡检第${selectedPqcPatrolRound.value}轮`
     : ruleKey ? PQC_INSPECTION_RULE_LABELS[ruleKey] : '未选择检验类型'
-  return `第${selectedPqcGroupNo.value}组 · ${inspectionLabel} · ${selectedProcessLabel.value}`
+  const scopeLabel = ruleKey === 'FINAL' ? '整单' : selectedPqcBusinessDate.value
+  return `${scopeLabel} · ${inspectionLabel} · ${selectedProcessLabel.value}`
 })
 
 const selectedProductionQuantityStatus = computed(() => {
@@ -2562,11 +2675,133 @@ watch(
   { immediate: true }
 )
 
+const returnCorrectionHeaderContext = computed(() => ({
+  activeOrderId: selectedActiveOrder.value?.activeOrderId,
+  routeProcessId: deviceState.selectedProcess && 'routeProcessId' in deviceState.selectedProcess ? deviceState.selectedProcess.routeProcessId : undefined,
+  employeeId: deviceState.selectedEmployee?.systemUserId,
+  workOrderCode: selectedActiveOrder.value?.workOrderCode,
+  batchCode: selectedActiveOrder.value?.batchCode,
+  productName: selectedActiveOrder.value?.productName,
+  orderQuantity: selectedProductionOrderQuantityLabel.value || undefined,
+  processName: deviceState.selectedProcess ? productionHeaderProcessLabel.value : undefined,
+  processSubmittedQuantity: selectedProductionProcessSubmittedQuantityLabel.value || undefined,
+  employeeName: deviceState.selectedEmployee ? selectedEmployeeLabel.value : undefined
+}))
+
 const selectedEmployeeLabel = computed(() =>
   isPqcMode.value
     ? formatPqcLoginEmployeeLabel(deviceState.selectedEmployee || currentLoginEmployeeCandidate.value)
     : formatEmployeeLabel(deviceState.selectedEmployee)
 )
+const ownProductionReturns = computed(() => {
+  const employeeId = deviceState.selectedEmployee?.systemUserId
+  if (!employeeId || employeeId !== currentLoginUserId.value) return []
+  return loginUserProductionReturns.value.filter(row => row.actualEmployeeId === employeeId)
+})
+const currentOwnReturn = computed(() => {
+  if (isPqcMode.value || route.path !== frontlinePagePath || hasReturnNotification.value ||
+      hasInitialHandoffQuery.value || frontlineInitializing.value) return
+  const selection = returnCorrectionHeaderContext.value
+  const rows = ownProductionReturns.value.filter(row =>
+    row.activeOrderId === selection.activeOrderId && row.routeProcessId === selection.routeProcessId)
+  return rows.length === 1 ? rows[0] : undefined
+})
+watch(() => currentOwnReturn.value?.returnTaskId, async () => {
+  const row = currentOwnReturn.value
+  if (!row || isProductionEmployeeSwitchLocked.value) return
+  await returnCorrectionPanel.value?.openTask(ownReturnQuery(row))
+}, { flush: 'post' })
+
+// 生产班长的整改交接与原签名人的本人退回是两种不同的待办。
+const leaderReturnScope = computed<ProductionReturnScope | undefined>(() => {
+  const employee = deviceState.selectedEmployee
+  const order = selectedActiveOrder.value
+  const process = deviceState.selectedProcess
+  if (isPqcMode.value || route.path !== frontlinePagePath || hasReturnNotification.value ||
+      hasInitialHandoffQuery.value || route.query.handoffReadOnly === '1' || frontlineInitializing.value ||
+      !employee || !order || !isFrontlineProductionProcess(process) || !currentLoginUserId.value ||
+      !checkPermi(['mes:pro-process-pool-team-leader:query']) ||
+      !checkPermi(['mes:pro-process-pool:event-revision:update'])) return
+  return {
+    actualEmployeeId: employee.userId,
+    identityDomain: employee.systemUserId ? 'SYSTEM_USER' : 'MES_EMPLOYEE_PROFILE',
+    leaderId: currentLoginUserId.value, workOrderId: order.workOrderId, activeOrderId: order.activeOrderId,
+    routeId: process.routeId, routeProcessId: process.routeProcessId, processId: process.processId
+  }
+})
+const leaderReturnsForSelectedEmployee = shallowRef<ProductionReturn[]>([])
+const selectedLeaderReturnId = ref<string>()
+const leaderReturnsDismissed = ref(false)
+const selectedLeaderReturn = computed(() => {
+  if (leaderReturnsDismissed.value) return
+  const records = leaderReturnsForSelectedEmployee.value
+  return records.length === 1 ? records[0] : records.find(row => String(row.task.id) === selectedLeaderReturnId.value)
+})
+const choosingLeaderReturn = computed(() =>
+  !leaderReturnsDismissed.value && leaderReturnsForSelectedEmployee.value.length > 1 && !selectedLeaderReturn.value
+)
+const returnReadPending = ref(false)
+const returnReadError = ref('')
+let returnReadVersion = 0
+const loadLeaderReturns = async () => {
+  const scope = leaderReturnScope.value
+  const version = ++returnReadVersion
+  const isCurrent = () => version === returnReadVersion && scope === leaderReturnScope.value
+  returnReadError.value = ''
+  returnReadPending.value = Boolean(scope)
+  if (!scope) return
+  try {
+    const tasks = await myHandoffs()
+    if (!isCurrent()) return
+    const records: ProductionReturn[] = []
+    for (const task of tasks.filter(row => isProductionReturnTask(row, scope))) {
+      const eventId = Number(task.sourceId)
+      if (!Number.isSafeInteger(eventId) || eventId < 1) throw new Error('待整改报工编号无效。')
+      const event = await getTeamLeaderSubmissionDetail(eventId, 'PRODUCTION')
+      if (!isCurrent()) return
+      const record = matchProductionReturn(task, event, scope)
+      if (!record) continue
+      // 在进入更正界面前核实交接仍可办理，避免拿已关闭的驳回记录覆盖新报工。
+      const context = await handoffNavigationContext(task.id)
+      if (!isCurrent()) return
+      if (!context.current || !context.processable || !context.profileLeaderCorrection ||
+          String(context.task.id) !== String(task.id) || !matchProductionReturn(context.task, event, scope)) {
+        throw new Error('整改待办已经变更，请重新核对。')
+      }
+      createReturnDraft(record, configuredDefectReasons.value)
+      records.push(record)
+    }
+    leaderReturnsForSelectedEmployee.value = records
+  } catch (error) {
+    if (isCurrent()) returnReadError.value = resolveErrorMessage(error, '读取驳回记录失败')
+  } finally {
+    if (isCurrent()) returnReadPending.value = false
+  }
+}
+const dismissSelectedLeaderReturn = () => {
+  selectedLeaderReturnId.value = undefined
+  leaderReturnsDismissed.value = true
+}
+const resetLeaderReturns = () => {
+  selectedLeaderReturnId.value = undefined
+  leaderReturnsDismissed.value = false
+  leaderReturnsForSelectedEmployee.value = []
+  void loadLeaderReturns()
+}
+const handleLeaderReturnCorrected = () => {
+  message.success('已重新提交原报工，等待班长复核。')
+  resetLeaderReturns()
+}
+// 切换员工时，在新员工的表头渲染之前清掉原驳回表单，并使旧请求失效。
+watch(leaderReturnScope, resetLeaderReturns)
+const refreshProductionReturnsOnFocus = () => {
+  if (route.path !== frontlinePagePath || isPqcMode.value || hasReturnNotification.value ||
+      hasInitialHandoffQuery.value || document.visibilityState !== 'visible' ||
+      isProductionSelectionSwitchLocked.value || activePicker.value || submittedProductionQuantity.value != null) return
+  void refreshOwnProductionReturns()
+  void loadLeaderReturns()
+}
+
 const productionSubmitSuccessText = ref('')
 
 const productionScrapQuantity = computed(() =>
@@ -2601,11 +2836,13 @@ const hasPqcTaskOptionSnapshot = (
 )
 
 const getPqcTaskOptions = (process?: FrontlinePqcProcessVO) =>
-  (process?.pqcTaskOptions || []).filter(option => option.inspectionGroupNo === selectedPqcGroupNo.value).filter(hasPqcTaskOptionSnapshot)
+  (process?.pqcTaskOptions || []).filter(option =>
+    option.inspectionRuleKey === 'FINAL' || option.businessDate === selectedPqcBusinessDate.value
+  ).filter(hasPqcTaskOptionSnapshot)
 
 const getBrowsablePqcTaskOptions = (process?: FrontlinePqcProcessVO): PqcTaskOptionSnapshot[] =>
   (process?.pqcTaskOptions || []).filter((option): option is PqcTaskOptionSnapshot =>
-    option.inspectionGroupNo === selectedPqcGroupNo.value &&
+    (option.inspectionRuleKey === 'FINAL' || option.businessDate === selectedPqcBusinessDate.value) &&
     ['PENDING', 'SUBMITTED', 'CONFIRMED'].includes(option.taskStatus) &&
     resolveFrontlinePqcTaskInvalidFields(option).length === 0)
 
@@ -2618,6 +2855,9 @@ const mapPqcInspectionItem = (item: FrontlinePqcInspectionItemVO): PqcInspection
     standardText: item.standardText || '',
     inspectionTool: item.inspectionTool,
     samplingPlanText: item.samplingPlanText,
+    plannedInspectionQuantity: item.plannedInspectionQuantity,
+    firstInspectionQuantity: item.firstInspectionQuantity,
+    finalInspectionQuantity: item.finalInspectionQuantity,
     samplingEvidence: item.samplingEvidence,
     resultType: item.resultType,
     standardLowerLimit: item.standardLowerLimit,
@@ -2629,7 +2869,6 @@ const mapPqcInspectionItem = (item: FrontlinePqcInspectionItemVO): PqcInspection
     lastSelectedEquipmentId: item.lastSelectedEquipmentId,
     lastSelectedEquipmentNumber: item.lastSelectedEquipmentNumber,
     unit: item.standardUnit || '',
-    defaultValue: isPqcNumericResultType(item.resultType) ? '' : '合格',
     step: resolvePqcNumericStep(item.standardPrecision, item.resultType)
 })
 
@@ -2765,28 +3004,34 @@ const getSelectedPqcTaskOption = (process: FrontlinePqcProcessVO) => {
 }
 
 const pqcInspectionTypeTabs = computed(() => PQC_INSPECTION_RULE_ORDER
-  .filter((ruleKey) => selectedPqcGroupNo.value && selectedPqcGroupProcesses.value.some((process) =>
-    ruleKey === 'PATROL' || ruleKey === 'FINAL'
-      ? process.inspectionTypeRules.some((rule) => rule.key === ruleKey && rule.required) &&
-        process.inspectionItems.some((item) => item.applicableInspectionTypes.includes(ruleKey))
-      : hasBrowsablePqcTaskForRule(process, ruleKey)))
-  .map((ruleKey) => ({
-    ruleKey,
-    type: PQC_INSPECTION_RULE_TYPES[ruleKey],
-    label: ruleKey === 'FINAL' && !pqcFinalCreated.value ? '新建末检' : PQC_INSPECTION_RULE_LABELS[ruleKey],
-    ...getPqcProcessProgress(selectedPqcGroupProcesses.value, ruleKey, selectedPqcPatrolRound.value)
-  })))
+  .filter((ruleKey) => {
+    const processes = ruleKey === 'FINAL' ? pqcFinalEligibleProcesses.value : selectedPqcDailyProcesses.value
+    if (ruleKey === 'FINAL') return processes.length > 0
+    return processes.some((process) => ruleKey === 'PATROL'
+      ? process.pqcTaskOptions.some(task => task.inspectionRuleKey === 'PATROL') ||
+        (process.pqcTaskOptions.some(task => task.inspectionRuleKey === 'FIRST') &&
+          process.inspectionTypeRules.some(rule => rule.key === 'PATROL') &&
+          process.inspectionItems.some(item => item.applicableInspectionTypes.includes('PATROL')))
+      : hasBrowsablePqcTaskForRule(process, ruleKey))
+  })
+  .map((ruleKey) => {
+    const processes = ruleKey === 'FINAL' ? pqcFinalEligibleProcesses.value : selectedPqcDailyProcesses.value
+    return {
+      ruleKey,
+      type: PQC_INSPECTION_RULE_TYPES[ruleKey],
+      label: PQC_INSPECTION_RULE_LABELS[ruleKey],
+      ...getPqcProcessProgress(processes, ruleKey, selectedPqcPatrolRound.value)
+    }
+  }))
 
-const pqcFinalCreated = computed(() => selectedPqcGroupProcesses.value.some(process =>
-  process.pqcTaskOptions.some(task => task.inspectionType === 'FINAL')))
 
 const pqcPatrolRounds = computed(() => {
   const rounds = new Map<number, {
     roundNo: number; pendingCount: number; totalCount: number; createTime?: number; cancelled: boolean; cancelReason?: string
   }>()
-  for (const process of selectedPqcGroupProcesses.value) {
+  for (const process of selectedPqcDailyProcesses.value) {
     for (const task of process.pqcTaskOptions) {
-      if (task.inspectionType !== 'PATROL') continue
+      if (task.inspectionType !== 'PATROL' || task.businessDate !== selectedPqcBusinessDate.value) continue
       const round = rounds.get(task.roundNo) || {
         roundNo: task.roundNo, pendingCount: 0, totalCount: 0, createTime: undefined, cancelled: true, cancelReason: undefined as string | undefined
       }
@@ -2812,10 +3057,19 @@ const activePqcTaskOption = computed<PqcTaskOptionSnapshot | undefined>(() => {
   return getSelectedPqcTaskOption(process)
 })
 
+watch(
+  () => activePqcTaskOption.value?.pqcTaskId,
+  (pqcTaskId) => {
+    pqcSetupExpandedPanels.value = pqcTaskId === undefined ? ['setup'] : []
+  },
+  { immediate: true }
+)
+
 const pqcSelectedStageSubmitted = computed(() => {
   const process = deviceState.selectedProcess
   if (!isFrontlinePqcProcess(process) || !selectedPqcInspectionRuleKey.value) return false
-  const tasks = process.pqcTaskOptions.filter((task) => task.inspectionGroupNo === selectedPqcGroupNo.value &&
+  const tasks = process.pqcTaskOptions.filter((task) =>
+    (selectedPqcInspectionRuleKey.value === 'FINAL' || task.businessDate === selectedPqcBusinessDate.value) &&
     task.inspectionRuleKey === selectedPqcInspectionRuleKey.value &&
     (task.inspectionType !== 'PATROL' || task.roundNo === selectedPqcPatrolRound.value))
   return tasks.length > 0 && tasks.every((task) =>
@@ -2861,12 +3115,6 @@ const pqcTaskInspectionItemMap = computed<Record<PqcInspectionItemKey, PqcInspec
 
 const pqcInspectionItemKeys = computed<PqcInspectionItemKey[]>(() =>
   pqcTaskInspectionItems.value.map((item) => item.key)
-)
-
-const activePqcInspectionItem = computed(() =>
-  activePqcInspectionKey.value
-    ? pqcTaskInspectionItemMap.value[activePqcInspectionKey.value]
-    : undefined
 )
 
 const activePqcTabKey = computed(() => {
@@ -3078,21 +3326,6 @@ const configuredDefectReasons = computed<ProductionDefectOption[]>(() =>
     label: reason.reasonName
   }))
 )
-
-const selectedProductionLossReasonKey = ref<string>()
-const selectedProductionLossReasonKeys = ref<string[]>([])
-const visibleProductionLossReasons = computed(() => configuredDefectReasons.value.filter(reason =>
-  reason.reasonCode === 'SYSTEM_OTHER_LOSS' ||
-  selectedProductionLossReasonKeys.value.includes(reason.key) || (productionDefectDraft[reason.key] || 0) > 0
-))
-const selectProductionLossReason = (key?: string) => {
-  if (key && !selectedProductionLossReasonKeys.value.includes(key)) selectedProductionLossReasonKeys.value.push(key)
-  selectedProductionLossReasonKey.value = undefined
-}
-watch(selectedProductionMaterialKey, () => {
-  selectedProductionLossReasonKeys.value = []
-  selectedProductionLossReasonKey.value = undefined
-})
 
 const manualPickMaterials = computed(() => (deviceState.runtimeConfig?.inputMaterials || []).filter(m => m.sourceSnapshotHash && m.batchCodes.length))
 const manualPickLots = ref<Record<string,string[]>>({})
@@ -3625,19 +3858,199 @@ const switchableProcessOptions = computed(() => {
 const allSwitchablePqcProcessOptions = computed(() =>
   switchableProcessOptions.value.filter(isFrontlinePqcProcess)
 )
-const pqcInspectionGroups = computed(() => getPqcInspectionGroups(allSwitchablePqcProcessOptions.value).map(group => ({
-  ...group,
-  fillState: getPqcGroupFillState(
-    getPqcGroupProcesses(allSwitchablePqcProcessOptions.value, group.groupNo), pqcTouchedTaskIds)
-})))
-const selectedPqcGroupProcesses = computed(() => getPqcGroupProcesses(allSwitchablePqcProcessOptions.value, selectedPqcGroupNo.value))
+const getPqcProcessForTaskOption = (taskOption?: PqcTaskOptionSnapshot) => {
+  if (!taskOption) return undefined
+  const selected = deviceState.selectedProcess
+  if (isFrontlinePqcProcess(selected) && selected.regulationVersionId === taskOption.regulationVersionId &&
+      selected.qaProcessId === taskOption.qaProcessId) {
+    return selected
+  }
+  return allSwitchablePqcProcessOptions.value.find((process) =>
+    process.regulationVersionId === taskOption.regulationVersionId &&
+    process.qaProcessId === taskOption.qaProcessId
+  )
+}
+const pqcProcessHasTasksOnSelectedDate = (process: FrontlinePqcProcessVO) => process.pqcTaskOptions.some(task =>
+  task.businessDate === selectedPqcBusinessDate.value &&
+  (task.inspectionRuleKey === 'FIRST' || task.inspectionRuleKey === 'PATROL'))
+const pqcDailySelectableProcesses = computed(() => allSwitchablePqcProcessOptions.value.filter(process =>
+  pqcProcessHasTasksOnSelectedDate(process) || (['FIRST', 'PATROL'] as const).every(ruleKey =>
+    process.inspectionTypeRules.some(rule => rule.key === ruleKey) &&
+    process.inspectionItems.some(item => item.applicableInspectionTypes.includes(ruleKey)))))
+const isPqcFinalProcess = (process: FrontlinePqcProcessVO) =>
+  process.pqcTaskOptions.some(task => task.inspectionRuleKey === 'FINAL') ||
+  (process.inspectionTypeRules.some(rule => rule.key === 'FINAL' && rule.required) &&
+    process.inspectionItems.some(item => item.applicableInspectionTypes.includes('FINAL')))
+const pqcFinalEligibleProcesses = computed(() => allSwitchablePqcProcessOptions.value.filter(isPqcFinalProcess))
+const selectedPqcDailyProcesses = computed(() => allSwitchablePqcProcessOptions.value
+  .filter(process => selectedPqcDailyProcessIds.value.has(process.qaProcessId))
+  .map(process => ({
+    ...process,
+    pqcTaskOptions: process.pqcTaskOptions.filter(task =>
+      task.inspectionRuleKey === 'FINAL' || task.businessDate === selectedPqcBusinessDate.value)
+  })))
+
+const pqcRouteInspectionRows = computed<PqcRouteInspectionRow[]>(() =>
+  allSwitchablePqcProcessOptions.value.flatMap((process) => process.inspectionItems.flatMap((sourceItem) =>
+    PQC_INSPECTION_RULE_ORDER
+      .filter((ruleKey) => sourceItem.applicableInspectionTypes.includes(PQC_INSPECTION_RULE_TYPES[ruleKey]) &&
+        process.inspectionTypeRules.some(rule => rule.key === ruleKey) &&
+        (ruleKey !== 'FINAL' || process.finalInspectionApplicable))
+      .map((ruleKey) => {
+        const taskOption = getBrowsablePqcTaskOptions(process)
+          .filter((task) => task.inspectionRuleKey === ruleKey &&
+            (ruleKey === 'FINAL' || task.businessDate === selectedPqcBusinessDate.value) &&
+            (ruleKey !== 'PATROL' || selectedPqcPatrolRound.value === undefined ||
+              task.roundNo === selectedPqcPatrolRound.value) &&
+            pqcTaskOptionIncludesItem(task, sourceItem.itemCode))
+          .sort((left, right) => {
+            if (left.pqcTaskId === activePqcTaskOptionId.value) return -1
+            if (right.pqcTaskId === activePqcTaskOptionId.value) return 1
+            return right.roundNo - left.roundNo || right.pqcTaskId - left.pqcTaskId
+          })[0]
+        const taskItem = taskOption?.inspectionItems.find((item) => item.itemCode === sourceItem.itemCode)
+        return {
+          rowKey: String(process.regulationVersionId) + ':' + String(process.qaProcessId) + ':' + sourceItem.itemCode + ':' + ruleKey,
+          ruleKey,
+          process,
+          item: mapPqcInspectionItem(taskItem || sourceItem),
+          taskOption,
+          isApplicable: true
+        }
+      })
+  ))
+)
+
+const pqcInspectionCellSpanMethod = ({ row, rowIndex, columnIndex }: { row: PqcRouteInspectionRow; rowIndex: number; columnIndex: number }) => {
+  const rows = pqcRouteInspectionRows.value
+  const sameGroup = (candidate: PqcRouteInspectionRow) => columnIndex === 1
+    ? candidate.process.regulationVersionId === row.process.regulationVersionId && candidate.process.qaProcessId === row.process.qaProcessId
+    : candidate.process.regulationVersionId === row.process.regulationVersionId &&
+      candidate.process.qaProcessId === row.process.qaProcessId && candidate.item.label === row.item.label
+  if (columnIndex !== 1 && columnIndex !== 2) return { rowspan: 1, colspan: 1 }
+  if (rowIndex > 0 && sameGroup(rows[rowIndex - 1])) return { rowspan: 0, colspan: 0 }
+  let rowspan = 1
+  while (rowIndex + rowspan < rows.length && sameGroup(rows[rowIndex + rowspan])) rowspan += 1
+  return { rowspan, colspan: 1 }
+}
+
+const isPqcActiveInspectionRow = (row: PqcRouteInspectionRow) =>
+  Boolean(row.taskOption && activePqcTaskOption.value?.pqcTaskId === row.taskOption.pqcTaskId)
+
+const isPqcEquipmentSelectionReadonly = (row: PqcRouteInspectionRow) =>
+  !row.taskOption || ['SUBMITTED', 'CONFIRMED', 'CANCELLED'].includes(row.taskOption.taskStatus)
+
+const isPqcInspectionRowEditable = (row: PqcRouteInspectionRow) =>
+  Boolean(row.taskOption && row.item.type === 'choice' &&
+    !['SUBMITTED', 'CONFIRMED', 'CANCELLED'].includes(row.taskOption.taskStatus))
+
+const selectPqcInspectionRowResult = async (row: PqcRouteInspectionRow, result: PqcChoiceResult) => {
+  if (!isPqcInspectionRowEditable(row) || isPqcNavigationUnavailable.value || pqcSubmitResultUncertain.value) return
+  await activatePqcInspectionRow(row)
+  if (activePqcTaskOptionId.value !== row.taskOption?.pqcTaskId) return
+  applyPqcBulkChoice(row.item.key, result, row.taskOption)
+}
+
+const signPqcInspectionRow = async (row: PqcRouteInspectionRow) => {
+  if (!row.taskOption || ['SUBMITTED', 'CONFIRMED', 'CANCELLED'].includes(row.taskOption.taskStatus)) return
+  await activatePqcInspectionRow(row)
+  if (activePqcTaskOptionId.value !== row.taskOption.pqcTaskId) return
+  pqcRowSignatureTaskId.value = row.taskOption.pqcTaskId
+  await handleValidate(row.taskOption)
+  if (!pqcSignatureDialogVisible.value) pqcRowSignatureTaskId.value = undefined
+}
+
+const getPqcInspectionRowStatus = (row: PqcRouteInspectionRow) => {
+  if (!row.isApplicable) return '此类型不适用'
+  if (!row.taskOption) return '待填写'
+  if (row.taskOption.taskStatus === 'CONFIRMED') return '已确认'
+  if (row.taskOption.taskStatus === 'SUBMITTED') return getPqcReviewLabel(row.taskOption)
+  if (row.taskOption.taskStatus === 'CANCELLED') return '已撤销'
+  return '待填写'
+}
+
+const getPqcInspectionRowQuantity = (row: PqcRouteInspectionRow) => {
+  if (row.ruleKey === 'FIRST' && row.item.firstInspectionQuantity) return row.item.firstInspectionQuantity
+  if (row.taskOption) return getPqcItemQuantity(row.item.key, row.taskOption)
+  if (row.ruleKey === 'FINAL' && row.item.finalInspectionQuantity) return row.item.finalInspectionQuantity
+  return row.item.plannedInspectionQuantity || ''
+}
+
+const updatePqcRouteRowInspectionQuantity = (row: PqcRouteInspectionRow, event: Event) => {
+  const input = event.target as HTMLInputElement
+  const option = row.taskOption
+  if (row.ruleKey === 'FIRST' || !option) return
+  const quantity = input.valueAsNumber
+  if (!Number.isSafeInteger(quantity) || quantity < getPqcPlannedQuantityForItem(option, row.item.key)) {
+    input.value = String(getPqcInspectionRowQuantity(row))
+    showFrontlineError('巡检或末检数量不能小于规程计算的抽样数量，且必须为正整数。')
+    return
+  }
+  if (!isPqcActiveInspectionRow(row)) {
+    input.value = String(getPqcInspectionRowQuantity(row))
+    showFrontlineError('请先选择并激活当前检验任务，再修改检验数量。')
+    return
+  }
+  setPqcQuantity('inspectionQuantity', quantity)
+}
+
+const getPqcInspectionRowResultSummary = (row: PqcRouteInspectionRow) => !row.isApplicable
+  ? '—'
+  : row.taskOption ? getPqcItemResultSummary(row.item, row.taskOption) : '待填写'
+
+const getPqcInspectionRowJudgement = (row: PqcRouteInspectionRow) => !row.isApplicable
+  ? '不适用'
+  : row.taskOption ? getPqcItemJudgement(row.item, row.taskOption) : '待判定'
+
+const applyPqcInspectionRowContext = (row: PqcRouteInspectionRow) => {
+  selectedPqcInspectionRuleKey.value = row.ruleKey
+  selectedPqcPatrolRound.value = row.ruleKey === 'PATROL' ? row.taskOption?.roundNo : undefined
+  selectedPqcInspectionKey.value = row.item.key
+}
+
+const activatePqcInspectionRow = async (row: PqcRouteInspectionRow) => {
+  const option = row.taskOption
+  if (!option || option.taskStatus === 'CANCELLED' || isPqcNavigationUnavailable.value) return
+  try {
+    const process = allSwitchablePqcProcessOptions.value.find((candidate) =>
+      candidate.regulationVersionId === row.process.regulationVersionId &&
+      candidate.qaProcessId === row.process.qaProcessId
+    )
+    if (!process) throw new Error(`${row.process.qaProcessName}已不在当前订单工艺路线中，请刷新订单。`)
+    if (!isSameProcess(deviceState.selectedProcess, process)) {
+      await handleSelectProcess(process, false, row)
+    } else {
+      applyPqcInspectionRowContext(row)
+    }
+    const currentProcess = deviceState.selectedProcess
+    if (!isFrontlinePqcProcess(currentProcess)) throw new Error('未能切换到所选检验工序。')
+    if (!isSameProcess(currentProcess, process)) return
+    const currentOption = getPqcTaskOptions(currentProcess).find((task) => task.pqcTaskId === option.pqcTaskId)
+    if (!currentOption) throw new Error('所选检验任务已更新，请刷新订单后重试。')
+    if (activePqcTaskOptionId.value !== currentOption.pqcTaskId) {
+      applyPqcTaskOptionToSelectedProcess(currentOption)
+      await switchPqcCurrentLoginEmployeeForActiveTask()
+    }
+    selectedPqcInspectionKey.value = row.item.key
+  } catch (error) {
+    showFrontlineError(error)
+  }
+}
+
+const openPqcInspectionRowFacts = async (row: PqcRouteInspectionRow) => {
+  if (!row.taskOption) return
+  await activatePqcInspectionRow(row)
+  openPqcFactsDialog(row.item.key)
+}
+
 
 const filteredPqcProcessOptions = computed(() => {
   const ruleKey = selectedPqcInspectionRuleKey.value
   if (!ruleKey) {
     return allSwitchablePqcProcessOptions.value
   }
-  return allSwitchablePqcProcessOptions.value.filter((process) =>
+  const processes = ruleKey === 'FINAL' ? pqcFinalEligibleProcesses.value : selectedPqcDailyProcesses.value
+  return processes.filter((process) =>
     hasBrowsablePqcTaskForRule(process, ruleKey)
   )
 })
@@ -3695,7 +4108,7 @@ const getProcessCompletedColor = (summary: FrontlinePickerOption['processSummary
 const getProcessPickerSummary = (process: FrontlineDeviceRouteProcessVO | FrontlinePqcProcessVO) => {
   if (isFrontlinePqcProcess(process)) {
     const tasks = process.pqcTaskOptions.filter((task) =>
-      task.inspectionGroupNo === selectedPqcGroupNo.value && task.taskStatus !== 'CANCELLED' &&
+      (task.inspectionRuleKey === 'FINAL' || task.businessDate === selectedPqcBusinessDate.value) && task.taskStatus !== 'CANCELLED' &&
       (!selectedPqcInspectionRuleKey.value || task.inspectionRuleKey === selectedPqcInspectionRuleKey.value))
     const submitted = tasks.filter((task) => task.taskStatus === 'SUBMITTED' || task.taskStatus === 'CONFIRMED')
     const sum = (field: 'actualInspectionQuantity' | 'scrapQuantity') => {
@@ -3742,7 +4155,7 @@ const pickerOptions = computed<FrontlinePickerOption[]>(() => {
       processSummary: getProcessPickerSummary(process),
       active: isSameProcess(process, deviceState.selectedProcess),
       pqcFillStatus: isPqcMode.value && isFrontlinePqcProcess(process)
-        ? getPqcProcessFillStatus(process, selectedPqcGroupNo.value, pqcTouchedTaskIds)
+        ? getPqcProcessFillStatus(process, selectedPqcBusinessDate.value, pqcTouchedTaskIds)
         : undefined,
       productionQuantityStatus: !isPqcMode.value && isFrontlineProductionProcess(process) && selectedActiveOrder.value
         ? getProductionQuantityStatus(process.submittedQuantity, selectedActiveOrder.value.quantity)
@@ -3792,6 +4205,7 @@ watch(
   (templateCode) => {
     context.templateCode = templateCode
     Object.assign(draft.fieldValues, createFrontlineDefaultValues(templateCode))
+    submittedProductionQuantity.value = undefined
     resetProductionMaterialDrafts()
     resetProductionDeviceMeteringValidityDraft()
     resetProductionClearanceConfirmations()
@@ -3808,6 +4222,7 @@ watch(
       Object.assign(draft.fieldValues, createFrontlineDefaultValues(context.templateCode))
       payloadPreview.value = undefined
       productionSubmitDraftKey.value = createProductionSubmitDraftKey()
+      submittedProductionQuantity.value = undefined
       resetProductionMaterialDrafts()
       resetProductionDeviceMeteringValidityDraft()
       resetProductionClearanceConfirmations()
@@ -3857,7 +4272,7 @@ watch(
 )
 
 watch(
-  [productionDraft, configuredDeviceCards, selectedProductionDeviceKeys,
+  [submittedProductionQuantity, productionDraft, configuredDeviceCards, selectedProductionDeviceKeys,
     deviceParameterDraft, deviceMeteringValidityDraft, productionDefectDraft],
   () => {
     if (!isPqcMode.value) {
@@ -3885,9 +4300,9 @@ const normalizeProductionQuantity = (value: unknown) => {
   return Math.max(0, Math.trunc(parsed))
 }
 
-const assertProductionWholeQuantity = (value: number | undefined, label: string) => {
-  if (value === undefined || !Number.isSafeInteger(value) || value < 1) {
-    throw new Error(`${label}必须为正整数，请修改输入；不会自动取整`)
+const assertProductionWholeQuantity = (value: number | undefined, label: string, allowZero = false) => {
+  if (value === undefined || !Number.isSafeInteger(value) || value < (allowZero ? 0 : 1)) {
+    throw new Error(`${label}必须为${allowZero ? '非负整数（允许填 0）' : '正整数'}，请修改输入；不会自动取整`)
   }
 }
 
@@ -3978,6 +4393,16 @@ const adjustProductionOutputQuantity = (delta: number) => {
   if (productionDraft.outputQuantity < 0) {
     productionDraft.outputQuantity = 0
   }
+}
+
+const adjustSubmittedProductionQuantity = (delta: number) => {
+  const current = submittedProductionQuantity.value
+  if (current === undefined) {
+    if (delta > 0) submittedProductionQuantity.value = 1
+    return
+  }
+  if (!Number.isFinite(current)) return
+  submittedProductionQuantity.value = Math.max(0, current + delta)
 }
 
 const getProductionDefectQuantity = (defectKey: ProductionDefectKey) =>
@@ -4169,6 +4594,7 @@ const rememberProductionMaterialDeviceDrafts = (
 const resetProductionSubmissionDraft = () => {
   // 重建物料草稿会清空数量，并恢复该产品上次提交的设备及参数。
   resetProductionMaterialDrafts()
+  submittedProductionQuantity.value = undefined
   productionDraft.outputQuantity = undefined
   for (const defect of configuredDefectReasons.value) {
     productionDefectDraft[defect.key] = 0
@@ -4194,7 +4620,7 @@ const normalizePqcQuantity = (value?: number) => {
 }
 
 const getPqcTaskDraftKey = (taskOption: PqcTaskOptionSnapshot | undefined): PqcTaskDraftKey | undefined => {
-  const process = deviceState.selectedProcess
+  const process = getPqcProcessForTaskOption(taskOption)
   if (!isFrontlinePqcProcess(process) || !taskOption) {
     return undefined
   }
@@ -4281,11 +4707,17 @@ const getPqcPlannedQuantityForItem = (taskOption: PqcTaskOptionSnapshot, itemKey
 const getPqcInspectionQuantityForItem = (taskOption: PqcTaskOptionSnapshot, itemKey: PqcInspectionItemKey) =>
   getPqcTaskDraft(taskOption).itemQuantities?.[itemKey] ?? getPqcPlannedQuantityForItem(taskOption, itemKey)
 
-const activePqcItemQuantity = computed(() => pqcSelectedTaskReadonly.value
-  ? pqcPieceDraftValues.value.length : activePqcTaskOption.value && activePqcInspectionKey.value
-  ? getPqcInspectionQuantityForItem(activePqcTaskOption.value, activePqcInspectionKey.value) : 0)
-const getPqcItemQuantity = (itemKey: PqcInspectionItemKey) => activePqcTaskOption.value
-  ? getPqcInspectionQuantityForItem(activePqcTaskOption.value, itemKey) : 0
+const getPqcItemQuantity = (
+  itemKey: PqcInspectionItemKey,
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
+) => {
+  if (!taskOption) return 0
+  if (['SUBMITTED', 'CONFIRMED'].includes(taskOption.taskStatus)) {
+    const submitted = taskOption.submittedInspection?.items.find((item) => item.itemCode === itemKey)
+    if (submitted) return submitted.sampleValues.length
+  }
+  return getPqcInspectionQuantityForItem(taskOption, itemKey)
+}
 
 const pqcSelectedItemQuantity = computed(() => pqcSelectedTaskReadonly.value
   ? pqcSubmittedItem.value?.sampleValues.length ?? 0
@@ -4327,8 +4759,14 @@ const hydrateReturnedPqcTask = (option: PqcTaskOptionSnapshot) => {
     for (const item of option.returnedSubmission.pqc.items) {
       const key = getPqcPieceStateKeyForTask(item.itemCode, option)
       if (!key) throw new Error('退回检验记录缺少原填写上下文。')
-      if (!pqcPieceValues[key]) {
-        pqcPieceValues[key] = item.sampleValues.slice()
+      if (!pqcPieceValues[key]) pqcPieceValues[key] = item.sampleValues.slice()
+      const inspectionItem = option.inspectionItems.map(mapPqcInspectionItem)
+        .find(candidate => candidate.key === item.itemCode)
+      if (inspectionItem?.type === 'number') {
+        const quantity = getPqcInspectionQuantityForItem(option, inspectionItem.key)
+        const values = pqcPieceValues[key].map(value => String(value ?? '').trim())
+        pqcNumericEntryConfirmed[key] = values.length === quantity &&
+          values.every(value => isPqcNumericValue(value, inspectionItem.standardPrecision))
       }
     }
   }
@@ -4336,9 +4774,20 @@ const hydrateReturnedPqcTask = (option: PqcTaskOptionSnapshot) => {
 
 const applyPqcTaskOptionToDraft = (option: PqcTaskOptionSnapshot) => {
   const storedDraft = getPqcTaskDraft(option)
+  pqcExpandedNumericItemKey.value = undefined
   activePqcTaskOptionId.value = option.pqcTaskId
   selectedPqcInspectionRuleKey.value = option.inspectionRuleKey
-  selectedPqcGroupNo.value = option.inspectionGroupNo
+  if (option.inspectionType !== 'FINAL') {
+    selectedPqcBusinessDate.value = option.businessDate
+    const selectedIds = new Set(allSwitchablePqcProcessOptions.value.filter(process =>
+      process.pqcTaskOptions.some(task => task.businessDate === option.businessDate &&
+        (task.inspectionRuleKey === 'FIRST' || task.inspectionRuleKey === 'PATROL')))
+      .map(process => process.qaProcessId))
+    selectedIds.add(option.qaProcessId)
+    selectedPqcDailyProcessIds.value = selectedIds
+  } else {
+    selectedPqcPatrolRound.value = undefined
+  }
   pqcDraft.inspectionType = option.inspectionType
   if (option.inspectionType === 'PATROL') selectedPqcPatrolRound.value = option.roundNo
   pqcDraft.patrolRound = option.roundNo
@@ -4396,16 +4845,12 @@ const applyPqcTaskOptionToSelectedProcess = (option: PqcTaskOptionSnapshot) => {
 }
 
 const clearPqcPieceValues = () => {
-  for (const key of Object.keys(pqcPieceValues)) {
-    delete pqcPieceValues[key]
+  for (const state of [pqcPieceValues, pqcNumericDraftValues, pqcNumericEntryConfirmed, pqcChoiceEditingStateKeys, pqcItemSelections]) {
+    for (const key of Object.keys(state)) delete state[key]
   }
-  for (const key of Object.keys(pqcItemSelections)) {
-    delete pqcItemSelections[key]
-  }
-  activePqcInspectionKey.value = undefined
+  pqcExpandedNumericItemKey.value = undefined
   activePqcFactsKey.value = undefined
   selectedPqcInspectionKey.value = undefined
-  pqcPieceDraftValues.value = []
 }
 
 const applyPqcItemEquipmentDefaults = (
@@ -4426,6 +4871,18 @@ const applyPqcItemEquipmentDefaults = (
     selection.selectedEquipmentNumber = selectedOption.equipmentNumber
   }
 }
+
+watch(pqcRouteInspectionRows, (rows) => {
+  const initialized = new Set<string>()
+  for (const row of rows) {
+    const taskOption = row.taskOption
+    if (!taskOption || taskOption.taskStatus !== 'PENDING' || taskOption.returnedSubmission) continue
+    const key = `${taskOption.pqcTaskId}:${row.item.key}`
+    if (initialized.has(key)) continue
+    initialized.add(key)
+    applyPqcItemEquipmentDefaults([row.item], taskOption)
+  }
+}, { immediate: true, flush: 'post' })
 
 const getPqcItemSelectionKey = (
   taskOption: PqcTaskOptionSnapshot,
@@ -4468,16 +4925,35 @@ const getUniquePqcEquipmentOptions = (item: PqcInspectionItem) => {
 const formatPqcEquipmentLabel = (option: FrontlinePqcEquipmentOptionVO) =>
   [option.equipmentName, option.equipmentNumber].filter(Boolean).join(' / ')
 
-const getPqcSelectedEquipmentOption = (item: PqcInspectionItem) => {
-  const selectedEquipmentId = getPqcItemSelection(item.key).selectedEquipmentId
+const getPqcSubmittedEquipmentNumber = (item: PqcInspectionItem, task?: PqcTaskOptionSnapshot) =>
+  task?.submittedInspection?.items.find((entry) => entry.itemCode === item.key)?.selectedEquipmentNumber?.trim()
+
+const getPqcSelectedEquipmentOption = (
+  item: PqcInspectionItem,
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
+) => {
+  if (taskOption && ['SUBMITTED', 'CONFIRMED'].includes(taskOption.taskStatus)) {
+    const number = getPqcSubmittedEquipmentNumber(item, taskOption)
+    return item.equipmentOptions.find((option) => option.equipmentNumber === number)
+  }
+  const selectedEquipmentId = getPqcItemSelection(item.key, taskOption).selectedEquipmentId
   if (!selectedEquipmentId) {
     return undefined
   }
   return item.equipmentOptions.find((option) => option.equipmentId === selectedEquipmentId)
 }
 
-const getPqcSelectedEquipmentParameters = (item: PqcInspectionItem) =>
-  getPqcSelectedEquipmentOption(item)?.parameters || []
+const getPqcRowEquipmentLabel = ({ item, taskOption }: PqcRouteInspectionRow) => {
+  if (!taskOption || ['SUBMITTED', 'CONFIRMED', 'CANCELLED'].includes(taskOption.taskStatus)) return ''
+  const option = getPqcSelectedEquipmentOption(item, taskOption)
+  if (option) return formatPqcEquipmentLabel(option)
+  return getPqcCustomEquipmentText(item.key, taskOption).trim()
+}
+
+const getPqcSelectedEquipmentParameters = (
+  item: PqcInspectionItem,
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
+) => getPqcSelectedEquipmentOption(item, taskOption)?.parameters || []
 
 const formatPqcParameterRange = (parameter: NonNullable<FrontlinePqcEquipmentOptionVO['parameters']>[number]) => {
   const unit = parameter.unit || ''
@@ -4493,8 +4969,10 @@ const formatPqcParameterRange = (parameter: NonNullable<FrontlinePqcEquipmentOpt
   return parameter.standardText || ''
 }
 
-const formatPqcSelectedEquipmentParameters = (item: PqcInspectionItem) =>
-  getPqcSelectedEquipmentParameters(item)
+const formatPqcSelectedEquipmentParameters = (
+  item: PqcInspectionItem,
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
+) => getPqcSelectedEquipmentParameters(item, taskOption)
     .map((parameter) => {
       const name = parameter.parameterName || parameter.parameterCode
       const range = formatPqcParameterRange(parameter)
@@ -4502,13 +4980,19 @@ const formatPqcSelectedEquipmentParameters = (item: PqcInspectionItem) =>
     })
     .join('；')
 
-const isPqcCustomEquipmentSelection = (itemKey: PqcInspectionItemKey) => {
-  const selection = getPqcItemSelection(itemKey)
+const isPqcCustomEquipmentSelection = (
+  itemKey: PqcInspectionItemKey,
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
+) => {
+  const selection = getPqcItemSelection(itemKey, taskOption)
   return !selection.selectedEquipmentId && Boolean(selection.selectedEquipmentNumber)
 }
 
-const getPqcCustomEquipmentText = (itemKey: PqcInspectionItemKey) => {
-  const value = getPqcItemSelection(itemKey).selectedEquipmentNumber || ''
+const getPqcCustomEquipmentText = (
+  itemKey: PqcInspectionItemKey,
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
+) => {
+  const value = getPqcItemSelection(itemKey, taskOption).selectedEquipmentNumber || ''
   return value === FRONTLINE_OTHER_OPTION_VALUE ? '' : value
 }
 
@@ -4521,11 +5005,16 @@ const hasCompletedPqcEquipmentSelection = (item: PqcInspectionItem) => {
   return Boolean(customText && customText !== FRONTLINE_OTHER_OPTION_VALUE)
 }
 
-const updatePqcItemSelectedEquipment = (itemKey: PqcInspectionItemKey, event: Event) => {
-  if (pqcSelectedTaskReadonly.value || payloadLoading.value || pqcSubmitResultUncertain.value) return
-  markPqcTaskTouched()
+const updatePqcItemSelectedEquipment = (
+  itemKey: PqcInspectionItemKey,
+  event: Event,
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
+) => {
+  if (!taskOption || ['SUBMITTED', 'CONFIRMED', 'CANCELLED'].includes(taskOption.taskStatus) ||
+      payloadLoading.value || pqcSubmitResultUncertain.value) return
+  markPqcTaskTouched(taskOption)
   const value = (event.target as HTMLSelectElement).value
-  const selection = getPqcItemSelection(itemKey)
+  const selection = getPqcItemSelection(itemKey, taskOption)
   selection.equipmentSelectionExplicit = true
   if (value === FRONTLINE_OTHER_OPTION_VALUE) {
     selection.selectedEquipmentId = undefined
@@ -4533,7 +5022,7 @@ const updatePqcItemSelectedEquipment = (itemKey: PqcInspectionItemKey, event: Ev
     return
   }
   const selectedEquipmentId = value ? Number(value) : undefined
-  const item = pqcTaskInspectionItemMap.value[itemKey]
+  const item = taskOption?.inspectionItems.map(mapPqcInspectionItem).find((candidate) => candidate.key === itemKey)
   const selectedOption = item?.equipmentOptions.find((option) => option.equipmentId === selectedEquipmentId)
   if (selectedEquipmentId && !selectedOption) {
     throw new Error((item?.label || itemKey) + '所选检验设备不存在于当前 QA 版本。')
@@ -4542,19 +5031,29 @@ const updatePqcItemSelectedEquipment = (itemKey: PqcInspectionItemKey, event: Ev
   selection.selectedEquipmentNumber = selectedOption?.equipmentNumber
 }
 
-const updatePqcCustomEquipmentText = (itemKey: PqcInspectionItemKey, event: Event) => {
-  markPqcTaskTouched()
+const updatePqcCustomEquipmentText = (
+  itemKey: PqcInspectionItemKey,
+  event: Event,
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
+) => {
+  if (!taskOption || ['SUBMITTED', 'CONFIRMED', 'CANCELLED'].includes(taskOption.taskStatus) ||
+      payloadLoading.value || pqcSubmitResultUncertain.value) return
+  markPqcTaskTouched(taskOption)
   const value = (event.target as HTMLInputElement).value
-  const selection = getPqcItemSelection(itemKey)
+  const selection = getPqcItemSelection(itemKey, taskOption)
   selection.equipmentSelectionExplicit = true
   selection.selectedEquipmentId = undefined
   selection.selectedEquipmentNumber = value || FRONTLINE_OTHER_OPTION_VALUE
 }
 
-const returnToPqcEquipmentOptions = (itemKey: PqcInspectionItemKey) => {
-  if (pqcSelectedTaskReadonly.value || payloadLoading.value || pqcSubmitResultUncertain.value) return
-  markPqcTaskTouched()
-  const selection = getPqcItemSelection(itemKey)
+const returnToPqcEquipmentOptions = (
+  itemKey: PqcInspectionItemKey,
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
+) => {
+  if (!taskOption || ['SUBMITTED', 'CONFIRMED', 'CANCELLED'].includes(taskOption.taskStatus) ||
+      payloadLoading.value || pqcSubmitResultUncertain.value) return
+  markPqcTaskTouched(taskOption)
+  const selection = getPqcItemSelection(itemKey, taskOption)
   selection.equipmentSelectionExplicit = true
   selection.selectedEquipmentId = undefined
   selection.selectedEquipmentNumber = undefined
@@ -4581,8 +5080,9 @@ const assertPqcInspectionDisplayFieldsReady = (taskOption: PqcTaskOptionSnapshot
   }
 }
 
-const assertPqcCurrentProcessInspectionDisplayFieldsReady = () => {
-  for (const taskOption of getPqcCurrentSubmitTaskOptions()) {
+const assertPqcCurrentProcessInspectionDisplayFieldsReady = (targetTask?: PqcTaskOptionSnapshot) => {
+  const taskOptions = targetTask ? [targetTask] : getPqcCurrentSubmitTaskOptions()
+  for (const taskOption of taskOptions) {
     assertPqcInspectionDisplayFieldsReady(taskOption)
   }
 }
@@ -4631,7 +5131,7 @@ const getPqcPieceStateKeyForTask = (
   itemKey: PqcInspectionItemKey,
   taskOption: PqcTaskOptionSnapshot | undefined
 ) => {
-  const process = deviceState.selectedProcess
+  const process = getPqcProcessForTaskOption(taskOption)
   if (!isFrontlinePqcProcess(process) || !taskOption) {
     return undefined
   }
@@ -4650,32 +5150,20 @@ const getPqcPieceStateKeyForTask = (
 const getPqcPieceStateKey = (itemKey: PqcInspectionItemKey) =>
   getPqcPieceStateKeyForTask(itemKey, activePqcTaskOption.value)
 
-const ensurePqcDefaultPieceValuesForTask = (
+const ensurePqcPieceValuesForTask = (
   itemKey: PqcInspectionItemKey,
   taskOption: PqcTaskOptionSnapshot
 ) => {
   const stateKey = getPqcPieceStateKeyForTask(itemKey, taskOption)
-  if (!stateKey) {
-    return []
-  }
+  if (!stateKey) return []
   const item = taskOption.inspectionItems.map(mapPqcInspectionItem)
-    .find((candidate) => candidate.key === itemKey)
-  if (!item) {
-    throw new Error(`PQC检验项目${itemKey}不在当前QA规程快照中。`)
-  }
+    .find(candidate => candidate.key === itemKey)
+  if (!item) throw new Error('PQC检验项目' + itemKey + '不在当前QA规程快照中。')
   const quantity = getPqcInspectionQuantityForItem(taskOption, itemKey)
-  const values = pqcPieceValues[stateKey] || []
-  const hasMaterializableDefault = item.type === 'choice' || String(item.defaultValue ?? '').trim().length > 0
-  while (hasMaterializableDefault && values.length < quantity) {
-    values.push(item.defaultValue)
-  }
-  if (item.type === 'choice') {
-    for (let index = 0; index < quantity; index += 1) {
-      if (!String(values[index] ?? '').trim()) {
-        values[index] = item.defaultValue
-      }
-    }
-  }
+  const existingValues = pqcPieceValues[stateKey] || []
+  if (existingValues.length === quantity) return existingValues
+  if (item.type === 'number') pqcNumericEntryConfirmed[stateKey] = false
+  const values = Array.from({ length: quantity }, (_, index) => String(existingValues[index] ?? ''))
   pqcPieceValues[stateKey] = values
   return values
 }
@@ -4684,20 +5172,26 @@ const resizePqcPieceValuesForCurrentTask = (taskOption: PqcTaskOptionSnapshot) =
   for (const item of taskOption.inspectionItems.map(mapPqcInspectionItem)) {
     const quantity = getPqcInspectionQuantityForItem(taskOption, item.key)
     const stateKey = getPqcPieceStateKeyForTask(item.key, taskOption)
-    if (!stateKey) {
-      continue
+    if (!stateKey) continue
+    const previousValues = pqcPieceValues[stateKey] || []
+    const previousDraft = pqcNumericDraftValues[stateKey]
+    if (item.type === 'number' && (previousValues.length !== quantity || (previousDraft && previousDraft.length !== quantity))) {
+      pqcNumericEntryConfirmed[stateKey] = false
     }
-    pqcPieceValues[stateKey] = (pqcPieceValues[stateKey] || []).slice(0, quantity)
+    pqcPieceValues[stateKey] = Array.from({ length: quantity }, (_, index) => String(previousValues[index] ?? ''))
+    if (previousDraft) pqcNumericDraftValues[stateKey] = Array.from({ length: quantity }, (_, index) => String(previousDraft[index] ?? ''))
   }
 }
 
 const getPqcStoredPieceValuesForTask = (
   itemKey: PqcInspectionItemKey,
   taskOption: PqcTaskOptionSnapshot
-) => ensurePqcDefaultPieceValuesForTask(itemKey, taskOption)
+) => ensurePqcPieceValuesForTask(itemKey, taskOption)
 
-const getPqcStoredPieceValues = (itemKey: PqcInspectionItemKey) => {
-  const taskOption = activePqcTaskOption.value
+const getPqcStoredPieceValues = (
+  itemKey: PqcInspectionItemKey,
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
+) => {
   if (!taskOption) {
     return []
   }
@@ -4724,22 +5218,6 @@ const selectPqcInspectionTab = async (itemKey: PqcInspectionItemKey) => {
     selectedPqcInspectionKey.value = itemKey
     await switchPqcCurrentLoginEmployeeForActiveTask()
   }
-}
-
-const getPqcSelectedEquipmentLabel = (item: PqcInspectionItem) => {
-  const selection = getPqcItemSelection(item.key)
-  const selectedEquipmentId = selection.selectedEquipmentId
-  const selectedOption = item.equipmentOptions.find((option) =>
-    option.equipmentId === selectedEquipmentId
-  )
-  if (selectedOption) {
-    return formatPqcEquipmentLabel(selectedOption)
-  }
-  const customText = selection.selectedEquipmentNumber?.trim()
-  if (customText && customText !== FRONTLINE_OTHER_OPTION_VALUE) {
-    return customText
-  }
-  return hasPqcEquipmentOptions(item) ? '可选检验设备' : ''
 }
 
 const formatPqcInspectionItemTabLabel = (item: PqcInspectionItem) => {
@@ -4804,26 +5282,31 @@ const requirePqcItemSelection = (
 
 const getPqcExactPieceValuesForTask = (
   itemKey: PqcInspectionItemKey,
-  taskOption: PqcTaskOptionSnapshot | undefined
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
 ) => {
   const item = taskOption?.inspectionItems.map(mapPqcInspectionItem)
-    .find((candidate) => candidate.key === itemKey)
-  if (!item) {
-    throw new Error(`PQC检验项目${itemKey}不在当前QA规程快照中。`)
-  }
-  if (!taskOption) {
-    throw new Error(`${item.label}缺少PQC任务上下文，无法提交逐件检验。`)
-  }
+    .find(candidate => candidate.key === itemKey)
+  if (!item) throw new Error('PQC检验项目' + itemKey + '不在当前QA规程快照中。')
+  if (!taskOption) throw new Error(item.label + '缺少PQC任务上下文，无法提交逐件检验。')
   const stateKey = getPqcPieceStateKeyForTask(itemKey, taskOption)
-  if (!stateKey) {
-    throw new Error(`${item.label}缺少PQC任务上下文，无法提交逐件检验。`)
-  }
+  if (!stateKey) throw new Error(item.label + '缺少PQC任务上下文，无法提交逐件检验。')
   const quantity = getPqcInspectionQuantityForItem(taskOption, itemKey)
-  const values = ensurePqcDefaultPieceValuesForTask(itemKey, taskOption)
-  if (values.length !== quantity) {
-    throw new Error(`${item.label}样本数量${values.length}与实际检验数量${quantity}不一致。`)
+  const values = ensurePqcPieceValuesForTask(itemKey, taskOption)
+  if (values.length !== quantity) throw new Error(item.label + '样本数量' + values.length + '与实际检验数量' + quantity + '不一致。')
+  const normalizedValues = values.map(value => String(value ?? '').trim())
+  if (item.type === 'number' && !pqcNumericEntryConfirmed[stateKey]) {
+    throw new Error(item.label + '测量数据尚未确认，请填写' + quantity + '个测量值并点击确认。')
   }
-  return values.map((value) => String(value ?? '').trim())
+  if (item.type === 'number' && pqcNumericDraftValues[stateKey]) {
+    throw new Error(item.label + '有尚未确认的测量值修改，请先确认或取消。')
+  }
+  const missingIndex = normalizedValues.findIndex(value => !value)
+  if (missingIndex >= 0) throw new Error(item.label + '第' + (missingIndex + 1) + '个检验结果尚未填写。')
+  if (item.type === 'number') {
+    const invalidIndex = normalizedValues.findIndex(value => !isPqcNumericValue(value, item.standardPrecision))
+    if (invalidIndex >= 0) throw new Error(item.label + '第' + (invalidIndex + 1) + '个测量值不是有效数字。')
+  }
+  return normalizedValues
 }
 
 const getPqcExactPieceValuesForSubmit = (itemKey: PqcInspectionItemKey) => {
@@ -4842,56 +5325,45 @@ const assertPqcSubmissionSampleQuantitiesForTask = (taskOption: PqcTaskOptionSna
   }
 }
 
-const getPqcCurrentSubmitTaskOptions = () => {
-  const process = deviceState.selectedProcess
+const getPqcCurrentSubmitTaskContexts = () => {
   const activeOption = activePqcTaskOption.value
-  if (!isFrontlinePqcProcess(process) || !activeOption) {
-    throw new Error('缺少PQC任务上下文，无法提交。')
-  }
-  const productionTasks = process.pqcTaskOptions.filter(option => option.inspectionGroupNo === activeOption.inspectionGroupNo)
-  const scopeOptions = getPqcTaskOptions(process).filter((option) =>
-    option.inspectionRuleKey === activeOption.inspectionRuleKey &&
-    option.inspectionType === activeOption.inspectionType &&
-    option.businessDate === activeOption.businessDate &&
-    option.shiftCode === activeOption.shiftCode &&
-    option.roundNo === activeOption.roundNo
-  )
-  const completedScopeOptions = productionTasks
-    .filter((option) =>
-      option.taskStatus !== 'PENDING' &&
+  if (!activeOption) throw new Error('缺少PQC任务上下文，无法提交。')
+  const processes = activeOption.inspectionRuleKey === 'FINAL'
+    ? pqcFinalEligibleProcesses.value
+    : selectedPqcDailyProcesses.value
+  const contexts: { process: FrontlinePqcProcessVO; taskOption: PqcTaskOptionSnapshot }[] = []
+  const submittedTaskIds = new Set<number>()
+  for (const process of processes) {
+    const matchesScope = (option: FrontlinePqcTaskOptionVO) =>
       option.inspectionRuleKey === activeOption.inspectionRuleKey &&
       option.inspectionType === activeOption.inspectionType &&
       option.businessDate === activeOption.businessDate &&
       option.shiftCode === activeOption.shiftCode &&
       option.roundNo === activeOption.roundNo
+    const pendingOptions = getPqcTaskOptions(process).filter(matchesScope)
+    const completedOptions = getBrowsablePqcTaskOptions(process)
+      .filter((option) => option.taskStatus !== 'PENDING' && matchesScope(option))
+    const requiredItems = process.inspectionItems.filter((item) =>
+      item.applicableInspectionTypes.includes(activeOption.inspectionType)
     )
-  const scopeItemKeys = new Set(
-    [...scopeOptions, ...completedScopeOptions]
-      .flatMap((option) => option.inspectionItems.map((item) => item.itemCode).filter(Boolean))
-  )
-  const scopeInspectionItems = pqcInspectionItems.value.filter((item) => scopeItemKeys.has(item.key))
-  if (!scopeInspectionItems.length) {
-    throw new Error(`${formatPqcTaskOptionLabel(activeOption)}缺少可提交PQC检验项目。`)
-  }
-  const submitOptions: PqcTaskOptionSnapshot[] = []
-  const submittedTaskIds = new Set<number>()
-  for (const item of scopeInspectionItems) {
-    const option = scopeOptions.find((option) => pqcTaskOptionIncludesItem(option, item.key))
-    if (!option) {
-      if (completedScopeOptions.some((completedOption) =>
-        pqcTaskOptionIncludesItem(completedOption, item.key)
-      )) {
-        continue
+    for (const item of requiredItems) {
+      const taskOption = pendingOptions.find((option) => pqcTaskOptionIncludesItem(option, item.itemCode))
+      if (!taskOption) {
+        if (completedOptions.some((option) => pqcTaskOptionIncludesItem(option, item.itemCode))) continue
+        throw new Error(`${process.qaProcessName} · ${item.itemName}缺少${formatPqcTaskOptionLabel(activeOption)}检验任务。`)
       }
-      throw new Error(`${item.label}缺少${formatPqcTaskOptionLabel(activeOption)}PQC任务。`)
-    }
-    if (!submittedTaskIds.has(option.pqcTaskId)) {
-      submittedTaskIds.add(option.pqcTaskId)
-      submitOptions.push(option)
+      if (!submittedTaskIds.has(taskOption.pqcTaskId)) {
+        submittedTaskIds.add(taskOption.pqcTaskId)
+        contexts.push({ process, taskOption })
+      }
     }
   }
-  return submitOptions
+  if (!contexts.length) throw new Error(`${formatPqcTaskOptionLabel(activeOption)}没有待提交的工序检验项目。`)
+  return contexts
 }
+
+const getPqcCurrentSubmitTaskOptions = () =>
+  getPqcCurrentSubmitTaskContexts().map(({ taskOption }) => taskOption)
 
 const buildPqcItemResultsPayload = (
   taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
@@ -4943,9 +5415,9 @@ const buildPqcItemDetailsPayload = (
     Boolean(item.selectedEquipmentId || item.selectedEquipmentNumber)
   )
 
-const assertPqcCurrentProcessAllMethodSubmissionReady = () => {
-  assertPqcSubmissionSampleQuantities()
-  for (const taskOption of getPqcCurrentSubmitTaskOptions()) {
+const assertPqcCurrentProcessAllMethodSubmissionReady = (targetTask?: PqcTaskOptionSnapshot) => {
+  const taskOptions = targetTask ? [targetTask] : getPqcCurrentSubmitTaskOptions()
+  for (const taskOption of taskOptions) {
     assertPqcSubmissionSampleQuantitiesForTask(taskOption)
     for (const item of taskOption.inspectionItems.map(mapPqcInspectionItem)) {
       assertPqcItemEquipmentSelection(item, taskOption)
@@ -4953,8 +5425,177 @@ const assertPqcCurrentProcessAllMethodSubmissionReady = () => {
   }
 }
 
-const getPqcCurrentChoiceValues = (itemKey: PqcInspectionItemKey) =>
-  getPqcStoredPieceValues(itemKey).slice(0, getPqcItemQuantity(itemKey))
+const getPqcDisplayedPieceValues = (
+  item: PqcInspectionItem,
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
+) => {
+  const submittedItem = taskOption?.submittedInspection?.items
+    .find((candidate) => candidate.itemCode === item.key)
+  if (taskOption && ['SUBMITTED', 'CONFIRMED'].includes(taskOption.taskStatus)) return submittedItem?.sampleValues || []
+  return getPqcStoredPieceValues(item.key, taskOption)
+}
+
+const getPqcUniformChoiceResult = (
+  item: PqcInspectionItem,
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
+): PqcChoiceResult | undefined => {
+  if (item.type !== 'choice') return undefined
+  const quantity = getPqcItemQuantity(item.key, taskOption)
+  const values = getPqcDisplayedPieceValues(item, taskOption).map(value => String(value ?? '').trim())
+  if (quantity <= 0 || values.length !== quantity) return undefined
+  const result = values[0]
+  return (result === '合格' || result === '不合格') && values.every(value => value === result) ? result : undefined
+}
+
+const getPqcItemResultSummary = (
+  item: PqcInspectionItem,
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
+) => {
+  const values = getPqcDisplayedPieceValues(item, taskOption).map(value => String(value ?? '').trim())
+  const completedValues = values.filter(Boolean)
+  const total = getPqcItemQuantity(item.key, taskOption)
+  if (item.type === 'choice') {
+    const uniformResult = getPqcUniformChoiceResult(item, taskOption)
+    if (uniformResult) return uniformResult
+    const passed = completedValues.filter(value => value === '合格').length
+    const failed = completedValues.filter(value => value === '不合格').length
+    return '合格 ' + passed + ' 件 · 不合格 ' + failed + ' 件 · 待判定 ' + Math.max(0, total - passed - failed) + ' 件'
+  }
+  return isPqcNumericEntryConfirmed(item.key, taskOption)
+    ? total + '个数据'
+    : '数据待确认 ' + completedValues.length + '/' + total
+}
+
+const getPqcItemJudgement = (
+  item: PqcInspectionItem,
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
+) => {
+  const quantity = getPqcItemQuantity(item.key, taskOption)
+  const values = getPqcDisplayedPieceValues(item, taskOption).map(value => String(value ?? '').trim())
+  if (values.length !== quantity || values.some(value => !value)) return '待判定'
+  if (item.type === 'choice') return values.every(value => value === '合格') ? '合格' : '不合格'
+  if (values.some(value => !isPqcNumericValue(value, item.standardPrecision))) return '待判定'
+  if (item.standardLowerLimit == null || item.standardUpperLimit == null) return '待判定'
+  const lowerLimit = Number(item.standardLowerLimit)
+  const upperLimit = Number(item.standardUpperLimit)
+  return values.some(value => Number(value) < lowerLimit || Number(value) > upperLimit)
+    ? '不合格'
+    : '合格'
+}
+
+const isPqcChoiceResultEditing = (row: PqcRouteInspectionRow) => {
+  const stateKey = getPqcPieceStateKeyForTask(row.item.key, row.taskOption)
+  return Boolean(stateKey && pqcChoiceEditingStateKeys[stateKey])
+}
+
+const beginPqcChoiceResultEdit = (row: PqcRouteInspectionRow) => {
+  const stateKey = getPqcPieceStateKeyForTask(row.item.key, row.taskOption)
+  if (stateKey && isPqcInspectionRowEditable(row) && !pqcSubmitResultUncertain.value) {
+    pqcChoiceEditingStateKeys[stateKey] = true
+  }
+}
+
+const cancelPqcChoiceResultEdit = (row: PqcRouteInspectionRow) => {
+  const stateKey = getPqcPieceStateKeyForTask(row.item.key, row.taskOption)
+  if (stateKey) delete pqcChoiceEditingStateKeys[stateKey]
+}
+
+const isPqcNumericEntryEditing = (row: PqcRouteInspectionRow) => {
+  const stateKey = getPqcPieceStateKeyForTask(row.item.key, row.taskOption)
+  return Boolean(stateKey && pqcExpandedNumericItemKey.value === row.item.key && pqcNumericDraftValues[stateKey])
+}
+
+const isPqcNumericEntryConfirmed = (itemKey: PqcInspectionItemKey, taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value) => {
+  const stateKey = getPqcPieceStateKeyForTask(itemKey, taskOption)
+  if (!stateKey || !taskOption) return false
+  const item = taskOption.inspectionItems.map(mapPqcInspectionItem).find(candidate => candidate.key === itemKey)
+  if (!item || item.type !== 'number') return false
+  const quantity = getPqcInspectionQuantityForItem(taskOption, itemKey)
+  if (taskOption.taskStatus === 'SUBMITTED' || taskOption.taskStatus === 'CONFIRMED') {
+    const submittedValues = getPqcDisplayedPieceValues(item, taskOption)
+    return submittedValues.length === quantity && submittedValues.every(value => isPqcNumericValue(value, item.standardPrecision))
+  }
+  const values = getPqcStoredPieceValues(itemKey, taskOption)
+  return Boolean(pqcNumericEntryConfirmed[stateKey]) && values.length === quantity &&
+    values.every(value => isPqcNumericValue(value, item.standardPrecision))
+}
+
+const getPqcNumericDraftValues = (itemKey: PqcInspectionItemKey, taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value) => {
+  const stateKey = getPqcPieceStateKeyForTask(itemKey, taskOption)
+  return stateKey ? (pqcNumericDraftValues[stateKey] || []) : []
+}
+
+const beginPqcNumericEntry = (itemKey: PqcInspectionItemKey, taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value) => {
+  if (pqcSelectedTaskReadonly.value || pqcSubmitResultUncertain.value) return
+  try {
+    assertPqcPieceContext(taskOption)
+    const stateKey = getPqcPieceStateKeyForTask(itemKey, taskOption)
+    if (!stateKey || !taskOption) throw new Error(itemKey + '缺少PQC任务上下文，无法填写测量值。')
+    if (!pqcNumericDraftValues[stateKey]) pqcNumericDraftValues[stateKey] = getPqcStoredPieceValues(itemKey, taskOption).slice()
+    pqcExpandedNumericItemKey.value = itemKey
+  } catch (error) {
+    showFrontlineError(error)
+  }
+}
+
+const updatePqcNumericDraftValues = (itemKey: PqcInspectionItemKey, values: string[], taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value) => {
+  if (pqcSelectedTaskReadonly.value || pqcSubmitResultUncertain.value) return
+  try {
+    assertPqcPieceContext(taskOption)
+    const stateKey = getPqcPieceStateKeyForTask(itemKey, taskOption)
+    const quantity = taskOption ? getPqcInspectionQuantityForItem(taskOption, itemKey) : 0
+    if (!stateKey || values.length !== quantity) throw new Error(itemKey + '测量值数量与检验数量不一致。')
+    markPqcTaskTouched(taskOption)
+    pqcNumericDraftValues[stateKey] = values.map(value => String(value ?? ''))
+  } catch (error) {
+    showFrontlineError(error)
+  }
+}
+
+const canConfirmPqcNumericEntry = (itemKey: PqcInspectionItemKey, taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value) => {
+  const stateKey = getPqcPieceStateKeyForTask(itemKey, taskOption)
+  const item = taskOption?.inspectionItems.map(mapPqcInspectionItem).find(candidate => candidate.key === itemKey)
+  const values = stateKey ? pqcNumericDraftValues[stateKey] : undefined
+  const quantity = taskOption ? getPqcInspectionQuantityForItem(taskOption, itemKey) : 0
+  return Boolean(item && item.type === 'number' && values && quantity > 0 && values.length === quantity &&
+    values.every(value => isPqcNumericValue(value, item.standardPrecision)))
+}
+
+const updatePqcItemPieceValues = (itemKey: PqcInspectionItemKey, values: string[], taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value): boolean => {
+  if (pqcSelectedTaskReadonly.value || pqcSubmitResultUncertain.value) return false
+  try {
+    assertPqcPieceContext(taskOption)
+    const stateKey = getPqcPieceStateKeyForTask(itemKey, taskOption)
+    const quantity = taskOption ? getPqcInspectionQuantityForItem(taskOption, itemKey) : 0
+    if (!stateKey || values.length !== quantity) throw new Error(itemKey + '测量值数量与检验数量不一致。')
+    markPqcTaskTouched(taskOption)
+    pqcPieceValues[stateKey] = values.map(value => String(value ?? ''))
+    return true
+  } catch (error) {
+    showFrontlineError(error)
+    return false
+  }
+}
+
+const confirmPqcNumericEntry = (itemKey: PqcInspectionItemKey, taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value) => {
+  const stateKey = getPqcPieceStateKeyForTask(itemKey, taskOption)
+  if (!stateKey || !taskOption) return
+  if (!canConfirmPqcNumericEntry(itemKey, taskOption)) {
+    showFrontlineError('请填写' + getPqcItemQuantity(itemKey, taskOption) + '个有效测量值后再确认。')
+    return
+  }
+  const draftValues = pqcNumericDraftValues[stateKey].slice()
+  if (!updatePqcItemPieceValues(itemKey, draftValues, taskOption)) return
+  pqcNumericEntryConfirmed[stateKey] = true
+  delete pqcNumericDraftValues[stateKey]
+  if (pqcExpandedNumericItemKey.value === itemKey) pqcExpandedNumericItemKey.value = undefined
+}
+
+const cancelPqcNumericEntry = (itemKey: PqcInspectionItemKey, taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value) => {
+  const stateKey = getPqcPieceStateKeyForTask(itemKey, taskOption)
+  if (stateKey) delete pqcNumericDraftValues[stateKey]
+  if (pqcExpandedNumericItemKey.value === itemKey) pqcExpandedNumericItemKey.value = undefined
+}
 
 const getPqcCurrentChoiceValuesForTask = (
   itemKey: PqcInspectionItemKey,
@@ -4964,63 +5605,27 @@ const getPqcCurrentChoiceValuesForTask = (
 
 const isPqcBulkChoiceActive = (
   itemKey: PqcInspectionItemKey,
-  result: PqcChoiceResult
+  result: PqcChoiceResult,
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
 ) => {
-  const values = getPqcCurrentChoiceValues(itemKey)
-  return values.length > 0 && values.every((value) => value === result)
+  const values = getPqcStoredPieceValues(itemKey, taskOption)
+  return values.length === getPqcItemQuantity(itemKey, taskOption) && values.length > 0 && values.every((value) => value === result)
 }
 
-const isPqcManualChoiceActive = (itemKey: PqcInspectionItemKey) => {
-  const values = getPqcCurrentChoiceValues(itemKey)
-  const completed = values.filter((value) => value.trim().length > 0).length
-  const allPass = values.length > 0 && values.every((value) => value === '合格')
-  const allFail = values.length > 0 && values.every((value) => value === '不合格')
-  return completed > 0 && !allPass && !allFail
-}
-
-const assertPqcPieceContext = () => {
-  if (!deviceState.selectedProcess) {
+const assertPqcPieceContext = (taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value) => {
+  if (!taskOption) {
     throw new Error('请先选择工序，再填写逐件检验。')
   }
-  if (!hasPqcTaskSnapshot(deviceState.selectedProcess)) {
+  if (!getPqcProcessForTaskOption(taskOption)) {
     throw new Error('当前工序缺少PQC任务或QA规程快照，无法填写逐件检验。')
   }
-  if (pqcInspectionQuantity.value <= 0) {
+  if (getPqcInspectionQuantityForTask(taskOption) <= 0) {
     throw new Error('请先填写大于 0 的检验数量。')
   }
 }
 
-const openPqcPieceInspection = (itemKey: PqcInspectionItemKey) => {
-  if (pqcSelectedTaskReadonly.value) {
-    const item = activePqcTaskOption.value?.submittedInspection?.items.find(item => item.itemCode === itemKey)
-    if (!item) {
-      showFrontlineError('该记录已提交，检验明细尚未同步。')
-      return
-    }
-    pqcPieceDraftValues.value = item.sampleValues.slice()
-    activePqcInspectionKey.value = itemKey
-    return
-  }
-  try {
-    assertPqcPieceContext()
-  } catch (error) {
-    showFrontlineError(error)
-    return
-  }
-  activePqcInspectionKey.value = itemKey
-  pqcPieceDraftValues.value = getPqcStoredPieceValues(itemKey).slice()
-}
-
-const hasPqcPieceDraftChanges = () => {
-  const itemKey = activePqcInspectionKey.value
-  return !!itemKey && !pqcSelectedTaskReadonly.value &&
-    JSON.stringify(pqcPieceDraftValues.value) !== JSON.stringify(getPqcStoredPieceValues(itemKey))
-}
+const hasPqcPieceDraftChanges = () => Object.keys(pqcNumericDraftValues).length > 0
 const confirmPqcPieceContextSwitch = () => {
-  if (!hasPqcPieceDraftChanges()) return true
-  if (!window.confirm('逐件修改尚未完成填写，切换将丢弃本次修改。是否切换？')) return false
-  activePqcInspectionKey.value = undefined
-  pqcPieceDraftValues.value = []
   return true
 }
 const hasPqcUnsubmittedChanges = () => isPqcMode.value &&
@@ -5035,58 +5640,23 @@ const handlePqcBeforeUnload = (event: BeforeUnloadEvent) => {
   event.returnValue = ''
 }
 
-const closePqcPieceInspection = (saveChanges: boolean) => {
-  const itemKey = activePqcInspectionKey.value
-  if (!saveChanges && hasPqcPieceDraftChanges() && !window.confirm('逐件检验的修改尚未完成填写，返回将丢弃本次修改。是否返回？')) return
-  if (saveChanges && itemKey && !pqcSelectedTaskReadonly.value) {
-    if (activePqcInspectionItem.value?.type === 'number') {
-      const invalidIndex = pqcPieceDraftValues.value.findIndex(value => value.trim() && !isPqcNumericValue(value, activePqcInspectionItem.value?.standardPrecision))
-      if (invalidIndex >= 0) {
-        showFrontlineError(`第 ${invalidIndex + 1} 件不是有效数字，请修改后完成。`)
-        return
-      }
-    }
-    const stateKey = getPqcPieceStateKey(itemKey)
-    if (!stateKey) {
-      showFrontlineError('当前工序上下文已失效，无法保存逐件检验。')
-      return
-    }
-    markPqcTaskTouched()
-    pqcPieceValues[stateKey] = pqcPieceDraftValues.value.slice()
-  }
-  activePqcInspectionKey.value = undefined
-  pqcPieceDraftValues.value = []
-}
-
 const applyPqcBulkChoice = (
   itemKey: PqcInspectionItemKey,
-  result: PqcChoiceResult
+  result: PqcChoiceResult,
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
 ) => {
-  if (pqcSelectedTaskReadonly.value) return
+  if (!taskOption || ['SUBMITTED', 'CONFIRMED'].includes(taskOption.taskStatus)) return
   try {
-    assertPqcPieceContext()
+    assertPqcPieceContext(taskOption)
   } catch (error) {
     showFrontlineError(error)
     return
   }
-  markPqcTaskTouched()
-  const values = getPqcStoredPieceValues(itemKey)
-  for (let index = 0; index < getPqcItemQuantity(itemKey); index += 1) {
-    values[index] = result
-  }
-}
-
-const updatePqcPieceChoice = (index: number, value: boolean | string | number) => {
-  if (pqcSelectedTaskReadonly.value) return
-  if (value === true) {
-    pqcPieceDraftValues.value[index] = '合格'
-    return
-  }
-  if (value === false) {
-    pqcPieceDraftValues.value[index] = '不合格'
-    return
-  }
-  showFrontlineError(`逐件检验结果无效：${String(value)}`)
+  markPqcTaskTouched(taskOption)
+  const values = getPqcStoredPieceValues(itemKey, taskOption)
+  for (let index = 0; index < getPqcItemQuantity(itemKey, taskOption); index += 1) values[index] = result
+  const stateKey = getPqcPieceStateKeyForTask(itemKey, taskOption)
+  if (stateKey) delete pqcChoiceEditingStateKeys[stateKey]
 }
 
 const selectPqcInspectionRule = async (ruleKey: FrontlinePqcInspectionRuleKey, patrolRound?: number) => {
@@ -5125,72 +5695,138 @@ const selectPqcPatrolRound = async (roundNo: number) => {
   await selectPqcInspectionRule('PATROL', roundNo)
 }
 
-const selectPqcInspectionGroup = async (groupNo: number) => {
-  if (isPqcMode.value && !confirmPqcPieceContextSwitch()) return
-  if (isPqcProcessNavigationBlocked.value || groupNo === selectedPqcGroupNo.value) return
-  if (!pqcInspectionGroups.value.some(group => group.groupNo === groupNo)) {
-    showFrontlineError('检验组不存在，请刷新订单。')
+const setPqcDailyProcessSelectionFromTasks = (businessDate: string, processes = allSwitchablePqcProcessOptions.value) => {
+  selectedPqcDailyProcessIds.value = new Set(processes.filter(process => process.pqcTaskOptions.some(task =>
+    task.businessDate === businessDate && (task.inspectionRuleKey === 'FIRST' || task.inspectionRuleKey === 'PATROL')))
+    .map(process => process.qaProcessId))
+}
+
+const ensurePqcOrderTasksAvailable = async (
+  order: FrontlineActiveOrderVO,
+  processes: FrontlinePqcProcessVO[],
+  businessDate: string
+) => {
+  const dailyTypesForProcess = (process: FrontlinePqcProcessVO) =>
+    (['FIRST', 'PATROL'] as const).filter(ruleKey =>
+      process.inspectionTypeRules.some(rule => rule.key === ruleKey) &&
+      process.inspectionItems.some(item => item.applicableInspectionTypes.includes(ruleKey)))
+  const dailyProcesses = processes.filter(process => dailyTypesForProcess(process).length > 0)
+  const needsDailyTasks = dailyProcesses.some(process =>
+    process.pqcTaskOptions.some(task => task.businessDate === businessDate && task.taskStatus === 'PENDING' &&
+      !task.qaItemCode?.trim() && task.inspectionItems.length > 1 &&
+      (task.inspectionRuleKey === 'FIRST' || task.inspectionRuleKey === 'PATROL')) ||
+    dailyTypesForProcess(process).some(ruleKey => !process.pqcTaskOptions.some(task =>
+      task.businessDate === businessDate && task.inspectionRuleKey === ruleKey && task.roundNo === 1)))
+  let tasksChanged = false
+  if (needsDailyTasks) {
+    await ProFeedbackApi.createFrontlinePqcDailySelection({
+      activeOrderId: order.activeOrderId,
+      businessDate,
+      qaProcessIds: [...new Set(dailyProcesses.map(process => process.qaProcessId))]
+    })
+    tasksChanged = true
+  }
+
+  const finalProcesses = processes.filter(process => process.finalInspectionApplicable)
+  const needsFinalTasks = finalProcesses.some(process =>
+    process.pqcTaskOptions.some(task => task.inspectionRuleKey === 'FINAL' && task.taskStatus === 'PENDING' &&
+      !task.qaItemCode?.trim() && task.inspectionItems.length > 1) ||
+    !process.pqcTaskOptions.some(task => task.inspectionRuleKey === 'FINAL'))
+  if (finalProcesses.length && needsFinalTasks) {
+    await ProFeedbackApi.createFrontlinePqcFinalInspection(order.activeOrderId)
+    tasksChanged = true
+  }
+
+  if (!tasksChanged) return processes
+  invalidateFrontlinePqcProcessCacheForActiveOrder(deviceState, order.activeOrderId)
+  return ProFeedbackApi.getPqcProcesses(order.activeOrderId, currentLoginUserId.value)
+}
+
+const handlePqcBusinessDateChange = async (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const businessDate = input.value
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate) || businessDate > todayPqcBusinessDate.value) {
+    input.value = selectedPqcBusinessDate.value
+    showFrontlineError('请选择今天或更早的有效检验日期。')
+    return
+  }
+  if (isPqcMode.value && !confirmPqcPieceContextSwitch()) {
+    input.value = selectedPqcBusinessDate.value
+    return
+  }
+  if (isPqcProcessNavigationBlocked.value || businessDate === selectedPqcBusinessDate.value) {
+    input.value = selectedPqcBusinessDate.value
     return
   }
   persistCurrentPqcTaskDraft()
   const previousRule = selectedPqcInspectionRuleKey.value
-  selectedPqcGroupNo.value = groupNo
+  selectedPqcBusinessDate.value = businessDate
+  setPqcDailyProcessSelectionFromTasks(businessDate)
   selectedPqcPatrolRound.value = undefined
   clearPqcExecutionSelection(true)
-  const rule = previousRule && allSwitchablePqcProcessOptions.value.some(process => hasBrowsablePqcTaskForRule(process, previousRule))
-    ? previousRule : findFirstPqcInspectionRuleKey(allSwitchablePqcProcessOptions.value)
-  selectedPqcInspectionRuleKey.value = rule
+  const dayProcesses = selectedPqcDailyProcesses.value
   try {
+    const order = deviceState.selectedActiveOrder
+    if (order) {
+      const processes = await ensurePqcOrderTasksAvailable(order, allSwitchablePqcProcessOptions.value, businessDate)
+      deviceState.processOptions = processes
+      setPqcDailyProcessSelectionFromTasks(businessDate, processes)
+    }
+    const dayProcesses = selectedPqcDailyProcesses.value
+    const rule = previousRule && dayProcesses.some(process => hasBrowsablePqcTaskForRule(process, previousRule))
+      ? previousRule : findFirstPqcInspectionRuleKey(dayProcesses)
+    selectedPqcInspectionRuleKey.value = rule
     if (rule) await selectPqcInspectionRule(rule)
   } catch (error) { showFrontlineError(error) }
 }
 
-const createPqcInspectionGroup = async (ruleKey: FrontlinePqcInspectionRuleKey = 'FIRST') => {
-  const order = deviceState.selectedActiveOrder
-  if (!order || isPqcProcessNavigationBlocked.value) return
-  persistCurrentPqcTaskDraft()
-  pqcPatrolRoundCreating.value = true
-  let created = false
-  try {
-    const groupNo = await ProFeedbackApi.createFrontlinePqcInspectionGroup(order.activeOrderId)
-    if (!Number.isSafeInteger(groupNo) || groupNo <= 0) throw new Error('新增检验组接口未返回有效分组编号')
-    created = true
-    clearPqcExecutionSelection(true)
-    selectedPqcGroupNo.value = groupNo
-    await refreshPqcRoundProcesses(undefined, ruleKey)
-    if (!pqcInspectionGroups.value.some(group => group.groupNo === groupNo))
-      throw new Error('未读取到新建的检验组')
-  } catch (error) {
-    showFrontlineError(created ? `检验组已创建，但页面读取失败，请刷新订单：${resolveErrorMessage(error)}` : error)
-  } finally { pqcPatrolRoundCreating.value = false }
+const togglePqcDailyProcess = (process: FrontlinePqcProcessVO, event: Event) => {
+  if (isPqcNavigationUnavailable.value || pqcProcessHasTasksOnSelectedDate(process)) return
+  const checked = (event.target as HTMLInputElement).checked
+  const next = new Set(selectedPqcDailyProcessIds.value)
+  if (checked) next.add(process.qaProcessId)
+  else next.delete(process.qaProcessId)
+  selectedPqcDailyProcessIds.value = next
 }
 
-const deletePqcInspectionGroup = async (groupNo: number) => {
+const getPqcDailyRuleStatus = (process: FrontlinePqcProcessVO, ruleKey: FrontlinePqcInspectionRuleKey) => {
+  const tasks = process.pqcTaskOptions.filter(task => task.businessDate === selectedPqcBusinessDate.value &&
+    task.inspectionRuleKey === ruleKey)
+  if (!tasks.length) return '待填写'
+  if (tasks.every(task => task.taskStatus === 'CANCELLED')) return '已撤销'
+  if (tasks.every(task => task.taskStatus === 'CONFIRMED')) return '已确认'
+  if (tasks.every(task => task.taskStatus === 'SUBMITTED' || task.taskStatus === 'CONFIRMED')) return '已提交'
+  return '待填写'
+}
+
+const createPqcDailyInspectionTasks = async () => {
   const order = deviceState.selectedActiveOrder
-  if (!order || isPqcProcessNavigationBlocked.value) return
-  const group = pqcInspectionGroups.value.find(group => group.groupNo === groupNo)
-  if (!group || group.hasSubmission) {
-    showFrontlineError('该检验组已有提交记录或已不存在，不能删除。')
-    return
-  }
-  if (!window.confirm(`删除第 ${groupNo} 检验组及其未提交草稿？此操作无法撤销。`)) return
+  if (!order || isPqcProcessNavigationBlocked.value || !selectedPqcDailyProcessIds.value.size) return
   persistCurrentPqcTaskDraft()
-  const taskIds = allSwitchablePqcProcessOptions.value.flatMap(process => process.pqcTaskOptions)
-    .filter(task => task.inspectionGroupNo === groupNo).map(task => task.pqcTaskId)
   pqcPatrolRoundCreating.value = true
-  let deleted = false
+  let createdCount: number | undefined
   try {
-    await ProFeedbackApi.deleteFrontlinePqcInspectionGroup({ activeOrderId: order.activeOrderId, inspectionGroupNo: groupNo })
-    deleted = true
-    clearPqcLocalTaskData(taskIds)
-    if (selectedPqcGroupNo.value === groupNo) {
-      clearPqcExecutionSelection(true)
-      selectedPqcGroupNo.value = pqcInspectionGroups.value.find(group => group.groupNo !== groupNo)?.groupNo
+    createdCount = await ProFeedbackApi.createFrontlinePqcDailySelection({
+      activeOrderId: order.activeOrderId,
+      businessDate: selectedPqcBusinessDate.value,
+      qaProcessIds: [...selectedPqcDailyProcessIds.value]
+    })
+    invalidateFrontlinePqcProcessCacheForActiveOrder(deviceState, order.activeOrderId)
+    const processes = await ProFeedbackApi.getPqcProcesses(order.activeOrderId, currentLoginUserId.value)
+    deviceState.processOptions = processes
+    setPqcDailyProcessSelectionFromTasks(selectedPqcBusinessDate.value, processes)
+    if (!selectedPqcDailyProcesses.value.length || selectedPqcDailyProcesses.value.some(process =>
+      !process.pqcTaskOptions.some(task => task.businessDate === selectedPqcBusinessDate.value &&
+        task.inspectionRuleKey === 'FIRST' && task.roundNo === 1) ||
+      !process.pqcTaskOptions.some(task => task.businessDate === selectedPqcBusinessDate.value &&
+        task.inspectionRuleKey === 'PATROL' && task.roundNo === 1))) {
+      throw new Error('所选工序的首检或巡检任务缺失，请刷新后核对订单数据。')
     }
-    const rule = selectedPqcInspectionRuleKey.value || 'FIRST'
-    await refreshPqcRoundProcesses(rule === 'PATROL' ? selectedPqcPatrolRound.value : undefined, rule)
+    selectedPqcPatrolRound.value = 1
+    await selectPqcInspectionRule('FIRST')
   } catch (error) {
-    showFrontlineError(deleted ? `检验组已删除，但页面读取失败，请刷新订单：${resolveErrorMessage(error)}` : error)
+    showFrontlineError(createdCount === undefined ? error :
+      `已创建 ${createdCount} 条首检和巡检记录，但页面读取失败，请刷新订单：${resolveErrorMessage(error)}`)
   } finally { pqcPatrolRoundCreating.value = false }
 }
 
@@ -5204,6 +5840,7 @@ const createPqcPatrolRound = async () => {
     const previousRound = Math.max(0, ...pqcPatrolRounds.value.map((round) => round.roundNo))
     const roundNo = await ProFeedbackApi.createFrontlinePqcPatrolRound({
       activeOrderId: activeOrder.activeOrderId,
+      businessDate: selectedPqcBusinessDate.value,
       expectedPreviousRoundNo: previousRound
     })
     createdRound = roundNo
@@ -5211,7 +5848,8 @@ const createPqcPatrolRound = async () => {
     const processes = await ProFeedbackApi.getPqcProcesses(activeOrder.activeOrderId, currentLoginUserId.value)
     deviceState.processOptions = processes
     if (!processes.some((process) => process.pqcTaskOptions.some((task) =>
-      task.inspectionType === 'PATROL' && task.roundNo === roundNo && task.taskStatus === 'PENDING'))) {
+      task.businessDate === selectedPqcBusinessDate.value && task.inspectionType === 'PATROL' &&
+      task.roundNo === roundNo && task.taskStatus === 'PENDING'))) {
       throw new Error('未读取到可执行任务')
     }
     const currentProcess = deviceState.selectedProcess
@@ -5230,8 +5868,9 @@ const createPqcPatrolRound = async () => {
   }
 }
 
-const pqcRoundOperationTasks = computed(() => selectedPqcGroupProcesses.value.flatMap(process =>
-  process.pqcTaskOptions.filter(task => task.inspectionType === 'PATROL').map(task => ({ task, process }))))
+const pqcRoundOperationTasks = computed(() => selectedPqcDailyProcesses.value.flatMap(process =>
+  process.pqcTaskOptions.filter(task => task.inspectionType === 'PATROL' &&
+    task.businessDate === selectedPqcBusinessDate.value).map(task => ({ task, process }))))
 const pqcRoundCorrectionSources = computed(() => pqcRoundOperationTasks.value.filter(({ task }) =>
   task.roundNo === pqcRoundOperation.roundNo && ['SUBMITTED', 'CONFIRMED'].includes(task.taskStatus)))
 const pqcRoundOperationSource = computed(() => pqcRoundOperationTasks.value.find(({ task }) =>
@@ -5246,7 +5885,8 @@ const pqcRoundOperationTargets = computed(() => {
 const openPqcRoundOperation = (mode: 'DRAFT' | 'SUBMITTED' | 'CANCEL' | 'RESTORE', roundNo: number, sourceTaskId?: number) => {
   if (isPqcProcessNavigationBlocked.value) return
   persistCurrentPqcTaskDraft()
-  Object.assign(pqcRoundOperation, { mode, roundNo, sourceTaskId, targetTaskId: undefined, error: '' })
+  Object.assign(pqcRoundOperation, { mode, roundNo, businessDate: selectedPqcBusinessDate.value,
+    sourceTaskId, targetTaskId: undefined, error: '' })
   pqcRoundOperationDialog.value?.showModal()
 }
 const openPqcCancelRound = (roundNo: number) => openPqcRoundOperation('CANCEL', roundNo)
@@ -5271,10 +5911,12 @@ const openPqcDraftRoundMove = () => {
 const clearPqcLocalTaskData = (taskIds: number[]) => {
   const ids = new Set(taskIds.map(String))
   clearPqcTaskDraftsByTaskIds(taskIds)
-  for (const key of Object.keys(pqcPieceValues)) if (ids.has(key.split(':')[1])) delete pqcPieceValues[key]
-  for (const key of Object.keys(pqcItemSelections)) if (ids.has(key.split(':')[0])) delete pqcItemSelections[key]
+  for (const state of [pqcPieceValues, pqcNumericDraftValues, pqcNumericEntryConfirmed, pqcChoiceEditingStateKeys, pqcItemSelections]) {
+    for (const key of Object.keys(state)) if (ids.has(key.split(':')[1])) delete state[key]
+  }
   taskIds.forEach(id => pqcTouchedTaskIds.delete(id))
 }
+
 const refreshPqcRoundProcesses = async (preferredRound?: number, ruleKey: FrontlinePqcInspectionRuleKey = 'PATROL') => {
   const order = deviceState.selectedActiveOrder
   if (!order) throw new Error('请先选择订单')
@@ -5326,12 +5968,14 @@ const executePqcRoundOperation = async () => {
     if (pqcRoundOperation.mode === 'CANCEL') {
       pqcPatrolRoundCreating.value = true
       await ProFeedbackApi.cancelFrontlinePqcPatrolRound({ activeOrderId: order.activeOrderId,
+        businessDate: pqcRoundOperation.businessDate,
         roundNo: pqcRoundOperation.roundNo })
       committed = true
       await refreshPqcRoundProcesses()
     } else if (pqcRoundOperation.mode === 'RESTORE') {
       pqcPatrolRoundCreating.value = true
       await ProFeedbackApi.restoreFrontlinePqcPatrolRound({ activeOrderId: order.activeOrderId,
+        businessDate: pqcRoundOperation.businessDate,
         roundNo: pqcRoundOperation.roundNo })
       committed = true
       await refreshPqcRoundProcesses(pqcRoundOperation.roundNo)
@@ -5349,13 +5993,23 @@ const executePqcRoundOperation = async () => {
         const toKey = getPqcTaskDraftKey(target)
         if (!fromKey || !toKey) throw new Error('缺少草稿上下文')
         const draft = pqcTaskDrafts[fromKey]
-        const pieces = current.inspectionItems.map(item => ({ itemCode: item.itemCode,
-          values: pqcPieceValues[getPqcPieceStateKeyForTask(item.itemCode, current)!]?.slice(),
-          selection: pqcItemSelections[getPqcItemSelectionKey(current, item.itemCode)] }))
+        const pieces = current.inspectionItems.map(item => {
+          const stateKey = getPqcPieceStateKeyForTask(item.itemCode, current)!
+          return { itemCode: item.itemCode,
+            values: pqcPieceValues[stateKey]?.slice(),
+            draftValues: pqcNumericDraftValues[stateKey]?.slice(),
+            numericConfirmed: pqcNumericEntryConfirmed[stateKey],
+            choiceEditing: pqcChoiceEditingStateKeys[stateKey],
+            selection: pqcItemSelections[getPqcItemSelectionKey(current, item.itemCode)] }
+        })
         clearPqcLocalTaskData([source.pqcTaskId, target.pqcTaskId])
         pqcTaskDrafts[toKey] = { ...draft }
         for (const piece of pieces) {
-          if (piece.values) pqcPieceValues[getPqcPieceStateKeyForTask(piece.itemCode, target)!] = piece.values
+          const targetStateKey = getPqcPieceStateKeyForTask(piece.itemCode, target)!
+          if (piece.values) pqcPieceValues[targetStateKey] = piece.values
+          if (piece.draftValues) pqcNumericDraftValues[targetStateKey] = piece.draftValues
+          if (piece.numericConfirmed) pqcNumericEntryConfirmed[targetStateKey] = true
+          if (piece.choiceEditing) pqcChoiceEditingStateKeys[targetStateKey] = true
           if (piece.selection) pqcItemSelections[getPqcItemSelectionKey(target, piece.itemCode)] = { ...piece.selection }
         }
         pqcTouchedTaskIds.add(target.pqcTaskId)
@@ -5391,10 +6045,20 @@ const changePqcInspectionTotal = async (value: Event | number) => {
   const total = typeof value === 'number' ? value : input!.valueAsNumber
   if (input) input.value = String(option.inspectionTotal ?? '')
   if (!Number.isSafeInteger(total) || total < 1) {
-    showFrontlineError('检验总数必须是正整数。')
+    showFrontlineError('生产数量必须是正整数。')
     return
   }
   if (total === option.inspectionTotal) return
+  if (option.inspectionType === 'FIRST') {
+    // 生产数量是草稿键的一部分；改总数时保留实际加检数量和已填的样本。
+    const { itemQuantities } = getPqcTaskDraft(option)
+    option.inspectionTotal = total
+    getPqcTaskDraft(option).itemQuantities = itemQuantities
+    persistCurrentPqcTaskDraft()
+    if (input) input.value = String(total)
+    markPqcTaskTouched()
+    return
+  }
   const isCurrent = pqcSubmitGuard.capture()
   pqcSamplingPreviewPending.value = true
   try {
@@ -5560,7 +6224,7 @@ const resetPqcSubmissionDrafts = (submittedPqcTaskIds: number[] = []) => {
   if (submittedPqcTaskIds.length > 0) {
     clearPqcLocalTaskData(submittedPqcTaskIds)
   } else {
-    clearPqcLocalTaskData(selectedPqcGroupProcesses.value.flatMap(process =>
+    clearPqcLocalTaskData(selectedPqcDailyProcesses.value.flatMap(process =>
       process.pqcTaskOptions.map(task => task.pqcTaskId)))
   }
   pqcDraft.scrapQuantity = undefined
@@ -5811,6 +6475,7 @@ interface ProductionInitialProcessIdentity {
   routeId?: number
   routeProcessId?: number
   processId?: number
+  actualEmployeeId?: number
 }
 
 const findInitialProcess = (
@@ -5858,7 +6523,7 @@ const findCurrentLoginEmployee = () => {
     currentLoginEmployeeCandidate.value
 }
 
-const findInitialEmployee = () => {
+const findInitialEmployee = (requireRequestedEmployee = false) => {
   if (isPqcMode.value) {
     return findCurrentLoginEmployee()
   }
@@ -5872,6 +6537,7 @@ const findInitialEmployee = () => {
     if (matchedEmployee) {
       return matchedEmployee
     }
+    return requireRequestedEmployee ? undefined : deviceState.employeeOptions[0]
   }
   return deviceState.employeeOptions[0]
 }
@@ -5896,7 +6562,8 @@ const handleActiveOrderSearchEnter = async () => {
 
 const handleSelectActiveOrder = async (
   activeOrder: FrontlineActiveOrderVO,
-  requestedProcessIdentity?: ProductionInitialProcessIdentity
+  requestedProcessIdentity?: ProductionInitialProcessIdentity,
+  requireExactProcessIdentity = false
 ) => {
   if (isPqcMode.value && activeOrder.activeOrderId !== deviceState.selectedActiveOrder?.activeOrderId && !confirmPqcPageLeave()) return
   if (isPqcMode.value && (payloadLoading.value || pqcSubmitResultUncertain.value)) {
@@ -5920,6 +6587,7 @@ const handleSelectActiveOrder = async (
     processSelectionRequestId += 1
     productionEmployeeSelectionRequestId += 1
     applyActiveOrderToContext(activeOrder)
+    context.actualEmployeeId = requestedProcessIdentity?.actualEmployeeId
     employeeTemplateCode.value = undefined
     payloadPreview.value = undefined
     closePicker()
@@ -5939,17 +6607,24 @@ const handleSelectActiveOrder = async (
     if (selectionRequestId !== activeOrderSelectionRequestId) {
       return
     }
-    const initialProcess = findInitialProcess(processes, requestedProcessIdentity)
+    const initialProcess = requireExactProcessIdentity && requestedProcessIdentity
+      ? processes.find((process) =>
+          isFrontlineProductionProcess(process) &&
+          process.routeId === requestedProcessIdentity.routeId &&
+          process.routeProcessId === requestedProcessIdentity.routeProcessId &&
+          process.processId === requestedProcessIdentity.processId
+        )
+      : findInitialProcess(processes, requestedProcessIdentity)
     if (!initialProcess || !isFrontlineProductionProcess(initialProcess)) {
       const error = new Error(
-        '生产工单 ' + (activeOrder.workOrderCode || activeOrder.workOrderId) +
+        '生产订单 ' + (activeOrder.workOrderCode || activeOrder.workOrderId) +
         ' 的正式工艺路线没有可用工序。'
       )
       showFrontlineError(error)
       return
     }
     try {
-      await handleSelectProcess(initialProcess)
+      await handleSelectProcess(initialProcess, requireExactProcessIdentity)
     } catch (error) {
       showFrontlineError(error)
     }
@@ -5983,11 +6658,21 @@ const handleSelectActiveOrder = async (
   if (selectionRequestId !== activeOrderSelectionRequestId) {
     return
   }
+  try {
+    processes = await ensurePqcOrderTasksAvailable(activeOrder, processes, todayPqcBusinessDate.value)
+  } catch (error) {
+    showFrontlineError(error)
+    closePicker()
+    return
+  }
+  if (selectionRequestId !== activeOrderSelectionRequestId) return
   applyActiveOrderToContext(activeOrder)
+  deviceState.processOptions = processes
   employeeTemplateCode.value = undefined
   payloadPreview.value = undefined
-  // QA task selection is independent of production process progress.
-  selectedPqcGroupNo.value = getPqcInspectionGroups(processes)[0]?.groupNo
+  // Start with today's production selection; older inspection days remain selectable in the date field.
+  selectedPqcBusinessDate.value = todayPqcBusinessDate.value
+  setPqcDailyProcessSelectionFromTasks(selectedPqcBusinessDate.value, processes)
   selectedPqcInspectionRuleKey.value = findFirstPqcInspectionRuleKey(processes)
   deviceState.selectedProcess = undefined
   const initialProcess = findInitialProcess(processes)
@@ -5996,7 +6681,9 @@ const handleSelectActiveOrder = async (
 }
 
 const handleSelectProcess = async (
-  process: FrontlineDeviceRouteProcessVO | FrontlinePqcProcessVO
+  process: FrontlineDeviceRouteProcessVO | FrontlinePqcProcessVO,
+  requireRequestedEmployee = false,
+  targetPqcRow?: PqcRouteInspectionRow
 ) => {
   if (isPqcMode.value && !confirmPqcPieceContextSwitch()) return
   const shouldClosePickerImmediately = true
@@ -6005,7 +6692,7 @@ const handleSelectProcess = async (
     showFrontlineError('PQC只能选择QA规程工序。')
     return
   }
-  const selectedRuleKey = selectedPqcInspectionRuleKey.value
+  const selectedRuleKey = targetPqcRow?.ruleKey ?? selectedPqcInspectionRuleKey.value
   if (
     isPqcMode.value &&
     isFrontlinePqcProcess(process) &&
@@ -6052,6 +6739,7 @@ const handleSelectProcess = async (
   }
   if (isPqcMode.value) {
     if (isFrontlinePqcProcess(selectedProcess)) {
+      if (targetPqcRow) applyPqcInspectionRowContext(targetPqcRow)
       for (const option of getBrowsablePqcTaskOptions(selectedProcess)) {
         if (option.returnedSubmission) hydrateReturnedPqcTask(option)
       }
@@ -6061,9 +6749,11 @@ const handleSelectProcess = async (
   employeeTemplateCode.value = undefined
   payloadPreview.value = undefined
   pqcSubmitResultUncertain.value = false
-  const initialEmployee = findInitialEmployee()
+  const initialEmployee = findInitialEmployee(requireRequestedEmployee)
   if (initialEmployee) {
     await handleSelectEmployee(initialEmployee)
+  } else if (requireRequestedEmployee) {
+    showFrontlineError('原报工员工当前未出现在可选员工中，无法准确还原退回报工。')
   } else if (isPqcMode.value) {
     showFrontlineError('当前登录账号未返回PQC人员候选，无法进入PQC填写。')
     return
@@ -6130,7 +6820,12 @@ const handleSelectEmployee = async (employee: FrontlineEmployeeCandidateVO) => {
     employeeRequestToken = deviceState.employeeSwitchRequestToken
     result = await pendingSelection
   } catch (error) {
-    if (isCurrentEmployeeSelection()) showFrontlineError(error)
+    if (!isCurrentEmployeeSelection()) return
+    if (!isPqcMode.value && showingProductionReturn.value) {
+      message.error(resolveErrorMessage(error))
+    } else {
+      showFrontlineError(error)
+    }
     return
   }
   if (!isCurrentEmployeeSelection()) return
@@ -6150,6 +6845,9 @@ const handleSelectEmployee = async (employee: FrontlineEmployeeCandidateVO) => {
 }
 
 watch(currentLoginUserId, async () => {
+  if (!isPqcMode.value && !hasReturnNotification.value && !hasInitialHandoffQuery.value) {
+    void refreshOwnProductionReturns()
+  }
   if (!isPqcMode.value || deviceState.selectedEmployee || !activePqcTaskOption.value) {
     return
   }
@@ -6166,27 +6864,21 @@ watch(currentLoginUserId, async () => {
 const assertProductionSubmissionReady = (): ProFrontlineFeedbackMaterialReqVO[] => {
   persistActiveProductionMaterialDraft()
   const materialDetails = buildProductionMaterialDetailsPayload()
-  if (configuredProductionMaterials.value.length > 0) {
-    if (materialDetails.length === 0) {
-      throw new Error('请至少填写一个输出物料的完成数量')
+  if (configuredProductionMaterials.value.length === 0) {
+    if (submittedProductionQuantity.value === undefined || !Number.isFinite(submittedProductionQuantity.value) || submittedProductionQuantity.value <= 0) {
+      throw new Error('请填写本次报工生产数量，且必须大于 0')
     }
-    const invalidCompletionMaterials = materialDetails.filter(
-      (material) => material.outputQuantity <= 0
-    )
-    if (invalidCompletionMaterials.length) {
-      throw new Error(`完成数量必须大于 0：${invalidCompletionMaterials.map((material) => material.materialName).join('、')}`)
-    }
+    assertProductionWholeQuantity(submittedProductionQuantity.value, '本次报工生产数量')
   } else {
-    if (productionDraft.outputQuantity === undefined || productionDraft.outputQuantity <= 0) {
-      throw new Error('请填写完成数量：工序输出数量必须大于 0')
+    const missingMaterials = configuredProductionMaterials.value.filter(material =>
+      !materialDetails.some(detail => detail.materialId === material.materialId))
+    if (missingMaterials.length) {
+      throw new Error(`请填写全部输出物料的完成数量，未产出请填 0：${missingMaterials.map(material => material.materialName).join('、')}`)
     }
-  }
-  if (materialDetails.length) {
     for (const material of materialDetails) {
-      assertProductionWholeQuantity(material.outputQuantity, `${material.materialName}完成数量`)
+      assertProductionWholeQuantity(material.outputQuantity, `${material.materialName}完成数量`, true)
     }
-  } else {
-    assertProductionWholeQuantity(productionDraft.outputQuantity, '完成数量')
+    resolveProductionProgressQuantity(materialDetails)
   }
   const meteringValidityByDevice = new Map<string, boolean>()
   for (const material of materialDetails) {
@@ -6206,10 +6898,56 @@ const assertProductionSubmissionReady = (): ProFrontlineFeedbackMaterialReqVO[] 
   return materialDetails
 }
 
-const resolveProductionProgressQuantity = (materialDetails: ProFrontlineFeedbackMaterialReqVO[]) =>
-  materialDetails.length > 0
-    ? Math.min(...materialDetails.map((material) => material.outputQuantity))
-    : productionDraft.outputQuantity!
+const resolveProductionProgressQuantity = (
+  materialDetails: Pick<ProFrontlineFeedbackMaterialReqVO, 'materialId' | 'materialName' | 'outputQuantity'>[]
+) => {
+  if (configuredProductionMaterials.value.length === 0) return submittedProductionQuantity.value!
+  let maximum = 0
+  for (const material of configuredProductionMaterials.value) {
+    const detail = materialDetails.find(detail => detail.materialId === material.materialId)
+    if (!detail) throw new Error(`请填写全部输出物料的完成数量，未产出请填 0：${material.materialName}`)
+    assertProductionWholeQuantity(detail.outputQuantity, `${material.materialName}完成数量`, true)
+    const factor = material.quantityFactor
+    if (factor === undefined || factor === null || !Number.isFinite(factor) || factor <= 0) {
+      throw new Error(`${material.materialName}的输出物料系数必须大于 0，请检查工序配置`)
+    }
+    const [mantissa, exponentText] = String(factor).toLowerCase().split('e')
+    const exponent = Number(exponentText ?? 0)
+    const [whole, decimal = ''] = mantissa.split('.')
+    let factorNumerator = BigInt(`${whole}${decimal}`)
+    const factorScale = decimal.length - exponent
+    if (factorScale < 0) {
+      factorNumerator *= 10n ** BigInt(-factorScale)
+    }
+    const factorDenominator = factorScale > 0 ? 10n ** BigInt(factorScale) : 1n
+    const materialProgress = BigInt(detail.outputQuantity) * factorDenominator / factorNumerator
+    if (materialProgress > BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new Error('计算后的工序数量超出可用范围')
+    }
+    maximum = Math.max(maximum, Number(materialProgress))
+  }
+  if (!Number.isSafeInteger(maximum)) throw new Error('计算后的工序数量超出可用范围')
+  return maximum
+}
+
+const productionMaterialOutputQuantity = (materialKey: string) =>
+  materialKey === selectedProductionMaterialKey.value
+    ? productionDraft.outputQuantity
+    : productionMaterialDrafts[materialKey]?.outputQuantity
+
+const displayedProductionProgressQuantity = computed(() => {
+  if (configuredProductionMaterials.value.length === 0) return submittedProductionQuantity.value
+  const details = configuredProductionMaterials.value.map(material => ({
+    materialId: material.materialId,
+    materialName: material.materialName,
+    outputQuantity: productionMaterialOutputQuantity(material.key)
+  }))
+  if (details.some(detail => detail.outputQuantity === undefined || !Number.isSafeInteger(detail.outputQuantity) || detail.outputQuantity < 0)
+    || configuredProductionMaterials.value.some(material => material.quantityFactor == null || !Number.isFinite(material.quantityFactor) || material.quantityFactor <= 0)) {
+    return undefined
+  }
+  return resolveProductionProgressQuantity(details as ProFrontlineFeedbackMaterialReqVO[])
+})
 
 const resolveProductionLossQuantity = (materialDetails: ProFrontlineFeedbackMaterialReqVO[]) =>
   materialDetails.length > 0
@@ -6219,11 +6957,11 @@ const resolveProductionLossQuantity = (materialDetails: ProFrontlineFeedbackMate
 const buildProductionFormalSubmitConfirmation = (
   materialDetails: ProFrontlineFeedbackMaterialReqVO[] = buildProductionMaterialDetailsPayload()
 ) => {
-  const totalCompletionQuantity = materialDetails.length > 0
-    ? materialDetails.reduce((total, material) => total + material.outputQuantity, 0)
-    : resolveProductionProgressQuantity(materialDetails)
-  const totalLossQuantity = resolveProductionLossQuantity(materialDetails)
-  return `完成${totalCompletionQuantity}个，损耗${totalLossQuantity}个`
+  const productionQuantity = resolveProductionProgressQuantity(materialDetails)
+  const materialSummary = materialDetails.map(material =>
+    `${material.materialName}：实际产出${material.outputQuantity}，损耗${material.lossQuantity}`
+  ).join('；')
+  return `本次报工生产数量${productionQuantity}${materialSummary ? `；${materialSummary}` : ''}`
 }
 
 const clearProductionFormalSubmitConfirmation = () => {
@@ -6276,7 +7014,9 @@ const confirmProductionFormalSubmitConfirmation = () => {
 }
 
 const openProductionSubmitSuccessDialog = () => {
-  productionSubmitSuccessText.value = `${selectedEmployeeLabel.value} · ${selectedProcessLabel.value} · 合格产出 ${buildProductionMaterialDetailsPayload().map(item => `${item.materialName} ${item.outputQuantity}`).join('、')}`
+  const materialDetails = buildProductionMaterialDetailsPayload()
+  const materialSummary = materialDetails.map(item => `${item.materialName} ${item.outputQuantity}`).join('、')
+  productionSubmitSuccessText.value = `${selectedEmployeeLabel.value} · ${selectedProcessLabel.value} · 报工生产数量 ${resolveProductionProgressQuantity(materialDetails)}${materialSummary ? ` · 输出物料 ${materialSummary}` : ''}`
   productionSubmitSuccessOpen.value = true
 }
 
@@ -6300,7 +7040,7 @@ const refreshProductionSelectedProcessSubmittedQuantity = async (isCurrent: () =
     )
     if (!isCurrent()) return false
     if (processes.some((process) => process.activeOrderId !== selectedActiveOrder.activeOrderId)) {
-      throw new Error('生产工单刷新返回了不属于当前活跃订单的工序。')
+      throw new Error('生产订单刷新返回了不属于当前活跃订单的工序。')
     }
     const refreshedProcess = processes.find((process) =>
       isSameProcess(process, selectedProcess)
@@ -6344,6 +7084,7 @@ const handleProductionFormalSubmit = async () => {
     showFrontlineError('退回通知仅允许更正原任务，禁止普通生产提交。')
     return
   }
+  if (showingProductionReturn.value) return
   if (
     payloadLoading.value ||
     productionSubmitReadPending.value ||
@@ -6423,11 +7164,16 @@ const handleProductionFormalSubmit = async () => {
   }
 }
 
-const assertPqcSignatureAndQuantityReady = (requirePassword = false) => {
-  if (pqcInspectionQuantity.value <= 0) {
+const assertPqcSignatureAndQuantityReady = (
+  requirePassword = false,
+  taskOption: PqcTaskOptionSnapshot | undefined = activePqcTaskOption.value
+) => {
+  const inspectionQuantity = taskOption ? getPqcInspectionQuantityForTask(taskOption) : pqcInspectionQuantity.value
+  const scrapQuantity = taskOption ? getPqcTaskDraft(taskOption).scrapQuantity : pqcDraft.scrapQuantity
+  if (inspectionQuantity <= 0) {
     throw new Error('PQC检验数量必须大于0。')
   }
-  if (normalizePqcQuantity(pqcDraft.scrapQuantity) > pqcInspectionQuantity.value) {
+  if (normalizePqcQuantity(scrapQuantity) > inspectionQuantity) {
     throw new Error('损耗数量不能大于检验数量。')
   }
   if (requirePassword && !pqcSignaturePassword.value.trim()) {
@@ -6470,7 +7216,7 @@ const assertPqcFormalSubmissionReady = () => {
   }
 }
 
-const handleValidate = async () => {
+const handleValidate = async (targetTask?: PqcTaskOptionSnapshot) => {
   if (payloadLoading.value) return
   if (hasReturnNotification.value) {
     showFrontlineError('退回通知仅允许更正原任务，禁止普通填写提交。')
@@ -6505,9 +7251,12 @@ const handleValidate = async () => {
   }
   try {
     assertPqcFormalSubmissionReady()
-    assertPqcSignatureAndQuantityReady()
-    assertPqcCurrentProcessAllMethodSubmissionReady()
-    assertPqcCurrentProcessInspectionDisplayFieldsReady()
+    if (targetTask && activePqcTaskOptionId.value !== targetTask.pqcTaskId) {
+      throw new Error('当前检验任务已切换，请重新点击该行签名。')
+    }
+    assertPqcSignatureAndQuantityReady(false, targetTask)
+    assertPqcCurrentProcessAllMethodSubmissionReady(targetTask)
+    assertPqcCurrentProcessInspectionDisplayFieldsReady(targetTask)
   } catch (error) {
     showFrontlineError(error)
     return
@@ -6539,6 +7288,7 @@ const closePqcSignatureDialog = () => {
   }
   pqcSignatureDialogVisible.value = false
   pqcSignaturePassword.value = ''
+  pqcRowSignatureTaskId.value = undefined
 }
 
 const recoverPqcSubmitReceiptAfterUncertainError = async (
@@ -6652,14 +7402,11 @@ const syncPqcSubmittedInspectionInBackground = async (
   }
 }
 
-const advancePqcProcessAfterSubmit = async (orderId: number) => {
-  const submittedProcess = deviceState.selectedProcess
-  const nextProcess = nextPqcProcess.value
+const cleanupPqcReturnQueryAfterSubmit = async () => {
   const epoch = initialHandoffEpoch
   const sessionKey = approvalInvalidation.syncSession().key
   const isCurrent = () => epoch === initialHandoffEpoch && approvalInvalidation.isCurrent(sessionKey) &&
-    route.path === frontlinePagePath && deviceState.selectedActiveOrder?.activeOrderId === orderId &&
-    deviceState.selectedProcess === submittedProcess
+    route.path === frontlinePagePath
   if (route.query.returnTaskId !== undefined && route.query.handoffType === 'PQC_RETURN') {
     pqcSuccessfulReturnCleanup.value = true
     try {
@@ -6671,17 +7418,6 @@ const advancePqcProcessAfterSubmit = async (orderId: number) => {
       return
     } finally {
       pqcSuccessfulReturnCleanup.value = false
-    }
-  }
-  if (!nextProcess || !isCurrent()) return
-  try {
-    // 与页面“下一工序”使用同一顺序和人员权限初始化，不等待后台明细。
-    await handleSelectProcess(nextProcess)
-  } catch (error) {
-    if (epoch === initialHandoffEpoch && approvalInvalidation.isCurrent(sessionKey) &&
-        route.path === frontlinePagePath && deviceState.selectedActiveOrder?.activeOrderId === orderId &&
-        toRaw(deviceState.selectedProcess) === toRaw(nextProcess)) {
-      showFrontlineError(`检验已提交，但切换下一工序失败：${resolveErrorMessage(error)}。`)
     }
   }
 }
@@ -6713,10 +7449,19 @@ const handleConfirmPqcSubmit = async () => {
   let submitPayloads: FrontlinePqcInspectionSubmitReqVO[]
   try {
     assertPqcFormalSubmissionReady()
-    assertPqcSignatureAndQuantityReady(true)
-    assertPqcCurrentProcessAllMethodSubmissionReady()
-    // Deeply detach the complete method set from editable drafts before the first await.
-    submitPayloads = cloneDeep(buildPqcInspectionSubmitPayloads())
+    const rowTaskId = pqcRowSignatureTaskId.value
+    const rowTask = rowTaskId === undefined ? undefined : allSwitchablePqcProcessOptions.value
+      .flatMap(process => process.pqcTaskOptions)
+      .filter(hasPqcTaskOptionSnapshot)
+      .find(option => option.pqcTaskId === rowTaskId)
+    if (rowTaskId !== undefined && !rowTask) throw new Error('当前行检验任务已变化，请刷新后重试。')
+    if (rowTask && activePqcTaskOptionId.value !== rowTask.pqcTaskId) throw new Error('当前检验任务已切换，请重新点击该行签名。')
+    assertPqcSignatureAndQuantityReady(true, rowTask)
+    assertPqcCurrentProcessAllMethodSubmissionReady(rowTask)
+    // Row signatures freeze only that row's task payload before the first await.
+    submitPayloads = cloneDeep(rowTask
+      ? [buildPqcInspectionSubmitPayloadForTask(rowTask)]
+      : buildPqcInspectionSubmitPayloads())
     if (!submitPayloads.length) throw new Error('缺少可提交PQC检验方法。')
   } catch (error) {
     if (isCurrent()) showFrontlineError(error)
@@ -6747,12 +7492,14 @@ const handleConfirmPqcSubmit = async () => {
         continue
       }
       try {
-        if (submitReceipts.length > 0) {
-          submitPayload.quantitySourceEventId = submitReceipts[submitReceipts.length - 1].pqcEventId
+        const previousPayload = submitPayloads[index - 1]
+        const previousReceipt = submitReceipts[index - 1]
+        if (previousPayload?.qaProcessId === submitPayload.qaProcessId && previousReceipt) {
+          submitPayload.quantitySourceEventId = previousReceipt.pqcEventId
         }
-        const task = isFrontlinePqcProcess(deviceState.selectedProcess)
-          ? deviceState.selectedProcess.pqcTaskOptions.find(option => option.pqcTaskId === submitPayload.pqcTaskId)
-          : undefined
+        const task = allSwitchablePqcProcessOptions.value
+          .flatMap(process => process.pqcTaskOptions)
+          .find(option => option.pqcTaskId === submitPayload.pqcTaskId)
         const returned = task?.returnedSubmission
         const options = { isRequestContextCurrent: isCurrent, isSuccessReceiptContextCurrent: () => approvalInvalidation.isCurrent(approvalEvents[index].session.key) }
         let submitReceipt: Pick<FrontlinePqcInspectionSubmitRespVO, 'pqcEventId'>
@@ -6779,9 +7526,10 @@ const handleConfirmPqcSubmit = async () => {
     clearFrontlineError()
     resetPqcSubmissionDrafts(submitPayloads.map((payload) => payload.pqcTaskId))
     const orderId = submitPayloads[0].activeOrderId
+    pqcRowSignatureTaskId.value = undefined
     syncPqcSubmissionReceipts(orderId, submitReceipts)
     void syncPqcSubmittedInspectionInBackground(orderId, submitReceipts)
-    await advancePqcProcessAfterSubmit(orderId)
+    await cleanupPqcReturnQueryAfterSubmit()
   } catch (error) {
     if (isCurrent() && !pqcSubmitResultUncertain.value) showFrontlineError(error)
   } finally {
@@ -7496,7 +8244,7 @@ const buildPqcInspectionSubmitPayloadForTask = (
 ): FrontlinePqcInspectionSubmitReqVO => {
   assertPqcInspectionDisplayFieldsReady(taskOption)
   const activeOrder = deviceState.selectedActiveOrder
-  const process = deviceState.selectedProcess
+  const process = getPqcProcessForTaskOption(taskOption)
   const employee = deviceState.selectedEmployee
   if (!isFrontlinePqcProcess(process) || !employee) {
     throw new Error('缺少PQC任务上下文，无法提交。')
@@ -7552,12 +8300,12 @@ const buildPqcInspectionSubmitPayloadForTask = (
 
 function buildPqcInspectionSubmitPayloads(): FrontlinePqcInspectionSubmitReqVO[] {
   persistCurrentPqcTaskDraft()
-  const taskOptions = getPqcCurrentSubmitTaskOptions()
-  let payloads = taskOptions.map((taskOption) =>
+  const taskContexts = getPqcCurrentSubmitTaskContexts()
+  let payloads = taskContexts.map(({ taskOption }) =>
     buildPqcInspectionSubmitPayloadForTask(taskOption))
   if (
-    taskOptions.length === 1 &&
-    taskOptions[0].pqcTaskId === activePqcTaskOption.value?.pqcTaskId
+    taskContexts.length === 1 &&
+    taskContexts[0].taskOption.pqcTaskId === activePqcTaskOption.value?.pqcTaskId
   ) {
     payloads[0] = buildPqcInspectionSubmitPayload()
   }
@@ -7661,7 +8409,7 @@ const hydrateContextFromRoute = () => {
   if (!isPqcMode.value) {
     context.actualEmployeeId = firstRouteQueryNumber(['actualEmployeeId']) ?? context.actualEmployeeId
   }
-  productionDraft.outputQuantity = firstRouteQueryNumber(['outputQuantity', 'submitQuantity']) ?? productionDraft.outputQuantity
+  submittedProductionQuantity.value = firstRouteQueryNumber(['outputQuantity', 'submitQuantity']) ?? submittedProductionQuantity.value
   const queryTemplateCode = resolveTemplateCode(firstRouteQueryText(['templateCode', 'templateNo']))
   employeeTemplateCode.value = queryTemplateCode
   context.templateCode = expectedTemplateCode.value
@@ -7907,9 +8655,13 @@ const refreshPqcActiveOrdersAndEnsureSelection = async () => {
     }
     if (deviceState.selectedActiveOrder && !payloadLoading.value && !pqcActionInProgress.value) {
       const selected = deviceState.selectedProcess
-      const orderId = deviceState.selectedActiveOrder.activeOrderId
-      const processes = await ProFeedbackApi.getPqcProcesses(orderId, currentLoginUserId.value)
+      const activeOrder = deviceState.selectedActiveOrder
+      const orderId = activeOrder.activeOrderId
+      let processes = await ProFeedbackApi.getPqcProcesses(orderId, currentLoginUserId.value)
       if (!isCurrent() || deviceState.selectedActiveOrder?.activeOrderId !== orderId || deviceState.selectedProcess !== selected) return
+      processes = await ensurePqcOrderTasksAvailable(activeOrder, processes, selectedPqcBusinessDate.value)
+      if (!isCurrent() || deviceState.selectedActiveOrder?.activeOrderId !== orderId || deviceState.selectedProcess !== selected) return
+      deviceState.processOptions = processes
       if (isFrontlinePqcProcess(selected)) {
         const refreshed = processes.find(process => process.regulationVersionId === selected.regulationVersionId && process.qaProcessId === selected.qaProcessId)
         const rounds = (process: FrontlinePqcProcessVO) => JSON.stringify(process.pqcTaskOptions.map(task => [task.pqcTaskId, task.taskStatus, task.returnedSubmission?.row.rejectedReviewId]))
@@ -7918,7 +8670,7 @@ const refreshPqcActiveOrdersAndEnsureSelection = async () => {
         const sourceChanged = task?.taskStatus === 'PENDING' && updatedTask?.taskStatus === 'PENDING' &&
           task.quantitySourceEventId !== updatedTask.quantitySourceEventId
         if (sourceChanged && pqcTouchedTaskIds.has(task.pqcTaskId)) {
-          showFrontlineError('订单已有新的检验提交。请重新加载页面后确认本次检验总数。')
+          showFrontlineError('订单已有新的检验提交。请重新加载页面后确认本次生产数量。')
           return
         }
         if (refreshed && (sourceChanged || rounds(refreshed) !== rounds(selected))) {
@@ -7968,7 +8720,10 @@ const initializePqcReturnedSelection = async () => {
   invalidateFrontlinePqcProcessCacheForActiveOrder(deviceState, order.activeOrderId)
   await handleSelectActiveOrder(order)
   if (epoch !== initialHandoffEpoch) return
-  selectedPqcGroupNo.value = option.inspectionGroupNo
+  if (option.inspectionType !== 'FINAL') {
+    selectedPqcBusinessDate.value = option.businessDate
+    setPqcDailyProcessSelectionFromTasks(option.businessDate, deviceState.processOptions.filter(isFrontlinePqcProcess))
+  }
   selectedPqcInspectionRuleKey.value = option.inspectionRuleKey
   if (option.inspectionType === 'PATROL') selectedPqcPatrolRound.value = option.roundNo
   await handleSelectProcess(process)
@@ -7979,7 +8734,8 @@ const initializePqcReturnedSelection = async () => {
 const clearFrontlineEntryState = () => {
   ++pqcPostSubmitSyncVersion
   pqcPostSubmitSyncError.value = ''
-  selectedPqcGroupNo.value = undefined
+  selectedPqcBusinessDate.value = getShanghaiPqcBusinessDate()
+  selectedPqcDailyProcessIds.value = new Set()
   clearFrontlineError()
   pqcActiveOrderRefreshPromise = undefined
   pqcAutomaticOrderSelectionAttempted = false
@@ -8064,7 +8820,10 @@ const initializeInitialHandoffSelection = async () => {
       const exact = processes.flatMap(process => process.pqcTaskOptions.filter(option => hasPqcTaskOptionSnapshot(option) && String(option.pqcTaskId) === String(task.sourceId)).map(option => ({process,option})))
       if (exact.length !== 1 || String(exact[0].process.activeOrderId) !== String(task.activeOrderId)) throw new Error('原交接PQC任务不在该周期正式可执行工序中。')
       const {process,option} = exact[0]
-      selectedPqcGroupNo.value = option.inspectionGroupNo
+      if (option.inspectionType !== 'FINAL') {
+        selectedPqcBusinessDate.value = option.businessDate
+        setPqcDailyProcessSelectionFromTasks(option.businessDate, processes)
+      }
       initialHandoffPqcRound.value = { inspectionType: option.inspectionType, roundNo: option.roundNo }
       selectedPqcInspectionRuleKey.value = option.inspectionRuleKey
       await selectFrontlinePqcProcess(deviceState,process)
@@ -8091,7 +8850,7 @@ const initializeInitialHandoffSelection = async () => {
 }
 watch(() => [route.path, JSON.stringify(route.query)], async () => {
   if (!initialHandoffPageMounted) return
-  // 已提交的退回入口仅清除旧查询参数，保留当前订单、分组及工序供自动前进。
+  // 已提交的退回入口仅清除旧查询参数，保留当前订单、日期及工序供自动前进。
   if (pqcSuccessfulReturnCleanup.value && route.path === frontlinePagePath &&
       Object.keys(route.query).length === 0) return
   if (route.path !== frontlinePagePath) { clearFrontlineEntryState(); return }
@@ -8114,7 +8873,10 @@ watch(() => [route.path, JSON.stringify(route.query)], async () => {
     const epoch = initialHandoffEpoch
     try {
       if (isPqcMode.value) await refreshPqcActiveOrdersAndEnsureSelection()
-      else await initializeProductionSelection()
+      else {
+        void refreshOwnProductionReturns()
+        await initializeProductionSelection()
+      }
     } catch (error) { if (epoch === initialHandoffEpoch && route.path === frontlinePagePath) showFrontlineError(error) }
   }
 })
@@ -8139,6 +8901,7 @@ onMounted(async () => {
   window.addEventListener('resize', scheduleProductionViewportScaleUpdate)
   window.visualViewport?.addEventListener('resize', scheduleProductionViewportScaleUpdate)
   window.addEventListener('focus', handlePqcForegroundRefresh)
+  window.addEventListener('focus', refreshProductionReturnsOnFocus)
   window.addEventListener('beforeunload', handlePqcBeforeUnload)
   try {
     if (typeof ResizeObserver !== 'function') {
@@ -8151,6 +8914,9 @@ onMounted(async () => {
     syncPqcFullscreenState()
     initialHandoffPageMounted = true
     if (!hasInitialHandoffQuery.value && !hasReturnNotification.value) hydrateContextFromRoute()
+    if (!isPqcMode.value && !hasInitialHandoffQuery.value && !hasReturnNotification.value) {
+      void refreshOwnProductionReturns()
+    }
     const catalogRequest = FrontlineTemplateApi.getCatalog()
     if (hasReturnNotification.value) {
       const loadedCatalog = await catalogRequest
@@ -8209,6 +8975,8 @@ onUnmounted(() => {
   window.removeEventListener('resize', scheduleProductionViewportScaleUpdate)
   window.visualViewport?.removeEventListener('resize', scheduleProductionViewportScaleUpdate)
   window.removeEventListener('focus', handlePqcForegroundRefresh)
+  window.removeEventListener('focus', refreshProductionReturnsOnFocus)
+  ++returnReadVersion
   window.removeEventListener('beforeunload', handlePqcBeforeUnload)
   if (productionViewportScaleFrame !== undefined) {
     window.cancelAnimationFrame(productionViewportScaleFrame)
@@ -8227,6 +8995,367 @@ onUnmounted(() => {
 .frontline-production-order-summary__code {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.frontline-operator-panel.is-pqc-mode {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: visible;
+  background: #f5f7fa;
+  color: var(--el-text-color-primary);
+}
+
+.frontline-pqc-stage {
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  max-width: none;
+}
+
+.frontline-pqc-stage .frontline-operator-screen.is-pqc {
+  position: relative;
+  inset: auto;
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+  background: transparent;
+  grid-template-rows: none;
+}
+
+.frontline-pqc-page-toolbar {
+  position: relative;
+  min-width: 0;
+  margin-bottom: 16px;
+  padding: 8px 12px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 4px;
+  background: var(--el-bg-color);
+}
+
+.frontline-pqc-page-toolbar .el-form-item,
+.frontline-pqc-date-toolbar .el-form-item,
+.frontline-pqc-quantity-toolbar .el-form-item {
+  margin-bottom: 0;
+}
+
+.frontline-pqc-process-context {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.frontline-operator-screen.is-pqc .frontline-operator-main.is-pqc.frontline-pqc-admin-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: none;
+  align-content: start;
+  gap: 16px;
+  min-height: 0;
+}
+
+.frontline-operator-screen.is-pqc .frontline-pqc-admin-layout .frontline-work-panel {
+  display: flex;
+  flex-direction: column;
+  align-content: stretch;
+  gap: 16px;
+  min-height: 0;
+  padding: 16px;
+  overflow: visible;
+  border: 1px solid var(--el-border-color);
+  border-radius: 4px;
+  background: var(--el-bg-color);
+  box-shadow: none;
+  color: var(--el-text-color-primary);
+}
+
+.frontline-pqc-admin-panel-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.frontline-pqc-admin-panel-heading h2 {
+  margin: 0;
+  color: var(--el-text-color-primary);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.frontline-pqc-setup-collapse {
+  width: 100%;
+  border: 1px solid var(--el-border-color);
+  border-radius: 4px;
+  background: var(--el-bg-color);
+}
+
+.frontline-pqc-setup-collapse :deep(.el-collapse-item__header) {
+  min-height: 44px;
+  height: auto;
+  padding: 0 14px;
+  border: 0;
+  color: var(--el-text-color-primary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.frontline-pqc-setup-collapse :deep(.el-collapse-item__wrap) {
+  border: 0;
+}
+
+.frontline-pqc-setup-collapse :deep(.el-collapse-item__content) {
+  display: grid;
+  gap: 12px;
+  padding: 0 12px 12px;
+}
+
+.frontline-pqc-setup-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.frontline-pqc-setup-summary span {
+  overflow: hidden;
+  color: var(--el-text-color-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.frontline-pqc-admin-panel-heading p {
+  margin: 4px 0 0;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.frontline-pqc-date-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.frontline-pqc-date-toolbar input,
+.frontline-pqc-quantity-toolbar input,
+.frontline-pqc-table-input,
+.frontline-pqc-table-select {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 4px;
+  background: var(--el-bg-color);
+  color: var(--el-text-color-primary);
+  font: inherit;
+}
+
+.frontline-pqc-quantity-cell {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.frontline-pqc-quantity-input {
+  width: 50%;
+  margin: 0 auto;
+  text-align: center;
+  appearance: textfield;
+
+  &::-webkit-inner-spin-button,
+  &::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+}
+
+.frontline-pqc-toolbar-hint,
+.frontline-pqc-selection-count {
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+
+.frontline-pqc-selection-count {
+  margin: 0;
+}
+
+.frontline-pqc-quantity-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.frontline-pqc-quantity-toolbar .el-form-item__content {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.frontline-pqc-quantity-toolbar input {
+  width: 96px;
+}
+
+.frontline-pqc-method-cell,
+.frontline-pqc-result-cell,
+.frontline-pqc-equipment-cell {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+
+.frontline-pqc-method-cell[data-pqc-method-single-line] {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.frontline-pqc-process-item-cell {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+
+.frontline-pqc-process-item-cell .el-button {
+  height: auto;
+  padding: 0;
+  line-height: 1.5;
+}
+
+.frontline-pqc-method-cell span + span,
+.frontline-pqc-result-cell small,
+.frontline-pqc-equipment-cell small {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.frontline-pqc-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.frontline-pqc-numeric-actions {
+  margin-top: 8px;
+}
+
+.frontline-pqc-inline-numeric-entry {
+  width: min(680px, 78vw);
+  max-width: 100%;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 4px;
+  background: var(--el-fill-color-lighter);
+}
+
+.frontline-pqc-inline-numeric-entry :deep(.numeric-entry) {
+  max-height: 330px;
+}
+
+.frontline-pqc-submitted-values {
+  max-width: 520px;
+  max-height: 110px;
+  overflow: auto;
+  color: var(--el-text-color-regular);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.frontline-pqc-table-subtext {
+  display: block;
+  margin-top: 3px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
+.frontline-pqc-submit-bar {
+  display: flex;
+  grid-column: auto;
+  grid-row: auto;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 0;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.frontline-operator-screen.is-pqc .frontline-pqc-submit-bar :deep(.el-button) {
+  min-width: 88px;
+  min-height: 32px;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.frontline-pqc-admin-layout :deep(.el-table) {
+  width: 100%;
+  font-size: 14px;
+}
+
+.frontline-pqc-admin-layout :deep(.el-table th.el-table__cell) {
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-primary);
+  font-weight: 600;
+}
+
+.frontline-pqc-admin-layout :deep(.pqc-inspection-selector__types) {
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.frontline-pqc-admin-layout :deep(.pqc-inspection-selector__type > button) {
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 4px;
+  background: var(--el-bg-color);
+  color: var(--el-text-color-primary);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.frontline-pqc-admin-layout :deep(.pqc-inspection-selector__type > button.active) {
+  border-color: var(--el-color-primary);
+  background: var(--el-color-primary);
+  color: #fff;
+}
+
+.frontline-pqc-admin-layout :deep(.pqc-inspection-selector__type.is-complete > button:not(.active)) {
+  border-color: var(--el-color-success-light-5);
+  color: var(--el-color-success);
+}
+
+@media (max-width: 768px) {
+  .frontline-pqc-date-toolbar,
+  .frontline-pqc-quantity-toolbar {
+    align-items: flex-start;
+  }
+
+  .frontline-pqc-process-context {
+    flex-wrap: wrap;
+  }
+
+  .frontline-operator-screen.is-pqc .frontline-pqc-admin-layout .frontline-work-panel {
+    padding: 12px;
+  }
 }
 
 
@@ -8251,4 +9380,25 @@ onUnmounted(() => {
 .pqc-round-operation-dialog button { padding: 12px 20px; border: 1px solid #a9bcb1; border-radius: 12px; font: inherit; cursor: pointer; }
 .pqc-round-operation-dialog button:last-child { background: #22382d; color: white; }
 .pqc-round-operation-error { color: #b42318; }
+.frontline-pqc-daily-record { display: grid; gap: 14px; padding: 16px; border: 1px solid #b8c9be; border-radius: 12px; background: #fff; }
+.frontline-pqc-daily-record__current { margin: 0; color: #20352b; font-size: 15px; font-weight: 700; }
+.frontline-pqc-daily-record__toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; font-size: 18px; font-weight: 700; }
+.frontline-pqc-daily-record__toolbar label { display: flex; align-items: center; gap: 10px; }
+.frontline-pqc-daily-record__toolbar input { min-height: 42px; padding: 6px 10px; border: 1px solid #a9bcb1; border-radius: 8px; font: inherit; }
+.frontline-pqc-daily-record__toolbar span { color: #52665a; font-size: 15px; font-weight: 500; }
+.frontline-pqc-daily-record__processes { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.frontline-pqc-daily-record__processes label { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 10px; border: 1px solid #d7e0da; border-radius: 8px; background: #f8faf8; font-size: 15px; }
+.frontline-pqc-daily-record__processes input { width: 18px; height: 18px; accent-color: #128260; }
+.frontline-pqc-daily-record__processes small { margin-left: auto; color: #527062; font-size: 12px; white-space: nowrap; }
+.frontline-pqc-daily-record__create { justify-self: start; min-height: 44px; padding: 8px 18px; border: 1px solid #128260; border-radius: 8px; background: #128260; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.frontline-pqc-daily-record__create:disabled { opacity: .5; cursor: not-allowed; }
+.frontline-pqc-daily-record__table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.frontline-pqc-daily-record__table th, .frontline-pqc-daily-record__table td { padding: 9px 12px; border: 1px solid #c8d4cc; text-align: left; }
+.frontline-pqc-daily-record__table thead th { background: #edf3ef; }
+.frontline-pqc-daily-record__table tbody th { background: #f8faf8; }
+.frontline-pqc-daily-record__table tbody th button { padding: 0; border: 0; background: transparent; color: #20352b; font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+.frontline-pqc-daily-record__table tbody th button:disabled { cursor: not-allowed; opacity: .6; }
+@media (max-width: 640px) {
+  .frontline-pqc-daily-record__table th, .frontline-pqc-daily-record__table td { padding: 7px 6px; font-size: 13px; }
+}
 </style>

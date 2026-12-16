@@ -221,7 +221,7 @@ const initGantt = () => {
   gantt.config.columns = [
     {
       name: 'text',
-      label: '生产工单编码 / 工序',
+      label: '生产订单编码 / 工序',
       tree: true,
       width: 420,
       resize: true,

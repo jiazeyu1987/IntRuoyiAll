@@ -69,7 +69,8 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
             "FMustQty",
             "FIssueType",
             "FNeedDate2",
-            "FModifyDate");
+            "FModifyDate",
+            "FCreateDate");
     private static final int INDEX_ENTRY_ID = 0;
     private static final int INDEX_BILL_NO = 1;
     private static final int INDEX_PRODUCT_CODE = 2;
@@ -88,7 +89,8 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
     private static final int INDEX_ISSUE_METHOD = 15;
     private static final int INDEX_DEMAND_TIME = 16;
     private static final int INDEX_SOURCE_MODIFY_TIME = 17;
-    private static final int FIELD_COUNT = 18;
+    private static final int INDEX_SOURCE_CREATE_TIME = 18;
+    private static final int FIELD_COUNT = 19;
     private static final int PAGE_LIMIT = 1000;
     private static final int ORDER_NO_QUERY_BATCH_SIZE = 50;
     private static final DateTimeFormatter KINGDEE_DATE_TIME_FORMAT =
@@ -326,6 +328,7 @@ public class ErpKingdeeProductionMaterialListClientImpl implements ErpKingdeePro
                 .issueMethod(optionalText(row, INDEX_ISSUE_METHOD))
                 .demandTime(parseDateTime(optionalText(row, INDEX_DEMAND_TIME), "FNeedDate2"))
                 .sourceModifyTime(parseDateTime(optionalText(row, INDEX_SOURCE_MODIFY_TIME), "FModifyDate"))
+                .sourceCreateTime(parseDateTime(optionalText(row, INDEX_SOURCE_CREATE_TIME), "FCreateDate"))
                 .rawPayload(JsonUtils.toJsonString(row))
                 .build();
     }

@@ -81,27 +81,24 @@ public class DccElectronicSignatureAuthorizationController {
     @PostMapping("/my-image/upload")
     @Operation(summary = "上传当前用户DCC电子签名图片")
     public CommonResult<DccElectronicSignatureImageRespVO> uploadMySignatureImage(
-            @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "reason", required = false) String reason) {
+            @RequestParam("file") MultipartFile file) {
         Long loginUserId = getLoginUserId();
-        return success(managementService.uploadMySignatureImage(loginUserId, file, loginUserId, reason));
+        return success(managementService.uploadMySignatureImage(loginUserId, file, loginUserId));
     }
 
     @PostMapping("/my-image/{imageId}/enable")
     @Operation(summary = "启用当前用户DCC电子签名图片")
     public CommonResult<DccElectronicSignatureImageRespVO> enableMySignatureImage(
-            @PathVariable("imageId") Long imageId,
-            @RequestParam(value = "reason", required = false) String reason) {
+            @PathVariable("imageId") Long imageId) {
         Long loginUserId = getLoginUserId();
-        return success(managementService.enableMySignatureImage(loginUserId, imageId, loginUserId, reason));
+        return success(managementService.enableMySignatureImage(loginUserId, imageId, loginUserId));
     }
 
     @PostMapping("/my-image/disable")
     @Operation(summary = "停用当前用户DCC电子签名图片")
-    public CommonResult<DccElectronicSignatureImageRespVO> disableMySignatureImage(
-            @RequestParam(value = "reason", required = false) String reason) {
+    public CommonResult<DccElectronicSignatureImageRespVO> disableMySignatureImage() {
         Long loginUserId = getLoginUserId();
-        return success(managementService.disableMySignatureImage(loginUserId, loginUserId, reason));
+        return success(managementService.disableMySignatureImage(loginUserId, loginUserId));
     }
 
     @PostMapping("/{userId}/unlock")

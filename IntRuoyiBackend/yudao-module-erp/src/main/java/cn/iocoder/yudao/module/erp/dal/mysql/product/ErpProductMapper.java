@@ -26,7 +26,8 @@ public interface ErpProductMapper extends BaseMapperX<ErpProductDO> {
                 .set(ErpProductDO::getCategoryId, row.getCategoryId())
                 .set(ErpProductDO::getUnitId, row.getUnitId())
                 .set(ErpProductDO::getStatus, row.getStatus())
-                .set(ErpProductDO::getStandard, row.getStandard()));
+                .set(ErpProductDO::getStandard, row.getStandard())
+                .set(ErpProductDO::getSourceCreateTime, row.getSourceCreateTime()));
     }
 
 

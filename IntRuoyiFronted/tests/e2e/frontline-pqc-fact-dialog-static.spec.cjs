@@ -13,12 +13,11 @@ const script = compileScript(descriptor, { id: 'pqc-combined-facts' })
 assert.deepEqual(compileTemplate({ source: descriptor.template.content, filename,
   id: 'pqc-combined-facts', compilerOptions: { bindingMetadata: script.bindings } }).errors, [])
 
-const header = source.slice(source.indexOf('<header class="frontline-operator-top is-pqc">'), source.indexOf('</header>'))
-assert.ok(header.indexOf('data-pqc-fullscreen-toggle') < header.indexOf('data-pqc-facts-button'))
-assert.match(header, /data-pqc-facts-button[\s\S]*:disabled="!activePqcTabItem \|\| isPqcProcessNavigationBlocked"[\s\S]*openPqcFactsDialog\(activePqcTabItem.key\)[\s\S]*方法和标准/)
+const header = source.slice(source.indexOf('<header class="frontline-pqc-page-toolbar"'), source.indexOf('</header>'))
+assert.match(header, /data-pqc-facts-button[\s\S]*:disabled="!activePqcTabItem \|\| isPqcNavigationUnavailable"[\s\S]*openPqcFactsDialog\(activePqcTabItem.key\)[\s\S]*方法和标准/)
 assert.doesNotMatch(descriptor.template.content, /data-pqc-standard-button|data-pqc-method-button/)
 assert.equal((descriptor.template.content.match(/data-pqc-facts-dialog\s/g) || []).length, 1)
-const dialog = source.slice(source.indexOf('v-if="activePqcFactsItem"'), source.indexOf('<main class="frontline-operator-main is-pqc">'))
+const dialog = source.slice(source.indexOf('v-if="activePqcFactsItem"'), source.indexOf('<main class="frontline-operator-main is-pqc'))
 for (const token of ['role="dialog"', 'aria-labelledby="pqc-facts-dialog-title"',
   'activePqcFactsItem.standardText', 'formatPqcMethodSummary(activePqcFactsItem)',
   'activePqcFactsItem.samplingPlanText', 'activePqcFactsItem.inspectionTool',

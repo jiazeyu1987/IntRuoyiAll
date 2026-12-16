@@ -57,7 +57,7 @@
           <el-option label="PQC 简化模板" value="PQC_SIMPLIFIED" />
         </el-select>
       </el-form-item>
-      <el-form-item label="生产工单" prop="workOrderCode">
+      <el-form-item label="生产订单" prop="workOrderCode">
         <el-input
           v-model="queryParams.workOrderCode"
           clearable
@@ -118,7 +118,7 @@
               }}</el-tag>
             </div>
             <div class="process-pool-event__meta">
-              <span>生产工单：<WorkOrderCodeLink :code="event.workOrderCode" :work-order-id="event.workOrderId" /></span>
+              <span>生产订单：<WorkOrderCodeLink :code="event.workOrderCode" :work-order-id="event.workOrderId" /></span>
               <span>设备：{{ event.deviceName || event.deviceCode || '--' }}</span>
               <span>登录账号：{{ event.loginUserName || '--' }}</span>
               <span>电子签名员工：{{ event.signatureEmployeeUserName || '--' }}</span>
@@ -130,9 +130,6 @@
               <el-tag :type="resolvePqcTagType(event.pqcResult)" effect="plain">
                 PQC：{{ statusLabel(event.pqcSummary || event.pqcResult) }}
               </el-tag>
-              <el-tag effect="plain"
-                >先进先出：{{ statusLabel(event.fifoAllocationStatus) }}</el-tag
-              >
               <el-tag effect="plain">审核副本：{{ statusLabel(event.auditCopyStatus) }}</el-tag>
             </div>
           </div>
@@ -197,7 +194,7 @@
         <el-descriptions-item label="模板类型">
           {{ detail.templateTypeName || detail.templateType || '--' }}
         </el-descriptions-item>
-        <el-descriptions-item label="生产工单">
+        <el-descriptions-item label="生产订单">
           <WorkOrderCodeLink :code="detail.workOrderCode" :work-order-id="detail.workOrderId" />
         </el-descriptions-item>
         <el-descriptions-item label="提交摘要">
@@ -205,10 +202,6 @@
         </el-descriptions-item>
         <el-descriptions-item label="PQC">
           {{ statusLabel(detail.pqcSummary || detail.pqcResult) }}
-        </el-descriptions-item>
-        <el-descriptions-item label="先进先出分配状态">
-          {{ statusLabel(detail.fifoAllocationStatus) }}
-          <div class="process-pool-detail__muted">{{ detail.fifoAllocationSummary || '--' }}</div>
         </el-descriptions-item>
         <el-descriptions-item label="审核副本状态">
           {{ statusLabel(detail.auditCopyStatus) }}
@@ -229,11 +222,6 @@
             </el-tag>
             <el-tag effect="plain" type="info">
               审核副本生成：{{ formatReadonlyFlag(detail.readonlyActions?.canGenerateAuditCopy) }}
-            </el-tag>
-            <el-tag effect="plain" type="info">
-              先进先出分配执行：{{
-                formatReadonlyFlag(detail.readonlyActions?.canExecuteFifoAllocation)
-              }}
             </el-tag>
           </div>
         </el-descriptions-item>
@@ -275,7 +263,7 @@
             <el-descriptions-item label="复核">
               {{ formatTraceSection(trace.review) }}
             </el-descriptions-item>
-            <el-descriptions-item label="分配">
+            <el-descriptions-item label="报工订单归属">
               {{ formatTraceSection(trace.allocation) }}
             </el-descriptions-item>
             <el-descriptions-item label="完成">
@@ -407,7 +395,7 @@ const CLOSURE_EVIDENCE_ANSWER_LABELS: Record<ClosureEvidenceAnswerKey, string> =
   quantity: '数量',
   quality: '质量',
   signature: '签名',
-  workOrder: '生产工单',
+  workOrder: '生产订单',
   review: '班组长复核',
   batchRecord: '批记录追溯'
 }

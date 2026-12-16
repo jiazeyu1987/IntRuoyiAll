@@ -24,11 +24,11 @@ const REQUIRED_ENV = [
   ['EDHR_E2E_APPROVER_SIGNATURE_PASSWORD', '审批电子签名密码'],
   ['EDHR_E2E_ARCHIVE_SIGNATURE_PASSWORD', '归档封存电子签名密码'],
   ['EDHR_E2E_FIELD_CHANGE_SIGNATURE_PASSWORD', 'FIELD_CHANGE 字段变更电子签名密码'],
-  ['EDHR_E2E_DRAFT_WORK_ORDER_CODE', 'DRAFT 禁止归档负向证明使用的真实生产工单编码，必须是未打开过 eDHR 的测试租户数据'],
+  ['EDHR_E2E_DRAFT_WORK_ORDER_CODE', 'DRAFT 禁止归档负向证明使用的真实生产订单编码，必须是未打开过 eDHR 的测试租户数据'],
   ['EDHR_E2E_DRAFT_TASK_CODE', 'DRAFT 禁止归档负向证明使用的真实生产任务编号，必须与 DRAFT 工单匹配'],
-  ['EDHR_E2E_APPROVE_FLOW_WORK_ORDER_CODE', '审批通过流程 fresh DRAFT 使用的真实生产工单编码，必须是未打开过 eDHR 的测试租户数据'],
+  ['EDHR_E2E_APPROVE_FLOW_WORK_ORDER_CODE', '审批通过流程 fresh DRAFT 使用的真实生产订单编码，必须是未打开过 eDHR 的测试租户数据'],
   ['EDHR_E2E_APPROVE_FLOW_TASK_CODE', '审批通过流程 fresh DRAFT 使用的真实生产任务编号，必须与审批通过工单匹配'],
-  ['EDHR_E2E_REJECT_FLOW_WORK_ORDER_CODE', '审批驳回流程 fresh DRAFT 使用的真实生产工单编码，必须是未打开过 eDHR 的测试租户数据'],
+  ['EDHR_E2E_REJECT_FLOW_WORK_ORDER_CODE', '审批驳回流程 fresh DRAFT 使用的真实生产订单编码，必须是未打开过 eDHR 的测试租户数据'],
   ['EDHR_E2E_REJECT_FLOW_TASK_CODE', '审批驳回流程 fresh DRAFT 使用的真实生产任务编号，必须与审批驳回工单匹配'],
   ['EDHR_E2E_EXPECTED_APPROVER_NAME', '追踪/签名页应展示的审批人员姓名'],
   ['EDHR_E2E_EXPECTED_REJECT_REASON', '追踪/签名页应展示的驳回原因']
@@ -210,7 +210,7 @@ function collectSubmittedModeIssues(submittedExistingId, submittedFreshContext) 
     if (!hasFreshWorkOrder) {
       missing.push({
         key: SUBMITTED_FRESH_CONTEXT_DEFINITION.workOrderEnv,
-        description: 'SUBMITTED draft-submit 模式必须提供真实生产工单编码。'
+        description: 'SUBMITTED draft-submit 模式必须提供真实生产订单编码。'
       })
     }
     if (!hasFreshTask) {
@@ -700,30 +700,30 @@ async function assertNoVisibleArchiveAction(page, label) {
 }
 
 async function selectWorkOrderByCode(page, workOrderCode) {
-  const feedbackDialog = page.locator('.el-dialog:visible').filter({ hasText: '生产工单' }).last()
+  const feedbackDialog = page.locator('.el-dialog:visible').filter({ hasText: '生产订单' }).last()
   await feedbackDialog
     .locator('.el-form-item')
-    .filter({ hasText: '生产工单' })
+    .filter({ hasText: '生产订单' })
     .locator('.el-input')
     .first()
     .click()
-  const selectorDialog = page.locator('.el-dialog:visible').filter({ hasText: '生产工单选择' }).last()
+  const selectorDialog = page.locator('.el-dialog:visible').filter({ hasText: '生产订单选择' }).last()
   await selectorDialog.waitFor({ state: 'visible', timeout: 30000 })
   await fillFirstVisible(
     selectorDialog.getByPlaceholder('请输入工单编码'),
     workOrderCode,
-    '生产工单选择弹框缺少工单编码输入框。'
+    '生产订单选择弹框缺少工单编码输入框。'
   )
   const responsePromise = page.waitForResponse(
     (response) => response.url().includes('/mes/pro/work-order/page') && response.status() === 200,
     { timeout: 30000 }
   )
-  await clickVisibleButton(selectorDialog, /搜索|查询/, '生产工单选择弹框缺少搜索按钮。')
+  await clickVisibleButton(selectorDialog, /搜索|查询/, '生产订单选择弹框缺少搜索按钮。')
   await responsePromise
   const row = selectorDialog.locator('.el-table__body-wrapper tbody tr').filter({ hasText: workOrderCode }).first()
   await row.waitFor({ state: 'visible', timeout: 30000 })
   await row.click()
-  await clickVisibleButton(selectorDialog, /确\s*定/, '生产工单选择弹框缺少确定按钮。')
+  await clickVisibleButton(selectorDialog, /确\s*定/, '生产订单选择弹框缺少确定按钮。')
   await selectorDialog.waitFor({ state: 'hidden', timeout: 30000 })
 }
 

@@ -12,11 +12,11 @@ const apiSource = fs.readFileSync(apiPath, 'utf8')
 assert.ok(
   pageSource.includes('const isAdmissionRowSelectable = (row: MesProScheduleOrderAdmissionDiffRowVO) =>') &&
     pageSource.includes("row.admissionStatus === 'READY_TO_ADMIT'"),
-  '同步工单弹窗只能勾选 READY_TO_ADMIT 且 selectable=true 的生产工单'
+  '同步工单弹窗只能勾选 READY_TO_ADMIT 且 selectable=true 的生产订单'
 )
 assert.ok(
-  pageSource.includes('message.warning(\'请先选择需要加入排产工单池的生产工单\')'),
-  '同步工单批量入池必须在未选择生产工单时阻止提交'
+  pageSource.includes('message.warning(\'请先选择需要加入排产工单池的生产订单\')'),
+  '同步工单批量入池必须在未选择生产订单时阻止提交'
 )
 assert.ok(
   pageSource.includes('MesProScheduleOrderApi.createFromWorkOrders({') &&
@@ -25,7 +25,7 @@ assert.ok(
   '同步工单批量入池必须只提交选中工单 ID，不再要求统一承诺交期'
 )
 assert.ok(
-  pageSource.includes("message.success(`已将 ${rows.length} 个生产工单加入排产工单池`)"),
+  pageSource.includes("message.success(`已将 ${rows.length} 个生产订单加入排产工单池`)"),
   '同步工单批量入池成功提示必须包含已加入数量'
 )
 assert.ok(

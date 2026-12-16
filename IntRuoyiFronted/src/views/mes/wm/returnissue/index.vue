@@ -27,7 +27,7 @@
           class="!w-240px"
         />
       </el-form-item>
-      <el-form-item label="生产工单" prop="workOrderId">
+      <el-form-item label="生产订单" prop="workOrderId">
         <ProWorkOrderSelect v-model="queryParams.workOrderId" clearable class="!w-240px" />
       </el-form-item>
       <el-form-item label="退料类型" prop="type">
@@ -85,7 +85,7 @@
           <dict-tag :type="DICT_TYPE.MES_WM_RETURN_ISSUE_TYPE" :value="scope.row.type" />
         </template>
       </el-table-column>
-      <el-table-column label="生产工单" align="center" prop="workOrderCode" min-width="140" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
+      <el-table-column label="生产订单" align="center" prop="workOrderCode" min-width="140" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
       <el-table-column label="工作站" align="center" prop="workstationName" min-width="120" />
       <el-table-column
         label="退料日期"

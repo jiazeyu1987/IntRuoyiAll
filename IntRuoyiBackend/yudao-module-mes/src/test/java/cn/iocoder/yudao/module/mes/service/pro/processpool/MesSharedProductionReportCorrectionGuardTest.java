@@ -1,8 +1,10 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.*;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.*;
+import cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationReleaseStateService;
 import org.junit.jupiter.api.*;
@@ -55,6 +57,11 @@ class MesSharedProductionReportCorrectionGuardTest {
         assertThrows(IllegalStateException.class,()->guard.assertEditable(event));
     }
     @Test void crossOrderSharedParameterCanChangeOnlyWhileBothOrdersAreEditable(){assertDoesNotThrow(()->guard.assertEditable(event));verify(freezes).ensureWorkOrderNotFrozen(274L,"共享报工正文更正");verify(freezes).ensureWorkOrderNotFrozen(275L,"共享报工正文更正");}
+    @Test void removedSourceOrderReturnsBusinessErrorInsteadOfSystemException(){
+        source.setActiveStatus("REMOVED").setBusinessStatus("REMOVED");
+        ServiceException error=assertThrows(ServiceException.class,()->guard.assertEditable(event));
+        assertEquals(ErrorCodeConstants.PRO_PROCESS_POOL_REPORT_ALLOCATION_ACTIVE_ORDER_REQUIRED.getCode(),error.getCode());
+    }
     @org.junit.jupiter.params.ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(strings={"sourceFreeze","targetFreeze","completed","receipt","release","foreignTenant","wrongProcess","wrongWorkOrder"})
     void sharedNonQuantityChangeCannotBypassAnyCurrentConsumer(String defect){
         switch(defect){

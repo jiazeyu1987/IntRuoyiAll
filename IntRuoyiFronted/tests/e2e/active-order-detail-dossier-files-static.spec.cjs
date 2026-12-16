@@ -52,10 +52,10 @@ for (const label of ['来料检文件', '灭菌文件', '成品检文件', '其�
   )
 }
 
-const productionWorkOrderIndex = panel.indexOf('label="生产工单"')
+const productionWorkOrderIndex = panel.indexOf('label="生产订单"')
 const incomingIndex = panel.indexOf('来料检文件')
-assert(productionWorkOrderIndex >= 0, '共享详情面板缺少生产工单页签')
-assert(incomingIndex > productionWorkOrderIndex, '资料文件页签必须在生产工单之后')
+assert(productionWorkOrderIndex >= 0, '共享详情面板缺少生产订单页签')
+assert(incomingIndex > productionWorkOrderIndex, '资料文件页签必须在生产订单之后')
 
 for (const marker of [
   'data-active-order-dossier-file-upload',

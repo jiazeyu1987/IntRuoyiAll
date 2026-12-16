@@ -1088,15 +1088,26 @@ public class MesProRouteServiceImpl implements MesProRouteService {
 
     @Override
     public String buildCurrentRouteSnapshotJson(Long routeId, Long routeVersionId) {
+        return buildCurrentRouteSnapshotJson(routeId, routeVersionId, null);
+    }
+
+    @Override
+    public String buildCurrentRouteSnapshotJson(Long routeId, Long routeVersionId,
+                                                BigDecimal batchOutputMaterialQuantityFactor) {
         MesProRouteDO route = routeMapper.selectById(routeId);
         if (route == null) {
             throw exception(PRO_ROUTE_NOT_EXISTS);
         }
         return buildRouteSnapshotJson(route, routeVersionId,
-                buildCompleteRouteConfigSnapshots(routeId, routeVersionId));
+                buildCompleteRouteConfigSnapshots(routeId, routeVersionId, batchOutputMaterialQuantityFactor));
     }
 
     private JSONObject buildCompleteRouteConfigSnapshots(Long routeId, Long routeVersionId) {
+        return buildCompleteRouteConfigSnapshots(routeId, routeVersionId, null);
+    }
+
+    private JSONObject buildCompleteRouteConfigSnapshots(Long routeId, Long routeVersionId,
+                                                          BigDecimal batchOutputMaterialQuantityFactor) {
         JSONObject configSnapshots = new JSONObject(true);
         // JSON.toJSON drops null bean fields before the snapshot writer can preserve an unbound SOP.
         configSnapshots.put(FLOW_GRAPH_KEY, JSON.parseObject(MesProRouteVersionSnapshotIdentityWriter
@@ -1106,7 +1117,8 @@ public class MesProRouteServiceImpl implements MesProRouteService {
         configSnapshots.put(SCHEDULE_CONFIGS_KEY,
                 JSON.toJSON(routeScheduleConfigMapper.selectListByRouteVersionId(routeVersionId)));
         configSnapshots.put(BATCH_USE_CONFIGS_KEY, buildBatchUseConfigSnapshots(routeId,
-                resolveExistingConfigSnapshot(routeVersionId, BATCH_USE_CONFIGS_KEY), routeVersionId));
+                resolveExistingConfigSnapshot(routeVersionId, BATCH_USE_CONFIGS_KEY), routeVersionId,
+                batchOutputMaterialQuantityFactor));
         configSnapshots.put(SCHEDULE_USE_CONFIGS_KEY, JSON.toJSON(routeFlowProcessConfigMapper
                 .selectListByRouteIdAndUseType(routeId, MesProRouteFlowConfigTypeEnum.SCHEDULE.getType())));
         configSnapshots.put(PRODUCTION_PROCESS_CONFIG_SCHEMA_VERSION_KEY, PRODUCTION_PROCESS_CONFIG_SCHEMA_VERSION);
@@ -1167,8 +1179,15 @@ public class MesProRouteServiceImpl implements MesProRouteService {
 
     private JSONArray buildBatchUseConfigSnapshots(Long routeId, Object existingBatchUseConfigs,
                                                    Long routeVersionId) {
+        return buildBatchUseConfigSnapshots(routeId, existingBatchUseConfigs, routeVersionId, null);
+    }
+
+    private JSONArray buildBatchUseConfigSnapshots(Long routeId, Object existingBatchUseConfigs,
+                                                   Long routeVersionId,
+                                                   BigDecimal batchOutputMaterialQuantityFactor) {
         Map<Long, RouteProcessMaterialSnapshot> materialSnapshotsByRouteProcessId =
-                extractRouteProcessMaterialSnapshots(existingBatchUseConfigs, routeVersionId);
+                extractRouteProcessMaterialSnapshots(existingBatchUseConfigs, routeVersionId,
+                        batchOutputMaterialQuantityFactor);
         List<MesProRouteFlowProcessConfigDO> processConfigs = routeFlowProcessConfigMapper
                 .selectListByRouteIdAndUseType(routeId, MesProRouteFlowConfigTypeEnum.BATCH.getType());
         List<MesProRouteFlowProcessBatchRecordDO> records = routeFlowProcessBatchRecordMapper
@@ -1192,6 +1211,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             if (materialSnapshot != null) {
                 config.put("inputMaterialIds", materialSnapshot.inputMaterialIds());
                 config.put("outputMaterialIds", materialSnapshot.outputMaterialIds());
+                config.put("outputMaterialQuantityFactors", materialSnapshot.outputMaterialQuantityFactors());
             }
             result.add(config);
         }
@@ -1201,6 +1221,13 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     private Map<Long, RouteProcessMaterialSnapshot> extractRouteProcessMaterialSnapshots(
             Object existingBatchUseConfigs,
             Long routeVersionId) {
+        return extractRouteProcessMaterialSnapshots(existingBatchUseConfigs, routeVersionId, null);
+    }
+
+    private Map<Long, RouteProcessMaterialSnapshot> extractRouteProcessMaterialSnapshots(
+            Object existingBatchUseConfigs,
+            Long routeVersionId,
+            BigDecimal batchOutputMaterialQuantityFactor) {
         if (existingBatchUseConfigs == null) {
             return Collections.emptyMap();
         }
@@ -1218,14 +1245,61 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             }
             if ((config.containsKey("inputMaterialIds") || config.containsKey("outputMaterialIds"))
                     && result.put(routeProcessId, new RouteProcessMaterialSnapshot(
-                    config.get("inputMaterialIds"), config.get("outputMaterialIds"))) != null) {
+                    config.get("inputMaterialIds"), config.get("outputMaterialIds"),
+                    resolveOutputMaterialQuantityFactors(config, routeVersionId,
+                            batchOutputMaterialQuantityFactor))) != null) {
                 throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersionId);
             }
         }
         return result;
     }
 
-    private record RouteProcessMaterialSnapshot(Object inputMaterialIds, Object outputMaterialIds) {
+    private record RouteProcessMaterialSnapshot(Object inputMaterialIds, Object outputMaterialIds,
+                                                JSONObject outputMaterialQuantityFactors) {
+    }
+
+    private JSONObject resolveOutputMaterialQuantityFactors(JSONObject config, Long versionId,
+                                                            BigDecimal explicitFactor) {
+        if (explicitFactor == null) {
+            return validateOutputMaterialQuantityFactors(config, versionId);
+        }
+        if (explicitFactor.signum() <= 0
+                || !(config.get("outputMaterialIds") instanceof JSONArray outputs)) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, versionId);
+        }
+        validateCopiedMaterialIds(outputs, versionId);
+        JSONObject factors = new JSONObject(true);
+        for (Object outputId : outputs) {
+            factors.put(String.valueOf(outputId), explicitFactor);
+        }
+        return factors;
+    }
+
+    private JSONObject validateOutputMaterialQuantityFactors(JSONObject config, Long versionId) {
+        if (!(config.get("outputMaterialIds") instanceof JSONArray outputs)) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, versionId);
+        }
+        validateCopiedMaterialIds(outputs, versionId);
+        if (outputs.isEmpty() && config.get("outputMaterialQuantityFactors") == null) {
+            return new JSONObject(true);
+        }
+        if (!(config.get("outputMaterialQuantityFactors") instanceof JSONObject factors)) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, versionId);
+        }
+        Set<String> expected = outputs.stream().map(String::valueOf).collect(Collectors.toSet());
+        if (!expected.equals(factors.keySet())) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, versionId);
+        }
+        for (Object raw : factors.values()) {
+            try {
+                if (raw == null || new java.math.BigDecimal(String.valueOf(raw)).signum() <= 0) {
+                    throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, versionId);
+                }
+            } catch (NumberFormatException ex) {
+                throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, versionId);
+            }
+        }
+        return JSON.parseObject(factors.toJSONString());
     }
 
     private boolean isSnapshotBatchRecordOwnedByConfig(MesProRouteFlowProcessBatchRecordDO record,
@@ -1491,6 +1565,8 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             materials.put("routeProcessId", targetProcessId);
             materials.put("inputMaterialIds", JSON.parseArray(inputs.toJSONString()));
             materials.put("outputMaterialIds", JSON.parseArray(outputs.toJSONString()));
+            materials.put("outputMaterialQuantityFactors", validateOutputMaterialQuantityFactors(sourceConfig,
+                    sourceVersion.getId()));
             copiedMaterials.add(materials);
         }
         // Material coverage follows actual batch configuration, not every scheduling process.
@@ -1533,6 +1609,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             }
             target.put("inputMaterialIds", material.inputMaterialIds());
             target.put("outputMaterialIds", material.outputMaterialIds());
+            target.put("outputMaterialQuantityFactors", material.outputMaterialQuantityFactors());
         }
         if (!materials.isEmpty()) {
             throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, versionId);

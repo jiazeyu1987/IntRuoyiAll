@@ -243,13 +243,9 @@ export const initializeMyDefaultSignatureImage = async (): Promise<DccElectronic
   })
 }
 
-export const uploadDccElectronicSignatureImage = async (
-  file: File,
-  reason: string
-): Promise<DccElectronicSignatureImageVO> => {
+export const uploadDccElectronicSignatureImage = async (file: File): Promise<DccElectronicSignatureImageVO> => {
   const data = new FormData()
   data.append('file', file)
-  data.append('reason', reason)
   const result = await request.upload<{ data: DccElectronicSignatureImageVO }>({
     url: '/dcc/electronic-signature-authorizations/my-image/upload',
     data
@@ -257,22 +253,15 @@ export const uploadDccElectronicSignatureImage = async (
   return result.data
 }
 
-export const enableDccElectronicSignatureImage = async (
-  imageId: number,
-  reason: string
-): Promise<DccElectronicSignatureImageVO> => {
+export const enableDccElectronicSignatureImage = async (imageId: number): Promise<DccElectronicSignatureImageVO> => {
   return await request.post({
-    url: `/dcc/electronic-signature-authorizations/my-image/${imageId}/enable`,
-    params: { reason }
+    url: `/dcc/electronic-signature-authorizations/my-image/${imageId}/enable`
   })
 }
 
-export const disableDccElectronicSignatureImage = async (
-  reason: string
-): Promise<DccElectronicSignatureImageVO> => {
+export const disableDccElectronicSignatureImage = async (): Promise<DccElectronicSignatureImageVO> => {
   return await request.post({
-    url: '/dcc/electronic-signature-authorizations/my-image/disable',
-    params: { reason }
+    url: '/dcc/electronic-signature-authorizations/my-image/disable'
   })
 }
 

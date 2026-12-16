@@ -31,6 +31,7 @@ public class ErpKingdeeProductionMaterialList {
     private String issueMethod;
     private LocalDateTime demandTime;
     private LocalDateTime sourceModifyTime;
+    private LocalDateTime sourceCreateTime;
     private String rawPayload;
 
 }

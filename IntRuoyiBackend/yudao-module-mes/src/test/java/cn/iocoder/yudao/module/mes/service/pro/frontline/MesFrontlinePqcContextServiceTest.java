@@ -59,6 +59,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -88,6 +89,23 @@ import static org.mockito.Mockito.when;
 class MesFrontlinePqcContextServiceTest {
 
     private int submissionScrapQuantity;
+
+    @Test
+    void inspectionItemWithoutEquipmentUsesVisualInspectionLabel() throws Exception {
+        MesQaInspectionRegulationItemDO item = new MesQaInspectionRegulationItemDO();
+        item.setItemCode("VISUAL-CHECK");
+        item.setItemName("外观");
+        item.setInspectionTool(null);
+        item.setSamplingPlanText("全检");
+
+        Method toInspectionItem = MesFrontlinePqcContextServiceImpl.class.getDeclaredMethod(
+                "toInspectionItem", MesQaInspectionRegulationItemDO.class, List.class);
+        toInspectionItem.setAccessible(true);
+        MesFrontlinePqcInspectionItem result = (MesFrontlinePqcInspectionItem) toInspectionItem.invoke(
+                null, item, List.of());
+
+        assertEquals("目测", result.inspectionTool());
+    }
 
     @Test
     void initialSubmissionKeepsPassingInspectionWithPositiveScrap() {
@@ -349,6 +367,9 @@ class MesFrontlinePqcContextServiceTest {
                 pieceDetailMapper, itemService, scopeMapper,
                 adminUserApi, eventService, pqcRecordMapper, signatureService, nonconformanceReviewService,
                 gxpAuditService);
+        var sampling = new MesPqcSamplingRecalculation();
+        org.springframework.test.util.ReflectionTestUtils.setField(sampling, "regulationItemMapper", regulationItemMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "samplingRecalculation", sampling);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "roundReleaseStateService",
                 mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationReleaseStateService.class));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "pqcCoverageService", mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class));
@@ -457,18 +478,44 @@ class MesFrontlinePqcContextServiceTest {
     }
 
     @Test
-    void listActiveOrdersBlocksMissingFrozenPatrolSamplingEvidence() {
+    void listActiveOrdersUsesCurrentPatrolStandardWhenFrozenAqlIsMissing() {
+        prepareActiveOrderList(routeVersion(PRODUCT_ID));
+        var task = pendingTaskForSource(7002L, REGULATION_VERSION_ID, QA_PROCESS_ID, "ID-001",
+                "PATROL", "PATROL", "PATROL");
+        task.setInspectionSamplingPlanJson("{\"ID-001\":{\"standard\":\"GB/T 2828.1-2012\",\"totalQuantity\":50,"+
+                "\"inspectionLevel\":\"I\",\"aql\":null,\"sampleCode\":\"D\",\"nominalSampleSize\":8,"+
+                "\"adjustedSampleCode\":\"D\",\"adjustedSampleSize\":8,\"aqlArrow\":\"NONE\","+
+                "\"inspectionQuantity\":5,\"fullInspection\":false}}");
+        when(regulationItemMapper.selectListByVersionId(REGULATION_VERSION_ID))
+                .thenReturn(List.of(currentPatrolStandardItem()));
+        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(task));
+        var candidate = service.listActiveOrders().get(0);
+        assertFalse(candidate.readBlocked());
+        assertNotNull(candidate.inspectionProgressPercent());
+        var repairedEvidence = JsonUtils.parseObject(task.getInspectionSamplingPlanJson(),
+                new com.fasterxml.jackson.core.type.TypeReference<Map<String,
+                        cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence>>() { });
+        assertEquals(new BigDecimal("25.00"), repairedEvidence.get("ID-001").aql());
+        assertEquals(100, repairedEvidence.get("ID-001").totalQuantity());
+    }
+
+    @Test
+    void listActiveOrdersUsesCurrentPatrolStandardWhenSamplingSnapshotIsMissing() {
         prepareActiveOrderList(routeVersion(PRODUCT_ID));
         var task = pendingTaskForSource(7001L, REGULATION_VERSION_ID, QA_PROCESS_ID, "ID-001",
                 "PATROL", "PATROL", "PATROL");
         task.setInspectionSamplingPlanJson(null);
+        when(regulationItemMapper.selectListByVersionId(REGULATION_VERSION_ID))
+                .thenReturn(List.of(currentPatrolStandardItem()));
         when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(task));
         var candidate = service.listActiveOrders().get(0);
-        assertTrue(candidate.readBlocked());
-        assertNull(candidate.inspectionProgressPercent());
-        assertTrue(candidate.readBlockReason().contains("缺少冻结抽样证据"));
-        assertTrue(candidate.readBlockReason().contains("7001"));
-        assertNull(task.getInspectionSamplingPlanJson());
+        assertFalse(candidate.readBlocked());
+        assertNotNull(candidate.inspectionProgressPercent());
+        var repairedEvidence = JsonUtils.parseObject(task.getInspectionSamplingPlanJson(),
+                new com.fasterxml.jackson.core.type.TypeReference<Map<String,
+                        cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence>>() { });
+        assertEquals(new BigDecimal("25.00"), repairedEvidence.get("ID-001").aql());
+        assertEquals(100, repairedEvidence.get("ID-001").totalQuantity());
     }
 
     @Test
@@ -1107,6 +1154,10 @@ class MesFrontlinePqcContextServiceTest {
         Map<String, Object> rawPayload = JsonUtils.parseObject(request.getRawPayload(), Map.class);
         assertNull(rawPayload.get("productionSubmitEventId"));
         assertEquals(2, rawPayload.get("inspectionTotal"));
+        if ("FIRST".equals(inspectionType)) {
+            assertEquals(Map.of("ID-001", explicitUnboundEquipment ? 2 : 1), rawPayload.get("inspectionItemPlan"));
+            assertEquals(Map.of(), rawPayload.get("inspectionSamplingPlan"));
+        }
         assertEquals(submissionScrapQuantity, rawPayload.get("scrapQuantity"));
         assertNull(rawPayload.get("nonconformanceDescription"));
         assertNull(rawPayload.get("defectDescription"));
@@ -1403,7 +1454,7 @@ class MesFrontlinePqcContextServiceTest {
                         .qaItemCode(null).inspectionItemPlanJson("{\"ID-001\":5}")
                         .inspectionRuleKey("PATROL").inspectionType("PATROL")
                         .businessDate(LocalDate.of(2026, 8, 12)).shiftCode("PATROL").roundNo(2)
-                        .inspectionSamplingPlanJson(JsonUtils.toJsonString(Map.of("ID-001", cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(new BigDecimal("50"), "I")))).plannedInspectionQuantity(5).taskStatus("CONFIRMED").build(),
+                        .inspectionSamplingPlanJson(JsonUtils.toJsonString(Map.of("ID-001", cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(new BigDecimal("50"), "I", new BigDecimal("2.5"))))).plannedInspectionQuantity(5).taskStatus("CONFIRMED").build(),
                 MesPqcInspectionTaskDO.builder().id(9102L).activeOrderId(ACTIVE_ORDER_ID)
                         .workOrderId(WORK_ORDER_ID).routeId(ROUTE_ID).routeVersionId(ROUTE_VERSION_ID)
                         .routeProcessId(null).processId(null)
@@ -1420,7 +1471,7 @@ class MesFrontlinePqcContextServiceTest {
                         .qaItemCode(null).inspectionItemPlanJson("{\"ID-001\":5}")
                         .inspectionRuleKey("PATROL").inspectionType("PATROL")
                         .businessDate(LocalDate.of(2026, 8, 12)).shiftCode("PATROL").roundNo(1)
-                        .inspectionSamplingPlanJson(JsonUtils.toJsonString(Map.of("ID-001", cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(new BigDecimal("50"), "I")))).plannedInspectionQuantity(5).taskStatus("SUBMITTED").build(),
+                        .inspectionSamplingPlanJson(JsonUtils.toJsonString(Map.of("ID-001", cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(new BigDecimal("50"), "I", new BigDecimal("2.5"))))).plannedInspectionQuantity(5).taskStatus("SUBMITTED").build(),
                 MesPqcInspectionTaskDO.builder().id(9104L).activeOrderId(ACTIVE_ORDER_ID)
                         .workOrderId(WORK_ORDER_ID).routeId(ROUTE_ID).routeVersionId(ROUTE_VERSION_ID)
                         .routeProcessId(null).processId(null)
@@ -1487,10 +1538,10 @@ class MesFrontlinePqcContextServiceTest {
         assertEquals(LocalDate.of(2026, 8, 12), pendingTask.getBusinessDate());
         assertEquals("FIRST", pendingTask.getShiftCode());
         assertEquals(1, pendingTask.getRoundNo());
-        assertEquals(orderQuantity == 10030 ? 125 : 8, pendingTask.getPlannedInspectionQuantity());
+        assertEquals(5, pendingTask.getPlannedInspectionQuantity());
         assertEquals((long) orderQuantity, pendingTask.getInspectionTotal());
-        assertEquals(orderQuantity == 10030 ? 125 : 8,
-                pendingTask.getInspectionItems().get(0).getPlannedInspectionQuantity());
+        assertEquals(5, pendingTask.getInspectionItems().get(0).getPlannedInspectionQuantity());
+        assertNull(pendingTask.getInspectionItems().get(0).getSamplingEvidence());
         assertEquals("MIXED", result.get(0).getTaskSummary().getState());
         assertEquals(4, result.get(0).getTaskSummary().getTotalCount());
         assertEquals(1, result.get(0).getTaskSummary().getPendingCount());
@@ -1665,7 +1716,7 @@ class MesFrontlinePqcContextServiceTest {
         row.setInspectionItemPlanJson(cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.encode(Map.of(qaItemCode, 5)));
         if ("PATROL".equals(inspectionType)) {
             row.setInspectionSamplingPlanJson(JsonUtils.toJsonString(Map.of(qaItemCode,
-                    cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(new BigDecimal("50"), "I"))));
+                    cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(new BigDecimal("50"), "I", new BigDecimal("2.5")))));
         }
         row.setTenantId(1L); return row;
     }
@@ -1764,10 +1815,21 @@ class MesFrontlinePqcContextServiceTest {
         task.setInspectionItemPlanJson("{\"ID-001\":1}");
         if ("PATROL".equals(inspectionType)) {
             task.setInspectionSamplingPlanJson(JsonUtils.toJsonString(Map.of("ID-001",
-                    cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(BigDecimal.ONE, "I"))));
+                    cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(BigDecimal.ONE, "I", new BigDecimal("0.4")))));
         }
         task.setTenantId(1L);
         return task;
+    }
+
+    private static MesQaInspectionRegulationItemDO currentPatrolStandardItem() {
+        return MesQaInspectionRegulationItemDO.builder()
+                .regulationVersionId(REGULATION_VERSION_ID)
+                .qaProcessId(QA_PROCESS_ID)
+                .inspectionType("PATROL")
+                .itemCode("ID-001")
+                .inspectionLevel("I")
+                .aql(new BigDecimal("25.00"))
+                .build();
     }
 
     private static MesQaInspectionRegulationItemDO publishedItem() {
@@ -1789,6 +1851,7 @@ class MesFrontlinePqcContextServiceTest {
                 .samplingPlanText("全检")
                 .resultType("BOOLEAN")
                 .inspectionLevel("PATROL".equals(inspectionType) ? "I" : null)
+                .aql("PATROL".equals(inspectionType) ? new BigDecimal("0.4") : null)
                 .firstInspectionQuantity(1)
                 .build();
     }

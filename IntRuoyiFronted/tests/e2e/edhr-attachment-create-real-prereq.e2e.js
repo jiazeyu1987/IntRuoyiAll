@@ -148,7 +148,7 @@ function collectConfig() {
   const missing = []
   if (!config.password) missing.push(['EDHR_ATTACHMENT_SETUP_PASSWORD', '测试租户登录密码'])
   if (!config.reportCode || !config.reportId) missing.push(['EDHR_ATTACHMENT_SETUP_REPORT_CODE', '测试租户批记录报表编码'])
-  if (!config.workOrderCode) missing.push(['EDHR_ATTACHMENT_SETUP_WORK_ORDER_CODE', '真实生产工单编码'])
+  if (!config.workOrderCode) missing.push(['EDHR_ATTACHMENT_SETUP_WORK_ORDER_CODE', '真实生产订单编码'])
   if (config.baseUrl !== REQUIRED_BASE_URL) missing.push(['EDHR_ATTACHMENT_SETUP_BASE_URL', `必须固定为 ${REQUIRED_BASE_URL}`])
   if (FORBIDDEN_TENANTS.has(config.tenant.toLowerCase()) || config.tenant.includes('芋道源码')) {
     missing.push(['EDHR_ATTACHMENT_SETUP_TENANT', '禁止使用正式或芋道源码租户'])
@@ -168,7 +168,7 @@ function writeEvidence(result) {
     '',
     '## BDD',
     '',
-    '- BDD: 先创建附件上传前置 -> Given 测试租户存在真实批记录模板和生产工单 / When 通过前端配置模板上传字段并打开批次工序 / Then 生成包含 upload-file 字段的 DRAFT execution 和 TODO/DOING 工作任务。',
+    '- BDD: 先创建附件上传前置 -> Given 测试租户存在真实批记录模板和生产订单 / When 通过前端配置模板上传字段并打开批次工序 / Then 生成包含 upload-file 字段的 DRAFT execution 和 TODO/DOING 工作任务。',
     '',
     '## Result',
     ''
@@ -288,7 +288,7 @@ async function createBatchAndOpenTask(page, config) {
   await clickButton(page, '打开/创建')
   const dialog = page.locator('.el-dialog:visible').filter({ hasText: '打开或创建 eDHR 批次执行' }).last()
   await dialog.waitFor({ state: 'visible', timeout: 30000 })
-  const workOrderInput = dialog.locator('.el-form-item').filter({ hasText: '生产工单' }).locator('input').first()
+  const workOrderInput = dialog.locator('.el-form-item').filter({ hasText: '生产订单' }).locator('input').first()
   await workOrderInput.click()
   await workOrderInput.fill(config.workOrderCode)
   await page.waitForResponse(

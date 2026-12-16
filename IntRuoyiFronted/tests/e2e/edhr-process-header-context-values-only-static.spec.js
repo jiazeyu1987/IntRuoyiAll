@@ -12,7 +12,7 @@ assert.notEqual(processContextStart, -1, '工序栏顶部必须保留当前批�
 assert.notEqual(processContextEnd, -1, '当前批记录上下文容器必须正确闭合。')
 
 const processContextBlock = detail.slice(processContextStart, processContextEnd)
-for (const forbiddenToken of ['生产工单：', '批记录号：']) {
+for (const forbiddenToken of ['生产订单：', '批记录号：']) {
   assert.ok(!processContextBlock.includes(forbiddenToken), `上下文区域不得显示标签文案：${forbiddenToken}`)
 }
 

@@ -733,7 +733,7 @@ assert.doesNotMatch(
 )
 assert.match(
   source,
-  /async function searchPqcLeaderSubmissionsOnPage[\s\S]*setPqcLeaderSubmissionFilter\(page,\s*multiFilter,\s*'submitDate',\s*'提交日期',\s*filters\.submitDate\)[\s\S]*setPqcLeaderSubmissionFilter\(page,\s*multiFilter,\s*'workOrderCode',\s*'生产工单',\s*filters\.workOrderCode\)[\s\S]*getByRole\('button',\s*\{\s*name:\s*'查询'\s*\}\)\.click\(\)/,
+  /async function searchPqcLeaderSubmissionsOnPage[\s\S]*setPqcLeaderSubmissionFilter\(page,\s*multiFilter,\s*'submitDate',\s*'提交日期',\s*filters\.submitDate\)[\s\S]*setPqcLeaderSubmissionFilter\(page,\s*multiFilter,\s*'workOrderCode',\s*'生产订单',\s*filters\.workOrderCode\)[\s\S]*getByRole\('button',\s*\{\s*name:\s*'查询'\s*\}\)\.click\(\)/,
   'PQC leader submission filter E2E must set the event date and business filters through the standard multi-filter before querying.'
 )
 assert.match(

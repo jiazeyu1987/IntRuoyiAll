@@ -195,11 +195,11 @@ async function searchWorkOrderInUi(page) {
     'work order code'
   )
   const body = await searchResponse.json()
-  assert.equal(body.code, 0, `生产工单查询接口业务错误: ${body.msg || body.code}`)
+  assert.equal(body.code, 0, `生产订单查询接口业务错误: ${body.msg || body.code}`)
   const workOrder = body.data?.list?.find?.((row) => row.code === config.workOrderCode)
   assert.ok(
     workOrder,
-    `测试租户缺少 ERP 同步生产工单 ${config.workOrderCode}; ${formatResponseEvidence(
+    `测试租户缺少 ERP 同步生产订单 ${config.workOrderCode}; ${formatResponseEvidence(
       summarizePageResponse(searchResponse, body, 'code')
     )}`
   )
@@ -207,7 +207,7 @@ async function searchWorkOrderInUi(page) {
     state: 'visible',
     timeout: 30000
   })
-  assert.ok(Number(workOrder.quantity) > 0, 'ERP 生产工单数量必须大于 0')
+  assert.ok(Number(workOrder.quantity) > 0, 'ERP 生产订单数量必须大于 0')
   return workOrder
 }
 
@@ -222,7 +222,7 @@ async function searchScheduleOrderAndSnapshotInUi(page, workOrder) {
     page,
     'mes.pro.scheduleOrder.main',
     'erpWorkOrderCode',
-    '来源生产工单号',
+    '来源生产订单号',
     config.workOrderCode,
     '/admin-api/mes/pro/schedule-order/page',
     'source work order code'
@@ -236,7 +236,7 @@ async function searchScheduleOrderAndSnapshotInUi(page, workOrder) {
       summarizePageResponse(pageResponse, body, 'erpWorkOrderCode')
     )}`
   )
-  assert.equal(String(scheduleOrder.quantity), String(workOrder.quantity), '排产数量必须等于 ERP 生产工单数量')
+  assert.equal(String(scheduleOrder.quantity), String(workOrder.quantity), '排产数量必须等于 ERP 生产订单数量')
   assert.equal(typeof scheduleOrder.progressPercent, 'number', '排产工单必须返回进度百分比')
   assert.ok(scheduleOrder.promiseDate || scheduleOrder.promisedDeliveryDate, '排产工单必须有承诺交期')
   assert.ok(Number(scheduleOrder.routeId) > 0, '排产工单必须固化工艺路线编号')

@@ -623,6 +623,7 @@
           v-loading="loading"
           data-user-table-column-explicit
           data-user-table-key="mes.processPool.teamLeader.submissions"
+          class="team-leader-workbench__submission-table"
           :class="{ 'team-leader-workbench__submission-table--single-line': activeLeaderTab === 'PQC' }"
           :data="resolveRows(submissionList)"
           row-key="id"
@@ -808,7 +809,7 @@
           </el-table-column>
           <el-table-column
             v-if="isSubmissionColumnVisible('workOrder')"
-            label="生产工单"
+            label="生产订单"
             prop="workOrder"
             :width="getSubmissionColumnWidthString('workOrder')"
             :min-width="getSubmissionColumnMinWidthString('workOrder', 160)"
@@ -848,47 +849,6 @@
               <span data-team-leader-loss-quantity>
                 {{ resolveSubmissionLossQuantity(row) }}
               </span>
-            </template>
-          </el-table-column>
-          <el-table-column
-            v-if="isProductionLeader && isSubmissionColumnVisible('reportAllocations')"
-            label="分配订单"
-            prop="reportAllocations"
-            :width="getSubmissionColumnWidthString('reportAllocations')"
-            :min-width="getSubmissionColumnMinWidthString('reportAllocations', 240)"
-          >
-            <template #default="{ row }">
-              <div
-                class="team-leader-workbench__structured-list"
-                data-team-leader-report-allocations
-              >
-                <el-tag
-                  v-for="item in row.reportAllocations || []"
-                  :key="item.allocationId"
-                  :type="item.released ? 'success' : 'warning'"
-                  effect="plain"
-                >
-                  <WorkOrderCodeLink :code="item.workOrderCode" :work-order-id="item.workOrderId" v-if="item.workOrderCode" /><span v-else>{{ item.workOrderId }}</span>：{{ item.allocatedQuantity }}（{{
-                    item.released ? '已放行' : '未放行'
-                  }}）
-                </el-tag>
-                <span v-if="!row.reportAllocations?.length">--</span>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column
-            v-if="
-              activeLeaderTab !== 'PRODUCTION' &&
-              isProductionLeader &&
-              isSubmissionColumnVisible('reportUnallocatedQuantity')
-            "
-            label="未分配数量"
-            prop="reportUnallocatedQuantity"
-            :width="getSubmissionColumnWidthString('reportUnallocatedQuantity')"
-            :min-width="getSubmissionColumnMinWidthString('reportUnallocatedQuantity', 130)"
-          >
-            <template #default="{ row }">
-              {{ row.reportUnallocatedQuantity ?? row.outputQuantity ?? '--' }}
             </template>
           </el-table-column>
           <el-table-column
@@ -1325,7 +1285,7 @@
             </template>
           </el-table-column>
           <el-table-column
-            v-if="isSubmissionColumnVisible('operation') && resolveRows(submissionList).some(hasSubmissionOperation)"
+            v-if="!isProductionReportHistoryTab && isSubmissionColumnVisible('operation') && resolveRows(submissionList).some(hasSubmissionOperation)"
             label="操作"
             prop="operation"
             :width="
@@ -1450,7 +1410,7 @@
           <el-descriptions-item label="工序">
             {{ detail.processName || detail.processCode || '--' }}
           </el-descriptions-item>
-          <el-descriptions-item label="生产工单">
+          <el-descriptions-item label="生产订单">
             <WorkOrderCodeLink :code="detail.workOrderCode" :work-order-id="detail.workOrderId" />
           </el-descriptions-item>
           <el-descriptions-item
@@ -2602,7 +2562,6 @@
           <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="完成数量">{{ resolveSubmissionCompletionQuantity(detail) }}</el-descriptions-item>
           <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="损耗数量">{{ resolveSubmissionLossQuantity(detail) }}</el-descriptions-item>
           <el-descriptions-item label="电子签名编号">{{ detail.electronicSignatureId }}</el-descriptions-item>
-          <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="分配摘要">{{ detail.fifoAllocationSummary }}</el-descriptions-item>
           <el-descriptions-item label="复核结果">{{ resolveSubmissionReviewStatusText(detail.submissionReviewStatus) }}</el-descriptions-item>
           <el-descriptions-item label="复核说明">{{ detail.submissionReviewRemark }}</el-descriptions-item>
           <el-descriptions-item label="修改记录">{{ detail.modificationHistorySummary }}</el-descriptions-item>
@@ -2624,12 +2583,6 @@
           <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="清场确认">{{ resolveProductionClearanceConfirmationText(detail, 'workplace') === '--' ? '未记录' : resolveProductionClearanceConfirmationText(detail, 'workplace') }}</el-descriptions-item>
           <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="物料确认">{{ resolveProductionClearanceConfirmationText(detail, 'material') === '--' ? '未记录' : resolveProductionClearanceConfirmationText(detail, 'material') }}</el-descriptions-item>
           <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="清洁确认">{{ resolveProductionClearanceConfirmationText(detail, 'cleaning') === '--' ? '未记录' : resolveProductionClearanceConfirmationText(detail, 'cleaning') }}</el-descriptions-item>
-          <el-descriptions-item v-if="!isPqcSubmissionRow(detail)" label="分配记录">
-            <span v-if="!detail.reportAllocations?.length">未分配</span>
-            <div v-for="item in detail.reportAllocations" :key="item.allocationId">
-              <WorkOrderCodeLink :code="item.workOrderCode" :work-order-id="item.workOrderId" />：{{ item.allocatedQuantity }}（{{ item.released ? '已放行' : '未放行' }}）
-            </div>
-          </el-descriptions-item>
           <el-descriptions-item v-if="detail.displayedReviewEvidence?.length" label="复核签名记录">
             <div v-for="evidence in detail.displayedReviewEvidence" :key="evidence.reviewId">
               {{ evidence.status }} / {{ evidence.reason }} / 签名编号：{{ evidence.signatureId }} / 签名人编号：{{ evidence.signatureActorId }}
@@ -2638,7 +2591,7 @@
           <el-descriptions-item label="工序">
             {{ detail.processName || detail.processCode || '--' }}
           </el-descriptions-item>
-          <el-descriptions-item label="生产工单">
+          <el-descriptions-item label="生产订单">
             <WorkOrderCodeLink :code="detail.workOrderCode" :work-order-id="detail.workOrderId" />
           </el-descriptions-item>
           <el-descriptions-item
@@ -3410,11 +3363,7 @@
     class="team-leader-workbench__review-dialog"
     data-team-leader-review-dialog
   >
-    <el-form
-      v-if="reviewDialogMode !== 'ALLOCATION' || allocationConfirming"
-      :model="reviewForm"
-      label-width="92px"
-    >
+    <el-form :model="reviewForm" label-width="92px">
       <el-form-item v-if="reviewDialogMode === 'REVIEW'" label="判定结果">
         <el-select v-model="reviewForm.reviewStatus" data-team-leader-review-status>
           <el-option label="正确" value="APPROVED" />
@@ -3424,11 +3373,7 @@
       <el-form-item
         v-if="reviewDialogMode !== 'APPROVAL'"
         :label="
-          reviewDialogMode === 'REJECTION'
-            ? '驳回原因'
-            : reviewDialogMode === 'ALLOCATION'
-              ? '分配说明'
-              : '复核说明'
+          reviewDialogMode === 'REJECTION' ? '驳回原因' : '复核说明'
         "
       >
         <el-input
@@ -3448,100 +3393,21 @@
       </el-form-item>
     </el-form>
     <div
-      v-if="isProductionLeader && (reviewDialogMode === 'ALLOCATION' || (reviewDialogMode === 'APPROVAL' && allocationSnapshot && !allocationSnapshot.lines.length)) && reviewForm.reviewStatus === 'APPROVED' && !allocationConfirming"
-      class="team-leader-workbench__allocation"
+      v-if="isProductionLeader && reviewDialogMode === 'APPROVAL'"
+      class="team-leader-workbench__review-order-context"
+      data-team-leader-submitted-order-context
     >
-      <div class="team-leader-workbench__allocation-source" data-team-leader-allocation-source>
-        <span>一线生产：<strong>{{ reviewEvent?.actualEmployeeUserName || '未记录报工人' }}</strong></span>
-        <span>报工数量：<strong>{{ allocationSnapshot?.poolQuantity ?? reviewEvent?.outputQuantity }}</strong></span>
-      </div>
-      <div class="team-leader-workbench__allocation-toolbar">
-        <div class="team-leader-workbench__section-title">分配到订单</div>
-        <el-button @click="addAllocationLine">添加订单</el-button>
-      </div>
-      <el-table
-        data-team-leader-allocation-table
-        :data="allocationRows"
-        class="team-leader-workbench__allocation-table"
-        border
-        size="small"
-        table-layout="fixed"
-        empty-text="请添加需要分配的订单"
-      >
-        <el-table-column label="目标订单" min-width="240">
-          <template #default="{ row }">
-            <el-select
-              v-model="row.activeOrderId"
-              class="team-leader-workbench__allocation-order-select"
-              :disabled="row.editable === false"
-              filterable
-              popper-class="team-leader-workbench__allocation-order-popper"
-              placeholder="请选择活跃订单"
-              @change="markManualAllocation"
-            >
-              <template #label="{ label }">
-                <span class="team-leader-workbench__allocation-order-label">{{ label }}</span>
-              </template>
-              <el-option
-                v-for="order in getAvailableAllocationOrderOptions(row)"
-                :key="order.id"
-                :label="formatActiveOrderOption(order)"
-                :value="order.id"
-              >
-                <div
-                  class="team-leader-workbench__active-order-option"
-                  data-team-leader-active-order-option
-                >
-                  <div>
-                    <span>编码</span>
-                    <strong>{{ formatActiveOrderCode(order) }}</strong>
-                  </div>
-                  <div>
-                    <span>产品</span>
-                    <strong><span>{{ order.productName }}</span><span v-if="order.productName && order.productCode"> / </span><ProductCodeLink :code="order.productCode" /><span v-if="!order.productName && !order.productCode">未返回产品</span></strong>
-                  </div>
-                  <div>
-                    <span>数量</span>
-                    <strong>{{ formatActiveOrderQuantity(order) }}</strong>
-                  </div>
-                </div>
-              </el-option>
-            </el-select>
-          </template>
-        </el-table-column>
-        <el-table-column label="分配数量" min-width="150">
-          <template #default="{ row }">
-            <div class="team-leader-workbench__allocation-quantity-cell">
-              <el-input-number
-                v-model="row.allocatedQuantity"
-                :disabled="row.editable === false"
-                :min="0"
-                :max="row.editable === false ? undefined : getAllocationQuantityMax(row)"
-                :precision="0"
-                :step="1"
-                step-strictly
-                :controls="false"
-                class="team-leader-workbench__allocation-quantity-input"
-                @change="markManualAllocation(row)"
-              />
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="72" align="center">
-          <template #default="{ row, $index }">
-            <el-button
-              link
-              type="danger"
-              :disabled="row.editable === false"
-              @click="removeAllocationLine($index)"
-              >删除</el-button
-            >
-          </template>
-        </el-table-column>
-      </el-table>
-      <div class="team-leader-workbench__hint mt-8px" data-team-leader-allocation-summary>
-        已分配：{{ allocationTotalQuantity }}，剩余可分配：{{ allocationUnallocatedQuantity }}
-      </div>
+      <span>报工订单</span>
+      <strong>
+        <WorkOrderCodeLink
+          v-if="reviewEvent?.workOrderCode"
+          :code="reviewEvent.workOrderCode"
+          :work-order-id="reviewEvent.workOrderId"
+        />
+        <span v-else>{{ reviewEvent?.workOrderName || '--' }}</span>
+      </strong>
+      <span>本次报工数量</span>
+      <strong>{{ reviewEvent?.outputQuantity ?? '--' }}</strong>
     </div>
     <template #footer>
       <el-checkbox
@@ -3551,16 +3417,8 @@
         :disabled="reviewSubmitting"
         data-team-leader-clearance-confirmed
       >已确认清场</el-checkbox>
-      <el-button v-if="allocationConfirming" :disabled="reviewSubmitting" @click="backToAllocation">返回修改</el-button>
-      <el-button v-else @click="reviewVisible = false">取消</el-button>
-      <el-button
-        v-if="reviewDialogMode === 'ALLOCATION' && !allocationConfirming"
-        type="primary"
-        data-team-leader-allocation-next
-        :disabled="!allocationSnapshot"
-        @click="prepareAllocationConfirmation"
-      >确认分配</el-button>
-      <el-button v-else type="primary" :loading="reviewSubmitting" :disabled="reviewDialogMode === 'APPROVAL' && !reviewForm.clearanceConfirmed" data-team-leader-review-submit @click="submitReview">{{
+      <el-button @click="reviewVisible = false">取消</el-button>
+      <el-button type="primary" :loading="reviewSubmitting" :disabled="reviewDialogMode === 'APPROVAL' && !reviewForm.clearanceConfirmed" data-team-leader-review-submit @click="submitReview">{{
         reviewDialogSubmitText
       }}</el-button>
     </template>
@@ -3584,7 +3442,7 @@
       >
       <div class="team-leader-workbench__correction-context">
         <div>
-          <span>生产工单</span>
+          <span>生产订单</span>
           <strong><WorkOrderCodeLink :code="correctionEvent.workOrderCode" :work-order-id="correctionEvent.workOrderId" v-if="correctionEvent?.workOrderCode" /><span v-else>{{ correctionEvent?.workOrderName || '--' }}</span></strong>
         </div>
         <div>
@@ -3613,7 +3471,7 @@
     >
       <el-alert
         v-if="correctionQuantityReduced"
-        title="调小完成数量后，原订单分配将清空，请在修改成功后重新分配。"
+        title="调小报工数量后，系统会按修正数量回算原生产订单进度。"
         type="warning"
         :closable="false"
         show-icon
@@ -4050,7 +3908,7 @@ import {
   addTeamLeaderActiveOrder,
   applyTeamLeaderActiveOrderRelease,
   pushGeneratedTeamLeaderActiveOrderRelease,
-  confirmTeamLeaderReportAllocation,
+  approveTeamLeaderProductionReport,
   createTemporaryTeamEmployee,
   createTeamDevice,
   createTeamLeaderLossReason,
@@ -4066,7 +3924,6 @@ import {
   getTeamLeaderActiveOrderDetail,
   getTeamLeaderActiveOrderList,
   getTeamLeaderActiveOrderRelease,
-  getCurrentTeamLeaderReportAllocation,
   getTeamLeaderSubmissionDetail,
   getTeamLeaderSubmissionPage,
   linkPqcFormalEmployee,
@@ -4119,8 +3976,6 @@ import {
   type TeamLeaderProcessConfigParameterVO,
   type TeamLeaderProcessConfigRowRespVO,
   type TeamLeaderResponsibleRouteRespVO,
-  type TeamLeaderReportAllocationLine,
-  type TeamLeaderReportAllocationSnapshotRespVO,
   type TeamLeaderSubmissionPageReqVO,
   type TeamLeaderType,
   type TeamPqcPersonnelRespVO,
@@ -4307,11 +4162,6 @@ type ActiveOrderReleaseApplicationLockState =
   | 'RECOVERED'
   | 'UNCERTAIN'
 
-interface TeamLeaderReportAllocationDraftLine
-  extends Omit<TeamLeaderReportAllocationLine, 'activeOrderId'> {
-  activeOrderId?: number
-}
-
 interface ProductionReportCorrectionLossDetailRow {
   reasonId: number | string
   reasonCode?: string
@@ -4386,7 +4236,7 @@ const props = withDefaults(
     showPqcModuleTabs: false,
     showProductionModuleTabs: false,
     title: '工序池班组长工作台',
-    subtitle: '负责生产报工确认、活跃订单分配、异常上报和班组配置中心维护'
+    subtitle: '负责生产报工确认、生产订单执行跟进、异常上报和班组配置中心维护'
   }
 )
 
@@ -4426,7 +4276,6 @@ const getInitialSubmissionDate = (_leaderType: TeamLeaderType) => undefined
 const loading = ref(false)
 const detailLoading = ref(false)
 const reviewSubmitting = ref(false)
-const allocationConfirming = ref(false)
 const abnormalSubmitting = ref(false)
 const maintenanceSubmitting = ref(false)
 const activeOrderLoading = ref(false)
@@ -4571,10 +4420,8 @@ const lossReasonMaintenanceDialogVisible = ref(false)
 const lossReasonDialogMode = ref<'idle' | 'create' | 'edit'>('idle')
 const lossReasonMaintenanceRouteProcessId = ref<number>()
 const lossReasonEditingReasonId = ref<number>()
-const allocationRows = ref<TeamLeaderReportAllocationDraftLine[]>([])
-const allocationSnapshot = ref<TeamLeaderReportAllocationSnapshotRespVO>()
-const allocationSaveIdempotencyState = ref<{ requestIdentity: string; key: string }>()
-const reviewDialogMode = ref<'REVIEW' | 'ALLOCATION' | 'REJECTION' | 'APPROVAL'>('REVIEW')
+const productionReportApproveIdempotencyState = ref<{ requestIdentity: string; key: string }>()
+const reviewDialogMode = ref<'REVIEW' | 'REJECTION' | 'APPROVAL'>('REVIEW')
 const configuredDefectReasonOptions = ref<
   Array<{ reasonType: string; reasonCode: string; reasonName: string }>
 >([])
@@ -4674,7 +4521,7 @@ const productionSubmissionDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'workOrderQuantity', label: '订单总量', minWidth: 110 },
   { key: 'processReportedQuantity', label: '工单历次累计报工', minWidth: 160 },
   { key: 'reportLossQuantity', label: '损耗量', minWidth: 110 },
-  { key: 'workOrder', label: '生产工单', minWidth: 160 },
+  { key: 'workOrder', label: '生产订单', minWidth: 160 },
   { key: 'operation', label: '操作', width: 190, hideable: false, business: false }
 ]
 const productionReportHistoryDefaultColumns: UserTableColumnDefinition[] = [
@@ -4685,18 +4532,17 @@ const productionReportHistoryDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'workOrderQuantity', label: '订单总量', minWidth: 110 },
   { key: 'processReportedQuantity', label: '工单历次累计报工', minWidth: 160 },
   { key: 'reportLossQuantity', label: '损耗量', minWidth: 110 },
-  { key: 'workOrder', label: '生产工单', minWidth: 160 },
+  { key: 'workOrder', label: '生产订单', minWidth: 160 },
   { key: 'approvedBy', label: '处理人', minWidth: 140 },
   { key: 'approvedAt', label: '处理时间', minWidth: 160 },
   { key: 'reviewStatus', label: '处理结果', minWidth: 120 },
-  { key: 'reviewRemark', label: '处理说明', minWidth: 220 },
-  { key: 'operation', label: '操作', width: 110, hideable: false, business: false }
+  { key: 'reviewRemark', label: '处理说明', minWidth: 220 }
 ]
 const pqcSubmissionDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'submittedAt', label: '提交时间', minWidth: 160 },
   { key: 'employeeUser', label: 'PQC检验员', minWidth: 140 },
   { key: 'process', label: '工序', minWidth: 150 },
-  { key: 'workOrder', label: '生产工单', minWidth: 160 },
+  { key: 'workOrder', label: '生产订单', minWidth: 160 },
   { key: 'completionQuantity', label: '检验数量', minWidth: 130 },
   { key: 'product', label: '产品', minWidth: 180 },
   { key: 'inspectionTask', label: '检验类型/轮次', minWidth: 150 },
@@ -4870,7 +4716,7 @@ const dailyCloseSummaryCards = computed(() => [
     key: 'active-orders',
     label: '活跃订单',
     value: activeOrderOptions.value.length,
-    hint: '来自活跃订单池，日结前需确认分配与异常状态'
+    hint: '来自活跃订单池，日结前需确认订单完成和异常状态'
   },
   {
     key: 'load-blocker',
@@ -4912,9 +4758,6 @@ const filteredActiveOrderRows = computed(() => {
   return anchored
 })
 const activeOrderTotal = computed(() => filteredActiveOrderRows.value.length)
-const allocatableActiveOrderOptions = computed(() =>
-  activeOrderOptions.value.filter((order) => !order.readBlocked && normalizePositiveNumber(order.id))
-)
 const pagedActiveOrderRows = computed(() => {
   const pageNo = Math.max(1, Number(activeOrderQuery.pageNo) || 1)
   const pageSize = Math.max(1, Number(activeOrderQuery.pageSize) || 10)
@@ -4962,19 +4805,13 @@ const canCorrectSubmission = (row: ProcessPoolTimelineEventVO) =>
   !(row.reportAllocations || []).some((allocation) => allocation.released) &&
   Boolean(row.id)
 
-const canAllocateSubmission = (row: ProcessPoolTimelineEventVO) =>
+const canApproveProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
   route.query.handoffReadOnly !== '1' &&
   isProductionLeader.value &&
   (!isProductionReportHistoryTab.value || row.submissionReviewStatus === 'APPROVED') &&
   !row.released && !(row.reportAllocations || []).some((allocation) => allocation.released) &&
-  Boolean(row.id)
-
-const canApproveProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
-  canAllocateSubmission(row) && !row.released &&
+  Boolean(row.id) &&
   row.submissionReviewStatus !== 'APPROVED' && row.submissionReviewStatus !== 'REJECTED'
-
-const hasApprovableProductionAllocation = (row: ProcessPoolTimelineEventVO) =>
-  (row.reportAllocations || []).some(line => line.editable && Number(line.allocatedQuantity) > 0)
 
 const batchApprovalVisible = ref(false)
 const selectedApprovalRows = ref<ProcessPoolTimelineEventVO[]>([])
@@ -4983,7 +4820,7 @@ const showBatchApproval = computed(() => !handoffReadOnly.value &&
   (showProductionReportModule.value || (activeLeaderTab.value === 'PQC' && showPqcManagementModule.value)))
 const canBatchApproveSubmission = (row: ProcessPoolTimelineEventVO) =>
   isProductionLeader.value
-    ? canApproveProductionSubmission(row) && hasApprovableProductionAllocation(row)
+    ? canApproveProductionSubmission(row)
     : canReviewSubmission(row)
 const refreshBatchApprovedSubmissions = async () => {
   await Promise.all([getSubmissionList(), ...(isProductionLeader.value ? [loadActiveOrders()] : [])])
@@ -5002,10 +4839,10 @@ const canRejectProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
   !(row.reportAllocations || []).some((allocation) => allocation.released)
 
 const hasSubmissionOperation = (row: ProcessPoolTimelineEventVO) =>
-  // 非生产报工保留详情入口；生产报工的批准入口包含在可分配条件内。
+  // 非生产报工保留详情入口；生产报工显示批准或驳回操作。
   !isProductionLeader.value ||
   canCorrectSubmission(row) ||
-  canAllocateSubmission(row) ||
+  canApproveProductionSubmission(row) ||
   canRejectProductionSubmission(row)
 
 const formatSubmissionSourceEventIds = (row: ProcessPoolTimelineEventVO) => {
@@ -5021,29 +4858,13 @@ const formatSubmissionSourceEventIds = (row: ProcessPoolTimelineEventVO) => {
     .join(' ')
 }
 
-const allocationTotalQuantity = computed(() =>
-  allocationRows.value.reduce(
-    (total, line) => total + normalizeAllocationInteger(line.allocatedQuantity),
-    0
-  )
-)
-
-const allocationUnallocatedQuantity = computed(() => {
-  const pool = Number(
-    allocationSnapshot.value?.poolQuantity ?? reviewEvent.value?.outputQuantity ?? 0
-  )
-  return Math.max(0, pool - allocationTotalQuantity.value)
-})
-
 const reviewDialogTitle = computed(() => {
   if (reviewDialogMode.value === 'APPROVAL') return '批准生产报工'
-  if (reviewDialogMode.value === 'ALLOCATION') return allocationConfirming.value ? '确认分配' : '分配报工'
   if (reviewDialogMode.value === 'REJECTION') return '驳回生产报工'
   return '复核员工提交'
 })
 const reviewDialogSubmitText = computed(() => {
   if (reviewDialogMode.value === 'APPROVAL') return '签名并批准'
-  if (reviewDialogMode.value === 'ALLOCATION') return '签名并提交'
   if (reviewDialogMode.value === 'REJECTION') return '确认驳回'
   return '提交复核'
 })
@@ -5118,7 +4939,7 @@ const submissionMultiFilterDefinitions = computed<ListMultiFilterDefinition[]>((
     },
     {
       key: 'workOrderCode',
-      label: '生产工单',
+      label: '生产订单',
       type: 'text',
       queryParamKey: 'workOrderCode',
       placeholder: '工单编码'
@@ -5175,7 +4996,6 @@ const submissionMultiFilterDefinitions = computed<ListMultiFilterDefinition[]>((
 
 const reviewForm = reactive({
   reviewStatus: 'APPROVED' as 'APPROVED' | 'REJECTED',
-  allocationMode: 'FIFO' as 'FIFO' | 'MANUAL',
   reviewRemark: '',
   clearanceConfirmed: true,
   reviewSignaturePassword: ''
@@ -5705,18 +5525,6 @@ const formatActiveOrderProgressPercent = (value: number | string | undefined) =>
   return `${displayed.toFixed(1).replace(/\.0$/, '')}%`
 }
 
-const PRO_REPORT_ALLOCATION_VERSION_CONFLICT_CODE = 1040760357
-
-const resolveErrorCode = (error: unknown) => {
-  const value =
-    (error as any)?.response?.data?.code ?? (error as any)?.data?.code ?? (error as any)?.code
-  const code = Number(value)
-  return Number.isFinite(code) ? code : undefined
-}
-
-const isReportAllocationVersionConflict = (error: unknown) =>
-  resolveErrorCode(error) === PRO_REPORT_ALLOCATION_VERSION_CONFLICT_CODE
-
 const isActiveOrderProgressComplete = (value: number | string | undefined) => {
   const parsed = Number(value)
   return Number.isFinite(parsed) && parsed >= 100
@@ -6162,11 +5970,8 @@ const resetTemporarySignaturePin = async (row: TeamProductionEmployeeRespVO) => 
   }
 }
 
-const resetReviewAllocation = () => {
-  reviewForm.allocationMode = 'FIFO'
-  allocationRows.value = []
-  allocationSnapshot.value = undefined
-  allocationSaveIdempotencyState.value = undefined
+const resetReviewReportState = () => {
+  productionReportApproveIdempotencyState.value = undefined
 }
 
 let activeOrderReadGeneration = 0
@@ -7057,180 +6862,27 @@ const submitProcessConfigParameterRule = async () => {
   }
 }
 
-const markManualAllocation = (_row?: TeamLeaderReportAllocationDraftLine) => {
-  reviewForm.allocationMode = 'MANUAL'
-}
-
-const addAllocationLine = () => {
-  reviewForm.allocationMode = 'MANUAL'
-  allocationRows.value.push({
-    activeOrderId: undefined,
-    allocatedQuantity: 0,
-    editable: true,
-    released: false
-  })
-}
-
-const removeAllocationLine = (index: number) => {
-  if (allocationRows.value[index]?.editable === false) return
-  reviewForm.allocationMode = 'MANUAL'
-  allocationRows.value.splice(index, 1)
-}
-
-const getAvailableAllocationOrderOptions = (line: TeamLeaderReportAllocationDraftLine) => {
-  const selectedWorkOrderIds = new Set(
-    allocationRows.value
-      .filter((candidate) => candidate !== line)
-      .map((candidate) =>
-        allocatableActiveOrderOptions.value.find(
-          (order) => Number(order.id) === Number(candidate.activeOrderId)
-        )
-      )
-      .map((order) => normalizePositiveNumber(order?.workOrderId))
-      .filter((workOrderId): workOrderId is number => workOrderId !== undefined)
-  )
-  return allocatableActiveOrderOptions.value.filter((order) => {
-    const workOrderId = normalizePositiveNumber(order.workOrderId)
-    return workOrderId !== undefined && !selectedWorkOrderIds.has(workOrderId)
-  })
-}
-
-const normalizeAllocationInteger = (value: unknown) => {
-  const parsed = Number(value)
-  if (!Number.isFinite(parsed) || parsed <= 0) return 0
-  return Math.floor(parsed)
-}
-
-const prefillSelectedOrderAllocation = (
-  event: ProcessPoolTimelineEventVO,
-  snapshot: TeamLeaderReportAllocationSnapshotRespVO
-) => {
-  if (snapshot.lines?.length) return
-  const workOrderId = Number(event.workOrderId)
-  const outputQuantity = requirePositiveInteger(event.outputQuantity, '本次报工数量必须为正整数')
-  const selectedOrder = activeOrderOptions.value.find(
-    (order) => Number(order.workOrderId) === workOrderId
-  )
-  if (!selectedOrder) return
-  reviewForm.allocationMode = 'MANUAL'
-  allocationRows.value = [
-    {
-      activeOrderId: requirePositiveNumber(selectedOrder.id, '原报工活跃订单不能为空'),
-      workOrderId: selectedOrder.workOrderId,
-      workOrderCode: selectedOrder.workOrderCode,
-      allocatedQuantity: outputQuantity,
-      editable: true,
-      released: false
-    }
-  ]
-}
-
-const getAllocationPoolQuantity = () => requirePositiveInteger(
-  allocationSnapshot.value?.poolQuantity,
-  '本次报工数量必须为正整数'
-)
-
-const getAllocationQuantityMax = (line: TeamLeaderReportAllocationDraftLine) => {
-  const allocatedElsewhere = allocationRows.value.reduce((total, candidate) =>
-    candidate === line ? total : total + normalizeAllocationInteger(candidate.allocatedQuantity), 0
-  )
-  return Math.max(0, getAllocationPoolQuantity() - allocatedElsewhere)
-}
-
-const assertUniqueAllocationActiveOrders = () => {
-  const selectedWorkOrderIds = new Set<number>()
-  for (const line of allocationRows.value) {
-    if (line.editable === false) continue
-    const activeOrderId = normalizePositiveNumber(line.activeOrderId)
-    if (activeOrderId === undefined) continue
-    const selectedOrder = allocatableActiveOrderOptions.value.find(
-      (order) => Number(order.id) === activeOrderId
-    )
-    if (!selectedOrder) {
-      throw new Error('所选活跃订单已不在当前订单池中')
-    }
-    const workOrderId = requirePositiveNumber(selectedOrder.workOrderId, '活跃订单缺少正式生产订单')
-    if (selectedWorkOrderIds.has(workOrderId)) {
-      throw new Error('同一订单编号不能重复分配')
-    }
-    selectedWorkOrderIds.add(workOrderId)
-  }
-}
-
-const buildAllocationSubmitLines = (): TeamLeaderReportAllocationLine[] => {
-  if (!allocationSnapshot.value) {
-    throw new Error('分配信息尚未加载完成，请重新打开分配窗口')
-  }
-  assertUniqueAllocationActiveOrders()
-  const totalQuantity = allocationRows.value.reduce((total, line) =>
-    total + normalizeAllocationSubmitQuantity(line.allocatedQuantity, '分配数量必须为0或正整数'), 0
-  )
-  if (totalQuantity <= 0) {
-    throw new Error('请先选择目标订单并填写大于0的分配数量')
-  }
-  if (totalQuantity > getAllocationPoolQuantity()) {
-    throw new Error('分配总量不能超过本次报工数量')
-  }
-  return allocationRows.value
-    .filter((line) => line.editable !== false)
-    .flatMap((line) => {
-      const allocatedQuantity = normalizeAllocationSubmitQuantity(line.allocatedQuantity, '分配数量必须为0或正整数')
-      const activeOrderId = normalizePositiveNumber(line.activeOrderId)
-      if (allocatedQuantity === 0 && activeOrderId === undefined) return []
-      if (allocatedQuantity === 0) return []
-      return [
-        {
-          activeOrderId: requirePositiveNumber(activeOrderId, '活跃订单不能为空'),
-          allocatedQuantity
-        }
-      ]
-    })
-}
-
-const prepareAllocationConfirmation = () => {
-  try {
-    buildAllocationSubmitLines()
-    allocationConfirming.value = true
-  } catch (error) {
-    ElMessage.error(resolveErrorMessage(error, '请检查分配订单和数量'))
-  }
-}
-
-const backToAllocation = () => {
-  allocationConfirming.value = false
-  reviewForm.reviewSignaturePassword = ''
-}
-
-const allocationSaveRequestIdentity = (request: {
+const productionReportApproveRequestIdentity = (request: {
   eventId: number
   leaderType: TeamLeaderType
-  allocationMode: 'FIFO' | 'MANUAL'
   expectedVersion?: number
   reviewRemark?: string
-  allocations: TeamLeaderReportAllocationLine[]
 }) => JSON.stringify(request)
 
-const getOrCreateAllocationSaveIdempotencyKey = (request: {
+const getOrCreateProductionReportApproveIdempotencyKey = (request: {
   eventId: number
   leaderType: TeamLeaderType
-  allocationMode: 'FIFO' | 'MANUAL'
   expectedVersion?: number
   reviewRemark?: string
-  allocations: TeamLeaderReportAllocationLine[]
 }) => {
-  const requestIdentity = allocationSaveRequestIdentity(request)
-  if (allocationSaveIdempotencyState.value?.requestIdentity !== requestIdentity) {
-    allocationSaveIdempotencyState.value = {
+  const requestIdentity = productionReportApproveRequestIdentity(request)
+  if (productionReportApproveIdempotencyState.value?.requestIdentity !== requestIdentity) {
+    productionReportApproveIdempotencyState.value = {
       requestIdentity,
       key: createSecureUuid()
     }
   }
-  return allocationSaveIdempotencyState.value.key
-}
-
-const applyAllocationSnapshot = (snapshot: TeamLeaderReportAllocationSnapshotRespVO) => {
-  allocationSnapshot.value = snapshot
-  allocationRows.value = (snapshot.lines || []).map((line) => ({ ...line }))
+  return productionReportApproveIdempotencyState.value.key
 }
 
 const buildReviewSignaturePayload = () => {
@@ -8526,7 +8178,7 @@ const buildSubmissionParams = (): TeamLeaderSubmissionPageReqVO => {
 const deletingSubmissionId = ref<number>()
 const deleteOrphanSubmission = async (row: ProcessPoolTimelineEventVO) => {
   try {
-    await ElMessageBox.confirm('确认删除这条报工记录？仅用于清理孤儿数据；活跃订单中存在对应生产工单时不能删除。', '删除报工记录', { type: 'warning' })
+    await ElMessageBox.confirm('确认删除这条报工记录？仅用于清理孤儿数据；活跃订单中存在对应生产订单时不能删除。', '删除报工记录', { type: 'warning' })
   } catch (action) {
     if (action === 'cancel' || action === 'close') return
     throw action
@@ -8545,20 +8197,31 @@ let submissionReadGeneration = 0
 async function getSubmissionList() {
   selectedApprovalRows.value = []
   const generation = ++submissionReadGeneration
+  const diagnosticId = `pqc-submission-${Date.now()}-${generation}`
+  const startedAt = Date.now()
   const scope = JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath, buildSubmissionParams()])
   const isCurrent = () => generation === submissionReadGeneration && scope === JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath, buildSubmissionParams()])
   loading.value = true
+  console.info('[PQC_LIST] start', { requestId: diagnosticId, generation, leaderType: activeLeaderTab.value, pageNo: queryParams.pageNo, pageSize: queryParams.pageSize })
+  const slowTimer = window.setTimeout(() => {
+    console.warn('[PQC_LIST] still_pending', { requestId: diagnosticId, generation, elapsedMs: Date.now() - startedAt })
+  }, 30000)
   loadError.value = ''
   try {
     const data = await getTeamLeaderSubmissionPage(buildSubmissionParams())
-    if (!isCurrent()) return false
+    if (!isCurrent()) {
+      console.warn('[PQC_LIST] stale_response', { requestId: diagnosticId, generation, elapsedMs: Date.now() - startedAt })
+      return false
+    }
     const list = data.list || []
     await enrichSubmissionMaterialNames(list)
     if (!isCurrent()) return false
     submissionList.value = list
     submissionTotal.value = data.total || 0
+    console.info('[PQC_LIST] success', { requestId: diagnosticId, generation, elapsedMs: Date.now() - startedAt, rowCount: list.length, total: data.total || 0 })
     return true
   } catch (error) {
+    console.error('[PQC_LIST] error', { requestId: diagnosticId, generation, elapsedMs: Date.now() - startedAt, stale: !isCurrent() })
     if (!isCurrent()) return false
     submissionList.value = []
     submissionTotal.value = 0
@@ -8566,6 +8229,8 @@ async function getSubmissionList() {
     ElMessage.error(loadError.value)
     throw error
   } finally {
+    window.clearTimeout(slowTimer)
+    console.info('[PQC_LIST] finish', { requestId: diagnosticId, generation, elapsedMs: Date.now() - startedAt, current: isCurrent() })
     if (isCurrent()) loading.value = false
   }
 }
@@ -8754,7 +8419,7 @@ const openDetail = async (event: ProcessPoolTimelineEventVO) => {
 }
 
 const leaderReviewGuard = createFormalActionGuard(() => JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath, reviewEvent.value?.id, reviewDialogMode.value]))
-const resetLeaderReviewContext = () => { leaderReviewGuard.invalidate(); reviewSubmitting.value = false; reviewForm.reviewSignaturePassword = ''; reviewForm.clearanceConfirmed = true; allocationConfirming.value = false }
+const resetLeaderReviewContext = () => { leaderReviewGuard.invalidate(); reviewSubmitting.value = false; reviewForm.reviewSignaturePassword = ''; reviewForm.clearanceConfirmed = true }
 watch(reviewVisible, resetLeaderReviewContext, { flush: 'sync' })
 watch(() => route.fullPath, () => { resetLeaderReviewContext(); reviewVisible.value = false }, { flush: 'sync' })
 onBeforeUnmount(resetLeaderReviewContext)
@@ -8777,7 +8442,7 @@ const openReview = async (event: ProcessPoolTimelineEventVO) => {
   reviewDialogMode.value = 'REVIEW'
   reviewEvent.value = structuredClone(toRaw(event))
   reviewForm.reviewStatus = 'APPROVED'
-  resetReviewAllocation()
+  resetReviewReportState()
   reviewForm.reviewRemark = ''
   reviewForm.reviewSignaturePassword = ''
   reviewVisible.value = true
@@ -8823,11 +8488,11 @@ const openProductionReject = (event: ProcessPoolTimelineEventVO) => {
   reviewForm.reviewStatus = 'REJECTED'
   reviewForm.reviewRemark = ''
   reviewForm.reviewSignaturePassword = ''
-  resetReviewAllocation()
+  resetReviewReportState()
   reviewVisible.value = true
 }
 
-const openProductionApproval = async (event: ProcessPoolTimelineEventVO) => {
+const openProductionApproval = (event: ProcessPoolTimelineEventVO) => {
   if (!requireWritableHandoff()) return
   reviewVisible.value = false
   resetLeaderReviewContext()
@@ -8839,66 +8504,13 @@ const openProductionApproval = async (event: ProcessPoolTimelineEventVO) => {
   reviewEvent.value = structuredClone(toRaw(event))
   reviewForm.reviewStatus = 'APPROVED'
   reviewForm.reviewRemark = ''
-  resetReviewAllocation()
-  const isCurrent = leaderReviewGuard.capture()
-  try {
-    const expectedReview = requireProductionDisplayedReview()
-    const snapshot = await getCurrentTeamLeaderReportAllocation(
-      requirePositiveNumber(event.id, '工序池提交事件编号不能为空'), 'PRODUCTION'
-    )
-    if (!isCurrent()) return
-    if (snapshot.eventId !== event.id || snapshot.version !== expectedReview.allocationVersion) {
-      throw new Error('报工分配已变化，请刷新列表后重新批准')
-    }
-    if (snapshot.lines.length && !snapshot.lines.some(line => line.editable && Number(line.allocatedQuantity) > 0)) {
-      throw new Error('当前报工没有可批准的订单，请核对订单是否已放行')
-    }
-    applyAllocationSnapshot(snapshot)
-    if (!snapshot.lines.length) {
-      await loadActiveOrders()
-      if (!isCurrent()) return
-      addAllocationLine()
-    }
-    reviewVisible.value = true
-  } catch (error) {
-    if (isCurrent()) ElMessage.error(resolveErrorMessage(error, '批准信息加载失败'))
-  }
-}
-
-const openAllocation = async (event: ProcessPoolTimelineEventVO) => {
-  if (!requireWritableHandoff()) return
-  reviewVisible.value = false
-  resetLeaderReviewContext()
-  requirePositiveNumber(event.id, '工序池提交事件编号不能为空')
-  if (!canAllocateSubmission(event)) {
-    ElMessage.error('当前报工不在可分配列表中')
-    return
-  }
-  reviewDialogMode.value = 'ALLOCATION'
-  reviewEvent.value = structuredClone(toRaw(event))
-  reviewForm.reviewStatus = 'APPROVED'
-  resetReviewAllocation()
-  reviewForm.reviewRemark = ''
   reviewForm.reviewSignaturePassword = ''
-  const isCurrent = leaderReviewGuard.capture()
+  resetReviewReportState()
   try {
-    const [snapshot] = await Promise.all([
-      getCurrentTeamLeaderReportAllocation(
-        requirePositiveNumber(event.id, '工序池提交事件编号不能为空'),
-        resolveCurrentLeaderType()
-      ),
-      loadActiveOrders()
-    ])
-    if (!isCurrent()) return
-    applyAllocationSnapshot(snapshot)
-    prefillSelectedOrderAllocation(event, snapshot)
-    reviewForm.allocationMode = 'MANUAL'
-    if (!allocationRows.value.length) addAllocationLine()
-    // Do not expose editable rows until the initial snapshot and prefill settle.
+    requireProductionDisplayedReview()
     reviewVisible.value = true
   } catch (error) {
-    if (!isCurrent()) return
-    ElMessage.error(resolveErrorMessage(error, '报工分配加载失败'))
+    ElMessage.error(resolveErrorMessage(error, '批准信息加载失败'))
   }
 }
 
@@ -8930,37 +8542,25 @@ const submitReview = async () => {
     ElMessage.error('退回复核必须填写复核说明')
     return
   }
-  if (mode === 'ALLOCATION' && !reviewForm.reviewRemark.trim()) {
-    ElMessage.error('重新分配必须填写分配说明，明确更正原因及数量归属')
-    return
-  }
   reviewSubmitting.value = true
   let writeCompleted = false
   try {
     const leaderType = resolveCurrentLeaderType()
     const reviewRemark = reviewForm.reviewRemark.trim() || undefined
-    if (productionLeader && status === 'APPROVED' &&
-        (!allocationSnapshot.value || allocationSnapshot.value.eventId !== eventId ||
-         !Number.isInteger(allocationSnapshot.value.version))) {
-      throw new Error('分配信息尚未加载完成，请重新打开分配窗口')
-    }
     if (mode === 'APPROVAL') {
-      const snapshot = allocationSnapshot.value!
-      const allocations = snapshot.lines.length ? snapshot.lines.map(line => ({
-        activeOrderId: line.activeOrderId,
-        allocatedQuantity: line.allocatedQuantity
-      })) : buildAllocationSubmitLines()
-      const request = {
+      const expectedReview = requireProductionDisplayedReview()
+      await approveTeamLeaderProductionReport({
         eventId,
-        leaderType,
-        allocationMode: 'MANUAL' as const,
-        expectedVersion: snapshot.version,
-        allocations
-      }
-      await confirmTeamLeaderReportAllocation({
-        ...request,
-        expectedReview: requireProductionDisplayedReview(),
-        idempotencyKey: getOrCreateAllocationSaveIdempotencyKey(request),
+        leaderType: 'PRODUCTION',
+        expectedReview,
+        expectedVersion: expectedReview.allocationVersion,
+        idempotencyKey: getOrCreateProductionReportApproveIdempotencyKey({
+          eventId,
+          leaderType: 'PRODUCTION',
+          expectedVersion: expectedReview.allocationVersion,
+          reviewRemark
+        }),
+        reviewRemark,
         ...buildReviewSignaturePayload()
       })
     } else if (mode === 'REJECTION') {
@@ -8973,45 +8573,6 @@ const submitReview = async () => {
         reviewRemark,
         ...reviewSignaturePayload
       })
-    } else if (productionLeader && status === 'APPROVED') {
-      if (mode === 'ALLOCATION') {
-        const allocations = buildAllocationSubmitLines()
-        const reviewSignaturePayload = buildReviewSignaturePayload()
-        const snapshot = await confirmTeamLeaderReportAllocation({
-          eventId,
-          leaderType,
-          allocationMode: reviewForm.allocationMode,
-          expectedReview: requireProductionDisplayedReview(),
-          expectedVersion: allocationSnapshot.value?.version,
-          idempotencyKey: getOrCreateAllocationSaveIdempotencyKey({
-            eventId,
-            leaderType,
-            allocationMode: reviewForm.allocationMode,
-            expectedVersion: allocationSnapshot.value?.version,
-            reviewRemark,
-            allocations
-          }),
-          reviewRemark,
-          ...reviewSignaturePayload,
-          allocations
-        })
-        writeCompleted = true
-        approvalInvalidation.publishEdhrSuccess(approvalEvent)
-        if (!isCurrent()) return
-        applyAllocationSnapshot(snapshot)
-      } else {
-        const reviewSignaturePayload = buildReviewSignaturePayload()
-        await confirmTeamLeaderReportAllocation({
-          eventId,
-          leaderType,
-          allocationMode: reviewForm.allocationMode,
-          reviewRemark,
-          expectedReview: requireProductionDisplayedReview(),
-          expectedVersion: requireProductionDisplayedReview().allocationVersion,
-          ...reviewSignaturePayload,
-          allocations: buildAllocationSubmitLines()
-        })
-      }
     } else {
       const reviewSignaturePayload = buildReviewSignaturePayload()
       await reviewTeamLeaderSubmission({
@@ -9029,8 +8590,6 @@ const submitReview = async () => {
     ElMessage.success(
       mode === 'APPROVAL'
         ? '生产报工已批准'
-        : mode === 'ALLOCATION'
-        ? '分配已保存'
         : mode === 'REJECTION'
           ? '生产报工已驳回'
           : '复核已提交'
@@ -9047,29 +8606,13 @@ const submitReview = async () => {
     }
   } catch (error) {
     if (!isCurrent()) return
-    if (mode === 'ALLOCATION' && isReportAllocationVersionConflict(error)) {
-      try {
-        const latest = await getCurrentTeamLeaderReportAllocation(
-          eventId,
-          resolveCurrentLeaderType()
-        )
-        if (!isCurrent()) return
-        applyAllocationSnapshot(latest)
-        ElMessage.error('分配版本已更新，已加载最新分配，请确认后重新保存')
-      } catch (refreshError) {
-        if (isCurrent()) ElMessage.error(resolveErrorMessage(refreshError, '分配版本冲突，最新分配加载失败'))
-      }
-      return
-    }
     ElMessage.error(
       resolveErrorMessage(
         error,
         mode === 'APPROVAL'
           ? writeCompleted ? '生产报工已批准，但列表刷新失败' : '生产报工批准失败'
           : writeCompleted
-          ? mode === 'ALLOCATION'
-            ? '分配已保存，但列表刷新失败'
-            : mode === 'REJECTION'
+          ? mode === 'REJECTION'
               ? '生产报工已驳回，但列表刷新失败'
               : '复核已提交，但列表刷新失败'
           : mode === 'REJECTION'
@@ -9896,7 +9439,7 @@ const assertActiveOrderReleaseApplicationReceipt = (
     throw new Error('放行申请回执的活跃订单与当前订单不一致')
   }
   requireActiveOrderReleaseIdentity(result.applicationId, '放行申请回执缺少申请记录ID')
-  requireActiveOrderReleaseIdentity(result.workOrderId, '放行申请回执缺少生产工单ID')
+  requireActiveOrderReleaseIdentity(result.workOrderId, '放行申请回执缺少生产订单ID')
   requireActiveOrderReleaseIdentity(result.routeId, '放行申请回执缺少工艺路线ID')
   requireActiveOrderReleaseIdentity(result.routeVersionId, '放行申请回执缺少工艺路线版本ID')
   requireActiveOrderReleaseIdentity(result.batchExecutionId, '放行申请回执缺少P2批次执行ID')
@@ -10594,8 +10137,7 @@ const requireProductionHandoffDetail = (
   const isRecord = (value: unknown): value is Record<string, unknown> =>
     value !== null && typeof value === 'object' && !Array.isArray(value)
 
-  // Production belongs to the shared report pool. Its top-level cycle is a PQC-only projection.
-  // The original production source is frozen in the payload, independently of FIFO target orders.
+  // Production remains tied to the order selected at submission; its top-level cycle is a PQC-only projection.
   if (typeof selected.originalPayloadJson !== 'string' || !selected.originalPayloadJson.trim()) {
     throw new Error('生产正式提交载荷缺失，禁止推断原周期')
   }
@@ -10617,7 +10159,7 @@ const requireProductionHandoffDetail = (
     (selected.activeOrderId != null && !sameIdentity(selected.activeOrderId, task.activeOrderId))) {
     throw new Error('生产正式提交载荷与原周期、原工序、原工单不一致')
   }
-  if (!Array.isArray(selected.reportAllocations)) throw new Error('生产正式分配关联缺失')
+  if (!Array.isArray(selected.reportAllocations)) throw new Error('生产正式订单关联缺失')
   const allocationIds = new Set<string>()
   const originalAllocations = selected.reportAllocations.filter(allocation => {
     if (!isRecord(allocation) || !positiveIdentity(allocation.allocationId) ||
@@ -10629,8 +10171,8 @@ const requireProductionHandoffDetail = (
     return true
   })
   if (originalAllocations.length > 1) throw new Error('原周期生产分配关联不唯一')
-  // Rejection retires CURRENT allocations; a signed correction creates a new PENDING round before FIFO.
-  const awaitingReallocation = context.current && context.processable && task.status === 'TODO' && (
+  // A signed correction after rejection returns to review with the same submitted order.
+  const awaitingSameOrderReview = context.current && context.processable && task.status === 'TODO' && (
     (task.sourceType === 'PROCESS_POOL_EVENT_REJECTED_REVIEW' && context.profileLeaderCorrection &&
       selected.submissionReviewStatus === 'REJECTED') ||
     (task.sourceType === 'PROCESS_POOL_EVENT_SIGNED_REVISION' && !context.profileLeaderCorrection &&
@@ -10640,7 +10182,7 @@ const requireProductionHandoffDetail = (
     route.query.handoffReadOnly === '1' && selected.submissionReviewStatus === 'REJECTED' &&
     positiveIdentity(task.completedBy) && positiveIdentity(task.completionSourceId) &&
     task.completedAt != null && Number.isFinite(new Date(task.completedAt).getTime())
-  if (!originalAllocations.length && !awaitingReallocation && !completedRejection) throw new Error('原周期正式生产分配不存在')
+  if (!originalAllocations.length && !awaitingSameOrderReview && !completedRejection) throw new Error('原周期生产订单关联不存在')
 }
 
 watch(() => route.fullPath, () => {
@@ -10867,7 +10409,7 @@ const listColumnFilterDefinitions3 = computed<ListColumnFilterDefinition[]>(() =
   },
   {
     key: 'workOrder',
-    label: '生产工单',
+    label: '生产订单',
     type: 'text',
     getValue: (row) => [row.workOrderCode || row.workOrderName || '--'].join(' ')
   },
@@ -10876,12 +10418,6 @@ const listColumnFilterDefinitions3 = computed<ListColumnFilterDefinition[]>(() =
     label: '损耗数量',
     type: 'text',
     getValue: (row) => [resolveSubmissionLossQuantity(row)].join(' ')
-  },
-  {
-    key: 'reportUnallocatedQuantity',
-    label: '未分配数量',
-    type: 'text',
-    getValue: (row) => [row.reportUnallocatedQuantity ?? row.outputQuantity ?? '--'].join(' ')
   },
   {
     key: 'product',
@@ -11246,27 +10782,6 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
   line-height: 1.25;
 }
 
-:global(.team-leader-workbench__allocation-order-popper) {
-  width: min(420px, calc(100vw - 48px)) !important;
-  min-width: min(360px, calc(100vw - 48px)) !important;
-  max-width: calc(100vw - 48px);
-}
-
-:global(.team-leader-workbench__allocation-order-popper .el-select-dropdown__item) {
-  height: auto;
-  line-height: normal;
-  min-height: 68px;
-  padding: 6px 12px;
-}
-
-:global(
-  .team-leader-workbench__allocation-order-popper
-    .el-select-dropdown__item
-    + .el-select-dropdown__item
-) {
-  border-top: 1px solid #eef2f7;
-}
-
 .team-leader-workbench__active-order-option > div {
   display: grid;
   grid-template-columns: 42px minmax(0, 1fr);
@@ -11563,63 +11078,6 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
   .team-leader-workbench__rough-wash-separator {
     display: none;
   }
-}
-
-.team-leader-workbench__allocation-toolbar {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
-}
-
-.team-leader-workbench__allocation-table {
-  width: 100%;
-  font-size: 13px;
-}
-
-.team-leader-workbench__allocation-table :deep(.el-table__cell) {
-  padding: 6px 0;
-}
-
-.team-leader-workbench__allocation-table :deep(.cell) {
-  padding: 0 8px;
-}
-
-.team-leader-workbench__allocation-table :deep(.el-table__header .cell) {
-  color: #667085;
-  font-weight: 700;
-}
-
-.team-leader-workbench__allocation-order-select {
-  width: 100%;
-}
-
-.team-leader-workbench__allocation-order-select :deep(.el-select__wrapper) {
-  height: auto;
-  min-height: 32px;
-  padding-top: 5px;
-  padding-bottom: 5px;
-}
-
-.team-leader-workbench__allocation-order-label {
-  display: block;
-  width: 100%;
-  color: var(--el-text-color-regular);
-  line-height: 20px;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-
-.team-leader-workbench__allocation-quantity-cell {
-  display: grid;
-  align-items: center;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
-}
-
-.team-leader-workbench__allocation-quantity-input {
-  width: 100%;
 }
 
 .team-leader-workbench__qa-layout {
@@ -12311,14 +11769,6 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
   width: 100%;
 }
 
-.team-leader-workbench__allocation-source {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
-  margin-bottom: 16px;
-  color: var(--el-text-color-regular);
-}
-
 .team-leader-workbench__pqc-content {
   display: grid;
   gap: 4px;
@@ -12420,6 +11870,20 @@ const allColumnDisplayFilters1: ListColumnFilterDefinition[] = [
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.team-leader-workbench__submission-table :deep(.el-table__body .el-checkbox.is-disabled:not(.is-checked) .el-checkbox__inner) {
+  border: 2px solid #667085;
+  background-color: #e4e7ec;
+}
+
+.team-leader-workbench__submission-table :deep(.el-table__body .el-checkbox.is-disabled.is-checked .el-checkbox__inner) {
+  border-color: #667085;
+  background-color: #667085;
+}
+
+.team-leader-workbench__submission-table :deep(.el-table__body .el-checkbox.is-disabled.is-checked .el-checkbox__inner::after) {
+  border-color: #fff;
 }
 
 .team-leader-workbench__submission-table--single-line .team-leader-workbench__structured-list {

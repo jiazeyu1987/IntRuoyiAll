@@ -47,7 +47,7 @@ class ApprovalSharedImageWriterLockTest {
 
     @Test void failedDisableLocksIdentityAuthorityHistoryAndDoesNotAdvanceRevision() {
         transaction.executeWithoutResult(status -> assertThrows(RuntimeException.class,
-                () -> service.disableMySignatureImage(12L, 12L, "停用本人图片")));
+                () -> service.disableMySignatureImage(12L, 12L)));
         var ordered = inOrder(users, authority, images);
         ordered.verify(users).lockSignatureIdentity(12L);
         ordered.verify(authority).lockTenantApprovalAuthority(7L);
@@ -65,7 +65,7 @@ class ApprovalSharedImageWriterLockTest {
     }
 
     @Test void anotherOperatorsMutationIsRefusedBeforeLockOrWrite() {
-        assertThrows(RuntimeException.class, () -> service.disableMySignatureImage(12L, 13L, "停用"));
+        assertThrows(RuntimeException.class, () -> service.disableMySignatureImage(12L, 13L));
         verifyNoInteractions(images, users, authority, files);
     }
 }

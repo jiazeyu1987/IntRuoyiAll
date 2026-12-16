@@ -88,6 +88,8 @@ public class MesFrontlineRuntimeConfigRespVO {
         private BigDecimal bomQuantity;
         private List<String> batchCodes;
         private String materialRole;
+        private BigDecimal quantityFactor;
+        private BigDecimal plannedQuantity;
         private BigDecimal requestedQuantity;
         private BigDecimal actualQuantity;
         private BigDecimal baseActualQuantity;

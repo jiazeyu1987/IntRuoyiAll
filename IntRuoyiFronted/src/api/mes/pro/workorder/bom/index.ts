@@ -1,9 +1,9 @@
 import request from '@/config/axios'
 
-// MES 生产工单 BOM VO
+// MES 生产订单 BOM VO
 export interface ProWorkOrderBomVO {
   id: number // 编号
-  workOrderId: number // 生产工单编号
+  workOrderId: number // 生产订单编号
   itemId: number // BOM 物料编号
   itemName: string // 物料名称
   itemCode: string // 物料编码
@@ -25,7 +25,7 @@ export interface ProWorkOrderItemVO {
   quantity: number
 }
 
-// MES 生产工单 BOM API
+// MES 生产订单 BOM API
 export const ProWorkOrderBomApi = {
   // 查询工单 BOM 分页
   getWorkOrderBomPage: async (params: any) => {

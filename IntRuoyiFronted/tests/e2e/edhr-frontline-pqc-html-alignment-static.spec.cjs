@@ -3,155 +3,55 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const root = process.cwd()
-const viewPath = path.join(
-  root,
-  'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'
-)
-const source = fs.readFileSync(viewPath, 'utf8').replace(/\r\n/g, '\n')
+const source = fs.readFileSync(
+  path.join(root, 'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'),
+  'utf8'
+).replace(/\r\n/g, '\n')
 
-const pqcStart = source.indexOf('v-if="isPqcMode"')
-const pqcEnd = source.indexOf('\n    <div\n      v-else', pqcStart)
-assert.ok(pqcStart >= 0 && pqcEnd > pqcStart, 'PQC template block must exist.')
-const pqcTemplate = source.slice(pqcStart, pqcEnd)
-
-assert.match(
-  pqcTemplate,
-  /v-for="item in pqcInspectionItems"[\s\S]*data-pqc-inspection-tab/,
-  'PQC target layout must render formal QA/PQC inspection entries dynamically.'
-)
-assert.match(
-  pqcTemplate,
-  /:data-pqc-inspection-entry="activePqcTabItem\.key"/,
-  'PQC target layout must expose a stable entry selector for the active formal inspection item.'
-)
-assert.match(
-  pqcTemplate,
-  /frontline-pqc-choice-actions[\s\S]*applyPqcBulkChoice\(activePqcTabItem\.key/,
-  'PQC choice actions must use the active formal item key for grouped actions.'
-)
-assert.match(
-  pqcTemplate,
-  /formatPqcInspectionItemTabLabel\(item\)/,
-  'PQC target layout must display the formal inspection item name through the tab label helper.'
-)
-
-for (const label of ['全部合格', '全部不良', '逐件选择']) {
-  assert.match(pqcTemplate, new RegExp(label), `PQC target layout must include ${label}.`)
-}
-assert.match(
-  source,
-  /getPqcProgressText[\s\S]*`已填 \$\{getPqcCompletedCount\(itemKey\)\}\/\$\{pqcInspectionQuantity\.value\}`/,
-  'PQC inspection entries must render the target completed quantity text.'
-)
-assert.match(
-  source,
-  /applyPqcTaskOptionToDraft[\s\S]*pqcDraft\.inspectionQuantity = storedDraft\.inspectionQuantity \?\? option\.plannedInspectionQuantity/,
-  'PQC inspection quantity must default from the formal PQC task snapshot while preserving an operator draft.'
-)
-assert.match(
-  source,
-  /applyPqcTaskOptionToDraft[\s\S]*pqcDraft\.scrapQuantity = undefined/,
-  'PQC scrap quantity must start empty instead of using a hard-coded default.'
-)
-assert.match(
-  pqcTemplate,
-  /activePqcInspectionItem[\s\S]*pqcInspectionQuantity[\s\S]*件/,
-  'PQC piece dialog title must continue to use the current inspection quantity.'
-)
-assert.match(
-  source,
-  /activePicker === 'process' \? '选工序' : '选择员工'/,
-  'PQC process picker title must match the target text 选工序.'
-)
-assert.match(
-  source,
-  /class="frontline-picker__close picker-close"[\s\S]*返回/,
-  'PQC picker close action must match the target text 返回.'
-)
-
-assert.match(
-  pqcTemplate,
-  /data-pqc-piece-modal/,
-  'PQC page must render the target piece inspection dialog.'
-)
-assert.match(
-  pqcTemplate,
-  /data-pqc-piece-list/,
-  'PQC piece dialog must expose the grid list.'
-)
-assert.match(
-  pqcTemplate,
-  /class="frontline-pqc-reset-button"/,
-  'PQC footer must expose the target reset action.'
-)
-assert.match(
-  pqcTemplate,
-  /@click="handleResetPqc"/,
-  'PQC reset action must clear the current local inspection context.'
-)
-
-assert.match(
-  source,
-  /const pqcInspectionItems = computed<PqcInspectionItem\[\]>[\s\S]*deviceState\.selectedProcess\.inspectionItems\.map\(mapPqcInspectionItem\)/,
-  'PQC method tab definitions must come from the selected process formal QA/PQC item snapshot.'
-)
-assert.match(
-  source,
-  /const pqcTaskInspectionItems = computed<PqcInspectionItem\[\]>\(\(\) =>\s*\(activePqcTaskOption\.value\?\.inspectionItems \|\| \[\]\)\.map\(mapPqcInspectionItem\)/,
-  'PQC submission item definitions must still come from the active formal PQC task snapshot.'
-)
-assert.match(
-  source,
-  /key: item\.itemCode[\s\S]*itemName: normalizePqcInspectionItemName\(item\.itemName\)[\s\S]*label: normalizePqcInspectionItemName\(item\.itemName\) \|\| '未配置检验项目名称'[\s\S]*type: isPqcNumericResultType\(item\.resultType\) \? 'number' : 'choice'/,
-  'PQC item key, formal item name, display label, and value type must use the formal QA/PQC snapshot fields.'
-)
-assert.match(
-  source,
-  /inspectionMethod: item\.inspectionMethod \|\| ''[\s\S]*standardText: item\.standardText \|\| ''[\s\S]*acceptanceStandard: item\.acceptanceStandard \|\| item\.standardText \|\| ''[\s\S]*processInspectionMethod: item\.processInspectionMethod \|\| item\.inspectionMethod \|\| ''[\s\S]*resultType: item\.resultType/,
-  'PQC item metadata must preserve legacy method/standard and the QA process method/standard aliases.'
-)
-assert.match(
-  source,
-  /hasPqcTaskSnapshot[\s\S]*getSelectedPqcTaskOption\(process\)/,
-  'PQC mode must fail fast when the formal inspection item snapshot is missing.'
-)
-assert.match(
-  source,
-  /getPqcPieceStateKey[\s\S]*pqcTaskId[\s\S]*inspectionType[\s\S]*roundNo[\s\S]*itemKey/,
-  'PQC piece values must be isolated by inspection context and item.'
-)
-assert.match(
-  source,
-  /\.frontline-pqc-piece-list\s*\{[\s\S]*grid-template-columns:\s*repeat\(5,/,
-  'PQC piece dialog must use the target five-column grid.'
-)
-assert.match(
-  source,
-  /submitFrontlinePqcInspection[\s\S]*buildPqcInspectionSubmitPayload/,
-  'Formal PQC submission must use the dedicated PQC inspection payload contract.'
-)
-assert.doesNotMatch(
-  source,
-  /PQC 详细检验内容尚未纳入正式模板字段/,
-  'PQC mode must not keep the obsolete placeholder fail-fast once the formal payload contract exists.'
-)
-assert.doesNotMatch(
-  source,
-  /defaultValue:\s*'32\.5'|defaultValue:\s*'50'|itemKey of \['length', 'appearance', 'seal', 'pressure'\]/,
-  'PQC mode must not restore old hard-coded inspection items or pseudo defaults.'
-)
-
-for (const oldBinding of [
-  'v-model="pqcDraft.lengthCm"',
-  'v-model="pqcDraft.appearanceQualified"',
-  'v-model="pqcDraft.sealQualified"',
-  'v-model="pqcDraft.pressureMpa"'
-]) {
-  assert.doesNotMatch(
-    pqcTemplate,
-    new RegExp(oldBinding.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
-    `PQC target layout must remove old batch-level binding ${oldBinding}.`
-  )
+assert.match(source, /data-pqc-inspection-item-table/)
+assert.match(source, /:data="pqcRouteInspectionRows"/)
+assert.match(source, /aria-label="工艺路线全部工序检验项目"/)
+assert.match(source, /<el-form-item label="生产数量">[\s\S]*data-pqc-production-order-quantity[\s\S]*selectedProductionOrderQuantityLabel/)
+const tableStart = source.indexOf("<el-table", source.indexOf("data-pqc-inspection-item-table") - 200)
+const tableEnd = source.indexOf("</el-table>", tableStart)
+const inspectionTable = source.slice(tableStart, tableEnd)
+assert.doesNotMatch(inspectionTable, /label="检验日期"|label="操作"/)
+const quantityColumnStart = inspectionTable.indexOf('<el-table-column label="检验数量"')
+const quantityColumnEnd = inspectionTable.indexOf('</el-table-column>', quantityColumnStart)
+const quantityColumn = inspectionTable.slice(quantityColumnStart, quantityColumnEnd)
+assert.match(quantityColumn, /getPqcInspectionRowQuantity\(row\)/)
+assert.doesNotMatch(quantityColumn, /件|个|只|套/, '检验数量只显示数字，不附加单位。')
+for (const label of ['检验项目', '检验方法 \/ 标准', '检验数量', '检验结果', '检验设备', '判定', '检验员 \/ 日期']) {
+  assert.match(source, new RegExp(`label="${label}"`), `检查列表缺少“${label}”列。`)
 }
 
-console.log('PASS: eDHR frontline PQC HTML alignment static contract')
+assert.ok(inspectionTable.includes('label="首检 / 巡检 / 末检"') && inspectionTable.includes("PQC_INSPECTION_RULE_LABELS[row.ruleKey]"))
+assert.match(inspectionTable, /data-pqc-row-signature[\s\S]*signPqcInspectionRow\(row\)/)
+assert.match(source, /row.taskOption.submittedByName[\s\S]*formatDateTimeValue\(row.taskOption.submittedAt\)[\s\S]*data-pqc-row-signature/)
+assert.match(inspectionTable, /data-pqc-row-inspection-quantity[\s\S]*updatePqcRouteRowInspectionQuantity/)
+assert.match(source, /row\.ruleKey === 'FIRST' && row\.item\.firstInspectionQuantity/)
+const resultStart = source.indexOf('<el-table-column label="检验结果"')
+const resultEnd = source.indexOf('<el-table-column label="检验设备"', resultStart)
+assert.ok(resultStart >= 0 && resultEnd > resultStart, '检验项目结果列必须存在。')
+const resultColumn = source.slice(resultStart, resultEnd)
+assert.match(resultColumn, /data-pqc-bulk-pass/)
+assert.match(resultColumn, /data-pqc-bulk-fail/)
+assert.match(resultColumn, /FrontlinePqcNumericEntry/)
+assert.match(resultColumn, /@update:model-value="updatePqcItemPieceValues\(row\.item\.key, \$event, row\.taskOption\)"/)
+assert.doesNotMatch(source, /data-pqc-piece-modal/)
+assert.match(source, /data-pqc-no-equipment>目测<\/span>/)
+assert.match(source, /data-pqc-item-judgement/)
+assert.ok(source.includes("data-pqc-item-result-summary>{{ row.taskOption ? getPqcInspectionRowResultSummary(row) : '' }}"), '未创建检验任务时检验结果应保持空白。')
+assert.match(source, /row.taskOption?.taskStatus === 'SUBMITTED' || row.taskOption?.taskStatus === 'CONFIRMED'[\s\S]*row.taskOption.submittedByName[\s\S]*row.taskOption.submittedAt/)
+assert.doesNotMatch(inspectionTable, /label="复核员 \/ 日期"/)
+
+const exactSamplesStart = source.indexOf('const getPqcExactPieceValuesForTask = (')
+const exactSamplesEnd = source.indexOf('const getPqcExactPieceValuesForSubmit = (', exactSamplesStart)
+const exactSamples = source.slice(exactSamplesStart, exactSamplesEnd)
+assert.match(exactSamples, /values\.length !== quantity/)
+assert.match(exactSamples, /findIndex\(value => !value\)/)
+assert.match(exactSamples, /isPqcNumericValue\(value, item\.standardPrecision\)/)
+assert.match(source, /data-pqc-submit-open-signature/)
+assert.match(source, /data-pqc-signature-dialog/)
+
+console.log('PASS: eDHR frontline PQC inspection form contract')

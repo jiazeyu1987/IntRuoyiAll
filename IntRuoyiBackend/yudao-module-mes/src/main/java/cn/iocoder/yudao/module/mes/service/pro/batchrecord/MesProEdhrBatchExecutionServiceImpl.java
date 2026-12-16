@@ -793,7 +793,7 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
                 throw exception(PRO_EDHR_BATCH_EXECUTION_TASK_CONTEXT_REQUIRED);
             }
         }
-        Long routeId = resolveRouteId(requestedRouteId, workOrder);
+        Long routeId = resolveRouteId(requestedRouteId, workOrder, provisionCommand, batchCode);
         MesProRouteDO route = routeMapper.selectByIdForUpdate(routeId);
         if (route == null) {
             throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_NOT_EXISTS);
@@ -1698,7 +1698,8 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         return null;
     }
 
-    private Long resolveRouteId(Long expectedRouteId, MesProWorkOrderDO workOrder) {
+    private Long resolveRouteId(Long expectedRouteId, MesProWorkOrderDO workOrder,
+                                MesBatchExecutionProvisionCommand provisionCommand, String batchCode) {
         List<MesProRouteDO> productRoutes = resolveEnabledProductRoutes(workOrder);
         Map<Long, MesProRouteDO> enabledRouteMap = productRoutes.stream()
                 .collect(Collectors.toMap(MesProRouteDO::getId, item -> item, (left, right) -> left,
@@ -1706,8 +1707,23 @@ public class MesProEdhrBatchExecutionServiceImpl implements MesProEdhrBatchExecu
         if (expectedRouteId != null) {
             MesProRouteDO expectedRoute = enabledRouteMap.get(expectedRouteId);
             if (expectedRoute == null) {
+                expectedRoute = routeMapper.selectById(expectedRouteId);
+                String requestedRouteCode = expectedRoute == null ? null : expectedRoute.getCode();
+                boolean sameProductRouteCode = expectedRoute != null
+                        && CommonStatusEnum.isEnable(expectedRoute.getStatus())
+                        && StrUtil.isNotBlank(requestedRouteCode)
+                        && productRoutes.stream().anyMatch(route -> Objects.equals(route.getCode(), requestedRouteCode));
+                if (sameProductRouteCode) {
+                    return expectedRoute.getId();
+                }
+                org.slf4j.LoggerFactory.getLogger(MesProEdhrBatchExecutionServiceImpl.class).warn(
+                        "EDHR_BATCH_ROUTE_MISMATCH traceId={} stage=resolveRouteId entryType={} workOrderId={} workOrderCode={} productId={} activeOrderId={} batchCode={} requestedRouteId={} workOrderEnabledRouteIds={}",
+                        cn.iocoder.yudao.framework.common.util.monitor.TracerUtils.getTraceId(),
+                        provisionCommand.getEntryType(), workOrder.getId(), workOrder.getCode(),
+                        workOrder.getProductId(), provisionCommand.getActiveOrderId(), batchCode,
+                        expectedRouteId, enabledRouteMap.keySet());
                 throw exception(PRO_EDHR_BATCH_EXECUTION_ROUTE_MISMATCH,
-                        formatRouteMismatch(productRoutes, routeMapper.selectById(expectedRouteId)));
+                        formatRouteMismatch(productRoutes, expectedRoute));
             }
             return expectedRoute.getId();
         }

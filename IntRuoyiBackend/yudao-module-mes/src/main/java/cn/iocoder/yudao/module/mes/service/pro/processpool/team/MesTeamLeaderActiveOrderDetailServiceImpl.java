@@ -268,7 +268,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 .setProductCode(first.getProductCode())
                 .setProductName(first.getProductName())
                 .setProductSpecification(first.getProductSpecification())
-                .setWorkOrderCreateTime(first.getWorkOrderCreateTime())
+                .setErpCreateTime(first.getErpCreateTime())
                 .setRouteName(first.getRouteName())
                 .setInputMaterialUsages(resolveInputMaterialUsages(inputSourceSnapshot))
                 .setProcesses(accumulators.values().stream().map(ProcessAccumulator::toDetail).toList())
@@ -627,6 +627,8 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
             }
             signatureId = transaction.getApprovalSignatureId();
         }
+        ElectronicSignatureEvidenceDTO signature = signatureId == null ? null : signatureQueryService.getById(signatureId);
+        LocalDateTime signedAt = signature == null ? null : signature.signedAt();
         return new MesTeamLeaderActiveOrderDetail.OperationFact()
                 .setId(event.getId())
                 .setOperationType(requireTextValue(event.getOperationType(), activeOrderId))
@@ -637,6 +639,7 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
                 .setActorUserId(event.getActorUserId())
                 .setActorName(requireTextValue(event.getActorUsername(), activeOrderId))
                 .setSignatureId(signatureId)
+                .setSignedAt(signedAt)
                 .setNonconformanceReason(metadata.getString("nonconformanceReason"))
                 .setReviewMaterialUrl(metadata.getString("reviewMaterialUrl"))
                 .setReviewMaterialFileId(reviewMaterialFileIdOf(metadata))

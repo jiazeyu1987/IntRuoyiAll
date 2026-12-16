@@ -858,7 +858,7 @@ async function main() {
       `left grid must be a compact single identity column, width=${metrics.gridWidth}`
     )
     assert.ok(metrics.taskAreaWidth >= 840, `timeline area must stay dominant, width=${metrics.taskAreaWidth}`)
-    assert.match(metrics.gridScaleText, /生产工单编码\s*\/\s*工序/, 'left grid header must be work order/process only')
+    assert.match(metrics.gridScaleText, /生产订单编码\s*\/\s*工序/, 'left grid header must be work order/process only')
     assert.doesNotMatch(metrics.gridScaleText, /工作站|开始时间|结束时间/, 'left grid must not expose removed columns')
     assert.ok(
       taskIdentityLabels.every((text) => text.includes('/')),

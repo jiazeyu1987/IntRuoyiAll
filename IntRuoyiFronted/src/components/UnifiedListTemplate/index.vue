@@ -718,6 +718,28 @@ defineExpose({
   display: flex;
   flex-direction: column;
   min-width: 0;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.unified-list-template :deep(*) {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.unified-list-template::-webkit-scrollbar,
+.unified-list-template :deep(*::-webkit-scrollbar) {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.unified-list-template :deep(.el-scrollbar__bar) {
+  display: none;
+}
+
+.unified-list-template :deep(.table-touch-column-resize::after) {
+  display: none;
 }
 
 .unified-list-template > .unified-list-template__query-form.unified-list-template__custom-query {

@@ -40,7 +40,8 @@ function dock(development, response, clipboard = { writeText: async () => {} }) 
   const code = ts.transpileModule(script, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   let mounted
   const requests = []
-  const state = Function('ref', 'computed', 'onMounted', 'readReleaseInfo', 'fetch', 'useMessage', 'navigator', `${code}; return {statusText, loadError, copyVersion};`)(
+  const state = Function('defineProps', 'ref', 'computed', 'onMounted', 'readReleaseInfo', 'fetch', 'useMessage', 'navigator', `${code}; return {statusText, loadError, copyVersion};`)(
+    () => ({ collapsed: false }),
     vue.ref, vue.computed, fn => { mounted = fn }, readReleaseInfo, async url => { requests.push(url); if (response instanceof Error) throw response; return response }, () => ({ success: text => notifications.push(text), error: text => notifications.push(text) }), { clipboard })
   return { state, requests, notifications, mount: () => mounted() }
 }
@@ -55,7 +56,7 @@ test('published mode reads metadata under the application base path and displays
   const { state, requests, mount } = dock(false, jsonResponse({ releaseTag: '2026-11-14-14-12-24' }))
   await mount()
   assert.deepEqual(requests, ['/app/release-info.json'])
-  assert.equal(state.statusText.value, '2026-11-14')
+  assert.equal(state.statusText.value, '版本 2026-11-14')
   assert.equal(state.loadError.value, '')
 })
 test('published mode exposes an HTML metadata response as failure, without inventing a release', async () => {

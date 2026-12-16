@@ -18,11 +18,11 @@ function load(names, deps) {
 }
 test('completed tasks remain browsable alongside pending tasks; cancelled and malformed tasks do not', () => {
   const { getBrowsablePqcTaskOptions } = load(['getBrowsablePqcTaskOptions'], {
-    selectedPqcGroupNo: ref(1),
+    selectedPqcBusinessDate: ref('2026-12-14'),
     resolveFrontlinePqcTaskInvalidFields: option => option.valid ? [] : ['task identity']
   })
-  const tasks = ['PENDING', 'SUBMITTED', 'CONFIRMED', 'CANCELLED'].map((taskStatus, i) => ({ pqcTaskId: i, inspectionGroupNo: 1, taskStatus, valid: true }))
-  tasks.push({ pqcTaskId: 10, inspectionGroupNo: 2, taskStatus: 'SUBMITTED', valid: true })
+  const tasks = ['PENDING', 'SUBMITTED', 'CONFIRMED', 'CANCELLED'].map((taskStatus, i) => ({ pqcTaskId: i, businessDate: '2026-12-14', taskStatus, valid: true }))
+  tasks.push({ pqcTaskId: 10, businessDate: '2026-12-13', taskStatus: 'SUBMITTED', valid: true })
   tasks.push({ taskStatus: 'SUBMITTED', valid: false })
   assert.deepEqual(getBrowsablePqcTaskOptions({ pqcTaskOptions: tasks }).map(t => t.taskStatus), ['PENDING', 'SUBMITTED', 'CONFIRMED'])
 })

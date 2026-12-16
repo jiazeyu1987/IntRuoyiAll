@@ -10,7 +10,7 @@ const cases = [
     heightMarker: ':height="scheduleOrderTableHeight"'
   },
   {
-    name: '生产工单',
+    name: '生产订单',
     path: 'src/views/mes/pro/workorder/index.vue',
     tableMarker: ':data="list"',
     heightMarker: ':height="workOrderTableHeight"'

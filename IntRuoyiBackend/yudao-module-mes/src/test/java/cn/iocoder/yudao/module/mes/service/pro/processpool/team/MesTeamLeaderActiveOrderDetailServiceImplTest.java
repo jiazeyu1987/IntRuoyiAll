@@ -1935,7 +1935,7 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
     @Test
     void shouldKeepPatrolAmAndPmAsSeparatePqcSubmissionBlocks() {
         String frozenSampling = cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(java.util.Map.of(
-                "APPEARANCE", cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(BigDecimal.ONE, "I")));
+                "APPEARANCE", cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(BigDecimal.ONE, "I", new BigDecimal("0.4"))));
         when(activeOrderMapper.selectById(8101L)).thenReturn(MesProcessPoolActiveOrderDO.builder()
                 .id(8101L)
                 .leaderUserId(3001L)

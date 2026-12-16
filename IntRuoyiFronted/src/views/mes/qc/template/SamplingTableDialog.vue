@@ -31,7 +31,7 @@
       <el-descriptions-item label="匹配批量">{{ rangeLabel(result) }}</el-descriptions-item>
       <el-descriptions-item label="样本量字码">{{ result.sampleCode }}</el-descriptions-item>
       <el-descriptions-item label="正常一次名义样本量"
-        >{{ result.nominalSampleSize }} 件</el-descriptions-item
+        >{{ result.nominalSampleSize }} 件（未按项目 AQL 调整）</el-descriptions-item
       >
     </el-descriptions>
     <el-alert v-if="error" :title="error" type="error" :closable="false" class="mb-16px" />

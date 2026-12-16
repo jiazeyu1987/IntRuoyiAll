@@ -113,11 +113,9 @@ const selectionHeader = panel.match(
   /<header[\s\S]*?data-frontline-production-selection-grid[\s\S]*?<\/header>/
 )?.[0]
 assert.ok(selectionHeader, 'production process and employee selection header must exist.')
-assert.strictEqual(
-  (selectionHeader.match(/:disabled="isProductionSelectionSwitchLocked"/g) || []).length,
-  2,
-  'order and employee switching must remain locked through submit, success, or inline failure acknowledgement, then reopen.'
-)
+assert.match(selectionHeader, /data-frontline-production-active-order-card\s+:disabled="isProductionSelectionSwitchLocked"/)
+assert.match(selectionHeader, /data-frontline-production-employee-card\s+:disabled="isProductionEmployeeSwitchLocked"/)
+assert.match(panel, /const isProductionSelectionSwitchLocked = computed\(\(\) =>\s*isProductionEmployeeSwitchLocked\.value \|\| showingProductionReturn\.value/)
 assert.match(
   panel,
   /const isProductionSubmitErrorAcknowledgementPending\s*=\s*computed\(\(\)\s*=>\s*!isPqcMode\.value\s*&&\s*Boolean\(frontlineErrorMessage\.value\)\s*\)/,
@@ -125,7 +123,7 @@ assert.match(
 )
 assert.match(
   panel,
-  /const isProductionSelectionSwitchLocked\s*=\s*computed\(\(\)\s*=>[\s\S]*payloadLoading\.value[\s\S]*submitConfirmationOpen\.value[\s\S]*productionSubmitSuccessOpen\.value[\s\S]*isProductionSubmitErrorAcknowledgementPending\.value[\s\S]*\)/,
+  /const isProductionEmployeeSwitchLocked\s*=\s*computed\(\(\)\s*=>[\s\S]*payloadLoading\.value[\s\S]*submitConfirmationOpen\.value[\s\S]*productionSubmitSuccessOpen\.value[\s\S]*isProductionSubmitErrorAcknowledgementPending\.value[\s\S]*\)/,
   'production order and employee cards must stay locked while the inline failure remains unacknowledged.'
 )
 assert.match(

@@ -47,7 +47,7 @@ for (const removedKey of [
 }
 
 for (const [key, label, marker] of [
-  ['workOrder', '生产工单', 'data-pqc-leader-work-order'],
+  ['workOrder', '生产订单', 'data-pqc-leader-work-order'],
   ['inspectionItems', '检验项', 'data-pqc-leader-inspection-items'],
   ['equipmentNumber', '设备编号', 'data-pqc-leader-equipment-number'],
   ['acceptanceStandard', '接收标准', 'data-pqc-leader-acceptance-standard'],

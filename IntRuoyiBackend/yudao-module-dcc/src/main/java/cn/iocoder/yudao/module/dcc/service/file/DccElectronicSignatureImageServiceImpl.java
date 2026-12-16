@@ -111,7 +111,7 @@ public class DccElectronicSignatureImageServiceImpl implements DccElectronicSign
     @Override
     @Transactional(rollbackFor = Exception.class)
     public DccElectronicSignatureImageRespVO uploadMySignatureImage(Long userId, MultipartFile file,
-                                                                    Long operatorId, String reason) {
+                                                                    Long operatorId) {
         validateUploadFile(file);
         var revision = lockImageIdentity(userId, operatorId);
         List<DccElectronicSignatureImageDO> history = signatureImageMapper.selectIdentityHistoryForUpdate(userId);
@@ -153,11 +153,7 @@ public class DccElectronicSignatureImageServiceImpl implements DccElectronicSign
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public DccElectronicSignatureImageRespVO enableMySignatureImage(Long userId, Long imageId, Long operatorId,
-                                                                    String reason) {
-        if (StrUtil.isBlank(reason)) {
-            throw exception(CONTROLLED_FILE_SIGNATURE_IMAGE_INVALID);
-        }
+    public DccElectronicSignatureImageRespVO enableMySignatureImage(Long userId, Long imageId, Long operatorId) {
         var revision = lockImageIdentity(userId, operatorId);
         List<DccElectronicSignatureImageDO> history = signatureImageMapper.selectIdentityHistoryForUpdate(userId);
         DccElectronicSignatureImageDO image = signatureImageMapper.selectOwnedForUpdate(userId, imageId);
@@ -188,10 +184,7 @@ public class DccElectronicSignatureImageServiceImpl implements DccElectronicSign
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public DccElectronicSignatureImageRespVO disableMySignatureImage(Long userId, Long operatorId, String reason) {
-        if (StrUtil.isBlank(reason)) {
-            throw exception(CONTROLLED_FILE_SIGNATURE_IMAGE_INVALID);
-        }
+    public DccElectronicSignatureImageRespVO disableMySignatureImage(Long userId, Long operatorId) {
         var revision = lockImageIdentity(userId, operatorId);
         DccElectronicSignatureImageDO image = requireActive(signatureImageMapper.selectIdentityHistoryForUpdate(userId));
         DccElectronicSignatureImageDO update = DccElectronicSignatureImageDO.builder()
@@ -199,7 +192,6 @@ public class DccElectronicSignatureImageServiceImpl implements DccElectronicSign
                 .imageStatus(STATUS_DISABLED)
                 .active(Boolean.FALSE)
                 .disabledAt(LocalDateTime.now())
-                .disableReason(StrUtil.trim(reason))
                 .build();
         if (signatureImageMapper.updateById(update) != 1) {
             throw exception(CONTROLLED_FILE_SIGNATURE_IMAGE_PERSIST_FAILED);

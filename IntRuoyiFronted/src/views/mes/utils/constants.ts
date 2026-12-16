@@ -68,7 +68,7 @@ export const MesCalShiftMethodEnum = {
   DAY: 4 // 按天
 }
 
-/** MES 生产工单状态枚举 */
+/** MES 生产订单状态枚举 */
 export const MesProWorkOrderStatusEnum = {
   PREPARE: 0, // 草稿
   CONFIRMED: 1, // 已确认
@@ -484,7 +484,7 @@ export const MesAutoCodeRuleCode = {
   PRO_PROCESS_CODE: 'PRO_PROCESS_CODE', // 工序编码
   PRO_ROUTE_CODE: 'PRO_ROUTE_CODE', // 工艺路线编码
   PRO_FEEDBACK_CODE: 'PRO_FEEDBACK_CODE', // 生产报工单编码
-  PRO_WORK_ORDER_CODE: 'PRO_WORK_ORDER_CODE', // 生产工单编码
+  PRO_WORK_ORDER_CODE: 'PRO_WORK_ORDER_CODE', // 生产订单编码
   QC_DEFECT_CODE: 'QC_DEFECT_CODE', // 缺陷类型编码
   QC_TEMPLATE_CODE: 'QC_TEMPLATE_CODE', // 质检方案编码
   QC_INDICATOR_CODE: 'QC_INDICATOR_CODE', // 检测项编码

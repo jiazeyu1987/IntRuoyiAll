@@ -1,6 +1,6 @@
 package cn.iocoder.yudao.module.mes;
 
-import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderReportAllocationConfirmReqVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderProductionReportApproveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderSubmissionReviewReqVO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolSubmissionReviewDO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderReportConfirmationReqBO;
@@ -15,7 +15,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MesP0TeamLeaderReviewSignatureSchemaTest {
@@ -33,7 +32,7 @@ class MesP0TeamLeaderReviewSignatureSchemaTest {
         assertField(MesTeamLeaderSubmissionReviewReqBO.class, "reviewSignatureUserId", Long.class);
         assertField(MesTeamLeaderSubmissionReviewReqBO.class, "reviewSignatureSnapshotJson", String.class);
 
-        assertField(MesTeamLeaderReportAllocationConfirmReqVO.class, "signaturePassword", String.class);
+        assertField(MesTeamLeaderProductionReportApproveReqVO.class, "signaturePassword", String.class);
 
         assertField(MesTeamLeaderReportConfirmationReqBO.class, "signaturePassword", String.class);
         assertField(MesTeamLeaderReportConfirmationReqBO.class, "reviewSignatureId", Long.class);
@@ -44,7 +43,7 @@ class MesP0TeamLeaderReviewSignatureSchemaTest {
     @Test
     void reviewRequestsMustUsePasswordInsteadOfClientVisibleSignatureFields() throws Exception {
         assertTrue(hasAnnotation(MesTeamLeaderSubmissionReviewReqVO.class, "signaturePassword", NotBlank.class));
-        assertFalse(hasAnnotation(MesTeamLeaderReportAllocationConfirmReqVO.class, "signaturePassword", NotBlank.class));
+        assertTrue(hasAnnotation(MesTeamLeaderProductionReportApproveReqVO.class, "signaturePassword", NotBlank.class));
     }
 
     @Test

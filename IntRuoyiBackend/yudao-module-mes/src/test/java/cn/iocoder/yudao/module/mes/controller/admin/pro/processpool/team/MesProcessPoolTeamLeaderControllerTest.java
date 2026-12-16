@@ -32,11 +32,7 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesT
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderBatchRecordTraceRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderOrderProcessTraceRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderProcessConfigListReqVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderReportAllocationConfirmReqVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderReportAllocationLineReqVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderReportAllocationPreviewReqVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderReportAllocationPreviewRespVO;
-import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderReportAllocationSnapshotRespVO;
+import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderProductionReportApproveReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderSubmissionPageReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesTeamLeaderSubmissionReviewReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.processpool.team.vo.MesProductionExecutionTraceRespVO;
@@ -67,15 +63,11 @@ import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderAct
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderRemoveReqBO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderRow;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderService;
-import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderReportAllocationLineReqBO;
-import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderReportAllocationPreview;
-import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderReportAllocationPreviewReqBO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderReportConfirmationReqBO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderReportConfirmationService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationCommandService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationSaveCommand;
-import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationSaveLine;
-import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationSnapshot;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesSubmissionReviewExpectedContext;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderRuntimeConfigService;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderSubmissionReviewReqBO;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderSubmissionReviewService;
@@ -491,52 +483,34 @@ class MesProcessPoolTeamLeaderControllerTest {
     }
 
     @Test
-    void reportAllocationRequestsInjectCurrentLeaderUserAndNeverAcceptClientLeaderUser() {
-        when(reportAllocationService.previewFifo(1001L, 3001L, "PRODUCTION"))
-                .thenReturn(MesReportAllocationSnapshot.builder().eventId(1001L).version(0)
-                        .poolQuantity(new BigDecimal("100")).totalAllocatedQuantity(new BigDecimal("80"))
-                        .unallocatedQuantity(new BigDecimal("20")).lines(List.of()).build());
-        when(reportAllocationService.save(org.mockito.ArgumentMatchers.any()))
-                .thenReturn(MesReportAllocationSnapshot.builder().eventId(1001L).version(1)
-                        .poolQuantity(new BigDecimal("100")).totalAllocatedQuantity(new BigDecimal("80"))
-                        .unallocatedQuantity(new BigDecimal("20")).lines(List.of()).build());
-
-        MesTeamLeaderReportAllocationPreviewRespVO previewResponse;
-        CommonResult<MesTeamLeaderReportAllocationSnapshotRespVO> confirmResponse;
+    void productionReportApprovalKeepsSubmittedOrderAndNeverAcceptsAllocationEdits() {
+        CommonResult<Boolean> approveResponse;
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(3001L);
-            previewResponse = controller.previewReportFifoAllocation(
-                    new MesTeamLeaderReportAllocationPreviewReqVO()
-                            .setEventId(1001L)
-                            .setLeaderType("PRODUCTION")).getData();
-            confirmResponse = controller.confirmReportAllocation(
-                    new MesTeamLeaderReportAllocationConfirmReqVO()
+            approveResponse = controller.approveProductionReport(
+                    new MesTeamLeaderProductionReportApproveReqVO()
                             .setEventId(1001L)
                             .setLeaderType("PRODUCTION")
-                            .setAllocationMode("MANUAL")
+                            .setExpectedVersion(1)
+                            .setExpectedReview(new MesSubmissionReviewExpectedContext().setEventId(1001L)
+                                    .setPayloadHash("payload-hash").setRevisionId(11L).setReviewId(12L)
+                                    .setReviewRound(1).setReviewStatus("PENDING").setAllocationVersion(1))
                             .setReviewRemark("现场调整")
-                            .setSignaturePassword("confirm-pass")
-                            .setAllocations(List.of(new MesTeamLeaderReportAllocationLineReqVO()
-                                    .setActiveOrderId(8101L)
-                                    .setAllocatedQuantity(new BigDecimal("80")))));
+                            .setSignaturePassword("confirm-pass"));
         }
 
-        assertEquals(new BigDecimal("80"), previewResponse.getTotalAllocatedQuantity());
-        assertEquals(1, confirmResponse.getData().getVersion());
+        assertEquals(Boolean.TRUE, approveResponse.getData());
 
-        verify(reportAllocationService).previewFifo(1001L, 3001L, "PRODUCTION");
-
-        ArgumentCaptor<MesReportAllocationSaveCommand> confirmCaptor =
+        ArgumentCaptor<MesReportAllocationSaveCommand> approveCaptor =
                 ArgumentCaptor.forClass(MesReportAllocationSaveCommand.class);
-        verify(reportAllocationService).save(confirmCaptor.capture());
-        assertEquals(3001L, confirmCaptor.getValue().getLeaderUserId());
-        assertEquals("PRODUCTION", confirmCaptor.getValue().getLeaderType());
-        assertEquals("MANUAL", confirmCaptor.getValue().getAllocationMode());
-        assertEquals("confirm-pass", confirmCaptor.getValue().getSignaturePassword());
-        assertEquals(1, confirmCaptor.getValue().getAllocations().size());
-        MesReportAllocationSaveLine line = confirmCaptor.getValue().getAllocations().get(0);
-        assertEquals(8101L, line.getActiveOrderId());
-        assertEquals(new BigDecimal("80"), line.getAllocatedQuantity());
+        verify(reportAllocationService).save(approveCaptor.capture());
+        assertEquals(3001L, approveCaptor.getValue().getLeaderUserId());
+        assertEquals("PRODUCTION", approveCaptor.getValue().getLeaderType());
+        assertEquals("FRONTLINE_SELECTED", approveCaptor.getValue().getAllocationMode());
+        assertEquals("confirm-pass", approveCaptor.getValue().getSignaturePassword());
+        assertEquals(Boolean.TRUE, approveCaptor.getValue().getDirectOrderApproval());
+        assertEquals(1001L, approveCaptor.getValue().getExpectedReview().getEventId());
+        assertNull(approveCaptor.getValue().getAllocations());
     }
 
     @Test
@@ -847,17 +821,16 @@ class MesProcessPoolTeamLeaderControllerTest {
     }
 
     @Test
-    void allocationConfirmationRequiresLoadedVersionButAcceptsInitialVersionZero() {
-        var request = new MesTeamLeaderReportAllocationConfirmReqVO();
+    void productionReportApprovalRequiresDisplayedVersionAndReviewContext() {
+        var request = new MesTeamLeaderProductionReportApproveReqVO();
         try (var factory = Validation.buildDefaultValidatorFactory()) {
             var validator = factory.getValidator();
             var violations = validator.validateProperty(request, "expectedVersion");
             assertEquals(1, violations.size());
-            assertEquals("分配信息尚未加载完成，请重新打开分配窗口", violations.iterator().next().getMessage());
-            request.setExpectedVersion(0);
-            assertEquals(0, validator.validateProperty(request, "expectedVersion").size());
+            assertEquals("报工状态已变化，请刷新列表后重新批准", violations.iterator().next().getMessage());
             request.setExpectedVersion(1);
             assertEquals(0, validator.validateProperty(request, "expectedVersion").size());
+            assertEquals(1, validator.validateProperty(request, "expectedReview").size());
         }
     }
 
@@ -894,13 +867,9 @@ class MesProcessPoolTeamLeaderControllerTest {
                 new String[]{"/active-order/list"}, "mes:pro-process-pool-team-leader:query");
         assertEndpoint("getVoidedActiveOrderPage", new Class[]{MesTeamLeaderVoidedActiveOrderPageReqVO.class}, GetMapping.class,
                 new String[]{"/active-order/voided-page"}, "mes:pro-process-pool-team-leader:query");
-        assertEndpoint("previewReportFifoAllocation",
-                new Class[]{MesTeamLeaderReportAllocationPreviewReqVO.class}, PostMapping.class,
-                new String[]{"/submission/allocation/preview-fifo"},
-                "mes:pro-process-pool-team-leader:review");
-        assertEndpoint("confirmReportAllocation",
-                new Class[]{MesTeamLeaderReportAllocationConfirmReqVO.class}, PostMapping.class,
-                new String[]{"/submission/allocation/confirm"},
+        assertEndpoint("approveProductionReport",
+                new Class[]{MesTeamLeaderProductionReportApproveReqVO.class}, PostMapping.class,
+                new String[]{"/submission/approve"},
                 "mes:pro-process-pool-team-leader:review");
         assertEndpoint("getReportAllocationAudit", new Class[]{Long.class, String.class}, GetMapping.class,
                 new String[]{"/submission/allocation/audit"},
@@ -979,9 +948,6 @@ class MesProcessPoolTeamLeaderControllerTest {
         assertNoClientLeaderUserField(MesTeamLeaderActiveOrderAddReqVO.class);
         assertNoClientLeaderUserField(MesTeamLeaderActiveOrderRemoveReqVO.class);
         assertNoClientLeaderUserField(MesTeamLeaderActiveOrderRebuildReqVO.class);
-        assertNoClientLeaderUserField(MesTeamLeaderReportAllocationPreviewReqVO.class);
-        assertNoClientLeaderUserField(MesTeamLeaderReportAllocationConfirmReqVO.class);
-        assertNoClientLeaderUserField(MesTeamLeaderReportAllocationLineReqVO.class);
         assertNoClientLeaderUserField(MesTeamEmployeeProfileSaveReqVO.class);
         assertNoClientLeaderUserField(MesTeamTemporaryEmployeeCreateReqVO.class);
         assertNoClientLeaderUserField(MesTeamFormalEmployeeLinkReqVO.class);

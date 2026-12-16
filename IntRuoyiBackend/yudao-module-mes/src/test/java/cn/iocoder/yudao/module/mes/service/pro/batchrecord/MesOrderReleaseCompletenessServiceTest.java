@@ -34,9 +34,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -78,6 +80,8 @@ class MesOrderReleaseCompletenessServiceTest {
     private cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationProcessMapper qaProcessMapper;
     @Mock
     private cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationItemMapper qaItemMapper;
+    @Mock
+    private cn.iocoder.yudao.module.mes.service.pro.frontline.MesPqcSamplingRecalculation pqcSamplingRecalculation;
 
     @BeforeEach
     void setUp() {
@@ -134,6 +138,26 @@ class MesOrderReleaseCompletenessServiceTest {
     }
 
     @Test
+    void invalidFrozenAqlUsesTheAqlFromItsBoundInspectionRegulation() {
+        var order = activeOrder(batch()).setErpFixedQuantitySnapshot(BigDecimal.ONE);
+        var tasks = completeInspectionGroup(1);
+        var patrol = tasks.stream().filter(task -> "PATROL".equals(task.getInspectionType())).findFirst().orElseThrow();
+        var invalidAqlEvidence = new cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence(
+                "GB/T 2828.1-2012", 1L, "I", new BigDecimal("9.9"), null, null, null, null, "NONE", 1, true);
+        patrol.setInspectionSamplingPlanJson(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(
+                java.util.Map.of("QA-ITEM-A", invalidAqlEvidence)));
+        var fallback = cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(
+                BigDecimal.ONE, "I", new BigDecimal("0.4"));
+        when(pqcSamplingRecalculation.requiresCurrentStandardFallback(any()))
+                .thenAnswer(invocation -> invocation.getArgument(0) == patrol);
+        when(pqcSamplingRecalculation.calculate(patrol, 1L)).thenReturn(java.util.Map.of("QA-ITEM-A", fallback));
+
+        var missing = service.missingExpectedPqcTaskIdentities(order, tasks);
+
+        assertTrue(missing.isEmpty(), missing.toString());
+    }
+
+    @Test
     void anotherGroupCannotSupplyMissingInspectionStage() {
         var tasks = completeInspectionGroup(1);
         var secondGroup = completeInspectionGroup(2);
@@ -166,8 +190,44 @@ class MesOrderReleaseCompletenessServiceTest {
     }
 
     @Test
-    void emptyInspectionTasksStillReportRequiredStages() {
-        assertEquals(3, service.missingExpectedPqcTaskIdentities(activeOrder(batch()), List.of()).size());
+    void emptyInspectionTasksRequireDailySelectionAndApplicableFinalInspection() {
+        var missing = service.missingExpectedPqcTaskIdentities(activeOrder(batch()), List.of());
+        assertTrue(missing.stream().anyMatch(reason -> reason.contains("按日期选择实际生产工序")), missing.toString());
+        assertTrue(missing.stream().anyMatch(reason -> reason.contains("末检")), missing.toString());
+        assertFalse(missing.stream().anyMatch(reason -> reason.contains("FIRST") || reason.contains("PATROL")), missing.toString());
+    }
+
+    @Test
+    void dailyCoverageAllowsDifferentSelectedProcessesAndRoundCountsByDate() {
+        var order = activeOrder(batch());
+        var processOne = cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationProcessDO.builder()
+                .id(7001L).regulationVersionId(9902L).build();
+        var processTwo = cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationProcessDO.builder()
+                .id(7002L).regulationVersionId(9902L).build();
+        when(qaProcessMapper.selectListByVersionIds(List.of(9902L))).thenReturn(List.of(processOne, processTwo));
+        when(qaItemMapper.selectListByVersionId(9902L)).thenReturn(List.of(7001L, 7002L).stream().flatMap(processId ->
+                List.of("FIRST", "PATROL", "FINAL").stream().map(type ->
+                        cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationItemDO.builder()
+                                .regulationVersionId(9902L).qaProcessId(processId).itemCode("QA-ITEM-A")
+                                .inspectionType(type).build())).toList());
+        LocalDate firstDate = LocalDate.of(2026, 12, 10);
+        LocalDate secondDate = LocalDate.of(2026, 12, 11);
+        var tasks = new ArrayList<>(List.of(
+                confirmedPqcTask(101L, "FIRST", "FIRST", 9902L, 7001L, "QA-ITEM-A", "FIRST").setBusinessDate(firstDate),
+                confirmedPqcTask(102L, "PATROL", "PATROL", 9902L, 7001L, "QA-ITEM-A", "PATROL").setBusinessDate(firstDate),
+                confirmedPqcTask(103L, "FIRST", "FIRST", 9902L, 7001L, "QA-ITEM-A", "FIRST").setBusinessDate(secondDate),
+                confirmedPqcTask(104L, "FIRST", "FIRST", 9902L, 7002L, "QA-ITEM-A", "FIRST").setBusinessDate(secondDate),
+                confirmedPqcTask(105L, "PATROL", "PATROL", 9902L, 7001L, "QA-ITEM-A", "PATROL").setBusinessDate(secondDate),
+                confirmedPqcTask(106L, "PATROL", "PATROL", 9902L, 7002L, "QA-ITEM-A", "PATROL").setBusinessDate(secondDate),
+                confirmedPqcTask(107L, "PATROL", "PATROL", 9902L, 7001L, "QA-ITEM-A", "PATROL").setBusinessDate(secondDate).setRoundNo(2),
+                confirmedPqcTask(108L, "PATROL", "PATROL", 9902L, 7002L, "QA-ITEM-A", "PATROL").setBusinessDate(secondDate).setRoundNo(2),
+                confirmedPqcTask(109L, "FINAL", "FINAL", 9902L, 7001L, "QA-ITEM-A", "FINAL"),
+                confirmedPqcTask(110L, "FINAL", "FINAL", 9902L, 7002L, "QA-ITEM-A", "FINAL")));
+
+        assertTrue(service.missingExpectedPqcTaskIdentities(order, tasks).isEmpty());
+        tasks.removeIf(task -> Objects.equals(108L, task.getId()));
+        var missing = service.missingExpectedPqcTaskIdentities(order, tasks);
+        assertTrue(missing.stream().anyMatch(reason -> reason.contains("roundNo=2") && reason.contains("7002")), missing.toString());
     }
 
     private static ArrayList<MesPqcInspectionTaskDO> completeInspectionGroup(int group) {
@@ -229,11 +289,11 @@ class MesOrderReleaseCompletenessServiceTest {
 
         assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, result.checkResult());
         assertTrue(result.failureReason().contains("缺少预期 PQC 检验任务身份"));
-        assertTrue(result.failureReason().contains("PATROL"));
+        assertTrue(result.failureReason().contains("巡检"));
     }
 
     @Test
-    void evaluateInspectionResultPassesWithConfirmedFirstInspectionsOnTwoDates() {
+    void evaluateInspectionResultPassesWhenEachSelectedDateHasFirstAndPatrol() {
         MesProEdhrBatchExecutionDO batch = batch();
         MesProcessPoolActiveOrderDO activeOrder = activeOrder(batch);
         when(activeOrderMapper.selectActiveByWorkOrderRouteVersion(batch.getWorkOrderId(), batch.getRouteId(),
@@ -243,6 +303,7 @@ class MesOrderReleaseCompletenessServiceTest {
                 confirmedPqcTask(5L, "FIRST", "FIRST").setBusinessDate(LocalDate.of(2026, 9, 14)),
                 confirmedPqcTask(2L, "PATROL", "AM"),
                 confirmedPqcTask(3L, "PATROL", "PM"),
+                confirmedPqcTask(6L, "PATROL", "PATROL").setBusinessDate(LocalDate.of(2026, 9, 14)),
                 confirmedPqcTask(4L, "FINAL", "FINAL"));
         mockFormalSuccessEvidence(tasks);
         when(pqcInspectionTaskMapper.selectEffectiveListByActiveOrderId(activeOrder.getId())).thenReturn(tasks);
@@ -460,7 +521,7 @@ class MesOrderReleaseCompletenessServiceTest {
 
         assertEquals(MesProEdhrReleaseServiceImpl.CHECK_RESULT_BLOCKER, result.checkResult());
         assertTrue(result.failureReason().contains("重复任务"));
-        assertTrue(result.failureReason().contains("inspectionType=FIRST"));
+        assertTrue(result.failureReason().contains("inspectionRuleKey=FIRST"));
     }
 
     @Test
@@ -731,7 +792,7 @@ class MesOrderReleaseCompletenessServiceTest {
                 .build();
         task.setInspectionItemPlanJson(cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.encode(java.util.Map.of(qaItemCode, 1)));
         if ("PATROL".equals(inspectionType)) task.setInspectionSamplingPlanJson(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(java.util.Map.of(qaItemCode,
-            cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(BigDecimal.ONE, "I"))));
+            cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(BigDecimal.ONE, "I", new BigDecimal("0.4")))));
         return task;
     }
 

@@ -15,10 +15,10 @@ assert(mainTableStart >= 0 && mainListEnd > mainTableStart, '排产工单主列�
 
 assert(
   source.includes("{ key: 'code', label: '排产工单号'") &&
-    source.includes("{ key: 'erpWorkOrderCode', label: '来源生产工单号'") &&
+    source.includes("{ key: 'erpWorkOrderCode', label: '来源生产订单号'") &&
     source.includes('TableQuickFilter') &&
     !source.slice(0, mainTableStart).includes('placeholder="请输入工单编码"'),
-  '排产工单查询区必须以排产工单号为主口径，并把生产工单号标为来源字段。'
+  '排产工单查询区必须以排产工单号为主口径，并把生产订单号标为来源字段。'
 )
 
 console.log('PASS mes-schedule-order-workorder-link-static')

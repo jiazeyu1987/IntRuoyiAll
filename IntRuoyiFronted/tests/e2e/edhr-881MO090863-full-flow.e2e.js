@@ -287,7 +287,7 @@ async function openOrCreateBatch(page, config) {
   const workOrderResponsePromise = waitForApiResponse(
     page,
     ENDPOINTS.workOrderPage,
-    '未冻结生产工单查询',
+    '未冻结生产订单查询',
     'GET'
   )
   const workOrderInput = dialog.locator('.el-select input').first()
@@ -296,7 +296,7 @@ async function openOrCreateBatch(page, config) {
   const workOrderPage = await workOrderResponsePromise
   const workOrders = workOrderPage.list || []
   const workOrder = workOrders.find((item) => item.code === WORK_ORDER_CODE)
-  assert.ok(workOrder?.id, `未查询到未冻结生产工单 ${WORK_ORDER_CODE}。`)
+  assert.ok(workOrder?.id, `未查询到未冻结生产订单 ${WORK_ORDER_CODE}。`)
 
   const option = page.locator('.el-select-dropdown__item').filter({ hasText: WORK_ORDER_CODE }).first()
   await option.waitFor({ state: 'visible', timeout: 30000 })

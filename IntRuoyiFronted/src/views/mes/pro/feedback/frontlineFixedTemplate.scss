@@ -1794,8 +1794,8 @@
 }
 
 .frontline-production-stage .frontline-production-top-actions {
-  display: grid;
-  grid-template-rows: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-direction: column;
   min-height: 0;
 }
 
@@ -1810,6 +1810,14 @@
   white-space: nowrap;
 }
 
+.frontline-production-stage .frontline-production-return-correction-button {
+  background: #b54708;
+  color: #ffffff;
+  font-size: var(--frontline-production-home-font-size, 22px);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .frontline-production-stage .frontline-production-sop-button {
   background: #0e7490;
   color: #ffffff;
@@ -1818,6 +1826,964 @@
 .frontline-production-stage .frontline-production-sop-button.is-unbound {
   background: #e5e7eb;
   color: #6b7280;
+}
+
+.frontline-production-stage .frontline-operator-screen {
+  grid-template-rows: minmax(104px, auto) minmax(0, 1fr);
+  gap: 16px;
+  padding: 16px;
+}
+
+.frontline-production-stage .frontline-operator-top.is-production {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.12fr) minmax(180px, 0.48fr) minmax(220px, 0.56fr);
+  gap: 14px;
+}
+
+.frontline-production-stage .frontline-production-top-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  grid-auto-rows: minmax(58px, 1fr);
+  gap: 8px;
+}
+
+.frontline-production-stage .frontline-production-top-actions > button {
+  min-width: 0;
+  border-radius: 14px;
+}
+
+.frontline-production-stage .frontline-operator-top.is-production {
+  grid-template-columns:
+    minmax(0, 1.18fr) 1px minmax(0, 0.94fr) 1px minmax(170px, 0.42fr) 1px auto;
+  align-items: center;
+  gap: clamp(14px, 1.1vw, 22px);
+  min-height: 104px;
+  padding: 10px clamp(18px, 1.35vw, 26px);
+  border: 1px solid #e3e8eb;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 4px 12px rgba(30, 55, 44, 0.08);
+}
+
+.frontline-production-stage [data-frontline-production-active-order-card],
+.frontline-production-stage .frontline-production-employee-card {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.frontline-production-order-summary {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: 62px minmax(0, 1fr);
+  align-items: center;
+  gap: 18px;
+}
+
+.frontline-production-order-icon {
+  display: grid;
+  width: 62px;
+  height: 62px;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 16px;
+  background: linear-gradient(145deg, #12a17a 0%, #07815f 100%);
+  color: #fff;
+  box-shadow: 0 7px 18px rgba(7, 129, 95, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.frontline-production-order-icon svg {
+  width: 36px;
+  height: 36px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.9;
+}
+
+.frontline-production-order-summary__value {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.frontline-production-stage .frontline-production-order-summary__code {
+  overflow: hidden;
+  color: #111a15;
+  font-size: clamp(20px, 1.56vw, 30px);
+  font-weight: 700;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.frontline-production-stage .frontline-production-order-summary__product {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+  overflow: hidden;
+  color: #53615a;
+  font-size: clamp(15px, 1.15vw, 22px);
+  font-weight: 400;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.frontline-production-order-summary__product > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.frontline-production-order-summary__separator {
+  flex: 0 0 auto;
+  color: #9ba7a0;
+}
+
+.frontline-production-order-quantity {
+  flex: 0 0 auto;
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+}
+
+.frontline-production-header-divider {
+  display: block;
+  width: 1px;
+  height: 58px;
+  background: #d6dee2;
+}
+
+.frontline-production-process-nav-card {
+  grid-template-columns: 76px minmax(0, 1fr) 76px;
+  align-items: center;
+  gap: clamp(10px, 1.1vw, 20px);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.frontline-production-process-nav-button {
+  width: 76px;
+  height: 62px;
+  padding: 0;
+  border-width: 2px;
+  border-radius: 16px;
+  color: #087f60;
+}
+
+.frontline-production-process-nav-icon {
+  transform: scale(0.72);
+}
+
+.frontline-production-process-nav-icon.is-next {
+  transform: scaleX(-1) scale(0.72);
+}
+
+.frontline-production-stage .frontline-production-process-nav-card .frontline-production-process-current .top-value {
+  color: #078766;
+  font-size: clamp(24px, 1.82vw, 35px);
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.frontline-production-process-submitted {
+  gap: 8px;
+  margin-top: 3px;
+  color: #53615a;
+}
+
+.frontline-production-process-submitted span,
+.frontline-production-process-submitted strong {
+  font-size: clamp(14px, 1.04vw, 20px);
+}
+
+.frontline-production-employee-card {
+  gap: 12px;
+  color: #111a15;
+  text-align: center;
+}
+
+.frontline-production-stage .frontline-production-employee-card .top-value {
+  width: auto;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: clamp(22px, 1.56vw, 30px);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.frontline-production-employee-icon {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
+.frontline-production-stage .frontline-production-top-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: clamp(10px, 1vw, 18px);
+  min-height: 0;
+}
+
+.frontline-production-stage .frontline-production-top-actions > button {
+  display: inline-flex;
+  min-width: 126px;
+  min-height: 60px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 16px;
+  border: 2px solid #cbd6ce;
+  border-radius: 14px;
+  background: #fff;
+  color: #111a15;
+  font-size: clamp(16px, 1.04vw, 20px);
+  font-weight: 500;
+  box-shadow: none;
+}
+
+.frontline-production-stage .frontline-production-top-actions > button svg {
+  width: 25px;
+  height: 25px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.frontline-production-stage .frontline-production-top-actions > .frontline-production-return-correction-button {
+  border-color: #b54708;
+  background: #b54708;
+  color: #fff;
+}
+
+@media (max-width: 1180px) {
+  .frontline-production-stage .frontline-operator-top.is-production {
+    grid-template-columns: minmax(0, 1.1fr) 1px minmax(0, 0.9fr) 1px minmax(140px, 0.4fr) 1px auto;
+    gap: 10px;
+    padding-right: 14px;
+    padding-left: 14px;
+  }
+
+  .frontline-production-order-summary {
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .frontline-production-order-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+  }
+
+  .frontline-production-stage .frontline-production-top-actions > button {
+    min-width: 104px;
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+}
+
+.production-return-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  overflow: auto;
+  background: #fff;
+  border-radius: 20px;
+  font-size: 26px;
+
+  h2 { color: #c8192e; }
+  button { padding: 15px 24px; border: 1px solid #cbd7d3; border-radius: 12px; background: #fff; font-size: inherit; cursor: pointer; }
+}
+
+.frontline-production-stage .frontline-production-layout {
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr) minmax(0, 1.08fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  align-content: stretch;
+  gap: 14px;
+}
+
+.frontline-production-stage .frontline-production-layout > .frontline-work-panel {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  overflow: hidden;
+  border: 2px solid #d8e3dd;
+  border-radius: 22px;
+  background: #ffffff;
+  box-shadow: 0 8px 22px rgba(31, 63, 48, 0.08);
+}
+
+.frontline-production-stage .frontline-production-quantity-panel {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.frontline-production-stage .frontline-production-loss-panel {
+  grid-column: 2;
+  grid-row: 1;
+  border-top-color: #ef9a16;
+}
+
+.frontline-production-stage .frontline-production-device-panel {
+  grid-column: 3;
+  grid-row: 1;
+  grid-template-rows: auto minmax(88px, 0.44fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.frontline-production-panel-heading,
+.frontline-production-device-heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--frontline-ink);
+}
+
+.frontline-production-panel-heading h2,
+.frontline-production-device-heading h2,
+.frontline-production-submit-panel h2 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.frontline-production-panel-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.frontline-production-product-icon,
+.frontline-production-device-icon,
+.frontline-production-parameter-icon {
+  flex: 0 0 auto;
+  color: #078367;
+}
+
+.frontline-production-loss-icon {
+  flex: 0 0 auto;
+  color: #ed920c;
+}
+
+.frontline-production-panel-total,
+.frontline-production-loss-total {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--frontline-muted);
+  font-size: 17px;
+  white-space: nowrap;
+}
+
+.frontline-production-panel-total strong {
+  color: #078367;
+  font-size: 34px;
+  font-variant-numeric: tabular-nums;
+}
+
+.frontline-production-product-table-heading,
+.frontline-production-product-row {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) minmax(230px, 0.92fr);
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.frontline-production-product-table-heading {
+  min-height: 54px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: #edf4f6;
+  color: #4c5a60;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.frontline-production-product-table-heading span:last-child {
+  text-align: center;
+}
+
+.frontline-production-product-row {
+  min-height: 84px;
+  padding: 10px 8px;
+  border-bottom: 1px solid #e2e8eb;
+}
+
+.frontline-production-product-index {
+  color: #65727b;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.frontline-production-product-name {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.frontline-production-product-name strong {
+  overflow: hidden;
+  font-size: 21px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.frontline-production-product-name small {
+  color: var(--frontline-muted);
+  font-size: 14px;
+}
+
+.frontline-production-product-stepper {
+  display: grid;
+  grid-template-columns: 48px minmax(72px, 1fr) 48px auto;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+  overflow: hidden;
+  border: 2px solid #d6e0e4;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.frontline-production-product-stepper button,
+.frontline-production-product-stepper input {
+  height: 54px;
+  min-width: 0;
+  border: 0;
+  color: var(--frontline-ink);
+  text-align: center;
+}
+
+.frontline-production-product-stepper button {
+  background: #e6f5ef;
+  color: #078367;
+  font-size: 27px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.frontline-production-product-stepper button:disabled {
+  color: #aab4b0;
+  cursor: not-allowed;
+}
+
+.frontline-production-product-stepper input {
+  width: 100%;
+  border-right: 1px solid #e0e7e9;
+  border-left: 1px solid #e0e7e9;
+  background: #ffffff;
+  font-size: 29px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.frontline-production-product-stepper span {
+  padding: 0 8px;
+  color: var(--frontline-muted);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+.frontline-production-stage .frontline-production-quantity-panel > .frontline-production-number-field {
+  grid-template-columns: minmax(130px, 1fr) 48px minmax(70px, 1fr) 48px auto;
+  gap: 8px;
+}
+
+.frontline-production-stage .frontline-production-quantity-panel > .frontline-production-number-field label {
+  font-size: 16px;
+}
+
+.frontline-production-stage .frontline-production-quantity-panel > .frontline-production-number-field button,
+.frontline-production-stage .frontline-production-quantity-panel > .frontline-production-number-field input {
+  height: 52px;
+  border-width: 2px;
+  border-radius: 10px;
+  font-size: 21px;
+}
+
+.frontline-production-stage .frontline-production-material-tabs {
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-auto-rows: minmax(58px, auto);
+  overflow: auto;
+}
+
+.frontline-production-stage .frontline-production-material-tab {
+  min-height: 58px;
+  border-width: 2px;
+  border-radius: 10px;
+}
+
+.frontline-production-stage .frontline-production-material-tab strong {
+  font-size: 16px;
+}
+
+.frontline-production-stage .frontline-production-material-tab span {
+  color: inherit;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.frontline-production-loss-total {
+  gap: 8px;
+  color: var(--frontline-ink);
+  font-weight: 600;
+}
+
+.frontline-production-loss-total input {
+  width: 68px;
+  height: 48px;
+  border: 2px solid #f0c27a;
+  border-radius: 10px;
+  background: #fffaf0;
+  color: #d58108;
+  font-size: 28px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.frontline-production-stage .frontline-production-loss-panel .frontline-production-operation-area,
+.frontline-production-stage .frontline-production-loss-panel .frontline-production-operation-fields {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.frontline-production-stage .frontline-production-loss-panel .frontline-production-defect-section {
+  min-height: 0;
+  flex: 1;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+}
+
+.frontline-production-defect-table-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, 0.8fr);
+  align-items: center;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 9px;
+  background: #edf4f6;
+  color: #4c5a60;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.frontline-production-defect-table-heading span:last-child {
+  text-align: center;
+}
+
+.frontline-production-stage .frontline-production-defect-grid {
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: minmax(48px, auto);
+  gap: 7px;
+  overflow: auto;
+}
+
+.frontline-production-stage .frontline-production-defect-card {
+  grid-template-columns: minmax(0, 1fr) 42px 58px 42px 28px;
+  min-height: 48px;
+  padding: 4px 8px;
+  border-width: 1px;
+  border-radius: 10px;
+}
+
+.frontline-production-stage .frontline-production-defect-name {
+  font-size: 17px;
+}
+
+.frontline-production-stage .frontline-production-defect-card .frontline-production-defect-step,
+.frontline-production-stage .frontline-production-defect-card .frontline-production-defect-qty {
+  height: 38px;
+  border-width: 1px;
+  border-radius: 8px;
+  font-size: 19px;
+}
+
+.frontline-production-stage .frontline-production-defect-unit {
+  font-size: 15px;
+}
+
+.frontline-production-device-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.frontline-production-device-heading p {
+  margin: 0;
+  color: #078367;
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+.frontline-production-device-heading strong {
+  font-size: 22px;
+}
+
+.frontline-production-stage .frontline-production-layout > .frontline-production-device-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.frontline-production-device-picker {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  max-height: 48%;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  overflow: hidden;
+  border: 2px solid #d8e3dd;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 6px 18px rgba(31, 63, 48, 0.07);
+}
+
+.frontline-production-device-picker .frontline-production-device-heading h2 {
+  font-size: 24px;
+}
+
+.frontline-production-device-picker .frontline-production-device-heading p {
+  margin-top: 2px;
+  font-size: 14px;
+}
+
+.frontline-production-device-picker .frontline-production-device-heading strong {
+  font-size: 18px;
+}
+
+.frontline-production-stage .frontline-production-device-tabs {
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: 40px;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 192px;
+  overflow: auto;
+}
+
+.frontline-production-stage .frontline-production-device-card {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
+  height: 40px;
+  border-width: 1px;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.frontline-production-stage .frontline-production-device-card.active {
+  border-color: #0b8c6e;
+  background: #e8f6f1;
+}
+
+.frontline-production-stage .frontline-production-device-header {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.frontline-production-stage .frontline-production-device-card .device-tab {
+  padding: 0 42px;
+  background: transparent;
+  color: var(--frontline-ink);
+  font-size: 17px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.frontline-production-stage .frontline-production-device-card .device-tab-selection {
+  position: absolute;
+  top: 50%;
+  left: 9px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  transform: translateY(-50%);
+}
+
+.frontline-production-stage .frontline-production-device-metering-validity {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  min-height: 0;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+}
+
+.frontline-production-stage .frontline-production-device-current {
+  display: grid;
+  flex: 1 1 0;
+  min-height: 0;
+  gap: 8px;
+  padding: 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-width: 1px;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 6px 18px rgba(31, 63, 48, 0.07);
+}
+
+.frontline-production-parameter-heading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #e1e8e4;
+  color: var(--frontline-ink);
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.frontline-production-device-current .frontline-production-device-param {
+  grid-template-columns: minmax(0, 0.92fr) 38px minmax(0, 1fr) 38px 32px;
+  gap: 4px;
+}
+
+.frontline-production-device-current .frontline-production-device-param > * {
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.frontline-production-device-current .frontline-production-device-param .device-param-label {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.frontline-production-device-current .frontline-production-device-param .device-param-range {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+
+.frontline-production-device-current .frontline-production-device-param button,
+.frontline-production-device-current .frontline-production-device-param input,
+.frontline-production-device-current .frontline-production-device-param select {
+  height: 48px;
+  border-width: 1px;
+  border-radius: 9px;
+  font-size: 21px;
+}
+
+.frontline-production-device-current .frontline-production-device-param button {
+  font-size: 24px;
+}
+
+.frontline-production-device-current .frontline-production-device-param select.device-select,
+.frontline-production-device-current .frontline-production-device-param .frontline-production-device-param-select,
+.frontline-production-device-current .frontline-production-device-param .frontline-production-device-text,
+.frontline-production-device-current .frontline-production-device-param .frontline-production-device-select-custom {
+  grid-column: 2 / 5;
+}
+
+.frontline-production-stage .frontline-production-device-empty {
+  grid-row: auto;
+  min-height: 88px;
+}
+
+.frontline-production-stage .frontline-production-layout > .frontline-production-submit-panel {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: minmax(170px, 0.42fr) minmax(0, 1.2fr) minmax(340px, 1fr);
+  grid-template-rows: minmax(76px, auto) auto;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 124px;
+  padding: 12px 20px;
+  overflow: visible;
+}
+
+.frontline-production-submit-panel h2 {
+  grid-column: 1;
+  grid-row: 1;
+  padding-right: 18px;
+  border-right: 2px solid #d8e3dd;
+  white-space: nowrap;
+}
+
+.frontline-production-submit-panel .frontline-production-clearance-confirmations {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  padding: 0;
+  border: 0;
+  border-right: 2px solid #d8e3dd;
+  border-radius: 0;
+  background: transparent;
+}
+
+.frontline-production-submit-panel .frontline-production-clearance-confirmation {
+  flex: 1;
+}
+
+.frontline-production-submit-panel .frontline-production-clearance-confirmation .frontline-production-clearance-label,
+.frontline-production-submit-panel .frontline-production-clearance-checkbox {
+  height: 52px;
+  min-height: 52px;
+  border-width: 1px;
+  border-radius: 10px;
+}
+
+.frontline-production-submit-panel .frontline-inline-error-slot.is-visible {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.frontline-production-stage .frontline-production-submit-panel .frontline-production-submit-bar {
+  grid-column: 3;
+  grid-row: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 64px;
+  grid-template-columns: minmax(120px, 0.6fr) minmax(220px, 1.4fr);
+  gap: 10px;
+}
+
+.frontline-production-submit-panel .frontline-production-reset-button,
+.frontline-production-submit-panel .frontline-production-submit-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border-radius: 16px;
+  font-size: 25px;
+  font-weight: 700;
+  transition: transform 140ms ease, box-shadow 140ms ease, background 140ms ease;
+}
+
+.frontline-production-submit-panel .frontline-production-reset-button {
+  border-color: #cbd8d1;
+  background: linear-gradient(180deg, #ffffff 0%, #f5f8f6 100%);
+  color: #26352e;
+  box-shadow: 0 3px 10px rgba(30, 57, 44, 0.08);
+}
+
+.frontline-production-submit-panel .frontline-production-submit-button {
+  background: linear-gradient(120deg, #0d9872 0%, #087b60 100%);
+  color: #ffffff;
+  box-shadow: 0 5px 14px rgba(8, 123, 96, 0.22);
+}
+
+.frontline-production-submit-panel .frontline-production-reset-button:hover:not(:disabled),
+.frontline-production-submit-panel .frontline-production-submit-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.frontline-production-submit-panel .frontline-production-reset-button:hover:not(:disabled) {
+  box-shadow: 0 6px 14px rgba(30, 57, 44, 0.13);
+}
+
+.frontline-production-submit-panel .frontline-production-submit-button:hover:not(:disabled) {
+  background: linear-gradient(120deg, #0aa17a 0%, #078566 100%);
+  box-shadow: 0 8px 18px rgba(8, 123, 96, 0.28);
+}
+
+.frontline-production-submit-panel .frontline-production-reset-button:active:not(:disabled),
+.frontline-production-submit-panel .frontline-production-submit-button:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.frontline-production-submit-panel .frontline-production-reset-button:focus-visible,
+.frontline-production-submit-panel .frontline-production-submit-button:focus-visible {
+  outline: 3px solid rgba(14, 148, 111, 0.4);
+  outline-offset: 3px;
+}
+
+.frontline-production-action-icon {
+  display: inline-flex;
+  width: 1em;
+  height: 1em;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+}
+
+.frontline-production-action-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.2;
+}
+
+@media (max-width: 1280px) {
+  .frontline-production-stage .frontline-production-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto;
+  }
+
+  .frontline-production-stage .frontline-production-quantity-panel {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .frontline-production-stage .frontline-production-loss-panel {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .frontline-production-stage .frontline-production-device-panel {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+
+  .frontline-production-stage .frontline-production-submit-panel {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
 }
 
 .frontline-production-sop-modal {
@@ -1909,6 +2875,14 @@
 .frontline-production-stage .frontline-production-submit-button {
   font-size: var(--frontline-production-submit-font-size, 36px);
   font-weight: 600;
+}
+
+.frontline-production-stage .frontline-production-submit-panel .frontline-production-reset-button {
+  font-weight: 700;
+}
+
+.frontline-production-stage .frontline-production-submit-panel .frontline-production-submit-button {
+  font-weight: 800;
 }
 
 .frontline-pqc-inspection-list {

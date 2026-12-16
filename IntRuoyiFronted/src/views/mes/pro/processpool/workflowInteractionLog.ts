@@ -32,7 +32,10 @@ export function useWorkflowInteractionLog(scope: WorkflowLogScope | (() => Workf
       saveError.value='取消/拦截交互日志保存未确认，请联系管理员核对；业务提交结果请查看提交记录。'
     } finally { saving.value-- }
   }
-  const blocked = (control='页面校验未通过') => { if(installed)void record('BLOCKED',control) }
+  const blocked = (reason='页面校验未通过') => {
+    const detail=reason.replace(/\s+/g,' ').replace(/\d{5,}/g,'某编号').trim().slice(0,60)
+    if(installed)void record('BLOCKED',detail || '页面校验未通过')
+  }
   const isVisible = (element: HTMLElement) => element.isConnected && element.getClientRects().length>0
   const isClosing = (element: HTMLElement) => {
     for (let node: HTMLElement | null = element; node; node = node.parentElement) {
@@ -93,8 +96,10 @@ export function useWorkflowInteractionLog(scope: WorkflowLogScope | (() => Workf
     if(dialogs.length) void cancel(dialogs.at(-1))
   }
   const observer=new MutationObserver(records=>{
-    if(records.some(r=>Array.from(r.addedNodes).some(n=>n instanceof Element &&
-      (n.matches('.el-message--error,.el-notification--error,.el-message--warning,.el-notification--warning') || n.querySelector('.el-message--error,.el-notification--error,.el-message--warning,.el-notification--warning'))))) blocked()
+    const toast=records.flatMap(r=>Array.from(r.addedNodes)).flatMap(node=>node instanceof Element
+      ? [ ...(node.matches('.el-message--error,.el-notification--error,.el-message--warning,.el-notification--warning')?[node]:[]),
+          ...Array.from(node.querySelectorAll('.el-message--error,.el-notification--error,.el-message--warning,.el-notification--warning')) ] : [])[0]
+    if(toast)blocked(toast.textContent || '页面校验未通过')
   })
   const install=()=>{
     if(installed)return

@@ -304,7 +304,7 @@ const openTrackingDetail = async (row: EdhrTrackingRowVO) => {
 const openWorkOrder = async (row: EdhrTrackingRowVO) => {
   if (!checkPermi(['mes:pro-work-order:query'])) return
   if (!row.workOrderId) {
-    throw new Error('追踪记录未关联生产工单，无法打开工单详情。')
+    throw new Error('追踪记录未关联生产订单，无法打开工单详情。')
   }
   await router.push({
     path: '/mes/pro/work-order',

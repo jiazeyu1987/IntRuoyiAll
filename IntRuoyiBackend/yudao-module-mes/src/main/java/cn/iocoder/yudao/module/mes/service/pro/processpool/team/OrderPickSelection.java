@@ -61,6 +61,7 @@ public record OrderPickSelection(int revision, String mode, Long documentId, Str
                 material.materialSpecification(), material.materialRole(), material.bomQuantity(),
                 matches.stream().map(Line::lot).distinct().toList(), null,
                 matches.stream().map(Line::quantity).reduce(BigDecimal.ZERO,BigDecimal::add), null,
-                List.of(documentId), List.of(billNo), matches.stream().map(Line::id).toList(), hash);
+                List.of(documentId), List.of(billNo), matches.stream().map(Line::id).toList(), hash,
+                material.quantityFactor(), material.plannedQuantity());
     }
 }

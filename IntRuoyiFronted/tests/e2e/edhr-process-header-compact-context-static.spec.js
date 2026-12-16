@@ -15,7 +15,7 @@ const processHeaderBlock = detail.slice(processHeaderStart, processHeaderEnd)
 assert.ok(!processHeaderBlock.includes('edhr-batch-detail__review-subtitle'), '红框位置不得继续渲染工序标题节点。')
 assert.ok(!processHeaderBlock.includes('>工序<'), '红框位置不得继续显示“工序”文本。')
 assert.ok(processHeaderBlock.includes('edhr-batch-detail__process-context'), '绿框位置必须保留上下文容器。')
-assert.ok(processHeaderBlock.includes("detail?.workOrderCode || '--'"), '绿框位置必须显示生产工单号值。')
+assert.ok(processHeaderBlock.includes("detail?.workOrderCode || '--'"), '绿框位置必须显示生产订单号值。')
 assert.ok(processHeaderBlock.includes('resolveCurrentBatchRecordNo()'), '绿框位置必须显示批记录号值。')
 
 const contextStyleStart = detail.indexOf('.edhr-batch-detail__process-context {')

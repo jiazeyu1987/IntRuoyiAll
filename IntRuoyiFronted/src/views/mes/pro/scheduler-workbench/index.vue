@@ -587,7 +587,7 @@
                   </div>
                   <div class="scheduler-workbench__algorithm-metrics">
                     <div><span>排产订单</span><strong>{{ replanExplanation.summary?.scheduleOrderCount || 0 }}</strong></div>
-                    <div><span>生产工单</span><strong>{{ replanExplanation.summary?.workOrderCount || 0 }}</strong></div>
+                    <div><span>生产订单</span><strong>{{ replanExplanation.summary?.workOrderCount || 0 }}</strong></div>
                     <div><span>工艺路线</span><strong>{{ replanExplanation.summary?.routeCount || 0 }}</strong></div>
                     <div><span>工序</span><strong>{{ replanExplanation.summary?.processCount || 0 }}</strong></div>
                     <div><span>阻断问题</span><strong class="is-danger">{{ replanExplanation.summary?.blockingIssueCount || 0 }}</strong></div>
@@ -630,7 +630,7 @@
                       >
                         <el-table-column label="顺序" prop="rank" :width="getReplanOrderColumnWidthString('rank', 68)" :min-width="getReplanOrderColumnMinWidthString('rank', 60)" align="center" />
                         <el-table-column label="排产订单" prop="scheduleOrderCode" :width="getReplanOrderColumnWidthString('scheduleOrderCode', 150)" :min-width="getReplanOrderColumnMinWidthString('scheduleOrderCode', 132)" show-overflow-tooltip />
-                        <el-table-column label="生产工单" prop="workOrderCode" :width="getReplanOrderColumnWidthString('workOrderCode', 150)" :min-width="getReplanOrderColumnMinWidthString('workOrderCode', 132)" show-overflow-tooltip ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
+                        <el-table-column label="生产订单" prop="workOrderCode" :width="getReplanOrderColumnWidthString('workOrderCode', 150)" :min-width="getReplanOrderColumnMinWidthString('workOrderCode', 132)" show-overflow-tooltip ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
                         <el-table-column label="产品" :width="getReplanOrderColumnWidthString('product', 190)" :min-width="getReplanOrderColumnMinWidthString('product', 170)" show-overflow-tooltip>
                           <template #default="{ row }"><span v-if="row.productName">{{ row.productName }}</span><ProductCodeLink v-else :code="row.productCode" empty-text="—" /></template>
                         </el-table-column>
@@ -678,7 +678,7 @@
                         empty-text="暂无工单拆分"
                         @header-dragend="handleReplanWorkOrderHeaderDragend"
                       >
-                        <el-table-column label="生产工单" prop="workOrderCode" :width="getReplanWorkOrderColumnWidthString('workOrderCode', 160)" :min-width="getReplanWorkOrderColumnMinWidthString('workOrderCode', 140)" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
+                        <el-table-column label="生产订单" prop="workOrderCode" :width="getReplanWorkOrderColumnWidthString('workOrderCode', 160)" :min-width="getReplanWorkOrderColumnMinWidthString('workOrderCode', 140)" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
                         <el-table-column label="工艺路线" :width="getReplanWorkOrderColumnWidthString('route', 180)" :min-width="getReplanWorkOrderColumnMinWidthString('route', 160)" show-overflow-tooltip>
                           <template #default="{ row }">{{ row.routeName || row.routeCode || '—' }}</template>
                         </el-table-column>
@@ -898,7 +898,7 @@
                                   @header-dragend="handleMaterialContributionHeaderDragend"
                                 >
                                   <el-table-column label="排产订单" prop="scheduleOrderCode" :width="getMaterialContributionColumnWidthString('scheduleOrderCode', 160)" :min-width="getMaterialContributionColumnMinWidthString('scheduleOrderCode', 140)" />
-                                  <el-table-column label="生产工单" prop="workOrderCode" :width="getMaterialContributionColumnWidthString('workOrderCode', 160)" :min-width="getMaterialContributionColumnMinWidthString('workOrderCode', 140)" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
+                                  <el-table-column label="生产订单" prop="workOrderCode" :width="getMaterialContributionColumnWidthString('workOrderCode', 160)" :min-width="getMaterialContributionColumnMinWidthString('workOrderCode', 140)" ><template #default="{ row }"><WorkOrderCodeLink :code="row.workOrderCode" :work-order-id="row.workOrderId" /></template></el-table-column>
                                   <el-table-column label="该订单需要" prop="requiredQty" :width="getMaterialContributionColumnWidthString('requiredQty', 140)" :min-width="getMaterialContributionColumnMinWidthString('requiredQty', 120)" align="right">
                                     <template #default="{ row: contribution }">
                                       {{ formatExplanationNumber(contribution.requiredQty) }}
@@ -1177,7 +1177,7 @@ const {
 const schedulerWorkbenchReplanOrderDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'rank', label: '顺序', width: 68, minWidth: 60 },
   { key: 'scheduleOrderCode', label: '排产订单', width: 150, minWidth: 132 },
-  { key: 'workOrderCode', label: '生产工单', width: 150, minWidth: 132 },
+  { key: 'workOrderCode', label: '生产订单', width: 150, minWidth: 132 },
   { key: 'product', label: '产品', width: 190, minWidth: 170 },
   { key: 'quantity', label: '数量', width: 110, minWidth: 96 },
   { key: 'promiseDate', label: '交期', width: 112, minWidth: 100 },
@@ -1195,7 +1195,7 @@ const {
 )
 
 const schedulerWorkbenchReplanWorkOrderDefaultColumns: UserTableColumnDefinition[] = [
-  { key: 'workOrderCode', label: '生产工单', width: 160, minWidth: 140 },
+  { key: 'workOrderCode', label: '生产订单', width: 160, minWidth: 140 },
   { key: 'route', label: '工艺路线', width: 180, minWidth: 160 },
   { key: 'processCount', label: '工序数', width: 88, minWidth: 78 },
   { key: 'processSequence', label: '工序顺序', minWidth: 280 }
@@ -1270,7 +1270,7 @@ const {
 
 const schedulerWorkbenchMaterialContributionDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'scheduleOrderCode', label: '排产订单', width: 160, minWidth: 140 },
-  { key: 'workOrderCode', label: '生产工单', width: 160, minWidth: 140 },
+  { key: 'workOrderCode', label: '生产订单', width: 160, minWidth: 140 },
   { key: 'requiredQty', label: '该订单需要', width: 140, minWidth: 120 }
 ]
 const {

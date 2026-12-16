@@ -253,7 +253,7 @@ const createTemplateActiveOrder = async (page) => {
     selected = { candidate }
     break
   }
-  assert.ok(selected, '未能从合格候选中选择生产工单')
+  assert.ok(selected, '未能从合格候选中选择生产订单')
 
   const receipt = await waitBusinessWrite(
     page,

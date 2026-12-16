@@ -27,6 +27,7 @@ export interface ErpProductionMaterialListVO {
   productId: number
   childMaterialId: number
   sourceModifyTime: string
+  sourceCreateTime?: string
   lastSyncTime: string
   createTime: string
 }

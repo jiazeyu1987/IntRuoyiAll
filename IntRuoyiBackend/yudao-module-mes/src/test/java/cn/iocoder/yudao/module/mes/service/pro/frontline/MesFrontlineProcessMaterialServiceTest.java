@@ -28,6 +28,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -58,7 +59,7 @@ class MesFrontlineProcessMaterialServiceTest {
     void setUp() {
         service = new MesFrontlineProcessMaterialServiceImpl(activeOrderSnapshotResolver, processSnapshotMapper,
                 routeVersionMapper, workOrderMapper, itemMapper);
-        when(activeOrderSnapshotResolver.requireEffective(ACTIVE_ORDER_ID))
+        lenient().when(activeOrderSnapshotResolver.requireEffective(ACTIVE_ORDER_ID))
                 .thenReturn(new ActiveOrderSnapshotResolver.ActiveOrderSnapshot(ACTIVE_ORDER_ID, WORK_ORDER_ID,
                         ROUTE_ID, ROUTE_VERSION_ID, 71L, 81L, 91L));
         when(processSnapshotMapper.selectByActiveOrderAndProcess(ACTIVE_ORDER_ID, ROUTE_PROCESS_ID, PROCESS_ID))
@@ -69,13 +70,18 @@ class MesFrontlineProcessMaterialServiceTest {
                         .setRouteId(ROUTE_ID)
                         .setRouteVersionId(ROUTE_VERSION_ID)
                         .setRouteProcessId(ROUTE_PROCESS_ID)
-                        .setProcessId(PROCESS_ID));
+                        .setProcessId(PROCESS_ID)
+                        .setErpFixedQuantitySnapshot(new BigDecimal("1000"))
+                        .setProductionConfigSnapshotJson("{\"inputMaterialIds\":[],\"outputMaterialIds\":[],"
+                                + "\"outputMaterialQuantityFactors\":{}}"));
         when(workOrderMapper.selectById(WORK_ORDER_ID))
-                .thenReturn(MesProWorkOrderDO.builder().id(WORK_ORDER_ID).build());
+                .thenReturn(MesProWorkOrderDO.builder().id(WORK_ORDER_ID).productId(61L).build());
     }
 
     @Test
     void openingProductionDoesNotRequireOrQueryPickListBatches() {
+        configureFrozenProcess("{\"inputMaterialIds\":[503],\"outputMaterialIds\":[501],"
+                + "\"outputMaterialQuantityFactors\":{\"501\":1}}");
         when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(routeVersion("""
                 {"routeId":101,"configSnapshots":{"batchUseConfigs":[
                 {"routeProcessId":1001,"inputMaterialIds":[503],"outputMaterialIds":[501]}]}}
@@ -91,6 +97,8 @@ class MesFrontlineProcessMaterialServiceTest {
 
     @Test
     void listFrozenMaterials_separatesPendingInputsFromOutputCompletionMaterials() {
+        configureFrozenProcess("{\"inputMaterialIds\":[503],\"outputMaterialIds\":[502,501],"
+                + "\"outputMaterialQuantityFactors\":{\"502\":2,\"501\":1}}");
         when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(routeVersion("""
                 {
                   "routeId": 101,
@@ -122,10 +130,14 @@ class MesFrontlineProcessMaterialServiceTest {
         assertEquals(501L, materials.get(1).materialId());
         assertEquals("OUTPUT", materials.get(1).materialRole());
         assertEquals("弹簧", materials.get(1).materialName());
+        assertEquals(new BigDecimal("1"), materials.get(1).quantityFactor());
+        assertEquals(new BigDecimal("1000"), materials.get(1).plannedQuantity());
         assertTrue(materials.get(1).batchCodes().isEmpty());
         assertNull(materials.get(0).bomQuantity());
         assertEquals(502L, materials.get(2).materialId());
         assertEquals("OUTPUT", materials.get(2).materialRole());
+        assertEquals(new BigDecimal("2"), materials.get(2).quantityFactor());
+        assertEquals(new BigDecimal("2000"), materials.get(2).plannedQuantity());
         verifyNoInteractions(batchQueryService);
         verify(batchQueryService, never()).resolveEvidence(WORK_ORDER_ID, "A001");
         verify(batchQueryService, never()).resolveEvidence(WORK_ORDER_ID, "A002");
@@ -133,6 +145,8 @@ class MesFrontlineProcessMaterialServiceTest {
 
     @Test
     void listFrozenMaterials_allowsMissingCurrentProcessBatchRecordMaterials() {
+        configureFrozenProcess("{\"inputMaterialIds\":[503],\"outputMaterialIds\":[],"
+                + "\"outputMaterialQuantityFactors\":{}}");
         when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(routeVersion("""
                 {
                   "routeId": 101,
@@ -153,6 +167,51 @@ class MesFrontlineProcessMaterialServiceTest {
 
         assertEquals(1, materials.size());
         assertEquals("INPUT", materials.get(0).materialRole());
+    }
+
+    @Test
+    void listArchivedFrozenMaterialsDoesNotInferProcessMaterialsFromProductBom() {
+        configureFrozenProcess("{\"inputMaterialIds\":[],\"outputMaterialIds\":[],"
+                + "\"outputMaterialQuantityFactors\":{}}");
+        when(activeOrderSnapshotResolver.requireFormalSource(ACTIVE_ORDER_ID))
+                .thenReturn(new ActiveOrderSnapshotResolver.ActiveOrderSnapshot(ACTIVE_ORDER_ID, WORK_ORDER_ID,
+                        ROUTE_ID, ROUTE_VERSION_ID, 71L, 81L, 91L));
+        when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(routeVersion("""
+                {
+                  "routeId": 101,
+                  "configSnapshots": {
+                    "batchUseConfigs": [],
+                    "productBoms": {
+                      "201:61:503": {"routeId": 101, "processId": 201, "productId": 61, "itemId": 503},
+                      "202:61:504": {"routeId": 101, "processId": 202, "productId": 61, "itemId": 504},
+                      "201:62:505": {"routeId": 101, "processId": 201, "productId": 62, "itemId": 505}
+                    }
+                  }
+                }
+                """));
+        List<MesFrontlineProcessMaterial> materials = service.listArchivedFrozenMaterials(ACTIVE_ORDER_ID, ROUTE_ID,
+                ROUTE_PROCESS_ID, PROCESS_ID);
+
+        assertTrue(materials.isEmpty());
+        verifyNoInteractions(itemMapper);
+    }
+
+    @Test
+    void listArchivedFrozenMaterials_rejectsMissingOutputFactor() {
+        configureFrozenProcess("{\"inputMaterialIds\":[],\"outputMaterialIds\":[501,502],"
+                + "\"outputMaterialQuantityFactors\":{\"501\":2}}");
+        when(activeOrderSnapshotResolver.requireFormalSource(ACTIVE_ORDER_ID))
+                .thenReturn(new ActiveOrderSnapshotResolver.ActiveOrderSnapshot(ACTIVE_ORDER_ID, WORK_ORDER_ID,
+                        ROUTE_ID, ROUTE_VERSION_ID, 71L, 81L, 91L));
+        when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(routeVersion("""
+                {"routeId":101,"configSnapshots":{"batchUseConfigs":[
+                {"routeProcessId":1001,"inputMaterialIds":[],"outputMaterialIds":[501,502]}]}}
+                """));
+        when(itemMapper.selectListByIds(anyCollection())).thenReturn(List.of(
+                item(501L, "A001", "已配置系数物料"), item(502L, "A002", "缺失系数物料")));
+
+        assertThrows(ServiceException.class, () -> service.listArchivedFrozenMaterials(ACTIVE_ORDER_ID, ROUTE_ID,
+                ROUTE_PROCESS_ID, PROCESS_ID));
     }
 
     @Test
@@ -200,6 +259,20 @@ class MesFrontlineProcessMaterialServiceTest {
                 .routeId(ROUTE_ID)
                 .routeSnapshotJson(snapshotJson)
                 .build();
+    }
+
+    private void configureFrozenProcess(String productionConfigJson) {
+        when(processSnapshotMapper.selectByActiveOrderAndProcess(ACTIVE_ORDER_ID, ROUTE_PROCESS_ID, PROCESS_ID))
+                .thenReturn(new MesProcessPoolActiveOrderProcessSnapshotDO()
+                        .setId(5101L)
+                        .setActiveOrderId(ACTIVE_ORDER_ID)
+                        .setWorkOrderId(WORK_ORDER_ID)
+                        .setRouteId(ROUTE_ID)
+                        .setRouteVersionId(ROUTE_VERSION_ID)
+                        .setRouteProcessId(ROUTE_PROCESS_ID)
+                        .setProcessId(PROCESS_ID)
+                        .setErpFixedQuantitySnapshot(new BigDecimal("1000"))
+                        .setProductionConfigSnapshotJson(productionConfigJson));
     }
 
     private static MesMdItemDO item(Long id, String code, String name) {

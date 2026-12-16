@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesProWorkOrderMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.workorder.MesKingdeeProductionMaterialListMapper;
 import cn.iocoder.yudao.module.erp.dal.mysql.production.kingdee.ErpKingdeeProductionPickListItemMapper;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderTransferTraceMapper;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -26,6 +27,7 @@ public class OrderPickMaterialCatalog {
     private final MesProWorkOrderMapper works;
     private final MesKingdeeProductionMaterialListMapper materialLists;
     private final ErpKingdeeProductionPickListItemMapper pickItems;
+    private final MesProcessPoolActiveOrderTransferTraceMapper pickListHistory;
 
     public record Process(Long routeProcessId, String code, String name) {}
     public record Material(Long materialId, String code, String name, String specification, String unit,
@@ -80,6 +82,14 @@ public class OrderPickMaterialCatalog {
             throw invalid("工单缺少生产订单编号");
         // Each source contributes materials independently; empty lists are legitimate, query failures propagate.
         Map<String, Material> merged = new LinkedHashMap<>();
+        if (!frozenOnly) {
+            for (var trace : pickListHistory.selectPickListHistoryByRoute(order.getRouteId(), order.getRouteVersionId())) {
+                var item = JSON.parseObject(trace.getSourceSnapshotJson()).getJSONObject("pickListItem");
+                String code = item.getString("materialNumber");
+                String unit = item.getString("unitName");
+                mergeOrderMaterial(merged, code, unit);
+            }
+        }
         for (var row : frozenOnly ? List.<cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO>of() : materialLists.selectListByProductionOrderNo(work.getCode())) {
             if (!Objects.equals(work.getCode(), row.getProductionOrderNo()))
                 throw invalid("生产用料清单与当前工单不一致");

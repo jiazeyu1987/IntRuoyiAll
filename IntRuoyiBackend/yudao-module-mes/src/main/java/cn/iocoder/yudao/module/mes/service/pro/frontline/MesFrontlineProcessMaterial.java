@@ -16,7 +16,19 @@ public record MesFrontlineProcessMaterial(Long materialId,
                                           List<Long> sourcePickListIds,
                                           List<String> sourcePickListNos,
                                           List<Long> sourcePickListItemIds,
-                                          String sourceSnapshotHash) {
+                                          String sourceSnapshotHash,
+                                          BigDecimal quantityFactor,
+                                          BigDecimal plannedQuantity) {
+
+    public MesFrontlineProcessMaterial(Long materialId, String materialCode, String materialName,
+            String materialSpecification, String materialRole, BigDecimal bomQuantity, List<String> batchCodes,
+            BigDecimal requestedQuantity, BigDecimal actualQuantity, BigDecimal baseActualQuantity,
+            List<Long> sourcePickListIds, List<String> sourcePickListNos, List<Long> sourcePickListItemIds,
+            String sourceSnapshotHash) {
+        this(materialId, materialCode, materialName, materialSpecification, materialRole, bomQuantity, batchCodes,
+                requestedQuantity, actualQuantity, baseActualQuantity, sourcePickListIds, sourcePickListNos,
+                sourcePickListItemIds, sourceSnapshotHash, null, null);
+    }
 
     public static final String ROLE_INPUT = "INPUT";
     public static final String ROLE_OUTPUT = "OUTPUT";

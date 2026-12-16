@@ -10,8 +10,8 @@ const page = fs.readFileSync(
 
 assert.match(
   page,
-  /<el-tab-pane\s+label="一线生产"\s+name="frontlineProduction"[\s\S]*<el-tab-pane\s+label="订单分配"\s+name="orderAllocation"/,
-  '订单分配必须作为一线生产后的第四个内部 Tab。'
+  /<el-tab-pane\s+label="生产作业"\s+name="frontlineProduction"[\s\S]*<el-tab-pane\s+label="报工订单"\s+name="orderAllocation"/,
+  '报工订单测试必须作为一线生产后的第四个内部 Tab。'
 )
 assert.match(
   page,
@@ -20,8 +20,8 @@ assert.match(
 )
 assert.match(
   page,
-  /orderAllocation:\s*\{[\s\S]*casePrefix:\s*'批记录测试-订单分配'[\s\S]*testScopePrefix:\s*'订单分配'[\s\S]*\}/,
-  '订单分配必须具有隔离的测试项名称和测试范围前缀。'
+  /orderAllocation:\s*\{[\s\S]*casePrefix:\s*'批记录测试-报工订单'[\s\S]*testScopePrefix:\s*'报工订单'[\s\S]*\}/,
+  '报工订单测试必须具有隔离的测试项名称和测试范围前缀。'
 )
 assert.match(
   page,
@@ -35,7 +35,7 @@ assert.match(
 )
 assert.match(
   page,
-  /data-edhr-batch-record-test-order-allocation-list[\s\S]*@click="openCreateRowDialog\('orderAllocation'\)"[\s\S]*data-user-table-key="mes\.pro\.edhrBatchRecordTest\.orderAllocation"[\s\S]*:data="pagedOrderAllocationRows"[\s\S]*openDescriptionEditor\('orderAllocation', row\)[\s\S]*handleDeleteRow\('orderAllocation', row\)/,
+  /data-edhr-batch-record-test-order-allocation-list[\s\S]*@click="openCreateRowDialog\('orderAllocation'\)"[\s\S]*data-user-table-key="mes\.pro\.edhrBatchRecordTest\.orderAllocation"[\s\S]*:data="resolveRows\(pagedOrderAllocationRows\)"[\s\S]*openDescriptionEditor\('orderAllocation', row\)[\s\S]*handleDeleteRow\('orderAllocation', row\)/,
   '订单分配列表必须接入新增、表格、修改和删除的正式共享能力。'
 )
 assert.match(
@@ -44,45 +44,34 @@ assert.match(
   '订单分配必须声明独立的固定测试定义列表。'
 )
 assert.equal(
-  (page.match(/caseName:\s*'批记录测试-订单分配-/g) || []).length,
+  (page.match(/caseName:\s*'批记录测试-报工订单-/g) || []).length,
   8,
   '订单分配测试定义必须固定为八行。'
 )
 
 const taskTitles = [
-  '工序共享报工池与分配范围',
-  'FIFO固定顺序与部分分配',
-  'FIFO草稿与空白手工分配',
-  '未放行调整与已放行锁定',
-  '分配订单列与管理历史视图',
-  '合格可分配数量关系',
-  '调整增减审计',
-  '并发重校验与工单状态变化'
+  '提交时选择并固定生产订单',
+  '组长按原订单批准整份报工',
+  '批准窗口不提供订单改派',
+  '驳回补正仍沿用原订单',
+  '管理列表与历史显示原报工订单',
+  '数量和订单身份保持一致',
+  '补正记录保留订单身份',
+  '订单状态变化不触发自动改派'
 ]
 for (const title of taskTitles) {
   assert.ok(page.includes(title), `订单分配测试任务必须包含：${title}`)
 }
 
 const requiredBusinessTexts = [
-  '报工按工序进入共享报工池，不存在“当前订单”',
-  '现有活跃工单需求不足时不得拒绝报工',
-  '活跃工单列表的固定全局顺序',
-  '报工不足时允许先部分满足最靠前工单',
-  '超出需求的未分配数量继续保留在本次报工池',
-  '也可以从空白状态开始手工分配',
-  '手工调整不要求继续遵循 FIFO',
-  '从 A 工单转移给加急 C 工单',
-  '已放行分配必须以绿色显示并锁定',
-  '部分放行时只锁定已放行部分',
-  '报工管理列表必须有“分配订单”列',
-  '未分配数量为零且全部分配均已放行后从管理列表移除',
-  '只有合格数量可以进入订单分配',
-  '合格可分配数量 = 已放行锁定数量 + 未放行预分配数量 + 尚未分配数量',
-  'A 工单 `-100`、C 工单 `+100`',
-  '记录操作人、操作时间、原工单、目标工单和调整原因',
-  '并发保护下重新校验报工可用数量和工单当前工序剩余需求',
-  '工单减量、暂停或取消时，未放行数量退回原报工池',
-  '已放行数量不得自动退回'
+  '员工填写报工时必须选择本次生产订单',
+  '批准后整份报工继续关联该订单',
+  '不提供选择其他订单、拆分数量或修改订单归属的控件',
+  '新版本仍绑定原订单',
+  '审核状态变化不能改变原订单',
+  '不得把数量拆到其他订单或改写原订单',
+  '任何修改都不能生成其他订单的数量变更',
+  '不能自动转到其他订单'
 ]
 for (const text of requiredBusinessTexts) {
   assert.ok(page.includes(text), `订单分配测试描述必须包含可验证口径：${text}`)

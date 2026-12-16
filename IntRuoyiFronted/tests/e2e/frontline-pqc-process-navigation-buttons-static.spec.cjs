@@ -28,58 +28,25 @@ const extractFunctionBlock = (name) => {
   assert.fail('unterminated function: ' + name)
 }
 
-const extractStyleBlock = (selector) => {
-  const start = source.indexOf(selector + ' {')
-  assert.ok(start >= 0, 'missing style block: ' + selector)
-  const openIndex = source.indexOf('{', start)
-  let depth = 0
-  for (let index = openIndex; index < source.length; index += 1) {
-    const char = source[index]
-    if (char === '{') depth += 1
-    if (char === '}') {
-      depth -= 1
-      if (depth === 0) {
-        return source.slice(openIndex + 1, index)
-      }
-    }
-  }
-  assert.fail('unterminated style block: ' + selector)
-}
-
-const pqcHeaderStart = source.indexOf('<header class="frontline-operator-top is-pqc">')
+const pqcHeaderStart = source.indexOf('<header class="frontline-pqc-page-toolbar" data-pqc-page-toolbar>')
 const pqcHeaderEnd = source.indexOf('</header>', pqcHeaderStart)
-assert.ok(pqcHeaderStart >= 0 && pqcHeaderEnd > pqcHeaderStart, 'PQC top header must exist.')
+assert.ok(pqcHeaderStart >= 0 && pqcHeaderEnd > pqcHeaderStart, 'PQC standard page toolbar must exist.')
 const pqcHeader = source.slice(pqcHeaderStart, pqcHeaderEnd)
 
 assert.match(
   pqcHeader,
   /data-pqc-process-nav-card/,
-  'PQC process card must expose a stable navigation card selector.'
+  'PQC process context must expose a stable navigation selector.'
 )
 assert.match(
   pqcHeader,
-  /data-pqc-process-previous[\s\S]*frontline-production-process-nav-icon is-previous/,
-  'PQC process card must render the previous process arrow button.'
+  /data-pqc-process-previous[\s\S]*handleNavigatePqcProcess\(-1\)[\s\S]*上一工序/,
+  'PQC toolbar must show a previous-process action wired to adjacent navigation.'
 )
 assert.match(
   pqcHeader,
-  /data-pqc-process-next[\s\S]*frontline-production-process-nav-icon is-next/,
-  'PQC process card must render the next process arrow button.'
-)
-assert.doesNotMatch(
-  pqcHeader,
-  />\s*(前一个|后一个|←|→)\s*</,
-  'PQC process arrows must use the formal icon drawing, not visible text labels.'
-)
-assert.match(
-  pqcHeader,
-  /@click\.stop="handleNavigatePqcProcess\(-1\)"/,
-  'PQC previous process button must call the adjacent navigation handler with -1.'
-)
-assert.match(
-  pqcHeader,
-  /@click\.stop="handleNavigatePqcProcess\(1\)"/,
-  'PQC next process button must call the adjacent navigation handler with 1.'
+  /data-pqc-process-next[\s\S]*handleNavigatePqcProcess\(1\)[\s\S]*下一工序/,
+  'PQC toolbar must show a next-process action wired to adjacent navigation.'
 )
 assert.match(
   pqcHeader,
@@ -91,6 +58,8 @@ assert.match(
   /:disabled="isPqcProcessNextDisabled"/,
   'PQC next process button must be disabled when no next process exists or switching is blocked.'
 )
+assert.match(pqcHeader, /data-pqc-process-current[\s\S]*openPicker\('process'\)/)
+assert.doesNotMatch(pqcHeader, /data-pqc-fullscreen-toggle|最大化/)
 
 for (const requiredToken of [
   'const filteredPqcProcessOptions = computed',
@@ -141,25 +110,5 @@ assert.match(
   /const nextPqcProcess = computed\(\(\) => \{[\s\S]*filteredPqcProcessOptions\.value\[selectedIndex \+ 1\]/,
   'PQC next arrow must use the selected-rule filtered process list.'
 )
-
-assert.match(
-  source,
-  /\.frontline-operator-top[\s\S]*&\.is-pqc\s*\{[\s\S]*grid-template-columns:\s*minmax\(0,\s*1\.45fr\)\s+minmax\(0,\s*1\.55fr\)\s+minmax\(0,\s*0\.6fr\)\s+minmax\(160px,\s*0\.55fr\);/,
-  'PQC top grid must follow the production order, process, employee and action proportions.'
-)
-assert.doesNotMatch(
-  source,
-  /\.frontline-operator-panel:fullscreen \.frontline-operator-top\.is-pqc\s*\{/,
-  'PQC fullscreen must reuse the normal header grid rather than override its proportions.'
-)
-
-const pqcNavCardStyle = extractStyleBlock('.frontline-pqc-process-nav-card')
-for (const [pattern, message] of [
-  [/grid-template-columns:\s*clamp\(72px, 7\.29vw, 140px\) minmax\(0,\s*1fr\) clamp\(72px, 7\.29vw, 140px\);/, 'PQC process arrows must scale to production-sized tracks.'],
-  [/gap:\s*12px;/, 'PQC process nav card must use production spacing.'],
-  [/padding:\s*14px 16px;/, 'PQC process nav card must use production padding.']
-]) {
-  assert.match(pqcNavCardStyle, pattern, message)
-}
 
 console.log('PASS: frontline PQC process navigation buttons static contract')

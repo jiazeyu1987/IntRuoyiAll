@@ -35,7 +35,7 @@ assert.match(tableSlot[0], /data-user-table-column-explicit/, '表格必须启�
 assert.match(tableSlot[0], /data-user-table-key="mes\.pro\.edhr\.formFillLog\.main"/, '内部表格必须使用同一 user table key')
 assert.match(tableSlot[0], /@header-dragend="handleHeaderDragend"/, '列宽拖拽必须持久化')
 
-for (const label of ['表单名称', '批号', '生产工单号', '执行编号', '填写人', '填写时间', '填写单元数', '写入摘要', '证据状态']) {
+for (const label of ['表单名称', '批号', '生产订单号', '执行编号', '填写人', '填写时间', '填写单元数', '写入摘要', '证据状态']) {
   assert.match(pageWithoutVueComments, new RegExp(`label="${label}"`), `列表必须包含列：${label}`)
 }
 
@@ -92,13 +92,13 @@ assert.doesNotMatch(
 )
 
 assert.match(pageWithoutVueComments, /openBatchExecutionDetail\(row\)/, '批号列必须调用独立批次详情跳转')
-assert.match(pageWithoutVueComments, /openBatchExecutionWorkOrder\(row\)/, '生产工单号列必须调用工单聚焦跳转')
+assert.match(pageWithoutVueComments, /openBatchExecutionWorkOrder\(row\)/, '生产订单号列必须调用工单聚焦跳转')
 const batchDetailFunction = extractFunctionBody('openBatchExecutionDetail')
 const workOrderFunction = extractFunctionBody('openBatchExecutionWorkOrder')
 assert.match(batchDetailFunction, /path:\s*'\/mes\/pro\/feedback\/edhr-batch-execution\/detail'/, '批号跳转目标必须是 eDHR 批次执行详情')
 assert.doesNotMatch(batchDetailFunction, /focus/, '批号跳转不得带工单 focus')
-assert.match(workOrderFunction, /path:\s*'\/mes\/pro\/feedback\/edhr-batch-execution\/detail'/, '生产工单号跳转目标必须是 eDHR 批次执行详情')
-assert.match(workOrderFunction, /(?:\['focus'\]|focus)\s*:\s*'work-order'/, '生产工单号跳转必须带 focus=work-order')
+assert.match(workOrderFunction, /path:\s*'\/mes\/pro\/feedback\/edhr-batch-execution\/detail'/, '生产订单号跳转目标必须是 eDHR 批次执行详情')
+assert.match(workOrderFunction, /(?:\['focus'\]|focus)\s*:\s*'work-order'/, '生产订单号跳转必须带 focus=work-order')
 assert.match(pageWithoutVueComments, /批次上下文缺失/, '缺少 batchExecutionId 时必须显示上下文缺失')
 assert.doesNotMatch(templateMatch[0], /label="修改原因"|reasonCategory|reasonText/, '表单填写日志主列表不得暴露修改原因列或过滤')
 assert.match(pageWithoutVueComments, /const\s+formatCellLocation\s*=\s*\(row:\s*FormFillLogItemRespVO\)/, '明细单元格定位必须提供人可读格式化函数')
@@ -129,7 +129,7 @@ assert.match(pageWithoutVueComments, /label="表单填写日志"/, '原表单填
 assert.match(pageWithoutVueComments, /label="报工修改日志"/, '报工修改记录必须迁移到表单日志页签')
 assert.match(pageWithoutVueComments, /data-production-report-revision-log-table/, '报工修改日志必须有稳定列表锚点')
 assert.match(pageWithoutVueComments, /row-key="revisionId"/, '报工修改日志必须用修订记录作为列表主对象')
-for (const label of ['生产工单号', '工序', '原报工人', '原提交时间', '修改人', '修改时间', '修改原因', '修改字段数', '修改摘要']) {
+for (const label of ['生产订单号', '工序', '原报工人', '原提交时间', '修改人', '修改时间', '修改原因', '修改字段数', '修改摘要']) {
   assert.match(pageWithoutVueComments, new RegExp(`label="${label}"`), `报工修改日志列表必须包含列：${label}`)
 }
 assert.match(pageWithoutVueComments, /openProductionReportRevisionDetail\(row\)/, '报工修改日志必须提供详情入口')

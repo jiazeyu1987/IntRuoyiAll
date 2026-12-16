@@ -50,11 +50,11 @@ class ErpKingdeeMaterialClientImplTest {
         var materials = new java.util.ArrayList<ErpKingdeeMaterial>();
         var rejected = new java.util.LinkedHashSet<String>();
         for (String row : List.of(
-                "[\"A\",\"First\",\"\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\"]",
-                "[\"BAD\",\"Before\",\"\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\"]",
-                "[\"BAD\",\"\",\"\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\"]",
-                "[\"BAD\",\"After\",\"\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\"]",
-                "[\"Z\",\"Last\",\"\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\"]")) {
+                "[\"A\",\"First\",\"\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\",null]",
+                "[\"BAD\",\"Before\",\"\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\",null]",
+                "[\"BAD\",\"\",\"\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\",null]",
+                "[\"BAD\",\"After\",\"\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\",null]",
+                "[\"Z\",\"Last\",\"\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\",null]")) {
             org.springframework.test.util.ReflectionTestUtils.invokeMethod(client, "collectMaterial",
                     JsonUtils.parseTree(row), false, materials, rejected);
         }
@@ -69,7 +69,7 @@ class ErpKingdeeMaterialClientImplTest {
         var client = new ErpKingdeeMaterialClientImpl(new RestTemplate());
         assertThrows(RuntimeException.class, () ->
                 org.springframework.test.util.ReflectionTestUtils.invokeMethod(client, "collectMaterial",
-                        JsonUtils.parseTree("[\"BAD\",\"\",\"\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\",\"not-a-date\"]"),
+                        JsonUtils.parseTree("[\"BAD\",\"\",\"\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\",\"2026-11-28 08:00:00\",\"not-a-date\"]"),
                         true, new java.util.ArrayList<ErpKingdeeMaterial>(), new java.util.LinkedHashSet<String>()));
     }
 
@@ -82,8 +82,8 @@ class ErpKingdeeMaterialClientImplTest {
                         .header(HttpHeaders.SET_COOKIE, "kdservice-sessionid=abc; Path=/"));
         server.expect(requestTo(containsString("ExecuteBillQuery")))
                 .andRespond(withSuccess("""
-                        [[" PR6004005","Raw source material","","CAT","Category","PCS","A","C"],
-                         ["PR6004005","Different source material","","CAT","Category","PCS","B","C"]]
+                        [[" PR6004005","Raw source material","","CAT","Category","PCS","A","C","2025-11-14 16:05:20"],
+                         ["PR6004005","Different source material","","CAT","Category","PCS","B","C","2025-11-15 09:00:00"]]
                         """, MediaType.APPLICATION_JSON));
         server.expect(requestTo(containsString("ExecuteBillQuery")))
                 .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
@@ -118,9 +118,10 @@ class ErpKingdeeMaterialClientImplTest {
                 .andExpect(content().string(containsString("%22StartRow%22%3A0")))
                 .andExpect(content().string(containsString("FNumber+%3C%3E+%27%27")))
                 .andExpect(content().string(containsString("FDocumentStatus+%3D+%27C%27")))
+                .andExpect(content().string(containsString("FCreateDate")))
                 .andExpect(content().string(containsString("%22Limit%22%3A500")))
                 .andRespond(withSuccess("""
-                        [["MAT-001","Product A","12ml","CHLB05_SYS","Finished Goods","PCS","A","C"]]
+                        [["MAT-001","Product A","12ml","CHLB05_SYS","Finished Goods","PCS","A","C","2025-11-14 16:05:20"]]
                         """, MediaType.APPLICATION_JSON));
 
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
@@ -137,6 +138,7 @@ class ErpKingdeeMaterialClientImplTest {
         assertEquals("Product A", materials.get(0).getMaterialName());
         assertEquals("CHLB05_SYS", materials.get(0).getCategoryCode());
         assertEquals("PCS", materials.get(0).getUnitName());
+        assertEquals(LocalDateTime.of(2025, 11, 14, 16, 5, 20), materials.get(0).getSourceCreateTime());
         server.verify();
     }
 
@@ -157,7 +159,7 @@ class ErpKingdeeMaterialClientImplTest {
                 .andExpect(content().string(containsString("%22StartRow%22%3A0")))
                 .andExpect(content().string(containsString("%22Limit%22%3A1")))
                 .andRespond(withSuccess("""
-                        [["MAT-001","Product A","12ml","CHLB05_SYS","Finished Goods","PCS","A","C"]]
+                        [["MAT-001","Product A","12ml","CHLB05_SYS","Finished Goods","PCS","A","C","2025-11-14 16:05:20"]]
                         """, MediaType.APPLICATION_JSON));
 
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
@@ -165,7 +167,7 @@ class ErpKingdeeMaterialClientImplTest {
                 .andExpect(content().string(containsString("%22StartRow%22%3A1")))
                 .andExpect(content().string(containsString("%22Limit%22%3A1")))
                 .andRespond(withSuccess("""
-                        [["MAT-002","Product B","24ml","CHLB05_SYS","Finished Goods","PCS","A","C"]]
+                        [["MAT-002","Product B","24ml","CHLB05_SYS","Finished Goods","PCS","A","C","2025-11-15 09:00:00"]]
                         """, MediaType.APPLICATION_JSON));
 
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
@@ -202,7 +204,8 @@ class ErpKingdeeMaterialClientImplTest {
                 "Finished Goods",
                 "PCS",
                 "A",
-                "C"
+                "C",
+                "2025-11-14 16:05:20"
         )));
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
                 .andExpect(method(org.springframework.http.HttpMethod.POST))
@@ -240,7 +243,7 @@ class ErpKingdeeMaterialClientImplTest {
                 .andExpect(content().string(containsString("FModifyDate+%3C+%272026-01-02+08%3A30%3A00%27")))
                 .andExpect(content().string(containsString("FMATERIALID+ASC")))
                 .andRespond(withSuccess("""
-                        [["MAT-001","Product A","12ml","CHLB05_SYS","Finished Goods","PCS","A","C","2026-01-01T09:00:00.123","source-1"]]
+                        [["MAT-001","Product A","12ml","CHLB05_SYS","Finished Goods","PCS","A","C","2025-11-14 16:05:20","2026-01-01T09:00:00.123","source-1"]]
                         """, MediaType.APPLICATION_JSON));
 
         server.expect(requestTo("https://k3.example.com/K3Cloud/Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc"))
@@ -254,6 +257,7 @@ class ErpKingdeeMaterialClientImplTest {
 
         assertEquals(1, materials.size());
         assertEquals("MAT-001", materials.get(0).getMaterialNumber());
+        assertEquals(LocalDateTime.of(2025, 11, 14, 16, 5, 20), materials.get(0).getSourceCreateTime());
         assertEquals(LocalDateTime.of(2026, 1, 1, 9, 0, 0, 123_000_000),
                 materials.get(0).getSourceModifyTime());
         server.verify();
@@ -304,7 +308,7 @@ class ErpKingdeeMaterialClientImplTest {
                 .andExpect(content().string(containsString("FNumber+in+%28%27A002.09.002.230396%27%29")))
                 .andExpect(content().string(containsString("%22Limit%22%3A1")))
                 .andRespond(withSuccess("""
-                        [["A002.09.002.230396","外标签 (INT)","造影导管4F 通用","CHLB10_SYS","包装物","张","A","C","2025-11-14T16:05:20.16"]]
+                        [["A002.09.002.230396","外标签 (INT)","造影导管4F 通用","CHLB10_SYS","包装物","张","A","C","2025-11-14 16:05:20","2025-11-14T16:05:20.16"]]
                         """, MediaType.APPLICATION_JSON));
 
         List<ErpKingdeeMaterial> materials = client.fetchMaterialsByNumbers(properties,
@@ -314,6 +318,7 @@ class ErpKingdeeMaterialClientImplTest {
         assertEquals("A002.09.002.230396", materials.get(0).getMaterialNumber());
         assertEquals("外标签 (INT)", materials.get(0).getMaterialName());
         assertEquals("包装物", materials.get(0).getCategoryName());
+        assertEquals(LocalDateTime.of(2025, 11, 14, 16, 5, 20), materials.get(0).getSourceCreateTime());
         server.verify();
     }
 
@@ -334,11 +339,12 @@ class ErpKingdeeMaterialClientImplTest {
                 if (page > 0) org.junit.jupiter.api.Assertions.assertTrue(filter.contains("FMATERIALID > '" + page + "'"));
                 assertEquals("FMATERIALID ASC", query.path("OrderString").asText());
                 assertEquals(0, query.path("StartRow").asInt());
-            }).andRespond(withSuccess(i == 2 ? "[]" : "[[\"A\",\"Name\",\"Spec\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\",\"2026-11-29 12:00:00\"," + (i+1) + "]]", MediaType.APPLICATION_JSON));
+            }).andRespond(withSuccess(i == 2 ? "[]" : "[[\"A\",\"Name\",\"Spec\",\"CAT\",\"Category\",\"PCS\",\"A\",\"C\",\"2025-01-02 03:04:05\",\"2026-11-29 12:00:00\"," + (i+1) + "]]", MediaType.APPLICATION_JSON));
         }
         var rows = new ErpKingdeeMaterialClientImpl(template)
                 .fetchMaterialsForReconciliation(buildProperties("https://k3.example.com", 1), List.of("A"));
         assertEquals(List.of("A", "A"), rows.stream().map(ErpKingdeeMaterial::getMaterialNumber).toList());
+        assertEquals(LocalDateTime.of(2025, 1, 2, 3, 4, 5), rows.get(0).getSourceCreateTime());
         server.verify();
     }
 

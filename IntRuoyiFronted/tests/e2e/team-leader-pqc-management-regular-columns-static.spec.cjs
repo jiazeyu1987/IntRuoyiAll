@@ -29,7 +29,7 @@ const expectedBusinessPairs = [
   ['submittedAt', '提交时间'],
   ['employeeUser', 'PQC检验员'],
   ['process', '工序'],
-  ['workOrder', '生产工单'],
+  ['workOrder', '生产订单'],
   ['completionQuantity', '检验数量'],
   ['product', '产品'],
   ['inspectionTask', '检验类型/轮次']

@@ -61,7 +61,7 @@
           第 {{ index + 1 }} 件：{{ valueAt(index) || '未填' }} {{ unit }}
         </button>
       </div>
-      <p>数据暂存在本次填写中，点击“完成”保留；签名提交后才形成正式检验记录。</p>
+      <p>测量值保存在当前检验草稿中，确认后统一签名提交。</p>
     </div>
 
     <div v-else-if="mode === 'table'" class="entry-table-scroll">
@@ -151,6 +151,8 @@ const props = defineProps<{
   lowerLimit?: number | string
   upperLimit?: number | string
   precision?: number
+  initialMode?: 'continuous' | 'paste' | 'table'
+  autofocus?: boolean
 }>()
 const emit = defineEmits<{ (event: 'update:modelValue', values: string[]): void }>()
 const id = `pqc-numeric-${Math.random().toString(36).slice(2)}`
@@ -159,7 +161,7 @@ const modes = [
   { key: 'paste', label: '整列粘贴' },
   { key: 'table', label: '表格核对' }
 ] as const
-const mode = ref<'continuous' | 'paste' | 'table'>('continuous')
+const mode = ref<'continuous' | 'paste' | 'table'>(props.initialMode || 'continuous')
 const current = ref(0)
 const currentInput = ref<HTMLInputElement>()
 const pasteText = ref('')
@@ -271,7 +273,9 @@ watch(
 watch(mode, (value) => {
   if (value === 'continuous') void focusCurrent()
 })
-onMounted(locateMissing)
+onMounted(() => {
+  if (props.autofocus !== false) locateMissing()
+})
 </script>
 
 <style scoped>
@@ -280,9 +284,9 @@ onMounted(locateMissing)
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
-  gap: 12px;
-  font-size: 18px;
-  color: #20352b;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--el-text-color-primary, #303133);
 }
 .entry-toolbar,
 .entry-modes,
@@ -290,7 +294,7 @@ onMounted(locateMissing)
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
 }
 .entry-toolbar {
   justify-content: space-between;
@@ -300,33 +304,34 @@ input,
 textarea {
   font: inherit;
   box-sizing: border-box;
-  border: 1px solid #a9bcb1;
-  border-radius: 8px;
-  background: white;
+  border: 1px solid var(--el-border-color, #dcdfe6);
+  border-radius: 4px;
+  background: var(--el-bg-color, #fff);
   color: inherit;
 }
 button {
-  padding: 10px 16px;
+  padding: 4px 10px;
   cursor: pointer;
-  min-height: 44px;
+  min-height: 30px;
 }
 button[aria-pressed='true'],
 .entry-primary {
   color: white;
-  background: #22382d;
+  border-color: var(--el-color-primary, #409eff);
+  background: var(--el-color-primary, #409eff);
 }
 button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 input {
-  padding: 10px;
+  padding: 5px 8px;
   min-width: 0;
 }
 input:focus,
 textarea:focus,
 button:focus-visible {
-  outline: 3px solid #23836a;
+  outline: 2px solid var(--el-color-primary, #409eff);
   outline-offset: 2px;
 }
 .entry-standard {
@@ -338,13 +343,13 @@ button:focus-visible {
 }
 .entry-continuous > label {
   display: block;
-  font-size: 28px;
+  font-size: 16px;
   font-weight: bold;
-  margin-bottom: 16px;
+  margin-bottom: 6px;
 }
 .entry-current-control input {
-  width: min(320px, 100%);
-  font-size: 36px;
+  width: min(220px, 100%);
+  font-size: 20px;
 }
 .entry-recent {
   display: flex;
@@ -356,6 +361,9 @@ button:focus-visible {
   min-height: 0;
   overflow: auto;
 }
+.entry-table-scroll {
+  max-height: 250px;
+}
 table {
   width: 100%;
   border-collapse: collapse;
@@ -363,13 +371,13 @@ table {
 }
 th,
 td {
-  border-bottom: 1px solid #d8e1db;
-  padding: 8px 14px;
+  border-bottom: 1px solid var(--el-border-color-lighter, #ebeef5);
+  padding: 5px 8px;
 }
 th {
   position: sticky;
   top: 0;
-  background: #edf3ef;
+  background: var(--el-fill-color-light, #f5f7fa);
   z-index: 1;
 }
 td input {

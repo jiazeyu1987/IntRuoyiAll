@@ -1,6 +1,6 @@
-<!-- MES 生产工单列表 -->
+<!-- MES 生产订单列表 -->
 <template>
-  <doc-alert title="MES 生产工单" url="https://doc.iocoder.cn/mes/pro/work-order/" />
+  <doc-alert title="MES 生产订单" url="https://doc.iocoder.cn/mes/pro/work-order/" />
 
   <ContentWrap class="erp-viewport-list">
     <UnifiedListTemplate
@@ -191,7 +191,7 @@
             label="计划开工时间"
             align="center"
             prop="plannedStartTime"
-            :formatter="dateFormatter2"
+            :formatter="dateFormatter"
             :width="getWorkOrderColumnWidthString('plannedStartTime', 180)"
             v-bind="sortColumnAttrs('plannedStartTime')"
           />
@@ -483,7 +483,7 @@ import { erpListIntegerColumnFormatter, formatErpListInteger } from '@/views/erp
 import { useTestMode } from '@/store/modules/testMode'
 
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { dateFormatter, dateFormatter2 } from '@/utils/formatTime'
+import { dateFormatter } from '@/utils/formatTime'
 import { DICT_TYPE } from '@/utils/dict'
 import download from '@/utils/download'
 import { handleTree } from '@/utils/tree'
@@ -543,7 +543,7 @@ const localTestCanPrepare = computed(() => Boolean(localTestPreflight.value?.rea
   && !localTestPreflight.value?.missing.length && !localTestDialog.busy && !localTestResult.value)
 const assertLocalTestAccess = () => {
   if (!testModeEnabled.value || !checkPermi(['mes:pro-work-order:create'])) {
-    throw new Error('仅测试模式且具备生产工单创建权限时可准备虚拟数据')
+    throw new Error('仅测试模式且具备生产订单创建权限时可准备虚拟数据')
   }
 }
 const localTestError = (error: unknown) => error instanceof Error ? error.message : String(error)
@@ -844,7 +844,7 @@ const loadListFromRoute = async () => {
   openForm('detail', openId)
 }
 const handleCreateKingdeeProductionOrder = async (row: WorkOrderTreeRow) => {
-  await message.confirm(`确认根据生产工单 ${row.code} 创建 ERP 测试生产订单？`)
+  await message.confirm(`确认根据生产订单 ${row.code} 创建 ERP 测试生产订单？`)
   erpCreateLoadingId.value = row.id
   try {
     const result = await ProWorkOrderApi.createKingdeeProductionOrder(row.id)

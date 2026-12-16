@@ -334,6 +334,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                 vo.setProductionQuantityFactor(DEFAULT_PRODUCTION_QUANTITY_FACTOR);
                 vo.setInputMaterialIds(Collections.emptyList());
                 vo.setOutputMaterialIds(Collections.emptyList());
+                vo.setOutputMaterialQuantityFactors(Collections.emptyMap());
                 vo.setBatchRecordReports(Collections.emptyList());
                 vo.setFormBindings(Collections.emptyList());
                 result.add(vo);
@@ -345,6 +346,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                     config.getRouteProcessId(), config.getProductionQuantityFactor()));
             vo.setInputMaterialIds(Collections.emptyList());
             vo.setOutputMaterialIds(Collections.emptyList());
+            vo.setOutputMaterialQuantityFactors(Collections.emptyMap());
             vo.setBatchRecordReports(toBatchRecordRespList(
                     batchRecordMap.getOrDefault(routeProcess.getId(), Collections.emptyList()), reportMap));
             vo.setFormBindings(toFormBindingRespList(
@@ -415,6 +417,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
             vo.setOutputMaterialIds(config == null
                     ? Collections.emptyList()
                     : normalizeRouteProcessMaterialIds(config.getOutputMaterialIds()));
+            vo.setOutputMaterialQuantityFactors(config == null
+                    ? Collections.emptyMap() : config.getOutputMaterialQuantityFactors());
             if (flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH
                     && readCurrentBatchBindings
                     && !shouldReadCandidateBatchBindingSnapshot(routeVersion, config)) {
@@ -529,6 +533,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         copy.setProductionQuantityFactor(source.getProductionQuantityFactor());
         copy.setInputMaterialIds(source.getInputMaterialIds());
         copy.setOutputMaterialIds(source.getOutputMaterialIds());
+        copy.setOutputMaterialQuantityFactors(source.getOutputMaterialQuantityFactors());
         copy.setBatchRecordReports(source.getBatchRecordReports());
         copy.setFormBindings(source.getFormBindings());
         copy.setBatchRecordBindingSnapshotExplicit(source.getBatchRecordBindingSnapshotExplicit());
@@ -767,6 +772,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         reqVO.setProductionQuantityFactor(config.getBigDecimal("productionQuantityFactor"));
         reqVO.setInputMaterialIds(parseCandidateSourceIds(config.get("inputMaterialIds")));
         reqVO.setOutputMaterialIds(parseCandidateSourceIds(config.get("outputMaterialIds")));
+        reqVO.setOutputMaterialQuantityFactors(parseCandidateOutputMaterialQuantityFactors(routeVersion,
+                reqVO.getOutputMaterialIds(), config.get("outputMaterialQuantityFactors")));
         reqVO.setBatchRecordReports(parseCandidateBatchRecordReports(config));
         reqVO.setFormBindings(parseCandidateFormBindings(config));
         reqVO.setBatchRecordBindingSnapshotExplicit(config.getBoolean("batchRecordBindingSnapshotExplicit"));
@@ -1648,12 +1655,15 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                     processConfig.getInputMaterialIds()));
             processConfig.setOutputMaterialIds(normalizeRouteProcessMaterialIds(
                     processConfig.getOutputMaterialIds()));
+            processConfig.setOutputMaterialQuantityFactors(normalizeOutputMaterialQuantityFactors(
+                    processConfig.getOutputMaterialIds(), processConfig.getOutputMaterialQuantityFactors()));
             processConfig.setBatchRecordReports(normalizeBatchRecordReports(processConfig));
             processConfig.setFormBindings(resolveAndNormalizeFormBindings(routeId, processConfig));
             processConfig.setBatchRecordBindingSnapshotExplicit(explicitBatchBindingSnapshot ? Boolean.TRUE : null);
         } else {
             processConfig.setInputMaterialIds(Collections.emptyList());
             processConfig.setOutputMaterialIds(Collections.emptyList());
+            processConfig.setOutputMaterialQuantityFactors(Collections.emptyMap());
             processConfig.setFormBindings(Collections.emptyList());
             processConfig.setBatchRecordBindingSnapshotExplicit(null);
         }
@@ -2104,6 +2114,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         List<Long> outputMaterialIds = normalizeRouteProcessMaterialIds(saveConfig.getOutputMaterialIds());
         saveConfig.setInputMaterialIds(inputMaterialIds);
         saveConfig.setOutputMaterialIds(outputMaterialIds);
+        saveConfig.setOutputMaterialQuantityFactors(normalizeOutputMaterialQuantityFactors(
+                outputMaterialIds, saveConfig.getOutputMaterialQuantityFactors()));
         Set<Long> materialIds = new LinkedHashSet<>();
         materialIds.addAll(inputMaterialIds);
         materialIds.addAll(outputMaterialIds);
@@ -2113,6 +2125,54 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         if (itemService.getItemMap(materialIds).size() != materialIds.size()) {
             throw exception(MD_ITEM_NOT_EXISTS);
         }
+    }
+
+    private Map<Long, BigDecimal> normalizeOutputMaterialQuantityFactors(
+            List<Long> outputMaterialIds, Map<Long, BigDecimal> factors) {
+        Map<Long, BigDecimal> normalized = new LinkedHashMap<>();
+        if (factors != null) factors.forEach((id, factor) -> {
+            if (id == null || factor == null || factor.signum() <= 0 || normalized.putIfAbsent(id, factor) != null) {
+                throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, id);
+            }
+        });
+        if (outputMaterialIds.size() != normalized.size() || !normalized.keySet().equals(new LinkedHashSet<>(outputMaterialIds))) {
+            throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, "outputMaterialQuantityFactors");
+        }
+        return normalized;
+    }
+
+    private Map<Long, BigDecimal> parseOutputMaterialQuantityFactors(Object raw) {
+        if (raw == null) return Collections.emptyMap();
+        if (!(raw instanceof JSONObject object)) throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, "outputMaterialQuantityFactors");
+        Map<Long, BigDecimal> result = new LinkedHashMap<>();
+        object.forEach((key, value) -> {
+            try {
+                Long id = Long.valueOf(key);
+                if (!String.valueOf(id).equals(key)
+                        || result.putIfAbsent(id, new BigDecimal(String.valueOf(value))) != null) {
+                    throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, "outputMaterialQuantityFactors");
+                }
+            } catch (RuntimeException ex) {
+                throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, "outputMaterialQuantityFactors");
+            }
+        });
+        return result;
+    }
+
+    private Map<Long, BigDecimal> parseCandidateOutputMaterialQuantityFactors(
+            MesProRouteVersionDO routeVersion, List<Long> outputMaterialIds, Object raw) {
+        Map<Long, BigDecimal> factors = parseOutputMaterialQuantityFactors(raw);
+        if (!MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT.equals(routeVersion.getLifecycleStatus())) {
+            return normalizeOutputMaterialQuantityFactors(outputMaterialIds, factors);
+        }
+        Set<Long> outputIds = new LinkedHashSet<>(outputMaterialIds);
+        for (Map.Entry<Long, BigDecimal> entry : factors.entrySet()) {
+            if (!outputIds.contains(entry.getKey()) || entry.getValue().signum() <= 0) {
+                throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, "outputMaterialQuantityFactors");
+            }
+        }
+        // Drafts with missing factors remain editable; the save path requires one positive factor per output.
+        return factors;
     }
 
     void validateGlobalFormBindingGroups(List<MesProRouteFlowProcessConfigSaveReqVO> processConfigs,

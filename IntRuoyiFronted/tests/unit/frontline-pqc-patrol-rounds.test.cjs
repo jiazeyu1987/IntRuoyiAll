@@ -12,17 +12,18 @@ function extract(names,deps){
   const code=ts.transpileModule(statements.map(s=>s.getText(ast)).join('\n')+`\nreturn {${names.join(',')}}`,{compilerOptions:{target:ts.ScriptTarget.ES2020}}).outputText
   return new Function(...Object.keys(deps),code)(...Object.values(deps))
 }
-const makeTask=n=>({pqcTaskId:100+n,inspectionGroupNo:1,inspectionType:'PATROL',inspectionRuleKey:'PATROL',roundNo:n,
-  regulationVersionId:20,qaProcessId:30,businessDate:'2026-11-04',shiftCode:'PATROL',taskStatus:'PENDING',
+const today='2026-11-04'
+const makeTask=(n,businessDate=today)=>({pqcTaskId:100+n,inspectionType:'PATROL',inspectionRuleKey:'PATROL',roundNo:n,
+  regulationVersionId:20,qaProcessId:30,businessDate,shiftCode:'PATROL',taskStatus:'PENDING',
   plannedInspectionQuantity:5,inspectionItems:[{itemCode:'A'}]})
 
 test('each patrol round displays its earliest persisted task creation time across processes',()=>{
   const options=ref([
-    {pqcTaskOptions:[{...makeTask(1),createTime:2000},{...makeTask(2),createTime:4000}]},
+    {pqcTaskOptions:[{...makeTask(1),createTime:2000},{...makeTask(2),createTime:4000},{...makeTask(8,'2026-11-03'),createTime:500}]},
     {pqcTaskOptions:[{...makeTask(1),createTime:1000},{...makeTask(2),createTime:5000}]}
   ])
   const {pqcPatrolRounds}=extract(['pqcPatrolRounds'],{
-    computed,selectedPqcGroupProcesses:options,toDateTimeValue:value=>new Date(value)
+    computed,selectedPqcDailyProcesses:options,selectedPqcBusinessDate:ref(today),toDateTimeValue:value=>new Date(value)
   })
   assert.deepEqual(pqcPatrolRounds.value,[
     {roundNo:1,pendingCount:2,totalCount:2,cancelled:false,cancelReason:undefined,createTime:1000},
@@ -32,10 +33,10 @@ test('each patrol round displays its earliest persisted task creation time acros
   assert.equal(pqcPatrolRounds.value[0].createTime,1000)
 })
 function harness(){
-  const tasks=[1,2,3,12].map(makeTask)
+  const tasks=[1,2,3,12].map(roundNo=>makeTask(roundNo))
   const process={activeOrderId:10,qaProcessId:30,regulationVersionId:20,pqcTaskOptions:tasks}
   const dependencies={ref,reactive,computed,deviceState:reactive({selectedProcess:process,selectedEmployee:{userId:1},template:{}}),
-    selectedPqcGroupNo:ref(1),selectedPqcPatrolRound:ref(1),selectedPqcInspectionRuleKey:ref('PATROL'),activePqcTaskOptionId:ref(101),
+    selectedPqcDailyProcesses:ref([process]),selectedPqcDailyProcessIds:ref(new Set([30])),selectedPqcBusinessDate:ref(today),selectedPqcPatrolRound:ref(1),selectedPqcInspectionRuleKey:ref('PATROL'),activePqcTaskOptionId:ref(101),
     selectedPqcInspectionKey:ref('A'),activePqcTabKey:ref('A'),isPqcProcessNavigationBlocked:ref(false),
     pqcDraft:reactive({inspectionQuantity:9,scrapQuantity:1}),pqcTaskDrafts:reactive({}),
     pqcSignatureDialogVisible:ref(false),pqcSignaturePassword:ref(''),pqcSubmitResultUncertain:ref(false),
@@ -100,6 +101,7 @@ test('creation uses the server round, refreshes tasks and delegates to the exist
   const calls=[],oldProcess={regulationVersionId:20,qaProcessId:30},freshProcess={...oldProcess,pqcTaskOptions:[makeTask(13)]}
   const dependencies={deviceState:{selectedActiveOrder:{activeOrderId:10},selectedProcess:oldProcess},
     isPqcProcessNavigationBlocked:ref(false),pqcPatrolRoundCreating:ref(false),
+    selectedPqcBusinessDate:ref(today),
     pqcPatrolRounds:ref([{roundNo:1},{roundNo:12}]),currentLoginUserId:ref(1),
     persistCurrentPqcTaskDraft:()=>calls.push('persist'),
     ProFeedbackApi:{createFrontlinePqcPatrolRound:async body=>{calls.push(body);return 13},getPqcProcesses:async()=>[freshProcess]},
@@ -108,7 +110,7 @@ test('creation uses the server round, refreshes tasks and delegates to the exist
   }
   const {createPqcPatrolRound}=extract(['createPqcPatrolRound'],dependencies)
   await createPqcPatrolRound()
-  assert.deepEqual(calls,['persist',{activeOrderId:10,expectedPreviousRoundNo:12},'invalidate',['PATROL',13]])
+  assert.deepEqual(calls,['persist',{activeOrderId:10,businessDate:today,expectedPreviousRoundNo:12},'invalidate',['PATROL',13]])
   assert.equal(dependencies.deviceState.selectedProcess,freshProcess)
   assert.equal(dependencies.pqcPatrolRoundCreating.value,false)
 })
@@ -117,7 +119,7 @@ const operationHarness=()=>{
   h.pqcDraft.inspectionQuantity=9;h.pqcDraft.scrapQuantity=1;h.persistCurrentPqcTaskDraft();
   const pieces={'101:A':['合格','不合格']},selections={};
   const selected=h.getPqcItemSelectionKey(h.tasks[0],'A');selections[selected]={equipmentId:77};
-  const deps={...h,pqcPatrolRoundCreating:ref(false),pqcRoundOperation:reactive({mode:'DRAFT',targetTaskId:103,error:''}),
+  const deps={...h,pqcPatrolRoundCreating:ref(false),pqcRoundOperation:reactive({mode:'DRAFT',targetTaskId:103,businessDate:today,error:''}),
     pqcRoundOperationSource:ref({task:h.tasks[0]}),pqcRoundOperationTargets:ref([{task:h.tasks[2]}]),
     activePqcTaskOption:computed(()=>h.tasks.find(t=>t.pqcTaskId===h.activePqcTaskOptionId.value)),
     pqcTouchedTaskIds:new Set([101]),pqcPieceValues:pieces,pqcItemSelections:selections,
@@ -156,7 +158,7 @@ test('cancelling an empty round needs only confirmation and preserves local draf
   h.ProFeedbackApi.cancelFrontlinePqcPatrolRound=async body=>calls.push(body);
   await h.executePqcRoundOperation();
   assert.equal(h.pqcRoundOperation.error,'');
-  assert.deepEqual(calls,[{activeOrderId:10,roundNo:3}]);
+  assert.deepEqual(calls,[{activeOrderId:10,businessDate:today,roundNo:3}]);
   assert.deepEqual(h.pqcPieceValues['101:A'],['合格','不合格']);
   assert.equal(h.pqcItemSelections[h.getPqcItemSelectionKey(h.tasks[0],'A')].equipmentId,77);
   assert.equal(h.pqcTaskDrafts[h.getPqcTaskDraftKey(h.tasks[0])].inspectionQuantity,9);
@@ -171,7 +173,7 @@ test('restoring a cancelled round confirms its original number and selects it wi
   const {executePqcRoundOperation}=extract(['executePqcRoundOperation'],deps);
   await executePqcRoundOperation();
   assert.equal(h.pqcRoundOperation.error,'');
-  assert.deepEqual(calls,[{activeOrderId:10,roundNo:1},{selectedRound:1}]);
+  assert.deepEqual(calls,[{activeOrderId:10,businessDate:today,roundNo:1},{selectedRound:1}]);
   assert.deepEqual(h.pqcPieceValues['101:A'],['合格','不合格']);
   assert.equal(h.pqcTaskDrafts[h.getPqcTaskDraftKey(h.tasks[0])].inspectionQuantity,9);
 });

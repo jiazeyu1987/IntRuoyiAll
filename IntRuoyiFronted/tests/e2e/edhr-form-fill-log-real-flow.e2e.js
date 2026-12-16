@@ -512,7 +512,7 @@ async function queryFillLog(page, context, expectedActor) {
   await clickFirstEnabled(page.locator('.table-quick-filter').getByRole('button', { name: /查询/ }), '重新查询填写日志')
   const refreshedRow = page.locator('.el-table__body-wrapper .el-table__row').filter({ hasText: context.batchCode }).first()
   await refreshedRow.waitFor({ state: 'visible', timeout: 90000 })
-  await clickFirstEnabled(refreshedRow.getByRole('button', { name: context.workOrderCode }), '生产工单号跳转')
+  await clickFirstEnabled(refreshedRow.getByRole('button', { name: context.workOrderCode }), '生产订单号跳转')
   await page.waitForURL(
     (url) =>
       url.pathname === `${BATCH_ROUTE}/detail` &&

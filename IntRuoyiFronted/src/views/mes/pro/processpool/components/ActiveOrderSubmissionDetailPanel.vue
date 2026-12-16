@@ -176,9 +176,11 @@
               <tbody>
                 <tr>
                   <th>工序名称</th>
+                  <th>报工总数量</th>
                   <th>操作人员</th>
                   <th>装配日期</th>
                   <th>工序名称</th>
+                  <th>报工总数量</th>
                   <th>操作人员</th>
                   <th>装配日期</th>
                 </tr>
@@ -187,6 +189,9 @@
                   :key="pair.key"
                 >
                   <td>{{ pair.left?.processName || blankSummaryField }}</td>
+                  <td data-active-order-summary-process-reported-quantity>
+                    {{ pair.left?.submittedQuantityText ?? blankSummaryField }}
+                  </td>
                   <td>
                     <button
                       type="button"
@@ -210,6 +215,9 @@
                     </button>
                   </td>
                   <td>{{ pair.right?.processName || blankSummaryField }}</td>
+                  <td data-active-order-summary-process-reported-quantity>
+                    {{ pair.right?.submittedQuantityText ?? blankSummaryField }}
+                  </td>
                   <td>
                     <button
                       type="button"
@@ -234,7 +242,7 @@
                   </td>
                 </tr>
                 <tr v-if="!summaryProcessPersonnelPairs.length">
-                  <td colspan="6">{{ blankSummaryField }}</td>
+                  <td colspan="8">{{ blankSummaryField }}</td>
                 </tr>
               </tbody>
             </table>
@@ -362,14 +370,19 @@
                   </div>
                 </div>
                 <div
-                  v-if="process.inputMaterials?.length"
                   class="team-leader-workbench__production-record-input-materials"
                   data-active-order-production-record-input-materials
                 >
                   <div class="team-leader-workbench__production-record-section-title">
-                    输入物料批次号
+                    本工序输入物料及批次
                   </div>
+                  <el-empty
+                    v-if="!process.inputMaterials?.length"
+                    :image-size="48"
+                    description="当前订单路线未配置本工序输入物料"
+                  />
                   <el-table
+                    v-else
                     :data="process.inputMaterials"
                     size="small"
                     border
@@ -557,18 +570,9 @@
                 </table>
                 <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录" />
                 <div class="team-leader-workbench__production-record-totals">
-                  <p>统计口径：按本工序上方提交记录逐笔汇总；已批准合计仅统计“已批准”记录，提交合计包含未批准记录。订单数量是计划数量，差额请对照各笔生产数量、损耗及批准状态核对，不能仅凭差额认定超产或重复提交。</p>
-                  <span>已批准生产数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).approvedOutputQuantity) }}</span>
-                  <span>已批准提交损耗合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).approvedLossQuantity) }}</span>
-                  <span>
-                    提交生产数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).outputQuantity) }}
-                  </span>
-                  <span>
-                    全部提交损耗合计（含未批准）：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).lossQuantity) }}
-                  </span>
-                  <strong>
-                    提交总数量合计：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).totalQuantity) }}
-                  </strong>
+                  <span>生产数量：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).outputQuantity) }}</span>
+                  <span>损耗数量：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).lossQuantity) }}</span>
+                  <span>合计数量：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).totalQuantity) }}</span>
                 </div>
               </section>
             </el-tab-pane>
@@ -609,7 +613,6 @@
                       <h3 class="team-leader-workbench__production-record-process-title">
                         {{ pqcProcess.qaProcessName }}
                       </h3>
-                      <span>{{ detail.routeName }}</span>
                     </div>
                     <el-alert
                       v-if="hasUnclassifiedPqcSubmissions(pqcProcess.submissions)"
@@ -1163,12 +1166,12 @@
         </el-tab-pane>
         <el-tab-pane
           v-if="displayMode === 'full'"
-          label="生产工单"
+          label="生产订单"
           name="workOrder"
           data-team-leader-active-order-detail-work-order-tab
         >
           <section class="order-document">
-            <h3>生产工单</h3>
+            <h3>生产订单</h3>
           <div
             class="order-document__description"
             data-active-order-work-order-highlight
@@ -1918,12 +1921,9 @@
           </table>
           <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录" />
           <div class="team-leader-workbench__production-record-totals">
-            <p>统计口径：按本工序上方提交记录逐笔汇总；已批准合计仅统计“已批准”记录，提交合计包含未批准记录。订单数量是计划数量，差额请对照各笔生产数量、损耗及批准状态核对，不能仅凭差额认定超产或重复提交。</p>
-            <span>已批准生产数量合计：{{ formatTraceQuantity(productionRecordTotals.approvedOutputQuantity) }}</span>
-            <span>已批准提交损耗合计：{{ formatTraceQuantity(productionRecordTotals.approvedLossQuantity) }}</span>
-            <span>提交生产数量合计：{{ formatTraceQuantity(productionRecordTotals.outputQuantity) }}</span>
-            <span>全部提交损耗合计（含未批准）：{{ formatTraceQuantity(productionRecordTotals.lossQuantity) }}</span>
-            <strong>提交总数量合计：{{ formatTraceQuantity(productionRecordTotals.totalQuantity) }}</strong>
+            <span>生产数量：{{ formatTraceQuantity(productionRecordTotals.outputQuantity) }}</span>
+            <span>损耗数量：{{ formatTraceQuantity(productionRecordTotals.lossQuantity) }}</span>
+            <span>合计数量：{{ formatTraceQuantity(productionRecordTotals.totalQuantity) }}</span>
           </div>
         </section>
       </el-dialog>
@@ -2796,7 +2796,7 @@ const openActiveOrderDocument = (link: ActiveOrderDocumentLink) => {
 
 const openWorkOrderList = (workOrderCode: string) => {
   if (!checkPermi(['mes:pro-work-order:query'])) return
-  if (props.handoffReadOnly) { ElMessage.warning('当前为原轮次只读查看，请返回正常业务入口查看生产工单。'); return }
+  if (props.handoffReadOnly) { ElMessage.warning('当前为原轮次只读查看，请返回正常业务入口查看生产订单。'); return }
   router.push({
     path: '/mes/pro/work-order',
     query: { code: workOrderCode }
@@ -2832,7 +2832,7 @@ const activeOrderWorkOrderDisplay = computed(() => {
     productName: detail?.productName || '-',
     unitName: '',
     workshopName: '',
-    createTime: formatDateTime(detail?.workOrderCreateTime)
+    createTime: formatDateTime(detail?.erpCreateTime)
   }
 })
 
@@ -2964,7 +2964,7 @@ const productionMaterialListDocuments = computed<ProductionMaterialListDocument[
       workshopName: activeOrderWorkOrderDisplay.value.workshopName,
       productionOrganization: readProductionMaterialListText(first, ['productionOrganization', 'organizationName']),
       creatorName: readProductionMaterialListText(first, ['creatorName', 'creator', 'createUserName']),
-      createDate: formatDate(first.createTime),
+      createDate: formatDate(first.sourceCreateTime),
       auditorName: readProductionMaterialListText(first, ['auditorName', 'auditUserName', 'reviewerName']),
       auditDate: formatDate(readProductionMaterialListText(first, ['auditTime', 'auditDate', 'reviewTime'])),
       rows
@@ -3900,6 +3900,7 @@ interface ActiveOrderSummaryPair<T> {
 interface ActiveOrderSummaryProcessPersonnelRow {
   key: string
   processName: string
+  submittedQuantityText: string
   operatorText: string
   assemblyDateText: string
   signature?: TeamLeaderActiveOrderSignatureDetailRespVO
@@ -4109,6 +4110,7 @@ const summaryProcessPersonnelRows = computed<ActiveOrderSummaryProcessPersonnelR
         index
       ].join('::'),
       processName: process.processName || blankSummaryField,
+      submittedQuantityText: formatTraceQuantity(process.submittedQuantity),
       operatorText: formatSummarySignatureOperator(latestSubmitterSignature),
       assemblyDateText: formatSummarySignatureDate(latestSubmitterSignature),
       signature: latestSubmitterSignature
@@ -4141,7 +4143,7 @@ const summaryMarketRelease = computed<ActiveOrderMarketReleaseSummary | undefine
       ? {
           signatureId: marketReleaseFact.signatureId,
           signerName: marketReleaseFact.actorName,
-          signedAt: marketReleaseFact.occurredAt,
+          signedAt: marketReleaseFact.signedAt,
           role: 'BATCH_RECORD_RELEASE_APPROVED'
         }
       : undefined

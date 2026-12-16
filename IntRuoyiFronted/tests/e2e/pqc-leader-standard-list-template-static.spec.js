@@ -101,7 +101,7 @@ for (const [key, label, queryParamKey] of [
   ['employeeUserId', 'PQC检验员', 'employeeUserId'],
   ['processId', '工序', 'processId'],
   ['templateType', '模板类型', 'templateType'],
-  ['workOrderCode', '生产工单', 'workOrderCode'],
+  ['workOrderCode', '生产订单', 'workOrderCode'],
   ['productKeyword', '产品', 'productKeyword'],
   ['inspectionType', '检验类型', 'inspectionType'],
   ['roundNo', '轮次', 'roundNo'],
