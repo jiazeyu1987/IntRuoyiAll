@@ -139,6 +139,7 @@ public class DccDistributionTaskServiceImpl implements DccDistributionTaskServic
                 row.setControlledFileId(fileId); row.setVersionNo(file.getVersionNo());
                 row.setDistributionId(distribution.getId()); row.setRecipientId(recipient.getId());
                 row.setDepartmentId(distribution.getDepartmentId()); row.setUserId(recipient.getUserId());
+                row.setRecipientRole(recipient.getRecipientRole());
                 if (department != null) row.setDepartmentName(department.getName());
                 var user = adminUserApi.getUser(recipient.getUserId());
                 if (user != null) row.setCurrentUserName(user.getNickname());
@@ -168,6 +169,7 @@ public class DccDistributionTaskServiceImpl implements DccDistributionTaskServic
     public PageResult<DccDistributionTaskRespVO> getMyDistributionTaskPage(Long userId,
                                                                           DccDistributionTaskPageReqVO reqVO) {
         List<DccDistributionTaskRespVO> rows = distributionRecipientMapper.selectListByUserId(userId).stream()
+                .filter(recipient -> "SIGNER".equals(recipient.getRecipientRole()))
                 .filter(recipient -> recipient.getAcknowledgedAt() == null)
                 .map(this::buildTaskRowOrNull)
                 .filter(Objects::nonNull)
@@ -183,6 +185,7 @@ public class DccDistributionTaskServiceImpl implements DccDistributionTaskServic
     }
 
     private DccDistributionTaskRespVO buildTaskRowOrNull(DccControlledFileDistributionRecipientDO recipient) {
+        if (!"SIGNER".equals(recipient.getRecipientRole())) return null;
         DccControlledFileDistributionDO distribution = distributionMapper.selectById(recipient.getDistributionId());
         if (distribution == null) {
             return null;

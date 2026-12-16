@@ -673,6 +673,7 @@ export interface ControlledFileDistributionStatusVO {
 export interface ControlledFileDistributionRecipientStatusVO {
   id: number
   userId: number
+  recipientRole?: 'DEPARTMENT_LEADER' | 'SIGNER'
   readAt?: number | null
   acknowledgedAt?: number | null
   ackComment?: string | null
@@ -692,7 +693,6 @@ export interface ControlledFileDistributionRecipientAckReqVO {
 
 export interface ControlledFileDistributionRecipientSignReqVO {
   userIds: number[]
-  password: string
   comment?: string
 }
 
@@ -3375,6 +3375,12 @@ export const createDistributionRecipientSignTask = async (
     data
   )
 }
+
+export const getDistributionAssignableUsers = async (
+  id: number | string, distributionId: number | string, recipientId: number | string
+): Promise<Array<{ id: number; name: string }>> => request.get({
+  url: `/dcc/controlled-files/${id}/distributions/${distributionId}/recipients/${recipientId}/assignable-users`
+})
 
 export const buildControlledFilePreviewUrl = (id: number | string) =>
   `${import.meta.env.VITE_BASE_URL}${import.meta.env.VITE_API_URL}/dcc/controlled-files/${id}/preview`

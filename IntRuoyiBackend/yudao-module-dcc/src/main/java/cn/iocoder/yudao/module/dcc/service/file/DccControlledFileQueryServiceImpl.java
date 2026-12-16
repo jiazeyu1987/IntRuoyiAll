@@ -5495,6 +5495,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                                                 new DccControlledFileDistributionRecipientStatusRespVO();
                                         recipientRespVO.setId(recipient.getId());
                                         recipientRespVO.setUserId(recipient.getUserId());
+                                        recipientRespVO.setRecipientRole(recipient.getRecipientRole());
                                         recipientRespVO.setReadAt(recipient.getReadAt());
                                         recipientRespVO.setAcknowledgedAt(recipient.getAcknowledgedAt());
                                         recipientRespVO.setAckComment(recipient.getAckComment());

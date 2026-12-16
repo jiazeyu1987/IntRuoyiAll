@@ -37,6 +37,38 @@ public class DccDistributionReceiptServiceImpl implements DccDistributionReceipt
     @Resource private GxpAuditService gxpAuditService;
     @Resource private cn.iocoder.yudao.module.system.api.user.AdminUserApi adminUserApi;
     @Resource private cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileMessageJobMapper messageJobMapper;
+    @Resource private DccControlledFileMessageDeliveryService messageDeliveryService;
+    @Resource private cn.iocoder.yudao.module.system.api.dept.DeptApi deptApi;
+
+    @Override
+    public java.util.List<cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccWorkflowDistributionRecipientRespVO> getAssignableRecipients(
+            Long userId, Long controlledFileId, Long distributionId, Long recipientId) {
+        Long tenant = TenantContextHolder.getRequiredTenantId();
+        var file = controlledFileMapper.selectById(controlledFileId);
+        var scope = distributionMapper.selectById(distributionId);
+        var leader = distributionRecipientMapper.selectById(recipientId);
+        if (TenantContextHolder.isIgnore() || file == null || scope == null || leader == null
+                || !Objects.equals(file.getTenantId(), tenant) || !Objects.equals(scope.getControlledFileId(), controlledFileId)
+                || file.getControlledTime() == null || file.getActivatedTime() == null || file.getDistributedTime() == null
+                || !RECEIPT_FILE_STATUSES.contains(file.getStatus()) || !"PUBLIC_FOLDER".equals(scope.getDistributionMedium())
+                || !RECEIPT_DISTRIBUTION_STATUSES.contains(scope.getStatus())
+                || !Objects.equals(leader.getDistributionId(), distributionId) || !Objects.equals(leader.getUserId(), userId)
+                || !"DEPARTMENT_LEADER".equals(leader.getRecipientRole()) || leader.getReadAt() == null)
+            throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
+        var dept = deptApi.getDept(scope.getDepartmentId());
+        if (dept == null || !Objects.equals(dept.getLeaderUserId(), userId))
+            throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
+        var job = leader.getMessageJobId() == null ? null : messageJobMapper.selectById(leader.getMessageJobId());
+        if (job == null || !"SENT".equals(job.getStatus()) || job.getSentAt() == null
+                || !Objects.equals(job.getBusinessId(), distributionId) || !Objects.equals(job.getRecipientUserId(), userId))
+            throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
+        var users = adminUserApi.getUserListByDeptIds(java.util.List.of(scope.getDepartmentId()));
+        if (users == null || users.stream().anyMatch(Objects::isNull)) throw new IllegalStateException("部门签收人目录缺失或包含空记录");
+        return users.stream().filter(user -> Objects.equals(user.getDeptId(), scope.getDepartmentId())
+                && Objects.equals(user.getTenantId(), tenant) && Integer.valueOf(0).equals(user.getStatus()))
+                .map(user -> new cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccWorkflowDistributionRecipientRespVO(user.getId(), user.getNickname()))
+                .toList();
+    }
 
     @Override
     @Transactional(rollbackFor=Exception.class)
@@ -99,7 +131,8 @@ public class DccDistributionReceiptServiceImpl implements DccDistributionReceipt
             throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
         DccControlledFileDistributionRecipientDO recipient = distributionRecipientMapper.selectByIdAndTenantForUpdate(tenantId, recipientId);
         if (recipient == null || !Objects.equals(distributionId, recipient.getDistributionId())
-                || !Objects.equals(userId, recipient.getUserId()))
+                || !Objects.equals(userId, recipient.getUserId()) || !"SIGNER".equals(recipient.getRecipientRole())
+                || recipient.getReadAt() == null)
             throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
         if (recipient.getAcknowledgedAt() != null)
             throw exception(cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_DISTRIBUTION_ALREADY_ACKNOWLEDGED);
@@ -124,7 +157,9 @@ public class DccDistributionReceiptServiceImpl implements DccDistributionReceipt
         if (recipients == null || recipients.isEmpty() || recipients.stream().anyMatch(Objects::isNull)
                 || recipients.stream().noneMatch(row -> Objects.equals(row.getId(), recipientId)))
             throw new IllegalStateException("签收汇总缺少正式收件名单");
-        boolean complete = recipients.stream().allMatch(row -> Objects.equals(row.getId(), recipientId) || row.getAcknowledgedAt() != null);
+        var signers = recipients.stream().filter(row -> "SIGNER".equals(row.getRecipientRole())).toList();
+        if (signers.isEmpty()) throw new IllegalStateException("本部门尚未形成指定签收名单");
+        boolean complete = signers.stream().allMatch(row -> row.getAcknowledgedAt() != null);
         if (complete) {
             LocalDateTime completedAt = recipients.stream().map(DccControlledFileDistributionRecipientDO::getAcknowledgedAt)
                     .filter(Objects::nonNull).max(LocalDateTime::compareTo).filter(time -> time.isAfter(acknowledgedAt))
@@ -136,9 +171,54 @@ public class DccDistributionReceiptServiceImpl implements DccDistributionReceipt
     }
 
     @Override
+    @GxpWriteOperation(operationId="dcc.distribution.recipient.assign-signers")
+    @Transactional(rollbackFor = Exception.class)
     public void createDistributionRecipientSign(Long userId, Long controlledFileId, Long distributionId,
             Long recipientId, DccControlledFileDistributionRecipientSignReqVO request) {
-        // Receipt authority cannot alter the frozen audience or grant another user's content access.
-        throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
+        Long tenant = TenantContextHolder.getRequiredTenantId();
+        var login = cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUser();
+        var file = controlledFileMapper.selectByIdAndTenantForUpdate(tenant, controlledFileId);
+        var scope = distributionMapper.selectByIdAndTenantForUpdate(tenant, distributionId);
+        var leader = distributionRecipientMapper.selectByIdAndTenantForUpdate(tenant, recipientId);
+        if (request == null || request.getUserIds() == null || request.getUserIds().isEmpty()
+                || request.getUserIds().stream().anyMatch(Objects::isNull)
+                || request.getUserIds().stream().distinct().count() != request.getUserIds().size()
+                || TenantContextHolder.isIgnore() || login == null || !Objects.equals(login.getId(), userId)
+                || !Objects.equals(login.getTenantId(), tenant) || file == null || scope == null || leader == null
+                || !Objects.equals(file.getTenantId(), tenant) || file.getControlledTime() == null || file.getActivatedTime() == null
+                || file.getDistributedTime() == null || !RECEIPT_FILE_STATUSES.contains(file.getStatus())
+                || !Objects.equals(scope.getControlledFileId(), controlledFileId) || !"PUBLIC_FOLDER".equals(scope.getDistributionMedium())
+                || !RECEIPT_DISTRIBUTION_STATUSES.contains(scope.getStatus()) || !Objects.equals(leader.getDistributionId(), distributionId)
+                || !Objects.equals(leader.getUserId(), userId) || !"DEPARTMENT_LEADER".equals(leader.getRecipientRole())
+                || leader.getReadAt() == null)
+            throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
+        var dept = deptApi.getDept(scope.getDepartmentId());
+        if (dept == null || !Objects.equals(dept.getLeaderUserId(), userId))
+            throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
+        var leaderJob = leader.getMessageJobId() == null ? null : messageJobMapper.selectByIdAndTenantForUpdate(tenant, leader.getMessageJobId());
+        if (leaderJob == null || !"SENT".equals(leaderJob.getStatus()) || leaderJob.getSentAt() == null
+                || !Objects.equals(leaderJob.getBusinessId(), distributionId) || !Objects.equals(leaderJob.getRecipientUserId(), userId))
+            throw exception(CONTROLLED_FILE_DISTRIBUTION_RECEIPT_NOT_ALLOWED);
+        var users = adminUserApi.getUserList(request.getUserIds());
+        if (users == null || users.size() != request.getUserIds().size() || users.stream().anyMatch(user -> user == null
+                || !Objects.equals(user.getTenantId(), tenant) || !Objects.equals(user.getDeptId(), scope.getDepartmentId())
+                || !Integer.valueOf(0).equals(user.getStatus()) || !request.getUserIds().contains(user.getId())))
+            throw new IllegalArgumentException("指定签收人必须是本部门当前启用人员");
+        var existing = distributionRecipientMapper.selectListByDistributionIdForUpdate(tenant, distributionId);
+        if (existing == null) throw new IllegalStateException("下发接收人名单读取失败");
+        if (existing.stream().anyMatch(row -> row != null && "SIGNER".equals(row.getRecipientRole())))
+            throw new IllegalArgumentException("本部门签收人已指定，不能重复指定");
+        for (Long signerId : request.getUserIds()) {
+            var signer = DccControlledFileDistributionRecipientDO.builder().tenantId(tenant).distributionId(distributionId)
+                    .userId(signerId).recipientRole("SIGNER").designatedByUserId(userId).designatedAt(LocalDateTime.now().withNano(0)).build();
+            if (distributionRecipientMapper.insert(signer) != 1 || signer.getId() == null) throw new IllegalStateException("指定签收义务未保存");
+            var job = cn.iocoder.yudao.module.dcc.dal.dataobject.file.DccControlledFileMessageJobDO.builder().tenantId(tenant)
+                    .businessType("DISTRIBUTION").businessId(distributionId).recipientUserId(signerId)
+                    .templateCode("dcc_distribution").status("PENDING").build();
+            if (messageJobMapper.insert(job) != 1 || job.getId() == null
+                    || distributionRecipientMapper.updateById(DccControlledFileDistributionRecipientDO.builder()
+                        .id(signer.getId()).messageJobId(job.getId()).build()) != 1) throw new IllegalStateException("指定签收通知任务未保存");
+            messageDeliveryService.dispatchMessageJob(job, java.util.Map.of());
+        }
     }
 }

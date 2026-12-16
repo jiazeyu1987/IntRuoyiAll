@@ -1444,6 +1444,8 @@
           :width="getDistributionStatusColumnWidthString('operation', 300)"
         >
           <template #default="{ row }">
+            <el-button v-if="row.distributionMedium === 'PUBLIC_FOLDER' && getCurrentLeaderRecipient(row) && !hasAssignedSigners(row)"
+              link type="primary" @click="openReceiptAssignmentDialog(row)">指定签收人</el-button>
             <el-button
               v-if="row.distributionMedium === 'PUBLIC_FOLDER' && getCurrentElectronicReceiptRecipient(row)"
               link
@@ -2120,6 +2122,21 @@
         >
           确认上传
         </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="receiptAssignmentDialog.visible" title="指定本部门签收人" width="520px" destroy-on-close>
+      <el-alert v-if="receiptAssignmentDialog.inlineError" type="error" :closable="false" show-icon
+        :title="receiptAssignmentDialog.inlineError" class="mb-16px" />
+      <el-form-item label="签收人" required>
+        <el-select v-model="receiptAssignmentDialog.userIds" multiple filterable class="w-full"
+          :loading="receiptAssignmentDialog.loadingOptions" placeholder="选择一名或多名本部门签收人">
+          <el-option v-for="user in receiptAssignmentDialog.options" :key="user.id" :label="user.name" :value="user.id" />
+        </el-select>
+      </el-form-item>
+      <template #footer>
+        <el-button type="primary" :loading="receiptAssignmentDialog.submitting" @click="submitReceiptAssignment">确认指定</el-button>
+        <el-button :disabled="receiptAssignmentDialog.submitting" @click="receiptAssignmentDialog.visible = false">取消</el-button>
       </template>
     </el-dialog>
 
@@ -2980,6 +2997,8 @@ import { getDirectoryTree, type ControlledFileDirectoryVO } from '@/api/dcc/cont
 import {
   prepareControlledFileApplicationRestart,
   acknowledgeElectronicDistribution,
+  createDistributionRecipientSignTask,
+  getDistributionAssignableUsers,
   acknowledgePaperDistribution,
   acknowledgeControlledFileTraining,
   approveExternalFileReviewTask,
@@ -3183,6 +3202,9 @@ const trainingAckLoading = ref(false)
 const paperDistributionAckLoadingId = ref<number>()
 const paperDistributionRecoverLoadingId = ref<number>()
 const electronicReceiptLoadingRecipientId = ref<number>()
+const receiptAssignmentDialog = reactive({ visible: false, loadingOptions: false, submitting: false,
+  inlineError: '', distributionId: undefined as number | undefined, recipientId: undefined as number | undefined,
+  options: [] as Array<{ id: number; name: string }>, userIds: [] as number[] })
 const metadataDialogVisible = ref(false)
 const previewInfoDialogs = reactive({
   approval: false,
@@ -6913,9 +6935,56 @@ const getCurrentElectronicReceiptRecipient = (
   if (distribution.distributionMedium !== 'PUBLIC_FOLDER') {
     return undefined
   }
-  return getCurrentDistributionRecipient(distribution)?.acknowledgedAt
-    ? undefined
-    : getCurrentDistributionRecipient(distribution)
+  return (distribution.recipients || []).find((recipient) => recipient.userId === currentUserId.value
+    && recipient.recipientRole === 'SIGNER' && !recipient.acknowledgedAt)
+}
+
+const getCurrentLeaderRecipient = (distribution: ControlledFileDistributionStatusVO) =>
+  distribution.distributionMedium === 'PUBLIC_FOLDER'
+    ? (distribution.recipients || []).find((recipient) => recipient.userId === currentUserId.value
+      && recipient.recipientRole === 'DEPARTMENT_LEADER')
+    : undefined
+
+const hasAssignedSigners = (distribution: ControlledFileDistributionStatusVO) =>
+  (distribution.recipients || []).some((recipient) => recipient.recipientRole === 'SIGNER')
+
+const openReceiptAssignmentDialog = async (distribution: ControlledFileDistributionStatusVO) => {
+  const leader = getCurrentLeaderRecipient(distribution)
+  if (!fileDetail.value || !leader) return
+  receiptAssignmentDialog.visible = true
+  receiptAssignmentDialog.loadingOptions = true
+  receiptAssignmentDialog.inlineError = ''
+  receiptAssignmentDialog.distributionId = distribution.id
+  receiptAssignmentDialog.recipientId = leader.id
+  receiptAssignmentDialog.userIds = []
+  try {
+    receiptAssignmentDialog.options = await getDistributionAssignableUsers(fileDetail.value.id, distribution.id, leader.id)
+  } catch (error) {
+    receiptAssignmentDialog.options = []
+    receiptAssignmentDialog.inlineError = resolveDccApprovalSignatureErrorMessage(error, '读取本部门可用签收人失败')
+  } finally {
+    receiptAssignmentDialog.loadingOptions = false
+  }
+}
+
+const submitReceiptAssignment = async () => {
+  const fileId = fileDetail.value?.id
+  const { distributionId, recipientId, userIds } = receiptAssignmentDialog
+  if (!fileId || !distributionId || !recipientId || !userIds.length) {
+    receiptAssignmentDialog.inlineError = '请选择至少一名签收人。'
+    return
+  }
+  receiptAssignmentDialog.submitting = true
+  receiptAssignmentDialog.inlineError = ''
+  try {
+    await createDistributionRecipientSignTask(fileId, distributionId, recipientId, { userIds })
+    receiptAssignmentDialog.visible = false
+    await reloadAll()
+  } catch (error) {
+    receiptAssignmentDialog.inlineError = resolveDccApprovalSignatureErrorMessage(error, '指定签收人失败')
+  } finally {
+    receiptAssignmentDialog.submitting = false
+  }
 }
 
 const getCurrentDistributionRecipient = (
