@@ -29,9 +29,13 @@
       <el-form-item label="审批来源" prop="approvalSourceMode">
         <el-select v-model="formData.approvalSourceMode" data-testid="dcc-category-approval-source" class="!w-100%" :disabled="formLoading">
           <el-option label="公共审批矩阵" value="PUBLIC_MATRIX" />
-          <el-option :disabled="selectedTaxonomyName !== '其他'" label="本次申请自定义（其他）" value="APPLICATION_CUSTOM" />
+          <el-option :disabled="selectedTaxonomyName !== '其他'" label="其他（本次申请配置）" value="APPLICATION_CUSTOM" />
         </el-select>
-        <div class="mt-1 text-12px text-gray-500">审批来源由此类别明确配置；本次自定义沿用既定主管、会签、批准及文控流程。</div>
+        <div class="mt-1 text-12px text-gray-500">
+          {{ formData.approvalSourceMode === 'APPLICATION_CUSTOM'
+            ? '选择“其他”后无需配置审批矩阵；上传或升版时由编制人设置本次会签部门、批准人及文控审核人，直接主管仍按组织关系确定。'
+            : '公共审批矩阵在类别上统一配置；上传或升版时按矩阵办理。' }}
+        </div>
       </el-form-item>
       <el-form-item v-if="formData.approvalSourceMode === 'PUBLIC_MATRIX'" label="审批矩阵">
         <el-button @click="openApprovalMatrix">配置审批矩阵</el-button>
