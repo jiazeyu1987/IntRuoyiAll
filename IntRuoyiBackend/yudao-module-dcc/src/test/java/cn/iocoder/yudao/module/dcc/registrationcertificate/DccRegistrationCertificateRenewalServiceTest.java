@@ -755,7 +755,7 @@ class DccRegistrationCertificateRenewalServiceTest extends BaseDbUnitTest {
         assertEquals(List.of("tenantId", "actorId", "idempotencyKey", "requestTraceId",
                 "certificateId", "expectedRowVersion", "currentVersionId", "businessFileId",
                 "approvalDate", "effectiveDate", "expiryDate",
-                "categoryChanged", "certificateNo", "classification"), componentNames);
+                "categoryChanged", "certificateNo", "classification", "voidOriginalCertificate", "voidChangeIds"), componentNames);
     }
 
     @Test

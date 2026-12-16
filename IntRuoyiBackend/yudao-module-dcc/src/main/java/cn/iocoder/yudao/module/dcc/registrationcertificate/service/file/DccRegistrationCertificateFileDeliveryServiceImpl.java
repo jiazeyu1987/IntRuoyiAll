@@ -160,8 +160,8 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
         DccRegistrationCertificateFileDO file = registrationFileMapper.selectById(businessFileId);
         if (file == null || !Objects.equals(file.getTenantId(), tenantId)
                 || !"BOUND".equals(file.getStatus())
-                || !("VERSION".equals(file.getOwnerType()) && java.util.Set.of("REGISTRATION_CERTIFICATE", "CERTIFICATE_ATTACHMENT", "FDA_PRODUCT_DESCRIPTION", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(file.getFileKind())
-                || "CHANGE".equals(file.getOwnerType()) && java.util.Set.of("CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(file.getFileKind())
+                || !("VERSION".equals(file.getOwnerType()) && java.util.Set.of("REGISTRATION_CERTIFICATE", "CERTIFICATE_ATTACHMENT", "FDA_PRODUCT_DESCRIPTION", "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING", "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION", "CE_PRODUCT_PROOF_LETTER", "CE_DOC", "CE_IFU", "CE_OTHER_FILE").contains(file.getFileKind())
+                || "CHANGE".equals(file.getOwnerType()) && java.util.Set.of("CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","CHANGE_MODEL_SPECIFICATION","CHANGE_TECHNICAL_REQUIREMENTS","CHANGE_OTHER_FILE","FDA_PRODUCT_DESCRIPTION", "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING", "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION", "CE_PRODUCT_PROOF_LETTER", "CE_DOC", "CE_IFU", "CE_OTHER_FILE").contains(file.getFileKind())
                 || "SUPPORTING_DOCUMENT".equals(file.getOwnerType()) && java.util.Set.of("RENEWAL_ACCEPTANCE_RECEIPT", "RENEWAL_SUPPLEMENT_NOTICE", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(file.getFileKind()))) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACCESS_GRANT_SCOPE_INVALID);
         }
@@ -371,7 +371,6 @@ public class DccRegistrationCertificateFileDeliveryServiceImpl implements DccReg
 
             }
             java.util.List<String> parts=new java.util.ArrayList<>();parts.add(safeSegment(requireText(snapshot.getProductName(), "CE下载文件名产品名称")));
-            parts.add(safeSegment(requireText(facts.getProductCode(), "CE下载文件名产品代码")));
             if(date!=null)parts.add(date.format(APPROVAL_DATE_FORMAT));
             parts.add(safeSegment(requireText(number, "CE下载文件名CE号")));
             if(changed)parts.add("变更文件");if(expired)parts.add("已失效");

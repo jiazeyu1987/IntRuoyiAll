@@ -38,7 +38,7 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
     private static final Set<String> OWNED_COMPANY = Set.of("OWNED_COMPANY");
     private static final Set<String> SORT_ORDERS = Set.of("asc", "desc");
     private static final Set<String> CURRENT_SORT_FIELDS = Set.of(
-            "certificateHolder", "registrationLink", "tradeName", "notifiedBodyCode", "regulationCode", "listingNumber", "customerHeld", "ownProduct", "changeDescription", "firstObtainedDate", "ceRevision", "ceCertificateNo", "ceIssueDate", "registrantName", "modelSpecification", "structureComposition", "intendedUse", "technicalRequirements", "residenceAddress", "productionAddress", "entrustedProduction", "selfProduction", "entrustedEnterpriseName",
+            "certificateHolder", "registrationLink", "tradeName", "notifiedBodyCode", "regulationCode", "listingNumber", "customerHeld", "customerName", "ownProduct", "changeDescription", "firstObtainedDate", "ceRevision", "ceCertificateNo", "ceIssueDate", "registrantName", "modelSpecification", "structureComposition", "intendedUse", "technicalRequirements", "residenceAddress", "productionAddress", "entrustedProduction", "selfProduction", "entrustedEnterpriseName",
             "certificateType", "certificateStatus", "productNameEn", "productCode", "kpNumber", "submissionType", "approvalLetterStatus", "factoryRegistrationStatus", "listingDate",
             "certificateNo",
             "ownerCompanyName",
@@ -55,7 +55,7 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
             "reminder",
             "remark");
     private static final Set<String> OLD_INDEX_SORT_FIELDS = Set.of("projectCode",
-            "certificateHolder", "registrationLink", "tradeName", "notifiedBodyCode", "regulationCode", "listingNumber", "customerHeld", "ownProduct", "changeDescription", "firstObtainedDate", "approvalDate", "effectiveDate", "remark", "ceRevision", "ceCertificateNo", "ceIssueDate", "registrantName", "modelSpecification", "structureComposition", "intendedUse", "technicalRequirements", "residenceAddress", "productionAddress", "entrustedProduction", "selfProduction", "entrustedEnterpriseName",
+            "certificateHolder", "registrationLink", "tradeName", "notifiedBodyCode", "regulationCode", "listingNumber", "customerHeld", "customerName", "ownProduct", "changeDescription", "firstObtainedDate", "approvalDate", "effectiveDate", "remark", "ceRevision", "ceCertificateNo", "ceIssueDate", "registrantName", "modelSpecification", "structureComposition", "intendedUse", "technicalRequirements", "residenceAddress", "productionAddress", "entrustedProduction", "selfProduction", "entrustedEnterpriseName",
             "certificateType", "certificateStatus", "productNameEn", "productCode", "kpNumber", "submissionType", "approvalLetterStatus", "factoryRegistrationStatus", "listingDate",
             "certificateNo",
             "ownerCompanyName",
@@ -264,7 +264,7 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
                 .ownerCompanyId(row.getOwnerCompanyId())
                 .ownerCompanyName(ownerCompanyName)
                 .productMasterId(row.getProductMasterId())
-                .factsJson(row.getFactsJson())
+                .factsJson(displayFactsJson(row.getFactsJson()))
                 .productName(row.getProductName())
                 .projectCodeId(row.getProjectCodeId())
                 .projectCode(row.getProjectCode())
@@ -283,6 +283,7 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
                 .approvalDate(row.getApprovalDate())
                 .effectiveDate(row.getEffectiveDate())
                 .expiryDate(row.getExpiryDate())
+                .expired(isExpiredFacts(row.getFactsJson()))
                 .build();
     }
 
@@ -301,7 +302,7 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
                 .ownerCompanyId(row.getOwnerCompanyId())
                 .ownerCompanyName(ownerCompanyName)
                 .productMasterId(row.getProductMasterId())
-                .factsJson(row.getFactsJson())
+                .factsJson(displayFactsJson(row.getFactsJson()))
                 .productName(row.getProductName())
                 .projectCodeId(row.getProjectCodeId())
                 .projectCode(row.getProjectCode())
@@ -334,6 +335,20 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
                 .reminderColor(reminder.colorCode())
                 .visualState(reminder.thresholdLevel())
                 .build();
+    }
+
+    private boolean isExpiredFacts(String factsJson) {
+        var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(factsJson);
+        return facts.isExpired(businessClock.businessDate());
+    }
+
+    private String displayFactsJson(String factsJson) {
+        var facts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(factsJson);
+        if (facts.isFda() || "REVOKED".equals(facts.getCertificateStatus())
+                || "SUSPENDED".equals(facts.getCertificateStatus())) return factsJson;
+        Map<String, Object> displayFacts = new LinkedHashMap<>(JsonUtils.parseObject(factsJson, Map.class));
+        displayFacts.put("certificateStatus", facts.isExpired(businessClock.businessDate()) ? "EXPIRED" : "VALID");
+        return JsonUtils.toJsonString(displayFacts);
     }
 
     private DccRegistrationCertificateReminderEvaluation reminderState(
@@ -395,7 +410,10 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
             value.setPageSize(100);
         }
         if (value.getCertificateType() != null && !Set.of("DOMESTIC", "CE", "FDA").contains(value.getCertificateType())) throw new IllegalArgumentException("注册证类型无效");
-        if (value.getFieldFilters() != null && !Set.of("projectCode", "certificateHolder", "certificateStatus", "productNameEn", "productCode", "tradeName", "notifiedBodyCode", "submissionType", "kpNumber", "regulationCode", "listingNumber", "approvalLetterStatus", "factoryRegistrationStatus", "registrationLink", "remark", "customerHeld", "ownProduct", "changeDescription", "structureComposition", "intendedUse", "technicalRequirements", "residenceAddress", "entrustedProduction", "selfProduction", "entrustedEnterpriseName").containsAll(value.getFieldFilters().keySet())) throw new IllegalArgumentException("注册证筛选字段无效");
+        if ("CE".equals(value.getCertificateType()) && ("productCode".equals(value.getSortField())
+                || value.getFieldFilters() != null && value.getFieldFilters().containsKey("productCode")))
+            throw new IllegalArgumentException("CE注册证不支持按产品代码筛选或排序");
+        if (value.getFieldFilters() != null && !Set.of("projectCode", "certificateHolder", "certificateStatus", "productNameEn", "productCode", "tradeName", "notifiedBodyCode", "submissionType", "kpNumber", "regulationCode", "listingNumber", "approvalLetterStatus", "factoryRegistrationStatus", "registrationLink", "remark", "customerHeld", "customerName", "ownProduct", "changeDescription", "structureComposition", "intendedUse", "technicalRequirements", "residenceAddress", "entrustedProduction", "selfProduction", "entrustedEnterpriseName").containsAll(value.getFieldFilters().keySet())) throw new IllegalArgumentException("注册证筛选字段无效");
         for(LocalDate[] range:new LocalDate[][]{{value.getCeIssueStart(),value.getCeIssueEnd()},{value.getListingStart(),value.getListingEnd()},{value.getFirstObtainedStart(),value.getFirstObtainedEnd()},{value.getApprovalStart(),value.getApprovalEnd()},{value.getEffectiveStart(),value.getEffectiveEnd()},{value.getExpiryStart(),value.getExpiryEnd()}})
             if(range[0]!=null&&range[1]!=null&&range[0].isAfter(range[1]))throw new ServiceException(400, "日期起始不能晚于截止");
         return value;
@@ -406,6 +424,8 @@ public class DccRegistrationCertificateQueryServiceImpl implements DccRegistrati
         String sortOrder = trimToNull(query.getSortOrder());
         query.setSortField(sortField);
         query.setSortOrder(sortOrder == null ? null : sortOrder.toLowerCase(Locale.ROOT));
+        if ("CE".equals(query.getCertificateType()) && "productCode".equals(sortField))
+            throw new ServiceException(REGISTRATION_CERTIFICATE_SORT_INVALID);
         if (query.getSortField() == null && query.getSortOrder() == null) {
             return;
         }

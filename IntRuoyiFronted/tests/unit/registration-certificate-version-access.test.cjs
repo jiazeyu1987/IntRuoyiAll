@@ -10,7 +10,7 @@ function actions(prompt, submit) {
   const begin = script.content.indexOf('const requestingOldAccessId =')
   const end = script.content.indexOf('const openOldDetail', begin)
   const text = script.content.slice(begin, end) + '\nreturn { requestOldAccess, requestingOldAccessId };'
-  return new Function('ref', 'ElMessageBox', 'submitRegistrationCertificateAccessRequest', 'createSecureUuid', 'message', ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText)(require('vue').ref, { prompt }, submit, () => 'uuid', { success() {} })
+  return new Function('ref', 'ElMessageBox', 'submitRegistrationCertificateAccessRequest', 'createSecureUuid', 'message', 'oldAccessSubmissionKeys', ts.transpileModule(text, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText)(require('vue').ref, { prompt }, submit, () => 'uuid', { success() {} }, new Map())
 }
 test('old certificate requests retain approval type, prevent duplicates, and release loading', async () => {
   let resolve, calls = []

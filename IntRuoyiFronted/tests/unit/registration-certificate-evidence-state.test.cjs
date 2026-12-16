@@ -74,7 +74,7 @@ test('all displayed category facts have sort options and changing category clear
  const query={certificateType:'FDA',fieldFilters:{customerHeld:'true'},listingStart:'2026-01-01',sortField:'listingDate',expiryEnd:'2025-01-01'}
  const c=mount('shared/CategoryFilters.vue',{query})
  try{
-  for(const field of ['ownProduct','certificateHolder','registrationLink','regulationCode','listingNumber','customerHeld','approvalLetterStatus','factoryRegistrationStatus','approvalDate','listingDate'])assert.equal(c.state.sorts.includes(field),true,field)
+  for(const field of ['ownProduct','certificateHolder','registrationLink','regulationCode','listingNumber','customerHeld','customerName','approvalLetterStatus','factoryRegistrationStatus','approvalDate','listingDate'])assert.equal(c.state.sorts.includes(field),true,field)
   c.props.query.certificateType='CE';c.state.changeType();await drain()
   assert.deepEqual(query.fieldFilters,{});assert.equal(query.listingStart,undefined);assert.equal(query.expiryEnd,undefined);assert.equal(query.sortField,undefined)
   for(const field of ['tradeName','notifiedBodyCode','ceRevision','ceCertificateNo','ceIssueDate','entrustedProduction','selfProduction','intendedUse'])assert.equal(c.state.sorts.includes(field),true,field)

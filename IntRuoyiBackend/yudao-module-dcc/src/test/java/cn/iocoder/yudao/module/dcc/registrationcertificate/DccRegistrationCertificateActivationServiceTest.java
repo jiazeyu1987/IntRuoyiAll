@@ -104,6 +104,7 @@ class DccRegistrationCertificateActivationServiceTest extends BaseDbUnitTest {
         Long changedSnapshotId = seedChangedCurrentSnapshot(fixture.currentVersionId(), "Product B", 2);
         insertLifecycleEvent(fixture.certificateId(), fixture.currentVersionId(), fixture.currentVersionId(),
                 fixture.currentSnapshotId(), changedSnapshotId, "change-1", "CHANGE_APPLIED", 2, 2);
+        seedAppliedProductNameChange(fixture, changedSnapshotId, "change-1", "Product A", "Product B");
 
         DccRegistrationCertificateActivationResult result = activateOrFail(command(fixture, "activation-replay"));
 
@@ -367,6 +368,32 @@ class DccRegistrationCertificateActivationServiceTest extends BaseDbUnitTest {
                 VALUES (1, 10, ?, ?, ?, ?, ?, ?, ?, ?, 2, ?, 99, '{}', ?, '99')
                 """, certificateId, sourceVersionId, targetVersionId, sourceSnapshotId, targetSnapshotId,
                 eventKey, eventType, sequence, targetRevision, LocalDateTime.of(2026, 8, 17, 9, sequence));
+    }
+
+    private void seedAppliedProductNameChange(PendingFixture fixture, Long changedSnapshotId,
+                                               String eventKey, String before, String after) {
+        Long eventId = jdbcTemplate.queryForObject("""
+                SELECT id FROM dcc_registration_certificate_lifecycle_event
+                 WHERE tenant_id=1 AND certificate_id=? AND event_key=?
+                """, Long.class, fixture.certificateId(), eventKey);
+        jdbcTemplate.update("""
+                INSERT INTO dcc_registration_certificate_change
+                  (tenant_id, owner_company_id, certificate_id, source_version_id, source_snapshot_id,
+                   resulting_snapshot_id, event_id, approval_date, selected_change_types_json,
+                   status, row_version, actor_id, applied_at, creator)
+                VALUES (1, 10, ?, ?, ?, ?, ?, '2026-08-17', JSON_ARRAY('PRODUCT_NAME'),
+                        'APPLIED', 1, 99, '2026-08-17 10:00:00', '99')
+                """, fixture.certificateId(), fixture.currentVersionId(), fixture.currentSnapshotId(),
+                changedSnapshotId, eventId);
+        Long changeId = jdbcTemplate.queryForObject("""
+                SELECT id FROM dcc_registration_certificate_change WHERE tenant_id=1 AND event_id=?
+                """, Long.class, eventId);
+        jdbcTemplate.update("""
+                INSERT INTO dcc_registration_certificate_change_item
+                  (tenant_id, change_id, item_type, before_value_json, after_value_json, sort_order, creator)
+                VALUES (1, ?, 'PRODUCT_NAME', ?, ?, 1, '99')
+                """, changeId, cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(before),
+                cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(after));
     }
 
     private void assertCurrentOldSwitch(PendingFixture fixture, Long expectedSnapshotId) {

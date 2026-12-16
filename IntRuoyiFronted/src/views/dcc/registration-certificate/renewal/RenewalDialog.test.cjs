@@ -5,7 +5,7 @@ const vm = require('node:vm')
 const ts = require('typescript')
 const source = fs.readFileSync(__dirname + '/RenewalDialog.vue', 'utf8').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const script = ts.transpileModule(source.replace(/^import[\s\S]*?from '[^']+'\r?$/gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText
-function load(type, valid = true) {
+function load(type, valid = true, historyResult = Promise.resolve([])) {
   const calls = [], messages = []
   const props = { modelValue: true, certificate: { factsJson: JSON.stringify({ certificateType: type, ceCertificates: [{ revision: "R04", certificateNo: "CE-CURRENT" }] }), certificateId: 1, rowVersion: 2, versionId: 3 } }
   const context = {
@@ -16,16 +16,18 @@ function load(type, valid = true) {
     parseFacts: JSON.parse, FormData, Date, generateUUID: () => 'uuid',
     createSubmissionKey: () => { let key; return { get: () => key ??= 'uuid', clear: () => { key = undefined } } },
     formatRegistrationCertificateDate: String, resolveRegistrationCertificateUserMessage: error => error.message,
-    submitRegistrationCertificateRenewal: async (...args) => calls.push(args)
+    submitRegistrationCertificateRenewal: async (...args) => calls.push(args),
+    getRegistrationCertificateHistory: () => historyResult
   }
   vm.createContext(context)
-  vm.runInContext(script + ';globalThis.exposed={isCeRenewal,form,formRef,selectedFile,submit,rules,revalidateRenewalDateFields,submitError,saving,currentCertificateNo,resetForm}', context)
+  vm.runInContext(script + ';globalThis.exposed={isCeRenewal,form,formRef,selectedFile,submit,rules,revalidateRenewalDateFields,submitError,historyError,historyLoading,saving,currentCertificateNo,resetForm}', context)
   const e = context.exposed
   e.formRef.value = { validate: async callback => { callback(valid); return valid } }
   e.selectedFile.value = new Blob(['certificate'], { type: 'application/pdf' })
   Object.assign(e.form, { approvalDate: '2020-01-01', effectiveDate: '2020-02-01', expiryDate: '2030-01-01', certificateNo: 'CE-NEW' })
   return { e, calls, context, messages }
 }
+const settleHistory = async () => { await Promise.resolve(); await Promise.resolve() }
 test('CE factsJson selects the CE form and submits only its three editable fields', async () => {
   const { e, calls } = load('CE')
   assert.equal(e.isCeRenewal.value, true)
@@ -39,6 +41,7 @@ test('CE factsJson selects the CE form and submits only its three editable field
 })
 test('domestic renewal keeps three dates and category decision', async () => {
   const { e, calls } = load('DOMESTIC')
+  await settleHistory()
   assert.equal(e.isCeRenewal.value, false)
   await e.submit()
   assert.equal(calls.length, 1)
@@ -71,6 +74,7 @@ test('server failure stays visible, releases loading and never reports success',
 
 test('missing renewal workflow points to the configuration owner inline', async () => {
   const { e, context, messages } = load('DOMESTIC')
+  await settleHistory()
   context.submitRegistrationCertificateRenewal = async () => { throw new Error('流程定义不存在') }
   await e.submit()
   assert.equal(e.submitError.value, '未找到注册证延续审批流程。请联系流程配置负责人核对延续流程及业务绑定后重试。')
@@ -81,6 +85,14 @@ test('missing renewal workflow points to the configuration owner inline', async 
 test('CE current identity and reopening reset use the current Rev number', () => {
   const { e } = load('CE')
   assert.equal(e.currentCertificateNo.value, 'CE-CURRENT')
+})
+test('domestic renewal cannot submit when history needed for void selection cannot be read', async () => {
+  const { e, calls } = load('DOMESTIC', true, Promise.reject(new Error('history unavailable')))
+  await settleHistory()
+  assert.equal(e.historyLoading.value, false)
+  assert.equal(e.historyError.value, 'history unavailable')
+  await e.submit()
+  assert.equal(calls.length, 0)
 })
 test('first blur has explicit Chinese feedback and no implicit required validator', () => {
   const { e } = load('DOMESTIC')
