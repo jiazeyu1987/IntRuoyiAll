@@ -2903,7 +2903,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             recordAccess(id,userId,DccAccessTypeEnum.DOWNLOAD,false,"WARNING_UNCONFIRMED",audit);
             throw exception(CONTROLLED_FILE_DOWNLOAD_WARNING_UNCONFIRMED);
         }
-        var policy = DccArchiveAccessService.isArchived(file) && !canReadHistoricalVersion(userId, file, null)
+        var policy = DccArchiveAccessService.isArchived(file) && archiveAccess.canRead(userId, file)
                 ? (archiveAccess.canDownload(userId, file, attachmentId) ? DccDownloadPolicyDecision.allow()
                     : DccDownloadPolicyDecision.deny("ARCHIVE_DOWNLOAD_DENIED"))
                 : decideAttachmentDownload(userId,file);
