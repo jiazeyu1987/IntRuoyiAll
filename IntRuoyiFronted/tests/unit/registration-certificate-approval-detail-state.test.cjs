@@ -20,6 +20,7 @@ function mount(get){
  const script=compileScript(descriptor,{id:path}),compiled=compileTemplate({id:path,source:descriptor.template.content,compilerOptions:{bindingMetadata:script.bindings}});assert.deepEqual(compiled.errors,[])
  const exports={},template={}
  const field=vue.defineComponent({props:['modelValue'],setup:p=>()=>vue.h('facts',{facts:p.modelValue},JSON.stringify(p.modelValue))})
+  const comparison=vue.defineComponent({props:['before','after'],setup:p=>()=>vue.h('comparison',{},JSON.stringify([p.before,p.after]))})
  const viewer=vue.defineComponent({props:['previewSource'],setup:p=>()=>vue.h('viewer',{previewSource:p.previewSource})})
  new Function('exports','require','ref','computed','watch','shallowRef',transpile(script.content))(exports,id=>{
   if(id==='vue')return vue
@@ -30,6 +31,7 @@ function mount(get){
   if(id.endsWith('/state'))return registrationState
   if(id.endsWith('/changeDisplay'))return changes
   if(id.includes('FactsFields'))return {default:field}
+  if(id.endsWith('/modify/AttributeComparison.vue'))return {default:comparison}
   if(id.includes('controlled-file/view'))return {default:viewer}
   throw Error('unexpected import '+id)
  },vue.ref,vue.computed,vue.watch,vue.shallowRef)

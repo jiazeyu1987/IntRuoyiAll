@@ -149,7 +149,7 @@ public class DccRegistrationCertificateProjectCodeFileAssociationService {
                 .eq(DccRegistrationCertificateFileDO::getTenantId,tenantId)
                 .eq(DccRegistrationCertificateFileDO::getOwnerType,ownerType)
                 .eq(DccRegistrationCertificateFileDO::getOwnerId,ownerId)
-                .in(DccRegistrationCertificateFileDO::getFileKind,java.util.List.of("REGISTRATION_CERTIFICATE","CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION"))
+                .in(DccRegistrationCertificateFileDO::getFileKind,java.util.List.of("REGISTRATION_CERTIFICATE","CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","CHANGE_MODEL_SPECIFICATION","CHANGE_TECHNICAL_REQUIREMENTS","CHANGE_OTHER_FILE","FDA_PRODUCT_DESCRIPTION", "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING", "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_PRODUCT_PROOF_LETTER", "CE_DOC", "CE_IFU", "CE_OTHER_FILE"))
                 .eq(DccRegistrationCertificateFileDO::getStatus,FILE_STATUS_BOUND));
         if(files.isEmpty())return;
         var path=ensureRegistrationCertificateTaxonomyPath();
@@ -198,7 +198,7 @@ public class DccRegistrationCertificateProjectCodeFileAssociationService {
                            AND s.id = (SELECT MAX(s2.id) FROM dcc_registration_certificate_snapshot s2 WHERE s2.tenant_id=v.tenant_id AND s2.version_id=v.id AND s2.deleted=0)
                          WHERE f.deleted = 0 AND f.tenant_id = ?
                            AND f.owner_type = 'VERSION'
-                           AND f.file_kind IN ('REGISTRATION_CERTIFICATE','CERTIFICATE_ATTACHMENT','FDA_PRODUCT_DESCRIPTION')
+                           AND f.file_kind IN ('REGISTRATION_CERTIFICATE','CERTIFICATE_ATTACHMENT','FDA_PRODUCT_DESCRIPTION','FDA_PRODUCT_DESCRIPTION_SUMMARY','FDA_PRODUCT_DESCRIPTION_LABELING','FDA_PRODUCT_DESCRIPTION_OTHER','CE_PRODUCT_PROOF_LETTER','CE_DOC','CE_IFU','CE_OTHER_FILE')
                            AND f.status = 'BOUND'
                            AND EXISTS (SELECT 1 FROM dcc_registration_certificate_product bp WHERE bp.tenant_id=c.tenant_id AND bp.certificate_id=c.id AND bp.state='BOUND' AND bp.project_code_id=?)
                         UNION ALL
@@ -237,7 +237,7 @@ public class DccRegistrationCertificateProjectCodeFileAssociationService {
                            AND s.id = ch.resulting_snapshot_id
                          WHERE f.deleted = 0 AND f.tenant_id = ?
                            AND f.owner_type = 'CHANGE'
-                           AND f.file_kind IN ('CHANGE_APPROVAL','CERTIFICATE_ATTACHMENT','FDA_PRODUCT_DESCRIPTION') AND ch.status='APPLIED'
+                           AND f.file_kind IN ('CHANGE_APPROVAL','CERTIFICATE_ATTACHMENT','CHANGE_MODEL_SPECIFICATION','CHANGE_TECHNICAL_REQUIREMENTS','CHANGE_OTHER_FILE','FDA_PRODUCT_DESCRIPTION','FDA_PRODUCT_DESCRIPTION_SUMMARY','FDA_PRODUCT_DESCRIPTION_LABELING','FDA_PRODUCT_DESCRIPTION_OTHER','CE_PRODUCT_PROOF_LETTER','CE_DOC','CE_IFU','CE_OTHER_FILE') AND ch.status='APPLIED'
                            AND f.status = 'BOUND'
                            AND EXISTS (SELECT 1 FROM dcc_registration_certificate_product bp WHERE bp.tenant_id=c.tenant_id AND bp.certificate_id=c.id AND bp.state='BOUND' AND bp.project_code_id=?)
                          ORDER BY business_file_id

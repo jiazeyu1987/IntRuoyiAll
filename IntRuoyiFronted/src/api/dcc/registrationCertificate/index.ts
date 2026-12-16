@@ -35,7 +35,7 @@ export type DccRegistrationCertificateReminderFilterState =
   | 'CE_T_3'
 
 export type RegistrationCertificateSortField =
-  | 'certificateHolder' | 'registrationLink' | 'tradeName' | 'notifiedBodyCode' | 'regulationCode' | 'listingNumber' | 'customerHeld' | 'ownProduct' | 'changeDescription' | 'firstObtainedDate' | 'approvalDate' | 'effectiveDate' | 'expiryDate' | 'remark' | 'ceRevision' | 'ceCertificateNo' | 'ceIssueDate' | 'registrantName' | 'modelSpecification' | 'structureComposition' | 'intendedUse' | 'technicalRequirements' | 'residenceAddress' | 'productionAddress' | 'entrustedProduction' | 'selfProduction' | 'entrustedEnterpriseName'
+  | 'certificateHolder' | 'registrationLink' | 'tradeName' | 'notifiedBodyCode' | 'regulationCode' | 'listingNumber' | 'customerHeld' | 'customerName' | 'ownProduct' | 'changeDescription' | 'firstObtainedDate' | 'approvalDate' | 'effectiveDate' | 'expiryDate' | 'remark' | 'ceRevision' | 'ceCertificateNo' | 'ceIssueDate' | 'registrantName' | 'modelSpecification' | 'structureComposition' | 'intendedUse' | 'technicalRequirements' | 'residenceAddress' | 'productionAddress' | 'entrustedProduction' | 'selfProduction' | 'entrustedEnterpriseName'
   | 'certificateType' | 'certificateStatus' | 'productNameEn' | 'productCode' | 'kpNumber' | 'submissionType' | 'approvalLetterStatus' | 'factoryRegistrationStatus' | 'listingDate'
   | 'certificateNo'
   | 'ownerCompanyName'
@@ -119,6 +119,7 @@ export interface DccRegistrationCertificatePageItemVO {
   approvalDate?: DccRegistrationCertificateLocalDateValue
   effectiveDate?: DccRegistrationCertificateLocalDateValue
   expiryDate?: DccRegistrationCertificateLocalDateValue
+  expired?: boolean
 }
 
 export interface DccRegistrationCertificateOldIndexItemVO {
@@ -229,6 +230,7 @@ export interface DccRegistrationCertificateDraftReqVO {
   approvalDate?: string
   effectiveDate: string
   expiryDate: string
+  expired?: boolean
   classification: string
   registrantName?: string
   modelSpecification?: string
@@ -690,6 +692,8 @@ export interface RegistrationCertificateAttributeInput {
   projectCode?: string
   reason: string
   sourceRequestId?: number | string
+  factsChanges?: Record<string, unknown>
+  snapshotChanges?: Record<string, unknown>
 }
 const attributeBase = '/dcc/registration-certificates/attribute-modifications'
 export const submitCertificateAttributes = (id: number | string, data: RegistrationCertificateAttributeInput, key: string) =>

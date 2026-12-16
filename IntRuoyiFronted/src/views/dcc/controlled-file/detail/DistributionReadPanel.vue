@@ -5,7 +5,7 @@
       <p>查阅和电子签名均限定本次下发版本。</p>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
       <template v-if="identity && authorized">
-        <ProtectedPdfViewer :preview-source="previewSource" :title="fileName" @opened="confirmOfficeOpened" />
+        <ProtectedPdfViewer :preview-source="previewSource" :title="fileName" @opened="confirmOfficeOpened" @pdf-opened="confirmPdfOpened" />
         <el-alert v-if="openedError" :title="openedError" type="error" :closable="false" show-icon />
         <p v-if="openedRecorded">本次正文打开记录已保存。</p>
         <el-alert v-if="receiptAcknowledged" title="该文件已签收，无需重复签收。" type="success" :closable="false" show-icon />
@@ -140,6 +140,24 @@ const confirmOfficeOpened = async (event: { source: OnlineFilePreviewSource; met
   } catch (cause) {
     if (attempt === generation) openedError.value = cause instanceof Error ? cause.message : '正文打开记录保存失败'
   } finally { if (attempt === generation) opening.value = false }
+}
+const confirmPdfOpened = async (event: { source: OnlineFilePreviewSource; metadata: ControlledFilePreviewMetadataVO }) => {
+  const task = identity.value, attempt = generation, source = event.source
+  if (!authorized.value || !task || openedRecorded.value || event.metadata.previewKind !== 'PDF'
+    || source.type !== 'DCC_CONTROLLED_FILE' || String(source.controlledFileId) !== task.controlledFileId
+    || !source.distribution || source.distribution.controlledFileId !== task.controlledFileId
+    || source.distribution.distributionId !== task.distributionId || source.distribution.recipientId !== task.recipientId
+    || source.distribution.versionNo !== task.versionNo
+    || source.distribution.approvalProcessInstanceId !== task.approvalProcessInstanceId) return
+  try {
+    const metadata = await getControlledFilePreviewMetadata(task.controlledFileId, task)
+    if (attempt !== generation) return
+    if (metadata.distributionBodyOpened !== true) throw new Error('正文打开记录尚未保存，请重新打开正文')
+    openedRecorded.value = true
+    openedError.value = ''
+  } catch (cause) {
+    if (attempt === generation) openedError.value = cause instanceof Error ? cause.message : '正文打开状态读取失败'
+  }
 }
 onBeforeUnmount(() => { generation++; authorized.value = false })
 </script>

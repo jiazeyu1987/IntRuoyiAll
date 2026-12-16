@@ -53,7 +53,7 @@ test('list uses only saved type and existing labels, including missing historica
 test('headers and settings share required order, preserve table key, and compile', () => {
   const headers = [...source.split('<el-table-column type="selection"')[1].split('</el-table>')[0].matchAll(/isCurrentColumnVisible\('([^']+)'\)/g)].map(m => m[1])
   assert.deepEqual(headers, order)
-  assert.ok(source.includes("const CURRENT_TABLE_KEY = 'dcc.registrationCertificate.current.actionsDoubleWidthV1'"))
+  assert.ok(source.includes("const CURRENT_TABLE_KEY = 'dcc.registrationCertificate.current.attributeModificationV2'"))
   const definitions = source.match(/const currentColumnDefinitions[^=]*= (\[[\s\S]*?\n\])/)[1]
   assert.deepEqual([...definitions.matchAll(/key: '([^']+)'/g)].map(m => m[1]), order)
   const descriptor = parse(source).descriptor

@@ -77,6 +77,13 @@ public class DccRegistrationCertificateUploadSubmitReqVO {
     private List<MultipartFile> ceQuotations;
     private List<MultipartFile> attachments;
     private List<MultipartFile> productDescriptionFiles;
+    private List<MultipartFile> fdaSummaryFiles;
+    private List<MultipartFile> fdaLabelingFiles;
+    private List<MultipartFile> fdaOtherFiles;
+    private List<MultipartFile> ceProductProofFiles;
+    private List<MultipartFile> ceDocFiles;
+    private List<MultipartFile> ceIfuFiles;
+    private List<MultipartFile> ceOtherFiles;
     @Positive private Long sourceRequestId;
     @Schema(description = "从办理任务提交时的任务编号，普通新建不填写")
     @Positive private Long handlingTaskId;
@@ -101,6 +108,6 @@ public class DccRegistrationCertificateUploadSubmitReqVO {
         return new DccRegistrationCertificateUploadCommand(
                 projectCodeId, companyId, productName, certificateNo, firstObtainedDate,
                 effectiveDate, expiryDate, classification, entrustedProduction, selfProduction,
-                entrustedEnterpriseIds, remark, file, factsJson, attachments, productDescriptionFiles, sourceRequestId, retainedFileIds, handlingTaskId, additionalPrimaryFiles, ceContracts, ceQuotations);
+                entrustedEnterpriseIds, remark, file, factsJson, attachments, productDescriptionFiles, sourceRequestId, retainedFileIds, handlingTaskId, additionalPrimaryFiles, ceContracts, ceQuotations, fdaSummaryFiles, fdaLabelingFiles, fdaOtherFiles, ceProductProofFiles, ceDocFiles, ceIfuFiles, ceOtherFiles);
     }
 }

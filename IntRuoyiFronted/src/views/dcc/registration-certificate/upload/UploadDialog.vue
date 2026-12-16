@@ -43,8 +43,9 @@
           <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>上传材料</h2></div></div>
           <div :key="facts.certificateType" class="upload-material-grid" :class="{ 'is-fda': facts.certificateType === 'FDA' }">
             <UploadMaterialSlot v-model="files" prototype @update:model-value="error=''" :title="facts.certificateType === 'FDA' ? '批准信函' : '注册证文件'" required hint="选择文件" :error-message="primaryMaterialError"/>
-            <UploadMaterialSlot v-if="facts.certificateType === 'FDA'" v-model="descriptions" prototype @update:model-value="error=''" title="产品描述文件" required hint="选择规格型号等产品描述材料" notice="必须上传批准后的产品描述文件，链接不能替代文件。" :error-message="descriptionMaterialError"/>
-            <UploadMaterialSlot v-model="attachments" prototype title="证件附件" hint="选择多个附件"/>
+            <template v-if="facts.certificateType === 'FDA'"><UploadMaterialSlot v-model="fdaSummaryFiles" prototype title="产品描述文件 · Summary" required hint="上传Summary" :error-message="summaryMaterialError"/><UploadMaterialSlot v-model="fdaLabelingFiles" prototype title="产品描述文件 · Labeling" required hint="上传Labeling" :error-message="labelingMaterialError"/><UploadMaterialSlot v-model="fdaOtherFiles" prototype title="产品描述文件 · 其他文件" hint="按需上传"/></template>
+            <template v-if="facts.certificateType === 'CE'"><UploadMaterialSlot v-model="ceProductProofFiles" prototype title="证书附件 · 产品证明信" hint="按需上传"/><UploadMaterialSlot v-model="ceDocFiles" prototype title="其他上传文件 · DoC" hint="按需上传"/><UploadMaterialSlot v-model="ceIfuFiles" prototype title="其他上传文件 · IFU" hint="按需上传"/><UploadMaterialSlot v-model="ceOtherFiles" prototype title="其他上传文件 · 其他文件" hint="按需上传"/></template>
+            <UploadMaterialSlot v-else-if="facts.certificateType === 'DOMESTIC'" v-model="attachments" prototype title="证件附件" hint="选择多个附件"/>
           </div>
           <div v-if="retainedFiles.length" class="field-wrap certificate-retained-files"><label>原申请文件</label><div v-for="file in retainedFiles" :key="file.id"><el-checkbox v-model="file.retained">{{file.originalName}}（{{file.fileKind}}）</el-checkbox></div><small>勾选保留原文件；替换注册证时上传新文件即可。</small></div>
         </section>
@@ -88,10 +89,12 @@ const entrustedProduction=ref<boolean>(),selfProduction=ref<boolean>(),entrusted
 const companies=ref<DccRegistrationCertificateUploadCompanyRespVO[]>([]),projects=ref<DccRegistrationCertificateUploadProjectCodeRespVO[]>([]),enterprises=ref<DccRegistrationCertificateUploadEntrustedEnterpriseRespVO[]>([])
 const companyLoading=ref(false), projectLoading=ref(false),saving=ref(false),error=ref('')
 const hydrating=ref(false), prefillError=ref('')
-const files=ref<UploadUserFile[]>([]),attachments=ref<UploadUserFile[]>([]),descriptions=ref<UploadUserFile[]>([])
+const files=ref<UploadUserFile[]>([]),attachments=ref<UploadUserFile[]>([]),ceProductProofFiles=ref<UploadUserFile[]>([]),ceDocFiles=ref<UploadUserFile[]>([]),ceIfuFiles=ref<UploadUserFile[]>([]),ceOtherFiles=ref<UploadUserFile[]>([]),descriptions=ref<UploadUserFile[]>([]),fdaSummaryFiles=ref<UploadUserFile[]>([]),fdaLabelingFiles=ref<UploadUserFile[]>([]),fdaOtherFiles=ref<UploadUserFile[]>([])
 const materialValidationAttempted=ref(false)
 const primaryMaterialError=computed(()=>materialValidationAttempted.value&&!files.value.length&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='REGISTRATION_CERTIFICATE')?(facts.value.certificateType==='FDA'?'请上传 FDA 批准信函':'请上传正式注册证文件'):'')
-const descriptionMaterialError=computed(()=>materialValidationAttempted.value&&facts.value.certificateType==='FDA'&&!descriptions.value.length&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='FDA_PRODUCT_DESCRIPTION')?'请上传批准后的产品描述文件':'')
+const hasRetained=(kind:string)=>retainedFiles.value.some(f=>f.retained&&f.fileKind===kind)
+const summaryMaterialError=computed(()=>materialValidationAttempted.value&&facts.value.certificateType==='FDA'&&!fdaSummaryFiles.value.length&&!hasRetained('FDA_PRODUCT_DESCRIPTION_SUMMARY')?'请上传Summary':'')
+const labelingMaterialError=computed(()=>materialValidationAttempted.value&&facts.value.certificateType==='FDA'&&!fdaLabelingFiles.value.length&&!hasRetained('FDA_PRODUCT_DESCRIPTION_LABELING')?'请上传Labeling':'')
 
 const completion = computed(() => {
  const present = (value: unknown) => value !== undefined && value !== null && (typeof value === 'string' ? !!value.trim() : true)
@@ -103,7 +106,7 @@ const completion = computed(() => {
   if (entrustedProduction.value) checks.push(!!entrustedEnterpriseIds.value.length)
  }
  checks.push(!!files.value.length || retainedFiles.value.some(file => file.retained && file.fileKind === 'REGISTRATION_CERTIFICATE'))
- if (facts.value.certificateType === 'FDA') checks.push(!!descriptions.value.length || retainedFiles.value.some(file => file.retained && file.fileKind === 'FDA_PRODUCT_DESCRIPTION'))
+ if (facts.value.certificateType === 'FDA') checks.push(!!fdaSummaryFiles.value.length || hasRetained('FDA_PRODUCT_DESCRIPTION_SUMMARY'), !!fdaLabelingFiles.value.length || hasRetained('FDA_PRODUCT_DESCRIPTION_LABELING'))
  return { completed: checks.filter(Boolean).length, total: checks.length }
 })
 
@@ -125,7 +128,7 @@ const searchProjectCodes=async(keyword='')=>{
 }
 const searchEnterprises=async(keyword='')=>{enterprises.value=await getUploadEntrustedEnterprises({keyword})}
 const onProductionChange=async()=>{if(!entrustedProduction.value) entrustedEnterpriseIds.value=[];else await searchEnterprises()}
-const resetForm=()=>{submissionKey.clear();++projectSearchVersion;projects.value=[];projectLoading.value=false;materialValidationAttempted.value=false;retainedFiles.value=[];facts.value=emptyFacts();productName.value='';companyId.value=undefined;projectCodeIds.value=[];entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];attachments.value=[];descriptions.value=[];error.value=''}
+const resetForm=()=>{submissionKey.clear();++projectSearchVersion;projects.value=[];projectLoading.value=false;materialValidationAttempted.value=false;retainedFiles.value=[];facts.value=emptyFacts();productName.value='';companyId.value=undefined;projectCodeIds.value=[];entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];attachments.value=[];ceProductProofFiles.value=[];ceDocFiles.value=[];ceIfuFiles.value=[];ceOtherFiles.value=[];descriptions.value=[];fdaSummaryFiles.value=[];fdaLabelingFiles.value=[];fdaOtherFiles.value=[];error.value=''}
 const appendFiles=(payload:FormData,key:string,list:UploadUserFile[])=>{for(const file of list){if(!file.raw)throw new Error('上传文件内容丢失，请重新选择');payload.append(key,file.raw)}}
 const submit=async()=>{
  if(saving.value)return
@@ -141,14 +144,15 @@ const submit=async()=>{
   if(facts.value.certificateType!=='FDA'&&(entrustedProduction.value===undefined||selfProduction.value===undefined||(!entrustedProduction.value&&!selfProduction.value)))throw new Error('请选择生产方式，两项不能同时为否')
   if(entrustedProduction.value&&!entrustedEnterpriseIds.value.length)throw new Error('委托生产为是时必须填写受托企业')
   if(primaryMaterialError.value)throw new Error(primaryMaterialError.value)
-  if(facts.value.certificateType==='FDA'&&!descriptions.value.length&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='FDA_PRODUCT_DESCRIPTION'))throw new Error('FDA必须上传批准后的产品描述材料')
+  if(facts.value.certificateType==='FDA'&&(!fdaSummaryFiles.value.length&&!hasRetained('FDA_PRODUCT_DESCRIPTION_SUMMARY')))throw new Error('FDA产品描述文件缺少Summary')
+  if(facts.value.certificateType==='FDA'&&(!fdaLabelingFiles.value.length&&!hasRetained('FDA_PRODUCT_DESCRIPTION_LABELING')))throw new Error('FDA产品描述文件缺少Labeling')
   const payload=new FormData();if(props.handlingTaskId)payload.append('handlingTaskId',String(props.handlingTaskId));if(props.requestId){payload.append('sourceRequestId',String(props.requestId));retainedFiles.value.filter(f=>f.retained).forEach(f=>payload.append('retainedFileIds',String(f.id)))}payload.append('companyId',String(companyId.value));payload.append('productName',productName.value.trim());if(projectCodeIds.value.length)payload.append('projectCodeId',String(projectCodeIds.value[0]))
   facts.value.projectCodeIds=[...projectCodeIds.value];delete facts.value.projectProduct;delete facts.value.projectProducts;delete facts.value.projectCode
   payload.append('factsJson',JSON.stringify(facts.value));payload.append('classification',facts.value.classification)
   for(const field of ['certificateNo','firstObtainedDate','effectiveDate','expiryDate','remark'])if(facts.value[field])payload.append(field,facts.value[field])
   payload.append('entrustedProduction',String(facts.value.certificateType==='FDA'?false:entrustedProduction.value));payload.append('selfProduction',String(facts.value.certificateType==='FDA'?false:selfProduction.value))
   if(facts.value.certificateType!=='FDA')entrustedEnterpriseIds.value.forEach(id=>payload.append('entrustedEnterpriseIds',String(id)))
-  appendFiles(payload,'file',files.value.slice(0,1));appendFiles(payload,'additionalPrimaryFiles',files.value.slice(1));appendFiles(payload,'attachments',attachments.value);if(facts.value.certificateType==='FDA')appendFiles(payload,'productDescriptionFiles',descriptions.value)
+  appendFiles(payload,'file',files.value.slice(0,1));appendFiles(payload,'additionalPrimaryFiles',files.value.slice(1));appendFiles(payload,'attachments',attachments.value);if(facts.value.certificateType==='CE'){appendFiles(payload,'ceProductProofFiles',ceProductProofFiles.value);appendFiles(payload,'ceDocFiles',ceDocFiles.value);appendFiles(payload,'ceIfuFiles',ceIfuFiles.value);appendFiles(payload,'ceOtherFiles',ceOtherFiles.value)}if(facts.value.certificateType==='FDA'){appendFiles(payload,'fdaSummaryFiles',fdaSummaryFiles.value);appendFiles(payload,'fdaLabelingFiles',fdaLabelingFiles.value);appendFiles(payload,'fdaOtherFiles',fdaOtherFiles.value)}
   saving.value=true;await submitRegistrationCertificateUpload(payload,submissionKey.get());submissionKey.clear();message.success('已提交审批');submitted=true;dialogVisible.value=false
  }catch(e){error.value=e instanceof Error?e.message:String(e);message.error(error.value)}finally{saving.value=false}
 }
@@ -159,7 +163,7 @@ watch(()=>facts.value.certificateType,(type,previous)=>{
  const old=facts.value
  facts.value={certificateType:type,ownProduct:old.ownProduct,classification:old.classification,certificateHolder:old.certificateHolder,registrationLink:old.registrationLink,remark:old.remark,...(type==='FDA'?{}:{certificateStatus:'VALID'}),...(type==='CE'?{ceCertificates:[]}:{})}
  projectCodeIds.value=[];productName.value=''
- entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];attachments.value=[];descriptions.value=[]
+ entrustedProduction.value=undefined;selfProduction.value=undefined;entrustedEnterpriseIds.value=[];files.value=[];attachments.value=[];ceProductProofFiles.value=[];ceDocFiles.value=[];ceIfuFiles.value=[];ceOtherFiles.value=[];descriptions.value=[];fdaSummaryFiles.value=[];fdaLabelingFiles.value=[];fdaOtherFiles.value=[]
 })
 
 watch(()=>props.modelValue,async visible=>{if(!visible)return;resetForm();prefillError.value='';hydrating.value=true;try{await searchOwnerCompanies();if(props.taskProject){facts.value.ownProduct=true;projectCodeIds.value=[String(props.taskProject.id)];projects.value=[props.taskProject]}else await searchProjectCodes();if(props.requestId){

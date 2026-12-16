@@ -19,7 +19,7 @@ export const hasFactValue = (value: unknown): boolean => {
   if (typeof value === 'object') return Object.values(value).some(hasFactValue)
   return true
 }
-export const emptyFacts = (): CertificateFacts => ({ certificateType: 'DOMESTIC', ownProduct: true, certificateStatus: 'VALID', classification: '', ceCertificates: [] })
+export const emptyFacts = (): CertificateFacts => ({ certificateType: 'DOMESTIC', ownProduct: true, classification: '', ceCertificates: [] })
 export const parseFacts = (json?: string): CertificateFacts => {
   if (!json) throw new Error('注册证完整信息缺失，请联系管理员补全后重新打开。')
   let facts: CertificateFacts
@@ -39,27 +39,27 @@ export const factLabels: Record<string, string> = {
   projectCode:'项目代码',ownProduct:'是否瑛泰产品', ceRevision:'首条证书Rev.',ceCertificateNo:'首条证书编号',ceIssueDate:'首条证书签发日期',entrustedProduction:'是否委托生产',selfProduction:'是否自行生产',entrustedEnterpriseName:'受托企业',structureComposition:'结构组成',intendedUse:'适用范围／预期用途',technicalRequirements:'产品技术要求',residenceAddress:'住所／持证人地址',registrantName:'注册人名称',modelSpecification:'型号规格',productionAddress:'生产地址',certificateHolder: '证件持证主体', certificateType: '注册证类型', certificateStatus: '证件状态', registrationLink: '注册证链接', classification: '产品分类',
   productName: '产品中文名称', productNameEn: '产品英文名称', productCode: '产品代码', tradeName: '商品名', notifiedBodyCode: '公告机构代码',
   submissionType: '注册提交类型', kpNumber: 'K/P号', regulationCode: '法规监管代码', approvalDate: '批准日期',
-  listingNumber: '列名编号', listingDate: '列名日期', customerHeld: '是否客户持证',
+  listingNumber: '列名编号', listingDate: '列名日期', customerHeld: '是否客户持证', customerName: '客户名称',
   approvalLetterStatus: '批准信函状态', factoryRegistrationStatus: '工厂登记状态', certificateNo: '注册证号',
   firstObtainedDate: '首次获证日期', effectiveDate: '生效日期', expiryDate: '有效期至', remark: '备注', otherContentDescription: '其他内容说明', changeDescription: '变更描述'
 }
 export const fieldsFor = (type: CertificateType) => [
   'classification', 'certificateHolder', 'registrationLink',
   ...(type === 'DOMESTIC' ? ['certificateNo', 'firstObtainedDate', 'approvalDate', 'effectiveDate', 'expiryDate'] : []),
-  ...(type === 'CE' ? ['firstObtainedDate', 'approvalDate', 'expiryDate', 'productNameEn', 'productCode', 'tradeName', 'notifiedBodyCode'] : []),
-  ...(type === 'FDA' ? ['productNameEn', 'submissionType', 'kpNumber', 'regulationCode', 'productCode', 'approvalDate', 'listingNumber', 'listingDate', 'customerHeld', 'approvalLetterStatus', 'factoryRegistrationStatus'] : ['certificateStatus']),
+  ...(type === 'CE' ? ['firstObtainedDate', 'approvalDate', 'expiryDate', 'productNameEn', 'tradeName', 'notifiedBodyCode'] : []),
+  ...(type === 'FDA' ? ['productNameEn', 'tradeName', 'submissionType', 'kpNumber', 'regulationCode', 'productCode', 'approvalDate', 'listingNumber', 'listingDate', 'customerHeld', 'approvalLetterStatus', 'factoryRegistrationStatus'] : ['certificateStatus']),
   'remark', 'changeDescription', 'otherContentDescription'
 ]
 export const creationFieldsFor = (type: CertificateType) => [
   'classification', 'certificateHolder', 'registrationLink',
-  ...(type === 'DOMESTIC' ? ['certificateNo', 'firstObtainedDate', 'effectiveDate', 'expiryDate', 'certificateStatus'] : []),
-  ...(type === 'CE' ? ['firstObtainedDate', 'approvalDate', 'expiryDate', 'productNameEn', 'productCode', 'tradeName', 'notifiedBodyCode', 'certificateStatus'] : []),
-  ...(type === 'FDA' ? ['productNameEn', 'submissionType', 'kpNumber', 'regulationCode', 'productCode', 'approvalDate', 'listingNumber', 'listingDate', 'customerHeld', 'approvalLetterStatus', 'factoryRegistrationStatus'] : []),
+  ...(type === 'DOMESTIC' ? ['certificateNo', 'firstObtainedDate', 'effectiveDate', 'expiryDate'] : []),
+  ...(type === 'CE' ? ['firstObtainedDate', 'approvalDate', 'expiryDate', 'productNameEn', 'tradeName', 'notifiedBodyCode'] : []),
+  ...(type === 'FDA' ? ['productNameEn', 'tradeName', 'submissionType', 'kpNumber', 'regulationCode', 'productCode', 'approvalDate', 'listingNumber', 'listingDate', 'customerHeld', 'approvalLetterStatus', 'factoryRegistrationStatus'] : []),
   'remark'
 ]
-export const requiredFactFieldsFor = (type: CertificateType): string[] => ['classification', ...(type === 'DOMESTIC' ? ['certificateNo', 'firstObtainedDate', 'effectiveDate', 'expiryDate'] : []), ...(type === 'CE' ? ['approvalDate', 'expiryDate'] : []), ...(type === 'FDA' ? ['submissionType', 'customerHeld', 'approvalLetterStatus', 'factoryRegistrationStatus'] : ['certificateStatus'])]
+export const requiredFactFieldsFor = (type: CertificateType): string[] => ['classification', ...(type === 'DOMESTIC' ? ['certificateNo', 'firstObtainedDate', 'effectiveDate', 'expiryDate'] : []), ...(type === 'CE' ? ['approvalDate', 'expiryDate'] : []), ...(type === 'FDA' ? ['tradeName', 'submissionType', 'regulationCode', 'listingNumber', 'listingDate', 'customerHeld', 'factoryRegistrationStatus'] : [])]
 export const validateCreationFacts = (facts: CertificateFacts) => {
-  const removed = ['changeDescription', ...(facts.certificateType === 'DOMESTIC' ? ['approvalDate'] : []), ...(facts.certificateType === 'CE' ? ['modelSpecifications'] : [])]
+  const removed = ['changeDescription', ...(facts.certificateType === 'DOMESTIC' ? ['approvalDate'] : []), ...(facts.certificateType === 'CE' ? ['modelSpecifications', 'productCode'] : [])]
   for (const field of removed) {
     if (facts[field] != null) throw new Error(`新建${facts.certificateType === 'DOMESTIC' ? '国内' : facts.certificateType}注册证不支持${field === 'modelSpecifications' ? '型号规格' : factLabels[field]}字段`)
   }
@@ -70,7 +70,7 @@ export const validateCreationFacts = (facts: CertificateFacts) => {
   validateFacts(facts)
 }
 export const factOptions = (field: string, type: CertificateType): Array<{label: string; value: any}> => {
-  if (field === 'certificateStatus') return [{value:'VALID',label:'有效'}, ...(type === 'CE' ? [{value:'SUSPENDED',label:'暂停'}] : []), {value:'REVOKED',label:'撤销'}, {value:'EXPIRED',label:'失效'}]
+  if (field === 'certificateStatus') return [...(type === 'CE' ? [{value:'SUSPENDED',label:'暂停'}] : []), {value:'REVOKED',label:'撤销'}]
   if (field === 'submissionType') return submissionTypes
   if (field === 'approvalLetterStatus') return [{value:'VALID',label:'有效'},{value:'REVOKED',label:'撤销'}]
   if (field === 'factoryRegistrationStatus') return [{value:'ACTIVE',label:'Active 激活'},{value:'INACTIVE',label:'Inactive 非激活'}]
@@ -78,7 +78,7 @@ export const factOptions = (field: string, type: CertificateType): Array<{label:
   if (field === 'customerHeld') return [{value:true,label:'是'},{value:false,label:'否'}]
   return []
 }
-export const requiresKpNumber = (facts: CertificateFacts) => facts.certificateType === 'FDA' && facts.submissionType === 'TRADITIONAL_510K'
+export const requiresKpNumber = (facts: CertificateFacts) => facts.certificateType === 'FDA' && !!facts.submissionType && facts.submissionType !== 'EXEMPT'
 export const validateFacts = (facts: CertificateFacts) => {
   for (const [field, max] of [['certificateNo', 128], ['classification', 64], ['remark', 1024]] as const) {
     if (facts[field]?.length > max) throw new Error(`${factLabels[field]}长度不能超过${max}个字符`)
@@ -89,6 +89,8 @@ export const validateFacts = (facts: CertificateFacts) => {
     })
   }
   if (requiresKpNumber(facts) && (typeof facts.kpNumber !== 'string' || !facts.kpNumber.trim())) throw new Error('请填写K/P号')
+  if (facts.certificateType === 'FDA' && facts.submissionType !== 'EXEMPT' && !facts.approvalLetterStatus) throw new Error('请填写FDA批准信函状态')
+  if (facts.certificateType === 'FDA' && facts.customerHeld === true && (typeof facts.customerName !== 'string' || !facts.customerName.trim())) throw new Error('客户持证时请填写客户名称')
   const required = requiredFactFieldsFor(facts.certificateType)
   for (const field of required) if (facts[field] === undefined || facts[field] === null || facts[field] === '') throw new Error(`请填写${factLabels[field]}`)
   if (facts.certificateType === 'CE' && facts.modelSpecifications) {
@@ -104,6 +106,7 @@ export const validateFacts = (facts: CertificateFacts) => {
 
 export const validateChangeFacts = (facts: CertificateFacts, before: CertificateFacts, newProductDescriptions = false) => {
   if (typeof facts.ownProduct !== 'boolean') throw new Error('请在产品与归属中选择产品归属')
+  if (facts.certificateType === 'CE' && facts.productCode !== before.productCode) throw new Error('CE注册证不支持产品代码字段')
   validateFacts(facts)
   const modelsChanged = facts.certificateType === 'CE' && JSON.stringify(facts.modelSpecifications) !== JSON.stringify(before.modelSpecifications)
   const approvalChanged = facts.certificateType === 'FDA' && (newProductDescriptions || ['submissionType', 'kpNumber', 'regulationCode', 'productCode', 'approvalDate', 'listingNumber', 'listingDate'].some(key => facts[key] !== before[key]))

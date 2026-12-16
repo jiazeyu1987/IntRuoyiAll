@@ -40,4 +40,5 @@ public class DccRegistrationCertificatePageItem {
     private LocalDate approvalDate;
     private LocalDate effectiveDate;
     private LocalDate expiryDate;
+    private Boolean expired;
 }

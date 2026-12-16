@@ -24,14 +24,14 @@ function setupModify(crypto = { getRandomValues: bytes => webcrypto.getRandomVal
     defineProps: () => ({ modelValue: true, certificateId: 71 }), defineEmits: () => () => {},
     parseFacts: JSON.parse, useMessage: () => ({ success() {} }),
     getRegistrationCertificateDetail: async () => ({ certificateId: 71, status: 'CURRENT', ownerCompanyId: 8, ownerCompanyName: '公司', factsJson: JSON.stringify({ certificateType: 'DOMESTIC', ownProduct: false, projectCode: 'CN02R' }) }),
-    getAttributeCompanies: async () => [], getAttributeProjects: async () => [],
+    getAttributeCompanies: async () => [], getAttributeProjects: async () => [], getAttributeProjectProduct: async () => null,
     submitCertificateAttributes: async (...args) => sent.push(args)
   }
   let script = read(certificateRoot + 'modify/ModifyDialog.vue').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1].replace(/^import .*$/gm, '')
   script += '\nObject.assign(globalThis, { loading, detail, reason, error, saving, submit })'
   vm.createContext(state)
   vm.runInContext(transpile(script), state)
-  return { state, sent, open: callbacks[1] }
+  return { state, sent, open: callbacks.at(-1) }
 }
 
 test('修改弹窗在无 randomUUID 的 HTTP 环境打开、关闭重开并提交', async () => {

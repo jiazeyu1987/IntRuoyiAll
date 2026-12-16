@@ -36,6 +36,7 @@ public class DccRegistrationCertificateFacts {
     @com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING,pattern="yyyy-MM-dd")
     private LocalDate listingDate;
     private Boolean customerHeld;
+    private String customerName;
     private String approvalLetterStatus;
     private String factoryRegistrationStatus;
     private Boolean ownProduct;
@@ -67,10 +68,12 @@ public class DccRegistrationCertificateFacts {
     }
 
     public void validateCreation() {
+        if (certificateStatus != null && Set.of("VALID", "EXPIRED").contains(certificateStatus))
+            throw invalidParamException("有效期状态由系统自动判断，请勿手动选择");
         if ("DOMESTIC".equals(certificateType) && approvalDate != null)
             throw invalidParamException("国内新建注册证不支持批准日期字段");
         if (changeDescription != null) throw invalidParamException("新建注册证不支持变更描述字段");
-        if ("CE".equals(certificateType) && modelSpecifications != null)
+            if ("CE".equals(certificateType) && modelSpecifications != null)
             throw invalidParamException("CE新建注册证不支持型号规格字段");
         if ("CE".equals(certificateType)) {
             if (approvalDate == null) throw invalidParamException("CE注册证必须填写批准日期");
@@ -79,9 +82,13 @@ public class DccRegistrationCertificateFacts {
             effectiveDate = approvalDate;
         }
         validate();
+        if ("CE".equals(certificateType) && !blank(productCode))
+            throw invalidParamException("CE注册证不支持产品代码字段");
     }
 
     public void validateChangeFrom(DccRegistrationCertificateFacts before) {
+        if ("CE".equals(certificateType) && !java.util.Objects.equals(before.productCode, productCode))
+            throw invalidParamException("CE注册证不支持产品代码字段");
         validate();
         boolean modelsChanged = "CE".equals(certificateType) && !java.util.Objects.equals(before.modelSpecifications, modelSpecifications);
         boolean approvalChanged = isFda() && (!java.util.Objects.equals(before.submissionType, submissionType)
@@ -105,14 +112,22 @@ public class DccRegistrationCertificateFacts {
                 throw invalidParamException("FDA请使用批准信函及工厂登记状态，不得携带国内证件状态或有效期字段");
             if (!Set.of("EXEMPT", "PMA", "TRADITIONAL_510K", "SPECIAL_510K", "ABBREVIATED_510K").contains(submissionType == null ? "" : submissionType))
                 throw invalidParamException("FDA注册提交类型无效");
-            if ("TRADITIONAL_510K".equals(submissionType) && blank(kpNumber))
+            if (blank(tradeName)) throw invalidParamException("请填写FDA商品名；无商品名时填写“无”");
+            if (!"EXEMPT".equals(submissionType) && blank(kpNumber))
                 throw invalidParamException("请填写K/P号");
-            if (!Set.of("VALID", "REVOKED").contains(approvalLetterStatus == null ? "" : approvalLetterStatus)
+            if (blank(regulationCode) || blank(listingNumber) || listingDate == null)
+                throw invalidParamException("请填写FDA法规监管代码、列名编号和列名日期");
+            if (Boolean.TRUE.equals(customerHeld) && blank(customerName))
+                throw invalidParamException("客户持证时请填写客户名称");
+            if (Boolean.TRUE.equals(customerHeld)) customerName = customerName.trim();
+            else customerName = null;
+            if ((!"EXEMPT".equals(submissionType) && !Set.of("VALID", "REVOKED").contains(approvalLetterStatus == null ? "" : approvalLetterStatus))
                     || !Set.of("ACTIVE", "INACTIVE").contains(factoryRegistrationStatus == null ? "" : factoryRegistrationStatus)
                     || customerHeld == null) throw invalidParamException("请填写FDA批准信函状态、工厂登记状态及是否客户持证");
         } else {
-            Set<String> statuses = "CE".equals(certificateType) ? Set.of("VALID", "SUSPENDED", "REVOKED", "EXPIRED") : Set.of("VALID", "EXPIRED", "REVOKED");
-            if (!statuses.contains(certificateStatus == null ? "" : certificateStatus)) throw invalidParamException("证件状态无效");
+            Set<String> statuses = "CE".equals(certificateType) ? Set.of("SUSPENDED", "REVOKED") : Set.of("REVOKED");
+            if (certificateStatus != null && !Set.of("VALID", "EXPIRED").contains(certificateStatus) && !statuses.contains(certificateStatus))
+                throw invalidParamException("有效期状态由系统自动判断；仅允许按业务规则设置其他状态");
             if (expiryDate == null) throw invalidParamException("请填写有效期至");
             if ("DOMESTIC".equals(certificateType) && (blank(certificateNo) || firstObtainedDate == null || effectiveDate == null))
                 throw invalidParamException("请填写国内注册证号、首次获证日期和生效日期");
@@ -147,7 +162,7 @@ public class DccRegistrationCertificateFacts {
 
     @com.fasterxml.jackson.annotation.JsonIgnore
     public boolean isFda() { return "FDA".equals(certificateType); }
-    public boolean isExpired(LocalDate at) { return !isFda() && ("EXPIRED".equals(certificateStatus) || (expiryDate != null && expiryDate.isBefore(at))); }
+    public boolean isExpired(LocalDate at) { return !isFda() && expiryDate != null && expiryDate.isBefore(at); }
     public String toJson() { return JsonUtils.toJsonString(this); }
     @com.fasterxml.jackson.annotation.JsonIgnore
     public List<Long> boundProjectCodeIds() {

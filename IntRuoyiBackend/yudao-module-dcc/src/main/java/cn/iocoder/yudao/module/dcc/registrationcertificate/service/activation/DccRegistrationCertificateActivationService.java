@@ -24,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import static cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT;
@@ -99,14 +100,19 @@ public class DccRegistrationCertificateActivationService {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
         }
         DccRegistrationCertificateSnapshotDO activationSnapshot = buildActivationSnapshot(command, certificate);
+        RenewalVoidSelection voidSelection = renewalVoidSelection(command);
 
-        requireSingle(versionMapper.update(null,
-                new LambdaUpdateWrapper<DccRegistrationCertificateVersionDO>()
+        LambdaUpdateWrapper<DccRegistrationCertificateVersionDO> oldVersionUpdate = new LambdaUpdateWrapper<DccRegistrationCertificateVersionDO>()
                         .eq(DccRegistrationCertificateVersionDO::getId, current.getId())
                         .eq(DccRegistrationCertificateVersionDO::getTenantId, command.tenantId())
                         .eq(DccRegistrationCertificateVersionDO::getCertificateId, command.certificateId())
                         .eq(DccRegistrationCertificateVersionDO::getStatus, VERSION_STATUS_CURRENT)
-                        .set(DccRegistrationCertificateVersionDO::getStatus, VERSION_STATUS_OLD)),
+                        .set(DccRegistrationCertificateVersionDO::getStatus, voidSelection.voidOriginalCertificate() ? "VOIDED" : VERSION_STATUS_OLD);
+        if (voidSelection.voidOriginalCertificate()) oldVersionUpdate
+                .set(DccRegistrationCertificateVersionDO::getVoidedAt, businessClock.now())
+                .set(DccRegistrationCertificateVersionDO::getVoidedBy, command.actorId())
+                .set(DccRegistrationCertificateVersionDO::getVoidReason, "续证生效时按续证申请选择作废");
+        requireSingle(versionMapper.update(null, oldVersionUpdate),
                 REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
         requireSingle(versionMapper.update(null,
                 new LambdaUpdateWrapper<DccRegistrationCertificateVersionDO>()
@@ -116,6 +122,15 @@ public class DccRegistrationCertificateActivationService {
                         .eq(DccRegistrationCertificateVersionDO::getStatus, VERSION_STATUS_PENDING)
                         .set(DccRegistrationCertificateVersionDO::getStatus, VERSION_STATUS_CURRENT)),
                 REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
+        if (!voidSelection.voidChangeIds().isEmpty()) {
+            int voided = jdbcTemplate.update("""
+                    UPDATE dcc_registration_certificate_change
+                       SET status='VOIDED', voided_at=?, voided_by=?, void_reason='续证生效时按续证申请选择作废', row_version=row_version+1
+                     WHERE tenant_id=? AND certificate_id=? AND id IN (%s) AND status='APPLIED' AND deleted=0
+                    """.formatted(String.join(",", java.util.Collections.nCopies(voidSelection.voidChangeIds().size(), "?"))),
+                    concatArgs(businessClock.now(), command.actorId(), command.tenantId(), command.certificateId(), voidSelection.voidChangeIds()));
+            if (voided != voidSelection.voidChangeIds().size()) throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
+        }
         requireSingle(certificateMapper.update(null,
                 new LambdaUpdateWrapper<DccRegistrationCertificateDO>()
                         .eq(DccRegistrationCertificateDO::getId, command.certificateId())
@@ -150,16 +165,23 @@ public class DccRegistrationCertificateActivationService {
         List<LifecycleRow> rows = lifecycleRows(command.tenantId(), command.certificateId());
         ReplayPlan replayPlan = validateReplayRows(command, rows);
         LifecycleRow latestChange = replayPlan.latestChange();
+        DccRegistrationCertificateSnapshotDO pendingSnapshot = requireSnapshot(
+                command.pendingVersionId(), REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
+        RenewalVoidSelection voidSelection = renewalVoidSelection(command);
         if (latestChange == null) {
-            return requireSnapshot(command.pendingVersionId(), REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT);
+            return pendingSnapshot;
         }
-        DccRegistrationCertificateSnapshotDO source = snapshotMapper.selectById(latestChange.targetSnapshotId());
+        ReplayResult replay = replayChangesOnRenewal(command, rows, replayPlan,
+                pendingSnapshot, voidSelection);
+        DccRegistrationCertificateSnapshotDO source = replay.snapshot();
         if (source == null || !Objects.equals(source.getTenantId(), command.tenantId())
-                || !Objects.equals(source.getVersionId(), command.currentVersionId())
-                || !Objects.equals(source.getRevisionNo(), latestChange.baselineSnapshotRevision())) {
+                || !Objects.equals(source.getVersionId(), command.pendingVersionId())) {
             throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
         }
         DccRegistrationCertificateSnapshotDO copy = copySnapshot(source, command.pendingVersionId());
+        // The renewal candidate already owns its initial snapshot revision. Replay creates a
+        // new immutable snapshot for that same candidate version and must not reuse its revision.
+        copy.setRevisionNo(pendingSnapshot.getRevisionNo() + 1);
         var pendingFacts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(
                 requireSnapshot(command.pendingVersionId(),REGISTRATION_CERTIFICATE_ACTIVATION_BASE_CONFLICT).getFactsJson());
         var replayFacts=cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(source.getFactsJson());
@@ -173,10 +195,10 @@ public class DccRegistrationCertificateActivationService {
                 && !replayFacts.getCeCertificates().isEmpty())
             replayFacts.getCeCertificates().get(replayFacts.getCeCertificates().size()-1).setCertificateNo(pendingFacts.getCertificateNo());
         copy.setFactsJson(replayFacts.toJson());
-        copy.setSourceChangeId(latestChange.id());
+        copy.setSourceChangeId(replay.sourceChangeId());
         copy.setEffectiveAt(businessClock.now());
         requireSingle(snapshotMapper.insert(copy), REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
-        for (DccRegistrationCertificateSnapshotEntrustedDO row : entrustedMapper.selectListBySnapshotId(source.getId())) {
+        for (DccRegistrationCertificateSnapshotEntrustedDO row : entrustedMapper.selectListBySnapshotId(replay.entrustedSourceSnapshotId())) {
             DccRegistrationCertificateSnapshotEntrustedDO entrusted =
                     DccRegistrationCertificateSnapshotEntrustedDO.builder()
                             .snapshotId(copy.getId())
@@ -188,6 +210,106 @@ public class DccRegistrationCertificateActivationService {
             requireSingle(entrustedMapper.insert(entrusted), REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
         }
         return copy;
+    }
+
+    private ReplayResult replayChangesOnRenewal(
+            DccRegistrationCertificateActivationCommand command, List<LifecycleRow> rows, ReplayPlan replayPlan,
+            DccRegistrationCertificateSnapshotDO pendingSnapshot, RenewalVoidSelection voidSelection) {
+        DccRegistrationCertificateSnapshotDO result = copySnapshot(pendingSnapshot, command.pendingVersionId());
+        Long entrustedSourceSnapshotId = pendingSnapshot.getId();
+        Long sourceChangeId = null;
+        List<LifecycleRow> changeRows = rows.stream()
+                .filter(row -> row.eventSequence() > replayPlan.renewalSequence())
+                .filter(row -> EVENT_TYPE_CHANGE_APPLIED.equals(row.eventType())).toList();
+        for (LifecycleRow row : changeRows) {
+            List<ChangeRecord> records = jdbcTemplate.query("""
+                    SELECT id, status FROM dcc_registration_certificate_change
+                     WHERE tenant_id=? AND event_id=? AND certificate_id=? AND deleted=0
+                    """, (rs, index) -> new ChangeRecord(rs.getLong("id"), rs.getString("status")),
+                    command.tenantId(), row.id(), command.certificateId());
+            if (records.size() != 1 || row.targetSnapshotId() == null || row.baselineSnapshotRevision() == null) {
+                throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
+            }
+            ChangeRecord change = records.get(0);
+            Long changeId = change.id();
+            if ("VOIDED".equals(change.status())) continue;
+            if (!"APPLIED".equals(change.status())) throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
+            if (voidSelection.voidChangeIds().contains(changeId)) continue;
+            DccRegistrationCertificateSnapshotDO changeSnapshot = snapshotMapper.selectById(row.targetSnapshotId());
+            if (changeSnapshot == null || !Objects.equals(changeSnapshot.getTenantId(), command.tenantId())
+                    || !Objects.equals(changeSnapshot.getVersionId(), command.currentVersionId())
+                    || !Objects.equals(changeSnapshot.getRevisionNo(), row.baselineSnapshotRevision())) {
+                throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
+            }
+            List<ChangeItem> items = jdbcTemplate.query("""
+                    SELECT item_type, after_value_json FROM dcc_registration_certificate_change_item
+                     WHERE tenant_id=? AND change_id=? ORDER BY sort_order, id
+                    """, (rs, index) -> new ChangeItem(rs.getString("item_type"), rs.getString("after_value_json")),
+                    command.tenantId(), changeId);
+            if (items.isEmpty()) throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
+            for (ChangeItem item : items) {
+                applyChangeItem(result, changeSnapshot, item);
+                if ("PRODUCTION_ADDRESS".equals(item.itemType()) || "PRODUCTION_RELATION".equals(item.itemType()))
+                    entrustedSourceSnapshotId = changeSnapshot.getId();
+            }
+            sourceChangeId = changeId;
+        }
+        return new ReplayResult(result, entrustedSourceSnapshotId, sourceChangeId);
+    }
+
+    private static void applyChangeItem(DccRegistrationCertificateSnapshotDO target,
+                                        DccRegistrationCertificateSnapshotDO changeSnapshot, ChangeItem item) {
+        switch (item.itemType()) {
+            case "CERTIFICATE_INFORMATION" -> target.setFactsJson(readJsonString(item.afterValueJson()));
+            case "PRODUCT_NAME" -> target.setProductName(readJsonString(item.afterValueJson()));
+            case "REGISTRANT_NAME" -> target.setRegistrantName(readJsonString(item.afterValueJson()));
+            case "MODEL_SPECIFICATION" -> target.setModelSpecification(readJsonString(item.afterValueJson()));
+            case "STRUCTURE_COMPOSITION" -> target.setStructureComposition(readJsonString(item.afterValueJson()));
+            case "INTENDED_USE" -> target.setIntendedUse(readJsonString(item.afterValueJson()));
+            case "TECHNICAL_REQUIREMENTS" -> target.setTechnicalRequirements(readJsonString(item.afterValueJson()));
+            case "RESIDENCE_ADDRESS" -> target.setResidenceAddress(readJsonString(item.afterValueJson()));
+            case "PRODUCTION_ADDRESS" -> {
+                Map<?, ?> relation = JsonUtils.parseObject(item.afterValueJson(), Map.class);
+                target.setProductionAddress(readJsonString(JsonUtils.toJsonString(relation == null ? null : relation.get("value"))));
+                target.setEntrustedProduction(Boolean.TRUE.equals(relation == null ? null : relation.get("entrustedProduction")));
+                target.setSelfProduction(Boolean.TRUE.equals(relation == null ? null : relation.get("selfProduction")));
+                target.setEntrustedEnterprisesJson(String.valueOf(relation == null ? "[]" : relation.get("entrustedEnterprisesJson")));
+            }
+            case "PRODUCTION_RELATION" -> {
+                Map<?, ?> relation = JsonUtils.parseObject(item.afterValueJson(), Map.class);
+                target.setEntrustedProduction(Boolean.TRUE.equals(relation == null ? null : relation.get("entrustedProduction")));
+                target.setSelfProduction(Boolean.TRUE.equals(relation == null ? null : relation.get("selfProduction")));
+                target.setEntrustedEnterprisesJson(String.valueOf(relation == null ? "[]" : relation.get("entrustedEnterprisesJson")));
+            }
+            case "OTHER_CONTENT" -> { /* audit-only item; certificate facts are unchanged */ }
+            default -> throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
+        }
+    }
+
+    private static String readJsonString(String json) {
+        return JsonUtils.parseObject(json, String.class);
+    }
+
+    private RenewalVoidSelection renewalVoidSelection(DccRegistrationCertificateActivationCommand command) {
+        List<String> details = jdbcTemplate.query("""
+                SELECT detail_json FROM dcc_registration_certificate_lifecycle_event
+                 WHERE tenant_id=? AND certificate_id=? AND target_version_id=? AND event_type=?
+                """, (rs, rowNum) -> rs.getString(1), command.tenantId(), command.certificateId(),
+                command.pendingVersionId(), EVENT_TYPE_RENEWAL_UPLOADED);
+        if (details.size() != 1) throw new ServiceException(REGISTRATION_CERTIFICATE_ACTIVATION_REPLAY_INCOMPLETE);
+        Map<?, ?> parsed = JsonUtils.parseObject(details.get(0), Map.class);
+        Object original = parsed == null ? null : parsed.get("voidOriginalCertificate");
+        Object ids = parsed == null ? null : parsed.get("voidChangeIds");
+        List<Long> changeIds = ids instanceof List<?> list ? list.stream()
+                .map(value -> value instanceof Number number ? number.longValue() : Long.valueOf(String.valueOf(value))).toList() : List.of();
+        return new RenewalVoidSelection(Boolean.TRUE.equals(original), changeIds);
+    }
+
+    private static Object[] concatArgs(Object first, Object second, Object third, Object fourth, List<Long> ids) {
+        Object[] values = new Object[4 + ids.size()];
+        values[0] = first; values[1] = second; values[2] = third; values[3] = fourth;
+        for (int i = 0; i < ids.size(); i++) values[4 + i] = ids.get(i);
+        return values;
     }
 
     private ReplayPlan validateReplayRows(DccRegistrationCertificateActivationCommand command,
@@ -456,6 +578,11 @@ public class DccRegistrationCertificateActivationService {
                                 Integer baselineSnapshotRevision) {
     }
 
+    private record ChangeItem(String itemType, String afterValueJson) { }
+    private record ChangeRecord(Long id, String status) { }
+    private record ReplayResult(DccRegistrationCertificateSnapshotDO snapshot, Long entrustedSourceSnapshotId,
+                                Long sourceChangeId) { }
+
     private record ExistingActivation(Long activationEventId, Long certificateId, Long oldVersionId,
                                       Long currentVersionId, Long currentSnapshotId) {
         DccRegistrationCertificateActivationResult toResult() {
@@ -473,4 +600,6 @@ public class DccRegistrationCertificateActivationService {
 
     private record ReplayPlan(int renewalSequence, LifecycleRow latestChange) {
     }
+
+    private record RenewalVoidSelection(boolean voidOriginalCertificate, List<Long> voidChangeIds) { }
 }

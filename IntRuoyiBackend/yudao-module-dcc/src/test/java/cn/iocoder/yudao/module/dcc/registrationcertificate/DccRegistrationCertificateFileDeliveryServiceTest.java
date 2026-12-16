@@ -403,18 +403,18 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
         var updated=snapshotMapper.selectById(fixture.snapshotId());updated.setId(null);updated.setRevisionNo(2);
         revision.setCertificateNo("CE002-CHG01");updated.setFactsJson(facts.toJson());snapshotMapper.insert(updated);
         var result=deliveryService.download(1L,99L,fixture.businessFileId(),"ce-dates",context("REQ-CE-DATES"));
-        assertEquals("ProductA_CODE-CE_20260304_CE002-CHG01.pdf",result.fileName());
+        assertEquals("ProductA_20260304_CE002-CHG01.pdf",result.fileName());
         verify(projectCodeService, never()).getProjectCode(any());
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"productCode", "certificateNo"})
-    void ceFilenameRejectsMissingRequiredBusinessFactsBeforeStorageIo(String missingField) {
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"certificateNo"})
+    void ceFilenameRejectsMissingCertificateNumberBeforeStorageIo(String missingField) {
         var fixture = seedGrantedDownload("ACTIVE", "CURRENT", "BOUND", "certificate.pdf");
         var facts = new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();
         facts.setCertificateType("CE");
         facts.setApprovalDate(LocalDate.of(2026, 12, 10));
-        facts.setProductCode("productCode".equals(missingField) ? null : "CE-CODE");
+        facts.setProductCode("legacy-code-is-ignored");
         var revision = new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.CeCertificate();
         revision.setRevision("Rev.1");
         revision.setCertificateNo("certificateNo".equals(missingField) ? null : "CE-NUMBER");
@@ -425,8 +425,7 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
         var failure = assertThrows(ServiceException.class, () -> deliveryService.download(
                 1L, 99L, fixture.businessFileId(), "missing-ce-field", context("REQ-MISSING-CE")));
 
-        assertTrue(failure.getMessage().contains("productCode".equals(missingField)
-                ? "CE下载文件名产品代码不能为空" : "CE下载文件名CE号不能为空"));
+        assertTrue(failure.getMessage().contains("CE下载文件名CE号不能为空"));
         verify(fileService, never()).getFile(any());
         assertNotNull(accessAuditMapper.selectByEventKey(1L, "missing-ce-field:DOWNLOAD:FAILURE"));
         assertNull(accessAuditMapper.selectByEventKey(1L, "missing-ce-field:DOWNLOAD:SUCCESS"));
@@ -447,7 +446,7 @@ class DccRegistrationCertificateFileDeliveryServiceTest extends BaseDbUnitTest {
         when(projectCodeService.getProjectCode(40L)).thenReturn(project(DccProjectCodeStatusConstants.ENABLE, 20L));
         when(fileService.getFileContent(fixture.infraConfigId(), fixture.infraPath())).thenReturn(new byte[]{7, 8});
         var result = deliveryService.download(1L, 99L, fixture.businessFileId(), "ce-old", context("REQ-CE-OLD"));
-        assertEquals("ProductA_OLD-CODE_20260304_CE-OLD_已失效.pdf", result.fileName());
+        assertEquals("ProductA_20260304_CE-OLD_已失效.pdf", result.fileName());
         assertArrayEquals(new byte[]{7, 8}, result.bytes());
     }
 

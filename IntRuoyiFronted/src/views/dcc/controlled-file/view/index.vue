@@ -501,6 +501,7 @@ const compactCanZoomIn = computed(() => resolvedPreviewKind.value === 'OFFICE'
   ? officeViewerRef.value?.canZoomIn : canTransformPreview.value && !loading.value && !errorMessage.value && viewerZoomPercent.value < MAX_VIEWER_ZOOM_PERCENT)
 const emit = defineEmits<{
   opened: [event: { source: OnlineFilePreviewSource; metadata: ControlledFilePreviewMetadataVO }]
+  pdfOpened: [event: { source: OnlineFilePreviewSource; metadata: ControlledFilePreviewMetadataVO }]
 }>()
 
 interface ViewerCanvasPageProxy extends PdfTextPage {
@@ -1472,6 +1473,10 @@ const loadPreview = async () => {
     const scale = getProtectedViewerRenderScale(viewerFrameRef.value?.clientWidth)
     currentPdfBytes.value = previewPayload.bytes
     await renderPdfPages(previewPayload.bytes, currentRenderVersion, scale)
+    if (isCurrentRenderVersion(currentRenderVersion) && pageEntries.value.length
+      && readingSourceSnapshot.value && resolvedPreviewMetadata.value) {
+      emit('pdfOpened', { source: readingSourceSnapshot.value, metadata: { ...resolvedPreviewMetadata.value } })
+    }
     markRegisteredPreviewVisible(currentRenderVersion)
     if (isCurrentRenderVersion(currentRenderVersion) && pdfDocument.value) {
       await loadPdfTextIndex(pdfDocument.value, currentRenderVersion)

@@ -122,22 +122,44 @@
             </el-upload>
           </el-form-item>
         </el-col>
+        <el-col v-if="isCeRenewal" :span="24" :xs="24">
+          <UploadMaterialSlot v-model="ceProductProofFiles" title="证书附件 · 产品证明信" hint="可选，支持多个文件" />
+          <UploadMaterialSlot v-model="ceDocFiles" title="其他上传文件 · DoC" hint="可选，支持多个文件" />
+          <UploadMaterialSlot v-model="ceIfuFiles" title="其他上传文件 · IFU" hint="可选，支持多个文件" />
+          <UploadMaterialSlot v-model="ceOtherFiles" title="其他上传文件 · 其他文件" hint="可选，支持多个文件" />
+        </el-col>
+        <el-col v-else :span="24" :xs="24">
+          <UploadMaterialSlot v-model="attachments" title="延续附件" hint="可选，支持多个文件" />
+        </el-col>
+        <el-col v-if="!isCeRenewal" :span="24" :xs="24">
+          <el-divider content-position="left">延续生效时的作废选择</el-divider>
+          <el-checkbox v-model="voidOriginalCertificate">延续生效后作废原注册证</el-checkbox>
+          <div class="renewal-void-list">
+            <el-checkbox v-for="item in appliedChanges" :key="item.changeId" v-model="voidChangeIds" :value="String(item.changeId)">
+              作废变更批件 #{{ item.changeId }}（{{ item.approvalDate || '日期未记录' }} · {{ item.itemType || '注册证变更' }}）
+            </el-checkbox>
+          </div>
+          <el-alert title="此处只记录选择；原证和变更批件会等续证到达生效日后再作废。" type="info" :closable="false" />
+        </el-col>
       </el-row>
     </el-form>
     <SupportingDocumentPanel v-if="certificate && isCeRenewal" :certificate-id="certificate.certificateId" :version-id="certificate.versionId" certificate-type="CE" />
-    <el-alert v-if="submitError" :title="submitError" type="error" show-icon :closable="false" />
+    <el-alert v-if="historyError || submitError" :title="historyError || submitError" type="error" show-icon :closable="false" />
 
     <template #footer>
       <el-button :disabled="saving" @click="dialogVisible = false">取消</el-button>
-      <el-button :loading="saving" type="primary" @click="submit">提交审批</el-button>
+      <el-button :loading="saving" :disabled="historyLoading || !!historyError" type="primary" @click="submit">提交审批</el-button>
     </template>
   </el-dialog>
 </template>
 
 <script setup lang="ts">
 import SupportingDocumentPanel from '../supporting-document/SupportingDocumentPanel.vue'
+import UploadMaterialSlot from '../shared/UploadMaterialSlot.vue'
 import {
   submitRegistrationCertificateRenewal,
+  getRegistrationCertificateHistory,
+  type DccRegistrationCertificateHistoryItemVO,
   type DccRegistrationCertificatePageItemVO
 } from '@/api/dcc/registrationCertificate'
 import { createSubmissionKey } from '../shared/submissionKey'
@@ -166,8 +188,21 @@ const message = useMessage()
 const formRef = ref<FormInstance>()
 const saving = ref(false)
 const submitError = ref('')
+const historyLoading = ref(false)
+const historyError = ref('')
 const fileList = ref<UploadUserFile[]>([])
 const selectedFile = ref<File | null>(null)
+const attachments = ref<UploadUserFile[]>([])
+const ceProductProofFiles = ref<UploadUserFile[]>([])
+const ceDocFiles = ref<UploadUserFile[]>([])
+const ceIfuFiles = ref<UploadUserFile[]>([])
+const ceOtherFiles = ref<UploadUserFile[]>([])
+const voidOriginalCertificate = ref(false)
+const voidChangeIds = ref<string[]>([])
+const historyRows = ref<DccRegistrationCertificateHistoryItemVO[]>([])
+const appliedChanges = computed(() => [...new Map(historyRows.value
+  .filter((item) => item.changeId != null && item.changeStatus === 'APPLIED')
+  .map((item) => [String(item.changeId), item])).values()])
 const REGISTRATION_CERTIFICATE_RENEWAL_CLASSIFICATION_OPTIONS = ['三类', '二类', '一类'] as const
 const RENEWAL_DATE_ORDER_MESSAGE = '注册证日期顺序不正确：批准日期不能晚于生效日期，生效日期必须早于有效期至'
 const RENEWAL_APPROVAL_DATE_MESSAGE = '批准日期不能晚于当前日期'
@@ -192,6 +227,18 @@ const currentCertificateNo = computed(() => {
 })
 watch(() => [props.modelValue, props.certificate], () => {
   if (props.modelValue && isCeRenewal.value) form.certificateNo = currentCertificateNo.value
+  if (props.modelValue && props.certificate && !isCeRenewal.value) {
+    const certificateId = props.certificate.certificateId
+    const versionId = props.certificate.versionId
+    historyLoading.value = true
+    historyError.value = ''
+    submitError.value = ''
+    historyRows.value = []
+    void getRegistrationCertificateHistory(certificateId, versionId)
+      .then((rows) => { if (props.certificate?.certificateId === certificateId) historyRows.value = rows })
+      .catch((error) => { if (props.certificate?.certificateId === certificateId) historyError.value = resolveRegistrationCertificateUserMessage(error, '读取历史变更批件失败') })
+      .finally(() => { if (props.certificate?.certificateId === certificateId) historyLoading.value = false })
+  }
 }, { immediate: true })
 
 const dialogVisible = computed({
@@ -302,6 +349,16 @@ const resetForm = () => {
   form.classification = ''
   fileList.value = []
   selectedFile.value = null
+  attachments.value = []
+  ceProductProofFiles.value = []
+  ceDocFiles.value = []
+  ceIfuFiles.value = []
+  ceOtherFiles.value = []
+  voidOriginalCertificate.value = false
+  voidChangeIds.value = []
+  historyRows.value = []
+  historyLoading.value = false
+  historyError.value = ''
   formRef.value?.clearValidate()
 }
 
@@ -328,6 +385,7 @@ const handleCategoryChanged = () => {
 }
 
 const submit = async () => {
+  if (!isCeRenewal.value && (historyLoading.value || historyError.value)) return
   submitError.value = ''
   if (props.certificate && parseFacts(props.certificate.factsJson).certificateType === 'FDA') {
     submitError.value = 'FDA不适用到期延续，请通过变更办理批准信函或产品资料更新'
@@ -365,6 +423,22 @@ const submit = async () => {
     if (!isCeRenewal.value) payload.append('classification', form.classification.trim())
   }
   payload.append('file', selectedFile.value)
+  if (!isCeRenewal.value) {
+    payload.append('voidOriginalCertificate', String(voidOriginalCertificate.value))
+    voidChangeIds.value.forEach((id) => payload.append('voidChangeIds', id))
+  }
+  const appendFiles = (key: string, files: UploadUserFile[]) => files.every((item) => {
+    if (!item.raw) {
+      submitError.value = '文件内容丢失，请重新选择'
+      return false
+    }
+    payload.append(key, item.raw)
+    return true
+  })
+  if (isCeRenewal.value) {
+    if (![appendFiles('ceProductProofFiles', ceProductProofFiles.value), appendFiles('ceDocFiles', ceDocFiles.value),
+      appendFiles('ceIfuFiles', ceIfuFiles.value), appendFiles('ceOtherFiles', ceOtherFiles.value)].every(Boolean)) return
+  } else if (!appendFiles('attachments', attachments.value)) return
 
   saving.value = true
   try {
