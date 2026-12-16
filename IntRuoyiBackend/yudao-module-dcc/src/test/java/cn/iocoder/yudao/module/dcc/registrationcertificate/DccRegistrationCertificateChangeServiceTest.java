@@ -491,7 +491,7 @@ class DccRegistrationCertificateChangeServiceTest extends BaseDbUnitTest {
     @Test
     void fdaProductDescriptionUploadCannotReuseTheHistoricalChangeExplanation() {
         seedCurrentCertificate();
-        var fda=new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();fda.setCertificateType("FDA");fda.setOwnProduct(false);fda.setClassification("II");fda.setSubmissionType("PMA");fda.setCustomerHeld(false);fda.setApprovalLetterStatus("VALID");fda.setFactoryRegistrationStatus("ACTIVE");fda.setChangeDescription("历史说明");
+        var fda=new cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts();fda.setCertificateType("FDA");fda.setOwnProduct(false);fda.setClassification("II");fda.setTradeName("产品");fda.setSubmissionType("PMA");fda.setKpNumber("P123");fda.setRegulationCode("21 CFR 880.XXXX");fda.setListingNumber("L123");fda.setListingDate(LocalDate.of(2026,1,1));fda.setCustomerHeld(false);fda.setApprovalLetterStatus("VALID");fda.setFactoryRegistrationStatus("ACTIVE");fda.setChangeDescription("历史说明");
         jdbcTemplate.update("UPDATE dcc_registration_certificate_snapshot SET facts_json=? WHERE id=3001",fda.toJson());
         var c=new DccRegistrationCertificateChangeCommand(1L,99L,"fda-description","trace-fda",1001L,3,null,Map.of("CERTIFICATE_INFORMATION",fda.toJson()),null,null,null,null,null,changeFile("approval"),null,java.util.List.of(),java.util.List.of(changeFile("description")));
         assertThrows(ServiceException.class,()->service.submitChangeForApproval(c));
