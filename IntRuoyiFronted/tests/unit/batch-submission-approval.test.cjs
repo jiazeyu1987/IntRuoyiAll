@@ -22,7 +22,8 @@ const deferred = () => { let resolve, reject; const promise = new Promise((a, b)
 function harness(options = {}) {
   const calls = [], successes = [], errors = [], events = [], published = [], stops = [], lifecycle = []
   let uuidSequence = 0
-  const props = vue.reactive({ modelValue: false, rows: options.rows || [row('9007199254741001'), row('9007199254741002')], leaderType: options.leaderType || 'PQC' })
+  const props = vue.reactive({ modelValue: false, rows: options.rows || [row('9007199254741001'), row('9007199254741002')],
+    leaderType: options.leaderType || 'PQC', reviewStatus: options.reviewStatus || 'APPROVED' })
   const route = vue.reactive({ fullPath: '/mes/process-pool/team-leader' })
   const session = vue.reactive({ key: 'tenant1:user1' })
   const emit = (name, value) => { events.push([name, value]); if (name === 'update:modelValue') props.modelValue = value }
@@ -39,7 +40,7 @@ function harness(options = {}) {
     approveTeamLeaderProductionReport: async payload => { calls.push(['approve', payload]); return options.approve?.(payload) },
     reviewTeamLeaderSubmission: async (payload, requestOptions) => { calls.push(['review', payload, requestOptions]); return options.review?.(payload) }
   }
-  const code = ts.transpileModule(setup + '\nreturn { submit, pendingRows, signaturePassword, submitting, allClearanceConfirmed }', {
+  const code = ts.transpileModule(setup + '\nreturn { submit, pendingRows, reviewRemark, signaturePassword, submitting, allClearanceConfirmed }', {
     compilerOptions: { target: ts.ScriptTarget.ES2022 }
   }).outputText
   const state = new Function(...Object.keys(dependencies), code)(...Object.values(dependencies))
@@ -68,6 +69,75 @@ test('PQC batch sends exact identities and displayed review context through sign
   assert.equal(h.submitting.value, false)
   assert.equal(h.props.modelValue, false)
   assert.equal(JSON.stringify(h.props.rows), original)
+  h.dispose()
+})
+
+test('PQC batch rejection signs each selected record with the same reason and its own group context', async () => {
+  const rows = [row(1), row(2)]
+  rows[0].expectedReviews.push(...row(3).expectedReviews)
+  const h = harness({ rows, reviewStatus: 'REJECTED' })
+  h.reviewRemark.value = '  请补充检验结果  '
+  await h.submit()
+  assert.deepEqual(h.calls, rows.map(item => ['review', {
+    eventId: item.id, leaderType: 'PQC', reviewStatus: 'REJECTED', reviewRemark: '请补充检验结果',
+    expectedReviews: item.expectedReviews, signaturePassword: 'signed-credential'
+  }, { ignoreErrorMessage: true }]))
+  assert.deepEqual(h.published.map(receipt => receipt.id), [1, 2])
+  assert.deepEqual(h.events.map(([name]) => name), ['rejected', 'update:modelValue'])
+  assert.deepEqual(h.successes, ['已驳回 2 条检验记录'])
+  assert.equal(h.props.modelValue, false)
+  assert.equal(h.reviewRemark.value, '')
+  assert.equal(h.signaturePassword.value, '')
+  h.dispose()
+})
+
+test('batch rejection requires a reason and signature, and cannot approve production reports', async () => {
+  const h = harness({ reviewStatus: 'REJECTED' })
+  h.reviewRemark.value = '  '
+  await h.submit()
+  h.reviewRemark.value = '请补充检验结果'
+  h.signaturePassword.value = ''
+  await h.submit()
+  assert.deepEqual(h.calls, [])
+  assert.equal(h.props.modelValue, true)
+  h.props.modelValue = false
+  h.props.reviewStatus = 'APPROVED'
+  h.props.modelValue = true
+  h.signaturePassword.value = 'credential'
+  await h.submit()
+  assert.equal(h.calls[0][1].reviewStatus, 'APPROVED')
+  assert.equal(h.calls[0][1].reviewRemark, undefined)
+  h.dispose()
+
+  const production = harness({ leaderType: 'PRODUCTION', reviewStatus: 'REJECTED' })
+  production.reviewRemark.value = '请补充检验结果'
+  await production.submit()
+  assert.deepEqual(production.calls, [])
+  assert.match(production.errors[0], /仅支持批量驳回 PQC/)
+  production.dispose()
+})
+
+test('a failed rejection stops the batch; re-signing retries only the remaining records', async () => {
+  let failed = false
+  const h = harness({ rows: [row(1), row(2), row(3)], reviewStatus: 'REJECTED', review: async payload => {
+    if (payload.eventId === 2 && !failed) {
+      failed = true
+      throw new Error('签名验证失败')
+    }
+  } })
+  h.reviewRemark.value = '请补充检验结果'
+  await h.submit()
+  assert.deepEqual(h.errors, ['已驳回 1 条，其余未驳回：签名验证失败'])
+  assert.deepEqual(h.pendingRows.value.map(item => item.id), [2, 3])
+  assert.equal(h.signaturePassword.value, '')
+  assert.equal(h.reviewRemark.value, '请补充检验结果')
+  assert.equal(h.props.modelValue, true)
+  assert.deepEqual(h.events.map(([name]) => name), ['rejected'])
+  h.signaturePassword.value = 'new-credential'
+  await h.submit()
+  assert.deepEqual(h.calls.map(([, payload]) => payload.eventId), [1, 2, 2, 3])
+  assert.deepEqual(h.published.map(receipt => receipt.id), [1, 2, 3])
+  assert.equal(h.props.modelValue, false)
   h.dispose()
 })
 

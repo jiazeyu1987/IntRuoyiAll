@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <el-alert v-if="deviceState.selectedActiveOrder?.reworkReviewId" type="info" :closable="false" data-frontline-rework-context>
     当前为NCR {{ deviceState.selectedActiveOrder.reworkReviewCode }} 处置后的返工周期。
     {{ isPqcMode ? '请按当前检验任务完成复检并正式提交。' : '请按当前生产工序完成返工并正式提交。' }}
@@ -59,6 +59,14 @@
           </el-form-item>
         </el-form>
         <div class="frontline-pqc-batch-signature-actions" data-pqc-batch-signature-actions>
+          <el-button
+            type="success"
+            plain
+            data-pqc-batch-pass
+            :disabled="!hasPqcBatchPassChoices || isPqcNavigationUnavailable || payloadLoading || pqcBatchSignatureValidating || hasReturnNotification || isInitialHandoffBlocked"
+            title="将当前待填的选择类检验结果设为合格；已填写结果保留，数值类检验项目跳过"
+            @click="handlePqcBatchPass"
+          >批量合格</el-button>
           <template v-if="pqcBatchSelectionMode">
             <span v-if="pqcBatchSelectedTaskIds.length" class="frontline-pqc-batch-signature-count" data-pqc-batch-selection-count>
               已选 {{ pqcBatchSelectedRowCount }} 行，涉及 {{ pqcBatchSelectedTaskIds.length }} 个检验任务
@@ -84,6 +92,16 @@
             :disabled="!hasPqcBatchSelectableRows || isPqcNavigationUnavailable || pqcSubmitResultUncertain || payloadLoading || hasReturnNotification || isInitialHandoffBlocked"
             @click="startPqcBatchSelection"
           >批量签名</el-button>
+          <el-button
+            type="primary"
+            plain
+            circle
+            data-pqc-page-refresh
+            :disabled="payloadLoading || pqcBatchSignatureValidating"
+            title="刷新检验填报页面"
+            aria-label="刷新检验填报页面"
+            @click="refreshCurrentPage"
+          ><Icon icon="ep:refresh-right" /></el-button>
         </div>
       </header>
 
@@ -287,7 +305,6 @@
             @selection-change="handlePqcBatchSelectionChange"
           >
             <el-table-column
-              v-if="pqcBatchSelectionMode"
               type="selection"
               width="52"
               reserve-selection
@@ -1814,6 +1831,8 @@ v-model="pqcRoundOperation.sourceTaskId" aria-label="更正源工序" :disabled=
 
 <script setup lang="ts">
 import { createSecureUuid } from '@/utils/uuid'
+import { useTagsView } from '@/hooks/web/useTagsView'
+import { useTagsViewStore } from '@/store/modules/tagsView'
 import UnifiedListTemplate from '@/components/UnifiedListTemplate/index.vue'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
 import { useWorkflowInteractionLog } from '@/views/mes/pro/processpool/workflowInteractionLog'
@@ -1832,6 +1851,7 @@ import { getPqcRowApproval, getPqcReviewLabel, getPqcReviewCounts, formatPqcRevi
 import FrontlinePqcInspectionTypeSelector from './FrontlinePqcInspectionTypeSelector.vue'
 import FrontlinePqcNumericEntry from './FrontlinePqcNumericEntry.vue'
 import { isPqcNumericValue } from './pqcNumericEntry'
+import { fillMissingPqcChoiceValues } from './frontlinePqcBatchPass'
 import { formatDateTimeValue, toDateTimeValue } from '@/utils/formatTime'
 import { shallowRef } from 'vue'
 import { checkPermi } from '@/utils/permission'
@@ -1846,7 +1866,7 @@ let ownProductionReturnsRequestId = 0
 let ownProductionReturnNavigationRequestId = 0
 import axios, { isAxiosError } from 'axios'
 import { localizeRequestError, toChineseErrorMessage } from '@/utils/errorMessage'
-import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, type RouteLocationNormalizedLoaded } from 'vue-router'
 import {
   FRONTLINE_FIELD_CODES,
   FRONTLINE_PQC_RESULTS,
@@ -2180,7 +2200,15 @@ const showParameterAuditWarning = (submitResult: ProFrontlineFeedbackSubmitRespV
 }
 const route = useRoute()
 const router = useRouter()
+const tagsView = useTagsView()
+const tagsViewStore = useTagsViewStore()
+const refreshCurrentPage = () => tagsView.refreshPage(route)
 const frontlinePagePath = route.path
+const pqcRouteContextFullPath = ref(route.fullPath)
+let deactivatedPqcRouteFullPath: string | undefined
+watch(() => route.fullPath, (fullPath) => {
+  if (route.path === frontlinePagePath) pqcRouteContextFullPath.value = fullPath
+}, { flush: 'sync' })
 watch(
   [() => returnCorrectionPanel.value, () => JSON.stringify(route.query)],
   async ([panel]) => {
@@ -3401,7 +3429,7 @@ onDeactivated(() => { productionSubmitGuard.invalidate(); if (productionActionIn
 const pqcSubmitContextKey = () => {
   const process = deviceState.selectedProcess
   return JSON.stringify([
-    approvalInvalidation.syncSession().key, route.fullPath, isPqcMode.value,
+    approvalInvalidation.syncSession().key, pqcRouteContextFullPath.value, isPqcMode.value,
     deviceState.selectedActiveOrder?.activeOrderId, deviceState.selectedActiveOrder?.workOrderId,
     context.workOrderId, context.routeId, context.routeProcessId, context.processId, context.actualEmployeeId,
     deviceState.selectedEmployee?.userId, deviceState.selectedEmployee?.systemUserId,
@@ -3428,23 +3456,29 @@ const pqcMethodKey = (sessionKey: string, payload: FrontlinePqcInspectionSubmitR
     isFrontlinePqcProcess(deviceState.selectedProcess)
       ? deviceState.selectedProcess.pqcTaskOptions.find(task => task.pqcTaskId === payload.pqcTaskId)?.returnedSubmission?.row.rejectedReviewId
       : undefined])
-const invalidatePqcSubmitContext = () => {
+const invalidatePqcSubmitContext = (preservePageSelection = false) => {
   pqcSubmitGuard.invalidate()
   if (pqcActionInProgress.value) payloadLoading.value = false
   pqcActionInProgress.value = false
   pqcSignaturePassword.value = ''
   pqcSignatureDialogVisible.value = false
   pqcBatchSignatureTaskIds.value = []
-  pqcBatchSelectedTaskIds.value = []
-  pqcBatchSelectedRowCount.value = 0
-  pqcBatchSelectionMode.value = false
   pqcBatchSignatureValidating.value = false
-  // Completed and uncertain writes belong to their original formal task, not the current UI.
-  pqcSubmitResultUncertain.value = false
+  if (!preservePageSelection) {
+    pqcBatchSelectedTaskIds.value = []
+    pqcBatchSelectedRowCount.value = 0
+    pqcBatchSelectionMode.value = false
+    // Completed and uncertain writes belong to their original formal task, not the current UI.
+    pqcSubmitResultUncertain.value = false
+  }
 }
-watch(pqcSubmitContextKey, invalidatePqcSubmitContext, { flush: 'sync' })
+watch(pqcSubmitContextKey, () => invalidatePqcSubmitContext(), { flush: 'sync' })
 onBeforeUnmount(() => { invalidatePqcSubmitContext(); ++pqcPostSubmitSyncVersion })
-onDeactivated(() => { invalidatePqcSubmitContext(); ++pqcPostSubmitSyncVersion })
+onDeactivated(() => {
+  deactivatedPqcRouteFullPath = pqcRouteContextFullPath.value
+  invalidatePqcSubmitContext(!pqcActionInProgress.value)
+  ++pqcPostSubmitSyncVersion
+})
 
 const isSubmitBlocked = computed(() =>
   payloadLoading.value ||
@@ -4138,7 +4172,7 @@ const pqcRouteInspectionRows = computed<PqcRouteInspectionRow[]>(() =>
 
 const pqcInspectionCellSpanMethod = ({ row, rowIndex, columnIndex }: { row: PqcRouteInspectionRow; rowIndex: number; columnIndex: number }) => {
   const rows = pqcRouteInspectionRows.value
-  const processColumnIndex = pqcBatchSelectionMode.value ? 2 : 1
+  const processColumnIndex = 2
   const itemColumnIndex = processColumnIndex + 1
   const sameGroup = (candidate: PqcRouteInspectionRow) => columnIndex === processColumnIndex
     ? candidate.process.regulationVersionId === row.process.regulationVersionId && candidate.process.qaProcessId === row.process.qaProcessId
@@ -4228,13 +4262,62 @@ const hasPqcBatchSelectableRows = computed(() =>
   pqcRouteInspectionRows.value.some((row) => row.taskOption?.taskStatus === 'PENDING')
 )
 
+const hasPqcBatchPassChoices = computed(() =>
+  pqcRouteInspectionRows.value.some((row) => row.isApplicable && row.item.type === 'choice' &&
+    row.taskOption?.taskStatus === 'PENDING')
+)
+
+const handlePqcBatchPass = () => {
+  if (isPqcNavigationUnavailable.value || payloadLoading.value || pqcBatchSignatureValidating.value ||
+      hasReturnNotification.value || isInitialHandoffBlocked.value) return
+
+  const pendingChoiceRows = pqcRouteInspectionRows.value.filter((row) =>
+    row.isApplicable && row.item.type === 'choice' && row.taskOption?.taskStatus === 'PENDING')
+  if (!pendingChoiceRows.length) {
+    message.info('当前没有可批量合格的选择类检验项目。')
+    return
+  }
+
+  clearFrontlineError()
+  let plannedUpdates: Array<{ taskOption: PqcTaskOptionSnapshot; stateKey: string; currentValues: string[]; values: string[] }>
+  try {
+    plannedUpdates = pendingChoiceRows.map((row) => {
+      const taskOption = row.taskOption
+      if (!taskOption) throw new Error(row.item.label + '缺少待填写的PQC任务。')
+      const quantity = getPqcInspectionQuantityForItem(taskOption, row.item.key)
+      const stateKey = getPqcPieceStateKeyForTask(row.item.key, taskOption)
+      if (!stateKey) throw new Error(row.item.label + '缺少检验任务上下文，无法批量填写。')
+      const currentValues = getPqcStoredPieceValues(row.item.key, taskOption)
+      const values = fillMissingPqcChoiceValues(currentValues, quantity)
+      return { taskOption, stateKey, currentValues, values }
+    })
+  } catch (error) {
+    showFrontlineError(error)
+    return
+  }
+
+  let updatedItemCount = 0
+  for (const { taskOption, stateKey, currentValues, values } of plannedUpdates) {
+    if (values.every((value, index) => value === currentValues[index])) continue
+    pqcPieceValues[stateKey] = values
+    delete pqcChoiceEditingStateKeys[stateKey]
+    markPqcTaskTouched(taskOption)
+    updatedItemCount += 1
+  }
+  if (updatedItemCount) {
+    message.success('已将 ' + updatedItemCount + ' 个选择类检验项目的空白结果设为合格；数值类项目已跳过。')
+  } else {
+    message.info('没有需要批量填写的选择类检验结果；数值类项目已跳过。')
+  }
+}
+
 const isPqcBatchRowSelectable = (row: PqcRouteInspectionRow) =>
   Boolean(row.taskOption && row.taskOption.taskStatus === 'PENDING' &&
     !isPqcNavigationUnavailable.value &&
     !pqcSubmitResultUncertain.value && !payloadLoading.value)
 
 const handlePqcBatchSelectionChange = (rows: PqcRouteInspectionRow[]) => {
-  if (!pqcBatchSelectionMode.value || pqcBatchSignatureValidating.value || payloadLoading.value) return
+  if (pqcBatchSignatureValidating.value || payloadLoading.value) return
   const selectedTaskIds = new Set<number>()
   let selectedRowCount = 0
   for (const row of rows) {
@@ -4263,13 +4346,9 @@ const resetPqcBatchSignatureState = () => {
   void nextTick(() => pqcInspectionTableRef.value?.clearSelection())
 }
 
-const startPqcBatchSelection = async () => {
+const startPqcBatchSelection = () => {
   pqcBatchSignatureTaskIds.value = []
-  pqcBatchSelectedTaskIds.value = []
-  pqcBatchSelectedRowCount.value = 0
   pqcBatchSelectionMode.value = true
-  await nextTick()
-  pqcInspectionTableRef.value?.clearSelection()
 }
 
 const cancelPqcBatchSelection = () => resetPqcBatchSignatureState()
@@ -6268,8 +6347,15 @@ const confirmPqcPieceContextSwitch = () => {
 }
 const hasPqcUnsubmittedChanges = () => isPqcMode.value &&
   (pqcTouchedTaskIds.size > 0 || hasPqcPieceDraftChanges())
-const confirmPqcPageLeave = () => !hasPqcUnsubmittedChanges() ||
-  window.confirm('PQC有尚未正式提交的填写内容，离开页面将丢失这些内容。是否离开？')
+const confirmPqcPageLeave = (to?: RouteLocationNormalizedLoaded, from?: RouteLocationNormalizedLoaded) => {
+  if (to && from && to.path !== from.path) {
+    const fromName = String(from.meta?.keepAliveName || from.name || '')
+    const remainsCached = Boolean(fromName && tagsViewStore.getCachedViews.includes(fromName))
+    if (remainsCached) return true
+  }
+  return !hasPqcUnsubmittedChanges() ||
+    window.confirm('PQC有尚未正式提交的填写内容，离开页面将丢失这些内容。是否离开？')
+}
 onBeforeRouteLeave(confirmPqcPageLeave)
 onBeforeRouteUpdate(confirmPqcPageLeave)
 const handlePqcBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -9666,10 +9752,14 @@ const initializeInitialHandoffSelection = async () => {
 }
 watch(() => [route.path, JSON.stringify(route.query)], async () => {
   if (!initialHandoffPageMounted) return
+  if (route.path !== frontlinePagePath) return
+  if (deactivatedPqcRouteFullPath !== undefined) {
+    const returnedToSamePqcPage = deactivatedPqcRouteFullPath === route.fullPath
+    deactivatedPqcRouteFullPath = undefined
+    if (returnedToSamePqcPage) return
+  }
   // 已提交的退回入口仅清除旧查询参数，保留当前订单、日期及工序供自动前进。
-  if (pqcSuccessfulReturnCleanup.value && route.path === frontlinePagePath &&
-      Object.keys(route.query).length === 0) return
-  if (route.path !== frontlinePagePath) { clearFrontlineEntryState(); return }
+  if (pqcSuccessfulReturnCleanup.value && Object.keys(route.query).length === 0) return
   if (hasReturnNotification.value) { clearFrontlineEntryState(); return }
   if (isPqcMode.value && route.query.returnTaskId !== undefined) {
     const pending = initializePqcReturnedSelection()

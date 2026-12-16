@@ -1,7 +1,7 @@
 <template>
   <el-dialog
     v-model="visible"
-    title="批量批准"
+    :title="isRejection ? '批量驳回' : '批量批准'"
     width="min(960px, calc(100vw - 32px))"
     :close-on-click-modal="!submitting"
     :close-on-press-escape="!submitting"
@@ -33,6 +33,18 @@
       </el-table-column>
     </el-table>
     <el-form label-width="92px" class="mt-20px" @submit.prevent>
+      <el-form-item v-if="isRejection" label="驳回原因" required>
+        <el-input
+          v-model="reviewRemark"
+          type="textarea"
+          :rows="3"
+          maxlength="1000"
+          show-word-limit
+          :placeholder="`请填写这 ${pendingRows.length} 条检验记录的共同驳回原因`"
+          :disabled="submitting"
+          data-team-leader-batch-reject-reason
+        />
+      </el-form-item>
       <el-form-item label="电子签名" required>
         <SignatureCredentialInput
           v-if="visible"
@@ -45,12 +57,12 @@
     <template #footer>
       <el-button :disabled="submitting" @click="visible = false">取消</el-button>
       <el-button
-        type="success"
+        :type="isRejection ? 'danger' : 'success'"
         :loading="submitting"
-        :disabled="!pendingRows.length || !signaturePassword.trim() || !allClearanceConfirmed"
+        :disabled="!pendingRows.length || !signaturePassword.trim() || !allClearanceConfirmed || missingReason"
         data-team-leader-batch-approval-submit
         @click="submit"
-      >签名并批准</el-button>
+      >{{ isRejection ? '签名并驳回' : '签名并批准' }}</el-button>
     </template>
   </el-dialog>
 </template>
@@ -64,6 +76,7 @@ import type { ProcessPoolTimelineEventVO } from '@/api/mes/pro/processpool'
 import {
   approveTeamLeaderProductionReport,
   reviewTeamLeaderSubmission,
+  type SubmissionReviewStatus,
   type TeamLeaderProductionReportApproveReqVO,
   type TeamLeaderType
 } from '@/api/mes/pro/processpool/teamLeader'
@@ -73,6 +86,7 @@ import { createSecureUuid } from '@/utils/uuid'
 
 const props = defineProps<{
   modelValue: boolean
+  reviewStatus: SubmissionReviewStatus
   rows: ProcessPoolTimelineEventVO[]
   leaderType: TeamLeaderType
   formatQuantity: (row: ProcessPoolTimelineEventVO) => string | number | undefined
@@ -81,6 +95,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: boolean]
   approved: []
+  rejected: []
 }>()
 const visible = computed({ get: () => props.modelValue, set: value => emit('update:modelValue', value) })
 const route = useRoute()
@@ -89,13 +104,17 @@ const pendingRows = ref<(ProcessPoolTimelineEventVO & { clearanceConfirmed: bool
 const allClearanceConfirmed = computed(() =>
   props.leaderType !== 'PRODUCTION' || pendingRows.value.every(row => row.clearanceConfirmed)
 )
+const isRejection = computed(() => props.reviewStatus === 'REJECTED')
+const reviewRemark = ref('')
+const missingReason = computed(() => isRejection.value && !reviewRemark.value.trim())
 const signaturePassword = ref('')
 const submitting = ref(false)
 const guard = createFormalActionGuard(() => JSON.stringify([
-  route.fullPath, invalidation.syncSession().key, props.leaderType
+  route.fullPath, invalidation.syncSession().key, props.leaderType, props.reviewStatus
 ]))
 const reset = () => {
   guard.invalidate()
+  reviewRemark.value = ''
   signaturePassword.value = ''
 }
 watch(visible, value => {
@@ -111,21 +130,25 @@ onBeforeUnmount(reset)
 onDeactivated(() => { reset(); visible.value = false })
 
 const submit = async () => {
-  if (submitting.value || !pendingRows.value.length || !signaturePassword.value.trim()) return
+  if (submitting.value || !pendingRows.value.length || !signaturePassword.value.trim() || missingReason.value) return
+  if (isRejection.value && props.leaderType !== 'PQC') {
+    ElMessage.error('仅支持批量驳回 PQC 检验记录')
+    return
+  }
   if (!allClearanceConfirmed.value) {
     ElMessage.error('请确认每条生产报工均已清场后再签名批准')
     return
   }
   const isCurrent = guard.capture()
-  const leaderType = props.leaderType
+  const { leaderType, reviewStatus } = props
+  const action = isRejection.value ? '驳回' : '批准'
+  const remark = isRejection.value ? reviewRemark.value.trim() : undefined
   const rows = [...pendingRows.value]
   const credential = signaturePassword.value.trim()
-  let approvedCount = 0
-  let allApproved = false
+  let completedCount = 0
   submitting.value = true
   try {
-    // Validate the complete selection before approving its first record. Keep the
-    // displayed review context so concurrent changes are rejected by the server.
+    // Check the entire selection before sending the first signed review.
     const approvals = new Map<number, TeamLeaderProductionReportApproveReqVO>()
     for (const row of rows) {
       const contexts = row.expectedReviews
@@ -145,7 +168,6 @@ const submit = async () => {
         })
       }
     }
-    // Validate every displayed review context before the first signed approval.
     // Stop immediately if a row changes or one signed command fails.
     for (const row of rows) {
       if (!isCurrent()) return
@@ -154,17 +176,16 @@ const submit = async () => {
         await approveTeamLeaderProductionReport(approvals.get(row.id)!)
       } else {
         await reviewTeamLeaderSubmission({
-          eventId: row.id, leaderType, reviewStatus: 'APPROVED',
+          eventId: row.id, leaderType, reviewStatus, reviewRemark: remark,
           expectedReviews: row.expectedReviews, signaturePassword: credential
         }, { ignoreErrorMessage: true })
       }
       invalidation.publishEdhrSuccess(success)
-      approvedCount++
+      completedCount++
       if (!isCurrent()) return
       pendingRows.value = pendingRows.value.filter(item => item.id !== row.id)
     }
-    ElMessage.success(`已批准 ${approvedCount} 条报工`)
-    allApproved = true
+    ElMessage.success(`已${action} ${completedCount} 条${isRejection.value ? '检验记录' : '报工'}`)
   } catch (error) {
     if (isCurrent()) {
       // The freeze error includes internal review IDs; show only its business meaning.
@@ -173,15 +194,18 @@ const submit = async () => {
       const message = isNonconformanceReview
         ? '该活跃订单正在不合格评审中'
         : error instanceof Error ? error.message : String(error)
-      ElMessage.error(isNonconformanceReview && approvedCount === 0
+      ElMessage.error(isNonconformanceReview && completedCount === 0
         ? message
-        : `已批准 ${approvedCount} 条，其余未批准：${message}`)
+        : `已${action} ${completedCount} 条，其余未${action}：${message}`)
     }
   } finally {
     signaturePassword.value = ''
     submitting.value = false
-    if (approvedCount && isCurrent()) emit('approved')
-    if (allApproved && isCurrent()) visible.value = false
+    if (completedCount && isCurrent()) {
+      if (reviewStatus === 'REJECTED') emit('rejected')
+      else emit('approved')
+      if (completedCount === rows.length) visible.value = false
+    }
   }
 }
 </script>

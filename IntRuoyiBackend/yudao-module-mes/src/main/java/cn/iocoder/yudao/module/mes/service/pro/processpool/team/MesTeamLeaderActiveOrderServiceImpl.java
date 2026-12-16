@@ -1043,7 +1043,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 .simulationRunId(Boolean.TRUE.equals(reqBO.getSimulated()) ? reqBO.getSimulationRunId() : null)
                 .version(0)
                 .build();
-        preparePqcTaskPlan(activeOrder, qaSource);
+        List<PlannedPqcTask> pqcTaskPlan = preparePqcTaskPlan(activeOrder, qaSource);
         try {
             MesWorkflowDiagnostics.stage("PERSIST_ACTIVE_ORDER");
             activeOrderMapper.insert(activeOrder);
@@ -1064,6 +1064,9 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         }
         insertProcessSnapshots(activeOrder, erpFixedQuantity, routeSource.routeProcesses());
         freezePqcQaSourceSnapshot(activeOrder, qaSource);
+        if (!Boolean.TRUE.equals(activeOrder.getSimulated())) {
+            insertInitialPqcInspectionTasks(activeOrder, pqcTaskPlan);
+        }
         TeamMaintenanceAuditSupport.insertAudit(auditMapper, reqBO.getLeaderUserId(), "ADD_ACTIVE_ORDER",
                 "ACTIVE_ORDER", activeOrder.getId(), null,
                 activeOrder.toString());
@@ -2962,6 +2965,9 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                     .version(removed.getVersion() == null ? null : removed.getVersion() + 1)
                     .build();
             rebuildRecoveredActiveOrder(reactivated, snapshotSource);
+            if (!Boolean.TRUE.equals(reactivated.getSimulated())) {
+                handoffService.productionReady(reactivated.getId(), reqBO.getLeaderUserId());
+            }
             TeamMaintenanceAuditSupport.insertAudit(auditMapper, reqBO.getLeaderUserId(), "REACTIVATE_ACTIVE_ORDER",
                     "ACTIVE_ORDER", removed.getId(), removed.toString(),
                     reactivated + ", latestQaRegulationVersionId=" + snapshotSource.qaSource().version().getId());
@@ -3097,8 +3103,11 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         refreshActiveOrderSnapshot(activeOrder, snapshotSource);
         insertProcessSnapshots(activeOrder, snapshotSource.erpFixedQuantity(),
                 snapshotSource.routeSource().routeProcesses());
-        preparePqcTaskPlan(activeOrder, snapshotSource.qaSource());
+        List<PlannedPqcTask> pqcTaskPlan = preparePqcTaskPlan(activeOrder, snapshotSource.qaSource());
         freezePqcQaSourceSnapshot(activeOrder, snapshotSource.qaSource());
+        if (!Boolean.TRUE.equals(activeOrder.getSimulated())) {
+            insertInitialPqcInspectionTasks(activeOrder, pqcTaskPlan);
+        }
         return snapshotSource;
     }
 
@@ -4505,7 +4514,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                         addPlannedPqcTask(activeOrder, plans,
                                 new PlannedPqcTask(source.regulation(), source.version(), qaProcess, itemCode, rule,
                                         itemPlan.getValue(), MesPqcInspectionItemPlan.encode(Map.of(itemCode, itemPlan.getValue())),
-                                        JsonUtils.toJsonString(itemSampling)));
+                                        itemSampling.isEmpty() ? null : JsonUtils.toJsonString(itemSampling)));
                     }
                 }
             }
@@ -4534,6 +4543,48 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                             + "，qaProcessId=" + plan.qaProcess().getId()
                             + "，qaItemCode=" + plan.qaItemCode()
                             + "，inspectionRuleKey=" + plan.rule().ruleKey());
+        }
+    }
+
+    private void insertInitialPqcInspectionTasks(MesProcessPoolActiveOrderDO activeOrder,
+                                                List<PlannedPqcTask> taskPlan) {
+        if (activeOrder.getJoinedAt() == null) {
+            throw exception(PRO_PQC_INSPECTION_TASK_GENERATION_BLOCKED,
+                    "活跃订单缺少实际加入时间，activeOrderId=" + activeOrder.getId());
+        }
+        LocalDate businessDate = activeOrder.getJoinedAt().toLocalDate();
+        for (PlannedPqcTask plan : taskPlan) {
+            // 末检仍由质检员在整单末检入口发起，不提前生成。入池时只做配置预检。
+            if (INSPECTION_TYPE_FINAL.equals(plan.rule().inspectionType())) continue;
+            MesPqcInspectionTaskDO task = MesPqcInspectionTaskDO.builder()
+                    .activeOrderId(activeOrder.getId())
+                    .inspectionGroupNo(1)
+                    .workOrderId(activeOrder.getWorkOrderId())
+                    .routeId(activeOrder.getRouteId())
+                    .routeVersionId(activeOrder.getRouteVersionId())
+                    .dccProjectCodeId(plan.regulation().getDccProjectCodeId())
+                    .qaRegulationId(plan.regulation().getId())
+                    .qaProcessId(plan.qaProcess().getId())
+                    .qaItemCode(plan.qaItemCode())
+                    .regulationVersionId(plan.version().getId())
+                    .qaRegulationVersionNo(plan.version().getVersionNo())
+                    .inspectionType(plan.rule().inspectionType())
+                    .inspectionRuleKey(plan.rule().ruleKey())
+                    .businessDate(businessDate)
+                    .shiftCode(plan.rule().shiftCode())
+                    .roundNo(DEFAULT_ROUND_NO)
+                    .plannedInspectionQuantity(plan.plannedQuantity())
+                    .inspectionItemPlanJson(plan.inspectionItemPlanJson())
+                    .inspectionSamplingPlanJson(plan.inspectionSamplingPlanJson())
+                    .actualInspectionQuantity(0)
+                    .taskStatus(PQC_STATUS_PENDING)
+                    .build();
+            if (pqcInspectionTaskMapper.insert(task) != 1) {
+                throw new IllegalStateException("加入活跃订单时创建PQC检验任务失败：activeOrderId="
+                        + activeOrder.getId() + "，regulationVersionId=" + plan.version().getId()
+                        + "，qaProcessId=" + plan.qaProcess().getId() + "，qaItemCode=" + plan.qaItemCode()
+                        + "，inspectionRuleKey=" + plan.rule().ruleKey());
+            }
         }
     }
 

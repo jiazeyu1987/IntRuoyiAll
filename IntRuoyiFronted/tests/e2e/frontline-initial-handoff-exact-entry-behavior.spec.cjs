@@ -3,7 +3,7 @@ const {test}=require('node:test'),{parse,compileTemplate}=require('vue/compiler-
 const root=path.resolve(__dirname,'../..'),filename=path.join(root,'src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue')
 const descriptor=parse(fs.readFileSync(filename,'utf8')).descriptor
 const ast=ts.createSourceFile('frontline.ts',descriptor.scriptSetup.content,ts.ScriptTarget.Latest,true)
-const wanted=new Set(['initialHandoffTask','initialHandoffPqcRound','initialHandoffLoading','initialHandoffInvalid','initialHandoffEpoch','initialHandoffPageMounted','hasInitialHandoffQuery','isInitialHandoffBlocked','hasPqcTaskOptionSnapshot','initializeInitialHandoffSelection','clearFrontlineEntryState','initializePqcReturnedSelection'])
+const wanted=new Set(['initialHandoffTask','initialHandoffPqcRound','initialHandoffLoading','initialHandoffInvalid','initialHandoffEpoch','initialHandoffPageMounted','hasInitialHandoffQuery','isInitialHandoffBlocked','hasPqcTaskOptionSnapshot','initializeInitialHandoffSelection','clearFrontlineEntryState','initializePqcReturnedSelection','deactivatedPqcRouteFullPath'])
 const body=ast.statements.filter(s=>ts.isVariableStatement(s)&&s.declarationList.declarations.some(d=>wanted.has(d.name.getText(ast)))).map(s=>s.getText(ast)).join('\n')
 assert.equal(ast.statements.filter(s=>ts.isVariableStatement(s)).flatMap(s=>[...s.declarationList.declarations]).filter(d=>wanted.has(d.name.getText(ast))).length,wanted.size)
 const navigationCode=ts.transpileModule(fs.readFileSync(path.join(root,'src/utils/activeOrderHandoffNavigation.ts'),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText

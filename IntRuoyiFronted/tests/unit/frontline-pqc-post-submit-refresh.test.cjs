@@ -248,8 +248,8 @@ test('successful return-route cleanup preserves selection; other route changes s
   const code = ts.transpileModule(statement.getText(ast), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
   let callback, resets = 0
   const flag = ref(true), route = { path: '/pqc', query: {} }
-  new Function('watch', 'initialHandoffPageMounted', 'pqcSuccessfulReturnCleanup', 'route', 'frontlinePagePath', 'clearFrontlineEntryState', 'hasReturnNotification', code)(
-    (_, cb) => { callback = cb }, true, flag, route, '/pqc', () => resets++, ref(true))
+  new Function('watch', 'initialHandoffPageMounted', 'pqcSuccessfulReturnCleanup', 'route', 'frontlinePagePath', 'clearFrontlineEntryState', 'hasReturnNotification', 'deactivatedPqcRouteFullPath', code)(
+    (_, cb) => { callback = cb }, true, flag, route, '/pqc', () => resets++, ref(true), undefined)
   await callback()
   assert.equal(resets, 0)
   route.query = { returnTaskId: 'other' }

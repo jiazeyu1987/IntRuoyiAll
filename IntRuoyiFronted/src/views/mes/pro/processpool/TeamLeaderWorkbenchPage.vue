@@ -607,8 +607,16 @@
           type="success"
           :disabled="loading || !selectedApprovalRows.length"
           data-team-leader-batch-approve
-          @click="batchApprovalVisible = true"
+          @click="openBatchReview('APPROVED')"
         >批量批准</el-button>
+        <el-button
+          v-if="showBatchApproval && activeLeaderTab === 'PQC'"
+          v-hasPermi="['mes:pro-process-pool-team-leader:review']"
+          type="danger"
+          :disabled="loading || !selectedApprovalRows.length"
+          data-team-leader-batch-reject
+          @click="openBatchReview('REJECTED')"
+        >批量驳回</el-button>
         <el-button
           v-if="showProductionReportModule || showProductionReportHistoryModule || activeLeaderTab === 'PQC'"
           :loading="loading"
@@ -3349,11 +3357,13 @@
 
   <BatchSubmissionApprovalDialog
     v-model="batchApprovalVisible"
+    :review-status="batchReviewStatus"
     :rows="selectedApprovalRows"
     :leader-type="activeLeaderTab"
     :format-quantity="row => activeLeaderTab === 'PQC' ? resolveSubmissionCompletionQuantity(row) : row.outputQuantity"
     :format-loss-quantity="resolveSubmissionLossQuantity"
     @approved="refreshBatchApprovedSubmissions"
+    @rejected="getSubmissionList"
   />
 
   <el-dialog
@@ -3960,6 +3970,7 @@ import {
   updatePqcPersonnelStatus,
   type TeamFormalEmployeeCandidateRespVO,
   type Stage1ActiveOrderCompleteSimulationRespVO,
+  type SubmissionReviewStatus,
   type TeamLeaderActiveOrderCandidateRespVO,
   type TeamLeaderActiveOrderCommitAction,
   type TeamLeaderActiveOrderReleaseApplyRespVO,
@@ -4814,6 +4825,11 @@ const canApproveProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
   row.submissionReviewStatus !== 'APPROVED' && row.submissionReviewStatus !== 'REJECTED'
 
 const batchApprovalVisible = ref(false)
+const batchReviewStatus = ref<SubmissionReviewStatus>('APPROVED')
+const openBatchReview = (status: SubmissionReviewStatus) => {
+  batchReviewStatus.value = status
+  batchApprovalVisible.value = true
+}
 const selectedApprovalRows = ref<ProcessPoolTimelineEventVO[]>([])
 const showBatchApproval = computed(() => !handoffReadOnly.value &&
   !isProductionReportHistoryTab.value && !isPqcFormHistoryTab.value &&

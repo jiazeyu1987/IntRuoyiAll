@@ -37,9 +37,9 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             String sql = boundSql.getSql().replaceAll("\\s+", " ");
             assertTrue(sql.contains(
                     "(pool_event.tenant_id, pool_event.id) IN ( SELECT ranked_group.tenant_id, ranked_group.id"));
-            assertTrue(sql.contains("(group_event.tenant_id, JSON_UNQUOTE(JSON_EXTRACT(group_event.raw_payload, "
-                    + "'$.pqcSubmissionGroupId'))) IN ( SELECT authorized_event.tenant_id"));
+            assertTrue(sql.contains("authorized_group.pqc_submission_group_hash = group_event.pqc_submission_group_hash"));
             assertTrue(sql.contains("authorized_event.id IN ( ? , ? )"));
+            assertTrue(sql.contains("authorized_event.pqc_submission_group_hash"));
             assertFalse(sql.contains("ranked_group.tenant_id = pool_event.tenant_id"));
             assertTrue(tenantSql(boundSql).contains("pool_event.tenant_id = 1"));
         }
@@ -968,7 +968,7 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             statement.execute("CREATE ALIAS JSON_TYPE FOR '" + type + ".jsonType'");
             statement.execute("CREATE DOMAIN IF NOT EXISTS UNSIGNED AS BIGINT");
             // Columns checked against existing event/review/revision migrations; only queried columns are needed here.
-            statement.execute("CREATE TABLE mes_pro_process_pool_event(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,event_type VARCHAR(40),raw_payload VARCHAR(4000),work_order_id BIGINT,report_management_status VARCHAR(40))");
+            statement.execute("CREATE TABLE mes_pro_process_pool_event(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,event_type VARCHAR(40),raw_payload VARCHAR(4000),pqc_submission_group_hash VARCHAR(64),work_order_id BIGINT,report_management_status VARCHAR(40))");
             statement.execute("CREATE TABLE mes_pro_process_pool_report_allocation_state(event_id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,current_version INT)");
             statement.execute("CREATE TABLE mes_pro_work_order(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0)");
             statement.execute("CREATE TABLE mes_pro_process_pool_submission_review(id BIGINT,tenant_id BIGINT,event_id BIGINT,leader_user_id BIGINT,review_round INT DEFAULT 0,review_status VARCHAR(30),review_remark VARCHAR(50),reviewed_at TIMESTAMP,deleted INT DEFAULT 0)");
@@ -987,10 +987,16 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
     }
 
     private static void event(Connection db, long tenant, long id, String group) throws Exception {
-        try (var statement = db.prepareStatement("INSERT INTO mes_pro_process_pool_event(id,tenant_id,event_type,raw_payload) VALUES (?,?,'PQC_INSPECTION',?)")) {
+        try (var statement = db.prepareStatement("INSERT INTO mes_pro_process_pool_event(id,tenant_id,event_type,raw_payload,pqc_submission_group_hash) VALUES (?,?,'PQC_INSPECTION',?,?)")) {
             statement.setLong(1, id); statement.setLong(2, tenant);
-            statement.setString(3, group == null ? "{}" : "{\"pqcSubmissionGroupId\":\"" + group + "\"}"); statement.executeUpdate();
+            statement.setString(3, group == null ? "{}" : "{\"pqcSubmissionGroupId\":\"" + group + "\"}");
+            statement.setString(4, group == null ? null : sha256(group)); statement.executeUpdate();
         }
+    }
+
+    private static String sha256(String value) throws Exception {
+        return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 
     private static void review(Connection db, long tenant, long id, long event, String status) throws Exception {

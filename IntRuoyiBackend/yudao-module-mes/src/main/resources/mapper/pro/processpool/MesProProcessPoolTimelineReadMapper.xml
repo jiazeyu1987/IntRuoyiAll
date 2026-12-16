@@ -310,6 +310,25 @@
                                    END, group_event.id DESC
                                ) AS group_rank
                         FROM mes_pro_process_pool_event group_event
+                        <if test="reqVO.eventIds != null and reqVO.eventIds.size() > 0">
+                            INNER JOIN (
+                                SELECT DISTINCT authorized_event.tenant_id,
+                                                authorized_event.pqc_submission_group_hash,
+                                                JSON_UNQUOTE(JSON_EXTRACT(authorized_event.raw_payload, '$.pqcSubmissionGroupId')) AS pqc_submission_group_id
+                                FROM mes_pro_process_pool_event authorized_event
+                                WHERE authorized_event.deleted = 0
+                                  AND authorized_event.event_type = 'PQC_INSPECTION'
+                                  AND authorized_event.id IN
+                                <foreach collection="reqVO.eventIds" item="groupScopeEventId" open="(" separator="," close=")">
+                                    #{groupScopeEventId}
+                                </foreach>
+                                  AND JSON_VALID(authorized_event.raw_payload)
+                                  AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(authorized_event.raw_payload, '$.pqcSubmissionGroupId')), '') IS NOT NULL
+                            ) authorized_group
+                              ON authorized_group.tenant_id = group_event.tenant_id
+                             AND authorized_group.pqc_submission_group_hash = group_event.pqc_submission_group_hash
+                             AND authorized_group.pqc_submission_group_id = JSON_UNQUOTE(JSON_EXTRACT(group_event.raw_payload, '$.pqcSubmissionGroupId'))
+                        </if>
                         LEFT JOIN (<include refid="LatestSubmissionReviewRows"/>) group_review
                           ON group_review.tenant_id = group_event.tenant_id
                          AND group_review.event_id = group_event.id
@@ -317,15 +336,8 @@
                           AND group_event.event_type = 'PQC_INSPECTION'
                           AND JSON_VALID(group_event.raw_payload)
                           AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(group_event.raw_payload, '$.pqcSubmissionGroupId')), '') IS NOT NULL
-                        <if test="reqVO.eventIds != null">
-                            <choose>
-                                <when test="reqVO.eventIds.size() > 0">
-                                    AND (group_event.tenant_id, JSON_UNQUOTE(JSON_EXTRACT(group_event.raw_payload, '$.pqcSubmissionGroupId'))) IN (
-                                        <include refid="AuthorizedPqcSubmissionGroups"/>
-                                    )
-                                </when>
-                                <otherwise>AND 1 = 0</otherwise>
-                            </choose>
+                        <if test="reqVO.eventIds != null and reqVO.eventIds.size() == 0">
+                            AND 1 = 0
                         </if>
                     ) ranked_group
                     WHERE ranked_group.group_rank = 1
@@ -385,45 +397,10 @@
         </include>
     </sql>
 
-    <sql id="AuthorizedPqcSubmissionGroups">
-        SELECT authorized_event.tenant_id,
-               JSON_UNQUOTE(JSON_EXTRACT(authorized_event.raw_payload, '$.pqcSubmissionGroupId'))
-        FROM mes_pro_process_pool_event authorized_event
-        WHERE authorized_event.deleted = 0 AND authorized_event.event_type = 'PQC_INSPECTION'
-          AND authorized_event.id IN
-        <foreach collection="reqVO.eventIds" item="groupScopeEventId" open="(" separator="," close=")">
-            #{groupScopeEventId}
-        </foreach>
-          AND JSON_VALID(authorized_event.raw_payload)
-    </sql>
-
     <!-- Keep the latest-review lookup mergeable so the outer event key limits review reads. -->
     <sql id="SubmissionReviewFilterScope">
-        <if test="_parameter.containsKey('reqVO') and reqVO.eventType == 'PQC_INSPECTION' and reqVO.eventIds != null">
-            <choose>
-                <when test="reqVO.eventIds.size() > 0">
-                    AND review_log.event_id IN (
-                        SELECT scope_event.id FROM mes_pro_process_pool_event scope_event
-                        WHERE scope_event.tenant_id = review_log.tenant_id
-                          AND scope_event.deleted = 0 AND scope_event.event_type = 'PQC_INSPECTION'
-                          AND (
-                            scope_event.id IN
-                            <foreach collection="reqVO.eventIds" item="scopeEventId" open="(" separator="," close=")">
-                                #{scopeEventId}
-                            </foreach>
-                            OR (
-                                JSON_VALID(scope_event.raw_payload)
-                                AND NULLIF(JSON_UNQUOTE(JSON_EXTRACT(scope_event.raw_payload, '$.pqcSubmissionGroupId')), '') IS NOT NULL
-                                AND (scope_event.tenant_id, JSON_UNQUOTE(JSON_EXTRACT(scope_event.raw_payload, '$.pqcSubmissionGroupId'))) IN (
-                                    <include refid="AuthorizedPqcSubmissionGroups"/>
-                                )
-                            )
-                          )
-                    )
-                </when>
-                <otherwise>AND 1 = 0</otherwise>
-            </choose>
-        </if>
+        <!-- PQC review rows are bounded by TimelineFilters for visible events and by the authorized-group join when ranking siblings.
+             Repeating the full server-authorized event ID set here made each count/page query expand thousands of bind parameters. -->
         <if test="_parameter.containsKey('reqVO') and reqVO.eventType == 'PRODUCTION_SUBMIT'">
             AND review_log.event_id IN (
                 SELECT scope_event.id FROM mes_pro_process_pool_event scope_event
