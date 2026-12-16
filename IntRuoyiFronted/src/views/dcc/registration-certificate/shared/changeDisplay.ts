@@ -54,7 +54,9 @@ const certificateInformation = (json: string) => {
   for (const field of fieldsFor(type)) {
     const value = facts[field]
     const options = factOptions(field, type)
-    const text = value == null || value === '' ? '未填写' : options.length
+    const statusLabels: Record<string, string> = { VALID: '有效', EXPIRED: '失效', SUSPENDED: '暂停', REVOKED: '撤销' }
+    const text = value == null || value === '' ? '未填写' : field === 'certificateStatus'
+      ? statusLabels[String(value)] ?? '字段选项异常' : options.length
       ? options.find(option => option.value === value)?.label ?? '字段选项异常'
       : scalar(value)
     lines.push(`${factLabels[field]}：${text}`)

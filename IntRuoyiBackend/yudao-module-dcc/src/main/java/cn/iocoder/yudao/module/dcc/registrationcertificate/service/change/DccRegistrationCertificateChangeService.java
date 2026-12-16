@@ -230,6 +230,11 @@ public class DccRegistrationCertificateChangeService {
         ChangeSelection selection = validateSelection(command);
         CertificateState state = requireCurrentState(command.tenantId(), command.certificateId(),
                 command.expectedRowVersion());
+        var currentFacts = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(state.snapshot().factsJson());
+        if (currentFacts.isFda()) {
+            requireFdaDescriptionCategory(command, retained, state.versionId(), "FDA_PRODUCT_DESCRIPTION_SUMMARY", command.fdaSummaryFiles(), "Summary");
+            requireFdaDescriptionCategory(command, retained, state.versionId(), "FDA_PRODUCT_DESCRIPTION_LABELING", command.fdaLabelingFiles(), "Labeling");
+        }
         validateChangeApprovalDate(state, command);
         validateFactsReplacement(state.snapshot(), command.structuredValues());
         Long infraFileId = fileService.createFileAndReturnId(
@@ -286,8 +291,7 @@ public class DccRegistrationCertificateChangeService {
                 command.expectedRowVersion());
         validateChangeApprovalDate(state, command);
         validateFactsReplacement(state.snapshot(), command.structuredValues());
-        if (command.productDescriptionFiles() != null && !command.productDescriptionFiles().isEmpty()
-                || retained.stream().anyMatch(material -> "FDA_PRODUCT_DESCRIPTION".equals(material.kind()))) {
+        if (hasNewFdaDescriptionFiles(command, retained)) {
             var before = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(state.snapshot().factsJson());
             if (before.isFda()) {
                 var after = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(selection.structuredValues().getOrDefault("CERTIFICATE_INFORMATION", state.snapshot().factsJson()));
@@ -321,6 +325,26 @@ public class DccRegistrationCertificateChangeService {
         insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.additionalPrimaryFiles(), retained.stream().filter(r -> !Objects.equals(r.file(), uploadFile)).toList(), "CHANGE_APPROVAL"), "CHANGE_APPROVAL", payloadHash);
         insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.attachments(),retained,"CERTIFICATE_ATTACHMENT"), "CERTIFICATE_ATTACHMENT", payloadHash);
         insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.productDescriptionFiles(),retained,"FDA_PRODUCT_DESCRIPTION"), "FDA_PRODUCT_DESCRIPTION", payloadHash);
+        var fda = cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(state.snapshot().factsJson()).isFda();
+        if (!fda && (!command.fdaSummaryFiles().isEmpty() || !command.fdaLabelingFiles().isEmpty() || !command.fdaOtherFiles().isEmpty()))
+            throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+        boolean ce = "CE".equals(cn.iocoder.yudao.module.dcc.registrationcertificate.domain.DccRegistrationCertificateFacts.parse(state.snapshot().factsJson()).getCertificateType());
+        if (!ce && (!command.ceProductProofFiles().isEmpty() || !command.ceDocFiles().isEmpty() || !command.ceIfuFiles().isEmpty() || !command.ceOtherFiles().isEmpty()))
+            throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+        if (fda || ce) {
+            if (!command.modelSpecificationFiles().isEmpty() || !command.technicalRequirementFiles().isEmpty() || !command.otherChangeFiles().isEmpty())
+                throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+        }
+        insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.fdaSummaryFiles(), retained, "FDA_PRODUCT_DESCRIPTION_SUMMARY"), "FDA_PRODUCT_DESCRIPTION_SUMMARY", payloadHash);
+        insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.fdaLabelingFiles(), retained, "FDA_PRODUCT_DESCRIPTION_LABELING"), "FDA_PRODUCT_DESCRIPTION_LABELING", payloadHash);
+        insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.fdaOtherFiles(), retained, "FDA_PRODUCT_DESCRIPTION_OTHER"), "FDA_PRODUCT_DESCRIPTION_OTHER", payloadHash);
+        insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.ceProductProofFiles(), retained, "CE_PRODUCT_PROOF_LETTER"), "CE_PRODUCT_PROOF_LETTER", payloadHash);
+        insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.ceDocFiles(), retained, "CE_DOC"), "CE_DOC", payloadHash);
+        insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.ceIfuFiles(), retained, "CE_IFU"), "CE_IFU", payloadHash);
+        insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.ceOtherFiles(), retained, "CE_OTHER_FILE"), "CE_OTHER_FILE", payloadHash);
+        insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.modelSpecificationFiles(), retained, "CHANGE_MODEL_SPECIFICATION"), "CHANGE_MODEL_SPECIFICATION", payloadHash);
+        insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.technicalRequirementFiles(), retained, "CHANGE_TECHNICAL_REQUIREMENTS"), "CHANGE_TECHNICAL_REQUIREMENTS", payloadHash);
+        insertAdditionalChangeFiles(command, changeId, requestId, additionalUploads(command.otherChangeFiles(), retained, "CHANGE_OTHER_FILE"), "CHANGE_OTHER_FILE", payloadHash);
         projectCodeFileAssociationService.bindAdditionalChangeMaterials(command.tenantId(),changeId,command.actorId());
         return requestId;
     }
@@ -1272,7 +1296,7 @@ public class DccRegistrationCertificateChangeService {
                 """,command.tenantId(),command.sourceRequestId(),id);
             if(rows.size()!=1)throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
             var row=rows.get(0);String kind=String.valueOf(row.get("kind"));
-            if(!Set.of("CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION").contains(kind))
+            if(!Set.of("CHANGE_APPROVAL","CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION","FDA_PRODUCT_DESCRIPTION_SUMMARY","FDA_PRODUCT_DESCRIPTION_LABELING","FDA_PRODUCT_DESCRIPTION_OTHER","CE_PRODUCT_PROOF_LETTER","CE_DOC","CE_IFU","CE_OTHER_FILE","CHANGE_MODEL_SPECIFICATION","CHANGE_TECHNICAL_REQUIREMENTS","CHANGE_OTHER_FILE").contains(kind))
                 throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
             var infra=fileService.getFile(((Number)row.get("infraId")).longValue());
             if(infra==null)throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
@@ -1299,6 +1323,25 @@ public class DccRegistrationCertificateChangeService {
         if(uploaded!=null)uploaded.forEach(f->result.add(requireUploadFile(f)));
         retained.stream().filter(r->kind.equals(r.kind())).forEach(r->result.add(r.file()));
         return result;
+    }
+
+    private void requireFdaDescriptionCategory(DccRegistrationCertificateChangeCommand command, List<RetainedMaterial> retained,
+                                               Long versionId, String kind, List<MultipartFile> uploaded, String label) {
+        boolean hasCurrent = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM dcc_registration_certificate_file WHERE tenant_id=? AND owner_type='VERSION' AND owner_id=? AND file_kind=? AND status='BOUND' AND deleted=0",
+                Long.class, command.tenantId(), versionId, kind) > 0;
+        boolean hasRetained = retained.stream().anyMatch(material -> kind.equals(material.kind()));
+        boolean hasNew = uploaded != null && uploaded.stream().anyMatch(file -> file != null && !file.isEmpty());
+        if (!hasCurrent && !hasRetained && !hasNew)
+            throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("FDA产品描述文件缺少" + label);
+    }
+
+    private static boolean hasNewFdaDescriptionFiles(DccRegistrationCertificateChangeCommand command, List<RetainedMaterial> retained) {
+        return (command.productDescriptionFiles() != null && !command.productDescriptionFiles().isEmpty())
+                || (command.fdaSummaryFiles() != null && !command.fdaSummaryFiles().isEmpty())
+                || (command.fdaLabelingFiles() != null && !command.fdaLabelingFiles().isEmpty())
+                || (command.fdaOtherFiles() != null && !command.fdaOtherFiles().isEmpty())
+                || retained.stream().anyMatch(material -> Set.of("FDA_PRODUCT_DESCRIPTION", "FDA_PRODUCT_DESCRIPTION_SUMMARY",
+                    "FDA_PRODUCT_DESCRIPTION_LABELING", "FDA_PRODUCT_DESCRIPTION_OTHER").contains(material.kind()));
     }
 
     private static ChangeUploadFile requireUploadFile(MultipartFile file) {
@@ -1334,7 +1377,10 @@ public class DccRegistrationCertificateChangeService {
                 + "|" + normalize(command.otherDescription()) + "|" + command.entrustedProduction()
                 + "|" + command.selfProduction() + "|" + normalize(command.entrustedEnterprisesJson())
                 + "|" + normalize(command.voidReason()) + "|" + uploadFilePart(uploadFile)
-                + "|" + additionalFileParts(command.additionalPrimaryFiles()) + "|" + additionalFileParts(command.attachments()) + "|" + additionalFileParts(command.productDescriptionFiles()));
+                + "|" + additionalFileParts(command.additionalPrimaryFiles()) + "|" + additionalFileParts(command.attachments()) + "|" + additionalFileParts(command.productDescriptionFiles())
+                + "|" + additionalFileParts(command.fdaSummaryFiles()) + "|" + additionalFileParts(command.fdaLabelingFiles()) + "|" + additionalFileParts(command.fdaOtherFiles())
+                + "|" + additionalFileParts(command.ceProductProofFiles()) + "|" + additionalFileParts(command.ceDocFiles()) + "|" + additionalFileParts(command.ceIfuFiles()) + "|" + additionalFileParts(command.ceOtherFiles())
+                + "|" + additionalFileParts(command.modelSpecificationFiles()) + "|" + additionalFileParts(command.technicalRequirementFiles()) + "|" + additionalFileParts(command.otherChangeFiles()));
     }
 
     private static String additionalFileParts(List<MultipartFile> files) {

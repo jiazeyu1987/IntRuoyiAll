@@ -6,7 +6,7 @@
         <div v-for="field in row" :key="field" class="field-wrap" :data-field="field">
           <label :for="`creation-${field}`"><span v-if="required(field)" class="required-mark">*</span>{{ field === 'projectCode' ? '实际项目代码' : model.certificateType === 'CE' && field === 'firstObtainedDate' ? 'Initial Issue Date（首次获证日期，可选）' : factLabels[field] }}</label>
           <div v-if="field === 'customerHeld'" class="certificate-pill-group" role="radiogroup" :aria-label="factLabels[field]">
-            <button v-for="value in [true, false]" :key="String(value)" type="button" role="radio" :aria-checked="model[field] === value" :class="{ 'is-selected': model[field] === value }" @click="model[field] = value"><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button>
+            <button v-for="value in [true, false]" :key="String(value)" type="button" role="radio" :aria-checked="model[field] === value" :class="{ 'is-selected': model[field] === value }" @click="model[field] = value; if (!value) model.customerName = undefined"><span class="radio-dot"></span>{{ value ? '是' : '否' }}</button>
           </div>
           <select v-else-if="factOptions(field, model.certificateType).length" :id="`creation-${field}`" v-model="model[field]" class="form-control" :aria-required="required(field)">
             <option :value="undefined">请选择</option><option v-for="option in factOptions(field, model.certificateType)" :key="String(option.value)" :value="option.value">{{ option.label }}</option>
@@ -36,19 +36,20 @@ import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { factLabels, factOptions, requiredFactFieldsFor, requiresKpNumber, type CertificateFacts } from '../shared/facts'
 const model = defineModel<CertificateFacts>({ required: true })
 const props = defineProps<{ section: 'attributes' | 'certificate' | 'supplement'; lockedFields?: string[] }>()
-const required = (field: string) => requiredFactFieldsFor(model.value.certificateType).includes(field) || (field === 'kpNumber' && requiresKpNumber(model.value))
+const required = (field: string) => (field === 'customerName' && model.value.customerHeld === true) || requiredFactFieldsFor(model.value.certificateType).includes(field) || (field === 'kpNumber' && requiresKpNumber(model.value)) || (field === 'approvalLetterStatus' && model.value.certificateType === 'FDA' && model.value.submissionType !== 'EXEMPT')
 const groups = computed<Array<{ title?: string; subtitle?: string; rows: string[][] }>>(() => {
   const type = model.value.certificateType
   if (props.section === 'supplement') return [{ rows: [['remark']] }]
   if (props.section === 'attributes') {
     if (type === 'DOMESTIC') return [{ rows: [['certificateHolder', 'classification']] }]
-    if (type === 'CE') return [{ rows: [['productNameEn', 'tradeName'], ['productCode', 'classification', 'certificateHolder']] }]
-    return [{ rows: [['productNameEn', 'certificateHolder'], ['productCode', 'classification', 'customerHeld']] }]
+    if (type === 'CE') return [{ rows: [['productNameEn', 'tradeName'], ['classification', 'certificateHolder']] }]
+    return [{ rows: [['productNameEn', 'tradeName'], ['certificateHolder', 'classification'], ['customerHeld'], ...(model.value.customerHeld === true ? [['customerName']] : [])] }]
   }
-  if (type === 'DOMESTIC') return [{ rows: [['certificateNo', 'certificateStatus'], ['firstObtainedDate', 'effectiveDate', 'expiryDate'], ['registrationLink']] }]
-  if (type === 'CE') return [{ rows: [['notifiedBodyCode', 'approvalDate', 'expiryDate', 'certificateStatus'], ['firstObtainedDate', 'registrationLink']] }]
+  if (type === 'DOMESTIC') return [{ rows: [['certificateNo'], ['firstObtainedDate', 'effectiveDate', 'expiryDate'], ['registrationLink']] }]
+  if (type === 'CE') return [{ rows: [['notifiedBodyCode', 'approvalDate', 'expiryDate'], ['firstObtainedDate', 'registrationLink']] }]
+  const exempt = model.value.submissionType === 'EXEMPT'
   return [
-    { title: '审批信息', subtitle: 'Premarket Clearance / Approval', rows: [['submissionType', 'kpNumber', 'regulationCode'], ['approvalDate', 'approvalLetterStatus']] },
+    { title: '审批信息', subtitle: 'Premarket Clearance / Approval', rows: [exempt ? ['submissionType', 'productCode', 'regulationCode'] : ['submissionType', 'kpNumber', 'productCode', 'regulationCode'], ...(exempt ? [] : [['approvalDate', 'approvalLetterStatus']])] },
     { title: '列名与工厂登记', subtitle: 'Device Listing & Establishment Registration', rows: [['listingNumber', 'listingDate', 'factoryRegistrationStatus']] },
     { rows: [['registrationLink']] }
   ]

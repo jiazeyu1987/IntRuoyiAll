@@ -25,13 +25,14 @@ const labels = html => [...html.replace(/<button\b[^>]*>.*?<\/button>/gs, '').ma
 for (const certificateType of ['DOMESTIC', 'CE', 'FDA']) {
   for (const ownProduct of [true, false]) {
     test(`${certificateType}/${ownProduct}: prototype renders every confirmed creation field once without changing data`, async () => {
-      const model = { ...facts.emptyFacts(), certificateType, ownProduct, remark: '原有备注', ceCertificates: [{ revision: '1', certificateNo: 'CE-01' }] }
+      const model = { ...facts.emptyFacts(), certificateType, ownProduct, remark: '原有备注', ceCertificates: [{ revision: '1', certificateNo: 'CE-01' }], ...(certificateType === 'FDA' ? { customerHeld: true, customerName: '客户甲', certificateHolder: '持有人乙' } : {}) }
       const before = JSON.stringify(model)
       const sections = []
       for (const section of ['attributes', 'certificate', 'supplement']) sections.push(await render(model, section))
       const grouped = sections.flatMap(labels)
       const expected = facts.creationFieldsFor(certificateType).map(field => facts.factLabels[field])
-      if (certificateType === 'DOMESTIC' && !ownProduct) expected.push('实际项目代码')
+      if (certificateType === 'FDA') expected.push('客户名称')
+      if (certificateType === 'CE') expected[expected.indexOf('首次获证日期')] = 'Initial Issue Date（首次获证日期，可选）'
       if (certificateType === 'CE') expected.push('证书Rev.记录')
       assert.deepEqual(grouped.toSorted(), expected.toSorted())
       assert.equal(grouped.length, new Set(grouped).size, 'no duplicated fields across sections')
@@ -45,9 +46,9 @@ for (const certificateType of ['DOMESTIC', 'CE', 'FDA']) {
 
 test('prototype layout orders domestic dates, CE revisions and FDA approval fields without adding a CE registration number', async () => {
   const expected = {
-    DOMESTIC: ['注册证号', '证件状态', '首次获证日期', '生效日期', '有效期至', '注册证链接'],
-    CE: ['公告机构代码', '有效期至', '证件状态', '注册证链接', '证书Rev.记录'],
-    FDA: ['注册提交类型', 'K/P号', '法规监管代码', '批准日期', '批准信函状态', '列名编号', '列名日期', '工厂登记状态', '注册证链接']
+    DOMESTIC: ['注册证号', '首次获证日期', '生效日期', '有效期至', '注册证链接'],
+    CE: ['公告机构代码', '批准日期', '有效期至', 'Initial Issue Date（首次获证日期，可选）', '注册证链接', '证书Rev.记录'],
+    FDA: ['注册提交类型', 'K/P号', '产品代码', '法规监管代码', '批准日期', '批准信函状态', '列名编号', '列名日期', '工厂登记状态', '注册证链接']
   }
   for (const certificateType of Object.keys(expected)) {
     const html = await render({ ...facts.emptyFacts(), certificateType }, 'certificate')

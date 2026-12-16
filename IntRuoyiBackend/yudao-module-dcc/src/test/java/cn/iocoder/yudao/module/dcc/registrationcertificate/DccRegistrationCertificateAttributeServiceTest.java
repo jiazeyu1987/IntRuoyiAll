@@ -40,7 +40,7 @@ class DccRegistrationCertificateAttributeServiceTest extends BaseMockitoUnitTest
     private final DccRegistrationCertificateProjectProduct product=new DccRegistrationCertificateProjectProduct(200L,20L,"P20","新关联产品",List.of());
     @BeforeEach void setup() {
         certificate=DccRegistrationCertificateDO.builder().id(1L).ownerCompanyId(5L).projectCodeId(100L).currentVersionId(11L).currentSnapshotId(111L).status("ACTIVE").rowVersion(3).build();certificate.setTenantId(1L);
-        original=DccRegistrationCertificateSnapshotDO.builder().id(111L).versionId(11L).revisionNo(2).productName("原产品中文名称").factsJson("{\"certificateType\":\"DOMESTIC\",\"ownProduct\":true,\"projectCodeIds\":[100],\"classification\":\"II\",\"historicalValues\":{\"原项目\":\"OLD\"}}").build();original.setTenantId(1L);
+        original=DccRegistrationCertificateSnapshotDO.builder().id(111L).versionId(11L).revisionNo(2).productName("原产品中文名称").factsJson("{\"certificateType\":\"DOMESTIC\",\"certificateNo\":\"CN-001\",\"ownProduct\":true,\"firstObtainedDate\":\"2020-01-01\",\"effectiveDate\":\"2020-02-01\",\"expiryDate\":\"2030-02-01\",\"projectCodeIds\":[100],\"classification\":\"II\",\"historicalValues\":{\"原项目\":\"OLD\"}}").build();original.setTenantId(1L);
         lenient().when(certificates.selectByIdForUpdate(1L)).thenReturn(certificate);
         lenient().when(snapshots.selectById(111L)).thenReturn(original);
         lenient().when(enterprises.getEnabledEnterprises(anyList(),anySet())).thenAnswer(inv->{Long id=inv.<List<Long>>getArgument(0).get(0);return List.of(MdmEnterpriseRespDTO.builder().id(id).tenantId(1L).name("公司"+id).type("OWNED_COMPANY").build());});

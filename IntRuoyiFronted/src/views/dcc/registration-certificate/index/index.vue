@@ -83,7 +83,7 @@
                   data-user-table-column-explicit
                   :data-user-table-key="CURRENT_TABLE_KEY"
                   :data="resolveRows(list)"
-                  :row-class-name="({ row }) => row.reminderColor === 'BRIGHT' ? 'certificate-reminder-bright' : row.reminderColor === 'LIGHT' ? 'certificate-reminder-light' : ''"
+                  :row-class-name="({ row }) => row.expired ? 'certificate-expired' : row.reminderColor === 'BRIGHT' ? 'certificate-reminder-bright' : row.reminderColor === 'LIGHT' ? 'certificate-reminder-light' : ''"
                   height="100%"
                   border
                   :stripe="true"
@@ -1328,6 +1328,10 @@ const listColumnFilterDefinitions1 = computed<ListColumnFilterDefinition[]>(() =
 .registration-certificate-current-table :deep(.certificate-reminder-light) {
   --el-table-tr-bg-color: var(--el-color-warning-light-9);
   --el-table-row-hover-bg-color: var(--el-color-warning-light-8);
+}
+.registration-certificate-current-table :deep(.el-table__body tr.certificate-expired > td.el-table__cell) {
+  background: #f1f3f5 !important;
+  color: #8a9199 !important;
 }
 
 .registration-certificate-current-table :deep(.certificate-reminder-bright) {

@@ -5,7 +5,7 @@ const vm = require('node:vm')
 const root = __dirname + '/../'
 test('historical facts label distinguishes recorded state without changing the recorded value', () => {
  const source = fs.readFileSync(root + 'shared/FactsFields.vue', 'utf8')
- const expression = source.match(/<el-form-item :label="([^"]+)"/)[1]
+ const expression = source.match(/<el-form-item :required="[^"]+" :label="([^"]+)"/)[1]
  const facts = { certificateType: 'CE', certificateStatus: 'VALID' }
  for (const historicalRecord of [true, false]) {
   const context = { historicalRecord, readonly: true, field: 'certificateStatus', model: facts, factLabels: { certificateStatus: '证件状态' } }
@@ -16,11 +16,11 @@ test('historical facts label distinguishes recorded state without changing the r
 })
 test('old detail shows replacement notice and historical facts; evidence snapshots are marked historical', () => {
  const detail = fs.readFileSync(root + 'detail/index.vue', 'utf8')
- const notice = detail.match(/<el-alert v-if="([^"]+)" title="([^"]+)"[^>]+\/>/g).find(line => line.includes('已被替换'))
- assert.ok(notice)
- const condition = notice.match(/v-if="([^"]+)"/)[1]
+ const notice = detail.match(/<el-alert\s+v-if="([^"]+)"\s+title="([^"]+)"/)
+ assert.ok(notice && notice[2].includes('已被替换'))
+ const condition = notice[1]
  assert.equal(vm.runInNewContext(condition, { detail: { status: 'OLD' } }), true)
  assert.equal(vm.runInNewContext(condition, { detail: { status: 'CURRENT' } }), false)
  assert.ok(detail.includes(':historical-record="detail.status === \'OLD\'"'))
- assert.ok(fs.readFileSync(root + 'history/EvidencePanel.vue', 'utf8').includes(':model-value="parseFacts(snapshot.factsJson)" historical-record readonly'))
+ assert.ok(fs.readFileSync(root + 'history/EvidencePanel.vue', 'utf8').includes(':model-value="parseFacts(snapshot.factsJson)" historical-record hide-empty readonly'))
 })

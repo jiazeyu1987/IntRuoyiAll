@@ -37,7 +37,8 @@ test('creation has independent fields and record forms keep change details separ
   const domestic = await render('DOMESTIC', true)
   assert.ok(!domestic.includes('批准日期'))
   assert.ok(!domestic.includes('变更描述'))
-  for (const label of ['首次获证日期', '有效期至', '证件状态']) assert.ok(domestic.includes(label), label)
+  for (const label of ['首次获证日期', '有效期至']) assert.ok(domestic.includes(label), label)
+  assert.ok(!domestic.includes('证件状态'), 'current validity is determined from the expiry date')
   const fda = await render('FDA', true)
   assert.ok(!fda.includes('变更描述'))
   assert.ok(fda.includes('批准日期'))
@@ -50,10 +51,10 @@ test('creation has independent fields and record forms keep change details separ
 test('creation schema and validation reject removed fields while change validation remains independent', () => {
   for (const type of ['DOMESTIC', 'CE', 'FDA']) {
     const model = type === 'FDA'
-      ? { certificateType: type, ownProduct: false, classification: 'II', submissionType: 'PMA', customerHeld: false, approvalLetterStatus: 'VALID', factoryRegistrationStatus: 'ACTIVE', approvalDate: '2026-01-01' }
+      ? { certificateType: type, ownProduct: false, classification: 'II', submissionType: 'PMA', kpNumber: 'P240012', tradeName: 'Device', regulationCode: '21 CFR 870.1330', listingNumber: 'D498215', listingDate: '2026-01-01', customerHeld: false, approvalLetterStatus: 'VALID', factoryRegistrationStatus: 'ACTIVE', approvalDate: '2026-01-01' }
       : { certificateType: type, ownProduct: false, classification: 'II', certificateStatus: 'VALID', expiryDate: '2030-01-01', ...(type === 'DOMESTIC' ? { certificateNo: 'CN-1', projectCode: 'CUSTOMER-CN', firstObtainedDate: '2025-01-01', effectiveDate: '2025-01-02' } : { approvalDate: '2026-01-01' }) }
     assert.doesNotThrow(() => facts.validateCreationFacts(model))
-    const removed = ['changeDescription', ...(type === 'DOMESTIC' ? ['approvalDate'] : []), ...(type === 'CE' ? ['modelSpecifications'] : [])]
+    const removed = ['changeDescription', ...(type === 'DOMESTIC' ? ['approvalDate'] : []), ...(type === 'CE' ? ['modelSpecifications', 'productCode'] : [])]
     for (const field of removed) {
       assert.ok(!facts.creationFieldsFor(type).includes(field))
       const invalid = { ...model, [field]: field === 'modelSpecifications' ? ['A'] : field.endsWith('Date') ? '2025-01-01' : '变更内容' }
@@ -61,6 +62,20 @@ test('creation schema and validation reject removed fields while change validati
       assert.doesNotThrow(() => facts.validateFacts(invalid))
     }
   }
+})
+
+test('FDA customer-held flag and certificate holder remain independent facts', async () => {
+  const customerHeld = await render('FDA', true, { modelValue: { certificateType: 'FDA', ownProduct: false, classification: 'II', customerHeld: true, customerName: '客户甲', certificateHolder: '持有人乙' }, creationSection: 'attributes' })
+  const notCustomerHeld = await render('FDA', true, { modelValue: { certificateType: 'FDA', ownProduct: false, classification: 'II', customerHeld: false }, creationSection: 'attributes' })
+  assert.ok(customerHeld.includes('证件持证主体'))
+  assert.ok(notCustomerHeld.includes('证件持证主体'))
+  const valid = { certificateType: 'FDA', ownProduct: false, classification: 'II', tradeName: '无', submissionType: 'EXEMPT', customerHeld: true, customerName: '客户甲', certificateHolder: '持有人乙', regulationCode: '21 CFR 870.1330', listingNumber: 'D498215', listingDate: '2026-01-01', factoryRegistrationStatus: 'ACTIVE' }
+  assert.doesNotThrow(() => facts.validateCreationFacts(valid))
+  assert.doesNotThrow(() => facts.validateCreationFacts({ ...valid, certificateHolder: '' }))
+  assert.throws(() => facts.validateCreationFacts({ ...valid, customerName: '  ' }), /客户名称/)
+  assert.doesNotThrow(() => facts.validateCreationFacts({ ...valid, customerHeld: false, customerName: undefined }))
+  assert.ok((await render('FDA', true, { modelValue: valid, creationSection: 'attributes' })).includes('客户名称'))
+  assert.ok(!(await render('FDA', true, { modelValue: { ...valid, customerHeld: false }, creationSection: 'attributes' })).includes('客户名称'))
 })
 
 test('domestic creation omits approval date and accepts facts without it for either product ownership', async () => {

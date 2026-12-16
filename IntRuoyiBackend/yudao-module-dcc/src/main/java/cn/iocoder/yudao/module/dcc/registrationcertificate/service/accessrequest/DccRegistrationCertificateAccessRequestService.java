@@ -379,12 +379,12 @@ public class DccRegistrationCertificateAccessRequestService {
 
     private boolean isVersionRegistrationFile(DccRegistrationCertificateFileDO file) {
         return FILE_OWNER_TYPE_VERSION.equals(file.getOwnerType())
-                && java.util.Set.of(FILE_KIND_REGISTRATION_CERTIFICATE,"CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(file.getFileKind());
+                && java.util.Set.of(FILE_KIND_REGISTRATION_CERTIFICATE,"CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION", "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING", "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION", "CE_PRODUCT_PROOF_LETTER", "CE_DOC", "CE_IFU", "CE_OTHER_FILE").contains(file.getFileKind());
     }
 
     private boolean isChangeApprovalFile(DccRegistrationCertificateFileDO file) {
         return FILE_OWNER_TYPE_CHANGE.equals(file.getOwnerType())
-                && java.util.Set.of(FILE_KIND_CHANGE_APPROVAL,"CERTIFICATE_ATTACHMENT","FDA_PRODUCT_DESCRIPTION", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION").contains(file.getFileKind());
+                && java.util.Set.of(FILE_KIND_CHANGE_APPROVAL,"CERTIFICATE_ATTACHMENT","CHANGE_MODEL_SPECIFICATION","CHANGE_TECHNICAL_REQUIREMENTS","CHANGE_OTHER_FILE","FDA_PRODUCT_DESCRIPTION", "FDA_PRODUCT_DESCRIPTION_SUMMARY", "FDA_PRODUCT_DESCRIPTION_LABELING", "FDA_PRODUCT_DESCRIPTION_OTHER", "CE_RENEWAL_CONTRACT", "CE_RENEWAL_QUOTATION", "CE_PRODUCT_PROOF_LETTER", "CE_DOC", "CE_IFU", "CE_OTHER_FILE").contains(file.getFileKind());
     }
 
     private void validateVersionFile(
