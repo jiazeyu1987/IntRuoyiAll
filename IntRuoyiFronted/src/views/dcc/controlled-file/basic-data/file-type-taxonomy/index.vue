@@ -199,7 +199,7 @@
       <el-form-item label="分类名称" prop="name">
         <el-input v-model="formData.name" maxlength="128" placeholder="请输入分类名称" />
       </el-form-item>
-      <el-form-item v-if="formType === 'create' && newNodeLevel >= 3 && newNodeLevel < 5" label="节点用途">
+        <el-form-item v-if="formType === 'create' && newNodeLevel >= 3 && newNodeLevel < 5" label="节点用途">
         <el-checkbox v-model="pathNodeOnly">仅建立分类路径节点（不可用于文件申请）</el-checkbox>
       </el-form-item>
       <template v-if="requiresMatrix">
@@ -208,24 +208,23 @@
             node-key="id" check-strictly filterable default-expand-all placeholder="请选择启用的存储目录" />
           <p class="text-[var(--el-text-color-secondary)]">用于归档此文件类型的正式文件，项目文件夹仍在上传时选择。</p>
         </el-form-item>
-        <el-form-item label="审批矩阵" required>
-          <el-radio-group v-model="matrixMode">
+        <el-form-item label="审批来源" required>
+          <el-alert v-if="isOtherBranch" title="本次申请配置：第一级为“其他”，上传或升版时由编制人配置审批人员。" type="info" :closable="false" />
+          <el-radio-group v-else v-model="matrixMode">
             <el-radio-button label="existing">复制已有矩阵</el-radio-button>
             <el-radio-button label="new">新增矩阵</el-radio-button>
-            <el-radio-button v-if="formData.name.trim() === '其他'" label="custom">本次自定义（其他）</el-radio-button>
           </el-radio-group>
         </el-form-item>
-        <el-form-item v-if="matrixMode === 'existing'" label="已有矩阵" required>
+        <el-form-item v-if="!isOtherBranch && matrixMode === 'existing'" label="已有矩阵" required>
           <el-select v-model="matrixSourceCategoryId" filterable placeholder="请选择已配置的生效矩阵">
             <el-option v-for="matrix in matrixOptions" :key="matrix.categoryId" :value="matrix.categoryId" :label="`${matrix.name} · V${matrix.routeVersionNo}`" />
           </el-select>
           <p class="text-[var(--el-text-color-secondary)]">复制规则并绑定新类型，后续由文控独立维护。</p>
         </el-form-item>
-        <el-form-item v-else-if="matrixMode === 'new'" label="新矩阵" required>
+        <el-form-item v-else-if="!isOtherBranch && matrixMode === 'new'" label="新矩阵" required>
           <el-button @click="matrixDraftRef?.openDraft(formData.name, matrixDraft)">配置审批矩阵</el-button>
           <el-tag v-if="matrixDraft" type="success">已配置 {{ matrixDraft.rules.length }} 条规则</el-tag>
         </el-form-item>
-        <el-alert v-else title="后续每次申请填写本次自定义矩阵，不创建公共审批矩阵。" type="info" :closable="false" />
       </template>
       <el-form-item label="启用状态" prop="active">
         <el-radio-group v-model="formData.active">
@@ -339,6 +338,20 @@ const storageDirectories = ref<ControlledFileDirectoryVO[]>([])
 const storageDirectoryProps = { label: 'name', children: 'children', disabled: (row: ControlledFileDirectoryVO) => !row.active }
 const newNodeLevel = computed(() => (rows.value.find(row => row.id === formData.parentId)?.levelNo || 0) + 1)
 const requiresMatrix = computed(() => formType.value === 'create' && newNodeLevel.value >= 3 && !pathNodeOnly.value)
+const resolveTaxonomyRootName = (taxonomyId?: number | null) => {
+  if (taxonomyId == null) return undefined
+  const byId = new Map(rows.value.map(row => [String(row.id), row]))
+  let current = byId.get(String(taxonomyId))
+  const seen = new Set<string>()
+  while (current && current.parentId != null && current.parentId > 0) {
+    const id = String(current.id)
+    if (seen.has(id)) return undefined
+    seen.add(id)
+    current = byId.get(String(current.parentId))
+  }
+  return current?.name
+}
+const isOtherBranch = computed(() => resolveTaxonomyRootName(formData.parentId) === '其他')
 const mappingDialogRef = ref<InstanceType<typeof FileTypeCategoryMappingDialog>>()
 const rows = ref<DccFileTypeTaxonomyVO[]>([])
 const collapsedTaxonomyIds = reactive(new Set<number>())
@@ -381,6 +394,15 @@ const formData = reactive<TaxonomyFormData>({
   sort: 0,
   remark: ''
 })
+
+watch(
+  () => [isOtherBranch.value, requiresMatrix.value] as const,
+  ([otherBranch]) => {
+    if (!requiresMatrix.value) return
+    if (otherBranch) matrixMode.value = 'custom'
+    else if (matrixMode.value === 'custom') matrixMode.value = 'existing'
+  }
+)
 
 const formRules = reactive<FormRules>({
   name: [{ required: true, message: '分类名称不能为空', trigger: 'blur' }],
@@ -550,8 +572,10 @@ const openForm = async (
     formLoading.value = true
     try {
       storageDirectories.value = handleTree(await getDirectoryTree())
-      matrixOptions.value = (await getCategoryReviewMatrixRows({ active: true, configured: true }))
-        .filter(row => row.routeVersionNo && row.effectiveTime && new Date(row.effectiveTime).getTime() <= Date.now())
+      if (!isOtherBranch.value) {
+        matrixOptions.value = (await getCategoryReviewMatrixRows({ active: true, configured: true }))
+          .filter(row => row.routeVersionNo && row.effectiveTime && new Date(row.effectiveTime).getTime() <= Date.now())
+      }
     } finally { formLoading.value = false }
   }
 }
@@ -561,7 +585,8 @@ const submitForm = async () => {
   if (!valid) {
     return
   }
-  if (matrixMode.value === 'custom' && formData.name.trim() !== '其他') matrixMode.value = 'existing'
+  if (requiresMatrix.value && isOtherBranch.value) matrixMode.value = 'custom'
+  else if (matrixMode.value === 'custom') matrixMode.value = 'existing'
   if (requiresMatrix.value && !storageDirectoryId.value) {
     message.warning('请选择启用的存储目录')
     return

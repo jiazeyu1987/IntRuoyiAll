@@ -80,15 +80,26 @@ public class DccFileTypeTaxonomyAdminServiceImpl implements DccFileTypeTaxonomyA
         if (!Objects.equals(existing.getParentId(), normalizedParentId)) {
             throw exception(FILE_TYPE_TAXONOMY_PARENT_CHANGE_FORBIDDEN);
         }
-        if (!"其他".equals(StrUtil.trim(reqVO.getName())) && categoryMapper.selectList().stream()
-                .anyMatch(category -> Objects.equals(category.getFileTypeTaxonomyId(), existing.getId())
-                        && "APPLICATION_CUSTOM".equals(category.getApprovalSourceMode()))) {
-            throw exception(DccCategoryApprovalMatrixAdminErrors.CONFIGURATION_REQUIRED);
-        }
-        if ("其他".equals(StrUtil.trim(reqVO.getName())) && categoryMapper.selectList().stream()
-                .anyMatch(category -> Objects.equals(category.getFileTypeTaxonomyId(), existing.getId())
-                        && "PUBLIC_MATRIX".equals(category.getApprovalSourceMode()))) {
-            throw exception(DccCategoryApprovalMatrixAdminErrors.CUSTOM_MATRIX_PUBLIC_FORBIDDEN);
+        if (Objects.equals(existing.getParentId(), ROOT_PARENT_ID)
+                && !Objects.equals(existing.getName(), StrUtil.trim(reqVO.getName()))) {
+            Map<Long, List<DccFileTypeTaxonomyDO>> children = new LinkedHashMap<>();
+            for (var node : taxonomyMapper.selectList()) {
+                children.computeIfAbsent(node.getParentId(), key -> new ArrayList<>()).add(node);
+            }
+            List<Long> branchIds = new ArrayList<>();
+            collectActiveDescendantIds(existing.getId(), children, new HashSet<>(), branchIds);
+            Set<Long> affectedIds = new HashSet<>(branchIds);
+            for (var category : categoryMapper.selectList()) {
+                if (!affectedIds.contains(category.getFileTypeTaxonomyId())) continue;
+                if ("APPLICATION_CUSTOM".equals(category.getApprovalSourceMode())
+                        && !"其他".equals(StrUtil.trim(reqVO.getName()))) {
+                    throw exception(DccCategoryApprovalMatrixAdminErrors.CONFIGURATION_REQUIRED);
+                }
+                if ("PUBLIC_MATRIX".equals(category.getApprovalSourceMode())
+                        && "其他".equals(StrUtil.trim(reqVO.getName()))) {
+                    throw exception(DccCategoryApprovalMatrixAdminErrors.CUSTOM_MATRIX_PUBLIC_FORBIDDEN);
+                }
+            }
         }
         // 停用保留正式类型 ID、模板映射与历史；新申请解析会明确拒绝失效路径。
         DccFileTypeTaxonomyDO taxonomy = BeanUtils.toBean(reqVO, DccFileTypeTaxonomyDO.class);

@@ -117,7 +117,7 @@ public class DccDistributionBatchService {
                 || snapshot.departments()==null || snapshot.departments().isEmpty())throw new RosterNotReady("ROSTER_SNAPSHOT_INVALID","正式下发名册版本、轮次或政策事实不完整");
         Set<Long> scopes=new HashSet<>();var departments=new ArrayList<DccDistributionRosterSnapshot.Department>();
         for(var scope:snapshot.departments()) {
-            if(scope==null || scope.departmentId()==null || scope.departmentId()<=0 || !scopes.add(scope.departmentId()) || scope.userIds()==null || scope.userIds().isEmpty()
+            if(scope==null || scope.departmentId()==null || scope.departmentId()<=0 || !scopes.add(scope.departmentId()) || scope.userIds()==null || scope.userIds().size()!=1
                     || scope.userIds().stream().anyMatch(id->id==null || id<=0) || scope.userIds().stream().distinct().count()!=scope.userIds().size())
                 throw new RosterNotReady("ROSTER_SNAPSHOT_INVALID","正式下发名册部门或人员身份无效/重复");
             departments.add(new DccDistributionRosterSnapshot.Department(scope.departmentId(),scope.userIds().stream().sorted().toList()));

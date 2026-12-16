@@ -28,6 +28,14 @@ public class DccDistributionReceiptController {
     @Resource
     private DccDistributionReceiptService distributionReceiptService;
 
+    @org.springframework.web.bind.annotation.GetMapping("/{id}/distributions/{distributionId}/recipients/{recipientId}/assignable-users")
+    @Operation(summary = "List active users of the department for its leader to assign")
+    @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
+    public CommonResult<java.util.List<cn.iocoder.yudao.module.dcc.controller.admin.file.vo.DccWorkflowDistributionRecipientRespVO>> getAssignableRecipients(
+            @PathVariable("id") Long id, @PathVariable("distributionId") Long distributionId, @PathVariable("recipientId") Long recipientId) {
+        return success(distributionReceiptService.getAssignableRecipients(getLoginUserId(), id, distributionId, recipientId));
+    }
+
     @PostMapping("/{id}/distributions/{distributionId}/recipients/{recipientId}/acknowledge")
     @Operation(summary = "Acknowledge one electronic distribution recipient row with password signature")
     @PreAuthorize("isAuthenticated()")
@@ -41,7 +49,7 @@ public class DccDistributionReceiptController {
     }
 
     @PostMapping("/{id}/distributions/{distributionId}/recipients/{recipientId}/sign")
-    @Operation(summary = "Create additional electronic distribution recipients with password signature")
+    @Operation(summary = "Department leader assigns receipt signers for this exact version")
     @PreAuthorize("@ss.hasPermission('dcc:controlled-file:query')")
     public CommonResult<Boolean> createDistributionRecipientSign(@PathVariable("id") Long id,
                                                                  @PathVariable("distributionId") Long distributionId,

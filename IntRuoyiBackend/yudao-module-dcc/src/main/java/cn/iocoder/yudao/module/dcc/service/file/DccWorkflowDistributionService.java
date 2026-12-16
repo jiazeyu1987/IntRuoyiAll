@@ -89,6 +89,7 @@ public class DccWorkflowDistributionService {
             var rows = recipientMapper.selectListByDistributionIdForUpdate(tenantId, scope.getId());
             if (rows == null || rows.stream().anyMatch(row -> row == null || row.getId() == null || row.getUserId() == null)
                     || rows.stream().map(DccControlledFileDistributionRecipientDO::getUserId).distinct().count() != rows.size()
+                    || rows.size() != 1 || !"DEPARTMENT_LEADER".equals(rows.get(0).getRecipientRole())
                     || !rows.stream().map(DccControlledFileDistributionRecipientDO::getUserId).sorted().toList().equals(expected.users()))
                 throw new IllegalStateException("既有下发人员与正式快照冲突，不能重新选人");
             scopeRecipients.put(scope.getDepartmentId(), rows);
@@ -106,7 +107,8 @@ public class DccWorkflowDistributionService {
                     throw new IllegalStateException("自动下发部门义务未持久化：affectedRows=" + scopeRows + ", generatedId=" + scope.getId());
                 List<DccControlledFileDistributionRecipientDO> created = new ArrayList<>();
                 for (Long userId : plan.users()) {
-                    var row = DccControlledFileDistributionRecipientDO.builder().tenantId(tenantId).distributionId(scope.getId()).userId(userId).build();
+                    var row = DccControlledFileDistributionRecipientDO.builder().tenantId(tenantId).distributionId(scope.getId())
+                            .userId(userId).recipientRole("DEPARTMENT_LEADER").build();
                     if (recipientMapper.insert(row) != 1 || row.getId() == null)
                         throw new IllegalStateException("自动下发收件义务未持久化");
                     created.add(row);

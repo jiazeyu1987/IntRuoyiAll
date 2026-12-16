@@ -1313,7 +1313,8 @@
     "20261211_dcc_registration_certificate_attribute_modification.sql",
     "20261214_mes_production_order_display_name.sql",
     "20261215_mes_erp_work_order_create_time.sql",
-    "20261215_erp_mes_sync_source_create_time.sql"
+    "20261215_erp_mes_sync_source_create_time.sql",
+    "20261216_dcc_distribution_department_leader_assignment.sql"
   ],
   "migrationScopes": [
     {

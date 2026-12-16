@@ -41,6 +41,8 @@ class DccFileTypeConfigurationServiceTest {
         lenient().when(taxonomyService.createTaxonomy(request)).thenReturn(100L);
         lenient().when(taxonomyMapper.selectById(100L)).thenReturn(DccFileTypeTaxonomyDO.builder()
                 .id(100L).levelNo(3).code("TEST").name("测试类型").active(true).sort(1).build());
+        lenient().when(taxonomyService.resolveActivePath(100L)).thenReturn(
+                new DccFileTypeTaxonomyPath(100L, "QMS", "阶段", "类型", null, null));
     }
     @AfterEach void clearTenant() { cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear(); }
     @Test void missingStorageDirectoryIsRejectedBeforeCreatingType() {
@@ -63,6 +65,8 @@ class DccFileTypeConfigurationServiceTest {
     @Test void customApplicationCreatesNoPublicMatrix() {
         request.setApprovalSourceMode("APPLICATION_CUSTOM");
         var other = taxonomyMapper.selectById(100L); other.setName("其他");
+        when(taxonomyService.resolveActivePath(100L)).thenReturn(
+                new DccFileTypeTaxonomyPath(100L, "其他", "任意二级", "其他文件以外的末级名", null, null));
         when(categoryService.createCategory(any())).thenReturn(200L);
         assertEquals(100L, service.create(request));
         verify(categoryService).createCategory(argThat(row -> row.getFileTypeTaxonomyId().equals(100L)
@@ -72,6 +76,7 @@ class DccFileTypeConfigurationServiceTest {
     }
     @Test void ordinaryTypeCannotBypassPublicMatrixUsingCustomSource() {
         request.setApprovalSourceMode("APPLICATION_CUSTOM");
+        taxonomyMapper.selectById(100L).setName("其他");
         assertThrows(ServiceException.class, () -> service.create(request));
         verifyNoInteractions(categoryService, matrixService);
     }
@@ -90,6 +95,8 @@ class DccFileTypeConfigurationServiceTest {
     }
     @Test void standaloneOtherCategoryCannotSelectPublicEvenWithValidMatrix() {
         taxonomyMapper.selectById(100L).setName("其他");
+        when(taxonomyService.resolveActivePath(100L)).thenReturn(
+                new DccFileTypeTaxonomyPath(100L, "其他", "二级", "三级", null, null));
         var category = new DccFileCategorySaveReqVO();
         category.setFileTypeTaxonomyId(100L); category.setApprovalSourceMode("PUBLIC_MATRIX");
         category.setApprovalMatrix(new DccCategoryApprovalMatrixSaveReqVO()

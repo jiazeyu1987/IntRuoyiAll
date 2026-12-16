@@ -90,7 +90,7 @@ class DccDistributionReceiptFactsTest extends BaseMockitoUnitTest {
     }
     @Test void receiptDoesNotPermitRecipientToExtendSavedAudience() {
         var extend=new DccControlledFileDistributionRecipientSignReqVO();
-        extend.setUserIds(List.of(123L)); extend.setPassword("test-password"); extend.setComment("转给别人");
+        extend.setUserIds(List.of(123L)); extend.setComment("转给别人");
         assertThrows(RuntimeException.class,()->service.createDistributionRecipientSign(99L,42L,51L,71L,extend));
         verifyNoInteractions(signatureVerificationService,messageDeliveryService);
         verify(distributionRecipientMapper,never()).insert(any(DccControlledFileDistributionRecipientDO.class));

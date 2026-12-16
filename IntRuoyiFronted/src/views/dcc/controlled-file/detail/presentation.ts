@@ -393,6 +393,7 @@ export const getDistributionRecipientSummary = (
     return recipients
       .map((recipient) => {
         const userName = userNameMap.get(recipient.userId) || '用户姓名未记录'
+        if (recipient.recipientRole === 'DEPARTMENT_LEADER') return `${userName}（部门负责人，待指定签收人）`
         const acknowledgedText = recipient.acknowledgedAt
           ? `已签收 ${formatControlledFileDateTime(recipient.acknowledgedAt)}`
           : '待签收'
