@@ -271,26 +271,47 @@ class DccFileTypeTaxonomyAdminServiceImplTest extends BaseDbUnitTest {
         assertEquals(id,taxonomyMapper.selectById(id).getId());
     }
 
-    @Test void customOtherTypeCannotBeRenamedToOrdinaryType() {
-        Long root = createTaxonomy(null, "W03-ROOT", "技术文档", 1);
+    @Test void customTypeBelowOtherBranchCanUseAnyLowerLevelName() {
+        Long root = createTaxonomy(null, "W03-ROOT", "其他", 1);
         Long stage = createTaxonomy(root, "W03-STAGE", "策划文件", 2);
         Long other = createTaxonomy(stage, "W03-OTHER", "其他", 3);
         categoryMapper.insert(cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO.builder()
                 .code("W03-CUSTOM").name("其他").approvalSourceMode("APPLICATION_CUSTOM")
                 .fileTypeTaxonomyId(other).lifecycleStage("PLAN").source("LOCAL").sort(0).active(true).build());
         var update = req(stage, "W03-OTHER", "普通类型", 3); update.setId(other);
-        assertServiceException(() -> taxonomyAdminService.updateTaxonomy(update),
-                DccCategoryApprovalMatrixAdminErrors.CONFIGURATION_REQUIRED);
-        assertEquals("其他", taxonomyMapper.selectById(other).getName());
+        taxonomyAdminService.updateTaxonomy(update);
+        assertEquals("普通类型", taxonomyMapper.selectById(other).getName());
     }
 
-    @Test void publicTypeCannotBeRenamedToOtherWithoutChangingItsApprovalMode() {
+    @Test void renamingOtherRootCannotInvalidateCustomSourceInItsBranch() {
+        Long root = createTaxonomy(null, "ROOT-CUSTOM", "其他", 1);
+        Long stage = createTaxonomy(root, "STAGE-CUSTOM", "任意二级", 2);
+        Long leaf = createTaxonomy(stage, "LEAF-CUSTOM", "任意三级", 3);
+        categoryMapper.insert(cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO.builder()
+                .code("ROOT-CUSTOM-CATEGORY").name("任意类别").approvalSourceMode("APPLICATION_CUSTOM")
+                .fileTypeTaxonomyId(leaf).lifecycleStage("GENERAL").source("LOCAL").sort(0).active(true).build());
+        var update = req(null, "ROOT-CUSTOM", "普通分类", 1); update.setId(root);
+        assertServiceException(() -> taxonomyAdminService.updateTaxonomy(update),
+                DccCategoryApprovalMatrixAdminErrors.CONFIGURATION_REQUIRED);
+        assertEquals("其他", taxonomyMapper.selectById(root).getName());
+    }
+
+    @Test void renamingOrdinaryRootToOtherCannotInvalidatePublicSourceInItsBranch() {
+        Long typeId = createTypeWithCategory("末级名称", "PUBLIC_MATRIX");
+        var stage = taxonomyMapper.selectById(taxonomyMapper.selectById(typeId).getParentId());
+        var root = taxonomyMapper.selectById(stage.getParentId());
+        var update = req(null, root.getCode(), "其他", 1); update.setId(root.getId());
+        assertServiceException(() -> taxonomyAdminService.updateTaxonomy(update),
+                DccCategoryApprovalMatrixAdminErrors.CUSTOM_MATRIX_PUBLIC_FORBIDDEN);
+        assertEquals(root.getName(), taxonomyMapper.selectById(root.getId()).getName());
+    }
+
+    @Test void publicTypeUnderOrdinaryRootCanUseOtherAsLeafName() {
         Long typeId = createTypeWithCategory("普通类型", "PUBLIC_MATRIX");
         var before = taxonomyMapper.selectById(typeId);
         var update = req(before.getParentId(), before.getCode(), "其他", 3); update.setId(typeId);
-        assertServiceException(() -> taxonomyAdminService.updateTaxonomy(update),
-                DccCategoryApprovalMatrixAdminErrors.CUSTOM_MATRIX_PUBLIC_FORBIDDEN);
-        assertEquals("普通类型", taxonomyMapper.selectById(typeId).getName());
+        taxonomyAdminService.updateTaxonomy(update);
+        assertEquals("其他", taxonomyMapper.selectById(typeId).getName());
         assertEquals("PUBLIC_MATRIX", categoryMapper.selectOne(
                 cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO::getFileTypeTaxonomyId,
                 typeId).getApprovalSourceMode());

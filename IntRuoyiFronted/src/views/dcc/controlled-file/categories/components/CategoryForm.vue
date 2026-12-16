@@ -27,8 +27,8 @@
         <el-input v-model="formData.name" placeholder="请输入文件类别名称" />
       </el-form-item>
       <el-form-item label="审批来源" prop="approvalSourceMode">
-        <el-select v-model="formData.approvalSourceMode" data-testid="dcc-category-approval-source" class="!w-100%" :disabled="formLoading">
-          <el-option label="公共审批矩阵" value="PUBLIC_MATRIX" />
+        <el-select v-model="formData.approvalSourceMode" data-testid="dcc-category-approval-source" class="!w-100%" :disabled="formLoading" @change="formError = ''">
+          <el-option label="公共审批矩阵" value="PUBLIC_MATRIX" :disabled="selectedTaxonomyRootName === '其他'" />
           <el-option label="其他（本次申请配置）" value="APPLICATION_CUSTOM" />
         </el-select>
         <div class="mt-1 text-12px text-gray-500">
@@ -60,6 +60,7 @@
           clearable
           filterable
           placeholder="请选择五级文件分类路径"
+          @change="handleTaxonomyChange"
         />
       </el-form-item>
       <el-form-item label="绑定目录" prop="directoryId">
@@ -219,20 +220,39 @@ const taxonomyCascaderProps = {
   value: 'id',
   label: 'name',
   children: 'children',
-  checkStrictly: true,
+  // The backend derives lifecycle stage from the full taxonomy path and only
+  // accepts a terminal file type. Do not let a folder/stage such as “其他” be
+  // submitted as though it were a file type.
+  checkStrictly: false,
   emitPath: false
 }
 const categoryTaxonomyStageNameMap = computed(() =>
   buildDccFileTypeTaxonomyStageNameMap(fileTypeTaxonomies.value)
 )
-const selectedTaxonomyName = computed(() => fileTypeTaxonomies.value.find(row => row.id === formData.value.fileTypeTaxonomyId)?.name)
+const selectedTaxonomyRootName = computed(() => {
+  const byId = new Map(fileTypeTaxonomies.value.map(row => [String(row.id), row]))
+  let current = byId.get(String(formData.value.fileTypeTaxonomyId))
+  const seen = new Set<string>()
+  while (current && current.parentId != null && current.parentId > 0) {
+    const id = String(current.id)
+    if (seen.has(id)) return undefined
+    seen.add(id)
+    current = byId.get(String(current.parentId))
+  }
+  return current?.name
+})
 const categoryTaxonomyStageName = computed(
   () =>
-    resolveDccFileTypeTaxonomyStageName(
+    selectedTaxonomyRootName.value === '其他' ? '通用文件（无研发阶段）' : resolveDccFileTypeTaxonomyStageName(
       { fileTypeTaxonomyId: formData.value.fileTypeTaxonomyId },
       categoryTaxonomyStageNameMap.value
     ) || ''
 )
+
+const handleTaxonomyChange = () => {
+  formError.value = ''
+  if (selectedTaxonomyRootName.value === '其他') formData.value.approvalSourceMode = 'APPLICATION_CUSTOM'
+}
 
 const emit = defineEmits<{
   success: []
@@ -314,8 +334,12 @@ const submitForm = async () => {
   let approvalSourceMode: DccApprovalSourceMode
   try { approvalSourceMode = requireCategoryApprovalSourceMode(formData.value.approvalSourceMode) }
   catch (cause) { formError.value = cause instanceof Error ? cause.message : String(cause); return }
-  if (approvalSourceMode === 'APPLICATION_CUSTOM' && selectedTaxonomyName.value !== '其他') {
-    formError.value = '只有“其他”文件类型可使用本次申请自定义矩阵'
+  if (approvalSourceMode === 'APPLICATION_CUSTOM' && selectedTaxonomyRootName.value !== '其他') {
+    formError.value = '只有第一级分类为“其他”的文件类型可使用本次申请自定义矩阵'
+    return
+  }
+  if (approvalSourceMode === 'PUBLIC_MATRIX' && selectedTaxonomyRootName.value === '其他') {
+    formError.value = '第一级分类为“其他”的文件类型须使用本次申请配置，无需公共审批矩阵'
     return
   }
   if (formType.value === 'create' && approvalSourceMode === 'PUBLIC_MATRIX' && !matrixDraft.value) {

@@ -285,7 +285,7 @@ public interface ErrorCodeConstants {
     ErrorCode FILE_TYPE_TAXONOMY_PARENT_NOT_EXISTS = new ErrorCode(1_080_000_181,
             "DCC file type taxonomy parent does not exist");
     ErrorCode FILE_TYPE_TAXONOMY_LEVEL_INVALID = new ErrorCode(1_080_000_182,
-            "DCC file type taxonomy supports only level 1 to 5");
+            "文件类型分类路径无效：分类支持一级至五级，用于文件申请的类型必须是第三级至第五级的末级分类");
     ErrorCode FILE_TYPE_TAXONOMY_DUPLICATE_SIBLING = new ErrorCode(1_080_000_183,
             "DCC file type taxonomy sibling name or code already exists");
     ErrorCode FILE_TYPE_TAXONOMY_INACTIVE = new ErrorCode(1_080_000_184,

@@ -112,7 +112,16 @@ test('new applicable types cannot submit until a matrix is selected', async () =
     s.matrixMode = 'custom'
     await s.submitForm()
     assert.equal(f.creates.length, 0, 'ordinary types cannot bypass matrix selection using custom mode')
-    s.formData.name = '其他'; s.matrixMode = 'custom'
+    s.formData.name = '其他'
+    await vue.nextTick()
+    await s.submitForm()
+    assert.equal(f.creates.length, 0, 'a leaf named 其他 under an ordinary root still requires a public matrix')
+    s.rows.push(row(7, 0, '其他', 1), row(8, 7, '任意二级名称', 2))
+    await s.openForm('create', undefined, s.rows.find(row => row.id === 8))
+    s.formData.name = '任意三级名称'
+    s.storageDirectoryId = 99
+    await vue.nextTick()
+    assert.equal(s.matrixMode, 'custom', 'the special type must switch to per-application configuration automatically')
     await s.submitForm()
     assert.equal(f.creates[0].approvalSourceMode, 'APPLICATION_CUSTOM')
     assert.equal(Object.hasOwn(f.creates[0], 'approvalMatrix'), false)
@@ -135,4 +144,27 @@ test('path-only nodes remain explicitly inapplicable and draft rules save with t
     assert.equal(f.creates[1].approvalMatrix.rules.length, 1)
     assert.equal(f.creates[1].approvalSourceMode, 'PUBLIC_MATRIX')
   } finally { f.app.unmount() }
+})
+
+test('third through fifth-level types under 其他 root always submit custom source with arbitrary names', async () => {
+  for (const parentLevel of [2, 3, 4]) {
+    const f = await fixture(), s = f.state
+    try {
+      s.rows.push(row(70, 0, '其他', 1), row(71, 70, '自由填写的二级', 2))
+      if (parentLevel >= 3) s.rows.push(row(72, 71, '自由填写的三级', 3))
+      if (parentLevel >= 4) s.rows.push(row(73, 72, '自由填写的四级', 4))
+      await s.openForm('create', undefined, s.rows.find(item => item.id === 69 + parentLevel))
+      s.formData.name = '随意命名的文件类型'
+      s.storageDirectoryId = 99
+      assert.equal(s.isOtherBranch, true)
+      assert.equal(s.matrixMode, 'custom')
+      // A stale public matrix choice must not leak into a custom branch request.
+      s.matrixMode = 'existing'; s.matrixSourceCategoryId = 77
+      await s.submitForm()
+      assert.equal(f.creates.length, 1)
+      assert.equal(f.creates[0].approvalSourceMode, 'APPLICATION_CUSTOM')
+      assert.equal(Object.hasOwn(f.creates[0], 'matrixSourceCategoryId'), false)
+      assert.equal(Object.hasOwn(f.creates[0], 'approvalMatrix'), false)
+    } finally { f.app.unmount() }
+  }
 })

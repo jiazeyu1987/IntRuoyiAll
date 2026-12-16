@@ -75,16 +75,19 @@ class DccFileTypeConfigurationTransactionTest extends BaseDbUnitTest {
     }
 
     @Test void customOtherTypeSavesDirectoryWithoutCreatingPublicMatrix() {
-        var req = request(parent,"W03-CUSTOM"); req.setName("其他");
+        useOtherRoot();
+        var req = request(parent,"W03-CUSTOM"); req.setName("任意末级名称");
         req.setApprovalSourceMode("APPLICATION_CUSTOM"); req.setDirectoryBinding(binding());
         Long type = service.create(req);
         var category = categoryMapper.selectOne(DccFileCategoryDO::getFileTypeTaxonomyId, type);
         assertEquals("APPLICATION_CUSTOM",category.getApprovalSourceMode());
+        assertEquals("GENERAL", category.getLifecycleStage());
         assertEquals(directoryId,bindingMapper.selectActiveByCategoryId(category.getId()).getDirectoryId());
         verifyNoInteractions(matrixService);
     }
 
     @Test void otherPublicMatrixIsRejectedAndNewTypeTransactionLeavesNoOrphans() {
+        useOtherRoot();
         var req = publicRequest(); req.setName("其他"); req.setApprovalMatrix(validMatrix());
         var error = assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
                 () -> service.create(req));
@@ -94,6 +97,7 @@ class DccFileTypeConfigurationTransactionTest extends BaseDbUnitTest {
     }
 
     @Test void existingCustomOtherCannotBeConvertedToPublicAndKeepsSavedConfiguration() {
+        useOtherRoot();
         var req = request(parent, "W03-CUSTOM-KEEP"); req.setName("其他");
         req.setApprovalSourceMode("APPLICATION_CUSTOM"); req.setDirectoryBinding(binding());
         Long typeId = service.create(req);
@@ -115,6 +119,13 @@ class DccFileTypeConfigurationTransactionTest extends BaseDbUnitTest {
         assertEquals(directoryId, bindingMapper.selectActiveByCategoryId(before.getId()).getDirectoryId());
         assertTrue(routeMapper.selectList().isEmpty()); assertTrue(nodeMapper.selectList().isEmpty());
         verifyNoInteractions(matrixService);
+    }
+
+    private void useOtherRoot() {
+        var stage = taxonomyMapper.selectById(parent);
+        var root = taxonomyMapper.selectById(stage.getParentId());
+        root.setName("其他"); taxonomyMapper.updateById(root);
+        stage.setName("任意二级名称"); taxonomyMapper.updateById(stage);
     }
 
     @Test void pathOnlyNodeRequiresNoStorageAndCreatesNoCategory() {
