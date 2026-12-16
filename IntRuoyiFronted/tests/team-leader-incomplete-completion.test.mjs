@@ -44,6 +44,15 @@ for (const [p,q] of [[7.1,0],[0,0],[90,100],[100,90],[90,90],[100,100]]) {
     if(p<100||q<100) { const text=JSON.stringify(h.dialogs[0][0]); assert.ok(text.includes(`${p}%`)&&text.includes(`${q}%`)) }
   })
 }
+test('fully reported but unapproved order still requires incomplete progress confirmation', async () => {
+  const h = harness()
+  await h.c.submitActiveOrderReleaseApplication({ ...row(0, 100), reportedProductionProgressPercent: 100 })
+  assert.equal(h.sent[0].confirmIncompleteProgress, true)
+  assert.equal(h.dialogs[0][1], '确认完工')
+  const metrics = h.dialogs[0][0].children[1].children
+  assert.equal(metrics[0].children[0].children, '生产进度（已批准）')
+  assert.equal(metrics[0].children[1].children, '0%')
+})
 for(const action of ['cancel','close']) test(`${action} sends nothing`,async()=>{
   const h=harness(action); await h.c.submitActiveOrderReleaseApplication(row()); assert.equal(h.sent.length,0); assert.equal(h.c.releaseApplicationLocks.size,0)
 })

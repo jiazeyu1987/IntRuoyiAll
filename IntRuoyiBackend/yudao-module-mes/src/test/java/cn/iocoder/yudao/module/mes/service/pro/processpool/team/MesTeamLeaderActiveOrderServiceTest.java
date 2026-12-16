@@ -2984,6 +2984,24 @@ public class MesTeamLeaderActiveOrderServiceTest {
     }
 
     @Test
+    void fullyReportedOrderDoesNotCountPendingReportsAsApproved() {
+        var order = MesProcessPoolActiveOrderDO.builder().id(8101L).workOrderId(9001L)
+                .routeId(922119L).routeVersionId(448L).erpFixedQuantitySnapshot(new BigDecimal("200")).build();
+        when(processSnapshotMapper.selectListByActiveOrderIds(List.of(8101L)))
+                .thenReturn(processSnapshots(8101L, 9001L, 2));
+        stubProductionAllocations(List.of(allocation(8101L, 9001L, 5001L, 6001L, "230"),
+                allocation(8101L, 9001L, 5002L, 6002L, "200")));
+        when(submissionReviewMapper.selectBatchIds(List.of(72001L, 72002L))).thenReturn(List.of());
+
+        Map<Long, ?> result = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                service, "loadActiveOrderProgress", List.of(order), Map.of());
+        assertEquals(new BigDecimal("100.000000"), org.springframework.test.util.ReflectionTestUtils
+                .invokeMethod(result.get(8101L), "reportedProductionProgressPercent"));
+        assertEquals(new BigDecimal("0.000000"), org.springframework.test.util.ReflectionTestUtils
+                .invokeMethod(result.get(8101L), "productionProgressPercent"));
+    }
+
+    @Test
     void shouldListActiveOrdersWithProductionProgressByFormalProcessAndInspectionProgressByFixedPqcTasks() {
         List<MesProcessPoolActiveOrderDO> activeOrderRows = List.of(MesProcessPoolActiveOrderDO.builder()
                 .id(8101L)
@@ -3038,11 +3056,14 @@ public class MesTeamLeaderActiveOrderServiceTest {
         when(submissionReviewMapper.selectBatchIds(List.of(72001L, 72002L, 72003L)))
                 .thenReturn(List.of(), List.of(review));
         var pending = service.listActiveOrders(3001L).get(0);
+        assertEquals(new BigDecimal("19.950000"), pending.getReportedProductionProgressPercent());
         assertEquals(new BigDecimal("0.000000"), pending.getProductionProgressPercent());
         assertEquals(activeOrders.get(0).getProcessRemainingQuantities(), pending.getProcessRemainingQuantities());
         assertEquals(new BigDecimal("0.000000"), service.listActiveOrders(3001L).get(0).getProductionProgressPercent());
         review.setReviewStatus(MesProcessPoolSubmissionReviewDO.STATUS_APPROVED);
-        assertEquals(new BigDecimal("10.000000"), service.listActiveOrders(3001L).get(0).getProductionProgressPercent());
+        var partiallyApproved = service.listActiveOrders(3001L).get(0);
+        assertEquals(new BigDecimal("19.950000"), partiallyApproved.getReportedProductionProgressPercent());
+        assertEquals(new BigDecimal("10.000000"), partiallyApproved.getProductionProgressPercent());
     }
 
     @Test
@@ -3269,6 +3290,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
         List<MesTeamLeaderActiveOrderRow> activeOrders = service.listActiveOrders(3001L);
 
         assertEquals(1, activeOrders.size());
+        assertEquals(new BigDecimal("10.000000"), activeOrders.get(0).getReportedProductionProgressPercent());
         assertEquals(new BigDecimal("10.000000"), activeOrders.get(0).getProductionProgressPercent());
         assertEquals(new BigDecimal("0.000000"), activeOrders.get(0).getInspectionProgressPercent());
     }
@@ -3505,6 +3527,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
         assertTrue(activeOrders.get(0).getReadBlocked());
         assertEquals(activeOrders.get(0).getAbnormalReason(), activeOrders.get(0).getReadBlockReason());
         assertNull(activeOrders.get(0).getInspectionProgressPercent());
+        assertEquals(new BigDecimal("0.000000"), activeOrders.get(0).getReportedProductionProgressPercent());
         assertEquals(new BigDecimal("0.000000"), activeOrders.get(0).getProductionProgressPercent());
         assertFalse(Boolean.TRUE.equals(activeOrders.get(1).getAbnormal()));
         assertEquals(new BigDecimal("0.000000"), activeOrders.get(1).getProductionProgressPercent());

@@ -860,6 +860,25 @@
             </template>
           </el-table-column>
           <el-table-column
+            v-if="activeLeaderTab === 'PQC' && isSubmissionColumnVisible('pqcResult')"
+            label="检验结果"
+            prop="pqcResult"
+            :width="getSubmissionColumnWidthString('pqcResult')"
+            :min-width="getSubmissionColumnMinWidthString('pqcResult', 160)"
+          >
+            <template #default="{ row }">
+              <el-tag
+                :type="resolvePqcTagType(row.pqcResult)"
+                size="small"
+                effect="plain"
+                data-pqc-leader-result
+              >
+                {{ formatPqcJudgement(row.pqcResult) }}
+              </el-tag>
+              {{ resolvePqcSampleSummary(row) }}
+            </template>
+          </el-table-column>
+          <el-table-column
             v-if="
               activeLeaderTab !== 'PRODUCTION' &&
               isProductionLeader &&
@@ -1297,7 +1316,7 @@
             label="操作"
             prop="operation"
             :width="
-              activeLeaderTab === 'PRODUCTION' ? '250' : getSubmissionColumnWidthString('operation')
+              activeLeaderTab === 'PRODUCTION' ? '190' : getSubmissionColumnWidthString('operation')
             "
             :align="showProductionReportModule ? 'center' : undefined"
             :header-align="showProductionReportModule ? 'center' : undefined"
@@ -4555,6 +4574,8 @@ const pqcSubmissionDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'process', label: '工序', minWidth: 150 },
   { key: 'workOrder', label: '生产订单', minWidth: 160 },
   { key: 'completionQuantity', label: '检验数量', minWidth: 130 },
+  { key: 'lossQuantity', label: '损耗数量', minWidth: 120 },
+  { key: 'pqcResult', label: '检验结果', minWidth: 160 },
   { key: 'product', label: '产品', minWidth: 180 },
   { key: 'inspectionTask', label: '检验类型/轮次', minWidth: 150 },
   { key: 'operation', label: '操作', width: 360, hideable: false, business: false }
@@ -4974,6 +4995,15 @@ const submissionMultiFilterDefinitions = computed<ListMultiFilterDefinition[]>((
       type: 'text',
       queryParamKey: 'productKeyword',
       placeholder: '产品编码/名称'
+    },
+    {
+      key: 'pqcResult',
+      label: '检验结果',
+      type: 'select',
+      options: [
+        { label: '合格', value: 'SUCCESS' },
+        { label: '不合格', value: 'FAILURE' }
+      ]
     },
     {
       key: 'inspectionType',
@@ -7415,6 +7445,24 @@ const resolvePqcItemSnapshotDetails = (row: ProcessPoolTimelineEventVO) => {
   return [...detailByKey.values()]
 }
 
+// 结论取正式检验记录；样本只补充一线填报的数量信息，不重新判定。
+const resolvePqcSampleSummary = (row: ProcessPoolTimelineEventVO) => {
+  const items = resolvePqcItemSnapshotDetails(row)
+  return items
+    .map(({ itemName, itemCode, resultType, sampleValues }) => {
+      if (!sampleValues?.length) return ''
+      const prefix = items.length > 1 ? `${itemName || itemCode}：` : ''
+      if (resultType === 'NUMERIC') return `${prefix}${sampleValues.length} 个数据`
+      if (resultType !== 'BOOLEAN') return ''
+      const failed = sampleValues.filter((value) => value === '不合格').length
+      if (!failed) return ''
+      if (items.length > 1) return `${prefix}不合格 ${failed}/${sampleValues.length} 件`
+      return failed < sampleValues.length ? `（${failed}/${sampleValues.length} 件）` : ''
+    })
+    .filter(Boolean)
+    .join('；')
+}
+
 const pqcDetailRows = computed<PqcItemSnapshotDetail[]>(() => {
   const currentDetail = detail.value
   if (!currentDetail || !isPqcSubmissionRow(currentDetail as ProcessPoolTimelineEventVO)) {
@@ -9505,7 +9553,7 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
           h('strong', { 'data-team-leader-release-confirm-work-order': '' }, row.workOrderCode)
         ]),
         h('div', { class: 'active-order-completion__progress' }, [
-          { label: '生产进度', value: row.productionProgressPercent },
+          { label: '生产进度（已批准）', value: row.productionProgressPercent },
           { label: '检验进度', value: row.inspectionProgressPercent }
         ].map(({ label, value }) => h('div', {
           class: ['active-order-completion__metric', isActiveOrderProgressComplete(value) ? 'is-complete' : 'is-incomplete']

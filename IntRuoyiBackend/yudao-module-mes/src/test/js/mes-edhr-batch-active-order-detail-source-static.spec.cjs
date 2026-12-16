@@ -14,6 +14,7 @@ const service = read(servicePath)
 const api = read('IntRuoyiFronted/src/api/mes/pro/edhr/batchExecution.ts')
 const detailPage = read('IntRuoyiFronted/src/views/mes/pro/edhr-batch/BatchExecutionDetailPage.vue')
 const historyPage = read('IntRuoyiFronted/src/views/mes/pro/edhr-batch/BatchRecordHistoryPage.vue')
+const historyDetailPage = read('IntRuoyiFronted/src/views/mes/pro/edhr-batch/BatchExecutionActiveOrderDetailPage.vue')
 const traceDrawer = read('IntRuoyiFronted/src/views/mes/pro/edhr/form-trace/BatchExecutionTraceDrawer.vue')
 
 assert.match(
@@ -48,7 +49,12 @@ assert.match(
 )
 assert.match(
   service,
-  /getDetailByActiveOrderId\(Long activeOrderId\)[\s\S]*activeOrderMapper\.selectByIdIgnoreDeleted\(activeOrderId\)[\s\S]*detailService\.getArchivedFormalDetail\(activeOrderId\)/,
+  /getDetailByActiveOrderId\(Long activeOrderId\)\s*\{\s*requireActiveOrderSource\(activeOrderId\);\s*return detailService\.getArchivedFormalDetail\(activeOrderId\);/,
+  '按活跃订单查看历史详情时，必须先校验正式来源再读取归档详情。'
+)
+assert.match(
+  service,
+  /private void requireActiveOrderSource\(Long activeOrderId\)[\s\S]*marketReleaseAccess\.requireActiveOrderReadable\(activeOrderId\)[\s\S]*activeOrderMapper\.selectByIdIgnoreDeleted\(activeOrderId\)/,
   '作废活跃订单没有批次执行 ID 时，批次作用域详情入口必须支持 activeOrderId 正式身份。'
 )
 assert.match(
@@ -58,6 +64,7 @@ assert.match(
 )
 
 for (const [name, source] of [
+  ['历史追溯订单详情页', historyDetailPage],
   ['批次执行详情页', detailPage],
   ['批次追溯抽屉', traceDrawer]
 ]) {

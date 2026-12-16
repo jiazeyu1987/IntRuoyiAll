@@ -64,7 +64,7 @@ public final class MesOutputMaterialProgressCalculator {
             MesProcessPoolActiveOrderProcessSnapshotDO snapshot,
             List<MesProProcessPoolEventDO> productionEvents,
             Collection<MesProcessPoolReportAllocationDO> currentAllocations) {
-        return calculateProcessQuantity(activeOrder, snapshot, productionEvents, currentAllocations);
+        return calculateProcessQuantity(activeOrder, snapshot, productionEvents, currentAllocations, true);
     }
 
     /** 有输出物料时按各物料累计产出除以配置系数后取最大值并向下取整。 */
@@ -73,14 +73,15 @@ public final class MesOutputMaterialProgressCalculator {
             MesProcessPoolActiveOrderProcessSnapshotDO snapshot,
             List<MesProProcessPoolEventDO> productionEvents,
             Collection<MesProcessPoolReportAllocationDO> currentAllocations) {
-        return calculateProcessQuantity(activeOrder, snapshot, productionEvents, currentAllocations);
+        return calculateProcessQuantity(activeOrder, snapshot, productionEvents, currentAllocations, false);
     }
 
     private static BigDecimal calculateProcessQuantity(
             MesProcessPoolActiveOrderDO activeOrder,
             MesProcessPoolActiveOrderProcessSnapshotDO snapshot,
             List<MesProProcessPoolEventDO> productionEvents,
-            Collection<MesProcessPoolReportAllocationDO> currentAllocations) {
+            Collection<MesProcessPoolReportAllocationDO> currentAllocations,
+            boolean requireEveryOutputMaterial) {
         List<Long> outputMaterialIds = parseRequiredOutputMaterialIds(activeOrder, snapshot);
         Map<Long, BigDecimal> currentAllocationQuantityByEventId =
                 currentAllocationQuantityByEventId(activeOrder, snapshot, currentAllocations);
@@ -94,11 +95,15 @@ public final class MesOutputMaterialProgressCalculator {
         Map<Long, BigDecimal> outputQuantities = calculateMaterialQuantities(activeOrder, snapshot,
                 outputMaterialIds, productionEvents, currentAllocationQuantityByEventId);
         Map<Long, BigDecimal> factors = parseRequiredOutputMaterialQuantityFactors(activeOrder, snapshot, outputMaterialIds);
-        BigDecimal progress = BigDecimal.ZERO;
+        BigDecimal progress = null;
         for (Long materialId : outputMaterialIds) {
-            progress = progress.max(outputQuantities.get(materialId).divide(factors.get(materialId), 0, RoundingMode.DOWN));
+            BigDecimal materialQuantity = outputQuantities.get(materialId)
+                    .divide(factors.get(materialId), 0, RoundingMode.DOWN);
+            progress = progress == null
+                    ? materialQuantity
+                    : requireEveryOutputMaterial ? progress.min(materialQuantity) : progress.max(materialQuantity);
         }
-        return progress.setScale(scale(snapshot), RoundingMode.UNNECESSARY);
+        return (progress == null ? zero(snapshot) : progress).setScale(scale(snapshot), RoundingMode.UNNECESSARY);
     }
 
     /** Actual per-output totals, including CURRENT submissions awaiting leader review. */

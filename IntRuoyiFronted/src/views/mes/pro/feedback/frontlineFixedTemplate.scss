@@ -1994,7 +1994,7 @@
 }
 
 .frontline-production-stage .frontline-production-process-nav-card .frontline-production-process-current .top-value {
-  color: #078766;
+  color: inherit;
   font-size: clamp(24px, 1.82vw, 35px);
   font-weight: 700;
   line-height: 1.15;
@@ -4338,7 +4338,7 @@
 .frontline-production-stage .frontline-production-process-current,
 .frontline-picker--production-process .frontline-picker__option {
   &[data-production-quantity-status='empty'] { color: #000; }
-  &[data-production-quantity-status='partial'] { color: #ca8a04; }
+  &[data-production-quantity-status='partial'] { color: #d4b600; }
   &[data-production-quantity-status='complete'] { color: #15805f; }
   &[data-production-quantity-status='exceeded'] { color: #dc2626; }
 }

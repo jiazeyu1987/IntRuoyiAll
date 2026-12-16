@@ -114,6 +114,26 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
         }
     }
     @Test
+    void pqcResultFilterUsesTheInspectionRecordBeforePagination() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            event(db, 1, 101, null);
+            event(db, 1, 102, null);
+            try (var st = db.createStatement()) {
+                st.executeUpdate("INSERT INTO mes_pro_process_pool_pqc_record(event_id,tenant_id,deleted,inspection_result) "
+                        + "VALUES(101,1,0,'FAILURE'),(102,1,0,'SUCCESS'),(102,2,0,'FAILURE'),(102,1,1,'FAILURE')");
+            }
+            var params = new java.util.HashMap<>(request(null, 1, 1));
+            var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
+            req.setListFilters("[{\"key\":\"pqcResult\",\"operator\":\"eq\",\"value\":\"FAILURE\"}]");
+            params.put("ew", cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.wrapper(req,
+                    cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesSubmissionListFilters.FIELDS));
+            assertEquals(1, productionCount(db, params));
+            assertEquals(List.of("101:0:原始记录暂无修改"), productionPageRows(db, params));
+        }
+    }
+
+    @Test
     void pqcDynamicTaskFiltersBindTaskJoinBeforeCountAndPagination() throws Exception {
         try (Connection db = database()) {
             productionPageSchema(db);

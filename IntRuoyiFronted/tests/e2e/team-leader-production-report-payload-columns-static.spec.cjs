@@ -59,13 +59,15 @@ assert.doesNotMatch(
 assert.match(pqcDefaultColumns, /key:\s*'completionQuantity'[\s\S]*label:\s*'检验数量'/, 'PQC report table must keep inspection quantity')
 assert.doesNotMatch(
   pqcDefaultColumns,
-  /key:\s*'lossQuantity'|key:\s*'lossBreakdown'/,
-  'PQC regular report default columns must hide the red-box loss columns'
+  /key:\s*'lossBreakdown'/,
+  'PQC regular report default columns must hide the loss breakdown'
 )
 
 for (const pqcOnlyColumn of [
   'product',
-  'inspectionTask'
+  'inspectionTask',
+  'lossQuantity',
+  'pqcResult'
 ]) {
   assert.match(
     pqcDefaultColumns,

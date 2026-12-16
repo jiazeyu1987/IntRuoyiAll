@@ -899,7 +899,7 @@
             <div v-if="configuredProductionMaterials.length === 0" class="frontline-production-product-row">
               <span class="frontline-production-product-index">01</span>
               <div class="frontline-production-product-name">
-                <strong>{{ productionProductNameLabel }}</strong>
+                <strong>生产数量</strong>
                 <small>订单数量：<span data-production-order-quantity>{{ deviceState.selectedActiveOrder?.quantity }}</span> 件</small>
               </div>
               <div class="frontline-production-product-stepper">
@@ -1568,7 +1568,6 @@
         <div class="frontline-production-submit-success-copy">
           <h3 id="frontlineProductionSubmitSuccessTitle">提交成功</h3>
           <p data-production-submit-success-message>{{ productionSubmitSuccessText }}</p>
-          <p v-if="productionSubmitReadPending">正式记录已保存，正在核验最新数量；核验完成前不能再次报工。</p>
         </div>
         <button
           type="button"
@@ -1911,7 +1910,6 @@ import {
   type FrontlinePqcInspectionSubmitRespVO,
   type FrontlinePqcInspectionRuleKey,
   type FrontlinePqcResultType,
-  type FrontlinePqcTaskSummaryState,
   type FrontlinePqcTaskStatus,
   type FrontlinePqcTaskOptionVO,
   type FrontlineRuntimeDeviceVO,
@@ -6903,14 +6901,26 @@ const adjustPqcQuantity = (field: PqcQuantityField, delta: number) => {
   setPqcQuantity(field, Math.max(0, normalizePqcQuantity(quantity) + delta))
 }
 
-const resolvePqcTaskSummaryState = (
+const withPqcTaskOptions = (
+  process: FrontlinePqcProcessVO,
   pqcTaskOptions: FrontlinePqcTaskOptionVO[]
-): FrontlinePqcTaskSummaryState => {
-  if (pqcTaskOptions.length === 0) {
-    return 'NOT_CREATED'
+): FrontlinePqcProcessVO => {
+  const statuses = new Set(pqcTaskOptions.map(task => task.taskStatus))
+  const countStatus = (status: FrontlinePqcTaskStatus) =>
+    pqcTaskOptions.filter((taskOption) => taskOption.taskStatus === status).length
+  return {
+    ...process,
+    pqcTaskOptions,
+    taskSummary: {
+      ...process.taskSummary,
+      state: statuses.size === 1 ? pqcTaskOptions[0].taskStatus : statuses.size ? 'MIXED' : 'NOT_CREATED',
+      totalCount: pqcTaskOptions.length,
+      pendingCount: countStatus('PENDING'),
+      submittedCount: countStatus('SUBMITTED'),
+      confirmedCount: countStatus('CONFIRMED'),
+      cancelledCount: countStatus('CANCELLED')
+    }
   }
-  const statusSet = new Set(pqcTaskOptions.map((option) => option.taskStatus))
-  return statusSet.size === 1 ? [...statusSet][0] : 'MIXED'
 }
 
 const updatePqcSubmittedTasksInProcess = (
@@ -6932,21 +6942,7 @@ const updatePqcSubmittedTasksInProcess = (
       ...(receipt?.serverSubmitTime != null ? { submittedAt: receipt.serverSubmitTime } : {})
     }
   })
-  const countStatus = (status: FrontlinePqcTaskStatus) =>
-    pqcTaskOptions.filter((taskOption) => taskOption.taskStatus === status).length
-  return {
-    ...process,
-    pqcTaskOptions,
-    taskSummary: {
-      ...process.taskSummary,
-      state: resolvePqcTaskSummaryState(pqcTaskOptions),
-      totalCount: pqcTaskOptions.length,
-      pendingCount: countStatus('PENDING'),
-      submittedCount: countStatus('SUBMITTED'),
-      confirmedCount: countStatus('CONFIRMED'),
-      cancelledCount: countStatus('CANCELLED')
-    }
-  }
+  return withPqcTaskOptions(process, pqcTaskOptions)
 }
 
 const syncPqcSubmittedTasksInProcessOptions = (
@@ -8273,6 +8269,11 @@ const syncPqcSubmittedInspectionInBackground = async (
         task.submittedInspection = source.submittedInspection
         task.submittedContentHash = source.submittedContentHash
         task.submittedDate = source.submittedDate
+        // 批量提交的前几行可能在最后一行提交前就已被组长复核。
+        if (task.currentReviewStatus === 'PENDING') {
+          task.currentReviewStatus = source.currentReviewStatus
+          task.reviewHistory = source.reviewHistory
+        }
       }
     }
     deviceState.processOptions.forEach(merge)
@@ -8345,6 +8346,14 @@ const handleConfirmPqcSubmit = async () => {
   }
   const isCurrent = pqcSubmitGuard.capture()
   const sessionKey = approvalInvalidation.syncSession().key
+  const submittedProcess = deviceState.selectedProcess
+  const submittedPqcProcess = submittedProcess && 'qaProcessId' in submittedProcess
+    ? {
+        activeOrderId: submittedProcess.activeOrderId,
+        qaProcessId: submittedProcess.qaProcessId,
+        regulationVersionId: submittedProcess.regulationVersionId
+      }
+    : undefined
   let submitPayloads: FrontlinePqcInspectionSubmitReqVO[]
   try {
     assertPqcFormalSubmissionReady()
@@ -8379,19 +8388,10 @@ const handleConfirmPqcSubmit = async () => {
       assertPqcCurrentProcessAllMethodSubmissionReady(taskOption)
       assertPqcCurrentProcessInspectionDisplayFieldsReady(taskOption)
     }
-    // Freeze every selected task payload before the first write.
-    submitPayloads = cloneDeep(batchTasks.length
-      ? batchTasks.map(buildPqcInspectionSubmitPayloadForTask)
-      : rowTask
-        ? [buildPqcInspectionSubmitPayloadForTask(rowTask)]
-        : buildPqcInspectionSubmitPayloads())
-    if (batchTasks.length > 1) {
-      const pqcSubmissionGroupId = `PQC-${createSecureUuid()}`
-      submitPayloads = submitPayloads.map((payload) => ({
-        ...payload,
-        rawPayload: { ...(payload.rawPayload || {}), pqcSubmissionGroupId }
-      }))
-    }
+    // 批量签名和逐行签名一样，每个任务独立复核，不共用提交组号。
+    submitPayloads = cloneDeep(tasksToSubmit.length
+      ? tasksToSubmit.map(buildPqcInspectionSubmitPayloadForTask)
+      : buildPqcInspectionSubmitPayloads())
     if (!submitPayloads.length) throw new Error('缺少可提交PQC检验方法。')
   } catch (error) {
     if (isCurrent()) showFrontlineError(error)
@@ -8473,6 +8473,22 @@ const handleConfirmPqcSubmit = async () => {
     syncPqcSubmissionReceipts(orderId, submitReceipts)
     void syncPqcSubmittedInspectionInBackground(orderId, submitReceipts)
     await cleanupPqcReturnQueryAfterSubmit()
+    const nextProcess = nextPqcProcess.value
+    const currentProcess = deviceState.selectedProcess
+    const stillOnSubmittedProcess = !!submittedPqcProcess && !!currentProcess && 'qaProcessId' in currentProcess &&
+      currentProcess.activeOrderId === submittedPqcProcess.activeOrderId &&
+      currentProcess.qaProcessId === submittedPqcProcess.qaProcessId &&
+      currentProcess.regulationVersionId === submittedPqcProcess.regulationVersionId
+    if (nextProcess && stillOnSubmittedProcess) {
+      try {
+        await handleSelectProcess(nextProcess)
+      } catch (error) {
+        if (approvalInvalidation.isCurrent(sessionKey) && route.path === frontlinePagePath &&
+          deviceState.selectedActiveOrder?.activeOrderId === orderId) {
+          showFrontlineError(`检验已提交，切换下一工序失败：${resolveErrorMessage(error)}。`)
+        }
+      }
+    }
   } catch (error) {
     if (isCurrent() && !pqcSubmitResultUncertain.value) showFrontlineError(error)
   } finally {
@@ -9576,6 +9592,49 @@ const initializeProductionSelection = async () => {
   }
 }
 
+// 切回缓存的填报页时只读复核结果，不重新选单、建任务或清空未签名行的草稿。
+const refreshPqcReviewsOnReturn = async () => {
+  const orderId = deviceState.selectedActiveOrder?.activeOrderId
+  if (!isPqcMode.value || !orderId || hasReturnNotification.value || payloadLoading.value ||
+      !allSwitchablePqcProcessOptions.value.some(process =>
+        process.pqcTaskOptions.some(task => task.taskStatus === 'SUBMITTED'))) return
+  const version = ++pqcPostSubmitSyncVersion
+  const selection = activeOrderSelectionRequestId
+  const sessionKey = approvalInvalidation.syncSession().key
+  const isCurrent = () => version === pqcPostSubmitSyncVersion && route.path === frontlinePagePath &&
+    approvalInvalidation.isCurrent(sessionKey) && selection === activeOrderSelectionRequestId &&
+    deviceState.selectedActiveOrder?.activeOrderId === orderId
+  try {
+    const processes = await ProFeedbackApi.getPqcProcesses(orderId, currentLoginUserId.value)
+    if (!isCurrent() || payloadLoading.value || pqcActionInProgress.value) return
+    const byId = new Map(processes.filter(process => process.activeOrderId === orderId)
+      .flatMap(process => process.pqcTaskOptions).map(task => [task.pqcTaskId, task]))
+    const returned = new Set<PqcTaskOptionSnapshot>()
+    const refresh = (process: FrontlineDeviceRouteProcessVO | FrontlinePqcProcessVO) => {
+      if (!isFrontlinePqcProcess(process) || process.activeOrderId !== orderId) return process
+      const tasks = process.pqcTaskOptions.map(task => {
+        if (task.taskStatus !== 'SUBMITTED') return task
+        const latest = byId.get(task.pqcTaskId)
+        if (!latest || !task.submittedEventId || latest.submittedEventId !== task.submittedEventId) {
+          throw new Error(`检验任务 ${task.pqcTaskId} 的提交记录已变化，请刷新订单。`)
+        }
+        if (latest.returnedSubmission && hasPqcTaskOptionSnapshot(latest)) returned.add(latest)
+        return latest
+      })
+      return withPqcTaskOptions(process, tasks)
+    }
+    // 列表和当前工序在批量签名后是两份快照，全部核对成功再一起更新。
+    const options = deviceState.processOptions.map(refresh)
+    const selected = deviceState.selectedProcess && refresh(deviceState.selectedProcess)
+    deviceState.processOptions = options
+    deviceState.selectedProcess = selected
+    for (const task of returned) hydrateReturnedPqcTask(task)
+    pqcPostSubmitSyncError.value = ''
+  } catch (error) {
+    if (isCurrent()) showFrontlineError(error)
+  }
+}
+
 const refreshPqcActiveOrdersAndEnsureSelection = async () => {
   const epoch = initialHandoffEpoch
   const isCurrent = () => epoch === initialHandoffEpoch && route.path === frontlinePagePath
@@ -9801,7 +9860,10 @@ watch(() => [route.path, JSON.stringify(route.query)], async () => {
   if (deactivatedPqcRouteFullPath !== undefined) {
     const returnedToSamePqcPage = deactivatedPqcRouteFullPath === route.fullPath
     deactivatedPqcRouteFullPath = undefined
-    if (returnedToSamePqcPage) return
+    if (returnedToSamePqcPage) {
+      await refreshPqcReviewsOnReturn()
+      return
+    }
   }
   // 已提交的退回入口仅清除旧查询参数，保留当前订单、日期及工序供自动前进。
   if (pqcSuccessfulReturnCleanup.value && Object.keys(route.query).length === 0) return

@@ -68,14 +68,6 @@
         </div>
       </div>
 
-      <div
-        v-if="inputMaterialMatchWarnings.length"
-        class="active-order-material-match-warnings"
-        role="status"
-        data-active-order-material-match-warnings
-      >
-        <div v-for="warning in inputMaterialMatchWarnings" :key="warning">{{ warning }}</div>
-      </div>
       <el-alert
         v-if="conditionalTabError"
         :title="conditionalTabError"
@@ -156,10 +148,10 @@
                   v-for="pair in summaryPickListMaterialPairs"
                   :key="pair.key"
                 >
-                  <td><MaterialCodeLink :code="pair.left?.materialCode" :empty-text="blankSummaryField" /></td>
+                  <td><MaterialCodeLink v-bind="inputMaterialCodeProps(pair.left)" :empty-text="blankSummaryField" /></td>
                   <td>{{ pair.left?.materialName || blankSummaryField }}</td>
                   <td>{{ formatSummaryMaterialBatchCodes(pair.left) }}</td>
-                  <td><MaterialCodeLink :code="pair.right?.materialCode" :empty-text="blankSummaryField" /></td>
+                  <td><MaterialCodeLink v-bind="inputMaterialCodeProps(pair.right)" :empty-text="blankSummaryField" /></td>
                   <td>{{ pair.right?.materialName || blankSummaryField }}</td>
                   <td>{{ formatSummaryMaterialBatchCodes(pair.right) }}</td>
                 </tr>
@@ -392,7 +384,9 @@
                     class="team-leader-workbench__production-record-table"
                   >
                     <el-table-column label="输入物料编码" min-width="135">
-                      <template #default="{ row }"><MaterialCodeLink :code="row.materialCode" empty-text="未记录" /></template>
+                      <template #default="{ row }">
+                        <MaterialCodeLink v-bind="inputMaterialCodeProps(row)" empty-text="未记录" />
+                      </template>
                     </el-table-column>
                     <el-table-column label="输入物料名称" min-width="150">
                       <template #default="{ row }">{{ row.materialName || '未记录' }}</template>
@@ -445,46 +439,48 @@
                       v-for="row in buildProductionRecordRows(process)"
                       :key="row.key"
                     >
-                      <tr data-active-order-production-record-main-row>
-                        <td>{{ formatDateTime(row.submittedAt) }}<small class="block">{{ formatProductionRecordReviewStatus(row.reviewStatus) }}</small></td>
-                        <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index"><MaterialCodeLink :code="material.materialCode" empty-text="未记录" /></div></template><span v-else>未记录</span></td>
-                        <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialName || '未记录' }}</div></template><span v-else>未记录</span></td>
-                        <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialSpecification || '未记录' }}</div></template><span v-else>未记录</span></td>
-                        <td>{{ formatTraceQuantity(row.outputQuantity) }}</td>
-                        <td>{{ formatTraceQuantity(row.lossQuantity) }}</td>
-                        <td>{{ formatTraceQuantity(row.totalQuantity) }}</td>
-                        <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'workplace') }}</td>
-                        <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'material') }}</td>
-                        <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'cleaning') }}</td>
-                        <td>
-                          <button
-                            type="button"
-                            class="team-leader-workbench__signature-link"
-                            data-active-order-production-record-submitter-signature
-                            :disabled="!row.submitterSignature?.signatureId"
-                            @click="openActiveOrderSignatureRecord(row.submitterSignature)"
-                          >
-                            {{ formatActiveOrderSignatureCellText(row.submitterSignature) }}
-                          </button>
+                      <tr
+                        v-for="(output, outputIndex) in row.outputRows"
+                        :key="outputIndex"
+                        data-active-order-production-record-main-row
+                      >
+                        <td v-if="outputIndex === 0" :rowspan="row.outputRows.length">
+                          {{ formatDateTime(row.submittedAt) }}
+                          <small class="block">{{ formatProductionRecordReviewStatus(row.reviewStatus) }}</small>
                         </td>
-                        <td>
-                          <button
-                            type="button"
-                            class="team-leader-workbench__signature-link"
-                            data-active-order-production-record-reviewer-signature
-                            :disabled="!row.reviewerSignature?.signatureId"
-                            @click="openActiveOrderSignatureRecord(row.reviewerSignature)"
-                          >
-                            {{ formatActiveOrderSignatureCellText(row.reviewerSignature) }}
-                          </button>
-                        </td>
-                      </tr>
-                      <tr v-for="(material, materialIndex) in buildProductionRecordEvidenceRows(row)" :key="`${row.key}-material-${materialIndex}`">
-                        <td colspan="12">物料核查：{{ material.materialCode }} {{ material.materialName }}；
-                          场地：{{ formatProductionRecordClearanceConfirmation(material.clearanceConfirmations ?? [], 'workplace') }}；
-                          物料：{{ formatProductionRecordClearanceConfirmation(material.clearanceConfirmations ?? [], 'material') }}；
-                          清洁：{{ formatProductionRecordClearanceConfirmation(material.clearanceConfirmations ?? [], 'cleaning') }}
-                        </td>
+                        <td><MaterialCodeLink :code="output.material?.materialCode" empty-text="未记录" /></td>
+                        <td>{{ output.material?.materialName || '未记录' }}</td>
+                        <td>{{ output.material?.materialSpecification || '未记录' }}</td>
+                        <td>{{ formatTraceQuantity(output.outputQuantity) }}</td>
+                        <td>{{ formatTraceQuantity(output.lossQuantity) }}</td>
+                        <td>{{ formatTraceQuantity(output.totalQuantity) }}</td>
+                        <template v-if="outputIndex === 0">
+                          <td :rowspan="row.outputRows.length">{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'workplace') }}</td>
+                          <td :rowspan="row.outputRows.length">{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'material') }}</td>
+                          <td :rowspan="row.outputRows.length">{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'cleaning') }}</td>
+                          <td :rowspan="row.outputRows.length">
+                            <button
+                              type="button"
+                              class="team-leader-workbench__signature-link"
+                              data-active-order-production-record-submitter-signature
+                              :disabled="!row.submitterSignature?.signatureId"
+                              @click="openActiveOrderSignatureRecord(row.submitterSignature)"
+                            >
+                              {{ formatActiveOrderSignatureCellText(row.submitterSignature) }}
+                            </button>
+                          </td>
+                          <td :rowspan="row.outputRows.length">
+                            <button
+                              type="button"
+                              class="team-leader-workbench__signature-link"
+                              data-active-order-production-record-reviewer-signature
+                              :disabled="!row.reviewerSignature?.signatureId"
+                              @click="openActiveOrderSignatureRecord(row.reviewerSignature)"
+                            >
+                              {{ formatActiveOrderSignatureCellText(row.reviewerSignature) }}
+                            </button>
+                          </td>
+                        </template>
                       </tr>
                       <tr data-active-order-production-record-device-row>
                         <td colspan="12">
@@ -570,6 +566,7 @@
                 </table>
                 <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录" />
                 <div class="team-leader-workbench__production-record-totals">
+                  <strong>工序汇总</strong>
                   <span>生产数量：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).outputQuantity) }}</span>
                   <span>损耗数量：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).lossQuantity) }}</span>
                   <span>合计数量：{{ formatTraceQuantity(buildProductionRecordTotals(buildProductionRecordRows(process)).totalQuantity) }}</span>
@@ -1743,7 +1740,9 @@
               class="team-leader-workbench__production-record-table"
             >
               <el-table-column label="输入物料编码" min-width="135">
-                <template #default="{ row }"><MaterialCodeLink :code="row.materialCode" empty-text="未记录" /></template>
+                <template #default="{ row }">
+                  <MaterialCodeLink v-bind="inputMaterialCodeProps(row)" empty-text="未记录" />
+                </template>
               </el-table-column>
               <el-table-column label="输入物料名称" min-width="150">
                 <template #default="{ row }">{{ row.materialName || '未记录' }}</template>
@@ -1796,48 +1795,50 @@
                 v-for="row in selectedProductionRecordRows"
                 :key="row.key"
               >
-                <tr data-active-order-production-record-main-row>
-                  <td>{{ formatDateTime(row.submittedAt) }}<small class="block">{{ formatProductionRecordReviewStatus(row.reviewStatus) }}</small></td>
-                  <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index"><MaterialCodeLink :code="material.materialCode" empty-text="未记录" /></div></template><span v-else>未记录</span></td>
-                  <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialName || '未记录' }}</div></template><span v-else>未记录</span></td>
-                  <td><template v-if="row.materials.length"><div v-for="(material, index) in row.materials" :key="index">{{ material.materialSpecification || '未记录' }}</div></template><span v-else>未记录</span></td>
-                  <td>{{ formatTraceQuantity(row.outputQuantity) }}</td>
-                  <td>{{ formatTraceQuantity(row.lossQuantity) }}</td>
-                  <td>{{ formatTraceQuantity(row.totalQuantity) }}</td>
-                  <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'workplace') }}</td>
-                  <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'material') }}</td>
-                  <td>{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'cleaning') }}</td>
-                  <td>
-                    <button
-                      type="button"
-                      class="team-leader-workbench__signature-link"
-                      data-active-order-production-record-submitter-signature
-                      :disabled="!row.submitterSignature?.signatureId"
-                      @click="openActiveOrderSignatureRecord(row.submitterSignature)"
-                    >
-                      {{ formatActiveOrderSignatureCellText(row.submitterSignature) }}
-                    </button>
+                <tr
+                  v-for="(output, outputIndex) in row.outputRows"
+                  :key="outputIndex"
+                  data-active-order-production-record-main-row
+                >
+                  <td v-if="outputIndex === 0" :rowspan="row.outputRows.length">
+                    {{ formatDateTime(row.submittedAt) }}
+                    <small class="block">{{ formatProductionRecordReviewStatus(row.reviewStatus) }}</small>
                   </td>
-                  <td>
-                    <button
-                      type="button"
-                      class="team-leader-workbench__signature-link"
-                      data-active-order-production-record-reviewer-signature
-                      :disabled="!row.reviewerSignature?.signatureId"
-                      @click="openActiveOrderSignatureRecord(row.reviewerSignature)"
-                    >
-                      {{ formatActiveOrderSignatureCellText(row.reviewerSignature) }}
-                    </button>
-                  </td>
+                  <td><MaterialCodeLink :code="output.material?.materialCode" empty-text="未记录" /></td>
+                  <td>{{ output.material?.materialName || '未记录' }}</td>
+                  <td>{{ output.material?.materialSpecification || '未记录' }}</td>
+                  <td>{{ formatTraceQuantity(output.outputQuantity) }}</td>
+                  <td>{{ formatTraceQuantity(output.lossQuantity) }}</td>
+                  <td>{{ formatTraceQuantity(output.totalQuantity) }}</td>
+                  <template v-if="outputIndex === 0">
+                    <td :rowspan="row.outputRows.length">{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'workplace') }}</td>
+                    <td :rowspan="row.outputRows.length">{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'material') }}</td>
+                    <td :rowspan="row.outputRows.length">{{ formatProductionRecordClearanceConfirmation(row.clearanceConfirmations, 'cleaning') }}</td>
+                    <td :rowspan="row.outputRows.length">
+                      <button
+                        type="button"
+                        class="team-leader-workbench__signature-link"
+                        data-active-order-production-record-submitter-signature
+                        :disabled="!row.submitterSignature?.signatureId"
+                        @click="openActiveOrderSignatureRecord(row.submitterSignature)"
+                      >
+                        {{ formatActiveOrderSignatureCellText(row.submitterSignature) }}
+                      </button>
+                    </td>
+                    <td :rowspan="row.outputRows.length">
+                      <button
+                        type="button"
+                        class="team-leader-workbench__signature-link"
+                        data-active-order-production-record-reviewer-signature
+                        :disabled="!row.reviewerSignature?.signatureId"
+                        @click="openActiveOrderSignatureRecord(row.reviewerSignature)"
+                      >
+                        {{ formatActiveOrderSignatureCellText(row.reviewerSignature) }}
+                      </button>
+                    </td>
+                  </template>
                 </tr>
-                <tr v-for="(material, materialIndex) in buildProductionRecordEvidenceRows(row)" :key="`${row.key}-material-${materialIndex}`">
-                        <td colspan="12">物料核查：{{ material.materialCode }} {{ material.materialName }}；
-                          场地：{{ formatProductionRecordClearanceConfirmation(material.clearanceConfirmations ?? [], 'workplace') }}；
-                          物料：{{ formatProductionRecordClearanceConfirmation(material.clearanceConfirmations ?? [], 'material') }}；
-                          清洁：{{ formatProductionRecordClearanceConfirmation(material.clearanceConfirmations ?? [], 'cleaning') }}
-                        </td>
-                      </tr>
-                      <tr data-active-order-production-record-device-row>
+                <tr data-active-order-production-record-device-row>
                   <td colspan="12">
                     <div
                       v-if="buildProductionRecordRowDeviceGroups(row).length"
@@ -1921,6 +1922,7 @@
           </table>
           <el-empty v-else :image-size="56" description="暂无可生成的生产提交记录" />
           <div class="team-leader-workbench__production-record-totals">
+            <strong>工序汇总</strong>
             <span>生产数量：{{ formatTraceQuantity(productionRecordTotals.outputQuantity) }}</span>
             <span>损耗数量：{{ formatTraceQuantity(productionRecordTotals.lossQuantity) }}</span>
             <span>合计数量：{{ formatTraceQuantity(productionRecordTotals.totalQuantity) }}</span>
@@ -2893,13 +2895,11 @@ const inputMaterialSources = computed(() => [
   }))
 ])
 
-const inputMaterialMatchWarnings = computed(() =>
-  inputMaterialSources.value.flatMap((source) =>
-    source.materials
-      .filter((material) => material.sourceMatchWarning)
-      .map((material) => `${source.scopeName}：${material.sourceMatchWarning}`)
-  )
-)
+const inputMaterialCodeProps = (material?: TeamLeaderActiveOrderInputMaterialDetailRespVO) => ({
+  code: material?.materialCode,
+  class: { 'input-material-code--unmatched': !!material?.sourceMatchWarning },
+  title: material?.sourceMatchWarning
+})
 
 const productionMaterialListActualUsageByCode = computed(() => {
   const usageByCode = new Map<string, number>()
@@ -3060,6 +3060,9 @@ interface ActiveOrderProductionSubmissionRow {
 }
 
 interface ActiveOrderProductionRecordRow extends ActiveOrderProductionSubmissionRow {
+  outputRows: Array<ReturnType<typeof sumProductionRecordQuantities> & {
+    material?: TeamLeaderActiveOrderSubmissionMaterialDetailRespVO
+  }>
   reviewStatus?: string
   currentOutputQuantity?: number | string | null
   currentLossQuantity?: number | string | null
@@ -3156,8 +3159,14 @@ const toNumberOrUndefined = (value?: number | string) => {
   return Number.isFinite(parsed) ? parsed : undefined
 }
 
-const sumProductionRecordQuantities = (...values: Array<number | string | undefined>) =>
-  values.reduce<number>((total, value) => total + (toNumberOrUndefined(value) ?? 0), 0)
+const sumProductionRecordQuantities = (output: number | string, loss: number | string, source: string) => {
+  const outputQuantity = toNumberOrUndefined(output)
+  const lossQuantity = toNumberOrUndefined(loss)
+  if (outputQuantity === undefined || lossQuantity === undefined) {
+    throw new Error(`${source} 缺少正式提交数量`)
+  }
+  return { outputQuantity, lossQuantity, totalQuantity: outputQuantity + lossQuantity }
+}
 
 const buildProductionRecordRows = (
   process?: TeamLeaderActiveOrderProcessDetailRespVO
@@ -3166,11 +3175,24 @@ const buildProductionRecordRows = (
   const rows: ActiveOrderProductionRecordRow[] = []
   for (const submission of process.submissions ?? []) {
     const submissionDeviceParameters = submission.deviceParameters ?? []
-    const outputQuantity = toNumberOrUndefined(submission.currentOutputQuantity ?? submission.originalOutputQuantity)
-    const lossQuantity = toNumberOrUndefined(submission.currentLossQuantity ?? submission.originalLossQuantity)
-    if (outputQuantity === undefined || lossQuantity === undefined) {
-      throw new Error(`生产事件 ${submission.eventId} 缺少正式提交数量`)
-    }
+    const eventLabel = `生产事件 ${submission.eventId}`
+    const eventQuantities = sumProductionRecordQuantities(
+      submission.currentOutputQuantity ?? submission.originalOutputQuantity,
+      submission.currentLossQuantity ?? submission.originalLossQuantity,
+      eventLabel
+    )
+    // 工序按提交统计一次；各输出物料的实际产量可能不同，不能用工序数量代替。
+    const materials = submission.materials ?? []
+    const outputRows = materials.length
+      ? materials.map((material) => ({
+          material,
+          ...sumProductionRecordQuantities(
+            material.outputQuantity,
+            material.lossQuantity,
+            `${eventLabel} 输出物料 ${material.materialCode}`
+          )
+        }))
+      : [eventQuantities]
     rows.push({
       ...toActiveOrderProductionEventSubmissionRow(submission),
       reviewStatus: submission.reviewStatus,
@@ -3178,10 +3200,9 @@ const buildProductionRecordRows = (
       currentLossQuantity: submission.currentLossQuantity,
       originalOutputQuantity: submission.originalOutputQuantity,
       originalLossQuantity: submission.originalLossQuantity,
-      materials: submission.materials ?? [],
-      outputQuantity,
-      lossQuantity,
-      totalQuantity: sumProductionRecordQuantities(outputQuantity, lossQuantity),
+      materials,
+      outputRows,
+      ...eventQuantities,
       deviceParameters: submissionDeviceParameters,
       clearanceConfirmations: submission.clearanceConfirmations ?? []
     })
@@ -4641,10 +4662,9 @@ onBeforeUnmount(() => {
   color: var(--el-color-danger);
 }
 
-.active-order-material-match-warnings {
-  margin: 12px 0;
+a.input-material-code--unmatched,
+span.input-material-code--unmatched {
   color: var(--el-color-danger);
-  line-height: 1.6;
 }
 
 .team-leader-workbench__active-order-detail {
@@ -5350,6 +5370,10 @@ onBeforeUnmount(() => {
   border: 1px solid var(--el-border-color);
   color: var(--el-text-color-primary);
   font-size: 12px;
+}
+
+.team-leader-workbench__production-record-two-line-table > thead > tr > th:nth-child(2) {
+  width: 10%;
 }
 
 .team-leader-workbench__production-record-two-line-table th,

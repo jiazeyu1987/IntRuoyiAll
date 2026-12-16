@@ -23,6 +23,10 @@ function harness({ returned = false, count = 1, next = false, navigationError } 
   const route = reactive({ fullPath: '/pqc', path: '/pqc', query: returned ? { returnTaskId: 7, handoffType: 'PQC_RETURN' } : {} })
   const noop = () => {}
   const d = {
+    pqcRouteContextFullPath: ref(route.fullPath), pqcRowSignatureTaskId: ref(), pqcBatchSignatureTaskIds: ref([]),
+    allSwitchablePqcProcessOptions: { get value() { return state.processOptions } },
+    getPqcTaskDraftKey: task => `${task.pqcTaskId}:${task.quantitySourceEventId}`, pqcTaskDrafts: {},
+    resetPqcBatchSignatureState: noop, pqcSignatureDialogVisible: ref(true),
     hasReturnNotification: ref(false), isInitialHandoffBlocked: ref(false), payloadLoading: ref(false),
     pqcSubmitResultUncertain: ref(false), pqcSignatureCredentialType: ref('PIN'), pqcSignaturePassword: ref('888888'),
     pqcActionInProgress: ref(false), pqcPostSubmitSyncError: ref(''), initialHandoffEpoch: 0, frontlinePagePath: '/pqc',
@@ -33,7 +37,7 @@ function harness({ returned = false, count = 1, next = false, navigationError } 
     pqcMethodKey: (_, p) => String(p.pqcTaskId), pqcMethodWrites: new Set(), pqcMethodReceipts: new Map(), pqcUncertainMethods: new Set(),
     deviceState: state, isFrontlinePqcProcess: p => !!p?.pqcTaskOptions, currentLoginUserId: ref(2), clearFrontlineError: noop,
     showFrontlineError: e => errors.push(String(e)), resolveErrorMessage: e => e.message,
-    message: { success: v => success.push(v) }, console: { error: (...v) => logs.push(v) },
+    message: { success: v => success.push(v) }, console: { info: noop, error: (...v) => logs.push(v) },
     ProFeedbackApi: {
       submitFrontlinePqcInspection: async p => { writes.push(structuredClone(p)); return { pqcEventId: writes.length + 7 } },
       getPqcProcesses: () => new Promise((resolve, reject) => reads.push({ resolve, reject }))
@@ -57,12 +61,12 @@ function harness({ returned = false, count = 1, next = false, navigationError } 
   const key = load(['pqcSubmitContextKey'], d).pqcSubmitContextKey
   d.pqcSubmitGuard = createGuard(key)
   watch(key, () => d.pqcSubmitGuard.invalidate(), { flush: 'sync' })
-  const update = load(['resolvePqcTaskSummaryState', 'updatePqcSubmittedTasksInProcess'], {}).updatePqcSubmittedTasksInProcess
+  const update = load(['withPqcTaskOptions', 'updatePqcSubmittedTasksInProcess'], {}).updatePqcSubmittedTasksInProcess
   d.resetPqcSubmissionDrafts = ids => { state.selectedProcess = update(state.selectedProcess, new Set(ids)) }
   const functions = load(['syncPqcSubmissionReceipts', 'syncPqcSubmittedInspectionInBackground'], d, 'let pqcPostSubmitSyncVersion = 0;\n')
   let background
   Object.assign(d, functions, { syncPqcSubmittedInspectionInBackground: (...args) => background = functions.syncPqcSubmittedInspectionInBackground(...args) })
-  Object.assign(d, load(['advancePqcProcessAfterSubmit'], d))
+  Object.assign(d, load(['cleanupPqcReturnQueryAfterSubmit', 'describePqcSubmissionIdentity'], d))
   const run = load(['handleConfirmPqcSubmit'], d).handleConfirmPqcSubmit
   const formal = (id = 7, event = 8) => ({ activeOrderId: 1, regulationVersionId: 3, qaProcessId: 4, pqcTaskOptions: [{
     pqcTaskId: id, submittedEventId: event, taskStatus: 'SUBMITTED', submittedInspection: { items: ['formal'] }, submittedContentHash: 'hash'
@@ -91,6 +95,20 @@ test('multi-method submission carries the preceding confirmed event into the nex
   assert.equal(h.state.processOptions[1].pqcTaskOptions[0].quantitySourceEventId, 9)
   h.reads[0].resolve([h.formal(), h.formal(9, 9)]); await h.background()
   assert.equal(h.errors.length, 0)
+})
+
+test('a review completed during batch signing is visible as soon as receipts are verified', async () => {
+  const h = harness({ count: 2 }); await h.run()
+  const first = h.formal(7, 8), second = h.formal(9, 9)
+  const review = { eventId: 8, reviewStatus: 'APPROVED', reviewSignatureName: '组长', reviewSignedAt: 1000 }
+  Object.assign(first.pqcTaskOptions[0], { taskStatus: 'CONFIRMED', currentReviewStatus: 'APPROVED', reviewHistory: [review] })
+  Object.assign(second.pqcTaskOptions[0], { currentReviewStatus: 'PENDING', reviewHistory: [] })
+  h.reads[0].resolve([second, first]); await h.background()
+  const [approved, pending] = h.state.selectedProcess.pqcTaskOptions
+  assert.equal(approved.currentReviewStatus, 'APPROVED')
+  assert.deepEqual(approved.reviewHistory, [review])
+  assert.equal(pending.currentReviewStatus, 'PENDING')
+  assert.deepEqual(pending.reviewHistory, [])
 })
 
 test('background merge preserves selection, quantity source and the next write context', async () => {
