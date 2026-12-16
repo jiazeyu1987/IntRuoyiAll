@@ -76,6 +76,12 @@ public class DccControlledFileCategoryPermissionSupport {
                 ? exactCategoryIds(userId, DccFileCategoryPermissionActionEnum.EDIT) : java.util.Set.of();
     }
 
+    /** Categories whose EDIT rule may extend read visibility for a user who can browse DCC. */
+    public java.util.Set<Long> readableByEditCategoryIds(Long userId) {
+        return userId != null && permissionApi.hasAnyPermissions(userId, EDIT_PERMISSION, UPLOAD_PERMISSION)
+                ? exactCategoryIds(userId, DccFileCategoryPermissionActionEnum.EDIT) : java.util.Set.of();
+    }
+
     public java.util.Set<Long> uploadableCategoryIds(Long userId) {
         return userId != null && permissionApi.hasAnyPermissions(userId, EDIT_PERMISSION, UPLOAD_PERMISSION)
                 ? exactCategoryIds(userId, DccFileCategoryPermissionActionEnum.EDIT) : java.util.Set.of();
@@ -133,6 +139,7 @@ public class DccControlledFileCategoryPermissionSupport {
             return file.getDccProjectCodeId() != null
                     && projectAccessService.listReadableProjectIds(userId).contains(file.getDccProjectCodeId())
                     && (evaluateExact(file.getCategoryId(), userId, action).allowed()
+                        || readableByEditCategoryIds(userId).contains(file.getCategoryId())
                         || hasEditableProjectCategory(userId, file.getDccProjectCodeId(), file.getCategoryId())
                         || hasControlledImportReadPermission(file, userId)
                         || DccControlledFileVersionPolicy.isCurrentControlledStatus(file.getStatus())
