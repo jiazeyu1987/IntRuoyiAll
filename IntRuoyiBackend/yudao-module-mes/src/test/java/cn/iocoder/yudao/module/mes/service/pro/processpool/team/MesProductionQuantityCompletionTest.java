@@ -43,13 +43,15 @@ class MesProductionQuantityCompletionTest {
                 MesProcessPoolSubmissionReviewDO.builder().id(1401L).eventId(401L).leaderType("PRODUCTION")
                         .reviewStatus("APPROVED").reviewedAt(java.time.LocalDateTime.now())
                         .reviewSignatureId(51L).reviewSignatureUserId(20L).reviewSignatureSnapshotJson("{}").build()));
+        ReflectionTestUtils.setField(port,"concessionProgressResolver",
+                mock(cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver.class));
         ReflectionTestUtils.setField(port,"packagingAccess",mock(MesPackagingLeaderAccess.class));
         ReflectionTestUtils.setField(port,"pqcCoverageService",mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class));
         var order=MesProcessPoolActiveOrderDO.builder().id(10L).leaderUserId(20L).workOrderId(30L).routeId(40L).routeVersionId(41L).activeStatus("ACTIVE").version(1).build();
         when(snapshots.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(MesProcessPoolActiveOrderProcessSnapshotDO.builder()
             .id(100L).activeOrderId(10L).workOrderId(30L).routeId(40L).routeVersionId(41L).routeProcessId(101L).processId(1L)
             .erpFixedQuantitySnapshot(new BigDecimal("1000")).productionQuantityFactorSnapshot(new BigDecimal("1.1"))
-            .plannedQuantitySnapshot(new BigDecimal("1100")).productionConfigSnapshotJson("{\"outputMaterialIds\":[501]}").build()));
+            .plannedQuantitySnapshot(new BigDecimal("1100")).productionConfigSnapshotJson("{\"outputMaterialIds\":[501],\"outputMaterialQuantityFactors\":{\"501\":1}}").build()));
         when(allocations.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(MesProcessPoolReportAllocationDO.builder()
             .id(201L).eventId(401L).reviewId(1401L).activeOrderId(10L).workOrderId(30L).routeProcessId(101L).processId(1L).allocatedQuantity(new BigDecimal(actual)).build()));
         when(events.selectProductionSubmitsByIdsForUpdate(anyList())).thenReturn(List.of(MesProProcessPoolEventDO.builder()
@@ -68,7 +70,7 @@ class MesProductionQuantityCompletionTest {
         var snapshot=MesProcessPoolActiveOrderProcessSnapshotDO.builder().activeOrderId(10L).workOrderId(30L)
                 .routeProcessId(101L).processId(1L).erpFixedQuantitySnapshot(new BigDecimal("1000"))
                 .productionQuantityFactorSnapshot(new BigDecimal("1.1")).plannedQuantitySnapshot(new BigDecimal("1100"))
-                .productionConfigSnapshotJson("{\"outputMaterialIds\":[501,502]}").build();
+                .productionConfigSnapshotJson("{\"outputMaterialIds\":[501,502],\"outputMaterialQuantityFactors\":{\"501\":1,\"502\":1}}").build();
         var allocation=MesProcessPoolReportAllocationDO.builder().activeOrderId(10L).workOrderId(30L)
                 .routeProcessId(101L).processId(1L).eventId(401L).allocatedQuantity(new BigDecimal("1000")).build();
         var event=MesProProcessPoolEventDO.builder().id(401L).eventType("PRODUCTION_SUBMIT")

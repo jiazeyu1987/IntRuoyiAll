@@ -21,6 +21,7 @@ public class DccDistributionRecipientReceiptRespVO {
     @JsonFormat(shape = JsonFormat.Shape.STRING)
     private Long userId;
     private String currentUserName;
+    private String recipientRole;
     private String signerNameSnapshot;
     private String signerDepartmentNameSnapshot;
     private String messageStatus;

@@ -33,13 +33,34 @@ public class DccRegistrationCertificateAttributeService {
     public record Input(@NotNull @Positive Integer expectedRowVersion, @NotNull @Positive Long ownerCompanyId,
                         @NotNull Boolean ownProduct, List<@Positive Long> projectCodeIds,
                         @Size(max=128) String projectCode, @NotBlank @Size(max=1024) String reason,
-                        Long sourceRequestId) { }
+                        Long sourceRequestId, Map<String, Object> factsChanges, Map<String, Object> snapshotChanges) {
+        public Input(Integer expectedRowVersion, Long ownerCompanyId, Boolean ownProduct, List<Long> projectCodeIds,
+                     String projectCode, String reason, Long sourceRequestId, Map<String, Object> factsChanges) {
+            this(expectedRowVersion, ownerCompanyId, ownProduct, projectCodeIds, projectCode, reason, sourceRequestId, factsChanges, Map.of());
+        }
+        public Input(Integer expectedRowVersion, Long ownerCompanyId, Boolean ownProduct, List<Long> projectCodeIds,
+                     String projectCode, String reason, Long sourceRequestId) {
+            this(expectedRowVersion, ownerCompanyId, ownProduct, projectCodeIds, projectCode, reason, sourceRequestId, Map.of(), Map.of());
+        }
+    }
     public record Selection(Long ownerCompanyId, String ownerCompanyName, Boolean ownProduct,
                             List<Long> projectCodeIds, String projectCode,
                             List<DccRegistrationCertificateProjectProduct> products, List<String> projectCodes) { }
     public record Submission(String operation, Input input, Selection before, Selection after,
                              String factsJson, String productName, String classification,
-                             String certificateNo, String ownerCompanyName, Long snapshotId, String payloadHash) { }
+                             String certificateNo, String ownerCompanyName, Long snapshotId, String payloadHash,
+                             Map<String, Object> snapshotBefore) { }
+
+    private static Map<String, Object> snapshotValues(DccRegistrationCertificateSnapshotDO row) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("productName", row.getProductName()); values.put("registrantName", row.getRegistrantName());
+        values.put("modelSpecification", row.getModelSpecification()); values.put("structureComposition", row.getStructureComposition());
+        values.put("intendedUse", row.getIntendedUse()); values.put("technicalRequirements", row.getTechnicalRequirements());
+        values.put("residenceAddress", row.getResidenceAddress()); values.put("productionAddress", row.getProductionAddress());
+        values.put("entrustedProduction", row.getEntrustedProduction()); values.put("selfProduction", row.getSelfProduction());
+        values.put("entrustedEnterprisesJson", row.getEntrustedEnterprisesJson());
+        return Collections.unmodifiableMap(values);
+    }
 
     @Transactional(rollbackFor=Exception.class)
     public Long submit(Long tenant, Long actor, Long id, String key, Input input) {
@@ -65,14 +86,21 @@ public class DccRegistrationCertificateAttributeService {
         }
         var snapshot=requireSnapshot(tenant,certificate);
         var facts=DccRegistrationCertificateFacts.parse(snapshot.getFactsJson());
+        Map<String, Object> factsChanges = normalizeFactsChanges(facts, input.factsChanges());
+        Map<String, Object> snapshotChanges = normalizeSnapshotChanges(input.snapshotChanges());
+        Map<String, Object> resultingSnapshotValues = new LinkedHashMap<>(snapshotValues(snapshot));
+        resultingSnapshotValues.putAll(snapshotChanges);
+        if (Boolean.FALSE.equals(resultingSnapshotValues.get("entrustedProduction"))
+                && Boolean.FALSE.equals(resultingSnapshotValues.get("selfProduction")))
+            throw invalidParamException("自产与委托生产不可同时为否");
         Selection before=new Selection(certificate.getOwnerCompanyId(),company(tenant,certificate.getOwnerCompanyId()),facts.getOwnProduct(),
                 facts.boundProjectCodeIds(),facts.getProjectCode(),facts.getProjectProducts(),projectCodes(tenant,facts.boundProjectCodeIds()));
         Selection after=resolve(tenant,actor,id,input);
         if(Objects.equals(before.ownerCompanyId(),after.ownerCompanyId()) && Objects.equals(before.ownProduct(),after.ownProduct())
                 && new HashSet<>(before.projectCodeIds()).equals(new HashSet<>(after.projectCodeIds()))
-                && Objects.equals(normalize(before.projectCode()),after.projectCode())) throw invalidParamException("请至少修改一项内容");
+                && Objects.equals(normalize(before.projectCode()),after.projectCode()) && factsChanges.isEmpty() && snapshotChanges.isEmpty()) throw invalidParamException("请至少修改一项内容");
         var detail=new Submission(OPERATION,input,before,after,snapshot.getFactsJson(),snapshot.getProductName(),facts.getClassification(),
-                facts.isFda()?facts.getKpNumber():facts.getCertificateNo(),before.ownerCompanyName(),snapshot.getId(),hash);
+                facts.isFda()?facts.getKpNumber():facts.getCertificateNo(),before.ownerCompanyName(),snapshot.getId(),hash,snapshotValues(snapshot));
         var request=DccRegistrationCertificateAccessRequestDO.builder().ownerCompanyId(certificate.getOwnerCompanyId())
                 .certificateId(id).requesterUserId(actor).requestType("UPLOAD_CERTIFICATE").requestKey(requestKey)
                 .purpose(input.reason().trim()).projectCodeId(certificate.getProjectCodeId()).status("SUBMITTED")
@@ -97,12 +125,15 @@ public class DccRegistrationCertificateAttributeService {
         var original=requireSnapshot(tenant,certificate);
         // Preserve all unrelated and historical fields, including fields unknown to the typed facts DTO.
         Map<String,Object> facts=new LinkedHashMap<>(JsonUtils.parseObject(original.getFactsJson(),Map.class));
+        facts.putAll(normalizeFactsChanges(DccRegistrationCertificateFacts.parse(original.getFactsJson()), detail.input().factsChanges()));
         facts.put("ownProduct",after.ownProduct()); facts.put("projectCodeIds",after.projectCodeIds());
         facts.put("projectProducts",after.products()); facts.remove("projectProduct");
         facts.put("projectCode",after.projectCode());
+        DccRegistrationCertificateFacts.parse(JsonUtils.toJsonString(facts)).validate();
         for(String field:List.of("ownerCompanyId","projectCodeId","productMasterId")) facts.remove(field);
         var next=new DccRegistrationCertificateSnapshotDO();
         org.springframework.beans.BeanUtils.copyProperties(original,next);
+        applySnapshotChanges(next, normalizeSnapshotChanges(detail.input().snapshotChanges()));
         next.setId(null); next.setSourceChangeId(null); next.setRevisionNo(original.getRevisionNo()+1);
         next.setCreateTime(null);next.setUpdateTime(null);next.setCreator(actor.toString());next.setUpdater(actor.toString());
         next.setEffectiveAt(clock.now());next.setFactsJson(JsonUtils.toJsonString(facts));
@@ -162,6 +193,72 @@ public class DccRegistrationCertificateAttributeService {
             codes.add(rows.isEmpty()?"项目已删除（ID："+id+"）":rows.get(0));
         }
         return codes;
+    }
+
+    private Map<String, Object> normalizeFactsChanges(DccRegistrationCertificateFacts current, Map<String, Object> changes) {
+        if (changes == null || changes.isEmpty()) return Map.of();
+        if ("FDA".equals(current.getCertificateType()) && changes.containsKey("kpNumber"))
+            throw invalidParamException("FDA K/P号变更须通过原注册证的变更流程提交");
+        if ("CE".equals(current.getCertificateType()) && changes.containsKey("productCode"))
+            throw invalidParamException("CE注册证不支持产品代码字段");
+        Map<String, Object> source = new LinkedHashMap<>(JsonUtils.parseObject(current.toJson(), Map.class));
+        Set<String> editable = new LinkedHashSet<>(List.of("certificateStatus", "registrationLink", "certificateHolder",
+                "productNameEn", "productCode", "tradeName", "notifiedBodyCode", "ceCertificates", "modelSpecifications",
+                "submissionType", "kpNumber", "regulationCode", "approvalDate", "listingNumber", "listingDate",
+                "customerHeld", "customerName", "approvalLetterStatus", "factoryRegistrationStatus", "changeDescription", "otherContentDescription",
+                "certificateNo", "classification", "remark", "firstObtainedDate", "effectiveDate", "expiryDate"));
+        Map<String, Object> normalized = new LinkedHashMap<>();
+        for (var entry : changes.entrySet()) {
+            String field = entry.getKey();
+            if (!editable.contains(field)) throw invalidParamException("修改字段不支持：" + field);
+            if (Objects.deepEquals(source.get(field), entry.getValue())) continue;
+            source.put(field, entry.getValue());
+            normalized.put(field, entry.getValue());
+        }
+        DccRegistrationCertificateFacts.parse(JsonUtils.toJsonString(source)).validate();
+        return Collections.unmodifiableMap(normalized);
+    }
+
+    private static Map<String, Object> normalizeSnapshotChanges(Map<String, Object> changes) {
+        if (changes == null || changes.isEmpty()) return Map.of();
+        Set<String> editable = Set.of("productName", "registrantName", "modelSpecification", "structureComposition",
+                "intendedUse", "technicalRequirements", "residenceAddress", "productionAddress", "entrustedProduction",
+                "selfProduction", "entrustedEnterprisesJson");
+        Map<String, Object> result = new LinkedHashMap<>();
+        changes.forEach((field, value) -> {
+            if (!editable.contains(field)) throw invalidParamException("修改字段不支持：" + field);
+            if (Set.of("entrustedProduction", "selfProduction").contains(field)) {
+                if (!(value instanceof Boolean)) throw invalidParamException("生产关系字段必须选择是或否");
+                result.put(field, value);
+            } else {
+                String text = value == null ? "" : String.valueOf(value);
+                if (text.length() > 4096) throw invalidParamException("修改内容过长：" + field);
+                result.put(field, text.trim());
+            }
+        });
+        if (result.containsKey("productName") && String.valueOf(result.get("productName")).isBlank()) throw invalidParamException("产品中文名称不能为空");
+        if ((Boolean.FALSE.equals(result.get("entrustedProduction")) || Boolean.FALSE.equals(result.get("selfProduction")))
+                && Boolean.FALSE.equals(result.get("entrustedProduction")) && Boolean.FALSE.equals(result.get("selfProduction")))
+            throw invalidParamException("自产与委托生产不可同时为否");
+        return Collections.unmodifiableMap(result);
+    }
+    private static void applySnapshotChanges(DccRegistrationCertificateSnapshotDO snapshot, Map<String, Object> values) {
+        values.forEach((field, value) -> {
+            switch (field) {
+                case "productName" -> snapshot.setProductName(String.valueOf(value));
+                case "registrantName" -> snapshot.setRegistrantName(String.valueOf(value));
+                case "modelSpecification" -> snapshot.setModelSpecification(String.valueOf(value));
+                case "structureComposition" -> snapshot.setStructureComposition(String.valueOf(value));
+                case "intendedUse" -> snapshot.setIntendedUse(String.valueOf(value));
+                case "technicalRequirements" -> snapshot.setTechnicalRequirements(String.valueOf(value));
+                case "residenceAddress" -> snapshot.setResidenceAddress(String.valueOf(value));
+                case "productionAddress" -> snapshot.setProductionAddress(String.valueOf(value));
+                case "entrustedProduction" -> snapshot.setEntrustedProduction((Boolean) value);
+                case "selfProduction" -> snapshot.setSelfProduction((Boolean) value);
+                case "entrustedEnterprisesJson" -> snapshot.setEntrustedEnterprisesJson(String.valueOf(value));
+                default -> throw invalidParamException("修改字段不支持：" + field);
+            }
+        });
     }
 
     private String company(Long tenant,Long id) {

@@ -297,9 +297,27 @@ public class DccRegistrationCertificateUploadService {
         facts.setProjectProduct(null);
         facts.setProjectProducts(List.of());
         if (!"CE".equals(facts.getCertificateType()) && ((command.ceContracts() != null && !command.ceContracts().isEmpty()) || (command.ceQuotations() != null && !command.ceQuotations().isEmpty()))) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+        boolean hasCeClassifiedFiles = !command.ceProductProofFiles().isEmpty() || !command.ceDocFiles().isEmpty()
+                || !command.ceIfuFiles().isEmpty() || !command.ceOtherFiles().isEmpty();
+        if (!"CE".equals(facts.getCertificateType()) && hasCeClassifiedFiles) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+        if ("CE".equals(facts.getCertificateType()) && command.attachments() != null && !command.attachments().isEmpty())
+            throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+        if (facts.isFda() && command.attachments() != null && !command.attachments().isEmpty())
+            throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
         List<UploadFile> attachments = command.attachments() == null ? List.of() : command.attachments().stream().map(DccRegistrationCertificateUploadService::requireUploadFile).toList();
         List<UploadFile> descriptions = command.productDescriptionFiles() == null ? List.of() : command.productDescriptionFiles().stream().map(DccRegistrationCertificateUploadService::requireUploadFile).toList();
-        if (facts.isFda() && descriptions.isEmpty() && retained.stream().noneMatch(f -> "FDA_PRODUCT_DESCRIPTION".equals(f.getFileKind()))) throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_REQUIRED);
+        List<UploadFile> fdaSummary = command.fdaSummaryFiles().stream().map(DccRegistrationCertificateUploadService::requireUploadFile).toList();
+        List<UploadFile> fdaLabeling = command.fdaLabelingFiles().stream().map(DccRegistrationCertificateUploadService::requireUploadFile).toList();
+        List<UploadFile> fdaOther = command.fdaOtherFiles().stream().map(DccRegistrationCertificateUploadService::requireUploadFile).toList();
+        if (facts.isFda()) {
+            if (fdaSummary.isEmpty() && retained.stream().noneMatch(f -> "FDA_PRODUCT_DESCRIPTION_SUMMARY".equals(f.getFileKind())))
+                throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("FDA产品描述文件缺少Summary");
+            if (fdaLabeling.isEmpty() && retained.stream().noneMatch(f -> "FDA_PRODUCT_DESCRIPTION_LABELING".equals(f.getFileKind())))
+                throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("FDA产品描述文件缺少Labeling");
+            if (!descriptions.isEmpty()) throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException("请按Summary、Labeling或其他文件分类上传FDA产品描述文件");
+        } else if (!fdaSummary.isEmpty() || !fdaLabeling.isEmpty() || !fdaOther.isEmpty()) {
+            throw new ServiceException(REGISTRATION_CERTIFICATE_FILE_CONFLICT);
+        }
         String payloadHash = submitPayloadHash(
                 command, ownerCompany, productMasterId, projectCodeId, entrustedEnterpriseIds, uploadFile);
 
@@ -396,6 +414,13 @@ public class DccRegistrationCertificateUploadService {
         if (command.ceQuotations() != null) for (var material : command.ceQuotations()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_RENEWAL_QUOTATION", payloadHash);
         for (UploadFile attachment : attachments) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), attachment, "CERTIFICATE_ATTACHMENT", payloadHash);
         for (UploadFile description : descriptions) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), description, "FDA_PRODUCT_DESCRIPTION", payloadHash);
+        for (UploadFile description : fdaSummary) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), description, "FDA_PRODUCT_DESCRIPTION_SUMMARY", payloadHash);
+        for (UploadFile description : fdaLabeling) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), description, "FDA_PRODUCT_DESCRIPTION_LABELING", payloadHash);
+        for (UploadFile description : fdaOther) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), description, "FDA_PRODUCT_DESCRIPTION_OTHER", payloadHash);
+        for (MultipartFile material : command.ceProductProofFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_PRODUCT_PROOF_LETTER", payloadHash);
+        for (MultipartFile material : command.ceDocFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_DOC", payloadHash);
+        for (MultipartFile material : command.ceIfuFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_IFU", payloadHash);
+        for (MultipartFile material : command.ceOtherFiles()) insertAdditionalFile(tenantId, draftVersion.getId(), request.getId(), requireUploadFile(material), "CE_OTHER_FILE", payloadHash);
         registrationHandlingTasks.bindRequest(tenantId, actorId, projectCodeId, certificateId, request.getId(), "UPLOAD", handlingTaskId);
         return new DccRegistrationCertificateUploadSubmitResult(request.getId(), certificateId, businessFile.getId());
     }
@@ -695,6 +720,13 @@ public class DccRegistrationCertificateUploadService {
         payload.put("ceQuotations", attachmentHashes(command.ceQuotations()));
         payload.put("attachments", attachmentHashes(command.attachments()));
         payload.put("productDescriptionFiles", attachmentHashes(command.productDescriptionFiles()));
+        payload.put("fdaSummaryFiles", attachmentHashes(command.fdaSummaryFiles()));
+        payload.put("fdaLabelingFiles", attachmentHashes(command.fdaLabelingFiles()));
+        payload.put("fdaOtherFiles", attachmentHashes(command.fdaOtherFiles()));
+        payload.put("ceProductProofFiles", attachmentHashes(command.ceProductProofFiles()));
+        payload.put("ceDocFiles", attachmentHashes(command.ceDocFiles()));
+        payload.put("ceIfuFiles", attachmentHashes(command.ceIfuFiles()));
+        payload.put("ceOtherFiles", attachmentHashes(command.ceOtherFiles()));
         payload.put("ownerCompanyId", ownerCompany.getId());
         payload.put("ownerCompanyName", trim(ownerCompany.getName()));
         payload.put("productName", trim(command.productName()));

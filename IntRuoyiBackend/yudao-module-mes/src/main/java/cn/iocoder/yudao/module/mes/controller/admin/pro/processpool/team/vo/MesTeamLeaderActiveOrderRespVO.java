@@ -65,7 +65,10 @@ public class MesTeamLeaderActiveOrderRespVO {
     @Schema(description = "各工序剩余可分配生产数量")
     private List<ProcessRemainingQuantity> processRemainingQuantities = List.of();
 
-    @Schema(description = "生产进度百分比", example = "10.000000")
+    @Schema(description = "已报工进度百分比，含待批准的当前报工，不用于完工判断", example = "80.000000")
+    private BigDecimal reportedProductionProgressPercent;
+
+    @Schema(description = "已批准的生产进度百分比", example = "10.000000")
     private BigDecimal productionProgressPercent;
 
     @Schema(description = "检验进度百分比", example = "10.000000")

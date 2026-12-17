@@ -618,25 +618,30 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
         }
         int round = Math.addExact(previousRound, 1);
         long inspectionTotal = defaultInspectionTotal(requireWorkOrder(lockedOrder.getWorkOrderId()).getQuantity());
-        Set<String> selectedProcessKeys = dayTasks.stream().filter(task -> "FIRST".equals(task.getInspectionRuleKey()))
+        Set<String> selectedProcessKeys = dayTasks.stream()
+                .filter(task -> "FIRST".equals(task.getInspectionRuleKey()) || "PATROL".equals(task.getInspectionRuleKey()))
                 .map(task -> task.getRegulationVersionId() + ":" + task.getQaProcessId()).collect(Collectors.toSet());
         if (selectedProcessKeys.isEmpty()) {
             throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "所选日期还没有已确认工序的首检和巡检记录");
         }
-        for (String processKey : selectedProcessKeys) {
-            boolean hasFirst = dayTasks.stream().anyMatch(task -> processKey.equals(
-                    task.getRegulationVersionId() + ":" + task.getQaProcessId())
-                    && "FIRST".equals(task.getInspectionRuleKey()) && Objects.equals(1, task.getRoundNo()));
-            boolean hasFirstPatrol = dayTasks.stream().anyMatch(task -> processKey.equals(
-                    task.getRegulationVersionId() + ":" + task.getQaProcessId())
-                    && "PATROL".equals(task.getInspectionRuleKey()) && Objects.equals(1, task.getRoundNo()));
-            if (!hasFirst || !hasFirstPatrol) {
-                throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "所选日期的首检或第一轮巡检记录不完整，请刷新后核对");
-            }
-        }
         List<MesFrontlinePqcProcessRespVO> processes = buildProcesses(lockedOrder, dayTasks).stream()
                 .filter(process -> selectedProcessKeys.contains(process.getRegulationVersionId() + ":" + process.getQaProcessId()))
                 .toList();
+        if (processes.size() != selectedProcessKeys.size()) {
+            throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "所选日期的检验工序与冻结规程不一致");
+        }
+        for (var process : processes) {
+            for (String type : List.of("FIRST", "PATROL")) {
+                boolean applicable = process.getInspectionItems().stream()
+                        .anyMatch(item -> item.getApplicableInspectionTypes().contains(type));
+                if (applicable && dayTasks.stream().noneMatch(task ->
+                        Objects.equals(task.getRegulationVersionId(), process.getRegulationVersionId())
+                                && Objects.equals(task.getQaProcessId(), process.getQaProcessId())
+                                && type.equals(task.getInspectionRuleKey()) && Objects.equals(1, task.getRoundNo()))) {
+                    throw exception(PRO_FRONTLINE_DEVICE_ACCOUNT_CONTEXT_INVALID, "所选日期的首检或第一轮巡检记录不完整，请刷新后核对");
+                }
+            }
+        }
         int count = 0;
         for (MesFrontlinePqcProcessRespVO process : processes) {
             boolean enabled = process.getInspectionTypeRules().stream().anyMatch(rule ->

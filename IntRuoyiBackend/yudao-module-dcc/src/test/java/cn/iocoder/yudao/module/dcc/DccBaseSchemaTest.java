@@ -1,17 +1,24 @@
 package cn.iocoder.yudao.module.dcc;
 
 import cn.iocoder.yudao.module.dcc.enums.DccControlledFileStatusEnum;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -21,7 +28,8 @@ class DccBaseSchemaTest {
     private static final Pattern TABLE_NAME_PATTERN = Pattern.compile(
             "@TableName\\s*\\(\\s*(?:value\\s*=\\s*)?\"([^\"]+)\"");
     private static final Pattern FIELD_PATTERN = Pattern.compile(
-            "^\\s*private\\s+(?!static)(?:final\\s+)?[\\w<>?,\\s]+?\\s+([a-zA-Z][a-zA-Z0-9_]*)\\s*;",
+            "^\\s*(@TableField\\s*\\(\\s*exist\\s*=\\s*false\\s*\\)\\s*)?"
+                    + "private\\s+(?!static)(?:final\\s+)?[\\w<>?,\\s]+?\\s+([a-zA-Z][a-zA-Z0-9_]*)\\s*;",
             Pattern.MULTILINE);
     private static final List<String> BASE_COLUMNS = List.of(
             "create_time", "update_time", "creator", "updater", "deleted", "tenant_id");
@@ -113,11 +121,25 @@ class DccBaseSchemaTest {
         assertTrue(Files.exists(testSchemaFile), "DCC test schema file must exist");
 
         String runtimeSchema = readDccRuntimeSchema(projectDir);
-        String testSchema = Files.readString(testSchemaFile)
-                + "\n"
-                + runtimeSchema;
+        String testSql = Files.readString(testSchemaFile);
+        String testSchema = testSql + "\n" + runtimeSchema;
         assertSchemaIsNonDestructive(runtimeSchema, "runtime");
         assertSchemaIsNonDestructive(testSchema, "test");
+
+        Path mysqlDir = projectDir.resolve("sql/mysql");
+        JsonNode sources = new ObjectMapper().readTree(Files.readString(mysqlDir.resolve("release-sources.json")));
+        ColumnCoverage runtime = new ColumnCoverage();
+        for (String file : registeredMigrations(sources)) {
+            String sql = Files.readString(mysqlDir.resolve(file));
+            if (sql.contains("dcc_")) {
+                runtime.read(sql);
+            }
+        }
+        ColumnCoverage test = new ColumnCoverage();
+        test.read(testSql);
+        // The test fixture's first CREATE wins; runtime migrations still apply to it.
+        runtime.created.forEach(test.created::putIfAbsent);
+        runtime.added.forEach((table, columns) -> test.added.computeIfAbsent(table, key -> new HashSet<>()).addAll(columns));
 
         Path doRoot = projectDir.resolve(
                 "yudao-module-dcc/src/main/java/cn/iocoder/yudao/module/dcc/dal/dataobject");
@@ -137,14 +159,56 @@ class DccBaseSchemaTest {
                 continue;
             }
             coveredTables++;
-            assertSchemaBlockHasExpectedColumns(runtimeSchema, tableName, expectedColumns(source), "runtime");
-            assertSchemaBlockHasExpectedColumns(testSchema, tableName, expectedColumns(source), "test");
+            List<String> columns = expectedColumns(source);
+            runtime.assertCovered(tableName, columns, "runtime");
+            test.assertCovered(tableName, columns, "test");
         }
 
         assertTrue(coveredTables > 0, "DCC DO table scan must find tables");
         assertFoundationTables(runtimeSchema, "runtime");
         assertFoundationTables(testSchema, "test");
         assertRevisionLifecycleEnum();
+    }
+
+    @Test
+    void columnPatchesShouldBindOnlyExecutedAddsToTheirActualTable() throws Exception {
+        Path mysql = findProjectDir().resolve("sql/mysql");
+        ColumnCoverage coverage = new ColumnCoverage();
+        coverage.read(Files.readString(mysql.resolve("20261003_dcc_approval_file_owner_snapshot.sql")));
+        coverage.read(Files.readString(mysql.resolve("20261014_dcc_delayed_effective_confirmation.sql")));
+        coverage.assertCovered("dcc_controlled_file", List.of("file_owner_user_id", "delayed_effective_time"), "patch");
+        coverage.assertCovered("dcc_controlled_file_signature", List.of("attribute_round"), "patch");
+        assertFalse(coverage.added.get("dcc_controlled_file_signature").contains("file_owner_user_id"));
+        assertFalse(coverage.added.get("dcc_controlled_file").contains("attribute_round"));
+        assertFalse(coverage.added.get("dcc_controlled_file").contains("controlled_time")); // MODIFY only
+    }
+
+    @Test
+    void columnPatchesShouldRejectCommentsUnexecutedSqlAndUnrelatedCalls() {
+        ColumnCoverage coverage = new ColumnCoverage();
+        coverage.read("""
+                -- ALTER TABLE dcc_file ADD COLUMN owner BIGINT;
+                SELECT 'ALTER TABLE dcc_file ADD COLUMN owner BIGINT';
+                CALL ensure_dcc_column('dcc_file', 'owner', 'ALTER TABLE dcc_other ADD COLUMN owner BIGINT');
+                ALTER TABLE dcc_file ADD COLUMN owner_backup BIGINT;
+                ALTER TABLE dcc_other ADD COLUMN owner BIGINT;
+                """);
+        assertEquals(Set.of("owner_backup"), coverage.added.get("dcc_file"));
+        assertEquals(Set.of("owner"), coverage.added.get("dcc_other"));
+    }
+
+    @Test
+    void expectedColumnsShouldExcludeOnlyNonPersistentFields() {
+        List<String> columns = expectedColumns("""
+                @TableField(exist = false)
+                private Long displayId;
+                @TableField(updateStrategy = FieldStrategy.NEVER)
+                private Long ownerId;
+                private Long nextId;
+                """);
+        assertFalse(columns.contains("display_id"));
+        assertTrue(columns.containsAll(List.of("owner_id", "next_id")));
+        assertTrue(columns.containsAll(BASE_COLUMNS));
     }
 
     @Test
@@ -1388,13 +1452,132 @@ class DccBaseSchemaTest {
                 .replaceAll("(?m)--.*$", "");
     }
 
-    private static void assertSchemaBlockHasExpectedColumns(String schema, String tableName, List<String> columns,
-                                                            String schemaName) {
-        String createBlock = findCreateBlock(schema, tableName);
-        assertTrue(createBlock != null || schemaContainsColumnPatch(schema, tableName),
-                "Missing idempotent CREATE TABLE or migration patch for " + tableName + " in " + schemaName + " schema");
-        for (String column : columns) {
-            assertColumnCovered(schema, createBlock, tableName, column, schemaName);
+    private static Set<String> registeredMigrations(JsonNode sources) {
+        Set<String> files = new TreeSet<>();
+        sources.required("historicalMigrations").forEach(entry -> files.add(entry.required("file").textValue()));
+        sources.required("migrations").forEach(entry -> files.add(entry.textValue()));
+        return files;
+    }
+
+    // Only the DCC migration forms: direct ADD, prepared ADD, and same-file procedure calls.
+    private static final class ColumnCoverage {
+        private static final Pattern LITERAL_OR_COMMENT = Pattern.compile(
+                "(?s)'(?:''|\\\\.|[^'\\\\]++)*+'|\"(?:\"\"|\\\\.|[^\"\\\\]++)*+\"|/\\*.*?\\*/|(?:--|#)[^\\r\\n]*");
+        private static final Pattern ROUTINE = Pattern.compile(
+                "(?s)\\bcreate\\s+procedure\\s+`?(\\w+)`?\\s*\\(([^;]*?)\\)\\s*begin\\b(.*?)\\bend\\s*(?://|\\$\\$)"
+                        + "|\\bdrop\\s+procedure\\s+(?:if\\s+exists\\s+)?`?(\\w+)`?\\s*;"
+                        + "|\\bcall\\s+`?(\\w+)`?\\s*\\(([^();]*)\\)\\s*;");
+        private static final Pattern CREATE = Pattern.compile(
+                "\\bcreate\\s+table\\s+if\\s+not\\s+exists\\s+`?(dcc_\\w+)`?\\s*\\(([^;]+?)\\)\\s*(?:engine|;)");
+        private static final Pattern DEFINITION = Pattern.compile("(?:^|,)\\s*`?(\\w+)`?\\s+[a-z]");
+        private static final Pattern ADD = Pattern.compile(
+                "\\balter\\s+table\\s+`?(dcc_\\w+)`?\\s+add\\s+column\\s+(?:if\\s+not\\s+exists\\s+)?`?(\\w+)`?\\s+[a-z]");
+        private static final Pattern EXECUTED = Pattern.compile(
+                "\\bset\\s+(@\\w+)\\s*:?=\\s*([^;]+?)\\s*;\\s*prepare\\s+(\\w+)\\s+from\\s+\\1\\s*;\\s*execute\\s+\\3\\s*;");
+        private static final Pattern CONDITIONAL = Pattern.compile(
+                "(?s)(?:\\(\\s*select\\s+)?if\\s*\\([^,]+,\\s*([^,]+?)\\s*,\\s*(.+?)\\s*\\)\\s*\\)?");
+        private final Map<String, Set<String>> created = new HashMap<>();
+        private final Map<String, Set<String>> added = new HashMap<>();
+
+        private record Procedure(String[] parameters, String body) {}
+
+        void read(String sql) {
+            // A quoted SQL example is not DDL. Resolve literals only in executed statements.
+            Map<String, String> literals = new HashMap<>();
+            String code = LITERAL_OR_COMMENT.matcher(sql.toLowerCase(Locale.ROOT)).replaceAll(match -> {
+                String token = match.group();
+                if (!token.startsWith("'") && !token.startsWith("\"")) {
+                    return " ";
+                }
+                String key = ":" + literals.size();
+                literals.put(key, token.substring(1, token.length() - 1).replace("''", "'"));
+                return key;
+            });
+            Map<String, Procedure> procedures = new HashMap<>();
+            String topLevel = ROUTINE.matcher(code).replaceAll(match -> {
+                if (match.group(1) != null) {
+                    String[] parameters = match.group(2).trim().split("\\s*,\\s*");
+                    procedures.put(match.group(1), new Procedure(parameters, match.group(3)));
+                } else if (match.group(4) != null) {
+                    procedures.remove(match.group(4));
+                } else {
+                    Procedure procedure = procedures.get(match.group(5));
+                    String[] arguments = match.group(6).trim().split("\\s*,\\s*");
+                    if (procedure != null && arguments.length == procedure.parameters.length) {
+                        Map<String, String> values = new HashMap<>(literals);
+                        for (int i = 0; i < arguments.length; i++) {
+                            String parameter = procedure.parameters[i].replaceFirst("^in\\s+", "").split("\\s+")[0];
+                            String arg = arguments[i];
+                            values.put(parameter, arg.matches("\\d+") ? arg : literals.get(arg));
+                        }
+                        collectAdds(procedure.body, values);
+                    }
+                }
+                return ";";
+            });
+            collectAdds(topLevel, literals);
+            Matcher create = CREATE.matcher(topLevel);
+            while (create.find()) {
+                Set<String> columns = new HashSet<>();
+                Matcher definition = DEFINITION.matcher(create.group(2));
+                while (definition.find()) {
+                    columns.add(definition.group(1));
+                }
+                created.putIfAbsent(create.group(1), columns);
+            }
+        }
+
+        private void collectAdds(String code, Map<String, String> values) {
+            Matcher direct = ADD.matcher(code);
+            while (direct.find()) {
+                add(direct);
+            }
+            Matcher executed = EXECUTED.matcher(code);
+            while (executed.find()) {
+                String expression = executed.group(2);
+                Matcher conditional = CONDITIONAL.matcher(expression);
+                if (conditional.matches()) {
+                    collectPrepared(conditional.group(1), values);
+                    collectPrepared(conditional.group(2), values);
+                } else {
+                    collectPrepared(expression, values);
+                }
+            }
+        }
+
+        private void collectPrepared(String expression, Map<String, String> values) {
+            String ddl = values.get(expression);
+            if (expression.startsWith("concat(") && expression.endsWith(")")) {
+                StringBuilder resolved = new StringBuilder();
+                for (String part : expression.substring(7, expression.length() - 1).split(",")) {
+                    String value = values.get(part.trim());
+                    if (value == null) {
+                        return;
+                    }
+                    resolved.append(value);
+                }
+                ddl = resolved.toString();
+            }
+            if (ddl != null) {
+                Matcher alter = ADD.matcher(ddl.stripLeading());
+                if (alter.lookingAt()) {
+                    add(alter);
+                }
+            }
+        }
+
+        private void add(Matcher alter) {
+            added.computeIfAbsent(alter.group(1), key -> new HashSet<>()).add(alter.group(2));
+        }
+
+        void assertCovered(String table, List<String> columns, String schemaName) {
+            assertTrue(created.containsKey(table) || added.containsKey(table),
+                    "Missing idempotent CREATE TABLE or migration patch for " + table + " in " + schemaName + " schema");
+            for (String column : columns) {
+                assertTrue(created.getOrDefault(table, Set.of()).contains(column)
+                                || added.getOrDefault(table, Set.of()).contains(column),
+                        "Missing column " + table + "." + column + " in " + schemaName + " schema");
+            }
         }
     }
 
@@ -1420,31 +1603,9 @@ class DccBaseSchemaTest {
                 "Missing column " + tableName + "." + column + " in " + schemaName + " schema");
     }
 
-    private static void assertColumnCovered(String schema, String createBlock, String tableName, String column,
-                                            String schemaName) {
-        boolean existsInCreateBlock = createBlock != null
-                && schemaDefinesColumn(createBlock, column);
-        boolean existsInMigrationPatch = Pattern.compile(
-                "ensure_dcc_column\\s*\\(\\s*'" + Pattern.quote(tableName) + "'\\s*,\\s*'"
-                        + Pattern.quote(column) + "'",
-                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(schema).find()
-                || Pattern.compile("ALTER\\s+TABLE\\s+`?" + Pattern.quote(tableName)
-                        + "`?\\s+ADD\\s+COLUMN\\s+`?" + Pattern.quote(column) + "`?\\b",
-                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(schema).find();
-        assertTrue(existsInCreateBlock || existsInMigrationPatch,
-                "Missing column " + tableName + "." + column + " in " + schemaName + " schema");
-    }
-
     private static boolean schemaDefinesColumn(String schema, String column) {
         return Pattern.compile("`" + Pattern.quote(column) + "`\\s+|\\b" + Pattern.quote(column) + "\\b\\s+",
                 Pattern.CASE_INSENSITIVE).matcher(schema).find();
-    }
-
-    private static boolean schemaContainsColumnPatch(String schema, String tableName) {
-        return Pattern.compile("ensure_dcc_column\\s*\\(\\s*'" + Pattern.quote(tableName) + "'",
-                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(schema).find()
-                || Pattern.compile("ALTER\\s+TABLE\\s+`?" + Pattern.quote(tableName) + "`?\\s+ADD\\s+COLUMN",
-                Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(schema).find();
     }
 
     private static void assertFindInSetUsesExplicitUtf8mb4Collation(String schema) {
@@ -1649,7 +1810,9 @@ class DccBaseSchemaTest {
         List<String> columns = new ArrayList<>();
         Matcher matcher = FIELD_PATTERN.matcher(source);
         while (matcher.find()) {
-            columns.add(camelToSnake(matcher.group(1)));
+            if (matcher.group(1) == null) {
+                columns.add(camelToSnake(matcher.group(2)));
+            }
         }
         for (String column : BASE_COLUMNS) {
             if (!columns.contains(column)) {

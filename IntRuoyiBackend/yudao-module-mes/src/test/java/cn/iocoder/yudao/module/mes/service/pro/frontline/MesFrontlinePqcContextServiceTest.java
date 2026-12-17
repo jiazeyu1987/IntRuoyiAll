@@ -84,6 +84,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class MesFrontlinePqcContextServiceTest {
@@ -369,6 +370,9 @@ class MesFrontlinePqcContextServiceTest {
                 gxpAuditService);
         var sampling = new MesPqcSamplingRecalculation();
         org.springframework.test.util.ReflectionTestUtils.setField(sampling, "regulationItemMapper", regulationItemMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(sampling, "regulationMapper", regulationMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(sampling, "regulationVersionMapper", versionMapper);
+        org.springframework.test.util.ReflectionTestUtils.setField(sampling, "regulationProcessMapper", regulationProcessMapper);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "samplingRecalculation", sampling);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "roundReleaseStateService",
                 mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationReleaseStateService.class));
@@ -412,23 +416,23 @@ class MesFrontlinePqcContextServiceTest {
     @Test
     void listActiveOrdersProgressCountsConfirmedAndMissingTasksAndExcludesCancelled() {
         prepareActiveOrderList(routeVersion());
-        var confirmed = MesPqcInspectionTaskDO.builder().id(1L).inspectionType("FIRST")
+        var confirmed = MesPqcInspectionTaskDO.builder().id(1L).activeOrderId(ACTIVE_ORDER_ID).inspectionType("FIRST")
                 .taskStatus("CONFIRMED").build();
-        var submitted = MesPqcInspectionTaskDO.builder().id(2L).inspectionType("FIRST")
+        var submitted = MesPqcInspectionTaskDO.builder().id(2L).activeOrderId(ACTIVE_ORDER_ID).inspectionType("FIRST")
                 .taskStatus("SUBMITTED").build();
-        var pending = MesPqcInspectionTaskDO.builder().id(3L).inspectionType("FIRST")
+        var pending = MesPqcInspectionTaskDO.builder().id(3L).activeOrderId(ACTIVE_ORDER_ID).inspectionType("FIRST")
                 .taskStatus("PENDING").build();
-        var cancelled = MesPqcInspectionTaskDO.builder().id(4L).inspectionType("FIRST")
+        var cancelled = MesPqcInspectionTaskDO.builder().id(4L).activeOrderId(ACTIVE_ORDER_ID).inspectionType("FIRST")
                 .taskStatus("CANCELLED").build();
-        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID))
+        when(pqcTaskMapper.selectListByActiveOrderIds(Set.of(ACTIVE_ORDER_ID)))
                 .thenReturn(List.of(confirmed, submitted, pending, cancelled));
         var coverage = (cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService)
                 org.springframework.test.util.ReflectionTestUtils.getField(service, "pqcCoverageService");
-        when(coverage.missingExpectedPqcTaskIdentities(any(), eq(List.of(confirmed, submitted, pending))))
+        when(coverage.missingExpectedPqcTaskIdentities(any(), eq(List.of(confirmed, submitted, pending)), any()))
                 .thenReturn(List.of("missing"));
         assertEquals(new BigDecimal("25.000000"), service.listActiveOrders().get(0).inspectionProgressPercent());
 
-        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of());
+        when(pqcTaskMapper.selectListByActiveOrderIds(Set.of(ACTIVE_ORDER_ID))).thenReturn(List.of());
         assertEquals(new BigDecimal("0.000000"), service.listActiveOrders().get(0).inspectionProgressPercent());
     }
 
@@ -486,9 +490,8 @@ class MesFrontlinePqcContextServiceTest {
                 "\"inspectionLevel\":\"I\",\"aql\":null,\"sampleCode\":\"D\",\"nominalSampleSize\":8,"+
                 "\"adjustedSampleCode\":\"D\",\"adjustedSampleSize\":8,\"aqlArrow\":\"NONE\","+
                 "\"inspectionQuantity\":5,\"fullInspection\":false}}");
-        when(regulationItemMapper.selectListByVersionId(REGULATION_VERSION_ID))
-                .thenReturn(List.of(currentPatrolStandardItem()));
-        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(task));
+        prepareCurrentPatrolStandard();
+        when(pqcTaskMapper.selectListByActiveOrderIds(Set.of(ACTIVE_ORDER_ID))).thenReturn(List.of(task));
         var candidate = service.listActiveOrders().get(0);
         assertFalse(candidate.readBlocked());
         assertNotNull(candidate.inspectionProgressPercent());
@@ -505,9 +508,8 @@ class MesFrontlinePqcContextServiceTest {
         var task = pendingTaskForSource(7001L, REGULATION_VERSION_ID, QA_PROCESS_ID, "ID-001",
                 "PATROL", "PATROL", "PATROL");
         task.setInspectionSamplingPlanJson(null);
-        when(regulationItemMapper.selectListByVersionId(REGULATION_VERSION_ID))
-                .thenReturn(List.of(currentPatrolStandardItem()));
-        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(task));
+        prepareCurrentPatrolStandard();
+        when(pqcTaskMapper.selectListByActiveOrderIds(Set.of(ACTIVE_ORDER_ID))).thenReturn(List.of(task));
         var candidate = service.listActiveOrders().get(0);
         assertFalse(candidate.readBlocked());
         assertNotNull(candidate.inspectionProgressPercent());
@@ -1491,7 +1493,10 @@ class MesFrontlinePqcContextServiceTest {
 
         for (long taskId : List.of(9101L, 9103L)) {
             when(processPoolEventMapper.selectListPqcByTaskId("MES_PQC_INSPECTION_TASK", taskId))
-                    .thenReturn(List.of(new MesProProcessPoolEventDO().setId(taskId + 1000).setServerSubmitTime(LocalDateTime.of(2026, 8, 19, 10, 0))
+                    .thenReturn(List.of(new MesProProcessPoolEventDO().setId(taskId + 1000)
+                            .setActualEmployeeId(401L).setSignatureUserId(401L).setSignatureId(taskId + 2000)
+                            .setSignatureSnapshot(pqcIdentitySnapshot(taskId + 2000, 401L, taskId))
+                            .setServerSubmitTime(LocalDateTime.of(2026, 8, 19, 10, 0))
                             .setRawPayload("{\"scrapQuantity\":0}")));
             when(pieceDetailMapper.selectListByTaskId(taskId)).thenReturn(
                     java.util.stream.IntStream.rangeClosed(1, 5).mapToObj(sample ->
@@ -1571,6 +1576,11 @@ class MesFrontlinePqcContextServiceTest {
         assertEquals(List.of(), result.get(1).getPqcTaskOptions());
         assertEquals(List.of(), result.get(0).getProductionSubmitCandidates());
         assertEquals(List.of(), result.get(1).getProductionSubmitCandidates());
+        verify(pqcTaskMapper).selectListByActiveOrderId(ACTIVE_ORDER_ID);
+        // One detail list per signed task, independent of the number of samples or order size.
+        verify(pieceDetailMapper).selectListByTaskId(9101L);
+        verify(pieceDetailMapper).selectListByTaskId(9103L);
+        verifyNoMoreInteractions(pieceDetailMapper);
         verify(processSnapshotMapper, never()).selectListByActiveOrderId(ACTIVE_ORDER_ID);
         verify(processPoolEventMapper, never()).selectProductionSubmitsByWorkOrderAndRoute(WORK_ORDER_ID, ROUTE_ID);
         verify(regulationService).getLockedVersionForOrder(DCC_PROJECT_ID, REGULATION_ID, REGULATION_VERSION_ID);
@@ -1819,6 +1829,19 @@ class MesFrontlinePqcContextServiceTest {
         }
         task.setTenantId(1L);
         return task;
+    }
+
+    private void prepareCurrentPatrolStandard() {
+        when(versionMapper.selectById(REGULATION_VERSION_ID)).thenReturn(MesQaInspectionRegulationVersionDO.builder()
+                .id(REGULATION_VERSION_ID).regulationId(REGULATION_ID).lifecycleStatus("PUBLISHED").build());
+        when(regulationMapper.selectById(REGULATION_ID)).thenReturn(MesQaInspectionRegulationDO.builder()
+                .id(REGULATION_ID).currentVersionId(REGULATION_VERSION_ID).build());
+        var process = MesQaInspectionRegulationProcessDO.builder().id(QA_PROCESS_ID)
+                .regulationVersionId(REGULATION_VERSION_ID).processCode("ID-QA-001").build();
+        when(regulationProcessMapper.selectById(QA_PROCESS_ID)).thenReturn(process);
+        when(regulationProcessMapper.selectListByVersionId(REGULATION_VERSION_ID)).thenReturn(List.of(process));
+        when(regulationItemMapper.selectListByVersionId(REGULATION_VERSION_ID))
+                .thenReturn(List.of(currentPatrolStandardItem()));
     }
 
     private static MesQaInspectionRegulationItemDO currentPatrolStandardItem() {

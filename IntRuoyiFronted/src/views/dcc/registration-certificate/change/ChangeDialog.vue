@@ -49,8 +49,10 @@
     <div class="certificate-section-heading"><div><span class="certificate-section-mark"></span><h2>上传材料</h2></div></div>
    <div class="upload-material-grid" :class="{ 'is-fda': facts.certificateType === 'FDA' }">
     <UploadMaterialSlot prototype @update:model-value="error=''" v-model="files" title="变更批件文件" required hint="上传本次变更批准文件，支持多选" :error-message="primaryMaterialError" />
-    <UploadMaterialSlot prototype @update:model-value="error=''" v-if="facts.certificateType==='FDA'" v-model="descriptions" title="新版产品描述材料" hint="上传批准后的产品说明、规格型号文件" notice="请上传批准后的产品描述文件，链接不能替代文件。" />
-    <UploadMaterialSlot prototype v-model="attachments" title="变更附件" hint="可选，补充相关证明材料" />
+    <template v-if="facts.certificateType==='FDA'"><UploadMaterialSlot prototype v-model="fdaSummaryFiles" title="产品描述文件 · Summary" hint="按需上传"/><UploadMaterialSlot prototype v-model="fdaLabelingFiles" title="产品描述文件 · Labeling" hint="按需上传"/><UploadMaterialSlot prototype v-model="fdaOtherFiles" title="产品描述文件 · 其他文件" hint="按需上传"/></template>
+    <template v-else-if="facts.certificateType==='CE'"><UploadMaterialSlot prototype v-model="ceProductProofFiles" title="证书附件 · 产品证明信" hint="按需上传"/><UploadMaterialSlot prototype v-model="ceDocFiles" title="其他上传文件 · DoC" hint="按需上传"/><UploadMaterialSlot prototype v-model="ceIfuFiles" title="其他上传文件 · IFU" hint="按需上传"/><UploadMaterialSlot prototype v-model="ceOtherFiles" title="其他上传文件 · 其他文件" hint="按需上传"/></template>
+    <template v-else-if="facts.certificateType==='DOMESTIC'"><UploadMaterialSlot prototype v-model="modelSpecificationFiles" title="变更附件 · 型号规格" hint="可选，支持多个文件"/><UploadMaterialSlot prototype v-model="technicalRequirementFiles" title="变更附件 · 产品技术要求" hint="可选，支持多个文件"/><UploadMaterialSlot prototype v-model="otherChangeFiles" title="变更附件 · 其他文件" hint="可选，支持多个文件"/></template>
+    <UploadMaterialSlot v-else prototype v-model="attachments" title="变更附件" hint="可选，补充相关证明材料" />
    </div>
    <el-form-item v-if="retainedFiles.length" label="原申请文件"><div><div v-for="file in retainedFiles" :key="file.id"><el-checkbox v-model="file.retained">{{file.originalName}}（{{file.fileKind}}）</el-checkbox></div></div></el-form-item>
 
@@ -103,16 +105,16 @@ const emit=defineEmits<{'update:modelValue':[boolean];saved:[]}>()
 const visible=computed({get:()=>props.modelValue,set:(v:boolean)=>emit('update:modelValue',v)})
 const detail=ref<DccRegistrationCertificateDetailVO>(),facts=ref(emptyFacts()),loading=ref(false),saving=ref(false),error=ref('')
 const domesticFields=[{key:'PRODUCT_NAME',prop:'productName',label:'产品中文名称'},{key:'MODEL_SPECIFICATION',prop:'modelSpecification',label:'型号规格'},{key:'STRUCTURE_COMPOSITION',prop:'structureComposition',label:'结构组成'},{key:'INTENDED_USE',prop:'intendedUse',label:'适用范围'},{key:'TECHNICAL_REQUIREMENTS',prop:'technicalRequirements',label:'产品技术要求'},{key:'RESIDENCE_ADDRESS',prop:'residenceAddress',label:'住所'},{key:'PRODUCTION_ADDRESS',prop:'productionAddress',label:'生产地址'}]
-const fields=computed(()=>facts.value.certificateType==='FDA'?[domesticFields[0]]:facts.value.certificateType==='CE'?[domesticFields[0],{key:'INTENDED_USE',prop:'intendedUse',label:'预期用途'},domesticFields[2],{key:'RESIDENCE_ADDRESS',prop:'residenceAddress',label:'持证人地址'},domesticFields[6],{key:'CE_NOTIFIED_BODY',prop:'notifiedBodyCode',label:'公告机构代码'}]:[domesticFields[0],domesticFields[1],domesticFields[2],domesticFields[3],domesticFields[4],{key:'RESIDENCE_ADDRESS',prop:'residenceAddress',label:'住所'},{key:'PRODUCTION_ADDRESS',prop:'productionAddress',label:'生产地址'}])
+const fields=computed(()=>facts.value.certificateType==='FDA'?[domesticFields[0]]:facts.value.certificateType==='CE'?[domesticFields[0],{key:'INTENDED_USE',prop:'intendedUse',label:'预期用途'},domesticFields[2],{key:'RESIDENCE_ADDRESS',prop:'residenceAddress',label:'持证人地址'},domesticFields[6],{key:'CE_NOTIFIED_BODY',prop:'notifiedBodyCode',label:'公告机构代码'}]:[domesticFields[0],domesticFields[1],domesticFields[2],domesticFields[3],{key:'RESIDENCE_ADDRESS',prop:'residenceAddress',label:'住所'},{key:'PRODUCTION_ADDRESS',prop:'productionAddress',label:'生产地址'}])
 const registrantField={key:'REGISTRANT_NAME',prop:'registrantName',label:'注册人名称'}
 const changeFields=computed(()=>facts.value.certificateType==='FDA'?fields.value:[...fields.value,registrantField])
 const lockedFields=computed(()=>['certificateType','ownProduct','projectProduct','projectCode'])
-const values=reactive<Record<string,string>>({}),entrusted=ref<boolean>(),self=ref<boolean>(),enterpriseNames=ref(''),approvalDate=ref(''),other=ref(''),files=ref<UploadUserFile[]>([]),attachments=ref<UploadUserFile[]>([]),descriptions=ref<UploadUserFile[]>([])
+const values=reactive<Record<string,string>>({}),entrusted=ref<boolean>(),self=ref<boolean>(),enterpriseNames=ref(''),approvalDate=ref(''),other=ref(''),files=ref<UploadUserFile[]>([]),attachments=ref<UploadUserFile[]>([]),modelSpecificationFiles=ref<UploadUserFile[]>([]),technicalRequirementFiles=ref<UploadUserFile[]>([]),otherChangeFiles=ref<UploadUserFile[]>([]),ceProductProofFiles=ref<UploadUserFile[]>([]),ceDocFiles=ref<UploadUserFile[]>([]),ceIfuFiles=ref<UploadUserFile[]>([]),ceOtherFiles=ref<UploadUserFile[]>([]),descriptions=ref<UploadUserFile[]>([]),fdaSummaryFiles=ref<UploadUserFile[]>([]),fdaLabelingFiles=ref<UploadUserFile[]>([]),fdaOtherFiles=ref<UploadUserFile[]>([])
 const retainedFiles=ref<Array<{id:number|string;fileKind:string;originalName:string;retained:boolean}>>([])
 const currentFiles=ref<Array<{id:number|string;fileKind:string;originalName:string}>>([])
 const materialValidationAttempted=ref(false)
 const primaryMaterialError=computed(()=>materialValidationAttempted.value&&!files.value.length&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='CHANGE_APPROVAL')?'请上传变更批件文件':'')
-const fileLabels:Record<string,string>={REGISTRATION_CERTIFICATE:'注册证',CERTIFICATE_ATTACHMENT:'附件',FDA_PRODUCT_DESCRIPTION:'FDA产品描述',CE_RENEWAL_CONTRACT:'CE延续合同',CE_RENEWAL_QUOTATION:'CE延续报价',CHANGE_APPROVAL:'变更批件'}
+const fileLabels:Record<string,string>={REGISTRATION_CERTIFICATE:'注册证',CERTIFICATE_ATTACHMENT:'附件',FDA_PRODUCT_DESCRIPTION:'FDA产品描述（历史）',FDA_PRODUCT_DESCRIPTION_SUMMARY:'FDA产品描述 · Summary',FDA_PRODUCT_DESCRIPTION_LABELING:'FDA产品描述 · Labeling',FDA_PRODUCT_DESCRIPTION_OTHER:'FDA产品描述 · 其他文件',CE_PRODUCT_PROOF_LETTER:'CE证书附件 · 产品证明信',CE_DOC:'CE其他文件 · DoC',CE_IFU:'CE其他文件 · IFU',CE_OTHER_FILE:'CE其他文件 · 其他文件',CHANGE_MODEL_SPECIFICATION:'变更附件 · 型号规格',CHANGE_TECHNICAL_REQUIREMENTS:'变更附件 · 产品技术要求',CHANGE_OTHER_FILE:'变更附件 · 其他文件',CE_RENEWAL_CONTRACT:'CE延续合同',CE_RENEWAL_QUOTATION:'CE延续报价',CHANGE_APPROVAL:'变更批件'}
 const enterpriseIds=ref<Array<number|string>>([]),enterprises=ref<Array<{id:number|string;name:string}>>([])
 const searchEnterprises=async(keyword='')=>{const results=await getUploadEntrustedEnterprises({keyword});const selectedOptions=enterprises.value.filter(item=>enterpriseIds.value.some(id=>String(id)===String(item.id)));enterprises.value=[...new Map([...selectedOptions,...results].map(item=>[String(item.id),item])).values()]}
 const enterpriseOptionsFromSnapshot=(rows:Array<{enterpriseId:number|string;enterpriseName:string}>)=>{enterprises.value=rows.filter(item=>item.enterpriseId!=null).map(item=>({id:item.enterpriseId,name:item.enterpriseName}))}
@@ -121,7 +123,7 @@ let initialFacts='',initialRelation=''
 const ownershipMissing=computed(()=>detail.value != null && JSON.parse(initialFacts).ownProduct == null)
 let generation=0
 const relation=()=>JSON.stringify([entrusted.value,self.value,enterpriseIds.value,enterpriseNames.value])
-watch(()=>props.modelValue,async show=>{const current=++generation;if(!show)return;submissionKey.clear();detail.value=undefined;materialValidationAttempted.value=false;error.value='';loading.value=true;previewOpen.value=false;previewSource.value=undefined;currentFiles.value=[];files.value=[];attachments.value=[];descriptions.value=[];retainedFiles.value=[];approvalDate.value='';other.value='';try{
+watch(()=>props.modelValue,async show=>{const current=++generation;if(!show)return;submissionKey.clear();detail.value=undefined;materialValidationAttempted.value=false;error.value='';loading.value=true;previewOpen.value=false;previewSource.value=undefined;currentFiles.value=[];files.value=[];attachments.value=[];modelSpecificationFiles.value=[];technicalRequirementFiles.value=[];otherChangeFiles.value=[];ceProductProofFiles.value=[];ceDocFiles.value=[];ceIfuFiles.value=[];ceOtherFiles.value=[];descriptions.value=[];fdaSummaryFiles.value=[];fdaLabelingFiles.value=[];fdaOtherFiles.value=[];retainedFiles.value=[];approvalDate.value='';other.value='';try{
  const source=props.requestId?await getMyRegistrationCertificateUpload(props.requestId):undefined
  if(current!==generation)return
  let frozen:any
@@ -154,7 +156,9 @@ const validateChangeTextValues = (changes: Record<string, string>) => {
  }
 }
 const submit=async()=>{materialValidationAttempted.value=true;error.value='';try{
- if(!detail.value)throw new Error('当前正式信息未加载');validateChangeFacts(facts.value,JSON.parse(initialFacts),descriptions.value.length>0||retainedFiles.value.some(f=>f.retained&&f.fileKind==='FDA_PRODUCT_DESCRIPTION'));validateChangeTextValues(values)
+ if(!detail.value)throw new Error('当前正式信息未加载');validateChangeFacts(facts.value,JSON.parse(initialFacts),descriptions.value.length>0||fdaSummaryFiles.value.length>0||fdaLabelingFiles.value.length>0||fdaOtherFiles.value.length>0||retainedFiles.value.some(f=>f.retained&&f.fileKind.startsWith('FDA_PRODUCT_DESCRIPTION')));validateChangeTextValues(values)
+ if(facts.value.certificateType==='FDA'&&!fdaSummaryFiles.value.length&&!currentFiles.value.some(f=>f.fileKind==='FDA_PRODUCT_DESCRIPTION_SUMMARY'))throw new Error('FDA产品描述文件缺少Summary')
+ if(facts.value.certificateType==='FDA'&&!fdaLabelingFiles.value.length&&!currentFiles.value.some(f=>f.fileKind==='FDA_PRODUCT_DESCRIPTION_LABELING'))throw new Error('FDA产品描述文件缺少Labeling')
  for(const field of changeFields.value)if(!field.key.startsWith('CE_')&&values[field.key]!==String((detail.value as any)[field.prop]??'')&&!values[field.key]?.trim())throw new Error(`请填写${field.label}变更值`)
  if(!files.value[0]?.raw&&!retainedFiles.value.some(f=>f.retained&&f.fileKind==='CHANGE_APPROVAL'))throw new Error('请上传变更批件文件')
  if(facts.value.certificateType==='CE'&&facts.value.notifiedBodyCode!==JSON.parse(initialFacts).notifiedBodyCode&&!facts.value.notifiedBodyCode?.trim())throw new Error('请填写公告机构代码')
@@ -167,7 +171,7 @@ const submit=async()=>{materialValidationAttempted.value=true;error.value='';try
  if(initialFacts!==JSON.stringify(submittedFacts))changes.CERTIFICATE_INFORMATION=JSON.stringify(submittedFacts)
  for(const field of changeFields.value)if(!field.key.startsWith('CE_')&&values[field.key]!==String((detail.value as any)[field.prop]??'')){if(!values[field.key].trim())throw new Error(`${field.label}变更值不能为空`);changes[field.key]=values[field.key].trim()}
  if(facts.value.certificateType!=='FDA'&&relation()!==initialRelation){if(entrusted.value===undefined||self.value===undefined||(!entrusted.value&&!self.value))throw new Error('生产选项不可同时为否');const names=enterpriseRows();if(entrusted.value&&!names.length)throw new Error('请填写受托企业');changes.PRODUCTION_RELATION='生产关系';data.append('entrustedProduction',String(entrusted.value));data.append('selfProduction',String(self.value));data.append('entrustedEnterprisesJson',JSON.stringify(entrusted.value?names:[]))}
- const hasSupportingFiles=attachments.value.length||descriptions.value.length||retainedFiles.value.some(f=>f.retained&&['CERTIFICATE_ATTACHMENT','FDA_PRODUCT_DESCRIPTION'].includes(f.fileKind))
+const hasSupportingFiles=attachments.value.length||modelSpecificationFiles.value.length||technicalRequirementFiles.value.length||otherChangeFiles.value.length||ceProductProofFiles.value.length||ceDocFiles.value.length||ceIfuFiles.value.length||ceOtherFiles.value.length||descriptions.value.length||retainedFiles.value.some(f=>f.retained&&['CERTIFICATE_ATTACHMENT','FDA_PRODUCT_DESCRIPTION'].includes(f.fileKind))
  if(!Object.keys(changes).length&&!otherChanged&&!hasSupportingFiles)throw new Error('请至少修改一项内容')
  // Address and production relation have separate audit entries.
  if(changes.PRODUCTION_ADDRESS&&!changes.PRODUCTION_RELATION){data.append('entrustedProduction',String(entrusted.value));data.append('selfProduction',String(self.value));data.append('entrustedEnterprisesJson',JSON.stringify(entrusted.value?enterpriseRows():[]))}
@@ -181,7 +185,7 @@ const submit=async()=>{materialValidationAttempted.value=true;error.value='';try
  }
  if(files.value[0]?.raw)data.append('file',files.value[0].raw);for(const file of files.value.slice(1)){if(!file.raw)throw new Error('文件内容丢失，请重新选择');data.append('additionalPrimaryFiles',file.raw)}
  if(props.requestId){data.append('sourceRequestId',String(props.requestId));retainedFiles.value.filter(f=>f.retained).forEach(f=>data.append('retainedFileIds',String(f.id)))}
- for(const [key,list]of [['attachments',attachments.value],['productDescriptionFiles',descriptions.value]] as const)for(const file of list){if(!file.raw)throw new Error('文件内容丢失，请重新选择');data.append(key,file.raw)}
+ for(const [key,list]of [['attachments',attachments.value],['modelSpecificationFiles',modelSpecificationFiles.value],['technicalRequirementFiles',technicalRequirementFiles.value],['otherChangeFiles',otherChangeFiles.value],['fdaSummaryFiles',fdaSummaryFiles.value],['fdaLabelingFiles',fdaLabelingFiles.value],['fdaOtherFiles',fdaOtherFiles.value],['ceProductProofFiles',ceProductProofFiles.value],['ceDocFiles',ceDocFiles.value],['ceIfuFiles',ceIfuFiles.value],['ceOtherFiles',ceOtherFiles.value]] as const)for(const file of list){if(!file.raw)throw new Error('文件内容丢失，请重新选择');data.append(key,file.raw)}
  saving.value=true;await submitRegistrationCertificateChange(detail.value.certificateId,data,submissionKey.get());submissionKey.clear();useMessage().success('变更已提交审核');visible.value=false;emit('saved')
 }catch(e){error.value=e instanceof Error?e.message:String(e)}finally{saving.value=false}}
 </script>

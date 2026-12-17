@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const ts = require('typescript')
-const { ref, reactive, computed } = require('vue')
+const { ref, reactive } = require('vue')
 const { parse } = require('vue/compiler-sfc')
 
 const source = fs.readFileSync('src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue', 'utf8')
@@ -23,67 +23,59 @@ const task = (id, qaProcessId, businessDate, inspectionRuleKey) => ({
   businessDate,
   inspectionRuleKey,
   roundNo: 1,
-  taskStatus: 'PENDING'
+  taskStatus: 'PENDING',
+  inspectionItems: [{ itemCode: 'A' }]
 })
-const process = (qaProcessId, tasks = []) => ({ qaProcessId, regulationVersionId: 20, pqcTaskOptions: tasks })
+const process = (qaProcessId, tasks = []) => ({
+  qaProcessId, regulationVersionId: 20, pqcTaskOptions: tasks,
+  inspectionTypeRules: [{ key: 'FIRST', required: true }, { key: 'PATROL', required: true }],
+  inspectionItems: [{ itemCode: 'A', applicableInspectionTypes: ['FIRST', 'PATROL'] }]
+})
 
 function createHarness(refreshedProcesses) {
-  const date = '2026-12-14'
-  const selectedPqcDailyProcessIds = ref(new Set([31, 32]))
   const calls = []
   const errors = []
   const deviceState = reactive({ selectedActiveOrder: { activeOrderId: 7 }, processOptions: [] })
   const deps = {
     deviceState,
-    selectedPqcDailyProcessIds,
-    selectedPqcBusinessDate: ref(date),
-    selectedPqcPatrolRound: ref(undefined),
     isPqcProcessNavigationBlocked: ref(false),
     pqcPatrolRoundCreating: ref(false),
     currentLoginUserId: ref(8),
-    allSwitchablePqcProcessOptions: computed(() => deviceState.processOptions),
-    selectedPqcDailyProcesses: computed(() => deps.allSwitchablePqcProcessOptions.value
-      .filter(value => selectedPqcDailyProcessIds.value.has(value.qaProcessId))
-      .map(value => ({ ...value, pqcTaskOptions: value.pqcTaskOptions.filter(option =>
-        option.businessDate === date || option.inspectionRuleKey === 'FINAL') }))),
     persistCurrentPqcTaskDraft: () => calls.push('persist'),
     ProFeedbackApi: {
       createFrontlinePqcDailySelection: async request => { calls.push(request); return 4 },
       getPqcProcesses: async () => refreshedProcesses
     },
     invalidateFrontlinePqcProcessCacheForActiveOrder: () => calls.push('invalidate'),
-    selectPqcInspectionRule: async ruleKey => calls.push(['select', ruleKey]),
+    showPqcTaskDate: async day => calls.push(['show', day]),
     showFrontlineError: error => errors.push(String(error)),
     resolveErrorMessage: error => error.message
   }
-  return { ...deps, deps, calls, errors, create: load([
-    'createPqcDailyInspectionTasks', 'setPqcDailyProcessSelectionFromTasks'
-  ], deps).createPqcDailyInspectionTasks }
+  return { deps, calls, errors, create: load(['createPqcDailyInspectionTasks'], deps).createPqcDailyInspectionTasks }
 }
 
-test('daily task creation sends the selected date and processes, then opens first inspection', async () => {
+test('daily task creation sends the confirmed date and processes, then shows that date', async () => {
   const date = '2026-12-14'
   const h = createHarness([
     process(31, [task(311, 31, date, 'FIRST'), task(312, 31, date, 'PATROL')]),
     process(32, [task(321, 32, date, 'FIRST'), task(322, 32, date, 'PATROL')])
   ])
-  await h.create()
+  await h.create(date, [process(31), process(32)])
   assert.deepEqual(h.errors, [])
   assert.deepEqual(h.calls, [
     'persist',
     { activeOrderId: 7, businessDate: date, qaProcessIds: [31, 32] },
     'invalidate',
-    ['select', 'FIRST']
+    ['show', date]
   ])
   assert.equal(h.deps.pqcPatrolRoundCreating.value, false)
-  assert.deepEqual(h.errors, [])
 })
 
 test('a successful write with incomplete refreshed tasks reports the saved selection', async () => {
   const date = '2026-12-14'
   const h = createHarness([process(31, [task(311, 31, date, 'FIRST')])])
-  await h.create()
-  assert.deepEqual(h.calls.slice(0, 3), [
+  await h.create(date, [process(31), process(32)])
+  assert.deepEqual(h.calls, [
     'persist',
     { activeOrderId: 7, businessDate: date, qaProcessIds: [31, 32] },
     'invalidate'
@@ -107,3 +99,27 @@ test('opening a date derives only that day’s selected process set', () => {
   setPqcDailyProcessSelectionFromTasks('2026-12-13')
   assert.deepEqual([...selectedPqcDailyProcessIds.value], [31, 32])
 })
+
+for (const found of [true, false]) {
+  test(`manual final inspection ${found ? 'opens the order-wide task' : 'reports missing readback instead of switching tasks'}`, async () => {
+    const tasks = [task(1, 31, '2026-12-14', 'FIRST')]
+    if (found) tasks.push(task(2, 31, '2026-12-17', 'FINAL'))
+    const h = createHarness([process(31, tasks)])
+    const selectedPqcPatrolRound = ref(3)
+    h.deps.ProFeedbackApi.createFrontlinePqcFinalInspection = async id => h.calls.push(['create', id])
+    const { createPqcFinalInspection } = load(['getPqcTaskOptions', 'refreshPqcRoundProcesses', 'createPqcFinalInspection'], {
+      ...h.deps, selectedPqcPatrolRound, selectedPqcBusinessDate: ref('2026-12-14'),
+      hasPqcTaskOptionSnapshot: option => option.taskStatus === 'PENDING',
+      isFrontlinePqcProcess: process => Boolean(process?.qaProcessId),
+      selectPqcInspectionRule: async rule => h.calls.push(['select', rule])
+    })
+    await createPqcFinalInspection()
+    const expected = ['persist', ['create', 7], 'invalidate']
+    if (found) expected.push(['select', 'FINAL'])
+    assert.deepEqual(h.calls, expected)
+    if (found) assert.deepEqual(h.errors, [])
+    else assert.match(h.errors[0], /末检已创建.*未读取到可填写的末检任务/)
+    assert.equal(selectedPqcPatrolRound.value, 3)
+    assert.equal(h.deps.pqcPatrolRoundCreating.value, false)
+  })
+}

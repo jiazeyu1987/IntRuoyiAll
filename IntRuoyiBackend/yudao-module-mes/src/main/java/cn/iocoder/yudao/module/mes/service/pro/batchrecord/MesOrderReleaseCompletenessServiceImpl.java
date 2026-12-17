@@ -420,9 +420,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
             }
             for (var process : processes) {
                 for (var stage : stages) {
-                    boolean dailyInspectionStage = "FIRST".equals(stage.inspectionType())
-                            || "PATROL".equals(stage.inspectionType());
-                    if (!stage.required() && !dailyInspectionStage) continue;
+                    if (!stage.required()) continue;
                     Set<String> stageItems = items.stream().filter(item ->
                                     Objects.equals(process.getId(), item.getQaProcessId())
                                             && Objects.equals(stage.inspectionType(),
@@ -439,6 +437,8 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
         Map<LocalDate, Set<String>> firstProcessesByDate = new LinkedHashMap<>();
         Map<LocalDate, Map<Integer, Set<String>>> patrolProcessesByDateAndRound = new LinkedHashMap<>();
         Map<String, List<MesPqcInspectionTaskDO>> finalTasksByStage = new LinkedHashMap<>();
+        record StageOccurrence(String stage, LocalDate businessDate, int roundNo) {}
+        Map<StageOccurrence, Set<String>> itemsByStageOccurrence = new LinkedHashMap<>();
         for (MesPqcInspectionTaskDO task : tasks) {
             String identity = pqcStageIdentity(task.getRegulationVersionId(), task.getQaProcessId(), task.getInspectionRuleKey());
             var expectedStage = expectedStages.get(identity);
@@ -453,10 +453,15 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                 missing.add(fullPqcTaskIdentity(task) + " 与冻结QA阶段身份不一致");
                 continue;
             }
-            Set<String> expectedItems = expectedItemsByStage.get(identity);
-            if (!requirePqcTaskItemPlan(activeOrder, task)
-                    .keySet().equals(expectedItems)) {
-                missing.add(fullPqcTaskIdentity(task) + " 冻结检验项目集合不完整");
+            Map<String, Integer> taskItemPlan = requirePqcTaskItemPlan(activeOrder, task);
+            boolean finalInspection = "FINAL".equals(expectedStage.inspectionType());
+            var occurrence = new StageOccurrence(identity, finalInspection ? null : task.getBusinessDate(), task.getRoundNo());
+            Set<String> coveredItems = itemsByStageOccurrence.computeIfAbsent(occurrence, ignored ->
+                    new LinkedHashSet<>());
+            for (String itemCode : taskItemPlan.keySet()) {
+                if (!coveredItems.add(itemCode)) {
+                    missing.add(fullPqcTaskIdentity(task) + " 同一检验阶段重复创建项目任务：" + itemCode);
+                }
             }
             switch (expectedStage.inspectionType()) {
                 case "FIRST" -> {
@@ -482,56 +487,48 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
             }
         }
 
-        if (firstProcessesByDate.isEmpty()) {
+        for (var entry : itemsByStageOccurrence.entrySet()) {
+            var occurrence = entry.getKey();
+            Set<String> expectedItems = expectedItemsByStage.get(occurrence.stage());
+            if (!entry.getValue().equals(expectedItems)) {
+                missing.add(occurrence + " 检验项目覆盖不完整，expected=" + expectedItems + ", actual=" + entry.getValue());
+            }
+        }
+        // Some frozen QA processes only have patrol items. A daily selection is the union of both stages.
+        Set<LocalDate> dates = new LinkedHashSet<>(firstProcessesByDate.keySet());
+        dates.addAll(patrolProcessesByDateAndRound.keySet());
+        if (dates.isEmpty() && expectedStages.values().stream().anyMatch(stage -> !"FINAL".equals(stage.inspectionType()))) {
             missing.add("尚未按日期选择实际生产工序并创建首检和巡检任务");
         }
-        for (var entry : firstProcessesByDate.entrySet()) {
-            LocalDate businessDate = entry.getKey();
-            Set<String> selectedProcesses = entry.getValue();
-            Map<Integer, Set<String>> patrolRounds = patrolProcessesByDateAndRound.getOrDefault(businessDate, Map.of());
-            if (patrolRounds.isEmpty()) {
-                missing.add("businessDate=" + businessDate + " 已选工序缺少巡检任务");
-                continue;
-            }
-            int maxRound = patrolRounds.keySet().stream().mapToInt(Integer::intValue).max().orElse(0);
-            for (int round = 1; round <= maxRound; round++) {
-                Set<String> roundProcesses = patrolRounds.getOrDefault(round, Set.of());
-                for (String processIdentity : selectedProcesses) {
-                    String[] identityParts = processIdentity.split("\\|", 2);
-                    String firstStage = pqcStageIdentity(Long.valueOf(identityParts[0]), Long.valueOf(identityParts[1]), "FIRST");
-                    String patrolStage = pqcStageIdentity(Long.valueOf(identityParts[0]), Long.valueOf(identityParts[1]), "PATROL");
-                    if (!expectedStages.containsKey(firstStage) || !expectedStages.containsKey(patrolStage)) {
-                        missing.add("businessDate=" + businessDate + ", " + processIdentity + " 未配置完整的首检和巡检规则");
-                    }
-                    if (!roundProcesses.contains(processIdentity)) {
-                        missing.add("businessDate=" + businessDate + ", roundNo=" + round + ", "
-                                + processIdentity + " 缺少该轮巡检任务");
-                    }
+        for (LocalDate date : dates) {
+            Set<String> first = firstProcessesByDate.getOrDefault(date, Set.of());
+            var patrolRounds = patrolProcessesByDateAndRound.getOrDefault(date, Map.of());
+            Set<String> selected = new LinkedHashSet<>(first);
+            patrolRounds.values().forEach(selected::addAll);
+            int maxRound = patrolRounds.keySet().stream().mapToInt(Integer::intValue).max().orElse(1);
+            for (String process : selected) {
+                if (expectedStages.containsKey(process + "|FIRST") && !first.contains(process)) {
+                    missing.add("businessDate=" + date + ", " + process + " 缺少当天首检任务");
                 }
-            }
-            for (Integer round : patrolRounds.keySet()) {
-                if (round > maxRound || round < 1) continue;
-                for (String processIdentity : patrolRounds.get(round)) {
-                    if (!selectedProcesses.contains(processIdentity)) {
-                        missing.add("businessDate=" + businessDate + ", roundNo=" + round + ", "
-                                + processIdentity + " 没有对应的首检工序选择");
+                if (!expectedStages.containsKey(process + "|PATROL")) continue;
+                for (int round = 1; round <= maxRound; round++) {
+                    if (!patrolRounds.getOrDefault(round, Set.of()).contains(process)) {
+                        missing.add("businessDate=" + date + ", roundNo=" + round + ", " + process + " 缺少该轮巡检任务");
                     }
                 }
             }
         }
-        patrolProcessesByDateAndRound.forEach((businessDate, rounds) -> {
-            if (!firstProcessesByDate.containsKey(businessDate)) {
-                missing.add("businessDate=" + businessDate + " 巡检任务缺少当天首检工序选择");
-            }
-        });
 
         for (var entry : expectedStages.entrySet()) {
             if (!Objects.equals("FINAL", entry.getValue().inspectionType())) continue;
             List<MesPqcInspectionTaskDO> finalTasks = finalTasksByStage.getOrDefault(entry.getKey(), List.of());
-            if (finalTasks.size() != 1) {
-                missing.add(entry.getKey() + " 缺少唯一的整单末检任务");
-            } else if (!Objects.equals(PQC_DEFAULT_ROUND_NO, finalTasks.get(0).getRoundNo())) {
-                missing.add(fullPqcTaskIdentity(finalTasks.get(0)) + " 末检轮次必须为1");
+            if (finalTasks.isEmpty()) {
+                missing.add(entry.getKey() + " 缺少整单末检任务");
+            }
+            for (MesPqcInspectionTaskDO finalTask : finalTasks) {
+                if (!Objects.equals(PQC_DEFAULT_ROUND_NO, finalTask.getRoundNo())) {
+                    missing.add(fullPqcTaskIdentity(finalTask) + " 末检轮次必须为1");
+                }
             }
         }
         return missing;
@@ -649,13 +646,16 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
                 || task.getInspectionGroupNo() == null || task.getInspectionGroupNo() < 1
                 || task.getRouteProcessId() != null || task.getProcessId() != null
                 || task.getRegulationVersionId() == null || task.getQaProcessId() == null
-                || StrUtil.isNotBlank(task.getQaItemCode()) || StrUtil.isBlank(task.getInspectionRuleKey())
+                || StrUtil.isBlank(task.getInspectionRuleKey())
                 || StrUtil.isBlank(task.getInspectionType()) || task.getBusinessDate() == null
                 || StrUtil.isBlank(task.getShiftCode()) || task.getRoundNo() == null) {
             return "taskId=" + (task == null ? null : task.getId()) + " PQC 任务真实身份字段不完整";
         }
         try {
-            requirePqcTaskItemPlan(activeOrder, task);
+            var plan = requirePqcTaskItemPlan(activeOrder, task);
+            if (StrUtil.isNotBlank(task.getQaItemCode()) && !plan.keySet().equals(Set.of(task.getQaItemCode()))) {
+                return "taskId=" + task.getId() + " 检验项目编码与冻结抽样计划不一致";
+            }
         } catch (IllegalArgumentException | IllegalStateException ex) {
             return "taskId=" + task.getId() + " " + ex.getMessage();
         }
@@ -731,6 +731,7 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
         return "activeOrderId=" + task.getActiveOrderId()
                 + ", regulationVersionId=" + task.getRegulationVersionId()
                 + ", qaProcessId=" + task.getQaProcessId()
+                + ", qaItemCode=" + task.getQaItemCode()
                 + ", inspectionRuleKey=" + task.getInspectionRuleKey()
                 + ", businessScope=" + dailyScope
                 + ", shiftCode=" + task.getShiftCode()

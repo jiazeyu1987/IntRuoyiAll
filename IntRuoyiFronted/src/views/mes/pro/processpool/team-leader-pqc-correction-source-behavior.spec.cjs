@@ -13,6 +13,9 @@ const code = ts.transpileModule(handler.getText(ast) + '\nreturn openCorrection'
 function harness(detail, failure) {
   const opened = [], errors = [], reads = []
   const dependencies = {
+    requireWritableHandoff: () => true,
+    correctionSubmitting: { value: false }, correctionVisible: { value: false },
+    correctionGuard: { invalidate() {}, capture: () => () => true },
     requirePositiveNumber: value => value,
     isPqcSubmissionRow: () => true,
     canCorrectSubmission: row => !row.released,
@@ -29,6 +32,14 @@ function harness(detail, failure) {
   return { opened, errors, reads,
     open: new Function(...Object.keys(dependencies), code)(...Object.values(dependencies)) }
 }
+test('an independently signed PQC row opens only its own event for correction', async () => {
+  const detail = { id: 102, originalPayloadJson: '{"items":["B"]}' }
+  const h = harness(detail)
+  await h.open({ id: 102, groupedEventIds: [102] })
+  assert.deepEqual(h.reads, [[102, 'PQC']])
+  assert.deepEqual(h.opened, [[detail, 102]])
+  assert.deepEqual(h.errors, [])
+})
 test('group correction uses the exact formal event payload, not merged member items', async () => {
   const detail = { id: 101, originalPayloadJson: '{"items":["A"]}' }
   const h = harness(detail)

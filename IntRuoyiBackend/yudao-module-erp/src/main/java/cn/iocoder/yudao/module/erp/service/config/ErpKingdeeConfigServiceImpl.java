@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.erp.service.config;
 
+import cn.iocoder.yudao.module.erp.service.ErpOperationRejectedException;
 import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.erp.controller.admin.config.vo.ErpKingdeeActiveConnectionRespVO;
@@ -160,9 +161,31 @@ public class ErpKingdeeConfigServiceImpl implements ErpKingdeeConfigService {
         return properties;
     }
 
+    @Resource
+    private cn.iocoder.yudao.module.infra.dal.mysql.config.ConfigMapper platformConfigMapper;
+
+    @Override
+    public void validateNewTenantSource(String sourceUrl, String sourceAccount) {
+        var type = readActiveConnectionType(platformConfigMapper.selectByKey(ACTIVE_CONNECTION_CONFIG_KEY));
+        var properties = readTestProperties(platformConfigMapper.selectByKey(CONFIG_KEY));
+        if (type == ErpKingdeeConnectionTypeEnum.PRODUCTION) {
+            var connection = readProductionConnection(platformConfigMapper.selectByKey(PRODUCTION_CONNECTION_CONFIG_KEY));
+            validateProductionConnection(connection);
+            applyConnection(properties, connection);
+        }
+        properties.validateBaseConfig();
+        if (!java.util.Objects.equals(sourceUrl, properties.getBaseUrl())
+                || !java.util.Objects.equals(sourceAccount, properties.getAcctId())) {
+            throw new ErpOperationRejectedException("新租户初始 ERP 地址或账套与来源不一致，请先单独新建租户并配置相同来源，再选择已有租户");
+        }
+    }
+
     private ErpKingdeeProperties getTestProperties() {
+        return readTestProperties(tenantConfigService.getConfigByKey(CONFIG_KEY));
+    }
+
+    private ErpKingdeeProperties readTestProperties(ConfigDO config) {
         ErpKingdeeProperties properties = cloneDefaultProperties();
-        ConfigDO config = tenantConfigService.getConfigByKey(CONFIG_KEY);
         if (config == null || StrUtil.isBlank(config.getValue())) {
             throw exception(KINGDEE_CONNECTION_CONFIG_MISSING, ErpKingdeeConnectionTypeEnum.TEST.getName());
         }
@@ -182,7 +205,10 @@ public class ErpKingdeeConfigServiceImpl implements ErpKingdeeConfigService {
     }
 
     private ErpKingdeeConnectionTypeEnum resolveActiveConnectionType() {
-        ConfigDO config = tenantConfigService.getConfigByKey(ACTIVE_CONNECTION_CONFIG_KEY);
+        return readActiveConnectionType(tenantConfigService.getConfigByKey(ACTIVE_CONNECTION_CONFIG_KEY));
+    }
+
+    private ErpKingdeeConnectionTypeEnum readActiveConnectionType(ConfigDO config) {
         if (config == null || StrUtil.isBlank(config.getValue())) {
             throw exception(KINGDEE_ACTIVE_CONNECTION_CONFIG_MISSING);
         }
@@ -196,7 +222,10 @@ public class ErpKingdeeConfigServiceImpl implements ErpKingdeeConfigService {
     }
 
     private ErpKingdeeConnectionConfig loadProductionConnection() {
-        ConfigDO config = tenantConfigService.getConfigByKey(PRODUCTION_CONNECTION_CONFIG_KEY);
+        return readProductionConnection(tenantConfigService.getConfigByKey(PRODUCTION_CONNECTION_CONFIG_KEY));
+    }
+
+    private ErpKingdeeConnectionConfig readProductionConnection(ConfigDO config) {
         if (config == null || StrUtil.isBlank(config.getValue())) {
             throw exception(KINGDEE_CONNECTION_CONFIG_MISSING,
                     ErpKingdeeConnectionTypeEnum.PRODUCTION.getName());

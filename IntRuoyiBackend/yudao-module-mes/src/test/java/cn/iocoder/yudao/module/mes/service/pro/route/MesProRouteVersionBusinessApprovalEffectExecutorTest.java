@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.route;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalContext;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalEffectResult;
 import cn.iocoder.yudao.module.bpm.businessapproval.model.BusinessApprovalRequest;
@@ -18,6 +19,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -49,6 +52,24 @@ class MesProRouteVersionBusinessApprovalEffectExecutorTest {
         ReflectionTestUtils.setField(executor, "lifecycleService", lifecycleService);
         ReflectionTestUtils.setField(executor, "routeVersionMapper", routeVersionMapper);
         ReflectionTestUtils.setField(executor, "platformAdapter", platformAdapter);
+    }
+
+    @Test
+    void approvalPrecheckAllowsDefaultFactorsButRejectsExplicitZero() {
+        var draft = draftVersion();
+        when(routeVersionMapper.selectById(1001L)).thenReturn(draft);
+        String snapshot = """
+                {"configSnapshots":{"flowGraph":{"nodes":[{"routeProcessId":10,"processName":"清洗工序"}]},
+                "batchUseConfigs":[{"routeProcessId":10,"outputMaterialIds":[8,9],"outputMaterialQuantityFactors":%s}]}}
+                """;
+        draft.setRouteSnapshotJson(snapshot.formatted("{}"));
+        executor.precheck(context());
+        draft.setRouteSnapshotJson(snapshot.formatted("{\"8\":0}"));
+        var failure = assertThrows(ServiceException.class, () -> executor.precheck(context()));
+        assertTrue(failure.getMessage().contains("清洗工序：输出物料系数必须大于 0"));
+        draft.setRouteSnapshotJson(snapshot.formatted("{\"8\":1,\"9\":2}"));
+        executor.precheck(context());
+        verify(routeVersionMapper, never()).updateById(any(MesProRouteVersionDO.class));
     }
 
     @Test

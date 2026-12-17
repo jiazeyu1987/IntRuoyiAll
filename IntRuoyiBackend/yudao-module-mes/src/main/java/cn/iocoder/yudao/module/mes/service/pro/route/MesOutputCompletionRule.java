@@ -1,0 +1,100 @@
+package cn.iocoder.yudao.module.mes.service.pro.route;
+
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
+import com.alibaba.fastjson.JSONArray;
+import com.alibaba.fastjson.JSONObject;
+
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException;
+
+/** 路线保留所有候选规格，订单只冻结本单应生产的输出，后续不再随 ERP 同步结果漂移。 */
+public final class MesOutputCompletionRule {
+    public static final String ALL = "ALL";
+    public static final String ANY = "ANY";
+    public static final String MODE = "outputCompletionMode";
+
+    private MesOutputCompletionRule() {}
+
+    public static String mode(String value, int count) {
+        // 未设置判定方式的原有工序，业务定义为全部完成。
+        if (value == null || ALL.equals(value)) return ALL;
+        if (!ANY.equals(value)) throw invalidParamException("未知的产出完成判定方式：{}", value);
+        if (count < 2) throw invalidParamException("任一完成至少需要配置两种候选输出物料");
+        return ANY;
+    }
+
+    public static String mode(JSONObject config) {
+        JSONArray ids = config.getJSONArray("outputMaterialIds");
+        return mode(config.getString(MODE), ids == null ? 0 : ids.size());
+    }
+
+    public static void freezeSelection(JSONObject snapshot, Long versionId, Long orderId, String processName,
+                                       List<MesMdItemDO> candidates, List<MesKingdeeProductionMaterialListDO> rows) {
+        List<Long> ids = snapshot.getJSONArray("outputMaterialIds").toJavaList(Long.class);
+        mode(ANY, ids.size());
+        Map<String, Long> byCode = new LinkedHashMap<>();
+        for (MesMdItemDO item : candidates) {
+            if (item.getCode() == null || item.getCode().isBlank() || !ids.contains(item.getId())
+                    || byCode.putIfAbsent(item.getCode().trim(), item.getId()) != null) {
+                throw invalidParamException("{}：候选输出物料编码缺失或重复", processName);
+            }
+        }
+        if (!new LinkedHashSet<>(byCode.values()).equals(new LinkedHashSet<>(ids)) || byCode.size() != ids.size()) {
+            throw invalidParamException("{}：候选输出物料主档不完整", processName);
+        }
+        Set<String> matched = new LinkedHashSet<>();
+        Set<String> bills = new LinkedHashSet<>();
+        for (var row : rows) {
+            String code = row.getChildMaterialCode() == null ? null : row.getChildMaterialCode().trim();
+            if (row.getChildMaterialId() != null && (ids.contains(row.getChildMaterialId()) || byCode.containsKey(code))
+                    && !row.getChildMaterialId().equals(byCode.get(code))) {
+                throw invalidParamException("{}：生产用料清单中的物料编码与主档不一致：{}", processName, code);
+            }
+            if (!byCode.containsKey(code)) continue;
+            if (!orderId.equals(row.getWorkOrderId()) || row.getRequiredQuantity() == null
+                    || row.getRequiredQuantity().signum() < 0 || row.getSourceBillNo() == null || row.getSourceBillNo().isBlank()) {
+                throw invalidParamException("{}：生产用料清单中的物料 {} 缺少有效订单、单号或应发数量", processName, code);
+            }
+            if (row.getRequiredQuantity().signum() > 0) {
+                matched.add(code);
+                bills.add(row.getSourceBillNo());
+            }
+        }
+        if (matched.size() != 1) {
+            throw invalidParamException("{}：任一完成要求生产用料清单中恰有一种候选物料应发数量大于零。候选：{}，实际匹配：{}",
+                    processName, byCode.keySet(), matched);
+        }
+        String code = matched.iterator().next();
+        Long selected = byCode.get(code);
+        var factors = snapshot.getJSONObject("outputMaterialQuantityFactors");
+        var factor = factors.getBigDecimal(selected.toString());
+        if (factor == null || factor.signum() <= 0) throw invalidParamException("{}：缺少有效输出系数", processName);
+        snapshot.put(MODE, ANY);
+        snapshot.put("outputRuleSourceVersionId", versionId);
+        snapshot.put("outputCandidateMaterialIds", ids);
+        snapshot.put("outputRuleMaterialCode", code);
+        snapshot.put("outputRuleMaterialBills", List.copyOf(bills));
+        snapshot.put("outputMaterialIds", List.of(selected));
+        snapshot.put("outputMaterialQuantityFactors", Map.of(selected.toString(), factor));
+    }
+
+    /** 校验订单快照。返回路线候选集合，不能把未解析的任一完成当作全部完成。 */
+    public static Set<Long> candidates(JSONObject snapshot, List<Long> effective) {
+        JSONArray source = snapshot.getJSONArray("outputCandidateMaterialIds");
+        if (ALL.equals(mode(snapshot.getString(MODE), source == null ? 0 : source.size()))) {
+            if (source != null) throw invalidParamException("全部完成工序不能含有选用物料快照");
+            return Set.copyOf(effective);
+        }
+        Set<Long> ids = new LinkedHashSet<>(source.toJavaList(Long.class));
+        if (ids.size() != source.size() || effective.size() != 1 || !ids.contains(effective.get(0))) {
+            throw invalidParamException("任一完成的订单工序未冻结唯一适用物料");
+        }
+        return ids;
+    }
+}

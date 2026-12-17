@@ -37,7 +37,7 @@ function harness(){
   const process={activeOrderId:10,qaProcessId:30,regulationVersionId:20,pqcTaskOptions:tasks}
   const dependencies={ref,reactive,computed,deviceState:reactive({selectedProcess:process,selectedEmployee:{userId:1},template:{}}),
     selectedPqcDailyProcesses:ref([process]),selectedPqcDailyProcessIds:ref(new Set([30])),selectedPqcBusinessDate:ref(today),selectedPqcPatrolRound:ref(1),selectedPqcInspectionRuleKey:ref('PATROL'),activePqcTaskOptionId:ref(101),
-    selectedPqcInspectionKey:ref('A'),activePqcTabKey:ref('A'),isPqcProcessNavigationBlocked:ref(false),
+    pqcExpandedNumericItemKey:ref(),selectedPqcInspectionKey:ref('A'),activePqcTabKey:ref('A'),isPqcProcessNavigationBlocked:ref(false),
     pqcDraft:reactive({inspectionQuantity:9,scrapQuantity:1}),pqcTaskDrafts:reactive({}),
     pqcSignatureDialogVisible:ref(false),pqcSignaturePassword:ref(''),pqcSubmitResultUncertain:ref(false),
     context:{actualEmployeeId:1},employeeTemplateCode:ref('PQC'),payloadPreview:ref({}),
@@ -52,7 +52,7 @@ function harness(){
     handleSelectProcess:()=>{throw new Error('same process must retain round drafts')},
     switchPqcCurrentLoginEmployeeForActiveTask:async()=>{dependencies.deviceState.selectedEmployee={userId:1}}
   }
-  const functions=extract(['getPqcTaskOptions','getBrowsablePqcTaskOptions','getPqcTaskOptionsForInspectionItem','getPqcTaskOptionsByRule',
+  const functions=extract(['getPqcProcessForTaskOption','getPqcTaskOptions','getBrowsablePqcTaskOptions','getPqcTaskOptionsForInspectionItem','getPqcTaskOptionsByRule',
     'getPqcTaskOptionForRule','getSelectedPqcTaskOption','getPqcTaskDraftKey','createPqcTaskDraftState',
     'getPqcTaskDraft','persistCurrentPqcTaskDraft','hydrateReturnedPqcTask','applyPqcTaskOptionToDraft','applyPqcTaskOptionToSelectedProcess',
     'selectPqcInspectionRule','selectPqcPatrolRound','getPqcItemSelectionKey'],dependencies)
@@ -123,6 +123,7 @@ const operationHarness=()=>{
     pqcRoundOperationSource:ref({task:h.tasks[0]}),pqcRoundOperationTargets:ref([{task:h.tasks[2]}]),
     activePqcTaskOption:computed(()=>h.tasks.find(t=>t.pqcTaskId===h.activePqcTaskOptionId.value)),
     pqcTouchedTaskIds:new Set([101]),pqcPieceValues:pieces,pqcItemSelections:selections,
+    pqcNumericDraftValues:{},pqcNumericEntryConfirmed:{},pqcChoiceEditingStateKeys:{},
     getPqcPieceStateKeyForTask:(code,task)=>`${task.pqcTaskId}:${code}`,
     clearPqcLocalTaskData:ids=>{for(const id of ids){
       const task=h.tasks.find(t=>t.pqcTaskId===id);delete h.pqcTaskDrafts[h.getPqcTaskDraftKey(task)];

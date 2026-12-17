@@ -3,8 +3,8 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const workspaceRoot = path.resolve(__dirname, '../../..')
-const frontendRoot = path.join(workspaceRoot, 'yudao-ui-admin-vue3')
-const backendRoot = path.join(workspaceRoot, 'ruoyi-vue-pro')
+const frontendRoot = path.join(workspaceRoot, 'IntRuoyiFronted')
+const backendRoot = path.join(workspaceRoot, 'IntRuoyiBackend')
 
 const readText = (filePath) => fs.readFileSync(filePath, 'utf8')
 
@@ -16,8 +16,9 @@ const scheduleOrderSql = readText(path.join(backendRoot, 'sql/mysql/20260610_mes
 
 assert(!workOrderPage.includes('????'), '生产订单页面源码不能包含问号乱码。')
 assert(
-  workOrderPage.includes('金蝶工单同步完成，新增'),
-  '生产订单金蝶同步成功提示必须是可读中文。'
+  workOrderPage.includes('title="MES 生产订单"') &&
+    workOrderPage.includes('<SyncByCodeButton sync-type="PRODUCTION_ORDER" code-label="工单编号"'),
+  '生产订单标题及按工单编号同步入口必须是可读中文。'
 )
 
 assert(

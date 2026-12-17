@@ -8,6 +8,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import static org.springframework.format.annotation.DateTimeFormat.ISO.DATE;
 
@@ -35,4 +36,11 @@ public class DccRegistrationCertificateRenewalUploadReqVO {
     private String classification;
     @NotNull
     private MultipartFile file;
+    private List<MultipartFile> attachments;
+    private List<MultipartFile> ceProductProofFiles;
+    private List<MultipartFile> ceDocFiles;
+    private List<MultipartFile> ceIfuFiles;
+    private List<MultipartFile> ceOtherFiles;
+    private Boolean voidOriginalCertificate;
+    private List<@Positive Long> voidChangeIds;
 }

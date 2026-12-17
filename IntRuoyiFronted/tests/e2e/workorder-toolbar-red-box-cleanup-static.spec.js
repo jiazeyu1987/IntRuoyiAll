@@ -22,7 +22,7 @@ assert(
   '生产订单页必须通过标准列表模板隐藏显示字段组件的重置列按钮。'
 )
 
-for (const keptControl of ['handleExport', 'handleSyncKingdeeWorkOrders', ':columns="workOrderColumns"', '@column-change="saveWorkOrderColumnConfig"']) {
+for (const keptControl of ['handleExport', 'SyncByCodeButton', 'RecentFullSyncButton', ':columns="workOrderColumns"', '@column-change="saveWorkOrderColumnConfig"']) {
   assert(formSource.includes(keptControl), `生产订单工具栏必须保留 ${keptControl}。`)
 }
 
@@ -44,7 +44,7 @@ assert.equal(
 )
 
 assert(
-  source.includes("const workOrderTableMaxHeight = 'calc(100vh - 240px)'"),
+  /<el-table\s[\s\S]*?:data="resolveRows\(list\)"[\s\S]*?height="100%"/.test(source),
   '生产订单表格必须扩大高度，占满分页下方原黄色空白区域。'
 )
 

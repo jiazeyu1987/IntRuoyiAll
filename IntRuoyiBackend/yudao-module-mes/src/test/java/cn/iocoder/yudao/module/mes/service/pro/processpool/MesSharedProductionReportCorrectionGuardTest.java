@@ -44,9 +44,23 @@ class MesSharedProductionReportCorrectionGuardTest {
     static MesProcessPoolActiveOrderDO order(long id,long work){var o=MesProcessPoolActiveOrderDO.builder().id(id).workOrderId(work).routeId(98L).routeVersionId(100L).activeStatus("ACTIVE").businessStatus("ACTIVE").build();o.setTenantId(1L);return o;}
     static MesProcessPoolActiveOrderProcessSnapshotDO snapshot(MesProcessPoolActiveOrderDO order,Long routeProcess,Long process){
         var row=MesProcessPoolActiveOrderProcessSnapshotDO.builder().activeOrderId(order.getId()).workOrderId(order.getWorkOrderId())
-            .routeId(order.getRouteId()).routeVersionId(order.getRouteVersionId()).routeProcessId(routeProcess).processId(process).build();row.setTenantId(1L);return row;
+            .routeId(order.getRouteId()).routeVersionId(order.getRouteVersionId()).routeProcessId(routeProcess).processId(process)
+            .productionConfigSnapshotJson("{\"outputMaterialIds\":[3401,3402]}").build();row.setTenantId(1L);return row;
     }
     @AfterEach void clear(){TenantContextHolder.clear();}
+    @Test void cannotCorrectUnusedSpecificationOnRecalculatedConsumer() {
+        var snapshots = (MesProcessPoolActiveOrderProcessSnapshotMapper) ReflectionTestUtils.getField(guard, "snapshots");
+        when(snapshots.selectByActiveOrderAndProcess(414L,91L,15L)).thenReturn(snapshot(target,91L,15L)
+                .setProductionConfigSnapshotJson("""
+                    {"outputCompletionMode":"ANY","outputCandidateMaterialIds":[3401,3402],
+                     "outputRuleRecalculated":true,"outputMaterialIds":[3401]}
+                    """));
+        var unused = new MesProcessPoolProductionReportCorrectionCommand.MaterialDetailCommand()
+                .setMaterialId(3402L).setOutputQuantity(BigDecimal.ZERO);
+        assertDoesNotThrow(() -> guard.assertCorrectionAllowed(event, List.of(unused)));
+        unused.setOutputQuantity(BigDecimal.ONE);
+        assertThrows(IllegalStateException.class, () -> guard.assertCorrectionAllowed(event, List.of(unused)));
+    }
     @Test void eachConsumerUsesItsOwnFrozenRouteAndProcessIdentity(){
         target.setRouteId(199L).setRouteVersionId(200L);allocation.setRouteProcessId(192L);
         assertDoesNotThrow(()->guard.assertEditable(event));

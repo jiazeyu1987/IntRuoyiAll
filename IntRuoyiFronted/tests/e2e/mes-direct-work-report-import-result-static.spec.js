@@ -8,7 +8,7 @@ const apiPath = path.resolve(process.cwd(), 'src/api/mes/pro/feedback/index.ts')
 assert(fs.existsSync(importFormPath), `直接报工导入弹窗必须存在：${importFormPath}`)
 assert(fs.existsSync(apiPath), `报工 API 类型文件必须存在：${apiPath}`)
 
-const importFormSource = fs.readFileSync(importFormPath, 'utf8')
+const importFormSource = fs.readFileSync(importFormPath, 'utf8').replace(/\r\n/g, '\n')
 const apiSource = fs.readFileSync(apiPath, 'utf8')
 
 assert(

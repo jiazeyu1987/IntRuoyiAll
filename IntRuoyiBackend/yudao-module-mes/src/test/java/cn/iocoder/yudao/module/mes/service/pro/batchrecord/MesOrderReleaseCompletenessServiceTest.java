@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcProc
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderTransferTraceDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationItemDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationVersionDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.wm.materialstock.MesWmMaterialStockDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper;
@@ -35,6 +37,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -86,21 +89,21 @@ class MesOrderReleaseCompletenessServiceTest {
     @BeforeEach
     void setUp() {
         mockQaItems(9902L, 7001L, "QA-ITEM-A");
-        lenient().when(regulationVersionMapper.selectById(9902L))
-                .thenReturn(regulationVersion(true, null));
+        lenient().when(regulationVersionMapper.selectBatchIds(Set.of(9902L)))
+                .thenReturn(List.of(regulationVersion(true, null)));
     }
 
     @Test
     void inspectionProgressReaches100ForTwoCompleteGroupsWith32ConfirmedTasks() {
         var order = activeOrder(batch());
         var processes = LongStream.range(7001, 7010).mapToObj(id ->
-                cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationProcessDO.builder()
+                MesQaInspectionRegulationProcessDO.builder()
                         .id(id).regulationVersionId(9902L).build()).toList();
-        var items = new ArrayList<cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationItemDO>();
+        var items = new ArrayList<MesQaInspectionRegulationItemDO>();
         var tasks = new ArrayList<MesPqcInspectionTaskDO>();
         for (var process : processes) {
             for (String type : process.getId() < 7008L ? List.of("FIRST", "PATROL") : List.of("PATROL")) {
-                items.add(cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationItemDO.builder()
+                items.add(MesQaInspectionRegulationItemDO.builder()
                         .regulationVersionId(9902L).qaProcessId(process.getId()).itemCode("QA-ITEM-A")
                         .inspectionType(type).build());
                 for (int group = 1; group <= 2; group++) {
@@ -110,9 +113,9 @@ class MesOrderReleaseCompletenessServiceTest {
                 }
             }
         }
-        when(qaProcessMapper.selectListByVersionIds(List.of(9902L))).thenReturn(processes);
-        when(qaItemMapper.selectListByVersionId(9902L)).thenReturn(items);
-        when(regulationVersionMapper.selectById(9902L)).thenReturn(regulationVersion(false, "末检不适用"));
+        when(qaProcessMapper.selectListByVersionIds(Set.of(9902L))).thenReturn(processes);
+        when(qaItemMapper.selectListByVersionIds(Set.of(9902L))).thenReturn(items);
+        when(regulationVersionMapper.selectBatchIds(Set.of(9902L))).thenReturn(List.of(regulationVersion(false, "末检不适用")));
 
         var missing = service.missingExpectedPqcTaskIdentities(order, tasks);
 
@@ -198,16 +201,76 @@ class MesOrderReleaseCompletenessServiceTest {
     }
 
     @Test
+    void itemScopedTasksCoverEveryFrozenItemForDailyAndFinalStages() {
+        var order = activeOrder(batch());
+        var process = MesQaInspectionRegulationProcessDO.builder()
+                .id(7001L).regulationVersionId(9902L).build();
+        when(qaProcessMapper.selectListByVersionIds(Set.of(9902L))).thenReturn(List.of(process));
+        when(qaItemMapper.selectListByVersionIds(Set.of(9902L))).thenReturn(List.of("ITEM-A", "ITEM-B").stream()
+                .flatMap(itemCode -> List.of("FIRST", "PATROL", "FINAL").stream().map(type ->
+                        MesQaInspectionRegulationItemDO.builder()
+                                .regulationVersionId(9902L).qaProcessId(7001L).itemCode(itemCode)
+                                .inspectionType(type).build())).toList());
+        LocalDate businessDate = LocalDate.of(2026, 12, 15);
+        var tasks = new ArrayList<MesPqcInspectionTaskDO>();
+        long taskId = 200L;
+        for (String type : List.of("FIRST", "PATROL", "FINAL")) {
+            for (String itemCode : List.of("ITEM-A", "ITEM-B")) {
+                tasks.add(confirmedPqcTask(taskId++, type, type, 9902L, 7001L, itemCode, type)
+                        .setQaItemCode(itemCode).setBusinessDate(businessDate));
+            }
+        }
+
+        var issues = service.missingExpectedPqcTaskIdentities(order, tasks);
+        assertTrue(issues.isEmpty(), issues.toString());
+        var first = tasks.get(0);
+        first.setQaItemCode("WRONG-ITEM");
+        assertTrue(service.missingExpectedPqcTaskIdentities(order, tasks).stream()
+                .anyMatch(reason -> reason.contains("项目编码")));
+        first.setQaItemCode("ITEM-A");
+        var duplicate = confirmedPqcTask(999L, "FINAL", "FINAL", 9902L, 7001L, "ITEM-A", "FINAL")
+                .setQaItemCode("ITEM-A").setBusinessDate(businessDate.plusDays(1));
+        tasks.add(duplicate);
+        assertTrue(service.missingExpectedPqcTaskIdentities(order, tasks).stream()
+                .anyMatch(reason -> reason.contains("重复任务")));
+        tasks.remove(duplicate);
+
+        tasks.removeIf(task -> "PATROL".equals(task.getInspectionType())
+                && "ITEM-B".equals(task.getQaItemCode()));
+        var missing = service.missingExpectedPqcTaskIdentities(order, tasks);
+        assertTrue(missing.stream().anyMatch(reason -> reason.contains("检验项目覆盖不完整")), missing.toString());
+    }
+
+    @Test
+    void patrolOnlyProcessNeedsNoInventedFirstTaskButMustBeCoveredEveryRound() {
+        var order = activeOrder(batch());
+        var tasks = completeInspectionGroup(1);
+        when(qaProcessMapper.selectListByVersionIds(Set.of(9902L)))
+                .thenReturn(List.of(qaProcess(9902L, 7001L), qaProcess(9902L, 7002L)));
+        var items = new ArrayList<>(qaItems(9902L, 7001L, "QA-ITEM-A"));
+        items.add(MesQaInspectionRegulationItemDO.builder().regulationVersionId(9902L)
+                .qaProcessId(7002L).itemCode("ONLY-PATROL").inspectionType("PATROL").build());
+        when(qaItemMapper.selectListByVersionIds(Set.of(9902L))).thenReturn(items);
+        tasks.add(confirmedPqcTask(101L, "PATROL", "PATROL", 9902L, 7002L, "ONLY-PATROL", "PATROL")
+                .setQaItemCode("ONLY-PATROL"));
+        var missing = service.missingExpectedPqcTaskIdentities(order, tasks);
+        assertTrue(missing.isEmpty(), missing.toString());
+        tasks.add(confirmedPqcTask(102L, "PATROL", "PM"));
+        assertTrue(service.missingExpectedPqcTaskIdentities(order, tasks).stream()
+                .anyMatch(reason -> reason.contains("roundNo=2") && reason.contains("7002")));
+    }
+
+    @Test
     void dailyCoverageAllowsDifferentSelectedProcessesAndRoundCountsByDate() {
         var order = activeOrder(batch());
-        var processOne = cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationProcessDO.builder()
+        var processOne = MesQaInspectionRegulationProcessDO.builder()
                 .id(7001L).regulationVersionId(9902L).build();
-        var processTwo = cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationProcessDO.builder()
+        var processTwo = MesQaInspectionRegulationProcessDO.builder()
                 .id(7002L).regulationVersionId(9902L).build();
-        when(qaProcessMapper.selectListByVersionIds(List.of(9902L))).thenReturn(List.of(processOne, processTwo));
-        when(qaItemMapper.selectListByVersionId(9902L)).thenReturn(List.of(7001L, 7002L).stream().flatMap(processId ->
+        when(qaProcessMapper.selectListByVersionIds(Set.of(9902L))).thenReturn(List.of(processOne, processTwo));
+        when(qaItemMapper.selectListByVersionIds(Set.of(9902L))).thenReturn(List.of(7001L, 7002L).stream().flatMap(processId ->
                 List.of("FIRST", "PATROL", "FINAL").stream().map(type ->
-                        cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationItemDO.builder()
+                        MesQaInspectionRegulationItemDO.builder()
                                 .regulationVersionId(9902L).qaProcessId(processId).itemCode("QA-ITEM-A")
                                 .inspectionType(type).build())).toList());
         LocalDate firstDate = LocalDate.of(2026, 12, 10);
@@ -327,13 +390,15 @@ class MesOrderReleaseCompletenessServiceTest {
                 confirmedPqcTask(16L, "PATROL", "PM", 9903L, 7201L, "COMMON-APPEARANCE", "PATROL_PM"),
                 confirmedPqcTask(17L, "FINAL", "FINAL", 9902L, 7101L, "DEDICATED-PRESSURE", "FINAL"));
         mockFormalSuccessEvidence(tasks);
-        when(regulationVersionMapper.selectById(9902L))
-                .thenReturn(regulationVersion(9902L, true, null));
-        when(regulationVersionMapper.selectById(9903L))
-                .thenReturn(regulationVersion(9903L, false, "通用外观规程由专用末检覆盖"));
         activeOrder.setPqcQaSourceVersionIdsJson("[9902,9903]");
-        mockQaItems(9902L, 7101L, "DEDICATED-PRESSURE");
-        mockQaItems(9903L, 7201L, "COMMON-APPEARANCE");
+        Set<Long> ids = Set.of(9902L, 9903L);
+        when(regulationVersionMapper.selectBatchIds(ids)).thenReturn(List.of(
+                regulationVersion(9902L, true, null), regulationVersion(9903L, false, "通用外观规程由专用末检覆盖")));
+        when(qaProcessMapper.selectListByVersionIds(ids)).thenReturn(List.of(
+                qaProcess(9902L, 7101L), qaProcess(9903L, 7201L)));
+        var items = new ArrayList<>(qaItems(9902L, 7101L, "DEDICATED-PRESSURE"));
+        items.addAll(qaItems(9903L, 7201L, "COMMON-APPEARANCE"));
+        when(qaItemMapper.selectListByVersionIds(ids)).thenReturn(items);
         when(activeOrderMapper.selectActiveByWorkOrderRouteVersion(batch.getWorkOrderId(), batch.getRouteId(),
                 batch.getRouteVersionId())).thenReturn(activeOrder);
         when(pqcInspectionTaskMapper.selectEffectiveListByActiveOrderId(activeOrder.getId())).thenReturn(tasks);
@@ -528,8 +593,8 @@ class MesOrderReleaseCompletenessServiceTest {
     void evaluateInspectionResultPassesWithoutFinalWhenRegulationMarksFinalNotApplicable() {
         MesProEdhrBatchExecutionDO batch = batch();
         MesProcessPoolActiveOrderDO activeOrder = activeOrder(batch);
-        when(regulationVersionMapper.selectById(9902L))
-                .thenReturn(regulationVersion(false, "该工序后续 OQC 覆盖最终包装确认"));
+        when(regulationVersionMapper.selectBatchIds(Set.of(9902L)))
+                .thenReturn(List.of(regulationVersion(false, "该工序后续 OQC 覆盖最终包装确认")));
         when(activeOrderMapper.selectActiveByWorkOrderRouteVersion(batch.getWorkOrderId(), batch.getRouteId(),
                 batch.getRouteVersionId())).thenReturn(activeOrder);
         List<MesPqcInspectionTaskDO> tasks = List.of(
@@ -549,8 +614,8 @@ class MesOrderReleaseCompletenessServiceTest {
     void evaluateInspectionResultBlocksWhenRegulationMissingExplicitApplicability() {
         MesProEdhrBatchExecutionDO batch = batch();
         MesProcessPoolActiveOrderDO activeOrder = activeOrder(batch);
-        when(regulationVersionMapper.selectById(9902L))
-                .thenReturn(regulationVersion(null, null));
+        when(regulationVersionMapper.selectBatchIds(Set.of(9902L)))
+                .thenReturn(List.of(regulationVersion(null, null)));
         when(activeOrderMapper.selectActiveByWorkOrderRouteVersion(batch.getWorkOrderId(), batch.getRouteId(),
                 batch.getRouteVersionId())).thenReturn(activeOrder);
         List<MesPqcInspectionTaskDO> tasks = List.of(
@@ -570,8 +635,8 @@ class MesOrderReleaseCompletenessServiceTest {
     void evaluateInspectionResultStillBlocksWithoutFinalWhenRegulationExplicitlyDisablesFinalWithoutReason() {
         MesProEdhrBatchExecutionDO batch = batch();
         MesProcessPoolActiveOrderDO activeOrder = activeOrder(batch);
-        when(regulationVersionMapper.selectById(9902L))
-                .thenReturn(regulationVersion(false, null));
+        when(regulationVersionMapper.selectBatchIds(Set.of(9902L)))
+                .thenReturn(List.of(regulationVersion(false, null)));
         when(activeOrderMapper.selectActiveByWorkOrderRouteVersion(batch.getWorkOrderId(), batch.getRouteId(),
                 batch.getRouteVersionId())).thenReturn(activeOrder);
         when(pqcInspectionTaskMapper.selectEffectiveListByActiveOrderId(activeOrder.getId())).thenReturn(List.of(
@@ -719,11 +784,19 @@ class MesOrderReleaseCompletenessServiceTest {
     }
 
     private void mockQaItems(long versionId, long processId, String code) {
-        lenient().when(qaProcessMapper.selectListByVersionIds(List.of(versionId))).thenReturn(List.of(
-            cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationProcessDO.builder().id(processId).regulationVersionId(versionId).build()));
-        lenient().when(qaItemMapper.selectListByVersionId(versionId)).thenReturn(java.util.stream.Stream.of("FIRST", "PATROL", "FINAL").map(type ->
-            cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationItemDO.builder()
-                .regulationVersionId(versionId).qaProcessId(processId).itemCode(code).inspectionType(type).build()).toList());
+        lenient().when(qaProcessMapper.selectListByVersionIds(Set.of(versionId)))
+                .thenReturn(List.of(qaProcess(versionId, processId)));
+        lenient().when(qaItemMapper.selectListByVersionIds(Set.of(versionId)))
+                .thenReturn(qaItems(versionId, processId, code));
+    }
+
+    private static MesQaInspectionRegulationProcessDO qaProcess(long versionId, long processId) {
+        return MesQaInspectionRegulationProcessDO.builder().id(processId).regulationVersionId(versionId).build();
+    }
+
+    private static List<MesQaInspectionRegulationItemDO> qaItems(long versionId, long processId, String code) {
+        return List.of("FIRST", "PATROL", "FINAL").stream().map(type -> MesQaInspectionRegulationItemDO.builder()
+                .regulationVersionId(versionId).qaProcessId(processId).itemCode(code).inspectionType(type).build()).toList();
     }
 
     private static String frozenItemCode(MesPqcInspectionTaskDO task) {

@@ -23,6 +23,7 @@ const harness = () => {
   const catalog = deferred(), refresh = deferred(), errors = [], opened = []
   const runtime = {
     initialHandoffEpoch: 0, frontlinePagePath: '/fill', route: { path: '/fill' }, computed, frontlineInitializing: ref(true), isPqcMode: ref(true), frontlinePanelRef: ref(undefined),
+    refreshProductionReturnsOnFocus() {}, activeOrderSelectionLoading: ref(false), pqcPatrolQuantitySavingKeys: new Set(),
     pqcSamplingPreviewPending: ref(false), loadFrontlinePqcActiveOrders: async () => {}, payloadLoading: ref(false), pqcSignatureDialogVisible: ref(false), pqcSubmitResultUncertain: ref(false), pqcPatrolRoundCreating: ref(false),
     deviceState: { loadingActiveOrders: false, loadingProcesses: false, loadingEmployees: false, loadingTemplate: false },
     activePicker: ref(undefined), activeOrderKeyword: ref('previous'), activeOrderSearchInputRef: ref({ focus: () => opened.push('focus') }),

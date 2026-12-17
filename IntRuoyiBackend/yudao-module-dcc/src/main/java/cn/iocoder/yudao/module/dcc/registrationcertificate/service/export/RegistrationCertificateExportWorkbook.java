@@ -52,7 +52,9 @@ public class RegistrationCertificateExportWorkbook {
                         "EXEMPT".equals(f.getSubmissionType()) ? "510(k) Exempt" : f.getKpNumber(),
                         f.getListingNumber(), f.getProductNameEn(), row.getProductName(), f.getProductCode(),
                         f.getClassification(), f.getRegulationCode(), fdaDate(f, fda),
-                        fda.get("文件编号"), fda.get("列名状态"), f.getRemark()}, validLink(f.getRegistrationLink()));
+                        fda.get("文件编号"), fda.get("列名状态"), f.getRemark(), row.getProjectCode(),
+                        f.getCustomerHeld() == null ? null : f.getCustomerHeld() ? "是" : "否",
+                        Boolean.TRUE.equals(f.getCustomerHeld()) ? f.getCustomerName() : null}, validLink(f.getRegistrationLink()));
             }
             default -> throw new MappingUnavailable("注册证类型未配置导出模板");
         };
@@ -129,7 +131,15 @@ public class RegistrationCertificateExportWorkbook {
                 if (shift > 0) ce.shiftRows(4, 7, shift, true, false);
                 fill(book, ce, 3, ce1, 0, 1, checkDeadline);
                 fill(book, ce, 7 + shift, ce2, 0, 1, checkDeadline);
-                fill(book, book.getSheetAt(2), 2, fda, 1, 0, checkDeadline);
+                var fdaSheet = book.getSheetAt(2);
+                for (int c = 13; c < 16; c++) {
+                    Cell heading = fdaSheet.getRow(1).createCell(c);
+                    heading.setCellStyle(fdaSheet.getRow(1).getCell(12).getCellStyle());
+                    heading.setCellValue(List.of("项目代码", "是否客户持证", "客户名称").get(c - 13));
+                    fdaSheet.getRow(2).createCell(c).setCellStyle(fdaSheet.getRow(2).getCell(12).getCellStyle());
+                    fdaSheet.setColumnWidth(c, 24 * 256);
+                }
+                fill(book, fdaSheet, 2, fda, 1, 0, checkDeadline);
                 checkDeadline.run();
                 book.write(output);
                 checkDeadline.run();
@@ -160,7 +170,7 @@ public class RegistrationCertificateExportWorkbook {
             for (int c = 0; c < styles.size(); c++) {
                 Cell cell = row.createCell(c, CellType.BLANK);
                 cell.setCellStyle(styles.get(c));
-                Object value = c == sequenceColumn ? i + 1 : line.values[c];
+                Object value = c == sequenceColumn ? i + 1 : c < line.values.length ? line.values[c] : null;
                 if (value instanceof LocalDate day) {
                     cell.setCellValue(day);
                     var style = styles.get(c);

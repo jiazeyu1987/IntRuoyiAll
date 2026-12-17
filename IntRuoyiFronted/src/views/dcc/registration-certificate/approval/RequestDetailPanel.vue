@@ -24,6 +24,16 @@
         <el-descriptions-item label="原主证批准日">{{ detail.originalApprovalDate || '未记录' }}</el-descriptions-item>
       </el-descriptions>
       <AttributeComparison v-if="detail.submission?.operation === 'MODIFY_CERTIFICATE_ATTRIBUTES'" :before="detail.submission.before" :after="detail.submission.after" />
+      <el-table v-if="modifiedFactRows.length" :data="modifiedFactRows" border class="mt-16px">
+        <el-table-column prop="label" label="修改字段" width="180" />
+        <el-table-column label="修改前"><template #default="{row}">{{ display(row.before, row.field) }}</template></el-table-column>
+        <el-table-column label="修改后"><template #default="{row}">{{ display(row.after, row.field) }}</template></el-table-column>
+      </el-table>
+      <el-table v-if="modifiedSnapshotRows.length" :data="modifiedSnapshotRows" border class="mt-16px">
+        <el-table-column prop="label" label="修改字段" width="180" />
+        <el-table-column label="修改前"><template #default="{row}">{{ display(row.before, row.field) }}</template></el-table-column>
+        <el-table-column label="修改后"><template #default="{row}">{{ display(row.after, row.field) }}</template></el-table-column>
+      </el-table>
       <el-form v-if="facts" class="mt-16px" label-width="140px"><FactsFields :model-value="facts" readonly /></el-form>
       <el-descriptions v-if="draft" :column="2" border>
         <el-descriptions-item v-for="(label, key) in draftLabels" :key="key" :label="label">{{ display(draft[key], key) }}</el-descriptions-item>
@@ -64,9 +74,26 @@ const facts = computed(() => {
   const json = draft.value?.factsJson || detail.value?.submission?.factsJson
   return json ? parseFacts(json) : undefined
 })
+const modifiedFactRows = computed(() => {
+  const submission = detail.value?.submission
+  if (submission?.operation !== 'MODIFY_CERTIFICATE_ATTRIBUTES') return []
+  const changes = submission.input?.factsChanges ?? {}
+  if (!Object.keys(changes).length) return []
+  let before: Record<string, any> = {}
+  try { before = parseFacts(submission.factsJson) } catch { return [] }
+  return Object.entries(changes).map(([field, after]) => ({ field, label: factLabels[field] || field, before: before[field], after }))
+})
+const modifiedSnapshotRows = computed(() => {
+  const submission = detail.value?.submission
+  if (submission?.operation !== 'MODIFY_CERTIFICATE_ATTRIBUTES') return []
+  const changes = submission.input?.snapshotChanges ?? {}
+  return Object.entries(changes).map(([field, after]) => ({
+    field, label: draftLabels[field] || field, before: submission.snapshotBefore?.[field], after
+  }))
+})
 const statusLabels: Record<string,string> = {SUBMITTED:'已提交',BPM_BOUND:'审批中',APPROVED:'已批准',REJECTED:'已驳回',WITHDRAWN:'已撤回'}
 const draftLabels: Record<string,string> = {productName:'产品中文名称',registrantName:'注册人',modelSpecification:'型号规格',structureComposition:'结构组成',intendedUse:'适用范围',technicalRequirements:'技术要求',residenceAddress:'住所',productionAddress:'生产地址',selfProduction:'自产',entrustedProduction:'委托生产',entrustedEnterprisesJson:'受托企业'}
-const fileLabels: Record<string,string> = {REGISTRATION_CERTIFICATE:'注册证',CHANGE_APPROVAL:'变更批件',CERTIFICATE_ATTACHMENT:'附件',FDA_PRODUCT_DESCRIPTION:'FDA产品描述',CE_RENEWAL_CONTRACT:'CE延续合同',CE_RENEWAL_QUOTATION:'CE延续报价',RENEWAL_ACCEPTANCE_RECEIPT:'续证受理回执',RENEWAL_SUPPLEMENT_NOTICE:'续证补充通知'}
+const fileLabels: Record<string,string> = {REGISTRATION_CERTIFICATE:'注册证',CHANGE_APPROVAL:'变更批件',CERTIFICATE_ATTACHMENT:'附件',FDA_PRODUCT_DESCRIPTION:'FDA产品描述（历史）',FDA_PRODUCT_DESCRIPTION_SUMMARY:'FDA产品描述 · Summary',FDA_PRODUCT_DESCRIPTION_LABELING:'FDA产品描述 · Labeling',FDA_PRODUCT_DESCRIPTION_OTHER:'FDA产品描述 · 其他文件',CE_PRODUCT_PROOF_LETTER:'CE证书附件 · 产品证明信',CE_DOC:'CE其他文件 · DoC',CE_IFU:'CE其他文件 · IFU',CE_OTHER_FILE:'CE其他文件 · 其他文件',CE_RENEWAL_CONTRACT:'CE延续合同',CE_RENEWAL_QUOTATION:'CE延续报价',RENEWAL_ACCEPTANCE_RECEIPT:'续证受理回执',RENEWAL_SUPPLEMENT_NOTICE:'续证补充回执'}
 const nestedLabels: Record<string,string> = {draft:'本次完整信息',factsJson:'注册证信息',ceCertificates:'证书Rev.记录',revision:'Rev.',issueDate:'签发日期'}
 const display = (value: any, key = '', type: CertificateType = facts.value?.certificateType || 'DOMESTIC'): string => {
   if (key === 'entrustedEnterprisesJson') {

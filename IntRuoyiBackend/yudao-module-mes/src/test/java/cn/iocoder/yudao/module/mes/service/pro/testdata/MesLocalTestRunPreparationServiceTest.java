@@ -21,6 +21,7 @@ import cn.iocoder.yudao.module.system.api.permission.PermissionApi;
 import com.baomidou.mybatisplus.core.*;
 import com.baomidou.mybatisplus.core.metadata.*;
 import java.lang.reflect.*;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.route.MesProRouteVersionDO;
 import java.math.BigDecimal;
 import java.util.*;
 import org.apache.ibatis.mapping.Environment;
@@ -128,7 +129,11 @@ class MesLocalTestRunPreparationServiceTest {
     orders = get(MesProWorkOrderMapper.class);
     when(definitions.selectApproved(1L))
         .thenReturn(List.of(new ApprovedProduct(1L, 2L, 3L, 4L, 10L, "PP-A", "本轮产品", "P-A")));
-    when(definitions.countExactActiveRoute(1L, 2L, 10L)).thenReturn(1);
+    when(definitions.selectExactActiveRoutes(1L, 2L, 10L)).thenReturn(List.of(
+        MesProRouteVersionDO.builder().routeSnapshotJson("""
+            {"configSnapshots":{"batchUseConfigs":[{"routeProcessId":123,"outputMaterialIds":[88,89],
+              "outputMaterialQuantityFactors":{"88":2}}]}}
+            """).build()));
     get(MesMdUnitMeasureMapper.class)
         .insert(MesMdUnitMeasureDO.builder().id(20L).code("PCS").name("件").status(0).build());
     get(MesMdItemMapper.class)
@@ -157,6 +162,23 @@ class MesLocalTestRunPreparationServiceTest {
                 .bomItemId(11L)
                 .quantity(new BigDecimal("1.25"))
                 .build());
+  }
+
+  @Test
+  void invalidOutputFactorsBlockPreparationBeforeCreatingWorkOrders() {
+    when(definitions.selectExactActiveRoutes(1L, 2L, 10L)).thenReturn(List.of(
+        MesProRouteVersionDO.builder().routeSnapshotJson("""
+            {"configSnapshots":{"flowGraph":{"nodes":[{"routeProcessId":123,"processName":"清洗工序"}]},
+             "batchUseConfigs":[{"routeProcessId":123,"outputMaterialIds":[88,89],"outputMaterialQuantityFactors":{"89":0}}]}}
+            """).build()));
+    var request = input("FACTOR_RUN");
+    var check = service.preflight(request, 9L);
+    assertFalse(check.ready());
+    assertTrue(check.missing().stream().anyMatch(item -> item.code().equals("ROUTE")
+        && item.message().contains("清洗工序：输出物料系数必须大于 0")));
+    assertThrows(cn.iocoder.yudao.framework.common.exception.ServiceException.class,
+        () -> tx.execute(status -> service.prepare(request, 9L)));
+    assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM mes_pro_work_order", Integer.class));
   }
 
   @Test
@@ -328,7 +350,7 @@ class MesLocalTestRunPreparationServiceTest {
         "UPDATE mes_pro_work_order SET status=2,quantity_produced=quantity WHERE id=?",
         a.getWorkOrderId());
     when(definitions.selectApproved(1L)).thenReturn(List.of());
-    when(definitions.countExactActiveRoute(1L, 2L, 10L)).thenReturn(0);
+    when(definitions.selectExactActiveRoutes(1L, 2L, 10L)).thenReturn(List.of());
     var replay = tx.execute(s -> service.prepare(r, 9L));
     assertEquals(a.getWorkOrderId(), replay.orders().get(0).workOrderId());
     assertEquals(2, replay.orders().get(0).status());

@@ -94,6 +94,10 @@ const TEAM_LEADER_ACTIVE_ORDER_SERVICE_TEST = path.resolve(
   BACKEND_ROOT,
   'yudao-module-mes/src/test/java/cn/iocoder/yudao/module/mes/service/pro/processpool/team/MesTeamLeaderActiveOrderServiceTest.java'
 )
+const FRONTLINE_PQC_SUBMISSION_CONCURRENCY_TEST = path.resolve(
+  BACKEND_ROOT,
+  'yudao-module-mes/src/test/java/cn/iocoder/yudao/module/mes/service/pro/frontline/MesFrontlinePqcSubmissionConcurrencyTest.java'
+)
 const FRONTLINE_PQC_CONTEXT_SERVICE_TEST = path.resolve(
   BACKEND_ROOT,
   'yudao-module-mes/src/test/java/cn/iocoder/yudao/module/mes/service/pro/frontline/MesFrontlinePqcContextServiceTest.java'
@@ -164,7 +168,7 @@ const REQUIRED_ENV = [
   ['RRM_ROUTE_VERSION_ID', '正式工艺路线版本 ID。'],
   ['RRM_ROUTE_PROCESS_ID_1', '系数 1.0 的正式路线工序 ID。'],
   ['RRM_ROUTE_PROCESS_ID_2', '系数 3.0 的正式路线工序 ID。'],
-  ['RRM_TRANSFER_IDS', '加入活跃订单时提交的正式调拨单 ID 正整数列表。'],
+  ['RRM_CONFLICTING_ORDER_CODE', '任务自有、因路线冲突不可加入的生产订单编码。'],
   ['RRM_TRANSFER_TRACE_ACTIVE_ORDER_ID', '已有正式调拨追溯数据的活跃订单 ID，用于只读验收。'],
   ['RRM_BATCH_RECORD_REPORT_ID', '正式逐工序批记录报表 ID。'],
   ['RRM_QA_REGULATION_VERSION_ID', '已发布 QA 规程版本 ID。']
@@ -257,9 +261,7 @@ const M6_REAL_FLOW_PHASES = [
   }
 ]
 
-const FORBIDDEN_TENANT_FRAGMENTS = ['prod', 'production', '正式', '生产', '芋道源码', 'admin']
-const LOCAL_BASELINE_TENANT_AUTHORIZATION = 'USER_APPROVED_YUDAO_SOURCE_20260802'
-const SENSITIVE_KEY_PATTERN = /PASSWORD|TOKEN|SECRET|SIGNATURE_IDS_JSON/i
+const SENSITIVE_KEY_PATTERN = /PASSWORD|TOKEN|SECRET|SIGNATURE_IDS_JSON|PIN/i
 const ACTIVE_ORDER_MAINTAIN_PERMISSION = 'mes:pro-process-pool-team-leader:maintain'
 
 function parseArgs(argv) {
@@ -271,14 +273,6 @@ function parseArgs(argv) {
 
 function envValue(key) {
   return (process.env[key] || '').trim()
-}
-
-function parsePositiveIntegerList(rawValue) {
-  return rawValue
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean)
-    .map((item) => Number(item))
 }
 
 function parseSignatureIds(rawValue) {
@@ -331,7 +325,7 @@ function collectConfig() {
       Number(envValue('RRM_ROUTE_PROCESS_ID_2'))
     ],
     primaryRouteProcessId: Number(envValue('RRM_ROUTE_PROCESS_ID_1')),
-    transferIds: parsePositiveIntegerList(envValue('RRM_TRANSFER_IDS')),
+    conflictingOrderCode: envValue('RRM_CONFLICTING_ORDER_CODE'),
     transferTraceActiveOrderId: Number(envValue('RRM_TRANSFER_TRACE_ACTIVE_ORDER_ID')),
     qaRegulationVersionId: Number(envValue('RRM_QA_REGULATION_VERSION_ID')),
     signatureIds: parseSignatureIds(envValue('RRM_SIGNATURE_IDS_JSON')),
@@ -390,16 +384,16 @@ function collectEnvBlockers(config) {
     })
   }
 
-  if (
-    config.tenant
-    && FORBIDDEN_TENANT_FRAGMENTS.some((fragment) => config.tenant.toLowerCase().includes(fragment.toLowerCase()))
-    && !isAuthorizedLocalBaselineTenant(config)
-  ) {
-    blockers.push({
-      key: 'RRM_TENANT',
-      category: 'ENV',
-      description: '测试租户命中生产或 admin 基线口径；若使用芋道源码本地租户，必须提供用户显式授权令牌。'
-    })
+  if (config.tenant !== '测试1') {
+    blockers.push({ key: 'RRM_TENANT', category: 'ENV', description: '岗位矩阵只允许测试1租户。' })
+  }
+  for (const code of [config.productionOrderCode, config.conflictingOrderCode]) {
+    if (!code.startsWith(DATA_PREFIX)) {
+      blockers.push({ key: 'RRM_DATA_PREFIX', category: 'ENV', description: `只能使用本次任务的 ${DATA_PREFIX} 订单。` })
+    }
+  }
+  if (config.productionOrderCode === config.conflictingOrderCode) {
+    blockers.push({ key: 'RRM_CONFLICTING_ORDER_CODE', category: 'ENV', description: '路线冲突候选不能复用正常订单。' })
   }
 
   if (!isAllowedRuntimePair(config.frontendUrl, config.backendUrl)) {
@@ -434,7 +428,7 @@ function collectEnvBlockers(config) {
     blockers.push({
       key: 'RRM_SIGNATURE_IDS_JSON.pqcInspector',
       category: 'ENV',
-      description: 'PQC 正式提交必须从 RRM_SIGNATURE_IDS_JSON.pqcInspector 读取大于 0 的正式电子签名 ID。'
+      description: '旧版退回补正动作必须从 RRM_SIGNATURE_IDS_JSON.pqcInspector 读取大于 0 的正式电子签名 ID。'
     })
   }
 
@@ -445,24 +439,7 @@ function collectEnvBlockers(config) {
       description: '调拨追溯只读验收必须提供已有正式追溯数据的活跃订单 ID，不通过新增活跃订单流程写入补数据。'
     })
   }
-  if (
-    !Array.isArray(config.transferIds)
-    || !config.transferIds.length
-    || config.transferIds.some((value) => !Number.isInteger(value) || value <= 0)
-  ) {
-    blockers.push({
-      key: 'RRM_TRANSFER_IDS',
-      category: 'ENV',
-      description: '加入活跃订单必须提供逗号分隔的大于 0 的正式调拨单 ID 列表。'
-    })
-  }
-
   return blockers
-}
-
-function isAuthorizedLocalBaselineTenant(config) {
-  return config.tenant === '芋道源码'
-    && envValue('RRM_LOCAL_BASELINE_TENANT_AUTHORIZATION') === LOCAL_BASELINE_TENANT_AUTHORIZATION
 }
 
 function isAllowedRuntimePair(frontendUrl, backendUrl) {
@@ -1133,6 +1110,12 @@ function acceptanceIdsByLayer(acceptanceMatrix, layer) {
     .map((row) => row.ac)
 }
 
+// Keep each source check inside one Java test. A later test must not supply missing assertions.
+function hasJavaTest(source, name, ...patterns) {
+  const method = source.match(new RegExp(`^    void ${name}\\([^\\n]*\\{([\\s\\S]*?)^    \\}`, 'm'))
+  return Boolean(method && patterns.every((pattern) => pattern.test(method[1])))
+}
+
 function collectM6PerformanceProofs() {
   const timelineFilterTestSource = readText(PROCESS_POOL_TIMELINE_FILTER_TEST)
   const activeOrderServiceTestSource = readText(TEAM_LEADER_ACTIVE_ORDER_SERVICE_TEST)
@@ -1143,10 +1126,20 @@ function collectM6PerformanceProofs() {
   const proofs = {
     dailyCloseSubmissionQueryCount:
       /shouldUseCountAndPageQueriesWithoutDetailLookupsForDailyCloseSubmissionSummary[\s\S]*assertEquals\(1,\s*mapper\.getCountQueryCalls\(\)[\s\S]*assertEquals\(1,\s*mapper\.getPageQueryCalls\(\)[\s\S]*assertEquals\(0,\s*mapper\.getDetailQueryCalls\(\)/.test(timelineFilterTestSource),
-    dailyCloseActiveOrderSingleQuery:
-      /shouldListActiveOrdersWithSingleActiveOrderQueryForDailyClosePerformance[\s\S]*selectActiveList\(\)[\s\S]*never\(\)\)\.selectListByScheduleOrderId[\s\S]*never\(\)\)\.insertBatch/.test(activeOrderServiceTestSource),
-    pieceDetailBulkQuery:
-      /shouldPreparePqcPieceDetailContextWithBulkQueriesOnly[\s\S]*selectListByRouteId\(ROUTE_ID\)[\s\S]*selectListByActiveOrderId\(ACTIVE_ORDER_ID\)[\s\S]*selectListByVersionId\(REGULATION_VERSION_ID\)[\s\S]*never\(\)\)\.selectPendingByActiveOrderProcess[\s\S]*never\(\)\)\.selectById/.test(frontlinePqcContextServiceTestSource),
+    dailyCloseActiveOrderSingleQuery: hasJavaTest(activeOrderServiceTestSource,
+      'shouldListActiveOrdersWithFormalRouteDisplayFieldsUsingBatchQueries',
+      /verify\(activeOrderMapper\)\.selectActiveListByLeader/, /verify\(routeMapper\)\.selectBatchIds/,
+      /verify\(workOrderMapper\)\.selectBatchIds/, /never\(\)\)\.selectListByScheduleOrderId/,
+      /verify\(processSnapshotMapper, never\(\)\)\.insertBatch/),
+    pqcLockedSnapshotAndDetailsPerSignedTask: hasJavaTest(frontlinePqcContextServiceTestSource,
+      'listProcessesByActiveOrderIdUsesLockedQaSnapshotAndDedicatedProjection',
+      /verify\(pqcTaskMapper\)\.selectListByActiveOrderId\(ACTIVE_ORDER_ID\)/,
+      /verify\(pieceDetailMapper\)\.selectListByTaskId\(9101L\)/,
+      /verify\(pieceDetailMapper\)\.selectListByTaskId\(9103L\)/,
+      /verifyNoMoreInteractions\(pieceDetailMapper\)/,
+      /verify\(regulationService\)\.getLockedVersionForOrder/,
+      /verify\(regulationProcessMapper, never\(\)\)\.selectListByVersionId/,
+      /verify\(regulationItemMapper, never\(\)\)\.selectListByVersionId/),
     d32GeneratedColumnAndIndexes:
       /pqc_task_id/.test(timelinePerformanceSql)
       && /idx_mes_pp_event_timeline_acd32/.test(timelinePerformanceSql)
@@ -1170,8 +1163,15 @@ function collectM6ConcurrencyProofs(concurrencyAcceptanceIds) {
   const reportConfirmationServiceTestSource = readText(TEAM_LEADER_REPORT_CONFIRMATION_SERVICE_TEST)
   const orderProcessCompletionServiceTestSource = readText(TEAM_LEADER_ORDER_PROCESS_COMPLETION_SERVICE_TEST)
   const batchRecordBackfillServiceTestSource = readText(TEAM_LEADER_BATCH_RECORD_BACKFILL_SERVICE_TEST)
-  const frontlinePqcContextServiceTestSource = readText(FRONTLINE_PQC_CONTEXT_SERVICE_TEST)
+  const pqcConcurrencySource = readText(FRONTLINE_PQC_SUBMISSION_CONCURRENCY_TEST)
   const submissionReviewServiceTestSource = readText(TEAM_LEADER_SUBMISSION_REVIEW_SERVICE_TEST)
+  const reviewGuard = hasJavaTest(submissionReviewServiceTestSource,
+    'shouldRejectAdditionalPqcReviewWhenPreviousPqcReviewExists', /selectByIdForUpdate/,
+    /selectLatestByEventIdForUpdate/, /PRO_PROCESS_POOL_SUBMISSION_REVIEW_TERMINAL_EXISTS/,
+    /verify\(reviewMapper, never\(\)\)\.insert/, /never\(\)\)\.aggregateApprovedPqcSubmission/)
+    && hasJavaTest(submissionReviewServiceTestSource, 'shouldReplaySameTerminalPqcReviewWithoutNewSignatureOrAggregate',
+      /never\(\)\)\.recordTeamLeaderReviewSignature/, /verify\(reviewMapper, never\(\)\)\.insert/,
+      /never\(\)\)\.aggregateApprovedPqcSubmission/)
   const processInspectionAggregationServiceTestSource = readText(PQC_PROCESS_INSPECTION_AGGREGATION_SERVICE_TEST)
   const transferTraceSchemaTestSource = readText(ACTIVE_ORDER_TRANSFER_TRACE_SCHEMA_TEST)
   const transferTraceServiceTestSource = readText(ACTIVE_ORDER_TRANSFER_TRACE_SERVICE_TEST)
@@ -1180,7 +1180,9 @@ function collectM6ConcurrencyProofs(concurrencyAcceptanceIds) {
   const proofCatalog = {
     'AC-M04': {
       proofKey: 'activeOrderConcurrentJoin',
-      proved: /shouldReturnExistingActiveOrderWhenConcurrentInsertHitsUniqueKey[\s\S]*selectActiveByWorkOrderRouteVersion[\s\S]*DuplicateKeyException[\s\S]*uk_mes_pp_active_order[\s\S]*assertEquals\(8102L,\s*activeOrderId\)/.test(activeOrderServiceTestSource),
+      proved: hasJavaTest(activeOrderServiceTestSource, 'shouldReturnExistingActiveOrderWhenConcurrentInsertHitsUniqueKey',
+        /selectActiveByWorkOrderRouteVersion/, /DuplicateKeyException\("uk_mes_pp_active_order"\)/,
+        /assertEquals\(8102L, result\.getActiveOrderId\(\)\)/, /ACTION_REUSE/, /never\(\)\)\.insertBatch/),
       evidence: 'MesTeamLeaderActiveOrderServiceTest proves duplicate active-order join handles the unique-key race by reloading the existing active order.'
     },
     'AC-M07': {
@@ -1203,20 +1205,28 @@ function collectM6ConcurrencyProofs(concurrencyAcceptanceIds) {
       evidence: 'MesTeamLeaderReportConfirmationServiceTest proves allocation reads existing quantities under lock and rejects mismatched allocation totals.'
     },
     'AC-M18': {
-      proofKey: 'orderProgressCompletionLockOnly',
-      proved: /selectByWorkOrderAndProcessForUpdate/.test(orderProcessCompletionServiceTestSource)
-        && /shouldNotBackfillAgainWhenOrderProcessAlreadyCompleted[\s\S]*never\(\)\)\.backfillCompletedProcess/.test(orderProcessCompletionServiceTestSource)
-        && /shouldRejectConcurrentProgressUpdate|shouldBlockConcurrentOrderProcessCompletion|shouldPreventOverTargetProgress/.test(orderProcessCompletionServiceTestSource),
-      evidence: 'MesTeamLeaderOrderProcessCompletionServiceTest proves locked order-process progress reads, duplicate backfill suppression, and over-target concurrent progress rejection.'
+      proofKey: 'lockedOrderProgressFromConfirmedFacts',
+      proved: hasJavaTest(orderProcessCompletionServiceTestSource,
+        'shouldResetHistoricalBackfillStateToSourceFactsOnRepeatedProcessConfirmation',
+        /selectListByWorkOrderIdsAndProcessForUpdate/, /selectByWorkOrderAndProcessForUpdate/,
+        /assertAmount\("200", saved\.getConfirmedQuantity\(\)\)/, /BACKFILL_STATUS_NOT_REQUIRED/,
+        /assertEquals\(null, saved\.getBackfillExecutionId\(\)\)/)
+        && hasJavaTest(orderProcessCompletionServiceTestSource, 'shouldCompleteConfirmedQuantityAboveReferenceCeiling',
+          /selectListByWorkOrderIdsAndProcessForUpdate/, /assertAmount\("221", saved\.getValue\(\)\.getConfirmedQuantity/,
+          /STATUS_COMPLETED/),
+      evidence: 'Locked confirmation uses actual totals, including overage, and clears legacy backfill state.'
     },
     'AC-M19': {
       proofKey: 'batchRecordBackfillConcurrentIdempotency',
-      proved: /shouldBackfillCompletedProcessOnlyOnceWhenConcurrentAuditAlreadyApplied[\s\S]*PROCESS_POOL_REPORT_BACKFILL_AGG:9001:5001:6001:agg-single-1001-7101[\s\S]*times\(2\)[\s\S]*saveSystemCellLinkChanges/.test(batchRecordBackfillServiceTestSource),
+      proved: hasJavaTest(batchRecordBackfillServiceTestSource,
+        'shouldBackfillCompletedProcessOnlyOnceWhenConcurrentAuditAlreadyApplied',
+        /times\(2\)\)\.saveSystemCellLinkChanges/, /assertFieldAuditIdempotencyKey\(firstIdempotencyKey\)/,
+        /assertEquals\(firstIdempotencyKey, auditCaptor\.getAllValues\(\)\.get\(1\)\.getIdempotencyKey\(\)\)/),
       evidence: 'MesTeamLeaderBatchRecordBackfillServiceTest proves repeated/concurrent batch-record backfill uses the same idempotency key and delegates duplicate suppression to field audit.'
     },
     'AC-M20': {
       proofKey: 'pqcReviewDuplicateTerminalBlocked',
-      proved: /shouldRejectDuplicateTerminalReviewForSameSubmission[\s\S]*selectByIdForUpdate[\s\S]*PRO_PROCESS_POOL_SUBMISSION_REVIEW_TERMINAL_EXISTS[\s\S]*verify\(reviewMapper,\s*never\(\)\)\.insert/.test(submissionReviewServiceTestSource),
+      proved: reviewGuard,
       evidence: 'MesTeamLeaderSubmissionReviewServiceTest proves duplicate terminal PQC review is rejected before inserting another terminal review.'
     },
     'AC-M21': {
@@ -1225,18 +1235,26 @@ function collectM6ConcurrencyProofs(concurrencyAcceptanceIds) {
       evidence: 'MesPqcProcessInspectionAggregationServiceTest proves process-inspection aggregation fails when another transaction consumes the pending state.'
     },
     'AC-M23': {
-      proofKey: 'releaseTerminalForUpdateConcurrency',
-      proved: /shouldRejectConcurrentReleaseTerminalWhenPrecheckWasConsumedUnderForUpdateLock[\s\S]*STATUS_PRECHECK_PASSED[\s\S]*STATUS_RELEASED[\s\S]*selectByIdForUpdate[\s\S]*PRO_EDHR_RELEASE_PRECHECK_REQUIRED[\s\S]*assertEquals\(1,\s*batchSignatureMapper\.selectListByBatchExecutionId/.test(releaseServiceTestSource),
-      evidence: 'MesProEdhrReleaseServiceImplTest proves duplicate/concurrent release terminal transition rereads the locked transaction and rejects a consumed precheck before another release signature can be created.'
+      proofKey: 'releasePrecheckConsumedUnderLock',
+      proved: hasJavaTest(releaseServiceTestSource,
+        'shouldRejectConcurrentReleaseTerminalWhenPrecheckWasConsumedUnderForUpdateLock',
+        /STATUS_PRECHECK_PASSED[\s\S]*STATUS_PENDING_APPROVAL/, /selectByIdForUpdate/,
+        /PRO_EDHR_RELEASE_PRECHECK_REQUIRED/, /assertEquals\(0, batchSignatureMapper\.selectListByBatchExecutionId/),
+      evidence: 'A consumed precheck cannot start a second approval or create a terminal batch signature.'
     },
     'AC-D29': {
       proofKey: 'pqcSubmitConsumedPendingTaskBlocked',
-      proved: /shouldRejectPqcInspectionWhenPendingTaskWasConsumedConcurrently[\s\S]*updateSubmittedIfPending[\s\S]*thenReturn\(0\)[\s\S]*PRO_FRONTLINE_PQC_TASK_STATUS_INVALID/.test(frontlinePqcContextServiceTestSource),
-      evidence: 'MesFrontlinePqcContextServiceTest proves a consumed pending PQC task cannot create a second formal PQC event.'
+      proved: hasJavaTest(pqcConcurrencySource, 'sameContentConcurrentTransactionsReturnOneReceiptAndOneFormalWriteSet',
+        /assertEquals\(outcomes\.first\.result\(\)\.pqcEventId\(\), outcomes\.second\.result\(\)\.pqcEventId\(\)\)/,
+        /assertExactlyOneFormalWriteSet/)
+        && hasJavaTest(pqcConcurrencySource, 'conflictingContentConcurrentTransactionsAllowOneCasWinnerAndRejectTheOther',
+          /assertOneSuccessAndOneConflict/, /assertExactlyOneFormalWriteSet/)
+        && /assertEquals\(1, count\("pqc_signature"\)\)[\s\S]*assertEquals\(1, count\("pqc_event"\)\)/.test(pqcConcurrencySource),
+      evidence: 'Concurrent PQC submissions have one formal signature and event, including replay and conflict cases.'
     },
     'AC-D34': {
       proofKey: 'pqcDuplicateTerminalReviewBlocked',
-      proved: /shouldRejectDuplicateTerminalReviewForSameSubmission[\s\S]*PRO_PROCESS_POOL_SUBMISSION_REVIEW_TERMINAL_EXISTS[\s\S]*verify\(reviewMapper,\s*never\(\)\)\.insert/.test(submissionReviewServiceTestSource),
+      proved: reviewGuard,
       evidence: 'MesTeamLeaderSubmissionReviewServiceTest proves duplicate terminal review is rejected before insert.'
     },
     'AC-D37': {
@@ -1389,7 +1407,7 @@ function redactConfig(config) {
     routeVersionId: config.routeVersionId,
     routeProcessIds: Array.isArray(config.routeProcessIds) ? config.routeProcessIds : [],
     primaryRouteProcessId: config.primaryRouteProcessId,
-    transferIds: Array.isArray(config.transferIds) ? config.transferIds : [],
+    conflictingOrderCode: config.conflictingOrderCode,
     transferTraceActiveOrderId: config.transferTraceActiveOrderId,
     qaRegulationVersionId: config.qaRegulationVersionId,
     signatureIdRoles: Object.keys(config.signatureIds || {}).filter((key) => key !== '__parseError'),
@@ -1476,12 +1494,39 @@ function printBlockers(blockers) {
   }
 }
 
+// Offline contract checks are not acceptance evidence. Stop before even probing the
+// runtime if the old matrix requires a removed UI or a superseded business rule.
+function collectMatrixBlockers(matrix) {
+  const blockers = []
+  const workbench = readText(path.join(FRONTEND_ROOT, 'src/views/mes/pro/processpool/TeamLeaderWorkbenchPage.vue'))
+  if (!workbench.includes('data-team-leader-active-order-transfer-trace')) {
+    blockers.push({ key: 'activeOrderTransferTraceEntry', category: 'SOURCE',
+      acceptanceIds: ['AC-M02', 'AC-M05', 'AC-M07', 'AC-M08'],
+      description: '旧矩阵要求的调拨库存追溯表已从活跃订单池移除，不能把接口结果或领料提示当作页面验收。' })
+  }
+  if (matrix.some((row) => row.ac === 'AC-M18' && row.failureAssertion.includes('超目标'))) {
+    blockers.push({ key: 'orderProgressOveragePolicy', category: 'SOURCE', acceptanceIds: ['AC-M18'],
+      description: '旧矩阵要求拒绝超目标数量，现行确认按实际数量记录。需要确认新的验收规则。' })
+  }
+  const flow = readText(__filename)
+  if (/resolveUnusedPqcSignatureId\(page, config, 'pqcInspector'\)|resolveNextProductionSignatureId\(config, 'productionEmployee'\)/.test(flow)) {
+    blockers.push({ key: 'legacySignaturePool', category: 'SOURCE',
+      description: '旧生产报工或退回补正仍引用预分配签名，不能代替实际人员的页面签署。' })
+  }
+  if (/\b(?:window\.)?fetch\s*\(|localStorage\.setItem\(/.test(flow)) {
+    blockers.push({ key: 'legacyDirectRequests', category: 'SOURCE',
+      description: '旧全链路脚本仍含直接请求，不能用于仅允许前端操作的真实验收。' })
+  }
+  return blockers
+}
+
 async function runPreflight(config) {
   const blockers = [
+    ...collectMatrixBlockers(loadAcceptanceMatrix()),
     ...collectEnvBlockers(config),
-    ...collectSourceBlockers(),
-    ...(await collectRuntimeBlockers(config))
+    ...collectSourceBlockers()
   ]
+  if (!blockers.length) blockers.push(...await collectRuntimeBlockers(config))
   const result = {
     status: blockers.length ? 'BLOCKED' : 'PASS',
     mode: 'check',
@@ -1785,38 +1830,53 @@ async function reloadActiveOrderRows(page) {
   return result.body.data
 }
 
+async function openOrderCandidate(page, orderCode) {
+  const section = page.locator('[data-team-leader-active-order-config]')
+  await section.locator('[data-team-leader-open-active-order-dialog]').click()
+  const dialog = page.locator('[data-team-leader-active-order-add-dialog]')
+  const search = dialog.locator('[data-team-leader-active-order-candidate-select] input[role="combobox"]')
+  await search.click()
+  await search.fill(orderCode)
+  const option = dialog.locator('[data-team-leader-active-order-candidate-option]').filter({
+    has: page.getByText(orderCode, { exact: true })
+  })
+  await option.waitFor({ state: 'visible' })
+  assert.equal(await option.getAttribute('data-team-leader-active-order-candidate-code'), orderCode)
+  return { dialog, option }
+}
+
+function requireJoinedActiveOrder(config, receipt, addPayload, rows) {
+  assert.deepEqual(Object.keys(addPayload).sort(), ['workOrderId'])
+  assert.equal(addPayload.workOrderId, config.workOrderId)
+  assert.equal(receipt.action, 'ADD', '任务必须新建订单，不能清理其他流程已存在的订单。')
+  const activeOrderId = requirePositiveFormalId(receipt.activeOrderId, '新增活跃订单回执')
+  assert.ok(Array.isArray(rows), '活跃订单列表必须返回数组。')
+  const joined = rows.filter((row) => Number(row.workOrderId) === config.workOrderId)
+  assert.equal(joined.length, 1, '同一订单必须只有一条活跃记录。')
+  assert.equal(Number(joined[0].id), activeOrderId)
+  assert.equal(joined[0].workOrderCode, config.productionOrderCode)
+  assert.equal(Number(joined[0].routeId), config.routeId)
+  assert.equal(Number(joined[0].routeVersionId), config.routeVersionId)
+  return activeOrderId
+}
+
 async function performActiveOrderJoin(page, config) {
-  const section = page.locator('[data-team-leader-active-order-config]').first()
-  await section.getByRole('button', { name: '新增活跃订单' }).click()
-  const dialog = page.locator('[data-team-leader-active-order-add-dialog]').first()
-  await dialog.waitFor({ state: 'visible', timeout: 10000 })
-  await fillFormItem(dialog, '生产订单ID', config.workOrderId)
-  await fillFormItem(dialog, '路线ID', config.routeId)
-  await fillFormItem(dialog, '路线版本ID', config.routeVersionId)
-  await fillFormItem(dialog, '调拨单ID列表', config.transferIds.join(','))
+  const { dialog, option } = await openOrderCandidate(page, config.productionOrderCode)
+  assert.equal(await option.getAttribute('data-team-leader-active-order-candidate-state'), 'ADDABLE')
+  await option.click()
   const listResponsePromise = page.waitForResponse((response) =>
     response.url().includes('/mes/pro/process-pool/team-leader/active-order/list')
       && response.request().method() === 'GET'
   , { timeout: 30000 }).catch((error) => ({ activeOrderListResponseError: error }))
-  const addRequestPromise = page.waitForRequest((request) =>
-    request.url().includes('/mes/pro/process-pool/team-leader/active-order/add')
-      && request.method() === 'POST'
-  , { timeout: 30000 })
-  const activeOrderId = await clickButtonAndWaitForSuccess(
-    dialog,
-    '加入活跃订单',
-    '/mes/pro/process-pool/team-leader/active-order/add'
-  )
-  const addPayload = (await addRequestPromise).postDataJSON()
-  assert.deepEqual(
-    Object.keys(addPayload).sort(),
-    ['routeId', 'routeVersionId', 'transferIds', 'workOrderId'],
-    '新增活跃订单请求体必须提交正式 workOrderId、routeId、routeVersionId 和 transferIds。'
-  )
-  assert.equal(Number(addPayload.workOrderId), Number(config.workOrderId), '新增活跃订单必须提交正式生产订单 ID。')
-  assert.equal(Number(addPayload.routeId), Number(config.routeId), '新增活跃订单必须提交正式路线 ID。')
-  assert.equal(Number(addPayload.routeVersionId), Number(config.routeVersionId), '新增活跃订单必须提交正式路线版本 ID。')
-  assert.deepEqual(addPayload.transferIds, config.transferIds, '新增活跃订单必须提交正式调拨单 ID 列表。')
+  const [response] = await Promise.all([
+    page.waitForResponse((res) => res.url().endsWith('/mes/pro/process-pool/team-leader/active-order/add')
+      && res.request().method() === 'POST'),
+    dialog.locator('[data-team-leader-active-order-add-submit]').click()
+  ])
+  const addPayload = response.request().postDataJSON()
+  assert.ok(response.ok(), `新增活跃订单 HTTP 失败：${response.status()}`)
+  const addBody = await response.json()
+  assert.equal(addBody.code, 0, `新增活跃订单失败：${responseMessage(addBody)}`)
   const listResponse = await listResponsePromise
   if (listResponse.activeOrderListResponseError) {
     failFast(`加入活跃订单后未捕获到活跃订单列表刷新响应：${listResponse.activeOrderListResponseError.message}`, [{
@@ -1828,29 +1888,18 @@ async function performActiveOrderJoin(page, config) {
   assert.ok(listResponse.ok(), `活跃订单列表刷新 HTTP 失败：${listResponse.status()}`)
   const listBody = await listResponse.json()
   assert.equal(listBody.code, 0, `活跃订单列表刷新业务失败：${listBody.msg || listBody.message || 'unknown'}`)
-  const refreshedRows = Array.isArray(listBody.data) ? listBody.data : []
-  const rows = refreshedRows.some((row) =>
-    Number(row.id) === Number(activeOrderId) && Number(row.workOrderId) === Number(config.workOrderId)
-  )
-    ? refreshedRows
-    : await reloadActiveOrderRows(page)
-  assert.ok(
-    rows.some((row) => Number(row.id) === Number(activeOrderId) && Number(row.workOrderId) === Number(config.workOrderId)),
-    '加入活跃订单后，刷新列表必须返回同一 activeOrderId 和 workOrderId。'
-  )
-  const joinedRow = rows.find((row) => Number(row.id) === Number(activeOrderId)
-    && Number(row.workOrderId) === Number(config.workOrderId))
+  const activeOrderId = requireJoinedActiveOrder(config, addBody.data, addPayload, listBody.data)
   return {
     key: 'joinActiveOrder',
-    label: '生产组长通过真实页面提交正式路线加入活跃订单',
+    label: '生产组长选择正式候选加入活跃订单并核对路线',
     roleKey: 'productionLeader',
     status: 'PASS',
     acceptanceIds: ['AC-M04'],
     activeOrderId,
     workOrderId: config.workOrderId,
     workOrderCode: config.productionOrderCode,
-    routeId: joinedRow?.routeId || config.routeId,
-    routeVersionId: joinedRow?.routeVersionId || config.routeVersionId,
+    routeId: config.routeId,
+    routeVersionId: config.routeVersionId,
     submittedPayloadKeys: Object.keys(addPayload).sort()
   }
 }
@@ -1989,63 +2038,29 @@ async function verifyScheduleOrderErpCandidateAdmission(page, config) {
 }
 
 async function verifyActiveOrderConflictRouteFailure(page, config, joinEvidence) {
-  const section = page.locator('[data-team-leader-active-order-config]').first()
-  await section.getByRole('button', { name: '新增活跃订单' }).click()
-  const dialog = page.locator('[data-team-leader-active-order-add-dialog]').first()
-  await dialog.waitFor({ state: 'visible', timeout: 10000 })
-  const conflictingRouteId = Number(config.routeId) + 1
-  await fillFormItem(dialog, '生产订单ID', config.workOrderId)
-  await fillFormItem(dialog, '路线ID', conflictingRouteId)
-  await fillFormItem(dialog, '路线版本ID', config.routeVersionId)
-  await fillFormItem(dialog, '调拨单ID列表', config.transferIds.join(','))
-  const addRequestPromise = page.waitForRequest((request) =>
-    request.url().includes('/mes/pro/process-pool/team-leader/active-order/add')
-      && request.method() === 'POST'
-  , { timeout: 30000 })
-  const addResponsePromise = page.waitForResponse((response) =>
-    response.url().includes('/mes/pro/process-pool/team-leader/active-order/add')
-      && response.request().method() === 'POST'
-  , { timeout: 30000 })
-  await dialog.getByRole('button', { name: '加入活跃订单' }).click()
-  const addPayload = (await addRequestPromise).postDataJSON()
-  const addResponse = await addResponsePromise
-  const addBody = await addResponse.json()
-  assert.equal(Number(addPayload.workOrderId), Number(config.workOrderId), '冲突路线失败路径必须提交正式生产订单 ID。')
-  assert.equal(Number(addPayload.routeId), conflictingRouteId, '冲突路线失败路径必须提交冲突路线 ID。')
-  assert.equal(Number(addPayload.routeVersionId), Number(config.routeVersionId), '冲突路线失败路径必须提交正式路线版本 ID。')
-  assert.deepEqual(addPayload.transferIds, config.transferIds, '冲突路线失败路径必须仍提交正式调拨单 ID 列表。')
-  assert.notEqual(addBody?.code, 0, '冲突路线加入活跃订单必须被后端 fail-fast 拒绝。')
-  await dialog.getByRole('button', { name: '取消' }).click()
-  await dialog.waitFor({ state: 'hidden', timeout: 10000 })
-  const rows = await reloadActiveOrderRows(page)
-  assert.ok(Array.isArray(rows), '冲突路线失败后活跃订单列表必须仍可读取。')
-  assert.ok(
-    rows.some((row) => Number(row.id) === Number(joinEvidence.activeOrderId)
-      && Number(row.workOrderId) === Number(config.workOrderId)),
-    '冲突路线失败后必须保留原合法 activeOrderId。'
-  )
-  return {
-    key: 'activeOrderConflictRouteRejected',
-    label: '生产组长冲突路线加入活跃订单被拒绝',
-    roleKey: 'productionLeader',
-    status: 'PASS',
-    acceptanceIds: ['AC-M04'],
-    activeOrderId: joinEvidence.activeOrderId,
-    workOrderId: config.workOrderId,
-    routeId: conflictingRouteId,
-    routeVersionId: config.routeVersionId,
-    responseCode: addBody?.code,
-    submittedPayloadKeys: Object.keys(addPayload).sort()
+  const writes = []
+  const track = (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/active-order/add')) writes.push(request.url())
   }
-}
-
-async function loadActiveOrderTransferTraceViaAuth(page, activeOrderId, label) {
-  const endpoint = `/admin-api/mes/pro/process-pool/team-leader/active-order/transfer-trace?activeOrderId=${encodeURIComponent(activeOrderId)}`
-  const result = await fetchWithPageAuth(page, endpoint)
-  assert.ok(result.ok, `${label} HTTP 失败：${result.status}`)
-  assert.equal(result.body?.code, 0, `${label} 业务失败：${responseMessage(result.body)}`)
-  assert.ok(Array.isArray(result.body.data), `${label} 必须返回数组。`)
-  return result.body.data
+  page.on('request', track)
+  try {
+    const { dialog, option } = await openOrderCandidate(page, config.conflictingOrderCode)
+    assert.equal(await option.getAttribute('data-team-leader-active-order-candidate-state'), 'BLOCKED')
+    const reason = await option.locator('[data-team-leader-active-order-blocked-reason]').innerText()
+    assert.match(reason, /路线|版本/)
+    assert.ok(await option.locator('xpath=ancestor::li[@role="option"]').isDisabled())
+    assert.ok(await dialog.locator('[data-team-leader-active-order-add-submit]').isDisabled())
+    await dialog.getByRole('button', { name: '取消' }).click()
+    await dialog.waitFor({ state: 'hidden' })
+    assert.equal(writes.length, 0, '冲突候选不得触发加入请求。')
+    return {
+      key: 'activeOrderConflictRouteRejected', label: '生产组长路线冲突候选不可提交',
+      roleKey: 'productionLeader', status: 'PASS', acceptanceIds: ['AC-M04'],
+      activeOrderId: joinEvidence.activeOrderId, blockedOrderCode: config.conflictingOrderCode, reason
+    }
+  } finally {
+    page.off('request', track)
+  }
 }
 
 function hasFormalTransferTraceSourceFields(row) {
@@ -2083,21 +2098,26 @@ async function verifyActiveOrderTransferTraceReadOnly(page, config, joinEvidence
   }
   page.on('request', trackMutationRequest)
   try {
-    const section = page.locator('[data-team-leader-active-order-transfer-trace]').first()
-    await section.waitFor({ state: 'visible', timeout: 60000 })
-    const visibleTraceForActiveOrder = await page
-      .locator('[data-transfer-trace-active-order-id]')
-      .filter({ hasText: String(targetActiveOrderId) })
-      .first()
-      .waitFor({ state: 'visible', timeout: 15000 })
-      .then(() => true)
-      .catch(() => false)
-
-    const apiRows = await loadActiveOrderTransferTraceViaAuth(
-      page,
-      targetActiveOrderId,
-      '活跃订单调拨库存追溯只读端点'
-    )
+    const section = page.locator('[data-team-leader-active-order-transfer-trace]')
+    if (!await section.isVisible()) {
+      return buildStructuredBlockerEvidence(evidenceKey, '活跃订单调拨库存追溯', 'productionLeader',
+        'E2E_TRANSFER_TRACE_ENTRY', acceptanceIds, '没有正式页面入口，不能通过接口替代调拨追溯验收。')
+    }
+    const [response] = await Promise.all([
+      page.waitForResponse((res) => {
+        const url = new URL(res.url())
+        return res.request().method() === 'GET' && url.pathname.endsWith('/active-order/transfer-trace')
+          && url.searchParams.get('activeOrderId') === String(targetActiveOrderId)
+      }),
+      page.reload()
+    ])
+    assert.ok(response.ok(), '调拨追溯读取失败。')
+    const body = await response.json()
+    assert.equal(body.code, 0, responseMessage(body))
+    const apiRows = body.data
+    assert.ok(Array.isArray(apiRows), '调拨追溯必须返回数组。')
+    const visibleTraceForActiveOrder = await section.locator('[data-transfer-trace-active-order-id]')
+      .filter({ hasText: String(targetActiveOrderId) }).first().isVisible()
     const traceRows = apiRows.filter((row) => Number(row.activeOrderId) === Number(targetActiveOrderId))
     if (!traceRows.length) {
       return buildStructuredBlockerEvidence(
@@ -2202,29 +2222,13 @@ async function verifyPqcActiveOrderReadOnly(page, config, actionEvidence) {
     }])
   }
 
-  const targetUrl = new URL('/mes/pro/feedback/edhr-batch-pqc-fill', config.frontendUrl)
-  targetUrl.searchParams.set('workOrderId', String(config.workOrderId))
-  targetUrl.searchParams.set('routeId', String(config.routeId))
-  await page.goto(targetUrl.toString(), { waitUntil: 'domcontentloaded', timeout: 90000 })
-  await page.locator('[data-frontline-pqc-operator]').first().waitFor({ state: 'visible', timeout: 60000 })
-  const activeOrders = await loadPqcActiveOrdersViaAuth(page, 'PQC 活跃订单只读列表')
-  assert.ok(Array.isArray(activeOrders), 'PQC 活跃订单只读列表必须返回数组。')
-  const activeOrder = findTargetActiveOrder(activeOrders, config)
-  assert.ok(activeOrder, 'PQC 活跃订单只读列表必须包含生产组长加入的同一工单和路线。')
-
-  const processResult = await loadPqcProcessesViaAuth(page, config, 'PQC 活跃订单工序只读列表', {
-    key: 'activeOrderCrossRoleReadOnly',
-    label: 'PQC 检验员通过真实页面只读同一 activeOrderId',
-    roleKey: 'pqcInspector',
-    acceptanceIds: ['AC-M04', 'AC-D13', 'AC-D24'],
-    activeOrderId: joinEvidence.activeOrderId
-  })
-  if (!processResult.ok) {
-    return processResult.blocker
-  }
+  await page.goto(new URL(PQC_FILL_ROUTE, config.frontendUrl).toString(), { waitUntil: 'domcontentloaded' })
+  const processResult = await selectPqcOrder(page, config, joinEvidence.activeOrderId)
+  if (!processResult.ok) return processResult.blocker
   const processes = processResult.data
   assert.ok(Array.isArray(processes), 'PQC 活跃订单工序只读列表必须返回数组。')
-  const matchingActiveOrder = processes.some((process) => Number(process.activeOrderId) === Number(joinEvidence.activeOrderId))
+  const matchingActiveOrder = processes.length > 0 && processes.every((process) =>
+    Number(process.activeOrderId) === Number(joinEvidence.activeOrderId) && Number(process.routeId) === config.routeId)
   if (!matchingActiveOrder) {
     return buildPqcProcessSourceBlocker({
       key: 'activeOrderCrossRoleReadOnly',
@@ -2238,7 +2242,7 @@ async function verifyPqcActiveOrderReadOnly(page, config, actionEvidence) {
     })
   }
 
-  return {
+  const evidence = {
     key: 'activeOrderCrossRoleReadOnly',
     label: 'PQC 检验员通过真实页面只读同一 activeOrderId',
     roleKey: 'pqcInspector',
@@ -2247,44 +2251,40 @@ async function verifyPqcActiveOrderReadOnly(page, config, actionEvidence) {
     activeOrderId: joinEvidence.activeOrderId,
     workOrderId: config.workOrderId,
     routeId: config.routeId,
-    sourceActionKey: joinEvidence.key
+    sourceActionKey: joinEvidence.key,
+    processCount: processes.length
   }
+  // Keep the server snapshots in memory only. Never serialize employee or returned submission data.
+  pqcProcessSnapshots.set(evidence, processes)
+  return evidence
 }
 
-async function loadPqcActiveOrdersViaAuth(page, label) {
-  const result = await fetchWithPageAuth(page, '/admin-api/mes/pro/feedback/frontline/device-account/pqc/active-orders')
-  assert.ok(result.ok, `${label} HTTP 失败：${result.status}`)
-  assert.equal(result.body?.code, 0, `${label} 业务失败：${responseMessage(result.body)}`)
-  assert.ok(Array.isArray(result.body.data), `${label} 必须返回数组。`)
-  return result.body.data
-}
+const pqcProcessSnapshots = new WeakMap()
 
-async function loadPqcProcessesViaAuth(page, config, label, structured) {
-  const endpoint = `/admin-api/mes/pro/feedback/frontline/device-account/pqc/active-order/processes?workOrderId=${encodeURIComponent(config.workOrderId)}&routeId=${encodeURIComponent(config.routeId)}`
-  const result = await fetchWithPageAuth(page, endpoint)
-  if (!result.ok || !isBusinessSuccess(result.body) || !Array.isArray(result.body?.data)) {
-    if (structured) {
-      return {
-        ok: false,
-        blocker: buildPqcProcessSourceBlocker({
-          ...structured,
-          config,
-          responseStatus: result.status,
-          responseCode: result.body?.code,
-          responseMessage: responseMessage(result.body),
-          description: `${label} 未返回可用于真实 E2E 的待执行 PQC 工序任务，HTTP=${result.status}，业务=${responseMessage(result.body)}；需补齐正式 PQC task/source event 数据后才能证明该动作。`
-        })
-      }
-    }
-    throw new Error(`${label} 失败，HTTP=${result.status}，业务=${responseMessage(result.body)}`)
+async function selectPqcOrder(page, config, activeOrderId) {
+  await page.locator('[data-pqc-order-summary-card]').click()
+  const search = page.locator('[data-pqc-order-search-input]')
+  await search.fill(config.productionOrderCode)
+  const row = page.locator('tr').filter({ has: page.getByText(config.productionOrderCode, { exact: true }) })
+  const [response] = await Promise.all([
+    page.waitForResponse((res) => {
+      const url = new URL(res.url())
+      return res.request().method() === 'GET' && url.pathname.endsWith('/mes/pro/feedback/frontline/device-account/pqc/active-order/processes')
+        && url.searchParams.get('activeOrderId') === String(activeOrderId)
+    }),
+    row.locator('[data-pqc-order-option]').click()
+  ])
+  const body = await response.json()
+  if (!response.ok() || !isBusinessSuccess(body) || !Array.isArray(body.data)) {
+    return { ok: false, blocker: buildPqcProcessSourceBlocker({
+      key: 'activeOrderCrossRoleReadOnly', label: 'PQC 活跃订单工序', roleKey: 'pqcInspector',
+      acceptanceIds: ['AC-M04', 'AC-D13', 'AC-D24'], config, activeOrderId,
+      responseStatus: response.status(), responseCode: body.code, responseMessage: responseMessage(body),
+      description: `PQC 工序任务加载失败：${responseMessage(body)}`
+    }) }
   }
-  if (structured) {
-    return {
-      ok: true,
-      data: result.body.data
-    }
-  }
-  return result.body.data
+  await expectTextIncludes(page.locator('[data-pqc-order-code]'), config.productionOrderCode)
+  return { ok: true, data: body.data }
 }
 
 function buildPqcProcessSourceBlocker({
@@ -2333,86 +2333,35 @@ async function verifyPqcRegulationItemsRendered(page, config, actionEvidence) {
     }
   }
 
-  const processes = await loadPqcProcessesViaAuth(page, config, 'PQC 已发布规程项目只读列表')
-  const matchingProcesses = processes.filter((process) =>
-    Number(process.activeOrderId) === Number(joinEvidence.activeOrderId)
-      && Number(process.regulationVersionId) > 0
-      && Number(process.pqcTaskId) > 0
-      && Array.isArray(process.inspectionItems)
-      && process.inspectionItems.length > 0
-  )
-  if (!matchingProcesses.length) {
-    return {
-      key: 'pqcRegulationItemsRendered',
-      label: 'PQC 页面按已发布 QA 规程渲染检验项目',
-      roleKey: 'pqcInspector',
-      status: 'BLOCKED',
-      category: 'E2E_QA_REGULATION',
-      acceptanceIds: ['AC-D17', 'AC-D19', 'AC-D24', 'AC-D31'],
-      activeOrderId: joinEvidence.activeOrderId,
-      processCount: processes.length,
-      description: 'PQC 工序列表没有返回带 regulationVersionId、pqcTaskId 和 inspectionItems 的正式规程快照；不能证明页面按 QA 规程动态渲染。'
-    }
+  const tasks = pqcProcessSnapshots.get(readOnlyEvidence).flatMap((process) => process.pqcTaskOptions)
+    .filter((task) => task.taskStatus === 'PENDING'
+      && Number(task.regulationVersionId) === Number(config.qaRegulationVersionId))
+  const entries = await page.locator('[data-pqc-inspection-entry]').evaluateAll((nodes) =>
+    nodes.map((node) => node.dataset.pqcInspectionEntry))
+  const selected = tasks.find((task) => task.inspectionItems.length > 0 && task.inspectionItems.every((item) =>
+    entries.includes(pqcRowKey(task, item))))
+  if (!selected) {
+    return buildPqcProcessSourceBlocker({ key: 'pqcRegulationItemsRendered', label: 'PQC 正式规程项目',
+      roleKey: 'pqcInspector', acceptanceIds: ['AC-D17', 'AC-D19', 'AC-D24', 'AC-D31'], config,
+      activeOrderId: joinEvidence.activeOrderId, processCount: readOnlyEvidence.processCount,
+      description: '页面没有完整展示对应规程版本的待签名检验任务。' })
   }
-
-  const invalidItem = matchingProcesses
-    .flatMap((process) => process.inspectionItems.map((item) => ({ process, item })))
-    .find(({ item }) => !item.itemCode || !item.itemName || !item.inspectionMethod || !item.standardText || !item.resultType)
-  assert.equal(invalidItem, undefined, 'PQC 检验项目必须包含项目编码、名称、方法、标准和结果类型。')
-
-  const selectedPqcProcess = matchingProcesses[0]
-  const itemCount = matchingProcesses.reduce((sum, process) => sum + process.inspectionItems.length, 0)
-  const inspectionTypes = [...new Set(matchingProcesses.map((process) => process.inspectionType).filter(Boolean))]
-  const regulationVersionIds = [...new Set(matchingProcesses.map((process) => process.regulationVersionId))]
-  const configuredVersionId = Number(config.qaRegulationVersionId)
-  const configuredVersionObserved = Number.isFinite(configuredVersionId) && configuredVersionId > 0
-    ? regulationVersionIds.some((versionId) => Number(versionId) === configuredVersionId)
-    : false
-  const plannedQuantities = matchingProcesses
-    .map((process) => Number(process.plannedInspectionQuantity))
-    .filter((value) => Number.isFinite(value) && value > 0)
-  assert.ok(plannedQuantities.length > 0, 'PQC 任务必须带出大于 0 的计划检验数量。')
-  const visibleStandardTexts = (await page.locator('[data-pqc-standard-button]').allTextContents())
-    .map((text) => text.replace(/\s+/g, ' ').trim())
-    .filter(Boolean)
-  const visibleMethodTexts = (await page.locator('[data-pqc-method-button]').allTextContents())
-    .map((text) => text.replace(/\s+/g, ' ').trim())
-    .filter(Boolean)
-  const visibleActionTexts = (await page.locator('.frontline-pqc-choice-actions').allTextContents())
-    .map((text) => text.replace(/\s+/g, ' ').trim())
-    .filter(Boolean)
-  assert.ok(visibleStandardTexts.length > 0, 'PQC 页面必须可见渲染 QA 规程接收标准。')
-  assert.ok(visibleMethodTexts.length > 0, 'PQC 页面必须可见渲染 QA 规程检验方法。')
-  assert.ok(visibleActionTexts.length > 0, 'PQC 页面必须可见渲染判定/逐件填写操作。')
-  const visibleStandardText = visibleStandardTexts.join('\n')
-  const visibleMethodText = visibleMethodTexts.join('\n')
-  const visibleActionText = visibleActionTexts.join('\n')
-  const matchesResultEntryAction = (resultType) => {
-    const normalized = String(resultType || '').trim().toUpperCase()
-    if (normalized === 'NUMBER' || normalized === 'NUMERIC') {
-      return visibleActionText.includes('快速填写')
-    }
-    if (normalized === 'BOOLEAN' || normalized === 'CHOICE' || normalized === 'PASS_FAIL') {
-      return visibleActionText.includes('全部合格') && visibleActionText.includes('全部不良')
-    }
-    return visibleActionText.includes('逐件选择') || visibleActionText.includes('快速填写')
+  const items = []
+  for (const item of selected.inspectionItems) {
+    const rowKey = pqcRowKey(selected, item)
+    const row = pqcInspectionRow(page, rowKey)
+    await row.locator('[data-pqc-facts-button]').click()
+    const facts = page.locator('[data-pqc-facts-dialog]')
+    assert.ok(item.inspectionMethod?.trim() && item.standardText?.trim(), '正式检验项目缺少方法或标准。')
+    await expectTextIncludes(facts.locator('[data-pqc-method-detail-text]'), item.inspectionMethod)
+    await expectTextIncludes(facts.locator('[data-pqc-standard-detail-text]'), item.standardText)
+    await facts.getByRole('button', { name: '关闭方法和标准弹框' }).click()
+    const quantity = Number(selected.inspectionRuleKey === 'FIRST' ? item.firstInspectionQuantity : item.plannedInspectionQuantity)
+    assert.ok(Number.isSafeInteger(quantity) && quantity > 0, `项目 ${item.itemCode} 缺少正式检验数量。`)
+    assert.ok(['BOOLEAN', 'NUMERIC'].includes(item.resultType), `当前验收不支持 ${item.resultType}。`)
+    items.push({ rowKey, quantity, itemCode: item.itemCode, resultType: item.resultType,
+      equipmentIds: item.equipmentOptions?.map((option) => String(option.equipmentId)) })
   }
-  const visibleFormalItem = selectedPqcProcess.inspectionItems
-    .map((item) => ({ process: selectedPqcProcess, item }))
-    .find(({ item }) => {
-      const method = String(item.inspectionMethod || '').trim()
-      const standard = String(item.standardText || '').trim()
-      return method
-        && standard
-        && visibleMethodText.includes(method)
-        && visibleStandardText.includes(standard)
-        && matchesResultEntryAction(item.resultType)
-    })
-  assert.ok(
-    visibleFormalItem,
-    'PQC 页面可见卡片和操作必须至少匹配一条正式 QA 规程项目的方法、标准和判定录入方式。'
-  )
-
   return {
     key: 'pqcRegulationItemsRendered',
     label: 'PQC 页面按已发布 QA 规程渲染检验项目',
@@ -2420,26 +2369,25 @@ async function verifyPqcRegulationItemsRendered(page, config, actionEvidence) {
     status: 'PASS',
     acceptanceIds: ['AC-D17', 'AC-D19', 'AC-D24', 'AC-D31'],
     activeOrderId: joinEvidence.activeOrderId,
-    processCount: matchingProcesses.length,
-    routeProcessId: requirePositiveFormalId(selectedPqcProcess.routeProcessId, 'PQC 页面选中路线工序'),
-    processId: requirePositiveFormalId(selectedPqcProcess.processId, 'PQC 页面选中工序'),
-    pqcTaskId: requirePositiveFormalId(selectedPqcProcess.pqcTaskId, 'PQC 页面选中任务'),
-    selectedRegulationVersionId: requirePositiveFormalId(
-      selectedPqcProcess.regulationVersionId,
-      'PQC 页面选中规程版本'
-    ),
-    itemCount,
-    inspectionTypes,
-    regulationVersionIds,
-    configuredVersionId,
-    configuredVersionObserved,
-    plannedQuantities,
-    visibleMetadataCount: visibleMetaTexts.length,
-    sampleInspectionMethod: visibleFormalItem.item.inspectionMethod,
-    sampleStandardText: visibleFormalItem.item.standardText,
-    sampleResultType: visibleFormalItem.item.resultType,
-    sampleResultTypeLabel: formatResultTypeLabel(visibleFormalItem.item.resultType)
+    processCount: readOnlyEvidence.processCount,
+    routeProcessId: selected.routeProcessId,
+    processId: selected.processId,
+    qaProcessId: requirePositiveFormalId(selected.qaProcessId, 'PQC 检验工序'),
+    pqcTaskId: requirePositiveFormalId(selected.pqcTaskId, 'PQC 页面选中任务'),
+    selectedRegulationVersionId: selected.regulationVersionId,
+    items,
+    plannedQuantities: items.map((item) => item.quantity)
   }
+}
+
+function pqcRowKey(task, item) {
+  return `${task.regulationVersionId}:${task.qaProcessId}:${item.itemCode}:${task.inspectionRuleKey}:${task.pqcTaskId}`
+}
+
+function pqcInspectionRow(page, rowKey) {
+  return page.locator('[data-pqc-inspection-item-table] tr').filter({
+    has: page.locator(`[data-pqc-inspection-entry=${JSON.stringify(rowKey)}]`)
+  })
 }
 
 async function waitForPqcInspectionQuantityHydrated(page, quantityInput, plannedQuantities, timeoutMs = 30000) {
@@ -2447,7 +2395,7 @@ async function waitForPqcInspectionQuantityHydrated(page, quantityInput, planned
   let rawValue = ''
   let uiQuantity = 0
   while (Date.now() < deadline) {
-    rawValue = String(await quantityInput.inputValue().catch(() => ''))
+    rawValue = await quantityInput.inputValue()
     uiQuantity = Number(rawValue)
     if (plannedQuantities.includes(uiQuantity)) {
       return {
@@ -2610,63 +2558,8 @@ async function verifyPqcPieceDetailQuantityPrepared(page, config, actionEvidence
       state: 'visible',
       timeout: 30000
     })
-    const quantityInput = page.locator('#frontlinePqcInspectionQuantity').first()
-    await quantityInput.waitFor({ state: 'visible', timeout: 30000 })
-    const quantityResolution = await waitForPqcInspectionQuantityHydrated(page, quantityInput, plannedQuantities)
-    if (quantityResolution.status !== 'PASS') {
-      return {
-        key: 'pqcPieceDetailQuantityPrepared',
-        label: 'PQC 逐件明细数量按计划数量准备',
-        roleKey: 'pqcInspector',
-        status: 'BLOCKED',
-        category: 'E2E_PQC_PIECE_DETAIL',
-        acceptanceIds: ['AC-D27'],
-        activeOrderId: joinEvidence.activeOrderId,
-        plannedQuantities,
-        uiQuantity: quantityResolution.uiQuantity,
-        rawQuantityValue: quantityResolution.rawValue,
-        hydrationTimeoutMs: quantityResolution.timeoutMs,
-        requestBudget: requestBudgetTracker.snapshot(),
-        description: `PQC 页面检验数量未在 ${quantityResolution.timeoutMs}ms 内水合为正式 task plannedInspectionQuantity：${plannedQuantities.join(', ')}。`
-      }
-    }
-    const uiQuantity = quantityResolution.uiQuantity
-
-    const firstEntry = page.locator('[data-pqc-piece-open-button]').first()
-    if (await firstEntry.count() === 0) {
-      return {
-        key: 'pqcPieceDetailQuantityPrepared',
-        label: 'PQC 逐件明细数量按计划数量准备',
-        roleKey: 'pqcInspector',
-        status: 'BLOCKED',
-        category: 'E2E_PQC_PIECE_DETAIL',
-        acceptanceIds: ['AC-D27'],
-        activeOrderId: joinEvidence.activeOrderId,
-        plannedQuantities,
-        uiQuantity,
-        requestBudget: requestBudgetTracker.snapshot(),
-        description: 'PQC 页面没有可打开的逐件检验项目，不能证明计划数量对应完整逐件明细。'
-      }
-    }
-    const entryLabel = (await firstEntry.innerText()).replace(/\s+/g, ' ').trim()
-    await firstEntry.click()
-    const modal = page.locator('[data-pqc-piece-modal]').first()
-    await modal.waitFor({ state: 'visible', timeout: 30000 })
-    await modal.locator('.frontline-pqc-piece-row').nth(uiQuantity - 1).waitFor({
-      state: 'visible',
-      timeout: 30000
-    })
-    const rowCount = await modal.locator('.frontline-pqc-piece-row').count()
-    assert.equal(rowCount, uiQuantity, 'PQC 逐件弹窗行数必须等于页面计划检验数量。')
-    const modalTitle = (await modal.locator('h3').first().innerText()).replace(/\s+/g, ' ').trim()
-    assert.ok(
-      modalTitle.includes(`（${uiQuantity}件）`),
-      `PQC 逐件弹窗标题必须展示计划数量 ${uiQuantity} 件。`
-    )
-    const firstEntryFilledCount = await fillVisiblePqcPieceModalValues(modal)
-    await modal.getByRole('button', { name: '完成' }).click()
-    await modal.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {})
-    const completionEvidence = await completePqcPieceDetailsForSubmission(page, firstEntryFilledCount)
+    const completionEvidence = await completePqcPieceDetailsForSubmission(page, regulationEvidence)
+    if (completionEvidence.status !== 'PASS') return completionEvidence
     const requestBudget = requestBudgetTracker.snapshot()
     assert.equal(requestBudget.pieceDetailRequests, 0, 'PQC 逐件弹窗打开和填写不得触发逐项明细 GET 请求。')
     assert.equal(requestBudget.processSnapshotRequests, 0, 'PQC 逐件弹窗填写不得重新加载活跃订单工序快照。')
@@ -2681,12 +2574,9 @@ async function verifyPqcPieceDetailQuantityPrepared(page, config, actionEvidence
       workOrderId: config.workOrderId,
       routeId: config.routeId,
       plannedQuantities,
-      uiQuantity,
-      pieceRowCount: rowCount,
-      completedPieceValueCount: completionEvidence.completedPieceValueCount,
-      completedChoiceItemCount: completionEvidence.completedChoiceItemCount,
-      completedNumericItemCount: completionEvidence.completedNumericItemCount,
-      inspectionEntry: entryLabel,
+      uiQuantity: completionEvidence.completedPieceValueCount,
+      pieceRowCount: completionEvidence.completedPieceValueCount,
+      itemCounts: completionEvidence.itemCounts,
       requestBudget,
       sourceActionKey: regulationEvidence.key
     }
@@ -2695,76 +2585,59 @@ async function verifyPqcPieceDetailQuantityPrepared(page, config, actionEvidence
   }
 }
 
-async function fillVisiblePqcPieceModalValues(modal) {
-  const inputs = modal.locator('.frontline-pqc-piece-row input')
-  const inputCount = await inputs.count()
-  for (let index = 0; index < inputCount; index += 1) {
-    const input = inputs.nth(index)
-    const currentValue = (await input.inputValue()).trim()
-    if (!currentValue) {
-      await input.fill('1')
-    }
-  }
-  const passButtons = modal.locator('.frontline-pqc-piece-row button.pass')
-  const passButtonCount = await passButtons.count()
-  for (let index = 0; index < passButtonCount; index += 1) {
-    await passButtons.nth(index).click()
-  }
-  return inputCount + passButtonCount
-}
-
-async function selectFirstFormalPqcOption(select, label) {
-  await select.waitFor({ state: 'visible', timeout: 30000 })
-  const firstFormalOption = select.locator('option:not([value=""])').first()
-  await firstFormalOption.waitFor({ state: 'attached', timeout: 30000 })
-  const value = String(await firstFormalOption.getAttribute('value') || '').trim()
-  assert.ok(value, `${label}缺少可选择的正式选项。`)
+async function selectFirstFormalPqcOption(select, equipmentIds) {
+  assert.ok(equipmentIds?.length, '检验设备没有可选的正式编号。')
+  const options = await select.locator('option:not([value=""])').evaluateAll((nodes) => nodes.map((node) => node.value))
+  const value = options.find((id) => equipmentIds.includes(id))
+  assert.ok(value, '检验设备选项与规程不匹配。')
   await select.selectOption(value)
-  assert.equal(await select.inputValue(), value, `${label}必须保留真实选择结果。`)
-  return value
+  assert.equal(await select.inputValue(), value)
 }
 
-async function completePqcPieceDetailsForSubmission(page, alreadyCompletedCount = 0) {
-  let completedPieceValueCount = alreadyCompletedCount
-  let completedChoiceItemCount = 0
-  let completedNumericItemCount = 0
-  const tabs = page.locator('[data-pqc-inspection-tab]')
-  const tabCount = await tabs.count()
-  for (let index = 0; index < tabCount; index += 1) {
-    await tabs.nth(index).click()
-    const activePanel = page.locator('[data-pqc-active-inspection-panel]').first()
-    await activePanel.waitFor({ state: 'visible', timeout: 30000 })
-    const inspectionEntry = String(
-      await activePanel.getAttribute('data-pqc-inspection-entry') || index + 1
-    )
-    await selectFirstFormalPqcOption(
-      activePanel.locator('[data-pqc-equipment-select]').first(),
-      `PQC项目${inspectionEntry}检验设备`
-    )
-    await selectFirstFormalPqcOption(
-      activePanel.locator('[data-pqc-equipment-number-select]').first(),
-      `PQC项目${inspectionEntry}设备编号`
-    )
-    const passButton = activePanel.getByRole('button', { name: /^全部合格$/ }).first()
-    if (await passButton.count()) {
-      await passButton.click()
-      completedChoiceItemCount += 1
+async function completePqcPieceDetailsForSubmission(page, regulationEvidence) {
+  const itemCounts = []
+  for (const item of regulationEvidence.items) {
+    const row = pqcInspectionRow(page, item.rowKey)
+    const quantityInput = row.locator('[data-pqc-row-inspection-quantity]')
+    const plannedQuantities = [item.quantity]
+    const hydration = await waitForPqcInspectionQuantityHydrated(page, quantityInput, plannedQuantities)
+    if (hydration.status !== 'PASS') {
+      return { key: 'pqcPieceDetailQuantityPrepared', roleKey: 'pqcInspector', status: 'BLOCKED',
+        category: 'E2E_PQC_PIECE_DETAIL', acceptanceIds: ['AC-D27'], hydrationTimeoutMs: hydration.timeoutMs,
+        description: `项目 ${item.itemCode} 页面数量 ${hydration.rawValue} 与规程数量 ${item.quantity} 不一致。` }
     }
-    const pieceButton = activePanel.locator('[data-pqc-piece-open-button]').first()
-    await pieceButton.waitFor({ state: 'visible', timeout: 30000 })
-    await pieceButton.click()
-    const modal = page.locator('[data-pqc-piece-modal]').first()
-    await modal.waitFor({ state: 'visible', timeout: 30000 })
-    completedPieceValueCount += await fillVisiblePqcPieceModalValues(modal)
-    await modal.getByRole('button', { name: '完成' }).click()
-    await modal.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {})
-    completedNumericItemCount += 1
+    const edit = row.locator('[data-pqc-choice-edit]')
+    if (await edit.isVisible()) await edit.click()
+    await row.locator('[data-pqc-row-result-detail]').click()
+    const modal = page.locator('[data-pqc-result-detail-dialog]')
+    const samples = modal.locator('[data-pqc-result-detail-table] [role="listitem"]')
+    await samples.nth(item.quantity - 1).waitFor({ state: 'visible' })
+    assert.equal(await samples.count(), item.quantity, '逐件行数必须等于当前项目的检验数量。')
+    for (let index = 0; index < item.quantity; index++) {
+      await expectTextIncludes(samples.nth(index), `第 ${index + 1} 件`)
+    }
+    if (item.resultType === 'BOOLEAN') {
+      await modal.getByRole('button', { name: /^全部合格$/ }).click()
+      assert.equal(await modal.getByRole('switch', { checked: true }).count(), item.quantity)
+    } else {
+      const values = JSON.parse(envValue('RRM_PQC_MEASUREMENTS_JSON'))[item.rowKey]
+      assert.ok(Array.isArray(values) && values.length === item.quantity && values.every(Number.isFinite),
+        `项目 ${item.itemCode} 必须提供逐件实测值。`)
+      for (const [index, value] of values.entries()) {
+        await samples.nth(index).locator('input[data-pqc-result-detail-input]').fill(String(value))
+      }
+    }
+    await modal.locator('[data-pqc-result-detail-save]').click()
+    await modal.waitFor({ state: 'hidden' })
+    if (await row.locator('[data-pqc-equipment-select]').count()) {
+      await selectFirstFormalPqcOption(row.locator('[data-pqc-equipment-select]'), item.equipmentIds)
+    } else {
+      await row.locator('[data-pqc-no-equipment]').waitFor({ state: 'visible' })
+    }
+    itemCounts.push(item.quantity)
   }
-  return {
-    completedPieceValueCount,
-    completedChoiceItemCount,
-    completedNumericItemCount
-  }
+  assert.ok(itemCounts.length > 0, '未填写任何检验项目。')
+  return { status: 'PASS', itemCounts, completedPieceValueCount: itemCounts.reduce((sum, count) => sum + count, 0) }
 }
 
 function resolveCurrentUserId(permissionInfo) {
@@ -3305,7 +3178,7 @@ function buildPqcFormalSubmissionBlocker(category, description, extra = {}) {
 
 function requirePositiveFormalId(value, label) {
   const numberValue = Number(value)
-  assert.ok(Number.isFinite(numberValue) && numberValue > 0, `${label} 必须是大于 0 的正式 ID。`)
+  assert.ok(Number.isSafeInteger(numberValue) && numberValue > 0, `${label} 必须是大于 0 的正式 ID。`)
   return numberValue
 }
 
@@ -3338,22 +3211,6 @@ function buildProductionFillUrl(config, context) {
   appendQueryValue(query, 'idempotencyKey', context.idempotencyKey)
   appendQueryValue(query, 'processPoolSubmissionIdempotencyKey', context.processPoolSubmissionIdempotencyKey)
   return `${config.frontendUrl}${PRODUCTION_FILL_ROUTE}?${query.toString()}`
-}
-
-function buildPqcFillUrl(config, context, employeeEvidence, signatureId) {
-  const query = new URLSearchParams()
-  appendQueryValue(query, 'workOrderId', config.workOrderId)
-  appendQueryValue(query, 'workOrderCode', config.productionOrderCode)
-  appendQueryValue(query, 'routeId', config.routeId)
-  appendQueryValue(query, 'productionSubmitEventId', context.processPoolEventId)
-  appendQueryValue(query, 'processPoolEventId', context.processPoolEventId)
-  appendQueryValue(query, 'routeProcessId', context.routeProcessId)
-  appendQueryValue(query, 'processId', context.processId)
-  appendQueryValue(query, 'actualEmployeeId', employeeEvidence?.actualEmployeeId)
-  appendQueryValue(query, 'signatureId', signatureId)
-  appendQueryValue(query, 'regulationVersionId', config.qaRegulationVersionId)
-  appendQueryValue(query, 'pqcSubmissionIdempotencyKey', `rrm-pqc-${context.processPoolEventId}-${Date.now()}`)
-  return `${config.frontendUrl}${PQC_FILL_ROUTE}?${query.toString()}`
 }
 
 async function fetchPqcPrereqData(page, endpoint, label) {
@@ -3565,55 +3422,47 @@ async function waitForFrontlineProductionSubmitReady(page, submitButton) {
   return { status: 'BLOCKED', ...latestState }
 }
 
-async function readPqcSubmitState(page, submitButton) {
-  const [disabled, topCards, inspectionPanels, visibleErrors, signatureIdQuery] = await Promise.all([
-    submitButton.isDisabled().catch(() => true),
-    page.locator('[data-frontline-pqc-operator] .frontline-top-card')
-      .allInnerTexts()
-      .catch(() => []),
-    page.locator('[data-frontline-pqc-operator] [data-pqc-active-inspection-panel], [data-frontline-pqc-operator] [data-pqc-standard-button], [data-frontline-pqc-operator] [data-pqc-method-button]')
-      .allInnerTexts()
-      .catch(() => []),
-    page.locator('.el-message, .el-message__content')
-      .allInnerTexts()
-      .catch(() => []),
-    page.evaluate(() => new URL(window.location.href).searchParams.get('signatureId'))
-      .catch(() => null)
-  ])
+function requirePqcReceipt(receipt, expectedTaskId) {
+  const submittedTaskId = requirePositiveFormalId(receipt?.pqcTaskId, '提交回执任务')
+  assert.equal(submittedTaskId, expectedTaskId, 'PQC 回执必须属于本次准备的任务。')
   return {
-    disabled,
-    signatureIdQuery,
-    statusText: [
-      ...topCards,
-      ...inspectionPanels,
-      ...visibleErrors
-    ].map((text) => text.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ')
+    submittedTaskId,
+    eventId: requirePositiveFormalId(receipt.pqcEventId, '正式检验事件'),
+    signatureId: requirePositiveFormalId(receipt.signatureId, '正式签名'),
+    recordId: requirePositiveFormalId(receipt.pqcRecordId, '正式检验记录')
   }
 }
 
-async function waitForPqcSubmitReady(page, submitButton, expectedSignatureId) {
-  const startedAt = Date.now()
-  let latestState = { disabled: true, signatureIdQuery: null, statusText: '' }
-  while (Date.now() - startedAt < 60000) {
-    latestState = await readPqcSubmitState(page, submitButton)
-    if (!latestState.disabled && Number(latestState.signatureIdQuery) === Number(expectedSignatureId)) {
-      return { status: 'PASS', ...latestState }
-    }
-    await page.waitForTimeout(500)
+async function signPqcTask(page, regulationEvidence) {
+  const row = pqcInspectionRow(page, regulationEvidence.items[0].rowKey)
+  await row.locator('[data-pqc-row-signature]').click()
+  const dialog = page.locator('[data-pqc-signature-dialog]')
+  const method = await dialog.locator('[data-pqc-signature-method]').innerText()
+  const credential = dialog.locator('[data-pqc-signature-password]')
+  if (method.includes('六位 PIN 码')) {
+    const pin = envValue('RRM_PQC_SIGNATURE_PIN')
+    assert.ok(/^\d{6}$/.test(pin), '请为当前检验人提供六位签名 PIN。')
+    const inputs = credential.locator('input[inputmode="numeric"]')
+    for (let index = 0; index < 6; index++) await inputs.nth(index).fill(pin[index])
+  } else {
+    assert.match(method, /登录密码/)
+    const password = envValue('RRM_PQC_SIGNATURE_PASSWORD')
+    assert.ok(password, '缺少实际检验人签名密码。')
+    await credential.locator('input[type="password"]').fill(password)
+    await dialog.locator('[data-pqc-submit-confirm-accept]').click()
   }
-  return { status: 'BLOCKED', ...latestState }
 }
 
-async function submitFrontlineProductionForPqcPrereq(page, config, context) {
+async function submitFrontlineProduction(page, config, context) {
   const submitButton = page.locator('[data-frontline-production-operator] .frontline-production-submit-button').first()
   await submitButton.waitFor({ state: 'visible', timeout: 30000 })
   const readyResult = await waitForFrontlineProductionSubmitReady(page, submitButton)
   if (readyResult.status !== 'PASS') {
     return {
       status: 'BLOCKED',
-      category: 'E2E_PQC_SOURCE_EVENT',
+      category: 'E2E_PRODUCTION_EVENT',
       disabledState: readyResult.statusText,
-      description: `生产填写页提交按钮仍为禁用状态，不能生成 PQC 正式提交所需 source event。当前页面状态：${readyResult.statusText || '未读取到上下文'}。`
+      description: `生产填写页提交按钮仍为禁用状态，不能生成独立生产报工事件。当前页面状态：${readyResult.statusText || '未读取到上下文'}。`
     }
   }
   const submitResponsePromise = page.waitForResponse((response) =>
@@ -3625,14 +3474,14 @@ async function submitFrontlineProductionForPqcPrereq(page, config, context) {
   if (submitResponse.frontlineSubmitResponseError) {
     return {
       status: 'BLOCKED',
-      category: 'E2E_PQC_SOURCE_EVENT',
+      category: 'E2E_PRODUCTION_EVENT',
       description: `点击生产填写提交后未捕获 ${FRONTLINE_SUBMIT_ENDPOINT} 响应：${submitResponse.frontlineSubmitResponseError.message}`
     }
   }
   if (!submitResponse.ok()) {
     return {
       status: 'BLOCKED',
-      category: 'E2E_PQC_SOURCE_EVENT',
+      category: 'E2E_PRODUCTION_EVENT',
       responseStatus: submitResponse.status(),
       description: `生产填写提交 HTTP 失败：${submitResponse.status()}。`
     }
@@ -3641,7 +3490,7 @@ async function submitFrontlineProductionForPqcPrereq(page, config, context) {
   if (!isBusinessSuccess(submitBody)) {
     return {
       status: 'BLOCKED',
-      category: 'E2E_PQC_SOURCE_EVENT',
+      category: 'E2E_PRODUCTION_EVENT',
       responseCode: submitBody.code,
       responseMessage: responseMessage(submitBody),
       description: `生产填写提交业务失败：${responseMessage(submitBody)}。`
@@ -3656,13 +3505,13 @@ async function submitFrontlineProductionForPqcPrereq(page, config, context) {
   }
 }
 
-async function resolveProductionSubmitContextForPqcPrereq(page, config, actionEvidence) {
+async function resolveProductionSubmitContext(page, config, actionEvidence) {
   const regulationEvidence = actionEvidence.find((item) =>
     item.key === 'pqcRegulationItemsRendered' && item.status === 'PASS')
   if (!regulationEvidence) {
     return {
       status: 'BLOCKED',
-      category: 'E2E_PQC_SOURCE_EVENT',
+      category: 'E2E_PRODUCTION_EVENT',
       description: '准备生产 source event 前缺少 PQC 页面本轮选中任务的冻结工序证据。'
     }
   }
@@ -3722,20 +3571,20 @@ async function resolveProductionSubmitContextForPqcPrereq(page, config, actionEv
   }
 }
 
-async function preparePqcFormalSubmissionContext(page, config, actionEvidence) {
+async function verifyProductionSubmission(page, config, actionEvidence) {
   const browser = page.context().browser()
   if (!browser) {
     return {
       status: 'BLOCKED',
-      category: 'E2E_PQC_SOURCE_EVENT',
-      description: '无法创建生产填写上下文，不能生成 PQC 正式提交所需 source event。'
+      category: 'E2E_PRODUCTION_EVENT',
+      description: '无法创建生产填写上下文，不能生成独立生产报工事件。'
     }
   }
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' })
   const productionPage = await context.newPage()
   try {
     await login(productionPage, config, 'productionEmployee', config.roles.productionEmployee)
-    const productionContext = await resolveProductionSubmitContextForPqcPrereq(
+    const productionContext = await resolveProductionSubmitContext(
       productionPage,
       config,
       actionEvidence
@@ -3745,30 +3594,44 @@ async function preparePqcFormalSubmissionContext(page, config, actionEvidence) {
     await productionPage.goto(productionFillUrl, { waitUntil: 'domcontentloaded', timeout: 90000 })
     await productionPage.locator('[data-frontline-production-operator]').first()
       .waitFor({ state: 'visible', timeout: 60000 })
-    const submission = await submitFrontlineProductionForPqcPrereq(
+    const submission = await submitFrontlineProduction(
       productionPage,
       config,
       productionContext
     )
     if (submission.status !== 'PASS') return submission
-    const processPoolEventId = submission.processPoolEventId
     return {
-      ...productionContext,
-      status: 'PASS',
-      processPoolEventId,
-      productionSubmitEventId: processPoolEventId,
-      frontlineResponse: submission.frontlineResponse,
-      productionFillRoute: PRODUCTION_FILL_ROUTE
+      status: 'PASS', processPoolEventId: submission.processPoolEventId,
+      taskId: productionContext.taskId, feedbackCode: productionContext.feedbackCode,
+      processId: productionContext.processId, routeProcessId: productionContext.routeProcessId
     }
   } catch (error) {
     return {
       status: 'BLOCKED',
-      category: 'E2E_PQC_SOURCE_EVENT',
-      description: `准备 PQC 正式提交生产 source event 失败：${error.message}`
+      category: 'E2E_PRODUCTION_EVENT',
+      description: `独立生产报工验证失败：${error.message}`
     }
   } finally {
     await context.close()
   }
+}
+
+function requirePqcSubmitIdentity(payload, regulation, employee) {
+  for (const [field, expected] of Object.entries({
+    activeOrderId: regulation.activeOrderId,
+    pqcTaskId: regulation.pqcTaskId,
+    regulationVersionId: regulation.selectedRegulationVersionId,
+    qaProcessId: regulation.qaProcessId,
+    actualEmployeeId: employee.actualEmployeeId
+  })) {
+    assert.equal(requirePositiveFormalId(payload[field], field), requirePositiveFormalId(expected, field),
+      `正式提交的 ${field} 必须与页面选中的任务和检验人一致。`)
+  }
+  for (const field of ['deviceAccountId', 'deviceId', 'workstationId', 'signatureId', 'productionSubmitEventId', 'processPoolEventId']) {
+    assert.ok(!Object.hasOwn(payload, field), `PQC 页面不得指定 ${field}。`)
+  }
+  assert.ok(typeof payload.signaturePassword === 'string' && payload.signaturePassword.trim().length > 0,
+    '签名必须由实际检验人确认。')
 }
 
 async function verifyPqcFormalSubmissionCreatesEvent(page, config, actionEvidence) {
@@ -3790,192 +3653,22 @@ async function verifyPqcFormalSubmissionCreatesEvent(page, config, actionEvidenc
     }
   }
 
-  const formalSubmissionContext = await preparePqcFormalSubmissionContext(page, config, actionEvidence)
-  if (formalSubmissionContext.status !== 'PASS') {
-    return buildPqcFormalSubmissionBlocker(
-      formalSubmissionContext.category || 'E2E_PQC_SOURCE_EVENT',
-      formalSubmissionContext.description || 'PQC 正式提交前无法生成生产报工 source event。',
-      {
-        activeOrderId: joinEvidence.activeOrderId,
-        workOrderId: config.workOrderId,
-        routeId: config.routeId,
-        responseStatus: formalSubmissionContext.responseStatus,
-        responseCode: formalSubmissionContext.responseCode,
-        responseMessage: formalSubmissionContext.responseMessage,
-        processCount: formalSubmissionContext.processCount,
-        employeeCount: formalSubmissionContext.employeeCount,
-        taskCount: formalSubmissionContext.taskCount,
-        recordbookCount: formalSubmissionContext.recordbookCount
-      }
-    )
-  }
-  requireSignatureId(config, 'pqcInspector')
-  const signatureResolution = await resolveUnusedPqcSignatureId(page, config, 'pqcInspector')
-  if (signatureResolution.status !== 'PASS') {
-    return {
-      key: 'pqcFormalSubmissionCreated',
-      label: 'PQC 正式提交生成过程池检验事件',
-      roleKey: 'pqcInspector',
-      status: 'BLOCKED',
-      category: signatureResolution.category,
-      acceptanceIds: ['AC-D29', 'AC-D32'],
-      activeOrderId: joinEvidence.activeOrderId,
-      candidateSignatureIds: signatureResolution.candidateSignatureIds,
-      usedSignatureIds: signatureResolution.usedSignatureIds,
-      submissionTotal: signatureResolution.submissionTotal,
-      description: signatureResolution.description
-    }
-  }
-  const signatureId = signatureResolution.signatureId
-
-  const pqcFillUrl = buildPqcFillUrl(config, formalSubmissionContext, employeeEvidence, signatureId)
-  await page.goto(pqcFillUrl, { waitUntil: 'domcontentloaded', timeout: 90000 })
-  await page.locator('[data-frontline-pqc-operator]').first().waitFor({ state: 'visible', timeout: 60000 })
-  const restoredEmployeeEvidence = await switchPqcActualEmployeeToUser(
-    page,
-    config,
-    actionEvidence,
-    employeeEvidence.actualEmployeeId,
-    'pqcFormalSubmissionActualEmployeeRestored',
-    'PQC 正式提交前恢复实际检验人',
-    ['AC-D25', 'AC-D31']
-  )
-  if (restoredEmployeeEvidence.status !== 'PASS') {
-    return buildPqcFormalSubmissionBlocker(
-      restoredEmployeeEvidence.category || 'E2E_PQC_PERSONNEL',
-      `重新打开携带 productionSubmitEventId 的 PQC 页面后，无法恢复同一实际检验人：${restoredEmployeeEvidence.description}`,
-      {
-        activeOrderId: joinEvidence.activeOrderId,
-        productionSubmitEventId: formalSubmissionContext.productionSubmitEventId,
-        processPoolEventId: formalSubmissionContext.processPoolEventId,
-        targetActualEmployeeId: employeeEvidence.actualEmployeeId
-      }
-    )
-  }
-  let refreshedPieceCompletion
-  try {
-    refreshedPieceCompletion = await completePqcPieceDetailsForSubmission(page)
-  } catch (error) {
-    return buildPqcFormalSubmissionBlocker(
-      'E2E_PQC_PIECE_DETAIL',
-      `重新打开携带 productionSubmitEventId 的 PQC 页面后，无法恢复逐件明细：${error.message}`,
-      {
-        activeOrderId: joinEvidence.activeOrderId,
-        productionSubmitEventId: formalSubmissionContext.productionSubmitEventId,
-        processPoolEventId: formalSubmissionContext.processPoolEventId
-      }
-    )
-  }
-
-  const submitButton = page.locator('.frontline-pqc-submit-button').first()
-  await submitButton.waitFor({ state: 'visible', timeout: 30000 })
-  const submitReady = await waitForPqcSubmitReady(page, submitButton, signatureId)
-  if (submitReady.status !== 'PASS') {
-    return {
-      key: 'pqcFormalSubmissionCreated',
-      label: 'PQC 正式提交生成过程池检验事件',
-      roleKey: 'pqcInspector',
-      status: 'BLOCKED',
-      category: 'E2E_PQC_SUBMISSION_UI',
-      acceptanceIds: ['AC-D29', 'AC-D32'],
-      activeOrderId: joinEvidence.activeOrderId,
-      signatureId,
-      signatureIdQuery: submitReady.signatureIdQuery,
-      disabledState: submitReady.statusText,
-      candidateSignatureIds: signatureResolution.candidateSignatureIds,
-      usedSignatureIds: signatureResolution.usedSignatureIds,
-      description: `PQC 页面未通过 URL signatureId 恢复可提交状态，不能证明签名和正式提交上下文已满足。当前 query signatureId=${submitReady.signatureIdQuery || '空'}，页面状态：${submitReady.statusText || '未读取到上下文'}。`
-    }
-  }
-
-  const validationResponsePromise = page.waitForResponse((response) =>
-    response.url().includes('/mes/pro/feedback/frontline-template/payload/validate')
-      && response.request().method() === 'POST'
-  , { timeout: 30000 }).catch((error) => ({ pqcValidationResponseError: error }))
-  const submitResponsePromise = page.waitForResponse((response) =>
-    response.url().includes('/mes/pro/feedback/frontline/device-account/pqc/submit')
-      && response.request().method() === 'POST'
-  , { timeout: 30000 }).catch((error) => ({ pqcSubmitResponseError: error }))
-  await submitButton.click()
-  const submitResponse = await submitResponsePromise
-  if (submitResponse.pqcSubmitResponseError) {
-    const validationResponse = await validationResponsePromise
-    let validationBody
-    if (!validationResponse.pqcValidationResponseError) {
-      validationBody = await validationResponse.json().catch(() => undefined)
-      if (!validationResponse.ok() || !isBusinessSuccess(validationBody)) {
-        return {
-          key: 'pqcFormalSubmissionCreated',
-          label: 'PQC 正式提交生成过程池检验事件',
-          roleKey: 'pqcInspector',
-          status: 'BLOCKED',
-          category: 'E2E_PQC_TEMPLATE_VALIDATION',
-          acceptanceIds: ['AC-D29', 'AC-D32'],
-          activeOrderId: joinEvidence.activeOrderId,
-          signatureId,
-          productionSubmitEventId: formalSubmissionContext.productionSubmitEventId,
-          processPoolEventId: formalSubmissionContext.processPoolEventId,
-          validationHttpStatus: validationResponse.status(),
-          validationResponseCode: validationBody?.code,
-          validationResponseMessage: responseMessage(validationBody),
-          description: `PQC 模板 payload 校验未通过，正式 PQC submit 未发出：${responseMessage(validationBody)}`
-        }
-      }
-    }
-    return {
-      key: 'pqcFormalSubmissionCreated',
-      label: 'PQC 正式提交生成过程池检验事件',
-      roleKey: 'pqcInspector',
-      status: 'BLOCKED',
-      category: 'E2E_PQC_SUBMISSION_UI',
-      acceptanceIds: ['AC-D29', 'AC-D32'],
-      activeOrderId: joinEvidence.activeOrderId,
-      signatureId,
-      productionSubmitEventId: formalSubmissionContext.productionSubmitEventId,
-      processPoolEventId: formalSubmissionContext.processPoolEventId,
-      candidateSignatureIds: signatureResolution.candidateSignatureIds,
-      usedSignatureIds: signatureResolution.usedSignatureIds,
-      validationCaptured: !validationResponse.pqcValidationResponseError,
-      validationResponseCode: validationBody?.code,
-      validationResponseMessage: validationBody ? responseMessage(validationBody) : validationResponse.pqcValidationResponseError?.message,
-      postClickState: await readPqcSubmitState(page, submitButton),
-      postClickMessages: await page.locator('.el-message, .el-notification')
-        .allInnerTexts()
-        .catch(() => []),
-      description: `点击 PQC 提交后未捕获正式提交接口响应：${submitResponse.pqcSubmitResponseError.message}`
-    }
-  }
+  assert.equal(regulationEvidence.activeOrderId, joinEvidence.activeOrderId)
+  assert.equal(pieceDetailEvidence.activeOrderId, joinEvidence.activeOrderId)
+  // The inspector signs the selected task on this page. Production reporting is a separate action.
+  const [submitResponse] = await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith('/mes/pro/feedback/frontline/device-account/pqc/submit')
+      && response.request().method() === 'POST', { timeout: 180000 }),
+    signPqcTask(page, regulationEvidence)
+  ])
   assert.ok(submitResponse.ok(), `PQC 正式提交 HTTP 失败：${submitResponse.status()}`)
+  requirePqcSubmitIdentity(submitResponse.request().postDataJSON(), regulationEvidence, employeeEvidence)
   const submitBody = await submitResponse.json()
   if (!isBusinessSuccess(submitBody)) {
-    const message = responseMessage(submitBody)
-    const missingSourceEvent = message.includes('processPool.latestEventId') ||
-      message.includes('latestEventId')
-    return {
-      key: 'pqcFormalSubmissionCreated',
-      label: 'PQC 正式提交生成过程池检验事件',
-      roleKey: 'pqcInspector',
-      status: 'BLOCKED',
-      category: missingSourceEvent ? 'E2E_PQC_SOURCE_EVENT' : 'E2E_PQC_SUBMISSION_DATA',
-      acceptanceIds: ['AC-D29', 'AC-D32'],
-      activeOrderId: joinEvidence.activeOrderId,
-      signatureId,
-      candidateSignatureIds: signatureResolution.candidateSignatureIds,
-      usedSignatureIds: signatureResolution.usedSignatureIds,
-      responseCode: submitBody.code,
-      responseMessage: message,
-      description: missingSourceEvent
-        ? 'PQC 正式提交依赖生产报工 source event，但当前 process pool 缺少 latestEventId；需要先通过真实生产报工路径生成 source event 后再复验 PQC 提交。'
-        : `PQC 正式提交业务失败：${message}`
-    }
+    return buildPqcFormalSubmissionBlocker('E2E_PQC_SUBMISSION_DATA', responseMessage(submitBody),
+      { activeOrderId: joinEvidence.activeOrderId, responseCode: submitBody.code })
   }
-  const submittedTaskId = Number(submitBody.data)
-  assert.ok(Number.isFinite(submittedTaskId) && submittedTaskId > 0, 'PQC 正式提交必须返回已提交的正式 taskId。')
-
-  await page.locator('.el-message, .el-notification').filter({
-    hasText: /已提交|提交成功/
-  }).first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {})
-
+  const { submittedTaskId, eventId, signatureId, recordId } = requirePqcReceipt(submitBody.data, regulationEvidence.pqcTaskId)
   const browser = page.context().browser()
   assert.ok(browser, 'PQC 正式提交事件核验必须能创建 PQC 组长只读上下文。')
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' })
@@ -4012,26 +3705,23 @@ async function verifyPqcFormalSubmissionCreatesEvent(page, config, actionEvidenc
       submissionTotal,
       submissionScannedRows,
       signatureId,
-      candidateSignatureIds: signatureResolution.candidateSignatureIds,
-      usedSignatureIds: signatureResolution.usedSignatureIds,
       description: 'PQC 正式提交接口已返回 taskId，但跨页扫描 PQC 组长提交看板仍没有出现同一 pqcTaskId + signatureId 的正式事件；需要核对后端 createPqcInspectionEvent 链路和读模型来源。'
     }
   }
 
+  assert.equal(Number(submittedRow.id), eventId, '组长提交事件必须与正式签名回执一致。')
   return {
     key: 'pqcFormalSubmissionCreated',
     label: 'PQC 正式提交生成过程池检验事件',
     roleKey: 'pqcInspector',
+    recordId,
     status: 'PASS',
     acceptanceIds: ['AC-D29', 'AC-D32'],
     activeOrderId: joinEvidence.activeOrderId,
     workOrderId: config.workOrderId,
     routeId: config.routeId,
-    productionSubmitEventId: formalSubmissionContext.productionSubmitEventId,
-    processPoolEventId: formalSubmissionContext.processPoolEventId,
-    productionTaskId: formalSubmissionContext.taskId,
-    productionRecordbookId: formalSubmissionContext.recordbookId,
-    productionFeedbackCode: formalSubmissionContext.feedbackCode,
+    qaProcessId: regulationEvidence.qaProcessId,
+    regulationVersionId: regulationEvidence.selectedRegulationVersionId,
     submittedTaskId,
     eventId: submittedRow.id,
     processId: Number(submittedRow.processId),
@@ -4045,18 +3735,9 @@ async function verifyPqcFormalSubmissionCreatesEvent(page, config, actionEvidenc
     submissionScannedRows,
     actualEmployeeId: employeeEvidence.actualEmployeeId,
     signatureId,
-    candidateSignatureIds: signatureResolution.candidateSignatureIds,
-    usedSignatureIds: signatureResolution.usedSignatureIds,
     plannedQuantities: regulationEvidence.plannedQuantities,
     uiQuantity: pieceDetailEvidence.uiQuantity,
-    refreshedPieceCompletion,
-    sourceActionKeys: [
-      ...formalSubmissionContext.sourceActionKeys,
-      regulationEvidence.key,
-      pieceDetailEvidence.key,
-      employeeEvidence.key,
-      restoredEmployeeEvidence.key
-    ],
+    sourceActionKeys: [joinEvidence.key, regulationEvidence.key, pieceDetailEvidence.key, employeeEvidence.key],
     endpoint: '/mes/pro/feedback/frontline/device-account/pqc/submit'
   }
 }
@@ -4741,13 +4422,14 @@ async function verifyPqcLeaderSubmissionDetailTraceability(page, config, actionE
   const pieceValueGroupCount = countPqcPieceValueGroups(originalPayload.pqcPieceValues)
   assert.ok(pieceValueGroupCount > 0, '原始 payload 必须保留 pqcPieceValues 逐件明细。')
 
-  const drawer = page.locator('.el-drawer:visible', { hasText: 'PQC检验员提交详情' }).first()
-  await drawer.locator('[data-team-leader-structured-detail]').waitFor({ state: 'visible', timeout: 30000 })
-  await drawer.locator('[data-pqc-submission-log]').waitFor({ state: 'visible', timeout: 30000 })
-  await expectTextIncludes(drawer.locator('[data-pqc-submission-original-payload]').first(), 'pqcPieceValues')
-  await expectTextIncludes(drawer.locator('[data-pqc-submission-signature-id]').first(), String(formalSubmission.signatureId))
-  await drawer.locator('.el-drawer__close-btn').first().click()
-  await drawer.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {})
+  const detailTab = page.locator('[data-pqc-leader-detail-tab]')
+  await detailTab.locator('[data-team-leader-structured-detail]').waitFor({ state: 'visible' })
+  assert.ok(detail.actualEmployeeUserName?.trim(), '正式详情缺少实际检验人。')
+  await expectTextIncludes(detailTab, detail.actualEmployeeUserName)
+  const sampleValues = detailTab.locator('[data-pqc-leader-detail-sample-values]')
+  await sampleValues.first().waitFor({ state: 'visible' })
+  assert.ok((await sampleValues.allInnerTexts()).every((value) => value.trim() && value.trim() !== '--'))
+  await selectRealFlowTab(page, 'PQC管理')
 
   return {
     key: 'pqcLeaderSubmissionDetailTraceable',
@@ -5105,11 +4787,6 @@ async function verifyPqcLeaderReviewApprovalAggregatesProcessInspection(page, co
     '过程检验汇集记录必须绑定触发汇集的正式 reviewId。'
   )
   assert.ok(reviewedRow.processInspectionAggregatedAt, '过程检验汇集读模型必须返回汇集时间。')
-  const aggregationCell = page
-    .locator(`[data-pqc-process-inspection-aggregation][data-pqc-process-inspection-event-id="${formalSubmission.eventId}"]`)
-    .first()
-  await aggregationCell.waitFor({ state: 'visible', timeout: 30000 })
-  await expectTextIncludes(aggregationCell, '已汇集')
 
   return {
     key: 'pqcLeaderReviewApprovedAndAggregated',
@@ -7086,7 +6763,10 @@ async function runPhaseAction(page, config, phase, actionEvidence) {
       pieceDetailEvidence,
       employeeEvidence
     ])
-    return [readOnlyEvidence, regulationEvidence, pieceDetailEvidence, employeeEvidence, formalSubmissionEvidence]
+    const productionEvidence = await verifyProductionSubmission(page, config, [...actionEvidence, regulationEvidence])
+    return [readOnlyEvidence, regulationEvidence, pieceDetailEvidence, employeeEvidence, formalSubmissionEvidence,
+      { key: 'productionSubmitted', roleKey: 'productionEmployee', label: '独立核对生产报工事件',
+        acceptanceIds: ['AC-M11'], ...productionEvidence }]
   }
   if (phase.actionKey === 'verifyPqcLeaderSubmissionFilterPaginationConsistency') {
     await selectRealFlowTab(page, 'PQC管理')
@@ -7236,7 +6916,12 @@ async function main() {
   await runRealFlow(config)
 }
 
-main().catch((error) => {
+module.exports = {
+  collectMatrixBlockers, loadAcceptanceMatrix, collectM6ConcurrencyProofs, collectM6PerformanceProofs,
+  hasJavaTest, requirePqcSubmitIdentity, requirePqcReceipt, requireJoinedActiveOrder
+}
+
+if (require.main === module) main().catch((error) => {
   const result = {
     status: error.blocked ? 'BLOCKED' : 'FAILED',
     mode: process.argv.includes('--check') ? 'check' : 'real',

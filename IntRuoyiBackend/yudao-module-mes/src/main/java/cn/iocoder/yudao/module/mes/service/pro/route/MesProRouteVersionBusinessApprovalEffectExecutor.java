@@ -54,7 +54,9 @@ public class MesProRouteVersionBusinessApprovalEffectExecutor implements Busines
             batchApproval.getObject().precheck(batchApproval.getObject().treeContext(context));
             return;
         }
-        craftService.assertEditable(requireVersionWithStatus(context, MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT));
+        MesProRouteVersionDO candidate = requireVersionWithStatus(context, MesProRouteVersionLifecycleServiceImpl.STATUS_DRAFT);
+        craftService.assertEditable(candidate);
+        MesRouteOutputFactors.requireForPublish(candidate.getRouteSnapshotJson());
     }
 
     @Override

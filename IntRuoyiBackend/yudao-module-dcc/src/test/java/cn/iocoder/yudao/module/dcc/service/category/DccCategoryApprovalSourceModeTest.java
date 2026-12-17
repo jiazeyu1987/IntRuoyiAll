@@ -3,6 +3,8 @@ package cn.iocoder.yudao.module.dcc.service.category;
 import cn.iocoder.yudao.module.dcc.controller.admin.category.vo.DccFileCategorySaveReqVO;
 import cn.iocoder.yudao.module.dcc.dal.dataobject.category.DccFileCategoryDO;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import java.lang.reflect.Field;
 import java.sql.*;
@@ -11,6 +13,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Current complete admin service + real H2 persistence; external framework/unrelated ports are explicit test support. */
 class DccCategoryApprovalSourceModeTest {
+    @BeforeEach void setTenant() { cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(1L); }
+    @AfterEach void clearTenant() { cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear(); }
+
     private DccFileCategorySaveReqVO request(String mode) throws Exception {
         var request=new DccFileCategorySaveReqVO();request.setCode("正式任意类别");request.setName("其他名字也不推断来源");
         request.setActive(true);request.setSort(3);request.setFileTypeTaxonomyId(6L);
@@ -33,7 +38,9 @@ class DccCategoryApprovalSourceModeTest {
         try(var rows=new H2Categories()) {
             var service=service(rows);
             for(String expected:List.of("PUBLIC_MATRIX","APPLICATION_CUSTOM")) {
-                var id=service.createCategory(request(expected));var saved=service.getCategory(id);
+                var create = request(expected);
+                create.setCode("CATEGORY_" + expected);
+                var id=service.createCategory(create);var saved=service.getCategory(id);
                 assertEquals(expected,mode(saved));assertEquals(6L,saved.getFileTypeTaxonomyId());assertEquals("OUTPUT",saved.getLifecycleStage());
             }
             assertEquals(2,service.getCategoryList().size());assertEquals(2,rows.size());assertEquals(0,rows.publicMatrixCount());
@@ -81,9 +88,14 @@ class DccCategoryApprovalSourceModeTest {
                 case "updateById" -> updateById((DccFileCategoryDO)args[0]);
                 case "selectById" -> selectById((Long)args[0]);
                 case "selectList" -> selectList();
+                case "countReservedCode" -> countReservedCode((String) args[1], (Long) args[2]);
                 default -> throw new UnsupportedOperationException("Unaccepted category port: "+method.getName());
             };
         });}
+        private long countReservedCode(String code, Long excludeId) {
+            return selectList().stream().filter(row -> Objects.equals(row.getCode(), code)
+                    && !Objects.equals(row.getId(), excludeId)).count();
+        }
         public int insert(DccFileCategoryDO row){try(var sql=connection.prepareStatement("INSERT INTO category(code,name,active,sort,taxonomy,lifecycle,mode,source) VALUES(?,?,?,?,?,?,?,?)",Statement.RETURN_GENERATED_KEYS)){values(sql,row);int affected=sql.executeUpdate();try(var keys=sql.getGeneratedKeys()){keys.next();row.setId(keys.getLong(1));}return affected;}catch(Exception failure){throw new IllegalStateException(failure);}}
         public int updateById(DccFileCategoryDO row){try(var sql=connection.prepareStatement("UPDATE category SET code=?,name=?,active=?,sort=?,taxonomy=?,lifecycle=?,mode=?,source=? WHERE id=?")){values(sql,row);sql.setLong(9,row.getId());return sql.executeUpdate();}catch(Exception failure){throw new IllegalStateException(failure);}}
         private void values(PreparedStatement sql,DccFileCategoryDO row)throws Exception{sql.setString(1,row.getCode());sql.setString(2,row.getName());sql.setBoolean(3,row.getActive());sql.setInt(4,row.getSort());sql.setLong(5,row.getFileTypeTaxonomyId());sql.setString(6,row.getLifecycleStage());var field=row.getClass().getDeclaredField("approvalSourceMode");field.setAccessible(true);sql.setString(7,(String)field.get(row));sql.setString(8,row.getSource());}

@@ -1051,7 +1051,11 @@ class DccRegistrationCertificateCommandServiceTest extends BaseDbUnitTest {
         facts.setOwnProduct(false);
         facts.setClassification("II");
         if (facts.isFda()) {
+            facts.setTradeName("产品");
             facts.setSubmissionType("TRADITIONAL_510K");
+            facts.setRegulationCode("21 CFR 880.XXXX");
+            facts.setListingNumber("L-FOREIGN-DRAFT");
+            facts.setListingDate(LocalDate.of(2026, 2, 1));
             facts.setCustomerHeld(false);
             facts.setApprovalLetterStatus("VALID");
             facts.setFactoryRegistrationStatus("ACTIVE");

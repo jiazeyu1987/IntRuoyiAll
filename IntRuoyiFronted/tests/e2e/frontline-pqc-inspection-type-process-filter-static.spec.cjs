@@ -18,58 +18,17 @@ const blockBetween = (source, startToken, endToken) => {
   return source.slice(start, end)
 }
 
-const dailyProcessBlock = blockBetween(
-  panelSource,
-  'data-pqc-daily-process-table',
-  'data-pqc-inspection-rule-selector'
-)
-
-assert.doesNotMatch(
-  dailyProcessBlock,
-  /pqcInspectionTypeTabs|data-pqc-inspection-rule-tab/,
-  'The daily production-process table must remain separate from inspection rule selection.'
-)
-
-const ruleSelectorBlock = blockBetween(
-  panelSource,
-  'data-pqc-inspection-rule-selector',
-  'data-frontline-pqc-inspection-content'
-)
-const selectorSource = fs.readFileSync(
-  path.join(frontendRoot, 'src/views/mes/pro/feedback/FrontlinePqcInspectionTypeSelector.vue'),
-  'utf8'
-)
-
-assert.match(
-  ruleSelectorBlock,
-  /data-pqc-inspection-rule-selector/,
-  'The inspection rule selector must live in its own standard page panel.'
-)
-assert.match(
-  ruleSelectorBlock,
-  /:tabs="pqcInspectionTypeTabs"/,
-  'Inspection rule buttons must still be rendered from formal task options.'
-)
-assert.match(
-  selectorSource,
-  /:key="tab\.ruleKey"/,
-  'Inspection rule buttons must use FIRST/PATROL/FINAL as stable keys.'
-)
-assert.match(
-  selectorSource,
-  /:class="\{ active: selectedRuleKey === tab\.ruleKey \}"/,
-  'The active button must follow the independent selected inspection rule, not the current process default.'
-)
-assert.match(
-  ruleSelectorBlock,
-  /@select-rule="selectPqcInspectionRule"/,
-  'Clicking a rule button must select a rule key before resolving the target process.'
-)
-assert.doesNotMatch(
-  ruleSelectorBlock,
-  /data-pqc-task-option|selectPqcInspectionTaskOption|tab\.pqcTaskId/,
-  'The independent rule selector must not bind clicks or DOM identity to one current-process task id.'
-)
+const rows = blockBetween(panelSource, 'const pqcRouteInspectionRows =', 'const rows = pqcRouteInspectionRows.value')
+assert.match(rows, /allSwitchablePqcProcessOptions\.value\.flatMap/)
+assert.match(rows, /sourceItem\.applicableInspectionTypes\.includes\(PQC_INSPECTION_RULE_TYPES\[ruleKey\]\)/)
+assert.match(rows, /process\.inspectionTypeRules\.some\(rule => rule.key === ruleKey\)/)
+assert.match(rows, /ruleKey !== 'FINAL' \|\| process\.finalInspectionApplicable/)
+assert.match(rows, /task\.inspectionRuleKey === ruleKey/)
+assert.match(rows, /ruleKey === 'FINAL' \|\| task.businessDate === selectedPqcBusinessDate.value/)
+assert.match(rows, /ruleKey !== 'PATROL'[\s\S]*task.roundNo === selectedPqcPatrolRound.value/)
+assert.match(rows, /pqcTaskOptionIncludesItem\(task, sourceItem.itemCode\)/)
+assert.match(rows, /\.filter\(row => row.taskOption !== undefined\)/)
+assert.match(panelSource, /:data="pqcRouteInspectionRows"[\s\S]*PQC_INSPECTION_RULE_LABELS\[row.ruleKey\]/)
 
 assert.match(
   panelSource,

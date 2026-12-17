@@ -41,6 +41,7 @@ public class MesActiveOrderReworkCycleTransactionTest {
     private MesPqcInspectionTaskMapper tasks;
     private MesActiveOrderReworkCycleService service;
     private MesProcessPoolReportAllocationMapper allocations;
+    private MesProcessPoolSubmissionReviewMapper reviews;
     private MesProProcessPoolEventMapper events;
     private MesProcessPoolActiveOrderCompletionReceiptMapper receipts;
     private MesTeamLeaderActiveOrderCompletionProgressPortImpl progress;
@@ -56,6 +57,10 @@ public class MesActiveOrderReworkCycleTransactionTest {
         setUp();
     }
 
+    public MesProcessPoolActiveOrderMapper activeOrderMapper() {
+        return orders;
+    }
+
     public MesProcessPoolActiveOrderCompletionReceiptMapper receiptMapper() {
         return receipts;
     }
@@ -68,6 +73,7 @@ public class MesActiveOrderReworkCycleTransactionTest {
         createTable(MesProcessPoolActiveOrderDO.class, "mes_pro_process_pool_active_order");
         createTable(MesProcessPoolActiveOrderProcessSnapshotDO.class, "mes_pro_process_pool_active_order_process_snapshot");
         createTable(MesPqcInspectionTaskDO.class, "mes_pqc_inspection_task");
+        createTable(MesProcessPoolSubmissionReviewDO.class, "mes_pro_process_pool_submission_review");
         createTable(MesProcessPoolReportAllocationDO.class, "mes_pro_process_pool_report_allocation");
         createTable(MesProProcessPoolEventDO.class, "mes_pro_process_pool_event");
         createTable(MesProcessPoolActiveOrderCompletionReceiptDO.class, "mes_pro_process_pool_active_order_completion_receipt");
@@ -85,6 +91,7 @@ public class MesActiveOrderReworkCycleTransactionTest {
         config.addMapper(MesProcessPoolActiveOrderProcessSnapshotMapper.class);
         config.addMapper(MesPqcInspectionTaskMapper.class);
         config.addMapper(MesProcessPoolReportAllocationMapper.class);
+        config.addMapper(MesProcessPoolSubmissionReviewMapper.class);
         config.addMapper(MesProProcessPoolEventMapper.class);
         config.addMapper(MesProcessPoolActiveOrderCompletionReceiptMapper.class);
         var bean = new MybatisSqlSessionFactoryBean();
@@ -102,6 +109,11 @@ public class MesActiveOrderReworkCycleTransactionTest {
         { org.springframework.test.util.ReflectionTestUtils.setField(progress, "packagingAccess", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesPackagingLeaderAccess.class)); }
         org.springframework.test.util.ReflectionTestUtils.setField(progress, "pqcCoverageService",
                 org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(progress, "concessionProgressResolver",
+                new cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcConcessionProgressResolver(
+                        mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper.class)));
+        reviews = session.getMapper(MesProcessPoolSubmissionReviewMapper.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(progress, "reviewMapper", reviews);
         var backfill = mock(MesTeamLeaderActiveOrderCompletionBackfillPort.class);
         when(backfill.prepare(anyLong(), any(), any())).thenAnswer(invocation ->
                 completionDraft(invocation.getArgument(1)));
@@ -205,7 +217,16 @@ public class MesActiveOrderReworkCycleTransactionTest {
                     .setAllocatedQuantity(BigDecimal.TEN).setLifecycleStatus("CURRENT");
             allocation.setTenantId(1L);
             allocation.setDeleted(false);
+            var approval = new MesProcessPoolSubmissionReviewDO().setId(1000L + review).setEventId(event.getId())
+                    .setLeaderUserId(2L).setLeaderType("PRODUCTION").setReviewStatus("APPROVED").setReviewedAt(reworkAt)
+                    .setReviewSignatureUserId(2L).setReviewSignatureId(2000L + review)
+                    .setReviewSignatureSnapshotJson("{\"actorId\":2,\"eventId\":" + event.getId() + "}");
+            approval.setTenantId(1L);
+            approval.setDeleted(false);
+            allocation.setReviewId(approval.getId());
             allocations.insert(allocation);
+            assertEquals(0, progress.read(2L, nextOrder).getProductionProgressPercent().signum());
+            reviews.insert(approval);
             nextTask.setTaskStatus("CONFIRMED").setActualInspectionQuantity(2).setSubmittedEventId(500L + review);
             tasks.updateById(nextTask);
             assertTrue(progress.read(2L, nextOrder).isDoubleComplete());

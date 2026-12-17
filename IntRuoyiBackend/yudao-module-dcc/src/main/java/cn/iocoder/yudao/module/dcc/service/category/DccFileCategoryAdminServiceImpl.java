@@ -282,7 +282,9 @@ public class DccFileCategoryAdminServiceImpl implements DccFileCategoryAdminServ
 
     private void applyLifecycleStageFromFileTypeTaxonomy(DccFileCategoryDO category) {
         DccFileTypeTaxonomyPath path = validateFileTypeTaxonomy(category.getFileTypeTaxonomyId());
-        category.setLifecycleStage(resolveLifecycleStageFromTaxonomyStage(path.level2(), category.getCode()));
+        category.setLifecycleStage("其他".equals(path.level1())
+                ? DccFileCategoryLifecycleStageEnum.GENERAL.getCode()
+                : resolveLifecycleStageFromTaxonomyStage(path.level2(), category.getCode()));
     }
 
     private DccFileTypeTaxonomyPath validateFileTypeTaxonomy(Long fileTypeTaxonomyId) {

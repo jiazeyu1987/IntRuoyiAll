@@ -128,11 +128,11 @@ const displayedSelection = computed(() => {
 const editingDisabled = computed(() => props.approvalSourceMode !== 'APPLICATION_CUSTOM' || props.disabled
   || props.loading || Boolean(props.directoryError) || Boolean(directory.value.error) || Boolean(displayedSelection.value.error))
 const requireAvailableAccount = (field: AccountField, id: string): void => {
-  if (!directory.value.users.some(row => row.id === id)) throw new Error(`${accountNames[field]}所选账号当前不可用，请核对启用账号目录`)
+  if (!directory.value.users.some(row => row.id === id)) throw new Error(`${accountNames[field]}账号 ${id} 当前不可用，请核对启用账号目录`)
 }
 const requireAvailableDepartments = (ids: string[]): void => {
   for (const id of ids) {
-    if (!directory.value.departments.some(row => row.id === id)) throw new Error('所选会签部门当前不可用，请核对启用部门目录')
+    if (!directory.value.departments.some(row => row.id === id)) throw new Error(`本次会签部门 ${id} 当前不可用，请核对启用部门目录`)
   }
 }
 const unavailableDepartments = computed(() => (displayedSelection.value.departments ?? [])

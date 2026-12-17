@@ -8,7 +8,7 @@ import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.hutool.crypto.digest.DigestUtil;
-import cn.iocoder.yudao.module.bpm.dal.dataobject.signature.BpmApprovalSignatureRecordDO;
+import cn.iocoder.yudao.module.bpm.approval.content.ApprovalContentJson;
 import cn.iocoder.yudao.module.bpm.dal.mysql.signature.BpmApprovalSignatureRecordMapper;
 import cn.iocoder.yudao.module.bpm.dal.dataobject.formcenter.FormActionInstanceDO;
 import cn.iocoder.yudao.module.bpm.dal.mysql.formcenter.FormActionInstanceMapper;
@@ -60,7 +60,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesProductionReportManagementSummaryService;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesProductionReleaseManagerApprovalService;
 import cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseUpstreamStatePort;
-import cn.iocoder.yudao.module.mes.productionrelease.core.IndependentBatchPrerequisiteReceipt;
+import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFinalizationAction;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseAuthoritativeContextPort;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFinalizationCommand;
 import cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseFinalizationEvidence;
@@ -108,6 +108,7 @@ import static org.mockito.Mockito.when;
         cn.iocoder.yudao.module.mes.approval.content.EdhrReleaseContentSemanticValidator.class,
         cn.iocoder.yudao.module.mes.approval.content.EdhrReleaseContentPolicy.class,
         MesProEdhrDeviationServiceImpl.class, MesProEdhrDeviationNumberGenerator.class,
+        MesProEdhrDeviationAccessService.class, MesDeviationAdministratorService.class,
         cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesSignatureH2DialectConfiguration.class,
         cn.iocoder.yudao.module.mes.service.pro.productionrelease.MesReleaseAffectedStateCollector.class})
 @org.mybatis.spring.annotation.MapperScan(basePackageClasses = cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper.class)
@@ -283,7 +284,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
             command.setPickListSources(List.of(pickSource));
             return new MesReleaseFinalizationEvidence().setMaterialGateReceipt(command.getMaterialGateReceipt())
                     .setCompletionBackfillReceipt(new CompletionBackfillReceipt().setReceiptId("completion-scope")
-                            .setTenantId(1L).setActiveOrderId(991004L).setWorkOrderId(batch.getWorkOrderId())
+                            .setTenantId(TenantContextHolder.getRequiredTenantId()).setActiveOrderId(991004L).setWorkOrderId(batch.getWorkOrderId())
                             .setPickListSources(List.of(pickSource)).setSourceSnapshotHash(command.getSourceSnapshotHash())
                             .setCompletionVersion(1).setCompletionTransactionId("completion-tx-scope")
                             .setCompletionEventId("completion-event-scope").setBatchRecordId(81L).setProcessInspectionId(82L)
@@ -295,7 +296,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         when(workTaskService.validateReleaseApprovalTask(any(), any())).thenReturn(task);
         try (var security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
-            releaseService.approve(request);
+            releaseService.finalizeRelease(signedFinalization(request));
         }
         var persistedWorkOrder = releaseScopeWorkOrders.selectById(batch.getWorkOrderId());
         assertEquals(2, persistedWorkOrder.getStatus());
@@ -392,16 +393,25 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         var writer = new cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditServiceImpl();
         var ledgerMapper = org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.dal.mysql.gxpaudit.GxpAuditLedgerSequenceMapper.class);
         var ledger = new cn.iocoder.yudao.module.system.dal.dataobject.gxpaudit.GxpAuditLedgerSequenceDO();
-        ledger.setTenantId(1L);
+        Long tenant = TenantContextHolder.getRequiredTenantId();
+        var users = org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.dal.mysql.user.AdminUserMapper.class);
+        var account = new cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO()
+                .setId(10001L).setUsername("terminal-reviewer").setNickname("放行负责人").setStatus(0);
+        account.setTenantId(tenant);
+        when(users.selectGxpAuditActor(tenant, 10001L)).thenReturn(account);
+        org.springframework.test.util.ReflectionTestUtils.setField(writer, "adminUserMapper", users);
+        ledger.setTenantId(tenant);
         ledger.setNextLedgerSequence(1L);
-        when(ledgerMapper.selectByTenantIdForUpdate(1L)).thenReturn(ledger);
+        when(ledgerMapper.selectByTenantIdForUpdate(tenant)).thenReturn(ledger);
         when(ledgerMapper.updateById(org.mockito.ArgumentMatchers.<cn.iocoder.yudao.module.system.dal.dataobject.gxpaudit.GxpAuditLedgerSequenceDO>any())).thenReturn(1);
         var activationMapper = org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.dal.mysql.gxpaudit.GxpAuditPolicyActivationMapper.class);
         var activation = new cn.iocoder.yudao.module.system.dal.dataobject.gxpaudit.GxpAuditPolicyActivationDO();
+        activation.setTenantId(tenant);
         activation.setPolicyVersion("TERMINAL-TEST-ONLY");
-        when(activationMapper.selectLatestForUpdate(1L)).thenReturn(activation);
+        when(activationMapper.selectLatestForUpdate(tenant)).thenReturn(activation);
         var policies = org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.dal.mysql.gxpaudit.GxpAuditPolicyOperationMapper.class);
         var policy = new cn.iocoder.yudao.module.system.dal.dataobject.gxpaudit.GxpAuditPolicyOperationDO();
+        policy.setTenantId(tenant);
         policy.setPolicyVersion("TERMINAL-TEST-ONLY");
         policy.setActive(true);
         policy.setApplicability("GXP");
@@ -426,7 +436,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         try (var security = mockStatic(SecurityFrameworkUtils.class)) {
             var actor = new cn.iocoder.yudao.framework.security.core.LoginUser();
             actor.setId(10001L);
-            actor.setTenantId(1L);
+            actor.setTenantId(tenant);
             actor.setUserType(2);
             actor.setInfo(java.util.Map.of("username", "terminal-reviewer", "nickname", "放行负责人"));
             security.when(SecurityFrameworkUtils::getLoginUser).thenReturn(actor);
@@ -838,6 +848,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
 
     @MockitoBean private cn.iocoder.yudao.module.system.api.permission.ApprovalAuthorityApi approvalAuthority;
     @MockitoBean private cn.iocoder.yudao.module.mes.service.pro.productionrelease.pqc.MesPqcReleaseCorrectionService marketCorrectionService;
+    @MockitoBean private cn.iocoder.yudao.framework.security.core.service.SecurityFrameworkService securityFrameworkService;
     @MockitoBean private MesEdhrReleaseSubmissionMaterialAssociationStore submissionMaterials;
     @MockitoBean private MesEdhrReleaseMaterialSelectionRegistry materialSelections;
     @MockitoBean private cn.iocoder.yudao.module.mes.productionrelease.core.MesReleaseMaterialGateReceiptPort materialReceipts;
@@ -1024,11 +1035,18 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
                         ((MesProEdhrReleaseTransactionDO) invocation.getArgument(0)).getId(), 9900L));
         when(authoritativeContextPort.require(any())).thenAnswer(invocation -> {
             MesReleaseFinalizationCommand command = invocation.getArgument(0);
+            if (command.getOrigin() == MesReleaseOrigin.ACTIVE_ORDER) {
+                command.setPickListSources(List.of(new MesBatchExecutionPickListSource()
+                        .setPickListBindingId(6081L).setPickListId(7081L)
+                        .setBindingVersion(1L).setSourceSnapshotHash("pick-snapshot-81")));
+            }
             return new MesReleaseFinalizationEvidence()
                     .setIndependentPrerequisiteReceipt(command.getIndependentPrerequisiteReceipt())
                     .setMaterialGateReceipt(command.getMaterialGateReceipt())
                     .setCompletionBackfillReceipt(command.getOrigin() == MesReleaseOrigin.ACTIVE_ORDER
                             ? new CompletionBackfillReceipt()
+                            .setTenantId(TenantContextHolder.getRequiredTenantId())
+                            .setPickListSources(command.getPickListSources())
                             .setReceiptId(command.getCompletionBackfillReceiptId())
                             .setActiveOrderId(command.getActiveOrderId())
                             .setWorkOrderId(command.getWorkOrderId())
@@ -1568,30 +1586,27 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         verify(operationAuditService, never()).record(any());
     }
 
-    @Test
-    void approveDoesNotRequireApprovalCenterSignatureEvidenceWhenPasswordIsVerified() {
-        MesProEdhrBatchExecutionDO batch = insertClosedBatch("BATCH-REL-APPROVE-FAKE-SIGNOFF");
-        MesProEdhrReleaseRespVO precheck = insertPendingApprovalRelease(batch);
-        MesProEdhrWorkTaskDO approvalTask = releaseApprovalTask(precheck.getReleaseTransactionId(), 7901L);
-        when(workTaskService.validateReleaseApprovalTask(any(), any()))
-                .thenReturn(approvalTask);
-        when(approvalSignatureRecordMapper.selectList(any())).thenReturn(List.of());
-        clearInvocations(operationAuditService);
-
-        MesProEdhrReleaseRespVO approved;
-        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void passwordAloneCannotReplaceSignedDossierEvenWithApprovalTask(boolean hasTask) {
+        var batch = insertClosedBatch("BATCH-REL-APPROVE-NO-DOSSIER");
+        var precheck = insertPendingApprovalRelease(batch);
+        var task = releaseApprovalTask(precheck.getReleaseTransactionId(), 7901L);
+        var request = approvalRequest(precheck, batch, task, "no-dossier", "f".repeat(64), "负责人电子密码放行");
+        if (!hasTask) request.setWorkTaskId(null);
+        clearInvocations(operationAuditService, workTaskService);
+        try (var security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
-            approved = releaseService.approve(approvalRequest(precheck, batch, approvalTask,
-                    "approve-fake-signoff", "f".repeat(64), "负责人电子密码放行"));
+            var error = assertThrows(IllegalStateException.class, () -> releaseService.approve(request));
+            assertEquals("请在审批中心或上市放行待办中预览资料后签署放行", error.getMessage());
         }
-
-        assertEquals(MesProEdhrReleaseServiceImpl.STATUS_RELEASED, approved.getReleaseStatus());
-        assertEquals(MesProEdhrReleaseServiceImpl.STATUS_RELEASED,
+        assertEquals(MesProEdhrReleaseServiceImpl.STATUS_PENDING_APPROVAL,
                 releaseTransactionMapper.selectById(precheck.getReleaseTransactionId()).getReleaseStatus());
+        assertEquals(0L, releaseDecisionMapper.selectCount());
         verify(approvalSignatureRecordMapper, never()).selectList(any());
-        verify(workTaskService).completeReleaseApprovalTask(approvalTask.getId(),
-                precheck.getReleaseTransactionId(), "APPROVE", "负责人电子密码放行");
-        verify(operationAuditService).record(any());
+        verify(workTaskService, never()).completeReleaseApprovalTask(any(), any(), any(), any());
+        verify(operationAuditService, never()).record(any());
+        verify(upstreamStatePort, never()).closeAfterRelease(any());
     }
 
     @Test
@@ -1618,28 +1633,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
     }
 
     @Test
-    void approveDoesNotRequireApprovalTaskWhenPasswordIsVerified() {
-        MesProEdhrBatchExecutionDO batch = insertClosedBatch("BATCH-REL-APPROVE-NO-TASK");
-        MesProEdhrReleaseRespVO precheck = insertPendingApprovalRelease(batch);
-        MesProEdhrWorkTaskDO requestedTask = releaseApprovalTask(precheck.getReleaseTransactionId(), 7903L);
-        when(workTaskService.validateReleaseApprovalTask(any(), any())).thenReturn(null);
-
-        MesProEdhrReleaseRespVO approved;
-        try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
-            security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
-            approved = releaseService.approve(approvalRequest(precheck, batch, requestedTask,
-                    "approve-no-task", "a".repeat(64), "负责人电子密码放行"));
-        }
-
-        assertEquals(MesProEdhrReleaseServiceImpl.STATUS_RELEASED, approved.getReleaseStatus());
-        assertEquals(MesProEdhrReleaseServiceImpl.STATUS_RELEASED,
-                releaseTransactionMapper.selectById(precheck.getReleaseTransactionId()).getReleaseStatus());
-        verify(workTaskService).validateReleaseApprovalTask(requestedTask.getId(), precheck.getReleaseTransactionId());
-        verify(workTaskService, never()).completeReleaseApprovalTask(any(), any(), any(), any());
-    }
-
-    @Test
-    void approveRecordsTerminalAuditWhenApprovalCenterSignatureEvidenceMatches() {
+    void signedFinalizationRecordsTerminalAuditWithSignoffEvidence() {
         MesProEdhrBatchExecutionDO batch = insertClosedBatch("BATCH-REL-APPROVE-AUDIT");
         MesProEdhrReleaseRespVO precheck = insertPendingApprovalRelease(batch);
         MesProEdhrWorkTaskDO approvalTask = releaseApprovalTask(precheck.getReleaseTransactionId(), 7902L);
@@ -1647,24 +1641,14 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
                 .thenReturn(approvalTask);
         String signatureUrl = "http://localhost/signature/edhr-release-7902.png";
         String signoffEvidenceHash = DigestUtil.sha256Hex(signatureUrl);
-        when(approvalSignatureRecordMapper.selectList(any())).thenReturn(List.of(
-                BpmApprovalSignatureRecordDO.builder()
-                        .moduleCode("EDHR")
-                        .sourceTaskType("EDHR_WORK_TASK")
-                        .sourceTaskId(String.valueOf(approvalTask.getId()))
-                        .signerUserId(10001L)
-                        .reviewResult("APPROVE")
-                        .passwordVerified(Boolean.TRUE)
-                        .signatureImageFileUrl(signatureUrl)
-                        .build()));
         clearInvocations(operationAuditService);
 
         MesProEdhrReleaseRespVO approved;
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
             security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("审批放行人");
-            approved = releaseService.approve(approvalRequest(precheck, batch, approvalTask,
-                    "approve-terminal-audit", signoffEvidenceHash, "审批中心签名放行"));
+            approved = releaseService.finalizeRelease(signedFinalization(approvalRequest(precheck, batch, approvalTask,
+                    "approve-terminal-audit", signoffEvidenceHash, "审批中心签名放行")));
         }
 
         assertEquals(MesProEdhrReleaseServiceImpl.STATUS_RELEASED, approved.getReleaseStatus());
@@ -1690,16 +1674,6 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         when(workTaskService.validateReleaseApprovalTask(any(), any())).thenReturn(approvalTask);
         String signatureUrl = "http://localhost/signature/edhr-release-7905.png";
         String signoffEvidenceHash = DigestUtil.sha256Hex(signatureUrl);
-        when(approvalSignatureRecordMapper.selectList(any())).thenReturn(List.of(
-                BpmApprovalSignatureRecordDO.builder()
-                        .moduleCode("EDHR")
-                        .sourceTaskType("EDHR_WORK_TASK")
-                        .sourceTaskId(String.valueOf(approvalTask.getId()))
-                        .signerUserId(10001L)
-                        .reviewResult("APPROVE")
-                        .passwordVerified(Boolean.TRUE)
-                        .signatureImageFileUrl(signatureUrl)
-                        .build()));
         when(fourMaterialGateService.requireMaterialsReady(batch.getId()))
                 .thenReturn(readyMaterialGate(batch.getId()));
         when(fourMaterialGateService.requireMaterialsReady(null))
@@ -1712,7 +1686,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
             security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("审批放行人");
-            approved = releaseService.approve(request);
+            approved = releaseService.finalizeRelease(signedFinalization(request));
         }
 
         assertEquals(MesProEdhrReleaseServiceImpl.STATUS_RELEASED, approved.getReleaseStatus());
@@ -1843,6 +1817,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         }).when(authoritativeContextPort).require(any());
         var signatures = new cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesSignaturePersistenceFixture(
                 actualSignatures, adminUserApi, new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource));
+        signatures.registerAuditActor(1L, 10001L, "manager-10001", "Manager");
         var readiness = org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesProductionReleaseBusinessReadinessService.class);
         when(readiness.resolveActiveOrderFormalFactsReadiness(any(), any())).thenReturn(
                 new cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesProductionReleaseBusinessReadiness(
@@ -1911,46 +1886,54 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
             assertEquals(application.getReportSnapshotHash(), formalSnapshot);
             actualApplications.updateById(new cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderReleaseApplicationDO()
                     .setId(application.getId()).setReportSnapshotHash(formalSnapshot));
-            var recorded = signatures.bpm(10001L,task.getId(),rawOpinion);
-            signatureId = recorded.getUnifiedSignatureId();
+            var legacy = signatures.bpm(10001L, task.getId(), rawOpinion);
+            assertEquals(opinion, actualSignatures.selectById(legacy.getUnifiedSignatureId()).getReason());
+            var finalization = signedFinalization(request).setMaterialGateRequired(false);
+            var recorded = signatures.signRelease(10001L, task.getId(), precheck.getReleaseTransactionId(),
+                    request.getExpectedVersion().toString(), request.getIdempotencyKey(), opinion,
+                    finalization.getSignedDossierManifestJson());
+            signatureId = recorded.signatureId();
+            org.springframework.test.util.ReflectionTestUtils.setField(realManager, "centerSignatureFacts", signatures.verifiedFacts);
             assertNotEquals(pqcSignatureId, signatureId);
             var verified = signatures.query.verifyEvidence(signatureId);
-            assertEquals("VALID", verified.verificationStatus());
+            assertEquals("VALID", verified.verificationStatus(), verified.reasonCodes().toString());
             assertEquals("CONSISTENT", verified.digestStatus());
             assertEquals("CONSISTENT", verified.timeConsistencyStatus());
             assertEquals("CONSISTENT", verified.auditBindingStatus());
             var signedOpinion = actualSignatures.selectById(signatureId);
             assertEquals(opinion, signedOpinion.getReason());
             assertEquals(opinion, JSON.parseObject(signedOpinion.getCanonicalContentJson()).getString("reason"));
-            request.setSignoffSubjectId(recorded.getSubjectId()).setSignoffEvidenceHash(recorded.getEvidenceHash());
+            assertEquals("V2", verified.evidenceFormatVersion());
+            String subjectId = "EDHR_RELEASE:" + precheck.getReleaseTransactionId();
+            finalization.setSignatureId(signatureId).setSignoffSubjectId(subjectId).setSignoffEvidenceHash(recorded.evidenceHash());
             // Wrong task/source/actor/tenant/hash must not advance the persisted release graph.
             var wrongSource = signatures.bpm(10001L,task.getId(),rawOpinion,
                     cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode.DCC,"EDHR_WORK_TASK");
             for (String invalid : List.of("task","source","actor","tenant","hash")) {
-                request.setWorkTaskId(task.getId()).setSignoffSubjectId(recorded.getSubjectId()).setSignoffEvidenceHash(recorded.getEvidenceHash());
+                finalization.setWorkTaskId(task.getId()).setSignoffSubjectId(subjectId).setSignoffEvidenceHash(recorded.evidenceHash());
                 security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
                 TenantContextHolder.setTenantId(1L);
                 switch (invalid) {
-                    case "task" -> request.setWorkTaskId(9999L);
-                    case "source" -> request.setSignoffSubjectId(wrongSource.getSubjectId()).setSignoffEvidenceHash(wrongSource.getEvidenceHash());
+                    case "task" -> finalization.setWorkTaskId(9999L);
+                    case "source" -> finalization.setSignoffSubjectId(wrongSource.getSubjectId()).setSignoffEvidenceHash(wrongSource.getEvidenceHash());
                     case "actor" -> security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10002L);
                     case "tenant" -> TenantContextHolder.setTenantId(2L);
-                    case "hash" -> request.setSignoffEvidenceHash("b".repeat(64));
+                    case "hash" -> finalization.setSignoffEvidenceHash("b".repeat(64));
                 }
-                assertThrows(RuntimeException.class, () -> releaseService.approve(request),invalid);
+                assertThrows(RuntimeException.class, () -> releaseService.finalizeRelease(finalization),invalid);
                 assertEquals("PENDING_APPROVAL",releaseTransactionMapper.selectById(precheck.getReleaseTransactionId()).getReleaseStatus(),invalid);
                 assertEquals("MANAGER_RELEASE_PENDING",actualApplications.selectById(application.getId()).getApplicationStatus(),invalid);
                 assertEquals("TODO",actualWorkTasks.selectById(task.getId()).getStatus(),invalid);
                 assertEquals(0L,releaseDecisionMapper.selectCount(),invalid);
                 assertEquals(0L,actualOperationAudits.selectCount(),invalid);
             }
-            request.setWorkTaskId(task.getId()).setSignoffSubjectId(recorded.getSubjectId()).setSignoffEvidenceHash(recorded.getEvidenceHash());
+            finalization.setWorkTaskId(task.getId()).setSignoffSubjectId(subjectId).setSignoffEvidenceHash(recorded.evidenceHash());
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
             TenantContextHolder.setTenantId(1L);
             for (int forbiddenStatus : List.of(15, 25, 50, 60)) {
                 batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
                         .setId(batch.getId()).setStatus(forbiddenStatus));
-                ServiceException error = assertThrows(ServiceException.class, () -> releaseService.approve(request));
+                ServiceException error = assertThrows(ServiceException.class, () -> releaseService.finalizeRelease(finalization));
                 assertEquals(MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID.getCode(), error.getCode());
                 assertEquals(forbiddenStatus, batchExecutionMapper.selectById(batch.getId()).getStatus());
                 assertEquals("PENDING_APPROVAL", releaseTransactionMapper.selectById(precheck.getReleaseTransactionId()).getReleaseStatus());
@@ -1963,29 +1946,19 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
             batchExecutionMapper.updateById(new MesProEdhrBatchExecutionDO()
                     .setId(batch.getId()).setStatus(initialStatus));
             when(workTaskService.getReleaseApprovalTaskForReview(task.getId(),null)).thenReturn(task);
-            // Assemble the actual adapter's required dependencies from the real persistence graph.
-            // Constructor dependencies such as the completed-actor resolver remain real components.
-            var adapterBeans = new org.springframework.beans.factory.support.DefaultListableBeanFactory();
-            adapterBeans.registerSingleton("workTaskService",workTaskService);
-            adapterBeans.registerSingleton("releaseService",releaseService);
-            adapterBeans.registerSingleton("workTaskMapper",actualWorkTasks);
-            adapterBeans.registerSingleton("releaseTransactionMapper",releaseTransactionMapper);
-            Class<cn.iocoder.yudao.module.mes.approval.MesProEdhrApprovalTaskAdapter> adapterType =
-                    cn.iocoder.yudao.module.mes.approval.MesProEdhrApprovalTaskAdapter.class;
-            for (Class<?> dependency : org.springframework.beans.BeanUtils.getResolvableConstructor(adapterType).getParameterTypes()) {
-                if (adapterBeans.getBeanNamesForType(dependency).length != 0) continue;
-                var definition = new org.springframework.beans.factory.support.RootBeanDefinition(dependency);
-                definition.setAutowireMode(org.springframework.beans.factory.support.AbstractBeanDefinition.AUTOWIRE_CONSTRUCTOR);
-                adapterBeans.registerBeanDefinition(dependency.getName(),definition);
-            }
-            var approvalAdapter = adapterBeans.createBean(adapterType);
+            var approvalAdapter = new cn.iocoder.yudao.module.mes.approval.MesProEdhrApprovalTaskAdapter(
+                    workTaskService, releaseService, new cn.iocoder.yudao.module.mes.approval.MesManagerReleaseCompletedActorResolver(
+                    actualWorkTasks, releaseTransactionMapper));
             var reviewContext = cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskReviewContext.of(10001L,
                     cn.iocoder.yudao.module.bpm.approval.core.ApprovalModuleCode.EDHR,"EDHR_WORK_TASK",
                     String.valueOf(task.getId()),String.valueOf(task.getId()),null,
                     cn.iocoder.yudao.module.bpm.approval.core.ApprovalTaskReviewResult.APPROVE,opinion,request.getPassword(),false)
-                    .setSignatureSubjectId(recorded.getSubjectId()).setSignatureEvidenceHash(recorded.getEvidenceHash());
+                    .setSignatureSubjectId(legacy.getSubjectId()).setSignatureEvidenceHash(legacy.getEvidenceHash());
             long signatureRecords = actualSignatures.selectCount();
-            approvalAdapter.review(reviewContext);
+            var missingPreview = assertThrows(IllegalStateException.class, () -> approvalAdapter.review(reviewContext));
+            assertEquals("请在审批中心或上市放行待办中预览资料后签署放行", missingPreview.getMessage());
+            assertEquals(0L, releaseDecisionMapper.selectCount());
+            releaseService.finalizeRelease(finalization);
             var first = releaseTransactionMapper.selectById(precheck.getReleaseTransactionId());
             assertEquals(signatureId, first.getApprovalSignatureId());
             assertEquals(signedOpinion.getReason(), reviewContext.getReason());
@@ -2007,17 +1980,19 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
             long decisions = releaseDecisionMapper.selectCount();
             long auditCount = actualOperationAudits.selectCount();
             clearInvocations(upstreamStatePort,gxpAuditService);
-            approvalAdapter.review(reviewContext);
+            releaseService.finalizeRelease(finalization);
             assertEquals(signatureRecords,actualSignatures.selectCount());
             assertEquals(decisions,releaseDecisionMapper.selectCount());
             assertEquals(auditCount,actualOperationAudits.selectCount());
             verify(upstreamStatePort,never()).closeAfterRelease(any());
-            // Verify the same record is restored on replay, rather than supplied by the incoming command.
             var replay = new MesProEdhrReleaseApproveReqVO().setReleaseTransactionId(precheck.getReleaseTransactionId())
                     .setWorkTaskId(task.getId()).setExpectedVersion(request.getExpectedVersion()).setIdempotencyKey(request.getIdempotencyKey())
-                    .setSignoffSubjectId(recorded.getSubjectId()).setSignoffEvidenceHash(recorded.getEvidenceHash()).setApprovalOpinion(opinion);
-            assertTrue(realManager.prepareForFinalization(10001L,replay).isReplayed());
-            assertEquals(signatureId,replay.getSignatureId());
+                    .setSignoffSubjectId(subjectId).setSignoffEvidenceHash(recorded.evidenceHash()).setApprovalOpinion(opinion)
+                    .setSignatureId(pqcSignatureId);
+            assertThrows(IllegalStateException.class, () -> realManager.prepareForFinalization(10001L, replay));
+            replay.setSignatureId(signatureId);
+            assertTrue(realManager.prepareForFinalization(10001L, replay).isReplayed());
+            assertEquals(signatureId, replay.getSignatureId());
         }
         assertEquals(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_ARCHIVED,
                 batchExecutionMapper.selectById(batch.getId()).getStatus());
@@ -2050,7 +2025,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         jdbc.update("INSERT INTO mes_pro_route(id,tenant_id,name) VALUES(?,1,'Route')",batch.getRouteId());
         jdbc.update("INSERT INTO mes_pro_work_order(id,tenant_id,code) VALUES(?,1,?)",batch.getWorkOrderId(),batch.getWorkOrderCode());
         var detailService = cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesSignatureDetailFixture.detail(
-                jdbc,actualActiveOrders,actualEvents,signatures.query,null,actualApplications,releaseTransactionMapper,actualOperationAudits);
+                jdbc,actualActiveOrders,actualEvents,signatures,null,actualApplications,releaseTransactionMapper,actualOperationAudits);
         org.springframework.test.util.ReflectionTestUtils.setField(detailService, "workTaskMapper", actualWorkTasks);
         org.springframework.test.util.ReflectionTestUtils.setField(detailService, "batchExecutionMapper", batchExecutionMapper);
         var batchDetails = new MesProEdhrBatchActiveOrderDetailService(null,
@@ -2060,6 +2035,23 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
                 actualApplications,releaseTransactionMapper,actualWorkTasks,batchExecutionMapper,
                 new cn.iocoder.yudao.module.mes.service.pro.productionrelease.manager.MesProductionReleaseSignoffService(signatures.query));
         org.springframework.test.util.ReflectionTestUtils.setField(evidenceReader, "verifiedSignatureFacts", signatures.verifiedFacts);
+        var receipts = org.mockito.Mockito.mock(cn.iocoder.yudao.module.bpm.approval.content.ApprovalCenterReceiptService.class);
+        var receipt = new cn.iocoder.yudao.module.bpm.dal.dataobject.approval.BpmApprovalReviewReceiptDO();
+        var signed = signatures.verifiedFacts.requireVerifiedFact(signatureId);
+        receipt.setTenantId(signed.tenantId());
+        receipt.setActorId(signed.actorId());
+        receipt.setCenterSignatureId(signatureId);
+        receipt.setCenterEvidenceHash(signed.evidenceHash());
+        receipt.setSubjectVersion(signed.subjectVersion());
+        receipt.setActionCode("APPROVE");
+        receipt.setResultCode("APPROVE");
+        receipt.setResultingStatus("RELEASED");
+        receipt.setReason(signed.reason());
+        receipt.setIdentityJson(JSON.toJSONString(java.util.Map.of("ownerCode", "EDHR", "sourceTaskType", "EDHR_WORK_TASK",
+                "sourceTaskId", task.getId().toString(), "domainSubjectType", "EDHR_RELEASE", "domainSubjectId", released.getId().toString())));
+        receipt.setDomainLinksJson(JSON.toJSONString(java.util.Map.of("releaseId", released.getId().toString())));
+        when(receipts.findVerified(10001L, request.getIdempotencyKey())).thenReturn(receipt);
+        org.springframework.test.util.ReflectionTestUtils.setField(evidenceReader, "centerReceipts", receipts);
         var preservedPqcTask = cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesActiveOrderSignatureEvidenceService
                 .readPqcTask(actualWorkTasks, application.getPqcReleaseWorkTaskId());
         assertNotNull(preservedPqcTask);
@@ -2093,22 +2085,12 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         when(workTaskService.validateReleaseApprovalTask(any(), any())).thenReturn(approvalTask);
         String signatureUrl = "http://localhost/signature/edhr-release-7906.png";
         String signoffEvidenceHash = DigestUtil.sha256Hex(signatureUrl);
-        when(approvalSignatureRecordMapper.selectList(any())).thenReturn(List.of(
-                BpmApprovalSignatureRecordDO.builder()
-                        .moduleCode("EDHR")
-                        .sourceTaskType("EDHR_WORK_TASK")
-                        .sourceTaskId(String.valueOf(approvalTask.getId()))
-                        .signerUserId(10001L)
-                        .reviewResult("APPROVE")
-                        .passwordVerified(Boolean.TRUE)
-                        .signatureImageFileUrl(signatureUrl)
-                        .build()));
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
             security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("审批放行人");
-            releaseService.approve(approvalRequest(precheck, batch, approvalTask,
-                    "approve-close-and-archive", signoffEvidenceHash, null));
+            releaseService.finalizeRelease(signedFinalization(approvalRequest(precheck, batch, approvalTask,
+                    "approve-close-and-archive", signoffEvidenceHash, null)));
         }
 
         MesProEdhrBatchExecutionDO closed = batchExecutionMapper.selectById(batch.getId());
@@ -2136,36 +2118,20 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         when(workTaskService.validateReleaseApprovalTask(any(), any())).thenReturn(task);
         var request = approvalRequest(precheck, batch, task, "unmanaged-in-progress", "verified-signoff", "上市放行")
                 .setEntryType(entryType);
-        if ("ACTIVE_ORDER_COMPLETION".equals(entryType)) {
-            request.setOrigin(MesReleaseOrigin.ACTIVE_ORDER).setActiveOrderId(8081L)
-                    .setActiveOrderExpectedVersion(5).setDualProgressCompleted(true).setThreeBackfillsSucceeded(true)
-                    .setCompletionBackfillReceiptId("completion-81").setCompletionEventId("completion-event-81")
-                    .setPickListBindingId("6081").setPickListId(7081L);
-            var pickSource = new MesBatchExecutionPickListSource().setPickListBindingId(6081L).setPickListId(7081L)
-                    .setBindingVersion(1L).setSourceSnapshotHash("pick-snapshot-81");
-            org.mockito.Mockito.doAnswer(invocation -> {
-                MesReleaseFinalizationCommand command = invocation.getArgument(0);
-                command.setPickListSources(List.of(pickSource));
-                return new MesReleaseFinalizationEvidence().setMaterialGateReceipt(command.getMaterialGateReceipt())
-                        .setCompletionBackfillReceipt(new CompletionBackfillReceipt().setReceiptId("completion-81")
-                                .setTenantId(1L).setActiveOrderId(8081L).setWorkOrderId(command.getWorkOrderId())
-                                .setPickListSources(List.of(pickSource)).setSourceSnapshotHash(command.getSourceSnapshotHash())
-                                .setCompletionVersion(1).setCompletionTransactionId("completion-tx-81")
-                                .setCompletionEventId("completion-event-81").setBatchRecordId(81L).setProcessInspectionId(82L)
-                                .setBatchRecordSourceIds(List.of(81L)).setProcessInspectionSourceIds(List.of(82L))
-                                .setHasActualLoss(false).setLossDecision("NO_LOSS").setLossReportStatus("NOT_REQUIRED")
-                                .setReceiptHash("completion-hash-81").setIdempotencyKey("completion-idem-81")
-                                .setAuditEventId("completion-audit-81").setStatus("BACKFILL_SUCCEEDED")
-                                .setIssuedAt(LocalDateTime.now()));
-            }).when(authoritativeContextPort).require(any());
-        } else {
-            request.setOrigin(MesReleaseOrigin.valueOf(entryType));
-            request.getIndependentPrerequisiteReceipt().setEntryType(entryType);
+        if (!"ACTIVE_ORDER_COMPLETION".equals(entryType)) {
+            request.setOrigin(MesReleaseOrigin.valueOf(entryType)).setActiveOrderId(null);
         }
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
-            ServiceException error = assertThrows(ServiceException.class, () -> releaseService.approve(request));
-            assertEquals(MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID.getCode(), error.getCode());
+            if (request.getOrigin() == MesReleaseOrigin.ACTIVE_ORDER) {
+                var error = assertThrows(ServiceException.class,
+                        () -> releaseService.finalizeRelease(signedFinalization(request)));
+                assertEquals(MesProEdhrBatchExecutionErrorCodeConstants.PRO_EDHR_BATCH_EXECUTION_STATUS_INVALID.getCode(), error.getCode());
+            } else {
+                var error = assertThrows(MesReleaseFlowBlockerException.class, () -> releaseService.approve(request));
+                assertEquals(MesReleaseFlowBlockerType.RELEASE_TRANSACTION_NOT_PROCESSABLE,
+                        error.getFailure().getBlockers().get(0).getBlockerType());
+            }
         }
         assertEquals(MesProEdhrBatchExecutionServiceImpl.BATCH_STATUS_IN_PROGRESS,
                 batchExecutionMapper.selectById(batch.getId()).getStatus());
@@ -2184,16 +2150,6 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         when(workTaskService.validateReleaseApprovalTask(any(), any())).thenReturn(approvalTask);
         String signatureUrl = "http://localhost/signature/edhr-release-open-deviation.png";
         String signoffEvidenceHash = DigestUtil.sha256Hex(signatureUrl);
-        when(approvalSignatureRecordMapper.selectList(any())).thenReturn(List.of(
-                BpmApprovalSignatureRecordDO.builder()
-                        .moduleCode("EDHR")
-                        .sourceTaskType("EDHR_WORK_TASK")
-                        .sourceTaskId(String.valueOf(approvalTask.getId()))
-                        .signerUserId(10001L)
-                        .reviewResult("APPROVE")
-                        .passwordVerified(Boolean.TRUE)
-                        .signatureImageFileUrl(signatureUrl)
-                        .build()));
         new JdbcTemplate(dataSource).update("INSERT INTO mes_pro_edhr_deviation "
                         + "(tenant_id, deviation_code, batch_execution_id, status, deleted) "
                         + "VALUES (?, ?, ?, ?, ?)",
@@ -2204,7 +2160,7 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
             security.when(SecurityFrameworkUtils::getLoginUserNickname).thenReturn("审批放行人");
-            ServiceException error = assertThrows(ServiceException.class, () -> releaseService.approve(request));
+            ServiceException error = assertThrows(ServiceException.class, () -> releaseService.finalizeRelease(signedFinalization(request)));
             assertEquals(PRO_EDHR_DEVIATION_MARKET_RELEASE_BLOCKED.getCode(), error.getCode());
         }
 
@@ -2222,26 +2178,16 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
         when(workTaskService.validateReleaseApprovalTask(any(), any())).thenReturn(approvalTask);
         String signatureUrl = "http://localhost/signature/edhr-release-7904.png";
         String signoffEvidenceHash = DigestUtil.sha256Hex(signatureUrl);
-        when(approvalSignatureRecordMapper.selectList(any())).thenReturn(List.of(
-                BpmApprovalSignatureRecordDO.builder()
-                        .moduleCode("EDHR")
-                        .sourceTaskType("EDHR_WORK_TASK")
-                        .sourceTaskId(String.valueOf(approvalTask.getId()))
-                        .signerUserId(10001L)
-                        .reviewResult("APPROVE")
-                        .passwordVerified(Boolean.TRUE)
-                        .signatureImageFileUrl(signatureUrl)
-                        .build()));
 
         try (MockedStatic<SecurityFrameworkUtils> security = mockStatic(SecurityFrameworkUtils.class)) {
             security.when(SecurityFrameworkUtils::getLoginUserId).thenReturn(10001L);
-            releaseService.approve(approvalRequest(precheck, batch, approvalTask,
-                    "approve-idempotency-conflict", signoffEvidenceHash, "首次批准"));
+            releaseService.finalizeRelease(signedFinalization(approvalRequest(precheck, batch, approvalTask,
+                    "approve-idempotency-conflict", signoffEvidenceHash, "首次批准")));
 
             MesProEdhrReleaseApproveReqVO changedPayload = approvalRequest(precheck, batch, approvalTask,
                     "approve-idempotency-conflict", signoffEvidenceHash, "修改后的批准意见");
             MesReleaseFlowBlockerException exception = assertThrows(MesReleaseFlowBlockerException.class,
-                    () -> releaseService.approve(changedPayload));
+                    () -> releaseService.finalizeRelease(signedFinalization(changedPayload)));
             assertEquals(MesReleaseFlowBlockerType.IDEMPOTENCY_PAYLOAD_CONFLICT,
                     exception.getFailure().getBlockers().get(0).getBlockerType());
         }
@@ -2732,49 +2678,20 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
                                                             String idempotencyKey,
                                                             String signoffEvidenceHash,
                                                             String opinion) {
-        String sourceRelation = "manual-source-" + batch.getId();
         String sourceSnapshotHash = "snapshot-" + batch.getId();
-        LocalDateTime now = LocalDateTime.now();
         return new MesProEdhrReleaseApproveReqVO()
                 .setReleaseTransactionId(precheck.getReleaseTransactionId())
                 .setBatchExecutionId(batch.getId())
-                .setOrigin(MesReleaseOrigin.MANUAL)
-                .setEntryType("MANUAL")
-                .setSourceRelation(sourceRelation)
-                .setSourceSnapshotHash(sourceSnapshotHash)
-                .setWorkOrderId(70001L)
-                .setIndependentPrerequisiteReceiptId("independent-" + batch.getId())
+                .setOrigin(MesReleaseOrigin.ACTIVE_ORDER).setEntryType("ACTIVE_ORDER_COMPLETION")
+                .setActiveOrderId(8081L).setActiveOrderExpectedVersion(5)
+                .setDualProgressCompleted(true).setThreeBackfillsSucceeded(true)
+                .setCompletionBackfillReceiptId("completion-81").setCompletionEventId("completion-event-81")
+                .setPickListBindingId("6081").setPickListId(7081L)
+                .setSourceRelation("ACTIVE_ORDER_COMPLETION").setSourceSnapshotHash(sourceSnapshotHash)
+                .setWorkOrderId(batch.getWorkOrderId())
                 .setMaterialGateReceiptId("gate-" + batch.getId())
                 .setMaterialGateManifestHash("gate-manifest-" + batch.getId())
                 .setMaterialGateSourceSnapshotHash(sourceSnapshotHash)
-                .setIndependentPrerequisiteReceipt(new IndependentBatchPrerequisiteReceipt()
-                        .setReceiptId("independent-" + batch.getId())
-                        .setTenantId(1L)
-                        .setEntryType("MANUAL")
-                        .setBatchExecutionId(batch.getId())
-                        .setWorkOrderId(70001L)
-                        .setWorkOrderCode("WO-70001")
-                        .setRouteId(80001L)
-                        .setRouteVersion("v1")
-                        .setBatchCode(batch.getBatchCode())
-                        .setSourceRelationId("source-id-" + batch.getId())
-                        .setSourceRelation(sourceRelation)
-                        .setSourceIds(List.of("source-id-" + batch.getId()))
-                        .setSourceSnapshotHash(sourceSnapshotHash)
-                        .setBusinessReason("manual release")
-                        .setIssuerSystem("MES")
-                        .setIssuerUserId(10001L)
-                        .setIssuerUserRole("MANAGEMENT_REPRESENTATIVE")
-                        .setReceiptHash("receipt-hash-" + batch.getId())
-                        .setIssuedBy(10001L)
-                        .setIssuedAt(now.minusDays(1))
-                        .setExpiresAt(now.plusDays(1))
-                        .setCredentialVersion(1)
-                        .setPayloadHash("payload-hash-" + batch.getId())
-                        .setSignature("signature-" + batch.getId())
-                        .setAuditEventId("audit-" + batch.getId())
-                        .setIdempotencyKey("independent-idem-" + batch.getId())
-                        .setVersion(1))
                 .setMaterialGateReceipt(new MesReleaseMaterialGateReceipt()
                         .setReceiptId("gate-" + batch.getId())
                         .setBatchExecutionId(batch.getId())
@@ -2793,6 +2710,24 @@ class MesProEdhrReleaseServiceImplTest extends BaseDbUnitTest {
                 .setPassword("owner-sign-secret")
                 .setSignoffEvidenceHash(signoffEvidenceHash)
                 .setApprovalOpinion(opinion);
+    }
+
+    // Unit boundary: the center verifies the signature and hands its V2 dossier to the finalizer.
+    private MesReleaseFinalizationCommand signedFinalization(MesProEdhrReleaseApproveReqVO request) {
+        var command = new MesReleaseFinalizationCommand();
+        org.springframework.beans.BeanUtils.copyProperties(request, command);
+        var manifest = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        manifest.put("tenantId", TenantContextHolder.getRequiredTenantId().toString());
+        manifest.put("activeOrderId", request.getActiveOrderId().toString());
+        manifest.put("applicationId", "5081");
+        manifest.put("batchExecutionId", releaseTransactionMapper.selectById(request.getReleaseTransactionId())
+                .getBatchExecutionId().toString());
+        manifest.put("revision", "0");
+        manifest.putArray("files");
+        manifest.put("manifestHash", ApprovalContentJson.hash(manifest));
+        return command.setAction(MesReleaseFinalizationAction.APPROVE).setPasswordReauthenticated(true)
+                .setApprovalContentPolicyVersion("approval-content-active-order-v2")
+                .setSignedDossierManifestJson(ApprovalContentJson.canonical(manifest));
     }
 
     private MesProEdhrReleaseRespVO precheckAsUser(Long actorUserId, Long batchExecutionId) {

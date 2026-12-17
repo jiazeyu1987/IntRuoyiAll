@@ -19,12 +19,10 @@ assert.doesNotMatch(
   /data-pqc-production-submit-select|<span>生产提交事件<\/span>|frontline-pqc-submit-receipt/,
   'Deleted production-submit-event UI must stay removed from the PQC operator.'
 )
-assert.match(mainTemplate, /data-pqc-daily-process-table[\s\S]*data-pqc-daily-process/)
-assert.match(mainTemplate, /data-pqc-create-daily-records[\s\S]*createPqcDailyInspectionTasks/)
-assert.match(mainTemplate, /首检[\s\S]*巡检[\s\S]*data-pqc-inspection-rule-selector[\s\S]*FrontlinePqcInspectionTypeSelector/)
-assert.match(mainTemplate, /data-pqc-inspection-item-table[\s\S]*data-pqc-inspection-entry[\s\S]*data-pqc-submit-open-signature/)
-assert.match(mainTemplate, /:value="selectedPqcBusinessDate"[\s\S]*data-pqc-business-date/)
-assert.match(mainTemplate, /data-pqc-daily-process-table[\s\S]*selectedPqcDailyProcessIds/)
+assert.match(template, /data-pqc-daily-record[\s\S]*:model-value="selectedPqcBusinessDate"/)
+assert.match(template, /data-pqc-append-inspection[\s\S]*openPqcAppendDialog[\s\S]*data-pqc-confirm-append/)
+assert.match(template, /data-pqc-batch-signature-submit[\s\S]*handlePqcBatchSignatureAction/)
+assert.match(mainTemplate, /data-pqc-inspection-item-table[\s\S]*PQC_INSPECTION_RULE_LABELS\[row.ruleKey\][\s\S]*data-pqc-inspection-entry[\s\S]*data-pqc-row-signature/)
 
 assert.match(
   style,
@@ -35,4 +33,4 @@ assert.match(style, /\.frontline-pqc-admin-layout :deep\(\.el-table\)[\s\S]*font
 assert.match(style, /\.frontline-pqc-admin-layout \.frontline-work-panel[\s\S]*border:\s*1px solid var\(--el-border-color\)/)
 assert.match(style, /\.frontline-operator-panel\.is-pqc-mode\s*\{[\s\S]*background:\s*#f5f7fa/)
 
-console.log('PASS: PQC daily process and inspection entry use standard management tables')
+console.log('PASS: PQC daily tasks and inspection entries share one route inspection table')

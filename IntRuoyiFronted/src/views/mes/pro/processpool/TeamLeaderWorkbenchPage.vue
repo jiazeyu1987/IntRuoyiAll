@@ -607,8 +607,16 @@
           type="success"
           :disabled="loading || !selectedApprovalRows.length"
           data-team-leader-batch-approve
-          @click="batchApprovalVisible = true"
+          @click="openBatchReview('APPROVED')"
         >批量批准</el-button>
+        <el-button
+          v-if="showBatchApproval && activeLeaderTab === 'PQC'"
+          v-hasPermi="['mes:pro-process-pool-team-leader:review']"
+          type="danger"
+          :disabled="loading || !selectedApprovalRows.length"
+          data-team-leader-batch-reject
+          @click="openBatchReview('REJECTED')"
+        >批量驳回</el-button>
         <el-button
           v-if="showProductionReportModule || showProductionReportHistoryModule || activeLeaderTab === 'PQC'"
           :loading="loading"
@@ -849,6 +857,25 @@
               <span data-team-leader-loss-quantity>
                 {{ resolveSubmissionLossQuantity(row) }}
               </span>
+            </template>
+          </el-table-column>
+          <el-table-column
+            v-if="activeLeaderTab === 'PQC' && isSubmissionColumnVisible('pqcResult')"
+            label="检验结果"
+            prop="pqcResult"
+            :width="getSubmissionColumnWidthString('pqcResult')"
+            :min-width="getSubmissionColumnMinWidthString('pqcResult', 160)"
+          >
+            <template #default="{ row }">
+              <el-tag
+                :type="resolvePqcTagType(row.pqcResult)"
+                size="small"
+                effect="plain"
+                data-pqc-leader-result
+              >
+                {{ formatPqcJudgement(row.pqcResult) }}
+              </el-tag>
+              {{ resolvePqcSampleSummary(row) }}
             </template>
           </el-table-column>
           <el-table-column
@@ -1289,7 +1316,7 @@
             label="操作"
             prop="operation"
             :width="
-              activeLeaderTab === 'PRODUCTION' ? '250' : getSubmissionColumnWidthString('operation')
+              activeLeaderTab === 'PRODUCTION' ? '190' : getSubmissionColumnWidthString('operation')
             "
             :align="showProductionReportModule ? 'center' : undefined"
             :header-align="showProductionReportModule ? 'center' : undefined"
@@ -1704,6 +1731,9 @@
           </el-table-column>
           <el-table-column label="操作" width="200" fixed="right">
             <template #default="{ row }">
+              <div v-if="row.readBlocked" data-active-order-read-error>
+                订单数据异常<span v-if="row.readBlockReason">：{{ row.readBlockReason }}</span>
+              </div>
               <el-button
                 link
                 type="primary"
@@ -1769,6 +1799,20 @@
                       @click="activeOrderDeviationTarget = row"
                     >
                       偏差
+                    </el-dropdown-item>
+                    <el-dropdown-item
+                      v-if="activeLeaderTab === 'PRODUCTION' && checkPermi(['mes:pro-process-pool-team-leader:maintain'])"
+                      :disabled="
+                        !isOwnedActiveOrder(row) || row.businessStatus !== 'ACTIVE' || row.temporaryFrozen ||
+                        maintenanceSubmitting || activeOrderRebuildSubmittingId !== undefined ||
+                        activeOrderVersionUpgradeSubmittingId !== undefined || activeOrderTestResetSubmitting ||
+                        activeOrderSimulationSubmittingId !== undefined
+                      "
+                      :title="ownerOnlyActionReason(row)"
+                      data-team-leader-recalculate-output-rules
+                      @click="handleRecalculateOutputRules(row)"
+                    >
+                      重算产出进度
                     </el-dropdown-item>
                     <el-dropdown-item
                       :disabled="
@@ -3349,11 +3393,13 @@
 
   <BatchSubmissionApprovalDialog
     v-model="batchApprovalVisible"
+    :review-status="batchReviewStatus"
     :rows="selectedApprovalRows"
     :leader-type="activeLeaderTab"
     :format-quantity="row => activeLeaderTab === 'PQC' ? resolveSubmissionCompletionQuantity(row) : row.outputQuantity"
     :format-loss-quantity="resolveSubmissionLossQuantity"
     @approved="refreshBatchApprovedSubmissions"
+    @rejected="getSubmissionList"
   />
 
   <el-dialog
@@ -3942,6 +3988,7 @@ import {
   simulateStage1ActiveOrderCompletion,
   simulateStage2_5BackfillBatchExecution,
   simulateTeamLeaderActiveOrderCompletion,
+  recalculateTeamLeaderOutputRules,
   removeTeamLeaderActiveOrder,
   resetTemporaryTeamEmployeeSignaturePassword,
   resetTemporaryTeamEmployeeSignaturePin,
@@ -3960,6 +4007,7 @@ import {
   updatePqcPersonnelStatus,
   type TeamFormalEmployeeCandidateRespVO,
   type Stage1ActiveOrderCompleteSimulationRespVO,
+  type SubmissionReviewStatus,
   type TeamLeaderActiveOrderCandidateRespVO,
   type TeamLeaderActiveOrderCommitAction,
   type TeamLeaderActiveOrderReleaseApplyRespVO,
@@ -4544,6 +4592,8 @@ const pqcSubmissionDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'process', label: '工序', minWidth: 150 },
   { key: 'workOrder', label: '生产订单', minWidth: 160 },
   { key: 'completionQuantity', label: '检验数量', minWidth: 130 },
+  { key: 'lossQuantity', label: '损耗数量', minWidth: 120 },
+  { key: 'pqcResult', label: '检验结果', minWidth: 160 },
   { key: 'product', label: '产品', minWidth: 180 },
   { key: 'inspectionTask', label: '检验类型/轮次', minWidth: 150 },
   { key: 'operation', label: '操作', width: 360, hideable: false, business: false }
@@ -4814,6 +4864,11 @@ const canApproveProductionSubmission = (row: ProcessPoolTimelineEventVO) =>
   row.submissionReviewStatus !== 'APPROVED' && row.submissionReviewStatus !== 'REJECTED'
 
 const batchApprovalVisible = ref(false)
+const batchReviewStatus = ref<SubmissionReviewStatus>('APPROVED')
+const openBatchReview = (status: SubmissionReviewStatus) => {
+  batchReviewStatus.value = status
+  batchApprovalVisible.value = true
+}
 const selectedApprovalRows = ref<ProcessPoolTimelineEventVO[]>([])
 const showBatchApproval = computed(() => !handoffReadOnly.value &&
   !isProductionReportHistoryTab.value && !isPqcFormHistoryTab.value &&
@@ -4958,6 +5013,15 @@ const submissionMultiFilterDefinitions = computed<ListMultiFilterDefinition[]>((
       type: 'text',
       queryParamKey: 'productKeyword',
       placeholder: '产品编码/名称'
+    },
+    {
+      key: 'pqcResult',
+      label: '检验结果',
+      type: 'select',
+      options: [
+        { label: '合格', value: 'SUCCESS' },
+        { label: '不合格', value: 'FAILURE' }
+      ]
     },
     {
       key: 'inspectionType',
@@ -7399,6 +7463,24 @@ const resolvePqcItemSnapshotDetails = (row: ProcessPoolTimelineEventVO) => {
   return [...detailByKey.values()]
 }
 
+// 结论取正式检验记录；样本只补充一线填报的数量信息，不重新判定。
+const resolvePqcSampleSummary = (row: ProcessPoolTimelineEventVO) => {
+  const items = resolvePqcItemSnapshotDetails(row)
+  return items
+    .map(({ itemName, itemCode, resultType, sampleValues }) => {
+      if (!sampleValues?.length) return ''
+      const prefix = items.length > 1 ? `${itemName || itemCode}：` : ''
+      if (resultType === 'NUMERIC') return `${prefix}${sampleValues.length} 个数据`
+      if (resultType !== 'BOOLEAN') return ''
+      const failed = sampleValues.filter((value) => value === '不合格').length
+      if (!failed) return ''
+      if (items.length > 1) return `${prefix}不合格 ${failed}/${sampleValues.length} 件`
+      return failed < sampleValues.length ? `（${failed}/${sampleValues.length} 件）` : ''
+    })
+    .filter(Boolean)
+    .join('；')
+}
+
 const pqcDetailRows = computed<PqcItemSnapshotDetail[]>(() => {
   const currentDetail = detail.value
   if (!currentDetail || !isPqcSubmissionRow(currentDetail as ProcessPoolTimelineEventVO)) {
@@ -9489,7 +9571,7 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
           h('strong', { 'data-team-leader-release-confirm-work-order': '' }, row.workOrderCode)
         ]),
         h('div', { class: 'active-order-completion__progress' }, [
-          { label: '生产进度', value: row.productionProgressPercent },
+          { label: '生产进度（已批准）', value: row.productionProgressPercent },
           { label: '检验进度', value: row.inspectionProgressPercent }
         ].map(({ label, value }) => h('div', {
           class: ['active-order-completion__metric', isActiveOrderProgressComplete(value) ? 'is-complete' : 'is-incomplete']
@@ -9833,6 +9915,32 @@ const handlePushGeneratedPqcRelease = async (row: TeamLeaderActiveOrderRespVO) =
     ElMessage.error(resolveErrorMessage(error, writeCompleted ? 'P3已推送，但回执或列表刷新失败' : 'P3推送失败'))
   } finally {
     releaseApplicationSubmittingId.value = undefined
+  }
+}
+
+const handleRecalculateOutputRules = async (row: TeamLeaderActiveOrderRespVO) => {
+  if (!requireWritableHandoff() || !isOwnedActiveOrder(row) || maintenanceSubmitting.value) return
+  maintenanceSubmitting.value = true
+  let applied = false
+  try {
+    const id = requireExactJavaLong(row.id, '活跃订单编号')
+    const version = row.version
+    if (version == null) throw new Error('未取得订单版本，请刷新列表')
+    await ElMessageBox.confirm(
+      `将按生产用料清单，为订单 ${row.workOrderCode} 中新设为“任一完成”的工序重算进度。原报工、审批记录和其他工序配置不变。`,
+      '重算产出进度',
+      { type: 'warning', confirmButtonText: '确认重算', cancelButtonText: '取消' }
+    )
+    if (!requireWritableHandoff()) return
+    const count = await recalculateTeamLeaderOutputRules(id, version)
+    applied = true
+    await loadActiveOrders()
+    ElMessage.success(`已更新 ${count} 道工序的产出判定方式`)
+  } catch (error) {
+    if (error === 'cancel' || error === 'close') return
+    ElMessage.error(resolveErrorMessage(error, applied ? '已重算，但列表刷新失败' : '重算产出进度失败'))
+  } finally {
+    maintenanceSubmitting.value = false
   }
 }
 

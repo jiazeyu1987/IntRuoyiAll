@@ -185,6 +185,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
 
     @Mock private DccApprovalFileOwnerSelectionService fileOwnerSelection;
     @Mock private DccApplicationHistoryGuard applicationHistoryGuard;
+    @Mock private DccApplicantCancellationGuard applicantCancellationGuard;
     @Mock private cn.iocoder.yudao.module.dcc.service.file.relations.DccRelationStageSnapshotService relationStageSnapshotService;
 
     private static final String VIEWER_TOKEN = "viewer-token";
@@ -393,6 +394,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
 
     @BeforeEach
     void setUpDirectoryAccessDefaults() {
+        lenient().when(applicantCancellationGuard.hasEnteredDocControl(anyString())).thenReturn(false);
         com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
                 new org.apache.ibatis.builder.MapperBuilderAssistant(new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
                 DccControlledFileDO.class);
@@ -749,6 +751,11 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         var withdrawn=lifecycleFile(901L,"A/2","WITHDRAWN");
         withdrawn.setChangeType("REVISION");withdrawn.setRevisionChangeType(intent);withdrawn.setControlledTime(null);
         var body=lifecycleFile(902L,"A/1-1","WORKING");
+        body.setPredecessorControlledFileId(901L);
+        var completedCheckin=DccControlledFileCheckoutDO.builder().masterId(700L).baseIterationId(901L)
+                .checkinIterationId(902L).status("CHECKED_IN").build();
+        completedCheckin.setTenantId(31L);
+        when(checkoutMapper.selectListByBaseIterationId(901L)).thenReturn(List.of(completedCheckin));
         when(controlledFileMapper.selectListByMasterId(parent.getMasterId())).thenReturn(List.of(withdrawn,body));
         DccControlledFileRespVO response=ReflectionTestUtils.invokeMethod(queryService,"toBrowserRespVO",99L,parent,false,List.of());
         var rows=response.getVersionHistory();
@@ -1230,6 +1237,10 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     @org.junit.jupiter.params.provider.ValueSource(strings = {"REJECTED", "PENDING_APPLICANT_REWORK"})
     void rejectedOrReturnedCheckinRequiresAFreshSourceTicket(String status) {
         DccControlledFileDO base = lifecycleFile(900L, "A/1", status);
+        if ("REJECTED".equals(status)) {
+            base.setChangeType("REVISION");
+            preparedFixture.bindDeclaredProcess(base);
+        }
         grantFixtureEditor(base, 99L);
         when(controlledFileMapper.selectById(900L)).thenReturn(base);
         when(checkoutMapper.selectActiveByMasterId(31L, 700L)).thenReturn(DccControlledFileCheckoutDO.builder()
@@ -2446,7 +2457,9 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
     @Test void checkinExactOriginalNameRejectsCaseOrExtensionChange() {
         var request=prepareDrawingCheckin();
         controlledFileMapper.selectById(900L).setSourceOriginalFileName("CURRENT-DRAWING.dwg");
-        assertServiceException(() -> queryService.checkinControlledFile(99L,900L,request),CONTROLLED_FILE_CHECKIN_REQUEST_INVALID);
+        assertServiceException(() -> queryService.checkinControlledFile(99L,900L,request),
+                cn.iocoder.yudao.module.dcc.enums.ErrorCodeConstants.CONTROLLED_FILE_CHECKIN_SOURCE_NAME_MISMATCH,
+                "CURRENT-DRAWING.dwg", "current-drawing.dwg");
         verify(sourceOwnershipService,never()).prepareSubmissionSource(anyLong(),anyBoolean());
     }
 
@@ -3267,8 +3280,13 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         var working = lifecycleFile(901L, "A/1-1", "WORKING");
         working.setChangeType("REVISION");
         working.setRevisionBaseActiveControlledFileId(900L);
+        working.setPredecessorControlledFileId(900L);
         working.setControlledTime(null);
         when(controlledFileMapper.selectListByMasterId(700L)).thenReturn(List.of(working, baseline));
+        var completedCheckin=DccControlledFileCheckoutDO.builder().masterId(700L).baseIterationId(900L)
+                .checkinIterationId(901L).status("CHECKED_IN").build();
+        completedCheckin.setTenantId(31L);
+        when(checkoutMapper.selectListByBaseIterationId(900L)).thenReturn(List.of(completedCheckin));
         when(directoryMapper.selectEnabledList()).thenReturn(List.of());
         stubFilePermission(10L, 99L, DccFileCategoryPermissionActionEnum.EDIT, editable, 901L);
         stubFilePermission(10L, 99L, DccFileCategoryPermissionActionEnum.EDIT, !editable, 900L);
@@ -5283,7 +5301,7 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
                 .title("Pending applicant projection")
                 .versionNo("2.0")
                 .processInstanceId("pi-1001")
-                .status(DccControlledFileStatusEnum.PENDING_DOC_CONTROL_REVIEW.getStatus())
+                .status(DccControlledFileStatusEnum.PENDING_MATRIX_REVIEW.getStatus())
                 .build();
         grantFixtureEditor(pendingFile, 99L);
         when(controlledFileMapper.selectById(1001L)).thenReturn(pendingFile);
@@ -5361,8 +5379,8 @@ class DccControlledFileQueryServiceTest extends BaseMockitoUnitTest {
         var projection = detail.getActionProjection();
         assertPageProjectionMatches(99L, reqVO, detail);
         assertTrue(Boolean.TRUE.equals(projection.getActionLocked()));
-        assertEquals(List.of("VIEW", "WITHDRAW"), projection.getAllowedActions());
-        assertTrue(Boolean.TRUE.equals(projection.getCanWithdraw()));
+        assertEquals(List.of("VIEW"), projection.getAllowedActions());
+        assertFalse(Boolean.TRUE.equals(projection.getCanWithdraw()));
         assertEquals(1013L, projection.getPendingRequestId());
         assertEquals("2.0", projection.getPendingVersionNo());
         when(offlineTraining.canUpload(99L,pendingFile)).thenReturn(true);

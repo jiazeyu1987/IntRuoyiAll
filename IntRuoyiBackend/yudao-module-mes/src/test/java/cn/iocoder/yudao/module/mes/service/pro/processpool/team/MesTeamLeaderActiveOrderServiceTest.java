@@ -630,7 +630,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
                 .workOrderId(9001L).routeId(7001L).routeVersionId(7002L).routeProcessId(5001L).processId(6001L)
                 .erpFixedQuantitySnapshot(new BigDecimal("60")).productionQuantityFactorSnapshot(BigDecimal.ONE)
                 .plannedQuantitySnapshot(new BigDecimal("60")).overagePercentSnapshot(BigDecimal.ZERO)
-                .productionConfigSnapshotJson("{\"outputMaterialIds\":[501]}").build();
+                .productionConfigSnapshotJson("{\"outputMaterialIds\":[501],\"outputMaterialQuantityFactors\":{\"501\":1}}").build();
         var allocation = MesProcessPoolReportAllocationDO.builder().id(7101L).activeOrderId(8101L)
                 .workOrderId(9001L).routeProcessId(5001L).processId(6001L).eventId(1001L).reviewId(8001L)
                 .allocatedQuantity(new BigDecimal("60")).build();
@@ -702,6 +702,51 @@ public class MesTeamLeaderActiveOrderServiceTest {
         assertTrue(service.searchActiveOrderCandidates(3001L, "881").isEmpty());
         verify(workOrderMapper, never()).selectCandidatesByKeyword(any(), any(), any());
         verify(activeOrderMapper, never()).selectHistoryByWorkOrderIds(any());
+    }
+
+    @Test
+    void missingOutputFactorsAllowJoiningAndFreezeOnePerMaterialForTheWholeOrder() {
+        var order = confirmedWorkOrder(new BigDecimal("100"));
+        stubWorkOrderExists(order);
+        when(workOrderMapper.selectCandidatesByKeyword(eq("WO-9"), eq(List.of()), any())).thenReturn(List.of(order));
+        var route = JSON.parseObject(activeRouteSnapshotJson(2));
+        var batch = route.getJSONObject("configSnapshots").getJSONArray("batchUseConfigs").getJSONObject(0);
+        batch.put("outputMaterialIds", List.of(2120064532963730869L, 2120064532963729506L));
+        batch.remove("outputMaterialQuantityFactors");
+        stubFormalRouteQaContext(1001L, 448L,
+                JSON.toJSONString(route, com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue),
+                publishedRegulation(9902L, 928609L, 6001L));
+        stubSuccessfulActiveOrderInsert();
+
+        var candidate = service.searchActiveOrderCandidates(3001L, "WO-9").get(0);
+        assertTrue(candidate.isEligible(), candidate.getIneligibleReason());
+        service.addActiveOrder(activeOrderReq());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Collection<MesProcessPoolActiveOrderProcessSnapshotDO>> captor = ArgumentCaptor.forClass(Collection.class);
+        verify(processSnapshotMapper).insertBatch(captor.capture());
+        var frozen = List.copyOf(captor.getValue()).get(0);
+        assertAmount("100", frozen.getErpFixedQuantitySnapshot());
+        var factors = JSON.parseObject(frozen.getProductionConfigSnapshotJson()).getJSONObject("outputMaterialQuantityFactors");
+        assertEquals(2, factors.size());
+        assertAmount("1", factors.getBigDecimal("2120064532963730869"));
+        assertAmount("1", factors.getBigDecimal("2120064532963729506"));
+    }
+
+    @Test
+    void invalidOutputFactorsBlockCandidateAndDirectJoinBeforeWrites() {
+        var order = confirmedWorkOrder();
+        stubWorkOrderExists(order);
+        when(workOrderMapper.selectCandidatesByKeyword(eq("WO-9"), eq(List.of()), any())).thenReturn(List.of(order));
+        String invalid = activeRouteSnapshotJson(2).replace("\"1002\":1", "\"1002\":0");
+        stubFormalRouteQaContext(1001L, 448L, invalid, publishedRegulation(9902L));
+
+        var candidate = service.searchActiveOrderCandidates(3001L, "WO-9").get(0);
+        assertFalse(candidate.isEligible());
+        assertTrue(candidate.getIneligibleReason().contains(processName(6001L) + "：输出物料系数必须大于 0"));
+        var error = assertThrows(ServiceException.class, () -> service.addActiveOrder(activeOrderReq()));
+        assertTrue(error.getMessage().contains(candidate.getIneligibleReason()));
+        verify(activeOrderMapper, never()).insert(any(MesProcessPoolActiveOrderDO.class));
+        verify(processSnapshotMapper, never()).insertBatch(any(Collection.class));
     }
 
     @Test
@@ -1187,7 +1232,17 @@ public class MesTeamLeaderActiveOrderServiceTest {
         assertSnapshot(snapshots.get(1), 8101L, 9001L, 922119L, 448L, 928602L, 6002L,
                 "200", "1.000000", "200.000000");
         assertTrue(snapshots.get(0).getProductionConfigSnapshotJson().contains("\"outputMaterialIds\":[1002]"));
-        verify(pqcInspectionTaskMapper, never()).insert(any(MesPqcInspectionTaskDO.class));
+        ArgumentCaptor<MesPqcInspectionTaskDO> pqcTaskCaptor = ArgumentCaptor.forClass(MesPqcInspectionTaskDO.class);
+        verify(pqcInspectionTaskMapper, atLeastOnce()).insert(pqcTaskCaptor.capture());
+        List<MesPqcInspectionTaskDO> initialPqcTasks = pqcTaskCaptor.getAllValues();
+        assertTrue(initialPqcTasks.stream().anyMatch(task -> "FIRST".equals(task.getInspectionType())));
+        assertTrue(initialPqcTasks.stream().anyMatch(task -> "PATROL".equals(task.getInspectionType())));
+        assertTrue(initialPqcTasks.stream().allMatch(task -> Objects.equals(activeOrder.getId(), task.getActiveOrderId())
+                && Objects.equals(activeOrder.getJoinedAt().toLocalDate(), task.getBusinessDate())
+                && "PENDING".equals(task.getTaskStatus())
+                && Objects.equals(task.getQaItemCode(),
+                        cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.require(task)
+                                .keySet().stream().findFirst().orElse(null))));
         verify(pqcInspectionTaskMapper, never()).selectByQaIdentity(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
         verify(auditMapper).insert(any(MesProcessPoolTeamMaintenanceAuditDO.class));
     }
@@ -1215,22 +1270,43 @@ public class MesTeamLeaderActiveOrderServiceTest {
         var handoff=new cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffService();var tasks=org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.handoff.MesActiveOrderHandoffTaskMapper.class);
         for(var entry:Map.of("tasks",tasks,"orders",activeOrderMapper,"owners",owners,"workOrders",workOrderMapper,"audit",org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffAudit.class),"delivery",org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.handoff.MesActiveOrderHandoffDeliveryService.class)).entrySet())org.springframework.test.util.ReflectionTestUtils.setField(handoff,entry.getKey(),entry.getValue());
         org.springframework.test.util.ReflectionTestUtils.setField(handoff,"pqcTasks",pqcInspectionTaskMapper);
-        // Daily PQC tasks are created later from the inspector's selected date and processes.
+        // The initial joined-date tasks are generated inside the active-order transaction.
         org.springframework.test.util.ReflectionTestUtils.setField(service,"handoffService",handoff);
         if(brokenFormal) {var failure=assertThrows(ServiceException.class,()->service.addActiveOrder(activeOrderReq()));assertTrue(failure.getMessage().contains("身份绑定"));verify(tasks,never()).insert(any(cn.iocoder.yudao.module.mes.dal.dataobject.pro.handoff.MesActiveOrderHandoffTaskDO.class));}
         else {
             when(workOrderMapper.selectById(9001L)).thenReturn(work);
-            when(pqcInspectionTaskMapper.selectListByActiveOrderId(8101L)).thenReturn(List.of());
+            var inspections = new java.util.LinkedHashMap<Long, MesPqcInspectionTaskDO>();
+            when(pqcInspectionTaskMapper.insert(any(MesPqcInspectionTaskDO.class))).thenAnswer(call -> {
+                MesPqcInspectionTaskDO row = call.getArgument(0);
+                row.setId(10000L + inspections.size());
+                row.setTenantId(1L);
+                inspections.put(row.getId(), row);
+                return 1;
+            });
+            when(pqcInspectionTaskMapper.selectListByActiveOrderId(8101L)).thenAnswer(call -> List.copyOf(inspections.values()));
+            when(pqcInspectionTaskMapper.selectById(anyLong())).thenAnswer(call -> inspections.get(call.getArgument(0)));
+            var inspector = cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO.builder()
+                    .id(4003L).status(0).nickname("质检员").build();
+            inspector.setTenantId(1L);
+            when(users.selectById(4003L)).thenReturn(inspector);
+            var scope = cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolTeamLeaderScopeDO.builder()
+                    .leaderUserId(3001L).leaderType("PQC").scopeType("EMPLOYEE").employeeUserId(4003L).enabled(true).build();
+            scope.setTenantId(1L);
+            when(scopes.selectActiveScopesByLeaderType("PQC")).thenReturn(List.of(scope));
+            when(permissions.hasAnyRoles(4003L, "pqc_permission", "pqc_leader_permission", "pqc_packaging_leader_permission")).thenReturn(true);
+            when(permissions.hasAnyPermissions(3001L, "mes:pro-process-pool-team-leader:review")).thenReturn(true);
             var leader=cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO.builder().id(3001L).status(0).nickname("原生产组长").build();leader.setTenantId(1L);when(users.selectById(3001L)).thenReturn(leader);
             var employee=cn.iocoder.yudao.module.system.dal.dataobject.user.AdminUserDO.builder().id(4001L).status(0).nickname("正式员工").build();employee.setTenantId(1L);when(users.selectById(4001L)).thenReturn(employee);
             when(tasks.insert(any(cn.iocoder.yudao.module.mes.dal.dataobject.pro.handoff.MesActiveOrderHandoffTaskDO.class))).thenReturn(1);
             assertEquals(8101L,service.addActiveOrder(activeOrderReq()).getActiveOrderId());
-            verify(pqcInspectionTaskMapper, never()).insert(any(MesPqcInspectionTaskDO.class));
+            verify(pqcInspectionTaskMapper, atLeastOnce()).insert(any(MesPqcInspectionTaskDO.class));
             var task=ArgumentCaptor.forClass(cn.iocoder.yudao.module.mes.dal.dataobject.pro.handoff.MesActiveOrderHandoffTaskDO.class);
-            verify(tasks,times(1)).insert(task.capture());
+            verify(tasks,times(1 + inspections.size())).insert(task.capture());
             var productionTask=task.getAllValues().stream().filter(row -> "PRODUCTION_HANDOFF".equals(row.getTaskType())).findFirst().orElseThrow();
             assertEquals("4001",productionTask.getCandidateUserSnapshot());
-            assertTrue(task.getAllValues().stream().noneMatch(row -> "PQC_HANDOFF".equals(row.getTaskType())));
+            var pqc = task.getAllValues().stream().filter(row -> "PQC_HANDOFF".equals(row.getTaskType())).toList();
+            assertEquals(inspections.keySet(), pqc.stream().map(row -> row.getSourceId()).collect(java.util.stream.Collectors.toSet()));
+            assertTrue(pqc.stream().allMatch(row -> "4003".equals(row.getCandidateUserSnapshot())));
             verify(users,never()).selectById(71L);
         }
     }
@@ -1432,8 +1508,8 @@ public class MesTeamLeaderActiveOrderServiceTest {
         ArgumentCaptor<MesProcessPoolActiveOrderDO> orderCaptor =
                 ArgumentCaptor.forClass(MesProcessPoolActiveOrderDO.class);
         verify(activeOrderMapper).insert(orderCaptor.capture());
-        verify(pqcInspectionTaskMapper, never()).insert(any(MesPqcInspectionTaskDO.class));
-        List<MesPqcInspectionTaskDO> tasks = plannedInspectionTasks(orderCaptor.getValue());
+        verify(pqcInspectionTaskMapper, atLeastOnce()).insert(any(MesPqcInspectionTaskDO.class));
+        List<MesPqcInspectionTaskDO> tasks = insertedInspectionTasks();
         assertEquals(3, pqcTaskByIdentity(tasks, null, "FIRST").getPlannedInspectionQuantity());
     }
 
@@ -1449,8 +1525,8 @@ public class MesTeamLeaderActiveOrderServiceTest {
         ArgumentCaptor<MesProcessPoolActiveOrderDO> orderCaptor =
                 ArgumentCaptor.forClass(MesProcessPoolActiveOrderDO.class);
         verify(activeOrderMapper).insert(orderCaptor.capture());
-        verify(pqcInspectionTaskMapper, never()).insert(any(MesPqcInspectionTaskDO.class));
-        assertEquals(5, pqcTaskByIdentity(plannedInspectionTasks(orderCaptor.getValue()), null, "FIRST")
+        verify(pqcInspectionTaskMapper, atLeastOnce()).insert(any(MesPqcInspectionTaskDO.class));
+        assertEquals(5, pqcTaskByIdentity(insertedInspectionTasks(), null, "FIRST")
                 .getPlannedInspectionQuantity());
     }
 
@@ -1485,7 +1561,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
     }
 
     @Test
-    void shouldSnapshotAllRouteProcessesAndFreezeQaSourcesWithoutCreatingDailyTasks() {
+    void shouldSnapshotAllRouteProcessesFreezeQaSourcesAndCreateInitialPqcTasks() {
         stubWorkOrderExists(confirmedWorkOrder(new BigDecimal("10")));
         stubFormalRouteQaContext(1001L, 448L, activeRouteSnapshotJson(10),
                 publishedRegulation(9902L, null, null));
@@ -1505,7 +1581,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
                 "10", "1.000000", "10.000000");
         assertSnapshot(snapshots.get(9), 8101L, 9001L, 922119L, 448L, 928610L, 6010L,
                 "10", "1.000000", "10.000000");
-        verify(pqcInspectionTaskMapper, never()).insert(any(MesPqcInspectionTaskDO.class));
+        verify(pqcInspectionTaskMapper, atLeastOnce()).insert(any(MesPqcInspectionTaskDO.class));
         verify(pqcInspectionTaskMapper, never()).selectByQaIdentity(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
@@ -1582,7 +1658,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
         service.addActiveOrder(activeOrderReq());
 
         verify(commonRegulationProductBindingMapper).selectEnabledByProjectId(147L);
-        verify(pqcInspectionTaskMapper, never()).insert(any(MesPqcInspectionTaskDO.class));
+        verify(pqcInspectionTaskMapper, atLeastOnce()).insert(any(MesPqcInspectionTaskDO.class));
         ArgumentCaptor<MesProcessPoolActiveOrderDO> frozenOrder = ArgumentCaptor.forClass(MesProcessPoolActiveOrderDO.class);
         verify(activeOrderMapper).insert(frozenOrder.capture());
         assertTrue(frozenOrder.getValue().getPqcQaSourceVersionIdsJson().contains("9912"));
@@ -1632,52 +1708,30 @@ public class MesTeamLeaderActiveOrderServiceTest {
                         .setItemCode("PATROL-I").setInspectionLevel("I"),
                 pqcItem(9902L, 19902L, "PATROL", null, new BigDecimal("0.4"))
                         .setItemCode("PATROL-S3").setInspectionLevel("S3")));
-        var order = existingActiveOrder(8101L, "ACTIVE", 0);
-        order.setErpFixedQuantitySnapshot(new BigDecimal("3000"));
-        order.setJoinedAt(LocalDateTime.now());
-        List<MesPqcInspectionTaskDO> tasks = plannedInspectionTasks(order);
-        for (var task : tasks) {
+        stubSuccessfulActiveOrderInsert();
+        service.addActiveOrder(activeOrderReq());
+        List<MesPqcInspectionTaskDO> tasks = insertedInspectionTasks();
+        Map<String, Integer> firstQuantities = tasks.stream()
+                .filter(task -> "FIRST".equals(task.getInspectionType()))
+                .collect(java.util.stream.Collectors.toMap(MesPqcInspectionTaskDO::getQaItemCode,
+                        MesPqcInspectionTaskDO::getPlannedInspectionQuantity));
+        assertEquals(Map.of("FIRST-A", 13, "FIRST-B", 5), firstQuantities);
+        Map<String, String> patrolSampleCodes = new java.util.LinkedHashMap<>();
+        for (var task : tasks.stream().filter(row -> "PATROL".equals(row.getInspectionType())).toList()) {
             var plan = cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.require(task);
-            if ("FIRST".equals(task.getInspectionType())) {
-                assertEquals(Map.of("FIRST-A", 13, "FIRST-B", 5), plan);
-            } else {
-                assertEquals(Map.of("PATROL-I", 32, "PATROL-S3", 32), plan);
-                assertEquals(32, task.getPlannedInspectionQuantity());
-                var evidence = cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.requireSampling(task);
-                assertEquals("H", evidence.get("PATROL-I").sampleCode());
-                assertEquals("E", evidence.get("PATROL-S3").sampleCode());
-                assertEquals(3000L, evidence.get("PATROL-I").totalQuantity());
-                assertTrue(Set.of("PATROL").contains(task.getInspectionRuleKey()));
-            }
+            assertEquals(Set.of(task.getQaItemCode()), plan.keySet());
+            var evidence = cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.requireSampling(task);
+            patrolSampleCodes.put(task.getQaItemCode(), evidence.get(task.getQaItemCode()).sampleCode());
+            assertEquals(3000L, evidence.get(task.getQaItemCode()).totalQuantity());
+            assertEquals(32, task.getPlannedInspectionQuantity());
         }
+        assertEquals(Map.of("PATROL-I", "H", "PATROL-S3", "E"), patrolSampleCodes);
     }
 
-    private List<MesPqcInspectionTaskDO> plannedInspectionTasks(MesProcessPoolActiveOrderDO order) {
-        Object source = org.springframework.test.util.ReflectionTestUtils.invokeMethod(service,
-                "requireLatestQaSource", 922119L, confirmedWorkOrder(order.getErpFixedQuantitySnapshot()));
-        List<?> plans = org.springframework.test.util.ReflectionTestUtils.invokeMethod(service,
-                "preparePqcTaskPlan", order, source);
-        return plans.stream().map(plan -> {
-            Object rule = org.springframework.test.util.ReflectionTestUtils.invokeMethod(plan, "rule");
-            MesPqcInspectionTaskDO task = MesPqcInspectionTaskDO.builder()
-                    .activeOrderId(order.getId())
-                    .workOrderId(order.getWorkOrderId())
-                    .regulationVersionId(org.springframework.test.util.ReflectionTestUtils.invokeMethod(
-                            org.springframework.test.util.ReflectionTestUtils.<Object>invokeMethod(plan, "version"), "getId"))
-                    .qaProcessId(org.springframework.test.util.ReflectionTestUtils.invokeMethod(
-                            org.springframework.test.util.ReflectionTestUtils.<Object>invokeMethod(plan, "qaProcess"), "getId"))
-                    .qaItemCode(org.springframework.test.util.ReflectionTestUtils.invokeMethod(plan, "qaItemCode"))
-                    .inspectionType(org.springframework.test.util.ReflectionTestUtils.invokeMethod(rule, "inspectionType"))
-                    .inspectionRuleKey(org.springframework.test.util.ReflectionTestUtils.invokeMethod(rule, "ruleKey"))
-                    .businessDate(order.getJoinedAt().toLocalDate())
-                    .shiftCode(org.springframework.test.util.ReflectionTestUtils.invokeMethod(rule, "shiftCode"))
-                    .roundNo(1)
-                    .plannedInspectionQuantity(org.springframework.test.util.ReflectionTestUtils.invokeMethod(plan, "plannedQuantity"))
-                    .build();
-            task.setInspectionItemPlanJson(org.springframework.test.util.ReflectionTestUtils.invokeMethod(plan, "inspectionItemPlanJson"));
-            task.setInspectionSamplingPlanJson(org.springframework.test.util.ReflectionTestUtils.invokeMethod(plan, "inspectionSamplingPlanJson"));
-            return task;
-        }).toList();
+    private List<MesPqcInspectionTaskDO> insertedInspectionTasks() {
+        var captor = ArgumentCaptor.forClass(MesPqcInspectionTaskDO.class);
+        verify(pqcInspectionTaskMapper, atLeastOnce()).insert(captor.capture());
+        return captor.getAllValues();
     }
 
     @Test
@@ -1686,10 +1740,9 @@ public class MesTeamLeaderActiveOrderServiceTest {
         stubFormalRouteQaContext(1001L, 448L, activeRouteSnapshotJson(2),
                 publishedRegulation(9902L, null, null));
 
-        var order = existingActiveOrder(8101L, "ACTIVE", 0);
-        order.setErpFixedQuantitySnapshot(new BigDecimal("301"));
-        order.setJoinedAt(LocalDateTime.now());
-        List<MesPqcInspectionTaskDO> tasks = plannedInspectionTasks(order);
+        stubSuccessfulActiveOrderInsert();
+        service.addActiveOrder(activeOrderReq());
+        List<MesPqcInspectionTaskDO> tasks = insertedInspectionTasks();
         LocalDate expectedBusinessDate = LocalDate.now();
         List<MesPqcInspectionTaskDO> patrolTasks = tasks.stream()
                 .filter(task -> "PATROL".equals(task.getInspectionType())).toList();
@@ -1707,7 +1760,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
     }
 
     @Test
-    void sevenQaProcessesWaitForDailySelectionDespiteFifteenProductionProcesses() {
+    void sevenQaProcessesCreateItemTasksIndependentlyOfFifteenProductionProcesses() {
         stubWorkOrderExists(confirmedWorkOrder(new BigDecimal("200")));
         stubFormalRouteQaContext(1001L, 448L, activeRouteSnapshotJson(15),
                 publishedRegulation(9902L, null, null));
@@ -1731,19 +1784,25 @@ public class MesTeamLeaderActiveOrderServiceTest {
         ArgumentCaptor<MesProcessPoolActiveOrderDO> orderCaptor =
                 ArgumentCaptor.forClass(MesProcessPoolActiveOrderDO.class);
         verify(activeOrderMapper).insert(orderCaptor.capture());
-        verify(pqcInspectionTaskMapper, never()).insert(any(MesPqcInspectionTaskDO.class));
-        List<MesPqcInspectionTaskDO> plannedTasks = plannedInspectionTasks(orderCaptor.getValue());
+        ArgumentCaptor<MesPqcInspectionTaskDO> pqcTasks = ArgumentCaptor.forClass(MesPqcInspectionTaskDO.class);
+        verify(pqcInspectionTaskMapper, times(21)).insert(pqcTasks.capture());
+        assertEquals(14, pqcTasks.getAllValues().stream().filter(task -> "FIRST".equals(task.getInspectionType())).count());
+        assertEquals(7, pqcTasks.getAllValues().stream().filter(task -> "PATROL".equals(task.getInspectionType())).count());
+        List<MesPqcInspectionTaskDO> plannedTasks = pqcTasks.getAllValues();
         assertEquals(7, plannedTasks.stream().map(MesPqcInspectionTaskDO::getQaProcessId).distinct().count());
+        assertEquals(21, plannedTasks.size());
+        assertEquals(14, plannedTasks.stream().filter(task -> "FIRST".equals(task.getInspectionType())).count());
         assertEquals(7, plannedTasks.stream().filter(task -> "PATROL".equals(task.getInspectionType())).count());
         assertTrue(plannedTasks.stream().allMatch(task -> Integer.valueOf(1).equals(task.getRoundNo())));
         for (var task : plannedTasks) {
             assertNull(task.getRouteProcessId());
             assertNull(task.getProcessId());
-            assertEquals("", task.getQaItemCode());
             var plan = cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.require(task);
+            assertEquals(Set.of(task.getQaItemCode()), plan.keySet());
             if ("FIRST".equals(task.getInspectionRuleKey())) {
-                assertEquals(Map.of("FIRST-A", 2, "FIRST-B", 5), plan);
-                assertEquals(5, task.getPlannedInspectionQuantity());
+                assertEquals(1, plan.size());
+                assertEquals("FIRST-A".equals(task.getQaItemCode()) ? 2 : 5, task.getPlannedInspectionQuantity());
+                assertEquals(task.getPlannedInspectionQuantity(), plan.get(task.getQaItemCode()));
             } else {
                 assertEquals(Map.of("PATROL-001", 32), plan);
             }
@@ -1772,8 +1831,8 @@ public class MesTeamLeaderActiveOrderServiceTest {
         ArgumentCaptor<MesProcessPoolActiveOrderDO> orderCaptor =
                 ArgumentCaptor.forClass(MesProcessPoolActiveOrderDO.class);
         verify(activeOrderMapper).insert(orderCaptor.capture());
-        verify(pqcInspectionTaskMapper, never()).insert(any(MesPqcInspectionTaskDO.class));
-        List<MesPqcInspectionTaskDO> plannedTasks = plannedInspectionTasks(orderCaptor.getValue());
+        verify(pqcInspectionTaskMapper, atLeastOnce()).insert(any(MesPqcInspectionTaskDO.class));
+        List<MesPqcInspectionTaskDO> plannedTasks = insertedInspectionTasks();
         Map<Long, Map<String, Integer>> quantitiesByProcess = plannedTasks.stream()
                 .collect(java.util.stream.Collectors.groupingBy(MesPqcInspectionTaskDO::getQaProcessId,
                         java.util.stream.Collectors.toMap(MesPqcInspectionTaskDO::getInspectionRuleKey,
@@ -1809,13 +1868,17 @@ public class MesTeamLeaderActiveOrderServiceTest {
         ArgumentCaptor<MesProcessPoolActiveOrderDO> orderCaptor =
                 ArgumentCaptor.forClass(MesProcessPoolActiveOrderDO.class);
         verify(activeOrderMapper).insert(orderCaptor.capture());
-        verify(pqcInspectionTaskMapper, never()).insert(any(MesPqcInspectionTaskDO.class));
-        var firstTask = plannedInspectionTasks(orderCaptor.getValue()).stream()
-                .filter(task -> "FIRST".equals(task.getInspectionType())).findFirst().orElseThrow();
-        assertEquals("FIRST", firstTask.getInspectionRuleKey());
-        assertEquals("", firstTask.getQaItemCode());
-        assertEquals(5, firstTask.getPlannedInspectionQuantity());
-        assertEquals(Map.of("FIRST-A", 5, "FIRST-B", 5), cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.require(firstTask));
+        ArgumentCaptor<MesPqcInspectionTaskDO> insertedTasks = ArgumentCaptor.forClass(MesPqcInspectionTaskDO.class);
+        verify(pqcInspectionTaskMapper, atLeastOnce()).insert(insertedTasks.capture());
+        var firstTasks = insertedTasks.getAllValues().stream()
+                .filter(task -> "FIRST".equals(task.getInspectionType())).toList();
+        assertEquals(2, firstTasks.size());
+        assertEquals(Set.of("FIRST-A", "FIRST-B"), firstTasks.stream()
+                .map(MesPqcInspectionTaskDO::getQaItemCode).collect(java.util.stream.Collectors.toSet()));
+        assertTrue(firstTasks.stream().allMatch(task -> "FIRST".equals(task.getInspectionRuleKey())
+                && task.getPlannedInspectionQuantity() == 5
+                && cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.require(task)
+                        .keySet().equals(Set.of(task.getQaItemCode()))));
     }
 
     @Test
@@ -1842,7 +1905,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
     }
 
     @Test
-    void shouldPreflightFinalPqcPlansPerProcessRuleWhenSameQaProcessHasMultipleFinalItems() {
+    void joiningOrderCreatesFirstPatrolAndAllApplicableFinalItemsOnce() {
         stubWorkOrderExists(confirmedWorkOrder(new BigDecimal("200")));
         stubFormalRouteQaContext(1001L, 448L, activeRouteSnapshotJson(2),
                 publishedRegulation(9902L, 928609L, 6001L));
@@ -1863,17 +1926,21 @@ public class MesTeamLeaderActiveOrderServiceTest {
 
         service.addActiveOrder(activeOrderReq());
 
-        verify(pqcInspectionTaskMapper, never()).insert(any(MesPqcInspectionTaskDO.class));
-        var firstTask = plannedInspectionTasks(existingActiveOrder(8101L, "ACTIVE", 0)
-                .setErpFixedQuantitySnapshot(new BigDecimal("200")).setJoinedAt(LocalDateTime.now()))
-                .stream().filter(task -> "FIRST".equals(task.getInspectionType())).findFirst().orElseThrow();
+        var tasks = insertedInspectionTasks();
+        assertEquals(4, tasks.size());
+        var joined = ArgumentCaptor.forClass(MesProcessPoolActiveOrderDO.class);
+        verify(activeOrderMapper).insert(joined.capture());
+        assertTrue(tasks.stream().allMatch(task -> task.getRoundNo() == 1 && "PENDING".equals(task.getTaskStatus())
+                && task.getBusinessDate().equals(joined.getValue().getJoinedAt().toLocalDate())));
+        assertEquals(Map.of("FINAL-D", 3, "FINAL-E", 3), tasks.stream()
+                .filter(task -> "FINAL".equals(task.getInspectionRuleKey()))
+                .collect(java.util.stream.Collectors.toMap(MesPqcInspectionTaskDO::getQaItemCode,
+                        MesPqcInspectionTaskDO::getPlannedInspectionQuantity)));
+        var firstTask = tasks.stream().filter(task -> "FIRST".equals(task.getInspectionType())).findFirst().orElseThrow();
         assertEquals("FIRST", firstTask.getInspectionRuleKey());
         assertEquals(Map.of("FIRST-A", 2), cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.require(firstTask));
-        var order = existingActiveOrder(8101L, "ACTIVE", 0);
-        order.setErpFixedQuantitySnapshot(new BigDecimal("200"));
-        order.setJoinedAt(LocalDateTime.now());
-        var finalPlan = plannedInspectionTasks(order).stream().filter(task -> "FINAL".equals(task.getInspectionType())).findFirst().orElseThrow();
-        assertEquals(Map.of("FINAL-D", 3, "FINAL-E", 3), cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.require(finalPlan));
+        assertEquals(Set.of("FIRST-A", "PATROL-C", "FINAL-D", "FINAL-E"), tasks.stream()
+                .map(MesPqcInspectionTaskDO::getQaItemCode).collect(java.util.stream.Collectors.toSet()));
     }
 
     @Test
@@ -2000,6 +2067,148 @@ public class MesTeamLeaderActiveOrderServiceTest {
         verify(processSnapshotMapper, never()).deleteByActiveOrderId(8101L);
         verify(activeOrderMapper, never()).refreshActiveOrderSnapshot(any(MesProcessPoolActiveOrderDO.class));
         verify(auditMapper, never()).insert(any(MesProcessPoolTeamMaintenanceAuditDO.class));
+    }
+
+    private void stubGaugeMaterialList() {
+        when(simulationMaterialListMapper.selectListByWorkOrderId(9001L)).thenReturn(List.of(
+                MesKingdeeProductionMaterialListDO.builder().workOrderId(9001L).sourceBillNo("BOM-1")
+                        .childMaterialId(501L).childMaterialCode("30").requiredQuantity(new BigDecimal("200")).build()));
+        when(itemMapper.selectListByIds(List.of(501L,502L))).thenReturn(List.of(
+                MesMdItemDO.builder().id(501L).code("30").build(), MesMdItemDO.builder().id(502L).code("40").build()));
+    }
+
+    @Test
+    void addOrderFreezesOnlyPlannedGaugeWhileOtherProcessesKeepAllOutputs() {
+        stubWorkOrderExists(confirmedWorkOrder());
+        var route = JSON.parseObject(activeRouteSnapshotJson(2));
+        var rule = route.getJSONObject("configSnapshots").getJSONArray("batchUseConfigs").getJSONObject(0);
+        rule.put("outputMaterialIds", List.of(501L, 502L));
+        rule.put("outputMaterialQuantityFactors", Map.of("501", 2, "502", 1));
+        rule.put("outputCompletionMode", "ANY");
+        stubFormalRouteQaContext(1001L, 448L,
+                JSON.toJSONString(route, com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue),
+                publishedRegulation(9902L, 928609L, 6001L));
+        stubSuccessfulActiveOrderInsert();
+        stubGaugeMaterialList();
+        service.addActiveOrder(activeOrderReq());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Collection<MesProcessPoolActiveOrderProcessSnapshotDO>> captor = ArgumentCaptor.forClass(Collection.class);
+        verify(processSnapshotMapper).insertBatch(captor.capture());
+        var snapshots = List.copyOf(captor.getValue());
+        var config = JSON.parseObject(snapshots.get(0).getProductionConfigSnapshotJson());
+        assertEquals(List.of(501L), config.getJSONArray("outputMaterialIds").toJavaList(Long.class));
+        assertEquals(2, config.getJSONObject("outputMaterialQuantityFactors").getIntValue("501"));
+        assertEquals("ANY", config.getString("outputCompletionMode"));
+        assertEquals(448L, config.getLong("outputRuleSourceVersionId"));
+        assertEquals("30", config.getString("outputRuleMaterialCode"));
+        assertEquals(List.of("BOM-1"), config.getJSONArray("outputRuleMaterialBills").toJavaList(String.class));
+        assertEquals(List.of(1002L), JSON.parseObject(snapshots.get(1).getProductionConfigSnapshotJson())
+                .getJSONArray("outputMaterialIds").toJavaList(Long.class));
+    }
+
+    private MesProcessPoolActiveOrderProcessSnapshotDO stubOutputRuleChange(MesProcessPoolActiveOrderDO order,
+                                                                             int otherQuantity) {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "orderProcessCompletionService",
+                new MesTeamLeaderOrderProcessCompletionService(reportAllocationMapper, workOrderMapper,
+                        orderProcessCompletionMapper, new MesTeamLeaderOrderProcessTargetService(processSnapshotMapper),
+                        processSnapshotMapper, processPoolEventMapper, activeOrderMapper));
+        when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(order);
+        stubWorkOrderExists(confirmedWorkOrder());
+        var newRoute = JSON.parseObject(activeRouteSnapshotJson(1));
+        var rule = newRoute.getJSONObject("configSnapshots").getJSONArray("batchUseConfigs").getJSONObject(0);
+        rule.put("outputMaterialIds", List.of(501L, 502L));
+        rule.put("outputMaterialQuantityFactors", Map.of("501", 1, "502", 1));
+        rule.put("optionalSetting", null);
+        var oldConfig = (JSONObject) rule.clone();
+        oldConfig.put("routeProcessId", 1001L);
+        oldConfig.put("processId", 6001L);
+        String original = JSON.toJSONString(oldConfig, com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue);
+        rule.put("outputCompletionMode", "ANY");
+        when(routeVersionMapper.selectActiveByRouteIdForUpdate(922119L)).thenReturn(
+                activeRouteVersion(JSON.toJSONString(newRoute, com.alibaba.fastjson.serializer.SerializerFeature.WriteMapNullValue)).setId(449L));
+        var frozen = processSnapshot(8101L, 9001L, 1001L, 6001L, "200").setId(111L)
+                .setProductionConfigSnapshotJson(original).setProductionConfigSnapshotSha256(cn.hutool.crypto.digest.DigestUtil.sha256Hex(original));
+        when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(8101L)).thenReturn(List.of(frozen));
+        stubGaugeMaterialList();
+        when(reportAllocationMapper.selectListByActiveOrderIdForUpdate(8101L)).thenReturn(List.of(
+                allocation(8101L, 9001L, 1001L, 6001L, "200").setId(403L).setEventId(401L).setReviewId(402L)));
+        when(processPoolEventMapper.selectProductionSubmitsByIdsForUpdate(List.of(401L))).thenReturn(List.of(
+                MesProProcessPoolEventDO.builder().id(401L).eventType("PRODUCTION_SUBMIT").workOrderId(9001L)
+                        .routeId(922119L).routeProcessId(1001L).processId(6001L).reportOutputQuantity(new BigDecimal("200"))
+                        .rawPayload("""
+                                {"materialDetails":[{"materialId":501,"outputQuantity":200},{"materialId":502,"outputQuantity":%d}]}
+                                """.formatted(otherQuantity)).build()));
+        return frozen;
+    }
+
+    @Test
+    void recalculateOutputRulesRejectsWrongSpecificationBeforeWriting() {
+        stubOutputRuleChange(existingActiveOrder(8101L, "ACTIVE", 7), 1);
+        var ex = assertThrows(ServiceException.class, () -> service.recalculateOutputRules(3001L, 8101L, 7));
+        assertTrue(ex.getMessage().contains("非本单规格"));
+        verify(processSnapshotMapper, never()).updateById(any(MesProcessPoolActiveOrderProcessSnapshotDO.class));
+        verify(activeOrderMapper, never()).advanceOutputRuleVersion(8101L, 7);
+        verify(gxpAuditService, never()).append(any(GxpAuditCommand.class));
+    }
+
+    @Test
+    void recalculateOutputRulesAppliesPublishedSelectionWithoutDeletingReportsOrChangingRoute() {
+        var order = existingActiveOrder(8101L, "ACTIVE", 7);
+        var frozen = stubOutputRuleChange(order, 0);
+        when(submissionReviewMapper.selectListByIdsForUpdate(List.of(402L))).thenReturn(List.of(
+                MesProcessPoolSubmissionReviewDO.builder().id(402L).eventId(401L).leaderType("PRODUCTION")
+                        .reviewStatus("APPROVED").reviewedAt(LocalDateTime.now()).reviewSignatureId(410L)
+                        .reviewSignatureUserId(3001L).reviewSignatureSnapshotJson("{}").build()));
+        var completion = MesProcessPoolOrderProcessCompletionDO.builder().id(450L).confirmedQuantity(BigDecimal.ZERO)
+                .completionStatus("IN_PROGRESS").build();
+        when(orderProcessCompletionMapper.selectByWorkOrderAndProcessForUpdate(9001L, 1001L, 6001L)).thenReturn(completion);
+        when(orderProcessCompletionMapper.updateById(completion)).thenReturn(1);
+        when(processSnapshotMapper.updateById(any(MesProcessPoolActiveOrderProcessSnapshotDO.class))).thenReturn(1);
+        when(activeOrderMapper.advanceOutputRuleVersion(8101L, 7)).thenReturn(1);
+        assertEquals(1, service.recalculateOutputRules(3001L, 8101L, 7));
+        var config = com.alibaba.fastjson.JSON.parseObject(frozen.getProductionConfigSnapshotJson());
+        assertEquals(List.of(501L), config.getJSONArray("outputMaterialIds").toJavaList(Long.class));
+        assertEquals(449L, config.getLong("outputRuleSourceVersionId"));
+        assertEquals(448L, order.getRouteVersionId());
+        assertEquals(cn.hutool.crypto.digest.DigestUtil.sha256Hex(frozen.getProductionConfigSnapshotJson()), frozen.getProductionConfigSnapshotSha256());
+        verify(processSnapshotMapper, never()).deleteByActiveOrderId(8101L);
+        assertTrue(config.containsKey("optionalSetting"));
+        verify(orderProcessCompletionMapper).updateById(completion);
+        assertEquals(0, new BigDecimal("200").compareTo(completion.getConfirmedQuantity()));
+        assertEquals("COMPLETED", completion.getCompletionStatus());
+        assertEquals(402L, completion.getLastReviewId());
+        assertEquals("[401]", completion.getSourceEventIdsJson());
+        verify(submissionReviewMapper).selectListByIdsForUpdate(List.of(402L));
+        org.mockito.Mockito.verifyNoMoreInteractions(submissionReviewMapper);
+        verify(processPoolEventMapper).selectProductionSubmitsByIdsForUpdate(List.of(401L));
+        org.mockito.Mockito.verifyNoMoreInteractions(processPoolEventMapper);
+        var audit = ArgumentCaptor.forClass(GxpAuditCommand.class);
+        verify(gxpAuditService).append(audit.capture());
+        assertEquals("mes.active-order.output-rules", audit.getValue().getOperationId());
+    }
+
+    @Test
+    void recalculateOutputRulesDoesNotTurnPendingReportsIntoConfirmedProduction() {
+        stubOutputRuleChange(existingActiveOrder(8101L, "ACTIVE", 7), 0);
+        when(submissionReviewMapper.selectListByIdsForUpdate(List.of(402L))).thenReturn(List.of(
+                MesProcessPoolSubmissionReviewDO.builder().id(402L).eventId(401L).leaderType("PRODUCTION")
+                        .reviewStatus("PENDING").build()));
+        when(processSnapshotMapper.updateById(any(MesProcessPoolActiveOrderProcessSnapshotDO.class))).thenReturn(1);
+        when(activeOrderMapper.advanceOutputRuleVersion(8101L, 7)).thenReturn(1);
+        assertEquals(1, service.recalculateOutputRules(3001L, 8101L, 7));
+        verify(orderProcessCompletionMapper, never()).insert(any(MesProcessPoolOrderProcessCompletionDO.class));
+        verify(orderProcessCompletionMapper, never()).updateById(any(MesProcessPoolOrderProcessCompletionDO.class));
+    }
+
+    @Test
+    void recalculateOutputRulesRejectsForeignOrderAndStaleVersion() {
+        when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(existingActiveOrder(8101L, "ACTIVE", 7));
+        assertThrows(ServiceException.class, () -> service.recalculateOutputRules(3002L, 8101L, 7));
+        assertThrows(ServiceException.class, () -> service.recalculateOutputRules(3001L, 8101L, 6));
+        when(activeOrderMapper.selectByIdForUpdate(8101L)).thenReturn(existingActiveOrder(8101L, "ACTIVE", 7).setBusinessStatus("COMPLETED"));
+        assertThrows(ServiceException.class, () -> service.recalculateOutputRules(3001L, 8101L, 7));
+        verify(processSnapshotMapper, never()).updateById(any(MesProcessPoolActiveOrderProcessSnapshotDO.class));
+        verify(gxpAuditService, never()).append(any(GxpAuditCommand.class));
     }
 
     @Test
@@ -2489,16 +2698,42 @@ public class MesTeamLeaderActiveOrderServiceTest {
     }
 
     @Test
-    void shouldWaitForDailySelectionBeforeCreatingPqcTasks() {
+    void failedSecondInspectionInsertAbortsJoinBeforeAuditAndHandoff() {
         stubWorkOrderExists(confirmedWorkOrder(new BigDecimal("10")));
         stubFormalRouteQaContext(1001L, 448L, activeRouteSnapshotJson(2),
                 publishedRegulation(9902L, 928609L, 6001L));
-        stubSuccessfulActiveOrderInsert();
-        MesTeamLeaderActiveOrderAddResult result = service.addActiveOrder(activeOrderReq());
-
-        assertEquals(8101L, result.getActiveOrderId());
-        verify(pqcInspectionTaskMapper, never()).selectByQaIdentity(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
-        verify(pqcInspectionTaskMapper, never()).insert(any(MesPqcInspectionTaskDO.class));
+        var dataSource = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                "jdbc:h2:mem:pqc_join_" + java.util.UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+        jdbc.execute("CREATE TABLE join_writes (kind VARCHAR(16))");
+        when(activeOrderMapper.insert(any(MesProcessPoolActiveOrderDO.class))).thenAnswer(call -> {
+            call.getArgument(0, MesProcessPoolActiveOrderDO.class).setId(8101L);
+            return jdbc.update("INSERT INTO join_writes VALUES ('ORDER')");
+        });
+        when(processSnapshotMapper.insertBatch(any())).thenAnswer(call ->
+                jdbc.update("INSERT INTO join_writes VALUES ('SNAPSHOT')") == 1);
+        when(pqcInspectionTaskMapper.insert(any(MesPqcInspectionTaskDO.class)))
+                .thenAnswer(call -> jdbc.update("INSERT INTO join_writes VALUES ('TASK')"))
+                .thenAnswer(call -> {
+                    assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM join_writes", Integer.class));
+                    return 0;
+                });
+        var proxy = new org.springframework.aop.framework.ProxyFactory(service);
+        proxy.addAdvice(new org.springframework.transaction.interceptor.TransactionInterceptor(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource),
+                new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource()));
+        try {
+            var transactional = (MesTeamLeaderActiveOrderService) proxy.getProxy();
+            var failure = assertThrows(IllegalStateException.class, () -> transactional.addActiveOrder(activeOrderReq()));
+            assertTrue(failure.getMessage().contains("创建PQC检验任务失败"));
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM join_writes", Integer.class));
+        } finally {
+            shutdownTestDatabase(jdbc);
+        }
+        verify(pqcInspectionTaskMapper, times(2)).insert(any(MesPqcInspectionTaskDO.class));
+        verify(auditMapper, never()).insert(any(MesProcessPoolTeamMaintenanceAuditDO.class));
+        verify(gxpAuditService, never()).append(any(GxpAuditCommand.class));
+        verifyNoInteractions(handoffService);
     }
 
     @Test
@@ -2516,6 +2751,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
         verify(activeOrderMapper, never()).insert(any(MesProcessPoolActiveOrderDO.class));
         verify(processSnapshotMapper, never()).insertBatch(any());
         verify(gxpAuditService, never()).append(any(GxpAuditCommand.class));
+        verify(pqcInspectionTaskMapper, never()).insert(any(MesPqcInspectionTaskDO.class));
     }
 
     @Test
@@ -2597,7 +2833,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
                 Objects.equals(8101L, update.getId())
                         && Objects.equals(9902L, update.getQaRegulationVersionId())));
         verify(processSnapshotMapper).insertBatch(any());
-        verify(pqcInspectionTaskMapper, never()).insert(any(MesPqcInspectionTaskDO.class));
+        verify(pqcInspectionTaskMapper, atLeastOnce()).insert(any(MesPqcInspectionTaskDO.class));
         verify(inspectionRegulationMapper, never()).selectByDccProjectCodeId(any());
         verify(auditMapper).insert(any(MesProcessPoolTeamMaintenanceAuditDO.class));
         verify(completionReceiptMapper).selectByActiveOrderIdForUpdate(8101L);
@@ -2694,7 +2930,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
                 Objects.equals(627L, update.getRouteVersionId())
                         && Objects.equals(9902L, update.getQaRegulationVersionId())));
         verify(processSnapshotMapper).insertBatch(any());
-        verify(pqcInspectionTaskMapper, never()).insert(any(MesPqcInspectionTaskDO.class));
+        verify(pqcInspectionTaskMapper, atLeastOnce()).insert(any(MesPqcInspectionTaskDO.class));
     }
 
     @Test
@@ -2742,7 +2978,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
         verify(activeOrderMapper).refreshActiveOrderSnapshot(argThat((MesProcessPoolActiveOrderDO update) ->
                 Objects.equals(8101L, update.getId())
                         && Objects.equals(9903L, update.getQaRegulationVersionId())));
-        verify(pqcInspectionTaskMapper, never()).insert(any(MesPqcInspectionTaskDO.class));
+        verify(pqcInspectionTaskMapper, atLeastOnce()).insert(any(MesPqcInspectionTaskDO.class));
     }
 
     @Test
@@ -2773,7 +3009,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
         verify(activeOrderMapper).refreshActiveOrderSnapshot(argThat((MesProcessPoolActiveOrderDO update) ->
                 Objects.equals(8101L, update.getId())
                         && Objects.equals(9903L, update.getQaRegulationVersionId())));
-        verify(pqcInspectionTaskMapper, never()).insert(any(MesPqcInspectionTaskDO.class));
+        assertTrue(insertedInspectionTasks().stream().allMatch(task -> task.getRegulationVersionId().equals(9903L)));
     }
 
     @Test
@@ -2912,16 +3148,21 @@ public class MesTeamLeaderActiveOrderServiceTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({
-            "50,0,true,5.000000", "100,0,true,10.000000", "50,50,true,10.000000",
-            "200,0,true,10.000000", "50,0,false,0.000000", "99.999999,0,true,9.999999"
+            "50,0,true,true,5.000000", "100,0,true,true,10.000000", "50,50,true,true,10.000000",
+            "200,0,true,true,10.000000", "50,0,false,true,0.000000",
+            // 有输出物料时按系数折算并向下取整；无输出物料时使用原始报工数量。
+            "99.999999,0,true,true,9.900000", "99.999999,0,true,false,9.999999"
     })
     void productionProgressAveragesApprovedQuantityAcrossTenProcesses(
-            String firstQuantity, String secondQuantity, boolean approved, String expected) {
+            String firstQuantity, String secondQuantity, boolean approved, boolean hasOutputMaterial, String expected) {
         var order = MesProcessPoolActiveOrderDO.builder().id(8101L).workOrderId(9001L)
                 .routeId(922119L).routeVersionId(448L).erpFixedQuantitySnapshot(new BigDecimal("100")).build();
         var snapshots = processSnapshots(8101L, 9001L, 10);
         snapshots.forEach(snapshot -> snapshot.setErpFixedQuantitySnapshot(new BigDecimal("100"))
                 .setPlannedQuantitySnapshot(new BigDecimal("100")));
+        if (!hasOutputMaterial) {
+            snapshots.forEach(snapshot -> snapshot.setProductionConfigSnapshotJson("{\"outputMaterialIds\":[]}"));
+        }
         when(processSnapshotMapper.selectListByActiveOrderIds(List.of(8101L))).thenReturn(snapshots);
         var allocations = new java.util.ArrayList<MesProcessPoolReportAllocationDO>();
         allocations.add(allocation(8101L, 9001L, 5001L, 6001L, firstQuantity));
@@ -2935,6 +3176,24 @@ public class MesTeamLeaderActiveOrderServiceTest {
         BigDecimal percent = org.springframework.test.util.ReflectionTestUtils.invokeMethod(result.get(8101L),
                 "productionProgressPercent");
         assertEquals(new BigDecimal(expected), percent);
+    }
+
+    @Test
+    void fullyReportedOrderDoesNotCountPendingReportsAsApproved() {
+        var order = MesProcessPoolActiveOrderDO.builder().id(8101L).workOrderId(9001L)
+                .routeId(922119L).routeVersionId(448L).erpFixedQuantitySnapshot(new BigDecimal("200")).build();
+        when(processSnapshotMapper.selectListByActiveOrderIds(List.of(8101L)))
+                .thenReturn(processSnapshots(8101L, 9001L, 2));
+        stubProductionAllocations(List.of(allocation(8101L, 9001L, 5001L, 6001L, "230"),
+                allocation(8101L, 9001L, 5002L, 6002L, "200")));
+        when(submissionReviewMapper.selectBatchIds(List.of(72001L, 72002L))).thenReturn(List.of());
+
+        Map<Long, ?> result = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                service, "loadActiveOrderProgress", List.of(order), Map.of());
+        assertEquals(new BigDecimal("100.000000"), org.springframework.test.util.ReflectionTestUtils
+                .invokeMethod(result.get(8101L), "reportedProductionProgressPercent"));
+        assertEquals(new BigDecimal("0.000000"), org.springframework.test.util.ReflectionTestUtils
+                .invokeMethod(result.get(8101L), "productionProgressPercent"));
     }
 
     @Test
@@ -2992,11 +3251,14 @@ public class MesTeamLeaderActiveOrderServiceTest {
         when(submissionReviewMapper.selectBatchIds(List.of(72001L, 72002L, 72003L)))
                 .thenReturn(List.of(), List.of(review));
         var pending = service.listActiveOrders(3001L).get(0);
+        assertEquals(new BigDecimal("19.950000"), pending.getReportedProductionProgressPercent());
         assertEquals(new BigDecimal("0.000000"), pending.getProductionProgressPercent());
         assertEquals(activeOrders.get(0).getProcessRemainingQuantities(), pending.getProcessRemainingQuantities());
         assertEquals(new BigDecimal("0.000000"), service.listActiveOrders(3001L).get(0).getProductionProgressPercent());
         review.setReviewStatus(MesProcessPoolSubmissionReviewDO.STATUS_APPROVED);
-        assertEquals(new BigDecimal("10.000000"), service.listActiveOrders(3001L).get(0).getProductionProgressPercent());
+        var partiallyApproved = service.listActiveOrders(3001L).get(0);
+        assertEquals(new BigDecimal("19.950000"), partiallyApproved.getReportedProductionProgressPercent());
+        assertEquals(new BigDecimal("10.000000"), partiallyApproved.getProductionProgressPercent());
     }
 
     @Test
@@ -3028,9 +3290,9 @@ public class MesTeamLeaderActiveOrderServiceTest {
                 .build()));
         when(processSnapshotMapper.selectListByActiveOrderIds(List.of(8101L))).thenReturn(List.of(
                 processSnapshot(8101L, 9001L, 5001L, 6001L, "100.000000")
-                        .setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001],\"lossCoefficient\":1}"),
+                        .setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001],\"outputMaterialQuantityFactors\":{\"1001\":1},\"lossCoefficient\":1}"),
                 processSnapshot(8101L, 9001L, 5002L, 6002L, "100.000000")
-                        .setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001],\"lossCoefficient\":1}")));
+                        .setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001],\"outputMaterialQuantityFactors\":{\"1001\":1},\"lossCoefficient\":1}")));
         List<MesProProcessPoolEventDO> events = stubProductionAllocations(List.of(
                 allocation(8101L, 9001L, 5001L, 6001L, "70"),
                 allocation(8101L, 9001L, 5002L, 6002L, "130")));
@@ -3223,6 +3485,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
         List<MesTeamLeaderActiveOrderRow> activeOrders = service.listActiveOrders(3001L);
 
         assertEquals(1, activeOrders.size());
+        assertEquals(new BigDecimal("10.000000"), activeOrders.get(0).getReportedProductionProgressPercent());
         assertEquals(new BigDecimal("10.000000"), activeOrders.get(0).getProductionProgressPercent());
         assertEquals(new BigDecimal("0.000000"), activeOrders.get(0).getInspectionProgressPercent());
     }
@@ -3276,7 +3539,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
                 .name("球囊扩张压力泵")
                 .build()));
         when(processSnapshotMapper.selectListByActiveOrderIds(List.of(8101L)))
-                .thenReturn(List.of(frozenProcessSnapshot().setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001]}")));
+                .thenReturn(List.of(frozenProcessSnapshot().setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001],\"outputMaterialQuantityFactors\":{\"1001\":1}}")));
         when(pqcInspectionTaskMapper.selectListByActiveOrderIds(List.of(8101L))).thenReturn(List.of());
 
         List<MesTeamLeaderActiveOrderRow> activeOrders = service.listActiveOrders(3001L);
@@ -3327,7 +3590,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
                 .name("球囊扩张压力泵")
                 .build()));
         when(processSnapshotMapper.selectListByActiveOrderIds(List.of(8101L)))
-                .thenReturn(List.of(frozenProcessSnapshot().setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001]}")));
+                .thenReturn(List.of(frozenProcessSnapshot().setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001],\"outputMaterialQuantityFactors\":{\"1001\":1}}")));
         when(pqcInspectionTaskMapper.selectListByActiveOrderIds(List.of(8101L))).thenReturn(List.of());
 
         List<MesTeamLeaderActiveOrderRow> activeOrders = service.listActiveOrders(3001L);
@@ -3383,7 +3646,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
                 .build()));
         when(processSnapshotMapper.selectListByActiveOrderIds(List.of(8101L, 8102L)))
                 .thenReturn(List.of(frozenProcessSnapshot().setProductionConfigSnapshotJson("{}"),
-                        frozenProcessSnapshot().setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001]}").setId(8202L).setActiveOrderId(8102L).setWorkOrderId(9002L)));
+                        frozenProcessSnapshot().setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001],\"outputMaterialQuantityFactors\":{\"1001\":1}}").setId(8202L).setActiveOrderId(8102L).setWorkOrderId(9002L)));
         when(pqcInspectionTaskMapper.selectListByActiveOrderIds(List.of(8101L, 8102L))).thenReturn(List.of());
 
         List<MesTeamLeaderActiveOrderRow> activeOrders = service.listActiveOrders(3001L);
@@ -3441,8 +3704,8 @@ public class MesTeamLeaderActiveOrderServiceTest {
                 .name("球囊扩张压力泵")
                 .build()));
         when(processSnapshotMapper.selectListByActiveOrderIds(List.of(8101L, 8102L)))
-                .thenReturn(List.of(frozenProcessSnapshot().setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001]}"),
-                        frozenProcessSnapshot().setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001]}").setId(8202L).setActiveOrderId(8102L).setWorkOrderId(9002L)));
+                .thenReturn(List.of(frozenProcessSnapshot().setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001],\"outputMaterialQuantityFactors\":{\"1001\":1}}"),
+                        frozenProcessSnapshot().setProductionConfigSnapshotJson("{\"outputMaterialIds\":[1001],\"outputMaterialQuantityFactors\":{\"1001\":1}}").setId(8202L).setActiveOrderId(8102L).setWorkOrderId(9002L)));
         when(pqcInspectionTaskMapper.selectListByActiveOrderIds(List.of(8101L, 8102L))).thenReturn(List.of());
 
         when(pqcCoverageService.missingExpectedPqcTaskIdentities(argThat(order -> order.getId().equals(8101L)), any()))
@@ -3458,7 +3721,9 @@ public class MesTeamLeaderActiveOrderServiceTest {
         assertTrue(activeOrders.get(0).getAbnormalReason().contains("missing frozen sampling evidence"));
         assertTrue(activeOrders.get(0).getReadBlocked());
         assertEquals(activeOrders.get(0).getAbnormalReason(), activeOrders.get(0).getReadBlockReason());
-        assertNull(activeOrders.get(0).getProductionProgressPercent());
+        assertNull(activeOrders.get(0).getInspectionProgressPercent());
+        assertEquals(new BigDecimal("0.000000"), activeOrders.get(0).getReportedProductionProgressPercent());
+        assertEquals(new BigDecimal("0.000000"), activeOrders.get(0).getProductionProgressPercent());
         assertFalse(Boolean.TRUE.equals(activeOrders.get(1).getAbnormal()));
         assertEquals(new BigDecimal("0.000000"), activeOrders.get(1).getProductionProgressPercent());
     }
@@ -3579,7 +3844,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
                         .routeVersionId(448L)
                         .routeProcessId(5000L + index)
                         .processId(6000L + index)
-                        .productionConfigSnapshotJson("{\"outputMaterialIds\":[1001]}")
+                        .productionConfigSnapshotJson("{\"outputMaterialIds\":[1001],\"outputMaterialQuantityFactors\":{\"1001\":1}}")
                         .erpFixedQuantitySnapshot(new BigDecimal("200.000000"))
                         .productionQuantityFactorSnapshot(BigDecimal.ONE)
                         .plannedQuantitySnapshot(new BigDecimal("200.000000"))
@@ -3600,7 +3865,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
                 .erpFixedQuantitySnapshot(new BigDecimal(plannedQuantity))
                 .productionQuantityFactorSnapshot(BigDecimal.ONE)
                 .plannedQuantitySnapshot(new BigDecimal(plannedQuantity))
-                .productionConfigSnapshotJson("{\"outputMaterialIds\":[1001]}")
+                .productionConfigSnapshotJson("{\"outputMaterialIds\":[1001],\"outputMaterialQuantityFactors\":{\"1001\":1}}")
                 .build();
     }
 
@@ -3615,7 +3880,7 @@ public class MesTeamLeaderActiveOrderServiceTest {
                         .routeVersionId(448L)
                         .routeProcessId(928600L + index)
                         .processId(6000L + index)
-                        .productionConfigSnapshotJson("{\"outputMaterialIds\":[1001]}")
+                        .productionConfigSnapshotJson("{\"outputMaterialIds\":[1001],\"outputMaterialQuantityFactors\":{\"1001\":1}}")
                         .erpFixedQuantitySnapshot(new BigDecimal("200.000000"))
                         .productionQuantityFactorSnapshot(BigDecimal.ONE)
                         .plannedQuantitySnapshot(new BigDecimal("200.000000"))

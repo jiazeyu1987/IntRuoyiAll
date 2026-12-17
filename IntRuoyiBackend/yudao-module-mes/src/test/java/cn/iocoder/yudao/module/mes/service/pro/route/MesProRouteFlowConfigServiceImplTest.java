@@ -51,6 +51,7 @@ import java.math.BigDecimal;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Set;
+import java.util.Map;
 
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_TYPE_INVALID;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_ROUTE_FLOW_CONFIG_BATCH_REPORT_DUPLICATE;
@@ -296,7 +297,7 @@ class MesProRouteFlowConfigServiceImplTest {
     }
 
     @Test
-    void getRouteFlowProcessConfigList_shouldExposeMissingDraftOutputFactorsSoTheyCanBeRepaired() {
+    void getRouteFlowProcessConfigList_shouldDefaultMissingDraftOutputFactorsToOne() {
         MesProRouteDO route = MesProRouteDO.builder().id(10L).code("ROUTE-1").name("Route1").build();
         MesProRouteVersionDO draftVersion = MesProRouteVersionDO.builder()
                 .id(101L)
@@ -327,14 +328,14 @@ class MesProRouteFlowConfigServiceImplTest {
                 .build();
         when(routeMapper.selectById(10L)).thenReturn(route);
         when(routeVersionMapper.selectById(101L)).thenReturn(draftVersion);
-        doReturn(List.of(MesProProcessDO.builder().id(1000L).code("P1000").name("可修复工序").build()))
+        doReturn(List.of(MesProProcessDO.builder().id(1000L).code("P1000").name("清洗工序").build()))
                 .when(processMapper).selectBatchIds(anyCollection());
 
         List<MesProRouteFlowProcessConfigRespVO> result = service.getRouteFlowProcessConfigList(
                 10L, MesProRouteFlowConfigTypeEnum.BATCH.getType(), 101L);
 
         assertEquals(List.of(8802L, 8803L), result.get(0).getOutputMaterialIds());
-        assertEquals(Collections.emptyMap(), result.get(0).getOutputMaterialQuantityFactors());
+        assertEquals(Map.of(8802L, BigDecimal.ONE, 8803L, BigDecimal.ONE), result.get(0).getOutputMaterialQuantityFactors());
     }
 
     @Test
@@ -360,8 +361,8 @@ class MesProRouteFlowConfigServiceImplTest {
                                 "enabled": true,
                                 "productionQuantityFactor": 1,
                                 "inputMaterialIds": [7001, 7002],
-                                "outputMaterialIds": [8001],
-                                "outputMaterialQuantityFactors": {"8001": 1},
+                                "outputMaterialIds": [8001, 8002],
+                                "outputMaterialQuantityFactors": {"8001": 2},
                                 "formBindings": [
                                   {
                                     "formBindingKey": "FB-ACTIVE-SNAPSHOT",
@@ -430,7 +431,9 @@ class MesProRouteFlowConfigServiceImplTest {
             assertEquals("P1000", result.get(0).getProcessCode());
             assertEquals("已发布快照工序", result.get(0).getProcessName());
             assertEquals(List.of(7001L, 7002L), result.get(0).getInputMaterialIds());
-            assertEquals(List.of(8001L), result.get(0).getOutputMaterialIds());
+            assertEquals(List.of(8001L, 8002L), result.get(0).getOutputMaterialIds());
+            assertEquals(Map.of(8001L, new BigDecimal("2"), 8002L, BigDecimal.ONE),
+                    result.get(0).getOutputMaterialQuantityFactors());
             assertEquals(1, result.get(0).getFormBindings().size());
             assertEquals("FB-ACTIVE-SNAPSHOT", result.get(0).getFormBindings().get(0).getFormBindingKey());
         }

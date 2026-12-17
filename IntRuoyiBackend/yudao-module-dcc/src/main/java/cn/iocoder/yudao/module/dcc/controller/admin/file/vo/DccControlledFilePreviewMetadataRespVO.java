@@ -12,6 +12,9 @@ public class DccControlledFilePreviewMetadataRespVO {
     @com.fasterxml.jackson.annotation.JsonFormat(shape=com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING)
     private Long recipientId;
     private Boolean receiptAcknowledged;
+    private String distributionRecipientRole;
+    private Boolean distributionSignersAssigned;
+    private Boolean distributionBodyOpened;
     private String versionNo;
     private String approvalProcessInstanceId;
 

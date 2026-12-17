@@ -544,6 +544,9 @@ public class MesProRouteVersionWorkflowServiceImpl implements MesProRouteVersion
         }
         if (!MesProRouteVersionSnapshotValidator.hasCompleteConfigSnapshot(candidate.getRouteSnapshotJson())) {
             blockers.add("route version snapshot is incomplete");
+        } else {
+            String problem = MesRouteOutputFactors.snapshotProblem(candidate.getRouteSnapshotJson());
+            if (problem != null) blockers.add(problem);
         }
         MesProRouteVersionBlockerRespVO respVO = new MesProRouteVersionBlockerRespVO();
         respVO.setRouteVersionId(candidate.getId());

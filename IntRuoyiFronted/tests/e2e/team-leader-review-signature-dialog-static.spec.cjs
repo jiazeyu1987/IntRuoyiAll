@@ -47,8 +47,8 @@ assert.match(
 )
 assert.match(
   page,
-  /const signaturePassword = reviewForm\.reviewSignaturePassword\.trim\(\)[\s\S]*if \(!signaturePassword\)[\s\S]*请输入电子签名密码/,
-  '提交复核前必须校验电子签名密码不能为空'
+  /const signaturePassword = reviewForm\.reviewSignaturePassword\.trim\(\)[\s\S]*if \(!signaturePassword\)[\s\S]*请输入所选签名方式的六位 PIN 码或密码/,
+  '提交复核前必须校验电子签名凭据不能为空'
 )
 assert.match(
   page,
@@ -67,7 +67,7 @@ assert.doesNotMatch(
   '组长复核前端 API 请求类型不得继续要求客户端传内部签名字段'
 )
 
-assert.match(reviewReqVo, /@NotBlank\(message = "电子签名密码不能为空"\)[\s\S]*private String signaturePassword;/, '后端复核 VO 必须要求签名密码')
+assert.match(reviewReqVo, /@NotBlank\(message = "电子签名凭据不能为空"\)[\s\S]*private String signaturePassword;/, '后端复核 VO 必须要求签名密码')
 assert.doesNotMatch(
   reviewReqVo,
   /@NotNull[\s\S]*private Long reviewSignatureId|@NotNull[\s\S]*private Long reviewSignatureEmployeeUserId/,

@@ -313,6 +313,7 @@ class MesProcessPoolTeamLeaderControllerTest {
                         .setPlannedQuantity(new BigDecimal("100.000000"))
                         .setAllocatedQuantity(new BigDecimal("70"))
                         .setRemainingQuantity(new BigDecimal("30.000000"))))
+                .setReportedProductionProgressPercent(new BigDecimal("100.000000"))
                 .setProductionProgressPercent(new BigDecimal("10.000000"))
                 .setInspectionProgressPercent(new BigDecimal("10.000000"))
                 .setFormalProductionReviewComplete(false)
@@ -368,6 +369,7 @@ class MesProcessPoolTeamLeaderControllerTest {
                 listResponse.getData().get(0).getProcessRemainingQuantities().get(0).getAllocatedQuantity());
         assertEquals(new BigDecimal("30.000000"),
                 listResponse.getData().get(0).getProcessRemainingQuantities().get(0).getRemainingQuantity());
+        assertEquals(new BigDecimal("100.000000"), listResponse.getData().get(0).getReportedProductionProgressPercent());
         assertEquals(new BigDecimal("10.000000"), listResponse.getData().get(0).getProductionProgressPercent());
         assertEquals(new BigDecimal("10.000000"), listResponse.getData().get(0).getInspectionProgressPercent());
         assertEquals(false, listResponse.getData().get(0).getFormalProductionReviewComplete());

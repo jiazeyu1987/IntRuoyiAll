@@ -20,7 +20,7 @@ const code = ts.transpileModule(declarations.map(s => s.getText(ast)).join('\n')
 
 function setup({ changed = true, fail = false } = {}) {
   const rows = [1, 2, 3].map(id => ({ routeProcessId: String(id), inputMaterialIds: [id],
-    outputMaterialIds: [], batchRecordReports: [], remark: `process-${id}`,
+    outputMaterialIds: id === 2 ? [501, 502] : [], outputCompletionMode: id === 2 ? 'ANY' : 'ALL', batchRecordReports: [], remark: `process-${id}`,
     formBindings: [{ globalSyncKey: 'GFB-1', formBindingKey: `global-${id}` },
       { globalSyncKey: null, formBindingKey: `local-${id}` }] }))
   const writes = []
@@ -50,6 +50,7 @@ test('仅新增工序表单变化也完整提交全局组，保留每道工序�
   for (let i = 0; i < configs.length; i++) {
     assert.deepEqual(configs[i].formBindings, h.rows[i].formBindings)
     assert.deepEqual(configs[i].inputMaterialIds, h.rows[i].inputMaterialIds)
+    assert.equal(configs[i].outputCompletionMode, h.rows[i].outputCompletionMode)
     assert.equal(configs[i].remark, h.rows[i].remark)
   }
 })

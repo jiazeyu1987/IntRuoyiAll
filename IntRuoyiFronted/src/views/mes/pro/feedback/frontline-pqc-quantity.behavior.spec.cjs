@@ -2,22 +2,24 @@ const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const fs = require('node:fs')
 const ts = require('typescript')
-const { ref, reactive, computed } = require('vue')
+const { ref, reactive, computed, compile, proxyRefs } = require('vue')
 const { parse, compileScript, compileTemplate } = require('vue/compiler-sfc')
 
 const panel = fs.readFileSync(`${__dirname}/FrontlineFixedTemplatePanel.vue`, 'utf8').replace(/\r\n/g, '\n')
 const { descriptor } = parse(panel)
 const ast = ts.createSourceFile('panel.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
-const names = ['normalizePqcQuantity', 'setPqcQuantity', 'updatePqcQuantity', 'adjustPqcQuantity',
+function compileMethods(names) {
+  const statements = ast.statements.filter(s => ts.isVariableStatement(s) &&
+    s.declarationList.declarations.every(d => names.includes(d.name.getText(ast))))
+  assert.equal(statements.length, names.length)
+  return ts.transpileModule(statements.map(s => s.getText(ast)).join('\n') +
+    `\nreturn { ${names.join(',')} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+}
+const executable = compileMethods(['normalizePqcQuantity', 'setPqcQuantity', 'updatePqcQuantity', 'adjustPqcQuantity',
   'getPqcInspectionQuantityForTask', 'getPqcInspectionQuantityForItem',
   'getPqcItemQuantity', 'pqcSelectedItemQuantity', 'pqcSelectedItemMinimum',
   'getPqcPlannedQuantityForItem', 'resizePqcPieceValuesForCurrentTask', 'assertPqcSignatureAndQuantityReady',
-  'ensurePqcPieceValuesForTask', 'getPqcStoredPieceValuesForTask', 'getPqcStoredPieceValues']
-const statements = ast.statements.filter(s => ts.isVariableStatement(s) &&
-  s.declarationList.declarations.every(d => names.includes(d.name.getText(ast))))
-assert.equal(statements.length, names.length)
-const executable = ts.transpileModule(statements.map(s => s.getText(ast)).join('\n') +
-  `\nreturn { ${names.join(',')} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  'requirePqcScrapQuantity', 'ensurePqcPieceValuesForTask', 'getPqcStoredPieceValuesForTask', 'getPqcStoredPieceValues'])
 
 function harness() {
   const task = { plannedInspectionQuantity: 2,
@@ -31,7 +33,7 @@ function harness() {
     pqcOrderTotalQuantity: ref(10), resolveErrorMessage: error => error.message,
     pqcDraft, activePqcTaskOption: ref(task), activePqcTabKey: ref('A'),
     pqcInspectionQuantity: computed(() => pqcDraft.inspectionQuantity),
-    pqcSignaturePassword: ref(''), pqcPieceValues: { A: ['合格'], B: ['合格', '不合格'] },
+    pqcSignaturePassword: ref(''), pqcPieceValues: { A: ['合格'], B: ['合格', '不合格'] }, pqcNumericDraftValues: {},
     markPqcTaskTouched: () => {}, showFrontlineError: text => errors.push(text),
     persistCurrentPqcTaskDraft: () => Object.assign(stored, pqcDraft), getPqcTaskDraft: () => stored,
     mapPqcInspectionItem: item => ({ key: item.itemCode }), getPqcPieceStateKeyForTask: key => key
@@ -51,8 +53,8 @@ test('quantity follows the selected item, edits stay isolated and task quantity 
   assert.equal(h.getPqcInspectionQuantityForTask(h.task), 3)
   assert.equal(h.getPqcInspectionQuantityForItem(h.task, 'A'), 1)
   assert.equal(h.getPqcInspectionQuantityForItem(h.task, 'B'), 3)
-  assert.deepEqual(h.pqcPieceValues.B, ['合格', '不合格'])
-  h.pqcPieceValues.B.push('合格')
+  assert.deepEqual(h.pqcPieceValues.B, ['合格', '不合格', ''])
+  h.pqcPieceValues.B[2] = '合格'
   h.adjustPqcQuantity('inspectionQuantity', -1)
   assert.equal(h.pqcDraft.inspectionQuantity, 2)
   assert.deepEqual(h.pqcPieceValues.B, ['合格', '不合格'])
@@ -108,7 +110,7 @@ test('loss cannot exceed inspection via buttons, direct input or submission; equ
   h.updatePqcQuantity('scrapQuantity', { target: { value: '4' } })
   h.adjustPqcQuantity('inspectionQuantity', -1)
   assert.equal(h.pqcDraft.inspectionQuantity, 4)
-  h.pqcDraft.scrapQuantity = 5
+  h.stored.scrapQuantity = 5
   assert.throws(() => h.assertPqcSignatureAndQuantityReady(), /损耗数量不能大于检验数量/)
   h.pqcDraft.scrapQuantity = 0
   h.adjustPqcQuantity('scrapQuantity', -1)
@@ -124,8 +126,91 @@ test('real template compiles and the inspection page keeps only the route table 
   const template = descriptor.template.content
   assert.match(template, /data-pqc-page-toolbar[\s\S]*data-pqc-order-summary-card/)
   assert.match(template, /data-pqc-inspection-item-table/)
+  assert.match(template, /label="检验数量"[\s\S]*label="损耗数量"[\s\S]*data-pqc-row-scrap-quantity[\s\S]*label="检验结果"/)
   assert.doesNotMatch(template, /data-pqc-setup-collapse|工序与检验类型设置|frontline-pqc-quantity-toolbar/)
   assert.doesNotMatch(template, /frontlinePqcInspectionTotal|frontlinePqcInspectionQuantity|frontlinePqcScrapQuantity/)
+})
+
+const renderScrap = compile(descriptor.template.content.match(
+  /<el-table-column label="损耗数量"[^>]*>\s*<template #default="\{ row \}">([\s\S]*?)<\/template>\s*<\/el-table-column>/
+)[1])
+const rowMethods = compileMethods(['getPqcProcessForTaskOption', 'getPqcTaskDraftKey', 'createPqcTaskDraftState',
+  'getPqcTaskDraft', 'persistCurrentPqcTaskDraft', 'normalizePqcQuantity', 'getPqcInspectionQuantityForTask',
+  'updatePqcRouteRowScrapQuantity', 'markPqcTaskTouched', 'isPqcInspectionRowSigned', 'requirePqcScrapQuantity',
+  'assertPqcSignatureAndQuantityReady', 'buildPqcInspectionSubmitPayloadForTask', 'syncPqcSubmissionReceipts',
+  'withPqcTaskOptions', 'updatePqcSubmittedTasksInProcess', 'syncPqcSubmittedTasksInProcessOptions'])
+
+function scrapRows() {
+  const task = (pqcTaskId, qaProcessId, inspectionType) => ({ pqcTaskId, qaProcessId, inspectionType,
+    regulationVersionId: 20, taskStatus: 'PENDING', plannedInspectionQuantity: 5, quantitySourceEventId: 7 })
+  const first = task(1, 10, 'FIRST'), patrol = task(2, 10, 'PATROL'), final = task(3, 11, 'FINAL')
+  const processes = [10, 11].map(qaProcessId => ({ activeOrderId: 8, regulationVersionId: 20, qaProcessId,
+    pqcTaskOptions: [first, patrol, final].filter(t => t.qaProcessId === qaProcessId) }))
+  const deviceState = { selectedProcess: processes[0], processOptions: processes, selectedEmployee: { userId: 1 } }
+  const deps = {
+    deviceState, allSwitchablePqcProcessOptions: computed(() => deviceState.processOptions),
+    isFrontlinePqcProcess: p => !!p?.pqcTaskOptions, getPqcTaskOptions: p => p.pqcTaskOptions,
+    activePqcTaskOptionId: ref(1), pqcTaskDrafts: reactive({}), pqcDraft: reactive({}), pqcTouchedTaskIds: new Set(),
+    isPqcProcessNavigationBlocked: ref(false), pqcBatchSignatureValidating: ref(false),
+    PQC_INSPECTION_RULE_LABELS: { FIRST: '首检', PATROL: '巡检', FINAL: '末检' },
+    pqcSignaturePassword: ref(''), FRONTLINE_FIELD_CODES: { PQC_RESULT: 'result' },
+    assertPqcInspectionDisplayFieldsReady() {}, assertPqcSubmissionSampleQuantitiesForTask() {},
+    resolvePqcResultForTask: () => '合格', buildPqcItemResultsPayload: () => [], buildPqcItemDetailsPayload: () => [],
+    buildPqcPieceValuesPayloadForTask: () => ({}), buildPqcSelectedProcessSnapshot: p => p, formatLocalDateTime: () => ''
+  }
+  const methods = new Function(...Object.keys(deps), rowMethods)(...Object.values(deps))
+  const cell = taskOption => renderScrap(proxyRefs({ ...deps, ...methods,
+    row: { taskOption, ruleKey: taskOption?.inspectionType, item: { label: '外观' } } }), [])
+  const edit = (task, value) => cell(task).props.onInput({ target: { value: String(value), valueAsNumber: Number(value) } })
+  return { ...deps, ...methods, first, patrol, final, cell, edit }
+}
+
+test('the editable cell, signature request and raw record agree for each inspection task', () => {
+  const h = scrapRows()
+  const tasks = [h.first, h.patrol, h.final]
+  assert.deepEqual(tasks.map(t => h.cell(t).props.value), [0, 0, 0])
+  h.edit(h.first, 2)
+  h.edit(h.patrol, 5)
+  h.persistCurrentPqcTaskDraft()
+  assert.deepEqual([...h.pqcTouchedTaskIds], [1, 2])
+  const batch = tasks.map(h.buildPqcInspectionSubmitPayloadForTask)
+  assert.deepEqual(batch.map(p => [p.scrapQuantity, p.rawPayload.pqcDraft.scrapQuantity]), [[2, 2], [5, 5], [0, 0]])
+  h.edit(h.first, 0)
+  assert.equal(h.buildPqcInspectionSubmitPayloadForTask(h.first).scrapQuantity, 0)
+})
+
+test('rejected inspections retain the original loss until edited; signed rows only show saved values', () => {
+  const h = scrapRows()
+  h.patrol.returnedSubmission = { pqc: { actualInspectionQuantity: 5, scrapQuantity: 3, items: [] } }
+  assert.equal(h.cell(h.patrol).props.value, 3)
+  h.edit(h.patrol, 1)
+  assert.equal(h.buildPqcInspectionSubmitPayloadForTask(h.patrol).scrapQuantity, 1)
+  for (const taskStatus of ['SUBMITTED', 'CONFIRMED']) {
+    const saved = h.cell({ ...h.patrol, taskStatus, submittedInspection: { scrapQuantity: 4 } })
+    assert.equal(saved.children[0].children, '4')
+  }
+  assert.notEqual(h.cell(undefined).type, 'input')
+})
+
+test('empty, fractional, negative and excessive loss block signing and are not rounded or submitted', () => {
+  const h = scrapRows()
+  for (const value of ['', 1.5, -1, 6]) {
+    h.edit(h.patrol, value)
+    assert.throws(() => h.assertPqcSignatureAndQuantityReady(false, h.patrol), /损耗数量/)
+    assert.throws(() => h.buildPqcInspectionSubmitPayloadForTask(h.patrol), /损耗数量/)
+  }
+})
+
+test('signing across processes locks the submitted rows without erasing other loss drafts', () => {
+  const h = scrapRows()
+  h.edit(h.patrol, 3)
+  const receipts = [{ pqcTaskId: 1, pqcEventId: 8 }, { pqcTaskId: 3, pqcEventId: 9 }]
+  h.syncPqcSubmittedTasksInProcessOptions(h.deviceState.selectedProcess, new Set([1, 3]), new Map())
+  h.syncPqcSubmissionReceipts(8, receipts)
+  const tasks = h.deviceState.processOptions.flatMap(p => p.pqcTaskOptions)
+  assert.deepEqual(tasks.map(t => t.taskStatus), ['SUBMITTED', 'PENDING', 'SUBMITTED'])
+  assert.equal(h.cell(tasks[1]).props.value, 3)
+  assert.equal(h.buildPqcInspectionSubmitPayloadForTask(tasks[1]).scrapQuantity, 3)
 })
 
 test('actual quantities can exceed the work order and remain valid for submission', () => {

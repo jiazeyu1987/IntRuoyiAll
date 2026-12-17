@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS "erp_product" (
     "purchase_price" decimal(24, 6) DEFAULT NULL,
     "sale_price" decimal(24, 6) DEFAULT NULL,
     "min_price" decimal(24, 6) DEFAULT NULL,
+    "source_create_time" datetime DEFAULT NULL,
     "creator" varchar(64) DEFAULT '',
     "create_time" timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updater" varchar(64) DEFAULT '',

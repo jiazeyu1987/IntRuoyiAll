@@ -96,30 +96,46 @@ test('submitted result cards derive bulk status from formal samples, including m
   assert.equal(h.isPqcSubmittedChoiceActive('合格'), false)
 })
 
-test('submitted piece viewer copies formal samples and never saves or bulk-modifies them', () => {
-  const samples = ['合格', '不合格']
-  const activePqcInspectionKey = ref()
-  const pqcPieceDraftValues = ref([])
-  const pqcSelectedTaskReadonly = ref(true)
-  const activePqcTaskOption = ref({ submittedInspection: { items: [{ itemCode: 'A', sampleValues: samples }] } })
+test('submitted result detail copies formal samples and never saves or bulk-modifies them', async () => {
+  const activePqcResultDetail = ref()
+  const pqcResultDetailValues = ref([])
   const errors = []
-  const h = load(['openPqcPieceInspection', 'closePqcPieceInspection', 'applyPqcBulkChoice',
-    'updatePqcPieceChoice', 'activePqcItemQuantity'], {
-    computed, pqcSelectedTaskReadonly, activePqcTaskOption, activePqcInspectionKey,
-    pqcPieceDraftValues, showFrontlineError: error => errors.push(error)
+  const h = load(['openPqcInspectionRowResultDetail', 'closePqcInspectionRowResultDetail',
+    'activePqcResultDetailEditable', 'activePqcResultDetailSamples', 'getPqcDisplayedPieceValues',
+    'getPqcInspectionRowQuantity', 'isPqcInspectionRowSigned', 'updatePqcResultDetailChoice',
+    'setAllPqcResultDetailChoices', 'savePqcInspectionRowResultDetail'], {
+    computed, activePqcResultDetail, pqcResultDetailValues, showFrontlineError: message => errors.push(message),
+    getPqcNumericDraftValues: () => ['99'], pqcEmptyInspectionQuantities: new Set(),
+    getPqcInspectionRowQuantityKey: () => '31:A'
   })
-  h.openPqcPieceInspection('A')
-  assert.equal(activePqcInspectionKey.value, 'A')
-  assert.deepEqual(pqcPieceDraftValues.value, samples)
-  assert.notEqual(pqcPieceDraftValues.value, samples)
-  assert.equal(h.activePqcItemQuantity.value, 2)
-  h.updatePqcPieceChoice(0, false)
-  h.applyPqcBulkChoice('A', '合格')
-  assert.deepEqual(pqcPieceDraftValues.value, samples)
-  h.closePqcPieceInspection(true)
-  assert.equal(activePqcInspectionKey.value, undefined)
-  assert.deepEqual(samples, ['合格', '不合格'])
-  h.openPqcPieceInspection('missing')
-  assert.equal(errors.length, 1)
-  assert.equal(activePqcInspectionKey.value, undefined)
+  for (const [taskStatus, type, samples] of [
+    ['SUBMITTED', 'choice', ['合格', '不合格']], ['CONFIRMED', 'number', ['0.5', '0.6']]
+  ]) {
+    const taskOption = { taskStatus, submittedInspection: { items: [{ itemCode: 'A', sampleValues: samples }] } }
+    const row = { ruleKey: 'FIRST', item: { type, key: 'A', firstInspectionQuantity: 8 }, taskOption, isApplicable: true }
+    await h.openPqcInspectionRowResultDetail(row)
+    assert.equal(h.getPqcInspectionRowQuantity(row), samples.length)
+    assert.deepEqual(h.activePqcResultDetailSamples.value.map(sample => sample.value), samples)
+    assert.equal(h.activePqcResultDetailEditable.value, false)
+    assert.deepEqual(pqcResultDetailValues.value, samples)
+    assert.notEqual(pqcResultDetailValues.value, samples)
+    const expected = samples.slice()
+    h.updatePqcResultDetailChoice(1, false)
+    h.setAllPqcResultDetailChoices('合格')
+    h.savePqcInspectionRowResultDetail()
+    assert.deepEqual(pqcResultDetailValues.value, expected)
+    h.closePqcInspectionRowResultDetail()
+    assert.equal(activePqcResultDetail.value, undefined)
+    assert.deepEqual(samples, expected)
+  }
+  assert.deepEqual(errors, [])
+  const missing = { ruleKey: 'FIRST', item: { type: 'number', key: 'A', firstInspectionQuantity: 8 },
+    taskOption: { taskStatus: 'SUBMITTED' }, isApplicable: true }
+  await h.openPqcInspectionRowResultDetail(missing)
+  assert.equal(h.getPqcInspectionRowQuantity(missing), '未取得样本')
+  assert.deepEqual(pqcResultDetailValues.value, [])
+  assert.match(errors[0], /尚未取得.*正式样本/)
+  assert.equal(activePqcResultDetail.value, undefined)
+  await h.openPqcInspectionRowResultDetail({ isApplicable: false })
+  assert.equal(activePqcResultDetail.value, undefined)
 })

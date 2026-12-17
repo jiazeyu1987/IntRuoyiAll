@@ -863,6 +863,7 @@ export interface TeamLeaderActiveOrderRespVO {
   erpFixedQuantitySnapshot?: number | string
   processRemainingQuantities?: TeamLeaderActiveOrderProcessRemainingQuantity[]
   productionCoefficient?: number | string
+  reportedProductionProgressPercent?: number | string | null
   productionProgressPercent?: number | string | null
   inspectionProgressPercent?: number | string | null
   formalProductionReviewComplete?: boolean
@@ -1310,6 +1311,14 @@ export const moveTeamLeaderActiveOrder = async (data: TeamLeaderActiveOrderMoveR
   return await request.put<boolean>({
     url: '/mes/pro/process-pool/team-leader/active-order/move',
     data
+  })
+}
+
+export const recalculateTeamLeaderOutputRules = async (activeOrderId: string, expectedVersion: number) => {
+  return await request.post<number>({
+    url: '/mes/pro/process-pool/team-leader/active-order/recalculate-output-rules',
+    params: { activeOrderId, expectedVersion },
+    ignoreErrorMessage: true
   })
 }
 

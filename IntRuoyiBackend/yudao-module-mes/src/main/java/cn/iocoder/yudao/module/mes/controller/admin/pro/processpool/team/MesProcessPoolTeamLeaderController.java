@@ -411,6 +411,15 @@ public class MesProcessPoolTeamLeaderController {
                 SecurityFrameworkUtils.getLoginUserId(), activeOrderId)));
     }
 
+    @PostMapping("/active-order/recalculate-output-rules")
+    @Operation(summary = "按当前生效路线的任一完成规则重算在制订单，保留原报工和复核")
+    @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:maintain')")
+    public CommonResult<Integer> recalculateOutputRules(@RequestParam("activeOrderId") Long activeOrderId,
+                                                        @RequestParam("expectedVersion") Integer expectedVersion) {
+        return success(activeOrderService.recalculateOutputRules(SecurityFrameworkUtils.getLoginUserId(),
+                activeOrderId, expectedVersion));
+    }
+
     @PostMapping("/active-order/rebuild")
     @Operation(summary = "重建生产组长活跃订单生产和 PQC 快照")
     @PreAuthorize("@ss.hasPermission('mes:pro-process-pool-team-leader:maintain')")
@@ -1098,6 +1107,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setErpFixedQuantitySnapshot(activeOrder.getErpFixedQuantitySnapshot())
                 .setProcessRemainingQuantities(toActiveOrderProcessRemainingQuantityRespVOs(
                         activeOrder.getProcessRemainingQuantities()))
+                .setReportedProductionProgressPercent(activeOrder.getReportedProductionProgressPercent())
                 .setProductionProgressPercent(activeOrder.getProductionProgressPercent())
                 .setInspectionProgressPercent(activeOrder.getInspectionProgressPercent())
                 .setFormalProductionReviewComplete(activeOrder.getFormalProductionReviewComplete())

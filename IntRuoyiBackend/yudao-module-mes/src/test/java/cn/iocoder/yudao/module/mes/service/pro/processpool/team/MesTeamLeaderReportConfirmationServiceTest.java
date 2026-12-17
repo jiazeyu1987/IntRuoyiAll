@@ -138,6 +138,7 @@ class MesTeamLeaderReportConfirmationServiceTest {
                 workOrder(9002L, "WO-9002", "200")));
         when(allocationMapper.selectListByWorkOrderIdsAndProcessForUpdate(List.of(9001L, 9002L), 5001L, 6001L))
                 .thenReturn(List.of(allocation(9001L, "160"), allocation(9002L, "160")));
+        givenPreviousProductionReport(320);
         when(orderProcessTargetService.requireTarget(orders.get(0),
                 5001L, 6001L)).thenReturn(target("600"));
         when(orderProcessTargetService.requireTarget(orders.get(1),
@@ -355,6 +356,7 @@ class MesTeamLeaderReportConfirmationServiceTest {
                 workOrder(9001L, "WO-9001", "300")));
         when(allocationMapper.selectListByWorkOrderIdsAndProcessForUpdate(List.of(9001L), 5001L, 6001L))
                 .thenReturn(List.of(allocation(9001L, "600")));
+        givenPreviousProductionReport(600);
         when(orderProcessTargetService.requireTarget(activeOrder, 5001L, 6001L)).thenReturn(target("900"));
         when(reviewMapper.insert(any(MesProcessPoolSubmissionReviewDO.class))).thenAnswer(invocation -> {
             invocation.getArgument(0, MesProcessPoolSubmissionReviewDO.class).setId(7002L);
@@ -391,6 +393,7 @@ class MesTeamLeaderReportConfirmationServiceTest {
                 workOrder(9001L, "WO-9001", "100")));
         when(allocationMapper.selectListByWorkOrderIdsAndProcessForUpdate(List.of(9001L), 5001L, 6001L))
                 .thenReturn(List.of(allocation(9001L, "90")));
+        givenPreviousProductionReport(90);
         when(orderProcessTargetService.requireTarget(activeOrder, 5001L, 6001L)).thenReturn(new MesTeamLeaderOrderProcessTarget(5001L, 6001L, new BigDecimal("100"), new BigDecimal("1.1"), new BigDecimal("110")));
         org.mockito.Mockito.lenient().when(snapshotMapper.selectListByActiveOrderAndProcessForUpdate(8101L, 6001L))
                 .thenReturn(List.of(MesProcessPoolActiveOrderProcessSnapshotDO.builder()
@@ -541,6 +544,12 @@ class MesTeamLeaderReportConfirmationServiceTest {
                 .code(code)
                 .quantity(new BigDecimal(quantity))
                 .build();
+    }
+
+    private void givenPreviousProductionReport(int reportedQuantity) {
+        MesProProcessPoolEventDO previous = event("{\"outputQuantity\":" + reportedQuantity + "}");
+        previous.setId(900001L);
+        when(eventMapper.selectBatchIds(List.of(previous.getId()))).thenReturn(List.of(previous));
     }
 
     private static MesProcessPoolReportAllocationDO allocation(Long workOrderId, String quantity) {

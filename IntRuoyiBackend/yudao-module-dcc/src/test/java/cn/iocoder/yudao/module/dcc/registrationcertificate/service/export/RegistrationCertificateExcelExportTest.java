@@ -232,7 +232,7 @@ class RegistrationCertificateExcelExportTest {
                 {"certificateType":"FDA","historicalSheet":"FDA证书","certificateHolder":"实际持有人",
                  "kpNumber":"K0001","listingNumber":"00099","productNameEn":"FDA real",
                  "productCode":"ABC","classification":"II","regulationCode":"21 CFR",
-                 "approvalDate":"2026-01-03","registrationLink":"https://www.accessdata.fda.gov/real",
+                 "approvalDate":"2026-01-03","customerHeld":true,"customerName":"客户甲","registrationLink":"https://www.accessdata.fda.gov/real",
                  "factoryRegistrationStatus":"不能作为Listing状态","historicalValues":{"文件编号":"00001234567890123456789","列名状态":"Active"}}
                 """).build();
         var emptyCe=DccRegistrationCertificatePageItem.builder().versionId(14L).certificateId(24L).ownerCompanyId(31L)
@@ -258,6 +258,7 @@ class RegistrationCertificateExcelExportTest {
             var f=book.getSheetAt(2).getRow(2);
             assertEquals("00099",f.getCell(3).getStringCellValue());assertEquals("00001234567890123456789",f.getCell(10).getStringCellValue());
             assertEquals("Active",f.getCell(11).getStringCellValue()); assertEquals("https://www.accessdata.fda.gov/real",f.getCell(2).getHyperlink().getAddress());
+            assertEquals("是",f.getCell(14).getStringCellValue());assertEquals("客户甲",f.getCell(15).getStringCellValue());
             var missing=book.getSheetAt(2).getRow(3);assertEquals("L2",missing.getCell(3).getStringCellValue());
             assertEquals(CellType.BLANK,missing.getCell(10).getCellType());assertEquals(CellType.BLANK,missing.getCell(11).getCellType());
             assertNull(missing.getCell(2).getHyperlink());

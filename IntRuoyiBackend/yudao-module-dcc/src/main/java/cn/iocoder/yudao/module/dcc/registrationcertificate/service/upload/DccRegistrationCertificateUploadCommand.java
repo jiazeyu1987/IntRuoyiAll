@@ -22,7 +22,22 @@ public record DccRegistrationCertificateUploadCommand(
         String factsJson,
         List<MultipartFile> attachments,
         List<MultipartFile> productDescriptionFiles,
-        Long sourceRequestId, List<Long> retainedFileIds, Long handlingTaskId, List<MultipartFile> additionalPrimaryFiles, List<MultipartFile> ceContracts, List<MultipartFile> ceQuotations) {
+        Long sourceRequestId, List<Long> retainedFileIds, Long handlingTaskId, List<MultipartFile> additionalPrimaryFiles, List<MultipartFile> ceContracts, List<MultipartFile> ceQuotations,
+        List<MultipartFile> fdaSummaryFiles, List<MultipartFile> fdaLabelingFiles, List<MultipartFile> fdaOtherFiles,
+        List<MultipartFile> ceProductProofFiles, List<MultipartFile> ceDocFiles, List<MultipartFile> ceIfuFiles, List<MultipartFile> ceOtherFiles) {
+
+    public DccRegistrationCertificateUploadCommand(Long projectCodeId, Long companyId, String productName,
+            String certificateNo, LocalDate firstObtainedDate, LocalDate effectiveDate, LocalDate expiryDate,
+            String classification, Boolean entrustedProduction, Boolean selfProduction,
+            List<Long> entrustedEnterpriseIds, String remark, MultipartFile file, String factsJson,
+            List<MultipartFile> attachments, List<MultipartFile> productDescriptionFiles,
+            Long sourceRequestId, List<Long> retainedFileIds, Long handlingTaskId,
+            List<MultipartFile> additionalPrimaryFiles, List<MultipartFile> ceContracts, List<MultipartFile> ceQuotations) {
+        this(projectCodeId, companyId, productName, certificateNo, firstObtainedDate, effectiveDate, expiryDate,
+                classification, entrustedProduction, selfProduction, entrustedEnterpriseIds, remark, file, factsJson,
+                attachments, productDescriptionFiles, sourceRequestId, retainedFileIds, handlingTaskId,
+                additionalPrimaryFiles, ceContracts, ceQuotations, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+    }
 
     public DccRegistrationCertificateUploadCommand(
         Long projectCodeId,
@@ -80,5 +95,12 @@ public record DccRegistrationCertificateUploadCommand(
     public DccRegistrationCertificateUploadCommand {
         entrustedEnterpriseIds = entrustedEnterpriseIds == null ? null : List.copyOf(entrustedEnterpriseIds);
         additionalPrimaryFiles = additionalPrimaryFiles == null ? List.of() : List.copyOf(additionalPrimaryFiles);
+        fdaSummaryFiles = fdaSummaryFiles == null ? List.of() : List.copyOf(fdaSummaryFiles);
+        fdaLabelingFiles = fdaLabelingFiles == null ? List.of() : List.copyOf(fdaLabelingFiles);
+        fdaOtherFiles = fdaOtherFiles == null ? List.of() : List.copyOf(fdaOtherFiles);
+        ceProductProofFiles = ceProductProofFiles == null ? List.of() : List.copyOf(ceProductProofFiles);
+        ceDocFiles = ceDocFiles == null ? List.of() : List.copyOf(ceDocFiles);
+        ceIfuFiles = ceIfuFiles == null ? List.of() : List.copyOf(ceIfuFiles);
+        ceOtherFiles = ceOtherFiles == null ? List.of() : List.copyOf(ceOtherFiles);
     }
 }

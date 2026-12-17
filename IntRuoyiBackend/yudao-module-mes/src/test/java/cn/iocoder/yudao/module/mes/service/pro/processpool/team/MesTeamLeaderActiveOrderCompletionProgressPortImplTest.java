@@ -205,8 +205,10 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
                         .allocatedQuantity(BigDecimal.valueOf(50)).build()));
         when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(task(301L, 101L)));
         when(eventMapper.selectProductionSubmitsByIdsForUpdate(org.mockito.ArgumentMatchers.anyList())).thenReturn(List.of(
-                productionSubmit(401L, 101L, "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":50}]}"),
-                productionSubmit(402L, 101L, "{\"materialDetails\":[{\"materialId\":502,\"outputQuantity\":50}]}")));
+                productionSubmit(401L, 101L, "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":50},"
+                        + "{\"materialId\":502,\"outputQuantity\":0}]}"),
+                productionSubmit(402L, 101L, "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":0},"
+                        + "{\"materialId\":502,\"outputQuantity\":50}]}")));
 
         MesTeamLeaderActiveOrderCompletionProgress progress = port.read(20L, order);
 
@@ -222,7 +224,7 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
         when(allocationMapper.selectListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(
                 MesProcessPoolReportAllocationDO.builder().id(201L).activeOrderId(10L).workOrderId(30L)
                         .routeProcessId(101L).processId(1L).eventId(401L).reviewId(1401L)
-                        .allocatedQuantity(BigDecimal.valueOf(60)).build(),
+                        .allocatedQuantity(BigDecimal.valueOf(100)).build(),
                 MesProcessPoolReportAllocationDO.builder().id(202L).activeOrderId(10L).workOrderId(30L)
                         .routeProcessId(101L).processId(1L).eventId(402L).reviewId(1402L)
                         .allocatedQuantity(BigDecimal.valueOf(100)).build()), List.of(
@@ -234,18 +236,17 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
                         .allocatedQuantity(BigDecimal.valueOf(100)).build()));
         when(taskMapper.selectEffectiveListByActiveOrderIdForUpdate(10L)).thenReturn(List.of(task(301L, 101L)));
         when(eventMapper.selectProductionSubmitsByIdsForUpdate(org.mockito.ArgumentMatchers.anyList())).thenReturn(List.of(
-                productionSubmit(401L, 101L, "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":60}]}"),
-                productionSubmit(402L, 101L, "{\"materialDetails\":[{\"materialId\":502,\"outputQuantity\":100}]}")));
+                productionSubmit(401L, 101L, "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":60},{\"materialId\":502,\"outputQuantity\":0}]}").setReportOutputQuantity(BigDecimal.valueOf(100)),
+                productionSubmit(402L, 101L, "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":0},{\"materialId\":502,\"outputQuantity\":100}]}").setReportOutputQuantity(BigDecimal.valueOf(100))));
 
         assertEquals(new BigDecimal("60.000000"), port.read(20L, order).getProductionProgressPercent());
 
         when(eventMapper.selectProductionSubmitsByIdsForUpdate(org.mockito.ArgumentMatchers.anyList())).thenReturn(List.of(
-                productionSubmit(403L, 101L, "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":100}]}"),
-                productionSubmit(404L, 101L, "{\"materialDetails\":[{\"materialId\":502,\"outputQuantity\":100}]}")));
+                productionSubmit(403L, 101L, "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":100},{\"materialId\":502,\"outputQuantity\":0}]}").setReportOutputQuantity(BigDecimal.valueOf(100)),
+                productionSubmit(404L, 101L, "{\"materialDetails\":[{\"materialId\":501,\"outputQuantity\":0},{\"materialId\":502,\"outputQuantity\":100}]}").setReportOutputQuantity(BigDecimal.valueOf(100))));
 
         assertEquals(BigDecimal.valueOf(100).setScale(6), port.read(20L, order).getProductionProgressPercent());
     }
-
     @Test
     void pqcTasksMustUseFrozenQaIdentityWithoutProductionIdentity() {
         MesProcessPoolActiveOrderDO order = order();
@@ -321,11 +322,11 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
 
     private MesProcessPoolActiveOrderProcessSnapshotDO snapshotWithOutputMaterials(
             Long routeProcessId, int target, Long... materialIds) {
-        String outputMaterialIds = java.util.Arrays.stream(materialIds)
-                .map(String::valueOf)
-                .collect(java.util.stream.Collectors.joining(","));
-        return snapshot(routeProcessId, target)
-                .setProductionConfigSnapshotJson("{\"outputMaterialIds\":[" + outputMaterialIds + "]}");
+        var config = new com.alibaba.fastjson.JSONObject();
+        config.put("outputMaterialIds", materialIds);
+        config.put("outputMaterialQuantityFactors", java.util.Arrays.stream(materialIds)
+                .collect(java.util.stream.Collectors.toMap(String::valueOf, id -> BigDecimal.ONE)));
+        return snapshot(routeProcessId, target).setProductionConfigSnapshotJson(config.toJSONString());
     }
 
     private MesPqcInspectionTaskDO task(Long id, Long routeProcessId) {
@@ -345,7 +346,7 @@ class MesTeamLeaderActiveOrderCompletionProgressPortImplTest {
                 .rawPayload(rawPayload)
                 .reportOutputQuantity(com.alibaba.fastjson.JSON.parseObject(rawPayload).getJSONArray("materialDetails")
                         .stream().map(detail -> ((com.alibaba.fastjson.JSONObject) detail).getBigDecimal("outputQuantity"))
-                        .min(BigDecimal::compareTo).orElseThrow())
+                        .max(BigDecimal::compareTo).orElseThrow())
                 .build();
     }
 }

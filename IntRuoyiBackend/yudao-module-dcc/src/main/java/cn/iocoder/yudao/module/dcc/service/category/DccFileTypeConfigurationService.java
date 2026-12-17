@@ -98,11 +98,13 @@ public class DccFileTypeConfigurationService {
                 : taxonomyMapper.selectById(request.getFileTypeTaxonomyId());
         if (type == null || (!"PUBLIC_MATRIX".equals(mode) && !"APPLICATION_CUSTOM".equals(mode)))
             throw exception(CONFIGURATION_REQUIRED);
-        if ("其他".equals(type.getName()) && "PUBLIC_MATRIX".equals(mode))
+        var typePath = taxonomyService.resolveActivePath(type.getId());
+        boolean otherBranch = "其他".equals(typePath.level1());
+        if (otherBranch && "PUBLIC_MATRIX".equals(mode))
             throw exception(CUSTOM_MATRIX_PUBLIC_FORBIDDEN);
         DccCategoryApprovalMatrixSaveReqVO matrix = request.getApprovalMatrix();
         if ("APPLICATION_CUSTOM".equals(mode)) {
-            if (!"其他".equals(type.getName()) || matrix != null || request.getMatrixSourceCategoryId() != null)
+            if (!otherBranch || matrix != null || request.getMatrixSourceCategoryId() != null)
                 throw exception(CONFIGURATION_REQUIRED);
             return null;
         }

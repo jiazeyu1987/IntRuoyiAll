@@ -44,6 +44,7 @@ import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesTeamLeaderA
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesTeamLeaderActiveOrderDetailReadDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationProcessMapper;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineProcessMaterial;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineDefectReasonOption;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineProcessMaterialService;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.PqcResultValueValidator;
@@ -76,6 +77,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_ACTIVE_ORDER_NOT_EXISTS;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED;
+import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PQC_QA_SOURCE_SNAPSHOT_INVALID;
 
 @Service
 @Validated
@@ -1115,16 +1117,19 @@ public class MesTeamLeaderActiveOrderDetailServiceImpl implements MesTeamLeaderA
         for (MesPqcInspectionTaskDO task : tasks) {
             if (task == null || task.getId() == null || task.getRouteProcessId() != null
                     || task.getProcessId() != null || task.getQaProcessId() == null
-                    || trimToNull(task.getQaItemCode()) != null
                     || trimToNull(task.getInspectionRuleKey()) == null) {
-                throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrderId);
+                throw exception(PRO_PQC_QA_SOURCE_SNAPSHOT_INVALID);
             }
-            cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.require(task);
+            var itemPlan = MesPqcInspectionItemPlan.require(task);
+            // 与放行校验一致：按项目生成的任务必须且只能绑定冻结计划中的该项目。
+            if (trimToNull(task.getQaItemCode()) != null && !itemPlan.keySet().equals(Set.of(task.getQaItemCode()))) {
+                throw exception(PRO_PQC_QA_SOURCE_SNAPSHOT_INVALID);
+            }
             MesQaInspectionRegulationProcessDO qaProcess = qaProcessesById.get(task.getQaProcessId());
-            if (qaProcess == null || !Objects.equals(qaProcess.getRegulationVersionId(), task.getRegulationVersionId())) {
-                throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrderId);
+            if (qaProcess == null || !Objects.equals(qaProcess.getRegulationVersionId(), task.getRegulationVersionId())
+                    || qaProcess.getProcessName() == null || qaProcess.getProcessName().isBlank()) {
+                throw exception(PRO_PQC_QA_SOURCE_SNAPSHOT_INVALID);
             }
-            requireText(qaProcess.getProcessName(), activeOrderId);
             List<MesPqcProcessInspectionAggregateDetailDO> taskDetails =
                     detailsByTask.getOrDefault(task.getId(), List.of());
             if (task.getSubmittedEventId() == null) {

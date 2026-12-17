@@ -13,7 +13,8 @@ const template = descriptor.template.content
 assert.deepEqual(compileTemplate({ source: template, filename, id: 'equipment' }).errors, [])
 const column = template.match(/<el-table-column label="检验设备"[^>]*>\s*<template #default="\{ row \}">([\s\S]*?)<\/template>\s*<\/el-table-column>/)[1]
 const ast = ts.createSourceFile('panel.ts', descriptor.scriptSetup.content, ts.ScriptTarget.Latest, true)
-const names = ['hasPqcEquipmentOptions', 'getPqcItemSelectionKey', 'getPqcItemSelection',
+const names = ['FRONTLINE_VISUAL_INSPECTION_LABEL', 'FRONTLINE_VISUAL_INSPECTION_VALUE',
+  'FRONTLINE_OTHER_OPTION_VALUE', 'FRONTLINE_OTHER_OPTION_LABEL', 'getPqcValidationCellKey', 'isPqcValidationCellMissing', 'hasPqcEquipmentOptions', 'getPqcItemSelectionKey', 'getPqcItemSelection',
   'isPqcActiveInspectionRow', 'isPqcEquipmentSelectionReadonly', 'getUniquePqcEquipmentOptions', 'formatPqcEquipmentLabel',
   'getPqcSubmittedEquipmentNumber', 'getPqcSelectedEquipmentOption', 'getPqcRowEquipmentLabel',
   'getPqcCustomEquipmentText', 'isPqcCustomEquipmentSelection', 'getPqcSelectedEquipmentParameters',
@@ -28,7 +29,7 @@ async function renderCell(task, options, selection, active = false) {
   const row = { taskOption: task, item: { key: 'A', equipmentOptions: options } }
   const activePqcTaskOption = ref(active ? task : { pqcTaskId: 1 })
   const selections = { '1:A': { selectedEquipmentNumber: '另一行设备' }, '2:A': selection }
-  const helpers = new Function('activePqcTaskOption', 'pqcItemSelections', code)(activePqcTaskOption, selections)
+  const helpers = new Function('activePqcTaskOption', 'pqcItemSelections', 'pqcMissingInspectionCell', code)(activePqcTaskOption, selections, ref())
   const app = createSSRApp({ template: column, setup: () => ({ ...helpers, row,
     pqcSelectedTaskReadonly: active && ['SUBMITTED', 'CONFIRMED'].includes(task.taskStatus),
     pqcSubmitResultUncertain: false }) })
@@ -43,7 +44,8 @@ test('visual rows show visual inspection and pending task rows offer equipment s
   const html = await renderCell(patrol, [device])
   assert.match(html, /data-pqc-equipment-select/)
   assert.match(html, /撤压机 \/ C01017/)
-  assert.doesNotMatch(html, /另一行设备|目测/)
+  assert.doesNotMatch(html, /另一行设备/)
+  assert.match(html, /<option value="__FRONTLINE_VISUAL_INSPECTION__">目测<\/option>/)
 })
 
 test('equipment choices and manual input remain tied to the patrol row', async () => {
