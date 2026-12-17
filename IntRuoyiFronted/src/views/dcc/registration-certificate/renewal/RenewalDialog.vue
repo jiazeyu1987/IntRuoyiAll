@@ -123,10 +123,12 @@
           </el-form-item>
         </el-col>
         <el-col v-if="isCeRenewal" :span="24" :xs="24">
-          <UploadMaterialSlot v-model="ceProductProofFiles" title="证书附件 · 产品证明信" hint="可选，支持多个文件" />
-          <UploadMaterialSlot v-model="ceDocFiles" title="其他上传文件 · DoC" hint="可选，支持多个文件" />
-          <UploadMaterialSlot v-model="ceIfuFiles" title="其他上传文件 · IFU" hint="可选，支持多个文件" />
-          <UploadMaterialSlot v-model="ceOtherFiles" title="其他上传文件 · 其他文件" hint="可选，支持多个文件" />
+          <UploadMaterialSlot v-model="ceProductProofFiles" prototype title="证书附件-产品证明信" hint="选择文件" />
+          <div class="renewal-upload-category"><div class="renewal-upload-category__heading">其他上传文件</div><div class="renewal-upload-category__rows">
+            <UploadMaterialSlot prototype grouped v-model="ceDocFiles" title="DoC（符合性声明）" hint="选择文件" />
+            <UploadMaterialSlot prototype grouped v-model="ceIfuFiles" title="IFU（使用说明书）" hint="选择文件" />
+            <UploadMaterialSlot prototype grouped v-model="ceOtherFiles" title="其他文件" hint="选择文件" />
+          </div></div>
         </el-col>
         <el-col v-else :span="24" :xs="24">
           <UploadMaterialSlot v-model="attachments" title="延续附件" hint="可选，支持多个文件" />
@@ -463,6 +465,11 @@ const submit = async () => {
 </script>
 
 <style lang="scss">
+.registration-certificate-renewal-dialog {
+  .renewal-upload-category { margin: 12px 0; }
+  .renewal-upload-category__heading { margin: 2px 0 7px; color: var(--el-text-color-primary); font-size: 13px; }
+  .renewal-upload-category__rows { padding: 0 16px; border: 1px dashed #cbd5e1; border-radius: 12px; background: rgb(248 250 252 / 60%); }
+}
 .registration-certificate-renewal-dialog.el-dialog {
   max-width: calc(100vw - 24px);
 }
