@@ -5,6 +5,24 @@ from pathlib import Path
 
 
 class ReleaseSourceRegistrationTest(unittest.TestCase):
+    def test_pqc_summary_refresh_preflights(self):
+        root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
+        for simulated, name in enumerate(('initial', 'simulated_initial')):
+            mid = f'20261217_mes_pqc_{name}_task_summary'
+            with self.subTest(mid=mid):
+                sql = (root / (mid + '.sql')).read_text('utf8')
+                check = (root / 'target-preflight' / (mid + '.preflight.sql')).read_text('utf8')
+                self.assertIn('migrationId=' + mid + ';', check)
+                self.assertEqual(1, check.count('TARGET_PREFLIGHT_PASS:' + mid))
+                self.assertIn('TARGET_PREFLIGHT_BLOCKED:' + mid, check)
+                self.assertIn('mes_pro_active_order_dirty', check)
+                self.assertIn('tenant_id,active_order_id', check)
+                scope = sql[sql.index('FROM mes_pro_process_pool_active_order'):sql.index('ON DUPLICATE')].strip()
+                self.assertIn(f'ao.simulated = {simulated}', scope)
+                self.assertIn(scope, check)
+                self.assertNotIn('INSERT INTO', check)
+
+
     def test_production_order_rename_matches_data_sync_menu_and_preflight(self):
         root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
         mid = '20261214_mes_production_order_display_name'
