@@ -115,37 +115,6 @@ class DccRegistrationCertificateApprovalRuntimeTest {
     }
 
     @Test
-    void engineFailureLogsCauseAndDoesNotSaveApprovalBinding() throws Exception {
-        var failure = new IllegalStateException("engine failure", new IllegalArgumentException("engine cause"));
-        var dto = new cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO();
-        dto.setProcessDefinitionKey("dcc-registration-certificate-access");
-        dto.setBusinessKey("DCC_REG_CERT_ACCESS:1001");
-        when(bpmProcessInstanceApi.createProcessInstance(ACTOR_ID, dto)).thenThrow(failure);
-        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(
-                DccRegistrationCertificateApprovalService.class);
-        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
-        appender.start();
-        logger.addAppender(appender);
-        try {
-            var error = assertThrows(ServiceException.class, () ->
-                    org.springframework.test.util.ReflectionTestUtils.invokeMethod(
-                            service, "createNativeProcessInstance", ACTOR_ID, dto));
-            assertEquals(REGISTRATION_CERTIFICATE_ACCESS_BPM_BINDING_CONFLICT.getCode(), error.getCode());
-            org.junit.jupiter.api.Assertions.assertSame(failure, error.getCause());
-            assertEquals(1, appender.list.size());
-            var event = appender.list.get(0);
-            assertEquals(ch.qos.logback.classic.Level.ERROR, event.getLevel());
-            org.junit.jupiter.api.Assertions.assertTrue(event.getFormattedMessage().contains(dto.getBusinessKey()));
-            assertEquals(IllegalStateException.class.getName(), event.getThrowableProxy().getClassName());
-            assertEquals(IllegalArgumentException.class.getName(), event.getThrowableProxy().getCause().getClassName());
-            verify(bindingMapper, never()).insert(any(DccRegistrationCertificateBpmBindingDO.class));
-        } finally {
-            logger.detachAppender(appender);
-            appender.stop();
-        }
-    }
-
-    @Test
     void approvalDetailRequiresExactBindingAndTenantEvenForRequester() {
         var request = request("BPM_BOUND");
         request.setBpmProcessInstanceId("proc-1");
@@ -161,7 +130,7 @@ class DccRegistrationCertificateApprovalRuntimeTest {
     }
 
     @Test
-    void approvalDetailRequiresFrozenCandidateAndCurrentUploadRolePermission() {
+    void approvalDetailRequiresFrozenCandidateAndRegistrationManagerRole() {
         var request = request("BPM_BOUND");
         request.setRequestType(REQUEST_TYPE_UPLOAD_CERTIFICATE);
         request.setBpmProcessInstanceId("proc-1");
@@ -173,8 +142,6 @@ class DccRegistrationCertificateApprovalRuntimeTest {
         role.setId(8L); role.setCode(APPROVER_ROLE_CODE); role.setStatus(CommonStatusEnum.ENABLE.getStatus());
         when(roleApi.getRoleByCode(APPROVER_ROLE_CODE)).thenReturn(role);
         when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L))).thenReturn(java.util.Set.of(200L, 201L));
-        when(permissionApi.hasAnyPermissionsInRoles(List.of(8L),
-                cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.UPLOAD_APPROVAL_PERMISSION)).thenReturn(true);
         assertEquals(request, service.requireApprovalDetailRequest(TENANT_ID, 200L, 1001L, "proc-1"));
         assertThrows(ServiceException.class,
                 () -> service.requireApprovalDetailRequest(TENANT_ID, 201L, 1001L, "proc-1"));
@@ -200,21 +167,20 @@ class DccRegistrationCertificateApprovalRuntimeTest {
         role.setCode(APPROVER_ROLE_CODE);
         role.setStatus(CommonStatusEnum.ENABLE.getStatus());
         when(roleApi.getRoleByCode(APPROVER_ROLE_CODE)).thenReturn(role);
-        when(permissionApi.hasAnyPermissionsInRoles(List.of(8L),
-                cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalContract.UPLOAD_APPROVAL_PERMISSION)).thenReturn(true);
         when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L))).thenReturn(java.util.Set.of(200L));
-        when(bpmProcessInstanceApi.createProcessInstance(eq(ACTOR_ID), any())).thenReturn("proc-regulatory");
         when(bindingMapper.insert(any(DccRegistrationCertificateBpmBindingDO.class))).thenReturn(1);
         cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.setTenantId(TENANT_ID);
         try {
             var result = service.startNativeApproval(TENANT_ID, ACTOR_ID,
                     new cn.iocoder.yudao.module.dcc.registrationcertificate.service.approval.DccRegistrationCertificateApprovalStartCommand(request.getId()));
             assertEquals("BPM_BOUND", result.status());
-            var captured = org.mockito.ArgumentCaptor.forClass(cn.iocoder.yudao.module.bpm.api.task.dto.BpmProcessInstanceCreateReqDTO.class);
-            verify(bpmProcessInstanceApi).createProcessInstance(eq(ACTOR_ID), captured.capture());
-            assertEquals("注册证上传审批", captured.getValue().getName());
-            org.junit.jupiter.api.Assertions.assertFalse(captured.getValue().getVariables().containsKey("certificateNo"));
-            assertEquals("审批产品", captured.getValue().getVariables().get("productName"));
+            assertEquals("DCC-LOCAL:1001", result.processInstanceId());
+            verify(bpmProcessInstanceApi, never()).createProcessInstance(any(), any());
+            var savedBinding = org.mockito.ArgumentCaptor.forClass(DccRegistrationCertificateBpmBindingDO.class);
+            verify(bindingMapper).insert(savedBinding.capture());
+            assertEquals("DCC-LOCAL:1001", savedBinding.getValue().getBpmProcessInstanceId());
+            org.junit.jupiter.api.Assertions.assertTrue(savedBinding.getValue().getDetailJson().contains("\"approvalMode\":\"LOCAL\""));
+            assertEquals("DCC-LOCAL:1001", request.getBpmProcessInstanceId());
             assertEquals("{\"certificateType\":\"" + certificateType + "\"}",
                     cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(request.getDetailJson(), java.util.Map.class).get("factsJson"));
         } finally {
@@ -369,7 +335,6 @@ class DccRegistrationCertificateApprovalRuntimeTest {
         role.setCode(APPROVER_ROLE_CODE);
         role.setStatus(CommonStatusEnum.ENABLE.getStatus());
         when(roleApi.getRoleByCode(APPROVER_ROLE_CODE)).thenReturn(role);
-        when(permissionApi.hasAnyPermissionsInRoles(List.of(8L), APPROVAL_PERMISSION)).thenReturn(true);
         when(permissionApi.getUserRoleIdListByRoleIds(List.of(8L))).thenReturn(java.util.Set.of(200L));
         service.revokeGrant(TENANT_ID, 200L, 7001L, "范围失效");
         assertEquals("REVOKED", grant.getStatus());

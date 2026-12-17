@@ -9,6 +9,7 @@ import cn.iocoder.yudao.module.bpm.service.task.BpmTaskService;
 import cn.iocoder.yudao.module.dcc.approval.DccApprovalTaskAdapter;
 import cn.iocoder.yudao.module.dcc.approval.DccProjectProductTaskDelegate;
 import cn.iocoder.yudao.module.dcc.approval.DccOfflineTrainingTaskDelegate;
+import cn.iocoder.yudao.module.dcc.approval.DccRegistrationCertificateTaskDelegate;
 import cn.iocoder.yudao.module.dcc.dal.mysql.category.DccFileCategoryMapper;
 import cn.iocoder.yudao.module.dcc.dal.mysql.file.DccControlledFileRouteSnapshotMapper;
 import org.flowable.engine.ProcessEngine;
@@ -168,9 +169,12 @@ class DccOfflineTrainingEntryDatabaseTest extends DccWorkflowAttributesIntegrati
         var projectTasks=mock(DccProjectProductTaskDelegate.class);
         // This fixture contains a file training wait, not a project/product creation application.
         when(projectTasks.page(any())).thenReturn(new PageResult<>(List.of(),0L));
+        var registrationTasks=mock(DccRegistrationCertificateTaskDelegate.class);
+        when(registrationTasks.page(any())).thenReturn(new PageResult<>(List.of(),0L));
         var adapter = new DccApprovalTaskAdapter(tasks, processes, workflow, files,
                 mock(DccFileCategoryMapper.class), mock(DccControlledFileRouteSnapshotMapper.class),
                 projectTasks, new DccOfflineTrainingTaskDelegate(training));
+        ReflectionTestUtils.setField(adapter,"registrationCertificates",registrationTasks);
         var centerQuery=mock(cn.iocoder.yudao.module.bpm.approval.service.ApprovalFlowableTaskQueryService.class);
         when(centerQuery.todo(any(),eq("DCC_TASK"),anyMap())).thenAnswer(call -> {
             ApprovalTaskQueryContext context=call.getArgument(0);

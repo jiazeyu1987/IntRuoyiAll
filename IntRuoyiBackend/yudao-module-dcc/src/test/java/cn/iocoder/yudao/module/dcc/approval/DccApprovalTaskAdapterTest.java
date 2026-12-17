@@ -82,14 +82,18 @@ class DccApprovalTaskAdapterTest {
     private DccProjectProductTaskDelegate projectApplications;
     @Mock
     private DccOfflineTrainingTaskDelegate offlineTraining;
+    @Mock
+    private DccRegistrationCertificateTaskDelegate registrationCertificates;
     @InjectMocks
     private DccApprovalTaskAdapter adapter;
 
     @BeforeEach
     void injectCenterQuery() {
         org.springframework.test.util.ReflectionTestUtils.setField(adapter, "centerQuery", centerQuery);
+        org.springframework.test.util.ReflectionTestUtils.setField(adapter, "registrationCertificates", registrationCertificates);
         org.mockito.Mockito.lenient().when(projectApplications.page(any())).thenReturn(new PageResult<>(List.of(),0L));
         org.mockito.Mockito.lenient().when(offlineTraining.page(any())).thenReturn(new PageResult<>(List.of(),0L));
+        org.mockito.Mockito.lenient().when(registrationCertificates.page(any())).thenReturn(new PageResult<>(List.of(),0L));
     }
 
     @Test

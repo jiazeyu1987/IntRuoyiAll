@@ -552,6 +552,11 @@
         </template>
         <el-button :disabled="reviewSubmitting" @click="loadReviewPreview">重新预览</el-button>
       </section>
+      <RequestDetailPanel
+        v-if="reviewTask?.sourceTaskType === 'DCC_REGISTRATION_CERTIFICATE_REQUEST'"
+        :request-id="Number(reviewTask.businessKey)"
+        :process-instance-id="reviewTask.processInstanceId || ''"
+      />
       <el-form label-width="96px" class="approval-center__review-form">
         <el-form-item label="审核结果" required>
           <el-radio-group v-model="reviewForm.result">
@@ -607,6 +612,7 @@ import { toChineseErrorMessage } from '@/utils/errorMessage'
 
 import { createSecureUuid } from '@/utils/uuid'
 import SignatureCredentialInput from '@/components/SignatureCredentialInput/SignatureCredentialInput.vue'
+import RequestDetailPanel from '@/views/dcc/registration-certificate/approval/RequestDetailPanel.vue'
 import ReadableData from '@/components/BusinessData/ReadableData.vue'
 import { readBusinessEvidence } from '@/views/mes/pro/processpool/components/businessEvidenceDisplay'
 import { type ListColumnFilterDefinition } from '@/hooks/web/useListColumnFilter'
@@ -743,6 +749,7 @@ const APPROVAL_SOURCE_TASK_TYPE_LABELS: Record<string, string> = {
   DCC_PROJECT_PRODUCT_REQUEST: '项目产品新建',
   DCC_PROJECT_PRODUCT_REVIEW: '项目产品审核',
   DCC_PROJECT_PRODUCT_APPROVAL: '项目产品批准',
+  DCC_REGISTRATION_CERTIFICATE_REQUEST: '注册证申请',
   DCC_OFFLINE_TRAINING_RECORD: '文控上传线下培训记录'
 }
 
