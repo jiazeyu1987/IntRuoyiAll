@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureCommand;
 import cn.iocoder.yudao.module.signature.api.dto.ElectronicSignatureResult;
 import cn.iocoder.yudao.module.signature.api.dto.SignatureSubjectCommand;
 import cn.iocoder.yudao.module.signature.api.dto.SignatureSubjectSnapshot;
+import cn.iocoder.yudao.module.system.api.signature.SignatureAuthenticationApi;
+import cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditCommand;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -40,10 +42,15 @@ class ApprovalSignatureRecordServiceImplTest {
         var rows = org.mockito.Mockito.mock(cn.iocoder.yudao.module.signature.dal.mysql.ElectronicSignatureRecordMapper.class);
         var kernel = new cn.iocoder.yudao.module.signature.service.ElectronicSignatureServiceImpl();
         var auth = org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.api.user.AdminUserApi.class);
+        var systemIdentity = org.mockito.Mockito.mock(SignatureAuthenticationApi.class);
+        when(systemIdentity.identityDomain()).thenReturn("SYSTEM_USER");
+        when(systemIdentity.credentialType(100L)).thenReturn("PASSWORD");
+        when(systemIdentity.credentialType(101L)).thenReturn("PASSWORD");
         var audit = org.mockito.Mockito.mock(cn.iocoder.yudao.module.system.service.gxpaudit.GxpAuditService.class);
         var images = org.mockito.Mockito.mock(ApprovalSignatureImageSnapshotProvider.class);
         org.springframework.test.util.ReflectionTestUtils.setField(kernel, "signatureRecordMapper", rows);
         org.springframework.test.util.ReflectionTestUtils.setField(kernel, "adminUserApi", auth);
+        org.springframework.test.util.ReflectionTestUtils.setField(kernel, "authenticationProviders", java.util.List.of(systemIdentity));
         org.springframework.test.util.ReflectionTestUtils.setField(kernel, "gxpAuditService", audit);
         org.springframework.test.util.ReflectionTestUtils.setField(kernel, "subjectAdapters", java.util.List.of(new BpmApprovalSignatureSubjectAdapter()));
         com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
@@ -105,6 +112,25 @@ class ApprovalSignatureRecordServiceImplTest {
             var blankRow = persisted.values().stream().filter(row -> row.getId().equals(expectedBlankSignatureId)).findFirst().orElseThrow();
             assertEquals("", blankRow.getReason());
             assertEquals("", JsonUtils.parseTree(blankRow.getCanonicalContentJson()).path("reason").asText());
+
+            // All nine requests lock the ledger; only the six new signatures reauthenticate and append audit events.
+            verify(audit, org.mockito.Mockito.times(9)).acquireLedgerLock();
+            verify(auth, org.mockito.Mockito.times(5)).reauthenticateForSignature(100L, "test-credential");
+            verify(auth).reauthenticateForSignature(101L, "test-credential");
+            var audits = ArgumentCaptor.forClass(GxpAuditCommand.class);
+            verify(audit, org.mockito.Mockito.times(persisted.size())).append(audits.capture());
+            var commands = audits.getAllValues().iterator();
+            for (var row : persisted.values()) {
+                var command = commands.next();
+                assertEquals("SESSION_PLUS_PASSWORD", row.getAuthenticationMethod());
+                assertEquals("signature.record.create", command.getOperationId());
+                assertEquals(String.valueOf(row.getId()), command.getSignatureRecordId());
+                assertEquals(row.getContentHash(), command.getSignatureContentHash());
+                assertEquals(row.getReason(), command.getReason());
+                assertEquals("SIGNATURE:" + cn.hutool.crypto.digest.DigestUtil.sha256Hex(row.getIdempotencyKey()),
+                        command.getIdempotencyKey());
+                assertTrue(command.getIdempotencyKey().length() <= 96);
+            }
         } finally {
             cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder.clear();
         }

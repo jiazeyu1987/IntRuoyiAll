@@ -14,6 +14,7 @@ import javax.sql.DataSource;
 
 import static cn.iocoder.yudao.framework.test.core.util.AssertUtils.assertPojoEquals;
 import static cn.iocoder.yudao.framework.test.core.util.RandomUtils.randomLongId;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -31,6 +32,8 @@ class DccFileCategoryMapperTest extends BaseDbUnitTest {
         category.setId(randomLongId());
         category.setCode("SOP");
         category.setName("Work Instruction");
+        category.setApprovalSourceMode("PUBLIC_MATRIX");
+        category.setFileTypeTaxonomyId(8801L);
         category.setParentId(null);
         category.setActive(Boolean.TRUE);
         category.setSort(1);
@@ -45,6 +48,8 @@ class DccFileCategoryMapperTest extends BaseDbUnitTest {
 
         DccFileCategoryDO dbCategory = categoryMapper.selectById(category.getId());
         assertNotNull(dbCategory);
+        assertEquals("PUBLIC_MATRIX", dbCategory.getApprovalSourceMode());
+        assertEquals(8801L, dbCategory.getFileTypeTaxonomyId());
         assertPojoEquals(category, dbCategory, "createTime", "updateTime", "creator", "updater", "deleted");
         assertTrue("PLAN".equals(readField(dbCategory, "lifecycleStage")));
         assertTrue(Boolean.TRUE.equals(readField(dbCategory, "distributionRequired")));
@@ -62,6 +67,8 @@ class DccFileCategoryMapperTest extends BaseDbUnitTest {
         category.setId(randomLongId());
         category.setCode("FORM");
         category.setName("Form");
+        category.setApprovalSourceMode("PUBLIC_MATRIX");
+        category.setFileTypeTaxonomyId(8803L);
         category.setParentId(null);
         category.setActive(Boolean.TRUE);
         category.setSort(2);
@@ -72,6 +79,11 @@ class DccFileCategoryMapperTest extends BaseDbUnitTest {
         setField(category, "distributionRequired", Boolean.TRUE);
         setField(category, "trainingRequired", Boolean.TRUE);
         categoryMapper.insert(category);
+
+        DccFileCategoryDO dbCategory = categoryMapper.selectById(category.getId());
+        assertNotNull(dbCategory);
+        assertEquals("PUBLIC_MATRIX", dbCategory.getApprovalSourceMode());
+        assertEquals(8803L, dbCategory.getFileTypeTaxonomyId());
 
         executeUpdate("""
                 INSERT INTO dcc_file_category_permission_rule
