@@ -59,7 +59,10 @@
                 <UploadMaterialSlot v-model="ceOtherFiles" prototype grouped title="其他文件" hint="选择文件"/>
               </div></div>
             </template>
-            <UploadMaterialSlot v-else v-model="files" prototype @update:model-value="error=''" title="注册证" required hint="选择文件" :error-message="primaryMaterialError"/>
+            <template v-else>
+              <UploadMaterialSlot v-model="files" prototype @update:model-value="error=''" title="注册证" required hint="选择文件" :error-message="primaryMaterialError"/>
+              <UploadMaterialSlot v-if="facts.certificateType === 'DOMESTIC'" v-model="attachments" prototype title="证件附件" hint="选择文件"/>
+            </template>
           </div>
           <div v-if="retainedFiles.length" class="field-wrap certificate-retained-files"><label>原申请文件</label><div v-for="file in retainedFiles" :key="file.id"><el-checkbox v-model="file.retained">{{file.originalName}}（{{file.fileKind}}）</el-checkbox></div><small>勾选保留原文件；替换注册证时上传新文件即可。</small></div>
         </section>
