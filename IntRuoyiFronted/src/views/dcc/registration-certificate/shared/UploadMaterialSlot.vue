@@ -350,15 +350,14 @@ const formatSize = (size?: number) => {
 .is-prototype.is-stacked + .is-prototype.is-stacked { border-top: 0; }
 .is-prototype.is-stacked .upload-material-slot__header { flex: 0 0 auto; justify-content: center; min-height: 20px; margin: 0; text-align: center; }
 .is-prototype.is-stacked .upload-material-slot__title { text-align: center; }
-.is-prototype.is-stacked .upload-material-slot__body { display: flex; flex: 0 0 auto; align-items: center; flex-direction: column; gap: 8px; padding: 0; border: 0; background: transparent; }
+.is-prototype.is-stacked .upload-material-slot__body { display: flex; flex: 0 0 auto; align-items: center; flex-direction: column; gap: 8px; padding: 12px; border: 1px dashed #cbd5e1; border-radius: 10px; background: rgb(248 250 252 / 60%); transition: border-color .2s, background-color .2s; }
+.is-prototype.is-stacked .upload-material-slot__body:hover { border-color: #22b3a2; background: rgb(235 249 247 / 25%); }
 .is-prototype.is-stacked .upload-material-slot__meta { display: none; }
 .is-prototype.is-stacked .upload-material-slot__picker,
 .is-prototype.is-stacked .upload-material-slot__picker :deep(.el-upload),
-.is-prototype.is-stacked .upload-material-slot__picker :deep(.el-upload-dragger) { width: auto; }
+.is-prototype.is-stacked .upload-material-slot__picker :deep(.el-upload-dragger) { width: 100%; }
 .is-prototype.is-stacked .upload-material-slot__picker :deep(.el-upload-dragger) { min-height: 34px; padding: 0; border: 0; background: transparent; }
-.is-prototype.is-stacked .upload-material-slot__prototype-picker { flex-direction: row; gap: 0; }
-.is-prototype.is-stacked .upload-material-slot__cloud,
-.is-prototype.is-stacked .upload-material-slot__prototype-hint { display: none; }
+.is-prototype.is-stacked .upload-material-slot__prototype-picker { flex-direction: column; gap: 8px; }
 .is-prototype.is-stacked .upload-material-slot__list { width: 100%; padding-top: 8px; margin: 0; border-top: 1px solid #e2e8f0; }
 .is-prototype.is-stacked .upload-material-slot__row { justify-content: center; width: 100%; }
 .is-prototype.is-stacked .upload-material-slot__file-name { flex: 0 1 auto; text-align: center; }
