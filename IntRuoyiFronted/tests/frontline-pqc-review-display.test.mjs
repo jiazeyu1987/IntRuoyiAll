@@ -126,6 +126,9 @@ function cachedPage() {
   const deps = {
     hasPqcTaskOptionSnapshot: task => task.taskStatus === 'PENDING', hydrateReturnedPqcTask: task => hydrated.push(task.pqcTaskId),
     route, frontlinePagePath: route.path, initialHandoffPageMounted: true, deactivatedPqcRouteFullPath: route.fullPath,
+    hasInitialHandoffQuery: { value: false }, productionReads: [],
+    refreshOwnProductionReturns: () => deps.productionReads.push('own'),
+    loadLeaderReturns: reason => deps.productionReads.push(reason),
     watch: (_, callback) => { enter = callback }, deviceState: state, allSwitchablePqcProcessOptions: { value: state.processOptions },
     isFrontlinePqcProcess: p => !!p?.pqcTaskOptions, isPqcMode: { value: true }, hasReturnNotification: { value: false },
     pqcActionInProgress: { value: false }, payloadLoading: { value: false }, pqcPostSubmitSyncError: { value: '' },
@@ -177,6 +180,7 @@ test('a production tab does not query inspection reviews; a PQC read failure is 
   production.deps.isPqcMode.value = false
   await production.enter()
   assert.deepEqual(production.reads, [])
+  assert.deepEqual(production.deps.productionReads, ['own', 'refresh'])
   const h = cachedPage()
   h.deps.ProFeedbackApi.getPqcProcesses = async () => { throw new Error('复核记录读取失败') }
   await h.enter()

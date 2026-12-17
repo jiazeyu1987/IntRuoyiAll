@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.erp.service.tenantcopy;
 
+import cn.iocoder.yudao.module.erp.service.ErpOperationRejectedException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.ConnectionCallback;
@@ -24,6 +25,32 @@ public class ErpTenantCopyEngine {
         for (var table : tables) result.put(table.table(), jdbc.queryForObject(
             "SELECT COUNT(*) FROM " + table.table() + " s WHERE s.tenant_id=? AND s.deleted=0 AND " + table.predicate(), Long.class, source));
         return result;
+    }
+
+    /** Inspect empty tables too; do not wait for the first non-empty page to discover schema drift. */
+    public void validateSchema() {
+        for (var table : tables) {
+            Set<String> columns = jdbc.query("SELECT * FROM " + table.table() + " WHERE 1=0", result -> {
+                Set<String> names = new HashSet<>();
+                var metadata = result.getMetaData();
+                for (int i = 1; i <= metadata.getColumnCount(); i++)
+                    names.add(metadata.getColumnName(i).toLowerCase(Locale.ROOT));
+                return names;
+            });
+            columns.removeAll(generatedColumns(table.table()));
+            if (!columns.containsAll(Set.of("id", "tenant_id", "deleted")) || !columns.containsAll(table.references().keySet()))
+                throw new ErpOperationRejectedException("克隆表缺少主键、租户字段或关联字段：" + table.table());
+            validateReferences(table, columns);
+        }
+    }
+
+    private static void validateReferences(ErpTenantCopyTable table, Set<String> columns) {
+        for (String column : columns) {
+            if ((column.endsWith("_id") || column.endsWith("_ids"))
+                    && !Set.of("tenant_id", "source_form_id", "source_entry_id").contains(column)
+                    && !table.references().containsKey(column) && !table.resets().containsKey(column))
+                throw new ErpOperationRejectedException("存在未定义复制规则的关联字段: " + table.table() + "." + column);
+        }
     }
 
     public Map<String, Long> copy(long source, long target, String operator) {
@@ -70,11 +97,7 @@ public class ErpTenantCopyEngine {
                     long oldId = ((Number) row.remove("id")).longValue();
                     // Recompute derived values in the target, after identities and reset fields change.
                     row.keySet().removeAll(generatedColumns);
-                    for (String column : row.keySet()) {
-                        if (column.endsWith("_id") && !Set.of("tenant_id", "source_form_id", "source_entry_id").contains(column)
-                            && !table.references().containsKey(column) && !table.resets().containsKey(column))
-                            throw new IllegalStateException("存在未定义复制规则的关联字段: " + table.table() + "." + column);
-                    }
+                    validateReferences(table, row.keySet());
                     cursor = oldId;
                     row.put("tenant_id", target);
                     for (String audit : List.of("creator", "updater")) if (row.containsKey(audit)) row.put(audit, operator);
@@ -158,7 +181,7 @@ public class ErpTenantCopyEngine {
 
     private static long requireIdentity(Map<String, Map<Long, Long>> identities, String table, long id, String context) {
         Long mapped = identities.getOrDefault(table, Map.of()).get(id);
-        if (mapped == null) throw new IllegalStateException("来源数据关联不完整，已取消复制: " + context + " -> " + table + "#" + id);
+        if (mapped == null) throw new ErpOperationRejectedException("来源数据关联不完整，已取消复制: " + context + " -> " + table + "#" + id);
         return mapped;
     }
 

@@ -70,6 +70,31 @@ class TenantAdministrationGxpFlowTest extends PermissionReceiptPersistenceTest {
                 .setPackageId(packageId).setExpireTime(LocalDateTime.now().plusYears(1)).setAccountCount(10)
                 .setUsername("newadmin").setPassword("Test-only-123!");
     }
+    @Test void cloneGrantsOnlyDisabledUnassignedUsersAndWritesPlatformEvidence() {
+        sql.update("INSERT INTO system_users(id,username,canonical_username,nickname,status,password_credential_status,tenant_id) "
+                + "VALUES (71,'clone','clone','clone',1,'RESET_REQUIRED',20),(72,'active','active','active',0,'ACTIVE',20)");
+        sql.update("INSERT INTO system_role(id,name,code,sort,status,type,tenant_id) VALUES(210,'operator','operator',1,0,2,20)");
+        sql.update("UPDATE system_role SET code='super_admin' WHERE id=12 AND tenant_id=1");
+        when(temporaryRoles.getActiveRoleIdsByUserId(eq(1001L), any())).thenReturn(Set.of(12L));
+        assertThrows(org.springframework.security.access.AccessDeniedException.class, () -> TenantUtils.execute(20L, () -> {
+            permissionService.initializeClonedUserRoles(20L,71L,Set.of(210L),"clone","temporary-only");
+        }));
+        assertEquals(0,sql.queryForObject("SELECT COUNT(*) FROM system_user_role WHERE tenant_id=20",Integer.class));
+        sql.update("INSERT INTO system_user_role(user_id,role_id,tenant_id) VALUES(1001,12,1)");
+        TenantUtils.execute(20L, () -> {
+            permissionService.initializeClonedUserRoles(20L,71L,Set.of(210L),"clone","clone-user-71");
+        });
+        assertEquals(1,sql.queryForObject("SELECT COUNT(*) FROM system_user_role WHERE user_id=71 AND role_id=210 AND tenant_id=20",Integer.class));
+        assertEquals(1,sql.queryForObject("SELECT COUNT(*) FROM system_operate_log WHERE tenant_id=1 AND user_id=1001",Integer.class));
+        assertThrows(RuntimeException.class, () -> TenantUtils.execute(20L, () -> {
+            permissionService.initializeClonedUserRoles(20L,72L,Set.of(210L),"clone","active");
+        }));
+        assertThrows(RuntimeException.class, () -> TenantUtils.execute(20L, () -> {
+            permissionService.initializeClonedUserRoles(20L,71L,Set.of(200L),"clone","overwrite");
+        }));
+        assertEquals(1,sql.queryForObject("SELECT COUNT(*) FROM system_user_role WHERE tenant_id=20",Integer.class));
+    }
+
     @Test void createsTenantWithoutTargetAuditInitialization() {
         Long id = tenantService.createTenant(request(null,10L,"created"));
         assertEquals(901L, tenants.selectById(id).getContactUserId());

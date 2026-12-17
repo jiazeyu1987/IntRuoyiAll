@@ -1,7 +1,7 @@
 schemaVersion: gxp-audit-policy.v2
-policyVersion: 20261027-approval-opinion-optional
+policyVersion: 20261217-mes-output-rules
 status: DRAFT
-approvalReference: PENDING-REVIEW-20261027-APPROVAL-OPINION
+approvalReference: PENDING-REVIEW-20261217-MES-OUTPUT-RULES
 operations:
 - operationId: APPROVAL_CENTER_REVIEW_COMMIT
   sourceType: SERVICE_METHOD
@@ -731,6 +731,23 @@ operations:
   testIds:
   - MesProEdhrReleaseServiceImplTest#terminalAuditUsesIndependentOperationAndReplayDoesNotAppend
   - MesProEdhrReleaseServiceImplTest#terminalUnifiedFailureRollsBackActualSpecializedAndBusinessWrites
+  ownerRole: mes-owner
+  applicability: GXP
+- operationId: mes.active-order.output-rules
+  sourceType: SERVICE_METHOD
+  sourceLocators:
+  - cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderServiceImpl#recalculateOutputRules
+  domain: MES
+  subjectType: MES_ACTIVE_ORDER
+  actionType: UPDATE
+  reasonPolicy: SYSTEM_WITH_OPTIONAL_TEXT
+  signaturePolicy: NONE
+  statePolicy: PRESENT_TO_PRESENT
+  snapshotProfile: ORDER
+  retentionClass: GXP_MES_PRODUCTION
+  testIds:
+  - MesTeamLeaderActiveOrderServiceTest#recalculateOutputRulesAppliesPublishedSelectionWithoutDeletingReportsOrChangingRoute
+  - MesTeamLeaderActiveOrderServiceTest#recalculateOutputRulesRejectsWrongSpecificationBeforeWriting
   ownerRole: mes-owner
   applicability: GXP
 - operationId: mes.active-order.rebuild
@@ -1976,6 +1993,7 @@ coverageScope:
   - mes.market-release.submit
   - mes.market-release.reject
   - mes.market-release.withdraw
+  - mes.active-order.output-rules
   - mes.active-order.rebuild
   - mes.active-order.remove
   - mes.pqc-release.bind-batch

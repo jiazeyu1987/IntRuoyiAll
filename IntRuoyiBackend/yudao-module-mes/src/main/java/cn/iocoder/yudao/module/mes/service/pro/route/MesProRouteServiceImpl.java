@@ -1211,6 +1211,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             if (materialSnapshot != null) {
                 config.put("inputMaterialIds", materialSnapshot.inputMaterialIds());
                 config.put("outputMaterialIds", materialSnapshot.outputMaterialIds());
+                config.put(MesOutputCompletionRule.MODE, materialSnapshot.outputCompletionMode());
                 config.put("outputMaterialQuantityFactors", materialSnapshot.outputMaterialQuantityFactors());
             }
             result.add(config);
@@ -1246,6 +1247,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             if ((config.containsKey("inputMaterialIds") || config.containsKey("outputMaterialIds"))
                     && result.put(routeProcessId, new RouteProcessMaterialSnapshot(
                     config.get("inputMaterialIds"), config.get("outputMaterialIds"),
+                    MesOutputCompletionRule.mode(config),
                     resolveOutputMaterialQuantityFactors(config, routeVersionId,
                             batchOutputMaterialQuantityFactor))) != null) {
                 throw exception(PRO_ROUTE_VERSION_SNAPSHOT_INCOMPLETE, routeVersionId);
@@ -1255,6 +1257,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
     }
 
     private record RouteProcessMaterialSnapshot(Object inputMaterialIds, Object outputMaterialIds,
+                                                String outputCompletionMode,
                                                 JSONObject outputMaterialQuantityFactors) {
     }
 
@@ -1565,6 +1568,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             materials.put("routeProcessId", targetProcessId);
             materials.put("inputMaterialIds", JSON.parseArray(inputs.toJSONString()));
             materials.put("outputMaterialIds", JSON.parseArray(outputs.toJSONString()));
+            materials.put(MesOutputCompletionRule.MODE, MesOutputCompletionRule.mode(sourceConfig));
             materials.put("outputMaterialQuantityFactors", validateOutputMaterialQuantityFactors(sourceConfig,
                     sourceVersion.getId()));
             copiedMaterials.add(materials);
@@ -1609,6 +1613,7 @@ public class MesProRouteServiceImpl implements MesProRouteService {
             }
             target.put("inputMaterialIds", material.inputMaterialIds());
             target.put("outputMaterialIds", material.outputMaterialIds());
+            target.put(MesOutputCompletionRule.MODE, material.outputCompletionMode());
             target.put("outputMaterialQuantityFactors", material.outputMaterialQuantityFactors());
         }
         if (!materials.isEmpty()) {

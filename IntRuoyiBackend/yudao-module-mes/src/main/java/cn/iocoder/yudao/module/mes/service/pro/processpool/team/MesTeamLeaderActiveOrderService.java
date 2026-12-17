@@ -23,6 +23,8 @@ public interface MesTeamLeaderActiveOrderService {
 
     MesTeamLeaderActiveOrderRebuildPreview previewRebuildActiveOrder(Long leaderUserId, Long activeOrderId);
 
+    int recalculateOutputRules(Long leaderUserId, Long activeOrderId, Integer expectedVersion);
+
     MesTeamLeaderActiveOrderRebuildResult rebuildActiveOrder(MesTeamLeaderActiveOrderRebuildReqBO reqBO);
 
     void removeActiveOrder(MesTeamLeaderActiveOrderRemoveReqBO reqBO);

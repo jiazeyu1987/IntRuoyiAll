@@ -68,6 +68,9 @@ public interface PermissionService {
     void assignTenantRoleMenu(Long tenantId, Long roleId, Set<Long> menuIds, String managementPermission,
                               String reason, String idempotencyKey);
 
+    /** Only new, disabled accounts in a platform-supervised clone. Normal grant restrictions still apply. */
+    void initializeClonedUserRoles(Long tenantId, Long userId, Set<Long> roleIds, String reason, String idempotencyKey);
+
     /** Initialize only the declared contact user of the newly created tenant. */
     void initializeTenantAdministrator(Long tenantId, Long userId, Long roleId, String reason, String idempotencyKey);
 

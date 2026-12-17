@@ -855,7 +855,7 @@ class MesProRouteServiceImplTest {
                 .active(Boolean.TRUE)
                 .lifecycleStatus("ACTIVE")
                 .routeSnapshotJson("""
-                        {"routeId":9006,"configSnapshots":{"flowGraph":{"nodes":[{"routeProcessId":999306,"processId":9406,"sort":1,"sopFileUrl":%s}]},"batchUseConfigs":[{"routeProcessId":9306,"inputMaterialIds":[7701],"outputMaterialIds":[8801]}],"productionProcessConfigSchemaVersion":1,"productionProcessConfigs":[{"routeProcessId":9306,"processId":9406,"overagePercent":0,"lossReasons":[],"deviceSelectionGroups":[],"parameterRules":[]}],"batchRecordAttachmentOwners":[{"attachmentCode":"INCOMING_INSPECTION_REPORT","candidateSourceType":"USERS","candidateSourceIds":[912398],"candidateSourceNames":["张三"]},{"attachmentCode":"STERILIZATION_REPORT","candidateSourceType":"USERS","candidateSourceIds":[912398],"candidateSourceNames":["张三"]},{"attachmentCode":"FINISHED_PRODUCT_INSPECTION_REPORT","candidateSourceType":"USERS","candidateSourceIds":[912399],"candidateSourceNames":["李四"]},{"attachmentCode":"FINISHED_PRODUCT_INSPECTION_RECORD","candidateSourceType":"USERS","candidateSourceIds":[912399],"candidateSourceNames":["李四"]}]}}
+                        {"routeId":9006,"configSnapshots":{"flowGraph":{"nodes":[{"routeProcessId":999306,"processId":9406,"sort":1,"sopFileUrl":%s}]},"batchUseConfigs":[{"routeProcessId":9306,"inputMaterialIds":[7701],"outputMaterialIds":[8801],"outputMaterialQuantityFactors":{"8801":1}}],"productionProcessConfigSchemaVersion":1,"productionProcessConfigs":[{"routeProcessId":9306,"processId":9406,"overagePercent":0,"lossReasons":[],"deviceSelectionGroups":[],"parameterRules":[]}],"batchRecordAttachmentOwners":[{"attachmentCode":"INCOMING_INSPECTION_REPORT","candidateSourceType":"USERS","candidateSourceIds":[912398],"candidateSourceNames":["张三"]},{"attachmentCode":"STERILIZATION_REPORT","candidateSourceType":"USERS","candidateSourceIds":[912398],"candidateSourceNames":["张三"]},{"attachmentCode":"FINISHED_PRODUCT_INSPECTION_REPORT","candidateSourceType":"USERS","candidateSourceIds":[912399],"candidateSourceNames":["李四"]},{"attachmentCode":"FINISHED_PRODUCT_INSPECTION_RECORD","candidateSourceType":"USERS","candidateSourceIds":[912399],"candidateSourceNames":["李四"]}]}}
                         """.formatted(JSON.toJSONString(sopFileUrl)))
                 .build());
         MesProRouteVersionDO[] storedTargetVersion = new MesProRouteVersionDO[1];
@@ -972,10 +972,11 @@ class MesProRouteServiceImplTest {
     @Test
     void copyRoute_preservesMaterialDirectionsEmptyArraysAndHistoricalProcessIdentity() {
         MesProRouteVersionDO source = prepareMaterialCopy("""
-                [{"routeProcessId":91,"inputMaterialIds":[7702,7701],"outputMaterialIds":[],
+                [{"routeProcessId":91,"inputMaterialIds":[7702,7701],"outputMaterialIds":[],"outputMaterialQuantityFactors":{},
                   "id":999,"routeId":10,"formBindings":[{"routeBindingId":888}]},
-                 {"routeProcessId":102,"inputMaterialIds":[],"outputMaterialIds":[8801,8802]},
-                 {"routeProcessId":103,"inputMaterialIds":[],"outputMaterialIds":[]}]
+                 {"routeProcessId":102,"inputMaterialIds":[],"outputMaterialIds":[8801,8802],
+                  "outputCompletionMode":"ANY","outputMaterialQuantityFactors":{"8801":1,"8802":2}},
+                 {"routeProcessId":103,"inputMaterialIds":[],"outputMaterialIds":[],"outputMaterialQuantityFactors":{}}]
                 """);
         String original = source.getRouteSnapshotJson();
         when(routeProcessService.resolveCurrentRouteProcess(91L, 10L, null))
@@ -998,6 +999,9 @@ class MesProRouteServiceImplTest {
         }
         assertEquals(List.of(7702L, 7701L), configs.getJSONObject(0)
                 .getJSONArray("inputMaterialIds").toJavaList(Long.class));
+        assertEquals("ALL", configs.getJSONObject(0).getString("outputCompletionMode"));
+        assertEquals("ANY", configs.getJSONObject(1).getString("outputCompletionMode"));
+        assertEquals(2, configs.getJSONObject(1).getJSONObject("outputMaterialQuantityFactors").getIntValue("8802"));
         assertEquals(List.of(8801L, 8802L), configs.getJSONObject(1)
                 .getJSONArray("outputMaterialIds").toJavaList(Long.class));
         assertEquals("[]", configs.getJSONObject(0).getJSONArray("outputMaterialIds").toJSONString());
@@ -1384,7 +1388,7 @@ class MesProRouteServiceImplTest {
 
     private MesProRouteVersionDO prepareLeaderCopy(Object assignments) {
         MesProRouteVersionDO source = prepareMaterialCopy("""
-                [{"routeProcessId":101,"inputMaterialIds":[7701],"outputMaterialIds":[8801]},
+                [{"routeProcessId":101,"inputMaterialIds":[7701],"outputMaterialIds":[8801],"outputMaterialQuantityFactors":{"8801":1}},
                  {"routeProcessId":102,"inputMaterialIds":[],"outputMaterialIds":[]},
                  {"routeProcessId":103,"inputMaterialIds":[],"outputMaterialIds":[]}]
                 """);
@@ -1478,7 +1482,8 @@ class MesProRouteServiceImplTest {
                               {
                                 "routeProcessId": 100,
                                 "inputMaterialIds": [7701, 7702],
-                                "outputMaterialIds": [8801, 8802]
+                                "outputMaterialIds": [8801, 8802],
+                                "outputMaterialQuantityFactors": {"8801": 1, "8802": 1}
                               }
                             ]
                           }

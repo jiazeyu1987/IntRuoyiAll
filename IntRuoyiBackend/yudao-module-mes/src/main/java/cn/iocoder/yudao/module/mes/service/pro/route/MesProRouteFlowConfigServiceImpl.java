@@ -419,6 +419,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                     : normalizeRouteProcessMaterialIds(config.getOutputMaterialIds()));
             vo.setOutputMaterialQuantityFactors(config == null
                     ? Collections.emptyMap() : config.getOutputMaterialQuantityFactors());
+            vo.setOutputCompletionMode(config == null ? MesOutputCompletionRule.ALL
+                    : MesOutputCompletionRule.mode(config.getOutputCompletionMode(), vo.getOutputMaterialIds().size()));
             if (flowConfigType == MesProRouteFlowConfigTypeEnum.BATCH
                     && readCurrentBatchBindings
                     && !shouldReadCandidateBatchBindingSnapshot(routeVersion, config)) {
@@ -533,6 +535,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         copy.setProductionQuantityFactor(source.getProductionQuantityFactor());
         copy.setInputMaterialIds(source.getInputMaterialIds());
         copy.setOutputMaterialIds(source.getOutputMaterialIds());
+        copy.setOutputCompletionMode(source.getOutputCompletionMode());
         copy.setOutputMaterialQuantityFactors(source.getOutputMaterialQuantityFactors());
         copy.setBatchRecordReports(source.getBatchRecordReports());
         copy.setFormBindings(source.getFormBindings());
@@ -772,6 +775,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         reqVO.setProductionQuantityFactor(config.getBigDecimal("productionQuantityFactor"));
         reqVO.setInputMaterialIds(parseCandidateSourceIds(config.get("inputMaterialIds")));
         reqVO.setOutputMaterialIds(parseCandidateSourceIds(config.get("outputMaterialIds")));
+        reqVO.setOutputCompletionMode(MesOutputCompletionRule.mode(config));
         reqVO.setOutputMaterialQuantityFactors(parseCandidateOutputMaterialQuantityFactors(routeVersion,
                 reqVO.getOutputMaterialIds(), config.get("outputMaterialQuantityFactors")));
         reqVO.setBatchRecordReports(parseCandidateBatchRecordReports(config));
@@ -1655,6 +1659,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
                     processConfig.getInputMaterialIds()));
             processConfig.setOutputMaterialIds(normalizeRouteProcessMaterialIds(
                     processConfig.getOutputMaterialIds()));
+            processConfig.setOutputCompletionMode(MesOutputCompletionRule.mode(
+                    processConfig.getOutputCompletionMode(), processConfig.getOutputMaterialIds().size()));
             processConfig.setOutputMaterialQuantityFactors(normalizeOutputMaterialQuantityFactors(
                     processConfig.getOutputMaterialIds(), processConfig.getOutputMaterialQuantityFactors()));
             processConfig.setBatchRecordReports(normalizeBatchRecordReports(processConfig));
@@ -1663,6 +1669,7 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         } else {
             processConfig.setInputMaterialIds(Collections.emptyList());
             processConfig.setOutputMaterialIds(Collections.emptyList());
+            processConfig.setOutputCompletionMode(null);
             processConfig.setOutputMaterialQuantityFactors(Collections.emptyMap());
             processConfig.setFormBindings(Collections.emptyList());
             processConfig.setBatchRecordBindingSnapshotExplicit(null);
@@ -2114,6 +2121,8 @@ public class MesProRouteFlowConfigServiceImpl implements MesProRouteFlowConfigSe
         List<Long> outputMaterialIds = normalizeRouteProcessMaterialIds(saveConfig.getOutputMaterialIds());
         saveConfig.setInputMaterialIds(inputMaterialIds);
         saveConfig.setOutputMaterialIds(outputMaterialIds);
+        saveConfig.setOutputCompletionMode(MesOutputCompletionRule.mode(
+                saveConfig.getOutputCompletionMode(), outputMaterialIds.size()));
         saveConfig.setOutputMaterialQuantityFactors(normalizeOutputMaterialQuantityFactors(
                 outputMaterialIds, saveConfig.getOutputMaterialQuantityFactors()));
         Set<Long> materialIds = new LinkedHashSet<>();

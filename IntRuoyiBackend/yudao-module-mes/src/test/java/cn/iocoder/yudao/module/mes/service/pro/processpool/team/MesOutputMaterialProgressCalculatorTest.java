@@ -5,6 +5,10 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessP
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolReportAllocationDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.md.item.MesMdItemDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesKingdeeProductionMaterialListDO;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesOutputCompletionRule;
+import com.alibaba.fastjson.JSON;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -55,7 +59,7 @@ class MesOutputMaterialProgressCalculatorTest {
     }
 
     @Test
-    void productionProgressUsesEachMaterialQuantityAndMaximumAcrossOutputs() {
+    void allOutputsUseMinimumAfterPartialAllocation() {
         BigDecimal progress = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
                 activeOrder(10L, 30L),
                 snapshot(10L, 30L, "{\"outputMaterialIds\":[501,502],\"outputMaterialQuantityFactors\":{\"501\":1,\"502\":1}}"),
@@ -64,11 +68,11 @@ class MesOutputMaterialProgressCalculatorTest {
                                 + "{\"materialId\":502,\"outputQuantity\":80}]}")),
                 List.of(allocation(201L, 10L, 30L, 401L, "40")));
 
-        assertEquals(BigDecimal.valueOf(40).setScale(6), progress);
+        assertEquals(BigDecimal.valueOf(32).setScale(6), progress);
     }
 
     @Test
-    void multiOutputSplitAllocationsUseEachMaterialAllocationBeforeMaximumProgress() {
+    void multiOutputSplitAllocationsUseMinimumAcrossRequiredOutputs() {
         BigDecimal progress = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
                 activeOrder(10L, 30L),
                 snapshot(10L, 30L, "{\"outputMaterialIds\":[501,502],\"outputMaterialQuantityFactors\":{\"501\":1,\"502\":1}}"),
@@ -81,7 +85,7 @@ class MesOutputMaterialProgressCalculatorTest {
                         allocation(201L, 10L, 30L, 401L, "80"),
                         allocation(202L, 10L, 30L, 402L, "40")));
 
-        assertEquals(BigDecimal.valueOf(80).setScale(6), progress);
+        assertEquals(BigDecimal.valueOf(40).setScale(6), progress);
     }
 
     @Test
@@ -135,7 +139,7 @@ class MesOutputMaterialProgressCalculatorTest {
     }
 
     @Test
-    void productionProgressUsesMaximumOutputQuantityDividedByItsFactor() {
+    void progressUsesMinimumButCapacityUsesMaximumAfterDividingByFactors() {
         var order = activeOrder(10L, 30L);
         var snapshot = snapshotWithoutFixtureFactors(10L, 30L,
                 "{\"outputMaterialIds\":[501,502,503],"
@@ -148,12 +152,81 @@ class MesOutputMaterialProgressCalculatorTest {
         BigDecimal progress = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
                 order, snapshot, events, allocations);
 
-        assertEquals(BigDecimal.valueOf(500).setScale(6), progress);
+        assertEquals(BigDecimal.valueOf(400).setScale(6), progress);
+        assertEquals(BigDecimal.valueOf(500).setScale(6), MesOutputMaterialProgressCalculator.calculateMaximumProcessQuantity(
+                order, snapshot, events, List.of(allocation(201L, 10L, 30L, 401L, "500"))));
         var materialTotals = MesOutputMaterialProgressCalculator.cumulativeOutputQuantities(
                 order, snapshot, events, allocations);
         assertEquals(0, materialTotals.get(501L).compareTo(new BigDecimal("1000")));
         assertEquals(0, materialTotals.get(502L).compareTo(new BigDecimal("400")));
         assertEquals(0, materialTotals.get(503L).compareTo(new BigDecimal("1200")));
+    }
+
+    private static final String GAUGES = """
+            {"outputMaterialIds":[501,502],"outputMaterialQuantityFactors":{"501":1,"502":1}}
+            """;
+
+    private MesKingdeeProductionMaterialListDO required(String code) {
+        return MesKingdeeProductionMaterialListDO.builder().workOrderId(30L).sourceBillNo("BOM-1")
+                .childMaterialCode(code).requiredQuantity(new BigDecimal("2020")).build();
+    }
+
+    private String freeze(boolean recalculate, MesKingdeeProductionMaterialListDO... rows) {
+        var config = JSON.parseObject(GAUGES);
+        MesOutputCompletionRule.freezeSelection(config, 100L, 30L, "清洁工序", List.of(
+                MesMdItemDO.builder().id(501L).code("A001.02.033.106").build(),
+                MesMdItemDO.builder().id(502L).code("A001.02.033.107").build()), List.of(rows));
+        if (recalculate) config.put("outputRuleRecalculated", true);
+        return config.toJSONString();
+    }
+
+    private BigDecimal approvedGaugeOutput(String config, String details, int total) {
+        return MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(activeOrder(10L, 30L),
+                snapshot(10L, 30L, config), List.of(productionSubmit(401L, 30L, String.valueOf(total),
+                        "{\"materialDetails\":[" + details + "]}")),
+                List.of(allocation(201L, 10L, 30L, 401L, String.valueOf(total))));
+    }
+
+    @Test
+    void approvedOrder881MO102723RecalculatesFromThreeToFourOfFourteenWithoutChangingTheReport() {
+        String signed = """
+                {"materialId":501,"outputQuantity":2020},{"materialId":502,"outputQuantity":0}
+                """;
+        var ratios = new java.util.ArrayList<>(java.util.Collections.nCopies(14, BigDecimal.ZERO));
+        for (int i = 0; i < 3; i++) ratios.set(i, BigDecimal.ONE);
+        for (boolean recalculate : List.of(false, true)) {
+            String config = recalculate ? freeze(true, required("A001.02.033.106")) : GAUGES;
+            BigDecimal qty = approvedGaugeOutput(config, signed, 2020);
+            ratios.set(3, MesOutputMaterialProgressCalculator.processCompletionRatio(qty, BigDecimal.valueOf(2020)));
+            assertEquals(recalculate ? "28.571428" : "21.428571",
+                    MesOutputMaterialProgressCalculator.productionProgressPercent(ratios).toPlainString());
+        }
+    }
+
+    @Test
+    void onlyThePlannedSpecificationCountsAndWrongSpecCannotBeApproved() {
+        String selected30 = freeze(false, required("A001.02.033.106"),
+                required("A001.02.033.107").setRequiredQuantity(BigDecimal.ZERO));
+        String selected40 = freeze(false, required("A001.02.033.107"));
+        String half30 = "{\"materialId\":501,\"outputQuantity\":1010}";
+        String full40 = "{\"materialId\":502,\"outputQuantity\":2020}";
+        assertEquals("1010.000000", approvedGaugeOutput(selected30, half30, 1010).toPlainString());
+        assertEquals("2020.000000", approvedGaugeOutput(selected40, full40, 2020).toPlainString());
+        assertThrows(ServiceException.class, () -> approvedGaugeOutput(selected30, full40, 2020));
+        assertThrows(ServiceException.class, () -> approvedGaugeOutput(freeze(true, required("A001.02.033.106")),
+                half30 + "," + full40, 2020));
+    }
+
+    @Test
+    void anyRequiresExactlyOneBillMatchAndValidConfiguration() {
+        assertThrows(ServiceException.class, () -> freeze(false));
+        assertThrows(ServiceException.class, () -> freeze(false, required("OTHER")));
+        assertThrows(ServiceException.class, () -> freeze(false, required("A001.02.033.106"), required("A001.02.033.107")));
+        assertThrows(ServiceException.class, () -> freeze(false, required("A001.02.033.106").setWorkOrderId(31L)));
+        assertThrows(ServiceException.class, () -> freeze(false, required("A001.02.033.106").setChildMaterialId(502L)));
+        assertThrows(ServiceException.class, () -> MesOutputCompletionRule.mode("ANY", 1));
+        assertThrows(ServiceException.class, () -> MesOutputCompletionRule.mode("MAX", 2));
+        assertEquals("ALL", MesOutputCompletionRule.mode(null, 2));
     }
 
     private MesProcessPoolActiveOrderDO activeOrder(Long activeOrderId, Long workOrderId) {

@@ -1798,6 +1798,20 @@
                       偏差
                     </el-dropdown-item>
                     <el-dropdown-item
+                      v-if="activeLeaderTab === 'PRODUCTION' && checkPermi(['mes:pro-process-pool-team-leader:maintain'])"
+                      :disabled="
+                        !isOwnedActiveOrder(row) || row.businessStatus !== 'ACTIVE' || row.temporaryFrozen ||
+                        maintenanceSubmitting || activeOrderRebuildSubmittingId !== undefined ||
+                        activeOrderVersionUpgradeSubmittingId !== undefined || activeOrderTestResetSubmitting ||
+                        activeOrderSimulationSubmittingId !== undefined
+                      "
+                      :title="ownerOnlyActionReason(row)"
+                      data-team-leader-recalculate-output-rules
+                      @click="handleRecalculateOutputRules(row)"
+                    >
+                      重算产出进度
+                    </el-dropdown-item>
+                    <el-dropdown-item
                       :disabled="
                         !isOwnedActiveOrder(row) ||
                         maintenanceSubmitting ||
@@ -3971,6 +3985,7 @@ import {
   simulateStage1ActiveOrderCompletion,
   simulateStage2_5BackfillBatchExecution,
   simulateTeamLeaderActiveOrderCompletion,
+  recalculateTeamLeaderOutputRules,
   removeTeamLeaderActiveOrder,
   resetTemporaryTeamEmployeeSignaturePassword,
   resetTemporaryTeamEmployeeSignaturePin,
@@ -9897,6 +9912,32 @@ const handlePushGeneratedPqcRelease = async (row: TeamLeaderActiveOrderRespVO) =
     ElMessage.error(resolveErrorMessage(error, writeCompleted ? 'P3已推送，但回执或列表刷新失败' : 'P3推送失败'))
   } finally {
     releaseApplicationSubmittingId.value = undefined
+  }
+}
+
+const handleRecalculateOutputRules = async (row: TeamLeaderActiveOrderRespVO) => {
+  if (!requireWritableHandoff() || !isOwnedActiveOrder(row) || maintenanceSubmitting.value) return
+  maintenanceSubmitting.value = true
+  let applied = false
+  try {
+    const id = requireExactJavaLong(row.id, '活跃订单编号')
+    const version = row.version
+    if (version == null) throw new Error('未取得订单版本，请刷新列表')
+    await ElMessageBox.confirm(
+      `将按生产用料清单，为订单 ${row.workOrderCode} 中新设为“任一完成”的工序重算进度。原报工、审批记录和其他工序配置不变。`,
+      '重算产出进度',
+      { type: 'warning', confirmButtonText: '确认重算', cancelButtonText: '取消' }
+    )
+    if (!requireWritableHandoff()) return
+    const count = await recalculateTeamLeaderOutputRules(id, version)
+    applied = true
+    await loadActiveOrders()
+    ElMessage.success(`已更新 ${count} 道工序的产出判定方式`)
+  } catch (error) {
+    if (error === 'cancel' || error === 'close') return
+    ElMessage.error(resolveErrorMessage(error, applied ? '已重算，但列表刷新失败' : '重算产出进度失败'))
+  } finally {
+    maintenanceSubmitting.value = false
   }
 }
 

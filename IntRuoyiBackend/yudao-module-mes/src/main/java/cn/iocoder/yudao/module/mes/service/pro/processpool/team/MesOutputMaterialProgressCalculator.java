@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 
+import cn.iocoder.yudao.module.mes.service.pro.route.MesOutputCompletionRule;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderProcessSnapshotDO;
@@ -82,7 +83,8 @@ public final class MesOutputMaterialProgressCalculator {
             List<MesProProcessPoolEventDO> productionEvents,
             Collection<MesProcessPoolReportAllocationDO> currentAllocations,
             boolean requireEveryOutputMaterial) {
-        List<Long> outputMaterialIds = parseRequiredOutputMaterialIds(activeOrder, snapshot);
+        OutputScope scope = parseOutputScope(activeOrder, snapshot);
+        List<Long> outputMaterialIds = scope.materialIds();
         Map<Long, BigDecimal> currentAllocationQuantityByEventId =
                 currentAllocationQuantityByEventId(activeOrder, snapshot, currentAllocations);
         if (currentAllocationQuantityByEventId.isEmpty()) {
@@ -93,8 +95,8 @@ public final class MesOutputMaterialProgressCalculator {
                     productionEvents, currentAllocationQuantityByEventId);
         }
         Map<Long, BigDecimal> outputQuantities = calculateMaterialQuantities(activeOrder, snapshot,
-                outputMaterialIds, productionEvents, currentAllocationQuantityByEventId);
-        Map<Long, BigDecimal> factors = parseRequiredOutputMaterialQuantityFactors(activeOrder, snapshot, outputMaterialIds);
+                scope, productionEvents, currentAllocationQuantityByEventId);
+        Map<Long, BigDecimal> factors = parseRequiredOutputMaterialQuantityFactors(activeOrder, scope);
         BigDecimal progress = null;
         for (Long materialId : outputMaterialIds) {
             BigDecimal materialQuantity = outputQuantities.get(materialId)
@@ -110,13 +112,13 @@ public final class MesOutputMaterialProgressCalculator {
     public static Map<Long, BigDecimal> cumulativeOutputQuantities(
             MesProcessPoolActiveOrderDO order, MesProcessPoolActiveOrderProcessSnapshotDO snapshot,
             List<MesProProcessPoolEventDO> events, Collection<MesProcessPoolReportAllocationDO> allocations) {
-        List<Long> materialIds = parseRequiredOutputMaterialIds(order, snapshot);
+        OutputScope scope = parseOutputScope(order, snapshot);
         Map<Long, BigDecimal> quantitiesByEvent = currentAllocationQuantityByEventId(order, snapshot, allocations);
-        if (materialIds.isEmpty()) {
+        if (scope.materialIds().isEmpty()) {
             calculateAllocatedProductionQuantity(order, snapshot, events, quantitiesByEvent);
             return Map.of();
         }
-        return calculateMaterialQuantities(order, snapshot, materialIds, events, quantitiesByEvent);
+        return calculateMaterialQuantities(order, snapshot, scope, events, quantitiesByEvent);
     }
 
     /** Limit allocation by independently reported production quantity and remaining process target. */
@@ -127,7 +129,7 @@ public final class MesOutputMaterialProgressCalculator {
             MesProProcessPoolEventDO currentEvent,
             List<MesProProcessPoolEventDO> previousEvents,
             Collection<MesProcessPoolReportAllocationDO> previousAllocations) {
-        parseRequiredOutputMaterialIds(activeOrder, snapshot);
+        parseOutputScope(activeOrder, snapshot);
         if (planned == null || planned.signum() <= 0) {
             throw sourceMissing(activeOrder, "PLANNED_QUANTITY_SNAPSHOT");
         }
@@ -149,11 +151,13 @@ public final class MesOutputMaterialProgressCalculator {
     private static Map<Long, BigDecimal> calculateMaterialQuantities(
             MesProcessPoolActiveOrderDO activeOrder,
             MesProcessPoolActiveOrderProcessSnapshotDO snapshot,
-            List<Long> outputMaterialIds,
+            OutputScope scope,
             List<MesProProcessPoolEventDO> productionEvents,
             Map<Long, BigDecimal> currentAllocationQuantityByEventId) {
+        // 历史报工保留签署时的整组候选行，未选规格只能为零，且不计入累计数量。
+        Set<Long> previousScope = scope.previousScope();
         Map<Long, BigDecimal> quantitiesByMaterial = new LinkedHashMap<>();
-        outputMaterialIds.forEach(materialId -> quantitiesByMaterial.put(materialId, zero(snapshot)));
+        scope.materialIds().forEach(materialId -> quantitiesByMaterial.put(materialId, zero(snapshot)));
         Set<Long> matchedEventIds = new LinkedHashSet<>();
         for (MesProProcessPoolEventDO event : productionEvents == null
                 ? List.<MesProProcessPoolEventDO>of() : productionEvents) {
@@ -175,18 +179,23 @@ public final class MesOutputMaterialProgressCalculator {
                 if (!detailIds.add(materialId)) {
                     throw sourceMissing(activeOrder, "PRODUCTION_OUTPUT_MATERIAL_DUPLICATE");
                 }
-                if (!quantitiesByMaterial.containsKey(materialId)) {
-                    throw sourceMissing(activeOrder, "PRODUCTION_OUTPUT_MATERIAL_SCOPE");
-                }
                 BigDecimal outputQuantity = detail.getBigDecimal("outputQuantity");
                 if (outputQuantity == null || outputQuantity.signum() < 0) {
                     throw sourceMissing(activeOrder, "PRODUCTION_OUTPUT_MATERIAL_QUANTITY");
+                }
+                if (!quantitiesByMaterial.containsKey(materialId)) {
+                    if (previousScope.contains(materialId) && outputQuantity.signum() == 0) continue;
+                    if (previousScope.contains(materialId)) {
+                        throw cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.invalidParamException(
+                                "{}：原报工含非本单规格的产出，请先核对报工，不能重算", snapshot.getProcessNameSnapshot());
+                    }
+                    throw sourceMissing(activeOrder, "PRODUCTION_OUTPUT_MATERIAL_SCOPE");
                 }
                 BigDecimal materialAllocation = outputQuantity.multiply(allocatedQuantity)
                         .divide(poolQuantity, scale(snapshot) + 24, RoundingMode.HALF_UP);
                 quantitiesByMaterial.merge(materialId, materialAllocation, BigDecimal::add);
             }
-            if (!detailIds.equals(new LinkedHashSet<>(outputMaterialIds))) {
+            if (!detailIds.equals(quantitiesByMaterial.keySet()) && !detailIds.equals(previousScope)) {
                 throw sourceMissing(activeOrder, "PRODUCTION_OUTPUT_MATERIAL_COMPLETENESS");
             }
         }
@@ -198,16 +207,9 @@ public final class MesOutputMaterialProgressCalculator {
 
     private static Map<Long, BigDecimal> parseRequiredOutputMaterialQuantityFactors(
             MesProcessPoolActiveOrderDO activeOrder,
-            MesProcessPoolActiveOrderProcessSnapshotDO snapshot,
-            List<Long> outputMaterialIds) {
-        String configJson = snapshot == null ? null : snapshot.getProductionConfigSnapshotJson();
-        JSONObject config;
-        try {
-            config = configJson == null ? null : JSON.parseObject(configJson);
-        } catch (RuntimeException ex) {
-            throw sourceMissing(activeOrder, "PRODUCTION_CONFIG_SNAPSHOT_JSON");
-        }
-        JSONObject rawFactors = config == null ? null : config.getJSONObject("outputMaterialQuantityFactors");
+            OutputScope scope) {
+        List<Long> outputMaterialIds = scope.materialIds();
+        JSONObject rawFactors = scope.config().getJSONObject("outputMaterialQuantityFactors");
         Set<String> expected = outputMaterialIds.stream().map(String::valueOf)
                 .collect(java.util.stream.Collectors.toSet());
         if (rawFactors == null || !rawFactors.keySet().equals(expected)) {
@@ -283,8 +285,10 @@ public final class MesOutputMaterialProgressCalculator {
         return result;
     }
 
-    private static List<Long> parseRequiredOutputMaterialIds(MesProcessPoolActiveOrderDO activeOrder,
-                                                             MesProcessPoolActiveOrderProcessSnapshotDO snapshot) {
+    private record OutputScope(JSONObject config, List<Long> materialIds, Set<Long> previousScope) {}
+
+    private static OutputScope parseOutputScope(MesProcessPoolActiveOrderDO activeOrder,
+                                                 MesProcessPoolActiveOrderProcessSnapshotDO snapshot) {
         String configJson = snapshot == null ? null : snapshot.getProductionConfigSnapshotJson();
         if (configJson == null || configJson.isBlank()) {
             throw sourceMissing(activeOrder, "PRODUCTION_OUTPUT_MATERIAL_IDS_REQUIRED");
@@ -306,7 +310,9 @@ public final class MesOutputMaterialProgressCalculator {
                 throw sourceMissing(activeOrder, "PRODUCTION_OUTPUT_MATERIAL_DUPLICATE");
             }
         }
-        return List.copyOf(normalized);
+        List<Long> outputs = List.copyOf(normalized);
+        var candidates = MesOutputCompletionRule.candidates(config, outputs);
+        return new OutputScope(config, outputs, config.getBooleanValue("outputRuleRecalculated") ? candidates : Set.of());
     }
 
     private static void validateProductionEventIdentity(MesProcessPoolActiveOrderDO activeOrder,

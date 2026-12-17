@@ -262,7 +262,7 @@ public class MesProcessPoolProductionReportCorrectionService {
             afterPayload.remove("productionReturnReconfirmedReviewId");
         }
 
-        sharedReportGuard.assertEditable(event);
+        sharedReportGuard.assertCorrectionAllowed(event, command.getMaterialDetails());
         Long sourceActiveOrderId = requireLong(afterPayload.get("activeOrderId"), "rawPayload.activeOrderId");
 
         // Freeze current persisted facts before signature/revision and in-place summary mutation.

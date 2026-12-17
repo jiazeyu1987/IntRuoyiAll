@@ -79,6 +79,24 @@ class MesFrontlineProcessMaterialServiceTest {
     }
 
     @Test
+    void selectedSpecificationAloneAppearsInFrontlineAndRetainsItsOwnFactor() {
+        configureFrozenProcess("""
+                {"inputMaterialIds":[],"outputMaterialIds":[502],"outputCandidateMaterialIds":[501,502],
+                "outputCompletionMode":"ANY","outputMaterialQuantityFactors":{"502":2}}
+                """);
+        when(routeVersionMapper.selectById(ROUTE_VERSION_ID)).thenReturn(routeVersion("""
+                {"routeId":101,"configSnapshots":{"batchUseConfigs":[
+                {"routeProcessId":1001,"inputMaterialIds":[],"outputMaterialIds":[501,502],"outputCompletionMode":"ANY"}]}}
+                """));
+        when(itemMapper.selectListByIds(List.of(502L))).thenReturn(List.of(item(502L, "A002", "40atm压力表")));
+        var materials = service.listFrozenMaterials(ACTIVE_ORDER_ID, ROUTE_ID, ROUTE_PROCESS_ID, PROCESS_ID);
+        assertEquals(1, materials.size());
+        assertEquals(502L, materials.get(0).materialId());
+        assertEquals(0, new BigDecimal("2000").compareTo(materials.get(0).plannedQuantity()));
+        verifyNoInteractions(batchQueryService);
+    }
+
+    @Test
     void openingProductionDoesNotRequireOrQueryPickListBatches() {
         configureFrozenProcess("{\"inputMaterialIds\":[503],\"outputMaterialIds\":[501],"
                 + "\"outputMaterialQuantityFactors\":{\"501\":1}}");

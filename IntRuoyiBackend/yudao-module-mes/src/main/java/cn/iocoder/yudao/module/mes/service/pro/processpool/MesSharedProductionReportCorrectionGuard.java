@@ -6,6 +6,8 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessP
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.*;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.*;
 import cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService;
+import cn.iocoder.yudao.module.mes.service.pro.route.MesOutputCompletionRule;
+import com.alibaba.fastjson.JSON;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesReportAllocationReleaseStateService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Component;
@@ -25,7 +27,26 @@ public class MesSharedProductionReportCorrectionGuard {
     @Resource private MesProEdhrNonconformanceReviewService freezes;
     @Resource private MesProcessPoolActiveOrderProcessSnapshotMapper snapshots;
 
-    public void assertEditable(MesProProcessPoolEventDO event) {
+    public void assertCorrectionAllowed(MesProProcessPoolEventDO event,
+            List<MesProcessPoolProductionReportCorrectionCommand.MaterialDetailCommand> details) {
+        var affected = assertEditable(event);
+        if (details == null || details.isEmpty()) return;
+        // 原报工保留的未选规格零数量行，不能通过更正变成其他规格的产出。
+        for (var snapshot : affected) {
+            var config = JSON.parseObject(snapshot.getProductionConfigSnapshotJson());
+            require(config != null && config.getJSONArray("outputMaterialIds") != null, "报工更正缺少工序产出配置");
+            var selected = config.getJSONArray("outputMaterialIds").toJavaList(Long.class);
+            MesOutputCompletionRule.candidates(config, selected);
+            if (MesOutputCompletionRule.ANY.equals(config.getString(MesOutputCompletionRule.MODE))) {
+                for (var detail : details) {
+                    require(selected.contains(detail.getMaterialId()) || detail.getOutputQuantity().signum() == 0,
+                            "非本单规格的产出数量必须为零，请核对报工");
+                }
+            }
+        }
+    }
+
+    public List<MesProcessPoolActiveOrderProcessSnapshotDO> assertEditable(MesProProcessPoolEventDO event) {
         Long tenant=TenantContextHolder.getTenantId();
         require(event!=null&&Objects.equals(tenant,event.getTenantId()),"共享报工来源租户不一致");
         var raw=JsonUtils.parseTree(event.getRawPayload());
@@ -62,16 +83,19 @@ public class MesSharedProductionReportCorrectionGuard {
         var source=locked.get(sourceId.asLong());
         require(Objects.equals(event.getWorkOrderId(),source.getWorkOrderId())&&Objects.equals(event.getRouteId(),source.getRouteId()),
                 "共享报工来源工单或路线不一致");
-        requireSnapshot(source, event.getRouteProcessId(), event.getProcessId(), tenant);
+        var affected = new ArrayList<MesProcessPoolActiveOrderProcessSnapshotDO>();
+        affected.add(requireSnapshot(source, event.getRouteProcessId(), event.getProcessId(), tenant));
         for(var allocation:positive) {
             var target=locked.get(allocation.getActiveOrderId());
             require(Objects.equals(target.getWorkOrderId(),allocation.getWorkOrderId())
                     &&Objects.equals(event.getProcessId(),allocation.getProcessId()),"共享报工目标分配身份不一致");
-            requireSnapshot(target, allocation.getRouteProcessId(), allocation.getProcessId(), tenant);
+            affected.add(requireSnapshot(target, allocation.getRouteProcessId(), allocation.getProcessId(), tenant));
         }
         require(releases.findReleaseApplicationLockedActiveOrderIdsForUpdate(ids).isEmpty(),"共享报工已有生产放行申请，不能修改正文");
+        return affected;
     }
-    private void requireSnapshot(MesProcessPoolActiveOrderDO order, Long routeProcessId, Long processId, Long tenant) {
+    private MesProcessPoolActiveOrderProcessSnapshotDO requireSnapshot(MesProcessPoolActiveOrderDO order,
+            Long routeProcessId, Long processId, Long tenant) {
         var snapshot = snapshots.selectByActiveOrderAndProcess(order.getId(), routeProcessId, processId);
         require(snapshot != null && order.getRouteVersionId() != null
                 && Objects.equals(tenant, snapshot.getTenantId())
@@ -81,6 +105,7 @@ public class MesSharedProductionReportCorrectionGuard {
                 && Objects.equals(order.getRouteVersionId(), snapshot.getRouteVersionId())
                 && Objects.equals(routeProcessId, snapshot.getRouteProcessId())
                 && Objects.equals(processId, snapshot.getProcessId()), "共享报工冻结工序快照身份不一致");
+        return snapshot;
     }
     private static void require(boolean valid,String message){if(!valid)throw new IllegalStateException(message);}
 }

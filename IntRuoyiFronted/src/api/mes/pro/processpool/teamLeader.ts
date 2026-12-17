@@ -1314,6 +1314,14 @@ export const moveTeamLeaderActiveOrder = async (data: TeamLeaderActiveOrderMoveR
   })
 }
 
+export const recalculateTeamLeaderOutputRules = async (activeOrderId: string, expectedVersion: number) => {
+  return await request.post<number>({
+    url: '/mes/pro/process-pool/team-leader/active-order/recalculate-output-rules',
+    params: { activeOrderId, expectedVersion },
+    ignoreErrorMessage: true
+  })
+}
+
 export const removeTeamLeaderActiveOrder = async (data: TeamLeaderActiveOrderRemoveReqVO) => {
   return await request.put<boolean>({
     url: '/mes/pro/process-pool/team-leader/active-order/remove',

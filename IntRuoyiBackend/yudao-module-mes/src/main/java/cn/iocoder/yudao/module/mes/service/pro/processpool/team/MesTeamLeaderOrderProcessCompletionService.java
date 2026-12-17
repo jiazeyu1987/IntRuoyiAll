@@ -115,8 +115,6 @@ public class MesTeamLeaderOrderProcessCompletionService {
                     .filter(allocation -> Objects.equals(activeOrder.getId(),
                             allocation.getActiveOrderId()))
                     .toList());
-            MesProcessPoolReportAllocationDO currentRepresentative = activeOrderSourceAllocations.isEmpty()
-                    ? null : activeOrderSourceAllocations.get(activeOrderSourceAllocations.size() - 1);
             orderProcessTargetService.requireTarget(
                     activeOrder.getId(), workOrderId, key.routeProcessId(), key.processId());
             MesProcessPoolActiveOrderProcessSnapshotDO snapshot = processSnapshotMapper
@@ -146,46 +144,73 @@ public class MesTeamLeaderOrderProcessCompletionService {
                 }
                 productionEvents = new ArrayList<>(productionEventsById.values());
             }
-            BigDecimal confirmedQuantity = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
-                    activeOrder, snapshot, productionEvents, activeOrderSourceAllocations);
-            var quantityRange = MesProductionQuantityRange.of(snapshot);
-            // 报工只按活跃订单快照累计生产实绩，不读取、校验或更新排产。
-
-            MesProcessPoolOrderProcessCompletionDO completion =
-                    completionMapper.selectByWorkOrderAndProcessForUpdate(workOrderId, key.routeProcessId(),
-                            key.processId());
-            if (completion == null) {
-                completion = new MesProcessPoolOrderProcessCompletionDO();
-            }
-            completion.setWorkOrderId(workOrderId)
-                    .setRouteProcessId(key.routeProcessId())
-                    .setProcessId(key.processId())
-                    .setTargetQuantity(quantityRange.lower())
-                    .setConfirmedQuantity(confirmedQuantity)
-                    .setLastEventId(currentRepresentative == null ? event.getId() : currentRepresentative.getEventId())
-                    .setLastReviewId(currentRepresentative == null ? null : currentRepresentative.getReviewId());
-            if (confirmedQuantity.compareTo(quantityRange.lower()) >= 0) {
-                requireSourceAllocations(activeOrderSourceAllocations);
-                applyPendingSourceTrace(key, completion, activeOrderSourceAllocations);
-                completion.setCompletionStatus(MesProcessPoolOrderProcessCompletionDO.STATUS_COMPLETED)
-                        .setCompletedAt(LocalDateTime.now())
-                        .setBackfillStatus(MesProcessPoolOrderProcessCompletionDO.BACKFILL_STATUS_NOT_REQUIRED)
-                        .setBackfillExecutionId(null)
-                        .setBackfillError(null);
-            } else {
-                applyPendingSourceTrace(key, completion, activeOrderSourceAllocations);
-                completion.setCompletionStatus(MesProcessPoolOrderProcessCompletionDO.STATUS_IN_PROGRESS)
-                        .setCompletedAt(null)
-                        .setBackfillStatus(MesProcessPoolOrderProcessCompletionDO.BACKFILL_STATUS_NOT_REQUIRED)
-                        .setBackfillExecutionId(null)
-                        .setBackfillError(null);
-            }
-            if (completion.getId() == null) {
-                completionMapper.insert(completion);
-            } else {
-                completionMapper.updateById(completion);
-            }
+            persistProcessCompletion(activeOrder, snapshot, productionEvents, activeOrderSourceAllocations, event.getId());
         }
+    }
+
+    /** 使用重算事务已锁定的报工和审批证据，更新放行及完工环节读取的工序实绩。 */
+    public void recalculateApprovedOutput(MesProcessPoolActiveOrderDO order,
+                                          MesProcessPoolActiveOrderProcessSnapshotDO snapshot,
+                                          List<MesProProcessPoolEventDO> events,
+                                          List<MesProcessPoolReportAllocationDO> approved) {
+        var sources = ordered(approved.stream()
+                .filter(row -> Objects.equals(order.getId(), row.getActiveOrderId())
+                        && Objects.equals(order.getWorkOrderId(), row.getWorkOrderId())
+                        && Objects.equals(snapshot.getRouteProcessId(), row.getRouteProcessId())
+                        && Objects.equals(snapshot.getProcessId(), row.getProcessId())
+                        && row.getAllocatedQuantity().signum() > 0)
+                .toList());
+        if (sources.isEmpty()) return;
+        requireSourceAllocations(sources);
+        if (persistProcessCompletion(order, snapshot, events, sources, sources.get(0).getEventId()) != 1) {
+            throw new IllegalStateException("重算工序完成量失败");
+        }
+    }
+
+    private int persistProcessCompletion(MesProcessPoolActiveOrderDO activeOrder,
+                                         MesProcessPoolActiveOrderProcessSnapshotDO snapshot,
+                                         List<MesProProcessPoolEventDO> productionEvents,
+                                         List<MesProcessPoolReportAllocationDO> activeOrderSourceAllocations,
+                                         Long triggeringEventId) {
+        Long workOrderId = activeOrder.getWorkOrderId();
+        var key = new TargetKey(workOrderId, snapshot.getRouteProcessId(), snapshot.getProcessId());
+        var currentRepresentative = activeOrderSourceAllocations.isEmpty()
+                ? null : activeOrderSourceAllocations.get(activeOrderSourceAllocations.size() - 1);
+        BigDecimal confirmedQuantity = MesOutputMaterialProgressCalculator.calculateConservativeProcessProgress(
+                activeOrder, snapshot, productionEvents, activeOrderSourceAllocations);
+        var quantityRange = MesProductionQuantityRange.of(snapshot);
+        // 报工只按活跃订单快照累计生产实绩，不读取、校验或更新排产。
+
+        MesProcessPoolOrderProcessCompletionDO completion =
+                completionMapper.selectByWorkOrderAndProcessForUpdate(workOrderId, key.routeProcessId(),
+                        key.processId());
+        if (completion == null) {
+            completion = new MesProcessPoolOrderProcessCompletionDO();
+        }
+        completion.setWorkOrderId(workOrderId)
+                .setRouteProcessId(key.routeProcessId())
+                .setProcessId(key.processId())
+                .setTargetQuantity(quantityRange.lower())
+                .setConfirmedQuantity(confirmedQuantity)
+                .setLastEventId(currentRepresentative == null ? triggeringEventId : currentRepresentative.getEventId())
+                .setLastReviewId(currentRepresentative == null ? null : currentRepresentative.getReviewId());
+        if (confirmedQuantity.compareTo(quantityRange.lower()) >= 0) {
+            requireSourceAllocations(activeOrderSourceAllocations);
+            applyPendingSourceTrace(key, completion, activeOrderSourceAllocations);
+            completion.setCompletionStatus(MesProcessPoolOrderProcessCompletionDO.STATUS_COMPLETED)
+                    .setCompletedAt(LocalDateTime.now())
+                    .setBackfillStatus(MesProcessPoolOrderProcessCompletionDO.BACKFILL_STATUS_NOT_REQUIRED)
+                    .setBackfillExecutionId(null)
+                    .setBackfillError(null);
+        } else {
+            applyPendingSourceTrace(key, completion, activeOrderSourceAllocations);
+            completion.setCompletionStatus(MesProcessPoolOrderProcessCompletionDO.STATUS_IN_PROGRESS)
+                    .setCompletedAt(null)
+                    .setBackfillStatus(MesProcessPoolOrderProcessCompletionDO.BACKFILL_STATUS_NOT_REQUIRED)
+                    .setBackfillExecutionId(null)
+                    .setBackfillError(null);
+        }
+        return completion.getId() == null ? completionMapper.insert(completion) : completionMapper.updateById(completion);
     }
 
     private TargetKey targetKey(MesProcessPoolReportAllocationDO allocation) {

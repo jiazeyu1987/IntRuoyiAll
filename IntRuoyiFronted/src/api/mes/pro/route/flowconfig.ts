@@ -187,6 +187,7 @@ export interface ProRouteFlowProcessConfigVO {
   productionQuantityFactor?: number | null
   inputMaterialIds?: Array<number | string>
   outputMaterialIds?: Array<number | string>
+  outputCompletionMode?: 'ALL' | 'ANY'
   outputMaterialQuantityFactors?: Record<string, number>
   batchRecordReports?: ProRouteFlowBatchRecordVO[]
   formBindings?: ProRouteFlowFormBindingVO[]
@@ -211,6 +212,7 @@ export interface ProRouteFlowProcessConfigSaveVO {
   productionQuantityFactor?: number | null
   inputMaterialIds?: Array<number | string>
   outputMaterialIds?: Array<number | string>
+  outputCompletionMode?: 'ALL' | 'ANY'
   outputMaterialQuantityFactors?: Record<string, number>
   batchRecordReports?: ProRouteFlowBatchRecordVO[]
   formBindings?: ProRouteFlowFormBindingSaveVO[]
