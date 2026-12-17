@@ -45,7 +45,9 @@ for (const [key, label] of [
 
 for (const [key, label, marker] of [
   ['operation', '操作', 'data-team-leader-correction-event-id'],
-  ['completionQuantity', '检验数量', 'data-team-leader-completion-quantity']
+  ['completionQuantity', '检验数量', 'data-team-leader-completion-quantity'],
+  ['lossQuantity', '损耗数量', 'data-team-leader-loss-quantity'],
+  ['pqcResult', '检验结果', 'data-pqc-leader-result']
 ]) {
   assert.match(
     allSubmissionColumnBlocks,
@@ -67,8 +69,8 @@ assert.match(
 )
 assert.doesNotMatch(
   pqcDefaultColumns,
-  /key:\s*'lossQuantity'|key:\s*'lossBreakdown'/,
-  'PQC management default columns must hide the red-box loss columns.'
+  /key:\s*'lossBreakdown'/,
+  'PQC management must keep loss breakdown out of the list.'
 )
 
 for (const requiredReviewCapability of [

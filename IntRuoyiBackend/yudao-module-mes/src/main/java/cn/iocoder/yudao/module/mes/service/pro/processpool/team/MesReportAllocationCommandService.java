@@ -427,7 +427,7 @@ public class MesReportAllocationCommandService {
             activeById.put(id, order);
         }
         Map<Long, BigDecimal> desired = directOrderApproval
-                ? Map.of(submittedActiveOrderId, pool)
+                ? new LinkedHashMap<>(Map.of(submittedActiveOrderId, pool))
                 : aggregateDesired(command.getAllocations(), activeById, event.getId());
         Map<Long, BigDecimal> previous = aggregateRows(current);
         Set<Long> lockedIds = allocationLockedIds(currentIds, activeById, true);

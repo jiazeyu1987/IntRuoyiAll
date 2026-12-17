@@ -51,22 +51,24 @@ assert.match(dailyTaskBuilder, /item\.getFirstInspectionQuantity\(\)/)
 assert.match(patrolRound, /createPatrolRound\(Long loginUserId, Long activeOrderId, LocalDate businessDate/)
 assert.match(patrolRound, /Objects\.equals\(businessDate, task\.getBusinessDate\(\)\)/,
   'Additional patrol rounds must be date scoped')
-assert.match(patrolRound, /selectedProcessKeys = dayTasks\.stream\(\)\.filter\(task -> "FIRST"\.equals\(task\.getInspectionRuleKey\(\)\)/,
-  'Additional rounds must use the selected date’s first-inspected process set')
-assert.match(finalInspection, /existing\.stream\(\)\.anyMatch\(task -> "FINAL"\.equals\(task\.getInspectionType\(\)\)\)/,
-  'Final inspection must remain once per order')
+assert.ok(patrolRound.includes('"FIRST".equals(task.getInspectionRuleKey()) || "PATROL".equals(task.getInspectionRuleKey())')
+  && patrolRound.includes('item.getApplicableInspectionTypes().contains(type)'),
+  'Additional rounds must include patrol-only processes without inventing first inspections')
+assert.ok(finalInspection.includes('Objects.equals(item.getItemCode(), task.getQaItemCode())')
+  && finalInspection.includes('if (alreadyPresent) continue;'),
+  'Final inspection must create at most one task per frozen item across the order')
 assert.doesNotMatch(context, /createInspectionGroup|deleteInspectionGroup|createDailyFirst/,
   'The old numbered-group and separate-first-round creation paths must be removed')
 
 assert.ok(orderService.includes('freezePqcQaSourceSnapshot(activeOrder, qaSource)'))
 assert.ok(orderService.includes('freezePqcQaSourceSnapshot(activeOrder, snapshotSource.qaSource())'))
-assert.doesNotMatch(orderService, /insertPqcInspectionTasks|insertPqcInspectionTask\(/,
-  'Adding or rebuilding an active order must wait for the inspector’s daily selection')
+assert.match(orderService, /insertInitialPqcInspectionTasks\(activeOrder,\s*pqcTaskPlan\)/,
+  'Active-order admission must persist the frozen initial PQC task plan')
 assert.match(completeness, /missingExpectedPqcTaskIdentitiesByProductionDate/)
 assert.match(completeness, /firstProcessesByDate/)
 assert.match(completeness, /patrolProcessesByDateAndRound/)
 assert.match(completeness, /尚未按日期选择实际生产工序并创建首检和巡检任务/)
-assert.match(completeness, /缺少唯一的整单末检任务/)
+assert.match(completeness, /缺少整单末检任务/)
 
 assert.match(serviceTest, /inspectorSelectsDifferentProcessSetsPerDayAndGetsFirstAndPatrolTasks/,
   'Backend tests must cover different process choices on different dates')

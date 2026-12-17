@@ -13,6 +13,30 @@ export const formatPqcReviewStatus = (status: 'APPROVED' | 'REJECTED'): string =
   }
 }
 
+const approvalTags = {
+  APPROVED: { label: '通过', type: 'success' },
+  REJECTED: { label: '驳回', type: 'danger' },
+  PENDING: { label: '待复核', type: 'warning' }
+} as const
+
+export const getPqcRowApproval = (task?: FrontlinePqcTaskOptionVO) => {
+  // 退回本人修改时，填报任务会变为可编辑的 PENDING，原复核仍然有效。
+  if (!task || task.taskStatus === 'CANCELLED' || (task.taskStatus === 'PENDING' && !task.returnedSubmission)) return
+  const status = task.currentReviewStatus
+  if (!status || !approvalTags[status]) return { label: '复核状态缺失', type: 'info' as const }
+  const tag = approvalTags[status]
+  // 服务端按复核时间、复核编号升序返回本次提交的历史。
+  const latest = task.reviewHistory?.at(-1)
+  if (!latest) return status === 'PENDING' ? tag : { ...tag, error: '复核记录缺失' }
+  if (latest.eventId !== task.submittedEventId || latest.reviewStatus !== (status === 'PENDING' ? 'REJECTED' : status)) {
+    return { ...tag, error: '复核记录不一致' }
+  }
+  if (!latest.reviewSignatureName?.trim() || latest.reviewSignedAt == null) {
+    return { ...tag, error: '组长电子签名信息缺失' }
+  }
+  return { ...tag, signature: latest, previous: status === 'PENDING' ? '上次驳回：' : '' }
+}
+
 // A formal submission and an approved review are separate business facts.
 export const getPqcReviewLabel = (task?: FrontlinePqcTaskOptionVO): string => {
   if (!task) return '未选择检验任务'

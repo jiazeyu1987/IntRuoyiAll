@@ -103,7 +103,7 @@ const renderer = vue.createRenderer({
 })
 const walk = (node, predicate, result = []) => { if (predicate(node)) result.push(node); for (const n of node.children || []) walk(n, predicate, result); return result }
 const content = node => [node.text || '', ...(node.children || []).map(content)].join('')
-async function form() {
+async function form(taxonomies = []) {
   const writes = [], saved = [], exposed = vue.ref(), host = { children: [] }
   const source = read('src/views/dcc/controlled-file/categories/components/CategoryForm.vue')
   const { descriptor } = parse(source)
@@ -113,18 +113,18 @@ async function form() {
     if (name === 'vue') return vue
     if (name === './CategoryMatrixDialog.vue') return { default: { render: () => null } }
     if (name.endsWith('/fileCategories')) return { ...categoryApi, createFileCategory: async value => { writes.push(value); return 91 }, updateFileCategory: async (id, value) => { writes.push({ ...value, id }); return true } }
-    if (name.endsWith('/fileTypeTaxonomies')) return { getFileTypeTaxonomyList: async () => [] }
+    if (name.endsWith('/fileTypeTaxonomies')) return { getFileTypeTaxonomyList: async () => taxonomies }
     if (name.endsWith('/tree')) return { defaultProps: {}, handleTree: rows => rows }
     if (name.endsWith('/options')) return { ACTIVE_STATUS_OPTIONS: [] }
     if (name.endsWith('/file-type-taxonomy-stage')) return { buildDccFileTypeTaxonomyStageNameMap: () => new Map(), resolveDccFileTypeTaxonomyStageName: () => 'OUTPUT' }
     throw Error(name)
-  }, { ref: vue.ref, reactive: vue.reactive, computed: vue.computed, useMessage: () => ({ success: value => saved.push(value) }), useI18n: () => ({ t: value => value }) }).default
+  }, { ref: vue.ref, reactive: vue.reactive, computed: vue.computed, watch: vue.watch, useMessage: () => ({ success: value => saved.push(value) }), useI18n: () => ({ t: value => value }) }).default
   const app = renderer.createApp({ render: () => vue.h(component, { ref: exposed }) })
   app.component('Dialog', { props: ['modelValue'], setup: (props, { slots }) => () => props.modelValue ? vue.h('dialog', {}, [slots.default?.(), slots.footer?.()]) : null })
   app.component('el-form', { setup: (_p, { slots, expose }) => { expose({ validate: async () => true, resetFields: () => {} }); return () => vue.h('form', {}, slots.default?.()) } })
   app.component('el-form-item', { props: ['label'], setup: (p, { slots }) => () => vue.h('field', { label: p.label }, slots.default?.()) })
   app.component('el-select', { props: ['modelValue', 'disabled'], emits: ['update:modelValue'], setup: (p, { slots, attrs, emit }) => () => vue.h('selector', { ...attrs, value: p.modelValue, onChoose: value => emit('update:modelValue', value) }, slots.default?.()) })
-  app.component('el-option', { props: ['label', 'value'], setup: p => () => vue.h('option', { value: p.value }, p.label) })
+  app.component('el-option', { props: ['label', 'value', 'disabled'], setup: p => () => vue.h('option', { value: p.value, disabled: p.disabled }, p.label) })
   app.component('el-alert', { props: ['title'], setup: p => () => vue.h('alert', {}, p.title) })
   for (const tag of ['el-tag', 'el-tree-select', 'el-input', 'el-cascader', 'el-radio-group', 'el-radio', 'el-switch', 'el-input-number', 'el-button']) app.component(tag, { setup: (_p, { slots, attrs }) => () => vue.h(tag, attrs, slots.default?.()) })
   app.directive('loading', {})
@@ -160,6 +160,48 @@ test('category form rejects switching an ordinary taxonomy to application custom
   const h = await form()
   try {
     await h.open(category('PUBLIC_MATRIX'))
+    h.field().props.onChoose('APPLICATION_CUSTOM'); await vue.nextTick(); await h.save()
+    assert.equal(h.writes.length, 0)
+    assert.match(content(h.host), /只有.*其他.*文件类型/)
+  } finally { h.app.unmount() }
+})
+
+test('category form allows custom source for any leaf below first-level 其他 regardless of lower-level names', async () => {
+  const h = await form([
+    { id: '10', parentId: 0, name: '其他' },
+    { id: '11', parentId: '10', name: '其他文件' },
+    { id: '12', parentId: '11', name: '任意末级名称' }
+  ])
+  try {
+    await h.open()
+    const select = walk(h.host, n => n.type === 'el-cascader')[0]
+    // Cascader value is the terminal node, while source eligibility comes from the root branch.
+    select.props['onUpdate:modelValue']?.('12')
+    await vue.nextTick()
+    h.field().props.onChoose('APPLICATION_CUSTOM'); await vue.nextTick(); await h.save()
+    assert.equal(h.writes.length, 1)
+    assert.equal(h.writes[0].approvalSourceMode, 'APPLICATION_CUSTOM')
+    assert.equal(h.writes[0].fileTypeTaxonomyId, '12')
+  } finally { h.app.unmount() }
+})
+
+test('category form requires a terminal taxonomy choice so stage can be derived from the full path', async () => {
+  const h = await form()
+  try {
+    await h.open()
+    const cascader = walk(h.host, n => n.type === 'el-cascader')[0]
+    assert.ok(cascader)
+    assert.equal(cascader.props.props.checkStrictly, false)
+  } finally { h.app.unmount() }
+})
+
+test('other application-configured approval source stays selectable before default file classification is chosen', async () => {
+  const h = await form()
+  try {
+    await h.open()
+    const option = walk(h.host, n => n.type === 'option' && n.props.value === 'APPLICATION_CUSTOM')[0]
+    assert.ok(option)
+    assert.notEqual(option.props.disabled, true)
     h.field().props.onChoose('APPLICATION_CUSTOM'); await vue.nextTick(); await h.save()
     assert.equal(h.writes.length, 0)
     assert.match(content(h.host), /只有.*其他.*文件类型/)

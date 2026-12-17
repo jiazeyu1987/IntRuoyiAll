@@ -22,7 +22,7 @@ function workflowApi(metadata, postResult = true) {
     if (name === '@/utils/auth') return { getTenantId: () => 1, getVisitTenantId: () => null, getAccessToken: () => 'isolated-test-token' }
     if (name === '@/views/dcc/controlled-file/project-attributes/state') return moduleFrom('src/views/dcc/controlled-file/project-attributes/state.ts')
     if (name === 'axios' || name === 'element-plus' || name === '@/utils/filt') return {}
-    if (name === '@/store/modules/approvalCenterInvalidation') return { useApprovalCenterInvalidationStore: () => { throw new Error('Approval session is outside this notification test') } }; if (name === '@/utils/activeOrderHandoffNavigation') return { resolveActiveOrderHandoffTarget: () => { throw new Error('Handoff is outside this notification test') } }; if (name === '@/utils/exactJavaLong') return require('../helpers/load-source-module.cjs')('src/utils/exactJavaLong.ts'); throw new Error(name)
+      if (name === '@/store/modules/approvalCenterInvalidation') return { useApprovalCenterInvalidationStore: () => { throw new Error('Approval session is outside this notification test') } }; if (name === '@/utils/activeOrderHandoffNavigation') return { resolveActiveOrderHandoffTarget: () => { throw new Error('Handoff is outside this notification test') } }; if (name === '@/utils/exactJavaLong') return require('../helpers/load-source-module.cjs')('src/utils/exactJavaLong.ts'); if (name === '@/utils/errorMessage') return { toChineseErrorMessage: String }; throw new Error(name)
   } }
   vm.runInNewContext(ts.transpileModule(content, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, sandbox)
   return { api: sandbox.exports, calls }

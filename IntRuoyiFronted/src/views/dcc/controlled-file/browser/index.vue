@@ -432,17 +432,20 @@
                   · 检出时间：{{ getSelectedVersion(row).checkedOutTime == null ? '未记录' : formatControlledFileDateTime(getSelectedVersion(row).checkedOutTime) }}
                 </el-tag>
                 <el-button
-                  v-if="isValidBrowserOptionId(getSelectedVersion(row).id) && !getSelectedVersion(row).checkedOutBy && !getSelectedVersion(row).checkedOut"
+                  v-if="isValidBrowserOptionId(getSelectedVersion(row).id) && canCheckoutVersion(getSelectedVersion(row)) && !isCheckedOutByCurrentUser(getSelectedVersion(row))"
                   data-testid="dcc-controlled-browser-checkout"
                   link
-                  type="primary"
+                  :type="isCheckedOutByOtherUser(getSelectedVersion(row)) ? 'danger' : 'primary'"
+                  :class="{ 'browser-row-actions__checkout-locked': isCheckedOutByOtherUser(getSelectedVersion(row)) }"
+                  :disabled="isCheckedOutByOtherUser(getSelectedVersion(row))"
+                  :title="isCheckedOutByOtherUser(getSelectedVersion(row)) ? '文件已由其他用户检出，暂时无法检出' : ''"
                   :loading="checkoutLoadingId === getSelectedVersion(row).id"
                   @click="handleCheckout(getSelectedVersion(row))"
                 >
                   检出
                 </el-button>
                 <el-button
-                  v-if="isValidBrowserOptionId(getSelectedVersion(row).id) && (getSelectedVersion(row).checkedOutBy || getSelectedVersion(row).checkedOut)"
+                  v-if="isValidBrowserOptionId(getSelectedVersion(row).id) && (getSelectedVersion(row).checkedOutBy || getSelectedVersion(row).checkedOut) && isCheckedOutByCurrentUser(getSelectedVersion(row))"
                   data-testid="dcc-controlled-browser-checkin"
                   link
                   type="primary"
@@ -452,7 +455,7 @@
                   检入
                 </el-button>
                 <el-button
-                  v-if="isValidBrowserOptionId(getSelectedVersion(row).id) && (getSelectedVersion(row).checkedOutBy || getSelectedVersion(row).checkedOut)"
+                  v-if="isValidBrowserOptionId(getSelectedVersion(row).id) && (getSelectedVersion(row).checkedOutBy || getSelectedVersion(row).checkedOut) && isCheckedOutByCurrentUser(getSelectedVersion(row))"
                   data-testid="dcc-controlled-browser-cancel-checkout"
                   link
                   @click="handleCancelCheckout(getSelectedVersion(row))"
@@ -1773,6 +1776,9 @@ const getBrowserRowActionBlockReason = (row: ControlledFileBrowserRow) => {
 
 const isCheckedOutByCurrentUser = (file: ControlledFileVO | ControlledFileBrowserVersion) =>
   Boolean(file.checkedOutBy && String(file.checkedOutBy) === String(userStore.getUser.id))
+
+const isCheckedOutByOtherUser = (file: ControlledFileVO | ControlledFileBrowserVersion) =>
+  Boolean(file.checkedOut || file.checkedOutBy) && !isCheckedOutByCurrentUser(file)
 
 const canOpenCheckoutMaintenance = (row: ControlledFileBrowserRow) =>
   browserMode.value === 'working' && isValidBrowserOptionId(getSelectedVersion(row).id)
@@ -4351,6 +4357,13 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
   justify-self: center;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.browser-row-actions :deep(.browser-row-actions__checkout-locked.is-disabled),
+.browser-row-actions :deep(.browser-row-actions__checkout-locked.is-disabled:hover) {
+  color: var(--el-color-danger);
+  cursor: not-allowed;
+  opacity: 1;
 }
 
 .browser-row-actions__empty {

@@ -29,6 +29,7 @@ final class DccW08PreparedUnitFixture {
     final DccApplicationExecutionContractService contracts=new DccApplicationExecutionContractService();
     final DccApplicationRoundService rounds=mock(DccApplicationRoundService.class);
     private final Map<String,org.flowable.bpmn.model.BpmnModel> models=new HashMap<>();
+    private final Map<String,org.flowable.bpmn.model.BpmnModel> builtinModels=new HashMap<>();
     private final Function<Long,DccControlledFileDO> source;
     private final DccControlledFileMapper consumer;
 
@@ -43,22 +44,44 @@ final class DccW08PreparedUnitFixture {
         var files=mock(DccControlledFileMapper.class);
         var attributes=mock(DccProjectApplicationAttributesMapper.class);
         var processes=mock(BpmProcessInstanceService.class);
+        var builtinWorkflows=mock(DccBuiltinWorkflowService.class);
         var transitions=new DccExecutionDefinitionTransitions();
         String upload=DccControlledFileProcessDefinitionKeys.UPLOAD,revision=DccControlledFileProcessDefinitionKeys.REVISION;
         models.putAll(loadLegacyModels());
+        builtinModels.putAll(loadBuiltinModels());
         lenient().when(definitions.getProcessDefinition(anyString())).thenAnswer(call->{
             String key=keyForId(call.getArgument(0));if(key==null)return null;
             var definition=mock(ProcessDefinition.class);when(definition.getId()).thenReturn(call.getArgument(0));
             when(definition.getTenantId()).thenReturn(TenantContextHolder.getRequiredTenantId().toString());
             when(definition.getKey()).thenReturn(key);when(definition.getDeploymentId()).thenReturn("declared-unit-bpm-deployment");return definition;
         });
-        lenient().when(definitions.getProcessDefinitionBpmnModel(anyString())).thenAnswer(call->models.get(keyForId(call.getArgument(0))));
+        lenient().when(definitions.getProcessDefinitionBpmnModel(anyString())).thenAnswer(call->modelForId(call.getArgument(0)));
+        for(String key:List.of(upload,revision)) {
+            var selected=mock(ProcessDefinition.class);
+            lenient().when(selected.getId()).thenReturn(builtinId(key));
+            lenient().when(builtinWorkflows.require(key)).thenReturn(selected);
+        }
         configurePersistence(files,attributes,processes);
         transitions.setDefinitionTransitions(List.of(new DccExecutionDefinitionTransitions.Transition(id(upload),digest(upload),id(revision),digest(revision))));
         var bound=new DccBoundWorkflowContractResolver();wire(bound,"definitions",definitions,"processes",processes,"rounds",rounds,"attributes",attributes);
         var resolver=new DccLifecycleEffectiveContractResolver();wire(resolver,"boundContracts",bound);
         wire(contracts,"definitions",definitions,"files",files,"rounds",rounds,"sourceAttributes",attributes,"effectiveContractResolver",resolver,
-                "processes",processes,"projectAccess",access,"categoryPermissions",permissions,"masters",masters,"transitions",transitions);
+                "processes",processes,"builtinWorkflows",builtinWorkflows,"projectAccess",access,"categoryPermissions",permissions,
+                "masters",masters,"transitions",transitions);
+    }
+
+    private static Map<String,org.flowable.bpmn.model.BpmnModel> loadBuiltinModels() {
+        Map<String,org.flowable.bpmn.model.BpmnModel> result=new HashMap<>();
+        for(String kind:List.of("upload","revision")) {
+            String key=kind.equals("upload")?DccControlledFileProcessDefinitionKeys.UPLOAD:DccControlledFileProcessDefinitionKeys.REVISION;
+            String resource="dcc/workflow/"+kind+".bpmn20.xml";
+            try(var stream=DccW08PreparedUnitFixture.class.getClassLoader().getResourceAsStream(resource)) {
+                if(stream==null)throw new IllegalStateException("declared installed built-in BPMN resource missing: "+resource);
+                byte[] xml=stream.readAllBytes();
+                result.put(key,new BpmnXMLConverter().convertToBpmnModel((InputStreamProvider)()->new ByteArrayInputStream(xml),false,false));
+            } catch(java.io.IOException failure) { throw new IllegalStateException("declared installed built-in BPMN resource unreadable: "+resource,failure); }
+        }
+        return result;
     }
 
     static Map<String,org.flowable.bpmn.model.BpmnModel> loadLegacyModels() {
@@ -122,7 +145,13 @@ final class DccW08PreparedUnitFixture {
     private String key(DccControlledFileDO file){if("NEW".equals(file.getChangeType()))return DccControlledFileProcessDefinitionKeys.UPLOAD;
         if("REVISION".equals(file.getChangeType()))return DccControlledFileProcessDefinitionKeys.REVISION;throw new IllegalArgumentException("explicit fixture action missing");}
     private String id(String key){return key+":declared-unit-definition";}
-    private String keyForId(String id){return models.keySet().stream().filter(key->id(key).equals(id)).findFirst().orElse(null);}
+    private String builtinId(String key){return "DCC_SYSTEM_FIXED:"+key+":declared-unit-definition";}
+    private String keyForId(String id){return models.keySet().stream()
+            .filter(key->id(key).equals(id)||builtinId(key).equals(id)).findFirst().orElse(null);}
+    private org.flowable.bpmn.model.BpmnModel modelForId(String id){
+        String key=keyForId(id);if(key==null)return null;
+        return builtinId(key).equals(id)?builtinModels.get(key):models.get(key);
+    }
     private String digest(String key){return DccLifecycleEffectiveContractResolver.definitionDigest(models.get(key));}
     private static void wire(Object target,Object... values){for(int i=0;i<values.length;i+=2)ReflectionTestUtils.setField(target,(String)values[i],values[i+1]);}
 }

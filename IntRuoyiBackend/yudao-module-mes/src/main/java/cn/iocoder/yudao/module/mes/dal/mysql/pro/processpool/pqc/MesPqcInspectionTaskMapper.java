@@ -178,12 +178,22 @@ public interface MesPqcInspectionTaskMapper extends BaseMapperX<MesPqcInspection
                 .last("LIMIT 1"));
     }
 
+    default int updateDraftPatrolItemQuantities(Long id, Long activeOrderId, String draftJson) {
+        return update(null, new LambdaUpdateWrapper<MesPqcInspectionTaskDO>()
+                .set(MesPqcInspectionTaskDO::getDraftInspectionItemQuantityJson, draftJson)
+                .eq(MesPqcInspectionTaskDO::getId, id)
+                .eq(MesPqcInspectionTaskDO::getActiveOrderId, activeOrderId)
+                .eq(MesPqcInspectionTaskDO::getInspectionType, "PATROL")
+                .eq(MesPqcInspectionTaskDO::getTaskStatus, MesPqcInspectionTaskDO.TASK_STATUS_PENDING));
+    }
+
     default int updateSubmittedIfPending(Long id, Integer actualInspectionQuantity,
                                          String submittedContentHash,
                                          String pendingStatus, String submittedStatus) {
         return update(null, new LambdaUpdateWrapper<MesPqcInspectionTaskDO>()
                 .set(MesPqcInspectionTaskDO::getActualInspectionQuantity, actualInspectionQuantity)
                 .set(MesPqcInspectionTaskDO::getSubmittedContentHash, submittedContentHash)
+                .set(MesPqcInspectionTaskDO::getDraftInspectionItemQuantityJson, null)
                 .set(MesPqcInspectionTaskDO::getTaskStatus, submittedStatus)
                 .eq(MesPqcInspectionTaskDO::getId, id)
                 .eq(MesPqcInspectionTaskDO::getTaskStatus, pendingStatus));

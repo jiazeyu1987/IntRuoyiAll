@@ -1043,7 +1043,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 .simulationRunId(Boolean.TRUE.equals(reqBO.getSimulated()) ? reqBO.getSimulationRunId() : null)
                 .version(0)
                 .build();
-        preparePqcTaskPlan(activeOrder, qaSource);
+        List<PlannedPqcTask> pqcTaskPlan = preparePqcTaskPlan(activeOrder, qaSource);
         try {
             MesWorkflowDiagnostics.stage("PERSIST_ACTIVE_ORDER");
             activeOrderMapper.insert(activeOrder);
@@ -1064,6 +1064,9 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         }
         insertProcessSnapshots(activeOrder, erpFixedQuantity, routeSource.routeProcesses());
         freezePqcQaSourceSnapshot(activeOrder, qaSource);
+        if (!Boolean.TRUE.equals(activeOrder.getSimulated())) {
+            insertInitialPqcInspectionTasks(activeOrder, pqcTaskPlan);
+        }
         TeamMaintenanceAuditSupport.insertAudit(auditMapper, reqBO.getLeaderUserId(), "ADD_ACTIVE_ORDER",
                 "ACTIVE_ORDER", activeOrder.getId(), null,
                 activeOrder.toString());
@@ -2962,6 +2965,9 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                     .version(removed.getVersion() == null ? null : removed.getVersion() + 1)
                     .build();
             rebuildRecoveredActiveOrder(reactivated, snapshotSource);
+            if (!Boolean.TRUE.equals(reactivated.getSimulated())) {
+                handoffService.productionReady(reactivated.getId(), reqBO.getLeaderUserId());
+            }
             TeamMaintenanceAuditSupport.insertAudit(auditMapper, reqBO.getLeaderUserId(), "REACTIVATE_ACTIVE_ORDER",
                     "ACTIVE_ORDER", removed.getId(), removed.toString(),
                     reactivated + ", latestQaRegulationVersionId=" + snapshotSource.qaSource().version().getId());
@@ -3097,8 +3103,11 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         refreshActiveOrderSnapshot(activeOrder, snapshotSource);
         insertProcessSnapshots(activeOrder, snapshotSource.erpFixedQuantity(),
                 snapshotSource.routeSource().routeProcesses());
-        preparePqcTaskPlan(activeOrder, snapshotSource.qaSource());
+        List<PlannedPqcTask> pqcTaskPlan = preparePqcTaskPlan(activeOrder, snapshotSource.qaSource());
         freezePqcQaSourceSnapshot(activeOrder, snapshotSource.qaSource());
+        if (!Boolean.TRUE.equals(activeOrder.getSimulated())) {
+            insertInitialPqcInspectionTasks(activeOrder, pqcTaskPlan);
+        }
         return snapshotSource;
     }
 
@@ -3202,7 +3211,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         List<MesTeamLeaderActiveOrderRow> rows = originalActiveOrders.stream()
                 .map(activeOrder -> readErrors.containsKey(activeOrder.getId())
                         ? toBlockedActiveOrderRow(activeOrder, workOrdersById, productsById,
-                                readErrors.get(activeOrder.getId()))
+                                readErrors.get(activeOrder.getId()), progressByActiveOrderId.get(activeOrder.getId()))
                         : toActiveOrderRow(activeOrder, routeVersionsById,
                         routeNamesByActiveOrderId,
                         workOrdersById, productsById, progressByActiveOrderId, openAbnormalByWorkOrderId,
@@ -3535,7 +3544,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
 
     private void recordActiveOrderReadError(MesProcessPoolActiveOrderDO activeOrder, String stage,
                                            ServiceException ex, Map<Long, ServiceException> readErrors) {
-        readErrors.put(activeOrder.getId(), ex);
+        readErrors.putIfAbsent(activeOrder.getId(), ex);
         LOGGER.warn("Blocked active order read: activeOrderId={}, stage={}, code={}, message={}",
                 activeOrder.getId(), stage, ex.getCode(), ex.getMessage());
     }
@@ -3543,7 +3552,8 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
     private MesTeamLeaderActiveOrderRow toBlockedActiveOrderRow(MesProcessPoolActiveOrderDO activeOrder,
                                                                Map<Long, MesProWorkOrderDO> workOrders,
                                                                Map<Long, MesMdItemDO> products,
-                                                               ServiceException error) {
+                                                               ServiceException error,
+                                                               ActiveOrderProgress progress) {
         MesProWorkOrderDO workOrder = workOrders.get(activeOrder.getWorkOrderId());
         MesMdItemDO product = workOrder == null ? null : products.get(workOrder.getProductId());
         return new MesTeamLeaderActiveOrderRow()
@@ -3558,6 +3568,9 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 .setQuantity(workOrder == null ? null : workOrder.getQuantity())
                 .setRouteId(activeOrder.getRouteId()).setRouteVersionId(activeOrder.getRouteVersionId())
                 .setErpFixedQuantitySnapshot(activeOrder.getErpFixedQuantitySnapshot())
+                .setReportedProductionProgressPercent(progress == null ? null : progress.reportedProductionProgressPercent())
+                .setProductionProgressPercent(progress == null ? null : progress.productionProgressPercent())
+                .setInspectionProgressPercent(progress == null ? null : progress.inspectionProgressPercent())
                 .setActiveStatus(activeOrder.getActiveStatus()).setBusinessStatus(activeOrder.getBusinessStatus())
                 .setVersion(activeOrder.getVersion()).setJoinedAt(activeOrder.getJoinedAt())
                 .setRemovedAt(activeOrder.getRemovedAt()).setSimulated(activeOrder.getSimulated())
@@ -3685,22 +3698,14 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             try {
                 List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots =
                         snapshotsByActiveOrderId.getOrDefault(activeOrder.getId(), List.of());
-                List<ProcessIdentity> snapshotProcessIdentities = requireProgressProcessIdentities(activeOrder,
-                        snapshots);
-                Map<ProcessIdentity, BigDecimal> targetQuantityByProcess = progressTargetQuantities(activeOrder,
-                        snapshots);
                 List<MesProcessPoolReportAllocationDO> allocations =
                         allocationsByActiveOrderId.getOrDefault(activeOrder.getId(), List.of());
-                List<MesProProcessPoolEventDO> productionEvents = allocations.stream()
-                        .filter(allocation -> allocation.getAllocatedQuantity().signum() > 0)
-                        .map(MesProcessPoolReportAllocationDO::getEventId).distinct()
-                        .map(productionEventsById::get).filter(Objects::nonNull).toList();
-                Map<ActiveOrderProcessIdentity, BigDecimal> progressQuantityByProcess =
-                        resolveConservativeProcessProgressQuantities(activeOrder, snapshots,
-                                allocations, productionEvents);
+                ProductionProgress production = calculateActiveOrderProductionProgress(activeOrder,
+                        routeVersionsById.get(activeOrder.getRouteVersionId()), snapshots, allocations,
+                        approvedByOrder.getOrDefault(activeOrder.getId(), List.of()), productionEventsById);
                 List<MesTeamLeaderActiveOrderRow.ProcessRemainingQuantity> processRemainingQuantities =
-                        resolveProcessRemainingQuantities(activeOrder, snapshots, progressQuantityByProcess,
-                                productionEvents, allocations);
+                        resolveProcessRemainingQuantities(activeOrder, snapshots, production.reportedQuantities(),
+                                production.events(), allocations);
                 int quantityConflictProcessCount = (int) processRemainingQuantities.stream()
                         .filter(item -> Boolean.TRUE.equals(item.getQuantityConflict()))
                         .count();
@@ -3708,20 +3713,12 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                         .map(MesTeamLeaderActiveOrderRow.ProcessRemainingQuantity::getOverageQuantity)
                         .filter(Objects::nonNull)
                         .reduce(BigDecimal.ZERO, BigDecimal::add);
-                List<ProcessIdentity> processIdentities = resolveFormalProgressProcessIdentities(activeOrder,
-                        routeVersionsById.get(activeOrder.getRouteVersionId()), snapshotProcessIdentities);
-                var approvedAllocations = approvedByOrder.getOrDefault(activeOrder.getId(), List.of());
-                var approvedProgressQuantityByProcess = approvedAllocations.size() == allocations.size()
-                        ? progressQuantityByProcess : resolveConservativeProcessProgressQuantities(activeOrder,
-                                snapshots, approvedAllocations, productionEvents);
-                BigDecimal productionProgressPercent = calculateProductionProgressPercent(activeOrder,
-                        processIdentities, targetQuantityByProcess, approvedProgressQuantityByProcess);
                 List<MesPqcInspectionTaskDO> pqcTasks = pqcTasksByActiveOrderId.getOrDefault(activeOrder.getId(),
                         List.of());
                 List<MesProcessPoolOrderProcessCompletionDO> completions = completionsByWorkOrderId
                         .getOrDefault(activeOrder.getWorkOrderId(), List.of());
                 progressByActiveOrderId.put(activeOrder.getId(), new ActiveOrderProgress(
-                        productionProgressPercent,
+                        production.reportedPercent(), production.approvedPercent(),
                         calculateInspectionProgressPercent(pqcTasks, pqcCoverageService.missingExpectedPqcTaskIdentities(activeOrder, pqcTasks).size(),
                                 concessionProgressResolver.completedTaskIds(activeOrder, pqcTasks)),
                         hasFormalProductionReview(activeOrder, snapshots, completions),
@@ -3729,15 +3726,95 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                         quantityConflictProcessCount > 0,
                         quantityConflictProcessCount,
                         overageQuantity,
-                        productionEvents.stream().anyMatch(event -> hasAbnormalProductionParameters(activeOrder.getId(), event))));
+                        production.events().stream().anyMatch(event -> hasAbnormalProductionParameters(activeOrder.getId(), event))));
             } catch (ServiceException ex) {
                 if (!isKnownActiveOrderReadError(ex)) {
                     throw ex;
                 }
                 recordActiveOrderReadError(activeOrder, "progress", ex, readErrors);
+                ActiveOrderProgressPercentages percentages = loadAvailableActiveOrderProgressPercentages(
+                        activeOrder, routeVersionsById, snapshotsByActiveOrderId, allocationsByActiveOrderId,
+                        approvedByOrder, productionEventsById, pqcTasksByActiveOrderId, readErrors);
+                progressByActiveOrderId.put(activeOrder.getId(), new ActiveOrderProgress(
+                        percentages.reportedProductionProgressPercent(), percentages.productionProgressPercent(),
+                        percentages.inspectionProgressPercent(),
+                        false, List.of(), false, 0, BigDecimal.ZERO, false));
             }
         });
         return progressByActiveOrderId;
+    }
+
+
+    /** Keep production and inspection percentages independent when one source is invalid. */
+    private ActiveOrderProgressPercentages loadAvailableActiveOrderProgressPercentages(
+            MesProcessPoolActiveOrderDO activeOrder,
+            Map<Long, MesProRouteVersionDO> routeVersionsById,
+            Map<Long, List<MesProcessPoolActiveOrderProcessSnapshotDO>> snapshotsByActiveOrderId,
+            Map<Long, List<MesProcessPoolReportAllocationDO>> allocationsByActiveOrderId,
+            Map<Long, List<MesProcessPoolReportAllocationDO>> approvedByOrder,
+            Map<Long, MesProProcessPoolEventDO> productionEventsById,
+            Map<Long, List<MesPqcInspectionTaskDO>> pqcTasksByActiveOrderId,
+            Map<Long, ServiceException> readErrors) {
+        BigDecimal reportedProductionProgressPercent = null;
+        BigDecimal productionProgressPercent = null;
+        try {
+            ProductionProgress production = calculateActiveOrderProductionProgress(activeOrder,
+                    routeVersionsById.get(activeOrder.getRouteVersionId()),
+                    snapshotsByActiveOrderId.getOrDefault(activeOrder.getId(), List.of()),
+                    allocationsByActiveOrderId.getOrDefault(activeOrder.getId(), List.of()),
+                    approvedByOrder.getOrDefault(activeOrder.getId(), List.of()), productionEventsById);
+            reportedProductionProgressPercent = production.reportedPercent();
+            productionProgressPercent = production.approvedPercent();
+        } catch (ServiceException ex) {
+            if (!isKnownActiveOrderReadError(ex)) throw ex;
+            recordActiveOrderReadError(activeOrder, "productionProgress", ex, readErrors);
+        }
+
+        BigDecimal inspectionProgressPercent = null;
+        try {
+            inspectionProgressPercent = calculateActiveOrderInspectionProgressPercent(activeOrder,
+                    pqcTasksByActiveOrderId);
+        } catch (ServiceException ex) {
+            if (!isKnownActiveOrderReadError(ex)) throw ex;
+            recordActiveOrderReadError(activeOrder, "inspectionProgress", ex, readErrors);
+        }
+        return new ActiveOrderProgressPercentages(reportedProductionProgressPercent, productionProgressPercent,
+                inspectionProgressPercent);
+    }
+
+    private static ProductionProgress calculateActiveOrderProductionProgress(
+            MesProcessPoolActiveOrderDO activeOrder, MesProRouteVersionDO routeVersion,
+            List<MesProcessPoolActiveOrderProcessSnapshotDO> snapshots,
+            List<MesProcessPoolReportAllocationDO> allocations,
+            List<MesProcessPoolReportAllocationDO> approvedAllocations,
+            Map<Long, MesProProcessPoolEventDO> productionEventsById) {
+        List<ProcessIdentity> processIdentities = resolveFormalProgressProcessIdentities(activeOrder,
+                routeVersion, requireProgressProcessIdentities(activeOrder, snapshots));
+        Map<ProcessIdentity, BigDecimal> targetQuantityByProcess = progressTargetQuantities(activeOrder, snapshots);
+        List<MesProProcessPoolEventDO> productionEvents = allocations.stream()
+                .filter(allocation -> allocation.getAllocatedQuantity().signum() > 0)
+                .map(MesProcessPoolReportAllocationDO::getEventId).distinct()
+                .map(productionEventsById::get).filter(Objects::nonNull).toList();
+        Map<ActiveOrderProcessIdentity, BigDecimal> progressQuantityByProcess =
+                resolveConservativeProcessProgressQuantities(activeOrder, snapshots, allocations, productionEvents);
+        // 报工与批准共用正式路线、目标和物料折算。只有批准进度参与完工判断。
+        BigDecimal reported = calculateProductionProgressPercent(activeOrder, processIdentities,
+                targetQuantityByProcess, progressQuantityByProcess);
+        BigDecimal approved = approvedAllocations.size() == allocations.size() ? reported
+                : calculateProductionProgressPercent(activeOrder, processIdentities, targetQuantityByProcess,
+                        resolveConservativeProcessProgressQuantities(activeOrder, snapshots,
+                                approvedAllocations, productionEvents));
+        return new ProductionProgress(reported, approved, progressQuantityByProcess, productionEvents);
+    }
+
+    private BigDecimal calculateActiveOrderInspectionProgressPercent(
+            MesProcessPoolActiveOrderDO activeOrder,
+            Map<Long, List<MesPqcInspectionTaskDO>> pqcTasksByActiveOrderId) {
+        List<MesPqcInspectionTaskDO> pqcTasks = pqcTasksByActiveOrderId
+                .getOrDefault(activeOrder.getId(), List.of());
+        return calculateInspectionProgressPercent(pqcTasks,
+                pqcCoverageService.missingExpectedPqcTaskIdentities(activeOrder, pqcTasks).size(),
+                concessionProgressResolver.completedTaskIds(activeOrder, pqcTasks));
     }
 
     /** 保留旧的内部读取签名，供不需要诊断集合的严格调用和既有测试使用。 */
@@ -3881,9 +3958,9 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
             if (targetQuantity == null || targetQuantity.signum() <= 0) {
                 throw exception(PRO_PROCESS_POOL_ORDER_PROCESS_TARGET_REQUIRED, activeOrder.getId());
             }
-            BigDecimal approvedQuantity = progressQuantityByProcess.getOrDefault(new ActiveOrderProcessIdentity(
+            BigDecimal quantity = progressQuantityByProcess.getOrDefault(new ActiveOrderProcessIdentity(
                     activeOrder.getId(), process.routeProcessId(), process.processId()), BigDecimal.ZERO);
-            processRatios.add(MesOutputMaterialProgressCalculator.processCompletionRatio(approvedQuantity, targetQuantity));
+            processRatios.add(MesOutputMaterialProgressCalculator.processCompletionRatio(quantity, targetQuantity));
         }
         return MesOutputMaterialProgressCalculator.productionProgressPercent(processRatios);
     }
@@ -4001,6 +4078,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 .setRouteVersionNo(routeVersion.getVersionNo())
                 .setErpFixedQuantitySnapshot(activeOrder.getErpFixedQuantitySnapshot())
                 .setProcessRemainingQuantities(progress.processRemainingQuantities())
+                .setReportedProductionProgressPercent(progress.reportedProductionProgressPercent())
                 .setProductionProgressPercent(progress.productionProgressPercent())
                 .setInspectionProgressPercent(progress.inspectionProgressPercent())
                 .setFormalProductionReviewComplete(progress.formalProductionReviewComplete())
@@ -4422,7 +4500,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                         addPlannedPqcTask(activeOrder, plans,
                                 new PlannedPqcTask(source.regulation(), source.version(), qaProcess, itemCode, rule,
                                         itemPlan.getValue(), MesPqcInspectionItemPlan.encode(Map.of(itemCode, itemPlan.getValue())),
-                                        JsonUtils.toJsonString(itemSampling)));
+                                        itemSampling.isEmpty() ? null : JsonUtils.toJsonString(itemSampling)));
                     }
                 }
             }
@@ -4451,6 +4529,48 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                             + "，qaProcessId=" + plan.qaProcess().getId()
                             + "，qaItemCode=" + plan.qaItemCode()
                             + "，inspectionRuleKey=" + plan.rule().ruleKey());
+        }
+    }
+
+    private void insertInitialPqcInspectionTasks(MesProcessPoolActiveOrderDO activeOrder,
+                                                List<PlannedPqcTask> taskPlan) {
+        if (activeOrder.getJoinedAt() == null) {
+            throw exception(PRO_PQC_INSPECTION_TASK_GENERATION_BLOCKED,
+                    "活跃订单缺少实际加入时间，activeOrderId=" + activeOrder.getId());
+        }
+        LocalDate businessDate = activeOrder.getJoinedAt().toLocalDate();
+        for (PlannedPqcTask plan : taskPlan) {
+            // 末检仍由质检员在整单末检入口发起，不提前生成。入池时只做配置预检。
+            if (INSPECTION_TYPE_FINAL.equals(plan.rule().inspectionType())) continue;
+            MesPqcInspectionTaskDO task = MesPqcInspectionTaskDO.builder()
+                    .activeOrderId(activeOrder.getId())
+                    .inspectionGroupNo(1)
+                    .workOrderId(activeOrder.getWorkOrderId())
+                    .routeId(activeOrder.getRouteId())
+                    .routeVersionId(activeOrder.getRouteVersionId())
+                    .dccProjectCodeId(plan.regulation().getDccProjectCodeId())
+                    .qaRegulationId(plan.regulation().getId())
+                    .qaProcessId(plan.qaProcess().getId())
+                    .qaItemCode(plan.qaItemCode())
+                    .regulationVersionId(plan.version().getId())
+                    .qaRegulationVersionNo(plan.version().getVersionNo())
+                    .inspectionType(plan.rule().inspectionType())
+                    .inspectionRuleKey(plan.rule().ruleKey())
+                    .businessDate(businessDate)
+                    .shiftCode(plan.rule().shiftCode())
+                    .roundNo(DEFAULT_ROUND_NO)
+                    .plannedInspectionQuantity(plan.plannedQuantity())
+                    .inspectionItemPlanJson(plan.inspectionItemPlanJson())
+                    .inspectionSamplingPlanJson(plan.inspectionSamplingPlanJson())
+                    .actualInspectionQuantity(0)
+                    .taskStatus(PQC_STATUS_PENDING)
+                    .build();
+            if (pqcInspectionTaskMapper.insert(task) != 1) {
+                throw new IllegalStateException("加入活跃订单时创建PQC检验任务失败：activeOrderId="
+                        + activeOrder.getId() + "，regulationVersionId=" + plan.version().getId()
+                        + "，qaProcessId=" + plan.qaProcess().getId() + "，qaItemCode=" + plan.qaItemCode()
+                        + "，inspectionRuleKey=" + plan.rule().ruleKey());
+            }
         }
     }
 
@@ -4904,7 +5024,18 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
         return true;
     }
 
-    private record ActiveOrderProgress(BigDecimal productionProgressPercent, BigDecimal inspectionProgressPercent,
+    private record ProductionProgress(BigDecimal reportedPercent, BigDecimal approvedPercent,
+                                      Map<ActiveOrderProcessIdentity, BigDecimal> reportedQuantities,
+                                      List<MesProProcessPoolEventDO> events) {
+    }
+
+    private record ActiveOrderProgressPercentages(BigDecimal reportedProductionProgressPercent,
+                                                  BigDecimal productionProgressPercent,
+                                                  BigDecimal inspectionProgressPercent) {
+    }
+
+    private record ActiveOrderProgress(BigDecimal reportedProductionProgressPercent, BigDecimal productionProgressPercent,
+                                       BigDecimal inspectionProgressPercent,
                                        boolean formalProductionReviewComplete,
                                        List<MesTeamLeaderActiveOrderRow.ProcessRemainingQuantity>
                                                processRemainingQuantities,

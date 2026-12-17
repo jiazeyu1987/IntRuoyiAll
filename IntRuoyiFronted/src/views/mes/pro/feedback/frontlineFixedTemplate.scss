@@ -1893,11 +1893,11 @@
   width: 62px;
   height: 62px;
   place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.4);
+  border: 0;
   border-radius: 16px;
-  background: linear-gradient(145deg, #12a17a 0%, #07815f 100%);
-  color: #fff;
-  box-shadow: 0 7px 18px rgba(7, 129, 95, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  background: transparent;
+  color: #07815f;
+  box-shadow: none;
 }
 
 .frontline-production-order-icon svg {
@@ -1994,7 +1994,7 @@
 }
 
 .frontline-production-stage .frontline-production-process-nav-card .frontline-production-process-current .top-value {
-  color: #078766;
+  color: inherit;
   font-size: clamp(24px, 1.82vw, 35px);
   font-weight: 700;
   line-height: 1.15;
@@ -2501,19 +2501,19 @@
 }
 
 .frontline-production-stage .frontline-production-device-tabs {
-  grid-template-columns: minmax(0, 1fr);
-  grid-auto-rows: 40px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 86px;
   gap: 6px;
   flex: 0 1 auto;
   min-height: 0;
-  max-height: 192px;
+  max-height: 178px;
   overflow: auto;
 }
 
 .frontline-production-stage .frontline-production-device-card {
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: minmax(0, 1fr);
-  height: 40px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 44px 40px;
+  height: 86px;
   border-width: 1px;
   border-radius: 10px;
   background: #ffffff;
@@ -2530,10 +2530,10 @@
 }
 
 .frontline-production-stage .frontline-production-device-card .device-tab {
-  padding: 0 42px;
+  padding: 0 44px;
   background: transparent;
   color: var(--frontline-ink);
-  font-size: 17px;
+  font-size: 20px;
   font-weight: 700;
   text-align: left;
 }
@@ -2541,21 +2541,54 @@
 .frontline-production-stage .frontline-production-device-card .device-tab-selection {
   position: absolute;
   top: 50%;
-  left: 9px;
-  width: 24px;
-  height: 24px;
+  left: 1px;
+  width: 44px;
+  height: 44px;
   padding: 0;
+  border: 0;
+  background: transparent;
   transform: translateY(-50%);
 }
 
-.frontline-production-stage .frontline-production-device-metering-validity {
-  grid-column: 2;
-  grid-row: 1;
-  display: flex;
-  min-height: 0;
-  padding: 0 10px;
+.frontline-production-stage .frontline-production-device-card .device-tab-selection::before {
+  position: absolute;
+  inset: 8px;
+  border: 2px solid #8a9490;
+  border-radius: 5px;
+  background: #ffffff;
+  content: '';
+}
+
+.frontline-production-stage .frontline-production-device-card.active .device-tab-selection {
   border: 0;
   background: transparent;
+}
+
+.frontline-production-stage .frontline-production-device-card.active .device-tab-selection::before {
+  border-color: #0b8c6e;
+  background: #0b8c6e;
+}
+
+.frontline-production-stage .frontline-production-device-metering-validity {
+  grid-column: 1;
+  grid-row: 2;
+  display: flex;
+  min-width: 0;
+  min-height: 40px;
+  justify-content: flex-start;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+}
+
+.frontline-production-stage .frontline-production-device-metering-validity span {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+}
+
+.frontline-production-stage .frontline-production-device-metering-validity em {
+  font-size: 16px;
 }
 
 .frontline-production-stage .frontline-production-device-current {
@@ -4305,7 +4338,7 @@
 .frontline-production-stage .frontline-production-process-current,
 .frontline-picker--production-process .frontline-picker__option {
   &[data-production-quantity-status='empty'] { color: #000; }
-  &[data-production-quantity-status='partial'] { color: #ca8a04; }
+  &[data-production-quantity-status='partial'] { color: #d4b600; }
   &[data-production-quantity-status='complete'] { color: #15805f; }
   &[data-production-quantity-status='exceeded'] { color: #dc2626; }
 }

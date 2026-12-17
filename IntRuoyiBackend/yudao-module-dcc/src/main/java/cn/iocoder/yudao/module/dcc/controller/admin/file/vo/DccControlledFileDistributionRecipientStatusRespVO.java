@@ -9,6 +9,7 @@ public class DccControlledFileDistributionRecipientStatusRespVO {
 
     private Long id;
     private Long userId;
+    private String recipientRole;
     private LocalDateTime readAt;
     private LocalDateTime acknowledgedAt;
     private String ackComment;

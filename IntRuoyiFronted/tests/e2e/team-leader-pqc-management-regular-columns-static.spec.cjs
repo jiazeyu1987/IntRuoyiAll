@@ -31,6 +31,8 @@ const expectedBusinessPairs = [
   ['process', '工序'],
   ['workOrder', '生产订单'],
   ['completionQuantity', '检验数量'],
+  ['lossQuantity', '损耗数量'],
+  ['pqcResult', '检验结果'],
   ['product', '产品'],
   ['inspectionTask', '检验类型/轮次']
 ]
@@ -38,7 +40,7 @@ const expectedBusinessPairs = [
 assert.deepEqual(
   businessPairs.map((column) => [column.key, column.label]),
   expectedBusinessPairs,
-  'PQC管理常规列表只能默认显示截图中的业务列。'
+  'PQC管理应在检验数量后默认显示损耗数量和检验结果。'
 )
 assert.match(
   pqcDefaultColumns,
@@ -47,6 +49,7 @@ assert.match(
 )
 
 const detailOnlyKeys = [
+  'lossBreakdown',
   'inspectionItems',
   'equipmentSnapshot',
   'selectedDevice',
@@ -65,13 +68,9 @@ for (const key of detailOnlyKeys) {
   )
 }
 
-for (const key of ['lossQuantity', 'lossBreakdown']) {
-  assert.doesNotMatch(
-    pqcDefaultColumns,
-    new RegExp(`key:\\s*'${key}'`),
-    `${key} must be hidden from the PQC管理 regular default columns.`
-  )
-}
+assert.match(page, /prop="lossQuantity"[\s\S]*?resolveSubmissionLossQuantity\(row\)/)
+assert.match(page, /prop="pqcResult"[\s\S]*?formatPqcJudgement\(row.pqcResult\)[\s\S]*?resolvePqcSampleSummary\(row\)/)
+assert.match(page, /key: 'pqcResult',\s*label: '检验结果',\s*type: 'select',[\s\S]*?value: 'SUCCESS'[\s\S]*?value: 'FAILURE'/)
 
 const detailTabMarker = 'data-pqc-leader-detail-tab'
 const detailMarkerIndex = page.indexOf(detailTabMarker)
@@ -94,4 +93,4 @@ assert.match(
   'PQC详情必须继续展示标准和样本值的正式格式化结果。'
 )
 
-console.log('PASS: PQC管理常规列表只保留截图列，检验明细留在详情页')
+console.log('PASS: PQC管理列表显示检验结果和损耗数量，逐件明细留在详情页')

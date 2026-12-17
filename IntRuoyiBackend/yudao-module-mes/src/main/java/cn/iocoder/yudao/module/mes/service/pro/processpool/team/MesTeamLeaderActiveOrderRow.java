@@ -35,6 +35,7 @@ public class MesTeamLeaderActiveOrderRow {
     private String routeVersionNo;
     private BigDecimal erpFixedQuantitySnapshot;
     private List<ProcessRemainingQuantity> processRemainingQuantities = List.of();
+    private BigDecimal reportedProductionProgressPercent;
     private BigDecimal productionProgressPercent;
     private BigDecimal inspectionProgressPercent;
     private Boolean formalProductionReviewComplete;

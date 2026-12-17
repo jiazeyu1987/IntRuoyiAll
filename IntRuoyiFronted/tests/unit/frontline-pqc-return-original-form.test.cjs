@@ -88,9 +88,11 @@ function extract(names) {
   return ts.transpileModule(statements.map(statement => statement.getText(ast)).join('\n') + `\nreturn {${names.join(',')}}`, {compilerOptions: {target: ts.ScriptTarget.ES2022}}).outputText
 }
 test('original form hydrates every returned sample and quantity without replacing edits', () => {
-  const option = {returnedSubmission: detail, plannedInspectionQuantity: 1}
+  const option = {returnedSubmission: detail, plannedInspectionQuantity: 1, inspectionItems: [{itemCode: 'A'}]}
   const values = {}, selections = {}
   const deps = {
+    mapPqcInspectionItem: item => ({key: item.itemCode, type: 'number'}), getPqcInspectionQuantityForItem: () => 2,
+    isPqcNumericValue: value => Number.isFinite(Number(value)), pqcNumericEntryConfirmed: {},
     getPqcTaskDraft: () => ({}), getPqcPieceStateKeyForTask: key => key,
     pqcPieceValues: values, getPqcItemSelection: key => selections[key] ||= {}
   }
@@ -98,6 +100,7 @@ test('original form hydrates every returned sample and quantity without replacin
   assert.deepEqual(methods.createPqcTaskDraftState(option), {inspectionQuantity: 2, scrapQuantity: 0, itemQuantities: {A: 2}})
   methods.hydrateReturnedPqcTask(option)
   assert.deepEqual(values.A, ['2', '3'])
+  assert.equal(deps.pqcNumericEntryConfirmed.A, true)
   selections.A = { selectedEquipmentId: 24, selectedEquipmentNumber: 'FM-E-24' }
   values.A[0] = '4'
   methods.hydrateReturnedPqcTask(option)
@@ -113,11 +116,11 @@ test('PQC uses its original editable screen while the separate return dialog rem
 
 test('readonly and in-flight equipment changes cannot mutate selections', () => {
   const { ref } = require('vue')
-  const pqcSelectedTaskReadonly = ref(true), payloadLoading = ref(false), pqcSubmitResultUncertain = ref(false)
-  const h = new Function('pqcSelectedTaskReadonly', 'payloadLoading', 'pqcSubmitResultUncertain',
-    extract(['updatePqcItemSelectedEquipment']))(pqcSelectedTaskReadonly, payloadLoading, pqcSubmitResultUncertain)
+  const activePqcTaskOption = ref({taskStatus: 'SUBMITTED'}), payloadLoading = ref(false), pqcSubmitResultUncertain = ref(false)
+  const h = new Function('activePqcTaskOption', 'payloadLoading', 'pqcSubmitResultUncertain',
+    extract(['updatePqcItemSelectedEquipment']))(activePqcTaskOption, payloadLoading, pqcSubmitResultUncertain)
   assert.doesNotThrow(() => h.updatePqcItemSelectedEquipment('A', {}))
-  pqcSelectedTaskReadonly.value = false
+  activePqcTaskOption.value.taskStatus = 'PENDING'
   payloadLoading.value = true
   assert.doesNotThrow(() => h.updatePqcItemSelectedEquipment('A', {}))
   payloadLoading.value = false

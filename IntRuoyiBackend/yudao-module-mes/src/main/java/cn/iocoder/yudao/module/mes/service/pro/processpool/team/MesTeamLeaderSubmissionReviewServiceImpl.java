@@ -215,13 +215,14 @@ public class MesTeamLeaderSubmissionReviewServiceImpl implements MesTeamLeaderSu
                 || !Objects.equals(observedEvent.getFeedbackSourceId(), event.getFeedbackSourceId())) {
             throw exception(PRO_PROCESS_POOL_EVENT_CONTEXT_REQUIRED, "pqcReview.submissionGroup.members");
         }
+        // 同一次巡检可以提交多个 QA 工序，每条记录仍须有自己的工序。
         Long activeOrderId = resolvePqcInspectionTask(event).getActiveOrderId();
         for (MesProProcessPoolEventDO member : members) {
             if (!Objects.equals(observedEvent.getTenantId(), member.getTenantId())
                     || !Objects.equals(groupId, submissionGroupId(member))
                     || !Objects.equals(event.getWorkOrderId(), member.getWorkOrderId())
                     || !Objects.equals(event.getRouteId(), member.getRouteId())
-                    || !Objects.equals(event.getQaProcessId(), member.getQaProcessId())
+                    || member.getQaProcessId() == null
                     || !Objects.equals(event.getActualEmployeeId(), member.getActualEmployeeId())
                     || !Objects.equals(event.getFeedbackSourceType(), member.getFeedbackSourceType())
                     || !Objects.equals(activeOrderId, resolvePqcInspectionTask(member).getActiveOrderId())) {

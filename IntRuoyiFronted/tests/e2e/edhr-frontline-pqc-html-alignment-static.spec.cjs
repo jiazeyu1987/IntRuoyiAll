@@ -25,8 +25,10 @@ for (const label of ['检验项目', '检验方法 \/ 标准', '检验数量', '
   assert.match(source, new RegExp(`label="${label}"`), `检查列表缺少“${label}”列。`)
 }
 
-assert.ok(inspectionTable.includes('label="首检 / 巡检 / 末检"') && inspectionTable.includes("PQC_INSPECTION_RULE_LABELS[row.ruleKey]"))
-assert.match(inspectionTable, /data-pqc-row-signature[\s\S]*signPqcInspectionRow\(row\)/)
+assert.ok(inspectionTable.includes('label="\u68\u9a8c\u65b9\u5f0f"') &&
+  inspectionTable.includes('<span>{{ PQC_INSPECTION_RULE_LABELS[row.ruleKey] }}</span>') &&
+  !inspectionTable.includes('data-pqc-row-activate') &&
+  !inspectionTable.includes('@click="activatePqcInspectionRow(row)"'))
 assert.match(source, /row.taskOption.submittedByName[\s\S]*formatDateTimeValue\(row.taskOption.submittedAt\)[\s\S]*data-pqc-row-signature/)
 assert.match(inspectionTable, /data-pqc-row-inspection-quantity[\s\S]*updatePqcRouteRowInspectionQuantity/)
 assert.match(source, /row\.ruleKey === 'FIRST' && row\.item\.firstInspectionQuantity/)

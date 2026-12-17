@@ -73,6 +73,11 @@ export interface FrontlineDeviceEmployeeState {
   lastError?: string
 }
 
+const frontlinePqcActiveOrderRequests = new WeakMap<
+  FrontlineDeviceEmployeeState,
+  Promise<FrontlineActiveOrderVO[]>
+>()
+
 export const createFrontlineDeviceEmployeeState = (): FrontlineDeviceEmployeeState => ({
   activeOrderOptions: [],
   productionProcessOptions: [],
@@ -182,8 +187,13 @@ export const loadFrontlineDeviceProcesses = async (state: FrontlineDeviceEmploye
 export const loadFrontlinePqcActiveOrders = async (state: FrontlineDeviceEmployeeState, isCurrent: () => boolean = () => true) => {
   state.loadingActiveOrders = true
   state.lastError = undefined
+  let request = frontlinePqcActiveOrderRequests.get(state)
   try {
-    const activeOrders = await ProFeedbackApi.getFrontlinePqcActiveOrders()
+    if (!request) {
+      request = ProFeedbackApi.getFrontlinePqcActiveOrders()
+      frontlinePqcActiveOrderRequests.set(state, request)
+    }
+    const activeOrders = await request
     if (!isCurrent()) return activeOrders
     state.activeOrderOptions = activeOrders
     pruneFrontlinePqcProcessCache(state, activeOrders)
@@ -193,6 +203,9 @@ export const loadFrontlinePqcActiveOrders = async (state: FrontlineDeviceEmploye
     if (isCurrent()) state.lastError = resolveFrontlineErrorMessage(error)
     throw error
   } finally {
+    if (request && frontlinePqcActiveOrderRequests.get(state) === request) {
+      frontlinePqcActiveOrderRequests.delete(state)
+    }
     if (isCurrent()) state.loadingActiveOrders = false
   }
 }
@@ -622,8 +635,18 @@ export const switchFrontlinePqcActualEmployee = async (
   state.template = undefined
   state.loadingTemplate = true
   state.lastError = undefined
+  console.info('[PQC签名诊断] 请求切换实际填写员工', payload)
   try {
     const result = await ProFeedbackApi.switchFrontlinePqcActualEmployee(payload)
+    console.info('[PQC签名诊断] 实际填写员工切换成功', {
+      request: payload,
+      response: {
+        actualEmployeeId: result.actualEmployeeId,
+        routeId: result.routeId,
+        regulationVersionId: result.regulationVersionId,
+        qaProcessId: result.qaProcessId
+      }
+    })
     if (state.employeeSwitchRequestToken !== requestToken) {
       return result
     }
@@ -631,6 +654,10 @@ export const switchFrontlinePqcActualEmployee = async (
     state.template = result.template
     return result
   } catch (error) {
+    console.error('[PQC签名诊断] 实际填写员工切换失败', {
+      request: payload,
+      message: resolveFrontlineErrorMessage(error)
+    })
     if (state.employeeSwitchRequestToken !== requestToken) {
       throw error
     }

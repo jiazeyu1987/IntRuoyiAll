@@ -42,10 +42,34 @@ const chunks = sf.statements.filter(n => ts.isVariableStatement(n) && n.declarat
 const js = ts.transpile(chunks, { target: ts.ScriptTarget.ES2020 })
 const api = new Function(js + ';return {' + wanted.join(',') + '}')()
 const buildRows = api.buildProductionRecordRows
-for (const materials of [[], [{ outputQuantity: 99, lossQuantity: 9 }], [{}, {}]]) {
-  const rows = buildRows({ submissions: [{ eventId: 327089, originalOutputQuantity: 25, originalLossQuantity: 1, submittedQuantity: 22, materials }] })
+const check = require('node:assert/strict')
+const eventBase = { eventId: 327089, originalOutputQuantity: 25, originalLossQuantity: 1, submittedQuantity: 22 }
+const materialA = { materialCode: 'A', materialName: '胶塞', materialSpecification: '20ml', outputQuantity: '99', lossQuantity: 9 }
+const materialB = { materialCode: 'B', materialName: '套筒', materialSpecification: '43度', outputQuantity: 17, lossQuantity: '0' }
+const materialC = { materialCode: 'C', materialName: '芯杆', outputQuantity: 0, lossQuantity: 2 }
+for (const materials of [[], [materialA], [materialA, materialB, materialC]]) {
+  const rows = buildRows({ submissions: [{ ...eventBase, materials }] })
   assert(rows.length === 1 && rows[0].outputQuantity === 25 && rows[0].lossQuantity === 1 && rows[0].totalQuantity === 26, 'Formal quantities once')
   assert(api.buildProductionRecordTotals(rows).totalQuantity === 26, 'Real totals')
+  const actual = rows[0].outputRows.map(line => [line.material?.materialCode, line.outputQuantity, line.lossQuantity, line.totalQuantity])
+  check.deepEqual(actual, materials.length
+    ? [['A', 99, 9, 108], ['B', 17, 0, 17], ['C', 0, 2, 2]].slice(0, materials.length)
+    : [[undefined, 25, 1, 26]])
+}
+const corrected = buildRows({ submissions: [{ ...eventBase, currentOutputQuantity: 24, currentLossQuantity: 3, materials: [materialA, materialB] }] })
+check.equal(api.buildProductionRecordTotals(corrected).totalQuantity, 27)
+check.deepEqual(corrected[0].outputRows.map(line => line.outputQuantity), [99, 17])
+for (const field of ['outputQuantity', 'lossQuantity']) for (const missing of [undefined, null, '', NaN]) {
+  check.throws(() => buildRows({ submissions: [{ ...eventBase, materials: [materialA, { ...materialB, [field]: missing }] }] }),
+    /生产事件 327089 输出物料 B 缺少正式提交数量/)
+}
+check.doesNotMatch(component, /物料核查：|v-for="[^"\n]*buildProductionRecordEvidenceRows\(row\)/, 'No separate material checks below production rows')
+const mainRows = component.match(/<tr\s+v-for="\(output, outputIndex\) in row\.outputRows"[\s\S]*?<\/tr>/g)
+check.equal(mainRows?.length, 2, 'Inline and dialog tables both render one row per output')
+for (const mainRow of mainRows) {
+  for (const field of ['materialCode', 'materialName', 'materialSpecification']) check.ok(mainRow.includes('output.material?.' + field))
+  for (const field of ['outputQuantity', 'lossQuantity', 'totalQuantity']) check.ok(mainRow.includes('formatTraceQuantity(output.' + field + ')'))
+  check.ok(mainRow.includes(':rowspan="row.outputRows.length"'))
 }
 const rows = buildRows({submissions:[{eventId:1,originalOutputQuantity:25,originalLossQuantity:1},{eventId:2,originalOutputQuantity:26,originalLossQuantity:0}]})
 const totals = api.buildProductionRecordTotals(rows)

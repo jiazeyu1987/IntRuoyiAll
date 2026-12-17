@@ -27,6 +27,9 @@ public class DccControlledFileDistributionRecipientDO extends BaseDO {
     private Long tenantId;
     private Long distributionId;
     private Long userId;
+    private String recipientRole;
+    private Long designatedByUserId;
+    private LocalDateTime designatedAt;
     private Long messageJobId;
     private LocalDateTime readAt;
     private LocalDateTime acknowledgedAt;

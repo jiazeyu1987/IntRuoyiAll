@@ -24,7 +24,9 @@ class MesFrontlinePqcReviewHistoryReaderTest {
     private final MesProcessPoolSubmissionReviewMapper reviews = mock(MesProcessPoolSubmissionReviewMapper.class);
     private final AdminUserApi users = mock(AdminUserApi.class);
     private final MesSignedReturnCorrectionResolver corrections = mock(MesSignedReturnCorrectionResolver.class);
-    private final MesFrontlinePqcReviewHistoryReader reader = new MesFrontlinePqcReviewHistoryReader(reviews, users, corrections);
+    private final MesFrontlinePqcReviewSignatureReader reviewSignatures = mock(MesFrontlinePqcReviewSignatureReader.class);
+    private final MesFrontlinePqcReviewHistoryReader reader =
+            new MesFrontlinePqcReviewHistoryReader(reviews, users, corrections, reviewSignatures);
     private MesProcessPoolActiveOrderDO order;
     private MesPqcInspectionTaskDO task;
     private MesProProcessPoolEventDO event;
@@ -39,6 +41,9 @@ class MesFrontlinePqcReviewHistoryReaderTest {
         event = new MesProProcessPoolEventDO().setId(7L).setWorkOrderId(2L).setRouteId(3L).setQaProcessId(6L)
                 .setEventType("PQC_INSPECTION").setFeedbackSourceType("MES_PQC_INSPECTION_TASK").setFeedbackSourceId(5L);
         event.setTenantId(1L);
+        when(reviewSignatures.read(eq(event), any()))
+                .thenAnswer(invocation -> new MesFrontlinePqcReviewSignatureReader.Evidence(
+                        "冻结电子签名姓名", LocalDateTime.of(2026, 11, 13, 10, 0)));
     }
 
     @Test
@@ -55,6 +60,8 @@ class MesFrontlinePqcReviewHistoryReaderTest {
             assertEquals("意见11", projection.reviewHistory().get(0).getReviewRemark());
             assertEquals(8L, projection.reviewHistory().get(1).getReviewerUserId());
             assertEquals("实际复核人", projection.reviewHistory().get(1).getReviewerName());
+            assertEquals("冻结电子签名姓名", projection.reviewHistory().get(1).getReviewSignatureName());
+            assertEquals(LocalDateTime.of(2026, 11, 13, 10, 0), projection.reviewHistory().get(1).getReviewSignedAt());
             assertEquals(21L, projection.reviewHistory().get(1).getRevisionId());
         });
         verifyNoInteractions(corrections);
@@ -140,6 +147,16 @@ class MesFrontlinePqcReviewHistoryReaderTest {
     }
 
     @Test
+    void missingOrForeignReviewSignatureCannotBeDisplayedAsTheLeader() {
+        var rejected = review(11L, "REJECTED", 0, null).setReviewSignatureId(null);
+        when(reviews.selectFormalReviewsByEventIds(1L, List.of(7L))).thenReturn(List.of(rejected));
+        TenantUtils.execute(1L, () -> assertThrows(ServiceException.class, () -> reader.read(order, task, event)));
+        rejected.setReviewSignatureId(1011L).setReviewSignatureUserId(9L);
+        TenantUtils.execute(1L, () -> assertThrows(ServiceException.class, () -> reader.read(order, task, event)));
+        verifyNoInteractions(reviewSignatures);
+    }
+
+    @Test
     void rejectsOtherEventsReviewsIncludingSameSubmissionGroup() {
         var foreign = review(11L, "REJECTED", 0, null).setEventId(99L);
         when(reviews.selectFormalReviewsByEventIds(1L, List.of(7L))).thenReturn(List.of(foreign));
@@ -153,6 +170,7 @@ class MesFrontlinePqcReviewHistoryReaderTest {
         var result = new MesProcessPoolSubmissionReviewDO().setId(id).setEventId(7L).setLeaderUserId(8L)
                 .setLeaderType("PQC").setReviewStatus(status).setReviewRemark("意见" + id)
                 .setReviewedAt(LocalDateTime.of(2026, 11, 13, 10, 0).plusMinutes(round))
+                .setReviewSignatureId(id + 1000).setReviewSignatureUserId(8L)
                 .setReviewRound(round).setSourceRevisionId(revisionId);
         result.setTenantId(1L);
         return result;

@@ -46,6 +46,17 @@ class DccBrowserSqlAuthorizationTest {
     }
     @AfterEach void clear() { TenantContextHolder.clear(); }
 
+    @Test void projectViewerWithUploadRoleAndCategoryEditCanReadCurrentFilesWithoutProjectEdit() throws Exception {
+        when(categories.readableByEditCategoryIds(99L)).thenReturn(Set.of(10L));
+        when(projects.hasProjectEditorOrOwner(99L, 300L)).thenReturn(false);
+        var rows = List.of(file(1,1,300,22,88,"ACTIVE","allowed.pdf"),
+                file(2,1,300,22,88,"ACTIVE","wrong-category.pdf").replace("10 category_id", "11 category_id"),
+                file(3,1,301,22,88,"ACTIVE","other-project.pdf"),
+                file(4,1,300,22,88,"WORKING","draft.pdf"));
+
+        assertEquals(List.of(1L), selected(authorization.scope(99L, false, null, false, true, List.of()), rows));
+    }
+
     @Test void leaderSeesAllCurrentProjectCategoriesButNotOtherProjectsOrApprovalDrafts() throws Exception {
         var projectMapper = (DccProjectCodeMapper) ReflectionTestUtils.getField(authorization, "projectMapper");
         var project = new cn.iocoder.yudao.module.dcc.dal.dataobject.projectcode.DccProjectCodeDO();
