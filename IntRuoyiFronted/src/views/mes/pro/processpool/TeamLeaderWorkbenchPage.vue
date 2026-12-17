@@ -601,6 +601,9 @@
       :column-filter-definitions="listColumnFilterDefinitions3"
     >
       <template #after-column-settings>
+        <span v-if="showPqcItemRows" class="text-12px text-secondary whitespace-nowrap">
+          本页 {{ pqcPageItemCount }} 项检验，按提交筛选、分页和复核
+        </span>
         <el-button
           v-if="showBatchApproval"
           v-hasPermi="['mes:pro-process-pool-team-leader:review']"
@@ -633,13 +636,14 @@
           data-user-table-key="mes.processPool.teamLeader.submissions"
           class="team-leader-workbench__submission-table"
           :class="{ 'team-leader-workbench__submission-table--single-line': activeLeaderTab === 'PQC' }"
-          :data="resolveRows(submissionList)"
-          row-key="id"
+          :data="resolveRows(submissionTableRows)"
+          :row-key="submissionTableRowKey"
+          :span-method="submissionCellSpan"
           border
           stripe
           :show-overflow-tooltip="true"
           @header-dragend="handleSubmissionHeaderDragend"
-          @selection-change="selectedApprovalRows = $event"
+          @selection-change="selectedApprovalRows = $event.map(submissionEvent)"
         >
           <el-table-column
             v-if="showBatchApproval"
@@ -747,13 +751,10 @@
             :min-width="getSubmissionColumnMinWidthString('inspectionItems', 190)"
           >
             <template #default="{ row }">
-              <span data-pqc-leader-inspection-items>
-                <span
-                  v-for="(item, index) in resolvePqcInspectionItemItems(row)"
-                  :key="item.key"
-                  :data-pqc-inspection-item-code="item.key"
-                >{{ index ? '、' : '' }}{{ item.valueText }}</span>
-              </span>
+              <span
+                data-pqc-leader-inspection-items
+                :data-pqc-inspection-item-code="row.pqcLine?.item?.itemCode"
+              >{{ row.pqcLine?.item ? row.pqcLine.item.displayItemName : '缺少检验项目明细' }}</span>
             </template>
           </el-table-column>
           <el-table-column
@@ -858,9 +859,10 @@
             :min-width="getSubmissionColumnMinWidthString('completionQuantity', 130)"
           >
             <template #default="{ row }">
-              <span data-team-leader-completion-quantity>
-                {{ resolveSubmissionCompletionQuantity(row) }}
-              </span>
+              <span
+                data-team-leader-completion-quantity
+                :data-pqc-inspection-quantity-code="row.pqcLine?.item?.itemCode"
+              >{{ resolveSubmissionCompletionQuantity(row) }}</span>
             </template>
           </el-table-column>
           <el-table-column
@@ -872,7 +874,7 @@
           >
             <template #default="{ row }">
               <span data-team-leader-loss-quantity>
-                {{ resolveSubmissionLossQuantity(row) }}
+                {{ row.pqcLine ? formatSubmissionQuantity(row.pqcLine.lossQuantity) : resolveSubmissionLossQuantity(row) }}
               </span>
             </template>
           </el-table-column>
@@ -885,12 +887,12 @@
           >
             <template #default="{ row }">
               <el-tag
-                :type="resolvePqcTagType(row.pqcResult)"
+                :type="resolvePqcTagType(resolvePqcListJudgement(row))"
                 size="small"
                 effect="plain"
                 data-pqc-leader-result
               >
-                {{ formatPqcJudgement(row.pqcResult) }}
+                {{ formatPqcJudgement(resolvePqcListJudgement(row)) }}
               </el-tag>
               {{ resolvePqcSampleSummary(row) }}
             </template>
@@ -1328,7 +1330,7 @@
                   link
                   type="primary"
                   :data-team-leader-detail-event-id="String(row.id)"
-                  @click="openDetail(row)"
+                  @click="openDetail(submissionEvent(row))"
                 >
                   详情
                 </el-button>
@@ -1339,7 +1341,7 @@
                   :data-team-leader-review-event-id="String(row.id)"
                   :data-pqc-leader-pqc-task-id="activeLeaderTab === 'PQC' ? String(row.pqcTaskId || '') : undefined"
                   :data-pqc-leader-submitted-event-ids="activeLeaderTab === 'PQC' ? formatSubmissionSourceEventIds(row) : undefined"
-                  @click="openReview(row)"
+                  @click="openReview(submissionEvent(row))"
                 >
                   复核
                 </el-button>
@@ -1368,7 +1370,7 @@
                   link
                   type="danger"
                   :data-pqc-submission-nonconformance-review-event-id="String(row.id)"
-                  @click="openPqcSubmissionNonconformanceReview(row)"
+                  @click="openPqcSubmissionNonconformanceReview(submissionEvent(row))"
                 >
                   不合格审查
                 </el-button>
@@ -1478,7 +1480,12 @@
                 empty-text="PQC提交内容缺少正式项目明细"
               >
                 <el-table-column label="检验项目" min-width="120">
-                  <template #default="{ row }">{{ row.itemName || row.itemCode || '--' }}</template>
+                  <template #default="{ row }">{{ row.displayItemName }}</template>
+                </el-table-column>
+                <el-table-column label="检验类型/轮次" min-width="120">
+                  <template #default="{ row }">
+                    {{ resolvePqcInspectionTypeText(row.inspectionType) }} / 第 {{ row.roundNo || '--' }} 轮
+                  </template>
                 </el-table-column>
                 <el-table-column label="检验设备" min-width="140">
                   <template #default="{ row }">
@@ -1486,6 +1493,9 @@
                   </template>
                 </el-table-column>
                 <el-table-column label="设备编号" prop="selectedEquipmentNumber" min-width="130" />
+                <el-table-column label="检验数量" min-width="100">
+                  <template #default="{ row }">{{ formatPqcItemQuantity(row) }}</template>
+                </el-table-column>
                 <el-table-column label="损耗数量" min-width="100">
                   <template #default="{ row }">
                     <span data-pqc-leader-detail-item-loss-quantity>
@@ -2679,7 +2689,12 @@
                 empty-text="PQC提交内容缺少正式项目明细"
               >
                 <el-table-column label="检验项目" min-width="120">
-                  <template #default="{ row }">{{ row.itemName || row.itemCode || '--' }}</template>
+                  <template #default="{ row }">{{ row.displayItemName }}</template>
+                </el-table-column>
+                <el-table-column label="检验类型/轮次" min-width="120">
+                  <template #default="{ row }">
+                    {{ resolvePqcInspectionTypeText(row.inspectionType) }} / 第 {{ row.roundNo || '--' }} 轮
+                  </template>
                 </el-table-column>
                 <el-table-column label="检验设备" min-width="140">
                   <template #default="{ row }">
@@ -2687,6 +2702,9 @@
                   </template>
                 </el-table-column>
                 <el-table-column label="设备编号" prop="selectedEquipmentNumber" min-width="130" />
+                <el-table-column label="检验数量" min-width="100">
+                  <template #default="{ row }">{{ formatPqcItemQuantity(row) }}</template>
+                </el-table-column>
                 <el-table-column label="损耗数量" min-width="100">
                   <template #default="{ row }">
                     <span data-pqc-leader-detail-item-loss-quantity>
@@ -3396,7 +3414,7 @@
     :review-status="batchReviewStatus"
     :rows="selectedApprovalRows"
     :leader-type="activeLeaderTab"
-    :format-quantity="row => activeLeaderTab === 'PQC' ? resolveSubmissionCompletionQuantity(row) : row.outputQuantity"
+    :format-quantity="row => activeLeaderTab === 'PQC' ? formatPqcQuantitySummary(row) : row.outputQuantity"
     :format-loss-quantity="resolveSubmissionLossQuantity"
     @approved="refreshBatchApprovedSubmissions"
     @rejected="getSubmissionList"
@@ -4548,8 +4566,10 @@ const pqcDetailQuickFilterState = reactive({})
 const pqcDetailOperatorOptions: any[] = []
 const pqcDetailColumns: any[] = [
   { key: 'itemName', label: '检验项目', visible: true },
+  { key: 'inspectionTask', label: '检验类型/轮次', visible: true },
   { key: 'selectedEquipmentName', label: '检验设备', visible: true },
   { key: 'selectedEquipmentNumber', label: '设备编号', visible: true },
+  { key: 'inspectionQuantity', label: '检验数量', visible: true },
   { key: 'lossQuantity', label: '损耗数量', visible: true },
   { key: 'standardText', label: '接收标准', visible: true },
   { key: 'inspectionMethod', label: '检验方法', visible: true },
@@ -4871,7 +4891,7 @@ const showBatchApproval = computed(() => !handoffReadOnly.value &&
 const canBatchApproveSubmission = (row: ProcessPoolTimelineEventVO) =>
   isProductionLeader.value
     ? canApproveProductionSubmission(row)
-    : canReviewSubmission(row)
+    : isSubmissionHead(row) && canReviewSubmission(row)
 const refreshBatchApprovedSubmissions = async () => {
   await Promise.all([getSubmissionList(), ...(isProductionLeader.value ? [loadActiveOrders()] : [])])
 }
@@ -7003,6 +7023,7 @@ interface PqcItemSnapshotDetail {
   inspectionMethod?: string
   resultType?: string
   sampleValues?: string[]
+  submittedSampleCount?: number
   itemResult?: string
   judgement?: string
 }
@@ -7121,6 +7142,8 @@ const toPqcItemSnapshotDetail = (
     standardPrecision: Number(value.standardPrecision) || undefined,
     inspectionMethod: String(value.inspectionMethod ?? '').trim() || undefined,
     resultType: String(value.resultType ?? '').trim() || undefined,
+    // 数量只取正式样本数组，不能把更正表单中的单个测量值当作一次抽样。
+    submittedSampleCount: Array.isArray(value.sampleValues) ? value.sampleValues.length : undefined,
     sampleValues: normalizePqcSubmittedValues(
       value.sampleValues ?? value.samples ?? value.values ?? value.measuredValue
     ),
@@ -7140,7 +7163,7 @@ const normalizePqcItemSnapshotDetails = (
     .filter((item): item is PqcItemSnapshotDetail => Boolean(item))
 }
 
-const resolvePqcPayloadPair = (row: ProcessPoolTimelineEventVO) => {
+const resolvePqcPayloadPair = (row: Pick<ProcessPoolTimelineEventVO, 'originalPayloadJson'>) => {
   const payload = parsePqcOriginalPayload(row.originalPayloadJson)
   const rootPayload = payload && isRecord(payload.rawPayload) ? payload.rawPayload : payload
   return { payload, rootPayload }
@@ -7459,40 +7482,160 @@ const resolvePqcItemSnapshotDetails = (row: ProcessPoolTimelineEventVO) => {
     : [row.originalPayloadJson].filter(Boolean)
   const detailByKey = new Map<string, PqcItemSnapshotDetail>()
   payloadJsons.forEach((payloadJson) => {
-    const payload = parsePqcOriginalPayload(payloadJson)
-    const rootPayload = payload && isRecord(payload.rawPayload) ? payload.rawPayload : payload
-    const lossQuantity = normalizePqcItemLossQuantity(
-      resolvePqcPayloadScrapQuantity(rootPayload || payload)
-    )
-    const sources = [
-      rootPayload?.pqcItemDetails,
-      payload?.pqcItemDetails,
-      rootPayload?.itemResults,
-      payload?.itemResults
-    ]
-    for (const source of sources) {
-      const details = normalizePqcItemSnapshotDetails(source, lossQuantity)
-      details.forEach((detail, index) => {
-        const key = detail.itemCode || detail.itemName || `${payloadJson}-${index}`
-        if (!detailByKey.has(key)) {
-          detailByKey.set(key, detail)
-        }
-      })
-      if (details.length) {
-        break
+    const { details } = resolvePqcEventItems(payloadJson)
+    details.forEach((detail, index) => {
+      const key = detail.itemCode || detail.itemName || `${payloadJson}-${index}`
+      if (!detailByKey.has(key)) {
+        detailByKey.set(key, detail)
       }
-    }
+    })
   })
   return [...detailByKey.values()]
 }
 
+const resolvePqcEventItems = (originalPayloadJson?: string) => {
+  const { payload, rootPayload } = resolvePqcPayloadPair({ originalPayloadJson })
+  const lossQuantity = normalizePqcItemLossQuantity(resolvePqcPayloadScrapQuantity(rootPayload))
+  const sources = [
+    rootPayload?.pqcItemDetails,
+    payload?.pqcItemDetails,
+    rootPayload?.itemResults,
+    payload?.itemResults
+  ]
+  for (const source of sources) {
+    const details = normalizePqcItemSnapshotDetails(source, lossQuantity)
+    if (details.length) return { details, rootPayload }
+  }
+  return { details: [], rootPayload }
+}
+
+// 规程决定展示名称和顺序，只有实际提交的项目才能产生明细行。
+const matchPqcInspectionItems = (details: PqcItemSnapshotDetail[], process: unknown) => {
+  // 无填报工序的记录（如模拟完工）只有正式项目明细。
+  if (process === undefined) {
+    return details.map((detail) => ({
+      ...detail,
+      displayItemName: detail.itemName || '未配置检验项目名称'
+    }))
+  }
+  const items = isRecord(process) && Array.isArray(process.inspectionItems)
+    ? process.inspectionItems.filter(isRecord)
+    : []
+  const byCode = new Map(items.map((item, index) => [item.itemCode, { item, index }] as const))
+  return details
+    .map((detail) => {
+      const match = detail.itemCode && byCode.get(detail.itemCode)
+      return {
+        ...detail,
+        displayItemName: match
+          ? String(match.item.itemName ?? '').trim() || '未配置检验项目名称'
+          : '检验项目与填报记录不匹配',
+        order: match ? match.index : items.length
+      }
+    })
+    .sort((left, right) => left.order - right.order)
+}
+
+// 分组提交只读取各成员的原始快照，不重复展示合并快照，也不跨任务按编码去重。
+const resolvePqcInspectionTasks = (row: ProcessPoolTimelineEventVO) => {
+  const members = row.groupedOriginalPayloadJsons
+  const snapshots = members?.length ? members : [row.originalPayloadJson]
+  return snapshots.map((snapshot) => {
+    const { details, rootPayload } = resolvePqcEventItems(snapshot)
+    return {
+      items: matchPqcInspectionItems(details, rootPayload?.selectedProcess),
+      inspectionType: members?.length ? String(rootPayload?.inspectionType ?? '') : row.inspectionType,
+      roundNo: members?.length ? rootPayload?.roundNo as number | undefined : row.roundNo,
+      lossQuantity: resolvePqcPayloadScrapQuantity(rootPayload)
+    }
+  })
+}
+
+const resolvePqcInspectionItemItems = (row: ProcessPoolTimelineEventVO) =>
+  resolvePqcInspectionTasks(row).flatMap(({ items, inspectionType, roundNo }) =>
+    items.map((item) => ({ ...item, inspectionType, roundNo }))
+  )
+
+type SubmissionTableRow = ProcessPoolTimelineEventVO & {
+  pqcLine?: {
+    submission: ProcessPoolTimelineEventVO
+    item?: PqcItemSnapshotDetail & { displayItemName: string }
+    index: number
+    submissionSpan: number
+    taskSpan: number
+    lossQuantity: unknown
+  }
+}
+
+// 展示按项目，复核仍按原提交。空快照保留一行明确提示，不用任务总量替代样本数。
+const buildPqcItemRows = (submission: ProcessPoolTimelineEventVO): SubmissionTableRow[] => {
+  const tasks = resolvePqcInspectionTasks(submission)
+  const count = tasks.reduce((sum, task) => sum + Math.max(1, task.items.length), 0)
+  const rows: SubmissionTableRow[] = []
+  for (const task of tasks) {
+    const items = task.items.length ? task.items : [undefined]
+    items.forEach((item, index) => {
+      rows.push({
+        ...submission,
+        inspectionType: task.inspectionType,
+        roundNo: task.roundNo,
+        pqcLine: {
+          submission,
+          item,
+          index: rows.length,
+          submissionSpan: rows.length === 0 ? count : 0,
+          taskSpan: index === 0 ? items.length : 0,
+          lossQuantity: task.lossQuantity
+        }
+      })
+    })
+  }
+  return rows
+}
+
+const submissionTableRowKey = (row: SubmissionTableRow) =>
+  row.pqcLine ? `${row.id}:${row.pqcLine.index}` : String(row.id)
+const submissionEvent = (row: SubmissionTableRow) => row.pqcLine ? row.pqcLine.submission : row
+const isSubmissionHead = (row: SubmissionTableRow) => row.pqcLine?.submissionSpan !== 0
+const submissionCellSpan = ({ row, column }: { row: SubmissionTableRow; column: { property: string } }) => {
+  if (!row.pqcLine || ['inspectionItems', 'completionQuantity', 'pqcResult'].includes(column.property)) {
+    return { rowspan: 1, colspan: 1 }
+  }
+  // 损耗和检验方式由任务共享，勾选和操作由整次提交共享。
+  const rowspan = ['lossQuantity', 'inspectionTask'].includes(column.property)
+    ? row.pqcLine.taskSpan
+    : row.pqcLine.submissionSpan
+  return { rowspan, colspan: rowspan ? 1 : 0 }
+}
+
+const resolvePqcListJudgement = (row: SubmissionTableRow) => {
+  if (!row.pqcLine) return row.pqcResult
+  const item = row.pqcLine.item
+  return item?.judgement || item?.itemResult
+}
+
+// 与检验填报已签名行一致：每个项目按实际样本数计件，任务总量不是单项数量。
+const formatPqcItemQuantity = (item: PqcItemSnapshotDetail) =>
+  item.submittedSampleCount ? formatSubmissionQuantity(item.submittedSampleCount) : '未取得样本'
+
+const formatPqcQuantitySummary = (row: ProcessPoolTimelineEventVO) => {
+  const items = resolvePqcInspectionItemItems(row)
+  if (!items.length) return '缺少检验项目明细'
+  if (items.length === 1) return formatPqcItemQuantity(items[0])
+  return items.map((item) => {
+    const type = row.groupedOriginalPayloadJsons?.length ? `${resolvePqcInspectionTypeText(item.inspectionType)} ` : ''
+    return `${type}${item.displayItemName}：${formatPqcItemQuantity(item)}`
+  }).join('；')
+}
+
 // 结论取正式检验记录；样本只补充一线填报的数量信息，不重新判定。
-const resolvePqcSampleSummary = (row: ProcessPoolTimelineEventVO) => {
-  const items = resolvePqcItemSnapshotDetails(row)
+const resolvePqcSampleSummary = (row: SubmissionTableRow) => {
+  if (row.pqcLine && !row.pqcLine.item?.submittedSampleCount) return ''
+  const items = row.pqcLine?.item ? [row.pqcLine.item] : resolvePqcInspectionItemItems(row)
   return items
-    .map(({ itemName, itemCode, resultType, sampleValues }) => {
+    .map(({ displayItemName, resultType, sampleValues }) => {
       if (!sampleValues?.length) return ''
-      const prefix = items.length > 1 ? `${itemName || itemCode}：` : ''
+      const prefix = items.length > 1 ? `${displayItemName}：` : ''
       if (resultType === 'NUMERIC') return `${prefix}${sampleValues.length} 个数据`
       if (resultType !== 'BOOLEAN') return ''
       const failed = sampleValues.filter((value) => value === '不合格').length
@@ -7504,12 +7647,18 @@ const resolvePqcSampleSummary = (row: ProcessPoolTimelineEventVO) => {
     .join('；')
 }
 
-const pqcDetailRows = computed<PqcItemSnapshotDetail[]>(() => {
+const showPqcItemRows = computed(() => activeLeaderTab.value === 'PQC' && !isPqcFormHistoryTab.value)
+const submissionTableRows = computed<SubmissionTableRow[]>(() =>
+  showPqcItemRows.value ? submissionList.value.flatMap(buildPqcItemRows) : submissionList.value
+)
+const pqcPageItemCount = computed(() => submissionTableRows.value.filter((row) => row.pqcLine?.item).length)
+
+const pqcDetailRows = computed(() => {
   const currentDetail = detail.value
   if (!currentDetail || !isPqcSubmissionRow(currentDetail as ProcessPoolTimelineEventVO)) {
     return []
   }
-  return resolvePqcItemSnapshotDetails(currentDetail as ProcessPoolTimelineEventVO)
+  return resolvePqcInspectionItemItems(currentDetail as ProcessPoolTimelineEventVO)
 })
 const pqcDetailTotal = computed(() => pqcDetailRows.value.length)
 const pagedPqcDetailRows = computed(() => {
@@ -7567,7 +7716,8 @@ const readSubmissionPayloadValue = (
   return undefined
 }
 
-const resolveSubmissionCompletionQuantity = (row: ProcessPoolTimelineEventVO) => {
+const resolveSubmissionCompletionQuantity = (row: SubmissionTableRow) => {
+  if (row.pqcLine) return row.pqcLine.item ? formatPqcItemQuantity(row.pqcLine.item) : '缺少检验项目明细'
   const { rootPayload } = resolvePqcPayloadPair(row)
   const value = isPqcSubmissionRow(row)
     ? readSubmissionPayloadValue(rootPayload, ['inspectionQuantity', 'actualInspectionQuantity'])
@@ -7840,11 +7990,6 @@ const resolvePqcDetailStructuredItems = (
     valueText: resolveValueText(detail)
   }))
 }
-
-const resolvePqcInspectionItemItems = (row: ProcessPoolTimelineEventVO) =>
-  resolvePqcDetailStructuredItems(row, (detail) =>
-    formatSubmissionText(detail.itemName || detail.itemCode, '--')
-  )
 
 const resolvePqcEquipmentNumberItems = (row: ProcessPoolTimelineEventVO) =>
   resolvePqcDetailStructuredItems(row, (detail) =>
@@ -10203,8 +10348,9 @@ const formatPqcJudgement = (value?: string) => {
 }
 
 const resolvePqcTagType = (pqcResult?: string) => {
-  if (pqcResult === 'SUCCESS' || pqcResult === 'PASS') return 'success'
-  if (pqcResult === 'FAILURE' || pqcResult === 'FAIL') return 'danger'
+  const judgement = formatPqcJudgement(pqcResult)
+  if (judgement === '合格') return 'success'
+  if (judgement === '不合格') return 'danger'
   return 'info'
 }
 

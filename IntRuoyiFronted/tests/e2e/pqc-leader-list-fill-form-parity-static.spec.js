@@ -10,7 +10,7 @@ const source = fs
 const reportMarker = 'data-team-leader-report-workbench'
 const reportStart = source.indexOf(reportMarker)
 assert.ok(reportStart >= 0, 'submission workbench must keep report marker.')
-const tableStart = source.indexOf(':data="resolveRows(submissionList)"', reportStart)
+const tableStart = source.indexOf(':data="resolveRows(submissionTableRows)"', reportStart)
 const tableEnd = source.indexOf('</UnifiedListTemplate>', tableStart)
 assert.ok(tableStart > reportStart && tableEnd > tableStart, 'submission table block must be locatable.')
 const tableBlock = source.slice(tableStart, tableEnd)
@@ -128,8 +128,8 @@ assert.doesNotMatch(
 
 assert.match(
   source,
-  /readSubmissionPayloadValue\(rootPayload, \['inspectionQuantity', 'actualInspectionQuantity'\]\)/,
-  'PQC list must read inspection quantity using the same frontline form field names.'
+  /const resolveSubmissionCompletionQuantity =[\s\S]*?if \(row.pqcLine\) return row.pqcLine.item \? formatPqcItemQuantity\(row.pqcLine.item\)/,
+  'PQC管理按项目读取实际检验数量，不能把整次任务数量当作项目数量。'
 )
 assert.match(
   source,

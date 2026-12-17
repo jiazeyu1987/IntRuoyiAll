@@ -51,7 +51,7 @@ assert.match(
 
 assert.match(
   page,
-  /isSubmissionColumnVisible\('inspectionItems'\)"\s+label="检验项目"\s+prop="inspectionItems"[\s\S]*?resolvePqcInspectionItemItems\(row\)/,
+  /isSubmissionColumnVisible\('inspectionItems'\)"\s+label="检验项目"\s+prop="inspectionItems"[\s\S]*?row\.pqcLine\.item\.displayItemName/,
   '检验项目列应展示该行提交的项目明细。'
 )
 assert.match(extractConstArray('pqcFormHistoryDefaultColumns'), /column.key !== 'inspectionItems'/)
@@ -76,8 +76,14 @@ for (const key of detailOnlyKeys) {
 }
 
 assert.match(page, /prop="lossQuantity"[\s\S]*?resolveSubmissionLossQuantity\(row\)/)
-assert.match(page, /prop="pqcResult"[\s\S]*?formatPqcJudgement\(row.pqcResult\)[\s\S]*?resolvePqcSampleSummary\(row\)/)
+assert.match(page, /prop="pqcResult"[\s\S]*?formatPqcJudgement\(resolvePqcListJudgement\(row\)\)[\s\S]*?resolvePqcSampleSummary\(row\)/)
 assert.match(page, /key: 'pqcResult',\s*label: '检验结果',\s*type: 'select',[\s\S]*?value: 'SUCCESS'[\s\S]*?value: 'FAILURE'/)
+
+assert.match(page, /:row-key="submissionTableRowKey"\s+:span-method="submissionCellSpan"/)
+assert.match(page, /:selectable="canBatchApproveSubmission"/)
+assert.match(page, /isSubmissionHead\(row\) && canReviewSubmission\(row\)/)
+assert.match(page, /@selection-change="selectedApprovalRows = \$event.map\(submissionEvent\)"/)
+assert.match(page, /@click="openReview\(submissionEvent\(row\)\)"/)
 
 const detailTabMarker = 'data-pqc-leader-detail-tab'
 const detailMarkerIndex = page.indexOf(detailTabMarker)
@@ -87,7 +93,7 @@ const detailEnd = page.indexOf('</ContentWrap>', detailMarkerIndex)
 assert.ok(detailStart >= 0 && detailEnd > detailStart, 'PQC详情页签内容块必须可定位。')
 const detailBlock = page.slice(detailStart, detailEnd)
 
-for (const label of ['检验项目', '检验设备', '设备编号', '接收标准', '检验方法', '样本值', '判定']) {
+for (const label of ['检验项目', '检验设备', '设备编号', '检验数量', '接收标准', '检验方法', '样本值', '判定']) {
   assert.match(
     detailBlock,
     new RegExp(`label="${label}"`),

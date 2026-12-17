@@ -13,7 +13,7 @@ const frontlinePanel = fs
 const reportMarker = 'data-team-leader-report-workbench'
 const reportStart = source.indexOf(reportMarker)
 assert.ok(reportStart >= 0, 'submission workbench must keep a stable report workbench marker.')
-const tableStart = source.indexOf(':data="resolveRows(submissionList)"', reportStart)
+const tableStart = source.indexOf(':data="resolveRows(submissionTableRows)"', reportStart)
 const tableEnd = source.indexOf('</UnifiedListTemplate>', tableStart)
 assert.ok(tableStart > reportStart && tableEnd > tableStart, 'submission table block must be locatable.')
 const tableBlock = source.slice(tableStart, tableEnd)
