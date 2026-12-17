@@ -213,15 +213,6 @@ public class MesFrontlineDeviceAccountController {
                 .toList());
     }
 
-    @PostMapping("/pqc/daily-selection")
-    @Operation(summary = "按检验日期和实际生产工序创建首检与巡检")
-    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
-    public CommonResult<Integer> createDailyInspectionTasks(@Valid @RequestBody
-            cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcDailySelectionReqVO req) {
-        return success(pqcContextService.createDailyInspectionTasks(getLoginUserId(), req.getActiveOrderId(),
-                req.getBusinessDate(), req.getQaProcessIds()));
-    }
-
     @GetMapping("/pqc/sampling-preview")
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:query') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
     public CommonResult<java.util.Map<String, cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence>>
@@ -236,15 +227,6 @@ public class MesFrontlineDeviceAccountController {
             MesFrontlinePqcPatrolItemQuantityDraftSaveReqVO reqVO) {
         return success(pqcContextService.savePatrolInspectionItemQuantityDraft(getLoginUserId(),
                 reqVO.getActiveOrderId(), reqVO.getPqcTaskId(), reqVO.getItemCode(), reqVO.getQuantity()));
-    }
-
-    @PostMapping("/pqc/patrol-round")
-    @Operation(summary = "新建一次巡检，按订单连续编号")
-    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
-    public CommonResult<Integer> createPatrolRound(
-            @Valid @RequestBody cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcCreatePatrolReqVO reqVO) {
-        return success(pqcContextService.createPatrolRound(getLoginUserId(), reqVO.getActiveOrderId(),
-                reqVO.getBusinessDate(), reqVO.getExpectedPreviousRoundNo()));
     }
 
     @jakarta.annotation.Resource
@@ -265,14 +247,6 @@ public class MesFrontlineDeviceAccountController {
     public CommonResult<Boolean> restorePatrolRound(@Valid @RequestBody
             cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlinePqcRestorePatrolReqVO req) {
         pqcContextService.restorePatrolRound(getLoginUserId(), req.getActiveOrderId(), req.getBusinessDate(), req.getRoundNo());
-        return success(true);
-    }
-
-    @PostMapping("/pqc/final-inspection")
-    @Operation(summary = "为开启末检的工序新建末检")
-    @PreAuthorize("@ss.hasPermission('mes:pro-feedback:create') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
-    public CommonResult<Boolean> createFinalInspection(@RequestParam("activeOrderId") @NotNull Long activeOrderId) {
-        pqcContextService.createFinalInspection(getLoginUserId(), activeOrderId);
         return success(true);
     }
 

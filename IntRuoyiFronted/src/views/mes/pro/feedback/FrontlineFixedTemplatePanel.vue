@@ -6839,7 +6839,8 @@ const handleResetPqc = () => {
 
 const formatOrderPickerProgress = (_row: unknown, _column: unknown, value?: number | null) => {
   if (value == null) return '未返回进度'
-  const displayed = value < 100 ? Math.min(Number(value.toFixed(1)), 99.9) : value
+  if (value >= 100) return '100%'
+  const displayed = Math.min(value, 99.9)
   return `${displayed.toFixed(1).replace(/\.0$/, '')}%`
 }
 

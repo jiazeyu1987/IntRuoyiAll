@@ -23,14 +23,6 @@ public interface MesFrontlinePqcContextService {
                                                                           Long pqcTaskId, String itemCode,
                                                                           Integer quantity);
 
-    void createFinalInspection(Long loginUserId, Long activeOrderId);
-
-    Integer createPatrolRound(Long loginUserId, Long activeOrderId, LocalDate businessDate,
-                              Integer expectedPreviousRoundNo);
-
-    int createDailyInspectionTasks(Long loginUserId, Long activeOrderId, LocalDate businessDate,
-                                   List<Long> qaProcessIds);
-
     List<MesFrontlinePqcProcessRespVO> listProcessesByActiveOrder(Long activeOrderId);
 
     List<MesFrontlinePqcProcessRespVO> listProcessesByActiveOrder(Long activeOrderId,

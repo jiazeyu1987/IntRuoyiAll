@@ -68,6 +68,26 @@ test('affected Vue scripts and templates compile', () => {
   }
 })
 
+test('production picker caps progress without hiding excess quantities or rounding up unfinished work', () => {
+  const panel = declarations('src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue')
+  const { getProcessPickerSummary, getProcessCompletedColor } = evaluate(panel, [
+    'isFrontlinePqcProcess', 'formatProcessPickerQuantity', 'formatOrderPickerProgress',
+    'getProcessPickerSummary', 'getProcessCompletedColor'
+  ], { selectedActiveOrder: { value: { quantity: 2020 } } })
+  const summary = submittedQuantity => getProcessPickerSummary({ submittedQuantity, totalLossQuantity: 4 })
+  for (const quantity of [10908, 8888]) {
+    const row = summary(quantity)
+    assert.equal(row.progress, '100%')
+    assert.equal(row.completed, String(quantity))
+    assert.equal(getProcessCompletedColor(row), '#dc2626')
+  }
+  assert.equal(summary(2020).progress, '100%')
+  assert.equal(summary(2019).progress, '99.9%')
+  assert.equal(summary(1010).progress, '50%')
+  assert.equal(summary(0).progress, '0%')
+  assert.equal(summary(undefined).progress, '数据缺失')
+})
+
 test('output rows distinguish duplicate names and show each material’s own submitted and planned quantities', () => {
   const first = { key: '9001', materialId: 9001, materialName: '螺杆', materialCode: 'A', plannedQuantity: 6000 }
   const second = { key: '9002', materialId: 9002, materialName: '按钮', plannedQuantity: 3000 }

@@ -1319,6 +1319,8 @@
     "20261216_mes_pqc_stage_item_identity.sql",
     "20261216_mes_pqc_task_draft_quantities.sql",
     "20261217_mes_active_order_summary.sql",
+    "20261217_mes_pqc_initial_task_summary.sql",
+    "20261217_mes_pqc_simulated_initial_task_summary.sql",
     "20261217_mes_report_allocation_change_source.sql",
     "20261217_system_tenant_clone_template.sql"
   ],

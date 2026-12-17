@@ -210,14 +210,12 @@ public class MesTeamLeaderActiveOrderSimulationService {
                 snapshotIdentities);
         Set<ProcessIdentity> formalIdentitySet = new LinkedHashSet<>(formalIdentities);
         List<MesPqcInspectionTaskDO> pqcTasks =
-                pqcInspectionTaskMapper.selectListByActiveOrderIdForUpdate(activeOrder.getId()).stream()
-                        .filter(task -> task == null || !"CANCELLED".equals(task.getTaskStatus()))
-                        .toList();
+                pqcInspectionTaskMapper.selectEffectiveListByActiveOrderIdForUpdate(activeOrder.getId());
         validatePqcTasksBeforeWrite(activeOrder, formalIdentitySet, pqcTasks);
         var missingCoverage = pqcCoverageService.missingExpectedPqcTaskIdentities(activeOrder, pqcTasks);
         if (!missingCoverage.isEmpty()) {
             throw exception(PRO_PQC_INSPECTION_TASK_GENERATION_BLOCKED,
-                    "请先在一线PQC按规程创建巡检轮次及适用的末检，再执行模拟完成：" + String.join("；", missingCoverage));
+                    "活跃订单加入时生成的首次 PQC 任务不完整，无法模拟完成：" + String.join("；", missingCoverage));
         }
 
         ProductionSimulationSummary productionSummary =
@@ -963,7 +961,7 @@ public class MesTeamLeaderActiveOrderSimulationService {
             reviewCount++;
         }
         BigDecimal inspectionProgressPercent = calculateInspectionProgressPercent(activeOrder, formalIdentitySet,
-                pqcInspectionTaskMapper.selectListByActiveOrderId(activeOrder.getId()));
+                pqcInspectionTaskMapper.selectEffectiveListByActiveOrderId(activeOrder.getId()));
         if (inspectionProgressPercent.compareTo(PERCENT_DIVISOR) != 0) {
             throw exception(PRO_PQC_INSPECTION_TASK_GENERATION_BLOCKED,
                     "活跃订单固定 PQC 任务确认后仍未完成，activeOrderId=" + activeOrder.getId());
@@ -1490,7 +1488,7 @@ public class MesTeamLeaderActiveOrderSimulationService {
         Set<ProcessIdentity> formalIdentitySet = new LinkedHashSet<>(formalIdentities);
         Map<ProcessIdentity, BigDecimal> targetQuantityByProcess = progressTargetQuantities(activeOrder, snapshots);
         Map<ProcessIdentity, BigDecimal> allocatedByProcess = aggregateAllocatedByProcess(activeOrder.getId());
-        List<MesPqcInspectionTaskDO> pqcTasks = pqcInspectionTaskMapper.selectListByActiveOrderId(
+        List<MesPqcInspectionTaskDO> pqcTasks = pqcInspectionTaskMapper.selectEffectiveListByActiveOrderId(
                 activeOrder.getId());
         long completedProcessCount = formalIdentities.stream()
                 .filter(process -> isProductionProcessFullyAllocated(activeOrder, process, targetQuantityByProcess,

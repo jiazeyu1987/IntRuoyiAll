@@ -193,9 +193,9 @@ class MesOrderReleaseCompletenessServiceTest {
     }
 
     @Test
-    void emptyInspectionTasksRequireDailySelectionAndApplicableFinalInspection() {
+    void emptyInspectionTasksRequireInitialTasksAndApplicableFinalInspection() {
         var missing = service.missingExpectedPqcTaskIdentities(activeOrder(batch()), List.of());
-        assertTrue(missing.stream().anyMatch(reason -> reason.contains("按日期选择实际生产工序")), missing.toString());
+        assertTrue(missing.stream().anyMatch(reason -> reason.contains("加入活跃订单时生成")), missing.toString());
         assertTrue(missing.stream().anyMatch(reason -> reason.contains("末检")), missing.toString());
         assertFalse(missing.stream().anyMatch(reason -> reason.contains("FIRST") || reason.contains("PATROL")), missing.toString());
     }
@@ -261,7 +261,7 @@ class MesOrderReleaseCompletenessServiceTest {
     }
 
     @Test
-    void dailyCoverageAllowsDifferentSelectedProcessesAndRoundCountsByDate() {
+    void initialCoverageRequiresEveryFrozenProcessEvenWhenAnotherDateIsComplete() {
         var order = activeOrder(batch());
         var processOne = MesQaInspectionRegulationProcessDO.builder()
                 .id(7001L).regulationVersionId(9902L).build();
@@ -287,10 +287,11 @@ class MesOrderReleaseCompletenessServiceTest {
                 confirmedPqcTask(109L, "FINAL", "FINAL", 9902L, 7001L, "QA-ITEM-A", "FINAL"),
                 confirmedPqcTask(110L, "FINAL", "FINAL", 9902L, 7002L, "QA-ITEM-A", "FINAL")));
 
-        assertTrue(service.missingExpectedPqcTaskIdentities(order, tasks).isEmpty());
-        tasks.removeIf(task -> Objects.equals(108L, task.getId()));
         var missing = service.missingExpectedPqcTaskIdentities(order, tasks);
-        assertTrue(missing.stream().anyMatch(reason -> reason.contains("roundNo=2") && reason.contains("7002")), missing.toString());
+        assertTrue(missing.stream().anyMatch(reason -> reason.contains(firstDate.toString())
+                && reason.contains("7002") && reason.contains("首检")), missing.toString());
+        assertTrue(missing.stream().anyMatch(reason -> reason.contains(firstDate.toString())
+                && reason.contains("7002") && reason.contains("巡检")), missing.toString());
     }
 
     private static ArrayList<MesPqcInspectionTaskDO> completeInspectionGroup(int group) {

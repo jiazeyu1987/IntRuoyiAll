@@ -12,11 +12,10 @@ function extract(names, context) {
   vm.runInNewContext(ts.transpileModule(statements.map(s => s.getText(ast)).join('\n') + '\nglobalThis.actions={' + names.join(',') + '}', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context)
   return context.actions
 }
-const equipmentModule = { exports: {} }
-vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/views/form-center/parser/simplePqc.ts', 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
-}).outputText, { module: equipmentModule, exports: equipmentModule.exports })
-const { needsEquipment } = equipmentModule.exports
+const load = require('../helpers/load-source-module.cjs')
+const { needsEquipment } = load('src/views/form-center/parser/simplePqc.ts', {
+  '@/utils/qcSampling': load('src/utils/qcSampling.ts')
+})
 const ref = value => ({ value })
 function publishedHarness(status, fail = false) {
   const calls = []

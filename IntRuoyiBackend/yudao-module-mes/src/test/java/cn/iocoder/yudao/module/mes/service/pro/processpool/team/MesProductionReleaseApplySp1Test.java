@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.mes.service.pro.processpool.team;
 import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.batchrecord.MesProEdhrWorkTaskDO;
+import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.MesProProcessPoolEventDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcProcessInspectionAggregateDetailDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderDO;
@@ -13,6 +14,7 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProces
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.workorder.MesProWorkOrderDO;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrWorkTaskStatus;
+import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcInspectionTaskMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.pqc.MesPqcProcessInspectionAggregateDetailMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.team.MesProcessPoolActiveOrderMapper;
@@ -84,6 +86,7 @@ class MesProductionReleaseApplySp1Test {
     @Mock private MesProcessPoolActiveOrderReleaseApplicationMapper applicationMapper;
     @Mock private MesProEdhrWorkTaskMapper workTaskMapper;
     @Mock private MesProcessPoolReportAllocationMapper allocationMapper;
+    @Mock private MesProProcessPoolEventMapper productionEventMapper;
     @Mock private MesProductionReleaseRequiredCandidateResolver candidateResolver;
     @Mock private MesReleaseFlowAuditRecorder auditRecorder;
     @Mock private MesProcessPoolActiveOrderPickListBindingMapper pickListBindingMapper;
@@ -111,7 +114,9 @@ class MesProductionReleaseApplySp1Test {
 
         org.springframework.test.util.ReflectionTestUtils.setField(generationService, "packagingAccess", org.mockito.Mockito.mock(MesPackagingLeaderAccess.class));
         org.springframework.test.util.ReflectionTestUtils.setField(generationService, "pqcCoverageService", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService.class));
-        org.springframework.test.util.ReflectionTestUtils.setField(generationService, "productionEventMapper", org.mockito.Mockito.mock(cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesProProcessPoolEventMapper.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(generationService, "productionEventMapper", productionEventMapper);
+        lenient().when(productionEventMapper.selectProductionSubmitsByIdsForUpdate(List.of(5301L)))
+                .thenReturn(List.of(productionEvent(5301L, ROUTE_PROCESS_ID, PROCESS_ID)));
         lenient().when(activeOrderMapper.selectByIdForUpdate(ACTIVE_ORDER_ID)).thenReturn(activeOrder());
         lenient().when(pickListBindingMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
                 cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProcessPoolActiveOrderPickListBindingDO
@@ -124,7 +129,7 @@ class MesProductionReleaseApplySp1Test {
                 .thenReturn(List.of(completion(BigDecimal.TEN, "production-aggregate")));
         lenient().when(pqcTaskMapper.selectEffectiveListByActiveOrderId(ACTIVE_ORDER_ID))
                 .thenReturn(List.of(pqcTask()));
-        lenient().when(aggregateDetailMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID))
+        lenient().when(aggregateDetailMapper.selectInitialDetails(ACTIVE_ORDER_ID, false))
                 .thenReturn(List.of(aggregateDetail()));
         lenient().when(allocationMapper.selectListByActiveOrderIds(List.of(ACTIVE_ORDER_ID)))
                 .thenReturn(List.of(allocation(BigDecimal.TEN)));
@@ -305,6 +310,9 @@ class MesProductionReleaseApplySp1Test {
 
     @Test
     void processWithoutPqcTaskDoesNotBlockRelease() {
+        when(productionEventMapper.selectProductionSubmitsByIdsForUpdate(List.of(5301L, 5302L)))
+                .thenReturn(List.of(productionEvent(5301L, ROUTE_PROCESS_ID, PROCESS_ID),
+                        productionEvent(5302L, 5002L, 6002L)));
         MesProcessPoolActiveOrderProcessSnapshotDO unconfigured = snapshot(4102L, 5002L, 6002L);
         when(processSnapshotMapper.selectListByActiveOrderIdForUpdate(ACTIVE_ORDER_ID))
                 .thenReturn(List.of(snapshot(), unconfigured));
@@ -312,7 +320,7 @@ class MesProductionReleaseApplySp1Test {
                 .thenReturn(List.of(completion(BigDecimal.TEN, "production-aggregate"),
                         completion(5002L, 6002L, BigDecimal.TEN, "production-aggregate-2")));
         when(allocationMapper.selectListByActiveOrderIds(List.of(ACTIVE_ORDER_ID)))
-                .thenReturn(List.of(allocation(BigDecimal.TEN), allocation(5502L, 5002L, 6002L,
+                .thenReturn(List.of(allocation(BigDecimal.TEN), allocation(5502L, 5302L, 5002L, 6002L,
                         BigDecimal.TEN)));
 
         MesTeamLeaderActiveOrderReleaseApplicationResult result =
@@ -335,7 +343,7 @@ class MesProductionReleaseApplySp1Test {
 
     @Test
     void missingFrozenQaSampleCannotCreateCorrectionRound() {
-        when(aggregateDetailMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID))
+        when(aggregateDetailMapper.selectInitialDetails(ACTIVE_ORDER_ID, false))
                 .thenReturn(List.of(aggregateDetail().setSampleNo(2)));
         var failure = assertThrows(MesReleaseFlowBlockerException.class,
                 () -> generationService.generateCorrection(LEADER_USER_ID, command("correction-missing-sample"), 6999L));
@@ -569,17 +577,17 @@ class MesProductionReleaseApplySp1Test {
 
     private static MesProcessPoolOrderProcessCompletionDO completion(BigDecimal confirmedQuantity,
                                                                        String aggregateHash) {
-        return completion(ROUTE_PROCESS_ID, PROCESS_ID, 5101L, 5501L, confirmedQuantity, aggregateHash);
+        return completion(ROUTE_PROCESS_ID, PROCESS_ID, 5101L, 5501L, 5301L, confirmedQuantity, aggregateHash);
     }
 
     private static MesProcessPoolOrderProcessCompletionDO completion(Long routeProcessId, Long processId,
                                                                        BigDecimal confirmedQuantity,
                                                                        String aggregateHash) {
-        return completion(routeProcessId, processId, 5102L, 5502L, confirmedQuantity, aggregateHash);
+        return completion(routeProcessId, processId, 5102L, 5502L, 5302L, confirmedQuantity, aggregateHash);
     }
 
     private static MesProcessPoolOrderProcessCompletionDO completion(Long routeProcessId, Long processId,
-                                                                       Long id, Long allocationId,
+                                                                       Long id, Long allocationId, Long eventId,
                                                                        BigDecimal confirmedQuantity,
                                                                        String aggregateHash) {
         return MesProcessPoolOrderProcessCompletionDO.builder()
@@ -593,20 +601,26 @@ class MesProductionReleaseApplySp1Test {
                 .completedAt(LocalDateTime.of(2026, 8, 14, 10, 0))
                 .backfillStatus(MesProcessPoolOrderProcessCompletionDO.BACKFILL_STATUS_SUCCESS)
                 .backfillExecutionId(5201L)
-                .lastEventId(5301L)
+                .lastEventId(eventId)
                 .lastReviewId(5401L)
-                .sourceEventIdsJson("[5301]")
+                .sourceEventIdsJson("[" + eventId + "]")
                 .sourceAllocationIdsJson("[" + allocationId + "]")
                 .aggregateHash(aggregateHash)
                 .backfillIdempotencyKey("production-backfill-key")
                 .build();
     }
 
-    private static MesProcessPoolReportAllocationDO allocation(BigDecimal allocatedQuantity) {
-        return allocation(5501L, ROUTE_PROCESS_ID, PROCESS_ID, allocatedQuantity);
+    private static MesProProcessPoolEventDO productionEvent(Long id, Long routeProcessId, Long processId) {
+        return MesProProcessPoolEventDO.builder().id(id).workOrderId(WORK_ORDER_ID).routeId(ROUTE_ID)
+                .routeProcessId(routeProcessId).processId(processId).reportOutputQuantity(BigDecimal.TEN)
+                .eventType(MesProProcessPoolEventDO.EVENT_TYPE_PRODUCTION_SUBMIT).build();
     }
 
-    private static MesProcessPoolReportAllocationDO allocation(Long id, Long routeProcessId, Long processId,
+    private static MesProcessPoolReportAllocationDO allocation(BigDecimal allocatedQuantity) {
+        return allocation(5501L, 5301L, ROUTE_PROCESS_ID, PROCESS_ID, allocatedQuantity);
+    }
+
+    private static MesProcessPoolReportAllocationDO allocation(Long id, Long eventId, Long routeProcessId, Long processId,
                                                                 BigDecimal allocatedQuantity) {
         return MesProcessPoolReportAllocationDO.builder()
                 .id(id)
@@ -614,7 +628,7 @@ class MesProductionReleaseApplySp1Test {
                 .workOrderId(WORK_ORDER_ID)
                 .routeProcessId(routeProcessId)
                 .processId(processId)
-                .eventId(5501L)
+                .eventId(eventId)
                 .allocatedQuantity(allocatedQuantity)
                 .lifecycleStatus(MesProcessPoolReportAllocationDO.LIFECYCLE_CURRENT)
                 .build();

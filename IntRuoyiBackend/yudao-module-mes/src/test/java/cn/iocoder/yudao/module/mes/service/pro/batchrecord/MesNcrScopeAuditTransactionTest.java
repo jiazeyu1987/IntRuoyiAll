@@ -275,8 +275,8 @@ public class MesNcrScopeAuditTransactionTest {
         jdbc.update("INSERT INTO " + WORK + "(id,tenant_id,code,batch_code,temporary_frozen)"
                 + " VALUES(3001,1,'WO-NCR','BATCH-NCR',0)");
         jdbc.update("INSERT INTO " + ACTIVE + "(id,tenant_id,work_order_id,leader_user_id,route_id,route_version_id,"
-                + "qa_regulation_version_id,erp_fixed_quantity_snapshot,active_status,business_status,version)"
-                + " VALUES(8101,1,3001,3002,4001,4002,5001,10,'ACTIVE','ACTIVE',1)");
+                + "qa_regulation_version_id,erp_fixed_quantity_snapshot,joined_at,active_status,business_status,version)"
+                + " VALUES(8101,1,3001,3002,4001,4002,5001,10,'2026-09-29 08:00:00','ACTIVE','ACTIVE',1)");
         jdbc.update("INSERT INTO " + BATCH + "(id,tenant_id,work_order_id,batch_execution_code,work_order_code,batch_code,status)"
                 + " VALUES(9001,1,3001,'EXEC-NCR','WO-NCR','BATCH-NCR',10)");
         FAILURE_SAW_WRITES.set(false);
@@ -472,8 +472,8 @@ public class MesNcrScopeAuditTransactionTest {
                     + "route_process_id,production_config_snapshot_json) VALUES(?,1,8101,3001,4001,4002,?,?)",
                     4100 + i, 5100 + i, "{\"frozen\":" + i + "}");
             jdbc.update("INSERT INTO " + PQC + "(id,tenant_id,active_order_id,work_order_id,route_id,route_version_id,"
-                    + "route_process_id,task_status,actual_inspection_quantity,submitted_event_id,submitted_content_hash)"
-                    + " VALUES(?,1,8101,3001,4001,4002,?,'CONFIRMED',10,?,'prior-inspection')",
+                    + "route_process_id,business_date,round_no,inspection_group_no,task_status,actual_inspection_quantity,submitted_event_id,submitted_content_hash)"
+                    + " VALUES(?,1,8101,3001,4001,4002,?,'2026-09-29',1,1,'CONFIRMED',10,?,'prior-inspection')",
                     6100 + i, 5100 + i, 7100 + i);
         }
     }
@@ -745,6 +745,16 @@ public class MesNcrScopeAuditTransactionTest {
         inject(reader,"workTaskMapper",session.getMapper(MesProEdhrWorkTaskMapper.class));
         inject(reader,"verifiedSignatureFacts",verifiedFacts);
         inject(reader,"signatureQueryService",signatureQuery);
+        var formalLossReader = (cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseLossSourceReader)
+                ReflectionTestUtils.getField(reader, "formalLossSourceReader");
+        when(formalLossReader.readOnly(any())).thenAnswer(invocation -> {
+            var command = invocation.<cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseLossReportPlanCommand>getArgument(0);
+            assertEquals(8101L, command.getActiveOrderId());
+            return new cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseLossSourceReadResult()
+                    .setProcessSources(List.of())
+                    .setBlockers(List.of(new cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderReleaseBlocker()
+                            .setBlockerType("LOSS_SOURCE_NOT_FORMED")));
+        });
         var users=(cn.iocoder.yudao.module.system.service.user.AdminUserService) ReflectionTestUtils.getField(reader,"adminUserService");
         when(users.getUser(22L)).thenReturn(new AdminUserDO().setId(22L).setNickname("PQC reviewer"));
         var rows=(MesProcessPoolActiveOrderDetailReadMapper)ReflectionTestUtils.getField(reader,"detailReadMapper");

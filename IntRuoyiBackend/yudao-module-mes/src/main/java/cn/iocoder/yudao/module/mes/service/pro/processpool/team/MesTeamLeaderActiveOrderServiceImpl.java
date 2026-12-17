@@ -3803,7 +3803,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                         && allocation.getProcessId() != null)
                 .forEach(this::requireAllocationQuantity);
         Map<Long, List<MesPqcInspectionTaskDO>> pqcTasksByActiveOrderId =
-                pqcInspectionTaskMapper.selectListByActiveOrderIds(activeOrderIds).stream()
+                pqcInspectionTaskMapper.selectInitialListByActiveOrderIds(activeOrderIds).stream()
                         .filter(task -> !"CANCELLED".equals(task.getTaskStatus()))
                         .filter(task -> task.getActiveOrderId() != null)
                         .collect(Collectors.groupingBy(MesPqcInspectionTaskDO::getActiveOrderId,

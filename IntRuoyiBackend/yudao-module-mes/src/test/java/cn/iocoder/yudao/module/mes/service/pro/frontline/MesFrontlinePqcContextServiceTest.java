@@ -291,7 +291,7 @@ class MesFrontlinePqcContextServiceTest {
     void initialSubmissionReportsExactScrapQuantityViolationBeforeSigning(
             Integer scrapQuantity, Integer errorCode, String message) {
         long taskId = 9101L;
-        when(pqcTaskMapper.selectByIdForUpdate(taskId)).thenReturn(pendingTask(taskId));
+        when(pqcTaskMapper.selectInitialByIdForUpdate(taskId)).thenReturn(pendingTask(taskId));
         when(scopeMapper.selectActiveScopesByLeaderType(MesProcessPoolTeamLeaderScopeDO.LEADER_TYPE_PQC))
                 .thenReturn(List.of(pqcEmployeeScope(3001L, 3002L)));
         when(adminUserApi.getUserList(any())).thenReturn(List.of(enabledUser(3001L), enabledUser(3002L)));
@@ -388,7 +388,7 @@ class MesFrontlinePqcContextServiceTest {
     }
 
     @Test
-    void listActiveOrdersIncludesActiveOrdersNeedingNewPatrolRounds() {
+    void listActiveOrdersIncludesOpenOrdersAndPendingInitialTasks() {
         List<MesProcessPoolActiveOrderDO> activeOrders = List.of(
                 activeOrder(5001L, 1001L, LocalDateTime.of(2026, 8, 12, 8, 0)),
                 activeOrder(5002L, 1001L, LocalDateTime.of(2026, 8, 12, 8, 1)),
@@ -424,7 +424,7 @@ class MesFrontlinePqcContextServiceTest {
                 .taskStatus("PENDING").build();
         var cancelled = MesPqcInspectionTaskDO.builder().id(4L).activeOrderId(ACTIVE_ORDER_ID).inspectionType("FIRST")
                 .taskStatus("CANCELLED").build();
-        when(pqcTaskMapper.selectListByActiveOrderIds(Set.of(ACTIVE_ORDER_ID)))
+        when(pqcTaskMapper.selectInitialListByActiveOrderIds(Set.of(ACTIVE_ORDER_ID)))
                 .thenReturn(List.of(confirmed, submitted, pending, cancelled));
         var coverage = (cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesOrderReleaseCompletenessService)
                 org.springframework.test.util.ReflectionTestUtils.getField(service, "pqcCoverageService");
@@ -432,7 +432,7 @@ class MesFrontlinePqcContextServiceTest {
                 .thenReturn(List.of("missing"));
         assertEquals(new BigDecimal("25.000000"), service.listActiveOrders().get(0).inspectionProgressPercent());
 
-        when(pqcTaskMapper.selectListByActiveOrderIds(Set.of(ACTIVE_ORDER_ID))).thenReturn(List.of());
+        when(pqcTaskMapper.selectInitialListByActiveOrderIds(Set.of(ACTIVE_ORDER_ID))).thenReturn(List.of());
         assertEquals(new BigDecimal("0.000000"), service.listActiveOrders().get(0).inspectionProgressPercent());
     }
 
@@ -491,7 +491,7 @@ class MesFrontlinePqcContextServiceTest {
                 "\"adjustedSampleCode\":\"D\",\"adjustedSampleSize\":8,\"aqlArrow\":\"NONE\","+
                 "\"inspectionQuantity\":5,\"fullInspection\":false}}");
         prepareCurrentPatrolStandard();
-        when(pqcTaskMapper.selectListByActiveOrderIds(Set.of(ACTIVE_ORDER_ID))).thenReturn(List.of(task));
+        when(pqcTaskMapper.selectInitialListByActiveOrderIds(Set.of(ACTIVE_ORDER_ID))).thenReturn(List.of(task));
         var candidate = service.listActiveOrders().get(0);
         assertFalse(candidate.readBlocked());
         assertNotNull(candidate.inspectionProgressPercent());
@@ -509,7 +509,7 @@ class MesFrontlinePqcContextServiceTest {
                 "PATROL", "PATROL", "PATROL");
         task.setInspectionSamplingPlanJson(null);
         prepareCurrentPatrolStandard();
-        when(pqcTaskMapper.selectListByActiveOrderIds(Set.of(ACTIVE_ORDER_ID))).thenReturn(List.of(task));
+        when(pqcTaskMapper.selectInitialListByActiveOrderIds(Set.of(ACTIVE_ORDER_ID))).thenReturn(List.of(task));
         var candidate = service.listActiveOrders().get(0);
         assertFalse(candidate.readBlocked());
         assertNotNull(candidate.inspectionProgressPercent());
@@ -548,7 +548,7 @@ class MesFrontlinePqcContextServiceTest {
                                 qaPublishedItem("ID-001", List.of("FIRST")))));
         when(processSnapshotMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
                 processSnapshot(30001L, 40001L)));
-        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
+        when(pqcTaskMapper.selectInitialListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
                 MesPqcInspectionTaskDO.builder().id(9101L).activeOrderId(ACTIVE_ORDER_ID)
                         .routeProcessId(30001L).processId(40001L)
                         .regulationVersionId(REGULATION_VERSION_ID).qaProcessId(9999L)
@@ -589,7 +589,7 @@ class MesFrontlinePqcContextServiceTest {
                 .thenReturn(lockedQaAggregate(commonDccProjectId, commonRegulationId, commonVersionId,
                         "PUBLISHED", qaPublishedProcess(commonQaProcessId, "COMMON-PACK-001", "初包装", 2,
                                 qaPublishedItem("COMMON-001", List.of("PATROL")))));
-        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
+        when(pqcTaskMapper.selectInitialListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
                 pendingTaskForSource(9101L, REGULATION_VERSION_ID, QA_PROCESS_ID,
                         "ID-001", "FIRST", "FIRST", "FIRST"),
                 pendingTaskForSource(9102L, commonVersionId, commonQaProcessId,
@@ -646,7 +646,7 @@ class MesFrontlinePqcContextServiceTest {
                 .thenReturn(lockedQaAggregate(commonDccProjectId, commonRegulationId, commonVersionId,
                         "PUBLISHED", qaPublishedProcess(commonQaProcessId, "COMMON-PACK-001", "初包装", 2,
                                 boundItem)));
-        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
+        when(pqcTaskMapper.selectInitialListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
                 pendingTaskForSource(9101L, REGULATION_VERSION_ID, QA_PROCESS_ID,
                         "ID-001", "FIRST", "FIRST", "FIRST"),
                 pendingTaskForSource(9102L, commonVersionId, commonQaProcessId,
@@ -705,7 +705,7 @@ class MesFrontlinePqcContextServiceTest {
                 .thenReturn(lockedQaAggregate(commonDccProjectId, commonRegulationId, commonVersionId,
                         "PUBLISHED", qaPublishedProcess(commonQaProcessId, "COMMON-PACK-001", "初包装", 2,
                                 boundItem)));
-        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
+        when(pqcTaskMapper.selectInitialListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
                 pendingTaskForSource(9101L, REGULATION_VERSION_ID, QA_PROCESS_ID,
                         "ID-001", "FIRST", "FIRST", "FIRST"),
                 pendingTaskForSource(9102L, commonVersionId, commonQaProcessId,
@@ -783,7 +783,7 @@ class MesFrontlinePqcContextServiceTest {
                         secondCommonVersionId, "PUBLISHED", qaPublishedProcess(secondCommonQaProcessId,
                                 "COMMON-PACK-002", "大中包装过程检验规程", 1,
                                 qaPublishedItem("COMMON-002", List.of("FIRST")))));
-        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
+        when(pqcTaskMapper.selectInitialListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
                 pendingTaskForSource(9101L, REGULATION_VERSION_ID, 9001L,
                         "PRODUCT-001", "FIRST", "FIRST", "FIRST"),
                 pendingTaskForSource(9102L, REGULATION_VERSION_ID, 9002L,
@@ -832,7 +832,7 @@ class MesFrontlinePqcContextServiceTest {
         when(routeMapper.selectByIdIgnoreDeleted(ROUTE_ID)).thenReturn(route());
         when(regulationService.getLockedVersionForOrder(DCC_PROJECT_ID, REGULATION_ID, REGULATION_VERSION_ID))
                 .thenReturn(lockedQaAggregate("RETIRED", qaPublishedProcess(QA_PROCESS_ID, "ID-QA-001", "牢固度", 1, source)));
-        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of());
+        when(pqcTaskMapper.selectInitialListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of());
         var error = assertThrows(ServiceException.class, () -> service.listProcessesByActiveOrder(ACTIVE_ORDER_ID));
         assertTrue(error.getMessage().contains("请先在QA补齐设备配置"));
         assertTrue(error.getMessage().contains("原文要求泵筒，真实台账待补齐"));
@@ -938,7 +938,7 @@ class MesFrontlinePqcContextServiceTest {
         when(regulationService.getLockedVersionForOrder(DCC_PROJECT_ID, REGULATION_ID, REGULATION_VERSION_ID))
                 .thenReturn(lockedQaAggregate("PUBLISHED",
                         qaPublishedProcess(QA_PROCESS_ID, "ID-QA-001", "牢固度", 1, equipmentItem)));
-        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
+        when(pqcTaskMapper.selectInitialListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
                 MesPqcInspectionTaskDO.builder().id(9101L).activeOrderId(ACTIVE_ORDER_ID)
                         .workOrderId(WORK_ORDER_ID).routeId(ROUTE_ID).routeVersionId(ROUTE_VERSION_ID)
                         .routeProcessId(null).processId(null)
@@ -991,7 +991,7 @@ class MesFrontlinePqcContextServiceTest {
             pending.setPlannedInspectionQuantity(2);
             pending.setInspectionItemPlanJson("{\"ID-001\":2}");
         }
-        when(pqcTaskMapper.selectByIdForUpdate(pqcTaskId)).thenReturn(pending);
+        when(pqcTaskMapper.selectInitialByIdForUpdate(pqcTaskId)).thenReturn(pending);
         when(pqcTaskMapper.updateById(any(MesPqcInspectionTaskDO.class))).thenReturn(1);
         when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(activeOrder);
         when(processSnapshotMapper.selectByActiveOrderAndProcess(ACTIVE_ORDER_ID, 30001L, 40001L))
@@ -1140,7 +1140,7 @@ class MesFrontlinePqcContextServiceTest {
         }
         var lockOrder = org.mockito.Mockito.inOrder(activeOrderMapper, pqcTaskMapper, workOrderMapper);
         lockOrder.verify(activeOrderMapper).selectByIdForUpdate(ACTIVE_ORDER_ID);
-        lockOrder.verify(pqcTaskMapper).selectByIdForUpdate(pqcTaskId);
+        lockOrder.verify(pqcTaskMapper).selectInitialByIdForUpdate(pqcTaskId);
         lockOrder.verify(workOrderMapper).selectByIdForUpdate(WORK_ORDER_ID);
         verify(nonconformanceReviewService).ensurePqcSubmissionNotFrozen(ACTIVE_ORDER_ID, WORK_ORDER_ID,
                 "PQC提交");
@@ -1250,7 +1250,7 @@ class MesFrontlinePqcContextServiceTest {
         long pqcEventId = 9401L;
         long signatureId = 9301L;
         LocalDateTime submitTime = LocalDateTime.of(2026, 8, 19, 15, 30);
-        when(pqcTaskMapper.selectByIdForUpdate(pqcTaskId)).thenReturn(pendingTask(pqcTaskId));
+        when(pqcTaskMapper.selectInitialByIdForUpdate(pqcTaskId)).thenReturn(pendingTask(pqcTaskId));
         when(pqcTaskMapper.updateById(any(MesPqcInspectionTaskDO.class))).thenReturn(1);
         when(activeOrderMapper.selectById(ACTIVE_ORDER_ID)).thenReturn(
                 activeOrder(ACTIVE_ORDER_ID, WORK_ORDER_ID, submitTime));
@@ -1359,7 +1359,7 @@ class MesFrontlinePqcContextServiceTest {
                 .thenReturn(lockedQaAggregate("PUBLISHED",
                         qaPublishedProcess(QA_PROCESS_ID, "ID-QA-001", "清洗", 1,
                                 qaPublishedItem("ID-001", List.of("FIRST")))));
-        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
+        when(pqcTaskMapper.selectInitialListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
                 MesPqcInspectionTaskDO.builder().id(9001L).activeOrderId(ACTIVE_ORDER_ID)
                         .regulationVersionId(39L).qaProcessId(null)
                         .inspectionType("FINAL").businessDate(LocalDate.of(2026, 8, 8))
@@ -1408,7 +1408,7 @@ class MesFrontlinePqcContextServiceTest {
                 partialMethodTask(9103L, 30001L, 40001L, "ID-002", "PENDING"),
                 partialMethodTask(9101L, 30001L, 40001L, "ID-001", "SUBMITTED"),
                 partialMethodTask(9104L, 30003L, 40003L, "ID-002", "PENDING"));
-        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(tasks);
+        when(pqcTaskMapper.selectInitialListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(tasks);
         when(processSnapshotMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
                 processSnapshot(30003L, 40003L).setProcessNameSnapshot("后续生产工序"),
                 processSnapshot(30001L, 40001L).setProcessNameSnapshot("当前生产工序")));
@@ -1447,7 +1447,7 @@ class MesFrontlinePqcContextServiceTest {
                         qaPublishedItem("ID-002", List.of("PATROL")));
         when(regulationService.getLockedVersionForOrder(DCC_PROJECT_ID, REGULATION_ID, REGULATION_VERSION_ID))
                 .thenReturn(lockedQaAggregate("RETIRED", firstProcess, secondProcess));
-        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
+        when(pqcTaskMapper.selectInitialListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
                 MesPqcInspectionTaskDO.builder().id(9101L).activeOrderId(ACTIVE_ORDER_ID)
                         .actualInspectionQuantity(5).submittedEventId(10101L)
                         .workOrderId(WORK_ORDER_ID).routeId(ROUTE_ID).routeVersionId(ROUTE_VERSION_ID)
@@ -1576,7 +1576,7 @@ class MesFrontlinePqcContextServiceTest {
         assertEquals(List.of(), result.get(1).getPqcTaskOptions());
         assertEquals(List.of(), result.get(0).getProductionSubmitCandidates());
         assertEquals(List.of(), result.get(1).getProductionSubmitCandidates());
-        verify(pqcTaskMapper).selectListByActiveOrderId(ACTIVE_ORDER_ID);
+        verify(pqcTaskMapper).selectInitialListByActiveOrderId(ACTIVE_ORDER_ID);
         // One detail list per signed task, independent of the number of samples or order size.
         verify(pieceDetailMapper).selectListByTaskId(9101L);
         verify(pieceDetailMapper).selectListByTaskId(9103L);
@@ -1608,7 +1608,7 @@ class MesFrontlinePqcContextServiceTest {
         invalidTasks.add(null);
         when(processSnapshotMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
                 processSnapshot(30001L, 40001L)));
-        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(invalidTasks);
+        when(pqcTaskMapper.selectInitialListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(invalidTasks);
 
         ServiceException error = assertThrows(ServiceException.class,
                 () -> service.listProcessesByActiveOrder(ACTIVE_ORDER_ID));
@@ -1629,7 +1629,7 @@ class MesFrontlinePqcContextServiceTest {
                                 qaPublishedItem("ID-001", List.of("FIRST")))));
         when(processSnapshotMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
                 processSnapshot(980645L, 922985L)));
-        when(pqcTaskMapper.selectListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
+        when(pqcTaskMapper.selectInitialListByActiveOrderId(ACTIVE_ORDER_ID)).thenReturn(List.of(
                 MesPqcInspectionTaskDO.builder().id(9105L).activeOrderId(ACTIVE_ORDER_ID)
                         .workOrderId(WORK_ORDER_ID).routeId(ROUTE_ID).routeVersionId(ROUTE_VERSION_ID)
                         .routeProcessId(9908090160L).processId(922985L)
