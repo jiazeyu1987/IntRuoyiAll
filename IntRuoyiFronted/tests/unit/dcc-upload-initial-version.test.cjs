@@ -17,16 +17,16 @@ vm.createContext(state)
 vm.runInContext(`${pattern}\n${validation}\nglobalThis.valid = isVersionNoFormatValid`, state)
 
 for (const letter of 'ABCDEFGHJKLMNPQRSTUVWXYZ') {
-  for (let number = 1; number <= 9; number++) {
+  for (let number = 0; number <= 9; number++) {
     state.formData.versionNo = `${letter}/${number}`
     assert.equal(state.valid.value, true, state.formData.versionNo)
   }
 }
-for (const value of ['a/3', ' B/9 ', 'AH/9']) {
+for (const value of ['a/3', ' B/9 ', 'AH/9', 'AA/0', 'AB/0']) {
   state.formData.versionNo = value
   assert.equal(state.valid.value, true, value)
 }
-for (const value of ['', 'A/0', 'A/10', 'A/01', 'I/1', 'o/9', 'AI/3', 'AO/2', 'A/2-1', 'V1.0']) {
+for (const value of ['', 'A/10', 'A/1/1', 'A/01', 'I/1', 'o/9', 'AI/3', 'AO/2', 'A/2-1', 'V1.0']) {
   state.formData.versionNo = value
   assert.equal(state.valid.value, false, value)
 }
