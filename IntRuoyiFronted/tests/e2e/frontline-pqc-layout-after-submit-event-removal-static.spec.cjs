@@ -19,8 +19,8 @@ assert.doesNotMatch(
   /data-pqc-production-submit-select|<span>生产提交事件<\/span>|frontline-pqc-submit-receipt/,
   'Deleted production-submit-event UI must stay removed from the PQC operator.'
 )
-assert.match(template, /data-pqc-daily-record[\s\S]*:model-value="selectedPqcBusinessDate"/)
-assert.match(template, /data-pqc-append-inspection[\s\S]*openPqcAppendDialog[\s\S]*data-pqc-confirm-append/)
+assert.doesNotMatch(template, /data-pqc-daily-record|data-pqc-append-inspection|data-pqc-confirm-append/)
+assert.match(template, /data-pqc-batch-pass/)
 assert.match(template, /data-pqc-batch-signature-submit[\s\S]*handlePqcBatchSignatureAction/)
 assert.match(mainTemplate, /data-pqc-inspection-item-table[\s\S]*PQC_INSPECTION_RULE_LABELS\[row.ruleKey\][\s\S]*data-pqc-inspection-entry[\s\S]*data-pqc-row-signature/)
 

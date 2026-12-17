@@ -70,13 +70,15 @@ assert.doesNotMatch(
   /Promise\.allSettled|catch\s*\(\s*\)\s*\{/,
   'maximum-entry preload must not silently swallow failed runtime-config requests.'
 )
+const runtimeRequest = extractFunctionBlock(context, 'ensureFrontlineRuntimeConfig')
+assert.match(preloadBlock, /ensureFrontlineRuntimeConfig\(state, process\)/)
 assert.match(
-  preloadBlock,
+  runtimeRequest,
   /requireFrontlineProcessActiveOrderId\(process\)[\s\S]*ProFeedbackApi\.getFrontlineRuntimeConfig\(\{[\s\S]*activeOrderId[\s\S]*routeId:\s*process\.routeId[\s\S]*routeProcessId:\s*process\.routeProcessId[\s\S]*processId:\s*process\.processId[\s\S]*\}\)/,
   'preload must use the formal runtime-config API for each route process.'
 )
 assert.doesNotMatch(
-  preloadBlock,
+  preloadBlock + runtimeRequest,
   /switchFrontlineActualEmployee|ProFeedbackApi\.switchFrontlineActualEmployee/,
   'maximum-entry preload must not batch-call the context-changing employee switch POST.'
 )
@@ -111,7 +113,7 @@ assert.match(
 )
 assert.match(
   selectProcessBlock,
-  /ProFeedbackApi\.getFrontlineRuntimeConfig/,
+  /await ensureFrontlineRuntimeConfig\(state, process\)/,
   'process switching must still use the formal runtime-config API on cache miss.'
 )
 assert.match(

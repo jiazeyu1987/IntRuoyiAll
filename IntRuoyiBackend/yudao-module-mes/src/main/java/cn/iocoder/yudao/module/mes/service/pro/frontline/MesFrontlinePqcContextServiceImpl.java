@@ -232,7 +232,11 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
 
     @Override
     public List<MesFrontlineActiveOrderCandidate> listActiveOrders() {
-        List<MesProcessPoolActiveOrderDO> activeOrders = activeOrderMapper.selectActiveList();
+        return projectActiveOrders(activeOrderMapper.selectActiveList());
+    }
+
+    @Override
+    public List<MesFrontlineActiveOrderCandidate> projectActiveOrders(List<MesProcessPoolActiveOrderDO> activeOrders) {
         if (CollUtil.isEmpty(activeOrders)) {
             return List.of();
         }

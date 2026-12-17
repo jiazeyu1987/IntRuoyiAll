@@ -474,7 +474,7 @@ async function submitEmployeeReport(page, config, steps) {
     waitUntil: 'networkidle'
   })
   await page.locator('[data-frontline-production-operator]').waitFor({ state: 'visible' })
-  await fillFirst(page, ['#frontlineProductionOutputQuantity'], config.outputQuantity)
+  await fillFirst(page, ['[data-production-output-quantity]'], config.outputQuantity)
   const responsePromise = page.waitForResponse((response) =>
     response.url().includes('/mes/pro/feedback/frontline/submit')
       && response.request().method() === 'POST'

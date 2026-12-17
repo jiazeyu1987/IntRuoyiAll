@@ -37,7 +37,7 @@ assert(page.includes('label="异常原因"'), '异常上报对话框必须只要
 assert(page.includes('openAbnormalDialog(row)'), '报异常按钮必须绑定当前活跃订单行。')
 assert(page.includes("'team-leader-workbench__abnormal-work-order-id': row.abnormal"),
   '异常活跃订单的生产订单 ID 必须使用异常样式。')
-assert(page.includes('allocatableActiveOrderOptions'), '工作分配候选必须使用排除异常订单后的集合。')
+assert(!page.includes('allocatableActiveOrderOptions'), '生产组长页面不得恢复本地异常订单候选集合。')
 
 const requestType = api.slice(
   api.indexOf('export interface WorkOrderAbnormalReportReqVO'),
@@ -58,16 +58,16 @@ assert(
   submitBlock.includes('const activeOrderId = requirePositiveNumber(abnormalForm.activeOrderId'),
   '异常上报提交前必须从当前行锁定活跃订单 ID。'
 )
-const firstRefreshIndex = submitBlock.indexOf('await loadActiveOrders()')
+const firstRefreshIndex = submitBlock.indexOf('await findCurrentActiveOrder(activeOrderId)')
 const submitApiIndex = submitBlock.indexOf('await markAndReportWorkOrderAbnormal')
 const lastRefreshIndex = submitBlock.lastIndexOf('await loadActiveOrders()')
 assert(
   firstRefreshIndex >= 0 && submitApiIndex > firstRefreshIndex,
-  '异常上报提交前必须先实时刷新活跃订单列表。'
+  '异常上报提交前必须先实时核验目标订单。'
 )
 assert(
-  submitBlock.includes('activeOrderOptions.value.find') &&
-    submitBlock.includes('Number(order.id) === activeOrderId'),
+  page.includes('getTeamLeaderActiveOrderPage({ pageNo: 1, pageSize: 1, activeOrderId }') &&
+    page.includes('page.list.find(row => String(row.id) === activeOrderId)'),
   '异常上报提交前必须确认当前活跃订单仍在实时列表中。'
 )
 assert(

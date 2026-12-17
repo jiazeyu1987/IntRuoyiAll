@@ -127,15 +127,15 @@ assert(submitAbnormalStart >= 0, '必须保留异常上报提交函数。')
 const submitAbnormalEnd = page.indexOf('const resetActiveOrderForm', submitAbnormalStart)
 assert(submitAbnormalEnd > submitAbnormalStart, '异常上报提交函数必须在活跃订单表单函数前结束。')
 const submitAbnormalBlock = page.slice(submitAbnormalStart, submitAbnormalEnd)
-const realtimeRefreshIndex = submitAbnormalBlock.indexOf('await loadActiveOrders()')
+const realtimeRefreshIndex = submitAbnormalBlock.indexOf('await findCurrentActiveOrder(activeOrderId)')
 const abnormalSubmitApiIndex = submitAbnormalBlock.indexOf('await markAndReportWorkOrderAbnormal')
 assert(
   realtimeRefreshIndex >= 0 && abnormalSubmitApiIndex > realtimeRefreshIndex,
-  '异常上报提交前必须先刷新实时活跃订单列表。'
+  '异常上报提交前必须单独核验目标工单，不受当前页限制。'
 )
 assert(
-  submitAbnormalBlock.includes('activeOrderOptions.value.find') &&
-    submitAbnormalBlock.includes('Number(order.id) === activeOrderId'),
+  page.includes('getTeamLeaderActiveOrderPage({ pageNo: 1, pageSize: 1, activeOrderId }') &&
+    page.includes('page.list.find(row => String(row.id) === activeOrderId)'),
   '异常上报提交前必须从实时活跃订单列表确认当前活跃订单存在。'
 )
 assert(
@@ -236,7 +236,7 @@ assert(
 assert.match(page, /data-team-leader-structured-detail[\s\S]*服务端提交时间[\s\S]*data-pqc-leader-item-snapshot-table/)
 assert.match(page, /parsePqcOriginalPayload\(row.originalPayloadJson\)/)
 assert(page.includes('lowerLimit') && page.includes('targetValue') && page.includes('upperLimit'), '工序配置参数标准必须包含下限、目标值和上限字段。')
-assert.match(page, /await getTeamLeaderActiveOrderList\([\s\S]*?catch \(error\) \{\s*if \(!isCurrent\(\)\) return\s*activeOrderOptions.value = \[\]\s*throw error/, '当前请求读取失败必须清空旧订单并向上抛出错误。')
+assert.match(page, /await getTeamLeaderActiveOrderPage\([\s\S]*?catch \(error\) \{\s*if \(!isCurrent\(\)\) return\s*activeOrderOptions.value = \[\]\s*activeOrderTotal.value = 0\s*throw error/, '当前请求读取失败必须清空旧订单并向上抛出错误。')
 
 assert(!routes.includes("path: 'pro/process-pool/team-leader'"), '旧班组长工作台路由必须移除。')
 assert(!routes.includes("name: 'MesProProcessPoolTeamLeader'"), '旧班组长工作台页面身份必须移除。')

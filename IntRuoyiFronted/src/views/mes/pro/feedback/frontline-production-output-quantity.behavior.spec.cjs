@@ -8,6 +8,8 @@ const panel = fs.readFileSync(path.join(__dirname, 'FrontlineFixedTemplatePanel.
 const source = panel.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('panel.ts', source, ts.ScriptTarget.Latest, true)
 const names = ['assertProductionWholeQuantity', 'updateProductionOutputQuantity',
+  'productionMaterialOutputQuantity', 'buildProductionMaterialDetailsPayload',
+  'tryResolveProductionProgressQuantity', 'displayedProductionProgressQuantity',
   'adjustProductionOutputQuantity', 'assertProductionSubmissionReady', 'resolveProductionProgressQuantity']
 const declarations = names.map(name => {
   const node = ast.statements.find(statement => ts.isVariableStatement(statement) &&
@@ -20,45 +22,49 @@ const code = ts.transpileModule(declarations.join('\n') + `\nreturn {${names.joi
 function page(materials = [], productionQuantity = 100) {
   materials.forEach((material, index) => {
     material.materialId ??= index + 1
+    material.key = String(material.materialId)
     material.quantityFactor ??= 1
+    material.selectedDeviceKeys = []
   })
-  const draft = { outputQuantity: undefined }
-  const submittedProductionQuantity = { value: productionQuantity }
-  const functions = new Function('submittedProductionQuantity', 'productionDraft', 'persistActiveProductionMaterialDraft',
-    'buildProductionMaterialDetailsPayload', 'configuredProductionMaterials',
-    'findMissingProductionDeviceParameters', code)(submittedProductionQuantity, draft, () => {}, () => materials.filter(material => material.outputQuantity !== undefined),
-    { value: materials }, () => [])
-  return { draft, submittedProductionQuantity, ...functions }
+  const deps = {
+    configuredProductionMaterials: { value: materials },
+    submittedProductionQuantity: { value: productionQuantity },
+    productionMaterialDrafts: Object.fromEntries(materials.map(m => [m.key, m])),
+    computed: getter => ({ get value() { return getter() } }),
+    persistActiveProductionMaterialDraft() {}, switchProductionMaterial() {},
+    buildProductionLossDetailsFromDraft: () => [], buildProductionSelectedDevicesFromKeys: () => [],
+    findMissingProductionDeviceParameters: () => []
+  }
+  return new Function(...Object.keys(deps), code)(...Object.values(deps))
 }
 
 test('decimal input remains visible and cannot be silently submitted as an integer', () => {
-  const materials = [{ materialName: '输出物料', outputQuantity: undefined }]
+  const materials = [{ materialName: '输出物料' }]
   const view = page(materials)
-  view.updateProductionOutputQuantity({ target: { value: '432.6' } })
-  assert.equal(view.draft.outputQuantity, 432.6)
-  materials[0].outputQuantity = view.draft.outputQuantity
+  view.updateProductionOutputQuantity('1', { target: { value: '432.6', valueAsNumber: 432.6 } })
+  assert.equal(materials[0].outputQuantity, 432.6)
   assert.throws(() => view.assertProductionSubmissionReady(), /输出物料完成数量必须为非负整数.*不会自动取整/)
-  view.adjustProductionOutputQuantity(1)
-  assert.equal(view.draft.outputQuantity, 433.6)
-  materials[0].outputQuantity = view.draft.outputQuantity
+  view.adjustProductionOutputQuantity('1', 1)
+  assert.equal(materials[0].outputQuantity, 433.6)
+  assert.throws(() => view.assertProductionSubmissionReady(), /输出物料完成数量必须为非负整数/)
+  view.updateProductionOutputQuantity('1', { target: { value: '', validity: { badInput: true }, valueAsNumber: NaN } })
   assert.throws(() => view.assertProductionSubmissionReady(), /输出物料完成数量必须为非负整数/)
 })
 
-test('every configured output material is required; zero is a valid entered quantity', () => {
-  const materials = [
-    { materialId: 1, materialName: '弹簧', quantityFactor: 2, outputQuantity: 1000 },
-    { materialId: 2, materialName: '螺杆', quantityFactor: 1, outputQuantity: 400 }
-  ]
-  const view = page(materials, undefined)
-  assert.equal(view.resolveProductionProgressQuantity(materials), 500)
-  assert.deepEqual(view.assertProductionSubmissionReady(), materials)
-
-  materials[1].outputQuantity = undefined
-  assert.throws(() => view.assertProductionSubmissionReady(), /请填写全部输出物料的完成数量/)
-  materials[0].outputQuantity = 0
-  materials[1].outputQuantity = 0
-  assert.equal(view.resolveProductionProgressQuantity(materials), 0)
-  assert.deepEqual(view.assertProductionSubmissionReady(), materials)
+test('five entries and one untouched material show progress and submit all six quantities', () => {
+  const materials = ['胶塞', '套筒', '芯杆', '螺盖', '手柄A', '齿条'].map(materialName => ({ materialName }))
+  const view = page(materials)
+  assert.equal(view.displayedProductionProgressQuantity.value, 0)
+  for (const material of materials.slice(0, 5)) {
+    view.updateProductionOutputQuantity(material.key, { target: { value: '12', valueAsNumber: 12 } })
+  }
+  assert.equal(view.displayedProductionProgressQuantity.value, 12)
+  const details = view.assertProductionSubmissionReady()
+  assert.deepEqual(details.map(d => d.outputQuantity), [12, 12, 12, 12, 12, 0])
+  assert.equal(details[5].materialName, '齿条')
+  view.updateProductionOutputQuantity('2', { target: { value: '', validity: { badInput: false } } })
+  assert.deepEqual(view.assertProductionSubmissionReady().map(d => d.outputQuantity), [12, 0, 12, 12, 12, 0])
+  assert.throws(() => view.resolveProductionProgressQuantity(details.slice(0, 5)), /缺少输出物料明细：齿条/)
 })
 
 test('material progress is the floored maximum and does not use manual process quantity', () => {
@@ -77,7 +83,7 @@ test('material progress is the floored maximum and does not use manual process q
   materials[1].outputQuantity = -1
   assert.throws(() => view.assertProductionSubmissionReady(), /非负整数/)
   materials[1].outputQuantity = 0
-  assert.deepEqual(view.assertProductionSubmissionReady(), materials)
+  assert.deepEqual(view.assertProductionSubmissionReady().map(d => d.outputQuantity), [0, 0])
 })
 
 test('decimal coefficients use exact integer division at a whole-number boundary', () => {

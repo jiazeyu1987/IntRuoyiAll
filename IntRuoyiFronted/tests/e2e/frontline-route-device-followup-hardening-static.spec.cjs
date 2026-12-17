@@ -60,8 +60,8 @@ assert.match(
 assert.doesNotMatch(resultBlock, /pqcInspectionItemMap\.value/)
 assert.match(
   panel,
-  /const openPqcFactsDialog = \(itemKey[\s\S]*pqcTaskInspectionItemMap\.value\[itemKey\]/,
-  '检验规程详情必须显示当前任务冻结的检验项。'
+  /const openPqcInspectionRowFacts = \(row:[\s\S]*row\.taskOption\?\.inspectionItems\.find\(item => item\.itemCode === row\.item\.key\)[\s\S]*mapPqcInspectionItem\(snapshot\)/,
+  '检验规程详情必须显示点击行所属任务冻结的检验项。'
 )
 
 assert.match(
@@ -92,8 +92,8 @@ assert.match(
 )
 assert.match(
   panel,
-  /if \(!detail\) throw new Error\(`请填写全部输出物料的完成数量，未产出请填 0[\s\S]*assertProductionWholeQuantity\(detail.outputQuantity, `\$\{material.materialName\}完成数量`, true\)/,
-  '输出物料不能漏填，未产出要明确填写整数 0。'
+  /if \(!detail\) throw new Error\(`缺少输出物料明细[\s\S]*assertProductionWholeQuantity\(detail.outputQuantity, `\$\{material.materialName\}完成数量`, true\)/,
+  '提交不能漏掉输出物料明细，每行数量必须为非负整数。'
 )
 
 assert.match(

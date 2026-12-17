@@ -33,9 +33,8 @@ const pqcHeaderEnd = source.indexOf('</header>', pqcHeaderStart)
 assert.ok(pqcHeaderStart >= 0 && pqcHeaderEnd > pqcHeaderStart, 'PQC standard page toolbar must exist.')
 const pqcHeader = source.slice(pqcHeaderStart, pqcHeaderEnd)
 
-// The list spans processes; navigation selects a task date / patrol round, then a row.
-assert.match(pqcHeader, /data-pqc-daily-record[\s\S]*:disabled="pqcTaskSwitchBlocked"[\s\S]*@change="handlePqcBusinessDateChange"/)
-assert.match(pqcHeader, /:model-value="selectedPqcPatrolRound"[\s\S]*:disabled="pqcTaskSwitchBlocked"[\s\S]*@change="selectPqcPatrolRound"/)
+// Rows navigate within the inspection set generated on admission.
+assert.doesNotMatch(pqcHeader, /任务日期|巡检轮次|追加检验|data-pqc-daily-record|data-pqc-append-inspection/)
 assert.match(source, /:data="pqcRouteInspectionRows"[\s\S]*data-pqc-row-signature/)
 assert.match(source, /const activatePqcInspectionRow =[\s\S]*await handleSelectProcess\(process, false, row\)/)
 assert.doesNotMatch(pqcHeader, /data-pqc-fullscreen-toggle|最大化/)

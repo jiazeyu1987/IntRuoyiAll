@@ -91,15 +91,21 @@ test('approver column uses the signed identity of the latest review of this subm
 })
 
 test('editable returned items keep the rejection signature, but a new review is pending after resubmission', () => {
-  const rejected = { eventId: 17, reviewStatus: 'REJECTED', reviewSignatureName: '检验组长', reviewSignedAt: 101 }
+  const rejected = { eventId: 17, reviewStatus: 'REJECTED', reviewRemark: '请更正设备', reviewSignatureName: '检验组长', reviewSignedAt: 101 }
   const task = { taskStatus: 'SUBMITTED', submittedEventId: 17, currentReviewStatus: 'REJECTED', reviewHistory: [rejected] }
   for (const review of [task, { ...task, taskStatus: 'PENDING', returnedSubmission: { row: { eventId: 17 } } }]) {
     assert.equal(getPqcRowApproval(review).label, '驳回')
     assert.equal(getPqcRowApproval(review).signature, rejected)
+    assert.equal(getPqcRowApproval(review).rejectionReason, '请更正设备')
   }
   const pending = getPqcRowApproval({ ...task, currentReviewStatus: 'PENDING' })
   assert.equal(pending.label, '待复核')
   assert.equal(pending.previous, '上次驳回：')
+  assert.equal(pending.rejectionReason, undefined)
+  assert.equal(getPqcRowApproval({ ...task, submittedEventId: 18 }).rejectionReason, undefined)
+  const missing = getPqcRowApproval({ ...task, reviewHistory: [{ ...rejected, reviewRemark: ' ' }] })
+  assert.equal(missing.error, '驳回原因缺失')
+  assert.equal(missing.signature.reviewSignatureName, '检验组长')
   assert.equal(getPqcRowApproval({ taskStatus: 'SUBMITTED', currentReviewStatus: 'PENDING' }).signature, undefined)
   assert.equal(getPqcRowApproval({ taskStatus: 'PENDING' }), undefined)
   assert.equal(getPqcRowApproval({ ...task, taskStatus: 'CANCELLED' }), undefined)

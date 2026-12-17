@@ -3557,7 +3557,7 @@ public class MesTeamLeaderActiveOrderServiceImpl implements MesTeamLeaderActiveO
                 && candidate.activeOrderId() > existing.activeOrderId();
     }
 
-    private static Long sourceActiveOrderIdFromStage1Marker(String value, Long actorUserId) {
+    public static Long sourceActiveOrderIdFromStage1Marker(String value, Long actorUserId) {
         String actorToken = "][actorUserId=" + actorUserId + "]";
         String sourcePrefix = "[sourceActiveOrderId=";
         if (value == null || !value.startsWith(STAGE1_MARKER + "[simulationRunId=")

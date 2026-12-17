@@ -1430,8 +1430,8 @@ class MesFrontlinePqcContextServiceTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(ints = {100, 10030})
     void listProcessesByActiveOrderIdUsesLockedQaSnapshotAndDedicatedProjection(int orderQuantity) {
-        MesProcessPoolActiveOrderDO activeOrder = activeOrder(ACTIVE_ORDER_ID, WORK_ORDER_ID,
-                LocalDateTime.of(2026, 8, 12, 8, 0));
+        // 已生成的检验任务自带业务日期，读取工序不依赖订单加入时间。
+        MesProcessPoolActiveOrderDO activeOrder = activeOrder(ACTIVE_ORDER_ID, WORK_ORDER_ID, null);
         activeOrder.setDccProjectCodeId(DCC_PROJECT_ID);
         activeOrder.setQaRegulationId(REGULATION_ID);
         activeOrder.setQaRegulationVersionId(REGULATION_VERSION_ID);

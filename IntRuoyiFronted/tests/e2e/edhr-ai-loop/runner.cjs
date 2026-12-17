@@ -431,7 +431,7 @@ async function selectFrontlineProductionOrder(page, manifestOrder) {
     await page.goto(productionUrl, { waitUntil: 'domcontentloaded', timeout: 60000 })
   }
   await page.locator('[data-frontline-production-stage]').waitFor({ state: 'visible', timeout: 30000 })
-  await page.locator('[data-frontline-production-material-tab]').first().waitFor({ state: 'visible', timeout: 30000 })
+  await page.locator('[data-production-output-quantity], [data-submitted-production-quantity]').first().waitFor({ state: 'visible', timeout: 30000 })
   await page.locator('[data-frontline-production-process-current]:not(:disabled)').waitFor({ state: 'visible', timeout: 30000 })
   await page.locator('[data-frontline-production-active-order-card]').click()
   await page.locator('[data-frontline-production-order-search-input]').fill(manifestOrder.workOrderCode)
@@ -475,19 +475,18 @@ async function ensureProductionSession(page, manifestOrder, processKey) {
 }
 
 async function fillProductionQuantityForAllMaterials(page, quantity, quantityMode) {
-  const materialTabs = page.locator('[data-frontline-production-material-tab]')
-  const tabCount = await materialTabs.count()
+  const inputs = page.locator('[data-production-output-quantity]')
+  const materialCount = await inputs.count()
   if (quantityMode === 'PROCESS_QUANTITY') {
-    assert.equal(tabCount, 0, '工序数量模式不应出现物料页签')
-    await page.locator('[data-production-output-quantity]').fill(String(quantity))
-    return { materialTabCount: 0 }
+    assert.equal(materialCount, 0, '工序数量模式不应出现物料输入框')
+    await page.locator('[data-submitted-production-quantity]').fill(String(quantity))
+  } else {
+    assert.ok(materialCount > 0, '当前工序未显示输出物料输入框')
+    for (let index = 0; index < materialCount; index += 1) {
+      await inputs.nth(index).fill(String(quantity))
+    }
   }
-  assert.ok(tabCount > 0, '当前工序未显示输出物料页签')
-  for (let index = 0; index < tabCount; index += 1) {
-    await materialTabs.nth(index).click()
-    await page.locator('[data-production-output-quantity]').fill(String(quantity))
-  }
-  return { materialTabCount: tabCount }
+  return { materialCount }
 }
 
 async function confirmClearanceChecks(page) {
@@ -503,7 +502,7 @@ async function confirmClearanceChecks(page) {
 async function submitOneProductionReport(page, manifestOrder, step, sessionRecoveryAttempted = false) {
   await selectFrontlineProductionOrder(page, manifestOrder)
   const processLabel = await selectFrontlineProductionProcess(page, step.processKey)
-  assert.deepEqual((await page.locator('[data-frontline-production-material-tab]').allTextContents()).map(text => text.trim()), step.outputMaterials, '输出物料与冻结基线不一致')
+  assert.deepEqual((await page.locator('[data-production-material-name]').allTextContents()).map(text => text.trim()), step.outputMaterials, '输出物料与冻结基线不一致')
   const employeeLabel = await selectFrontlineProductionEmployee(page)
   const quantityScope = await fillProductionQuantityForAllMaterials(page, step.quantity, step.quantityMode)
   const clearance = await confirmClearanceChecks(page)
@@ -530,7 +529,7 @@ async function submitOneProductionReport(page, manifestOrder, step, sessionRecov
     processLabel,
     employeeLabel,
     quantity: step.quantity,
-    materialTabCount: quantityScope.materialTabCount,
+    materialCount: quantityScope.materialCount,
     clearanceCount: clearance.clearanceCount,
     feedbackId: body.data?.feedbackId,
     processPoolEventId: body.data?.processPoolEventId
@@ -912,13 +911,13 @@ async function freezeActiveOrderExecutionBaseline(page, order) {
   for (const process of detail.processes) {
     const processKey = `MES-${order.activeOrderId}-${order.routeId}-${process.routeProcessId}-${process.processId}`
     const processLabel = await selectFrontlineProductionProcess(page, processKey)
-    await page.locator('[data-production-output-quantity]').waitFor({ state: 'visible' })
-    const outputMaterials = await page.locator('[data-frontline-production-material-tab]').allTextContents()
+    await page.locator('[data-production-output-quantity], [data-submitted-production-quantity]').first().waitFor({ state: 'visible' })
+    const outputMaterials = await page.locator('[data-production-material-name]').allTextContents()
     for (const capture of await Promise.all(captures)) if (capture.error) throw capture.error
     const runtime = runtimeConfigurations.get(String(process.routeProcessId))
     assert.ok(runtime, `未捕获工序正式运行配置: ${processKey}`)
     assert.ok(Array.isArray(runtime.materials), '正式运行配置缺少materials')
-    assert.equal(runtime.materials.length, outputMaterials.length, '正式物料与页面页签数量不一致')
+    assert.equal(runtime.materials.length, outputMaterials.length, '正式物料与页面物料行数量不一致')
     const quantityMode = runtime.materials.length === 0 ? 'PROCESS_QUANTITY' : 'MATERIAL_QUANTITY'
     productionProcesses.push({ processKey, processLabel, routeProcessId: String(process.routeProcessId),
       processId: String(process.processId), targetQuantity: process.requiredQuantity,

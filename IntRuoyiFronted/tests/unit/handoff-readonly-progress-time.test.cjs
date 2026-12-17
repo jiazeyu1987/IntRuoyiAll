@@ -68,14 +68,19 @@ test('affected Vue scripts and templates compile', () => {
   }
 })
 
-test('material totals display independently from the process minimum', () => {
-  const context = { configuredProductionMaterials: { value: [] }, deviceState: { selectedProcess: { submittedQuantity: 0, targetQuantity: 6000, outputSubmittedQuantities: { 9001: 5000, 9002: 0 } } }, isFrontlineProductionProcess: () => true }
-  const subject = evaluate(declarations('src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'), ['formatProductionSubmittedQuantity', 'productionOutputSubmittedQuantity', 'formatProductionMaterialTabLabel'], context)
-  assert.equal(subject.formatProductionMaterialTabLabel({ materialId: 9001, materialName: '螺杆', materialCode: 'HIDDEN' }), '螺杆 5000/6000')
-  assert.equal(subject.formatProductionMaterialTabLabel({ materialId: 9002, materialName: '按钮' }), '按钮 0/6000')
+test('output rows distinguish duplicate names and show each material’s own submitted and planned quantities', () => {
+  const first = { key: '9001', materialId: 9001, materialName: '螺杆', materialCode: 'A', plannedQuantity: 6000 }
+  const second = { key: '9002', materialId: 9002, materialName: '按钮', plannedQuantity: 3000 }
+  const context = { configuredProductionMaterials: { value: [first, second] }, deviceState: { selectedProcess: { outputSubmittedQuantities: { 9001: 5000, 9002: 0 } } }, isFrontlineProductionProcess: () => true }
+  const subject = evaluate(declarations('src/views/mes/pro/feedback/FrontlineFixedTemplatePanel.vue'), ['formatProductionSubmittedQuantity', 'productionOutputSubmittedQuantity', 'formatProductionMaterialName'], context)
+  assert.equal(subject.formatProductionMaterialName(first), '螺杆')
+  assert.equal(subject.productionOutputSubmittedQuantity(first), '5000/6000')
+  assert.equal(subject.productionOutputSubmittedQuantity(second), '0/3000')
+  second.materialName = first.materialName
+  assert.equal(subject.formatProductionMaterialName(first), '螺杆 / A')
+  assert.throws(() => subject.formatProductionMaterialName(second), /同名输出物料/)
   assert.throws(() => subject.productionOutputSubmittedQuantity({ materialId: 9003 }), /缺失/)
   context.deviceState.selectedProcess.outputSubmittedQuantities[9001] = 6500
-  assert.equal(subject.productionOutputSubmittedQuantity({ materialId: 9001 }), '6500/6000')
-  context.deviceState.selectedProcess.targetQuantity = undefined
-  assert.throws(() => subject.productionOutputSubmittedQuantity({ materialId: 9001 }), /工序所需总数无效/)
+  assert.equal(subject.productionOutputSubmittedQuantity(first), '6500/6000')
+  assert.throws(() => subject.productionOutputSubmittedQuantity({ ...first, plannedQuantity: undefined }), /工序所需总数无效/)
 })

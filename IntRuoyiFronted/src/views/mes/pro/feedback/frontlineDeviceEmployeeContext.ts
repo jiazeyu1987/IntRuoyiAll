@@ -389,6 +389,8 @@ export const selectFrontlineProductionActiveOrder = async (
   const requestToken = ++state.productionActiveOrderSelectionRequestToken
   state.processSelectionRequestToken += 1
   state.employeeSwitchRequestToken += 1
+  state.loadingEmployees = false
+  state.loadingTemplate = false
   state.selectedActiveOrder = activeOrder
   state.selectedProcess = undefined
   state.selectedEmployee = undefined
@@ -499,6 +501,10 @@ export const selectFrontlineProcess = async (
     throw error
   }
   const requestToken = ++state.processSelectionRequestToken
+  // 连续切换时，上一工序尚未完成的员工请求不能再写入当前表单。
+  ++state.employeeSwitchRequestToken
+  state.loadingTemplate = false
+  state.loadingEmployees = false
   state.selectedProcess = process
   state.selectedEmployee = undefined
   state.template = undefined
@@ -513,16 +519,10 @@ export const selectFrontlineProcess = async (
 
   state.loadingEmployees = true
   try {
-    const runtimeConfig = await ProFeedbackApi.getFrontlineRuntimeConfig({
-      activeOrderId: process.activeOrderId,
-      routeId: process.routeId,
-      routeProcessId: process.routeProcessId,
-      processId: process.processId
-    })
+    const runtimeConfig = await ensureFrontlineRuntimeConfig(state, process)
     if (state.processSelectionRequestToken !== requestToken) {
       return state.employeeOptions
     }
-    cacheFrontlineRuntimeConfig(state, process, runtimeConfig)
     return applyFrontlineRuntimeConfig(state, process, runtimeConfig)
   } catch (error) {
     if (state.processSelectionRequestToken !== requestToken) {
@@ -594,6 +594,7 @@ export const switchFrontlineActualEmployee = async (
   const requestToken = ++state.employeeSwitchRequestToken
   const cachedSwitch = readFrontlineEmployeeSwitchCache(state, payload)
   if (cachedSwitch) {
+    state.loadingTemplate = false
     return applyFrontlineEmployeeSwitchResult(state, cachedSwitch.result)
   }
 
@@ -787,6 +788,44 @@ const retainFrontlineRuntimeCacheForProcesses = (
   }
 }
 
+// 相邻预读、全屏预读和实际点击共用同一笔请求，仅选中工序的调用方可以更新表单。
+const runtimeConfigRequests = new WeakMap<FrontlineDeviceEmployeeState, Map<string, Promise<FrontlineRuntimeConfigVO>>>()
+
+export const ensureFrontlineRuntimeConfig = async (
+  state: FrontlineDeviceEmployeeState,
+  process: FrontlineDeviceRouteProcessVO
+) => {
+  const activeOrderId = requireFrontlineProcessActiveOrderId(process)
+  const cached = readFrontlineRuntimeConfigCache(state, process)
+  if (cached) return cached.runtimeConfig
+  const orderToken = state.productionActiveOrderSelectionRequestToken
+  const key = `${orderToken}:${createFrontlineProcessRuntimeCacheKey(process)}`
+  let requests = runtimeConfigRequests.get(state)
+  if (!requests) {
+    requests = new Map()
+    runtimeConfigRequests.set(state, requests)
+  }
+  const pending = requests.get(key)
+  if (pending) return pending
+  const request = ProFeedbackApi.getFrontlineRuntimeConfig({
+    activeOrderId,
+    routeId: process.routeId,
+    routeProcessId: process.routeProcessId,
+    processId: process.processId
+  }).then(config => {
+    if (state.productionActiveOrderSelectionRequestToken === orderToken) {
+      cacheFrontlineRuntimeConfig(state, process, config)
+    }
+    return config
+  })
+  requests.set(key, request)
+  try {
+    return await request
+  } finally {
+    requests.delete(key)
+  }
+}
+
 export const preloadFrontlineProductionRuntimeCache = async (
   state: FrontlineDeviceEmployeeState,
   processes: FrontlineDeviceRouteProcessVO[] = state.processOptions.filter(
@@ -813,16 +852,7 @@ export const preloadFrontlineProductionRuntimeCache = async (
   state.preloadingRuntimeCache = true
   state.lastError = undefined
   try {
-    await Promise.all(uncachedProcesses.map(async (process) => {
-      const activeOrderId = requireFrontlineProcessActiveOrderId(process)
-      const runtimeConfig = await ProFeedbackApi.getFrontlineRuntimeConfig({
-        activeOrderId,
-        routeId: process.routeId,
-        routeProcessId: process.routeProcessId,
-        processId: process.processId
-      })
-      cacheFrontlineRuntimeConfig(state, process, runtimeConfig)
-    }))
+    await Promise.all(uncachedProcesses.map(process => ensureFrontlineRuntimeConfig(state, process)))
   } catch (error) {
     state.lastError = resolveFrontlineErrorMessage(error)
     throw error

@@ -1573,7 +1573,10 @@
       :total="activeOrderTotal"
       v-model:page="activeOrderQuery.pageNo"
       v-model:limit="activeOrderQuery.pageSize"
-      :filter-rows="filteredActiveOrderRows"
+      :list-rows="activeOrderOptions"
+      :load-filter-rows="loadActiveOrderFilterRows"
+      @column-filter-reset="handleRefreshActiveOrders"
+      @pagination="handleRefreshActiveOrders"
       :column-filter-definitions="listColumnFilterDefinitions5"
     >
       <template #actions v-if="!handoffReadOnly">
@@ -1650,7 +1653,7 @@
       <template #table="{ resolveRows }">
         <el-table
           v-loading="activeOrderLoading"
-          :data="resolveRows(pagedActiveOrderRows)"
+          :data="resolveRows(activeOrderOptions)"
           row-key="id"
           border
           stripe
@@ -3900,6 +3903,7 @@
 
 <script setup lang="ts">
 import { toChineseErrorMessage } from '@/utils/errorMessage'
+import { getTenantId, getVisitTenantId } from '@/utils/auth'
 
 import { requireExactJavaLong } from '@/utils/exactJavaLong'
 import { parseExactIntegerJson } from '@/utils/exactIntegerJson'
@@ -3933,7 +3937,7 @@ import { useTestMode } from '@/store/modules/testMode'
 import { useApprovalCenterInvalidationStore } from '@/store/modules/approvalCenterInvalidation'
 import { createFormalActionGuard } from '@/store/modules/approvalCenterInvalidationState'
 const approvalInvalidation = useApprovalCenterInvalidationStore()
-import { h, watch, toRaw } from 'vue'
+import { h, nextTick, watch, toRaw } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { receivePqcReleaseCorrection } from '@/api/mes/pro/productionRelease/correction'
 import { handoffNavigationContext } from '@/api/mes/pro/handoff'
@@ -3969,6 +3973,7 @@ import {
   deleteTeamProductionEmployee,
   getTeamLeaderActiveOrderDetail,
   getTeamLeaderActiveOrderList,
+  getTeamLeaderActiveOrderPage,
   getTeamLeaderActiveOrderRelease,
   getTeamLeaderSubmissionDetail,
   getTeamLeaderSubmissionPage,
@@ -4383,6 +4388,7 @@ watch(() => approvalInvalidation.syncSession().key, () => {
 onBeforeUnmount(resetCorrectionContext)
 onDeactivated(resetCorrectionContext)
 const activeOrderOptions = ref<TeamLeaderActiveOrderRespVO[]>([])
+const activeOrderTotal = ref(0)
 const activeOrderVersionUpgradeDialogVisible = ref(false)
 const activeOrderVersionUpgradePreview = ref<TeamLeaderActiveOrderVersionUpgradePreviewRespVO>()
 const activeOrderVersionUpgradeReason = ref('')
@@ -4506,7 +4512,7 @@ const productionPersonnelColumns: any[] = [
 ]
 const activeOrderQuery = reactive({
   pageNo: 1,
-  pageSize: 10
+  pageSize: 20
 })
 const activeOrderFilterDefinitions: any[] = []
 const activeOrderQuickFilterState = reactive({})
@@ -4765,7 +4771,7 @@ const dailyCloseSummaryCards = computed(() => [
   {
     key: 'active-orders',
     label: '活跃订单',
-    value: activeOrderOptions.value.length,
+    value: activeOrderTotal.value,
     hint: '来自活跃订单池，日结前需确认订单完成和异常状态'
   },
   {
@@ -4803,17 +4809,6 @@ const restoreAllProductionPersonnel = () => {
   productionPersonnelQuery.pageNo = 1
 }
 const handoffActiveOrderAnchor = ref<string>()
-const filteredActiveOrderRows = computed(() => {
-  const anchored = handoffActiveOrderAnchor.value ? activeOrderOptions.value.filter(order => String(order.id) === handoffActiveOrderAnchor.value) : activeOrderOptions.value
-  return anchored
-})
-const activeOrderTotal = computed(() => filteredActiveOrderRows.value.length)
-const pagedActiveOrderRows = computed(() => {
-  const pageNo = Math.max(1, Number(activeOrderQuery.pageNo) || 1)
-  const pageSize = Math.max(1, Number(activeOrderQuery.pageSize) || 10)
-  const start = (pageNo - 1) * pageSize
-  return filteredActiveOrderRows.value.slice(start, start + pageSize)
-})
 const pqcPersonnelTotal = computed(() => pqcPersonnelRows.value.length)
 const pagedPqcPersonnelRows = computed(() => {
   const pageNo = Math.max(1, Number(pqcPersonnelQuery.pageNo) || 1)
@@ -6043,26 +6038,54 @@ const resetReviewReportState = () => {
   productionReportApproveIdempotencyState.value = undefined
 }
 
+const activeOrderReadScope = () => JSON.stringify([
+  approvalInvalidation.syncSession().key, route.fullPath, activeLeaderTab.value, handoffActiveOrderAnchor.value
+])
+
+// Filtering uses the displayed values across all pages; do not load the full set on tab entry.
+const loadActiveOrderFilterRows = async () => {
+  if (handoffActiveOrderAnchor.value) return activeOrderOptions.value
+  const scope = activeOrderReadScope()
+  const isCurrent = () => scope === activeOrderReadScope()
+  const rows = await getTeamLeaderActiveOrderList({ ignoreErrorMessage: true, isRequestContextCurrent: isCurrent })
+  if (!isCurrent()) throw new Error('活跃订单查询上下文已变化，请重新筛选')
+  return rows
+}
+
+const findCurrentActiveOrder = async (id: number | string) => {
+  const activeOrderId = String(id)
+  const scope = activeOrderReadScope()
+  const isCurrent = () => scope === activeOrderReadScope()
+  const page = await getTeamLeaderActiveOrderPage({ pageNo: 1, pageSize: 1, activeOrderId },
+    { ignoreErrorMessage: true, isRequestContextCurrent: isCurrent })
+  if (!isCurrent()) throw new Error('活跃订单查询上下文已变化，请刷新')
+  return page.list.find(row => String(row.id) === activeOrderId)
+}
+
 let activeOrderReadGeneration = 0
 const loadActiveOrders = async () => {
   const generation = ++activeOrderReadGeneration
-  const scope = JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath, activeLeaderTab.value])
-  const isCurrent = () => generation === activeOrderReadGeneration && scope === JSON.stringify([approvalInvalidation.syncSession().key, route.fullPath, activeLeaderTab.value])
+  const scope = activeOrderReadScope()
+  const isCurrent = () => generation === activeOrderReadGeneration && scope === activeOrderReadScope()
   activeOrderLoading.value = true
   try {
-    const orders = await getTeamLeaderActiveOrderList({ ignoreErrorMessage: true, isRequestContextCurrent: isCurrent })
+    // The shared pagination component restores the user's page size on mount.
+    await nextTick()
     if (!isCurrent()) return
-    activeOrderOptions.value = orders
-    const maxPage = Math.max(
-      1,
-      Math.ceil(filteredActiveOrderRows.value.length / activeOrderQuery.pageSize)
-    )
-    if (activeOrderQuery.pageNo > maxPage) {
-      activeOrderQuery.pageNo = maxPage
-    }
+    const page = await getTeamLeaderActiveOrderPage({
+      pageNo: activeOrderQuery.pageNo,
+      pageSize: activeOrderQuery.pageSize,
+      activeOrderId: handoffActiveOrderAnchor.value
+    }, { ignoreErrorMessage: true, isRequestContextCurrent: isCurrent })
+    if (!isCurrent()) return
+    activeOrderOptions.value = page.list
+    activeOrderTotal.value = page.total
+    const maxPage = Math.max(1, Math.ceil(page.total / activeOrderQuery.pageSize))
+    if (activeOrderQuery.pageNo > maxPage) activeOrderQuery.pageNo = maxPage
   } catch (error) {
     if (!isCurrent()) return
     activeOrderOptions.value = []
+    activeOrderTotal.value = 0
     throw error
   } finally {
     if (isCurrent()) activeOrderLoading.value = false
@@ -9116,10 +9139,7 @@ const submitAbnormal = async () => {
   const activeOrderId = requirePositiveNumber(abnormalForm.activeOrderId, '未关联有效的活跃订单')
   abnormalSubmitting.value = true
   try {
-    await loadActiveOrders()
-    const currentActiveOrder = activeOrderOptions.value.find(
-      (order) => Number(order.id) === activeOrderId
-    )
+    const currentActiveOrder = await findCurrentActiveOrder(activeOrderId)
     if (!currentActiveOrder) {
       throw new Error('当前活跃订单已不在实时活跃列表中，请刷新后重试')
     }
@@ -9671,11 +9691,10 @@ const submitActiveOrderReleaseApplication = async (row: TeamLeaderActiveOrderRes
     await loadActiveOrders()
     if (!isCurrent()) return
     const refreshedReceipt = activeOrderOptions.value.find((candidate) => String(candidate.id) === request.activeOrderId)
-    if (refreshedReceipt) {
-      applyActiveOrderReleaseReceiptToRow(refreshedReceipt, result)
-      releaseApplicationLocks.delete(row.id)
-      releaseApplicationUncertainMessage.value = ''
-    }
+    if (refreshedReceipt) applyActiveOrderReleaseReceiptToRow(refreshedReceipt, result)
+    // A successfully completed order may no longer be on this page.
+    releaseApplicationLocks.delete(row.id)
+    releaseApplicationUncertainMessage.value = ''
   } catch (refreshError) {
     if (!isCurrent()) return
     releaseApplicationLocks.set(row.id, 'CONFIRMED_REFRESH_FAILED')
@@ -10029,9 +10048,8 @@ const handleResetFixedSimulationActiveOrder = async () => {
     writeCompleted = true
     activeOrderQuery.pageNo = 1
     await loadActiveOrders()
-    if (!activeOrderOptions.value.some((order) =>
-      String(order.id) === String(result.activeOrderId) && order.workOrderCode === result.workOrderCode
-    )) {
+    const resetOrder = await findCurrentActiveOrder(result.activeOrderId)
+    if (resetOrder?.workOrderCode !== result.workOrderCode) {
       throw new Error('刷新后未找到重置回执对应的活跃订单，请核对列表')
     }
     activeOrderTestResetReceipt.value = { state: 'success', message: '重置完成：' + result.workOrderCode }
@@ -10332,10 +10350,11 @@ const navigateToLeaderHandoff = async () => {
     if (!context.processable && !isClosedHandoffCompletion({ ...context, current: false })) throw new Error('交接完成事实缺失，禁止推断历史结果')
     if (context.task.taskType === 'QA_DECISION_HANDOFF') {
       if (!isProductionLeader.value) throw new Error('该交接仅供原生产组长接手')
+      handoffActiveOrderAnchor.value = String(context.task.activeOrderId)
+      activeOrderQuery.pageNo = 1
       await loadActiveOrders()
       if (epoch !== handoffNavigationEpoch || route.path !== leaderHandoffRoutePath) return
       if (!activeOrderOptions.value.some(order => String(order.id) === String(context.task.activeOrderId))) throw new Error('原周期活跃订单不可办理')
-      handoffActiveOrderAnchor.value = String(context.task.activeOrderId); activeOrderQuery.pageNo = 1
       activeProductionModuleTab.value = 'activeOrder'
       return
     }
@@ -10382,19 +10401,27 @@ watch(
   { immediate: true }
 )
 
-onMounted(() => {
-  if (props.leaderType === 'PRODUCTION' && route.query.handoffTaskId === undefined && route.query.workbenchTab === 'activeOrder') {
-    activeProductionModuleTab.value = 'activeOrder'
+if (showProductionModuleTabs.value) {
+  const tabKey = `mes.productionLeader.tab:${getTenantId()}:${getVisitTenantId() ?? ''}:${currentUser.getUser.id}`
+  // 交接和报工详情由各自的导航逻辑定位，不用上次的页签覆盖它们。
+  if (route.query.handoffTaskId === undefined && route.query.eventId === undefined) {
+    const tab = route.query.workbenchTab ?? localStorage.getItem(tabKey)
+    if (tab === 'personnel' || tab === 'report' || tab === 'reportHistory' || tab === 'activeOrder') {
+      activeProductionModuleTab.value = tab
+    }
   }
+  watch(activeProductionModuleTab, (tab) => {
+    if (route.query.handoffTaskId === undefined) localStorage.setItem(tabKey, tab)
+  }, { immediate: route.query.eventId === undefined })
+}
+
+onMounted(() => {
   if (isProductionLeader.value) {
     if (!showProductionModuleTabs.value) {
       loadLegacyProductionWorkbenchData()
     }
-    if (
-      !showProductionModuleTabs.value ||
-      activeProductionModuleTab.value === 'report' ||
-      activeProductionModuleTab.value === 'reportHistory'
-    ) {
+    // 其他页签由 activeProductionModuleTab 的监听加载，首次只请求当前页签。
+    if (!showProductionModuleTabs.value || activeProductionModuleTab.value === 'report') {
       queryParams.leaderType = 'PRODUCTION'
       queryParams.submissionReviewStatus = undefined
       clearInitialSubmissionVisibleDefaultFilter()

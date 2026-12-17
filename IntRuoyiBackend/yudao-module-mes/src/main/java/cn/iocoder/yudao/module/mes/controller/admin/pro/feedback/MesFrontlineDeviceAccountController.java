@@ -15,8 +15,6 @@ import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.Me
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlineSwitchEmployeeReqVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlineSwitchEmployeeRespVO;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.feedback.vo.frontline.MesFrontlineTemplateRespVO;
-import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineActiveOrderCandidate;
-import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineOrderProjectCodeService;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineActiveOrderProcess;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineActiveOrderProcessService;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineDeviceAccountContextService;
@@ -37,8 +35,7 @@ import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineRuntimeConf
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineRouteProcessCandidate;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineTemplateDescriptor;
 import cn.iocoder.yudao.module.mes.controller.admin.pro.process.vo.MesProProcessSopRespVO;
-import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderRow;
-import cn.iocoder.yudao.module.mes.service.pro.processpool.team.MesTeamLeaderActiveOrderService;
+import cn.iocoder.yudao.module.mes.service.pro.processpool.summary.ActiveOrderSummaryReader;
 import cn.iocoder.yudao.module.mes.service.pro.frontline.template.FrontlineTemplateCodes;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -56,7 +53,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 import static cn.iocoder.yudao.framework.common.pojo.CommonResult.success;
 import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
@@ -66,8 +62,6 @@ import static cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUti
 @RequestMapping("/mes/pro/feedback/frontline/device-account")
 @Validated
 public class MesFrontlineDeviceAccountController {
-
-    private static final String STATUS_ACTIVE = "ACTIVE";
 
     @Resource
     private MesFrontlineDeviceAccountContextService contextService;
@@ -107,13 +101,9 @@ public class MesFrontlineDeviceAccountController {
     @Resource
     private MesFrontlineRuntimeConfigService runtimeConfigService;
     @Resource
-    private MesTeamLeaderActiveOrderService activeOrderService;
+    private ActiveOrderSummaryReader orderSummaries;
     @Resource
     private MesFrontlineActiveOrderProcessService activeOrderProcessService;
-    @Resource
-    private MesFrontlineOrderProjectCodeService orderProjectCodeService;
-    @Resource
-    private cn.iocoder.yudao.module.mes.service.pro.frontline.MesFrontlineReworkContextService reworkContextService;
 
     @GetMapping("/processes")
     @Operation(summary = "获得设备账号可切换工序")
@@ -129,10 +119,7 @@ public class MesFrontlineDeviceAccountController {
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:query')")
     public CommonResult<List<MesFrontlineActiveOrderRespVO>> getProductionActiveOrders() {
         Long leaderUserId = contextService.resolveResponsibleLeaderUserId(getLoginUserId());
-        return success(withProjectCodes(activeOrderService.listActiveOrders(leaderUserId).stream()
-                .filter(MesFrontlineDeviceAccountController::isProductionFillableActiveOrder)
-                .map(MesFrontlineDeviceAccountController::toProductionActiveOrderRespVO)
-                .toList()));
+        return success(orderSummaries.production(leaderUserId));
     }
 
     @GetMapping("/active-order/processes")
@@ -204,18 +191,7 @@ public class MesFrontlineDeviceAccountController {
     @Operation(summary = "获得 PQC 当前活跃订单")
     @PreAuthorize("@ss.hasPermission('mes:pro-feedback:query') and @ss.hasAnyRoles('pqc_permission', 'pqc_leader_permission', 'pqc_packaging_leader_permission')")
     public CommonResult<List<MesFrontlineActiveOrderRespVO>> getPqcActiveOrders() {
-        return success(withProjectCodes(pqcContextService.listActiveOrders().stream()
-                .map(MesFrontlineDeviceAccountController::toActiveOrderRespVO)
-                .toList()));
-    }
-
-    private List<MesFrontlineActiveOrderRespVO> withProjectCodes(List<MesFrontlineActiveOrderRespVO> orders) {
-        if (orders.isEmpty()) return orders;
-        var projectCodes = orderProjectCodeService.resolve(orders.stream()
-                .map(MesFrontlineActiveOrderRespVO::getActiveOrderId).toList());
-        orders.forEach(order -> order.setDccProjectCode(projectCodes.get(order.getActiveOrderId())));
-        reworkContextService.enrich(orders);
-        return orders;
+        return success(orderSummaries.pqc());
     }
 
     @GetMapping("/pqc/active-order/processes")
@@ -362,53 +338,6 @@ public class MesFrontlineDeviceAccountController {
                         .clientSubmitTime(reqVO.getClientSubmitTime())
                         .build());
         return success(toPqcSubmitRespVO(result));
-    }
-
-    private static MesFrontlineActiveOrderRespVO toActiveOrderRespVO(MesFrontlineActiveOrderCandidate candidate) {
-        MesFrontlineActiveOrderRespVO respVO = new MesFrontlineActiveOrderRespVO();
-        respVO.setReadBlocked(candidate.readBlocked());
-        respVO.setReadBlockReason(candidate.readBlockReason());
-        respVO.setActiveOrderId(candidate.activeOrderId());
-        respVO.setWorkOrderId(candidate.workOrderId());
-        respVO.setWorkOrderCode(candidate.workOrderCode());
-        respVO.setWorkOrderName(candidate.workOrderName());
-        respVO.setProductId(candidate.productId());
-        respVO.setProductCode(candidate.productCode());
-        respVO.setProductName(candidate.productName());
-        respVO.setBatchCode(candidate.batchCode());
-        respVO.setQuantity(candidate.quantity());
-        respVO.setInspectionProgressPercent(candidate.inspectionProgressPercent());
-        respVO.setRouteId(candidate.routeId());
-        respVO.setRouteVersionId(candidate.routeVersionId());
-        respVO.setRouteCode(candidate.routeCode());
-        respVO.setRouteName(candidate.routeName());
-        respVO.setLatestSubmitTime(candidate.latestSubmitTime());
-        return respVO;
-    }
-
-    private static MesFrontlineActiveOrderRespVO toProductionActiveOrderRespVO(
-            MesTeamLeaderActiveOrderRow activeOrder) {
-        return new MesFrontlineActiveOrderRespVO()
-                .setReadBlocked(activeOrder.getReadBlocked())
-                .setReadBlockReason(activeOrder.getReadBlockReason())
-                .setActiveOrderId(activeOrder.getId())
-                .setWorkOrderId(activeOrder.getWorkOrderId())
-                .setWorkOrderCode(activeOrder.getWorkOrderCode())
-                .setProductId(activeOrder.getProductId())
-                .setProductCode(activeOrder.getProductCode())
-                .setProductName(activeOrder.getProductName())
-                .setBatchCode(activeOrder.getBatchCode())
-                .setProductionProgressPercent(activeOrder.getProductionProgressPercent())
-                .setQuantity(activeOrder.getErpFixedQuantitySnapshot())
-                .setRouteId(activeOrder.getRouteId())
-                .setRouteVersionId(activeOrder.getRouteVersionId())
-                .setRouteVersionNo(activeOrder.getRouteVersionNo())
-                .setRouteName(activeOrder.getRouteName())
-                .setLatestSubmitTime(activeOrder.getJoinedAt());
-    }
-
-    private static boolean isProductionFillableActiveOrder(MesTeamLeaderActiveOrderRow activeOrder) {
-        return activeOrder != null && Objects.equals(STATUS_ACTIVE, activeOrder.getBusinessStatus());
     }
 
     private static MesFrontlineActiveOrderProcessRespVO toProductionActiveOrderProcessRespVO(
