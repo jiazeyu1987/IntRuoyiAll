@@ -62,7 +62,7 @@
                 v-bind="sortColumnAttrs('source')"
               >
                 <template #default="{ row }">
-                  <el-tag size="small" type="info">{{ resolveModuleName(row.moduleCode) }}</el-tag>
+                  <el-tag size="small" type="info">{{ resolveSourceModuleLabel(row) }}</el-tag>
                   <div class="approval-center__muted">{{ resolveSourceTaskTypeLabel(row) }}</div>
                   <div
                     v-if="row.moduleCode === 'BPM' && row.sourceTaskType !== 'BPM_TASK_HISTORY'"
@@ -145,7 +145,7 @@
                       size="small"
                       effect="plain"
                     >
-                      {{ resolveBusinessContextTagLabel(tag) }}
+                      {{ resolveBusinessContextTagLabel(tag, row) }}
                     </el-tag>
                   </div>
                 </template>
@@ -514,8 +514,13 @@
     >
       <div v-if="reviewTask" class="approval-center__review-summary-card">
         <div class="approval-center__review-summary-main">
-          <el-tag size="small" type="info">{{ resolveModuleName(reviewTask.moduleCode) }}</el-tag>
+          <el-tag size="small" type="info">{{ resolveSourceModuleLabel(reviewTask) }}</el-tag>
           <span>{{ resolveBusinessTitleLabel(reviewTask) }}</span>
+        </div>
+        <div v-if="isRegistrationCertificateTask(reviewTask)" class="approval-center__dcc-context">
+          <el-tag v-for="tag in resolveVisibleBusinessContextTags(reviewTask)" :key="tag" size="small" effect="plain">
+            {{ resolveBusinessContextTagLabel(tag, reviewTask) }}
+          </el-tag>
         </div>
         <div class="approval-center__review-summary-hint">
           {{
@@ -761,6 +766,7 @@ const APPROVAL_BUSINESS_TITLE_LABELS: Record<string, string> = {
 
 const APPROVAL_STATUS_LABELS: Record<string, string> = {
   closed: '已关闭',
+  BPM_BOUND: '审批中',
   MY_INITIATED: '我发起的',
   TODO: '待办',
   DONE: '已办',
@@ -1773,7 +1779,14 @@ const resolveModuleName = (moduleCode: ApprovalModuleCode) => {
   return resolveMappedApprovalText(serverModuleName, APPROVAL_MODULE_LABELS, '未配置中文模块')
 }
 
+const isRegistrationCertificateTask = (row: ApprovalTaskSummaryVO) =>
+  row.sourceTaskType === 'DCC_REGISTRATION_CERTIFICATE_REQUEST'
+
+const resolveSourceModuleLabel = (row: ApprovalTaskSummaryVO) =>
+  isRegistrationCertificateTask(row) ? '注册证审批' : resolveModuleName(row.moduleCode)
+
 const resolveSourceTaskTypeLabel = (row: ApprovalTaskSummaryVO) => {
+  if (isRegistrationCertificateTask(row)) return resolveBusinessTitleLabel(row)
   return resolveMappedApprovalText(
     row.sourceTaskType,
     APPROVAL_SOURCE_TASK_TYPE_LABELS,
@@ -1893,9 +1906,12 @@ const isBusinessContextTagVisible = (tag: string) => {
 }
 
 const resolveVisibleBusinessContextTags = (row: ApprovalTaskSummaryVO) =>
-  (row.businessContextTags || []).filter(isBusinessContextTagVisible)
+  isRegistrationCertificateTask(row)
+    ? (row.businessContextTags || []).filter((tag) => Boolean(tag.trim()))
+    : (row.businessContextTags || []).filter(isBusinessContextTagVisible)
 
-const resolveBusinessContextTagLabel = (tag: string) => {
+const resolveBusinessContextTagLabel = (tag: string, row?: ApprovalTaskSummaryVO) => {
+  if (row && isRegistrationCertificateTask(row)) return tag
   const text = normalizeApprovalDisplayText(tag)
   if (!text) {
     return EMPTY_APPROVAL_DISPLAY
@@ -1917,6 +1933,9 @@ const findDccContextTagValue = (row: ApprovalTaskSummaryVO, patterns: RegExp[]) 
 }
 
 const resolveDccKeyFields = (row: ApprovalTaskSummaryVO) => {
+  if (isRegistrationCertificateTask(row)) {
+    return [{ label: '当前审批节点', value: resolveNodeNameLabel(row) }]
+  }
   if (
     [
       'DCC_PROJECT_PRODUCT_REQUEST',
@@ -2107,7 +2126,7 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
         row.sourceRemark,
         row.terminationReason,
         ...resolveVisibleDccKeyFields(row).flatMap((field) => [field.label, field.value]),
-        ...resolveVisibleBusinessContextTags(row).map(resolveBusinessContextTagLabel)
+        ...resolveVisibleBusinessContextTags(row).map((tag) => resolveBusinessContextTagLabel(tag, row))
       ].join(' ')
   },
   {
@@ -2121,7 +2140,7 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
     label: '审批来源',
     type: 'text',
     getValue: (row) =>
-      [resolveModuleName(row.moduleCode), resolveSourceTaskTypeLabel(row)].join(' ')
+      [resolveSourceModuleLabel(row), resolveSourceTaskTypeLabel(row)].join(' ')
   },
   {
     key: 'businessSummary',
@@ -2140,7 +2159,7 @@ const listColumnFilterDefinitions0 = computed<ListColumnFilterDefinition[]>(() =
         row.sourceRemark,
         row.terminationReason,
         ...resolveVisibleDccKeyFields(row).flatMap((field) => [field.label, field.value]),
-        ...resolveVisibleBusinessContextTags(row).map(resolveBusinessContextTagLabel)
+        ...resolveVisibleBusinessContextTags(row).map((tag) => resolveBusinessContextTagLabel(tag, row))
       ].join(' ')
   },
   {

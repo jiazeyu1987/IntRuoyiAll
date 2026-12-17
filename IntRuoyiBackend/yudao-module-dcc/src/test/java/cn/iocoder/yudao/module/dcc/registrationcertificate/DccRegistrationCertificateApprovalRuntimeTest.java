@@ -434,6 +434,25 @@ class DccRegistrationCertificateApprovalRuntimeTest {
         org.mockito.Mockito.verifyNoInteractions(attributes,productBindings,uploadService,changeService,renewalService);
     }
 
+    @Test
+    void localApprovalPreservesTheSignedReviewComment() {
+        var binding = binding("RUNNING");
+        binding.setBpmProcessInstanceId("DCC-LOCAL:1001");
+        var role = new RoleRespDTO();
+        role.setId(42L);
+        role.setCode(APPROVER_ROLE_CODE);
+        role.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        when(roleApi.getRoleByCode(APPROVER_ROLE_CODE)).thenReturn(role);
+        when(permissionApi.getUserRoleIdListByRoleIds(List.of(42L))).thenReturn(java.util.Set.of(200L));
+        when(bindingMapper.selectByRequestId(TENANT_ID, 1001L)).thenReturn(binding);
+        var spy = org.mockito.Mockito.spy(service);
+        org.mockito.Mockito.doReturn(null).when(spy).approve(eq(TENANT_ID), eq(200L), any());
+        spy.decideLocally(TENANT_ID, 200L, 1001L, true, "已核对本次申请材料");
+        var command = org.mockito.ArgumentCaptor.forClass(DccRegistrationCertificateApprovalCallbackCommand.class);
+        verify(spy).approve(eq(TENANT_ID), eq(200L), command.capture());
+        assertEquals("已核对本次申请材料", command.getValue().rejectReason());
+    }
+
     private static DccRegistrationCertificateAccessRequestDO request(String status) {
         DccRegistrationCertificateAccessRequestDO request = DccRegistrationCertificateAccessRequestDO.builder()
                 .id(1001L).ownerCompanyId(10L).certificateId(2001L).requesterUserId(ACTOR_ID)

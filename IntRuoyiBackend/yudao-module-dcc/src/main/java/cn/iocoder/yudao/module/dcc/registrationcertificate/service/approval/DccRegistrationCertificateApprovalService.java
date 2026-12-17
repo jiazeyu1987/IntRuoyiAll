@@ -206,7 +206,7 @@ public class DccRegistrationCertificateApprovalService {
         }
         String key = "LOCAL:" + requestId + ":" + (approved ? "APPROVE" : "REJECT");
         var command = new DccRegistrationCertificateApprovalCallbackCommand(binding.getBpmProcessInstanceId(), key,
-                approved ? null : reason, businessClock.now());
+                reason, businessClock.now());
         return approved ? approve(tenantId, actorId, command) : reject(tenantId, actorId, command);
     }
 

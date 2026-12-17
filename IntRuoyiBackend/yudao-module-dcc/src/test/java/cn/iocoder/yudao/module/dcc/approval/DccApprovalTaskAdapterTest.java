@@ -97,6 +97,17 @@ class DccApprovalTaskAdapterTest {
     }
 
     @Test
+    void registrationTimelineNeverQueriesFlowable() {
+        var context = cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineQueryContext.of(
+                100L, ApprovalModuleCode.DCC, DccRegistrationCertificateTaskDelegate.SOURCE_TYPE,
+                "10", "10", "DCC-LOCAL:10");
+        var entry = cn.iocoder.yudao.module.bpm.approval.service.ApprovalTaskTimelineEntry.builder().id("submit-10").build();
+        when(registrationCertificates.timeline(context)).thenReturn(List.of(entry));
+        assertEquals(List.of(entry), adapter.listTimeline(context));
+        org.mockito.Mockito.verifyNoInteractions(bpmTaskService, processInstanceService, controlledFileMapper, centerQuery);
+    }
+
+    @Test
     void myInitiatedIsDeclaredAndIncludesNativeProjectsWithoutLoadingFlowableFiles() {
         assertTrue(adapter.getSupportedViewTypes().contains(ApprovalTaskViewType.MY_INITIATED));
         var row = ApprovalTaskSummary.builder().id("project-1").moduleCode(ApprovalModuleCode.DCC)

@@ -173,6 +173,7 @@ public class DccApprovalTaskAdapter implements ApprovalTaskProvider {
 
     @Override
     public List<ApprovalTaskTimelineEntry> listTimeline(ApprovalTaskTimelineQueryContext context) {
+        if (DccRegistrationCertificateTaskDelegate.SOURCE_TYPE.equals(context.getSourceTaskType())) return registrationCertificates.timeline(context);
         if (DccProjectProductTaskDelegate.supports(context.getSourceTaskType())) return projectApplications.timeline(context);
         boolean trainingTask = cn.iocoder.yudao.module.dcc.service.file.DccOfflineTrainingRecordService.SOURCE_TYPE.equals(context.getSourceTaskType());
         if (!trainingTask) requireSourceTaskType(context.getSourceTaskType());
