@@ -3,11 +3,9 @@ import cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan;
 import cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
-import cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationItemDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationProcessDO;
 import cn.iocoder.yudao.module.mes.dal.dataobject.qa.regulation.MesQaInspectionRegulationVersionDO;
-import cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationItemMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationProcessMapper;
 import cn.iocoder.yudao.module.mes.dal.mysql.qa.regulation.MesQaInspectionRegulationVersionMapper;
@@ -20,22 +18,23 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.*;
 @org.springframework.stereotype.Component
 public class MesPqcSamplingRecalculation {
  @jakarta.annotation.Resource private MesQaInspectionRegulationItemMapper regulationItemMapper;
- @jakarta.annotation.Resource private MesQaInspectionRegulationMapper regulationMapper;
  @jakarta.annotation.Resource private MesQaInspectionRegulationVersionMapper regulationVersionMapper;
  @jakarta.annotation.Resource private MesQaInspectionRegulationProcessMapper regulationProcessMapper;
     public boolean requiresCurrentStandardFallback(MesPqcInspectionTaskDO task) {
         if (task == null || !"PATROL".equals(task.getInspectionType())) return false;
-        if (task.getInspectionSamplingPlanJson() == null || task.getInspectionSamplingPlanJson().isBlank()) return true;
-        Map<String, MesQcSamplingPlan.Evidence> evidence;
-        try {
-            evidence = JsonUtils.parseObject(task.getInspectionSamplingPlanJson(),
-                    new com.fasterxml.jackson.core.type.TypeReference<LinkedHashMap<String,
-                            MesQcSamplingPlan.Evidence>>() { });
-        } catch (RuntimeException ex) {
-            return true;
+        if (task.getInspectionSamplingPlanJson() == null || task.getInspectionSamplingPlanJson().isBlank()
+                || task.getInspectionItemPlanJson() == null || task.getInspectionItemPlanJson().isBlank()) return false;
+        Map<String, Integer> frozenItems = MesPqcInspectionItemPlan.requireItems(task);
+        Map<String, Map<String, Object>> rawEvidence = JsonUtils.parseObject(task.getInspectionSamplingPlanJson(),
+                new com.fasterxml.jackson.core.type.TypeReference<LinkedHashMap<String,
+                        Map<String, Object>>>() { });
+        if (rawEvidence == null || rawEvidence.isEmpty() || !rawEvidence.keySet().equals(frozenItems.keySet())) {
+            return false;
         }
-        return evidence == null || evidence.isEmpty() || evidence.values().stream()
-                .anyMatch(item -> item == null || item.inspectionLevel() == null || !isValidAql(item.aql()));
+        Set<String> legacyFields = Set.of("standard", "totalQuantity", "inspectionLevel", "sampleCode",
+                "nominalSampleSize", "inspectionQuantity", "fullInspection");
+        return rawEvidence.values().stream().allMatch(item -> item != null
+                && item.keySet().equals(legacyFields));
     }
 
     private boolean isValidAql(BigDecimal aql) {
@@ -51,30 +50,7 @@ public class MesPqcSamplingRecalculation {
         Map<String, MesQcSamplingPlan.Rule> rules = new LinkedHashMap<>();
         if ("PATROL".equals(task.getInspectionType())) {
             if (requiresCurrentStandardFallback(task)) {
-                var itemPlan = MesPqcInspectionItemPlan.requireItems(task);
-                MesQaInspectionRegulationVersionDO currentVersion = requireCurrentVersion(task);
-                Long currentQaProcessId = requireCurrentQaProcessId(task, currentVersion);
-                var rows = regulationItemMapper.selectListByVersionId(currentVersion.getId());
-                for (var item : rows) {
-                    String itemCode = item.getItemCode() == null ? null : item.getItemCode().trim();
-                    if (!Objects.equals(currentQaProcessId, item.getQaProcessId())
-                            || !"PATROL".equals(cn.iocoder.yudao.module.mes.service.pro.processpool.pqc
-                                    .MesPqcInspectionRulePlan.normalizeType(item.getInspectionType()))
-                            || !itemPlan.containsKey(itemCode)) continue;
-                    if (rules.putIfAbsent(item.getItemCode(),
-                            new MesQcSamplingPlan.Rule(item.getInspectionLevel(), item.getAql())) != null) {
-                        throw invalidCurrentAql(task, "当前检验规程包含重复巡检项目");
-                    }
-                }
-                if (!rules.keySet().equals(itemPlan.keySet())) {
-                    throw invalidCurrentAql(task, "当前检验规程与巡检任务项目不一致");
-                }
-                for (var entry : rules.entrySet()) {
-                    if (entry.getValue().inspectionLevel() == null || !isValidAql(entry.getValue().aql())) {
-                        throw invalidCurrentAql(task, "当前检验规程缺少有效的巡检抽样水平或AQL，itemCode="
-                                + entry.getKey());
-                    }
-                }
+                rules.putAll(requireHistoricalRules(task));
             } else {
                 MesPqcInspectionItemPlan.requireSampling(task).forEach((code, evidence) ->
                         rules.put(code, new MesQcSamplingPlan.Rule(evidence.inspectionLevel(), evidence.aql())));
@@ -98,60 +74,77 @@ public class MesPqcSamplingRecalculation {
             return samplingForRules(task, total, rules);
         } catch (IllegalArgumentException ex) {
             if ("PATROL".equals(task.getInspectionType()) && requiresCurrentStandardFallback(task)) {
-                throw invalidCurrentAql(task, "当前检验规程的抽样水平或AQL无效");
+                throw invalidCurrentAql(task, "任务冻结规程的抽样水平或AQL无效");
             }
             throw ex;
         }
     }
 
-    private MesQaInspectionRegulationVersionDO requireCurrentVersion(MesPqcInspectionTaskDO task) {
-        Long regulationId = task.getQaRegulationId();
-        if (regulationId == null && task.getRegulationVersionId() != null) {
-            MesQaInspectionRegulationVersionDO boundVersion = regulationVersionMapper.selectById(
-                    task.getRegulationVersionId());
-            regulationId = boundVersion == null ? null : boundVersion.getRegulationId();
+    private MesQaInspectionRegulationVersionDO requireFrozenVersion(MesPqcInspectionTaskDO task) {
+        Long versionId = task.getRegulationVersionId();
+        MesQaInspectionRegulationVersionDO version = versionId == null
+                ? null : regulationVersionMapper.selectById(versionId);
+        if (version == null || task.getQaRegulationId() != null
+                && !Objects.equals(task.getQaRegulationId(), version.getRegulationId())) {
+            throw invalidCurrentAql(task, "无法确认巡检任务冻结的检验规程版本");
         }
-        MesQaInspectionRegulationDO regulation = regulationId == null ? null : regulationMapper.selectById(regulationId);
-        Long currentVersionId = regulation == null ? null : regulation.getCurrentVersionId();
-        MesQaInspectionRegulationVersionDO currentVersion = currentVersionId == null
-                ? null : regulationVersionMapper.selectById(currentVersionId);
-        if (currentVersion == null || !Objects.equals(regulationId, currentVersion.getRegulationId())
-                || !"PUBLISHED".equals(currentVersion.getLifecycleStatus())) {
-            throw invalidCurrentAql(task, "对应检验规程没有有效的当前发布版本");
-        }
-        return currentVersion;
+        return version;
     }
 
-    private Long requireCurrentQaProcessId(MesPqcInspectionTaskDO task,
-                                           MesQaInspectionRegulationVersionDO currentVersion) {
+    private Long requireFrozenQaProcessId(MesPqcInspectionTaskDO task,
+                                          MesQaInspectionRegulationVersionDO frozenVersion) {
         MesQaInspectionRegulationProcessDO frozenProcess = task.getQaProcessId() == null ? null
                 : regulationProcessMapper.selectById(task.getQaProcessId());
-        if (frozenProcess == null || !Objects.equals(task.getRegulationVersionId(),
+        if (frozenProcess == null || !Objects.equals(frozenVersion.getId(),
                 frozenProcess.getRegulationVersionId())) {
             throw invalidCurrentAql(task, "无法确认巡检任务对应的检验规程工序");
         }
-        String processCode = trimToNull(frozenProcess.getProcessCode());
-        String processName = trimToNull(frozenProcess.getProcessName());
-        List<MesQaInspectionRegulationProcessDO> matches = regulationProcessMapper
-                .selectListByVersionId(currentVersion.getId()).stream()
-                .filter(process -> processCode != null
-                        ? Objects.equals(processCode, trimToNull(process.getProcessCode()))
-                        : processName != null && Objects.equals(processName, trimToNull(process.getProcessName())))
-                .toList();
-        if (matches.size() != 1) {
-            throw invalidCurrentAql(task, "当前检验规程中找不到唯一对应工序");
+        return frozenProcess.getId();
+    }
+
+    /** Validates a frozen legacy record without applying a newer AQL adjustment or changing its JSON. */
+    public void validateHistoricalSamplingEvidence(MesPqcInspectionTaskDO task) {
+        if (!requiresCurrentStandardFallback(task)) {
+            MesPqcInspectionItemPlan.requireSampling(task);
+            return;
         }
-        return matches.get(0).getId();
+        requireHistoricalRules(task);
+    }
+
+    private Map<String, MesQcSamplingPlan.Rule> requireHistoricalRules(MesPqcInspectionTaskDO task) {
+        Map<String, MesQcSamplingPlan.Evidence> evidence = MesPqcInspectionItemPlan.requireSampling(task);
+        Map<String, Integer> frozenPlan = MesPqcInspectionItemPlan.require(task, evidence);
+        MesQaInspectionRegulationVersionDO version = requireFrozenVersion(task);
+        Long processId = requireFrozenQaProcessId(task, version);
+        Map<String, MesQcSamplingPlan.Rule> frozenRules = new LinkedHashMap<>();
+        for (var item : regulationItemMapper.selectListByVersionId(version.getId())) {
+            String code = item.getItemCode() == null ? null : item.getItemCode().trim();
+            if (!Objects.equals(processId, item.getQaProcessId()) || code == null
+                    || !frozenPlan.containsKey(code)
+                    || !"PATROL".equals(cn.iocoder.yudao.module.mes.service.pro.processpool.pqc
+                    .MesPqcInspectionRulePlan.normalizeType(item.getInspectionType()))) continue;
+            if (frozenRules.putIfAbsent(code, new MesQcSamplingPlan.Rule(item.getInspectionLevel(), item.getAql())) != null) {
+                throw invalidCurrentAql(task, "任务冻结规程包含重复巡检项目");
+            }
+        }
+        if (!frozenRules.keySet().equals(frozenPlan.keySet()) || !evidence.keySet().equals(frozenPlan.keySet())) {
+            throw invalidCurrentAql(task, "历史抽样证据、冻结规程与任务项目不一致");
+        }
+        for (var entry : evidence.entrySet()) {
+            var rule = frozenRules.get(entry.getKey());
+            var row = entry.getValue();
+            if (rule == null || rule.inspectionLevel() == null || !isValidAql(rule.aql()) || row == null
+                    || !Objects.equals(rule.inspectionLevel(), row.inspectionLevel())) {
+                throw invalidCurrentAql(task, "历史抽样证据无法由任务冻结规程确认，itemCode=" + entry.getKey());
+            }
+        }
+        return frozenRules;
     }
 
     private RuntimeException invalidCurrentAql(MesPqcInspectionTaskDO task, String reason) {
         return exception(PRO_PQC_SAMPLING_EVIDENCE_REQUIRED,
                 task.getActiveOrderId(), task.getId())
                 .setMessage(reason + "，activeOrderId=" + task.getActiveOrderId() + "，taskId=" + task.getId());
-    }
-
-    private static String trimToNull(String value) {
-        return value == null || value.isBlank() ? null : value.trim();
     }
 
     public static Map<String, MesQcSamplingPlan.Evidence> samplingForRules(

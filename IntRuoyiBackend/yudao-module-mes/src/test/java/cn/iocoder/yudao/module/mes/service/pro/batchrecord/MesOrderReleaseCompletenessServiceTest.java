@@ -141,7 +141,7 @@ class MesOrderReleaseCompletenessServiceTest {
     }
 
     @Test
-    void invalidFrozenAqlUsesTheAqlFromItsBoundInspectionRegulation() {
+    void invalidFrozenAqlBlocksReleaseWithoutReplacingEvidence() {
         var order = activeOrder(batch()).setErpFixedQuantitySnapshot(BigDecimal.ONE);
         var tasks = completeInspectionGroup(1);
         var patrol = tasks.stream().filter(task -> "PATROL".equals(task.getInspectionType())).findFirst().orElseThrow();
@@ -149,15 +149,13 @@ class MesOrderReleaseCompletenessServiceTest {
                 "GB/T 2828.1-2012", 1L, "I", new BigDecimal("9.9"), null, null, null, null, "NONE", 1, true);
         patrol.setInspectionSamplingPlanJson(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(
                 java.util.Map.of("QA-ITEM-A", invalidAqlEvidence)));
-        var fallback = cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(
-                BigDecimal.ONE, "I", new BigDecimal("0.4"));
-        when(pqcSamplingRecalculation.requiresCurrentStandardFallback(any()))
-                .thenAnswer(invocation -> invocation.getArgument(0) == patrol);
-        when(pqcSamplingRecalculation.calculate(patrol, 1L)).thenReturn(java.util.Map.of("QA-ITEM-A", fallback));
-
+        String originalEvidence = patrol.getInspectionSamplingPlanJson();
         var missing = service.missingExpectedPqcTaskIdentities(order, tasks);
 
-        assertTrue(missing.isEmpty(), missing.toString());
+        assertTrue(missing.stream().anyMatch(reason -> reason.contains("taskId=" + patrol.getId())
+                && reason.contains("AQL") && reason.contains("9.9")), missing.toString());
+        assertEquals(originalEvidence, patrol.getInspectionSamplingPlanJson());
+        verify(pqcSamplingRecalculation, never()).calculate(any(), org.mockito.ArgumentMatchers.anyLong());
     }
 
     @Test

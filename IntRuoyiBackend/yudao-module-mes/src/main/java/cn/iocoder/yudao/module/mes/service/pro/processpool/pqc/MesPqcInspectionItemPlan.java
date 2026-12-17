@@ -1,12 +1,14 @@
 package cn.iocoder.yudao.module.mes.service.pro.processpool.pqc;
 
 import cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan;
+import cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingTable;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.pqc.MesPqcInspectionTaskDO;
 import com.fasterxml.jackson.core.type.TypeReference;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PQC_SAMPLING_EVIDENCE_REQUIRED;
 
@@ -34,6 +36,10 @@ public final class MesPqcInspectionItemPlan {
         if (evidence == null || quantities == null || !quantities.keySet().containsAll(evidence.keySet())
                 || ("PATROL".equals(task.getInspectionType()) && !evidence.keySet().equals(quantities.keySet())))
             throw new IllegalStateException("PQC matrix sampling evidence does not match item plan");
+        if (isLegacyTableOneEvidence(task.getInspectionSamplingPlanJson(), evidence)) {
+            validateLegacyTableOneEvidence(evidence, quantities);
+            return evidence;
+        }
         for (var entry : evidence.entrySet()) {
             var rule = entry.getValue();
             if (rule == null) throw new IllegalStateException("PQC matrix sampling evidence is empty");
@@ -43,6 +49,46 @@ public final class MesPqcInspectionItemPlan {
                 throw new IllegalStateException("PQC matrix sampling evidence is inconsistent");
         }
         return evidence;
+    }
+
+    private static boolean isLegacyTableOneEvidence(String json,
+                                                     Map<String, MesQcSamplingPlan.Evidence> evidence) {
+        Map<String, Map<String, Object>> raw = JsonUtils.parseObject(json,
+                new TypeReference<LinkedHashMap<String, Map<String, Object>>>() { });
+        Set<String> fields = Set.of("standard", "totalQuantity", "inspectionLevel", "sampleCode",
+                "nominalSampleSize", "inspectionQuantity", "fullInspection");
+        return raw != null && !raw.isEmpty() && raw.keySet().equals(evidence.keySet())
+                && evidence.values().stream().allMatch(item -> item != null && item.aql() == null
+                && item.adjustedSampleCode() == null && item.adjustedSampleSize() == null
+                && item.aqlArrow() == null)
+                && raw.values().stream().allMatch(item -> item != null && item.keySet().equals(fields));
+    }
+
+    private static void validateLegacyTableOneEvidence(Map<String, MesQcSamplingPlan.Evidence> evidence,
+                                                        Map<String, Integer> quantities) {
+        for (var entry : evidence.entrySet()) {
+            var row = entry.getValue();
+            if (row == null || row.totalQuantity() <= 0 || row.aql() != null
+                    || !MesQcSamplingTable.STANDARD.equals(row.standard())
+                    || row.inspectionLevel() == null || row.sampleCode() == null
+                    || row.nominalSampleSize() == null || row.inspectionQuantity() <= 0) {
+                throw new IllegalStateException("Legacy PQC Table 1 evidence is incomplete");
+            }
+            MesQcSamplingTable.LookupResult expected;
+            try {
+                expected = MesQcSamplingTable.lookup(row.totalQuantity(),
+                        MesQcSamplingTable.InspectionLevel.valueOf(row.inspectionLevel()));
+            } catch (RuntimeException ex) {
+                throw new IllegalStateException("Legacy PQC Table 1 evidence has an invalid batch or level", ex);
+            }
+            if (!expected.sampleCode().equals(row.sampleCode())
+                    || expected.nominalSampleSize() != row.nominalSampleSize()
+                    || row.inspectionQuantity() != row.nominalSampleSize()
+                    || row.fullInspection() != (row.inspectionQuantity() == row.totalQuantity())
+                    || !Integer.valueOf(row.inspectionQuantity()).equals(quantities.get(entry.getKey()))) {
+                throw new IllegalStateException("Legacy PQC Table 1 evidence does not match its frozen item plan");
+            }
+        }
     }
 
     public static Map<String, Integer> require(MesPqcInspectionTaskDO task) {
@@ -130,6 +176,10 @@ public final class MesPqcInspectionItemPlan {
         }
         if (!quantities.keySet().containsAll(evidence.keySet())) {
             throw new IllegalStateException("PQC sampling evidence does not match item plan");
+        }
+        if (isLegacyTableOneEvidence(task.getInspectionSamplingPlanJson(), evidence)) {
+            validateLegacyTableOneEvidence(evidence, quantities);
+            return;
         }
         for (var entry : evidence.entrySet()) {
             var rule = entry.getValue();

@@ -302,7 +302,7 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
                 for (MesPqcInspectionTaskDO task : tasks) {
                     try {
                         if ("PATROL".equals(task.getInspectionType())) {
-                            samplingRecalculation.calculate(task, defaultInspectionTotal(workOrder.getQuantity()));
+                            samplingRecalculation.validateHistoricalSamplingEvidence(task);
                         } else {
                             MesPqcInspectionItemPlan.requireSampling(task);
                         }
@@ -424,22 +424,13 @@ public class MesFrontlinePqcContextServiceImpl implements MesFrontlinePqcContext
     private void applyCurrentStandardSamplingFallback(MesProcessPoolActiveOrderDO activeOrder,
                                                        MesProWorkOrderDO workOrder,
                                                        List<MesPqcInspectionTaskDO> tasks) {
-        long total = defaultInspectionTotal(workOrder.getQuantity());
         List<Long> lockedVersionIds = MesPqcQaSources.requireVersionIds(activeOrder);
         for (MesPqcInspectionTaskDO task : tasks) {
             if (!samplingRecalculation.requiresCurrentStandardFallback(task)) continue;
             if (!lockedVersionIds.contains(task.getRegulationVersionId())) {
                 throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
             }
-            Map<String, MesQcSamplingPlan.Evidence> evidence = samplingRecalculation.calculate(task, total);
-            Map<String, Integer> itemPlan = new LinkedHashMap<>(MesPqcInspectionItemPlan.requireItems(task));
-            if (!itemPlan.keySet().equals(evidence.keySet())) {
-                throw exception(PRO_FRONTLINE_PQC_TASK_IDENTITY_MISMATCH, pqcTaskIdentityText(task));
-            }
-            evidence.forEach((itemCode, sampling) -> itemPlan.put(itemCode, sampling.inspectionQuantity()));
-            task.setInspectionItemPlanJson(MesPqcInspectionItemPlan.encode(itemPlan));
-            task.setInspectionSamplingPlanJson(JsonUtils.toJsonString(evidence));
-            task.setPlannedInspectionQuantity(itemPlan.values().stream().mapToInt(Integer::intValue).max().orElseThrow());
+            samplingRecalculation.validateHistoricalSamplingEvidence(task);
         }
     }
 

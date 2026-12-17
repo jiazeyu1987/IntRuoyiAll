@@ -813,35 +813,8 @@ public class MesOrderReleaseCompletenessServiceImpl implements MesOrderReleaseCo
         if (!pqcSamplingRecalculation.requiresCurrentStandardFallback(task)) {
             return cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.require(task);
         }
-        long totalQuantity = resolvePqcSamplingTotal(activeOrder, task);
-        Map<String, cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence> evidence =
-                pqcSamplingRecalculation.calculate(task, totalQuantity);
-        return cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.require(task, evidence);
-    }
-
-    private long resolvePqcSamplingTotal(MesProcessPoolActiveOrderDO activeOrder, MesPqcInspectionTaskDO task) {
-        if (StrUtil.isNotBlank(task.getInspectionSamplingPlanJson())) {
-            Map<String, cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence> existing =
-                    cn.iocoder.yudao.framework.common.util.json.JsonUtils.parseObject(task.getInspectionSamplingPlanJson(),
-                            new com.fasterxml.jackson.core.type.TypeReference<LinkedHashMap<String,
-                                    cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence>>() { });
-            if (existing != null && !existing.isEmpty()) {
-                Set<Long> totals = existing.values().stream().filter(Objects::nonNull)
-                        .map(cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.Evidence::totalQuantity)
-                        .filter(total -> total > 0).collect(Collectors.toCollection(LinkedHashSet::new));
-                if (totals.size() > 1) throw new IllegalStateException("PQC巡检项目的抽样批量不一致");
-                if (totals.size() == 1) return totals.iterator().next();
-            }
-        }
-        BigDecimal snapshot = activeOrder == null ? null : activeOrder.getErpFixedQuantitySnapshot();
-        if (snapshot == null) throw new IllegalStateException("当前活跃订单缺少可用于AQL兜底的工单数量");
-        try {
-            long total = snapshot.longValueExact();
-            if (total <= 0) throw new ArithmeticException("工单数量必须为正数");
-            return total;
-        } catch (ArithmeticException ex) {
-            throw new IllegalStateException("当前活跃订单的工单数量无效，无法按对应检验规程AQL计算", ex);
-        }
+        pqcSamplingRecalculation.validateHistoricalSamplingEvidence(task);
+        return cn.iocoder.yudao.module.mes.service.pro.processpool.pqc.MesPqcInspectionItemPlan.require(task);
     }
 
     private String invalidAggregateDetailsReason(MesPqcInspectionTaskDO task, MesProProcessPoolPqcRecordDO record,

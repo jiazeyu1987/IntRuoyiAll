@@ -26,6 +26,8 @@ import static cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PROCESS_P
 
 public final class MesOutputMaterialProgressCalculator {
 
+    private static final String ROUTE_VERSION_SOURCE = "ROUTE_VERSION";
+
     private MesOutputMaterialProgressCalculator() {
     }
 
@@ -96,7 +98,9 @@ public final class MesOutputMaterialProgressCalculator {
         }
         Map<Long, BigDecimal> outputQuantities = calculateMaterialQuantities(activeOrder, snapshot,
                 scope, productionEvents, currentAllocationQuantityByEventId);
-        Map<Long, BigDecimal> factors = parseRequiredOutputMaterialQuantityFactors(activeOrder, scope);
+        Map<Long, BigDecimal> factors = scope.outputV1LastEventId() != null
+                ? unitFactors(outputMaterialIds)
+                : parseRequiredOutputMaterialQuantityFactors(activeOrder, scope);
         BigDecimal progress = null;
         for (Long materialId : outputMaterialIds) {
             BigDecimal materialQuantity = outputQuantities.get(materialId)
@@ -195,8 +199,14 @@ public final class MesOutputMaterialProgressCalculator {
                         .divide(poolQuantity, scale(snapshot) + 24, RoundingMode.HALF_UP);
                 quantitiesByMaterial.merge(materialId, materialAllocation, BigDecimal::add);
             }
-            if (!detailIds.equals(quantitiesByMaterial.keySet()) && !detailIds.equals(previousScope)) {
-                throw sourceMissing(activeOrder, "PRODUCTION_OUTPUT_MATERIAL_COMPLETENESS");
+            boolean preWatermarkEvent = scope.outputV1LastEventId() != null
+                    && event.getId() <= scope.outputV1LastEventId();
+            if (!preWatermarkEvent) {
+                boolean complete = detailIds.equals(quantitiesByMaterial.keySet());
+                if (scope.outputV1LastEventId() == null) {
+                    complete = complete || detailIds.equals(previousScope);
+                }
+                if (!complete) throw sourceMissing(activeOrder, "PRODUCTION_OUTPUT_MATERIAL_COMPLETENESS");
             }
         }
         if (!matchedEventIds.containsAll(currentAllocationQuantityByEventId.keySet())) {
@@ -285,7 +295,15 @@ public final class MesOutputMaterialProgressCalculator {
         return result;
     }
 
-    private record OutputScope(JSONObject config, List<Long> materialIds, Set<Long> previousScope) {}
+    private record OutputScope(JSONObject config, List<Long> materialIds, Set<Long> previousScope,
+                               Long outputV1LastEventId) {}
+
+    /** The marked historical route contract defined one output material unit as one process unit. */
+    private static Map<Long, BigDecimal> unitFactors(List<Long> materialIds) {
+        Map<Long, BigDecimal> factors = new LinkedHashMap<>();
+        materialIds.forEach(materialId -> factors.put(materialId, BigDecimal.ONE));
+        return Map.copyOf(factors);
+    }
 
     private static OutputScope parseOutputScope(MesProcessPoolActiveOrderDO activeOrder,
                                                  MesProcessPoolActiveOrderProcessSnapshotDO snapshot) {
@@ -312,7 +330,19 @@ public final class MesOutputMaterialProgressCalculator {
         }
         List<Long> outputs = List.copyOf(normalized);
         var candidates = MesOutputCompletionRule.candidates(config, outputs);
-        return new OutputScope(config, outputs, config.getBooleanValue("outputRuleRecalculated") ? candidates : Set.of());
+        Long outputV1LastEventId = snapshot.getOutputV1LastEventId();
+        if (outputV1LastEventId != null
+                && (outputV1LastEventId <= 0
+                || !ROUTE_VERSION_SOURCE.equals(snapshot.getProductionConfigMigrationSource())
+                || snapshot.getProductionConfigSnapshotSha256() == null
+                || !snapshot.getProductionConfigSnapshotSha256().equals(
+                        MesDeviceSelectionSnapshotCodec.sha256(configJson))
+                || config.containsKey("outputMaterialQuantityFactors")
+                || outputs.isEmpty())) {
+            throw sourceMissing(activeOrder, "PRODUCTION_OUTPUT_MATERIAL_V1_MIGRATION_MARKER");
+        }
+        return new OutputScope(config, outputs,
+                config.getBooleanValue("outputRuleRecalculated") ? candidates : Set.of(), outputV1LastEventId);
     }
 
     private static void validateProductionEventIdentity(MesProcessPoolActiveOrderDO activeOrder,
