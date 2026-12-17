@@ -740,6 +740,23 @@
             <template #default="{ row }">{{ row.processName || row.processCode || '--' }}</template>
           </el-table-column>
           <el-table-column
+            v-if="activeLeaderTab === 'PQC' && isSubmissionColumnVisible('inspectionItems')"
+            label="检验项目"
+            prop="inspectionItems"
+            :width="getSubmissionColumnWidthString('inspectionItems')"
+            :min-width="getSubmissionColumnMinWidthString('inspectionItems', 190)"
+          >
+            <template #default="{ row }">
+              <span data-pqc-leader-inspection-items>
+                <span
+                  v-for="(item, index) in resolvePqcInspectionItemItems(row)"
+                  :key="item.key"
+                  :data-pqc-inspection-item-code="item.key"
+                >{{ index ? '、' : '' }}{{ item.valueText }}</span>
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column
             v-if="isSubmissionColumnVisible('reportQuantity')"
             label="报工数量"
             prop="reportQuantity"
@@ -1000,26 +1017,6 @@
                 {{ resolvePqcInspectionTypeText(row.inspectionType) }} / 第
                 {{ row.roundNo || '--' }} 轮
               </span>
-            </template>
-          </el-table-column>
-          <el-table-column
-            v-if="activeLeaderTab === 'PQC' && isSubmissionColumnVisible('inspectionItems')"
-            label="检验项"
-            prop="inspectionItems"
-            :width="getSubmissionColumnWidthString('inspectionItems')"
-            :min-width="getSubmissionColumnMinWidthString('inspectionItems', 190)"
-          >
-            <template #default="{ row }">
-              <div class="team-leader-workbench__structured-list" data-pqc-leader-inspection-items>
-                <span
-                  v-for="item in resolvePqcInspectionItemItems(row)"
-                  :key="item.key"
-                  :data-pqc-inspection-item-code="item.key"
-                  class="team-leader-workbench__structured-pill"
-                >
-                  {{ item.valueText }}
-                </span>
-              </div>
             </template>
           </el-table-column>
           <el-table-column
@@ -4596,6 +4593,7 @@ const pqcSubmissionDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'submittedAt', label: '提交时间', minWidth: 160 },
   { key: 'employeeUser', label: 'PQC检验员', minWidth: 140 },
   { key: 'process', label: '工序', minWidth: 150 },
+  { key: 'inspectionItems', label: '检验项目', minWidth: 190 },
   { key: 'workOrder', label: '生产订单', minWidth: 160 },
   { key: 'completionQuantity', label: '检验数量', minWidth: 130 },
   { key: 'lossQuantity', label: '损耗数量', minWidth: 120 },
@@ -4605,7 +4603,9 @@ const pqcSubmissionDefaultColumns: UserTableColumnDefinition[] = [
   { key: 'operation', label: '操作', width: 360, hideable: false, business: false }
 ]
 const pqcFormHistoryDefaultColumns: UserTableColumnDefinition[] = [
-  ...pqcSubmissionDefaultColumns.filter((column) => column.key !== 'operation'),
+  ...pqcSubmissionDefaultColumns.filter(
+    (column) => column.key !== 'operation' && column.key !== 'inspectionItems'
+  ),
   { key: 'approvedBy', label: '审核通过人', minWidth: 140 },
   { key: 'approvedAt', label: '审核通过时间', minWidth: 160 },
   { key: 'operation', label: '操作', width: 110, hideable: false, business: false }

@@ -29,6 +29,7 @@ const expectedBusinessPairs = [
   ['submittedAt', '提交时间'],
   ['employeeUser', 'PQC检验员'],
   ['process', '工序'],
+  ['inspectionItems', '检验项目'],
   ['workOrder', '生产订单'],
   ['completionQuantity', '检验数量'],
   ['lossQuantity', '损耗数量'],
@@ -40,7 +41,7 @@ const expectedBusinessPairs = [
 assert.deepEqual(
   businessPairs.map((column) => [column.key, column.label]),
   expectedBusinessPairs,
-  'PQC管理应在检验数量后默认显示损耗数量和检验结果。'
+  'PQC管理应在工序后默认显示检验项目，保留损耗数量和检验结果。'
 )
 assert.match(
   pqcDefaultColumns,
@@ -48,9 +49,15 @@ assert.match(
   'PQC管理必须保留不可隐藏的操作列用于进入详情。'
 )
 
+assert.match(
+  page,
+  /isSubmissionColumnVisible\('inspectionItems'\)"\s+label="检验项目"\s+prop="inspectionItems"[\s\S]*?resolvePqcInspectionItemItems\(row\)/,
+  '检验项目列应展示该行提交的项目明细。'
+)
+assert.match(extractConstArray('pqcFormHistoryDefaultColumns'), /column.key !== 'inspectionItems'/)
+
 const detailOnlyKeys = [
   'lossBreakdown',
-  'inspectionItems',
   'equipmentSnapshot',
   'selectedDevice',
   'equipmentNumber',
