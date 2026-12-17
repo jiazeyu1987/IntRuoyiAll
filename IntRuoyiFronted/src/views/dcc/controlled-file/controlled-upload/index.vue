@@ -9,7 +9,6 @@
           <el-descriptions-item label="文件名称">{{ result.fileName }}</el-descriptions-item>
           <el-descriptions-item label="文件编号 / 版本">{{ fileNumber }} / {{ result.versionNo }}</el-descriptions-item>
           <el-descriptions-item label="登记受控时间">{{ formatDateTimeValue(result.controlledTime) }}</el-descriptions-item>
-          <el-descriptions-item label="生效时间">{{ formatDateTimeValue(result.effectiveTime) }}</el-descriptions-item>
           <el-descriptions-item label="本次上传人">{{ result.importedBy }}</el-descriptions-item>
           <el-descriptions-item label="本次上传时间">{{ formatDateTimeValue(result.importedTime) }}</el-descriptions-item>
           <el-descriptions-item label="上传来源">已受控文件上传</el-descriptions-item>
