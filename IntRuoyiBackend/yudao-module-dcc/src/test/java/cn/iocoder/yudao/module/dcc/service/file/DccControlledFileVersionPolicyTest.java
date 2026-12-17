@@ -20,7 +20,7 @@ class DccControlledFileVersionPolicyTest {
         assertFalse(policy.isMajorVersionChange(file("A/2"), file("A/1")));
         assertTrue(policy.isMajorVersionChange(file("B/1"), file("A/2")));
         assertEquals("A/2", policy.nextMinor(file("A/1"), List.of(file("A/1"))).display());
-        assertEquals("B/1", policy.nextMajor(file("A/9"), List.of(file("A/1"), file("A/9"))).display());
+        assertEquals("B/0", policy.nextMajor(file("A/9"), List.of(file("A/1"), file("A/9"))).display());
     }
 
     @Test
@@ -35,7 +35,7 @@ class DccControlledFileVersionPolicyTest {
         assertTrue(policy.isMajorVersionChange(file("B/1/1"), file("A/1/2")));
         assertTrue(policy.isMajorVersionChange(file("A/2/1"), file("A/1/2")));
         assertEquals("A/1/3", policy.nextMinor(file("A/1/1"), List.of(file("A/1/1"), file("A/1/2"))).display());
-        assertEquals("B/1/1", policy.nextMajor(file("A/1/9"), List.of(file("A/1/9"))).display());
+        assertEquals("B/0/0", policy.nextMajor(file("A/1/9"), List.of(file("A/1/9"))).display());
     }
 
     @Test
@@ -44,7 +44,7 @@ class DccControlledFileVersionPolicyTest {
         properties.setMajorIdentitySegmentCount(2);
         DccControlledFileVersionPolicy policy = new DccControlledFileVersionPolicy(properties);
 
-        assertEquals("A/1/1", policy.initialForNewFile(null));
+        assertEquals("A/0/0", policy.initialForNewFile(null));
         assertEquals("B/1/1", policy.initialForNewFile("b/1/1"));
         assertEquals("A/1/2", policy.initialForNewFile("A/1/2"));
         assertEquals("B/9/9", policy.initialForNewFile("B/9/9"));

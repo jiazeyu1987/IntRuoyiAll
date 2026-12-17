@@ -82,7 +82,7 @@
             </el-form-item>
             <el-form-item label="文件编号" required><el-input v-model="fileNumber" maxlength="128" show-word-limit /></el-form-item>
             <el-form-item label="版本" required>
-              <el-input v-model="versionNo" placeholder="如 A/1" />
+              <el-input v-model="versionNo" placeholder="如 A/0、AA/0" />
               <div class="version-hint">填写文件现有的受控版本，按当前正式版本规范填写。</div>
             </el-form-item>
           </section>
@@ -198,8 +198,8 @@ const submit = async () => {
   if (!fileNumber.value.trim() || fileNumber.value.trim().length > 128 || !versionNo.value.trim()) {
     error.value = '请填写有效文件编号及版本'; return
   }
-  if (!/^[A-HJ-NP-Z]+(?:\/[1-9])+$/.test(versionNo.value.trim().toUpperCase())) {
-    error.value = '版本格式无效，请按正式版本规范填写（如 A/1，不含 I、O）'; return
+  if (!/^[A-HJ-NP-Z]+\/[0-9]$/.test(versionNo.value.trim().toUpperCase())) {
+    error.value = '版本格式无效，请按正式版本规范填写（如 A/0、AA/0；字母不含 I、O，数字 0～9）'; return
   }
   if (!file.value?.size) { error.value = '请选择非空受控文件'; return }
   if (attachmentFiles.value.some(item => !item.raw?.size)) { error.value = '请选择非空附件'; return }

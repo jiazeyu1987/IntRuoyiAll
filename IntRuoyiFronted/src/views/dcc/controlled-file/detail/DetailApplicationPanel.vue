@@ -988,7 +988,7 @@ const preparePanelMatrix = async (requireRuntime = true) => {
 const readRevisionTargetVersion = (intent: RevisionIntent): string => {
   const target = intent === 'PARTIAL' ? revisionOptions.value?.partialTarget : revisionOptions.value?.replacementTarget
   if (!target || target.unavailableReason || typeof target.versionNo !== 'string'
-    || !/^[A-Z]+\/[1-9]\d*$/.test(target.versionNo)) throw new Error('目标受控版本当前不可分配，请刷新正式变更选项')
+    || !/^[A-HJ-NP-Z]+\/[0-9]$/.test(target.versionNo)) throw new Error('目标受控版本当前不可分配，请刷新正式变更选项')
   return target.versionNo
 }
 const confirmation = async (intent: string, body: string, details: string,
@@ -1085,7 +1085,7 @@ const submitRevision = async (command: RevisionCommand) => {
     throw new Error('文件已检出或已有变更办理中，请先处理后再提交')
   const targetVersionNo = readRevisionTargetVersion(command.revisionChangeType)
   const baselineVersionNo = revisionOptions.value?.baselineVersionNo
-  if (!baselineVersionNo || !/^[A-Z]+\/[1-9]\d*$/.test(baselineVersionNo))
+  if (!baselineVersionNo || !/^[A-HJ-NP-Z]+\/[0-9]$/.test(baselineVersionNo))
     throw new Error('来源受控版本未记录，无法确认本次升版')
   if (selectedIterationId.value !== command.selectedIterationId || selectionLoading.value ||
       command.revisionChangeType !== snapshotIntent.value || !snapshot.value

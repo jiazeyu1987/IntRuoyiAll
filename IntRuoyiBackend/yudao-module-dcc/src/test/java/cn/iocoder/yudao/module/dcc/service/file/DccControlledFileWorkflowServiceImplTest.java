@@ -940,9 +940,10 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         return stageCode + "_" + actionType;
     }
 
-    @Test
-    void submitControlledFile_withCategoryUploadPermission_success() {
-        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO("A/1");
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings={"A/1", "A/0", "AA/0"})
+    void submitControlledFile_withCategoryUploadPermission_success(String versionNo) {
+        DccControlledFileSubmitReqVO reqVO = buildSubmitReqVO(versionNo);
         reqVO.setChangeType(DccControlledFileChangeTypeEnum.NEW.getCode());
         mockCommonSubmitDependencies();
         when(routeNodeMapper.selectListByRouteId(30L)).thenReturn(List.of(
@@ -1015,9 +1016,9 @@ class DccControlledFileWorkflowServiceImplTest extends BaseMockitoUnitTest {
         assertNull(fileCaptor.getValue().getFileTypeLevel5());
         assertEquals(Boolean.FALSE, fileCaptor.getValue().getNeedTraining());
         assertEquals("CONTROLLED_FILE", fileCaptor.getValue().getProcessType());
-        assertEquals("A/1", fileCaptor.getValue().getVersionNo());
-        assertEquals("A", fileCaptor.getValue().getRevisionCode());
-        assertEquals(1, fileCaptor.getValue().getIterationNo());
+        assertEquals(versionNo, fileCaptor.getValue().getVersionNo());
+        assertEquals(versionNo.split("/")[0], fileCaptor.getValue().getRevisionCode());
+        assertEquals(Integer.parseInt(versionNo.split("/")[1]), fileCaptor.getValue().getIterationNo());
         assertEquals(DccControlledFileStatusEnum.PENDING_SUPERVISOR_REVIEW.getStatus(), fileCaptor.getValue().getStatus());
         assertEquals(reqVO.getEffectiveDate(), fileCaptor.getValue().getEffectiveDate());
         verify(projectFileTemplateService,never()).validateUploadSelection(any(),any(),any());

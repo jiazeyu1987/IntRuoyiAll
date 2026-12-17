@@ -308,7 +308,9 @@ class DccRevisionServiceTest extends BaseMockitoUnitTest {
         verify(fileMapper, never()).insert(any(DccControlledFileDO.class));
     }
 
-    @ParameterizedTest @CsvSource({"PARTIAL,A/1,A/2", "PARTIAL,A/9,B/1", "REPLACEMENT,A/3,B/1"})
+    @ParameterizedTest @CsvSource({"PARTIAL,A/0,A/1", "PARTIAL,A/1,A/2", "PARTIAL,A/9,B/0",
+            "PARTIAL,Z/9,AA/0", "PARTIAL,AA/0,AA/1", "REPLACEMENT,A/3,B/0",
+            "REPLACEMENT,Z/0,AA/0", "REPLACEMENT,AA/0,AB/0", "PARTIAL,H/9,J/0", "REPLACEMENT,N/0,P/0"})
     void freezesSelectedBodyAndPersistsActualIntent(String type, String base, String target) {
         baseline.setVersionNo(base); selected.setVersionNo(base+"-1"); request.setRevisionChangeType(type);
         lenient().doThrow(new IllegalStateException("not OWNER")).when(projectAccessService).assertProjectOwner(99L,5L);
@@ -491,7 +493,7 @@ class DccRevisionServiceTest extends BaseMockitoUnitTest {
         baseline.setVersionNo("A/1"); selected.setVersionNo("A/1-1"); request.setRevisionChangeType("REPLACEMENT");
         var failed=file(23L,"A/2","REJECTED"); failed.setRevisionChangeType("PARTIAL");
         when(fileMapper.selectListByMasterIdForUpdate(10L)).thenReturn(List.of(baseline,selected,failed));
-        assertEquals("B/1",service.createRevision(99L,20L,21L,request).getVersionNo());
+        assertEquals("B/0",service.createRevision(99L,20L,21L,request).getVersionNo());
     }
     @Test void failedTargetNumberIsNotReusedWithoutConfirmedPolicy() {
         baseline.setVersionNo("A/1"); selected.setVersionNo("A/1-1");
