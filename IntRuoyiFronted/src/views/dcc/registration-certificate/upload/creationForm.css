@@ -101,7 +101,7 @@
 .certificate-creation-dialog .upload-material-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .certificate-creation-dialog .upload-material-grid.is-fda { grid-template-columns: minmax(0, 1fr); }
 .certificate-creation-dialog .upload-material-grid.is-domestic { grid-template-columns: minmax(0, 1fr); }
-.certificate-creation-dialog .upload-category { min-width: 0; }
+.certificate-creation-dialog .upload-category { min-width: 0; grid-column: 1 / -1; }
 .certificate-creation-dialog .upload-category__heading { margin: 2px 0 7px; color: #334155; font-size: 12px; }
 .certificate-creation-dialog .upload-category__rows { padding: 0 16px; border: 1px dashed #cbd5e1; border-radius: 12px; background: rgb(248 250 252 / 60%); }
 .certificate-creation-dialog .upload-category__hint { margin-left: 10px; color: #94a3b8; font-size: 11px; }
