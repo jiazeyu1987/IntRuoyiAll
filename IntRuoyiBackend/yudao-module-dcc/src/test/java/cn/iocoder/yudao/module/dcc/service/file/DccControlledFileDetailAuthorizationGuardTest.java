@@ -187,6 +187,7 @@ class DccControlledFileDetailAuthorizationGuardTest extends BaseMockitoUnitTest 
 
     private DccControlledFileDO pendingImport() {
         var file=g07File("CONTROLLED_PENDING_EFFECTIVE");
+        file.setProcessType(cn.iocoder.yudao.module.dcc.enums.DccControlledFileProcessTypeEnum.CONTROLLED_FILE.getCode());
         file.setActivatedTime(null); file.setImportSource(DccControlledFileHistoricalImportService.SOURCE);
         file.setEffectiveMode(DccControlledFileHistoricalImportService.SOURCE); file.setImportedBy(99L);
         file.setImportedTime(java.time.LocalDateTime.of(2026,11,2,12,0));

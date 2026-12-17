@@ -37,9 +37,9 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             String sql = boundSql.getSql().replaceAll("\\s+", " ");
             assertTrue(sql.contains(
                     "(pool_event.tenant_id, pool_event.id) IN ( SELECT ranked_group.tenant_id, ranked_group.id"));
-            assertTrue(sql.contains("(group_event.tenant_id, JSON_UNQUOTE(JSON_EXTRACT(group_event.raw_payload, "
-                    + "'$.pqcSubmissionGroupId'))) IN ( SELECT authorized_event.tenant_id"));
+            assertTrue(sql.contains("authorized_group.pqc_submission_group_hash = group_event.pqc_submission_group_hash"));
             assertTrue(sql.contains("authorized_event.id IN ( ? , ? )"));
+            assertTrue(sql.contains("authorized_event.pqc_submission_group_hash"));
             assertFalse(sql.contains("ranked_group.tenant_id = pool_event.tenant_id"));
             assertTrue(tenantSql(boundSql).contains("pool_event.tenant_id = 1"));
         }
@@ -113,6 +113,26 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             assertEquals(List.of(), productionPageRows(db, params));
         }
     }
+    @Test
+    void pqcResultFilterUsesTheInspectionRecordBeforePagination() throws Exception {
+        try (Connection db = database()) {
+            productionPageSchema(db);
+            event(db, 1, 101, null);
+            event(db, 1, 102, null);
+            try (var st = db.createStatement()) {
+                st.executeUpdate("INSERT INTO mes_pro_process_pool_pqc_record(event_id,tenant_id,deleted,inspection_result) "
+                        + "VALUES(101,1,0,'FAILURE'),(102,1,0,'SUCCESS'),(102,2,0,'FAILURE'),(102,1,1,'FAILURE')");
+            }
+            var params = new java.util.HashMap<>(request(null, 1, 1));
+            var req = (ProcessPoolTimelinePageReqVO) params.get("reqVO");
+            req.setListFilters("[{\"key\":\"pqcResult\",\"operator\":\"eq\",\"value\":\"FAILURE\"}]");
+            params.put("ew", cn.iocoder.yudao.framework.mybatis.core.util.ListFilterQueryUtils.wrapper(req,
+                    cn.iocoder.yudao.module.mes.dal.mysql.pro.processpool.MesSubmissionListFilters.FIELDS));
+            assertEquals(1, productionCount(db, params));
+            assertEquals(List.of("101:0:原始记录暂无修改"), productionPageRows(db, params));
+        }
+    }
+
     @Test
     void pqcDynamicTaskFiltersBindTaskJoinBeforeCountAndPagination() throws Exception {
         try (Connection db = database()) {
@@ -968,7 +988,7 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
             statement.execute("CREATE ALIAS JSON_TYPE FOR '" + type + ".jsonType'");
             statement.execute("CREATE DOMAIN IF NOT EXISTS UNSIGNED AS BIGINT");
             // Columns checked against existing event/review/revision migrations; only queried columns are needed here.
-            statement.execute("CREATE TABLE mes_pro_process_pool_event(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,event_type VARCHAR(40),raw_payload VARCHAR(4000),work_order_id BIGINT,report_management_status VARCHAR(40))");
+            statement.execute("CREATE TABLE mes_pro_process_pool_event(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,event_type VARCHAR(40),raw_payload VARCHAR(4000),pqc_submission_group_hash VARCHAR(64),work_order_id BIGINT,report_management_status VARCHAR(40))");
             statement.execute("CREATE TABLE mes_pro_process_pool_report_allocation_state(event_id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0,current_version INT)");
             statement.execute("CREATE TABLE mes_pro_work_order(id BIGINT,tenant_id BIGINT,deleted INT DEFAULT 0)");
             statement.execute("CREATE TABLE mes_pro_process_pool_submission_review(id BIGINT,tenant_id BIGINT,event_id BIGINT,leader_user_id BIGINT,review_round INT DEFAULT 0,review_status VARCHAR(30),review_remark VARCHAR(50),reviewed_at TIMESTAMP,deleted INT DEFAULT 0)");
@@ -987,10 +1007,16 @@ public class ProcessPoolTimelinePqcGroupSqlTest {
     }
 
     private static void event(Connection db, long tenant, long id, String group) throws Exception {
-        try (var statement = db.prepareStatement("INSERT INTO mes_pro_process_pool_event(id,tenant_id,event_type,raw_payload) VALUES (?,?,'PQC_INSPECTION',?)")) {
+        try (var statement = db.prepareStatement("INSERT INTO mes_pro_process_pool_event(id,tenant_id,event_type,raw_payload,pqc_submission_group_hash) VALUES (?,?,'PQC_INSPECTION',?,?)")) {
             statement.setLong(1, id); statement.setLong(2, tenant);
-            statement.setString(3, group == null ? "{}" : "{\"pqcSubmissionGroupId\":\"" + group + "\"}"); statement.executeUpdate();
+            statement.setString(3, group == null ? "{}" : "{\"pqcSubmissionGroupId\":\"" + group + "\"}");
+            statement.setString(4, group == null ? null : sha256(group)); statement.executeUpdate();
         }
+    }
+
+    private static String sha256(String value) throws Exception {
+        return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 
     private static void review(Connection db, long tenant, long id, long event, String status) throws Exception {

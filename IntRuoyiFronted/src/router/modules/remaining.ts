@@ -1995,7 +1995,7 @@ const remainingRouter: AppRouteRecordRaw[] = [
         component: () => import('@/views/mes/pro/edhr-batch/BatchPqcFillPage.vue'),
         name: 'MesProEdhrBatchPqcFill',
         meta: {
-          noCache: true,
+          noCache: false,
           hidden: true,
           canTo: true,
           icon: '',

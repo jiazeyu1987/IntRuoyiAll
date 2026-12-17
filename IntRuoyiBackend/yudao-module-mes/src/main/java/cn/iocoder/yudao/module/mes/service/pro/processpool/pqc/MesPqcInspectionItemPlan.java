@@ -71,6 +71,25 @@ public final class MesPqcInspectionItemPlan {
         return Map.copyOf(parsed);
     }
 
+    public static Map<String, Integer> requireDraftQuantities(MesPqcInspectionTaskDO task,
+                                                                  Map<String, Integer> frozenPlan) {
+        if (task == null || frozenPlan == null || frozenPlan.isEmpty()) {
+            throw new IllegalStateException("PQC task has no frozen QA item sampling plan");
+        }
+        String json = task.getDraftInspectionItemQuantityJson();
+        if (json == null || json.isBlank()) return Map.of();
+        Map<String, Integer> parsed = JsonUtils.parseObject(json,
+                new TypeReference<LinkedHashMap<String, Integer>>() { });
+        if (parsed == null) throw new IllegalStateException("PQC item quantity draft is invalid");
+        for (var entry : parsed.entrySet()) {
+            Integer minimum = frozenPlan.get(entry.getKey());
+            if (minimum == null || entry.getValue() == null || entry.getValue() < minimum) {
+                throw new IllegalStateException("PQC item quantity draft does not match its frozen plan");
+            }
+        }
+        return Map.copyOf(parsed);
+    }
+
     public static String encode(Map<String, Integer> plan) {
         validate(plan);
         return JsonUtils.toJsonString(plan);

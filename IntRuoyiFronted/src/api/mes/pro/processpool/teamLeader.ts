@@ -863,8 +863,9 @@ export interface TeamLeaderActiveOrderRespVO {
   erpFixedQuantitySnapshot?: number | string
   processRemainingQuantities?: TeamLeaderActiveOrderProcessRemainingQuantity[]
   productionCoefficient?: number | string
-  productionProgressPercent: number | string
-  inspectionProgressPercent: number | string
+  reportedProductionProgressPercent?: number | string | null
+  productionProgressPercent?: number | string | null
+  inspectionProgressPercent?: number | string | null
   formalProductionReviewComplete?: boolean
   releaseApplyBlockReason?: string
   activeStatus: string

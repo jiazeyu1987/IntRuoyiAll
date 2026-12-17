@@ -29,11 +29,14 @@ test('ERP configuration entry retains test mode and explicit business permission
   assert.doesNotMatch(read('src/views/Profile/components/index.ts'), /ProfileErpTableAutoSyncSetting/)
 })
 
-test('schedules use the ERP job API and its business permission', () => {
-  contains(script, ["import * as JobApi from '@/api/erp/config/job'", 'JobApi.getJobPage', 'JobApi.updateJob', 'JobApi.updateJobStatus', 'InfraJobStatusEnum.NORMAL', 'InfraJobStatusEnum.STOP', 'toDailyCronExpression', 'parseDailyCronExpression'])
-  contains(read('src/api/erp/config/job.ts'), ['/erp/kingdee-config/job/page', '/erp/kingdee-config/job/update', '/erp/kingdee-config/job/update-status'])
-  contains(readBackend('yudao-module-erp/src/main/java/cn/iocoder/yudao/module/erp/controller/admin/config/ErpKingdeeJobController.java'), ['@RequestMapping("/erp/kingdee-config/job")', "@ss.hasPermission('erp:data-config:operate')"])
-  assert.doesNotMatch(script, /from '@\/api\/infra\/job'|JobApi\.(triggerJob|runJob)/)
+test('schedules use the tenant plan API and its business permission', () => {
+  contains(script, ["import { ErpKingdeeTableAutoSyncApi } from '@/api/erp/kingdeeTableAutoSync'", 'ErpKingdeeTableAutoSyncApi.getPlan()', 'ErpKingdeeTableAutoSyncApi.savePlan(', 'plan.items.filter', 'dailyStartTime: form.dailyStartTime', 'selectedSyncTypeSet.has(item.syncType)', 'toDailyCronExpression', 'requireCapability(canSaveSchedule.value)'])
+  contains(read('src/api/erp/kingdeeTableAutoSync/index.ts'), ['/erp/kingdee-table-auto-sync/plan/get', '/erp/kingdee-table-auto-sync/plan/save'])
+  const controller = readBackend('yudao-module-erp/src/main/java/cn/iocoder/yudao/module/erp/controller/admin/kingdeeautosync/ErpKingdeeTableAutoSyncController.java')
+  contains(controller, ['@RequestMapping("/erp/kingdee-table-auto-sync")', 'PROFILE_CONFIG_PERMISSION = "erp:data-config:operate"'])
+  assert.match(controller, /@GetMapping\("\/plan\/get"\)[^{}]*@PreAuthorize\([^)]*PROFILE_CONFIG_PERMISSION/)
+  assert.match(controller, /@PutMapping\("\/plan\/save"\)[^{}]*@PreAuthorize\([^)]*PROFILE_CONFIG_PERMISSION/)
+  assert.doesNotMatch(script, /from '@\/api\/infra\/job'|JobApi\.|ErpKingdeeTableAutoSyncApi\.runOnce/)
 })
 
 test('connection changes require explicit save and expose validation errors', () => {
@@ -71,12 +74,31 @@ test('each ERP table retains an independent type, handler and destination', () =
 })
 
 test('row actions use formal sync APIs and refresh real run results', () => {
-  contains(template, ['ref="syncTableRef"', '@selection-change="handleSyncTableSelectionChange"', 'type="selection"', "handleRunSync(row, 'FULL')", "handleRunSync(row, 'INCREMENTAL')", '!canRunSync || Boolean(syncingType)', 'resolveLatestRunTime(row.latestRun)', 'resolveFailureReason(row.latestRun)'])
+  contains(template, ['ref="syncTableRef"', '@selection-change="handleSyncTableSelectionChange"', 'type="selection"', "handleRunSync(row, 'FULL')", "handleRunSync(row, 'INCREMENTAL')", 'resolveLatestRunTime(row.latestRun)', 'resolveFailureReason(row.latestRun)'])
   contains(script, ['ErpKingdeeSyncApi.runIncrementalSync(row.syncType)', 'ErpKingdeeSyncApi.runFullSync(row.syncType)', 'waitForSubmittedRun', 'loadLatestRuns(), loadRunningSyncRuns()', 'resolveRunStartedTimestamp', 'toDateTimeValue(value)?.getTime()', 'formatDateTimeValue(latestRun.endedAt || latestRun.startedAt', "return '成功'", "return '失败'", "return '运行中'"])
   const api = read('src/api/erp/sync/index.ts')
   contains(api, ['/erp/kingdee-sync/run/page', '/erp/kingdee-sync/incremental-sync', '/erp/kingdee-sync/full-sync'])
   assert.doesNotMatch(api, /JobApi\.(getJobPage|runJob)|runIncrementalSyncJob/)
   assert.doesNotMatch(script, /ErpKingdeeSyncWatermarkVO|loadWatermarks|watermarkBySyncType|latestRun\.startedAt\.replace/)
+})
+
+test('all start actions respect the tenant lock without disabling stop or progress polling', () => {
+  assert.equal(template.match(/:disabled="syncStartDisabled"/g)?.length, 2)
+  contains(script, ['if (!requireCapability(canRunSync.value) || syncStartDisabled.value) return'])
+  const guards = script.slice(script.indexOf('const activeSyncRun ='), script.indexOf('const syncTableRows ='))
+  const check = Function('computed', 'RUNNING_SYNC_STATUS', 'canRunSync', 'latestRunsLoaded', 'syncingType', 'latestRuns',
+    `${guards}; return syncStartDisabled.value`)
+  const disabled = (statuses, loaded = true, submitting = '', permitted = true) =>
+    check(get => ({ get value() { return get() } }), 10, { value: permitted }, { value: loaded },
+      { value: submitting }, { value: statuses.map(status => ({ status })) })
+  assert.equal(disabled([20, 10]), true)
+  assert.equal(disabled([40, 20]), true)
+  assert.equal(disabled([], false), true)
+  assert.equal(disabled([20], true, 'STOCK'), true)
+  assert.equal(disabled([20], true, '', false), true)
+  assert.equal(disabled([20, 30]), false)
+  assert.equal(disabled([]), false)
+  contains(template, [':disabled="!canRunSync" :loading="deletingRunIds.has(row.id)"'])
 })
 
 test('running filtering, visible polling and full width layout retain page contracts', () => {

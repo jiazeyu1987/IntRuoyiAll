@@ -1098,6 +1098,7 @@ public class MesProcessPoolTeamLeaderController {
                 .setErpFixedQuantitySnapshot(activeOrder.getErpFixedQuantitySnapshot())
                 .setProcessRemainingQuantities(toActiveOrderProcessRemainingQuantityRespVOs(
                         activeOrder.getProcessRemainingQuantities()))
+                .setReportedProductionProgressPercent(activeOrder.getReportedProductionProgressPercent())
                 .setProductionProgressPercent(activeOrder.getProductionProgressPercent())
                 .setInspectionProgressPercent(activeOrder.getInspectionProgressPercent())
                 .setFormalProductionReviewComplete(activeOrder.getFormalProductionReviewComplete())

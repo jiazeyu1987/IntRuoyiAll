@@ -26,12 +26,15 @@ public class MesFrontlinePqcReviewHistoryReader {
     private final MesProcessPoolSubmissionReviewMapper reviews;
     private final AdminUserApi users;
     private final MesSignedReturnCorrectionResolver corrections;
+    private final MesFrontlinePqcReviewSignatureReader reviewSignatures;
 
     public MesFrontlinePqcReviewHistoryReader(MesProcessPoolSubmissionReviewMapper reviews, AdminUserApi users,
-                                             MesSignedReturnCorrectionResolver corrections) {
+                                             MesSignedReturnCorrectionResolver corrections,
+                                             MesFrontlinePqcReviewSignatureReader reviewSignatures) {
         this.reviews = reviews;
         this.users = users;
         this.corrections = corrections;
+        this.reviewSignatures = reviewSignatures;
     }
 
     public Projection read(
@@ -63,6 +66,8 @@ public class MesFrontlinePqcReviewHistoryReader {
                     || review.getId() == null || review.getId() <= 0
                     || review.getLeaderUserId() == null || review.getLeaderUserId() <= 0
                     || review.getReviewedAt() == null || review.getReviewRound() == null
+                    || review.getReviewSignatureId() == null || review.getReviewSignatureId() <= 0
+                    || !Objects.equals(review.getLeaderUserId(), review.getReviewSignatureUserId())
                     || Boolean.TRUE.equals(review.getSimulated())
                     || StrUtil.isNotBlank(review.getSimulationStage()) || StrUtil.isNotBlank(review.getSimulationRunId())
                     || review.getReviewStatus() == null
@@ -96,6 +101,9 @@ public class MesFrontlinePqcReviewHistoryReader {
                 throw invalid(task);
             }
             result.setReviewerName(user == null ? null : user.getNickname());
+            var signature = reviewSignatures.read(event, review);
+            result.setReviewSignatureName(signature.signerName());
+            result.setReviewSignedAt(signature.signedAt());
             result.setReviewRound(review.getReviewRound());
             result.setRevisionId(review.getSourceRevisionId());
             return result;

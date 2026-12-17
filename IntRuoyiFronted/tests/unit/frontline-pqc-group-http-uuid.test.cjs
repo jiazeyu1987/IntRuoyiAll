@@ -24,28 +24,67 @@ const plain = value => JSON.parse(JSON.stringify(value))
 const pattern = /^PQC-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
 function setup(crypto = { getRandomValues: bytes => webcrypto.getRandomValues(bytes) }, single = false) {
-  const options = single ? [{ pqcTaskId: 11 }] : [{ pqcTaskId: 11 }, { pqcTaskId: 12 }]
+  const options = (single ? [11] : [11, 12]).map(pqcTaskId => ({ pqcTaskId, taskStatus: 'PENDING' }))
   const payloads = options.map(({ pqcTaskId }) => ({ pqcTaskId, rawPayload: { original: pqcTaskId } }))
   const errors = [], writes = []
+  const batchIds = { value: [] }, rowId = { value: undefined }
   let singleBuilds = 0
   const context = {
     exports: {}, ...loadUuid(crypto),
-    persistCurrentPqcTaskDraft() {}, getPqcCurrentSubmitTaskOptions: () => options,
+    persistCurrentPqcTaskDraft() {}, getPqcCurrentSubmitTaskContexts: () => options.map(taskOption => ({ taskOption })),
+    pqcRowSignatureTaskId: rowId, pqcBatchSignatureTaskIds: batchIds,
+    pqcRouteInspectionRows: { value: options.map(taskOption => ({ taskOption })) },
+    nextPqcProcess: { value: undefined },
+    allSwitchablePqcProcessOptions: { value: [{ pqcTaskOptions: options }] },
+    hasPqcTaskOptionSnapshot: option => !!option.pqcTaskId, activePqcTaskOptionId: { value: options[0].pqcTaskId },
     buildPqcInspectionSubmitPayloadForTask: option => payloads.find(p => p.pqcTaskId === option.pqcTaskId),
     activePqcTaskOption: { value: options[0] },
     buildPqcInspectionSubmitPayload: () => { singleBuilds++; return { ...payloads[0], itemResults: ['single-task-items'] } },
     hasReturnNotification: { value: false }, isInitialHandoffBlocked: { value: false },
     pqcPostSubmitRefreshing: { value: false }, payloadLoading: { value: false }, pqcSubmitResultUncertain: { value: false },
     pqcSignatureCredentialType: { value: 'PASSWORD' }, pqcSignaturePassword: { value: 'test-signature' },
-    pqcSubmitGuard: { capture: () => () => true }, approvalInvalidation: { syncSession: () => ({ key: 'session' }) },
+    pqcSubmitGuard: { capture: () => () => true },
+    approvalInvalidation: {
+      syncSession: () => ({ key: 'session' }), captureHandoffSourceSuccess: () => ({ session: { key: 'session' } }),
+      publishEdhrSuccess() {}, isCurrent: () => true
+    },
     assertPqcFormalSubmissionReady() {}, assertPqcSignatureAndQuantityReady() {},
-    assertPqcCurrentProcessAllMethodSubmissionReady() {}, cloneDeep: plain,
+    assertPqcCurrentProcessAllMethodSubmissionReady() {}, assertPqcCurrentProcessInspectionDisplayFieldsReady() {},
+    cloneDeep: plain, deviceState: {}, pqcActionInProgress: { value: false }, pqcSignatureDialogVisible: { value: true },
+    pqcMethodKey: (_, payload) => payload.pqcTaskId, pqcMethodWrites: new Set(),
+    pqcUncertainMethods: new Set(), pqcMethodReceipts: new Map(), describePqcSubmissionIdentity: p => p.pqcTaskId,
+    clearFrontlineError() {}, resetPqcSubmissionDrafts() {}, resetPqcBatchSignatureState() {},
+    syncPqcSubmissionReceipts() {}, syncPqcSubmittedInspectionInBackground() {}, cleanupPqcReturnQueryAfterSubmit() {},
     showFrontlineError: error => errors.push(error.message || String(error)),
-    ProFeedbackApi: { submitFrontlinePqcInspection: payload => writes.push(payload) }
+    ProFeedbackApi: {
+      submitFrontlinePqcInspection(payload) {
+        writes.push(payload)
+        return { pqcEventId: 1000 + payload.pqcTaskId }
+      }
+    }
   }
   vm.runInNewContext(code, context)
-  return { ...context.exports.actions, errors, writes, payloads, singleBuilds: () => singleBuilds }
+  return { ...context.exports.actions, batchIds, rowId, errors, writes, payloads, singleBuilds: () => singleBuilds }
 }
+
+test('batch signing keeps each selected task independent for leader review, just like row signing', async () => {
+  const batch = setup()
+  batch.batchIds.value = [11, 12]
+  await batch.handleConfirmPqcSubmit()
+  assert.deepEqual(batch.errors, [])
+  assert.deepEqual(batch.writes.map(p => p.pqcTaskId), [11, 12])
+  assert.equal(batch.writes[1].quantitySourceEventId, 1011)
+  for (const payload of batch.writes) {
+    assert.equal(payload.rawPayload.pqcSubmissionGroupId, undefined)
+    assert.equal(payload.rawPayload.original, payload.pqcTaskId)
+  }
+
+  const row = setup()
+  row.rowId.value = 11
+  await row.handleConfirmPqcSubmit()
+  assert.deepEqual(row.errors, [])
+  assert.deepEqual(row.writes, [batch.writes[0]])
+})
 
 test('HTTP PQC method payloads share one UUID v4 group and a new submission creates a fresh group', () => {
   const h = setup()

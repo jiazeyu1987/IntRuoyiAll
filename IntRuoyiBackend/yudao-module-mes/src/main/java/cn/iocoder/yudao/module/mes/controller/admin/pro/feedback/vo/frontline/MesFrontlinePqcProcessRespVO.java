@@ -88,6 +88,7 @@ public class MesFrontlinePqcProcessRespVO {
         @Schema(description = "任务实际创建时间")
         private LocalDateTime createTime;
         private Integer plannedInspectionQuantity;
+        private java.util.Map<String, Integer> draftInspectionItemQuantities;
         private List<PqcInspectionItem> inspectionItems;
     }
 
@@ -100,6 +101,8 @@ public class MesFrontlinePqcProcessRespVO {
         private LocalDateTime reviewedAt;
         private Long reviewerUserId;
         private String reviewerName;
+        private String reviewSignatureName;
+        private LocalDateTime reviewSignedAt;
         private Integer reviewRound;
         private Long revisionId;
     }

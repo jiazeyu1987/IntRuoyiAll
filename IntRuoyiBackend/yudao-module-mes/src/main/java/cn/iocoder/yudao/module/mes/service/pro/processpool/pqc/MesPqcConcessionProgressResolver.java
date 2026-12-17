@@ -8,10 +8,14 @@ import cn.iocoder.yudao.module.mes.dal.dataobject.pro.processpool.team.MesProces
 import cn.iocoder.yudao.module.mes.dal.mysql.pro.batchrecord.MesProEdhrNonconformanceReviewMapper;
 import org.springframework.stereotype.Component;
 
+import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.module.mes.service.pro.batchrecord.MesProEdhrNonconformanceReviewService.*;
 
@@ -25,7 +29,48 @@ public class MesPqcConcessionProgressResolver {
     }
 
     public Set<Long> completedTaskIds(MesProcessPoolActiveOrderDO order, List<MesPqcInspectionTaskDO> tasks) {
-        var candidates = tasks.stream().filter(task ->
+        return completedTaskIds(order, tasks,
+                loadReviewLookup(List.of(order), Map.of(order.getId(), tasks)));
+    }
+
+    public ReviewLookup loadReviewLookup(Collection<MesProcessPoolActiveOrderDO> orders,
+                                         Map<Long, List<MesPqcInspectionTaskDO>> tasksByActiveOrderId) {
+        Map<Long, Set<Long>> sourceIdsByTenant = new LinkedHashMap<>();
+        for (MesProcessPoolActiveOrderDO order : orders) {
+            if (order.getTenantId() == null) continue;
+            for (MesPqcInspectionTaskDO task : candidateTasks(order,
+                    tasksByActiveOrderId.getOrDefault(order.getId(), List.of()))) {
+                sourceIdsByTenant.computeIfAbsent(order.getTenantId(), ignored -> new HashSet<>())
+                        .add(task.getSubmittedEventId());
+            }
+        }
+        Map<Long, Map<Long, MesProEdhrNonconformanceReviewDO>> reviewsByTenantAndSourceId = new LinkedHashMap<>();
+        for (var entry : sourceIdsByTenant.entrySet()) {
+            Map<Long, MesProEdhrNonconformanceReviewDO> reviewsBySourceId = reviews.selectLatestBySourceIds(
+                            SOURCE_TYPE_PQC_SUBMISSION, entry.getValue(), entry.getKey()).stream()
+                    .collect(Collectors.toMap(MesProEdhrNonconformanceReviewDO::getSourceId, review -> review));
+            reviewsByTenantAndSourceId.put(entry.getKey(), reviewsBySourceId);
+        }
+        return new ReviewLookup(reviewsByTenantAndSourceId);
+    }
+
+    public Set<Long> completedTaskIds(MesProcessPoolActiveOrderDO order, List<MesPqcInspectionTaskDO> tasks,
+                                      ReviewLookup reviewLookup) {
+        var candidates = candidateTasks(order, tasks);
+        if (candidates.isEmpty()) return Set.of();
+        var latestReviewsBySourceId = reviewLookup.reviewsByTenantAndSourceId()
+                .getOrDefault(order.getTenantId(), Map.of());
+        Set<Long> completed = new HashSet<>();
+        for (MesPqcInspectionTaskDO task : candidates) {
+            MesProEdhrNonconformanceReviewDO review = latestReviewsBySourceId.get(task.getSubmittedEventId());
+            if (review != null && isValidConcession(order, review)) completed.add(task.getId());
+        }
+        return Set.copyOf(completed);
+    }
+
+    private List<MesPqcInspectionTaskDO> candidateTasks(MesProcessPoolActiveOrderDO order,
+                                                         List<MesPqcInspectionTaskDO> tasks) {
+        return tasks.stream().filter(task ->
                 MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED.equals(task.getTaskStatus())
                         && task.getSubmittedEventId() != null && task.getId() != null
                         && order.getTenantId() != null && Objects.equals(order.getTenantId(), task.getTenantId())
@@ -33,18 +78,6 @@ public class MesPqcConcessionProgressResolver {
                         && Objects.equals(order.getWorkOrderId(), task.getWorkOrderId())
                         && Objects.equals(order.getRouteId(), task.getRouteId())
                         && Objects.equals(order.getRouteVersionId(), task.getRouteVersionId())).toList();
-        if (candidates.isEmpty()) return Set.of();
-        var latestReviews = reviews.selectLatestBySourceIds(SOURCE_TYPE_PQC_SUBMISSION,
-                candidates.stream().map(MesPqcInspectionTaskDO::getSubmittedEventId).distinct().toList(),
-                order.getTenantId());
-        Set<Long> completed = new HashSet<>();
-        for (var task : candidates) {
-            for (var review : latestReviews) {
-                if (Objects.equals(task.getSubmittedEventId(), review.getSourceId())
-                        && isValidConcession(order, review)) completed.add(task.getId());
-            }
-        }
-        return Set.copyOf(completed);
     }
 
     private boolean isValidConcession(MesProcessPoolActiveOrderDO order, MesProEdhrNonconformanceReviewDO review) {
@@ -73,5 +106,9 @@ public class MesPqcConcessionProgressResolver {
                 && signature.path("signatureId").asLong() > 0
                 && ("电子签名#" + signature.path("signatureId").asLong()).equals(review.getQaSignature())
                 && !signature.path("aggregateHash").asText().isBlank();
+    }
+
+    public record ReviewLookup(
+            Map<Long, Map<Long, MesProEdhrNonconformanceReviewDO>> reviewsByTenantAndSourceId) {
     }
 }

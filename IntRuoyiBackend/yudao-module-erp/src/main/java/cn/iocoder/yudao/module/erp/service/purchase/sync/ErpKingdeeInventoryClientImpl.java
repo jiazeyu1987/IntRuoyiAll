@@ -4,6 +4,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -23,6 +24,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -30,6 +32,7 @@ import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionU
 import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCHASE_ORDER_REQUEST_FAIL;
 import static cn.iocoder.yudao.module.erp.enums.ErrorCodeConstants.KINGDEE_PURCHASE_ORDER_RESPONSE_INVALID;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient {
@@ -42,6 +45,7 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
     private static final String QUERY_SERVICE =
             "Kingdee.BOS.WebApi.ServicesStub.DynamicFormService.ExecuteBillQuery.common.kdsvc";
     private static final int PAGE_LIMIT = 1000;
+    private static final int MAX_QUERY_ATTEMPTS = 3;
     private static final String FIELD_KEYS = String.join(",",
             "FMATERIALID.FNumber",
             "FMATERIALID.FName",
@@ -204,13 +208,8 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
 
         MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
         body.add("data", JsonUtils.toJsonString(query));
-        ResponseEntity<String> response = restTemplate.postForEntity(
-                buildServiceUrl(properties.getBaseUrl(), QUERY_SERVICE),
-                new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
-                String.class);
-        JsonNode responseJson = parseJson(response.getBody(), "STK_Inventory ExecuteBillQuery response");
-        throwIfKingdeeErrorResponse(responseJson);
-        return responseJson;
+        return executeInventoryQuery(properties, cookieHeader, body,
+                "STK_Inventory ExecuteBillQuery response", "startRow=" + startRow);
     }
 
     private JsonNode executeIncrementalBillQuery(ErpKingdeeProperties properties,
@@ -228,22 +227,62 @@ public class ErpKingdeeInventoryClientImpl implements ErpKingdeeInventoryClient 
 
         MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
         body.add("data", JsonUtils.toJsonString(ErpKingdeeSourceIdCursor.query(spec.toQuery(windowStart, windowEnd), "FID", sourceId)));
-        ResponseEntity<String> response = restTemplate.postForEntity(
-                buildServiceUrl(properties.getBaseUrl(), QUERY_SERVICE),
-                new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
-                String.class);
-        JsonNode responseJson = parseJson(response.getBody(), "STK_Inventory incremental ExecuteBillQuery response");
-        throwIfKingdeeErrorResponse(responseJson);
-        return responseJson;
+        return executeInventoryQuery(properties, cookieHeader, body,
+                "STK_Inventory incremental ExecuteBillQuery response", "sourceId=" + sourceId);
     }
 
-    private void throwIfKingdeeErrorResponse(JsonNode responseJson) {
-        if (responseJson.isObject()) {
-            throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseJson.toString());
+    private JsonNode executeInventoryQuery(ErpKingdeeProperties properties, String cookieHeader,
+                                           MultiValueMap<String, String> body, String responseContext,
+                                           String queryContext) {
+        for (int attempt = 1; ; attempt++) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw new java.util.concurrent.CancellationException("ERP 库存查询已中断");
+            }
+            ResponseEntity<String> response = restTemplate.postForEntity(
+                    buildServiceUrl(properties.getBaseUrl(), QUERY_SERVICE),
+                    new HttpEntity<>(body, buildFormHeaders(cookieHeader)),
+                    String.class);
+            JsonNode responseJson = parseJson(response.getBody(), responseContext);
+            JsonNode error = responseJson.isObject() ? responseJson
+                    : responseJson.path(0).path(0).path("Result").path("ResponseStatus");
+            if (!responseJson.isObject() && error.path("IsSuccess").asBoolean(true)) {
+                return responseJson;
+            }
+            if (attempt >= MAX_QUERY_ATTEMPTS || !isDeadlockVictim(error)) {
+                throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, error.toString());
+            }
+            log.warn("STK_Inventory ExecuteBillQuery deadlock victim: {}, attempt={}/{}; retrying same query",
+                    queryContext, attempt, MAX_QUERY_ATTEMPTS);
+            waitBeforeRetry(attempt);
         }
-        JsonNode responseStatus = responseJson.path(0).path(0).path("Result").path("ResponseStatus");
-        if (!responseStatus.isMissingNode() && !responseStatus.path("IsSuccess").asBoolean(true)) {
-            throw exception(KINGDEE_PURCHASE_ORDER_REQUEST_FAIL, responseStatus.toString());
+    }
+
+    private boolean isDeadlockVictim(JsonNode error) {
+        // Only retry an explicit failed query. Inventory values are never error messages.
+        JsonNode errors = error.path("Errors");
+        if (!error.path("IsSuccess").isBoolean() || error.path("IsSuccess").asBoolean()
+                || !errors.isArray() || errors.isEmpty()) {
+            return false;
+        }
+        for (JsonNode detail : errors) {
+            String message = detail.path("Message").asText("").toLowerCase(Locale.ROOT);
+            if (!(message.contains("死锁") && message.contains("牺牲品"))
+                    && !message.contains("deadlock victim")
+                    && !(message.contains("deadlocked") && message.contains("victim"))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void waitBeforeRetry(int failedAttempt) {
+        try {
+            Thread.sleep(failedAttempt == 1 ? 5_000L : 15_000L);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            var cancelled = new java.util.concurrent.CancellationException("ERP 库存查询重试被中断");
+            cancelled.initCause(interrupted);
+            throw cancelled;
         }
     }
 

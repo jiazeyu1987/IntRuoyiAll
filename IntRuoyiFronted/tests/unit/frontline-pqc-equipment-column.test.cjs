@@ -54,13 +54,16 @@ test('equipment choices and manual input remain tied to the patrol row', async (
   assert.match(await renderCell(patrol, options, { selectedEquipmentId: 2 }, true), /data-pqc-equipment-select/)
 })
 
-test('submitted and confirmed rows do not show uneditable non-visual equipment', async () => {
+test('submitted and confirmed rows show the saved equipment without enabling edits', async () => {
   for (const taskStatus of ['SUBMITTED', 'CONFIRMED']) {
     const task = { ...patrol, taskStatus, submittedInspection: { items: [
       { itemCode: 'B', selectedEquipmentNumber: '其他项目' }, { itemCode: 'A', selectedEquipmentNumber: 'C01017' }
     ] } }
     const html = await renderCell(task, [device], { selectedEquipmentNumber: '旧草稿' }, true)
-    assert.doesNotMatch(html, /C01017|旧草稿|其他项目|<select/)
-    assert.doesNotMatch(await renderCell(task, []), /C01017/)
+    assert.match(html, /撤压机 \/ C01017/)
+    assert.doesNotMatch(html, /旧草稿|其他项目|<select/)
+    const withoutCurrentOption = await renderCell(task, [])
+    assert.match(withoutCurrentOption, /C01017/)
+    assert.doesNotMatch(withoutCurrentOption, /<select/)
   }
 })

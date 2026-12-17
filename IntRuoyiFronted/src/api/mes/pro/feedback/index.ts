@@ -323,6 +323,8 @@ export interface FrontlinePqcReviewHistoryVO {
   reviewedAt: string | number
   reviewerUserId: number
   reviewerName?: string
+  reviewSignatureName: string
+  reviewSignedAt: string | number
   reviewRound: number
   revisionId?: number
 }
@@ -354,6 +356,7 @@ export interface FrontlinePqcTaskOptionVO {
     scrapQuantity: number
     items: { itemCode: string; selectedEquipmentNumber?: string; sampleValues: string[] }[]
   }
+  draftInspectionItemQuantities?: Record<string, number>
   finalInspectionApplicable?: boolean
   inspectionType: FrontlinePqcInspectionType
   businessDate: string
@@ -1371,6 +1374,11 @@ export const ProFeedbackApi = {
     request.get<Record<string, NonNullable<FrontlinePqcInspectionItemVO['samplingEvidence']>>>({
       url: '/mes/pro/feedback/frontline/device-account/pqc/sampling-preview', params: { taskId, total }, ignoreErrorMessage: true
     }),
+  saveFrontlinePqcPatrolItemQuantityDraft: (data: {
+    activeOrderId: number; pqcTaskId: number; itemCode: string; quantity: number
+  }) => request.post<Record<string, number>>({
+    url: '/mes/pro/feedback/frontline/device-account/pqc/patrol-item-quantity/draft', data, ignoreErrorMessage: true
+  }),
   createFrontlinePqcPatrolRound: async (data: { activeOrderId: number; businessDate: string; expectedPreviousRoundNo: number }) => {
     return await request.post<number>({
       url: '/mes/pro/feedback/frontline/device-account/pqc/patrol-round',

@@ -2903,7 +2903,7 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             recordAccess(id,userId,DccAccessTypeEnum.DOWNLOAD,false,"WARNING_UNCONFIRMED",audit);
             throw exception(CONTROLLED_FILE_DOWNLOAD_WARNING_UNCONFIRMED);
         }
-        var policy = DccArchiveAccessService.isArchived(file)
+        var policy = DccArchiveAccessService.isArchived(file) && archiveAccess.canRead(userId, file)
                 ? (archiveAccess.canDownload(userId, file, attachmentId) ? DccDownloadPolicyDecision.allow()
                     : DccDownloadPolicyDecision.deny("ARCHIVE_DOWNLOAD_DENIED"))
                 : decideAttachmentDownload(userId,file);
@@ -3136,7 +3136,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
                     : matchesAttachmentBusinessRead(userId, file, operation) && (DccArchiveAccessService.isArchived(file)
                         ? attachmentService.listAttachments(file.getId()).stream().anyMatch(a ->
                             Objects.equals(attachmentService.getAttachment(file.getId(),a.getAttachmentId()).storageFileId(), attachmentBusinessRead.get().storageFileId())
-                            && archiveAccess.canDownload(userId, file, a.getAttachmentId()))
+                            && (archiveAccess.canDownload(userId, file, a.getAttachmentId())
+                                || decideAttachmentDownload(userId, file).allowed()))
                         : decideAttachmentDownload(userId, file).allowed());
             case DIRECT_LINK -> false;
         };
@@ -3700,8 +3701,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
 
     private DccDownloadPolicyDecision decideAttachmentDownload(Long userId, DccControlledFileDO file, Boolean directoryManager) {
         if (isCheckoutDownload(userId, file)) return DccDownloadPolicyDecision.allow();
-        if (DccArchiveAccessService.isArchived(file)) return archiveAccess.canRead(userId, file)
-                ? DccDownloadPolicyDecision.allow() : DccDownloadPolicyDecision.deny("ARCHIVE_ACCESS_DENIED");
+        if (DccArchiveAccessService.isArchived(file) && archiveAccess.canRead(userId, file))
+            return DccDownloadPolicyDecision.allow();
         if (file == null || file.getStatus() == null || !Set.of("ACTIVE", "SUPERSEDED", "OBSOLETE").contains(file.getStatus()))
             return DccDownloadPolicyDecision.deny("STATUS_NOT_CONTROLLED");
         if (detailAuthorizationGuard.canReadProjectReference(userId, file)
@@ -3709,7 +3710,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
             return DccDownloadPolicyDecision.deny("REFERENCE_READ_ONLY");
         if (!canReadVersionAttachments(userId, file, directoryManager)) return DccDownloadPolicyDecision.deny("ATTACHMENT_VIEW_DENIED");
         boolean projectLeader = permissionSupport.isProjectLeader(userId, file.getDccProjectCodeId());
-        if (!projectLeader && !permissionApi.hasAnyPermissions(userId, "dcc:controlled-file:download"))
+        if (!projectLeader && (!permissionApi.hasAnyPermissions(userId, "dcc:controlled-file:download")
+                || !permissionSupport.hasFilePermission(file, userId, DccFileCategoryPermissionActionEnum.DOWNLOAD)))
             return DccDownloadPolicyDecision.deny("ATTACHMENT_DOWNLOAD_ROLE_DENIED");
         return DccDownloadPolicyDecision.allow();
     }
@@ -5391,7 +5393,8 @@ public class DccControlledFileQueryServiceImpl implements DccControlledFileQuery
         String currentActiveVersionNo = resolveCurrentActiveVersionNo(file, chainFiles);
         DccControlledFileCheckoutDO logicalCheckout = readLogicalCheckout(file);
         return chainFiles.stream()
-                .filter(history -> !DccArchiveAccessService.isArchived(history) || archiveAccess.canRead(userId,history))
+                .filter(history -> !DccArchiveAccessService.isArchived(history) || archiveAccess.canRead(userId,history)
+                        || canReadHistoricalVersion(userId, history, currentViewMatrixAccessByCategory))
                 .filter(history -> canReadHistoricalVersion(userId, history, currentViewMatrixAccessByCategory)
                         || (hasCurrentRunningApprovalTask(userId, history)
                         || isWithinAssignedFileScope(userId, history)

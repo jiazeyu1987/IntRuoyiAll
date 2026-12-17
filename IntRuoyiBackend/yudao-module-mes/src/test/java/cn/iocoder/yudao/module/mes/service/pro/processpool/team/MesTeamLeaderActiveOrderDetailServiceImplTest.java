@@ -687,6 +687,55 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         assertEquals("881MO090889", detail.getWorkOrderCode());
     }
 
+    private void stubValidQaProcess() {
+        when(qaProcessMapper.selectBatchIds(List.of(5101L))).thenReturn(List.of(MesQaInspectionRegulationProcessDO.builder()
+                .id(5101L).regulationVersionId(5201L).processName("粗洗检验").sort(1).build()));
+    }
+
+    @Test
+    void archivedDetailKeepsConfirmedFirstAndPatrolForTheSameQaItem() {
+        stubSignatureProjection();
+        when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
+                row(9101L, 5001L, 6001L, "粗洗", "100", null, null, null, null, null)));
+        var first = signaturePqcTask(4101L, 8869L).setQaItemCode("APPEARANCE")
+                .setInspectionType("FIRST").setInspectionRuleKey("FIRST")
+                .setTaskStatus(MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED);
+        var sampling = cn.iocoder.yudao.module.mes.service.qc.sampling.MesQcSamplingPlan.calculate(
+                BigDecimal.ONE, "I", new BigDecimal("0.4"));
+        var patrol = signaturePqcTask(4102L, 8872L).setQaItemCode("APPEARANCE")
+                .setInspectionType("PATROL").setInspectionRuleKey("PATROL")
+                .setInspectionSamplingPlanJson(cn.iocoder.yudao.framework.common.util.json.JsonUtils.toJsonString(
+                        java.util.Map.of("APPEARANCE", sampling)))
+                .setTaskStatus(MesPqcInspectionTaskDO.TASK_STATUS_CONFIRMED);
+        when(pqcTaskMapper.selectListByActiveOrderId(8101L)).thenReturn(List.of(first, patrol));
+        stubValidQaProcess();
+        when(detailReadMapper.selectEventPartiesByEventIds(List.of(8869L, 8872L))).thenReturn(List.of(
+                new MesTeamLeaderActiveOrderEventPartyReadDO().setEventId(8869L).setSubmitterName("首检员"),
+                new MesTeamLeaderActiveOrderEventPartyReadDO().setEventId(8872L).setSubmitterName("巡检员")));
+
+        var submissions = service.getArchivedFormalDetail(8101L).getPqcSubmissions();
+
+        assertEquals(2, submissions.size());
+        assertTrue(submissions.stream().allMatch(item -> "APPEARANCE".equals(item.getQaItemCode())));
+        assertEquals("FIRST", submissions.get(0).getInspectionType());
+        assertEquals(List.of(8869L), submissions.get(0).getSubmittedEventIds());
+        assertEquals("PATROL", submissions.get(1).getInspectionType());
+        assertEquals(List.of(8872L), submissions.get(1).getSubmittedEventIds());
+    }
+
+    @Test
+    void archivedDetailReportsInvalidQaSourceInsteadOfMissingProductionTarget() {
+        stubSignatureProjection();
+        when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
+                row(9101L, 5001L, 6001L, "粗洗", "100", null, null, null, null, null)));
+        stubValidQaProcess();
+        when(pqcTaskMapper.selectListByActiveOrderId(8101L)).thenReturn(List.of(signaturePqcTask(4101L, null)
+                .setTaskStatus(MesPqcInspectionTaskDO.TASK_STATUS_PENDING).setInspectionRuleKey(" ")));
+
+        var error = assertThrows(ServiceException.class, () -> service.getArchivedFormalDetail(8101L));
+        assertEquals(ErrorCodeConstants.PRO_PQC_QA_SOURCE_SNAPSHOT_INVALID.getCode(), error.getCode());
+    }
+
     @ParameterizedTest
     @ValueSource(longs = {17001L, 27001L, 37001L})
     void signatureProjectionVerifiesOnlyItsFormalProductionSource(Long signatureId) {
@@ -769,7 +818,7 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         org.mockito.Mockito.verify(detailReadMapper, org.mockito.Mockito.never())
                 .selectEventPartiesByEventIds(anyList());
         org.mockito.Mockito.verify(eventMapper, org.mockito.Mockito.never()).selectBatchIds(anyList());
-        org.mockito.Mockito.verifyNoInteractions(signatureQueryService);
+        org.mockito.Mockito.verify(signatureQueryService).getById(67256L);
     }
 
     @Test
@@ -1825,7 +1874,22 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
     }
 
     @Test
-    void shouldKeepFinalInspectionTasksSeparatedByOriginalEventAndFrozenItemPlan() {
+    void orderDetailRejectsPqcItemOutsideFrozenPlan() {
+        when(activeOrderMapper.selectById(8101L)).thenReturn(MesProcessPoolActiveOrderDO.builder()
+                .id(8101L).leaderUserId(3001L).workOrderId(9001L).routeId(9201L).activeStatus("ACTIVE").build());
+        when(detailReadMapper.selectByActiveOrderId(8101L)).thenReturn(List.of(
+                row(9101L, 5001L, 6001L, "粗洗", "100", null, null, null, null, null)));
+        stubValidQaProcess();
+        when(pqcTaskMapper.selectListByActiveOrderId(8101L)).thenReturn(List.of(signaturePqcTask(4101L, null)
+                .setTaskStatus(MesPqcInspectionTaskDO.TASK_STATUS_PENDING).setQaItemCode("CLEAN")));
+        var error = assertThrows(ServiceException.class, () -> service.getDetail(3001L, 8101L));
+        assertEquals(cn.iocoder.yudao.module.mes.enums.ErrorCodeConstants.PRO_PQC_QA_SOURCE_SNAPSHOT_INVALID.getCode(),
+                error.getCode());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldKeepFinalInspectionTasksSeparatedByOriginalEventAndFrozenItemPlan(boolean perItem) {
         when(activeOrderMapper.selectById(8101L)).thenReturn(MesProcessPoolActiveOrderDO.builder()
                 .id(8101L)
                 .leaderUserId(3001L)
@@ -1843,7 +1907,7 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
                         .id(4101L)
                         .activeOrderId(8101L)
                         .inspectionType("FINAL")
-                        .qaItemCode("").inspectionItemPlanJson("{\"APPEARANCE\":3}").plannedInspectionQuantity(3)
+                        .qaItemCode(perItem ? "APPEARANCE" : "").inspectionItemPlanJson("{\"APPEARANCE\":3}").plannedInspectionQuantity(3)
                         .inspectionRuleKey("FINAL")
                         .roundNo(1)
                         .taskStatus(MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED)
@@ -1856,7 +1920,7 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
                         .id(4102L)
                         .activeOrderId(8101L)
                         .inspectionType("FINAL")
-                        .qaItemCode("").inspectionItemPlanJson("{\"CLEAN\":3}").plannedInspectionQuantity(3)
+                        .qaItemCode(perItem ? "CLEAN" : "").inspectionItemPlanJson("{\"CLEAN\":3}").plannedInspectionQuantity(3)
                         .inspectionRuleKey("FINAL")
                         .roundNo(1)
                         .taskStatus(MesPqcInspectionTaskDO.TASK_STATUS_SUBMITTED)
@@ -1916,7 +1980,7 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         MesTeamLeaderActiveOrderDetail.PqcSubmissionDetail clean = detail.getPqcSubmissions().get(1);
         assertEquals("FINAL", appearance.getInspectionType());
         assertEquals("FINAL", appearance.getInspectionRuleKey());
-        assertEquals("", appearance.getQaItemCode());
+        assertEquals(perItem ? "APPEARANCE" : "", appearance.getQaItemCode());
         assertEquals(List.of(8869L), appearance.getSubmittedEventIds());
         assertEquals(List.of(7001L), appearance.getProductionEventIds());
         assertEquals("PQC王五", appearance.getSubmitterName());
@@ -1924,7 +1988,7 @@ class MesTeamLeaderActiveOrderDetailServiceImplTest {
         assertEquals("APPEARANCE", appearance.getProcessInspectionItems().get(0).getItemCode());
         assertEquals("FINAL", clean.getInspectionType());
         assertEquals("FINAL", clean.getInspectionRuleKey());
-        assertEquals("", clean.getQaItemCode());
+        assertEquals(perItem ? "CLEAN" : "", clean.getQaItemCode());
         assertEquals(List.of(8872L), clean.getSubmittedEventIds());
         assertEquals(List.of(7002L), clean.getProductionEventIds());
         assertEquals("PQC赵六", clean.getSubmitterName());
