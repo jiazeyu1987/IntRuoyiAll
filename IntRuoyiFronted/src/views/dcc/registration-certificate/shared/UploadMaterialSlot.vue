@@ -1,7 +1,7 @@
 <template>
   <div
     class="upload-material-slot"
-    :class="{ 'is-error': errorMessage, 'has-files': files.length, 'is-prototype': prototype, 'is-grouped': grouped }"
+    :class="{ 'is-error': errorMessage, 'has-files': files.length, 'is-prototype': prototype, 'is-grouped': grouped, 'is-stacked': stacked }"
   >
     <div class="upload-material-slot__header">
       <span class="upload-material-slot__title"
@@ -87,13 +87,14 @@ const props = withDefaults(
     modelValue: UploadUserFile[]
     prototype?: boolean
     grouped?: boolean
+    stacked?: boolean
     title: string
     hint?: string
     notice?: string
     required?: boolean
     errorMessage?: string
   }>(),
-  { hint: '选择文件', notice: '', required: false, errorMessage: '', prototype: false, grouped: false }
+  { hint: '选择文件', notice: '', required: false, errorMessage: '', prototype: false, grouped: false, stacked: false }
 )
 const emit = defineEmits<{ 'update:modelValue': [UploadUserFile[]] }>()
 const files = computed({
@@ -345,6 +346,23 @@ const formatSize = (size?: number) => {
 .is-prototype.is-grouped .upload-material-slot__picker :deep(.el-upload),
 .is-prototype.is-grouped .upload-material-slot__picker :deep(.el-upload-dragger) { width: auto; }
 .is-prototype.is-grouped .upload-material-slot__picker :deep(.el-upload-dragger) { min-height: 34px; padding: 0; border: 0; background: transparent; }
+.is-prototype.is-stacked { align-items: stretch; flex-direction: column; gap: 8px; min-height: 150px; padding: 12px; border-right: 1px solid #e2e8f0; }
+.is-prototype.is-stacked + .is-prototype.is-stacked { border-top: 0; }
+.is-prototype.is-stacked .upload-material-slot__header { flex: 0 0 auto; justify-content: center; min-height: 20px; margin: 0; text-align: center; }
+.is-prototype.is-stacked .upload-material-slot__title { text-align: center; }
+.is-prototype.is-stacked .upload-material-slot__body { display: flex; flex: 0 0 auto; align-items: center; flex-direction: column; gap: 8px; padding: 0; border: 0; background: transparent; }
+.is-prototype.is-stacked .upload-material-slot__meta { display: none; }
+.is-prototype.is-stacked .upload-material-slot__picker,
+.is-prototype.is-stacked .upload-material-slot__picker :deep(.el-upload),
+.is-prototype.is-stacked .upload-material-slot__picker :deep(.el-upload-dragger) { width: auto; }
+.is-prototype.is-stacked .upload-material-slot__picker :deep(.el-upload-dragger) { min-height: 34px; padding: 0; border: 0; background: transparent; }
+.is-prototype.is-stacked .upload-material-slot__prototype-picker { flex-direction: row; gap: 0; }
+.is-prototype.is-stacked .upload-material-slot__cloud,
+.is-prototype.is-stacked .upload-material-slot__prototype-hint { display: none; }
+.is-prototype.is-stacked .upload-material-slot__list { width: 100%; padding-top: 8px; margin: 0; border-top: 1px solid #e2e8f0; }
+.is-prototype.is-stacked .upload-material-slot__row { justify-content: center; width: 100%; }
+.is-prototype.is-stacked .upload-material-slot__file-name { flex: 0 1 auto; text-align: center; }
+.is-prototype.is-stacked .upload-material-slot__error { justify-content: center; margin-top: 0; text-align: center; }
 @media (max-width: 640px) {
   .is-prototype.is-grouped { align-items: stretch; flex-direction: column; gap: 6px; }
   .is-prototype.is-grouped .upload-material-slot__header { flex-basis: auto; }

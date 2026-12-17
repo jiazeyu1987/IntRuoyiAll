@@ -44,19 +44,19 @@
           <div :key="facts.certificateType" class="upload-material-grid" :class="{ 'is-fda': facts.certificateType === 'FDA' }">
             <template v-if="facts.certificateType === 'FDA'">
               <UploadMaterialSlot v-model="files" prototype @update:model-value="error=''" title="批准信函" required hint="选择文件" :error-message="primaryMaterialError"/>
-              <div class="upload-category"><div class="upload-category__heading">产品描述文件</div><div class="upload-category__rows">
-                <UploadMaterialSlot v-model="fdaSummaryFiles" prototype grouped title="Summary" required hint="选择文件" :error-message="summaryMaterialError"/>
-                <UploadMaterialSlot v-model="fdaLabelingFiles" prototype grouped title="Labeling" required hint="选择文件" :error-message="labelingMaterialError"/>
-                <UploadMaterialSlot v-model="fdaOtherFiles" prototype grouped title="其他文件" hint="选择文件"/>
+              <div class="upload-category"><div class="upload-category__heading">产品描述文件</div><div class="upload-category__rows is-columns">
+                <UploadMaterialSlot v-model="fdaSummaryFiles" prototype grouped stacked title="Summary" required hint="选择文件" :error-message="summaryMaterialError"/>
+                <UploadMaterialSlot v-model="fdaLabelingFiles" prototype grouped stacked title="Labeling" required hint="选择文件" :error-message="labelingMaterialError"/>
+                <UploadMaterialSlot v-model="fdaOtherFiles" prototype grouped stacked title="其他文件" hint="选择文件"/>
               </div></div>
             </template>
             <template v-else-if="facts.certificateType === 'CE'">
               <UploadMaterialSlot v-model="files" prototype @update:model-value="error=''" title="证书" required hint="选择文件" :error-message="primaryMaterialError"/>
               <UploadMaterialSlot v-model="ceProductProofFiles" prototype title="证书附件-产品证明信" hint="选择文件"/>
-              <div class="upload-category"><div class="upload-category__heading">其他上传文件</div><div class="upload-category__rows">
-                <UploadMaterialSlot v-model="ceDocFiles" prototype grouped title="DoC（符合性声明）" hint="选择文件"/>
-                <UploadMaterialSlot v-model="ceIfuFiles" prototype grouped title="IFU（使用说明书）" hint="选择文件"/>
-                <UploadMaterialSlot v-model="ceOtherFiles" prototype grouped title="其他文件" hint="选择文件"/>
+              <div class="upload-category"><div class="upload-category__heading">其他上传文件</div><div class="upload-category__rows is-columns">
+                <UploadMaterialSlot v-model="ceDocFiles" prototype grouped stacked title="DoC（符合性声明）" hint="选择文件"/>
+                <UploadMaterialSlot v-model="ceIfuFiles" prototype grouped stacked title="IFU（使用说明书）" hint="选择文件"/>
+                <UploadMaterialSlot v-model="ceOtherFiles" prototype grouped stacked title="其他文件" hint="选择文件"/>
               </div></div>
             </template>
             <template v-else>

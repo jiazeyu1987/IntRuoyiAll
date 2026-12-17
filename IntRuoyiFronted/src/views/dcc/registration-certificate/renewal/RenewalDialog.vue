@@ -124,10 +124,10 @@
         </el-col>
         <el-col v-if="isCeRenewal" :span="24" :xs="24">
           <UploadMaterialSlot v-model="ceProductProofFiles" prototype title="证书附件-产品证明信" hint="选择文件" />
-          <div class="renewal-upload-category"><div class="renewal-upload-category__heading">其他上传文件</div><div class="renewal-upload-category__rows">
-            <UploadMaterialSlot prototype grouped v-model="ceDocFiles" title="DoC（符合性声明）" hint="选择文件" />
-            <UploadMaterialSlot prototype grouped v-model="ceIfuFiles" title="IFU（使用说明书）" hint="选择文件" />
-            <UploadMaterialSlot prototype grouped v-model="ceOtherFiles" title="其他文件" hint="选择文件" />
+          <div class="renewal-upload-category"><div class="renewal-upload-category__heading">其他上传文件</div><div class="renewal-upload-category__rows is-columns">
+            <UploadMaterialSlot prototype grouped stacked v-model="ceDocFiles" title="DoC（符合性声明）" hint="选择文件" />
+            <UploadMaterialSlot prototype grouped stacked v-model="ceIfuFiles" title="IFU（使用说明书）" hint="选择文件" />
+            <UploadMaterialSlot prototype grouped stacked v-model="ceOtherFiles" title="其他文件" hint="选择文件" />
           </div></div>
         </el-col>
         <el-col v-else :span="24" :xs="24">
@@ -468,7 +468,9 @@ const submit = async () => {
 .registration-certificate-renewal-dialog {
   .renewal-upload-category { margin: 12px 0; }
   .renewal-upload-category__heading { margin: 2px 0 7px; color: var(--el-text-color-primary); font-size: 13px; }
-  .renewal-upload-category__rows { padding: 0 16px; border: 1px dashed #cbd5e1; border-radius: 12px; background: rgb(248 250 252 / 60%); }
+  .renewal-upload-category__rows { padding: 0; border: 1px dashed #cbd5e1; border-radius: 12px; background: rgb(248 250 252 / 60%); }
+  .renewal-upload-category__rows.is-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .renewal-upload-category__rows.is-columns > :last-child { border-right: 0; }
 }
 .registration-certificate-renewal-dialog.el-dialog {
   max-width: calc(100vw - 24px);
@@ -513,6 +515,9 @@ const submit = async () => {
 }
 
 @media (max-width: 720px) {
+  .registration-certificate-renewal-dialog .renewal-upload-category__rows.is-columns { grid-template-columns: minmax(0, 1fr); }
+  .registration-certificate-renewal-dialog .renewal-upload-category__rows.is-columns > * { border-right: 0; border-bottom: 1px solid #e2e8f0; }
+  .registration-certificate-renewal-dialog .renewal-upload-category__rows.is-columns > :last-child { border-bottom: 0; }
   .registration-certificate-renewal-dialog {
     .el-dialog__body {
       padding: 20px 16px !important;
