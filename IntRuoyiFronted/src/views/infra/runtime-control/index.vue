@@ -52,7 +52,7 @@
           :loading="workflowBusy" @click="createReleaseWorkflow">
           <Icon icon="ep:box" class="mr-5px" />构建发布包
         </el-button>
-        <el-button :loading="workflowLoading" @click="loadReleaseWorkflows">
+        <el-button :loading="workflowLoading || spugWorkflowLoading" @click="loadAllReleaseWorkflows">
           <Icon icon="ep:refresh" class="mr-5px" />刷新
         </el-button>
       </div>
@@ -72,6 +72,64 @@
               :disabled="!canPromoteProd || workflowBusy || !workflowReason.trim()"
               @click="previewProductionPromotion(row)">晋级正式服</el-button>
           </template>
+        </el-table-column>
+      </el-table>
+      <el-alert
+        class="mt-12px"
+        type="warning"
+        :closable="false"
+        title="测试服将在构建和准备期间停写；准备和构建通过后，自动部署同一发布包到测试服。"
+      />
+      <div class="release-workflow-toolbar mt-12px">
+        <div class="panel-title">Spug 并行发布</div>
+        <el-button type="success"
+          :disabled="!canOperate || workflowBusy || !workflowReason.trim() || !spugCapability?.available || !isApprovedCommit(approvedSpugSourceCommit)"
+          :loading="workflowBusy" @click="createSpugTestRelease">
+          <Icon icon="ep:promotion" class="mr-5px" />同步代码并发布测试服
+        </el-button>
+      </div>
+      <div class="px-12px pb-12px">
+        <span class="text-12px text-gray-500">本次将同步的已批准源码提交：</span>
+        <el-text v-if="isApprovedCommit(approvedSpugSourceCommit)" type="primary" truncated>
+          {{ approvedSpugSourceCommit }}
+        </el-text>
+        <el-text v-else type="warning">正在读取已批准提交，当前不可启动</el-text>
+      </div>
+      <el-alert v-if="spugCapability && !spugCapability.available" class="mx-12px mb-12px"
+        type="warning" :closable="false" :title="spugCapabilityReason(spugCapability.reasonCode)" />
+      <el-table :data="spugTestReleases" row-key="workflowId" v-loading="spugWorkflowLoading" size="small">
+        <el-table-column label="发布包" min-width="240" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.releaseTag || '构建中，等待 Spug 生成版本号' }}</template>
+        </el-table-column>
+        <el-table-column label="阶段" min-width="220">
+          <template #default="{ row }">
+            <el-tag :type="spugTestReleaseStateType(row.state)" effect="light">
+              {{ spugTestReleaseStepLabel(row.currentStep, row.state) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="源码提交" prop="sourceCommit" min-width="180" show-overflow-tooltip />
+        <el-table-column label="准备状态" min-width="130">
+          <template #default="{ row }">{{ spugPreparationStatusLabel(row.preparationStatus) }}</template>
+        </el-table-column>
+        <el-table-column label="任务编号" min-width="250" show-overflow-tooltip>
+          <template #default="{ row }">
+            <div v-if="row.buildJobId">构建：{{ row.buildJobId }}</div>
+            <div v-else-if="row.buildRequestId">构建请求：{{ row.buildRequestId }}</div>
+            <div v-if="row.publishJobId">测试发布：{{ row.publishJobId }}</div>
+            <div v-else-if="row.publishRequestId">发布请求：{{ row.publishRequestId }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="异常阶段" prop="failedStage" min-width="140" show-overflow-tooltip />
+        <el-table-column label="处理结果" min-width="180" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span v-if="row.errorCode" class="runtime-error-text">{{ row.errorCode }}</span>
+            <span v-else-if="row.state === 'TEST_DEPLOYED'">测试服发布完成</span>
+            <span v-else>任务处理中，可刷新查看状态</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="更新时间" min-width="175">
+          <template #default="{ row }">{{ formatRuntimeDate(row.updatedAt || row.createdAt) }}</template>
         </el-table-column>
       </el-table>
     </section>
@@ -843,7 +901,11 @@ const restoreCandidates = ref<RuntimeControlApi.RuntimeControlRestoreCandidateVO
 const releasePackages = ref<RuntimeControlApi.RuntimeControlReleasePackageVO[]>([])
 const releaseStatus = ref<RuntimeControlApi.RuntimeControlReleaseStatusVO>()
 const releaseWorkflows = ref<RuntimeControlApi.RuntimeControlReleaseWorkflowVO[]>([])
+const spugTestReleases = ref<RuntimeControlApi.RuntimeControlSpugTestReleaseWorkflowVO[]>([])
+const spugCapability = ref<RuntimeControlApi.RuntimeControlSpugTestReleaseCapabilityVO>()
+const approvedSpugSourceCommit = ref('')
 const workflowLoading = ref(false)
+const spugWorkflowLoading = ref(false)
 const workflowBusy = ref(false)
 const workflowReason = ref('')
 const productionPreview = ref<RuntimeControlApi.RuntimeControlReleaseWorkflowProductionPreviewVO>()
@@ -1236,6 +1298,141 @@ const loadReleaseWorkflows = async () => {
   } finally {
     workflowLoading.value = false
   }
+}
+
+const loadSpugTestReleases = async () => {
+  spugWorkflowLoading.value = true
+  try {
+    spugTestReleases.value = await RuntimeControlApi.getRuntimeControlSpugTestReleases()
+  } catch (error) {
+    reportActionError(error)
+  } finally {
+    spugWorkflowLoading.value = false
+  }
+}
+
+const loadSpugTestReleaseCapability = async () => {
+  if (!canOperate.value) {
+    spugCapability.value = undefined
+    approvedSpugSourceCommit.value = ''
+    return
+  }
+  try {
+    const [capability, context] = await Promise.all([
+      RuntimeControlApi.getRuntimeControlSpugTestReleaseCapability(),
+      RuntimeControlApi.getRuntimeControlReleaseWorkflowCreationContext()
+    ])
+    spugCapability.value = capability
+    approvedSpugSourceCommit.value = context.approvedApplicationCommit || ''
+  } catch (error) {
+    spugCapability.value = { available: false, reasonCode: 'CAPABILITY_CHECK_FAILED' }
+    reportActionError(error)
+  }
+}
+
+const loadAllReleaseWorkflows = async () => {
+  await Promise.all([loadReleaseWorkflows(), loadSpugTestReleases(), loadSpugTestReleaseCapability()])
+}
+
+const createSpugTestRelease = async () => {
+  if (!workflowReason.value.trim() || !canOperate.value || workflowBusy.value || !spugCapability.value?.available) return
+  workflowBusy.value = true
+  try {
+    const context = await RuntimeControlApi.getRuntimeControlReleaseWorkflowCreationContext()
+    const sourceCommit = context.approvedApplicationCommit || ''
+    approvedSpugSourceCommit.value = sourceCommit
+    if (!isApprovedCommit(sourceCommit)) {
+      message.error('未能读取完整的已批准源码提交，已停止提交发布任务。')
+      return
+    }
+    try {
+      await message.confirm(
+        `将同步已批准源码提交 ${sourceCommit}。确认一键发布测试服？测试服会在并行构建和准备期间暂停写入；只有构建、准备和同包校验全部通过后才会部署。`
+      )
+    } catch {
+      return
+    }
+    await RuntimeControlApi.createRuntimeControlSpugTestRelease({
+      reason: workflowReason.value.trim(),
+      sourceSelectionId: context.sourceSelectionId,
+      expectedSourceCommit: sourceCommit,
+      impactConfirmed: true
+    })
+    await loadSpugTestReleases()
+  } catch (error) {
+    reportActionError(error)
+  } finally {
+    workflowBusy.value = false
+  }
+}
+
+const isApprovedCommit = (commit: string) => /^[0-9a-f]{40}$/i.test(commit)
+
+const spugTestReleaseStateLabel = (state: string) => {
+  const labels: Record<string, string> = {
+    CREATED: '已受理',
+    BUILD_SUBMITTING: '正在提交构建',
+    BUILD_UNKNOWN: '正在核对原构建任务',
+    BUILD_RUNNING: '并行构建和测试服准备中',
+    BUILDING: '并行构建和测试服准备中',
+    BUILD_SUCCEEDED: '构建与准备通过',
+    PUBLISH_SUBMITTING: '正在提交测试服发布',
+    PUBLISH_UNKNOWN: '正在核对原发布任务',
+    PUBLISH_RUNNING: '测试服部署与验收中',
+    TEST_PUBLISH_SUBMITTING: '正在提交测试服发布',
+    TEST_PUBLISH_RUNNING: '测试服部署与验收中',
+    TEST_DEPLOYED: '测试服发布完成',
+    FAILED: '失败，需查看处理结果',
+    RECOVERY_REQUIRED: '需要人工核对原任务',
+    UNKNOWN: '状态待核对'
+  }
+  return labels[state] || state || '-'
+}
+
+const spugTestReleaseStateType = (state: string) => {
+  if (state === 'TEST_DEPLOYED') return 'success'
+  if (state === 'FAILED' || state === 'RECOVERY_REQUIRED') return 'danger'
+  return 'warning'
+}
+
+const spugTestReleaseStepLabel = (step?: string, state?: string) => {
+  const steps: Record<string, string> = {
+    'synchronize-approved-source': '同步已批准源码',
+    'freeze-source': '冻结已批准源码',
+    'build-parallel-pipelines': '并行构建前后端',
+    'export-original-package': '封存发布包',
+    'publish-original-package-to-nas': '保存不可变发布包',
+    'verify-package': '核验发布包',
+    'deploy-test': '部署到测试服',
+    'technical-login': '核验测试服运行状态'
+  }
+  return (step && steps[step]) || spugTestReleaseStateLabel(state || '')
+}
+
+const spugCapabilityReason = (reasonCode?: string) => {
+  const reasons: Record<string, string> = {
+    SPUG_SOURCE_SYNC_NOT_CONFIGURED: '发布入口暂不可用：尚未配置已批准源码同步能力。',
+    SPUG_TEST_RELEASE_SOURCE_COMMITS_MUST_MATCH: '发布入口暂不可用：批准的前后端提交不一致。',
+    SPUG_EXECUTOR_APPLICATION_IDENTITY_MISMATCH: '发布入口暂不可用：Spug 执行器应用身份不匹配。',
+    SPUG_EXECUTOR_IDENTITY_SCHEMA_INVALID: '发布入口暂不可用：Spug 执行器身份版本不受支持。',
+    CAPABILITY_CHECK_FAILED: '发布能力检查失败；请刷新重试，当前不会提交发布任务。'
+  }
+  return (reasonCode && reasons[reasonCode]) || '发布入口暂不可用；请检查服务端配置后刷新。'
+}
+
+const spugPreparationStatusLabel = (status?: string) => {
+  const labels: Record<string, string> = {
+    'not-started': '未开始',
+    preparing: '准备中，测试服停写',
+    'recovery-required': '需要核对测试服恢复状态',
+    prepared: '准备完成，等待部署',
+    deployed: '随发布完成',
+    recovered: '已恢复测试服写入',
+    aborted: '已中止并恢复',
+    failed: '准备失败，需核对',
+    unknown: '状态待核对'
+  }
+  return status ? labels[status] || status : '-'
 }
 
 const createReleaseWorkflow = async () => {
@@ -2276,8 +2473,11 @@ const reportActionError = (error: unknown) => {
 
 onMounted(() => {
   loadOverview()
-  loadReleaseWorkflows()
-  pollingTimer = window.setInterval(loadOverview, 60000)
+  loadAllReleaseWorkflows()
+  pollingTimer = window.setInterval(() => {
+    loadOverview()
+    loadAllReleaseWorkflows()
+  }, 60000)
 })
 
 onBeforeUnmount(() => {

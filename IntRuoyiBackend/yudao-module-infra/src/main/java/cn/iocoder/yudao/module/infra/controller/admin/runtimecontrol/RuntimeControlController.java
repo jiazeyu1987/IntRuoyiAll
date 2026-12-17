@@ -42,6 +42,8 @@ import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeC
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlWizardRecommendationReqVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlWizardRecommendationRespVO;
 import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.RuntimeControlWizardScenarioRespVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.SpugTestReleaseCreateReqVO;
+import cn.iocoder.yudao.module.infra.controller.admin.runtimecontrol.vo.SpugTestReleaseRespVO;
 import cn.iocoder.yudao.module.infra.framework.runtimecontrol.config.RuntimeControlProperties;
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeBackupDrillService;
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeOpsAlertService;
@@ -58,6 +60,8 @@ import cn.iocoder.yudao.module.infra.service.runtimecontrol.RuntimeRemoteRootDis
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.releaseworkflow.ReleaseWorkflowService;
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.releaseworkflow.ReleaseWorkflowOrchestrator;
 import cn.iocoder.yudao.module.infra.service.runtimecontrol.releaseworkflow.ReleaseWorkflowProductionPreviewService;
+import cn.iocoder.yudao.module.infra.service.runtimecontrol.releaseworkflow.SpugTestReleaseCoordinator;
+import cn.iocoder.yudao.module.infra.service.runtimecontrol.releaseworkflow.SpugTestReleaseCapability;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
@@ -116,6 +120,8 @@ public class RuntimeControlController {
     private ReleaseWorkflowOrchestrator releaseWorkflowOrchestrator;
     @Resource
     private ReleaseWorkflowProductionPreviewService releaseWorkflowProductionPreviewService;
+    @Resource
+    private SpugTestReleaseCoordinator spugTestReleaseCoordinator;
     @Resource
     private RuntimeControlProperties runtimeControlProperties;
 
@@ -184,8 +190,14 @@ public class RuntimeControlController {
     @Operation(summary = "获得当前批准的程序发布源选择")
     @PreAuthorize("@ss.hasPermission('infra:runtime-control:operate')")
     public CommonResult<java.util.Map<String, String>> getReleaseWorkflowCreationContext() {
-        return success(java.util.Map.of("sourceSelectionId",
-                runtimeControlProperties.getReleaseWorkflow().getApprovedSourceSelectionId()));
+        RuntimeControlProperties.ReleaseWorkflow approved = runtimeControlProperties.getReleaseWorkflow();
+        String commit = approved.getApprovedApplicationCommit();
+        if (commit == null || !commit.matches("[0-9a-fA-F]{40}")
+                || !commit.equalsIgnoreCase(approved.getApprovedFrontendCommit())) {
+            return success(java.util.Map.of("sourceSelectionId", approved.getApprovedSourceSelectionId()));
+        }
+        return success(java.util.Map.of("sourceSelectionId", approved.getApprovedSourceSelectionId(),
+                "approvedApplicationCommit", commit.toLowerCase()));
     }
 
     @GetMapping("/release-workflows")
@@ -265,6 +277,38 @@ public class RuntimeControlController {
     public CommonResult<RuntimeControlReleaseWorkflowRespVO> cancelReleaseWorkflow(
             @PathVariable("workflowId") String workflowId) {
         return success(RuntimeControlReleaseWorkflowRespVO.from(releaseWorkflowOrchestrator.cancel(workflowId)));
+    }
+
+    @GetMapping("/spug-test-releases/capability")
+    @Operation(summary = "查询 Spug 一键测试发布能力")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:operate')")
+    public CommonResult<SpugTestReleaseCapability> getSpugTestReleaseCapability() {
+        return success(spugTestReleaseCoordinator.capability());
+    }
+
+    @PostMapping("/spug-test-releases")
+    @Operation(summary = "一键同步并发布到测试服")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:operate')")
+    public CommonResult<SpugTestReleaseRespVO> createSpugTestRelease(
+            @Valid @RequestBody SpugTestReleaseCreateReqVO reqVO) {
+        return success(SpugTestReleaseRespVO.from(spugTestReleaseCoordinator.start(
+                String.valueOf(requireLoginUserId()), reqVO.getSourceSelectionId(), reqVO.getExpectedSourceCommit(),
+                reqVO.getReason(),
+                reqVO.isImpactConfirmed())));
+    }
+
+    @GetMapping("/spug-test-releases")
+    @Operation(summary = "只读查询 Spug 测试发布任务")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
+    public CommonResult<List<SpugTestReleaseRespVO>> getSpugTestReleases() {
+        return success(spugTestReleaseCoordinator.list().stream().map(SpugTestReleaseRespVO::from).toList());
+    }
+
+    @GetMapping("/spug-test-releases/{workflowId}")
+    @Operation(summary = "只读查询 Spug 测试发布详情")
+    @PreAuthorize("@ss.hasPermission('infra:runtime-control:query')")
+    public CommonResult<SpugTestReleaseRespVO> getSpugTestRelease(@PathVariable("workflowId") String workflowId) {
+        return success(SpugTestReleaseRespVO.from(spugTestReleaseCoordinator.get(workflowId)));
     }
 
     @GetMapping("/operations/{operationId}/log")

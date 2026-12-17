@@ -27,6 +27,10 @@ class ReleaseWorkflowTestEvidenceStoreTest {
     @Test
     void successfulApplicationOperationProducesEvidenceAcceptedByActualPublisherVerifier() throws Exception {
         RuntimeControlProperties properties = RuntimeControlProperties.createDefaultForTests(tempDir);
+        String maintenanceRoot = System.getProperty("yudao.runtime-control.release-workflow.maintenance-repo-root");
+        if (maintenanceRoot != null) {
+            properties.getReleaseWorkflow().setMaintenanceRepoRoot(maintenanceRoot);
+        }
         RuntimeControlOperationStore operationStore = new RuntimeControlOperationStore(properties);
         ReleaseWorkflowTestEvidenceStore evidenceStore = new ReleaseWorkflowTestEvidenceStore(properties, operationStore);
         ReleaseWorkflowService workflowService = new ReleaseWorkflowService(properties);
