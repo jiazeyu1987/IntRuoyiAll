@@ -96,6 +96,16 @@ class HttpSpugTestReleaseClientTest {
                              "parallelTestPreparation":true,"externalPublishBinding":true}}
                             """;
                     case "requests/request-1234" -> "{\"found\":true,\"requestId\":\"request-1234\",\"job\":" + job + "}";
+                    case "jobs/JOB-6666666666" -> """
+                            {"found":true,"job":{"id":"JOB-6666666666","testLoginRecheck":{
+                             "version":"TestLoginRecheck/v1","jobId":"JOB-abcdef1234","target":"test",
+                             "originalJobId":"JOB-6666666666","requestId":"request-1234",
+                             "releaseTag":"2026-12-16-10-11-12","packageSha256":"p","manifestSha256":"m",
+                             "checks":{"version":"passed","upgrade":"passed","login":"passed"}}}}
+                            """;
+                    case "jobs/JOB-7777777777" -> """
+                            {"found":true,"job":{"testLoginRecheck":{"unrestricted":true}}}
+                            """;
                     case "jobs/JOB-0123456789" -> "{\"found\":true,\"job\":" + job + "}";
                     case "jobs/JOB-5555555555" -> "{\"found\":true,\"job\":{\"logs\":[\"" + serviceKey + "\"]}}";
                     default -> null;
@@ -122,6 +132,8 @@ class HttpSpugTestReleaseClientTest {
             assertEquals("SPUG_BRIDGE_HTTP_STATUS_307",
                     assertThrows(IllegalStateException.class, () -> client.getJob("JOB-1111111111")).getMessage());
             assertEquals(0, redirected.get());
+            assertNotNull(client.getJob("JOB-6666666666").get("testLoginRecheck"));
+            assertThrows(IllegalStateException.class, () -> client.getJob("JOB-7777777777"));
             assertThrows(IllegalStateException.class, () -> client.getJob("JOB-2222222222"));
             assertEquals("SPUG_BRIDGE_HTTP_STATUS_503",
                     assertThrows(IllegalStateException.class, () -> client.getJob("JOB-4444444444")).getMessage());

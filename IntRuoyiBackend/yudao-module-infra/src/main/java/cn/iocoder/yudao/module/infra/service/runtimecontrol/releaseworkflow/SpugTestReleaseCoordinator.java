@@ -411,6 +411,31 @@ public class SpugTestReleaseCoordinator {
                 && record.getReleaseTag().equals(binding.get("releaseTag"));
     }
 
+    // The bridge verifies both immutable job records. This never accepts a business release.
+    private SpugTestReleaseRecord reconcileTestLogin(SpugTestReleaseRecord record, Map<String, Object> job) {
+        if (!"technical-login".equals(job.get("currentStep")) || job.containsKey("testEnvironmentRecovery")
+                || !(job.get("testLoginRecheck") instanceof Map<?, ?> proof)
+                || !"TestLoginRecheck/v1".equals(proof.get("version")) || !"test".equals(proof.get("target"))
+                || !(proof.get("jobId") instanceof String id) || !id.matches("JOB-[a-f0-9]{10}")
+                || id.equals(record.getPublishJobId()) || id.equals(record.getBuildJobId())
+                || !record.getPublishJobId().equals(proof.get("originalJobId"))
+                || !record.getPublishRequestId().equals(proof.get("requestId"))
+                || !record.getReleaseTag().equals(proof.get("releaseTag"))
+                || !record.getExternalPackageSha256().equals(proof.get("packageSha256"))
+                || !record.getExternalManifestSha256().equals(proof.get("manifestSha256"))
+                || !Map.of("version", "passed", "upgrade", "passed", "login", "passed").equals(proof.get("checks"))) {
+            return record;
+        }
+        return store.update(record.getWorkflowId(), record.getVersion(), current -> {
+            current.setState(SpugTestReleaseRecord.State.TEST_DEPLOYED);
+            current.setPreparationStatus("deployed");
+            current.setLoginRecheckJobId(id);
+            current.setCurrentStep(null);
+            current.setErrorCode(null);
+            current.setFailedStage(null);
+        });
+    }
+
     private SpugTestReleaseRecord reconcileRecovery(SpugTestReleaseRecord record) {
         if (record.getPublishJobId() != null) {
             Map<String, Object> job;
@@ -425,6 +450,9 @@ public class SpugTestReleaseCoordinator {
                     || !publishPayloadBound(record, job)) return record;
             String status = textOrNull(job.get("status"));
             if ("succeeded".equals(status)) return processPublishStatus(record, job);
+            if ("failed".equals(status) && job.containsKey("testLoginRecheck")) {
+                return reconcileTestLogin(record, job);
+            }
             if ("running".equals(status) || !("failed".equals(status) || "interrupted".equals(status))) {
                 return record;
             }

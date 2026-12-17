@@ -29,6 +29,7 @@ public class SpugTestReleaseRecord {
     private String publishRequestId;
     private Instant publishRequestCreatedAt;
     private String publishJobId;
+    private String loginRecheckJobId;
     private String errorCode;
     private String failedStage;
     private Instant createdAt;

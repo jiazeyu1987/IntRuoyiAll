@@ -35,7 +35,7 @@ public class HttpSpugTestReleaseClient implements SpugTestReleaseClient {
     private static final List<String> JOB_FIELDS = List.of("id", "requestId", "action", "status", "target",
             "releaseTag", "sourceCommit", "currentStep", "createdAt", "finishedAt", "sealedPackage",
             "testPreparation", "technicalChecks", "externalPackageBinding", "sourceSync",
-            "testEnvironmentRecovery", "errorCode");
+            "testEnvironmentRecovery", "testLoginRecheck", "errorCode");
     private final RuntimeControlProperties properties;
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -194,6 +194,14 @@ public class HttpSpugTestReleaseClient implements SpugTestReleaseClient {
             Map<String, Object> checks = object(source.get("technicalChecks"), "SPUG_TECHNICAL_CHECKS_SCHEMA_INVALID");
             requireOnlyKeys(checks, List.of("version", "upgrade", "login"), "SPUG_TECHNICAL_CHECKS_FIELD_NOT_ALLOWED");
             result.put("technicalChecks", checks);
+        }
+        if (source.containsKey("testLoginRecheck")) {
+            String code = "SPUG_TEST_LOGIN_RECHECK_INVALID";
+            Map<String, Object> receipt = object(source.get("testLoginRecheck"), code);
+            requireKeys(receipt, List.of("version", "jobId", "originalJobId", "requestId", "releaseTag",
+                    "target", "packageSha256", "manifestSha256", "checks"), code);
+            requireKeys(object(receipt.get("checks"), code), List.of("version", "upgrade", "login"), code);
+            result.put("testLoginRecheck", receipt);
         }
         if (source.containsKey("testEnvironmentRecovery")) {
             Map<String, Object> recovery = object(source.get("testEnvironmentRecovery"),

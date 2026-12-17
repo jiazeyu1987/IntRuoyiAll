@@ -346,6 +346,43 @@ class SpugTestReleaseCoordinatorTest {
         assertEquals(2, client.submitted.size());
     }
 
+    @Test
+    void onlyBoundIndependentRecheckCanCloseFailedLoginAndReleaseLease() {
+        var active = startPublish();
+        var original = successfulPublish(active);
+        original.remove("technicalChecks");
+        original.put("status", "failed");
+        original.put("currentStep", "technical-login");
+        client.jobs.put(active.getPublishJobId(), original);
+        var blocked = coordinator.reconcile(active.getWorkflowId());
+        assertEquals(SpugTestReleaseRecord.State.RECOVERY_REQUIRED, blocked.getState());
+        Map<String, Object> receipt = Map.of(
+                "version", "TestLoginRecheck/v1", "jobId", "JOB-abcdef1234",
+                "originalJobId", active.getPublishJobId(), "requestId", active.getPublishRequestId(),
+                "releaseTag", active.getReleaseTag(), "packageSha256", active.getExternalPackageSha256(),
+                "manifestSha256", active.getExternalManifestSha256(), "target", "test",
+                "checks", Map.of("version", "passed", "upgrade", "passed", "login", "passed"));
+        for (String key : receipt.keySet()) {
+            Map<String, Object> wrong = new HashMap<>(receipt);
+            wrong.put(key, "wrong");
+            original.put("testLoginRecheck", wrong);
+            assertEquals(SpugTestReleaseRecord.State.RECOVERY_REQUIRED,
+                    coordinator.reconcile(active.getWorkflowId()).getState(), key);
+        }
+        original.put("testLoginRecheck", receipt);
+        original.put("currentStep", "deploy");
+        assertEquals(SpugTestReleaseRecord.State.RECOVERY_REQUIRED, coordinator.reconcile(active.getWorkflowId()).getState());
+        original.put("currentStep", "technical-login");
+        var done = coordinator.reconcile(active.getWorkflowId());
+        assertEquals(SpugTestReleaseRecord.State.TEST_DEPLOYED, done.getState());
+        assertEquals("deployed", done.getPreparationStatus());
+        assertEquals(active.getPublishJobId(), done.getPublishJobId());
+        assertEquals("JOB-abcdef1234", coordinator.get(active.getWorkflowId()).getLoginRecheckJobId());
+        assertEquals("failed", original.get("status"));
+        assertEquals(done.getVersion(), coordinator.reconcile(active.getWorkflowId()).getVersion());
+        assertEquals(2, client.submitted.size());
+    }
+
     private Map<String, Object> successfulPublish(SpugTestReleaseRecord record) {
         Map<String, Object> result = new HashMap<>(job(record.getPublishJobId(), "publish-test",
                 "succeeded", record.getReleaseTag()));
