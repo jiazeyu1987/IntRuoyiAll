@@ -199,7 +199,7 @@ public class SpugTestReleaseCoordinator {
             return mark(record, SpugTestReleaseRecord.State.RECOVERY_REQUIRED,
                     safeCode(ex), "BUILD");
         }
-        String status = requiredText(job, "status");
+        String status = textOrNull(job.get("status"));
         if ("running".equals(status)) return recordProgress(record, job);
         if ("interrupted".equals(status) || "failed".equals(status)) return buildStopped(record, job);
         if (!"succeeded".equals(status)) return mark(record, SpugTestReleaseRecord.State.RECOVERY_REQUIRED,
@@ -372,7 +372,11 @@ public class SpugTestReleaseCoordinator {
     }
 
     private SpugTestReleaseRecord processPublishStatus(SpugTestReleaseRecord record, Map<String, Object> job) {
-        String status = requiredText(job, "status");
+        String status = textOrNull(job.get("status"));
+        if (status == null) {
+            return mark(record, SpugTestReleaseRecord.State.RECOVERY_REQUIRED,
+                    "SPUG_PUBLISH_STATUS_UNKNOWN", "TEST_PUBLISH");
+        }
         if ("running".equals(status)) return recordProgress(record, job);
         if ("succeeded".equals(status)) {
             if (!(job.get("technicalChecks") instanceof Map<?, ?> checks)) {
@@ -400,7 +404,7 @@ public class SpugTestReleaseCoordinator {
     }
 
     private boolean publishPayloadBound(SpugTestReleaseRecord record, Map<String, Object> job) {
-        Map<String, Object> binding = object(job.get("externalPackageBinding"), "externalPackageBinding");
+        if (!(job.get("externalPackageBinding") instanceof Map<?, ?> binding)) return false;
         return record.getBuildJobId().equals(binding.get("buildJobId"))
                 && record.getExternalPackageSha256().equals(binding.get("packageSha256"))
                 && record.getExternalManifestSha256().equals(binding.get("manifestSha256"))
@@ -413,14 +417,14 @@ public class SpugTestReleaseCoordinator {
             try { job = client.getJob(record.getPublishJobId()); }
             catch (RuntimeException ex) { return readUnavailable(record, "RECOVERY", "SPUG_RECOVERY_STATUS_UNAVAILABLE"); }
             record = resetReadFailures(record);
-            if (job == null || !record.getPublishJobId().equals(requiredText(job, "id"))) return record;
-            if (!record.getPublishRequestId().equals(requiredText(job, "requestId"))
-                    || !"publish-test".equals(requiredText(job, "action"))
-                    || !"test".equals(requiredText(job, "target"))
-                    || !record.getReleaseTag().equals(requiredText(job, "releaseTag"))
+            if (job == null || !record.getPublishJobId().equals(job.get("id"))) return record;
+            if (!record.getPublishRequestId().equals(job.get("requestId"))
+                    || !"publish-test".equals(job.get("action"))
+                    || !"test".equals(job.get("target"))
+                    || !record.getReleaseTag().equals(job.get("releaseTag"))
                     || !publishPayloadBound(record, job)) return record;
-            if ("succeeded".equals(requiredText(job, "status"))) return processPublishStatus(record, job);
-            String status = requiredText(job, "status");
+            String status = textOrNull(job.get("status"));
+            if ("succeeded".equals(status)) return processPublishStatus(record, job);
             if ("running".equals(status) || !("failed".equals(status) || "interrupted".equals(status))) {
                 return record;
             }
@@ -437,17 +441,19 @@ public class SpugTestReleaseCoordinator {
                             safeCode(ex), "TEST_PUBLISH_REQUEST_RECONCILIATION");
                 }
             }
+            // A recovered build cannot prove that an unknown publish never ran.
+            return record;
         }
         if (record.getBuildJobId() != null) {
             Map<String, Object> job;
             try { job = client.getJob(record.getBuildJobId()); }
             catch (RuntimeException ex) { return readUnavailable(record, "RECOVERY", "SPUG_RECOVERY_STATUS_UNAVAILABLE"); }
             record = resetReadFailures(record);
-            if (job == null || !record.getBuildJobId().equals(requiredText(job, "id"))) return record;
-            try { requireJob(job, record.getBuildRequestId(), "build-release"); }
-            catch (RuntimeException ex) { return record; }
-            if (!record.getBuildRequestId().equals(requiredText(job, "requestId"))) return record;
-            if ("running".equals(requiredText(job, "status"))) return record;
+            if (job == null || !record.getBuildJobId().equals(job.get("id"))
+                    || !record.getBuildRequestId().equals(job.get("requestId"))
+                    || !"build-release".equals(job.get("action"))) return record;
+            String status = textOrNull(job.get("status"));
+            if (!"failed".equals(status) && !"interrupted".equals(status) && !"succeeded".equals(status)) return record;
             return closeRecoveryIfPreparationSafe(record, job, "BUILD");
         }
         if (record.getBuildRequestId() != null) {

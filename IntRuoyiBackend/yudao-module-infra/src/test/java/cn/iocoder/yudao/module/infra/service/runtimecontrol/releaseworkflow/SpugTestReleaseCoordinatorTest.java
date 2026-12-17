@@ -270,6 +270,71 @@ class SpugTestReleaseCoordinatorTest {
     }
 
     @Test
+    void restartedSchedulerNeverUsesBuildRecoveryToResolveUnknownPublish() {
+        var original = store.create("operator", "routine release", "approved-source",
+                "a".repeat(40), "SpugRuntimeControl/v1");
+        var intent = store.update(original.getWorkflowId(), original.getVersion(), current -> {
+            current.setBuildJobId("JOB-0123456789");
+            current.setReleaseTag("2026-12-16-10-11-12");
+            current.setExternalPackageSha256("c".repeat(64));
+            current.setExternalManifestSha256("d".repeat(64));
+            current.setPublishRequestId("publish-intent-1234");
+            current.setPublishRequestCreatedAt(java.time.Instant.now().minusSeconds(3600));
+            current.setState(SpugTestReleaseRecord.State.TEST_PUBLISH_SUBMITTING);
+        });
+        var priorBuild = job(intent.getBuildJobId(), "build-release", "succeeded", intent.getReleaseTag());
+        priorBuild.put("requestId", intent.getBuildRequestId());
+        priorBuild.put("testPreparation", Map.of("status", "recovered"));
+        client.jobs.put(intent.getBuildJobId(), priorBuild);
+        var restarted = new SpugTestReleaseCoordinator(properties, new SpugTestReleaseStore(properties), client);
+        var scheduler = new SpugTestReleaseRecoveryScheduler(restarted);
+        scheduler.reconcile();
+        scheduler.reconcile();
+        assertEquals(SpugTestReleaseRecord.State.RECOVERY_REQUIRED, store.require(intent.getWorkflowId()).getState());
+        assertTrue(client.jobLookups.isEmpty());
+        assertThrows(IllegalStateException.class,
+                () -> restarted.start("operator", "approved-source", "duplicate", true));
+        var found = successfulPublish(intent);
+        found.put("id", "JOB-9876543210");
+        client.requestResults.put(intent.getPublishRequestId(), found);
+        scheduler.reconcile();
+        var finished = store.require(intent.getWorkflowId());
+        assertEquals(SpugTestReleaseRecord.State.TEST_DEPLOYED, finished.getState());
+        assertEquals("JOB-9876543210", finished.getPublishJobId());
+        assertEquals(java.util.Collections.nCopies(3, intent.getPublishRequestId()), client.requestLookups);
+        assertTrue(client.submitted.isEmpty());
+    }
+
+    @Test
+    void missingBuildStatusCannotCrashTheSchedulerOrLaunchAPublish() {
+        client.submitResponses.add(job("JOB-0123456789", "build-release", "running", null));
+        var started = coordinator.start("operator", "approved-source", "routine release", true);
+        var malformed = job(started.getBuildJobId(), "build-release", null, null);
+        malformed.put("requestId", started.getBuildRequestId());
+        client.jobs.put(started.getBuildJobId(), malformed);
+        new SpugTestReleaseRecoveryScheduler(coordinator).reconcile();
+        var failed = store.require(started.getWorkflowId());
+        assertEquals(SpugTestReleaseRecord.State.RECOVERY_REQUIRED, failed.getState());
+        assertEquals("BUILD", failed.getFailedStage());
+        assertEquals(1, client.submitted.size());
+    }
+
+    @Test
+    void malformedPublishStatusDoesNotLoseRecoveryOwnershipOnSubsequentPolls() {
+        var publishing = startPublish();
+        var result = successfulPublish(publishing);
+        result.remove("status");
+        client.jobs.put(publishing.getPublishJobId(), result);
+        var scheduler = new SpugTestReleaseRecoveryScheduler(coordinator);
+        scheduler.reconcile();
+        scheduler.reconcile();
+        var failed = store.require(publishing.getWorkflowId());
+        assertEquals(SpugTestReleaseRecord.State.RECOVERY_REQUIRED, failed.getState());
+        assertEquals("TEST_PUBLISH", failed.getFailedStage());
+        assertEquals(2, client.submitted.size());
+    }
+
+    @Test
     void missingTechnicalProofRetainsRecoveryResponsibility() {
         SpugTestReleaseRecord publishing = startPublish();
         Map<String, Object> result = successfulPublish(publishing);
@@ -443,6 +508,7 @@ class SpugTestReleaseCoordinatorTest {
         private final Map<String, Map<String, Object>> jobs = new HashMap<>();
         private final Map<String, Map<String, Object>> requestResults = new HashMap<>();
         private final List<String> requestLookups = new ArrayList<>();
+        private final List<String> jobLookups = new ArrayList<>();
         private final Map<String, Object> identityOverrides = new HashMap<>();
 
         @Override
@@ -485,6 +551,7 @@ class SpugTestReleaseCoordinatorTest {
 
         @Override
         public Map<String, Object> getJob(String jobId) {
+            jobLookups.add(jobId);
             return jobs.get(jobId);
         }
     }
