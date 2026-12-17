@@ -5,7 +5,11 @@ import cn.iocoder.yudao.module.erp.dal.mysql.product.*;
 import cn.iocoder.yudao.module.erp.service.purchase.sync.ErpKingdeeInventoryRow;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import cn.hutool.extra.spring.SpringUtil;
+import com.baomidou.mybatisplus.extension.spi.SpringCompatibleSet;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.support.GenericApplicationContext;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.*;
@@ -16,17 +20,35 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ErpKingdeeStockProductPersistenceTest {
-    @org.junit.jupiter.api.AfterEach void clearSpringContext() { ReflectionTestUtils.setField(cn.hutool.extra.spring.SpringUtil.class,"applicationContext",null); ReflectionTestUtils.setField(cn.hutool.extra.spring.SpringUtil.class,"beanFactory",null); }
+    private final GenericApplicationContext beans = new GenericApplicationContext();
+    private final Object previousContext = ReflectionTestUtils.getField(SpringUtil.class, "applicationContext");
+    private final Object previousBeanFactory = ReflectionTestUtils.getField(SpringUtil.class, "beanFactory");
+    private final org.springframework.context.ApplicationContext previousMybatisContext = SpringCompatibleSet.applicationContext;
+
+    @AfterEach
+    void restoreSpringContext() {
+        SpringCompatibleSet.applicationContext = previousMybatisContext;
+        ReflectionTestUtils.setField(SpringUtil.class, "applicationContext", previousContext);
+        ReflectionTestUtils.setField(SpringUtil.class, "beanFactory", previousBeanFactory);
+        beans.close();
+    }
+
     @Test void missingProductVisibleInSameSessionExistingNotDuplicatedAndFailureRollsBack() throws Exception {
         var ds = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
-        var beans = new org.springframework.context.support.GenericApplicationContext();
-        beans.getBeanFactory().registerSingleton("dataSource", ds); beans.refresh();
-        new cn.hutool.extra.spring.SpringUtil().setApplicationContext(beans);
+        beans.getBeanFactory().registerSingleton("dataSource", ds);
+        beans.refresh();
+        var spring = new SpringUtil();
+        spring.postProcessBeanFactory(beans.getBeanFactory());
+        spring.setApplicationContext(beans);
         var jdbc = new JdbcTemplate(ds);
         jdbc.execute("CREATE TABLE erp_product(id bigint PRIMARY KEY, name varchar(100),bar_code varchar(100),category_id bigint,unit_id bigint,status int,standard varchar(100),remark varchar(100),expiry_day int,weight decimal,purchase_price decimal,sale_price decimal,min_price decimal,source_create_time timestamp,creator varchar(64),updater varchar(64),create_time timestamp,update_time timestamp,deleted int DEFAULT 0,tenant_id bigint DEFAULT 0)");
         var config = new MybatisConfiguration(); config.addMapper(ErpProductMapper.class); config.addMapper(cn.iocoder.yudao.module.erp.dal.mysql.stock.ErpStockMapper.class);
         var bean = new MybatisSqlSessionFactoryBean(); bean.setDataSource(ds); bean.setConfiguration(config);
-        var session = new SqlSessionTemplate(bean.getObject());
+        // Db.saveBatch resolves the session factory through the shared MyBatis-Plus context.
+        bean.setApplicationContext(beans);
+        var factory = bean.getObject();
+        beans.getBeanFactory().registerSingleton("sqlSessionFactory", factory);
+        var session = new SqlSessionTemplate(factory);
         var service = new ErpKingdeeStockSyncServiceImpl(null, null, null, null, null, null, null, null);
         ReflectionTestUtils.setField(service, "productMapper", session.getMapper(ErpProductMapper.class));
         var category = mock(ErpProductCategoryMapper.class);

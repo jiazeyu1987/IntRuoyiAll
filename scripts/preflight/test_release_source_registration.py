@@ -5,6 +5,21 @@ from pathlib import Path
 
 
 class ReleaseSourceRegistrationTest(unittest.TestCase):
+    def test_production_order_rename_matches_data_sync_menu_and_preflight(self):
+        root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
+        mid = '20261214_mes_production_order_display_name'
+        migration = (root / (mid + '.sql')).read_text('utf8')
+        self.assertIn('dependsOn=20261117_edhr_data_sync_root_menu;', migration.splitlines()[0])
+        self.assertEqual(2, migration.count('id=5530 AND parent_id=991511'))
+        self.assertNotIn('parent_id=900220', migration)
+        check = (root / 'target-preflight' / (mid + '.preflight.sql')).read_text('utf8')
+        self.assertEqual(1, check.count('TARGET_PREFLIGHT_PASS:' + mid))
+        for table in ('system_menu', 'system_dict_type'):
+            identity = migration.split('SELECT 1 FROM ' + table, 1)[1].split(') THEN', 1)[0]
+            self.assertIn('SELECT 1 FROM ' + table + identity.rstrip(), check)
+        self.assertIn('MENU_IDENTITY_CHANGED', check)
+        self.assertIn('DICTIONARY_IDENTITY_CHANGED', check)
+
     def test_kingdee_target_code_has_immutable_ddl_admission_and_current_contract(self):
         root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
         catalog = json.loads((root / 'release-sources.json').read_text('utf8'))
@@ -122,6 +137,17 @@ class ReleaseSourceRegistrationTest(unittest.TestCase):
         self.assertEqual(sum(map(len, groups)), len(set.union(*groups)), 'SQL has conflicting release dispositions')
         actual = {p.name for p in root.glob('20*.sql')}
         self.assertEqual(actual, set.union(*groups), 'New SQL must be explicitly reviewed for release')
+
+    def test_registered_migrations_have_explicit_release_metadata(self):
+        root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
+        catalog = json.loads((root / 'release-sources.json').read_text('utf-8'))
+        for name in catalog['migrations']:
+            with self.subTest(migration=name):
+                self.assertRegex(
+                    (root / name).read_text('utf-8'),
+                    r'(?im)^\s*--\s*release-migration\s*:\s*\S',
+                    'Registered SQL must declare its release metadata',
+                )
 
     def test_current_database_contracts_have_their_own_catalog_not_migration_ledger(self):
         root = Path(__file__).resolve().parents[2] / 'IntRuoyiBackend/sql/mysql'
